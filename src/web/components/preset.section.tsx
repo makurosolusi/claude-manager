@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Sparkles } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { PresetCards } from "@/components/preset.cards.tsx";
@@ -71,7 +72,7 @@ export function PresetSection({ data, policy, writable, busy, error, onChange }:
   const active = data.presets.find((p) => p.id === data.active);
   const reason = writable ? whyNot(data.why, policy) : null;
   return (
-    <Panel title={t.title}>
+    <Panel icon={Sparkles} title={t.title}>
       {active ? (
         <p className="text-sm"><strong className="font-medium">{active.name}.</strong> {meaningText(active.mode, active.overrides)}</p>
       ) : (

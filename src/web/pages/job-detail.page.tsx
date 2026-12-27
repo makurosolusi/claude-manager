@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { History, Info } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { doneOfRun, JobSheet, type JobDone } from "@/components/job.form.tsx";
 import { JobRuns } from "@/components/job.runs.tsx";
@@ -100,7 +101,7 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
           {btn("delete", t.del)}
         </div>} />
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
-      <Panel title={t.details}>
+      <Panel icon={Info} title={t.details}>
         <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <Fact label={t.status}><ToneBadge tone={status.tone}>{status.text}</ToneBadge></Fact>
           {j.status === "active" && j.nextDueAt && <Fact label={t.next}>{fmtNext(j.nextDueAt, now)}</Fact>}
@@ -116,7 +117,7 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
           {j.lastResult && <div className="sm:col-span-2 lg:col-span-3"><Fact label={t.result}>{j.lastResult}</Fact></div>}
         </dl>
       </Panel>
-      <Panel title={t.runs}><JobRuns id={j.id} tick={tick} /></Panel>
+      <Panel icon={History} title={t.runs}><JobRuns id={j.id} tick={tick} /></Panel>
       <JobSheet open={editing} editing={j} usedProjects={[j.project]} onClose={() => setEditing(false)}
         onDone={(d) => { setEditing(false); setDone(d); setVersion((n) => n + 1); }} />
       <JobToast done={done} onClose={closeToast} link={false} />

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Folder, Info, Shield } from "lucide-react";
+import { Folder, Info, ScrollText, Shield } from "lucide-react";
 import { words } from "../../lang/lang.ts";
 import type { AuditResponse } from "../../server/policy.types.ts";
 import type { WindowsView } from "../../server/windows.api.ts";
@@ -71,7 +71,7 @@ export function WhatHappened({ since, range, dataVersion, params, path, extra, s
   const items = data && [...fromAudit(data.items), ...fromGaps(gapsBetween(windows?.gaps ?? [], lower, upper))].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   const t = SAY();
   return (
-    <Panel title={t.title}>
+    <Panel icon={ScrollText} title={t.title}>
       <p className="min-h-5 text-sm text-muted-foreground">{data && LOG_DETAIL_NOTE[data.logDetail]}</p>
       <TableToolbar search={{ value: state.q, onChange: (q) => go({ q }), placeholder: t.placeholder, label: t.search }} facets={facets} onReset={reset}
         // A zero right above a window row reads as "nothing here" while something is.

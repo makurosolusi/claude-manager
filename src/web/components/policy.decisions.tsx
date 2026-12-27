@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Folder, Gavel, ShieldAlert } from "lucide-react";
+import { Folder, Gavel, ShieldAlert, ShieldCheck } from "lucide-react";
 import { ActivityDigest } from "@/components/activity.digest.tsx";
 import { NoMatchState } from "@/components/client.table.tsx";
 import { useManagerLabel } from "@/components/notes.author.tsx";
@@ -118,7 +118,7 @@ export function PolicyDecisions({ tick, params, path, extra }: { tick: number; p
 
   const t = SAY();
   return (
-    <Panel title={t.title}>
+    <Panel icon={ShieldCheck} title={t.title}>
       <p className="text-sm text-muted-foreground">{t.note}</p>
       <TableToolbar search={{ value: state.q, onChange: (q) => go({ q }), placeholder: t.placeholder, label: t.search }}
         facets={decisionFacets(state, loaded, known, go)} onReset={reset}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FileText, List } from "lucide-react";
+import { ChartColumn, FileText, List } from "lucide-react";
 import { useManagerLabel } from "@/components/notes.author.tsx";
 import { CreateTask, type ManagerChoice } from "@/components/tasks.create.tsx";
 import { HostDownNotice } from "@/components/host.down.notice.tsx";
@@ -187,7 +187,7 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
       {!timeline && !needs && f.tab !== "docs" && t.items.length > 0 && (
         // A click (or Enter) on the summary arrives before the browser flips it, so what is remembered is the opposite of now.
         <div className="shrink-0" onClickCapture={(e) => { const s = (e.target as Element).closest("summary"); if (s) saveInsightsOpen(!(s.parentElement as HTMLDetailsElement).open); }}>
-          <PanelSection title={say.insights} collapsible defaultOpen={loadInsightsOpen()}>
+          <PanelSection icon={ChartColumn} title={say.insights}collapsible defaultOpen={loadInsightsOpen()}>
             <LastActivity rows={activity} />
             <AnalyticsStrip project={f.thisProject ? root?.id : undefined} visible={f.visibleOnly === true} now={now} rev={t.items.length}
               links={{ list: hrefOf(paramsOf({ ...f, tab: "all", mode: "list", statuses: [] })), task: taskHref }} />

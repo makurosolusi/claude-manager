@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { Lock, TriangleAlert } from "lucide-react";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { Panel } from "@/components/panel.tsx";
@@ -90,7 +91,7 @@ export function PolicyPage(props: PageProps & { /** Extra rows for the Advanced 
       {write.failure && <FailureNotice failure={write.failure} onClose={() => write.setFailure(null)} onReload={refetch} />}
       {(loading || presets.loading) && <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}
       {failed && !(data && presets.data) && (
-        <Panel title={t.failed}><p className="text-sm text-muted-foreground">{t.again(failed.message)}</p>
+        <Panel icon={TriangleAlert} title={t.failed}><p className="text-sm text-muted-foreground">{t.again(failed.message)}</p>
           <div><Button variant="outline" onClick={refetch}>{t.retry}</Button></div></Panel>
       )}
       {data && presets.data && <PresetSection data={presets.data} policy={data} writable={writable} busy={busy} error={preset.failure?.text ?? null}
@@ -107,7 +108,7 @@ export function PolicyPage(props: PageProps & { /** Extra rows for the Advanced 
         <details id="advanced" key={String(advanced)} open={advanced} className="scroll-mt-16 rounded-lg bg-card">
           <summary className={`min-h-11 cursor-pointer px-4 py-3 text-[13px] font-medium text-muted-foreground ${FOCUS}`}>{t.advanced}</summary>
           <div className="flex flex-col gap-4 px-4 pb-4">
-            <Panel title={t.byHand}><ProtectionCells policy={data} writable={writable} busy={busy} onSave={cells} /></Panel>
+            <Panel icon={Lock} title={t.byHand}><ProtectionCells policy={data} writable={writable} busy={busy} onSave={cells} /></Panel>
             <PolicySleep policy={data} writable={writable} reportOpen={params.get("sleep") === "report"} onFailure={write.fail} onDone={done} />
             <PolicyAuthority readOnly={!writable} tick={tick} onDone={done} onFailure={write.fail} />
             {props.advancedExtra}

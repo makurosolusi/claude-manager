@@ -1,6 +1,6 @@
 // What a task's details show and do, shared by the Tasks page's drawer and the Workspace's task window.
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { MessageSquare } from "lucide-react";
+import { Activity, ClipboardCheck, History, Info, ListTodo, MessageSquare } from "lucide-react";
 import { PanelSection } from "@/components/panel.section.tsx";
 import { ProofSection } from "@/components/proof.section.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -37,6 +37,7 @@ import type { DecisionAct } from "../../tasks/requests.types.ts";
 import { BOUNCE_WHY, TASK_COMMENT_MAX, TASKS_TICK_MS, taskRef, type Task, type TaskDetail, type TaskHistory, type TaskPriority } from "../../tasks/tasks.types.ts";
 
 const H = "text-xs font-medium text-muted-foreground";
+const H_ICON = `${H} flex items-center gap-1.5`;
 const PRIORITIES: TaskPriority[] = [0, 1, 2, 3];
 
 const SAY = words(
@@ -228,7 +229,7 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded, backT
   const technical = (
     <>
       <section aria-label={say.work} className="flex flex-col gap-1">
-        <h3 className={H}>{say.work}</h3>
+        <h3 className={H_ICON}><Activity aria-hidden className="size-3.5 shrink-0" />{say.work}</h3>
         {t.branch && <p>{say.branch} <code className="rounded bg-muted px-1 text-xs break-all">{t.branch}</code></p>}
         {chat ? <a href={chat} className="inline-flex min-h-11 items-center gap-1.5 self-start text-primary underline-offset-2 hover:underline sm:min-h-8"><MessageSquare aria-hidden className="size-4" />{say.chat}</a>
           : <p className="text-muted-foreground">{t.why === "manager removed" ? say.removed : say.noChat}</p>}
@@ -236,7 +237,7 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded, backT
       </section>
       {d.evidence.length > 0 && (
         <section aria-label={say.evidence} className="flex flex-col gap-2">
-          <h3 className={H}>{say.evidence}</h3>
+          <h3 className={H_ICON}><ClipboardCheck aria-hidden className="size-3.5 shrink-0" />{say.evidence}</h3>
           {d.evidence.map((e) => (
             <div key={e.rid} className="rounded-md bg-foreground/[0.04] p-2">
               <div className="flex flex-wrap items-center gap-1"><ToneBadge tone={e.need === "none" ? "success" : "warning"}>{e.label}</ToneBadge>{e.resolved && <span className="text-xs text-muted-foreground">{say.resolved(e.resolved.how)}</span>}</div>
@@ -250,7 +251,7 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded, backT
   );
   const subtasks = d.subtasks.length > 0 && (
     <section aria-label={say.subtasks} className="flex flex-col gap-1">
-      <h3 className={H}>{say.subtasks}</h3>
+      <h3 className={H_ICON}><ListTodo aria-hidden className="size-3.5 shrink-0" />{say.subtasks}</h3>
       <ul>{d.subtasks.map((s) => <li key={s.id}><a href={taskHref(s.id)} className="flex min-h-11 items-center gap-2 hover:underline sm:min-h-8"><ToneBadge tone={STATUS_TONE[s.status]}>{status[s.status]}</ToneBadge><span className="shrink-0 font-mono text-xs whitespace-nowrap">{taskRef(s.id)}</span>{s.title}</a></li>)}</ul>
     </section>
   );
@@ -274,7 +275,7 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded, backT
   const past = (
     <>
       <section aria-label={say.history} className="flex flex-col gap-2">
-        <h3 className={H}>{say.history}</h3>
+        <h3 className={H_ICON}><History aria-hidden className="size-3.5 shrink-0" />{say.history}</h3>
         <ol className="flex flex-col gap-2 border-l pl-3">
           {c.history.map((h) => (
             <li key={h.id}><p className="break-words">{historyText(h)}</p><p className="text-xs text-muted-foreground">{byLabel(h.by)} · <time dateTime={new Date(h.at).toISOString()}>{fmtTime(new Date(h.at).toISOString(), now)}</time></p></li>
@@ -317,7 +318,7 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded, backT
         <>
           {subtasks}
           {comment}
-          <PanelSection title={say.details} collapsible className="shrink-0 [&>summary_span]:text-xs [&>summary_span]:tracking-normal [&>summary_span]:normal-case">
+          <PanelSection icon={Info} title={say.details}collapsible className="shrink-0 [&>summary_span]:text-xs [&>summary_span]:tracking-normal [&>summary_span]:normal-case">
             <div className="flex flex-col gap-5 pt-2"><span className="self-start empty:hidden"><MergeChip t={t} now={now} /></span>{!readOnly && <section aria-label={say.owner} className="flex flex-col gap-2">{priority}{note}</section>}{technical}{past}</div>
           </PanelSection>
         </>
