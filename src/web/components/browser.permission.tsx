@@ -24,7 +24,7 @@ const SAY = words(
     allow: "Allow", once: "Allow once", block: "Block", allowed: "allowed", blocked: "blocked", forget: "Forget", asksAgain: "The site asks again",
     change: (verb: string, nouns: string, site: string) => `${verb} ${nouns} for ${site}`,
     heading: (profile: string) => `What sites may use in profile ${profile}`, loading: "Loading…",
-    empty: "Nothing remembered yet. A site that wants the camera, the microphone or the location asks you first.",
+    empty: "Nothing remembered yet. A site that wants the camera or the microphone asks you first. In an agent's browser, location, notifications and reading the clipboard are refused by themselves.",
     sites: "Site permissions", button: "What sites may use: camera, microphone, location",
   },
   {
@@ -38,7 +38,7 @@ const SAY = words(
     allow: "Izinkan", once: "Izinkan sekali", block: "Blokir", allowed: "diizinkan", blocked: "diblokir", forget: "Lupakan", asksAgain: "Situs akan bertanya lagi",
     change: (verb, nouns, site) => `${verb} ${nouns} untuk ${site}`,
     heading: (profile) => `Yang boleh dipakai situs di profil ${profile}`, loading: "Memuat…",
-    empty: "Belum ada yang diingat. Situs yang ingin memakai kamera, mikrofon, atau lokasi akan bertanya dulu kepada Anda.",
+    empty: "Belum ada yang diingat. Situs yang ingin memakai kamera atau mikrofon akan bertanya dulu kepada Anda. Di browser milik agen, lokasi, notifikasi, dan baca clipboard ditolak otomatis.",
     sites: "Izin situs", button: "Yang boleh dipakai situs: kamera, mikrofon, lokasi",
   },
 );

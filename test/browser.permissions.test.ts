@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { askBinding, askScriptArgs } from "../src/browser/browser.ask.script.ts";
 import { isProtectionFile } from "../src/policy/policy.three.ts";
@@ -122,14 +122,95 @@ test("Allow once is never kept and ends when the page is left; another tab's own
 
 test("Block is set, remembered, and a new session has both answers before any page is heard", async () => {
   const id = await live();
-  says("T1", { ask: ["geolocation"] });
+  says("T1", { ask: ["camera"] });
   expect((await answer(id, "block")).status).toBe(200);
-  expect(chrome.at(-1)).toBe(`geolocation=denied ${SITE}`);
+  expect(chrome.at(-1)).toBe(`camera=denied ${SITE}`);
   rememberPermission("work", "https://a.example", ["camera"], "allow");
   rememberPermission("other", "https://b.example", ["camera"], "allow");
   removeSession(id);
   await live();
-  expect(chrome).toEqual(["close", "camera=granted https://a.example", `geolocation=denied ${SITE}`, "listen"]);
+  expect(chrome).toEqual(["close", "camera=granted https://a.example", `camera=denied ${SITE}`, "listen"]);
+});
+
+type AuditRow = { rule: string; decision: string; detail: { command: string; target: string } };
+const auditRows = () =>
+  existsSync(policyAuditFilePath()) ? readFileSync(policyAuditFilePath(), "utf8").trim().split("\n").map((l) => JSON.parse(l) as AuditRow).filter((r) => r.rule === "browser:permission") : [];
+
+for (const name of ["notifications", "geolocation", "clipboard-read"] as const) {
+  test(`an agent's browser is told no to ${name} by itself: no question, no notice, nothing set or kept`, async () => {
+    const id = await live();
+    says("T1", { ask: [name] });
+    expect(released).toEqual(["T1"]);
+    expect(askOf(id)).toBeNull();
+    expect(readSession(id)?.attention).toBeNull();
+    expect(told).toEqual([]);
+    expect(chrome).toEqual(["listen"]);
+    expect(existsSync(permissionsFile())).toBe(false);
+    expect(auditRows()).toMatchObject([{ decision: "deny", detail: { target: "meet.example.com", command: `permission work ${id} block:by-app:${name} denied` } }]);
+  });
+}
+
+test("a refused page that keeps asking goes on each time with one audit line, until the page is left", async () => {
+  await live();
+  for (let i = 0; i < 11; i++) says("T1", { ask: ["notifications"] });
+  expect(released).toHaveLength(11);
+  expect(auditRows()).toHaveLength(1);
+  on.left("T1");
+  says("T1", { ask: ["notifications"] });
+  expect(released).toHaveLength(12);
+  expect(auditRows()).toHaveLength(2);
+});
+
+test("an audit that cannot be written does not hold the page", async () => {
+  await live();
+  mkdirSync(policyAuditFilePath(), { recursive: true }); // a folder where the file belongs
+  says("T1", { ask: ["notifications"] });
+  expect(released).toEqual(["T1"]);
+});
+
+test("the owner's own browser is still asked about notifications", async () => {
+  const id = await live({ control: "owner" });
+  says("T1", { ask: ["notifications"] });
+  expect(askOf(id)?.wants).toEqual(["notifications"]);
+  expect(released).toEqual([]);
+});
+
+test("a remembered Allow holds in an agent's browser too", async () => {
+  rememberPermission("work", SITE, ["notifications"], "allow");
+  const id = await live();
+  says("T1", { ask: ["notifications"] });
+  expect(released).toEqual(["T1"]);
+  expect(chrome).toContain(`notifications=granted ${SITE}`);
+  expect(askOf(id)).toBeNull();
+  expect(auditRows()).toEqual([]);
+});
+
+test("another tab's Allow once is not handed to this page: the owner is asked, as before", async () => {
+  const id = await live({ control: "owner" });
+  says("T1", { ask: ["geolocation"] });
+  await answer(id, "once");
+  updateSession(id, (s) => void (s.control = "agent"));
+  says("T2", { ask: ["geolocation"] });
+  expect(released).toEqual(["T1"]);
+  expect(askOf(id)?.wants).toEqual(["geolocation"]);
+});
+
+test("a page that asks when the session is already gone is not refused and breaks nothing", async () => {
+  const id = await live();
+  removeSession(id);
+  says("T1", { ask: ["notifications"] });
+  expect(released).toEqual([]);
+  expect(auditRows()).toEqual([]);
+});
+
+test("refusing notifications leaves an open camera question as it is", async () => {
+  const id = await live();
+  says("T1", { ask: ["camera"] });
+  const before = askOf(id);
+  says("T1", { ask: ["notifications"] });
+  expect(released).toEqual(["T1"]);
+  expect(askOf(id)).toEqual(before);
+  expect(told).toEqual([id]);
 });
 
 test("an agent can never answer or change a permission", async () => {

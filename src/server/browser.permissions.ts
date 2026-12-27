@@ -1,6 +1,7 @@
 import { askBinding } from "../browser/browser.ask.script.ts";
+import { auditBrowser, driverOf, hostPath } from "../browser/browser.audit.ts";
 import { rememberPermission, sitePermissions } from "../browser/browser.permissions.ts";
-import { askText, deviceProblem, isPermissionName, originOf, type PermissionAnswer, type PermissionName, type PermissionSetting } from "../browser/browser.permissions.text.ts";
+import { askText, deviceProblem, isPermissionName, originOf, REFUSED_FOR_AGENTS, type PermissionAnswer, type PermissionName, type PermissionSetting } from "../browser/browser.permissions.text.ts";
 import { readSession, readSessions, updateSession, type StoredSession } from "../browser/browser.registry.ts";
 import type { Runner } from "../browser/browser.runner.ts";
 import type { BrowserAsk } from "../browser/browser.types.ts";
@@ -9,7 +10,8 @@ import type { ChromeSetting, linkPermissions, PermissionLink } from "./browser.p
 // The site permissions of every open browser, while the dashboard runs: what is remembered for its profile is set as soon
 // as it is open, a page that asks for something undecided shows up as the session's `ask` (live view, needs-you), and the
 // owner's answer (browser.permissions.api.ts, the only way to give one) is set in Chrome. The page itself waits
-// (browser.ask.script.ts) and goes on when Chrome says the permission changed.
+// (browser.ask.script.ts) and goes on when Chrome says the permission changed. In an agent's browser some requests
+// (REFUSED_FOR_AGENTS) are let go without a question: Chrome then refuses them by itself.
 
 const RETRY_FIRST_MS = 1000;
 const RETRY_MAX_MS = 30_000;
@@ -48,6 +50,8 @@ interface Watch {
   asks: Ask[];
   /** What "Allow once" gave: it ends with the tab's document. */
   once: { page: string; origin: string; name: PermissionName }[];
+  /** Per tab's document, the refusals already in the audit: a page may ask again and again. */
+  refused: Map<string, Set<string>>;
   timer: ReturnType<typeof setTimeout> | null;
   delay: number;
 }
@@ -105,12 +109,27 @@ export function createPermissionWatch(h: PermissionHooks) {
     retry(id, w, why);
   }
 
+  function auditRefusal(id: string, w: Watch, page: string, origin: string, wants: PermissionName[], s: StoredSession) {
+    const what = [...wants].sort().join(".");
+    const seen = w.refused.get(page) ?? new Set<string>();
+    if (seen.has(`${origin} ${what}`)) return;
+    w.refused.set(page, seen.add(`${origin} ${what}`));
+    const failed = auditBrowser({ verb: "permission", decision: "deny", session: id, profile: s.profile, agent: s.owner.agent, target: hostPath(origin), callerId: null, by: driverOf(s), note: `block:by-app:${what}` }); // no spaces: the audit drops such a note
+    if (failed) console.warn(`dashboard: browser ${id}: refusing ${what} for ${origin}: ${failed}`);
+  }
+
   /** A held call of this document: it goes on when all it wants is answered for it, else the owner is asked for the rest. */
   function onAsk(id: string, w: Watch, page: string, origin: string, names: PermissionName[], release: () => void) {
     if (!names.length) return;
     const own = (n: PermissionName) => settingOf(w, origin, n) ?? (w.once.some((o) => o.page === page && o.origin === origin && o.name === n) ? "allow" : null);
     const wants = names.filter((n) => own(n) === null);
     if (!wants.length || names.some((n) => own(n) === "block")) return release();
+    const s = readSession(id);
+    // "granted" here is another tab's "Allow once": letting the call go would hand it to this page, so the owner is asked.
+    if (s?.control === "agent" && wants.every((n) => REFUSED_FOR_AGENTS.includes(n) && standing(w, origin, n) !== "granted")) {
+      release(); // nothing is set in Chrome, which refuses what is not allowed
+      return auditRefusal(id, w, page, origin, wants, s);
+    }
     const same = w.asks.find((a) => a.page === page && a.origin === origin && a.wants.join() === wants.join());
     if (same) return void same.release.push(release);
     if (w.asks.length >= ASKS_MAX) return;
@@ -141,6 +160,7 @@ export function createPermissionWatch(h: PermissionHooks) {
   function onLeft(id: string, w: Watch, page: string) {
     const ended = w.once.filter((o) => o.page === page);
     w.once = w.once.filter((o) => o.page !== page);
+    w.refused.delete(page);
     for (const o of ended) {
       if (w.once.some((x) => x.origin === o.origin && x.name === o.name)) continue; // another tab still has its own
       w.link?.set(o.origin, o.name, standing(w, o.origin, o.name)).catch((e: Error) => {
@@ -246,7 +266,7 @@ export function createPermissionWatch(h: PermissionHooks) {
       for (const id of [...watches.keys()]) if (!ids.has(id)) stop(id);
       for (const s of sessions) {
         if (watches.has(s.id) || opening(s)) continue;
-        const w: Watch = { profile: s.profile, link: null, asks: [], once: [], timer: null, delay: RETRY_FIRST_MS };
+        const w: Watch = { profile: s.profile, link: null, asks: [], once: [], refused: new Map(), timer: null, delay: RETRY_FIRST_MS };
         watches.set(s.id, w);
         // A question left by a dashboard that has since gone: its page asks again by itself.
         if (s.ask && !h.otherDashboard?.()) publish(s.id, w);

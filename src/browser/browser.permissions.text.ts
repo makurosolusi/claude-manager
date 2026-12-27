@@ -5,6 +5,9 @@ export const PERMISSION_NAMES = ["camera", "microphone", "geolocation", "notific
 export type PermissionName = (typeof PERMISSION_NAMES)[number];
 export const isPermissionName = (v: unknown): v is PermissionName => (PERMISSION_NAMES as readonly unknown[]).includes(v);
 
+/** In a browser an agent drives, these are refused by themselves: news sites ask for them unprompted, and the work goes on without. */
+export const REFUSED_FOR_AGENTS: readonly PermissionName[] = ["notifications", "geolocation", "clipboard-read"];
+
 /** What the owner can answer. */
 export const PERMISSION_ANSWERS = ["allow", "once", "block"] as const;
 export type PermissionAnswer = (typeof PERMISSION_ANSWERS)[number];

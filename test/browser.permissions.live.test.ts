@@ -14,7 +14,7 @@ import { agentBrowserPath, binDir } from "../src/browser/browser.paths.ts";
 import { sitePermissions } from "../src/browser/browser.permissions.ts";
 import { AGENT_BROWSER_PIN } from "../src/browser/browser.pin.ts";
 import { setHolderCheck } from "../src/browser/browser.profiles.ts";
-import { readSession, readSessions } from "../src/browser/browser.registry.ts";
+import { readSession, readSessions, updateSession } from "../src/browser/browser.registry.ts";
 import { closeById, openSession } from "../src/browser/browser.session.ts";
 import { linkPermissions } from "../src/server/browser.permissions.cdp.ts";
 import { createPermissionWatch, type PermissionWatch } from "../src/server/browser.permissions.ts";
@@ -133,8 +133,22 @@ describe.skipIf(!chrome)("site permissions (real Chrome, fake camera)", () => {
     }
   }, TIMEOUT_MS);
 
+  test("an agent's page that asks to send notifications is told no at once, and nobody is told", async () => {
+    const s = await openSession({ url: url(), profile: "quiet" }, { agent: true, id: "abcdef123456", by: "manager:abcdef123456" }, deps);
+    // Within 5 s, so it is the watcher that let the call go: the page's own give-up takes 10.
+    await evaluate(s.id, "note()");
+    let state = "waiting";
+    for (const end = Date.now() + 5000; state === "waiting" && Date.now() < end; await Bun.sleep(100)) state = await evaluate(s.id, "document.body.dataset.note");
+    expect(["default", "denied"]).toContain(state);
+    expect(readSession(s.id)).toMatchObject({ attention: null });
+    expect(readSession(s.id)?.ask ?? null).toBeNull();
+    expect(told).not.toContain(s.id);
+    await closeById(s.id, CALLER, deps);
+  }, TIMEOUT_MS);
+
   test("an allowed site gets the location Chrome has (a set one here)", async () => {
     const s = await openSession({ url: url(), profile: "geo" }, CALLER, deps);
+    updateSession(s.id, (r) => void (r.control = "owner")); // an agent's browser is refused the location by itself
     await deps.run(["--session", s.id, "set", "geo", "1.25", "103.5"]);
     await evaluate(s.id, "void navigator.geolocation.getCurrentPosition((p) => { document.body.dataset.geo = 'at ' + p.coords.latitude; }, (e) => { document.body.dataset.geo = 'error ' + e.code; }, { timeout: 5000 })");
     const ask = await asked(s.id);
@@ -189,7 +203,8 @@ describe.skipIf(!chrome)("site permissions (real Chrome, fake camera)", () => {
     await evaluate(s.id, "cam()");
     await shows(s.id, "cam", "ok fake_device_0");
 
-    // Another permission is another question.
+    // Another permission is another question. Notifications are asked only of the owner, so they take the browser over.
+    updateSession(s.id, (r) => void (r.control = "owner"));
     await evaluate(s.id, "note()");
     const third = await asked(s.id);
     expect(third.wants).toEqual(["notifications"]);
