@@ -195,7 +195,8 @@ describe("dates and history", () => {
     const out = renderToStaticMarkup(<Decisions decisions={[{ act: "later", by: "manager", at: NOW, until, why: "waiting for keys" }]} />);
     const said = "The manager put it off until 2 Jan. Why: waiting for keys";
     expect(out).toContain(said);
-    const h = { id: 1, kind: "field", field: "decision", old: null, new: "later", why: "waiting for keys", ref: JSON.stringify({ until }), by: "manager:m1", at: NOW } as TaskHistory;
+    expect(out).toMatch(/<h4[^>]*><svg[^>]*lucide-gavel/);
+    const h ={ id: 1, kind: "field", field: "decision", old: null, new: "later", why: "waiting for keys", ref: JSON.stringify({ until }), by: "manager:m1", at: NOW } as TaskHistory;
     expect(historyText(h)).toBe(said);
   });
 });

@@ -68,6 +68,7 @@ describe("Pack detail and plan", () => {
     expect(html).toContain("Will be hired as auditor");
     expect(html).toContain("Installed as scanner v0.9.0: will be reused");
     expect(html).toContain("Hire division");
+    expect(html).toMatch(/<h3 id="pack-rules"[^>]*><svg[^>]*lucide-scroll-text/);
   });
   test("plan shows hire vs reuse with the pin note, renames, dropped items and the rules", () => {
     const html = renderToStaticMarkup(<PlanBody plan={plan} divisionId="security-team" onDivisionId={noop} disabled={false} />);

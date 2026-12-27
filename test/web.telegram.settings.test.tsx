@@ -66,6 +66,7 @@ describe("remotes", () => {
     expect(html).toContain("Linked to an old bot or account");
     expect(html).toContain(">Link again<");
     expect(html).toContain(">Unlink<");
+    expect(html).toMatch(/<h3[^>]*><svg[^>]*lucide-server/);
     expect(renderToStaticMarkup(createElement(TelegramRemotes, { status: base, disabled: false, onChange: noop }))).toContain("No remotes yet");
   });
 

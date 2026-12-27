@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Search, Send, Settings, X } from "lucide-react";
+import { ArrowLeft, Radio, Search, Send, Settings, WifiOff, X } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
-import { LiveDot } from "@/components/live.dot.tsx";
 import { TelegramChat, TgSearchBar } from "@/components/telegram.chat.tsx";
 import { TelegramComposer } from "@/components/telegram.composer.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import { buttonVariants, Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
 import { TG_SAY } from "@/lib/telegram.words.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
@@ -41,6 +41,7 @@ export function TgFooter({ page, rows, onSent }: { page: HistoryState["page"]; r
 function TgHeader({ page, searching, onSearch, onBack }: { page: HistoryState["page"]; searching: boolean; onSearch: () => void; onBack?: () => void }) {
   const bot = page?.bot;
   const status = tgStatus(page);
+  const StatusIcon = status.tone === "success" ? Radio : WifiOff;
   return (
     <header className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur">
       <div className={cn(CHAT_COLUMN, "flex min-w-0 items-center gap-2.5 py-1.5 max-sm:px-2")}>
@@ -50,7 +51,7 @@ function TgHeader({ page, searching, onSearch, onBack }: { page: HistoryState["p
         </span>
         <div className="flex min-w-0 flex-1 flex-col">
           <h1 className="truncate text-sm font-semibold">{bot?.name ?? "Telegram"}{bot?.username && <span className="ml-1.5 font-normal text-muted-foreground">@{bot.username}</span>}</h1>
-          <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"><LiveDot tone={status.tone} pulse={status.tone === "success"} label="" /><span className="truncate">{status.text}</span></p>
+          <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"><StatusIcon aria-hidden className={cn("size-3.5 shrink-0", TONE_CLASSES[status.tone].text, status.tone === "success" && "motion-safe:animate-pulse")} /><span className="truncate">{status.text}</span></p>
         </div>
         <Button type="button" variant="ghost" size="icon" className={ICON_BTN} aria-label={searching ? TG_SAY().closeSearch : TG_SAY().search} aria-pressed={searching} onClick={onSearch}>
           {searching ? <X aria-hidden /> : <Search aria-hidden />}

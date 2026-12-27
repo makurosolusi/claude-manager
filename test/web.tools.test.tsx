@@ -69,6 +69,11 @@ describe("ToolsList", () => {
     // A tool that sends is not also called "only looks".
     expect(html.match(/Only looks/g)).toHaveLength(1);
   });
+  test("every group heading has the group's icon", () => {
+    const headings = list(USE).match(/<h2 .*?<\/h2>/g)!;
+    expect(headings.length).toBeGreaterThan(1);
+    for (const h of headings) expect(h.match(/<svg /g)).toHaveLength(2); // the fold chevron and the group
+  });
   test("before use arrives the same room is held and nothing is called unused", () => {
     const html = list(undefined);
     expect(html).not.toContain("never used");
@@ -142,6 +147,9 @@ describe("ToolDetail", () => {
   test("purpose, reach, who may, who did, the last uses and the raw text", () => {
     const html = detail();
     for (const part of ["Does Read", "It only looks; it changes nothing.", "Who may use it", "Asks you first", "By agent", "By project", "acme/web", 'href="#/sessions/s%2F1"', "What the agent is told", "Reads a file.", "file_path", "Copy name"]) expect(html).toContain(part);
+  });
+  test("each block heading has its icon", () => {
+    for (const icon of ["compass", "wrench", "shield-check", "users", "history"]) expect(detail()).toMatch(new RegExp(`<h3[^>]*><svg[^>]*lucide-${icon}`));
   });
   test("privacy hides the projects", () => {
     expect(detail({ hideProjects: true })).not.toContain("acme/web");

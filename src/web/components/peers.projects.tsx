@@ -1,3 +1,4 @@
+import { FolderGit2 } from "lucide-react";
 import { ManagerAvatar } from "@/components/manager.avatar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { shortCallAddress, type PeerManager, type PeerProject } from "@/lib/peers.client.ts";
@@ -14,7 +15,7 @@ export function PeerProjects({ projects, onCall, here = false }: { projects: Pee
     <ul className="flex flex-col gap-3">
       {projects.map((p) => (
         <li key={p.project} className="flex flex-col gap-1.5">
-          <h4 className="text-sm font-medium">{p.project}</h4>
+          <h4 className="flex items-center gap-1.5 text-sm font-medium"><FolderGit2 aria-hidden className="size-4 shrink-0 text-muted-foreground" /><span className="min-w-0 break-words">{p.project}</span></h4>
           <ul className="flex flex-col gap-1">
             {p.managers.map((m) => (
               <li key={m.handle} className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5">

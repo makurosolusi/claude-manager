@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Laptop, Monitor, Sparkles, Users, type LucideIcon } from "lucide-react";
 import { Face } from "@/components/inbox.list.tsx";
 import { muteLine } from "@/components/messages.mute.tsx";
 import { ConnectChoices, type AddKind } from "@/components/peers.add.menu.tsx";
@@ -61,9 +62,9 @@ export interface PeopleListProps {
   onConnect: (kind: AddKind) => void;
 }
 
-const Group = ({ title, children }: { title: string; children: ReactNode }) => (
+const Group = ({ title, icon: Icon, children }: { title: string; icon: LucideIcon; children: ReactNode }) => (
   <section aria-label={title} className="flex flex-col gap-1">
-    <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
+    <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{title}</h3>
     <ul className="flex flex-col gap-1 rounded-lg bg-card">{children}</ul>
   </section>
 );
@@ -129,7 +130,7 @@ export function PeopleList({ data, threads, now, manageHint, links, onWrite, onD
       <ConnectChoices onPick={onConnect} phone={manageHint !== undefined} />
       {manageHint && <p className={NOTE}>{manageHint}</p>}
       {requests.length > 0 && (
-        <Group title={t.justJoined}>
+        <Group title={t.justJoined} icon={Sparkles}>
           {requests.map((c) => (
             <Person key={c.deviceId} face={face(c)} name={c.name} note={contactLine(c)}>
               <ManageButton size="sm" className="min-h-11" hint={manageHint} aria-label={t.acceptName(c.name)} onClick={() => onAccept(c.deviceId)}>{t.accept}</ManageButton>
@@ -139,15 +140,15 @@ export function PeopleList({ data, threads, now, manageHint, links, onWrite, onD
           ))}
         </Group>
       )}
-      {friends.length > 0 && <Group title={t.friends}>{friends.map(person)}</Group>}
+      {friends.length > 0 && <Group title={t.friends} icon={Users}>{friends.map(person)}</Group>}
       {(mine.length > 0 || data.linking.length > 0) && (
-        <Group title={t.myDevices}>
+        <Group title={t.myDevices} icon={Monitor}>
           {mine.map(person)}
           {data.linking.map((l) => <LinkingRow key={l.node} linking={l} />)}
         </Group>
       )}
       <PendingInvites invites={data.invites} links={links} onCancel={onCancelInvite} />
-      <Group title={t.thisComputer}>
+      <Group title={t.thisComputer} icon={Laptop}>
         <Person face={<Face animal={mainManager(data.me.projects)?.animal} name={data.me.name} />} name={data.me.name} line={t.tagLine(data.me.tag)}>
           <Button size="sm" variant="ghost" className="min-h-11" aria-label={t.detailsMe} onClick={() => onDetails("me")}>{t.details}</Button>
         </Person>

@@ -7,7 +7,8 @@ import { TelegramChat } from "../src/web/components/telegram.chat.tsx";
 import { TelegramComposer } from "../src/web/components/telegram.composer.tsx";
 import { inboxPartHref } from "../src/web/lib/shell.routes.ts";
 import { LIST_MAX, type ChatMsg } from "../src/web/lib/telegram.history.client.ts";
-import { TELEGRAM_SETTINGS_HREF, TgEmpty, TgFooter, tgStatus } from "../src/web/pages/telegram.page.tsx";
+import { TELEGRAM_SETTINGS_HREF, TelegramView, TgEmpty, TgFooter, tgStatus } from "../src/web/pages/telegram.page.tsx";
+import { hold, resetStore } from "../src/web/lib/api.store.ts";
 
 // test-only fixtures: local-time stamps
 const at = (d: number, h: number, mi = 0) => new Date(2026, 11, d, h, mi).toISOString();
@@ -23,6 +24,22 @@ const chat = (rows: ChatMsg[], over: { more?: boolean; full?: boolean; q?: strin
 const noop = () => {};
 const empty = (p: TgHistoryPage | null, over: { rows?: number; q?: string; error?: string | null } = {}) =>
   html(createElement(TgEmpty, { page: p, rows: over.rows ?? 0, q: over.q ?? "", error: over.error ?? null, onRetry: noop, onClear: noop }));
+
+test("the status line: a pulsing radio while listening, a still wifi-off when not linked", () => {
+  const header = (linked: boolean) => {
+    resetStore();
+    hold("page:telegram.history?limit=50&q=", { page: page({ linked }), messages: [] });
+    return html(createElement(TelegramView)).match(/<header.*?<\/header>/)![0];
+  };
+  try {
+    expect(header(true)).toMatch(/lucide-radio [^"]*text-tone-success-fg motion-safe:animate-pulse[^>]*>.*?<span class="truncate">Linked · listening/);
+    const off = header(false);
+    expect(off).toMatch(/lucide-wifi-off [^"]*text-tone-neutral-fg"[^>]*>.*?<span class="truncate">Not linked/);
+    expect(off).not.toContain("animate-pulse");
+  } finally {
+    resetStore();
+  }
+});
 
 test("Telegram is a conversation of the Inbox", () => {
   expect(inboxPartHref("/telegram")).toBe("#/inbox?c=telegram");

@@ -116,6 +116,13 @@ describe("people list", () => {
     expect(renderToStaticMarkup(<PeopleList {...props()} />)).not.toContain(PHONE_MANAGE_HINT);
   });
 
+  test("each group heading has its icon, and a link not made yet is an icon that still says so", () => {
+    const html = renderToStaticMarkup(<PeopleList {...props({ data: overview({ contacts: [rina], linking: [{ node: "box" } as PeersOverview["linking"][number]] }) })} />);
+    for (const icon of ["sparkles", "monitor", "laptop"]) expect(html).toMatch(new RegExp(`<h3[^>]*><svg[^>]*lucide-${icon}`));
+    expect(html).toMatch(/<span role="img" aria-label="[^"]+" class="[^"]*text-tone-warning-fg"><svg[^>]*lucide-unlink/);
+    expect(html).not.toContain("border-tone-warning");
+  });
+
   test("first run explains how to connect; another device's name is plain text", () => {
     const html = renderToStaticMarkup(<PeopleList {...props({ data: overview() })} />);
     expect(html).toContain("Send someone a code. Once they join, you can write to each other.");

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Ban, Bot, Monitor, PenLine, Users, type LucideIcon } from "lucide-react";
 import { Face } from "@/components/inbox.list.tsx";
 import { PeopleFace } from "@/components/people.list.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -70,7 +70,8 @@ export const searchTargets = (groups: readonly TargetGroup[], query: string): Ta
   return groups.map((g) => ({ ...g, targets: g.targets.filter((t) => `${t.name} ${t.detail} ${t.device}`.toLowerCase().includes(q)) })).filter((g) => g.targets.length > 0);
 };
 
-const HEADING = "bg-muted/40 px-3 py-1 text-xs font-semibold text-muted-foreground uppercase";
+const HEADING = "flex items-center gap-1.5 bg-muted/40 px-3 py-1 text-xs font-semibold text-muted-foreground uppercase";
+const GROUP_ICON: Record<TargetGroup["label"], LucideIcon> = { People: Users, "My devices": Monitor, "Their managers": Bot, "My managers": Bot };
 
 /** The list to choose from: a person opens their private chat, a manager the newest conversation or a new one; "New topic" always starts one. */
 export function Choices({ groups, unavailable, conversations, onPerson, onOpen, onCompose }: {
@@ -80,33 +81,36 @@ export function Choices({ groups, unavailable, conversations, onPerson, onOpen, 
   const say = NEW_SAY();
   return (
     <>
-      {groups.map((g) => (
-        <section key={g.label} aria-label={say.groups[g.label]}>
-          <h3 className={HEADING}>{say.groups[g.label]}</h3>
-          <ul className="flex flex-col gap-1">
-            {g.targets.map((t) => {
-              const { person } = t;
-              const open = person ? undefined : newestWith(conversations, t);
-              return (
-                <li key={t.key} className="flex min-w-0 items-center gap-2 pr-2">
-                  <button type="button" data-companion-row="" onClick={() => (person ? onPerson(person) : open ? onOpen(open.id) : onCompose(t))} title={open ? say.open(rowName(open)) : undefined}
-                    className="focus-ring-inset flex min-h-11 min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left hover:bg-accent/50">
-                    {person ? <PeopleFace chat={{ device: person, name: t.name, nickname: null }} size={36} /> : <Face animal={t.animal} name={t.name} />}
-                    <span className="flex min-w-0 flex-col">
-                      <span className="truncate text-sm font-medium">{t.name}</span>
-                      <span className={cn("text-xs text-muted-foreground", person ? "line-clamp-2 [overflow-wrap:anywhere]" : "truncate")}>{t.detail}</span>
-                    </span>
-                  </button>
-                  {open && <Button type="button" size="sm" variant="ghost" className="min-h-11 shrink-0" aria-label={say.newTopicWith(t.name)} onClick={() => onCompose(t)}>{say.newTopic}</Button>}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
+      {groups.map((g) => {
+        const Icon = GROUP_ICON[g.label];
+        return (
+          <section key={g.label} aria-label={say.groups[g.label]}>
+            <h3 className={HEADING}><Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{say.groups[g.label]}</h3>
+            <ul className="flex flex-col gap-1">
+              {g.targets.map((t) => {
+                const { person } = t;
+                const open = person ? undefined : newestWith(conversations, t);
+                return (
+                  <li key={t.key} className="flex min-w-0 items-center gap-2 pr-2">
+                    <button type="button" data-companion-row="" onClick={() => (person ? onPerson(person) : open ? onOpen(open.id) : onCompose(t))} title={open ? say.open(rowName(open)) : undefined}
+                      className="focus-ring-inset flex min-h-11 min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left hover:bg-accent/50">
+                      {person ? <PeopleFace chat={{ device: person, name: t.name, nickname: null }} size={36} /> : <Face animal={t.animal} name={t.name} />}
+                      <span className="flex min-w-0 flex-col">
+                        <span className="truncate text-sm font-medium">{t.name}</span>
+                        <span className={cn("text-xs text-muted-foreground", person ? "line-clamp-2 [overflow-wrap:anywhere]" : "truncate")}>{t.detail}</span>
+                      </span>
+                    </button>
+                    {open && <Button type="button" size="sm" variant="ghost" className="min-h-11 shrink-0" aria-label={say.newTopicWith(t.name)} onClick={() => onCompose(t)}>{say.newTopic}</Button>}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
       {unavailable.length > 0 && (
         <section aria-label={say.cannot}>
-          <h3 className={HEADING}>{say.cannot}</h3>
+          <h3 className={HEADING}><Ban aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{say.cannot}</h3>
           <ul className="flex flex-col gap-1">
             {unavailable.map((u) => (
               <li key={u.name} data-companion-row="" className="flex min-h-11 items-center gap-2 px-3 py-1 text-xs text-muted-foreground">
@@ -186,7 +190,7 @@ export function InboxNew({ conversations, handle, onPerson, onOpen, onClose }: P
     <>
       <div className="flex items-center gap-2 border-b px-2 py-1">
         <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={() => (chosen ? setChosen(null) : onClose())}><ArrowLeft aria-hidden />{NEW_SAY().back}</Button>
-        <h2 className="text-sm font-semibold">{NEW_SAY().newMessage}</h2>
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold"><PenLine aria-hidden className="size-4 shrink-0 text-muted-foreground" />{NEW_SAY().newMessage}</h2>
       </div>
       {target?.handle ? <div className={cn(COLUMN, "min-h-0 flex-1 overflow-y-auto")}><Compose key={target.key} target={target} handle={target.handle} onSent={(id) => onOpen(`t:${id}`)} /></div> : (
         <>

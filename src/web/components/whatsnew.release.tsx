@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ArrowUp, ChevronRight, Circle, Plus, Sparkles, Wrench, type LucideIcon } from "lucide-react";
 import { words } from "../../lang/lang.ts";
 import type { NoteItem, Release, WhatsnewSeen } from "../../whatsnew/whatsnew.types.ts";
 import { Button } from "@/components/ui/button.tsx";
@@ -19,6 +19,9 @@ const SAY = words(
 );
 
 const HIGHLIGHT_COLS = ["", "", "md:grid-cols-2", "md:grid-cols-3"];
+/** A category without its own picture gets a plain circle. */
+const CATEGORY_ICON: Partial<Record<string, LucideIcon>> = { new: Plus, improved: ArrowUp, fixed: Wrench };
+const CATEGORY_HEADING = "flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-fg-subtle uppercase";
 
 /** A group's lines: the first GROUP_LINES until `all`, with the button that opens and folds the rest. */
 export function GroupLines({ items, all, onToggle, isFresh }: { items: NoteItem[]; all: boolean; onToggle: () => void; isFresh: (i: NoteItem) => boolean }) {
@@ -71,16 +74,19 @@ export function WhatsnewRelease({ release, open, seen, flat }: { release: Releas
           <>
             {pinned.length > 0 && (
               <section aria-label={t.highlightsIn(label)} className="flex flex-col gap-2">
-                <h3 className="text-[11px] font-medium tracking-wide text-fg-subtle uppercase">{t.highlights}</h3>
+                <h3 className={CATEGORY_HEADING}><Sparkles aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{t.highlights}</h3>
                 <ul className={cn("grid gap-2", HIGHLIGHT_COLS[pinned.length])}>{pinned.map((i) => <WhatsnewItem key={i.id} item={i} pinned fresh={isFresh(i)} />)}</ul>
               </section>
             )}
-            {groupByCategory(release).map((g) => (
-              <section key={g.category} aria-label={t.groupIn(category[g.category], label)} className="flex flex-col gap-2">
-                <h3 className="text-[11px] font-medium tracking-wide text-fg-subtle uppercase">{category[g.category]}</h3>
-                <Group items={g.items} isFresh={isFresh} />
-              </section>
-            ))}
+            {groupByCategory(release).map((g) => {
+              const Icon = CATEGORY_ICON[g.category] ?? Circle;
+              return (
+                <section key={g.category} aria-label={t.groupIn(category[g.category], label)} className="flex flex-col gap-2">
+                  <h3 className={CATEGORY_HEADING}><Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{category[g.category]}</h3>
+                  <Group items={g.items} isFresh={isFresh} />
+                </section>
+              );
+            })}
           </>
         )}
       </div>

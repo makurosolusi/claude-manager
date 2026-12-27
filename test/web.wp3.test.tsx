@@ -90,6 +90,7 @@ describe("division squad card and peek", () => {
   test("peek lists the members with what they are doing, the manager's profile link and the actions", () => {
     const out = html(<DivisionPeek division={division} live={live} onClose={() => {}} onStart={() => {}} />);
     for (const s of ["Cody", "Working", 'href="#/agents/frontend-manager"', "Start manager", "Open division", "proj/shop"]) expect(out).toContain(s);
+    expect(out).toMatch(/<h3 id="peek-team"[^>]*><svg[^>]*lucide-users/);
     expect(html(<DivisionPeek division={null} onClose={() => {}} />)).not.toContain("Open division");
   });
   test("the roster note only speaks near or past a limit", () => {

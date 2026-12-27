@@ -112,6 +112,14 @@ describe("list", () => {
     expect(chips).toContain('Feedback<span class="tabular-nums">4</span>');
   });
 
+  test("the headings carry their icon; without anything to answer there is no heading", () => {
+    const both = list({ items: rows });
+    expect(both).toMatch(/<h2[^>]*><svg[^>]*lucide-circle-(help|question-mark)[^>]*aria-hidden="true"/);
+    expect(both).toMatch(/<h2[^>]*><svg[^>]*lucide-clock[^>]*>.*?<\/svg>Recent<\/h2>/);
+    expect(list({ items: rows.filter((c) => !c.waiting && !c.ask && !c.unread) })).not.toContain("<h2");
+    expect(html(createElement(MessageHits, { show: "all", hits: [] }))).toMatch(/<h2[^>]*><svg[^>]*lucide-search/);
+  });
+
   test("message hits link to their conversation and stay plain text", () => {
     const out = html(createElement(MessageHits, { show: "all", hits: [{ id: "1", threadId: "T9", device: "d", title: "Plan", from: "Rusa", text: "<img src=x>" }] }));
     expect(out).toContain('href="#/inbox?c=t%3AT9"');

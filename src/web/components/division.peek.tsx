@@ -1,3 +1,4 @@
+import { FolderGit2, Users } from "lucide-react";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import { BotIdentity } from "@/components/bot.identity.tsx";
 import { leadHref, leadLine } from "@/components/division.card.tsx";
@@ -36,7 +37,7 @@ export function DivisionPeek({ division: d, onClose, live, onStart }: DivisionPe
               <BotIdentity name="manager" manager size="lg" presence={live?.get(d.agent)?.presence ?? "offline"} line={leadLine(d, live)} href={leadHref(d)} />
             </section>
             <section aria-labelledby="peek-team" className="flex flex-col gap-2">
-              <h3 id="peek-team" className="text-xs font-medium text-muted-foreground">{say.team} · {agentsText(d.roster.length)}</h3>
+              <h3 id="peek-team" className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Users aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{say.team} · {agentsText(d.roster.length)}</h3>
               {d.roster.length === 0 ? <p className="text-sm text-muted-foreground">{say.nobody}</p> : (
                 <ul className="flex flex-col gap-1">
                   {d.roster.map((name) => {
@@ -53,7 +54,7 @@ export function DivisionPeek({ division: d, onClose, live, onStart }: DivisionPe
             </section>
             {d.projects.length > 0 && (
               <section aria-label={say.projects} className="flex flex-col gap-1.5 text-sm">
-                <h3 className="text-xs font-medium text-muted-foreground">{say.defaultFor(d.projects.length)}</h3>
+                <h3 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><FolderGit2 aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{say.defaultFor(d.projects.length)}</h3>
                 <ul className="flex flex-col gap-1">{d.projects.map((p) => <li key={p} title={p} className="truncate">{fmtProject(p)}</li>)}</ul>
               </section>
             )}

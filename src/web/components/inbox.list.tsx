@@ -1,5 +1,5 @@
 import { useEffect, useState, type Ref } from "react";
-import { BellOff, Lock, Send } from "lucide-react";
+import { BellOff, CircleHelp, Clock, Lock, Search, Send, type LucideIcon } from "lucide-react";
 import { FilterChips } from "@/components/filter.chips.tsx";
 import { SearchField } from "@/components/search.field.tsx";
 import { LIST_SAY } from "@/lib/inbox.words.ts";
@@ -19,6 +19,7 @@ import { PEERS_PATH } from "@/lib/peers.client.ts";
 import { apiJson } from "@/lib/workspace.files.ts";
 
 const SEARCH_DEBOUNCE_MS = 300;
+const LIST_HEADING = "flex items-center gap-1.5 bg-muted/40 px-3 py-1 text-xs font-semibold text-muted-foreground uppercase";
 /** A row of the list pane; the open one is tinted and in stronger text. */
 export const INBOX_ROW = "focus-ring-inset relative flex min-h-11 items-center gap-3 px-3 py-2 hover:bg-accent/50 aria-[current=true]:bg-tone-info-bg aria-[current=true]:font-semibold aria-[current=true]:hover:bg-tone-info-bg";
 
@@ -120,10 +121,10 @@ export function InboxRows({ items, show, current }: { items: readonly Conversati
   const list = (label: string, rows: Conversation[]) => (
     <ul aria-label={label} className="flex flex-col gap-1">{rows.map((c) => <Row key={c.id} c={c} current={isOpen(c, current)} show={show} />)}</ul>
   );
-  const heading = (text: string) => <h2 className="bg-muted/40 px-3 py-1 text-xs font-semibold text-muted-foreground uppercase">{text}</h2>;
+  const heading = (text: string, Icon: LucideIcon) => <h2 className={LIST_HEADING}><Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{text}</h2>;
   const t = LIST_SAY();
   if (!need.length) return list(t.conversations, rest);
-  return <>{heading(t.needs)}{list(t.needs, need)}{rest.length > 0 && <>{heading(t.recent)}{list(t.recent, rest)}</>}</>;
+  return <>{heading(t.needs, CircleHelp)}{list(t.needs, need)}{rest.length > 0 && <>{heading(t.recent, Clock)}{list(t.recent, rest)}</>}</>;
 }
 
 /** A message the server found (GET /api/peers/search); title, sender and text are other devices' words. */
@@ -132,7 +133,7 @@ export interface MessageHit { id: string; threadId: string; device: string; titl
 export function MessageHits({ hits, show, query = "" }: { hits: readonly MessageHit[]; show: InboxFilter; query?: string }) {
   return (
     <>
-      <h2 className="bg-muted/40 px-3 py-1 text-xs font-semibold text-muted-foreground uppercase">{LIST_SAY().inMessages}</h2>
+      <h2 className={LIST_HEADING}><Search aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{LIST_SAY().inMessages}</h2>
       {hits.length === 0 ? <p role="status" className="px-3 py-2 text-sm text-muted-foreground">{LIST_SAY().noHit}</p> : (
         <ul aria-label={LIST_SAY().found} className="flex flex-col gap-1">
           {hits.map((h) => (

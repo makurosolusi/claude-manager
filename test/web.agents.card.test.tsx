@@ -75,6 +75,7 @@ describe("card", () => {
     expect(html).not.toContain("—");
     const p = peek(builtin);
     for (const s of ["it is part of Claude Code", "Same model as the session that starts it", "Open profile", 'href="#/divisions/frontend"']) expect(p).toContain(s);
+    expect(p).toMatch(/<h3[^>]*><svg[^>]*lucide-network/);
   });
   test("a preset card: nickname, role, tagline, a quiet state line and change badges; the model lives in the peek", () => {
     const html = card({ ...preset, customized: ["prompt"], default_changed: true });

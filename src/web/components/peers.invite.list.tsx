@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Mail } from "lucide-react";
 import { InviteQr } from "@/components/peers.invite.tsx";
 import { ManageButton } from "@/components/peers.contact.card.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -29,7 +30,7 @@ export function PendingInvites({ invites, links, onCancel }: {
   const t = PEERS_SAY();
   return (
     <section aria-labelledby="peers-invites-h" className="flex flex-col gap-1">
-      <h2 id="peers-invites-h" className="px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t.pending(friends.length)}</h2>
+      <h2 id="peers-invites-h" className="flex items-center gap-1.5 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Mail aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{t.pending(friends.length)}</h2>
       <ul className="flex flex-col gap-1">
         {friends.map((i) => {
           const link = links.get(i.expiresAt);

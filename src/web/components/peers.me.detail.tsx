@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Bot, Lock, UserRound } from "lucide-react";
 import type { RunChange } from "@/components/peers.contact.detail.tsx";
 import { PeerProjects } from "@/components/peers.projects.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
@@ -16,7 +17,7 @@ export function MeDetail({ me, manageHint, run, onCall, onClose }: { me: PeerMe;
     <SidePanel open title={me.name} description={`#${me.tag} · ${t.thisDevice}`} onClose={onClose}>
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4 sm:px-6">
         <section aria-label={t.name} className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t.name}</h3>
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><UserRound aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{t.name}</h3>
           {name === null ? <div><Button variant="outline" size="sm" onClick={() => setName(me.name)}>{t.rename}</Button></div>
             : <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void run(t.renameIt, () => renameDevice(name)).then((ok) => ok && setName(null)); }}>
               <Input aria-label={t.deviceName} value={name} maxLength={40} onChange={(e) => setName(e.target.value)} autoFocus />
@@ -25,7 +26,7 @@ export function MeDetail({ me, manageHint, run, onCall, onClose }: { me: PeerMe;
             </form>}
         </section>
         <section aria-label={t.hidden} className="flex flex-col gap-1">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t.hiddenFrom}</h3>
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Lock aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{t.hiddenFrom}</h3>
           {manageHint && me.projects.length > 0 && <p className="text-sm text-muted-foreground">{t.onComputer}</p>}
           {me.projects.length === 0 && <p className="text-sm text-muted-foreground">{t.noProjectsYet}</p>}
           {me.projects.map((p) => (
@@ -35,7 +36,7 @@ export function MeDetail({ me, manageHint, run, onCall, onClose }: { me: PeerMe;
           ))}
         </section>
         <section aria-label={t.managers} className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t.managers}</h3>
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Bot aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{t.managers}</h3>
           <PeerProjects projects={me.projects} onCall={onCall} here />
         </section>
       </div>

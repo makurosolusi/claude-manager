@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Ban, Check, Copy, Hand, type LucideIcon } from "lucide-react";
+import { Ban, Check, Compass, Copy, Hand, History, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { NewMark, ReachChips } from "@/components/tools.chips.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -27,9 +27,9 @@ export interface ToolDetailProps {
   now: number;
 }
 
-export const Block = ({ title, children }: { title: string; children: ReactNode }) => (
+export const Block = ({ title, icon: Icon, children }: { title: string; icon?: LucideIcon; children: ReactNode }) => (
   <section className="flex flex-col gap-2">
-    <h3 className="text-xs font-semibold text-muted-foreground uppercase">{title}</h3>
+    <h3 className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground uppercase">{Icon && <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}{title}</h3>
     {children}
   </section>
 );
@@ -153,19 +153,19 @@ export function ToolDetail(p: ToolDetailProps) {
         </p>
         <ExactName name={row.name} />
       </div>
-      <Block title={say.purpose}><p className="text-sm break-words">{purposeOf(row)}</p></Block>
-      <Block title={say.canDo}>
+      <Block title={say.purpose} icon={Compass}><p className="text-sm break-words">{purposeOf(row)}</p></Block>
+      <Block title={say.canDo} icon={Wrench}>
         <p className="text-sm">{row.reach ? row.reach.filter((r) => r !== "reads" || row.reach!.length === 1).map((r) => say.reachLines[r]).join(" ") : say.reachUnknownLine}</p>
         <ReachChips reach={row.reach} />
       </Block>
-      <Block title={say.mayUse}><MayUse roles={row.roles} /></Block>
-      <Block title={say.whoUsed}>
+      <Block title={say.mayUse} icon={ShieldCheck}><MayUse roles={row.roles} /></Block>
+      <Block title={say.whoUsed} icon={Users}>
         {isSkill(row) ? <p className="text-sm text-muted-foreground">{say.skillUseDetail}</p> : <>
           <p className="text-sm text-muted-foreground">{use ? useLine(use, row.name, p.now) : p.useFailed ? say.useFailed : "…"}</p>
           {used ? <WhoUsed use={used} hideProjects={p.hideProjects} /> : use && <p className="text-sm text-muted-foreground">{say.neverDetail}</p>}
         </>}
       </Block>
-      {!isSkill(row) && <Block title={say.recent}><Recent {...p} /></Block>}
+      {!isSkill(row) && <Block title={say.recent} icon={History}><Recent {...p} /></Block>}
       <div className="shrink-0 overflow-clip rounded-lg bg-foreground/[0.04]">
         <Fold title={say.told}>
           <div className="flex flex-col gap-3 p-4">

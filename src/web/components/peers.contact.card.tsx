@@ -1,4 +1,5 @@
 import type { ComponentProps } from "react";
+import { Unlink } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { linkingLabel, type PeerLinking } from "@/lib/peers.client.ts";
 import { PEERS_SAY } from "@/lib/peers.words.ts";
@@ -7,7 +8,7 @@ import { PEERS_SAY } from "@/lib/peers.words.ts";
 export function LinkingRow({ linking }: { linking: PeerLinking }) {
   return (
     <li className="flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left text-sm">
-      <span role="img" aria-label={PEERS_SAY().notLinked}className="size-2.5 shrink-0 rounded-full border-2 border-tone-warning" />
+      <span role="img" aria-label={PEERS_SAY().notLinked} className="inline-flex shrink-0 text-tone-warning-fg"><Unlink aria-hidden className="size-3.5" /></span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate font-medium">{linking.node}</span>
         <span className="text-xs text-muted-foreground">{linkingLabel(linking)}</span>
