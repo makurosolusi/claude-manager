@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ImageOff } from "lucide-react";
+import { Image, ImageOff } from "lucide-react";
 import { attachmentUrl } from "../../attachments/attachments.types.ts";
 import type { StorageItem, StorageSummary } from "../../attachments/storage.types.ts";
 import { CardActions, type CardMenuItem } from "@/components/card.actions.tsx";
@@ -117,7 +117,7 @@ export function PicturesSection({ summary, readOnly, busy, now, tick, onEmptyDel
   }
   return (
     <div id="machine-pictures" className="min-w-0 scroll-mt-16">
-      <Panel title={t.pictures} action={<CardActions moreLabel={t.picturesMore} more={more} />}>
+      <Panel icon={Image} title={t.pictures}action={<CardActions moreLabel={t.picturesMore} more={more} />}>
         {hidden ? <p className="text-sm text-muted-foreground">{privacyHidden()}</p>
           : summary === null || hidden === undefined ? <Placeholders />
           : empty ? <p className="text-sm text-muted-foreground">{t.noPictures}</p>
