@@ -31,15 +31,16 @@ const key = (code: string, over: Partial<Parameters<typeof sidebarKey>[0]> = {})
 
 describe("compact chats rail", () => {
   const html = () => renderToStaticMarkup(createElement(ChatsRailContext.Provider, { value: { collapsed: true, compact: true, toggle: noop } },
-    createElement(CompactChats, { project: { name: "portal-tools", path: "~/portal-tools" }, newChatHref: "#/workspace?root=x", archived: false, onArchived: noop, onNavigate: noop, auth: connection, onSignIn: noop })));
-  test("icon-only entries carry a name and a tooltip: chip, expand, New chat, Archived, Tasks, connection dot", () => {
+    createElement(CompactChats, { project: { name: "portal-tools", path: "~/portal-tools" }, newChatHref: "#/workspace?root=x", archived: false, onArchived: noop, onNavigate: noop })));
+  test("icon-only entries carry a name and a tooltip: chip, expand, New chat, Archived chats; no Tasks or status", () => {
     const out = html();
-    for (const name of ["Show chats", "Chats in portal-tools", "New chat", "Archived", "Tasks"]) expect(out).toContain(`aria-label="${name}"`);
+    for (const name of ["Show chats", "Chats in portal-tools", "New chat", "Archived chats"]) expect(out).toContain(`aria-label="${name}"`);
+    expect(out).not.toContain("Tasks");
+    expect(out).not.toContain("Claude connected");
     expect(out).toContain(">PT<"); // the project chip replaces the "Chats in <project>" header
     expect(out).toContain("⌥L"); // the expand button's tooltip names its shortcut
-    expect(out).toContain('aria-label="Claude connected · via custom endpoint.'); // the status is a dot named for screen readers
     expect(out).not.toContain("truncate"); // nothing in the 52 px column is text that could be cut
-    expect((out.match(/role="tooltip"/g) ?? []).length).toBeGreaterThanOrEqual(6);
+    expect((out.match(/role="tooltip"/g) ?? []).length).toBeGreaterThanOrEqual(4);
   });
   test("the compact toggle shows in the wide column only while the projects pane is collapsed", () => {
     expect(renderToStaticMarkup(createElement(CompactToggle))).toBe("");

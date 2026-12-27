@@ -1,0 +1,1 @@
+The Workspace's left list gives its height to your projects: New chat sits on the Projects line, the archive is in the list's "…" menu, and Tasks and My requests are in the chat's "…" menu. [Open Workspace](#/workspace)
