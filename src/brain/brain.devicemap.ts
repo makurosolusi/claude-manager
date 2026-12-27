@@ -21,7 +21,7 @@ export interface DeviceProject {
   key: string;
   name: string;
   updatedAt: string;
-  manager?: { call: string; status: string };
+  manager?: { call: string; status: string; aliases?: string[] };
 }
 
 /** Most recent manager of each brain key (last event, else created), by `brainKey`. */
@@ -45,7 +45,7 @@ export function deviceProjects(cwd: string): DeviceProject[] {
     const d = describeRow(row);
     if (d.missing || !d.path || isPrivate(d.path)) continue;
     const m = managers.get(row.key);
-    out.push({ key: row.key, name: d.name ?? row.key, updatedAt: row.updatedAt, ...(m?.callName ? { manager: { call: m.callName, status: m.status } } : {}) });
+    out.push({ key: row.key, name: d.name ?? row.key, updatedAt: row.updatedAt, ...(m?.callName ? { manager: { call: m.callName, status: m.status, ...(m.aliases?.length ? { aliases: m.aliases } : {}) } } : {}) });
   }
   return out;
 }

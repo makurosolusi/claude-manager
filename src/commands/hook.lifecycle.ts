@@ -6,6 +6,7 @@ import { latelyFor } from "../brain/brain.lately.ts";
 import { readBrain } from "../brain/brain.store.ts";
 import { deviceMapBlock } from "../brain/brain.devicemap.ts";
 import { HOST_SESSION_ENV, readOwned, type OwnedMap } from "../host/host.owned.ts";
+import { loadState } from "../host/host.state.ts";
 import { identityLine } from "../host/manager.label.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import { SESSION_NAME_ENV, SESSION_NAME_ID_ENV, validSessionName } from "../host/session.name.ts";
@@ -161,6 +162,13 @@ function orNone(what: string, read: () => string): string {
   }
 }
 
+/** Who this chat is, with its call name (and the one before it) when the host has a record of it. */
+function nameLine(input: LifecycleInput, env: Env): string {
+  const id = env[HOST_SESSION_ENV] ?? input.session_id;
+  const rec = loadState().managers.find((m) => m.id === id);
+  return identityLine({ cwd: cwdOf(input, env), callName: rec?.callName, aliases: rec?.aliases });
+}
+
 /**
  * SessionStart `additionalContext`: after a compaction the carry-over, then the brain summary (managers only), then who this session is and the foundation (every main session). The host records `meta.injected` (at the child's init, after this hook ran), so the
  * hook and the host never race on meta.json.
@@ -169,7 +177,7 @@ function sessionStart(input: LifecycleInput, env: Env, manager: boolean): string
   // The feature map and the foundation ride in the protected tail with the identity, so a long brain never cuts them.
   const tail = [manager ? orNone("the feature map", featureMapBlock) : "", orNone("the identity", () => managerIdentity(loadSnapshot(), env)), FOUNDATION].filter(Boolean).join("\n\n");
   const resuming = orNone("the running workers", () => (resumes(input, env, manager) ? "yes" : "")) !== "";
-  const lead = [manager ? orNone("the name", () => identityLine({ cwd: cwdOf(input, env) })) : "", ownerLanguageLine(), manager ? ownerAddressLine() : ""].filter(Boolean).join("\n\n");
+  const lead = [manager ? orNone("the name", () => nameLine(input, env)) : "", ownerLanguageLine(), manager ? ownerAddressLine() : ""].filter(Boolean).join("\n\n");
   // The carry-over is made to fit what the tail and the lead leave, so nothing cuts it: the notes behind it give way.
   const carry = resuming ? orNone("the carry-over", () => carryText(input, env, SESSION_CONTEXT_MAX_CHARS - [tail, lead].reduce((n, t) => n + t.length + BLOCK_GAP.length, 0))) : "";
   return startOutput(startTitle(input, env), fitContext([carry, lead, orNone("the notes", () => startBlocks(input, env, manager, resuming, carry !== ""))], tail));

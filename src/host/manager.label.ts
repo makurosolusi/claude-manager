@@ -21,10 +21,11 @@ export function machineName(role = readRole(), host = hostname()): string {
 /** The project folder part of a label: the repo root's folder name. */
 export const projectPart = (cwd: string): string => cleanPart(basename(projectRootOf(cwd))) || "project";
 
-/** "You are <name>, machine <machine>, project <project>.": a manager's own name and place, so its owner-facing texts need not repeat them. */
-export const identityLine = (who: { name?: string; callName?: string; cwd: string }, machine = machineName()): string => {
+/** "You are <name>, machine <machine>, project <project>.": a manager's own name (and the one before it) and place, so its owner-facing texts need not repeat them. */
+export const identityLine = (who: { name?: string; callName?: string; aliases?: string[]; cwd: string }, machine = machineName()): string => {
   const project = projectPart(who.cwd);
-  const me = who.callName ? `${who.callName} (${who.callName}@${project})` : who.name?.trim() || project;
+  const former = who.aliases?.at(-1);
+  const me = who.callName ? `${who.callName} (${who.callName}@${project})${former ? `, formerly ${former}` : ""}` : who.name?.trim() || project;
   return `You are ${me}, machine ${machine}, project ${project}.`;
 };
 
