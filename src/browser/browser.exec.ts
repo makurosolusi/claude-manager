@@ -1,5 +1,6 @@
 import type { Caller } from "../control/control.caller.ts";
 import { CliError } from "../cli.error.ts";
+import { blockedOpenError, dropBlockedFailures } from "./browser.adblock.ts";
 import { beforeAction, claimPointed, type BeforeAction } from "./browser.act.ts";
 import { auditBrowser, errorCode, stepArg } from "./browser.audit.ts";
 import { captureThumb, isNavigation } from "./browser.history.ts";
@@ -120,6 +121,12 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
     } else {
       const call = ["--session", id, ...argv];
       r = OPEN_VERBS.has(verb) ? await openPage(deps, call) : await deps.run(call);
+    }
+    if (rec.adsBlocked) {
+      r = { ...r, out: dropBlockedFailures(r.out), err: dropBlockedFailures(r.err) };
+      const target = OPEN_VERBS.has(verb) ? parsed.rest.slice(parsed.verbAt + 1).find((a) => !a.startsWith("-")) : undefined;
+      const why = r.code !== 0 && target ? blockedOpenError(target) : null;
+      if (why) r.err = why;
     }
     const kind = observationKind(r.out);
     const signals = observedSignals(r.out); // counted before renderObserved caps the text

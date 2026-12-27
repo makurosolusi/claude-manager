@@ -61,6 +61,7 @@ const MANAGER_KEYS: Record<Exclude<keyof ManagersSettings, (typeof FIXED_KEYS)[n
   managerApprovals: { type: "bool", summary: "A manager may answer its own workers' permission prompts, with a reason (each answer is logged)", applies: "now", ownerOnly: "the dashboard" },
   managerApprovalGraceMin: { type: "int", summary: "Minutes a worker's prompt waits for its manager while you sleep before it is denied (1-10)", applies: "now", ownerOnly: "the dashboard" },
   browserHistoryDays: { type: "int", summary: "Days a closed browser session's log and page thumbnails are kept (1-365)", applies: "now" },
+  browserBlockAds: { type: "bool", summary: "Browsers agents open without a window load no ads or trackers", applies: "now" },
   nameStyle: { type: "text", values: ["people", "en", "id"], summary: "Generated names of managers and terminals: people (default; terminals get English fruit), en English animals or id Indonesian animals; given names stay, but for one move at host start", applies: "now" },
   terminalInput: { type: "text", values: ["loopback", "paired"], summary: "Who may type into a terminal manager: this computer, or paired devices too", applies: ON_DASHBOARD },
   memoryLatelyHidden: { type: "list", summary: "Lines of what you did lately that managers are not told: projects, requests, questions, answer", applies: "now", ownerOnly: "the dashboard" },

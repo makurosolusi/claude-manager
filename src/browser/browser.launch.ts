@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { adBlockArg } from "./browser.adblock.ts";
 import { agentBrowserConfigPath, browserDir, sessionId } from "./browser.paths.ts";
 import type { ChromeInfo, LaunchOpts, StartedBy, Stealth } from "./browser.types.ts";
 
@@ -91,12 +92,15 @@ export function chromeUserAgent(chrome: ChromeInfo, platform: string = process.p
  *
  * The owner's `video` session is muted too: its sound reaches him through the dashboard tab (video.stream.ts), never
  * twice, and its pages may start that sound without a click.
+ *
+ * `blockAds` makes the listed ad and tracker hosts unresolvable (browser.adblock.ts); openSession alone asks for it.
  */
-export function buildLaunchArgs(o: LaunchOpts & { startedBy?: StartedBy; video?: boolean }): string[] {
+export function buildLaunchArgs(o: LaunchOpts & { startedBy?: StartedBy; video?: boolean; blockAds?: boolean }): string[] {
   const chromeArgs = [AUTOMATION_FLAG];
   if (!o.headed && o.chrome) chromeArgs.push(`--user-agent=${chromeUserAgent(o.chrome, o.platform)}`, HEADLESS_WINDOW, HEADLESS_SCREEN);
   if (o.video) chromeArgs.push(AUTOPLAY_FLAG);
   if (o.video || (!o.headed && o.startedBy !== "owner")) chromeArgs.push("--mute-audio");
+  if (o.blockAds) chromeArgs.push(adBlockArg());
   const argv = ["--config", agentBrowserConfigPath()];
   if (o.chrome) argv.push("--executable-path", o.chrome.path);
   argv.push("--args", chromeArgs.join("\n"), "--profile", o.profileDir, "--session", o.session);

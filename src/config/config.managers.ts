@@ -58,6 +58,8 @@ export interface ManagersSettings {
   managerApprovalGraceMin: number;
   /** Days a closed browser session's log and page thumbnails are kept (src/browser/browser.history.ts). */
   browserHistoryDays: number;
+  /** Browsers agents start without a window load no ads or trackers (src/browser/browser.adblock.ts). */
+  browserBlockAds: boolean;
   /** Which names are generated: people (default), or animals in English or Indonesian. Given names stay, but for the one-time move at host start. */
   nameStyle: NameStyle;
   /** Lines of "what the owner did lately" he removed (src/brain/brain.lately.ts). */
@@ -100,6 +102,7 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
   managerApprovals: true,
   managerApprovalGraceMin: 2,
   browserHistoryDays: 30,
+  browserBlockAds: true,
   nameStyle: "people",
   memoryLatelyHidden: [],
 };

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import type { Caller } from "../control/control.caller.ts";
+import { adBlockOn, blockedOpenError } from "./browser.adblock.ts";
 import { askScriptArgs } from "./browser.ask.script.ts";
 import { auditBrowser, driverOf, hostPath } from "./browser.audit.ts";
 import { captureThumb } from "./browser.history.ts";
@@ -38,6 +39,8 @@ export interface OpenOpts {
   task?: string;
   agent?: string;
   headed?: boolean;
+  /** `--with-ads`: this one session loads ads and trackers. */
+  withAds?: boolean;
   /** Set when the owner opens it from the dashboard: control is theirs from the start; `by` is who asked. */
   owner?: { by: string; login: boolean; videoSite?: BreakSite };
 }
@@ -119,11 +122,14 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
   const agent = o.agent ?? caller.managerAgent ?? DEFAULT_AGENT;
   const cap = sessionCap(deps.totalMem());
   const now = deps.now();
+  // Only for a browser without a window that an agent starts; the owner's own are never changed.
+  const blockAds = !o.owner && !o.headed && !o.withAds && adBlockOn();
   const make = (id: string): StoredSession => ({
     id, owner: { callerId: o.owner ? null : caller.id, agent, task: o.task ?? "" }, profile, clone: null, streamPort: null, daemonPid: null,
     // `acting` stays set until the launch and its `stream disable` are done: a dashboard viewer waits for it before it
     // touches the stream (browser.upstream.ts); a takeover waits for it like for any verb.
     createdAt: now, lastBeat: now, lastAction: "open", acting: now, url: href === BLANK_URL || isPrivate ? BLANK_URL : hostPath(href), control: "agent", attention: null, headed: !!o.headed,
+    ...(blockAds && { adsBlocked: true }),
     ...(o.owner?.videoSite && { videoSite: o.owner.videoSite }),
     ...(o.owner && { control: "owner" as const, controlBy: `dashboard:${o.owner.by}`, ownerSince: now, startedBy: "owner" as const, attached: null, login: o.owner.login }),
   });
@@ -150,9 +156,9 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
   let loading = false;
   try {
     ensureLaunchConfig();
-    const launch = [...buildLaunchArgs({ session: sid, profileDir: held.dir, chrome: await deps.chrome(), headed: !!o.headed, startedBy: rec.startedBy, video: !!rec.videoSite }),...downloadPathArgs(ensureDownloadsDir(sid)), ...(o.headed ? [] : askScriptArgs())];
+    const launch = [...buildLaunchArgs({ session: sid, profileDir: held.dir, chrome: await deps.chrome(), headed: !!o.headed, startedBy: rec.startedBy, video: !!rec.videoSite, blockAds }),...downloadPathArgs(ensureDownloadsDir(sid)), ...(o.headed ? [] : askScriptArgs())];
     const opened = await openPage(deps, [...launch, "open", href]);
-    if (opened.code !== 0) throw new CliError(`could not open ${rec.url}: ${failText(opened)}`);
+    if (opened.code !== 0) throw new CliError(`could not open ${rec.url}: ${(blockAds && blockedOpenError(href)) || failText(opened)}`);
     if (!isPrivate) title = openedTitle(opened.out);
     loading = opened.out.includes(STILL_LOADING_NOTE);
     // A redirect can lead an agent's page to the owner's dashboard: close it before a thumbnail of it is kept.
