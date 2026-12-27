@@ -6,10 +6,11 @@ import { listRuns } from "../jobs/job.ledger.ts";
 import { DAY_MS } from "../jobs/job.limits.ts";
 import { createJob, editJob, extendJob, getJob, getJobOrRemoved, listJobs, pauseJob, removeJob, resumeJob } from "../jobs/job.store.ts";
 import { runNowAndKick } from "../jobs/job.kick.ts";
-import type { Job, JobCaps } from "../jobs/job.types.ts";
+import { jobFromSentence } from "../jobs/job.say.ts";
+import type { Job, JobCaps, JobSchedule } from "../jobs/job.types.ts";
 import type { JobInput, JobPatch } from "../jobs/job.validate.ts";
 import type { Command } from "./command.types.ts";
-import { jobDetail, jobLine, jobTz, parseDays, parseDuration, runLine, statusLabel } from "./job.format.ts";
+import { cannotText, jobDetail, jobLine, jobTz, parseDays, parseDuration, runLine, saidLines, statusLabel } from "./job.format.ts";
 
 const USAGE = `Usage: claude-manager jobs <subcommand>
 
@@ -17,6 +18,7 @@ const USAGE = `Usage: claude-manager jobs <subcommand>
   jobs add <agent> --at 08:00 [--days mon-fri] --brief "<text>"    Run it daily at a time, on chosen weekdays
   jobs add <agent> --loop [--gap 5m] --brief "<text>"              Run it again and again (--check <cmd> stops it when it passes)
   jobs add --telegram "<text>" --every 60m                         Send a fixed text to your paired Telegram (or --at): no agent, no tokens
+  jobs ask "<sentence>" [--json]      A schedule from one sentence in your words; saved at once, or as a draft that waits
   jobs edit <id> [same flags as add]  Change a job: only the flags given (the owner is told)
   jobs run <id>                       Run it now (a telegram job sends its text at once); counts as a run; only the owner
   jobs list [--all] [--json]          Jobs of this project (--all: every project); times in each job's time zone
@@ -88,6 +90,12 @@ export function inputOf(agent: string | undefined, v: Flags, brief: string, now:
   return { ...base, type: "schedule", schedule: scheduleOf(v) };
 }
 
+/** An ask job's new time keeps which days it runs on; `--days` replaces them. */
+function keptDays(j: Job, v: Flags): Partial<JobSchedule> {
+  const { every: _every, at: _at, tz: _tz, ...kept } = j.schedule!;
+  return v.days ? (kept.more ? { more: kept.more } : {}) : kept;
+}
+
 /** The change a `jobs edit` line asks for: only the flags given; a loop's --gap and --check keep the other loop value. */
 export function patchOf(j: Job, v: Flags, now: Date = new Date()): JobPatch {
   const p: JobPatch = {};
@@ -97,11 +105,12 @@ export function patchOf(j: Job, v: Flags, now: Date = new Date()): JobPatch {
   if (v.project !== undefined) p.project = v.project;
   if (v.division !== undefined) p.division = v.division;
   if (v.days && !v.at) throw new CliError("--days goes with --at");
+  if (j.type === "ask" && (v.loop || v.gap !== undefined || v.check !== undefined)) throw new CliError(`${j.id} runs your sentence on a schedule: it has no loop. Change its time with --at or --every`);
   if (v.every !== undefined || v.at !== undefined) {
     if (v.loop) throw new CliError("use either --loop or a schedule (--every / --at), not both");
     if (v.every !== undefined && v.at !== undefined) throw new CliError("pick one: --every <30m|2h> or --at <HH:MM>");
-    p.type = j.type === "telegram" ? "telegram" : "schedule";
-    p.schedule = { ...(v.every ? { every: parseDuration(v.every, "--every") } : { at: v.at!, ...(v.days ? { days: parseDays(v.days) } : {}) }), tz: v.tz ?? j.schedule?.tz };
+    p.type = j.type === "telegram" || j.type === "ask" ? j.type : "schedule";
+    p.schedule = { ...(v.every ? { every: parseDuration(v.every, "--every") } : { ...(j.type === "ask" ? keptDays(j, v) : {}), at: v.at!,...(v.days ? { days: parseDays(v.days) } : {}) }), tz: v.tz ?? j.schedule?.tz };
   } else if (v.tz !== undefined) {
     if (!j.schedule) throw new CliError("--tz goes with a schedule job");
     p.schedule = { ...j.schedule, tz: v.tz };
@@ -117,11 +126,21 @@ export function patchOf(j: Job, v: Flags, now: Date = new Date()): JobPatch {
   return p;
 }
 
+async function ask(words: string[], v: Flags, by: string): Promise<number> {
+  const extra = Object.entries(v).filter(([k, x]) => k !== "json" && x !== undefined && x !== false);
+  if (extra.length) throw new CliError(`jobs ask takes only the sentence and --json; say the rest in the sentence, not with ${extra.map(([k]) => `--${k}`).join(", ")}`);
+  const said = await jobFromSentence(words.join(" "), by);
+  if ("cannot" in said) throw new CliError(cannotText(said.cannot));
+  console.log(v.json ? JSON.stringify(said, null, 2) : saidLines(said));
+  return 0;
+}
+
 async function run(args: string[]): Promise<number> {
   const [sub, ...rest] = args;
   const { values: v, positionals: pos } = parse(rest);
   const by = actorOfBy(callerOf().by);
   switch (sub) {
+    case "ask": return ask(pos, v, by);
     case "add": {
       const brief = v.brief ?? pos.slice(1).join(" ");
       const j = await createJob(inputOf(pos[0], v, brief), by);

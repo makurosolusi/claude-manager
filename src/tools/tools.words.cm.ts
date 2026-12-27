@@ -30,6 +30,7 @@ export const CM_WORDS = [
   t("remind_history", "schedule", ["reads"], "Shows what was changed on reminders in the past.", "Menampilkan riwayat perubahan pada pengingat."),
 
   t("job_report", "schedule", ["changes"], "Closes one run of a scheduled job as succeeded or failed, with a short summary.", "Menutup satu kali jalan pekerjaan terjadwal sebagai berhasil atau gagal, dengan ringkasan singkat."),
+  t("job_add", "schedule", ["changes"], "Schedules something you asked for in your own words, or keeps it as a draft when something is missing.", "Menjadwalkan permintaan Anda dari kalimat Anda sendiri, atau menyimpannya sebagai draf bila ada yang kurang."),
   t("job_list", "schedule", ["reads"], "Shows this project's scheduled jobs: when each runs next and how the last run went.", "Menampilkan pekerjaan terjadwal proyek ini: kapan jalan lagi dan hasil terakhirnya."),
   t("tasks_close", "tasks", ["changes"], "Marks a task as finished or cancelled. You can open it again.", "Menandai tugas sebagai selesai atau batal. Anda bisa membukanya lagi."),
   t("proof_share", "tasks", ["changes"], "Shows you pictures or a video of finished work as one card in the chat.", "Menampilkan gambar atau video hasil kerja sebagai satu kartu di chat."),

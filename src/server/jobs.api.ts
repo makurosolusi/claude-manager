@@ -7,6 +7,7 @@ import { getRun, listRuns } from "../jobs/job.ledger.ts";
 import { createJob, DEFAULT_LIMIT, editJob, extendJob, getJob, getJobOrRemoved, listJobs, MAX_LIMIT, pauseJob, removeJob, resumeJob, saveDraft } from "../jobs/job.store.ts";
 import { runNowAndKick } from "../jobs/job.kick.ts";
 import { readSentence, type ReadResult } from "../jobs/job.read.ts";
+import { createAsk } from "../jobs/job.say.ts";
 import { checksOf, missingOf, READY_PROBE, type ReadyProbe } from "../jobs/job.ready.ts";
 import { ASK_DELIVERIES, ASK_NEEDS, isWaitingForOk, JOB_STATUSES, type AskDeliver, type AskNeed, type Job, type JobRun, type JobStatus } from "../jobs/job.types.ts";
 import type { JobInput, JobPatch } from "../jobs/job.validate.ts";
@@ -100,15 +101,12 @@ async function patchOf(id: string, b: Record<string, unknown>): Promise<JobPatch
   return patch;
 }
 
-/** An ask job: what is missing is worked out here, never taken from the client; a `trial` is not saved and runs once. */
-async function createAsk(b: Record<string, unknown>, probe: ReadyProbe): Promise<JobWriteResponse> {
+/** An ask job; a `trial` is not saved and runs once. */
+async function askOf(b: Record<string, unknown>, probe: ReadyProbe): Promise<JobWriteResponse> {
   const input = inputOf(b);
   input.project = typeof input.project === "string" ? pathOfId(input.project) : "";
-  input.deliver ??= probe.telegram() ? "telegram" : "app";
-  const missing = await missingOf({ deliver: input.deliver, needs: Array.isArray(input.needs) ? input.needs : [], project: input.project }, probe);
   const trial = b.trial === true;
-  if (trial || missing.length) input.draft = { missing, saved: !trial };
-  const job = await createJob(input, OWNER);
+  const job = await createAsk(input, OWNER, probe, trial);
   return trial ? runNow(job.id) : { job: view(job) };
 }
 
@@ -130,7 +128,7 @@ async function apply(method: string, path: string, b: Record<string, unknown>, p
   const id = ITEM.exec(path)?.[1];
   if (id && method === "DELETE") return { job: view(await removeJob(id, OWNER)) };
   if (id && method === "PATCH") return { job: view(await editJob(id, await patchOf(id, b), OWNER)) };
-  if (b.type === "ask") return createAsk(b, probe);
+  if (b.type === "ask") return askOf(b, probe);
   return { job: view(await createJob(inputOf(b), OWNER)) };
 }
 
