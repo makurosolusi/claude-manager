@@ -3,6 +3,8 @@ import { CentralRow } from "@/components/workspace.central.row.tsx";
 import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
 import { FIND_ID, ProjectsFind } from "@/components/workspace.projects.find.tsx";
 import { ProjectsNotice } from "@/components/workspace.projects.notice.tsx";
+import type { ChatRowType } from "@/components/workspace.projects.row.tsx";
+import { lazyPage } from "@/lib/lazy.page.tsx";
 import { RenameProjectDialog } from "@/components/workspace.projects.dialogs.tsx";
 import { ProjectsBoard } from "@/components/workspace.projects.board.tsx";
 import type { BoardMove } from "@/lib/workspace.board.ts";
@@ -62,6 +64,8 @@ const SAY = words(
 // and filters in this browser. Markers come from the live chats list and the managers socket, never a per-project poll.
 
 const UNDO_MS = 8000;
+/** The ⋮ of the tree's chat rows, downloaded after first paint. */
+export const LazyTreeChats = lazyPage("TreeChats", () => import("@/components/workspace.projects.chat.menu.tsx").then((m) => m.TreeChats), { quiet: true });
 
 interface Props {
   roots: WorkspaceRoot[]; root: WorkspaceRoot | undefined; chatId: string | undefined;
@@ -72,6 +76,8 @@ interface Props {
   onNavigate: () => void; onFolder?: (kind: FolderDialogKind) => void;
   /** The list of projects removed from the Workspace changed (here or in another tab): read `roots` again. */
   onRootsChanged?: () => void;
+  /** A chat was renamed, archived or deleted from a row here: read Recents again. */
+  onChanged?: () => void;
   /** The chats of the selected project, shown below the tree, or beside the strip when collapsed. */
   children: (chats: ChatsView) => ReactNode;
   /** Shown instead of `children` beside the collapsed strip while the chats column is the compact rail. */
@@ -92,7 +98,7 @@ export const patched = (m: ManagerRow, frame: ManagerRecord): ManagerRow => {
   return same || !m.board ? row : { ...row, board: { ...m.board, state: undefined } };
 };
 
-export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal, fresh: listed = false, chats, onNavigate, onFolder, onRootsChanged, children, compactChats }: Props) {
+export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal, fresh: listed = false, chats, onNavigate, onFolder, onRootsChanged, onChanged, children, compactChats }: Props) {
   const editable = onFolder !== undefined; // absent in a read-only dashboard
   const { doc, loaded, error, apply, reload: reloadDoc, clearError } = useSidebarDoc(onRootsChanged);
   // The project list changed (Open Folder, a reload after a removal): the server may have dropped a project from the removed list, so read the document again or it keeps hiding it.
@@ -121,9 +127,12 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   const teams = useTeams();
 
   const [pointing, setPointing] = useState(false); // rows never move under the pointer (useHeldModel)
+  const [ChatRow, setChatRow] = useState<ChatRowType>();
+  const [held, setHeld] = useState(0); // open row menus and name boxes
+  const onHold = useCallback((by: number) => setHeld((n) => n + by), []);
   const input = { roots, doc, managers: live, titleOf, terminal, git: facts.git, cost: facts.cost, lastActive: facts.lastActive, known: facts.known, sort: prefs.sort, filters: prefs.filters, query: q.trim(), now };
   const model = useHeldModel(buildSidebar(input),
-    doc, pointing || menu !== null, JSON.stringify([prefs.sort, prefs.filters, q.trim()]));
+    doc, pointing || menu !== null || held > 0, JSON.stringify([prefs.sort, prefs.filters, q.trim()]));
   const hold = { onPointerEnter: () => setPointing(true), onPointerLeave: () => setPointing(false) };
   const inOrder = inSight(model, pa.othersOpen, root?.id);
   const folded = new Set(q.trim() ? [] : prefs.folded); // a search opens every group
@@ -272,7 +281,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
               renaming={renaming} setRenaming={setRenaming} onNamed={named} apply={apply}
               onReorder={pa.toManual} tags={doc.groups}
               onGroupMenu={(at, g) => setMenu({ kind: "group", at, g })}
-              handlers={{ onOpen: openProject, onMenu: openMenu, chatId, chatsOpen: pa.chatsOpen, onChats: pa.onChats }}
+              handlers={{ onOpen: openProject, onMenu: openMenu, chatId, chatsOpen: pa.chatsOpen, onChats: pa.onChats, ChatRow }}
               temp={{ open: pa.tempOpen, onToggle: pa.toggleTemp }} feed={feed} onMove={moved} />
           )}
           {offering && <TidyOffer count={spare.length} onHide={tidy} onLater={answered} />}
@@ -280,6 +289,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
             <p className="px-2 py-3 text-sm text-muted-foreground">{roots.length === 0 ? SAY().empty : q.trim() ? SAY().noMatch(q.trim()) : SAY().noFiltered}</p>
           )}
           {!board && notice}
+          {mounted && <LazyTreeChats view={view} homeOf={homeOf} live={live} rootId={root?.id} chatId={chatId} onChanged={onChanged} onNavigate={onNavigate} onHold={onHold} onRow={setChatRow} />}
         </div>
       </section>
       {board && <ProjectsBoard input={input} feed={feed} apply={apply} selected={root?.id} editable={editable} view={prefs.boardView} onView={(boardView) => setPrefs((p) => ({ ...p, boardView }))}

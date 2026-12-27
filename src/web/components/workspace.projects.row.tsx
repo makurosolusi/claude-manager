@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useRef, useState, type ComponentType, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronRight, CircleCheck, Coins, Ellipsis, FolderGit2, GitBranch, GripVertical, type LucideIcon } from "lucide-react";
 import { CURRENT, CURRENT_PARENT } from "@/components/workspace.projects.box.ts";
 import { ROW_MORE } from "@/components/workspace.recents.parts.tsx";
@@ -12,6 +12,7 @@ import { words } from "../../lang/lang.ts";
 import type { GroupColor } from "@/lib/workspace.sidebar.ops.ts";
 import { familyOf, splitWorktrees, statesOf, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 import { isCentralRow } from "@/lib/central.ts";
+import type { ChatLine } from "@/lib/workspace.sidebar.model.ts";
 import { busyManagers, lastManager, managersOf, MANAGERS_SHOWN, whoOf } from "@/lib/workspace.sidebar.managers.ts";
 import { chatWords, markOf, MARKS, projectWords } from "@/lib/workspace.sidebar.words.ts";
 import { useStill } from "@/lib/workspace.still.ts";
@@ -81,6 +82,7 @@ export interface RowHandlers {
   onOpen: (root: string, chat?: string) => void;
   onMenu: (at: { x: number; y: number }, node: ProjectNode) => void;
   /** The chat he is in. */ chatId?: string;
+  /** Draws a chat's row with its ⋮ (absent: plain rows). */ ChatRow?: ChatRowType;
   /** Whether the chats under a project show (folded until he opens them), and the toggle, remembered. */
   chatsOpen?: (project: string) => boolean; onChats?: (project: string, open: boolean) => void;
   drag?: { draggable: boolean; onDragStart: (e: DragEvent, id: string) => void; onDragOver: (e: DragEvent, id: string) => void; onDrop: (e: DragEvent, id: string) => void; onDragEnd: () => void; edgeOf: (id: string) => "before" | "after" | null };
@@ -112,6 +114,11 @@ export function Item({ id, level, label, current, expanded, h, children, classNa
   );
 }
 
+/** A treeitem that stands for a chat; `label` and `children` take the title, which its row may show newer than the list's. */
+export type ChatRowProps = Omit<Parameters<typeof Item>[0], "label" | "children"> & { chat: ChatLine; label: (title: string) => string; children: (title: string) => ReactNode };
+export type ChatRowType = ComponentType<ChatRowProps>;
+const PlainChat: ChatRowType = ({ chat, label, children, ...item }) => <Item {...item} label={label(chat.title)} extra={{ title: chat.title }}>{children(chat.title)}</Item>;
+
 const Marker = ({ icon: Icon }: { icon: LucideIcon }) => <Icon aria-hidden className="size-3 flex-none" />;
 
 /** A project with a line for each busy manager and its worktrees; its own row keeps its height and the room for its text, whatever happens there. */
@@ -126,6 +133,7 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
   // The worktree in view is never folded away, however old.
   const inView = node.worktrees.filter((w) => w.root.id === selected);
   const { old } = splitWorktrees(node.worktrees.filter((w) => !inView.includes(w)), now);
+  const ChatItem = h.ChatRow ?? PlainChat;
   const worktreeRow = (w: ProjectNode) => <ProjectRow key={w.root.id} node={w} level={level + 1} selected={selected} now={now} h={h} worktree />;
   const d = h.drag;
   const dragProps = d && !worktree && !node.synthetic ? {
@@ -184,25 +192,25 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
       {shown.map(({ root: home, chat, name: who }) => {
         const doing = chatWords(chat.state);
         return (
-          <Item key={chat.id} id={`chat:${chat.id}`} level={level + 1} label={[who, doing].filter(Boolean).join(", ")} h={h} onActivate={() => h.onOpen(home, chat.id)} extra={{ title: chat.title }} className={cn(FOLD_ROW, "h-auto min-h-7 max-sm:h-auto max-sm:min-h-11")}>
-            <DotLine slot="meta" parts={[<WhoMark key="who" who={{ animal: chat.animal, name: who }} mark={markOf(chat.state)} state={chat.state} />, doing && <StateWords key="state" mark={markOf(chat.state)} words={doing} bare={isPerson(chat.animal)} />]} />
-          </Item>
+          <ChatItem key={chat.id} chat={chat} id={`chat:${chat.id}`} level={level + 1} label={() => [who, doing].filter(Boolean).join(", ")} h={h} onActivate={() => h.onOpen(home, chat.id)} className={cn(FOLD_ROW, "h-auto min-h-7 max-sm:h-auto max-sm:min-h-11")}>
+            {() => <DotLine slot="meta" parts={[<WhoMark key="who" who={{ animal: chat.animal, name: who }} mark={markOf(chat.state)} state={chat.state} />, doing && <StateWords key="state" mark={markOf(chat.state)} words={doing} bare={isPerson(chat.animal)} />]} />}
+          </ChatItem>
         );
       })}
       {more > 0 && <Item id={`more:${id}`} level={level + 1} label={allBusy ? t.fewerIn(root.name) : t.moreIn(more, root.name)} expanded={allBusy} h={h} onActivate={() => setAllBusy((s) => !s)} className={FOLD_ROW}>{allBusy ? t.fewer : t.moreBusy(more)}</Item>}
       {chatsOpen && shownChats.map((c) => {
         const who = whoOf(c), doing = chatWords(c.state), here = c.id === h.chatId;
         return (
-          <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${[c.title, who.name, doing].filter(Boolean).join(", ")}${c.unread ? t.unread : ""}`} current={here} h={h} onActivate={() => h.onOpen(id, c.id)} extra={{ title: c.title }}
+          <ChatItem key={c.id} chat={c} id={`chat:${c.id}`} level={level + 1} label={(title) => `${[title, who.name, doing].filter(Boolean).join(", ")}${c.unread ? t.unread : ""}`} current={here} h={h} onActivate={() => h.onOpen(id, c.id)}
             className={cn("h-auto min-h-11 px-1.5 py-1 max-sm:h-auto", here && CURRENT)}>
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
+            {(title) => <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
               <span className="flex min-w-0 items-center gap-1.5">
-                <span className={cn("min-w-0 truncate", (here || c.unread) && "font-semibold")}>{c.title}</span>{c.unread && <UnreadDot />}
+                <span className={cn("min-w-0 truncate", (here || c.unread) && "font-semibold")}>{title}</span>{c.unread && <UnreadDot />}
                 {c.at && <span className="ml-auto flex-none text-xs text-muted-foreground"><RelativeTime iso={c.at} /></span>}
               </span>
               <DotLine slot="meta" parts={[who && <WhoMark key="who" who={who} mark={markOf(c.state)} state={c.state} />, doing && <StateWords key="state" mark={markOf(c.state)} words={doing} bare={isPerson(who.animal)} />]} />
-            </span>
-          </Item>
+            </span>}
+          </ChatItem>
         );
       })}
       {chatsOpen && (hiddenChats > 0 || allChats) && <Item id={`chats-more:${id}`} level={level + 1} label={allChats ? t.fewerChats(name) : t.moreChats(hiddenChats, name)} expanded={allChats} h={h} onActivate={() => setAllChats((s) => !s)} className={FOLD_ROW}>{allChats ? t.fewer : t.moreBusy(hiddenChats)}</Item>}
