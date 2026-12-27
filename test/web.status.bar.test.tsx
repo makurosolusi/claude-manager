@@ -116,12 +116,12 @@ describe("the system status in the bar", () => {
   });
 });
 
-test("\"Yang baru\" is the Indonesian name of What's new, in the bar and as the page's name", () => {
+test("What's new keeps its English name in Indonesian, in the bar and as the page's name", () => {
   const names = () => [renderToStaticMarkup(createElement(WhatsnewLink, { unread: 0, bar: true })).match(/<span class="truncate">([^<]*)</)![1]!.replace("&#x27;", "'"), crumbs("/whatsnew")[0]!.label];
   expect(names()).toEqual(["What's new", "What's new"]);
   try {
     setCurrentLang("id");
-    expect(names()).toEqual(["Yang baru", "Yang baru"]);
+    expect(names()).toEqual(["What's new", "What's new"]);
   } finally {
     setCurrentLang("en");
   }

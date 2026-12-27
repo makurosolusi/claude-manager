@@ -9,9 +9,9 @@ const SAY = words(
     reminders: "Reminders", jobs: "Scheduled jobs", notes: "Notes", memory: "Memory", overview: "Overview", projects: "Projects", sessions: "Sessions", machine: "Machine", remotes: "Remotes",
     connect: "Connect a device", faces: "Bot faces", whatsnew: "What's new", workOverview: "Work overview", needsYou: "Needs you", brain: "Brain", global: "Global", live: "Live sessions", roles: "Roles", market: "Market", notFound: "Not found", chat: "Chat", manager: "Manager", job: "Scheduled job" },
   {
-    // Menu and tab names are English in both languages (docs/plans/indonesian-interface.md, section 10); only what names no place is translated, and "Yang baru" (docs/plans/status-bar.md).
+    // Menu and tab names are English in both languages (docs/plans/indonesian-interface.md, section 10); only what names no place is translated.
     reminders: "Reminders", jobs: "Scheduled jobs", notes: "Notes", memory: "Memory", overview: "Overview", projects: "Projects", sessions: "Sessions", machine: "Machine", remotes: "Remotes",
-    connect: "Hubungkan perangkat", faces: "Bot faces", whatsnew: "Yang baru", workOverview: "Work overview", needsYou: "Menunggu Anda", brain: "Brain", global: "Global", live: "Live sessions", roles: "Roles", market: "Market", notFound: "Tidak ditemukan", chat: "Chat", manager: "Manager", job: "Scheduled job",
+    connect: "Hubungkan perangkat", faces: "Bot faces", whatsnew: "What's new", workOverview: "Work overview", needsYou: "Menunggu Anda", brain: "Brain", global: "Global", live: "Live sessions", roles: "Roles", market: "Market", notFound: "Tidak ditemukan", chat: "Chat", manager: "Manager", job: "Scheduled job",
     work: "Work", workspace: "Workspace", central: "Central", tasks: "Tasks", myRequests: "My requests", inbox: "Inbox", manage: "Manage", team: "Team", schedule: "Schedule", knowledge: "Knowledge", insight: "Insight", activity: "Activity", usage: "Usage", devices: "Devices", settings: "Settings", managers: "Managers", agents: "Agents", divisions: "Divisions", tools: "Tools", hire: "Hire" },
 );
 
@@ -19,7 +19,7 @@ const SAY = words(
 const OLD_ID_NAMES: Partial<Record<keyof ReturnType<typeof SAY>, string>> = {
   work: "Kerja", workspace: "Ruang kerja", tasks: "Tugas", myRequests: "Permintaan saya", inbox: "Kotak masuk", manage: "Kelola", team: "Tim", schedule: "Jadwal", knowledge: "Pengetahuan", insight: "Wawasan",
   activity: "Aktivitas", usage: "Pemakaian", devices: "Perangkat", settings: "Pengaturan", agents: "Agen", divisions: "Divisi", tools: "Alat", hire: "Rekrut", reminders: "Pengingat", jobs: "Tugas terjadwal",
-  notes: "Catatan", memory: "Ingatan", overview: "Ringkasan", projects: "Proyek", sessions: "Sesi", machine: "Komputer", remotes: "Jarak jauh", faces: "Wajah bot",
+  notes: "Catatan", memory: "Ingatan", overview: "Ringkasan", projects: "Proyek", sessions: "Sesi", machine: "Komputer", remotes: "Jarak jauh", faces: "Wajah bot", whatsnew: "Yang baru",
   workOverview: "Ringkasan kerja", brain: "Otak", live: "Langsung", roles: "Peran", market: "Pasar",
 };
 

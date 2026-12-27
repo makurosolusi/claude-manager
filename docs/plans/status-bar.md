@@ -33,7 +33,7 @@ Two pieces, built side by side: **A** the bar, **B** the left list. "Wide" means
    `data-chats-toggle`, tooltip with ⌥H.
 4. `useChatsPanel` is a shared store (`useSyncExternalStore`) with the same return type and storage keys. Nothing saved: the
    panel starts closed. A saved "open" or "closed" is kept.
-5. Right: an available update (only when there is one), What's new ("Yang baru") with its unread mark, system status (icon, tone,
+5. Right: an available update (only when there is one), What's new with its unread mark, system status (icon, tone,
    the status word alone while the sync is fine, plus the sync summary while it is connecting, failed or stalled; the click opens
    today's details popover, upward, which has the last sync's age). When wide these leave the sidebar footer, which keeps Settings and the
    theme button. The phone's drawer keeps all.
