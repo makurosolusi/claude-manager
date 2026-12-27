@@ -227,8 +227,9 @@ function decideTool(d: Pick<ToolDeps, "managerId" | "call">): McpTool {
   return {
     name: "request_decide",
     description:
-      "Record your decision about an owner request of your project so it never just disappears: later (put off until a date; it comes back by itself), keep (no date), continue, drop, " +
-      "reopen (done or in review but not right yet), undo (your own last one). The owner sees that you decided and why. What he decided himself you cannot change.",
+      "Record your decision about any open work of your project (an owner request, a step under it, a task you made) so it never just disappears: later (put off until a date; it comes back by itself), keep (no date), continue, drop, " +
+      "reopen (owner requests only: done or in review but not right yet), undo (your own last one). The owner sees that you decided and why. What he decided himself you cannot change, " +
+      "and a step he is asked about you cannot continue or drop.",
     inputSchema: {
       type: "object",
       properties: {

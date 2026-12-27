@@ -35,7 +35,7 @@ export const CM_WORDS = [
   t("tasks_close", "tasks", ["changes"], "Marks a task as finished or cancelled. You can open it again.", "Menandai tugas sebagai selesai atau batal. Anda bisa membukanya lagi."),
   t("proof_share", "tasks", ["changes"], "Shows you pictures or a video of finished work as one card in the chat.", "Menampilkan gambar atau video hasil kerja sebagai satu kartu di chat."),
   t("requests_pending", "tasks", ["reads"], "Shows your messages that are not yet filed as tasks, and the open work with whose turn it is.", "Menampilkan pesan Anda yang belum dicatat sebagai tugas, serta pekerjaan terbuka dan giliran siapa."),
-  t("request_decide", "tasks", ["changes"], "Records what the manager decided on your request, such as later or drop, and shows you why.", "Mencatat keputusan manager atas permintaan Anda, misalnya ditunda atau dibatalkan, beserta alasannya."),
+  t("request_decide", "tasks", ["changes"], "Records what the manager decided on your request or another open task, such as later or drop, and shows you why.", "Mencatat keputusan manager atas permintaan Anda atau tugas terbuka lain, misalnya ditunda atau dibatalkan, beserta alasannya."),
   t("request_file", "tasks", ["changes"], "Files your messages as a new task, adds them to an open task, or marks them as a question.", "Mencatat pesan Anda sebagai tugas baru, menambahkannya ke tugas terbuka, atau menandainya pertanyaan."),
   t("owner_question", "chat", ["reads", "changes", "sends"], "Keeps questions only you can answer: asks, lists or closes them. They may reach your phone.", "Mengelola pertanyaan yang hanya bisa Anda jawab: bertanya, melihat, menutup. Bisa sampai ke ponsel."),
 ];

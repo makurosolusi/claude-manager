@@ -4,13 +4,14 @@ import type { DecisionAct, RequestDecision } from "./requests.types.ts";
 import { heldSql } from "./tasks.held.ts";
 import { cleanText } from "./tasks.owner.ts";
 import { handToTeam, parkAgain } from "./tasks.parked.ts";
-import { addHistory, applyStep, getTask, runsOf, subtasksOf, UNDONE } from "./tasks.store.ts";
+import { addHistory, applyStep, getTask, lastMove, requestOf, runsOf, subtasksOf, UNDONE, waitsOnOwner } from "./tasks.store.ts";
 import type { TasksHost } from "./tasks.sync.ts";
-import { REOPEN_WHY_MAX, TASK_STATUSES, WHY_MAX, isOpen, taskRef, type Task, type TaskStatus } from "./tasks.types.ts";
+import { REOPEN_WHY_MAX, TASK_STATUSES, WHY_MAX, isMaterial, isOpen, isOwnRequest, taskRef, type Task, type TaskStatus } from "./tasks.types.ts";
 import type { TasksVerbs } from "./tasks.verbs.types.ts";
 
-// The owner's (or the manager's) decision about one request: put off, keep, continue, drop, not right yet, and undo
-// (docs/plans/your-requests-build.md, stage 2). No new status: put off and kept are `backlog` plus a `task_holds` row, which
+// The owner's (or the manager's) decision: put off, keep, continue, drop, not right yet, and undo
+// (docs/plans/your-requests-build.md, stage 2). The owner decides about his requests; a manager about any task that counts as work
+// (docs/plans/nothing-forgotten-t2061.md, D2). No new status: put off and kept are `backlog` plus a `task_holds` row, which
 // counts only while the task stays there. Status, hold and the decision row are written in one transaction.
 
 /** How far ahead a request may be put off: a year, leap day included. */
@@ -152,21 +153,36 @@ export function decisions(d: DecideDeps) {
     if (typeof a.id !== "number" || !Number.isSafeInteger(a.id) || a.id < 1) throw new CliError("id must be a task number");
     const t = getTask(db, a.id);
     if (!t) throw new CliError(`no task ${taskRef(a.id)}`, 1, "not_found");
-    const kind = db.query<{ kind: string | null }, [number]>("SELECT kind FROM tasks WHERE id = ?").get(t.id)!.kind;
-    if (t.source !== "owner" || t.parentId !== null || (kind !== null && kind !== "request")) throw new CliError(`${taskRef(t.id)} is not a request of the owner`);
+    if (isMaterial(t)) throw new CliError(`${taskRef(t.id)} is a document or note, not counted as work: there is nothing to decide.`);
     return t;
   }
 
-  /** A manager decides only in its own project, says why, and never over the owner unless the date he set has come. */
-  function checkManager(t: Task, by: string, why: string | null, at: number): void {
+  /** The owner put off, kept or dropped it, and that still counts. */
+  const setAsideByOwner = (t: Task, at: number): boolean => {
+    const hold = holdOf(db, t.id);
+    if (hold) return hold.by.startsWith("owner:") && !(hold.until !== null && hold.until <= at);
+    return t.status === "cancelled" && /^(?:owner|telegram):/.test(lastMove(db, t.id)?.by ?? "");
+  };
+
+  /**
+   * A manager decides only in its own project, says why, and never over the owner unless the date he set has come.
+   * It neither continues nor drops work under a request he set aside, or a step he is asked about.
+   */
+  function checkManager(t: Task, act: DecisionAct | "undo", by: string, why: string | null, at: number): void {
     if (!by.startsWith("manager:")) return;
     const m = managerOf(by.slice("manager:".length));
-    if (!m || m.projectKey !== t.project) throw new CliError(`${taskRef(t.id)} is not a request of your project`, 1, "not_found");
+    if (!m || m.projectKey !== t.project) throw new CliError(`${taskRef(t.id)} is not a task of your project`, 1, "not_found");
     if (!why) throw new CliError("why is required: the owner reads who decided and why");
     const until = holdOf(db, t.id)?.until;
     if (rowsOf(db, t.id).at(-1)?.by.startsWith("owner:") && !(until && until <= at)) {
       throw conflict(`the owner decided about ${taskRef(t.id)} himself; only he can change that. Ask him if it should be different`);
     }
+    if ((act !== "continue" && act !== "drop") || isOwnRequest(t)) return;
+    const above = requestOf(db, t.id);
+    if (above && setAsideByOwner(above, at)) {
+      throw conflict(`the owner decided about ${taskRef(above.id)}, the request above ${taskRef(t.id)}; only he can change that. Ask him if it should be different`);
+    }
+    if (waitsOnOwner(db, t)) throw conflict(`the owner is being asked about ${taskRef(t.id)}; wait for his answer, or use later or keep`);
   }
 
   function apply(t: Task, act: DecisionAct, until: number | undefined, why: string | null, by: string, at: number): RequestDecision {
@@ -208,7 +224,12 @@ export function decisions(d: DecideDeps) {
     const decision = db.transaction((): RequestDecision | null => {
       const t = taskFor(a);
       if (t.status !== a.from) throw conflict(`task ${taskRef(t.id)} is ${t.status} now, not ${a.from}; reload and try again`);
-      checkManager(t, by, why, at);
+      checkManager(t, act, by, why, at);
+      if ((act === "accept" || act === "reopen") && !isOwnRequest(t)) {
+        throw new CliError(`${act} is only for the owner's own requests and ${taskRef(t.id)} is not one: use continue to have it worked on, or tasks_close to close it`);
+      }
+      // The owner's own route stays on his requests.
+      if (by.startsWith("owner:") && !isOwnRequest(t)) throw new CliError(`${taskRef(t.id)} is not a request of the owner`);
       if (act !== "undo") return apply(t, act, a.until, why, by, at);
       undo(t, why, by, at);
       return null;
@@ -220,7 +241,7 @@ export function decisions(d: DecideDeps) {
   }
 
   /**
-   * Puts back every request whose date has come, also one that passed while the host was down. The hold is deleted in the same
+   * Puts back every task whose date has come, also one that passed while the host was down. The hold is deleted in the same
    * transaction, so each returns once.
    */
   function returnDue(): void {
@@ -233,7 +254,7 @@ export function decisions(d: DecideDeps) {
         writeHold(db, id, null);
         return t && hold ? getTask(db, id) : null;
       }).immediate();
-      if (back) tell(back, `[claude-manager] The request ${named(back)} was put off until now: it is back in todo. Continue it.`, true);
+      if (back) tell(back, `[claude-manager] The ${isOwnRequest(back) ? "request" : "task"} ${named(back)} was put off until now: it is back in todo. Continue it.`, true);
     }
   }
 

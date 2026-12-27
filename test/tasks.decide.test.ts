@@ -6,7 +6,7 @@ import { CliError, REASON_STATUS } from "../src/cli.error.ts";
 import { drivableTasks } from "../src/host/drive.wake.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { makeTasksModule } from "../src/server/tasks.api.ts";
-import { decisions } from "../src/tasks/tasks.decide.ts";
+import { decisions, holdOf } from "../src/tasks/tasks.decide.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { startFinish } from "../src/tasks/tasks.finish.ts";
 import { requestTools } from "../src/tasks/tasks.mcp.ts";
@@ -227,7 +227,108 @@ describe("tasks.decide", () => {
     const other = s.add("manager's own");
     s.decide(other, "keep", { by: MGR, why: "blocked on design" });
     expect(s.decide(other, "undo", { by: MGR, why: "unblocked" }).task.status).toBe("todo");
-    fails(() => s.decide(other, "keep", { by: "manager:stranger", why: "x" }), 404, /not a request of your project/);
+    fails(() => s.decide(other, "keep", { by: "manager:stranger", why: "x" }), 404, /not a task of your project/);
+  });
+
+  const mine = { by: MGR, why: "old and unused" };
+  const snapshot = (db: Database) => JSON.stringify(["tasks", "task_history", "task_holds"].map((t) => db.query(`SELECT * FROM ${t}`).all()));
+  const unchanged = (s: ReturnType<typeof setup>, fn: () => unknown, status: 400 | 404 | 409, text: RegExp) => {
+    const before = snapshot(s.db);
+    fails(fn, status, text);
+    expect(snapshot(s.db)).toBe(before);
+  };
+  const madeByManager = (s: ReturnType<typeof setup>, title: string) =>
+    upsertTask(s.db, { project: P, cwd: "/p", managerId: MID, scope: P, title, body: "", source: "manager", status: "todo" }, MGR, T0).task.id;
+
+  test("a manager puts off a step; it comes back by itself with the task wording", () => {
+    const s = setup();
+    const step = s.add("a step", "todo", s.add("the request"));
+    expect(s.decide(step, "later", { ...mine, until: T0 + DAY }).task.status).toBe("backlog");
+    expect(holdOf(s.db, step)).toMatchObject({ by: MGR, until: T0 + DAY });
+    s.clock.now = T0 + DAY;
+    s.api.returnDue();
+    expect(getTask(s.db, step)!.status).toBe("todo");
+    expect(s.sent).toEqual([`[claude-manager] The task T-${step} "a step" was put off until now: it is back in todo. Continue it.`]);
+  });
+
+  test("a manager drops its own task, with itself and the reason in the history", () => {
+    const s = setup();
+    const id = madeByManager(s, "my own idea");
+    expect(s.decide(id, "drop", mine).task.status).toBe("cancelled");
+    expect(s.db.query("SELECT by, why FROM task_history WHERE task_id = ? AND field = 'decision'").all(id)).toEqual([{ by: MGR, why: "old and unused" }]);
+    unchanged(s, () => s.decide(id, "drop", mine), 409, /is closed/);
+  });
+
+  test("undo gives a step its former status, and keep leaves a blocked step open and marked", () => {
+    const s = setup();
+    const parent = s.add("the request");
+    const step = s.add("blocked step", "blocked", parent);
+    const other = s.add("other step", "todo", parent);
+    s.decide(step, "keep", mine);
+    expect(getTask(s.db, step)!.status).toBe("backlog");
+    expect(holdOf(s.db, step)).toMatchObject({ until: null, from_status: "blocked", by: MGR });
+    s.decide(step, "undo", mine);
+    expect(getTask(s.db, step)!.status).toBe("blocked");
+    expect(holdOf(s.db, step)).toBeNull();
+    s.decide(step, "drop", mine);
+    expect([getTask(s.db, parent)!.status, getTask(s.db, other)!.status]).toEqual(["todo", "todo"]);
+  });
+
+  test("accept and reopen stay for requests; the owner's route stays on requests", () => {
+    const s = setup();
+    const step = s.add("finished step", "review", s.add("the request"));
+    const only = /only for the owner's own requests.*continue.*tasks_close/;
+    unchanged(s, () => s.decide(step, "reopen", mine), 400, only);
+    unchanged(s, () => s.decide(step, "accept"), 400, only);
+    unchanged(s, () => s.decide(step, "keep"), 400, /is not a request of the owner/);
+  });
+
+  test("documents and notes are refused for every act", () => {
+    const s = setup();
+    const plan = madeByManager(s, "a plan");
+    s.db.run("UPDATE tasks SET kind = 'plan' WHERE id = ?", [plan]);
+    const note = madeByManager(s, "a note");
+    s.db.run("UPDATE tasks SET source = 'brain' WHERE id = ?", [note]);
+    for (const id of [plan, note]) {
+      for (const act of ["later", "keep", "continue", "drop", "reopen", "undo"] as const) {
+        unchanged(s, () => s.decide(id, act, { ...mine, ...(act === "later" ? { until: T0 + DAY } : {}) }), 400, /is a document or note, not counted as work: there is nothing to decide\./);
+      }
+    }
+  });
+
+  test("a step under a request the owner put off or dropped cannot be continued or dropped by a manager", () => {
+    const s = setup();
+    for (const act of ["later", "keep", "drop"] as const) {
+      const parent = s.add(`${act} by owner`);
+      const step = s.add("step below", "blocked", parent);
+      s.db.run("INSERT INTO task_runs (manager_id, run_key, task_id, role, wstatus, link, started_at) VALUES (?, ?, ?, 'coder', 'running', 'explicit', 1)", [MID, act, step]);
+      s.decide(parent, act, act === "later" ? { until: T0 + DAY } : {});
+      for (const no of ["continue", "drop"] as const) unchanged(s, () => s.decide(step, no, mine), 409, /the owner decided about/);
+      expect(s.decide(step, "keep", mine).task.status).toBe("backlog");
+    }
+  });
+
+  test("a step the owner is asked about can be put off or kept, not continued or dropped", () => {
+    const s = setup();
+    const parent = s.add("the request");
+    const asked = s.add("asked step", "blocked", parent);
+    s.db.run("INSERT INTO owner_questions (manager_id, project, task_id, text, asked_at) VALUES (?, ?, ?, 'Which one?', 1)", [MID, P, asked]);
+    const his = s.add("his step", "blocked", parent);
+    s.db.run("UPDATE tasks SET assignee_name = 'owner' WHERE id = ?", [his]);
+    for (const id of [asked, his]) {
+      for (const act of ["continue", "drop"] as const) unchanged(s, () => s.decide(id, act, mine), 409, /the owner is being asked about/);
+      expect(s.decide(id, "later", { ...mine, until: T0 + DAY }).task.status).toBe("backlog");
+      expect(s.decide(id, "keep", mine).task.status).toBe("backlog");
+    }
+  });
+
+  test("a step of another project, or bad input, is refused and changes nothing", () => {
+    const s = setup();
+    const step = s.add("a step", "todo", s.add("the request"));
+    unchanged(s, () => s.decide(step, "keep", { by: "manager:stranger", why: "x" }), 404, /not a task of your project/);
+    unchanged(s, () => s.decide(step, "keep", { by: MGR }), 400, /why is required/);
+    for (const until of [T0 - DAY, T0 + 400 * DAY]) unchanged(s, () => s.decide(step, "later", { ...mine, until }), 400, /until must be/);
+    unchanged(s, () => s.api.decide({ id: 999, act: "keep", from: "todo", by: MGR, why: "x" }), 404, /no task T-999/);
   });
 
   test("request_decide reads the status itself and records the manager", async () => {

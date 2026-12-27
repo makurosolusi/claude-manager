@@ -49,6 +49,8 @@ const CASES: readonly [string, string, string][] = [
   ["[claude-manager] Owner approved: main.push. Retry the blocked step.", "You approved a request", "Anda menyetujui permintaan"],
   ['[claude-manager] High token use: $4.20 last hour. 3 helpers ran in one hour: start fewer. Opus needs "Why opus:" till midnight. Don\'t ask him.', "A lot was used in the last hour", "Pemakaian tinggi dalam satu jam terakhir"],
   ['[claude-manager] Owner put off T-7 "Add login" (now todo).', "You put a task off", "Anda menunda tugas"],
+  ['[claude-manager] The request T-7 "Add login" was put off until now: it is back in todo. Continue it.', "A task you put off is back", "Tugas yang Anda tunda kembali"],
+  ['[claude-manager] The task T-7 "Add login" was put off until now: it is back in todo. Continue it.', "A task you put off is back", "Tugas yang Anda tunda kembali"],
   ['[claude-manager] Owner accepted the result of T-7 "Add login" (now done).', "You accepted a result", "Anda menerima hasilnya"],
 ];
 
