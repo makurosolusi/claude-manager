@@ -144,6 +144,16 @@ describe("the press", () => {
     expect(renderToStaticMarkup(<MatterList pieces={[matter.pieces[1]!]} left={0} />)).not.toContain("Show more");
   });
 
+  test("a piece shows its pictures under its words, each openable and numbered", () => {
+    const images = ["a", "b"].map((c, idx) => ({ key: c.repeat(64), mime: "image/png", idx }));
+    const html = renderToStaticMarkup(<MatterList pieces={[{ ...matter.pieces[0]!, images }, { ...matter.pieces[2]!, images: [images[0]!] }]} left={0} />);
+    expect(html.indexOf(`/${"a".repeat(64)}`)).toBeGreaterThan(html.indexOf("Keep the words I typed."));
+    expect(html).toContain('aria-label="Open Image 2"');
+    expect(html).toContain('aria-label="2 images"');
+    expect(html).toContain('aria-label="1 image"');
+    expect(html).not.toContain("No words");
+  });
+
   test("the strip unfolds the list, and a piece can be taken out and put back", async () => {
     await ready();
     await drawn(<ReplyStrip chat="c1" name="rabbit" />, async (box) => {

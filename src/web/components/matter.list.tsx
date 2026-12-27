@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { CornerUpRight } from "lucide-react";
+import { ImageGrid } from "@/components/chat.images.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { askLocate } from "@/lib/chat.locate.ts";
 import { previewWords } from "@/lib/chat.reply.ts";
@@ -69,9 +70,10 @@ function Item({ piece: p, out, last, onToggle }: { piece: Piece; out: boolean; l
         </span>
       </div>
       <p className={`min-w-0 break-words text-sm [overflow-wrap:anywhere] ${open ? "whitespace-pre-wrap" : "line-clamp-3"} ${out ? "opacity-50" : ""}`}>
-        {said ? (open ? p.text : said) : <span className="text-muted-foreground">{t.noWords}</span>}
+        {said ? (open ? p.text : said) : !p.images && <span className="text-muted-foreground">{t.noWords}</span>}
       </p>
-      {long && <Button type="button" size="xs" variant="ghost" className={`${TAP_UNDER} relative self-start`} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t.less : t.more}</Button>}
+      {p.images && <div className={out ? "opacity-50" : undefined}><ImageGrid images={p.images} owner={p.id} numbered /></div>}
+      {long &&<Button type="button" size="xs" variant="ghost" className={`${TAP_UNDER} relative self-start`} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t.less : t.more}</Button>}
       {last && <p className="text-xs text-muted-foreground">{t.stays}</p>}
     </li>
   );
