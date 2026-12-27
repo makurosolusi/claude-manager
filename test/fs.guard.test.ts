@@ -27,6 +27,7 @@ const ALLOWED: Record<string, [number, string]> = {
   "src/host/host.restart.ts": [3, "the new host's logs and the chat folder in the claude-manager home"],
   "src/host/host.sample.ts": [1, "the stack-sample folder in the claude-manager home"],
   "src/host/host.state.ts": [3, "the host log (size and tail) and whether state.json is there, in the claude-manager home"],
+  "src/host/manager.name.avoid.ts": [1, "whether the peers database is there, in the claude-manager home"],
   "src/host/manager.reattach.ts": [3, "chat folders and handoff files in the claude-manager home"],
   "src/host/shadow.git.ts": [1, "the shadow repo in the claude-manager home"],
   "src/host/shadow.ledger.ts": [1, "the changes ledger in the claude-manager home"],
