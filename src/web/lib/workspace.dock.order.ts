@@ -31,6 +31,26 @@ export function moveCard(order: readonly DockCardId[], id: DockCardId, to: -1 | 
   return [...rest.slice(0, at), id, ...rest.slice(at)];
 }
 
+/** A first move starts from what he sees: the drawn cards take the drawn sequence in the places drawn cards hold; the others stay. */
+export function asDrawn(order: readonly DockCardId[], drawn: readonly DockCardId[]): DockCardId[] {
+  let next = 0;
+  return order.map((id) => (drawn.includes(id) ? drawn[next++]! : id));
+}
+
+/** localStorage key, set once he has moved a card: from then on his order is drawn as it is, not blocks first. */
+export const DOCK_PLACED_KEY = "cm-workspace-dock-placed";
+
+export function readPlaced(): boolean {
+  try { return localStorage.getItem(DOCK_PLACED_KEY) === "1"; } catch { return false; } // storage blocked: blocks first
+}
+
+export function writePlaced(placed: boolean): void {
+  try {
+    if (placed) localStorage.setItem(DOCK_PLACED_KEY, "1");
+    else localStorage.removeItem(DOCK_PLACED_KEY);
+  } catch { /* storage blocked: the choice holds for this page view */ }
+}
+
 export const isDefaultOrder = (order: readonly DockCardId[]) => order.every((id, i) => id === DOCK_CARD_IDS[i]);
 
 export function readOrder(): DockCardId[] {

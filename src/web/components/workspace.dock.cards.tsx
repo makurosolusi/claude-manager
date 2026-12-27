@@ -1,6 +1,6 @@
 import { useRef, type DragEvent, type ReactNode } from "react";
 import { ChevronRight, GripVertical } from "lucide-react";
-import { CardControls, ON_HOVER } from "@/components/workspace.dock.menu.tsx";
+import { CardControls, NARROW_ON_HOVER, ON_HOVER } from "@/components/workspace.dock.menu.tsx";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { Stamp } from "@/components/stamp.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -88,21 +88,28 @@ export function openAndFocus(card: Pick<HTMLDetailsElement, "open" | "querySelec
  * seen (pointed at, focused, or always for a finger), so that the title stays whole.
  */
 const NARROW_ROOM = "@max-[15rem]:pr-11 pointer-fine:@max-[15rem]:group-hover/slot:pr-[var(--room)] @max-[15rem]:group-focus-within/slot:pr-[var(--room)] pointer-coarse:@max-[15rem]:pr-[var(--room)]";
-const HEADER_ROOM = ["pr-11 max-sm:pr-14", "pr-11 max-sm:pr-14", `pr-[4.5rem] max-sm:pr-[6.75rem] [--room:4.5rem] ${NARROW_ROOM}`, `pr-[6.75rem] max-sm:pr-[9.75rem] [--room:6.75rem] ${NARROW_ROOM}`];
+export const HEADER_ROOM = ["pr-11 max-sm:pr-14", "pr-11 max-sm:pr-14", `pr-[4.5rem] max-sm:pr-[6.75rem] [--room:4.5rem] ${NARROW_ROOM}`, `pr-[6.75rem] max-sm:pr-[9.75rem] [--room:6.75rem] ${NARROW_ROOM}`];
 
 /** DOM id of a dock card (the status line scrolls to and focuses `now`). */
 export const dockCardDomId = (id: DockCardId) => `dock-${id}`;
 
+/** A small card's title line: room for "⋯", and from `sm` up for the grip beside it while both are seen. */
+export const TILE_TITLE = "flex min-w-0 items-center gap-1.5 pr-6 text-xs text-muted-foreground max-sm:pr-10 sm:group-hover/slot:pr-14 sm:group-focus-within/slot:pr-14 sm:pointer-coarse:pr-14";
+/** On the slot a dragged card is over. */
+export const DROP_RING = "rounded-lg ring-2 ring-primary/60";
+
 /** What a card needs to be moved: drag events of its handle and slot, and the keyboard step. */
 export interface CardReorder {
   over: boolean;
+  /** Whether it is the first or the last card on screen: there is no step past that end. */
+  first?: boolean; last?: boolean;
   onMove: (delta: -1 | 1) => void;
   onDragStart: (e: DragEvent) => void; onDragEnd: () => void;
   onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void;
 }
 
 /** The grip of a card: drag it, or focus it and press ↑/↓ (Alt not needed) to move the card. */
-function ReorderHandle({ title, r }: { title: string; r: CardReorder }) {
+export function ReorderHandle({ title, r }: { title: string; r: CardReorder }) {
   return (
     <button type="button" draggable aria-label={SAY().move(title)} title={SAY().drag}
       onDragStart={r.onDragStart} onDragEnd={r.onDragEnd}
@@ -156,7 +163,7 @@ export function DockCard({ id, title, count, meta, head, tool, menu, collapsed, 
   return (
     // The header controls sit beside the details, not in it: a button inside the summary would also toggle the card, and a closed
     // details hides everything but its summary. The summary keeps room for them.
-    <div data-widget={id} className={cn(WIDGET_SLOT, "col-span-full motion-safe:transition-opacity motion-safe:starting:opacity-0", reorder?.over && "rounded-lg ring-2 ring-primary/60")} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
+    <div data-widget={id} className={cn(WIDGET_SLOT, "col-span-full motion-safe:transition-opacity motion-safe:starting:opacity-0", reorder?.over && DROP_RING)} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
     <details ref={card} id={dockCardDomId(id)} style={{ minHeight }} open={!collapsed} onToggle={(e) => { if (e.currentTarget.open === collapsed) onToggle(id, e.currentTarget.open); }} className={WIDGET_CARD}>
       <summary className={cn(WIDGET_HEAD, HEADER_ROOM[[tool, reorder, menu].filter(Boolean).length])}>
         <WidgetHead title={title}><CountMark count={count} />{head}</WidgetHead>
@@ -166,7 +173,6 @@ export function DockCard({ id, title, count, meta, head, tool, menu, collapsed, 
     </details>
     {(tool || reorder || menu) && (
       <CardControls>
-        {reorder && <span className={ON_HOVER}><ReorderHandle title={title} r={reorder} /></span>}
         {tool && (
           <span className={cn("inline-flex", ON_HOVER)} onClickCapture={(e) => {
             const card = document.getElementById(dockCardDomId(id));
@@ -176,6 +182,7 @@ export function DockCard({ id, title, count, meta, head, tool, menu, collapsed, 
             if ((e.target as Element).closest('[aria-pressed="true"]')) e.stopPropagation();
           }}>{tool}</span>
         )}
+        {reorder && <span className={cn("inline-flex", NARROW_ON_HOVER)}><ReorderHandle title={title} r={reorder} /></span>}
         {menu}
       </CardControls>
     )}

@@ -5,7 +5,7 @@ import { countText, DockCard, dockCardDomId } from "@/components/workspace.dock.
 import { useCards, type DockData } from "@/components/workspace.dock.data.tsx";
 import { DockTile } from "@/components/workspace.dock.tile.tsx";
 import { NeedsListedTile } from "@/components/workspace.dock.needs.tile.tsx";
-import { CardControls, CardMenu, ON_HOVER } from "@/components/workspace.dock.menu.tsx";
+import { CardMenu } from "@/components/workspace.dock.menu.tsx";
 import { useKeptBlocks } from "@/components/workspace.dock.kept.ts";
 import { Headline } from "@/components/workspace.dock.headline.tsx";
 import { SessionLine } from "@/components/workspace.dock.session.tsx";
@@ -22,6 +22,7 @@ import { cn } from "@/lib/cn.ts";
 import { clockAt } from "@/lib/workspace.dock.read.ts";
 import { useHeld } from "@/lib/held.use.ts";
 import { useDockOrder } from "@/lib/workspace.dock.reorder.ts";
+import { asDrawn } from "@/lib/workspace.dock.order.ts";
 import { placeOf, serverGone, spans, weightOf, widgetState } from "@/lib/workspace.dock.rule.ts";
 import { useSettled } from "@/lib/workspace.dock.settle.ts";
 import { useUnusedWidget } from "@/lib/workspace.dock.usage.ts";
@@ -83,7 +84,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
     const f = requestAnimationFrame(() => { focusWorkingCard(); onFocused?.(); });
     return () => cancelAnimationFrame(f);
   }, [focus, onFocused]);
-  const { order, hidden, kept, said: moved, reorderFor, step, show, reset, changed } = useDockOrder();
+  const { order, placed, hidden, kept, said: moved, reorderFor, step, show, reset, changed } = useDockOrder();
   const video = useVideo();
   useEffect(() => void findVideo(), []);
   // Asked for again: a widget he had hidden or closed shows the video he wants to see.
@@ -117,7 +118,9 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   const { shown: settled, waiting, join } = useSettled(box, blocks, [...kept, "video"], !visible.some((id) => cards[id].facts.loading));
   const shown = visible.filter((id) => settled.includes(id) && !listed(id));
   const tiles = wanted.filter((id) => !shown.includes(id));
-  const drawn = [...shown, ...tiles];
+  // His order once he has moved a card; until then blocks stand first.
+  const drawn = placed ? visible.filter((id) => shown.includes(id) || tiles.includes(id)) : [...shown, ...tiles];
+  const listing = asDrawn(order, drawn).filter((id) => available.includes(id));
   const unused = useUnusedWidget(box, drawn, [...kept, "video"]);
   const isOpen = (id: DockCardId) => (shown.includes(id) ? !collapsed.includes(id) : opened.includes(id));
   const toggle = (id: DockCardId, open: boolean) => {
@@ -125,7 +128,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
     if (shown.includes(id)) setCollapsed((c) => { const next = open ? without(c) : [...without(c), id]; writeCollapsed(next); return next; });
     else setOpened((o) => { const next = open ? [...without(o), id] : without(o); writeOpenTiles(next); return next; });
   };
-  const full = spans(tiles.map((id) => ({ id, wide: !listed(id) && isOpen(id) })));
+  const full = spans(drawn.map((id) => ({ id, wide: shown.includes(id) || (!listed(id) && isOpen(id)) })));
   /** A tile's one live fact: never "nothing" while that is not known. */
   const fact = (id: DockCardId): string | undefined => {
     const { facts, meta, count, unread } = cards[id];
@@ -135,7 +138,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   };
   const menu = (id: DockCardId) => (
     <CardMenu id={id} title={titles[id]} action={cards[id].action}
-      reorder={reorderFor(id, shown.includes(id) ? shown : tiles)}
+      reorder={reorderFor(id, drawn)}
       onExpand={docked && id !== "needs" && id !== "since" && id !== "video" ? () => setExpanded(id) : undefined}
       onHide={id === "needs" ? undefined : () => hide(id)} />
   );
@@ -156,9 +159,9 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   const line = !hidden.includes("session") && <SessionLine chat={data.run.managerId} session={data.session} />;
   // Docked, the headline sits under the title row. In the drawer it comes first and the title row's button goes below the tiles.
   const header = (
-    <OverviewHeader widgets={["session" as DockItemId, ...available]} hidden={hidden} states={states} titled={docked}
+    <OverviewHeader widgets={["session" as DockItemId, ...listing]} hidden={hidden} states={states} titled={docked}
       line={docked && line} news={waiting.length} onNews={join}
-      onShow={(id, on) => show(id, on)} onMove={(id, delta) => step(id, delta, available)} onReset={reset} changed={changed}>
+      onShow={(id, on) => show(id, on)} onMove={(id, delta) => step(id, delta, listing, drawn)} onReset={reset} changed={changed}>
       {docked && headline}
     </OverviewHeader>
   );
@@ -172,17 +175,17 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
       {!gone && !inRail && visible.includes("needs") && !drawn.includes("needs") && brief.foot}
       <div className="@container">
         <div className="grid grid-cols-1 gap-2 @min-[19rem]:grid-cols-2">
-          {shown.map((id) => (
-            <DockCard key={id} id={id} title={titles[id]} count={cards[id].count} meta={cards[id].meta} head={cards[id].head} tool={cards[id].tool} menu={menu(id)}
-              collapsed={!isOpen(id)} onToggle={toggle} reorder={reorderFor(id, shown)} chat={data.run.managerId} unread={cards[id].facts.unread}>{cards[id].body}</DockCard>
-          ))}
-          {tiles.map((id) => {
-            if (listed(id)) return <NeedsListedTile key={id} title={titles[id]} count={brief.count} wide={full.has(id)} controls={<CardControls><span className={cn("flex items-center gap-1", ON_HOVER)}>{menu(id)}</span></CardControls>} />;
+          {drawn.map((id) => {
+            if (listed(id)) return <NeedsListedTile key={id} title={titles[id]} count={brief.count} wide={full.has(id)} menu={menu(id)} reorder={reorderFor(id, drawn)} />;
             const open = isOpen(id);
-            const { head, count, warn, tool, facts, body } = cards[id];
+            const { head, count, meta, warn, tool, facts, body } = cards[id];
+            if (shown.includes(id)) return (
+              <DockCard key={id} id={id} title={titles[id]} count={count} meta={meta} head={head} tool={tool} menu={menu(id)}
+                collapsed={!open} onToggle={toggle} reorder={reorderFor(id, drawn)} chat={data.run.managerId} unread={facts.unread}>{body}</DockCard>
+            );
             return (
               <DockTile key={id} id={id} title={titles[id]} head={head} fact={fact(id)} count={count} warn={warn ?? count?.warn} open={open} wide={full.has(id)} onToggle={toggle} pending={facts.loading}
-                controls={<CardControls><span className={cn("flex items-center gap-1", !open && ON_HOVER)}>{open && tool}{menu(id)}</span></CardControls>}>
+                tool={open ? tool : undefined} menu={menu(id)} reorder={reorderFor(id, drawn)}>
                 {body}
               </DockTile>
             );

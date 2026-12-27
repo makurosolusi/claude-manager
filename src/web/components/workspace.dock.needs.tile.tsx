@@ -2,7 +2,8 @@
 import type { ReactNode } from "react";
 import { BellRing, ChevronRight } from "lucide-react";
 import { focusNeedsList } from "@/components/central.today.tsx";
-import { dockCardDomId, TitleRow } from "@/components/workspace.dock.cards.tsx";
+import { dockCardDomId, DROP_RING, TILE_TITLE, TitleRow, WIDGET_SLOT, type CardReorder } from "@/components/workspace.dock.cards.tsx";
+import { QuietControls } from "@/components/workspace.dock.menu.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
@@ -14,11 +15,11 @@ const SAY = words(
   { listed: (n) => `${fmtInt(n)}, ada di kiri` },
 );
 
-export function NeedsListedTile({ title, count, wide, controls }: { title: string; count: number; wide: boolean; controls?: ReactNode }) {
+export function NeedsListedTile({ title, count, wide, menu, reorder }: { title: string; count: number; wide: boolean; menu?: ReactNode; reorder?: CardReorder }) {
   return (
-    <div data-widget="needs" className={cn("group/slot relative min-w-0", wide && "col-span-full")}>
+    <div data-widget="needs" className={cn(WIDGET_SLOT, wide && "col-span-full", reorder?.over && DROP_RING)} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
       <button type="button" id={dockCardDomId("needs")} onClick={focusNeedsList} className={cn("flex h-full min-h-14 w-full flex-col gap-0.5 rounded-lg bg-widget-head px-2.5 py-2 text-left hover:bg-widget-hover motion-safe:transition-colors", FOCUS)}>
-        <span className="flex min-w-0 items-center gap-1.5 pr-6 text-xs text-muted-foreground">
+        <span className={TILE_TITLE}>
           <BellRing aria-hidden className="size-3.5 shrink-0" />
           <TitleRow title={title} />
         </span>
@@ -27,7 +28,7 @@ export function NeedsListedTile({ title, count, wide, controls }: { title: strin
           <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
         </span>
       </button>
-      {controls}
+      <QuietControls title={title} reorder={reorder} menu={menu} />
     </div>
   );
 }

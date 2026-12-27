@@ -1,7 +1,8 @@
 // A quiet card of the Overview: its icon, its title and one live fact. Opened, it spans the row and shows the whole card.
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Activity, BellRing, CalendarClock, ChevronRight, Clapperboard, Globe, GraduationCap, History, Images, ListChecks, MessageSquare, NotebookPen, Send, Users, type LucideIcon } from "lucide-react";
-import { CountMark, dockCardDomId, TitleRow, WIDGET_BAND, WIDGET_BODY, WIDGET_CARD, WIDGET_HEAD, WIDGET_SLOT, WidgetHead, type CardCount } from "@/components/workspace.dock.cards.tsx";
+import { CountMark, dockCardDomId, DROP_RING, HEADER_ROOM, ReorderHandle, TILE_TITLE, TitleRow, WIDGET_BAND, WIDGET_BODY, WIDGET_CARD, WIDGET_HEAD, WIDGET_SLOT, WidgetHead, type CardCount, type CardReorder } from "@/components/workspace.dock.cards.tsx";
+import { CardControls, NARROW_ON_HOVER, QuietControls } from "@/components/workspace.dock.menu.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -24,14 +25,18 @@ export interface TileProps {
   count?: CardCount;
   warn?: boolean;
   open: boolean; wide: boolean; onToggle: (id: DockCardId, open: boolean) => void;
-  /** The "⋯" menu, and the card's own tool once it is open. */
-  controls?: ReactNode;
+  /** The card's own tool, shown once it is open. */
+  tool?: ReactNode;
+  /** The "⋯" menu. */
+  menu?: ReactNode;
+  /** Reorder by drag or keyboard, as on a big card. */
+  reorder?: CardReorder;
   /** Nothing was read yet: the tile is held as tall as it was, so nothing below it jumps. */
   pending?: boolean;
   children: ReactNode;
 }
 
-export function DockTile({ id, title, head, fact, count, warn, open, wide, onToggle, controls, pending, children }: TileProps) {
+export function DockTile({ id, title, head, fact, count, warn, open, wide, onToggle, tool, menu, reorder, pending, children }: TileProps) {
   const slot = useRef<HTMLDivElement>(null);
   const height = useHeld<number>(heldName("ui:card.height", id));
   const keepHeight = height.hold;
@@ -50,14 +55,14 @@ export function DockTile({ id, title, head, fact, count, warn, open, wide, onTog
   }, [open, wide]);
   const Icon = ICONS[id];
   return (
-    <div ref={slot} data-widget={id} style={{ minHeight: pending ? height.data : undefined }} className={cn(WIDGET_SLOT, wide && "col-span-full")}>
+    <div ref={slot} data-widget={id} style={{ minHeight: pending ? height.data : undefined }} className={cn(WIDGET_SLOT, wide && "col-span-full", reorder?.over && DROP_RING)} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
       <details id={dockCardDomId(id)} open={open} onToggle={(e) => { if (e.currentTarget.open !== open) onToggle(id, e.currentTarget.open); }} className={cn(WIDGET_CARD, "h-full")}>
         <summary onClick={() => { from.current = slot.current?.getBoundingClientRect() ?? null; }}
           // Closed, it fills the slot, so the two tiles of a row are equally tall.
-          className={open ? cn(WIDGET_HEAD, "pr-[4.5rem] max-sm:pr-[6.75rem]") : cn(WIDGET_BAND, "flex h-full min-h-14 flex-col gap-0.5 px-2.5 py-2", FOCUS)}>
+          className={open ? cn(WIDGET_HEAD, HEADER_ROOM[[tool, reorder, menu].filter(Boolean).length]) : cn(WIDGET_BAND, "flex h-full min-h-14 flex-col gap-0.5 px-2.5 py-2", FOCUS)}>
           {open ? <WidgetHead title={title}><CountMark count={count} />{head}</WidgetHead> : (
             <>
-              <span className="flex min-w-0 items-center gap-1.5 pr-6 text-xs text-muted-foreground max-sm:pr-10">
+              <span className={TILE_TITLE}>
                 <Icon aria-hidden className="size-3.5 shrink-0" />
                 <TitleRow title={title}>{head}</TitleRow>
               </span>
@@ -70,7 +75,13 @@ export function DockTile({ id, title, head, fact, count, warn, open, wide, onTog
         </summary>
         <div className={WIDGET_BODY}>{children}</div>
       </details>
-      {controls}
+      {open ? (
+        <CardControls>
+          {tool && <span className={cn("inline-flex", NARROW_ON_HOVER)}>{tool}</span>}
+          {reorder && <span className={cn("inline-flex", NARROW_ON_HOVER)}><ReorderHandle title={title} r={reorder} /></span>}
+          {menu}
+        </CardControls>
+      ) : <QuietControls title={title} reorder={reorder} menu={menu} />}
     </div>
   );
 }
