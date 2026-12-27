@@ -61,3 +61,64 @@ dark and light.
    plan, tray, rail, switcher.
 3. **Other pages:** `live.dot.tsx` callers, `status.pill.tsx`, `status.badge.tsx`, `face.stack.tsx`, `managers.*`, `agent.card.tsx`,
    `division.member.tsx`, `manager.team.tsx`, `project.card.tsx`, `session.row.tsx`, `presence.*`.
+
+# Round 2: every part has its picture, and it moves while it works (T-1914)
+
+Owner, 27 Dec 2026: some components have an icon and are recognised at once; others have none and are not. Give each a fitting icon,
+and a fitting movement while it is used or working, for every component.
+
+Cause: `toolIcon` and `actOfTool` know about 14 tools. All others (TaskUpdate, SendMessage, every claude-manager tool) get the wrench or
+the plug, their raw name as text, and the moving `>_` of a command. The line "6 work steps" has no icon at all.
+
+## Rule
+1. **Still = what it is, moving = it is busy now.** The same place on the row: the row's own icon turns into the moving picture while it
+   works and back into the still icon when it ends. Never a second sign next to it, and nothing moves that is not working.
+2. A line that sums up several things shows the icons of the kinds in it (at most 3, the most frequent first, no repeats).
+3. No raw tool names on screen for tools claude-manager knows.
+4. Motion rules of round 1 hold: CSS only, transform/opacity, 1 to 3 s, still under `prefers-reduced-motion`.
+
+## New acts
+| Act | Tone | Picture and movement | en / id |
+|---|---|---|---|
+| `plan` | info | checklist of two lines; the tick of each hops in turn | Updating the tasks / Memperbarui tugas |
+| `send` | info | paper plane gliding up right and back | Sending a message / Mengirim pesan |
+| `brain` | info | brain, breathing (scale 1 to 1.12) | Checking its notes / Membuka catatan |
+| `speak` | info | three sound bars growing in turn | Speaking / Berbicara |
+| `tool` | info | wrench rocking | Using a tool / Memakai alat |
+
+## Tools: still icon, act, words of the finished row
+`cm:` stands for `mcp__cm__`; a name ending in `*` is a prefix; first match wins. Icons are lucide names.
+
+| Tool | Icon | Act | en / id |
+|---|---|---|---|
+| TaskCreate | ListPlus | plan | Added a task: `<subject>` / Menambah tugas: … |
+| TaskUpdate | ListChecks | plan | status completed: Finished a task / Menyelesaikan tugas; else Updated a task / Memperbarui tugas |
+| TaskGet, TaskList, TodoRead | ListTodo | plan | Looked at the tasks / Melihat daftar tugas |
+| TaskStop | CircleStop | tool | Stopped a helper / Menghentikan helper |
+| SendMessage | Send | send | Sent a message: `<summary>` / Mengirim pesan: … |
+| Skill | Sparkles | tool | Used the skill `<skill>` / Memakai skill … |
+| ToolSearch | Search | look | Looked for a tool / Mencari alat |
+| BashOutput, KillShell | SquareTerminal, CircleStop | run | (words exist) |
+| cm:brain_*, cm:chat_recall | Brain, History | brain | (brain words exist); Looked back in the chat / Mencari di obrolan lama |
+| cm:telegram_* | Send | send | Sent to Telegram / Mengirim ke Telegram |
+| cm:peer_* | MessagesSquare | send | Talked with another manager / Berbicara dengan manager lain |
+| cm:central_report, cm:node_report, cm:feedback_send | Send | send | Sent a report / Mengirim laporan |
+| cm:browser_* | Globe | web | Used the browser / Memakai browser |
+| cm:terminal_* | SquareTerminal | run | Used a terminal / Memakai terminal |
+| cm:request_policy_change, cm:*grant*, cm:record_decision | ShieldCheck | tool | Handled a permission / Mengurus izin |
+| cm:request*, cm:tasks_close | ClipboardList | plan | Sorted the requests / Merapikan permintaan |
+| cm:owner_question | CircleHelp | send | Filed a question for you / Mencatat pertanyaan untuk Anda |
+| cm:remind_* | BellRing | plan | Handled reminders / Mengurus pengingat |
+| cm:job_* | Timer | plan | Handled a schedule / Mengurus jadwal |
+| cm:speak, cm:voice_* | Volume2 | speak | Spoke / Berbicara |
+| cm:proof_share | Image | send | Showed you a picture / Menunjukkan gambar |
+| cm:list_workers, cm:status | Bot | look | Looked at the helpers / Memeriksa helper |
+| cm:app_read, cm:usage, cm:guide | LayoutDashboard, Coins, BookOpen | look | Looked in the app / Melihat data aplikasi |
+| cm:app_change, cm:sleep | SlidersHorizontal, Moon | tool | Changed a setting / Mengubah pengaturan |
+| cm:open_link | Link | look | Looked up a link / Mencari tautan |
+| other `mcp__*` | Plug | web for a browser server, else tool | as today |
+| anything else | Wrench | tool | as today |
+
+## Steps
+1. Chat rows and the mapping (this table). 2. A sweep of all other pages for parts without an icon or with a bare spinner; its list and
+decisions are added below. 3. Those parts, by area.
