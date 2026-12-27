@@ -26,6 +26,8 @@ test("the drawer shows command, folder, who and why, task link, start, expected 
   expect(html).toContain("10m (declared in the command)");
   expect(html).toContain("Show the call in the chat");
   expect(html).toContain("Loading…");
+  expect(html).toContain('data-act="run"');
+  expect(drawer([])).not.toContain('data-act="run"');
 });
 
 test("progress renders a bar with its numbers; none renders no bar", () => {

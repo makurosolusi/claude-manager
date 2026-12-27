@@ -71,6 +71,11 @@ describe("list rows", () => {
     expect(pill("failed")).toContain("tone-danger");
     expect(pill("stopped")).toContain("Stopped");
     expect(pill("open")).toContain("Open now");
+    expect(pill("open")).toContain('data-act="web"');
+    for (const [o, icon] of [["done", "lucide-circle-check"], ["failed", "lucide-circle-alert"], ["stopped", "lucide-circle-slash"]] as const) {
+      expect(pill(o)).toContain(icon);
+      expect(pill(o)).not.toContain("data-act=");
+    }
   });
 
   test("an old row without by, first place or the new fields still reads: the persona name and the last place", () => {

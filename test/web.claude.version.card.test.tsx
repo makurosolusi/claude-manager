@@ -45,4 +45,12 @@ describe("Claude Code version card", () => {
     expect(out).toContain("Every Claude Code on this computer (2)");
     expect(out).not.toContain(CLAUDE_HOST_DOWN_TEXT);
   });
+
+  test("checking and updating show their moving mark; at rest nothing moves", () => {
+    const at = (over: { busy?: boolean; updating?: boolean }) =>
+      renderToStaticMarkup(createElement(VersionBody, { view: claudeVersionView(status), busy: false, readOnly: false, error: null, onRecheck: () => {}, onUpdateNow: () => {}, ...over }));
+    expect(at({ busy: true })).toContain('data-act="look"');
+    expect(at({ updating: true })).toContain('data-act="tool"');
+    expect(at({})).not.toContain("data-act=");
+  });
 });

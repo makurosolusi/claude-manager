@@ -156,8 +156,9 @@ describe("footer rendering", () => {
     expect(html).toMatch(/role="tooltip"[^>]*>Starting · Synced 2s ago</); // the full text, for a truncated row
   });
 
-  test("collapsed: icons only, with the status dot, tooltips and the same popover", () => {
+  test("collapsed: icons only, the engine icon in its state's tone, tooltips and the same popover", () => {
     const html = render(true);
+    expect(html).toContain("lucide-server size-4 text-tone-info-fg");
     expect(html).toMatch(/role="tooltip"[^>]*>Starting · Synced 2s ago</);
     expect(html).toContain('aria-label="System status"');
     expect(html).not.toContain(">Synced 2s ago</span><svg");

@@ -110,6 +110,8 @@ describe("address bar view", () => {
     expect(view({ loading: true })).toContain('data-loading="true"');
     expect(view({ loading: true })).toContain("Loading");
     expect(view()).not.toContain('data-loading="true"');
+    expect(view({ loading: true })).toContain('data-act="web"');
+    expect(view()).not.toContain("data-act=");
   });
 
   test("an error shows under the bar as an alert", () => {

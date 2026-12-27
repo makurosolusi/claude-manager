@@ -36,6 +36,8 @@ describe("UpdatePanel", () => {
     const out = html(view(), store({ watching: true, run: run() }));
     expect(out).toContain('role="progressbar"');
     expect(out).toContain('aria-valuenow="25"');
+    expect(out).toContain('data-act="tool"');
+    expect(html(view(), store())).not.toContain("data-act=");
     expect(out).toContain("Downloading 0.0 of 0.0 MB");
     expect(out).not.toContain("Update to 3.1.0");
   });

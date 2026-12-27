@@ -171,6 +171,7 @@ describe("states", () => {
   test("connecting skeleton, reconnecting strip, usage strip", () => {
     expect(renderToStaticMarkup(createElement(ConnectingSkeleton))).toContain('aria-busy="true"');
     expect(renderToStaticMarkup(createElement(ReconnectingStrip))).toContain("Reconnecting…");
+    expect(renderToStaticMarkup(createElement(ReconnectingStrip))).toContain('data-act="web"');
     expect(renderToStaticMarkup(createElement(UsageStrip, { text: "You have used 90% of your 5-hour usage limit." }))).toContain("90%");
   });
 
