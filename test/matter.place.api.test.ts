@@ -73,6 +73,43 @@ test("a message far back is found, past many later rows", async () => {
   expect(await ask({ at: min(3), task: 5 })).toEqual({ id: "msg_2", words: "", task: 5 });
 });
 
+const WEEKLY = "Laporan mingguan keluar hari Senin atau Jumat?";
+
+test("asked seconds after the reply that discussed it: that reply, not the next turn's", async () => {
+  chat([his(1, "atur jadwal"), said(2, "Menurut saya laporan mingguan paling pas keluar hari Senin pagi. Mau saya pasang Senin, atau tetap Jumat?"), his(4, "lanjut"), said(5, "Bagian 8 sudah selesai.")]);
+  expect(await ask({ at: min(3), words: WEEKLY })).toEqual({ id: "msg_2", words: "" });
+});
+
+test("in the question's turn the reply sharing the most words wins; a tie goes to the first from the question on", async () => {
+  chat([
+    his(1, "atur jadwal"), said(2, "LAPORAN MINGGUAN: Senin?"), said(4, "Saya catat hari Senin."), said(6, "Selesai."),
+    his(7, "lanjut"), said(8, WEEKLY.replace("?", " nanti.")),
+  ]);
+  expect(await ask({ at: min(3), words: WEEKLY })).toEqual({ id: "msg_2", words: "" });
+  expect(await ask({ at: min(3), words: "Hari Senin?" })).toEqual({ id: "msg_4", words: "" });
+  expect(await ask({ at: min(5), words: "Zzz" })).toEqual({ id: "msg_6", words: "" });
+});
+
+test("a turn only the app or a helper wrote does not end the owner's turn", async () => {
+  chat([
+    his(1, "atur jadwal"), said(2, "Laporan mingguan hari Senin?"), his(4, "[claude-manager] Drive the open tasks"),
+    his(5, "<task-notification>done</task-notification>"), said(6, "Selesai."),
+  ]);
+  expect(await ask({ at: min(3), words: WEEKLY })).toEqual({ id: "msg_2", words: "" });
+});
+
+test("with a task, only its parts are compared, also within the turn", async () => {
+  chat([his(1, "atur jadwal"), said(2, "[T-5] Laporan mingguan hari Senin?"), said(3, WEEKLY.replace("?", " nanti.")), said(5, "[T-5] Selesai."), his(6, "lanjut")]);
+  expect(await ask({ at: min(4), task: 5, words: WEEKLY })).toEqual({ id: "msg_2", words: "", task: 5 });
+});
+
+test("the question's turn without a reply: the first reply from the question on, else the last before", async () => {
+  chat([his(1, "a"), said(2, "Before"), his(3, "atur jadwal"), his(5, "lanjut"), said(6, "After")]);
+  expect(await ask({ at: min(4), words: WEEKLY })).toEqual({ id: "msg_6", words: "" });
+  chat([his(1, "a"), said(2, "Before"), his(3, "atur jadwal")]);
+  expect(await ask({ at: min(4), words: WEEKLY })).toEqual({ id: "msg_2", words: "" });
+});
+
 test("the route answers on /api/managers/:id/place", async () => {
   chat([his(1, "a button"), said(2, TITLE)]);
   const path = `/api/managers/${MID}/place`;

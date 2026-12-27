@@ -77,9 +77,9 @@ describe("asking about an item", () => {
   test("a one-click question goes to the item's chat, waits quietly, and is no answer", async () => {
     const row = mount(item("question"));
     row.press("Ask");
-    expect(row.text()).toContain("To parrot · parrot work");
+    expect(row.text()).toContain("To Parrot · parrot work");
     row.press("Explain simply");
-    expect(row.text()).toContain("parrot · parrot work answers after its current step");
+    expect(row.text()).toContain("Parrot · parrot work answers after its current step");
     expect(propsOf(row.find("What do you advise?")!)).toMatchObject({ disabled: true }); // one at a time
     await settle();
     expect(asked).toEqual([{ path: "/api/needs/ask", body: { key: "question:1", text: "Explain simply" } }]);
@@ -88,9 +88,9 @@ describe("asking about an item", () => {
   test("his own words; another chat picked by click goes as `to`", async () => {
     const row = mount(item("question"));
     row.press("Ask");
-    row.press("To parrot · parrot work");
-    expect(row.listed()).toEqual(["heron · heron work", "otter · Fix the feed"]); // its project first, a closed chat not at all
-    row.press("otter · Fix the feed");
+    row.press("To Parrot · parrot work");
+    expect(row.listed()).toEqual(["Heron · heron work", "Otter · Fix the feed"]); // its project first, a closed chat not at all
+    row.press("Otter · Fix the feed");
     expect(row.listed()).toBeUndefined();
     row.type("  what is this for?  ");
     row.send();
@@ -103,11 +103,11 @@ describe("asking about an item", () => {
     const row = mount(item("question"));
     row.press("Ask");
     row.type("@feed"); // by title
-    expect(row.listed()).toEqual(["otter · Fix the feed"]);
+    expect(row.listed()).toEqual(["Otter · Fix the feed"]);
     row.type("@ott"); // by call name, which the title does not hold
-    expect(row.listed()).toEqual(["otter · Fix the feed"]);
+    expect(row.listed()).toEqual(["Otter · Fix the feed"]);
     row.send();
-    expect(row.text()).toContain("To otter · Fix the feed");
+    expect(row.text()).toContain("To Otter · Fix the feed");
     expect(row.value().value).toBe("");
     row.type("@nobody");
     row.send();
@@ -157,7 +157,7 @@ describe("asking about an item", () => {
 
   test("the answer stands in the row with the chat's link; he can ask again", () => {
     const row = mount(item("question", { asks: [done()] }));
-    expect(row.text()).toContain("Why? · parrot · parrot workBecause. Second line.");
+    expect(row.text()).toContain("Why? · Parrot · parrot workBecause. Second line.");
     expect(row.nodes().find((n) => n.nodeName === "A")!.attributes!.get("href")).toBe("#/workspace?root=%2Fp%2Fshop&chat=m1");
     row.press("Ask");
     expect(propsOf(row.find("Explain simply")!)).toMatchObject({ disabled: false });
@@ -237,6 +237,6 @@ describe("asking about an item", () => {
     setCurrentLang("id");
     const row = mount(item("question", { asks: [done({ state: "sent", answer: null })] }));
     row.press("Tanya");
-    for (const said of ["parrot · parrot work menjawab setelah langkahnya selesai", "Ke parrot · parrot work", "Jelaskan dengan sederhana", "Apa saran Anda?", "Kalau saya tunda?", "Kirim pertanyaan"]) expect(row.text()).toContain(said);
+    for (const said of ["Parrot · parrot work menjawab setelah langkahnya selesai", "Ke Parrot · parrot work","Jelaskan dengan sederhana", "Apa saran Anda?", "Kalau saya tunda?", "Kirim pertanyaan"]) expect(row.text()).toContain(said);
   });
 });
