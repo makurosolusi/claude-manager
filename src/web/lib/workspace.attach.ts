@@ -4,6 +4,8 @@ import { words } from "../../lang/lang.ts";
 import { imageTooLargeText, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES } from "../../workspace.limits.ts";
 import { getSession, loadSession } from "./api.write.ts";
 import type { DraftImage } from "./chat.draft.ts";
+import { onWake } from "./managers.socket.ts";
+import { uploadId, uploadInParts, xhrSend } from "./upload.parts.ts";
 import { whileUploading } from "./uploads.busy.ts";
 
 /** Largest image (bytes) and most images per message (PLAN/workspace decision 5). */
@@ -22,6 +24,8 @@ export interface Attachment {
   status: "uploading" | "done" | "error";
   /** 0-100 while uploading. */
   progress: number;
+  /** Uploading, with the connection lost: another try is coming. */
+  waiting?: boolean;
   error?: string;
   /** Staged id (images, sent with the message). */
   id?: string;
@@ -50,12 +54,12 @@ export function revokePreviews(items: readonly Pick<Attachment, "preview" | "ori
 const SAY = words(
   {
     empty: (name: string) => `${name} is empty.`, tooMany: (n: number) => `You can add up to ${n} images to one message.`, over: (name: string, mb: number) => `${name} is over ${mb} MB.`,
-    notReached: "The upload did not reach the dashboard.", failed: (status: number) => `Upload failed (${status}).`, pasted: "pasted image",
+    pasted: "pasted image",
     expired: "Image expired, paste it again", drawing: (why: string) => `Your drawing was not saved, so the picture is as it was. ${why}`,
   },
   {
     empty: (name) => `${name} kosong.`, tooMany: (n) => `Paling banyak ${n} gambar dalam satu pesan.`, over: (name, mb) => `${name} lebih dari ${mb} MB.`,
-    notReached: "Upload tidak sampai ke dashboard.", failed: (status) => `Gagal meng-upload (${status}).`, pasted: "gambar tempelan",
+    pasted: "gambar tempelan",
     expired: "Gambar sudah kedaluwarsa, tempel lagi", drawing: (why) => `Coretan tidak tersimpan, jadi gambarnya tetap seperti semula. ${why}`,
   },
 );
@@ -94,23 +98,19 @@ export function uploadQuery(target: UploadTarget, name: string): string {
   return q.toString();
 }
 
-/** Uploads one file, reporting progress (fetch has no upload progress, XHR does). Resolves with the server's `{ id }` (chat image) or `{ path }` (file saved in the project). */
-export function uploadFile(file: File, target: UploadTarget, token: string, onProgress: (pct: number) => void): Promise<{ id?: string; path?: string }> {
-  return whileUploading(new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${UPLOAD_PATH}?${uploadQuery(target, file.name)}`);
-    xhr.setRequestHeader("X-CM-Token", token);
-    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
-    xhr.onerror = () => reject(new Error(SAY().notReached));
-    xhr.onload = () => {
-      let body: { id?: string; path?: string; error?: string } = {};
-      try { body = JSON.parse(xhr.responseText); } catch { /* a non-JSON body (proxy error page): the status line below says enough */ }
-      if (xhr.status >= 200 && xhr.status < 300 && (body.id || body.path)) resolve({ ...(body.id ? { id: body.id } : {}), ...(body.path ? { path: body.path } : {}) });
-      else reject(new Error(body.error ?? SAY().failed(xhr.status)));
-    };
-    xhr.send(file);
-  }));
+/** Uploads one file, reporting progress. A lost connection is waited out (`onWaiting`) and only the missing bytes go again, until
+ *  `signal` aborts. Resolves with the server's `{ id }` (chat image) or `{ path }` (file saved in the project). */
+export function uploadFile(file: File, target: UploadTarget, token: string, onProgress: (pct: number) => void, opts: { signal?: AbortSignal; onWaiting?: (waiting: boolean) => void } = {}): Promise<{ id?: string; path?: string }> {
+  const query = `${uploadQuery(target, file.name)}&upload=${uploadId()}`;
+  return whileUploading(uploadInParts(
+    { file, token, onProgress, ...opts, url: (offset) => `${UPLOAD_PATH}?${query}&offset=${offset}&size=${file.size}` },
+    {
+      send: (part) => xhrSend(part, file.type || "application/octet-stream"),
+      later: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
+      wake: onWake,
+      renew: async () => (await loadSession()).token ?? "",
+    },
+  ));
 }
 
 /** The image as the draft and a failed send keep it: id, name and the small preview (`thumb`). */
@@ -187,11 +187,19 @@ export function useAttachments(rootId: string | undefined) {
     return () => { revokePreviews(live.current); freed.current = true; };
   }, []);
   const patch = (key: string, p: Partial<Attachment>) => update((l) => l.map((x) => (x.key === key ? { ...x, ...p } : x)));
+  /** What stops the upload of each chip that has one. */
+  const stops = useRef(new Map<string, AbortController>());
+  const begin = (key: string): AbortSignal => {
+    const stop = new AbortController();
+    stops.current.set(key, stop);
+    return stop.signal;
+  };
+  const halt = (key: string) => { stops.current.get(key)?.abort(); stops.current.delete(key); };
 
   /** Takes the files that pass the checks, starts their uploads, and returns the numbers its pictures got. */
   const add = (files: readonly File[]): number[] => {
     const refused: string[] = [];
-    const taken: { key: string; file: File }[] = [];
+    const taken: { key: string; file: File; signal: AbortSignal }[] = [];
     const numbers: number[] = [];
     let images = live.current.filter((a) => a.image).length;
     for (const file of files) {
@@ -202,16 +210,16 @@ export function useAttachments(rootId: string | undefined) {
       const preview = isImage(file) ? URL.createObjectURL(file) : undefined; // outside the updater: StrictMode runs updaters twice
       update((l) => [...l, { key, name: file.name || SAY().pasted, image: isImage(file), status: "uploading", progress: 0, ...(preview ? { preview, file } : {}) }]);
       if (isImage(file)) void makeThumb(file).then((thumb) => thumb && patch(key, { thumb }));
-      taken.push({ key, file });
+      taken.push({ key, file, signal: begin(key) });
     }
     setNotice(refused.length ? refused.join(" ") : null);
     void upload(taken);
     return numbers;
   };
-  const upload = async (taken: readonly { key: string; file: File }[]) => {
+  const upload = async (taken: readonly { key: string; file: File; signal: AbortSignal }[]) => {
     const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
-    for (const { key, file } of taken) {
-      uploadFile(file, isImage(file) ? { chat: true } : { rootId: rootId ?? "" }, token, (progress) => patch(key, { progress })).then(
+    for (const { key, file, signal } of taken) {
+      uploadFile(file, isImage(file) ? { chat: true } : { rootId: rootId ?? "" }, token, (progress) => patch(key, { progress }), { signal, onWaiting: (waiting) => patch(key, { waiting }) }).then(
         (r) => patch(key, { status: "done", progress: 100, ...r }),
         (e: unknown) => patch(key, { status: "error", error: (e as Error).message }),
       );
@@ -222,8 +230,9 @@ export function useAttachments(rootId: string | undefined) {
   const undoDraw = (key: string) => {
     const a = live.current.find((x) => x.key === key);
     if (!a?.original) return;
+    halt(key);
     if (a.preview) URL.revokeObjectURL(a.preview);
-    patch(key, { ...a.original, original: undefined, status: "done", progress: 100, error: undefined });
+    patch(key, { ...a.original, original: undefined, status: "done", progress: 100, waiting: undefined, error: undefined });
   };
   /** The drawn copy takes the picture's place. The picture is kept until sending, and is back by itself when the copy cannot be saved. */
   const redraw = async (key: string, png: Blob) => {
@@ -235,9 +244,10 @@ export function useAttachments(rootId: string | undefined) {
     /** Undone or removed meanwhile: this copy is nobody's any more. */
     const mine = (p: Partial<Attachment>) => { if (live.current.some((x) => x.key === key && x.file === file)) patch(key, p); };
     void makeThumb(file).then((thumb) => thumb && mine({ thumb }));
+    const signal = begin(key);
     try {
       const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
-      mine({ status: "done", progress: 100, ...(await uploadFile(file, { chat: true }, token, (progress) => mine({ progress }))) });
+      mine({ status: "done", progress: 100, ...(await uploadFile(file, { chat: true }, token, (progress) => mine({ progress }), { signal, onWaiting: (waiting) => mine({ waiting }) })) });
     } catch (e) {
       if (!live.current.some((x) => x.key === key && x.file === file)) return;
       undoDraw(key);
@@ -253,8 +263,8 @@ export function useAttachments(rootId: string | undefined) {
     add,
     redraw: (key: string, png: Blob) => void redraw(key, png),
     undoDraw,
-    remove: (key: string) => { revokePreviews(live.current.filter((x) => x.key === key)); update((l) => l.filter((x) => x.key !== key)); },
-    clear: () => { revokePreviews(live.current); update(() => []); setNotice(null); },
+    remove: (key: string) => { halt(key); revokePreviews(live.current.filter((x) => x.key === key)); update((l) => l.filter((x) => x.key !== key)); },
+    clear: () => { for (const key of [...stops.current.keys()]) halt(key); revokePreviews(live.current); update(() => []); setNotice(null); },
     /** The server no longer has these uploads: they stay in place, as pictures to add again. */
     expire: (ids: readonly string[]) => update((l) => l.map((a) => (a.id && ids.includes(a.id) ? { ...a, status: "error", error: SAY().expired, expiredId: a.id, id: undefined } : a))),
     /** Puts back the images of a send that failed (still staged), unless already there. Returns how many pictures were there before them. */

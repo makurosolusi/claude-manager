@@ -16,6 +16,18 @@ describe("the picture of a file chip", () => {
   });
 });
 
+describe("a chip that lost the connection", () => {
+  test("says it is trying again, keeps its bar, and is neither red nor gets another button; a long name changes nothing", () => {
+    const up = chip({ name: `${"laporan".repeat(20)}.pdf`, image: false, status: "uploading", progress: 40 });
+    const out = html([{ ...up, waiting: true }]);
+    expect(out).toContain("Connection lost. Trying again…");
+    expect(out).toContain('aria-valuenow="40"');
+    expect(out).not.toContain("destructive");
+    expect(out.match(/<button/g)?.length).toBe(html([up]).match(/<button/g)?.length);
+    expect(html([up])).not.toContain("Connection lost");
+  });
+});
+
 describe("drawing on a picture (E9)", () => {
   const file = new File(["x"], "image.png", { type: "image/png" });
   test("a picture this page has can be drawn on, with a 44 px button on a phone; other files, one still going up and one that came back with a draft cannot", () => {

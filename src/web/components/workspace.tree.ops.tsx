@@ -34,6 +34,7 @@ const SAY = words(
     uploads: "Uploads",
     dismiss: "Dismiss",
     uploading: (name: string) => `Uploading ${name}`,
+    waiting: "Connection lost. Trying again…",
   },
   {
     summary: (deleted, failed, reasons) => `${fmtInt(deleted)} dihapus, ${fmtInt(failed)} gagal. ${reasons}`,
@@ -56,6 +57,7 @@ const SAY = words(
     uploads: "Upload",
     dismiss: "Tutup",
     uploading: (name) => `Meng-upload ${name}`,
+    waiting: "Koneksi putus. Dicoba lagi…",
   },
 );
 
@@ -251,7 +253,7 @@ export function useTreeOps({ root, refresh, expand, onOpenFile, onRenamed, onDel
   return { ask: (a: Ask) => { setError(null); if (a.kind === "delete") void askDelete(a.items); else setAsk(a); }, dialogs, note, say: setNote, dismissNote: () => setNote(null) };
 }
 
-export interface UploadItem { key: string; name: string; progress: number; error?: string }
+export interface UploadItem { key: string; name: string; progress: number; waiting?: boolean; error?: string }
 
 /** Uploads dropped or picked files into a folder, one progress row each; `onDone` fires once per file the server confirms written, with the
  *  folder it really landed in and its path there (a taken name gets " (1)"), so that folder refreshes. */
@@ -266,7 +268,7 @@ export function useUploads(root: string, onDone: (dir: string, path: string) => 
       const tooBig = file.size > FILE_MAX_BYTES;
       setItems((l) => [...l, { key, name: file.name, progress: 0, ...(tooBig ? { error: SAY().tooBig(file.name, FILE_MAX_BYTES / MB) } : {}) }]);
       if (tooBig) continue;
-      uploadFile(file, { rootId: root, dir }, token, (progress) => patch(key, { progress })).then(
+      uploadFile(file, { rootId: root, dir }, token, (progress) => patch(key, { progress }), { onWaiting: (waiting) => patch(key, { waiting }) }).then(
         ({ path }) => {
           if (!path) { patch(key, { error: SAY().unconfirmed(file.name) }); return; }
           patch(key, { progress: 100 });
@@ -292,6 +294,7 @@ export function UploadList({ items, onDismiss }: { items: readonly UploadItem[];
         <li key={u.key} className="flex flex-col gap-1 text-xs">
           <div className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate">{u.name}</span>{u.error ? <button type="button" onClick={() => onDismiss(u.key)} className={`underline ${FOCUS}`}>{t.dismiss}</button> : <span className="text-muted-foreground tabular-nums">{u.progress}%</span>}</div>
           {u.error ? <span role="alert" className="text-tone-danger-fg">{u.error}</span> : <div role="progressbar" aria-label={t.uploading(u.name)} aria-valuenow={u.progress} aria-valuemin={0} aria-valuemax={100} className="h-1 overflow-hidden rounded bg-muted"><div className="h-full bg-primary transition-[width] motion-reduce:transition-none" style={{ width: `${u.progress}%` }} /></div>}
+          {!u.error && u.waiting && <span role="status" className="text-muted-foreground">{t.waiting}</span>}
         </li>
       ))}
     </ul>

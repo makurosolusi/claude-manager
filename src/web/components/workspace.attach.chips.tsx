@@ -18,13 +18,13 @@ const SAY = words(
   {
     noDraw: "This picture could not be opened.", image: (n: number) => `image ${n}`, open: (label: string) => `Open ${label}`,
     noPreview: "Preview not available", noPreviewOf: (n: number) => `Image ${n} (preview not available)`, uploading: (label: string) => `Uploading ${label}`,
-    insert: (n: number) => `Insert image ${n} in the text`, drawOn: (label: string) => `Draw on ${label}`, drawIt: "Draw on it",
+    waiting: "Connection lost. Trying again…", insert: (n: number) => `Insert image ${n} in the text`, drawOn: (label: string) => `Draw on ${label}`, drawIt: "Draw on it",
     undoOn: (label: string) => `Undo drawing on ${label}`, undo: "Undo drawing", remove: (label: string) => `Remove ${label}`, use: "Use this picture", list: "Attachments",
   },
   {
     noDraw: "Gambar ini tidak bisa dibuka.", image: (n) => `gambar ${n}`, open: (label) => `Buka ${label}`,
     noPreview: "Preview tidak ada", noPreviewOf: (n) => `Gambar ${n} (preview tidak ada)`, uploading: (label) => `Meng-upload ${label}`,
-    insert: (n) => `Sisipkan gambar ${n} ke teks`, drawOn: (label) => `Coret-coret ${label}`, drawIt: "Coret-coret gambar",
+    waiting: "Koneksi putus. Dicoba lagi…", insert: (n) => `Sisipkan gambar ${n} ke teks`, drawOn: (label) => `Coret-coret ${label}`, drawIt: "Coret-coret gambar",
     undoOn: (label) => `Batalkan coretan di ${label}`, undo: "Batalkan coretan", remove: (label) => `Hapus ${label}`, use: "Pakai gambar ini", list: "Lampiran",
   },
 );
@@ -67,6 +67,7 @@ function Chip({ a, n, onRemove, onInsert, onDraw, onUndoDraw }: { a: Attachment;
           {noPreview && <span className="max-w-40 truncate text-muted-foreground">{shown ? t.noPreview : t.noPreviewOf(n)}</span>}
           {noDraw && <span role="alert" className="max-w-40 truncate text-destructive" title={t.noDraw}>{t.noDraw}</span>}
           {a.status === "uploading" && <span role="progressbar" aria-label={t.uploading(label)}aria-valuemin={0} aria-valuemax={100} aria-valuenow={a.progress} className="mt-0.5 h-1 w-24 overflow-hidden rounded-full bg-muted"><span className="block h-full bg-primary" style={{ width: `${a.progress}%` }} /></span>}
+          {a.status === "uploading" && a.waiting && <span role="status" className="whitespace-nowrap text-muted-foreground">{t.waiting}</span>}
           {a.status === "error" && <span role="alert" className="max-w-40 truncate text-destructive">{a.error}</span>}
         </span>
       )}

@@ -22,7 +22,11 @@ const run = async (steps: string): Promise<{ created: string[]; revoked: string[
     URL.revokeObjectURL = (u) => { revoked.push(u); };
     globalThis.fetch = async () => new Response(JSON.stringify({ token: "t" }));
     const sent = []; // each upload waits until the test answers it
-    globalThis.XMLHttpRequest = class { upload = {}; open() {} setRequestHeader() {} send(file) { sent.push({ file, ok: (id) => { this.status = 200; this.responseText = JSON.stringify({ id }); this.onload(); }, fail: () => this.onerror() }); } };
+    globalThis.document = { visibilityState: "visible", addEventListener() {}, removeEventListener() {} };
+    globalThis.window = { addEventListener() {}, removeEventListener() {} };
+    let aborts = 0;
+    const answer = (xhr, status, body) => { xhr.status = status; xhr.responseText = JSON.stringify(body); xhr.onload(); };
+    globalThis.XMLHttpRequest = class { upload = {}; open(method, url) { this.url = url; } setRequestHeader() {} abort() { aborts++; } send() { sent.push({ url: this.url, ok: (id) => answer(this, 201, { id }), fail: () => answer(this, 415, { error: "not a picture" }), drop: () => this.onerror() }); } };
     const tick = () => Bun.sleep(5);
     const see = () => items.map((a) => [a.key, a.id ?? null, a.preview, a.status]);
     const seen = [];
@@ -34,6 +38,7 @@ const run = async (steps: string): Promise<{ created: string[]; revoked: string[
     h = hook();
     ${steps}
     console.log(JSON.stringify({ created, revoked, items: items.length, numbers, seen }));
+    process.exit(0); // an upload that is waiting to try again would keep this process alive
   `;
   const p = Bun.spawn(["bun", "-e", script], { stdout: "pipe", stderr: "inherit", env: { ...process.env } });
   return JSON.parse((await new Response(p.stdout).text()).trim().split("\n").at(-1)!);
@@ -97,6 +102,23 @@ test("drawn on twice, sent or removed: every preview is freed once", async () =>
   const r = await run(`${DRAWN} sent[2].ok("s3"); await tick(); hook().redraw("a1", new Blob(["again"], { type: "image/png" })); await tick(); hook().clear();`);
   expect(r.created).toEqual(["blob:1", "blob:2", "blob:3", "blob:4"]);
   expect(r.revoked.sort()).toEqual(["blob:1", "blob:2", "blob:3", "blob:4"]);
+});
+
+test("a dropped connection leaves the chip uploading and waiting; the same picture twice has two upload ids", async () => {
+  const r = await run(`
+    await tick(); h.add([png("a.png")]); await tick();
+    seen.push(new Set(sent.map((s) => new URL(s.url, "http://x").searchParams.get("upload"))).size);
+    sent[0].drop(); await tick(); seen.push([items[0].status, items[0].waiting]);`);
+  expect(r.seen).toEqual([3, ["uploading", true]]);
+});
+
+test("removing, clearing or undoing a drawing stops the upload: the request is aborted and nothing more is sent", async () => {
+  for (const [stop, aborted] of [["h.remove(items[0].key);", 1], ["h.clear();", 2]] as const) {
+    const r = await run(`await tick(); ${stop} await tick(); seen.push(aborts, sent.length);`);
+    expect(r.seen).toEqual([aborted, 2]);
+  }
+  const drawn = await run(`${DRAWN} sent[2].drop(); await tick(); hook().undoDraw("a1"); await Bun.sleep(1100); seen.push(sent.length, "waiting" in items[0] && items[0].waiting);`);
+  expect(drawn.seen).toEqual([3, null]);
 });
 
 test("unmount revokes the previews still attached", async () => {
