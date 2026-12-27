@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { answerGate, checkGate, GATE_YES_MS, HELD_EXIT, parseProbe, probeCall, riskyName } from "../src/browser/browser.gate.ts";
 import type { BrowserDeps } from "../src/browser/browser.deps.ts";
 import { execVerb } from "../src/browser/browser.exec.ts";
 import { claimSession, readSession, updateSession, type StoredSession } from "../src/browser/browser.registry.ts";
-import { gateRoute, handsView } from "../src/server/browser.gate.ts";
+import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
+import { markActor } from "../src/server/access.guard.ts";
+import { browserModule } from "../src/server/browser.api.ts";
+import { handsView } from "../src/server/browser.gate.ts";
+import { permissionTarget } from "../src/server/browser.permissions.api.ts";
+import type { PermissionWatch } from "../src/server/browser.permissions.ts";
 import { caller } from "./browser/session.deps";
 
 const box = { success: true, result: { x: 10, y: 20, width: 100, height: 30 } };
@@ -108,6 +113,18 @@ describe("execVerb with the gate", () => {
     now: Date.now,
   }) as unknown as BrowserDeps;
   const clicks = () => calls.filter((a) => a.includes("click")).length;
+  // test-only values
+  const PORT = 4567;
+  const TOKEN = "k".repeat(64);
+  /** The owner's (or an agent's) answer, through the route as the page sends it. */
+  const post = async (sid: string, body: unknown, agent = false) => {
+    const path = `/api/browser/sessions/${sid}/gate`;
+    const base = `http://127.0.0.1:${PORT}`;
+    const req = new Request(`${base}${path}`, { method: "POST", headers: { origin: base, host: `127.0.0.1:${PORT}`, "x-cm-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify(body) });
+    if (agent) markActor(req, "manager:abcdef123456");
+    const res = await browserModule.write(req, undefined as never, path, { token: TOKEN, readOnly: false }, PORT);
+    return { status: res.status, body: (await res.json()) as { error?: string } };
+  };
 
   beforeEach(() => {
     saved = process.env.CLAUDE_MANAGER_HOME;
@@ -118,6 +135,7 @@ describe("execVerb with the gate", () => {
     id = claimSession("c1", (i) => session({ id: i })).id;
   });
   afterEach(() => {
+    permissionTarget.watch = null;
     if (saved === undefined) delete process.env.CLAUDE_MANAGER_HOME;
     else process.env.CLAUDE_MANAGER_HOME = saved;
     rmSync(home, { recursive: true, force: true });
@@ -136,10 +154,9 @@ describe("execVerb with the gate", () => {
     expect(held.err).toContain("held: waiting for the owner's yes");
     expect(clicks()).toBe(0);
     expect(readSession(id)?.gate).toMatchObject({ verb: "click", name: "Pay now", answer: null });
-    expect(gateRoute(id, { allow: "yes" }, Date.now()).status).toBe(400);
-    const yes = gateRoute(id, { allow: true }, Date.now());
-    expect(yes.status).toBe(200);
-    expect(gateRoute(id, { allow: true }, Date.now()).status).toBe(409); // nothing waits any more
+    expect((await post(id, { allow: "yes" })).status).toBe(400);
+    expect((await post(id, { allow: true })).status).toBe(200);
+    expect((await post(id, { allow: true })).status).toBe(409); // nothing waits any more
     expect((await execVerb(id, ["click", "@e1"], caller("c1"), deps())).code).toBe(0);
     expect(clicks()).toBe(1);
     expect((await execVerb(id, ["click", "@e1"], caller("c1"), deps())).code).toBe(HELD_EXIT); // a yes is for one run
@@ -152,5 +169,111 @@ describe("execVerb with the gate", () => {
     expect(r.code).toBe(1);
     expect(r.err).toContain("said no");
     expect(clicks()).toBe(0);
+  });
+
+  const hold = () => execVerb(id, ["click", "@e1"], caller("c1"), deps());
+  const answerNow = () => readSession(id)!.gate!.answer;
+  /** An agent's browser whose session file shows this dashboard. */
+  const spy = () => claimSession("c2", (i) => session({ id: i, url: `localhost:${PORT}/` })).id;
+  const watching = (found: { id: string; sure: boolean } | null) => {
+    permissionTarget.watch = { agentShowing: async () => found } as unknown as PermissionWatch;
+  };
+
+  test("a yes is refused while an agent's browser shows this dashboard, a no is not", async () => {
+    await hold();
+    for (const sure of [true, false]) {
+      watching({ id: "b-spy-1", sure });
+      const r = await post(id, { allow: true });
+      expect(r.status).toBe(409);
+      expect(r.body.error).toContain("b-spy-1");
+      expect(answerNow()).toBeNull();
+    }
+    expect((await post(id, { allow: false })).status).toBe(200);
+    expect(answerNow()).toBe("no");
+  });
+
+  test("with a watcher that sees no agent on the dashboard, the yes counts", async () => {
+    await hold();
+    watching(null);
+    expect((await post(id, { allow: true })).status).toBe(200);
+    expect(answerNow()).toBe("yes");
+  });
+
+  test("without a watcher the held browser itself does not block the yes", async () => {
+    await hold();
+    expect((await post(id, { allow: true })).status).toBe(200);
+  });
+
+  test("without a watcher a session that shows this dashboard blocks the yes", async () => {
+    await hold();
+    const other = spy();
+    const r = await post(id, { allow: true });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toContain(other);
+    expect(answerNow()).toBeNull();
+  });
+
+  test("bad body, unknown session and nothing waiting keep their answers; an agent is refused", async () => {
+    expect((await post(id, { allow: true })).body.error).toContain("waits for your answer");
+    await hold();
+    spy();
+    expect((await post(id, { allow: 1 })).status).toBe(400);
+    expect((await post("b-none-9", { allow: true })).status).toBe(404);
+    expect((await post(id, { allow: true }, true)).status).toBe(403);
+    expect(answerNow()).toBeNull();
+  });
+
+  const CHANGED = "The question changed before your answer arrived. Read the new one and answer again.";
+  const gateAt = () => readSession(id)!.gate!.at;
+  /** A newer action takes the held one's place. */
+  const replace = () => updateSession(id, (s) => void (s.gate = { key: "other", verb: "click", name: "Delete all", at: s.gate!.at + 1, answer: null }));
+
+  test("an answer carrying the shown question's time counts", async () => {
+    await hold();
+    expect((await post(id, { allow: true, at: gateAt() })).status).toBe(200);
+    expect(answerNow()).toBe("yes");
+  });
+
+  test("an answer to a question that was replaced is refused and the new one still waits", async () => {
+    await hold();
+    const seen = gateAt();
+    replace();
+    for (const allow of [true, false]) {
+      const r = await post(id, { allow, at: seen });
+      expect(r.status).toBe(409);
+      expect(r.body.error).toBe(CHANGED);
+      expect(answerNow()).toBeNull();
+    }
+  });
+
+  test("without a time, a question replaced while the yes is being checked is not answered", async () => {
+    await hold();
+    permissionTarget.watch = { agentShowing: async () => (replace(), null) } as unknown as PermissionWatch;
+    const r = await post(id, { allow: true });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toBe(CHANGED);
+    expect(answerNow()).toBeNull();
+  });
+
+  test("a time that is not a number is a bad request; nothing waiting keeps its old answer", async () => {
+    await hold();
+    for (const at of ["x", Number.NaN, null]) {
+      const r = await post(id, { allow: true, at });
+      expect(r.status).toBe(400);
+      expect(r.body.error).toBe("at: expected the time of the question");
+    }
+    const seen = gateAt();
+    await post(id, { allow: true, at: seen });
+    expect((await post(id, { allow: true, at: seen })).body.error).toContain("waits for your answer");
+  });
+
+  test("each accepted answer leaves one audit line without the page's text", async () => {
+    await hold();
+    await post(id, { allow: true });
+    await post(id, { allow: true }); // refused: nothing waits
+    const text = readFileSync(policyAuditFilePath(), "utf8");
+    const rows = text.trim().split("\n").map((l) => JSON.parse(l) as { rule: string; decision: string; detail: { command: string } }).filter((r) => r.rule === "browser:gate");
+    expect(rows).toMatchObject([{ decision: "allow", detail: { command: `gate p ${id} yes:click` } }]);
+    expect(text).not.toContain("Pay now");
   });
 });

@@ -156,7 +156,7 @@ export const browserModule: ApiModule = {
       const pointAt = POINT_RE.exec(path)?.[1];
       if (pointAt !== undefined) return await pointRoute(decodeURIComponent(pointAt), checked.body, browserApiDeps.deps());
       const gated = GATE_RE.exec(path)?.[1];
-      if (gated !== undefined) return gateRoute(decodeURIComponent(gated), checked.body, browserApiDeps.deps().now());
+      if (gated !== undefined) return await gateRoute(decodeURIComponent(gated), checked.body, hostOf(req), caller ?? OWNER_PAGE, browserApiDeps.deps().now());
       const asked = PERMISSION_RE.exec(path)?.[1];
       if (asked !== undefined) return await permissionRoute(decodeURIComponent(asked), checked.body, hostOf(req), caller ?? OWNER_PAGE);
       const sites = SITE_PERMISSIONS_RE.exec(path)?.[1];

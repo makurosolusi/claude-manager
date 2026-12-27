@@ -87,7 +87,7 @@ describe.skipIf(!chrome)("browser smoke (real Chrome)", () => {
     const held = await execVerb(first.id, ["click", "button[type=submit]"], CALLER, deps);
     expect(held.code).toBe(HELD_EXIT);
     expect(held.err).toContain('"Sign in"');
-    expect(gateRoute(first.id, { allow: true }, Date.now()).status).toBe(200);
+    expect((await gateRoute(first.id, { allow: true }, "127.0.0.1:4567", CALLER, Date.now())).status).toBe(200);
     expect((await execVerb(first.id, ["click", "button[type=submit]"], CALLER, deps)).code).toBe(0);
     const url = await execVerb(first.id, ["get", "url"], CALLER, deps);
     expect(url.out).toContain("/account");

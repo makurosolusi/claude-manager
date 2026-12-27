@@ -60,4 +60,5 @@ export const isPointClick = (pointing: boolean, e: { altKey: boolean; button: nu
 export const pointedLine = (text: string): string => SAY().pointed(text);
 
 export const postPoint = (id: string, x: number, y: number) => call<{ pointed: { text: string; at: number } }>("POST", `${SESSIONS}/${encodeURIComponent(id)}/point`, { x, y });
-export const postGate = (id: string, allow: boolean) => call<{ gate: { verb: string; answer: string | null } }>("POST", `${SESSIONS}/${encodeURIComponent(id)}/gate`, { allow });
+/** `at`: when the question the owner answers was asked, so the answer cannot land on a newer one. */
+export const postGate = (id: string, allow: boolean, at: number) => call<{ gate: { verb: string; answer: string | null } }>("POST", `${SESSIONS}/${encodeURIComponent(id)}/gate`, { allow, at });

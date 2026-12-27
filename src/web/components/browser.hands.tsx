@@ -98,10 +98,10 @@ export function useHands(id: string) {
       (err: Error) => setNote(SAY().unknown(err.message)),
     );
   };
-  const answer = (allow: boolean) => {
+  const answer = (allow: boolean, at: number) => {
     setBusy(true);
     setGateError(null);
-    postGate(id, allow).then(
+    postGate(id, allow, at).then(
       () => setBusy(false),
       (err: Error) => (setBusy(false), setGateError(err.message)),
     );
@@ -110,15 +110,15 @@ export function useHands(id: string) {
 }
 
 /** "Boleh saya klik <name>?" with Yes and No, over the live view. */
-export function GatePromptView({ name, busy, error, onAnswer }: { name: string; busy: boolean; error: string | null; onAnswer: (allow: boolean) => void }) {
+export function GatePromptView({ name, at, busy, error, onAnswer }: { name: string; at: number; busy: boolean; error: string | null; onAnswer: (allow: boolean, at: number) => void }) {
   const t = SAY();
   return (
     <div role="alertdialog" aria-label={t.asks} className="absolute inset-x-0 top-2 z-10 mx-auto flex w-fit max-w-[90%] flex-col gap-2 rounded-md border bg-background p-3 text-sm shadow-lg">
       <p className="font-medium">{gateQuestion(name)}</p>
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
       <div className="flex gap-2">
-        <Button size="sm" disabled={busy} onClick={() => onAnswer(true)}>{t.yes}</Button>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => onAnswer(false)}>{t.no}</Button>
+        <Button size="sm" disabled={busy} onClick={() => onAnswer(true, at)}>{t.yes}</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => onAnswer(false, at)}>{t.no}</Button>
       </div>
     </div>
   );

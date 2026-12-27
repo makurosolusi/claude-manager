@@ -1,6 +1,9 @@
+import { auditBrowser } from "../browser/browser.audit.ts";
 import { answerGate } from "../browser/browser.gate.ts";
 import { isSessionId, readSession, updateSession, type StoredSession } from "../browser/browser.registry.ts";
 import type { BrowserAsk, BrowserCursor,BrowserGate, OwnerPoint } from "../browser/browser.types.ts";
+import type { Caller } from "../control/control.caller.ts";
+import { permissionTarget, sharedWithAgent } from "./browser.permissions.api.ts";
 import { fail, STATUS } from "./policy.api.ts";
 import { isPrivacy } from "./privacy.state.ts";
 
@@ -20,15 +23,32 @@ export function handsView(s: StoredSession): { cursor: BrowserCursor | null; gat
   return { cursor, gate, pointed, ask: s.ask ?? null, deviceNote: s.deviceNote ?? null };
 }
 
-/** Records the answer; 400 on a bad body, 404 for no such session, 409 when nothing waits for an answer. */
-export function gateRoute(id: string, body: unknown, now: number): Response {
+const CHANGED = "The question changed before your answer arrived. Read the new one and answer again.";
+
+/**
+ * Records the answer; 400 on a bad body, 404 for no such session, 409 when nothing waits for an answer, a yes could be the
+ * agent's own click, or the waiting question is not the one answered (`at`; without it, the one waiting when the request came in).
+ */
+export async function gateRoute(id: string, body: unknown, host: string, caller: Caller, now: number): Promise<Response> {
   if (!isSessionId(id)) return fail(STATUS.badRequest, "id: expected a browser session id (b-...)");
-  const allow = (body as { allow?: unknown } | null)?.allow;
+  const { allow, at } = (body ?? {}) as { allow?: unknown; at?: unknown };
   if (typeof allow !== "boolean") return fail(STATUS.badRequest, "allow: expected true or false");
-  if (!readSession(id)) return fail(STATUS.notFound, `no browser session ${id}`);
+  if (at !== undefined && !Number.isFinite(at)) return fail(STATUS.badRequest, "at: expected the time of the question");
+  const before = readSession(id);
+  if (!before) return fail(STATUS.notFound, `no browser session ${id}`);
+  const asked = at ?? before.gate?.at;
+  const shared = allow ? await sharedWithAgent(permissionTarget.watch, host) : null;
+  if (shared) return shared;
   let answered = false;
-  const rec = updateSession(id, (s) => void (answered = answerGate(s, allow, now)));
+  let changed = false;
+  const rec = updateSession(id, (s) => {
+    changed = s.gate?.answer === null && s.gate.at !== asked;
+    if (!changed) answered = answerGate(s, allow, now);
+  });
   if (!rec) return fail(STATUS.notFound, `browser session ${id} was closed`);
+  if (changed) return fail(STATUS.conflict, CHANGED);
   if (!answered) return fail(STATUS.conflict, `nothing in ${id} waits for your answer`);
-  return Response.json({ gate: { verb: rec.gate?.verb ?? "", answer: rec.gate?.answer ?? null } });
+  const verb = rec.gate?.verb ?? "";
+  auditBrowser({ verb: "gate", decision: allow ? "allow" : "deny", session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id, by: caller.id, note: `${allow ? "yes" : "no"}:${verb}` });
+  return Response.json({ gate: { verb, answer: rec.gate?.answer ?? null } });
 }

@@ -145,7 +145,47 @@ const FREE = [
   "curl -s http://127.0.0.1:5757/api/feedbackx",
 ];
 
+/** The browser questions put to the owner: a site's permission question, a profile's remembered answers and a held action's Yes/No. */
+const B = "http://127.0.0.1:5757/api/browser";
+const BROWSER_ANSWERS = [
+  `curl -X POST ${B}/sessions/b-x-1/permission -d '{"ask":"a","answer":"allow"}'`,
+  `curl -X POST ${B}/sessions/b-x-1/gate -d '{"allow":true}'`,
+  `curl ${B}/profiles/default/permissions`,
+  `curl -X POST ${B}/profiles/default/permissions -d '{}'`,
+  `curl -X POST ${B}/sessions/$ID/gate`,
+  `curl -X POST "${B}/sessions/\${ID}/permission"`,
+  `curl -X POST ${B}/profiles/$NAME/permissions`,
+  "curl -X POST http://127.0.0.1:5757/api/browser/sessions/b-x-1/%67ate/../gate",
+  "curl -X POST http://127.0.0.1:5757/api/browser//sessions/%2e/b-x-1//gate",
+  "curl -X POST 'http://127.0.0.1:5757/api/browser/sessions/b-x-1/{permission,gate}'",
+  `bun -e "fetch('${B}/sessions/b-x-1/gate', { method: 'POST' })"`,
+];
+const BROWSER_FREE = [
+  `curl ${B}/sessions`,
+  `curl -X POST ${B}/sessions/b-x-1/navigate`,
+  `curl ${B}/sessions/b-x-1/gates`,
+  `curl ${B}/profiles/default/permissions-x`,
+  `curl ${B}/profiles`,
+  'grep -rn "api/browser/sessions/x/gate" src',
+  "cat src/server/browser.gate.ts",
+  "git commit -m 'fix: guard /api/browser/sessions/x/gate'",
+];
+
 describe("the owner channel is denied to agents", () => {
+  for (const protect of ["off", "ask", "manager"] as const) {
+    test(`protection ${protect}: the browser questions for the owner are denied, other browser routes are not`, () => {
+      for (const input of [MAIN, WORKER]) {
+        for (const command of BROWSER_ANSWERS) {
+          const r = hook({ tool_name: "Bash", tool_input: { command }, ...input }, snapshotFor(protect));
+          expect([command, r.decision, r.rule]).toEqual([command, "deny", RULE]);
+        }
+        for (const command of BROWSER_FREE) {
+          expect([command, hook({ tool_name: "Bash", tool_input: { command }, ...input }, snapshotFor(protect)).rule]).not.toEqual([command, RULE]);
+        }
+      }
+    });
+  }
+
   for (const protect of ["off", "ask", "manager"] as const) {
     for (const [who, input] of [["main session", MAIN], ["worker", WORKER]] as const) {
       test(`${who}, protection ${protect}: telegram verbs, its API and the bot token are denied`, () => {

@@ -310,6 +310,20 @@ test("the audit says what the owner did: forgetting is neither allow nor deny", 
   expect(rows.filter((r) => r.rule === "browser:permission").map((r) => r.decision)).toEqual(["allow", "deny", "ask"]);
 });
 
+test("the audit line of an owner's answer keeps its note", async () => {
+  const id = await live();
+  says("T1", { ask: ["camera"] });
+  await answer(id, "allow");
+  says("T2", { ask: ["camera", "microphone"] }, "https://other.example/");
+  await answer(id, "block");
+  await write("/api/browser/profiles/work/permissions", { origin: SITE, name: "notifications", setting: null });
+  expect(auditRows().map((r) => r.detail.command)).toEqual([
+    `permission work ${id} allow:camera`,
+    `permission work ${id} block:camera.microphone denied`,
+    "permission work forget:notifications",
+  ]);
+});
+
 test("the file is guarded from agents, and the owner's route still saves it", async () => {
   await live();
   expect(isProtectionFile(permissionsFile(), undefined)).toBe(true);

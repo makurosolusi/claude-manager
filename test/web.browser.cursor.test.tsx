@@ -1,9 +1,17 @@
 import { describe, expect, test } from "bun:test";
+import { isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GatePromptView, ManagerCursorView } from "../src/web/components/browser.hands.tsx";
-import { cursorFresh, cursorSpot, CURSOR_SHOW_MS, gateQuestion, isPointClick, pointedLine } from "../src/web/lib/browser.hands.ts";
+import { cursorFresh, cursorSpot, CURSOR_SHOW_MS, gateQuestion, isPointClick, pointedLine, postGate } from "../src/web/lib/browser.hands.ts";
 
 const frame = { w: 1280, h: 800 };
+
+/** The onClick of every button in an element tree, in order. */
+function clicksIn(node: ReactNode): (() => void)[] {
+  if (Array.isArray(node)) return node.flatMap(clicksIn);
+  if (!isValidElement<{ onClick?: () => void; children?: ReactNode }>(node)) return [];
+  return [...(node.props.onClick ? [node.props.onClick] : []), ...clicksIn(node.props.children)];
+}
 
 describe("manager cursor box mapping", () => {
   test("the element centre is scaled from page pixels to the canvas as drawn, relative to the overlay", () => {
@@ -59,10 +67,42 @@ describe("pointing and the gate", () => {
   });
 
   test("the gate prompt asks with Yes and No and shows an answer error", () => {
-    const html = renderToStaticMarkup(<GatePromptView name="Pay now" busy={false} error="nothing waits" onAnswer={() => {}} />);
+    const html = renderToStaticMarkup(<GatePromptView name="Pay now" at={1} busy={false} error="nothing waits" onAnswer={() => {}} />);
     expect(html).toContain("Boleh saya klik Pay now?");
     expect(html).toContain(">Yes<");
     expect(html).toContain(">No<");
     expect(html).toContain("nothing waits");
+  });
+
+  test("after a refused answer the new question shows with the reason and both buttons usable", () => {
+    const why = "The question changed before your answer arrived. Read the new one and answer again.";
+    const html = renderToStaticMarkup(<GatePromptView name="Delete all" at={2} busy={false} error={why} onAnswer={() => {}} />);
+    expect(html).toContain("Boleh saya klik Delete all?");
+    expect(html).toContain(why);
+    expect(html).not.toContain('disabled=""');
+  });
+
+  test("a click answers with the time of the question shown at that moment", () => {
+    const sent: [boolean, number][] = [];
+    for (const at of [1000, 2000]) {
+      const view = GatePromptView({ name: "Pay now", at, busy: false, error: null, onAnswer: (allow, shown) => void sent.push([allow, shown]) });
+      for (const click of clicksIn(view)) click();
+    }
+    expect(sent).toEqual([[true, 1000], [false, 1000], [true, 2000], [false, 2000]]);
+  });
+
+  test("the answer is posted with that time", async () => {
+    const real = globalThis.fetch;
+    const bodies: unknown[] = [];
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      if (init?.method === "POST") bodies.push(JSON.parse(String(init.body)));
+      return Response.json({ token: "t", gate: { verb: "click", answer: "yes" } });
+    }) as unknown as typeof fetch;
+    try {
+      await postGate("b-x-1", true, 1234);
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(bodies.at(-1)).toEqual({ allow: true, at: 1234 });
   });
 });
