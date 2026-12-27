@@ -104,7 +104,7 @@ export function VoiceChecks({ view, disabled, checking, lines, now, onTest }: {
             {checking ? <ActMark act="look" className="text-current" /> : <Play aria-hidden />}{checking ? "Checking…" : "Test everything"}
           </Button>
           <Button type="button" variant="outline" className={ACTION} data-spot="voice-try-mic" aria-live="polite" disabled={disabled || !view.listenReady || mic.busy} onClick={mic.start}>
-            {mic.state === "sending" ? <ActMark act="write" className="text-current" /> : mic.state === "recording" ? <ActMark act="speak" className="text-tone-danger-fg" /> : <Mic aria-hidden />}{mic.label}
+            {mic.state === "sending" ? <ActMark act="hear" className="text-current" /> : mic.state === "recording" ? <ActMark act="speak" className="text-tone-danger-fg" /> : <Mic aria-hidden />}{mic.label}
           </Button>
         </div>
         {!keyed && <p className="text-sm text-muted-foreground">Add a key in step 1 first.</p>}

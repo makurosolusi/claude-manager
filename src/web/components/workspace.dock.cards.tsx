@@ -15,12 +15,12 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     over: (max: number, many: string) => `more than ${max} ${many}`, orMore: (n: number, many: string) => `${n} or more ${many}`,
-    move: (title: string) => `Move ${title} widget. Drag, or press Up or Down arrow`, drag: "Drag to reorder", retry: "Try again",
+    move: (title: string) => `Move ${title} widget. Drag, or press the arrow keys`, drag: "Drag to reorder", retry: "Try again",
     stale: (what: string, old: boolean) => (old ? `Couldn't check ${what}. This may be old.` : `Couldn't check ${what}.`),
   },
   {
     over: (max, many) => `lebih dari ${max} ${many}`, orMore: (n, many) => `${n} atau lebih ${many}`,
-    move: (title) => `Pindahkan widget ${title}. Seret, atau tekan panah Atas atau Bawah`, drag: "Seret untuk mengurutkan", retry: "Coba lagi",
+    move: (title) => `Pindahkan widget ${title}. Seret, atau tekan tombol panah`, drag: "Seret untuk mengurutkan", retry: "Coba lagi",
     stale: (what, old) => (old ? `Tidak bisa memeriksa ${what}. Data ini mungkin lama.` : `Tidak bisa memeriksa ${what}.`),
   },
 );
@@ -94,8 +94,8 @@ export const HEADER_ROOM = ["pr-11 max-sm:pr-14", "pr-11 max-sm:pr-14", `pr-[4.5
 /** DOM id of a dock card (the status line scrolls to and focuses `now`). */
 export const dockCardDomId = (id: DockCardId) => `dock-${id}`;
 
-/** A small card's title line: from `sm` up room for the grip, and for "⋯" beside it while that is seen; a phone has "⋯" only. */
-export const TILE_TITLE = "flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground max-sm:pr-10 sm:pr-6 sm:group-hover/slot:pr-11 sm:group-focus-within/slot:pr-11 sm:pointer-coarse:pr-11";
+/** A small card's title line: from `sm` up room for the grip and "⋯", seen or not, so a wrapped title never moves under the pointer; a phone has "⋯" only. */
+export const TILE_TITLE = "flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground max-sm:pr-10 sm:pr-11";
 /** On the slot a dragged card is over. */
 export const DROP_RING = "rounded-lg ring-2 ring-primary/60";
 
@@ -109,12 +109,15 @@ export interface CardReorder {
   onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void;
 }
 
-/** The grip of a card: drag it, or focus it and press ↑/↓ (Alt not needed) to move the card. */
+/** The step of an arrow key: small cards stand side by side, so left and right move one too. */
+const STEP: Partial<Record<string, -1 | 1>> = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 };
+
+/** The grip of a card: drag it, or focus it and press an arrow key (Alt not needed) to move the card. */
 export function ReorderHandle({ title, r }: { title: string; r: CardReorder }) {
   return (
     <button type="button" draggable aria-label={SAY().move(title)} title={SAY().drag}
       onDragStart={r.onDragStart} onDragEnd={r.onDragEnd}
-      onKeyDown={(e) => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); r.onMove(e.key === "ArrowUp" ? -1 : 1); } }}
+      onKeyDown={(e) => { const step = STEP[e.key]; if (step) { e.preventDefault(); r.onMove(step); } }}
       className={cn("inline-flex size-7 cursor-grab items-center justify-center rounded text-muted-foreground hover:bg-accent max-sm:size-11", FOCUS)}>
       <GripVertical aria-hidden className="size-3.5" />
     </button>
@@ -123,12 +126,13 @@ export function ReorderHandle({ title, r }: { title: string; r: CardReorder }) {
 
 /**
  * A card's title and what stands beside it, on one line: what has no room wraps out of sight, the last first (faces, then the number),
- * so the title is cut only when it has no room by itself.
+ * so the title is cut only when it has no room by itself. `wraps` (a small card): it takes more lines instead and is never cut.
  */
-export const TitleRow = ({ title, className, children }: { title: string; className?: string; children?: ReactNode }) => (
-  <span className="flex h-5 min-w-0 flex-[0_1_auto] flex-wrap items-center gap-x-2 overflow-hidden">
-    <span title={title} className={cn("max-w-full min-w-0 truncate leading-5", className)}>{title}</span>
-    {children}
+export const TitleRow = ({ title, className, wraps, children }: { title: string; className?: string; wraps?: boolean; children?: ReactNode }) => (
+  <span className={cn("flex min-w-0 flex-[0_1_auto] flex-wrap gap-x-2 overflow-hidden", wraps ? "items-start" : "h-5 items-center")}>
+    <span title={title} className={cn("max-w-full min-w-0", wraps ? "py-0.5 leading-4 break-words" : "truncate leading-5", className)}>{title}</span>
+    {/* No height of its own: on a line below the title it is out of sight and takes no room. */}
+    {wraps && children ? <span className="-mb-5 flex h-5 items-center">{children}</span> : children}
   </span>
 );
 
@@ -158,7 +162,7 @@ export const WidgetHead = ({ id, title, children }: { id: DockCardId; title: str
 /** A block of the Overview: a full-width `<details>` with news in it; its open state is the owner's, remembered. */
 export function DockCard({ id, title, count, meta, head, tool, menu, collapsed, onToggle, reorder, chat, unread, children }: {
   id: DockCardId; title: string; count?: CardCount; meta?: string; /** Beside the title, open or closed. */ head?: ReactNode; tool?: ReactNode; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void;
-  /** Reorder by drag (the handle) or keyboard (↑/↓ on the handle); absent: no handle. */ reorder?: CardReorder;
+  /** Reorder by drag (the handle) or keyboard (arrow keys on the handle); absent: no handle. */ reorder?: CardReorder;
   /** The "⋯" menu. */ menu?: ReactNode;
   /** Whose column it is in, and whether the card was not read yet: until then it is as tall as it was. */ chat?: string; unread?: boolean;
   children: ReactNode;

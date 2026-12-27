@@ -4,9 +4,17 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
+import type { Topic } from "../src/board/board.types.ts";
 import type { Journey } from "../src/board/journey.types.ts";
+import type { WorkView } from "../src/board/work.state.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { SENTENCE } from "../src/web/components/requests.row.tsx";
+import { StateBadge } from "../src/web/components/state.badge.tsx";
+import { TOPIC_COLOR } from "../src/web/components/topic.tag.tsx";
+import type { ToneKey } from "../src/web/lib/color.tokens.ts";
+import type { Sentence } from "../src/web/lib/requests.smart.ts";
 import { JourneyCard } from "../src/web/components/workspace.journey.tsx";
-import { etaText, minutesText, orderJourneys, progressOf, revealDelta, stepsText } from "../src/web/lib/workspace.journey.ts";
+import { etaText, minutesText, orderJourneys, progressOf, revealDelta, saveFolded, stepsText } from "../src/web/lib/workspace.journey.ts";
 import { focusTopic } from "../src/web/lib/topic.focus.ts";
 
 const NOW = Date.now();
@@ -218,6 +226,56 @@ describe("JourneyCard", () => {
     expect(html).toContain('data-act="think"');
     expect(html).toContain('aria-live="polite"');
     expect(html).not.toContain("animate-spin");
+  });
+  describe("a row opens with the state of the My requests card", () => {
+    const idle = { steps: [], done: 0, total: 0, eta: null };
+    const check: WorkView = { state: "paused", reason: "check", since: NOW, workers: 0, asks: 0 };
+    const draw = (over: Partial<Journey>, defaultOpen = false) => renderToStaticMarkup(<JourneyCard journeys={[journey({ ...idle, ...over })]} hidePaths={false} defaultOpen={defaultOpen} />);
+    const DAY = 86_400_000;
+    const old = { updatedAt: NOW - 2 * DAY, askedAt: NOW - 3 * DAY };
+    const cases: [string, Partial<Journey>, Sentence, ToneKey, string][] = [
+      ["working", { state: "working" }, "working", "info", "Working"],
+      ["waiting for him", { state: "working", waiting: ["Which colour?"] }, "waiting", "warning", "Waiting for you"],
+      ["failed", { state: "stuck" }, "stuck", "danger", "Stuck"],
+      ["waiting its turn", { state: "next" }, "turn", "neutral", "Waiting its turn"],
+      ["left lying", { state: "next", ...old }, "still", "danger", "Nobody is on it"],
+      ["paused", { state: "paused" }, "paused", "neutral", "Paused"],
+      ["paused for days", { state: "paused", ...old }, "paused", "danger", "Paused"],
+      ["checked by its manager", { state: "paused", work: check }, "reviewing", "info", "Finished, the manager is checking it"],
+      ["ready for him", { state: "paused", work: check, ...old }, "checking", "success", "Finished, for you to check"],
+      ["kept", { state: "paused", held: { until: null } }, "kept", "neutral", "Kept for later"],
+    ];
+    test.each(cases)("%s", (_name, over, kind, tone, word) => {
+      const [, Icon, motion] = SENTENCE[kind];
+      const badge = renderToStaticMarkup(<StateBadge size="sm" tone={tone} Icon={Icon} motion={motion} />);
+      const html = draw(over);
+      expect(html).toMatch(/<button type="button" aria-pressed="false"[^>]*><span aria-hidden="true"[^>]*state-badge/);
+      expect(html).toContain(badge);
+      expect(html).toContain(`>${word}<`);
+      // The folded line opens with it too.
+      saveFolded(true);
+      try { expect(draw(over)).toContain(badge); } finally { saveFolded(false); }
+    });
+    test("being checked is never called paused or unattended, also opened and in Indonesian", () => {
+      const over = { state: "paused" as const, work: check };
+      const html = draw(over, true);
+      expect(html).not.toContain("Paused");
+      expect(html).not.toContain("Nobody is working on it");
+      setCurrentLang("id");
+      try {
+        const id = draw(over, true);
+        expect(id).toContain(">Selesai, sedang diperiksa manager<");
+        expect(id).not.toContain("Dijeda");
+      } finally { setCurrentLang("en"); }
+    });
+    test("the request's own colour stays on its name", () => {
+      const html = renderToStaticMarkup(<JourneyCard journeys={[journey()]} topics={[{ id: 1, name: "Login", hue: 2 } as Topic]} hidePaths={false} />);
+      expect(html).toContain(TOPIC_COLOR[2]!);
+    });
+    test("Ask has the card's icon, not on a phone", () => {
+      const html = renderToStaticMarkup(<JourneyCard journeys={[journey()]} hidePaths={false} onAsk={() => {}} />);
+      expect(html).toMatch(/<svg[^>]*class="[^"]*lucide-message-circle-question[^"]*max-sm:hidden[^"]*"[^>]*>.*?<\/svg>Ask<\/button>/);
+    });
   });
   test("other requests have rows of their own", () => {
     const html = renderToStaticMarkup(<JourneyCard journeys={[journey(), journey({ requestId: 2, title: "Fix the footer", state: "stuck" })]} hidePaths={false} />);

@@ -22,7 +22,7 @@ export function NeedsListedTile({ title, count, wide, menu, reorder }: { title: 
       <button type="button" id={dockCardDomId("needs")} onClick={focusNeedsList} className={cn("flex h-full min-h-14 w-full flex-col gap-0.5 rounded-lg bg-widget-head px-2.5 py-2 text-left hover:bg-widget-hover motion-safe:transition-colors", FOCUS)}>
         <span className={TILE_TITLE}>
           <ICONS.needs aria-hidden className="size-3.5 shrink-0" />
-          <TitleRow title={title} />
+          <TitleRow title={title} wraps />
         </span>
         <span className="flex w-full min-w-0 items-center gap-1">
           <span className={cn("min-w-0 flex-1 text-sm break-words", TONE_CLASSES.warning.text)}>{SAY().listed(count)}</span>
