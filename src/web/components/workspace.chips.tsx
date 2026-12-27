@@ -137,7 +137,8 @@ export function ChatOptionsView({ role, model, effort, mode, one = false }: { ro
     </div>
   );
   const effortText = effortWords();
-  const level = effort && (effort.picked ?? effort.now);
+  // What really runs, which `/effort` in the chat can set apart from his pick; a pick on its way comes first.
+  const level = effort && (effort.busy ? effort.picked ?? effort.now : effort.now ?? effort.picked);
   const effortName = usualTag(effortLabel(level), !effort?.picked && !!level);
   const effortPanel = effort && (
     <div role="menu" aria-label={effortText.name} className="w-72 max-w-full">

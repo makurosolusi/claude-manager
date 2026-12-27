@@ -1,7 +1,9 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { useModePick } from "../src/web/components/workspace.active.data.tsx";
 import { pickErrors } from "../src/web/components/workspace.active.foot.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { useSessionSmart, type SessionSmart } from "../src/web/lib/smart.client.ts";
@@ -82,6 +84,45 @@ describe("another chat opened while a pick is on its way", () => {
     await posts[0]!(409, { error: "x" });
     expect(h.seen()).toMatchObject({ modelBusy: false, modelError: null });
   });
+});
+
+test("effort of a stopped chat: his pick, not the level it ran last", async () => {
+  const h = mount((id) => useEffortPick({ id, pid: null, effort: "low", effortNow: "xhigh" }));
+  await h.show("a");
+  expect(h.seen()).toMatchObject({ picked: "low", now: "low" });
+});
+
+test("several picks failed: Dismiss clears the one that shows, then the next one shows", () => {
+  const errors: Record<string, string | null> = { mode: "mode no", effort: "effort no", model: "x" };
+  const of = (k: string) => ({ error: errors[k]!, clearError: () => { errors[k] = null; } });
+  const strip = (covered = false) => pickErrors(of("mode"), of("effort"), { modelError: errors.model!, clearModelError: of("model").clearError }, covered);
+  strip(true).onDismissModeError(); // the strip shows another error
+  const seen: (string | null)[] = [];
+  for (let i = 0; i < 4; i++) { seen.push(strip().modeError); strip().onDismissModeError(); }
+  expect(seen).toEqual(["mode no", "effort no", "Model was not changed: x", null]);
+});
+
+describe("a mode change that fails", () => {
+  for (const [lang, says] of [["en", "Mode was not changed: the host is down."], ["id", "Mode tidak diubah: the host is down."]] as const) {
+    test(`says what did not change, both ways it is asked (${lang})`, async () => {
+      setCurrentLang(lang);
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const posts = held();
+        const h = mount((id) => useModePick(id, "default"));
+        await h.show("a");
+        const typed = h.seen().set("plan");
+        await settle();
+        await posts.shift()!(409, { error: "the host is down." });
+        expect(await typed).toEqual({ ok: false, why: says });
+        expect(h.seen().error).toBeNull();
+        h.seen().change("plan");
+        await settle();
+        await posts.shift()!(409, { error: "the host is down" });
+        expect(h.seen().error).toBe(says);
+      } finally { warn.mockRestore(); setCurrentLang("en"); }
+    });
+  }
 });
 
 describe("a model pick that fails", () => {

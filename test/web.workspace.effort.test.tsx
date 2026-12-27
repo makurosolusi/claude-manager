@@ -42,6 +42,15 @@ describe("the effort button", () => {
     expect(checked(html)).toEqual(["Max"]);
   });
 
+  test("Claude runs another level than his pick: the button says what runs, the menu still marks the pick", () => {
+    for (const one of [false, true]) {
+      const html = draw({ picked: "low", now: "xhigh" }, one);
+      expect(html).toContain(button("Extra high"));
+    }
+    expect(checked(draw({ picked: "low", now: "xhigh" }))).toEqual(["Low"]);
+    expect(draw({ picked: "low", now: "xhigh", busy: true })).toContain(button("Low"));
+  });
+
   test("a level this page does not know is written as it is, with nothing checked", () => {
     const html = draw({ picked: "turbo" });
     expect(html).toContain(button("turbo"));

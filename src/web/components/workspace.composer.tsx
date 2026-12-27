@@ -26,7 +26,7 @@ import { onPictureAgain, pictureFile, type OldPicture } from "@/lib/picture.agai
 import { charsOver, textToFile, withTextFile } from "@/lib/workspace.attach.text.ts";
 import { MESSAGE_MAX } from "@/components/manager.chat.composer.tsx";
 import { stagedImage, textWithFiles, type useAttachments } from "@/lib/workspace.attach.ts";
-import type { DraftImage } from "@/lib/chat.draft.ts";
+import { loadDraft, type DraftImage } from "@/lib/chat.draft.ts";
 import { usePictureMarks } from "@/lib/picture.marks.use.ts";
 import { ownItems, type Handlers } from "@/lib/workspace.commands.ts";
 import { ASIDE_MAX, useCommands } from "@/lib/workspace.commands.use.ts";
@@ -292,7 +292,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   const notice = tooLong ? [typeof filing === "object" ? filing.error : "", t.tooLong(excess)].filter(Boolean).join(" ")
     : attach.notice || mentions.notice || againError || (askedSave ? why : null) || (holds || tried || !isSignInFirst(blockedReason) ? blockedReason : null) || (attach.failed ? t.failedUpload : null);
   const canSend = !starting && !blockedReason && why === null && (sent.trim() !== "" || attach.items.some((a) => a.status === "done"));
-  const commands = useCommands({ text, setText, meta, can, readOnly, canSend, blocked: blockedReason, why, send: () => submit(), managerId, onAside, onNewChat, openPicker: (picker) => openPicker(wrap.current, picker), showList: () => typeSign("/") });
+  const commands = useCommands({ draftKey, sendAway: (words) => deliver(words, { away: true }), empty: () => { setText(""); attach.clear(); mentions.clear(); }, text, setText, meta, can, readOnly, canSend, blocked: blockedReason, why, send: () => submit(), managerId, onAside, onNewChat, openPicker: (picker) => openPicker(wrap.current, picker), showList: () => typeSign("/") });
   /** A side question is words only, and short: it reads the chat, not files. */
   const canAside = !!onAside && canSend && !attach.items.length && !text.trim().startsWith("/") && sent.trim() !== "" && sent.trim().length <= ASIDE_MAX;
   const ideas = useIdeaBox(draftKey, attach.rootId ?? "", {
@@ -313,19 +313,25 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
     if (!canSend) { setTried(true); return false; }
     if (commands.asks()) return false;
     if (showsAcceptAll(text, attach.items.length + mentions.items.length > 0, getNeeds().view, managerId)) { setAccepting(true); return true; }
+    void deliver(text, { now });
+    return true;
+  };
+  /** Sends `words` with all that is attached and empties the box. `away`: he left the box meanwhile. Resolves whether it was taken. */
+  const deliver = (words: string, { now = false, away = false }): Promise<boolean> => {
     gone.current = true;
     setAccepting(false);
     const done = attach.items.filter((a) => a.status === "done");
     const discussed = ideas.sent();
-    const result = (now && onSendNow ? onSendNow : onSend)(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map(stagedImage), allowQuestion && question, dictated, () => { draft.sent(); discussed(true); });
+    // A box drawn anew for the same chat may hold other words by then: their draft is not this one's to drop.
+    const taken = () => { if (!away || !draftKey || loadDraft(draftKey)?.text === text) draft.sent(); };
+    const result = (now && onSendNow ? onSendNow : onSend)(textWithFiles(withMentions(words, mentions.items), done), done.filter((a) => a.image && a.id).map(stagedImage), allowQuestion && question, dictated, () => { taken(); discussed(true); });
     setQuestion(false);
     draft.hold();
-    // The saved draft goes only once the send was accepted; a failed (or rejected) send keeps it for the next visit.
-    void Promise.resolve(result).then((ok) => { if (ok !== false) draft.sent(); discussed(ok); }, () => discussed(false));
     setText("");
     attach.clear();
     mentions.clear();
-    return true;
+    // The saved draft goes only once the send was accepted; a failed (or rejected) send keeps it for the next visit.
+    return Promise.resolve(result).then((ok) => { if (ok !== false) taken(); discussed(ok); return ok !== false; }, () => { discussed(false); return false; });
   };
   useLayoutEffect(() => outside?.onState({ holds, why }), [holds, why]);
   useLayoutEffect(() => {

@@ -25,7 +25,7 @@ describe("decide", () => {
     expect(d("/EFFORT High ")).toEqual({ to: "run", deed: "effort", value: "high" });
     expect([d("/effort auto"), d("/model default")]).toEqual([{ to: "run", deed: "effort", value: null }, { to: "run", deed: "model", value: null }]);
     expect(d("/model claude-opus-4-1")).toEqual({ to: "run", deed: "model", value: "claude-opus-4-1" });
-    expect(d("/model gpt")?.to).toBe("refuse");
+    for (const text of ["/model gpt", "/model opus[1m]", "/effort lots"]) expect([text, d(text)]).toMatchObject([text, { to: "unknown", ours: true }]);
     expect(said(d("/model gpt"))).toContain("haiku, sonnet, opus, default");
     expect(said(d("/effort lots"))).toContain("low, medium, high, xhigh, max, auto");
     expect(d("/effort ultracode")).toEqual({ to: "claude" });
@@ -43,8 +43,8 @@ describe("decide", () => {
   });
 
   test("a name nobody knows, with the closest; without a list nothing is unknown (4)", () => {
-    expect(d("/efort")).toEqual({ to: "unknown", say: "No command /efort; closest: /effort. Press Send again to send it anyway." });
-    expect(said(d("/nosuch"))).toBe("No command /nosuch. Press Send again to send it anyway.");
+    expect(d("/efort")).toEqual({ to: "unknown", say: "No command /efort; closest: /effort." });
+    expect(said(d("/nosuch"))).toBe("No command /nosuch.");
     expect(d("/nosuch", ALL, EMPTY_META)).toEqual({ to: "claude" });
     expect(d("/constructor")?.to).toBe("unknown");
   });
@@ -56,9 +56,14 @@ describe("decide", () => {
     expect(d(`/btw ${long}`)).toEqual({ to: "box", act: "aside", arg: long });
   });
 
-  test("what the page cannot do, and words where none belong, are refused and never dropped (15)", () => {
+  test("words after a command that takes none may still go to Claude; after /clear never, it could forget the chat", () => {
+    for (const text of ["/help me fix the login", "/tasks today"]) expect([text, d(text)]).toMatchObject([text, { to: "unknown", ours: true }]);
+    for (const text of ["/clear the cache", "/new x", "/reset it"]) expect([text, d(text)?.to]).toEqual([text, "refuse"]);
+  });
+
+  test("what the page cannot do is refused and never dropped (15)", () => {
     for (const text of ["/effort", "/effort high", "/plan x", "/rename a", "/status"]) expect([text, d(text, {})?.to]).toEqual([text, "refuse"]);
-    for (const text of ["/clear the cache", "/tasks today", "/rename", "/btw", "/exit", "/vim", "/logout"]) expect([text, d(text)?.to]).toEqual([text, "refuse"]);
+    for (const text of ["/rename", "/btw", "/exit", "/vim", "/logout"]) expect([text, d(text)?.to]).toEqual([text, "refuse"]);
   });
 
   test("links", () => {
@@ -181,11 +186,46 @@ describe("the message box", () => {
     expect([text(), alert()]).toEqual(["/model opus", "/model did not work: gone"]);
   });
 
-  test("3: a wrong value names the choices; nothing is sent", async () => {
+  for (const [line, says] of [["/model opus[1m]", "haiku, sonnet, opus, default"], ["/effort banana", "low, medium, high, xhigh, max, auto"], ["/help me fix the login", "/help"]] as const) {
+    test(`3: ${line} says what fits and is sent only by a second Send`, async () => {
+      await draw();
+      await enter(line);
+      expect([text(), sent, calls]).toEqual([line, [], []]);
+      expect(alert()).toContain(says);
+      expect(alert()).toEndWith(" Press Send again to send it anyway.");
+      hit("Enter"); hit("Enter"); // a double Enter
+      await settle();
+      expect([text(), alert(), sent.map((s) => s.text)]).toEqual(["", "", [line]]);
+    });
+  }
+
+  test("3: a second Send is offered in Indonesian too, and not where it could not go or must not", async () => {
+    setCurrentLang("id");
     await draw();
-    await enter("/model gpt");
-    expect([text(), sent]).toEqual(["/model gpt", []]);
-    expect(alert()).toContain("haiku, sonnet, opus, default");
+    await enter("/effort banana");
+    expect(alert()).toEndWith(" Tekan Kirim sekali lagi untuk tetap mengirimnya.");
+    setCurrentLang("en");
+    await draw({ blockedReason: "The host is down." });
+    await enter("/effort lots");
+    await key("Enter");
+    expect(alert()).toContain("low, medium, high");
+    expect(alert()).not.toContain("Press Send again");
+    await draw();
+    for (const line of ["/clear the cache", "/vim", "/exit"]) {
+      await enter(line);
+      await key("Enter");
+      expect([line, text(), alert().includes("Press Send again")]).toEqual([line, line, false]);
+    }
+    expect([sent, calls]).toEqual([[], []]);
+  });
+
+  test("6: a double Enter on /plan with words sets the mode once and sends once", async () => {
+    const h = held();
+    await draw({ commands: { ...ALL, plan: h.deed } });
+    await type("/plan fix it");
+    hit("Enter"); hit("Enter");
+    await h.answer({ ok: true });
+    expect([h.asks, sent.map((s) => s.text), text()]).toEqual([[null], ["fix it"], ""]);
   });
 
   test("4: an unknown name is asked about once; the same text again goes", async () => {

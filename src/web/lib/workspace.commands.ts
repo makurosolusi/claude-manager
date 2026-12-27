@@ -19,12 +19,12 @@ export type Done = { ok: true; say?: string } | { ok: false; why: string };
 /** What the page around the box can do. `null` as value: the default (model) or Auto (effort); `plan` and `status` always get null. */
 export type Handlers = Partial<Record<Deed, (value: string | null) => Promise<Done>>>;
 
-/** `send`: words that go to Claude once the deed is done. `unknown` may still go: sending the same text again does it. */
+/** `send`: words that go to Claude once the deed is done. `unknown` may still go: sending the same text again does it. `ours`: the name is known, what follows it is not. */
 export type Decision =
   | { to: "claude" } | { to: "open"; picker: Picker } | { to: "go"; href: string }
   | { to: "run"; deed: Deed; value: string | null; send?: string }
   | { to: "box"; act: BoxAct; arg: string }
-  | { to: "refuse"; say: string } | { to: "unknown"; say: string };
+  | { to: "refuse"; say: string } | { to: "unknown"; say: string; ours?: true };
 type BoxAct = "clear" | "help" | "shortcuts" | "aside";
 
 const SAY = words(
@@ -41,7 +41,7 @@ const SAY = words(
     levels: (choices: string) => `That is not an effort level. Choose one of: ${choices}.`, models: (choices: string) => `That model is not known here. Choose one of: ${choices}, or a full claude-… name.`,
     noName: "Write the new name after /rename.", noQuestion: "Write your question after /btw.",
     alone: (name: string) => `/${name} takes nothing after it. Send it alone, or start your message without the slash.`, notHere: (name: string) => `/${name} does not work in this chat.`,
-    unknown: (name: string, closest: string) => `No command /${name}${closest && `; closest: ${closest}`}. Press Send again to send it anyway.`,
+    unknown: (name: string, closest: string) => `No command /${name}${closest && `; closest: ${closest}`}.`,
     fast: "/fast does not work here. Try /effort low or /model haiku.", export: "/export does not work here. Ask Claude to write the chat to a file.", copy: "/copy does not work here. Select the answer and copy it.",
     rewind: "/rewind does not work here. Ask Claude to put back what it changed.", leave: "Not needed here: just leave the page. The chat stays.", logout: "Sign out in the terminal: claude auth logout.",
     terminal: (name: string) => `/${name} works only in the terminal.`,
@@ -59,7 +59,7 @@ const SAY = words(
     levels: (choices) => `Tingkat effort itu tidak ada. Pilih salah satu: ${choices}.`, models: (choices) => `Model itu tidak dikenal di sini. Pilih salah satu: ${choices}, atau nama lengkap claude-….`,
     noName: "Tulis nama barunya setelah /rename.", noQuestion: "Tulis pertanyaan Anda setelah /btw.",
     alone: (name) => `/${name} tidak memakai kata tambahan. Kirim perintahnya saja, atau mulai pesan tanpa garis miring.`, notHere: (name) => `/${name} tidak bisa dipakai di chat ini.`,
-    unknown: (name, closest) => `Tidak ada perintah /${name}${closest && `; yang mirip: ${closest}`}. Tekan Kirim sekali lagi untuk tetap mengirimnya.`,
+    unknown: (name, closest) => `Tidak ada perintah /${name}${closest && `; yang mirip: ${closest}`}.`,
     fast: "/fast tidak bisa dipakai di sini. Coba /effort low atau /model haiku.", export: "/export tidak bisa dipakai di sini. Minta Claude menulis chat ini ke file.", copy: "/copy tidak bisa dipakai di sini. Pilih jawabannya lalu salin.",
     rewind: "/rewind tidak bisa dipakai di sini. Minta Claude mengembalikan perubahannya.", leave: "Tidak perlu di sini: tinggalkan saja halamannya. Chat tetap ada.", logout: "Keluar dari akun lewat terminal: claude auth logout.",
     terminal: (name) => `/${name} hanya bisa dipakai di terminal.`,
@@ -160,12 +160,12 @@ function decideOwn(own: Own, typed: string, arg: string, can: Handlers): Decisio
       if (low === "auto" || low === "default") return { to: "run", deed: "effort", value: null };
       // Claude's own switch, not a level.
       if (/^ultracode(\s|$)/.test(low)) return { to: "claude" };
-      return levels.some((l) => l === low) ? { to: "run", deed: "effort", value: low } : { to: "refuse", say: t.levels([...levels, "auto"].join(", ")) };
+      return levels.some((l) => l === low) ? { to: "run", deed: "effort", value: low } : { to: "unknown", ours: true, say: t.levels([...levels, "auto"].join(", ")) };
     }
     case "model": {
       const models = MODEL_CHOICES.flatMap((c) => c.value ?? []);
       if (low === "default") return { to: "run", deed: "model", value: null };
-      return models.some((m) => m === low) || /^claude-\S+$/.test(low) ? { to: "run", deed: "model", value: low } : { to: "refuse", say: t.models([...models, "default"].join(", ")) };
+      return models.some((m) => m === low) || /^claude-\S+$/.test(low) ? { to: "run", deed: "model", value: low } : { to: "unknown", ours: true, say: t.models([...models, "default"].join(", ")) };
     }
     default: return { to: "run", deed: own.deed!, value: null };
   }
@@ -184,8 +184,10 @@ export function decide(text: string, meta: Pick<ChatMeta, "slashCommands" | "ski
   const own = ownOf(name);
   if (own) {
     if (!short && own.name !== "plan" && own.act !== "aside") return { to: "claude" };
-    // Claude's own form of the command may take words ours does not (`/mcp enable x`); a new chat is never Claude's.
-    if (arg && !own.takes) return isListed && own.act !== "clear" ? { to: "claude" } : { to: "refuse", say: SAY().alone(name) };
+    // Claude may read `/clear the cache` as `/clear` and forget the whole chat, so that one is never sent.
+    if (arg && own.act === "clear") return { to: "refuse", say: SAY().alone(name) };
+    // Claude's own form of the command may take words ours does not (`/mcp enable x`).
+    if (arg && !own.takes) return isListed ? { to: "claude" } : { to: "unknown", ours: true, say: SAY().alone(name) };
     return decideOwn(own, name, arg, can);
   }
   if (isListed || CLAUDES.includes(name) || !short) return { to: "claude" };

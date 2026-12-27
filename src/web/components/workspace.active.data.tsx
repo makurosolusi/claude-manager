@@ -59,8 +59,8 @@ import { findWorker, useChatWorkers } from "@/lib/workspace.workers.ts";
 
 const CRASH_REASONS = ["crash", "crash-loop", "crash-unsafe", "startup-failed"];
 const SAY = words(
-  { nextStart: "Applies at next start.", background: "Waiting on a background command" },
-  { nextStart: "Berlaku saat dimulai lagi.", background: "Menunggu perintah di latar belakang" },
+  { nextStart: "Applies at next start.", background: "Waiting on a background command", modeFailed: (why: string) => `Mode was not changed: ${why}.` },
+  { nextStart: "Berlaku saat dimulai lagi.", background: "Menunggu perintah di latar belakang", modeFailed: (why) => `Mode tidak diubah: ${why}.` },
 );
 
 interface Input {
@@ -86,7 +86,7 @@ export function useModePick(id: string, current: string | null | undefined) {
         return later ? { ok: true, say: SAY().nextStart } : { ok: true };
       } catch (e) {
         console.warn(`mode of chat ${id} not set: ${whyOf(e)}`);
-        return { ok: false, why: whyOf(e) };
+        return { ok: false, why: SAY().modeFailed(whyOf(e).replace(/\.$/, "")) };
       }
     });
     if (tell) void done.then((r) => { if (!r.ok) amend({ error: r.why }); });

@@ -43,12 +43,11 @@ const SAY = words(
 );
 
 type Failed = { error: string | null; clearError: () => void };
-/** The one error strip for the three picks of the message box; its dismiss button clears them all. */
-export function pickErrors(mode: Failed, effort: Failed, model: { modelError: string | null; clearModelError: () => void }) {
-  return {
-    modeError: mode.error ?? effort.error ?? (model.modelError === null ? null : modelFailed(model.modelError)),
-    onDismissModeError: () => { mode.clearError(); effort.clearError(); model.clearModelError(); },
-  };
+/** The one error strip for the three picks of the message box. Its dismiss button clears the error it shows, and the next one shows; none while `covered`: the strip then shows another error. */
+export function pickErrors(mode: Failed, effort: Failed, model: { modelError: string | null; clearModelError: () => void }, covered = false) {
+  const failed: Failed[] = [mode, effort, { error: model.modelError === null ? null : modelFailed(model.modelError), clearError: model.clearModelError }];
+  const shown = failed.find((f) => f.error !== null);
+  return { modeError: shown?.error ?? null, onDismissModeError: () => { if (!covered) shown?.clearError(); } };
 }
 
 /** What stands over the box. On wide screens it is no box of its own; on a phone it is, unless nothing in it is in sight (no gap for it). */
@@ -114,9 +113,9 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
     setModel: smart.setModel, setEffort: effort.set, setPlan: () => modePick.set("plan"),
     openOverview: () => { d.setOpenWorker(null); d.dock.setBoard(false); if (!d.dock.open) d.dock.toggle(); },
   });
-  const leaving = () => { sentHero(() => scroll.ref.current); scroll.follow(); };
-  // A send may fail after he went to another chat, whose box must not be read for this one.
+  // A send may go or fail after he went to another chat, whose box must not be read for this one.
   const shown = useRef(true);
+  const leaving = () => { if (shown.current) { sentHero(() => scroll.ref.current); scroll.follow(); } };
   useEffect(() => { shown.current = true; return () => { shown.current = false; }; }, []);
   const typed = () => (shown.current ? composerText() : null);
   // Sent while the manager works, a message is named by a ref line, so its answer can say which one it is for. A command goes as it is.
@@ -138,7 +137,7 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
           <ActiveStrips
             {...still} chat={id} readOnly={readOnly} act={act}
             modeNote={modeBackLine(m.modeBack, chat.messages) ?? modePick.note ?? effort.note} wentOn={wentOnLine(m.wentOnAt)} usage={f.usage}
-            {...pickErrors(modePick, effort, smart)}
+            {...pickErrors(modePick, effort, smart, act.error !== null)}
           />
           <PinnedCards {...f.cards} planId={planMessageId(chat.messages)} cwd={m.cwd} />
           {strip && !(f.joined && d.cardShown) && <ActivityStrip {...strip} team={{ ...strip.team, ...(d.runningShown ? { compact: "alert", workers: hosted ? hosted.filter((w) => !w.stalled) : strip.team.workers } : { compact: "slim" }) }} />}

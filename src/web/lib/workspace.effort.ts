@@ -77,7 +77,8 @@ export function useEffortPick(m: Pick<ManagerRecord, "id" | "pid" | "effort" | "
   // `busy` is the first state of a pick: only it may take the place of another chat's.
   const set = (level: EffortLevel | null, tell = false) => sendEffort(m.id, level, m.pid !== null, (next) => setPick((p) => (next.busy || p.id === m.id ? { ...next, id: m.id } : p)), tell);
   return {
-    picked: levels.effort, now: levels.effortNow, busy: own.busy, error: own.error, note: own.note, set,
+    // A stopped chat runs no level: what it ran last must not hide his pick for the next start.
+    picked: levels.effort, now: m.pid === null ? levels.effort ?? levels.effortNow : levels.effortNow, busy: own.busy, error: own.error, note: own.note, set,
     clearError: () => amend({ error: null }),
   };
 }
