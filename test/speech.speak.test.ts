@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import type { Config } from "../src/config/config.store.ts";
 import { anySpeakKey, pickVoice, speakChain, type SpeakDeps } from "../src/speech/speech.speak.ts";
 import type { SpeechProviderId, UsageRow } from "../src/speech/speech.types.ts";
 import { TtsError, type TtsConfig } from "../src/voice/voice.tts.ts";
@@ -49,6 +50,15 @@ describe("speakChain", () => {
     expect(paths()).toEqual(["/primary/audio/speech"]);
     expect(r.chain.notice()).toBeNull();
     expect(r.rows).toEqual([{ at: "2026-12-21T10:00:00.000Z", role: "speak", id: "server", ok: true, chars: 11, usd: null, ms: 0, model: "m", print: expect.stringMatching(/^[0-9a-f]{16}$/) }]); // the test clock stands still
+  });
+
+  test("Custom without an address is left out of the chain: the next one speaks and nothing is held against Custom", async () => {
+    const r = rig({ order: () => ["server", "openrouter"] });
+    await r.chain.speak({ ...cfg(), baseUrl: "" }, "x");
+    expect(paths()).toEqual(["/or/audio/speech/models", "/or/audio/speech"]);
+    expect(r.rows.map((x) => [x.id, x.ok])).toEqual([["openrouter", true]]);
+    expect(r.chain.notice()).toBeNull();
+    expect(await r.chain.access({ ...cfg(), baseUrl: "" })).not.toContain("server");
   });
 
   test("a 5xx falls back to OpenRouter's Indonesian voice, with its own key, and says so once in plain words", async () => {
@@ -199,9 +209,16 @@ describe("pickVoice", () => {
 describe("anySpeakKey", () => {
   test("the first saved key in the speaking order, by its vault name", async () => {
     const vault: Record<string, string> = { "speech-key-openrouter": "or" };
-    expect(await anySpeakKey(["server", "openrouter"], async (n) => vault[n] ?? null)).toBe("or");
+    const saved = { voice: { baseUrl: "http://127.0.0.1:9/v1" } } as unknown as Config;
+    expect(await anySpeakKey(["server", "openrouter"], async (n) => vault[n] ?? null, saved)).toBe("or");
     vault["tts-token"] = "srv";
-    expect(await anySpeakKey(["server", "openrouter"], async (n) => vault[n] ?? null)).toBe("srv");
-    expect(await anySpeakKey([], async () => "x")).toBeNull();
+    expect(await anySpeakKey(["server", "openrouter"], async (n) => vault[n] ?? null, saved)).toBe("srv");
+    expect(await anySpeakKey([], async () => "x", saved)).toBeNull();
+  });
+
+  test("without an address Custom's key makes nothing ready; an unusable one is not the same as none", async () => {
+    const onlyCustom = async (n: string) => (n === "tts-token" ? "srv" : null);
+    expect(await anySpeakKey(["server", "openrouter"], onlyCustom, {} as Config)).toBeNull();
+    expect(await anySpeakKey(["server"], onlyCustom, { voice: { baseUrl: "http://example.com/v1" } } as unknown as Config)).toBe("srv");
   });
 });

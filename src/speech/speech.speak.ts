@@ -1,4 +1,6 @@
+import type { Config } from "../config/config.store.ts";
 import { isLoopbackUrl } from "../feedback/feedback.config.ts";
+import { noAddress, voiceSettings } from "../voice/voice.config.ts";
 import { call, synthesize, TtsError, type TtsConfig, type TtsErrorCode, type TtsOptions } from "../voice/voice.tts.ts";
 import { accessPrint, savedBase } from "./speech.address.ts";
 import { canDo, SPEECH_PROVIDERS } from "./speech.catalog.ts";
@@ -155,22 +157,22 @@ export function speakChain(d: SpeakDeps): SpeakChain {
   }
 
   /** Each provider's key and address, read once: a call and its health record mean the same ones. */
-  async function accessOf(ids: readonly SpeechProviderId[], server: ServerAccess) {
+  async function accessOf(server: ServerAccess) {
+    const bases = new Map(order().map((id) => [id, id === "server" ? server.baseUrl : baseOf(id)]));
     const keys = new Map<SpeechProviderId, string | null>();
-    for (const id of ids) keys.set(id, id === "server" ? server.token || null : await d.key(id));
-    const bases = new Map(ids.map((id) => [id, id === "server" ? server.baseUrl : baseOf(id)]));
-    for (const id of ids) noteAccess(id, keys.get(id), bases.get(id)!);
+    // no address (none saved, or unusable): the provider is left out, so nothing is sent and nothing is held against it
+    for (const [id, base] of bases) if (base) keys.set(id, id === "server" ? server.token || null : await d.key(id));
+    for (const [id, key] of keys) noteAccess(id, key, bases.get(id)!);
     return { keys, bases, print: (id: SpeechProviderId) => (keys.get(id) ? accessPrint(id, keys.get(id)!, bases.get(id)!) : null) };
   }
 
   return {
     async access(server) {
-      const ids = order();
-      const { print } = await accessOf(ids, server);
-      return ids.map((id) => `${id}:${print(id) ?? ""}`).join(" ");
+      const { keys, print } = await accessOf(server);
+      return [...keys.keys()].map((id) => `${id}:${print(id) ?? ""}`).join(" ");
     },
     async speak(server, input, o = {}) {
-      const { keys, bases, print } = await accessOf(order(), server);
+      const { keys, bases, print } = await accessOf(server);
       const ids = order().filter((id) => keys.has(id)); // asked again: the automatic order now knows the keys in use
       const first = ids[0];
       let last: TtsError | null = null;
@@ -182,11 +184,7 @@ export function speakChain(d: SpeakDeps): SpeakChain {
         let price: ModelPrice | null = null;
         try {
           if (id !== "server") {
-            const baseUrl = bases.get(id);
-            if (!baseUrl) {
-              d.log?.(`speech: ${id} has no usable address; skipped`);
-              continue;
-            }
+            const baseUrl = bases.get(id)!;
             const pick = d.pick ? await d.pick(id, server.lang, key) : await voiceFor(id, key, server.lang, o);
             if (!pick) {
               noVoice = id;
@@ -236,17 +234,18 @@ export function speakChain(d: SpeakDeps): SpeakChain {
     },
     async hasFallback() {
       if (d.builtIn) return true;
-      for (const id of order()) if (id !== "server" && (await d.key(id))) return true;
+      for (const id of order()) if (id !== "server" && baseOf(id) && (await d.key(id))) return true;
       return false;
     },
     notice: () => note,
   };
 }
 
-/** The first saved key among speech.speak's providers, null when none: speaking is possible at all. */
-export async function anySpeakKey(order: readonly SpeechProviderId[], read: (name: string) => Promise<string | null>): Promise<string | null> {
+/** The first saved key among speech.speak's providers, null when none: speaking is possible at all. Custom's key counts only with an address. */
+export async function anySpeakKey(order: readonly SpeechProviderId[], read: (name: string) => Promise<string | null>, c: Config): Promise<string | null> {
+  const unset = noAddress(voiceSettings(c));
   for (const id of order) {
-    const v = canDo(id, "speak") ? await read(SPEECH_PROVIDERS[id].keyName) : null;
+    const v = canDo(id, "speak") && !(unset && id === "server") ? await read(SPEECH_PROVIDERS[id].keyName) : null;
     if (v) return v;
   }
   return null;

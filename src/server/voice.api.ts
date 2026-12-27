@@ -66,7 +66,11 @@ const routeOf = (method: string, p: string): Route | undefined => ROUTES[trim(p)
 export interface VoiceKeyVault { has: () => Promise<boolean>; put: (key: string) => Promise<void>; remove: () => Promise<boolean>; speaks?: () => Promise<boolean> }
 const vaultKey: VoiceKeyVault = {
   has: async () => (await readVaultValue(TTS_TOKEN_SECRET)) !== null,
-  speaks: async () => systemMacVoice() !== null || (await anySpeakKey(speechSettings(await loadConfig()).speak, readVaultValue)) !== null,
+  speaks: async () => {
+    if (systemMacVoice() !== null) return true;
+    const c = await loadConfig();
+    return (await anySpeakKey(speechSettings(c).speak, readVaultValue, c)) !== null;
+  },
   put: (key) => storeSecret(TTS_TOKEN_SECRET, key, { note: "manager voice speech server key" }),
   remove: () => removeSecret(TTS_TOKEN_SECRET),
 };

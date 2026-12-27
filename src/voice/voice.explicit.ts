@@ -1,7 +1,7 @@
 import type { OneshotRun } from "../claude/claude.oneshot.ts";
 import { createRedactor } from "../telegram/telegram.redact.ts";
 import type { ClipStore } from "./voice.clips.ts";
-import { ADDRESS_PROBLEM_TEXT, type VoiceSettings } from "./voice.config.ts";
+import { ADDRESS_PROBLEM_TEXT, NO_ADDRESS_TEXT, noAddress, type VoiceSettings } from "./voice.config.ts";
 import { ReplyFloor } from "./voice.floor.ts";
 import type { PresenceFacts } from "./voice.presence.ts";
 import { openReplyStream, type ReplyOptions, type ReplyStream } from "./voice.reply.stream.ts";
@@ -212,7 +212,7 @@ export function createExplicit(c: ExplicitCore): Explicit {
         played.push(v);
       }
     });
-    return played.length ? { samples: played, where: r.where } : { samples: [], where: r.where, why: c.problem().error ?? (list.length ? "the samples did not play" : "the server lists no such voice") };
+    return played.length ? { samples: played, where: r.where } : { samples: [], where: r.where, why: c.problem().error ?? (list.length ? "the samples did not play" : noAddress(r.s) ? NO_ADDRESS_TEXT : "the server lists no such voice") };
   }
 
   // Owner-only is enforced at the API (managers cannot reach this verb). Here it counts toward the hourly cap and keeps
@@ -231,7 +231,7 @@ export function createExplicit(c: ExplicitCore): Explicit {
     const token = await c.token();
     const want = named ? (a.where as VoiceTestWhere) : s.where;
     const where = want === "auto" ? (c.tabReady() ? "browser" : "computer") : want;
-    if (token === null) return refuse("No speech key is stored yet");
+    if (token === null) return noAddress(s) ? { ok: false, ms: 0, error: NO_ADDRESS_TEXT } : refuse("No speech key is stored yet"); // not set up is no "last problem"
     if (where === "computer" && !c.canPlay()) return refuse("This computer cannot play sound right now");
     if (where === "browser" && !c.tabReady()) return refuse("No open browser tab is ready to play sound");
     const lang = c.langOf(s);
@@ -250,6 +250,7 @@ export function createExplicit(c: ExplicitCore): Explicit {
     if (!voice || voice.length > 64) return { ok: false, ms: 0, error: "Pick a voice to preview" };
     if (t0 - lastPreview < c.previewGapMs) return { ok: false, ms: 0, error: "A preview just played. Wait a moment." };
     if (s.addressProblem) return { ok: false, ms: 0, error: ADDRESS_PROBLEM_TEXT };
+    if (noAddress(s)) return { ok: false, ms: 0, error: NO_ADDRESS_TEXT }; // a preview is the speech server's own voice
     const token = await c.token();
     if (!token) return { ok: false, ms: 0, error: "No speech key is stored yet" };
     lastPreview = t0;

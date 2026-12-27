@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Config } from "../src/config/config.store.ts";
-import { ADDRESS_PROBLEM_TEXT, VOICE_DEFAULTS, VOICE_SETTINGS, voiceSettings } from "../src/voice/voice.config.ts";
+import { ADDRESS_PROBLEM_TEXT, NO_ADDRESS_TEXT, VOICE_DEFAULTS, VOICE_SETTINGS, voiceSettings } from "../src/voice/voice.config.ts";
 import { startVoice, type VoiceDeps } from "../src/voice/voice.host.ts";
 
 const cfg = (baseUrl?: unknown): Config => ({ voice: baseUrl === undefined ? {} : { baseUrl } }) as unknown as Config;
@@ -14,9 +14,9 @@ describe("the speech server address", () => {
     expect(old.awayMin).toBe(9);
     expect(VOICE_SETTINGS.some((s) => s.key === "voice.telegram")).toBe(false);
   });
-  test("only a missing address reads as the default server", () => {
-    expect(voiceSettings(cfg()).baseUrl).toBe(VOICE_DEFAULTS.baseUrl);
-    expect(voiceSettings(cfg("  ")).addressProblem).toBeNull();
+  test("no server is built in: a missing or cleared address reads as none, without a problem", () => {
+    expect(VOICE_DEFAULTS.baseUrl).toBe("");
+    for (const none of [undefined, "", "  "]) expect(voiceSettings(cfg(none))).toMatchObject({ baseUrl: "", addressProblem: null });
     const ok = voiceSettings(cfg("http://127.0.0.1:8123/v1/"));
     expect(ok.baseUrl).toBe("http://127.0.0.1:8123/v1");
     expect(ok.addressProblem).toBeNull();
@@ -35,6 +35,7 @@ describe("the speech server address", () => {
       await row.check!(good);
       expect(voiceSettings(cfg(good)).addressProblem).toBeNull();
     }
+    await row.check!(""); // clearing the address
   });
 });
 
@@ -66,6 +67,60 @@ function host(settings: ReturnType<typeof voiceSettings>, over: Partial<VoiceDep
   });
   return { h, requests };
 }
+
+describe("the engine with no address", () => {
+  const away = voiceSettings(cfg());
+
+  test("sends nothing and records no problem, even with a saved key", async () => {
+    const notices: string[] = [];
+    const { h, requests } = host(away, { notice: (t) => void notices.push(t) });
+    h.offerItem({ kind: "questions", text: "Boleh deploy?", urgent: true, dedupe: "q:a:1" });
+    await h.flush();
+    expect(await h.handlers["voice.status"]()).toMatchObject({ token: true, lastError: null });
+    expect(requests).toEqual([]);
+    expect(notices).toEqual([]);
+    h.dispose();
+  });
+
+  test("the next provider speaks, without a notice about Custom", async () => {
+    const notices: string[] = [];
+    const urls: string[] = [];
+    const { h } = host(away, {
+      notice: (t) => void notices.push(t),
+      fetch: (async (url: string) => (urls.push(url), new Response(new Uint8Array([1, 2, 3])))) as unknown as typeof fetch,
+      speech: { order: () => ["server", "openai"], key: async () => "k".repeat(24), base: { openai: "http://127.0.0.1:9/v1" }, pick: async () => ({ model: "tts-1", voice: "nova" }) },
+    });
+    expect(await h.handlers["voice.test"]({ where: "computer" })).toMatchObject({ ok: true });
+    expect([...new Set(urls)]).toEqual(["http://127.0.0.1:9/v1/audio/speech"]);
+    expect(notices).toEqual([]);
+    h.dispose();
+  });
+
+  test("test, preview, voices and samples say no address is set, and request nothing", async () => {
+    const { h, requests } = host(away);
+    const error = NO_ADDRESS_TEXT;
+    expect(await h.handlers["voice.test"]({ where: "computer" })).toEqual({ ok: false, ms: 0, error });
+    expect(await h.handlers["voice.preview"]({ voice: "F1" })).toEqual({ ok: false, ms: 0, error });
+    expect(await h.explicit!.voices()).toEqual([]);
+    expect((await h.handlers["voice.status"]()).lastError).toBeNull();
+    expect(requests).toEqual([]);
+    h.dispose();
+  });
+});
+
+describe("the engine with a saved address", () => {
+  // loopback stands in for the owner's https server: under test a remote address is refused
+  test("sends the server's token there and nowhere else", async () => {
+    const seen: [string, string | null][] = [];
+    const { h } = host(voiceSettings(cfg("http://127.0.0.1:9/v1")), {
+      fetch: (async (url: string, init?: RequestInit) => (seen.push([url, new Headers(init?.headers).get("authorization")]), new Response(new Uint8Array([1])))) as unknown as typeof fetch,
+    });
+    expect(await h.handlers["voice.test"]({ where: "computer" })).toMatchObject({ ok: true });
+    expect(seen.map(([u]) => u)).toContain("http://127.0.0.1:9/v1/audio/speech");
+    expect(seen.every(([u, auth]) => u.startsWith("http://127.0.0.1:9/v1/") && auth === "Bearer tts-secret")).toBe(true);
+    h.dispose();
+  });
+});
 
 describe("the engine with an unusable address", () => {
   test("contacts no server, and Last problem says the address can't be used", async () => {

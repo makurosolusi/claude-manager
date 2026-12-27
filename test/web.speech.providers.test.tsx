@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ProviderPanel, TestResult } from "../src/web/components/speech.providers.tsx";
+import { tabWords } from "../src/web/components/voice.step.connect.tsx";
 import { OrderEditor, OrderMode } from "../src/web/components/speech.order.tsx";
 import { ApiWriteError } from "../src/web/lib/api.write.ts";
 import {
@@ -38,6 +39,15 @@ const panel = (id: ProviderView["id"], over: Partial<ProviderView> = {}, view = 
 const order = (view: SpeechView) => renderToStaticMarkup(createElement("div", null,
   createElement(OrderMode, { view, disabled: false, onAuto: noop, onOrder: noop }), !view.auto && createElement(OrderEditor, { view, disabled: false, onOrder: noop })));
 const mine = (view = VIEW): SpeechView => ({ ...view, auto: false });
+
+test("the provider row: Custom without an address is not set up, OpenAI without a key has no key, an unusable address is to be fixed", () => {
+  const custom = VIEW.providers[0]!;
+  const row = (over: Partial<ProviderView>) => tabWords({ ...custom, status: "needs-key", ...over }, NOW, false).text;
+  expect(row({ address: address("", "") })).toBe("Not set up");
+  expect(tabWords(VIEW.providers[1]!, NOW, false).text).toBe("No key");
+  expect(row({ status: "ready", address: address("", "", "That address can't be used.") })).toBe("Fix address");
+  expect(row({ address: address("", "", "That address can't be used.") })).not.toBe("Not set up");
+});
 
 describe("a provider's panel", () => {
   test("no key: the key field with a link to get one, the address in use, and the test only once there is something to test", () => {

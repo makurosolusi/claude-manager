@@ -96,6 +96,15 @@ describe("writing the text", () => {
     expect(segs()[0]!.usd).toBeCloseTo(SEG_USD, 9);
   });
 
+  test("Custom with a key and a model but no address promises no price and is asked nothing", async () => {
+    speech = { auto: false, listen: ["server"], models: { "server.listen": "whisper-1" } };
+    keys = { server: "test-server" };
+    expect(await priceNow(deps())).toBeNull();
+    await writeText(recorded("s1"), deps());
+    expect(sent).toEqual([]);
+    expect(segs()[0]!.state).not.toBe("done");
+  });
+
   test("no language is sent", async () => {
     await writeText(recorded("s1"), deps());
     expect([...forms[0]!.keys()].filter((k) => k.startsWith("language"))).toEqual([]);

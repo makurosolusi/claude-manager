@@ -49,8 +49,9 @@ const messageOf = (err: unknown): string => (err instanceof Error ? err.message 
 /** Providers, keys and models as they are now. No language is sent, so a mixed meeting works; the owner's only helps to pick the model. */
 async function openSpeech(d: RecTextDeps) {
   const c = d.config();
-  const order = speechSettings(c).listen.filter((id) => canDo(id, "listen"));
-  const base = basesOf(order, c);
+  const listed = speechSettings(c).listen.filter((id) => canDo(id, "listen"));
+  const base = basesOf(listed, c);
+  const order = listed.filter((id) => base[id]); // without an address it can't write anything, so it is not promised
   const keys = new Map(await Promise.all(order.map(async (id) => [id, (await d.key(id)) || (id === "server" && customOpen(c) ? NO_KEY : null)] as const)));
   const print = (id: SpeechProviderId) => (keys.get(id) ? accessPrint(id, keys.get(id)!, base[id] ?? "") : null);
   const lang = listenLang(managersSettings(c).settings.ownerLanguage);

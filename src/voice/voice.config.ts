@@ -44,7 +44,7 @@ export const VOICE_DEFAULTS: VoiceSettings = {
   awayMin: 5,
   maxPerHour: 6,
   whenPresent: false,
-  baseUrl: "https://nguomong.malikkurosaki.com/v1",
+  baseUrl: "", // no speech server is built in: the key only goes to an address the owner saved
   model: "auto",
   voice: "F1",
   lang: null,
@@ -56,6 +56,12 @@ const text = (v: unknown, d: string): string => (typeof v === "string" && v.trim
 
 /** What Last problem says while the saved address can't be used. */
 export const ADDRESS_PROBLEM_TEXT = "The speech server address can't be used; fix it under Speech server";
+
+/** Why Custom can't be listed, previewed or tested before an address is saved. */
+export const NO_ADDRESS_TEXT = "No speech server address is set; add it under Speech server";
+
+/** Custom is not set up: no address saved (an unusable saved one is a problem instead). */
+export const noAddress = (s: VoiceSettings): boolean => !s.baseUrl && !s.addressProblem;
 
 /** The one rule for a speech server address, used by the saver and the reader: https, http only for localhost (127.0.0.1 too), no login in it, only localhost under test. Null = usable. */
 export function addressRefusal(value: string): string | null {
@@ -81,7 +87,7 @@ export function voiceSettings(c: Config): VoiceSettings {
     awayMin: inRange(raw.awayMin, VOICE_RANGES.awayMin) ? raw.awayMin : D.awayMin,
     maxPerHour: inRange(raw.maxPerHour, VOICE_RANGES.maxPerHour) ? raw.maxPerHour : D.maxPerHour,
     whenPresent: typeof raw.whenPresent === "boolean" ? raw.whenPresent : D.whenPresent,
-    baseUrl: !base ? D.baseUrl : unusable ? "" : base, // an unusable address is not shown or kept: it may carry a login
+    baseUrl: unusable ? "" : base, // an unusable address is not shown or kept: it may carry a login
     model: text(raw.model, D.model),
     voice: text(raw.voice, D.voice),
     lang: typeof raw.lang === "string" && raw.lang.trim() ? raw.lang.trim() : D.lang,
@@ -100,7 +106,8 @@ export const VOICE_SETTINGS: readonly Setting[] = [
   { key: "voice.maxPerHour", type: "int", range: VOICE_RANGES.maxPerHour, default: VOICE_DEFAULTS.maxPerHour, summary: "Most spoken updates per hour", applies: "now", get: (c) => voiceSettings(c).maxPerHour },
   { key: "voice.whenPresent", type: "bool", default: VOICE_DEFAULTS.whenPresent, summary: "Speak updates even when you are using this computer or the dashboard (in a dashboard tab or on this Mac)", applies: "now", get: (c) => voiceSettings(c).whenPresent },
   { key: "voice.baseUrl", type: "text", default: VOICE_DEFAULTS.baseUrl, summary: "Speech server (OpenAI-style /audio/speech; the token is sent there)", applies: "now", ownerOnly: OWNER, check: async (v) => {
-    const why = addressRefusal(normalizeBase(v));
+    const address = normalizeBase(v);
+    const why = address ? addressRefusal(address) : null; // empty clears the address
     if (why) throw new Error(`The speech server address can't be used: ${why}`);
   }, get: (c) => voiceSettings(c).baseUrl },
   { key: "voice.model", type: "text", default: VOICE_DEFAULTS.model, summary: "Speech model; auto picks the speech model the server lists, else supertonic-3", applies: "now", ownerOnly: OWNER, get: (c) => voiceSettings(c).model },

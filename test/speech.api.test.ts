@@ -242,14 +242,29 @@ describe("addresses and the connection test", () => {
 
 test("Custom that needs no key counts as ready with no key saved: to speak, and to listen once its model is named", async () => {
   expect((await view()).body).toMatchObject({ listenReady: false, speakReady: false });
-  cfg = { speech: { customOpen: true } } as Config;
+  const voice = { baseUrl: "https://speech.example.invalid/v1" };
+  cfg = { voice, speech: { customOpen: true } } as unknown as Config;
   expect((await view()).body).toMatchObject({ listenReady: false, speakReady: true }); // it never listens without a model name
-  cfg = { speech: { customOpen: true, models: { listen: { server: "my-whisper" } } } } as Config;
+  cfg = { voice, speech: { customOpen: true, models: { listen: { server: "my-whisper" } } } } as unknown as Config;
   const v = (await view()).body;
   expect(v).toMatchObject({ listenReady: true, speakReady: true });
   expect(v.providers.find((p: any) => p.id === "server")).toMatchObject({ keySaved: false, status: "ready" });
-  cfg = { speech: { customOpen: false, models: { listen: { server: "my-whisper" } } } } as Config;
+  cfg = { voice, speech: { customOpen: false, models: { listen: { server: "my-whisper" } } } } as unknown as Config;
   expect((await view()).body).toMatchObject({ listenReady: false, speakReady: false });
+});
+
+test("Custom with a saved key but no address is not set up: nothing is asked of it, and clearing is accepted", async () => {
+  vault.set("tts-token", OPENAI_KEY);
+  cfg = { speech: { customOpen: true, models: { listen: { server: "my-whisper" } } } } as unknown as Config;
+  const v = (await view()).body;
+  expect(v).toMatchObject({ listenReady: false, speakReady: false, custom: { baseUrl: "", addressProblem: null } });
+  expect(v.providers.find((p: any) => p.id === "server")).toMatchObject({ keySaved: true, status: "needs-key", address: { problem: null } });
+  expect((await send("POST", "/api/speech/transcribe", new Uint8Array([1, 2, 3]), audio())).body).toMatchObject({ code: "no-key" });
+  expect((await json("POST", "/api/speech/check", {})).body).toEqual({ results: [] });
+  expect((await json("POST", "/api/speech/test/server", {})).body).toMatchObject({ ok: false, reason: "No address is set." });
+  expect(seenAuth).toEqual([]);
+  expect((await json("PUT", "/api/speech/address/server", { baseUrl: " " })).status).toBe(200);
+  expect((await json("PUT", "/api/speech/address/openai", { baseUrl: " " })).status).toBe(400);
 });
 
 describe("an install that used Groq", () => {

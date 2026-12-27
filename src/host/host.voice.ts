@@ -167,7 +167,7 @@ export function startRepliesFor(o: StartRepliesFor): VoiceReplies | undefined {
       explicit: () => (o.recording?.() ? undefined : o.voice()?.explicit),
       settings: () => voiceSettings(config()),
       // ready when any speaking provider has a key, or this machine has its own voice ("" = no key)
-      token: o.token ?? (async () => (await anySpeakKey(speechSettings(config()).speak, readVaultValue)) ?? (systemMacVoice() ? "" : null)),
+      token: o.token ?? (async () => (await anySpeakKey(speechSettings(config()).speak, readVaultValue, config())) ?? (systemMacVoice() ? "" : null)),
       quiet: () => o.sleeping() || inQuietHours(telegramSettings(config()), new Date()),
       known: (id) => o.list().some((r) => r.id === id),
       setVoice: async (voice) => void (await applyConfig((c) => ({ ...c, voice: { ...c.voice, voice } }), { skipUnchanged: true })),

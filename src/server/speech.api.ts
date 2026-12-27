@@ -17,6 +17,7 @@ import { appendUsage, readUsage } from "../speech/speech.usage.ts";
 import type { ProviderTest, SpeechProviderId, SpeechRole, SpeechView, UsageRow } from "../speech/speech.types.ts";
 import { speechView } from "../speech/speech.view.ts";
 import { listenLang, pickLang } from "../telegram/telegram.lang.ts";
+import { noAddress, voiceSettings } from "../voice/voice.config.ts";
 import { listenModelOf } from "../telegram/telegram.listen.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
@@ -103,6 +104,8 @@ export async function speechKeys(d: SpeechApiDeps, ids: readonly SpeechProviderI
   return keys;
 }
 
+/** `id` is Custom with no address saved: not set up, so nothing is asked of it. */
+const unset = (id: SpeechProviderId, c: Config): boolean => id === "server" && noAddress(voiceSettings(c));
 /** The address `id` is called at, without a trailing slash. */
 const baseFor = (d: SpeechApiDeps, id: SpeechProviderId, c: Config): string => (d.base?.[id] ?? providerBase(id, c)).replace(/\/+$/, "");
 /** What health and the ledger hold a failure against: the key at its address; null when no key is saved. */
@@ -117,9 +120,10 @@ export async function speechViewResponse(d: SpeechApiDeps): Promise<Response> {
   const print = (id: SpeechProviderId) => printFor(d, id, c, saved.get(id));
   const v = speechView(c, print, rows, Date.now(), retired);
   // A key the save check found refused (kept in health, not the usage ledger) reads Refused, not Ready.
-  const providers = v.providers.map((p) => (p.status === "ready" && d.health.view(p.id, print(p.id)).status === "refused" ? { ...p, status: "refused" as const } : p));
+  const providers = v.providers.map((p) => (unset(p.id, c) ? { ...p, status: "needs-key" as const, until: null }
+    : p.status === "ready" && d.health.view(p.id, print(p.id)).status === "refused" ? { ...p, status: "refused" as const } : p));
   const open = customOpen(c); // Custom with "No key needed" works without a saved key
-  const ready = (role: SpeechRole) => providers.some((p) => p[role] !== null && (p.keySaved || (p.id === "server" && open)) && p.status !== "refused");
+  const ready = (role: SpeechRole) => providers.some((p) => p[role] !== null && !unset(p.id, c) && (p.keySaved || (p.id === "server" && open)) && p.status !== "refused");
   const speaks = ready("speak");
   const lang = pickLang(managersSettings(c).settings.ownerLanguage, ""); // as the host speaks (host.voice.ts)
   const builtInVoice = d.builtIn ? { only: !speaks, lacks: (await d.builtIn.lacks(lang)) ? new Intl.DisplayNames(["en"], { type: "language" }).of(lang)! : null } : undefined;
@@ -173,7 +177,7 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
 
   /** Saves the owner's address for `id`, or goes back to the default (null). Nothing is sent anywhere. */
   async function putAddress(id: SpeechProviderId, db: Database, body: Record<string, unknown>): Promise<Response> {
-    const { baseUrl } = body;
+    const baseUrl = typeof body.baseUrl === "string" && !body.baseUrl.trim() && id === "server" ? null : body.baseUrl; // empty clears Custom
     if (baseUrl !== null && typeof baseUrl !== "string") return fail(STATUS.badRequest, "baseUrl: send the address, or null for the default");
     const why = baseUrl === null ? null : baseUrlRefusal(baseUrl);
     if (why) return fail(STATUS.badRequest, why);
@@ -218,7 +222,7 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
   async function checkAll(): Promise<CheckResult[]> {
     const c = await d.config();
     const saved = await speechKeys(d, SPEECH_PROVIDER_IDS, c);
-    const keyed = SPEECH_PROVIDER_IDS.filter((id) => saved.get(id));
+    const keyed = SPEECH_PROVIDER_IDS.filter((id) => saved.get(id) && !unset(id, c));
     return Promise.all(keyed.map(async (id): Promise<CheckResult> => {
       const key = saved.get(id)!;
       const started = Date.now();
@@ -233,7 +237,7 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
   async function heard(audio: Uint8Array, mime: string, seconds: number | undefined): Promise<Response> {
     const c = await d.config();
     const saved = await speechKeys(d, SPEECH_PROVIDER_IDS, c); // before the order, which counts only calls with these keys
-    const order = speechSettings(c).listen;
+    const order = speechSettings(c).listen.filter((id) => !unset(id, c));
     const lang = listenLang(managersSettings(c).settings.ownerLanguage);
     const r = await transcribe(audio, mime, seconds === undefined ? {} : { seconds }, {
       order, key: (id) => saved.get(id) ?? null, lang, health: d.health, base: { ...basesOf(order, c), ...d.base }, fetch: d.fetch, usage: d.usage,

@@ -162,7 +162,10 @@ export function ProviderPanel({ p, view, now, disabled, checking, onView, onRelo
     if (current()) setResult(r);
     onReload();
   });
-  const onKey = (what: "saved" | "removed") => { if (what === "saved") void test(); else { setResult(null); onReload(); } };
+  // A key saved before its server has an address: there is nothing to test yet.
+  const onKey = (what: "saved" | "removed") => { if (what === "saved" && text.trim()) void test(); else { setResult(null); onReload(); } };
+  /** Without a default address, saving an emptied field clears the saved one. */
+  const savable = !!text.trim() || !fallback;
 
   return (
     <div className="flex min-w-0 flex-col gap-5 px-4 py-4">
@@ -175,11 +178,11 @@ export function ProviderPanel({ p, view, now, disabled, checking, onView, onRelo
       <KeyField p={p} disabled={disabled} optional={!!custom?.open} spot={p.id === "server" ? "voice-key" : undefined} onChanged={onKey} />
       <div className="flex flex-col gap-1.5" data-spot={p.id === "server" ? "voice-server" : undefined}>
         <label htmlFor={id} className="text-sm font-medium text-foreground">Address</label>
-        <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); if (dirty && text.trim()) void work("address", () => saveAddress(plainUrl(text))); }}>
+        <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); if (dirty && savable) void work("address", () => saveAddress(plainUrl(text) || null)); }}>
           <Input id={id} value={text} disabled={off} placeholder="https://your-server/v1" inputMode="url" autoComplete="off" spellCheck={false} aria-describedby={`${id}-hint`} className={TAP} onChange={(e) => setText(e.target.value)} />
           {(dirty || (fallback && saved !== fallback)) && (
             <div className="grid shrink-0 auto-cols-fr grid-flow-col gap-2 sm:flex">
-              {dirty && <Button type="submit" variant="outline" className={TAP} busy={busy === "address" && "write"} disabled={off || !text.trim()}>{busy === "address" ? "Saving…" : "Save"}</Button>}
+              {dirty && <Button type="submit" variant="outline" className={TAP} busy={busy === "address" && "write"} disabled={off || !savable}>{busy === "address" ? "Saving…" : "Save"}</Button>}
               {fallback && saved !== fallback ? <Button type="button" variant="outline" className={TAP} disabled={off} aria-label={`Reset the ${p.name} address`} onClick={() => void work("address", () => saveAddress(null))}>Reset</Button>
                 : <Button type="button" variant="ghost" className={TAP} disabled={off} onClick={() => setText(saved)}>Undo</Button>}
             </div>

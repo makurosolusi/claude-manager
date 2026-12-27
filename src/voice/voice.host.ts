@@ -201,7 +201,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
 
   const ttsOptions = (): TtsOptions => ({ fetch: d.fetch, signal: abort.signal });
   /** The server token; "" when it has none but a fallback provider has a key; null when nothing can speak. */
-  const speakToken = async (): Promise<string | null> => (await d.token()) ?? ((await speaker.hasFallback()) ? "" : null);
+  const speakToken = async (): Promise<string | null> => (d.settings().baseUrl ? await d.token() : null) ?? ((await speaker.hasFallback()) ? "" : null);
   async function tts(cfg: TtsConfig, input: string): Promise<Uint8Array<ArrayBuffer>> {
     try {
       return await speaker.speak(cfg, input, ttsOptions());
@@ -291,7 +291,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
         if (!own) return { why: "this month's speech cost limit is reached and this machine has no voice of its own" };
         return { audio: await own.speak(input, code, ttsOptions()) };
       }
-      const token = s.addressProblem ? ((await speaker.hasFallback()) ? "" : null) : await speakToken();
+      const token = await speakToken();
       if (token === null) return { why: s.addressProblem ? ADDRESS_PROBLEM_TEXT : NO_KEY_WHY };
       return { audio: await tts(await ttsCfg(s, token, code), input) };
     } catch (err) {
@@ -361,7 +361,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   const status = async (): Promise<VoiceStatus> => {
     const s = d.settings();
     const token = await d.token();
-    const offered = token && !s.addressProblem ? await offer(s, token) : { voices: [...FALLBACK_VOICES], models: [], speaks: [] };
+    const offered = token && s.baseUrl ? await offer(s, token) : { voices: [...FALLBACK_VOICES], models: [], speaks: [] };
     const presence = await probe();
     return { running: true, enabled: s.enabled, token: token !== null, route: await routeNow(s), presence, lastSpokenAt, lastError: s.addressProblem ? ADDRESS_PROBLEM_TEXT : lastError, lastErrorKind: s.addressProblem ? null : lastKind, spokenThisHour: perHour(), browser: tabReady(), voices: offered.voices, models: offered.models, model: modelOf(s, offered), timing: timings.list() };
   };

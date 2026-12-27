@@ -145,7 +145,7 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
   const file = audioFileName(mime);
   if (!file) return { why: SAY.type, notice: null };
   if (audio.length === 0 || audio.length > AUDIO_MAX_BYTES || (hint.seconds ?? 0) > AUDIO_MAX_SECONDS) return { why: audio.length === 0 ? SAY.silence : SAY.big, notice: null };
-  const order = d.order.filter((id) => canDo(id, "listen"));
+  const order = d.order.filter((id) => canDo(id, "listen") && base[id]); // no address (none saved, or unusable): nothing is sent, no key is read
   const keys = new Map(order.map((id) => [id, d.key(id)]));
   const print = (id: SpeechProviderId) => (keys.get(id) ? accessPrint(id, keys.get(id)!, baseOf(id, d)) : null);
   const first = order[0];

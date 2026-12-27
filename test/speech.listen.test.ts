@@ -85,8 +85,22 @@ describe("transcribe", () => {
     expect(heard(await transcribe(AUDIO, "audio/ogg", {}, deps({ base: undefined, order: ["openai"] }))).via).toBe("openai");
     seen.length = 0;
     await Bun.write(configPath(), JSON.stringify({ speech: { baseUrls: { openai: "http://example.com/v1" } } }));
-    expect(failed(await transcribe(AUDIO, "audio/ogg", {}, deps({ base: undefined, order: ["openai"] }))).why).toBe("Listening is not answering right now; try again or type it.");
+    expect(failed(await transcribe(AUDIO, "audio/ogg", {}, deps({ base: undefined, order: ["openai"] }))).why).toStartWith("To use voice, add an OpenAI or OpenRouter key");
     expect(seen).toEqual([]);
+  });
+
+  test("Custom with a key and a model but no address is left out: OpenAI alone is asked, and alone it is the no-key answer", async () => {
+    const asked: SpeechProviderId[] = [];
+    const custom = (o: Partial<ListenDeps>) => deps({ base: { openai: `http://127.0.0.1:${server.port}/openai` }, key: (id) => (asked.push(id), id === "server" ? "srv-key" : KEYS[id] || null), model: async () => ({ model: "whisper-1", price: null }), ...o });
+    expect(await transcribe(AUDIO, "audio/ogg", {}, custom({ order: ["server", "openai"] }))).toMatchObject({ via: "openai", notice: null });
+    expect(seen.map((s) => s.who)).toEqual(["openai"]);
+    expect(rows.map((r) => r.id)).toEqual(["openai"]);
+    seen.length = 0;
+    asked.length = 0;
+    for (const key of [() => "srv-key", () => NO_KEY]) {
+      expect(failed(await transcribe(AUDIO, "audio/ogg", {}, custom({ order: ["server"], key }))).why).toStartWith("To use voice, add an OpenAI or OpenRouter key");
+    }
+    expect([seen, asked, notices]).toEqual([[], [], []]);
   });
 
   test("429 with retry-after moves to OpenRouter, shows one notice, and skips OpenAI until it recovers", async () => {

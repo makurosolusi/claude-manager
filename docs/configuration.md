@@ -60,7 +60,7 @@
 | `voice.awayMin` | `5` | Minutes (1 to 120) you must be away from this computer and the dashboard before it speaks. |
 | `voice.maxPerHour` | `6` | Most spoken updates per hour (1 to 30). |
 | `voice.whenPresent` | `false` | Also speak while you are using this computer or the dashboard: in a dashboard tab with sound on, else on this computer. Quiet hours, sleep mode and `voice.maxPerHour` still apply. |
-| `voice.baseUrl` | `https://nguomong.malikkurosaki.com/v1` | Speech server (OpenAI-style `/audio/speech`). Owner only. |
+| `voice.baseUrl` | none | Speech server (OpenAI-style `/audio/speech`). Owner only. |
 | `voice.model` | `auto` | Speech model. `auto` asks the server for its models (`/models`) and picks the speech one, else `supertonic-3`. Owner only. |
 | `voice.voice` | `F1` | Voice name; Settings › Voice lists what the server offers (F1 to F5 read as Female 1 to 5, M1 to M5 as Male 1 to 5). |
 | `voice.lang` | none | Language the voice reads your managers' words in, as a code such as `ja` (Settings › Voice › Language is a list to search). None follows `ownerLanguage`; with that Indonesian, English or unset, each text's own language decides. Spoken updates, the test and other fixed sentences exist in Indonesian and English only: with another language here they use `ownerLanguage` when it is one of the two, else English. |

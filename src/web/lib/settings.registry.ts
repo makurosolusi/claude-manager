@@ -180,8 +180,8 @@ const ALL: readonly SettingEntry[] = [
     spots: [
       { id: "speech-openai", label: "OpenAI key (listening and speaking)", keywords: ["openai", "key", "address", "test connection", "whisper", "listen", "speak", "mic", "microphone", "talk", "conversation", "voice note"] },
       { id: "speech-openrouter", label: "OpenRouter key (listening and speaking)", keywords: ["openrouter", "key", "address", "test connection", "fallback", "listen", "speak"] },
-      { id: "speech-server", label: "Custom server key", keywords: ["custom", "server", "key", "token", "secret", "api", "tts", "speak", "nguomong", "speech server"] },
-      { id: "voice-server", label: "Custom server address", keywords: ["custom", "server", "address", "url", "no key", "openai", "nguomong", "speech server"] },
+      { id: "speech-server", label: "Custom server key", keywords: ["custom", "server", "key", "token", "secret", "api", "tts", "speak", "speech server"] },
+      { id: "voice-server", label: "Custom server address", keywords: ["custom", "server", "address", "url", "no key", "openai", "speech server"] },
     ] },
   // Step 2 Try (voice.step.try.tsx); a link to a spot switches to its use.
   { id: "voice-try", section: "voice", label: "Try a voice model", help: "Record a few seconds or type a sentence with any provider's model and voice, with the price first. Trying changes nothing.", keywords: ["try", "compare"], store: "dashboard", scope: "machine", gate: "local", group: "Speech providers",
