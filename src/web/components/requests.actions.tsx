@@ -118,12 +118,12 @@ const keepFocus = (e: { currentTarget: Element }) => {
 /** The one way out of a request nobody was told about: a link to start a manager, or a write that gives it to one. */
 export type NobodyAct = { label: string; href: string } | { label: string; click: () => void };
 
-/** On a row the second answer stands beside the first only where the one line has room for both; else it is under "⋯". */
+/** On a row the second answer stands beside the first only where the row has room for both; else it is under "⋯". */
 const ROW_SECOND = "hidden @[24rem]:inline-flex @[54rem]:hidden @[60rem]:inline-flex";
 
 /**
- * The one line of actions, on the row (beside its button, so a click does not open it) and in its window. `onReopen` asks what is
- * not right yet. `fold`: on a row, where the line never wraps.
+ * The actions, on the row (beside its button, so a click does not open it) and in its window. `onReopen` asks what is not right
+ * yet. `fold`: on a row, where room is short.
  */
 export function RequestActions({ name, now, start, onReopen, onAgain, fold, ...run }: Run & { name: string; now: number; start?: NobodyAct; onReopen: () => void; /** "Discuss again"; absent where its chat cannot be written to. */ onAgain?: () => void; fold?: boolean }) {
   const t = REQUEST_WORDS();

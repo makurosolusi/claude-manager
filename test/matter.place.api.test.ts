@@ -120,5 +120,36 @@ test("the route answers on /api/managers/:id/place", async () => {
 test("no reply at all gives null, and a bad address is refused", async () => {
   chat([his(1, "a button")]);
   expect(await ask({ at: min(1), words: TITLE })).toBeNull();
-  for (const query of ["", "?at=x", "?at=5&task=0"]) expect((await place(MID, new URL(`http://localhost/p${query}`))).status).toBe(400);
+  for (const query of ["", "?at=x", "?at=-1", "?at=5&task=0"]) expect((await place(MID, new URL(`http://localhost/p${query}`))).status).toBe(400);
+});
+
+test("common words do not count: the short reply with one real word beats the long one without", async () => {
+  chat([
+    his(1, "atur jadwal"), said(2, "Jadwal."),
+    said(3, "Yang itu sudah saya cek dan ada untuk dengan atau juga akan bisa. The and with for this that."), said(4, "Selesai."),
+  ]);
+  expect(await ask({ at: min(3), words: "Apakah jadwal yang itu dan untuk dengan atau juga sudah ada? And the one with this?" })).toEqual({ id: "msg_2", words: "" });
+});
+
+test("a later recap that repeats the question: the reply nearest in time wins; without a time the newest", async () => {
+  chat([his(1, "a"), said(2, TITLE), his(3, "lanjut"), said(9, `Recap. ${TITLE}`)]);
+  expect(await ask({ at: min(3), words: TITLE })).toEqual({ id: "msg_2", words: TITLE });
+  expect(await ask({ at: 0, words: TITLE })).toEqual({ id: "msg_9", words: TITLE });
+});
+
+test("a time of 0 gives the newest reply about it, not an error", async () => {
+  chat([his(1, "a"), said(2, "[T-5] Laporan mingguan?"), said(3, "[T-5] Laporan mingguan hari Senin?"), said(4, "[T-6] Other"), said(5, "Selesai.")]);
+  expect(await ask({ at: 0, task: 5 })).toEqual({ id: "msg_3", words: "", task: 5 });
+  expect(await ask({ at: 0, words: "Jadwal mingguan Senin" })).toEqual({ id: "msg_3", words: "" });
+  expect(await ask({ at: 0 })).toEqual({ id: "msg_5", words: "" });
+});
+
+const picture = (n: number) => line(n, "assistant", [{ type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" } }]);
+
+test("a reply that is only a picture is not a place to land", async () => {
+  chat([his(1, "a"), picture(2)]);
+  expect(await ask({ at: min(1), words: TITLE })).toBeNull();
+  expect(await ask({ at: 0, words: TITLE })).toBeNull();
+  chat([his(1, "a"), said(2, "Text"), picture(3)]);
+  expect(await ask({ at: min(3), words: TITLE })).toEqual({ id: "msg_2", words: "" });
 });
