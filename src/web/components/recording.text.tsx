@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState, type MouseEvent } from "react";
-import { Check, ChevronDown, ChevronUp, Copy, Download, LoaderCircle, LocateFixed, Pencil, Play, Search, Volume2 } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Copy, Download, LocateFixed, Pencil, Play, Search, Volume2 } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { currentLang, words } from "../../lang/lang.ts";
 import { clockOf, fullText, textLines } from "../../notes/notes.rec.lines.ts";
 import { REC_FIX_MAX, type RecDetail, type RecSource } from "../../notes/notes.rec.types.ts";
@@ -417,7 +418,7 @@ export function OriginalText({ detail, error, recorded, spoken, rows, player, fi
     <div ref={box} className="flex min-w-0 max-w-[80ch] flex-col gap-3">
       <p className="px-2 text-meta text-muted-foreground">{recorded ? t.heardAbout : t.saidAbout}</p>
       {detail && (anyWords ? <ol aria-label={t.heardList} className="flex flex-col gap-0.5">{heard.map(line)}</ol> : <p className="px-2 py-6 text-sm text-muted-foreground">{noTextYet(detail)}</p>)}
-      {writing && <p className="flex items-center gap-2 px-2 text-sm text-muted-foreground"><LoaderCircle aria-hidden className="size-4 flex-none motion-safe:animate-spin" />{t.parts(writing.written, writing.parts)}</p>}
+      {writing && <p className="flex items-center gap-2 px-2 text-sm text-muted-foreground"><ActMark act="write" />{t.parts(writing.written, writing.parts)}</p>}
       {said.length > 0 && <section aria-label={t.spoken} className={cn("flex flex-col gap-1", recorded && "border-t pt-3")}>
         {recorded && <h3 className="px-2 text-ui font-medium">{t.spoken}</h3>}
         <ol className="flex flex-col gap-1">{said.map(line)}</ol>

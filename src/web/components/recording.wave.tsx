@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { Pause, Play, Square } from "lucide-react";
+import { RecMark } from "@/components/recording.mark.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { recorder, useRecorder } from "@/lib/rec.browser.ts";
@@ -89,7 +90,7 @@ export function RecorderBigView({ phase, ms, warning, hint, wave: picture, onPau
   return (
     <section aria-label={t.region}className="flex min-w-0 flex-col gap-2 rounded-lg bg-tone-danger-bg/40 p-3">
       <div className="flex items-center gap-2 text-sm font-medium">
-        <span aria-hidden className={cn("size-3 flex-none rounded-full", on ? "bg-tone-danger motion-safe:animate-pulse" : "border-2 border-tone-danger")} />
+        <RecMark phase={phase} />
         <span>{saving ? t.saving : on ? t.recording : t.paused}</span>
         <span className="ml-auto text-title tabular-nums">{fmtRecTime(ms)}</span>
       </div>

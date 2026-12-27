@@ -8,6 +8,7 @@ import { AuthorChip, editedByOther, personIn, useManagerNames, type ManagerNameO
 import { emptyNotes, NoteFilterBar, NoteKindIcon } from "@/components/notes.filter.tsx";
 import { NoteGroupSection, type ListSurface } from "@/components/notes.group.tsx";
 import { MenuRows } from "@/components/people.menu.tsx";
+import { RecMark } from "@/components/recording.mark.tsx";
 import { ShowMore, SHOW_MORE_PANEL } from "@/components/show.more.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
@@ -147,7 +148,7 @@ function Row({ n, q, selected, time, nameOf, project, onOpen, actions, rowProps 
             <span className="flex h-4 min-w-0 flex-wrap items-center gap-x-2 overflow-hidden text-meta text-muted-foreground">
               {n.recording && (
                 <span className={cn("inline-flex shrink-0 items-center gap-1 tabular-nums", live && "font-medium text-tone-danger-fg")}>
-                  {live && <span aria-hidden className="size-2 rounded-full bg-tone-danger motion-safe:animate-pulse" />}{recordingWords(n.recording)}
+                  {(live || n.recording.state === "paused") && <RecMark phase={live ? "recording" : "paused"} />}{recordingWords(n.recording)}
                 </span>
               )}
               {writer && <AuthorChip author={writer} nameOf={nameOf} />}
