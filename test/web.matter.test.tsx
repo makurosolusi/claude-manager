@@ -14,6 +14,7 @@ import { ReplyButton, ReplyStrip } from "../src/web/components/workspace.reply.t
 import { askAgain, discussRow, startMatter, toggle } from "../src/web/lib/chat.matter.ts";
 import { dropCarried, getReply, sendWithReply, setReply, takeReply } from "../src/web/lib/chat.reply.ts";
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { useWorkspaceSend } from "../src/web/lib/workspace.send.ts";
 import { getFocusPick, setFocusPick } from "../src/web/lib/companion.focus.ts";
 import { dayOf, resetRequests, takePage } from "../src/web/lib/requests.store.ts";
@@ -26,12 +27,13 @@ const realLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
 const realFetch = globalThis.fetch;
 const realWarn = console.warn;
 beforeAll(async () => {
+  closeManagersSocket(); // an earlier file's static render leaves it retrying, and its timer would throw inside a test here
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true, writable: true,
     value: { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v), removeItem: (k: string) => void stored.delete(k) },
   });
 });
-afterAll(() => { if (realStorage) Object.defineProperty(globalThis, "localStorage", realStorage); else delete (globalThis as { localStorage?: Storage }).localStorage; });
+afterAll(() => { closeManagersSocket(); if (realStorage) Object.defineProperty(globalThis, "localStorage", realStorage); else delete (globalThis as { localStorage?: Storage }).localStorage; });
 beforeEach(() => { setReply("c1", null); console.warn = () => {}; });
 afterEach(() => {
   globalThis.fetch = realFetch;
