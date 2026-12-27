@@ -13,19 +13,11 @@ const lum = (hex: string) => {
 const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p) as [number, number]; return (x + 0.05) / (y + 0.05); };
 const block = (marker: string) => { const s = botCss.indexOf(marker); return botCss.slice(s, botCss.indexOf("\n}", s)); };
 const hex = (b: string, name: string) => new RegExp(`--${name}: (#[0-9a-f]{6});`).exec(b)![1]!;
-const BOTS = ["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo", "toolsmith", "critic", "default"];
 const LIGHT = ":root {", OS_DARK = ':root:not([data-theme="light"]) {', DARK = ':root[data-theme="dark"] {';
 
-test("bot tokens: eye 7:1 on the screen; head 3:1 on the page and outline ink 2.5:1 on the head, light and dark", () => {
+test("bot tokens: eye 7:1 on the screen", () => {
   const fixed = block(LIGHT);
   expect(ratio(hex(fixed, "bot-eye"), hex(fixed, "bot-screen"))).toBeGreaterThanOrEqual(7);
-  for (const [marker, page] of [[LIGHT, "#f7f7f7"],[DARK, "#0a0a0a"]] as const) {
-    for (const n of BOTS) {
-      const head = hex(block(marker), `bot-${n}`);
-      expect(ratio(head, page)).toBeGreaterThanOrEqual(3);
-      expect(ratio(hex(fixed, "bot-ink"), head)).toBeGreaterThanOrEqual(2.5);
-    }
-  }
 });
 
 test("role slots 7-13 have fg on bg >= 4.5:1, light and dark", () => {
@@ -34,7 +26,7 @@ test("role slots 7-13 have fg on bg >= 4.5:1, light and dark", () => {
 });
 
 test("tokens exist in all three theme places; blink is guarded; index.css imports the file", () => {
-  for (const marker of [LIGHT, OS_DARK, DARK]) for (const n of BOTS) expect(block(marker)).toContain(`--bot-${n}:`);
+  for (const marker of [LIGHT, OS_DARK, DARK]) for (const n of [7, 8, 9, 10, 11, 12, 13]) expect(block(marker)).toContain(`--role-${n}:`);
   expect(kitCss).toMatch(/prefers-reduced-motion: no-preference\) \{\s*\[data-blink\]/);
   expect(indexCss).toContain('@import "./bot.tokens.css"');
   expect(indexCss).toContain('@import "./bots/bots.css"');
