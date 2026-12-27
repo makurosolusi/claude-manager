@@ -3,20 +3,21 @@ import type { LucideIcon } from "lucide-react";
 import { TONE_CLASSES, type HueClasses, type ToneKey } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 
-interface ToneBadgeProps {
+// The picture is required; `icon={null}` only for a count, a version or a tag.
+type Picture =
+  | { icon: LucideIcon | null; /** Replaces the icon (e.g. an agent avatar). */ lead?: ReactNode }
+  | { icon?: LucideIcon | null; lead: NonNullable<ReactNode> };
+
+type ToneBadgeProps = Picture & {
   /** Semantic tone, used unless `hue` is given. */
   tone?: ToneKey;
   /** Explicit hue classes (family / role); overrides `tone`. */
   hue?: HueClasses;
-  /** `null`: a count, a version or a tag, which has no picture. */
-  icon?: LucideIcon | null;
-  /** Replaces the icon (e.g. an agent avatar). */
-  lead?: ReactNode;
   children: ReactNode;
   className?: string;
   /** On small screens let the label wrap onto more lines instead of truncating. */
   wrap?: boolean;
-}
+};
 
 /** 20px badge: icon + label on a tinted fill (the hue's own, else a neutral one), no outline; colour is never the only cue. */
 export function ToneBadge({ tone = "neutral", hue, icon: Icon, lead, children, className, wrap }: ToneBadgeProps) {

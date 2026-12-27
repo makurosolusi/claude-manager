@@ -115,7 +115,7 @@ describe("Hire, update and fire previews", () => {
   test("hire preview: standing warning, tools with risk, not copied", () => {
     const html = renderToStaticMarkup(<MarketHireBody preview={hirePreview} />);
     expect(html).toContain("Agents run with your tools. Review before hiring.");
-    expect(html).toMatch(/danger[^>]*>[^<]*<span[^>]*>Bash/);
+    expect(html).toMatch(/danger[^>]*><svg(?:(?!<span).)*<\/svg><span[^>]*>Bash/);
     expect(html).toContain("hooks");
     expect(html).not.toContain("last copy");
   });

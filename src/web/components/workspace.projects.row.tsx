@@ -1,5 +1,5 @@
 import { useRef, useState,type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { ChevronRight, CircleCheck, Coins, Ellipsis, GitBranch, GripVertical, type LucideIcon } from "lucide-react";
+import { ChevronRight, CircleCheck, Coins, Ellipsis, FolderGit2, GitBranch,GripVertical, type LucideIcon } from "lucide-react";
 import { CURRENT, CURRENT_PARENT } from "@/components/workspace.projects.box.ts";
 import { ROW_MORE } from "@/components/workspace.recents.parts.tsx";
 import { isPerson } from "@/components/manager.avatar.tsx";
@@ -221,6 +221,7 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
       <span ref={line} className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
         <span className={cn("flex min-w-0 items-center gap-1.5", !node.synthetic && MENU_ROOM)}>
           {worktree && git?.branch && <Marker icon={GitBranch} />}
+          {!worktree && !node.synthetic && <Marker icon={FolderGit2} />}
           <span className={cn("min-w-0 truncate text-foreground", worktree ? "font-medium" : "font-semibold")}>{name}</span>
           {node.live && !mark && !paused(statesOf(node)) && <ReadyDot />}
           {unread && <UnreadCount n={unreadIn([node])} />}

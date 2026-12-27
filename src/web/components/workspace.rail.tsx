@@ -6,6 +6,7 @@ import { ArchivedList } from "@/components/workspace.archived.tsx";
 import { ChatsList, keyOf, type ChatsView, type Item, type LiveItem, type PastItem } from "@/components/workspace.chats.list.tsx";
 import { ArchiveOlderDialog } from "@/components/workspace.cleanup.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { ProjectName } from "@/components/name.mark.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
 import { ProjectsPane } from "@/components/workspace.projects.tsx";
@@ -181,7 +182,7 @@ function ChatsNav({ root, chatId, recents, onNavigate, onChanged, auth, onSignIn
             {panel.open ? <ChevronDown aria-hidden className="size-4" /> : <ChevronRight aria-hidden className="size-4" />}
           </button>
         </Tooltip>
-        <h2 className="min-w-0 flex-1 truncate px-1 text-xs font-medium text-fg-subtle" title={root?.path_display}>{root ? <><span className="sr-only">{t.chatsIn}</span><span className="text-sm font-semibold text-foreground">{root.name}</span></> : t.chats}</h2>
+        <h2 className="flex min-w-0 flex-1 px-1 text-xs font-medium text-fg-subtle" title={root?.path_display}>{root ? <><span className="sr-only">{t.chatsIn}</span><ProjectName name={root.name} title={root.path_display} className="text-sm font-semibold text-foreground" /></> : <span className="truncate">{t.chats}</span>}</h2>
         <Tooltip side="bottom" content={<span className="flex items-center gap-2">{t.newIn(root?.name)}<kbd className="font-sans text-muted-foreground">⌘⇧O</kbd></span>}>
           <a data-new-chat="" href={workspaceHref(root?.id)} onClick={onNavigate} aria-keyshortcuts="Meta+Shift+O" className={`inline-flex h-8 flex-none items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium hover:bg-accent max-sm:h-11 ${FOCUS}`}><SquarePen aria-hidden className="size-3.5" />{t.newChat}</a>
         </Tooltip>
