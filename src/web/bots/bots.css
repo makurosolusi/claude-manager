@@ -97,6 +97,10 @@
   [data-s="done"] .bot-news, [data-s="trouble"] .bot-news { animation: bot-p-in 0.4s ease-out both; }
   [data-s="trouble"] .bot-hd { animation: bot-p-no 0.45s ease-in-out 2; }
 }
+/* Without movement a still outline tells a working face from an idle one. */
+@media (prefers-reduced-motion: reduce) {
+  svg[data-s="working"] { outline: 2px solid #2f7bff; }
+}
 @keyframes bot-p-nod { 50% { transform: translateY(1.6px); } }
 @keyframes bot-p-look { 0%, 30%, 100% { transform: none; } 40%, 60% { transform: translateX(2.5px); } 70%, 90% { transform: translateX(-2.5px); } }
 @keyframes bot-p-draw { 0% { stroke-dashoffset: 1.02; } 45%, 85% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }

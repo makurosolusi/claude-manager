@@ -3,6 +3,18 @@
 
 .act-face:is([data-act="paused"], [data-act="asleep"]) > :not(.act-badge) { opacity: 0.55; }
 
+.act-badge { width: var(--badge); height: var(--badge); right: var(--out); bottom: var(--out); }
+/* On a person (data-s) from 24 px: a disc like the ones it draws itself, in its colours (bots/person.face.tsx), one mark in a corner. */
+.act-face:has(svg[data-s]) > .act-badge[data-person] {
+  width: var(--disc); height: var(--disc); right: 0; bottom: 0;
+  border: 2px solid #1f2433; border-radius: 50%; background: #fff; box-shadow: none;
+}
+.act-face:has(svg[data-s]) > .act-badge[data-person] .act-mark { width: 88%; color: #1f2433; }
+.act-face:has(svg[data-s]) > .act-badge[data-person] .act-mark svg { width: 100%; height: auto; }
+.act-face:has(svg[data-s]) > .act-badge[data-person="now"] { border-color: #2f7bff; }
+.act-face:has(svg[data-s]) > .act-badge[data-person="rest-top"] { top: 0; bottom: auto; }
+.act-face:has(svg[data-s]) > .act-badge[data-person="hidden"] { display: none; }
+
 @media (prefers-reduced-motion: no-preference) {
   .state-arc { animation: state-turn 1.4s linear infinite; }
   .state-badge[data-motion="nudge"] { animation: state-nudge 1.1s ease-in-out 0.3s 3; }
@@ -30,7 +42,7 @@
   .act-text + .act-text + .act-text { animation-delay: 0.5s; }
   .act-drop { animation: act-drop 1.4s ease-in infinite; }
   .act-wrench { transform-origin: center; animation: act-wrench 1.4s ease-in-out infinite; }
-  .act-face:is([data-act="think"], [data-act="write"], [data-act="run"], [data-act="read"], [data-act="look"], [data-act="web"], [data-act="plan"], [data-act="send"], [data-act="brain"], [data-act="speak"], [data-act="hear"], [data-act="save"], [data-act="tool"]) [data-eyes] {
+  .act-face:is([data-act="think"], [data-act="write"], [data-act="run"], [data-act="read"], [data-act="look"], [data-act="web"], [data-act="plan"], [data-act="send"], [data-act="brain"], [data-act="speak"], [data-act="hear"], [data-act="save"], [data-act="tool"]) svg:not([data-s]) [data-eyes] {
     animation: act-eyes 2.4s ease-in-out infinite;
   }
 }

@@ -153,6 +153,8 @@ html[data-sleep] svg[data-bot]:not(:is([data-live="working"], [data-live="waitin
   display: inline;
   fill: var(--brand);
 }
+/* A person's tile is light in every theme, where the night's brand colour is too pale: its Zz keeps the dark ink. */
+html[data-sleep] svg[data-bot][data-s]:not(:is([data-live="working"], [data-live="waiting"]) svg) [data-zz] { fill: #1f2433; }
 
 @keyframes sleep-twinkle {
   0%, 100% { opacity: 0.35; }

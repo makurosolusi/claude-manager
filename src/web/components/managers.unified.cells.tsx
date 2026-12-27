@@ -36,7 +36,7 @@ export function ManagerCell({ r, teams, size = "md" }: { r: UnifiedRow; teams: r
 
 /** A manager's 44px face with its activity badge, for page headers. */
 export const HeaderFace = ({ role, act }: { role: string; act: Act }) => (
-  <ActFace act={act} size={44}><AgentAvatar role={role} icon={botIcon(role)} manager size={44} decorative className="rounded-full" /></ActFace>
+  <ActFace act={act} size={44}><AgentAvatar role={role} icon={botIcon(role)} manager size={44} decorative /></ActFace>
 );
 
 /** Division chip in the division's colour and icon ("Default" for the built-in manager); "—" for a custom main agent. */

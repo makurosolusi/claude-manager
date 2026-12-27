@@ -146,7 +146,7 @@ export function AgentCard({ row, write, ops, market, compare, divisions, selecte
     <article aria-label={persona.nickname} data-off={off ? "" : undefined} data-selected={selected ? "" : undefined} data-live={live?.presence}
       className={cn("group relative flex min-w-0 flex-col gap-3 rounded-xl bg-card p-4 transition-colors hover:bg-surface-hover/40 focus-within:ring-2 focus-within:ring-ring/60", selected && "bg-accent ring-2 ring-ring/30")}>
       <header className="relative flex items-start gap-3">
-        <span className={cn("relative flex shrink-0 rounded-full bg-muted p-1", off && "opacity-70 grayscale")}>
+        <span className={cn("relative flex shrink-0 rounded-[26%] bg-muted p-1", off && "opacity-70 grayscale")}>
           <ActFace act={act} size={64}>
             <span className="max-sm:hidden"><AgentAvatar role={row.name} icon={row.icon} size={72} decorative /></span>
             <span className="sm:hidden"><AgentAvatar role={row.name} icon={row.icon} size={56} decorative /></span>

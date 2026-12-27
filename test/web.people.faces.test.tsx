@@ -2,8 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BOT_IDS, BotFace, type FaceState, FaceStateContext } from "../src/web/bots/index.ts";
+import { BOT_IDS, BotFace, FACE_RADIUS, type FaceState, FaceStateContext } from "../src/web/bots/index.ts";
+import { ActFace } from "../src/web/components/act.mark.tsx";
 import { AgentAvatar } from "../src/web/components/agent.avatar.tsx";
+import { STACK_FACE } from "../src/web/components/face.stack.tsx";
+import type { Act } from "../src/web/lib/act.ts";
 
 const PEOPLE = [...BOT_IDS.slice(0, 13), "default"];
 const css = readFileSync(join(import.meta.dir, "..", "src", "web", "bots", "bots.css"), "utf8");
@@ -88,6 +91,100 @@ describe("a person by state", () => {
       expect([move, Boolean(name) && css.includes(`@keyframes ${name} {`)]).toEqual([move, true]);
     }
     expect(css.replace(/@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}/g, "")).not.toContain("animation");
+  });
+});
+
+const web = (file: string) => readFileSync(join(import.meta.dir, "..", "src", "web", file), "utf8");
+const worn = (act: Act | undefined, size: number) => renderToStaticMarkup(<ActFace act={act} size={size}><AgentAvatar role="coder" size={size} decorative /></ActFace>);
+const badge = (html: string) => /data-person="([\w-]+)"/.exec(html)?.[1];
+const KNOWN = ["read", "write", "run", "look", "web", "plan", "send", "brain", "speak", "hear", "save"] as const;
+
+describe("a person inside ActFace", () => {
+  test.each(KNOWN)("%s: 40 px and up the tool and emblem move beside the activity's disc; 24 to 39 px that disc replaces the sign", (act) => {
+    for (const size of [40, 72]) {
+      const out = worn(act, size);
+      for (const part of ['data-s="working"', LAPTOP, EMBLEM, 'data-live="working"']) expect(out).toContain(part);
+      expect(badge(out)).toBe("now");
+    }
+    for (const size of [24, 39]) {
+      const out = worn(act, size);
+      expect(out).toContain('data-s="working"');
+      for (const part of [SIGN, RING, DISC]) expect(out).not.toContain(part);
+      expect(badge(out)).toBe("now");
+    }
+  });
+
+  test.each(["think", "tool"] as const)("%s: the person's own tool or sign moves, no extra disc", (act) => {
+    for (const size of [24, 39, 40, 72]) expect(badge(worn(act, size))).toBe("hidden");
+    expect(worn(act, 72)).toContain(EMBLEM);
+    for (const part of [SIGN, RING, 'data-s="working"']) expect(worn(act, 32)).toContain(part);
+  });
+
+  test("under 24 px: the activity badge every face wears, and nothing of the person's own", () => {
+    for (const act of [...KNOWN, "think", "tool", "you", "done", "failed", "helpers", "paused", "asleep"] as const) {
+      const out = worn(act, 22);
+      expect(badge(out)).toBeUndefined();
+      expect(out).toContain("--badge:13px;--out:-3px");
+      for (const part of [SIGN, NEWS, DISC]) expect(out).not.toContain(part);
+    }
+  });
+
+  test.each([32, 72])("waiting for him, done, failed at %i px: the person's own disc; helpers, paused, asleep: their picture in the same corner", (size) => {
+    for (const [act, mark] of [["you", QUESTION], ["done", CHECK], ["failed", BANG]] as const) {
+      expect(worn(act, size)).toContain(mark);
+      expect(badge(worn(act, size))).toBe("hidden");
+    }
+    for (const act of ["helpers", "paused", "asleep"] as const) {
+      const out = worn(act, size);
+      for (const part of [SIGN, EMBLEM, NEWS]) expect(out).not.toContain(part);
+      expect(badge(out)).toBe(size < 40 ? "rest" : "rest-top");
+      expect(out).toContain('data-s="idle"');
+    }
+    expect(web("act.css")).toContain('.act-face:is([data-act="paused"], [data-act="asleep"]) > :not(.act-badge) { opacity: 0.55; }');
+  });
+
+  test("no act, or no ActFace: still", () => {
+    for (const out of [worn(undefined, 32), avatar("coder", 32)]) {
+      expect(out).toContain('data-s="idle"');
+      expect(out).not.toContain("act-badge");
+    }
+  });
+
+  test("the page's styles hide, place and colour the badge on a person only, and leave its eyes to the kit", () => {
+    const act = web("act.css");
+    const rules = [...act.matchAll(/^(.*\[data-person.*) \{/gm)].map((m) => m[1]!);
+    expect(rules.length).toBeGreaterThan(4);
+    for (const rule of rules) expect(rule).toStartWith(".act-face:has(svg[data-s]) > .act-badge[data-person");
+    expect(act).toContain('[data-person="hidden"] { display: none; }');
+    expect(act).toContain('[data-person="now"] { border-color: #2f7bff; }');
+    for (const [, rule] of act.matchAll(/^(.*\[data-eyes\]) \{/gm)) expect(rule).toEndWith(" svg:not([data-s]) [data-eyes]");
+  });
+
+  test("reduced motion: a still blue outline on a working face", () => {
+    const reduced = /@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/.exec(css)![1]!;
+    expect(reduced.trim()).toBe('svg[data-s="working"] { outline: 2px solid #2f7bff; }');
+  });
+
+  test("at night a person closes its eyes and shows Zz; working and waiting ones are marked to stay awake", () => {
+    const night = web("sleep.theme.css");
+    const asleep = 'html[data-sleep] svg[data-bot]:not(:is([data-live="working"], [data-live="waiting"]) svg)';
+    expect(night).toMatch(new RegExp(`${RegExp.escape(`${asleep} [data-eyes] {`)}[^}]*scaleY\\(0\\.12\\)`));
+    expect(night).toMatch(new RegExp(`${RegExp.escape(`${asleep} [data-zz] {`)}\\s*display: inline`));
+    for (const size of [32, 72]) {
+      for (const act of ["asleep", "paused", "done", "failed", undefined] as const) {
+        const out = worn(act, size);
+        expect(out).not.toContain("data-live");
+        for (const part of ['<svg', 'data-bot="coder"', 'data-eyes=""', 'data-zz="" display="none"']) expect(out).toContain(part);
+      }
+      for (const act of ["think", "hear", "save"] as const) expect(worn(act, size)).toContain('data-live="working"');
+      for (const act of ["you", "helpers"] as const) expect(worn(act, size)).toContain('data-live="waiting"');
+    }
+  });
+
+  test("a face, its stack and its frame share one soft corner", () => {
+    expect(worn("run", 32)).toMatch(/class="act-face[^"]*rounded-\[26%\]/);
+    expect(STACK_FACE).toContain(`rounded-[${FACE_RADIUS}]`);
+    for (const file of ["agent.card", "division.member", "division.assign.picker"]) expect(web(`components/${file}.tsx`)).not.toMatch(/rounded-full bg-muted p-/);
   });
 });
 

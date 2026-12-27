@@ -58,7 +58,7 @@ export function WorkingList({ tree, onNavigate }: { tree: readonly MenuProject[]
                   <ul aria-label={SAY().workingFor(m.call)} className="flex flex-col gap-1 pr-3 pb-1 pl-10">
                     {m.workers.map((w) => (
                       <li key={w.id} className="flex min-w-0 items-center gap-2 text-xs">
-                        <AgentAvatar role={w.role} icon={botIcon(w.role)} size={16} decorative className="rounded-full" />
+                        <AgentAvatar role={w.role} icon={botIcon(w.role)} size={16} decorative />
                         <span className="shrink-0 font-medium">{botName(w.role)}</span>
                         <span className="min-w-0 flex-1 truncate text-muted-foreground" title={w.title}>{w.title}</span>
                         <span className="shrink-0 text-muted-foreground tabular-nums">{w.elapsed}</span>
@@ -89,7 +89,7 @@ export function CentralItem({ central, minimized, onNavigate }: { central: Manag
   return (
     <div className="flex items-stretch border-b py-1">
       <a href={centralHref(central?.id)} onClick={onNavigate} className={`${row} min-w-0 flex-1`}>
-        <AgentAvatar role="manager" manager size={20} decorative className="rounded-full" /><span className="font-medium">{CENTRAL_NAME}</span>
+        <AgentAvatar role="manager" manager size={20} decorative /><span className="font-medium">{CENTRAL_NAME}</span>
       </a>
       {minimized && (
         <button type="button" title={SAY().again} onClick={() => { setCompanionMinimized(false); onNavigate?.(); }} className={`${row} text-xs text-muted-foreground`}>

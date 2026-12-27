@@ -52,7 +52,7 @@ function Roster({ roster, busy, lead }: { roster: readonly string[]; busy: Recor
           return (
             <li key={r} className={cn("relative flex min-w-0 items-center gap-2 rounded-lg p-2", n ? "bg-tone-info-bg" : "bg-foreground/[0.04] opacity-70")}>
               <ActFace act={n ? "think" : undefined} size={36}>
-                <AgentAvatar role={r} size={36} decorative className="rounded-full" />
+                <AgentAvatar role={r} size={36} decorative />
               </ActFace>
               <span className="flex min-w-0 flex-col leading-tight">
                 <Truncate className="text-sm font-medium">{botName(r)}</Truncate>

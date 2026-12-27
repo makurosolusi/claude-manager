@@ -52,7 +52,7 @@ export function DivisionAssignPicker({ pool, selected, hidden, count, limits, la
             <li key={p.name}>
               <label className={cn("flex min-h-11 items-center gap-3 px-3 py-1.5", full && !on ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-surface-hover")}>
                 <input type="checkbox" className="size-4 shrink-0" checked={on} disabled={full && !on} onChange={() => onToggle(p.name)} />
-                <span className="shrink-0 rounded-full bg-muted p-0.5"><AgentAvatar role={p.name} size={24} decorative /></span>
+                <span className="shrink-0 rounded-[26%] bg-muted p-0.5"><AgentAvatar role={p.name} size={24} decorative /></span>
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="flex flex-wrap items-center gap-1.5 text-sm">
                     {p.name}
