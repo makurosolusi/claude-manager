@@ -96,9 +96,9 @@ function dayOf(at: Date, tz: string): { date: string; weekday: string; time: str
 const saysName = (sentence: string, name: string): boolean =>
   new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(sentence);
 
-/** A project the model returns counts only when the sentence holds a word (3 or more characters) of its name. */
+/** A project the model returns counts only when the sentence says its name, or a word (3 or more characters) of it. */
 const holdsNameWord = (sentence: string, name: string): boolean =>
-  name.split(/[^\p{L}\p{N}]+/u).some((w) => w.length >= 3 && saysName(sentence, w));
+  saysName(sentence, name) || name.split(/[^\p{L}\p{N}]+/u).some((w) => w.length >= 3 && saysName(sentence, w));
 
 /** The project names the model is told: a private project's only when the owner's sentence names it. */
 function namesFor(sentence: string, folders: readonly string[], config: Config): string[] {
@@ -168,9 +168,8 @@ function readingOf(value: unknown, c: Ctx): { reading: AskReading; unknownProjec
   const named = meant ? c.folders.filter((f) => folderName(f).toLowerCase() === meant) : [];
   const project = named.find((f) => !isCentralFolder(f));
   const unknown = !!meant && !named.length;
-  // A name the sentence never holds, or Central's own folder, is dropped: the job then needs no project.
-  const dropped = !!said && !project && !unknown;
-  const needs = [...(Array.isArray(v.needs) ? v.needs : []).filter((n) => !(dropped && n === "project")), ...(project || unknown ? ["project"] : [])] as JobInput["needs"];
+  // The model's own "project" need never counts: only a project found here, or a named one that is not known.
+  const needs = [...(Array.isArray(v.needs) ? v.needs : []).filter((n) => n !== "project"), ...(project || unknown ? ["project"] : [])] as JobInput["needs"];
   const deliver = ASK_DELIVERIES.includes(v.deliver as AskDeliver) ? (v.deliver as AskDeliver) : c.paired ? "telegram" : "app";
   const job = buildJob(
     { type: "ask", agent: "", project: "", brief: c.sentence, title: str(v.title, SENTENCE_MAX), deliver, needs, schedule: { ...schedule, tz: c.tz } },

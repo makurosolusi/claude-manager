@@ -18,7 +18,7 @@ const NOW = new Date("2026-12-27T07:00:00Z");
 const SENTENCE = "setiap pagi cari berita tentang ai terbaru lalu kirimkan ke telegram";
 const probe: ReadyProbe = { claude: async () => true, telegram: () => true, folder: (p) => !p.includes("xyz") && !!p };
 
-const read = (sentence: string, project: string, folders: string[], needs = ["web", "project"]) => {
+const read = (sentence: string, project: string | null | undefined,folders: string[], needs = ["web", "project"]) => {
   const answer = { kind: "job", title: "Berita AI terbaru", schedule: { at: "07:00" }, deliver: "telegram", needs, project };
   let stdin = "";
   const run: OneshotRun = async (_argv, o) => {
@@ -74,6 +74,38 @@ describe("reading a sentence", () => {
     const out = await read("tiap pagi minta central cari berita", "Central", [centralDir()]);
     expect(out.reading).toMatchObject({ project: "", needs: ["web"] });
     expect(out.checks.map((c) => c.need)).toEqual([...NO_PROJECT]);
+  });
+
+  test("a short project name the sentence says is kept", async () => {
+    for (const [sentence, name] of [["cek proyek ui tiap pagi", "ui"], ["cek my-ui tiap pagi", "my-ui"]] as const) {
+      const out = await read(sentence, name, [`/tmp/work/${name}`]);
+      expect(out.reading.project).toBe(`/tmp/work/${name}`);
+      expect(out.checks).toContainEqual({ need: "project", ok: true, name });
+    }
+  });
+
+  test("a short project name the sentence never says is dropped, inside another word too", async () => {
+    for (const sentence of ["cari berita setiap pagi", "cari berita buih setiap pagi"]) {
+      const out = await read(sentence, "ui", ["/tmp/work/ui"]);
+      expect(out.reading).toMatchObject({ project: "", needs: ["web"] });
+      expect(out.checks.map((c) => c.need)).toEqual([...NO_PROJECT]);
+    }
+  });
+
+  test("a project need with no project name is dropped: no missing-project check", async () => {
+    for (const none of [undefined, null, ""]) {
+      const out = await read(SENTENCE, none, ["/tmp/work/shop"]);
+      expect(out.reading).toMatchObject({ project: "", needs: ["web"] });
+      expect(out.checks.map((c) => c.need)).toEqual([...NO_PROJECT]);
+    }
+    expect((await read(SENTENCE, "", ["/tmp/work/shop"], ["project"])).reading.needs).toEqual([]);
+  });
+
+  test("a named, known project is needed once, also when the model did not say so", async () => {
+    for (const needs of [["web", "project", "project"], ["web"]]) {
+      const out = await read("tiap pagi cek build di shop", "shop", ["/tmp/work/shop"], needs);
+      expect(out.reading.needs).toEqual(["web", "project"]);
+    }
   });
 });
 
