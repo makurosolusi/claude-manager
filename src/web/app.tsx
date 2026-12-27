@@ -77,6 +77,22 @@ export function tallClasses(path: string, params: URLSearchParams) {
   };
 }
 
+/**
+ * The foot of a page: the cost note on cost pages, and the address it was opened on. A wide window has the status bar right
+ * below, whose system popover carries the address, so there the footer holds the cost note alone, or is not there at all.
+ */
+export function PageFooter({ wide, cost, className }: { wide: boolean; cost: boolean; className?: string }) {
+  if (wide && !cost) return null;
+  return (
+    <footer className={cn(!wide && "border-t", className)}>
+      <div className="mx-auto flex w-full max-w-[1280px] flex-wrap justify-between gap-x-6 gap-y-1 px-4 py-4 text-xs text-fg-subtle sm:px-6">
+        {cost ? <span>{costNote()}</span> : <span />}
+        {!wide && <span>{bindNote(location.hostname, location.port)}</span>}
+      </div>
+    </footer>
+  );
+}
+
 /** Dashboard shell: sidebar (drawer on phones), sticky top bar (breadcrumb, presence, range, status), page switch, footer (the cost note only on cost pages). The page scrolls on the window. */
 export function App() {
   useTabStatus();
@@ -146,12 +162,7 @@ export function App() {
           {!full && <SectionTabs path={path} range={range} tick={navTick(shownMeta)} />}
           {!full && page}
         </main>
-        {!full && !fill && <footer className={cn("mt-auto border-t", tall.footer)}>
-          <div className="mx-auto flex w-full max-w-[1280px] flex-wrap justify-between gap-x-6 gap-y-1 px-4 py-4 text-xs text-fg-subtle sm:px-6">
-            {showsCost(path, params) ? <span>{costNote()}</span> : <span />}
-            <span>{bindNote(location.hostname, location.port)}</span>
-          </div>
-        </footer>}
+        {!full && !fill && <PageFooter wide={wide} cost={showsCost(path, params)} className={cn("mt-auto", tall.footer)} />}
       </div>
       <CommandPalette state={palette} dispatch={dispatchPalette} />
       <AgentFileHost />

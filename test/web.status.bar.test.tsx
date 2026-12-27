@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { statusBarPx } from "../src/web/components/companion.layer.tsx";
@@ -10,6 +10,9 @@ import { CHATS_PANEL_ID } from "../src/web/lib/workspace.chats.panel.ts";
 const bar = (path: string) => renderToStaticMarkup(createElement(StatusBar, { path, meta: undefined }));
 const realMatchMedia = globalThis.matchMedia;
 afterEach(() => { globalThis.matchMedia = realMatchMedia; });
+const realLocation = globalThis.location;
+beforeAll(() => { globalThis.location = { hostname: "127.0.0.1", port: "5812" } as Location; });
+afterAll(() => { globalThis.location = realLocation; });
 
 describe("status bar", () => {
   test("a named landmark with the connection, What's new and the system status", () => {
@@ -18,6 +21,9 @@ describe("status bar", () => {
     expect(html).toContain("#/whatsnew");
     expect(html).toContain('role="status"'); // the connection is still being read
     expect(html).not.toContain("data-chats-toggle");
+  });
+  test("the system status popover says the address once", () => {
+    expect(bar("/settings").split("Local only · 127.0.0.1:5812").length).toBe(2);
   });
   test("the chat history toggle only on the Workspace, closed until asked", () => {
     const html = bar("/workspace");
