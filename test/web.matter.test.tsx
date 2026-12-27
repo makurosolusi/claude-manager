@@ -129,6 +129,16 @@ describe("the press", () => {
     expect(strip()).toContain('aria-label="Discussing again Both are built and tested."');
   });
 
+  test("a talk has one name in the strip and on the sent line: its first words, whole, cut by CSS", async () => {
+    const first = `${"a long first question about the build ".repeat(3)}END`;
+    const talk: Matter = { task: null, name: null, state: null, left: 0, pieces: [{ ...matter.pieces[2]! }, { ...matter.pieces[0]!, text: first }, matter.pieces[3]!] };
+    await ready(talk);
+    expect(strip()).toContain(`aria-label="Discussing again ${first}"`);
+    const sent = await send("make it smaller");
+    const line = renderToStaticMarkup(<SentMatter reply={splitReply(sent).reply!} />);
+    expect(line).toContain(`truncate">Discussing again: ${first}</span>`);
+  });
+
   test("a piece has its buttons beside who said it, and the list leaves room for the box on a phone", () => {
     const long = { ...matter.pieces[0]!, text: "word ".repeat(60) };
     globalThis.location = { hash: "#/workspace?chat=c1" } as Location;
@@ -358,12 +368,12 @@ describe("the sent bubble", () => {
     const message = await sent();
     const html = renderToStaticMarkup(<SentText text={message}>{(t) => <b>{t}</b>}</SentText>);
     expect(html).toContain("<b>make it smaller</b>");
-    expect(html).toContain("Discussing again Please add a button");
+    expect(html).toContain("Discussing again: Please add a button");
     expect(html).toContain("· 4 messages");
-    expect(html).not.toContain("Keep the words I typed.");
+    expect(html).not.toContain("Also on My requests."); // closed: only the name, from the first piece
     const topic = { id: 7, name: "Discuss again", hue: 0 as const, steps: [], runs: [] };
     await drawn(<SentMatter reply={splitReply(message).reply!} topic={topic} />, async (box) => {
-      press(box, "Discussing again Discuss again· 4 messages");
+      press(box, "Discussing again: Discuss again· 4 messages");
       await Bun.sleep(30);
       expect(markupOf(box)).toContain("Also on My requests.");
       expect(markupOf(box)).not.toContain("Take out");
