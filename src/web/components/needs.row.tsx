@@ -4,6 +4,7 @@ import { Check, Undo2 } from "lucide-react";
 import type { NeedItem } from "../../needs/needs.types.ts";
 import { PUT_OFF } from "../../needs/needs.build.ts";
 import { PressButton, RequestDetails } from "@/components/approval.actions.tsx";
+import { HostDownNotice } from "@/components/host.down.notice.tsx";
 import { CardActions, TAP, TAP_SPACE, type CardMenuItem } from "@/components/card.actions.tsx";
 import { QuestionForm } from "@/components/approval.question.tsx";
 import { useAnswer } from "@/components/approval.parts.tsx";
@@ -159,8 +160,9 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
   const named = link && link.label !== t.open ? link : undefined;
   const namedMain = named && !row.buttons.length && !row.ask;
   const own = !readOnly && field && (field.open || writing) && <OwnAnswer id={field.id} title={said.title} busy={busy} focus={writing} onSend={(answer) => actions.act(item, { kind: "answer", id: field.id, answer })} />;
-  const detail = row.what || row.details !== undefined || (tasks && tasks.length > 1) ? undefined : said.detail;
-  const asking = useNeedAsk({ item, title, detail: row.what ?? said.detail, chats, open, readOnly, onLeave });
+  const failure = item.tool && actions.failed?.get(item.tool.id);
+  const detail = row.what || row.lines || row.details !== undefined || (tasks && tasks.length > 1) ? undefined : said.detail;
+  const asking = useNeedAsk({ item, title, detail: row.what ?? row.lines?.join("\n") ?? said.detail, chats, open, readOnly, onLeave });
   const long = !!fold && (title.length > FOLD_TITLE || (detail?.length ?? 0) > FOLD_DETAIL);
   const cut = long && !whole && "line-clamp-3";
   const close = row.buttons.find((b) => b.act.kind === "close" || b.act.kind === "did");
@@ -182,7 +184,9 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
     ...buttons.map((b) => b.twice ? (
       <PressButton key={b.label} label={b.label} twice size="xs" variant="outline" className={WRAP} disabled={busy} onPress={() => actions.act(item, b.act, requests)} />
     ) : (
-      <Button key={b.label} type="button" size="xs" variant={b.best || b.main ? "default" : "outline"} className={cn(WRAP, b.act.kind === "resume" && "max-sm:min-h-11 pointer-coarse:min-h-11")}disabled={busy} onClick={() => actions.act(item, b.act, requests)}>
+      <Button key={b.label} type="button" size="xs" variant={b.best || b.main ? "default" : "outline"} className={cn(WRAP, b.act.kind === "resume" && "max-sm:min-h-11 pointer-coarse:min-h-11")}disabled={busy}
+        // A card answered leaves and the next moves up: the second click of a double click must not answer that one.
+        onClick={(e) => { if (!(b.act.kind === "share" && e.detail > 1)) actions.act(item, b.act, requests); }}>
         {(b.act.kind === "accept" || b.act.kind === "did") && <Check aria-hidden />}{b.label}{b.best && <span className="font-normal opacity-80">{t.recommended}</span>}
       </Button>
     )),
@@ -208,6 +212,9 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
           </p>
         </div>
         {row.what && <pre className="max-h-40 overflow-auto rounded-md bg-muted/50 px-2 py-1.5 font-mono text-xs [overflow-wrap:anywhere] whitespace-pre-wrap">{row.what}</pre>}
+        {row.lines?.map((text, n) => <p key={n} className={cn("text-xs [overflow-wrap:anywhere] text-muted-foreground", FIRST_COLUMN)}>{text}</p>)}
+        {failure?.hostDown && <HostDownNotice said={failure.text} onStarted={() => actions.act(item, { kind: "share", ...failure.act }, requests)} />}
+        {failure && !failure.hostDown && <p role="alert" className="text-xs font-medium text-tone-danger-fg [overflow-wrap:anywhere]">{failure.text}</p>}
         {row.details !== undefined && <RequestDetails warning={row.warning} details={row.details} shown={row.shown} />}
         {detail && <p className={cn("text-xs [overflow-wrap:anywhere] text-muted-foreground", FIRST_COLUMN, cut)}>{detail}</p>}
         {long && <button type="button" aria-expanded={whole} onClick={() => setWhole((w) => !w)} className="self-start rounded-sm text-xs text-primary hover:underline focus-ring max-sm:min-h-11 max-sm:min-w-11">{whole ? t.less : t.all}</button>}

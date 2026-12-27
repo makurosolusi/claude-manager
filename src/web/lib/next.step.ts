@@ -39,7 +39,7 @@ const SAY = words(
   {
     head: {
       question: "Waits for your answer:", approval: "Waits for your permission:", finished: "Finished, for you to look at:",
-      browser: "Needs you:", crash: "Needs you:", budget: "Needs you:", friend: "Needs you:", job: "Needs you:",
+      browser: "Needs you:", crash: "Needs you:", budget: "Needs you:", friend: "Needs you:", tool: "Needs you:", job: "Needs you:",
     },
     open: "Open", notDone: "Not finished yet:", goOn: "Go on", unchecked: "Finished, not checked yet:", check: "Check it", next: "Next:",
     goOnText: (ids: string) => `Go on with what is not finished yet: ${ids}.`, checkText: (ids: string) => `Check the work that is finished: ${ids}.`,
@@ -48,7 +48,7 @@ const SAY = words(
   {
     head: {
       question: "Menunggu jawaban Anda:", approval: "Menunggu izin Anda:", finished: "Selesai, untuk Anda lihat:",
-      browser: "Menunggu Anda:", crash: "Menunggu Anda:", budget: "Menunggu Anda:", friend: "Menunggu Anda:", job: "Menunggu Anda:",
+      browser: "Menunggu Anda:", crash: "Menunggu Anda:", budget: "Menunggu Anda:", friend: "Menunggu Anda:", tool: "Menunggu Anda:", job: "Menunggu Anda:",
     },
     open: "Buka", notDone: "Belum selesai:", goOn: "Lanjutkan", unchecked: "Selesai, belum dicek:", check: "Cek", next: "Berikutnya:",
     goOnText: (ids) => `Lanjutkan yang belum selesai: ${ids}.`, checkText: (ids) => `Cek pekerjaan yang sudah selesai: ${ids}.`,

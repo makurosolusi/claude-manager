@@ -1,7 +1,8 @@
 // The "Needs you" list and the stored questions to the owner: shapes and host verbs (docs/plans/improve-backbone.md §2-4). No node imports.
 import type { Task } from "../tasks/tasks.types.ts";
+import type { ToolAsk } from "../toolbox/toolbox.asks.ts";
 
-export type NeedKind = "approval" | "question" | "browser" | "crash" | "budget" | "friend" | "job" | "finished";
+export type NeedKind = "approval" | "question" | "browser" | "crash" | "budget" | "friend" | "tool" | "job" | "finished";
 
 /**
  * What a text of the host is about, as plain data: names, counts, times, a title. Never a secret or a sentence of the host. Pages and
@@ -35,6 +36,8 @@ export interface NeedItem {
   /** A task parked on him: its status. Absent otherwise, and from a host older than the page. */
   status?: Task["status"];
   canSnooze: boolean;
+  /** Kind `tool`: the version and content he is asked about, and what the card says of it. */
+  tool?: Pick<ToolAsk, "id" | "version" | "sha256" | "reach" | "purpose">;
   /** What he asked about it, oldest first, the last few. Absent when nothing, and from a host older than the page. */
   asks?: NeedAsk[];
 }

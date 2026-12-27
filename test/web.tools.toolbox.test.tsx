@@ -52,7 +52,7 @@ describe("a tool the agents made", () => {
       "Test failed", "Worked", "Refused. The app&#x27;s own note: &quot;not allowed here&quot;", "Code of version 2", "console.log(1)", "Cut off here", "only in the project where it was made"]) expect(html).toContain(part);
     expect(html).not.toContain("<details open");
     expect(html).toMatch(/<pre tabindex="0"[^>]*overflow-auto/i);
-    for (const word of [/manifest/i, /\bsha/i, /\bevent\b/i]) expect(html.replace(/<[^>]+>/g, " ")).not.toMatch(word);
+    for (const word of [/manifest/i, /\bsha(256)?\b/i, /\bevent\b/i]) expect(html.replace(/<[^>]+>/g, " ")).not.toMatch(word);
   });
 
   test("a changed tool says it will not run; privacy hides projects; a failed load can be retried", () => {

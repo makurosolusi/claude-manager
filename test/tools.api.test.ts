@@ -154,6 +154,23 @@ describe("POST /api/tools/toolbox/act", () => {
     expect(none.calls[0]!.args).not.toHaveProperty("key");
   });
 
+  test("a yes or a no passes the version and content shown; taking it back needs neither", async () => {
+    const shown = { id: "say-it", version: 2, sha256: "a".repeat(64) };
+    for (const act of [{ action: "approve", ...shown }, { action: "refuse", ...shown }, { action: "withdraw", id: "say-it" }] as const) {
+      const r = await post(act);
+      expect(r).toMatchObject({ status: 200, body: { ok: true } });
+      expect(r.calls).toEqual([{ verb: "tools.owner", args: { ...act, by: "dashboard", key: KEY } }]);
+    }
+    for (const action of ["approve", "refuse"]) {
+      for (const bad of [{ id: "say-it" }, { ...shown, version: 0 }, { ...shown, version: "2" }, { ...shown, version: 1.5 }, { ...shown, sha256: undefined }, { ...shown, sha256: "abc" }]) {
+        const r = await post({ action, ...bad });
+        expect(r.status).toBe(400);
+        expect(r.calls).toEqual([]);
+      }
+      expect((await post({ action, ...shown }, { agent: true })).status).toBe(403);
+    }
+  });
+
   test("an agent, a missing token and a read-only dashboard are refused before the host hears of it", async () => {
     for (const o of [{ agent: true }, { over: { headers: { "x-cm-token": "" } } }, { over: { session: RO } }]) {
       const r = await post(archive, o);

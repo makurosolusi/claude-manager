@@ -4,6 +4,7 @@ import type { Config } from "../config/config.store.ts";
 import { projectLabel } from "../host/session.name.ts";
 import { isPrivate, privateList } from "../projects/projects.private.ts";
 import { privatePath } from "../server/privacy.state.ts";
+import { shareAsk } from "../toolbox/rules.share.ts";
 import { isReviewed, isSentBack, liveVersion, sameActor, versionState } from "../toolbox/rules.state.ts";
 import { readHistory } from "../toolbox/store.history.ts";
 import { listTools, listVersions, refuseLink, toolboxDir } from "../toolbox/store.paths.ts";
@@ -14,7 +15,7 @@ import { historyProblem } from "../toolbox/toolbox.history.state.ts";
 import { toolProject } from "../toolbox/toolbox.host.checks.ts";
 import { readRuns, runsLog, type RunLine } from "../toolbox/toolbox.runs.ts";
 import { type DiskVersion, readDiskVersion, warnOnce } from "./tools.toolbox.files.ts";
-import { type Reach, TOOL_GROUPS, toolKey, type ToolboxDetail, type ToolboxProblem, type ToolboxReview, type ToolboxRun, type ToolboxVersion, type ToolRow } from "./tools.types.ts";
+import { type Reach, TOOL_GROUPS, toolKey, type ToolboxDetail, type ToolboxProblem, type ToolboxFacts, type ToolboxReview, type ToolboxRun, type ToolboxVersion, type ToolRow } from "./tools.types.ts";
 
 // The tools the agents made, as the audit page shows them. Every read here leaves the store as it is.
 
@@ -129,6 +130,17 @@ const reachWords = (r: ToolboxReach): Reach[] => [
   ...(r.network ? ["sends" as const] : []),
 ];
 
+/** What he is asked about, or said no to. The words are those of that very version, and a version that would not run is not offered. */
+function shareOf(tool: Tool): ToolboxFacts["share"] {
+  const ask = shareAsk(tool.events, CAN_CONFINE);
+  if (!ask) return undefined;
+  const disk = readDiskVersion(tool.id, ask.version);
+  const manifest = !problemOf(tool, ask.version, disk) && parsed<ManifestInput>(disk, "tool.json", checkManifest);
+  if (!manifest) return undefined;
+  const purpose = { en: mask(manifest.purpose.en), id: mask(manifest.purpose.id) };
+  return { version: ask.version, sha256: ask.sha256, may: ask.reach, purpose, answered: ask.answered };
+}
+
 function toolRow(id: string, project: (id: string) => string, seen: ReadonlySet<string> | null): ToolRow {
   const tool = openTool(id);
   const version = tool.versions.at(-1) ?? null;
@@ -139,6 +151,8 @@ function toolRow(id: string, project: (id: string) => string, seen: ReadonlySet<
   const manifest = parsed<ManifestInput>(disk, "tool.json", checkManifest);
   if (!manifest) problem ??= "unreadable";
   const reach = problem || !manifest ? null : manifest.reach;
+  const state = problem || version === null ? null : versionState(tool.events, version, CAN_CONFINE);
+  const share = problem || state === "archived" ? undefined : shareOf(tool);
   return {
     name: id,
     origin: "toolbox",
@@ -149,13 +163,14 @@ function toolRow(id: string, project: (id: string) => string, seen: ReadonlySet<
     ...(manifest ? { inputs: manifest.args.map((a) => mask(a.name)) } : {}),
     isNew: seen !== null && !seen.has(toolKey({ name: id, origin: "toolbox" })),
     toolbox: {
-      state: problem || version === null ? null : versionState(tool.events, version, CAN_CONFINE),
+      state,
       version,
       live: problem ? null : live,
       madeBy: (version !== null && created(tool, version)?.by.agentType) || "",
       bornIn: project(tool.events.find((e) => e.event === "created")?.project ?? ""),
       may: reach && { project: reach.project, hosts: reach.hosts, secrets: reach.secrets },
       ...(problem ? { problem } : {}),
+      ...(share ? { share } : {}),
     },
   };
 }

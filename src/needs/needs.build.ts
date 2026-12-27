@@ -5,6 +5,7 @@ import type { PolicyRequest } from "../policy/policy.types.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import type { FinishAsk } from "../tasks/tasks.finish.ts";
 import type { TaskStatus } from "../tasks/tasks.types.ts";
+import type { ToolAsk } from "../toolbox/toolbox.asks.ts";
 import { questionsOf, summarizeInput } from "../web/lib/approval.summary.ts";
 import { crashWords } from "../web/lib/host.words.ts";
 import type { NeedAsk, NeedItem, NeedKind,NeedsView, OwnerQuestion, SayFacts } from "./needs.types.ts";
@@ -37,11 +38,12 @@ export const PUT_OFF: Record<NeedKind, { later: boolean; dismiss: boolean }> = {
   crash: { later: false, dismiss: true },
   budget: { later: true, dismiss: false },
   friend: { later: true, dismiss: false },
+  tool: { later: true, dismiss: false },
   job: { later: false, dismiss: true },
   finished: { later: true, dismiss: true },
 };
 
-const ORDER: readonly NeedKind[] = ["approval", "browser", "question", "crash", "budget", "friend", "job", "finished"];
+const ORDER: readonly NeedKind[] = ["approval", "browser", "question", "crash", "budget", "friend", "tool", "job", "finished"];
 /** Kinds that are something gone wrong. */
 const DANGER: ReadonlySet<NeedKind> = new Set<NeedKind>(["crash", "job"]);
 
@@ -60,6 +62,8 @@ export interface NeedsSources {
   chats: readonly { id: string; view: WorkView; resumes: boolean }[];
   /** `name` null: a linked device without one. */
   friends: readonly { id: string; name: string | null; at: number }[];
+  /** Versions of agent-made tools that wait for his yes to reach every project. */
+  tools: readonly ToolAsk[];
   /** Jobs whose last run failed. `subject`: what it does, whole; it is masked first and cut then. */
   jobs: readonly { id: string; runId: string; subject: string; timeout: boolean; managerId: string | null; at: number }[];
   finished: readonly FinishAsk[];
@@ -143,6 +147,14 @@ function friendEntry(f: NeedsSources["friends"][number]): Entry {
   return entry("friend", { key: `friend:${f.id}`, at: f.at, managerId: null, taskId: null, title: `${name ?? "A linked device"} asks for work`, ...say("friend-asks", { name }) });
 }
 
+/** The key names the content, so a new version or a changed one is another card. */
+function toolEntry({ id, version, sha256, reach, purpose, at }: ToolAsk): Entry {
+  return entry("tool", {
+    key: `tool:${id}:${version}:${sha256.slice(0, 12)}`, at: epoch(at), managerId: null, taskId: null, title: `Let every project use ${id}?`, ...say("tool-share", { id }),
+    tool: { id, version, sha256, reach: { ...reach, hosts: reach.hosts.map((h) => line(h)) }, purpose: { en: line(purpose.en, TITLE_MAX), id: line(purpose.id, TITLE_MAX) } },
+  });
+}
+
 function jobEntry(j: NeedsSources["jobs"][number]): Entry {
   const [head, code] = j.timeout ? ["Job timed out: ", "job-timeout"] : ["Job failed: ", "job-failed"];
   const title = line(`${head}${j.subject}`, JOB_MAX);
@@ -186,6 +198,7 @@ export function buildNeeds(s: NeedsSources, snoozes: ReadonlyMap<string, number>
     ...s.parked.map(parkedEntry),
     ...s.chats.flatMap(chatEntry),
     ...s.friends.map(friendEntry),
+    ...s.tools.map(toolEntry),
     ...s.jobs.map(jobEntry),
     ...s.finished.map(finishedEntry),
   ];

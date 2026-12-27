@@ -7,7 +7,7 @@ import type { FinishAsk } from "../src/tasks/tasks.finish.ts";
 const NOW = Date.parse("2026-12-23T12:00:00Z");
 const iso = (t: number) => new Date(t).toISOString();
 const NONE = new Map<string, number>();
-const sources = (o: Partial<NeedsSources> = {}): NeedsSources => ({ approvals: [], requests: [], browsers: [], questions: [], parked: [], chats: [], friends: [], jobs: [], finished: [], closed: [], partial: [], ...o });
+const sources = (o: Partial<NeedsSources> = {}): NeedsSources => ({ approvals: [], requests: [], browsers: [], questions: [], parked: [], chats: [], friends: [], tools: [], jobs: [], finished: [], closed: [], partial: [], ...o });
 const approval = (id: string, o: Partial<NeedsSources["approvals"][number]> = {}): NeedsSources["approvals"][number] =>
   ({ id, managerId: "m1", tool: "Bash", kind: "tool", input: { command: "ls" }, createdAt: iso(NOW - 1000), expiresAt: null, ...o });
 const question = (id: number, o: Partial<OwnerQuestion> = {}): OwnerQuestion => ({

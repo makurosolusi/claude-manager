@@ -1,6 +1,7 @@
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { ToolboxArchive } from "@/components/tools.archive.tsx";
 import { NewMark, ReachChips } from "@/components/tools.chips.tsx";
+import { ToolboxSharing } from "@/components/tools.share.tsx";
 import { Block, ExactName, WhoUsed } from "@/components/tools.detail.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Fold } from "@/components/ui/fold.tsx";
@@ -9,6 +10,7 @@ import { botName } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtTime } from "@/lib/format.ts";
+import { reachNet } from "@/lib/tools.share.words.ts";
 import { purposeOf, useLine, whoName, type UseMap } from "@/lib/tools.view.ts";
 import { BOX_SAY, withReason } from "@/lib/tools.toolbox.words.ts";
 import { TOOLS_SAY } from "@/lib/tools.words.ts";
@@ -56,7 +58,7 @@ function MayReach({ row }: { row: ToolboxViewProps["row"] }) {
   return (
     <>
       <p className="text-sm break-words">
-        {[say.project[may.project], may.hosts.length && row.reach?.includes("sends") ? say.hosts(may.hosts.join(", ")) : say.noNetwork,
+        {[say.project[may.project], reachNet({ network: !!row.reach?.includes("sends"), hosts: may.hosts }),
           may.secrets.length ? say.secrets(may.secrets.join(", ")) : ""].filter(Boolean).join(" ")}
       </p>
       <ReachChips reach={row.reach} />
@@ -200,7 +202,7 @@ function Runs({ detail, hideProjects, now }: { detail: ToolboxDetail; hideProjec
   );
 }
 
-/** Everything about one tool the agents made. Archiving and bringing back is all the owner changes here. */
+/** Everything about one tool the agents made. Sharing it, archiving and bringing back are what the owner changes here. */
 export function ToolboxView(p: ToolboxViewProps) {
   const say = BOX_SAY(), tools = TOOLS_SAY();
   const { row, use, detail, now, hideProjects } = p;
@@ -245,6 +247,7 @@ export function ToolboxView(p: ToolboxViewProps) {
         <Block title={say.history}><History detail={detail} hideProjects={hideProjects} now={now} /></Block>
         <Block title={say.runs}><Runs detail={detail} hideProjects={hideProjects} now={now} /></Block>
       </>}
+      <ToolboxSharing id={row.name} facts={row.toolbox} onActed={p.onActed} />
       {/* A tool with a problem does not run anyway, and the app refuses to write to a record it cannot trust. */}
       {!row.toolbox.problem && <ToolboxArchive id={row.name} facts={row.toolbox} onActed={p.onActed} />}
     </div>

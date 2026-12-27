@@ -1,16 +1,12 @@
 import { useState } from "react";
 import { HostDownNotice } from "@/components/host.down.notice.tsx";
 import { Block } from "@/components/tools.detail.tsx";
-import { TOOLS_API } from "@/components/tools.tab.note.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { ToolboxAct, ToolboxAction, ToolboxActReply, ToolboxFacts } from "../../tools/tools.types.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { ApiWriteError, sendJson } from "@/lib/api.write.ts";
+import { ACT_API, HOST_DOWN } from "@/lib/tools.share.act.ts";
 import { BOX_SAY, withReason } from "@/lib/tools.toolbox.words.ts";
-
-const ACT_API = `${TOOLS_API}/toolbox/act`;
-/** The route's answer while the app's background service is stopped. */
-const HOST_DOWN = 503;
 
 type Failure = { action: ToolboxAction; hostDown?: true; text?: string };
 

@@ -5,7 +5,8 @@ import type { ManagerRow } from "../../server/managers.types.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 import { acceptAnswer, typedAnswer } from "../../tasks/questions.detect.ts";
 import type { TaskStatus } from "../../tasks/tasks.types.ts";
-import { words } from "../../lang/lang.ts";
+import type { ShareAct } from "../../tools/tools.types.ts";
+import { currentLang, words } from "../../lang/lang.ts";
 import { KEEP_PLANNING } from "./approval.codes.ts";
 import { actionWords, groupLabels,requestDetails, warningOf } from "./approval.sentence.ts";
 import { PLAN_IN_CHAT, planOf, questionsOf, riskOf, type AskQuestion } from "./approval.summary.ts";
@@ -16,6 +17,7 @@ import { hashHref } from "./hash.route.ts";
 import type { NeedsState, OwnerAnswer } from "./needs.store.ts";
 import { REQUEST_WORDS } from "./requests.words.ts";
 import { settingsHref } from "./settings.routes.ts";
+import { SHARE_SAY, shareLines } from "./tools.share.words.ts";
 import { clockAt } from "./workspace.dock.read.ts";
 
 /** The two buttons of a plan, for the approval card and the row alike. */
@@ -27,7 +29,7 @@ const SAY = words(
     yes: "Yes", no: "No", approve: "Approve", deny: "Deny", open: "Open", terminal: "Open terminal", takeOver: "Take over", resume: "Resume",
     connections: "Open Connections", budget: "Open budget", again: "Run again", close: (n: number) => (n > 1 ? `Close ${n}` : "Close"),
     unknown: "unknown", risk: (risk: string) => `${risk} risk`,
-    source: { approval: "approvals", question: "questions", browser: "browsers", crash: "stopped chats", budget: "paused chats", friend: "friends' requests", job: "jobs", finished: "finished requests" },
+    source: { approval: "approvals", question: "questions", browser: "browsers", crash: "stopped chats", budget: "paused chats", friend: "friends' requests", tool: "new tools", job: "jobs", finished: "finished requests" },
     listed: (names: readonly string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`),
     clear: "All clear. Nothing waits on you.", failed: "Couldn't check what waits on you.", checking: "Checking what waits on you…",
     old: (count: number, at: string) => `${count ? "This list is" : "Nothing waited on you"} as of ${at}.`, missing: (names: string) => `Couldn't check ${names}.`,
@@ -36,7 +38,7 @@ const SAY = words(
     yes: "Ya", no: "Tidak", approve: "Setujui", deny: "Tolak", open: "Buka", terminal: "Buka terminal", takeOver: "Ambil alih", resume: "Lanjutkan",
     connections: "Buka Connections", budget: "Buka Budget", again: "Jalankan lagi", close: (n) => (n > 1 ? `Tutup ${fmtInt(n)}` : "Tutup"),
     unknown: "tidak diketahui", risk: (risk) => `risiko ${({ low: "rendah", medium: "sedang", high: "tinggi" } as Record<string, string>)[risk] ?? risk}`,
-    source: { approval: "persetujuan", question: "pertanyaan", browser: "browser", crash: "chat yang terhenti", budget: "chat yang dijeda", friend: "permintaan teman", job: "pekerjaan terjadwal", finished: "permintaan yang selesai" },
+    source: { approval: "persetujuan", question: "pertanyaan", browser: "browser", crash: "chat yang terhenti", budget: "chat yang dijeda", friend: "permintaan teman", tool: "tool baru", job: "pekerjaan terjadwal", finished: "permintaan yang selesai" },
     listed: (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} dan ${names.at(-1)}`),
     clear: "Semua beres. Tidak ada yang menunggu Anda.", failed: "Tidak bisa memeriksa apa yang menunggu Anda.", checking: "Memeriksa apa yang menunggu Anda…",
     old: (count, at) => `${count ? "List ini" : "Tidak ada yang menunggu Anda"} per ${at}.`, missing: (names) => `Tidak bisa memeriksa ${names}.`,
@@ -51,6 +53,7 @@ export type NeedAct =
   | { kind: "approve"; ids: string[]; allow: boolean; message?: string }
   | { kind: "policy"; ids: string[]; allow: boolean }
   | { kind: "run"; job: string }
+  | ({ kind: "share" } & ShareAct)
   | { kind: "resume"; chat: string }
   | { kind: "close"; ids: number[] }
   | { kind: "accept"; task: number }
@@ -76,6 +79,8 @@ export interface NeedRow {
   pick?: PickOption[];
   /** The text of a plan or a policy change. */
   what?: string;
+  /** Sentences under the title, in place of the host's detail. */
+  lines?: string[];
   /** Where it can be seen; `jump`: in the chat itself, at the question. */
   link?: { label: string; href: string; jump?: boolean };
   /** The finished task that Send back, with his words, returns to the team. */
@@ -95,6 +100,10 @@ export interface RowInputs {
   /** Where a task opens (the Tasks tab of this chat). */
   taskHref: (stepId: string) => string;
 }
+
+/** A card names this many sites and cuts a purpose at this many letters; the tool's page shows both whole. */
+const SITES_SHOWN = 5;
+const PURPOSE_SHOWN = 160;
 
 /** The ids behind an item's keys of one word: "approval:a1" gives "a1". */
 const idsOf = (i: NeedItem, word: string): string[] => i.keys.flatMap((k) => (k.startsWith(`${word}:`) ? [k.slice(word.length + 1)] : []));
@@ -172,6 +181,18 @@ export function needRow(item: NeedItem, x: RowInputs): NeedRow {
     case "budget": return { item, buttons: [], link: chat?.exit?.reason === "connection" || /connection/i.test(item.title)
       ? { label: t.connections, href: settingsHref("claude-code") } : { label: t.budget, href: hashHref(BUDGET_ROUTE) } };
     case "friend": return { item, buttons: [], link: { label: t.open,href: hashHref("/inbox", { show: "needs" }) } };
+    case "tool": {
+      const ask = item.tool;
+      if (!ask) return { item, buttons: [] };
+      const say = SHARE_SAY();
+      const act = (action: "approve" | "refuse"): NeedAct => ({ kind: "share", action, id: ask.id, version: ask.version, sha256: ask.sha256 });
+      const purpose = ask.purpose[currentLang()];
+      return {
+        item, lines: [purpose.length > PURPOSE_SHOWN ? `${purpose.slice(0, PURPOSE_SHOWN).trimEnd()}…` : purpose, ...shareLines(ask.reach, SITES_SHOWN)],
+        buttons: [{ label: say.yes, main: true, act: act("approve") }, { label: say.no, act: act("refuse") }],
+        link: { label: t.open, href: hashHref("/tools", { tool: `toolbox/${ask.id}` }) },
+      };
+    }
     case "job": {
       const id = stem(idsOf(item, "job")[0] ?? "");
       return { item, buttons: [{ label: t.again, act: { kind: "run", job: id } }], link: { label: t.open,href: hashHref(`/jobs/${id}`) } };

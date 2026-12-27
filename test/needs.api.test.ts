@@ -111,7 +111,7 @@ describe("answers", () => {
   test("privacy mode masks the facts behind a text as it masks the text", async () => {
     const path = `${home.home}/client/run.sh`;
     const view = buildNeeds({
-      approvals: [], requests: [], questions: [], parked: [], friends: [], closed: [], partial: [],
+      approvals: [], requests: [], questions: [], parked: [], friends: [], tools: [], closed: [], partial: [],
       browsers: [{ id: "b", managerId: null, name: "Max's browser", agent: "Max", why: `upload ${path}`, at: 1 }],
       chats: [{ id: "m1", resumes: false, view: { state: "failed", reason: "crash", since: 1, workers: 0, asks: 0, detail: `crash: ${path} not found` } }],
       jobs: [{ id: "j", runId: "r", subject: `run ${path}`, timeout: false, managerId: null, at: 1 }], finished: [{ id: 1, key: "finished:1:1", managerId: null, project: "p", title: "t", moved: 1, why: "unverified" }],

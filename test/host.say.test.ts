@@ -28,7 +28,7 @@ const iso = (t: number) => new Date(t).toISOString();
 
 // ---- samples: each builder of the host, in each of its variants ----
 
-const sources = (o: Partial<NeedsSources>): NeedsSources => ({ approvals: [], requests: [], browsers: [], questions: [], parked: [], chats: [], friends: [], jobs: [], finished: [], closed: [], partial: [], ...o });
+const sources = (o: Partial<NeedsSources>): NeedsSources => ({ approvals: [], requests: [], browsers: [], questions: [], parked: [], chats: [], friends: [], tools: [], jobs: [], finished: [], closed: [], partial: [], ...o });
 const approval = (kind: "tool" | "plan" | "question" | "terminal"): NeedsSources["approvals"][number] => ({ id: "a", managerId: "m1", tool: "Bash", kind, input: { command: "ls" }, createdAt: iso(NOW), expiresAt: null });
 const question = (text: string): OwnerQuestion => ({
   id: 1, managerId: "m1", project: "p", taskId: null, text, recommend: null, options: [], pictures: [], source: "tool", askedAt: NOW, passed: 0, state: "open", answer: null, by: null, closedAt: null, why: null, deliveryUuid: null, deliveredAt: null, delivered: false,
@@ -52,6 +52,7 @@ const NEEDS: NeedItem[] = [
   { chats: [chat("m1", "paused", "connection")] }, { chats: [chat("m1", "paused", "connection"), chat("m2", "paused", "connection")] },
   { friends: [{ id: "f", name: "Budi", at: 1 }] }, { friends: [{ id: "f", name: null, at: 1 }] },
   { jobs: [job(false)] }, { jobs: [job(true)] },
+  { tools: [{ id: "say-it", version: 1, sha256: "a".repeat(64), reach: { project: "none" as const, network: false, hosts: [], secrets: [] }, purpose: { en: "Says words", id: "Mengucapkan kata" }, project: "p", at: iso(NOW) }] },
   ...WHYS.map((w) => ({ finished: [finished(1, w)] })), { finished: [finished(1), finished(2), finished(3)] },
 ].flatMap((o: Partial<NeedsSources>) => buildNeeds(sources(o), new Map(), NOW).items);
 
