@@ -14,7 +14,7 @@ test("a Central project row: the project's picture stays, the long name is cut, 
   expect(html).toContain(`title="${LONG}"`);
   expect(html).toContain("lucide-folder-git");
   expect(html).toContain(`<span class="min-w-0 truncate">${LONG}</span>`);
-  expect(html).toContain('data-act="paused"');
+  expect(html).toContain("lucide-circle-stop");
 });
 
 test("handed-out work: the project is pictured and the state has a resting mark", () => {
@@ -22,6 +22,13 @@ test("handed-out work: the project is pictured and the state has a resting mark"
   const html = renderToStaticMarkup(<CentralHandoffs handoffs={[handoff]} onNavigate={() => {}} />);
   expect(html).toContain("lucide-folder-git");
   expect(html).toContain('data-still="true"');
+});
+
+test("handed-out work in progress with nobody busy has the task's still picture", () => {
+  const handoff = { id: "h2", at: Date.now(), project: "web", managerId: "m1", text: "do it", delivered: true, tasks: [{ status: "in_progress" }], report: null } as unknown as CentralHandoff;
+  const html = renderToStaticMarkup(<CentralHandoffs handoffs={[handoff]} onNavigate={() => {}} />);
+  expect(html).toContain("lucide-activity");
+  expect(html).not.toContain("data-act=");
 });
 
 test("a contact's linking row has its computer before the name", () => {

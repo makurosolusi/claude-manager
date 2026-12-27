@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
-import { AudioLines, Ellipsis, Folder, Link2, NotebookPen, Pin, PinOff, Trash2 } from "lucide-react";
+import { AudioLines, Ellipsis, FolderGit2, Link2, NotebookPen, Pin, PinOff, Trash2 } from "lucide-react";
 import { authorKind } from "../../notes/notes.author.ts";
 import { GLOBAL_PROJECT, type NoteFacets, type NoteMeta } from "../../notes/notes.types.ts";
 import { EmptyState } from "@/components/empty.state.tsx";
@@ -152,7 +152,7 @@ function Row({ n, q, selected, time, nameOf, project, onOpen, actions, rowProps 
                 </span>
               )}
               {writer && <AuthorChip author={writer} nameOf={nameOf} />}
-              {project && <span className="inline-flex max-w-40 min-w-0 items-center gap-1"><Folder aria-hidden className="size-3 shrink-0" /><span className="truncate">{project}</span></span>}
+              {project && <span className="inline-flex max-w-40 min-w-0 items-center gap-1"><FolderGit2 aria-hidden className="size-3 shrink-0" /><span className="truncate">{project}</span></span>}
               {n.tags.slice(0, TAGS_SHOWN).map((t) => <span key={t} className="max-w-32 min-w-0 truncate">#{t}</span>)}
               {n.tags.length > TAGS_SHOWN && <span title={n.tags.slice(TAGS_SHOWN).map((t) => `#${t}`).join(" ")}>+{n.tags.length - TAGS_SHOWN}</span>}
             </span>

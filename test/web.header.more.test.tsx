@@ -91,7 +91,8 @@ describe("More", () => {
     const badges = { chat: 3, notes: 0, due: 1, open: 1, jobs: { running: 0, failed: true } };
     const html = menu({ facts: facts({ badges, phone: true, busy: true, presence: "1 working" }) });
     const row = (id: string) => html.slice(html.indexOf(`data-more="${id}"`)).split("</button>")[0]!;
-    expect(row("reminders")).toContain("lucide-triangle-alert");
+    expect(row("reminders")).toMatch(/lucide-clock[^"]*text-tone-warning-fg/);
+    expect(row("reminders")).not.toContain("lucide-triangle-alert");
     expect(row("jobs")).toContain("lucide-octagon-x");
     expect(row("working")).toContain('data-act="think"');
     expect(row("messages")).toContain("rounded-full bg-tone-info");

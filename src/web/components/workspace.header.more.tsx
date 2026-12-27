@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
-import { Activity, BellRing, Bot, Ellipsis, MessagesSquare, MoonStar, NotebookPen, PanelRight, Timer, Users, type LucideIcon } from "lucide-react";
+import { Activity, BellRing, Bot, Clock, Ellipsis, MessagesSquare, MoonStar, NotebookPen, PanelRight, Timer, Users, type LucideIcon } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { BreakButton } from "@/components/break.button.tsx";
 import { ToneSign } from "@/components/workspace.composer.menu.tsx";
@@ -23,6 +23,7 @@ import { closeMenu, ICON_BTN, MENU_ITEM, type ChatHead } from "@/components/work
 import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.ui.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { cn } from "@/lib/cn.ts";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import { useManagerRows, useManagersUnread } from "@/lib/managers.list.store.ts";
@@ -112,6 +113,12 @@ const worstTone = (marks: readonly MoreMark[]): LiveTone => TONE_ORDER.find((t) 
 interface EntryProps { id: string; icon: LucideIcon; name: string; /** The state in words; read out with the name, and shown when `quiet` is not set. */ state?: string; quiet?: boolean; mark?: LiveTone; kbd?: string; popup?: "dialog"; onSelect: () => void }
 /** The entries whose news in the info tone is work going on. */
 const AT_WORK: ReadonlySet<string> = new Set(["overview", "working", "jobs"]);
+/** The picture of an entry's news: work going on moves, a due reminder is a time, the rest follow their tone. */
+function entrySign(id: string, tone: LiveTone): ReactNode {
+  if (tone === "info" && AT_WORK.has(id)) return <ActMark act="think" />;
+  if (tone === "warning" && id === "reminders") return <Clock aria-hidden className={cn("size-3.5 shrink-0", TONE_CLASSES.warning.text)} />;
+  return <ToneSign tone={tone} />;
+}
 /** One entry of the More menu: icon, name, its state in words, a mark when it has news, its shortcut. */
 export function MoreEntry({ id, icon: Icon, name, state, quiet, mark, kbd, popup, onSelect }: EntryProps) {
   return (
@@ -120,7 +127,7 @@ export function MoreEntry({ id, icon: Icon, name, state, quiet, mark, kbd, popup
       <Icon aria-hidden className="size-4 flex-none text-muted-foreground" />
       <span className="flex-none">{name}</span>
       <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">{quiet ? "" : state}</span>
-      {mark && <span data-more-dot="entry" className="flex flex-none">{mark === "info" && AT_WORK.has(id) ? <ActMark act="think" /> : <ToneSign tone={mark} />}</span>}
+      {mark && <span data-more-dot="entry" className="flex flex-none">{entrySign(id, mark)}</span>}
       {kbd && <kbd className="flex-none font-sans text-xs text-muted-foreground max-sm:hidden">{kbd}</kbd>}
     </button>
   );

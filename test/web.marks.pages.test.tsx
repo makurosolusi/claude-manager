@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { LayerChips } from "@/components/claude.tabs.tsx";
 import { ModelBadge } from "@/components/model.badge.tsx";
+import { PeopleList } from "@/components/project.detail.sections.tsx";
+import { StatusPill } from "@/components/status.pill.tsx";
+import { BoardPicker } from "@/components/workspace.board.picker.tsx";
+import type { RowStatus, StatusKey } from "@/lib/managers.status.ts";
+import type { ManagerRow } from "../src/server/managers.types.ts";
 import { ProjectTag, StatusDot } from "@/components/session.row.tsx";
 import { TaskChips } from "@/components/tasks.board.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -58,6 +64,34 @@ describe("marks on the pages", () => {
     expect(branch).toContain("lucide-git-branch");
     expect(branch).not.toContain("lucide-folder-git-2");
     expect(row({ synthetic: true })).not.toContain("lucide-folder-git-2");
+  });
+
+  test("a changed worktree shows its branch picture once", () => {
+    const git = { branch: "feature/x", dirty: true } as ProjectNode["git"];
+    const out = html(<ProjectRow node={{ ...node, git }} level={1} selected={undefined} now={0} h={{ focusId: null, onFocusItem: () => {}, onOpen: () => {}, onMenu: () => {} }} worktree />);
+    expect(out).toContain("Uncommitted");
+    expect(out.match(/lucide-git-branch/g)).toHaveLength(1);
+  });
+
+  test("an ended chat, a stopped one, a paused one and a sleeping one each have their own picture", () => {
+    const pill = (key: StatusKey, tone: RowStatus["tone"] = "neutral") => html(<StatusPill status={{ key, label: key, tone }} />);
+    expect(pill("ended")).toContain("lucide-circle-check");
+    expect(pill("stopped")).toContain("lucide-circle-stop");
+    expect(pill("stopped", "danger")).toContain('data-act="failed"');
+    expect(pill("paused", "warning")).toContain('data-act="paused"');
+    expect(pill("sleeping")).toContain('data-act="asleep"');
+  });
+
+  test("a project's people: a suspended manager sleeps, an exited one has the check", () => {
+    const person = (status: ManagerRow["status"]) => html(<PeopleList managers={[{ id: status, agent: "coder", status } as ManagerRow]} agents={[]} root="/p" />);
+    expect(person("suspended")).toContain('data-act="asleep"');
+    expect(person("exited")).toContain("lucide-circle-check");
+    expect(person("exited")).not.toContain("data-act=");
+  });
+
+  test("a picked project is named with its folder wherever it is offered", () => {
+    expect(html(<LayerChips project={{ name: "acme", path_display: "~/acme" }} />)).toContain("lucide-folder-git-2");
+    expect(html(<BoardPicker tag="a" projects={[{ ...node, doc: undefined, tags: [] } as unknown as ProjectNode]} onPick={() => {}} onClose={() => {}} />)).toContain("lucide-folder-git-2");
   });
 
   test("task priority has an arrow, the assignee a bot", () => {
