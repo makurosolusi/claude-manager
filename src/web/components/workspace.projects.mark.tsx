@@ -72,7 +72,7 @@ export function faceStateOf(view: WorkView): ManagerState {
 }
 
 /** Whose a row is: face and name. A person's face shows the chat's `state` when known, else the row's `mark`. */
-export const WhoMark = ({ who, mark, state }: { who: Who; mark?: Mark | null; state?: WorkView }) =><span data-slot="who" className="flex max-w-full flex-none">{who.role && !hasFace(who.animal) && <AgentAvatar role={who.role} icon={botIcon(who.role)} size={16} decorative className="mr-1.5" />}<ManagerAvatar animal={who.animal} call={who.name} size={16} state={state ? faceStateOf(state) : mark ? FACE_STATE[mark] : "still"} name className="min-w-0 truncate text-foreground" /></span>;
+export const WhoMark = ({ who, mark, state }: { who: Who; mark?: Mark | null; state?: WorkView }) => <span data-slot="who" className="flex max-w-full flex-none">{who.role && !hasFace(who.animal) && <AgentAvatar role={who.role} icon={botIcon(who.role)} size={16} decorative className="mr-1.5" />}<ManagerAvatar animal={who.animal} call={who.name} size={16} state={state ? faceStateOf(state) : mark ? FACE_STATE[mark] : "still"} name className="min-w-0 truncate text-foreground" /></span>;
 /** What goes on, in words, with its mark; `bare` where the row already shows the mark. */
 export const StateWords = ({ mark, words, bare }: { mark: Mark | null; words: string; bare?: boolean }) => <span className={cn("flex min-w-0 items-center gap-1", mark && MARK_TEXT[mark])}>{mark && !bare && <StateMark mark={mark} />}<span className="truncate">{words}</span></span>;
 

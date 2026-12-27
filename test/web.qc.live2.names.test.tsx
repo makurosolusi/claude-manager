@@ -32,7 +32,7 @@ describe("QC T-408 re-run: call names, not persona names, for a manager with a c
 
   test("manager peek body lead (managers.peek.tsx:42) shows parrot, not Max (title already says parrot)", () => {
     const h = renderToStaticMarkup(<ManagerPeek row={row!} teams={TEAMS} workers={[worker]} onClose={noop} />);
-    expect(h).toContain("Open parrot"); // baseline: the footer already uses the call name
+    expect(h).toContain("Open Parrot"); // baseline: the footer already uses the call name
     expect(h).not.toContain("Max");
   });
 

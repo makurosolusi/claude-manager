@@ -115,10 +115,9 @@ describe("states", () => {
     expect(html).not.toContain("cmr-");
   });
 
-  test("each mood has its motion: idle floats, breathes and blinks; listening leans; thinking tilts and spins faster; paused dims and stops", () => {
+  test("each mood has its motion: idle floats and breathes; listening leans; thinking tilts and spins faster; paused dims and stops", () => {
     expect(FACE_CSS).toContain(".cmp-bob{transform-origin:60px 96px;animation:cmp-bob");
     expect(FACE_CSS).toContain("[data-mood=idle] .cmp-aura{animation:cmp-breathe");
-    expect(FACE_CSS).toContain("[data-mood=idle] .cmp-face [data-eyes]{animation:cmp-blink");
     expect(FACE_CSS).toMatch(/\[data-mood=listening\] \.cmp-head\{transform:[^}]*rotate\(-5deg\)/);
     expect(FACE_CSS).toContain("[data-mood=thinking] .cmp-head{animation:cmp-ponder");
     expect(FACE_CSS).toContain("[data-mood=thinking] .cmp-ring{animation-duration:1.6s}");
@@ -129,7 +128,7 @@ describe("states", () => {
   });
 
   test("reduced motion: every animation and transition stops", () => {
-    expect(FACE_CSS).toContain("@media (prefers-reduced-motion:reduce){.cmp-bob,.cmp-head,.cmp-aura,.cmp-ring,.cmp-face [data-eyes]{animation:none!important;transition:none!important}}");
+    expect(FACE_CSS).toContain("@media (prefers-reduced-motion:reduce){.cmp-bob,.cmp-head,.cmp-aura,.cmp-ring{animation:none!important;transition:none!important}}");
   });
 
   test("speaking: the head nods and the glow pulses with the reply's loudness", () => {

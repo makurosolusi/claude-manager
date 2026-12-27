@@ -6,7 +6,7 @@ import { AgentAvatar } from "./agent.avatar.tsx";
 import { words } from "../../lang/lang.ts";
 
 // The companion's face (T-857, T-868): the manager's own face (AgentAvatar, the person the app shows for a manager) inside a status ring drawn
-// in the app's tone colours. Its mood follows the conversation: idle floats, breathes its glow and blinks now and then; listening leans in and
+// in the app's tone colours. Its mood follows the conversation: idle floats and breathes its glow; listening leans in and
 // swells the ring with the mic level; thinking tilts its head to and fro while the ring spins faster; speaking nods and pulses its glow with the
 // reply's loudness (companion.mouth.ts); paused is dimmed and still. prefers-reduced-motion stills it all.
 
@@ -37,9 +37,7 @@ export const FACE_CSS = `
 .cmp-aura{opacity:.6}
 .cmp-ring{transform-origin:60px 60px;animation:cmp-spin 18s linear infinite}
 .cmp-swell{transform-origin:60px 60px}
-.cmp-face [data-eyes]{transform-box:fill-box;transform-origin:center}
 [data-mood=idle] .cmp-aura{animation:cmp-breathe 4.8s ease-in-out infinite}
-[data-mood=idle] .cmp-face [data-eyes]{animation:cmp-blink 6.5s infinite}
 [data-mood=listening] .cmp-head{transform:translateY(1px) rotate(-5deg) scale(1.03)}
 [data-mood=listening] .cmp-aura{opacity:.85}
 [data-mood=listening] .cmp-ring{animation-duration:6s}
@@ -51,10 +49,9 @@ export const FACE_CSS = `
 [data-mood=paused] .cmp-aura{opacity:.15}
 @keyframes cmp-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.5px)}}
 @keyframes cmp-breathe{0%,100%{opacity:.4}50%{opacity:.8}}
-@keyframes cmp-blink{0%,95%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}
 @keyframes cmp-ponder{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(5deg)}}
 @keyframes cmp-spin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.cmp-bob,.cmp-head,.cmp-aura,.cmp-ring,.cmp-face [data-eyes]{animation:none!important;transition:none!important}}
+@media (prefers-reduced-motion:reduce){.cmp-bob,.cmp-head,.cmp-aura,.cmp-ring{animation:none!important;transition:none!important}}
 `;
 
 const NEON = "var(--tone-info)";

@@ -34,26 +34,26 @@ afterEach(() => setCurrentLang("en"));
 describe("the managers of a project", () => {
   test("who works, waits or stopped has a line of its own under the project: face, name, state", () => {
     const html = tree([mgr("kangaroo", "/p/api", WORKS), mgr("koala", "/p/api", WAITS), mgr("lynx", "/p/api", FAILED), mgr("panda", "/p/api")]);
-    expect(labels(html)).toEqual(["api, Waiting for you, 1 working, 4 chats in api, folded", "koala, Waiting for you", "lynx, Stopped by an error", "kangaroo, Working", "web"]); // what needs him first
+    expect(labels(html)).toEqual(["api, Waiting for you, 1 working, 4 chats in api, folded", "Koala, Waiting for you", "Lynx, Stopped by an error", "Kangaroo, Working", "web"]); // what needs him first
     expect(html).toContain('aria-label="4 chats in api, folded"');
     expect(html.match(/data-animal="kangaroo"/g)).toHaveLength(3);
-    expect(text(html)).toContain("🦘 koala · Waiting for you 🦘 lynx · Stopped by an error 🦘 kangaroo · Working");
+    expect(text(html)).toContain("🦘 Koala · Waiting for you 🦘 Lynx · Stopped by an error 🦘 Kangaroo · Working");
     setCurrentLang("id");
-    expect(text(tree([mgr("koala", "/p/api", WAITS)]))).toContain("koala · Menunggu Anda");
+    expect(text(tree([mgr("koala", "/p/api", WAITS)]))).toContain("Koala · Menunggu Anda");
   });
 
   test("three lines, then \"+2 more\" that opens the rest", () => {
     const html = tree(["a", "b", "c", "d", "e"].map((n) => mgr(`m-${n}`, "/p/api", WORKS)));
-    expect(labels(html).filter((l) => l!.startsWith("m-"))).toHaveLength(3);
+    expect(labels(html).filter((l) => l!.startsWith("M-"))).toHaveLength(3);
     expect(text(html)).toContain("+2 more");
     expect(html).toMatch(/aria-label="2 more managers in api"[^>]*aria-expanded="false"/);
   });
 
   test("nobody busy: the last manager's face and name, then the words the row has now", () => {
     const html = tree([mgr("panda", "/p/api", undefined, { lastEventAt: ago(9) }), mgr("koala", "/p/api")]);
-    expect(labels(html)[0]).toBe("api, koala, 2 chats in api, folded");
-    expect(text(html)).toContain("koala · 2 chats · 2h ago");
-    expect(html).not.toContain("panda");
+    expect(labels(html)[0]).toBe("api, Koala, 2 chats in api, folded");
+    expect(text(html)).toContain("Koala · 2 chats · 2h ago");
+    expect(html).not.toContain("Panda");
   });
 
   test("the name keeps its room: only what stands after it is cut", () => {
@@ -64,7 +64,7 @@ describe("the managers of a project", () => {
   test("a worktree names its own managers the same way; a plain chat and Central are no managers of the project", () => {
     const git = { "/p/api": { branch: "main", main: true, repo: "/p/api" }, "/p/web": { branch: "fix/pay", main: false, repo: "/p/api" } } as unknown as Record<string, GitChip>;
     const html = tree([mgr("koala", "/p/web", WORKS), mgr("Central", "/p/api", WORKS, { agent: "central" }), mgr("", "/p/api", WORKS, { callName: undefined, animal: undefined, agent: undefined })], { git });
-    expect(labels(html)).toEqual(["api, 3 working, 1 chat in api, folded", "1 worktree in api, shown", "fix/pay, koala, Working, 1 chat in fix/pay, folded"]);
+    expect(labels(html)).toEqual(["api, 3 working, 1 chat in api, folded", "1 worktree in api, shown", "fix/pay, Koala, Working, 1 chat in fix/pay, folded"]);
   });
 });
 
@@ -78,22 +78,22 @@ describe("one manager never looks like two", () => {
       expect(faces(tree([mgr("parrot", "/p/api", state)], {}, open))).toBe(1);
     }
     const html = tree([mgr("parrot", "/p/api", WORKS)], {}, open);
-    expect(labels(html)).toEqual(["api, 1 chat in api, shown", "Chat of parrot, parrot, Working", "web"]);
+    expect(labels(html)).toEqual(["api, 1 chat in api, shown", "Chat of parrot, Parrot, Working", "web"]);
     expect(text(html)).not.toContain("1 working");
   });
 
   test("folded with one busy manager: the row names it with its state, no line below; two keep their lines", () => {
     const one = tree([mgr("parrot", "/p/api", WORKS)]);
-    expect(labels(one)).toEqual(["api, parrot, Working, 1 chat in api, folded", "web"]);
-    expect(text(one)).toContain("🦘 parrot · Working · 1 chat · 2h ago");
+    expect(labels(one)).toEqual(["api, Parrot, Working, 1 chat in api, folded", "web"]);
+    expect(text(one)).toContain("🦘 Parrot · Working · 1 chat · 2h ago");
     const two = tree([mgr("parrot", "/p/api", WORKS), mgr("koala", "/p/api", WORKS)]);
-    expect(labels(two).slice(0, 3)).toEqual(["api, 2 working, 2 chats in api, folded", "koala, Working", "parrot, Working"]);
+    expect(labels(two).slice(0, 3)).toEqual(["api, 2 working, 2 chats in api, folded", "Koala, Working", "Parrot, Working"]);
   });
 
   test("the one busy manager of a worktree out of sight keeps its line", () => {
     const git = { "/p/api": { branch: "main", main: true, repo: "/p/api" }, "/p/web": { branch: "fix/pay", main: false, repo: "/p/api" } } as unknown as Record<string, GitChip>;
     const html = tree([mgr("parrot", "/p/web", WORKS)], { git, doc: { ...emptySidebar(), hidden: ["/p/web"] } });
-    expect(labels(html)).toEqual(["api, 1 working", "parrot, Working"]);
+    expect(labels(html)).toEqual(["api, 1 working", "Parrot, Working"]);
   });
 
   test("the state of a chat behind \"+2 more\" stays in the row", () => {

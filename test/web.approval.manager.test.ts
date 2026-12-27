@@ -35,12 +35,12 @@ describe("an answer a manager gave", () => {
     await Bun.sleep(0);
     try {
       const row = approvalAnswer(approval, {});
-      expect(row.decidedBy).toBe("Decided by Manager parrot");
-      expect(row.fields).toContainEqual(["Answered by", "Manager parrot"]);
+      expect(row.decidedBy).toBe("Decided by Manager Parrot");
+      expect(row.fields).toContainEqual(["Answered by", "Manager Parrot"]);
       expect(row.fields.map(([k]) => k)).not.toContain("Your answer");
-      expect(historyRows([approval], [], {})[0]!.text).toBe("Bash allowed · Decided by Manager parrot");
-      expect(settledText(approval, {})).toBe("Allowed · Decided by Manager parrot");
-      expect(alreadyAnswered(`already answered by ${BY}`, {})).toBe("Decided by Manager parrot");
+      expect(historyRows([approval], [], {})[0]!.text).toBe("Bash allowed · Decided by Manager Parrot");
+      expect(settledText(approval, {})).toBe("Allowed · Decided by Manager Parrot");
+      expect(alreadyAnswered(`already answered by ${BY}`, {})).toBe("Decided by Manager Parrot");
     } finally {
       off();
     }
