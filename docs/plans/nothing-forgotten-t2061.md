@@ -61,7 +61,8 @@ so no count can be trusted.
 - Any error lets the turn end.
 
 **R4. Reminders survive a restart, and end** (cures 4)
-- State is saved before the wake is sent: a crash skips one reminder and never doubles it.
+- State is saved before the wake is sent: a crash skips one reminder and never doubles it. The mark on a row that nobody touched is
+  written after the send, so a row whose reminder was lost is named again.
 - Drive sees every row that is the manager's turn, including blocked ones and lone steps in review.
 - After 3 wakes without progress it stops, and the row says "standing still since …". It goes on when the set changes or the owner writes.
 - Backlog and standing rows nobody touched for 14 days come back once, in one bundle (10 named, the rest counted). The cap stays 12 a day.
@@ -90,6 +91,9 @@ so no count can be trusted.
   is open). Otherwise it refuses and names them, with what was missing: naming the reason is what makes the next try right.
 - A request without a wish list whose words are longer than 400 characters or came in two or more messages must give the list when it is
   closed as done. A short one needs none.
+- "Not right yet" opens its wishes again: an answer given before the request was sent back no longer counts, so the next close answers
+  them anew. Undo brings the old answers back. A `moved` wish keeps its answer, and so do all of them when he only adds words to a
+  request that is done.
 - A request with an open wish never closes by itself; the reason on the card is "a wish without an answer". The owner's own close is
   never refused.
 - "My requests" shows "2 of 4 done" and the list in the details.
@@ -115,6 +119,9 @@ Additive, created on open like `addTaskHolds`; an older binary ignores it.
 **Folder merge** (idempotent, one transaction, a copy of tasks.db first): the key with most rows wins. Move tasks, task_inbox,
 owner_questions and central_news; rebuild task_docs and task_brain. Each moved task gets a `project` history row. Of two cards for one
 document keep the one the file names, else the one with runs, else the lower id; its double is cancelled as "same document as T-n".
+Two cards of one brain note are treated the same way: only the kept half followed the brain file, so its status is the true one (on the
+real board 24 stale halves close, and the one note that is still open stays open). A key without its folder at hand is never matched by
+letter case alone.
 
 **Sweep `hanging-steps-v1`** (once): steps in review under a closed parent close with the parent's last move, so its Undo opens them
 again. Other open steps there become the manager's turn.
