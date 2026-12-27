@@ -4,6 +4,7 @@ import type { AttachmentRef } from "../attachments/attachments.types.ts";
 import type { Journey, JourneyEvent, JourneyState } from "../board/journey.types.ts";
 import type { ProofList } from "../proofs/proofs.types.ts";
 import type { TaskPriority, TaskStatus } from "./tasks.types.ts";
+import type { Wish } from "./tasks.wishes.ts";
 
 export type RequestState = JourneyState | "received" | "checking" | "cancelled" | "later" | "kept";
 export type DecisionAct = "later" | "keep" | "continue" | "drop" | "reopen" | "accept";
@@ -38,10 +39,14 @@ export interface RequestRow {
   /** In review with no manager left to check it: the owner's turn. */
   yourCheck?: true;
   place?: ProjectPlace; // the all-projects read only
+  /** Open with two or more wishes: how many are done, dropped and moved ones left out; absent from an older host. */
+  wishes?: { done: number; total: number };
+  /** Its place among the requests of its chat that wait for the manager, when two or more do; absent from an older host. */
+  queue?: { pos: number; of: number };
 }
-export interface TalkRow { id: number; managerId: string; at: number; text: string } // max 160 chars
+export interface TalkRow { id: number; managerId: string; at: number; text: string; /** The answer kept with a question; absent from an older host. */ answer?: string } // text and answer: max 160 chars
 export interface RequestDay { day: string; rows: RequestRow[]; talks: TalkRow[] } // YYYY-MM-DD in tz
-export interface RequestsPage { days: RequestDay[]; next: string|null; openEarlier?: RequestRow[]; closed?: { done: number; cancelled: number }; /** With `q` only: the matches from `before` on. Absent from a host that ignored `q`. */ matched?: number } // openEarlier, closed: first page only
+export interface RequestsPage { days: RequestDay[]; next: string|null; openEarlier?: RequestRow[]; closed?: { done: number; cancelled: number }; /** With `q` only: the matches from `before` on. Absent from a host that ignored `q`. */ matched?: number; /** Open work of the projects that is no request: tasks without a parent, and documents and notes; absent from an older host. */ beside?: { tasks: number; material: number } } // openEarlier, closed, beside: first page only
 /** One message of his on a request. `uuid` and `images` (as the chat shows them) are absent from an older host, `images` also without a picture. */
 export interface RequestMessage { managerId: string; at: number; text: string; uuid?: string; images?: AttachmentRef[] }
-export interface RequestDetail { journey: Journey; messages: RequestMessage[];decisions?: RequestDecision[]; result?: string|null; /** The request as a list shows it; absent from an older host. */ row?: RequestRow; /** Pictures shared of it and its steps; absent from an older host, or when they could not be read. */ proofs?: ProofList }
+export interface RequestDetail { journey: Journey; messages: RequestMessage[];decisions?: RequestDecision[]; result?: string|null; /** What he wants from it, one line each; absent without any and from an older host. */ wishes?: Wish[]; /** The request as a list shows it; absent from an older host. */ row?: RequestRow; /** Pictures shared of it and its steps; absent from an older host, or when they could not be read. */ proofs?: ProofList }

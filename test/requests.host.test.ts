@@ -115,7 +115,7 @@ describe("tasks.requests", () => {
     expect(keys(p)).toEqual([`M:${unfiled}`, `T:${gone.id}`]);
     expect(p.days[0]!.rows[0]).toMatchObject({ id: null, state: "received", title: "please fix the header", status: null, chatOpen: true });
     expect(p.days[0]!.rows[1]).toMatchObject({ managerId: GONE, chatOpen: false, state: "next", status: "todo" });
-    expect(p.days[0]!.talks).toEqual([{ id: question, managerId: LIVE, at: NOW + 1, text: "how does the deploy work" }]);
+    expect(p.days[0]!.talks).toEqual([{ id: question, managerId: LIVE, at: NOW + 1, text: "how does the deploy work", answer: "It ships from main." }]);
   });
 
   test("finished work is the manager's to check; the owner's only once the chat is gone", async () => {
@@ -355,6 +355,111 @@ describe("tasks.requests", () => {
     const ms = performance.now() - from;
     console.info(`requests page one: ${ms.toFixed(0)} ms, ${keys(p).length} rows, ${p.openEarlier!.length} open earlier`);
     expect(ms).toBeLessThan(150);
+  });
+});
+
+describe("what his view shows beside a request", () => {
+  const wish = (db: Database, id: number, states: string[]) =>
+    states.forEach((state, i) => db.run("INSERT INTO task_wishes (task_id, n, text, state) VALUES (?,?,?,?)", [id, i + 1, `wish ${i + 1}`, state]));
+  const rowsById = async (s: ReturnType<typeof setup>) => new Map((await s.page()).days.flatMap((d) => d.rows).map((r) => [r.id, r]));
+
+  test("wishes: done of those that still count, on an open request with two or more", async () => {
+    const s = setup();
+    const four = s.ask("four things to do", NOW - 6000);
+    const more = s.ask("four things and two set aside", NOW - 5000);
+    const one = s.ask("only one thing to do", NOW - 4000);
+    const none = s.ask("nothing was listed here", NOW - 3000);
+    const gone = s.ask("everything was set aside", NOW - 2000);
+    const closed = s.ask("a finished list of things", NOW - 1000);
+    wish(s.db, four.id, ["done", "done", "open", "open"]);
+    wish(s.db, more.id, ["done", "done", "open", "open", "dropped", "moved"]);
+    wish(s.db, one.id, ["open"]);
+    wish(s.db, gone.id, ["dropped", "moved"]);
+    wish(s.db, closed.id, ["done", "done"]);
+    s.db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [closed.id]);
+    const rows = await rowsById(s);
+    expect(rows.get(four.id)!.wishes).toEqual({ done: 2, total: 4 });
+    expect(rows.get(more.id)!.wishes).toEqual({ done: 2, total: 4 });
+    for (const t of [one, none, gone, closed]) expect(rows.get(t.id)).not.toHaveProperty("wishes");
+    expect((await s.detail(one.id)).wishes).toMatchObject([{ n: 1, text: "wish 1", state: "open" }]);
+    expect((await s.detail(closed.id)).wishes).toHaveLength(2);
+    expect(await s.detail(none.id)).not.toHaveProperty("wishes");
+  });
+
+  test("queue: in progress first, then priority, then the oldest, over the requests of one chat", async () => {
+    const s = setup();
+    const a = s.ask("asked first of all", NOW - 3000);
+    const c = s.ask("asked in the middle", NOW - 2000);
+    const b = s.ask("asked last of all", NOW - 1000);
+    s.db.run("UPDATE tasks SET priority = 1 WHERE id = ?", [c.id]);
+    s.db.run("UPDATE tasks SET status = 'in_progress' WHERE id = ?", [b.id]);
+    const rows = await rowsById(s);
+    expect([a, b, c].map((t) => rows.get(t.id)!.queue)).toEqual([{ pos: 3, of: 3 }, { pos: 1, of: 3 }, { pos: 2, of: 3 }]);
+    expect((await s.detail(c.id)).row!.queue).toEqual({ pos: 2, of: 3 });
+  });
+
+  test("queue: what is not the manager's turn gets no place and is not counted", async () => {
+    const s = setup();
+    const first = s.ask("first one waiting", NOW - 9000);
+    const second = s.ask("second one waiting", NOW - 8000);
+    const owner = s.ask("waits on the owner", NOW - 7000);
+    const held = s.ask("put off until later", NOW - 6000);
+    const running = s.ask("a helper works on it", NOW - 5000);
+    const review = s.ask("finished and in review", NOW - 4000);
+    s.db.run("UPDATE tasks SET assignee_name = 'owner' WHERE id = ?", [owner.id]);
+    s.db.run("INSERT INTO task_holds (task_id, until, from_status, by, at) VALUES (?,?,'todo','owner',?)", [held.id, NOW + DAY, NOW]);
+    s.db.run("UPDATE tasks SET status = 'backlog' WHERE id = ?", [held.id]);
+    upsertRun(s.db, { managerId: LIVE, runKey: "r1", taskId: running.id, agentId: "r1", name: null, role: "coder", model: null, wstatus: "running", link: "explicit", rid: null, startedAt: NOW, evidence: null, commits: [] });
+    s.db.run("UPDATE tasks SET status = 'review' WHERE id = ?", [review.id]);
+    const rows = await rowsById(s);
+    expect([first, second].map((t) => rows.get(t.id)!.queue)).toEqual([{ pos: 1, of: 2 }, { pos: 2, of: 2 }]);
+    for (const t of [owner, held, running, review]) expect(rows.get(t.id)).not.toHaveProperty("queue");
+  });
+
+  test("queue: none for a chat with one such request, nor for a request without a chat", async () => {
+    const s = setup();
+    s.ask("the only one here", NOW - 3000);
+    s.ask("the only one there", NOW - 2000, GONE);
+    const loose = [s.ask("lost its chat", NOW - 1000), s.ask("lost its chat too", NOW)];
+    s.db.run("UPDATE tasks SET manager_id = NULL WHERE id IN (?, ?)", loose.map((t) => t.id));
+    for (const row of (await rowsById(s)).values()) expect(row).not.toHaveProperty("queue");
+  });
+
+  test("a question carries its kept answer as one capped line", async () => {
+    const s = setup();
+    const long = s.say("how does the deploy work", NOW);
+    const bare = s.say("and the release", NOW + 1);
+    fileRows({ db: s.db, now: () => NOW }, { ids: [long], action: "question", answer: "It ships.", force: true, by: "manager:test" });
+    fileRows({ db: s.db, now: () => NOW }, { ids: [bare], action: "question", answer: "Later.", force: true, by: "manager:test" });
+    s.db.run("UPDATE task_inbox SET answer = ? WHERE id = ?", ["abcdefg\n".repeat(50), long]);
+    s.db.run("UPDATE task_inbox SET answer = NULL WHERE id = ?", [bare]);
+    const [none, kept] = (await s.page()).days[0]!.talks;
+    expect(kept!.answer).toHaveLength(160);
+    expect(kept!.answer).toStartWith("abcdefg abcdefg");
+    expect(kept!.answer).toEndWith("…");
+    expect(none).not.toHaveProperty("answer");
+  });
+
+  test("beside: open tasks and material outside his requests, on the first page without a search", async () => {
+    const s = setup();
+    for (let day = 0; day < 5; day++) for (let i = 0; i < 9; i++) s.ask(`request ${day} number ${i}`, NOW - day * DAY - i * 60_000, LIVE, "-asks");
+    expect(await s.page({ project: "-asks" })).not.toHaveProperty("beside");
+    const add = (title: string, more: { parentId?: number; status?: "done" } = {}) =>
+      upsertTask(s.db, { project: "-asks", cwd: "/p", managerId: LIVE, title, body: "", source: "manager", status: "todo", ...more }, "test", NOW).task;
+    const lone = add("a lone task");
+    add("another lone task");
+    add("a step of it", { parentId: lone.id });
+    add("a finished task", { status: "done" });
+    for (const title of ["a plan", "a study", "a note", "a closed plan"]) add(title);
+    s.db.run("UPDATE tasks SET kind = 'plan' WHERE title IN ('a plan', 'a closed plan')");
+    s.db.run("UPDATE tasks SET kind = 'research' WHERE title = 'a study'");
+    s.db.run("UPDATE tasks SET source = 'brain' WHERE title = 'a note'");
+    s.db.run("UPDATE tasks SET status = 'done' WHERE title = 'a closed plan'");
+    const first = await s.page({ project: "-asks" });
+    expect(first.beside).toEqual({ tasks: 2, material: 3 });
+    expect((await s.call<RequestsPage>("tasks.requests", { all: true, tz: "UTC" })).beside).toEqual({ tasks: 2, material: 3 });
+    expect(await s.page({ project: "-asks", before: first.next })).not.toHaveProperty("beside");
+    expect(await s.page({ project: "-asks", q: "request" })).not.toHaveProperty("beside");
   });
 });
 

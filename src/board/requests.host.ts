@@ -10,8 +10,10 @@ import { stripPointing } from "../tasks/pointing.line.ts";
 import { matchesSearch, searchWords } from "../tasks/search.match.ts";
 import { NEWEST_ROWS, ROW_PICTURES, type ParkedStep, type RequestDay, type RequestDetail, type RequestRow, type RequestsPage, type TalkRow } from "../tasks/requests.types.ts";
 import { decisionsOf, holdOf, standingDecision } from "../tasks/tasks.decide.ts";
+import { allHanging } from "../tasks/tasks.hanging.ts";
 import { getTask, listHistory, movedTimes, subtasksOf } from "../tasks/tasks.store.ts";
-import { isOpen, type Task, type TaskHistory } from "../tasks/tasks.types.ts";
+import { isOpen, OPEN_STATUSES, type Task, type TaskHistory, type TaskStatus } from "../tasks/tasks.types.ts";
+import { wishesOf } from "../tasks/tasks.wishes.ts";
 import { buildJourney, fateOf, plain, viewOf } from "./journey.build.ts";
 import { requestReader, type JourneyChat } from "./journey.host.ts";
 import { ASKED_MAX, type Journey } from "./journey.types.ts";
@@ -184,8 +186,38 @@ function parkedStep(db: Database, id: number): ParkedStep | undefined {
     .all(id, OWNER_ASSIGNEE).find((t) => isOpen(t.status) && t.status !== "review");
 }
 
+/** How many of an open request's wishes are answered by being done; nothing for a single wish. */
+function wishCount(db: Database, id: number): RequestRow["wishes"] {
+  const list = wishesOf(db, id);
+  if (list.length < 2) return undefined;
+  const counted = list.filter((w) => w.state !== "dropped" && w.state !== "moved");
+  return counted.length ? { done: counted.filter((w) => w.state === "done").length, total: counted.length } : undefined;
+}
+
+/** A request in one of these waits its turn; review and blocked do not. */
+const QUEUED: readonly TaskStatus[] = ["backlog", "todo", "in_progress"];
+
+/** Request number to its place among the ones of its chat that are the manager's turn, in the order of the work. */
+function queuesOf(db: Database, now: number): Map<number, NonNullable<RequestRow["queue"]>> {
+  const waiting = allHanging(db, now).rows.filter((r) => r.kind === "request" && r.turn === "manager" && r.managerId !== null && QUEUED.includes(r.status));
+  const asked = new Map(db.query<{ id: number; at: number }, [string]>(
+    `SELECT t.id, COALESCE(m.at, t.created_at) AS at FROM tasks t
+     LEFT JOIN (SELECT task_id, MIN(at) AS at FROM task_inbox WHERE task_id IN (SELECT value FROM json_each(?1)) AND state IN ('filed','merged') GROUP BY task_id) m ON m.task_id = t.id
+     WHERE t.id IN (SELECT value FROM json_each(?1))`,
+  ).all(JSON.stringify(waiting.map((r) => r.id))).map((r) => [r.id, r.at]));
+  waiting.sort((a, b) => Number(b.status === "in_progress") - Number(a.status === "in_progress") || a.priority - b.priority || asked.get(a.id)! - asked.get(b.id)! || a.id - b.id);
+  const chats = new Map<string, number[]>();
+  for (const r of waiting) {
+    const ids = chats.get(r.managerId!);
+    if (ids) ids.push(r.id);
+    else chats.set(r.managerId!, [r.id]);
+  }
+  return new Map([...chats.values()].filter((ids) => ids.length > 1).flatMap((ids) => ids.map((id, i) => [id, { pos: i + 1, of: ids.length }] as const)));
+}
+
 export function rowsOf(db: Database, chatOf: ChatOf, now: number) {
   const read = reading(db, chatOf, now);
+  let queues: ReturnType<typeof queuesOf> | undefined;
   return (e: Entry): RequestRow => {
     if (e.kind === "open") {
       const m = db.query<{ managerId: string; text: string }, [number]>("SELECT manager_id AS managerId, text FROM task_inbox WHERE id = ?").get(e.id)!;
@@ -198,8 +230,10 @@ export function rowsOf(db: Database, chatOf: ChatOf, now: number) {
     const { journey, open, verified, state, decision, next, yourCheck, movedAt } = read(task, true, e);
     const label = db.query<{ label: string | null }, [number]>("SELECT label FROM tasks WHERE id = ?").get(e.id)?.label ?? null;
     const step = journey.work?.reason === "parked" ? parkedStep(db, task.id) : undefined;
+    const wishes = isOpen(task.status) ? wishCount(db, task.id) : undefined;
+    const queue = isOpen(task.status) ? (queues ??= queuesOf(db, now)).get(task.id) : undefined;
     return {
-      ...(step ? { step } : {}),
+      ...(step ? { step } : {}), ...(wishes ? { wishes } : {}), ...(queue ? { queue } : {}),
       key: `T:${task.id}`, id: task.id, project: task.project, managerId: task.managerId, chatOpen: open, title: journey.title, label, state, status: task.status,
       priority: task.priority, movedAt: movedAt(), askedAt: e.at, saidAt: saidIn(e), updatedAt: journey.updatedAt, closedAt: isOpen(task.status) ? null : task.doneAt ?? task.updatedAt,
       done: journey.done, total: journey.total, waiting: journey.waiting.length, unverified: task.unverified, checked: state === "done" && !task.unverified && verified, last: journey.events[0] ?? null, ...(decision ? { decision } : {}),
@@ -224,6 +258,18 @@ function withPictures(db: Database, rows: readonly RequestRow[]): void {
     const had = row.pictures ?? { items: [], total: 0 };
     row.pictures = { items: [...had.items, ...found].slice(0, ROW_PICTURES), total: had.total + found.length };
   }
+}
+
+/** `isMaterial` in SQL. */
+const MATERIAL = "(COALESCE(kind, '') IN ('research','plan') OR source = 'brain')";
+
+/** The open work of the projects outside his requests; nothing when there is none. */
+function besideOf(db: Database, projects: string): RequestsPage["beside"] {
+  const n = db.query<{ tasks: number; material: number }, [string, string]>(
+    `SELECT COALESCE(SUM(parent_id IS NULL AND NOT ${MATERIAL} AND NOT (${OWNER_REQUEST})), 0) AS tasks, COALESCE(SUM(${MATERIAL}), 0) AS material
+     FROM tasks WHERE ${IN_PROJECTS} AND status IN (SELECT value FROM json_each(?))`,
+  ).get(projects, JSON.stringify(OPEN_STATUSES))!;
+  return n.tasks || n.material ? n : undefined;
 }
 
 /** The board's handlers of both reads; 404 while the task system is off. */
@@ -270,8 +316,9 @@ export function requestsPage(db: Database, chatOf: ChatOf, a: { project?: unknow
       days.push((last = { day: d, rows: [], talks: [] }));
     }
     if (e.kind === "question") {
-      const t = db.query<Omit<TalkRow, "at">, [number]>("SELECT id, manager_id AS managerId, text FROM task_inbox WHERE id = ?").get(e.id)!;
-      last.talks.push({ ...t, at: e.at, text: words(t.text) });
+      const { answer, ...t } = db.query<{ id: number; managerId: string; text: string; answer: string | null }, [number]>("SELECT id, manager_id AS managerId, text, answer FROM task_inbox WHERE id = ?").get(e.id)!;
+      const kept = answer ? words(answer) : "";
+      last.talks.push({ ...t, at: e.at, text: words(t.text), ...(kept ? { answer: kept } : {}) });
     } else {
       last.rows.push(row(e));
       count++;
@@ -291,7 +338,8 @@ export function requestsPage(db: Database, chatOf: ChatOf, a: { project?: unknow
   const openEarlier = all.slice(taken).filter((e) => e.kind === "open" || (e.kind === "task" && (openIds.has(e.id) || newest.has(e)))).map(row);
   withPictures(db, [...days.flatMap((d) => d.rows), ...openEarlier]);
   const closed = { done: statuses.filter((t) => t.status === "done").length, cancelled: statuses.filter((t) => t.status === "cancelled").length };
-  return { days, next, closed, ...matched, ...(openEarlier.length ? { openEarlier } : {}) };
+  const beside = find.length ? undefined : besideOf(db, projects);
+  return { days, next, closed, ...matched, ...(openEarlier.length ? { openEarlier } : {}), ...(beside ? { beside } : {}) };
 }
 
 /** `tasks.request`: one request's journey and his messages on it, oldest first. */
@@ -310,5 +358,6 @@ export function requestDetail(db: Database, chatOf: ChatOf, id: unknown, now: nu
   const row = rowsOf(db, once(chatOf), now)({ kind: "task", id: task.id, at: said[0]?.at ?? task.createdAt, said: said.at(-1)?.at, project: task.project });
   withPictures(db, [row]);
   const family = [task, ...subtasksOf(db, task.id)].map((t) => ({ id: t.id, title: plain(t.title) }));
-  return { journey, messages, row, ...(decisions.length ? { decisions } : {}), ...resultOf(task), ...detailProofs(db, family) };
+  const wishes = wishesOf(db, task.id);
+  return { journey, messages, row, ...(wishes.length ? { wishes } : {}), ...(decisions.length ? { decisions } : {}), ...resultOf(task), ...detailProofs(db, family) };
 }
