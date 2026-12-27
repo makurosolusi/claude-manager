@@ -86,7 +86,8 @@ export function ReplyButton({ chat, message: m, mine, line, topic, elsewhere }: 
   if (elsewhere || !canReplyTo(id)) return line ? <div className={`flex min-w-0 max-w-full ${side}`}>{line}</div> : null;
   const button = <Picks chat={chat} to={{ id, mine, at: sentAt(m), text: m.text }} topic={topic} className={line ? "flex-none" : `${IN_GAP} ${side}`} />;
   if (!line) return button;
-  return <div className={`${IN_GAP} ${side} flex max-w-full min-w-0 items-center gap-1 ${mine ? "" : "flex-row-reverse"}`}>{line}{button}</div>;
+  // His line ends at the right edge, under the time: the button stands before it, so hidden it leaves no hole there.
+  return <div className={`${IN_GAP} ${side} flex max-w-full min-w-0 items-center gap-1 ${mine ? "" : "flex-row-reverse"}`}>{mine ? <>{button}{line}</> : <>{line}{button}</>}</div>;
 }
 
 /** The manager's whole answer, in the row of its footer. */

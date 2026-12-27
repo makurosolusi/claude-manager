@@ -9,7 +9,7 @@ import { SentText } from "../src/web/components/pointing.chip.tsx";
 import { replyToPart } from "../src/web/components/selection.toolbar.tsx";
 import { getFocusPick, setFocusPick } from "../src/web/lib/companion.focus.ts";
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
-import { ReplyStrip } from "../src/web/components/workspace.reply.to.tsx";
+import { ReplyButton, ReplyStrip } from "../src/web/components/workspace.reply.to.tsx";
 import { dropCarried, getReply, gist, previewWords, sendWithReply, setReply, takeReply } from "../src/web/lib/chat.reply.ts";
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
 import { chatDraftKey, saveDraft } from "../src/web/lib/chat.draft.ts";
@@ -219,6 +219,13 @@ describe("on the page", () => {
     expect(thread()).not.toContain("Reply to:");
     // With a mouse: the button takes back its own 24 px and the flex gap, and its row reaches into the gap so it is not clipped.
     for (const cls of ["[@media(hover:hover)]:-mt-2", "[@media(hover:hover)]:-mb-6", "[@media(hover:hover)]:h-6!", "[@media(hover:hover)]:has-[[data-reply-button]]:pb-6"]) expect(html).toContain(cls);
+  });
+
+  test("under his message the buttons come before the line, so the line ends at the right edge", () => {
+    const html = renderToStaticMarkup(<ReplyButton chat="c1" message={{ id: "u1", text: "run the build" }} mine line={<span>Read while it was working</span>} />);
+    expect(html.indexOf('data-reply-button="again"')).toBeGreaterThan(-1);
+    expect(html.indexOf("Read while it was working")).toBeGreaterThan(html.indexOf('data-reply-button="again"'));
+    expect(html).not.toContain("flex-row-reverse");
   });
 
   describe("under a finished answer", () => {
