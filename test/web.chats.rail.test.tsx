@@ -5,7 +5,7 @@ import { CompactChats, CompactToggle } from "../src/web/components/workspace.rai
 import { ResizableRail } from "../src/web/components/workspace.rail.resize.tsx";
 import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import { CHATS_RAIL_KEY, ChatsRailContext, RAIL_COMPACT_ATTR, RAIL_NARROW_PX, readCompact, saveCompact } from "../src/web/lib/workspace.chats.rail.ts";
-import { CHATS_OPEN_KEY } from "../src/web/lib/workspace.chats.panel.ts";
+import { CHATS_OPEN_KEY, TREE_HEIGHT_KEY } from "../src/web/lib/workspace.chats.panel.ts";
 import { sidebarKey } from "../src/web/lib/workspace.sidebar.keys.ts";
 
 const g = globalThis as unknown as { localStorage?: unknown; matchMedia?: unknown };
@@ -88,6 +88,22 @@ describe("auto-collapse on narrow screens", () => {
     store({ [CHATS_OPEN_KEY]: "open" });
     viewport(800);
     expect(rail()).toContain("Search chats");
+  });
+});
+
+describe("the projects' share while the chat history is open", () => {
+  const section = () => rail().match(/<section[^>]*aria-label="Projects"[^>]*>/)![0];
+  test("up to 62% in a wide window with no height of his own; the phone and mid sizes as before", () => {
+    store({ [CHATS_OPEN_KEY]: "open" });
+    viewport(1440);
+    for (const c of ["lg:max-h-[62%]", "max-h-[50%]", "max-sm:max-h-[42%]"]) expect(section()).toContain(c);
+    expect(section()).not.toContain("style=");
+  });
+  test("a height he dragged wins, without a limit", () => {
+    store({ [CHATS_OPEN_KEY]: "open", [TREE_HEIGHT_KEY]: "300" });
+    viewport(1440);
+    expect(section()).toContain('style="height:300px"');
+    expect(section()).not.toContain("max-h-");
   });
 });
 
