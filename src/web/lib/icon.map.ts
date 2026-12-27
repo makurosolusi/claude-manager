@@ -1,13 +1,14 @@
 import {
   Activity, ArrowDown, Bug, ClipboardCheck, ClipboardList, BellRing, ScrollText, BookKey, ArrowRight, ArrowUp, Ban, BookOpen, Boxes, Bot, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft,
   ChevronsRight, ChevronsUpDown, CircleCheck, CircleHelp, CirclePause, CircleSlash, Clock, Code, Coins, Columns3, Compass, Copy,
-  Cpu, DatabaseZap, Download, Ellipsis, Feather, FilePen, FilePlus, FileText, FolderGit2, FolderOpen, FolderSearch, FunnelX,
+  Cpu, DatabaseZap, Ellipsis, Feather, FolderGit2, FolderOpen, FunnelX,
   Gauge, Gem, Gift, GitBranch, Glasses, Globe,Group, Hammer, HardDrive, Inbox, Layers, LayoutDashboard, Leaf, ListFilter, ListTodo, LoaderCircle, Lock,
   Mail, MessageCircleQuestionMark, MessageSquare,MessagesSquare, Monitor, Moon, NotebookPen, OctagonX, PenLine, Plug, Radio, Rocket, RotateCcw, Rows3, Rows4, Scissors,
   Crown, Pencil, Search, SearchX, ShieldCheck, Shrink, SlidersHorizontal, SquareTerminal, Sun, Telescope, TextSearch, Timer, TriangleAlert, UserCog, UserRound, Users,
   Laptop, Menu, Store, Network, PanelLeftClose, PanelLeftOpen, Send, Server, ServerOff, Settings, Shield, Smile, Sparkles, WifiOff, Workflow, Wrench, X, Zap, type LucideIcon,
 } from "lucide-react";
 import type { ModelFamily, TierKey } from "./model.tier.ts";
+import { toolKind } from "./tool.kinds.ts";
 
 /** Icon per model family. */
 export const FAMILY_ICON: Record<ModelFamily, LucideIcon> = { opus: Gem, sonnet: Feather, haiku: Leaf, fable: BookOpen, other: Cpu };
@@ -51,14 +52,5 @@ export const UI_ICON = {
   crown: Crown, edit: Pencil, lock: Lock, copy: Copy, viewAll: ArrowRight, unpriced: CircleHelp, model: Boxes, tier: SlidersHorizontal, back: ChevronLeft,
 } satisfies Record<string, LucideIcon>;
 
-const TOOL_ICON: Record<string, LucideIcon> = {
-  Read: FileText, Edit: FilePen, MultiEdit: FilePen, Write: FilePlus, NotebookEdit: NotebookPen, Bash: SquareTerminal,
-  Agent: Bot, Task: Bot, WebSearch: Globe, WebFetch: Download, Grep: TextSearch, Glob: FolderSearch, TodoWrite: ListTodo,
-  AskUserQuestion: CircleHelp, ExitPlanMode: ListTodo,
-};
-const MCP_PREFIX = "mcp__";
-
-/** Icon for a tool name: exact match, `mcp__*` → Plug, anything else → Wrench. */
-export function toolIcon(name: string): LucideIcon {
-  return (Object.hasOwn(TOOL_ICON, name) ? TOOL_ICON[name] : undefined) ?? (name.startsWith(MCP_PREFIX) ? Plug : Wrench);
-}
+/** Icon for a tool name, from the one table of tools (tool.kinds.ts). */
+export const toolIcon = (name: string): LucideIcon => toolKind(name).icon;

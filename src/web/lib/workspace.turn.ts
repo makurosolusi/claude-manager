@@ -8,6 +8,7 @@ import { stripTaskId } from "./task.title.ts";
 import { roleName } from "./roles.words.ts";
 import { andList, botLabel, personaFor, speakerName, type Speaker } from "./workspace.persona.ts";
 import { botStateOf, delegationOf, workingNow } from "./workspace.team.ts";
+import { knownTool } from "./tool.kinds.ts";
 
 // Who did what in one reply, and what the team is doing right now: pure, from the chat state the page already holds
 // (messages, tool calls, the host's worker list, the turn footers and the change history). Tested without a DOM.
@@ -20,6 +21,7 @@ const SAY = words(
     working: (name: string) => `${name} is working`, stopped: (name: string) => `${name} stopped`, problem: (name: string) => `${name} ran into a problem`, finished: (name: string) => `${name} finished`,
     waiting: (n: number) => `Waiting on ${plural(n, "helper")}`, starting: "Getting started", using: (tool: string) => `Using ${tool}`,
     reading: "Reading files", editing: "Editing files", running: "Running commands", searching: "Searching the project", online: "Looking things up online", planning: "Updating its plan", handing: "Handing off a task",
+    sending: "Sending a message", noting: "Checking its notes", speaking: "Speaking", tooling: "Using a tool", looking: "Looking something up",
     done: "Done", checking: "Checking results", planningNow: "Planning…", bots: (n: number) => plural(n, "bot"), directly: "Answered directly",
     followUp: (bot: string) => `Ask the ${bot} agent to follow up on your last answer: `,
   },
@@ -28,6 +30,7 @@ const SAY = words(
     working: (name) => `${name} sedang bekerja`, stopped: (name) => `${name} berhenti`, problem: (name) => `${name} menemui masalah`, finished: (name) => `${name} selesai`,
     waiting: (n) => `Menunggu ${fmtInt(n)} helper`, starting: "Mulai bekerja", using: (tool) => `Memakai ${tool}`,
     reading: "Membaca file", editing: "Mengubah file", running: "Menjalankan perintah", searching: "Mencari di proyek", online: "Mencari di internet", planning: "Memperbarui rencananya", handing: "Menyerahkan tugas",
+    sending: "Mengirim pesan", noting: "Membuka catatan", speaking: "Berbicara", tooling: "Memakai tool", looking: "Mencari sesuatu",
     done: "Selesai", checking: "Memeriksa hasil", planningNow: "Merencanakan…", bots: (n) => `${fmtInt(n)} bot`, directly: "Dijawab langsung",
     followUp: (bot) => `Minta agent ${bot} menindaklanjuti jawaban terakhir Anda: `,
   },
@@ -96,11 +99,15 @@ const STEP: [string[], "reading" | "editing" | "running" | "searching" | "online
   [["WebSearch", "WebFetch"], "online"], [["TodoWrite", "TaskCreate", "TaskUpdate"], "planning"],
   [["Agent", "Task"], "handing"],
 ];
+/** The words of a tool the table knows (tool.kinds.ts) but STEP does not name, by its activity. */
+const ACT_STEP = { run: "running", look: "looking", web: "online", plan: "planning", send: "sending", brain: "noting", speak: "speaking", tool: "tooling" } as const;
+
 /** A worker's last tool in plain words ("Reading files"); no tool yet is "Getting started". */
 export function stepWords(tool: string | null | undefined): string {
   const t = SAY();
   if (!tool) return t.starting;
-  const step = STEP.find(([names]) => names.includes(tool))?.[1];
+  const act = knownTool(tool)?.act;
+  const step = STEP.find(([names]) => names.includes(tool))?.[1] ?? (act && act in ACT_STEP ? ACT_STEP[act as keyof typeof ACT_STEP] : undefined);
   return step ? t[step] : t.using(tool.startsWith("mcp__") ? tool.split("__").at(-1)! : tool);
 }
 

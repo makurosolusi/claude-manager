@@ -16,7 +16,15 @@
   .act-meridian { transform-origin: center; animation: act-meridian 1.8s ease-in-out infinite; }
   .act-glass { transform-origin: center; animation: act-glass 3s ease-in-out infinite; }
   .act-bell { transform-origin: 50% 0%; animation: act-bell 2.4s ease-in-out infinite; }
-  .act-face:is([data-act="think"], [data-act="write"], [data-act="run"], [data-act="read"], [data-act="look"], [data-act="web"]) [data-eyes] {
+  .act-tick { animation: act-tick 1.6s ease-in-out infinite; }
+  .act-tick + .act-tick { animation-delay: 0.4s; }
+  .act-plane { animation: act-plane 1.6s ease-in-out infinite; }
+  .act-brain { transform-origin: center; animation: act-brain 2s ease-in-out infinite; }
+  .act-bar { transform-origin: center; animation: act-bar 1.1s ease-in-out infinite; }
+  .act-bar:nth-child(2) { animation-delay: 0.18s; }
+  .act-bar:nth-child(3) { animation-delay: 0.36s; }
+  .act-wrench { transform-origin: center; animation: act-wrench 1.4s ease-in-out infinite; }
+  .act-face:is([data-act="think"], [data-act="write"], [data-act="run"], [data-act="read"], [data-act="look"], [data-act="web"], [data-act="plan"], [data-act="send"], [data-act="brain"], [data-act="speak"], [data-act="tool"]) [data-eyes] {
     animation: act-eyes 2.4s ease-in-out infinite;
   }
 }
@@ -30,4 +38,9 @@
 @keyframes act-meridian { 50% { transform: scaleX(2); } }
 @keyframes act-glass { 0%, 70% { transform: rotate(0); } 100% { transform: rotate(180deg); } }
 @keyframes act-bell { 0%, 50%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(-16deg); } 20%, 40% { transform: rotate(14deg); } }
-@keyframes act-eyes { 0%, 100% { transform: translateX(-2.5px); } 50% { transform: translateX(2.5px); } }
+@keyframes act-tick { 0%, 50%, 100% { transform: translateY(0); } 25% { transform: translateY(-2px); } }
+@keyframes act-plane { 50% { transform: translate(1.3px, -1.3px); } }
+@keyframes act-brain { 50% { transform: scale(1.12); } }
+@keyframes act-bar { 50% { transform: scaleY(0.45); } }
+@keyframes act-wrench { 0%, 100% { transform: rotate(-14deg); } 50% { transform: rotate(14deg); } }
+@keyframes act-eyes{ 0%, 100% { transform: translateX(-2.5px); } 50% { transform: translateX(2.5px); } }

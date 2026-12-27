@@ -2,6 +2,7 @@ import { words } from "../../lang/lang.ts";
 import { summarizeInput } from "@/lib/approval.summary.ts";
 import { fmtInt } from "@/lib/format.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
+import { knownTool, type Said } from "@/lib/tool.kinds.ts";
 import { toolSentence } from "@/lib/workspace.model.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 
@@ -17,6 +18,17 @@ const firstLine = (s: string): string => s.trim().split("\n")[0] ?? "";
 const countLines = (s: string): number => (s ? s.split("\n").length : 0);
 const MCP = /^mcp__(.+?)__(.+)$/;
 
+/** The words of a tool that has none of its own above; a subject from its input is added when it has one. */
+function saidLine(said: Said, i: Record<string, unknown>, hidePaths: boolean | undefined): ToolLine {
+  const say = SAY();
+  const part = (v: unknown) => taskText(firstLine(str(v)), hidePaths);
+  const subject = said === "taskAdded" ? part(i.subject) : said === "messageSent" ? part(i.summary) : "";
+  const skill = said === "skillUsed" ? part(i.skill) : "";
+  const key = said === "taskUpdated" && i.status === "completed" ? "taskFinished" : said;
+  const text = skill ? say.skillNamed(skill) : say.said[key];
+  return { text: subject ? `${text}: ${subject}` : text, mono: false };
+}
+
 /** A path by its last two segments ("lib/x.ts"); only the last one while privacy mode (hidePaths) is on. */
 function shortPath(p: string, hidePaths?: boolean): string {
   const parts = p.split(/[\\/]/).filter(Boolean);
@@ -28,13 +40,13 @@ const brainText = (i: Record<string, unknown>) => firstLine(str(i.text) || str(i
 function mcpLine(t: ToolCall, i: Record<string, unknown>): ToolLine {
   const [, server = "", tool = t.name] = MCP.exec(t.name) ?? [];
   if (tool === "brain_add") return { text: SAY().savedBrain(brainText(i)), mono: false };
-  if (/^brain_(search|list|get|read|show)/.test(tool)) return { text: SAY().lookedBrain, mono: false };
+  if (/^brain_(search|list|get|read|show|recall)/.test(tool)) return { text: SAY().lookedBrain, mono: false };
   if (tool.startsWith("brain_")) return { text: SAY().editedBrain, mono: false };
   return { text: [`${tool} (${server})`, summarizeInput(i)].filter(Boolean).join(" "), mono: false };
 }
 
 /** The first words of the Indonesian labels below: each gets "Gagal" in front. */
-const ID_VERB_RE = /^(Menyimpan|Mencari|Menemukan|Mengedit|Menulis|Membaca|Mengambil|Memperbarui|Menghentikan|Bertanya|Menunjukkan) /;
+const ID_VERB_RE = /^(Menyimpan|Mencari|Menemukan|Mengedit|Menulis|Membaca|Mengambil|Memperbarui|Menghentikan|Bertanya|Menunjukkan|Menambah|Menyelesaikan|Melihat|Mengirim|Memakai|Berbicara|Mengurus|Merapikan|Mencatat|Memeriksa|Mengubah)\b/;
 
 const SAY = words(
   {
@@ -44,7 +56,9 @@ const SAY = words(
         [/^Saved /, "Couldn't save "], [/^Sent /, "Couldn't send "], [/^Added /, "Couldn't add "], [/^Created /, "Couldn't create "],
         [/^Opened /, "Couldn't open "], [/^Closed /, "Couldn't close "], [/^Granted /, "Couldn't grant "], [/^Edited /, "Couldn't edit "],
         [/^Wrote /, "Couldn't write "], [/^Read /, "Couldn't read "], [/^Fetched /, "Couldn't fetch "], [/^Searched /, "Couldn't search "],
-        [/^Looked up /, "Couldn't look up "], [/^Found /, "Couldn't find "], [/^Updated /, "Couldn't update "], [/^Stopped /, "Couldn't stop "],
+        [/^Looked /, "Couldn't look "], [/^Finished /, "Couldn't finish "], [/^Used /, "Couldn't use "], [/^Talked /, "Couldn't talk "],
+        [/^Handled /, "Couldn't handle "], [/^Sorted /, "Couldn't sort "], [/^Filed /, "Couldn't file "], [/^Spoke$/, "Couldn't speak"],
+        [/^Showed /, "Couldn't show "], [/^Changed /, "Couldn't change "], [/^Found /, "Couldn't find "], [/^Updated /, "Couldn't update "], [/^Stopped /, "Couldn't stop "],
       ];
       for (const [re, to] of verbs) if (re.test(text)) return text.replace(re, to);
       return /^[A-Z][a-z]+ed\b/.test(text) ? `Failed: ${text}` : text;
@@ -61,6 +75,15 @@ const SAY = words(
     todos: (n: number) => `Updated the to-do list (${n} ${n === 1 ? "item" : "items"})`,
     steps: (n: number) => `${n} work ${n === 1 ? "step" : "steps"}`,
     asked: "Asked you a question", planned: "Showed you its plan",
+    skillNamed: (skill: string) => `Used the skill ${skill}`,
+    said: {
+      taskAdded: "Added a task", taskUpdated: "Updated a task", taskFinished: "Finished a task", tasksSeen: "Looked at the tasks", helperStopped: "Stopped a helper",
+      messageSent: "Sent a message", skillUsed: "Used a skill", toolSought: "Looked for a tool", recalled: "Looked back in the chat", telegramSent: "Sent to Telegram",
+      peerTalked: "Talked with another manager", reportSent: "Sent a report", browserUsed: "Used the browser", terminalUsed: "Used a terminal",
+      permission: "Handled a permission", requests: "Sorted the requests", question: "Filed a question for you", reminders: "Handled reminders",
+      schedule: "Handled a schedule", spoke: "Spoke", pictureShown: "Showed you a picture", helpersSeen: "Looked at the helpers", appSeen: "Looked in the app",
+      settingChanged: "Changed a setting", linkSought: "Looked up a link",
+    } satisfies Record<Said | "taskFinished", string>,
   },
   {
     failed: (text) => (ID_VERB_RE.test(text) ? `Gagal ${text.charAt(0).toLowerCase()}${text.slice(1)}` : text),
@@ -76,6 +99,15 @@ const SAY = words(
     todos: (n) => `Memperbarui list tugas (${fmtInt(n)} item)`,
     steps: (n) => `${fmtInt(n)} langkah kerja`,
     asked: "Bertanya kepada Anda", planned: "Menunjukkan rencananya",
+    skillNamed: (skill) => `Memakai skill ${skill}`,
+    said: {
+      taskAdded: "Menambah tugas", taskUpdated: "Memperbarui tugas", taskFinished: "Menyelesaikan tugas", tasksSeen: "Melihat list tugas", helperStopped: "Menghentikan helper",
+      messageSent: "Mengirim pesan", skillUsed: "Memakai skill", toolSought: "Mencari tool", recalled: "Mencari di obrolan lama", telegramSent: "Mengirim ke Telegram",
+      peerTalked: "Berbicara dengan manager lain", reportSent: "Mengirim laporan", browserUsed: "Memakai browser", terminalUsed: "Memakai terminal",
+      permission: "Mengurus izin", requests: "Merapikan permintaan", question: "Mencatat pertanyaan untuk Anda", reminders: "Mengurus pengingat",
+      schedule: "Mengurus jadwal", spoke: "Berbicara", pictureShown: "Menunjukkan gambar", helpersSeen: "Memeriksa helper", appSeen: "Melihat data aplikasi",
+      settingChanged: "Mengubah pengaturan", linkSought: "Mencari link",
+    },
   },
 );
 
@@ -121,7 +153,7 @@ function successLine(t: ToolCall, hidePaths?: boolean): ToolLine {
     case "ExitPlanMode": return { text: say.planned, mono: false };
     case "BashOutput": return { text: say.shellRead, mono: false };
     case "KillShell": return { text: say.shellStopped, mono: false };
-    case "Read": {
+    case "NotebookRead": case "LS": case "Read": {
       const from = typeof i.offset === "number" ? i.offset : null;
       const lines = typeof i.limit === "number" ? i.limit : null;
       const range = from !== null && lines !== null ? say.lines(from, from + lines - 1) : from !== null ? say.fromLine(from) : "";
@@ -155,6 +187,8 @@ function successLine(t: ToolCall, hidePaths?: boolean): ToolLine {
       return { text: say.todos(n), mono: false };
     }
     default: {
+      const said = knownTool(t.name)?.say;
+      if (said) return saidLine(said, i, hidePaths);
       if (MCP.test(t.name)) return mcpLine(t, i);
       return { text: [t.name, summarizeInput(i)].filter(Boolean).join(" "), mono: false };
     }
