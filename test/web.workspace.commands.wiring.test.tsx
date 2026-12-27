@@ -24,6 +24,8 @@ let box: HTMLElement;
 let root: Root;
 let posts: string[] = [];
 let effortStatus = 200;
+/** The name the host has taken; "" = it refuses one. */
+let renamed = "";
 let phone = false;
 /** The elements `openOption` clicked. */
 let clicked: Node[] = [];
@@ -43,10 +45,11 @@ const answer = (input: string, init?: RequestInit): Promise<Response> => {
   if (path === "/api/session") return Promise.resolve(Response.json({ token: "t", write: true }));
   if (init?.method === "POST") {
     posts.push(path);
+    if (path === "/api/managers/c1/rename" && renamed) return Promise.resolve(Response.json({ manager: { ...chat, name: renamed } }));
     return Promise.resolve(path === EFFORT_POST && effortStatus === 200 ? Response.json({ manager: { ...chat, effort: "high" }, applied: "live" }) : Response.json({ error: "busy" }, { status: 409 }));
   }
   if (path === "/api/managers/c1") return Promise.resolve(Response.json({ manager: chat, approvals: [], events: [{ type: "user", id: "u1", text: "Please ship the shop", at: chat.createdAt }], health: [], workers: [] }));
-  if (path === "/api/managers") return Promise.resolve(Response.json({ managers: [chat] }));
+  if (path === "/api/managers") return Promise.resolve(Response.json({ managers: [renamed ? { ...chat, name: renamed } : chat] }));
   if (path === "/api/workspace/roots") return Promise.resolve(Response.json({ roots: [{ id: "/work/shop", name: "shop" }] }));
   return Promise.resolve(Response.json({ error: `no fixture for ${path}` }, { status: 404 }));
 };
@@ -91,7 +94,7 @@ afterAll(async () => {
 });
 beforeEach(() => {
   setCurrentLang("en");
-  posts = []; clicked = []; writes = []; saved.clear(); effortStatus = 200; phone = false;
+  posts = []; clicked = []; writes = []; saved.clear(); effortStatus = 200; renamed = ""; phone = false;
   warn = spyOn(console, "warn").mockImplementation(() => {});
   forgetManagers();
   box = tinyBox();
@@ -156,6 +159,54 @@ describe("/effort high and Enter", () => {
     expect(area().value).toBe("");
     expect(effortWrites()).toHaveLength(1);
     expect(all((n) => attr(n, "data-chat-option") === "effort").map((n) => attr(n, "aria-label"))).toEqual(["Effort: High"]);
+  });
+});
+
+describe("/rename", () => {
+  test("the header shows the new name as soon as the line does; a refused one keeps the old", async () => {
+    const shown = () => all((n) => n.nodeName === "#text").filter((n) => String((n as { data?: string }).data ?? n.textContent) === "Toko").length;
+    await livePage();
+    await enter("/rename Toko");
+    expect(shown()).toBe(0);
+    renamed = "Toko";
+    await enter("/rename Toko");
+    expect(posts).toHaveLength(2);
+    expect(box.textContent).toContain('Chat renamed to "Toko".');
+    expect(shown()).toBeGreaterThan(0);
+  });
+});
+
+describe("a new chat puts the cursor in its box", () => {
+  /** The ids `focus` was called on while `at` held it. */
+  const focused = async (at: unknown, go: () => Promise<void> = newPage) => {
+    const proto = elementProto();
+    const before = proto.focus;
+    const ids: (string | null)[] = [];
+    proto.focus = function (this: Node) { ids.push(attr(this, "id")); };
+    Object.assign(document, { activeElement: at });
+    const find = document.getElementById;
+    document.getElementById = ((id: string) => all((n) => attr(n, "id") === id)[0] ?? null) as never;
+    try { await go(); } finally { proto.focus = before; document.getElementById = find; Object.assign(document, { activeElement: null }); }
+    return ids.filter((id) => id === "workspace-composer").length;
+  };
+  const element = (newChat: boolean) => ({ matches: (s: string) => newChat && s === "[data-new-chat]" });
+
+  test("after New chat, or with the focus nowhere", async () => {
+    expect(await focused(element(true))).toBe(1);
+  });
+  test("after /clear in a chat, whose box is gone", async () => {
+    await livePage();
+    expect(await focused(null, async () => {
+      await enter("/clear");
+      expect(window.location.hash).toBe("#/workspace?root=%2Fwork%2Fshop");
+      await draw(createElement(WorkspacePage, { params: new URLSearchParams("root=/work/shop") }));
+    })).toBeGreaterThan(0);
+  });
+  test("not while he is elsewhere on the page, and not on a touch screen", async () => {
+    expect(await focused(element(false))).toBe(0);
+    flushSync(() => root.render(null));
+    phone = true;
+    expect(await focused(null)).toBe(0);
   });
 });
 

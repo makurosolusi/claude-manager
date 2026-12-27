@@ -34,13 +34,22 @@ const BUSY_SAY = words(
   { busy: (max, _sent) => `Sudah ada ${max} chat yang berjalan dan semuanya sibuk. Tunggu satu selesai, atau hentikan satu.` },
 );
 
-/** An error in the owner's words: what the server said (by its code where the page has words for it), without the request it was about. */
+/** How the server's sentence starts when the host is stopped (host.client.ts); the socket path and errno follow. */
+export const HOST_DOWN = "claude-manager host is not running";
+const DOWN_SAY = words({ down: "the app's background part is not running." }, { down: "bagian latar aplikasi sedang tidak berjalan." });
+
+const saidBy = (e: unknown): string => (e instanceof ManagersApiError || e instanceof ApiWriteError ? e.serverMessage : e instanceof Error ? e.message : String(e));
+export const isHostDown = (e: unknown): boolean => saidBy(e).startsWith(HOST_DOWN);
+
+/** An error in the owner's words: what the server said (by its code or its first words where the page has words for it), without the request it was about. */
 export function whyOf(e: unknown): string {
   if (e instanceof ManagersApiError && e.code === MANAGERS_BUSY) {
     const max = /\((\d+)\)/.exec(e.serverMessage)?.[1];
     if (max) return BUSY_SAY().busy(max, e.serverMessage);
   }
-  return e instanceof ManagersApiError || e instanceof ApiWriteError ? e.serverMessage : e instanceof Error ? e.message : String(e);
+  if (!isHostDown(e)) return saidBy(e);
+  console.warn(`the host is stopped: ${e instanceof Error ? e.message : saidBy(e)}`);
+  return DOWN_SAY().down;
 }
 
 type Method ="GET" | "POST" | "PUT" | "DELETE";

@@ -2,6 +2,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, te
 import { createElement, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ConnectionCard } from "../src/web/components/claude.connection.tsx";
 import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { resetStore } from "../src/web/lib/api.store.ts";
@@ -289,6 +291,23 @@ describe("the message box", () => {
     await type("/plan fix it, but slowly");
     await h.answer({ ok: true });
     expect([text(), sent]).toEqual(["/plan fix it, but slowly", []]);
+  });
+
+  test("/login opens the settings at the Connections card", async () => {
+    await draw();
+    await enter("/login");
+    expect(window.location.hash).toBe("#/settings/claude-code?focus=claude-connections");
+    expect(renderToStaticMarkup(createElement(ConnectionCard, { readOnly: true }))).toContain('data-spot="claude-connections"');
+  });
+
+  test("a refusal is gone once the same command works", async () => {
+    let down = true;
+    await draw({ commands: { ...ALL, effort: async () => (down ? { ok: false, why: "Effort was not changed." } : { ok: true }) } });
+    await enter("/effort low");
+    expect([text(), alert()]).toEqual(["/effort low", "Effort was not changed."]);
+    down = false;
+    await enter("/effort low");
+    expect([text(), all((n) => n.getAttribute?.("role") === "alert").length]).toEqual(["", 0]);
   });
 
   test("8: read-only: links and /help work, a change says why not", async () => {

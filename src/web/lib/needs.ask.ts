@@ -5,7 +5,7 @@ import { useCallback, useSyncExternalStore } from "react";
 import type { NeedAsk, NeedItem, NeedKind } from "../../needs/needs.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { isCentralRow } from "./central.ts";
-import { askAside, call, ManagersApiError, whyOf } from "./managers.client.ts";
+import { askAside, call, HOST_DOWN, isHostDown, ManagersApiError, whyOf } from "./managers.client.ts";
 import { NEEDS_PATH, refreshNeeds } from "./needs.store.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -28,7 +28,6 @@ const SAY = words(
   },
 );
 
-const HOST_DOWN = "claude-manager host is not running";
 /** The server's and host's sentences for the failures the owner should read in his own language. */
 const KNOWN = [
   ["noAnswer", /^Claude could not answer|^The dashboard did not answer|^the manager wrote no answer|^the manager's turn ended with an error|^the host restarted before|^no answer after|^the chat stopped before/],
@@ -44,7 +43,7 @@ export function plainWhy(why: string): string {
   return known ? SAY()[known[0]] : why;
 }
 
-const failedWhy = (e: unknown): string => (e instanceof ManagersApiError && e.startHost ? HOST_DOWN : whyOf(e));
+const failedWhy = (e: unknown): string => ((e instanceof ManagersApiError && e.startHost) || isHostDown(e) ? HOST_DOWN : whyOf(e));
 
 export interface Asked extends Omit<NeedAsk, "key"> {
   /** Asked beside the chat: `stands` = it stands still for this item, `old` = the host has no other way. */

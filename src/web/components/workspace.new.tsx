@@ -11,6 +11,7 @@ import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { SignInCard, signInReason, type SignInGate } from "@/components/workspace.signin.tsx";
 import { CapCard, ProblemCard } from "@/components/workspace.states.tsx";
 import { parseCap } from "@/lib/managers.list.ts";
+import { touchScreen } from "@/lib/first.field.ts";
 import { useAttachments } from "@/lib/workspace.attach.ts";
 import type { PermissionMode, WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { newChatDraftKey } from "@/lib/chat.draft.ts";
@@ -79,6 +80,11 @@ export function NewChat({ root, agent, agentWaits = false, draft, carry, readOnl
   const [failed, setFailed] = useState<(StartFailure & ReturnType<typeof failureActions> & { exists?: ReturnType<typeof existingActions>; cancel?: () => void }) | null>(null);
 
   useEffect(() => { carry?.settled(); return () => carry?.left(); }, []);
+  useEffect(() => {
+    const at = document.activeElement;
+    // After New chat or /clear he types at once. Whoever is elsewhere on the page keeps his place, and a touch screen its keyboard down.
+    if (!touchScreen() && (!at || at === document.body || at.matches("[data-new-chat]"))) focusComposer();
+  }, []);
   const cap = failed ? parseCap(failed.detail) : null;
   const data = useHeroData();
   const host = useHostState();

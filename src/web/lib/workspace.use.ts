@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import { useApi } from "./api.client.ts";
-import { nextPollMs, pollManagers, readManagers, rememberedManagers } from "./managers.list.shared.ts";
+import { nextPollMs, onManagersRead, pollManagers, readManagers, rememberedManagers } from "./managers.list.shared.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { listHistory, type HistoryItem, type WorkspaceRoot } from "./workspace.client.ts";
 import { rowTitle } from "./workspace.title.ts";
@@ -79,6 +79,7 @@ export function useRecents(root: string | undefined): Recents & {
     void loadLive().then(() => setLiveRead(true));
     return startVisiblePoll(() => loadLive(pollManagers), nextPollMs);
   }, [loadLive]);
+  useEffect(() => onManagersRead((list) => setAll(list.managers)), []); // read by another part of the page, as after /rename
   useEffect(() => { if (first.error) console.warn(`history unavailable: ${first.error.message}`); }, [first.error]);
   const settled = useRef(false); // once true it stays: a change of project does not put the page back to loading
   settled.current ||= liveRead && (!root || !!page || (!first.stale && !!first.error));

@@ -2,6 +2,7 @@ import { words } from "../../lang/lang.ts";
 import { MODEL_CHOICES } from "./budget.model.ts";
 import { claudeHref, type ClaudeTab } from "./claude.params.ts";
 import { editDistance, typoBudget } from "./palette.match.ts";
+import { settingsHref } from "./settings.routes.ts";
 import { TASKS_ROUTE } from "./tasks.route.ts";
 import { effortChoices } from "./workspace.effort.ts";
 import type { ChatMeta } from "./workspace.meta.ts";
@@ -33,7 +34,7 @@ const SAY = words(
       clear: "Start a new chat", effort: "How hard Claude thinks", model: "Which model answers", permissions: "What Claude may do without asking", plan: "Plan first, change nothing yet",
       rename: "Give this chat another name", status: "Show this chat's Overview", btw: "Ask on the side while the work goes on", help: "Show every command", keybindings: "Show the keyboard shortcuts",
       tasks: "Open the tasks", resume: "Open past chats", config: "Open Claude's settings", mcp: "Open the MCP servers", hooks: "Open the hooks", skills: "Open the skills", plugin: "Open the plugins",
-      memory: "Open CLAUDE.md, which Claude always reads", agents: "Open the agents", login: "Open the Claude sign-in",
+      memory: "Open CLAUDE.md, which Claude always reads", agents: "Open the agents", login: "See how Claude is signed in",
       context: "Show how full this chat is", compact: "Summarize this chat to make room", init: "Write a CLAUDE.md for this project", review: "Review code changes", "security-review": "Check the changes for security problems",
       usage: "Show what your plan has used", cost: "Show what this chat cost", doctor: "Check the Claude Code setup",
     } as Readonly<Record<string, string>>,
@@ -51,7 +52,7 @@ const SAY = words(
       clear: "Mulai chat baru", effort: "Seberapa dalam Claude berpikir", model: "Model yang menjawab", permissions: "Yang boleh dilakukan Claude tanpa bertanya", plan: "Buat rencana dulu, belum mengubah apa pun",
       rename: "Ganti nama chat ini", status: "Tampilkan Overview chat ini", btw: "Tanya di samping selagi pekerjaan berjalan", help: "Tampilkan semua perintah", keybindings: "Tampilkan shortcut keyboard",
       tasks: "Buka halaman tugas", resume: "Buka chat yang lalu", config: "Buka pengaturan Claude", mcp: "Buka server MCP", hooks: "Buka hook", skills: "Buka skill", plugin: "Buka plugin",
-      memory: "Buka CLAUDE.md, yang selalu dibaca Claude", agents: "Buka halaman agen", login: "Buka tempat masuk ke Claude",
+      memory: "Buka CLAUDE.md, yang selalu dibaca Claude", agents: "Buka halaman agen", login: "Lihat cara Claude masuk ke akun",
       context: "Tampilkan seberapa penuh chat ini", compact: "Ringkas chat ini supaya lega", init: "Tulis CLAUDE.md untuk proyek ini", review: "Tinjau perubahan kode", "security-review": "Periksa masalah keamanan pada perubahan",
       usage: "Tampilkan pemakaian paket Anda", cost: "Tampilkan biaya chat ini", doctor: "Periksa pemasangan Claude Code",
     },
@@ -103,8 +104,8 @@ const OWN: readonly Own[] = [
   { name: "memory", href: claude("memory") },
   { name: "agents", href: () => "#/agents" },
   { name: "keybindings", act: "shortcuts" },
-  // Signing in stands in the status bar, which every page but the chat has.
-  { name: "login", href: claude("settings") },
+  // The "Connections" card (claude.connection.tsx) says how Claude is signed in.
+  { name: "login", href: () => settingsHref("claude-code", { focus: "claude-connections" }) },
 ];
 const ownOf = (name: string): Own | undefined => OWN.find((o) => o.name === name || o.as?.includes(name));
 export const isOwn = (name: string): boolean => !!ownOf(name);

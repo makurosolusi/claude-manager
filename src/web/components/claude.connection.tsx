@@ -189,7 +189,7 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
   const t = CONN_SAY();
   return (
     <Card>
-      <CardHeader><CardTitle>{t.title}</CardTitle></CardHeader>
+      <CardHeader data-spot="claude-connections"><CardTitle>{t.title}</CardTitle></CardHeader>
       <CardContent className="flex flex-col gap-3">
         {notice && (
           <NoticeBar tone={notice.tone} onClose={() => setNotice(null)}>

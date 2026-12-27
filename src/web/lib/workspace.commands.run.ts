@@ -1,4 +1,5 @@
 import { rename, whyOf } from "./managers.client.ts";
+import { readManagers } from "./managers.list.shared.ts";
 import { oneAtATime, type EffortLevel } from "./smart.client.ts";
 import { rememberEffort } from "./workspace.effort.ts";
 import { rememberModel } from "./workspace.model.ts";
@@ -54,6 +55,8 @@ export function liveHandlers(d: LiveDeeds): Handlers {
     return oneAtATime(`rename:${d.id}`, async () => {
       try {
         await rename(d.id, name);
+        // Read before it is told: the header and the list show the name with the line. The name is saved even when this read fails.
+        await readManagers().catch((e: unknown) => console.warn(`chat ${d.id} renamed, the chat list not read again: ${whyOf(e)}`));
         return { ok: true, say: SAY().renamed(name) };
       } catch (e) {
         console.warn(`chat ${d.id} not renamed: ${whyOf(e)}`);
