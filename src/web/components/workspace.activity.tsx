@@ -107,7 +107,7 @@ interface Props {
 /** The working bots as chips; they wrap onto more lines rather than hide. */
 function StripChips({ bots, onOpenWorker }: { bots: ActiveBot[]; onOpenWorker?: (taskId: string) => void }) {
   return (
-    <ul aria-label={SAY().bots} className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:-space-x-1.5 max-sm:gap-0">
+    <ul aria-label={SAY().bots} className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
       {bots.map((b) => <li key={b.taskId} className="shrink-0"><WorkerChip bot={b} onOpenWorker={onOpenWorker} /></li>)}
     </ul>
   );

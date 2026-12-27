@@ -233,6 +233,12 @@ describe("a person inside ActFace", () => {
     expect(out).not.toMatch(/margin-left|z-index/);
   });
 
+  test.each(["presence.pill", "session.row", "workspace.speaker", "workspace.dock.now", "workspace.starters", "workspace.team.switcher", "workspace.activity"])("%s: no face in its row lies over another", (file) => {
+    const source = web(`components/${file}.tsx`);
+    expect(source).not.toMatch(/-space-x-|(?<![\w-])-ml-(1\.5|2)(?![\w.])|zIndex/);
+    if (file !== "workspace.activity") expect(source).toContain("STACK_GAP");
+  });
+
   test("a face, its stack and its frame share one soft corner", () => {
     expect(worn("run", 32)).toMatch(/class="act-face[^"]*rounded-\[26%\]/);
     expect(STACK_FACE).toContain(`rounded-[${FACE_RADIUS}]`);

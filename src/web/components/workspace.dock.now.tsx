@@ -7,6 +7,7 @@ import { divisionHref } from "@/components/division.card.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { ShellChip } from "@/components/shell.chip.tsx";
+import { STACK_GAP } from "@/components/face.stack.tsx";
 import { EndedShellRow } from "@/components/shell.ended.tsx";
 import { SpeakerFace } from "@/components/workspace.speaker.tsx";
 import { WorkerChip } from "@/components/workspace.activity.tsx";
@@ -131,16 +132,16 @@ export function NowBody({ run: r, team, panel = false }: { run: RunData; team?: 
   );
 }
 
-/** Faces shown in the head, overlapping so they fit the 280 px column; the rest is "+2". */
-const FACES_MAX = 3;
+/** Faces shown in the head, side by side and few enough for the 280 px column; the rest is "+2". */
+const FACES_MAX = 2;
 
 /** The faces of who works or waits, in the card's head. */
 function Faces({ names }: { names: readonly string[] }) {
   if (!names.length) return null;
   return (
-    <span aria-hidden className="flex shrink-0 items-center -space-x-1.5">
+    <span aria-hidden className={cn("flex shrink-0 items-center", STACK_GAP)}>
       {names.slice(0, FACES_MAX).map((n, i) => <Face key={`${n}${i}`} role={n} size={18} />)}
-      {names.length > FACES_MAX && <span className="pl-2 text-xs text-muted-foreground">+{names.length - FACES_MAX}</span>}
+      {names.length > FACES_MAX && <span className="text-xs text-muted-foreground">+{names.length - FACES_MAX}</span>}
     </span>
   );
 }
