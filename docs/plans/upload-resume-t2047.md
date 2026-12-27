@@ -10,7 +10,7 @@ Measured on 3.34.0 in a separate copy: the server takes a 3 MB picture in 8 ms; 
 
 `POST /api/workspace/upload`, the existing query plus `upload=<uuid>&offset=<n>&size=<total bytes>`. The body is the bytes from `offset`. Without `upload` the route works exactly as before (pages that are already open, other callers).
 
-1. Parts are 64 KB (one exported constant), one after another per file. Several files may go at the same time.
+1. A part is at most 64 KB; the server refuses more. The page sends one part at a time over all its uploads, because the live chat shares the same line. It starts with 16 KB, doubles after an answer within 1 s, and halves after more than 3 s or a stall, down to 8 KB.
 2. The server appends to `<uuid>.part` in the staging folder, mode 0600. That name can never be taken for a finished image, and the existing 24 h sweep removes it.
 3. A part that isn't the last answers 200 `{ received: <bytes so far> }`. With the last byte in: the same checks and the same 201 answer as before (`{ id }` for a chat picture, `{ path, name, bytes, tracked }` for a project file), then the `.part` file is removed.
 4. An `offset` that isn't what the server has answers 409 `{ received: <bytes it has> }` (0 when it has nothing). The page goes on from there; this is how it resumes, also after the dashboard restarted.
@@ -26,6 +26,7 @@ Measured on 3.34.0 in a separate copy: the server takes a 3 MB picture in 8 ms; 
 3. Removing the chip, and undoing or replacing a drawing, aborts the request and stops the tries (`uploadFile` takes an optional AbortSignal). `whileUploading` is released.
 4. `Attachment` stays `status: "uploading"` with its real progress, which never jumps back, and gets a flag while it waits. The chip then says "Connection lost. Trying again…" / "Koneksi putus. Dicoba lagi…" with the bar still there; no red, no button. It turns back by itself. The Files tree row shows the same.
 5. Send stays disabled while uploading.
+6. The page never reloads itself for a new version while an upload runs (`BuildWatch.safe`).
 
 ## Wrong if
 
