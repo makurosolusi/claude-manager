@@ -74,6 +74,21 @@ describe("true states", () => {
     expect(m.attention.map((a) => [a.chat, a.kind])).toEqual([["q", "needs"]]);
   });
 
+  test("a project's second line and a worktree's name have their pictures", () => {
+    const git = (branch: string | null, dirty = false) => ({ git: { "/p/api": { branch, dirty, main: true, repo: null } } });
+    const pictures = (over: Partial<ModelInput>) => [...tree(input({ roots: [root("/p/api")], ...over })).matchAll(/lucide-(git-branch|coins)\b/g)].map((m) => m[1]);
+    expect(pictures(git("main"))).toEqual(["git-branch"]);
+    // One branch picture on the line, not one more for what is uncommitted.
+    expect(pictures(git("main", true))).toEqual(["git-branch"]);
+    expect(pictures(git(null, true))).toEqual(["git-branch"]);
+    expect(pictures({ cost: { "/p/api": 2 } })).toEqual(["coins"]);
+    expect(pictures({})).toEqual([]);
+    const linked = { git: { "/p/api": { branch: "main", dirty: false, main: true, repo: null }, "/p/wt": { branch: "fix/x", dirty: false, main: false, repo: "/p/api", merged: true } } };
+    const html = tree(input({ roots: [root("/p/api"), root("/p/wt")], ...linked }));
+    expect(html).toMatch(/lucide-git-branch[^>]*>(?:(?!<\/svg>).)*<\/svg><span[^>]*>fix\/x</);
+    expect(html).toContain("lucide-circle-check");
+  });
+
   test("a chat row says its own state", () => {
     const html = rail([mgr("a", "/p/api", {}, view("failed", "turn-failed")), mgr("b", "/p/api", {}, view("paused", "budget")), mgr("c", "/p/api", {}, view("working", "turn", { asks: 1 }))]);
     expect(text(rowOf(html, "a"))).toContain("Stopped by an error");

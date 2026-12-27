@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } fro
 import { Activity, BellRing, Bot, Ellipsis, MessagesSquare, MoonStar, NotebookPen, PanelRight, Timer, Users, type LucideIcon } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { BreakButton } from "@/components/break.button.tsx";
+import { ToneSign } from "@/components/workspace.composer.menu.tsx";
 import { COMPANION_DOCK_ATTR, setCompanionMinimized, useCompanionMode } from "@/components/companion.layer.tsx";
 import { InstallEntry } from "@/components/install.app.tsx";
 import { JOBS_SHORTCUT, JobsFloat } from "@/components/jobs.float.tsx";
@@ -109,7 +110,9 @@ const TONE_ORDER: LiveTone[] = ["danger", "warning", "info"];
 const worstTone = (marks: readonly MoreMark[]): LiveTone => TONE_ORDER.find((t) => marks.some((m) => m.tone === t)) ?? "neutral";
 
 interface EntryProps { id: string; icon: LucideIcon; name: string; /** The state in words; read out with the name, and shown when `quiet` is not set. */ state?: string; quiet?: boolean; mark?: LiveTone; kbd?: string; popup?: "dialog"; onSelect: () => void }
-/** One entry of the More menu: icon, name, its state in words, a dot when it has news, its shortcut. */
+/** The entries whose news in the info tone is work going on. */
+const AT_WORK: ReadonlySet<string> = new Set(["overview", "working", "jobs"]);
+/** One entry of the More menu: icon, name, its state in words, a mark when it has news, its shortcut. */
 export function MoreEntry({ id, icon: Icon, name, state, quiet, mark, kbd, popup, onSelect }: EntryProps) {
   return (
     <button type="button" role="menuitem" data-more={id} aria-haspopup={popup} aria-label={state ? `${name}: ${state}` : name} aria-keyshortcuts={kbd?.replace("⌘", "Meta+").replace("⌥", "Alt+").replace("⇧", "Shift+")}
@@ -117,7 +120,7 @@ export function MoreEntry({ id, icon: Icon, name, state, quiet, mark, kbd, popup
       <Icon aria-hidden className="size-4 flex-none text-muted-foreground" />
       <span className="flex-none">{name}</span>
       <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">{quiet ? "" : state}</span>
-      {mark && <span data-more-dot="entry" className="flex-none"><LiveDot tone={mark} label="" pulse={false} /></span>}
+      {mark && <span data-more-dot="entry" className="flex flex-none">{mark === "info" && AT_WORK.has(id) ? <ActMark act="think" /> : <ToneSign tone={mark} />}</span>}
       {kbd && <kbd className="flex-none font-sans text-xs text-muted-foreground max-sm:hidden">{kbd}</kbd>}
     </button>
   );

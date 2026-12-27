@@ -82,6 +82,20 @@ describe("More", () => {
     expect(html.match(/data-more-dot="button"/g)).toHaveLength(1);
     expect(html).toContain('aria-label="More: 3 unread messages, a job failed, sleep mode is on"');
   });
+  test("the project beside the title has its picture, and only its words are cut", () => {
+    const html = frame({ project: "a-very-long-project-name" });
+    expect(html).toMatch(/lucide-folder-git[^"]*shrink-0[^>]*>.*?<\/svg><span class="min-w-0 truncate">a-very-long-project-name<\/span>/);
+    expect(frame()).not.toContain("lucide-folder-git");
+  });
+  test("a state dot in a row is that state's picture; unread messages keep a dot", () => {
+    const badges = { chat: 3, notes: 0, due: 1, open: 1, jobs: { running: 0, failed: true } };
+    const html = menu({ facts: facts({ badges, phone: true, busy: true, presence: "1 working" }) });
+    const row = (id: string) => html.slice(html.indexOf(`data-more="${id}"`)).split("</button>")[0]!;
+    expect(row("reminders")).toContain("lucide-triangle-alert");
+    expect(row("jobs")).toContain("lucide-octagon-x");
+    expect(row("working")).toContain('data-act="think"');
+    expect(row("messages")).toContain("rounded-full bg-tone-info");
+  });
   test("nothing to say, no dot", () => {
     expect(menu()).not.toContain("data-more-dot");
     expect(menu()).toContain('aria-label="More"');

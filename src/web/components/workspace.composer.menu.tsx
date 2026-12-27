@@ -1,8 +1,11 @@
 import type { ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
+import { Check, OctagonX, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { LiveDot, type LiveTone } from "@/components/live.dot.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
+import { cn } from "@/lib/cn.ts";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 
 // The parts the message box's two menus (Options, voice) share, like the header's More menu.
 
@@ -17,14 +20,25 @@ interface EntryProps {
   onSelect: () => void;
 }
 
-/** One entry: icon, name, its state in words, a dot when that state matters. */
+const picture = (Icon: LucideIcon, tone: LiveTone) => <Icon aria-hidden className={cn("size-3.5 shrink-0", TONE_CLASSES[tone].text)} />;
+
+/** A menu row's state at its end, as a picture; the row's name says it in words. Info and neutral tell no one state: a dot. */
+export function ToneSign({ tone }: { tone: LiveTone }) {
+  if (tone === "warning") return picture(TriangleAlert, tone);
+  if (tone === "danger") return picture(OctagonX, tone);
+  if (tone === "success") return <ActMark act="done" still />;
+  return <LiveDot tone={tone} label="" pulse={false} />;
+}
+
+/** One entry: icon, name, its state in words, its picture when that state matters. */
 export function ComposerEntry({ icon: Icon, name, state, mark, disabled, popup, onSelect }: EntryProps) {
   return (
     <button type="button" role="menuitem" aria-label={state ? `${name}: ${state}` : name} aria-haspopup={popup} disabled={disabled} className={`${MENU_ITEM} disabled:opacity-50`} onClick={(e) => closeMenu(e, onSelect)}>
       <Icon aria-hidden className="size-4 flex-none text-muted-foreground" />
       <span className="flex-none">{name}</span>
       <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">{state}</span>
-      {mark && <LiveDot tone={mark} label="" pulse={false} />}
+      {/* Info here is a setting that is on. */}
+      {mark === "info" ? picture(Check, mark) : mark && <ToneSign tone={mark} />}
     </button>
   );
 }

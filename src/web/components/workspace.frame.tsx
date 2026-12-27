@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, LayoutDashboard, Menu, PanelLeft, X } from "lucide-react";
+import { ProjectName } from "@/components/name.mark.tsx";
 import { NeedsBadge } from "@/components/needs.badge.tsx";
 import type { ChatActions } from "@/components/workspace.chat.menu.tsx";
 import { COMPOSER_ID, focusComposer } from "@/components/workspace.composer.tsx";
@@ -150,7 +151,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHr
               : railAs ? <button ref={button} type="button" aria-label={t.waitingNamed(railAs.label, waiting)} aria-expanded={open} onClick={() => setOpen(true)} className={`relative inline-flex size-11 flex-none items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><LayoutDashboard aria-hidden className="size-5" />{waiting > 0 && <span aria-hidden className="absolute top-0.5 right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-tone-danger px-1 text-[10px] leading-none font-semibold text-white tabular-nums dark:text-background">{waiting > 99 ? "99+" : waiting}</span>}</button>
               : <button ref={button} type="button" aria-label={t.chats} aria-expanded={open} onClick={() => setOpen(true)} className={`relative inline-flex size-11 flex-none items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><Menu aria-hidden className="size-5" />{/* A phone has the number on its bell. */}<NeedsBadge className="absolute top-0.5 right-0.5 max-sm:hidden" /></button>}
             <div className="flex min-w-0 items-center gap-1 px-1 overflow-hidden">
-              {project && <span className="hidden max-w-48 flex-none truncate text-sm text-muted-foreground lg:inline">{project}</span>}
+              {project && <ProjectName name={project} className="hidden max-w-48 flex-none text-sm text-muted-foreground lg:inline-flex" />}
               {project && <ChevronRight aria-hidden className="hidden size-3.5 flex-none text-fg-subtle lg:inline" />}
               <EditableTitle title={shownTitle.current} onRename={onRename} editing={editing} setEditing={setEditing} className="min-w-0" />
             </div>
