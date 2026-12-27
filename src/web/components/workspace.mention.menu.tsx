@@ -81,7 +81,7 @@ export function ManagerMenu({ listId, groups, files = [], lines, active, onPick,
                 {g.trust && <span className="shrink-0 text-muted-foreground">{g.trust}</span>}
                 {g.presence && (
                   <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
-                    {g.online ? <Wifi aria-hidden className="size-3 shrink-0 text-tone-success-fg" /> :<ActMark act="offline" size={12} still />}
+                    {g.online ? <Wifi aria-hidden className="size-3 shrink-0 text-tone-success-fg" /> : <ActMark act="offline" size={12} still />}
                     {g.presence}
                   </span>
                 )}

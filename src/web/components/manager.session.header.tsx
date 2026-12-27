@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Brain, ChevronLeft,MessageSquare, Pencil, Play, Square, SquareTerminal, Star } from "lucide-react";
+import { Brain, ChevronLeft, MessageSquare, Pencil, Play, Square, SquareTerminal, Star } from "lucide-react";
 import { SAY } from "@/components/manager.session.header.words.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import { StopButton } from "@/components/manager.session.stop.tsx";

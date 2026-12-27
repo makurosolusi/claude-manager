@@ -109,7 +109,7 @@ export function PinnedStrip({ children, empty, active, hot, onDragOver, onDrop }
   );
 }
 
-/** One tag (or Untagged): a tag picture in its colour,a header with the count, and its cards. */
+/** One tag (or Untagged): a tag picture in its colour, a header with the count, and its cards. */
 export function BoardColumnView({ column, count, children, onAdd, adding, hot, onDragOver, onDrop }: DropProps & { column: BoardColumn; /** Cards after the drop, while one is dragged. */ count: number; children: ReactNode; /** The header "+"; absent: no button. */ onAdd?: () => void; /** The picker open under the header. */ adding?: ReactNode }) {
   const tag = column.tag;
   return (

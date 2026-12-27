@@ -1,4 +1,4 @@
-import { Cable, CircleHelp, Server,ServerOff, TriangleAlert } from "lucide-react";
+import { Cable, CircleHelp, Server, ServerOff, TriangleAlert } from "lucide-react";
 import { CollapsibleCard } from "@/components/collapsible.card.tsx";
 import { RemoteDetail } from "@/components/remote.card.detail.tsx";
 import { linkIcon } from "@/components/remote.marks.ts";
@@ -13,7 +13,7 @@ import { driftText, healthOf } from "@/lib/remotes.view.ts";
 import { REMOTES_SAY } from "@/lib/remotes.words.ts";
 import { useNow } from "@/lib/now.ts";
 
-/** One remote: a compact row (health picture,name, version with a drift warning, last seen, tunnel, forwards, unread) that opens to the details. Collapsed by default; the choice is remembered per remote. */
+/** One remote: a compact row (health picture, name, version with a drift warning, last seen, tunnel, forwards, unread) that opens to the details. Collapsed by default; the choice is remembered per remote. */
 export function RemoteCard(p: { node: NodeSummary; /** From an earlier visit, not read again yet: nothing is said to be up, and nothing can be changed. */ stale?: boolean; tunnel: TunnelView | undefined; hostRunning: boolean; forwards: ForwardView[] | null; notify: Notify; onChanged: () => void }) {
   const { node, tunnel } = p;
   const now = useNow();

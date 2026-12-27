@@ -74,7 +74,7 @@ export function StatusLine({ view, error, disabled, onRetry }: { view: SpeechVie
               : <HeroIcon aria-hidden className={cn("mt-[5px] size-3.5 shrink-0", TONE_CLASSES[tone].text)} />}
             <span className="min-w-0 [overflow-wrap:anywhere]">{failed ? `Couldn't load voice. ${error.message}` : hero.text}</span>
           </p>
-          {view?.notice && <p className="pl-6text-sm text-tone-warning-fg">{view.notice}</p>}
+          {view?.notice && <p className="pl-6 text-sm text-tone-warning-fg">{view.notice}</p>}
         </div>
         {failed ? <Button type="button" variant="outline" className={ACTION} onClick={onRetry}>Try again</Button>
           : fix && !disabled && <Button type="button" className={cn(ACTION, "shrink-0")} onClick={() => void focusSpot(fix.spot)}>{fix.label}</Button>}
