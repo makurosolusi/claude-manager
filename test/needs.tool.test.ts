@@ -35,6 +35,12 @@ describe("a tool that waits for his yes", () => {
     expect(v.count).toBe(5);
   });
 
+  test("names a site exactly, also one that looks like a secret, without invisible or right-to-left characters", () => {
+    const host = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6.example.com";
+    const reach = { project: "read" as const, network: true, hosts: [`‮${host}​`], secrets: [] };
+    expect(buildNeeds({ ...none, tools: [asked("one", { reach })] }, new Map(), NOW).items[0]!.tool!.reach.hosts).toEqual([host]);
+  });
+
   test("may be put off but not dismissed, and no tool means no card", () => {
     expect(PUT_OFF.tool).toEqual({ later: true, dismiss: false });
     expect(buildNeeds({ ...none, tools: [asked("one")] }, new Map([[`tool:one:2:${"a".repeat(12)}`, NOW + 10]]), NOW)).toMatchObject({ count: 0, later: 1 });
