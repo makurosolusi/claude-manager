@@ -1,9 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { loadConfig } from "../src/config/config.store.ts";
 import { addDivision } from "../src/divisions/divisions.service.ts";
 import { startJobRun } from "../src/host/job.runner.ts";
 import { API_MODULES } from "../src/server/api.routes.ts";
-import { jobsModule as mod } from "../src/server/jobs.api.ts";
+import { jobsModule as mod, makeJobsModule } from "../src/server/jobs.api.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { createJob, finishRun, getJob, startRun } from "../src/jobs/job.store.ts";
 import { useTempHome } from "./test.home.ts";
@@ -105,6 +106,103 @@ describe("jobs API", () => {
   test("a read-only dashboard answers 403 to every write", async () => {
     expect((await send("POST", "/api/jobs", body(), RO)).status).toBe(403);
     expect((await send("DELETE", "/api/jobs/j1", undefined, RO)).status).toBe(403);
+  });
+});
+
+describe("jobs API: one sentence", () => {
+  const state = { claude: true, telegram: true };
+  const probe = { claude: async () => state.claude, telegram: () => state.telegram, folder: () => true };
+  const reply = { kind: "job", title: "Berita AI", schedule: { at: "07:00" }, deliver: "telegram", needs: ["web"], project: "shop" };
+  let answer: unknown = reply;
+  const ask = makeJobsModule({
+    probe, folders: () => ["/tmp/work/shop"],
+    run: async () => ({ code: 0, stdout: JSON.stringify({ structured_output: answer, total_cost_usd: 0.001 }), stderr: "" }),
+  });
+  const post = (path: string, payload: unknown, method = "POST", session = RW) =>
+    ask.write(new Request(`${BASE}${path}`, { method, headers: { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify(payload) }), db, path, session, PORT);
+  const sentence = { type: "ask", brief: "setiap pagi cari berita AI", title: "Berita AI", schedule: { at: "07:00", tz: "UTC" }, needs: ["web"], project: "" };
+  const create = async (over: Record<string, unknown> = {}) => (await json(post("/api/jobs", { ...sentence, ...over }))).job;
+  beforeEach(() => {
+    Object.assign(state, { claude: true, telegram: true });
+    answer = reply;
+    setPrivacy(false);
+  });
+  afterAll(() => setPrivacy(false));
+
+  test("read is a write route: it answers the reading with checks and saves nothing", async () => {
+    expect(ask.isWrite("POST", "/api/jobs/read")).toBe(true);
+    expect((await post("/api/jobs/read", { text: "x" }, "POST", RO)).status).toBe(403);
+    const out = await json(post("/api/jobs/read", { text: "setiap pagi cari berita AI" }));
+    expect(out.reading).toMatchObject({ title: "Berita AI", deliver: "telegram", project: "/tmp/work/shop" });
+    expect(out.checks.map((c: { need: string }) => c.need)).toEqual(["claude", "web", "telegram", "project"]);
+    expect((await json(get("/api/jobs"))).items).toEqual([]);
+    expect((await post("/api/jobs/read", { text: " " })).status).toBe(400);
+  });
+
+  test("read that can't be understood is one plain error", async () => {
+    answer = { kind: "nonsense" };
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    const res = await post("/api/jobs/read", { text: "halo" });
+    log.mockRestore();
+    expect(res.status).toBe(502);
+    expect((await res.json() as { error: string }).error).toBe("Claude could not read this sentence. Try again.");
+  });
+
+  test("privacy mode masks the read project, and the masked name comes back to its folder", async () => {
+    setPrivacy(true);
+    const out = await json(post("/api/jobs/read", { text: "cek shop tiap pagi" }));
+    expect(out.reading.project).toStartWith("[path ");
+    await create({ project: out.reading.project, needs: ["project"] });
+    expect((await getJob("j1")).project).toBe("/tmp/work/shop");
+    const central = await create();
+    expect(central.project).toBe("");
+  });
+
+  test("create takes title, deliver and needs; nothing missing is active, and a client draft is ignored", async () => {
+    const job = await create({ deliver: "app", draft: { missing: ["claude"], saved: true } });
+    expect(job).toMatchObject({ status: "active", title: "Berita AI", deliver: "app", needs: ["web"], project: "" });
+    expect(job.draft).toBeUndefined();
+    const patched = (await json(post("/api/jobs/j1", { title: "Kabar AI", deliver: "telegram", needs: [], draft: { missing: [], saved: false } }, "PATCH"))).job;
+    expect(patched).toMatchObject({ title: "Kabar AI", deliver: "telegram", needs: [], status: "active" });
+    expect(patched.draft).toBeUndefined();
+  });
+
+  test("delivery not given is Telegram when paired, else the app", async () => {
+    expect((await create()).deliver).toBe("telegram");
+    state.telegram = false;
+    expect((await create()).deliver).toBe("app");
+  });
+
+  test("something missing saves a draft that waits, and save turns it on once it is there", async () => {
+    state.telegram = false;
+    const job = await create({ deliver: "telegram" });
+    expect(job).toMatchObject({ status: "paused", pauseReason: "draft", draft: { missing: ["telegram"], saved: true } });
+    expect((await json(post("/api/jobs/j1/save", {}))).job.draft).toEqual({ missing: ["telegram"], saved: true });
+    state.telegram = true;
+    const saved = (await json(post("/api/jobs/j1/save", {}))).job;
+    expect(saved.status).toBe("active");
+    expect(saved.draft).toBeUndefined();
+    expect((await post("/api/jobs/j9/save", {})).status).toBe(404);
+  });
+
+  test("a trial is an unsaved draft that is made due once; deleted, it leaves no trace in the list", async () => {
+    const out = await json(post("/api/jobs", { ...sentence, trial: true }));
+    expect(out.job).toMatchObject({ status: "paused", pauseReason: "draft", draft: { missing: [], saved: false } });
+    expect(out.ran).toBe(false); // no host in tests: it runs once the host is up
+    expect((await getJob("j1")).runNowAt).toBeDefined();
+    await post("/api/jobs/j1", {}, "DELETE");
+    expect((await json(get("/api/jobs"))).items).toEqual([]);
+  });
+
+  test("a run with a kept answer carries its text, but not in privacy mode", async () => {
+    await create();
+    const run = await startRun("j1", "m1");
+    await finishRun(run.id, { status: "ok", answer: "1. Berita" }, "system");
+    expect((await json(get("/api/jobs/j1/runs"))).items[0].text).toBe("1. Berita");
+    setPrivacy(true);
+    const hidden = (await json(get("/api/jobs/j1/runs"))).items[0];
+    expect(hidden.answer).toBe(true);
+    expect(hidden.text).toBeUndefined();
   });
 });
 
