@@ -181,7 +181,7 @@ export function AskView({ initial, usedProjects, onDone, onDetails }: Props) {
         </div>
       )}
       {cannot && (
-        <div role="status" className="flex flex-col items-start gap-2 rounded-lg border bg-card p-4 text-sm">
+        <div role="status" className="flex flex-col items-start gap-2 rounded-lg bg-muted/40 p-4 text-sm">
           <p className="break-words">{cannot.what}</p>
           {cannot.nearest && (
             <Button type="button" variant="outline" size="sm" className="h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal max-sm:min-h-11"

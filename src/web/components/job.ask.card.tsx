@@ -108,7 +108,7 @@ export function AskCardView({ card, projects, stale, saving, onChange, onSignedI
   const pickProject = (v: string) => onChange(withProject(card, v));
 
   return (
-    <section aria-label={card.title} className={`flex flex-col gap-3 rounded-lg border bg-card p-4 ${stale ? "opacity-50" : ""}`}>
+    <section aria-label={card.title} className={`flex flex-col gap-3 rounded-lg bg-muted/40 p-4 ${stale ? "opacity-50" : ""}`}>
       <Title title={card.title} onChange={(title) => onChange({ ...card, title })} />
       <div className="flex flex-wrap gap-2">
         <WhenChip when={card.when} tz={card.tz} onChange={(when) => onChange({ ...card, when })} />
