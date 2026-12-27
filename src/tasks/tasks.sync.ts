@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
+import { OWNER_ASSIGNEE } from "../host/drive.rules.ts";
 import type { ManagerRecord } from "../host/manager.record.ts";
 import type { WorkerView } from "../host/workers.types.ts";
 import { expectedMs } from "../supervise/watchdog.expect.ts";
@@ -8,10 +9,11 @@ import { ridOf, type ReportRecord } from "../verify/verify.types.ts";
 import { holdOf } from "./tasks.decide.ts";
 import type { GitCheck } from "./tasks.git.ts";
 import { finder, firstNamed, labelledRefs, linkLaunch } from "./tasks.link.ts";
+import { delivered, parkAfterIdle } from "./tasks.parked.ts";
 import { completeGuard, step, VERIFIED_HOW, type GuardRun, type TaskEvent } from "./tasks.machine.ts";
 import { projectFiles, removedTreeInMain, treeOf } from "./tasks.proof.ts";
 import { closeAgain, rememberDone } from "./tasks.reopen.ts";
-import { addHistory, applyStep, endRun, getTask, listTasks, openRuns, refreshRun, runsOf, updateFields, upsertRun, upsertTask } from "./tasks.store.ts";
+import { addHistory, applyStep, endRun, getTask, listTasks, openRuns, refreshRun, runsOf, updateFields, upsertRun, upsertTask, type TaskPatch } from "./tasks.store.ts";
 import { OPEN_STATUSES, STUCK_WHY, workerKeyOf, type RunEvidence, type RunOutcome, type Task, type TaskRun } from "./tasks.types.ts";
 
 // The run side of the task ticker (plan §1, §7, §18): folds each manager's workerList and verify records into task runs and
@@ -169,6 +171,26 @@ async function moveBy(s: SyncCtx, run: TaskRun, ev: TaskEvent): Promise<void> {
   if (!run.aside) await fire(s, run.taskId, ev, "host");
 }
 
+/**
+ * A person or the manager put the task in progress and no run since has changed anything: the work has not happened, so a report
+ * does not move it. A spell a helper opened (its status row names the run) moves as before: the task may be that helper's whole job.
+ */
+function workNotDone(db: Database, run: TaskRun): boolean {
+  if (getTask(db, run.taskId)?.status !== "in_progress") return false;
+  const opened = db.query<{ at: number; ref: string | null }, [number]>(
+    "SELECT at, ref FROM task_history WHERE task_id = ? AND kind = 'status' AND new = 'in_progress' ORDER BY id DESC LIMIT 1").get(run.taskId);
+  if (!opened) return false;
+  const runs = runsOf(db, run.taskId);
+  if (runs.some((r) => r.runKey === opened.ref)) return false;
+  return !runs.some((r) => (r.runKey === run.runKey || (r.endedAt !== null && r.endedAt >= opened.at)) && delivered(r.evidence));
+}
+
+/** The assignee patch of a launch or resume; one that takes the task off the owner marks the row, so `parkAfterIdle` can give it back. */
+function assignRun(db: Database, id: number, patch: TaskPatch, runKey: string, at: number): void {
+  const owners = getTask(db, id)?.assigneeName === OWNER_ASSIGNEE;
+  updateFields(db, id, patch, "host", at, undefined, owners ? runKey : undefined);
+}
+
 /** Open tasks of this manager or project: the link candidates. */
 function candidates(db: Database, m: Pick<ManagerRecord, "id" | "projectKey">): Task[] {
   const seen = new Map<number, Task>();
@@ -187,7 +209,7 @@ async function launch(s: SyncCtx, m: Pick<ManagerRecord, "id" | "cwd" | "project
   const taskId = "create" in res
     ? upsertTask(s.db, { project: m.projectKey, cwd: m.cwd, managerId: m.id, scope, title: res.create.title, source: "auto", status: "in_progress", ...assignee }, "host", now).task.id
     : res.taskId;
-  if (!("create" in res)) updateFields(s.db, taskId, assignee, "host", now);
+  if (!("create" in res)) assignRun(s.db, taskId, assignee, runKey, now);
   upsertRun(s.db, { managerId: m.id, runKey, taskId, agentId: w.agentId, name: w.name ?? null, role: w.type, model: null, wstatus: w.status, link: res.link,
     rid: w.agentId ? ridOf(w.agentId) : null, startedAt: Date.parse(w.startedAt) || now });
   addHistory(s.db, taskId, { kind: "run", new: runKey, why: res.link, ref: w.name ?? w.type }, "host", now);
@@ -215,8 +237,12 @@ async function endFromRecord(s: SyncCtx, run: TaskRun, rec: ReportRecord | null,
     await finish(s, run, "failed", endedAt, w, rec);
     await moveBy(s, run, { kind: "failed", runKey: run.runKey, why: rec.label });
   } else if (completed || rec?.status === "DONE" || rec?.status === "PARTIAL") {
+    // A run lost to a restart may not have its record on the row yet; both checks below read it there.
+    refreshRun(s.db, run.managerId, run.runKey, w?.status ?? run.wstatus, ev);
     await finish(s, run, outcomeOf(ev), endedAt, w, rec);
-    await moveBy(s, run, { kind: "reported", runKey: run.runKey, partial: rec?.status === "PARTIAL" });
+    // Before the move: a task back on the owner is never closed by the Review check.
+    parkAfterIdle(s.db, run, s.now());
+    if (!workNotDone(s.db, run)) await moveBy(s, run, { kind: "reported", runKey: run.runKey, partial: rec?.status === "PARTIAL" });
     if (!run.aside) await closeAgain(s, run.taskId);
   } else {
     await finish(s, run, "stopped", endedAt, w, rec);
@@ -264,7 +290,7 @@ async function resume(s: SyncCtx, m: Pick<ManagerRecord, "id" | "projectKey">, s
   upsertRun(s.db, { managerId: m.id, runKey, taskId, agentId: w.agentId, name: w.name ?? null, role: w.type, model: null, wstatus: w.status,
     link: "explicit", rid: w.agentId ? ridOf(w.agentId) : null, startedAt: now, resumedAt: now, aside });
   if (!known) {
-    updateFields(s.db, taskId, { assigneeName: w.name ?? null, assigneeRole: w.type }, "host", now);
+    assignRun(s.db, taskId, { assigneeName: w.name ?? null, assigneeRole: w.type }, runKey, now);
     addHistory(s.db, taskId, { kind: "run", new: runKey, why: "explicit", ref: w.name ?? w.type }, "host", now);
   }
   if (!aside) await rememberDone(s, taskId, () => fire(s, taskId, { kind: "launch", runKey, role: w.type }, "host"));

@@ -12,10 +12,11 @@ import { taskAnalytics } from "../src/tasks/tasks.analytics.ts";
 import { gitCheck } from "../src/tasks/tasks.git.ts";
 import { REVIEW_CHECK_MS, REVIEW_STUCK_MS, syncReview, type SyncCtx } from "../src/tasks/tasks.sync.ts";
 import { STUCK_WHY } from "../src/tasks/tasks.types.ts";
-import { getTask, listHistory, listTasks, runsOf, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
+import { applyStep, getTask, listHistory, listTasks, runsOf, updateFields, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
 import { openTasksDb, TASKS_SCHEMA_VERSION } from "../src/tasks/tasks.db.ts";
 import type { Database } from "bun:sqlite";
 import { writeRecord } from "../src/verify/verify.store.ts";
+import type { ReportRecord } from "../src/verify/verify.types.ts";
 import { callLine, fakeReg, MID, record, resultLine, tempRepo, usageLine, worker } from "./tasks.fixture.ts";
 
 const dirs: string[] = [];
@@ -498,6 +499,170 @@ describe("brain tasks", () => {
     expect(getTask(s.db, t.id)!.status).toBe("done");
     expect(readBrain(key).sections.tasks).toEqual([]);
     expect(readHistory(key, 1)[0]).toMatchObject({ source: "brain-update", session: "tasks", ops: [{ op: "done", id: t.extId }] });
+    s.dispose();
+  });
+});
+
+describe("a helper that changed nothing", () => {
+  let n = 0;
+  /** One owner task in `status`; `start` launches a helper on it, `end` finishes one with what it wrote. */
+  function judged(status: "todo" | "in_progress" = "todo") {
+    let clock = Date.now();
+    const s = setup({ now: () => clock });
+    const set = `j${++n}`; // verify records outlive a case
+    const id = upsertTask(s.db, { project: "-tmp-proj", cwd: s.repo.dir, title: "owner job", source: "owner", managerId: MID }, "owner:loopback", 1).task.id;
+    const workers: WorkerView[] = [];
+    const tick = async () => {
+      clock += 1000;
+      s.reg.workers.set(MID, [...workers]);
+      await s.tick();
+    };
+    const now = () => getTask(s.db, id)!;
+    /** The owner moves the task: a status row without a run key. */
+    const put = (to: "in_progress" | "done") => {
+      clock += 1000;
+      const t = now();
+      applyStep(s.db, t, { status: to, why: null, history: [{ kind: "status", field: "status", old: t.status, new: to }] }, "owner:loopback", clock);
+    };
+    const start = async (name: string, type = "critic") => {
+      const w = worker({ taskId: `${set}${name}`,type, name: `wkr-${name}`, description: name });
+      s.reg.briefs.set(w.taskId, `task: T-${id}`);
+      workers.push(w);
+      await tick();
+      return w;
+    };
+    const end = async (w: WorkerView, o: Partial<ReportRecord> = {}) => {
+      writeRecord(record(w, { at: new Date(clock + 500).toISOString(), cwd: s.repo.dir, ...o }));
+      workers[workers.findIndex((x) => x.taskId === w.taskId)] = { ...w, status: "completed" };
+      await tick();
+    };
+    /** Past the next Review check. */
+    const check = async () => {
+      clock += REVIEW_CHECK_MS;
+      await tick();
+    };
+    /** What a helper that did the work reports, merged in main. */
+    const work = (file: string) => ({ commits: [s.repo.commit(file)], files: [file] });
+    const assign = (assigneeName: string) => updateFields(s.db, id, { assigneeName }, "owner:loopback", clock);
+    if (status === "in_progress") put("in_progress");
+    return { ...s, id, now, put, start, end, check, work, assign, workers, tick };
+  }
+
+  test("in progress by the owner, a critic ends with nothing: stays in progress, the run ended", async () => {
+    const s = judged("in_progress");
+    await s.end(await s.start("crit"));
+    await s.check();
+    expect(s.now().status).toBe("in_progress");
+    expect(runsOf(s.db, s.id)[0]!.outcome).toBe("verified");
+    expect(runsOf(s.db, s.id)[0]!.endedAt).not.toBeNull();
+    s.dispose();
+  });
+
+  test("on a todo task the critic was the whole job: it closes", async () => {
+    const s = judged();
+    await s.end(await s.start("crit"));
+    await s.check();
+    expect(s.now().status).toBe("done");
+    s.dispose();
+  });
+
+  test("in progress by the owner, a coder with merged work closes it", async () => {
+    const s = judged("in_progress");
+    const w = await s.start("code", "coder");
+    await s.end(w, s.work("a.ts"));
+    await s.check();
+    expect(s.now().status).toBe("done");
+    s.dispose();
+  });
+
+  test("a coder delivered while a critic still ran: the critic's empty end moves it to review", async () => {
+    const s = judged("in_progress");
+    const code = await s.start("code", "coder");
+    const crit = await s.start("crit");
+    await s.end(code, s.work("a.ts"));
+    expect(s.now().status).toBe("in_progress");
+    await s.end(crit);
+    expect(["review", "done"]).toContain(s.now().status);
+    expect(listHistory(s.db, s.id).items.some((h) => h.kind === "status" && h.new === "review")).toBe(true);
+    s.dispose();
+  });
+
+  for (const type of ["critic", "coder"]) {
+    test(`a todo task on the owner, a ${type} changes nothing: it is his again and stays open`, async () => {
+      const s = judged();
+      s.assign("owner");
+      const w = await s.start("idle", type);
+      expect(s.now().assigneeName).toBe("wkr-idle");
+      await s.end(w);
+      await s.check();
+      expect(s.now()).toMatchObject({ assigneeName: "owner", status: "review" });
+      s.dispose();
+    });
+  }
+
+  test("a helper with work keeps the task it took from the owner", async () => {
+    const s = judged();
+    s.assign("owner");
+    await s.end(await s.start("code", "coder"), s.work("a.ts"));
+    expect(s.now().assigneeName).toBe("wkr-code");
+    s.dispose();
+  });
+
+  test("the assignee changed while the critic ran: that value stays", async () => {
+    const s = judged();
+    s.assign("owner");
+    const w = await s.start("crit");
+    s.assign("dina");
+    await s.end(w);
+    expect(s.now().assigneeName).toBe("dina");
+    s.dispose();
+  });
+
+  test("reopened by the owner: work delivered before the reopen does not count", async () => {
+    const s = judged("in_progress");
+    await s.end(await s.start("code", "coder"), s.work("a.ts"));
+    await s.check();
+    expect(s.now().status).toBe("done");
+    s.put("done");
+    s.put("in_progress");
+    await s.end(await s.start("crit"));
+    await s.check();
+    expect(s.now().status).toBe("in_progress");
+    s.dispose();
+  });
+
+  test("two critics one after the other: in progress both times", async () => {
+    const s = judged("in_progress");
+    for (const name of ["one", "two"]) {
+      await s.end(await s.start(name));
+      await s.check();
+      expect(s.now().status).toBe("in_progress");
+    }
+    s.dispose();
+  });
+
+  test("a resumed helper whose earlier part delivered in this spell counts as delivered", async () => {
+    const s = judged("in_progress");
+    const w = await s.start("code", "coder");
+    const other = await s.start("crit");
+    await s.end(w, s.work("a.ts"));
+    s.workers[0] = w;
+    await s.tick();
+    expect(runsOf(s.db, s.id).find((r) => r.runKey === w.toolUseId)!.endedAt).toBeNull();
+    s.workers[0] = { ...w, status: "completed" };
+    await s.tick();
+    await s.end(other);
+    expect(listHistory(s.db, s.id).items.some((h) => h.kind === "status" && h.new === "review")).toBe(true);
+    s.dispose();
+  });
+
+  test("a run lost to a restart delivers what its record says", async () => {
+    const s = judged("in_progress");
+    const w = await s.start("code", "coder");
+    writeRecord(record(w, { cwd: s.repo.dir, ...s.work("a.ts") }));
+    s.workers.length = 0;
+    await s.tick();
+    expect(listHistory(s.db, s.id).items.some((h) => h.kind === "status" && h.new === "review")).toBe(true);
     s.dispose();
   });
 });
