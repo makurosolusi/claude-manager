@@ -185,6 +185,22 @@ describe("the press", () => {
   });
 });
 
+describe("Escape", () => {
+  test("from the picture viewer leaves the strip; on the strip itself it drops it", async () => {
+    await ready();
+    await drawn(<ReplyStrip chat="c1" name="rabbit" />, (box) => {
+      const group = box.firstChild as unknown as Record<string, unknown>;
+      const props = group[Object.keys(group).find((k) => k.startsWith("__reactProps$"))!] as { onKeyDown: (e: object) => void };
+      // A portal's node is not inside the strip on the page, though its key reaches the strip's handler.
+      const escape = (inside: boolean) => flushSync(() => props.onKeyDown({ key: "Escape", target: {}, currentTarget: { contains: () => inside }, preventDefault() {}, stopPropagation() {} }));
+      escape(false);
+      expect(getReply("c1")).not.toBeNull();
+      escape(true);
+      expect(getReply("c1")).toBeNull();
+    });
+  });
+});
+
 describe("what is sent", () => {
   test("the pieces he kept, with a header that counts them", async () => {
     await ready({ ...matter, left: 0, pieces: matter.pieces.slice(0, 3) });
