@@ -32,13 +32,20 @@ export const rememberedManagers = (): ManagersList | undefined => remembered;
 /** A list a page read on its own and shows: a return starts with it. */
 export const keepManagers = (list: ManagersList): void => { remembered = list; };
 
+const hearers = new Set<(list: ManagersList) => void>();
+/** Hears every newer list some part of the page read, so what it shows changes with that part; asks nothing itself. */
+export function onManagersRead(hear: (list: ManagersList) => void): () => void {
+  hearers.add(hear);
+  return () => { hearers.delete(hear); };
+}
+
 /** The list as it is now: always a request, which the next poll may use too. */
 export function readManagers(read: () => Promise<ManagersList> = listManagers): Promise<ManagersList> {
   const seq = ++sent;
   // Answers can overtake each other: one that arrives after a newer read's answers with that newer list.
   const list = read().then((got) => {
     if (!Array.isArray(got?.managers)) throw new Error("reading the managers list: the reply has no managers list");
-    if (seq > applied) { applied = seq; remembered = got; }
+    if (seq > applied) { applied = seq; remembered = got; for (const hear of hearers) hear(got); }
     return remembered!;
   });
   const mine = { at: Date.now(), list };

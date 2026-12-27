@@ -26,6 +26,7 @@ export interface Reach {
   words: string; mark: Mark | null;
   /** The still picture of a state without a mark. */ rest?: Act;
   /** Its chat on this computer: what the chat is called, and where it opens. */ chat?: { id: string; title: string; href: string };
+  /** Its chat was archived and nothing goes on in it: the card leaves it out, as the chat list does. */ archived?: true;
 }
 
 /** The state another device last sent. Nothing it waits for is the owner's to answer here, and an offline device's last word is old. */
@@ -51,10 +52,13 @@ export function ownRows(model: SidebarModel, managers: readonly ManagerRow[], no
   const choice = (id: string, name: string, animal: string | null, project: string, task: string | null): ManagerChoice =>
     ({ handle: `chat:${id}`, name, animal, project, device: here, insert: "", task, status: "", head });
   const central = centralOf(managers) as ManagerRow | undefined;
+  // The mark the chat list leaves a chat out by (workspace.use.ts).
+  const closing = new Set(managers.filter((m) => m.closing).map((m) => m.id));
   return [
     ...(central ? [{ choice: choice(central.id, CENTRAL_NAME, central.animal ?? null, "", null), ...ownState(stateOfRow(central), central.lastEventAt, now), chat: { id: central.id, title: "", href: centralHref(central.id) } }] : []),
     ...listedManagers(model).map(({ root, chat: c, name, project }): Reach => ({
       choice: choice(c.id, name, c.animal ?? null, project, c.title), ...ownState(c.state, c.at, now), chat: { id: c.id, title: c.title, href: hashHref("/workspace", { root, chat: c.id }) },
+      ...(closing.has(c.id) && c.state.state !== "working" && c.state.state !== "waiting" && { archived: true }),
     })),
   ];
 }

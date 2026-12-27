@@ -117,12 +117,21 @@ describe("the chat rows of the tree", () => {
     await p.close();
   });
 
-  test("rename turns the row into the name box; the new name shows at once and is saved", async () => {
+  test("rename puts the name box on the name line only: the row, its second line and its ⋮ stay; the new name shows at once and is saved", async () => {
     const p = await pane();
+    const meta = () => byAttr(rowOf(p.box, "b1"), "data-slot", "meta")[0]?.textContent;
+    const before = meta();
+    expect(before).toBeTruthy();
     await p.pick("b1", "Rename");
-    const input = byAttr(p.box, "aria-label", "Chat name")[0]!;
-    expect(rowOf(p.box, "b1")).toBeUndefined();
-    flushSync(() => propsOf(input)!.onKeyDown!({ key: "Enter", currentTarget: { value: "Rilis" }, preventDefault: noop }));
+    const input = byAttr(rowOf(p.box, "b1"), "aria-label", "Chat name")[0]!;
+    expect(meta()).toBe(before);
+    expect(byAttr(rowOf(p.box, "b1"), "data-row-menu")).toHaveLength(1);
+    let stopped = 0;
+    const e = { stopPropagation: () => { stopped++; } };
+    propsOf(input)!.onClick!(e);
+    propsOf(input)!.onKeyDown!({ ...e, key: "ArrowDown" });
+    expect(stopped).toBe(2);
+    flushSync(() => propsOf(input)!.onKeyDown!({ key: "Enter", currentTarget: { value: "Rilis" }, preventDefault: noop, stopPropagation: noop }));
     await wait();
     expect(calls.find((c) => c.url.endsWith("/b1/rename"))?.body).toEqual({ name: "Rilis" });
     expect(rowOf(p.box, "b1").textContent).toContain("Rilis");
@@ -133,7 +142,18 @@ describe("the chat rows of the tree", () => {
   test("an empty name keeps the old one and saves nothing", async () => {
     const p = await pane();
     await p.pick("b1", "Rename");
-    flushSync(() => propsOf(byAttr(p.box, "aria-label", "Chat name")[0]!)!.onKeyDown!({ key: "Enter", currentTarget: { value: "  " }, preventDefault: noop }));
+    flushSync(() => propsOf(byAttr(p.box, "aria-label", "Chat name")[0]!)!.onKeyDown!({ key: "Enter", currentTarget: { value: "  " }, preventDefault: noop, stopPropagation: noop }));
+    expect(rowOf(p.box, "b1").textContent).toContain("Chat b1");
+    expect(calls.some((c) => c.url.includes("/rename"))).toBe(false);
+    await p.close();
+  });
+
+  test("Escape in the name box keeps the old name and saves nothing", async () => {
+    const p = await pane();
+    await p.pick("b1", "Rename");
+    flushSync(() => propsOf(byAttr(p.box, "aria-label", "Chat name")[0]!)!.onKeyDown!({ key: "Escape", currentTarget: { value: "Rilis" }, preventDefault: noop, stopPropagation: noop }));
+    await wait();
+    expect(byAttr(p.box, "aria-label", "Chat name")).toHaveLength(0);
     expect(rowOf(p.box, "b1").textContent).toContain("Chat b1");
     expect(calls.some((c) => c.url.includes("/rename"))).toBe(false);
     await p.close();
@@ -143,7 +163,7 @@ describe("the chat rows of the tree", () => {
     failing = "/rename";
     const p = await pane();
     await p.pick("b1", "Rename");
-    flushSync(() => propsOf(byAttr(p.box, "aria-label", "Chat name")[0]!)!.onKeyDown!({ key: "Enter", currentTarget: { value: "Rilis" }, preventDefault: noop }));
+    flushSync(() => propsOf(byAttr(p.box, "aria-label", "Chat name")[0]!)!.onKeyDown!({ key: "Enter", currentTarget: { value: "Rilis" }, preventDefault: noop, stopPropagation: noop }));
     await wait();
     expect(p.html()).toContain("Could not rename the chat: disk is full");
     expect(rowOf(p.box, "b1").textContent).toContain("Chat b1");
@@ -235,7 +255,7 @@ describe("the chat rows of the tree", () => {
     expect(inLatest).toEqual(entries(p.box, "b1"));
     expect(inLatest.at(-1)).toBe("delete");
     flushSync(() => press(row("Chat b1"), "Rename"));
-    flushSync(() => propsOf(byAttr(box, "aria-label", "Chat name")[0]!)!.onKeyDown!({ key: "Enter", currentTarget: { value: "Rilis" }, preventDefault: noop }));
+    flushSync(() => propsOf(byAttr(box, "aria-label", "Chat name")[0]!)!.onKeyDown!({ key: "Enter", currentTarget: { value: "Rilis" }, preventDefault: noop, stopPropagation: noop }));
     await wait();
     expect(calls.find((c) => c.url.endsWith("/b1/rename"))?.body).toEqual({ name: "Rilis" });
     expect(row("Rilis")).toBeDefined();

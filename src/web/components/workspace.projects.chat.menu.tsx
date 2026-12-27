@@ -5,7 +5,7 @@ import type { ChatsView } from "@/components/workspace.chats.list.tsx";
 import { Item, type ChatRowProps, type ChatRowType } from "@/components/workspace.projects.row.tsx";
 import { pickOf, settle } from "@/components/workspace.rail.tsx";
 import { offerLatestMenu } from "@/components/workspace.rail.latest.tsx";
-import { RenameField } from "@/components/workspace.recents.parts.tsx";
+import type { RenameDone } from "@/components/workspace.recents.parts.tsx";
 import { UndoToast } from "@/components/workspace.toast.tsx";
 import { isCentralRow } from "@/lib/central.ts";
 import { cn } from "@/lib/cn.ts";
@@ -43,7 +43,7 @@ interface Menus { of: (c: ChatLine, onRename: () => void) => ChatActions; rename
 /** The open chat's ⋮ is always there: its second line ends before it, and it brings no fill of its own. */
 const CURRENT_MORE = "[@media(hover:hover)]:[&_[data-slot=meta]]:pr-6 [@media(hover:hover)]:[&_[data-row-menu]]:bg-transparent";
 
-/** A treeitem that stands for a chat: the row with its ⋮ (none for a chat in his own terminal), or the name box while he renames it. */
+/** A treeitem that stands for a chat: the row with its ⋮ (none for a chat in his own terminal), with the name box on its name line while he renames it. */
 function ChatRow({ chat: c, label, children, className, menus, ...item }: ChatRowProps & { menus: Menus }) {
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState(false);
@@ -53,19 +53,17 @@ function ChatRow({ chat: c, label, children, className, menus, ...item }: ChatRo
   const button = () => box.current?.querySelector<HTMLButtonElement>("[data-row-menu]");
   const busy = editing || open;
   useEffect(() => { if (!busy) return; menus.hold(1); return () => menus.hold(-1); }, [busy]);
-  if (editing) {
-    return <RenameField title={title} onDone={(name) => {
-      setEditing(false);
-      if (name) { setNamed({ was: c.title, name }); menus.rename(c, name, () => setNamed(undefined)); }
-      // Back to the ⋮ after Enter too, unless he went elsewhere.
-      requestAnimationFrame(() => { if (document.activeElement === document.body) button()?.focus(); });
-    }} />;
-  }
+  const renamed: RenameDone = (name) => {
+    setEditing(false);
+    if (name) { setNamed({ was: c.title, name }); menus.rename(c, name, () => setNamed(undefined)); }
+    // Back to the ⋮ after Enter too, unless he went elsewhere.
+    requestAnimationFrame(() => { if (document.activeElement === document.body) button()?.focus(); });
+  };
   const shows = !c.terminal;
   return (
     <Item {...item} label={label(title)} extra={{ title }} onMenu={shows ? () => button()?.click() : undefined}
       itemClass="[&:focus-visible_[data-row-menu]]:opacity-100" className={cn(className, shows && [CHAT_ROOM, CHAT_MORE, item.current && CURRENT_MORE])}>
-      {children(title)}
+      {children(title, editing ? renamed : undefined)}
       {shows && (
         // Nothing done on the ⋮, its menu or its question reaches the row or the tree.
         <span ref={box} className="contents" onClick={(e) => e.stopPropagation()} onToggle={(e) => setOpen((e as unknown as { newState: string }).newState === "open")}
