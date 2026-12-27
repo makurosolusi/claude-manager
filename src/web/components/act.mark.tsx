@@ -1,4 +1,4 @@
-import { FileText } from "lucide-react";
+import { Brain, FileText, Wrench } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 import { ACT_TONE, actWords, type Act } from "@/lib/act.ts";
 import { cn } from "@/lib/cn.ts";
@@ -17,6 +17,11 @@ const PICTURE: Record<Act, ReactNode> = {
   read: <FileText x="1" y="1" width="14" height="14" strokeWidth="2.6" />,
   look: <g className="act-lens"><circle cx="7" cy="7" r="3.6" /><path d="m9.8 9.8 3.2 3.2" /></g>,
   web: <><circle cx="8" cy="8" r="6" /><g strokeWidth="1.3"><path d="M2.4 6h11.2M2.4 10h11.2" /><ellipse className="act-meridian" cx="8" cy="8" rx="2.8" ry="6" /></g></>,
+  plan: <><path d="M8 4.4h5.6M8 11.6h5.6" /><path className="act-tick" d="m2.4 4.4 1.3 1.3 2.3-2.5" /><path className="act-tick" d="m2.4 11.6 1.3 1.3 2.3-2.5" /></>,
+  send: <path className="act-plane" d="m13.6 2.4-11.2 4.6 4.6 2 2 4.6z m0 0-6.6 6.6" />,
+  brain: <g className="act-brain"><Brain x="1" y="1" width="14" height="14" strokeWidth="2.6" /></g>,
+  speak: <g strokeWidth="2.2"><path className="act-bar" d="M3.6 6v4" /><path className="act-bar" d="M8 3v10" /><path className="act-bar" d="M12.4 5v6" /></g>,
+  tool: <g className="act-wrench"><Wrench x="1" y="1" width="14" height="14" strokeWidth="2.6" /></g>,
   helpers: <g className="act-glass"><path d="M4.4 2.8h7.2M4.4 13.2h7.2M5.2 2.8c0 3 2.8 3.6 2.8 5.2 0-1.6 2.8-2.2 2.8-5.2M5.2 13.2c0-3 2.8-3.6 2.8-5.2 0 1.6 2.8 2.2 2.8 5.2" /><path d="M6.6 12.4h2.8L8 10.6z" fill="currentColor" strokeWidth=".8" /></g>,
   you: <><g className="act-bell"><path d="M8 2.2c-2.6 0-3.9 1.9-3.9 4.2 0 2.8-1.3 3.7-1.3 4.7h10.4c0-1-1.3-1.9-1.3-4.7 0-2.3-1.3-4.2-3.9-4.2z" fill="currentColor" strokeWidth="1" /></g><path d="M6.7 13.3a1.5 1.5 0 0 0 2.6 0" strokeWidth="1.5" /></>,
   failed: <><path d="M8 3.2v5.6" strokeWidth="2.2" /><circle cx="8" cy="12.2" r="1.3" fill="currentColor" stroke="none" /></>,
@@ -35,7 +40,7 @@ export function ActMark({ act, size = 14, alone, className }: { act: Act; size?:
 }
 
 /** Keeps a robot's eyes open at night (sleep.theme.css) while it is busy or waits. */
-const LIVE: Partial<Record<Act, "working" | "waiting">> = { think: "working", write: "working", run: "working", read: "working", look: "working", web: "working", helpers: "waiting", you: "waiting" };
+const LIVE: Partial<Record<Act, "working" | "waiting">> = { think: "working", write: "working", run: "working", read: "working", look: "working", web: "working", plan: "working", send: "working", brain: "working", speak: "working", tool: "working", helpers: "waiting", you: "waiting" };
 
 /** A face with the activity as a badge on its lower right corner; without `act` just the face. */
 export function ActFace({ act, size, className, children }: { act?: Act; size: number; className?: string; children: ReactNode }) {

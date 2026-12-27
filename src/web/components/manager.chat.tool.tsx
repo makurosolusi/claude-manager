@@ -3,7 +3,7 @@ import { Check, ChevronRight, CircleAlert, Copy, Info } from "lucide-react";
 import { words } from "../../lang/lang.ts";
 import { ActMark } from "@/components/act.mark.tsx";
 import { ToolBlocks } from "@/components/chat.tool.blocks.tsx";
-import { actOfTool, type Act } from "@/lib/act.ts";
+import { actOfTool } from "@/lib/act.ts";
 import { cn } from "@/lib/cn.ts";
 import { copyOf, noteReason, toolLine, toolMs }from "@/lib/chat.tool.line.ts";
 import { toolIcon } from "@/lib/icon.map.ts";
@@ -22,9 +22,10 @@ const SAY = words(
   { copied: "Tersalin", copy: "Salin", waiting: "Menunggu keluaran…", answer: "Menunggu jawaban Anda", failed: "gagal", done: "selesai" },
 );
 
-const Running = ({ act, since }: { act: Act; since: number | undefined }) => {
+/** Only this ticks each second, not the row around it. */
+const Running = ({ since }: { since: number | undefined }) => {
   const now = useNow(SECOND_TICK_MS);
-  return <>{since !== undefined && <span className="text-xs tabular-nums">{fmtSpan(now - since)}</span>}<ActMark act={act} alone /></>;
+  return since === undefined ? null : <span className="text-xs tabular-nums">{fmtSpan(now - since)}</span>;
 };
 
 function CopyInput({ text }: { text: string }) {
@@ -60,7 +61,8 @@ export function ToolRow({ tool, hidePaths, bare = false, defaultOpen = false, br
       <div className="flex items-center hover:bg-surface-hover">
         <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} title={line.title} className={`flex min-h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 py-0.5 pl-3 text-left max-sm:min-h-11 ${FOCUS} focus-visible:-outline-offset-2`}>
           <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
-          <Icon aria-hidden className={cn("size-3.5 shrink-0", failed ? "text-tone-danger-fg" : "text-muted-foreground")} />
+          {/* Still: what the step is; while it runs the same box holds the moving picture. */}
+          {tool.status === "running" ? <ActMark act={act} alone /> : <Icon aria-hidden className={cn("size-3.5 shrink-0", failed ? "text-tone-danger-fg" : "text-muted-foreground")} />}
           <span className="flex min-w-0 flex-1 flex-col leading-tight">
             <span className={cn("truncate", line.mono && "font-mono text-xs", failed && "text-tone-danger-fg", note && "text-muted-foreground")}>{line.text}</span>
             {note && <span className="truncate text-xs text-muted-foreground">{noteReason(tool)}</span>}
@@ -69,7 +71,7 @@ export function ToolRow({ tool, hidePaths, bare = false, defaultOpen = false, br
           {!!line.added && <span className="shrink-0 text-xs text-tone-success-fg tabular-nums">+{line.added}</span>}
           {!!line.removed && <span className="shrink-0 text-xs text-tone-danger-fg tabular-nums">−{line.removed}</span>}
           <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
-            {tool.status === "running" ? <Running act={act} since={tool.startedAt} />
+            {tool.status === "running" ? <Running since={tool.startedAt} />
               : <>{took !== null && <span className="text-xs tabular-nums">{fmtSpan(took)}</span>}{failed ? <CircleAlert aria-label={SAY().failed} className="size-3.5 text-tone-danger-fg" /> : note ? <Info aria-hidden className="size-3.5" /> : <Check aria-label={SAY().done}className="size-3.5 text-tone-success-fg" />}</>}
           </span>
         </button>

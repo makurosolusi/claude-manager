@@ -7,6 +7,7 @@ import { PICK_MARK, PICK_TOOL } from "../../needs/pick.types.ts";
 import { lazyPage } from "@/lib/lazy.page.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { groupSummary, workStepsLabel } from "@/lib/chat.tool.line.ts";
+import { toolIcon } from "@/lib/icon.map.ts";
 import { words } from "../../lang/lang.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
@@ -22,6 +23,15 @@ const SAY = words(
 const PickCard = lazyPage("PickCard", () => import("@/components/pick.card.tsx").then((m) => m.PickCard), {
   fallback: (_, problem) => problem ?? <div aria-busy="true" className="h-48 rounded-xl bg-foreground/[0.04]" />,
 });
+
+const MAX_KINDS = 3;
+
+/** The still icons of the kinds of steps in a group, the most frequent first, then the first seen. */
+function kindIcons(tools: readonly ToolCall[]) {
+  const counts = new Map<ReturnType<typeof toolIcon>, number>();
+  for (const t of tools) counts.set(toolIcon(t.name), (counts.get(toolIcon(t.name)) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1]).slice(0, MAX_KINDS).map(([icon]) => icon);
+}
 
 /**
  * Consecutive tool calls between the manager's messages as one quiet line: "3 work steps · 13s", collapsed by default.
@@ -51,7 +61,7 @@ export function ToolGroup({ tools, hidePaths, defaultOpen = false, failedId, liv
   const broke = tools.some((t) => t.id === failedId && t.status === "error");
   const notes = s.failed - (broke ? 1 : 0);
   const shown = open ? tools : tools.filter((t) => t.status === "running" || (live && t === tools.at(-1)) || (broke && t.id === failedId));
-  // A running call stands right under this line with its own spinner and time: one sign, not two.
+  // A running call stands right under this line with its own moving picture and time: one sign, not two.
   const Status = s.running > 0 ? null
     : broke ? <CircleAlert aria-label={SAY().failed} className="size-3.5 shrink-0 text-tone-danger-fg" />
     : notes > 0 ? <Info aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
@@ -61,6 +71,7 @@ export function ToolGroup({ tools, hidePaths, defaultOpen = false, failedId, liv
     <div className="min-w-0 overflow-hidden rounded-lg bg-foreground/[0.04]">
       <button type="button" aria-expanded={open} title={s.text} onClick={() => setOpen((o) => !o)} className="flex min-h-8 w-full cursor-pointer items-center gap-2 px-3 py-1 text-left text-xs text-muted-foreground outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11">
         <ChevronRight aria-hidden className={`size-3.5 shrink-0 text-muted-foreground motion-safe:transition-transform ${open ? "rotate-90" : ""}`} />
+        <span aria-hidden className="flex shrink-0 items-center gap-1 text-muted-foreground">{kindIcons(tools).map((Icon, i) => <Icon key={i} className="size-3.5" />)}</span>
         <span className="min-w-0 truncate">{workStepsLabel(tools.length)}</span>
         {broke && <ToneBadge tone="danger">{SAY().oneFailed}</ToneBadge>}
         {notes > 0 && <span className="shrink-0">{SAY().notes(notes)}</span>}

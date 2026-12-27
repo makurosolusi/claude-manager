@@ -23,7 +23,7 @@ describe("which act", () => {
     expect(of(["Edit", "Write", "MultiEdit", "NotebookEdit"])).toEqual(["write", "write", "write", "write"]);
     expect(of(["Read", "Grep", "Glob", "LS"])).toEqual(["read", "look", "look", "look"]);
     expect(of(["WebSearch", "WebFetch", "mcp__playwright__browser_click"])).toEqual(["web", "web", "web"]);
-    expect(of(["Bash", "TodoWrite", "mcp__db__query"])).toEqual(["run", "run", "run"]);
+    expect(of(["Bash", "TodoWrite", "mcp__db__query", "Foo"])).toEqual(["run", "plan", "tool", "tool"]);
     expect(of(["Agent", "AskUserQuestion", "ExitPlanMode"])).toEqual(["helpers", "you", "you"]);
     expect(actOfTool(null)).toBe("think");
   });
@@ -157,6 +157,6 @@ describe("the pictures", () => {
     const css = await Bun.file(new URL("../src/web/act.css", import.meta.url)).text();
     const [still, moving] = css.split("@media (prefers-reduced-motion: no-preference)");
     expect(still).not.toContain("animation");
-    expect(moving).toContain("animation: act-dot");
+    for (const name of ["dot", "tick", "plane", "brain", "bar", "wrench"]) expect(moving).toContain(`animation: act-${name}`);
   });
 });
