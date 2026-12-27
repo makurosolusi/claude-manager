@@ -1,5 +1,5 @@
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
-import { Bot, Send } from "lucide-react";
+import { Bot, CircleSlash, Send } from "lucide-react";
 import { Segmented } from "@/components/job.form.when.tsx";
 import { Field, fieldIds, INPUT, Section } from "@/components/job.field.tsx";
 import { Picker, type PickerOption } from "@/components/job.picker.tsx";
@@ -8,6 +8,7 @@ import { CHIP_FILL } from "@/lib/chip.style.ts";
 import { cn } from "@/lib/cn.ts";
 import { isMac } from "@/components/command.palette.tsx";
 import { briefTemplates, type FieldErrors, type JobForm } from "@/lib/job.form.model.ts";
+import { noProjectLabel } from "@/lib/job.place.ts";
 import { words } from "../../lang/lang.ts";
 import type { Tiers } from "@/lib/model.tier.ts";
 import { BRIEF_MAX } from "../../jobs/job.limits.ts";
@@ -17,14 +18,14 @@ import type { ClaudeProject } from "../../server/claude.types.ts";
 const SAY = words(
   {
     inDivisions: (names: string) => `in ${names}`, recent: "Recent", all: "All projects", where: "Where", who: "Who", agent: "Agent", agentHint: "Runs each time on its own, with this agent's model and tools.",
-    chooseAgent: "Choose an agent", noAgents: "No enabled agents. Turn one on in Agents.", project: "Project", filed: "Where the job is filed.", folder: "The folder the agent works in.",
+    chooseAgent: "Choose an agent", noAgents: "No enabled agents. Turn one on in Agents.", project: "Project", filed: "Where the job is filed.", folder: "Only needed when the work is in a project's files.",
     chooseProject: "Choose a project", noProjects: "No projects yet. Open a folder in Workspace first.", what: "What", kind: "Kind of job", task: "Agent does a task", telegram: "Send me a Telegram message",
     message: "Message", brief: "Brief", telegramHint: "This exact text is sent to your Telegram each time.", specific: "Be specific: what to look at, what to produce, what not to touch.",
     wanted: "The message you want to receive", todo: "What the agent should do on every run", templates: "Brief templates", add: (label: string) => `Add template: ${label}`, ctrl: "Ctrl",
   },
   {
     inDivisions: (names) => `di ${names}`, recent: "Terbaru", all: "Semua proyek", where: "Di mana", who: "Siapa", agent: "Agent", agentHint: "Tiap kali berjalan sendiri, dengan model dan tool agent ini.",
-    chooseAgent: "Pilih agent", noAgents: "Tidak ada agent yang aktif. Aktifkan satu di Agents.", project: "Proyek", filed: "Tempat jadwal disimpan.", folder: "Folder tempat agent bekerja.",
+    chooseAgent: "Pilih agent", noAgents: "Tidak ada agent yang aktif. Aktifkan satu di Agents.", project: "Proyek", filed: "Tempat jadwal disimpan.", folder: "Hanya perlu kalau pekerjaannya di berkas sebuah proyek.",
     chooseProject: "Pilih proyek", noProjects: "Belum ada proyek. Buka dulu sebuah folder di Workspace.", what: "Apa", kind: "Jenis jadwal", task: "Agent mengerjakan tugas", telegram: "Kirim pesan Telegram ke saya",
     message: "Pesan", brief: "Perintah", telegramHint: "Teks ini persis yang masuk ke Telegram Anda tiap kali.", specific: "Tulis jelas: apa yang dilihat, apa yang dihasilkan, apa yang tidak boleh disentuh.",
     wanted: "Pesan yang ingin Anda terima", todo: "Apa yang dikerjakan agent tiap kali jalan", templates: "Contoh perintah", add: (label) => `Pakai contoh: ${label}`, ctrl: "Ctrl",
@@ -48,18 +49,22 @@ export function agentOptions(agents: readonly AgentRow[], divisionsOf: (name: st
   });
 }
 
+/** The first choice of every project menu of a schedule, and the default. */
+export const noProjectOption = (): PickerOption => ({ value: "", label: noProjectLabel(), search: noProjectLabel(), icon: <CircleSlash aria-hidden className="size-4 shrink-0" /> });
+
+/** `central` marks Central's own folder in the answer of /api/claude/projects. */
+export type ScheduleProject = ClaudeProject & { central?: boolean };
+
 /** Project options: the ones your jobs use and the most recent first, then the rest (the API lists them newest first). */
-export function projectOptions(projects: readonly ClaudeProject[], usedByJobs: readonly string[]): PickerOption[] {
+export function projectOptions(projects: readonly ScheduleProject[], usedByJobs: readonly string[]): PickerOption[] {
   const used = new Set(usedByJobs);
-  const ordered = [...projects.filter((p) => used.has(p.cwd)), ...projects.filter((p) => !used.has(p.cwd))];
+  const own = projects.filter((p) => !p.central);
+  const ordered = [...own.filter((p) => used.has(p.cwd)), ...own.filter((p) => !used.has(p.cwd))];
   return ordered.map((p, i) => ({ value: p.cwd, label: p.name, hint: p.path_display, search: `${p.name} ${p.path_display}`, group: i < RECENT_SHOWN ? SAY().recent : SAY().all }));
 }
 
 interface FormPart { f: JobForm; set: <K extends keyof JobForm>(k: K, v: JobForm[K]) => void; errors: FieldErrors }
 const describe = (id: string, err?: string) => (err ? fieldIds(id).error : fieldIds(id).hint);
-
-/** False when a Telegram message already has its project: nobody runs and nothing is left to choose. */
-export const needsWho = (f: Pick<JobForm, "type" | "project">): boolean => f.type !== "telegram" || !f.project;
 
 /** Step 2: the agent that does it and the project it works in; for a Telegram message only where it is filed. */
 export function WhoSection({ f, set, errors, agents, projects, loading }: FormPart & { agents: PickerOption[]; projects: PickerOption[]; loading: boolean }) {
@@ -74,7 +79,7 @@ export function WhoSection({ f, set, errors, agents, projects, loading }: FormPa
         </Field>
       )}
       <Field id="job-project" label={t.project} error={errors.project} hint={telegram ? t.filed : t.folder}>
-        <Picker id="job-project" label={t.project} placeholder={t.chooseProject} options={projects} value={f.project} onChange={(v) => set("project", v)} loading={loading}
+        <Picker id="job-project" label={t.project} placeholder={t.chooseProject} options={[noProjectOption(), ...projects]} value={f.project} onChange={(v) => set("project", v)} loading={loading}
           invalid={!!errors.project} describedBy={describe("job-project", errors.project)} empty={t.noProjects} />
       </Field>
     </Section>

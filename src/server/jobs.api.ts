@@ -3,6 +3,7 @@ import { knownFolders } from "../claude/claude.projects.ts";
 import { OneshotError, type OneshotRun } from "../claude/claude.oneshot.ts";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { readAnswer } from "../jobs/job.answer.ts";
+import { withoutCentral } from "../jobs/job.central.ts";
 import { getRun, listRuns } from "../jobs/job.ledger.ts";
 import { cancelRunNow, createJob, DEFAULT_LIMIT, editJob, extendJob, getJob, getJobOrRemoved, listJobs, MAX_LIMIT, pauseJob, removeJob, resumeJob, saveDraft } from "../jobs/job.store.ts";
 import { runNowAndKick } from "../jobs/job.kick.ts";
@@ -60,7 +61,7 @@ const noSummary = ({ summary: _summary, ...run }: JobRun): JobRun => run;
 function view(job: Job): JobView {
   const { lastResult: _lastResult, ...rest } = job;
   const hide = hidesResult(job);
-  const j = hide ? rest : job;
+  const j = withoutCentral(hide ? rest : job);
   const run = job.lastRunId ? getRun(job.lastRunId) : undefined;
   const lastRun = run && hide ? noSummary(run) : run;
   return { ...j, project: shownPath(j.project), spentToday: spentToday(j.id), waitingForOk: isWaitingForOk(j), ...(lastRun ? { lastRun } : {}) };

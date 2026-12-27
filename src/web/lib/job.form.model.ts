@@ -28,7 +28,7 @@ const SAY = words(
     label: { maxRuns: "Max runs", maxRuntimeMin: "Time limit per run", usdPerDay: "Spend limit per day", failPause: "Pause after failures in a row", expiresDays: "Expires after" } satisfies Record<LimitKey, string>,
     unit: { maxRuns: "runs", maxRuntimeMin: "min", usdPerDay: "USD", failPause: "failures", expiresDays: "days" } satisfies Record<LimitKey, string>,
     number: (min: number, max: number) => `Enter a number from ${min} to ${max}.`, whole: "Use a whole number.", range: (min: number, max: number, unit: string) => `From ${min} to ${max} ${unit}.`,
-    agent: "Choose an agent.", project: "Choose a project.", message: "Write the message to send.", brief: "Say what the agent should do on each run.",
+    agent: "Choose an agent.", message: "Write the message to send.", brief: "Say what the agent should do on each run.",
     long: (length: number, max: number) => `${length} of ${max} characters; shorten it.`, gap: (min: number) => `Whole minutes, at least ${min}.`, check: (max: number) => `At most ${max} characters.`,
     field: { agent: "agent", project: "project", brief: "brief", when: "schedule", checkCmd: "check command", gap: "gap", maxRuns: "max runs", maxRuntimeMin: "time limit", usdPerDay: "spend limit", failPause: "failure pause", expiresDays: "expiry" } satisfies Record<FieldKey, string>,
     fix: (field: string) => `Fix the ${field}.`,
@@ -46,7 +46,7 @@ const SAY = words(
     label: { maxRuns: "Maksimal dijalankan", maxRuntimeMin: "Batas waktu sekali jalan", usdPerDay: "Batas biaya per hari", failPause: "Jeda setelah gagal berturut-turut", expiresDays: "Berakhir setelah" },
     unit: { maxRuns: "kali", maxRuntimeMin: "mnt", usdPerDay: "USD", failPause: "gagal", expiresDays: "hari" },
     number: (min, max) => `Isi angka dari ${min} sampai ${max}.`, whole: "Pakai angka bulat.", range: (min, max, unit) => `Dari ${min} sampai ${max} ${unit}.`,
-    agent: "Pilih agent.", project: "Pilih proyek.", message: "Tulis pesan yang akan dikirim.", brief: "Sebutkan apa yang dikerjakan agent tiap kali jalan.",
+    agent: "Pilih agent.", message: "Tulis pesan yang akan dikirim.", brief: "Sebutkan apa yang dikerjakan agent tiap kali jalan.",
     long: (length, max) => `${length} dari ${max} karakter; persingkat.`, gap: (min) => `Menit bulat, minimal ${min}.`, check: (max) => `Paling banyak ${max} karakter.`,
     field: { agent: "agent", project: "proyek", brief: "perintah", when: "jadwal", checkCmd: "perintah cek", gap: "selang", maxRuns: "maksimal dijalankan", maxRuntimeMin: "batas waktu", usdPerDay: "batas biaya", failPause: "jeda karena gagal", expiresDays: "masa berlaku" },
     fix: (field) => `Perbaiki ${field}.`,
@@ -97,7 +97,6 @@ export function validateForm(f: JobForm): FieldErrors {
   const telegram = f.type === "telegram";
   const t = SAY();
   if (!telegram && !f.agent) e.agent = t.agent;
-  if (!f.project) e.project = t.project;
   if (!f.brief.trim()) e.brief = telegram ? t.message : t.brief;
   else if (f.brief.trim().length > BRIEF_MAX) e.brief = t.long(f.brief.trim().length, BRIEF_MAX);
   if (f.type !== "loop") {

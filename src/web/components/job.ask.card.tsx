@@ -1,14 +1,15 @@
 import { useState, type ReactNode } from "react";
-import { Check, ChevronDown, CircleAlert, CircleCheck, FolderGit2, MonitorSmartphone, Pencil, Play, RotateCw, Send, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, CircleAlert, CircleCheck, CircleSlash, FolderGit2, MonitorSmartphone, Pencil, Play, RotateCw, Send, type LucideIcon } from "lucide-react";
 import { INPUT } from "@/components/job.field.tsx";
 import { CHIP, OPTION, WhenChip } from "@/components/job.ask.when.tsx";
+import { noProjectOption } from "@/components/job.form.what.tsx";
 import { Picker, type PickerOption } from "@/components/job.picker.tsx";
 import { SignInSheet } from "@/components/workspace.signin.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { useAuth } from "@/lib/claude.auth.ts";
 import { isMissing, scheduleFrom, shownChecks, withProject, type AskCard } from "@/lib/job.ask.ts";
-import { NAV_ICON } from "@/lib/icon.map.ts";
+import { noProjectLabel } from "@/lib/job.place.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import { words } from "../../lang/lang.ts";
 import type { AskDeliver } from "../../jobs/job.types.ts";
@@ -16,7 +17,7 @@ import { TITLE_MAX, TITLE_MIN } from "../../jobs/job.limits.ts";
 
 const SAY = words(
   {
-    rename: "Rename", title: "Title", where: "Where it runs", project: "Project", pick: "Choose a project", noProject: "No project found.", central: "Central",
+    rename: "Rename", title: "Title", where: "Where it runs", project: "Project", pick: "Choose a project", noProject: "No project found.",
     to: "Where the result goes", telegram: "to your Telegram", app: "in this app",
     web: "Can search the internet", telegramOk: "Telegram linked", projectOk: (name: string) => `Project ${name} is there`,
     telegramNo: "Telegram is not linked yet", link: "Link", claudeNo: "Claude is not signed in", signIn: "Sign in",
@@ -25,7 +26,7 @@ const SAY = words(
     save: "Save", saveChanges: "Save changes", saving: "Saving…", tryIt: "Try it now", tryAgain: "Try again", discard: "Discard",
   },
   {
-    rename: "Ganti judul", title: "Judul", where: "Tempat berjalan", project: "Proyek", pick: "Pilih proyek", noProject: "Belum ada proyek.", central: "Central",
+    rename: "Ganti judul", title: "Judul", where: "Tempat berjalan", project: "Proyek", pick: "Pilih proyek", noProject: "Belum ada proyek.",
     to: "Tujuan hasil", telegram: "ke Telegram Anda", app: "di aplikasi ini",
     web: "Bisa mencari di internet", telegramOk: "Telegram terhubung", projectOk: (name) => `Proyek ${name} ada`,
     telegramNo: "Telegram belum terhubung", link: "Hubungkan", claudeNo: "Claude belum masuk", signIn: "Masuk",
@@ -63,8 +64,7 @@ function Title({ title, onChange }: { title: string; onChange: (t: string) => vo
 
 function ProjectMenu({ label, trigger, value, projects, onChange }: { label: string; trigger: (p: { popoverTarget: string; "aria-expanded": boolean }) => ReactNode; value: string; projects: PickerOption[]; onChange: (v: string) => void }) {
   const t = SAY();
-  const Central = NAV_ICON.central;
-  const options: PickerOption[] = [{ value: "", label: t.central, search: t.central, icon: <Central aria-hidden className="size-4 shrink-0" /> }, ...projects];
+  const options = [noProjectOption(), ...projects];
   return (
     <Popover label={label} trigger={trigger}>
       <div className="w-72 max-w-full p-2">
@@ -110,8 +110,7 @@ interface Props {
 export function AskCardView({ card, projects, stale, saving, running, tried, result, changing, onChange, onSignedIn, onSave, onTry, onDiscard }: Props) {
   const t = SAY();
   const out = scheduleFrom(card.when, card.tz);
-  const Central = NAV_ICON.central;
-  const name = card.project ? projects.find((p) => p.value === card.project)?.label ?? lastPart(card.project) : t.central;
+  const name = card.project ? projects.find((p) => p.value === card.project)?.label ?? lastPart(card.project) : noProjectLabel();
   const deliver: { value: AskDeliver; label: string; icon: LucideIcon }[] = [{ value: "telegram", label: t.telegram, icon: Send }, { value: "app", label: t.app, icon: MonitorSmartphone }];
   const to = deliver.find((d) => d.value === card.deliver)!;
   const pickProject = (v: string) => onChange(withProject(card, v));
@@ -127,7 +126,7 @@ export function AskCardView({ card, projects, stale, saving, running, tried, res
         <WhenChip when={card.when} tz={card.tz} onChange={(when) => onChange({ ...card, when })} />
         <ProjectMenu label={t.where} value={card.project} projects={projects} onChange={pickProject} trigger={(p) => (
           <Button type="button" variant="outline" size="sm" className={CHIP} {...p}>
-            {card.project ? <FolderGit2 aria-hidden /> : <Central aria-hidden />}<span className="truncate">{name}</span><ChevronDown aria-hidden />
+            {card.project ? <FolderGit2 aria-hidden /> : <CircleSlash aria-hidden />}<span className="truncate">{name}</span><ChevronDown aria-hidden />
           </Button>
         )} />
         <Popover label={t.to} trigger={(p) => (

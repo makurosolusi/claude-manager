@@ -16,6 +16,8 @@ import { installTinyDom, press, stubDialog, tinyBox } from "./tiny.dom.helpers.t
 
 interface Call { method: string; path: string; body: Record<string, unknown>; answer: (data: unknown, status?: number) => void; drop: () => void }
 let calls: Call[] = [];
+const SHOP = [{ cwd: "/work/shop", path_display: "~/work/shop", name: "shop" }];
+let projects: object[] = SHOP;
 const focus: (() => void)[] = [];
 const kept = new Map<string, string>();
 let restore = () => {};
@@ -39,7 +41,7 @@ beforeAll(() => {
   globalThis.fetch = ((url: string, init?: RequestInit) => {
     const path = String(url).split("?")[0]!;
     if (path === "/api/session") return Promise.resolve(Response.json({ token: "test-only", readOnly: false }));
-    if (path === "/api/claude/projects") return Promise.resolve(Response.json([{ cwd: "/work/shop", path_display: "~/work/shop", name: "shop" }]));
+    if (path === "/api/claude/projects") return Promise.resolve(Response.json(projects));
     if (path === "/api/claude/auth") return Promise.resolve(Response.json({ state: "signed-out", login: { state: "idle" } }));
     if (!init?.method || init.method === "GET") return Promise.resolve(Response.json({ items: [], tiers: {} }));
     return new Promise<Response>((resolve, reject) => calls.push({
@@ -51,6 +53,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   calls = [];
+  projects = SHOP;
   done = [];
   closed = 0;
   kept.clear();
@@ -396,6 +399,14 @@ test("a habit opens a filled card: its day, time and project, this app, nothing 
   expect(text()).toContain("Project shop was not found");
   expect(button("Choose a project")).toBeDefined();
   expect(to("/read")).toEqual([]);
+});
+
+test("a habit from a chat with Central opens with no project once the projects say which folder is Central's", async () => {
+  projects = [{ cwd: "/data/central", path_display: "/data/central", name: "central", manager: true, root: "/data/central", central: true }];
+  await draw(undefined, undefined, { habit: { id: "s:x", kind: "schedule", title: "Weekly summary", rhythm: "weekly", weekday: 1, at: "08:00", project: "/data/central", brief: "Summarise the week" } });
+  await settle();
+  expect(to("/check").at(-1)!.body).toEqual({ deliver: "app", needs: [], project: "" });
+  expect(text()).toContain("No project");
 });
 
 test("a sentence handed over is read once as the sheet opens", async () => {

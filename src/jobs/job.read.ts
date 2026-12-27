@@ -5,6 +5,7 @@ import { type Config, loadConfig } from "../config/config.store.ts";
 import { langOf, words } from "../lang/lang.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import { isPrivate } from "../projects/projects.private.ts";
+import { isCentralFolder } from "./job.central.ts";
 import { BRIEF_MAX, MIN_EVERY_MIN } from "./job.limits.ts";
 import { localTimeZone } from "./job.next.ts";
 import { checksOf, folderName, READY_PROBE, type ReadyProbe } from "./job.ready.ts";
@@ -95,9 +96,13 @@ function dayOf(at: Date, tz: string): { date: string; weekday: string; time: str
 const saysName = (sentence: string, name: string): boolean =>
   new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(sentence);
 
+/** A project the model returns counts only when the sentence holds a word (3 or more characters) of its name. */
+const holdsNameWord = (sentence: string, name: string): boolean =>
+  name.split(/[^\p{L}\p{N}]+/u).some((w) => w.length >= 3 && saysName(sentence, w));
+
 /** The project names the model is told: a private project's only when the owner's sentence names it. */
 function namesFor(sentence: string, folders: readonly string[], config: Config): string[] {
-  return [...new Set(folders.filter((f) => !isPrivate(f, config) || saysName(sentence, folderName(f))).map(folderName))];
+  return [...new Set(folders.filter((f) => !isCentralFolder(f) && (!isPrivate(f, config) || saysName(sentence, folderName(f)))).map(folderName))];
 }
 
 function promptOf(sentence: string, language: string | null, names: readonly string[], now: Date, tz: string): string {
@@ -158,9 +163,14 @@ function readingOf(value: unknown, c: Ctx): { reading: AskReading; unknownProjec
   const raised = typeof schedule.every === "number" && schedule.every > 0 && schedule.every < MIN_EVERY_MIN;
   if (raised) schedule.every = MIN_EVERY_MIN;
 
-  const said = str(v.project, NAME_MAX);
-  const project = said ? c.folders.find((f) => folderName(f).toLowerCase() === folderName(said).toLowerCase()) : undefined;
-  const needs = [...(Array.isArray(v.needs) ? v.needs : []), ...(said ? ["project"] : [])] as JobInput["needs"];
+  const said = folderName(str(v.project, NAME_MAX));
+  const meant = said && holdsNameWord(c.sentence, said) ? said.toLowerCase() : "";
+  const named = meant ? c.folders.filter((f) => folderName(f).toLowerCase() === meant) : [];
+  const project = named.find((f) => !isCentralFolder(f));
+  const unknown = !!meant && !named.length;
+  // A name the sentence never holds, or Central's own folder, is dropped: the job then needs no project.
+  const dropped = !!said && !project && !unknown;
+  const needs = [...(Array.isArray(v.needs) ? v.needs : []).filter((n) => !(dropped && n === "project")), ...(project || unknown ? ["project"] : [])] as JobInput["needs"];
   const deliver = ASK_DELIVERIES.includes(v.deliver as AskDeliver) ? (v.deliver as AskDeliver) : c.paired ? "telegram" : "app";
   const job = buildJob(
     { type: "ask", agent: "", project: "", brief: c.sentence, title: str(v.title, SENTENCE_MAX), deliver, needs, schedule: { ...schedule, tz: c.tz } },
@@ -170,7 +180,7 @@ function readingOf(value: unknown, c: Ctx): { reading: AskReading; unknownProjec
   const note = [raised ? c.shortest : "", only ? c.once(only) : "", str(v.note, NOTE_MAX)].filter(Boolean).join(" ");
   return {
     reading: { title: job.title, schedule: job.schedule!, deliver, needs: job.needs!, project: project ?? "", ...(note ? { note } : {}) },
-    ...(said && !project ? { unknownProject: folderName(said) } : {}),
+    ...(unknown ? { unknownProject: said } : {}),
   };
 }
 

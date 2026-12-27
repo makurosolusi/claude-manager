@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { maskText } from "../claude/secret.mask.ts";
 import { projectRootOf } from "../host/pins.ts";
+import { withoutCentral } from "./job.central.ts";
 import {
   ASK_CAPS, ASK_LONG_RUNTIME_MIN, ASK_MORE_TIMES_MAX, BRIEF_MAX, CAP_CEILINGS, CHECK_CMD_MAX, DAY_MS, DEFAULT_CAPS,
   DEFAULT_EXPIRY_DAYS, MAX_EXPIRY_DAYS, MIN_EVERY_MIN, MIN_GAP_MIN, TITLE_MAX, TITLE_MIN,
@@ -129,7 +130,8 @@ function checkLoop(l: JobInput["loop"], by: JobActor): JobLoop {
  * the host tells the owner. A draft (ask only) starts paused. `stored`: the schedule an edited job already has, which
  * may hold a one-time date that has passed.
  */
-export function buildJob(input: JobInput, by: JobActor, id: string, now: Date, stored?: JobSchedule): Job {
+export function buildJob(raw: JobInput, by: JobActor, id: string, now: Date, stored?: JobSchedule): Job {
+  const input = withoutCentral(raw);
   checkActor(by);
   if (!JOB_TYPES.includes(input.type)) fail(`type must be one of: ${JOB_TYPES.join(", ")}`);
   // A telegram job only sends its text and an ask job runs its sentence: no agent or division runs either.
@@ -140,7 +142,7 @@ export function buildJob(input: JobInput, by: JobActor, id: string, now: Date, s
   if (ask && (hasAgent || input.loop !== undefined)) fail("an ask job runs its sentence; it takes no agent, division or loop");
   if (!telegram && !ask && (typeof input.agent !== "string" || !NAME_RE.test(input.agent))) fail(`agent must be an agent name; got ${JSON.stringify(String(input.agent).slice(0, 60))}`);
   if (input.division !== undefined && !NAME_RE.test(input.division)) fail(`division must be a division id; got ${JSON.stringify(String(input.division).slice(0, 60))}`);
-  if (typeof input.project !== "string" || (!ask && !input.project.trim())) fail("project is required");
+  if (typeof input.project !== "string") fail('project must be a folder path, or "" for none');
   const asked = ask ? askFields(input) : {};
   const brief = cleanText(telegram ? "text" : "brief", input.brief, BRIEF_MAX);
   const expiresAt = input.expiresAt ?? new Date(now.getTime() + DEFAULT_EXPIRY_DAYS * DAY_MS).toISOString();
@@ -186,12 +188,13 @@ export function applyEdit(j: Job, patch: JobPatch, by: JobActor, now: Date, runn
   const type = patch.type ?? j.type;
   if (type !== j.type && (type === "ask" || j.type === "ask")) fail(`job ${j.id} is of type ${j.type}; add a new job to get a ${type} one`);
   const endless = isEndless(j);
-  const project = patch.project ?? j.project;
+  const was = withoutCentral(j);
+  const project = patch.project ?? was.project;
   let loop = patch.loop ?? j.loop;
   // The owner's check command is not the manager's to write: it is kept (not re-validated as the manager's), never moved.
   const keptCmd = !owner && type === "loop" && j.loop?.checkCmd && patch.loop?.checkCmd === undefined ? j.loop.checkCmd : undefined;
   if (keptCmd) {
-    if (projectRootOf(String(project).trim()) !== j.project) fail(`${by} cannot move job ${j.id} to another project: its check command is the owner's`);
+    if ((String(project).trim() ? projectRootOf(String(project).trim()) : "") !== was.project) fail(`${by} cannot move job ${j.id} to another project: its check command is the owner's`);
     loop = { gapMin: loop?.gapMin };
   }
   const caps: Partial<JobCaps> = { ...j.caps, ...patch.caps };
@@ -202,7 +205,7 @@ export function applyEdit(j: Job, patch: JobPatch, by: JobActor, now: Date, runn
     ...(type === "loop" ? { loop } : { schedule: patch.schedule ?? j.schedule }),
     // An ask job's expiry is never acted on: a past one must not make the edit fail.
     caps, expiresAt: patch.expiresAt ?? (endless ? undefined : j.expiresAt),
-    title: patch.title ?? j.title, deliver: patch.deliver ?? j.deliver, needs: patch.needs ?? j.needs,
+    title: patch.title ?? j.title, deliver: patch.deliver ?? j.deliver, needs: patch.needs ?? was.needs,
   };
   const next = buildJob(input, by, j.id, now, j.schedule);
   if (keptCmd) next.loop = { ...next.loop!, checkCmd: keptCmd };

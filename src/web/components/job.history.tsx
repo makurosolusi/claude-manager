@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { CircleCheck, CircleMinus, CircleX, Loader, MonitorSmartphone, Send, type LucideIcon } from "lucide-react";
-import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { CircleCheck, CircleMinus, CircleSlash, CircleX, Loader, MonitorSmartphone, Send, type LucideIcon } from "lucide-react";
 import { ProjectName } from "@/components/name.mark.tsx";
-import { CENTRAL_NAME } from "@/lib/central.ts";
 import { fmtProject } from "@/lib/format.ts";
 import { lazyPage } from "@/lib/lazy.page.tsx";
+import { noProjectLabel } from "@/lib/job.place.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
@@ -78,10 +77,10 @@ export const RunResult = lazyPage("RunResult", () => import("@/components/job.an
   fallback: (p) => <span className="line-clamp-3 break-words">{p.summary}</span>,
 });
 
-/** Where a job runs: its project, or Central with its mark. */
+/** Where a job runs: its project, or that it has none. */
 export function JobPlace({ project }: { project: string }) {
   if (project) return <ProjectName name={fmtProject(project)} title={project} />;
-  return <span className="inline-flex min-w-0 items-center gap-1"><AgentAvatar role="main" manager size={20} decorative />{CENTRAL_NAME}</span>;
+  return <span className="inline-flex min-w-0 items-center gap-1"><CircleSlash aria-hidden className="size-3 shrink-0" />{noProjectLabel()}</span>;
 }
 
 /** Where an ask job's answer goes. */

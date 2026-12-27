@@ -1,4 +1,5 @@
 import { CliError } from "../cli.error.ts";
+import { runFolder } from "../jobs/job.central.ts";
 import { DEFAULT_CONCURRENT_RUNS } from "../jobs/job.limits.ts";
 import { getRun, listRuns, runningRuns } from "../jobs/job.ledger.ts";
 import { jobNotice } from "../commands/job.format.ts";
@@ -155,7 +156,7 @@ async function startDue(d: JobTickDeps, now: Date): Promise<void> {
       let lastCheck: number | undefined;
       const last = job.lastRunId ? getRun(job.lastRunId) : undefined;
       if (job.type === "loop" && job.loop?.checkCmd && last?.status === "ok" && !last.check) {
-        const check = await (d.check ?? runCheck)(job.loop.checkCmd, job.project);
+        const check = await (d.check ?? runCheck)(job.loop.checkCmd, runFolder(job.project));
         const after = await recordCheck(last.id, check, now);
         if (after.status !== "active") continue;
         lastCheck = check.exit;

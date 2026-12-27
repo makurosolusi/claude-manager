@@ -4,6 +4,7 @@ import { writablePath } from "../claude/claude.paths.ts";
 import { applyEnv, parseEnvPatch } from "../claude/env.write.ts";
 import { knownProjects, projectParam } from "../claude/claude.projects.ts";
 import { listHooks, ownedGroups, removeHook } from "../claude/hooks.read.ts";
+import { isCentralFolder } from "../jobs/job.central.ts";
 import { ownerOnly } from "../policy/policy.owner.ts";
 import type { Caller } from "../control/control.caller.ts";
 import { callerOfRequest } from "./access.guard.ts";
@@ -14,7 +15,7 @@ import { patchSettingsFile } from "../claude/settings.write.ts";
 import { loadManifest } from "../install/install.manifest.ts";
 import type { ApiModule } from "./api.routes.ts";
 import type { ClaudeProject, HookRow, SettingsView, WritableScope } from "./claude.types.ts";
-import { isPrivacy, maskDeep } from "./privacy.state.ts";
+import { isPrivacy, maskDeep, pathOfId } from "./privacy.state.ts";
 import { HttpError } from "./filter.params.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
 import { checkWrite, MAX_BODY_BYTES, readCapped } from "./write.guard.ts";
@@ -115,7 +116,8 @@ async function deleteHook(req: Request, ifMatch: string, project: ClaudeProject 
 async function read(db: Database, url: URL, opts: ReadOpts): Promise<Response> {
   const path = trim(url.pathname);
   try {
-    if (path === PROJECTS_PATH) return Response.json(knownProjects(db));
+    // `central` marks Central's own folder, which the schedule screens never offer as a project.
+    if (path === PROJECTS_PATH) return Response.json(knownProjects(db).map((p) => (isCentralFolder(pathOfId(p.cwd)) ? { ...p, central: true } : p)));
     const project = projectParam(db, url);
     if (path === SETTINGS_PATH) return Response.json(await settingsView(project, opts));
     return Response.json(await hooksView(project, opts));

@@ -6,6 +6,7 @@ import { projectRootOf } from "../host/pins.ts";
 import { telegramSettings } from "../telegram/telegram.config.ts";
 import { openTelegramDb, telegramDir } from "../telegram/telegram.db.ts";
 import { createStore } from "../telegram/telegram.store.ts";
+import { isCentralFolder } from "./job.central.ts";
 import { folderName } from "./job.folder.ts";
 import type { AskCheck, AskMissing, Job } from "./job.types.ts";
 
@@ -52,7 +53,7 @@ export async function checksOf(want: ReadyWant, probe: ReadyProbe = READY_PROBE)
   const checks: AskCheck[] = [{ need: "claude", ok: claude }];
   if (want.needs?.includes("web")) checks.push({ need: "web", ok: claude });
   if (want.deliver === "telegram") checks.push({ need: "telegram", ok: probe.telegram() });
-  if (want.project || want.needs?.includes("project")) {
+  if (!isCentralFolder(want.project) && (want.project || want.needs?.includes("project"))) {
     const path = want.project ? projectRootOf(want.project.trim()) : "";
     checks.push({ need: "project", ok: probe.folder(path), ...(path ? { name: folderName(path) } : {}) });
   }

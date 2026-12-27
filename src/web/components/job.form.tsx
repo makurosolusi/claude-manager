@@ -3,7 +3,7 @@ import { CircleAlert } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { AskView } from "@/components/job.ask.view.tsx";
 import { AdvancedSection, wayOf } from "@/components/job.form.advanced.tsx";
-import { agentOptions, needsWho, projectOptions, WhatSection, WhoSection } from "@/components/job.form.what.tsx";
+import { agentOptions, projectOptions, WhatSection, WhoSection } from "@/components/job.form.what.tsx";
 import { WhenSection } from "@/components/job.form.when.tsx";
 import { Sheet } from "@/components/job.sheet.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -96,13 +96,9 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay, onBack }
   const projects = useMemo(() => {
     const list = projectOptions(projectsApi.data ?? [], usedProjects);
     // An edited job's folder may have left the recent list: keep it choosable.
-    return editing && !list.some((o) => o.value === editing.project)
+    return editing?.project && !list.some((o) => o.value === editing.project)
       ? [{ value: editing.project, label: editing.project.split("/").filter(Boolean).at(-1) ?? editing.project, hint: editing.project, search: editing.project, group: SAY().recent }, ...list] : list;
   }, [projectsApi.data, usedProjects, editing, lang]);
-
-  // A Telegram message needs a project only to be filed under: take the one your jobs use most recently, else the newest folder.
-  const fallbackProject = projects[0]?.value;
-  useEffect(() => { if (f.type === "telegram" && !f.project && fallbackProject) setF((x) => ({ ...x, project: fallbackProject })); }, [f.type, f.project, fallbackProject]);
 
   const all = validateForm(f);
   const errors: FieldErrors = { ...Object.fromEntries(Object.entries(all).filter(([k]) => submitted || touched.has(k as FieldKey))), ...server };
@@ -173,8 +169,8 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay, onBack }
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain">
           {onBack && <Button type="button" variant="link" size="sm" className="mx-1 mt-1 max-sm:min-h-11 sm:mx-3" onClick={() => onBack(f.brief)}>{t.back}</Button>}
           <WhatSection f={f} set={set} errors={errors} submitHint={editing ? t.hintSave : t.hintCreate} editing={!!editing} />
-          {needsWho(f) && <WhoSection f={f} set={set} errors={errors} agents={agents} projects={projects} loading={agentsApi.loading || projectsApi.loading} />}
-          <WhenSection n={needsWho(f) ? 3 : 2} f={f} set={set} errors={errors} tz={tz} now={now} />
+          <WhoSection f={f} set={set} errors={errors} agents={agents} projects={projects} loading={agentsApi.loading || projectsApi.loading} />
+          <WhenSection n={3} f={f} set={set} errors={errors} tz={tz} now={now} />
           <AdvancedSection f={f} set={set} errors={errors} open={advanced} onToggle={setAdvanced} editing={!!editing} />
         </div>
         <footer className="flex shrink-0 flex-col gap-2 border-t bg-background px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">

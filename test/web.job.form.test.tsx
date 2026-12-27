@@ -8,7 +8,7 @@ import { WhenSection } from "../src/web/components/job.form.when.tsx";
 import { filterOptions, placePanel } from "../src/web/components/job.picker.tsx";
 import { AdvancedSection, wayOf } from "../src/web/components/job.form.advanced.tsx";
 import { inAdvanced } from "../src/web/components/job.form.tsx";
-import { needsWho, projectOptions, WhatSection, WhoSection } from "../src/web/components/job.form.what.tsx";
+import { projectOptions, WhatSection, WhoSection } from "../src/web/components/job.form.what.tsx";
 import type { Job } from "../src/jobs/job.types.ts";
 import { blockedReason, closeRelay, editBody, EMPTY_FORM, exampleJobs,formOf, isDirty, loadDraft, saveDraft, jobBody, limitError, limitsSummary, serverField, validateForm, worstCase, type JobForm } from "../src/web/lib/job.form.model.ts";
 import { fmtRun, nextRuns, parseCron, scheduleOf, scheduleSummary } from "../src/web/lib/job.schedule.ts";
@@ -73,7 +73,7 @@ test("the next three runs follow the host's maths: weekdays skip the weekend, in
 test("validation names every bad field; Create says the first reason", () => {
   expect(validateForm(form())).toEqual({});
   const e = validateForm({ ...EMPTY_FORM, preset: "custom", cron: "bad", maxRuns: "0", usdPerDay: "", failPause: "2.5" });
-  expect(Object.keys(e)).toEqual(["agent", "project", "brief", "when", "maxRuns", "usdPerDay", "failPause"]);
+  expect(Object.keys(e)).toEqual(["agent", "brief", "when", "maxRuns", "usdPerDay", "failPause"]);
   expect(e.maxRuns).toBe("From 1 to 500 runs.");
   expect(e.usdPerDay).toBe("Enter a number from 0.01 to 100.");
   expect(e.failPause).toBe("Use a whole number.");
@@ -187,8 +187,6 @@ test("F16: three steps in plain words; cron, loop and limits are folded under Ad
   expect([wayOf(form()), wayOf(form({ preset: "custom" })), wayOf(form({ type: "loop", preset: "custom" }))]).toEqual(["times", "cron", "loop"]);
   expect(["when", "gap", "maxRuns", "brief"].map((k) => inAdvanced(k as never, form({ preset: "custom" })))).toEqual([true, true, true, false]);
   expect(inAdvanced("when", form())).toBe(false);
-  // A Telegram message with its project known has nobody to choose.
-  expect([needsWho(form()), needsWho(form({ type: "telegram" })), needsWho(form({ type: "telegram", project: "" }))]).toEqual([true, false, true]);
 });
 
 test("a Telegram job: no agent, no run time or spend; the body is the text and the schedule", () => {
@@ -205,7 +203,7 @@ test("a Telegram job: no agent, no run time or spend; the body is the text and t
   expect(validateForm({ ...f, maxRuns: "0" })).toHaveProperty("maxRuns");
   expect(validateForm({ ...f, brief: " " }).brief).toBe("Write the message to send.");
   expect(validateForm({ ...f, preset: "hourly", hours: "0" })).toHaveProperty("when");
-  expect(validateForm({ ...f, project: "" })).toHaveProperty("project");
+  expect(validateForm({ ...f, project: "" })).toEqual({});
   expect(limitsSummary(f)).toContain("messages");
   // Edit fills the form from a telegram job and sends the text without an agent.
   const job = { id: "j9", type: "telegram", agent: "", project: "/work/app", brief: "Stand up", schedule: { every: 60 }, caps: { maxRuns: 20, maxRuntimeMin: 30, usdPerDay: 1, failPause: 2 }, status: "active", expiresAt: new Date(NOW + 7 * 86_400_000).toISOString() } as unknown as Job;
@@ -300,4 +298,15 @@ test("Run now says when it has to wait: host down, budget paused, or the job's o
   // Until both are known the toast stays neutral ("Run requested").
   expect(runWait("checking", "ok", job)).toBe("pending");
   expect(runWait("up", undefined, job, false)).toBe("pending");
+});
+
+test("no project: saved without one, the first choice of the menu, and Central's folder is not offered", () => {
+  expect(validateForm(form({ project: "" }))).toEqual({});
+  expect(validateForm(form({ type: "telegram", agent: "", project: "" }))).toEqual({});
+  expect(jobBody(form({ project: "" }), TZ, NOW)).toMatchObject({ project: "" });
+  const listed = [{ cwd: "/data/central", path_display: "/data/central", name: "central", manager: true, root: "/data/central", central: true }, { cwd: "/work/app", path_display: "~/work/app", name: "app", manager: false, root: "/work/app" }];
+  expect(projectOptions(listed, ["/data/central"]).map((o) => o.value)).toEqual(["/work/app"]);
+  const section = renderToStaticMarkup(createElement(WhoSection, { f: form({ project: "" }), set: () => {}, errors: {}, agents: [], projects: projectOptions(listed, []), loading: false }));
+  expect(section).toContain("No project");
+  expect(section).toContain("Only needed when the work is in a project&#x27;s files.");
 });

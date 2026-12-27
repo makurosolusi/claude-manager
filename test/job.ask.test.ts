@@ -50,7 +50,7 @@ describe("create", () => {
     await expect(timed({ on: "2026-12-28", more: ["08:00"] })).rejects.toThrow(/schedule\.on/);
     await expect(bad({ schedule: { every: 60, more: ["08:00"], tz: "UTC" } })).rejects.toThrow(/go with schedule\.at/);
     await expect(timed({ on: "2026-12-27", at: "09:00" })).rejects.toThrow(/already passed/);
-    await expect(createJob({ ...ask, type: "schedule", agent: "coder" }, "owner", T0)).rejects.toThrow(/project is required/);
+    await expect(createJob({ ...ask, type: "schedule", agent: "coder", project: undefined as never }, "owner", T0)).rejects.toThrow(/project must be a folder path/);
   });
 
   test("other times are sorted without duplicates; other job types drop the new fields", async () => {

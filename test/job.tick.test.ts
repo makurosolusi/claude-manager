@@ -8,6 +8,7 @@ import { getRun, listRuns } from "../src/jobs/job.ledger.ts";
 import { createJob, finishRun, getJob, rebaseDue } from "../src/jobs/job.store.ts";
 import type { JobInput } from "../src/jobs/job.validate.ts";
 import { jobTick, type JobTickDeps } from "../src/host/job.tick.ts";
+import { centralDir } from "../src/jobs/job.central.ts";
 import { CliError } from "../src/cli.error.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -231,5 +232,32 @@ describe("loop jobs", () => {
     await h.tick(6); // gap of 5 min after the report at minute 1
     expect(h.sent).toHaveLength(2);
     expect(h.sent[1]!.text).toMatch(/Last result: tried.*check is still failing \(exit 1\).*run r2/);
+  });
+});
+
+describe("a job without a project", () => {
+  test("an agent task starts in Central's folder with the normal manager", async () => {
+    await createJob(sched(""), "owner", T0);
+    const h = harness();
+    await h.tick(15);
+    expect(h.started).toEqual([{ cwd: centralDir(), separate: true, unattended: true }]);
+  });
+
+  test("a loop's check command runs in that folder", async () => {
+    await createJob({ ...loopJob("true"), project: "" }, "owner", T0);
+    const ran: string[] = [];
+    const h = harness({ check: async (_cmd, cwd) => { ran.push(cwd); return { exit: 1, ms: 3 }; } });
+    await h.tick(0);
+    await finishRun(listRuns("j1", 1)[0]!.id, { status: "ok", summary: "done" }, "system", at(1));
+    await h.tick(10);
+    expect(ran).toEqual([centralDir()]);
+  });
+
+  test("a Telegram message is sent", async () => {
+    await createJob({ type: "telegram", agent: "", project: "", brief: "drink water", schedule: { every: 15, tz: "UTC" } }, "owner", T0);
+    const texts: string[] = [];
+    const h = harness();
+    await h.tick(15, { ownerText: (text) => { texts.push(text); return "queued"; } });
+    expect(texts).toEqual(["drink water"]);
   });
 });

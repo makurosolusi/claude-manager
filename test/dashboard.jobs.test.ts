@@ -132,7 +132,7 @@ describe("jobs API: one sentence", () => {
   test("read is a write route: it answers the reading with checks and saves nothing", async () => {
     expect(ask.isWrite("POST", "/api/jobs/read")).toBe(true);
     expect((await post("/api/jobs/read", { text: "x" }, "POST", RO)).status).toBe(403);
-    const out = await json(post("/api/jobs/read", { text: "setiap pagi cari berita AI" }));
+    const out = await json(post("/api/jobs/read", { text: "setiap pagi cari berita AI untuk shop" }));
     expect(out.reading).toMatchObject({ title: "Berita AI", deliver: "telegram", project: "/tmp/work/shop" });
     expect(out.checks.map((c: { need: string }) => c.need)).toEqual(["claude", "web", "telegram", "project"]);
     expect((await json(get("/api/jobs"))).items).toEqual([]);

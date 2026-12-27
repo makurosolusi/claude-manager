@@ -35,10 +35,10 @@ const inIndonesian = (f: () => void) => {
   }
 };
 
-test("an active ask job shows its title, when, Central, where it goes and Run now; no agent face, limit or expiry", () => {
+test("an active ask job shows its title, when, that it has no project, where it goes and Run now; no agent face, limit or expiry", () => {
   inIndonesian(() => {
     const html = table([job()]);
-    for (const part of [">5 berita AI terbaru</a>", ">Setiap hari 07.00<", "Central", "ke Telegram Anda", ">Jalankan sekarang<", "data-ask-face"]) expect(html).toContain(part);
+    for (const part of [">5 berita AI terbaru</a>", ">Setiap hari 07.00<", "Tanpa proyek", "ke Telegram Anda", ">Jalankan sekarang<", "data-ask-face"]) expect(html).toContain(part);
     for (const no of ["Jadwal:", "dijeda", "Perpanjang", "dari 50", ">—<"]) expect(html).not.toContain(no);
   });
   expect(table([job({ deliver: "app" })])).toContain("in this app");

@@ -3,7 +3,7 @@ import { CircleAlert, RotateCw, SlidersHorizontal } from "lucide-react";
 import { AskBox } from "@/components/job.ask.box.tsx";
 import { AskCardView } from "@/components/job.ask.card.tsx";
 import { isRunning, TrialResult, useTrial } from "@/components/job.ask.trial.tsx";
-import { projectOptions } from "@/components/job.form.what.tsx";
+import { projectOptions, type ScheduleProject } from "@/components/job.form.what.tsx";
 import type { JobDone } from "@/components/job.form.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { SignInSheet } from "@/components/workspace.signin.tsx";
@@ -11,7 +11,7 @@ import { useApi } from "@/lib/api.client.ts";
 import { useAuth } from "@/lib/claude.auth.ts";
 import { ApiWriteError } from "@/lib/api.write.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
-import { canRead, cardOf, checkCard, isMissing, keepSentence, patchJob, readSentence, saveCard, scheduleFrom, type AskCard } from "@/lib/job.ask.ts";
+import { canRead, cardOf, checkCard, isMissing, keepSentence, patchJob, readSentence, saveCard, scheduleFrom, withProject, type AskCard } from "@/lib/job.ask.ts";
 import { savedText } from "@/lib/job.when.words.ts";
 import { jobAction, jobTitle, type JobView } from "@/lib/jobs.client.ts";
 import { words } from "../../lang/lang.ts";
@@ -149,6 +149,10 @@ export function AskView({ initial, filled, readNow, usedProjects, onDone, onClos
     setCard(next);
     if (asks) void recheck(next);
   };
+
+  // A habit kept from a chat with Central carries Central's folder, which is no project.
+  const central = (projectsApi.data as ScheduleProject[] | null)?.find((p) => p.central)?.cwd;
+  useEffect(() => { if (card && central && card.project === central) change(withProject(card, "")); }, [card?.project, central]); // eslint-disable-line react-hooks/exhaustive-deps -- only when either changes
 
   // Something is missing: coming back to the window (from linking Telegram, say) looks again.
   const cardRef = useRef(card);

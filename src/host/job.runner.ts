@@ -1,9 +1,7 @@
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { signalGroup } from "../machine/process.group.ts";
 import type { Config } from "../config/config.store.ts";
-import { appDir } from "../app.paths.ts";
+import { isCentralFolder, runFolder } from "../jobs/job.central.ts";
 import { finishRun, startRun } from "../jobs/job.store.ts";
 import { isEndless, type Job, type JobRun } from "../jobs/job.types.ts";
 import { CENTRAL_AGENT } from "./central.ts";
@@ -57,17 +55,13 @@ export function jobWakeText(job: Job, run: JobRun, lastCheckExit?: number, now =
 export async function startJobRun(d: JobRunnerDeps, job: Job, lastCheckExit: number | undefined, now: Date): Promise<JobRun> {
   // registry.start() takes an agent, not a division: resolve it here the way host.dispatch does for `start { division }`.
   let agent: string | undefined;
+  const cwd = runFolder(job.project);
   if (job.division) {
     if (!d.loadConfig) throw new CliError(`job ${job.id}: this host cannot resolve divisions`, 1, "conflict");
-    agent = resolveStartAgent(await d.loadConfig(), { division: job.division, cwd: job.project });
+    agent = resolveStartAgent(await d.loadConfig(), { division: job.division, cwd });
   }
-  let cwd = job.project;
-  // A request that belongs to no project runs in Central's folder.
-  if (job.type === "ask" && !cwd) {
-    cwd = join(appDir(), "central");
-    mkdirSync(cwd, { recursive: true, mode: 0o700 });
-    agent = CENTRAL_AGENT;
-  }
+  // A request that belongs to no project runs as Central.
+  if (job.type === "ask" && (!job.project || isCentralFolder(job.project))) agent = CENTRAL_AGENT;
   const rec = await d.registry.start({ cwd, separate: true, unattended: true, ...(agent ? { agent } : {}) });
   let run: JobRun;
   try {

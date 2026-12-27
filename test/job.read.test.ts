@@ -80,13 +80,13 @@ describe("job.read", () => {
   });
 
   test("a known project name becomes its folder", async () => {
-    const out = await read(job({ project: "Shop", needs: [] }));
+    const out = await read(job({ project: "Shop", needs: [] }), {}, "setiap pagi rangkum perubahan di shop");
     expect(out.reading).toMatchObject({ project: "/tmp/work/shop", needs: ["project"] });
     expect(out.checks).toContainEqual({ need: "project", ok: true, name: "shop" });
   });
 
   test("an unknown project is empty and the check says so, without a path", async () => {
-    const out = await read(job({ project: "/etc/secretplace", needs: ["project"] }));
+    const out = await read(job({ project: "/etc/secretplace", needs: ["project"] }), {}, "setiap pagi cek build di secretplace");
     expect(out.reading).toMatchObject({ project: "" });
     expect(out.checks.filter((c) => c.need === "project")).toEqual([{ need: "project", ok: false, name: "secretplace" }]);
   });
