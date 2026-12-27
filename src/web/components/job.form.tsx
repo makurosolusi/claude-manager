@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEven
 import { CircleAlert } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { AskView } from "@/components/job.ask.view.tsx";
-import { AdvancedSection, wayOf }from "@/components/job.form.advanced.tsx";
+import { AdvancedSection, wayOf } from "@/components/job.form.advanced.tsx";
 import { agentOptions, needsWho, projectOptions, WhatSection, WhoSection } from "@/components/job.form.what.tsx";
 import { WhenSection } from "@/components/job.form.when.tsx";
 import { Sheet } from "@/components/job.sheet.tsx";

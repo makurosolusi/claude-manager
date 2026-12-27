@@ -12,7 +12,7 @@ import { ASK_DELIVERIES, ASK_NEEDS, isWaitingForOk, JOB_STATUSES, type AskDelive
 import type { JobInput, JobPatch } from "../jobs/job.validate.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import type { ApiModule } from "./api.routes.ts";
-import type { JobCheckResponse, JobListResponse, JobRunRow,JobRunsResponse, JobView, JobWriteResponse } from "./jobs.types.ts";
+import type { JobCheckResponse, JobListResponse, JobRunRow, JobRunsResponse, JobView, JobWriteResponse } from "./jobs.types.ts";
 import { isObject } from "./managers.service.ts";
 import { isPrivacy, pathOfId, privatePath } from "./privacy.state.ts";
 import { checkWrite } from "./write.guard.ts";
