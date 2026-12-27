@@ -78,7 +78,7 @@ test("clear revokes every preview", async () => {
 
 /** Both pictures are up (s1, s2), then the first is drawn on. */
 const DRAWN = `
-    await tick(); sent[0].ok("s1"); sent[1].ok("s2"); await tick();
+    await tick(); sent[0].ok("s1"); await tick(); sent[1].ok("s2"); await tick();
     h = hook(); h.redraw("a1", new Blob(["drawn"], { type: "image/png" })); await tick();`;
 
 test("a drawn copy takes the picture's place and number; Undo puts the picture back; its first preview lives until then", async () => {
@@ -107,15 +107,17 @@ test("drawn on twice, sent or removed: every preview is freed once", async () =>
 test("a dropped connection leaves the chip uploading and waiting; the same picture twice has two upload ids", async () => {
   const r = await run(`
     await tick(); h.add([png("a.png")]); await tick();
-    seen.push(new Set(sent.map((s) => new URL(s.url, "http://x").searchParams.get("upload"))).size);
-    sent[0].drop(); await tick(); seen.push([items[0].status, items[0].waiting]);`);
-  expect(r.seen).toEqual([3, ["uploading", true]]);
+    sent[0].drop(); await tick(); seen.push([items[0].status, items[0].waiting]);
+    sent[1].drop(); await tick(); // one part at a time: each drop lets the next picture send
+    seen.push(new Set(sent.map((s) => new URL(s.url, "http://x").searchParams.get("upload"))).size);`);
+  expect(r.seen).toEqual([["uploading", true], 3]);
 });
 
 test("removing, clearing or undoing a drawing stops the upload: the request is aborted and nothing more is sent", async () => {
-  for (const [stop, aborted] of [["h.remove(items[0].key);", 1], ["h.clear();", 2]] as const) {
+  // Removing the picture on the way lets the waiting one send; clearing takes that one out of line too.
+  for (const [stop, requests] of [["h.remove(items[0].key);", 2], ["h.clear();", 1]] as const) {
     const r = await run(`await tick(); ${stop} await tick(); seen.push(aborts, sent.length);`);
-    expect(r.seen).toEqual([aborted, 2]);
+    expect(r.seen).toEqual([1, requests]);
   }
   const drawn = await run(`${DRAWN} sent[2].drop(); await tick(); hook().undoDraw("a1"); await Bun.sleep(1100); seen.push(sent.length, "waiting" in items[0] && items[0].waiting);`);
   expect(drawn.seen).toEqual([3, null]);
