@@ -46,6 +46,8 @@ async function visit(url: string, jarPath: string): Promise<{ status: number; te
   const jar = readJson<Record<string, string>>(jarPath, {});
   let cur = url;
   for (let hop = 0; hop < 5; hop++) {
+    // The browser's own empty page: nothing to fetch. Bun's fetch looks it up as a host name, which only some name servers answer.
+    if (cur === "about:blank") return { status: 200, text: "", url: cur };
     const cookie = Object.entries(jar).map(([k, v]) => `${k}=${v}`).join("; ");
     const res = await fetch(cur, { redirect: "manual", headers: cookie ? { cookie } : {} });
     for (const sc of res.headers.getSetCookie()) {
