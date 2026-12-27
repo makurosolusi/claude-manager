@@ -20,6 +20,8 @@ const NOT_CHATS = [
   "brain/brain.checkpoint.ts", "brain/brain.consolidate.ts", "claude/claude.auth.login.ts", "claude/claude.auth.ts", "claude/claude.bin.ts",
   "claude/connection.check.ts", "claude/plugins.cli.ts", "commands/doctor.claude.host.ts", "commands/doctor.command.ts", "eval/eval.run.ts",
   "host/chat.lines.ts", "host/claude.update.ts", "host/claude.version.host.ts", "host/host.voice.ts", "host/manager.continue.ts",
+  "host/job.light.ts", // one scheduled question, answered by one `oneshot` call
+  "jobs/job.read.ts", // reads one sentence as a schedule, by one `oneshot` call
   "notes/notes.rec.summary.ts", "peers/peers.desk.ts", "policy/policy.hook.ts", "server/claude.bin.api.ts", "server/side.question.api.ts",
   "server/since.summary.ts", "server/workspace.shells.ts", "setup/setup.state.ts",
 ];
