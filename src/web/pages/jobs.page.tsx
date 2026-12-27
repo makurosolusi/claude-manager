@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { DataTable } from "@/components/data.table.tsx";
+import { savedText } from "@/components/job.ask.view.tsx";
 import { JobsEmpty } from "@/components/job.empty.tsx";
 import { doneOfRun, JobSheet, type JobDone } from "@/components/job.form.tsx";
 import { jobColumns, type JobAction } from "@/components/job.row.tsx";
@@ -28,8 +29,8 @@ const SAY = words(
     title: "Scheduled jobs", what: "Agents that run on a schedule or in a loop, each run on its own, within the limits you set.", newJob: "New job",
     loading: "Loading…", loadMore: "Load more", del: "Delete", delTitle: "Delete this job?",
     delBody: (name: string) => `The ${name} job stops and leaves the list. Its run history stays.`,
-    couldnt: (what: "run" | "pause" | "resume" | "extend" | "more" | "load" | "delete", why: string, name: string) =>
-      couldnt({ run: `start the ${name} job now`, pause: "pause the job", resume: "resume the job", extend: "extend the job", more: "load more jobs", load: "load jobs", delete: "delete the job" }[what], why),
+    couldnt: (what: "run" | "save" | "pause" | "resume" | "extend" | "more" | "load" | "delete", why: string, name: string) =>
+      couldnt({ run: `start the ${name} job now`, save: `save ${name}`, pause: "pause the job", resume: "resume the job", extend: "extend the job", more: "load more jobs", load: "load jobs", delete: "delete the job" }[what], why),
   },
   {
     none: "Belum ada tugas terjadwal. Jadwalkan agent di sini atau dari halamannya, lalu ia jalan sendiri dalam batas yang Anda tetapkan.",
@@ -37,7 +38,7 @@ const SAY = words(
     loading: "Memuat…", loadMore: "Muat lagi", del: "Hapus", delTitle: "Hapus tugas terjadwal ini?",
     delBody: (name) => `Tugas terjadwal ${name} berhenti dan hilang dari list. Riwayat jalannya tetap ada.`,
     couldnt: (what, why, name) =>
-      COULDNT("id")({ run: `menjalankan tugas terjadwal ${name} sekarang`,pause: "menjeda tugas terjadwal", resume: "melanjutkan tugas terjadwal", extend: "memperpanjang tugas terjadwal", more: "memuat tugas terjadwal lainnya", load: "memuat tugas terjadwal", delete: "menghapus tugas terjadwal" }[what], why),
+      COULDNT("id")({ run: `menjalankan tugas terjadwal ${name} sekarang`, save: `menyimpan ${name}`, pause: "menjeda tugas terjadwal", resume: "melanjutkan tugas terjadwal", extend: "memperpanjang tugas terjadwal", more: "memuat tugas terjadwal lainnya", load: "memuat tugas terjadwal", delete: "menghapus tugas terjadwal" }[what], why),
   },
 );
 export const noJobs = (): string => SAY().none;
@@ -91,8 +92,19 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
       setBusy(false);
     }
   };
+  const saving = useRef(false); // a second press can land before `busy` disables the button
+  const save = async (j: JobView) => {
+    if (saving.current) return;
+    saving.current = true;
+    await run("save", async () => {
+      const { job } = await jobAction("save", j.id);
+      setDone({ job, how: "created", said: savedText(job), name: job.title ?? jobTitle(job) });
+    }, true, jobTitle(j));
+    saving.current = false;
+  };
   const onAct = (a: JobAction, j: JobView) => {
     if (a === "delete") setDeleting(j);
+    else if (a === "save") void save(j);
     else if (a === "edit") setSheet({ editing: j });
     else if (a === "run") void run("run", async () => setDone(doneOfRun(await jobAction("run", j.id))), true, jobTitle(j));
     else void run(a, async () => {

@@ -21,6 +21,7 @@ import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { jobStatusIcon } from "@/lib/icon.map.ts";
 import { words } from "../../lang/lang.ts";
 import { jobAction, kindLabel, lastRunText, runNowDone, runSummary, statusOf, type JobRun, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
@@ -296,10 +297,12 @@ export function ComingPanel() {
           {jobs.visible.map((j) => {
             const run = s.jobs.lastRun(j.id);
             if (run && (run.status === "running" || FAILED.has(run.status))) return <JobRow key={j.id} job={j} run={run} now={s.now} busy={s.busy} onRun={s.onRun} />;
+            const state = statusOf(j);
+            const Icon = state.icon ?? (j.status === "paused" ? jobStatusIcon(j) : Timer);
             return (
               <li key={j.id} className={ROW}>
                 <a href={hashHref(`/jobs/${j.id}`)} title={j.brief} className={TITLE}><span className="truncate">{j.brief}</span></a>
-                <span className={cn(LINE, "text-muted-foreground tabular-nums")}><Timer aria-hidden className={MARK} /><span className="min-w-0 truncate">{kindLabel(j)} · {j.status === "active" ? countdown(j.nextDueAt, s.now) : statusOf(j).text}</span></span>
+                <span className={cn(LINE, "text-muted-foreground tabular-nums")}><Icon aria-hidden className={MARK} /><span className="min-w-0 truncate">{kindLabel(j)} · {j.status === "active" ? countdown(j.nextDueAt, s.now) : state.text}</span></span>
               </li>
             );
           })}

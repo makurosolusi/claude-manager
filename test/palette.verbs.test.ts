@@ -19,6 +19,16 @@ const rem = (id: string, text: string, status = "open") => ({ id, text, status, 
 const ctx = (over: Partial<VerbCtx> = {}): VerbCtx => ({ now: NOW, jobs: [], reminders: [], sleep: null, mac: false, notify: (t) => toasts.push(t), api, ...over });
 const reset = () => { calls.length = 0; toasts.length = 0; };
 
+test("run job: an ask job is found by title, brief or project and named by its title alone; a draft is not offered", () => {
+  const ask = { id: "j7", type: "ask", agent: "", title: "News digest", brief: "find the morning headlines", project: "/w/shop", status: "active" };
+  const draft = { ...ask, id: "j8", status: "paused", draft: { saved: false, missing: [] } };
+  for (const q of ["digest", "headlines", "shop"]) {
+    const rows = verbItems(`run job ${q}`, ctx({ jobs: [ask, draft] as never }));
+    expect(rows.map((r) => r.label)).toEqual(["Run now: News digest"]);
+  }
+  expect(verbItems("run job", ctx({ jobs: [draft] as never }))).toEqual([]);
+});
+
 test("a plain query makes no verb rows", () => {
   expect(verbItems("overview", ctx())).toEqual([]);
   expect(verbItems("reminders", ctx())).toEqual([]);

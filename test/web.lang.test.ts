@@ -171,6 +171,10 @@ const DONE: readonly string[] = [
   "components/gantt.history.tsx",
   "components/gantt.row.bar.tsx",
   "components/gantt.row.tsx",
+  "components/job.ask.box.tsx",
+  "components/job.ask.card.tsx",
+  "components/job.ask.view.tsx",
+  "components/job.ask.when.tsx",
   "components/job.empty.tsx",
   "components/job.form.advanced.tsx",
   "components/job.form.limits.tsx",
@@ -754,6 +758,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   "components/peers.chat.file.tsx": ["9 KiB"],
   // A scroll margin for the observer, never shown.
   "components/people.file.tsx": ["400px 0px"],
+  // A class list, never shown.
+  "components/job.ask.card.tsx": ["invisible ml-auto"],
   // Names of an API, a company and a field: the same in both languages.
   "components/claude.connections.form.tsx": ["Anthropic", "Base URL", "Token"],
   "components/claude.connections.row.tsx": ["OpenAI"],

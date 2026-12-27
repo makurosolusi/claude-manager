@@ -128,7 +128,7 @@ export function JobList({ jobs }: { jobs: JobView[] }) {
           <li key={j.id}>
             <a href={hashHref(`/jobs/${encodeURIComponent(j.id)}`)} className={ROW}>
               <span className="min-w-0 flex-1 truncate" title={j.id}>{jobTitle(j)}</span>
-              <ToneBadge tone={s.tone} icon={jobStatusIcon(j)}>{s.text}</ToneBadge>
+              <ToneBadge tone={s.tone} icon={s.icon ?? jobStatusIcon(j)}>{s.text}</ToneBadge>
             </a>
           </li>
         );

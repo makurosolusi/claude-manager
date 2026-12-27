@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { CalendarClock, ChevronDown, Ellipsis, Sparkles } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { type Column } from "@/components/data.table.tsx";
@@ -11,9 +11,8 @@ import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { jobButton, jobSentence, type JobSentence } from "@/lib/job.sentence.ts";
-import { draftOf, jobAction, jobTitle, kindLabel, RUNS_PAGE, runNowLabel, spendText, statusOf, type JobView } from "@/lib/jobs.client.ts";
+import { draftOf, jobTitle, kindLabel, RUNS_PAGE, runNowLabel, spendText, statusOf, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
-import { COULDNT } from "@/lib/error.copy.ts";
 import { isEndless } from "../../jobs/job.types.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -22,19 +21,19 @@ const SAY = words(
     actions: "Job actions", more: (name: string) => `More actions for ${name}`, details: "Runs and details", edit: "Edit", pause: "Pause", resume: "Resume", extend: "Extend 7 days", del: "Delete",
     open: "Open", fresh: "New", toggle: (open: boolean, name: string) => `${open ? "Hide" : "Show"} the runs of ${name}`, history: "History",
     job: "Job", today: (spend: string) => `${spend} today`, actionsColumn: "Actions", named: (label: string, name: string) => `${label}: ${name}`,
-    save: "Save", saveJob: (name: string) => `save ${name}`,
+    save: "Save",
   },
   {
     actions: "Tindakan tugas terjadwal", more: (name) => `Tindakan lain untuk ${name}`, details: "Kali jalan dan rincian", edit: "Ubah", pause: "Jeda", resume: "Lanjutkan", extend: "Perpanjang 7 hari", del: "Hapus",
     open: "Buka", fresh: "Baru", toggle: (open, name) => `${open ? "Sembunyikan" : "Tampilkan"} kali jalan ${name}`, history: "Riwayat",
     job: "Tugas terjadwal", today: (spend) => `${spend} hari ini`, actionsColumn: "Tindakan", named: (label, name) => `${label}: ${name}`,
-    save: "Simpan", saveJob: (name) => `menyimpan ${name}`,
+    save: "Simpan",
   },
 );
 
 const ITEM = "flex min-h-11 w-full items-center px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9";
 
-export type JobAction = "edit" | "run" | "pause" | "resume" | "extend" | "delete";
+export type JobAction = "edit" | "run" | "save" | "pause" | "resume" | "extend" | "delete";
 type OnAct = (a: JobAction, j: JobView) => void;
 /** A job that can still be paused, resumed or extended (not done or deleted). */
 const open = (j: JobView) => j.status === "active" || j.status === "paused" || j.status === "expired";
@@ -81,55 +80,28 @@ export function JobFace({ j, size }: { j: Pick<JobView, "type" | "agent" | "proj
   );
 }
 
-// Save happens here, and the list page is not told to read again: the saved job stands in for the row until the list is newer.
-const savedJobs = new Map<string, JobView>();
-const savedListeners = new Set<() => void>();
-const onSaved = (l: () => void) => { savedListeners.add(l); return () => void savedListeners.delete(l); };
-function useSaved(j: JobView): JobView {
-  const read = () => savedJobs.get(j.id);
-  const s = useSyncExternalStore(onSaved, read, read);
-  return s && s.updatedAt > j.updatedAt ? s : j;
-}
-
 interface RowProps { j: JobView; canWrite: boolean; onAct: OnAct; busy?: boolean }
 
 /** The one labelled button of a row, and the ⋯ menu. */
-function JobActions({ j: listed, canWrite, onAct, busy }: RowProps) {
-  const j = useSaved(listed);
-  const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+function JobActions({ j, canWrite, onAct, busy }: RowProps) {
   const t = SAY();
   const kind = jobButton(j, canWrite);
   const name = jobTitle(j);
   const label = kind === "run" ? runNowLabel(j) : kind === "save" ? t.save : t.resume;
-  const save = async () => {
-    setSaving(true);
-    setProblem(null);
-    try {
-      savedJobs.set(j.id, (await jobAction("save", j.id)).job);
-      savedListeners.forEach((l) => l());
-    } catch (e) {
-      setProblem(COULDNT()(t.saveJob(name), e instanceof Error ? e.message : String(e)));
-    } finally {
-      setSaving(false);
-    }
-  };
   return (
     <span className="flex flex-wrap items-center justify-end gap-1">
       {kind === "open"
         ? <a href={hashHref(`/jobs/${j.id}`)} title={j.id} aria-label={t.named(t.open, name)} className={cn(buttonVariants({ size: "sm", variant: "outline" }), "max-sm:min-h-11")}>{t.open}</a>
-        : <Button size="sm" variant={kind === "save" ? "default" : "outline"} title={j.id} aria-label={t.named(label, name)} disabled={busy || saving} className="max-sm:min-h-11" onClick={() => (kind === "save" ? void save() : onAct(kind, j))}>
+        : <Button size="sm" variant={kind === "save" ? "default" : "outline"} title={j.id} aria-label={t.named(label, name)} disabled={busy} className="max-sm:min-h-11" onClick={() => onAct(kind, j)}>
           {label}
         </Button>}
       <JobRowMenu j={j} canWrite={canWrite} onAct={onAct} />
-      {problem && <span role="alert" className="basis-full text-xs whitespace-normal text-tone-danger-fg">{problem}</span>}
     </span>
   );
 }
 
 /** One job: face and name, its sentence, project and spend, and its runs behind History. Below sm the actions sit here. */
-function JobCell({ j: listed, highlight, canWrite, onAct, busy }: RowProps & { highlight?: string | null }) {
-  const j = useSaved(listed);
+function JobCell({ j, highlight, canWrite, onAct, busy }: RowProps & { highlight?: string | null }) {
   const [shown, setShown] = useState(false);
   const t = SAY();
   const name = jobTitle(j);
