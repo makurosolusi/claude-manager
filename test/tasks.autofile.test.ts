@@ -7,6 +7,7 @@ import { openTaskCount } from "../src/host/crash.cut.ts";
 import { drivableTasks } from "../src/host/drive.wake.ts";
 import { autofile, AUTOFILE_QUIET_MS, HOST_FILER, hostTitle, turnEnded } from "../src/tasks/tasks.autofile.ts";
 import { replyBlock } from "../src/tasks/reply.line.ts";
+import { matterBlock } from "../src/tasks/matter.line.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
 import { capture, fileRows, listInbox } from "../src/tasks/tasks.inbox.ts";
@@ -60,6 +61,22 @@ describe("autofile", () => {
     turnEnded(s.db, MID, ENDED);
     s.run();
     expect(tasksOf(s.db).map((t) => t.title)).toEqual(["add a logout button to the header"]);
+  });
+
+  test("under a matter block about a done task, an order opens it again and a question does not", () => {
+    const s = setup();
+    say(s.db, "u1", "add a logout button to the header");
+    turnEnded(s.db, MID, ENDED);
+    s.run();
+    const id = tasksOf(s.db)[0]!.id;
+    const block = matterBlock({ task: id, name: "Logout", state: "done", left: 0, pieces: [{ id: "msg_1", mine: false, at: null, kind: "answer", text: "zebraanswer" }] });
+    s.db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [id]);
+    say(s.db, "u2", `${block}Why is it on the left?`, ENDED - 500);
+    s.run();
+    expect([states(s.db).at(-1)!.state, getTask(s.db, id)!.status]).toEqual(["question", "done"]);
+    say(s.db, "u3", `${block}put it on the right side instead`, ENDED - 400);
+    s.run();
+    expect([states(s.db).at(-1)!.state, getTask(s.db, id)!.status, tasksOf(s.db).length]).toEqual(["merged", "todo", 1]);
   });
 
   test("leaves a running turn, rows written after the last turn, a chat without a turn, and other channels", () => {

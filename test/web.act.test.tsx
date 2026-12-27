@@ -6,6 +6,7 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import { NowRow } from "../src/web/components/act.helpers.tsx";
 import { ActFace, ActMark, NowLine } from "../src/web/components/act.mark.tsx";
 import { ToolRow } from "../src/web/components/manager.chat.tool.tsx";
+import { TalkButton, type Talk } from "../src/web/components/mic.button.tsx";
 import { ActivityStrip } from "../src/web/components/workspace.activity.tsx";
 import { CLAUDE_SPEAKER } from "../src/web/lib/workspace.persona.ts";
 import { actOfBotState, actOfMark, actOfMood, actOfPresence, actOfTool, actWords, nowOf, type TurnFacts } from "../src/web/lib/act.ts";
@@ -157,6 +158,34 @@ describe("the pictures", () => {
     const css = await Bun.file(new URL("../src/web/act.css", import.meta.url)).text();
     const [still, moving] = css.split("@media (prefers-reduced-motion: no-preference)");
     expect(still).not.toContain("animation");
-    for (const name of ["dot", "tick", "plane", "brain", "bar", "wrench"]) expect(moving).toContain(`animation: act-${name}`);
+    for (const name of ["dot", "tick", "plane", "brain", "bar", "wrench", "text", "drop"]) expect(moving).toContain(`animation: act-${name}`);
+    for (const name of ["text", "drop"]) {
+      const frames = new RegExp(`@keyframes act-${name} \\{(.*?\\})\\s*\\}`, "s").exec(css)![1]!;
+      const props = [...frames.matchAll(/([a-z-]+):/g)].map((m) => m[1]!);
+      expect(props.length).toBeGreaterThan(0);
+      expect(props.filter((p) => p !== "transform" && p !== "opacity")).toEqual([]);
+    }
+  });
+  test("dictation being written down wears its mark, not the pencil, wherever it is shown", async () => {
+    const talk = { mic: { state: "sending", elapsed: 0, toggle: () => {} }, noting: false, talking: false } as unknown as Talk;
+    expect(renderToStaticMarkup(<TalkButton talk={talk} />)).toContain('data-act="hear"');
+    for (const file of ["mic.button", "voice.status", "speech.try", "recording.text"]) {
+      const source = await Bun.file(new URL(`../src/web/components/${file}.tsx`, import.meta.url)).text();
+      expect(source).toContain('<ActMark act="hear"');
+      expect(source).not.toContain('<ActMark act="write"');
+    }
+  });
+  test("saving is a tray with an arrow, dictation sound bars and text lines, neither the pencil", () => {
+    const save = renderToStaticMarkup(<ActMark act="save" alone />);
+    const hear = renderToStaticMarkup(<ActMark act="hear" alone />);
+    expect(save).toContain('aria-label="Saving"');
+    expect(save.match(/act-drop/g)).toHaveLength(1);
+    expect(hear).toContain('aria-label="Writing down what was said"');
+    expect(hear.match(/act-sound/g)).toHaveLength(2);
+    expect(hear.match(/act-text/g)).toHaveLength(3);
+    for (const mark of [save, hear]) expect(mark).not.toContain("act-pen");
+    setCurrentLang("id");
+    expect(renderToStaticMarkup(<ActMark act="save" alone />)).toContain('aria-label="Menyimpan"');
+    expect(renderToStaticMarkup(<ActMark act="hear" alone />)).toContain('aria-label="Menuliskan ucapan"');
   });
 });

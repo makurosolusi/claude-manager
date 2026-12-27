@@ -33,6 +33,9 @@ const RequestWindow = lazyPage("RequestWindow", () => import("@/components/reque
 export const REQUESTS_POLL_MS = 30_000;
 const SAY = words({ unchecked: "Not checked yet" }, { unchecked: "Belum dicek" });
 
+/** `ROW_RULE` of the Tasks card (smart.row.tsx) on every row of every list in here: Smart, by date, a page, a filter. */
+const ROWS_RULE = "[&_li[data-row]]:relative [&_li[data-row]:not(:first-child)]:before:absolute [&_li[data-row]:not(:first-child)]:before:top-0 [&_li[data-row]:not(:first-child)]:before:right-1 [&_li[data-row]:not(:first-child)]:before:left-10 [&_li[data-row]:not(:first-child)]:before:h-px [&_li[data-row]:not(:first-child)]:before:bg-border";
+
 /** The host says "work changed" when he sends a message, from any channel, and when one is filed or merged: read again then. */
 export function useReadOnWork(on: boolean, reload: () => Promise<void>): void {
   useEffect(() => (on ? onWork(() => void reload()) : undefined), [on, reload]);
@@ -131,7 +134,7 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
           more={[part("next"), part("held"), part("done"), part("cancelled")]}
           choice={{ label: t.order, value: mode, options: [{ value: "smart", label: t.smart }, { value: "date", label: t.byDate }], onPick: setRequestsMode }} />
       )}
-      <div className="@container flex min-w-0 flex-col gap-2">
+      <div className={cn("@container flex min-w-0 flex-col gap-2", ROWS_RULE)}>
         {!smart && !paged && earlier.length > 0 && (
           <div className="min-w-0 text-xs font-medium">
             <Fold open={s.earlierOpen} controls={earlierId} onToggle={() => patchRequests(project, { earlierOpen: !s.earlierOpen })}>{t.earlier(earlier.length)}</Fold>

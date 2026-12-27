@@ -5,6 +5,7 @@ import { brainDir, BRAIN_DIR_MODE, BRAIN_FILE_MODE, ensureBrainDir } from "../br
 import { sanitizeText } from "../brain/brain.text.ts";
 import { withoutBriefing } from "../control/message.mark.ts";
 import { projectKeyOf } from "../host/pins.ts";
+import { shortBlock } from "../tasks/matter.line.ts";
 import { ORDERS_PER_KEY, readOpenSnapshot, type OpenQuestion, type OpenSnapshot, type OwnerOrder } from "../tasks/tasks.open.ts";
 import { INBOX_TEXT_MAX, type TaskStatus } from "../tasks/tasks.types.ts";
 import { listRecords } from "../verify/verify.store.ts";
@@ -81,7 +82,7 @@ const line = (v: unknown) => (typeof v === "string" ? redactSecrets(sanitizeText
 export function unionOrders(inbox: readonly OwnerOrder[], transcript: readonly OwnerMessage[]): OwnerOrder[] {
   const out: OwnerOrder[] = inbox.flatMap((o) => {
     const text = ownWords(o.text);
-    return text ? { ...o, text } : [];
+    return text ? { ...o, text: shortBlock(text) } : [];
   });
   const from = out.length;
   for (const m of transcript) {

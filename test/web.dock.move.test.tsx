@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Board } from "../src/board/board.types.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import type { CardReorder } from "../src/web/components/workspace.dock.cards.tsx";
 import { CardMenu } from "../src/web/components/workspace.dock.menu.tsx";
 import { NeedsListedTile } from "../src/web/components/workspace.dock.needs.tile.tsx";
@@ -51,7 +52,7 @@ const slot = (id: DockCardId) => find((n) => n.getAttribute?.("data-widget") ===
 const drawn = () => all(host as unknown as Node).map((n) => n.getAttribute?.("data-widget")).filter(Boolean);
 const grip = (title: string) => props(named(`Move ${title} widget`));
 const event = { preventDefault: () => {}, dataTransfer: { setData: () => {} }, currentTarget: null };
-const arrow = (title: string, key: "ArrowUp" | "ArrowDown") => flushSync(() => grip(title).onKeyDown!({ ...event, key }));
+const arrow = (title: string, key: "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight" | "Tab") => flushSync(() => grip(title).onKeyDown!({ ...event, key }));
 function drag(title: string, onto: DockCardId): string {
   flushSync(() => grip(title).onDragStart!(event));
   flushSync(() => props(slot(onto)).onDragOver!(event));
@@ -137,6 +138,18 @@ describe("his order wins", () => {
     mount();
     arrow("People", "ArrowUp");
     expect(drawn()).toEqual(["work", "people", "now", "notes"]);
+  });
+  test("left and right step like up and down, another key does not, and the grip's name says the arrow keys", () => {
+    mount();
+    arrow("People", "ArrowLeft");
+    expect(drawn()).toEqual(["work", "people", "now", "notes"]);
+    arrow("People", "ArrowRight");
+    expect(drawn()).toEqual(["work", "now", "people", "notes"]);
+    arrow("People", "Tab");
+    expect(drawn()).toEqual(["work", "now", "people", "notes"]);
+    expect(markup()).toContain('aria-label="Move People widget. Drag, or press the arrow keys"');
+    setCurrentLang("id");
+    try { expect(markup()).toContain("widget People. Seret, atau tekan tombol panah"); } finally { setCurrentLang("en"); }
   });
   test("a grip key past an end does nothing", () => {
     mount();

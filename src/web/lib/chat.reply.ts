@@ -2,6 +2,7 @@
 // front of his words as the reply block (tasks/reply.line.ts).
 import { useSyncExternalStore } from "react";
 import { replyBlock, splitReply, type Reply, type ReplyRef } from "../../tasks/reply.line.ts";
+import { matterBlock, piecesOf, type Matter } from "../../tasks/matter.line.ts";
 import { plainText } from "../../tasks/questions.detect.ts";
 import { titleText } from "../../control/message.mark.ts";
 import { splitPointing } from "./companion.focus.ts";
@@ -10,25 +11,33 @@ import { chatDraftKey, loadDraft } from "./chat.draft.ts";
 /** More than a quote ever holds, so a long message does not fill the browser's storage. */
 const KEPT_CHARS = 2000;
 
+/** How long a send waits for a matter still being read, before it goes as a plain reply. */
+const READ_WAIT_MS = 5000;
+
+/** The pending reply. With `matter` it is "Discussing again": still reading, not readable, or the pieces and those taken out. */
+export type PendingRef = ReplyRef & { matter?: "reading" | "failed" | (Matter & { out: string[] }) };
+
 const keyOf = (chat: string): string => `cm.reply.${chat}`;
-const held = new Map<string, ReplyRef | null>();
+const held = new Map<string, PendingRef | null>();
 const subs = new Set<() => void>();
 
-function load(chat: string): ReplyRef | null {
+function load(chat: string): PendingRef | null {
   try {
-    const v = JSON.parse(localStorage.getItem(keyOf(chat)) ?? "null") as Partial<ReplyRef> | null;
+    const v = JSON.parse(localStorage.getItem(keyOf(chat)) ?? "null") as Partial<PendingRef> | null;
     if (typeof v?.id !== "string" || typeof v.text !== "string" || typeof v.mine !== "boolean") return null;
-    const { task, ...ref } = v as ReplyRef;
-    return Number.isSafeInteger(task) && task! > 0 ? { ...ref, task } : ref;
+    const { task, matter, ...ref } = v as PendingRef;
+    // A read does not outlive its page: one saved while reading is a plain reply now.
+    const kept = matter === "failed" || (typeof matter === "object" && Array.isArray(matter?.pieces) && Array.isArray(matter.out)) ? { ...ref, matter } : ref;
+    return Number.isSafeInteger(task) && task! > 0 ? { ...kept, task } : kept;
   } catch { return null; /* no storage, or a corrupt entry: nothing is pending */ }
 }
 
-export function getReply(chat: string): ReplyRef | null {
+export function getReply(chat: string): PendingRef | null {
   if (!held.has(chat)) held.set(chat, load(chat));
   return held.get(chat)!;
 }
 
-export function setReply(chat: string, ref: ReplyRef | null): void {
+export function setReply(chat: string, ref: PendingRef | null): void {
   const next = ref && { ...ref, text: ref.text.slice(0, KEPT_CHARS), ...(ref.part !== undefined && { part: ref.part.slice(0, KEPT_CHARS) }) };
   held.set(chat, next);
   try {
@@ -40,7 +49,7 @@ export function setReply(chat: string, ref: ReplyRef | null): void {
 
 const onReply = (fn: () => void): (() => void) => { subs.add(fn); return () => void subs.delete(fn); };
 
-export function useReply(chat: string): ReplyRef | null {
+export function useReply(chat: string): PendingRef | null {
   const get = () => getReply(chat);
   return useSyncExternalStore(onReply, get, get);
 }
@@ -48,13 +57,24 @@ export function useReply(chat: string): ReplyRef | null {
 /** Whether a message's id can be written into a reply block. */
 export const canReplyTo = (id: string): boolean => /^[A-Za-z0-9_-]{1,80}$/.test(id);
 
-const refOf = (r: Reply): ReplyRef => ({ id: r.id, mine: r.mine, at: r.at && r.at.replace(" ", "T"), text: r.quote, ...(r.part ? { part: r.quote } : {}), ...(r.task === null ? {} : { task: r.task }) });
+const iso = (at: string | null): string | null => at && at.replace(" ", "T");
+
+/** The block that goes in front of his words: the matter's pieces he kept, else the plain reply. */
+export const blockOf = (ref: PendingRef): string => (typeof ref.matter === "object" ? matterBlock(ref.matter, ref.matter.out) : replyBlock(ref));
+
+function refOf(r: Reply): PendingRef | null {
+  const task = r.task === null ? {} : { task: r.task };
+  if (!r.matter) return { id: r.id, mine: r.mine, at: iso(r.at), text: r.quote, ...(r.part ? { part: r.quote } : {}), ...task };
+  const pieces = piecesOf(r.quote).map((p) => ({ ...p, at: iso(p.at) }));
+  if (!pieces.length) return null;
+  return { id: r.id, mine: r.mine, at: iso(r.at), text: pieces[0]!.text, ...task, matter: { task: r.task, name: null, state: r.matter.state, pieces, left: r.matter.left, out: [] } };
+}
 
 /**
  * Makes a failed send's reply pending again, never over one he picked meanwhile, nor when other words than `text` stand in the
  * chat's box. `box` gives those, null once its box is off the screen: the kept draft has them then.
  */
-function restore(chat: string, ref: ReplyRef, text: string, box: () => string | null): void {
+function restore(chat: string, ref: PendingRef, text: string, box: () => string | null): void {
   const stands = (box() ?? loadDraft(chatDraftKey(chat))?.text ?? "").trim();
   if (!getReply(chat) && (!stands || stands === text.trim())) setReply(chat, ref);
 }
@@ -69,7 +89,7 @@ export function takeReply(chat: string, sent: string, typed: string): string {
   const own = reply && refOf(reply);
   const pending = getReply(chat);
   if (!typed.trim()) setReply(chat, own);
-  else if (pending && !(own && replyBlock(pending) === replyBlock(own))) setReply(chat, null);
+  else if (pending && !(own && blockOf(pending) === blockOf(own))) setReply(chat, null);
   return text;
 }
 
@@ -78,14 +98,45 @@ export function takeReply(chat: string, sent: string, typed: string): string {
  * A command (`/…`) goes as it is, or it would no longer be one.
  */
 export function sendWithReply(chat: string, text: string, send: (sent: string) => Promise<boolean>, box: () => string | null): Promise<boolean> {
+  // A message held for its matter goes first: what is sent after it waits its turn.
+  const ahead = held_back.get(chat);
+  if (ahead) return ahead.then(() => sendWithReply(chat, text, send, box));
   const ref = getReply(chat);
   if (!ref || text.trimStart().startsWith("/")) return send(text);
-  const sent = replyBlock(ref) + text;
-  setReply(chat, null);
-  return send(sent).then(
-    (ok) => { if (!ok) restore(chat, ref, text, box); return ok; },
-    (e: unknown) => { restore(chat, ref, text, box); throw e; },
-  );
+  const go = (carried: PendingRef) => {
+    const sent = blockOf(carried) + text;
+    return send(sent).then(
+      (ok) => { if (!ok) restore(chat, carried, text, box); return ok; },
+      (e: unknown) => { restore(chat, carried, text, box); throw e; },
+    );
+  };
+  if (ref.matter !== "reading") {
+    setReply(chat, null);
+    return go(ref);
+  }
+  const read = settled(chat);
+  held_back.set(chat, read);
+  return read.then(() => {
+    held_back.delete(chat);
+    const now = getReply(chat);
+    if (!now) return send(text); // he dropped it meanwhile
+    const { matter: _, ...plain } = ref;
+    // Something picked since belongs to his next message.
+    if (now.id !== ref.id || !now.matter) return go(plain);
+    setReply(chat, null);
+    return go(now.matter === "reading" ? plain : now);
+  });
+}
+
+const held_back = new Map<string, Promise<void>>();
+
+/** Resolves once the pending matter is read, dropped or replaced, or after READ_WAIT_MS. */
+function settled(chat: string): Promise<void> {
+  return new Promise((done) => {
+    const end = () => { clearTimeout(timer); off(); done(); };
+    const off = onReply(() => { if (getReply(chat)?.matter !== "reading") end(); });
+    const timer = setTimeout(end, READ_WAIT_MS);
+  });
 }
 
 /**
@@ -94,7 +145,7 @@ export function sendWithReply(chat: string, text: string, send: (sent: string) =
  */
 export function dropCarried(chat: string, sent: string | undefined): void {
   const ref = getReply(chat);
-  if (ref && sent?.startsWith(replyBlock(ref))) setReply(chat, null);
+  if (ref && sent?.startsWith(blockOf(ref))) setReply(chat, null);
 }
 
 // Matched against one trimmed line at a time: patterns that run across lines get super-linear on blank ones.

@@ -60,7 +60,7 @@ export function DockTile({ id, title, head, fact, count, warn, open, wide, onTog
             <>
               <span className={TILE_TITLE}>
                 <Icon aria-hidden className="size-3.5 shrink-0" />
-                <TitleRow title={title}>{head}</TitleRow>
+                <TitleRow title={title} wraps>{head}</TitleRow>
               </span>
               <span className="flex min-w-0 items-center gap-1">
                 {fact === undefined ? <SkeletonBar className="h-3.5 w-2/3" /> : <span title={fact} className={cn("line-clamp-2 min-w-0 flex-1 text-sm break-words", warn && TONE_CLASSES.warning.text)}>{fact}</span>}

@@ -14,6 +14,7 @@ export const MANAGER_OPS: readonly Op[] = [
   { id: "managers.outside", method: "GET", path: `${M}/outside`, text: outsideListText, summary: "Live sessions the host does not own" },
   { id: "managers.show", method: "GET", path: `${M}/:id`, text: managersShowText, summary: "One manager: status, what it waits on, health, open approvals" },
   { id: "managers.transcript", method: "GET", path: `${M}/:id/transcript`, summary: "A manager's conversation, newest page", fields: [{ name: "limit", type: "int" }, { name: "before", type: "int" }] },
+  { id: "managers.matter", method: "GET", path: `${M}/:id/matter`, summary: "The whole matter behind a message or a request (give either)", fields: [{ name: "message", type: "text", hint: "message id" }, { name: "task", type: "int" }] },
   { id: "managers.self-work", method: "GET", path: `${M}/self-work`, summary: "How much managers did themselves", fields: [{ name: "ids", type: "text", required: true, hint: "id,..." }] },
   { id: "managers.start", method: "POST", path: M, summary: "Start (or continue) a project's manager; --new starts another next to a live one", startsHost: true,
     fields: [text("cwd", { hint: "dir" }), text("agent", { hint: "name" }), text("prompt", { hint: "text" }), { name: "separate", type: "bool" }, { name: "new", type: "bool", consent: true }],

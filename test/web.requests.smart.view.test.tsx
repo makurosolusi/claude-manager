@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { RequestRow, RequestState } from "../src/tasks/requests.types.ts";
 import { acceptAll, type Notice } from "../src/web/components/requests.actions.tsx";
+import { ROW_RULE } from "../src/web/components/smart.row.tsx";
 import { RequestsView, useRequestsCard } from "../src/web/components/workspace.dock.requests.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import type { ManagersSocket } from "../src/web/lib/managers.socket.ts";
@@ -65,6 +66,18 @@ function mount(scroll?: boolean) {
 }
 
 describe("the smart order", () => {
+  test("rows have the line of the Tasks card between them, in both orders, and no other gap", () => {
+    load(all());
+    const line = ROW_RULE.split(" ").filter((c) => c !== "relative").map((c) => c.replace("not-first:", "[&amp;_li[data-row]:not(:first-child)]:"));
+    for (const mode of ["smart", "date"] as const) {
+      setRequestsMode(mode);
+      const html = view();
+      expect(line.filter((c) => !html.includes(c))).toEqual([]);
+      expect(html).toContain('<li data-row="T:4"');
+    }
+    setRequestsMode("smart");
+    expect(view()).toMatch(/<ul id="[^"]*" class="flex min-w-0 flex-col">/);
+  });
   test("is the default: sections in order with counts, Put off folded, Finished under its day", () => {
     load([...all(), ...justAsked()]);
     const html = view();

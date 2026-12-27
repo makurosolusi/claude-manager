@@ -1,6 +1,7 @@
 import { useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { MousePointer2, X } from "lucide-react";
 import type { Topic } from "../../board/board.types.ts";
+import { SentMatter } from "@/components/matter.again.tsx";
 import { ReplyTask, replyTaskName } from "@/components/reply.task.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
@@ -141,7 +142,7 @@ export function SentText({ text, topic, unlinked, children }: { text: string; to
   if (!pointing && !quoted && !reply) return <>{children(text)}</>;
   return (
     <>
-      {reply && <RepliedTo reply={reply} topic={topic} />}
+      {reply && (reply.matter ? <SentMatter reply={reply} topic={topic} /> : <RepliedTo reply={reply} topic={topic} />)}
       {quoted && <QuoteBack quote={quoted.quote} find={quoted.find} />}
       {rest && children(rest)}
       {pointing && <Pointed pointing={pointing} />}

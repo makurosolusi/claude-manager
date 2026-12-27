@@ -62,7 +62,7 @@ export function TryListen({ target, name, disabled }: { target: SpeechModel | nu
       {target && <Price model={target} amount={TRY_SECONDS} />}
       <div className="flex flex-col gap-2 sm:flex-row">
         <Button type="button" className={ACTION} aria-live="polite" disabled={disabled || !target || busy || mic.state === "sending" || mic.state === "asking"} onClick={() => { setError(null); mic.toggle(); }}>
-          {busy || mic.state === "sending" ? <ActMark act="write" className="text-current" /> : recording ? <ActMark act="speak" className="text-current" /> : <Mic aria-hidden />}{busy ? "Writing it down…" : label}
+          {busy || mic.state === "sending" ? <ActMark act="hear" className="text-current" /> : recording ? <ActMark act="speak" className="text-current" /> : <Mic aria-hidden />}{busy ? "Writing it down…" : label}
         </Button>
         <Button type="button" variant="outline" className={ACTION} disabled={off} onClick={() => file.current?.click()}><Upload aria-hidden />Upload a clip</Button>
         {again && <Button type="button" variant="outline" className={ACTION} disabled={off} onClick={() => clip.current && run(clip.current.blob, target, clip.current.seconds)}><RotateCcw aria-hidden />Same clip with this model</Button>}
