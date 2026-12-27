@@ -150,6 +150,9 @@ export type TaskLastRun = Pick<TaskRun, "name" | "role" | "model" | "wstatus" | 
 /** An owner request, as requests.host.ts reads one (OWNER_REQUEST): in review it is its manager's to check, or his. */
 export const isOwnRequest = (t: Pick<Task, "source" | "parentId" | "kind">): boolean => t.source === "owner" && t.parentId === null && (!t.kind || t.kind === "request");
 
+/** A document or a note: it belongs to work and is none itself. */
+export const isMaterial = (t: Pick<Task, "kind" | "source">): boolean => t.kind === "research" || t.kind === "plan" || t.source === "brain";
+
 /** A list row: the task plus its aggregates. */
 export interface TaskListItem extends Task {
   runs: number;

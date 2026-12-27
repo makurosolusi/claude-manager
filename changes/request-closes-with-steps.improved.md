@@ -1,0 +1,1 @@
+**A closed request no longer leaves steps behind.** Steps waiting for review and its documents close with it in one move that Undo takes back, and it is not closed while other steps are still unfinished.

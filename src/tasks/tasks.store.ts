@@ -8,7 +8,7 @@ import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import { numberOf, searchWords, textTest } from "./search.match.ts";
 import type { HistoryDraft, StepResult } from "./tasks.machine.ts";
 import {
-  emptyCounts, isOpen, taskRef, TASKS_PAGE_DEFAULT, TASKS_PAGE_MAX, HISTORY_PAGE,
+  emptyCounts, isMaterial, isOpen, taskRef, TASKS_PAGE_DEFAULT, TASKS_PAGE_MAX, HISTORY_PAGE,
   type ResultCode, type RunEvidence, type Task, type TaskHistory, type TaskListItem, type TaskPage, type TaskRun, type TaskSource, type TaskStatus,
 } from "./tasks.types.ts";
 import type { TasksListArgs } from "./tasks.verbs.types.ts";
@@ -104,8 +104,8 @@ export function updateFields(db: Database, id: number, patch: TaskPatch, by: str
 /**
  * Applies a machine step to `task` if its status is still `task.status` (compare-and-set). Writes the step's history rows.
  * started_at is set on the first in_progress; done_at on done (cleared when it leaves done). Every close gets a `result` (the step's
- * text, else a code); leaving done or cancelled clears it. Closing an owner request closes its open steps that wait on him, and an
- * `undo` step brings those back. Returns false when the row moved.
+ * text, else a code); leaving done or cancelled clears it. Closing a task closes the steps below it that `closesWith` names (none
+ * when it was merged into another), and an `undo` step brings those back. Returns false when the row moved.
  */
 export function applyStep(db: Database, task: Task, step: StepResult, by: string, at: number): boolean {
   return db.transaction(() => {
@@ -119,11 +119,33 @@ export function applyStep(db: Database, task: Task, step: StepResult, by: string
     if (res.changes === 0) return false;
     for (const h of step.history) addHistory(db, task.id, h, by, at);
     if (last?.old === step.status && last.new === task.status) openLinked(db, last.id, by, at);
-    if (isOpen(task.status) && !isOpen(step.status) && requestOf(db, task.id)?.id === task.id) {
-      for (const s of openStepsOf(db, task.id)) if (s.assigneeName === OWNER_ASSIGNEE) closeWith(db, s, task.id, step.status, by, at);
+    // A task closed with another takes nothing along: the one that moved already went through every depth.
+    if (isOpen(task.status) && !isOpen(step.status) && step.result !== "merged" && step.history.some((h) => h.kind === "status" && !h.ref?.startsWith(WITH))) {
+      for (const s of openStepsOf(db, task.id)) {
+        const to = closesWith(db, s, step.status, by);
+        if (to) closeWith(db, s, task.id, to, by, at);
+      }
     }
     return true;
   }).immediate();
+}
+
+const byOwner = (by: string): boolean => by.startsWith("owner:") || by.startsWith("telegram:");
+
+/** A helper is still on it; a run that moves no status does not count. */
+export const liveRun = (db: Database, id: number): boolean => runsOf(db, id).some((r) => r.endedAt === null && !r.aside);
+
+/** The owner put it off or kept it himself, and that still counts: `heldSql` of tasks.decide.ts, which imports this file. */
+export const putOffByOwner = (db: Database, id: number): boolean => !!db.query(`SELECT 1 FROM task_holds h JOIN tasks t ON t.id = h.task_id
+  WHERE t.id = ? AND t.status = 'backlog' AND h.by LIKE 'owner:%' AND NOT EXISTS (SELECT 1 FROM task_history m WHERE m.task_id = t.id AND m.kind = 'status'
+    AND m.id > (SELECT COALESCE(MAX(id), 0) FROM task_history WHERE task_id = t.id AND field = 'decision'))`).get(id);
+
+/** What an open step becomes when the task above it is closed as `to` by `by`; null = it stays open. */
+export function closesWith(db: Database, step: Task, to: TaskStatus, by: string): TaskStatus | null {
+  if (liveRun(db, step.id) || (!byOwner(by) && putOffByOwner(db, step.id))) return null;
+  if (step.status === "review" || step.assigneeName === OWNER_ASSIGNEE || isMaterial(step)) return to;
+  if (byOwner(by)) return "cancelled";
+  return to === "cancelled" ? to : null;
 }
 
 /** History `ref` of a move made because another task moved: the status row that caused it, then what the task was before. Its Undo carries `UNDONE` and the row it takes back. */
@@ -161,16 +183,18 @@ export function requestOf(db: Database, id: number): Task | null {
 }
 
 /** The open steps below a task, at any depth. */
-export function openStepsOf(db: Database, id: number): Task[] {
+export const openStepsOf = (db: Database, id: number): Task[] => stepsOf(db, id).filter((t) => isOpen(t.status));
+
+/** Every step below a task, at any depth. */
+export function stepsOf(db: Database, id: number): Task[] {
   return db.query<Row, [number]>(`WITH RECURSIVE down(id) AS (SELECT id FROM tasks WHERE parent_id = ? UNION SELECT c.id FROM tasks c JOIN down ON c.parent_id = down.id)
-    SELECT ${TASK_COLS} FROM tasks t WHERE t.id IN (SELECT id FROM down) ORDER BY t.id`).all(id).map(rowTask).filter((t) => isOpen(t.status));
+    SELECT ${TASK_COLS} FROM tasks t WHERE t.id IN (SELECT id FROM down) ORDER BY t.id`).all(id).map(rowTask);
 }
 
 /** The code of a close nobody described: who closed it says what it was. */
 function defaultResult(status: TaskStatus, by: string): ResultCode {
-  const owner = by.startsWith("owner:") || by.startsWith("telegram:");
-  if (status === "done") return owner ? "closed_by_you" : "finished";
-  return owner ? "dropped_by_you" : "dropped";
+  if (status === "done") return byOwner(by) ? "closed_by_you" : "finished";
+  return byOwner(by) ? "dropped_by_you" : "dropped";
 }
 
 /** A history page of one task, newest first; `next` is the `before` of the following page. */

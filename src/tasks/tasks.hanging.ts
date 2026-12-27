@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { OWNER_ASSIGNEE } from "../host/drive.rules.ts";
 import { heldSql } from "./tasks.decide.ts";
-import { OPEN_STATUSES, isOwnRequest, type Task, type TaskPriority, type TaskStatus } from "./tasks.types.ts";
+import { OPEN_STATUSES, isMaterial, isOwnRequest, type Task, type TaskPriority, type TaskStatus } from "./tasks.types.ts";
 
 // Whose turn every open task is (docs/plans/nothing-forgotten-t2061.md, rule R1). The one answer for every reader.
 
@@ -44,7 +44,7 @@ const kindOf = (r: Row): HangKind => {
   if (isOwnRequest({ source: r.source, parentId: r.parentId, kind: r.taskKind })) return "request";
   return r.parentId === null ? "task" : "step";
 };
-const isMaterial = (k: HangKind) => k === "document" || k === "note";
+const materialRow = (r: Row) => isMaterial({ kind: r.taskKind, source: r.source });
 
 /** `2027-01-05`, in local time like the dates the owner reads. */
 const dateOf = (at: number) => new Date(at).toLocaleDateString("sv-SE");
@@ -80,7 +80,7 @@ function judged(db: Database): { row: Row; hang: HangRow }[] {
   const byId = new Map(rows.map((r) => [r.id, r]));
   const steps = new Map<number, Row[]>();
   for (const r of rows) {
-    if (r.parentId === null || isMaterial(kindOf(r))) continue;
+    if (r.parentId === null || materialRow(r)) continue;
     const list = steps.get(r.parentId);
     if (list) list.push(r);
     else steps.set(r.parentId, [r]);
@@ -89,7 +89,7 @@ function judged(db: Database): { row: Row; hang: HangRow }[] {
   const turnOf = (r: Row): Verdict => {
     const kind = kindOf(r);
     if (running.has(r.id)) return { turn: "working", why: "a helper is working" };
-    if (isMaterial(kind)) return { turn: "material", why: "" };
+    if (materialRow(r)) return { turn: "material", why: "" };
     const until = holds.get(r.id);
     if (typeof until === "number") return { turn: "until", why: `put off until ${dateOf(until)}`, until };
     const question = questions.get(r.id) ?? (r.parentId === null ? undefined : questions.get(r.parentId));

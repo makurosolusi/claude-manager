@@ -10,7 +10,7 @@ import { HOST_VERBS, SHUTDOWN_SAFE_VERBS } from "../src/host/host.types.ts";
 import { CLOSE_IDS_MAX } from "../src/tasks/tasks.close.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
 import { requestTools } from "../src/tasks/tasks.mcp.ts";
-import { getTask, listHistory, upsertTask } from "../src/tasks/tasks.store.ts";
+import { applyStep, getTask, listHistory, upsertRun, upsertTask, type NewTask } from "../src/tasks/tasks.store.ts";
 import type { TaskStatus } from "../src/tasks/tasks.types.ts";
 import type { TasksVerbs } from "../src/tasks/tasks.verbs.types.ts";
 import { fakeReg, MID } from "./tasks.fixture.ts";
@@ -132,6 +132,119 @@ describe("tasks.close (host verb)", () => {
   test("is a host verb that is not shutdown-safe", () => {
     expect(HOST_VERBS).toContain("tasks.close");
     expect(SHUTDOWN_SAFE_VERBS.has("tasks.close")).toBe(false);
+  });
+});
+
+describe("closing a request with its steps", () => {
+  type Setup = ReturnType<typeof setup>;
+  const step = (s: Setup, parentId: number, status: TaskStatus, o: Partial<NewTask> = {}) =>
+    upsertTask(s.db, { project: "-tmp-proj", cwd: "/tmp/proj", title: `step ${status}`, source: "manager", status, parentId, ...o }, "host", 1000).task.id;
+  const close = (s: Setup, ids: number[], as: "done" | "cancelled" = "done") => s.call("tasks.close", { managerId: MID, ids, as, reason: "merged", evidence: "a1b2c3d" });
+  const owner = (s: Setup, id: number, from: TaskStatus, status: TaskStatus, undo?: boolean) => s.call("tasks.status", { id, from, status, by: "owner:loopback", ...(undo ? { undo } : {}) });
+  const statuses = (s: Setup, ...ids: number[]) => ids.map((id) => getTask(s.db, id)!.status);
+  const run = (s: Setup, taskId: number, aside = false) => upsertRun(s.db, { managerId: MID, runKey: `r-${taskId}`, taskId, agentId: null, name: null, role: "coder", model: null,
+    wstatus: "running", link: "explicit", rid: null, startedAt: 1000, resumedAt: null, aside });
+
+  test("review, parked and document steps close in the same move, and Undo opens exactly those with their status and reason", () => {
+    const s = setup();
+    const req = s.add("review");
+    const earlier = step(s, req, "done");
+    const ids = [step(s, req, "review"), step(s, req, "review"), step(s, req, "backlog", { kind: "plan" }), step(s, req, "blocked", { assigneeName: "owner", why: "needs a key" })];
+    close(s, [req]);
+    expect(statuses(s, ...ids)).toEqual(["done", "done", "done", "done"]);
+    owner(s, req, "done", "review", true);
+    expect(statuses(s, ...ids, earlier)).toEqual(["review", "review", "backlog", "blocked", "done"]);
+    expect(getTask(s.db, ids[3]!)!.why).toBe("needs a key");
+  });
+
+  test("done is refused while a step is in todo, and goes through with both ids", () => {
+    const s = setup();
+    const req = s.add("review");
+    const todo = step(s, req, "todo");
+    const review = step(s, req, "review");
+    const e = fails(() => close(s, [req]));
+    expect(e.reason).toBe("conflict");
+    expect(e.message).toBe(`nothing closed: T-${todo} "step todo" under T-${req} is still open (todo); finish it, or close it in the same call`);
+    expect(statuses(s, req, todo, review)).toEqual(["review", "todo", "review"]);
+    close(s, [req, todo]);
+    expect(statuses(s, req, todo, review)).toEqual(["done", "done", "done"]);
+  });
+
+  test("cancelled takes every step along", () => {
+    const s = setup();
+    const req = s.add("review");
+    const ids = (["todo", "blocked", "review"] as const).map((st) => step(s, req, st));
+    close(s, [req], "cancelled");
+    expect(statuses(s, ...ids)).toEqual(["cancelled", "cancelled", "cancelled"]);
+  });
+
+  test("a live helper on a step or the task refuses; one that is aside does not", () => {
+    for (const as of ["done", "cancelled"] as const) {
+      const s = setup();
+      const req = s.add("review");
+      const busy = step(s, req, "review");
+      run(s, busy);
+      expect(fails(() => close(s, [req], as)).message).toContain(`a helper still works on T-${busy} "step review"; wait for it or stop it first`);
+      const own = s.add("review");
+      run(s, own);
+      expect(fails(() => close(s, [own], as)).message).toContain(`a helper still works on T-${own} `);
+      const free = s.add("review");
+      const aside = step(s, free, "review");
+      run(s, aside, true);
+      close(s, [free], as);
+      expect(statuses(s, req, busy, own, free, aside)).toEqual(["review", "review", "review", as, as]);
+    }
+  });
+
+  test("the owner is never refused: review steps are done, others cancelled, and his Undo opens both", () => {
+    const s = setup();
+    const req = s.add("review");
+    const todo = step(s, req, "todo");
+    const review = step(s, req, "review");
+    owner(s, req, "review", "done");
+    expect(statuses(s, req, todo, review)).toEqual(["done", "cancelled", "done"]);
+    owner(s, req, "done", "review", true);
+    expect(statuses(s, req, todo, review)).toEqual(["review", "todo", "review"]);
+  });
+
+  test("a step he put off stays put off under a manager's close", () => {
+    const s = setup();
+    const req = s.add("review");
+    const later = step(s, req, "backlog");
+    // Written by hand: tasks.decide takes requests only.
+    s.db.run("INSERT INTO task_holds (task_id, until, from_status, by, why, at) VALUES (?, NULL, 'todo', 'owner:loopback', NULL, 1000)", [later]);
+    close(s, [req]);
+    expect(statuses(s, req, later)).toEqual(["done", "backlog"]);
+  });
+
+  test("a merged task takes no step along", () => {
+    const s = setup();
+    const req = s.add("review");
+    const review = step(s, req, "review");
+    applyStep(s.db, getTask(s.db, req)!, { status: "cancelled", why: null, result: "merged", history: [{ kind: "status", field: "status", old: "review", new: "cancelled" }] }, `manager:${MID}`, 2000);
+    expect(statuses(s, req, review)).toEqual(["cancelled", "review"]);
+  });
+
+  test("a step inside a step closes too, and Undo opens both", () => {
+    const s = setup();
+    const req = s.add("review");
+    const review = step(s, req, "review");
+    const below = step(s, review, "review");
+    close(s, [req]);
+    expect(statuses(s, review, below)).toEqual(["done", "done"]);
+    owner(s, req, "done", "review", true);
+    expect(statuses(s, review, below)).toEqual(["review", "review"]);
+  });
+
+  test("the refusal names five steps, counts the rest and cuts long titles", () => {
+    const s = setup();
+    const req = s.add("review");
+    for (let i = 0; i < 8; i++) step(s, req, "todo", { title: "x".repeat(300) });
+    const { message } = fails(() => close(s, [req]));
+    expect(message.match(/is still open/g)).toHaveLength(5);
+    expect(message).toEndWith("; and 3 more");
+    expect(message).toContain(`"${"x".repeat(60)}…"`);
+    expect(message).not.toContain("x".repeat(61));
   });
 });
 

@@ -11,7 +11,7 @@ import { applyStep, getTask, runsOf, subtasksOf, WITH } from "./tasks.store.ts";
 import { guardRuns, isOwnerRequest, settleOutcomes, type SyncCtx } from "./tasks.sync.ts";
 import { HOST_FILER } from "./tasks.autofile.ts";
 import { RENAMED } from "./tasks.inbox.ts";
-import { BOUNCE_WHY, isOpen, OPEN_STATUSES, taskRef, type ResultCode, type Task, type TaskRun, type TaskStatus } from "./tasks.types.ts";
+import { BOUNCE_WHY, isMaterial, isOpen, OPEN_STATUSES, taskRef, type ResultCode, type Task, type TaskRun, type TaskStatus } from "./tasks.types.ts";
 
 // Finished owner requests (docs/plans/improve-backbone.md §4). One that is proven finished closes by itself, with Undo for a day; one
 // that looks finished but cannot be proven is offered once in the "Needs you" list. Proof is strict: every run ended, was checked and
@@ -89,7 +89,7 @@ export interface Finish {
 /** One request as the database has it now. */
 interface Facts {
   t: Task;
-  /** Its steps, and theirs. */
+  /** Its steps, and theirs; documents and notes are left out, they never hold it open. */
   steps: Task[];
   runs: Map<number, TaskRun[]>;
   /** Its last change: any history row but the host's own "held" notes and a close he took back, or a run that started or ended. */
@@ -155,7 +155,7 @@ export function startFinish(s: SyncCtx): Finish {
     const t = getTask(db, id);
     if (!t || !isOwnerRequest(t) || !isOpen(t.status)) return null;
     const all = new Map([[t.id, t]]);
-    for (const x of all.values()) for (const y of subtasksOf(db, x.id)) if (!all.has(y.id)) all.set(y.id, y);
+    for (const x of all.values()) for (const y of subtasksOf(db, x.id)) if (!all.has(y.id) && !isMaterial(y)) all.set(y.id, y);
     const family = [...all.values()];
     const ids = [...all.keys()];
     const runs = new Map(ids.map((x) => [x, runsOf(db, x)]));

@@ -3,7 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import { holdOf } from "./tasks.decide.ts";
 import { cleanText } from "./tasks.owner.ts";
-import { applyStep, getTask } from "./tasks.store.ts";
+import { applyStep, closesWith, getTask, liveRun, putOffByOwner, stepsOf } from "./tasks.store.ts";
 import type { TasksHost } from "./tasks.sync.ts";
 import { OPEN_STATUSES, taskRef, type Task } from "./tasks.types.ts";
 import type { TasksVerbs } from "./tasks.verbs.types.ts";
@@ -31,6 +31,28 @@ function resultOf(raw: unknown): string | null {
 
 type Args = TasksVerbs["tasks.close"]["args"];
 
+/** Most steps one refusal names, and the longest title it quotes. */
+const NAMED_MAX = 5;
+const TITLE_MAX = 60;
+const named = (t: Task): string => `${taskRef(t.id)} "${t.title.length > TITLE_MAX ? `${t.title.slice(0, TITLE_MAX)}…` : t.title}"`;
+
+/** What stands against closing `tasks` as `as`: work a helper is on, and for done the steps that would stay open. */
+function unfinished(db: Database, tasks: readonly Task[], as: Args["as"], by: string): string[] {
+  const asked = new Set(tasks.map((t) => t.id));
+  const found = new Map<number, string>();
+  for (const t of tasks) {
+    for (const s of [t, ...stepsOf(db, t.id)]) {
+      if (found.has(s.id)) continue;
+      if (liveRun(db, s.id)) found.set(s.id, `a helper still works on ${named(s)}; wait for it or stop it first`);
+      else if (as === "done" && !asked.has(s.id) && OPEN_STATUSES.includes(s.status) && !putOffByOwner(db, s.id) && !closesWith(db, s, as, by)) {
+        found.set(s.id, `${named(s)} under ${taskRef(t.id)} is still open (${s.status}); finish it, or close it in the same call`);
+      }
+    }
+  }
+  const lines = [...found.values()];
+  return lines.length > NAMED_MAX ? [...lines.slice(0, NAMED_MAX), `and ${lines.length - NAMED_MAX} more`] : lines;
+}
+
 /** The history `why` of one close: the reason, and the evidence when given. */
 export const closeWhy = (reason: string, evidence: string | null): string => (evidence ? `${reason} (evidence: ${evidence})` : reason);
 
@@ -56,11 +78,15 @@ export function closeTasks(d: { db: Database; host: Pick<TasksHost, "list">; now
     else if (holdOf(d.db, id)?.by.startsWith("owner:")) problems.push(`${taskRef(id)} was put off by the owner`);
     else tasks.push(t);
   }
-  if (problems.length) throw new CliError(`nothing closed: ${problems.join("; ")}. A manager closes only open tasks of its own project.`, 1, "conflict");
   const by = `manager:${m.id}`;
   const at = d.now();
   const why = closeWhy(reason, evidence);
   d.db.transaction(() => {
+    const open = unfinished(d.db, tasks, a.as, by);
+    if (problems.length || open.length) {
+      const scope = problems.length ? ". A manager closes only open tasks of its own project." : "";
+      throw new CliError(`nothing closed: ${[...problems, ...open].join("; ")}${scope}`, 1, "conflict");
+    }
     // Requests first: a step that waited on the owner closes with its request, so its Undo brings it back.
     for (const t of tasks.toSorted((x, y) => Number(x.parentId !== null) - Number(y.parentId !== null))) {
       if (t.parentId !== null && getTask(d.db, t.id)?.status === a.as) continue;
