@@ -76,8 +76,8 @@ describe("no localStorage at all (server render)", () => {
     const had = Object.getOwnPropertyDescriptor(g, "localStorage");
     delete g.localStorage;
     const loc = globalThis as { location?: unknown };
-    const hadLoc = "location" in loc;
-    if (!hadLoc) loc.location = { protocol: "http:", host: "127.0.0.1:5755", hostname: "127.0.0.1", port: "5755", hash: "" }; // test-only
+    const hadLoc = Object.getOwnPropertyDescriptor(g, "location");
+    if (!loc.location) loc.location ={ protocol: "http:", host: "127.0.0.1:5755", hostname: "127.0.0.1", port: "5755", hash: "" }; // test-only
     try {
       expect(typeof localStorage).toBe("undefined");
       expect(readLastRoot()).toBeUndefined();
@@ -88,7 +88,8 @@ describe("no localStorage at all (server render)", () => {
       expect(html).toContain("#/workspace");
     } finally {
       if (had) Object.defineProperty(g, "localStorage", had);
-      if (!hadLoc) delete loc.location;
+      if (hadLoc) Object.defineProperty(g, "location", hadLoc);
+      else delete loc.location;
       closeManagersSocket();
     }
   });

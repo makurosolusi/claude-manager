@@ -33,7 +33,8 @@ const propsOf = (n: Node) => Object.entries(n).find(([k]) => k.startsWith("__rea
 const all = (n: Node): Node[] => [n, ...n.childNodes.flatMap(all)];
 
 const g = globalThis as Record<string, unknown>;
-const before = { location: g.location, fetch: g.fetch };
+// The descriptor, not the value: putting back a missing `location` as undefined would leave `"location" in globalThis` true.
+const before = { location: Object.getOwnPropertyDescriptor(g, "location"), fetch: g.fetch };
 let restore = () => {};
 let box: HTMLElement;
 let root: Root;
@@ -41,7 +42,9 @@ beforeAll(() => { restore = installTinyDom(); g.location = { hash: "#/workspace?
 afterAll(async () => {
   await Bun.sleep(20); // React's scheduler still reads `window` after the last unmount
   restore();
-  Object.assign(g, before);
+  g.fetch = before.fetch;
+  if (before.location) Object.defineProperty(g, "location", before.location);
+  else delete g.location;
 });
 beforeEach(() => { setFocusPick(null); box = tinyBox(); root = createRoot(box); });
 afterEach(() => { flushSync(() => root.unmount()); setFocusPick(null); setCurrentLang("en"); });
