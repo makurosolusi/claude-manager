@@ -3,6 +3,7 @@ import type { ClaudeListItem } from "@/components/claude.list.tsx";
 import { FlagBadges } from "@/components/claude.flag.badge.tsx";
 import { SourceBadge } from "@/components/claude.source.badge.tsx";
 import { Switch, TAP } from "@/components/claude.ui.tsx";
+import { CircleSlash } from "lucide-react";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
@@ -49,7 +50,7 @@ interface Ctx { readOnly: boolean; busy: boolean; onOpen: (e: MdEntry) => void; 
 /** Switch with a visible label for user and project skills; read-only mode shows only a "Disabled" badge. */
 function SkillSwitch({ e, ctx }: { e: MdEntry; ctx: Ctx }) {
   const on = e.override !== "off";
-  if (ctx.readOnly || !ctx.onToggle) return on ? null : <ToneBadge tone="neutral">{stateLabel(e)}</ToneBadge>;
+  if (ctx.readOnly || !ctx.onToggle) return on ? null : <ToneBadge tone="neutral" icon={CircleSlash}>{stateLabel(e)}</ToneBadge>;
   const toggle = ctx.onToggle;
   return (
     <span className="inline-flex items-center gap-2 text-xs">

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowUpCircle, PackageOpen, RefreshCw } from "lucide-react";
+import { ArrowUpCircle, Ban, Check, CircleSlash, Download, PackageOpen, Pencil, RefreshCw } from "lucide-react";
 import type { InstalledView, MarketView } from "../../server/market.types.ts";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { ClaudeRowMenu, type RowMenuItem } from "@/components/claude.row.menu.tsx";
@@ -19,6 +19,7 @@ import { agentHref } from "@/lib/roles.view.ts";
 
 interface Props { items: InstalledView[]; markets: MarketView[]; etag: string; write: boolean; onNotice: (n: Notice) => void; onReload: () => void }
 type RowProps = Omit<Props, "items" | "markets"> & { item: InstalledView; checkedAt: string | null };
+const STATUS_ICON = { revoked: Ban, disabled: CircleSlash, update: Download, edited: Pencil, current: Check } as const;
 
 /** The menu of one hired agent: navigation always, Update and Fire only when writes are allowed. */
 export function installedMenu(i: InstalledView, write: boolean, act: { update: () => void; fire: () => void }): RowMenuItem[] {
@@ -41,7 +42,7 @@ function Row({ item: i, checkedAt, etag, write, onNotice, onReload }: RowProps) 
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span className="truncate font-semibold">{i.name}</span>
-            {installedStatuses(i).map((s) => <ToneBadge key={s.id} tone={s.tone}>{s.id === "update" ? SAY().updateTo(i.latest!) : s.label}</ToneBadge>)}
+            {installedStatuses(i).map((s) => <ToneBadge key={s.id} tone={s.tone} icon={STATUS_ICON[s.id]}>{s.id === "update" ? SAY().updateTo(i.latest!) : s.label}</ToneBadge>)}
           </p>
           <p className="truncate text-xs text-muted-foreground">
             {i.id} · v{i.version}{` · ${i.market?.name ?? SAY().marketRemoved}`} · {SAY().checkedAt} <RelativeTime iso={checkedAt} />

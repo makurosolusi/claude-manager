@@ -3,6 +3,7 @@ import { ShortHash } from "@/components/claude.flag.badge.tsx";
 import type { ClaudeListItem } from "@/components/claude.list.tsx";
 import { ClaudeRowMenu, type RowMenuItem } from "@/components/claude.row.menu.tsx";
 import { Switch, TAP } from "@/components/claude.ui.tsx";
+import { Download } from "lucide-react";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { UI_ICON } from "@/lib/icon.map.ts";
@@ -80,7 +81,7 @@ export function pluginItem(p: PluginRow, c: Ctx): ClaudeListItem {
           </span>
         )}
         {p.version && <ShortHash value={p.version} />}
-        {hasUpdate && <ToneBadge tone="info">{t.updateAvailable}</ToneBadge>}
+        {hasUpdate && <ToneBadge tone="info" icon={Download}>{t.updateAvailable}</ToneBadge>}
         {p.errors.map((m) => <ToneBadge key={m} tone="danger" icon={UI_ICON.error}>{m}</ToneBadge>)}
         {p.notes.map((m) => <ToneBadge key={m} tone="info" icon={UI_ICON.prompt}>{m}</ToneBadge>)}
       </>

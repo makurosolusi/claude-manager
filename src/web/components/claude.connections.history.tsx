@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { History } from "lucide-react";
+import { ArrowLeftRight, Ban, Check, History, TriangleAlert, UserRound } from "lucide-react";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { TAP } from "@/components/claude.ui.tsx";
@@ -11,6 +11,7 @@ import { CONN_SAY } from "@/lib/claude.connection.words.ts";
 import { fmtTime } from "@/lib/format.ts";
 
 const TONE = { switch: "info", dead: "danger", "all-exhausted": "danger", "back-to-primary": "success", "owner-pick": "neutral" } as const;
+const ICON = { switch: ArrowLeftRight, dead: Ban, "all-exhausted": TriangleAlert, "back-to-primary": Check, "owner-pick": UserRound } as const;
 
 /** The failover history list (newest first); `version` changes after a write so it refetches without polling. */
 export function ConnectionHistory({ version }: { version: string }) {
@@ -35,7 +36,7 @@ export function ConnectionHistory({ version }: { version: string }) {
           {rows.map((ev, i) => (
             <li key={`${ev.at}-${i}`} className="flex flex-col gap-0.5 px-3 py-2 hover:bg-foreground/[0.04]">
               <span className="flex flex-wrap items-center gap-2">
-                <ToneBadge tone={TONE[ev.kind]}>{fmtTime(ev.at)}</ToneBadge>
+                <ToneBadge tone={TONE[ev.kind]} icon={ICON[ev.kind]}>{fmtTime(ev.at)}</ToneBadge>
                 <span>{switchText(ev)}</span>
               </span>
               <span className="text-xs text-muted-foreground">{t.cause(ev.cause, ev.host)}{movedText(ev) && ` · ${movedText(ev)}`}</span>

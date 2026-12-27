@@ -2,6 +2,7 @@ import type { AgentPreview } from "../../market/market.publish.ts";
 import type { PackPreview } from "../../market/market.publish.pack.ts";
 import type { ScrubFinding } from "../../market/market.publish.scrub.ts";
 import { PromptDiff } from "@/components/market.hire.dialog.tsx";
+import { Check, Sparkles, Upload } from "lucide-react";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { SAY } from "@/lib/market.publish.words.ts";
 
@@ -54,7 +55,7 @@ export function AgentReview({ p, previous }: { p: AgentPreview; previous: string
     <section aria-label={SAY().reviewAria(p.local)} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold">{p.id ?? p.slug}</h3>
-        <ToneBadge tone={p.action === "unchanged" ? "neutral" : "info"}>{SAY().action[p.action]} v{p.version}</ToneBadge>
+        <ToneBadge tone={p.action === "unchanged" ? "neutral" : "info"} icon={p.action === "create" ? Sparkles : p.action === "update" ? Upload : Check}>{SAY().action[p.action]} v{p.version}</ToneBadge>
       </div>
       <Lint p={p} />
       <Scrub findings={p.scrub} />

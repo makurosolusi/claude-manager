@@ -6,6 +6,7 @@ import { ClaudeListToolbar } from "@/components/claude.list.toolbar.tsx";
 import { matchesQuery } from "@/lib/claude.params.ts";
 import { Async, ClaudeNotice, Empty, Switch } from "@/components/claude.ui.tsx";
 import { SourceBadge } from "@/components/claude.source.badge.tsx";
+import { Ban, Cable, CircleSlash, ShieldCheck } from "lucide-react";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { setMcpServer, useClaude, useClaudeWrite, type McpView } from "@/lib/claude.api.ts";
 
@@ -18,10 +19,10 @@ export const SESSION_OFF_HINT = MCP_SAY("en").sessionOff;
 /** Plain-text status badge of a server; nothing for a plain configured one. `by` is the scope that shadows it. */
 export function StatusBadge({ s, by }: { s: McpServer; by?: string }) {
   const t = MCP_SAY();
-  if (s.status === "pending-approval") return <ToneBadge tone="warning">{t.needsApproval}</ToneBadge>;
-  if (s.status === "rejected") return <ToneBadge tone="danger">{t.rejected}</ToneBadge>;
-  if (s.status === "shadowed") return <ToneBadge tone="neutral">{t.shadowed(by ?? t.anotherScope)}</ToneBadge>;
-  if (s.status === "disabled") return <ToneBadge tone="neutral">{t.offInSession}</ToneBadge>;
+  if (s.status === "pending-approval") return <ToneBadge tone="warning" icon={ShieldCheck}>{t.needsApproval}</ToneBadge>;
+  if (s.status === "rejected") return <ToneBadge tone="danger" icon={Ban}>{t.rejected}</ToneBadge>;
+  if (s.status === "shadowed") return <ToneBadge tone="neutral" icon={CircleSlash}>{t.shadowed(by ?? t.anotherScope)}</ToneBadge>;
+  if (s.status === "disabled") return <ToneBadge tone="neutral" icon={CircleSlash}>{t.offInSession}</ToneBadge>;
   return null;
 }
 
@@ -38,7 +39,7 @@ export function mcpItems(servers: McpServer[], o: { readOnly: boolean; pending: 
     return {
       id: `${s.scope}:${s.name}`,
       name: s.name,
-      nameExtra: <ToneBadge tone="neutral">{s.transport}</ToneBadge>,
+      nameExtra: <ToneBadge tone="neutral" icon={Cable}>{s.transport}</ToneBadge>,
       meta: (
         <>
           <code className="break-all">{s.target}</code>

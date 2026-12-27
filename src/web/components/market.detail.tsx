@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { BadgeCheck, Code, Compass, Download, ExternalLink, FileCheck2, KeyRound, ShieldCheck, Sparkles, Store, TriangleAlert, FileCode2, UserRound, Wrench, type LucideIcon } from "lucide-react";
+import { BadgeCheck, Ban,Code, Compass, Download, ExternalLink, FileCheck2, KeyRound, ShieldCheck, Sparkles, Store, TriangleAlert, FileCode2, UserRound, Wrench, type LucideIcon } from "lucide-react";
 import type { DetailResponse, MarketView } from "../../server/market.types.ts";
 import { InstallChips, Rating, RiskBadge } from "@/components/market.card.tsx";
 import { CodeFiles } from "@/components/market.code.consent.tsx";
@@ -47,7 +47,7 @@ export function Permissions({ tools }: { tools: readonly string[] }) {
         <li key={t.name} className="flex flex-wrap items-start gap-x-3 gap-y-1 p-3 text-sm">
           <code className="min-w-28 font-mono font-medium">{t.name}</code>
           <span className="min-w-0 flex-1 text-muted-foreground">{toolText(t.name)}</span>
-          <ToneBadge tone={t.risk === "high" ? "danger" : "neutral"}>{t.risk === "high" ? SAY().highRisk : SAY().lowRisk}</ToneBadge>
+          <ToneBadge tone={t.risk === "high" ? "danger" : "neutral"} icon={t.risk === "high" ? TriangleAlert : ShieldCheck}>{t.risk === "high" ? SAY().highRisk : SAY().lowRisk}</ToneBadge>
         </li>
       ))}
     </ul>
@@ -82,7 +82,7 @@ function Overview({ detail }: { detail: DetailResponse }) {
       <Section title={SAY().purpose} icon={Compass}><p className="whitespace-pre-wrap break-words text-sm">{a.summary}</p></Section>
       {a.persona && <Section title="Persona" icon={UserRound}><p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">{a.persona}</p></Section>}
       <Section title="Skills" icon={Sparkles}>
-        {a.tags.length > 0 ? <ul aria-label="Skills" className="flex flex-wrap gap-1.5">{a.tags.map((t) => <li key={t}><ToneBadge>{t}</ToneBadge></li>)}</ul> : <p className="text-sm text-muted-foreground">{SAY().noSkills}</p>}
+        {a.tags.length > 0 ? <ul aria-label="Skills" className="flex flex-wrap gap-1.5">{a.tags.map((t) => <li key={t}><ToneBadge icon={null}>{t}</ToneBadge></li>)}</ul> : <p className="text-sm text-muted-foreground">{SAY().noSkills}</p>}
         <p className="text-xs text-muted-foreground">
           {SAY().category(a.category)}
           {a.requires.mcpServers.length > 0 && <> · {SAY().needsMcp(a.requires.mcpServers.join(", "))}</>}
@@ -100,8 +100,8 @@ const Versions = ({ detail }: { detail: DetailResponse }) => (
     {detail.agent.versions.map((v) => (
       <li key={v.version} className="rounded-lg bg-foreground/[0.04] p-3">
         <p className="flex flex-wrap items-center gap-2"><span className="font-semibold">v{v.version}</span><span className="text-muted-foreground">{fmtTime(v.createdAt)}</span>
-          {v.version === detail.agent.latestVersion && <ToneBadge tone="info">{SAY().latest}</ToneBadge>}
-          {v.yanked && <><ToneBadge tone="danger">{SAY().withdrawn}</ToneBadge><span className="text-tone-danger-fg">{v.yanked.reason}</span></>}</p>
+          {v.version === detail.agent.latestVersion && <ToneBadge tone="info" icon={null}>{SAY().latest}</ToneBadge>}
+          {v.yanked && <><ToneBadge tone="danger" icon={Ban}>{SAY().withdrawn}</ToneBadge><span className="text-tone-danger-fg">{v.yanked.reason}</span></>}</p>
         <p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">{v.changelog || SAY().noChangelog}</p>
       </li>
     ))}

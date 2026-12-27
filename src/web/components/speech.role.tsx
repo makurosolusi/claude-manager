@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { CircleCheck, RefreshCw } from "lucide-react";
+import { Check, CircleCheck, Coins, RefreshCw, ThumbsUp } from "lucide-react";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -188,11 +188,11 @@ function ModelGroup({ g, a, view, now, write, rec, auto, suggested, onUse, onRef
                 </span>
               </label>
               <span className="flex flex-wrap items-center gap-1.5 max-sm:pb-1.5 max-sm:pl-7">
-                {is(rec, m) && <ToneBadge tone="success">Recommended</ToneBadge>}
-                {!rec && is(suggested, m) && <ToneBadge tone="success">Suggested</ToneBadge>}
-                {checkPrice(m.price) && <ToneBadge tone="warning">Check price</ToneBadge>}
-                {is(a.using, m) && <ToneBadge tone="info">In use</ToneBadge>}
-                {m.id.endsWith(":free") && <ToneBadge tone="neutral">Free variant, limited</ToneBadge>}
+                {is(rec, m) && <ToneBadge tone="success" icon={ThumbsUp}>Recommended</ToneBadge>}
+                {!rec && is(suggested, m) && <ToneBadge tone="success" icon={ThumbsUp}>Suggested</ToneBadge>}
+                {checkPrice(m.price) && <ToneBadge tone="warning" icon={Coins}>Check price</ToneBadge>}
+                {is(a.using, m) && <ToneBadge tone="info" icon={Check}>In use</ToneBadge>}
+                {m.id.endsWith(":free") && <ToneBadge tone="neutral" icon={Coins}>Free variant, limited</ToneBadge>}
               </span>
             </li>
           ))}
