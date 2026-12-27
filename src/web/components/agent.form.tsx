@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { LoaderCircle, RotateCcw, Save, TriangleAlert } from "lucide-react";
+import { RotateCcw, Save, TriangleAlert } from "lucide-react";
 import type { Tier } from "../../config/config.store.ts";
 import type { AgentDetail, AgentWriteResult } from "../../server/agents.types.ts";
 import type { DivisionsResponse } from "../../server/divisions.types.ts";
@@ -145,8 +145,8 @@ export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload, 
         {base && customized.length > 0 && <Button type="button" variant="ghost" onClick={() => set(resetFields(cur, base))} className="mr-auto max-sm:min-h-11"><RotateCcw aria-hidden />{t.resetAll}</Button>}
         <RereadNote show={rereading(teams)} />
         <Button type="button" variant="outline" onClick={() => guard(back)} className="max-sm:min-h-11">{t.cancel}</Button>
-        <Button type="submit" disabled={saving || invalid || (!isCreate && !dirty) || rereading(teams)} className="max-sm:min-h-11">
-          {saving ? <LoaderCircle aria-hidden className="animate-spin" /> : <Save aria-hidden />}{saving ? t.saving : isCreate ? installLabel(picked) : t.save}
+        <Button type="submit" busy={saving && "write"} disabled={saving || invalid || (!isCreate && !dirty) || rereading(teams)} className="max-sm:min-h-11">
+          <Save aria-hidden />{saving ? t.saving : isCreate ? installLabel(picked) : t.save}
         </Button>
       </div>
       <ConfirmDialog open={pending !== null} title={t.discardTitle} body={t.discardBody} confirmLabel={t.discard} cancelLabel={t.keep} destructive onConfirm={confirmDiscard} onCancel={keepEditing} />

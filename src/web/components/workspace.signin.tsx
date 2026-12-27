@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
-import { CircleAlert, KeyRound, LoaderCircle, X } from "lucide-react";
+import { CircleAlert, KeyRound, X } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { CopyButton } from "@/components/agent.copy.tsx";
 import { focusComposer } from "@/components/workspace.composer.tsx";
-import { problemCopy, Strip } from "@/components/workspace.states.tsx";
+import { ConnectingMark, problemCopy, Strip }from "@/components/workspace.states.tsx";
 import { words } from "../../lang/lang.ts";
 import { ClaudeLocation } from "@/components/claude.location.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -128,7 +129,7 @@ export function SignInCard({ gate }: { gate?: SignInGate }) {
     <>
       <p role="status" className="sr-only">{done ? t.done : ""}</p>
       {shown && (
-        <Strip tone="info" icon={shown === "waiting" ? LoaderCircle : shown === "ready" ? KeyRound : CircleAlert} action={<StepButtons shown={shown} auth={gate!.auth} />}>
+        <Strip tone="info" icon={shown === "waiting" ? ConnectingMark : shown === "ready" ? KeyRound : CircleAlert} action={<StepButtons shown={shown} auth={gate!.auth} />}>
           <span className="block font-medium">{shown === "ready" ? t.start : SIGN_IN_COPY[shown].title}</span>
           {shown !== "ready" && <span className="block">{SIGN_IN_COPY[shown].body}</span>}
           <StepExtras shown={shown} auth={gate!.auth} />
@@ -168,7 +169,7 @@ export function SignInSheet({ open, auth, onClose, onDone }: Props) {
   const shown = shownStep(step);
   const c = SIGN_IN_COPY[shown];
   const t = SAY();
-  const Icon = shown === "waiting" ? LoaderCircle : shown === "ready" ? KeyRound : CircleAlert;
+  const Icon = shown === "ready" ? KeyRound : CircleAlert;
   return (
     <dialog ref={ref} aria-labelledby={`${id}-t`} aria-describedby={`${id}-b`} onCancel={(e) => { e.preventDefault(); onClose(); }}
       className={`m-auto w-[min(26rem,calc(100vw-2rem))] rounded-xl border border-border bg-card p-6 text-card-foreground shadow-lg backdrop:bg-black/50 ${FOCUS}`}>
@@ -176,7 +177,7 @@ export function SignInSheet({ open, auth, onClose, onDone }: Props) {
         <X aria-hidden className="size-4" />
       </button>
       <div className="flex flex-col items-center gap-3 text-center">
-        <Icon aria-hidden className={`size-7 text-muted-foreground ${shown === "waiting" ? "motion-safe:animate-spin" : ""}`} />
+        {shown === "waiting" ? <ActMark act="web" size={28} /> : <Icon aria-hidden className="size-7 text-muted-foreground" />}
         <h2 id={`${id}-t`} className="text-base font-semibold">{c.title}</h2>
         <p id={`${id}-b`} role={shown === "waiting" ? "status" : undefined} className="text-sm text-muted-foreground">{c.body}</p>
         <StepExtras shown={shown} auth={auth} onSettings={onClose} />
