@@ -174,14 +174,127 @@ describe("the press", () => {
       expect(html()).toContain("No words (a picture or file)");
       expect(html()).toContain("(shortened)");
       expect(html()).toContain("1 older message left out");
-      expect(html()).toContain("max-h-[40vh]");
-      // On a phone it lies above the strip, so the box under it stays where it was.
-      for (const c of ["relative mb-1.5", "max-sm:absolute", "max-sm:bottom-full", "max-sm:max-h-[45dvh]", "max-sm:bg-background", "max-sm:shadow-lg"]) expect(html()).toContain(c);
+      // At every width it lies above the strip, so the box under it stays where it was.
+      expect(html()).toContain("relative mb-1.5");
+      const list = /class="([^"]*overflow-y-auto[^"]*)"/.exec(html())![1]!.split(" ");
+      for (const c of ["absolute", "inset-x-0", "bottom-full", "max-h-[45dvh]", "overflow-y-auto", "border", "bg-background", "shadow-lg"]) expect(list).toContain(c);
+      expect(list).not.toContain("max-h-[40vh]");
       flushSync(() => press(box, "Take out: Also on My requests."));
       expect(html()).toContain("your order, 1 follow-up, last answer");
       flushSync(() => press(box, "Put back: Also on My requests."));
       expect(html()).toContain("your order, 2 follow-ups, last answer");
     });
+  });
+});
+
+describe("the open list", () => {
+  const OPENER = `Discussing again: ${LONG_NAME}your order, 2 follow-ups, last answer`;
+  const TALL = 500;
+  type Away = (e: { target: unknown }) => void;
+
+  /** Draws `node` on a page whose elements are `TALL` inside and that records who listens for a press. */
+  async function watched(node: React.ReactNode, act: (box: HTMLElement, away: Set<Away>) => void | Promise<void>) {
+    await drawn(<></>, async () => {
+      const page = document as unknown as Record<"createElement" | "addEventListener" | "removeEventListener", (...a: any[]) => any>;
+      const real = { createElement: page.createElement, addEventListener: page.addEventListener, removeEventListener: page.removeEventListener };
+      const away = new Set<Away>();
+      page.createElement = (name: string) => Object.assign(real.createElement(name), { scrollHeight: TALL });
+      page.addEventListener = (type: string, fn: Away) => { if (type === "pointerdown") away.add(fn); };
+      page.removeEventListener = (type: string, fn: Away) => { if (type === "pointerdown") away.delete(fn); };
+      const box = tinyBox();
+      const root = createRoot(box);
+      try {
+        flushSync(() => root.render(node));
+        await Bun.sleep(10);
+        await act(box, away);
+      } finally {
+        flushSync(() => root.unmount());
+        Object.assign(page, real);
+      }
+    });
+  }
+  const open = async (box: HTMLElement, name = OPENER) => { flushSync(() => press(box, name)); await Bun.sleep(30); };
+  type Drawn = { scrollTop: number; childNodes: Drawn[]; getAttribute?: (k: string) => string | null };
+  const listIn = (n: Drawn): Drawn | undefined => (n.getAttribute?.("class")?.includes("overflow-y-auto") ? n : n.childNodes.map(listIn).find(Boolean));
+  const isOpen = (box: HTMLElement) => !!listIn(box as unknown as Drawn);
+
+  test("opens at its newest message, and a press away closes only it", async () => {
+    await ready();
+    await watched(<ReplyStrip chat="c1" name="rabbit" />, async (box, away) => {
+      expect(away.size).toBe(0);
+      await open(box);
+      expect(listIn(box as unknown as Drawn)!.scrollTop).toBe(TALL);
+      const fire = async (target: unknown) => { flushSync(() => away.forEach((fn) => fn({ target }))); await Bun.sleep(10); };
+      await fire(listIn(box as unknown as Drawn)); // "Take out" and all else in the list
+      await fire({ closest: (s: string) => (s === "[data-full-picture]" ? {} : null) }); // the picture viewer
+      expect(isOpen(box)).toBe(true);
+      await fire({ closest: () => null });
+      expect(isOpen(box)).toBe(false);
+      expect(away.size).toBe(0);
+      expect(getReply("c1")!.id).toBe("m1");
+    });
+  });
+
+  test("Escape closes the list first, and the strip on the next one", async () => {
+    await ready();
+    await watched(<ReplyStrip chat="c1" name="rabbit" />, async (box) => {
+      await open(box);
+      const escape = () => {
+        const group = box.firstChild as unknown as Record<string, unknown>;
+        const props = group[Object.keys(group).find((k) => k.startsWith("__reactProps$"))!] as { onKeyDown: (e: object) => void };
+        flushSync(() => props.onKeyDown({ key: "Escape", target: {}, currentTarget: { contains: () => true }, preventDefault() {}, stopPropagation() {} }));
+      };
+      escape();
+      expect(isOpen(box)).toBe(false);
+      expect(getReply("c1")).not.toBeNull();
+      escape();
+      expect(getReply("c1")).toBeNull();
+    });
+  });
+
+  test("going to a message closes the floating list, keeps the strip and then jumps", async () => {
+    await ready();
+    const jumped: string[] = [];
+    const real = Object.getOwnPropertyDescriptor(globalThis, "history");
+    Object.defineProperty(globalThis, "history", { configurable: true, value: { state: null, replaceState: (_: unknown, __: string, url: string) => void jumped.push(url) } });
+    try {
+      await watched(<ReplyStrip chat="c1" name="rabbit" />, async (box) => {
+        window.location.hash = "#/workspace?chat=c1"; // only a chat page has the jump button
+        await open(box);
+        flushSync(() => press(box, "Go to that message: Also on My requests."));
+        expect(isOpen(box)).toBe(false);
+        expect(jumped).toEqual([expect.stringContaining("locate=msg%3Au2")]);
+        expect(getReply("c1")!.id).toBe("m1");
+        window.location.hash = ""; // the tiny page is shared with the tests that follow
+      });
+    } finally {
+      if (real) Object.defineProperty(globalThis, "history", real); else delete (globalThis as { history?: History }).history;
+    }
+  });
+
+  test("in a sent bubble it stays in the flow, unscrolled, and a press away leaves it", async () => {
+    await ready();
+    const sent = await send("make it smaller");
+    const topic = { id: 7, name: "Discuss again", hue: 0 as const, steps: [], runs: [] };
+    await watched(<SentMatter reply={splitReply(sent).reply!} topic={topic} />, async (box, away) => {
+      await open(box, "Discussing again: Discuss again· 4 messages");
+      expect(listIn(box as unknown as Drawn)!.scrollTop).toBe(0);
+      expect(markupOf(box)).not.toContain("bottom-full");
+      expect(markupOf(box)).not.toContain("tabindex");
+      expect(away.size).toBe(0);
+    });
+  });
+
+  test("a piece's head is one line with a short date; the full one is in the title", () => {
+    const year = new Date().getFullYear();
+    const at = (y: number) => [{ ...matter.pieces[3]!, at: `${y}-12-26T04:59:00` }];
+    setCurrentLang("id");
+    const now = renderToStaticMarkup(<MatterList pieces={at(year)} left={0} onToggle={() => {}} />);
+    expect(now).toContain(">26 Des, 04:59</span>");
+    expect(now).toMatch(new RegExp(`title="[^"]*26 Desember ${year}[^"]*04:59"`));
+    expect(now).toContain("whitespace-nowrap");
+    expect(now).not.toContain("flex-wrap items-center gap-x-1.5");
+    expect(renderToStaticMarkup(<MatterList pieces={at(year - 1)} left={0} />)).toContain(`>26 Des ${year - 1}, 04:59</span>`);
   });
 });
 

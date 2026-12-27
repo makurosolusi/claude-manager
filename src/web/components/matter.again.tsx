@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronDown, MessagesSquare } from "lucide-react";
 import type { Topic } from "../../board/board.types.ts";
 import { ActMark } from "@/components/act.mark.tsx";
@@ -9,6 +9,7 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { startMatter, toggle } from "@/lib/chat.matter.ts";
 import { gist, type PendingRef } from "@/lib/chat.reply.ts";
 import { setFocusPick } from "@/lib/companion.focus.ts";
+import { FULL_PICTURE_SELECTOR } from "@/lib/layers.ts";
 import { lazyPage } from "@/lib/lazy.page.tsx";
 import { taskText } from "@/lib/workspace.team.ts";
 import { words } from "../../lang/lang.ts";
@@ -89,11 +90,35 @@ export function MatterStrip({ chat, pending, topics, onKeyDown, close }: { chat:
   const ready = typeof matter === "object" ? matter : null;
   const topic = task === undefined ? undefined : topicOfStep(topics, String(task));
   const name = ready?.name ? taskText(ready.name, undefined) : topic ? replyTaskName(topic.id, topic) : ready?.task === null ? talkName(ready.pieces) : gist(pending.part ?? pending.text);
-  return (
+  const listed = !!ready && open;
+  const box = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!listed) return;
+    // The picture viewer opened from the list is outside the strip on the page; a press there is not a press away.
+    const away = (e: PointerEvent) => {
+      const at = e.target as Element;
+      if (!box.current?.contains(at) && !at.closest?.(FULL_PICTURE_SELECTOR)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [listed]);
+  const closeList = () => {
+    setOpen(false);
+    opener.current?.focus();
+  };
+  const onKey = (e: KeyboardEvent) => {
     // Why the check: the picture viewer is a portal on the page, yet React hands its keys up to the strip; its Esc closes only it.
-    <div role="group" aria-label={`${t.strip} ${name}`} onKeyDown={(e) => e.currentTarget.contains(e.target as Node) && onKeyDown(e)} className="relative mb-1.5 flex min-w-0 flex-col gap-1">
+    if (!e.currentTarget.contains(e.target as Node)) return;
+    if (!listed || e.key !== "Escape") return onKeyDown(e);
+    e.preventDefault();
+    e.stopPropagation();
+    closeList();
+  };
+  return (
+    <div ref={box} role="group" aria-label={`${t.strip} ${name}`} onKeyDown={onKey} className="relative mb-1.5 flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-center gap-1">
-        <button type="button" aria-expanded={ready ? open : undefined} aria-controls={ready && open ? listId : undefined} aria-disabled={!ready} onClick={() => ready && setOpen(!open)}
+        <button ref={opener} type="button" aria-expanded={ready ? open : undefined} aria-controls={ready && open ? listId : undefined} aria-disabled={!ready} onClick={() => ready && setOpen(!open)}
           className={`flex min-w-0 flex-1 items-center gap-2 rounded-md bg-foreground/[0.04] px-2.5 py-1 text-left text-sm text-muted-foreground focus-ring max-sm:min-h-11 [@media(hover:none)]:min-h-11 ${ready ? "cursor-pointer hover:text-foreground" : "cursor-default"}`}>
           <MessagesSquare aria-hidden className="size-4 flex-none" />
           <span className="min-w-0 flex-1">
@@ -108,7 +133,7 @@ export function MatterStrip({ chat, pending, topics, onKeyDown, close }: { chat:
         </button>
         {close}
       </div>
-      {ready && open && <MatterList id={listId} pieces={ready.pieces} left={ready.left} out={ready.out} onToggle={(id) => toggle(chat, id)} floating />}
+      {listed && <MatterList id={listId} pieces={ready.pieces} left={ready.left} out={ready.out} onToggle={(id) => toggle(chat, id)} floating onJump={closeList} />}
     </div>
   );
 }
