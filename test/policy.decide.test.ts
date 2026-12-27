@@ -45,6 +45,36 @@ describe("the sites' camera and microphone answers (browser/permissions.json)", 
   });
 });
 
+describe("the browser sessions' files (browser/sessions), where a held action's yes is kept", () => {
+  const dir = () => join(appDir(), "browser");
+  const sessions = () => join(dir(), "sessions");
+  const file = () => join(sessions(), "b-x-1.json");
+
+  test("an agent's edit or shell write there waits for the owner's yes", () => {
+    const paths = [file(), `${file()}.123.tmp`, join(dir(), "SESSIONS", "B-X-1.JSON"), join(sessions(), "new.json")];
+    const commands = [`echo x > ${file()}`, `rm ${file()}`, `mv x ${file()}`, `tee ${file()}`, `mv ${sessions()} /tmp/x`, `cp -R x ${sessions()}`];
+    for (const path of paths) {
+      for (const tool of ["Edit", "Write"]) {
+        for (const protect of ["ask", "manager"] as const) expect([path, call(snapshotFor(protect), "coder", tool, { file_path: path })]).toMatchObject([path, { decision: "ask", cap: "control" }]);
+      }
+    }
+    for (const c of commands) {
+      expect(["ask", "deny"]).toContain(bash(snapshotFor("ask"), "coder", c).decision);
+      expect([c, main(snapshotFor("ask"), c)]).toMatchObject([c, { decision: "ask", cap: "control" }]);
+    }
+  });
+
+  test("reading, the browser command and the rest of the folder stay free; with protection off nothing asks", () => {
+    const on = snapshotFor("ask");
+    expect(call(on, "coder", "Read", { file_path: file() }).decision).toBe("default");
+    for (const c of [`cat ${file()}`, `jq . ${file()}`, `ls ${sessions()}`, "claude-manager browser list", "claude-manager browser click @e1", "claude-manager browser close"]) {
+      expect([c, main(on, c).decision]).toEqual([c, "default"]);
+    }
+    for (const path of [join(dir(), "shots", "a.png"), join(dir(), "sessions-old.txt")]) expect([path, call(on, "coder", "Write", { file_path: path }).decision]).toEqual([path, "default"]);
+    expect(call(snapshotFor("off"), "coder", "Write", { file_path: file() }).decision).toBe("default");
+  });
+});
+
 describe("cells the owner set", () => {
   for (const protect of ["off", "ask", "manager"] as const) {
     test(`are honoured exactly with protection ${protect}, for any capability and row`, () => {

@@ -100,7 +100,8 @@ export function checkGate(s: StoredSession, key: string, verb: string, name: str
   const g = s.gate;
   if (g && g.key === key && g.answer === "yes" && now - (g.answeredAt ?? 0) <= GATE_YES_MS) return void (s.gate = null), "pass";
   if (g && g.key === key && g.answer === "no") return void (s.gate = null), "no";
-  if (!g || g.key !== key || g.answer !== null) s.gate = { key, verb, name, at: now, answer: null } satisfies BrowserGate;
+  // `at` names the question in the owner's answer, so a new one is always later than the one it replaces.
+  if (!g || g.key !== key || g.answer !== null) s.gate = { key, verb, name, at: Math.max(now, (g?.at ?? 0) + 1), answer: null } satisfies BrowserGate;
   return "hold";
 }
 

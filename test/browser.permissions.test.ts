@@ -9,7 +9,7 @@ import { claimSession, readSession, readSessions, removeSession, updateSession, 
 import { execVerb } from "../src/browser/browser.session.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { browserModule, sessionView } from "../src/server/browser.api.ts";
-import { permissionTarget } from "../src/server/browser.permissions.api.ts";
+import { permissionTarget, unsureWait } from "../src/server/browser.permissions.api.ts";
 import type { PermissionEvents } from "../src/server/browser.permissions.cdp.ts";
 import { createPermissionWatch, type PermissionWatch } from "../src/server/browser.permissions.ts";
 import { caller, makeRig, type Rig } from "./browser/session.deps";
@@ -252,7 +252,10 @@ test("an agent's browser that moved to this dashboard by itself counts, though i
   // An agent's browser we cannot look into is not taken for harmless.
   shown = [];
   const dark = session({ lastAction: "open", acting: Date.now() });
+  const saved = { ...unsureWait };
+  Object.assign(unsureWait, { stepMs: 1, maxMs: 20 });
   const r = await answer(id, "allow");
+  Object.assign(unsureWait, saved);
   expect(r.status).toBe(409);
   expect(r.body.error).toContain(dark);
   removeSession(dark);

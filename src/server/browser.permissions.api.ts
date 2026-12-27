@@ -19,6 +19,9 @@ export const PERMISSION_RE = /^\/api\/browser\/sessions\/([^/]+)\/permission$/;
 export const SITE_PERMISSIONS_RE = /^\/api\/browser\/profiles\/([^/]+)\/permissions$/;
 const NO_DASHBOARD = "site permissions are not available on this dashboard";
 
+/** An agent's browser that is opening or reconnecting cannot be looked into for a moment: look again this often, this long. */
+export const unsureWait = { stepMs: 150, maxMs: 3000 };
+
 /** The watcher of the running broker, set while it runs: it holds the browsers' connections. */
 export const permissionTarget: { watch: PermissionWatch | null } = { watch: null };
 
@@ -52,7 +55,11 @@ export async function refuseWhileAgentWatches(req: Request): Promise<Response | 
  * Without a watcher only a sure find refuses: nothing can be checked then, and a browser held for this very answer is open.
  */
 export async function sharedWithAgent(watch: PermissionWatch | null, host: string): Promise<Response | null> {
-  const found = await agentOnDashboard(watch, host);
+  let found = await agentOnDashboard(watch, host);
+  for (const until = Date.now() + unsureWait.maxMs; watch && found && !found.sure && Date.now() < until; ) {
+    await Bun.sleep(unsureWait.stepMs);
+    found = await agentOnDashboard(watch, host);
+  }
   if (!found || (!watch && !found.sure)) return null;
   const why = found.sure
     ? `The agent's browser ${found.id} has this dashboard open, so this click cannot be told from the agent's. Take that browser over or close it, then allow again.`

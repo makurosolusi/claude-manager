@@ -78,8 +78,11 @@ export const touchesSecret = (call: Call): boolean => fileOperands(call).some(is
 
 /** Under the state dir: the mode, the cells, what lifts them. Claude Code's own settings and everything but BRAIN_STORE_RE are free. */
 const STATE = ["config.json", "policy.compiled.json", "host", "orders", "sleep", "nodes", "telegram", "toolbox"]; // sleep: the window's reports and counters; nodes: role.json (the unattended flag) and the reports db; telegram: the paired owner; toolbox: shared tools and their permits
-/** Which sites may use the camera and microphone, its lock and temp file, and the folder itself (moved or replaced whole); the rest of `browser/` is free. */
-const SITE_PERMISSIONS_RE = /^browser(?:[\\/]permissions\.json(?:\.[^\\/]*)?)?$/i;
+/**
+ * The owner's answers kept under `browser/`: which sites may use the camera and microphone (with its lock and temp file), the session files
+ * (a held action's yes), and the folder itself (moved or replaced whole); the rest of `browser/` is free.
+ */
+const BROWSER_ANSWERS_RE = /^browser(?:[\\/](?:permissions\.json(?:\.[^\\/]*)?|sessions(?:[\\/].*)?))?$/i;
 /** What the owner's rules rest on: the notes for every project, the scan of his messages, and his messages themselves; with their temp and WAL files. */
 const BRAIN_STORE_RE = /^(?:brain[\\/]_(?:global|learn)\.json|tasks[\\/]tasks\.db)(?:[.-][^\\/]*)?$/i;
 const BRAIN_STORES = ["brain/_global.json", "brain/_learn.json", "tasks/tasks.db"];
@@ -115,7 +118,7 @@ export function underState(path: string, cwd: string | undefined, home = process
  */
 export function isProtectionFile(...where: Parameters<typeof underState>): boolean {
   const rel = underState(...where);
-  return rel === null || rel === "" || STATE.includes(rel.split(/[\\/]/)[0]!.toLowerCase()) || SITE_PERMISSIONS_RE.test(rel) || BRAIN_STORE_RE.test(rel);
+  return rel === null || rel === "" || STATE.includes(rel.split(/[\\/]/)[0]!.toLowerCase()) || BROWSER_ANSWERS_RE.test(rel) || BRAIN_STORE_RE.test(rel);
 }
 
 /** True when `path` is, or as a glob can match, a file the owner's rules rest on (BRAIN_STORES). */

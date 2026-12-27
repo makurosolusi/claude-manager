@@ -10,7 +10,7 @@ import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { browserModule } from "../src/server/browser.api.ts";
 import { handsView } from "../src/server/browser.gate.ts";
-import { permissionTarget } from "../src/server/browser.permissions.api.ts";
+import { permissionTarget, unsureWait } from "../src/server/browser.permissions.api.ts";
 import type { PermissionWatch } from "../src/server/browser.permissions.ts";
 import { caller } from "./browser/session.deps";
 
@@ -87,6 +87,17 @@ describe("hold and release", () => {
     expect(s.gate).toBeNull();
   });
 
+  test("a new question is always later than the one it replaces; the same one keeps its time", () => {
+    const s = session();
+    checkGate(s, "click @e1", "click", "Pay", 1000);
+    checkGate(s, "click @e1", "click", "Pay", 2000);
+    expect(s.gate?.at).toBe(1000);
+    checkGate(s, "click @e9", "click", "Delete", 1000);
+    expect(s.gate?.at).toBe(1001);
+    checkGate(s, "click @e1", "click", "Pay", 500);
+    expect(s.gate?.at).toBe(1002);
+  });
+
   test("handsView shows only a gate still waiting, without its key", () => {
     const s = session({ gate: { key: "click @e1", verb: "click", name: "Pay", at: 1, answer: null } });
     expect(handsView(s).gate).toEqual({ key: "", verb: "click", name: "Pay", at: 1, answer: null });
@@ -113,6 +124,7 @@ describe("execVerb with the gate", () => {
     now: Date.now,
   }) as unknown as BrowserDeps;
   const clicks = () => calls.filter((a) => a.includes("click")).length;
+  const WAIT = { ...unsureWait };
   // test-only values
   const PORT = 4567;
   const TOKEN = "k".repeat(64);
@@ -131,11 +143,13 @@ describe("execVerb with the gate", () => {
     home = mkdtempSync(join(tmpdir(), "bgate-"));
     process.env.CLAUDE_MANAGER_HOME = home;
     calls = [];
+    Object.assign(unsureWait, { stepMs: 1, maxMs: 50 });
     names = { "@e1": "Pay now", "@e2": "Next" };
     id = claimSession("c1", (i) => session({ id: i })).id;
   });
   afterEach(() => {
     permissionTarget.watch = null;
+    Object.assign(unsureWait, WAIT);
     if (saved === undefined) delete process.env.CLAUDE_MANAGER_HOME;
     else process.env.CLAUDE_MANAGER_HOME = saved;
     rmSync(home, { recursive: true, force: true });
@@ -172,6 +186,7 @@ describe("execVerb with the gate", () => {
   });
 
   const hold = () => execVerb(id, ["click", "@e1"], caller("c1"), deps());
+  const onSite = (url: string) => updateSession(id, (s) => void (s.url = url));
   const answerNow = () => readSession(id)!.gate!.answer;
   /** An agent's browser whose session file shows this dashboard. */
   const spy = () => claimSession("c2", (i) => session({ id: i, url: `localhost:${PORT}/` })).id;
@@ -265,6 +280,83 @@ describe("execVerb with the gate", () => {
     const seen = gateAt();
     await post(id, { allow: true, at: seen });
     expect((await post(id, { allow: true, at: seen })).body.error).toContain("waits for your answer");
+  });
+
+  test("the element now says something else: a new, later question, and a yes to the old one runs nothing", async () => {
+    names["@e1"] = "Log in";
+    await hold();
+    const seen = gateAt();
+    names["@e1"] = "Delete account";
+    expect((await hold()).code).toBe(HELD_EXIT);
+    expect(readSession(id)?.gate).toMatchObject({ name: "Delete account", answer: null });
+    expect(gateAt()).toBeGreaterThan(seen);
+    const r = await post(id, { allow: true, at: seen });
+    expect([r.status, r.body.error]).toEqual([409, CHANGED]);
+    expect((await hold()).code).toBe(HELD_EXIT);
+    expect(clicks()).toBe(0);
+  });
+
+  test("a yes does not carry over to another name or another site", async () => {
+    names["@e1"] = "Log in";
+    await hold();
+    await post(id, { allow: true, at: gateAt() });
+    names["@e1"] = "Delete account";
+    expect((await hold()).code).toBe(HELD_EXIT);
+    expect(readSession(id)?.gate).toMatchObject({ name: "Delete account", answer: null });
+    await post(id, { allow: true, at: gateAt() });
+    onSite("site-b.test/cart");
+    expect((await hold()).code).toBe(HELD_EXIT);
+    expect(answerNow()).toBeNull();
+    expect(clicks()).toBe(0);
+  });
+
+  test("the same action on the same site keeps its question, and its yes runs it once, whatever the path", async () => {
+    await hold();
+    const seen = gateAt();
+    onSite("shop.test/other");
+    await hold();
+    expect(gateAt()).toBe(seen);
+    await post(id, { allow: true, at: seen });
+    expect((await hold()).code).toBe(0);
+    expect((await hold()).code).toBe(HELD_EXIT);
+    expect(clicks()).toBe(1);
+  });
+
+  /** The watcher's answers in order, the last one repeated; counts the looks. */
+  const looking = (...finds: ({ id: string; sure: boolean } | null)[]) => {
+    const seen = { looks: 0 };
+    permissionTarget.watch = { agentShowing: async () => finds[Math.min(seen.looks++, finds.length - 1)] } as unknown as PermissionWatch;
+    return seen;
+  };
+  const unsure = { id: "b-other-1", sure: false };
+
+  test("unsure at first, then nothing found: the yes counts", async () => {
+    await hold();
+    const seen = looking(unsure, unsure, null);
+    expect((await post(id, { allow: true })).status).toBe(200);
+    expect(seen.looks).toBe(3);
+    expect(answerNow()).toBe("yes");
+  });
+
+  test("unsure, then a sure find, refuses with that; unsure all the time refuses after the wait", async () => {
+    await hold();
+    looking(unsure, { ...unsure, sure: true });
+    expect((await post(id, { allow: true })).body.error).toContain("has this dashboard open");
+    const seen = looking(unsure);
+    const r = await post(id, { allow: true });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toContain("Cannot see right now");
+    expect(seen.looks).toBeGreaterThan(1);
+    expect(answerNow()).toBeNull();
+  });
+
+  test("a sure find and a no do not wait", async () => {
+    await hold();
+    const seen = looking({ ...unsure, sure: true });
+    expect((await post(id, { allow: true })).status).toBe(409);
+    expect(seen.looks).toBe(1);
+    expect((await post(id, { allow: false })).status).toBe(200);
+    expect(seen.looks).toBe(1);
   });
 
   test("each accepted answer leaves one audit line without the page's text", async () => {

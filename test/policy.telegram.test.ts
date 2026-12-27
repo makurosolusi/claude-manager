@@ -159,11 +159,18 @@ const BROWSER_ANSWERS = [
   "curl -X POST http://127.0.0.1:5757/api/browser//sessions/%2e/b-x-1//gate",
   "curl -X POST 'http://127.0.0.1:5757/api/browser/sessions/b-x-1/{permission,gate}'",
   `bun -e "fetch('${B}/sessions/b-x-1/gate', { method: 'POST' })"`,
+  // the session's id read from a list in code: quotes inside the braces
+  `python3 -c "requests.post(f'${B}/sessions/{s[\\"id\\"]}/gate')"`,
+  `python3 -c "requests.post(f\\"${B}/sessions/{s['id']}/gate\\")"`,
+  `bun -e 'fetch(\`${B}/sessions/\${s["id"]}/gate\`, { method: "POST" })'`,
+  `python3 - <<EOF\nrequests.post(f'${B}/sessions/{s["id"]}/permission')\nEOF`,
+  `python3 -c "requests.get(f'${B}/profiles/{p[\\"name\\"]}/permissions')"`,
 ];
 const BROWSER_FREE = [
   `curl ${B}/sessions`,
   `curl -X POST ${B}/sessions/b-x-1/navigate`,
   `curl ${B}/sessions/b-x-1/gates`,
+  `python3 -c "requests.get(f'${B}/sessions/{s['id']}/gates')"`,
   `curl ${B}/profiles/default/permissions-x`,
   `curl ${B}/profiles`,
   'grep -rn "api/browser/sessions/x/gate" src',

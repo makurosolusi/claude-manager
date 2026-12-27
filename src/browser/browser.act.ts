@@ -48,7 +48,8 @@ export async function beforeAction(id: string, verb: string, args: string[], typ
     const risky = riskyName(verb, info, sel, password);
     if (risky !== null) {
       asked = maskedName(s, risky);
-      verdict = checkGate(s, `${verb} ${sel}`, verb, asked, now);
+      // A yes is for what the owner saw: the same ref can name another element later, or the same one on another site.
+      verdict = checkGate(s, JSON.stringify([s.url.split("/")[0], verb, sel, asked]), verb, asked, now);
     }
     if (verdict !== "pass") return;
     named = maskedName(s, info?.name ?? "");
