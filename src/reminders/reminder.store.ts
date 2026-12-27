@@ -7,6 +7,7 @@ import { appendEvent } from "../events/events.log.ts";
 import { projectRootOf } from "../host/pins.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { readJson, writeJson } from "../storage/json.file.ts";
+import { sameFolder } from "../storage/path.same.ts";
 import { readTail, type TailPage } from "../storage/jsonl.tail.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import {
@@ -190,7 +191,7 @@ export async function listReminders(f: ReminderFilter = {}): Promise<ReminderPag
   const project = f.project ? rootOf(f.project) : undefined;
   const all = (await load()).items
     .filter((r) => (f.status ? r.status === f.status : r.status !== "deleted"))
-    .filter((r) => !project || r.scope === "global" || r.project === project)
+    .filter((r) => !project || r.scope === "global" || (r.project !== undefined && sameFolder(r.project, project)))
     .filter((r) => f.before === undefined || idNum(r) < f.before)
     .sort((a, b) => idNum(b) - idNum(a));
   const items = all.slice(0, limit);
@@ -249,7 +250,7 @@ export async function sweepDue(now: Date = new Date()): Promise<Reminder[]> {
  */
 export async function markNextSession(project: string, now: Date = new Date()): Promise<Reminder[]> {
   return mutate((d) => {
-    const hit = d.items.filter((r) => r.due === NEXT_SESSION && (r.status === "open" || r.status === "snoozed") && (r.scope === "global" || r.project === project));
+    const hit = d.items.filter((r) => r.due === NEXT_SESSION && (r.status === "open" || r.status === "snoozed") && (r.scope === "global" || (r.project !== undefined && sameFolder(r.project, project))));
     for (const r of hit) {
       const before = { ...r };
       r.due = now.toISOString();

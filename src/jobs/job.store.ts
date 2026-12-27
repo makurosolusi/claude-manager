@@ -6,6 +6,7 @@ import { appendEvent, type EventKind } from "../events/events.log.ts";
 import { projectRootOf } from "../host/pins.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { readJson, writeJson } from "../storage/json.file.ts";
+import { sameFolder } from "../storage/path.same.ts";
 import { keepAnswer } from "./job.answer.ts";
 import { ASK_CATCH_UP_MS, DAY_MS, MAX_EXPIRY_DAYS, MAX_JOBS_PER_MANAGER, RESULT_MAX } from "./job.limits.ts";
 import { appendRun, getRun, jobsDir } from "./job.ledger.ts";
@@ -128,7 +129,7 @@ export async function listJobs(f: JobFilter = {}): Promise<JobPage> {
   const project = f.project ? projectRootOf(f.project.trim()) : undefined;
   const all = (await load()).items
     .filter((j) => (f.status ? j.status === f.status : j.status !== "deleted"))
-    .filter((j) => !project || j.project === project)
+    .filter((j) => !project || sameFolder(j.project, project))
     .filter((j) => f.before === undefined || idNum(j) < f.before)
     .sort((a, b) => idNum(b) - idNum(a));
   const items = all.slice(0, limit);

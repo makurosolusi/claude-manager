@@ -3,6 +3,7 @@ import { projectRootOf } from "../host/pins.ts";
 import { pendingFor } from "../events/events.deliver.ts";
 import { markNextSession, remindersFile, sweepDue } from "../reminders/reminder.store.ts";
 import { NEXT_SESSION, type Reminder } from "../reminders/reminder.types.ts";
+import { sameFolder } from "../storage/path.same.ts";
 
 // The reminder list as a SessionStart block, and the pending-events text. A project is its git root (the brain's
 // resolver, projectRootOf), so a manager in a subdirectory sees repo-level reminders and events,, read sync (no sqlite) so hooks and the host's first turn can use it.
@@ -36,7 +37,7 @@ export function anyDue(now = Date.now()): boolean {
 /** Open or snoozed reminders for `cwd` (its own plus global), oldest id first. A missing file is none. */
 function openReminders(cwd: string): Reminder[] {
   return readItems()
-    .filter((r) => (r.status === "open" || r.status === "snoozed") && (r.scope === "global" || r.project === cwd))
+    .filter((r) => (r.status === "open" || r.status === "snoozed") && (r.scope === "global" || (r.project !== undefined && sameFolder(r.project, cwd))))
     .sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
 }
 

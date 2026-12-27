@@ -23,7 +23,7 @@ import { OUT_FILE_CAP_BYTES } from "./chat.stdio.ts";
 import { sleepSpawnSettings } from "./host.sleep.ts";
 import { adoptTranscript, applyEvent, bypassFallback, childLaunch, exitRecord, writeMcpConfig, type LaunchMode } from "./manager.spawn.ts";
 import type { LiveChild as Live, ModLaunch, RegistryDeps } from "./manager.types.ts";
-import { reconcilePins } from "./pins.ts";
+import { foldKeys, reconcilePins } from "./pins.ts";
 import { noteSlash } from "./manager.effort.ts";
 import { nameSession } from "./session.name.ts";
 import { dropRead, noteWaiting } from "./manager.takeback.ts";
@@ -99,6 +99,8 @@ export abstract class RegistryCore extends RegistryBase {
         this.lastWorkers.set(m.id, w);
       });
     }
+    const folded = foldKeys(this.state); // one folder opened in two spellings is one project
+    if (folded) this.log(`one folder, one project: ${folded} manager record(s) moved to its key`);
     reconcilePins(this.state);
     this.syncOwned();
     this.persist();

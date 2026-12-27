@@ -20,7 +20,7 @@ import { MANAGERS_BUSY } from "../managers/manager.live.ts";
 import type { ChildExitHook, ManagerStatusView } from "./manager.types.ts";
 import { RegistryLend } from "./manager.lend.ts";
 import { senderLogLine } from "../control/peer.identity.ts";
-import { pinnedFor, projectKeyOf, setPin } from "./pins.ts";
+import { keyFor, pinnedFor, setPin } from "./pins.ts";
 import { publicEvent } from "./chat.events.ts";
 import { forkTitle, mergeTitle, renameTitle, TITLE_RANK } from "../server/chat.title.ts";
 
@@ -47,13 +47,14 @@ export class ManagerRegistry extends RegistryLend {
   /** Starts a manager, or continues the project's pinned one unless `separate`. `ownerTry`: the owner's own start, which may try an exhausted connection (`ownerTries`). */
   async start(o: { cwd: string; agent?: string; prompt?: string; separate?: boolean; model?: string; effort?: string; unattended?: boolean; workspace?: boolean; ownerTry?: boolean }): Promise<ManagerRecord> {
     if (o.model) chatArgv({ id: crypto.randomUUID(), mode: "new", model: o.model }); // 400 on a bad model before anything is created
-    const pinned = pinnedFor(this.state, projectKeyOf(o.cwd));
+    const projectKey = keyFor(this.state, o.cwd);
+    const pinned = pinnedFor(this.state, projectKey);
     if (pinned && !o.separate && !o.unattended) {
       await checkCwd(o.cwd); // `launch` checks it otherwise, once it holds a cap slot
       if (o.prompt) await this.send(pinned.id, o.prompt, crypto.randomUUID(), "owner", [], "owner", { ownerTry: o.ownerTry });
       return { ...pinned };
     }
-    return { ...(await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, ...(o.model ? { model: o.model } : {}), ...(o.effort ? { effort: o.effort } : {}), ...(o.unattended ? { unattended: true } : {}), ...(o.workspace ? { workspace: true } : {}) }, "new", o.prompt, o.ownerTry === true && !o.unattended)) };
+    return { ...(await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, projectKey, agent: o.agent ?? DEFAULT_AGENT, ...(o.model ? { model: o.model } : {}), ...(o.effort ? { effort: o.effort } : {}), ...(o.unattended ? { unattended: true } : {}), ...(o.workspace ? { workspace: true } : {}) }, "new", o.prompt, o.ownerTry === true && !o.unattended)) };
   }
 
   /**
@@ -63,14 +64,14 @@ export class ManagerRegistry extends RegistryLend {
    */
   async adopt(o: { sessionId: string; cwd: string; mode: "resume" | "fork"; agent?: string; workspace?: boolean }): Promise<ManagerRecord> {
     if (o.mode === "fork") {
-      const fork = await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, forkedFrom: o.sessionId, ...forkTitle(this.state.managers, o.sessionId), ...(o.workspace ? { workspace: true } : {}) }, { fork: o.sessionId });
+      const fork = await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, projectKey: keyFor(this.state, o.cwd), agent: o.agent ?? DEFAULT_AGENT, forkedFrom: o.sessionId, ...forkTitle(this.state.managers, o.sessionId), ...(o.workspace ? { workspace: true } : {}) }, { fork: o.sessionId });
       // The copied conversation holds the message too, so the copy keeps the source's no-order sign.
       const source = this.state.managers.find((m) => m !== fork && (m.sessionId ?? m.id) === o.sessionId);
       if (source) this.guard(fork.id, "copying the message sign", () => { if (noOrderStands(source.id)) markNoOrder(fork.id); });
       return { ...fork };
     }
     if (this.state.managers.some((m) => m.id === o.sessionId)) throw new CliError(`session ${o.sessionId} is already a host manager`, 1, "conflict");
-    const rec = await this.launch({ id: o.sessionId, cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, ...(o.workspace ? { workspace: true } : {}) }, "resume");
+    const rec = await this.launch({ id: o.sessionId, cwd: o.cwd, projectKey: keyFor(this.state, o.cwd), agent: o.agent ?? DEFAULT_AGENT, ...(o.workspace ? { workspace: true } : {}) }, "resume");
     const child = this.live.get(rec.id)?.child;
     // ponytail: fixed probe window; a refusal after it still ends as exit reason bg-session, which offers Fork.
     if (child) await Promise.race([child.exited, Bun.sleep(this.d.continueProbeMs ?? CONTINUE_PROBE_MS)]);

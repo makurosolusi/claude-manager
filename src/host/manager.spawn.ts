@@ -202,9 +202,9 @@ const MAX_BUDGET_DIGITS = 4;
  */
 export const TODO_TOOLS_DEFAULT: Record<string, string> = { CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" };
 
-/** A fresh `starting` record (unpinned, no child yet). */
-export function newRecord(o: Pick<ManagerRecord, "id" | "cwd" | "agent"> & { forkedFrom?: string; model?: string; effort?: string; unattended?: boolean; workspace?: true }, now: Date): ManagerRecord {
-  const key = projectKeyOf(o.cwd);
+/** A fresh `starting` record (unpinned, no child yet). A caller that has the state passes `projectKey: keyFor(state, cwd)`. */
+export function newRecord(o: Pick<ManagerRecord, "id" | "cwd" | "agent"> & { projectKey?: string; forkedFrom?: string; model?: string; effort?: string; unattended?: boolean; workspace?: true }, now: Date): ManagerRecord {
+  const key = o.projectKey ?? projectKeyOf(o.cwd);
   return {
     ...o, projectKey: key, brainKey: key, mode: "chat", pinned: false, transcriptPath: null, createdAt: now.toISOString(),
     lastEventAt: null, pid: null, exit: null, restarts: [], status: "starting",

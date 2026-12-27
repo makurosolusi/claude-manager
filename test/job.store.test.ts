@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { eventsPath } from "../src/events/events.log.ts";
 import { appendRun, getRun, ledgerPath, listRuns, runningRuns } from "../src/jobs/job.ledger.ts";
 import { DEFAULT_CAPS, MAX_JOBS_PER_MANAGER } from "../src/jobs/job.limits.ts";
@@ -9,7 +10,7 @@ import {
 import type { JobInput } from "../src/jobs/job.validate.ts";
 import { useTempHome } from "./test.home.ts";
 
-useTempHome();
+const home = useTempHome();
 const T0 = new Date("2026-12-02T10:00:00.000Z");
 const at = (min: number) => new Date(T0.getTime() + min * 60_000);
 const sched: JobInput = { type: "schedule", agent: "researcher", project: "/work/a", brief: "summarise issues", schedule: { every: 60, tz: "UTC" } };
@@ -89,6 +90,17 @@ describe("list, pause, extend, delete, expire", () => {
     expect((await listJobs({ limit: 5, before: page.next })).items.map((j) => j.id)).toEqual(["j1"]);
     expect((await listJobs({ status: "deleted" })).items.map((j) => j.id)).toEqual(["j2"]);
     await expect(getJob("j2")).rejects.toThrow(/not found/);
+  });
+
+  const foldsCase = statSync(import.meta.path.toUpperCase(), { throwIfNoEntry: false }) !== undefined;
+
+  test.skipIf(!foldsCase)("a job is listed for both spellings of its folder, not for another folder", async () => {
+    const first = join(home.home, "Projects", "app");
+    const other = join(home.home, "other");
+    for (const dir of [first, other]) mkdirSync(dir, { recursive: true });
+    const j = await createJob({ ...sched, project: first }, "owner", T0);
+    expect((await listJobs({ project: join(home.home, "projects", "app") })).items.map((x) => x.id)).toEqual([j.id]);
+    expect((await listJobs({ project: other })).items).toEqual([]);
   });
 
   test("a manager deletes only its own job", async () => {

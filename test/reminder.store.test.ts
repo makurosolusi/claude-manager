@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, readFileSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { remindersBlock } from "../src/commands/hook.reminders.ts";
 import { appendEvent, eventsPath } from "../src/events/events.log.ts";
 import {
   addReminder, canChange, doneReminder, editReminder, listReminders, markNextSession, removeReminder, reminderHistory, snoozeReminder, sweepDue,
@@ -9,7 +10,7 @@ import { projectRootOf } from "../src/host/pins.ts";
 import { NEXT_SESSION } from "../src/reminders/reminder.types.ts";
 import { useTempHome } from "./test.home.ts";
 
-useTempHome();
+const home = useTempHome();
 const T0 = new Date("2026-12-02T10:00:00.000Z");
 const at = (min: number) => new Date(T0.getTime() + min * 60_000);
 const add = (text: string, over: Record<string, unknown> = {}, by = "owner") =>
@@ -185,6 +186,23 @@ describe("markNextSession", () => {
     const s = await add("edited", { due: "next-session" });
     await markNextSession(resolve("/work/a"), at(7));
     expect((await editReminder(s.id, { due: at(60).toISOString() }, "owner", at(8))).fromNextSession).toBeUndefined();
+  });
+});
+
+describe("one folder in two spellings", () => {
+  const foldsCase = statSync(import.meta.path.toUpperCase(), { throwIfNoEntry: false }) !== undefined;
+
+  test.skipIf(!foldsCase)("its reminder is listed, shown and fired for both; another folder gets none", async () => {
+    const first = join(home.home, "Projects", "app");
+    const other = join(home.home, "other");
+    for (const dir of [first, other]) mkdirSync(dir, { recursive: true });
+    const second = join(home.home, "projects", "app");
+    const r = await addReminder({ text: "either spelling", due: NEXT_SESSION, scope: "project", project: first }, "owner", T0);
+    expect((await listReminders({ project: second })).items.map((x) => x.id)).toEqual([r.id]);
+    expect(remindersBlock(second)).toContain("either spelling");
+    expect((await listReminders({ project: other })).items).toEqual([]);
+    expect(remindersBlock(other)).toBe("");
+    expect((await markNextSession(second, T0)).map((x) => x.id)).toEqual([r.id]);
   });
 });
 
