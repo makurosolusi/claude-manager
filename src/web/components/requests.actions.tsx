@@ -3,7 +3,7 @@ import { useState, type MouseEvent } from "react";
 import type { RequestRow } from "../../tasks/requests.types.ts";
 import { isOpen } from "../../tasks/tasks.types.ts";
 import { AskButton, CardActions, TAP, TAP_ROW, type CardMenuItem } from "@/components/card.actions.tsx";
-import { AgainIcon } from "@/components/matter.again.tsx";
+import { AgainAction } from "@/components/matter.again.tsx";
 import { inputClass } from "@/components/requests.input.ts";
 import { SendBackForm } from "@/components/tasks.sendback.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
@@ -176,10 +176,11 @@ export function RequestActions({ name, now, start, onReopen, onAgain, fold, ...r
         </>
       )}
       ask={(onAsk || onAgain) && (
-        <>
+        // Two buttons with words do not fit a 320 px row side by side everywhere: they wrap, never cut.
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5 max-sm:gap-5 pointer-coarse:gap-5">
           {onAsk && <AskButton label={t.askAbout(name)} title={t.ask} onClick={point} />}
-          {onAgain && <AgainIcon name={name} className={cn(TAP, "text-muted-foreground")} onClick={(e) => once(e, onAgain)} />}
-        </>
+          {onAgain && <AgainAction name={name} className={cn(TAP, "text-muted-foreground")} onClick={(e) => once(e, onAgain)} />}
+        </span>
       )}
       more={more}
       moreLabel={t.moreFor(name)}

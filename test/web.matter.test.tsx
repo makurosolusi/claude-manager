@@ -129,10 +129,20 @@ describe("the press", () => {
     expect(strip()).toContain('aria-label="Discussing again Both are built and tested."');
   });
 
+  test("a talk has one name in the strip and on the sent line: its first words, whole, cut by CSS", async () => {
+    const first = `${"a long first question about the build ".repeat(3)}END`;
+    const talk: Matter = { task: null, name: null, state: null, left: 0, pieces: [{ ...matter.pieces[2]! }, { ...matter.pieces[0]!, text: first }, matter.pieces[3]!] };
+    await ready(talk);
+    expect(strip()).toContain(`aria-label="Discussing again ${first}"`);
+    const sent = await send("make it smaller");
+    const line = renderToStaticMarkup(<SentMatter reply={splitReply(sent).reply!} />);
+    expect(line).toContain(`truncate">Discussing again: ${first}</span>`);
+  });
+
   test("a piece has its buttons beside who said it, and the list leaves room for the box on a phone", () => {
     const long = { ...matter.pieces[0]!, text: "word ".repeat(60) };
     globalThis.location = { hash: "#/workspace?chat=c1" } as Location;
-    const html = renderToStaticMarkup(<MatterList pieces={[long]} left={0} onToggle={() => {}} />);
+    const html = renderToStaticMarkup(<MatterList pieces={[long, matter.pieces[1]!]} left={0} onToggle={() => {}} />);
     const head = html.slice(html.indexOf("data-head"), html.indexOf("line-clamp-3"));
     expect(head).toContain(">You</span>");
     expect(head).toContain('aria-label="Go to that message:');
@@ -142,6 +152,16 @@ describe("the press", () => {
     expect(html).toContain("max-h-[40vh]");
     expect(html).toContain("max-sm:max-h-[26dvh]");
     expect(renderToStaticMarkup(<MatterList pieces={[matter.pieces[1]!]} left={0} />)).not.toContain("Show more");
+  });
+
+  test("a piece shows its pictures under its words, each openable and numbered", () => {
+    const images = ["a", "b"].map((c, idx) => ({ key: c.repeat(64), mime: "image/png", idx }));
+    const html = renderToStaticMarkup(<MatterList pieces={[{ ...matter.pieces[0]!, images }, { ...matter.pieces[2]!, images: [images[0]!] }]} left={0} />);
+    expect(html.indexOf(`/${"a".repeat(64)}`)).toBeGreaterThan(html.indexOf("Keep the words I typed."));
+    expect(html).toContain('aria-label="Open Image 2"');
+    expect(html).toContain('aria-label="2 images"');
+    expect(html).toContain('aria-label="1 image"');
+    expect(html).not.toContain("No words");
   });
 
   test("the strip unfolds the list, and a piece can be taken out and put back", async () => {
@@ -155,10 +175,28 @@ describe("the press", () => {
       expect(html()).toContain("(shortened)");
       expect(html()).toContain("1 older message left out");
       expect(html()).toContain("max-h-[40vh]");
+      // On a phone it lies above the strip, so the box under it stays where it was.
+      for (const c of ["relative mb-1.5", "max-sm:absolute", "max-sm:bottom-full", "max-sm:max-h-[45dvh]", "max-sm:bg-background", "max-sm:shadow-lg"]) expect(html()).toContain(c);
       flushSync(() => press(box, "Take out: Also on My requests."));
       expect(html()).toContain("your order, 1 follow-up, last answer");
       flushSync(() => press(box, "Put back: Also on My requests."));
       expect(html()).toContain("your order, 2 follow-ups, last answer");
+    });
+  });
+});
+
+describe("Escape", () => {
+  test("from the picture viewer leaves the strip; on the strip itself it drops it", async () => {
+    await ready();
+    await drawn(<ReplyStrip chat="c1" name="rabbit" />, (box) => {
+      const group = box.firstChild as unknown as Record<string, unknown>;
+      const props = group[Object.keys(group).find((k) => k.startsWith("__reactProps$"))!] as { onKeyDown: (e: object) => void };
+      // A portal's node is not inside the strip on the page, though its key reaches the strip's handler.
+      const escape = (inside: boolean) => flushSync(() => props.onKeyDown({ key: "Escape", target: {}, currentTarget: { contains: () => inside }, preventDefault() {}, stopPropagation() {} }));
+      escape(false);
+      expect(getReply("c1")).not.toBeNull();
+      escape(true);
+      expect(getReply("c1")).toBeNull();
     });
   });
 });
@@ -175,14 +213,15 @@ describe("what is sent", () => {
     expect(getReply("c1")).toBeNull();
   });
 
-  test("the last piece cannot be taken out, and the button says why", async () => {
+  test("the last piece cannot be taken out: it has no button and no rule text", async () => {
     await ready();
     for (const id of ["u1", "u2", "u3", "m1"]) toggle("c1", id);
     const kept = getReply("c1")!.matter as { out: string[] };
     expect(kept.out).toEqual(["u1", "u2", "u3"]);
     const html = renderToStaticMarkup(<MatterList pieces={matter.pieces} left={0} out={kept.out} onToggle={() => {}} />);
-    expect(html).toContain('disabled="" title="The last message stays: at least one goes along." aria-label="Take out: Both are built and tested."');
-    expect(html).toContain(">The last message stays: at least one goes along.</p>");
+    expect(html).not.toContain("Take out");
+    expect(html).not.toContain("last message stays");
+    expect(html.match(/>Put back</g)).toHaveLength(3);
   });
 
   test("a send that fails brings the same strip back, with the same pieces out", async () => {
@@ -346,12 +385,12 @@ describe("the sent bubble", () => {
     const message = await sent();
     const html = renderToStaticMarkup(<SentText text={message}>{(t) => <b>{t}</b>}</SentText>);
     expect(html).toContain("<b>make it smaller</b>");
-    expect(html).toContain("Discussing again Please add a button");
+    expect(html).toContain("Discussing again: Please add a button");
     expect(html).toContain("· 4 messages");
-    expect(html).not.toContain("Keep the words I typed.");
+    expect(html).not.toContain("Also on My requests."); // closed: only the name, from the first piece
     const topic = { id: 7, name: "Discuss again", hue: 0 as const, steps: [], runs: [] };
     await drawn(<SentMatter reply={splitReply(message).reply!} topic={topic} />, async (box) => {
-      press(box, "Discussing again Discuss again· 4 messages");
+      press(box, "Discussing again: Discuss again· 4 messages");
       await Bun.sleep(30);
       expect(markupOf(box)).toContain("Also on My requests.");
       expect(markupOf(box)).not.toContain("Take out");
@@ -377,6 +416,15 @@ describe("on My requests", () => {
     globalThis.fetch = (async () => Response.json({ write: false })) as unknown as typeof fetch;
     await loadSession();
     expect(strip()).toBe("");
+  });
+
+  test("the button says its words beside Ask, in both languages, and the two wrap on a narrow row", () => {
+    globalThis.location = { hash: "#/" } as Location;
+    const html = view(false);
+    expect(html).toMatch(/aria-label="Discuss again: Add login"[^>]*><svg.*?<\/svg>Discuss again<\/button><\/span>/);
+    expect(html).toContain('<span class="flex min-w-0 flex-wrap items-center gap-1.5 max-sm:gap-5 pointer-coarse:gap-5">');
+    setCurrentLang("id");
+    expect(view(false)).toContain("</svg>Bahas ulang</button>");
   });
 
   test("the press opens the chat with the request in the strip", async () => {

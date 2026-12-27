@@ -2,8 +2,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { eventImageOf, sha256Of } from "../attachments/attachments.blocks.ts";
 import { linkMovedChats } from "../attachments/attachments.migrate.ts";
-import { attachmentsDb, blobPath, linkedUuids, linkRows, putBlob, recordAhead, recordRows, refOfRow, rowsFor, type AttachmentRow } from "../attachments/attachments.store.ts";
+import { attachmentsDb, blobPath, carriedOf, linkedUuids, linkRows, markCarried, putBlob, recordAhead, recordRows, refOfRow, rowsFor, type AttachmentRow } from "../attachments/attachments.store.ts";
 import type { AttachmentRef } from "../attachments/attachments.types.ts";
+import type { PictureTag } from "../attachments/picture.marks.ts";
+import { piecesOf } from "../tasks/matter.line.ts";
+import { splitReply } from "../tasks/reply.line.ts";
 import { MAX_TOOL_IMAGE_BYTES } from "../workspace.limits.ts";
 import { imageBlocks, uploadsDir, type ImageBlock } from "./chat.attachments.ts";
 import type { MapState, UiEvent } from "./chat.events.ts";
@@ -56,17 +59,66 @@ export function keepEventImages(managerId: string, sessionId: string, e: UiEvent
  */
 export function resendImages(fromUuids: readonly string[], o: { uuid: string; managerId: string; sessionId: string; again?: { earlier: number } }, log: (m: string) => void, now = Date.now()): ImageBlock[] | undefined {
   const found = rowsFor(fromUuids);
-  const tagged = fromUuids.filter((u) => found.has(u)).flatMap((u, m) => found.get(u)!.map((r, i) => ({ r, tag: {
-    ...(r.name ? { name: r.name } : {}), ...(o.again && i >= o.again.earlier ? { n: i - o.again.earlier + 1 } : { n: i + 1, earlier: m + 1 }),
-  } })));
-  const kept = tagged.filter(({ r }) => {
+  const tagged = fromUuids.filter((u) => found.has(u)).flatMap((u, m) => {
+    const rows = found.get(u)!;
+    const marks = o.again ? carriedOf(u) : undefined;
+    const skip = Math.max(o.again?.earlier ?? 0, rows.filter((r) => marks?.has(r.sha)).length);
+    return rows.map((r, i): Tagged => {
+      const mark = marks?.get(r.sha);
+      const at = mark ? { n: mark.n, earlier: mark.earlier } : o.again && i >= skip ? { n: i - skip + 1 } : { n: i + 1, earlier: m + 1 };
+      return { r, tag: { ...(r.name ? { name: r.name } : {}), ...at } };
+    });
+  });
+  return carry(tagged, o, log, now);
+}
+
+/**
+ * The pictures of the messages he quotes in a "Discussing again" block (`text` opens with it), to go ahead of this
+ * message's own: each message's own pictures only, oldest message first, a picture once, at most `max`.
+ */
+export function quotedImages(text: string, o: { uuid: string; managerId: string; sessionId: string }, max: number, log: (m: string) => void, now = Date.now()): ImageBlock[] | undefined {
+  const reply = splitReply(text).reply;
+  if (!reply?.matter) return undefined;
+  const ids = piecesOf(reply.quote).filter((p) => p.mine).map((p) => p.id);
+  const found = rowsFor(ids);
+  // One he attached again goes once, as his new one.
+  const seen = new Set((rowsFor([o.uuid]).get(o.uuid) ?? []).map((r) => r.sha));
+  let messages = 0;
+  const tagged = ids.flatMap((u) => {
+    const carried = carriedOf(u);
+    const own = (found.get(u) ?? []).filter((r) => r.kind === "user" && !carried.has(r.sha));
+    const fresh = own.map((r, i) => ({ r, n: i + 1 })).filter(({ r }) => !seen.has(r.sha) && !!seen.add(r.sha));
+    if (!fresh.length) return [];
+    const earlier = ++messages;
+    return fresh.map(({ r, n }): Tagged => ({ r, tag: { ...(r.name ? { name: r.name } : {}), n, earlier } }));
+  });
+  return carry(tagged, o, log, now, max);
+}
+
+type Tagged = { r: AttachmentRow; tag: PictureTag };
+
+/** `tagged` as blocks under `o.uuid`, recorded ahead of its own; a blob that is gone and what is over `max` are logged and left out. */
+function carry(tagged: readonly Tagged[], o: { uuid: string; managerId: string; sessionId: string }, log: (m: string) => void, now: number, max = Infinity): ImageBlock[] | undefined {
+  const there = tagged.filter(({ r }) => {
     if (existsSync(blobPath(r.sha))) return true;
     log(`manager ${o.managerId}: image ${r.idx + 1} of message ${r.uuid} is gone from the store; resent without it`);
     return false;
   });
+  const kept = there.slice(0, max);
+  if (kept.length < there.length) log(`manager ${o.managerId}: message ${o.uuid} takes ${kept.length} of ${there.length} earlier pictures, ${there.length - kept.length} left out (limit reached)`);
   if (!kept.length) return undefined;
-  recordAhead(o.uuid, kept.map(({ r }) => ({ ...r, uuid: o.uuid, manager_id: o.managerId, session_id: o.sessionId, at: now })));
+  // A turn that only goes out again (a waiting message) has these rows already.
+  if (!kept.every(({ r }) => r.uuid === o.uuid)) {
+    recordAhead(o.uuid, kept.map(({ r }) => ({ ...r, uuid: o.uuid, manager_id: o.managerId, session_id: o.sessionId, at: now })));
+    markCarried(o.uuid, kept.flatMap(({ r, tag }) => (tag.earlier ? [{ sha: r.sha, n: tag.n!, earlier: tag.earlier }] : [])));
+  }
   return kept.map(({ r, tag }) => ({ type: "image", source: { type: "base64", media_type: r.mime, data: readFileSync(blobPath(r.sha)).toString("base64") }, tag }));
+}
+
+/** The stored pictures of message `uuid` as the chat shows them, the carried ones marked. */
+export function sentRefs(uuid: string): AttachmentRef[] {
+  const carried = carriedOf(uuid);
+  return (rowsFor([uuid]).get(uuid) ?? []).map((r) => ({ ...refOfRow(r), ...(carried.has(r.sha) ? { earlier: true } : {}) }));
 }
 
 /** A chat moved to a new session (/clear, a resume under another id): the new one shows the old one's messages too, so it links them. */

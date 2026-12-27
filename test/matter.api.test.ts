@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { requestHandlers } from "../src/board/requests.host.ts";
+import { uploadsDir } from "../src/host/chat.attachments.ts";
+import { storeSent } from "../src/host/chat.images.ts";
 import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
 import { MATTER_BYTES_MAX, matter } from "../src/server/matter.api.ts";
 import { matterBlock, type Matter } from "../src/tasks/matter.line.ts";
@@ -192,6 +194,34 @@ describe("the matter of a request", () => {
       expect(status).toBe(404);
       expect(JSON.stringify(body)).not.toContain("SECRETWORD");
     }
+  });
+});
+
+describe("the pictures of the matter", () => {
+  const PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="; // test-only 1x1 PNG
+  const picture = { type: "image", source: { type: "base64", media_type: "image/png", data: PNG_B64 } };
+  const shown = (uuid: string, ...blocks: object[]) => ({ type: "user", uuid, timestamp: at(), message: { role: "user", content: blocks } });
+  const counts = (m: Matter) => m.pieces.map((p) => [p.text, p.images?.length ?? 0]);
+
+  test("are the message's own: not those sent along from an earlier one, and one without words stays listed", async () => {
+    chat(NOW_SESSION, [
+      shown(uid(1), { type: "text", text: "Image 1 from earlier message 1:" }, picture, { type: "text", text: "Image 1:" }, picture, { type: "text", text: "[Gambar 1] the button is covered" }),
+      answer(uid(10), "Looking."),
+      shown(uid(2), picture),
+      answer(uid(11), "Seen."),
+    ]);
+    expect(counts((await get(`?message=${uid(1)}`)).body)).toEqual([["[Gambar 1] the button is covered", 1], ["Looking.", 0]]);
+    expect(counts((await get(`?message=msg_${uid(11)}`)).body)).toEqual([["", 1], ["Seen.", 0]]);
+  });
+
+  test("come from the request's stored message when the chat no longer holds it", async () => {
+    const staged = "00000000-0000-4000-8000-000000000077"; // test-only upload id
+    mkdirSync(uploadsDir(), { recursive: true });
+    writeFileSync(join(uploadsDir(), staged), Buffer.from(PNG_B64, "base64"));
+    await storeSent([staged], { uuid: uid(1), managerId: MID, sessionId: NOW_SESSION, by: "loopback" });
+    const task = await order(uid(1), "[Gambar 1] the button is covered", "Uncover the button");
+    chat(NOW_SESSION, []);
+    expect(counts((await get(`?task=${task}`)).body)).toEqual([["[Gambar 1] the button is covered", 1]]);
   });
 });
 

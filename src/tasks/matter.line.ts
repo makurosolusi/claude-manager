@@ -2,6 +2,7 @@
 // pieces and reads them back; reply.line.ts recognises the block, so its readers never take the quote for something he said.
 // Pure: the host and the page both use it.
 
+import type { AttachmentRef } from "../attachments/attachments.types.ts";
 import { ID_ONLY, MATTER_LEADING, PIECE, safeLines, when } from "./reply.line.ts";
 import type { RequestState } from "./requests.types.ts";
 
@@ -14,6 +15,8 @@ export interface Piece {
   text: string;
   /** True when the text is shortened. */
   cut?: true;
+  /** The message's own pictures, for the list; the block does not write them. */
+  images?: AttachmentRef[];
 }
 
 export interface Matter {

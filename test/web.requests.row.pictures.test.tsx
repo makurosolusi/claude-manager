@@ -130,9 +130,9 @@ describe("a timeline bar's state", () => {
 describe("the row's buttons", () => {
   const names = (out: string) => [...out.matchAll(/<button[^>]*aria-label="([^"]+)"/g)].map((m) => m[1]!);
 
-  test("stand on one line: the answer, Ask, then the rest; the second answer only where there is room", () => {
+  test("stand on one line: the answer, Ask, Discuss again, then the rest; the second answer only where there is room", () => {
     const out = html(row());
-    expect(names(out).slice(0, 4)).toEqual(["Done: Add login", "Not right yet: Add login", "Ask about Add login", "More actions: Add login"]);
+    expect(names(out).slice(0, 5)).toEqual(["Done: Add login", "Not right yet: Add login", "Ask about Add login", "Discuss again: Add login", "More actions: Add login"]);
     expect(out).toContain("[&amp;&gt;div]:flex-nowrap");
     expect(out.match(/<button[^>]*aria-label="Not right yet: Add login"[^>]*>|<button[^>]*class="[^"]*"[^>]*aria-label="Not right yet: Add login"/)![0]).toContain("@[24rem]:inline-flex");
   });

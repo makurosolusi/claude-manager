@@ -2,7 +2,8 @@ import type { PermissionMode } from "../policy/policy.types.ts";
 import { markNoOrder, noOrderStands } from "../policy/message.lock.ts";
 import { CliError } from "../cli.error.ts";
 import { dropRows } from "../attachments/attachments.store.ts";
-import { storeSent } from "./chat.images.ts";
+import { IMAGES_MAX } from "./chat.attachments.ts";
+import { quotedImages, storeSent } from "./chat.images.ts";
 import { chatArgv } from "./chat.argv.ts";
 import { dropBrokeOff } from "./connection.goon.ts";
 import { MANAGER_NAME_MAX, type ExitReason, type ManagerRecord, type ManagerStatus } from "./host.types.ts";
@@ -113,10 +114,12 @@ export class ManagerRegistry extends RegistryLend {
     const sent = imageIds.length ? await storeSent(imageIds, { uuid, managerId: id, sessionId: rec.sessionId ?? id, by }) : null; // 400 before anything is spawned
     if (o.ownerTry) delete rec.wentOnAt; // he is here again: the line did its work
     const his = from === "owner" && o.ownerTry === true;
+    const quoted = his && rec.mode !== "terminal" ? this.quoted(rec, text, uuid, IMAGES_MAX - imageIds.length) : undefined;
+    const blocks = quoted ? [...quoted, ...(sent?.blocks ?? [])] : sent?.blocks;
     const join = () => {
       this.cancelResume(id);
       this.keepOwnerWords(id, text, from, true);
-      this.line.join(rec, { uuid, text, ...(sent ? { images: true as const } : {}) });
+      this.line.join(rec, { uuid, text, ...(blocks ? { images: true as const } : {}) });
     };
     try {
       // A chat without a place never passes those already in line; his message joins them.
@@ -124,11 +127,21 @@ export class ManagerRegistry extends RegistryLend {
         if (!his) throw this.heldByPause(id) ? new CliError(noConnectionMessage(null, true), 1, "conflict", MANAGERS_BUSY) : busyError(this.d.settings.hostMaxManagers);
         return join();
       }
-      await this.deliver(id, uuid, text, from, sent?.blocks, o.ownerTry === true, o.same === true);
+      await this.deliver(id, uuid, text, from, blocks, o.ownerTry === true, o.same === true);
     } catch (err) {
       if (his && (isBusy(err) || this.heldByPause(id))) return join();
-      if (sent) dropRows(uuid);
+      if (blocks) dropRows(uuid);
       throw err;
+    }
+  }
+
+  /** The pictures of the messages his "Discussing again" block quotes; a store failure is logged and the message goes without them. */
+  private quoted(rec: ManagerRecord, text: string, uuid: string, max: number) {
+    try {
+      return quotedImages(text, { uuid, managerId: rec.id, sessionId: rec.sessionId ?? rec.id }, max, this.log);
+    } catch (err) {
+      this.log(`manager ${rec.id}: reading the quoted pictures of message ${uuid} failed, sent without them: ${msg(err)}`);
+      return undefined;
     }
   }
 

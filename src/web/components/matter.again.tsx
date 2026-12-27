@@ -55,15 +55,18 @@ export function AgainButton({ chat, to, topic, className, focus }: { chat: strin
   );
 }
 
-/** The icon-only button on a row of My requests and in its window; `name` is the request's. */
-export function AgainIcon({ name, className, onClick }: { name: string; className: string; onClick: (e: MouseEvent) => void }) {
+/** The button on a row of My requests and in its window, styled like Ask beside it; `name` is the request's. */
+export function AgainAction({ name, className, onClick }: { name: string; className: string; onClick: (e: MouseEvent) => void }) {
   const t = SAY();
   return (
-    <Button type="button" size="icon-xs" variant="ghost" className={className} aria-label={t.againAbout(name)} title={t.again} onClick={onClick}>
-      <MessagesSquare aria-hidden />
+    <Button type="button" size="xs" variant="ghost" className={className} aria-label={t.againAbout(name)} title={t.again} onClick={onClick}>
+      <MessagesSquare aria-hidden />{t.again}
     </Button>
   );
 }
+
+/** A talk is known by the first words in it, the same in the strip and on the sent line; CSS cuts them. */
+const talkName = (pieces: readonly Piece[]): string => gist(pieces.find((p) => p.text.trim())?.text ?? "");
 
 /** "your order, 2 follow-ups, last answer" */
 function summaryOf(pieces: readonly Piece[]): string {
@@ -85,9 +88,10 @@ export function MatterStrip({ chat, pending, topics, onKeyDown, close }: { chat:
   const { task, matter } = pending;
   const ready = typeof matter === "object" ? matter : null;
   const topic = task === undefined ? undefined : topicOfStep(topics, String(task));
-  const name = ready?.name ? taskText(ready.name, undefined) : topic ? replyTaskName(topic.id, topic) : gist(pending.part ?? pending.text).slice(0, NAMED_CHARS);
+  const name = ready?.name ? taskText(ready.name, undefined) : topic ? replyTaskName(topic.id, topic) : ready?.task === null ? talkName(ready.pieces) : gist(pending.part ?? pending.text);
   return (
-    <div role="group" aria-label={`${t.strip} ${name}`} onKeyDown={onKeyDown} className="mb-1.5 flex min-w-0 flex-col gap-1">
+    // Why the check: the picture viewer is a portal on the page, yet React hands its keys up to the strip; its Esc closes only it.
+    <div role="group" aria-label={`${t.strip} ${name}`} onKeyDown={(e) => e.currentTarget.contains(e.target as Node) && onKeyDown(e)} className="relative mb-1.5 flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-center gap-1">
         <button type="button" aria-expanded={ready ? open : undefined} aria-controls={ready && open ? listId : undefined} aria-disabled={!ready} onClick={() => ready && setOpen(!open)}
           className={`flex min-w-0 flex-1 items-center gap-2 rounded-md bg-foreground/[0.04] px-2.5 py-1 text-left text-sm text-muted-foreground focus-ring max-sm:min-h-11 [@media(hover:none)]:min-h-11 ${ready ? "cursor-pointer hover:text-foreground" : "cursor-default"}`}>
@@ -104,7 +108,7 @@ export function MatterStrip({ chat, pending, topics, onKeyDown, close }: { chat:
         </button>
         {close}
       </div>
-      {ready && open && <MatterList id={listId} pieces={ready.pieces} left={ready.left} out={ready.out} onToggle={(id) => toggle(chat, id)} />}
+      {ready && open && <MatterList id={listId} pieces={ready.pieces} left={ready.left} out={ready.out} onToggle={(id) => toggle(chat, id)} floating />}
     </div>
   );
 }
@@ -115,13 +119,13 @@ export function SentMatter({ reply, topic }: { reply: Reply; topic?: Topic }) {
   const [open, setOpen] = useState(false);
   const listId = useId();
   const pieces = piecesOf(reply.quote);
-  const name = topic ? replyTaskName(topic.id, topic) : gist(pieces[0]?.text ?? "").slice(0, NAMED_CHARS);
+  const name = topic ? replyTaskName(topic.id, topic) : talkName(pieces);
   return (
     <span data-reply-to={reply.id} className="mb-1.5 flex min-w-0 flex-col gap-1 text-left">
       <button type="button" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => setOpen(!open)}
         className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md bg-foreground/[0.04] px-2.5 py-1 text-left text-xs text-muted-foreground hover:text-foreground focus-ring max-sm:min-h-11 [@media(hover:none)]:min-h-11">
         <MessagesSquare aria-hidden className="size-3.5 flex-none" />
-        <span className="min-w-0 truncate">{t.strip} {name}</span>
+        <span className="min-w-0 truncate">{t.strip}{name && `: ${name}`}</span>
         <span className="flex-none">· {t.messages(pieces.length)}</span>
         <ChevronDown aria-hidden className={`size-3.5 flex-none ${open ? "rotate-180" : ""}`} />
       </button>
