@@ -25,7 +25,7 @@ import { CENTRAL_NAME, centralAgentHint, replyPlaceholder } from "@/lib/central.
 import { chatDraftKey } from "@/lib/chat.draft.ts";
 import { createMover, flyFrom, setOrigin, shownRect, takeOrigin } from "@/lib/move.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
-import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
+import { CHAT_COLUMN, PHONE_GIVES } from "@/lib/workspace.layout.ts";
 import { useShortWindow } from "@/lib/short.window.ts";
 import { agentKeyOf, rememberAgent, rememberModel, type AgentKey } from "@/lib/workspace.model.ts";
 import { speakerName } from "@/lib/workspace.persona.ts";
@@ -38,6 +38,9 @@ const SAY = words(
   { readOnly: "This dashboard is read-only, so messages cannot be sent here.", stopped: "This chat is stopped. Resume it to continue." },
   { readOnly: "Dashboard ini hanya bisa dibaca, jadi pesan tidak bisa dikirim dari sini.", stopped: "Chat ini berhenti. Lanjutkan dulu untuk meneruskan." },
 );
+
+/** What stands over the box. On wide screens it is no box of its own; on a phone it is, unless nothing in it is in sight (no gap for it). */
+const NOTES = `contents *:shrink-0 max-sm:-mx-1 max-sm:flex max-sm:flex-col max-sm:gap-2 max-sm:px-1 max-sm:[&:not(:has(>:not(.sr-only)))]:contents ${PHONE_GIVES}`;
 
 /** Hands the height that is left through ComposerFold's two boxes to the message box. A folded box (`inert`) keeps its own height. */
 const FOLD_ROOM = "flex min-h-0 shrink-1! flex-col [&>div]:flex [&>div]:min-h-0 [&>div]:flex-col [&>div>button]:shrink-0 [&>div>div:not([inert])]:flex [&>div>div:not([inert])]:min-h-0 [&>div>div:not([inert])]:flex-col";
@@ -107,24 +110,27 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
   const nextStep = <NextStepLine chat={id} draft={draft} board={d.board.board} live={live} overview={d.overviewShown} quiet={!f.canSend || f.empty || crashed || budgetStop || waiting > 0 || host !== "up" || !!side.aside || attach.items.length > 0} hidePaths={hidePaths} onWrite={(text) => { f.ask(text); focusComposer(); }} />;
   return (
     <div className="flex min-h-0 flex-col pb-[env(safe-area-inset-bottom)]">
-      {/* On a window too low for all of it only the box's own wrapper shrinks, down to the Ideas list; the rest stays whole. */}
-      <div ref={stack} data-composer-stack="" className={`${CHAT_COLUMN} flex min-h-0 flex-col gap-2 pt-2 pb-6 *:shrink-0 max-sm:pb-2`}>
-        <HostDownBar host={host} canStart={!readOnly} onStarted={s.reload} />
-        <SignInCard gate={signInGate} />
-        {still.stand?.kind === "budget" && <BudgetStrip manager={m} smart={smart} readOnly={readOnly} busy={act.busy === "recover"} onGoOn={() => act.actions.recover("resume", true)} />}
-        <SilentLine managerId={id} workers={hosted} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onAsk={(t) => { scroll.follow(); void out.send(t, undefined, false, true); }} onWorkers={s.setWorkers} />
-        <ActiveStrips
-          {...still} chat={id} readOnly={readOnly} act={act}
-          modeNote={modeBackLine(m.modeBack, chat.messages) ?? modePick.note} wentOn={wentOnLine(m.wentOnAt)} usage={f.usage}
-          modeError={modePick.error} onDismissModeError={modePick.clearError}
-        />
-        <PinnedCards {...f.cards} planId={planMessageId(chat.messages)} cwd={m.cwd} />
-        {strip && !(f.joined && d.cardShown) && <ActivityStrip {...strip} team={{ ...strip.team, ...(d.runningShown ? { compact: "alert", workers: hosted ? hosted.filter((w) => !w.stalled) : strip.team.workers } : { compact: "slim" }) }} />}
-        {readOnly && <ApprovalReadOnlyHint />}
-        <SubtitleBar box={scroll.ref} managerId={id} />
-        {!beside && nextStep}
-        <PastWork draft={draft} project={root?.id} />
-        {side.aside && <SideQuestion aside={side.aside} onClose={() => { side.close(); focusComposer(); }} onRetry={() => side.ask(side.aside!.question)} />}
+      {/* On a window too low for all of it only the box's own wrapper shrinks, down to the Ideas list; the rest stays whole (on a phone the notes over it go first). */}
+      <div data-composer-stack="" className={`${CHAT_COLUMN} flex min-h-0 flex-col gap-2 pt-2 pb-6 *:shrink-0 max-sm:pb-2`}>
+        <div ref={stack} data-composer-notes="" className={NOTES}>
+          <HostDownBar host={host} canStart={!readOnly} onStarted={s.reload} />
+          <SignInCard gate={signInGate} />
+          {still.stand?.kind === "budget" && <BudgetStrip manager={m} smart={smart} readOnly={readOnly} busy={act.busy === "recover"} onGoOn={() => act.actions.recover("resume", true)} />}
+          <SilentLine managerId={id} workers={hosted} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onAsk={(t) => { scroll.follow(); void out.send(t, undefined, false, true); }} onWorkers={s.setWorkers} />
+          <ActiveStrips
+            {...still} chat={id} readOnly={readOnly} act={act}
+            modeNote={modeBackLine(m.modeBack, chat.messages) ?? modePick.note} wentOn={wentOnLine(m.wentOnAt)} usage={f.usage}
+            modeError={modePick.error} onDismissModeError={modePick.clearError}
+          />
+          <PinnedCards {...f.cards} planId={planMessageId(chat.messages)} cwd={m.cwd} />
+          {strip && !(f.joined && d.cardShown) && <ActivityStrip {...strip} team={{ ...strip.team, ...(d.runningShown ? { compact: "alert", workers: hosted ? hosted.filter((w) => !w.stalled) : strip.team.workers } : { compact: "slim" }) }} />}
+          {readOnly && <ApprovalReadOnlyHint />}
+          <SubtitleBar box={scroll.ref} managerId={id} />
+          {!beside && nextStep}
+          <PastWork draft={draft} project={root?.id} />
+          {side.aside && <SideQuestion aside={side.aside} onClose={() => { side.close(); focusComposer(); }} onRetry={() => side.ask(side.aside!.question)} />}
+        </div>
+        {/* Outside the scrolling notes: the list it opens would be cut off there. */}
         {d.fold.folded && reply}
         <div className={FOLD_ROOM}><ComposerFold fold={d.fold}><WorkspaceComposer
           above={!d.fold.folded && reply}

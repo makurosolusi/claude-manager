@@ -139,6 +139,14 @@ describe("the press", () => {
     expect(line).toContain(`truncate">Discussing again: ${first}</span>`);
   });
 
+  test("a request the page knows has one name before and after sending: its topic's", async () => {
+    const topics = [{ id: 7, name: "Short label", hue: 0 as const, steps: [], runs: [] }];
+    await ready();
+    expect(renderToStaticMarkup(<ReplyStrip chat="c1" name="rabbit" topics={topics} />)).toContain('aria-label="Discussing again Short label"');
+    const sent = await send("make it smaller");
+    expect(renderToStaticMarkup(<SentMatter reply={splitReply(sent).reply!} topic={topics[0]} />)).toContain('truncate">Discussing again: Short label</span>');
+  });
+
   test("a piece has its buttons beside who said it, and the list leaves room for the box on a phone", () => {
     const long = { ...matter.pieces[0]!, text: "word ".repeat(60) };
     globalThis.location = { hash: "#/workspace?chat=c1" } as Location;

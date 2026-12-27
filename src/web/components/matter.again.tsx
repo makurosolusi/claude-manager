@@ -8,10 +8,10 @@ import { Button } from "@/components/ui/button.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { startMatter, toggle } from "@/lib/chat.matter.ts";
 import { gist, type PendingRef } from "@/lib/chat.reply.ts";
+import { taskText } from "@/lib/workspace.team.ts";
 import { setFocusPick } from "@/lib/companion.focus.ts";
 import { FULL_PICTURE_SELECTOR } from "@/lib/layers.ts";
 import { lazyPage } from "@/lib/lazy.page.tsx";
-import { taskText } from "@/lib/workspace.team.ts";
 import { words } from "../../lang/lang.ts";
 import { piecesOf, type Piece } from "../../tasks/matter.line.ts";
 import type { Reply, ReplyRef } from "../../tasks/reply.line.ts";
@@ -89,7 +89,8 @@ export function MatterStrip({ chat, pending, topics, onKeyDown, close }: { chat:
   const { task, matter } = pending;
   const ready = typeof matter === "object" ? matter : null;
   const topic = task === undefined ? undefined : topicOfStep(topics, String(task));
-  const name = ready?.name ? taskText(ready.name, undefined) : topic ? replyTaskName(topic.id, topic) : ready?.task === null ? talkName(ready.pieces) : gist(pending.part ?? pending.text);
+  // The topic first: it is all the sent line knows of a request, so the name does not change on sending.
+  const name = topic ? replyTaskName(topic.id, topic) : ready?.name ? taskText(ready.name, undefined) : ready?.task === null ? talkName(ready.pieces) : gist(pending.part ?? pending.text);
   const listed = !!ready && open;
   const box = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);

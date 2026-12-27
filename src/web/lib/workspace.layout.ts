@@ -5,6 +5,8 @@ import { words } from "../../lang/lang.ts";
 
 /** Chat column: the reading width, centered in the space the dock leaves. Wide blocks (tool groups, code, diffs, cards) use all of it. */
 export const CHAT_COLUMN = "mx-auto w-full max-w-[760px] px-4";
+/** On a phone, what stands over the conversation or over the message box gives up its height long before the box does, and scrolls inside itself. */
+export const PHONE_GIVES = "max-sm:min-h-0 max-sm:shrink-[999]! max-sm:overflow-y-auto";
 /** On the chat's scroll content: the words of an answer (`Prose`, found by its line height) stop at about 75 letters; code, tables and cards keep the column. */
 export const READING_LINES = String.raw`[&_div.leading-\[1\.7\]>:is(p,ul,ol,blockquote,h1,h2,h3,h4,h5,h6)]:max-w-[34rem]`;
 /** Width of the gutter dock until he drags it, in px: room for two columns of tiles. */
