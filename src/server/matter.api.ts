@@ -1,8 +1,10 @@
+import { resolvePage } from "../attachments/attachments.resolve.ts";
+import type { AttachmentRef } from "../attachments/attachments.types.ts";
 import { HostCallError, HostDownError } from "../host/host.client.ts";
 import { withTurnLinks } from "../host/turn.links.ts";
 import { withTurnParts } from "../host/turn.parts.store.ts";
 import type { ManagerRecord } from "../host/host.types.ts";
-import { findTranscript, readPage, type UiMessage } from "../managers/transcript.read.ts";
+import { findTranscript, readPage, type TranscriptPage, type UiMessage } from "../managers/transcript.read.ts";
 import { sectionsOf, type TopicMark } from "../managers/topic.mark.ts";
 import { ownWords } from "../policy/own.words.ts";
 import { cleanPiece, matterBlock, type Matter, type Piece } from "../tasks/matter.line.ts";
@@ -43,6 +45,22 @@ interface Said {
   answers: string[];
 }
 
+/** A message's own pictures: those sent along from an earlier one belong to that one. */
+function ownPictures(images: readonly AttachmentRef[] | undefined): { images: AttachmentRef[] } | undefined {
+  const own = images?.filter((i) => !i.earlier);
+  return own?.length ? { images: own } : undefined;
+}
+
+/** A store that cannot be read leaves the transcript's own pictures. */
+function withStoredImages(page: TranscriptPage, session: string): TranscriptPage {
+  try {
+    return resolvePage(page, session);
+  } catch (err) {
+    console.error(`matter: reading the image store for session ${session} failed: ${(err as Error).message}`);
+    return page;
+  }
+}
+
 /** Reads the chat's sessions newest first, one page at a time, yielding between pages so the server goes on answering. */
 function transcriptReader(sessions: readonly string[]) {
   const read: { session: string; items: UiMessage[] }[] = [];
@@ -75,11 +93,12 @@ function transcriptReader(sessions: readonly string[]) {
     said(): Said[] {
       const out = new Map<string, Said>();
       for (const { session, items } of [...read].reverse()) {
-        const page = withTurnLinks(withTurnParts({ items, before: null, skipped: 0 }, session), session);
+        const page = withTurnLinks(withTurnParts(withStoredImages({ items, before: null, skipped: 0 }, session), session), session);
         for (const row of page.items) {
           if (row.role === "notice") continue;
           const mine = row.role === "user";
-          const words = mine ? ownWords(row.text) : row.text.trim() ? row.text : null;
+          const pictureOnly = mine && !row.text.trim() && !!ownPictures(row.images);
+          const words = pictureOnly ? "" : mine ? ownWords(row.text) : row.text.trim() ? row.text : null;
           const key = mine ? row.id : row.mid ?? row.id;
           if (words === null || !ID_ONLY.test(key)) continue;
           const had = out.get(key);
@@ -110,7 +129,7 @@ async function readTo(reader: Reader, message: string): Promise<void> {
 }
 
 const pieceOf = (s: Said, kind: Piece["kind"], text = s.mine ? stripPointing(s.text) : s.text): Piece =>
-  ({ id: s.key, mine: s.mine, at: s.row.ts, kind, text });
+  ({ id: s.key, mine: s.mine, at: s.row.ts, kind, text, ...(s.mine ? ownPictures(s.row.images) : undefined) });
 
 async function taskOfMessages(uuids: string[]): Promise<number | null> {
   if (!uuids.length) return null;
@@ -143,13 +162,13 @@ async function requestOf(id: number, project: string): Promise<Request | null> {
   }
 }
 
-interface Kept { at: number; text: string; cut: boolean; here: boolean }
+interface Kept { at: number; text: string; cut: boolean; here: boolean; images?: AttachmentRef[] }
 
 /** His messages on the request by uuid, from the inbox and his replies in its history, and those he took back. */
 async function hisMessages(id: number, managerId: string, { task, detail }: Request): Promise<{ kept: Map<string, Kept>; withdrawn: Set<string> }> {
   const kept = new Map<string, Kept>();
   // An older host sends no uuid: such a message cannot be matched to the chat, so it is left out.
-  for (const m of detail.messages) if (m.uuid) kept.set(m.uuid,{ at: m.at, text: m.text, cut: m.text.length >= INBOX_TEXT_MAX, here: m.managerId === managerId });
+  for (const m of detail.messages) if (m.uuid) kept.set(m.uuid,{ at: m.at, text: m.text, cut: m.text.length >= INBOX_TEXT_MAX, here: m.managerId === managerId, ...ownPictures(m.images) });
   const replies = new Map<string, { at: number; text: string; rows: number }>();
   for (let page = task; ; ) {
     for (const h of page.history) {
@@ -187,7 +206,7 @@ async function requestPieces(id: number, managerId: string, request: Request, re
     const found = byKey.get(uuid);
     const kind = i ? "said" : "order";
     if (found) return pieceOf(found, kind);
-    return { id: uuid, mine: true, at: new Date(k.at).toISOString(), kind, text: k.text, ...(k.cut ? { cut: true as const } : {}) };
+    return { id: uuid, mine: true, at: new Date(k.at).toISOString(), kind, text: k.text, ...(k.cut ? { cut: true as const } : {}), ...(k.images ? { images: k.images } : {}) };
   });
   const answers = said.filter((s) => !s.mine);
   const marked = answers.findLast((s) => s.marks.some((m) => m.id === id));
@@ -249,7 +268,7 @@ const blockBytes = (p: Piece): number => {
 /** The pieces cleaned and cut so that their block fits; the order and the pressed message are shortened, never dropped. */
 function fit(all: readonly Piece[], pressedId: string | undefined): { pieces: Piece[]; left: number } {
   const newest = all.findLast((p) => p.kind === "answer")?.id;
-  let pieces = all.map((p) => capped(p, p.mine ? OWN_MAX : p.id === newest || p.id === pressedId ? ANSWER_MAX : OLD_ANSWER_MAX)).filter((p) => p.text);
+  let pieces = all.map((p) => capped(p, p.mine ? OWN_MAX : p.id === newest || p.id === pressedId ? ANSWER_MAX : OLD_ANSWER_MAX)).filter((p) => p.text || p.images?.length);
   const sizes = new Map(pieces.map((p) => [p, blockBytes(p)]));
   let size = HEADER_ROOM + [...sizes.values()].reduce((a, b) => a + b, 0);
   let left = 0;
