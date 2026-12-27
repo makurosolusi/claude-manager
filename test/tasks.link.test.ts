@@ -30,6 +30,25 @@ describe("explicit refs", () => {
     for (const line of ["- **Task:** T-7 (step 2)", "* task: T-7", "  **Task**: T-7", "TASK: T-7"]) expect(explicitRef(`as in task: T-1\n${line}`)).toEqual({ id: 7 });
     for (const line of ["> Task: T-7", "`task: T-7`"]) expect(explicitRef(`${line}\nTask: T-8`)).toEqual({ id: 8 });
   });
+  test("a fenced or deeply indented line is neither a label nor a mention", () => {
+    for (const text of ["```\nTask: T-1\n```", "~~~md\nsee task: T-1\n~~~", "````\n```\nTask: T-1\n````", "```\nnever closed\nTask: T-1", "    Task: T-1", "\tTask: T-1", "  \t- task: T-1"]) {
+      expect(explicitRef(text)).toBeNull();
+    }
+    expect(explicitRef("```\r\nTask: T-1\r\n```\r\nTask: T-2")).toEqual({ id: 2 });
+    expect(explicitRef("Task: T-2\n```\nTask: T-1\n```")).toEqual({ id: 2 });
+    expect(explicitRef("```task: T-1``` inline\nTask: T-2")).toEqual({ id: 2 });
+    expect(explicitRef("  - Task: T-2")).toEqual({ id: 2 });
+  });
+  test("a fenced example of a finished task starts a new task", () => {
+    const done = task({ status: "done", title: "zzz" });
+    expect(linkLaunch(launch({ brief: `Example:\n\`\`\`\nTask: T-${done.id}\n\`\`\`` }), lookup([done]))).toMatchObject({ link: "auto" });
+  });
+  test("T-n of another project counts as unknown: the next label, then the normal rules", () => {
+    const foreign = task({ project: "other", status: "done", title: "zzz" });
+    const own = task({ title: "zzz" });
+    expect(linkLaunch(launch({ brief: `Task: T-${foreign.id}` }), lookup([foreign]))).toMatchObject({ link: "auto" });
+    expect(linkLaunch(launch({ brief: `Task: T-${foreign.id}\nTask: T-${own.id}` }), lookup([foreign, own]))).toEqual({ taskId: own.id, link: "explicit" });
+  });
   test("empty and very long text without a reference: null, fast", () => {
     const long = ["x".repeat(200_000), " ".repeat(200_000), "\n".repeat(200_000), "task: ".repeat(33_000)];
     const from = performance.now();

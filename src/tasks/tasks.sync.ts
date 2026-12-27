@@ -7,7 +7,7 @@ import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import { ridOf, type ReportRecord } from "../verify/verify.types.ts";
 import { holdOf } from "./tasks.decide.ts";
 import type { GitCheck } from "./tasks.git.ts";
-import { firstNamed, labelledRefs, linkLaunch } from "./tasks.link.ts";
+import { finder, firstNamed, labelledRefs, linkLaunch } from "./tasks.link.ts";
 import { completeGuard, step, VERIFIED_HOW, type GuardRun, type TaskEvent } from "./tasks.machine.ts";
 import { projectFiles, removedTreeInMain, treeOf } from "./tasks.proof.ts";
 import { closeAgain, rememberDone } from "./tasks.reopen.ts";
@@ -251,9 +251,9 @@ async function track(s: SyncCtx, run: TaskRun, w: WorkerView): Promise<void> {
  * and is not cancelled; else the helper's former task while that is open and not in review; else the run is recorded on the former task
  * `aside`. One run row per helper and task: the first keeps the helper's key, another task's gets `<key>@T-<id>`.
  */
-async function resume(s: SyncCtx, m: Pick<ManagerRecord, "id">, scope: string, w: WorkerView, key: string, runs: ReturnType<typeof helperRuns>): Promise<void> {
+async function resume(s: SyncCtx, m: Pick<ManagerRecord, "id" | "projectKey">,scope: string, w: WorkerView, key: string, runs: ReturnType<typeof helperRuns>): Promise<void> {
   const said = s.host.workerControl(m.id).workers.said?.(w.taskId) ?? "";
-  const named = firstNamed(labelledRefs(said), (ref) => ("id" in ref ? getTask(s.db, ref.id) : mirrored(s.db, scope, ref.ext)));
+  const named = firstNamed(labelledRefs(said), finder(m.projectKey, (id) => getTask(s.db, id), (ext) => mirrored(s.db, scope, ext)));
   const former = runs[0]!.taskId;
   const old = getTask(s.db, former);
   const aside = !named && !(old && old.status !== "review" && OPEN_STATUSES.includes(old.status));

@@ -286,6 +286,19 @@ describe("a resumed helper (R9)", () => {
     s.dispose();
   });
 
+  test("resumed with another project's task number: that task is untouched, the former one moves", async () => {
+    const s = await ended({ status: "stopped", by: "host" });
+    s.db.run("UPDATE tasks SET project = '-tmp-other', status = 'done', done_at = 5 WHERE id = ?", [s.second]);
+    const before = getTask(s.db, s.second)!;
+    const history = listHistory(s.db, s.second).items;
+    await s.resume(`Task: T-${s.second}`);
+    expect(s.status(s.first)).toBe("in_progress");
+    expect(getTask(s.db, s.second)).toEqual(before);
+    expect(listHistory(s.db, s.second).items).toEqual(history);
+    expect(runsOf(s.db, s.second)).toEqual([]);
+    s.dispose();
+  });
+
   test("resumed twice for the same other task: one run row", async () => {
     const s = await ended();
     for (let i = 0; i < 2; i++) {

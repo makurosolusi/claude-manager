@@ -29,6 +29,9 @@ export type LinkResult = { taskId: number; link: RunLink } | { create: { title: 
 /** A line that begins with `task:`, after an optional list mark and bold stars. A quoted line (`>`, backtick) is not one. */
 const LABEL_REF = /^[ \t]*(?:[-*][ \t]+)?\**task\**:\**[ \t]*(?:T-(\d+)|#(\w+))\b/gim;
 const MENTION_REF = /\btask:\s*(?:T-(\d+)|#(\w+))\b/i;
+const OPENING_FENCE = /^ {0,3}(`{3,}(?!.*`)|~{3,})/;
+const CLOSING_FENCE = /^ {0,3}(`{3,}|~{3,})\s*$/;
+const INDENTED = /^(?: {4}| {0,3}\t)/;
 /** Statuses fuzzy and owner-name matches may attach to; in_progress joins them only while no run is live on it (see `linkLaunch`). */
 const FUZZY_STATUSES: ReadonlySet<TaskStatus> = new Set(["todo", "backlog", "blocked", "review"]);
 const wordSet = (t: string) => new Set(normalizeText(t).split(" ").filter(Boolean));
@@ -36,16 +39,37 @@ const wordSet = (t: string) => new Set(normalizeText(t).split(" ").filter(Boolea
 export type TaskRef = { id: number } | { ext: string };
 const toRef = (m: RegExpMatchArray): TaskRef => (m[1] ? { id: Number(m[1]) } : { ext: m[2]! });
 
+/** The text with its code blocks blanked: fenced (an unclosed fence runs to the end) or indented by four spaces or a tab. */
+function withoutCode(text: string): string {
+  let fence = "";
+  return text.split("\n").map((line) => {
+    if (fence) {
+      const end = CLOSING_FENCE.exec(line)?.[1];
+      if (end?.startsWith(fence)) fence = "";
+      return "";
+    }
+    fence = OPENING_FENCE.exec(line)?.[1] ?? "";
+    return fence || INDENTED.test(line) ? "" : line;
+  }).join("\n");
+}
+
 /** The references of the labelled lines, in text order. */
-export const labelledRefs = (text: string): TaskRef[] => Array.from(text.matchAll(LABEL_REF), toRef);
+export const labelledRefs = (text: string): TaskRef[] => Array.from(withoutCode(text).matchAll(LABEL_REF), toRef);
 
 /** The first labelled `task: T-n` or `task: #n` of a text; without one, the first mention; else null. */
 export function explicitRef(text: string): TaskRef | null {
   const labelled = labelledRefs(text)[0];
   if (labelled) return labelled;
-  const mention = MENTION_REF.exec(text);
+  const mention = MENTION_REF.exec(withoutCode(text));
   return mention ? toRef(mention) : null;
 }
+
+/** Looks a reference up for a manager of `project`. T-numbers are global, so another project's number finds nothing. */
+export const finder = (project: string, byId: (id: number) => Task | null, byExt: (ext: string) => Task | null) => (ref: TaskRef) => {
+  if ("ext" in ref) return byExt(ref.ext);
+  const t = byId(ref.id);
+  return t?.project === project ? t : null;
+};
 
 /** The task of the first reference that exists and is not cancelled, or null. */
 export function firstNamed(refs: readonly TaskRef[], find: (ref: TaskRef) => Task | null): Task | null {
@@ -83,8 +107,8 @@ export function autoTitle(l: Pick<LaunchInfo, "description" | "brief">): string 
 }
 
 /**
- * Links a launch, first match wins: a labelled `task: T-n` or `task: #n` (this manager's scope; any status but cancelled, a
- * done task reopens), without any labelled line a mention of an open task of this project, an open task whose assignee is the
+ * Links a launch, first match wins: a labelled `task: T-n` (of this project) or `task: #n` (this manager's scope; any status
+ * but cancelled, a done task reopens),without any labelled line a mention of an open task of this project, an open task whose assignee is the
  * worker's name, the newest open task updated within FUZZY_WINDOW_MS whose title is contained in the launch text at FUZZY_MIN,
  * else auto-create. The last two skip a task a live run holds, but not an in_progress
  * one nobody runs: a manager that marked its TaskCreate'd task in_progress before delegating (without a `Task: #n` line) would
@@ -94,7 +118,7 @@ export function autoTitle(l: Pick<LaunchInfo, "description" | "brief">): string 
 export function linkLaunch(l: LaunchInfo, look: LinkLookup): LinkResult {
   const text = launchText(l);
   const said = `${l.description}\n${l.brief}`;
-  const find = (ref: TaskRef) => ("id" in ref ? look.byId(ref.id) : look.byExt(l.scope, ref.ext));
+  const find = finder(l.project, look.byId, (ext) => look.byExt(l.scope, ext));
   const labelled = labelledRefs(said);
   const ref = explicitRef(said);
   const named = firstNamed(labelled.length || !ref ? labelled : [ref], find);
