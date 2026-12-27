@@ -57,7 +57,8 @@ describe("a step that failed while the work went on is a grey note", () => {
     expect(html).toContain("1 failed");
     expect(html).toContain("1 note<");
     expect(html).toContain("deploy now");
-    expect(html).toContain('aria-label="failed"');
+    // The failure's picture stands in the badge, before its words.
+    expect(html).toMatch(/lucide-circle-alert[^>]*>(?:<\/?(?:circle|line|path)[^>]*>)*<\/svg><span[^>]*>1 failed/);
     expect(html).toContain(RED);
     expect(html).not.toContain("ls nope");
   });

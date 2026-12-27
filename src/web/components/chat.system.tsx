@@ -1,4 +1,4 @@
-import { Monitor, SquareTerminal } from "lucide-react";
+import { ClipboardCheck, ClipboardList, FilePlus2, Laptop, MessageSquare, SquareTerminal, type LucideIcon } from "lucide-react";
 import { words } from "../../lang/lang.ts";
 import type { Approval } from "../../host/approvals.ts";
 import { Folded, isLong, NoticeCard, type NoticeCtx } from "@/components/chat.notice.tsx";
@@ -25,6 +25,7 @@ export interface SysCtx extends NoticeCtx {
 const TITLE_LINE_MAX = 80;
 type CardKind = Exclude<SysKind, "notice" | "approval" | "compacted">;
 const TONES: Record<CardKind, ToneKey> = { order: "info", addendum: "info", report: "success", peer: "neutral" };
+const ICONS: Record<CardKind, LucideIcon> = { order: ClipboardList, addendum: FilePlus2, report: ClipboardCheck, peer: MessageSquare };
 const SAY = words(
   {
     badge: { order: "Order", addendum: "Addendum", report: "Report", peer: "Message" },
@@ -80,8 +81,8 @@ function MessageCard({ msg, kind }: { msg: SysMessage; kind: CardKind }) {
       <header className="flex flex-wrap items-center gap-2 text-sm">
         <Avatar msg={msg} />
         <SenderName msg={msg} />
-        {msg.sender.remote && <ToneBadge tone="info" icon={Monitor}>{t.elsewhere}</ToneBadge>}
-        <ToneBadge tone={TONES[kind]}>{label}</ToneBadge>
+        {msg.sender.remote && <ToneBadge tone="info" icon={Laptop}>{t.elsewhere}</ToneBadge>}
+        <ToneBadge tone={TONES[kind]} icon={ICONS[kind]}>{label}</ToneBadge>
         <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
           <RelativeTime iso={msg.time} clock />
           <CopyText text={msg.body} label={t.copy} />

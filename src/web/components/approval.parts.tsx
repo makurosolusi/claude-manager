@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Lock, Shield, ShieldBan, SquareTerminal } from "lucide-react";
+import { Check, Lock, Shield, ShieldBan, ShieldCheck, SquareTerminal } from "lucide-react";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import type { Approval } from "../../host/approvals.ts";
 import { words } from "../../lang/lang.ts";
@@ -107,10 +107,13 @@ export const ON_AMBER = "bg-foreground/[0.08]";
 
 /** The head of an approval card, the same wherever it shows: a shield and what kind of answer is asked. */
 export function ApprovalMark({ label }: { label?: string }) {
+  // A permission has no label of its own; a question and a plan bring theirs.
+  const Icon = label ? Shield : ShieldCheck;
   return (
     <>
-      <span aria-hidden className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full ${ON_AMBER} ${TONE_CLASSES.warning.text}`}><Shield className="size-4" /></span>
-      <ToneBadge tone="warning" className={ON_AMBER}>{label ?? SAY().request}</ToneBadge>
+      <span aria-hidden className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full ${ON_AMBER} ${TONE_CLASSES.warning.text}`}><Icon className="size-4" /></span>
+      {/* No picture: the circle beside it is the one. */}
+      <ToneBadge tone="warning" icon={null} className={ON_AMBER}>{label ?? SAY().request}</ToneBadge>
     </>
   );
 }
