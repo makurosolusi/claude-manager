@@ -12,7 +12,7 @@ import { APP_MARK } from "../policy/policy.orders.delivered.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import { picture, type Ready, storeFiles } from "../proofs/proofs.host.ts";
 import { expandHome, readScreenshot } from "../telegram/telegram.photo.file.ts";
-import { answersOnly, ASKS_MAX, exactQuestion, isStoredReport, plainText, pointsBackTo, QUESTION_MAX, RECOMMEND_MAX, sameQuestion, typedAnswer } from "./questions.detect.ts";
+import { answersOnly, ASKS_MAX, exactQuestion, isBare, isStoredReport, plainText, QUESTION_MAX, RECOMMEND_MAX, rewords, sameQuestion, typedAnswer } from "./questions.detect.ts";
 import {
   addQuestion, answeredBy, answerQuestion, claimDelivery, closedSince, closeQuestion, everyOpenQuestion, getQuestion, markDelivered, openQuestions, orphanQuestions, passQuestions, reopenQuestion, reportBrokenRows, undelivered,
 } from "./questions.store.ts";
@@ -164,7 +164,13 @@ export function startQuestions(d: QuestionsDeps): Questions {
   const failed = new Map<string, string>();
   /** Answers he gave while the chat was stopped by him already: they may wake it. */
   const afterStop = new Set<number>();
+  /** Filed questions a reply also asked, in other words: a typed "ya" may mean less than they ask, so the manager reads it. */
+  const reworded = new Set<number>();
   reportBrokenRows(db, d.log);
+  const closeRepeat = (prose: OwnerQuestion, filed: OwnerQuestion) => {
+    closeQuestion(db, prose.id, "host", `the same as Q-${filed.id}`, now());
+    reworded.add(filed.id);
+  };
 
   const changed = (ids: readonly string[]) => { if (ids.length) d.onChanged?.([...new Set(ids)]); };
   /** For the calls inside the owner's message and the closing card, which must not fail over a question. */
@@ -178,13 +184,24 @@ export function startQuestions(d: QuestionsDeps): Questions {
   };
   // An older detector may have filed a plain report as a question. Closed at start and nobody is told: no page is open yet.
   guarded("judging the stored questions from replies again", undefined, () => {
-    for (const q of everyOpenQuestion(db)) if (q.source === "prose" && isStoredReport(q)) closeQuestion(db, q.id, "host", "it was a report, not a question", now());
+    const open = everyOpenQuestion(db);
+    for (const q of open) {
+      if (q.source !== "prose") continue;
+      if (isStoredReport(q)) {
+        closeQuestion(db, q.id, "host", "it was a report, not a question", now());
+        continue;
+      }
+      // Pairs an older host stored: the reply repeating what was just filed.
+      const filed = open.find((f) => f.source === "tool" && f.managerId === q.managerId && f.passed === 0 && f.id < q.id && q.askedAt - f.askedAt <= JUST_FILED_MS && rewords(q.text, f.text));
+      if (filed) closeRepeat(q, filed);
+    }
   });
   /** Closes the questions whose task is gone, or whose chat is and no other chat of the project can take them. */
   const sweep = () => {
     if (d.adopt?.() === false) return; // what could still move must not be closed; the next sweep tries again
     const gone = orphanQuestions(db, new Set(d.reg.list().map((m) => m.id)))
       .filter(({ q, why }) => closeQuestion(db, q.id, "host", why === "chat" ? "the chat was removed" : `${taskRef(q.taskId!)} is finished`, now()));
+    for (const { q } of gone) reworded.delete(q.id);
     changed(gone.map(({ q }) => q.managerId));
   };
   const chatOf = (id: unknown) => {
@@ -265,6 +282,10 @@ export function startQuestions(d: QuestionsDeps): Questions {
         throw new CliError(`Not filed: the pictures could not be saved (${msg(err)})`);
       }
     }
+    // A reply may have asked it first, in other words: the filed one stands.
+    guarded(`closing the repeats of Q-${question.id}`, undefined, () => {
+      for (const q of openQuestions(db, m.id)) if (q.source === "prose" && q.passed === 0 && now() - q.askedAt <= JUST_FILED_MS && !isBare(q.text) && rewords(q.text, text)) closeRepeat(q, question);
+    });
     d.onAsked?.(question);
     changed([m.id]);
     return { question, existing: false };
@@ -276,6 +297,7 @@ export function startQuestions(d: QuestionsDeps): Questions {
     const why = field(a.why, "why", WHY_MAX);
     const question = closeQuestion(db, q.id, `manager:${q.managerId}`, `closed by the manager: ${why}`, now());
     if (!question) throw settled(q);
+    reworded.delete(q.id);
     changed([q.managerId]);
     return { question };
   };
@@ -290,7 +312,10 @@ export function startQuestions(d: QuestionsDeps): Questions {
     const items = db.transaction(() => given.flatMap((g) => answerQuestion(db, g.q.id, g.text, by, now()) ?? [])).immediate();
     if (!items.length) throw settled(given[0]!.q);
     const stopped = new Set(d.reg.list().filter(stoppedBy).map((m) => m.id));
-    for (const q of items) stopped.has(q.managerId) ? afterStop.add(q.id) : afterStop.delete(q.id);
+    for (const q of items) {
+      stopped.has(q.managerId) ? afterStop.add(q.id) : afterStop.delete(q.id);
+      reworded.delete(q.id);
+    }
     later(() => void tick(), UNDO_MS + TIMER_SLACK_MS);
     changed(items.map((q) => q.managerId));
     return { items };
@@ -320,7 +345,7 @@ export function startQuestions(d: QuestionsDeps): Questions {
     // One Telegram chat holds the questions of every manager: a "ya" there can only mean one he got there, and only when it is alone.
     const could = phone ? everyOpenQuestion(db).filter((q) => d.shownOnTelegram?.(q.id)) : open;
     const one = could.length === 1 && could[0]!.managerId === a.managerId && could[0]!.passed === 0 ? could[0]! : null;
-    const said = one && typedAnswer(one, text);
+    const said = one && !reworded.has(one.id) ? typedAnswer(one, text) : null;
     const done = one && said ? answerQuestion(db, one.id, said, `owner:${a.channel}`, now(), a.uuid) : null;
     if (!done) {
       // An answer that may be meant for something else takes nothing away; the manager reads it.
@@ -344,7 +369,10 @@ export function startQuestions(d: QuestionsDeps): Questions {
     const added: OwnerQuestion[] = [];
     for (const x of asks.slice(0, ASKS_MAX) as ({ text?: unknown; recommend?: unknown } | null)[]) {
       const text = typeof x?.text === "string" ? cut(dataLine(x.text), QUESTION_MAX) : "";
-      if (!text || room <= 0 || known.some((k) => sameQuestion(text, k)) || justFiled.some((q) => pointsBackTo(text, q.text)) || over.some((q) => exactQuestion(text, q.text))) continue;
+      if (!text || known.some((k) => sameQuestion(text, k))) continue;
+      const repeated = justFiled.filter((q) => rewords(text, q.text));
+      for (const q of repeated) reworded.add(q.id);
+      if (repeated.length || room <= 0 || over.some((q) => exactQuestion(text, q.text))) continue;
       const recommend = typeof x?.recommend === "string" ? cut(dataLine(x.recommend), RECOMMEND_MAX) : "";
       added.push(addQuestion(db, { managerId: m.id, project: canonKey(db, m.projectKey, m.cwd), taskId: null, text, recommend: recommend || null, options: [], source: "prose", askedAt: now() }));
       known.push(text);

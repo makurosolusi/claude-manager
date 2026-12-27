@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { acceptAnswer, asksIn, plainText, pointsBackTo, sameQuestion, typedAnswer } from "../src/tasks/questions.detect.ts";
+import { acceptAnswer, asksIn, plainText, rewords, sameQuestion, typedAnswer } from "../src/tasks/questions.detect.ts";
 
 const texts = (reply: string) => asksIn(reply).map((a) => a.text);
 
@@ -137,21 +137,30 @@ describe("sameQuestion", () => {
   });
 });
 
-test("pointsBackTo: only the first whole words of the filed question", () => {
-  const filed = "Boleh saya hapus 148 salinan uji lama?";
-  for (const short of ["Boleh saya hapus?", "Boleh saya hapus 148 salinan (3 GB)?"]) expect([short, pointsBackTo(short, filed)]).toEqual([short, true]);
-  for (const other of ["Hapus salinan lama?", "Boleh saya hapus semua?", "Hapus di server?", "Boleh saya tidak hapus?", "Boleh saya hap?", "Boleh saya?", filed.replace("lama", "lama dan database")]) {
-    expect([other, pointsBackTo(other, filed)]).toEqual([other, false]);
-  }
+test("rewords: a closing question in other words than the filed one", () => {
+  for (const [said, filed] of [
+    ["Satu pertanyaan: boleh saya hapus sisa bahan uji lama di folder sementara, sekitar 6,6 GB?", "Boleh saya hapus sisa bahan uji lama di folder sementara Mac ini, sekitar 6,6 GB?"],
+    ["Boleh saya kerjakan?", "Boleh saya buka berbagi alat buatan agent antarproyek?"],
+    ["Boleh saya pasang sekarang, Malik?", "Boleh saya pasang versi dengan kartu widget berhalaman di mesin ini sekarang?"],
+    ["Boleh saya buat dan masukkan ke versi berikutnya?", "Boleh saya buat pembaruan yang hanya mengunduh bagian yang berubah, dan memasukkannya ke versi berikutnya?"],
+    ["Boleh saya mulai dari kartu kerja hidup?", "Boleh saya mulai membuat kartu kerja hidup di chat: satu kartu per permintaan yang berubah sendiri di tempatnya, dari dikerjakan sampai selesai?"],
+    ["Boleh saya buatkan panel video di aplikasi Mac dan memasangnya di komputer kantor?", "Supaya video benar-benar menempel di samping chat dalam satu jendela, claude-manager perlu dibuka sebagai aplikasi Mac, bukan di tab Chrome. Boleh saya buatkan dan pasang di komputer kantor?"],
+    ["Boleh saya mulai uji kecil di Mac ini?", "Boleh saya mulai uji kecil fitur Desktop di Mac ini? Anda perlu mengeklik dua izin macOS (Aksesibilitas dan Perekaman Layar) untuk satu aplikasi uji."],
+  ] as const) expect([said, rewords(said, filed)]).toEqual([said, true]);
 });
 
-test("pointsBackTo: not a later part, and not when the filed one is turned around or widened", () => {
-  for (const [short, filed] of [
-    ["Boleh saya rilis?", "Boleh saya hapus branch lama setelah rilis?"],
+test("rewords: a different question is never one", () => {
+  for (const [said, filed] of [
+    ["Boleh saya pasang kedua perbaikan ini di komputer ini?", "Boleh saya hapus 148 salinan aplikasi sisa uji pasang di folder sementara komputer ini?"],
     ["Should I merge?", "Should I delete the old branch after the merge?"],
-    ["Boleh saya rilis?", "Boleh saya rilis tanpa test penuh?"],
-    ["Boleh saya hapus salinan lama?", "Boleh saya hapus salinan lama dan juga database produksi?"],
-  ] as const) expect([short, pointsBackTo(short, filed)]).toEqual([short, false]);
+    ["Boleh saya rilis versi 3.31?", "Boleh saya rilis versi 3.32?"],
+    ["Boleh saya hapus salinan uji dan database produksi?", "Boleh saya hapus salinan uji?"],
+    ["Boleh saya hapus semua salinan uji lama?", "Boleh saya hapus 148 salinan uji lama?"],
+    ["Boleh saya hapus folder A?", "Boleh saya hapus folder B?"],
+    ["Boleh saya pasang di komputer ini sekarang?", "Boleh saya hapus 148 salinan aplikasi sisa uji pasang di folder sementara komputer ini (sekitar 15 GB)?"],
+    ["", "Boleh saya rilis?"],
+    ["?", "Boleh saya rilis?"],
+  ] as const) expect([said, rewords(said, filed)]).toEqual([said, false]);
 });
 
 describe("typedAnswer", () => {

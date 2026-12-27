@@ -563,6 +563,70 @@ describe("questions found in a reply", () => {
     expect(h.fileProse(MID, [{ text: "Boleh saya hapus salinan?" }])).toHaveLength(1);
   });
 
+  const FILED = "Boleh saya hapus sisa bahan uji lama di folder sementara Mac ini, sekitar 6,6 GB?";
+  const SAID = "Satu pertanyaan: boleh saya hapus sisa bahan uji lama di folder sementara, sekitar 6,6 GB?";
+  const openIds = () => h.call("questions.list", { managerId: MID }).items.map((x) => x.id);
+  const store = (source: "tool" | "prose", text: string, askedAt: number) =>
+    addQuestion(db, { managerId: MID, project: PROJECT, taskId: null, text, recommend: null, options: [], source, askedAt }).id;
+
+  test("a filed question the reply words differently is shown once, and a typed ya leaves it to the manager", () => {
+    const q = h.ask(FILED);
+    expect(h.fileProse(MID, [{ text: SAID }])).toEqual([]);
+    expect(openIds()).toEqual([q.id]);
+    expect(h.type("ya")).toBeNull();
+    expect(row(q.id)).toMatchObject({ state: "open", answer: null, passed: 1 });
+    expect(h.answer(q.id)).toMatchObject({ state: "answered", answer: "yes" });
+    expect(openIds()).toEqual([]);
+  });
+
+  test("filed after the reply asked it: only the filed one stays", () => {
+    const [p] = h.fileProse(MID, [{ text: SAID }]);
+    clock += 2 * 60_000;
+    const q = h.ask(FILED);
+    expect(openIds()).toEqual([q.id]);
+    expect(row(p!.id)).toMatchObject({ state: "closed", by: "host", why: `the same as Q-${q.id}` });
+    expect(h.type("ya")).toBeNull();
+    expect(row(q.id)).toMatchObject({ state: "open", answer: null, passed: 1 });
+  });
+
+  test("a pair stored before this host started is one question again, and a typed ya leaves it to the manager", () => {
+    const tool = store("tool", FILED, clock - 60_000);
+    const prose = store("prose", SAID, clock);
+    h = boot();
+    expect(openIds()).toEqual([tool]);
+    expect(row(prose)).toMatchObject({ state: "closed", by: "host", why: `the same as Q-${tool}` });
+    expect(h.type("ya")).toBeNull();
+    expect(row(tool)).toMatchObject({ state: "open", answer: null, passed: 1 });
+  });
+
+  test("a bare reply question points back, so a question filed after it does not close it", () => {
+    const [p] = h.fileProse(MID, [{ text: "Boleh saya kerjakan?" }]);
+    clock += 2 * 60_000;
+    const q = h.ask("Boleh saya hapus arsip lama?");
+    expect(openIds()).toEqual([p!.id, q.id]);
+  });
+
+  test("a bare one after the filed question is still a repeat, in a reply and in a stored pair", () => {
+    const q = h.ask("Boleh saya hapus arsip lama?");
+    expect(h.fileProse(MID, [{ text: "Boleh saya kerjakan?" }])).toEqual([]);
+    store("prose", "Boleh saya kerjakan?", clock);
+    h = boot();
+    expect(openIds()).toEqual([q.id]);
+  });
+
+  test("over 30 minutes apart, or with his message in between, both stay", () => {
+    const old = store("prose", SAID, clock);
+    clock += 30 * 60_000 + 1;
+    const q = h.ask(FILED);
+    h = boot();
+    expect(openIds()).toEqual([old, q.id]);
+    h.type("coba lihat dulu");
+    // Other words than the first reply's: that one was closed by his message and is not stored again for a day.
+    const [p] = h.fileProse(MID, [{ text: "Boleh saya hapus sisa bahan uji lama, sekitar 6,6 GB?" }]);
+    h = boot();
+    expect(openIds()).toEqual([q.id, p!.id]);
+  });
+
   test("go away with his next message; a filed one stays", () => {
     const [p] = h.fileProse(MID, [{ text: "Boleh saya hapus arsip?" }]);
     const q = h.ask("Boleh saya rilis?");

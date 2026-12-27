@@ -170,16 +170,42 @@ export function sameQuestion(a: string, b: string): boolean {
   return exactQuestion(a, b) || (own !== "" && own === contentOf(b.replace(SIZE, " ")));
 }
 
-/** Words that turn a question around or widen it: a short form without one of them asks something else. */
+/** Words that turn a question around or widen it. */
 const TURNS = new Set("tidak jangan tanpa belum bukan kecuali dan juga serta termasuk sekaligus atau not without no except and also including or".split(" "));
 
-/** Whether `short` is `filed` cut off early: its words beside the polite ones begin those of `filed`, and no turning word is lost. */
-export function pointsBackTo(short: string, filed: string): boolean {
-  const words = (t: string) => contentOf(t.replace(SIZE, " ")).split(" ").filter(Boolean);
-  const own = words(short);
-  const all = words(filed);
-  const said = new Set(normalizeText(short).split(" "));
-  return own.length > 0 && own.every((w, i) => w === all[i]) && !normalizeText(filed).split(" ").some((w) => TURNS.has(w) && !said.has(w));
+/** Words a closing question adds or drops freely: they point at the thing, they are not the thing. */
+const FILLER = new Set("di ke dari dengan nya satu pertanyaan one question kerjakan lanjutkan lanjut mulai buat jalankan proceed start continue go ahead".split(" "));
+const ALL = new Set("semua seluruh semuanya all every everything".split(" "));
+/** A name spoken to at the end, ", Malik?". */
+const CALLED = /,\s*\p{Lu}\p{L}*\s*\?\s*$/u;
+/** A turning word, "all", a number or a single letter: one the filed question lacks makes it another question. */
+const narrows = (w: string): boolean => TURNS.has(w) || ALL.has(w) || /^(?:\p{N}+|\p{L})$/u.test(w);
+
+/** What he is asked to allow: the word after the asking phrase, on normalized text. */
+const ACTION = /(?<![\p{L}\p{N}])(?:boleh(?:kah)? saya|apakah saya|mau(?:kah)? saya|(?:may|shall|should|can) i|do you want me to) (\S+)/u;
+const actionOf = (t: string): string | undefined => {
+  const word = ACTION.exec(normalizeText(t))?.[1];
+  return word && !FILLER.has(word) ? word : undefined;
+};
+const wordsOf = (t: string) => normalizeText(t.replace(SIZE, " ").replace(CALLED, "?")).split(" ").filter(Boolean);
+const meant = (ws: string[]) => [...new Set(ws.filter((w) => !STOCK.has(w) && !FILLER.has(w)))];
+/** A question that names nothing, "Boleh saya kerjakan?": it points at something said before it. */
+export const isBare = (text: string): boolean => !meant(wordsOf(text)).length;
+
+/**
+ * Whether `said`, the question that closes a reply, is `filed` in other words. Looser than `sameQuestion`, so only for a question the
+ * same turn filed: it decides what is shown twice, never what an answer counts for.
+ */
+export function rewords(said: string, filed: string): boolean {
+  const spoken = wordsOf(said);
+  const all = wordsOf(filed);
+  if (!spoken.length || spoken.some((w) => narrows(w) && !all.includes(w))) return false;
+  const [action, filedAction] = [actionOf(said), actionOf(filed)];
+  if (action && filedAction && action !== filedAction) return false;
+  const own = meant(spoken);
+  const there = meant(all);
+  if (own.length < 2) return !own.length || own[0] === there[0];
+  return own.filter((w) => there.includes(w)).length / own.length >= 0.6;
 }
 
 const YES = new Set(["ya", "iya", "yes", "yep", "yup", "boleh", "setuju", "silakan", "silahkan"]);
