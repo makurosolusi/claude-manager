@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { TasksBoard } from "../src/web/components/tasks.board.tsx";
 import { historyText } from "../src/web/components/tasks.drawer.tsx";
 import { AttentionStrip } from "../src/web/components/tasks.attention.tsx";
+import { TasksToolbar } from "../src/web/components/tasks.toolbar.tsx";
+import { DEFAULT_FILTERS } from "../src/web/lib/tasks.view.ts";
 import { attention, type Attention } from "../src/web/lib/tasks.signals.ts";
 import { RemoteTasks, TasksList } from "../src/web/components/tasks.list.tsx";
 import { createTask, fetchTasks, setPriority, setStatus, addComment } from "../src/web/lib/tasks.client.ts";
@@ -168,7 +170,7 @@ test("the For the team strip gives each card a reason and one main action, and n
 test("only a row the manager checks is quiet: info tone and an outline Done", () => {
   const look = (over: Parameters<typeof item>[1]) => {
     const html = strip(attention([item(1, { status: "review", updatedAt: NOW, ...over })], [], NOW));
-    return [/text-tone-(\w+)-fg/.exec(html)![1], /<button[^>]*data-variant="(\w+)"[^>]*>Done</.exec(html)![1]];
+    return [/text-tone-(\w+)-fg/.exec(html)![1], /<button[^>]*data-variant="(\w+)"[^>]*><svg[^>]*>(?:(?!<\/svg>).)*<\/svg>Done</.exec(html)![1]];
   };
   expect(look({})).toEqual(["info", "outline"]);
   expect(look({ source: "owner" })).toEqual(["info", "outline"]);
@@ -183,6 +185,29 @@ test("each state line has its own picture right before its words, hidden from re
   const marks = [1, 2, 3, 4, 5].map((id) => new RegExp(`<svg[^>]*class="lucide (lucide-[\\w-]+)[^"]*"[^>]*aria-hidden="true"[^>]*>(?:(?!</svg>).)*</svg>why ${id}<`).exec(html)?.[1]);
   expect(marks.every(Boolean)).toBe(true);
   expect(new Set(marks).size).toBe(5);
+});
+
+/** The icon right before `words`; undefined when there is none or readers would hear it. */
+const iconOf = (html: string, words: string) => new RegExp(`<svg[^>]*class="lucide lucide-([\\w-]+)[^"]*"[^>]*aria-hidden="true"[^>]*>(?:(?!</svg>).)*</svg>${words}<`).exec(html)?.[1];
+
+test("Done and Not right yet each have an icon", () => {
+  const html = strip(attention([item(1, { status: "review", updatedAt: NOW })], [], NOW));
+  expect([iconOf(html, "Done"), iconOf(html, "Not right yet")]).toEqual(["check", "undo-2"]);
+});
+
+test("a board card's cost and subtasks each have an icon; neither line shows without its fact", () => {
+  const board = (over: Partial<TaskListItem>) => render(createElement(TasksBoard, { now: NOW, href, items: [item(1, over)] }));
+  const html = board({ subtasks: 3, tokens: 12_000 });
+  expect([iconOf(html, "12.0K tokens"), iconOf(html, "3 subtasks")]).toEqual(["coins", "list-tree"]);
+  expect(board({})).not.toContain("lucide-list-tree");
+});
+
+test("the view tabs each have an icon of their own, and the count stays after the name", () => {
+  const html = render(createElement(TasksToolbar, {
+    f: DEFAULT_FILTERS, go: () => {}, q: "", setQ: () => {}, searchRef: { current: null }, needs: 12, projectName: "p", managerIds: [], labelOf: String, agents: [], machines: false,
+  }));
+  expect(["Needs you", "Active", "All", "Docs"].map((name) => iconOf(html, name))).toEqual(["circle-question-mark", "activity", "layers", "file-text"]);
+  expect(html).toContain('</svg>Needs you<span class="tabular-nums">(12)</span>');
 });
 
 test("an empty strip takes no room so the list moves up", () => {

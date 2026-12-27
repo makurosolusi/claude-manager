@@ -1,12 +1,12 @@
 import { useId, useState } from "react";
-import { FileText } from "lucide-react";
+import { Bot, FileText, FolderOpen, UserRound } from "lucide-react";
 import { ATTACHMENTS_API, type AttachmentItem } from "../../attachments/attachments.types.ts";
 import { ChatAttachments } from "@/components/chat.attachments.list.tsx";
 import { useExpandedLayer } from "@/components/dock.expand.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { ShownList } from "@/components/results.list.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
-import { Tabs } from "@/components/ui/tabs.tsx";
+import { Tabs, type TabItem } from "@/components/ui/tabs.tsx";
 import { cardCount, NothingNow, StaleNote,type CardView } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { useImagesVersion } from "@/lib/attachments.deleted.ts";
@@ -111,7 +111,7 @@ export function ResultsView({ files, shown, fromYou, tool, prefs, inDrawer, init
   // The one he is on stays offered when its last item goes, so an Undo in it is not lost.
   const you = fromYou || tab === "you";
   const other = tool || unshown.length > 0 || tab === "other";
-  const tabs: { id: ResultsTab; label: string }[] = [{ id: "results", label: t.tabResults }, ...(you ? [{ id: "you" as const, label: t.tabYou }] : []), ...(other ? [{ id: "other" as const, label: t.tabOther }] : [])];
+  const tabs: TabItem<ResultsTab>[] = [{ id: "results", label: t.tabResults, icon: Bot }, ...(you ? [{ id: "you" as const, label: t.tabYou, icon: UserRound }] : []), ...(other ? [{ id: "other" as const, label: t.tabOther, icon: FolderOpen }] : [])];
   const choice = tabs.length > 1;
   const pictures = (kind: "user" | "tool") => (
     <ChatAttachments key={kind} kind={kind} labelOf={(it) => pictureLabel(it, files.said)} managerId={files.managerId} refresh={files.refresh} onLocate={files.onLocate} prefs={prefs} inDrawer={inDrawer} />

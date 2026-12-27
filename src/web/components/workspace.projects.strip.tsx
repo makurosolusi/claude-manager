@@ -1,10 +1,11 @@
-import { Bell, ChevronsRight } from "lucide-react";
+import { ChevronsRight } from "lucide-react";
 import { NeedsBadge } from "@/components/needs.badge.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { markOfAll, spoken, StateMark } from "@/components/workspace.projects.mark.tsx";
 import { SWATCH } from "@/components/workspace.projects.row.tsx";
 import { cn } from "@/lib/cn.ts";
+import { NEEDS_ICON } from "@/lib/icon.map.ts";
 import { useNeeds } from "@/lib/needs.store.ts";
 import { anyOf, familyOf, initials, type ProjectNode, type SidebarModel } from "@/lib/workspace.sidebar.model.ts";
 import { words } from "../../lang/lang.ts";
@@ -46,7 +47,7 @@ export function ProjectsStrip({ model, projects, selected, onOpen, onExpand, onI
       </Tooltip>
       <Tooltip side="right" content={SAY().attention}>
         <button type="button" onClick={onInbox} aria-label={SAY().needs(count)} className={cn(TILE, "text-muted-foreground")}>
-          <Bell aria-hidden className="size-4" />
+          <NEEDS_ICON aria-hidden className="size-4" />
           <NeedsBadge className="absolute top-0.5 right-0.5" />
         </button>
       </Tooltip>

@@ -84,6 +84,8 @@ describe("the bell above the projects", () => {
     await shows(view({ items: three }));
     expect(bell(unread)).toContain('aria-label="Needs you: 3, 1 finished chat"');
     expect(text(bell(unread)).trim()).toBe("3");
+    expect(bell(unread)).toContain("lucide-circle-question-mark");
+    expect(bell(unread)).not.toContain("lucide-bell");
     stop();
     await shows(view());
     expect(bell(unread)).toContain('aria-label="Needs you: nothing, 1 finished chat"');

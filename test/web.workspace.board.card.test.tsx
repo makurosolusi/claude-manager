@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BoardBrief, briefSentence } from "../src/web/components/workspace.board.brief.tsx";
-import { BoardCard } from "../src/web/components/workspace.board.card.tsx";
+import { BoardCard, STATUS_LOOK } from "../src/web/components/workspace.board.card.tsx";
+import { NEEDS_ICON } from "../src/web/lib/icon.map.ts";
 import { setCurrentLang as setLang } from "../src/lang/lang.ts";
 import type { CardFacts } from "../src/web/lib/workspace.board.status.ts";
 
@@ -42,6 +43,9 @@ describe("board card", () => {
     expect(html.match(/data-slot="button"/g)).toHaveLength(1);
     expect(html).toContain(">Answer</button>");
     expect(nested(html)).toBe(false);
+  });
+  test("\"Needs you\" wears the one icon of \"Needs you\", amber and with its nudge", () => {
+    expect(STATUS_LOOK.needs).toEqual({ tone: "warning", Icon: NEEDS_ICON, motion: "nudge" });
   });
   test("no stripe and no flooded card", () => {
     for (const html of [card({}), card(working)]) {

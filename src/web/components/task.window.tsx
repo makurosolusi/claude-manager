@@ -14,6 +14,7 @@ import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
+import { TASK_ACT_ICON } from "@/lib/icon.map.ts";
 import { useNow } from "@/lib/now.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { askedText, fullDate, REQUEST_WORDS, resultText } from "@/lib/requests.words.ts";
@@ -54,9 +55,10 @@ function WindowActions({ c, chat, readOnly, name, onAsk }: ActionsProps) {
   const main = quiet ? [] : buttons.map((b, i) => {
     const variant = i === 0 ? "outline" : "ghost";
     const link = hrefOf(b);
+    const Icon = TASK_ACT_ICON[b.act];
     return link
       ? <a key={b.act} href={link} className={cn(buttonVariants({ size: "xs", variant }), TAP)}>{b.label}</a>
-      : <Button key={b.act} type="button" size="xs" variant={variant} className={cn("shrink-0", TAP)} aria-label={t.actOn(b.label, name)} disabled={c.busy} onClick={(e) => once(e, () => c.press(b))}>{b.label}</Button>;
+      : <Button key={b.act} type="button" size="xs" variant={variant} className={cn("shrink-0", TAP)} aria-label={t.actOn(b.label, name)} disabled={c.busy} onClick={(e) => once(e, () => c.press(b))}>{Icon && <Icon aria-hidden />}{b.label}</Button>;
   });
   return (
     <CardActions

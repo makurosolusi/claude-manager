@@ -1,5 +1,6 @@
 // The decisions on a request's row: the one obvious move, Ask, the rest under "⋯", and what is said after a click.
 import { useState, type MouseEvent } from "react";
+import { Check, Undo2, type LucideIcon } from "lucide-react";
 import type { RequestRow } from "../../tasks/requests.types.ts";
 import { isOpen } from "../../tasks/tasks.types.ts";
 import { AskButton, CardActions, TAP, TAP_ROW, type CardMenuItem } from "@/components/card.actions.tsx";
@@ -153,8 +154,8 @@ export function RequestActions({ name, now, start, onReopen, onAgain, fold, ...r
   // "Not yet" and "Not right yet" read the same in Indonesian: the step's own takes the place. Off a row it has its own button.
   const rest = valid.filter((a) => a !== "later" && a !== kind && !(a === "reopen" && (notDone.length || (!fold && kind === "accept"))));
   const more = [...notDone, ...rest.map((a) => item(t.act[a], () => (a === "reopen" ? onReopen() : go(a)))), ...later];
-  const button = (label: string, click: () => void, variant: "outline" | "ghost", className?: string) => (
-    <Button type="button" size="xs" variant={variant} className={cn("shrink-0", TAP, className)} aria-label={t.actOn(label, name)} onClick={(e) => once(e, () => { keepFocus(e); click(); })}>{label}</Button>
+  const button = (label: string, click: () => void, variant: "outline" | "ghost", className?: string, Icon?: LucideIcon) => (
+    <Button type="button" size="xs" variant={variant} className={cn("shrink-0", TAP, className)} aria-label={t.actOn(label, name)} onClick={(e) => once(e, () => { keepFocus(e); click(); })}>{Icon && <Icon aria-hidden />}{label}</Button>
   );
   if (dating) return <DateForm pick={(until) => { setDating(false); go("later", until); }} onBack={() => setDating(false)} />;
   if (step && notYet !== null) {
@@ -169,10 +170,10 @@ export function RequestActions({ name, now, start, onReopen, onAgain, fold, ...r
         ? <a href={start.href} className={buttonVariants({ size: "xs", variant: "outline" })} aria-label={t.actOn(start.label, name)}>{start.label}</a>
         : button(start.label, start.click, "outline")) : (
         <>
-          {button(main.label, main.click, "outline")}
-          {step && button(step.not, () => setNotYet(kept), "ghost", fold ? ROW_SECOND : undefined)}
+          {button(main.label, main.click, "outline", undefined, step || kind === "accept" ? Check : undefined)}
+          {step && button(step.not, () => setNotYet(kept), "ghost", fold ? ROW_SECOND : undefined, Undo2)}
           {/* "Not right yet" stands beside "Done"; on a row only where it is wide enough for both. */}
-          {kind === "accept" && button(t.act.reopen, onReopen, "ghost", fold ? ROW_SECOND : undefined)}
+          {kind === "accept" && button(t.act.reopen, onReopen, "ghost", fold ? ROW_SECOND : undefined, Undo2)}
         </>
       )}
       ask={(onAsk || onAgain) && (

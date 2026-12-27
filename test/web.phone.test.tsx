@@ -39,8 +39,10 @@ describe("H1: what waits comes first on a phone", () => {
     expect(seen.split(words)).toHaveLength(2);
     expect(seen).toContain("Blue");
   });
-  test("one button leads back to the chat, by its name", () => {
-    expect(renderToStaticMarkup(<PhoneFirst chat="m1" title="Login page" onClose={noop} />)).toContain("Back to Login page");
+  test("its heading has the picture of Needs you; one button leads back to the chat, by its name", () => {
+    const html = renderToStaticMarkup(<PhoneFirst chat="m1" title="Login page" onClose={noop} />);
+    expect(html).toMatch(/<h2 id="phone-first"[^>]*><svg[^>]*lucide-circle-question-mark(?:(?!<\/svg>).)*<\/svg>Needs you/);
+    expect(html).toContain("Back to Login page");
   });
 });
 
@@ -87,7 +89,7 @@ describe("H5: the main buttons are at the bottom of a phone", () => {
     const draw = (shown: boolean) => renderToStaticMarkup(<PhoneButtons needs={{ shown, toggle: noop }} newChatHref="#/workspace?root=r1" onNew={noop} />);
     expect(draw(false)).toContain('href="#/workspace?root=r1"');
     expect(draw(false)).not.toContain("Needs you");
-    expect(draw(true)).toMatch(/aria-pressed="true"[^>]*aria-label="Needs you: nothing"/);
+    expect(draw(true)).toMatch(/aria-pressed="true"[^>]*aria-label="Needs you: nothing"[^>]*><svg[^>]*lucide-circle-question-mark/);
   });
 });
 

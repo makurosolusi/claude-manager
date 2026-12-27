@@ -1,15 +1,16 @@
 import {
-  Activity, ArrowDown, Bug, CircleAlert, CircleStop, Trash2, ClipboardCheck, ClipboardList, BellRing, ScrollText, BookKey, ArrowRight, ArrowUp, Ban, BookOpen, Boxes, Bot, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft,
-  ChevronsRight, ChevronsUpDown, CircleCheck, CircleHelp, CirclePause, CircleSlash, Clock, Code, Coins, Columns3, Compass, Copy,
+  Activity, ArrowDown, Bug, Cable, CircleAlert, CircleStop, Trash2, ClipboardCheck, ClipboardList, BellRing, ScrollText, BookKey, ArrowRight, ArrowUp, Ban, BookOpen, Boxes, Bot, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft,
+  ChevronsRight, ChevronsUpDown, CircleCheck, CircleDashed, CircleHelp, CirclePause, CircleSlash, Clock, Code, Coins, Columns3, Compass, Copy,
   Cpu, DatabaseZap, Ellipsis, Feather, FolderGit2, FolderOpen, FunnelX,
-  Gauge, Gem, Gift, GitBranch, Glasses, Globe,Group, Hammer, HardDrive, Inbox, Layers, LayoutDashboard, Leaf, ListFilter, ListTodo, LoaderCircle, Lock,
+  Gauge, Gem, Gift, GitBranch, Glasses, Globe,Group, Hammer, HardDrive, Inbox, Layers, LayoutDashboard, Leaf, ListChecks, ListFilter, ListTodo, LoaderCircle, Lock,
   Mail, MessageCircleQuestionMark, MessageSquare,MessagesSquare, Monitor, Moon, NotebookPen, OctagonX, PenLine, Plug, Radio, Rocket, RotateCcw, Rows3, Rows4, Scissors,
-  Crown, Pencil, Search, SearchX, ShieldCheck, Shrink, SlidersHorizontal, SquareTerminal, Sun, Telescope, TextSearch, Timer, TriangleAlert, UserCog, UserRound, Users,
+  Crown, Pencil, Search, SearchX, ShieldCheck, Shrink, SlidersHorizontal, SquareTerminal, Sun, Telescope, TextSearch, Timer, TriangleAlert, Undo2, UserCog, UserRound, Users,
   Laptop, Menu, Store, Network, PanelLeftClose, PanelLeftOpen, Send, Server, ServerOff, Settings, Shield, Smile, Sparkles, WifiOff, Workflow, Wrench, X, Zap, type LucideIcon,
 } from "lucide-react";
 import type { RunOutcome, TaskPriority, TaskStatus } from "../../tasks/tasks.types.ts";
 import type { AgentSource } from "./agents.facets.ts";
 import type { ModelFamily, TierKey } from "./model.tier.ts";
+import type { TaskAct } from "./tasks.verdict.ts";
 import { toolKind } from "./tool.kinds.ts";
 
 /** Icon per model family. */
@@ -28,6 +29,8 @@ export const CUSTOM_ROLE_ICON: LucideIcon = UserRound;
 export const STATUS_ICON = { live: Radio, idle: CirclePause, ended: CircleCheck } satisfies Record<string, LucideIcon>;
 /** Icon per task status (board columns). */
 export const TASK_STATUS_ICON: Record<TaskStatus, LucideIcon> = { backlog: Inbox, todo: ListTodo, in_progress: Activity, review: ClipboardCheck, blocked: Ban, done: CircleCheck, cancelled: CircleSlash };
+/** Icon of a decision on finished work, in a task's details; the other buttons are words only. */
+export const TASK_ACT_ICON: Partial<Record<TaskAct, LucideIcon>> = { accept: Check, sendBack: Undo2 };
 /** Icon per task priority; 2 (normal) is never badged. */
 export const PRIORITY_ICON: Record<TaskPriority, LucideIcon> = { 0: ArrowUp, 1: ArrowUp, 2: ArrowRight, 3: ArrowDown };
 /** Icon per outcome of a task's run. */
@@ -45,7 +48,17 @@ export const STOP_ICON: Record<string, LucideIcon> = {
 };
 
 /** Navigation icons. */
-export const NAV_ICON = { notes: NotebookPen, workspace: MessageSquare, central: MessageCircleQuestionMark, tasks: ListTodo, requests: ClipboardList, reminders: BellRing, jobs: Timer, logs: ScrollText, memory: Brain, overview: LayoutDashboard, projects: FolderGit2, sessions: MessagesSquare, agents: UserCog, divisions: Network, policy: Shield, roles: Users, live: Radio, managers: Bot, claude: Sparkles, machine: HardDrive, nodes: Server, contacts: Users, messages: Mail, telegram: Send, market: Store, faces: Smile, settings: Settings, browser: Globe, whatsnew: Gift };
+export const NAV_ICON = { notes: NotebookPen, workspace: MessageSquare, central: MessageCircleQuestionMark, tasks: ListTodo, requests: ClipboardList, reminders: BellRing, jobs: Timer, logs: ScrollText, memory: Brain, overview: LayoutDashboard, projects: FolderGit2, sessions: MessagesSquare, agents: UserCog, divisions: Network, policy: Shield, roles: Users, live: Radio, managers: Bot, claude: Sparkles, machine: HardDrive, nodes: Server, contacts: Users, messages: Mail, telegram: Send, market: Store, faces: Smile, settings: Settings, browser: Globe, whatsnew: Gift, workOverview: ListChecks, tools: Wrench };
+/** The icon of a section tab by its path: the one in the heading of the page it opens. "/inbox" is the action "Connect a device". */
+export const SECTION_ICON: Readonly<Record<string, LucideIcon>> = {
+  "/managers": NAV_ICON.managers, "/live": NAV_ICON.live, "/managers/work": NAV_ICON.workOverview, "/agents": NAV_ICON.agents, "/divisions": NAV_ICON.divisions, "/tools": NAV_ICON.tools, "/market": NAV_ICON.market,
+  "/reminders": NAV_ICON.reminders, "/jobs": NAV_ICON.jobs, "/notes": NAV_ICON.notes, "/memory": NAV_ICON.memory, "/analytics": NAV_ICON.overview, "/projects": NAV_ICON.projects, "/sessions": NAV_ICON.sessions,
+  "/machine": NAV_ICON.machine, "/remotes": NAV_ICON.nodes, "/inbox": Cable,
+};
+/** "Needs you" as a heading, tab or tile: the icon of its Overview card. */
+export const NEEDS_ICON: LucideIcon = CircleHelp;
+/** "Not checked" on a page that also shows `NEEDS_ICON`. */
+export const UNCHECKED_ICON: LucideIcon = CircleDashed;
 /** Icons for the app shell (sidebar, drawer, top bar). */
 export const SHELL_ICON = { menu: Menu, close: X, collapse: PanelLeftClose, expand: PanelLeftOpen, host: Server, hostDown: ServerOff };
 /** Icon per Claude Code config source (settings scopes, plugins, ancestor CLAUDE.md, claude-manager's own entries). */

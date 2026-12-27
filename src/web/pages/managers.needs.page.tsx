@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { Inbox } from "lucide-react";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { NeedsError } from "@/components/needs.host.down.tsx";
 import { NeedsSection } from "@/components/needs.list.tsx";
@@ -8,6 +7,7 @@ import { ApprovalReadOnlyHint } from "@/components/approval.parts.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { NEEDS_ICON } from "@/lib/icon.map.ts";
 import { listManagers } from "@/lib/managers.client.ts";
 import { useNeeds } from "@/lib/needs.store.ts";
 import { groupPending, pendingId, type Pending } from "@/lib/needs.group.ts";
@@ -50,7 +50,7 @@ export function NeedsYouPage(_props: PageProps) {
   const { count } = needs;
   return (
     <>
-      <PageHeader title="Needs you" icon={Inbox} description={count ? `${count} waiting, oldest first.` : "What waits for your answer shows up here."} />
+      <PageHeader title="Needs you" icon={NEEDS_ICON} description={count ? `${count} waiting, oldest first.` : "What waits for your answer shows up here."} />
       {write === false && count === 0 && <ApprovalReadOnlyHint />}
       {inbox.error && <NeedsError error={inbox.error} canStart={write === true} />}
       {!inbox.loaded && !inbox.error && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}

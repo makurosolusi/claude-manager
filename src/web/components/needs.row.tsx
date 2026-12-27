@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
+import { Check, Undo2 } from "lucide-react";
 import type { NeedItem } from "../../needs/needs.types.ts";
 import { PUT_OFF } from "../../needs/needs.build.ts";
 import { PressButton, RequestDetails } from "@/components/approval.actions.tsx";
@@ -182,10 +183,10 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
       <PressButton key={b.label} label={b.label} twice size="xs" variant="outline" className={WRAP} disabled={busy} onPress={() => actions.act(item, b.act, requests)} />
     ) : (
       <Button key={b.label} type="button" size="xs" variant={b.best || b.main ? "default" : "outline"} className={cn(WRAP, b.act.kind === "resume" && "max-sm:min-h-11 pointer-coarse:min-h-11")}disabled={busy} onClick={() => actions.act(item, b.act, requests)}>
-        {b.label}{b.best && <span className="font-normal opacity-80">{t.recommended}</span>}
+        {(b.act.kind === "accept" || b.act.kind === "did") && <Check aria-hidden />}{b.label}{b.best && <span className="font-normal opacity-80">{t.recommended}</span>}
       </Button>
     )),
-    ...(row.notYet ? [<Button key="not-yet" type="button" size="xs" variant="outline" className={WRAP} disabled={busy || back !== null} onClick={() => setBack(kept)}>{REQUEST_WORDS().step.not}</Button>] : []),
+    ...(row.notYet ? [<Button key="not-yet" type="button" size="xs" variant="outline" className={WRAP} disabled={busy || back !== null} onClick={() => setBack(kept)}><Undo2 aria-hidden />{REQUEST_WORDS().step.not}</Button>] : []),
     ...(namedMain ? [<a key="link" href={named.href} onClick={leave} className={cn(buttonVariants({ size: "xs", variant: "outline" }), TAP)} aria-label={t.about(named.label, title)}>{named.label}</a>] : []),
   ];
   const more: CardMenuItem[] = [

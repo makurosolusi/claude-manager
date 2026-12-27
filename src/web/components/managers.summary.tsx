@@ -9,6 +9,7 @@ import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { NEEDS_ICON } from "@/lib/icon.map.ts";
 import { HomeSeen } from "@/lib/home.workers.ts";
 import { LIST_POLL_MS } from "@/lib/managers.live.ts";
 import { BUDGET_ROUTE, isPaused, LEVEL_TONE, levelFor, overrideLabel, spentText, usedPct, type BudgetCtl } from "@/lib/budget.model.ts";
@@ -86,7 +87,7 @@ export function SummaryStrip({ host, budget, attention, canWrite, running, costU
         : <span className="py-1 text-sm text-muted-foreground">{stale || helpersOpen || helpers > 0 ? notChecked() : t.noBots}</span>,
     },
     {
-      label: t.attention, icon: CircleCheck,
+      label: t.attention, icon: NEEDS_ICON,
       extra: attention.length === 0 && stale
         ? <span className="flex min-h-7 items-center text-sm text-muted-foreground">{notChecked()}</span>
         : attention.length === 0

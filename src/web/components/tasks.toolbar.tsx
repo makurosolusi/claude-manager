@@ -1,18 +1,21 @@
 import type { RefObject } from "react";
-import { ChartGantt, LayoutGrid, List, Plus, SlidersHorizontal } from "lucide-react";
+import { Activity, ChartGantt, FileText, Layers, LayoutGrid, List, Plus, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { SearchField } from "@/components/search.field.tsx";
 import { FIND_WORDS } from "@/components/search.results.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { cn } from "@/lib/cn.ts";
+import { NEEDS_ICON } from "@/lib/icon.map.ts";
 import { Z } from "@/lib/layers.ts";
 import { SELECTED_FILL } from "@/lib/selected.style.ts";
-import { TAB_LABEL, TASKS_TABS, type TaskFilters } from "@/lib/tasks.view.ts";
+import { TAB_LABEL, TASKS_TABS, type TaskFilters, type TasksTab } from "@/lib/tasks.view.ts";
 import { words } from "../../lang/lang.ts";
 
 // Narrower padding on a phone: at 390 px the four view tabs overflowed by a few px and the fade cut the last one ("Docs").
 const seg = (on: boolean) => cn("inline-flex h-9 items-center gap-1.5 px-3 text-sm whitespace-nowrap max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center max-sm:px-2.5", on ? cn(SELECTED_FILL, "font-medium") : "text-muted-foreground hover:bg-accent");
+
+const TAB_ICON: Readonly<Record<TasksTab, LucideIcon>> = { needs: NEEDS_ICON, active: Activity, all: Layers, docs: FileText };
 
 /** How many of the Filters popover's filters are not at their default. */
 export const filterCount = (f: Pick<TaskFilters, "thisProject" | "manager" | "agent" | "allMachines">): number =>
@@ -59,11 +62,12 @@ export function TasksToolbar({ f, go, q, setQ, searchRef, needs, projectName, al
     <div className="flex flex-wrap items-center gap-2">
       <ScrollFade className="max-w-full shrink-0" keep="[aria-pressed=true]" keepKey={f.tab}>
         <div role="group" aria-label={say.views}className="inline-flex w-max overflow-hidden rounded-md bg-foreground/[0.04]">
-          {TASKS_TABS.map((tab) => (
-            <button key={tab} type="button" aria-pressed={f.tab === tab} onClick={() => go({ ...f, tab, mode: timeline && tab !== "all" ? "board" : f.mode })} className={seg(f.tab === tab)}>
-              {TAB_LABEL()[tab]}{tab === "needs" && needs != null && <span className="tabular-nums">({needs})</span>}
-            </button>
-          ))}
+          {TASKS_TABS.map((tab) => {
+            const Icon = TAB_ICON[tab];
+            return <button key={tab} type="button" aria-pressed={f.tab === tab} onClick={() => go({ ...f, tab, mode: timeline && tab !== "all" ? "board" : f.mode })} className={seg(f.tab === tab)}>
+              <Icon aria-hidden className="size-4 shrink-0" />{TAB_LABEL()[tab]}{tab === "needs" && needs != null && <span className="tabular-nums">({needs})</span>}
+            </button>;
+          })}
         </div>
       </ScrollFade>
       <SearchField ref={searchRef} shortcut label={FIND_WORDS().tasks} value={q} onChange={setQ} className="min-w-40 flex-1" />

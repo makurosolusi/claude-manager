@@ -4,14 +4,16 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Breadcrumb } from "../src/web/components/shell.breadcrumb.tsx";
 import { revealCurrent, SectionTabs }from "../src/web/components/shell.section.tabs.tsx";
 import { navLive } from "../src/web/lib/nav.live.ts";
-import { activeNav } from "../src/web/lib/shell.routes.ts";
+import { SECTION_ICON } from "../src/web/lib/icon.map.ts";
+import { activeNav, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
 import { parsePresence, PRESENCE_KEY } from "../src/web/lib/use.nav.presence.ts";
 
 const rawStrip = (path: string) => renderToStaticMarkup(createElement(SectionTabs, { path, range: "30d", tick: 0 }));
 /** A label and its unseen bold copy, which holds the bold width. */
 const SIZED = /<span class="grid justify-items-center"><span class="col-start-1 row-start-1">([^<]*)<\/span><span aria-hidden="true" class="invisible col-start-1 row-start-1 font-semibold">\1<\/span><\/span>/g;
-/** The strip as it reads: each label once. */
-const strip = (path: string) => rawStrip(path).replace(SIZED, "$1");
+const ICON = /<svg[^>]*class="lucide lucide-([\w-]+)[^"]*"[^>]*>.*?<\/svg>/g;
+/** The strip as it reads: each label once, no icons. */
+const strip = (path: string) => rawStrip(path).replace(ICON, "").replace(SIZED, "$1");
 const read = (f: string) => Bun.file(new URL(`../src/web/${f}`, import.meta.url)).text();
 
 describe("section strip", () => {
@@ -29,6 +31,20 @@ describe("section strip", () => {
     const sized = [...rawStrip("/agents").matchAll(SIZED)].map((m) => m[1]);
     expect(sized).toEqual(["Managers", "Live sessions", "Work overview", "Agents", "Divisions", "Tools", "Hire"]);
     expect(sized).toHaveLength(rawStrip("/agents").match(/<a /g)!.length);
+  });
+
+  test("every tab and action has the icon of its page, hidden from screen readers; no two in one strip are the same", () => {
+    const icons = (path: string) => [...rawStrip(path).matchAll(ICON)].map((m) => m[1]);
+    expect(icons("/agents")).toEqual(["bot", "radio", "list-checks", "user-cog", "network", "wrench", "store"]);
+    expect(icons("/analytics")).toEqual(["layout-dashboard", "folder-git-2", "messages-square"]);
+    expect(icons("/reminders")).toEqual(["bell-ring", "timer"]);
+    expect(icons("/notes")).toEqual(["notebook-pen", "brain"]);
+    expect(icons("/machine")).toEqual(["hard-drive", "server", "cable"]);
+    for (const [svg] of rawStrip("/agents").matchAll(ICON)) { expect(svg).toContain('aria-hidden="true"'); expect(svg).toContain("size-4 shrink-0"); }
+    for (const item of NAV_GROUPS.flatMap((g) => g.items).filter((i) => i.tabs)) {
+      const own = [...item.tabs!, ...(item.action ? [item.action] : [])].map((t) => SECTION_ICON[t.path]);
+      expect({ item: item.path, missing: own.includes(undefined), distinct: new Set(own).size }).toEqual({ item: item.path, missing: false, distinct: own.length });
+    }
   });
 
   test("the Inbox is one page: no strip", () => {
@@ -125,7 +141,7 @@ describe("shell wiring", () => {
   test("the strip is mounted in the page column, not on the Workspace", async () => {
     const app = await read("app.tsx");
     expect(app).toMatch(/\{!full && <SectionTabs /);
-    expect(app).toMatch(/\{!full && !fill && <footer /); // the Inbox fills the window: a footer would push the page into scrolling
+    expect(app).toMatch(/\{!full && !fill && <PageFooter /); // the Inbox fills the window: a footer would push the page into scrolling
     expect(app).toContain("SHELL_MENU_EVENT");
   });
 

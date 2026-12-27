@@ -24,7 +24,7 @@ const TABLE: readonly (readonly [LucideIcon, string])[] = [
   [Image, "gambar foto bukti screenshot picture image proof"],
   [ChartGantt, "garis-waktu jam timeline clock"],
   [Lightbulb, "ide idea"],
-  [FileText, "catatan readme laporan ringkasan note report summary"],
+  [FileText, "berkas file dokumen document catatan readme laporan ringkasan note report summary"],
   [Search, "search cari pencarian mencari saring saringan sisir find filter"],
   [Bug, "bug macet hilang salah nyasar ganda dobel stuck lost wrong double broken"],
   [Gauge, "cepat percepat dipercepat mempercepat tahan fast faster speed"],

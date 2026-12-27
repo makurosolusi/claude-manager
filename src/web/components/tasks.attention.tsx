@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { BellRing, CircleAlert, Users, type LucideIcon } from "lucide-react";
+import { BellRing, Check, CircleAlert, Undo2, Users, type LucideIcon } from "lucide-react";
 import { SENTENCE } from "@/components/requests.row.tsx";
 import { LineMark } from "@/components/settings.mark.tsx";
 import { ShowMore, useShowMore } from "@/components/show.more.tsx";
@@ -148,8 +148,8 @@ function TaskAttention({ a, href, readOnly, stale, onChanged, onAccepted, manage
       {!readOnly && back === null && (
         <div className="flex shrink-0 flex-wrap gap-2">
           {a.kind === "review" && <>
-            <Button size="xs" variant={a.quiet ? "outline" : "default"} disabled={busy} onClick={() => void act(say.verb.accept,() => setStatus(t.id, "done", "review"), () => onAccepted(t))}>{REQUEST_WORDS().act.accept}</Button>
-            <Button ref={backButton} size="xs" variant="outline" disabled={busy} onClick={() => setBack(kept)}>{REQUEST_WORDS().act.reopen}</Button>
+            <Button size="xs" variant={a.quiet ? "outline" : "default"} disabled={busy} onClick={() => void act(say.verb.accept,() => setStatus(t.id, "done", "review"), () => onAccepted(t))}><Check aria-hidden />{REQUEST_WORDS().act.accept}</Button>
+            <Button ref={backButton} size="xs" variant="outline" disabled={busy} onClick={() => setBack(kept)}><Undo2 aria-hidden />{REQUEST_WORDS().act.reopen}</Button>
           </>}
           {(a.kind === "stuck" || a.kind === "over") && t.managerId && (
             <Button size="xs" variant="outline" disabled={busy || nudged} onClick={() => void act(say.verb.nudge,() => addComment(t.id, NUDGE_TEXT), () => setNudged(true))}>

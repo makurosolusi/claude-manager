@@ -1,7 +1,7 @@
 // What a task's details show and do, shared by the Tasks page's drawer and the Workspace's task window.
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Activity, ClipboardCheck, History, Info, ListTodo, MessageSquare, ShieldCheck, ShieldQuestion } from "lucide-react";
-import { TASK_STATUS_ICON } from "@/lib/icon.map.ts";
+import { Activity, ClipboardCheck, History, Info, ListTree, MessageSquare, ShieldCheck, ShieldQuestion } from "lucide-react";
+import { TASK_ACT_ICON, TASK_STATUS_ICON } from "@/lib/icon.map.ts";
 import { PanelSection } from "@/components/panel.section.tsx";
 import { ProofSection } from "@/components/proof.section.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -197,7 +197,8 @@ export function TaskButtons({ c, chat, readOnly }: { c: TaskController; chat: st
     if (b.act === "chat") return chat && <a key={b.act} href={chat} className={buttonVariants(style)}>{b.label}</a>;
     if (readOnly) return null;
     if (b.act === "start") return <a key={b.act} href={workspaceHref(c.d!.task.cwd)} className={buttonVariants(style)}>{b.label}</a>;
-    return <Button key={b.act} {...style} disabled={c.busy} onClick={() => c.press(b)}>{b.label}</Button>;
+    const Icon = TASK_ACT_ICON[b.act];
+    return <Button key={b.act} {...style} disabled={c.busy} onClick={() => c.press(b)}>{Icon && <Icon aria-hidden />}{b.label}</Button>;
   });
 }
 
@@ -252,7 +253,7 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded, backT
   );
   const subtasks = d.subtasks.length > 0 && (
     <section aria-label={say.subtasks} className="flex flex-col gap-1">
-      <h3 className={H_ICON}><ListTodo aria-hidden className="size-3.5 shrink-0" />{say.subtasks}</h3>
+      <h3 className={H_ICON}><ListTree aria-hidden className="size-3.5 shrink-0" />{say.subtasks}</h3>
       <ul>{d.subtasks.map((s) => <li key={s.id}><a href={taskHref(s.id)} className="flex min-h-11 items-center gap-2 hover:underline sm:min-h-8"><ToneBadge tone={STATUS_TONE[s.status]} icon={TASK_STATUS_ICON[s.status]}>{status[s.status]}</ToneBadge><span className="shrink-0 font-mono text-xs whitespace-nowrap">{taskRef(s.id)}</span>{s.title}</a></li>)}</ul>
     </section>
   );

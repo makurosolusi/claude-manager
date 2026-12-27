@@ -1,10 +1,11 @@
 import { useEffect, useRef } from "react";
-import { ArrowLeft, BellRing, SquarePen } from "lucide-react";
+import { ArrowLeft, SquarePen } from "lucide-react";
 import { useNeedsCard } from "@/components/needs.list.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { focusComposer } from "@/components/workspace.composer.tsx";
 import { ICON_BTN } from "@/components/workspace.header.tsx";
 import { takeEscape } from "@/lib/escape.ts";
+import { NEEDS_ICON } from "@/lib/icon.map.ts";
 import { useNeeds } from "@/lib/needs.store.ts";
 import { BADGE_CAP } from "@/lib/workspace.floats.ts";
 import { fmtInt } from "@/lib/format.ts";
@@ -28,7 +29,7 @@ export function PhoneFirst({ chat, title, onClose }: { chat?: string; /** Name o
   return (
     <section aria-labelledby="phone-first" className="absolute inset-0 flex flex-col bg-background">
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 py-3">
-        <h2 id="phone-first" ref={head} tabIndex={-1} className="flex items-center gap-2 text-base font-semibold outline-hidden">{SAY().needs} {card.head}</h2>
+        <h2 id="phone-first" ref={head} tabIndex={-1} className="flex items-center gap-2 text-base font-semibold outline-hidden"><NEEDS_ICON aria-hidden className="size-4 shrink-0 text-muted-foreground" />{SAY().needs} {card.head}</h2>
         {card.body}
       </div>
       <div className="flex-none border-t p-2">
@@ -47,7 +48,7 @@ export function PhoneButtons({ needs, newChatHref, onNew }: { needs?: PhoneNeeds
     <>
       {needs && (count > 0 || needs.shown) && (
         <button type="button" data-phone-needs="" aria-pressed={needs.shown} aria-label={SAY().needsCount(count)} onClick={needs.toggle} className={`${ICON_BTN} relative`}>
-          <BellRing aria-hidden className="size-4" />
+          <NEEDS_ICON aria-hidden className="size-4" />
           {count > 0 && <span aria-hidden className="absolute top-0.5 right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-tone-warning px-1 text-[11px] font-semibold text-background tabular-nums">{count > BADGE_CAP ? `${BADGE_CAP}+` : count}</span>}
         </button>
       )}

@@ -127,7 +127,7 @@ wins (subject before form: "Gambar permintaan" is a picture, "Kartu pengingat" a
 | gambar, foto, bukti, screenshot / picture, image, proof | `Image` |
 | garis waktu, jam / timeline, clock | `ChartGantt` |
 | ide / idea | `Lightbulb` |
-| catatan, readme, laporan, ringkasan / note, report, summary | `FileText` |
+| catatan, readme, laporan, ringkasan, berkas, dokumen / note, report, summary, file, document | `FileText` |
 | search, cari, saringan, sisir / find, filter | `Search` |
 | bug, macet, hilang, salah, nyasar, ganda, dobel / stuck, lost, wrong, double, broken | `Bug` |
 | cepat, tahan / fast, speed | `Gauge` |
@@ -147,7 +147,8 @@ wins (subject before form: "Gambar permintaan" is a picture, "Kartu pengingat" a
 | a contact or a device online / offline | `Wifi` success / `WifiOff` muted |
 | teams in the agents header and an agent's head | the team's own icon in the team's colour |
 | model dots left (tiers, analytics) | `ModelMark` |
-| "not checked" (managers list, remote card) | `CircleHelp` |
+| "Needs you" as a heading, tab, tile or button, everywhere | `NEEDS_ICON` (`CircleHelp`), never a bell; the state "waits for you" keeps `ActMark you` |
+| "not checked" (managers list; remote card) | `UNCHECKED_ICON` (`CircleDashed`), as "Needs you" is on the same page; `CircleHelp` |
 | memory used by a chat | `Brain` in the level's colour |
 | rerouted share / a scope that needs a look / edited / a risky tool | `Shuffle` / `TriangleAlert` / `Pencil` / `ShieldAlert` |
 | voice status line, the engine's status, the owner's own browser | by tone `CircleCheck` / `TriangleAlert` / `OctagonX`; his browser `UserRound`, a login window `LogIn` |

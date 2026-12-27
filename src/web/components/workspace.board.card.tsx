@@ -1,5 +1,5 @@
 import type { DragEvent, KeyboardEvent } from "react";
-import { BellRing, CircleCheck, Folder, Hammer, MoreHorizontal, Pause, Pin, Tag, TriangleAlert, type LucideIcon } from "lucide-react";
+import { CircleCheck, Folder, Hammer, MoreHorizontal, Pause, Pin, Tag, TriangleAlert, type LucideIcon } from "lucide-react";
 import { PressButton, RequestDetails } from "@/components/approval.actions.tsx";
 import { BTN } from "@/components/approval.parts.tsx";
 import { backAt } from "@/components/needs.act.tsx";
@@ -13,6 +13,7 @@ import type { ToneKey } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtDuration, fmtInt, fmtRelative, plural } from "@/lib/format.ts";
 import { sayOf } from "@/lib/host.say.ts";
+import { NEEDS_ICON } from "@/lib/icon.map.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
 import type { NeedButton } from "@/lib/overview.suggest.ts";
 import type { BoardAct, BoardStatus, CardFacts } from "@/lib/workspace.board.status.ts";
@@ -41,7 +42,7 @@ const SAY = words(
 // buttons; a quiet one is a few short lines. The name is stretched over the card; the chip, "⋯" and the buttons stand above it.
 
 export const STATUS_LOOK: Record<BoardStatus, { tone: ToneKey; Icon: LucideIcon; motion?: StateMotion }> = {
-  needs: { tone: "warning", Icon: BellRing, motion: "nudge" },
+  needs: { tone: "warning", Icon: NEEDS_ICON, motion: "nudge" },
   working: { tone: "info", Icon: Hammer, motion: "work" },
   ready: { tone: "success", Icon: CircleCheck },
   quiet: { tone: "neutral", Icon: Folder },
