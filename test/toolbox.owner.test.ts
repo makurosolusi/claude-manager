@@ -117,7 +117,7 @@ test("a run in progress ends normally", async () => {
 test("a history changed by hand, an unknown tool, bad words and a stopping host are refused", async () => {
   await owner("archive");
   for (const id of ["none", "../t1", 5 as never]) expect(await owner("restore", { id })).toEqual({ refused: expect.any(String) });
-  expect(await owner("share" as never)).toEqual({ refused: expect.stringContaining("one of archive, restore, withdraw, approve, refuse") });
+  expect(await owner("share" as never)).toEqual({ refused: expect.stringContaining("one of archive, restore, withdraw, approve, refuse, unanswer") });
   appendFileSync(join(ctx.app, "toolbox", "t1", "history.jsonl"), "\n");
   expect(await owner("restore")).toEqual({ refused: expect.stringContaining("changed without the app") });
   expect(events()).toEqual(["created", "archived"]);

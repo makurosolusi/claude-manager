@@ -50,9 +50,7 @@ test("a refusal exits 125 and says nothing ran; an owner's verb never leaves the
   await host({ "tools.run": () => ({ refused: "tool t1 is archived." }) });
   expect(await toolsCommand.run(["run", "t1", "--"])).toBe(REFUSED_EXIT);
   expect(said()).toContain("tool t1 is archived. Nothing ran.");
-  expect(await toolsCommand.run(["approve", "t1"])).toBe(125);
-  expect(said()).toContain("not available to anybody yet. Nothing ran.");
-  for (const verb of ["archive", "restore"]) {
+  for (const verb of ["archive", "restore", "approve", "share"]) {
     expect(await toolsCommand.run([verb, "t1"])).toBe(REFUSED_EXIT);
     expect(said()).toContain(`\`tools ${verb}\` is not a command: only the owner decides that, on the Tools page. Nothing ran.`);
   }

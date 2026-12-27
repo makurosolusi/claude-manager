@@ -1,5 +1,5 @@
 import { goesBeyond } from "./rules.approval.ts";
-import { awaitsOwnerYes, hasYes, isArchived, isReviewed, mayBeShared, saidNo } from "./rules.state.ts";
+import { answersTo, awaitsOwnerYes, hasYes, isArchived, isReviewed, mayBeShared, saidNo } from "./rules.state.ts";
 import type { HistoryEvent, ToolboxReach } from "./store.types.ts";
 
 // Pure, like rules.state.ts: what the owner is asked about sharing a tool, and what follows from his answers.
@@ -9,9 +9,12 @@ export interface ShareAsk { version: number; sha256: string; reach: ToolboxReach
 
 const madeVersions = (events: HistoryEvent[]) => events.filter((e) => e.event === "created").sort((a, b) => a.version - b.version);
 
-/** Whether an earlier no still speaks for `reach`: it was about no more than that, and no later yes covers what it was about. */
+/**
+ * Whether an earlier no, to any project's version, still speaks for `reach`: it was about no more than that, he did not
+ * undo it, and no later yes covers what it was about.
+ */
 const refusedBefore = (events: HistoryEvent[], reach: ToolboxReach): boolean =>
-  events.some((no, i) => no.event === "approved" && no.ok === false && !goesBeyond(no.reach, reach)
+  events.some((no, i) => no.ok === false && answersTo(events, no.version).includes(no) && !goesBeyond(no.reach, reach)
     && !events.slice(i + 1).some((yes) => yes.event === "approved" && yes.ok !== false && hasYes(events, yes.version) && !goesBeyond(no.reach, yes.reach)));
 
 /**

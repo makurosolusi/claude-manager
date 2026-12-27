@@ -77,9 +77,15 @@ export function oncePassed(events: HistoryEvent[], version: number): boolean {
 export const isReviewed = (events: HistoryEvent[], version: number): boolean =>
   testPassed(events, version) && !isSentBack(events, version) && oncePassed(events, version);
 
-/** The owner's standing yeses to this content: those after his last no. */
+/** The owner's yeses and noes to this content; those before he undid his answer count as never given. */
+export function answersTo(events: HistoryEvent[], version: number): HistoryEvent[] {
+  const own = eventsOf(events, version);
+  return own.slice(own.findLastIndex((e) => e.event === "unanswered") + 1).filter((e) => e.event === "approved");
+}
+
+/** His standing yeses to this content: those after his last no. */
 function yeses(events: HistoryEvent[], version: number): HistoryEvent[] {
-  const all = eventsOf(events, version).filter((e) => e.event === "approved");
+  const all = answersTo(events, version);
   return all.slice(all.findLastIndex((e) => e.ok === false) + 1);
 }
 
@@ -88,7 +94,7 @@ export const hasYes = (events: HistoryEvent[], version: number): boolean => yese
 
 /** His last word on this content was no: nothing else may stand in for a yes until he says yes to it. */
 export const saidNo = (events: HistoryEvent[], version: number) =>
-  eventsOf(events, version).findLast((e) => e.event === "approved")?.ok === false;
+  answersTo(events, version).at(-1)?.ok === false;
 
 const saidYesUnconfined = (events: HistoryEvent[], version: number) => yeses(events, version).some((e) => e.unconfined);
 
@@ -98,17 +104,21 @@ const covers = (yes: HistoryEvent[], reach: ToolboxReach) => yes.some((e) => !go
 const isApproved = (events: HistoryEvent[], version: number, canConfine: boolean) =>
   canConfine ? covers(yeses(events, version), declaredReach(events, version)) : saidYesUnconfined(events, version);
 
+/** Both made in the same project; one that is not known counts as another. */
+const sameProject = (events: HistoryEvent[], a: number, b: number) =>
+  !!created(events, a)?.project && created(events, a)?.project === created(events, b)?.project;
+
 /**
- * Whether this version, however harmless, still waits for the owner's yes to be shared. A yes covers later versions
- * that reach no further, but only where the computer can confine: without it nothing is enforced, so each content needs
- * its own yes to run without limits.
+ * Whether this version, however harmless, still waits for the owner's yes to be shared. A yes covers later versions of
+ * the same project that reach no further, but only where the computer can confine: without it nothing is enforced, so
+ * each content needs its own yes to run without limits.
  */
 export function awaitsOwnerYes(events: HistoryEvent[], version: number, canConfine: boolean): boolean {
   if (saidNo(events, version)) return true;
   if (isApproved(events, version, canConfine)) return false;
   if (!canConfine) return true;
   const reach = declaredReach(events, version);
-  return !events.some((e) => e.event === "approved" && e.version < version && covers(yeses(events, e.version), reach));
+  return !events.some((e) => e.event === "approved" && e.version < version && sameProject(events, e.version, version) && covers(yeses(events, e.version), reach));
 }
 
 /** One that needs a secret never is, as the host cannot give it any. */

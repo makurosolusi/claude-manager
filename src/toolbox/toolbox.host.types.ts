@@ -62,7 +62,7 @@ export interface ToolProposeArgs {
 /** What the owner decides. An answer names the exact content he was shown: the sha256 covers the reach as well. */
 export type ToolOwnerArgs =
   | { action: "archive" | "restore" | "withdraw"; id: string; by: string; key?: string }
-  | { action: "approve" | "refuse"; id: string; version: number; sha256: string; by: string; key?: string };
+  | { action: "approve" | "refuse" | "unanswer"; id: string; version: number; sha256: string; by: string; key?: string };
 
 /** `argv` is the words after `tools`; its hash finds the permit, which alone says who asks. `cwd` is the CLI's folder. */
 export interface ToolsVerbs {

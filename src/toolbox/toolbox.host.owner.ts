@@ -3,7 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { cleanLine } from "../nodes/nodes.text.ts";
 import { keyMatches } from "../telegram/telegram.dashkey.ts";
 import { shareAsk } from "./rules.share.ts";
-import { hasYes, isArchived, liveVersion, mayBeShared, saidNo } from "./rules.state.ts";
+import { answersTo, hasYes, isArchived, liveVersion, mayBeShared, saidNo } from "./rules.state.ts";
 import { ID_RE } from "./store.paths.ts";
 import { loadVersion } from "./store.read.ts";
 import type { Actor, HistoryEvent } from "./store.types.ts";
@@ -32,7 +32,7 @@ function ownerActor(by: unknown): Actor {
   return { agentType: "owner", managerId: "", device: deviceId(), ...(name ? { name } : {}) };
 }
 
-const ACTIONS = ["archive", "restore", "withdraw", "approve", "refuse"];
+const ACTIONS = ["archive", "restore", "withdraw", "approve", "refuse", "unanswer"];
 
 type Decision = Pick<HistoryEvent, "event" | "why" | "ok">;
 
@@ -59,14 +59,18 @@ function stopSharing(events: HistoryEvent[], by: unknown): void {
   for (const made of shared.sort((a, b) => a.version - b.version)) record(made, by, { event: "approved", ok: false, why: "the owner stopped sharing it" });
 }
 
-/** His yes or no counts only for exactly the content he was asked about. */
-function answer(events: HistoryEvent[], { action, id, version, sha256, by }: Extract<OwnerArgs, { action: "approve" | "refuse" }>): void {
+/** His yes or no counts only for exactly the content he was asked about, and so does undoing it. */
+function answer(events: HistoryEvent[], { action, id, version, sha256, by }: Extract<OwnerArgs, { sha256: string }>): void {
   const made = events.find((e) => e.event === "created" && e.version === version);
   if (!made || made.sha256 !== sha256) throw new Refused(`that is not what is stored as tool ${id} now; look at it again on the Tools page.`);
   try {
     loadVersion(id, version); // the files are still the recorded ones
   } catch (err) {
     throw new Refused(`${maskArgs([(err as Error).message])}.`);
+  }
+  if (action === "unanswer") {
+    if (answersTo(events, version).length) record(made, by, { event: "unanswered", why: "the owner undid his answer" });
+    return;
   }
   const yes = action === "approve";
   if (yes ? hasYes(events, version) || mayBeShared(events, version, true) : saidNo(events, version)) return;
@@ -82,7 +86,7 @@ export function decide(args: OwnerArgs): { ok: true } {
   if (!ACTIONS.includes(action)) throw new Refused(`the action must be one of ${ACTIONS.join(", ")}.`);
   if (typeof id !== "string" || !ID_RE.test(id)) throw new Refused("that is not the name of a tool.");
   const events = checkHistory(id, { archivedToo: action === "archive" || action === "restore" });
-  if (args.action === "approve" || args.action === "refuse") answer(events, args);
+  if (args.action === "approve" || args.action === "refuse" || args.action === "unanswer") answer(events, args);
   else if (action === "withdraw") stopSharing(events, by);
   else putAwayOrBack(events, args);
   if (action !== "approve" && action !== "restore") return { ok: true };

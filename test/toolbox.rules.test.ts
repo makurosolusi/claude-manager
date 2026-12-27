@@ -69,6 +69,18 @@ describe("toolbox rules", () => {
     expect(awaitsOwnerYes(same, 2, false)).toBe(true);
   });
 
+  test("reading the project is further than leaving it alone, and changing it further than reading, online or not", () => {
+    const steps = (["none", "read", "change"] as const).map((project) => ({ ...NO_REACH, project }));
+    expect(steps.map((next) => steps.map((approved) => goesBeyond(next, approved)))).toEqual([[false, false, false], [true, false, false], [true, true, false]]);
+  });
+
+  test("an undone answer counts nowhere", () => {
+    const undone = [...shipped(1), ev("approved", 1, { unconfined: true }), ev("unanswered", 1)];
+    expect([awaitsOwnerYes(undone, 1, true), awaitsOwnerYes(undone, 1, false), versionState(undone, 1, true), liveVersion(undone, true)]).toEqual([true, true, "reviewed", null]);
+    // Another content's undo changes nothing here.
+    expect(liveVersion([...shipped(1), ev("approved", 1), ev("unanswered", 1, { sha256: sha(9) })], true)).toBe(1);
+  });
+
   test("asks by the declared reach, and shows what was seen beyond it", () => {
     const wide: ToolboxReach = { project: "change", network: true, hosts: [], secrets: ["*"] };
     const events = [ev("created", 1), ev("tested", 1, { reach: wide }), ev("reviewed", 1, { by: reviewer }), ev("approved", 1), ev("shared", 1)];
