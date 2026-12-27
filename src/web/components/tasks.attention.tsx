@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { BellRing } from "lucide-react";
+import { BellRing, Users } from "lucide-react";
 import { ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { InboxRow } from "@/components/tasks.inbox.tsx";
 import { SendBackForm } from "@/components/tasks.sendback.tsx";
@@ -198,7 +198,7 @@ export function AttentionStrip({ signals, now, readOnly, stale = false, href, op
   if (signals.length === 0) return toasts;
   return (
     <section aria-label={say.team} className="@container flex flex-col gap-2">
-      <h2 className="flex items-center gap-2 text-sm font-semibold">{say.team} <span className="text-muted-foreground tabular-nums">{signals.length}</span>
+      <h2 className="flex items-center gap-2 text-sm font-semibold"><Users aria-hidden className="size-4 shrink-0 text-muted-foreground" />{say.team}<span className="text-muted-foreground tabular-nums">{signals.length}</span>
         {allHref && signals.length > shown.length && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">{say.seeAll(signals.length)}</a>}
       </h2>
       {toasts}

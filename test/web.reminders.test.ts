@@ -203,6 +203,7 @@ describe("rendering", () => {
     const closed = html(createElement(ReminderList, { ...props, doneOpen: false }));
     expect(closed).toContain('aria-label="Overdue, 1"');
     expect(closed).toContain('aria-label="Tomorrow, 1"');
+    for (const picture of ["lucide-triangle-alert", "lucide-clock", "lucide-check"]) expect(closed).toContain(picture);
     expect(closed).toContain('aria-expanded="false"');
     expect(closed).not.toContain('data-reminder="r3"');
     expect(html(createElement(ReminderList, { ...props, doneOpen: true }))).toContain('data-reminder="r3"');

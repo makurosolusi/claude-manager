@@ -1,4 +1,4 @@
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Bot } from "lucide-react";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import { FailurePanel, type Failure } from "@/components/managers.failure.tsx";
 import { OTHERS_SAY } from "@/components/managers.more.words.ts";
@@ -35,7 +35,7 @@ export function OtherSessions({ others, work, canWrite, busyId, fail, onContinue
   const t = OTHERS_SAY();
   return (
     <section aria-labelledby="others-h" className="flex flex-col gap-2">
-      <h2 id="others-h" className="text-sm font-semibold">{t.title}</h2>
+      <h2 id="others-h" className="flex items-center gap-1.5 text-sm font-semibold"><Bot aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.title}</h2>
       {fail && <FailurePanel fail={fail} busy={busyId !== null} onSuspend={(id) => failed && onContinue(failed, { suspend: id })} onFork={failed && (() => onContinue(failed, { forceFork: true }))} />}
       <ul className="flex flex-col gap-1 rounded-lg bg-card">
         {others.map((o) => {

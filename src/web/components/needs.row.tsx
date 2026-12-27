@@ -6,9 +6,9 @@ import { PressButton, RequestDetails } from "@/components/approval.actions.tsx";
 import { CardActions, TAP, TAP_SPACE, type CardMenuItem } from "@/components/card.actions.tsx";
 import { QuestionForm } from "@/components/approval.question.tsx";
 import { useAnswer } from "@/components/approval.parts.tsx";
-import { LiveDot } from "@/components/live.dot.tsx";
 import { ManagerAvatar } from "@/components/manager.avatar.tsx";
 import type { NeedsActions } from "@/components/needs.act.tsx";
+import { NeedMark } from "@/components/needs.mark.tsx";
 import { useNeedAsk } from "@/components/needs.ask.tsx";
 import { Pager, useCardPager } from "@/components/pager.tsx";
 import { SwipeRow, type SwipeActs } from "@/components/needs.swipe.tsx";
@@ -198,7 +198,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
   ];
   const body = (
     <div className="flex min-w-0 items-start gap-2">
-      <LiveDot tone={item.tone} label={item.tone === "danger" ? t.problem : t.needs} pulse={false} className="mt-1.5" />
+      <NeedMark row={row} label={item.tone === "danger" ? t.problem : t.needs} className="mt-0.5" />
       <div className={COLUMNS}>
         <div className={cn("flex min-w-0 flex-col gap-1.5 @2xl:flex-row @2xl:flex-wrap @2xl:items-baseline @2xl:gap-x-2 @2xl:gap-y-0", FIRST_COLUMN)}>
           <p className={cn("min-w-0 text-sm font-medium [overflow-wrap:anywhere]", cut)}>{link ? <a href={link.href} onClick={leave} className={cn("inline-block rounded-sm hover:underline focus-ring", TAP)}>{title}</a> : title}</p>

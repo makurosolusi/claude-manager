@@ -2,7 +2,9 @@ import { MessageSquare, PanelRightOpen } from "lucide-react";
 import type { WorkerView } from "../../host/workers.types.ts";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import type { HealthItem } from "../../server/managers.types.ts";
+import { ActMark } from "@/components/act.mark.tsx";
 import { FaceStack } from "@/components/face.stack.tsx";
+import { actOfStatus } from "@/components/status.pill.tsx";
 import { costText, ReasonLine } from "@/components/managers.cells.tsx";
 import type { Ask } from "@/components/managers.dialogs.tsx";
 import { RowMenu } from "@/components/managers.row.menu.tsx";
@@ -76,7 +78,7 @@ const UncheckedLine = () => (
 );
 
 /**
- * The row's sentence behind its coloured dot (the status label is the dot's name), Answer while it waits, and under it a
+ * The row's sentence behind its activity picture (the status label is the picture's name), Answer while it waits, and under it a
  * health or self-work line with its button, or what the sentence leaves unsaid. `clamp`: two lines, all of it on hover.
  */
 function Happening({ r, p, now, hidePaths, clamp }: { r: UnifiedRow; p: ManagerListProps; now: number; hidePaths: boolean | undefined; clamp?: boolean }) {
@@ -94,7 +96,7 @@ function Happening({ r, p, now, hidePaths, clamp }: { r: UnifiedRow; p: ManagerL
   const line = <span title={clamp ? text : undefined} className={cn("text-sm [overflow-wrap:anywhere]",LEVEL_TEXT[s.level], clamp && "line-clamp-2")}>{text}</span>;
   return (
     <span className="flex min-w-0 items-start gap-1.5">
-      <span role="img" aria-label={r.status.label} className={cn("mt-1.5 size-2 shrink-0 rounded-full", TONE_CLASSES[r.status.tone].dot)} />
+      <span role="img" aria-label={r.status.label} className="mt-0.5 inline-flex shrink-0"><ActMark act={actOfStatus(r.status)} className={TONE_CLASSES[r.status.tone].text} /></span>
       <span className="flex min-w-0 flex-col items-start gap-0.5">
         {clamp ? <Tooltip content={more ? `${text} · ${more}` : text} focusable>{line}</Tooltip> : line}
         {s.rule === "waits" && m && p.canWrite && <a href={hashHref(r.href)} onClick={stop} className={cn(buttonVariants({ size: "xs", variant: "outline" }), "max-sm:min-h-11")}>{SENTENCE_SAY().answerButton}</a>}

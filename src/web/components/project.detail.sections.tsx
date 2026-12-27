@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { SessionRow, UsageRow } from "../../server/dashboard.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
@@ -27,10 +28,10 @@ const ROW ="flex min-h-11 min-w-0 items-center gap-3 px-3 py-2 text-sm outline-h
 const LIST = "flex flex-col gap-1 overflow-hidden rounded-md";
 
 /** Titled block of the panel; `action` sits on the right of the title. */
-export function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+export function Section({ title, icon: Icon, action, children }: { title: string; icon: LucideIcon; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2">
-      <header className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">{title}</h3>{action}</header>
+      <header className="flex items-center justify-between gap-2"><h3 className="flex items-center gap-1.5 text-sm font-semibold"><Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />{title}</h3>{action}</header>
       {children}
     </section>
   );

@@ -1,4 +1,4 @@
-import { Bot, CircleCheck, Users, Wallet } from "lucide-react";
+import { Bot, CircleCheck, Radio, Users, Wallet } from "lucide-react";
 import { useContext } from "react";
 import { FaceStack, type StackBot } from "@/components/face.stack.tsx";
 import { StatStrip, type StatItem } from "@/components/kpi.card.tsx";
@@ -57,7 +57,7 @@ function LiveNote({ host }: { host: HostState }) {
   const live = host === "running";
   return (
     <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-      <span aria-hidden className={cn("size-1.5 flex-none rounded-full", live ? cn(TONE_CLASSES.success.dot, "motion-safe:animate-pulse") : TONE_CLASSES.neutral.dot)} />
+      <Radio aria-hidden className={cn("size-3.5 flex-none", live ? cn(TONE_CLASSES.success.text, "motion-safe:animate-pulse") : TONE_CLASSES.neutral.text)} />
       {live ? SUMMARY_SAY().live(LIST_POLL_MS / 1000) : SUMMARY_SAY().paused}
     </span>
   );

@@ -40,6 +40,11 @@ describe("remote card", () => {
     expect(html(node())).not.toContain("Older than this laptop");
     expect(html(node())).toContain('aria-label="Healthy"');
   });
+  test("health has its picture in its tone", () => {
+    expect(html(node())).toMatch(/text-tone-success-fg"><svg[^>]*lucide-server /);
+    expect(html(node({ blockers: 1 }))).toMatch(/aria-label="Blocked"[^>]*><svg[^>]*lucide-triangle-alert/);
+    expect(html(node({ online: false }))).toContain("lucide-server-off");
+  });
 });
 
 describe("forwards", () => {

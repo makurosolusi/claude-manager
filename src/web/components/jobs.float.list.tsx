@@ -3,9 +3,8 @@ import { isRepeating } from "@/components/repeat.chip.tsx";
 import { ChevronDown, Pause, Play, Repeat, Send, Timer, Zap } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { JobHistory } from "@/components/job.history.tsx";
-import { ActMark } from "@/components/act.mark.tsx";
+import { RunMark } from "@/components/job.runs.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
-import type { Act } from "@/lib/act.ts";
 import { SHOW_MORE_PANEL, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -75,16 +74,11 @@ interface ListProps {
 
 const RUN_TONE: Record<JobRun["status"], "info" | "success" | "danger" | "neutral"> = { running: "info", ok: "success", failed: "danger", timeout: "danger", skipped: "neutral" };
 
-/** A skipped run did nothing, so it keeps a plain dot. */
-const RUN_ACT: Record<JobRun["status"], Act | null> = { running: "think", ok: "done", failed: "failed", timeout: "failed", skipped: null };
-
-/** The last run at a glance: an activity picture and its result, or how long it has been running. */
+/** The last run at a glance: a picture and its result, or how long it has been running. A skipped run did nothing, so it keeps a plain dot. */
 export function LastRun({ run, now }: { run: JobRun; now: number }) {
   const live = run.status === "running";
-  const act = RUN_ACT[run.status];
   return (
-    <ToneBadge tone={RUN_TONE[run.status]}>
-      {act ? <ActMark act={act} size={12} /> : <LiveDot tone={RUN_TONE[run.status]} pulse={false} label="" className="mr-1" />}
+    <ToneBadge tone={RUN_TONE[run.status]} lead={run.status === "skipped" ? <LiveDot tone={RUN_TONE[run.status]} pulse={false} label="" /> : <RunMark status={run.status} />}>
       {live && <span className="sr-only">{SAY().live}</span>}
       <span className="tabular-nums">{live ? runningFor(run, now) : lastRunText(run, now)}</span>
     </ToneBadge>
@@ -108,7 +102,7 @@ function Row({ j, run, now, busy, version, onAct, rowProps }: Omit<ListProps, "j
     <li data-job={j.id} {...rowProps(j.id)} className="focus-ring flex min-w-0 flex-col gap-1 rounded-lg px-2 py-2 hover:bg-surface-hover">
       <div className="flex min-w-0 items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <a href={hashHref(`/jobs/${j.id}`)} className="truncate text-sm font-medium hover:underline max-sm:inline-flex max-sm:min-h-touch max-sm:items-center" title={j.brief}>{jobTitle(j)} · {kindLabel(j)}</a>
+          <a href={hashHref(`/jobs/${j.id}`)} className="flex min-w-0 items-center gap-1.5 text-sm font-medium hover:underline max-sm:min-h-touch" title={j.brief}><Timer aria-hidden className="size-4 shrink-0 text-muted-foreground" /><span className="min-w-0 truncate">{jobTitle(j)} · {kindLabel(j)}</span></a>
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             <ToneBadge tone={s.tone}>{s.text}</ToneBadge>
             {isRepeating(j.brief) && <span className="inline-flex items-center gap-1"><Repeat aria-hidden className="size-3.5 shrink-0" />{t.repeating}</span>}

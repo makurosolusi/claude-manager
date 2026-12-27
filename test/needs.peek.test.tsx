@@ -37,6 +37,23 @@ describe("the bell's menu", () => {
     expect(renderToStaticMarkup(<NeedsBadge />)).toContain('aria-label="4 waiting for you"');
   });
 
+  test("each row shows what it is, in the tone and with the spoken label the dot had", async () => {
+    await shows([
+      item("approval", "a", "Bash wants your approval", { say: { code: "tool-waits", facts: { tool: "Bash" } } }), item("approval", "p", "A plan waits for your yes", { say: { code: "plan-waits", facts: {} } }),
+      item("question", "q", "Which one?"), item("browser", "b:1", "Shop needs you"),
+    ]);
+    const got = rows(renderToStaticMarkup(<NeedsPeek />));
+    ["shield-check", "clipboard-check", "circle-question-mark", "key-round"].forEach((icon, i) => expect(got[i]!.html).toContain(`lucide-${icon}`));
+    for (const r of got) { expect(r.html).toContain('<span class="sr-only">Needs you</span>');expect(r.html).toContain("text-tone-warning-fg"); }
+  });
+
+  test("a problem", async () => {
+    await shows([item("crash", "m1:5", "Stopped by an error", { tone: "danger" })]);
+    const html = renderToStaticMarkup(<NeedsPeek />);
+    expect(html).toContain("lucide-triangle-alert");
+    expect(html).toContain('<span class="sr-only">Problem</span>');
+  });
+
   test("on an Indonesian page the host's own words are Indonesian, somebody else's stay", async () => {
     await shows([item("job", "a:r1", "Job failed: news", { say: { code: "job-failed", facts: { job: "news" } } }), item("question", "task", "Check the export", { taskId: 7 }), item("friend", "f1", "Rusa asks for work")]);
     setCurrentLang("id");

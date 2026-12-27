@@ -1,6 +1,6 @@
 import type React from "react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Maximize2, Minimize2, X } from "lucide-react";
+import { ArrowLeft, ListTodo, Maximize2, Minimize2, X } from "lucide-react";
 import { FOCUS, ICON_BTN } from "@/components/workspace.header.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { closeHref, closeTasks, escClosesTasks, OVERLAY_OPEN, placeHref } from "@/lib/tasks.route.ts";
@@ -66,7 +66,7 @@ export function TasksPanel({ place, params, autoFocus, children }: { place: "pan
     <section ref={region} id={TASKS_REGION_ID} aria-label={say.tasks}className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       <div className="flex h-11 flex-none items-center gap-1 border-b px-2">
         {place === "full" && <a href={close} onClick={onClose} className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-11 ${FOCUS}`}><ArrowLeft aria-hidden className="size-4" />{back}</a>}
-        {place === "panel" && <h2 className="px-1.5 text-sm font-medium">{say.tasks}</h2>}
+        {place === "panel" && <h2 className="flex items-center gap-1.5 px-1.5 text-sm font-medium"><ListTodo aria-hidden className="size-4 shrink-0 text-muted-foreground" />{say.tasks}</h2>}
         <div className="ml-auto flex items-center gap-1">
           {place === "panel"
             ? <IconLink href={placeHref(params, "full")} label={say.full}><Maximize2 aria-hidden className="size-4" /></IconLink>

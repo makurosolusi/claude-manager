@@ -1,5 +1,5 @@
 import { useEffect, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { ChevronRight } from "lucide-react";
+import { Check, ChevronRight, Clock, TriangleAlert } from "lucide-react";
 import { ReminderItem, type RowAction } from "@/components/reminder.item.tsx";
 import { cn } from "@/lib/cn.ts";
 import type { Reminder } from "@/lib/reminders.client.ts";
@@ -75,10 +75,11 @@ export function ReminderList({ groups, now, names, canWrite, selected, doneOpen,
               <button type="button" id={`rg-${g.key}`} aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}
                 className="flex min-h-11 items-center gap-1.5 self-start rounded-md px-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase outline-hidden hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8">
                 <ChevronRight aria-hidden className={cn("size-4 motion-safe:transition-transform", showDone && "rotate-90")} />
-                {g.label}<span className="rounded-full bg-muted px-1.5 tabular-nums">{g.items.length}</span>
+                <Check aria-hidden className="size-3.5 shrink-0" />{g.label}<span className="rounded-full bg-muted px-1.5 tabular-nums">{g.items.length}</span>
               </button>
             ) : (
               <h2 id={`rg-${g.key}`} className={cn("flex items-center gap-1.5 px-2 text-xs font-semibold tracking-wide uppercase", g.key === "overdue" ? "text-tone-danger-fg" : "text-muted-foreground")}>
+                {g.key === "overdue" ? <TriangleAlert aria-hidden className="size-3.5 shrink-0" /> : <Clock aria-hidden className="size-3.5 shrink-0" />}
                 {g.label}<span className="rounded-full bg-muted px-1.5 text-muted-foreground tabular-nums">{g.items.length}</span>
               </h2>
             )}

@@ -1,4 +1,4 @@
-import { EyeOff, FolderOpen, History, MessageSquare } from "lucide-react";
+import { Boxes, Brain, Coins, EyeOff, FolderOpen, History, MessageSquare, MessagesSquare, Timer, Users } from "lucide-react";
 import type { Overview, Page, ProjectRow, SessionRow } from "../../server/dashboard.types.ts";
 import type { JobListResponse } from "../../server/jobs.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
@@ -102,22 +102,22 @@ function Body({ row: r, since, range, now, managers, memory, agents, tick, onHid
         <div className="flex flex-col gap-1 rounded-md bg-foreground/[0.04] p-2.5"><dt className="text-xs text-muted-foreground">{t.status}</dt><dd className="flex flex-wrap items-center gap-2"><Activity lastTs={r.last_ts} now={now} /><CacheBadge ratio={cacheHitRate(r)} /></dd></div>
       </dl>
 
-      <Section title={t.perDay} action={chart && <CostLegend series={chart.series} />}>
+      <Section title={t.perDay} icon={Coins} action={chart && <CostLegend series={chart.series} />}>
         {ov.error ? fail(t.loadSpend, ov.error) : chart ? <CostChart series={chart.series} points={chart.points} models={chart.models} /> : <Lines n={1} />}
         {ov.data && <p className="text-xs text-muted-foreground tabular-nums">{t.inPeriod(fmtInt(ov.data.total.requests), fmtInt(ov.data.total.sessions))}</p>}
       </Section>
 
-      <Section title={t.models}>{ov.error ? null : ov.data ? <ModelList models={ov.data.byModel.slice(0, TOP_MODELS)} /> : <Lines />}</Section>
+      <Section title={t.models} icon={Boxes}>{ov.error ? null : ov.data ? <ModelList models={ov.data.byModel.slice(0, TOP_MODELS)} /> : <Lines />}</Section>
 
-      <Section title={t.topSessions} action={<a href={links.sessions} className="text-xs text-muted-foreground underline-offset-2 hover:underline">{t.viewAll}</a>}>
+      <Section title={t.topSessions} icon={MessagesSquare} action={<a href={links.sessions} className="text-xs text-muted-foreground underline-offset-2 hover:underline">{t.viewAll}</a>}>
         {ss.error ? fail(t.loadSessions, ss.error) : ss.data ? <SessionList sessions={ss.data.items} /> : <Lines />}
       </Section>
 
-      <Section title={t.people}>{agents ? <PeopleList managers={managers} agents={agents} root={r.project} /> : <Lines n={2} />}</Section>
+      <Section title={t.people} icon={Users}>{agents ? <PeopleList managers={managers} agents={agents} root={r.project} /> : <Lines n={2} />}</Section>
 
-      <Section title={t.memory}><MemoryLine notes={memory?.notes ?? null} href={links.memory} /></Section>
+      <Section title={t.memory} icon={Brain}><MemoryLine notes={memory?.notes ?? null} href={links.memory} /></Section>
 
-      <Section title={t.jobs} action={<a href={hashHref("/jobs")} className="text-xs text-muted-foreground underline-offset-2 hover:underline">{t.allJobs}</a>}>
+      <Section title={t.jobs} icon={Timer} action={<a href={hashHref("/jobs")} className="text-xs text-muted-foreground underline-offset-2 hover:underline">{t.allJobs}</a>}>
         {jobs.error ? fail(t.loadJobs, jobs.error) : jobs.data ?<JobList jobs={jobs.data.items.filter((j) => j.project === r.project)} /> : <Lines n={1} />}
       </Section>
     </div>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, Copy, Maximize2, MessageSquareShare, TriangleAlert } from "lucide-react";
+import { Archive, Copy, Maximize2, MessageSquareShare, TriangleAlert, Wrench, type LucideIcon } from "lucide-react";
 import type { SessionListRow } from "../../server/dashboard.types.ts";
 import type { RequestsResponse, SessionDetailFull } from "../../server/session.detail.types.ts";
 import { Sheet } from "@/components/job.sheet.tsx";
@@ -11,6 +11,7 @@ import { AgentsCost, ModelMix, RequestTimeline, Section, TokenBreakdown } from "
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { isNotFound, useApi } from "@/lib/api.client.ts";
 import { fmtInt, fmtTime } from "@/lib/format.ts";
+import { KPI_ICON, UI_ICON } from "@/lib/icon.map.ts";
 import { fmtSpan } from "@/lib/sessions.day.ts";
 import { useNow } from "@/lib/now.ts";
 import { chatName } from "@/lib/plain.names.ts";
@@ -29,9 +30,9 @@ interface Props {
   onClose: () => void;
 }
 
-const Stat = ({ label, children }: { label: string; children: React.ReactNode }) => (
+const Stat = ({ label, icon: Icon, children }: { label: string; icon: LucideIcon; children: React.ReactNode }) => (
   <div className="flex flex-col gap-0.5 rounded-md bg-foreground/[0.04] px-3 py-2">
-    <span className="text-[11px] text-muted-foreground">{label}</span>
+    <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Icon aria-hidden className="size-3.5 shrink-0" />{label}</span>
     <span className="text-sm font-semibold tabular-nums">{children}</span>
   </div>
 );
@@ -73,15 +74,15 @@ export function SessionSidePanel({ id, row, tick, canWrite, actions, onArchive, 
                   <span>Started {fmtTime(s.first_ts, now)} · {fmtSpan(s.first_ts, s.last_ts)}</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <Stat label="Cost (est.)"><CostCell usd={s.cost_usd} unpriced={s.unpriced} /></Stat>
-                  <Stat label="Requests">{fmtInt(s.requests)}</Stat>
-                  <Stat label="Agents">{fmtInt(s.agents)}</Stat>
-                  <Stat label="Compactions">{fmtInt(detail.data!.compactions)}</Stat>
+                  <Stat label="Cost (est.)" icon={KPI_ICON.cost}><CostCell usd={s.cost_usd} unpriced={s.unpriced} /></Stat>
+                  <Stat label="Requests" icon={KPI_ICON.requests}>{fmtInt(s.requests)}</Stat>
+                  <Stat label="Agents" icon={KPI_ICON.agents}>{fmtInt(s.agents)}</Stat>
+                  <Stat label="Compactions" icon={UI_ICON.compaction}>{fmtInt(detail.data!.compactions)}</Stat>
                 </div>
                 <AgentsCost agents={detail.data!.agents} />
                 <div className="grid gap-6 sm:grid-cols-2"><ModelMix models={detail.data!.models} /><TokenBreakdown s={s} /></div>
                 <RequestTimeline rows={reqs.data?.items} total={reqs.data?.total ?? 0} error={reqs.error} />
-                <Section title="Tools and files">
+                <Section title="Tools and files" icon={Wrench}>
                   <ToolsPanel tools={detail.data!.tools} />
                   <p className="text-xs text-fg-subtle">File paths are not recorded for analytics. Open the session in Workspace to see its changes.</p>
                 </Section>
