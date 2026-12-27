@@ -67,6 +67,9 @@ describe("managers list rows", () => {
     expect(h).toContain('aria-label="Working"');
     expect(h).not.toContain(">Idle<");
     expect(h).toContain("Ready since ");
+    expect(h).toMatch(/aria-label="Working"[^>]*><span data-act="think"/); // the picture of what it does, in the dot's place
+    expect(h).toMatch(/aria-label="Idle"[^>]*><span data-act="asleep"/);
+    expect(h).not.toContain("size-2 shrink-0 rounded-full");
   });
 
   test("Answer shows only for a manager that waits, and not read-only", () => {

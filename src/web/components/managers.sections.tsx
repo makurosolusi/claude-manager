@@ -31,7 +31,7 @@ export function RunningSection({ rows, onNew, ...p }: Base & { rows: readonly Un
   const t = SECTIONS_SAY();
   return (
     <section aria-labelledby="running-h" className="flex flex-col gap-3">
-      <h2 id="running-h" className="flex items-baseline gap-2 text-base font-semibold">{t.runningNow}<span className="text-sm font-normal text-muted-foreground tabular-nums">{rows.length}</span></h2>
+      <h2 id="running-h" className="flex items-baseline gap-2 text-base font-semibold"><Activity aria-hidden className="size-4 shrink-0 self-center text-muted-foreground" />{t.runningNow}<span className="text-sm font-normal text-muted-foreground tabular-nums">{rows.length}</span></h2>
       {rows.length === 0 ? (
         <EmptyState bot="manager" title={t.nothingRunning} line={t.runningEmpty} action={p.canWrite ? { label: t.newManager, onClick: onNew } : undefined} size="compact" className="rounded-lg bg-card" />
       ) : (

@@ -1,4 +1,4 @@
-import { Cable, TriangleAlert } from "lucide-react";
+import { Cable, Server, ServerOff, TriangleAlert } from "lucide-react";
 import { CollapsibleCard } from "@/components/collapsible.card.tsx";
 import { RemoteDetail } from "@/components/remote.card.detail.tsx";
 import type { Notify } from "@/components/remote.toasts.tsx";
@@ -19,13 +19,15 @@ export function RemoteCard(p: { node: NodeSummary; /** From an earlier visit, no
   const t = REMOTES_SAY();
   const unchecked = { tone: "neutral" as const, label: notChecked(), text: notChecked() };
   const health = p.stale ? unchecked : healthOf(node, tunnel);
+  const HealthIcon = !node.online ? ServerOff : health.tone === "success" ? Server : TriangleAlert;
   const drift = driftText(node.drift);
   const badge = !node.remote ? null : p.stale && !tunnel ? unchecked : tunnelBadge({ state: tunnel?.state ?? (node.remote.tunnelOn ? "connecting" : "stopped") }, p.hostRunning);
   const count = p.forwards ? p.forwards.length : (node.forwards ?? 0);
   const summary = (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span className="flex min-w-0 items-center gap-2">
-        <span role="img" aria-label={health.label} title={health.label} className={`size-2.5 flex-none rounded-full ${TONE_CLASSES[health.tone].dot}`} />
+        {p.stale ? <span role="img" aria-label={health.label} title={health.label} className={`size-2.5 flex-none rounded-full ${TONE_CLASSES[health.tone].dot}`} />
+          : <span role="img" aria-label={health.label} title={health.label} className={`inline-flex flex-none ${TONE_CLASSES[health.tone].text}`}><HealthIcon aria-hidden className="size-3.5" /></span>}
         <span className="truncate font-medium">{node.name}</span>
         {node.version && <span className="flex-none text-xs tabular-nums text-muted-foreground">v{node.version}</span>}
         {drift && <span role="img" aria-label={drift} title={drift} className="flex-none text-tone-warning-fg"><TriangleAlert aria-hidden className="size-3.5" /></span>}
