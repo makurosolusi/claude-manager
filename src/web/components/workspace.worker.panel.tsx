@@ -132,7 +132,7 @@ export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hideP
       </header>
       {state === "working" && !readOnly && (
         <div className="flex flex-col gap-1 border-b px-3 py-2">
-          <Button size="sm" variant="outline" disabled={stopping || w.status === "stopping"} onClick={stop} className="self-start"><CircleStop aria-hidden className="size-4" />{w.status === "stopping" ? t.stopping : t.stop(nick)}</Button>
+          <Button size="sm" variant="outline" busy={w.status === "stopping" && "run"} disabled={stopping || w.status === "stopping"} onClick={stop} className="self-start"><CircleStop aria-hidden className="size-4" />{w.status === "stopping" ? t.stopping : t.stop(nick)}</Button>
           {stopError && <p role="alert" className="text-xs text-tone-danger-fg">{stopError}</p>}
         </div>
       )}

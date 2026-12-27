@@ -46,7 +46,7 @@ export function SilentLine({ managerId, workers, pool, hidePaths, readOnly, onAs
     <Strip tone="warning" icon={Hourglass} action={readOnly ? undefined : (
       <span className="flex gap-2">
         <Button size="sm" variant="outline" disabled={asked === w.taskId} onClick={() => { setAsked(w.taskId); onAsk(askText(plainTaskTitle(w.description.trim()) || who)); }} className="max-sm:min-h-11">{asked === w.taskId ? t.asked : t.ask}</Button>
-        <Button size="sm" variant="outline" disabled={stopping} onClick={stop} className="max-sm:min-h-11">{stopping ? t.stopping : t.stop}</Button>
+        <Button size="sm" variant="outline" busy={stopping && "run"} disabled={stopping} onClick={stop} className="max-sm:min-h-11">{stopping ? t.stopping : t.stop}</Button>
       </span>
     )}>
       <span className="font-medium">{who}</span>{t.quiet(w.idleMin)}{task && <>: {task}</>}{silent.length > 1 && t.others(silent.length - 1)}

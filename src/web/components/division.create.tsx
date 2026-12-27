@@ -119,7 +119,7 @@ function Wizard({ data, onClose, onReload }: Omit<Props, "open">) {
         <span className="min-w-0 truncate text-sm text-muted-foreground">{step === 2 ? `${v.name.trim()} · ${agentsText(roster.size)}` : ""}</span>
         <div className="flex gap-2">
           <Button type="button" variant="outline" onClick={() => (step ? setStep(step - 1) : onClose())}>{step ? say.back : say.cancel}</Button>
-          <Button type="submit" disabled={busy || !canNext}>{step < 2 ? say.next : busy ? say.creating : say.create}</Button>
+          <Button type="submit" busy={busy && step >= 2 && "write"} disabled={busy || !canNext}>{step < 2 ? say.next : busy ? say.creating : say.create}</Button>
         </div>
       </div>
     </form>

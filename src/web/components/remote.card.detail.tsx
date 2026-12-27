@@ -63,7 +63,7 @@ export function RemoteDetail(p: { node: NodeSummary; /** `node` was not read aga
       <NodeThreadView name={node.name} unread={node.unacked} now={p.now} />
       {editing && <RemoteEditInline node={node} notify={notify} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); onChanged(); }} />}
       <div className="flex flex-wrap items-center gap-2 border-t pt-3">
-        <Button size="sm" variant="outline" disabled={checking} onClick={() => setChecks((n) => n + 1)}>{checking ? t.checking : t.checkNow}</Button>
+        <Button size="sm" variant="outline" busy={checking && "look"} disabled={checking} onClick={() => setChecks((n) => n + 1)}>{checking ? t.checking : t.checkNow}</Button>
         <Button size="sm" variant="outline" disabled={p.stale} aria-expanded={editing} onClick={() => setEditing((e) => !e)}>{t.edit}</Button>
         <Button size="sm" variant="outline" disabled={busy || p.stale || attended === null} onClick={() => void toggle()}>{attended === null ? t.attendedUnknown : attended ? t.setUnattended : t.setAttended}</Button>
         <FieldHint text={t.help.attended} label={t.attendedHelp} />

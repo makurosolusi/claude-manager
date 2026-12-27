@@ -190,7 +190,7 @@ export function ActivityAll({ tick, only, since, onVerdict }: { tick: number; on
       <ActivityDigest rows={list.visible} since={since} tick={tick} card />
       {list.left > 0 && <ShowMore left={list.left} onMore={list.more} />}
       {list.left === 0 && merged.more.length > 0 && !loading && (
-        <div><Button variant="outline" size="sm" className="max-sm:min-h-11" disabled={paging} onClick={() => void showMore()}>{paging ? SAY().loading : SAY().more}</Button></div>
+        <div><Button variant="outline" size="sm" className="max-sm:min-h-11" busy={paging && "look"} disabled={paging} onClick={() => void showMore()}>{paging ? SAY().loading : SAY().more}</Button></div>
       )}
     </div>
   );

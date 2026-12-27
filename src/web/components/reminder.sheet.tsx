@@ -109,7 +109,7 @@ function Form({ editing, initial, onDone, onClose }: { editing?: Reminder; initi
       {failure && <p role="alert" className="text-sm text-tone-danger-fg">{failure}</p>}
       <div className="sticky bottom-0 -mx-4 flex justify-end gap-2 border-t bg-card px-4 pt-3 sm:-mx-5 sm:px-5">
         <Button type="button" variant="outline" className="max-sm:min-h-11 max-sm:flex-1" disabled={busy} onClick={onClose}>{t.cancel}</Button>
-        <Button type="submit" className="max-sm:min-h-11 max-sm:flex-1" disabled={busy}>{busy ? t.saving : editing ? t.save : t.add}</Button>
+        <Button type="submit" className="max-sm:min-h-11 max-sm:flex-1" busy={busy && "write"} disabled={busy}>{busy ? t.saving : editing ? t.save : t.add}</Button>
       </div>
     </form>
   );

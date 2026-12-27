@@ -50,7 +50,7 @@ export function SleepActive({ s, writable, busy, onWake }: { s: SleepView; writa
         </p>
       </div>
       <a href={SLEEP_REPORT_HREF} className={LINK_CLASSES()}>{t.report}</a>
-      {writable && <Button disabled={busy} onClick={onWake} className={BTN}>{busy ? t.waking : t.wake}</Button>}
+      {writable && <Button busy={busy && "run"} disabled={busy} onClick={onWake} className={BTN}>{busy ? t.waking : t.wake}</Button>}
     </div>
   );
 }

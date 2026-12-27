@@ -72,7 +72,7 @@ export function PackHireForm({ target, etag, busy, onBusy, onClose, onHired, onR
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={onClose}>{SAY().cancel}</Button>
         {!plan && !checking && <Button type="button" className="max-sm:min-h-11" onClick={() => void check("")}>{SAY().retry}</Button>}
-        <Button type="submit" className="max-sm:min-h-11" disabled={!plan || busy || checking || !divisionId.trim()}>{busy ? SAY().hiring : SAY().hireDivision}</Button>
+        <Button type="submit" className="max-sm:min-h-11" busy={busy && "tool"} disabled={!plan || busy || checking || !divisionId.trim()}>{busy ? SAY().hiring : SAY().hireDivision}</Button>
       </div>
     </form>
   );

@@ -51,7 +51,7 @@ export function OtherSessions({ others, work, canWrite, busyId, fail, onContinue
                 {canWrite && <span className="mt-1 max-w-prose text-xs text-muted-foreground">{act.help}</span>}
               </span>
               {canWrite && (
-                <Button size="sm" variant="outline" disabled={busyId === o.sessionId} onClick={() => onContinue(o)} className="min-h-11 w-full sm:min-h-0 sm:w-auto">
+                <Button size="sm" variant="outline" busy={busyId === o.sessionId && "run"} disabled={busyId === o.sessionId} onClick={() => onContinue(o)} className="min-h-11 w-full sm:min-h-0 sm:w-auto">
                   {busyId === o.sessionId ? t.working : act.label}
                 </Button>
               )}

@@ -73,7 +73,7 @@ function Steps({ row, tick }: { row: WorkRowItem; tick: number }) {
       {!page && !error && <p role="status" className="text-sm text-muted-foreground">{SAY().loading}</p>}
       {page && (page.steps.length ? <StepList steps={page.steps} /> : <p className="text-sm text-muted-foreground">{SAY().none}</p>)}
       {page?.next && (
-        <div><Button variant="outline" size="sm" className="max-sm:min-h-11" disabled={busy} onClick={() => void load(page.next)}>{busy ? SAY().loading : SAY().more}</Button></div>
+        <div><Button variant="outline" size="sm" className="max-sm:min-h-11" busy={busy && "look"} disabled={busy} onClick={() => void load(page.next)}>{busy ? SAY().loading : SAY().more}</Button></div>
       )}
     </div>
   );

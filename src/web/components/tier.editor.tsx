@@ -98,7 +98,7 @@ export function TierEditor({ open, tier, models, items, preselect, onSave, onClo
       </p>
       <div className="mt-5 flex justify-end gap-2">
         <Button type="button" variant="outline" disabled={busy} onClick={onClose} className={FOCUS}>Cancel</Button>
-        <Button type="button" disabled={!changed || busy} onClick={save} className={FOCUS}>{busy ? "Saving…" : "Change model"}</Button>
+        <Button type="button" busy={busy && "write"} disabled={!changed || busy} onClick={save} className={FOCUS}>{busy ? "Saving…" : "Change model"}</Button>
       </div>
     </dialog>
   );

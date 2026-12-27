@@ -99,7 +99,7 @@ export function TokenStep({ disabled, onSaved, onBack }: { disabled: boolean; on
       <ShapeHint id={`${field}-hint`} raw={raw} />
       {error && <NoticeBar tone="danger" onClose={() => setError(null)}>{error}</NoticeBar>}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={disabled || busy || shape.kind !== "ok"}>{busy ? t.checking : t.save}</Button>
+        <Button type="submit" busy={busy && "look"} disabled={disabled || busy || shape.kind !== "ok"}>{busy ? t.checking : t.save}</Button>
         {onBack && <Button type="button" variant="outline" onClick={onBack}>{t.back}</Button>}
       </div>
       <p className="text-xs text-muted-foreground">{t.terminal} <Code>{TOKEN_CLI}</Code></p>

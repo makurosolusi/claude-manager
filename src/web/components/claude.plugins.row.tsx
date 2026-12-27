@@ -87,7 +87,7 @@ export function pluginItem(p: PluginRow, c: Ctx): ClaudeListItem {
     ),
     actions: c.readOnly ? undefined : other ? <span className="text-xs text-muted-foreground">{t.otherProject}</span> : (
       <>
-        {hasUpdate && <Button size="xs" disabled={c.locked} onClick={() => c.onAction("update", p.id, p.scope, p.projectPath)} className={TAP}>{c.pending === `update:${p.id}` ? t.updating : t.update}</Button>}
+        {hasUpdate && <Button size="xs" busy={c.pending === `update:${p.id}` && "tool"} disabled={c.locked} onClick={() => c.onAction("update", p.id, p.scope, p.projectPath)} className={TAP}>{c.pending === `update:${p.id}` ? t.updating : t.update}</Button>}
         <ClaudeRowMenu name={name} items={pluginMenu(p, c, hasUpdate)} />
       </>
     ),

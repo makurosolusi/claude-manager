@@ -456,7 +456,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
       {notice && (
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 px-2 text-xs">
           <p role="alert" className="text-tone-danger-fg">{notice}</p>
-          {tooLong && root && <Button type="button" size="xs" variant="outline" disabled={filing === "busy"} onClick={makeFile}>{filing === "busy" ? t.making : t.make}</Button>}
+          {tooLong && root && <Button type="button" size="xs" variant="outline" busy={filing === "busy" && "write"} disabled={filing === "busy"} onClick={makeFile}>{filing === "busy" ? t.making : t.make}</Button>}
         </div>
       )}
     </div>

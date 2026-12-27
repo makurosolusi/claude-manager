@@ -103,7 +103,7 @@ function AddForward({ node, stale, notify, onChanged }: { node: string; stale: b
         <label className="flex flex-col gap-1 text-xs">{t.onNode(node)}<Input value={remote} onChange={(e) => setRemote(e.target.value)} inputMode="numeric" autoComplete="off" placeholder="3000" className="w-28 font-mono max-sm:min-h-11" /></label>
         <label className="flex flex-col gap-1 text-xs">{t.hostOptional}<Input value={host} onChange={(e) => setHost(e.target.value)} autoComplete="off" spellCheck={false} placeholder={DEFAULT_REMOTE_HOST} className="w-36 font-mono max-sm:min-h-11" /></label>
         <label className="flex flex-col gap-1 text-xs">{t.labelOptional}<Input value={label} onChange={(e) => setLabel(e.target.value)} autoComplete="off" maxLength={LABEL_MAX} placeholder={t.labelHint} className="w-36 max-sm:min-h-11" /></label>
-        <Button type="submit" size="sm" variant="outline" disabled={!can}>{busy ? t.adding : t.addForward}</Button>
+        <Button type="submit" size="sm" variant="outline" busy={busy && "write"} disabled={!can}>{busy ? t.adding : t.addForward}</Button>
       </div>
       <p id={`pc-${node}`} role="status" className={`min-h-4 text-xs ${hint?.bad ? "text-tone-danger-fg" : "text-muted-foreground"}`}>{hint?.text ?? ""}</p>
     </form>

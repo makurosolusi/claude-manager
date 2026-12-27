@@ -124,7 +124,7 @@ export function SleepForm({ policy, busy, onStart }: Props) {
       </details>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
         {blocker && <p className="text-xs text-muted-foreground">{blocker}.</p>}
-        <Button type="submit" disabled={busy || !!blocker || !turnsOk || (span === null && !until)} className="max-sm:min-h-11 max-sm:w-full">{busy ? t.starting : t.start}</Button>
+        <Button type="submit" busy={busy && "run"} disabled={busy || !!blocker || !turnsOk || (span === null && !until)} className="max-sm:min-h-11 max-sm:w-full">{busy ? t.starting : t.start}</Button>
       </div>
     </form>
   );

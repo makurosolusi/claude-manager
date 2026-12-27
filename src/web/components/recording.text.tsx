@@ -239,7 +239,7 @@ function Heard({ row, onPlay, q, on, onFix, onEdit, drafts }: HeardProps) {
                 }}
                 className="field-sizing-content w-full resize-none rounded-md border border-input bg-background px-2 py-1 text-[0.9375rem] leading-7 focus-ring max-sm:text-base" />
               <div className="flex flex-wrap items-center gap-2">
-                <Button size="xs" className="max-sm:min-h-touch max-sm:px-4" disabled={fix.busy || !fix.draft.trim()} onClick={save}>{fix.busy ? t.saving : t.save}</Button>
+                <Button size="xs" className="max-sm:min-h-touch max-sm:px-4" busy={fix.busy && "write"} disabled={fix.busy || !fix.draft.trim()} onClick={save}>{fix.busy ? t.saving : t.save}</Button>
                 <Button size="xs" variant="ghost" className="max-sm:min-h-touch max-sm:px-4" disabled={fix.busy} onClick={close}>{t.cancel}</Button>
               </div>
             </div>

@@ -62,7 +62,7 @@ export function KeyField({ p, disabled, spot, optional = false, onChanged }: {
           <Input ref={input} id={id} type="password" autoComplete="off" spellCheck={false} disabled={disabled || busy} placeholder={p.keySaved ? "Paste the new key" : "Paste the key"}
             className={TAP} onChange={(e) => setFilled(e.target.value.trim() !== "")} />
           <div className="grid shrink-0 auto-cols-fr grid-flow-col gap-2 sm:flex">
-            <Button type="submit" variant={replacing ? "outline" : "default"} className={TAP} disabled={disabled || busy || !filled}>{busy ? "Saving…" : "Save key"}</Button>
+            <Button type="submit" variant={replacing ? "outline" : "default"} className={TAP} busy={busy && "write"} disabled={disabled || busy || !filled}>{busy ? "Saving…" : "Save key"}</Button>
             {replacing ? <Button type="button" variant="ghost" className={TAP} disabled={busy} onClick={() => setReplacing(false)}>Cancel</Button> : remove}
           </div>
         </form>
@@ -178,7 +178,7 @@ export function ProviderPanel({ p, view, now, disabled, checking, onView, onRelo
           <Input id={id} value={text} disabled={off} placeholder="https://your-server/v1" inputMode="url" autoComplete="off" spellCheck={false} aria-describedby={`${id}-hint`} className={TAP} onChange={(e) => setText(e.target.value)} />
           {(dirty || (fallback && saved !== fallback)) && (
             <div className="grid shrink-0 auto-cols-fr grid-flow-col gap-2 sm:flex">
-              {dirty && <Button type="submit" variant="outline" className={TAP} disabled={off || !text.trim()}>{busy === "address" ? "Saving…" : "Save"}</Button>}
+              {dirty && <Button type="submit" variant="outline" className={TAP} busy={busy === "address" && "write"} disabled={off || !text.trim()}>{busy === "address" ? "Saving…" : "Save"}</Button>}
               {fallback && saved !== fallback ? <Button type="button" variant="outline" className={TAP} disabled={off} aria-label={`Reset the ${p.name} address`} onClick={() => void work("address", () => saveAddress(null))}>Reset</Button>
                 : <Button type="button" variant="ghost" className={TAP} disabled={off} onClick={() => setText(saved)}>Undo</Button>}
             </div>

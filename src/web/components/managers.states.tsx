@@ -25,7 +25,7 @@ export function HostDownPanel({ cause, canWrite, busy, onStart, stoppedByOwner =
       <p className="text-sm">{stoppedByOwner ? t.stayDown : cause}</p>
       {canWrite && (
         <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-          <Button onClick={onStart} disabled={busy} className="min-h-11 w-full sm:min-h-0 sm:w-auto">{busy ? t.starting : t.startHost}</Button>
+          <Button onClick={onStart} busy={busy && "run"} disabled={busy} className="min-h-11 w-full sm:min-h-0 sm:w-auto">{busy ? t.starting : t.startHost}</Button>
           <Button variant="outline" onClick={() => location.reload()} className="min-h-11 w-full sm:min-h-0 sm:w-auto">{t.reload}</Button>
         </div>
       )}

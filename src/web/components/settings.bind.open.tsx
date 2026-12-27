@@ -38,7 +38,7 @@ export function OpenAddress() {
     <div className="flex flex-col items-start gap-3 rounded-md bg-foreground/[0.04] p-4">
       <p className="text-sm text-muted-foreground">{t.note}</p>
       {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
-      {applied ? <BindApplied applied={applied} /> : <Button type="button" disabled={busy} onClick={() => setAsking(true)} className="min-h-11 sm:min-h-0">{busy ? t.working : t.open}</Button>}
+      {applied ? <BindApplied applied={applied} /> : <Button type="button" busy={busy && "run"} disabled={busy} onClick={() => setAsking(true)} className="min-h-11 sm:min-h-0">{busy ? t.working : t.open}</Button>}
       <ConfirmDialog open={asking} title={t.title} body={`${exposureWarning(KEY, { value: ALL_NETWORKS }, null)} ${applyQuestion()}`} confirmLabel={t.open} busy={busy}
         onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); void apply(saveOpenAddress); }} />
     </div>

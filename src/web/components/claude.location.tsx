@@ -51,7 +51,7 @@ function PathForm({ busy, error, onSave, autoFocus }: { busy: boolean; error: st
       <label htmlFor={id} className="text-xs font-medium">{t.label}</label>
       <div className="flex flex-wrap gap-2">
         <Input id={id} value={path} onChange={(e) => setPath(e.target.value)} placeholder="/Users/you/.local/bin/claude" spellCheck={false} autoFocus={autoFocus} className="min-w-0 flex-[1_1_16rem] font-mono text-sm" aria-invalid={error ? true : undefined} />
-        <Button type="submit" disabled={busy || !path.trim()}>{busy ? t.checking : t.use}</Button>
+        <Button type="submit" busy={busy && "look"} disabled={busy || !path.trim()}>{busy ? t.checking : t.use}</Button>
       </div>
       <p className="text-xs text-muted-foreground">{t.printsBefore} <code className="font-mono">command -v claude</code> {t.printsAfter}</p>
       {error && <p role="alert" className="text-xs break-words text-tone-danger-fg">{error}</p>}

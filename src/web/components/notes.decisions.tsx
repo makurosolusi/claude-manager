@@ -25,7 +25,7 @@ export function NoteDecisions({ items, canSave, onSave }: { items: readonly Deci
         {items.map((d) => (
           <li key={d.key} className="flex min-w-0 flex-wrap items-center gap-2 py-0.5">
             <span className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{d.text}</span>
-            <Button size="xs" variant="outline" disabled={!canSave || busy !== null} onClick={() => void save(d.key)}>{busy === d.key ? t.saving : t.save}</Button>
+            <Button size="xs" variant="outline" busy={busy === d.key && "write"} disabled={!canSave || busy !== null} onClick={() => void save(d.key)}>{busy === d.key ? t.saving : t.save}</Button>
           </li>
         ))}
       </ul>

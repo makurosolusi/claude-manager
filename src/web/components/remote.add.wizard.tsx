@@ -66,7 +66,7 @@ export function RemoteAddWizard({ notify, onAdded, onClose, hosts = [] }: { noti
       <form onSubmit={(e) => { e.preventDefault(); void test(alias); }} className="flex flex-wrap items-end gap-2">
         <label className="flex min-w-0 flex-1 basis-56 flex-col gap-1 text-sm"><span className="flex items-center gap-1">{t.sshStep}<FieldHint text={t.help.sshAddress} label={t.sshAddress} /></span>
           <Input autoFocus value={alias} onChange={(e) => reset(e.target.value)} disabled={testing || saving} autoComplete="off" spellCheck={false} placeholder={t.sshPlaceholder} className="font-mono max-sm:min-h-11" /></label>
-        <Button type="submit" variant="outline" disabled={!alias.trim() || testing || saving}>{testing ? t.testing : t.test}</Button>
+        <Button type="submit" variant="outline" busy={testing && "web"} disabled={!alias.trim() || testing || saving}>{testing ? t.testing : t.test}</Button>
       </form>
       <div aria-live="polite">
         {testing && <p className="text-sm text-muted-foreground">{t.connecting}</p>}
@@ -86,7 +86,7 @@ export function RemoteAddWizard({ notify, onAdded, onClose, hosts = [] }: { noti
         <form onSubmit={(e) => void save(e)} className="flex flex-wrap items-end gap-2">
           <label className="flex min-w-0 flex-1 basis-56 flex-col gap-1 text-sm">{t.nameStep}
             <Input value={name} onChange={(e) => setName(e.target.value)} disabled={saving} autoComplete="off" spellCheck={false} className="max-sm:min-h-11" /></label>
-          <Button type="submit" disabled={!name.trim() || saving}>{saving ? t.saving : t.save}</Button>
+          <Button type="submit" busy={saving && "write"} disabled={!name.trim() || saving}>{saving ? t.saving : t.save}</Button>
         </form>
       )}
     </section>

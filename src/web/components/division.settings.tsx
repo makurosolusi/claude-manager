@@ -78,7 +78,7 @@ export function DivisionSettings({ division: d, otherNames, busy, onWrite, onDel
           <span className="text-sm font-medium">{say.unsavedLine}</span>
           <div className="flex gap-2">
             <Button type="button" variant="ghost" className="max-sm:min-h-11" disabled={busy} onClick={discard}>{say.discard}</Button>
-            <Button type="submit" className="max-sm:min-h-11" disabled={busy || !!error}>{busy ? say.saving : say.save}</Button>
+            <Button type="submit" className="max-sm:min-h-11" busy={busy && "write"} disabled={busy || !!error}>{busy ? say.saving : say.save}</Button>
           </div>
         </div>
       )}
