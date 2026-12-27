@@ -32,7 +32,7 @@ describe("People card: talks between managers", () => {
   test("contacts belong to the talks with people: who asks first, the others after", () => {
     const out = text(renderToStaticMarkup(createElement(TalkParts, { talks: [talk("f", { group: "friend", title: "Stock" })], now: NOW, asking: "ASKS", others: "OTHERS" })));
     expect(out).toMatch(/Talks with people ASKS .*machine sentence.*OTHERS/);
-    expect(text(renderToStaticMarkup(createElement(TalkParts, { talks: [], now: NOW, others: "OTHERS" })))).toContain("Talks with people OTHERS");
+    expect(text(renderToStaticMarkup(createElement(TalkParts, { talks: [], now: NOW, others: "OTHERS" })))).toContain("Talks with people Contacts OTHERS");
   });
   test("headings, rows and the older link share one left edge", () => {
     const out = parts([talk("f", { group: "friend" }), talk("old", { lastAt: NOW - 30 * HOUR })]);
