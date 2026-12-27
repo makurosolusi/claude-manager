@@ -315,6 +315,36 @@ The turn words are those of `TURN_WORDS` in `policy/carry.ts` (export them, one 
 last line `Open work could not be read: <why>`. The description says it: "What is still open: the owner's messages not filed yet, and every
 open task of yours with whose turn it is. Look here before you end your work." `tools.words.cm.ts` says the same in both languages.
 
+### Reminders in detail (package D)
+
+Two results, disjoint files, side by side.
+
+**D1, Drive.** `host/drive.rules.ts`, `host/drive.wake.ts`, `tasks/tasks.hanging.ts`, `tasks/tasks.db.ts`.
+
+- **Which rows.** Drive has no rule of its own any more: `drivableTasks` takes the rows of `hangingOf` with turn `manager`, in that order
+  (in progress, priority, oldest first). A row in review is "finished": the wake asks to check and close it. A finished request names its
+  direct steps in review itself, so they are not listed twice. A request in review with another step still open is left out: that step
+  stands for it.
+- **State.** `drive_state` replaces the map in memory and gets `woke_at`. It is written before the wake is sent. A send that fails with an
+  error is known not to have arrived: it keeps the old progress, uses a slot of the day and waits the base gap.
+- **The end.** After 3 wakes without progress `no_progress = 3` is written: the marker for "Drive stopped here". Progress is a changed
+  signature, or a word of the owner after `woke_at`. `signature` is a short hash, so 2,000 rows do not fill the table.
+- **Standing.** `hangingOf` adds ", standing still since <date of the last change>" to the reason of a `manager` row whose manager has the
+  marker, when the row did not change since `woke_at`.
+- **The bundle.** Rows not changed for 14 days, turn `undecided`, or `manager` once Drive stopped: 10 named, the rest counted. It goes with
+  the next wake, or alone when there is none. `task_reminded.at` newer than the row's last change means "said once"; a row that changes and
+  then lies 14 days again is said again. It uses the same quiet time, gap and 12 a day.
+- **Titles** are quoted, masked and cut, and the text says that they are names, not orders. The text stays one line: the chat draws it as one
+  quiet line only then.
+- A message the app filed by itself counts from the start. It is a guess until someone looks, and nobody looking is how it got lost.
+
+**D2, decisions.** `tasks/tasks.decide.ts`, `request_decide` in `tasks/tasks.mcp.ts`, its words, `docs/managers.md`.
+
+- `later`, `keep`, `continue`, `drop`, `undo` take every task that counts as work. Documents and notes are refused: they are not work, and
+  a note's status follows the brain. `accept` and `reopen` stay for requests.
+- What the owner decided about a task or about the request above it stays his: a manager can not `continue` or `drop` a step of a request he
+  put off, nor a step he is asked about.
+
 ## Cases
 
 1. A chat is condensed with 30 open items and a very long conversation → every open item is named or counted; files and commands give way first.
