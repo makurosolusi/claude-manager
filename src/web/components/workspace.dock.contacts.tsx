@@ -218,7 +218,7 @@ export function ContactRows({ contacts, panel = false, ...row }: Omit<RowProps, 
       {!panel && <Pager {...paged.pager} label={SAY().contacts} />}
       <ShowMore left={panel ? grown.left : 0} onMore={grown.more} seeAll={open && !panel ? { href: inboxPartHref("/contacts") } : undefined} />
       {!open && others.length > 0 && (
-        <button type="button" aria-expanded={false} onClick={openOthers}className={cn("min-h-7 self-start rounded px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-11", FOCUS)}>
+        <button type="button" aria-expanded={false} onClick={openOthers}className="focus-ring-inset min-h-7 self-start rounded px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-11">
           {SAY().others(others.length)}
         </button>
       )}

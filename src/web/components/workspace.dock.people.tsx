@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Users } from "lucide-react";
+import { MessageSquare, MessagesSquare, Users } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { listHref, rowLine } from "@/components/inbox.list.tsx";
 import { openPeopleChat } from "@/components/people.float.tsx";
@@ -9,7 +9,7 @@ import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore } from "@/components/show.m
 import { COMPOSER_ID } from "@/components/workspace.composer.tsx";
 import { closeDrawer, ContactRows, SAY as CONTACT_SAY } from "@/components/workspace.dock.contacts.tsx";
 import { cardCount, NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
-import { GroupHead, PART, ReachList } from "@/components/workspace.dock.reach.tsx";
+import { Group, PartHead, ReachList } from "@/components/workspace.dock.reach.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { isUnpaired } from "@/lib/api.write.ts";
 import { cn } from "@/lib/cn.ts";
@@ -94,11 +94,12 @@ export function TalkRows({ talks, panel = false, label = SAY().list, place }: { 
   const muted = (text: string) => text.split(mark).flatMap((part, i) => (i ? [<span key={i} className="font-normal text-muted-foreground">{mark}</span>, part] : [part]));
   const { visible, pager } = usePager(talks, panel ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET);
   if (!talks.length) return null;
-  const row = cn("flex min-h-9 w-full min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS);
+  const row = "focus-ring-inset flex min-h-9 w-full min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11";
   return (
     <>
-      {/* The hover ground reaches outwards, so the row's text starts where the heading does. */}
-      <ul aria-label={label} className="-mx-2 flex flex-col gap-1">
+      {/* A box like a computer's, without a head; the pager stays below it. */}
+      <div className="min-w-0 rounded-lg border py-1">
+      <ul aria-label={label} className="flex flex-col gap-1">
         {visible.map((c) => {
           const device = personOf(c.id);
           const between = splitTalks([c]).between.length ? betweenRow(c, place) : null;
@@ -124,6 +125,7 @@ export function TalkRows({ talks, panel = false, label = SAY().list, place }: { 
           );
         })}
       </ul>
+      </div>
       <Pager {...pager} label={label} />
     </>
   );
@@ -152,35 +154,35 @@ function usePeople(on: boolean) {
 }
 
 /** A link under a part's rows, its text lined up with theirs. */
-const OLDER = "focus-ring -mx-2 inline-flex min-h-8 items-center self-start rounded-md px-2 text-meta font-medium text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-touch";
+const OLDER = "focus-ring inline-flex min-h-8 items-center self-start rounded-md px-2 text-meta font-medium text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-touch";
 
 /**
  * The talks with people, then those between managers: on the card only the last day's, the rest behind one link; `panel` lists all.
- * `asking` and `others` are the contacts listed before and after the talks with people.
+ * `asking` and `others` are the contacts listed before and after the talks with people; `empty` stands there when there is nobody.
  */
-export function TalkParts({ talks, now, panel = false, asking, others, place }: { talks: readonly Conversation[]; now: number; panel?: boolean; asking?: ReactNode; others?: ReactNode; place?: PlaceName }) {
+export function TalkParts({ talks, now, panel = false, asking, others, empty, place }: { talks: readonly Conversation[]; now: number; panel?: boolean; asking?: ReactNode; others?: ReactNode; empty?: ReactNode; place?: PlaceName }) {
   const { people, between } = splitTalks(latestTalks(talks));
   const { listed, older } = panel ? { listed: between, older: 0 } : recentBetween(between, now);
   const t = TALK_SAY();
   const part = "flex min-w-0 flex-col gap-1";
   return (
     <>
-      {(people.length > 0 || !!asking || !!others) && (
+      {(people.length > 0 || !!asking || !!others || !!empty) && (
         <section aria-label={t.people} className={part}>
-          <h3 className={PART}>{t.people}</h3>
+          <PartHead icon={MessageSquare}>{t.people}</PartHead>
           {asking}
           <TalkRows talks={people} panel={panel} />
-          {others && people.length > 0 ? (
-            <div role="group" aria-label={CONTACT_SAY().contacts} className="mt-2 flex min-w-0 flex-col gap-1">
-              <GroupHead name={CONTACT_SAY().contacts} />
+          {others && (
+            <Group name={CONTACT_SAY().contacts} label={CONTACT_SAY().contacts} icon={Users} className={people.length > 0 || asking ? "mt-1" : undefined}>
               {others}
-            </div>
-          ) : others}
+            </Group>
+          )}
+          {empty}
         </section>
       )}
       {between.length > 0 && (
         <section aria-label={t.label} className={part}>
-          <h3 className={PART}>{t.label}</h3>
+          <PartHead icon={MessagesSquare}>{t.label}</PartHead>
           <TalkRows talks={listed} panel={panel} label={t.label} place={place} />
           {older > 0 && <a href={listHref("managers")} className={OLDER}>{t.older(older)}</a>}
         </section>
@@ -189,8 +191,10 @@ export function TalkParts({ talks, now, panel = false, asking, others, place }: 
   );
 }
 
-/** Directly in a part, contact rows and their buttons reach outwards like the talk rows; under a strip they line up with it. The pager has no ground of its own and stays. */
-const CONTACTS = "flex min-w-0 flex-col gap-1.5 [section>&>:not([role=group])]:-mx-2";
+/**
+ * Contact rows are 8 px in, as the boxed rows around them. In a box the pager and links get the same 8 px.
+ */
+const CONTACTS = "flex min-w-0 flex-col gap-1.5 [[role=group]_&>div]:px-2";
 
 /** The managers, the talks with people (who asks to join first), then those between managers. `panel`: longer pages and everybody. */
 function PeopleBody({ s, panel = false }: { s: ReturnType<typeof usePeople>; panel?: boolean }) {
@@ -219,7 +223,7 @@ function PeopleBody({ s, panel = false }: { s: ReturnType<typeof usePeople>; pan
       {((!s.read.data && !s.read.fail) || (nobody && !s.chatsRead)) && <p role="status" aria-busy className="text-xs text-muted-foreground">{t.unchecked}</p>}
       {peers && <ReachList peers={peers} own={own} now={now} canMention={canMention} conversations={s.read.data?.talks ?? []} />}
       <TalkParts talks={s.talks} now={now} panel={panel} place={place} asking={contacts(s.contacts.filter((c) => c.state === "pending"))}
-        others={nobody && s.chatsRead ? empty : contacts(s.contacts.filter((c) => c.state !== "pending"))} />
+        others={contacts(s.contacts.filter((c) => c.state !== "pending"))} empty={nobody && s.chatsRead && empty} />
       {panel && <ShowMore left={0} onMore={() => {}} seeAll={{ href: hashHref(INBOX_PATH), label: t.inbox }} />}
     </div>
   );

@@ -118,10 +118,10 @@ describe("the list", () => {
   });
   test("the managers have a heading, and no list reaches out of its group; none, no heading", () => {
     const html = list(o, [row("Koala")]);
-    expect(html).toMatch(/<h3 class="text-sm font-semibold">Managers<\/h3>/);
+    expect(html).toMatch(/<h3 class="[^"]*gap-1\.5[^"]*"><svg [^>]*lucide-bot [^>]*size-4[^>]*aria-hidden="true"[^>]*>(?:(?!<\/svg>).)*<\/svg><span class="min-w-0 truncate">Managers<\/span><\/h3>/);
     expect(html).not.toContain("-mx-");
     setCurrentLang("id");
-    expect(list(o)).toContain(">Manager</h3>");
+    expect(list(o)).toContain(">Manager</span></h3>");
     expect(list(overview([]))).toBe("");
   });
   test("names of other devices are text", () => {
@@ -131,22 +131,35 @@ describe("the list", () => {
 
 describe("where one computer ends and the next begins (T-1908)", () => {
   const groups = (html: string) => html.split('role="group"').slice(1);
-  test("each computer has its own strip with the laptop icon, and only its own rows stand under it", () => {
-    const [first, second, ...rest] = groups(list(overview([contact("Office", [mgr("Office", "otter")])], [mgr("me", "koala")]), [row("Koala")]));
+  test("each computer stands in its own bordered box, its head with the laptop icon first, and only its own rows in it", () => {
+    const html = list(overview([contact("Office", [mgr("Office", "otter")])], [mgr("me", "koala")]), [row("Koala")]);
+    const [first, second, ...rest] = groups(html);
     expect(rest).toEqual([]);
-    for (const g of [first!, second!]) expect(g).toMatch(/<p class="[^"]*min-h-7[^"]*rounded-md bg-muted\/60 px-2[^"]*"><svg [^>]*lucide-laptop[^>]*aria-hidden="true"/);
+    expect(html).toContain('<div class="flex min-w-0 flex-col gap-2"><div role="group"');
+    for (const g of [first!, second!]) expect(g).toMatch(/^ aria-label="[^"]+" class="[^"]*overflow-hidden rounded-lg border"><p class="[^"]*min-h-7[^"]*border-b bg-muted [^"]*"><span [^>]*><svg [^>]*lucide-laptop[^>]*aria-hidden="true"/);
     expect(text(first!)).toMatch(/This computer.*Koala/);
     expect(first).not.toContain("Otter");
     expect(text(second!)).toMatch(/Office.*Otter/);
     expect(second).not.toContain("Koala");
-    expect(first).not.toContain("mt-2");
-    expect(second).toMatch(/^[^>]*class="[^"]*mt-2/);
   });
-  test("the strip of an offline computer says so at its right end", () => {
+  test("a second project in a box stands a little apart; no project name, no empty line", () => {
+    const o = overview([contact("Office", [mgr("Office", "otter")])]);
+    o.contacts[0]!.projects.push({ project: "web", managers: [mgr("Office", "lynx")] });
+    const html = list(o);
+    expect(html).toMatch(/<p title="shop" class="(?:(?!mt-1)[^"])*">/);
+    expect(html).toMatch(/<p title="web" class="[^"]* mt-1">/);
+    o.contacts[0]!.projects = [{ project: "", managers: [mgr("Office", "otter")] }];
+    expect(list(o)).not.toMatch(/<p title=""|<p[^>]*><\/p>/);
+  });
+  test("the head of an offline computer says so at its right end", () => {
     const html = list(overview([contact("Laptop", [mgr("Laptop", "panda")], { online: false })]));
-    expect(html).toMatch(/>Laptop<\/span><span class="ml-auto flex-none [^"]*">Offline · Seen 3h ago<\/span><\/p>/);
+    expect(html).toMatch(/>Laptop<\/span><\/span><span class="flex-none [^"]*">Offline · Seen 3h ago<\/span><\/p>/);
   });
-  test("project name and rows start where the strip's text does, on rows tall enough for a finger", () => {
+  test("the head wraps: icon and name are one piece, a note that doesn't fit goes under the name", () => {
+    const html = list(overview([contact("Laptop", [mgr("Laptop", "panda")], { online: false })]));
+    expect(html).toMatch(/<p class="[^"]*min-h-7 [^"]*flex-wrap [^"]*justify-between [^"]*py-1 pr-2 pl-7 [^"]*"><span class="-ml-5 inline-flex max-w-\[calc\(100%\+1\.25rem\)\] min-w-0 [^"]*"><svg /);
+  });
+  test("project name and rows start where the head's text does, on rows tall enough for a finger", () => {
     const html = list(overview([contact("Office", [mgr("Office", "otter")])]));
     expect(html).toMatch(/<p title="shop" class="truncate px-2 /);
     expect(html).toMatch(/<ul aria-label="shop" class="flex min-w-0 flex-col">/);
@@ -158,7 +171,7 @@ describe("where one computer ends and the next begins (T-1908)", () => {
     expect(html).not.toContain("<b>");
     expect(html).toMatch(/<span title="&lt;b&gt;x&lt;\/b&gt;a{60}" class="min-w-0 truncate">&lt;b&gt;x/);
   });
-  test("a computer that goes on on page 2 has its strip there again", async () => {
+  test("a computer that goes on on page 2 has its head there again", async () => {
     const restore = installTinyDom();
     try {
       const box = tinyBox();
@@ -168,7 +181,7 @@ describe("where one computer ends and the next begins (T-1908)", () => {
       flushSync(() => press(box, "Page 2"));
       const html = markupOf(box);
       expect(html).toContain("9–11 of 11");
-      expect(html).toMatch(/<P class="[^"]*bg-muted\/60[^"]*">.*?<SPAN class="min-w-0 truncate" title="Office">Office</);
+      expect(html).toMatch(/<P class="[^"]*border-b bg-muted [^"]*">.*?<SPAN class="min-w-0 truncate" title="Office">Office</);
       flushSync(() => root.unmount());
       await Bun.sleep(40); // React's scheduled work still reads `window`
     } finally {

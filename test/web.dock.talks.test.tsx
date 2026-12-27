@@ -32,12 +32,18 @@ describe("People card: talks between managers", () => {
   test("contacts belong to the talks with people: who asks first, the others after", () => {
     const out = text(renderToStaticMarkup(createElement(TalkParts, { talks: [talk("f", { group: "friend", title: "Stock" })], now: NOW, asking: "ASKS", others: "OTHERS" })));
     expect(out).toMatch(/Talks with people ASKS .*machine sentence.*OTHERS/);
-    expect(text(renderToStaticMarkup(createElement(TalkParts, { talks: [], now: NOW, others: "OTHERS" })))).toContain("Talks with people OTHERS");
+    expect(text(renderToStaticMarkup(createElement(TalkParts, { talks: [], now: NOW, others: "OTHERS" })))).toContain("Talks with people Contacts OTHERS");
   });
-  test("headings, rows and the older link share one left edge", () => {
-    const out = parts([talk("f", { group: "friend" }), talk("old", { lastAt: NOW - 30 * HOUR })]);
-    expect(out).toMatch(/<ul aria-label="Conversations" class="-mx-2 /);
-    expect(out).toMatch(/<a href="#\/inbox\?show=managers" class="focus-ring -mx-2 [^"]*self-start[^"]*px-2/);
+  test("each chat list stands in its own bordered box, the older link lined up with its rows; no chats, no box", () => {
+    const box = '<div class="min-w-0 rounded-lg border py-1"><ul aria-label=';
+    for (const panel of [false, true]) {
+      const out = parts([talk("f", { group: "friend" }), talk("m"), talk("old", { lastAt: NOW - 30 * HOUR })], panel);
+      expect(out.split(box)).toHaveLength(3);
+      expect(out).not.toContain("-mx-2");
+      expect(out).toMatch(/<a [^>]*class="focus-ring-inset [^"]* px-2 /);
+    }
+    expect(parts([talk("old", { lastAt: NOW - 30 * HOUR })])).toMatch(/<a href="#\/inbox\?show=managers" class="focus-ring inline-flex [^"]*self-start[^"]*px-2/);
+    expect(renderToStaticMarkup(createElement(TalkParts, { talks: [], now: NOW, others: "OTHERS" }))).not.toContain(box);
   });
   test("a row is the subject, the names and the state, never the message", () => {
     const out = text(parts([talk("Fix the login", { desk: "running" })]));
