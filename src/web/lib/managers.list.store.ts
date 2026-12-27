@@ -67,6 +67,12 @@ export function subscribeManagerRows(socket: ManagersSocket, listener: () => voi
   };
 }
 
+/** For tests: forgets the rows and the failed read, as before the first read. */
+export function resetManagerRows(): void {
+  rows = null;
+  failed = false;
+}
+
 /** Before the first read after a reload, the list kept from the last visit. */
 export const getManagerRows = (): StoreRows => rows ?? rememberedManagers()?.managers ?? null;
 

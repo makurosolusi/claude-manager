@@ -7,6 +7,7 @@ import type { ManagerRow } from "../src/server/managers.types.ts";
 import { LazyTreeChats, ProjectsPane } from "../src/web/components/workspace.projects.tsx";
 import { latestChats, LatestChats } from "../src/web/components/workspace.rail.latest.tsx";
 import { LiveRow } from "../src/web/components/workspace.recents.tsx";
+import { resetManagerRows } from "../src/web/lib/managers.list.store.ts";
 import { stateOfRow } from "../src/web/lib/workspace.sidebar.model.ts";
 import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
 import { installTinyDom, markupOf, press, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
@@ -48,7 +49,10 @@ beforeAll(async () => {
   restores.push(() => Object.assign(globalThis, saved));
   await LazyTreeChats.preload();
 });
-afterAll(() => { for (const r of restores.reverse()) r(); });
+afterAll(() => {
+  for (const r of restores.reverse()) r();
+  resetManagerRows(); // the store keeps its rows for the whole process; a later test file must start unread
+});
 
 async function pane(over: { managers?: ManagerRow[]; chatId?: string; editable?: boolean } = {}) {
   calls.length = 0;
