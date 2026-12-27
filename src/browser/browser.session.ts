@@ -123,7 +123,7 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
   const cap = sessionCap(deps.totalMem());
   const now = deps.now();
   // Only for a browser without a window that an agent starts; the owner's own are never changed.
-  const blockAds = !o.owner && !o.headed && !o.withAds && adBlockOn();
+  const blockAds = caller.agent && !o.owner && !o.headed && !o.withAds && adBlockOn();
   const make = (id: string): StoredSession => ({
     id, owner: { callerId: o.owner ? null : caller.id, agent, task: o.task ?? "" }, profile, clone: null, streamPort: null, daemonPid: null,
     // `acting` stays set until the launch and its `stream disable` are done: a dashboard viewer waits for it before it

@@ -89,6 +89,16 @@ describe("sessions", () => {
     }
   });
 
+  test("the owner typing `browser open` in his own terminal is not blocked and gets no note", async () => {
+    const out: string[] = [];
+    const owner = { agent: false, id: null, by: "cli" };
+    await runBrowser(["open", `${site.url}/account`], { out: (l) => void out.push(l), err: () => {}, caller: owner, deps: rig.deps } as Parameters<typeof runBrowser>[1]);
+    const id = /^opened (\S+)/.exec(out[0]!)![1]!;
+    expect(blockedAtLaunch(id)).toBe(false);
+    expect(readSession(id)?.adsBlocked).toBeUndefined();
+    expect(out.join("\n")).not.toContain(AD_BLOCK_NOTE);
+  });
+
   test("an unreadable config counts as on and the open works", async () => {
     config("{ torn");
     expect(adBlockOn()).toBe(true);
