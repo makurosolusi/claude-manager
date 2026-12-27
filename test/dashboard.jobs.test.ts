@@ -139,6 +139,22 @@ describe("jobs API: one sentence", () => {
     expect((await post("/api/jobs/read", { text: " " })).status).toBe(400);
   });
 
+  test("check is a write route: it answers the checks, calls no model and saves nothing", async () => {
+    const want = { deliver: "telegram", needs: ["web"], project: "" };
+    expect(ask.isWrite("POST", "/api/jobs/check")).toBe(true);
+    expect((await post("/api/jobs/check", want, "POST", RO)).status).toBe(403);
+    answer = { kind: "nonsense" }; // a model call would fail the test
+    state.telegram = false;
+    expect((await json(post("/api/jobs/check", want))).checks).toEqual([{ need: "claude", ok: true }, { need: "web", ok: true }, { need: "telegram", ok: false }]);
+    expect((await json(get("/api/jobs"))).items).toEqual([]);
+    for (const bad of [null, [], { ...want, deliver: "sms" }, { ...want, needs: "web" }, { ...want, needs: ["mail"] }, { ...want, project: 1 }]) {
+      expect([bad, (await post("/api/jobs/check", bad)).status]).toEqual([bad, 400]);
+    }
+    const gone = makeJobsModule({ probe: { ...probe, folder: () => false } });
+    const res = await gone.write(new Request(`${BASE}/api/jobs/check`, { method: "POST", headers: { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify({ deliver: "app", needs: ["project"], project: "/tmp/work/gone" }) }), db, "/api/jobs/check", RW, PORT);
+    expect((await json(res!)).checks).toContainEqual({ need: "project", ok: false, name: "gone" });
+  });
+
   test("read that can't be understood is one plain error", async () => {
     answer = { kind: "nonsense" };
     const log = spyOn(console, "error").mockImplementation(() => {});

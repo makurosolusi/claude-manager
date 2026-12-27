@@ -7,23 +7,25 @@ import { getRun, listRuns } from "../jobs/job.ledger.ts";
 import { createJob, DEFAULT_LIMIT, editJob, extendJob, getJob, getJobOrRemoved, listJobs, MAX_LIMIT, pauseJob, removeJob, resumeJob, saveDraft } from "../jobs/job.store.ts";
 import { runNowAndKick } from "../jobs/job.kick.ts";
 import { readSentence, type ReadResult } from "../jobs/job.read.ts";
-import { missingOf, READY_PROBE, type ReadyProbe } from "../jobs/job.ready.ts";
-import { isWaitingForOk, JOB_STATUSES, type Job, type JobRun, type JobStatus } from "../jobs/job.types.ts";
+import { checksOf, missingOf, READY_PROBE, type ReadyProbe } from "../jobs/job.ready.ts";
+import { ASK_DELIVERIES, ASK_NEEDS, isWaitingForOk, JOB_STATUSES, type AskDeliver, type AskNeed, type Job, type JobRun, type JobStatus } from "../jobs/job.types.ts";
 import type { JobInput, JobPatch } from "../jobs/job.validate.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import type { ApiModule } from "./api.routes.ts";
-import type { JobListResponse, JobRunRow, JobRunsResponse, JobView, JobWriteResponse } from "./jobs.types.ts";
+import type { JobCheckResponse, JobListResponse, JobRunRow, JobRunsResponse, JobView, JobWriteResponse } from "./jobs.types.ts";
 import { isObject } from "./managers.service.ts";
 import { isPrivacy, pathOfId, privatePath } from "./privacy.state.ts";
 import { checkWrite } from "./write.guard.ts";
 
 // /api/jobs: GET list (?status=&project=&limit=&before=), GET /:id, GET /:id/runs (?limit=&before=), POST add,
 // PATCH /:id (edit, create's rules), POST /:id/{pause,resume,extend,run,save}, DELETE /:id (soft), POST /read (one sentence
-// as a schedule; nothing saved, but it costs money). Every dashboard write is the owner's. "run" only makes the job due
-// now: the host's tick starts it, with every cap, so there is no second runner.
+// as a schedule; nothing saved, but it costs money), POST /check (what a card's choices need; no model, nothing saved).
+// Every dashboard write is the owner's. "run" only makes the job due now: the host's tick starts it, with every cap, so
+// there is no second runner.
 
 const BASE = "/api/jobs";
 const READ = `${BASE}/read`;
+const CHECK = `${BASE}/check`;
 const ITEM = /^\/api\/jobs\/(j\d{1,9})$/;
 const RUNS = /^\/api\/jobs\/(j\d{1,9})\/runs$/;
 const ACT = /^\/api\/jobs\/(j\d{1,9})\/(pause|resume|extend|run|save)$/;
@@ -37,7 +39,7 @@ const failed = (err: unknown) => err instanceof CliError ? bad(err.message, / no
 
 function isWritePath(method: string, p: string): boolean {
   const path = clean(p);
-  if (method === "POST") return path === BASE || path === READ || ACT.test(path);
+  if (method === "POST") return path === BASE || path === READ || path === CHECK || ACT.test(path);
   return (method === "DELETE" || method === "PATCH") && ITEM.test(path);
 }
 
@@ -52,7 +54,7 @@ const shownPath = (project: string) => (project ? privatePath(project) : "");
 
 function view(j: Job): JobView {
   const lastRun = j.lastRunId ? getRun(j.lastRunId) : undefined;
-  return { ...j, project: shownPath(j.project),spentToday: spentToday(j.id), waitingForOk: isWaitingForOk(j), ...(lastRun ? { lastRun } : {}) };
+  return { ...j, project: shownPath(j.project), spentToday: spentToday(j.id), waitingForOk: isWaitingForOk(j), ...(lastRun ? { lastRun } : {}) };
 }
 
 function page(q: URLSearchParams): { limit: number; before?: number } | Response {
@@ -154,6 +156,20 @@ async function read(text: unknown, folders: string[], d: JobsDeps, signal: Abort
   }
 }
 
+/** A card's checks after a chip changed. */
+async function check(b: Record<string, unknown>, probe: ReadyProbe): Promise<Response> {
+  const { deliver, needs, project } = b;
+  if (!ASK_DELIVERIES.includes(deliver as AskDeliver)) return bad(`deliver must be one of: ${ASK_DELIVERIES.join(", ")}`);
+  if (!Array.isArray(needs) || !needs.every((n) => ASK_NEEDS.includes(n as AskNeed))) return bad(`needs must be a list of: ${ASK_NEEDS.join(", ")}`);
+  if (typeof project !== "string") return bad("project must be text");
+  try {
+    const checks = await checksOf({ deliver: deliver as AskDeliver, needs: needs as AskNeed[], project: pathOfId(project) }, probe);
+    return Response.json({ checks } satisfies JobCheckResponse);
+  } catch (err) {
+    return bad(`Could not check the job: ${(err as Error).message}`, REASON_STATUS.server);
+  }
+}
+
 export function makeJobsModule(d: JobsDeps = {}): ApiModule {
   return {
     matches: (p) => clean(p) === BASE || clean(p).startsWith(`${BASE}/`),
@@ -181,6 +197,7 @@ export function makeJobsModule(d: JobsDeps = {}): ApiModule {
       if (req.method !== "DELETE" && !isObject(checked.body)) return bad("body must be a JSON object");
       const body = (checked.body ?? {}) as Record<string, unknown>;
       if (clean(pathname) === READ) return read(body.text, (d.folders ?? knownFolders)(db), d, req.signal);
+      if (clean(pathname) === CHECK) return check(body, d.probe ?? READY_PROBE);
       try {
         return Response.json(await apply(req.method, clean(pathname), body, d.probe ?? READY_PROBE));
       } catch (err) {

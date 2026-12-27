@@ -131,10 +131,11 @@ export function cardOf(of: string, reading: Exclude<AskReading, { cannot: unknow
   };
 }
 
-/** The card with the new project: Central needs no project, and a name that was not found is dropped. */
+/** The card with the new project: a chosen one is needed, Central needs none, and a name that was not found is dropped. */
 export function withProject(card: AskCard, project: string): AskCard {
   const { unknown: _gone, ...rest } = card;
-  return { ...rest, project, needs: project ? card.needs : card.needs.filter((n) => n !== "project") };
+  const others = card.needs.filter((n) => n !== "project");
+  return { ...rest, project, needs: project ? [...others, "project"] : others };
 }
 
 /** Checks the card shows: `claude` only when missing, and `web` only with a working Claude. */

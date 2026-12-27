@@ -51,6 +51,8 @@ describe("sentence card model", () => {
     expect(c.unknown).toBe("toko");
     expect(withProject(c, "")).toMatchObject({ project: "", needs: [] });
     expect(withProject(c, "")).not.toHaveProperty("unknown");
+    expect(withProject(card(), "/work/shop").needs).toEqual(["web", "project"]);
+    expect(withProject(withProject(card(), "/work/shop"), "/work/app").needs).toEqual(["web", "project"]);
   });
 });
 
