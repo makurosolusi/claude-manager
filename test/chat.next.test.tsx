@@ -10,6 +10,7 @@ import type { HostState, ManagerRecord } from "../src/host/host.types.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { routeIdAction } from "../src/server/managers.id.api.ts";
 import { addQuestion, answerQuestion, claimDelivery, getQuestion, openQuestions } from "../src/tasks/questions.store.ts";
+import { openWorkOf } from "../src/tasks/tasks.handover.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { capture, fileRows, listInbox } from "../src/tasks/tasks.inbox.ts";
 import { getTask, upsertTask } from "../src/tasks/tasks.store.ts";
@@ -236,7 +237,33 @@ describe("not now, or it fails: everything stays where it was", () => {
   });
 });
 
-test("nothing open, nothing said about it", () => expect(openWorkNote({ requests: [], questions: [], unfiled: 0 })).toBe(""));
+test("nothing open, nothing said about it", () => expect(openWorkNote({ requests: [], tasks: [], questions: [], unfiled: 0 })).toBe(""));
+
+test("the new chat hears of its other open work too: capped, one line each, masked, without documents", () => {
+  const dbx = openTasksDb(join(home.app, "tasks", "next.db"));
+  try {
+    const add = (title: string, i: number, kind: string | null = null) => {
+      const { id } = upsertTask(dbx, { project: "p", cwd: "/p", managerId: "m-old", title, source: "manager", status: "todo", extId: `n${i}` }, "t", i + 1).task;
+      if (kind) dbx.run("UPDATE tasks SET kind = ? WHERE id = ?", [kind, id]);
+      return id;
+    };
+    const requests = [add("Build the export", 0, "request"), add("Fix the login", 1, "request")];
+    const long = add(`A long\ntitle password=hunter2hunter2 ${"l".repeat(500)}`, 2);
+    for (let i = 3; i < 27; i++) add(`own step ${i}`, i);
+    const document = add("A plan for it", 27, "plan");
+    const note = openWorkNote(openWorkOf(dbx, "m-old"));
+    const [asked, other] = note.split("\n\n");
+    expect(asked!.split("\n")).toEqual(["Open requests of the owner, now yours:", `- T-${requests[0]}: Build the export`, `- T-${requests[1]}: Fix the login`]);
+    expect(other!.split("\n")).toHaveLength(22);
+    expect(other!.split("\n")[0]).toBe("Other open work, now yours:");
+    expect(other!.split("\n")[1]).toStartWith(`- T-${long}: A long title `);
+    expect(other!.split("\n").at(-1)).toBe("- and 5 more");
+    expect(note).not.toContain("hunter2hunter2");
+    expect(note).not.toContain(`T-${document}:`);
+  } finally {
+    dbx.close();
+  }
+});
 
 const { GoesOnFrom, GoesOnLine, handOver, LeftToast } = nextChat;
 

@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
+import { redactSecrets } from "../policy/secret.redact.ts";
 import { TITLE_RANK } from "../server/chat.title.ts";
 import { answerSending, answerUnderway, moveOpenWork, openWorkOf, type OpenWork } from "../tasks/tasks.handover.ts";
 import { taskRef } from "../tasks/tasks.types.ts";
@@ -30,9 +31,12 @@ const lines = (items: string[]) => [...items.slice(0, LIST_MAX), ...(items.lengt
 
 /** What the new chat is told it now holds; empty when nothing is open. */
 export function openWorkNote(w: OpenWork): string {
+  const one = (text: string) => redactSecrets(text).replace(/\s+/g, " ").trim();
+  const tasks = (list: OpenWork["tasks"]) => lines(list.map((r) => `- ${taskRef(r.id)}: ${one(r.title)}`));
   return [
-    w.requests.length ? ["Open requests of the owner, now yours:", ...lines(w.requests.map((r) => `- ${taskRef(r.id)}: ${r.title}`))].join("\n") : "",
-    w.questions.length ? ["Questions the owner has not answered yet (do not ask them again, his answer comes to you):", ...lines(w.questions.map((q) => `- Q-${q.id}: ${q.text}`))].join("\n") : "",
+    w.requests.length ? ["Open requests of the owner, now yours:", ...tasks(w.requests)].join("\n") : "",
+    w.tasks.length ? ["Other open work, now yours:", ...tasks(w.tasks)].join("\n") : "",
+    w.questions.length ? ["Questions the owner has not answered yet (do not ask them again, his answer comes to you):", ...lines(w.questions.map((q) => `- Q-${q.id}: ${one(q.text)}`))].join("\n") : "",
     w.unfiled ? `${w.unfiled} message(s) of the owner are not filed yet; see your task inbox.` : "",
   ].filter(Boolean).join("\n\n");
 }

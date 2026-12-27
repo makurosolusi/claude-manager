@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { readFileSync, statSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import { ownCondensing } from "../gateway/gateway.env.ts";
-import { carryPath } from "../policy/carry.ts";
+import { carryPath, OPEN_WORK_TITLE } from "../policy/carry.ts";
 import { markApp } from "../policy/policy.orders.delivered.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import { DEFAULT_CONTEXT_WINDOW } from "../server/context.window.ts";
@@ -36,7 +36,7 @@ const LEFT_OUT_CHARS = 200;
 /** The carry-over is written by a hook just before Claude Code says it condensed. */
 const CARRY_AGE_MS = 2 * MINUTE_MS;
 
-/** The requests (T-n) and questions (Q-n) the carry-over at `path` lists; none when it is missing or from before the condensing at `at`. */
+/** The tasks (T-n) and questions (Q-n) the carry-over at `path` lists; none when it is missing or from before the condensing at `at`. */
 export function carriedRefs(path: string, at: number): Set<string> {
   let text: string;
   try {
@@ -46,7 +46,10 @@ export function carriedRefs(path: string, at: number): Set<string> {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return new Set();
     throw new Error(`read carry-over ${path}: ${(err as Error).message}`, { cause: err });
   }
-  return new Set([...text.matchAll(/^- (T-\d+(?= \[)|Q-\d+)/gm)].map((m) => m[1]!));
+  // Only the file's first heading can be the list of every item: a later one may be quoted from him.
+  const [, title, every] = /^## (.*)\n(.*)/m.exec(text) ?? [];
+  const listed = title === OPEN_WORK_TITLE ? every!.match(/T-\d+/g) ?? [] : [];
+  return new Set([...listed, ...[...text.matchAll(/^- (T-\d+(?= \[)|Q-\d+)/gm)].map((m) => m[1]!)]);
 }
 
 /** Rounds of condensing and sending again for one refused message; after that it waits for his next one. */
@@ -70,7 +73,7 @@ export interface CondenseHooks {
   turnEnded(id: string, ok: boolean): void;
   /** Messages the conversation was too long for wait in the queue, and can be looked after now. */
   tooLong(id: string): void;
-  /** How many open requests and questions the chat has: all of them come along, in the carry-over or with its next turn. */
+  /** How many open tasks and questions the chat has: all of them come along, in the carry-over or with its next turn. */
   openThings(id: string): number;
   /** What the carry-over after the condensing at `at` (ms) left out, as a note for the chat's next turn; null when it holds everything. */
   leftOut(id: string, at: number): string | null;
@@ -320,8 +323,9 @@ export class Condenser implements CondenseHooks {
   private openWork(id: string): { ref: string; text: string }[] {
     const desk = this.d.reg.condenseDesk();
     if (!desk) return [];
-    const { requests, questions } = openWorkOf(desk.db, id);
-    return [...requests.map((r) => ({ ref: taskRef(r.id), text: r.title })), ...questions.map((q) => ({ ref: `Q-${q.id}`, text: q.text }))];
+    const { requests, tasks, questions } = openWorkOf(desk.db, id);
+    const task = (r: { id: number; title: string }) => ({ ref: taskRef(r.id), text: r.title });
+    return [...requests.map(task), ...questions.map((q) => ({ ref: `Q-${q.id}`, text: q.text })), ...tasks.map(task)];
   }
 
   openThings(id: string): number {

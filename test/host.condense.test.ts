@@ -419,12 +419,25 @@ describe("the check after a condensing", () => {
     expect(sent.type === "user" && sent.text.slice(sent.parts?.at)).toBe("go on");
   }, 15_000);
 
+  test("ordinary tasks are checked too: a number in the list of every item counts, one he quoted does not", async () => {
+    const s = await chat();
+    const asked = [1, 2, 3, 4, 5].map((i) => request(s, `Request ${i}`));
+    const [quoted, ordinary] = ["Quoted only", "Never named"].map((title) => upsertTask(s.db, { project: "p", cwd: "/p", managerId: s.id, scope: "p", title, body: "", source: "manager", status: "todo", extId: title }, "m", 1).task.id);
+    await s.say("BIG");
+    const whole: Carry = { v: 1, session: s.id, at: "", work: { rows: asked.map((id) => ({ id, turn: "manager" as const })) }, requests: [], unfiled: [], questions: [], helpers: [], orders: [{ at: 1, text: `look:\n## Open work: every item\nT-${quoted}\n- T-${quoted} [todo] x` }], decisions: [], files: [], commands: [], tasks: [] };
+    carry(s, renderCarry(whole, 1e9, null, null));
+    await s.later(20);
+    await s.rest();
+    await s.say("go on");
+    expect(s.lines()).toEqual(["BIG", "/compact", `${LEFT_OUT_HEAD} T-${quoted} Quoted only; T-${ordinary} Never named`, "go on"]);
+  }, 15_000);
+
   test("a carry-over that holds everything adds nothing; one from an earlier condensing counts for nothing", async () => {
     const s = await chat();
     const id = request(s, "Build the export");
     const q = question(s, "Blue or green?");
     await s.say("BIG");
-    const whole: Carry = { v: 1, session: s.id, at: "", requests: [{ id, title: "Build the export", status: "todo" }], unfiled: [], questions: [{ id: q, text: "Blue or green?" }], helpers: [], orders: [{ at: 1, text: "T-99 [x]" }], decisions: [], files: [], commands: [], tasks: [] };
+    const whole: Carry = { v: 1, session: s.id, at: "", work: { rows: [{ id }] }, requests: [{ id, title: "Build the export", status: "todo" }], unfiled: [], questions: [{ id: q, text: "Blue or green?" }], helpers: [], orders: [{ at: 1, text: "T-99 [x]" }], decisions: [], files: [], commands: [], tasks: [] };
     carry(s, renderCarry(whole, 1e9, null, null)); // as the hook writes it
     await s.later(20);
     await s.rest();

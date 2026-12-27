@@ -6,6 +6,7 @@ import { sanitizeText } from "../brain/brain.text.ts";
 import { withoutBriefing } from "../control/message.mark.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import { shortBlock } from "../tasks/matter.line.ts";
+import type { HangCounts, Turn } from "../tasks/tasks.hanging.ts";
 import { ORDERS_PER_KEY, readOpenSnapshot, type OpenQuestion, type OpenSnapshot, type OwnerOrder } from "../tasks/tasks.open.ts";
 import { INBOX_TEXT_MAX, type TaskStatus } from "../tasks/tasks.types.ts";
 import { listRecords } from "../verify/verify.store.ts";
@@ -32,17 +33,20 @@ const MS_PER_MIN = 60_000;
 /** The same words from the inbox and the transcript this close together are one message. */
 const SAME_MS = 10 * MS_PER_MIN;
 /** The longest a message may be inline, tried in turn until all fit; the newest gets NEWEST_FACTOR times that. */
-const MESSAGE_CUTS: readonly number[] = [Infinity, 2000, 1200, 800, 500, 300, 200, 120, 60];
+const MESSAGE_CUTS: readonly number[] = [Infinity, 2000, 1200, 800, 500, 300, 200, 120, 60, 40];
 const NEWEST_FACTOR = 3;
 /** A command that checks or installs: a package manager, a build tool or a checker, with a word that says so. */
 const TOOL = /^(?:bunx?|npx|npm|pnpm|yarn|deno|make|just|cargo|go|pip3?|uv|poetry|python3?|pytest|vitest|jest|tsc|eslint|brew|swift|xcodebuild|mvn|(?:\.\/)?gradlew?)\b/;
 const CHECK_WORD = /\b(?:tsc|typecheck|type-check|lint|eslint|check|build|install|ci|test|pytest|vitest|jest)\b/;
 
-export interface CarryRequest { id: number; title: string; status: TaskStatus }
+/** `turn`: absent when the snapshot is from before it. */
+export interface CarryRequest { id: number; title: string; status: TaskStatus; turn?: Turn }
 export interface Carry {
   v: 1;
   session: string;
   at: string;
+  /** Every open row of this chat that is no document or note, in the snapshot's order; `counts` also covers rows it left out. */
+  work: { rows: { id: number; turn?: Turn }[]; counts?: HangCounts };
   /** Every open request of the owner in this chat. */
   requests: CarryRequest[];
   /** Messages of his that are no task yet and are older than `orders`. */
@@ -96,11 +100,11 @@ export function unionOrders(inbox: readonly OwnerOrder[], transcript: readonly O
   return out.sort((a, b) => a.at - b.at);
 }
 
-function boardOf(snap: OpenSnapshot | null, managerId: string): Pick<Carry, "requests" | "tasks"> {
-  const all = snap?.managers[managerId] ?? [];
+function boardOf(snap: OpenSnapshot | null, managerId: string): Pick<Carry, "work" | "requests" | "tasks"> {
+  const all = (snap?.managers[managerId] ?? []).filter((t) => t.turn !== "material");
   const old = snap?.orders === undefined; // a file from before `req`: nothing says which are requests
-  const pick = (request: boolean) => all.filter((t) => (old || t.req === true) === request).map(({ id, title, status }) => ({ id, title: line(title), status }));
-  return { requests: pick(true), tasks: pick(false) };
+  const pick = (request: boolean) => all.filter((t) => (old || t.req === true) === request).map(({ id, title, status, turn }) => ({ id, title: line(title), status, turn }));
+  return { work: { rows: all.map(({ id, turn }) => ({ id, turn })), counts: snap?.counts?.managers[managerId] }, requests: pick(true), tasks: pick(false) };
 }
 
 const whatOf = (d: LoggedDecision) => [[d.decision, d.worker].map(line).filter(Boolean).join(" "), line(d.summary)].filter(Boolean).join(": ");
@@ -116,7 +120,7 @@ export function buildCarry(s: CarrySource): Carry {
   const ran = part("commands", [], () => [...(tail?.commands ?? []), ...records.flatMap((r) => r.checks.flatMap((c) => (c.evidence?.exit === 0 ? [c.evidence.cmd] : [])))].map(normalizeCommand));
   return {
     v: 1, session: s.session, at: new Date(s.now).toISOString(),
-    ...part("open requests", { requests: [], tasks: [] }, () => boardOf(snap, s.managerId)),
+    ...part("open work", { work: { rows: [] }, requests: [], tasks: [] }, () => boardOf(snap, s.managerId)),
     unfiled: orders.slice(0, -ORDERS_PER_KEY).filter((o) => o.unfiled).map(said),
     questions: part("open questions", [], () => (snap?.questions?.[s.managerId] ?? []).map((q) => ({ id: q.id, text: line(q.text) }))),
     helpers: part("running helpers", [], () => runningWorkers(readBeats(s.managerId), s.now).sort(([, a], [, b]) => b.ts - a.ts)
@@ -128,7 +132,7 @@ export function buildCarry(s: CarrySource): Carry {
   };
 }
 
-const isEmpty = (c: Carry) => [c.requests, c.unfiled, c.questions, c.helpers, c.orders, c.decisions, c.files, c.commands, c.tasks].every((l) => !l.length);
+const isEmpty = (c: Carry) => [c.work.rows, c.requests,c.unfiled, c.questions, c.helpers, c.orders, c.decisions, c.files, c.commands, c.tasks].every((l) => !l.length);
 
 const HEAD = "# Carried over (claude-manager: from the app's own data, because this chat was just condensed)\nThis is what is still open. The owner's words are quoted as he wrote them.";
 const ref = (r: { id: number }) => `T-${r.id}`;
@@ -136,15 +140,45 @@ const clip = (s: string, max: number) => (s.length <= max ? s : max > 1 ? `${s.s
 /** `2026-12-20 15:04` in local time (the Swedish form is the ISO one). */
 const timeOf = (at: number) => (at ? new Date(at).toLocaleString("sv-SE").slice(0, 16) : "earlier");
 
-/** As many lines as fit `room`, then `more` about the ones left out (from index `n` on). */
-function fit(lines: string[], room: number, more: (n: number) => string = (n) => `(${lines.length - n} more)`): string {
+/** As many lines as fit `room`, then `more` about the ones left out (from index `n` on); when not even that fits, only how many were left out, whatever the room. */
+function fit(lines: string[], room: number, more?: (n: number) => string): string {
   const all = lines.join("\n");
   if (all.length <= room) return all;
   for (let n = lines.length - 1; n > 0; n--) {
-    const text = [...lines.slice(0, n), more(n)].join("\n");
+    const text = [...lines.slice(0, n), more ? more(n) : `(${lines.length - n} more)`].join("\n");
     if (text.length <= room) return text;
   }
-  return clip(more(0), room);
+  const none = more?.(0);
+  return none && none.length <= room ? none : `(${lines.length} left out)`;
+}
+
+const TURN_WORDS: Record<Exclude<Turn, "material">, string> = { working: "working", manager: "yours", owner: "waits on the owner", until: "put off", undecided: "undecided" };
+const COUNT_ORDER = ["working", "manager", "owner", "until", "undecided"] as const;
+const LIST_ORDER = ["manager", "working", "owner", "until", "undecided"] as const;
+export const OPEN_WORK_TITLE = "Open work: every item";
+
+/** One line: the counts, then every T-number grouped by turn, as many as fit `room`; rows without a turn are listed bare. */
+function openWork({ rows, counts }: Carry["work"], room: number): string {
+  const total = counts?.open ?? rows.length;
+  if (!total) return "";
+  const summary = counts ? COUNT_ORDER.filter((t) => counts[t]).map((t) => `${counts[t]} ${TURN_WORDS[t]}`).join(", ") : "";
+  const groups = [...LIST_ORDER, undefined].map((turn) => ({
+    label: turn ? `${TURN_WORDS[turn][0]!.toUpperCase()}${TURN_WORDS[turn].slice(1)}: ` : "",
+    ids: rows.filter((r) => r.turn === turn).map(ref),
+  }));
+  const text = (n: number) => {
+    let left = n;
+    const lists = groups.flatMap(({ label, ids }) => {
+      const shown = ids.slice(0, left);
+      left -= shown.length;
+      return shown.length ? [`${label}${shown.join(", ")}`] : [];
+    }).join(". ");
+    return [`${total} open${summary ? `: ${summary}.` : ":"}`, lists].filter(Boolean).join(" ")
+      + (counts?.material ? `; not counted: ${counts.material} documents and notes` : "")
+      + (total > n ? ` (${total - n} more not listed)` : "");
+  };
+  for (let n = rows.length; n > 0; n--) if (text(n).length <= room) return text(n);
+  return text(0);
 }
 
 /** Messages, newest first: word for word while they fit, else each cut alike, so that all of them stay. */
@@ -152,7 +186,8 @@ function fitMessages(list: { at: number; text: string }[], room: number): string
   const newest = list.toReversed();
   let lines: string[] = [];
   for (const max of MESSAGE_CUTS) {
-    lines = newest.map((m, i) => `- ${timeOf(m.at)}: "${clip(m.text, i ? max : max * NEWEST_FACTOR)}"`);
+    // Indented, so no line of a quoted message reads as a row or a heading of ours (carriedRefs, host.condenser.ts).
+    lines = newest.map((m, i) => `- ${timeOf(m.at)}: "${clip(m.text.replace(/\r\n?|\n|\p{Zl}|\p{Zp}/gu, "\n  "), i ? max : max * NEWEST_FACTOR)}"`);
     if (lines.join("\n").length <= room) break;
   }
   return fit(lines, room);
@@ -163,17 +198,19 @@ interface Section { title: string; share: number; body: (room: number) => string
 
 function sectionsOf(c: Carry): Section[] {
   const list = (lines: string[]) => (room: number) => fit(lines, room);
-  const board = (tasks: CarryRequest[]) => (room: number) => fit(tasks.map((t) => `- ${ref(t)} [${t.status}] ${t.title}`), room, (n) => `(also open: ${tasks.slice(n).map(ref).join(", ")})`);
+  const word = (t: CarryRequest) => (t.turn && t.turn !== "material" ? `, ${TURN_WORDS[t.turn]}` : "");
+  const board = (tasks: CarryRequest[]) => (room: number) => fit(tasks.map((t) => `- ${ref(t)} [${t.status}${word(t)}] ${t.title}`), room, (n) => `(also open: ${tasks.slice(n).map(ref).join(", ")})`);
   return [
-    { title: "Open requests of the owner", share: 0.28, body: board(c.requests) },
+    { title: OPEN_WORK_TITLE, share: 0.1, body: (room) => openWork(c.work, room) },
+    { title: "Open requests of the owner", share: 0.2, body: board(c.requests) },
+    { title: "Other open work", share: 0.15, body: board(c.tasks) },
     { title: "Asked by him, not on the board yet", share: 0.1, body: (room) => fitMessages(c.unfiled, room) },
-    { title: "Questions that wait for his answer", share: 0.1, body: list(c.questions.map((q) => `- Q-${q.id} ${q.text}`)) },
-    { title: "Running helpers", share: 0.12, body: list(c.helpers.map((h) => `- ${h.id} (${h.type}), idle ${h.idleMin} min${h.cwd ? `, folder ${h.cwd}` : ""}`)) },
-    { title: "His last messages, newest first", share: 0.3, body: (room) => fitMessages(c.orders, room) },
-    { title: "Decisions", share: 0.05, body: list(c.decisions.map((d) => `- ${d.what || d.id}${d.reason ? `. Why: ${d.reason}` : ""}`)) },
-    { title: "Files", share: 0.02, body: list(c.files.map((f) => `- ${f}`)) },
-    { title: "Check and install commands", share: 0.03, body: list(c.commands.map((x) => `- ${x}`)) },
-    { title: "Other open tasks of this chat", share: 0, body: board(c.tasks) },
+    { title: "Questions that wait for his answer", share: 0.08, body: list(c.questions.map((q) => `- Q-${q.id} ${q.text}`)) },
+    { title: "Running helpers", share: 0.1, body: list(c.helpers.map((h) => `- ${h.id} (${h.type}), idle ${h.idleMin} min${h.cwd ? `, folder ${h.cwd}` : ""}`)) },
+    { title: "His last messages, newest first", share: 0.2, body: (room) => fitMessages(c.orders, room) },
+    { title: "Decisions", share: 0.04, body: list(c.decisions.map((d) => `- ${d.what || d.id}${d.reason ? `. Why: ${d.reason}` : ""}`)) },
+    { title: "Files", share: 0.01, body: list(c.files.map((f) => `- ${f}`)) },
+    { title: "Check and install commands", share: 0.02, body: list(c.commands.map((x) => `- ${x}`)) },
   ];
 }
 
@@ -184,18 +221,23 @@ export function renderCarry(c: Carry, max: number, path: string | null, lookIn: 
   const sections = sectionsOf(c).flatMap((s) => {
     const whole = s.body(Infinity);
     const head = `\n\n## ${s.title}\n`;
-    return whole ? [{ ...s, head, need: head.length + whole.length }] : [];
+    const need = head.length + whole.length;
+    // `min`: the title with its shortest text, kept for every section before any of them gets more.
+    return whole ? [{ ...s, head, need, min: Math.min(need, head.length + s.body(0).length) }] : [];
   });
   const room = max - HEAD.length - end.length;
-  const given = sections.map((s) => Math.min(s.need, Math.floor(room * s.share)));
-  let left = room - given.reduce((n, g) => n + g, 0);
-  const text = sections.map((s, i) => {
-    const more = Math.min(s.need - given[i]!, Math.max(0, left));
-    left -= more;
-    const body = s.body(given[i]! + more - s.head.length);
-    return body ? s.head + body : "";
+  let left = room - sections.reduce((n, s) => n + s.min, 0);
+  const given = sections.map((s) => {
+    const extra = Math.max(0, Math.min(Math.min(s.need, Math.floor(room * s.share)) - s.min, left));
+    left -= extra;
+    return s.min + extra;
   });
-  return HEAD + text.join("") + end;
+  const text = sections.map((s, i) => {
+    const more = Math.max(0, Math.min(s.need - given[i]!, left));
+    left -= more;
+    return s.head + s.body(given[i]! + more - s.head.length);
+  });
+  return clip(HEAD + text.join("") + end, max);
 }
 
 /** Removes a project's oldest carry-over files beyond CARRY_FILES_MAX. */

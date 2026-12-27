@@ -72,7 +72,7 @@ describe("nothing he asked for is lost", () => {
     write(...TOPICS.map((t, i) => said(`please repair the ${t} for order ${i}`, i)), emptySummary);
     const text = start();
     expect(TOPICS.filter((t) => text.includes(t))).toEqual(TOPICS);
-    expect(text).toMatch(/- T-\d+ \[todo\] Repair the invoice export soon/);
+    expect(text).toMatch(/- T-\d+ \[todo, yours\] Repair the invoice export soon/);
     for (let i = 2; i < 10; i++) expect(text).toContain(`"please repair the ${TOPICS[i]} for order ${i}"`); // the last 8, word for word
     expect(full()).toContain("login page");
   });
@@ -164,6 +164,7 @@ describe("only his own words count as his", () => {
 describe("what fits", () => {
   const big = (n: number): Carry => ({
     ...carry(),
+    work: { rows: Array.from({ length: n }, (_, i) => ({ id: 100 + i, turn: "manager" as const })) },
     requests: Array.from({ length: n }, (_, i) => ({ id: 100 + i, title: `request ${i} ${"r".repeat(90)}`, status: "todo" as const })),
     questions: Array.from({ length: 10 }, (_, i) => ({ id: i, text: `question ${i} ${"q".repeat(200)}` })),
     orders: Array.from({ length: 8 }, (_, i) => ({ at: T0 + i * MIN, text: `order ${i} ${"o".repeat(3000)}` })),
@@ -202,6 +203,95 @@ describe("what fits", () => {
     expect(text).toContain(carryPath(key, SID));
     expect(text.endsWith([featureMapBlock(), managerIdentity(null, env), FOUNDATION].join("\n\n"))).toBe(true);
     expect(full()).toContain(`order number 39 ${"w".repeat(1500)}`);
+  });
+});
+
+describe("every open item stays in view", () => {
+  const section = (text: string, title: string) => text.split(`## ${title}\n`)[1]?.split("\n\n")[0];
+  const seed = (requests: number, others: number, documents = 0) => withDb((db) => {
+    for (let i = 0; i < requests + others + documents; i++) {
+      const { id } = upsertTask(db, { project: "p", cwd: cwd(), title: `row ${i} ${"t".repeat(80)}`, source: "manager", managerId: SID, extId: `x${i}`, status: "todo" }, "t", T0 + i).task;
+      if (i < requests) db.run("UPDATE tasks SET kind = 'request' WHERE id = ?", [id]);
+      if (i >= requests + others) db.run("UPDATE tasks SET kind = 'research' WHERE id = ?", [id]);
+    }
+  });
+  const loaded = (): Carry => ({
+    ...carry(),
+    files: Array.from({ length: 20 }, (_, i) => `/p/src/file-${i}.ts`),
+    commands: Array.from({ length: 6 }, (_, i) => `bun test test/part-${i}.test.ts`),
+    orders: Array.from({ length: 8 }, (_, i) => ({ at: T0 + i * MIN, text: `order ${i} ${"o".repeat(2000)}` })),
+  });
+  const ids = () => readOpenSnapshot()!.managers[SID]!.map((t) => `T-${t.id}`);
+
+  test("30 open rows in a long chat: every number and every section is there", () => {
+    seed(5, 25);
+    write(emptySummary);
+    const text = renderCarry(loaded(), CARRY_MAX, "/b/_carry/s.md", "chat_recall");
+    expect(text.length).toBeLessThanOrEqual(CARRY_MAX);
+    expect(section(text, "Open work: every item")).toStartWith("30 open: 30 yours. Yours: T-1, T-2,");
+    for (const id of ids()) expect(section(text, "Open work: every item")).toMatch(new RegExp(`${id}\\b`));
+    const titles = [...text.matchAll(/^## (.*)$/gm)].map((m) => m[1]);
+    expect(titles).toEqual(["Open work: every item", "Open requests of the owner", "Other open work", "His last messages, newest first", "Files", "Check and install commands"]);
+    expect(text).toContain("[todo, yours] row 0 ");
+  });
+
+  test("documents and notes are counted, never listed", () => {
+    seed(1, 2, 219);
+    write(emptySummary);
+    const text = start();
+    expect(section(text, "Open work: every item")).toBe("3 open: 3 yours. Yours: T-1, T-2, T-3; not counted: 219 documents and notes");
+    expect(text).not.toContain("T-4 ");
+    expect(section(text, "Other open work")!.split("\n")).toHaveLength(2);
+  });
+
+  test("little room: the list of every item stays, and a section without room says how many it left out", () => {
+    seed(5, 25);
+    write(emptySummary);
+    const text = renderCarry(loaded(), 900, null, null);
+    expect(text.length).toBeLessThanOrEqual(900);
+    expect(section(text, "Open work: every item")).toStartWith("30 open: 30 yours.");
+    expect(section(text, "Files")).toBe("(20 left out)");
+    expect(section(text, "His last messages, newest first")).toBe("(8 left out)");
+    expect([...text.matchAll(/^## /gm)]).toHaveLength(6);
+  });
+
+  test("200 rows leave room for his newest message, and the list says what it could not name", () => {
+    seed(100, 100);
+    write(emptySummary);
+    const c = loaded();
+    const text = renderCarry(c, CARRY_MAX, null, null);
+    expect(text.length).toBeLessThanOrEqual(CARRY_MAX);
+    expect(section(text, "His last messages, newest first")).toContain(`order 7 ${"o".repeat(100)}`);
+    const rows = c.work.rows.map((r) => ({ ...r }));
+    const tiny = renderCarry({ ...c, work: { rows: [...rows, ...rows, ...rows, ...rows, ...rows], counts: { ...c.work.counts!, open: 1000, manager: 1000 } } }, CARRY_MAX, null, null);
+    expect(section(tiny, "Open work: every item")).toMatch(/\(\d+ more not listed\)$/);
+    expect(section(tiny, "His last messages, newest first")).toContain(`order 7 ${"o".repeat(100)}`);
+  });
+
+  test("turns are grouped, yours first; an old snapshot lists the numbers without them", () => {
+    const c: Carry = { ...carry(), work: { rows: [{ id: 3, turn: "working" }, { id: 1, turn: "manager" }, { id: 4, turn: "owner" }, { id: 2, turn: "manager" }], counts: { open: 6, working: 1, manager: 4, owner: 1, until: 0, undecided: 0, material: 0 } } };
+    expect(section(renderCarry(c, CARRY_MAX, null, null), "Open work: every item")).toBe("6 open: 1 working, 4 yours, 1 waits on the owner. Yours: T-1, T-2. Working: T-3. Waits on the owner: T-4 (2 more not listed)");
+    mkdirSync(dirname(openSnapshotPath()), { recursive: true });
+    writeFileSync(openSnapshotPath(), JSON.stringify({ v: 1, managers: { [SID]: [{ id: 7, title: "an older request", status: "todo", priority: 2 }] }, projects: {} }));
+    write(emptySummary);
+    const text = start();
+    expect(section(text, "Open work: every item")).toBe("1 open: T-7");
+    expect(text).not.toContain("undefined");
+  });
+
+  test("with no open row there is no such section", () => {
+    write(said("paint it", 1));
+    const text = start();
+    expect(text).toContain('"paint it"');
+    expect(text).not.toContain("Open work:");
+  });
+
+  test("a long title with a line break and a key is one masked line", () => {
+    withDb((db) => void upsertTask(db, { project: "p", cwd: cwd(), title: `first\nsecond password=hunter2hunter2 ${"l".repeat(500)}`, source: "manager", managerId: SID, extId: "x", status: "todo" }, "t", T0));
+    write(emptySummary);
+    const text = start();
+    expect(section(text, "Other open work")).toMatch(/^- T-1 \[todo, yours\] first second .*$/);
+    expect(text).not.toContain("hunter2hunter2");
   });
 });
 
