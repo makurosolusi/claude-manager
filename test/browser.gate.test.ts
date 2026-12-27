@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { answerGate, checkGate, GATE_YES_MS, HELD_EXIT, parseProbe, probeCall, riskyName } from "../src/browser/browser.gate.ts";
+import { answerGate, ASK_MAX, checkGate, cursorOf, GATE_YES_MS, HELD_EXIT, maskedName, parseProbe, probeCall, riskyName } from "../src/browser/browser.gate.ts";
+import { rememberSecrets } from "../src/browser/browser.mask.ts";
 import type { BrowserDeps } from "../src/browser/browser.deps.ts";
 import { execVerb } from "../src/browser/browser.exec.ts";
 import { claimSession, readSession, updateSession, type StoredSession } from "../src/browser/browser.registry.ts";
@@ -40,6 +41,28 @@ describe("probe and risky names", () => {
     expect(parseProbe(probeOut({ type: "password", value: "hunter2-x" }))).toEqual({ box: { x: 10, y: 20, w: 100, h: 30 }, name: "password field", password: true, host: null });
     expect(parseProbe("not json")).toBeNull();
     expect(parseProbe(JSON.stringify([{ success: false }]))?.box).toBeNull();
+  });
+
+  test("a name is read up to 400 characters, so a risky word late in it is seen; a shortened one ends with …", () => {
+    const late = `${"a".repeat(79)} Delete the account`;
+    const info = parseProbe(probeOut({ text: late }))!;
+    expect(info.name).toBe(late);
+    expect(riskyName("click", info, "@e1")).toBe(late);
+    const huge = parseProbe(probeOut({ text: "x".repeat(500) }))!.name;
+    expect([huge.length, huge.endsWith("…")]).toEqual([400, true]);
+    expect(parseProbe(probeOut({ type: "password", label: "x".repeat(500) }))?.name).toBe("password field");
+  });
+
+  test("the question keeps 90 characters whole and cuts 300 to 160; cursor labels keep 60; secrets are masked before the cut", () => {
+    const s = session();
+    const long = `${"a".repeat(85)} 2026`;
+    expect(maskedName(s, long, ASK_MAX)).toBe(long);
+    expect(maskedName(s, "b".repeat(300), ASK_MAX)).toBe(`${"b".repeat(159)}…`);
+    expect(maskedName(s, "b".repeat(300))).toBe(`${"b".repeat(59)}…`);
+    expect(cursorOf(s, "click", { box: { x: 0, y: 0, w: 1, h: 1 }, name: "c".repeat(100), password: false, host: null }, 1)?.label).toBe(`click ${"c".repeat(53)}…`);
+    rememberSecrets(s, ["hunter2-secret"]);
+    const out = maskedName(s, `${"d".repeat(150)} hunter2-secret`, ASK_MAX);
+    expect(out).not.toContain("hunter2");
   });
 
   test("clicks on login, pay, checkout, buy, send, submit, publish, delete, confirm (and Indonesian words) are risky; others are not", () => {
