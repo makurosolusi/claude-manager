@@ -1,6 +1,6 @@
 # Desktop: an agent uses the mouse and keyboard of this Mac (T-2037)
 
-Designed by the architect, decided by the manager on 2026-12-27. **Waiting for the owner. Nothing is built and nothing here has been measured.** Research: `docs/research/desktop-agents-newer-t2037.md`.
+Designed by the architect, decided by the manager on 2026-12-27. **Nothing is built in the product.** The trials run on his Mac; who holds the permissions was measured on 2026-12-28 (see T1), mouse and typing are not measured yet. Research: `docs/research/desktop-agents-newer-t2037.md`.
 
 Marks: **[S]** = our inference, to be proven in a trial.
 
@@ -8,9 +8,11 @@ Marks: **[S]** = our inference, to be proven in a trial.
 An agent that can move the mouse and type on the Mac he uses. He watches live, has a Stop button, and is asked before anything risky. He gives two macOS permissions once.
 
 ## Decisions
-- **Our own small Swift helper**, "claude-manager Desktop.app", is the only holder of the two permissions (Accessibility, Screen Recording). It is hands, eyes and brake, nothing else, and never starts another program.
-- **Rules, queue, questions and audit live in the dashboard** (TypeScript, covered by `bun test`).
-- **Not inside our main program.** Child processes generally inherit the permissions of the app that started them, so every agent shell could get them [S]. A Bun program with the permissions can also be made to run any script through `BUN_BE_BUN`, which has no switch (`scripts/build.ts:86`). Bun also calls its FFI experimental.
+- **Our own small Swift helper** is the only holder of the two permissions (Accessibility, Screen Recording). It is hands, eyes and brake, nothing else, never starts another program and never runs a script.
+- **In System Settings the helper is called "claude-manager", with our icon.** Every time, the owner turned on the row with the name he knows and never the trial app's own row, even when the window named the right one. Our main program should therefore have no row that is on. Still to be tried: what a Mac shows that already has the old row, and whether setup can remove that row [S].
+- **Our main program holds neither permission.** Whatever it holds, every agent has: with claude-manager's Accessibility switch on, a plain agent shell reads `accessibility=true`. Setup asks him to turn that switch off once the helper has its own.
+- **Not chosen: starting agents without claude-manager's permissions.** It works (`posix_spawn` with `responsibility_spawnattrs_setdisclaim`: a program three levels below reads `false`; pid, stdin and exit code stay), but it takes away every permission at once, so also access to folders he allowed (Documents, Desktop, full disk) and macOS would ask again [S]. It is also not needed while the main program holds nothing, and it does not stop the next point.
+- **Not inside our main program (measured 2026-12-28).** It would be the easiest for the owner, whose switch is already on, but it is not safe: `BUN_BE_BUN=1 claude-manager <script>` reads `accessibility=true` even from a shell that was started without the permission, because macOS then judges our program by its own row. Any agent could type with one line. `BUN_BE_BUN` has no switch (`scripts/build.ts:86`). Bun also calls its FFI experimental.
 - **Not cua-driver or Peekaboo.** Both open a second road that skips our rules. cua-driver is pre-release and its "yield to the person" work is not merged. Reconsider it, behind the same helper and rules, if trial T1, T3 or T4 fails, or if working in the background in many apps becomes a must.
 - **Off until the owner turns it on.** An agent can never turn it on.
 - **Yes and Stop also work from a paired phone** (manager's choice; easy to reverse).
@@ -72,7 +74,8 @@ A Desktop page; same page on the phone. Final wording follows the product's own 
 |---|---|
 | Off | One sentence on what it does, [Turn on] |
 | Needs permission | Two rows, each with [Open settings]; a row turns to "On" by itself |
-| Wrong row turned on | "You turned on **claude-manager**. Desktop needs **claude-manager Desktop**, in the same list." Within 1 second, no button needed |
+| Old row turned on | Only on a Mac that still has our main program's row: which of the two rows to turn on, by its icon, and that the other can go. Within 1 second, no button needed |
+| Switch on, but macOS does not count it | "macOS did not accept the switch for Screen Recording." One button that puts it right |
 | Ready | "Ready. No agent is using it." |
 | Working | Live picture, who is using the Mac, the current action, a large [Stop] |
 | Paused | "You have the mouse. The agent is waiting." |
@@ -86,7 +89,7 @@ A Desktop page; same page on the phone. Final wording follows the product's own 
 Turn on, two permissions, done. Esc on the Mac means Stop.
 
 ## Cases
-1. **Permission lost:** red row and one notification. The agent gets exit 75 and is told not to try another way. macOS 15 may ask for Screen Recording again about monthly; only the owner can click that.
+1. **Permission lost:** red row and one notification. The agent gets exit 75 and is told not to try another way. macOS 15 may ask for Screen Recording again about monthly; only the owner can click that. **A switch can also show "on" and do nothing:** macOS stores which build a row belongs to. On this Mac the Screen Recording row still names an old build of claude-manager, and turning it off and on does not refresh it. So the status always comes from what the helper can really do, never from the switch, and setup repairs the row (ask macOS again, else remove and add it) instead of telling him to turn it on again [S for the repair].
 2. **Owner moves the mouse:** pause at once, release buttons, stop typing, tell the agent how many letters arrived. After 5 quiet seconds it may continue but must `see` first. Something being dragged drops where it is.
 3. **Locked, asleep, logged out:** no action, and the agent does not wake the screen.
 4. **Question while he is on his phone:** card on the page and a Telegram link. No answer in 10 minutes counts as No, and the page keeps "Not done: Send".
@@ -96,13 +99,22 @@ Turn on, two permissions, done. Esc on the Mac means Stop.
 8. **Two agents:** one lock, visible queue. Freed when done, when the session ends, or after 2 idle minutes.
 9. **Two displays, Retina:** point = display origin + px × (points per pixel). Old Snap or changed layout: refused.
 10. **Non-ASCII text:** Unicode in small pieces that never split a letter or emoji, then read back (not in password fields).
-11. **Owner turns on the wrong row** (happened in the first trial, 2026-12-27): he picked "claude-manager", the name he knows, and the trial window only said "not active". Setup reads which switch macOS recorded, names it and the right one, and asks to turn off claude-manager, because every agent inherits its permissions. The helper lives in `~/Applications`: in the trial an app in `/tmp` was not found by macOS and its row was hidden.
-12. **Going around the rules:** agent processes have no permission [S, T1]; the shell policy refuses `cliclick`, System Events scripts, `screencapture`, cua-driver, Peekaboo and touching the helper; refusals are audited.
+11. **Owner turns on the wrong row** (27 and 28 December 2026): he picked "claude-manager", the name he knows. A window that named the right row did not help; the name has to be the one he looks for (see Decisions). The helper lives in `~/Applications`: in the trial an app in `/tmp` was not found by macOS and its row was hidden.
+12. **Going around the rules:** agent processes have no permission as long as our main program has none (measured, T1); the shell policy refuses `cliclick`, System Events scripts, `screencapture`, cua-driver, Peekaboo and touching the helper; refusals are audited.
 
 **Honest limit of case 12:** the shell policy is a belt, not a wall. A program running as the same user can sign with our certificate (`docs/signing.md`). If Terminal already has Accessibility, so does an agent inside it.
 
 ## Stage 0: trials first
 Throwaway code in a temporary folder outside the repo, about 250 lines. Limits are our proposal. The owner clicks two permissions for a trial app and removes it afterwards.
+
+**Trial of 2026-12-28:** version 8 of the trial app runs as a child of claude-manager and uses the Accessibility permission he already gave it, only after he presses "Mulai uji" in a window that says so. That is for the trial only. The picture part (T4) is not in this run.
+
+| | Result so far |
+|---|---|
+| T1 | The program that holds the permission passes it to everything it starts, unless started with the disclaim call. Our main program can always be made to use its own row (`BUN_BE_BUN`) |
+| T2 | Accessibility: still on after a new build was installed over the old one at 07:00. Screen Recording: a row tied to an old build is on and useless, so the helper must be signed with the local certificate from its first start |
+| T3, T5, T6 | Wait for the owner's press |
+| T4 | Not measured |
 
 | | How | Fails when |
 |---|---|---|
