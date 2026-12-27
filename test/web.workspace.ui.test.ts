@@ -102,6 +102,13 @@ describe("messages", () => {
     expect(thread({})).not.toContain('aria-label="Retry"');
   });
 
+  test("while the chat is stale Retry keeps its place and cannot be pressed", () => {
+    const button = (over: Record<string, unknown>) => thread({ onRetry: noop, ...over }).match(/<button[^>]*aria-label="Retry"[^>]*>/)?.[0];
+    expect(button({ retryOff: true })).toContain('disabled=""');
+    expect(button({ retryOff: false })).not.toContain('disabled=""');
+    expect(button({ onRetry: undefined, retryOff: true })).toBeUndefined(); // read-only, exited: absent as before
+  });
+
   test("a tool call folds into one compact line that says what it did", () => {
     const html = thread({});
     expect(html).toContain("1 work step");

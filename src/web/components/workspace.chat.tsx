@@ -146,6 +146,8 @@ interface Props {
   footer?: (userUuid: string) => ReactNode;
   /** Sends a question again; offered under the last reply while nothing runs. */
   onRetry?: (text: string) => void;
+  /** Retry keeps its place but cannot be pressed for now. */
+  retryOff?: boolean;
   /** Puts it back in the message box instead, when the reply before changed files: real work is not repeated by one press. */
   onRefill?: (text: string) => void;
   /** Answered approvals; each stands at the step it was asked for. */
@@ -179,7 +181,7 @@ interface Props {
 
 /** The conversation: owner bubbles on the right (mentions as file chips); each reply opens with who answered and who it went to,
  *  the plan, then text, tool steps and hand-off cards in stream order, and ends with the team recap and a footer. */
-export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, onRetryPending, onEditPending, onTakeBack, after, running, footer, onRetry, onRefill, answered = [], crew = { speaker: CLAUDE_SPEAKER }, connection, sys, fates = [], cards = [], unreadSince, onGo, onShowCard, newAt, topics, only, restarts = [], chatId }: Props) {
+export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, onRetryPending, onEditPending, onTakeBack, after, running, footer, onRetry, retryOff, onRefill, answered = [], crew = { speaker: CLAUDE_SPEAKER }, connection, sys, fates = [], cards = [], unreadSince, onGo, onShowCard, newAt, topics, only, restarts = [], chatId }: Props) {
   const { chat } = view;
   const thoughts = useThoughts(chat.streaming);
   // While an answer streams only `chat.streaming` changes: what is read from the messages is kept, and so are the rows drawn from it.
@@ -429,7 +431,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const to = m.role === "assistant" ? answersTo(m, fates) : [];
         const from = [
           m, at, stamp, newest.get(m.id), to.map((x) => `${x.uuid} ${hisText(x.uuid)}`).join(), voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, m.role === "user" ? hisOf(m.id) : null, own ? null : sysParts, cutBy, blocked, reply?.ids.map((id) => byId.get(id)), first, end !== undefined, end === lastReply, isLast,
-          calls, tools, liveRuns.extra.get(m.id), live, failedId, card, closing, moodOf(reply), foot, turnWorkers, turnWorkers.length > 0 && crew.entries, changed, end && footer, model, again && [again, onRetry, onRefill], !!onRefill,
+          calls, tools, liveRuns.extra.get(m.id), live, failedId, card, closing, moodOf(reply), foot, turnWorkers, turnWorkers.length > 0 && crew.entries, changed, end && footer, model, again && [again, onRetry, onRefill, retryOff], !!onRefill,
           thoughts[m.id], pictures.at.get(m.id), answeredAt.get(m.id), plan && [...working], tools.some((t) => delegationOf(t)) && handoffs,
           risk, crew.speaker, crew.pool, crew.roster, crew.hidePaths, ctx.onOpenWorker, onAsk, turnWorkers.length > 0 && crew.checked,
         ];
@@ -458,7 +460,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                 opens: first ? { bots, mood: moodOf(reply), plan, working, result } : undefined,
                 ends: end && {
                   proof, look, risk, recap, card, summary: summaryOf(bots.length, ms, foot.costUsd),
-                  foot: { model, ms, costUsd: foot.costUsd, tools: toolTally(calls), copyText: text || undefined, refill, onRetry: again ? () => (refill ? onRefill!(chatId ? takeReply(chatId, again, composerText()) : again) : onRetry!(again)) : undefined, changes: footer && end.user ? footer(end.user) : undefined },
+                  foot: { model, ms, costUsd: foot.costUsd, tools: toolTally(calls), copyText: text || undefined, refill, onRetry: again ? () => (refill ? onRefill!(chatId ? takeReply(chatId, again, composerText()) : again) : onRetry!(again)) : undefined, retryOff, changes: footer && end.user ? footer(end.user) : undefined },
                 },
               }} />
               {m.text && replyTo(m, false, linesTo(to))}

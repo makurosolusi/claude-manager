@@ -18,7 +18,7 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    connectingTo: "Connecting to your chat", connecting: "Connecting…", reconnecting: "Reconnecting… your chat is safe and will catch up.", down: "Claude is not running",
+    connectingTo: "Connecting to your chat", connecting: "Connecting…", reconnecting: "Reconnecting… your chat is safe.", down: "Claude is not running",
     capped: "It could not be started. Wait a minute, then try again.", stopped: "You stopped it, so it stays off until you start it.", off: "The background service that runs it is off.",
     starting: "Starting…", retry: "Try again", start: "Start Claude", reload: "Reload", terminal: "Start it from a terminal with", details: "Details",
     signedOut: "Claude is not signed in", signedOutBody: "Claude needs your Claude account before it can answer. Sign in, then try again.",
@@ -29,7 +29,7 @@ const SAY = words(
     gone: "This chat is not available", goneBody: "It may have been removed, or it is open outside the dashboard.", fresh: "Start a new chat",
   },
   {
-    connectingTo: "Menyambung ke chat Anda", connecting: "Menyambung…", reconnecting: "Menyambung lagi… chat Anda aman dan akan menyusul.", down: "Claude tidak berjalan",
+    connectingTo: "Menyambung ke chat Anda", connecting: "Menyambung…", reconnecting: "Menyambung lagi… chat Anda aman.", down: "Claude tidak berjalan",
     capped: "Tidak bisa dijalankan. Tunggu sebentar, lalu coba lagi.", stopped: "Anda menghentikannya, jadi tetap mati sampai Anda menjalankannya.", off: "Layanan latar yang menjalankannya sedang mati.",
     starting: "Memulai…", retry: "Coba lagi", start: "Jalankan Claude", reload: "Muat ulang", terminal: "Jalankan dari terminal dengan", details: "Rincian",
     signedOut: "Claude belum masuk", signedOutBody: "Claude perlu akun Claude Anda sebelum bisa menjawab. Masuk, lalu coba lagi.",
@@ -66,9 +66,11 @@ export function Strip({ tone, icon: Icon, children, action, role = "status" }: {
 /** A `Strip` icon while something connects. */
 export const ConnectingMark = () => <ActMark act="web" size={16} className="text-current" />;
 
-/** The connection dropped; the socket reconnects by itself. */
+/** The connection dropped; the socket reconnects by itself. One quiet line: nothing for him to do. */
 export const ReconnectingStrip = () => (
-  <Strip tone="warning" icon={ConnectingMark}>{SAY().reconnecting}</Strip>
+  <p role="status" className="flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
+    <ActMark act="web" size={14} className="text-current" />{SAY().reconnecting}
+  </p>
 );
 
 /** Account usage is close to (or at) its limit. */

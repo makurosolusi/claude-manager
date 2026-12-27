@@ -69,10 +69,10 @@ export function CopyText({ text, label }: { text: string; label?: string }) {
   );
 }
 
-/** Sends the last question again (only under the last reply, when no turn is running); `refill`: puts it back in the box, for him to send. */
-export const RetryReply = ({ onRetry, refill }: { onRetry: () => void; refill?: boolean }) => (
+/** Sends the last question again (only under the last reply, when no turn is running); `refill`: puts it back in the box, for him to send. `off`: in its place, not to be pressed. */
+export const RetryReply = ({ onRetry, refill, off }: { onRetry: () => void; refill?: boolean; off?: boolean }) => (
   <Tooltip side="bottom" content={refill ? SAY().askAgain : SAY().retry}>
-    <button type="button" onClick={onRetry} aria-label={refill ? SAY().askAgain : SAY().retry} className={ACTION}><RotateCcw aria-hidden className="size-4" /></button>
+    <button type="button" onClick={onRetry} disabled={off} aria-label={refill ? SAY().askAgain : SAY().retry} className={`${ACTION} disabled:hover:bg-transparent disabled:hover:text-muted-foreground`}><RotateCcw aria-hidden className={off ? "size-4 opacity-50" : "size-4"} /></button>
   </Tooltip>
 );
 

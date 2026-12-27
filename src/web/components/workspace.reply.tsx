@@ -67,6 +67,8 @@ interface Props {
   tools: { name: string; count: number }[];
   copyText?: string;
   onRetry?: () => void;
+  /** Retry keeps its place but cannot be pressed for now. */
+  retryOff?: boolean;
   /** Retry puts the message back in the box instead of sending it (the answer changed files). */
   refill?: boolean;
   /** The team's bots, for "Ask a bot to follow up…"; empty for plain Claude. */
@@ -97,14 +99,14 @@ export function toolWords(tools: Props["tools"]): string {
 }
 
 /** Under a reply: the changes, Copy, Retry, ask a bot; then the model, time and cost (both of the whole reply), which open to the tools used in words. */
-export function ReplyFooter({ model, ms, costUsd, tools, copyText, onRetry, refill, bots, pool, onAsk, changes }: Props) {
+export function ReplyFooter({ model, ms, costUsd, tools, copyText, onRetry, retryOff, refill, bots, pool, onAsk, changes }: Props) {
   const meta = [model ? modelShort(model) : "", ms !== undefined ? fmtSpan(ms) : "", costUsd ? fmtUsd(costUsd) : ""].filter(Boolean).join(" · ");
   return (
     <div className="-ml-2 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1">
       {/* First: the buttons after it only show on hover under an older answer, and would leave a gap in front. */}
       {changes && <div className="pl-2 empty:hidden">{changes}</div>}
       {copyText && <CopyText text={copyText} />}
-      {onRetry && <RetryReply onRetry={onRetry} refill={refill} />}
+      {onRetry && <RetryReply onRetry={onRetry} refill={refill} off={retryOff} />}
       {onAsk && bots.length > 0 && <AskBot bots={bots} pool={pool} onAsk={onAsk} />}
       {tools.length > 0 ? (
         <FoldLine label={SAY().details} className="ml-auto pl-2 tabular-nums" line={<span className="truncate">{meta || SAY().more}</span>}>

@@ -161,7 +161,7 @@ describe("catching up after the chat was away", () => {
     expect(session.fresh).toBe(true);
   });
 
-  test("a lost link in the middle of a turn: no Retry and no 'finished' while it is unknown", async () => {
+  test("a lost link in the middle of a turn: Retry is off and no 'finished' while it is unknown", async () => {
     const changes = { entries: [], byTurn: () => undefined, upsert: () => {} } as never;
     server.ring = [3];
     flushSync(() => root.render(<ActiveChat id={ID} root={undefined} divisions={[]} changes={changes} onOpenChanges={() => {}} />));
@@ -174,7 +174,7 @@ describe("catching up after the chat was away", () => {
     lose();
     await Bun.sleep(1150);
     expect(box.textContent).not.toContain("finished");
-    expect(markupOf(box)).not.toContain('aria-label="Retry"');
+    expect(markupOf(box).match(/<button[^>]*aria-label="Retry"[^>]*>/i)?.[0]).toContain("disabled"); // in its place, not to be pressed
   });
 
   test("a lost link: not fresh until the next snapshot is read", async () => {

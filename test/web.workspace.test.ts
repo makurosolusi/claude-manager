@@ -175,6 +175,9 @@ describe("states", () => {
     expect(renderToStaticMarkup(createElement(ConnectingSkeleton))).toContain('aria-busy="true"');
     expect(renderToStaticMarkup(createElement(ReconnectingStrip))).toContain("Reconnecting…");
     expect(renderToStaticMarkup(createElement(ReconnectingStrip))).toContain('data-act="web"');
+    const sign = renderToStaticMarkup(createElement(ReconnectingStrip));
+    expect(sign).toStartWith('<p role="status" class="flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">'); // one quiet line, no amber box
+    expect(sign).toContain("Reconnecting… your chat is safe.");
     expect(renderToStaticMarkup(createElement(UsageStrip, { text: "You have used 90% of your 5-hour usage limit." }))).toContain("90%");
   });
 
