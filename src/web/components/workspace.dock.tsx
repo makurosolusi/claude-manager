@@ -139,7 +139,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
     return meta || (count && count.n > 0 ? `${countText(count)} ${count.n === 1 ? count.one : count.many}` : t.nothing);
   };
   const menu = (id: DockCardId) => (
-    <CardMenu id={id} title={titles[id]} action={cards[id].action}
+    <CardMenu id={id} title={titles[id]}
       reorder={reorderFor(id, drawn)}
       onExpand={docked && id !== "needs" && id !== "since" && id !== "video" ? () => setExpanded(id) : undefined}
       onHide={id === "needs" ? undefined : () => hide(id)} />

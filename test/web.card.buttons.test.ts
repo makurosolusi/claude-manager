@@ -20,7 +20,7 @@ const ALLOWED: { file: string; has: string; why: string }[] = [
 ];
 
 const CARD_FILES = [
-  "needs.row.tsx", "needs.list.tsx", "needs.all.tsx", "needs.ask.tsx", "card.actions.tsx", "empty.state.tsx", "reminder.line.tsx", "requests.actions.tsx",
+  "needs.row.tsx", "needs.list.tsx", "needs.all.tsx", "needs.ask.tsx", "card.actions.tsx", "empty.state.tsx", "requests.actions.tsx",
   ...readdirSync(DIR).filter((f) => /^workspace\.dock\..*\.tsx$/.test(f) || f === "workspace.dock.tsx"),
 ].filter((f) => !NOT_CARDS[f]);
 

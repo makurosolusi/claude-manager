@@ -313,7 +313,6 @@ const DONE: readonly string[] = [
   "components/reminder.filters.tsx",
   "components/reminder.history.tsx",
   "components/reminder.item.tsx",
-  "components/reminder.line.tsx",
   "components/reminder.list.tsx",
   "components/reminder.modal.tsx",
   "components/reminder.quick.add.tsx",

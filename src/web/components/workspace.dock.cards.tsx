@@ -65,8 +65,6 @@ export interface CardView {
   warn?: boolean;
   /** Beside the title, open or closed (the faces of Working now). */
   head?: ReactNode;
-  /** A button in the card's header, open or closed. */
-  action?: CardAction;
   /** A control of the body that sits in the header, such as its search button; pressing it opens the card. */
   tool?: ReactNode;
   body: ReactNode;
@@ -74,15 +72,6 @@ export interface CardView {
   retry?: () => void;
   /** Shown whether the card is on screen or not: the toast of its last action. */
   toast?: ReactNode;
-}
-
-/** A header button that opens its card and puts the focus on `focus` (a selector in the body). */
-export interface CardAction { label: string; icon: ReactNode; focus: string }
-
-/** Opens a card (never closes it) and focuses what matches `selector` inside, at once: a phone opens its keyboard only within the tap. */
-export function openAndFocus(card: Pick<HTMLDetailsElement, "open" | "querySelector">, selector: string): void {
-  card.open = true;
-  card.querySelector<HTMLElement>(selector)?.focus();
 }
 
 /**

@@ -1,10 +1,10 @@
 // The controls over a card's title row: its search, the grip and one "⋯" menu. What hides until hover or focus, touch always shows.
 import type { ReactNode } from "react";
-import { ArrowDown, ArrowUp, Ellipsis, EyeOff, Maximize2, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, Ellipsis, EyeOff, Maximize2 } from "lucide-react";
 import { expandButtonId } from "@/components/dock.expand.tsx";
 import { MenuRows, type MenuAction } from "@/components/people.menu.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
-import { dockCardDomId, openAndFocus, ReorderHandle, type CardAction, type CardReorder } from "@/components/workspace.dock.cards.tsx";
+import { ReorderHandle, type CardReorder } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import type { DockCardId } from "@/lib/workspace.layout.ts";
@@ -21,19 +21,13 @@ export const ON_HOVER = "opacity-0 motion-safe:transition-opacity group-hover/sl
 /** `ON_HOVER` only in a column too narrow for the title beside the buttons. */
 export const NARROW_ON_HOVER = "@max-[15rem]:opacity-0 motion-safe:transition-opacity @max-[15rem]:group-hover/slot:opacity-100 @max-[15rem]:group-focus-within/slot:opacity-100 @max-[15rem]:pointer-coarse:opacity-100 @max-[15rem]:has-[[aria-pressed=true]]:opacity-100";
 
-function run(id: DockCardId, action: CardAction) {
-  const card = document.getElementById(dockCardDomId(id));
-  if (card instanceof HTMLDetailsElement) openAndFocus(card, action.focus);
-}
-
 /** `onHide` absent: the card cannot be hidden from here. */
-export function CardMenu({ id, title, onExpand, reorder, action, onHide }: { id: DockCardId; title: string; onExpand?: () => void; reorder?: CardReorder; action?: CardAction; onHide?: () => void }) {
+export function CardMenu({ id, title, onExpand, reorder, onHide }: { id: DockCardId; title: string; onExpand?: () => void; reorder?: CardReorder; onHide?: () => void }) {
   const t = SAY();
   const items: MenuAction[] = [
     ...(onExpand ? [{ label: t.expand(title), icon: Maximize2, onClick: onExpand }] : []),
     ...(reorder && !reorder.first ? [{ label: t.up, icon: ArrowUp, onClick: () => reorder.onMove(-1) }] : []),
     ...(reorder && !reorder.last ? [{ label: t.down, icon: ArrowDown, onClick: () => reorder.onMove(1) }] : []),
-    ...(action ? [{ label: action.label, icon: (() => <>{action.icon}</>) as unknown as LucideIcon, onClick: () => run(id, action) }] : []),
     ...(onHide ? [{ label: t.hide, icon: EyeOff, onClick: onHide }] : []),
   ];
   if (!items.length) return null;

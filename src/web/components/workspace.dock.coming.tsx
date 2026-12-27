@@ -1,11 +1,10 @@
 import { useCallback, useState } from "react";
-import { AlarmClock, BellRing, Check, ChevronRight, CircleAlert, CircleCheck, Clock, Plus, RotateCcw, Timer, TriangleAlert } from "lucide-react";
+import { AlarmClock, BellRing, Check, ChevronRight, CircleAlert, CircleCheck, Clock, RotateCcw, Timer, TriangleAlert } from "lucide-react";
 import { ActBefore, Mark, uncheckedIcon } from "@/components/workspace.dock.marks.tsx";
 import { NEXT_SESSION } from "../../reminders/reminder.types.ts";
 import { countdown, runningFor } from "@/components/jobs.float.list.tsx";
 import { ActMark } from "@/components/act.mark.tsx";
 import { ReminderRow } from "@/components/reminders.float.list.tsx";
-import { REMIND_FIELD, RemindLine, remindName, type Added } from "@/components/reminder.line.tsx";
 import { SnoozeMenu, snoozeLabel } from "@/components/reminder.snooze.menu.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
@@ -38,16 +37,16 @@ const SAY = words(
     one: "thing due or running", many: "things due or running", due: "due", running: "running", nothing: "Nothing planned", markDone: (text: string) => `Mark done: ${text}`,
     done: "Done", snoozeOf: (text: string) => `Snooze: ${text}`, snooze: "Snooze", tookLong: "Took too long", failed: "Failed", live: "Live:", runAgainOf: (text: string) => `Run again: ${text}`,
     runAgain: "Run again", overdue: (n: number) => `${n} overdue`, moveAll: "Move all to tomorrow", comingUp: "Reminders",
-    empty: "No reminders and no scheduled jobs.", start: "start the job", takeBack: "take it back", undo: "Undo", stale: "reminders and jobs",
-    nextList: "Next up", reminders: "Reminders", overdueAll: (n: number) => `${n} overdue · Move all to tomorrow`, loading: "Loading…", noReminders: "No open reminders. Ask your manager to remind you, or add one.",
+    empty: "No reminders and no scheduled jobs.", start: "start the job", undo: "Undo", stale: "reminders and jobs",
+    nextList: "Next up", reminders: "Reminders", overdueAll: (n: number) => `${n} overdue · Move all to tomorrow`, loading: "Loading…", noReminders: "No reminders. Ask your manager to remind you, or add one on the ", remindersPage: "Reminders page",
     openReminders: "Open Reminders", jobs: "Scheduled jobs", noJobs: "No jobs yet. A job runs an agent on a schedule, on its own.", openSchedule: "Open Schedule",
   },
   {
     one: "hal jatuh tempo atau berjalan", many: "hal jatuh tempo atau berjalan", due: "jatuh tempo", running: "berjalan", nothing: "Belum ada rencana", markDone: (text) => `Tandai selesai: ${text}`,
     done: "Selesai", snoozeOf: (text) => `Tunda: ${text}`, snooze: "Tunda", tookLong: "Terlalu lama", failed: "Gagal", live: "Langsung:", runAgainOf: (text) => `Jalankan lagi: ${text}`,
     runAgain: "Jalankan lagi", overdue: (n) => `${fmtInt(n)} terlambat`, moveAll: "Pindahkan semua ke besok", comingUp: "Reminders",
-    empty: "Tidak ada pengingat atau jadwal otomatis.", start: "menjalankan jadwal", takeBack: "membatalkannya", undo: "Batalkan", stale: "pengingat dan jadwal",
-    nextList: "Segera", reminders: "Reminders", overdueAll: (n) => `${fmtInt(n)} terlambat · Pindahkan semua ke besok`, loading: "Memuat…", noReminders: "Tidak ada pengingat. Minta manager mengingatkan Anda, atau tambahkan sendiri.",
+    empty: "Tidak ada pengingat atau jadwal otomatis.", start: "menjalankan jadwal", undo: "Batalkan", stale: "pengingat dan jadwal",
+    nextList: "Segera", reminders: "Reminders", overdueAll: (n) => `${fmtInt(n)} terlambat · Pindahkan semua ke besok`, loading: "Memuat…", noReminders: "Belum ada pengingat. Minta manager mengingatkan Anda, atau tambahkan di ", remindersPage: "halaman Reminders",
     openReminders: "Buka Reminders", jobs: "Scheduled jobs", noJobs: "Belum ada jadwal otomatis. Jadwal menjalankan agent sendiri pada waktunya.", openSchedule: "Buka Schedule",
   },
 );
@@ -222,10 +221,6 @@ function useComing(on: boolean) {
     reload();
   };
   const c = comingOf(reminders, jobs.jobs, jobs.lastRun, now);
-  const added: Added = (text, undo) => {
-    acts.notify(text, () => void undo().then(reload, (e: unknown) => setRan({ text: COULDNT()(SAY().takeBack, e instanceof Error ? e.message : String(e)), bad: true })));
-    reload();
-  };
   const error = list.error ?? jobs.error;
   const times = [list.okAt, jobs.okAt].filter((t): t is number => t !== undefined);
   return {
@@ -243,8 +238,6 @@ function useComing(on: boolean) {
     onDone: (r: Reminder) => void acts.complete([r]), onSnooze: (r: Reminder, at: string, label: string) => void acts.snooze([r], at, label),
     onMoveAll: (rs: readonly Reminder[]) => { const at = presetDue(TOMORROW_MORNING); void acts.snooze(rs, at, snoozeLabel(at, Date.now())); },
     onRun: canWrite ? (j: JobView) => void run(j) : undefined,
-    /** Absent: a page that may not write. */
-    onAdded: canWrite ? added : undefined,
     toast: acts.toast ? <Toast tone="success" onClose={acts.closeToast} action={acts.toast.undo ? { label: SAY().undo,onClick: acts.toast.undo } : undefined}>{acts.toast.text}</Toast>
       : ran ? <Toast tone={ran.bad ? "danger" : "success"} onClose={closeRan}>{ran.text}</Toast> : null,
   };
@@ -258,18 +251,19 @@ const Problems = ({ s }: { s: ComingState }) => (
   </>
 );
 
-/** The header's "+" to "Remind me…"; none on a page that may not write. */
-export const remindAction = (onAdded: Added | undefined): CardView["action"] =>
-  onAdded && { label: remindName(), icon: <Plus aria-hidden className="size-3.5" />, focus: REMIND_FIELD };
+/** The enlarged view with no open reminder: how one comes to be, with the Reminders page one click away. */
+export function NoReminders() {
+  const t = SAY();
+  return <>{t.noReminders}<a href={REMINDERS_HREF} className={cn("rounded-sm underline underline-offset-4", FOCUS)}>{t.remindersPage}</a>.</>;
+}
 
-/** The Reminders card: what is due or running, the next things to come, and "Remind me…". */
+/** The Reminders card: what is due or running and the next things to come. */
 export function useComingCard(on: boolean): CardView & { due: number; reminders: "ok" | "loading" | "failed" } {
   const s = useComing(on);
   const count = s.facts.loading || s.facts.fail ? undefined : comingCount(s.c);
   return {
     due: s.c.due.length, reminders: s.read, facts: s.facts, count, meta: comingMeta(s.c, s.now, s.unread, s.failed), toast: s.toast,
-    action: remindAction(s.onAdded),
-    body: <><Problems s={s} /><ComingView c={s.c} now={s.now} busy={s.busy} onDone={s.onDone} onSnooze={s.onSnooze} onMoveAll={s.onMoveAll} onRun={s.onRun} unread={s.unread} failed={s.failed} />{s.onAdded && <RemindLine onAdded={s.onAdded} />}</>,
+    body: <><Problems s={s} /><ComingView c={s.c} now={s.now} busy={s.busy} onDone={s.onDone} onSnooze={s.onSnooze} onMoveAll={s.onMoveAll} onRun={s.onRun} unread={s.unread} failed={s.failed} /></>,
   };
 }
 
@@ -287,9 +281,8 @@ export function ComingPanel() {
       <Problems s={s} />
       <section aria-label={t.reminders} className="flex min-w-0 flex-col gap-1">
         <h3 className={PART}><BellRing aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.reminders}</h3>
-        {s.onAdded && <RemindLine onAdded={s.onAdded} />}
         {due.length > OVERDUE_ROWS_MAX && <Button size="xs" variant="ghost" className={cn("self-start", TAP, TAP_SPACE)} disabled={s.busy} onClick={() => s.onMoveAll(due)}>{t.overdueAll(due.length)}</Button>}
-        {due.length + upcoming.length === 0 && <NothingNow mark={s.facts.loading ? <ActBefore act="look" /> : s.remindersUnread ? <Mark icon={uncheckedIcon(s.failed)} /> : undefined}>{s.facts.loading ? t.loading : s.remindersUnread ? notChecked(s.failed) : t.noReminders}</NothingNow>}
+        {due.length + upcoming.length === 0 && <NothingNow mark={s.facts.loading ? <ActBefore act="look" /> : s.remindersUnread ? <Mark icon={uncheckedIcon(s.failed)} /> : undefined}>{s.facts.loading ? t.loading : s.remindersUnread ? notChecked(s.failed) : <NoReminders />}</NothingNow>}
         <ul className="flex min-w-0 flex-col">{reminders.visible.map((r) => <ReminderRow key={r.id} r={r} now={s.now} busy={s.busy} onDone={s.onDone} onSnooze={s.onSnooze} />)}</ul>
         <ShowMore left={reminders.left} onMore={reminders.more} seeAll={{ href: REMINDERS_HREF, label: t.openReminders }} />
       </section>

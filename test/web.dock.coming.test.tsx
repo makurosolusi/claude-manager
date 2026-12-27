@@ -2,13 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ManagerRow } from "../src/server/managers.types.ts";
-import { readLine, RemindLine, understood } from "../src/web/components/reminder.line.tsx";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { Elsewhere, elsewhereLine, elsewhereOf } from "../src/web/components/workspace.dock.elsewhere.tsx";
 import { nowCard, type RunData } from "../src/web/components/workspace.dock.now.tsx";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
-import { ComingView, comingMeta, comingOf, failReason, hasComing, JobRow, nextWords, remindAction } from "../src/web/components/workspace.dock.coming.tsx";
-import { DockCard, openAndFocus } from "../src/web/components/workspace.dock.cards.tsx";
-import { CardMenu } from "../src/web/components/workspace.dock.menu.tsx";
+import { ComingPanel, ComingView, comingMeta, comingOf, failReason, hasComing, JobRow, NoReminders, nextWords, useComingCard } from "../src/web/components/workspace.dock.coming.tsx";
+import { DockCard } from "../src/web/components/workspace.dock.cards.tsx";
 import { ServerGone } from "../src/web/components/workspace.dock.tsx";
 import type { JobRun, JobView } from "../src/web/lib/jobs.client.ts";
 import type { Reminder } from "../src/web/lib/reminders.client.ts";
@@ -108,47 +107,28 @@ describe("Reminders", () => {
   });
 });
 
-describe("Remind me… in one line (W7)", () => {
-  const line = (v: string) => understood(readLine(v, NOW), NOW);
-  test("what was understood stands under the field, in both languages", () => {
-    expect(line("bayar server besok jam 9")).toBe("Tomorrow 09:00 · bayar server");
-    expect(line("call the bank tomorrow 9am")).toBe("Tomorrow 09:00 · call the bank");
-    expect(line("ingatkan saya untuk bayar server besok")).toBe("Tomorrow 09:00 · bayar server");
-    expect(line("Remind me to call the bank tonight")).toBe("Today 18:00 · call the bank");
+describe("the Reminders card only lists", () => {
+  test("no field in the card or its enlarged view, which keeps the way to the Reminders page", () => {
+    const Probe = () => <>{useComingCard(true).body}</>;
+    const body = renderToStaticMarkup(<Probe />);
+    const panel = renderToStaticMarkup(<ComingPanel />);
+    for (const out of [body, panel]) expect(out).not.toMatch(/<(input|form|textarea)\b/);
+    expect(panel).toMatch(/href="#\/reminders"[^>]*>Open Reminders/);
   });
-  test("a repeating one says so; words without one clear time say nothing", () => {
-    expect(line("bayar kos tiap senin jam 8")).toBe("Every Monday 08:00 · bayar kos");
-    expect(line("minum obat tiap hari")).toBe("Every day 09:00 · minum obat");
-    expect(line("minum air tiap jam")).toBe("Every hour · minum air");
-    expect(line("rapat besok jam 3")).toBeNull();
-    expect(line("bayar server")).toBeNull();
+  test("with no reminder, the sentence links to the Reminders page, in the page's language", () => {
+    const empty = () => renderToStaticMarkup(<NoReminders />);
+    expect(text(empty())).toBe("No reminders. Ask your manager to remind you, or add one on the Reminders page .");
+    expect(empty()).toMatch(/href="#\/reminders"[^>]*>Reminders page<\/a>\./);
+    setCurrentLang("id");
+    try {
+      expect(text(empty())).toBe("Belum ada pengingat. Minta manager mengingatkan Anda, atau tambahkan di halaman Reminders .");
+    } finally {
+      setCurrentLang("en");
+    }
   });
-  const card = (onAdded: (() => void) | undefined, collapsed: boolean) => renderToStaticMarkup(createElement(DockCard, {
-    id: "coming", title: "Reminders", menu: createElement(CardMenu, { id: "coming", title: "Reminders", action: remindAction(onAdded) }), collapsed,onToggle: noop, children: createElement(RemindLine, { onAdded: noop }),
-  }));
   test("the card's title stays on one line, cut with the full name on hover", () => {
-    expect(card(noop, true)).toContain('<span title="Reminders" class="max-w-full min-w-0 truncate leading-5 text-sm font-semibold">Reminders</span>');
-  });
-  test("the card's menu has the action, open or closed, outside the line that toggles; none on a page that may not write", () => {
-    for (const collapsed of [true, false]) {
-      const out = card(noop, collapsed);
-      expect(out).toContain('aria-label="Actions for Reminders"');
-      expect(out.indexOf('role="menuitem"')).toBeGreaterThan(out.indexOf("</details>"));
-      expect(out).toContain("Remind me</span>");
-      expect(out).toContain("pr-11");
-    }
-    expect(card(undefined, false)).not.toContain("Actions for Reminders");
-  });
-  test("the button opens the card and focuses the field, and never closes it", () => {
-    const field = remindAction(noop)!.focus;
-    expect(card(noop, true)).toContain(`${field.slice(1, -1)}=""`);
-    for (const open of [false, true]) {
-      const seen: string[] = [];
-      const details = { open, querySelector: (selector: string) => ({ focus: () => seen.push(`${selector} ${details.open}`) }) };
-      openAndFocus(details as unknown as HTMLDetailsElement, field);
-      expect(details.open).toBe(true);
-      expect(seen).toEqual([`${field} true`]);
-    }
+    const out = renderToStaticMarkup(<DockCard id="coming" title="Reminders" collapsed onToggle={noop}>BODY</DockCard>);
+    expect(out).toContain('<span title="Reminders" class="max-w-full min-w-0 truncate leading-5 text-sm font-semibold">Reminders</span>');
   });
 });
 
