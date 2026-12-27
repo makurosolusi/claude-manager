@@ -6,7 +6,7 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { isRunning, livePresence, WORKING_TRIGGER_ATTR, workingShortcutLabel } from "@/lib/presence.menu.ts";
 import { ActFace } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
-import { FaceStack, type StackBot } from "@/components/face.stack.tsx";
+import { FaceStack, STACK_GAP, type StackBot } from "@/components/face.stack.tsx";
 import { actOfPresence } from "@/lib/act.ts";
 import { botIcon, type Presence } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
@@ -82,9 +82,9 @@ export function PresencePill() {
       {/* Phones: the whole pill is one link to Managers; the faces are pictures and the summary is read out. */}
       {s.bots.length > 0 && (
         <a href="#/managers" className={cn(ring, "min-h-11 min-w-11 justify-center px-1 sm:hidden", LINK)}>
-          <span aria-hidden className="isolate flex items-center">
+          <span aria-hidden className={cn("flex items-center", STACK_GAP)}>
             {s.bots.slice(0, PHONE_FACES).map((b, i) => (
-              <span key={i} style={{ zIndex: PHONE_FACES - i }} className={cn("relative inline-flex", i > 0 && "-ml-2")}>
+              <span key={i} className="relative inline-flex">
                 <ActFace act={b.presence === "working" || b.presence === "waiting" ? actOfPresence(b.presence) : undefined} size={22}>
                   <AgentAvatar role={b.name} manager icon={botIcon(b.name)} size={22} decorative className="ring-2 ring-background" />
                 </ActFace>

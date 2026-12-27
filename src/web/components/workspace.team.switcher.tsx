@@ -1,5 +1,6 @@
 import { Check, Sparkles } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { STACK_GAP } from "@/components/face.stack.tsx";
 import { closeMenu } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
@@ -43,7 +44,7 @@ export function TeamSwitcher({ cards, value, onPick }: { cards: Hero[]; value: A
                 <span className="text-xs text-muted-foreground">{c.manager ? SAY().bots(c.manager.nickname, c.bots.length) : SAY().none}</span>
                 <span className="line-clamp-2 text-xs text-muted-foreground">{c.purpose}</span>
                 {c.bots.length > 0 && (
-                  <span aria-hidden className="mt-1 flex -space-x-1.5">
+                  <span aria-hidden className={cn("mt-1 flex", STACK_GAP)}>
                     {c.bots.slice(0, 6).map((b) => <AgentAvatar key={b.name} role={b.name} size={20} decorative className="ring-2 ring-card" />)}
                   </span>
                 )}

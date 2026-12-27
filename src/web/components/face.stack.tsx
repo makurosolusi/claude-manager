@@ -26,7 +26,7 @@ export interface StackBot {
   from?: readonly PoolAgent[] | "preset" | "custom" | "external";
 }
 
-/** Props of overlapping faces. */
+/** Props of faces in a row. */
 export interface FaceStackProps {
   bots: readonly StackBot[];
   /** What the group is, for screen readers and the popover ("Frontend team", "Working now"). */
@@ -40,12 +40,12 @@ export interface FaceStackProps {
 
 const stackAct = ({ act, presence: p }: StackBot) => act ?? (p === "working" || p === "waiting" ? actOfPresence(p) : undefined);
 
-/** A stacked face sits on an opaque tile of its own shape, so the face behind does not show through a dimmed one; the caller picks the ring colour. */
+/** A stacked face sits on an opaque tile of its own shape; the caller picks the ring colour. */
 export const STACK_FACE = "rounded-[26%] bg-muted ring-2";
-/** How far a stacked face covers the one before it: a quarter of its width. */
-export const stackOverlap = (size: number): number => -Math.round(size / 4);
+/** Space between stacked faces: just their two rings, so none covers another. */
+export const STACK_GAP = "gap-1";
 
-/** Overlapping faces with a "+N" button that lists everyone; the group is named "Label: Cody, Rita and 2 more". */
+/** Faces side by side with a "+N" button that lists everyone; the group is named "Label: Cody, Rita and 2 more". */
 export function FaceStack({ bots, label, max = 4, size = 24, className }: FaceStackProps) {
   if (!bots.length) return null;
   const shown = bots.slice(0, Math.max(1, max));
@@ -55,10 +55,9 @@ export function FaceStack({ bots, label, max = 4, size = 24, className }: FaceSt
   const spoken = `${label}: ${andList(rest > 0 ? [...names, say.more(rest)] : names)}`;
   return (
     <span role="group" aria-label={spoken} className={cn("relative inline-flex items-center", className)}>
-      {/* Earlier faces lie on top, so the next one does not cover their badge. */}
-      <span className="relative isolate flex items-center">
+      <span className={cn("flex items-center", STACK_GAP)}>
         {shown.map((b, i) => (
-          <span key={`${b.name}-${i}`} style={{ zIndex: shown.length - i, marginLeft: i > 0 ? stackOverlap(size) : undefined }} className={cn("relative inline-flex ring-background", STACK_FACE)} title={names[i]}>
+          <span key={`${b.name}-${i}`} className={cn("relative inline-flex ring-background", STACK_FACE)} title={names[i]}>
             <ActFace act={stackAct(b)} size={size}>
               <AgentAvatar role={b.name} icon={b.icon ?? botIcon(b.name)} manager={b.manager} size={size} decorative />
             </ActFace>

@@ -3,6 +3,7 @@ import type { SessionListRow } from "../../server/dashboard.types.ts";
 import { ActMark } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
+import { STACK_GAP } from "@/components/face.stack.tsx";
 import { ModelDot } from "@/components/model.badge.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
@@ -67,7 +68,7 @@ export function SessionTitle({ r, now }: { r: SessionListRow; now: number }) {
   );
 }
 
-/** The main agent's face, then up to three worker faces stacked, then the agent count; the tooltip names them. */
+/** The main agent's face, then up to three worker faces in a row, then the agent count; the tooltip names them. */
 export function TeamFaces({ r, compact }: { r: Pick<SessionListRow, "main_agent" | "workers" | "agents">; compact?: boolean }) {
   const role = r.main_agent ?? DEFAULT_ROLE;
   const note = r.agents ? SAY().team(role, r.agents, r.workers.join(", ")) : SAY().solo(role);
@@ -77,9 +78,9 @@ export function TeamFaces({ r, compact }: { r: Pick<SessionListRow, "main_agent"
         <AgentAvatar role={role} size={FACE_PX} decorative manager={role === "manager"} />
         {!compact && <span className="truncate text-xs text-muted-foreground max-lg:hidden">{role}</span>}
         {r.agents > 0 && (
-          <span className="flex items-center">
-            {!compact && r.workers.map((w, i) => <AgentAvatar key={w} role={w} size={FACE_PX - 4} decorative className={cn("ring-2 ring-background", i > 0 && "-ml-1.5")} />)}
-            <span className="ml-1 text-xs text-muted-foreground tabular-nums">{fmtInt(r.agents)}</span>
+          <span className={cn("flex items-center", STACK_GAP)}>
+            {!compact && r.workers.map((w) => <AgentAvatar key={w} role={w} size={FACE_PX - 4} decorative className="ring-2 ring-background" />)}
+            <span className="text-xs text-muted-foreground tabular-nums">{fmtInt(r.agents)}</span>
           </span>
         )}
       </span>
