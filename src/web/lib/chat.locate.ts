@@ -27,12 +27,12 @@ const SAID_RE = /^said:([\w:-]{1,80})\/([\w:-]{0,80})\/(.{1,200})$/;
 
 const NONE_RE = /^none:(missing|failed)$/;
 
-const QUOTE_RE =/^quote:([\w:-]{1,80})\/([\s\S]{1,400})$/;
+const QUOTE_RE = /^quote:([\w:-]{1,80})\/([\s\S]{1,400})$/;
 
 const MSG_RE = /^msg:([A-Za-z0-9_-]{1,80})(?:~([1-9]\d{0,8}))?(?:\/([\s\S]{0,400}))?$/;
 
 /** `?locate=` value of a link that opens a chat at an image, a found message, what a question quoted or a message replied to. */
-export const locateParam = (t: LocateTarget): string => (t.kind === "none" ? `none:${t.why}` : t.kind === "msg" ?`msg:${t.id}${t.task ? `~${t.task}` : ""}/${t.words.slice(0, 400)}` : t.kind === "quote" ? `quote:${t.asked}/${t.words}` : t.kind === "said" ? `said:${t.message}/${t.near ?? ""}/${t.words}` : `${t.kind}:${t.uuid}`);
+export const locateParam = (t: LocateTarget): string => (t.kind === "none" ? `none:${t.why}` : t.kind === "msg" ? `msg:${t.id}${t.task ? `~${t.task}` : ""}/${t.words.slice(0, 400)}` : t.kind === "quote" ? `quote:${t.asked}/${t.words}` : t.kind === "said" ? `said:${t.message}/${t.near ?? ""}/${t.words}` : `${t.kind}:${t.uuid}`);
 /** The target in a `?locate=` value, or null when it is not one. */
 export function parseLocate(text: string | null | undefined): LocateTarget | null {
   const n = text ? NONE_RE.exec(text) : null;
@@ -154,7 +154,7 @@ export function useChatLocate(loadEarlier: () => Promise<Loaded>, ready: boolean
     const stale = () => mine !== latest.current;
     setNote(null);
     if (t.kind === "none") return setNote(SAY()[t.why === "failed" ? "lookup" : "missing"]);
-    const gone= SAY()[t.kind === "said" ? "message" : t.kind === "quote" ? "quote" : t.kind === "msg" ? "reply" : "image"];
+    const gone = SAY()[t.kind === "said" ? "message" : t.kind === "quote" ? "quote" : t.kind === "msg" ? "reply" : "image"];
     const chat = parseHash(location.hash).params.get("chat");
     const from = t.kind === "msg" || t.kind === "quote" ? placeNow(chat) : null;
     jumpTo(t, chat, () => load.current(), { reveal: revealTarget, settle: twoFrames, stale }).then(

@@ -16,9 +16,29 @@ const plain = (s: string) => s.replace(/[*_`]/g, "").replace(/\s+/g, " ").trim()
 /** The message to show; `words` to mark in it, `task`: the part of it to land on. */
 export interface Place { id: string; words: string; task?: number }
 
+type Said = ReturnType<ReturnType<typeof transcriptReader>["said"]>[number];
+
+const timeOf = (s: Said) => Date.parse(s.row.ts ?? "");
+const wordsOf = (text: string) => new Set(text.toLowerCase().match(/\p{L}{3,}/gu));
+
+/**
+ * Of `among`, those in the owner's turn that holds `since` which share the most words with the question; all of `among` when
+ * that turn has none. Only his own messages bound a turn: what the app or a helper sent is not in `said`.
+ */
+function closest(among: Said[], said: Said[], since: number, question: string): Said[] {
+  const his = said.filter((s) => s.mine).map(timeOf);
+  const from = his.findLast((t) => t <= since) ?? -Infinity, to = his.find((t) => t > since) ?? Infinity;
+  const turn = among.filter((s) => timeOf(s) > from && timeOf(s) < to);
+  const asked = wordsOf(question);
+  const shared = turn.map((s) => [...wordsOf(s.text)].filter((w) => asked.has(w)).length);
+  const most = Math.max(...shared);
+  return turn.length ? turn.filter((_, i) => shared[i] === most) : among;
+}
+
 /**
  * `?at=<ms>&task=<n>&words=<title>&done=1`. The newest reply that holds the words; else, of the replies with a part about the
- * task (all replies without one), the first from `at` on, else the last before. `done` (a finished request): the last about it.
+ * task (all replies without one), the closest in the question's turn: the first from `at` on, else the last before. `done` (a
+ * finished request): the last about it.
  */
 export async function place(id: string, url: URL): Promise<Response> {
   const q = url.searchParams;
@@ -33,13 +53,15 @@ export async function place(id: string, url: URL): Promise<Response> {
     if (Date.parse(page[0]?.ts ?? "") < since && ++before > PAGES_BEFORE) break;
   }
 
-  const replies = reader.said().filter((s) => !s.mine && s.text.trim() && ID_ONLY.test(s.key));
+  const said = reader.said();
+  const replies = said.filter((s) => !s.mine && s.text.trim() && ID_ONLY.test(s.key));
   const want = plain(words.replace(/…$/, "")).slice(0, MATCH_CHARS);
   const worded = done || !want ? undefined : replies.findLast((s) => plain(s.text).includes(want));
   if (worded) return Response.json({ id: worded.key, words } satisfies Place);
 
   const marked = task === null ? [] : replies.filter((s) => s.marks.some((m) => m.id === task));
   const among = marked.length ? marked : replies;
-  const hit = (done && marked.length ? undefined : among.find((s) => Date.parse(s.row.ts ?? "") >= since)) ?? among.at(-1);
+  const pool = done ? among : closest(among, said, since, words);
+  const hit = (done && marked.length ? undefined : pool.find((s) => timeOf(s) >= since)) ?? pool.at(-1);
   return Response.json(hit ? ({ id: hit.key, words: "", ...(marked.length && { task: task! }) } satisfies Place) : null);
 }
