@@ -81,9 +81,9 @@ describe("workspace copy rules", () => {
 });
 
 describe("slash menu", () => {
-  const items = slashItems({ slashCommands: ["compact", "/review", "clear"], skills: ["pdf", "compact"] });
+  const items = slashItems({ slashCommands: ["compact", "/review", "clear", "model"], skills: ["pdf", "compact"] }, [{ name: "clear", kind: "command", own: true }]);
 
-  test("/clear is always offered, names lose their slash and repeats collapse", () => {
+  test("ours come first, names lose their slash, repeats collapse, and one of ours that is not offered here stays out", () => {
     expect(items.map((i) => `${i.kind}:${i.name}`)).toEqual(["command:clear", "command:compact", "command:review", "skill:pdf"]);
   });
 

@@ -112,7 +112,7 @@ export async function goOnInNew(d: NextDeps, id: string): Promise<ManagerRecord>
   const no = notNow(d, was);
   if (no) throw conflict(no);
   // Started outside the old chat's lock: at the cap the start may have to put that chat to sleep.
-  const fresh = await reg.start({ cwd: was.cwd, agent: was.agent, separate: true, ...(was.model ? { model: was.model } : {}), ...(was.workspace ? { workspace: true } : {}) });
+  const fresh = await reg.start({ cwd: was.cwd, agent: was.agent, separate: true, ...(was.model ? { model: was.model } : {}), ...(was.effort ? { effort: was.effort } : {}), ...(was.workspace ? { workspace: true } : {}) });
   const next = await reg.locks.withWriter(id, async () => {
     const old = reg.list().find((m) => m.id === id);
     const already = old && nextOf(old); // a second click that came in meanwhile

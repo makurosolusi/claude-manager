@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { pushSaved } from "../commands/dashboard.budget.tick.ts";
 import { applyConfig } from "../config/config.apply.ts";
+import { ROLE_EFFORTS } from "../config/config.roles.ts";
 import { smartSettings, nextBudgetOverride } from "../config/config.smart.ts";
 import type { Config } from "../config/config.store.ts";
 import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
@@ -17,16 +18,17 @@ import { type BudgetView, budgetView, type SavedOnly } from "./smart.budget.api.
 import { bad, isObj, putSmart, SMART_PATH } from "./smart.settings.api.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
-// v0.7.0 Smart routes, before the managers module so /api/managers/:id/model is claimed here. Reads work read-only and host-down.
+// v0.7.0 Smart routes, before the managers module so /api/managers/:id/{model,effort} are claimed here. Reads work read-only and host-down.
 //   GET  /api/budget              state + settings + override (+ resolved smart settings and the config etag)
 //   PUT  /api/smart               see smart.settings.api.ts
 //   POST /api/budget/override     { confirm: true } adds +$5 today, then pushes budget.state to the host (best effort: `pushed`)
 //   POST /api/managers/:id/model  { model: string | null } proxies the host verb `model`
+//   POST /api/managers/:id/effort { effort: string | null } proxies the host verb `effort`
 
 export interface SmartDeps { call: (req: HostCall) => Promise<unknown>; now: () => Date }
 
 const PATHS = { budget: "/api/budget", override: "/api/budget/override", smart: SMART_PATH };
-const MODEL_ROUTE = /^\/api\/managers\/([^/]+)\/model$/;
+const PICK_ROUTE = /^\/api\/managers\/([^/]+)\/(model|effort)$/;
 
 /** `his`: the owner's own press, not an agent's call: only that lets work the limit cut go on by itself. */
 async function postOverride(db: Database, body: unknown, deps: SmartDeps, his: boolean): Promise<Response> {
@@ -46,16 +48,20 @@ async function postOverride(db: Database, body: unknown, deps: SmartDeps, his: b
   }
 }
 
-async function postModel(req: Request, pathname: string, body: unknown, deps: SmartDeps): Promise<Response> {
-  const managerId = MODEL_ROUTE.exec(trim(pathname))![1]!;
+async function postPick(req: Request, pathname: string, body: unknown, deps: SmartDeps): Promise<Response> {
+  const [, managerId, key] = PICK_ROUTE.exec(trim(pathname)) as unknown as [string, string, "model" | "effort"];
   if (!isSafeSessionId(managerId)) return bad("invalid manager id");
-  const model = isObj(body) ? body.model : undefined;
-  if (model !== null && (typeof model !== "string" || !model.trim())) return bad("model: expected a model name or null");
+  const value = isObj(body) ? body[key] : undefined;
+  if (key === "model" && value !== null && (typeof value !== "string" || !value.trim())) return bad("model: expected a model name or null");
+  if (key === "effort" && value !== null && (typeof value !== "string" || !ROLE_EFFORTS.includes(value))) return bad(`effort: expected one of ${ROLE_EFFORTS.join(", ")} or null`);
+  const pick = value === null ? null : (value as string).trim();
+  const by = actedBy(req);
+  const shown = (rec: unknown) => (isObj(rec) && typeof rec.cwd === "string" ? privateRecord(rec as unknown as ManagerRecord) : rec);
   try {
     const refused = await crossProjectResponse(callerOfRequest(req), { managerId }, listVia(deps.call)); // T-854
     if (refused) return refused;
-    const rec = await deps.call({ verb: "model", args: { managerId, model: model === null ? null : (model as string).trim(), by: actedBy(req) } });
-    return Response.json(isObj(rec) && typeof rec.cwd === "string" ? privateRecord(rec as unknown as ManagerRecord) : rec);
+    const out = await deps.call(key === "model" ? { verb: "model", args: { managerId, model: pick, by } } : { verb: "effort", args: { managerId, effort: pick, by } });
+    return Response.json(key === "effort" && isObj(out) ? { ...out, manager: shown(out.manager) } : shown(out));
   } catch (e) {
     if (e instanceof HostDownError) return hostDownResponse(e.message);
     if (e instanceof HostCallError) return fail(e.status, e.message);
@@ -64,12 +70,12 @@ async function postModel(req: Request, pathname: string, body: unknown, deps: Sm
 }
 
 const isWritePath = (method: string, p: string) =>
-  (method === "PUT" && p === PATHS.smart) || (method === "POST" && (p === PATHS.override || MODEL_ROUTE.test(p)));
+  (method === "PUT" && p === PATHS.smart) || (method === "POST" && (p === PATHS.override || PICK_ROUTE.test(p)));
 
 /** The module, with the host caller and clock injectable for tests. */
 export function makeSmartModule(deps: SmartDeps): ApiModule {
   return {
-    matches: (p) => Object.values(PATHS).includes(trim(p)) || MODEL_ROUTE.test(trim(p)),
+    matches: (p) => Object.values(PATHS).includes(trim(p)) || PICK_ROUTE.test(trim(p)),
     isWrite: (method, p) => isWritePath(method, trim(p)),
     read(db, url) {
       const p = trim(url.pathname);
@@ -81,7 +87,7 @@ export function makeSmartModule(deps: SmartDeps): ApiModule {
       if (!checked.ok) return checked.res;
       if (trim(pathname) === PATHS.smart) return putSmart(req, db, checked.body, deps);
       if (trim(pathname) === PATHS.override) return postOverride(db, checked.body, deps, !callerOfRequest(req)?.agent);
-      return postModel(req, pathname, checked.body, deps);
+      return postPick(req, pathname, checked.body, deps);
     },
   };
 }

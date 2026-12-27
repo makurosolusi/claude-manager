@@ -3,7 +3,8 @@
 // (FAKE_LOG also gets `mode <permission mode>`.)
 //   "HOLD" stays open until an interrupt; "CRASH" exits 1; "ASK <tool>" sends one permission request first; anything else ends well.
 // FAKE_LOG gets one line per thing read: `user <text>`, `flags <deny rule count, or the JSON>`, `perm <tool> <behavior>`, `interrupt`.
-// FAKE_NO_FLAGS=1 refuses apply_flag_settings, as a Claude Code without it does.
+// FAKE_NO_FLAGS=1 refuses apply_flag_settings, as a Claude Code without it does. FAKE_NO_SETTINGS=1 refuses get_settings, which
+// otherwise answers the effort last set (`--effort`, a flag setting or a `/effort` turn), "medium" without one.
 import { appendFileSync } from "node:fs";
 
 type Msg = Record<string, any>;
@@ -16,6 +17,7 @@ const argv = process.argv;
 const session = argv[Math.max(argv.indexOf("--session-id"), argv.indexOf("--resume")) + 1];
 let open: string | null = null;
 let init = false;
+let effort: string | null = argv.includes("--effort") ? argv[argv.indexOf("--effort") + 1]! : null;
 const asked = new Map<string, { tool: string; go: () => void }>();
 const end = (isError: boolean) => {
   if (!open) return;
@@ -33,6 +35,7 @@ async function turn(m: Msg): Promise<void> {
   out({ type: "user", isReplay: true, uuid: m.uuid, message: m.message });
   out({ type: "system", subtype: "command_lifecycle", command_uuid: m.uuid, state: "started" });
   if (text.includes("CRASH")) process.exit(1);
+  effort = /^\/effort (low|medium|high|xhigh|max)$/.exec(text)?.[1] ?? effort;
   for (const a of text.matchAll(/ASK (\S+)/g)) {
     const id = crypto.randomUUID();
     await new Promise<void>((go) => {
@@ -55,8 +58,10 @@ for await (const line of console) {
     if (sub === "apply_flag_settings") log(`flags ${m.request.settings.permissions?.deny?.length ?? JSON.stringify(m.request.settings)}`);
     if (sub === "set_permission_mode") log(`mode ${m.request.mode}`);
     if (sub === "interrupt") log("interrupt");
-    const refused = sub === "apply_flag_settings" && process.env.FAKE_NO_FLAGS === "1";
-    out({ type: "control_response", response: refused ? { subtype: "error", request_id: m.request_id, error: "unknown subtype" } : { subtype: "success", request_id: m.request_id, response: {} } });
+    const refused = (sub === "apply_flag_settings" && process.env.FAKE_NO_FLAGS === "1") || (sub === "get_settings" && process.env.FAKE_NO_SETTINGS === "1");
+    if (!refused && sub === "apply_flag_settings" && "effortLevel" in m.request.settings) effort = m.request.settings.effortLevel;
+    const answer = sub === "get_settings" ? { applied: { effort: effort ?? "medium" } } : {};
+    out({ type: "control_response", response: refused ? { subtype: "error", request_id: m.request_id, error: "unknown subtype" } : { subtype: "success", request_id: m.request_id, response: answer } });
     if (sub === "interrupt") end(true);
   }
 }

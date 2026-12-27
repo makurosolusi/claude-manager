@@ -45,7 +45,7 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
  */
 export class ManagerRegistry extends RegistryLend {
   /** Starts a manager, or continues the project's pinned one unless `separate`. `ownerTry`: the owner's own start, which may try an exhausted connection (`ownerTries`). */
-  async start(o: { cwd: string; agent?: string; prompt?: string; separate?: boolean; model?: string; unattended?: boolean; workspace?: boolean; ownerTry?: boolean }): Promise<ManagerRecord> {
+  async start(o: { cwd: string; agent?: string; prompt?: string; separate?: boolean; model?: string; effort?: string; unattended?: boolean; workspace?: boolean; ownerTry?: boolean }): Promise<ManagerRecord> {
     if (o.model) chatArgv({ id: crypto.randomUUID(), mode: "new", model: o.model }); // 400 on a bad model before anything is created
     const pinned = pinnedFor(this.state, projectKeyOf(o.cwd));
     if (pinned && !o.separate && !o.unattended) {
@@ -53,7 +53,7 @@ export class ManagerRegistry extends RegistryLend {
       if (o.prompt) await this.send(pinned.id, o.prompt, crypto.randomUUID(), "owner", [], "owner", { ownerTry: o.ownerTry });
       return { ...pinned };
     }
-    return { ...(await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, ...(o.model ? { model: o.model } : {}), ...(o.unattended ? { unattended: true } : {}), ...(o.workspace ? { workspace: true } : {}) }, "new", o.prompt, o.ownerTry === true && !o.unattended)) };
+    return { ...(await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, ...(o.model ? { model: o.model } : {}), ...(o.effort ? { effort: o.effort } : {}), ...(o.unattended ? { unattended: true } : {}), ...(o.workspace ? { workspace: true } : {}) }, "new", o.prompt, o.ownerTry === true && !o.unattended)) };
   }
 
   /**
@@ -276,6 +276,7 @@ export class ManagerRegistry extends RegistryLend {
       else delete r.model;
       this.setStatus(r, r.status, true); // persists and pushes the record
       this.log(`manager ${id}: model ${model ?? "default"} (by ${by})`);
+      if (chat) this.askEffort(r, chat);
       return { ...r };
     });
   }

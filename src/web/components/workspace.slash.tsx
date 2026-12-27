@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Sparkles, Terminal } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import { words } from "../../lang/lang.ts";
@@ -15,13 +16,14 @@ interface Props {
 }
 
 const SAY = words(
-  { list: "Commands and skills", none: "Nothing by that name", skill: "Skill", newChat: "New chat", command: "Command" },
-  { list: "Perintah dan skill", none: "Tidak ada nama itu", skill: "Skill", newChat: "Chat baru", command: "Perintah" },
+  { list: "Commands and skills", none: "Nothing by that name", skill: "Skill", command: "Command" },
+  { list: "Perintah dan skill", none: "Tidak ada nama itu", skill: "Skill", command: "Perintah" },
 );
 
 /** The `/` menu: a listbox the composer's combobox points at (focus stays in the textarea). */
 export function SlashMenu({ listId, items, active, onPick, onHover }: Props) {
   const t = SAY();
+  useEffect(() => { document.getElementById(slashOptionId(listId, active))?.scrollIntoView?.({ block: "nearest" }); }, [listId, active]);
   return (
     <ul id={listId} role="listbox" aria-label={t.list}className="absolute right-0 bottom-full left-0 z-20 mb-2 max-h-64 overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-md">
       {items.length === 0 && <li role="presentation" className="px-3 py-2 text-sm text-muted-foreground">{t.none}</li>}
@@ -33,14 +35,22 @@ export function SlashMenu({ listId, items, active, onPick, onHover }: Props) {
             id={slashOptionId(listId, i)}
             role="option"
             aria-selected={i === active}
-            // mousedown, not click: a click would blur the textarea first and close the menu.
-            onMouseDown={(e) => { e.preventDefault(); onPick(it); }}
+            // The textarea keeps the focus. The pick waits for the click: a panel opened on the press would close again on the release.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onPick(it)}
             onMouseMove={() => onHover(i)}
             className={cn("flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-sm max-sm:min-h-11", i === active && "bg-accent text-accent-foreground")}
           >
             <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate font-mono">/{it.name}</span>
-            <span className="shrink-0 text-xs text-muted-foreground">{it.kind === "skill" ? t.skill : it.name === "clear" ? t.newChat : t.command}</span>
+            {/* A narrow box puts the description under the name; the name is never cut. */}
+            <span className="flex min-w-0 flex-1 flex-col @[32rem]/box:flex-row @[32rem]/box:items-baseline @[32rem]/box:gap-3">
+              <span className="flex min-w-0 items-baseline gap-2 @[32rem]/box:max-w-3/5 @[32rem]/box:shrink-0">
+                <span className="font-mono break-all">/{it.name}</span>
+                {it.takes && <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{it.takes}</span>}
+              </span>
+              {it.about && <span title={it.about} className="min-w-0 truncate text-xs text-muted-foreground @[32rem]/box:flex-1 @[32rem]/box:text-right">{it.about}</span>}
+            </span>
+            {!it.about && <span className="shrink-0 text-xs text-muted-foreground">{it.kind === "skill" ? t.skill : t.command}</span>}
           </li>
         );
       })}

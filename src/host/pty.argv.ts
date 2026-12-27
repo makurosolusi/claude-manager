@@ -8,6 +8,7 @@ export interface PtyArgvOptions {
   mode: "new" | "resume";
   agent: string;
   model?: string;
+  effort?: string;
   mcpConfig?: string;
   addDirs?: string[];
   settingsJson?: string;
@@ -29,13 +30,14 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export function ptyArgv(o: PtyArgvOptions): string[] {
   if (!UUID_RE.test(o.id)) throw new CliError(`invalid session id ${JSON.stringify(o.id)}: expected a UUID`, 1, "invalid");
   // chatArgv is pure and validates agent and model with the same rules; its output is discarded.
-  chatArgv({ id: o.id, mode: "new", agent: o.agent, model: o.model, pluginDir: o.pluginDir, name: o.name });
+  chatArgv({ id: o.id, mode: "new", agent: o.agent, model: o.model, effort: o.effort, pluginDir: o.pluginDir, name: o.name });
   const out = o.mode === "new" ? ["--session-id", o.id] : ["--resume", o.id];
   // Without a preset: Manual. The TUI's own default is auto mode, whose prompts are few, so little reaches the relay (spike §3.1.8).
   if (o.agent !== PLAIN_AGENT) out.push("--agent", o.agent);
   if (o.name !== undefined) out.push("--name", o.name);
   out.push("--permission-mode", o.permissionMode ?? "default");
   if (o.model) out.push("--model", o.model);
+  if (o.effort) out.push("--effort", o.effort);
   if (o.mcpConfig) out.push("--mcp-config", o.mcpConfig);
   if (o.settingsJson) out.push("--settings", o.settingsJson);
   for (const d of o.addDirs ?? []) out.push("--add-dir", d);

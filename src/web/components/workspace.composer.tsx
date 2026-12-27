@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { ArrowUp, AtSign, FolderSearch, Hash, Paperclip, Plus, Square, SquareSlash } from "lucide-react";
 import { ACCEPT_ALL_MIN, AcceptAllOf } from "@/components/needs.all.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { ComposerEntry } from "@/components/workspace.composer.menu.tsx";
+import { ComposerEntry, openOption } from "@/components/workspace.composer.menu.tsx";
 import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
@@ -28,6 +28,8 @@ import { MESSAGE_MAX } from "@/components/manager.chat.composer.tsx";
 import { stagedImage, textWithFiles, type useAttachments } from "@/lib/workspace.attach.ts";
 import type { DraftImage } from "@/lib/chat.draft.ts";
 import { usePictureMarks } from "@/lib/picture.marks.use.ts";
+import { ownItems, type Handlers } from "@/lib/workspace.commands.ts";
+import { ASIDE_MAX, useCommands } from "@/lib/workspace.commands.use.ts";
 import type { ChatMeta } from "@/lib/workspace.meta.ts";
 import { withMentions, type Mention } from "@/lib/workspace.mention.ts";
 import { Z } from "@/lib/layers.ts";
@@ -48,8 +50,6 @@ export const focusComposer = (): void => document.getElementById(COMPOSER_ID)?.f
 /** What stands in the message box now; "" without one. */
 export const composerText = (): string => (document.getElementById(COMPOSER_ID) as HTMLTextAreaElement | null)?.value ?? "";
 
-/** Longest side question (QUESTION_MAX in server/side.question.api.ts). */
-const ASIDE_MAX = 2000;
 const SAY = words(
   {
     /** Why Send is off while an attachment failed: sending without it would silently drop the file. */
@@ -155,6 +155,10 @@ interface Props {
   allowQuestion?: boolean;
   /** `/clear`. */
   onNewChat: () => void;
+  /** What the page does for the slash commands of this chat; one without a handler is not offered. */
+  commands?: Handlers;
+  /** Opens an option of this box for `/effort`, `/model` and `/permissions`; false: it is not there. */
+  openPicker?: typeof openOption;
   meta: ChatMeta;
   attach: ReturnType<typeof useAttachments>;
   /** A starter picked elsewhere: replaces the text (`prefix`: goes in front of a draft instead); `n` changes on every pick. */
@@ -189,8 +193,9 @@ export const withFill = (cur: string, fill: Pick<ComposerFill, "text" | "prefix"
 export const escapeDoes = (s: { list: boolean; working: boolean; waiting: boolean }): "close-list" | "stop" | null =>
   s.list ? "close-list" : s.working && !s.waiting ? "stop" : null;
 
+const NO_HANDLERS: Handlers = {};
 /** claude.ai-style composer: auto-growing box, attachments, `/` menu, one row of controls (+, camera, Options, voice, Send / Stop). */
-export function WorkspaceComposer({ managerId, onSend, draftKey, working, waiting = false, onStop, onSendNow, onNewChat, meta, attach, fill, insert, options, placeholder, blockedReason, starting = false, onBrowse, onDraft, allowQuestion = false, outside, onAside, above, beside }: Props) {
+export function WorkspaceComposer({ managerId, onSend, draftKey, working, waiting = false, onStop, onSendNow, onNewChat, meta, attach, fill, insert, options, placeholder, blockedReason, starting = false, onBrowse, onDraft, allowQuestion = false, outside, onAside, above, beside, commands: can = NO_HANDLERS, openPicker = openOption }: Props) {
   const short = useShortWindow();
   const readOnly = useWriteMode() === false;
   const [question, setQuestion] = useState(false);
@@ -207,8 +212,8 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   const dragged = useDropFiles(marks.add);
   const mentions = useMentions();
   const drag = useMentionDrop(mentions.add);
-  const clear = () => { setText(""); onNewChat(); };
-  const lists = useBoxLists({ text, setText, box: ref, meta, rootId: attach.rootId, filesRootId: onBrowse && attach.rootId, managerId, onClear: clear });
+  const wrap = useRef<HTMLDivElement>(null);
+  const lists = useBoxLists({ text, setText, box: ref, meta, rootId: attach.rootId, filesRootId: onBrowse && attach.rootId, managerId, own: ownItems({ can, aside: !!onAside, readOnly }), onOwn: (line) => commands.take(line) });
   /** He typed "ya semua": the answers it gives are shown, and nothing is sent yet. */
   const [accepting, setAccepting] = useState(false);
   const [againError, setAgainError] = useState<string | null>(null);
@@ -287,6 +292,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   const notice = tooLong ? [typeof filing === "object" ? filing.error : "", t.tooLong(excess)].filter(Boolean).join(" ")
     : attach.notice || mentions.notice || againError || (askedSave ? why : null) || (holds || tried || !isSignInFirst(blockedReason) ? blockedReason : null) || (attach.failed ? t.failedUpload : null);
   const canSend = !starting && !blockedReason && why === null && (sent.trim() !== "" || attach.items.some((a) => a.status === "done"));
+  const commands = useCommands({ text, setText, meta, can, readOnly, canSend, blocked: blockedReason, why, send: () => submit(), managerId, onAside, onNewChat, openPicker: (picker) => openPicker(wrap.current, picker), showList: () => typeSign("/") });
   /** A side question is words only, and short: it reads the chat, not files. */
   const canAside = !!onAside && canSend && !attach.items.length && !text.trim().startsWith("/") && sent.trim() !== "" && sent.trim().length <= ASIDE_MAX;
   const ideas = useIdeaBox(draftKey, attach.rootId ?? "", {
@@ -302,8 +308,10 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   /** False: nothing was done with it, it stays in the box. */
   const submit = (now = false): boolean => {
     if (gone.current) return false;
-    if (text.trim() === "/clear") { clear(); return true; }
+    const ran = commands.take();
+    if (ran !== null) return ran;
     if (!canSend) { setTried(true); return false; }
+    if (commands.asks()) return false;
     if (showsAcceptAll(text, attach.items.length + mentions.items.length > 0, getNeeds().view, managerId)) { setAccepting(true); return true; }
     gone.current = true;
     setAccepting(false);
@@ -341,7 +349,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   };
 
   return (
-    <div className="group/wrap @container/box relative flex min-h-0 flex-col *:shrink-0">
+    <div ref={wrap} className="group/wrap @container/box relative flex min-h-0 flex-col *:shrink-0">
       {dragged.over && (
         <div role="presentation" className={`${dragged.aside ? "opacity-0" : ""} fixed inset-0 ${Z.toast} flex items-center justify-center bg-background/80 backdrop-blur-sm`}>
           <p className="rounded-2xl border-2 border-dashed border-ring bg-card px-8 py-6 text-lg font-medium">{t.drop}</p>
@@ -376,7 +384,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
           {...lists.aria}
           placeholder={placeholder}
           enterKeyHint="enter"
-          onChange={(e) => { const t = typedOf(e.target.value, text, live); setText(t.text); if (!t.keepLive) setLive(""); lists.typed(); setAccepting(false); setAgainError(null); }}
+          onChange={(e) => { const t = typedOf(e.target.value, text, live); setText(t.text); if (!t.keepLive) setLive(""); lists.typed(); commands.typed(); setAccepting(false); setAgainError(null); }}
           onKeyDown={onKey}
           onPaste={marks.onPaste}
           onFocus={marks.onFocus}
@@ -444,15 +452,18 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
                 </button>
               </Tooltip>
             )}
-            <button type="button" aria-label={t.send}disabled={!canSend} onClick={() => submit()} className={`${SEND} bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted`}>
+            <button type="button" aria-label={t.send}disabled={!canSend && !commands.own} onClick={() => submit()} className={`${SEND} bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted`}>
               <ArrowUp aria-hidden className="size-4" />
             </button>
           </div>
         </div>
       </div>
-      {!notice && <p aria-hidden className="pointer-events-none absolute right-3 -bottom-5 hidden text-[11px] text-fg-subtle opacity-0 transition-opacity group-focus-within/wrap:opacity-100 motion-reduce:transition-none [@media(pointer:fine)_and_(min-width:640px)]:block">
+      {!notice && !commands.note && <p aria-hidden className="pointer-events-none absolute right-3 -bottom-5 hidden text-[11px] text-fg-subtle opacity-0 transition-opacity group-focus-within/wrap:opacity-100 motion-reduce:transition-none [@media(pointer:fine)_and_(min-width:640px)]:block">
         <kbd className="font-sans">Enter</kbd> {t.toSend} · {working && <><kbd className="font-sans">{t.ctrlEnter}</kbd> {t.sendsNow} · </>}<kbd className="font-sans">{t.shiftEnter}</kbd> {t.newLine}
       </p>}
+      {/* Always there: a screen reader only reads what is put into a line it knows. */}
+      <p role="status" className="px-2 text-xs text-muted-foreground not-empty:mt-1.5">{commands.note && commands.note.tone !== "no" && commands.note.say}</p>
+      {commands.note?.tone === "no" && <p role="alert" className="mt-1.5 px-2 text-xs text-tone-danger-fg">{commands.note.say}</p>}
       {notice && (
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 px-2 text-xs">
           <p role="alert" className="text-tone-danger-fg">{notice}</p>

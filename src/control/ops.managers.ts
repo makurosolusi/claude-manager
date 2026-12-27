@@ -34,6 +34,7 @@ export const MANAGER_OPS: readonly Op[] = [
   { id: "managers.mode", method: "POST", path: `${M}/:id/mode`, summary: "Switch between chat and terminal", before: one, fields: [text("mode", { required: true, values: ["chat", "terminal"] }), { name: "force", type: "bool" }] },
   { id: "managers.division", method: "POST", path: `${M}/:id/division`, summary: "Switch a manager to another division's manager after its current turn", fields: [text("division", { required: true, hint: "division" })] },
   { id: "managers.model", method: "POST", path: `${M}/:id/model`, summary: "Set a manager's model (none = the role's default)", fields: [text("model", { required: true, nullable: true, hint: "model|none" })] },
+  { id: "managers.effort", method: "POST", path: `${M}/:id/effort`, summary: "Set how hard a manager thinks (none = Claude Code's own default)", fields: [text("effort", { required: true, nullable: true, hint: "low|medium|high|xhigh|max|none" })] },
   { id: "managers.checkpoint", method: "POST", path: `${M}/:id/checkpoint`, summary: "Save a brain checkpoint now", body: () => ({}) },
   { id: "managers.host-start", method: "POST", path: `${M}/host`, summary: "Start the manager host", body: () => ({}) },
   { id: "managers.dismiss", method: "POST", path: `${M}/host/dismiss`, summary: "Dismiss a host warning", fields: [text("code", { required: true, hint: "code" })] },

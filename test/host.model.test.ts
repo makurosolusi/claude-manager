@@ -198,7 +198,7 @@ describe("model verb on the real registry", () => {
     const s = setup("chat", { model: "opus" });
     s.rec.agent = "coder";
     await s.reg.resume(s.rec.id);
-    const reg = { status: (id: string) => s.reg.status(id), setModel: (...a: Parameters<ManagerRegistry["setModel"]>) => (sent.push(a[2]), s.reg.setModel(...a)) };
+    const reg = { status: (id: string) => s.reg.status(id), setEffort: s.reg.setEffort.bind(s.reg), setModel: (...a: Parameters<ManagerRegistry["setModel"]>) => (sent.push(a[2]), s.reg.setModel(...a)) };
     const h = modelHandlers(reg) as Required<Pick<HostHandlers, "model">>; // the default resolver reads the (temp home) config
     expect(await h.model({ managerId: s.rec.id, model: null, by: "d1" }, {} as never)).toMatchObject({ id: s.rec.id });
     expect(sent).toEqual([roleDefaultModel(parseConfig("{}", "test"), { agent: "coder" })]);

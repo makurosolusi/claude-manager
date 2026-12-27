@@ -24,6 +24,7 @@ import { sleepSpawnSettings } from "./host.sleep.ts";
 import { adoptTranscript, applyEvent, bypassFallback, childLaunch, exitRecord, writeMcpConfig, type LaunchMode } from "./manager.spawn.ts";
 import type { LiveChild as Live, ModLaunch, RegistryDeps } from "./manager.types.ts";
 import { reconcilePins } from "./pins.ts";
+import { noteSlash } from "./manager.effort.ts";
 import { nameSession } from "./session.name.ts";
 import { dropRead, noteWaiting } from "./manager.takeback.ts";
 import { spawnMode } from "./task.mode.ts";
@@ -229,7 +230,7 @@ export abstract class RegistryCore extends RegistryBase {
     const sleep = sleepSpawnSettings(this.d.loadSnapshot(), rec.cwd, this.now(), this.log);
     const { cmd, env } = childLaunch({
       claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: rec.unattended ? { ...(this.d.env ?? process.env), [UNATTENDED_ENV]: "1" } : this.d.env ?? process.env, addDirs: this.d.addDirs?.(rec),
-      connEnv: (e) => this.connEnv(rec, e), permissionMode: spawnMode(rec, this.now().getTime()) ?? this.d.permissionMode?.(rec), sessionId: rec.sessionId, model: rec.model, name: nameSession(rec, mode, this.state.managers), mod, maxBudgetUsd: this.d.budget?.remainingUsd(rec.id), ...(sleep ? { settingsJson: JSON.stringify(sleep) } : {}),
+      connEnv: (e) => this.connEnv(rec, e), permissionMode: spawnMode(rec, this.now().getTime()) ?? this.d.permissionMode?.(rec), sessionId: rec.sessionId, model: rec.model, effort: rec.effort, name: nameSession(rec, mode, this.state.managers), mod, maxBudgetUsd: this.d.budget?.remainingUsd(rec.id), ...(sleep ? { settingsJson: JSON.stringify(sleep) } : {}),
     });
     const child = (this.d.spawn ?? ChatProcess.spawn)(cmd, { cwd: rec.cwd, env, timeouts: this.d.timeouts, id: rec.id });
     const workers = this.newWorkers(rec.id);
@@ -238,6 +239,7 @@ export abstract class RegistryCore extends RegistryBase {
     const live: Live = { child, turnOpen: false, activeAt: this.now().getTime(), agents: new Set(), stopReason: null, sent: false, workers };
     // A new child runs the binary resolved now; the old child's version must not mark it "still on an old version" until its init.
     delete rec.claudeVersion;
+    delete rec.effortNow;
     // A resumed session already has its transcript; the CLI prints `init` only after the first turn, and until then clients would show an empty chat.
     if (mode === "resume") adoptTranscript(rec, this.d.findTranscript);
     return this.wire(rec, live);
@@ -316,6 +318,7 @@ export abstract class RegistryCore extends RegistryBase {
       this.guard(rec.id, "recording the parts of a turn", () => recordParts(rec.sessionId ?? rec.id, uuid, parts));
     }
     live.child.send(body, uuid, images);
+    if (!app && !images?.length && body === text) noteSlash(live, uuid, body);
     noteWaiting(live, uuid, text, app, parts, tail);
     Object.assign(live, { turnOpen: true, sent: true, activeAt: this.now().getTime() });
     this.refresh(rec, live);

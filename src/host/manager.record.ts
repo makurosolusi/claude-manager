@@ -115,6 +115,10 @@ export interface ManagerRecord {
   aliases?: string[];
   /** Animal id of the avatar (emoji and colour come from the pool); kept when the owner renames the call name. */
   animal?: string;
+  /** Owner-picked effort level (`ROLE_EFFORTS`); unset = Claude Code's own default. */
+  effort?: string;
+  /** The level Claude Code says the chat child really uses (`get_settings`); unset = it did not say. */
+  effortNow?: string;
   /** The Claude session name claude-manager generated for it (session.name.ts); the dashboard ignores a custom title equal to it. */
   sessionName?: string;
   /** The chat's one title for every view (server/chat.title.ts), and the rank of its source (lower wins); never replaced by an empty or lower-ranked one. */

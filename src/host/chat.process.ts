@@ -8,7 +8,7 @@ import { OpenCalls, Ring } from "./chat.ring.ts";
 import { adoptFilePort, pipePort, spawnFilePort, type ChatSpawnOptions, type ChildPort } from "./chat.stdio.ts";
 import type { ChildSnapshot } from "./host.handoff.types.ts";
 import { restoreState, snapshotOf, type ChildState } from "./chat.handoff.ts";
-import { CANCEL_MESSAGE_ACK_MS, INTERRUPT_ACK_MS, SET_MODEL_ACK_MS, SET_PERMISSION_MODE_ACK_MS, STDERR_TAIL_MAX, STOP_SIGINT_AFTER_MS, STOP_SIGKILL_AFTER_MS, STOP_SIGTERM_AFTER_MS, STOP_TASK_ACK_MS, USER_MESSAGE_MAX_BYTES, type ChatTimeouts } from "./chat.timeouts.ts";
+import { CANCEL_MESSAGE_ACK_MS, INTERRUPT_ACK_MS, SET_MODEL_ACK_MS, SET_PERMISSION_MODE_ACK_MS, SETTINGS_ACK_MS, STDERR_TAIL_MAX, STOP_SIGINT_AFTER_MS, STOP_SIGKILL_AFTER_MS, STOP_SIGTERM_AFTER_MS, STOP_TASK_ACK_MS, USER_MESSAGE_MAX_BYTES, type ChatTimeouts } from "./chat.timeouts.ts";
 
 export type { Exit } from "./chat.lines.ts";
 export type { ChatSpawnOptions } from "./chat.stdio.ts";
@@ -62,7 +62,7 @@ export class ChatProcess {
   private constructor(private readonly port: ChildPort, timeouts?: Partial<ChatTimeouts>, snap?: ChildSnapshot, private readonly answered: ReadonlySet<string> = new Set()) {
     this.t = {
       sigintAfterMs: STOP_SIGINT_AFTER_MS, sigtermAfterMs: STOP_SIGTERM_AFTER_MS, sigkillAfterMs: STOP_SIGKILL_AFTER_MS,
-      interruptAckMs: INTERRUPT_ACK_MS, stopTaskAckMs: STOP_TASK_ACK_MS, setModelAckMs: SET_MODEL_ACK_MS,
+      interruptAckMs: INTERRUPT_ACK_MS, stopTaskAckMs: STOP_TASK_ACK_MS, setModelAckMs: SET_MODEL_ACK_MS, settingsAckMs: SETTINGS_ACK_MS,
       setPermissionModeAckMs: SET_PERMISSION_MODE_ACK_MS, cancelMessageAckMs: CANCEL_MESSAGE_ACK_MS, ...timeouts,
     };
     this.adopted = !!snap;
@@ -203,6 +203,19 @@ export class ChatProcess {
     const resolved = got.response?.model;
     if (typeof resolved !== "string" || !resolved) throw fail("the ack carried no model id");
     return resolved;
+  }
+
+  /** The effort level Claude Code says it really uses (`get_settings`); null when it cannot or does not say. Never throws. */
+  async appliedEffort(): Promise<string | null> {
+    if (this.result || !this.stdinOpen) return null;
+    try {
+      const got = await this.control.request("get-settings", { subtype: "get_settings" }, this.t.settingsAckMs);
+      const effort = typeof got !== "string" && got.subtype === "success" ? got.response?.applied?.effort : null;
+      return typeof effort === "string" && effort ? effort : null;
+    } catch (err) {
+      console.error(`chat: get_settings for session ${this.sessionId || "?"} (pid ${this.pid}) failed: ${msg(err)}`);
+      return null;
+    }
   }
 
   /**

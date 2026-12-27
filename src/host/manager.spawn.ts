@@ -174,7 +174,7 @@ export type LaunchMode = "new" | "resume" | { fork: string };
 export function childLaunch(
   o: {
     claudeBin: string[]; id: string; /** The live Claude session when it is not `id` (after `/clear`). */ sessionId?: string; agent: string; mode: LaunchMode; mcpConfig: string; env: Record<string, string | undefined>; addDirs?: string[];
-    model?: string; mod?: ModLaunch | null; maxBudgetUsd?: number | null;
+    model?: string; effort?: string; mod?: ModLaunch | null; maxBudgetUsd?: number | null;
     /** The picked connection applied to the env (`RegistryConnection.connEnv`); unset = the env as is. */
     connEnv?: (env: Record<string, string | undefined>) => Record<string, string | undefined>;
     /** `--settings` JSON for this spawn (sleep scope "managers": `sleepSpawnSettings`). */
@@ -186,7 +186,7 @@ export function childLaunch(
   },
 ): { cmd: string[]; env: Record<string, string | undefined> } {
   if (o.maxBudgetUsd != null && o.maxBudgetUsd <= 0) throw new CliError(`manager ${o.id} has no budget left today`, 1, "conflict");
-  const base = { permissionMode: o.permissionMode, agent: o.agent, model: o.model, mcpConfig: o.mcpConfig, addDirs: o.addDirs, pluginDir: o.mod?.pluginDir, settingsJson: o.settingsJson };
+  const base = { permissionMode: o.permissionMode, agent: o.agent, model: o.model, effort: o.effort, mcpConfig: o.mcpConfig, addDirs: o.addDirs, pluginDir: o.mod?.pluginDir, settingsJson: o.settingsJson };
   const name = o.mode === "resume" ? undefined : o.name;
   const argv = typeof o.mode === "object" ? chatArgv({ ...base, name, id: o.mode.fork, mode: "fork", forkId: o.id }) : chatArgv({ ...base, name, id: o.sessionId ?? o.id, mode: o.mode });
   if (o.maxBudgetUsd != null) argv.push("--max-budget-usd", o.maxBudgetUsd.toFixed(MAX_BUDGET_DIGITS));
@@ -203,7 +203,7 @@ const MAX_BUDGET_DIGITS = 4;
 export const TODO_TOOLS_DEFAULT: Record<string, string> = { CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" };
 
 /** A fresh `starting` record (unpinned, no child yet). */
-export function newRecord(o: Pick<ManagerRecord, "id" | "cwd" | "agent"> & { forkedFrom?: string; model?: string; unattended?: boolean; workspace?: true }, now: Date): ManagerRecord {
+export function newRecord(o: Pick<ManagerRecord, "id" | "cwd" | "agent"> & { forkedFrom?: string; model?: string; effort?: string; unattended?: boolean; workspace?: true }, now: Date): ManagerRecord {
   const key = projectKeyOf(o.cwd);
   return {
     ...o, projectKey: key, brainKey: key, mode: "chat", pinned: false, transcriptPath: null, createdAt: now.toISOString(),

@@ -289,6 +289,35 @@ describe("POST /api/managers/:id/model", () => {
   });
 });
 
+describe("POST /api/managers/:id/effort", () => {
+  const PATH = `/api/managers/${MID}/effort`;
+  const ANSWER = { manager: { id: MID, effort: "high" }, applied: "live" }; // test-only partial record
+
+  test("200 with the verb's answer; a level or null goes to the effort verb", async () => {
+    const { mod, sent } = fakeHost(() => ANSWER);
+    const res = await send(mod, "POST", PATH, { effort: "high" });
+    expect([res.status, await res.json()]).toEqual([200, ANSWER]);
+    await send(mod, "POST", PATH, { effort: null });
+    expect(sent.map((s): unknown[] => [s.verb, s.args])).toEqual([
+      ["effort", { managerId: MID, effort: "high", by: "loopback" }],
+      ["effort", { managerId: MID, effort: null, by: "loopback" }],
+    ]);
+  });
+
+  test("400 in words for anything else, 404 from the host, 403 read-only", async () => {
+    const { mod, sent } = fakeHost();
+    for (const body of [{ effort: "turbo" }, { effort: "" }, { effort: 5 }, {}]) {
+      const res = await send(mod, "POST", PATH, body);
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(await res.json())).toContain("effort: expected one of");
+    }
+    expect((await send(mod, "POST", PATH, { effort: "low" }, { session: RO })).status).toBe(403);
+    expect(sent).toEqual([]);
+    expect((await send(fakeHost(() => new HostCallError("no such manager", 404)).mod, "POST", PATH, { effort: "low" })).status).toBe(404);
+    expect(mod.isWrite("POST", PATH)).toBe(true);
+  });
+});
+
 describe("routing", () => {
   test("write routes are claimed here, and the smart module sits before the managers module", () => {
     const { mod } = fakeHost();

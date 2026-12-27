@@ -171,6 +171,10 @@ export interface LiveChild {
   first?: UnansweredTurn;
   /** The owner's own messages written while another turn ran, by uuid: what he may take back (manager.takeback.ts). */
   waits?: Map<string, string>;
+  /** His `/effort` and `/model` turns that have not ended, by uuid (manager.effort.ts). */
+  slash?: Map<string, string>;
+  /** Its first `init` was seen and `get_settings` asked. */
+  effortAsked?: true;
   /** This child's workers, fed by every chat event; disposed when the child exits. */
   workers: WorkerRegistry;
   /** The message turn it runs now (manager.message.ts). */

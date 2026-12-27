@@ -18,6 +18,8 @@ import type { DraftCarry } from "@/lib/workspace.draft.ts";
 import { existingActions, failureActions, startFirstChat, type StartFailure } from "@/lib/workspace.new.start.ts";
 import { ManagerExistsDialog } from "@/components/manager.exists.dialog.tsx";
 import { classifyProblem, readLastModel, rememberModel, type AgentKey } from "@/lib/workspace.model.ts";
+import { newChatHandlers } from "@/lib/workspace.commands.run.ts";
+import { readLastEffort, rememberEffort } from "@/lib/workspace.effort.ts";
 import { EMPTY_META } from "@/lib/workspace.meta.ts";
 import type { DraftImage } from "@/lib/chat.draft.ts";
 import { heroOf, pendingReason, placeholderFor, startersFor, teamCards, teamSpend } from "@/lib/workspace.hero.ts";
@@ -68,6 +70,7 @@ export function NewChat({ root, agent, agentWaits = false, draft, carry, readOnl
   const attach = useAttachments(root.id);
   const [fill, setFill] = useState<ComposerFill | undefined>(() => (draft ? { text: draft, n: 1 } : undefined));
   const [model, setModel] = useState<string | undefined>(() => readLastModel(root.id));
+  const [effort, setEffort] = useState(() => readLastEffort(root.id));
   // null = the user did not pick one: the chat starts in the mode Claude Code is configured for (never overridden).
   const [mode, setMode] = useState<PermissionMode | null>(null);
   /** "Don't ask" for the first task only; `mode` stays the one it goes back to. */
@@ -85,13 +88,14 @@ export function NewChat({ root, agent, agentWaits = false, draft, carry, readOnl
   // Plain Claude needs no team; a team from before a reload is only shown until it is read.
   const waits = hero.pending === "loading" || agentWaits || (agent !== "claude" && data.waits);
   const put = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }));
+  const commands = newChatHandlers({ rootId: root.id, readOnly, setModel, setEffort, setPlan: () => { setTaskOnly(false); setMode("plan"); } });
 
   /** Resolves true once the chat started (the box's saved draft goes then). */
   const start = async (text: string, images: DraftImage[], key: AgentKey | null = agent, confirmNew = false): Promise<boolean> => {
     if (!key) return false;
     setStarting(true);
     setFailed(null);
-    const r = await startFirstChat(root.id, key, { text, images, model, mode, taskOnly, confirmNew });
+    const r = await startFirstChat(root.id, key, { text, images, model, effort, mode, taskOnly, confirmNew });
     setStarting(false);
     if (!r.ok && r.failure.down) {
       // Nothing runs that could take it: the message goes back into the box, and the bar over the box says why.
@@ -135,12 +139,14 @@ export function NewChat({ root, agent, agentWaits = false, draft, carry, readOnl
           attach={attach}
           fill={fill}
           insert={insert}
+          commands={commands}
           placeholder={placeholderFor(hero, root.name)}
           onBrowse={onBrowse}
           onDraft={(t) => { typing.type(t); carry?.typed(withoutMarks(t)); }} // the pictures stay in this folder's own draft
           blockedReason={readOnly ? SAY().readOnly : signInReason(signInGate) ?? (hero.pending === "unknown" ? pendingReason(hero) : undefined)}
           options={<ChatOptions role={agent && { value: agent, cwd: root.id, confirm: false, onPick: onAgent }} agent={agent === "claude" ? agent : hero.agent ?? null} cwd={root.id}
             model={{ picked: model, busy: false, onPick: (m) => { setModel(m ?? undefined); rememberModel(root.id, m); } }}
+            effort={{ picked: effort, now: undefined, busy: false, onPick: (level) => { setEffort(level ?? undefined); rememberEffort(root.id, level); } }}
             mode={{ changed: mode, running: null, picked: undefined, live: false, onPick: (m) => { setTaskOnly(false); setMode(m); }, task: { on: taskOnly, back: mode ?? undefined, onPick: () => setTaskOnly(true) } }} />}
         />
         </div>

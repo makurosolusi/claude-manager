@@ -146,7 +146,7 @@ describe("useNewChatAgent state (newChatAgent)", () => {
 describe("a failed first message", () => {
   const deps = (fail: "start" | "send" | null, asked: string[]): StartDeps => ({
     startChat: async (_cwd, key) => { asked.push(key); if (fail === "start") throw new ManagersApiError("POST", "/api/managers", 500, "manager agent failed to start"); return { id: "m1" } as never; },
-    setManagerModel: async () => ({}) as never, setPermissionMode: async () => ({}) as never,
+    setManagerModel: async () => ({}) as never, setManagerEffort: async () => ({}) as never, setPermissionMode: async () => ({}) as never,
     send: async () => { if (fail === "send") throw new Error("send failed"); return { uuid: "u" }; },
     rename: async () => ({}) as never,
   });
@@ -180,7 +180,7 @@ describe("the first message as the chat's name", () => {
   const named = async (text: string) => {
     const renames: [string, string | null][] = [];
     const d: StartDeps = {
-      startChat: async () => ({ id: "m1" }) as never, setManagerModel: async () => ({}) as never, setPermissionMode: async () => ({}) as never,
+      startChat: async () => ({ id: "m1" }) as never, setManagerModel: async () => ({}) as never, setManagerEffort: async () => ({}) as never, setPermissionMode: async () => ({}) as never,
       send: async () => ({ uuid: "u" }), rename: async (id, name) => { renames.push([id, name]); return {} as never; },
     };
     expect(await startFirstChat("/p", "claude", { text, images: [], mode: null }, d)).toEqual({ ok: true, id: "m1" });

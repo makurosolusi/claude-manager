@@ -6,10 +6,12 @@ import { heldKey, peek } from "./api.store.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import { isPaused, todayCost, type BudgetCtl, type TodayCost } from "./budget.model.ts";
 import { useHeld } from "./held.use.ts";
-import { call } from "./managers.client.ts";
+import { call, whyOf } from "./managers.client.ts";
 import { LIST_POLL_MS } from "./managers.live.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { useManagersSocket } from "./use.managers.ts";
+import type { Done } from "./workspace.commands.ts";
+import { words } from "../../lang/lang.ts";
 
 export type { BudgetView };
 
@@ -30,6 +32,23 @@ export const saveSmart = (patch: SmartPatch, etag: string) => sendJson<BudgetVie
 export const addBudgetOverride = () => call<(BudgetView & { pushed: boolean }) | SavedOnly>("POST", "/api/budget/override", { confirm: true });
 /** Sets a manager's model (a tier alias or full id); `null` clears it back to the role default. Applies from the next turn. */
 export const setManagerModel = (id: string, model: string | null) => call<ManagerRecord>("POST", `/api/managers/${enc(id)}/model`, { model });
+export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
+/** Sets how hard a manager's Claude thinks; `null` = Claude's usual level. `next-start`: not until the chat starts again. */
+export const setManagerEffort = (id: string, effort: EffortLevel | null) => call<{ manager: ManagerRecord; applied: "live" | "next-start" }>("POST", `/api/managers/${enc(id)}/effort`, { effort });
+
+const SAY = words(
+  { going: "The last change is still on its way. Try again in a moment.", modelFailed: (why: string) => `Model was not changed: ${why}` },
+  { going: "Perubahan sebelumnya masih dikirim. Coba lagi sebentar.", modelFailed: (why) => `Model tidak bisa diubah: ${why}` },
+);
+export const modelFailed = (why: string): string => SAY().modelFailed(why);
+
+const going = new Set<string>();
+/** Never two writes of one kind for one chat at once: a second one is refused in words. `key`: kind and chat. */
+export async function oneAtATime(key: string, run: () => Promise<Done>): Promise<Done> {
+  if (going.has(key)) return { ok: false, why: SAY().going };
+  going.add(key);
+  try { return await run(); } finally { going.delete(key); }
+}
 
 const messageOf = (e: unknown): string => (e instanceof ApiWriteError ? e.serverMessage : e instanceof Error ? e.message : String(e));
 
@@ -85,19 +104,31 @@ export function useBudgetCtl({ view, fresh, apply }: Pick<BudgetLive, "view" | "
 }
 
 /** What the session header needs: the budget bar controls and the model switch. */
-export interface SessionSmart { budget?: BudgetCtl; /** Today's spend, as Home shows it. */ spentTodayUsd?: number; /** All chats together today; `limitUsd` only while a limit pauses. */ today?: TodayCost; /** What he added to today's limit. */ extraTodayUsd?: number; modelBusy: boolean; modelError: string | null; onModel: (model: string | null) => void }
+export interface SessionSmart { budget?: BudgetCtl; /** Today's spend, as Home shows it. */ spentTodayUsd?: number; /** All chats together today; `limitUsd` only while a limit pauses. */ today?: TodayCost; /** What he added to today's limit. */ extraTodayUsd?: number; modelBusy: boolean; modelError: string | null; onModel: (model: string | null) => void; /** The same for a caller that says the outcome itself; `tell`: a failure is also kept in `modelError`. */ setModel: (model: string | null, tell?: boolean) => Promise<Done>; clearModelError: () => void }
 
 export function useSessionSmart(managerId: string): SessionSmart {
   const live = useBudget();
   const budget = useBudgetCtl(live);
-  const [modelBusy, setBusy] = useState(false);
-  const [modelError, setError] = useState<string | null>(null);
-  const onModel = (model: string | null) => {
-    setBusy(true);
-    setManagerModel(managerId, model).then(() => setError(null), (e: unknown) => setError(messageOf(e))).finally(() => setBusy(false));
-  };
+  // The pick is tagged with its chat: an answer that comes after he opened another one is never shown there.
+  const [pick, setPick] = useState<{ id: string; busy: boolean; error: string | null }>({ id: managerId, busy: false, error: null });
+  const own = pick.id === managerId;
+  const setModel = (model: string | null, tell = false): Promise<Done> => oneAtATime(`model:${managerId}`, async () => {
+    setPick({ id: managerId, busy: true, error: null });
+    const done = (error: string | null) => setPick((p) => (p.id === managerId ? { id: managerId, busy: false, error } : p));
+    try {
+      await setManagerModel(managerId, model);
+      done(null);
+      return { ok: true };
+    } catch (e) {
+      console.warn(`model of chat ${managerId} not set: ${whyOf(e)}`);
+      done(tell ? whyOf(e) : null);
+      return { ok: false, why: modelFailed(whyOf(e)) };
+    }
+  });
+  const onModel = (model: string | null) => void setModel(model, true);
+  const clearModelError = () => setPick((p) => ({ ...p, error: null }));
   const { view } = live;
-  return { ...(budget ? { budget } : {}), ...(view ? { today: todayCost(view.state, view.settings.enabled), extraTodayUsd: view.override.extraUsd } : {}), spentTodayUsd: view?.state.perManager[managerId]?.spentTodayUsd, modelBusy, modelError, onModel };
+  return { ...(budget ? { budget } : {}), ...(view ? { today: todayCost(view.state, view.settings.enabled), extraTodayUsd: view.override.extraUsd } : {}), spentTodayUsd: view?.state.perManager[managerId]?.spentTodayUsd, modelBusy: own && pick.busy, modelError: own ? pick.error : null, onModel, setModel, clearModelError };
 }
 
 export interface SaveFailure { text: string; reload: boolean }

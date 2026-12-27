@@ -50,11 +50,19 @@ export const openParked = (id: string): void => {
   el?.click();
 };
 
+/** Opens one of the box's pickers without its button being pressed. Only inside `box`: another chat kept on the page has its own. */
+export function openOption(box: ParentNode | null, picker: "model" | "effort" | "mode"): boolean {
+  const el = box?.querySelector<HTMLElement>(`[data-chat-option="${picker}"]`);
+  el?.focus();
+  el?.click();
+  return !!el;
+}
+
 /** A popover that opens where button `anchor` is, from an entry of that button's menu. Its own trigger is invisible and hands the focus to `anchor`. */
-export function ParkedPopover({ id, anchor, label, children }: { id: string; anchor: string; label: string; children: ReactNode }) {
+export function ParkedPopover({ id, anchor, label, option, children }: { id: string; anchor: string; label: string; /** Its name for `openOption`. */ option?: string; children: ReactNode }) {
   return (
     <Popover label={label} trigger={(p) => (
-      <button type="button" id={id} tabIndex={-1} aria-hidden="true" onFocus={() => document.getElementById(anchor)?.focus()} {...p} className="pointer-events-none absolute inset-0 opacity-0" />
+      <button type="button" id={id} data-chat-option={option} tabIndex={-1} aria-hidden="true" onFocus={() => document.getElementById(anchor)?.focus()} {...p} className="pointer-events-none absolute inset-0 opacity-0" />
     )}>{children}</Popover>
   );
 }

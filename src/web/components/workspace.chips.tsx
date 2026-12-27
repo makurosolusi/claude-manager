@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { Bot, Check, ChevronDown, Cpu, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Bot, Check, ChevronDown, Cpu, Gauge, ShieldCheck, type LucideIcon } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { ManagerModelPicker } from "@/components/manager.model.picker.tsx";
 import { ComposerEntry, openParked, ParkedPopover } from "@/components/workspace.composer.menu.tsx";
@@ -8,6 +8,8 @@ import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { getDivisionChoices } from "@/lib/managers.client.ts";
 import { modeShown, useChatDefaults } from "@/lib/workspace.defaults.ts";
+import { effortChoices, effortLabel, effortWords } from "@/lib/workspace.effort.ts";
+import type { EffortLevel } from "@/lib/smart.client.ts";
 import { MODES, modeLabel, modelShort, notASandbox, optionsWords, STILL_GUARDED, type AgentKey } from "@/lib/workspace.model.ts";
 import { taskModeConfirm, taskModeHint, taskModeLabel } from "@/lib/workspace.task.mode.ts";
 import type { PermissionMode } from "@/lib/workspace.client.ts";
@@ -53,6 +55,8 @@ function Option({ on, label, tag, hint, onPick, disabled }: { on: boolean; label
 type Role = { value: AgentKey; cwd: string | undefined; confirm: boolean; onPick: (key: AgentKey) => void } | { fixed: string; reason: string };
 /** `picked`: the owner's pick; `name`: the model it really runs on, as far as known. */
 interface Model { picked: string | undefined; name: string | undefined; busy: boolean; onPick: (model: string | null) => void }
+/** `picked`: the owner's level; `now`: the one Claude Code really uses, as far as known. */
+interface Effort { picked: string | undefined; now: string | undefined; busy: boolean; onPick: (level: EffortLevel | null) => void }
 /** `shown`: the mode that applies; `running`: what this chat itself said or was told, null for a mere default; `usual`: the default. */
 interface Mode { shown: string | null; isDefault: boolean; running: string | null; usual: string | null; onPick: (mode: PermissionMode) => void; /** "Don't ask" for one task: whether it is on, and the mode after it. Left out where the chat never asks anyway. */ task?: { on: boolean; back: string | null; onPick: () => void } }
 
@@ -79,12 +83,12 @@ function useRoles(cwd: string | undefined, on: boolean): { key: AgentKey; label:
 const Guarded = () => <ul className="list-disc space-y-1 pl-4">{STILL_GUARDED.map((g) => <li key={g}>{g}</li>)}</ul>;
 
 /** One of the three buttons: its value in words, everything in its name; a click opens its panel. `under`: a panel that opens from inside that one. */
-function OptionButton({ id, icon: Icon, name, short, state, panel, children, under }: { id?: string; icon: LucideIcon; name: string; short: ReactNode; state: string; panel: string; children: ReactNode; under?: ReactNode }) {
+function OptionButton({ id, option, icon: Icon, name, short, state, panel, children, under }: { id?: string; /** Its name for `openOption`. */ option?: string; icon: LucideIcon; name: string; short: ReactNode; state: string; panel: string; children: ReactNode; under?: ReactNode }) {
   return (
     <span className="relative inline-flex min-w-0 [&>span]:min-w-0">
       <Popover label={panel} trigger={(p) => (
         <Tooltip side="top" content={`${name}: ${state}`} suppressed={p["aria-expanded"]}>
-          <button type="button" id={id} aria-haspopup="menu" aria-label={`${name}: ${state}`} {...p} className={BUTTON}>
+          <button type="button" id={id} data-chat-option={option} aria-haspopup="menu" aria-label={`${name}: ${state}`} {...p} className={BUTTON}>
             <Icon aria-hidden className="size-3.5 shrink-0" /><span className="truncate">{short}</span><ChevronDown aria-hidden className="size-3 shrink-0 opacity-60" />
           </button>
         </Tooltip>
@@ -94,8 +98,8 @@ function OptionButton({ id, icon: Icon, name, short, state, panel, children, und
   );
 }
 
-/** Who answers, the model and the mode: a button each. On a phone (`one`) a single Options button that writes the ones that matter and has all three in its menu. */
-export function ChatOptionsView({ role, model, mode, one = false }: { role: Role | null; model: Model; mode: Mode; one?: boolean }) {
+/** Who answers, the model, the effort and the mode: a button each. On a phone (`one`) a single Options button that writes the ones that matter and has all of them in its menu. */
+export function ChatOptionsView({ role, model, effort, mode, one = false }: { role: Role | null; model: Model; effort?: Effort; mode: Mode; one?: boolean }) {
   const id = useId();
   const [to, setTo] = useState<AgentKey | null>(null);
   const [asking, setAsking] = useState<"chat" | "task" | null>(null);
@@ -132,6 +136,14 @@ export function ChatOptionsView({ role, model, mode, one = false }: { role: Role
       <ManagerModelPicker manager={{ model: model.picked, mode: "chat" }} busy={model.busy} itemClass={ITEM} onPick={(m, e) => closeMenu(e, () => model.onPick(m))} />
     </div>
   );
+  const effortText = effortWords();
+  const level = effort && (effort.picked ?? effort.now);
+  const effortName = usualTag(effortLabel(level), !effort?.picked && !!level);
+  const effortPanel = effort && (
+    <div role="menu" aria-label={effortText.name} className="w-72 max-w-full">
+      {effortChoices(effort.picked ? undefined : effort.now).map((c) => <Option key={c.value ?? "auto"} on={(effort.picked ?? null) === c.value} label={c.label} hint={c.hint} disabled={effort.busy} onPick={(e) => closeMenu(e, () => effort.onPick(c.value))} />)}
+    </div>
+  );
   const modePanel = (
     <div role="menu" aria-label={t.mode} className="w-80 max-w-full">
       {mode.shown && !MODES.some((m) => m.value === mode.shown) && <Option on label={modeLabel(mode.shown)} hint={t.outside} onPick={() => {}} disabled />}
@@ -166,13 +178,15 @@ export function ChatOptionsView({ role, model, mode, one = false }: { role: Role
             <div role="menu" aria-label={t.options} className="w-72 max-w-full py-1">
               {pickable && <ComposerEntry icon={Bot} name={t.role} state={roleName} popup="dialog" onSelect={() => openParked(`${id}-role`)} />}
               <ComposerEntry icon={Cpu} name={t.model} state={modelName} popup="dialog" onSelect={() => openParked(`${id}-model`)} />
+              {effort && <ComposerEntry icon={Gauge} name={effortText.name} state={effortName} popup="dialog" onSelect={() => openParked(`${id}-effort`)} />}
               <ComposerEntry icon={ShieldCheck} name={t.mode} state={modeName} popup="dialog" onSelect={() => openParked(`${id}-mode`)} />
               {role && "fixed" in role && <p role="note" className="border-t px-3 pt-2 pb-1 text-xs text-muted-foreground">{t.fixed(role.fixed, role.reason)}</p>}
             </div>
           </Popover>
           {rolePanel && <ParkedPopover id={`${id}-role`} anchor={id} label={t.chooseRole}>{rolePanel}</ParkedPopover>}
-          <ParkedPopover id={`${id}-model`} anchor={id} label={t.chooseModel}>{modelPanel}</ParkedPopover>
-          <ParkedPopover id={`${id}-mode`} anchor={id} label={t.chooseMode}>{modePanel}</ParkedPopover>
+          <ParkedPopover id={`${id}-model`} option="model" anchor={id} label={t.chooseModel}>{modelPanel}</ParkedPopover>
+          {effortPanel && <ParkedPopover id={`${id}-effort`} option="effort" anchor={id} label={effortText.choose}>{effortPanel}</ParkedPopover>}
+          <ParkedPopover id={`${id}-mode`} option="mode" anchor={id} label={t.chooseMode}>{modePanel}</ParkedPopover>
           {guard}
         </>
       ) : (
@@ -181,8 +195,9 @@ export function ChatOptionsView({ role, model, mode, one = false }: { role: Role
           {role && "fixed" in role && (
             <span role="note" aria-label={t.fixed(role.fixed, role.reason)} title={role.reason} className="inline-flex h-8 min-w-0 items-center gap-1 px-2 text-[13px] text-muted-foreground"><Bot aria-hidden className="size-3.5 shrink-0" /><span className="truncate">{role.fixed}</span></span>
           )}
-          <OptionButton icon={Cpu} name={t.model} short={modelShort(model.name)} state={modelName} panel={t.chooseModel}>{modelPanel}</OptionButton>
-          <OptionButton id={id} icon={ShieldCheck} name={t.mode} short={lent ? taskModeLabel() : modeLabel(mode.shown)} state={modeName} panel={t.chooseMode} under={guard}>{modePanel}</OptionButton>
+          <OptionButton option="model" icon={Cpu} name={t.model} short={modelShort(model.name)} state={modelName} panel={t.chooseModel}>{modelPanel}</OptionButton>
+          {effort && <OptionButton option="effort" icon={Gauge} name={effortText.name} short={<><span className="@max-[34rem]/box:hidden">{effortText.name}: </span>{effortLabel(level)}</>} state={effortName} panel={effortText.choose}>{effortPanel}</OptionButton>}
+          <OptionButton id={id} option="mode" icon={ShieldCheck} name={t.mode} short={lent ? taskModeLabel() : modeLabel(mode.shown)} state={modeName} panel={t.chooseMode} under={guard}>{modePanel}</OptionButton>
         </>
       )}
       <ConfirmDialog
@@ -213,12 +228,13 @@ interface ChatOptionsProps {
   cwd: string | undefined;
   /** `running`: the model the chat last said it runs on. */
   model: Pick<Model, "picked" | "busy" | "onPick"> & { running?: string };
+  effort: Effort;
   /** `changed`, `running`, `picked`, `live`: see `modeShown`. */
   mode: Pick<Mode, "onPick"> & { changed: string | null; running: string | null; picked: string | undefined; live: boolean; /** "Don't ask" for one task; `back`: the mode after it, when it is on. */ task: { on: boolean; back?: string; onPick: () => void } };
 }
 
 /** The options with the defaults of this chat filled in. */
-export function ChatOptions({ role, agent, cwd, model, mode }: ChatOptionsProps) {
+export function ChatOptions({ role, agent, cwd, model, effort, mode }: ChatOptionsProps) {
   const phone = usePhone();
   const usual = useChatDefaults(cwd, agent);
   // The last answer still names the model he just un-picked; it says nothing about the default until the next one.
@@ -234,6 +250,7 @@ export function ChatOptions({ role, agent, cwd, model, mode }: ChatOptionsProps)
       one={phone}
       role={role}
       model={{ picked: model.picked, name, busy: model.busy, onPick: (m) => { if (m === null) setLeft(model.running); model.onPick(m); } }}
+      effort={effort}
       mode={{ ...now, running: mode.changed ?? mode.running, usual: usual.mode, onPick: mode.onPick, task }}
     />
   );

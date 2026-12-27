@@ -1,5 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import type { PermissionMode } from "../policy/policy.types.ts";
+import { ROLE_EFFORTS } from "../config/config.roles.ts";
 import { type Config, isTier, loadConfigSync } from "../config/config.store.ts";
 import { allRoles, ownValue } from "../roles/roles.registry.ts";
 import { chatArgv } from "./chat.argv.ts";
@@ -14,7 +15,7 @@ export { SETTABLE_MODES };
 
 // The `model` verb (v0.7.0): the owner switches a manager's model. See `ManagerRegistry.setModel` for live vs persist-only.
 
-export type ModelRegistry = Pick<ManagerRegistry, "status" | "setModel">;
+export type ModelRegistry = Pick<ManagerRegistry, "status" | "setModel" | "setEffort">;
 
 /**
  * The model a manager runs on without an owner pick, as a full id: its role's tier or pinned model (`allRoles`, which
@@ -42,6 +43,7 @@ function str(args: unknown, key: string): string {
 /**
  * `model { managerId, model: string | null, by }`; `roleModel` names the model a `null` goes back to for one manager.
  * A live child that refuses or never acks the switch is a 409 with the manager, the model and the cause.
+ * `effort { managerId, effort: level | null, by }` does not fail on a child's refusal: the level is kept for its next start.
  */
 export function modelHandlers(reg: ModelRegistry, roleModel: (rec: ManagerRecord) => string = (rec) => roleDefaultModel(loadConfigSync(), rec)): HostHandlers {
   return {
@@ -59,6 +61,18 @@ export function modelHandlers(reg: ModelRegistry, roleModel: (rec: ManagerRecord
       } catch (err) {
         if (err instanceof CliError) throw err;
         throw new CliError(`switching manager ${id} to ${model ?? fallback} failed: ${msg(err)}`, 1, "conflict");
+      }
+    },
+    effort: async (args) => {
+      const id = str(args, "managerId");
+      const by = str(args, "by");
+      const effort = isRecord(args) ? args.effort : undefined;
+      if (effort !== null && (typeof effort !== "string" || !ROLE_EFFORTS.includes(effort))) throw new CliError(`effort must be one of ${ROLE_EFFORTS.join(", ")}, or null`);
+      try {
+        return await reg.setEffort(id, effort, by);
+      } catch (err) {
+        if (err instanceof CliError) throw err;
+        throw new CliError(`setting the effort of manager ${id} to ${effort ?? "auto"} failed: ${msg(err)}`, 1, "conflict");
       }
     },
   };

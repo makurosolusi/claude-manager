@@ -1,20 +1,20 @@
 import { MANAGER_EXISTS, type ExistingManager } from "../../managers/manager.live.ts";
 import { ManagersApiError, rename, whyOf } from "./managers.client.ts";
 import { handDraft, type HandedDraft } from "./workspace.draft.ts";
-import { setManagerModel } from "./smart.client.ts";
+import { setManagerEffort, setManagerModel, type EffortLevel } from "./smart.client.ts";
 import { sendWorkspaceMessage, setPermissionMode, startChat, type PermissionMode } from "./workspace.client.ts";
 import type { AgentKey } from "./workspace.model.ts";
 
-// The first message of a new Workspace chat: start the chat as the resolved agent, then model, mode, message and title.
+// The first message of a new Workspace chat: start the chat as the resolved agent, then model, effort, mode, message and title.
 // Apart from the screen so the failure rules (keep the agent, retry with it, plain Claude only on a click) are tested.
 
 /** Longest first message saved as the chat's name (the host accepts 60); a longer one is never cut. */
 export const TITLE_MAX = 60;
 
 /** `confirmNew`: the owner chose "Start another manager anyway" next to the project's live manager. */
-export interface FirstMessage { text: string; images: { id: string }[]; model?: string; mode: PermissionMode | null; /** "Don't ask" for this first task only. */ taskOnly?: boolean; confirmNew?: boolean }
-export interface StartDeps { startChat: typeof startChat; setManagerModel: typeof setManagerModel; setPermissionMode: typeof setPermissionMode; send: typeof sendWorkspaceMessage; rename: typeof rename }
-const LIVE: StartDeps = { startChat, setManagerModel, setPermissionMode, send: sendWorkspaceMessage, rename };
+export interface FirstMessage { text: string; images: { id: string }[]; model?: string; effort?: EffortLevel; mode: PermissionMode | null; /** "Don't ask" for this first task only. */ taskOnly?: boolean; confirmNew?: boolean }
+export interface StartDeps { startChat: typeof startChat; setManagerModel: typeof setManagerModel; setManagerEffort: typeof setManagerEffort; setPermissionMode: typeof setPermissionMode; send: typeof sendWorkspaceMessage; rename: typeof rename }
+const LIVE: StartDeps = { startChat, setManagerModel, setManagerEffort, setPermissionMode, send: sendWorkspaceMessage, rename };
 
 /** Why the first message did not go out. `key` is the agent that was asked for; `started`: the chat itself was created; `existing`: the project's live manager the start was refused for. */
 export interface StartFailure { detail: string; code?: string; down?: { stoppedByOwner: boolean }; key: AgentKey; started: boolean; existing?: ExistingManager }
@@ -26,6 +26,8 @@ export async function startFirstChat(rootId: string, key: AgentKey, msg: FirstMe
     const m = await d.startChat(rootId, key, msg.confirmNew === true);
     started = true;
     if (msg.model) await d.setManagerModel(m.id, msg.model);
+    // A level that cannot be set never holds the message back: the chat then runs on Claude's usual one.
+    if (msg.effort) await d.setManagerEffort(m.id, msg.effort).catch((e: unknown) => console.warn(`effort of chat ${m.id} not set: ${whyOf(e)}`));
     if (msg.mode) await d.setPermissionMode(m.id, msg.mode);
     if (msg.taskOnly) await d.setPermissionMode(m.id, "bypassPermissions", true);
     await d.send(m.id, msg.text, msg.images);

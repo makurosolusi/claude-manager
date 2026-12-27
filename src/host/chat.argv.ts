@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 import { CliError } from "../cli.error.ts";
+import { ROLE_EFFORTS } from "../config/config.roles.ts";
 import type { PermissionMode } from "../policy/policy.types.ts";
 import { PERMISSION_ARGV } from "./chat.permission.ts";
 import { checkSessionName } from "./session.name.ts";
@@ -30,6 +31,7 @@ export interface ChatArgvOptions {
   forkId?: string;
   agent?: string;
   model?: string;
+  effort?: string;
   settingsJson?: string;
   mcpConfig?: string;
   addDirs?: string[];
@@ -59,6 +61,7 @@ function checkName(what: "agent" | "model", v: string): void {
 export function chatArgv(o: ChatArgvOptions): string[] {
   if (o.agent) checkName("agent", o.agent);
   if (o.model) checkName("model", o.model);
+  if (o.effort && !ROLE_EFFORTS.includes(o.effort)) throw new CliError(`invalid effort ${JSON.stringify(o.effort)}: use one of ${ROLE_EFFORTS.join(", ")}`, 1, "invalid");
   if (o.pluginDir) checkPluginDir(o.pluginDir);
   if (o.name !== undefined) checkSessionName(o.name);
   const out: string[] = [...CHAT_BASE_ARGV];
@@ -68,6 +71,7 @@ export function chatArgv(o: ChatArgvOptions): string[] {
   if (o.agent && o.agent !== PLAIN_AGENT) out.push("--agent", o.agent);
   if (o.name !== undefined) out.push("--name", o.name);
   if (o.model) out.push("--model", o.model);
+  if (o.effort) out.push("--effort", o.effort);
   if (o.mcpConfig) out.push("--mcp-config", o.mcpConfig);
   out.push(...PERMISSION_ARGV, ...(o.permissionMode ? ["--permission-mode", o.permissionMode] : []));
   if (o.settingsJson) out.push("--settings", o.settingsJson);

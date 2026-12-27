@@ -12,6 +12,8 @@ export const INTERRUPT_ACK_MS = 3_000;
 export const STOP_TASK_ACK_MS = 5_000;
 /** How long `setModel()` waits for the control_response ack before it throws. */
 export const SET_MODEL_ACK_MS = 5_000;
+/** How long the effort switch (`apply_flag_settings`) and `appliedEffort()` (`get_settings`) wait for their ack. */
+export const SETTINGS_ACK_MS = 5_000;
 /** How long `setPermissionMode()` waits for the control_response ack before it falls back. */
 export const SET_PERMISSION_MODE_ACK_MS = 5_000;
 /** How long `cancelMessage()` waits for the control_response ack before the message counts as read. */
@@ -28,6 +30,7 @@ export interface ChatTimeouts {
   interruptAckMs: number;
   stopTaskAckMs: number;
   setModelAckMs: number;
+  settingsAckMs: number;
   setPermissionModeAckMs: number;
   cancelMessageAckMs: number;
 }

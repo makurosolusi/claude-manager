@@ -21,12 +21,15 @@ import { ReplyStrip } from "@/components/workspace.reply.to.tsx";
 import { sendWithReply } from "@/lib/chat.reply.ts";
 import { planMessageId } from "@/lib/approval.summary.ts";
 import { wentOnLine } from "@/lib/budget.stop.ts";
+import { modelFailed } from "@/lib/smart.client.ts";
+import { liveHandlers } from "@/lib/workspace.commands.run.ts";
 import { CENTRAL_NAME, centralAgentHint, replyPlaceholder } from "@/lib/central.ts";
 import { chatDraftKey } from "@/lib/chat.draft.ts";
 import { createMover, flyFrom, setOrigin, shownRect, takeOrigin } from "@/lib/move.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { CHAT_COLUMN, PHONE_GIVES } from "@/lib/workspace.layout.ts";
 import { useShortWindow } from "@/lib/short.window.ts";
+import { rememberEffort, useEffortPick } from "@/lib/workspace.effort.ts";
 import { agentKeyOf, rememberAgent, rememberModel, type AgentKey } from "@/lib/workspace.model.ts";
 import { speakerName } from "@/lib/workspace.persona.ts";
 import { modeBackLine } from "@/lib/workspace.task.mode.ts";
@@ -38,6 +41,15 @@ const SAY = words(
   { readOnly: "This dashboard is read-only, so messages cannot be sent here.", stopped: "This chat is stopped. Resume it to continue." },
   { readOnly: "Dashboard ini hanya bisa dibaca, jadi pesan tidak bisa dikirim dari sini.", stopped: "Chat ini berhenti. Lanjutkan dulu untuk meneruskan." },
 );
+
+type Failed = { error: string | null; clearError: () => void };
+/** The one error strip for the three picks of the message box; its dismiss button clears them all. */
+export function pickErrors(mode: Failed, effort: Failed, model: { modelError: string | null; clearModelError: () => void }) {
+  return {
+    modeError: mode.error ?? effort.error ?? (model.modelError === null ? null : modelFailed(model.modelError)),
+    onDismissModeError: () => { mode.clearError(); effort.clearError(); model.clearModelError(); },
+  };
+}
 
 /** What stands over the box. On wide screens it is no box of its own; on a phone it is, unless nothing in it is in sight (no gap for it). */
 const NOTES = `contents *:shrink-0 max-sm:-mx-1 max-sm:flex max-sm:flex-col max-sm:gap-2 max-sm:px-1 max-sm:[&:not(:has(>:not(.sr-only)))]:contents ${PHONE_GIVES}`;
@@ -96,6 +108,12 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
   const { chat } = s.view;
   const { box, ...still } = useStandStill(m, d, f);
   const stack = useStackGlide();
+  const effort = useEffortPick(m);
+  const commands = liveHandlers({
+    id, rootId: root?.id, readOnly, central, paused: m.pid === null,
+    setModel: smart.setModel, setEffort: effort.set, setPlan: () => modePick.set("plan"),
+    openOverview: () => { d.setOpenWorker(null); d.dock.setBoard(false); if (!d.dock.open) d.dock.toggle(); },
+  });
   const leaving = () => { sentHero(() => scroll.ref.current); scroll.follow(); };
   // A send may fail after he went to another chat, whose box must not be read for this one.
   const shown = useRef(true);
@@ -119,8 +137,8 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
           <SilentLine managerId={id} workers={hosted} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onAsk={(t) => { scroll.follow(); void out.send(t, undefined, false, true); }} onWorkers={s.setWorkers} />
           <ActiveStrips
             {...still} chat={id} readOnly={readOnly} act={act}
-            modeNote={modeBackLine(m.modeBack, chat.messages) ?? modePick.note} wentOn={wentOnLine(m.wentOnAt)} usage={f.usage}
-            modeError={modePick.error} onDismissModeError={modePick.clearError}
+            modeNote={modeBackLine(m.modeBack, chat.messages) ?? modePick.note ?? effort.note} wentOn={wentOnLine(m.wentOnAt)} usage={f.usage}
+            {...pickErrors(modePick, effort, smart)}
           />
           <PinnedCards {...f.cards} planId={planMessageId(chat.messages)} cwd={m.cwd} />
           {strip && !(f.joined && d.cardShown) && <ActivityStrip {...strip} team={{ ...strip.team, ...(d.runningShown ? { compact: "alert", workers: hosted ? hosted.filter((w) => !w.stalled) : strip.team.workers } : { compact: "slim" }) }} />}
@@ -152,12 +170,14 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
           attach={attach}
           fill={d.fill}
           insert={insert}
+          commands={commands}
           placeholder={replyPlaceholder(central, speakerName(f.speaker))}
           onBrowse={onBrowse}
           blockedReason={readOnly ? SAY().readOnly : signInReason(signInGate, m.pid !== null && m.lastError?.class !== "auth") ?? (m.status === "exited" && !startup ? SAY().stopped : undefined)}
           options={<ChatOptions agent={m.agent} cwd={m.cwd}
             role={central ? { fixed: CENTRAL_NAME, reason: centralAgentHint() } : { value: agentKeyOf(m, divisions), cwd: m.cwd, confirm: true, onPick: (k: AgentKey) => { if (root) rememberAgent(root.id, k); location.hash = workspaceHref(root?.id, undefined, { agent: k }); } }}
-            model={{ picked: m.model, running: chat.servedModel ?? meta.model ?? undefined, busy: smart.modelBusy, onPick: (pick) => { smart.onModel(pick); if (root) rememberModel(root.id, pick); } }}
+            model={{ picked: m.model, running: chat.servedModel ?? meta.model ?? undefined, busy: smart.modelBusy, onPick: (pick) => void smart.setModel(pick, true).then((r) => { if (r.ok && root) rememberModel(root.id, pick); }) }}
+            effort={{ picked: effort.picked, now: effort.now, busy: effort.busy, onPick: (level) => void effort.set(level, true).then((r) => { if (r.ok && root) rememberEffort(root.id, level); }) }}
             mode={{ changed: modePick.mode, running: meta.permissionMode, picked: m.permissionMode, live: m.pid !== null, onPick: modePick.change, task: { on: !!m.modeTask, back: m.modeTask?.back, onPick: () => modePick.change("bypassPermissions", true) } }} />}
         /></ComposerFold></div>
       </div>

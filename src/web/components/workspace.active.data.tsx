@@ -32,7 +32,8 @@ import { usePhone } from "@/lib/phone.use.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { useShells } from "@/lib/shells.client.ts";
 import { useSideQuestion } from "@/lib/side.question.ts";
-import { useSessionSmart } from "@/lib/smart.client.ts";
+import { oneAtATime, useSessionSmart } from "@/lib/smart.client.ts";
+import type { Done } from "@/lib/workspace.commands.ts";
 import { useRunsOut } from "@/lib/usage.speed.ts";
 import { refreshInbox, useDeviceNames, useInbox } from "@/lib/use.managers.ts";
 import { useAttachments } from "@/lib/workspace.attach.ts";
@@ -68,18 +69,33 @@ interface Input {
 }
 
 /** The mode he picked for this chat, until the host's own `mode` event says it. */
-function useModePick(id: string, current: string | null | undefined) {
-  const [mode, setMode] = useState<string | null>(null);
+export function useModePick(id: string, current: string | null | undefined) {
+  // Tagged with its chat: an answer that comes after he opened another one is never shown there.
+  const [pick, setPick] = useState<ModePick>({ id, mode: null, error: null, note: null });
+  const amend = (change: Partial<ModePick>) => setPick((p) => (p.id === id ? { ...p, ...change } : p));
   // The host's own `mode` event is the truth once it arrives.
-  useKeyEffect(() => { setMode(null); }, [current]);
-  const [error, setError] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
-  const change = (next: Parameters<typeof setPermissionMode>[1], task = false) => {
-    setError(null);
-    setPermissionMode(id, next, task).then((r) => { if (!task) setMode(next); setNote(r.applied === "next-start" && !task ? SAY().nextStart : null); }, (e: unknown) => setError(whyOf(e)));
+  useKeyEffect(() => { amend({ mode: null }); }, [id, current]);
+  const own = pick.id === id ? pick : { mode: null, error: null, note: null };
+  /** `tell`: the buttons' way, where the reason or the next-start note is kept here; without it the caller says the outcome. */
+  const set = (next: Parameters<typeof setPermissionMode>[1], { tell = false, task = false } = {}): Promise<Done> => {
+    const done = oneAtATime(`mode:${id}`, async () => {
+      setPick({ ...own, id, error: null });
+      try {
+        const later = (await setPermissionMode(id, next, task)).applied === "next-start" && !task;
+        amend({ ...(task ? {} : { mode: next }), note: tell && later ? SAY().nextStart : null });
+        return later ? { ok: true, say: SAY().nextStart } : { ok: true };
+      } catch (e) {
+        console.warn(`mode of chat ${id} not set: ${whyOf(e)}`);
+        return { ok: false, why: whyOf(e) };
+      }
+    });
+    if (tell) void done.then((r) => { if (!r.ok) amend({ error: r.why }); });
+    return done;
   };
-  return { mode, error, note, change, clearError: () => setError(null) };
+  const change = (next: Parameters<typeof setPermissionMode>[1], task = false) => void set(next, { tell: true, task });
+  return { mode: own.mode, error: own.error, note: own.note, set, change, clearError: () => amend({ error: null }) };
 }
+type ModePick = { id: string; mode: string | null; error: string | null; note: string | null };
 
 /** Everything read and kept for one chat: its session, its message box, its scroll, its dock and its team. */
 export function useActiveData({ id, root, changes, onOpenChanges, insert, onOpenFile, filesRev }: Input) {

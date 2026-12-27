@@ -50,7 +50,7 @@ describe("cost", () => {
   test("the manager page shows it after a host restart emptied the chat", () => {
     const head = (spentTodayUsd?: number) => renderToStaticMarkup(createElement(SessionHeader, {
       manager: rec(), costUsd: 0, running: true, readOnly: false, busy: null, onInterrupt: noop, onStop: noop, onResume: noop, onPin: noop, onRename: noop, onForget: noop, onMode: noop,
-      smart: { spentTodayUsd, modelBusy: false, modelError: null, onModel: noop },
+      smart: { spentTodayUsd, modelBusy: false, modelError: null, onModel: noop, setModel: async () => ({ ok: true as const }), clearModelError: noop },
     }));
     expect(head(0.68)).toContain("est. $0.68 today");
     expect(head()).not.toContain("$0.00");

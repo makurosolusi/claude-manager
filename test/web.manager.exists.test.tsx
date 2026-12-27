@@ -41,7 +41,7 @@ describe("the already-running confirm", () => {
 describe("Workspace New chat with a live manager", () => {
   const deps = (starts: boolean[]): StartDeps => ({
     startChat: async (_cwd, _key, confirmNew) => { starts.push(confirmNew === true); if (!confirmNew) throw refused(); return { id: "m-new" } as never; },
-    setManagerModel: async () => ({}) as never, setPermissionMode: async () => ({}) as never, send: async () => ({ uuid: "u" }), rename: async () => ({}) as never,
+    setManagerModel: async () => ({}) as never, setManagerEffort: async () => ({}) as never, setPermissionMode: async () => ({}) as never, send: async () => ({ uuid: "u" }), rename: async () => ({}) as never,
   });
   const msg = { text: "plan it", images: [], mode: null };
 

@@ -5,6 +5,8 @@ import { processCommand } from "./crash.recovery.ts";
 import { flushState } from "./host.state.ts";
 import type { CutBy, ManagerRecord } from "./host.types.ts";
 import type { LiveChild as Live } from "./manager.types.ts";
+import { typedEffort } from "./manager.effort.ts";
+import { SETTINGS_ACK_MS } from "./chat.timeouts.ts";
 import { SHUTTING_DOWN_MESSAGE } from "./manager.lifecycle.ts";
 import { RegistryMessage } from "./manager.message.ts";
 import { BYPASS_RISK } from "./manager.spawn.ts";
@@ -176,10 +178,63 @@ export abstract class RegistryLend extends RegistryMessage {
     void this.finishLoan(rec.id).catch((err: unknown) => this.log(`manager ${rec.id}: ending its task mode failed, tried again soon: ${msg(err)}`));
   }
 
+  /**
+   * Sets (null clears) the owner's effort level under the lock. A live chat child takes it at once (`apply_flag_settings`); a terminal
+   * child, no child, a refusal or no ack keeps it for the next start (`--effort`). Persisted either way. 404; 409 shutdown.
+   */
+  async setEffort(id: string, effort: string | null, by: string): Promise<{ manager: ManagerRecord; applied: "live" | "next-start" }> {
+    this.get(id);
+    return this.locks.withWriter(id, async () => {
+      const r = this.get(id);
+      const chat = this.live.get(id);
+      const set = await chat?.child.applyFlagSettings({ effortLevel: effort }, this.d.timeouts?.settingsAckMs ?? SETTINGS_ACK_MS);
+      const applied = set === "applied" ? "live" : "next-start";
+      if (effort) r.effort = effort;
+      else delete r.effort;
+      delete r.effortNow;
+      this.setStatus(r, r.status, true); // persists and pushes the record
+      this.log(`manager ${id}: effort ${effort ?? "auto"} (by ${by}; ${applied})`);
+      if (chat) this.askEffort(r, chat);
+      return { manager: { ...r }, applied };
+    });
+  }
+
+  /** Asks after the child's first `init`; a `/effort` or `/model` of his is taken over once its turn ended. */
+  private followEffort(rec: ManagerRecord, live: Live, e: UiEvent): void {
+    if (e.type === "meta" && !live.effortAsked) {
+      live.effortAsked = true;
+      return this.askEffort(rec, live);
+    }
+    if (e.type !== "turn_end") return;
+    const uuid = e.userMessageUuid ?? live.child.mapState.turn;
+    const text = uuid ? live.slash?.get(uuid) : undefined;
+    if (!uuid || text === undefined) return;
+    live.slash!.delete(uuid);
+    const typed = e.isError ? undefined : typedEffort(text);
+    if (typed !== undefined) {
+      if (typed) rec.effort = typed;
+      else delete rec.effort;
+      this.setStatus(rec, rec.status, true);
+      this.log(`manager ${rec.id}: effort ${typed ?? "auto"} (typed in the chat)`);
+    }
+    this.askEffort(rec, live);
+  }
+
+  /** Reads what the child really uses into `effortNow`, in the background: nothing waits for it. */
+  protected askEffort(rec: ManagerRecord, live: Live): void {
+    void live.child.appliedEffort().then((level) => {
+      if (this.live.get(rec.id) !== live || rec.effortNow === (level ?? undefined)) return;
+      if (level) rec.effortNow = level;
+      else delete rec.effortNow;
+      this.setStatus(rec, rec.status, true);
+    }).catch((err: unknown) => this.log(`manager ${rec.id}: keeping its effort level failed: ${msg(err)}`));
+  }
+
   /** A child that starts without the lent mode (Claude Code's settings turn it off) ends the loan. */
   protected override onMessageEvent(rec: ManagerRecord, live: Live, e: UiEvent): void {
     const message = live.message !== undefined; // it runs in the chat's own mode, and says so
     super.onMessageEvent(rec, live, e);
+    this.followEffort(rec, live, e);
     if (message || e.type !== "meta" || !e.permissionMode || e.permissionMode === LOOSE || !rec.modeTask?.on || !this.endLoan(rec.id, "refused")) return;
     void this.finishLoan(rec.id).catch((err: unknown) => this.log(`manager ${rec.id}: ending its task mode failed, tried again soon: ${msg(err)}`));
   }
