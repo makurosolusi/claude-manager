@@ -85,7 +85,7 @@ export function StorageCleanDialog({ open, busy, onConfirm, onCancel }: Props) {
       </div>
       <div className="mt-5 flex justify-end gap-2">
         <Button type="button" variant="outline" autoFocus disabled={busy} onClick={onCancel} className={FOCUS}>{t.cancel}</Button>
-        {preview && preview.count > 0 && <Button type="button" variant="destructive" disabled={busy} onClick={() => onConfirm(days)} className={FOCUS}>{busy ? t.working : t.remove}</Button>}
+        {preview && preview.count > 0 && <Button type="button" variant="destructive" busy={busy && "tool"} disabled={busy} onClick={() => onConfirm(days)} className={FOCUS}>{busy ? t.working : t.remove}</Button>}
       </div>
     </dialog>
   );

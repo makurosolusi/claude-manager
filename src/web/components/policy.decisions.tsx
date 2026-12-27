@@ -134,7 +134,7 @@ export function PolicyDecisions({ tick, params, path, extra }: { tick: number; p
       {rows && <ActivityDigest rows={foldDays(fromDecisions(rows), Date.now())} />}
       {moreError && <p role="alert" className="text-sm text-muted-foreground">{moreError}</p>}
       {data && next !== undefined && (
-        <div><Button size="sm" variant="outline" className={BTN} disabled={busy} onClick={() => void loadMore()}>{busy ? t.loading : t.more}</Button></div>
+        <div><Button size="sm" variant="outline" className={BTN} busy={busy && "look"} disabled={busy} onClick={() => void loadMore()}>{busy ? t.loading : t.more}</Button></div>
       )}
     </Panel>
   );

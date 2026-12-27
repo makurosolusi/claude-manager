@@ -41,7 +41,7 @@ export function Catalogue({ items, market, stale, q, filtered, next, busy, onMor
               line={filtered ? SAY().tryShorter : undefined} action={filtered ? { label: SAY().clearAll, href: hashHref(MARKET_PATH, { market }) } : undefined} />
           )
         : <ul aria-label={SAY().agents}className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">{items.map((c) => <li key={c.id}><MarketCard card={c} market={market} onHire={onHire} hiring={hiring === c.id} /></li>)}</ul>}
-      {next && <Button variant="outline" className="self-center max-sm:min-h-11" disabled={busy} onClick={onMore}>{busy ? SAY().loading : SAY().loadMore}</Button>}
+      {next && <Button variant="outline" className="self-center max-sm:min-h-11" busy={busy && "look"} disabled={busy} onClick={onMore}>{busy ? SAY().loading : SAY().loadMore}</Button>}
     </div>
   );
 }

@@ -51,7 +51,7 @@ export function DeleteForm({ name, fromPack, busy, onCancel, onConfirm }: Omit<P
       )}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={onCancel}>{say.cancel}</Button>
-        <Button type="submit" variant="outline" className={`${DANGER} max-sm:min-h-11`} disabled={!armed || busy}>{busy ? say.deleting : say.deleteDivision}</Button>
+        <Button type="submit" variant="outline" className={`${DANGER} max-sm:min-h-11`} busy={busy && "tool"} disabled={!armed || busy}>{busy ? say.deleting : say.deleteDivision}</Button>
       </div>
     </form>
   );

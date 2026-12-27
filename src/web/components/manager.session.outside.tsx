@@ -110,7 +110,7 @@ export function OutsideSessionView({ id, readOnly }: { id: string; readOnly: boo
             <p className="text-sm text-muted-foreground">{SAY().readOnly} <code className="font-mono">{RUN_HINT}</code></p>
           ) : (
             <>
-              <Button disabled={busy || asked !== id} onClick={() => void cont.run(target)} className="max-sm:min-h-11 sm:w-fit">{busy ? SAY().working : continueOf(target).label}</Button>
+              <Button busy={busy && "run"} disabled={busy || asked !== id} onClick={() => void cont.run(target)} className="max-sm:min-h-11 sm:w-fit">{busy ? SAY().working : continueOf(target).label}</Button>
               <p className="text-xs text-muted-foreground">{continueOf(target).help}</p>
             </>
           )}

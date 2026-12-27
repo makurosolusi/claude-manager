@@ -88,7 +88,7 @@ export function WhatsnewBody(p: WhatsnewBodyProps) {
         title={t.title} icon={Gift}
         description={<VerdictLine {...visitVerdict(p.view.version, !!p.newest, visit)} />}
         actions={p.view.unread > 0 && !p.opening
-          ? <Button type="button" variant="outline" size="sm" disabled={p.busy === "mark"} onClick={p.onMarkAll}>{p.busy === "mark" ? t.marking : t.markAll}</Button>
+          ? <Button type="button" variant="outline" size="sm" busy={p.busy === "mark" && "write"} disabled={p.busy === "mark"} onClick={p.onMarkAll}>{p.busy === "mark" ? t.marking : t.markAll}</Button>
           : undefined}
       />
       {p.error && <NoticeBar tone="danger" onClose={p.onCloseError}>{p.error}</NoticeBar>}
@@ -97,7 +97,7 @@ export function WhatsnewBody(p: WhatsnewBodyProps) {
         ? <EmptyState icon={Gift} title={filtering ? t.noMatch : t.noNotes} line={filtering ? t.tryOther : undefined} />
         : <div className="flex flex-col gap-3">{shown.map((r, i) => <WhatsnewRelease key={releaseKey(r)} release={r} open={openAtFirst(shown, i, filtering)} seen={visit.seen} flat={filtering} />)}</div>}
       {more && (
-        <Button type="button" variant="outline" className="self-center" disabled={p.busy === "older"} onClick={p.onOlder}>
+        <Button type="button" variant="outline" className="self-center" busy={p.busy === "older" && "look"} disabled={p.busy === "older"} onClick={p.onOlder}>
           {p.busy === "older" ? t.loading : t.older}
         </Button>
       )}

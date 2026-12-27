@@ -1,6 +1,6 @@
 import { Ellipsis, MessageSquare, SquareTerminal } from "lucide-react";
 import type { DivisionView } from "../../server/divisions.types.ts";
-import { ActFace } from "@/components/act.mark.tsx";
+import { ActFace, ActMark } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { BotIdentity } from "@/components/bot.identity.tsx";
 import type { Act } from "@/lib/act.ts";
@@ -94,7 +94,7 @@ export function TerminalMenu({ o, name, busy, onContinue, className }: TerminalM
       <div role="menu" className="flex w-72 flex-col py-1 whitespace-normal">
         <a role="menuitem" href={hashHref(`/sessions/${encodeURIComponent(o.sessionId)}`)} className={ITEM}>{t.open}</a>
         <button type="button" role="menuitem" className={cn(ITEM, "flex-col items-start gap-0")} disabled={busy} onClick={(e) => closeMenu(e, () => onContinue(o))}>
-          <span>{busy ? t.working : t.continue}</span>
+          <span className="inline-flex items-center gap-1.5">{busy && <ActMark act="run" className="text-current" />}{busy ? t.working : t.continue}</span>
           <span className="text-xs text-muted-foreground">{go.help}</span>
         </button>
         <div role="group" className="mt-1 flex flex-col border-t pt-1">

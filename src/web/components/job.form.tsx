@@ -177,7 +177,7 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay }: FormPr
             <p id="job-blocked" aria-live="polite" className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{reason ?? (dirty && !editing ? t.draft : "")}</p>
             <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => (dirty ? setAsking(true) : onClose())}>{t.cancel}</Button>
             {!editing && <Button type="submit" variant="outline" data-run="now" className="max-sm:hidden" disabled={busy || reason !== null} title={reason ?? t.runTip}>{t.createRun}</Button>}
-            <Button type="submit" className="max-sm:min-h-11" disabled={busy || reason !== null || (editing && !dirty)} aria-describedby={reason ? "job-blocked" : undefined} title={reason ?? undefined}>
+            <Button type="submit" className="max-sm:min-h-11" busy={busy && "write"} disabled={busy || reason !== null || (editing && !dirty)} aria-describedby={reason ? "job-blocked" : undefined} title={reason ?? undefined}>
               {busy ? (editing ? t.saving : t.creating) : editing ? t.save : t.create}
             </Button>
           </div>

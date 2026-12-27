@@ -98,7 +98,7 @@ export function QuickAdd({ initial = "", project, onAdded, onMore }: Props) {
           {parsed.repeat && <span>{t.repeat}</span>}
           {!parsed.due && !parsed.repeat && <span>{t.next}</span>}
           {parsed.phrase && <span>{t.read(parsed.phrase)}</span>}
-          <Button type="submit" size="sm" className="ml-auto max-sm:min-h-11" disabled={!text || busy}>{busy ? t.adding : <>{t.add}<CornerDownLeft aria-hidden /></>}</Button>
+          <Button type="submit" size="sm" className="ml-auto max-sm:min-h-11" busy={busy && "write"} disabled={!text || busy}>{busy ? t.adding : <>{t.add}<CornerDownLeft aria-hidden /></>}</Button>
         </div>
       )}
       {error && <p role="alert" className="px-1 text-sm text-tone-danger-fg">{error}</p>}

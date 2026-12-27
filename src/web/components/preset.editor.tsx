@@ -100,7 +100,7 @@ export function PresetEditor({ title, saveLabel, start, others, blocked, policy,
       {error && <p role="alert" className="mt-3 text-sm text-tone-danger-fg">{error}</p>}
       <div className="mt-5 flex justify-end gap-2">
         <Button type="button" variant="outline" disabled={busy} onClick={onCancel} className={TAP}>{t.cancel}</Button>
-        <Button type="submit" form={`${id}-f`} disabled={busy} className={TAP}>{busy ? t.working : saveLabel}</Button>
+        <Button type="submit" form={`${id}-f`} busy={busy && "write"} disabled={busy} className={TAP}>{busy ? t.working : saveLabel}</Button>
       </div>
     </dialog>
   );

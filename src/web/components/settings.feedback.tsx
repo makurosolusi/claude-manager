@@ -106,7 +106,7 @@ export function TestButton({ which, disabled, label }: { which: TestWhich; disab
   }
   return (
     <div className="flex flex-col gap-2">
-      <div><Button type="button" variant="outline" size="sm" className={BTN} disabled={disabled || busy} onClick={run}>{busy ? t.testing : (label ?? t.test)}</Button></div>
+      <div><Button type="button" variant="outline" size="sm" className={BTN} busy={busy && "web"} disabled={disabled || busy} onClick={run}>{busy ? t.testing : (label ?? t.test)}</Button></div>
       {note && <NoticeBar tone={note.tone} onClose={() => setNote(null)} autoDismissMs={0}>{note.text}</NoticeBar>}
     </div>
   );
@@ -161,7 +161,7 @@ export function TokenField({ set, disabled, onChanged }: { set: boolean; disable
           <Input ref={input} id={field} type="password" autoComplete="off" spellCheck={false} disabled={disabled || busy}
             placeholder={set ? t.replace : t.paste} onChange={(e) => setFilled(e.target.value.trim() !== "")} />
           <div className="flex shrink-0 flex-wrap gap-2">
-            <Button type="submit" size="sm" className={BTN} disabled={disabled || busy || !filled}>{busy ? t.saving : t.save}</Button>
+            <Button type="submit" size="sm" className={BTN} busy={busy && "write"} disabled={disabled || busy || !filled}>{busy ? t.saving : t.save}</Button>
             {set && <Button type="button" size="sm" variant="outline" className={BTN} disabled={disabled || busy} onClick={() => setConfirm(true)}>{t.remove}</Button>}
           </div>
         </div>
@@ -213,7 +213,7 @@ export function QueueCard({ view, disabled, onChanged, now = Date.now() }: { vie
         </dl>
       )}
       {note && <NoticeBar tone={note.tone} onClose={() => setNote(null)}>{note.text}</NoticeBar>}
-      {q.waiting > 0 && !oldServer && <div><Button type="button" size="sm" className={BTN} disabled={disabled || busy} onClick={send}>{busy ? t.sending : t.sendNow}</Button></div>}
+      {q.waiting > 0 && !oldServer && <div><Button type="button" size="sm" className={BTN} busy={busy && "send"} disabled={disabled || busy} onClick={send}>{busy ? t.sending : t.sendNow}</Button></div>}
     </div>
   );
 }

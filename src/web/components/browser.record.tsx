@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Video } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { fetchServed } from "@/lib/chat.paths.lookup.ts";
@@ -73,7 +74,7 @@ export function RecordButton({ id, disabled }: { id: string; disabled?: boolean 
         {RECORD_CHOICES.map((n) => <option key={n} value={n}>{t.secs(n)}</option>)}
       </Select>
       <Button size="sm" variant="outline" disabled={busy || disabled} onClick={() => void record()} className="max-sm:min-h-11"><Video aria-hidden className={busy ? "text-tone-danger-fg motion-safe:animate-pulse" : undefined} />{busy ? t.busy(seconds) : t.record}</Button>
-      {clip && <button type="button" disabled={opening} onClick={() => void open(clip.path)} className="cursor-pointer text-left text-xs underline disabled:cursor-progress max-sm:min-h-11">{opening ? t.opening : t.saved(clip.summary)}</button>}
+      {clip && <button type="button" disabled={opening} onClick={() => void open(clip.path)} className="inline-flex cursor-pointer items-center gap-1.5 text-left text-xs underline disabled:cursor-progress max-sm:min-h-11">{opening && <ActMark act="web" className="text-current" />}{opening ? t.opening : t.saved(clip.summary)}</button>}
       {error && <span role="alert" className="text-xs text-tone-danger-fg">{error}</span>}
     </span>
   );

@@ -80,7 +80,7 @@ function StartForm({ agent, projects, onClose }: { agent: string; projects: read
       <div className="flex justify-end gap-2">
         <RereadNote show={waits} />
         <Button type="button" variant="outline" onClick={onClose}>{say.cancel}</Button>
-        <Button type="submit" disabled={busy || !cwd.trim() || waits}>{busy ? say.starting : say.start}</Button>
+        <Button type="submit" busy={busy && "run"} disabled={busy || !cwd.trim() || waits}>{busy ? say.starting : say.start}</Button>
       </div>
     </form>
   );

@@ -57,7 +57,7 @@ export function CleanupDialog({ item, older, preview, loading, busy, now, onOlde
       </div>
       <div className="mt-5 flex justify-end gap-2">
         <Button type="button" variant="outline" autoFocus disabled={busy} onClick={onCancel} className={FOCUS}>{t.cancel}</Button>
-        {preview && !preview.blocked && preview.count > 0 && <Button type="button" disabled={busy || loading} onClick={onConfirm} className={FOCUS}>{busy ? t.working : t.moveToTrash}</Button>}
+        {preview && !preview.blocked && preview.count > 0 && <Button type="button" busy={busy && "tool"} disabled={busy || loading} onClick={onConfirm} className={FOCUS}>{busy ? t.working : t.moveToTrash}</Button>}
       </div>
     </dialog>
   );

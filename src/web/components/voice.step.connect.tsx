@@ -38,7 +38,7 @@ function RetiredKey({ retired, disabled, onReload }: { retired: NonNullable<Spee
     <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between" data-spot="voice-retired">
       <p className="min-w-0 text-sm text-muted-foreground">Your old {retired.name} key is still saved here. Nothing uses it any more.
         {error && <span role="alert" className="block text-tone-danger-fg">{error}</span>}</p>
-      <Button type="button" variant="outline" className="max-sm:min-h-11 shrink-0" disabled={disabled || busy} onClick={remove}>{busy ? "Removing…" : `Remove the ${retired.name} key`}</Button>
+      <Button type="button" variant="outline" className="max-sm:min-h-11 shrink-0" busy={busy && "tool"} disabled={disabled || busy} onClick={remove}>{busy ? "Removing…" : `Remove the ${retired.name} key`}</Button>
     </div>
   );
 }

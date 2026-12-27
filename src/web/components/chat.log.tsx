@@ -153,7 +153,7 @@ export function ChatLog<T extends { id: number | string; at: string }>(p: ChatLo
         <div className={cn(CHAT_COLUMN, "flex min-h-full flex-col justify-end pb-3 max-sm:px-2")}>
           <div ref={top} aria-hidden className="h-px" />
           {fullNote ? <p className="py-2 text-center text-xs text-muted-foreground">{fullNote}</p>
-            : more && <Button type="button" variant="ghost" size="sm" className="mx-auto my-2 max-sm:min-h-11" disabled={older} onClick={loadOlder}>{older ? SAY().loading : SAY().older}</Button>}
+            : more && <Button type="button" variant="ghost" size="sm" className="mx-auto my-2 max-sm:min-h-11" busy={older && "look"} disabled={older} onClick={loadOlder}>{older ? SAY().loading : SAY().older}</Button>}
           {days.map((day) => (
             <section key={day.key} aria-label={day.label} className="flex flex-col">
               <h3 className="sticky top-2 z-10 mx-auto mt-3 rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground shadow-sm">{day.label}</h3>

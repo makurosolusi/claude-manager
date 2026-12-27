@@ -48,7 +48,7 @@ export function NoteItems({ items, canMake, onMake, onMakeAll, taskHref }: Props
     <section aria-label={t.title} className="rounded-lg bg-card p-3">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-ui font-medium"><ListTodo aria-hidden className="size-4 text-muted-foreground" />{t.title}</h2>
-        {open.length >= ALL_FROM && <Button size="xs" variant="outline" className="max-sm:min-h-touch" disabled={!canMake || busy !== null} onClick={() => setAsking(true)} title={canMake ? t.allHint : t.blocked}>{busy === ALL ? t.making : t.makeAll(open.length)}</Button>}
+        {open.length >= ALL_FROM && <Button size="xs" variant="outline" className="max-sm:min-h-touch" busy={busy === ALL && "write"} disabled={!canMake || busy !== null} onClick={() => setAsking(true)} title={canMake ? t.allHint : t.blocked}>{busy === ALL ? t.making : t.makeAll(open.length)}</Button>}
       </div>
       {open.length >= ALL_FROM && <ConfirmDialog open={asking} title={t.ask(open.length)} confirmLabel={t.ask(open.length)} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); void during(ALL, () => onMakeAll(open)); }}
         body={<>{t.body}<ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-foreground">{open.map((i) => <li key={i.key} className="[overflow-wrap:anywhere]">{i.text}</li>)}</ul></>} />}
@@ -60,7 +60,7 @@ export function NoteItems({ items, canMake, onMake, onMakeAll, taskHref }: Props
             {i.taskNo !== null ? (
               <a href={taskHref(i.taskNo)} className="focus-ring rounded px-1.5 text-meta font-medium text-primary underline-offset-4 hover:underline" title={t.openTask}>{taskRef(i.taskNo)}</a>
             ) : (
-              <Button size="xs" variant="outline" disabled={!canMake || busy !== null} onClick={() => void make(i.key)} title={canMake ? t.hint : t.blocked}>
+              <Button size="xs" variant="outline" busy={busy === i.key && "write"} disabled={!canMake || busy !== null} onClick={() => void make(i.key)} title={canMake ? t.hint : t.blocked}>
                 {busy === i.key ? t.making : t.make}
               </Button>
             )}

@@ -123,7 +123,7 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
           <DataTable label={t.title} rows={rows && jobOrder(rows)} columns={jobColumns(canWrite, onAct, highlight, busy)} rowKey={(j) => j.id} loading={loading && !data}
             error={error && !data ? new Error(t.couldnt("load", error.message, "")) : undefined} onRetry={refresh} empty={noJobs()} />
           {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
-          {data && next !== undefined && <div><Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => void loadMore()}>{busy ? t.loading : t.loadMore}</Button></div>}
+          {data && next !== undefined && <div><Button size="sm" variant="outline" className="max-sm:min-h-11" busy={busy && "look"} disabled={busy} onClick={() => void loadMore()}>{busy ? t.loading : t.loadMore}</Button></div>}
         </div>
       )}
       <JobSheet open={sheet !== null} initial={sheet?.initial} editing={sheet?.editing} usedProjects={rows?.map((j) => j.project) ?? []} onDone={onDone} onClose={() => setSheet(null)} />

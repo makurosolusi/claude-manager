@@ -31,7 +31,7 @@ export function SleepBannerBar({ policy, readOnly, onChanged }: { policy: Policy
         {error && <p role="alert" className="mt-1 text-xs">{error}</p>}
       </div>
       {b.cta?.href && <a href={b.cta.href} className={buttonVariants({ className: BTN })}>{b.cta.label}</a>}
-      {b.cta && !b.cta.href && <Button disabled={busy} onClick={finish} className={BTN}>{busy ? "Working…" : b.cta.label}</Button>}
+      {b.cta && !b.cta.href && <Button busy={busy && "run"} disabled={busy} onClick={finish} className={BTN}>{busy ? "Working…" : b.cta.label}</Button>}
     </div>
   );
 }

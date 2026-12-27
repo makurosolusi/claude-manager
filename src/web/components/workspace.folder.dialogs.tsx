@@ -89,7 +89,7 @@ export function OpenFolderDialog({ onClose }: { onClose: () => void }) {
     <Sheet title={t.openFolder} wide onClose={onClose} footer={<>
       {error && <p role="alert" className="mr-auto min-w-0 text-xs text-tone-danger-fg">{error}</p>}
       <Button variant="outline" onClick={onClose}>{t.cancel}</Button>
-      <Button disabled={!target || busy} onClick={() => void open()} title={target ?? undefined}>{busy ? t.opening : state?.selected ? t.openNamed(state.selected.name) : t.open}</Button>
+      <Button busy={busy && "web"} disabled={!target || busy} onClick={() => void open()} title={target ?? undefined}>{busy ? t.opening : state?.selected ? t.openNamed(state.selected.name) : t.open}</Button>
     </>}>
       <FolderBrowser start="" label={t.folders} onState={setState} />
     </Sheet>
@@ -158,7 +158,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
     <Sheet key="form" title={t.newProject} onClose={onClose} footer={<>
       {error && <p role="alert" className="mr-auto min-w-0 text-xs text-tone-danger-fg">{error}</p>}
       <Button variant="outline" onClick={onClose}>{t.cancel}</Button>
-      <Button type="submit" form={`${id}-f`} disabled={busy}>{busy ? t.creating : t.create}</Button>
+      <Button type="submit" form={`${id}-f`} busy={busy && "write"} disabled={busy}>{busy ? t.creating : t.create}</Button>
     </>}>
       <form id={`${id}-f`} className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void create(); }}>
         <label className="flex flex-col gap-1 text-sm">

@@ -1,4 +1,5 @@
 import { ArrowUpRight, Circle, Crop, EyeOff, Hash, MousePointer2, Pencil, Redo2, Square, Type, Undo2 } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { COLORS, type Rect, type Tool } from "@/lib/screenshot.annotate.ts";
 import { SELECTED_FILL } from "@/lib/selected.style.ts";
 
@@ -39,7 +40,7 @@ export function ScreenshotToolbar(p: Props) {
       <span className="ml-auto flex items-center gap-2">
         {p.error && <span role="alert" className="text-xs text-tone-danger-fg">{p.error}</span>}
         <button type="button" onClick={p.onCancel} className={TEXT_BTN}>Cancel</button>
-        <button type="button" disabled={p.busy} onClick={p.onSend} className="min-h-9 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 max-sm:min-h-11">{p.busy ? "Preparing…" : p.sendLabel ?? "Send to chat"}</button>
+        <button type="button" disabled={p.busy} onClick={p.onSend} className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 max-sm:min-h-11">{p.busy && <ActMark act="send" className="text-current" />}{p.busy ? "Preparing…" : p.sendLabel ?? "Send to chat"}</button>
       </span>
       {p.tool === "crop" && (
         <div role="group" aria-label="Crop options" className="flex basis-full flex-wrap items-center gap-1 text-sm">

@@ -48,7 +48,7 @@ export function RemoteEditInline({ node, notify, onSaved, onCancel }: { node: No
       {problem && <p className="text-xs text-muted-foreground">{problem}</p>}
       {error && <p role="alert" className="break-words text-sm text-tone-danger-fg">{error}</p>}
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={busy || problem !== null || Object.keys(patch).length === 0}>{busy ? t.saving : t.save}</Button>
+        <Button type="submit" size="sm" busy={busy && "write"} disabled={busy || problem !== null || Object.keys(patch).length === 0}>{busy ? t.saving : t.save}</Button>
         <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onCancel}>{t.cancel}</Button>
       </div>
     </form>

@@ -119,7 +119,7 @@ export function DeleteFlowView({ flow, inline = false }: { flow: ImageDelete; in
           <div className="flex justify-end gap-2">
             {/* Starts on Cancel so a stray Enter never confirms. */}
             <Button type="button" variant="outline" autoFocus disabled={flow.busy} onClick={flow.cancel}>{SAY().cancel}</Button>
-            <Button type="button" variant="outline" disabled={flow.busy} onClick={flow.confirm} className="border-tone-danger-border bg-tone-danger-bg text-tone-danger-fg hover:bg-tone-danger-bg/70">{flow.busy ? SAY().working : SAY().del}</Button>
+            <Button type="button" variant="outline" busy={flow.busy && "tool"} disabled={flow.busy} onClick={flow.confirm} className="border-tone-danger-border bg-tone-danger-bg text-tone-danger-fg hover:bg-tone-danger-bg/70">{flow.busy ? SAY().working : SAY().del}</Button>
           </div>
         </div>
       )}

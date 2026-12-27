@@ -126,7 +126,7 @@ function NameDialog({ title, label, initial, confirmLabel, error, busy, onSubmit
         {error && <p id={`${id}-e`} role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>{t.cancel}</Button>
-          <Button type="submit" disabled={busy || !name.trim()}>{busy ? t.working : confirmLabel}</Button>
+          <Button type="submit" busy={busy && "write"} disabled={busy || !name.trim()}>{busy ? t.working : confirmLabel}</Button>
         </div>
       </form>
     </dialog>

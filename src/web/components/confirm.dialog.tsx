@@ -87,6 +87,7 @@ export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel, de
           ref={confirmRef}
           type="button"
           variant={destructive ? "outline" : "default"}
+          busy={busy && "run"}
           disabled={busy || locked || confirmDisabled}
           onClick={onConfirm}
           className={`${destructive ? DANGER : ""} ${FOCUS} max-sm:min-h-11`}

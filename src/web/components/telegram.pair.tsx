@@ -114,7 +114,7 @@ export function TestStep({ status, disabled, now, onSent }: { status: TelegramSt
       {status.owner && <p className="text-sm text-foreground">{t.pairedAs(who(status.owner))}</p>}
       {a.error && <NoticeBar tone="danger" onClose={a.clear}>{a.error}</NoticeBar>}
       {sent && <NoticeBar tone="success" onClose={() => setSent(false)}>{t.sent}</NoticeBar>}
-      <div><Button type="button" disabled={disabled || a.busy || !status.owner} onClick={() => a.run(sendTest, () => { setSent(true); onSent(); })}>{a.busy ? t.sending : t.sendTest}</Button></div>
+      <div><Button type="button" busy={a.busy && "send"} disabled={disabled || a.busy || !status.owner} onClick={() => a.run(sendTest, () => { setSent(true); onSent(); })}>{a.busy ? t.sending : t.sendTest}</Button></div>
       <Checklist status={status} now={now} />
     </div>
   );

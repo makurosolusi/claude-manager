@@ -60,7 +60,7 @@ export function ShowMore({ pages }: { pages: Pick<ReturnType<typeof useRunPages>
     <>
       {pages.problem && <p role="alert" className="text-sm text-tone-danger-fg">{pages.problem}</p>}
       {pages.rows && pages.next !== undefined && (
-        <div><Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={pages.busy} onClick={() => void pages.loadMore()}>{pages.busy ? SAY().loading : moreLabel(pages.left)}</Button></div>
+        <div><Button size="sm" variant="outline" className="max-sm:min-h-11" busy={pages.busy && "look"} disabled={pages.busy} onClick={() => void pages.loadMore()}>{pages.busy ? SAY().loading : moreLabel(pages.left)}</Button></div>
       )}
     </>
   );

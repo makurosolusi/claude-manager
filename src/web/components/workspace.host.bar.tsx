@@ -31,7 +31,7 @@ export function HostDownBar({ host, canStart, onStarted }: { host: HostState; ca
   const t = SAY();
   return (
     <>
-    <Strip tone="warning" icon={WifiOff} action={canStart ? <Button size="sm" disabled={busy} onClick={() => void start()} className="max-sm:min-h-11">{busy ? t.starting : t.start}</Button> : undefined}>
+    <Strip tone="warning" icon={WifiOff} action={canStart ? <Button size="sm" busy={busy && "run"} disabled={busy} onClick={() => void start()} className="max-sm:min-h-11">{busy ? t.starting : t.start}</Button> : undefined}>
       {t.down(host === "stopped")} {canStart ? t.stays : <>{t.terminal} <code className="font-mono">claude-manager run</code>.</>}
       {failure && <span role="alert" className="block text-tone-danger-fg">{isStartCap(failure) ? t.failed : failure}</span>}
     </Strip>

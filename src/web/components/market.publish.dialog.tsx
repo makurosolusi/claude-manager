@@ -94,10 +94,10 @@ export function PublishDialog({ open, target, markets, onClose, onDone }: Props)
         {step.at === "result" && <Result result={step.result} href={(id) => listingHref(form.market ?? markets[0]?.url ?? "", target.kind, id)} />}
         {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
       </div>
-      {step.at === "form" && footer(<><Button variant="outline" onClick={close}>{t.cancel}</Button><Button type="submit" form="publish-form" disabled={busy}>{busy ? t.checking : t.check}</Button></>)}
+      {step.at === "form" && footer(<><Button variant="outline" onClick={close}>{t.cancel}</Button><Button type="submit" form="publish-form" busy={busy && "look"} disabled={busy}>{busy ? t.checking : t.check}</Button></>)}
       {step.at === "review" && footer(<>
         <Button variant="outline" onClick={() => setStep({ at: "form" })} disabled={busy}>{t.backStep}</Button>
-        <Button onClick={() => void publish(step.preview)} disabled={busy || !step.preview.ok || step.preview.action === "unchanged"}>
+        <Button onClick={() => void publish(step.preview)} busy={busy && step.preview.action !== "unchanged" && "send"} disabled={busy || !step.preview.ok || step.preview.action === "unchanged"}>
           {step.preview.action === "unchanged" ? t.nothing : busy ? t.publishing : t.publish}
         </Button>
       </>)}

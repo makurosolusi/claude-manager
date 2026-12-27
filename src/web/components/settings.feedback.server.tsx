@@ -162,7 +162,7 @@ function ServerForm({ current, fallback, hidden, etag, canChange, lockedNote, on
             className={cn("font-mono text-xs", !canChange && LOCKED_FIELD)} />
           {canChange && (
             <div className="flex shrink-0 flex-wrap gap-2">
-              <Button type="submit" size="sm" className={BTN} disabled={busy || !dirty}>{busy ? t.saving : t.save}</Button>
+              <Button type="submit" size="sm" className={BTN} busy={busy && "write"} disabled={busy || !dirty}>{busy ? t.saving : t.save}</Button>
               <Button type="button" size="sm" variant="outline" className={BTN} disabled={busy || isDefault} title={t.backTo(fallback)}
                 onClick={() => void save({ reset: true }, SAY().wasReset)}>{t.reset}</Button>
             </div>

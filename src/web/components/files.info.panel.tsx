@@ -49,7 +49,7 @@ function Permissions({ info, root, onChanged }: { info: FileInfo; root: string; 
         <label className="flex items-center gap-1.5 text-xs">Octal
           <input value={octal} onChange={(e) => setOctal(e.target.value)} inputMode="numeric" maxLength={3} spellCheck={false} aria-invalid={!flags} className="h-8 w-16 rounded-md border border-input bg-transparent px-2 font-mono text-sm" />
         </label>
-        <Button type="button" size="sm" disabled={busy || !flags || octal === info.octal} onClick={apply} className={FOCUS}>{busy ? "Applying…" : "Apply"}</Button>
+        <Button type="button" size="sm" busy={busy && "write"} disabled={busy || !flags || octal === info.octal} onClick={apply} className={FOCUS}>{busy ? "Applying…" : "Apply"}</Button>
       </div>
       {error && <p role="alert" className="mt-1 text-xs text-tone-danger-fg">{error}</p>}
     </div>
@@ -67,7 +67,7 @@ function FolderSize({ root, path }: { root: string; path: string }) {
     <span className="flex flex-wrap items-center gap-2">
       {size && <span>{size.complete ? "" : "more than "}{formatSize(size.bytes)} ({size.bytes.toLocaleString()} bytes, {size.complete ? "" : "more than "}{size.entries.toLocaleString()} items)</span>}
       {state.error && <span className="text-tone-danger-fg">{state.error}</span>}
-      <Button type="button" size="sm" variant="outline" disabled={state.busy} onClick={run} className={FOCUS}>{state.busy ? "Calculating…" : size ? "Calculate again" : "Calculate size"}</Button>
+      <Button type="button" size="sm" variant="outline" busy={state.busy && "look"} disabled={state.busy} onClick={run} className={FOCUS}>{state.busy ? "Calculating…" : size ? "Calculate again" : "Calculate size"}</Button>
     </span>
   );
 }

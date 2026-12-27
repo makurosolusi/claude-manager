@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PendingBubbles } from "@/components/workspace.chat.pending.tsx";
+import { ActMark } from "@/components/act.mark.tsx";
 import { composerText } from "@/components/workspace.composer.tsx";
 import { ReplyButton, ReplyPartButton, sentAt, type Source } from "@/components/workspace.reply.to.tsx";
 import { canReplyTo, gist, takeReply } from "@/lib/chat.reply.ts";
@@ -369,7 +370,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         <li className="flex flex-col items-center gap-1">
           <div className="flex w-full items-center gap-3 text-xs text-muted-foreground">
             <span aria-hidden className="h-px flex-1 bg-border" />
-            <button type="button" disabled={earlier.loading} onClick={onLoadEarlier} className="h-7 rounded-full border bg-background px-3 outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60 max-sm:h-11">{earlier.loading ? t.loading : t.earlier}</button>
+            <button type="button" disabled={earlier.loading} onClick={onLoadEarlier} className="inline-flex h-7 items-center gap-1.5 rounded-full border bg-background px-3 outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60 max-sm:h-11">{earlier.loading && <ActMark act="look" className="text-current" />}{earlier.loading ? t.loading : t.earlier}</button>
             <span aria-hidden className="h-px flex-1 bg-border" />
           </div>
           {earlier.error && <p role="alert" className="text-xs text-tone-danger-fg">{earlier.error}</p>}

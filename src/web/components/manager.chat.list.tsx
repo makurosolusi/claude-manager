@@ -115,7 +115,7 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
     <ol className="flex flex-col gap-4" aria-label={SAY().list}>
       {showLoadEarlier(hasTranscript, earlier.before) && (
         <li className="flex flex-col items-center gap-1">
-          <Button size="sm" variant="ghost" className="max-sm:min-h-11" disabled={earlier.loading} onClick={onLoadEarlier}>{earlier.loading ? SAY().loading : SAY().earlier}</Button>
+          <Button size="sm" variant="ghost" className="max-sm:min-h-11" busy={earlier.loading && "look"} disabled={earlier.loading} onClick={onLoadEarlier}>{earlier.loading ? SAY().loading : SAY().earlier}</Button>
           {earlier.error && <p role="alert" className="text-xs text-tone-danger-fg">{earlier.error}</p>}
         </li>
       )}

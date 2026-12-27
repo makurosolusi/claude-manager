@@ -50,7 +50,7 @@ export function ForwardEditForm({ f, onSave, onCancel }: { f: ForwardView; onSav
         <label className="flex flex-col gap-1 text-xs">{t.remoteHost}<Input value={host} onChange={(e) => setHost(e.target.value)} autoComplete="off" spellCheck={false} placeholder={DEFAULT_REMOTE_HOST} className="w-36 font-mono max-sm:min-h-11" /></label>
         <label className="flex flex-col gap-1 text-xs">{t.remotePort}<Input value={remote} onChange={(e) => setRemote(e.target.value)} inputMode="numeric" autoComplete="off" className="w-24 font-mono max-sm:min-h-11" /></label>
         <label className="flex flex-col gap-1 text-xs">{t.label}<Input value={label} onChange={(e) => setLabel(e.target.value)} autoComplete="off" maxLength={LABEL_MAX} placeholder={t.labelHint} className="w-36 max-sm:min-h-11" /></label>
-        <Button type="submit" size="sm" variant="outline" disabled={busy}>{busy ? t.saving : t.save}</Button>
+        <Button type="submit" size="sm" variant="outline" busy={busy && "write"} disabled={busy}>{busy ? t.saving : t.save}</Button>
         <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onCancel}>{t.cancel}</Button>
       </div>
       <p role="alert" className="min-h-4 break-words text-xs text-tone-danger-fg">{error ?? ""}</p>

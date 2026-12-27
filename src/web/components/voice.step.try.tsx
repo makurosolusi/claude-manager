@@ -154,7 +154,7 @@ export function TryView({ view, write, pick, onPick, state, onRetry, onChoice }:
         <div className="flex flex-col gap-2 bg-muted/20 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <p className="min-w-0 text-sm [overflow-wrap:anywhere] text-muted-foreground">{inUse ? `This is your choice for ${role === "listen" ? "listening" : "speaking"}.` : `Like it? Make ${who} · ${model.name} your choice for ${role === "listen" ? "listening" : "speaking"}.`}</p>
           {inUse ? <ToneBadge tone="info" icon={Check}>Chosen</ToneBadge>
-            : <Button type="button" variant="outline" className="max-sm:min-h-11 shrink-0" disabled={!write || saving || (role === "speak" && !voice)} onClick={useThis}>{saving ? "Saving…" : "Use this"}</Button>}
+            : <Button type="button" variant="outline" className="max-sm:min-h-11 shrink-0" busy={saving && "write"} disabled={!write || saving || (role === "speak" && !voice)} onClick={useThis}>{saving ? "Saving…" : "Use this"}</Button>}
         </div>
       )}
       {error && <p role="alert" className="break-words px-4 py-3 text-sm text-tone-danger-fg">{error}</p>}

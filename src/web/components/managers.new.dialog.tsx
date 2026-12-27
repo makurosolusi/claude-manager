@@ -81,7 +81,7 @@ function Body({ onClose, managers, since, range, onStarted }: Props) {
       <div className="flex justify-end gap-2">
         <RereadNote show={div.waits} />
         <Button type="button" variant="outline" onClick={onClose} className="min-h-11 sm:min-h-0">{t.cancel}</Button>
-        <Button type="submit" disabled={busy || cwd === "" || div.waits} className="min-h-11 sm:min-h-0">
+        <Button type="submit" busy={busy && "run"} disabled={busy || cwd === "" || div.waits} className="min-h-11 sm:min-h-0">
           {busy ? t.working : pinned && !separate ? t.continuePinned : t.start}
         </Button>
       </div>

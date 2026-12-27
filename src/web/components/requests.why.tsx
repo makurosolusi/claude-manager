@@ -45,7 +45,7 @@ export function WhyForm({ project, row, tell, focus, onDone, onBack }: { project
       </label>
       <div className={cn("flex flex-wrap justify-end gap-2", TAP_ROW)}>
         <Button type="button" size="xs" variant="ghost" className={TAP} onClick={onBack}>{REQUEST_WORDS().back}</Button>
-        <Button type="submit" size="xs" className={TAP} disabled={sending || !draft.trim()}>{sending ? t.sending : t.send}</Button>
+        <Button type="submit" size="xs" className={TAP} busy={sending && "send"} disabled={sending || !draft.trim()}>{sending ? t.sending : t.send}</Button>
       </div>
     </form>
   );

@@ -103,7 +103,7 @@ export function AgentDivisionDialog({ names, onCancel, onSave }: Props) {
       <div className="mt-5 flex justify-end gap-2">
         <RereadNote show={waits} />
         <Button type="button" variant="outline" autoFocus disabled={busy} onClick={onCancel} className="max-sm:min-h-11">{t.cancel}</Button>
-        <Button type="button" disabled={busy || !plan.length || waits} onClick={() => void save()} className="max-sm:min-h-11">{busy ? t.saving : t.save}</Button>
+        <Button type="button" busy={busy && "write"} disabled={busy || !plan.length || waits} onClick={() => void save()} className="max-sm:min-h-11">{busy ? t.saving : t.save}</Button>
       </div>
     </dialog>
   );
