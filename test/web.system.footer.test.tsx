@@ -41,6 +41,18 @@ describe("sync state", () => {
     expect(syncState(stuck, NOW)).toBe("stalled");
   });
 
+  test("a silent server is not a stall: the verdict takes the ages it reported, the age shown goes on counting", () => {
+    const got = (o: Partial<SyncMeta>, before: number) => meta({ synced_at: ago(before), received_at: NOW - before, ...o });
+    const silent = got({ synced_age_ms: 5_000 }, 90_000);
+    expect(syncState(silent, NOW)).toBe("ok");
+    expect(syncSummary(silent, NOW)).toBe("Synced 1m ago");
+    expect(syncState(got({ synced_age_ms: 120_000 }, 0), NOW)).toBe("stalled");
+    const busy = (age_ms: number) => got({ synced_age_ms: 20_000, busy: { step: "engine", since: ago(0), age_ms } }, 5 * 60_000);
+    expect(syncState(busy(10_000), NOW)).toBe("syncing");
+    expect(syncState(busy(SYNC_STEP_STUCK_MS + 1), NOW)).toBe("stalled");
+    expect(syncState(got({ synced_at: ago(2 * 60_000) }, 0), NOW)).toBe("stalled"); // an older server sends no ages
+  });
+
   test("stalled is explained in plain words with the step that holds it up", () => {
     const stuck = meta({ synced_at: ago(90_000), busy: { step: "engine", since: ago(75_000) } });
     expect(syncSummary(stuck, NOW)).toBe("Sync stalled · 1m");

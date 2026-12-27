@@ -24,7 +24,7 @@ import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { pollService, runService, settled } from "@/lib/service.client.ts";
 import { refreshMeta } from "@/lib/sync.meta.ts";
-import { awayStatus, hostState, isAway, syncState, syncSummary, systemStatus } from "@/lib/system.status.ts";
+import { awayStatus, hostState, syncState, syncSummary, systemStatus } from "@/lib/system.status.ts";
 import { refreshInbox, useInbox, useManagersSocket } from "@/lib/use.managers.ts";
 
 /** The popover's content, downloaded after first paint. */
@@ -174,7 +174,7 @@ export function SystemCard({ meta, rail, tall, bar }: { meta: SyncMeta | undefin
   const view = useRestartView();
   useEffect(startHolding, []);
   const sync = syncState(meta, now);
-  const away = isAway(useLine(), meta, now);
+  const away = useLine().lost;
   const health = away ? awayStatus() : systemStatus(host, sync, !!meta?.warnings.length);
   const t = SAY();
   const st = !away && (restarting || view?.hostRestarting) ? { key: "starting" as const, label: t.restarting, tone: "info" as const, live: false } : health;

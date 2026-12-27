@@ -11,7 +11,7 @@ import { SystemCard } from "../src/web/components/shell.system.tsx";
 import { Topbar } from "../src/web/components/shell.topbar.tsx";
 import { createLine, holdingFetch, line, MAX_TRIES, PROBE_LIMIT_MS, PROBE_PATH, SIGN_AFTER_MS, useLasting } from "../src/web/lib/line.ts";
 import { createQueue, MAX_LOW_READS, MAX_READS } from "../src/web/lib/net.queue.ts";
-import { awayStatus, FIRST_NEWS_MS, isAway } from "../src/web/lib/system.status.ts";
+import { awayStatus, syncState } from "../src/web/lib/system.status.ts";
 import { closeManagersSocket, getInbox } from "../src/web/lib/use.managers.ts";
 import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -244,13 +244,10 @@ describe("the sign", () => {
   const meta = (receivedAt: number, o: Partial<SyncMeta> = {}): SyncMeta =>
     ({ synced_at: new Date(receivedAt).toISOString(), synced_age_ms: 0, received_at: receivedAt, changed_at: null, error: null, warnings: [], interval_ms: 5_000, ...o });
 
-  test("after minutes away, the old sync age is not shown as a stall before the first answer", () => {
-    const back = { lost: false, backAt: 200_000 };
-    expect(isAway(back, meta(20_000), 200_500)).toBe(true);
-    expect(isAway(back, meta(200_400), 200_500)).toBe(false);
-    expect(isAway(back, meta(20_000), 200_000 + FIRST_NEWS_MS)).toBe(false); // a real stall is said
-    expect(isAway(back, meta(20_000, { error: "disk full" }), 200_500)).toBe(false);
-    expect(isAway({ lost: false }, meta(20_000), 200_500)).toBe(false);
+  test("after minutes away, the old sync age is not a stall before the first answer; what the server reported still is", () => {
+    expect(syncState(meta(20_000), 200_500)).toBe("ok");
+    expect(syncState(meta(20_000, { synced_age_ms: 120_000 }), 200_500)).toBe("stalled");
+    expect(syncState(meta(20_000, { error: "disk full" }), 200_500)).toBe("failed");
   });
 
   describe("on the page", () => {
@@ -296,6 +293,10 @@ describe("the sign", () => {
     test("the top bar's chip stands in for the others below lg, and not over a chat", () => {
       const html = renderToStaticMarkup(<StatusChips meta={failed} />);
       expect(html).toContain("Reconnecting…");
+      setCurrentLang("id"); // below sm the short word is seen, from sm the full one; a screen reader reads the full one, once
+      const chip = renderToStaticMarkup(<StatusChips meta={failed} />);
+      expect(chip).toContain('<span aria-hidden="true" class="sm:hidden">Menyambung…</span><span class="max-sm:sr-only">Menyambung lagi…</span>');
+      setCurrentLang("en");
       expect(html).toContain("lg:hidden");
       expect(html).not.toMatch(/Sync failed|tone-danger/);
       const top = (path: string) => renderToStaticMarkup(<Topbar route={{ path, params: new URLSearchParams() }} range={"7d"} meta={failed} dataVersion={0} menuOpen={false} onMenu={() => {}} onSearch={() => {}} />);

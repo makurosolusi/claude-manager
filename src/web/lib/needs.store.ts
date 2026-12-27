@@ -22,9 +22,9 @@ export interface NeedsState {
   count: number;
   /** Why the last read failed; the list shown is then the one of `view.at`. */
   error: Error | null;
-  /** The list is as the host has it now. False: say "as of" with `view.at`. */
+  /** The last read worked and the socket is up, so the list is as the host has it now. False: say "as of" with `view.at`. */
   fresh: boolean;
-  /** Nothing waits, and that is known: fresh, every source read, count 0. */
+  /** Nothing waited at the last read, and that read worked with every source; a dropped socket does not take this back. */
   allClear: boolean;
 }
 
@@ -41,8 +41,9 @@ const workListeners = new Set<(managerIds: string[]) => void>();
 
 function publish(view: NeedsView | null, error: Error | null): void {
   const fresh = view !== null && error === null && up;
-  const next: NeedsState = { view, count: view?.count ?? 0, error, fresh, allClear: fresh && view.count === 0 && view.partial.length === 0 };
-  if (JSON.stringify([next.view, next.error?.message, next.fresh]) === JSON.stringify([state.view, state.error?.message, state.fresh])) return;
+  const allClear = view !== null && error === null && view.count === 0 && view.partial.length === 0;
+  const next: NeedsState = { view, count: view?.count ?? 0, error, fresh, allClear };
+  if (JSON.stringify([next.view, next.error?.message, next.fresh, next.allClear]) === JSON.stringify([state.view, state.error?.message, state.fresh, state.allClear])) return;
   state = next;
   listeners.forEach((fn) => fn());
 }

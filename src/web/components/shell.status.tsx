@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
 import { useLine } from "@/lib/line.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
-import { awayExplain, awayStatus, hostState, isAway, syncExplain, syncState, type HostState } from "@/lib/system.status.ts";
+import { awayExplain, awayStatus, hostState, syncExplain, syncState, type HostState } from "@/lib/system.status.ts";
 import { useInbox } from "@/lib/use.managers.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -14,12 +14,12 @@ const SAY = words(
   {
     host: { checking: "Checking background service", up: "Background service running", down: "Background service down", stopped: "Background service stopped", error: "Background service error" },
     short: { checking: "Checking", up: "Running", down: "Down", stopped: "Stopped", error: "Error" },
-    sync: { failed: "Sync failed", stalled: "Sync stalled" }, syncShort: { failed: "Failed", stalled: "Stalled" }, open: "Open managers",
+    sync: { failed: "Sync failed", stalled: "Sync stalled" }, syncShort: { failed: "Failed", stalled: "Stalled" }, open: "Open managers", awayShort: "Reconnecting…",
   },
   {
     host: { checking: "Layanan latar diperiksa", up: "Layanan latar berjalan", down: "Layanan latar mati", stopped: "Layanan latar berhenti", error: "Layanan latar bermasalah" },
     short: { checking: "Memeriksa", up: "Berjalan", down: "Mati", stopped: "Berhenti", error: "Error" },
-    sync: { failed: "Sinkronisasi gagal", stalled: "Sinkronisasi macet" }, syncShort: { failed: "Gagal", stalled: "Macet" }, open: "Buka manager",
+    sync: { failed: "Sinkronisasi gagal", stalled: "Sinkronisasi macet" }, syncShort: { failed: "Gagal", stalled: "Macet" }, open: "Buka manager", awayShort: "Menyambung…",
   },
 );
 /** `short`: the label below sm, where the full text will not fit but must stay visible. */
@@ -32,12 +32,21 @@ const CHIP = "inline-flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs font-
  * what comes into a status element it already knows. Empty it is out of the row, so it takes no gap either.
  */
 export function AwayChip({ away }: { away: boolean }) {
+  const full = awayStatus().label;
+  const short = SAY().awayShort;
   return (
     <span role="status" className="flex flex-none empty:absolute lg:hidden">
       {away && (
         <Tooltip focusable side="bottom" content={awayExplain()}>
           <span className={cn(CHIP, "bg-tone-warning-bg text-tone-warning-fg")}>
-            <ActMark act="web" size={14} className="text-current max-[22.5rem]:hidden" />{awayStatus().label}
+            <ActMark act="web" size={14} className="text-current max-[22.5rem]:hidden" />
+            {/* Below sm a shorter word shows where there is one; a screen reader still reads the full one. */}
+            {short === full ? full : (
+              <>
+                <span aria-hidden className="sm:hidden">{short}</span>
+                <span className="max-sm:sr-only">{full}</span>
+              </>
+            )}
           </span>
         </Tooltip>
       )}
@@ -54,7 +63,7 @@ export function StatusChips({ meta, chat = false }: { meta: SyncMeta | undefined
   const host = hostState(error, loaded);
   const now = useNow(SECOND_TICK_MS);
   const sync = syncState(meta, now);
-  const away = isAway(useLine(), meta, now);
+  const away = useLine().lost;
   return (
     <>
       <AwayChip away={away && !chat} />
