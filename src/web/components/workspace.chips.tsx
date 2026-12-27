@@ -115,7 +115,13 @@ export function ChatOptionsView({ role, model, effort, mode, one = false }: { ro
   const shown = { role: roleName, usualRole: !pickable || pickable.value === "manager", model: model.name, mode: lent ? taskModeLabel() : mode.shown };
   // There the mode's whole name matters more than the model's, so the model's goes.
   const words = optionsWords(shown.mode ? { ...shown, model: undefined } : shown);
-  const all = t.all([roleName, modelName, modeName].filter(Boolean).join(", "));
+  const effortText = effortWords();
+  // What really runs, which `/effort` in the chat can set apart from his pick; a pick on its way comes first.
+  const level = effort && (effort.busy ? effort.picked ?? effort.now : effort.now ?? effort.picked);
+  const effortName = usualTag(effortLabel(level), !effort?.picked && !!level);
+  // On the phone's button a level stands only when he picked one; Auto is the usual case.
+  const effortPicked = effort?.picked && effortLabel(level);
+  const all = t.all([roleName, modelName, effort && `${effortText.name}: ${effortPicked || effortLabel(undefined)}`, modeName].filter(Boolean).join(", "));
   // On a short window the Ask/Do switch shares the line of the phone's button: under 22rem of box it has room for one thing whole.
   const tight = useShortWindow();
   const plain = pickable?.value === "claude";
@@ -136,12 +142,9 @@ export function ChatOptionsView({ role, model, effort, mode, one = false }: { ro
       <ManagerModelPicker manager={{ model: model.picked, mode: "chat" }} busy={model.busy} itemClass={ITEM} onPick={(m, e) => closeMenu(e, () => model.onPick(m))} />
     </div>
   );
-  const effortText = effortWords();
-  // What really runs, which `/effort` in the chat can set apart from his pick; a pick on its way comes first.
-  const level = effort && (effort.busy ? effort.picked ?? effort.now : effort.now ?? effort.picked);
-  const effortName = usualTag(effortLabel(level), !effort?.picked && !!level);
   const effortPanel = effort && (
     <div role="menu" aria-label={effortText.name} className="w-72 max-w-full">
+      <p className="px-3 pt-2 pb-1 text-xs text-muted-foreground">{effortText.name}</p>
       {effortChoices(effort.picked ? undefined : effort.now).map((c) => <Option key={c.value ?? "auto"} on={(effort.picked ?? null) === c.value} label={c.label} hint={c.hint} disabled={effort.busy} onPick={(e) => closeMenu(e, () => effort.onPick(c.value))} />)}
     </div>
   );
@@ -171,6 +174,8 @@ export function ChatOptionsView({ role, model, effort, mode, one = false }: { ro
             <Tooltip side="top" content={all} suppressed={p["aria-expanded"]}>
               <button type="button" id={id} aria-haspopup="menu" aria-label={all} {...p} className={tight ? `${BUTTON} @max-[22rem]/box:px-1` : BUTTON}>
                 {words.role && <span className={`min-w-6 truncate${tight ? (plain ? " @max-[22rem]/box:hidden" : " @max-[22rem]/box:max-w-full @max-[22rem]/box:flex-none") : ""}`}>{plain ? roleShown : words.role} ·</span>}
+                {/* Gives up its room before anything else does: the mode is read whole. */}
+                {effortPicked && <span className="min-w-0 shrink-[999] truncate">{effortPicked} ·</span>}
                 <span className={`${words.role ? "max-w-full flex-none truncate" : "truncate"}${tight && words.role && !plain ? " @max-[22rem]/box:min-w-0 @max-[22rem]/box:flex-initial" : ""}`}>{words.state}</span>
                 <ChevronDown aria-hidden className={`size-3 shrink-0 opacity-60${tight ? " @max-[22rem]/box:hidden" : ""}`} />
               </button>

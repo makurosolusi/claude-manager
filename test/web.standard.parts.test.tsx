@@ -110,6 +110,24 @@ describe("popover keys", () => {
     enterPanel(empty.el, null);
     expect(empty.focused).toEqual(["panel"]);
   });
+  test("a radio menu opens on the chosen entry; none chosen or the chosen one disabled: the first enabled one", () => {
+    type Entry = { name: string; on?: boolean; off?: boolean };
+    const opened = (entries: Entry[]) => {
+      const focused: string[] = [];
+      const el = {
+        querySelector: (s: string) => {
+          const hit = entries.find((e) => !(e.off && s.includes(":not(:disabled)")) && (e.on || !s.endsWith('[aria-checked="true"]')));
+          return hit ? { focus: () => focused.push(hit.name) } : null;
+        },
+        contains: () => false, focus: () => focused.push("panel"),
+      } as unknown as HTMLElement;
+      enterPanel(el, null, false);
+      return focused;
+    };
+    expect(opened([{ name: "Auto" }, { name: "Low" }, { name: "High", on: true }])).toEqual(["High"]);
+    expect(opened([{ name: "Auto" }, { name: "Low" }])).toEqual(["Auto"]);
+    expect(opened([{ name: "Auto", off: true }, { name: "Low" }, { name: "High", on: true, off: true }])).toEqual(["Low"]);
+  });
   test("on a touch screen a text field is not focused, so no keyboard comes up", () => {
     const focused: string[] = [];
     const first = { matches: (s: string) => s.startsWith("textarea"), focus: () => focused.push("field") };

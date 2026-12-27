@@ -23,12 +23,14 @@ const FOCUSABLE = "input:not(:disabled),textarea:not(:disabled),select:not(:disa
 const TEXT_FIELD = "textarea,input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])";
 
 /**
- * On open the focus moves into the panel (first menu entry, else first control, else the panel); what already holds it keeps it.
- * On a touch screen a text field would bring up the keyboard, so the panel takes the focus instead.
+ * On open the focus moves into the panel (the chosen menu entry, else the first one, else first control, else the panel), which also
+ * scrolls it into view; what already holds it keeps it. On a touch screen a text field would bring up the keyboard, so the panel takes
+ * the focus instead.
  */
 export function enterPanel(panel: HTMLElement, active: Element | null, touch = globalThis.matchMedia?.("(pointer: coarse)").matches ?? false): void {
   if (active && panel.contains(active)) return;
-  const first = panel.querySelector<HTMLElement>(`[role=menu] :is(${ITEMS})`) ?? panel.querySelector<HTMLElement>(FOCUSABLE) ?? panel;
+  const entry = `[role=menu] :is(${ITEMS})`;
+  const first = panel.querySelector<HTMLElement>(`${entry}[aria-checked="true"]`) ?? panel.querySelector<HTMLElement>(entry) ?? panel.querySelector<HTMLElement>(FOCUSABLE) ?? panel;
   (touch && first.matches?.(TEXT_FIELD) ? panel : first).focus();
 }
 

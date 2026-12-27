@@ -8,17 +8,23 @@ import { words } from "../../lang/lang.ts";
 
 // The effort pick of a chat (how hard Claude thinks): the levels in words, the call, and the last pick of a project.
 
+/** The names in the menu; `/effort` takes both languages' whatever the page's. */
+const NAMES_EN = { auto: "Auto", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+const NAMES_ID: typeof NAMES_EN = { auto: "Otomatis", low: "Rendah", medium: "Sedang", high: "Tinggi", xhigh: "Sangat tinggi", max: "Maksimal" };
+
 const SAY = words(
   {
-    effort: "Effort", choose: "Choose how hard Claude thinks", auto: "Auto", autoHint: "Claude's usual level for this model", autoNow: (name: string) => `Claude's usual level for this model, now: ${name}`,
-    low: "Low", lowHint: "Quick answers to simple asks", medium: "Medium", mediumHint: "Everyday work", high: "High", highHint: "Harder work, more thinking",
-    xhigh: "Extra high", xhighHint: "Long, difficult tasks", max: "Max", maxHint: "The most thinking: slowest, uses the most tokens",
+    ...NAMES_EN,
+    effort: "Effort", choose: "Choose how hard Claude thinks", autoHint: "Claude's usual level for this model", autoNow: (name: string) => `Claude's usual level for this model, now: ${name}`,
+    lowHint: "Quick answers to simple asks", mediumHint: "Everyday work", highHint: "Harder work, more thinking",
+    xhighHint: "Long, difficult tasks", maxHint: "The most thinking: slowest, uses the most tokens",
     nextStart: "Applies when this chat starts again.", failed: (why: string) => `Effort was not changed: ${why}`,
   },
   {
-    effort: "Effort", choose: "Pilih seberapa dalam Claude berpikir", auto: "Otomatis", autoHint: "Tingkat biasa Claude untuk model ini", autoNow: (name) => `Tingkat biasa Claude untuk model ini, sekarang: ${name}`,
-    low: "Rendah", lowHint: "Jawaban cepat untuk hal sederhana", medium: "Sedang", mediumHint: "Pekerjaan sehari-hari", high: "Tinggi", highHint: "Pekerjaan lebih sulit, berpikir lebih lama",
-    xhigh: "Sangat tinggi", xhighHint: "Tugas panjang dan sulit", max: "Maksimal", maxHint: "Berpikir paling dalam: paling lambat, paling banyak token",
+    ...NAMES_ID,
+    effort: "Effort", choose: "Pilih seberapa dalam Claude berpikir", autoHint: "Tingkat biasa Claude untuk model ini", autoNow: (name) => `Tingkat biasa Claude untuk model ini, sekarang: ${name}`,
+    lowHint: "Jawaban cepat untuk hal sederhana", mediumHint: "Pekerjaan sehari-hari", highHint: "Pekerjaan lebih sulit, berpikir lebih lama",
+    xhighHint: "Tugas panjang dan sulit", maxHint: "Berpikir paling dalam: paling lambat, paling banyak token",
     nextStart: "Berlaku saat chat ini dimulai lagi.", failed: (why) => `Effort tidak bisa diubah: ${why}`,
   },
 );
@@ -39,6 +45,18 @@ export function effortChoices(now: string | undefined): { value: EffortLevel | n
     ...LEVELS.map((value) => ({ value, label: t[value], hint: t[`${value}Hint`] })),
   ];
 }
+
+const TYPED = [...LEVELS, "auto"] as const;
+
+/** The level a typed word means: Claude's own word or a name from the menu, in any letter case. `null` = Auto, undefined = none. */
+export function effortFrom(typed: string): EffortLevel | null | undefined {
+  const word = typed.trim().toLowerCase().replace(/\s+/g, " ");
+  const found = word === "default" ? "auto" : TYPED.find((l) => [l, NAMES_EN[l].toLowerCase(), NAMES_ID[l].toLowerCase()].includes(word));
+  return found === "auto" ? null : found;
+}
+
+/** What `/effort` takes, named as in the menu, with Claude's own word where it is another: "Low, …, Extra high (xhigh), Max, Auto". */
+export const effortList = (): string => TYPED.map((l) => (SAY()[l].toLowerCase() === l ? SAY()[l] : `${SAY()[l]} (${l})`)).join(", ");
 
 type Levels = Pick<ManagerRecord, "effort" | "effortNow">;
 /** `shown`: what the pick says until the record does; null = the record itself. */

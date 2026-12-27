@@ -24,8 +24,9 @@ const SAY = words(
 export function SlashMenu({ listId, items, active, onPick, onHover }: Props) {
   const t = SAY();
   useEffect(() => { document.getElementById(slashOptionId(listId, active))?.scrollIntoView?.({ block: "nearest" }); }, [listId, active]);
+  // The height cuts the last row about halfway, at 36 px a row and at 48 px: it shows that there is more.
   return (
-    <ul id={listId} role="listbox" aria-label={t.list}className="absolute right-0 bottom-full left-0 z-20 mb-2 max-h-64 overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-md">
+    <ul id={listId} role="listbox" aria-label={t.list}className="absolute right-0 bottom-full left-0 z-20 mb-2 max-h-[17.125rem] overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-md">
       {items.length === 0 && <li role="presentation" className="px-3 py-2 text-sm text-muted-foreground">{t.none}</li>}
       {items.map((it, i) => {
         const Icon = it.kind === "skill" ? Sparkles : Terminal;

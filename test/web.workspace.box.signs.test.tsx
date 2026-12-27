@@ -145,6 +145,18 @@ describe("E7: a sign always gets an answer", () => {
   });
 });
 
+test("a long / list ends in half a row on computer and phone, a short one is as high as its rows", () => {
+  const html = renderToStaticMarkup(createElement(SlashMenu, { listId: "l", items: [{ kind: "command", name: "clear" }], active: 0, onPick: noop, onHover: noop }));
+  const list = /<ul[^>]*class="([^"]*)"/.exec(html)![1]!.split(" ");
+  expect(list.filter((c) => /^(min-|max-)?h-/.test(c))).toEqual(["max-h-[17.125rem]"]);
+  const EDGE = 1 + 4 + 1; // the border and p-1 above the first row, the border below the cut one
+  for (const row of [36, 48]) {
+    const cut = ((17.125 * 16 - EDGE) / row) % 1;
+    expect(cut).toBeGreaterThan(0.4);
+    expect(cut).toBeLessThan(0.6);
+  }
+});
+
 describe("E8: the + menu names the signs", () => {
   test("one example each; / only in an empty box", () => {
     const html = box("");

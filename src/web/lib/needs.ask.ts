@@ -19,12 +19,12 @@ const SAY = words(
   {
     about: (title: string) => `About this item that waits for me: “${title}”.`,
     noAnswer: "No answer came. Try again.", busy: "Another side question is being answered. Try again in a moment.", limit: "The spending limit is reached, so this question has to wait.",
-    empty: "This chat has no messages to answer from yet.", down: "The app's background part is not running.",
+    empty: "This chat has no messages to answer from yet.", down: "Claude is not running.",
   },
   {
     about: (title) => `Tentang hal yang menunggu saya ini: “${title}”.`,
     noAnswer: "Belum ada jawaban. Coba lagi.", busy: "Pertanyaan sampingan lain sedang dijawab. Coba lagi sebentar.", limit: "Batas belanja sudah tercapai, jadi pertanyaan ini menunggu dulu.",
-    empty: "Chat ini belum punya pesan untuk dijadikan jawaban.", down: "Bagian latar aplikasi sedang tidak berjalan.",
+    empty: "Chat ini belum punya pesan untuk dijadikan jawaban.", down: "Claude tidak berjalan.",
   },
 );
 

@@ -4,7 +4,7 @@ import { claudeHref, type ClaudeTab } from "./claude.params.ts";
 import { editDistance, typoBudget } from "./palette.match.ts";
 import { settingsHref } from "./settings.routes.ts";
 import { TASKS_ROUTE } from "./tasks.route.ts";
-import { effortChoices } from "./workspace.effort.ts";
+import { effortFrom, effortList } from "./workspace.effort.ts";
 import type { ChatMeta } from "./workspace.meta.ts";
 import type { SlashItem } from "./workspace.slash.ts";
 
@@ -157,11 +157,10 @@ function decideOwn(own: Own, typed: string, arg: string, can: Handlers): Decisio
     case "plan": return { to: "run", deed: "plan", value: null, ...(arg && { send: arg }) };
     case "rename": return arg ? { to: "run", deed: "rename", value: arg } : { to: "refuse", say: t.noName };
     case "effort": {
-      const levels = effortChoices(undefined).flatMap((c) => c.value ?? []);
-      if (low === "auto" || low === "default") return { to: "run", deed: "effort", value: null };
       // Claude's own switch, not a level.
       if (/^ultracode(\s|$)/.test(low)) return { to: "claude" };
-      return levels.some((l) => l === low) ? { to: "run", deed: "effort", value: low } : { to: "unknown", ours: true, say: t.levels([...levels, "auto"].join(", ")) };
+      const level = effortFrom(arg);
+      return level !== undefined ? { to: "run", deed: "effort", value: level } : { to: "unknown", ours: true, say: t.levels(effortList()) };
     }
     case "model": {
       const models = MODEL_CHOICES.flatMap((c) => c.value ?? []);

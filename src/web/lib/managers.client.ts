@@ -36,7 +36,7 @@ const BUSY_SAY = words(
 
 /** How the server's sentence starts when the host is stopped (host.client.ts); the socket path and errno follow. */
 export const HOST_DOWN = "claude-manager host is not running";
-const DOWN_SAY = words({ down: "the app's background part is not running." }, { down: "bagian latar aplikasi sedang tidak berjalan." });
+const DOWN_SAY = words({ down: "Claude is not running." }, { down: "Claude tidak berjalan." });
 
 const saidBy = (e: unknown): string => (e instanceof ManagersApiError || e instanceof ApiWriteError ? e.serverMessage : e instanceof Error ? e.message : String(e));
 export const isHostDown = (e: unknown): boolean => saidBy(e).startsWith(HOST_DOWN);

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { ChatOptionsView } from "../src/web/components/workspace.chips.tsx";
 import { readLastEffort, rememberEffort, sendEffort, type EffortPick } from "../src/web/lib/workspace.effort.ts";
 import { startFirstChat, type StartDeps } from "../src/web/lib/workspace.new.start.ts";
@@ -9,10 +10,12 @@ import { startFirstChat, type StartDeps } from "../src/web/lib/workspace.new.sta
 
 type Effort = NonNullable<Parameters<typeof ChatOptionsView>[0]["effort"]>;
 const noop = () => {};
-const draw = (levels: Partial<Effort> = {}, one = false) => renderToStaticMarkup(createElement(ChatOptionsView, {
+afterEach(() => setCurrentLang("en"));
+const draw = (levels: Partial<Effort> = {}, one = false, over: Partial<Parameters<typeof ChatOptionsView>[0]> = {}) =>renderToStaticMarkup(createElement(ChatOptionsView, {
   one, role: null, model: { picked: undefined, name: undefined, busy: false, onPick: noop },
   effort: { picked: undefined, now: undefined, busy: false, onPick: noop, ...levels },
   mode: { shown: "auto", isDefault: false, running: null, usual: null, onPick: noop },
+  ...over,
 }));
 const checked = (html: string): string[] => {
   const menu = html.slice(html.indexOf('aria-label="Effort"'));
@@ -57,10 +60,34 @@ describe("the effort button", () => {
     expect(checked(html)).toEqual([]);
   });
 
-  test("on a phone it is an entry after Model, and the one button's words stay", () => {
+  test("the menu starts with its name as a plain line, no entry", () => {
+    for (const one of [false, true]) {
+      expect(draw({}, one)).toMatch(/<div role="menu" aria-label="Effort"[^>]*><p class="[^"]*text-xs text-muted-foreground">Effort<\/p><button[^>]*role="menuitemradio"/);
+    }
+  });
+
+  /** What the phone's one button writes. */
+  const written = (html: string) => /<button[^>]*aria-label="(Options|Opsi): [^>]*>([\s\S]*?)<svg/.exec(html)![2]!.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
+
+  test("on a phone the closed button writes his pick before the mode, also when Claude reports no level", () => {
+    setCurrentLang("id");
+    const plan = { mode: { shown: "plan", isDefault: false, running: null, usual: null, onPick: noop } };
+    const html = draw({ picked: "high" }, true, plan);
+    expect(written(html)).toBe("|Tinggi ·|Rencana saja|");
+    expect(html).toContain('aria-label="Opsi: Bawaan, Effort: Tinggi, Rencana saja"');
+    // The level gives way first, the mode only when nothing of it is left.
+    expect(html).toContain('<span class="min-w-0 shrink-[999] truncate">Tinggi ·</span><span class="truncate">Rencana saja</span>');
+    for (const now of [undefined, "high"]) {
+      const auto = draw({ now }, true, plan);
+      expect(written(auto)).toBe("|Rencana saja|");
+      expect(auto).toContain('aria-label="Opsi: Bawaan, Effort: Otomatis, Rencana saja"');
+    }
+  });
+
+  test("on a phone it is an entry after Model, and the one button's name holds it", () => {
     const html = draw({ picked: "low" }, true);
     const mode = /aria-label="Mode: ([^"]*)"/.exec(html)![1]!;
-    expect(html).toContain(`aria-label="Options: Default, ${mode}"`);
+    expect(html).toContain(`aria-label="Options: Default, Effort: Low, ${mode}"`);
     expect(html.indexOf(button("Low"))).toBeGreaterThan(html.indexOf('aria-label="Model: Default"'));
     expect(html.indexOf(button("Low"))).toBeLessThan(html.indexOf('aria-label="Mode: '));
   });

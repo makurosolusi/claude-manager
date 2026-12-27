@@ -135,7 +135,7 @@ describe("asking about an item", () => {
       ["Another side question is being answered. Try again in a moment.", "Another side question is being answered.", "Pertanyaan sampingan lain sedang dijawab."],
       ["that chat reached its spending limit and takes no new message", "The spending limit is reached", "Batas belanja sudah tercapai"],
       ["This chat has no messages to answer from yet.", "This chat has no messages", "Chat ini belum punya pesan"],
-      ["claude-manager host is not running (x.sock): ENOENT", "The app's background part is not running.", "Bagian latar aplikasi sedang tidak berjalan."],
+      ["claude-manager host is not running (x.sock): ENOENT", "Claude is not running.", "Claude tidak berjalan."],
       ["Something odd.", "Something odd.", "Something odd."],
     ] as const;
     for (const [why, en, id] of said) {
@@ -152,7 +152,7 @@ describe("asking about an item", () => {
     row.press("Ask");
     row.press("Explain simply");
     await settle();
-    expect(row.text()).toContain("The app's background part is not running.");
+    expect(row.text()).toContain("Claude is not running.");
   });
 
   test("the answer stands in the row with the chat's link; he can ask again", () => {

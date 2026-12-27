@@ -67,10 +67,10 @@ describe("the host is stopped", () => {
   for (const [name, run, en, id] of deeds) {
     test(`${name}: the reason is in plain words, and the raw one goes to the console`, async () => {
       hostGone();
-      expect(why(await run())).toBe(`${en}: the app's background part is not running.`);
+      expect(why(await run())).toBe(`${en}: Claude is not running.`);
       expect(warn.mock.calls.flat().join("\n")).toContain(`${SOCK}): ENOENT`);
       setCurrentLang("id");
-      expect(why(await run())).toBe(`${id}: bagian latar aplikasi sedang tidak berjalan.`);
+      expect(why(await run())).toBe(`${id}: Claude tidak berjalan.`);
     });
 
     test(`${name}: works again once the host is back, and another error keeps its words`, async () => {
@@ -86,7 +86,7 @@ describe("the host is stopped", () => {
   test("a question about an item keeps the whole sentence of its own", () => {
     const e = new ManagersApiError("POST", "/x", 503, `claude-manager host is not running (${SOCK}): ENOENT`, true);
     expect(isHostDown(e)).toBe(true);
-    expect(plainWhy(HOST_DOWN)).toBe("The app's background part is not running.");
+    expect(plainWhy(HOST_DOWN)).toBe("Claude is not running.");
   });
 
   test("/plan says that the mode was not changed, as /effort does for effort", async () => {

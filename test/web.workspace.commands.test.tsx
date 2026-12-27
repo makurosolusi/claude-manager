@@ -29,8 +29,23 @@ describe("decide", () => {
     expect(d("/model claude-opus-4-1")).toEqual({ to: "run", deed: "model", value: "claude-opus-4-1" });
     for (const text of ["/model gpt", "/model opus[1m]", "/effort lots"]) expect([text, d(text)]).toMatchObject([text, { to: "unknown", ours: true }]);
     expect(said(d("/model gpt"))).toContain("haiku, sonnet, opus, default");
-    expect(said(d("/effort lots"))).toContain("low, medium, high, xhigh, max, auto");
     expect(d("/effort ultracode")).toEqual({ to: "claude" });
+  });
+
+  test("/effort takes the names in the menu, of both languages whatever the page's, and refuses with those names", () => {
+    const typed = [
+      ["low", "low"], ["rendah", "low"], ["Sedang", "medium"], ["TINGGI", "high"], ["Sangat Tinggi", "xhigh"], ["extra   high", "xhigh"], ["xhigh", "xhigh"],
+      ["maksimal", "max"], ["Max", "max"], ["otomatis", null], ["Auto", null], ["default", null],
+    ] as const;
+    for (const lang of ["en", "id"] as const) {
+      setCurrentLang(lang);
+      for (const [word, value] of typed) expect([lang, word, d(`/effort ${word}`)]).toEqual([lang, word, { to: "run", deed: "effort", value }]);
+      expect(d("/effort")).toEqual({ to: "open", picker: "effort" });
+    }
+    expect(said(d("/effort hihg"))).toBe("Tingkat effort itu tidak ada. Pilih salah satu: Rendah (low), Sedang (medium), Tinggi (high), Sangat tinggi (xhigh), Maksimal (max), Otomatis (auto).");
+    setCurrentLang("en");
+    expect(said(d("/effort hihg"))).toBe("That is not an effort level. Choose one of: Low, Medium, High, Extra high (xhigh), Max, Auto.");
+    expect(d("/effort high please")?.to).toBe("unknown");
   });
 
   test("paths and sentences are no commands (5)", () => {
@@ -188,7 +203,7 @@ describe("the message box", () => {
     expect([text(), alert()]).toEqual(["/model opus", "/model did not work: gone"]);
   });
 
-  for (const [line, says] of [["/model opus[1m]", "haiku, sonnet, opus, default"], ["/effort banana", "low, medium, high, xhigh, max, auto"], ["/help me fix the login", "/help"]] as const) {
+  for (const [line, says] of [["/model opus[1m]", "haiku, sonnet, opus, default"], ["/effort banana", "Low, Medium, High, Extra high (xhigh), Max, Auto"], ["/help me fix the login", "/help"]] as const) {
     test(`3: ${line} says what fits and is sent only by a second Send`, async () => {
       await draw();
       await enter(line);
@@ -210,7 +225,7 @@ describe("the message box", () => {
     await draw({ blockedReason: "The host is down." });
     await enter("/effort lots");
     await key("Enter");
-    expect(alert()).toContain("low, medium, high");
+    expect(alert()).toContain("Low, Medium, High");
     expect(alert()).not.toContain("Press Send again");
     await draw();
     for (const line of ["/clear the cache", "/vim", "/exit"]) {
