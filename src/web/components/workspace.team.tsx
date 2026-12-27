@@ -2,7 +2,9 @@ import { useRef, useState } from "react";
 import { divisionHref } from "@/components/division.card.tsx";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
-import { ActFace } from "@/components/act.mark.tsx";
+import { ActFace, ActMark } from "@/components/act.mark.tsx";
+import { Bot as BotIcon, CircleStop, Coins, Cpu, Inbox, ListTodo, Timer } from "lucide-react";
+import { Mark } from "@/components/workspace.dock.marks.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
@@ -76,7 +78,10 @@ interface RowActions { onOpenWorker?: (taskId: string) => void; onJump?: (toolUs
 
 const MENU_ITEM = `flex min-h-8 items-center rounded-md px-2 text-xs hover:bg-accent max-sm:min-h-11 ${FOCUS}`;
 
-function BotRow({ bot: b, hidePaths, act }: { bot: Bot; hidePaths?: boolean; act: RowActions }) {
+/** A stopped bot has no activity of its own: its badge draws the stop sign. */
+const STATE_ACT: Record<Exclude<BotState, "stopped">, Act> = { idle: "idle", working: "think", paused: "paused", done: "done", failed: "failed" };
+
+function BotRow({ bot: b,hidePaths, act }: { bot: Bot; hidePaths?: boolean; act: RowActions }) {
   const [menu, setMenu] = useState(false);
   const s = STATE_TONE[b.state];
   const label = b.nickname && b.nickname !== b.name ? `${b.nickname} (${b.name})` : b.name;
@@ -93,12 +98,13 @@ function BotRow({ bot: b, hidePaths, act }: { bot: Bot; hidePaths?: boolean; act
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
             <Truncate className="text-sm font-medium">{label}</Truncate>
-            <ToneBadge tone={s.tone} className={`ml-auto shrink-0 ${ON_BLOCK[s.tone] ?? ""}`}>{s.label}</ToneBadge>
+            <ToneBadge tone={s.tone} className={`ml-auto shrink-0 ${ON_BLOCK[s.tone] ?? ""}`}
+              lead={b.state === "stopped" ? <CircleStop aria-hidden className="size-3 shrink-0" /> : <ActMark act={STATE_ACT[b.state]} size={12} still={b.state !== "working"} className="text-current" />}>{s.label}</ToneBadge>
           </span>
-          {b.job && <Truncate className="text-xs text-muted-foreground">{b.job}</Truncate>}
-          {b.state === "working" && task && <span className="text-xs break-words">{task} · <Elapsed since={b.worker!.startedAt} /></span>}
-          {b.state !== "working" && b.state !== "idle" && task && <span className="flex min-w-0 items-baseline gap-1 text-xs text-muted-foreground"><span className="line-clamp-1 min-w-0">{SAY().last(task)}</span>{w?.endedAt && <span className="shrink-0">· <RelativeTime iso={w.endedAt} /></span>}</span>}
-          <span className="text-xs text-muted-foreground tabular-nums">{fmtModel(b.model)} · {b.spendUsd === undefined ? SAY().noSpend : fmtUsd(b.spendUsd)}</span>
+          {b.job && <span className="flex min-w-0 items-center text-xs text-muted-foreground"><Mark icon={Timer} /><Truncate>{b.job}</Truncate></span>}
+          {b.state === "working" && task && <span className="text-xs break-words"><Mark icon={ListTodo} />{task} · <Elapsed since={b.worker!.startedAt} /></span>}
+          {b.state !== "working" && b.state !== "idle" && task && <span className="flex min-w-0 items-baseline gap-1 text-xs text-muted-foreground"><span className="line-clamp-1 min-w-0"><Mark icon={ListTodo} />{SAY().last(task)}</span>{w?.endedAt && <span className="shrink-0">· <RelativeTime iso={w.endedAt} /></span>}</span>}
+          <span className="text-xs text-muted-foreground tabular-nums"><Mark icon={Cpu} />{fmtModel(b.model)} · <Mark icon={Coins} />{b.spendUsd === undefined ? SAY().noSpend : fmtUsd(b.spendUsd)}</span>
         </div>
       </button>
       {menu && (
@@ -154,12 +160,12 @@ export function TeamView({ team, bots, managerId, workers, readFailed, readOnly,
           <p className="text-xs text-muted-foreground">{t.bots(bots.length)} · {workers === null ? notChecked(readFailed) : t.busy(busy)}</p>
         </div>
       </header>
-      {bots.length === 0 ? <p className="p-3 text-sm text-muted-foreground">{t.noBots}</p>
+      {bots.length === 0 ? <p className="p-3 text-sm text-muted-foreground"><Mark icon={Inbox} className="size-3.5" />{t.noBots}</p>
         : <ul aria-label={t.list} className="flex flex-col gap-1">{paged.visible.map((b) => <BotRow key={b.name} bot={b} hidePaths={hidePaths} act={{ onOpenWorker, onJump, workers }} />)}</ul>}
       <Pager {...paged.pager} label={t.list} className="px-3 py-1" />
       {workers && workers.length > 0 && (
         <details>
-          <summary className={`flex min-h-10 cursor-pointer items-center px-3 text-sm font-medium max-sm:min-h-11 ${FOCUS}`}>{t.helpers(workers.length)}</summary>
+          <summary className={`flex min-h-10 cursor-pointer items-center px-3 text-sm font-medium max-sm:min-h-11 ${FOCUS}`}><Mark icon={BotIcon} className="size-3.5" />{t.helpers(workers.length)}</summary>
           <LiveWorkers managerId={managerId} workers={workers} readOnly={readOnly} onWorkers={onWorkers} pageSize={pageSize && HELPERS_PAGE} />
         </details>
       )}

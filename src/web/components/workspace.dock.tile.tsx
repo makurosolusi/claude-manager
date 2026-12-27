@@ -2,6 +2,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { ICONS } from "@/components/workspace.dock.icons.ts";
+import { factMarks } from "@/components/workspace.dock.marks.tsx";
 import { CountMark, dockCardDomId, DROP_RING, HEADER_ROOM, ReorderHandle, TILE_TITLE, TitleRow, WIDGET_BAND, WIDGET_BODY, WIDGET_CARD, WIDGET_HEAD, WIDGET_SLOT, WidgetHead, type CardCount, type CardReorder } from "@/components/workspace.dock.cards.tsx";
 import { CardControls, NARROW_ON_HOVER, QuietControls } from "@/components/workspace.dock.menu.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
@@ -63,7 +64,7 @@ export function DockTile({ id, title, head, fact, count, warn, open, wide, onTog
                 <TitleRow title={title} wraps>{head}</TitleRow>
               </span>
               <span className="flex min-w-0 items-center gap-1">
-                {fact === undefined ? <SkeletonBar className="h-3.5 w-2/3" /> : <span title={fact} className={cn("line-clamp-2 min-w-0 flex-1 text-sm break-words", warn && TONE_CLASSES.warning.text)}>{fact}</span>}
+                {fact === undefined ? <SkeletonBar className="h-3.5 w-2/3" /> : <span title={fact} className={cn("line-clamp-2 min-w-0 flex-1 text-sm break-words", warn && TONE_CLASSES.warning.text)}>{factMarks(fact)}</span>}
                 <ChevronRight aria-hidden className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
               </span>
             </>

@@ -1,4 +1,5 @@
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, Brain, TriangleAlert } from "lucide-react";
+import { ActBefore, Mark } from "@/components/workspace.dock.marks.tsx";
 import type { LearningStats } from "../../learn/learn.types.ts";
 import { VerdictLine, type VerdictLevel } from "@/components/verdict.line.tsx";
 import { Fold } from "@/components/ui/fold.tsx";
@@ -108,7 +109,7 @@ export function LearningView({ stats, onPage = false }: { stats: LearningStats; 
         <ul aria-label={SAY().list}className="flex min-w-0 flex-col gap-1">
           {learningLines(stats).map((l) => (
             <li key={l.label} className="flex min-w-0 flex-col gap-0.5 px-2 py-1.5 text-xs">
-              <span className="flex min-w-0 items-center gap-1 font-medium break-words">{l.label}<TrendMark trend={l.trend} rose={l.rose} /></span>
+              <span className="flex min-w-0 items-center gap-1 font-medium break-words"><Mark icon={Brain} className="mr-0" />{l.label}<TrendMark trend={l.trend} rose={l.rose} /></span>
               <span className="min-w-0 text-[11px] break-words text-muted-foreground">{l.value}</span>
             </li>
           ))}
@@ -120,8 +121,8 @@ export function LearningView({ stats, onPage = false }: { stats: LearningStats; 
 }
 
 function LearningBody({ data, onPage }: { data: ReturnType<typeof useLearning>; onPage?: boolean }) {
-  if (data.error && !data.data) return <p role="alert" className="text-xs break-words text-tone-danger-fg">{COULDNT()(SAY().load, data.error.message)}</p>;
-  if (!data.data) return <p role="status" className="px-1 text-xs text-muted-foreground">{SAY().loading}</p>;
+  if (data.error && !data.data) return <p role="alert" className="text-xs break-words text-tone-danger-fg"><Mark icon={TriangleAlert} />{COULDNT()(SAY().load, data.error.message)}</p>;
+  if (!data.data) return <p role="status" className="px-1 text-xs text-muted-foreground"><ActBefore act="look" />{SAY().loading}</p>;
   return <LearningView stats={data.data} onPage={onPage} />;
 }
 

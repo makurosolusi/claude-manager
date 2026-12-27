@@ -7,7 +7,7 @@ import { Pager, usePager } from "@/components/pager.tsx";
 import { ShownList } from "@/components/results.list.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { Tabs } from "@/components/ui/tabs.tsx";
-import { cardCount, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, NothingNow, StaleNote,type CardView } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { useImagesVersion } from "@/lib/attachments.deleted.ts";
 import type { LocateTarget } from "@/lib/chat.locate.ts";
@@ -120,7 +120,7 @@ export function ResultsView({ files, shown, fromYou, tool, prefs, inDrawer, init
     <div className="flex min-w-0 flex-col gap-2">
       {choice && <Tabs items={tabs} value={tab} onChange={setTab} label={t.views} idBase={id} variant="segment" dense />}
       <div {...(choice ? { id: `${id}-panel-${tab}`, role: "tabpanel", "aria-labelledby": `${id}-tab-${tab}` } : {})} className="flex min-w-0 flex-col gap-2">
-        {tab === "results" && (shown.length ? <ShownList results={shown} root={files.root} onOpenFile={files.onOpenFile} /> : <p className="text-xs text-muted-foreground">{t.noneShown}</p>)}
+        {tab === "results" && (shown.length ? <ShownList results={shown} root={files.root} onOpenFile={files.onOpenFile} /> : <NothingNow>{t.noneShown}</NothingNow>)}
         {tab === "you" && pictures("user")}
         {tab === "other" && <>{unshown.length > 0 && <MadeFiles files={unshown} onOpen={files.onOpenFile} />}{tool && pictures("tool")}</>}
       </div>
@@ -163,6 +163,6 @@ export function useImagesCard(on: boolean, files: ImagesData | undefined, prefs:
     meta: imagesMeta(shown, other),
     body: files && some
       ? <>{!fromYou && !tool && note}<ResultsView files={files} shown={shown} fromYou={fromYou} tool={tool} prefs={prefs} inDrawer={inDrawer} /></>
-      : <>{note}<p className="text-xs text-muted-foreground">{t.hint}</p></>,
+      : <>{note}<NothingNow>{t.hint}</NothingNow></>,
   };
 }

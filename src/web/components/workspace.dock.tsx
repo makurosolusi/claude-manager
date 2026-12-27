@@ -2,6 +2,8 @@ import { useCallback, useContext, useEffect, useRef, useState, type RefObject } 
 import { RailVerdict } from "@/components/central.today.tsx";
 import { UndoToast } from "@/components/workspace.toast.tsx";
 import { countText, DockCard, dockCardDomId } from "@/components/workspace.dock.cards.tsx";
+import { EyeOff } from "lucide-react";
+import { Mark } from "@/components/workspace.dock.marks.tsx";
 import { useCards, type DockData } from "@/components/workspace.dock.data.tsx";
 import { DockTile } from "@/components/workspace.dock.tile.tsx";
 import { NeedsListedTile } from "@/components/workspace.dock.needs.tile.tsx";
@@ -194,7 +196,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
       </div>
       {visible.map((id) => cards[id].toast && <div key={id}>{cards[id].toast}</div>)}
       {hid && <UndoToast toast={hid} onUndo={() => { show(hid.id, true, hid.kept); setHid(null); }} onClose={closeHid} />}
-      {visible.length === 0 && <p className="text-xs text-muted-foreground">{t.allHidden}</p>}
+      {visible.length === 0 && <p className="text-xs text-muted-foreground"><Mark icon={EyeOff} />{t.allHidden}</p>}
       {!docked && header}
       {expanded && (
         <ExpandedOverlay id={expanded} title={titles[expanded]} onClose={closeExpanded} actions={expanded === "files" ? <ViewToggle view={prefs.view} onChange={prefs.setView} /> : bigSearched ? bigSearch.button : undefined}>

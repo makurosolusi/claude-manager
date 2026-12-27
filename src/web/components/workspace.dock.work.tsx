@@ -12,7 +12,9 @@ import { SmartHead, SmartHeading } from "@/components/smart.sections.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { topicOfStep } from "@/components/topic.tag.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
-import { cardCount } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, NothingNow } from "@/components/workspace.dock.cards.tsx";
+import { TriangleAlert } from "lucide-react";
+import { ActBefore, Mark } from "@/components/workspace.dock.marks.tsx";
 import { LOOK, TaskRow } from "@/components/workspace.dock.work.row.tsx";
 import { type DoneRow, useDoneTasks } from "@/components/workspace.dock.work.tabs.ts";
 import { ACTION_TOAST_MS } from "@/components/workspace.toast.tsx";
@@ -146,7 +148,7 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP, sear
 
   const t = TASK_WORDS();
   const r = REQUEST_WORDS();
-  if (!w) return <p className="text-xs text-muted-foreground">{t.none}</p>;
+  if (!w) return <NothingNow>{t.none}</NothingNow>;
 
   const write = !readOnly && !noWrite;
   const move = (step: Step, from: TaskStatus, to: TaskStatus, said: string, then?: () => void) => {
@@ -167,8 +169,8 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP, sear
       )}
       {search?.field}
       {/* The count waits for both reads; when one could not be read, the error below says so. */}
-      {find.length > 0 && (found.rows && open.rows ? <MatchLine q={q} n={matches} onClear={search?.clear} /> : !error && <p role="status" className="text-xs text-muted-foreground">{r.loading}</p>)}
-      {items.length === 0 ? !find.length && <p className="text-xs text-muted-foreground">{w.yours ? t.yoursOnly : t.queued}</p> : (
+      {find.length > 0 && (found.rows && open.rows ? <MatchLine q={q} n={matches} onClear={search?.clear} /> : !error && <p role="status" className="text-xs text-muted-foreground"><ActBefore act="look" />{r.loading}</p>)}
+      {items.length === 0 ? !find.length && <NothingNow mark={w.yours ? undefined : <Mark icon={LOOK.next[1]} />}>{w.yours ? t.yoursOnly : t.queued}</NothingNow> : (
         <>
           {/* With one state the bar and its chip only repeat the heading under them. */}
           {(active || new Set(items.map(taskSection)).size > 1) && (
@@ -194,7 +196,7 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP, sear
           </div>
         </>
       )}
-      {error && <p role="alert" className="text-xs text-tone-danger-fg">{t.failed(error)}</p>}
+      {error && <p role="alert" className="text-xs text-tone-danger-fg"><Mark icon={TriangleAlert} />{t.failed(error)}</p>}
       <a href={tasksLink({ ...(active ? { status: WORK_STATUSES[active] } : {}), ...(find.length ? { q } : {}) })} className={cn("self-start rounded-sm text-xs text-primary hover:underline", TAP, TAP_SPACE, FOCUS)}>{t.all}</a>
     </>
   );

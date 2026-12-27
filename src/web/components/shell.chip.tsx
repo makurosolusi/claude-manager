@@ -1,4 +1,5 @@
-import { SquareTerminal } from "lucide-react";
+import { SquareTerminal, Timer } from "lucide-react";
+import { Mark } from "@/components/workspace.dock.marks.tsx";
 import { Elapsed } from "@/components/workspace.team.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -34,8 +35,8 @@ const cut = (text: string) => (text.length > LABEL_MAX ? `${text.slice(0, LABEL_
 /** The progress text ("7/40 · ~18m left", "4m / ~20m"), else the plain clock; a component of its own because ShellChip itself is called as a plain function (no hooks in it). */
 const Meta = ({ info, since, className }: { info?: ShellInfo; since: number | null; className: string }) => {
   const text = chipText(info, useNow());
-  if (text) return <span className={cn(className, "tabular-nums")}>{text}</span>;
-  return since === null ? null : <span className={cn(className, "text-muted-foreground")}><Elapsed since={new Date(since).toISOString()} /></span>;
+  if (text) return <span className={cn(className, "tabular-nums")}><Mark icon={Timer} />{text}</span>;
+  return since === null ? null : <span className={cn(className, "text-muted-foreground")}><Mark icon={Timer} /><Elapsed since={new Date(since).toISOString()} /></span>;
 };
 
 /** The one line a shell is named by: its command summary ("git push"), falling back to the label of a shell the host has not described. */
