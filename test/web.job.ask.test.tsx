@@ -72,6 +72,14 @@ describe("sentence box and card", () => {
     expect(view(card(), true)).toContain("disabled=\"\"");
   });
 
+  test("the arrow sits inside a one-line box with the same room above and below, on a phone too", () => {
+    const html = renderToStaticMarkup(<AskBox text="x" reading={false} onText={() => {}} onRead={() => {}} />);
+    const classes = (tag: string) => html.match(new RegExp(`<${tag}[^>]* class="([^"]*)"`))![1]!.split(" ");
+    expect(classes("textarea")).toEqual(expect.arrayContaining(["block", "min-h-13", "sm:min-h-11", "py-[13px]", "sm:py-[9px]", "leading-6", "pr-14"]));
+    expect(classes("textarea")).not.toContain("min-h-11");
+    expect(classes("button")).toEqual(expect.arrayContaining(["absolute", "right-1.5", "bottom-1", "size-9", "max-sm:size-11"]));
+  });
+
   test("empty box offers examples; too long says so and keeps the text", () => {
     const box = (text: string) => renderToStaticMarkup(<AskBox text={text} reading={false} onText={() => {}} onRead={() => {}} />);
     expect(box("")).toContain("Remind me every Friday");

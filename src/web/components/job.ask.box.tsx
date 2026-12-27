@@ -4,6 +4,7 @@ import { ActMark } from "@/components/act.mark.tsx";
 import { INPUT } from "@/components/job.field.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { touchScreen } from "@/lib/first.field.ts";
+import { cn } from "@/lib/cn.ts";
 import { canRead } from "@/lib/job.ask.ts";
 import { EMPTY_FORM, validateForm } from "@/lib/job.form.model.ts";
 import { words } from "../../lang/lang.ts";
@@ -27,7 +28,11 @@ export function AskBox({ id = "job-sentence", text, reading, onText, onRead }: {
   // A frame later: the sheet, opening, focuses its first button. Not on a touch screen.
   useEffect(() => {
     if (touchScreen()) return;
-    const f = requestAnimationFrame(() => document.getElementById(id)?.focus());
+    const f = requestAnimationFrame(() => {
+      const el = document.getElementById(id) as HTMLTextAreaElement | null;
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length); // a sentence already there is typed on from its end
+    });
     return () => cancelAnimationFrame(f);
   }, [id]);
   const onKey = (e: KeyboardEvent) => {
@@ -41,8 +46,9 @@ export function AskBox({ id = "job-sentence", text, reading, onText, onRead }: {
       <div className="relative">
         <textarea id={id} rows={2} value={text} placeholder={t.placeholder} onChange={(e) => onText(e.target.value)} onKeyDown={onKey}
           aria-invalid={!!long || undefined} aria-describedby={long ? `${id}-error` : undefined}
-          className={`${INPUT} field-sizing-content max-h-60 resize-none pr-14 leading-relaxed`} />
-        <Button type="button" size="icon" className="absolute right-1.5 bottom-2.5 max-sm:size-11" aria-label={t.read} title={t.read}
+          // One line is 52 px on a phone and 44 px above it: the button and 4 px on each side.
+          className={cn(INPUT, "block field-sizing-content max-h-60 min-h-13 resize-none py-[13px] pr-14 leading-6 sm:min-h-11 sm:py-[9px]")} />
+        <Button type="button" size="icon" className="absolute right-1.5 bottom-1 max-sm:size-11" aria-label={t.read} title={t.read}
           disabled={!canRead(text)} busy={reading && "read"} onClick={() => onRead(text)}>
           {!reading && <ArrowUp aria-hidden />}
         </Button>

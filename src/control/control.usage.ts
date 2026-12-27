@@ -18,10 +18,10 @@ export const commandOf = (op: Op): string =>
 /** One synopsis: positionals, then every flag, then what every command takes. */
 export function synopsis(op: Op): string {
   const words = pathParams(op).map((p) => `<${p}>`);
-  for (const f of op.fields ?? []) {
-    const flag = `--${f.name} <${hintOf(f)}>`;
-    words.push(f.required ? flag : `[${flag}]`);
-  }
+  const flag = (f: Field) => `--${f.name} <${hintOf(f)}>`;
+  const either = (op.fields ?? []).filter((f) => f.either);
+  if (either.length) words.push(either.map(flag).join("|"));
+  for (const f of (op.fields ?? []).filter((f) => !f.either)) words.push(f.required ? flag(f) : `[${flag(f)}]`);
   if (!isRead(op)) words.push(op.destructive ? "--yes" : "", "[--dry-run]");
   words.push("[--json]");
   return [commandOf(op), ...words.filter(Boolean)].join(" ");

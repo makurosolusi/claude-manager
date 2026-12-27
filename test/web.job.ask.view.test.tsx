@@ -116,6 +116,21 @@ test("1: an empty start or a brief opens the box, and nothing is read by itself"
   expect(calls).toEqual([]);
 });
 
+test("a box that opens with a sentence has the caret after it", async () => {
+  const at: number[][] = [];
+  let focused = 0;
+  const field = { value: "news every morning", focus: () => void focused++, setSelectionRange: (a: number, b: number) => void at.push([a, b]) };
+  const find = spyOn(document, "getElementById").mockImplementation((id) => (id === "job-sentence" ? (field as unknown as HTMLElement) : null));
+  try {
+    await draw({ brief: field.value });
+    await Bun.sleep(30); // the focus waits one frame
+  } finally {
+    find.mockRestore();
+  }
+  expect(focused).toBe(1);
+  expect(at).toEqual([[18, 18]]);
+});
+
 test("2: editing an older type, an agent, a loop or a Telegram message open today's form", async () => {
   const job = { id: "j1", type: "schedule",agent: "", project: "", brief: "x", caps: { maxRuns: 1, maxRuntimeMin: 1, usdPerDay: 1, failPause: 1 }, expiresAt: "2027-01-01T00:00:00Z" } as unknown as JobView;
   for (const [initial, editing] of [[{ agent: "coder" }], [{ type: "loop" }], [{ type: "telegram" }], [undefined, job]] as const) {
@@ -186,14 +201,21 @@ test("7: a failed reading keeps the sentence and offers to try again or set the 
   to("/check")[0]!.answer({ checks: [{ need: "claude", ok: false }] });
   await settle();
   expect(text()).toContain("Claude is not signed in.");
-  // The sign-in window has a "Try again" of its own: press the one beside the reason, the last on the page.
-  propsOf(all("BUTTON").filter((b) => b.textContent === "Try again").at(-1)!).onClick!();
+  const variant = (b: Node) => (propsOf(b) as unknown as Record<string, string>)["data-variant"];
+  // The sign-in window has a "Try again" of its own: the one beside the reason is the last on the page.
+  const retry = () => all("BUTTON").filter((b) => b.textContent === "Try again").at(-1)!;
+  const labels = all("BUTTON").map((b) => b.textContent);
+  expect(labels.indexOf("Sign in")).toBeLessThan(labels.lastIndexOf("Try again"));
+  expect(variant(button("Sign in")!)).toBe("default");
+  expect(variant(retry())).toBe("outline");
+  propsOf(retry()).onClick!();
   await settle();
   to("/read")[2]!.answer({ error: "boom" }, 502);
   await settle();
   to("/check")[1]!.answer({ checks: [{ need: "claude", ok: true }] });
   await settle();
   expect(text()).toContain("Claude could not read this sentence.");
+  expect(variant(retry())).toBe("default");
   expect(textarea().value).toBe("news every morning");
   expect(button("Set the details")).toBeDefined();
   warn.mockRestore();
