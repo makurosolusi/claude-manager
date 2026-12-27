@@ -136,7 +136,7 @@ describe("where one computer ends and the next begins (T-1908)", () => {
     const [first, second, ...rest] = groups(html);
     expect(rest).toEqual([]);
     expect(html).toContain('<div class="flex min-w-0 flex-col gap-2"><div role="group"');
-    for (const g of [first!, second!]) expect(g).toMatch(/^ aria-label="[^"]+" class="[^"]*overflow-hidden rounded-lg border"><p class="[^"]*min-h-7[^"]*border-b bg-muted px-2[^"]*"><svg [^>]*lucide-laptop[^>]*aria-hidden="true"/);
+    for (const g of [first!, second!]) expect(g).toMatch(/^ aria-label="[^"]+" class="[^"]*overflow-hidden rounded-lg border"><p class="[^"]*min-h-7[^"]*border-b bg-muted [^"]*"><span [^>]*><svg [^>]*lucide-laptop[^>]*aria-hidden="true"/);
     expect(text(first!)).toMatch(/This computer.*Koala/);
     expect(first).not.toContain("Otter");
     expect(text(second!)).toMatch(/Office.*Otter/);
@@ -153,7 +153,11 @@ describe("where one computer ends and the next begins (T-1908)", () => {
   });
   test("the head of an offline computer says so at its right end", () => {
     const html = list(overview([contact("Laptop", [mgr("Laptop", "panda")], { online: false })]));
-    expect(html).toMatch(/>Laptop<\/span><span class="ml-auto flex-none [^"]*">Offline · Seen 3h ago<\/span><\/p>/);
+    expect(html).toMatch(/>Laptop<\/span><\/span><span class="flex-none [^"]*">Offline · Seen 3h ago<\/span><\/p>/);
+  });
+  test("the head wraps: icon and name are one piece, a note that doesn't fit goes under the name", () => {
+    const html = list(overview([contact("Laptop", [mgr("Laptop", "panda")], { online: false })]));
+    expect(html).toMatch(/<p class="[^"]*min-h-7 [^"]*flex-wrap [^"]*justify-between [^"]*py-1 pr-2 pl-7 [^"]*"><span class="-ml-5 inline-flex max-w-\[calc\(100%\+1\.25rem\)\] min-w-0 [^"]*"><svg /);
   });
   test("project name and rows start where the head's text does, on rows tall enough for a finger", () => {
     const html = list(overview([contact("Office", [mgr("Office", "otter")])]));

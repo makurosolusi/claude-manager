@@ -94,11 +94,12 @@ export function TalkRows({ talks, panel = false, label = SAY().list, place }: { 
   const muted = (text: string) => text.split(mark).flatMap((part, i) => (i ? [<span key={i} className="font-normal text-muted-foreground">{mark}</span>, part] : [part]));
   const { visible, pager } = usePager(talks, panel ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET);
   if (!talks.length) return null;
-  const row = cn("flex min-h-9 w-full min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS);
+  const row = "focus-ring-inset flex min-h-9 w-full min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11";
   return (
     <>
-      {/* The hover ground reaches outwards, so the row's text starts where the heading does. */}
-      <ul aria-label={label} className="-mx-2 flex flex-col gap-1">
+      {/* A box like a computer's, without a head; the pager stays below it. */}
+      <div className="min-w-0 rounded-lg border py-1">
+      <ul aria-label={label} className="flex flex-col gap-1">
         {visible.map((c) => {
           const device = personOf(c.id);
           const between = splitTalks([c]).between.length ? betweenRow(c, place) : null;
@@ -124,6 +125,7 @@ export function TalkRows({ talks, panel = false, label = SAY().list, place }: { 
           );
         })}
       </ul>
+      </div>
       <Pager {...pager} label={label} />
     </>
   );
@@ -152,7 +154,7 @@ function usePeople(on: boolean) {
 }
 
 /** A link under a part's rows, its text lined up with theirs. */
-const OLDER = "focus-ring -mx-2 inline-flex min-h-8 items-center self-start rounded-md px-2 text-meta font-medium text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-touch";
+const OLDER = "focus-ring inline-flex min-h-8 items-center self-start rounded-md px-2 text-meta font-medium text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-touch";
 
 /**
  * The talks with people, then those between managers: on the card only the last day's, the rest behind one link; `panel` lists all.
@@ -190,10 +192,9 @@ export function TalkParts({ talks, now, panel = false, asking, others, empty, pl
 }
 
 /**
- * Directly in a part, contact rows and their buttons reach outwards like the talk rows; the pager has no ground of its own and stays.
- * In a box the rows line up with its head, and the pager and links get the same 8 px.
+ * Contact rows are 8 px in, as the boxed rows around them. In a box the pager and links get the same 8 px.
  */
-const CONTACTS = "flex min-w-0 flex-col gap-1.5 [section>&>:not([role=group])]:-mx-2 [[role=group]_&>div]:px-2";
+const CONTACTS = "flex min-w-0 flex-col gap-1.5 [[role=group]_&>div]:px-2";
 
 /** The managers, the talks with people (who asks to join first), then those between managers. `panel`: longer pages and everybody. */
 function PeopleBody({ s, panel = false }: { s: ReturnType<typeof usePeople>; panel?: boolean }) {

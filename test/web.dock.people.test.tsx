@@ -65,7 +65,7 @@ describe("People", () => {
     const rowsOfContacts = (list: PeerContact[]) => list.length > 0 && createElement(ContactRows, { contacts: list, now: NOW, busy: false, onAct: () => {} });
     const parts = (talks: Conversation[], others: PeerContact[], asking: PeerContact[] = []) =>
       renderToStaticMarkup(createElement(TalkParts, { talks, now: NOW, others: rowsOfContacts(others), asking: rowsOfContacts(asking) }));
-    const box = /<div role="group" aria-label="Contacts" class="[^"]*rounded-lg border[^"]*"><p class="[^"]*border-b bg-muted [^"]*"><svg [^>]*lucide-users[^>]*aria-hidden="true"[^>]*>(?:(?!<\/svg>).)*<\/svg><span title="Contacts"[^>]*>Contacts<\/span><\/p>/;
+    const box = /<div role="group" aria-label="Contacts" class="[^"]*rounded-lg border[^"]*"><p class="[^"]*border-b bg-muted [^"]*"><span [^>]*><svg [^>]*lucide-users[^>]*aria-hidden="true"[^>]*>(?:(?!<\/svg>).)*<\/svg><span title="Contacts"[^>]*>Contacts<\/span><\/span><\/p>/;
     const chat = talk("Stock talk", { group: "friend", people: [] });
     const online = contact("Budi", { online: true });
     test("contacts stand in their own box inside the talks with people, with or without chats; no contacts, no box", () => {

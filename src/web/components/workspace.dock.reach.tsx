@@ -48,14 +48,19 @@ interface Props {
 
 const keyOf = (r: Reach) => r.choice.handle;
 
-/** One group of a part in its own box: a computer, or the contacts. `note` stands at the right end of its head. */
+/**
+ * One group of a part in its own box: a computer, or the contacts. `note` stands at the right end of its head, or under the name
+ * when both don't fit: the head hangs by the icon's width (pl-7), which icon and name take back (-ml-5).
+ */
 export function Group({ name, icon: Icon, note, label, className, children }: { name: string; icon: LucideIcon; note?: string; label: string; className?: string; children: ReactNode }) {
   return (
     <div role="group" aria-label={label} className={cn("flex min-w-0 flex-col overflow-hidden rounded-lg border", className)}>
-      <p className="flex min-h-7 min-w-0 items-center gap-1.5 border-b bg-muted px-2 text-xs font-medium">
-        <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        <span title={name} className="min-w-0 truncate">{name}</span>
-        {note && <span className="ml-auto flex-none font-normal text-muted-foreground">{note}</span>}
+      <p className="flex min-h-7 min-w-0 flex-wrap items-center justify-between gap-x-1.5 border-b bg-muted py-1 pr-2 pl-7 text-xs font-medium">
+        <span className="-ml-5 inline-flex max-w-[calc(100%+1.25rem)] min-w-0 items-center gap-1.5">
+          <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          <span title={name} className="min-w-0 truncate">{name}</span>
+        </span>
+        {note && <span className="flex-none font-normal text-muted-foreground">{note}</span>}
       </p>
       <div className="flex min-w-0 flex-col py-1">{children}</div>
     </div>
