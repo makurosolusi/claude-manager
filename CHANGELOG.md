@@ -62,8 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The coloured dot before a request is now a coloured picture of what it is about, and dots for groups, tags, online contacts, connected projects and request history are pictures too.
 - Chats listed under a project in the left list now have a ⋮ menu: rename, pin, mark unread, move, archive, delete and more.
 - The Overview beside the chat shows "My requests" and "Tasks" as two separate cards, each with its own search, menu, place and Hide.
+- A site that wants to send notifications, know the location or read the clipboard in an agent's browser is told no by itself, so you no longer get a message about it. Camera and microphone still ask you.
 
 ### Fixed
+- A schedule no longer asks for a project: it starts as "No project", and a project you never named is not picked for you. [Open Schedule](#/jobs)
 - Opening a web page in the built-in browser is done as soon as the page can be used, even while its ads are still loading.
 - Every card in the Overview has its grip: drag any card and it stays where you drop it.
 - **On a phone the writing box stays in sight.** In a chat with much above it, the box and the bottom bar are no longer pushed off the screen, and "Discuss again" keeps one name after you send.

@@ -1,1 +1,0 @@
-A site that wants to send notifications, know the location or read the clipboard in an agent's browser is told no by itself, so you no longer get a message about it. Camera and microphone still ask you.
