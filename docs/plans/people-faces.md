@@ -14,14 +14,17 @@ Approved by the owner on 2026-12-27: every agent is a small coloured person whos
 | State | 40 px and up | 24 to 39 px | under 24 px |
 |---|---|---|---|
 | idle, no act | tool and emblem, still | job sign, still | head only |
-| working, only "thinking" or "using a tool" known | tool and emblem move | job sign moves, blue ring turns | activity badge |
-| working, the activity is known (reading, writing, running, searching…) | tool and emblem move; the activity's picture on a disc in the lower right corner, blue ring | the activity's picture on the disc instead of the job sign, blue ring | activity badge |
+| working, only "thinking" or "using a tool" known | tool moves; that picture on a disc instead of the emblem, blue ring | job sign moves, blue ring turns | activity badge |
+| working, the activity is known (reading, writing, running, searching…) | tool moves; the activity's picture on a disc instead of the emblem (top right), blue ring: the tool in the hands is never covered | the activity's picture on the disc instead of the job sign, blue ring | activity badge |
 | waiting for the owner | amber disc "?" instead of the emblem, head tilts | amber "?" instead of the sign | activity badge |
 | done | green check instead, smile, one hop | green check | activity badge |
 | failed | red "!" instead, unhappy mouth | red "!" | activity badge |
 | waiting for helpers, paused, asleep | the existing picture on a disc instead of the emblem; paused and asleep stay dimmed | same, instead of the sign | activity badge |
 
 There is one mark on a face at a time in a corner, never two on top of each other.
+From 40 px every mark stands in the same corner, the top right one, so the eye always looks there.
+
+Faces in a row (a team's stack) stand side by side with a small gap: overlapping cut them into pieces nobody could recognise.
 
 ## How it reaches the faces
 
