@@ -1,5 +1,5 @@
 import { BotFace, parseBotRef } from "@/bots/index.ts";
-import { avatarKind, avatarLabel, avatarLetter, botFill } from "@/lib/agent.avatar.ts";
+import { avatarKind, avatarLabel, avatarLetter, avatarSeed, avatarTrade } from "@/lib/agent.avatar.ts";
 import { cn } from "@/lib/cn.ts";
 
 interface Props {
@@ -15,14 +15,16 @@ interface Props {
   icon?: string | null;
 }
 
-/** An agent's face: the chosen one, else the preset role's person, else the person without a trade, with the agent's first letter and hashed colour. */
+/** An agent's face: the chosen one, else the preset role's person, else the person of the trade in its name on another background,
+ *  else a person picked from the name, with its first letter. */
 export function AgentAvatar({ role, size = 32, className, decorative = false, manager, icon }: Props) {
   const kind = avatarKind(role, { manager });
   const chosen = parseBotRef(icon);
   return (
     <BotFace
-      id={chosen?.id ?? kind}
-      color={chosen?.color ?? botFill(role, kind)}
+      id={chosen?.id ?? avatarTrade(role, kind) ?? kind}
+      color={chosen?.color}
+      seed={chosen ? undefined : avatarSeed(role, kind)}
       size={size}
       letter={chosen ? "" : avatarLetter(role, kind)}
       title={avatarLabel(role, kind)}

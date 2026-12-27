@@ -7,6 +7,8 @@ import { ActFace } from "../src/web/components/act.mark.tsx";
 import { AgentAvatar } from "../src/web/components/agent.avatar.tsx";
 import { STACK_FACE, STACK_GAP } from "../src/web/components/face.stack.tsx";
 import { Faces } from "../src/web/components/project.card.tsx";
+import { SessionTitle } from "../src/web/components/session.row.tsx";
+import type { SessionListRow } from "../src/server/dashboard.types.ts";
 import type { Act } from "../src/web/lib/act.ts";
 
 const PEOPLE = [...BOT_IDS, "default"];
@@ -247,13 +249,27 @@ describe("a person inside ActFace", () => {
 });
 
 describe("whose face", () => {
-  test("an agent he made: the person with the badge letter, the tile in the agent's hue", () => {
+  test("an agent he made: the person with the badge letter, on a background of its own", () => {
     for (const size of [20, 32, 56]) {
       const out = avatar("ui-ux", size);
       expect(out).toContain('data-bot="default"');
       expect(out).toContain(">U</text>");
-      expect(out).toMatch(/fill="color-mix\(in srgb, var\(--ext-\d+\) 38%, #fff\)"/);
+      expect(out).toMatch(/<rect [^>]*?fill="#[0-9a-f]{6}"/);
     }
+  });
+
+  test("a chosen face wins over a trade in the name", () => {
+    const out = avatar("data-researcher", 56, "bot:chef:red");
+    expect(out).toContain('data-bot="chef"');
+    expect(out).toContain("var(--bot-red)");
+  });
+
+  test("a session row on a phone: the project gives way with an ellipsis, the faces and the age keep their room", () => {
+    const row = { id: "s1", title: "t", title_source: "set", project_cwd: "/a/very-long-project-name-that-goes-on", last_ts: null, main_agent: null, workers: [], agents: 3 };
+    const out = renderToStaticMarkup(<SessionTitle r={row as unknown as SessionListRow} now={0} />);
+    const line = out.slice(out.indexOf("sm:hidden\">", out.indexOf("text-fg-subtle")));
+    expect(line).toMatch(/^sm:hidden"><span title="[^"]+" class="inline-block max-w-\[18ch\] truncate [^"]*min-w-0 shrink"/);
+    expect(line).toContain('<span class="shrink-0"><span class="group/tip');
   });
 
   test("a letter that is markup is shown as text", () => {

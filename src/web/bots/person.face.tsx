@@ -1,7 +1,8 @@
 import { createContext, useContext, useMemo } from "react";
 import { BOT_DESIGN, BOT_LABEL, type BotId } from "./bots.catalog.ts";
 import { faceName, type FaceProps, paletteFill } from "./bot.paint.tsx";
-import { PEOPLE } from "./person.drawings.ts";
+import type { Person } from "./person.drawings.ts";
+import { personOf } from "./person.own.ts";
 import { c, e, g, line, m, p, PERSON_INK as INK, r, type Svg } from "./person.pen.ts";
 
 export type FaceState = "idle" | "working" | "waiting" | "done" | "trouble";
@@ -34,8 +35,7 @@ const CHEEKS = `<g stroke="none">${e(48.5, 60, 4, 2.6, "#ff7f7f", 'opacity=".5"'
 
 const nod = (s: Svg): Svg => `<g class="bot-hd">${s}</g>`;
 
-function figure(who: keyof typeof PEOPLE, state: FaceState): Svg {
-  const { skin, back, body, head, hat = "" } = PEOPLE[who];
+function figure({ skin, back, body, head, hat = "" }: Person, state: FaceState): Svg {
   // data-eyes sits inside the glance, so a host can close the eyes (sleep, blink) without stopping it.
   const eyes = m("look", `<g data-eyes="">${EYES[state] ?? OPEN_EYES}</g>`);
   return (back ? nod(back) : "") + body + r(56, 70, 16, 18, 6, skin)
@@ -56,10 +56,10 @@ function Drawn({ svg }: { svg: Svg }) {
 const Letter = ({ letter, x, y, size, weight }: { letter: string; x: number; y: number; size: number; weight: number }) =>
   letter ? <text x={x} y={y} textAnchor="middle" fontFamily={FONT} fontWeight={weight} fontSize={size} fill={INK} stroke="none">{letter}</text> : null;
 
-/** One of the kit's faces as a person with its hat, tool and job sign; "default" is any other agent, with its letter. */
-export function PersonFace({ id, color, size = 32, title, decorative = false, letter = "", ...svg }: FaceProps & { id: BotId | "default"; letter?: string }) {
+/** One of the kit's faces as a person with its hat, tool and job sign; "default" is any other agent, with its letter. `seed`: see person.own.ts. */
+export function PersonFace({ id, color, size = 32, title, decorative = false, letter = "", seed, ...svg }: FaceProps & { id: BotId | "default"; letter?: string; seed?: number }) {
   const { state, covered } = useContext(FaceStateContext);
-  const who = PEOPLE[id];
+  const who = personOf(id, seed);
   const own = id === "default" ? undefined : BOT_DESIGN[id].color;
   const tile = color === undefined || color === own ? who.tile : `color-mix(in srgb, ${paletteFill(color)} ${TINT}%, #fff)`;
   const small = size < BODY_FROM;
@@ -72,7 +72,7 @@ export function PersonFace({ id, color, size = 32, title, decorative = false, le
   else if (!covered && small && signed) corner = disc(x + 67, y + 67, "#fff", who.sign + (state === "working" ? RING : ""), false);
   else if (!covered && !small) corner = who.emblem ?? "";
   const upright = <>
-    <Drawn svg={figure(id, state)} />
+    <Drawn svg={figure(who, state)} />
     {!small && (id === "default"
       ? <g className="bot-m bot-m-swing"><Drawn svg={who.tool} /><Letter letter={letter} x={64} y={122} size={17} weight={800} /></g>
       : <Drawn svg={who.tool} />)}

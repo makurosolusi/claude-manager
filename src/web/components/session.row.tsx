@@ -44,8 +44,8 @@ export function StatusDot({ lastTs, now }: { lastTs: string | null; now: number 
 }
 
 /** Project as a quiet mono chip (`acme/web`). */
-export const ProjectTag = ({ cwd }: { cwd: string }) => (
-  <span title={cwd} className="inline-flex max-w-[18ch] shrink-0 items-center truncate rounded-sm bg-foreground/[0.04] px-1.5 font-mono text-[11px] leading-5 text-muted-foreground">
+export const ProjectTag = ({ cwd, className }: { cwd: string; className?: string }) => (
+  <span title={cwd} className={cn("inline-block max-w-[18ch] shrink-0 truncate rounded-sm bg-foreground/[0.04] px-1.5 align-bottom font-mono text-[11px] leading-5 text-muted-foreground", className)}>
     {fmtProject(cwd)}
   </span>
 );
@@ -60,8 +60,8 @@ export function SessionTitle({ r, now }: { r: SessionListRow; now: number }) {
         {r.project_cwd && <span className="max-sm:hidden"><ProjectTag cwd={r.project_cwd} /></span>}
       </span>
       <span className="flex min-w-0 items-center gap-2 text-xs text-fg-subtle sm:hidden">
-        {r.project_cwd && <ProjectTag cwd={r.project_cwd} />}
-        <TeamFaces r={r} compact />
+        {r.project_cwd && <ProjectTag cwd={r.project_cwd} className="min-w-0 shrink" />}
+        <span className="shrink-0"><TeamFaces r={r} compact /></span>
         <span className="shrink-0"><RelativeTime iso={r.last_ts} /></span>
       </span>
     </span>
