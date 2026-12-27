@@ -165,7 +165,7 @@ export async function listHistory(f: HistoryFilter, limit: number, offset: numbe
 export interface RecentPage { session: string; profile: string; target: string; at: number; by?: string; agent: string; outcome: HistoryOutcome; thumb: string }
 export interface UsedPlace { target: string; count: number }
 /** What a ledger holds for a blank tab, a new tab or a load error: nothing to open again. */
-const NOT_A_PAGE: ReadonlySet<string> = new Set(["", "blank", "newtab", "chromewebdata"]);
+const NOT_A_PAGE: ReadonlySet<string> = new Set(["", "about:blank", "chrome://newtab/", "chrome-error://chromewebdata/", "blank", "newtab", "chromewebdata"]); // the last three: rows written before
 
 /** The newest session of each place + profile that has a picture, and the places most sessions ended on. */
 export async function recentPages(limit: number, live: ReadonlySet<string> = new Set()): Promise<{ recent: RecentPage[]; places: UsedPlace[] }> {

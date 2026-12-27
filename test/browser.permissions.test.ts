@@ -327,6 +327,16 @@ test("the audit line of an owner's answer keeps its note", async () => {
   ]);
 });
 
+test("the audit writes a site's full host with its port, without the scheme", async () => {
+  const id = await live();
+  says("T1", { ask: ["notifications"] }, "http://baru.localhost:5991/room");
+  says("T2", { ask: ["notifications"] }, "https://www.example.com/");
+  says("T3", { ask: ["camera"] }, "http://baru.localhost:5991/room");
+  await answer(id, "block");
+  await write("/api/browser/profiles/work/permissions", { origin: "http://baru.localhost:5991", name: "camera", setting: "allow" });
+  expect(auditRows().map((r) => r.detail.target)).toEqual(["baru.localhost:5991", "www.example.com", "baru.localhost:5991", "baru.localhost:5991"]);
+});
+
 test("the file is guarded from agents, and the owner's route still saves it", async () => {
   await live();
   expect(isProtectionFile(permissionsFile(), undefined)).toBe(true);

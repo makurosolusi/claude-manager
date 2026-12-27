@@ -177,14 +177,14 @@ export function needRow(item: NeedItem, x: RowInputs): NeedRow {
       const pick = item.pictures && item.pictures.length === item.options?.length ? item.options.map((label, n) => ({ label, file: item.pictures![n]! })) : undefined;
       return { item, ...(pick ? { pick } : {}), buttons: answers.map((a) => ({ label: a.label, best: a.best, act: { kind: "answer", id, answer: a.answer } })), field: { id, open: answers.length < 2 }, link: inChat };
     }
-    case "browser": return { item, buttons: [], link: { label: item.say?.code === "browser-click" || item.say?.code === "browser-ask" ? t.answer : t.takeOver,href: hashHref("/browser", { session: stem(idsOf(item, "browser")[0] ?? "") }) } };
+    case "browser": return { item, buttons: [], link: { label: item.say?.code === "browser-click" || item.say?.code === "browser-ask" ? t.answer : t.takeOver, href: hashHref("/browser", { session: stem(idsOf(item, "browser")[0] ?? "") }) } };
     case "crash": {
       const down = chat?.status === "suspended" || chat?.status === "exited";
-      return { item, buttons: down ? [{ label: t.resume,act: { kind: "resume", chat: chat.id } }] : [], link: inChat && { ...inChat, jump: false } };
+      return { item, buttons: down ? [{ label: t.resume, act: { kind: "resume", chat: chat.id } }] : [], link: inChat && { ...inChat, jump: false } };
     }
     case "budget": return { item, buttons: [], link: chat?.exit?.reason === "connection" || /connection/i.test(item.title)
       ? { label: t.connections, href: settingsHref("claude-code") } : { label: t.budget, href: hashHref(BUDGET_ROUTE) } };
-    case "friend": return { item, buttons: [], link: { label: t.open,href: hashHref("/inbox", { show: "needs" }) } };
+    case "friend": return { item, buttons: [], link: { label: t.open, href: hashHref("/inbox", { show: "needs" }) } };
     case "tool": {
       const ask = item.tool;
       if (!ask) return { item, buttons: [] };
@@ -201,7 +201,7 @@ export function needRow(item: NeedItem, x: RowInputs): NeedRow {
     }
     case "job": {
       const id = stem(idsOf(item, "job")[0] ?? "");
-      return { item, buttons: [{ label: t.again, act: { kind: "run", job: id } }], link: { label: t.open,href: hashHref(`/jobs/${id}`) } };
+      return { item, buttons: [{ label: t.again, act: { kind: "run", job: id } }], link: { label: t.open, href: hashHref(`/jobs/${id}`) } };
     }
     case "finished": {
       const ids = idsOf(item, "finished").map((k) => Number(stem(k)));

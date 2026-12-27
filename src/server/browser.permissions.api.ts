@@ -1,4 +1,4 @@
-import { auditBrowser, hostPath } from "../browser/browser.audit.ts";
+import { auditBrowser } from "../browser/browser.audit.ts";
 import { PROFILE_NAME_RE } from "../browser/browser.paths.ts";
 import { sitePermissions } from "../browser/browser.permissions.ts";
 import { isPermissionName, originOf, PERMISSION_ANSWERS, type PermissionAnswer } from "../browser/browser.permissions.text.ts";
@@ -94,7 +94,7 @@ export async function permissionRoute(id: string, body: unknown, host: string, c
   if (shared) return shared;
   try {
     const done = await watch.answer(id, b.ask, answer);
-    auditBrowser({ verb: "permission", decision: answer === "block" ? "deny" : "allow", session: id, profile: rec.profile, agent: rec.owner.agent, target: hostPath(done.origin), callerId: caller.id, by: caller.id, note: `${answer}:${done.wants.join(".")}` }); // no spaces or commas: the audit drops such a note
+    auditBrowser({ verb: "permission", decision: answer === "block" ? "deny" : "allow", session: id, profile: rec.profile, agent: rec.owner.agent, target: done.origin, callerId: caller.id, by: caller.id, note: `${answer}:${done.wants.join(".")}` }); // no spaces or commas: the audit drops such a note
     return Response.json(done);
   } catch (e) {
     return asResponse(e);
@@ -121,6 +121,6 @@ export async function sitePermissionsRoute(profile: string, body: unknown, host:
   await watch.change(profile, b.origin, b.name, b.setting);
   // Forgetting gives and refuses nothing: the site asks again.
   const decision = b.setting === null ? "ask" : b.setting === "block" ? "deny" : "allow";
-  auditBrowser({ verb: "permission", decision, session: "", profile, agent: "owner", target: hostPath(b.origin), callerId: caller.id, by: caller.id, note: `${b.setting ?? "forget"}:${b.name}` });
+  auditBrowser({ verb: "permission", decision, session: "", profile, agent: "owner", target: b.origin, callerId: caller.id, by: caller.id, note: `${b.setting ?? "forget"}:${b.name}` });
   return Response.json({ permissions: sitePermissions(profile) });
 }

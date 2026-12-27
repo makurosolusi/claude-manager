@@ -1,5 +1,5 @@
 import { askBinding } from "../browser/browser.ask.script.ts";
-import { auditBrowser, driverOf, hostPath } from "../browser/browser.audit.ts";
+import { auditBrowser, driverOf } from "../browser/browser.audit.ts";
 import { rememberPermission, sitePermissions } from "../browser/browser.permissions.ts";
 import { askText, deviceProblem, isPermissionName, originOf, REFUSED_FOR_AGENTS, type PermissionAnswer, type PermissionName, type PermissionSetting } from "../browser/browser.permissions.text.ts";
 import { readSession, readSessions, updateSession, type StoredSession } from "../browser/browser.registry.ts";
@@ -114,7 +114,7 @@ export function createPermissionWatch(h: PermissionHooks) {
     const seen = w.refused.get(page) ?? new Set<string>();
     if (seen.has(`${origin} ${what}`)) return;
     w.refused.set(page, seen.add(`${origin} ${what}`));
-    const failed = auditBrowser({ verb: "permission", decision: "deny", session: id, profile: s.profile, agent: s.owner.agent, target: hostPath(origin), callerId: null, by: driverOf(s), note: `block:by-app:${what}` }); // no spaces: the audit drops such a note
+    const failed = auditBrowser({ verb: "permission", decision: "deny", session: id, profile: s.profile, agent: s.owner.agent, target: origin, callerId: null, by: driverOf(s), note: `block:by-app:${what}` }); // no spaces: the audit drops such a note
     if (failed) console.warn(`dashboard: browser ${id}: refusing ${what} for ${origin}: ${failed}`);
   }
 

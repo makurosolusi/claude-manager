@@ -107,10 +107,12 @@ export function startNeeds(d: NeedsDeps): Needs {
   /** The Claude session that opened a browser, as the id of its chat. */
   const managerOf = (session: string | null) => d.managers().find((m) => session !== null && (m.id === session || m.sessionId === session));
   const chatOf = (session: string | null): string | null => managerOf(session)?.id ?? null;
-  /** The name the Browser page gives the driver (web/lib/browser.who.ts); undefined when no listed chat drives it. */
+  /** The name the Browser page gives the driver (web/lib/browser.who.ts); undefined for the owner's own browser with nobody driving it. */
   const callOf = (s: StoredSession): string | undefined => {
-    const m = managerOf(liveDriverId(s));
-    return m && callNameOf({ ...m, agent: m.agent ?? "" });
+    const id = liveDriverId(s);
+    const m = managerOf(id);
+    if (m) return callNameOf({ ...m, agent: m.agent ?? "" });
+    return id || s.startedBy !== "owner" ? callNameOf({ agent: s.attached?.agent ?? s.owner.agent }) : undefined;
   };
 
   const readSlow = (): Promise<void> => (reading ??= (async () => {

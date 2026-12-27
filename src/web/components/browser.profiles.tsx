@@ -28,7 +28,7 @@ const SAY = words(
     title: "Profil", empty: "Belum ada profil. Ketik alamat di atas lalu buka: itu membuat profil pertama Anda.",
     open: "Buka", logIn: "Login", sites: "Izin situs", note: "Ubah catatan", history: "Lihat riwayatnya", trash: "Pindahkan ke Sampah",
     more: (name) => `Lainnya untuk ${name}`, noteOf: (name) => `Catatan ${name}`, save: "Simpan", cancel: "Batal", done: "Selesai",
-    search: "Cari profil", noMatch: "Tidak ada profil yang cocok.", clear: "Hapus pencarian",
+    search: "Cari profil", noMatch: "Tidak ada profil yang cocok.", clear: "Kosongkan pencarian",
     leftovers: (n) => `${n} tampaknya sisa`,
   },
 );

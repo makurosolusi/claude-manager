@@ -335,6 +335,7 @@ test("recent: newest session per place and profile with a picture; no video, bla
   row("b-aaaa-4", 4_000, { profile: VIDEO_PROFILE, thumb: "1000000000004.jpg" });
   row("b-aaaa-5", 5_000, { target: "blank", thumb: "1000000000005.jpg" });
   row("b-aaaa-6", 6_000, { target: "b.test", profile: "shop" });
+  ["about:blank", "chrome://newtab/", "chrome-error://chromewebdata/"].forEach((target, i) => row(`b-aaaa-${7 + i}`, 500 + i, { target, thumb: "1000000000007.jpg" }));
   const { recent, places } = await get("/api/browser/recent");
   expect(recent).toEqual([{ session: "b-aaaa-2", profile: "work", target: "a.test/x", at: 2_000, by: "m-1", agent: "agent", outcome: "stopped", thumb: "1000000000002.jpg" }]);
   expect(places).toEqual([{ target: "a.test/x", count: 3 }, { target: "b.test", count: 1 }]);

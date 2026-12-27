@@ -36,7 +36,7 @@ export const SAY = words({
   stale: "Market tidak menjawab. Ini salinan terakhir; hire versi yang tersimpan tetap bisa.",
   couldNotLoad: (what: string, why: string) => `Gagal memuat ${what}: ${why}`,
   noMatch: (q: string) => (q ? `Tidak ada agent yang cocok dengan “${q}”` : "Tidak ada agent yang cocok dengan filter ini"), noAgents: "Market ini belum punya agent",
-  tryShorter: "Coba kata yang lebih pendek atau category lain.", clearAll: "Hapus pencarian dan filter", agents: "Agent", loadMore: "Muat lagi",
+  tryShorter: "Coba kata yang lebih pendek atau category lain.", clearAll: "Kosongkan pencarian dan filter", agents: "Agent", loadMore: "Muat lagi",
   search: "Cari", agentsNoun: "agent", divisionsNoun: "division", searchFor: (what: string) => `Cari ${what}`, searchHint: (what: string) => `Cari ${what} menurut nama, skill, atau pembuat`,
   category: "Category", all: "Semua", sort: "Urutkan", loadingAgents: "Memuat agent", catalogue: "katalog", moreAgents: "agent berikutnya",
   popular: "Populer", updated: "Baru diperbarui", rated: "Rating tertinggi",

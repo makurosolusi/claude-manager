@@ -34,7 +34,7 @@ export function foldSignals(s: SessionSignals, row: LedgerRow): SessionSignals {
   return next;
 }
 
-/** True for the address of a page that shows nothing yet (a stored address is host+path, so about:blank reads "blank"). */
+/** True for the address of a page that shows nothing yet ("blank": about:blank as older records stored it). */
 export const isBlankUrl = (url: string): boolean => url === "" || url === "about:blank" || url === "blank";
 
 export interface AnomalyContext {

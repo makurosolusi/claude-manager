@@ -97,14 +97,17 @@ export function stepArg(verb: string, args: string[], vault: SecretVault | null 
   return text.length > ARG_MAX ? `${text.slice(0, ARG_MAX - ELLIPSIS.length)}${ELLIPSIS}` : text;
 }
 
-/** host+path of an http(s) URL without query or fragment; the input cut at ? or # when it is not a URL. */
+/** host+path of an http(s) URL without query or fragment; any other input (host and path already, about:blank) is only cut at ? or #. */
 export function hostPath(url: string): string {
-  try {
-    const u = new URL(url);
-    return `${u.host}${u.pathname === "/" ? "" : u.pathname}`;
-  } catch {
-    return /^[^?#]*/.exec(url)?.[0] ?? "";
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      const u = new URL(url);
+      return `${u.host}${u.pathname === "/" ? "" : u.pathname}`;
+    } catch {
+      // not an address after all: cut like any other text
+    }
   }
+  return /^[^?#]*/.exec(url)?.[0] ?? "";
 }
 
 /** The step's fields that are set; a zero count is left out so quiet rows stay as small as before. */

@@ -26,6 +26,21 @@ describe("hostPath", () => {
     expect(hostPath("http://127.0.0.1:3000/")).toBe("127.0.0.1:3000");
     expect(hostPath("not a url?x=1")).toBe("not a url");
   });
+
+  test("a second run changes nothing, and only http(s) is read as an address", () => {
+    for (const [input, out] of [
+      ["http://baru.localhost:5991/room?x=1#y", "baru.localhost:5991/room"],
+      ["baru.localhost:5991/room", "baru.localhost:5991/room"],
+      ["localhost:3000", "localhost:3000"],
+      ["https://www.example.com/", "www.example.com"],
+      ["HTTPS://Example.com/a", "example.com/a"],
+      ["about:blank", "about:blank"],
+      ["", ""],
+    ] as const) {
+      expect(hostPath(input)).toBe(out);
+      expect(hostPath(hostPath(input))).toBe(out);
+    }
+  });
 });
 
 describe("auditBrowser", () => {

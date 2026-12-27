@@ -14,6 +14,7 @@ import { addQuestion, answerQuestion } from "../src/tasks/questions.store.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import type { FinishAsk } from "../src/tasks/tasks.finish.ts";
 import { updateFields, upsertTask } from "../src/tasks/tasks.store.ts";
+import { liveCallName } from "../src/web/lib/browser.who.ts";
 import { asksWork } from "../src/web/lib/inbox.thread.view.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -104,10 +105,26 @@ describe("sources", () => {
     expect((await r.list()).items[0]!.title).toBe("Rima's browser needs you");
     r.managers.splice(0, 1);
     await r.needs.tick();
-    expect((await r.list()).items[0]!.title).toBe("coder's browser needs you");
+    expect((await r.list()).items[0]!.title).toBe(`${liveCallName(s, [])}'s browser needs you`);
     updateSession(s.id, (x) => { x.attention = null; });
     await r.needs.tick();
     expect((await r.list()).items).toEqual([]);
+  });
+
+  test("without a listed chat the asker has the Browser page's name; the owner's own browser names nobody", async () => {
+    const make = (callerId: string, o: Partial<StoredSession>) => claimSession(callerId, (id) => ({
+      id, owner: { callerId, agent: "coder", task: "t" }, profile: "p", clone: null, streamPort: null, daemonPid: null, createdAt: 1, lastBeat: 1, lastAction: "", url: "x.com/login", control: "agent", attention: "a login page", needsYouAt: 44, headed: false, ...o,
+    }) as StoredSession);
+    const held = make("gone", { gate: { key: "", verb: "click", name: "Masuk", at: 50, answer: null } });
+    const own = make("", { startedBy: "owner", owner: { callerId: null, agent: "owner", task: "" }, attached: null, needsYouAt: 45, ask: { id: "p1", origin: "http://127.0.0.1:5991", wants: ["camera"], at: 3, computer: "mac" } });
+    const attached = make("", { startedBy: "owner", owner: { callerId: null, agent: "owner", task: "" }, attached: { callerId: "gone2", agent: "coder" }, needsYouAt: 46 });
+    const items = (await rig().list()).items;
+    const of = (id: string) => items.find((i) => i.key.startsWith(`browser:${id}:`))!;
+    const name = liveCallName(held, [])!;
+    expect(name).not.toBe("coder");
+    expect(of(held.id)).toMatchObject({ title: `${name}'s browser needs you`, say: { facts: { agent: name } } });
+    expect(of(own.id)).toMatchObject({ title: "Your browser needs you", say: { facts: { agent: null } } });
+    expect(of(attached.id)).toMatchObject({ title: "Your browser needs you", say: { facts: { agent: null } } });
   });
 
   test("a held click is one item with its question until he answers; it wins over the agent's own request; a site's question is listed", async () => {

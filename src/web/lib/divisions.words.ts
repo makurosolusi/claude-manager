@@ -94,7 +94,7 @@ export const DIV_SAY = words(
     startTitle: (name: string) => `Start a ${name} manager`, worksHere: "The manager works in this folder.", starting: "Starting…", start: "Start",
   },
   {
-    cancel: "Tidak jadi", clearSearch: "Hapus pencarian", tryAgain: "Coba lagi", newDivision: "Division baru", startManager: "Mulai manager",
+    cancel: "Tidak jadi", clearSearch: "Kosongkan pencarian", tryAgain: "Coba lagi", newDivision: "Division baru", startManager: "Mulai manager",
     loadFailed: (why) => `Divisions tidak bisa dimuat: ${why}`, deleted: (name) => `${name} sudah dihapus.`, noPurpose: "Tujuan belum ditulis.",
     agentsCount: (n) => `${n} agent`, managersRunning: (n) => `${n} manager berjalan`, defaultFor: (n) => `Bawaan untuk ${n} proyek`,
     teamOf: (name) => `Tim ${name}`, teamTag: (label) => `tim ${label}`, noAgentMatches: (q) => `Tidak ada agent yang cocok dengan "${q}".`,

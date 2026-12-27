@@ -100,7 +100,7 @@ export const REMOTES_SAY = words(
   },
   {
     description: "Mesin remote yang melapor ke komputer ini, dan tunnel yang membuka dashboard-nya di sini. Laporannya teks tulisan mereka, ditampilkan sebagai data.",
-    loadWhat: "memuat remote", loading: "Memuat remote", noMatch: "Tidak ada remote yang cocok. Hapus pencarian atau pilih Semua.",
+    loadWhat: "memuat remote", loading: "Memuat remote", noMatch: "Tidak ada remote yang cocok. Kosongkan pencarian atau pilih Semua.",
     summary: "Ringkasan", remote: () => "Remote", online: "Online", unreadReports: "Laporan belum dibaca", blockers: "Blocker",
     search: "Cari remote", searchHint: "Cari nama, alamat, atau versi", filter: "Saring remote", all: "Semua", attention: "Perlu Anda",
     shownOf: (shown, total) => `${shown} dari ${total}`, add: "Tambah remote",

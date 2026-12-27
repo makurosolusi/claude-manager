@@ -50,7 +50,7 @@ export const SAY = words({
 }, {
   noOffer: "Market ini belum menyediakan division", stillBrowse: "Agent tetap ada di Browse.",
   members: (n) => `Manager + ${n} agent`, hiredV: (v) => `Di-hire v${v}`, hireAria: (name) => `Hire ${name}`, hire: "Hire",
-  noMatch: (q) => `Tidak ada division yang cocok dengan “${q}”`, none: "Market ini belum punya division", clearSearch: "Hapus pencarian",
+  noMatch: (q) => `Tidak ada division yang cocok dengan “${q}”`, none: "Market ini belum punya division", clearSearch: "Kosongkan pencarian",
   loadingDivisions: "Memuat division", divisions: "division", moreDivisions: "division berikutnya", loading: "Memuat…", loadMore: "Muat lagi",
   back: "Kembali ke division", thisDivision: "division ini", agentCount: (n) => `${n} agent`, hireDivision: "Hire division",
   verified: "pembuat terverifikasi", already: "Sudah ada di tim Anda sebagai", rules: "Aturan division", rulesText: "Teks aturan division", noRules: "Belum ada aturan.",
