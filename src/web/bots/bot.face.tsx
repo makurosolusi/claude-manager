@@ -10,6 +10,8 @@ type Props = FaceProps & {
   id: string;
   /** First letter of the name, on the badge of an agent he made himself. */
   letter?: string;
+  /** A hash of the name of an agent he made himself: picks its look, or another background for a trade's person. */
+  seed?: number;
 };
 
 /** An agent's face: always a person. The robot (RobotFace) is the product's logo only. */

@@ -64,7 +64,8 @@
 @keyframes act-pen { 0%, 100% { transform: translate(-1.5px, 0); } 50% { transform: translate(2.5px, -0.5px); } }
 @keyframes act-cursor { 50% { opacity: 0.25; } }
 @keyframes act-lens { 0%, 100% { transform: translate(-1px, 0); } 35% { transform: translate(1.5px, -1px); } 70% { transform: translate(1px, 1.2px); } }
-@keyframes act-meridian { 50% { transform: scaleX(2); } }
+/* Never as wide as the outline or flat: it must read as a globe at every moment. */
+@keyframes act-meridian { 0%, 100% { transform: scaleX(1.3); } 50% { transform: scaleX(0.35); } }
 @keyframes act-glass { 0%, 70% { transform: rotate(0); } 100% { transform: rotate(180deg); } }
 @keyframes act-bell { 0%, 50%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(-16deg); } 20%, 40% { transform: rotate(14deg); } }
 @keyframes act-tick { 0%, 50%, 100% { transform: translateY(0); } 25% { transform: translateY(-2px); } }
