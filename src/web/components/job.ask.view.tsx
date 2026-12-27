@@ -214,7 +214,8 @@ export function AskView({ initial, filled, readNow, usedProjects, onDone, onClos
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
+    // With a card, the bottom space is the last child's margin: padding would let text show under the card's stuck buttons.
+    <div className={`flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pt-4 sm:px-6 ${card ? "[&>:last-child]:mb-[max(1rem,env(safe-area-inset-bottom))]" : "pb-[max(1rem,env(safe-area-inset-bottom))]"}`}>
       <fieldset disabled={running} className="contents">
         <AskBox text={text} reading={pending !== null} onText={setText} onRead={(x) => void read(x)} />
       </fieldset>

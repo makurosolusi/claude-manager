@@ -162,7 +162,8 @@ export function AskCardView({ card, projects, stale, saving, running, tried, res
       <p className="text-sm text-muted-foreground">{isMissing(card.checks) ? t.draft : card.when.kind === "once" ? t.once : t.forever}</p>
       {card.note && <p className="text-sm break-words text-muted-foreground">{card.note}</p>}
       {result}
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      {/* In view while the card is taller than the panel; the margins cover the card's padding, the color is the card's own made opaque. */}
+      <div className="sticky bottom-0 -mx-4 -mt-3 -mb-4 flex flex-wrap items-center justify-end gap-2 rounded-b-lg bg-[color-mix(in_oklab,var(--muted)_40%,var(--background))] px-4 pt-3 pb-4">
         {onDiscard && !running && <Button type="button" variant="ghost" className="max-sm:min-h-11" disabled={saving} onClick={onDiscard}>{t.discard}</Button>}
         {!changing && (
           <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={held || cantRun} onClick={onTry}>

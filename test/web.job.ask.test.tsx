@@ -58,6 +58,15 @@ describe("sentence card model", () => {
 });
 
 describe("sentence box and card", () => {
+  test("the button row sticks to the bottom with its own background, also while a saved job is changed", () => {
+    for (const changing of [false, true]) {
+      const html = renderToStaticMarkup(<AskCardView card={card()} projects={[]} stale={false} saving={false} running={false} tried={false} changing={changing} onChange={() => {}} onSignedIn={() => {}} onSave={() => {}} onTry={() => {}} />);
+      const row = /<div class="([^"]*sticky[^"]*)">(.*?)<\/div><\/section>/.exec(html)!;
+      expect(row[1]!.split(" ")).toEqual(expect.arrayContaining(["sticky", "bottom-0", "-mx-4", "bg-[color-mix(in_oklab,var(--muted)_40%,var(--background))]"]));
+      expect(row[2]).toContain(changing ? "Save changes" : "Try it now");
+    }
+  });
+
   test("a missing Telegram warns with a link and Save stays on", () => {
     setCurrentLang("id");
     const html = view();

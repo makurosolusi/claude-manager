@@ -68,6 +68,18 @@ function dropRetry(j: Job): void {
   delete j.retryOf;
 }
 
+const sentenceKey = (j: Job) => j.brief.trim().replace(/\s+/g, " ").toLowerCase();
+
+/** The owner said this sentence again: his older unsaved tries of it are removed like `jobs rm`, unless one runs or waits to run. */
+function removeOlderTrials(d: Doc, added: Job, now: Date): void {
+  if (added.type !== "ask" || added.createdBy !== "owner") return;
+  for (const j of d.items) {
+    if (j === added || j.type !== "ask" || j.createdBy !== "owner" || !isTrial(j) || sentenceKey(j) !== sentenceKey(added)) continue;
+    if (j.runNowAt || (j.lastRunId && getRun(j.lastRunId)?.status === "running")) continue;
+    Object.assign(j, { status: "deleted", updatedAt: now.toISOString() });
+  }
+}
+
 /** Adds a job, active at once whoever made it; a manager's is capped per author (MAX_JOBS_PER_MANAGER) and flagged for the owner's notice. Event `job.created`. */
 export async function createJob(input: JobInput, by: JobActor, now: Date = new Date()): Promise<Job> {
   return (await createJobOnce(input, by, now, () => false)).job;
@@ -80,8 +92,10 @@ export async function createJobOnce(input: JobInput, by: JobActor, now: Date, sa
     if (there) return { save: false, result: { job: there, again: true } };
     const live = d.items.filter((x) => x.createdBy === by && (x.status === "active" || x.status === "paused")).length;
     if (by.startsWith("manager:") && live >= MAX_JOBS_PER_MANAGER) fail(`${by} already has ${live} jobs; the limit is ${MAX_JOBS_PER_MANAGER}. Remove one first: claude-manager jobs rm <id>`);
-    d.items.push(buildJob(input, by, `j${d.nextId++}`, now));
-    return { result: { job: d.items[d.items.length - 1]!, again: false } };
+    const job = buildJob(input, by, `j${d.nextId++}`, now);
+    d.items.push(job);
+    removeOlderTrials(d, job, now);
+    return { result: { job, again: false } };
   });
   if (!out.again) await note("job.created", out.job, now, ` created by ${by}`);
   return out;
