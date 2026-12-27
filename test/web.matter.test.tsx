@@ -252,6 +252,26 @@ describe("the open list", () => {
     });
   });
 
+  test("going to a message closes the floating list, keeps the strip and then jumps", async () => {
+    await ready();
+    const jumped: string[] = [];
+    const real = Object.getOwnPropertyDescriptor(globalThis, "history");
+    Object.defineProperty(globalThis, "history", { configurable: true, value: { state: null, replaceState: (_: unknown, __: string, url: string) => void jumped.push(url) } });
+    try {
+      await watched(<ReplyStrip chat="c1" name="rabbit" />, async (box) => {
+        window.location.hash = "#/workspace?chat=c1"; // only a chat page has the jump button
+        await open(box);
+        flushSync(() => press(box, "Go to that message: Also on My requests."));
+        expect(isOpen(box)).toBe(false);
+        expect(jumped).toEqual([expect.stringContaining("locate=msg%3Au2")]);
+        expect(getReply("c1")!.id).toBe("m1");
+        window.location.hash = ""; // the tiny page is shared with the tests that follow
+      });
+    } finally {
+      if (real) Object.defineProperty(globalThis, "history", real); else delete (globalThis as { history?: History }).history;
+    }
+  });
+
   test("in a sent bubble it stays in the flow, unscrolled, and a press away leaves it", async () => {
     await ready();
     const sent = await send("make it smaller");
