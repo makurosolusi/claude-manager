@@ -41,7 +41,8 @@ beforeAll(async () => {
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     calls.push({ url: String(url), body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined });
     if (failing && String(url).includes(failing)) return Response.json({ error: "disk is full" }, { status: 500 });
-    return Response.json({ doc: emptySidebar(), etag: "e1", items: [], managers: [], roots: [], workers: [] });
+    // `approvals` and `requests`: the app keeps the inbox it read for the whole process, so later test files see this answer.
+    return Response.json({ doc: emptySidebar(), etag: "e1", items: [], managers: [], roots: [], workers: [], approvals: [], requests: [] });
   }) as never;
   globalThis.WebSocket = class { addEventListener() {} send() {} close() {} } as never;
   restores.push(() => Object.assign(globalThis, saved));
