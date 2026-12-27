@@ -130,7 +130,7 @@ Files are disjoint inside one ship. Tests are `test/<name>.test.ts`.
 | **C** memory (C1), end of turn (C2) | C1: `policy/carry.ts`, `host/host.condenser.ts`, `tasks/tasks.handover.ts`, `host/chat.next.ts`; C2: `commands/hook.verify.ts`, new `policy/turn.end.ts`, `host/chat.events.map.ts` | `carry`, `host.condense`, new `turn.end`: C1, C3, every silent condition |
 | **I** helpers | `tasks/tasks.sync.ts`, `tasks/tasks.link.ts` and where the host keeps a helper's brief | `tasks.sync`, `tasks.link`: C11, C12 |
 | **D** reminders | `host/drive.rules.ts`, `host/drive.wake.ts`, `tasks/tasks.decide.ts` | `drive.rules`, `drive.wake`, `tasks.decide`: C7, C10 |
-| **F** folder, adoption | new `tasks/tasks.samefolder.ts`, new `tasks/tasks.adopt.ts`; `host/pins.ts`, `tasks/tasks.docs.write.ts`, `tasks/tasks.owner.ts` | new `tasks.samefolder`, new `tasks.adopt`: C6, C8, a second merge does nothing |
+| **F** folder, adoption | F1: new `storage/path.same.ts`; `host/pins.ts`, the records, reminders and jobs. F2: new `tasks/tasks.samefolder.ts`, new `tasks/tasks.adopt.ts`, `tasks/tasks.handover.ts`, `tasks/tasks.docs.write.ts`, `tasks/tasks.owner.ts` | new `path.same`, `pins`; new `tasks.samefolder`, new `tasks.adopt`: C6, C8, a second merge does nothing |
 | **H** wishes | new `tasks/tasks.wishes.ts`; `tasks/tasks.close.ts`, `tasks/tasks.finish.ts`, `tasks/tasks.inbox.ts` | new `tasks.wishes`, `tasks.close`, `tasks.finish`, `tasks.inbox`: C13 |
 | **E** documents | `tasks/tasks.docs.ts`, `tasks/tasks.docs.parse.ts`, `tasks/tasks.brain.ts` (the kept answer of a question goes with H, same file) | `tasks.docs`, `tasks.brain`: C5 |
 | **G** his view | `board/requests.host.ts`, `tasks/requests.types.ts`, `web/components/requests.screen.tsx`, `web/lib/requests.words.ts` | `requests.host`, `web.requests.page`: one count line, place per row, "standing still", "2 of 4 done" |
@@ -370,6 +370,52 @@ Two results after each other: H1 the rule in the host, H2 the ways in (tools, pa
 
 **H2.** `request_file` and `tasks_close` in `tasks/tasks.mcp.ts`, the fields of `tasks.file` in `server/tasks.api.write.ts` and
 `control/ops.tasks.ts`, `--wishes` and `--result` in `commands/tasks.command.ts`, `docs/managers.md`.
+
+### Folders and removed chats in detail (package F)
+
+**The cause.** A project key is made from the path as it was typed (`projectKeyOf` in `host/pins.ts`). A Mac opens `/Users/me/projects/app` and
+`/Users/me/Projects/app` as one folder, but they give two keys, so one project has two halves: 183 of 2,071 rows of the measured board sit in the
+wrong half, document cards exist twice, and a reminder set in one half is not shown in the other. Hooks and commands only use the key for paths,
+which such a disk folds by itself; the stores that compare keys as text all belong to the background service. So the key is settled there, once,
+and `projectKeyOf` stays what it is.
+
+**The same folder** (`sameFolder(a, b)`, new `storage/path.same.ts`): equal text, or equal except for letter case and both have the same device
+and inode by `stat`. A path `neverLookUp` guards, a missing folder and any error are "no". Never `realpath`, which opens the folder. On Linux two
+spellings are two inodes, so nothing changes there.
+
+Two results side by side, then W.
+
+**F1, the service's own records.** `storage/path.same.ts`, `host/pins.ts`, `host/manager.spawn.ts`, `host/manager.registry.ts`,
+`host/manager.lifecycle.ts`, `reminders/reminder.store.ts`, `commands/hook.reminders.ts`, `jobs/job.store.ts`.
+
+- `keyFor(state, cwd)` in `pins.ts`: the key of a record whose key differs from `projectKeyOf(cwd)` only in letter case and whose project
+  root is the same folder; the pinned record's key first, then the oldest record's; else `projectKeyOf(cwd)`. Used wherever a record is made
+  and wherever the pinned chat of a folder is looked up.
+- `foldKeys(state)`, at load before `reconcilePins`: records of one folder with several keys take the winner, the key of the pinned chat
+  that heard something last, else the key most records have; `brainKey` moves the same way. One pin is left; the others keep their chats.
+- Reminders and jobs keep the path they were given; the places that compare it use `sameFolder`.
+
+**F2, the task database.** New `tasks/tasks.samefolder.ts`, new `tasks/tasks.adopt.ts`; `tasks/tasks.handover.ts`, `tasks/tasks.docs.write.ts`,
+`tasks/tasks.owner.ts`. The table `project_keys (alias, key)` exists already.
+
+- `mergeFolders(db, managers, o)` finds the keys that differ only in letter case. The winner is the key of a running record, else the one with
+  most rows. A losing key moves only when a folder of its rows is the same folder as one of the winner's. Nothing to do: no write at all.
+- Before the first move ever, one copy of the database (`VACUUM INTO tasks.db.before-merge`, owner-only, never overwritten). The copy failed:
+  no merge, one log line, the next start tries again.
+- One transaction: `project` of tasks, messages, questions and news; a scope that is the key or `doc:<key>`; the scope of a chat's own list
+  stays. `cwd` is left as it was, which is also the way back. The alias is written down.
+- **The same document or note twice** (same source, scope and `ext_id` after the move): the winner's row stays with its status. The loser
+  loses `ext_id` and `doc`; if it was open it is cancelled with "same document as T-n". Its steps, runs, questions, messages, links, wishes
+  and holds go to the winner's row. The index rows of the losing half and both brain rows go, so the next pass reads the files once more.
+- One log line with the numbers. A second run changes nothing.
+- `projectKeyIn(db, cwd)` gives the key for a new row, `canonKey(db, key)` the key for a filter; both use the alias first.
+
+**Adoption.** `adoptWork(db, managers)`: open tasks, open questions and unfiled messages whose chat no longer exists go to the pinned chat of the same
+project, else to its newest ordinary chat; none there: they stay and are counted as "no chat". An answer still being sent to a chat that is
+gone moves too. Work without a chat (his own cards, documents) is not touched. `moveOpenWork` gets the project as an option, so work of
+one lost chat in two projects goes to two chats.
+
+**W.** `startTasks` merges once before its first tick, adopts on every tick, and puts `canonKey` in front of the `project` of every `tasks.*` verb.
 
 ## Cases
 
