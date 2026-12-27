@@ -91,7 +91,7 @@ export function MessagePopupView(p: MessagePopupViewProps) {
     <section role={needs ? "alertdialog" : "status"} aria-label={title} data-companion-row="never"
       className={cn("pointer-events-auto flex w-full min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 text-sm text-card-foreground shadow-lg", "motion-safe:transition motion-safe:duration-200 motion-safe:starting:-translate-y-3 motion-safe:starting:opacity-0", needs && "border-2 border-tone-warning")}>
       <header className="flex items-start gap-2">
-        {hasFace(d.animal) ?<ManagerAvatar animal={d.animal} call={d.name} size={36} />
+        {hasFace(d.animal) ? <ManagerAvatar animal={d.animal} call={d.name} size={36} />
           : <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted font-semibold text-muted-foreground">{d.name.charAt(0).toUpperCase()}</span>}
         <div className="min-w-0 flex-1">
           <h2 className="font-semibold [overflow-wrap:anywhere]">{title}</h2>

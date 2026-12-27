@@ -82,7 +82,7 @@ export function SessionHeader({ manager: m, costUsd, contextPct, chat, smart, ru
       <a href="#/managers" aria-label={t.back}className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
         <ChevronLeft aria-hidden className="size-4" />
       </a>
-      <HeaderFace role={f.role} act={actOfStatus(status)} />
+      <HeaderFace role={f.role} animal={m.animal} act={actOfStatus(status)} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <h1 className="flex min-w-0 items-center gap-1.5 text-base font-semibold">
           <span className="truncate">{speakerName({ nickname: f.nickname, call: m.callName?.trim() || undefined })}</span>

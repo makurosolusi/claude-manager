@@ -76,7 +76,7 @@ export function ActFace({ act, size, className, children }: { act?: Act; size: n
     <span data-act={act} data-live={act && LIVE[act]} className={cn("act-face relative inline-flex shrink-0 rounded-[26%]", className)}>
       <FaceStateContext value={face}>{children}</FaceStateContext>
       {act && (
-        <span aria-hidden data-person={badge} data-manager={managerDisc(act, size)}style={{ "--badge": `${px}px`, "--out": `${-Math.round(size / 8)}px`, "--disc": size < BODY_FROM ? DISC.head : DISC.body } as CSSProperties}
+        <span aria-hidden data-person={badge} data-manager={managerDisc(act, size)} style={{ "--badge": `${px}px`, "--out": `${-Math.round(size / 8)}px`, "--disc": size < BODY_FROM ? DISC.head : DISC.body } as CSSProperties}
           className={cn("act-badge absolute flex items-center justify-center rounded-[30%] bg-current ring-2 ring-background", TONE_CLASSES[ACT_TONE[act]].text)}>
           <ActMark act={act} size={Math.round(px * 0.82)} className="text-background" />
         </span>

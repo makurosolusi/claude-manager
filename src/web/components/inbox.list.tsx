@@ -48,7 +48,7 @@ export function rowLine(c: Conversation): string {
 export function Face({ animal, name, size = 36 }: { animal?: string | null; name: string; size?: number }) {
   return (
     <span aria-hidden className="shrink-0">
-      {hasFace(animal) ?<ManagerAvatar animal={animal} call={name} size={size} /> : (
+      {hasFace(animal) ? <ManagerAvatar animal={animal} call={name} size={size} /> : (
         <span style={{ width: size, height: size, fontSize: size * 0.4 }} className="flex items-center justify-center rounded-full bg-muted font-semibold text-muted-foreground">{(name.trim().charAt(0) || "?").toUpperCase()}</span>
       )}
     </span>
