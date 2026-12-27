@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { MessageSquare, Mic, Minimize2, Pause, PhoneOff, PictureInPicture, PictureInPicture2, Play, Send } from "lucide-react";
 import { CompanionBalloon } from "@/components/companion.balloon.tsx";
@@ -7,7 +7,6 @@ import { CompanionFace, MOOD_SAY, moodOf } from "@/components/companion.avatar.t
 import { BUTTON_PX, RadialMenu, StatusPill, TOUCH_BUTTON_PX, type MenuAction } from "@/components/companion.menu.tsx";
 import { SpeechBubble } from "@/components/companion.subtitle.tsx";
 import { useSubtitlesPref } from "@/components/subtitle.bar.tsx";
-import { SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { raiseRegion } from "@/components/toaster.tsx";
 import { useCompanionPip } from "@/lib/companion.pip.ts";
 import { GREET_MS, watchVoiceReady } from "@/lib/companion.ready.ts";
@@ -21,7 +20,6 @@ import { FULL_PICTURE_SELECTOR, Z } from "@/lib/layers.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { useViewport } from "@/lib/notes.float.use.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
-import { ENTRIES } from "@/lib/settings.registry.ts";
 import { useSubtitle, type SubtitleLine, type SubtitleState } from "@/lib/subtitle.store.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -481,19 +479,4 @@ function Companion({ route, minimized, greet, onGreeted }: { route: Route; minim
       <RadialMenu open={open} actions={actions} anchor={button} size={size} touch={touch} vw={vw} vh={vh} />
       <span className="sr-only" role="status" aria-live="polite">{conv.state === "off" ? "" : MOOD_SAY()[moodOf(conv.state)]}</span>
     </div>, host);
-}
-
-const entry = ENTRIES.find((e) => e.id === "voice-companion")!;
-
-/** Settings › Voice: the Companion switch (on by default; kept in this browser only). */
-export function CompanionSetting() {
-  const name = useId();
-  const on = useCompanionPref();
-  return (
-    <SettingGroup title={SAY().companion}>
-      <SettingBlock entry={entry}>
-        <input id={name} type="checkbox" role="switch" aria-label={entry.label} className="size-4 max-sm:size-6" checked={on} onChange={(e) => setCompanionOn(e.target.checked)} />
-      </SettingBlock>
-    </SettingGroup>
-  );
 }

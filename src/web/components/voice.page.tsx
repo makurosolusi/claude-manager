@@ -6,7 +6,7 @@ import { LeaveTabSetting } from "@/components/leave.tab.setting.tsx";
 import { AbilityRows } from "@/components/voice.abilities.tsx";
 import { SoundCues } from "@/components/voice.cues.tsx";
 import { SubtitlesSetting } from "@/components/subtitle.setting.tsx";
-import { CompanionSetting } from "@/components/companion.layer.tsx";
+import { CompanionSetting } from "@/components/companion.setting.tsx";
 import { VoiceRows } from "@/components/voice.settings.tsx";
 import { ResponseSpeed } from "@/components/voice.speed.tsx";
 import { StatusLine, VoiceChecks } from "@/components/voice.status.tsx";
