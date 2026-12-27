@@ -1,4 +1,6 @@
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, X } from "lucide-react";
+import { TAP } from "@/components/card.actions.tsx";
+import { cn } from "@/lib/cn.ts";
 import { ActMark } from "@/components/act.mark.tsx";
 import { useRef, type ComponentProps } from "react";
 import { flushSync } from "react-dom";
@@ -41,8 +43,8 @@ import { headTitle } from "@/lib/workspace.title.ts";
 import { withAnchors } from "@/lib/workspace.turn.ts";
 
 const SAY = words(
-  { dismiss: "Dismiss", overview: "Overview", back: "Back to where you were", catching: "Catching up…", unread: "Could not read what is new. What you see may be out of date.", retry: "Try again" },
-  { dismiss: "Tutup", overview: "Overview", back: "Kembali ke tempat tadi", catching: "Mengejar yang baru…", unread: "Yang baru belum bisa dibaca. Yang Anda lihat mungkin sudah lama.", retry: "Coba lagi" },
+  { dismiss: "Dismiss this note", overview: "Overview", back: "Back to where you were", catching: "Catching up…", unread: "Could not read what is new. What you see may be out of date.", retry: "Try again" },
+  { dismiss: "Tutup pesan ini", overview: "Overview", back: "Kembali ke tempat tadi", catching: "Mengejar yang baru…", unread: "Yang baru belum bisa dibaca. Yang Anda lihat mungkin sudah lama.", retry: "Coba lagi" },
 );
 const NOTE_BTN = "rounded-sm underline underline-offset-2 hover:text-foreground focus-ring max-sm:min-h-11 max-sm:min-w-11";
 
@@ -65,6 +67,20 @@ function HeldAnnouncer({ held, name, signal }: { held: boolean } & ComponentProp
   const known = useRef(signal);
   if (!held) known.current = signal;
   return <LiveAnnouncer name={name} signal={known.current} />;
+}
+
+/** What a jump to a message says, and the way back; the X at the end of the line closes it. */
+export function LocateNote({ note, back, onClose }: { note: string | null; back: (() => void) | null; onClose: () => void }) {
+  const t = SAY();
+  return (
+    <div className="flex min-w-0 items-center gap-3 text-sm text-muted-foreground">
+      <p role="status" className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 break-words">
+        {note && <span className="min-w-0">{note}</span>}
+        {back && <button type="button" onClick={back} className={NOTE_BTN}>{t.back}</button>}
+      </p>
+      <Button type="button" size="icon-xs" variant="ghost" className={cn(TAP, "shrink-0 text-muted-foreground")} aria-label={t.dismiss} title={t.dismiss} onClick={onClose}><X aria-hidden /></Button>
+    </div>
+  );
 }
 
 /** One live chat: its head, the conversation, the message box with what stands over it, and the Overview or a helper's view beside it. */
@@ -117,11 +133,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           <Appear>{m.lastError && !errorPassed(m) && !(stoppedByBudget(m) && m.lastError.class === "interrupted") && !(m.continuedIn && m.lastError.class === "context") && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} onNext={readOnly ? undefined : onNext} /></div>}</Appear>
           <Appear>{s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}</Appear>
           <Appear>{failed && <div className={`${CHAT_COLUMN} pt-2`}><Strip tone="warning" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={failed.retry} className="max-sm:min-h-11">{SAY().retry}</Button>}><span title={failed.why}>{SAY().unread}</span></Strip></div>}</Appear>
-          <Appear>{(locator.note || locator.back) && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
-            {locator.note && <span>{locator.note}</span>}
-            {locator.back && <button type="button" onClick={locator.back} className={NOTE_BTN}>{SAY().back}</button>}
-            <button type="button" onClick={locator.clearNote} className={NOTE_BTN}>{SAY().dismiss}</button>
-          </p></div>}</Appear>
+          <Appear>{(locator.note || locator.back) && <div className={`${CHAT_COLUMN} pt-2`}><LocateNote note={locator.note} back={locator.back} onClose={locator.clearNote} /></div>}</Appear>
           {/* The board is read after the chat is drawn: what it first says was already so, and does not move in. */}
           <Appear ready={board.board !== null}>{!facts.empty && !facts.startup && orderJourneys(board.board?.journeys).length > 0 && <div className={`${CHAT_COLUMN} pt-2 pb-1`}><JourneyCard key={id} chatId={id} journeys={board.board!.journeys} topics={board.board!.topics} hidePaths={hidePaths} onAnswer={data.fold.write} onAsk={data.fold.write} onShown={data.setCardShown}
             team={facts.joined ? { word: slimLabel(workingNow(workerViews).length, live), node: <ActivityStrip {...strip!} /> } : undefined} /></div>}</Appear>

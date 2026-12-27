@@ -33,7 +33,7 @@ interface SmartRowProps {
   stale?: boolean;
   /** Picture buttons, beside the row's button (never inside it): a line under the text, or in the wide layout at the end of the name column. */
   media?: ReactNode;
-  /** The actions never wrap, and in the wide layout they start at one place with the last ones at the right edge. */
+  /** In the wide layout the actions never wrap, and they start at one place with the last ones at the right edge. */
   oneLine?: boolean;
 }
 
@@ -48,7 +48,7 @@ export const ROW_RULE = "relative not-first:before:absolute not-first:before:top
 const AT_TEXT = "[&>div>span:first-child]:-ml-1.5 @[54rem]:[&>div>span:first-child]:ml-0";
 
 /** Only the buttons' line (not a form opened in its place); its icons go to the right edge. */
-const ONE_LINE = "[&>div]:flex-nowrap @[54rem]:w-60 @[54rem]:[&>div]:w-full @[54rem]:[&>div>span:last-child]:ml-auto @[60rem]:w-80";
+const ONE_LINE = "@[54rem]:[&>div]:flex-nowrap @[54rem]:w-60 @[54rem]:[&>div]:w-full @[54rem]:[&>div>span:last-child]:ml-auto @[60rem]:w-80";
 
 /** The columns of the wide layout; a row with pictures lends them to its button through a subgrid. */
 const WIDE_COLS = "@[54rem]:grid-cols-[auto_minmax(0,1fr)_fit-content(6rem)_10rem_4.5rem]";
