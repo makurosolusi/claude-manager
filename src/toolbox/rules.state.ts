@@ -1,4 +1,4 @@
-import { goesBeyond, needsOwnerYes } from "./rules.approval.ts";
+import { goesBeyond } from "./rules.approval.ts";
 import { NO_REACH, unionReach } from "./scan.reach.ts";
 import { SHARING_OPEN } from "./sharing.gate.ts";
 import type { Actor, EventName, HistoryEvent, ToolboxReach } from "./store.types.ts";
@@ -83,7 +83,10 @@ function yeses(events: HistoryEvent[], version: number): HistoryEvent[] {
   return all.slice(all.findLastIndex((e) => e.ok === false) + 1);
 }
 
-/** His last word on this content was no: nothing else may stand in for a yes until he says yes to it. */
+/** He said yes to this very content and has not taken it back. */
+export const hasYes = (events: HistoryEvent[], version: number): boolean => yeses(events, version).length > 0;
+
+/** His last word on this content was no:nothing else may stand in for a yes until he says yes to it. */
 export const saidNo = (events: HistoryEvent[], version: number) =>
   eventsOf(events, version).findLast((e) => e.event === "approved")?.ok === false;
 
@@ -96,19 +99,21 @@ const isApproved = (events: HistoryEvent[], version: number, canConfine: boolean
   canConfine ? covers(yeses(events, version), declaredReach(events, version)) : saidYesUnconfined(events, version);
 
 /**
- * Whether this version still waits for the owner. A yes covers other versions that reach no further, but only where
- * the computer can confine: without it nothing is enforced, so each content needs its own yes to run without limits.
+ * Whether this version, however harmless, still waits for the owner's yes to be shared. A yes covers later versions
+ * that reach no further, but only where the computer can confine: without it nothing is enforced, so each content needs
+ * its own yes to run without limits.
  */
 export function awaitsOwnerYes(events: HistoryEvent[], version: number, canConfine: boolean): boolean {
   if (saidNo(events, version)) return true;
-  const reach = declaredReach(events, version);
-  if (!needsOwnerYes(reach, canConfine) || isApproved(events, version, canConfine)) return false;
+  if (isApproved(events, version, canConfine)) return false;
   if (!canConfine) return true;
-  return !events.some((e) => e.event === "approved" && covers(yeses(events, e.version), reach));
+  const reach = declaredReach(events, version);
+  return !events.some((e) => e.event === "approved" && e.version < version && covers(yeses(events, e.version), reach));
 }
 
-const mayBeShared = (events: HistoryEvent[], version: number, canConfine: boolean) =>
-  isReviewed(events, version) && !awaitsOwnerYes(events, version, canConfine);
+/** One that needs a secret never is, as the host cannot give it any. */
+export const mayBeShared = (events: HistoryEvent[], version: number, canConfine: boolean): boolean =>
+  isReviewed(events, version) && !declaredReach(events, version).secrets.length && !awaitsOwnerYes(events, version, canConfine);
 
 /** The version every project gets: the latest share or rollback that still qualifies. */
 export function liveVersion(events: HistoryEvent[], canConfine: boolean): number | null {
@@ -126,11 +131,11 @@ export function versionState(events: HistoryEvent[], version: number, canConfine
 }
 
 /**
- * A version that is not live runs only in the project it was born in, and only confined unless the owner said yes to
- * running it without limits. While sharing is closed that holds for the live version too.
+ * A version that is not live runs only in the project it was born in, also after the owner's no to sharing it, and only
+ * confined unless he said yes to running it without limits. While sharing is closed that holds for the live one too.
  */
 export function mayRun(events: HistoryEvent[], version: number, project: string, canConfine: boolean, sharing = SHARING_OPEN): boolean {
-  if (isArchived(events) || saidNo(events, version)) return false;
+  if (isArchived(events)) return false;
   if (sharing && liveVersion(events, canConfine) === version) return true;
   return created(events, version)?.project === project && (canConfine || saidYesUnconfined(events, version));
 }

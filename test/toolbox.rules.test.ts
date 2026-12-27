@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { goesBeyond, needsOwnerYes } from "../src/toolbox/rules.approval.ts";
+import { goesBeyond } from "../src/toolbox/rules.approval.ts";
 import { awaitsOwnerYes, declaredReach, liveVersion, mayRun, sameActor, seenMoreThanDeclared, seenReach, versionState } from "../src/toolbox/rules.state.ts";
 import { NO_REACH } from "../src/toolbox/scan.reach.ts";
 import type { Actor, EventName, HistoryEvent, ToolboxReach } from "../src/toolbox/store.types.ts";
@@ -37,11 +37,20 @@ describe("toolbox rules", () => {
     expect(sameActor(author, { agentType: "reviewer", managerId: "x", device: "y" })).toBe(true);
   });
 
-  test("what needs a yes", () => {
-    expect(needsOwnerYes(NO_REACH, true)).toBe(false);
-    expect(needsOwnerYes({ ...NO_REACH, project: "read" }, true)).toBe(false);
-    for (const r of [net, { ...NO_REACH, project: "change" as const }, { ...NO_REACH, secrets: ["K"] }]) expect(needsOwnerYes(r, true)).toBe(true);
-    expect(needsOwnerYes(NO_REACH, false)).toBe(true);
+  test("every tool waits for his yes, harmless ones too", () => {
+    for (const r of [NO_REACH, { ...NO_REACH, project: "read" as const }, net, { ...NO_REACH, project: "change" as const }]) {
+      const waiting = shipped(1, r);
+      expect([awaitsOwnerYes(waiting, 1, true), awaitsOwnerYes(waiting, 1, false), liveVersion(waiting, true), mayRun(waiting, 1, "other", true, true)]).toEqual([true, true, null, false]);
+      const yes = [...waiting, ev("approved", 1, { reach: r })];
+      expect([awaitsOwnerYes(yes, 1, true), liveVersion(yes, true), mayRun(yes, 1, "other", true, true)]).toEqual([false, 1, true]);
+    }
+  });
+
+  test("a yes covers no earlier version, and a tool that needs a secret is never live", () => {
+    const later = [...shipped(1), ...shipped(2), ev("approved", 2)];
+    expect([awaitsOwnerYes(later, 1, true), awaitsOwnerYes(later, 2, true), liveVersion(later, true)]).toEqual([true, false, 2]);
+    const secret = { ...NO_REACH, secrets: ["K"] };
+    expect(liveVersion([...shipped(1, secret), ev("approved", 1, { reach: secret })], true)).toBeNull();
   });
 
   test("only a wider reach asks again", () => {
@@ -62,7 +71,7 @@ describe("toolbox rules", () => {
 
   test("asks by the declared reach, and shows what was seen beyond it", () => {
     const wide: ToolboxReach = { project: "change", network: true, hosts: [], secrets: ["*"] };
-    const events = [ev("created", 1), ev("tested", 1, { reach: wide }), ev("reviewed", 1, { by: reviewer }), ev("shared", 1)];
+    const events = [ev("created", 1), ev("tested", 1, { reach: wide }), ev("reviewed", 1, { by: reviewer }), ev("approved", 1), ev("shared", 1)];
     expect(declaredReach(events, 1)).toEqual(NO_REACH);
     expect(seenReach(events, 1)).toEqual(wide);
     expect([seenMoreThanDeclared(events, 1), seenMoreThanDeclared(shipped(1), 1)]).toEqual([true, false]);
@@ -98,12 +107,12 @@ describe("toolbox rules", () => {
     expect(goesBeyond({ ...net, hosts: [] }, { ...net, hosts: [] })).toBe(false);
   });
 
-  test("the owner's no blocks that version, whatever else would cover it", () => {
+  test("the owner's no keeps that version at home, whatever else would cover it", () => {
     const v1 = [...shipped(1, net), ev("approved", 1, { reach: net })];
     for (const reach of [net, NO_REACH]) {
       const events = [...v1, ...shipped(2, reach), ev("approved", 2, { reach, ok: false })];
       expect([awaitsOwnerYes(events, 2, true), versionState(events, 2, true)]).toEqual([true, "reviewed"]);
-      expect([mayRun(events, 2, "born", true), mayRun(events, 2, "other", true)]).toEqual([false, false]);
+      expect([mayRun(events, 2, "born", true, true), mayRun(events, 2, "other", true, true), mayRun(events, 2, "born", false, true)]).toEqual([true, false, false]);
       // v1 stays live and runnable.
       expect([awaitsOwnerYes(events, 1, true), liveVersion(events, true), mayRun(events, 1, "other", true, true)]).toEqual([false, 1, true]);
       const lifted = [...events, ev("approved", 2, { reach })];
@@ -126,16 +135,16 @@ describe("toolbox rules", () => {
   });
 
   test("rollback inside the approved set asks nothing", () => {
-    const events = [...shipped(1), ...shipped(2), ev("rolled-back", 1)];
+    const events = [...shipped(1), ev("approved", 1), ...shipped(2), ev("rolled-back", 1)];
     expect(liveVersion(events, true)).toBe(1);
   });
 
   test("a draft runs only where it was born; archive can be undone", () => {
     const draft = [ev("created", 1)];
     expect([mayRun(draft, 1, "born", true), mayRun(draft, 1, "other", true)]).toEqual([true, false]);
-    const live = shipped(1);
-    // While sharing is closed, as it is, a live version stays in its project too.
-    expect([mayRun(live, 1, "other", true, true), mayRun(live, 1, "other", true), mayRun(live, 1, "born", true)]).toEqual([true, false, true]);
+    const live = [...shipped(1), ev("approved", 1)];
+    // While sharing is closed a live version stays in its project too.
+    expect([mayRun(live, 1, "other", true, true), mayRun(live, 1, "other", true, false), mayRun(live, 1, "born", true, false)]).toEqual([true, false, true]);
     const gone = [...live, ev("archived", 1)];
     expect([versionState(gone, 1, true), liveVersion(gone, true), mayRun(gone, 1, "born", true)]).toEqual(["archived", null, false]);
     const back = [...gone, ev("restored", 1)];

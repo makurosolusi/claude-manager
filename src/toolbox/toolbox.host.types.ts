@@ -59,6 +59,11 @@ export interface ToolProposeArgs {
   cases: ToolCase[];
 }
 
+/** What the owner decides. An answer names the exact content he was shown: the sha256 covers the reach as well. */
+export type ToolOwnerArgs =
+  | { action: "archive" | "restore" | "withdraw"; id: string; by: string; key?: string }
+  | { action: "approve" | "refuse"; id: string; version: number; sha256: string; by: string; key?: string };
+
 /** `argv` is the words after `tools`; its hash finds the permit, which alone says who asks. `cwd` is the CLI's folder. */
 export interface ToolsVerbs {
   "tools.run": { args: { argv: string[]; cwd: string }; result: ToolRefusal | ToolRunReply };
@@ -68,5 +73,5 @@ export interface ToolsVerbs {
   /** `seen`: how many asked for nearly the same, other projects counting as one; `told`: the calling manager was told now. */
   "tools.need": { args: { argv: string[]; cwd: string }; result: ToolRefusal | { seen: number; told: boolean } };
   /** The dashboard's alone: `key` is this boot's dashboard key, `by` the owner's display name for the history. */
-  "tools.owner": { args: { action: "archive" | "restore"; id: string; by: string; key?: string }; result: ToolRefusal | { ok: true } };
+  "tools.owner": { args: ToolOwnerArgs; result: ToolRefusal | { ok: true } };
 }
