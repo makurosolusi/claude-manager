@@ -159,6 +159,30 @@ describe("the matter of a request", () => {
     expect(Buffer.byteLength(matterBlock(body))).toBeLessThanOrEqual(MATTER_BYTES_MAX);
   });
 
+  /** An order, one pressed follow-up and a marked answer; returns the pressed follow-up's matter. */
+  async function pressed(first: string, then: string, said: string) {
+    const task = await order(uid(1), first, "Add a logout button");
+    await follow(uid(2), task, then);
+    chat(NOW_SESSION, [user(uid(1), first), user(uid(2), reply(task, then)), answer(uid(10), `[T-${task}] ${said}`)]);
+    return (await get(`?message=${uid(2)}`)).body;
+  }
+
+  // Each follows a sync loop that never ended, which no test timeout can stop.
+  test("ends when a piece cannot be shortened any further", async () => {
+    const body = await pressed("a".repeat(8000), "c".repeat(8000), "b".repeat(500));
+    expect(body.pieces.map((p) => p.kind)).toEqual(["order", "said", "answer"]);
+    for (const p of body.pieces) expect(p.text.length).toBeGreaterThanOrEqual(1);
+    expect(body.pieces.at(-1)!.text.length).toBeLessThanOrEqual(200);
+    expect(Buffer.byteLength(matterBlock(body))).toBeLessThanOrEqual(MATTER_BYTES_MAX);
+  }, 5000);
+
+  test.each(["€", "😀", "a\n"])("fits when every message is full of %j", async (unit) => {
+    const full = (count: number) => `WORD ${unit.repeat(count)}`;
+    const body = await pressed(full(3990), full(3990), full(2000));
+    expect(body.pieces.map((p) => p.kind)).toEqual(["order", "said", "answer"]);
+    expect(Buffer.byteLength(matterBlock(body))).toBeLessThanOrEqual(MATTER_BYTES_MAX);
+  }, 5000);
+
   test("404s a task of another project and a task that is no owner request, with none of its text", async () => {
     const make = (project: string, source: "owner" | "manager") =>
       upsertTask(tasks.db!, { project, cwd: "/p", title: "SECRETWORD plan", source }, BY, Date.now()).task.id;
