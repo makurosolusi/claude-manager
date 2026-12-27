@@ -345,6 +345,32 @@ Two results, disjoint files, side by side.
 - What the owner decided about a task or about the request above it stays his: a manager can not `continue` or `drop` a step of a request he
   put off, nor a step he is asked about.
 
+### Wishes in detail (package H)
+
+Two results after each other: H1 the rule in the host, H2 the ways in (tools, page route, command, docs).
+
+**H1.** New `tasks/tasks.wishes.ts`; `tasks/tasks.inbox.ts`, `tasks/tasks.close.ts`, `tasks/tasks.finish.ts`, `tasks/tasks.verbs.types.ts`.
+
+- **A wish** is one line of 3 to 160 characters, spaces flattened, secrets masked; at most 12 per request; the same text twice is one.
+- **`wishes?: string[]` in `tasks.file`** for `task` and `merge`. A new list starts at 1; a merge goes on after the last number. The first
+  wishes merged into a request without a list put its title before them as wish 1, so the old part is not lost. A merge without `wishes`
+  into a request that has a list adds his own words, cut to 160, as one open wish; with less than 3 characters of his own, nothing.
+- **Must list** (`mustList`): the request has no list and his own words on it (no quote, no picture mark) are longer than 400 characters
+  or came in two or more messages.
+- **`wishes?` in `tasks.close`:** `{ n?: number; text?: string; state: "done" | "dropped" | "moved"; note?: string; to?: number }[]`. `n`
+  settles a wish of the list; `text` without `n` adds one and settles it in the same call. Only when exactly one owner request is in the
+  call. `dropped` needs `note`; `moved` needs `to`, an open task of the same project that is not the request or a step of it.
+- **As done** the close is refused as a whole while a wish is open or the list must be given: it names each open wish with its number
+  (60 characters each, 12 at most) and shows one example of an answer. Cancelled needs no answers. The owner's own close is never refused
+  and leaves the wishes as they are.
+- **By itself** a request with an open wish, or one that must list, never closes; what he is offered then says "a wish without an answer".
+- **Filing as a question by a manager** needs `answer`, one line of at most 300 characters, kept in `task_inbox.answer`. When his words
+  are more than a plain question (`isPlainQuestion`) it is refused with "file it as a task, or merge it"; `force: true` files it anyway,
+  for words that ask for nothing. The owner and the app itself need neither.
+
+**H2.** `request_file` and `tasks_close` in `tasks/tasks.mcp.ts`, the fields of `tasks.file` in `server/tasks.api.write.ts` and
+`control/ops.tasks.ts`, `--wishes` and `--result` in `commands/tasks.command.ts`, `docs/managers.md`.
+
 ## Cases
 
 1. A chat is condensed with 30 open items and a very long conversation → every open item is named or counted; files and commands give way first.
