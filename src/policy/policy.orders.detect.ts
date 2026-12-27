@@ -127,11 +127,11 @@ export function detectOrder(prompt: string): OrderCap[] {
 /**
  * The caps a negated clause names: "jangan push dulu", "don't push yet", "stop release", "jangan ubah policy". Callers
  * drop turns the host delivered first (`wasDelivered`); a marker in the text hides nothing here. Pasted and quoted text
- * are dropped.
+ * are dropped, and so is a leading reply or matter block.
  */
 export function detectRevoke(prompt: string): OrderCap[] {
   const found = new Set<OrderCap>();
-  for (const clause of flatten(prompt).split(/[.!?\n;]/).flatMap((s) => s.split(CLAUSE_SPLIT_RE))) {
+  for (const clause of flatten(splitReply(prompt).text).split(/[.!?\n;]/).flatMap((s) => s.split(CLAUSE_SPLIT_RE))) {
     if (!NEGATION_RE.test(clause)) continue;
     for (const w of clause.split(/\s+/)) {
       const k = w.replace(/^[^\w-]+|[^\w-]+$/g, "");

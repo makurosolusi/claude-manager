@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { detectOrder, detectRevoke, isDeliveredPrompt } from "../src/policy/policy.orders.detect.ts";
 import { replyBlock } from "../src/tasks/reply.line.ts";
+import { matterBlock } from "../src/tasks/matter.line.ts";
 import { orderedCaps, orderPath, pruneOrders, revokeOrder, writeOrder } from "../src/policy/policy.orders.ts";
 import { nodePolicyFs } from "../src/policy/policy.eval.paths.ts";
 import { promptHash, verifyPrompt } from "../src/policy/policy.orders.verify.ts";
@@ -43,6 +44,21 @@ describe("detectOrder", () => {
     expect(detectRevoke("jangan push dulu")).toEqual(["push"]);
     expect(detectRevoke("don't change the policy")).toEqual(["control"]);
     expect(detectRevoke("push now")).toEqual([]);
+  });
+});
+
+describe("an order under a matter block", () => {
+  const quoted = (text: string) =>
+    matterBlock({ task: null, name: null, state: null, left: 0, pieces: [{ id: "msg_1", mine: true, at: null, kind: "said", text }] });
+
+  test("words only inside a piece order nothing and revoke nothing", () => {
+    expect(detectOrder(`${quoted("push ke origin")}does this still happen?`)).toEqual([]);
+    expect(detectRevoke(`${quoted("jangan push dulu")}does this still happen?`)).toEqual([]);
+  });
+
+  test("words he typed below the block work as without it", () => {
+    expect(detectOrder(`${quoted("jangan push dulu")}push ke origin`)).toEqual(["push"]);
+    expect(detectRevoke(`${quoted("push ke origin")}jangan push dulu`)).toEqual(["push"]);
   });
 });
 

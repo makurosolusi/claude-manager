@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { replyBlock } from "../src/tasks/reply.line.ts";
+import { matterBlock } from "../src/tasks/matter.line.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { capture, checkTitle, DuplicateRequest, fileRows, INBOX_ROW_KEEP_MS, listInbox,NUDGE_BACKOFF_MS, nudgeInbox, pruneInbox, renameVerb, shortName, skipsInbox, tasksByMessage } from "../src/tasks/tasks.inbox.ts";
 import { getTask, listHistory, listTasks, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
@@ -163,6 +164,41 @@ describe("file", () => {
     cap(d, "u1", "add dark mode to the settings page please");
     const { task } = fileTask(d, [1], "Settings dark mode");
     expect(listHistory(d, task!.id).items.map((h) => [h.kind, h.new])).toEqual([["comment", "add dark mode to the settings page please"], ["created", "todo"]]);
+  });
+
+  const discussed = (task: number, words: string) =>
+    `${matterBlock({ task, name: "Dark mode", state: "done", left: 0, pieces: [{ id: "msg_1", mine: false, at: null, kind: "answer", text: `zebraanswer ${"x".repeat(3000)}` }] })}${words}`;
+  const doneTask = (d: ReturnType<typeof db>) => {
+    const { task } = upsertTask(d, { project: "-p", cwd: "/p", title: "Add dark mode to settings", source: "owner" }, BY, NOW);
+    d.run("UPDATE tasks SET status = 'done' WHERE id = ?", [task.id]);
+    return task.id;
+  };
+
+  test("the row of a message with a matter block keeps his words, never the quoted ones", () => {
+    const d = db();
+    cap(d, "u1", discussed(1, "also darken the sidebar"));
+    const [row] = listInbox(d, {});
+    expect(row!.text).toContain("[Discussing again T-1 (done)");
+    expect(row!.text).toContain("> …");
+    expect(row!.text).toContain("also darken the sidebar");
+    expect(row!.text).not.toContain("zebraanswer");
+  });
+
+  test("a new order under a block about a done task is merged into it and opens it again", () => {
+    const d = db();
+    const id = doneTask(d);
+    cap(d, "u1", discussed(id, "also darken the sidebar"));
+    const r = fileRows({ db: d, now: () => NOW }, { ids: [1], action: "merge", into: id, by: BY });
+    expect(r).toMatchObject({ state: "merged", task: { id, status: "todo" } });
+    expect(listHistory(d, id).items.find((h) => h.kind === "status")).toMatchObject({ old: "done", new: "todo", ref: "decide:reopen" });
+  });
+
+  test("a plain reply about a done task is not merged into it", () => {
+    const d = db();
+    const id = doneTask(d);
+    cap(d, "u1", `${replyBlock({ id: "msg_1", mine: false, at: null, task: id, text: "done" })}also darken the sidebar`);
+    expect(() => fileRows({ db: d, now: () => NOW }, { ids: [1], action: "merge", into: id, by: BY })).toThrow(`T-${id} is done`);
+    expect(getTask(d, id)!.status).toBe("done");
   });
 
   test("merge refuses a task of another project", () => {

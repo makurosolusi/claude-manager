@@ -2,6 +2,7 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, renameSync, rm
 import { join } from "node:path";
 import { withoutLabels } from "../attachments/picture.marks.ts";
 import { brainDir, ensureBrainDir } from "../brain/brain.paths.ts";
+import { shortBlock } from "../tasks/matter.line.ts";
 import { openTitles } from "../tasks/tasks.open.ts";
 import { appDir } from "../app.paths.ts";
 import { listRecords } from "../verify/verify.store.ts";
@@ -144,7 +145,7 @@ function ownerMessage(line: string, strip: Strip): OwnerMessage | null {
   const c = withoutLabels(queued ? queued.prompt : e.message?.content);
   const text = typeof c === "string" ? c : Array.isArray(c) && !c.some((b) => b?.type === "tool_result") ? c.filter((b) => b?.type === "text").map((b) => String(b.text)).join("\n") : "";
   const words = ownWords(strip(text).trim());
-  return words ? { uuid: typeof e.uuid === "string" ? e.uuid : "", at: Date.parse(String(e.timestamp)) || 0, text: redactSecrets(words) } : null;
+  return words ? { uuid: typeof e.uuid === "string" ? e.uuid : "", at: Date.parse(String(e.timestamp)) || 0, text: redactSecrets(shortBlock(words)) } : null;
 }
 
 /** The owner's last `max` messages in the transcript, oldest first. Throws when it can't be read. */

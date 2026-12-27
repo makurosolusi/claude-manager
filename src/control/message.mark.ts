@@ -1,3 +1,4 @@
+import { stripReply } from "../tasks/reply.line.ts";
 import type { Caller } from "./control.caller.ts";
 
 /** Start of every message a command or peer sends: `by` is `cli` or `manager:<id>`. Shared by the server and the web page. */
@@ -45,7 +46,7 @@ export function withoutBriefing(text: string): string {
  * titles read clean too.
  */
 export function titleText(raw: string): string {
-  const text = withoutBriefing(raw);
+  const text = withoutBriefing(stripReply(raw)); // quoted words are no topic
   const unmarked = text.replace(TITLE_MARK_RE, "");
   const own = unmarked.replace(PEER_HEADER_RE, "");
   if (unmarked !== text || !text.startsWith(HOST_PREFIX)) return HANDOVER_RE.test(own) ? "" : own;

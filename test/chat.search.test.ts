@@ -14,6 +14,7 @@ import type { ChatLast, ChatSearchPage } from "../src/search/search.types.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import { MINE_PAGE, searchModule } from "../src/server/search.api.ts";
+import { matterBlock } from "../src/tasks/matter.line.ts";
 import { replyBlock } from "../src/tasks/reply.line.ts";
 import { TOKEN_HEADER } from "../src/server/write.guard.ts";
 import { TELEGRAM_LABEL } from "../src/telegram/telegram.label.ts";
@@ -353,13 +354,14 @@ describe("GET /api/search", () => {
       user("satu"),
       answer("jawaban"),
       user(`${replyBlock(source)}dua`),
+      user(`${matterBlock({ task: null, name: null, state: null, left: 0, pieces: [{ ...source, kind: "answer" }] })}dua lagi`),
       user('tiga\n\n[Owner is pointing at: button "Simpan" on /x (ref a1)]'),
       user("empat\n\n[msg 0a1b2c]"),
     ]);
     chat(uuid(2), [user("milik chat lain")]);
     await ready();
     const page = await mine();
-    expect(page.messages.map((m) => m.line)).toEqual(["empat", "tiga", "dua", "satu"]);
+    expect(page.messages.map((m) => m.line)).toEqual(["empat", "tiga", "dua lagi", "dua", "satu"]);
     expect(page).toMatchObject({ before: null, state: "ready" });
     expect(page.messages[0]!.at > page.messages[1]!.at).toBe(true);
     expect((await mine("", uuid(2))).messages.map((m) => m.line)).toEqual(["milik chat lain"]);

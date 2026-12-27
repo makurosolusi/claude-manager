@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { withoutMarks } from "../attachments/picture.marks.ts";
 import { CliError } from "../cli.error.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
+import { shortBlock } from "./matter.line.ts";
 import { stripPointing } from "./pointing.line.ts";
 import { splitReply, stripReply } from "./reply.line.ts";
 import { holdOf } from "./tasks.decide.ts";
@@ -56,7 +57,7 @@ export function capture(db: Database, a: CaptureArgs, now: number): { captured: 
   if (about && replyOn(db, about.id, a.uuid) === "withdrawn") return { captured: false }; // told again after he took it back
   const row = db.query<{ id: number }, [string, string, string, string, string, string, number]>(`INSERT INTO task_inbox (manager_id, project, cwd, channel, msg_uuid, text, at)
     VALUES (?,?,?,?,?,?,?) ON CONFLICT(msg_uuid) DO NOTHING RETURNING id`)
-    .get(a.managerId, a.project, a.cwd, a.channel, a.uuid, a.text.trim().slice(0, INBOX_TEXT_MAX), now);
+    .get(a.managerId, a.project, a.cwd, a.channel, a.uuid, shortBlock(a.text.trim()).slice(0, INBOX_TEXT_MAX), now);
   return row ? { captured: true, id: row.id } : { captured: false };
 }
 
@@ -200,6 +201,20 @@ function mergedComment(db: Database, id: number, rows: readonly InboxItem[], by:
   if (fresh.length) addHistory(db, id, { kind: "comment", new: fresh.map((r) => r.text).join("\n\n").slice(0, TASK_COMMENT_MAX), why: "owner request merged" }, by, now);
 }
 
+/** True when a row was sent under a "Discussing again" block naming this task: such an order may open it again. */
+export const discussedAgain = (rows: readonly { text: string }[], id: number): boolean =>
+  rows.some((r) => {
+    const reply = splitReply(r.text).reply;
+    return !!reply?.matter && reply.task === id;
+  });
+
+/** Sets a closed task that rows were merged into back to work; an open one stays as it is. Run inside the merge's transaction. */
+function reopen(db: Database, id: number, by: string, now: number): void {
+  const task = getTask(db, id)!;
+  if (OPEN_STATUSES.includes(task.status)) return;
+  applyStep(db, task, { status: "todo", why: null, history: [{ kind: "status", field: "status", old: task.status, new: "todo", ref: "decide:reopen" }] }, by, now);
+}
+
 /** `tasks.file`: files open rows as a new task (409 + the task when it repeats an open one), a merge, a question, or a drop. */
 export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: Task | null; label?: string; kept?: true } {
   if (typeof a.by !== "string" || !a.by) throw new CliError("by must be set");
@@ -220,13 +235,14 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
     const into = typeof a.into === "number" ? getTask(d.db, a.into) : null;
     if (!into) throw new CliError(`no task ${typeof a.into === "number" ? taskRef(a.into) : "?"} to merge into`, 1, "not_found");
     if (into.project !== first.project) throw new CliError(`${taskRef(into.id)} belongs to another project; merge only within the request's project`);
-    if (!OPEN_STATUSES.includes(into.status)) throw conflict(`${taskRef(into.id)} is ${into.status}; file a new task instead`, TARGET_CLOSED);
+    if (!OPEN_STATUSES.includes(into.status) && !discussedAgain(rows, into.id)) throw conflict(`${taskRef(into.id)} is ${into.status}; file a new task instead`, TARGET_CLOSED);
     d.db.transaction(() => {
       mergedComment(d.db, into.id, rows, a.by, now);
+      reopen(d.db, into.id, a.by, now);
       if (label) setLabel(d.db, into.id, label);
       close("merged", into.id);
     }).immediate();
-    return { state: "merged", task: into };
+    return { state: "merged", task: getTask(d.db, into.id)! };
   }
   if (a.action !== "task") throw new CliError('action must be "task", "merge", "question" or "drop"');
   const title = checkTitle(a.title);
@@ -261,7 +277,7 @@ function refile(d: FileDeps, rows: InboxItem[], a: FileArgs): { state: InboxStat
   const target = typeof wanted === "number" ? getTask(d.db, wanted) : null;
   if (!target) throw new CliError(merge ? `no task ${typeof wanted === "number" ? taskRef(wanted) : "?"} to merge into` : "these rows are merged already; merge them", 1, "not_found");
   if (target.project !== rows[0]!.project) throw new CliError(`${taskRef(target.id)} belongs to another project; merge only within the request's project`);
-  if (!OPEN_STATUSES.includes(target.status)) throw conflict(`${taskRef(target.id)} is ${target.status}; file a new task instead`, TARGET_CLOSED);
+  if (!OPEN_STATUSES.includes(target.status) && !(merge && discussedAgain(rows, target.id))) throw conflict(`${taskRef(target.id)} is ${target.status}; file a new task instead`, TARGET_CLOSED);
   const kept = !merge && isManager(a.by) && ownerTitled(d.db, target.id);
   const title = merge || kept ? null : checkTitle(a.title);
   const label = shortName(a.label);
@@ -271,6 +287,7 @@ function refile(d: FileDeps, rows: InboxItem[], a: FileArgs): { state: InboxStat
     if (label) setLabel(d.db, target.id, label);
     const moved = rows.filter((r) => r.taskId !== target.id);
     mergedComment(d.db, target.id, moved, a.by, now);
+    if (merge) reopen(d.db, target.id, a.by, now);
     for (const r of rows) {
       d.db.run("UPDATE task_inbox SET state = ?, task_id = ?, filed_at = ?, filed_by = ? WHERE id = ?", [r.taskId === target.id ? "filed" : "merged", target.id, now, a.by, r.id]);
     }
