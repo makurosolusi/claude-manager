@@ -47,7 +47,7 @@ const SWEPT = "sweep-";
 /** History `ref` of a close by that pass. */
 export const sweptRef = (ref: string | null): boolean => ref?.startsWith(AUTO + SWEPT) === true;
 /** Who may close, answer or put off: the owner on this dashboard, a paired device or his Telegram. */
-export const BY_RE =/^(?:owner:[^\s]{1,80}|telegram:-?\d{1,20})$/;
+export const BY_RE = /^(?:owner:[^\s]{1,80}|telegram:-?\d{1,20})$/;
 /** SQL: a history row he wrote. */
 const HIS = "(by LIKE 'owner:%' OR by LIKE 'telegram:%')";
 /**

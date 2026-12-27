@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { addQuestion } from "../src/tasks/questions.store.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { applyStep, getTask, upsertTask, type NewTask } from "../src/tasks/tasks.store.ts";
 import { sweepSteps } from "../src/tasks/tasks.sweep.steps.ts";
@@ -34,9 +35,12 @@ describe("sweepSteps", () => {
     const todo = s.add("todo", parent);
     const doc = s.add("todo", parent, { kind: "plan" });
     s.closed(parent);
-    expect(sweepSteps(s.db, 10)).toBe(3);
+    expect(sweepSteps(s.db, 10).sort((a, b) => a - b)).toEqual([review, below, doc]);
     expect(s.statuses(review, below, todo, doc)).toEqual(["done", "done", "todo", "done"]);
-    expect(sweepSteps(s.db, 11)).toBe(0);
+    const written = () => s.db.query("SELECT total_changes() AS n").get();
+    const before = written();
+    expect(sweepSteps(s.db, 11)).toEqual([]);
+    expect(written()).toEqual(before);
     applyStep(s.db, getTask(s.db, parent)!, { status: "review", why: null, undo: true, history: [{ kind: "status", field: "status", old: "done", new: "review" }] }, "owner:loopback", 12);
     expect(s.statuses(parent, review, below, todo, doc)).toEqual(["review", "review", "review", "todo", "todo"]);
   });
@@ -48,7 +52,22 @@ describe("sweepSteps", () => {
     s.closed(merged, "merged");
     const born = s.add("done");
     const lone = s.add("review", born);
-    expect(sweepSteps(s.db, 10)).toBe(0);
+    expect(sweepSteps(s.db, 10)).toEqual([]);
     expect(s.statuses(under, lone)).toEqual(["review", "review"]);
+  });
+
+  test.each(["done", "cancelled"] as const)("under a %s parent only review steps and documents close; what nobody finished or decided stays", (to) => {
+    const s = setup();
+    const parent = s.add("review");
+    const review = s.add("review", parent);
+    const doc = s.add("todo", parent, { kind: "plan" });
+    const parked = s.add("blocked", parent, { assigneeName: "owner" });
+    const asked = s.add("review", parent);
+    addQuestion(s.db, { managerId: "m1", project: "p", taskId: asked, text: "Which one?", recommend: null, options: [], source: "tool", askedAt: 1 });
+    const open = [s.add("todo", parent), s.add("in_progress", parent), s.add("blocked", parent)];
+    s.closed(parent);
+    s.db.run("UPDATE tasks SET status = ? WHERE id = ?", [to, parent]);
+    expect(sweepSteps(s.db, 10)).toEqual([review, doc]);
+    expect(s.statuses(review, doc, parked, asked, ...open)).toEqual([to, to, "blocked", "review", "todo", "in_progress", "blocked"]);
   });
 });

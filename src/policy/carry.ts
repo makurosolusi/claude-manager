@@ -132,7 +132,7 @@ export function buildCarry(s: CarrySource): Carry {
   };
 }
 
-const isEmpty = (c: Carry) => [c.work.rows, c.requests,c.unfiled, c.questions, c.helpers, c.orders, c.decisions, c.files, c.commands, c.tasks].every((l) => !l.length);
+const isEmpty = (c: Carry) => [c.work.rows, c.requests, c.unfiled, c.questions, c.helpers, c.orders, c.decisions, c.files, c.commands, c.tasks].every((l) => !l.length);
 
 const HEAD = "# Carried over (claude-manager: from the app's own data, because this chat was just condensed)\nThis is what is still open. The owner's words are quoted as he wrote them.";
 const ref = (r: { id: number }) => `T-${r.id}`;

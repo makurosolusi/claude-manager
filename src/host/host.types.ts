@@ -320,7 +320,7 @@ export const HOST_VERBS = [
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
   "ping", "list", "busy", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss", "claude.auth", "claude.status", "connections.usedBy", "connections.hostEnv",
   "workers.list", "board", "shells.list", "shells.tail", "shutdown", "term.subscribe", "grants.list", "changes.list", "changes.diff", "remotes.subscribe", "remotes.state",
-  "tasks.list", "tasks.get", "tasks.analytics", "tasks.digest", "tasks.byMessage", "tasks.usual", "tasks.requests", "tasks.request", "tasks.timeline", "tasks.timeline.projects", "needs.list", "questions.list", "since.get", "since.now", "habits.get", "habits.rules", "telegram.status", "telegram.history", "sleep.changed", "sound.rang", "fs.areas", "voice.status",
+  "tasks.list", "tasks.get", "tasks.hanging", "tasks.analytics", "tasks.digest", "tasks.byMessage", "tasks.usual", "tasks.requests", "tasks.request", "tasks.timeline", "tasks.timeline.projects", "needs.list", "questions.list", "since.get", "since.now", "habits.get", "habits.rules", "telegram.status", "telegram.history", "sleep.changed", "sound.rang", "fs.areas", "voice.status",
 ]);
 
 /** A request as sent by `hostCall` (no id yet). */

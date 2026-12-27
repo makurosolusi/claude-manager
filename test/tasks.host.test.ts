@@ -433,7 +433,7 @@ describe("steps left open under closed tasks", () => {
     await t.tick();
     expect(getTask(t.db!, step)!.status).toBe("done");
     const said = () => logs.filter((l) => l.includes("left open under closed tasks"));
-    expect(said()).toEqual(["tasks: closed 1 steps left open under closed tasks"]);
+    expect(said()).toEqual(["tasks: closed 1 steps left open under closed tasks: T-2"]);
     const rows = listHistory(t.db!, step).items.length;
     await t.tick();
     expect(listHistory(t.db!, step).items).toHaveLength(rows);

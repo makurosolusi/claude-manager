@@ -3,7 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import { holdOf } from "./tasks.decide.ts";
 import { cleanText } from "./tasks.owner.ts";
-import { applyStep, closesWith, getTask, liveRun, putOffByOwner, stepsOf } from "./tasks.store.ts";
+import { applyStep, closesWith, getTask, liveRun, putOffByOwner, stepsOf, waitsOnOwner } from "./tasks.store.ts";
 import type { TasksHost } from "./tasks.sync.ts";
 import { OPEN_STATUSES, taskRef, type Task } from "./tasks.types.ts";
 import type { TasksVerbs } from "./tasks.verbs.types.ts";
@@ -34,7 +34,10 @@ type Args = TasksVerbs["tasks.close"]["args"];
 /** Most steps one refusal names, and the longest title it quotes. */
 const NAMED_MAX = 5;
 const TITLE_MAX = 60;
-const named = (t: Task): string => `${taskRef(t.id)} "${t.title.length > TITLE_MAX ? `${t.title.slice(0, TITLE_MAX)}…` : t.title}"`;
+const named = (t: Task): string => {
+  const title = redactSecrets(t.title); // before the cut, which could leave half a secret unrecognised
+  return `${taskRef(t.id)} "${title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX)}…` : title}"`;
+};
 
 /** What stands against closing `tasks` as `as`: work a helper is on, and for done the steps that would stay open. */
 function unfinished(db: Database, tasks: readonly Task[], as: Args["as"], by: string): string[] {
@@ -45,7 +48,8 @@ function unfinished(db: Database, tasks: readonly Task[], as: Args["as"], by: st
       if (found.has(s.id)) continue;
       if (liveRun(db, s.id)) found.set(s.id, `a helper still works on ${named(s)}; wait for it or stop it first`);
       else if (as === "done" && !asked.has(s.id) && OPEN_STATUSES.includes(s.status) && !putOffByOwner(db, s.id) && !closesWith(db, s, as, by)) {
-        found.set(s.id, `${named(s)} under ${taskRef(t.id)} is still open (${s.status}); finish it, or close it in the same call`);
+        const stands = waitsOnOwner(db, s) ? "still waits on the owner; ask him" : `is still open (${s.status}); finish it`;
+        found.set(s.id, `${named(s)} under ${taskRef(t.id)} ${stands}, or close it in the same call`);
       }
     }
   }

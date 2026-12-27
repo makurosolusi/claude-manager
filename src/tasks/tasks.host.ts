@@ -152,7 +152,9 @@ export async function tasksTick(s: SyncCtx, finish: Finish): Promise<void> {
   await step("review check", () => syncReview(s));
   await step("steps under closed tasks", async () => {
     const closed = sweepSteps(s.db, s.now());
-    if (closed > 0) s.log(`tasks: closed ${closed} steps left open under closed tasks`);
+    if (!closed.length) return;
+    const ids = closed.slice(0, 20).map(taskRef).join(", ") + (closed.length > 20 ? ` and ${closed.length - 20} more` : "");
+    s.log(`tasks: closed ${closed.length} steps left open under closed tasks: ${ids}`);
   });
   await step("finished requests", () => finish.tick());
   const brains = new Map(managers.map((m) => [m.brainKey, m.cwd]));

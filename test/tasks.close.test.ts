@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
+import { addQuestion, answerQuestion } from "../src/tasks/questions.store.ts";
 import { runTasks } from "../src/commands/tasks.command.ts";
 import { HostCallError } from "../src/host/host.client.ts";
 import type { HostCall } from "../src/host/host.types.ts";
@@ -145,16 +146,68 @@ describe("closing a request with its steps", () => {
   const run = (s: Setup, taskId: number, aside = false) => upsertRun(s.db, { managerId: MID, runKey: `r-${taskId}`, taskId, agentId: null, name: null, role: "coder", model: null,
     wstatus: "running", link: "explicit", rid: null, startedAt: 1000, resumedAt: null, aside });
 
-  test("review, parked and document steps close in the same move, and Undo opens exactly those with their status and reason", () => {
+  const parked = (s: Setup, req: number) => step(s, req, "blocked", { assigneeName: "owner", why: "needs a key" });
+  const ask = (s: Setup, taskId: number) => addQuestion(s.db, { managerId: MID, project: "-tmp-proj", taskId, text: "Which one?", recommend: null, options: [], source: "tool", askedAt: 1000 }).id;
+
+  test("review and document steps close in the same move, and Undo opens exactly those with their status", () => {
     const s = setup();
     const req = s.add("review");
     const earlier = step(s, req, "done");
-    const ids = [step(s, req, "review"), step(s, req, "review"), step(s, req, "backlog", { kind: "plan" }), step(s, req, "blocked", { assigneeName: "owner", why: "needs a key" })];
+    const ids = [step(s, req, "review"), step(s, req, "review"), step(s, req, "backlog", { kind: "plan" })];
     close(s, [req]);
-    expect(statuses(s, ...ids)).toEqual(["done", "done", "done", "done"]);
+    expect(statuses(s, ...ids)).toEqual(["done", "done", "done"]);
     owner(s, req, "done", "review", true);
-    expect(statuses(s, ...ids, earlier)).toEqual(["review", "review", "backlog", "blocked", "done"]);
-    expect(getTask(s.db, ids[3]!)!.why).toBe("needs a key");
+    expect(statuses(s, ...ids, earlier)).toEqual(["review", "review", "backlog", "done"]);
+  });
+
+  test("a step that waits on the owner refuses done, parked or asked about, until it is in the same call", () => {
+    for (const make of [parked, (s: Setup, req: number) => { const id = step(s, req, "review"); ask(s, id); return id; }]) {
+      const s = setup();
+      const req = s.add("review");
+      const waits = make(s, req);
+      const title = getTask(s.db, waits)!.title;
+      expect(fails(() => close(s, [req])).message).toBe(`nothing closed: T-${waits} "${title}" under T-${req} still waits on the owner; ask him, or close it in the same call`);
+      expect(getTask(s.db, req)!.status).toBe("review");
+      close(s, [req, waits]);
+      expect(statuses(s, req, waits)).toEqual(["done", "done"]);
+    }
+  });
+
+  test("a manager's cancel takes a parked step, and Undo gives it its status and reason back", () => {
+    const s = setup();
+    const req = s.add("review");
+    const waits = parked(s, req);
+    close(s, [req], "cancelled");
+    expect(getTask(s.db, waits)!.status).toBe("cancelled");
+    owner(s, req, "cancelled", "review", true);
+    expect(getTask(s.db, waits)).toMatchObject({ status: "blocked", why: "needs a key", assigneeName: "owner" });
+  });
+
+  test("the owner's close ends a parked step as done, and his Undo opens it", () => {
+    const s = setup();
+    const req = s.add("review");
+    const waits = parked(s, req);
+    owner(s, req, "review", "done");
+    expect(getTask(s.db, waits)!.status).toBe("done");
+    owner(s, req, "done", "review", true);
+    expect(getTask(s.db, waits)!.status).toBe("blocked");
+  });
+
+  test("an answered question no longer holds its step", () => {
+    const s = setup();
+    const req = s.add("review");
+    const review = step(s, req, "review");
+    answerQuestion(s.db, ask(s, review), "the first", "owner:loopback", 2000);
+    close(s, [req]);
+    expect(statuses(s, req, review)).toEqual(["done", "done"]);
+  });
+
+  test("a secret in a title is masked in the refusal", () => {
+    const s = setup();
+    const req = s.add("review");
+    const secret = `sk-ant-api03-${"Ab1".repeat(20)}`;
+    step(s, req, "todo", { title: `rotate the key ${"x".repeat(30)} ${secret}` });
+    expect(fails(() => close(s, [req])).message).not.toContain("sk-ant");
   });
 
   test("done is refused while a step is in todo, and goes through with both ids", () => {

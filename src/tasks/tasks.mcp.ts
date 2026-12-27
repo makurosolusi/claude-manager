@@ -6,7 +6,7 @@ import { toolError, toolOk, type McpTool, type ToolResult } from "../mcp/mcp.ser
 import type { ToolDeps } from "../mcp/mcp.tools.ts";
 import { TURN_WORDS } from "../policy/carry.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
-import { ASK_REASONS,type AskReason, type NeedsVerbs, type OwnerQuestion } from "../needs/needs.types.ts";
+import { ASK_REASONS, type AskReason, type NeedsVerbs, type OwnerQuestion } from "../needs/needs.types.ts";
 import { PICK_MARK, type PickLine } from "../needs/pick.types.ts";
 import { QUESTION_MAX, RECOMMEND_MAX } from "./questions.detect.ts";
 import { CLOSE_AS, CLOSE_EVIDENCE_MAX, CLOSE_IDS_MAX, CLOSE_REASON_MAX, CLOSE_RESULT_MAX, RESULT_HELP } from "./tasks.close.ts";
@@ -68,7 +68,7 @@ async function openText(d: RequestDeps, limit: number): Promise<string> {
   }
 }
 
-const LANGUAGE_NAMES ={ id: "Indonesian", en: "English" } as const;
+const LANGUAGE_NAMES = { id: "Indonesian", en: "English" } as const;
 
 type RequestDeps = Pick<ToolDeps, "managerId" | "call"> & {
   /** The configured `ownerLanguage`; read from the config by default. */

@@ -140,10 +140,16 @@ export const liveRun = (db: Database, id: number): boolean => runsOf(db, id).som
 export const putOffByOwner = (db: Database, id: number): boolean =>
   !!db.query(`SELECT 1 FROM task_holds h JOIN tasks t ON t.id = h.task_id WHERE t.id = ? AND h.by LIKE 'owner:%' AND ${heldSql("t")}`).get(id);
 
+/** It is parked on him, or a question to him about it is open. */
+export const waitsOnOwner = (db: Database, step: Task): boolean =>
+  step.assigneeName === OWNER_ASSIGNEE || !!db.query("SELECT 1 FROM owner_questions WHERE task_id = ? AND state = 'open'").get(step.id);
+
 /** What an open step becomes when the task above it is closed as `to` by `by`; null = it stays open. */
 export function closesWith(db: Database, step: Task, to: TaskStatus, by: string): TaskStatus | null {
   if (liveRun(db, step.id) || (!byOwner(by) && putOffByOwner(db, step.id))) return null;
-  if (step.status === "review" || step.assigneeName === OWNER_ASSIGNEE || isMaterial(step)) return to;
+  // What waits on him only he ends, or a manager who drops the whole work.
+  if (waitsOnOwner(db, step)) return byOwner(by) || (by.startsWith("manager:") && to === "cancelled") ? to : null;
+  if (step.status === "review" || isMaterial(step)) return to;
   if (byOwner(by)) return "cancelled";
   return to === "cancelled" ? to : null;
 }
