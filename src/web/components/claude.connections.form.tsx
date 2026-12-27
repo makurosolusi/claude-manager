@@ -93,7 +93,7 @@ export function ConnectionFormDialog({ open, entry, busy, onCancel, onSave }: { 
   const apiText: Record<ConnApi, string> = { anthropic: "Anthropic", openai: say.apiOpenai };
   return (
     <ConfirmDialog
-      open={open} title={entry ? say.editTitle(entry.name) : say.addTitle} confirmLabel={entry ? say.save : say.addButton}busy={busy} confirmDisabled={bad} onCancel={onCancel}
+      open={open} title={entry ? say.editTitle(entry.name) : say.addTitle} confirmLabel={entry ? say.save : say.addButton} busy={busy} confirmDisabled={bad} onCancel={onCancel}
       onConfirm={() => onSave({ ...(entry ? { id: entry.id } : {}), name: name.trim(), kind, ...(isToken ? { baseUrl: baseUrl.trim(), ...wireOf(api, models) } : {}), ...(isToken && token ? { token } : {}), ...(expiresOn ? { expiresOn } : {}) })}
       body={open && (
         <div className="flex flex-col gap-3 text-foreground">

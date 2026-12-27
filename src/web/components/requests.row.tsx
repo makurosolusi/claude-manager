@@ -63,7 +63,7 @@ export const keysOf = (rows: readonly (RequestRow | null)[]): string[] => rows.f
 /** Tone, icon and motion of each state; the tone is that of the filter the row is counted under. */
 export const SENTENCE: Record<Sentence, [ToneKey, LucideIcon, StateMotion?]> = {
   waiting: ["warning", MessageCircleWarning, "nudge"], stuck: ["danger", TriangleAlert], working: ["info", Hammer, "work"], still: ["danger", ClockAlert],
-  checking: ["success", Eye], reviewing: ["info", SearchCheck], turn:["neutral", Hourglass], paused: ["neutral", Pause], later: ["neutral", CalendarClock],
+  checking: ["success", Eye], reviewing: ["info", SearchCheck], turn: ["neutral", Hourglass], paused: ["neutral", Pause], later: ["neutral", CalendarClock],
   kept: ["neutral", CalendarClock], done: ["success", Check], cancelled: ["neutral", Ban],
 };
 
@@ -96,7 +96,7 @@ export function rowFacts(row: RequestRow, now: number, hidePaths: boolean | unde
     still: stillOf(row, now),
     steps,
     // What he asked for says more than the team's steps, so `steps` is left out beside it.
-    progress: wishes ? { ...wishes, text: timed(t.doneOf(wishes.done, wishes.total)) } :steps ? { done: row.done, total: row.total, text: steps } : undefined,
+    progress: wishes ? { ...wishes, text: timed(t.doneOf(wishes.done, wishes.total)) } : steps ? { done: row.done, total: row.total, text: steps } : undefined,
   };
 }
 

@@ -160,19 +160,18 @@ export function readOpenSnapshot(path = openSnapshotPath()): OpenSnapshot | null
 }
 
 /**
- * The key the snapshot has for a reader's project, as `canonKey` picks the board's: `key` itself, else the winner it was merged into,
- * else the one that differs in letter case only and whose folder is proven to be the reader's `cwd`. Two folders may differ in just
- * that (`My App`, `my-app`), so without a proof it stays `key`, which has no tasks.
+ * The key the snapshot has for a reader's project, as `canonKey` picks the board's: the winner a merged key went into, else the one
+ * that differs in letter case only and whose folder is proven to be the reader's `cwd`, `key` itself first. Two folders may differ in
+ * just that (`My App`, `my-app`), and the first typed `my app` has the key of the second, so without a proof it stays `key`.
  */
 function projectIn(snap: OpenSnapshot, key: string, cwd?: string): string {
-  if (Object.hasOwn(snap.projects, key)) return key;
   if (snap.aliases && Object.hasOwn(snap.aliases, key)) return snap.aliases[key]!;
   const { folders } = snap;
   if (!cwd || !folders || neverLookUp(cwd)) return key;
   const alike = Object.keys(folders).filter((k) => k.toLowerCase() === key.toLowerCase());
-  if (!alike.length) return key;
+  if (!alike.some((k) => k !== key)) return key;
   const root = projectRootOf(cwd);
-  return alike.find((k) => sameFolder(folders[k]!, root)) ?? key;
+  return alike.sort((a, b) => Number(b === key) - Number(a === key)).find((k) => sameFolder(folders[k]!, root)) ?? key;
 }
 
 /**

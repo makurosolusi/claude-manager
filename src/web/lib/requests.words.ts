@@ -22,7 +22,7 @@ export const REQUEST_WORDS = words(
     filters: { all: "All", open: "Open", waiting: "Waiting for you", checking: "Needs checking", working: "Working", stuck: "Stuck", idle: "Not moving", held: "Put off", done: "Done", cancelled: "Dropped" },
     earlier: (n: number) => `${fmtInt(n)} still open from earlier days`, talks: (n: number) => `${fmtInt(n)} ${n === 1 ? "question or talk" : "questions and talks"}`,
     older: "Show older", loading: "Loading…", retry: "Try again", ask: "Ask", askAbout: (name: string) => `Ask about ${name}`,
-    asked: "You asked", stepsOf: (done: number, total: number) => `${fmtInt(done)} of ${fmtInt(total)}`,
+    asked: "You asked", stepsOf: (done: number, total: number) => `${fmtInt(done)} of ${fmtInt(total)} steps`,
     failed: "Couldn't load your requests.", detailFailed: "Couldn't load the details.", list: "your requests",
     empty: "No requests yet. What you ask in the chat appears here.",
     open: (n: number) => `${fmtInt(n)} open`, openOne: "unfinished request", openMany: "unfinished requests",
@@ -43,6 +43,7 @@ export const REQUEST_WORDS = words(
       checking: (unverified: boolean) => (unverified ? "Finished, for you to check, not double-checked" : "Finished, for you to check"),
       reviewing: "Finished, the manager is checking it",
       turn: "Waiting its turn", turnOf: (pos: number, of: number) => `Waiting its turn, ${fmtInt(pos)} of ${fmtInt(of)}`, paused: "Paused",
+      pausedOf: (pos: number, of: number) => `Paused, ${fmtInt(pos)} of ${fmtInt(of)}`,
     },
     doneOf: (done: number, total: number) => `${fmtInt(done)} of ${fmtInt(total)} done`,
     wishes: "What you want from it", wish: { open: "Open", done: "Done", dropped: "Dropped", moved: "Moved" },
@@ -50,7 +51,7 @@ export const REQUEST_WORDS = words(
     material: (n: number) => `${fmtInt(n)} ${n === 1 ? "document or note" : "documents and notes"}`,
     addedTo: (added: string, asked: string) => `You added to it ${added} · asked ${asked}`, addedAt: (date: string) => `You added to it ${date}`,
     newRequests: (n: number) => `${fmtInt(n)} new ${n === 1 ? "request" : "requests"}`,
-    sections: { newest: "Newest", needs: "Needs you",lying: "Left lying", running: "Working now", check: "Ready to check", next: "Up next", held: "Put off", finished: "Finished" },
+    sections: { newest: "Newest", needs: "Needs you", lying: "Left lying", running: "Working now", check: "Ready to check", next: "Up next", held: "Put off", finished: "Finished" },
     pick: { needs: "Needs you", lying: "Left lying", running: "Working", check: "Ready to check", next: "Up next", held: "Put off", done: "Done", cancelled: "Dropped" },
     order: "Order", smart: "Smart", byDate: "By date",
     answer: "Answer", allDone: "All done", seeAbove: "Waiting for you, see above",
@@ -98,7 +99,7 @@ export const REQUEST_WORDS = words(
     filters: { all: "Semua", open: "Belum selesai", waiting: "Menunggu Anda", checking: "Perlu diperiksa", working: "Berjalan", stuck: "Macet", idle: "Belum jalan", held: "Ditunda", done: "Selesai", cancelled: "Dihentikan" },
     earlier: (n) => `${fmtInt(n)} dari hari sebelumnya belum selesai`, talks: (n) => `${fmtInt(n)} pertanyaan dan obrolan`,
     older: "Tampilkan yang lebih lama", loading: "Memuat…", retry: "Coba lagi", ask: "Tanya", askAbout: (name) => `Tanya tentang ${name}`,
-    asked: "Anda meminta", stepsOf: (done, total) => `${fmtInt(done)} dari ${fmtInt(total)}`,
+    asked: "Anda meminta", stepsOf: (done, total) => `${fmtInt(done)} dari ${fmtInt(total)} langkah`,
     failed: "Permintaan Anda tidak bisa dimuat.", detailFailed: "Rinciannya tidak bisa dimuat.", list: "permintaan Anda",
     empty: "Belum ada permintaan. Yang Anda minta di chat muncul di sini.",
     open: (n) => `${fmtInt(n)} belum selesai`, openOne: "permintaan belum selesai", openMany: "permintaan belum selesai",
@@ -119,6 +120,7 @@ export const REQUEST_WORDS = words(
       checking: (unverified) => (unverified ? "Selesai, tinggal Anda cek, belum diperiksa ulang" : "Selesai, tinggal Anda cek"),
       reviewing: "Selesai, sedang diperiksa manager",
       turn: "Menunggu giliran", turnOf: (pos, of) => `Menunggu giliran, urutan ${fmtInt(pos)} dari ${fmtInt(of)}`, paused: "Dijeda",
+      pausedOf: (pos, of) => `Dijeda, urutan ${fmtInt(pos)} dari ${fmtInt(of)}`,
     },
     doneOf: (done, total) => `${fmtInt(done)} dari ${fmtInt(total)} selesai`,
     wishes: "Yang Anda inginkan", wish: { open: "Belum", done: "Selesai", dropped: "Tidak dikerjakan", moved: "Dipindah" },
@@ -126,7 +128,7 @@ export const REQUEST_WORDS = words(
     material: (n) => `${fmtInt(n)} dokumen dan catatan`,
     addedTo: (added, asked) => `Anda tambahkan ${added} · diminta ${asked}`, addedAt: (date) => `Anda tambahkan ${date}`,
     newRequests: (n) => `${fmtInt(n)} permintaan baru`,
-    sections: { newest: "Terbaru", needs: "Perlu Anda",lying: "Terbengkalai", running: "Sedang berjalan", check: "Siap dicek", next: "Berikutnya", held: "Ditunda", finished: "Selesai" },
+    sections: { newest: "Terbaru", needs: "Perlu Anda", lying: "Terbengkalai", running: "Sedang berjalan", check: "Siap dicek", next: "Berikutnya", held: "Ditunda", finished: "Selesai" },
     pick: { needs: "Perlu Anda", lying: "Terbengkalai", running: "Berjalan", check: "Siap dicek", next: "Berikutnya", held: "Ditunda", done: "Selesai", cancelled: "Dihentikan" },
     order: "Urutan", smart: "Smart", byDate: "Per tanggal",
     answer: "Jawab", allDone: "Beres semua", seeAbove: "Menunggu Anda, lihat di atas",
@@ -270,7 +272,7 @@ export function sentenceText(row: RequestRow, kind: Sentence): string {
     case "checking": return say.checking(row.unverified);
     case "reviewing": return say.reviewing;
     case "turn": return row.queue ? say.turnOf(row.queue.pos, row.queue.of) : say.turn;
-    case "paused": return say.paused;
+    case "paused": return row.queue ? say.pausedOf(row.queue.pos, row.queue.of) : say.paused;
     case "later": return by(row.decision?.until ? t.untilWord(dateText(row.decision.until)) : t.state.later);
     case "kept": return by(t.state.kept);
     case "cancelled": return by(t.state.cancelled);

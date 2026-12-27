@@ -8,7 +8,7 @@ import type { HostHandlers } from "../host/host.socket.ts";
 import { detailProofs } from "../proofs/proofs.store.ts";
 import { stripPointing } from "../tasks/pointing.line.ts";
 import { matchesSearch, searchWords } from "../tasks/search.match.ts";
-import { NEWEST_ROWS, ROW_PICTURES, type ParkedStep, type RequestDay, type RequestDetail, type RequestRow, type RequestsPage, type TalkRow } from "../tasks/requests.types.ts";
+import { NEWEST_ROWS, ROW_PICTURES, type ParkedStep, type RequestDay, type ProjectPlace, type RequestDetail, type RequestRow, type RequestsPage, type TalkRow } from "../tasks/requests.types.ts";
 import { decisionsOf, holdOf, standingDecision } from "../tasks/tasks.decide.ts";
 import { allHanging } from "../tasks/tasks.hanging.ts";
 import { getTask, listHistory, movedTimes, subtasksOf } from "../tasks/tasks.store.ts";
@@ -41,9 +41,12 @@ const saidIn = (e: Entry): number => Math.max(e.at, e.said ?? 0);
 /** Matches the stored project keys, bound as one JSON array. */
 const IN_PROJECTS = "project IN (SELECT value FROM json_each(?))";
 
-/** His words as a one-line title or talk: no pointing line, no picture marks, capped. */
+/** A message as one line: no pointing line, no picture marks. */
+const oneLine = (text: string): string => withoutMarks(stripPointing(text)).replace(/\s+/g, " ").trim();
+
+/** His words as a one-line title or talk, capped. */
 const words = (text: string): string => {
-  const t = withoutMarks(stripPointing(text)).replace(/\s+/g, " ").trim();
+  const t = oneLine(text);
   return t.length <= ASKED_MAX ? t : `${t.slice(0, ASKED_MAX - 1)}…`;
 };
 
@@ -79,13 +82,14 @@ export function requestTexts(db: Database, projects: string): Map<number, string
   return texts;
 }
 
-/** The entries a search keeps: a request by its number and `requestTexts`; a message by its own text. */
-function matching(db: Database, projects: string, list: Entry[], find: readonly string[]): Entry[] {
+/** The entries a search keeps: a request by its number and `requestTexts`; a message by its own text; with `places`, the project's name too. */
+function matching(db: Database, projects: string, list: Entry[], find: readonly string[], places?: ReadonlyMap<string, ProjectPlace>): Entry[] {
   const texts = requestTexts(db, projects);
   const unfiled = new Map(db.query<{ id: number; text: string }, [string]>(
     `SELECT id, text FROM task_inbox WHERE ${IN_PROJECTS} AND state IN ('open','question')`,
   ).all(projects).map((m) => [m.id, stripPointing(m.text)]));
-  return list.filter((e) => (e.kind === "task" ? matchesSearch(find, e.id, ...texts.get(e.id)!) : matchesSearch(find, null, unfiled.get(e.id))));
+  const name = (e: Entry) => places?.get(e.project)!.name;
+  return list.filter((e) => (e.kind === "task" ? matchesSearch(find, e.id, ...texts.get(e.id)!, name(e)) : matchesSearch(find, null, unfiled.get(e.id), name(e))));
 }
 
 /** `chatOf`, asked once per chat. */
@@ -311,7 +315,7 @@ export function requestsPage(db: Database, chatOf: ChatOf, a: { project?: unknow
   const places = new Map(scopes.flatMap((s) => s.keys.map((k) => [k, s.place] as const)));
   const projects = JSON.stringify([...places.keys()]);
   const older = entries(db, projects, a.before === undefined ? Number.MAX_SAFE_INTEGER : Number(a.before));
-  const all = find.length ? matching(db, projects, older, find) : older;
+  const all = find.length ? matching(db, projects, older, find, every ? places : undefined) : older;
   const matched = find.length ? { matched: all.length } : {};
   const read = rowsOf(db, once(chatOf), now);
   const row = (e: Entry): RequestRow => (every ? { ...read(e), place: places.get(e.project)! } : read(e));
@@ -328,7 +332,8 @@ export function requestsPage(db: Database, chatOf: ChatOf, a: { project?: unknow
     }
     if (e.kind === "question") {
       const { answer, ...t } = db.query<{ id: number; managerId: string; text: string; answer: string | null }, [number]>("SELECT id, manager_id AS managerId, text, answer FROM task_inbox WHERE id = ?").get(e.id)!;
-      const kept = answer ? words(answer) : "";
+      // The answer goes whole: the store keeps it short already.
+      const kept = answer ? oneLine(answer) : "";
       last.talks.push({ ...t, at: e.at, text: words(t.text), ...(kept ? { answer: kept } : {}) });
     } else {
       last.rows.push(row(e));

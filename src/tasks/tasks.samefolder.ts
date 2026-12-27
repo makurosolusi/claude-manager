@@ -95,7 +95,7 @@ export function canonKey(db: Database, key: string, cwd?: string, same: SameFold
   if (alias !== null) return alias;
   if (!cwd || neverLookUp(cwd)) return key;
   const alike = alikeKeys(db, key);
-  return alike.some((k) => k !== key) ?keyOfFolder(db, key, alike, cwd, same) : key;
+  return alike.some((k) => k !== key) ? keyOfFolder(db, key, alike, cwd, same) : key;
 }
 
 /** The project key of a new row made in `cwd`: the key its folder has already, however it is spelled. */

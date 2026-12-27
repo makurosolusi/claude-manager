@@ -113,7 +113,7 @@ export function SessionHeader({ manager: m, costUsd, contextPct, chat, smart, ru
       {smart?.modelError && <span role="alert" className="min-w-0 text-xs break-words text-tone-danger-fg">{t.modelFailed(smart.modelError)}</span>}
     </div>
     {renamed && <RenamedNotice was={renamed.was} now={renamed.now} onUndo={() => { onRename(renamed.was ?? null); setRenamed(null); }} onClose={() => setRenamed(null)} />}
-    <RenameDialog open={renaming} name={m.name} fallback={folder ?? t.project}busy={busy === "rename"} onSave={save} onClose={() => setRenaming(false)} />
+    <RenameDialog open={renaming} name={m.name} fallback={folder ?? t.project} busy={busy === "rename"} onSave={save} onClose={() => setRenaming(false)} />
     </>
   );
 }

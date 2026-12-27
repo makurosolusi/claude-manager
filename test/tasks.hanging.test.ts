@@ -225,6 +225,19 @@ test.skipIf(!existsSync(process.cwd().toUpperCase()))("a chat in another spellin
   expect([titlesIn(cwd), titlesIn(other)]).toEqual([[], []]);
 });
 
+test.skipIf(!existsSync(process.cwd().toUpperCase()))("a chat opened as `my app` reads `My App`, not the `my-app` beside it that has its key", () => {
+  const db = open();
+  const first = folder("My App");
+  const second = join(dirname(first), "my-app");
+  mkdirSync(second);
+  add(db, { project: projectKeyOf(first), cwd: first, title: "work of the first" });
+  add(db, { project: projectKeyOf(second), cwd: second, title: "work of the second" });
+  publish(db);
+  expect(titlesIn(join(dirname(first), "my app"))).toEqual(["work of the first"]);
+  expect(titlesIn(second)).toEqual(["work of the second"]);
+  expect(titlesIn(first)).toEqual(["work of the first"]);
+});
+
 test("a merged key reads the open work of the key it went to", () => {
   const db = open();
   add(db, { title: "work" });

@@ -89,7 +89,7 @@ export function SmartRow({ name, sub, still, sentence, progress, asked, onOpen, 
         </span>
       )}
       {progress && (
-        <span className={cn("col-start-2 col-end-4 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums @[54rem]:col-start-3 @[54rem]:row-start-1", clear)}>
+        <span className={cn("col-start-2 col-end-4 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums @[54rem]:col-start-3 @[54rem]:row-start-1 @[54rem]:content-start @[54rem]:gap-y-1", clear)}>
           <span aria-hidden className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-muted"><span className={cn("block h-full", TONE_CLASSES[sentence.tone].dot)} style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }} /></span>
           {progress.text}
         </span>

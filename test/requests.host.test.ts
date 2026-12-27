@@ -273,6 +273,26 @@ describe("tasks.requests", () => {
     if (merged) expect(new Set(all.days[0]!.rows.map((r) => r.place)).size).toBe(1);
   });
 
+  test("a search over every project also finds by the project's name; inside one project and when hidden it does not", async () => {
+    const s = setup();
+    const file = (project: string, cwd: string, title: string) => fileRows({ db: s.db, now: () => NOW }, {
+      ids: [capture(s.db, { managerId: LIVE, project, cwd, uuid: title, text: title, channel: "web" }, NOW).id!], action: "task", title, force: true, by: "manager:test",
+    }).task!.id;
+    const report = file("-toko-melati", "/toko-melati", "Buat laporan harian");
+    const unfiled = capture(s.db, { managerId: LIVE, project: "-toko-melati", cwd: "/toko-melati", uuid: "m1", text: "belum dicatat", channel: "web" }, NOW).id!;
+    file("-other", "/other", "Buat laporan lain");
+    file("-toko-rahasia", "/toko-rahasia", "Buat laporan rahasia");
+    await applyConfig(hiddenBuild(["/toko-rahasia"]));
+    const find = async (q: string) => keys(await s.call<RequestsPage>("tasks.requests", { all: true, tz: "UTC", q })).sort();
+    expect(await find("melati")).toEqual([`M:${unfiled}`, `T:${report}`]);
+    expect(await find("toko laporan")).toEqual([`T:${report}`]);
+    expect(await find("toko laporan")).toEqual([`T:${report}`]);
+    expect(await find("rahasia")).toEqual([]);
+    expect(await find("zzz")).toEqual([]);
+    expect(await find("")).toHaveLength(3);
+    expect(keys(await s.page({ project: "-toko-melati", q: "melati" }))).toEqual([]);
+  });
+
   test("no project and no all is a 400", async () => {
     const s = setup();
     s.ask("anything at all", NOW);
@@ -470,18 +490,19 @@ describe("what his view shows beside a request", () => {
     for (const row of (await rowsById(s)).values()) expect(row).not.toHaveProperty("queue");
   });
 
-  test("a question carries its kept answer as one capped line", async () => {
+  test("a question carries its whole kept answer as one line; the question itself stays capped", async () => {
     const s = setup();
     const long = s.say("how does the deploy work", NOW);
     const bare = s.say("and the release", NOW + 1);
     fileRows({ db: s.db, now: () => NOW }, { ids: [long], action: "question", answer: "It ships.", force: true, by: "manager:test" });
     fileRows({ db: s.db, now: () => NOW }, { ids: [bare], action: "question", answer: "Later.", force: true, by: "manager:test" });
-    s.db.run("UPDATE task_inbox SET answer = ? WHERE id = ?", ["abcdefg\n".repeat(50), long]);
+    s.db.run("UPDATE task_inbox SET answer = ? WHERE id = ?", [`${"abcdefg\n".repeat(30)}\n${LINE}`, long]);
+    s.db.run("UPDATE task_inbox SET text = ? WHERE id = ?", ["question ".repeat(30), long]);
     s.db.run("UPDATE task_inbox SET answer = NULL WHERE id = ?", [bare]);
     const [none, kept] = (await s.page()).days[0]!.talks;
-    expect(kept!.answer).toHaveLength(160);
-    expect(kept!.answer).toStartWith("abcdefg abcdefg");
-    expect(kept!.answer).toEndWith("…");
+    expect(kept!.answer).toBe(Array(30).fill("abcdefg").join(" "));
+    expect(kept!.text).toHaveLength(160);
+    expect(kept!.text).toEndWith("…");
     expect(none).not.toHaveProperty("answer");
   });
 
@@ -518,7 +539,7 @@ describe("whose check a finished request is", () => {
     const row = async () => (await s.page()).days[0]!.rows[0]!;
     return { ...s, id, row };
   };
-  const seen = (r: RequestRow): unknown[] => [r.state,r.yourCheck, stateWord(r), mainAction(r, NOW)];
+  const seen = (r: RequestRow): unknown[] => [r.state, r.yourCheck, stateWord(r), mainAction(r, NOW)];
   const theirs: unknown[] = ["checking", undefined, "Being checked", null];
   const his: unknown[] = ["checking", true, "Needs checking", "accept"];
 

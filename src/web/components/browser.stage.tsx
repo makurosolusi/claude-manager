@@ -143,7 +143,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
       {hands.note && <p role="status" className="text-xs text-muted-foreground">{hands.note}</p>}
       <div ref={area} className="relative flex min-h-0 flex-1 items-center justify-center">
         <PermissionPrompt session={s} asker={asker} />
-        {gate && <GatePromptView asker={asker} name={gate.name} at={gate.at}busy={hands.busy} note={hands.gateNote} onAnswer={hands.answer} />}
+        {gate && <GatePromptView asker={asker} name={gate.name} at={gate.at} busy={hands.busy} note={hands.gateNote} onAnswer={hands.answer} />}
         <DialogPrompt feed={feed} id={s.id} enabled={driving} onClosed={() => area.current?.querySelector("textarea")?.focus({ preventScroll: true })} />
         <FileChooser feed={feed} id={s.id} enabled={driving} />
         <BrowserCanvas

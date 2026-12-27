@@ -4,7 +4,7 @@ import { Search, X } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import { words } from "../../lang/lang.ts";
 
-const SAY = words({ clear: "Clear search" }, { clear: "Hapus pencarian" });
+const SAY = words({ clear: "Clear search" }, { clear: "Kosongkan pencarian" });
 
 export interface SearchFieldProps {
   value: string;

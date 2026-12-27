@@ -51,8 +51,11 @@ describe("the row", () => {
 
   test("without wishes, or closed, as before", () => {
     const old = view(page([row()]));
-    expect(old).toContain("3 of 7");
+    expect(old).toContain("3 of 7 steps");
     expect(old).not.toContain("undefined");
+    setCurrentLang("id");
+    expect(render()).toContain("3 dari 7 langkah");
+    setCurrentLang("en");
     const closed = view(page([row({ state: "done", status: "done", closedAt: NOW, wishes: { done: 2, total: 4 } })]));
     expect(closed).not.toContain("2 of 4");
   });
@@ -62,9 +65,12 @@ describe("the row", () => {
     const turn = row({ state: "next", status: "todo", queue });
     expect(sentenceText(turn, "turn")).toBe("Waiting its turn, 2 of 5");
     expect(sentenceText(row({ state: "next" }), "turn")).toBe("Waiting its turn");
-    expect(sentenceText(row({ queue }), "paused")).toBe("Paused");
+    expect(sentenceText(row({ queue }), "paused")).toBe("Paused, 2 of 5");
+    expect(sentenceText(row(), "paused")).toBe("Paused");
     setCurrentLang("id");
     expect(sentenceText(turn, "turn")).toBe("Menunggu giliran, urutan 2 dari 5");
+    expect(sentenceText(row({ queue }), "paused")).toBe("Dijeda, urutan 2 dari 5");
+    expect(sentenceText(row(), "paused")).toBe("Dijeda");
   });
 
   test("up next puts work in progress first, then priority, age and id", () => {

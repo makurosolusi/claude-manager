@@ -108,7 +108,7 @@ export function autoTitle(l: Pick<LaunchInfo, "description" | "brief">): string 
 
 /**
  * Links a launch, first match wins: a labelled `task: T-n` (of this project) or `task: #n` (this manager's scope; any status
- * but cancelled, a done task reopens),without any labelled line a mention of an open task of this project, an open task whose assignee is the
+ * but cancelled, a done task reopens), without any labelled line a mention of an open task of this project, an open task whose assignee is the
  * worker's name, the newest open task updated within FUZZY_WINDOW_MS whose title is contained in the launch text at FUZZY_MIN,
  * else auto-create. The last two skip a task a live run holds, but not an in_progress
  * one nobody runs: a manager that marked its TaskCreate'd task in_progress before delegating (without a `Task: #n` line) would
