@@ -1,5 +1,7 @@
 import { useEffect } from "react";
-import { ChevronRight } from "lucide-react";
+import { Bot, ChevronRight } from "lucide-react";
+import { ActBefore, Mark } from "@/components/workspace.dock.marks.tsx";
+import { ProjectName } from "@/components/name.mark.tsx";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
@@ -76,14 +78,14 @@ export function Elsewhere({ rows }: { rows: readonly ElsewhereRow[] }) {
       <summary className={cn("flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded-sm text-xs text-muted-foreground hover:text-foreground max-sm:min-h-11 [&::-webkit-details-marker]:hidden", FOCUS)}>
         <ChevronRight aria-hidden className="size-3 shrink-0 group-open/elsewhere:rotate-90 motion-safe:transition-transform" />
         <span title={line} className="min-w-0 truncate">{line}</span>
-        {waiting > 0 && <span className={cn("ml-auto shrink-0", TONE_CLASSES.warning.text)}>{waiting} {t.waiting(waiting)}</span>}
+        {waiting > 0 && <span className={cn("ml-auto shrink-0", TONE_CLASSES.warning.text)}><ActBefore act="you" />{waiting} {t.waiting(waiting)}</span>}
       </summary>
       <ul aria-label={t.list}className="flex min-w-0 flex-col pl-4">
         {visible.map((r) => (
           <li key={r.id} className="min-w-0">
             <a href={hashHref("/workspace", { chat: r.id })} onClick={closeDrawer} className={cn("flex min-h-8 min-w-0 items-center gap-1.5 rounded-sm text-sm hover:underline max-sm:min-h-11", FOCUS)}>
-              <span className="min-w-0 truncate">{r.call} · {r.project}</span>
-              <span className={cn("ml-auto shrink-0 text-xs", r.waits ? TONE_CLASSES.warning.text : "text-muted-foreground")}>{r.waits ? t.waits : r.helpers ? t.helpers(r.helpers) : t.doing}</span>
+              <span className="flex min-w-0 items-center gap-1"><span className="max-w-[60%] shrink-0 truncate">{r.call}</span><span aria-hidden>·</span><ProjectName name={r.project} /></span>
+              <span className={cn("ml-auto shrink-0 text-xs", r.waits ? TONE_CLASSES.warning.text : "text-muted-foreground")}>{r.waits ? <ActBefore act="you" /> : r.helpers ? <Mark icon={Bot} /> : <ActBefore act="think" />}{r.waits ? t.waits : r.helpers ? t.helpers(r.helpers) : t.doing}</span>
             </a>
           </li>
         ))}

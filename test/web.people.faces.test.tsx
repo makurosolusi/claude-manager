@@ -272,8 +272,9 @@ describe("whose face", () => {
   test("a session row on a phone: the project gives way with an ellipsis, the faces and the age keep their room", () => {
     const row = { id: "s1", title: "t", title_source: "set", project_cwd: "/a/very-long-project-name-that-goes-on", last_ts: null, main_agent: null, workers: [], agents: 3 };
     const out = renderToStaticMarkup(<SessionTitle r={row as unknown as SessionListRow} now={0} />);
-    const line = out.slice(out.indexOf("sm:hidden\">", out.indexOf("text-fg-subtle")));
-    expect(line).toMatch(/^sm:hidden"><span title="[^"]+" class="inline-block max-w-\[18ch\] truncate [^"]*min-w-0 shrink"/);
+    const line = out.slice(out.indexOf("sm:hidden\">", out.indexOf("text-fg-subtle sm:hidden")));
+    expect(line).toMatch(/^sm:hidden"><span title="[^"]+" class="inline-flex [^"]*min-w-0 shrink"/);
+    expect(line).toContain('<span class="min-w-0 truncate">');
     expect(line).toContain('<span class="shrink-0"><span class="group/tip');
   });
 

@@ -16,7 +16,7 @@ describe("the progress line", () => {
     expect(out).toContain('aria-valuenow="3"');
     expect(out).toContain("width:50%");
     expect(progressText("Login", journey())).toBe("Login · 3 of 6 tasks done");
-    expect(out).toContain('<span class="shrink-0">3 of 6 tasks done</span>');
+    expect(out).toMatch(/<span class="shrink-0"><svg[^>]*lucide-list-todo.*?<\/svg>3 of 6 tasks done<\/span>/);
     setCurrentLang("id");
     try {
       expect(progressText("Login", journey())).toBe("Login · 3 dari 6 tugas selesai");

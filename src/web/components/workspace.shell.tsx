@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Maximize2, Minimize2, Minus, Plus, SquareTerminal, X } from "lucide-react";
+import { CircleCheck, Maximize2, Minimize2, Minus, Plus, Sparkles, SquareTerminal, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import type { Terminal } from "@xterm/xterm";
@@ -135,10 +135,10 @@ function Tab({ shell, name, active, unseen, editing, onEdit, onSelect, onClose, 
       <button type="button" role="tab" id={`shell-tab-${shell.id}`} aria-selected={active} title={SAY().tip(name, status)} onClick={onSelect}
         onDoubleClick={() => onEdit(true)}
         className={`inline-flex h-7 max-w-40 items-center gap-1.5 rounded-md pr-1 pl-2 text-[13px] max-sm:min-h-11 ${FOCUS} ${exited ? "text-muted-foreground line-through" : active ? "font-medium" : "text-muted-foreground"}`}>
-        {unseen && <span aria-hidden data-marker="activity" className="size-1.5 flex-none rounded-full bg-primary" />}
+        {unseen && <Sparkles aria-hidden data-marker="activity" className="size-3 flex-none text-primary" />}
         <span className="truncate">{name}</span>
         {shell.owner && <span data-marker="owner" title={SAY().opener(personName(shell.owner.name))} className="rounded bg-primary/15 px-1 text-[11px]">{personName(shell.owner.name)}</span>}
-        {exited && <span data-marker="exited" className="text-xs">{SAY().exited}</span>}
+        {exited && <span data-marker="exited" className="inline-flex items-center gap-1 text-xs"><CircleCheck aria-hidden className="size-3 flex-none" />{SAY().exited}</span>}
         {port !== undefined && <span data-marker="port" className="rounded bg-primary/15 px-1 text-[11px] tabular-nums">:{port}</span>}
         <span className="sr-only">{status}</span>
       </button>

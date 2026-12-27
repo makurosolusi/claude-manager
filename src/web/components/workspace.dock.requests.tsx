@@ -22,6 +22,8 @@ import { onWork } from "@/lib/needs.store.ts";
 import { byDay, chooseFilter, fillFilter, filterCounts, hasOlder, knownRows, restoreFilter, shownRows, type SmartPick } from "@/lib/requests.filter.ts";
 import { loadOlder, openFromEarlier, patchRequests, queryOf, readPageOne, requestsState, searchKey, setRequestsMode, takePage,useRequestsMode, useRequestsState } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
+import { CircleHelp, History, SearchX, TriangleAlert } from "lucide-react";
+import { ActBefore, Mark } from "@/components/workspace.dock.marks.tsx";
 import { seeStepList } from "@/lib/requests.act.ts";
 import { useHeld } from "@/lib/held.use.ts";
 import { heldName, useDockRead } from "@/lib/workspace.dock.read.ts";
@@ -118,9 +120,9 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
   if (none || s.days.length === 0) {
     const line = none ? <NothingMatches q={q} onClear={onClear} />
       : s.loaded ? <NothingNow>{t.empty}</NothingNow>
-      : !s.failed ? <p role="status" className="text-xs text-muted-foreground">{t.loading}</p>
+      : !s.failed ? <p role="status" className="text-xs text-muted-foreground"><ActBefore act="look" />{t.loading}</p>
       // In the card the note above says it, of the plain list only.
-      : scroll && !q ? null : <p role="alert" className="text-xs text-tone-danger-fg">{t.failed}</p>;
+      : scroll && !q ? null : <p role="alert" className="text-xs text-tone-danger-fg"><Mark icon={TriangleAlert} />{t.failed}</p>;
     // The same column as the list and the box above it.
     return line && <div className="mx-auto w-full max-w-5xl min-w-0">{line}</div>;
   }
@@ -137,7 +139,7 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
       <div className={cn("@container flex min-w-0 flex-col gap-2", ROWS_RULE)}>
         {!smart && !paged && earlier.length > 0 && (
           <div className="min-w-0 text-xs font-medium">
-            <Fold open={s.earlierOpen} controls={earlierId} onToggle={() => patchRequests(project, { earlierOpen: !s.earlierOpen })}>{t.earlier(earlier.length)}</Fold>
+            <Fold open={s.earlierOpen} controls={earlierId} onToggle={() => patchRequests(project, { earlierOpen: !s.earlierOpen })}><Mark icon={History} />{t.earlier(earlier.length)}</Fold>
             <ul id={earlierId} hidden={!s.earlierOpen} className="flex flex-col font-normal">
               {s.earlierOpen && earlier.map((r) => <Row key={r.key} row={r} keys={keysOf(earlier)} ctx={ctx} />)}
             </ul>
@@ -153,17 +155,17 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
           ? byDay(matched).map(([day, rows]) => <MatchDay key={day} day={day} rows={rows} keys={keysOf(matched)} ctx={ctx} />)
           : s.days.filter((d) => !q || d.rows.length || d.talks.length).map((d) =><Day key={d.day} day={d} open={!!s.opened[d.day]} onToggle={() => patchRequests(project, { opened: { ...s.opened, [d.day]: !s.opened[d.day] } })} ctx={ctx} />)}
         {/* A copy from before a reload calls no row working: that nothing matches is only known from a fresh read. */}
-        {filtered && matched.length === 0 && !older && restored && <p role="status" className="text-xs text-muted-foreground">{SAY().unchecked}</p>}
+        {filtered && matched.length === 0 && !older && restored && <p role="status" className="text-xs text-muted-foreground"><Mark icon={CircleHelp} />{SAY().unchecked}</p>}
         {filtered && matched.length === 0 && !older && !restored && (
           <div className={cn("flex flex-wrap items-center gap-2", TAP_ROW)}>
-            <p role="status" className="text-xs text-muted-foreground">{t.noMatch}</p>
+            <p role="status" className="text-xs text-muted-foreground"><Mark icon={SearchX} />{t.noMatch}</p>
             <Button type="button" size="xs" variant="outline" className={TAP} onClick={() => chooseFilter(project, "all")}>{t.showAll}</Button>
           </div>
         )}
         {!paged && older && (
           <div className={cn("flex flex-wrap items-center gap-2", TAP_ROW)}>
             <Button type="button" size="xs" variant="outline" className={TAP} busy={s.busy && "look"} onClick={() => void (filtered ? fillFilter(project, s.filter) : loadOlder(project))}>{s.busy ? t.loading : t.older}</Button>
-            {s.moreFail && <span role="alert" className="text-xs text-tone-danger-fg">{t.failed}</span>}
+            {s.moreFail && <span role="alert" className="text-xs text-tone-danger-fg"><Mark icon={TriangleAlert} />{t.failed}</span>}
           </div>
         )}
       </div>

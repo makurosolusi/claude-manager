@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { AlarmClock, BellRing, Check, ChevronRight, Plus, RotateCcw, Timer } from "lucide-react";
+import { AlarmClock, BellRing, Check, ChevronRight, CircleAlert, CircleCheck, Clock, Plus, RotateCcw, Timer, TriangleAlert } from "lucide-react";
+import { ActBefore, Mark, uncheckedIcon } from "@/components/workspace.dock.marks.tsx";
 import { NEXT_SESSION } from "../../reminders/reminder.types.ts";
 import { countdown, runningFor } from "@/components/jobs.float.list.tsx";
 import { ActMark } from "@/components/act.mark.tsx";
@@ -103,7 +104,7 @@ export function DueRow({ r, now, busy, onDone, onSnooze }: { r: Reminder; now: n
     <li data-reminder={r.id} className={ROW}>
       <a href={REMINDERS_HREF} title={r.text} className={TITLE}><span className="truncate">{r.text}</span></a>
       <div className={cn(LINE, TAP_ROW)}>
-        <span title={chip.exact} className={cn("min-w-0 flex-1 truncate tabular-nums", TONE_CLASSES[chip.tone].text)}>{chip.label}</span>
+        <span title={chip.exact} className={cn("min-w-0 flex-1 truncate tabular-nums", TONE_CLASSES[chip.tone].text)}><Mark icon={chip.tone === "danger" ? TriangleAlert : Clock} />{chip.label}</span>
         <Button size="xs" variant="outline" className={TAP} aria-label={t.markDone(r.text)} disabled={busy} onClick={() => onDone(r)}><Check aria-hidden />{t.done}</Button>
         <SnoozeMenu onPick={(at, label) => onSnooze(r, at, label)}
           trigger={(p) => <Button size="xs" variant="ghost" className={TAP} aria-label={t.snoozeOf(r.text)} disabled={busy} {...p}><AlarmClock aria-hidden />{t.snooze}</Button>} />
@@ -138,8 +139,8 @@ function UpcomingRow({ n, now }: { n: NextThing; now: number }) {
     <li className={ROW}>
       <a href={n.href} title={n.text} className={TITLE}><span className="truncate">{n.text}</span></a>
       <div className={cn(LINE, "flex-wrap text-muted-foreground tabular-nums")}>
-        <span>{shortWhen(n.at, now)} · {countdown(n.at, now)}</span>
-        {n.last && <span className="min-w-0 truncate">{lastRunText(n.last, now)}</span>}
+        <span><Mark icon={Timer} />{shortWhen(n.at, now)} · {countdown(n.at, now)}</span>
+        {n.last && <span className="min-w-0 truncate">{n.last.status !== "running" && <Mark icon={n.last.status === "ok" ? CircleCheck : CircleAlert} />}{lastRunText(n.last, now)}</span>}
       </div>
     </li>
   );
@@ -190,7 +191,7 @@ export function ComingView({ c, now, busy, onDone, onSnooze, onMoveAll, onRun, u
           {c.upcoming.map((n) => <UpcomingRow key={`${n.href} ${n.at} ${n.text}`} n={n} now={now} />)}
         </ul>
       )}
-      {!hasComing(c) && <NothingNow>{unread ? notChecked(failed) : t.empty}</NothingNow>}
+      {!hasComing(c) && <NothingNow mark={unread ? <Mark icon={uncheckedIcon(failed)} /> : undefined}>{unread ? notChecked(failed) : t.empty}</NothingNow>}
     </>
   );
 }
@@ -249,7 +250,7 @@ type ComingState = ReturnType<typeof useComing>;
 const Problems = ({ s }: { s: ComingState }) => (
   <>
     <StaleNote what={SAY().stale}facts={s.facts} onRetry={s.reload} />
-    {s.acts.problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{s.acts.problem}</p>}
+    {s.acts.problem && <p role="alert" className="text-xs break-words text-tone-danger-fg"><Mark icon={TriangleAlert} />{s.acts.problem}</p>}
   </>
 );
 
@@ -284,13 +285,13 @@ export function ComingPanel() {
         <h3 className={PART}><BellRing aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.reminders}</h3>
         {s.onAdded && <RemindLine onAdded={s.onAdded} />}
         {due.length > OVERDUE_ROWS_MAX && <Button size="xs" variant="ghost" className={cn("self-start", TAP, TAP_SPACE)} disabled={s.busy} onClick={() => s.onMoveAll(due)}>{t.overdueAll(due.length)}</Button>}
-        {due.length + upcoming.length === 0 && <NothingNow>{s.facts.loading ? t.loading : s.remindersUnread ? notChecked(s.failed) : t.noReminders}</NothingNow>}
+        {due.length + upcoming.length === 0 && <NothingNow mark={s.facts.loading ? <ActBefore act="look" /> : s.remindersUnread ? <Mark icon={uncheckedIcon(s.failed)} /> : undefined}>{s.facts.loading ? t.loading : s.remindersUnread ? notChecked(s.failed) : t.noReminders}</NothingNow>}
         <ul className="flex min-w-0 flex-col">{reminders.visible.map((r) => <ReminderRow key={r.id} r={r} now={s.now} busy={s.busy} onDone={s.onDone} onSnooze={s.onSnooze} />)}</ul>
         <ShowMore left={reminders.left} onMore={reminders.more} seeAll={{ href: REMINDERS_HREF, label: t.openReminders }} />
       </section>
       <section aria-label={t.jobs} className="flex min-w-0 flex-col gap-1">
         <h3 className={PART}><Timer aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.jobs}</h3>
-        {s.jobs.jobs.length === 0 && <NothingNow>{s.facts.loading ? t.loading : s.jobs.okAt === undefined ? notChecked(s.failed) : t.noJobs}</NothingNow>}
+        {s.jobs.jobs.length === 0 && <NothingNow mark={s.facts.loading ? <ActBefore act="look" /> : s.jobs.okAt === undefined ? <Mark icon={uncheckedIcon(s.failed)} /> : undefined}>{s.facts.loading ? t.loading : s.jobs.okAt === undefined ? notChecked(s.failed) : t.noJobs}</NothingNow>}
         <ul className="flex min-w-0 flex-col gap-1">
           {jobs.visible.map((j) => {
             const run = s.jobs.lastRun(j.id);

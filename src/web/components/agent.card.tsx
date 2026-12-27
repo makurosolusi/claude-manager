@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { ArrowUpCircle, Ban, CircleCheck, CircleHelp, GitPullRequestArrow, PanelRightOpen, Plus, ShieldAlert } from "lucide-react";
+import { ArrowUpCircle, Ban, CircleCheck, CircleHelp, Download, GitPullRequestArrow, PanelRightOpen, Pencil, Plus, ShieldAlert, Unplug } from "lucide-react";
+import { ROLE_ICON, SOURCE_ICON, UI_ICON } from "@/lib/icon.map.ts";
 import type { AgentRow } from "../../server/agents.types.ts";
 import { ActFace } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
@@ -46,7 +47,7 @@ const SAY = words(
 export const presenceLabel = (presence: LiveBot["presence"]): string => SAY().presence[presence];
 
 /** Owner badge: whose agent this is. */
-export const OwnerBadge = ({ row }: { row: Parameters<typeof ownerLabel>[0] }) => <ToneBadge>{ownerLabel(row)}</ToneBadge>;
+export const OwnerBadge = ({ row }: { row: Parameters<typeof ownerLabel>[0] }) => <ToneBadge icon={SOURCE_ICON[sourceKey(row)]}>{ownerLabel(row)}</ToneBadge>;
 
 const STATUS = { Active: { tone: "success", icon: CircleCheck }, Off: { tone: "neutral", icon: Ban }, Unknown: { tone: "warning", icon: CircleHelp } } as const;
 
@@ -88,10 +89,10 @@ export function ChangeBadges({ row, market }: { row: AgentRow; market: MenuProps
     <>
       {m?.update && <ToneBadge tone="info" icon={ArrowUpCircle}>{t.update(String(m.latest))}</ToneBadge>}
       {m?.revoked && <ToneBadge tone="danger" icon={ShieldAlert}>{t.revoked}</ToneBadge>}
-      {(m?.edited || (row.kind === "preset" && row.customized.length > 0)) && <ToneBadge>{t.editedByYou}</ToneBadge>}
-      {row.default_changed && <ToneBadge tone="info">{t.newDefault}</ToneBadge>}
+      {(m?.edited || (row.kind === "preset" && row.customized.length > 0)) && <ToneBadge icon={Pencil}>{t.editedByYou}</ToneBadge>}
+      {row.default_changed && <ToneBadge tone="info" icon={Download}>{t.newDefault}</ToneBadge>}
       {row.upstream_changed && !row.upstream_gone && <ToneBadge tone="warning" icon={GitPullRequestArrow}>{t.upstreamChanged}</ToneBadge>}
-      {row.upstream_gone && <ToneBadge>{t.sourceRemoved}</ToneBadge>}
+      {row.upstream_gone && <ToneBadge icon={Unplug}>{t.sourceRemoved}</ToneBadge>}
     </>
   );
 }
@@ -175,9 +176,9 @@ export function AgentCard({ row, write, ops, market, compare, divisions, selecte
       </header>
       <StateLine row={row} live={live} />
       <div className="flex min-w-0 flex-wrap gap-1.5 empty:hidden">
-        {row.main_agent && row.kind !== "external" && <ToneBadge tone="info">{t.mainAgent}</ToneBadge>}
+        {row.main_agent && row.kind !== "external" && <ToneBadge tone="info" icon={ROLE_ICON.main!}>{t.mainAgent}</ToneBadge>}
         <ChangeBadges row={row} market={market} />
-        {hiredAs && <ToneBadge tone="info">{t.hiredAs(hiredAs)}</ToneBadge>}
+        {hiredAs && <ToneBadge tone="info" icon={UI_ICON.check}>{t.hiredAs(hiredAs)}</ToneBadge>}
       </div>
       {inPool(row) && (divisions.length > 0 || write) && (
         <ul aria-label={t.teamsOf(persona.nickname)} className="flex min-w-0 flex-wrap gap-1.5">

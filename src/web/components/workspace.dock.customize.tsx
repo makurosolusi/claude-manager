@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, ChevronUp, Eye, Inbox, SlidersHorizontal } from "lucide-react";
+import { Mark } from "@/components/workspace.dock.marks.tsx";
 import { WIDGET_INSET } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -106,7 +107,7 @@ export function CustomizePanel({ id, widgets, hidden, states = {}, onShow, onMov
               <label className="flex min-h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 text-sm whitespace-nowrap max-sm:min-h-11">
                 <input type="checkbox" className={cn("size-4 shrink-0", FOCUS)} checked={!hidden.includes(w)} onChange={(e) => onShow(w, e.target.checked)} />
                 {title}
-                {word(w) && <span className="text-xs text-muted-foreground">{word(w)}</span>}
+                {word(w) && <span className="text-xs text-muted-foreground">{w !== "session" && states[w] && <Mark icon={states[w] === "empty" ? Inbox : Eye} />}{word(w)}</span>}
               </label>
               {w !== "session" && (
                 <>

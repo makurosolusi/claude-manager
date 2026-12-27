@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { Ban, CircleCheck } from "lucide-react";
+import { Ban, CircleCheck, Cpu } from "lucide-react";
+import { ModelMark } from "@/components/model.badge.tsx";
 import { ActFace } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { actOfPresence } from "@/lib/act.ts";
@@ -23,7 +24,12 @@ const CHECK = "size-4 shrink-0 cursor-pointer accent-foreground max-sm:size-5";
 export const MemberState = ({ on }: { on: boolean }) => (on ? <ToneBadge tone="success" icon={CircleCheck}>{DIV_SAY().stateOn}</ToneBadge> : <ToneBadge icon={Ban}>{DIV_SAY().stateOff}</ToneBadge>);
 
 /** Model in plain words ("Everyday model", "Always opus"); a built-in says so. */
-export const ModelChip = ({ m }: { m: Member }) => <span className="text-xs whitespace-nowrap text-muted-foreground">{m.builtin && !m.model && !m.tier ? modelChip(m) : modelWords(m)}</span>;
+export const ModelChip = ({ m }: { m: Member }) => (
+  <span className="inline-flex items-center gap-1 text-xs whitespace-nowrap text-muted-foreground">
+    {m.model && m.model !== "inherit" ? <ModelMark model={m.model} /> : <Cpu aria-hidden className="size-3 shrink-0" />}
+    {m.builtin && !m.model && !m.tier ? modelChip(m) : modelWords(m)}
+  </span>
+);
 
 /** What a member is doing: live work (pill and task), Off when it can't run, else nothing (an idle bot needs no badge). */
 export function MemberNow({ m, live }: { m: Member; live?: LiveBot }) {

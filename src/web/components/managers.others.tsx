@@ -5,6 +5,7 @@ import { OTHERS_SAY } from "@/components/managers.more.words.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { SelfWorkMeter } from "@/components/selfwork.meter.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
+import { ProjectName } from "@/components/name.mark.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { ContinueOpts } from "@/lib/continue.session.ts";
 import { Truncate } from "@/components/ui/truncate.tsx";
@@ -44,7 +45,7 @@ export function OtherSessions({ others, work, canWrite, busyId, fail, onContinue
             <li key={o.sessionId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 p-3">
               <span className="flex min-w-0 flex-col">
                 <Truncate className="text-sm font-medium">{chatName(o.title, o.lastTs)}</Truncate>
-                <span className="truncate font-mono text-xs text-muted-foreground">{fmtProject(o.cwd)}</span>
+                <ProjectName name={fmtProject(o.cwd)} className="font-mono text-xs text-muted-foreground" />
                 <span className="text-xs text-muted-foreground">{outsideWhere(o)} · <RelativeTime iso={o.lastTs} /></span>
                 {work?.[o.sessionId] && <SelfWorkMeter work={work[o.sessionId]} />}
                 {!!o.stalledWorkers && <span><ToneBadge tone="warning" icon={AlertTriangle}>{t.stalled(fmtInt(o.stalledWorkers), o.stalledWorkers === 1)}</ToneBadge></span>}

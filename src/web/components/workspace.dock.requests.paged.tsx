@@ -7,6 +7,8 @@ import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { byDay, hasOlder, isClosed, shownRows } from "@/lib/requests.filter.ts";
 import { dayOf, loadOlder, openFromEarlier, requestsState, type RequestsState } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
+import { History, TriangleAlert } from "lucide-react";
+import { ActBefore, Mark } from "@/components/workspace.dock.marks.tsx";
 import { inKeyOrder, useStill } from "@/lib/workspace.still.ts";
 
 /** One line of the card's list. `row` is null for a day that has only talks. */
@@ -82,7 +84,7 @@ export function RequestsPaged({ project, s, ctx }: { project: string; s: Request
           return (
             <section key={`${list}#${nth}`} className="flex min-w-0 flex-col">
               <h3 className="min-w-0 py-1 text-xs break-words">
-                {list === "earlier" ? <span className="font-semibold">{t.earlier(earlier)}</span> : <DayTitle day={list} now={ctx.now} counts={counts(list)} />}
+                {list === "earlier" ? <span className="font-semibold"><Mark icon={History} />{t.earlier(earlier)}</span> : <DayTitle day={list} now={ctx.now} counts={counts(list)} />}
               </h3>
               <ul className="flex flex-col">{lines.map((e) => e.row && <Row key={e.row.key} row={e.row} keys={walk(list)} ctx={ctx} />)}</ul>
               {talks && <Talks talks={talks} ctx={ctx} size={SHOW_MORE_WIDGET} />}
@@ -91,8 +93,8 @@ export function RequestsPaged({ project, s, ctx }: { project: string; s: Request
         })}
         <Pager {...pager} onPage={go} more={hasMore(s)} finished={entries.filter((e) => e.row && isClosed(e.row.state)).length} label={t.list} />
       </div>
-      {s.busy && <p role="status" className="text-xs text-muted-foreground">{t.loading}</p>}
-      {s.moreFail && <p role="alert" className="text-xs text-tone-danger-fg">{t.failed}</p>}
+      {s.busy && <p role="status" className="text-xs text-muted-foreground"><ActBefore act="look" />{t.loading}</p>}
+      {s.moreFail && <p role="alert" className="text-xs text-tone-danger-fg"><Mark icon={TriangleAlert} />{t.failed}</p>}
     </CardPageSize>
   );
 }

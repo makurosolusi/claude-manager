@@ -1,7 +1,8 @@
-import { Send } from "lucide-react";
+import { CircleHelp, Send, TriangleAlert, WifiOff } from "lucide-react";
+import { Mark } from "@/components/workspace.dock.marks.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { TelegramBubble } from "@/components/telegram.bubble.tsx";
-import { cardCount, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, NothingNow, StaleNote,type CardView } from "@/components/workspace.dock.cards.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_WIDGET, ShowMore } from "@/components/show.more.tsx";
 import { fmtInt } from "@/lib/format.ts";
@@ -48,9 +49,9 @@ export function TelegramWidgetView({ page, error, onRetry }: { page: TgHistoryPa
   // The first page has the newest ones; each page reads downwards, like the conversation.
   const { visible, pager } = usePager(page ? chatRows(page).reverse() : [], TELEGRAM_WIDGET_SHOWN);
   const rows = visible.reverse();
-  if (!page && error) return <EmptyState size="compact" title={t.loadFailed} line={COULDNT()(t.load, error)} action={{ label: t.retry, onClick: onRetry }} />;
-  if (!page) return <p role="status" aria-busy className="text-xs text-muted-foreground">{t.unchecked}</p>;
-  if (page.hostDown) return <EmptyState size="compact" title={t.off} action={{ label: t.again, onClick: onRetry }} />;
+  if (!page && error) return <EmptyState size="compact" icon={TriangleAlert} title={t.loadFailed} line={COULDNT()(t.load, error)} action={{ label: t.retry, onClick: onRetry }} />;
+  if (!page) return <p role="status" aria-busy className="text-xs text-muted-foreground"><Mark icon={CircleHelp} />{t.unchecked}</p>;
+  if (page.hostDown) return <EmptyState size="compact" icon={WifiOff} title={t.off} action={{ label: t.again, onClick: onRetry }} />;
   if (!page.linked) return <EmptyState size="compact" icon={Send} title={t.unlinked} action={{ label: t.setUp, href: TELEGRAM_SETTINGS_HREF }} />;
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -58,7 +59,7 @@ export function TelegramWidgetView({ page, error, onRetry }: { page: TgHistoryPa
         <ul aria-label={t.latest} className="flex min-w-0 flex-col rounded-lg bg-muted/30 p-1.5">
           {rows.map((m) => <TelegramBubble key={m.id} msg={m} tight={false} tail compact />)}
         </ul>
-      ) : <p className="text-xs text-muted-foreground">{t.empty}</p>}
+      ) : <NothingNow>{t.empty}</NothingNow>}
       <Pager {...pager} label={t.latest} />
       <ShowMore left={0} onMore={NO_MORE} seeAll={{ href: inboxPartHref("/telegram"), label: t.seeAll }} />
     </div>
@@ -78,7 +79,7 @@ export const unsentText = (n: number): string => SAY().unsentCount(n);
 export function UnsentView({ rows }: { rows: readonly ChatMsg[] }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <p className="text-xs text-tone-danger-fg">{unsentText(rows.length)}</p>
+      <p className="text-xs text-tone-danger-fg"><Mark icon={TriangleAlert} />{unsentText(rows.length)}</p>
       <ul aria-label={SAY().unsentList} className="flex min-w-0 flex-col rounded-lg bg-muted/30 p-1.5">
         {rows.slice(0, TELEGRAM_WIDGET_SHOWN).map((m) => <TelegramBubble key={m.id} msg={m} tight={false} tail compact />)}
       </ul>

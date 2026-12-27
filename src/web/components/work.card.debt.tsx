@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Info, ShieldCheck } from "lucide-react";
+import { Info, ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
 import type { Card, Debt, VerifyFacts } from "../../board/board.types.ts";
 import { words } from "../../lang/lang.ts";
 import { CHIP_CLICKABLE } from "@/components/shell.chip.tsx";
@@ -89,6 +89,9 @@ export function verifyChips(f: VerifyFacts): { label: string; amber: boolean }[]
   ];
 }
 
+/** One per chip of `verifyChips`, in its order. */
+const CHIP_ICON = [ShieldQuestion, ShieldAlert, ShieldCheck];
+
 /** The sentence of an unverified debt: from its facts, else its own text (never raw). */
 export function verifySentence(d: Debt): string {
   const f = d.verify;
@@ -138,7 +141,7 @@ export function VerifyDebt({ debt, at, onAsk }: { debt: Debt; /** When the card 
     <li className="flex flex-col gap-2">
       <p className="text-sm">{verifySentence(debt)}</p>
       <div className="flex flex-wrap items-center gap-1">
-        {chips.map((c) => <ToneBadge key={c.label} tone={c.amber ? "warning" : "neutral"} className={c.amber ? undefined : "text-muted-foreground"}>{c.label}</ToneBadge>)}
+        {chips.map((c, i) => <ToneBadge key={c.label} icon={CHIP_ICON[i]!} tone={c.amber ? "warning" : "neutral"}className={c.amber ? undefined : "text-muted-foreground"}>{c.label}</ToneBadge>)}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {onAsk && <button type="button" onClick={() => onAsk(verifyRequest(debt, at, Date.now()))} className={ACTION}><ShieldCheck aria-hidden className="size-3.5" />{t.verifyNow}</button>}

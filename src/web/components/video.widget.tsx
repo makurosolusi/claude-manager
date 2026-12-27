@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ChevronDown,ChevronUp, Eye, EyeOff, Volume2, VolumeX, X } from "lucide-react";
+import { ChevronDown,ChevronUp, Eye, EyeOff, TriangleAlert, Volume2, VolumeX, X } from "lucide-react";
+import { Mark } from "@/components/workspace.dock.marks.tsx";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
 import { isLoopbackHost } from "@/lib/loopback.ts";
 import { Button } from "@/components/ui/button.tsx";
@@ -129,7 +130,7 @@ function SoundButton() {
 
 /** On another computer, and only once the smooth video was given up. */
 function NoSound() {
-  return useVideoSound().gone ? <p className="text-xs text-muted-foreground">{SAY().noSound}</p> : null;
+  return useVideoSound().gone ? <p className="text-xs text-muted-foreground"><Mark icon={VolumeX} />{SAY().noSound}</p> : null;
 }
 
 export function VideoBody({ video, hostname = typeof location === "undefined" ? "127.0.0.1" : location.hostname }: { video: VideoState; /** Where the dashboard was opened from. */ hostname?: string }) {
@@ -158,12 +159,12 @@ export function VideoBody({ video, hostname = typeof location === "undefined" ? 
       </div>
       {fail && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg">
-          <span title={fail.why}>{t.failed}</span>
+          <span title={fail.why}><Mark icon={TriangleAlert} />{t.failed}</span>
           <Button size="sm" variant="outline" className={TOUCH} onClick={fail.retry}>{t.retry}</Button>
         </div>
       )}
       {loading ? <Skeleton label={t.loading} rows={3} className="p-0" />
-        : hidden ? <p className="text-xs text-muted-foreground">{t.hidden}</p>
+        : hidden ? <p className="text-xs text-muted-foreground"><Mark icon={EyeOff} />{t.hidden}</p>
         : id && <Picture key={`${id}:${site}`} id={id} label={t.picture(SITES[site].name)} />}
       {!isLoopbackHost(hostname) && <NoSound />}
     </div>

@@ -6,6 +6,7 @@ import { TaskChips } from "@/components/tasks.board.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { STATUS_LABEL, STATUS_TONE } from "@/lib/tasks.view.ts";
 import { cardTitle } from "@/lib/tasks.docs.ts";
+import { TASK_STATUS_ICON } from "@/lib/icon.map.ts";
 import { words } from "../../lang/lang.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { taskRef, type Task } from "../../tasks/tasks.types.ts";
@@ -43,7 +44,7 @@ export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onCh
   return (
     <>
     {c.toasts}
-    <SidePanel open={taskId != null} title={t ? `${taskRef(t.id)} ${cardTitle(t)}` : taskId != null ? taskRef(taskId) : say.task} description={t && <span className="flex flex-wrap items-center gap-1"><ToneBadge tone={STATUS_TONE[t.status]}>{STATUS_LABEL()[t.status]}</ToneBadge><TaskChips t={t} now={now} /></span>} onClose={onClose}>
+    <SidePanel open={taskId != null} title={t ? `${taskRef(t.id)} ${cardTitle(t)}` : taskId != null ? taskRef(taskId) : say.task} description={t && <span className="flex flex-wrap items-center gap-1"><ToneBadge tone={STATUS_TONE[t.status]} icon={TASK_STATUS_ICON[t.status]}>{STATUS_LABEL()[t.status]}</ToneBadge><TaskChips t={t} now={now} /></span>} onClose={onClose}>
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4 text-sm sm:px-6">
         {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
         {!d && !error &&<div role="status" aria-label={say.loading} className="h-5 w-2/3 animate-pulse rounded bg-muted motion-reduce:animate-none" />}

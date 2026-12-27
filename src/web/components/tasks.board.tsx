@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type UIEvent } from "react";
-import { GitMerge, ShieldQuestion, User } from "lucide-react";
+import { Bot, GitMerge, ShieldQuestion } from "lucide-react";
 import { TASK_DRAG_TYPE, TaskCard } from "@/components/tasks.board.card.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { cn } from "@/lib/cn.ts";
-import { TASK_STATUS_ICON } from "@/lib/icon.map.ts";
+import { PRIORITY_ICON, TASK_STATUS_ICON } from "@/lib/icon.map.ts";
 import { boardColumns, boardKey, columnOrder, doneGroups, dropAction, type BoardAction } from "@/lib/tasks.board.keys.ts";
 import { ApiWriteError } from "@/lib/api.write.ts";
 import { setPriority, setStatus, whyFailed } from "@/lib/tasks.client.ts";
@@ -35,8 +35,8 @@ const SAY = words(
 export function TaskChips({ t, now, noMerge }: { t: Pick<TaskListItem, "priority" | "assigneeName" | "unverified" | "status" | "updatedAt">; now: number; noMerge?: boolean }) {
   return (
     <>
-      {t.priority !== 2 && <ToneBadge tone={PRIORITY_TONE[t.priority]}>{priorityLabel(t.priority)}</ToneBadge>}
-      {t.assigneeName && <ToneBadge icon={User}>{t.assigneeName}</ToneBadge>}
+      {t.priority !== 2 && <ToneBadge tone={PRIORITY_TONE[t.priority]} icon={PRIORITY_ICON[t.priority]}>{priorityLabel(t.priority)}</ToneBadge>}
+      {t.assigneeName && <ToneBadge icon={Bot}>{t.assigneeName}</ToneBadge>}
       {t.unverified && <ToneBadge tone="warning" icon={ShieldQuestion}>{SAY().unverified}</ToneBadge>}
       {!noMerge && <MergeChip t={t} now={now} />}
     </>

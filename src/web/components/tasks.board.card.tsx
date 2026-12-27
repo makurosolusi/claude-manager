@@ -1,6 +1,8 @@
 import { CircleAlert, GitMerge, ShieldQuestion } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { RunLine } from "@/components/tasks.card.run.tsx";
+import { ProjectName } from "@/components/name.mark.tsx";
+import { CUSTOM_ROLE_ICON, PRIORITY_ICON, ROLE_ICON } from "@/lib/icon.map.ts";
 import { KindChip, OwnerQuote, ParentChip, PlanProgress } from "@/components/tasks.card.docs.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -63,11 +65,11 @@ export function TaskCard({ t, href, now, tabbable, draggable, onFocus, showProje
         draggable && "cursor-grab active:cursor-grabbing")}>
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
         <span className="shrink-0 font-mono whitespace-nowrap">{taskRef(t.id)}</span>
-        {t.priority !== 2 && <ToneBadge tone={PRIORITY_TONE[t.priority]}>{priorityLabel(t.priority)}</ToneBadge>}
+        {t.priority !== 2 && <ToneBadge tone={PRIORITY_TONE[t.priority]} icon={PRIORITY_ICON[t.priority]}>{priorityLabel(t.priority)}</ToneBadge>}
         <span className="ml-auto min-w-0 truncate"><RelativeTime iso={new Date(t.updatedAt).toISOString()} clock /></span>
       </span>
       <span className="font-medium break-words" title={title === t.title ? undefined : t.title}>{title}</span>
-      {project && <span className="truncate text-xs text-muted-foreground" title={t.cwd}>{project}</span>}
+      {project && <ProjectName name={project} title={t.cwd} className="text-xs text-muted-foreground" />}
       {(t.kind || t.parentId != null) && <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><KindChip t={t} /><ParentChip t={t} /></span>}
       <OwnerQuote t={t} />
       <PlanProgress t={t} />
@@ -75,7 +77,7 @@ export function TaskCard({ t, href, now, tabbable, draggable, onFocus, showProje
         <span className="flex min-w-0 items-center gap-1.5 text-xs">
           <AgentAvatar role={t.assigneeRole ?? t.assigneeName ?? ""} size={20} decorative />
           {t.assigneeName && <span className="truncate">{t.assigneeName}</span>}
-          {t.assigneeRole && <ToneBadge className="ml-auto">{t.assigneeRole}</ToneBadge>}
+          {t.assigneeRole && <ToneBadge className="ml-auto" icon={ROLE_ICON[t.assigneeRole] ?? CUSTOM_ROLE_ICON}>{t.assigneeRole}</ToneBadge>}
         </span>
       )}
       <RunLine t={t} now={now} />

@@ -13,6 +13,7 @@ import { StatusPill } from "@/components/status.pill.tsx";
 import type { Column } from "@/components/data.table.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { useApi } from "@/lib/api.client.ts";
+import { ProjectName } from "@/components/name.mark.tsx";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { liveLine } from "@/lib/session.sentence.ts";
@@ -41,7 +42,7 @@ function liveGrouping(byLevel: boolean): ClientGrouping<LiveSession> {
     options: [{ value: NO_GROUP, label: t.noGrouping }, { value: GROUP_PROJECT, label: t.project }, { value: GROUP_LEVEL, label: t.contextLevel }],
     // Groups follow the active grouping; the table only calls these when one is selected.
     of: (s) => {
-      if (!byLevel) return { key: s.project_cwd ?? "", label: <span className="font-mono text-xs">{fmtProject(s.project_cwd)}</span> };
+      if (!byLevel) return { key: s.project_cwd ?? "", label: <ProjectName name={fmtProject(s.project_cwd)} className="font-mono text-xs" /> };
       const level = levelOf(s);
       const Icon = LEVEL_ICON[level];
       return { key: `${LEVEL_ORDER[level]}-${level}`, label: <span className="inline-flex items-center gap-2"><Icon aria-hidden className="size-4" />{t.levelContext(levelLabel(level))}</span> };

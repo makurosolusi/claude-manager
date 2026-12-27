@@ -1,4 +1,6 @@
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Laptop } from "lucide-react";
+import { ProjectName } from "@/components/name.mark.tsx";
+import { PRIORITY_ICON, TASK_STATUS_ICON } from "@/lib/icon.map.ts";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { TaskChips } from "@/components/tasks.board.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -33,8 +35,8 @@ export function TasksList({ items, href, now, more, onMore, showProject = false 
             <a href={href(t.id)} aria-label={[`${taskRef(t.id)} ${cardTitle(t)}`, showProject && baseName(t.cwd)].filter(Boolean).join(", ")} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-card px-3 py-2 text-sm outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40">
               <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">{taskRef(t.id)}</span>
               <span className="min-w-0 flex-1 basis-40 font-medium break-words">{cardTitle(t)}</span>
-              {showProject && <span className="max-w-full truncate text-xs text-muted-foreground" title={t.cwd}>{baseName(t.cwd)}</span>}
-              <ToneBadge tone={STATUS_TONE[t.status]}>{STATUS_LABEL()[t.status]}</ToneBadge>
+              {showProject && <ProjectName name={baseName(t.cwd)} title={t.cwd} className="max-w-full text-xs text-muted-foreground" />}
+              <ToneBadge tone={STATUS_TONE[t.status]} icon={TASK_STATUS_ICON[t.status]}>{STATUS_LABEL()[t.status]}</ToneBadge>
               <span className="flex flex-wrap gap-1"><TaskChips t={t} now={now} /></span>
               <span className="ml-auto text-xs text-muted-foreground">{t.tokens != null ? say.tok(tokensText(t.tokens)) : ""}<RelativeTime iso={new Date(t.updatedAt).toISOString()} /></span>
             </a>
@@ -57,11 +59,11 @@ export function RemoteTasks({ rows, now }: { rows: RemoteRow[]; now: number }) {
         {rows.map((r) => {
           const body = (
             <>
-              <ToneBadge>{r.machine}</ToneBadge>
+              <ToneBadge icon={Laptop}>{r.machine}</ToneBadge>
               <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">{taskRef(r.task.id)}</span>
               <span className="min-w-0 flex-1 basis-40 font-medium break-words">{r.task.title}</span>
-              <ToneBadge tone={STATUS_TONE[r.task.status]}>{STATUS_LABEL()[r.task.status]}</ToneBadge>
-              {r.task.priority !== 2 && <ToneBadge tone={PRIORITY_TONE[r.task.priority]}>{priorityLabel(r.task.priority)}</ToneBadge>}
+              <ToneBadge tone={STATUS_TONE[r.task.status]} icon={TASK_STATUS_ICON[r.task.status]}>{STATUS_LABEL()[r.task.status]}</ToneBadge>
+              {r.task.priority !== 2 && <ToneBadge tone={PRIORITY_TONE[r.task.priority]} icon={PRIORITY_ICON[r.task.priority]}>{priorityLabel(r.task.priority)}</ToneBadge>}
               <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={new Date(r.task.updatedAt).toISOString()} /></span>
               {r.href && <ExternalLink aria-hidden className="size-3.5 text-muted-foreground" />}
             </>

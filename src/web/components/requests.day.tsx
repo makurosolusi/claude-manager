@@ -1,5 +1,6 @@
 import { useId } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, MessagesSquare } from "lucide-react";
+import { factMarks, Mark } from "@/components/workspace.dock.marks.tsx";
 import type { RequestDay, RequestRow } from "../../tasks/requests.types.ts";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { keysOf, Row, type RowContext } from "@/components/requests.row.tsx";
@@ -40,7 +41,7 @@ export function DayTitle({ day, now, counts }: { day: string; now: number; count
   return (
     <>
       <span className="text-xs font-semibold">{dayName(day, now)}</span>
-      <span className="text-xs text-muted-foreground">{counts.map((c) => ` · ${c}`).join("")}</span>
+      <span className="text-xs text-muted-foreground">{factMarks(["", ...counts].join(" · "))}</span>
     </>
   );
 }
@@ -73,7 +74,7 @@ export function Talks({ talks, ctx, size }: { talks: RequestDay["talks"]; ctx: R
   const { visible, pager } = usePager(talks, size ?? Math.max(1, talks.length));
   return (
     <details className="border-t text-xs text-muted-foreground">
-      <summary className={cn("flex min-h-8 cursor-pointer items-center rounded-md px-1 max-sm:min-h-11", FOCUS)}>{t.talks(talks.length)}</summary>
+      <summary className={cn("flex min-h-8 cursor-pointer items-center rounded-md px-1 max-sm:min-h-11", FOCUS)}><Mark icon={MessagesSquare} />{t.talks(talks.length)}</summary>
       <ul className="flex flex-col gap-1.5 px-1 pb-2">
         {visible.map((q) => (
           <li key={q.id} className="break-words">

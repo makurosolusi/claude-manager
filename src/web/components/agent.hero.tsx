@@ -12,10 +12,10 @@ import { useApi } from "@/lib/api.client.ts";
 import { personaFor } from "@/lib/bot.persona.ts";
 import { accentDot } from "@/lib/division.accent.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { sourceBadge } from "@/lib/agents.facets.ts";
+import { sourceBadge, sourceKey } from "@/lib/agents.facets.ts";
 import { hiredDetail, purposeText } from "@/lib/agents.owner.ts";
 import { EXT_CLASSES, ROLE_CLASSES, roleColor, type RoleMeta } from "@/lib/color.tokens.ts";
-import { ROLE_ICON } from "@/lib/icon.map.ts";
+import { ROLE_ICON, SOURCE_ICON } from "@/lib/icon.map.ts";
 import { cn } from "@/lib/cn.ts";
 import { CHIP_FILL } from "@/lib/chip.style.ts";
 import { personaText } from "@/lib/persona.text.ts";
@@ -62,7 +62,7 @@ export function AgentHero({ agent, roles, actions }: { agent: AgentDetail; roles
           <p className="line-clamp-2 max-w-prose text-sm break-words text-muted-foreground">{named ? personaText(agent.name, p).tagline : purposeText(agent)}</p>
           <div className="flex flex-wrap items-center gap-1.5">
             {now && live ? <><StatusPill status={live.presence} /><span className="text-sm text-muted-foreground" title={live.task}>{now}</span></> : <AgentStatus row={agent} />}
-            <ToneBadge tone={agent.hired_from ? "info" : "neutral"}>{sourceBadge(agent)}</ToneBadge>
+            <ToneBadge tone={agent.hired_from ? "info" : "neutral"} icon={SOURCE_ICON[sourceKey(agent)]}>{sourceBadge(agent)}</ToneBadge>
             {agent.main_agent && <ToneBadge tone="info" icon={ROLE_ICON.main!}>{t.mainAgent}</ToneBadge>}
           </div>
           {on.length > 0 && (

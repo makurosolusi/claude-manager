@@ -14,7 +14,7 @@ import { useWriteStatus } from "@/lib/agent.write.ts";
 import { isNotFound, useApi } from "@/lib/api.client.ts";
 import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { fmtInt, fmtProject } from "@/lib/format.ts";
-import { NAV_ICON } from "@/lib/icon.map.ts";
+import { jobStatusIcon, NAV_ICON } from "@/lib/icon.map.ts";
 import { jobButton } from "@/lib/job.sentence.ts";
 import { fmtNext, fmtTime, jobAction, JOBS_PATH, kindLabel, lastRunText, runNowBusy, runNowLabel, runSummary, spendText, statusOf, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
@@ -103,7 +103,7 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
       <Panel icon={Info} title={t.details}>
         <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <Fact label={t.status}><ToneBadge tone={status.tone}>{status.text}</ToneBadge></Fact>
+          <Fact label={t.status}><ToneBadge tone={status.tone} icon={jobStatusIcon(j)}>{status.text}</ToneBadge></Fact>
           {j.status === "active" && j.nextDueAt && <Fact label={t.next}>{fmtNext(j.nextDueAt, now)}</Fact>}
           <Fact label={t.last}>{j.lastRun ? `${lastRunText(j.lastRun, now).replace(t.lastPrefix, "")}. ${runSummary(j, j.lastRun)}` : t.noRuns}</Fact>
           <Fact label={t.project}><span title={j.project}>{fmtProject(j.project)}</span></Fact>

@@ -1,5 +1,5 @@
 import { useRef, useState,type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { ChevronRight, Ellipsis, GripVertical } from "lucide-react";
+import { ChevronRight, CircleCheck, Coins, Ellipsis, GitBranch, GripVertical, type LucideIcon } from "lucide-react";
 import { CURRENT, CURRENT_PARENT } from "@/components/workspace.projects.box.ts";
 import { ROW_MORE } from "@/components/workspace.recents.parts.tsx";
 import { isPerson } from "@/components/manager.avatar.tsx";
@@ -107,6 +107,8 @@ export function Item({ id, level, label, current, expanded, h, children, classNa
   );
 }
 
+const Marker = ({ icon: Icon }: { icon: LucideIcon }) => <Icon aria-hidden className="size-3 flex-none" />;
+
 /** A project with a line for each busy manager and its worktrees; its own row keeps its height and the room for its text, whatever happens there. */
 export function ProjectRow({ node, level, selected, now, h, worktree }: { node: ProjectNode; level: number; selected: string | undefined; now: number; h: RowHandlers; worktree?: boolean }) {
   const { root, git } = node;
@@ -159,8 +161,11 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
   const speaks = !!last || !!said;
   // The line about the folder, with the age: a long branch is cut, and what no longer fits beside it wraps (never a branch squeezed to nothing).
   const where = [
-    !worktree && git?.branch && <span key="branch" className="min-w-0 truncate">{git.branch}</span>, git?.dirty && <span key="dirty" title={t.dirty} className="flex-none text-tone-warning-fg">{t.dirtyShort}</span>,
-    worktree && git?.merged && <span key="merged" className="flex-none">{t.merged}</span>, node.costToday > 0 && <span key="cost" title={t.spent(fmtUsd(node.costToday))} className="flex-none tabular-nums">{fmtUsd(node.costToday)}</span>,
+    !worktree && git?.branch && <span key="branch" className="flex min-w-0 items-center gap-1"><Marker icon={GitBranch} /><span className="min-w-0 truncate">{git.branch}</span></span>,
+    // Beside the branch on this line, its picture already says what is uncommitted.
+    git?.dirty && <span key="dirty" title={t.dirty} className="flex flex-none items-center gap-1 text-tone-warning-fg">{(worktree || !git.branch) && <Marker icon={GitBranch} />}{t.dirtyShort}</span>,
+    worktree && git?.merged && <span key="merged" className="flex flex-none items-center gap-1"><Marker icon={CircleCheck} />{t.merged}</span>,
+    node.costToday > 0 && <span key="cost" title={t.spent(fmtUsd(node.costToday))} className="flex flex-none items-center gap-1 tabular-nums"><Marker icon={Coins} />{fmtUsd(node.costToday)}</span>,
   ].filter(Boolean);
   const who = last && { animal: last.chat.animal, name: last.name };
   // A pause behind a quiet chat still shows: the words speak of it.
@@ -215,6 +220,7 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
       {d?.draggable && !worktree && !node.synthetic && <DragHandle />}
       <span ref={line} className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
         <span className={cn("flex min-w-0 items-center gap-1.5", !node.synthetic && MENU_ROOM)}>
+          {worktree && git?.branch && <Marker icon={GitBranch} />}
           <span className={cn("min-w-0 truncate text-foreground", worktree ? "font-medium" : "font-semibold")}>{name}</span>
           {node.live && !mark && !paused(statesOf(node)) && <ReadyDot />}
           {unread && <UnreadCount n={unreadIn([node])} />}

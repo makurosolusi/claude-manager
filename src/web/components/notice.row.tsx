@@ -1,4 +1,4 @@
-import { Scale } from "lucide-react";
+import { Ban, CircleAlert, CircleCheck, Scale } from "lucide-react";
 import { CopyButton } from "@/components/agent.copy.tsx";
 import { DetailList } from "@/components/detail.list.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -11,9 +11,9 @@ function Badges({ group }: { group: NoticeGroup }) {
   const out = outcomeOf(group.row);
   return (
     <>
-      <ToneBadge tone={out.tone}>{out.label}</ToneBadge>
+      <ToneBadge tone={out.tone} icon={out.tone === "success" ? CircleCheck : out.tone === "danger" ? Ban : CircleAlert}>{out.label}</ToneBadge>
       <ToneBadge icon={Scale}>{ruleOf(group.row.rule).chip}</ToneBadge>
-      {group.count > 1 && <ToneBadge tone="info">{`×${group.count}`}</ToneBadge>}
+      {group.count > 1 && <ToneBadge tone="info" icon={null}>{`×${group.count}`}</ToneBadge>}
     </>
   );
 }

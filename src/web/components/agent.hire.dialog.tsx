@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { UserPlus } from "lucide-react";
+import { ShieldAlert, TriangleAlert, UserPlus } from "lucide-react";
+import { toolIcon } from "@/lib/icon.map.ts";
 import type { HirePreview } from "../../agents/agents.hire.ts";
 import type { AgentRow } from "../../server/agents.types.ts";
 import type { DivisionsResponse } from "../../server/divisions.types.ts";
@@ -43,8 +44,8 @@ export function HirePreviewBody({ preview: p }: { preview: Pick<HirePreview, "na
       <div>
         <p className="mb-1 font-medium">{s.getsTools}</p>
         {p.tools === null
-          ? <ToneBadge tone="danger">{s.allTools}</ToneBadge>
-          : <ul aria-label={s.tools} className="flex flex-wrap gap-1.5">{p.tools.map((t) => <li key={t.name}><ToneBadge tone={t.risk === "high" ? "danger" : "neutral"}>{t.name}</ToneBadge></li>)}</ul>}
+          ? <ToneBadge tone="danger" icon={ShieldAlert}>{s.allTools}</ToneBadge>
+          : <ul aria-label={s.tools} className="flex flex-wrap gap-1.5">{p.tools.map((t) => <li key={t.name}><ToneBadge tone={t.risk === "high" ? "danger" : "neutral"} icon={t.risk === "high" ? TriangleAlert : toolIcon(t.name)}>{t.name}</ToneBadge></li>)}</ul>}
       </div>
       <div>
         <p className="mb-1 font-medium">{s.notCopied}</p>
