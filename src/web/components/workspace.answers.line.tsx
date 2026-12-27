@@ -27,7 +27,7 @@ const LINE = "min-w-0 truncate text-xs text-muted-foreground";
 
 function Jump({ to, children }: { to: string; children: string }) {
   return (
-    <button type="button" data-jump={to} onClick={() => askLocate({ kind: "msg", id: to, words: "" })} className={`${LINE} max-w-full rounded-sm text-left underline-offset-2 outline-hidden hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring [@media(hover:none)]:min-h-11`}>
+    <button type="button" data-jump={to} onClick={() => askLocate({ kind: "msg", id: to, words: "" })} className={`${LINE} max-w-full rounded-sm text-left underline-offset-2 outline-hidden hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring focus-visible:-outline-offset-2 [@media(hover:none)]:min-h-11`}>
       {children}
     </button>
   );

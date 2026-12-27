@@ -1,4 +1,5 @@
-import { memo, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import type { ChatState } from "@/lib/managers.model.ts";
 import { Brain, Check, ChevronRight, Copy, RotateCcw } from "lucide-react";
 import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 import { ImageGrid } from "@/components/chat.images.tsx";
@@ -7,7 +8,6 @@ import { picturesOf } from "@/lib/picture.trail.ts";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { Markdown } from "@/components/claude.md.preview.tsx";
 import { PathsProvider } from "@/components/chat.path.tsx";
-import { Stamp } from "@/components/stamp.tsx";
 import { StreamCaret } from "@/components/manager.chat.text.tsx";
 import { plainMarkers } from "../../voice/voice.plain.ts";
 import { useLang } from "@/lib/lang.use.ts";
@@ -33,12 +33,11 @@ export const Prose = memo(({ text, caret = false, quiet = false, noPreviews = fa
   );
 });
 
-/** What the owner said: a right-aligned bubble, with the images attached to it above, which its marks open, and its time below; `owner` is the message uuid once it is stored. */
-export const UserBubble = ({ children, images, owner, at }: { children: ReactNode; images?: readonly AttachmentRef[]; owner?: string; at?: string | null }) => (
+/** What the owner said: a right-aligned bubble, with the images attached to it above, which its marks open; `owner` is the message uuid once it is stored. */
+export const UserBubble = ({ children, images, owner }: { children: ReactNode; images?: readonly AttachmentRef[]; owner?: string }) => (
   <div className="flex w-full min-w-0 flex-col items-end gap-2">
     {images && images.length > 0 && <div className="max-w-[85%]"><ImageGrid images={images} align="end" owner={owner} numbered /></div>}
     <div className="max-w-[85%] rounded-[10px] bg-secondary px-3.5 py-2 text-[15px] leading-6 break-words whitespace-pre-wrap text-secondary-foreground"><PictureContext.Provider value={picturesOf(images, owner)}>{children}</PictureContext.Provider></div>
-    <Stamp at={at} className="-mt-1" />
   </div>
 );
 
@@ -78,6 +77,28 @@ export const RetryReply = ({ onRetry, refill, off }: { onRetry: () => void; refi
 
 const DISCLOSURE = "group flex min-h-8 w-fit max-w-full cursor-pointer list-none items-center gap-1.5 rounded-md py-1 text-sm text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11 [&::-webkit-details-marker]:hidden";
 const Chevron = () => <ChevronRight aria-hidden className="size-3.5 shrink-0 group-open:rotate-90 motion-safe:transition-transform" />;
+
+/** How long each reply was thought about, measured on the streaming text (the finished message no longer carries its thinking). */
+export function useThoughts(streaming: ChatState["streaming"]): Record<string, { ms: number; text: string }> {
+  const [done, setDone] = useState<Record<string, { ms: number; text: string }>>({});
+  const started = useRef<Record<string, { at: number; text: string }>>({});
+  useEffect(() => {
+    const now = Date.now();
+    const finish = (id: string) => {
+      const s = started.current[id];
+      if (!s) return;
+      delete started.current[id];
+      setDone((d) => ({ ...d, [id]: { ms: now - s.at, text: s.text } }));
+    };
+    for (const [id, s] of Object.entries(streaming)) {
+      if (s.thinking && !started.current[id]) started.current[id] = { at: now, text: s.thinking };
+      else if (s.thinking && started.current[id]) started.current[id]!.text = s.thinking;
+      if (s.text) finish(id);
+    }
+    for (const id of Object.keys(started.current)) if (!(id in streaming)) finish(id);
+  }, [streaming]);
+  return done;
+}
 
 /** Collapsed "Thought for 4s"; opens to what Claude thought, when it was captured. */
 export function ThoughtRow({ ms, text }: { ms: number; text: string }) {

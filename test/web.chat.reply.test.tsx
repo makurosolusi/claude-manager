@@ -228,6 +228,68 @@ describe("on the page", () => {
     expect(html).not.toContain("flex-row-reverse");
   });
 
+  describe("one line under his message", () => {
+    const AT = Date.now() - 60_000;
+    const ISO = new Date(AT).toISOString();
+    const link = { state: "read" as const };
+    const fates = [{ uuid: "u1", at: Date.now(), state: "unfiled" as const }];
+    const show = (item: object, extra: object = {}) =>
+      renderToStaticMarkup(<ChatThread view={emptyView()} earlier={{ items: [{ id: "u1", role: "user", ts: null, text: "do it", tools: [], ...item }], before: null, loading: false, error: null } as never} onLoadEarlier={noop}
+        hasTranscript={false} pending={[]} onDismissPending={noop} running={false} chatId="c1" {...extra} />);
+    /** What the line shows, its dots included, without what only a screen reader hears and the clipped last dot. */
+    const line = (html: string) => {
+      const from = html.slice(html.indexOf("-mr-3"));
+      const inner = from.slice(from.indexOf(">") + 1, from.indexOf("</div>"));
+      return inner.replace(/<span class="sr-only">[^<]*<\/span>/g, "").replace(/<[^>]+>/g, "").replace(/·$/, "").replace(/·/g, " · ").replace(/ +/g, " ").trim();
+    };
+
+    test("time, state and answered mark stand in that order, once, after the buttons", () => {
+      const html = show({ ts: ISO, link }, { fates });
+      expect(line(html)).toMatch(/^\d\d:\d\d · 1m ago · Noted · Read while it was working$/);
+      expect(html.match(/<time /g)).toHaveLength(1);
+      expect(html.match(/-mr-3/g)).toHaveLength(1);
+      expect(html.indexOf("-mr-3")).toBeGreaterThan(html.indexOf('data-reply-button="again"'));
+    });
+
+    test("a part alone has no dot beside it", () => {
+      expect(line(show({ ts: ISO }))).toMatch(/^\d\d:\d\d · 1m ago$/);
+      expect(line(show({ link }))).toBe("Read while it was working");
+      expect(show({})).not.toContain("-mr-3");
+    });
+
+    test("a request's card comes after the line and says the state itself", () => {
+      const card = { anchor: "u1", state: "working", row: { id: null, title: "Add login", steps: [], waiting: [], events: [] }, helpers: [] };
+      const added = [...fates.map((f) => ({ ...f, task: 7 })), { uuid: "u0", at: 0, state: "working" as const, task: 7 }];
+      const html = show({ ts: ISO }, { fates: added, cards: [{ ...card, anchor: "u0", row: { ...card.row, id: 7 } }] });
+      expect(line(html)).toMatch(/^\d\d:\d\d · 1m ago$/);
+      expect(html.indexOf("Add login")).toBeGreaterThan(html.indexOf("-mr-3"));
+    });
+
+    test("a message that cannot be replied to has the line without buttons", () => {
+      const html = show({ ts: ISO, link }, { chatId: undefined });
+      expect(line(html)).toContain("Read while it was working");
+      expect(html).not.toContain('data-reply-button="');
+    });
+
+    test("a message still being sent has its time in the same place, as high as a confirmed one", () => {
+      const html = show({}, { earlier, pending: [{ key: "p1", text: "do it", at: AT }] });
+      expect(line(html)).toMatch(/^\d\d:\d\d · 1m ago$/);
+      expect(html).toContain("min-h-6");
+    });
+
+    test("pictures without words have the line under them", () => {
+      const png = { key: "k.png", mime: "image/png", size: 1 };
+      const html = show({ ts: ISO, text: "", images: [png, { ...png, key: "l.png" }] });
+      expect(line(html)).toMatch(/1m ago$/);
+      expect(html.indexOf("-mr-3")).toBeGreaterThan(html.lastIndexOf("<img"));
+    });
+  });
+
+  test("an answer's first icon starts at its text's edge on a phone and by finger, and its row is not clipped there", () => {
+    const html = thread("c1");
+    for (const cls of ["max-sm:-ml-3.5", "[@media(hover:none)]:-ml-3.5", "max-sm:px-3.5", "[@media(hover:none)]:px-3.5"]) expect(html).toContain(cls);
+  });
+
   describe("under a finished answer", () => {
     const crew = { speaker: CLAUDE_SPEAKER, roster: ["coder"], onAsk: noop };
     const topics = [{ id: 1, name: "Login page", hue: 0 as const, steps: [], runs: [] }];

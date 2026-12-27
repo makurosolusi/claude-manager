@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useMemo, useRef, type ReactNode } from "react";
 import { PendingBubbles } from "@/components/workspace.chat.pending.tsx";
 import { ActMark } from "@/components/act.mark.tsx";
 import { composerText } from "@/components/workspace.composer.tsx";
@@ -17,7 +17,7 @@ import { CardDetails } from "@/components/workspace.journey.incard.tsx";
 import { requestCostText } from "@/lib/message.fate.ts";
 import { rowName } from "@/lib/workspace.journey.ts";
 import { NewLine } from "@/components/workspace.answer.scroll.tsx";
-import { FateLine } from "@/components/workspace.fate.tsx";
+import { hasHisLine, HIS_ROW, HisLine } from "@/components/workspace.fate.tsx";
 import { answerLine, answersTo, sentLine } from "@/components/workspace.answers.line.tsx";
 import type { RowLink } from "../../host/turn.links.ts";
 import type { ChangeEntry } from "../../host/shadow.types.ts";
@@ -45,7 +45,7 @@ import { isHostNote, olderThanLive, placeRows, type ChatView } from "@/component
 import { isInjected, noteLine, noteWho, notesByCard } from "@/lib/workspace.notify.ts";
 import type { CardContext } from "@/components/workspace.delegation.tsx";
 import { MentionText } from "@/components/workspace.mention.chips.tsx";
-import { Prose, UserBubble, withSentNames } from "@/components/workspace.message.tsx";
+import { Prose, UserBubble, useThoughts, withSentNames } from "@/components/workspace.message.tsx";
 import { PictureContext, PictureText } from "@/components/chat.picture.mark.tsx";
 import { SentText } from "@/components/pointing.chip.tsx";
 import { pictureTrail } from "@/lib/picture.trail.ts";
@@ -66,9 +66,11 @@ import { botNamesOf, callsOf, outcomeOf, recapOf, repliesOf, spanOf, summaryOf, 
  *  the end of the chat would jump there and back. `contain` keeps them drawn like the others. */
 // A row with a spotlighted card lets its ring show outside the card.
 const ROW_END = "[contain:content] [&:nth-last-child(-n+12)]:[content-visibility:visible] has-[[data-flash]]:[contain:none] has-[[data-flash]]:[content-visibility:visible]";
+// On a phone or by finger a row also takes in the column's padding: an answer's 44 px buttons reach left of its text.
+const ROW_SIDES = "max-sm:-mx-3.5 max-sm:px-3.5 [@media(hover:none)]:-mx-3.5 [@media(hover:none)]:px-3.5";
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
 // A row clips what hangs outside it (content-visibility), so one with a Reply button takes in the gap below, where the button stands.
-const ROW = `group/reply [content-visibility:auto] [contain-intrinsic-size:auto_120px] ${ROW_END} [@media(hover:hover)]:has-[[data-reply-button]]:-mb-6 [@media(hover:hover)]:has-[[data-reply-button]]:pb-6`;
+const ROW = `group/reply [content-visibility:auto] [contain-intrinsic-size:auto_120px] ${ROW_END} ${ROW_SIDES} [@media(hover:hover)]:has-[[data-reply-button]]:-mb-6 [@media(hover:hover)]:has-[[data-reply-button]]:pb-6`;
 
 /** Enough of his message to know it by in a screen reader's list of headings. */
 const HEAD_CHARS = 60;
@@ -83,28 +85,6 @@ const SAY = words(
 const yourWords = (text: string): string => { const t = gist(text); return t ? SAY().youSaid(t.length > HEAD_CHARS ? `${t.slice(0, HEAD_CHARS)}…` : t) : SAY().you; };
 /** The heading of a message, for a screen reader only: it jumps from one to the next. Left out of what he selects and copies. */
 const MessageHead = ({ words }: { words: string }) => <h2 className="sr-only select-none">{words}</h2>;
-
-/** How long each reply was thought about, measured on the streaming text (the finished message no longer carries its thinking). */
-export function useThoughts(streaming: ChatState["streaming"]): Record<string, { ms: number; text: string }> {
-  const [done, setDone] = useState<Record<string, { ms: number; text: string }>>({});
-  const started = useRef<Record<string, { at: number; text: string }>>({});
-  useEffect(() => {
-    const now = Date.now();
-    const finish = (id: string) => {
-      const s = started.current[id];
-      if (!s) return;
-      delete started.current[id];
-      setDone((d) => ({ ...d, [id]: { ms: now - s.at, text: s.text } }));
-    };
-    for (const [id, s] of Object.entries(streaming)) {
-      if (s.thinking && !started.current[id]) started.current[id] = { at: now, text: s.thinking };
-      else if (s.thinking && started.current[id]) started.current[id]!.text = s.thinking;
-      if (s.text) finish(id);
-    }
-    for (const id of Object.keys(started.current)) if (!(id in streaming)) finish(id);
-  }, [streaming]);
-  return done;
-}
 
 /** Who answers and what the replies can reach: the team's faces, the change history, where files open, the composer. */
 export interface Crew extends CardContext {
@@ -316,12 +296,12 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const costOf = (task: number | null) => { const cost = fates.find((f) => f.task === task && f.cost)?.cost; return cost && requestCostText(cost); };
   /** The card a later message of his belongs to. */
   const addedTo = (id: string) => { const task = fateAt.get(id)?.task; return !cardAt.has(id) && task !== undefined ? cardOf.get(task) : undefined; };
-  const fate = (id: string) => {
+  /** A request's card, or which card a later message was added to; a message with neither says its state in its own line. */
+  const cardUnder = (id: string) => {
     const card = cardAt.get(id);
     if (card) return <RequestCardView card={card} unreadSince={unreadSince} cost={costOf(card.row.id)} hidePaths={crew.hidePaths} now={Date.now()} onGo={onGo && (() => goLatest(card))} details={card.row.id !== null && <CardDetails request={card.row.id} name={card.row.label ?? undefined} hidePaths={crew.hidePaths} />} />;
     const on = addedTo(id);
-    if (on) return <AddedTo name={taskText(rowName(on.row.title, on.row.label ?? undefined), crew.hidePaths)} onShow={() => showLatest(on.anchor)} />;
-    return <FateLine fate={fateAt.get(id)} answering={id === answering} />;
+    return on ? <AddedTo name={taskText(rowName(on.row.title, on.row.label ?? undefined), crew.hidePaths)} onShow={() => showLatest(on.anchor)} /> : null;
   };
   /** What a hand-off card is drawn from, besides its call. */
   const handoffs = [ctx.notes, ctx.manager, view.workerViews, view.workers, crew.workers, crew.groups, crew.entries, crew.spend, crew.logFor, crew.pool, crew.hidePaths, crew.onOpenFile, crew.onOpenChanges, ctx.onOpenWorker];
@@ -365,8 +345,25 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       </li>
     </Fragment>
   );
-  /** What he wrote, and what became of it. */
-  const his = (m: Source & { images?: readonly AttachmentRef[]; link?: RowLink }, text: string) => <><div><UserBubble images={imagesOf(m)} owner={m.id} at={timeOf(m)}><SentText text={text} topic={repliedAbout.get(m.id)}>{words}</SentText></UserBubble>{fate(m.id)}</div>{replyTo(m, true, sentLine(m.link))}</>;
+  /** What he wrote, then one line with what became of it, then its request's card. */
+  const his = (m: Source & { images?: readonly AttachmentRef[]; link?: RowLink }, text: string) => {
+    const card = cardUnder(m.id);
+    const state = card ? undefined : fateAt.get(m.id);
+    const at = timeOf(m);
+    const mark = sentLine(m.link);
+    const line = hasHisLine(at, state, mark) ? <HisLine at={at} fate={state} answering={m.id === answering} mark={mark} /> : undefined;
+    const reply = replyTo(m, true, line);
+    return (
+      <>
+        <div>
+          <UserBubble images={imagesOf(m)} owner={m.id}><SentText text={text} topic={repliedAbout.get(m.id)}>{words}</SentText></UserBubble>
+          {line && <div className={HIS_ROW}>{reply}</div>}
+          {card}
+        </div>
+        {!line && reply}
+      </>
+    );
+  };
   return (
     <ol className="flex flex-col gap-6" aria-label={t.conversation} data-select-source="chat">
       {hasTranscript && earlier.before !== null && (

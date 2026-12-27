@@ -4,6 +4,7 @@ import type { PendingSend } from "@/components/manager.session.actions.tsx";
 import { PictureText } from "@/components/chat.picture.mark.tsx";
 import { SentText } from "@/components/pointing.chip.tsx";
 import { MentionText } from "@/components/workspace.mention.chips.tsx";
+import { HIS_ROW, HisLine } from "@/components/workspace.fate.tsx";
 import { UserBubble } from "@/components/workspace.message.tsx";
 import { QueuedLine } from "@/components/workspace.queue.tsx";
 import { words } from "../../lang/lang.ts";
@@ -44,7 +45,8 @@ export function PendingBubbles({ pending, running, name, known, topics, onDismis
   const t = SAY();
   return pending.map((p) => (
     <li key={p.key} data-move={p.key} data-hero="sent">
-      <UserBubble images={p.images} at={p.at ? new Date(p.at).toISOString() : null}><SentText text={p.text} topic={repliedTopic(topics, p.text)} unlinked>{(said) => <PictureText text={said}>{(x) => <MentionText text={x} known={known} />}</PictureText>}</SentText></UserBubble>
+      <UserBubble images={p.images}><SentText text={p.text} topic={repliedTopic(topics, p.text)} unlinked>{(said) => <PictureText text={said}>{(x) => <MentionText text={x} known={known} />}</PictureText>}</SentText></UserBubble>
+      {!!p.at && <div className={HIS_ROW}><HisLine at={new Date(p.at).toISOString()} /></div>}
       {!!p.imageCount && !p.images && !p.error && <p className="mt-1 text-right text-xs text-muted-foreground">{t.withImages(p.imageCount)}</p>}
       <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
         {p.error ? (
