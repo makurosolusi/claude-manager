@@ -402,6 +402,15 @@ describe("on My requests", () => {
     expect(strip()).toBe("");
   });
 
+  test("the button says its words beside Ask, in both languages, and the two wrap on a narrow row", () => {
+    globalThis.location = { hash: "#/" } as Location;
+    const html = view(false);
+    expect(html).toMatch(/aria-label="Discuss again: Add login"[^>]*><svg.*?<\/svg>Discuss again<\/button><\/span>/);
+    expect(html).toContain('<span class="flex min-w-0 flex-wrap items-center gap-1.5 max-sm:gap-5 pointer-coarse:gap-5">');
+    setCurrentLang("id");
+    expect(view(false)).toContain("</svg>Bahas ulang</button>");
+  });
+
   test("the press opens the chat with the request in the strip", async () => {
     const asked = serve();
     let opened = 0;

@@ -55,12 +55,12 @@ export function AgainButton({ chat, to, topic, className, focus }: { chat: strin
   );
 }
 
-/** The icon-only button on a row of My requests and in its window; `name` is the request's. */
-export function AgainIcon({ name, className, onClick }: { name: string; className: string; onClick: (e: MouseEvent) => void }) {
+/** The button on a row of My requests and in its window, styled like Ask beside it; `name` is the request's. */
+export function AgainAction({ name, className, onClick }: { name: string; className: string; onClick: (e: MouseEvent) => void }) {
   const t = SAY();
   return (
-    <Button type="button" size="icon-xs" variant="ghost" className={className} aria-label={t.againAbout(name)} title={t.again} onClick={onClick}>
-      <MessagesSquare aria-hidden />
+    <Button type="button" size="xs" variant="ghost" className={className} aria-label={t.againAbout(name)} title={t.again} onClick={onClick}>
+      <MessagesSquare aria-hidden />{t.again}
     </Button>
   );
 }
