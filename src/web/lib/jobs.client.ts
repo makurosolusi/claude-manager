@@ -17,8 +17,8 @@ export const jobTitle = (j: Pick<JobView, "type" | "agent" | "brief">): string =
 
 const SAY = words(
   {
-    more: (n: number) => `Show more (${n} left)`, schedule: "Schedule", loop: "Loop", telegram: "Telegram",
-    waitingOk: "Waiting for your OK", owner: "paused", errors: "paused: errors", budget: "paused: budget", noManager: "paused: no manager",
+    more: (n: number) => `Show more (${n} left)`, schedule: "Schedule", loop: "Loop", telegram: "Telegram", ask: "Schedule", draft: "draft",
+    waitingOk: "Waiting for your OK", owner: "paused",errors: "paused: errors", budget: "paused: budget", noManager: "paused: no manager",
     active: "Active", done: "Done", expired: "Expired", deleted: "Deleted",
     due: "due", in: (span: string) => `in ${span}`, spend: (spent: string, cap: number) => `$${spent} of $${cap}`, running: "running", underMinute: "<1m", mins: (n: number) => `${n}m`,
     ok: "OK", failed: "failed", timeout: "timed out", skipped: "skipped", workingNow: "Working now", lastRun: (word: string, when: string) => `Last run: ${word} · ${when}`,
@@ -28,7 +28,7 @@ const SAY = words(
     started: (name: string) => `${name} started; its result shows in History.`, sending: "Sending…", starting: "Starting…",
   },
   {
-    more: (n) => `Tampilkan lagi (${fmtInt(n)} tersisa)`, schedule: "Jadwal", loop: "Loop", telegram: "Telegram",
+    more: (n) => `Tampilkan lagi (${fmtInt(n)} tersisa)`, schedule: "Jadwal", loop: "Loop", telegram: "Telegram", ask: "Jadwal", draft: "draf",
     waitingOk: "Menunggu persetujuan Anda", owner: "dijeda", errors: "dijeda: error", budget: "dijeda: anggaran", noManager: "dijeda: tidak ada manager",
     active: "Aktif", done: "Selesai", expired: "Kedaluwarsa", deleted: "Dihapus",
     due: "waktunya", in: (span) => `${span} lagi`, spend: (spent, cap) => `$${spent.replace(".", ",")} dari $${fmtInt(cap)}`, running: "berjalan", underMinute: "<1 mnt", mins: (n) => `${fmtInt(n)} mnt`,
@@ -50,15 +50,15 @@ export const moreLabel = (left: number): string => SAY().more(left);
 /** One write to /api/jobs; the store has no etag, so If-Match is the wildcard the header check needs. */
 export const writeJob = (method: "POST" | "PATCH" | "DELETE", path: string, body?: unknown) => sendJson<JobWriteResponse>(method, path, body, "*");
 
-export const TYPE_LABEL: Readonly<Record<JobType, string>> = { get schedule() { return SAY().schedule; }, get loop() { return SAY().loop; }, get telegram() { return SAY().telegram; } };
+export const TYPE_LABEL: Readonly<Record<JobType, string>> = { get schedule() { return SAY().schedule; }, get loop() { return SAY().loop; }, get telegram() { return SAY().telegram; }, get ask() { return SAY().ask; } };
 
 /** The job's state in words and a tone; a manager's new job says it waits for the owner. */
 export function statusOf(j: JobView): { text: string; tone: ToneKey } {
   const t = SAY();
   if (j.waitingForOk) return { text: t.waitingOk, tone: "warning" };
   if (j.status === "paused") {
-    const why = { owner: t.owner, errors: t.errors, budget: t.budget, "manager-missing": t.noManager }[j.pauseReason ?? "owner"];
-    return { text: why, tone: j.pauseReason === "owner" || !j.pauseReason ? "neutral" : "danger" };
+    const why = { owner: t.owner, errors: t.errors, budget: t.budget, "manager-missing": t.noManager, draft: t.draft }[j.pauseReason ?? "owner"];
+    return { text: why, tone: j.pauseReason === "owner" || j.pauseReason === "draft" || !j.pauseReason ? "neutral" : "danger" };
   }
   if (j.status === "active") return { text: t.active, tone: "success" };
   return { text: j.status === "done" ? t.done : j.status === "expired" ? t.expired : t.deleted, tone: "neutral" };

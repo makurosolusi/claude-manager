@@ -48,6 +48,37 @@ describe("nextDue daily at", () => {
   });
 });
 
+describe("nextDue with more, monthDay and on", () => {
+  const next = (s: Parameters<typeof nextDue>[0], from: string) => iso(nextDue(s, new Date(from)));
+  const twice = { at: "07:00", more: ["17:00"], tz: "UTC" };
+
+  test("the next of the day's times, then the next day", () => {
+    expect(next(twice, "2026-12-27T07:00:01Z")).toBe("2026-12-27T17:00:00.000Z");
+    expect(next(twice, "2026-12-27T17:00:01Z")).toBe("2026-12-28T07:00:00.000Z");
+  });
+
+  test("monthDay is clamped to the month's last day", () => {
+    const last = { at: "07:00", monthDay: 31, tz: "UTC" };
+    expect(next(last, "2027-02-01T00:00:00Z")).toBe("2027-02-28T07:00:00.000Z");
+    expect(next(last, "2028-02-01T00:00:00Z")).toBe("2028-02-29T07:00:00.000Z");
+    expect(next(last, "2026-12-31T07:00:00Z")).toBe("2027-01-31T07:00:00.000Z");
+    expect(next({ at: "07:00", monthDay: 1, tz: "UTC" }, "2026-12-01T07:00:01Z")).toBe("2027-01-01T07:00:00.000Z");
+  });
+
+  test("on is one instant, also once passed", () => {
+    const one = { at: "09:00", on: "2026-12-28", tz: "Asia/Jakarta" };
+    expect(next(one, "2026-12-01T00:00:00Z")).toBe("2026-12-28T02:00:00.000Z");
+    expect(next(one, "2027-03-01T00:00:00Z")).toBe("2026-12-28T02:00:00.000Z");
+  });
+
+  test("a time in the DST gap lands after it and runs once", () => {
+    // Berlin 2026-03-29: 02:30 does not exist and lands on 03:30, where `more` has a time too.
+    const s = { at: "01:00", more: ["02:30", "03:30"], tz: "Europe/Berlin" };
+    expect(next(s, "2026-03-29T00:00:00Z")).toBe("2026-03-29T01:30:00.000Z");
+    expect(next(s, "2026-03-29T01:30:00Z")).toBe("2026-03-29T23:00:00.000Z");
+  });
+});
+
 test("loop gap and zone check", () => {
   expect(iso(nextLoopDue(new Date("2026-12-02T10:00:00Z"), 5))).toBe("2026-12-02T10:05:00.000Z");
   expect(validTimeZone("Asia/Jakarta")).toBe(true);

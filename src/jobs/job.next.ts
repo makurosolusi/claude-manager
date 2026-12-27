@@ -42,18 +42,40 @@ function wallToUtc(y: number, mo: number, d: number, h: number, mi: number, tz: 
   return valid.length ? Math.min(...valid) : guess - before;
 }
 
-/** The first run time strictly after `from`: `every` minutes later, or the next `at` (HH:MM) on an allowed weekday (0 = Sunday) in `tz`. */
+function clockOf(at: string | undefined): [number, number] {
+  const m = AT_RE.exec(at ?? "");
+  if (!m) throw new CliError(`schedule needs "every" minutes or "at" as HH:MM, got ${JSON.stringify(at ?? null)}`);
+  return [Number(m[1]), Number(m[2])];
+}
+
+// Calendar dates are Date.UTC midnights; only their UTC fields are read.
+
+/** The month's `monthDay`, clamped to its last day; `month` (0-based) may overflow into the next year. */
+const monthDate = (year: number, month: number, monthDay: number): Date =>
+  new Date(Date.UTC(year, month, Math.min(monthDay, new Date(Date.UTC(year, month + 1, 0)).getUTCDate())));
+
+/** The calendar dates that can hold the next run, soonest first. */
+function datesFrom(s: JobSchedule, today: { y: number; mo: number; d: number }): Date[] {
+  if (s.monthDay) return [0, 1, 2].map((i) => monthDate(today.y, today.mo - 1 + i, s.monthDay!));
+  const days = s.days?.length ? s.days : [0, 1, 2, 3, 4, 5, 6];
+  return Array.from({ length: 9 }, (_, i) => new Date(Date.UTC(today.y, today.mo - 1, today.d + i))).filter((day) => days.includes(day.getUTCDay()));
+}
+
+/**
+ * The first run time strictly after `from`: `every` minutes later, or the next of `at`/`more` (HH:MM) on an allowed
+ * weekday (0 = Sunday) or `monthDay` in `tz`. A one-time schedule (`on`) has one instant, returned even when passed.
+ */
 export function nextDue(s: JobSchedule, from: Date): Date {
   if (s.every !== undefined) return new Date(from.getTime() + s.every * MIN_MS);
-  const m = AT_RE.exec(s.at ?? "");
-  if (!m) throw new CliError(`schedule needs "every" minutes or "at" as HH:MM, got ${JSON.stringify(s.at ?? null)}`);
-  const days = s.days?.length ? s.days : [0, 1, 2, 3, 4, 5, 6];
-  const today = wall(from.getTime(), s.tz);
-  for (let i = 0; i <= 8; i++) {
-    const day = new Date(Date.UTC(today.y, today.mo - 1, today.d + i)); // a calendar date; only its UTC fields are read
-    if (!days.includes(day.getUTCDay())) continue;
-    const t = wallToUtc(day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), Number(m[1]), Number(m[2]), s.tz);
-    if (t > from.getTime()) return new Date(t);
+  const clocks = [s.at, ...(s.more ?? [])].map(clockOf);
+  const instants = (y: number, mo: number, d: number) => clocks.map(([h, mi]) => wallToUtc(y, mo, d, h, mi, s.tz));
+  if (s.on) {
+    const [y, mo, d] = s.on.split("-").map(Number);
+    return new Date(Math.min(...instants(y!, mo!, d!)));
+  }
+  for (const day of datesFrom(s, wall(from.getTime(), s.tz))) {
+    const later = instants(day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate()).filter((t) => t > from.getTime());
+    if (later.length) return new Date(Math.min(...later));
   }
   throw new CliError(`schedule never fires: days ${JSON.stringify(s.days)} has no weekday 0 to 6`);
 }

@@ -6,12 +6,15 @@ import { appendEvent, type EventKind } from "../events/events.log.ts";
 import { projectRootOf } from "../host/pins.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { readJson, writeJson } from "../storage/json.file.ts";
-import { DAY_MS, MAX_EXPIRY_DAYS, MAX_JOBS_PER_MANAGER, RESULT_MAX } from "./job.limits.ts";
+import { keepAnswer } from "./job.answer.ts";
+import { ASK_CATCH_UP_MS, DAY_MS, MAX_EXPIRY_DAYS, MAX_JOBS_PER_MANAGER, RESULT_MAX } from "./job.limits.ts";
 import { appendRun, getRun, jobsDir } from "./job.ledger.ts";
 import { nextDue, nextLoopDue } from "./job.next.ts";
 import { RETRY_WAIT_MS } from "./job.retry.ts";
-import { JOB_STATUSES, type Job, type JobActor, type JobNotice, type JobPage, type JobRun, type JobStatus, type PauseReason } from "./job.types.ts";
-import { applyEdit, buildJob, checkActor, type JobInput, type JobPatch } from "./job.validate.ts";
+import {
+  isEndless, JOB_STATUSES, type AskMissing, type Job, type JobActor, type JobNotice, type JobPage, type JobRun, type JobStatus, type PauseReason, type RunSent,
+} from "./job.types.ts";
+import { applyEdit, buildJob, checkActor, checkMissing, type JobInput, type JobPatch } from "./job.validate.ts";
 
 // Jobs: a JSON file plus the run ledger, every change under one file lock; a delete is soft. The host tick and MCP `job_report` both go through here.
 
@@ -48,6 +51,14 @@ function find(d: Doc, id: string): Job {
 const note = (kind: EventKind, j: Job, now: Date, extra = "") => appendEvent(kind, j.project, `${j.id} (${j.agent})${extra}`, now);
 /** When a job next fires if it starts counting from `now`: a schedule's next slot, a loop's immediately. */
 const dueFrom = (j: Job, now: Date) => (j.schedule ? nextDue(j.schedule, now) : now).toISOString();
+/** A schedule's slot after a run or a skip; a one-time job has none left. */
+function moveSlot(j: Job, now: Date): void {
+  if (j.schedule && !j.schedule.on) j.nextDueAt = nextDue(j.schedule, now).toISOString();
+  else delete j.nextDueAt;
+}
+/** A draft that was tried but never saved: the only paused job that may run, when asked to. */
+const isTrial = (j: Job) => j.status === "paused" && j.draft?.saved === false;
+const runsLeft = (j: Job) => isEndless(j) || j.runs < j.caps.maxRuns;
 
 /** A waiting retry that will not happen: its failed run counts and shows after all. */
 function dropRetry(j: Job): void {
@@ -126,11 +137,12 @@ export async function runJobNow(id: string, by: JobActor, now: Date = new Date()
   if (by !== "owner") fail(`${by} cannot run job ${id} now: only the owner starts a run by hand`);
   const j = await mutate((d) => {
     const x = find(d, id);
-    if (x.status !== "active") fail(`job ${id} is ${x.status}; ${x.status === "paused" ? "resume it first" : "only an active job can run"}`);
+    if (x.draft?.saved) fail(`job ${id} is a draft that waits for ${x.draft.missing.join(", ")}; it turns itself on`);
+    if (x.status !== "active" && !isTrial(x)) fail(`job ${id} is ${x.status}; ${x.status === "paused" ? "resume it first" : "only an active job can run"}`);
     const open = x.lastRunId ? getRun(x.lastRunId) : undefined;
     // A conflict (409), not bad input: the same request works once the open run is closed.
     if (open?.status === "running") throw new CliError(`job ${id} is already running (run ${open.n}, started ${open.startedAt}); wait for it to finish`, 1, "conflict");
-    if (x.runs >= x.caps.maxRuns) fail(`job ${id} has used its ${x.caps.maxRuns} runs; raise max runs first`);
+    if (!runsLeft(x)) fail(`job ${id} has used its ${x.caps.maxRuns} runs; raise max runs first`);
     dropRetry(x);
     Object.assign(x, { nextDueAt: now.toISOString(), runNowAt: now.toISOString(), updatedAt: now.toISOString() });
     return { result: { ...x } };
@@ -161,13 +173,58 @@ export async function resumeJob(id: string, by: JobActor, now: Date = new Date()
   return mutate((d) => {
     const x = find(d, id);
     if (x.status !== "paused") fail(`job ${id} is ${x.status}; only a paused job can be resumed`);
-    if (Date.parse(x.expiresAt) <= now.getTime()) fail(`job ${id} has expired; extend it first`);
+    if (x.draft) fail(x.draft.saved ? `job ${id} waits for ${x.draft.missing.join(", ")}; it turns itself on` : `job ${id} was only tried; save it first`);
+    if (!isEndless(x) && Date.parse(x.expiresAt) <= now.getTime()) fail(`job ${id} has expired; extend it first`);
     Object.assign(x, { status: "active", failStreak: 0, nextDueAt: dueFrom(x, now), updatedAt: now.toISOString(), approvedAt: x.approvedAt ?? now.toISOString() });
     delete x.pauseReason;
     delete x.needsOk;
     delete x.runNowAt; // resume sets its own next run; an old Run now must not survive a later boot rebase
     return { result: { ...x } };
   });
+}
+
+/** A draft becomes a real job, counting from `now`; a one-time job whose moment passed meanwhile runs at once. */
+function activate(j: Job, now: Date): void {
+  Object.assign(j, { status: "active", failStreak: 0, nextDueAt: dueFrom(j, now), updatedAt: now.toISOString(), approvedAt: j.approvedAt ?? now.toISOString() });
+  if (j.createdBy.startsWith("manager:")) j.notice = "created";
+  delete j.pauseReason;
+  delete j.draft;
+  delete j.runNowAt;
+}
+
+/**
+ * Saves a tried draft: with nothing `missing` it is active from now, else it stays a draft that waits. A job already
+ * active is returned as it is (saved twice). By the owner or the job's author.
+ */
+export async function saveDraft(id: string, missing: AskMissing[], by: JobActor, now: Date = new Date()): Promise<Job> {
+  checkActor(by);
+  const waits = checkMissing(missing);
+  const j = await mutate((d) => {
+    const x = find(d, id);
+    if (by !== "owner" && x.createdBy !== by) fail(`${by} cannot save job ${id}: it was written by ${x.createdBy}`);
+    if (!x.draft) {
+      if (x.status !== "active") fail(`job ${id} is ${x.status}, not a draft`);
+      return { save: false, result: { ...x } };
+    }
+    if (waits.length) Object.assign(x, { draft: { missing: waits, saved: true }, updatedAt: now.toISOString() });
+    else activate(x, now);
+    return { result: { ...x } };
+  });
+  await note("job.edited", j, now, ` saved by ${by}`);
+  return j;
+}
+
+/** The host found nothing missing any more: a saved draft turns itself on. An active job is returned as it is. */
+export async function draftReady(id: string, now: Date = new Date()): Promise<Job> {
+  const j = await mutate((d) => {
+    const x = find(d, id);
+    if (!x.draft && x.status === "active") return { save: false, result: { ...x } };
+    if (!x.draft?.saved) fail(`job ${id} is not a saved draft`);
+    activate(x, now);
+    return { result: { ...x } };
+  });
+  await note("job.edited", j, now, " turned on by system");
+  return j;
 }
 
 /** Owner-only: pushes expiry `days` later (counted from the later of now and the old expiry, at most 90 days out); an expired job comes back paused. */
@@ -200,7 +257,7 @@ export async function removeJob(id: string, by: JobActor, now: Date = new Date()
 /** Marks every active or paused job past its expiry `expired` (event `job.expired`). Returns them. */
 export async function expireJobs(now: Date = new Date()): Promise<Job[]> {
   const hit = await mutate((d) => {
-    const jobs = d.items.filter((j) => (j.status === "active" || j.status === "paused") && Date.parse(j.expiresAt) <= now.getTime());
+    const jobs = d.items.filter((j) => !isEndless(j) && (j.status === "active" || j.status === "paused") && Date.parse(j.expiresAt) <= now.getTime());
     for (const j of jobs) {
       Object.assign(j, { status: "expired", updatedAt: now.toISOString() });
       dropRetry(j);
@@ -229,14 +286,15 @@ export async function completeJob(id: string, now: Date = new Date()): Promise<J
 export async function startRun(jobId: string, managerId: string, now: Date = new Date()): Promise<JobRun> {
   return mutate(async (d) => {
     const j = find(d, jobId);
-    if (j.status !== "active") fail(`job ${jobId} is ${j.status}; only an active job runs`);
-    if (j.runs >= j.caps.maxRuns) fail(`job ${jobId} has used its ${j.caps.maxRuns} runs`);
+    const trial = isTrial(j) && j.runNowAt !== undefined;
+    if (j.status !== "active" && !trial) fail(`job ${jobId} is ${j.status}; only an active job runs`);
+    if (!runsLeft(j)) fail(`job ${jobId} has used its ${j.caps.maxRuns} runs`);
     const run: JobRun = { id: `r${d.nextRunId++}`, jobId, n: ++j.runs, managerId, startedAt: now.toISOString(), status: "running", ...(j.retryOf ? { retryOf: j.retryOf } : {}) };
     delete j.retryOf;
     Object.assign(j, { lastRunId: run.id, updatedAt: run.startedAt });
     delete j.runNowAt;
-    if (j.schedule) j.nextDueAt = nextDue(j.schedule, now).toISOString();
-    else delete j.nextDueAt;
+    if (trial) delete j.nextDueAt;
+    else moveSlot(j, now);
     await appendRun(run);
     return { result: run };
   });
@@ -248,14 +306,25 @@ export async function skipRun(jobId: string, now: Date = new Date()): Promise<Jo
     const j = find(d, jobId);
     const at = now.toISOString();
     const run: JobRun = { id: `r${d.nextRunId++}`, jobId, n: j.runs, managerId: "", startedAt: at, endedAt: at, status: "skipped" };
-    if (j.schedule) j.nextDueAt = nextDue(j.schedule, now).toISOString();
+    if (j.schedule) moveSlot(j, now);
     j.updatedAt = at;
     await appendRun(run);
     return { result: run };
   });
 }
 
-export interface RunReport { status: "ok" | "failed" | "timeout"; summary?: string; costUsd?: number; check?: { exit: number; ms: number }; /** The host saw a passing failure that changed nothing: try once more. */ retry?: boolean }
+export interface RunReport { status: "ok" | "failed" | "timeout"; summary?: string; costUsd?: number; check?: { exit: number; ms: number }; /** The host saw a passing failure that changed nothing: try once more. */ retry?: boolean; /** The full answer, kept beside the ledger. */ answer?: string }
+
+/** Stores on a run what happened to its answer's sending. */
+export async function markSent(runId: string, sent: RunSent): Promise<JobRun> {
+  return mutate(async () => {
+    const run = getRun(runId);
+    if (!run) return fail(`run ${runId} not found`);
+    const marked: JobRun = { ...run, sent };
+    await appendRun(marked);
+    return { save: false, result: marked };
+  });
+}
 
 /**
  * Closes a running run with the manager's report (or the host's timeout). A failed or timed-out run adds to the error
@@ -275,20 +344,24 @@ export async function finishRun(runId: string, r: RunReport, by: JobActor, now: 
     const said = r.summary === undefined ? "" : maskText(r.summary.replace(/\s+/g, " ").trim(), { prose: true }).text;
     const tried = !run.retryOf ? "" : r.status === "ok" ? "Second try" : "Tried twice";
     const summary = [tried, said].filter(Boolean).join(": ").slice(0, RESULT_MAX);
-    const closed: JobRun = { ...run, endedAt: now.toISOString(), status: r.status, ...(summary ? { summary } : {}), ...(r.costUsd === undefined ? {} : { costUsd: r.costUsd }), ...(r.check ? { check: r.check } : {}) };
+    const answered = r.answer !== undefined && keepAnswer(j.id, runId, r.answer);
+    const closed: JobRun = { ...run, endedAt: now.toISOString(), status: r.status, ...(summary ? { summary } : {}), ...(r.costUsd === undefined ? {} : { costUsd: r.costUsd }), ...(r.check ? { check: r.check } : {}), ...(answered ? { answer: true as const } : {}) };
     await appendRun(closed);
-    if (r.retry && r.status === "failed" && !run.retryOf && j.status === "active" && j.runs < j.caps.maxRuns) {
+    if (r.retry && r.status === "failed" && !run.retryOf && j.status === "active" && runsLeft(j)) {
       // No lastRunId, failStreak or event while it waits: nothing reaches "Needs you" or Telegram.
       delete j.lastRunId;
       Object.assign(j, { retryOf: runId, nextDueAt: new Date(now.getTime() + RETRY_WAIT_MS).toISOString(), updatedAt: closed.endedAt });
       return { result: { run: closed, job: { ...j } } };
     }
-    j.failStreak = r.status === "ok" ? 0 : j.failStreak + 1;
+    if (!j.draft) j.failStreak = r.status === "ok" ? 0 : j.failStreak + 1; // a draft's trial never counts against it
     Object.assign(j, { lastRunId: runId, updatedAt: closed.endedAt, ...(summary ? { lastResult: summary } : {}) });
-    events.push([r.status === "ok" ? "job.finished" : "job.failed", ` run ${run.n}/${j.caps.maxRuns}`]);
-    if (j.status === "active") {
-      if (j.runs >= j.caps.maxRuns) {
+    events.push([r.status === "ok" ? "job.finished" : "job.failed", ` run ${run.n}${isEndless(j) ? "" : `/${j.caps.maxRuns}`}`]);
+    // A one-time job with no slot left has had its run, also when it was paused meanwhile.
+    const once = !j.draft && !!j.schedule?.on && !j.nextDueAt && (j.status === "active" || j.status === "paused");
+    if (once || j.status === "active") {
+      if (once || !runsLeft(j)) {
         Object.assign(j, { status: "done" });
+        delete j.pauseReason;
         delete j.nextDueAt;
         events.push(["job.done", ` after ${j.runs} runs`]);
       } else if (j.failStreak >= j.caps.failPause) {
@@ -316,11 +389,15 @@ export async function recordCheck(runId: string, check: { exit: number; ms: numb
   return check.exit === 0 && job.status === "active" ? completeJob(job.id, now) : job;
 }
 
-/** Host boot: a job that came due while the host was down waits for its next slot instead of firing at once (no catch-up). */
+/**
+ * Host boot: a job that came due while the host was down waits for its next slot instead of firing at once (no
+ * catch-up). An ask job missed by at most ASK_CATCH_UP_MS, or a one-time one however late, stays due and runs once.
+ */
 export async function rebaseDue(now: Date = new Date()): Promise<number> {
+  const caughtUp = (j: Job) => j.type === "ask" && (!!j.schedule?.on || now.getTime() - Date.parse(j.nextDueAt!) <= ASK_CATCH_UP_MS);
   return mutate((d) => {
     // A job the owner set to run now keeps that: it is a request, not a missed slot.
-    const late = d.items.filter((j) => j.status === "active" && !j.runNowAt && !j.retryOf && j.nextDueAt !== undefined && Date.parse(j.nextDueAt) <= now.getTime());
+    const late = d.items.filter((j) => j.status === "active" && !j.runNowAt && !j.retryOf && j.nextDueAt !== undefined && Date.parse(j.nextDueAt) <= now.getTime() && !caughtUp(j));
     for (const j of late) j.nextDueAt = (j.schedule ? nextDue(j.schedule, now) : nextLoopDue(now, j.loop!.gapMin)).toISOString();
     return { save: late.length > 0, result: late.length };
   });
