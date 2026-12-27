@@ -61,8 +61,8 @@ export function MarketsTab({ markets, etag, write, onNotice, onReload }: Props) 
             <MarketTokenField market={m} write={write} onNotice={onNotice} onReload={onReload} />
             {write && (
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy !== null} onClick={() => void run(m.name, () => sendJson("POST", `${MARKET_API}/refresh`, { market: m.name }, etag), SAY().refreshed(m.name))}>
-                  <RefreshCw aria-hidden className={busy === m.name ? "animate-spin" : ""} />{busy === m.name ? SAY().refreshing : SAY().refresh}
+                <Button size="sm" variant="outline" className="max-sm:min-h-11" busy={busy === m.name && "look"} disabled={busy !== null} onClick={() => void run(m.name, () => sendJson("POST", `${MARKET_API}/refresh`, { market: m.name }, etag), SAY().refreshed(m.name))}>
+                  <RefreshCw aria-hidden />{busy === m.name ? SAY().refreshing : SAY().refresh}
                 </Button>
                 <Button size="sm" variant="ghost" className="text-tone-danger-fg max-sm:min-h-11" disabled={busy !== null} onClick={() => setRemoving(m)}><Trash2 aria-hidden />{SAY().remove}</Button>
               </div>

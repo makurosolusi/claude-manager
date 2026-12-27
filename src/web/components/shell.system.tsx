@@ -218,7 +218,7 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
   };
   const update = view?.update ? <UpdateReady hostLine={view.update.hostLine} busy={busy} onRestart={() => setConfirm("dashboard")} /> : null;
 
-  const dot = <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TONE_CLASSES[st.tone].dot, st.live && "motion-safe:animate-pulse")} />;
+  const StateIcon = st.key === "stopped" ? SHELL_ICON.hostDown : SHELL_ICON.host;
   const label = t.label(st.label, summary);
   return (
     <>
@@ -235,13 +235,10 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
             )}
           >
             {rail ? (
-              <>
-                <SHELL_ICON.host aria-hidden className="size-4" />
-                <span className="absolute top-1.5 right-1.5 flex rounded-full ring-2 ring-background">{dot}</span>
-              </>
+              <StateIcon aria-hidden className={cn("size-4", TONE_CLASSES[st.tone].text)} />
             ) : (
               <>
-                <span className="flex size-4 shrink-0 items-center justify-center">{dot}</span>
+                <span className="flex size-4 shrink-0 items-center justify-center"><StateIcon aria-hidden className={cn("size-3.5", TONE_CLASSES[st.tone].text)} /></span>
                 {st.label.length + summary.length <= ROW_TEXT_MAX && <span className="shrink-0 font-medium text-foreground">{st.label}</span>}
                 <span className="min-w-0 truncate text-xs tabular-nums">{summary}</span>
                 <ChevronsUpDown aria-hidden className="ml-auto size-3.5 shrink-0 opacity-60 group-hover:opacity-100" />

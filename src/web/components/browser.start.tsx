@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, Loader2, UserRound } from "lucide-react";
+import { ChevronDown, UserRound } from "lucide-react";
 import { TAP } from "@/components/claude.ui.tsx";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
 import { MENU_ITEM } from "@/components/reminder.snooze.menu.tsx";
@@ -92,7 +92,7 @@ export function StartBar({ choices, places, busy, error, wayOut, onStart }: Star
               <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, () => setNaming(true))}>{t.newProfile}</button>
             </div>
           </Popover>
-          <Button type="submit" disabled={busy || !profile} className={TAP}>{busy && <Loader2 aria-hidden className="motion-safe:animate-spin" />}{busy ? t.opening : t.open}</Button>
+          <Button type="submit" busy={busy && "web"} disabled={busy || !profile} className={TAP}>{busy ? t.opening : t.open}</Button>
         </div>
       </form>
       {naming && (

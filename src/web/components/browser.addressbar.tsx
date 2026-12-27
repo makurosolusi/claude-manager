@@ -1,5 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
-import { ArrowLeft, ArrowRight, Loader2, RotateCw } from "lucide-react";
+import { ArrowLeft, ArrowRight, RotateCw } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -61,7 +62,7 @@ export function AddressBarView({ url, loading, enabled, draft, error, inputRef, 
             <Button type="button" size="icon-sm" variant="ghost" className={light} aria-label={t.back} title={t.back} onClick={() => onNav("back")}><ArrowLeft aria-hidden /></Button>
             <Button type="button" size="icon-sm" variant="ghost" className={light} aria-label={t.forward} title={t.forward} onClick={() => onNav("forward")}><ArrowRight aria-hidden /></Button>
             <Button type="button" size="icon-sm" variant="ghost" className={light} aria-label={t.reload} title={t.reload} onClick={() => onNav("reload")}>
-              {loading ? <Loader2 aria-hidden className="animate-spin" data-loading="true" /> : <RotateCw aria-hidden />}
+              {loading ? <span data-loading="true" className="inline-flex"><ActMark act="web" alone /></span> : <RotateCw aria-hidden />}
             </Button>
           </>
         )}

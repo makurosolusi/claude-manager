@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
-import { Check, Copy, Share2 } from "lucide-react";
+import { Check, Clock, Copy, Share2 } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { qrPath } from "@/components/telegram.qr.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { copyText } from "@/lib/copy.text.ts";
@@ -90,7 +91,7 @@ export function InvitePanel({ made, contacts, now, onRenew, onAccept }: {
     <div className="flex min-w-0 flex-col gap-4">
       <InviteQr link={made.link} mine={made.mine} />
       <div className="flex flex-col gap-1 text-sm">
-        <p role="status" className="flex items-center gap-2 font-medium"><span aria-hidden className="size-2 shrink-0 rounded-full bg-tone-info motion-safe:animate-pulse" />{made.mine ? t.waitingIt : t.waitingThem}</p>
+        <p role="status" className="flex items-center gap-2 font-medium"><Clock aria-hidden className="size-3.5 shrink-0 text-tone-info-fg motion-safe:animate-pulse" />{made.mine ? t.waitingIt : t.waitingThem}</p>
         <p className="text-muted-foreground">{t.onceUntil(until(made.expiresAt, now))}</p>
       </div>
     </div>
@@ -136,7 +137,7 @@ export function JoinPanel({ onJoined, initial = "" }: { onJoined: (contact: { de
       <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9"><input type="checkbox" className="size-4" checked={mine} disabled={busy} onChange={(e) => setMine(e.target.checked)} /> {t.myDevice}</label>
       <textarea autoFocus aria-label={t.codeBox} placeholder={t.pasteHere} rows={4} value={text} readOnly={busy} onChange={(e) => write(e.target.value)} spellCheck={false}
         className="focus-ring w-full resize-none rounded-md border border-input bg-transparent px-3 py-2 text-base [overflow-wrap:anywhere] sm:text-sm" />
-      {busy ? <p role="status" className="text-sm text-muted-foreground">{t.connecting}</p>
+      {busy ? <p role="status" className="flex items-center gap-1.5 text-sm text-muted-foreground"><ActMark act="web" />{t.connecting}</p>
         : error ? <p role="alert" className="text-sm text-tone-danger-fg">{error.text}</p>
         : text.trim() && !code && <p role="status" className="text-sm text-muted-foreground">{t.noCode}</p>}
       {code && !busy && !error?.final && <Button className="min-h-11 self-start" onClick={() => void join(code)}>{error ? t.tryAgain : t.join}</Button>}

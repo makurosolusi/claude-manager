@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Loader2, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import type { Page, TimelineItem } from "../../server/dashboard.types.ts";
 import { Badge } from "@/components/ui/badge.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
@@ -51,7 +52,7 @@ export function Timeline({ sessionId, tick = 0 }: { sessionId: string; tick?: nu
     ) : (
       loading && (
         <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" /> Loading…
+          <ActMark act="look" size={16} /> Loading…
         </div>
       )
     );

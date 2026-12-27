@@ -2,7 +2,8 @@ import { Cpu, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import type { AgentsResponse } from "../../server/agents.types.ts";
 import type { TiersResponse } from "../../server/tiers.types.ts";
-import { AgentsHierarchy } from "@/components/agents.hierarchy.tsx";
+import { ActMark } from "@/components/act.mark.tsx";
+import { AgentsHierarchy }from "@/components/agents.hierarchy.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { TierEditorHost } from "@/components/tier.editor.host.tsx";
@@ -67,11 +68,11 @@ export function ModelsSection({ write }: { write: boolean }) {
       <div id="setting-models" className={`flex flex-col gap-4 ${ANCHOR}`}>
         <div data-spot="models-check" className={`flex flex-wrap items-center gap-2 rounded-lg bg-card px-4 py-2 ${ANCHOR}`}>
           <p role="status" className="min-w-0 flex-1 text-sm text-muted-foreground">
-            {tiers.data ? catalogLine(catalog, Date.now(), fmtRelative) : tiers.error ? SAY().failed(tiers.error.message) : SAY().loading}
+            {tiers.data ? catalogLine(catalog, Date.now(), fmtRelative) : tiers.error ? SAY().failed(tiers.error.message) : <><ActMark act="look" className="mr-1.5 align-middle" />{SAY().loading}</>}
           </p>
           {write && (
-            <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" disabled={!tiers.data || checking} onClick={() => void check()}>
-              <RefreshCw aria-hidden className={checking ? "animate-spin" : undefined} />{checking ? SAY().checking : SAY().check}
+            <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" busy={checking && "look"} disabled={!tiers.data || checking} onClick={() => void check()}>
+              <RefreshCw aria-hidden />{checking ? SAY().checking : SAY().check}
             </Button>
           )}
         </div>

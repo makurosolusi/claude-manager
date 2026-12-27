@@ -48,7 +48,7 @@ function Row({ item: i, checkedAt, etag, write, onNotice, onReload }: RowProps) 
           </p>
         </div>
         {write && i.market && i.update && !i.revoked && (
-          <Button size="sm" variant="outline" disabled={c.busy} className="max-sm:hidden" onClick={c.openUpdate}><ArrowUpCircle aria-hidden />{c.busy ? SAY().checking : SAY().update}</Button>
+          <Button size="sm" variant="outline" busy={c.act} disabled={c.busy} className="max-sm:hidden" onClick={c.openUpdate}><ArrowUpCircle aria-hidden />{c.busy ? SAY().checking : SAY().update}</Button>
         )}
         <ClaudeRowMenu name={i.name} items={installedMenu(i, write, { update: c.openUpdate, fire: c.openFire })} />
       </div>
@@ -84,7 +84,7 @@ export function InstalledTab({ items, markets, etag, write, onNotice, onReload }
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">{SAY().fromMarkets(items.length)}{updates > 0 && ` · ${SAY().updates(updates)}`}{revoked > 0 && ` · ${SAY().revokedCount(revoked)}`}</p>
-        {write && <Button variant="outline" disabled={checking} onClick={() => void check()}><RefreshCw aria-hidden className={checking ? "animate-spin" : ""} />{checking ? SAY().checking : SAY().checkUpdates}</Button>}
+        {write && <Button variant="outline" busy={checking && "look"} onClick={() => void check()}><RefreshCw aria-hidden />{checking ? SAY().checking : SAY().checkUpdates}</Button>}
       </div>
       <ul aria-label={SAY().hiredList} className="flex flex-col gap-1 overflow-hidden rounded-xl bg-card">
         {items.map((i) => <Row key={i.name} item={i} checkedAt={fetchedAt(i.market?.url)} etag={etag} write={write} onNotice={onNotice} onReload={onReload} />)}

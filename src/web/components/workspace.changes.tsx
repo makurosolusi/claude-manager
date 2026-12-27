@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { History, LoaderCircle, Terminal, TriangleAlert, Undo2 } from "lucide-react";
+import { History, Terminal, TriangleAlert, Undo2 } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import type { ChangeEntry, ChangedFile } from "../../host/shadow.types.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -103,7 +104,7 @@ function FileRow({ f, disabled, busy, onView, onUndo }: { f: ChangedFile; disabl
         </span>
       </button>
       <IconButton label={t.undoFile(f.path)} side="top" disabled={disabled || busy} onClick={onUndo} className="[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/file:opacity-100 focus-visible:opacity-100">
-        {busy ? <LoaderCircle aria-hidden className="animate-spin" /> : <Undo2 aria-hidden />}
+        {busy ? <ActMark act="write" className="text-current" /> : <Undo2 aria-hidden />}
       </IconButton>
     </li>
   );
@@ -125,11 +126,11 @@ function EntryCard({ e, part, focused, undo, onView }: { e: ChangeEntry; /** Its
         </h3>
         {!open && !untracked && e.files.length > 0 && (
           <Button size="xs" variant="ghost" className="h-7 text-muted-foreground hover:text-foreground max-sm:min-h-11" disabled={undo.busy !== null} onClick={() => undo.ask(e, undefined, undoLabel)}>
-            {undo.busy === `${e.id}:` ? <LoaderCircle aria-hidden className="animate-spin" /> : <Undo2 aria-hidden />}{undoLabel}
+            {undo.busy === `${e.id}:` ? <ActMark act="write" className="text-current" /> : <Undo2 aria-hidden />}{undoLabel}
           </Button>
         )}
       </header>
-      {open && <p className="flex items-center gap-2 px-3 pb-2 text-xs text-muted-foreground"><LoaderCircle aria-hidden className="size-3.5 animate-spin" />{e.kind === "manual" ? t.stillSaving : t.stillWorking}</p>}
+      {open && <p className="flex items-center gap-2 px-3 pb-2 text-xs text-muted-foreground"><ActMark act="write" />{e.kind === "manual" ? t.stillSaving : t.stillWorking}</p>}
       {untracked && <p className="px-3 pb-2 text-xs text-muted-foreground">{t.cantUndo(untrackedReplyNote())}</p>}
       {!open && !untracked && (e.files.length === 0 ? <p className="px-3 pb-2 text-xs text-muted-foreground">{t.noFiles}</p> : (
         <ul aria-label={t.changedFiles} className="border-t">

@@ -38,6 +38,7 @@ describe("invite", () => {
     expect(html).toContain(">Copy invite<");
     expect(html).toContain('aria-label="Invite code as a QR code"');
     expect(html).toContain("Waiting for them to join");
+    expect(html).toContain("lucide-clock");
     expect(html).toContain(`Works once, until ${clock(made.expiresAt)} tomorrow`);
     expect(panel([], made.expiresAt - 60_000)).toMatch(/Works once, until \d\d:\d\d\. /);
     for (const gone of ["Copy code", "Copy this sentence", "You accept", "<ol", "update to"]) expect(html).not.toContain(gone);

@@ -4,7 +4,8 @@ import { openShortcuts } from "@/components/shortcuts.sheet.tsx";
 import { isMac, SAY } from "@/components/command.palette.tsx";
 import { useSleep } from "@/lib/sleep.live.ts";
 import { useVerbLists, verbItems, type VerbToast } from "@/lib/palette.verbs.ts";
-import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { ActMark } from "@/components/act.mark.tsx";
+import { AgentAvatar }from "@/components/agent.avatar.tsx";
 import { HitLine } from "@/components/chat.hit.line.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { usePaletteFound } from "@/lib/palette.found.ts";
@@ -112,6 +113,7 @@ export function PaletteBody({ state, dispatch, notify }: { state: PaletteState; 
           ))}
         </div>
         <p role="status" className={items.length ? "sr-only" : "px-3 py-6 text-center text-sm text-muted-foreground"}>
+          {!items.length && found.busy && <ActMark act="look" className="mr-1.5 align-middle" />}
           {items.length ? t.count(items.length) : nothing}
           {failed && ` ${t.partial}`}
         </p>

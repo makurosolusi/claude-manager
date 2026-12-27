@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BlobLightbox } from "@/components/chat.lightbox.tsx";
 import { PictureButton } from "@/components/picture.button.tsx";
-import { AtSign, ChevronRight, Download, FileQuestion, LoaderCircle, Save, TriangleAlert } from "lucide-react";
+import { AtSign, ChevronRight, Download, FileQuestion, Save, TriangleAlert } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { Markdown } from "@/components/claude.md.preview.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
@@ -204,8 +205,8 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active, revea
         {actions}
         <span role="status" aria-label={t.saveState(saveLabel)} data-save={save} className={`ml-1 text-xs ${save === "conflict" || save === "error" ? "font-medium text-tone-warning-fg" : "text-muted-foreground"}`}>{saveLabel}</span>
         <Tooltip side="bottom" content={<>{t.saveNow} <kbd className="ml-1 text-muted-foreground">{isMac ? t.macSave : t.otherSave}</kbd></>}>
-          <Button size="xs" variant={save === "unsaved" || save === "error" ? "default" : "ghost"} disabled={(save !== "unsaved" && save !== "error") || state !== "ready"} onClick={auto.saveNow} className="h-7 max-sm:min-h-11 disabled:opacity-60">
-            {save === "saving" ? <LoaderCircle aria-hidden className="animate-spin" /> : <Save aria-hidden />}{t.save}
+          <Button size="xs" busy={save === "saving" && "write"} variant={save === "unsaved" || save === "error" ? "default" : "ghost"} disabled={(save !== "unsaved" && save !== "error") || state !== "ready"} onClick={auto.saveNow} className="h-7 max-sm:min-h-11 disabled:opacity-60">
+            <Save aria-hidden />{t.save}
           </Button>
         </Tooltip>
       </Bar>
@@ -242,7 +243,7 @@ export function EditorPane({ root, path, active, reveal, onDirty, onMention }: {
     <>
       <IconButton label={t.mention} onClick={() => onMention(path)}><AtSign aria-hidden /></IconButton>
       <IconButton label={downloading ? t.downloading : t.download}onClick={download} disabled={downloading} aria-busy={downloading || undefined}>
-        {downloading ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Download aria-hidden />}
+        {downloading ? <ActMark act="send" className="text-current" /> : <Download aria-hidden />}
       </IconButton>
     </>
   );
@@ -261,7 +262,7 @@ export function EditorPane({ root, path, active, reveal, onDirty, onMention }: {
           {zoomed && <BlobLightbox pictures={pictures} start={path} onClose={() => setZoomed(false)} />}
         </div>
       ) : (
-        <Empty title={file.title} body={file.body} icon={file.icon} extra={<Button size="sm" variant="outline" onClick={download} disabled={downloading}>{downloading ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Download aria-hidden />}{downloading ? t.downloading : t.download}</Button>} />
+        <Empty title={file.title} body={file.body} icon={file.icon} extra={<Button size="sm" variant="outline" onClick={download} busy={downloading && "send"}><Download aria-hidden />{downloading ? t.downloading : t.download}</Button>} />
       )}
     </div>
   );

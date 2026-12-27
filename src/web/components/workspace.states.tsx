@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CircleAlert, KeyRound, LoaderCircle, TriangleAlert, WifiOff } from "lucide-react";
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { CircleAlert, KeyRound, TriangleAlert, WifiOff } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { ClaudeLocation } from "@/components/claude.location.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
@@ -52,7 +53,7 @@ export function ConnectingSkeleton() {
 }
 
 /** A full-width strip above the composer: tone, icon, text and one optional action. */
-export function Strip({ tone, icon: Icon, children, action, role = "status" }: { tone: "warning" | "danger" | "info"; icon: typeof TriangleAlert; children: ReactNode; action?: ReactNode; role?: "status" | "alert" }) {
+export function Strip({ tone, icon: Icon, children, action, role = "status" }: { tone: "warning" | "danger" | "info"; icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>; children: ReactNode; action?: ReactNode; role?: "status" | "alert" }) {
   return (
     <div role={role} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl px-3 py-2 text-sm", TONE_CLASSES[tone].badge)}>
       <Icon aria-hidden className="size-4 shrink-0" />
@@ -62,9 +63,12 @@ export function Strip({ tone, icon: Icon, children, action, role = "status" }: {
   );
 }
 
+/** A `Strip` icon while something connects. */
+export const ConnectingMark = () => <ActMark act="web" size={16} className="text-current" />;
+
 /** The connection dropped; the socket reconnects by itself. */
 export const ReconnectingStrip = () => (
-  <Strip tone="warning" icon={LoaderCircle}>{SAY().reconnecting}</Strip>
+  <Strip tone="warning" icon={ConnectingMark}>{SAY().reconnecting}</Strip>
 );
 
 /** Account usage is close to (or at) its limit. */
@@ -95,7 +99,7 @@ export function HostDownCard({ cause, stoppedByOwner, canStart, onStarted }: { c
       <p className="text-sm text-muted-foreground">{capped ? t.capped : stoppedByOwner ? t.stopped : t.off}</p>
       {canStart && (
         <div className="flex flex-wrap justify-center gap-2">
-          <Button disabled={busy} onClick={() => void start()}>{busy ? t.starting : capped ? t.retry : t.start}</Button>
+          <Button busy={busy && "run"} onClick={() => void start()}>{busy ? t.starting : capped ? t.retry : t.start}</Button>
           <Button variant="outline" onClick={() => location.reload()}>{t.reload}</Button>
         </div>
       )}
@@ -181,7 +185,7 @@ export function CapCard({ max, onRetry }: { max: number; onRetry: () => void }) 
         {running?.map((m) => (
           <li key={m.id} className="flex items-center gap-2 text-sm">
             <span className="min-w-0 flex-1 truncate">{m.name ?? t.chat}</span>
-            <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void stopOne(m)} aria-label={t.stopOne(m.name)}>{busy === m.id ? t.stopping : t.stop}</Button>
+            <Button size="sm" variant="outline" busy={busy === m.id && "run"} disabled={busy !== null} onClick={() => void stopOne(m)} aria-label={t.stopOne(m.name)}>{busy === m.id ? t.stopping : t.stop}</Button>
           </li>
         ))}
       </ul>

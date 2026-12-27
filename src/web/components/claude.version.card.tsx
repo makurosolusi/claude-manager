@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { RemoteClaudeResult } from "../../claude/claude.remotes.ts";
 import type { ClaudeStatus } from "../../host/claude.version.host.ts";
+import { ActMark } from "@/components/act.mark.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { useApi } from "@/lib/api.client.ts";
@@ -69,7 +70,7 @@ function Remotes() {
   const t = VERSION_SAY();
   return (
     <div className="flex flex-col gap-1.5">
-      <div><Button size="sm" variant="outline" disabled={busy} onClick={run}>{busy ? t.updatingRemotes : t.updateRemotes}</Button></div>
+      <div><Button size="sm" variant="outline" busy={busy && "tool"} onClick={run}>{busy ? t.updatingRemotes : t.updateRemotes}</Button></div>
       {out && "error" in out && <p role="alert" className="text-xs text-tone-danger-fg">{out.error}</p>}
       {out && "results" in out && (out.results.length === 0
         ? <p className="text-xs text-muted-foreground">{t.noRemotes}</p>
@@ -127,8 +128,8 @@ export function VersionBody({ view, busy, readOnly, error, onRecheck, auto, onTu
       {verdict && <p className={cn("rounded-md px-3 py-1.5 text-xs", TONE_CLASSES[verdict.tone].badge)}>{verdict.text}</p>}
       <div className="flex flex-wrap items-center gap-2">
         {auto?.state === "manual" && onTurnOn && !readOnly && <Button size="sm" variant="outline" disabled={busy} onClick={onTurnOn} className={TAP}>{t.turnOn}</Button>}
-        <Button size="sm" variant="outline" disabled={busy || readOnly} onClick={onRecheck} className={TAP}>{busy ? t.checking : t.recheck}</Button>
-        {onUpdateNow && <Button size="sm" variant="ghost" disabled={busy || updating} onClick={onUpdateNow} className={TAP}>{updating ? t.updating : t.updateNow}</Button>}
+        <Button size="sm" variant="outline" busy={busy && "look"} disabled={busy || readOnly} onClick={onRecheck} className={TAP}>{busy ? t.checking : t.recheck}</Button>
+        {onUpdateNow && <Button size="sm" variant="ghost" busy={updating && "tool"} disabled={busy || updating} onClick={onUpdateNow} className={TAP}>{updating ? t.updating : t.updateNow}</Button>}
       </div>
       {updateNote && <p role="status" className="text-xs text-muted-foreground">{updateNote}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
@@ -183,7 +184,7 @@ export function ClaudeVersionCard({ readOnly }: { readOnly: boolean }) {
         <p className="text-xs text-muted-foreground">{t.note} <a href={settingsHref("system")} className="underline max-sm:-my-3.5 max-sm:inline-block max-sm:py-3.5">Settings › System</a>.</p>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
-        {!view && <p className={state.error ? "text-xs text-tone-danger-fg" : "text-xs text-muted-foreground"}>{state.error ? t.unreadHost(state.error.message) : t.reading}</p>}
+        {!view && <p className={state.error ? "text-xs text-tone-danger-fg" : "text-xs text-muted-foreground"}>{state.error ? t.unreadHost(state.error.message) : <><ActMark act="look" className="mr-1.5 align-middle" />{t.reading}</>}</p>}
         {view && (
           <VersionBody view={view} busy={busy} readOnly={readOnly} error={error} onRecheck={recheck} auto={auto} onTurnOn={turnOn} onUpdateNow={local ? updateNow : undefined} updating={updating} updateNote={updateNote} location={local || view.kind === "host-down" || !view.status.path ? <ClaudeLocation readOnly={readOnly} /> : undefined}>
             {local && remotes !== false && <Remotes />}

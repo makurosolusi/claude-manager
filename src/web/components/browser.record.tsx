@@ -72,7 +72,7 @@ export function RecordButton({ id, disabled }: { id: string; disabled?: boolean 
       <Select label={t.length} value={seconds} disabled={busy} onChange={(e) => setSeconds(Number(e.target.value))}>
         {RECORD_CHOICES.map((n) => <option key={n} value={n}>{t.secs(n)}</option>)}
       </Select>
-      <Button size="sm" variant="outline" disabled={busy || disabled} onClick={() => void record()} className="max-sm:min-h-11"><Video aria-hidden />{busy ? t.busy(seconds) : t.record}</Button>
+      <Button size="sm" variant="outline" disabled={busy || disabled} onClick={() => void record()} className="max-sm:min-h-11"><Video aria-hidden className={busy ? "text-tone-danger-fg motion-safe:animate-pulse" : undefined} />{busy ? t.busy(seconds) : t.record}</Button>
       {clip && <button type="button" disabled={opening} onClick={() => void open(clip.path)} className="cursor-pointer text-left text-xs underline disabled:cursor-progress max-sm:min-h-11">{opening ? t.opening : t.saved(clip.summary)}</button>}
       {error && <span role="alert" className="text-xs text-tone-danger-fg">{error}</span>}
     </span>

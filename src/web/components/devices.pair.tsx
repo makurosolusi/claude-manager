@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Clock } from "lucide-react";
 import { qrPath } from "@/components/telegram.qr.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { pairLink, type PairCode } from "@/lib/devices.add.ts";
@@ -64,7 +65,7 @@ export function PairCodeCard({ pair, expired, onCancel }: { pair: PairCode; expi
       )}
       <p className="text-xs text-muted-foreground">{t.http}</p>
       <div className="flex flex-wrap items-center gap-3">
-        <p role="status" className="text-sm text-muted-foreground">{t.waiting}</p>
+        <p role="status" className="flex items-center gap-1.5 text-sm text-muted-foreground"><Clock aria-hidden className="size-3.5 shrink-0 motion-safe:animate-pulse" />{t.waiting}</p>
         <Button type="button" size="sm" variant="ghost" className="min-h-11 sm:min-h-0" onClick={onCancel}>{t.close}</Button>
       </div>
     </div>

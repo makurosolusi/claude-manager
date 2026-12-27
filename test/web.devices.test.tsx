@@ -50,6 +50,7 @@ describe("Add a device", () => {
   test("one address: the code, the address and a QR code, no choice; what stays off over http is said once", () => {
     const html = card([TAIL]);
     for (const s of ["ABCD2345", TAIL.url, "<svg", "only over https", "Waiting for the device"]) expect(html).toContain(s);
+    expect(html).toContain("lucide-clock");
     expect(html).not.toContain('type="radio"');
     expect(pairLink(TAIL, "ABCD2345")).toBe("http://100.99.1.2:5757/pair#c=ABCD2345");
   });

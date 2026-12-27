@@ -3,6 +3,7 @@ import { Download } from "lucide-react";
 import { currentLang, words } from "../../lang/lang.ts";
 import type { UpdateRunState } from "../../update/update.progress.ts";
 import type { UpdateAnswer } from "../../server/update.api.ts";
+import { ActMark } from "@/components/act.mark.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { dashboardShellsText } from "@/components/shell.system.tsx";
@@ -56,7 +57,7 @@ export function UpdateButton({ latest, openShells, busy, onStart }: { latest: st
   const t = SAY();
   return (
     <>
-      <Button type="button" size="sm" disabled={busy} onClick={() => setAsking(true)}>
+      <Button type="button" size="sm" busy={busy && "tool"} onClick={() => setAsking(true)}>
         <Download aria-hidden className="size-4" />{t.updateTo(latest)}
       </Button>
       <ConfirmDialog
@@ -77,7 +78,7 @@ export function UpdateProgress({ run }: { run: UpdateRunState }) {
   const t = SAY();
   return (
     <div className="flex flex-col gap-1.5 rounded-md bg-foreground/[0.04] px-3 py-2 text-xs">
-      <p className="font-medium text-foreground">{run.to ? t.updatingTo(run.to) : t.updating}</p>
+      <p className="flex items-center gap-1.5 font-medium text-foreground"><ActMark act="tool" />{run.to ? t.updatingTo(run.to) : t.updating}</p>
       <div
         role="progressbar" aria-label={t.progress} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}
         className="h-1.5 overflow-hidden rounded-full bg-muted"
@@ -100,7 +101,7 @@ export function UpdatePanel({ view, store, showReason, onStart, onDismiss }: { v
   if (view.install && !view.install.ok) return showReason ? <p className="text-sm text-muted-foreground">{view.install.why ?? SAY().cannot}</p> : null;
   const ahead = preparedText(view);
   const button = <UpdateButton latest={view.latest} openShells={store.openShells} busy={store.starting} onStart={onStart} />;
-  return ahead ? <div className="flex flex-col items-start gap-1">{button}<p role="status" className="break-words text-xs text-muted-foreground">{ahead}</p></div> : button;
+  return ahead ? <div className="flex flex-col items-start gap-1">{button}<p role="status" className="break-words text-xs text-muted-foreground">{view.prepared?.state === "downloading" && <ActMark act="tool" className="mr-1.5 align-middle" />}{ahead}</p></div> : button;
 }
 
 /** The Update area wired to the check and the shared run store (sidebar footer, Settings › About). */

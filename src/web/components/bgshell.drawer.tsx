@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Copy, Square } from "lucide-react";
 import { words } from "../../lang/lang.ts";
+import { ActMark } from "@/components/act.mark.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -115,7 +116,7 @@ export function ShellDrawer({ taskId, shells, managerId, readOnly, onClose }: Pr
   // Who, their job and why: a part that repeats another (a helper named by its job) is said once.
   const startedBy = info && [...new Set([byHelper ? t.helper : t.manager, helperName(info), info.helperJob, info.why].filter(Boolean))].join(" · ");
   return (
-    <SidePanel open={taskId !== null} title={t.title} description={info && <ToneBadge tone={running ? (tone ?? "info") : "neutral"}>{running ? t[STATE_WORD[info.state]] : t.ended}</ToneBadge>} onClose={onClose}>
+    <SidePanel open={taskId !== null} title={t.title} description={info && <ToneBadge tone={running ? (tone ?? "info") : "neutral"} lead={running && <ActMark act="run" className="text-current" />}>{running ? t[STATE_WORD[info.state]] : t.ended}</ToneBadge>} onClose={onClose}>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 text-sm sm:px-6">
         {!info && <p role="status" className="text-muted-foreground">{t.gone}</p>}
         {info && (
@@ -134,7 +135,7 @@ export function ShellDrawer({ taskId, shells, managerId, readOnly, onClose }: Pr
             <Row label={t.output}>
               {error && <p role="alert" className="text-xs text-tone-danger-fg">{t.failed(error)}</p>}
               {noOutput ? <p className="text-muted-foreground">{t.noOutput}{running && info.endedAt === undefined ? ` ${t.endsWith}` : ""}</p>
-                : <pre ref={out} aria-label={t.tail} className="max-h-72 min-h-24 overflow-auto rounded-md bg-foreground/[0.04] p-2 font-mono text-xs break-all whitespace-pre-wrap">{tail ? tail.text || t.empty : t.loading}</pre>}
+                : <pre ref={out} aria-label={t.tail} className="max-h-72 min-h-24 overflow-auto rounded-md bg-foreground/[0.04] p-2 font-mono text-xs break-all whitespace-pre-wrap">{tail ? tail.text || t.empty : <><ActMark act="look" className="mr-1.5 align-middle" />{t.loading}</>}</pre>}
             </Row>
             {!readOnly && running && stoppable && <StopControl managerId={managerId} taskId={info.taskId} />}
           </>
