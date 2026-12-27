@@ -24,6 +24,8 @@ export const TYPING_MS = 2 * 60_000;
 export const SAFE_CHECK_MS = 5_000;
 /** Failed downloads in a row of one page, the server answering, before the browser is taken to remember the failure. */
 export const MISSING_TRIES = 3;
+/** How long Try again waits for the server: a read held for a lost line may be answered long after the press, and then nobody expects a reload. */
+export const RETRY_LIMIT_MS = 5_000;
 /** sessionStorage: the build this tab already reloaded for by itself. */
 export const RELOADED_KEY = "cm.build.reloadedFor";
 /** sessionStorage: the server's build this tab already reloaded on because a page's code did not load. */
@@ -44,6 +46,7 @@ export interface BuildEnv {
   /** A file is still being uploaded: a reload would lose it. */
   uploadsBusy?(): boolean;
   now(): number;
+  wait(ms: number): Promise<void>;
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
   hash(): string;
   scrollY(): number;
@@ -130,9 +133,10 @@ export class BuildWatch {
     if (this.stuck.delete(page) && this.stuck.size === 0) this.missingFor = null;
   }
 
-  /** The Try again button: reloads when the server answers, else says it did not. */
+  /** The Try again button: reloads when the server answers within RETRY_LIMIT_MS, else says it did not. */
   async retry(): Promise<boolean> {
-    if ((await this.serverBuild()) === null) return false;
+    const late = this.env.wait(RETRY_LIMIT_MS).then(() => null);
+    if ((await Promise.race([this.serverBuild(), late])) === null) return false;
     this.reloadNow();
     return true;
   }
@@ -228,6 +232,7 @@ const browserEnv = (): BuildEnv => ({
   unsavedText: () => unsavedText(document.activeElement, local()),
   uploadsBusy,
   now: Date.now,
+  wait: (ms) => new Promise((r) => setTimeout(r, ms)),
   storage: session(),
   hash: () => location.hash,
   scrollY: () => window.scrollY,

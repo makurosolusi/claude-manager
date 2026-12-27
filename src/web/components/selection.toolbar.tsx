@@ -65,6 +65,8 @@ export function SelectionToolbar({ chat, root }: Props) {
   const [say, setSay] = useState<Say | null>(null);
   const closeSay = useCallback(() => setSay(null), []);
   const last = useRef("");
+  const saving = useRef(false);
+  const [busy, setBusy] = useState(false);
   const text = selection?.text ?? "";
   useEffect(() => { if (!selection) setMode(null); }, [selection]);
   useEffect(() => {
@@ -85,7 +87,14 @@ export function SelectionToolbar({ chat, root }: Props) {
     else setSay({ tone: "info", text: "Open a chat to quote into it." });
   };
   const project = root ?? GLOBAL_PROJECT;
-  const note = () => { saveClipping(text, project, selection?.source ?? "").then((id) => done({ tone: "success", text: `Saved to ${CLIPPINGS_TITLE}`, action: { label: "Open", onClick: () => openNotesPanel(id) } }), fail("Could not save to Notes")); };
+  const note = () => {
+    if (saving.current) return; // its reads may wait for a lost line: every further press would write the quote again
+    saving.current = true;
+    setBusy(true);
+    void saveClipping(text, project, selection?.source ?? "")
+      .then((id) => done({ tone: "success", text: `Saved to ${CLIPPINGS_TITLE}`, action: { label: "Open", onClick: () => openNotesPanel(id) } }), fail("Could not save to Notes"))
+      .finally(() => { saving.current = false; setBusy(false); });
+  };
   return (
     <>
       {selection && <Bar selection={selection}>
@@ -93,7 +102,7 @@ export function SelectionToolbar({ chat, root }: Props) {
           {onScreen(document.getElementById("workspace-composer")) && <Button type="button" size="sm" variant="ghost" className={BTN} onClick={quote}><Quote aria-hidden className="size-3.5" />Quote</Button>}
           {chat && <Button type="button" size="sm" variant="ghost" className={BTN} onClick={() => setMode("ask")}><MessageCircleQuestion aria-hidden className="size-3.5" />Ask about this</Button>}
           {root && <Button type="button" size="sm" variant="ghost" className={BTN} onClick={() => setMode("task")}><ListPlus aria-hidden className="size-3.5" />Make task</Button>}
-          <Button type="button" size="sm" variant="ghost" className={BTN} onClick={note}><FilePlus2 aria-hidden className="size-3.5" />Save to Notes</Button>
+          <Button type="button" size="sm" variant="ghost" className={BTN} busy={busy && "write"} onClick={note}><FilePlus2 aria-hidden className="size-3.5" />{busy ? "Saving…" : "Save to Notes"}</Button>
         </>}
         {mode === "ask" && chat && <AskForm text={text} onSend={(p) => sendWorkspaceMessage(chat, askMessage(text, p, intro)).then(() => done({ tone: "success", text: "Sent to the manager" }), fail("Could not send"))} />}
         {mode === "task" && root && <TaskForm text={text} onCreate={(title, body) => createTask({ title, body, priority: DEFAULT_PRIORITY, cwd: root }).then((r) => done({ tone: "success", text: `Task #${r.task.id} created` }), (e: unknown) => { setSay({ tone: "danger", text: whyFailed(e) }); })} />}

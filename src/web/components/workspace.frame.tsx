@@ -159,7 +159,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHr
               <EditableTitle title={shownTitle.current} onRename={onRename} editing={editing} setEditing={setEditing} className="min-w-0" />
             </div>
           </div>
-          {away && <AwayChip />}
+          <AwayChip away={!!away} />
           {!railAs && <div className="-mr-2 flex flex-none items-center sm:hidden"><PhoneButtons needs={needs} newChatHref={newChatHref} onNew={() => { if (needs?.shown) needs.toggle(); }} /></div>}
           <HeaderTools live={head.live} overview={head.overview} openBoard={head.openBoard} chat={chat && { ...chat, onMine: session && readable ? () => setMineOf(session) : undefined, onMinimize: railAs ? undefined : tray.minimize, onRename: onRename && (() => setEditing(true)) }} panel={panel} />
         </header>

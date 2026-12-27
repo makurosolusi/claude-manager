@@ -10,6 +10,7 @@ import { loadSession, sendJson } from "@/lib/api.write.ts";
 import { newDevice, onAddDevice, type PairCode } from "@/lib/devices.add.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
 import { listDevices, revokeDevice } from "@/lib/managers.client.ts";
+import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -92,8 +93,7 @@ export function DevicesBody({ canWrite }: { canWrite: boolean }) {
   });
   useEffect(() => {
     if (!adding || expired || adding.pair.addresses.length === 0) return;
-    const timer = setInterval(() => void check(adding), WAIT_POLL_MS);
-    return () => clearInterval(timer);
+    return startVisiblePoll(() => check(adding), WAIT_POLL_MS);
   }, [adding, expired]);
 
   const remove = async (d: DeviceView) => {

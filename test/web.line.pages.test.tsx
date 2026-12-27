@@ -307,7 +307,7 @@ test("the Browser page says it when only its socket is down", async () => {
   expect(signs(page.html())).toBe(0);
 });
 
-const CHIP = /<span[^>]* class="[^"]*flex-none lg:hidden[^"]*"[^>]*><span[^>]* class="[^"]*bg-tone-warning-bg[^"]*"[^>]* role="status">/i;
+const CHIP = /<span class="[^"]*lg:hidden[^"]*" role="status"><span[^>]*><span class="[^"]*bg-tone-warning-bg[^"]*">/i;
 
 test("the Workspace without a chat: one chip in its header, only below lg, gone with the loss", async () => {
   fill(LISTS);

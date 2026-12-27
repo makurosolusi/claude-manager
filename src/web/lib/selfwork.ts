@@ -3,6 +3,7 @@ import type { SelfWork } from "../../db/selfwork.repository.ts";
 import { SELF_WORK_MAX_IDS } from "../../server/selfwork.limits.ts";
 import { call } from "./managers.client.ts";
 import { fmtInt, plural } from "./format.ts";
+import { startVisiblePoll } from "./poll.visible.ts";
 import { words } from "../../lang/lang.ts";
 
 export type { SelfWork };
@@ -52,10 +53,13 @@ export function useSelfWork(ids: readonly string[]): Record<string, SelfWork> {
   useEffect(() => {
     if (!key) return;
     let live = true;
-    const load = () => loadSelfWork(key.split(",")).then((d) => live && setData(d)).catch((e: unknown) => console.warn(`self-work failed: ${(e as Error).message}`));
+    // One read at a time, the first one too: a read held for a lost line would get a second one beside it.
+    let reading: Promise<unknown> | null = null;
+    const load = () => (reading ??= loadSelfWork(key.split(",")).then((d) => live && setData(d))
+      .catch((e: unknown) => console.warn(`self-work failed: ${(e as Error).message}`)).finally(() => { reading = null; }));
     void load();
-    const t = setInterval(load, SELF_WORK_POLL_MS);
-    return () => { live = false; clearInterval(t); };
+    const stop = startVisiblePoll(load, SELF_WORK_POLL_MS);
+    return () => { live = false; stop(); };
   }, [key]);
   return data;
 }

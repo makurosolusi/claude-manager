@@ -155,7 +155,7 @@ export function useLasting(on: boolean): boolean {
 }
 
 /** Their callers rely on a failure: they wait for the dashboard to stop and come back within a time of their own, or never end. */
-const NEVER_HELD = ["/api/session", "/api/service", "/api/remotes/events"];
+const NEVER_HELD = ["/api/session", "/api/service", "/api/update/run", "/api/remotes/events"];
 
 function mayHold(input: RequestInfo | URL, init?: RequestInit): boolean {
   if (typeof input !== "string" || !input.startsWith("/api/") || init?.keepalive || (init?.method ?? "GET") !== "GET") return false;

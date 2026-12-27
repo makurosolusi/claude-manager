@@ -186,7 +186,7 @@ const lost = (sent: Sent[]) => sent.filter((s) => s.status === undefined);
 test("the page reloads for a new version only after the upload has ended", async () => {
   let reloads = 0;
   let build = "1";
-  const watch = new BuildWatch({ fetchBuild: async () => build, hidden: () => true, editing: () => false, uploadsBusy, now: Date.now, storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} }, hash: () => "", scrollY: () => 0, reload: () => { reloads++; } });
+  const watch = new BuildWatch({ fetchBuild: async () => build, hidden: () => true, editing: () => false, uploadsBusy, now: Date.now, wait: Bun.sleep, storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} }, hash: () => "", scrollY: () => 0, reload: () => { reloads++; } });
   let finish = () => {};
   const upload = whileUploading(new Promise<void>((r) => { finish = r; }));
   try {

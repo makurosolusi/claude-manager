@@ -10,6 +10,7 @@ import { botIcon, botName } from "@/lib/bot.persona.ts";
 import { CENTRAL_NAME, centralHref, centralOf } from "@/lib/central.ts";
 import { listWorkers } from "@/lib/workers.client.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
+import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { withWorkers, workingTree, type MenuProject } from "@/lib/presence.menu.ts";
 import { listRoots, type WorkspaceRoot } from "@/lib/workspace.client.ts";
 
@@ -28,15 +29,18 @@ function useMenuWorkers(managers: readonly ManagerRow[]): Record<string, WorkerV
   const ids = withWorkers(managers).map((m) => m.id).join(",");
   useEffect(() => {
     let live = true;
+    const reading = new Set<string>(); // one read at a time per manager, so a slow one holds up no other
     const load = () => {
       for (const id of ids ? ids.split(",") : []) {
+        if (reading.has(id)) continue;
+        reading.add(id);
         // A manager whose list fails to load keeps its last rows; the row still shows it is working.
-        listWorkers(id).then((r) => live && setWorkers((w) => ({ ...w, [id]: r.workers })), () => undefined);
+        void listWorkers(id).then((r) => live && setWorkers((w) => ({ ...w, [id]: r.workers })), () => undefined).finally(() => reading.delete(id));
       }
     };
     load();
-    const timer = setInterval(load, MENU_POLL_MS);
-    return () => { live = false; clearInterval(timer); };
+    const stop = startVisiblePoll(load, MENU_POLL_MS);
+    return () => { live = false; stop(); };
   }, [ids]);
   return workers;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BuildWatch, IDLE_MS, RELOADED_KEY, TYPING_MS, unsavedText, type BuildEnv } from "../src/web/lib/build.watch.ts";
+import { BuildWatch, IDLE_MS, RELOADED_KEY, RETRY_LIMIT_MS, TYPING_MS, unsavedText, type BuildEnv } from "../src/web/lib/build.watch.ts";
 import { SCROLL_KEY, takeScroll } from "../src/web/lib/scroll.keep.ts";
 import { uploadsBusy, whileUploading } from "../src/web/lib/uploads.busy.ts";
 import { holdPlainMic, isConversationOn, isPlainMicBusy, setConversationOn } from "../src/web/lib/conversation.lock.ts";
@@ -18,6 +18,7 @@ function fake(over: Partial<BuildEnv> = {}) {
     editing: () => box.editing,
     voiceBusy: () => box.voice,
     now: () => box.now,
+    wait: () => new Promise(() => {}),
     storage,
     hash: () => "#/settings/voice",
     scrollY: () => 420,
@@ -332,6 +333,22 @@ describe("BuildWatch: a page's code did not load", () => {
     box.fail = false;
     expect(await watch.retry()).toBe(true);
     expect(box.reloads).toBe(1);
+  });
+
+  test("retry says so after RETRY_LIMIT_MS when the read waits for the line, and its late answer never reloads", async () => {
+    let answer = (_build: string) => {};
+    const waits: { ms: number; end: () => void }[] = [];
+    const { box, watch } = fake({
+      fetchBuild: () => new Promise((resolve) => { answer = resolve; }),
+      wait: (ms) => new Promise((end) => { waits.push({ ms, end }); }),
+    });
+    const pressed = watch.retry();
+    expect(waits.map((w) => w.ms)).toEqual([RETRY_LIMIT_MS]);
+    waits[0]!.end();
+    expect(await Promise.race([pressed, Bun.sleep(50).then(() => "waiting")])).toBe(false);
+    answer("3.28.1+a"); // the line is back, 20 s after the press
+    await Bun.sleep(0);
+    expect(box.reloads).toBe(0);
   });
 
   const blocked = (): never => { throw new Error("storage is blocked"); };

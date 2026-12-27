@@ -27,14 +27,21 @@ export const hostLabel = (state: HostState, short = false): string => SAY()[shor
 export const syncLabel = (state: "failed" | "stalled", short = false): string => SAY()[short ? "syncShort" : "sync"][state];
 const CHIP = "inline-flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs font-medium whitespace-nowrap";
 
-/** "Reconnecting…" in a header row, below lg only: from there the status bar says it. */
-export function AwayChip() {
+/**
+ * "Reconnecting…" in a header row, below lg only: from there the status bar says it. Always drawn: a screen reader announces only
+ * what comes into a status element it already knows. Empty it is out of the row, so it takes no gap either.
+ */
+export function AwayChip({ away }: { away: boolean }) {
   return (
-    <Tooltip focusable side="bottom" className="flex-none lg:hidden" content={awayExplain()}>
-      <span role="status" className={cn(CHIP, "bg-tone-warning-bg text-tone-warning-fg")}>
-        <ActMark act="web" size={14} className="text-current max-[22.5rem]:hidden" />{awayStatus().label}
-      </span>
-    </Tooltip>
+    <span role="status" className="flex flex-none empty:absolute lg:hidden">
+      {away && (
+        <Tooltip focusable side="bottom" content={awayExplain()}>
+          <span className={cn(CHIP, "bg-tone-warning-bg text-tone-warning-fg")}>
+            <ActMark act="web" size={14} className="text-current max-[22.5rem]:hidden" />{awayStatus().label}
+          </span>
+        </Tooltip>
+      )}
+    </span>
   );
 }
 
@@ -48,10 +55,10 @@ export function StatusChips({ meta, chat = false }: { meta: SyncMeta | undefined
   const now = useNow(SECOND_TICK_MS);
   const sync = syncState(meta, now);
   const away = isAway(useLine(), meta, now);
-  if (away) return chat ? null : <AwayChip />;
   return (
     <>
-      {(host === "down" || host === "stopped") && (
+      <AwayChip away={away && !chat} />
+      {!away && (host === "down" || host === "stopped") && (
         <a href="#/managers" className={cn(CHIP, "max-sm:h-11 shrink-0 relative max-sm:after:absolute max-sm:after:-inset-y-3 max-sm:after:inset-x-0 max-sm:after:content-[''] bg-tone-warning-bg text-tone-warning-fg outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring")}>
           {/* At 320 px the word alone has to fit between the other buttons. */}
           <SHELL_ICON.hostDown aria-hidden className="size-3.5 shrink-0 max-[22.5rem]:hidden" />
@@ -60,7 +67,7 @@ export function StatusChips({ meta, chat = false }: { meta: SyncMeta | undefined
           <span className="max-lg:sr-only">· {SAY().open}</span>
         </a>
       )}
-      {(sync === "stalled" || sync === "failed") && (
+      {!away && (sync === "stalled" || sync === "failed") && (
         <Tooltip focusable side="bottom" content={syncExplain(meta, now)}>
           <span className={cn(CHIP, sync === "failed" ? "bg-tone-danger-bg text-tone-danger-fg" : "bg-tone-warning-bg text-tone-warning-fg")}>
             <TriangleAlert aria-hidden className="size-3.5 shrink-0" />

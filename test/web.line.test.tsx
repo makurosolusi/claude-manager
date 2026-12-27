@@ -195,7 +195,7 @@ describe("reads over a lost line", () => {
     const t = setup();
     t.server.state = "down";
     const calls: [RequestInfo | URL, RequestInit?][] = [
-      ["/api/tasks", { method: "POST" }], ["/api/notes/1", { method: "PUT" }], ["/api/a", { keepalive: true }], ["/api/session"], ["/api/session?x=1"], ["/api/service"],
+      ["/api/tasks", { method: "POST" }], ["/api/notes/1", { method: "PUT" }], ["/api/a", { keepalive: true }], ["/api/session"], ["/api/session?x=1"], ["/api/service"], ["/api/update/run"],
       ["/api/remotes/events"], ["/assets/a.js"], ["http://127.0.0.1:1/api/x"], [new Request("http://127.0.0.1:1/api/x")],
     ];
     for (const [input, init] of calls) await expect(t.get(input, init)).rejects.toThrow("Failed to fetch");
@@ -301,6 +301,16 @@ describe("the sign", () => {
       const top = (path: string) => renderToStaticMarkup(<Topbar route={{ path, params: new URLSearchParams() }} range={"7d"} meta={failed} dataVersion={0} menuOpen={false} onMenu={() => {}} onSearch={() => {}} />);
       for (const path of ["/tasks", "/managers", "/managers/work", "/managers/needs-you", "/managers/brain/x"]) expect(top(path)).toContain("Reconnecting…");
       expect(top("/managers/0b9c")).not.toMatch(/Reconnecting…|Sync failed/);
+    });
+
+    test("the chip's status element is there before its text, empty and out of the row", () => {
+      const EMPTY = '<span role="status" class="flex flex-none empty:absolute lg:hidden"></span>';
+      const chips = (chat = false) => renderToStaticMarkup(<StatusChips meta={meta(Date.now())} chat={chat} />);
+      expect(chips(true)).toBe(EMPTY); // over a chat its own strip speaks
+      view.mockReturnValue({ lost: false });
+      expect(chips()).toBe(EMPTY);
+      view.mockReturnValue({ lost: true });
+      expect(chips()).toStartWith(EMPTY.replace("</span>", "<span"));
     });
   });
 
