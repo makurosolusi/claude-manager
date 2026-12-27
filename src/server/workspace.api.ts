@@ -16,6 +16,7 @@ import { defaultCaller, withMarks, type HostCaller } from "./workspace.http.ts";
 import { resolveRoot } from "./workspace.path.ts";
 import { MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES, saveIntoProject, stageImage } from "./workspace.upload.ts";
 import { imageTooLargeText } from "../workspace.limits.ts";
+import { DEFAULT_IMAGE_NAME, UPLOAD_PART_BYTES, uploadPart } from "./upload.parts.ts";
 
 // /api/workspace/{roots,upload} (PLAN/workspace phase 1B). Same gate as manager chat writes: Host, Origin, token, device pairing.
 
@@ -29,8 +30,6 @@ const TITLE_CHARS = 80;
 const DEFAULT_DIR = "uploads";
 const HTTP_SERVER_ERROR = 500;
 const HTTP_TOO_LARGE = 413;
-/** The image's name in the too-large text when the page sent none (a pasted image). */
-const DEFAULT_IMAGE_NAME = "This image";
 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
 const fail = (status: number, error: string) => Response.json({ error }, { status });
@@ -109,17 +108,23 @@ function chatTooLarge(req: Request, res: Response): Response {
 async function upload(req: Request, db: Database, pathname: string, session: Parameters<ApiModule["write"]>[3], port: number, call: HostCaller): Promise<Response> {
   const url = new URL(req.url);
   const chat = url.searchParams.get("chat") === "1";
-  const checked = await checkWrite(req, { ...session, port, isWriteRoute: clean(pathname) === UPLOAD && req.method === "POST", raw: true, maxBytes: chat ? MAX_IMAGE_BYTES : MAX_UPLOAD_BYTES });
-  if (!checked.ok) return chat ? chatTooLarge(req, checked.res) : checked.res;
+  const parted = url.searchParams.has("upload");
+  const maxBytes = parted ? UPLOAD_PART_BYTES : chat ? MAX_IMAGE_BYTES : MAX_UPLOAD_BYTES;
+  const checked = await checkWrite(req, { ...session, port, isWriteRoute: clean(pathname) === UPLOAD && req.method === "POST", raw: true, maxBytes });
+  if (!checked.ok) return chat && !parted ? chatTooLarge(req, checked.res) : checked.res;
   const bytes = checked.body as Uint8Array;
-  try {
-    if (chat) return Response.json({ id: stageImage(bytes, url.searchParams.get("name")) }, { status: 201 });
+  const save = async (file: Uint8Array): Promise<object> => {
+    if (chat) return { id: stageImage(file, url.searchParams.get("name")) };
     const root = rootParam(db, url);
     // Marks are best-effort: a host that is down never blocks an upload, the response just says tracked:false.
     // `dir=` (empty) is the project root, as the Files tree sends it; no `dir` at all is the composer's attachment, filed under uploads/.
     const dir = url.searchParams.get("dir") ?? DEFAULT_DIR;
-    const { value: saved, tracked } = await withMarks(call, root, "Upload", () => saveIntoProject(root, dir, url.searchParams.get("name") ?? "", bytes));
-    return Response.json({ ...saved, bytes: bytes.byteLength, tracked }, { status: 201 });
+    const { value: saved, tracked } = await withMarks(call, root, "Upload", () => saveIntoProject(root, dir, url.searchParams.get("name") ?? "", file));
+    return { ...saved, bytes: file.byteLength, tracked };
+  };
+  try {
+    if (parted) return await uploadPart(url, bytes, chat, save);
+    return Response.json(await save(bytes), { status: 201 });
   } catch (err) {
     if (err instanceof CliError) return fail(REASON_STATUS[err.reason], err.message);
     console.error(`workspace: POST ${UPLOAD}: ${(err as Error).message}`);

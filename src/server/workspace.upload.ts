@@ -25,7 +25,7 @@ export function cleanName(raw: string): string {
   return name || DEFAULT_NAME;
 }
 
-const stagingDir = () => join(appDir(), "workspace", "uploads");
+export const stagingDir = () => join(appDir(), "workspace", "uploads");
 /** The host reads staged images as `<dir>/<uuid>` (no extension) and sniffs the type itself. */
 const stagedPath = (id: string) => join(stagingDir(), id);
 
