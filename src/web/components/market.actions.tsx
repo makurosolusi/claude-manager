@@ -92,14 +92,16 @@ export function useMarketChange({ installed, edited, etag, onNotice, onReload }:
         : dialog ? <FireBody edited={edited} /> : null}
     />
   );
-  return { busy, openUpdate: () => void openUpdate(), openFire: () => setDialog({ kind: "fire" }), dialog: element };
+  // With the dialog open the change is being applied; before it, the preview is being fetched.
+  const act = busy && (dialog ? "tool" as const : "look" as const);
+  return { busy, act, openUpdate: () => void openUpdate(), openFire: () => setDialog({ kind: "fire" }), dialog: element };
 }
 
 function ChangeButtons(p: ChangeProps) {
   const c = useMarketChange(p);
   return (
     <>
-      {p.installed.update && <Button disabled={c.busy} onClick={c.openUpdate}><ArrowUpCircle aria-hidden />{c.busy ? SAY().checking : SAY().update}</Button>}
+      {p.installed.update && <Button busy={c.act} disabled={c.busy} onClick={c.openUpdate}><ArrowUpCircle aria-hidden />{c.busy ? SAY().checking : SAY().update}</Button>}
       <Button variant="outline" disabled={c.busy} onClick={c.openFire}><Flame aria-hidden />{SAY().fire}</Button>
       {c.dialog}
     </>
