@@ -1,1 +1,0 @@
-A manager's name now reaches only that manager: part of a name or an unclear one is refused with the likely addresses, everyday words no longer reach into another project, and new names avoid yours and your contacts'.

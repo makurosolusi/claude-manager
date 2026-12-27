@@ -1,1 +1,0 @@
-A tool an agent made can now run in all your projects once it was tested, another worker checked it and you said yes; say no and it stays in the project it was made in, and you can stop sharing it at any time. [Open Tools](#/tools)

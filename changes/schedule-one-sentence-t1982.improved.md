@@ -1,1 +1,0 @@
-"New job" now opens one text box: write what you want and when, check the card, press "Try it now" to see the real answer, then Save. Changing a saved job uses the same card, and the empty Schedule page starts with the box. [Open Schedule](#/jobs)

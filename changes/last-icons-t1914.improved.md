@@ -1,1 +1,0 @@
-Running requests above the chat show the same state icon and words as My requests, saving a recording and dictation have their own marks, the memory list has icons, and small card titles are shown whole.

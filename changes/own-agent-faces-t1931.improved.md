@@ -1,1 +1,0 @@
-Agents you made yourself no longer look alike: a job in the name ("data-researcher", "penulis-blog") gets that job's person, every other name gets its own hair, skin, shirt and background. [Open Agents](#/agents)

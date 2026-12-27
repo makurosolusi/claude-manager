@@ -1,1 +1,0 @@
-On wide screens, a thin bar at the bottom now shows the Claude connection, chat history, updates, What's new and system status; the chat history starts closed, and the address this dashboard is open on is in the system status.

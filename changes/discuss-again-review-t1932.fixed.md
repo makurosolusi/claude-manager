@@ -1,1 +1,0 @@
-"Discuss again" is steadier: very long messages no longer freeze the app, a thank-you or a question leaves finished work closed, and your message stays on screen while the earlier ones are being read.

@@ -1,1 +1,0 @@
-A scheduled run or a helper can no longer make or change your schedules, a one-time request for a time that has passed is now refused, two times on one date become one run and the app says which, and privacy mode hides the results of your scheduled requests. [Open Schedule](#/jobs)

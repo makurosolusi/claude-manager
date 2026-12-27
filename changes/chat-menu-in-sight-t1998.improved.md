@@ -1,1 +1,0 @@
-The open chat always shows its menu button, latest chats on the phone have the menu too, Delete for good sits last, and state lines on Tasks show a small picture. An archived chat leaves People too unless its manager is busy, and renaming keeps the list still.

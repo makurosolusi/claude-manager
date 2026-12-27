@@ -6,6 +6,82 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.34.0] - 2026-12-27
+
+### Added
+- **Discuss again.** Press it on any message or on a row of My requests, type and send: the whole matter goes along (your order, your follow-ups and the last answer), and you see what goes before you send.
+- Each manager is now a person in a round picture whose pose and ring show that it works, waits for you, is done, has failed or rests. [Open Managers](#/managers)
+- Managers now have common Indonesian names instead of animal names; the old animal name still calls them. [Open name style](#/settings/general)
+- Ask your manager or Central for a schedule in a chat, or use `claude-manager jobs ask "<sentence>"`; a saved draft now turns itself on once what was missing is there. [Open Schedule](#/jobs)
+- A schedule made from one sentence shows its name, time, place, what it waits for and each run's full answer in Schedule. [Open Schedule](#/jobs)
+- A scheduled request in your own words is now carried out on time, and the full result arrives in your Telegram.
+- A tool an agent made can now run in all your projects once it was tested, another worker checked it and you said yes; say no and it stays in the project it was made in, and you can stop sharing it at any time. [Open Tools](#/tools)
+
+### Changed
+- Browsers that agents open no longer load ads and trackers, so pages are faster and use less memory; turn it off in Settings. [Open settings](#/settings/general)
+- Buttons that say "Saving…", "Starting…" and the like now show a moving mark too, so you can see at a glance that they are working.
+- The rest of the buttons that change their words while working (adding a sound, saving a file, plugins, notes, older items) now show the moving mark too.
+- The open chat always shows its menu button, latest chats on the phone have the menu too, Delete for good sits last, and state lines on Tasks show a small picture. An archived chat leaves People too unless its manager is busy, and renaming keeps the list still.
+- **Finished work opens again.** A new order sent with Discuss again about a finished request puts that request back to work instead of starting a new one.
+- Discuss again now sends the manager the pictures of your own messages you quote, labelled as coming from earlier messages.
+- Discuss again shows each message's pictures, its list opens over the chat on a phone, and the button on My requests says its name.
+- Working agents keep their profession readable: the activity mark sits top right, clear of the tool in their hands, and faces in a row stand side by side.
+- **Finished requests no longer wait for you.** The manager checks each one with proof and closes it; you are asked only when its chat is gone, or when a day went by without a check. A closed one now says how long it took.
+- The dashboard's first page downloads less, so it stays quick to open.
+- Things that need you, managers and remote machines now show what they are with a picture instead of a plain dot, and the project, session, task, reminder and job sections have their own icons.
+- Section titles on Agents, Analytics, Browser, Budget, Divisions, Machine, Policy, Logs, Tasks and more now start with a picture, so you find a part before reading it; a disk scan or tidy-up moves while it works.
+- Section headings in Settings, Memory, Central, Claude settings, Machine and agent pages now carry an icon, and each line of "Today" shows an icon for what it is about instead of a dot.
+- Section headings in Inbox, People, market, tools, What's new, requests and Telegram now have their own icon, so you find each part at a glance.
+- Cards, blocks and panels around the chat keep their icon and show a moving picture while they work, a closed card shows the handle to move it without hovering, and more chat steps are named in plain words.
+- Running requests above the chat show the same state icon and words as My requests, saving a recording and dictation have their own marks, the memory list has icons, and small card titles are shown whole.
+- The Workspace's left list gives its height to your projects: New chat sits on the Projects line, the archive is in the list's "…" menu, and Tasks and My requests are in the chat's "…" menu. [Open Workspace](#/workspace)
+- The workspace cards show a small picture before states, projects, costs, times and empty notes, so you can tell them apart without reading.
+- Central, contacts, reminders, sleep and the decision log show a picture before each project, computer, state and due time. [Open Central](#/central)
+- In the chat and around it, a helper's state, a system note, a computer, a project and who is offline now show a small picture before the words.
+- Coloured dots outside the workspace are now icons in the same colour (teams, chat context, ended chats, browsers, voice and more), so you know each at a glance.
+- Ended, stopped and sleeping chats, projects and due reminders now wear the same picture wherever they show, so you know them without reading.
+- Tasks, sessions, projects, agents, divisions, messages and schedules now show a picture before states, project names, priorities and models, and every page tab wears the picture of the page it opens, so you can tell them apart at a glance. [Open Tasks](#/tasks)
+- The People card now shows a picture before every state and project name, so you can tell them apart at a glance. [Open Workspace](#/workspace)
+- Projects now show their folder picture in the left list of the Workspace and above their chats.
+- The project list, chat header, menus, terminal tabs and source links in [Workspace](#/workspace) now show a small picture before each project, branch, state and website.
+- States, costs and computers on the market, settings, speech, Telegram, budget, remote, machine, browser and what's-new pages now have a picture before the words.
+- Recording, dictation, voice samples and voice setup now show a moving picture of what is happening, instead of a spinner or a red dot.
+- Pages, updates, connections and searches that take a while now show a moving picture of what is happening.
+- Small pictures now show state at a glance on the new chat's team screen and minimized chats, and mark computers and projects in the @ menu. [Open Workspace](#/workspace)
+- Trying the same schedule sentence again now leaves one unsaved row, not two, and Save, Try again and Discard stay in view under a long answer. [Open Schedule](#/jobs)
+- The Overview is clearer: card titles count what is unfinished, the top sentence names requests ready for you to check, and every small card shows its grip.
+- Agents you made yourself no longer look alike: a job in the name ("data-researcher", "penulis-blog") gets that job's person, every other name gets its own hair, skin, shirt and background. [Open Agents](#/agents)
+- **Clearer People card.** In the Workspace, each part has a heading with an icon, and each computer and your contacts stand in their own bordered box.
+- Every agent now has a coloured person as its face, with the hat, tool and sign of its job, and it moves with what the agent does: working, waiting for you, done or stuck. Faces you chose yourself keep working, and the other 20 you can pick (king, wizard, bunny and more) are people now too. [Open Agents](#/agents)
+- **Helpers get instructions that fit their model.** Agents on smaller models now start from a fixed check list and check every result before they report, in every project; change an agent's model and its instructions follow. [Open Agents](#/agents)
+- The schedule list now has the fix on the row itself: "Link Telegram", "Sign in" or "Try again" in one tap, with the time a run failed and names instead of internal ids; on a phone, a schedule's page shows one main button and a menu. [Open Schedule](#/jobs)
+- "New job" now opens one text box: write what you want and when, check the card, press "Try it now" to see the real answer, then Save. Changing a saved job uses the same card, and the empty Schedule page starts with the box. [Open Schedule](#/jobs)
+- The bar at the bottom says only "Running" while all is well and names the sync when it needs attention, and your projects keep more of the Workspace's left list while the chat history is open. [Open Workspace](#/workspace)
+- On wide screens, a thin bar at the bottom now shows the Claude connection, chat history, updates, What's new and system status; the chat history starts closed, and the address this dashboard is open on is in the system status.
+- Every work step in a chat now has an icon and plain words for what it is, and the icon moves while the step runs.
+- The coloured dot before a request is now a coloured picture of what it is about, and dots for groups, tags, online contacts, connected projects and request history are pictures too.
+- Chats listed under a project in the left list now have a ⋮ menu: rename, pin, mark unread, move, archive, delete and more.
+- The Overview beside the chat shows "My requests" and "Tasks" as two separate cards, each with its own search, menu, place and Hide.
+
+### Fixed
+- Opening a web page in the built-in browser is done as soon as the page can be used, even while its ads are still loading.
+- Every card in the Overview has its grip: drag any card and it stays where you drop it.
+- **On a phone the writing box stays in sight.** In a chat with much above it, the box and the bottom bar are no longer pushed off the screen, and "Discuss again" keeps one name after you send.
+- The "Discuss again" list now opens over the chat on wide screens too, at its newest message, and closes with Esc or a click outside, so the writing box and Send stay put.
+- On a phone, the writing box stays on screen while the "Discuss again" list is open, with each message taking less room.
+- "Discuss again" is steadier: very long messages no longer freeze the app, a thank-you or a question leaves finished work closed, and your message stays on screen while the earlier ones are being read.
+- In chat, a step that failed stays marked after you reopen the chat, and a reopened to-do update shows its real item count.
+- **Finished requests stay finished.** A late follow-up from a helper that changed nothing no longer puts a done request back on your list to check.
+- Opening something that waits on you lands on the reply that really discussed it, and the small buttons around it are tidier.
+- Managers are now drawn as the same kind of person everywhere, including Central above your projects, and a resting manager is easier to see. [Open Workspace](#/workspace)
+- A manager's name now starts with a capital everywhere you read it, such as "Surya".
+- A manager's name now reaches only that manager: part of a name or an unclear one is refused with the likely addresses, everyday words no longer reach into another project, and new names avoid yours and your contacts'.
+- Opening something in Needs you now brings you to the message that talked about it, even an old one, instead of the end of the chat.
+- A scheduled run or a helper can no longer make or change your schedules, a one-time request for a time that has passed is now refused, two times on one date become one run and the app says which, and privacy mode hides the results of your scheduled requests. [Open Schedule](#/jobs)
+- A one-sentence schedule now finds your Claude even when it is not on the system path, and a failed try says why in your language.
+- **Tasks say who checks finished work.** On the Tasks page, each finished job now shows whether it is ready for your check or the manager checks it.
+- **Helpers no longer start on vague instructions.** A manager that hands a smaller model a job without the goal, the files, the expected results or the check is told what is missing first, in every project.
+
 ## [3.33.0] - 2026-12-26
 
 ### Added

@@ -1,1 +1,0 @@
-Cards, blocks and panels around the chat keep their icon and show a moving picture while they work, a closed card shows the handle to move it without hovering, and more chat steps are named in plain words.

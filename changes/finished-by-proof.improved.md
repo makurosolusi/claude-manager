@@ -1,1 +1,0 @@
-**Finished requests no longer wait for you.** The manager checks each one with proof and closes it; you are asked only when its chat is gone, or when a day went by without a check. A closed one now says how long it took.

@@ -1,1 +1,0 @@
-The schedule list now has the fix on the row itself: "Link Telegram", "Sign in" or "Try again" in one tap, with the time a run failed and names instead of internal ids; on a phone, a schedule's page shows one main button and a menu. [Open Schedule](#/jobs)
