@@ -193,9 +193,12 @@ async function requestPieces(id: number, managerId: string, request: Request, re
   const marked = answers.findLast((s) => s.marks.some((m) => m.id === id));
   const answer = marked ?? answers.findLast((s) => s.answers.some((u) => kept.has(u)));
   const pieces = [...mine];
-  if (answer) pieces.push(pieceOf(answer, "answer", marked ? sectionsOf(answer.text, answer.marks).filter((p) => p.id === id).map((p) => p.text).join("\n") : answer.text));
+  // Of an answer about several requests only this one's part goes along; without a mark for it, the whole answer.
+  const answerPiece = (s: Said): Piece => pieceOf(s, "answer",
+    s.marks.some((m) => m.id === id) ? sectionsOf(s.text, s.marks).filter((p) => p.id === id).map((p) => p.text).join("\n") : s.text);
+  if (answer) pieces.push(answerPiece(answer));
   const pressed = message === null ? undefined : said.find((s) => isRow(s.row, message));
-  if (pressed && !withdrawn.has(pressed.key) && !pieces.some((p) => p.id === pressed.key)) pieces.push(pieceOf(pressed, pressed.mine ? "said" : "answer"));
+  if (pressed && !withdrawn.has(pressed.key) && !pieces.some((p) => p.id === pressed.key)) pieces.push(pressed.mine ? pieceOf(pressed, "said") : answerPiece(pressed));
   return pieces.filter((p) => ID_ONLY.test(p.id)).sort((a, b) => Date.parse(a.at ?? "") - Date.parse(b.at ?? ""));
 }
 
@@ -244,7 +247,7 @@ const blockBytes = (p: Piece): number => {
 /** The pieces cleaned and cut so that their block fits; the order and the pressed message are shortened, never dropped. */
 function fit(all: readonly Piece[], pressedId: string | undefined): { pieces: Piece[]; left: number } {
   const newest = all.findLast((p) => p.kind === "answer")?.id;
-  let pieces = all.map((p) => capped(p, p.mine ? OWN_MAX : p.id === newest ? ANSWER_MAX : OLD_ANSWER_MAX)).filter((p) => p.text);
+  let pieces = all.map((p) => capped(p, p.mine ? OWN_MAX : p.id === newest || p.id === pressedId ? ANSWER_MAX : OLD_ANSWER_MAX)).filter((p) => p.text);
   const sizes = new Map(pieces.map((p) => [p, blockBytes(p)]));
   let size = HEADER_ROOM + [...sizes.values()].reduce((a, b) => a + b, 0);
   let left = 0;

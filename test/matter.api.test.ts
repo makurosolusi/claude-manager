@@ -107,6 +107,35 @@ describe("the matter of a request", () => {
     expect(body.pieces[0]!.cut).toBeUndefined();
   });
 
+  test("gives the pressed older answer whole, not cut to the older-answer limit", async () => {
+    const task = await order(uid(1), "add a logout button to the header", "Add a logout button");
+    const old = `[T-${task}] ${"The old plan stays. ".repeat(150)}END`;
+    chat(NOW_SESSION, [
+      user(uid(1), "add a logout button to the header"),
+      answer(uid(10), old),
+      answer(uid(11), `[T-${task}] Finished.`),
+    ]);
+    const { body } = await get(`?task=${task}&message=msg_${uid(10)}`);
+    const pressed = body.pieces.find((p) => p.id === `msg_${uid(10)}`)!;
+    expect(pressed.text).toBe(old.slice(`[T-${task}] `.length));
+    expect(pressed.cut).toBeUndefined();
+    expect(body.pieces).toHaveLength(3);
+  });
+
+  test("of a pressed answer about two requests takes only the asked part, and all of one without marks", async () => {
+    const five = await order(uid(1), "add a logout button to the header", "Add a logout button");
+    const six = await order(uid(2), "make the footer sticky on every page", "Make the footer sticky");
+    chat(NOW_SESSION, [
+      user(uid(1), "add a logout button to the header"),
+      answer(uid(10), `[T-${five}] Button part.\n[T-${six}] Footer part.`),
+      answer(uid(11), "Nothing marked here."),
+      answer(uid(12), `[T-${five}] Finished.`),
+    ]);
+    const textOf = async (message: string) => (await get(`?task=${five}&message=msg_${message}`)).body.pieces.find((p) => p.id === `msg_${message}`)!.text;
+    expect(await textOf(uid(10))).toBe("Button part.");
+    expect(await textOf(uid(11))).toBe("Nothing marked here.");
+  });
+
   test("leaves out a message he took back", async () => {
     const task = await seeded();
     withdrawReply(tasks.db!, uid(3), Date.now());
