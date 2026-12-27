@@ -5,6 +5,7 @@ import { CompactChats, CompactToggle } from "../src/web/components/workspace.rai
 import { ResizableRail } from "../src/web/components/workspace.rail.resize.tsx";
 import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import { CHATS_RAIL_KEY, ChatsRailContext, RAIL_COMPACT_ATTR, RAIL_NARROW_PX, readCompact, saveCompact } from "../src/web/lib/workspace.chats.rail.ts";
+import { CHATS_OPEN_KEY } from "../src/web/lib/workspace.chats.panel.ts";
 import { sidebarKey } from "../src/web/lib/workspace.sidebar.keys.ts";
 
 const g = globalThis as unknown as { localStorage?: unknown; matchMedia?: unknown };
@@ -76,14 +77,14 @@ describe("auto-collapse on narrow screens", () => {
     expect(out).not.toContain("Search chats");
   });
   test("from the breakpoint up the projects pane stays open", () => {
-    store();
+    store({ [CHATS_OPEN_KEY]: "open" }); // the chats panel starts closed
     viewport(RAIL_NARROW_PX);
     const out = rail();
     expect(out).not.toContain('aria-label="Show chats"');
     expect(out).toContain("Search chats");
   });
   test("below 1024 px the rail is the drawer: always the full pane", () => {
-    store();
+    store({ [CHATS_OPEN_KEY]: "open" });
     viewport(800);
     expect(rail()).toContain("Search chats");
   });

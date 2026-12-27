@@ -31,23 +31,25 @@ export const saveChatsOpen = (open: boolean): void => write(CHATS_OPEN_KEY, open
 
 export interface ChatsPanel { open: boolean; toggle: () => void; height: number | null; setHeight: (h: number | null, persist: boolean) => void }
 
-const CLOSED = { open: false, height: null as number | null };
-let state = CLOSED;
+let state = { open: false, height: null as number | null };
 const listeners = new Set<() => void>();
 const set = (next: typeof state): void => { state = next; listeners.forEach((l) => l()); };
-/** The first reader reads storage: after the first paint, never during render. */
 const subscribe = (listener: () => void) => {
-  const first = listeners.size === 0;
   listeners.add(listener);
-  if (first) set({ open: readChatsOpen(), height: readTreeHeight() });
   return () => void listeners.delete(listener);
 };
-const snapshot = () => state;
+/** Storage until someone listens, then the shared state (which storage, blocked or not, can't undo). */
+const snapshot = () => {
+  if (listeners.size) return state;
+  const open = readChatsOpen(), height = readTreeHeight();
+  if (open !== state.open || height !== state.height) state = { open, height };
+  return state;
+};
 const toggle = (): void => { saveChatsOpen(!state.open); set({ ...state, open: !state.open }); };
 const setHeight = (height: number | null, persist: boolean): void => { if (persist) saveTreeHeight(height); set({ ...state, height }); };
 
 /** Open/closed and the tree height of the chats panel: one state for the tab, so every button and ⌥H agree. */
 export function useChatsPanel(): ChatsPanel {
-  const { open, height } = useSyncExternalStore(subscribe, snapshot, () => CLOSED);
+  const { open, height } = useSyncExternalStore(subscribe, snapshot, snapshot);
   return { open, height, toggle, setHeight };
 }
