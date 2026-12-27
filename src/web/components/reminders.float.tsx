@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { Bell } from "lucide-react";
+import { BellRing } from "lucide-react";
 import { ReminderAddForm, RemindersFloatList } from "@/components/reminders.float.list.tsx";
 import { EarlierToday } from "@/components/reminders.recent.tsx";
 import { useRepeatJob, type Repeat } from "@/components/repeat.chip.tsx";
@@ -42,7 +42,7 @@ export function RemindersFloat({ badge, tick, refresh }: { badge: { open: number
   return (
     <>
       <IconButton id={TRIGGER_ID} label={remindersWords(badge)} kbd={REMINDERS_SHORTCUT} pressed={open} aria-expanded={open} aria-controls={PANEL_ID} onClick={toggle} className="relative max-sm:hidden">
-        <Bell aria-hidden className="size-4" /><HeaderBadge mark={remindersMark(badge)} />
+        <BellRing aria-hidden className="size-4" /><HeaderBadge mark={remindersMark(badge)} />
       </IconButton>
       {open && createPortal(<RemindersPanel tick={tick} changed={refresh} close={close} />, document.body)}
     </>
@@ -75,7 +75,7 @@ function RemindersPanel({ tick, changed, close }: { tick: number; changed: () =>
   };
   const t = SAY();
   return (
-    <FloatPanel id={PANEL_ID} label={t.title}fullHref={hashHref("/reminders")} close={close}>
+    <FloatPanel id={PANEL_ID} icon={BellRing} label={t.title}fullHref={hashHref("/reminders")} close={close}>
       <ReminderAddForm key={seed.key} initial={seed.key ? seed : undefined} onAdd={add} busy={adding} linked={linked} repeatable={!!rep.project} kept={typed} />
       {addError && <p role="alert" className="text-sm break-words text-tone-danger-fg">{addError}</p>}
       {acts.problem && <p role="alert" className="text-sm break-words text-tone-danger-fg">{acts.problem}</p>}

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArchiveRestore, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import { ChatMenuButton } from "@/components/workspace.chat.menu.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -76,7 +76,7 @@ export function ArchivedList({ root, projectName, names, query, editable, onRest
   const shown = (items ?? []).map((h) => ({ ...h, title: names[h.sessionId] ?? h.title })).filter((h) => h.title.toLowerCase().includes(needle));
   return (
     <section aria-label={t.region} className="pt-3">
-      <h3 className="px-2 pb-1 text-xs font-medium text-fg-subtle">{t.heading}</h3>
+      <h3 className="flex items-center gap-1.5 px-2 pb-1 text-xs font-medium text-fg-subtle"><Archive aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{t.heading}</h3>
       <p className="px-2 pb-2 text-xs text-muted-foreground">{t.about}</p>
       {items === null && !error && <div role="status" aria-label={t.loading} className="h-6 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />}
       {items?.length === 0 && <p className="px-2 py-2 text-sm text-muted-foreground">{t.empty}</p>}

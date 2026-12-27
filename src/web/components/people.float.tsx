@@ -53,7 +53,7 @@ export function ChatFloat({ always = false }: { always?: boolean }) {
         <MessagesSquare aria-hidden className="size-4" /><HeaderBadge mark={chatMark(unread)} />
       </IconButton>
       {open && createPortal(
-        <FloatPanel id={PANEL_ID} label={FLOAT_LABEL.chat} fullHref={personHref(device)} close={close} bare>
+        <FloatPanel id={PANEL_ID} icon={MessagesSquare} label={FLOAT_LABEL.chat}fullHref={personHref(device)} close={close} bare>
           <div data-companion-clear="beside" className="flex min-h-0 flex-1 flex-col">
             <PeopleView device={device} onOpen={setDevice} inviteHref={INVITE_HREF} codeHref={CODE_HREF} />
           </div>

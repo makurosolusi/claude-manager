@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CircleStop, RefreshCw, X } from "lucide-react";
+import { Bot, Check, CircleStop, FileText, ListChecks, RefreshCw, X } from "lucide-react";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import type { SubagentStep } from "../../managers/subagent.read.ts";
@@ -45,7 +45,8 @@ interface Props {
   place?: ViewPlace;
 }
 
-const H = "text-xs font-medium tracking-wide text-muted-foreground uppercase";
+const H = "flex items-center gap-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase";
+const H_ICON = "size-3.5 shrink-0";
 
 const SAY = words(
   {
@@ -137,18 +138,18 @@ export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hideP
       )}
       {relayVia && state === "working" && <WorkerRelay managerId={managerId} manager={relayVia} worker={w} nick={nick} terminal={!!terminal} readOnly={readOnly} />}
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3" aria-live="polite" aria-busy={log.state === "loading"}>
-        {kids.length > 0 && <section className="flex flex-col gap-1"><h3 className={H}>{t.helpers}</h3><WorkerTree list={kids} ctx={{ workers, groups, pool, hidePaths, onOpenWorker }} /></section>}
+        {kids.length > 0 && <section className="flex flex-col gap-1"><h3 className={H}><Bot aria-hidden className={H_ICON} />{t.helpers}</h3><WorkerTree list={kids} ctx={{ workers, groups, pool, hidePaths, onOpenWorker }} /></section>}
         {log.state === "loading" && <p className="text-sm text-muted-foreground">{t.loading}</p>}
         {log.state === "error" && <p role="alert" className="text-sm text-tone-danger-fg">{t.unread(log.message)}</p>}
         {log.state === "ready" && !l && <p className="text-sm text-muted-foreground">{t.none}</p>}
-        {l?.prompt && <section className="flex flex-col gap-1"><h3 className={H}>{t.brief}</h3><div className="line-clamp-[10] rounded-md bg-muted/50 p-2 text-sm [&_*]:text-sm"><Prose text={taskText(l.prompt, hidePaths)} /></div></section>}
+        {l?.prompt && <section className="flex flex-col gap-1"><h3 className={H}><FileText aria-hidden className={H_ICON} />{t.brief}</h3><div className="line-clamp-[10] rounded-md bg-muted/50 p-2 text-sm [&_*]:text-sm"><Prose text={taskText(l.prompt, hidePaths)} /></div></section>}
         {l && l.steps.length > 0 && (
           <section className="flex flex-col gap-1">
-            <h3 className={H}>{t.steps(l.truncated)}</h3>
+            <h3 className={H}><ListChecks aria-hidden className={H_ICON} />{t.steps(l.truncated)}</h3>
             <ol className="flex flex-col gap-1.5">{l.steps.map((s, i) => <WorkerStep key={s.kind === "tool" ? s.id : `t${i}`} s={s} hide={hidePaths} failed={s === lastStep} />)}</ol>
           </section>
         )}
-        {l?.final && state !== "working" && <section className="flex flex-col gap-1"><h3 className={H}>{t.final}</h3><div className="rounded-md bg-muted/50 p-2 text-sm [&_*]:text-sm"><Prose text={taskText(l.final, hidePaths)} /></div></section>}
+        {l?.final && state !== "working" && <section className="flex flex-col gap-1"><h3 className={H}><Check aria-hidden className={H_ICON} />{t.final}</h3><div className="rounded-md bg-muted/50 p-2 text-sm [&_*]:text-sm"><Prose text={taskText(l.final, hidePaths)} /></div></section>}
       </div>
     </SideView>
   );

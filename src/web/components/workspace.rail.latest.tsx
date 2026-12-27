@@ -1,3 +1,4 @@
+import { History } from "lucide-react";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { ROW } from "@/components/workspace.recents.tsx";
 import { RowMeta } from "@/components/workspace.projects.mark.tsx";
@@ -30,7 +31,7 @@ export function LatestChats({ chats, titleOf, hrefOf, onNavigate }: { chats: rea
   if (!chats.length) return null;
   return (
     <section aria-label={SAY().latest} className="flex-none border-b px-1.5 pb-2">
-      <h2 className="flex h-14 items-center px-2 text-sm font-semibold">{SAY().latest}</h2>
+      <h2 className="flex h-14 items-center gap-1.5 px-2 text-sm font-semibold"><History aria-hidden className="size-4 shrink-0 text-muted-foreground" />{SAY().latest}</h2>
       <ul className="flex flex-col">
         {chats.map(({ m, root }) => {
           const state = stateOfRow(m);

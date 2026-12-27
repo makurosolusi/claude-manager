@@ -63,7 +63,7 @@ function JobsPanel({ data, changed, close, onStart }: { data: JobsData; changed:
     } finally { setBusy(null); }
   };
   return (
-    <FloatPanel id={PANEL_ID} label={FLOAT_LABEL.jobs} fullHref={hashHref("/jobs")} close={close}>
+    <FloatPanel id={PANEL_ID} icon={Timer} label={FLOAT_LABEL.jobs}fullHref={hashHref("/jobs")} close={close}>
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
       {told && <p role="status" className="break-words text-sm text-tone-success-fg">{told}</p>}
       {data.error && !data.jobs.length

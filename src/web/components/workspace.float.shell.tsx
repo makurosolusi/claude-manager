@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { ArrowLeft, ExternalLink, PanelRight, PictureInPicture2, X } from "lucide-react";
+import { ArrowLeft, ExternalLink, PanelRight, PictureInPicture2, X, type LucideIcon } from "lucide-react";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { takeEscape } from "@/lib/escape.ts";
@@ -57,6 +57,8 @@ interface PanelProps {
   back?: { label: string; onClick: () => void };
   /** The heading when it differs from `label` (the open note's title). */
   title?: string;
+  /** The icon of what opened the panel, before the heading. */
+  icon?: LucideIcon;
   /** Children fill the body as they are, without the padded scroll box (a view that scrolls itself). */
   bare?: boolean;
   /** What the panel shows, as a word: the cursor goes to its first field when it opens and each time the word changes. null: it stays where it is. */
@@ -65,7 +67,7 @@ interface PanelProps {
 }
 
 /** A floating panel like Notes: header (drag to move), Open full page, Dock right / Float, Close (Esc); a sheet below 640 px. */
-export function FloatPanel({ id, label, fullHref, close, back, title, bare, cursor = "open", children }: PanelProps) {
+export function FloatPanel({ id, label, fullHref, close, back, title, icon: Icon, bare, cursor = "open", children }: PanelProps) {
   const { pref, sheet, active, begin, toggleDock, dockW } = usePanelPlacement();
   const box = useRef<HTMLElement>(null);
   const beside = pref.docked && !sheet;
@@ -95,7 +97,9 @@ export function FloatPanel({ id, label, fullHref, close, back, title, bare, curs
       <header onPointerDown={(e) => !sheet && !docked && begin(e, "move")} data-active={active === "move" ? "" : undefined}
         className={cn("flex h-11 flex-none items-center gap-1 border-b bg-muted/40 px-2", !sheet && !docked && GRIP)}>
         {back && <IconButton label={back.label} onClick={back.onClick}><ArrowLeft aria-hidden className="size-4" /></IconButton>}
-        <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{title ?? label}</h2>
+        <h2 className={cn("min-w-0 flex-1 px-1 text-sm font-medium", Icon ? "flex items-center gap-1.5" : "truncate")}>
+          {Icon ? <><Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" /><span className="min-w-0 truncate">{title ?? label}</span></> : title ?? label}
+        </h2>
         <a href={fullHref} className="focus-ring inline-flex h-8 items-center gap-1 rounded-md px-2 text-meta text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-touch"><ExternalLink aria-hidden className="size-3.5" />{SAY().full}</a>
         {!sheet && <IconButton label={docked ? SAY().float : SAY().dock} pressed={docked} onClick={toggleDock}>{docked ? <PictureInPicture2 aria-hidden className="size-4" /> : <PanelRight aria-hidden className="size-4" />}</IconButton>}
         <IconButton label={SAY().close} kbd="Esc" onClick={close}><X aria-hidden className="size-4" /></IconButton>

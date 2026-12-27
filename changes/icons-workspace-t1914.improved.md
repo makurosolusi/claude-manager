@@ -1,1 +1,1 @@
-Each Overview card now keeps its icon when open or enlarged, and a closed card shows the handle to move it without hovering, and more chat steps are named in plain words.
+Cards, blocks and panels around the chat keep their icon and show a moving picture while they work, a closed card shows the handle to move it without hovering, and more chat steps are named in plain words.

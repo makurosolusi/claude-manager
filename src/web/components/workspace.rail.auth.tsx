@@ -1,4 +1,9 @@
+import { KeyRound } from "lucide-react";
 import { words } from "../../lang/lang.ts";
+import { ActMark } from "@/components/act.mark.tsx";
+import type { LiveTone } from "@/components/live.dot.tsx";
+import type { Act } from "@/lib/act.ts";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { ROW } from "@/components/workspace.recents.tsx";
 import type { Auth } from "@/components/workspace.signin.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
@@ -16,25 +21,25 @@ const SAY = words(
     unknown: "Tidak diketahui · Cek", checking: "Memeriksa login…", signingIn: "Sedang masuk…", signedIn: "Sudah masuk ke Claude", signedOut: "Belum masuk · Masuk", missing: "Claude Code belum terpasang", settings: "Pengaturan koneksi Claude",
   },
 );
-/** The rail's bottom line for a sign-in state: text, dot tone, and whether a click opens the sign-in sheet (else the Claude page). */
+/** The rail's bottom line for a sign-in state: text, icon tone or what is at work,and whether a click opens the sign-in sheet (else the Claude page). */
 export const CONNECTION_TEXT = SAY("en").connection;
-export function authStatus(auth: Pick<Auth, "view" | "err">): { text: string; dot: string; sheet: boolean; tip?: string; checking?: true } {
+export function authStatus(auth: Pick<Auth, "view" | "err">): { text: string; tone: LiveTone; act?: Act; sheet: boolean; tip?: string; checking?: true } {
   const v = auth.view;
   // Unknown opens the sign-in sheet, which reads the status again on open ("Check now").
   const t = SAY();
-  if (!v) return auth.err ? { text: t.unknown, dot: "bg-tone-warning", sheet: true } : { text: t.checking, dot: "bg-muted", sheet: false, checking: true };
-  if (v.login.state === "waiting") return { text: t.signingIn, dot: "bg-primary motion-safe:animate-pulse", sheet: true };
-  if (v.state === "signed-in") return { text: t.signedIn, dot: "bg-tone-success", sheet: false };
-  if (v.state === "connection") return { text: t.connection, dot: "bg-tone-success", sheet: false, tip: t.tip };
-  if (v.state === "signed-out") return { text: t.signedOut, dot: "bg-tone-warning", sheet: true };
-  if (v.state === "missing") return { text: t.missing, dot: "bg-tone-danger", sheet: true };
-  return { text: t.unknown, dot: "bg-tone-warning", sheet: true };
+  if (!v) return auth.err ? { text: t.unknown, tone: "warning", sheet: true } : { text: t.checking, tone: "neutral", act: "look", sheet: false, checking: true };
+  if (v.login.state === "waiting") return { text: t.signingIn, tone: "info", act: "web", sheet: true };
+  if (v.state === "signed-in") return { text: t.signedIn, tone: "success", sheet: false };
+  if (v.state === "connection") return { text: t.connection, tone: "success", sheet: false, tip: t.tip };
+  if (v.state === "signed-out") return { text: t.signedOut, tone: "warning", sheet: true };
+  if (v.state === "missing") return { text: t.missing, tone: "danger", sheet: true };
+  return { text: t.unknown, tone: "warning", sheet: true };
 }
 
-/** Whether Claude can answer: a click signs in when it cannot, else opens the Claude connection settings. `compact`: only the dot, the text in a tooltip and the accessible name. */
+/** Whether Claude can answer: a click signs in when it cannot, else opens the Claude connection settings. `compact`: only the key,the text in a tooltip and the accessible name. */
 export function AuthStatus({ auth, onSignIn, compact }: { auth: Pick<Auth, "view" | "err">; onSignIn?: () => void; compact?: boolean }) {
   const s = authStatus(auth);
-  const dot = <span aria-hidden className={cn("size-1.5 flex-none rounded-full", s.dot)} />;
+  const dot = s.act ? <ActMark act={s.act} /> : <KeyRound aria-hidden className={cn("size-3.5 flex-none", TONE_CLASSES[s.tone].text)} />;
   if (compact) {
     const name = s.tip ? `${s.text}. ${s.tip}` : s.text;
     const cls = "inline-flex size-9 flex-none items-center justify-center rounded-md hover:bg-accent focus-ring max-sm:size-11";

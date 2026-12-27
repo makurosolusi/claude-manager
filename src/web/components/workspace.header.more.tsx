@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
-import { Activity, Bell, Bot, Ellipsis, MessagesSquare, MoonStar, NotebookPen, PanelRight, Timer, Users, type LucideIcon } from "lucide-react";
+import { Activity, BellRing, Bot, Ellipsis, MessagesSquare, MoonStar, NotebookPen, PanelRight, Timer, Users, type LucideIcon } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { BreakButton } from "@/components/break.button.tsx";
 import { COMPANION_DOCK_ATTR, setCompanionMinimized, useCompanionMode } from "@/components/companion.layer.tsx";
@@ -157,7 +157,7 @@ export function MoreMenu({ facts, overview, openBoard, chat, panel }: MoreProps)
         <div role="menu" aria-label={t.more} className="w-80 max-w-full">
           <Group label={t.open}>
             {phone && <MoreEntry id="notes" icon={NotebookPen} name={t.notes} state={stateOf(notesWords(b.notes))} quiet={!mark("notes")} mark={mark("notes")} onSelect={open("notes")} />}
-            {phone && <MoreEntry id="reminders" icon={Bell} name={t.reminders} state={stateOf(remindersWords(b))} quiet={!mark("reminders")} mark={mark("reminders")} onSelect={open("reminders")} />}
+            {phone && <MoreEntry id="reminders" icon={BellRing} name={t.reminders} state={stateOf(remindersWords(b))} quiet={!mark("reminders")} mark={mark("reminders")} onSelect={open("reminders")} />}
             {phone && panel && <MoreEntry id="files" icon={PanelRight} name={t.files} state={panel.open ? t.panel : undefined} onSelect={panel.toggle} />}
             {!icons && <>
             {overview && <MoreEntry id="overview" icon={Activity} name={t.overview} state={overview.open ? t.shown : t.hidden} mark={mark("overview")} popup={overview.docked ? undefined : "dialog"} onSelect={overview.toggle} />}

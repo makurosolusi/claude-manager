@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Plus } from "lucide-react";
+import { NotebookPen, Plus } from "lucide-react";
 import { words } from "../../lang/lang.ts";
 import { GLOBAL_PROJECT } from "../../notes/notes.types.ts";
 import { isNewNoteKey } from "@/components/notes.float.tsx";
@@ -60,7 +60,7 @@ export function NotesPanel({ noteId, setNoteId, close }: { noteId: string | null
   }, [inNote, create]);
   const t = SAY();
   return (
-    <FloatPanel id={PANEL_ID} label={t.notes} title={inNote ? drafting && !title?.trim() ? t.newNote : noteHeading(title) : undefined} fullHref={hashHref("/notes", shownId ? { id: shownId } : {})} close={close}
+    <FloatPanel id={PANEL_ID} icon={NotebookPen} label={t.notes}title={inNote ? drafting && !title?.trim() ? t.newNote : noteHeading(title) : undefined} fullHref={hashHref("/notes", shownId ? { id: shownId } : {})} close={close}
       back={inNote ? { label: t.all, onClick: back } : undefined} bare={inNote} cursor={noteId ? null : drafting ? "new" : "list"}>
       {inNote
         ? <FloatNote key={noteId ?? "draft"} id={noteId} draft={noteId || draft === null ? undefined : { project: draft, onStored: setStored }} at={hit?.id === noteId ? hit : undefined} onTitle={setTitle} />

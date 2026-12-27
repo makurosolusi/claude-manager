@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ExternalLink, RefreshCw, Trash2 } from "lucide-react";
+import { ExternalLink, RefreshCw, Server, Trash2 } from "lucide-react";
 import { Select } from "@/components/ui/select.tsx";
 import { IconButton } from "@/components/workspace.panel.ui.tsx";
 import { fileFromUrl, parsePreviewMessage, previewOrigin, pushLog, type PreviewInfo, type PreviewMsg, type PreviewsApi } from "@/lib/workspace.preview.ts";
@@ -99,7 +99,7 @@ export function PreviewTab({ pv, entry, onError, onOpenFile, onAsk }: {
   return (
     <>
       <div className="flex flex-none flex-wrap items-center gap-1.5 border-b px-2 py-1">
-        <span role="img" aria-label={info ? (up ? t.up : t.isDown) : t.none} data-marker="status" className={`size-2 flex-none rounded-full ${!info ? "bg-muted-foreground/40" : up ? "bg-tone-success-fg" : "bg-tone-danger-fg"}`} />
+        <span role="img" aria-label={info ? (up ? t.up : t.isDown) : t.none} data-marker="status" className={`flex-none ${!info ? "text-muted-foreground" : up ? "text-tone-success-fg" : "text-tone-danger-fg"}`}><Server aria-hidden className="size-3.5" /></span>
         <Select label={t.target} value={info?.id ?? ""} onChange={(e) => setSelected(e.target.value)} disabled={pv.items.length === 0} className="max-w-48">
           {pv.items.length === 0 && <option value="">{t.nothing}</option>}
           {pv.items.map((p) => <option key={p.id} value={p.id}>{p.state === "down" ? t.down(label(p)) : label(p)}</option>)}
