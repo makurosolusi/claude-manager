@@ -68,7 +68,8 @@ export function useCards(data: DockData, off: (id: DockCardId) => boolean, docke
   const inRail = useContext(RailVerdict);
   const needItems = useNeeds().view?.items ?? [];
   const listed = inRail || !off("needs") ? new Map(needItems.flatMap((i) => needTaskIds(i).map((id) => [id, i.key] as const))) : undefined;
-  const requests = useRequestsCard(!off("requests"), board?.journeys, { project: data.root, hidePaths: data.hidePaths, readOnly: run.readOnly === true, onAsk: data.onAsk, listed }, requestsSearch, plan?.journeys);
+  // Read also while the card is hidden: the headline names the requests ready for his check.
+  const requests = useRequestsCard(true,board?.journeys, { project: data.root, hidePaths: data.hidePaths, readOnly: run.readOnly === true, onAsk: data.onAsk, listed }, requestsSearch, plan?.journeys);
   // No board yet: the chat page does not say why, the read beside it, of the same server, does.
   const boardFail = board ? null : requests.facts.fail;
   const cards: Record<DockCardId, CardView> = {
@@ -100,7 +101,7 @@ export function useCards(data: DockData, off: (id: DockCardId) => boolean, docke
   const asked = new Set(needItems.map((i) => i.taskId));
   const stuck = work?.stuck.filter((s) => !asked.has(taskNumber(s.id) ?? -1)).length ?? 0;
   return {
-    cards, prefs, brief: needs.brief, due: coming.due, reminders: coming.reminders, stuck,
+    cards, prefs, brief: needs.brief, due: coming.due, reminders: coming.reminders, stuck, ready: requests.ready,
     working: nowFacts(run, waits).working,
     /** How many wait for him as Working now sees it, here and in other chats. */
     waiting: nowFacts(run, waits).waiting + others.filter((r) => r.waits).length,

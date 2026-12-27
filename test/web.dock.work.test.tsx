@@ -6,7 +6,8 @@ import type { NeedsView } from "../src/needs/needs.types.ts";
 import { WorkBoard } from "../src/web/components/work.board.tsx";
 import { WorkCard } from "../src/web/components/work.card.tsx";
 import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
-import { WorkBody, workMeta, workSummary } from "../src/web/components/workspace.dock.work.tsx";
+import { WorkBody, workCount, workMeta, workSummary } from "../src/web/components/workspace.dock.work.tsx";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { endedLine } from "../src/web/components/workspace.dock.work.row.tsx";
 import { doneRows } from "../src/web/components/workspace.dock.work.tabs.ts";
 import { orderCards } from "../src/web/lib/workspace.dock.order.ts";
@@ -82,6 +83,26 @@ describe("the Work widget is the team's queue", () => {
     expect(out).not.toContain("Item 6");
     expect(out).toContain("1–5 of 7");
     expect(work(board([step("T-1", "review")]))).not.toContain("Next page");
+  });
+  test("title and footer add up: the unfinished ones in the title, the finished ones said in the footer", () => {
+    const next = (n: number) => Array.from({ length: n }, (_, i) => step(`T-${i + 1}`, "next"));
+    const withDone = board([...next(5), step("T-9", "done")]);
+    expect(workCount(withDone)?.n).toBe(5);
+    expect(text(work(withDone))).toContain("1–5 of 6 · 1 done");
+    setCurrentLang("id");
+    try {
+      expect(workCount(withDone)?.many).toBe("tugas belum selesai");
+      expect(text(work(withDone))).toContain("1–5 dari 6 · 1 selesai");
+    } finally { setCurrentLang("en"); }
+    const open = board([...next(3), step("T-7", "doing"), step("T-8", "doing")]);
+    expect(workCount(open)?.n).toBe(5);
+    expect(work(open)).not.toContain("Next page");
+  });
+  test("up next with nobody named: the sentence is for screen readers only", () => {
+    const alone = work(board([step("T-1", "next")]));
+    expect(alone).toContain('<span class="sr-only">Up next</span>');
+    expect(alone).not.toContain('title="Up next"');
+    expect(work(board([step("T-1", "next", { owner: "cody" })]))).toContain('title="Up next for Cody"');
   });
   test("running: who is on it", () => {
     const out = text(work(board([step("T-1", "doing", { owner: "coder" }), step("T-2", "doing")])));
@@ -224,7 +245,9 @@ describe("widget order and titles", () => {
     const run = { speaker, live: true, mood: "planning" as const, label: "Planning…", bots: [], shells: [], shellInfos: [] };
     for (const out of [dock(true, { run, board: doing }), dock(true, { board: doing })]) {
       expect(out).toContain('id="dock-work" open=""');
-      expect(out).toContain("1 in progress");
+      // The title carries the 1, so the line beside it does not say it again.
+      expect(out).toContain(", 1 unfinished task");
+      expect(out).toContain(">in progress<");
     }
   });
 });

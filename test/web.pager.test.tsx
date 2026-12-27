@@ -121,6 +121,14 @@ test("a list that goes on keeps Next on at its last read page, under an inert �
   expect(html).not.toContain('aria-disabled="');
 });
 
+test("finished rows in the list are said after the range; none, and the text is the range alone", () => {
+  const html = (over: { finished?: number; more?: boolean }) => renderToStaticMarkup(createElement(Pager, { page: 0, size: 5, total: 40, onPage: () => {}, label: "Requests", ...over }));
+  expect(html({ finished: 3 })).toContain("1–5 of 40 · 3 done");
+  expect(html({ finished: 3, more: true })).toContain("1–5 of 40+ · 3 done");
+  expect(html({ finished: 0, more: true })).toContain("1–5 of 40+");
+  expect(html({ finished: 0 })).not.toContain("done");
+});
+
 describe("what waits for him", () => {
   let stop = () => {};
   afterEach(() => { stop(); closeManagersSocket(); });

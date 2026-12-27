@@ -4,7 +4,7 @@ import { words } from "../../lang/lang.ts";
 
 export const TASK_WORDS = words(
   {
-    one: "task waiting for the team", many: "tasks waiting for the team", waiting: "waiting for the team", inProgress: (n: number) => `${n} in progress`, queued: "Nothing queued",
+    one: "unfinished task", many: "unfinished tasks", waiting: "waiting for the team", inProgress: (n: number) => `${n} in progress`, queued: "Nothing queued",
     finished: (name?: string) => (name ? `${name} finished` : "Finished"), see: (said: string) => `${said}. See if the result is what you asked for.`, checks: (said: string) => `${said}. The manager checks it.`,
     done: "Done", cancelled: "Cancelled", none: "No tasks yet. They appear when this manager plans work.",
     upNext: (name?: string) => (name ? `Up next for ${name}` : "Up next"), stuck: (why?: string) => (why ? `Stuck: ${why}` : "Stuck. Open to see why."),
@@ -18,7 +18,7 @@ export const TASK_WORDS = words(
     fromRequest: "From your request: ", fromPlan: (title: string) => `From plan: ${title}`, fromNotes: "From project notes", byManager: "Made by the manager",
   },
   {
-    one: "tugas menunggu tim", many: "tugas menunggu tim", waiting: "menunggu tim", inProgress: (n) => `${fmtInt(n)} sedang dikerjakan`, queued: "Kosong",
+    one: "tugas belum selesai", many: "tugas belum selesai", waiting: "menunggu tim", inProgress: (n) => `${fmtInt(n)} sedang dikerjakan`, queued: "Kosong",
     finished: (name) => (name ? `${name} selesai` : "Selesai"), see: (said) => `${said}. Cek apakah hasilnya sesuai permintaan Anda.`, checks: (said) => `${said}. Manager sedang memeriksanya.`,
     done: "Selesai", cancelled: "Dibatalkan", none: "Belum ada tugas. Tugas muncul saat manager ini merencanakan pekerjaan.",
     upNext: (name) => (name ? `Berikutnya untuk ${name}` : "Berikutnya"), stuck: (why) => (why ? `Macet: ${why}` : "Macet. Buka untuk melihat sebabnya."),

@@ -102,7 +102,7 @@ describe("the smart order", () => {
     flushSync(() => press(box, "By date"));
     expect(box.textContent).not.toContain("Needs you · 1");
     expect(box.textContent).toContain("Today · 7 requests");
-    expect(view()).not.toContain("Ready to check");
+    expect(view()).not.toContain('font-semibold">Ready to check<'); // no section heading; the chip has the same words
     flushSync(() => press(box, "Smart"));
     expect(box.textContent).toContain("Needs you · 1");
   });

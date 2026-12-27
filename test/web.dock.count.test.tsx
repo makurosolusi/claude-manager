@@ -17,6 +17,7 @@ import { WorkBody, workCount, workMeta } from "../src/web/components/workspace.d
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
 import type { Conversation } from "../src/web/lib/inbox.conversations.ts";
 import type { PeerContact } from "../src/web/lib/peers.client.ts";
+import { REQUEST_WORDS } from "../src/web/lib/requests.words.ts";
 import type { Reminder } from "../src/web/lib/reminders.client.ts";
 
 // Every card says beside its title how many its list holds (T-1091). test-only fixtures
@@ -62,13 +63,23 @@ describe("each card counts the rows of its list", () => {
     expect(sinceCount({ ...view, finished: { count: 0, items: [] }, stuck: { count: 0, items: [] } })).toBeUndefined();
     expect(sinceCount(null)).toBeUndefined();
   });
-  test("Work: what waits for the team", () => {
+  test("My requests: unfinished requests, not said again in the closed card's line; none, no number", () => {
+    const words = REQUEST_WORDS();
+    const four = cardCount(4, words.openOne, words.openMany);
+    expect(mark(four)).toEqual(["4", ", 4 unfinished requests"]);
+    expect(beside("4 open", four)).toBe("open");
+    expect(cardCount(0, words.openOne, words.openMany)).toBeUndefined();
+  });
+
+  test("Work: every unfinished task", () => {
     const step = (id: string, state: Step["state"]): Step => ({ id, text: id, state });
     const board: Board = { managerId: "m1", at: ISO, now: [], card: null, debt: [], steps: [step("T-1", "next"), step("T-2", "review"), step("T-3", "blocked"), step("T-4", "doing")] };
     const chips = [...html(WorkBody, { board }).matchAll(/>(?:Stuck|To check|Up next) <span class="tabular-nums">(\d+)</g)].map((m) => Number(m[1]));
-    expect(workCount(board)?.n).toBe(chips.reduce((a, b) => a + b, 0));
+    // The three chips that wait, and the one running.
+    expect(workCount(board)?.n).toBe(chips.reduce((a, b) => a + b, 0) + 1);
+    expect(mark(workCount(board))).toEqual(["4", ", 4 unfinished tasks"]);
     expect(workMeta(board)).toBe("3 waiting for the team · 1 in progress");
-    expect(beside(workMeta(board), workCount(board))).toBe("waiting for the team · 1 in progress");
+    expect(beside(workMeta(board), workCount(board))).toBe("3 waiting for the team · 1 in progress");
     expect(workCount({ ...board, steps: [] })).toBeUndefined();
     expect(workCount(null)).toBeUndefined();
   });

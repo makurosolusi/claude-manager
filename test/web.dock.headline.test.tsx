@@ -4,11 +4,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { setCurrentLang, type Lang } from "../src/lang/lang.ts";
 import { goToNeeds, Headline } from "../src/web/components/workspace.dock.headline.tsx";
 import { NEEDS_HREF } from "../src/web/lib/managers.attention.ts";
+import { requestsState, resetRequests } from "../src/web/lib/requests.store.ts";
 import { verdict, type VerdictInput } from "../src/web/lib/workspace.dock.verdict.ts";
 
 // The Overview's headline (docs/plans/overview-redesign-t1662.md §1). "Server gone" is the column's ServerGone, not drawn here.
 
-const CALM: VerdictInput = { waits: 0, working: 0, due: 0, stuck: 0, reminders: "ok", allClear: true, loading: false, empty: false, readOnly: false };
+const CALM: VerdictInput = { waits: 0, working: 0, due: 0, stuck: 0, ready: 0, reminders: "ok", allClear: true, loading: false, empty: false, readOnly: false };
 const say = (lang: Lang, over: Partial<VerdictInput>) => {
   setCurrentLang(lang);
   return verdict({ ...CALM, ...over });
@@ -67,6 +68,21 @@ describe("the words", () => {
     expect(say("en", { stuck: 2, waits: 1 })).toEqual({ tone: "warning", text: "1 thing waits for you, 2 stuck" });
     expect(say("en", { stuck: 1, due: 1 })).toEqual({ tone: "warning", to: "reminders", text: "1 reminder is due, 1 stuck" });
   });
+  test("calm with requests ready to check: they are named, in a calm tone, and the sentence leads to them", () => {
+    expect(say("en", { ready: 1 })).toEqual({ tone: "success", to: "requests", text: "All calm, 1 request is ready to check" });
+    expect(say("en", { ready: 2 }).text).toBe("All calm, 2 requests are ready to check");
+    expect(say("id", { ready: 1, empty: true }).text).toBe("Semua tenang, 1 permintaan siap dicek");
+    expect(say("id", { ready: 1, working: 2 })).toEqual({ tone: "info", to: "requests", text: "2 bekerja, 1 permintaan siap dicek" });
+    expect(say("en", { ready: 1, working: 2 }).text).toBe("2 at work, 1 request is ready to check");
+  });
+  test("ready is not mentioned while something waits, or while calm is not known", () => {
+    expect(say("en", { ready: 3, waits: 1 })).toEqual({ tone: "warning", text: "1 thing waits for you" });
+    for (const over of [{ due: 1 }, { stuck: 1 }, { allClear: false }, { allClear: false, working: 2 }, { loading: true, allClear: false }, { reminders: "loading" as const }, { reminders: "failed" as const }]) {
+      const out = say("en", { ...over, ready: 1 });
+      expect(out).toEqual(say("en", over));
+      expect(out.text).not.toContain("ready to check");
+    }
+  });
   test("unknown and loading never say calm, first use included", () => {
     for (const lang of ["en", "id"] as const)
       for (const over of [{ loading: true }, {}, { empty: true }, { working: 2 }, { loading: true, working: 2 }])
@@ -117,6 +133,18 @@ describe("the headline", () => {
     Object.assign(globalThis, { document: { getElementById: () => null } });
     goToNeeds(undefined, "work");
     expect(location.hash).toContain("status=blocked");
+  });
+  test("ready requests: a calm button to My requests with its check filter picked; hidden, to the page", () => {
+    expect(draw({ ready: 1 })).toMatch(/<button type="button"[^>]*><svg/);
+    const card = { open: false, scrollIntoView: () => {}, querySelector: () => null };
+    const location = { hash: "" };
+    Object.assign(globalThis, { document: { getElementById: (id: string) => (id === "dock-requests" ? card : null) }, matchMedia: () => ({ matches: true }), window: { location } });
+    goToNeeds(undefined, "requests", "/ready");
+    expect([card.open, requestsState("/ready").filter, location.hash]).toEqual([true, "check", ""]);
+    Object.assign(globalThis, { document: { getElementById: () => null } });
+    goToNeeds(undefined, "requests", "/ready");
+    expect(location.hash).toBe("#/requests");
+    resetRequests();
   });
   test("with the card hidden it goes to the Needs you page, and the drawer steps aside", () => {
     let left = 0;
