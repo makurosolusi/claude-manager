@@ -1,5 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
-import { RotateCcw, type LucideIcon } from "lucide-react";
+import { Lock, RotateCcw, TriangleAlert, type LucideIcon } from "lucide-react";
+import { LineMark } from "@/components/settings.mark.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
@@ -183,12 +184,12 @@ export function GenericSettingRow({ entry, row, etag, write, onSaved, lockNoted 
     <>
       {row.range && row.type !== "bool" && <span className="text-xs text-fg-subtle tabular-nums">{row.range[0]}–{row.range[1]}</span>}
       {applies && <span className="text-xs text-fg-subtle">{applies}</span>}
-      {(row.lock || !write) && !(lockNoted && row.lock === ON_COMPUTER) && <span className="text-xs text-fg-subtle">{row.lock ? t.lock[row.lock] : t.readOnly}</span>}
+      {(row.lock || !write) && !(lockNoted && row.lock === ON_COMPUTER) && <span className="text-xs text-fg-subtle"><LineMark icon={Lock} small />{row.lock ? t.lock[row.lock] : t.readOnly}</span>}
       <span role="status" className="text-xs text-muted-foreground empty:hidden">{saved ? t.saved : ""}</span>
-      {invalid && <span id={`${id}-err`} role="alert" className="text-xs text-tone-danger-fg">{invalid}</span>}
+      {invalid && <span id={`${id}-err`} role="alert" className="text-xs text-tone-danger-fg"><LineMark icon={TriangleAlert} small />{invalid}</span>}
       {failure && (
         <span role="alert" className="flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg">
-          {failure.reload ? t.stale : failure.text}{failure.reload && t.showing}
+          <TriangleAlert aria-hidden className="size-3 shrink-0" />{failure.reload ? t.stale : failure.text}{failure.reload && t.showing}
         </span>
       )}
     </>

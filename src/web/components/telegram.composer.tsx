@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { SendHorizontal } from "lucide-react";
+import { SendHorizontal, TriangleAlert } from "lucide-react";
+import { LineMark } from "@/components/settings.mark.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
@@ -69,7 +70,7 @@ export function TelegramComposer({ disabledReason, onSent, send = sendNote }: Tg
         {text.length >= NOTE_COUNTER_FROM && (
           <p className={cn("px-1 text-right text-xs tabular-nums", tooLong ? "text-tone-danger-fg" : "text-muted-foreground")}>{text.length.toLocaleString()} / {NOTE_MAX.toLocaleString()}</p>
         )}
-        {error && <p role="alert" className="px-1 text-xs text-tone-danger-fg">{error}</p>}
+        {error && <p role="alert" className="px-1 text-xs text-tone-danger-fg"><LineMark icon={TriangleAlert} small />{error}</p>}
       </div>
     </div>
   );

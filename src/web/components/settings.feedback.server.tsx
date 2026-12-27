@@ -1,4 +1,6 @@
 import { useId, useState, type FormEvent } from "react";
+import { Check, TriangleAlert } from "lucide-react";
+import { LineMark } from "@/components/settings.mark.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { readOnlyNote, SettingBlock } from "@/components/settings.generic.tsx";
 import { words } from "../../lang/lang.ts";
@@ -65,7 +67,7 @@ export function UrlResults({ results }: { results: UrlResult[] }) {
       {results.map((r) => (
         <li key={r.node} className="flex flex-wrap gap-x-2">
           <span className="font-medium">{r.node}</span>
-          {r.ok ? <span className="break-all text-tone-success-fg">{t.uses(r.url ?? "")}</span> : <span className="text-tone-danger-fg">{t.unchanged(r.reason ?? null)}</span>}
+          {r.ok ? <span className="break-all text-tone-success-fg"><LineMark icon={Check} small />{t.uses(r.url ?? "")}</span> : <span className="text-tone-danger-fg"><LineMark icon={TriangleAlert} small />{t.unchanged(r.reason ?? null)}</span>}
         </li>
       ))}
     </ul>
@@ -85,7 +87,7 @@ export function FeedbackServer({ config, write }: Props) {
   const row = config.view?.settings.find((r) => r.key === FEEDBACK_URL_KEY);
   if (!config.view || !row) {
     return config.error
-      ? <p role="alert" className="px-4 py-3 text-sm text-tone-danger-fg">{SAY().loadFailed(config.error.message)}</p>
+      ? <p role="alert" className="px-4 py-3 text-sm text-tone-danger-fg"><LineMark icon={TriangleAlert} />{SAY().loadFailed(config.error.message)}</p>
       : <p role="status" className="px-4 py-3 text-sm text-muted-foreground">{SAY().loading}</p>;
   }
   const current = String(row.value ?? row.default ?? "");

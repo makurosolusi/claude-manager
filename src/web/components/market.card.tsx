@@ -1,4 +1,4 @@
-import { BadgeCheck, Check, Download,ShieldAlert, ShieldCheck, Star, UserPlus } from "lucide-react";
+import { BadgeCheck, Check, Download, ShieldAlert, ShieldCheck, Star, UserPlus } from "lucide-react";
 import type { AgentCard } from "../../server/market.types.ts";
 import { MarketIcon } from "@/components/market.icon.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";

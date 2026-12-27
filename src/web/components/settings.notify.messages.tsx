@@ -1,4 +1,5 @@
-import { MessageSquare } from "lucide-react";
+import { Ban, Check, CircleSlash, MessageSquare, TriangleAlert } from "lucide-react";
+import { LineMark } from "@/components/settings.mark.tsx";
 import { SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
@@ -27,9 +28,9 @@ export function MessageNotifyView({ prefs, permission, onChange, onAsk }: { pref
   return (
     <SettingGroup title={t.title} icon={MessageSquare}>
       <SettingBlock entry={entry("message-popup")}><Switch showState label={entry("message-popup").label} checked={prefs.popup} onCheckedChange={(popup) => onChange({ popup })} /></SettingBlock>
-      <SettingBlock entry={entry("message-system")} note={why && <span className="text-xs text-tone-warning-fg">{why}</span>}>
+      <SettingBlock entry={entry("message-system")} note={why && <span className="text-xs text-tone-warning-fg"><LineMark icon={TriangleAlert} small />{why}</span>}>
         <span className="flex flex-wrap items-center justify-end gap-2 text-sm text-muted-foreground">
-          <span role="status">{t.state[systemState(permission, prefs.system)]}</span>
+          <span role="status"><LineMark icon={permission === "granted" && prefs.system ? Check : permission === "blocked" ? Ban : CircleSlash} />{t.state[systemState(permission, prefs.system)]}</span>
           {permission === "ask" && <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => { onChange({ system: true }); onAsk(); }}>{t.turnOn}</Button>}
           {permission === "granted" && <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => onChange({ system: !prefs.system })}>{prefs.system ? t.turnOff : t.turnOn}</Button>}
         </span>

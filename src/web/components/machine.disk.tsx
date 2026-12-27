@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ArrowDown, ChevronRight, HardDrive, RefreshCw } from "lucide-react";
+import { ArrowDown, ChevronRight, HardDrive, RefreshCw, TriangleAlert } from "lucide-react";
+import { LineMark } from "@/components/settings.mark.tsx";
 import type { CleanupId, ProjectUsage, TrashBatch, TrashView, UsageRow, UsageView } from "../../server/machine.types.ts";
 import { ActMark } from "@/components/act.mark.tsx";
 import { CopyButton } from "@/components/agent.copy.tsx";
@@ -32,7 +33,7 @@ interface Props {
 function Unread({ text, retry }: { text: string; retry: () => void }) {
   return (
     <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">
-      {text}
+      <TriangleAlert aria-hidden className="size-3.5 shrink-0" />{text}
       <Button size="xs" variant="outline" onClick={retry} className={TAP}>{DISK_SAY().retry}</Button>
     </p>
   );
@@ -176,7 +177,7 @@ function Batch({ batch, view, readOnly, busy, now, onRestore, onEmpty }: TrashPr
       <span className="min-w-0 flex-1">
         <span className="block text-sm">{t.batch(name, fmtBytes(batch.bytes))}</span>
         {batch.attention
-          ? <span className="block text-xs text-tone-warning-fg">{t.attention}: {batch.attention}</span>
+          ? <span className="block text-xs text-tone-warning-fg"><LineMark icon={TriangleAlert} small />{t.attention}: {batch.attention}</span>
           : <span className="block text-xs text-muted-foreground">{t.gone(daysOf(batch, view, now))}</span>}
       </span>
       {!readOnly && (
@@ -246,7 +247,7 @@ export function DiskSection({ facts, readOnly, busy, now, scanning, onScan, onCl
         {!usage && (failed?.usage ? <Unread text={t.failedFirst(failed.usage.error)} retry={failed.usage.retry} /> : <Skeleton label={t.loading} rows={5} />)}
         {usage?.status === "error" && !scanning && (
           <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">
-            {(measured ? t.failed : t.failedFirst)(usage.error ?? MACHINE_SAY().unknownError)}
+            <TriangleAlert aria-hidden className="size-3.5 shrink-0" />{(measured ? t.failed : t.failedFirst)(usage.error ?? MACHINE_SAY().unknownError)}
             {!readOnly && <Button size="xs" variant="outline" disabled={busy} onClick={onScan} className={TAP}>{t.retry}</Button>}
           </p>
         )}

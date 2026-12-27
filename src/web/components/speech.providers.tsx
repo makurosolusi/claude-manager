@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from "react";
-import { CircleCheck, CircleX, Info, KeyRound, PlugZap, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Check, CircleCheck, CircleX, Coins, Info, KeyRound, PlugZap, TriangleAlert, type LucideIcon } from "lucide-react";
+import { LineMark } from "@/components/settings.mark.tsx";
 import { ActMark } from "@/components/act.mark.tsx";
 import { Switch } from "@/components/claude.ui.tsx";
 import { saveTokenField } from "@/components/telegram.steps.tsx";
@@ -25,7 +26,7 @@ export const TONE_ICON: Readonly<Record<ToneKey, LucideIcon>> = { success: Circl
 const LINE_TONE: Readonly<Record<ToneKey, string>> = {
   success: "text-muted-foreground", neutral: "text-muted-foreground", info: "text-muted-foreground", warning: "text-tone-warning-fg", danger: "text-tone-danger-fg",
 };
-const Problem = ({ text }: { text: string | null | undefined }) => text ? <p role="alert" className="text-sm [overflow-wrap:anywhere] text-tone-danger-fg">{text}</p> : null;
+const Problem = ({ text }: { text: string | null | undefined }) => text ? <p role="alert" className="text-sm [overflow-wrap:anywhere] text-tone-danger-fg"><LineMark icon={TriangleAlert} />{text}</p> : null;
 
 /** The masked key field of one provider. A saved, accepted key shows "Key saved" with Replace and Remove; the field opens
  * when there is no key, the key was refused, or on Replace. `spot` keeps old links (voice-key) landing on the Custom key. */
@@ -168,8 +169,8 @@ export function ProviderPanel({ p, view, now, disabled, checking, onView, onRelo
       <div className="flex flex-col gap-1">
         <p className="min-w-0 text-sm text-foreground">{HINT[p.id]}</p>
         {/* The tab above names the state; this line adds what to know about it. */}
-        {w.line && <p role="status" className={`break-words text-sm ${LINE_TONE[w.tone]}`}>{p.status === "limit" || p.status === "refused" ? `${w.badge}. ` : ""}{w.line}</p>}
-        {month && <p className="break-words text-xs text-muted-foreground">This month {month}</p>}
+        {w.line && <p role="status" className={`break-words text-sm ${LINE_TONE[w.tone]}`}>{w.tone === "success" ? <LineMark icon={Check} /> : w.tone === "warning" || w.tone === "danger" ? <LineMark icon={TriangleAlert} /> : null}{p.status === "limit" || p.status === "refused" ? `${w.badge}. ` : ""}{w.line}</p>}
+        {month && <p className="break-words text-xs text-muted-foreground"><LineMark icon={Coins} small />This month {month}</p>}
       </div>
       <KeyField p={p} disabled={disabled} optional={!!custom?.open} spot={p.id === "server" ? "voice-key" : undefined} onChanged={onKey} />
       <div className="flex flex-col gap-1.5" data-spot={p.id === "server" ? "voice-server" : undefined}>

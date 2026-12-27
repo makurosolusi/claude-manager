@@ -1,4 +1,4 @@
-import { Archive, ArrowLeft, BadgeCheck, Ban, Bot, Check,Layers, ScrollText, UserPlus } from "lucide-react";
+import { Archive, ArrowLeft, BadgeCheck, Ban, Bot, Check, Layers, ScrollText, UserPlus } from "lucide-react";
 import type { PackDetailView, PackMemberDetail } from "../../server/market.types.ts";
 import { Err } from "@/components/market.browse.tsx";
 import { RiskBadge } from "@/components/market.card.tsx";

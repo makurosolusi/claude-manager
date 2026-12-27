@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, Coins, ListChecks,Play, Square, TriangleAlert, Volume2 } from "lucide-react";
+import { Check, Coins, ListChecks, Play, Square, TriangleAlert, Volume2 } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";

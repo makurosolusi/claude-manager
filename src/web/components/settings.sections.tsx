@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { EyeOff, Info, Languages, Palette, Send } from "lucide-react";
+import { EyeOff, Info, Languages, Palette, Send, TriangleAlert } from "lucide-react";
 import type { MarketsResponse } from "../../server/market.types.ts";
 import { AgentNotice } from "@/components/agent.notice.tsx";
 import { DevicesBody } from "@/components/devices.dialog.tsx";
@@ -73,7 +73,7 @@ function ConfigRows({ entries, config, write }: { entries: SettingEntry[] } & Pi
   const shown = useShown(entries, view);
   if (!view) {
     return error
-      ? <p role="alert" className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm text-tone-danger-fg">{SAY().failed}{error.message}<Button size="xs" variant="outline" onClick={reload}>{SAY().retry}</Button></p>
+      ? <p role="alert" className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm text-tone-danger-fg"><TriangleAlert aria-hidden className="size-3.5 shrink-0" />{SAY().failed}{error.message}<Button size="xs" variant="outline" onClick={reload}>{SAY().retry}</Button></p>
       : <p role="status" className="px-4 py-3 text-sm text-muted-foreground">{SAY().loading}</p>;
   }
   const rows = shown.flatMap((e) => { const row = view.settings.find((r) => r.key === e.configKey); return row ? [{ e, row }] : []; });

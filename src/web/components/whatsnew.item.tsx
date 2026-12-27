@@ -1,4 +1,4 @@
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Sparkles } from "lucide-react";
 import { words } from "../../lang/lang.ts";
 import { JUMP_LINK, unlink, type NoteCategory, type NoteItem } from "../../whatsnew/whatsnew.types.ts";
 import { JumpLink, Markdown } from "@/components/claude.md.preview.tsx";
@@ -28,7 +28,7 @@ export function CategoryChip({ category }: { category: NoteCategory }) {
 export function NewMark() {
   return (
     <span data-new className={cn("inline-flex shrink-0 items-center gap-1 text-[11px] font-medium", TONE_CLASSES.info.text)}>
-      <span aria-hidden className="size-1.5 rounded-full bg-tone-info" />{SAY().fresh}
+      <Sparkles aria-hidden className="size-3 shrink-0" />{SAY().fresh}
     </span>
   );
 }

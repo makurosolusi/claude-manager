@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Coins, Mic,Play, RotateCcw, Upload, Volume2 } from "lucide-react";
+import { Coins, Mic, Play, RotateCcw, Upload, Volume2 } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useMic } from "@/lib/mic.record.ts";

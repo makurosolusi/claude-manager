@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Check, X } from "lucide-react";
+import { LineMark } from "@/components/settings.mark.tsx";
 import type { TelegramStatus } from "../../telegram/telegram.verbs.types.ts";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { TelegramQr } from "@/components/telegram.qr.tsx";
@@ -55,7 +56,7 @@ export function PairStep({ status, disabled, onChange }: { status: TelegramStatu
   const pair = status.pair;
   const fresh = () => a.run(startPair, onChange);
   const t = SAY();
-  if (status.owner) return <p role="status" className="text-sm text-tone-success-fg">{t.pairedAs(who(status.owner))}</p>;
+  if (status.owner) return <p role="status" className="text-sm text-tone-success-fg"><LineMark icon={Check} />{t.pairedAs(who(status.owner))}</p>;
   return (
     <div className="flex flex-col gap-3">
       {a.error && <NoticeBar tone="danger" onClose={a.clear}>{a.error}</NoticeBar>}

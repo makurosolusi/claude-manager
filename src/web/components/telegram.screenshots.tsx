@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
-import { Image } from "lucide-react";
+import { Image, Inbox } from "lucide-react";
+import { LineMark } from "@/components/settings.mark.tsx";
 import { SCREENSHOT_MODES, type ScreenshotMode, type TelegramSettings } from "../../telegram/telegram.types.ts";
 import { SELECT } from "@/components/budget.panel.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
@@ -77,7 +78,7 @@ export function TelegramScreenshots({ settings, disabled, onChange }: Props) {
         </label>
         <label htmlFor={ids.dir} className="text-sm text-foreground">{t.extra}</label>
         {dirs.length === 0
-          ? <p className="text-xs text-muted-foreground">{t.none}</p>
+          ? <p className="text-xs text-muted-foreground"><LineMark icon={Inbox} small />{t.none}</p>
           : (
             <ul aria-label={t.list} className="flex flex-col gap-1">
               {dirs.map((d) => (

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { ExternalLink } from "lucide-react";
+import { Download, ExternalLink } from "lucide-react";
+import { LineMark } from "@/components/settings.mark.tsx";
 import type { ClaudeBinView } from "../../server/claude.bin.api.ts";
 import { SettingBlock } from "@/components/settings.generic.tsx";
 import { UpdateCard } from "@/components/update.card.tsx";
@@ -29,7 +30,7 @@ export function UpdateLine({ view }: { view: UpdateView | undefined }) {
   if (!view.newer) return <span className="text-sm text-muted-foreground">{t.current}</span>;
   return (
     <span className="flex flex-wrap items-center gap-x-2 text-sm">
-      <span className="font-medium text-tone-info-fg">{t.available(view.latest)}</span>
+      <span className="font-medium text-tone-info-fg"><LineMark icon={Download} />{t.available(view.latest)}</span>
       {view.url && <a href={view.url} target="_blank" rel="noreferrer" className={LINK}>{t.notes}<ExternalLink aria-hidden className="size-3.5" /></a>}
     </span>
   );
