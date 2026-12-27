@@ -72,10 +72,12 @@ describe("the 20 other faces", () => {
     for (const part of [HELD, DISC, 'd="M-9 8 L-11 -7']) expect(tiny).not.toContain(part);
   });
 
-  test.each(["sprout", "bunny", "whirly", "knight", "cozy"])("%s sits 8 units lower at every size; the tile and the corner do not", (id) => {
+  test.each([["sprout", 8], ["bunny", 8], ["whirly", 8], ["knight", 8], ["cozy", 8], ["blaze", 8], ["punk", 8], ["wizard", 10]] as const)("%s sits %i units lower at every size; the tile and the corner do not", (id, drop) => {
     for (const size of [20, 28, 64]) {
       const out = draw(id, size, "waiting");
-      expect(out.indexOf("<rect")).toBeLessThan(out.indexOf(DROPPED));
+      const dropped = `transform="translate(0 ${drop})"`;
+      expect(out).toContain(dropped);
+      expect(out.indexOf("<rect")).toBeLessThan(out.indexOf(dropped));
       expect(out).toContain(`</g><g><g transform="translate(${size < 40 ? "88 71" : "106 26"})">`);
     }
     expect(draw("king", 64)).not.toContain(DROPPED);
