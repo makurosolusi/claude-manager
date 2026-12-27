@@ -92,7 +92,7 @@ function Group({ rows, sort, onStop, stopLabel, busy, ...head }: GroupProps) {
 export function ManagerFace({ id, m, now }: { id: string; m: ManagerRow | undefined; now: number }) {
   const who = managerPersona(m?.agent ?? "manager");
   const project = m ? baseName(m.cwd) : undefined;
-  return <BotIdentity name={m?.agent ?? "manager"} manager size="md" label={m ? callNameOf(m, who.nickname) : undefined} presence={m ? presenceOf(managerStatus(m, now).key) : undefined}
+  return <BotIdentity name={m?.agent ?? "manager"} manager animal={m?.animal} size="md" label={m ? callNameOf(m, who.nickname) : undefined} presence={m ? presenceOf(managerStatus(m, now).key) : undefined}
     line={[m?.name ?? who.title, project].filter(Boolean).join(" · ")} href={`#/managers/${encodeURIComponent(id)}`} />;
 }
 

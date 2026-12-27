@@ -88,8 +88,8 @@ describe("FaceStack", () => {
   test("each face sits on an opaque tile of its own shape and covers a quarter of the one before", () => {
     const out = html(<FaceStack bots={bots} label="Team" max={3} size={28} />);
     expect(out.match(/rounded-\[26%\] bg-muted ring-2/g)).toHaveLength(3);
-    // Two later faces and the +N button.
-    expect(out.match(/margin-left:-7px/g)).toHaveLength(3);
+    // Two later faces; the +N chip stands beside them.
+    expect(out.match(/margin-left:-7px/g)).toHaveLength(2);
   });
   test("from keeps a custom agent named like a preset under its own name", () => {
     expect(html(<FaceStack bots={[{ name: "coder", from: "custom" }]} label="Team" />)).toContain('aria-label="Team: coder"');

@@ -3,7 +3,7 @@ import { words } from "../../lang/lang.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import { ActFace } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
-import { ManagerAvatar } from "@/components/manager.avatar.tsx";
+import { hasFace, ManagerAvatar } from "@/components/manager.avatar.tsx";
 import { Stamp } from "@/components/stamp.tsx";
 import { actOfMood, type Act } from "@/lib/act.ts";
 import { speakerName, type Speaker } from "@/lib/workspace.persona.ts";
@@ -14,7 +14,7 @@ export function SpeakerFace({ speaker, size, mood, act }: { speaker: Speaker; si
   return (
     <span className="inline-flex shrink-0" data-mood={mood}>
       <ActFace act={act ?? (mood && actOfMood(mood))} size={size}>
-        {speaker.manager && speaker.animal ? <ManagerAvatar animal={speaker.animal} call={speaker.call} size={size} />
+        {speaker.manager && hasFace(speaker.animal) ? <ManagerAvatar animal={speaker.animal} call={speaker.call} size={size} />
           : speaker.manager ? <AgentAvatar role={speaker.role} icon={speaker.icon} size={size} manager decorative />
           : <span aria-hidden style={{ width: size, height: size }} className="flex items-center justify-center rounded-full bg-primary/10 text-primary"><Sparkles className="size-1/2" /></span>}
       </ActFace>

@@ -17,7 +17,7 @@ import { callNameOf } from "@/lib/manager.callname.ts";
 import type { NeedButton } from "@/lib/overview.suggest.ts";
 import type { BoardAct, BoardStatus, CardFacts } from "@/lib/workspace.board.status.ts";
 import type { SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
-import { chatWords } from "@/lib/workspace.sidebar.words.ts";
+import { chatWords, markOf } from "@/lib/workspace.sidebar.words.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -85,6 +85,7 @@ export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen
   const look = facts.failed ? { tone: "danger" as const, Icon: TriangleAlert, motion: "nudge" as const } : paused ? { tone: "warning" as const, Icon: Pause } : STATUS_LOOK[status];
   const who = lead && (lead.call || lead.agent) ? { animal: lead.animal, name: callNameOf({ callName: lead.call, agent: lead.agent ?? "manager" }), role: lead.agent } : null;
   const state = lead ? chatWords(lead.state) : "";
+  const mark = lead ? markOf(lead.state) : null;
   const need = act?.need ? sayOf(act.need).title : "";
   const doing = status === "working" ? facts.now ?? t.working : status === "needs" ? failure?.why ?? ask?.title ?? (need || state || t.waitsFor) : need || lead?.title || t.toCheck;
   const finishedAt = act?.need ? new Date(act.need.at).toISOString() : lead?.at;
@@ -134,7 +135,7 @@ export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen
       </div>
       {rich && (
         <div className="flex min-w-0 flex-col gap-1.5">
-          {who && <span className="flex min-w-0 text-xs"><WhoMark who={who} /></span>}
+          {who && <span className="flex min-w-0 text-xs"><WhoMark who={who} mark={mark} /></span>}
           {doing !== headline && <p data-slot="doing" title={failure?.why} className="line-clamp-3 break-words leading-5">{doing}</p>}
           {ask && (
             <div className={cn(RAISED, "flex min-w-0 flex-col gap-1.5")}>
@@ -152,7 +153,7 @@ export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen
       )}
       {!rich && (who || about || chip) && (
         <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-          {who && <WhoMark who={who} />}
+          {who && <WhoMark who={who} mark={mark} />}
           {about && <span data-slot="about" className="min-w-0 truncate">{about}</span>}
           {chip && <span className="ml-auto flex max-w-[50%] flex-none">{chip}</span>}
         </div>

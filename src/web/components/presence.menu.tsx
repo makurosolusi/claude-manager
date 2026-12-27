@@ -52,7 +52,7 @@ export function WorkingList({ tree, onNavigate }: { tree: readonly MenuProject[]
             {p.managers.map((m) => (
               <li key={m.id}>
                 <a href={m.href} onClick={onNavigate} className={`${LINK} flex min-h-9 items-center gap-2 px-3 text-sm hover:bg-surface-hover max-sm:min-h-11`}>
-                  <ManagerAvatar animal={m.animal} call={m.call} name size={20} className="text-foreground" />
+                  <ManagerAvatar animal={m.animal} call={m.call} name size={20} state="working" className="text-foreground" />
                 </a>
                 {m.workers.length > 0 && (
                   <ul aria-label={SAY().workingFor(m.call)} className="flex flex-col gap-1 pr-3 pb-1 pl-10">

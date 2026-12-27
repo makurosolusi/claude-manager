@@ -1,7 +1,8 @@
 import { Fragment, type ReactElement } from "react";
 import { Hammer, MessageCircleWarning, Pause, TriangleAlert, type LucideIcon } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
-import { animalOf, ManagerAvatar } from "@/components/manager.avatar.tsx";
+import { hasFace, isPerson, ManagerAvatar } from "@/components/manager.avatar.tsx";
+import type { ManagerState } from "@/managers/manager.drawing.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { StateBadge, type StateMotion } from "@/components/state.badge.tsx";
 import { botIcon } from "@/lib/bot.persona.ts";
@@ -60,8 +61,11 @@ export const ReadyDot = () => <span role="img" aria-label={SAY().connected} titl
 
 type Who = { animal?: string; name: string; /** Draws the face where no animal is known. */ role?: string };
 
-/** Whose a row is: face and name. */
-export const WhoMark = ({ who }: { who: Who }) => <span data-slot="who" className="flex max-w-full flex-none">{who.role && !animalOf(who.animal) && <AgentAvatar role={who.role} icon={botIcon(who.role)} size={16} decorative className="mr-1.5" />}<ManagerAvatar animal={who.animal} call={who.name} size={16} name className="min-w-0 truncate text-foreground" /></span>;
+/** The row's mark as a person's face shows it; a paused one rests. */
+const FACE_STATE: Record<Mark, ManagerState> = { working: "working", waiting: "waiting", failed: "failed", paused: "asleep" };
+
+/** Whose a row is: face and name. A person's face also carries the row's `mark`. */
+export const WhoMark = ({ who, mark }: { who: Who; mark?: Mark | null }) => <span data-slot="who" className="flex max-w-full flex-none">{who.role && !hasFace(who.animal) && <AgentAvatar role={who.role} icon={botIcon(who.role)} size={16} decorative className="mr-1.5" />}<ManagerAvatar animal={who.animal} call={who.name} size={16} state={mark ? FACE_STATE[mark] : "still"} name className="min-w-0 truncate text-foreground" /></span>;
 /** What goes on, in words, with its mark; `bare` where the row already shows the mark. */
 export const StateWords = ({ mark, words, bare }: { mark: Mark | null; words: string; bare?: boolean }) => <span className={cn("flex min-w-0 items-center gap-1", mark && MARK_TEXT[mark])}>{mark && !bare && <StateMark mark={mark} />}<span className="truncate">{words}</span></span>;
 
@@ -82,8 +86,8 @@ export function DotLine({ slot, parts }: { slot: string; parts: readonly (ReactE
 export function RowMeta({ who, mark, words, facts = [], at, bare, tail }: { who?: Who; mark: Mark | null; words: string; facts?: readonly (string | undefined | null | false)[]; at: string | null; bare?: boolean; /** A short fact that is never cut. */ tail?: ReactElement | false }) {
   const rest = facts.filter((f): f is string => !!f).join(" · ");
   const parts = [
-    who && <WhoMark key="who" who={who} />,
-    words && <StateWords key="state" mark={mark} words={words} bare={bare} />,
+    who && <WhoMark key="who" who={who} mark={mark} />,
+    words && <StateWords key="state" mark={mark} words={words} bare={bare || isPerson(who?.animal)} />,
     rest && <span key="facts" className="min-w-0 shrink-[9999] truncate">{rest}</span>,
     tail,
     at && <span key="at" className="flex-none"><RelativeTime iso={at} /></span>,

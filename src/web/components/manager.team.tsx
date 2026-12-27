@@ -3,6 +3,7 @@ import type { WorkerView } from "../../host/workers.types.ts";
 import { ActFace } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { BotIdentity } from "@/components/bot.identity.tsx";
+import { Formerly } from "@/managers/manager.former.tsx";
 import type { WorkerGroup } from "@/components/manager.session.model.tsx";
 import { LiveWorkers } from "@/components/manager.session.worker.list.tsx";
 import { WorkersList } from "@/components/manager.session.workers.tsx";
@@ -74,7 +75,10 @@ export function TeamPanel({ manager: m, workers, workerViews, onWorkers, tools, 
   return (
     <div aria-label="Team" role="group" className="flex flex-col">
       <div className={cn("sticky top-0 flex min-w-0 flex-wrap items-center justify-between gap-3 bg-background px-4 py-4", Z.sticky)}>
-        <BotIdentity name={f.role} manager size="lg" label={callNameOf(m, f.nickname)} line={f.line} presence={presenceOf(status.key)} act={actOfStatus(status)} />
+        <div className="flex min-w-0 flex-col gap-1">
+          <BotIdentity name={f.role} manager animal={m.animal} size="lg" label={callNameOf(m, f.nickname)} line={f.line} presence={presenceOf(status.key)} act={actOfStatus(status)} />
+          <Formerly aliases={m.aliases} />
+        </div>
         <StatusPill status={status} mark={false} />
       </div>
       <Roster roster={f.team?.roster ?? []} busy={busyByRole(workerViews)} lead={callNameOf(m, f.nickname)} />

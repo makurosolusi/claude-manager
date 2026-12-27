@@ -3,6 +3,7 @@ import type { DivisionView } from "../../server/divisions.types.ts";
 import { ActFace, ActMark } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { BotIdentity } from "@/components/bot.identity.tsx";
+import { hasFace, ManagerAvatar } from "@/components/manager.avatar.tsx";
 import type { Act } from "@/lib/act.ts";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
 import { CELLS_SAY } from "@/components/managers.more.words.ts";
@@ -29,14 +30,18 @@ export function ManagerCell({ r, teams, size = "md" }: { r: UnifiedRow; teams: r
   const f = managerFace(r.agent, r.name, teams, r.division);
   return (
     <span className="flex min-w-0" title={r.path || undefined}>
-      <BotIdentity name={f.role} manager label={r.m ? callNameOf(r.m, f.nickname) : f.nickname} line={f.line} size={size} presence={presenceOf(r.status.key)} act={actOfStatus(r.status)} />
+      <BotIdentity name={f.role} manager animal={r.m?.animal} label={r.m ? callNameOf(r.m, f.nickname) : f.nickname} line={f.line} size={size} presence={presenceOf(r.status.key)} act={actOfStatus(r.status)} />
     </span>
   );
 }
 
-/** A manager's 44px face with its activity badge, for page headers. */
-export const HeaderFace = ({ role, act }: { role: string; act: Act }) => (
-  <ActFace act={act} size={44}><AgentAvatar role={role} icon={botIcon(role)} manager size={44} decorative /></ActFace>
+/** A manager's 44px face showing its activity, for page headers: its own face when `animal` is a known one, else the role's. */
+export const HeaderFace = ({ role, act, animal }: { role: string; act: Act; animal?: string | null }) => (
+  <ActFace act={act} size={44}>
+    {hasFace(animal)
+      ? <ManagerAvatar animal={animal} size={44} decorative />
+      : <AgentAvatar role={role} icon={botIcon(role)} manager size={44} decorative />}
+  </ActFace>
 );
 
 /** Division chip in the division's colour and icon ("Default" for the built-in manager); "—" for a custom main agent. */

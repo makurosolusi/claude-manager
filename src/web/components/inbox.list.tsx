@@ -3,7 +3,7 @@ import { BellOff, CircleHelp, Clock, Lock, Search, Send, type LucideIcon } from 
 import { FilterChips } from "@/components/filter.chips.tsx";
 import { SearchField } from "@/components/search.field.tsx";
 import { LIST_SAY } from "@/lib/inbox.words.ts";
-import { ManagerAvatar, animalOf } from "@/components/manager.avatar.tsx";
+import { ManagerAvatar, hasFace } from "@/components/manager.avatar.tsx";
 import { PeopleFace } from "@/components/people.list.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -44,11 +44,11 @@ export function rowLine(c: Conversation): string {
   return !c.ask && !c.last && c.kind === "thread" ? LIST_SAY().noMessages : text;
 }
 
-/** An animal's face, else the first letter of the name. Decoration: the name is written beside it. */
+/** A manager's face, else the first letter of the name. Decoration: the name is written beside it. */
 export function Face({ animal, name, size = 36 }: { animal?: string | null; name: string; size?: number }) {
   return (
     <span aria-hidden className="shrink-0">
-      {animalOf(animal) ? <ManagerAvatar animal={animal} call={name} size={size} /> : (
+      {hasFace(animal) ? <ManagerAvatar animal={animal} call={name} size={size} /> : (
         <span style={{ width: size, height: size, fontSize: size * 0.4 }} className="flex items-center justify-center rounded-full bg-muted font-semibold text-muted-foreground">{(name.trim().charAt(0) || "?").toUpperCase()}</span>
       )}
     </span>
