@@ -1,3 +1,4 @@
+import { baseName, shellCalls, withScripts } from "../policy/policy.shell.ts";
 import type { TraceEvent } from "../supervise/worker.trace.ts";
 import { isTestCommand, normalizeCommand } from "./verify.testout.ts";
 import type { Claim, ClaimCheck, Evidence } from "./verify.types.ts";
@@ -42,18 +43,33 @@ export function evidenceOf(events: TraceEvent[]): Evidence[] {
 
 /** Scratch and device paths a Bash write may touch without counting as an edit. */
 const SCRATCH_WRITE = /^(?:\/dev\/|\/tmp\/|\/private\/tmp\/|\/var\/folders\/|\$\{?TMPDIR\b|&)/;
-const unquote = (t: string) => t.replace(/^["']|["']$/g, "");
+/** A target that names no file: only variables or `$(…)`, the `{}` of find and xargs, or the number in `(( n > 5 ))`. */
+const UNKNOWN_WRITE = /^(?:(?:\$(?:\{[^}]*\}|\(\)|\w+|[@*#?!$-]))+|\{\}|\d+)$/;
 
-/** Files a Bash command writes: `>`/`>>` redirects, `tee [-a] <file>` and `sed -i … <file>`; scratch paths are left out. */
-export function bashWrites(cmd: string): string[] {
-  const out: string[] = [];
-  for (const seg of cmd.split(/&&|\|\||[;|\n]/)) {
-    for (const m of seg.matchAll(/(?:^|[^0-9&>=-])>>?\s*([^\s;&|<>]+)/g)) out.push(m[1]!);
-    const words = seg.trim().split(/\s+/).map(unquote);
-    if (words[0] === "tee") out.push(...words.slice(1).filter((w) => w && !w.startsWith("-")));
-    if (words[0] === "sed" && words.some((w) => /^-i/.test(w) || w === "--in-place") && words.length > 2) out.push(words.at(-1)!);
+/** The files `sed -i` edits: its operands without the script and without a separate backup suffix (`-i ''`, `-i .bak`). */
+function sedFiles(args: string[]): string[] {
+  if (!args.some((w) => /^(?:-[nErsuz]*i|--in-place)/.test(w))) return [];
+  let scriptGiven = false;
+  const files: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const w = args[i]!;
+    if (/^(?:-[nErsuz]*[ef]|--(?:expression|file)\b)/.test(w)) {
+      scriptGiven = true;
+      if (/^(?:-[nErsuz]*[ef]|--(?:expression|file))$/.test(w)) i++;
+    } else if (w && !w.startsWith("-") && !(args[i - 1] === "-i" && /^\.\w+$/.test(w))) files.push(w);
   }
-  return out.map(unquote).filter((p) => p && !SCRATCH_WRITE.test(p));
+  return scriptGiven ? files : files.slice(1);
+}
+
+/** Files a Bash command writes: redirects, `tee [-a] <file>` and `sed -i … <file>`; scratch paths and unknown targets are left out. */
+export function bashWrites(cmd: string): string[] {
+  const written = withScripts(shellCalls(cmd)).flatMap(({ argv: [head = "", ...args], outs }) => {
+    if (head === "[[") return []; // `>` compares there
+    const name = baseName(head);
+    if (name === "tee") return [...outs, ...args.filter((w) => !w.startsWith("-"))];
+    return name === "sed" ? [...outs, ...sedFiles(args)] : outs;
+  });
+  return [...new Set(written)].filter((p) => p && !SCRATCH_WRITE.test(p) && !UNKNOWN_WRITE.test(p));
 }
 
 /** The edits: Edit, Write, MultiEdit and NotebookEdit calls, and files Bash writes (`bashWrites`), with the path each names. */

@@ -29,11 +29,14 @@ const SAME_TASK_FILES = 2;
 const SAME_TASK_JACCARD_WITH_FILE = 0.3;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** False for the pieces of code (`","`, `)`, `\n`, `5`) that older reports saved as edited files. */
+const canBeFileName = (base: string): boolean => base.length >= 3 && /\p{L}/u.test(base) && !/["'`()[\]{},\\]/.test(base);
+
 /** How many of the edited files the new brief names: by whole path, or by whole basename (not inside another name); generic basenames never count. */
 export function filesNamed(files: string[] | undefined, prompt: string): number {
   return [...new Set(files ?? [])].filter((f) => {
     const base = f.split("/").at(-1) ?? "";
-    if (!base || GENERIC_BASENAME.test(base)) return false;
+    if (!canBeFileName(base) || GENERIC_BASENAME.test(base)) return false;
     const tail = f.split("/").slice(-2).join("/");
     return [tail, base].some((n) => new RegExp(`(?<![\\w.-])${escape(n)}(?![\\w-]|\\.\\w)`).test(prompt));
   }).length;

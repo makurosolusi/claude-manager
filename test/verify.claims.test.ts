@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readTrace } from "../src/supervise/worker.trace.ts";
 import { extractClaims, parseStatus } from "../src/verify/verify.claims.ts";
-import { checkClaims, filesOf } from "../src/verify/verify.match.ts";
+import { bashWrites, checkClaims, filesOf } from "../src/verify/verify.match.ts";
 import { bunOut, type Step, writeTranscript } from "./verify.fixture.ts";
 
 const kinds = (report: string) => extractClaims(report).map((c) => c.kind);
@@ -92,6 +92,60 @@ describe("claims vs the transcript", () => {
       { bash: "node -e 'x => y'", out: "" },
     ]);
     expect(filesOf(readTrace(path).events)).toEqual(["src/b.ts", "notes.md"]);
+  });
+
+  test.each<[string, string[]]>([
+    // `>` as text or code
+    ["bun -e 'const f = (a) => a > 5'", []],
+    ["python3 - <<'EOF'\nif a > 3:\n  print(a > 3, \"x\")\nEOF", []],
+    ['grep -n "=>" src/a.ts | head', []],
+    ["awk '$1 > 4000' x.txt", []],
+    ["[[ $a > b.ts ]] && (( n > 5 )) && echo $((n > 7)) # a > c.ts", []],
+    // redirects
+    ["echo x > src/b.ts && cat a | tee -a notes.md", ["src/b.ts", "notes.md"]],
+    ["cat > \"src/my file.ts\" <<'EOF'\nconst a = (b) => b > 5, \"it's\"; // > z.ts\nEOF", ["src/my file.ts"]],
+    ["cat <<'EOF' >> src/a.ts\nx > y\nEOF\necho z > src/after.ts", ["src/a.ts", "src/after.ts"]],
+    ["bun test > /tmp/x.log 2>&1", []],
+    ['echo x > "$TMPDIR/x.log"', []],
+    ["cmd 2> err.log", ["err.log"]],
+    ["cmd &> all.log", ["all.log"]],
+    ["cmd > all.log 2> all.log", ["all.log"]],
+    ["sh -c 'echo x > src/c.ts'", ["src/c.ts"]],
+    ["(cd web && echo x > d.ts)", ["d.ts"]],
+    ["bash <<'EOF'\necho x > src/e.ts\nEOF", ["src/e.ts"]],
+    // tee and sed -i
+    ["echo x | sudo tee a.conf b.conf > /dev/null", ["a.conf", "b.conf"]],
+    ["sed -i '' 's/a>b/c/' src/a.ts", ["src/a.ts"]],
+    ["sed -i.bak -e 's/a/b/' -e 's/c/d/' src/a.ts src/b.ts", ["src/a.ts", "src/b.ts"]],
+    ["sed -i .bak 's/a/b/' src/a.ts", ["src/a.ts"]],
+    ["sed -Ei 's/a/b/' src/a.ts", ["src/a.ts"]],
+    ["sed --in-place --expression='s/a/b/' src/a.ts", ["src/a.ts"]],
+    ["sed -n '1,5p' src/a.ts", []],
+    // no file named
+    ["grep -l x src | xargs sed -i '' 's/a/b/'", []],
+    ["find src -name '*.ts' -exec sed -i 's/a/b/' {} +", []],
+    ['for f in a b; do echo x > $f; echo y > "${f}"; done; tee "$@"; ls > >(cat)', []],
+    ['echo x > "$dir/a.ts"', ["$dir/a.ts"]],
+    ["", []],
+    ["echo 'never closed > a.ts", []],
+  ])("bashWrites %j is %j", (cmd, want) => expect(bashWrites(cmd)).toEqual(want));
+
+  test("bashWrites reads a 200 KB command in under 50 ms", () => {
+    const code = 'const f = (a) => a > 5 ? "x" : `$(y)`;\n'.repeat(5_000);
+    for (const [cmd, want] of [[`cat > src/big.ts <<'EOF'\n${code}EOF`, ["src/big.ts"]], [`echo '${code}`, []], [`echo "${"(".repeat(200_000)}`, []]] as const) {
+      const times = [1, 2, 3].map(() => {
+        const start = performance.now();
+        expect(bashWrites(cmd)).toEqual([...want]);
+        return performance.now() - start;
+      });
+      expect(Math.min(...times)).toBeLessThan(50);
+    }
+  });
+
+  test("code with > after a test run leaves it verified; a redirect after it makes it stale", () => {
+    const run = { bash: "bun test", out: bunOut(5) };
+    expect(verdicts("STATUS: DONE\ntests pass", [run, { bash: "bun -e 'console.log([1].map((a) => a > 5))'", out: "" }])).toEqual(["verified"]);
+    expect(check("STATUS: DONE\ntests pass", [run, { bash: "echo 'a > 5' > src/a.ts", out: "" }])[0]).toMatchObject({ verdict: "untraced", why: "no tests run after last edit" });
   });
 
   test("fixed needs an edit and a passing check after it", () => {

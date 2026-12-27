@@ -108,7 +108,7 @@ describe("hook verify-subagent / verify-post / verify-stop (CLI)", () => {
     expect(JSON.parse((await stop()).stdout).reason).toContain("r-dddd4444");
     expect(existsSync(kept)).toBe(false); // the gate's block left this check for the next end
     const next = await stop({ last_assistant_message: "Still waiting." });
-    expect(JSON.parse(next.stdout)).toMatchObject({ decision: "block", reason: expect.stringContaining("Open work that is your turn (1): T-7 tidy the list (not started).") });
+    expect(JSON.parse(next.stdout)).toMatchObject({ decision: "block", reason: expect.stringContaining('Open work that is your turn (1): T-7 "tidy the list" (not started).') });
     expect(next.code).toBe(0);
     expect((await stop({ last_assistant_message: "Still waiting." })).stdout).toBe("");
   });

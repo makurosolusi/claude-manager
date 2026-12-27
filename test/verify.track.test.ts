@@ -191,6 +191,19 @@ describe("escalation", () => {
     expect(escalation("m6", { prompt: "fix the parser bug in src/a.ts please", model: "sonnet" }, NOW)).toBeNull();
   });
 
+  test("pieces of code saved as files do not make another brief the same task; a real pair still does", () => {
+    const junk = [",", ")", "\\n", "5", ":", '","', "a)", "  "];
+    const fail = (key: string, files: string[]) => {
+      for (const rid of [`r-${key}-1`, `r-${key}-2`]) noteOutcome(rec({ rid, key, files, brief: "alpha beta" }), "wrong", "claims", new Date(NOW).toISOString());
+    };
+    fail("m7", junk);
+    const other = { prompt: 'write the notes (short), then print ",", a), 5: and "\\n"  ', model: "sonnet" };
+    expect(escalation("m7", other, NOW)).toBeNull();
+    fail("m8", [...junk, "/w/src/a.ts", "/w/src/my file.ts"]);
+    expect(escalation("m8", other, NOW)).toBeNull();
+    expect(escalation("m8", { prompt: "redo a.ts and src/my file.ts", model: "sonnet" }, NOW)).toContain("r-m8-2");
+  });
+
   test("a track line keeps at most 20 files", () => {
     noteOutcome(rec({ rid: "r-ffff0001", files: Array.from({ length: 30 }, (_, i) => `/w/f${i}.ts`) }), "ok", "claims");
     expect(readTrack().find((t) => t.rid === "r-ffff0001")?.files).toHaveLength(20);
