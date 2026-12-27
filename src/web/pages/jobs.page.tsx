@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { DataTable } from "@/components/data.table.tsx";
-import { savedText } from "@/components/job.ask.view.tsx";
 import { JobsEmpty } from "@/components/job.empty.tsx";
 import { doneOfRun, JobSheet, type JobDone } from "@/components/job.form.tsx";
 import { jobColumns, type JobAction } from "@/components/job.row.tsx";
@@ -17,8 +16,10 @@ import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { words } from "../../lang/lang.ts";
 import { hashHref, useHashRoute } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
+import type { AskStart } from "@/lib/job.ask.ts";
 import type { JobForm } from "@/lib/job.form.model.ts";
 import { jobOrder, jobsVerdict } from "@/lib/job.sentence.ts";
+import { savedText } from "@/lib/job.when.words.ts";
 import { fetchJobs, jobAction, JOBS_PATH, jobTitle, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
 import type { JobListResponse } from "../../server/jobs.types.ts";
@@ -54,7 +55,7 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
   const [version, setVersion] = useState(0);
   const { data, error, loading } = useApi<JobListResponse>(JOBS_PATH, {}, dataVersion + version);
   const [more, setMore] = useState<{ version: number; items: JobView[]; next?: number }>({ version: -1, items: [] });
-  const [sheet, setSheet] = useState<{ initial?: Partial<JobForm>; editing?: JobView } | null>(null);
+  const [sheet, setSheet] = useState<{ initial?: Partial<JobForm>; start?: AskStart; editing?: JobView } | null>(null);
   const [done, setDone] = useState<JobDone | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<JobView | null>(null);
@@ -127,9 +128,9 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader icon={NAV_ICON.jobs} title={t.title} description={rows?.length ? <VerdictLine {...jobsVerdict(rows, next !== undefined, now)} /> : t.what}
+      <PageHeader icon={NAV_ICON.jobs} title={t.title} description={empty ? undefined : rows?.length ? <VerdictLine {...jobsVerdict(rows, next !== undefined, now)} /> : t.what}
         actions={canWrite && !empty && <Button className="max-sm:min-h-11" onClick={() => setSheet({})}><Plus aria-hidden />{t.newJob}</Button>} />
-      {empty ? <JobsEmpty canWrite={canWrite} onStart={(initial) => setSheet({ initial })} /> : (
+      {empty ? <JobsEmpty canWrite={canWrite} onRead={(read) => setSheet({ start: { read } })} /> : (
         // One named column: a header row would only repeat the page title, so it is left to screen readers.
         <div className="flex flex-col gap-3 [&_thead]:sr-only">
           <DataTable label={t.title} rows={rows && jobOrder(rows)} columns={jobColumns(canWrite, onAct, highlight, busy)} rowKey={(j) => j.id} loading={loading && !data}
@@ -138,7 +139,7 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
           {data && next !== undefined && <div><Button size="sm" variant="outline" className="max-sm:min-h-11" busy={busy && "look"} disabled={busy} onClick={() => void loadMore()}>{busy ? t.loading : t.loadMore}</Button></div>}
         </div>
       )}
-      <JobSheet open={sheet !== null} initial={sheet?.initial} editing={sheet?.editing} usedProjects={rows?.map((j) => j.project) ?? []} onDone={onDone} onClose={() => setSheet(null)} />
+      <JobSheet open={sheet !== null} initial={sheet?.initial} start={sheet?.start} editing={sheet?.editing} usedProjects={rows?.map((j) => j.project) ?? []} onDone={onDone} onClose={() => setSheet(null)} />
       <JobToast done={done} onClose={closeToast} />
       {undo.toast}
       <ConfirmDialog open={deleting !== null} title={t.delTitle} destructive busy={busy} confirmLabel={t.del} body={t.delBody(deleting ? jobTitle(deleting) : "")}

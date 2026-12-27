@@ -14,7 +14,7 @@ import { COULDNT } from "@/lib/error.copy.ts";
 import { useLang } from "@/lib/lang.use.ts";
 import { words } from "../../lang/lang.ts";
 import { touchScreen } from "@/lib/first.field.ts";
-import { loadSentence } from "@/lib/job.ask.ts";
+import { cardOfHabit, cardOfJob, loadSentence, type AskStart } from "@/lib/job.ask.ts";
 import { blockedReason, clearDraft, closeRelay, editBody, EMPTY_FORM, formOf, isDirty, jobBody, LIMITS, loadDraft, saveDraft, serverField, validateForm, type CloseRelay, type FieldErrors, type FieldKey, type JobForm } from "@/lib/job.form.model.ts";
 import { browserTimeZone } from "@/lib/job.schedule.ts";
 import { jobAction, JOBS_PATH, runNowDone, writeJob, type JobView } from "@/lib/jobs.client.ts";
@@ -195,26 +195,33 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay, onBack }
   );
 }
 
-interface Props { open: boolean; initial?: Partial<JobForm>; editing?: JobView; usedProjects: readonly string[]; onDone: (d: JobDone) => void; onClose: () => void }
+interface Props { open: boolean; initial?: Partial<JobForm>; start?: AskStart; editing?: JobView; usedProjects: readonly string[]; onDone: (d: JobDone) => void; onClose: () => void }
 
 /**
- * The job sheet. A new job is one sentence (job.ask.view.tsx), with the form behind "Set the details"; editing, an agent's
- * job, a loop or a Telegram message open the form at once. An unsent sentence or form draft is kept for the tab; a changed
- * form asks before it is dropped.
+ * The job sheet. A new job and a saved ask job are one sentence (job.ask.view.tsx), a new one with the form behind "Set
+ * the details"; editing an older type, an agent's job, a loop or a Telegram message open the form at once. An unsent
+ * sentence or form draft is kept for the tab; a changed form asks before it is dropped.
  */
-export function JobSheet({ open, initial, editing, usedProjects, onDone, onClose }: Props) {
+export function JobSheet({ open, initial, start, editing, usedProjects, onDone, onClose }: Props) {
   const relay = useMemo(closeRelay, []);
   const t = SAY();
   // Where he switched between the sentence and the form, and the sentence he took along. Forgotten on close.
   const [swap, setSwap] = useState<{ form: boolean; text: string } | null>(null);
   if (!open && swap) setSwap(null);
-  const formOnly = !!editing || !!initial?.agent || initial?.type === "loop" || initial?.type === "telegram";
+  const changing = editing?.type === "ask" ? editing : undefined;
+  const formOnly = (!!editing && !changing) || !!initial?.agent || initial?.type === "loop" || initial?.type === "telegram";
   const ask = !formOnly && !swap?.form;
+  // Back from the form, the box holds what he took along and nothing else.
+  const given = swap ? undefined : start;
+  const readNow = !!given && "read" in given;
+  const filled = changing ? { card: cardOfJob(changing), id: changing.id }
+    : given && "habit" in given ? { card: cardOfHabit(given.habit) } : given && "card" in given ? given : undefined;
   return (
     <Sheet open={open} title={editing ? t.edit(editing.id) : t.newJob} onClose={() => relay.request(onClose)}
       description={editing ? t.editDesc : ask ? t.askDesc : t.newDesc}>
       {ask
-        ? <AskView initial={swap?.text ?? (initial?.brief || loadSentence())} usedProjects={usedProjects} onDone={onDone} onDetails={(text) => setSwap({ form: true, text })} />
+        ? <AskView key={changing?.id} initial={swap?.text ?? (given && "read" in given ? given.read : initial?.brief || loadSentence())} filled={filled} readNow={readNow}
+            usedProjects={usedProjects} onDone={onDone} onClose={onClose} onDetails={changing ? undefined : (text) => setSwap({ form: true, text })} />
         : <Form initial={swap ? { brief: swap.text } : initial} editing={editing} usedProjects={usedProjects} onDone={onDone} onClose={onClose} relay={relay}
             onBack={swap ? (text) => setSwap({ form: false, text }) : undefined} />}
     </Sheet>
