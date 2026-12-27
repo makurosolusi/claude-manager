@@ -89,6 +89,8 @@ export function managersSettings(config: Partial<Config>): { settings: ManagersS
   }
   const approvals = raw.managerApprovals;
   if (approvals !== undefined) typeof approvals === "boolean" ? (settings.managerApprovals = approvals) : bad("managerApprovals", "must be a boolean");
+  const blockAds = raw.browserBlockAds;
+  if (blockAds !== undefined) typeof blockAds === "boolean" ? (settings.browserBlockAds = blockAds) : bad("browserBlockAds", "must be a boolean");
   const lately = raw.memoryLatelyHidden;
   if (lately !== undefined) {
     if (Array.isArray(lately) && lately.every((k) => LATELY_KINDS.includes(k as LatelyKind))) settings.memoryLatelyHidden = lately as LatelyKind[];

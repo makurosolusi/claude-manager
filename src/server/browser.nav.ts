@@ -1,3 +1,4 @@
+import { openPage } from "../browser/browser.goto.ts";
 import { checkUrl } from "../browser/browser.session.ts";
 import type { Runner } from "../browser/browser.runner.ts";
 import type { TermWs } from "./managers.term.ts";
@@ -61,7 +62,9 @@ export function createNav(h: NavHooks) {
   /** The CLI call; never rejects: null on success, else the (redacted) first line of why it failed. */
   async function call(id: string, args: string[]): Promise<string | null> {
     try {
-      const r = await h.run()(["--session", id, ...args]);
+      const run = h.run();
+      const argv = ["--session", id, ...args];
+      const r = args[0] === "open" ? await openPage({ run }, argv) : await run(argv);
       return r.code === 0 ? null : redact(r.err.trim() || r.out.trim() || "no output");
     } catch {
       return `${args[0]} could not run agent-browser`; // the cause may hold paths; the dashboard log has it via the runner

@@ -2,12 +2,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import type { Caller } from "../control/control.caller.ts";
+import { adBlockOn, blockedOpenError } from "./browser.adblock.ts";
 import { askScriptArgs } from "./browser.ask.script.ts";
 import { auditBrowser, driverOf, hostPath } from "./browser.audit.ts";
 import { captureThumb } from "./browser.history.ts";
 import { closeSession, keepRelease } from "./browser.close.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
 import { ensureDownloadsDir } from "./browser.downloads.ts";
+import { openPage, STILL_LOADING_NOTE } from "./browser.goto.ts";
 import { buildLaunchArgs, downloadPathArgs, ensureLaunchConfig } from "./browser.launch.ts";
 import { DASHBOARD_REFUSED, showsDashboard } from "./browser.dashboard.ts";
 import { openedTitle } from "./browser.observe.ts";
@@ -37,6 +39,8 @@ export interface OpenOpts {
   task?: string;
   agent?: string;
   headed?: boolean;
+  /** `--with-ads`: this one session loads ads and trackers. */
+  withAds?: boolean;
   /** Set when the owner opens it from the dashboard: control is theirs from the start; `by` is who asked. */
   owner?: { by: string; login: boolean; videoSite?: BreakSite };
 }
@@ -118,11 +122,14 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
   const agent = o.agent ?? caller.managerAgent ?? DEFAULT_AGENT;
   const cap = sessionCap(deps.totalMem());
   const now = deps.now();
+  // Only for a browser without a window that an agent starts; the owner's own are never changed.
+  const blockAds = caller.agent && !o.owner && !o.headed && !o.withAds && adBlockOn();
   const make = (id: string): StoredSession => ({
     id, owner: { callerId: o.owner ? null : caller.id, agent, task: o.task ?? "" }, profile, clone: null, streamPort: null, daemonPid: null,
     // `acting` stays set until the launch and its `stream disable` are done: a dashboard viewer waits for it before it
     // touches the stream (browser.upstream.ts); a takeover waits for it like for any verb.
     createdAt: now, lastBeat: now, lastAction: "open", acting: now, url: href === BLANK_URL || isPrivate ? BLANK_URL : hostPath(href), control: "agent", attention: null, headed: !!o.headed,
+    ...(blockAds && { adsBlocked: true }),
     ...(o.owner?.videoSite && { videoSite: o.owner.videoSite }),
     ...(o.owner && { control: "owner" as const, controlBy: `dashboard:${o.owner.by}`, ownerSince: now, startedBy: "owner" as const, attached: null, login: o.owner.login }),
   });
@@ -146,12 +153,14 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
     throw e instanceof CliError ? e : new CliError(`cannot use profile ${profile}: ${(e as Error).message}`);
   }
   let title: string | undefined;
+  let loading = false;
   try {
     ensureLaunchConfig();
-    const launch = [...buildLaunchArgs({ session: sid, profileDir: held.dir, chrome: await deps.chrome(), headed: !!o.headed, startedBy: rec.startedBy, video: !!rec.videoSite }),...downloadPathArgs(ensureDownloadsDir(sid)), ...(o.headed ? [] : askScriptArgs())];
-    const opened = await deps.run([...launch, "open", href]);
-    if (opened.code !== 0) throw new CliError(`could not open ${rec.url}: ${failText(opened)}`);
+    const launch = [...buildLaunchArgs({ session: sid, profileDir: held.dir, chrome: await deps.chrome(), headed: !!o.headed, startedBy: rec.startedBy, video: !!rec.videoSite, blockAds }),...downloadPathArgs(ensureDownloadsDir(sid)), ...(o.headed ? [] : askScriptArgs())];
+    const opened = await openPage(deps, [...launch, "open", href]);
+    if (opened.code !== 0) throw new CliError(`could not open ${rec.url}: ${(blockAds && blockedOpenError(href)) || failText(opened)}`);
     if (!isPrivate) title = openedTitle(opened.out);
+    loading = opened.out.includes(STILL_LOADING_NOTE);
     // A redirect can lead an agent's page to the owner's dashboard: close it before a thumbnail of it is kept.
     if (caller.agent && (await showsDashboard(sid, href, deps))) throw new CliError(DASHBOARD_REFUSED, 1, "conflict", "forbidden");
     // The stream is on from launch on a random loopback port (wave 0, S3); only a viewer turns it on.
@@ -173,7 +182,9 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
   if (o.headed) noteOwnerUse({ id: sid, profile, clone: held.clone });
   const thumb = await captureThumb(sid, deps.now(), deps);
   auditBrowser({ verb: "open", decision: "allow", session: sid, profile, agent, target: rec.url, callerId: caller.id, by: driverOf(rec), thumb });
-  return { ...(done ?? rec), ...(title && { title }) };
+  // Told to the agent that asked, through the note `browser open` prints; not stored, so it does not stay on the session.
+  const warning = loading && caller.agent ? [held.warning, STILL_LOADING_NOTE].filter(Boolean).join("\nnote: ") : undefined;
+  return { ...(done ?? rec), ...(title && { title }), ...(warning && { warning }) };
 }
 
 /** Undoes a failed open: close the session, free the profile, and always drop the session file, even if the close or release throws. */

@@ -62,7 +62,8 @@ describe("buildLaunchArgs", () => {
 describe("launch isolation", () => {
   test("launchEnv drops every AGENT_BROWSER_* variable and keeps the rest, then sets our runtime dir and stream size", () => {
     const env = launchEnv({ AGENT_BROWSER_USER_AGENT: "x", AGENT_BROWSER_HEADED: "1", AGENT_BROWSER_CONFIG: "/evil", AGENT_BROWSER_ARGS: "--a", AGENT_BROWSER_STREAM_MAX_WIDTH: "320", PATH: "/bin", HOME: "/h", UNSET: undefined });
-    expect(env).toEqual({ PATH: "/bin", HOME: "/h", [SOCKET_DIR_ENV]: runtimeDir(), AGENT_BROWSER_STREAM_MAX_WIDTH: "1440", AGENT_BROWSER_STREAM_MAX_HEIGHT: "900" });
+    expect(env).toEqual({ PATH: "/bin", HOME: "/h", [SOCKET_DIR_ENV]: runtimeDir(), AGENT_BROWSER_STREAM_MAX_WIDTH: "1440", AGENT_BROWSER_STREAM_MAX_HEIGHT: "900", AGENT_BROWSER_DEFAULT_TIMEOUT: "25000" });
+    expect(launchEnv({ AGENT_BROWSER_DEFAULT_TIMEOUT: "9" }, 5000).AGENT_BROWSER_DEFAULT_TIMEOUT).toBe("5000");
     expect<string>(STREAM_SIZE_ENV.AGENT_BROWSER_STREAM_MAX_WIDTH).toBe(HEADLESS_WINDOW.split("=")[1]!.split(",")[0]!); // 1:1 with the window
     expect(socketFits(runtimeDir())).toBe(true);
     expect(launchEnv({ [SOCKET_DIR_ENV]: "/elsewhere", XDG_RUNTIME_DIR: "/x" })[SOCKET_DIR_ENV]).toBe(runtimeDir());

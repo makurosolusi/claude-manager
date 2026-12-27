@@ -104,3 +104,13 @@ test("a page the browser cannot reach is 502 and the failure is on the ledger", 
   expect(body.error).not.toContain("/Users/x");
   expect((await readSessionRows(s.id)).filter((r) => r.verb === "open" && r.result === "error")).toHaveLength(1);
 });
+
+test("a page that is parsed but still loading is a success, not 502", async () => {
+  const s = await heldByOwner();
+  const run = rig.deps.run;
+  rig.deps.run = async (argv, stdin) => {
+    const r = await run(argv, stdin);
+    return argv.includes("open") ? { code: 1, out: "", err: "✗ Timed out after 5000ms waiting for load state 'load'\n" } : r;
+  };
+  expect((await navigate(s.id, { url: `${site.url}/login` })).status).toBe(200);
+});

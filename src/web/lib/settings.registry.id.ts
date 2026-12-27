@@ -18,6 +18,7 @@ export const ENTRY_TEXT_ID: Readonly<Record<string, EntryText>> = {
   dashboardPrivacy: { label: "Selalu mulai dalam mode privasi", help: "Nyalakan mode privasi setiap kali dashboard dijalankan." },
   storePromptText: { label: "Simpan teks prompt", help: "Simpan teks prompt di database lokal; mati hanya menyimpan metadata." },
   browserHistoryDays: { label: "Lama riwayat browser disimpan", help: "Berapa hari log dan gambar kecil halaman dari sesi browser yang sudah ditutup disimpan (1 sampai 365)." },
+  browserBlockAds: { label: "Blokir iklan dan pelacak di browser agent", help: "Halaman terbuka lebih cepat dan lebih hemat memori. Browser Anda sendiri tidak diubah. Berlaku untuk browser yang dibuka setelah ini." },
   about: { label: "Tentang dan pembaruan", help: "Versi claude-manager dan Claude Code, dan apakah ada rilis lebih baru." },
   telegram: { label: "Telegram", help: "Terima notifikasi dan bicara dengan manager Anda dari Telegram." },
   sounds: { label: "Suara notifikasi", help: "Suara tersendiri untuk tiap kejadian: Claude meminta izin, ada pesan yang butuh ya atau tidak, pesan untuk manager, pesan chat pribadi, laporan tampil, satu giliran selesai, semua tugas selesai, browser dibuka.",

@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
+import { AD_BLOCK_NOTE } from "../browser/browser.adblock.ts";
 import { isReadOnly } from "../browser/browser.control.ts";
 import { withNext } from "../browser/browser.hints.ts";
 import { reap } from "../browser/browser.reap.ts";
@@ -23,8 +24,9 @@ const USAGE = `Usage: claude-manager browser <verb> [args]
 A real Chrome with named, logged-in profiles for your agents. Headless by default; the owner watches and can take over
 on the dashboard's Browser page. Anything not listed below goes to agent-browser (snapshot, click, fill, get url, ...).
 
-  browser open http://localhost:3000/ [--profile p] [--task t] [--agent a] [--headed]
-                                 Start a browser on an http(s) page; prints its session id
+  browser open http://localhost:3000/ [--profile p] [--task t] [--agent a] [--headed] [--with-ads]
+                                 Start a browser on an http(s) page; prints its session id. Without a window it blocks ads
+                                 and trackers; --with-ads loads them (setting browserBlockAds)
   browser fill @e3 --secret-env NAME
                                  Type a secret that is never on any command line: the value comes from env var NAME (or
                                  --secret-stdin); run it under "secret exec <name> --env NAME -- ..."
@@ -70,12 +72,13 @@ const parse = (args: string[], options: Record<string, { type: "string" | "boole
 };
 
 async function open(args: string[], io: BrowserIo): Promise<number> {
-  const { values, positionals } = parse(args, { profile: { type: "string" }, task: { type: "string" }, agent: { type: "string" }, headed: { type: "boolean" } }, 1, "open");
+  const { values, positionals } = parse(args, { profile: { type: "string" }, task: { type: "string" }, agent: { type: "string" }, headed: { type: "boolean" }, "with-ads": { type: "boolean" } }, 1, "open");
   if (!positionals[0]) throw usage("open: a URL is needed");
   guardVerb(["open", positionals[0]], io.caller); // the same scheme check, and its deny line, as a passed-on open
-  const rec = await openSession({ url: positionals[0], profile: values.profile as string | undefined, task: values.task as string | undefined, agent: values.agent as string | undefined, headed: values.headed as boolean | undefined }, io.caller, io.deps);
+  const rec = await openSession({ url: positionals[0], profile: values.profile as string | undefined, task: values.task as string | undefined, agent: values.agent as string | undefined, headed: values.headed as boolean | undefined, withAds: values["with-ads"] as boolean | undefined }, io.caller, io.deps);
   io.out(`opened ${rec.id} on ${rec.url} (profile ${rec.profile}${rec.clone ? ", a copy" : ""})`);
   if (rec.warning) io.out(`note: ${rec.warning}`);
+  if (rec.adsBlocked) io.out(`note: ${AD_BLOCK_NOTE}`);
   await checkPage(rec.id, io, rec.title);
   return 0;
 }

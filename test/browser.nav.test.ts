@@ -5,7 +5,8 @@ import { readSession } from "../src/browser/browser.registry.ts";
 import { realRunner } from "../src/browser/browser.runner.ts";
 import { slowBinary } from "./browser/slow.ab";
 import type { BrokerOptions } from "../src/server/browser.broker.ts";
-import { createNav } from "../src/server/browser.nav.ts";
+import { createNav, NAV_TIMEOUT_MS } from "../src/server/browser.nav.ts";
+import { PAGE_LOAD_MS, PAGE_PARSE_MS } from "../src/browser/browser.goto.ts";
 import type { TermWs } from "../src/server/managers.term.ts";
 import { toUpstream } from "../src/server/browser.input.ts";
 import { start as startPage, type PageServer } from "./browser/page.server";
@@ -61,6 +62,46 @@ test("the holder goes back, forward, reload and to a URL; each is answered with 
   expect(res).toEqual(Array(4).fill({ type: "bnavres", id: s.id, ok: true }));
   const open = rig.fake.calls().filter((x) => x.argv.includes("open")).at(-1)!;
   expect(open.argv.slice(-1)[0]).toBe(`${site.url}/`);
+});
+
+test("a goto to a page that is parsed but still loading is ok; a refused address is the same error, tried once", async () => {
+  const { id } = await openSession({ url: `${site.url}/account`, profile: "admin", task: "check the account page" }, caller("abcdef123456"), rig.deps);
+  const sent: Frame[] = [];
+  let failure = "✗ Timed out after 5000ms waiting for load state 'load'\n";
+  let opens = 0;
+  const run: BrowserDeps["run"] = async (argv, stdin) => {
+    const r = await rig.deps.run(argv, stdin);
+    if (!argv.includes("open")) return r;
+    opens++;
+    return { code: 1, out: "", err: failure };
+  };
+  const nav = createNav({ send: (_ws, f) => void sent.push(f as Frame), run: () => run, gate: () => null, setLoading: () => {} });
+  await nav({} as TermWs, { id, action: "goto", url: `${site.url}/login` });
+  failure = "✗ Navigation failed: net::ERR_CONNECTION_REFUSED\n";
+  await nav({} as TermWs, { id, action: "goto", url: `${site.url}/login` });
+  expect(sent).toEqual([
+    { type: "bnavres", id, ok: true },
+    { type: "bnavres", id, ok: false, error: "✗ Navigation failed: net::ERR_CONNECTION_REFUSED" },
+  ]);
+  expect(opens).toBe(2);
+});
+
+test("a goto's calls fit in the address bar's limit: one open, one wait, and their page limits together are under it", async () => {
+  const { id } = await openSession({ url: `${site.url}/account`, profile: "admin", task: "check the account page" }, caller("abcdef123456"), rig.deps);
+  const limits: number[] = [];
+  let opens = 0;
+  const run: BrowserDeps["run"] = async (argv, stdin, opts) => {
+    const r = await rig.deps.run(argv, stdin);
+    if (argv.includes("wait")) limits.push(Number(argv[argv.indexOf("--timeout") + 1]));
+    if (!argv.includes("open")) return r;
+    opens++;
+    limits.push(opts!.pageTimeoutMs!);
+    return { code: 1, out: "", err: "✗ Timed out after 5000ms waiting for the page to start navigating\n" };
+  };
+  const nav = createNav({ send: () => {}, run: () => run, gate: () => null, setLoading: () => {} });
+  await nav({} as TermWs, { id, action: "goto", url: `${site.url}/login` });
+  expect([opens, limits]).toEqual([1, [PAGE_LOAD_MS, PAGE_PARSE_MS]]);
+  expect(PAGE_LOAD_MS + PAGE_PARSE_MS).toBeLessThan(NAV_TIMEOUT_MS);
 });
 
 test("a socket without the page's control is refused: no command runs", async () => {

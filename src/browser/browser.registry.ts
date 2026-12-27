@@ -10,6 +10,8 @@ import type { SessionRec } from "./browser.types.ts";
 export type StoredSession = SessionRec & {
   /** When the owner took control; null while the agent holds it. */
   ownerSince?: number | null;
+  /** Started with ads and trackers blocked (browser.adblock.ts). */
+  adsBlocked?: boolean;
   /** Who set the control now: "cli", "dashboard", "manager:<id>" ... */
   controlBy?: string | null;
   /** How long the owner held it, set on hand-back until the next command prints the one note. */

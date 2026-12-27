@@ -148,6 +148,7 @@ describe("settings registry", () => {
     expect(ENTRIES.map((e) => e.id)).not.toContain("feedback-inbox"); // the inbox lives in Inbox › Feedback now
     expect(ENTRIES.find((e) => e.id === "feedback-reader")?.help).toContain("Inbox › Feedback");
     expect(searchSettings("send now").map((e) => e.id)).toEqual(["feedback-queue"]);
+    for (const q of ["ads", "trackers", "iklan", "pelacak"]) expect(searchSettings(q).map((e) => e.id)).toContain("browserBlockAds");
     // Keywords are plain words: nothing token-shaped (long runs of letters and digits) or an env line with a value.
     for (const e of ENTRIES.filter((x) => x.section === "feedback")) {
       const hay = [e.label, e.help, ...(e.keywords ?? [])].join(" ");

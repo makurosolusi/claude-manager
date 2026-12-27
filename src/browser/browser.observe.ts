@@ -40,7 +40,7 @@ export interface PageState {
 }
 
 /** One agent-browser call (a batch of `get url` and `get title`) for the page's address and title; nulls when it fails, so callers fall back. */
-export async function pageState(id: string, deps: BrowserDeps): Promise<PageState> {
+export async function pageState(id: string, deps: Pick<BrowserDeps, "run">): Promise<PageState> {
   const r = await deps.run(["--session", id, "--json", "batch"], JSON.stringify([["get", "url"], ["get", "title"]]));
   if (r.code !== 0) return { url: null, title: null };
   try {

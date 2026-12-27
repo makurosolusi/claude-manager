@@ -13,7 +13,8 @@ claude-manager browser click <ref>
 claude-manager browser close
 ```
 
-- Only `http` and `https` pages open. Any other verb goes to agent-browser, with our lock check and audit line in front. With several sessions add `--session <id>`. `open` also takes `--agent <name>` and `--headed` (a visible window instead of headless).
+- Only `http` and `https` pages open. Any other verb goes to agent-browser, with our lock check and audit line in front. With several sessions add `--session <id>`. `open` also takes `--agent <name>`, `--headed` (a visible window instead of headless) and `--with-ads`.
+- A browser an agent opens without a window loads no ads or trackers, so pages are faster and use less memory; `open --with-ads` loads them for that session, and the `browserBlockAds` setting (Settings, General) turns blocking off. Your own browsers, visible windows and log-in browsers are never changed. Only hosts that serve nothing but ads or tracking are on the list.
 - `browser close` closes your newest session; `browser close <id>` closes that one; `browser close --mine` closes all of yours. Sessions are closed only by exact id.
 - Agents work snapshot-first: each action (`click`, `fill`, `open`, `press`, `wait`) prints the page line and what changed, so the agent reads that instead of asking again. To wait for the page it uses `browser wait --text <text>` (or `--selector` with an optional `--state`, `--url`, `--idle`; `--timeout` is in seconds, 60 at most), not the same command in a loop: the 4th identical call with nothing changing is refused. `browser shot` is for evidence; the agent opens the saved image with Read. A `wait` that matched prints what matched and the page line.
 - `browser scroll down --slow` scrolls a page (or the given pixels) in six small steps over about 2 s and prints the scroll position after each step.

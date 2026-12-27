@@ -10,7 +10,7 @@ export interface RunResult {
 }
 
 /** Runs agent-browser with these args; `stdin` is for text that must stay off argv (see browser.secret.ts). Injected in tests. */
-export type Runner = (argv: string[], stdin?: string) => Promise<RunResult>;
+export type Runner = (argv: string[], stdin?: string, opts?: { pageTimeoutMs?: number }) => Promise<RunResult>;
 
 /**
  * Longest one agent-browser call may run before the runner kills it. Generous on purpose: the slowest legitimate
@@ -20,6 +20,9 @@ export type Runner = (argv: string[], stdin?: string) => Promise<RunResult>;
 export const RUNNER_TIMEOUT_MS = 120_000;
 /** Exit code of a call the runner killed (the same one timeout(1) uses). */
 export const RUNNER_TIMEOUT_CODE = 124;
+
+/** What agent-browser 0.45.1 prints when a call sends another page timeout than the one before; ours to know, not the caller's. */
+const TIMEOUT_NOTICE_RE = /^⚠ default-timeout: .*\n?/gm;
 
 /** The doctor's throwaway sessions have no record. */
 const THROWAWAY_RE = /^b-(?:probe|check)-/;
@@ -41,7 +44,7 @@ function goneSession([flag, id, verb]: string[]): string | null {
  */
 export function realRunner(ensure: () => Promise<string> = pinnedAgentBrowser, timeoutMs = RUNNER_TIMEOUT_MS): Runner {
   let bin: Promise<string> | undefined;
-  return async (argv, stdin) => {
+  return async (argv, stdin, opts) => {
     if (!bin) {
       const attempt = ensure();
       bin = attempt;
@@ -53,8 +56,8 @@ export function realRunner(ensure: () => Promise<string> = pinnedAgentBrowser, t
     // Judged right before the spawn: the first call may wait for the install.
     const gone = goneSession(argv);
     if (gone) return { code: 1, out: "", err: `browser session ${gone} was closed` };
-    const p = Bun.spawn([exe, ...argv], { env: launchEnv(), stdout: "pipe", stderr: "pipe", stdin: stdin === undefined ? "ignore" : new Blob([stdin]) });
-    const done = Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]).then(([out, err, code]): RunResult => ({ code, out, err }));
+    const p = Bun.spawn([exe, ...argv], { env: launchEnv(process.env, opts?.pageTimeoutMs), stdout: "pipe", stderr: "pipe", stdin: stdin === undefined ? "ignore" : new Blob([stdin]) });
+    const done = Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]).then(([out, err, code]): RunResult => ({ code, out, err: err.replace(TIMEOUT_NOTICE_RE, "") }));
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Not waiting for the pipes after the kill: a grandchild (the daemon) may hold them open.
     const expired = new Promise<RunResult>((res) => {

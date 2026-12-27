@@ -1,5 +1,6 @@
 import type { Caller } from "../control/control.caller.ts";
 import { CliError } from "../cli.error.ts";
+import { blockedOpenError, dropBlockedFailures } from "./browser.adblock.ts";
 import { beforeAction, claimPointed, type BeforeAction } from "./browser.act.ts";
 import { auditBrowser, errorCode, stepArg } from "./browser.audit.ts";
 import { captureThumb, isNavigation } from "./browser.history.ts";
@@ -7,6 +8,7 @@ import type { LedgerResult, LedgerStep } from "./browser.ledger.ts";
 import { claimHandBack, handBackNote, isReadOnly, pausedMessage, PAUSED_EXIT } from "./browser.control.ts";
 import { DASHBOARD_NOTE, DASHBOARD_REFUSED, isDashboardAddress, onDashboard } from "./browser.dashboard.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
+import { openPage } from "./browser.goto.ts";
 import { withNext, loopMessage } from "./browser.hints.ts";
 import { callCount, callKey, countCall, resetLoop } from "./browser.loop.ts";
 import { maskRemembered, rememberSecrets } from "./browser.mask.ts";
@@ -30,6 +32,7 @@ const LOOP_NOTE = "loop";
 const LAUNCH_FLAGS = ["--args", "--config", "--executable-path", "--extension", "--init-script"];
 /** What hands out Chrome's debugging port, which sets site permissions; `batch` would carry it past the verb check. */
 const PORT_RE = /\b(?:cdp-url|connect|inspect)\b/;
+const OPEN_VERBS = new Set(["open", "goto", "navigate"]);
 
 /** Why an agent may not run this command line, or null: only the owner lets a site use the camera, microphone and so on. */
 function reachesPermissions(argv: string[], verb: string): string | null {
@@ -116,7 +119,14 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
       r = { code: raw.code, out: mask(raw.out, hide), err: mask(raw.err, hide) };
       if (password) r.err = `${r.err.trim() ? `${r.err.trim()}\n` : ""}${passwordWarning(typing.selector)}`;
     } else {
-      r = await deps.run(["--session", id, ...argv]);
+      const call = ["--session", id, ...argv];
+      r = OPEN_VERBS.has(verb) ? await openPage(deps, call) : await deps.run(call);
+    }
+    if (rec.adsBlocked) {
+      if (argv.includes("--observe")) r = { ...r, out: dropBlockedFailures(r.out) }; // any other output may be page text
+      const target = OPEN_VERBS.has(verb) ? parsed.rest.slice(parsed.verbAt + 1).find((a) => !a.startsWith("-")) : undefined;
+      const why = r.code !== 0 && target ? blockedOpenError(target) : null;
+      if (why) r.err = why;
     }
     const kind = observationKind(r.out);
     const signals = observedSignals(r.out); // counted before renderObserved caps the text

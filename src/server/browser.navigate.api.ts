@@ -1,5 +1,6 @@
 import { auditBrowser, exitNote, hostPath } from "../browser/browser.audit.ts";
 import type { BrowserDeps } from "../browser/browser.deps.ts";
+import { openPage } from "../browser/browser.goto.ts";
 import { captureThumb, isNavigation } from "../browser/browser.history.ts";
 import { isSessionId, readSession, updateSession, type StoredSession } from "../browser/browser.registry.ts";
 import { checkUrl } from "../browser/browser.session.ts";
@@ -38,7 +39,7 @@ export async function navigateRoute(id: string, body: unknown, caller: Caller, d
   if (rec.control !== "owner") return fail(STATUS.conflict, `the agent has control of ${id}; take over first`);
   const audit = (note: string | undefined, result: "ok" | "error", thumb: string | null = null) =>
     auditBrowser({ verb: "open", decision: "allow", session: id, profile: rec.profile, agent: rec.owner.agent, target: href, callerId: caller.id, by: caller.id, note, result, thumb });
-  const r = await deps.run(["--session", id, "open", href]);
+  const r = await openPage(deps, ["--session", id, "open", href]);
   if (r.code !== 0) {
     audit(exitNote(r.code), "error");
     return fail(BAD_GATEWAY, `could not open the page in ${id}: ${redact(r.err || r.out || "no output")}`);
