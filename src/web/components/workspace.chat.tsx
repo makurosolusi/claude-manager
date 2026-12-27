@@ -238,8 +238,8 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const offTask = (ids: readonly string[], text: string) => only !== undefined && !asks(text) && !ids.some((id) => about.get(id)?.ids.has(only));
   const restartsAt = placeRows(restarts, [...older, ...chat.messages]);
   const restartRows = (id: string | null) => restartsAt.get(id)?.map((r) => <li key={r.key}><SystemRow text={r.text} /></li>);
-  /** The earlier steps; the transcript keeps no result of them, so each reads as done. */
-  const olderSteps = useMemo(() => new Map(older.flatMap((m) => m.steps ?? []).map((t) => [t.id, { call: { ...t, status: "done" as const } }] as const)), [older]);
+  /** The earlier steps; the transcript marks only the failed ones, so the rest read as done. */
+  const olderSteps = useMemo(() => new Map(older.flatMap((m) => m.steps ?? []).map((t) => [t.id, { call: { ...t, status: t.status ?? ("done" as const) } }] as const)), [older]);
   /** The earlier messages a reply starts in. */
   const olderReplies = useMemo(() => repliesOf(older), [older]);
   const olderStarts = useMemo(() => new Set(olderReplies.flatMap((r) => r.ids.slice(0, 1))), [olderReplies]);

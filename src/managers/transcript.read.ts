@@ -4,7 +4,8 @@ import type { AttachmentRef } from "../attachments/attachments.types.ts";
 import { withoutLabels } from "../attachments/picture.marks.ts";
 import { claudeDir } from "../app.paths.ts";
 import { loadConfigSync } from "../config/config.store.ts";
-import { COMPACT_TEXT, commandLine, LOCAL_OUTPUT_RE, SUMMARY_RE, summaryPreview } from "../host/chat.events.tasks.ts";
+import { TOOL_RESULT_PREVIEW_MAX } from "../host/chat.events.ts";
+import { COMPACT_TEXT, commandLine,LOCAL_OUTPUT_RE, SUMMARY_RE, summaryPreview } from "../host/chat.events.tasks.ts";
 import type { RowLink } from "../host/turn.links.ts";
 import { parsePick, PICK_MARK, PICK_TOOL } from "../needs/pick.types.ts";
 import { parseProof, PROOF_MARK, PROOF_TOOL } from "../proofs/proofs.types.ts";
@@ -25,6 +26,7 @@ export const MAX_TEXT_CHARS = 20_000;
 const NEWLINE = 0x0a;
 /** Raw key of a tool-result entry; inside JSON strings quotes are escaped, so it only matches the key (as ingest's isCandidate). */
 const TOOL_RESULT_KEY = '"toolUseResult":';
+const ERROR_MARK = '"is_error":true';
 // Session ids are UUIDs; anything else never reaches the filesystem.
 const SESSION_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -65,7 +67,7 @@ export interface UiMessage {
 export const isSaid = (m: UiMessage): m is UiMessage & { role: "user" | "assistant" } => m.role !== "notice";
 
 /** One non-Agent tool call as a reloaded chat lists it. */
-export interface TranscriptStep { id: string; name: string; input: Record<string, string>; /** The task the call names (`taskOf`). */ task?: number; /** Images its result returned (a screenshot); absent when none. */ images?: AttachmentRef[]; /** The result line of a `proof_share` call, which its card is drawn from. */ preview?: string }
+export interface TranscriptStep { id: string; name: string; input: Record<string, string | object[]>; /** The task the call names (`taskOf`). */ task?: number; /** Images its result returned (a screenshot); absent when none. */ images?: AttachmentRef[]; /** Set when the call failed, as on a live one. */ status?: "error"; /** The error of a failed call, or the result line a `proof_share` or pick card is drawn from. */ preview?: string }
 /** Input fields a step line may show, first match wins (never a file's content or a prompt). */
 const STEP_KEYS = ["command", "file_path", "notebook_path", "pattern", "description", "url", "query"] as const;
 const STEP_INPUT_MAX = 300;
@@ -172,7 +174,9 @@ export function toMessage(e: Json, offset: number, showUserText: boolean, sessio
   const steps = uses.filter((b) => b.name !== "Agent" && b.name !== "Task" && str(b.id)).map((b): TranscriptStep => {
     const i: Json = b.input && typeof b.input === "object" ? b.input : {};
     const k = STEP_KEYS.find((x) => typeof i[x] === "string" && i[x]);
-    return { id: b.id as string, name: b.name as string, input: k ? { [k]: String(i[k]).slice(0, STEP_INPUT_MAX) } : {}, ...taskOf(b) };
+    // A to-do list's line counts its items; their words stay in the transcript.
+    const todos = b.name === "TodoWrite" && Array.isArray(i.todos) ? { todos: i.todos.map(() => ({})) } : null;
+    return { id: b.id as string, name: b.name as string, input: todos ?? (k ? { [k]: String(i[k]).slice(0, STEP_INPUT_MAX) } : {}), ...taskOf(b) };
   });
   const kept = marks.filter((m) => m.at < MAX_TEXT_CHARS);
   const mid = str(e.message?.id);
@@ -195,25 +199,26 @@ function agentInput(input: unknown): TranscriptAgentCall["input"] {
   return out;
 }
 
-/** `[call id, result line]` for each result of the entry that is a shared proof or a choice with pictures. */
-function keptResultsOf(e: Json): [string, string][] {
+/** Each tool result of the entry: its call id, its text, and whether the call failed. */
+function resultsOf(e: Json): { id: string; text: string; failed: boolean }[] {
   const blocks: Json[] = Array.isArray(e.message?.content) ? e.message.content : [];
-  return blocks.flatMap((b): [string, string][] => {
+  return blocks.flatMap((b) => {
     if (b?.type !== "tool_result" || !str(b.tool_use_id)) return [];
     const text = Array.isArray(b.content) ? b.content.map((c: Json) => (c?.type === "text" ? String(c.text) : "")).join("") : String(b.content ?? "");
-    return parseProof(text) || parsePick(text) ? [[b.tool_use_id as string, text]] : [];
+    return [{ id: b.tool_use_id as string, text, failed: b.is_error === true }];
   });
 }
 
-/** `m` with what its steps' results returned: images (from `toolImages`) and a kept result line (from `kept`). */
-function withStepResults(m: UiMessage | null, toolImages: Map<string, AttachmentRef[]>, kept: Map<string, string>): UiMessage | null {
-  if (!m?.steps || !(toolImages.size || kept.size)) return m;
+/** `m` with what its steps' results returned: images, a failure with its capped error, and a kept result line. */
+function withStepResults(m: UiMessage | null, toolImages: Map<string, AttachmentRef[]>, errors: Map<string, string>, kept: Map<string, string>): UiMessage | null {
+  if (!m?.steps || !(toolImages.size || errors.size || kept.size)) return m;
   return {
     ...m,
-    steps: m.steps.map((s) => {
+    steps: m.steps.map((s): TranscriptStep => {
       const images = toolImages.get(s.id);
-      const preview = s.name === PROOF_TOOL || s.name === PICK_TOOL ? kept.get(s.id) : undefined;
-      return images || preview ? { ...s, ...(images ? { images } : {}), ...(preview ? { preview } : {}) } : s;
+      const error = errors.get(s.id);
+      const preview = error ?? (s.name === PROOF_TOOL || s.name === PICK_TOOL ? kept.get(s.id) : undefined);
+      return { ...s, ...(images ? { images } : {}), ...(error === undefined ? {} : { status: "error" }), ...(preview ? { preview } : {}) };
     }),
   };
 }
@@ -252,7 +257,8 @@ export function readPage(path: string, opts: PageOptions = {}): TranscriptPage {
     const sessionId = basename(path, ".jsonl");
     // Tool results come after their call in the file, so reading backwards meets them first; their images wait here for the step.
     const toolImages = new Map<string, AttachmentRef[]>();
-    const kept = new Map<string, string>(); // and their proof and pick lines, the only result texts a reload keeps
+    const errors = new Map<string, string>(); // the calls that failed, with their error
+    const kept = new Map<string, string>(); // and proof and pick lines, the only other result texts a reload keeps
     let skipped = 0;
     const userIds = new Set<string>(); // a message that waited and also has a user line shows once
     let cursor: number | null = end;
@@ -262,11 +268,16 @@ export function readPage(path: string, opts: PageOptions = {}): TranscriptPage {
       if (!line.length) return false;
       let msg: UiMessage | null = null;
       try {
-        // A tool result never becomes a message (userText) and is often huge: skip it before parsing, unless it holds an image, a proof or a pick.
-        if (!line.includes(TOOL_RESULT_KEY)) msg = withStepResults(toMessage(JSON.parse(line.toString("utf8")), offset, showUserText, sessionId), toolImages, kept);
+        // A tool result never becomes a message (userText) and is often huge: skip it before parsing, unless it holds an image, a failure, a proof or a pick.
+        if (!line.includes(TOOL_RESULT_KEY)) msg = withStepResults(toMessage(JSON.parse(line.toString("utf8")), offset, showUserText, sessionId), toolImages, errors, kept);
         else {
           if (line.includes(IMAGE_MARK)) for (const [id, refs] of toolImagesOf(JSON.parse(line.toString("utf8")), sessionId, offset)) toolImages.set(id, refs);
-          if (line.includes(PROOF_MARK) || line.includes(PICK_MARK)) for (const [id, text] of keptResultsOf(JSON.parse(line.toString("utf8")))) kept.set(id, text);
+          if (line.includes(ERROR_MARK) || line.includes(PROOF_MARK) || line.includes(PICK_MARK)) {
+            for (const r of resultsOf(JSON.parse(line.toString("utf8")))) {
+              if (r.failed) errors.set(r.id, r.text.slice(0, TOOL_RESULT_PREVIEW_MAX));
+              else if (parseProof(r.text) || parsePick(r.text)) kept.set(r.id, r.text);
+            }
+          }
         }
       } catch {
         msg = null; // a bad line is counted in `skipped`, not fatal
