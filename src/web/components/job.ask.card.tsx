@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Check, ChevronDown, CircleAlert, CircleCheck, FolderGit2, MonitorSmartphone, Pencil, Send, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, CircleAlert, CircleCheck, FolderGit2, MonitorSmartphone, Pencil, Play, RotateCw, Send, type LucideIcon } from "lucide-react";
 import { INPUT } from "@/components/job.field.tsx";
 import { CHIP, OPTION, WhenChip } from "@/components/job.ask.when.tsx";
 import { Picker, type PickerOption } from "@/components/job.picker.tsx";
@@ -22,7 +22,7 @@ const SAY = words(
     telegramNo: "Telegram is not linked yet", link: "Link", claudeNo: "Claude is not signed in", signIn: "Sign in",
     projectNo: (name: string) => (name ? `Project ${name} was not found` : "The project was not found"),
     forever: "Runs until you stop it.", once: "Runs once, then it is done.", draft: "Kept as a draft, and turns itself on once everything is ready.",
-    save: "Save", saving: "Saving…",
+    save: "Save", saving: "Saving…", tryIt: "Try it now", tryAgain: "Try again", discard: "Discard",
   },
   {
     rename: "Ganti judul", title: "Judul", where: "Tempat berjalan", project: "Proyek", pick: "Pilih proyek", noProject: "Belum ada proyek.", central: "Central",
@@ -31,7 +31,7 @@ const SAY = words(
     telegramNo: "Telegram belum terhubung", link: "Hubungkan", claudeNo: "Claude belum masuk", signIn: "Masuk",
     projectNo: (name) => (name ? `Proyek ${name} tidak ditemukan` : "Proyek tidak ditemukan"),
     forever: "Berjalan sampai Anda menghentikannya.", once: "Berjalan sekali, lalu selesai.", draft: "Disimpan sebagai draf, lalu menyala sendiri begitu semuanya siap.",
-    save: "Simpan", saving: "Menyimpan…",
+    save: "Simpan", saving: "Menyimpan…", tryIt: "Coba sekarang", tryAgain: "Coba lagi", discard: "Buang",
   },
 );
 
@@ -94,11 +94,13 @@ const Line = ({ icon: Icon, ok, children, action }: { icon: LucideIcon; ok: bool
 
 interface Props {
   card: AskCard; projects: PickerOption[]; stale: boolean; saving: boolean;
-  onChange: (c: AskCard) => void; onSignedIn: () => void; onSave: () => void;
+  /** A try is running: the chips and Save wait. `tried`: there is a try to run again; `onDiscard` only with a tried job. */
+  running: boolean; tried: boolean; result?: ReactNode;
+  onChange: (c: AskCard) => void; onSignedIn: () => void; onSave: () => void; onTry: () => void; onDiscard?: () => void;
 }
 
 /** What was understood and whether it can be done. A stale card is pale and can't be saved. */
-export function AskCardView({ card, projects, stale, saving, onChange, onSignedIn, onSave }: Props) {
+export function AskCardView({ card, projects, stale, saving, running, tried, result, onChange, onSignedIn, onSave, onTry, onDiscard }: Props) {
   const t = SAY();
   const out = scheduleFrom(card.when, card.tz);
   const Central = NAV_ICON.central;
@@ -106,9 +108,13 @@ export function AskCardView({ card, projects, stale, saving, onChange, onSignedI
   const deliver: { value: AskDeliver; label: string; icon: LucideIcon }[] = [{ value: "telegram", label: t.telegram, icon: Send }, { value: "app", label: t.app, icon: MonitorSmartphone }];
   const to = deliver.find((d) => d.value === card.deliver)!;
   const pickProject = (v: string) => onChange(withProject(card, v));
+  // Telegram alone does not stop a try: the answer shows on the card.
+  const cantRun = card.checks.some((c) => !c.ok && (c.need === "claude" || c.need === "project"));
+  const held = stale || saving || running || "error" in out;
 
   return (
     <section aria-label={card.title} className={`flex flex-col gap-3 rounded-lg bg-muted/40 p-4 ${stale ? "opacity-50" : ""}`}>
+      <fieldset disabled={running} className="contents">
       <Title title={card.title} onChange={(title) => onChange({ ...card, title })} />
       <div className="flex flex-wrap gap-2">
         <WhenChip when={card.when} tz={card.tz} onChange={(when) => onChange({ ...card, when })} />
@@ -130,6 +136,7 @@ export function AskCardView({ card, projects, stale, saving, onChange, onSignedI
           </div>
         </Popover>
       </div>
+      </fieldset>
       <ul className="flex flex-col gap-1.5">
         {shownChecks(card.checks).map((c) => {
           const projectName = c.name ?? card.unknown ?? "";
@@ -147,8 +154,13 @@ export function AskCardView({ card, projects, stale, saving, onChange, onSignedI
       </ul>
       <p className="text-sm text-muted-foreground">{isMissing(card.checks) ? t.draft : card.when.kind === "once" ? t.once : t.forever}</p>
       {card.note && <p className="text-sm break-words text-muted-foreground">{card.note}</p>}
+      {result}
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button type="button" busy={saving && "write"} disabled={saving || stale || "error" in out} onClick={onSave}>{saving ? t.saving : t.save}</Button>
+        {onDiscard && !running && <Button type="button" variant="ghost" className="max-sm:min-h-11" disabled={saving} onClick={onDiscard}>{t.discard}</Button>}
+        <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={held || cantRun} onClick={onTry}>
+          {tried ? <RotateCw aria-hidden /> : <Play aria-hidden />}{tried ? t.tryAgain : t.tryIt}
+        </Button>
+        <Button type="button" className="max-sm:min-h-11" busy={saving && "write"} disabled={held} onClick={onSave}>{saving ? t.saving : t.save}</Button>
       </div>
     </section>
   );
