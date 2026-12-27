@@ -75,6 +75,15 @@ describe("fuzzy containment (§18.3)", () => {
   });
 });
 
+describe("loose matches", () => {
+  test("never attach to a document card or a note, by name or by title; a Task: line still does", () => {
+    const cards = [{ kind: "plan" as const }, { kind: "research" as const }, { source: "brain" as const }]
+      .map((o) => task({ title: "build the parser", assigneeName: "wkr", ...o }));
+    expect(linkLaunch(launch({ description: "build the parser", name: "wkr" }), lookup(cards, []))).toMatchObject({ link: "auto" });
+    expect(linkLaunch(launch({ brief: `task: T-${cards[0]!.id}` }), lookup(cards))).toEqual({ taskId: cards[0]!.id, link: "explicit" });
+  });
+});
+
 describe("auto-create and same-turn dedupe", () => {
   test("the title is the description, else the brief's first line, ≤200", () => {
     expect(linkLaunch(launch({ description: "Write docs" }), lookup([]))).toEqual({ create: { title: "Write docs", status: "in_progress" }, link: "auto" });

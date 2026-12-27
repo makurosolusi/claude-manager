@@ -71,7 +71,8 @@ export function autoTitle(l: Pick<LaunchInfo, "description" | "brief">): string 
  * scope, an open task whose assignee is the worker's name, the newest open task updated within FUZZY_WINDOW_MS whose title is
  * contained in the launch text at FUZZY_MIN, else auto-create. The last two skip a task a live run holds, but not an in_progress
  * one nobody runs: a manager that marked its TaskCreate'd task in_progress before delegating (without a `Task: #n` line) would
- * otherwise get a second auto row while its own task stayed in_progress forever.
+ * otherwise get a second auto row while its own task stayed in_progress forever. Neither ever attaches to a document card
+ * (research, plan) or a brain note: a run there would leave it "blocked (worker failed)".
  */
 export function linkLaunch(l: LaunchInfo, look: LinkLookup): LinkResult {
   const text = launchText(l);
@@ -80,7 +81,8 @@ export function linkLaunch(l: LaunchInfo, look: LinkLookup): LinkResult {
     const t = "id" in ref ? look.byId(ref.id) : look.byExt(l.scope, ref.ext);
     if (t && t.status !== "cancelled") return { taskId: t.id, link: "explicit" };
   }
-  const mine = look.open.filter((t) => FUZZY_STATUSES.has(t.status) || (t.status === "in_progress" && !look.hasLiveRun(t.id)));
+  const mine = look.open.filter((t) => t.kind !== "research" && t.kind !== "plan" && t.source !== "brain"
+    && (FUZZY_STATUSES.has(t.status) || (t.status === "in_progress" && !look.hasLiveRun(t.id))));
   if (l.name) {
     const owned = mine.filter((t) => t.managerId === l.managerId && t.assigneeName === l.name).sort(newestFirst)[0];
     if (owned) return { taskId: owned.id, link: "owner" };

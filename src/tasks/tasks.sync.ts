@@ -7,12 +7,12 @@ import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import { ridOf, type ReportRecord } from "../verify/verify.types.ts";
 import { holdOf } from "./tasks.decide.ts";
 import type { GitCheck } from "./tasks.git.ts";
-import { linkLaunch } from "./tasks.link.ts";
+import { explicitRef, linkLaunch } from "./tasks.link.ts";
 import { completeGuard, step, VERIFIED_HOW, type GuardRun, type TaskEvent } from "./tasks.machine.ts";
 import { projectFiles, removedTreeInMain, treeOf } from "./tasks.proof.ts";
 import { closeAgain, rememberDone } from "./tasks.reopen.ts";
 import { addHistory, applyStep, endRun, getTask, listTasks, openRuns, refreshRun, runsOf, updateFields, upsertRun, upsertTask } from "./tasks.store.ts";
-import { OPEN_STATUSES, STUCK_WHY, type RunEvidence, type RunOutcome, type Task, type TaskRun } from "./tasks.types.ts";
+import { OPEN_STATUSES, STUCK_WHY, workerKeyOf, type RunEvidence, type RunOutcome, type Task, type TaskRun } from "./tasks.types.ts";
 
 // The run side of the task ticker (plan §1, §7, §18): folds each manager's workerList and verify records into task runs and
 // status moves, resolves lost runs and removed managers, and completes Review tasks whose guard passes. Every status change
@@ -24,7 +24,10 @@ export interface TasksHost {
   /** Adds `note` to what the chat reads at the start of its next turn; a worker note (`workerControl`) starts one in an idle chat. */
   recordExit(id: string, patch: { exit: ManagerRecord["exit"]; note: string }): unknown;
   workerList(id: string): WorkerView[];
-  workerControl(id: string): { workers: { brief(taskId: string): { prompt: string } | null | undefined }; note(text: string): Promise<void> };
+  workerControl(id: string): {
+    workers: { brief(taskId: string): { prompt: string } | null | undefined; said?(taskId: string): string | null };
+    note(text: string): Promise<void>;
+  };
   send(id: string, text: string, uuid: string): Promise<void>;
   /** Whether a turn of the chat is open now. */
   workNow?(id: string): { working: boolean };
@@ -121,7 +124,10 @@ export async function fire(s: SyncCtx, taskId: number, ev: TaskEvent, by: string
   if (!t) return false;
   const runs = await guardRuns(s, t, ev.kind === "complete" || ev.kind === "completed");
   seen?.(runs);
-  const r = step(t, ev, { runs });
+  // An aside run moves nothing when it ends, so it must not hold back another run's move; a close still waits for it.
+  const aside = ev.kind === "reported" || ev.kind === "failed" || ev.kind === "stopped" || ev.kind === "lost"
+    ? new Set(runsOf(s.db, t.id).filter((x) => x.aside).map((x) => x.runKey)) : null;
+  const r = step(t, ev, { runs: aside ? runs.filter((x) => !aside.has(x.runKey)) : runs });
   const at = s.now();
   // A hold that only repeats the last one (the manager says "completed" again) is not written again.
   if (r && r.status === t.status && r.why === t.why) {
@@ -144,8 +150,24 @@ export async function fire(s: SyncCtx, taskId: number, ev: TaskEvent, by: string
   return true;
 }
 
-const runRow = (db: Database, managerId: string, runKey: string) =>
-  db.query<{ taskId: number; endedAt: number | null }, [string, string]>("SELECT task_id AS taskId, ended_at AS endedAt FROM task_runs WHERE manager_id = ? AND run_key = ?").get(managerId, runKey);
+/** A helper's run rows (one per task it worked on), the latest first. */
+const helperRuns = (db: Database, managerId: string, key: string) =>
+  db.query<{ runKey: string; taskId: number; endedAt: number | null }, [string, string]>(`SELECT run_key AS runKey, task_id AS taskId, ended_at AS endedAt FROM task_runs
+    WHERE manager_id = ?1 AND (run_key = ?2 OR substr(run_key, 1, length(?2) + 3) = ?2 || '@T-') ORDER BY COALESCE(resumed_at, started_at) DESC, ended_at DESC`).all(managerId, key);
+
+/** The record, unless it was written before the run's last resume: then it says nothing about the follow-up. */
+const sinceResume = (rec: ReportRecord | null, run: TaskRun): ReportRecord | null =>
+  rec && (run.resumedAt == null || Date.parse(rec.at) > run.resumedAt) ? rec : null;
+
+/** Whether the helper ran again after this run, for another task: its verify record now speaks of that one. */
+const ranLater = (db: Database, run: TaskRun): boolean =>
+  !!db.query("SELECT 1 FROM task_runs WHERE manager_id = ? AND rid = ? AND run_key <> ? AND COALESCE(resumed_at, started_at) > ?")
+    .get(run.managerId, run.rid, run.runKey, run.resumedAt ?? run.startedAt);
+
+/** A run's move of its task; an `aside` run makes none. */
+async function moveBy(s: SyncCtx, run: TaskRun, ev: TaskEvent): Promise<void> {
+  if (!run.aside) await fire(s, run.taskId, ev, "host");
+}
 
 /** Open tasks of this manager or project: the link candidates. */
 function candidates(db: Database, m: Pick<ManagerRecord, "id" | "projectKey">): Task[] {
@@ -191,68 +213,86 @@ async function endFromRecord(s: SyncCtx, run: TaskRun, rec: ReportRecord | null,
   const ev = rec ? evidenceOf(rec) : null;
   if (rec?.status === "BLOCKED" || rec?.status === "FAILED") {
     await finish(s, run, "failed", endedAt, w, rec);
-    await fire(s, run.taskId, { kind: "failed", runKey: run.runKey, why: rec.label }, "host");
+    await moveBy(s, run, { kind: "failed", runKey: run.runKey, why: rec.label });
   } else if (completed || rec?.status === "DONE" || rec?.status === "PARTIAL") {
     await finish(s, run, outcomeOf(ev), endedAt, w, rec);
-    await fire(s, run.taskId, { kind: "reported", runKey: run.runKey, partial: rec?.status === "PARTIAL" }, "host");
-    await closeAgain(s, run.taskId);
+    await moveBy(s, run, { kind: "reported", runKey: run.runKey, partial: rec?.status === "PARTIAL" });
+    if (!run.aside) await closeAgain(s, run.taskId);
   } else {
     await finish(s, run, "stopped", endedAt, w, rec);
-    await fire(s, run.taskId, { kind: "lost", runKey: run.runKey }, "host");
+    await moveBy(s, run, { kind: "lost", runKey: run.runKey });
   }
 }
 
 /** One open run against what workerList says of its worker now. */
 async function track(s: SyncCtx, run: TaskRun, w: WorkerView): Promise<void> {
-  const rec = recordOf(s, run.managerId, run.rid);
+  const rec = sinceResume(recordOf(s, run.managerId, run.rid), run);
   refreshRun(s.db, run.managerId, run.runKey, w.status, rec ? evidenceOf(rec) : null);
   if (rec?.model) s.db.run("UPDATE task_runs SET model = COALESCE(model, ?) WHERE manager_id = ? AND run_key = ?", [rec.model, run.managerId, run.runKey]);
   const endedAt = (w.endedAt && Date.parse(w.endedAt)) || s.now();
   if (LIVE.has(w.status)) {
-    if (w.escalated) await fire(s, run.taskId, { kind: "stalled", runKey: run.runKey, why: w.alert ?? "watchdog escalated" }, "host");
+    if (w.escalated) await moveBy(s, run, { kind: "stalled", runKey: run.runKey, why: w.alert ?? "watchdog escalated" });
   } else if (w.status === "completed") {
     await endFromRecord(s, run, rec, true, endedAt, w);
   } else if (w.status === "failed") {
     await finish(s, run, "failed", endedAt, w, rec);
-    await fire(s, run.taskId, { kind: "failed", runKey: run.runKey, why: rec?.label ?? "worker failed" }, "host");
+    await moveBy(s, run, { kind: "failed", runKey: run.runKey, why: rec?.label ?? "worker failed" });
   } else if (w.by === "host") {
     await finish(s, run, "stalled", endedAt, w, rec);
-    await fire(s, run.taskId, { kind: "stalled", runKey: run.runKey, why: "stopped by the watchdog" }, "host");
+    await moveBy(s, run, { kind: "stalled", runKey: run.runKey, why: "stopped by the watchdog" });
   } else {
     await finish(s, run, "stopped", endedAt, w, rec);
-    await fire(s, run.taskId, { kind: "stopped", runKey: run.runKey, by: w.by ?? "manager" }, "host");
+    await moveBy(s, run, { kind: "stopped", runKey: run.runKey, by: w.by ?? "manager" });
   }
+}
+
+/**
+ * A resume (SendMessage) of an ended helper (§18.12, R9). The task is the one the message names, if it exists and is not
+ * cancelled; else the helper's former task while that is open and not in review; else the run is recorded on the former task
+ * `aside`. One run row per helper and task: the first keeps the helper's key, another task's gets `<key>@T-<id>`.
+ */
+async function resume(s: SyncCtx, m: Pick<ManagerRecord, "id">, scope: string, w: WorkerView, key: string, runs: ReturnType<typeof helperRuns>): Promise<void> {
+  const ref = explicitRef(s.host.workerControl(m.id).workers.said?.(w.taskId) ?? "");
+  const found = ref && ("id" in ref ? getTask(s.db, ref.id) : mirrored(s.db, scope, ref.ext));
+  const named = found && found.status !== "cancelled" ? found : null;
+  const former = runs[0]!.taskId;
+  const old = getTask(s.db, former);
+  const aside = !named && !(old && old.status !== "review" && OPEN_STATUSES.includes(old.status));
+  const taskId = named?.id ?? former;
+  const known = runs.find((r) => r.taskId === taskId);
+  const runKey = known?.runKey ?? `${key}@T-${taskId}`;
+  const now = s.now();
+  upsertRun(s.db, { managerId: m.id, runKey, taskId, agentId: w.agentId, name: w.name ?? null, role: w.type, model: null, wstatus: w.status,
+    link: "explicit", rid: w.agentId ? ridOf(w.agentId) : null, startedAt: now, resumedAt: now, aside });
+  if (!known) {
+    updateFields(s.db, taskId, { assigneeName: w.name ?? null, assigneeRole: w.type }, "host", now);
+    addHistory(s.db, taskId, { kind: "run", new: runKey, why: "explicit", ref: w.name ?? w.type }, "host", now);
+  }
+  if (!aside) await rememberDone(s, taskId, () => fire(s, taskId, { kind: "launch", runKey, role: w.type }, "host"));
 }
 
 /** Folds one manager's workers: new launches, resumes, status changes, and open runs its list no longer has (host restart, §18.5). */
 export async function syncRuns(s: SyncCtx, m: Pick<ManagerRecord, "id" | "cwd" | "projectKey">, scope: string): Promise<void> {
-  const open = new Map(openRuns(s.db, m.id).map((r) => [r.runKey, r]));
+  const open = new Map(openRuns(s.db, m.id).map((r) => [workerKeyOf(r.runKey), r]));
   for (const w of s.host.workerList(m.id)) {
     if (w.parentToolUseId) continue; // a nested worker is not a task (§2)
-    const runKey = w.toolUseId ?? w.taskId;
-    const run = open.get(runKey);
-    open.delete(runKey);
+    const key = w.toolUseId ?? w.taskId;
+    const run = open.get(key);
+    open.delete(key);
     if (!run) {
-      const known = runRow(s.db, m.id, runKey);
-      if (known?.endedAt != null && LIVE.has(w.status)) { // a resume (SendMessage) of an ended run, §18.12
-        upsertRun(s.db, { managerId: m.id, runKey, taskId: known.taskId, agentId: w.agentId, name: w.name ?? null, role: w.type, model: null, wstatus: w.status,
-          link: "explicit", rid: w.agentId ? ridOf(w.agentId) : null, startedAt: s.now(), resumedAt: s.now() });
-        await rememberDone(s, known.taskId, () => fire(s, known.taskId, { kind: "launch", runKey, role: w.type }, "host"));
-      } else if (!known && (LIVE.has(w.status) || Date.parse(w.startedAt) >= s.since)) {
-        await launch(s, m, scope, w, runKey);
+      const known = helperRuns(s.db, m.id, key);
+      if (known.length) {
+        if (known[0]!.endedAt !== null && LIVE.has(w.status)) await resume(s, m, scope, w, key, known);
+      } else if (LIVE.has(w.status) || Date.parse(w.startedAt) >= s.since) {
+        await launch(s, m, scope, w, key);
       }
-      const fresh = openRuns(s.db, m.id).find((r) => r.runKey === runKey);
+      const fresh = openRuns(s.db, m.id).find((r) => workerKeyOf(r.runKey) === key);
       if (fresh && !LIVE.has(w.status)) await track(s, fresh, w);
       continue;
     }
     await track(s, run, w);
   }
-  for (const run of open.values()) {
-    const rec = recordOf(s, m.id, run.rid);
-    // A report from before the resume says nothing about the follow-up.
-    const current = rec && (run.resumedAt == null || Date.parse(rec.at) > run.resumedAt) ? rec : null;
-    await endFromRecord(s, run, current, false, s.now(), null);
-  }
+  for (const run of open.values()) await endFromRecord(s, run, sinceResume(recordOf(s, m.id, run.rid), run), false, s.now(), null);
 }
 
 /** Open runs of managers the registry no longer has: stopped, and their tasks blocked with "manager removed" (§18.7). */
@@ -263,7 +303,7 @@ export async function syncRemoved(s: SyncCtx, known: ReadonlySet<string>): Promi
     for (const run of openRuns(s.db, id)) {
       endRun(s.db, id, run.runKey, { outcome: "stopped", endedAt: s.now(), tokens: null });
       // A move would void the hold and lose a put-off or kept request for good.
-      if (!holdOf(s.db, run.taskId)) await fire(s, run.taskId, { kind: "removed" }, "host");
+      if (!holdOf(s.db, run.taskId)) await moveBy(s, run, { kind: "removed" });
     }
   }
 }
@@ -282,7 +322,7 @@ export async function syncReview(s: SyncCtx): Promise<void> {
     if (now - (s.reviewChecked.get(t.id) ?? 0) < REVIEW_CHECK_MS) continue;
     s.reviewChecked.set(t.id, now);
     for (const run of runsOf(s.db, t.id)) {
-      const rec = run.endedAt === null ? null : recordOf(s, run.managerId, run.rid);
+      const rec = run.endedAt === null || ranLater(s.db, run) ? null : sinceResume(recordOf(s, run.managerId, run.rid), run);
       if (rec) s.db.run("UPDATE task_runs SET evidence = ?, commits = ? WHERE manager_id = ? AND run_key = ?",
         [JSON.stringify(evidenceOf(rec)), JSON.stringify(rec.commits), run.managerId, run.runKey]);
     }

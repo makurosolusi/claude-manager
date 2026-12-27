@@ -51,6 +51,18 @@ async function landed(logs: string[]): Promise<void> {
 beforeEach(() => clearGitDebtCache());
 
 describe("board verb", () => {
+  test("a helper resumed for another task shows under the task it works on now", async () => {
+    const s = setup({ workers: [WORKER] });
+    const a = s.task("Add login", "todo");
+    const b = s.task("Write docs", "in_progress");
+    const run = { managerId: MID, agentId: "ag1", name: "coder", role: "coder", model: null, wstatus: "running", link: "explicit" as const, rid: null };
+    upsertRun(s.db, { ...run, runKey: "tu1", taskId: a.id, startedAt: T0 });
+    s.db.run("UPDATE task_runs SET ended_at = ?, outcome = 'verified'", [T0]);
+    upsertRun(s.db, { ...run, runKey: `tu1@T-${b.id}`, taskId: b.id, startedAt: T0 + MIN });
+    const board = await s.board.handlers.board!({ managerId: MID }, undefined as never);
+    expect(board.now.find((r) => r.kind === "worker")?.task).toBe(`T-${b.id} Write docs`);
+  });
+
   test("gathers tasks as steps, the manager, worker (with its task) and shell rows, questions and unverified reports", async () => {
     const s = setup({ workers: [WORKER], approvals: [{ tool: "Bash" }] });
     const a = s.task("Add login", "in_progress");

@@ -223,6 +223,19 @@ describe("openTasksDb", () => {
     db.close();
   });
 
+  test("a tasks.db without task_runs.aside gets the column, its runs not aside", () => {
+    const path = dbPath();
+    const old = openTasksDb(path);
+    const id = insertTask(old);
+    old.run("INSERT INTO task_runs (manager_id, run_key, task_id, role, wstatus, link, started_at) VALUES ('m', 'r1', ?, 'coder', 'running', 'auto', 1)", [id]);
+    old.run("ALTER TABLE task_runs DROP COLUMN aside");
+    old.close();
+    openTasksDb(path).close();
+    const db = openTasksDb(path);
+    expect(db.query("SELECT run_key, aside FROM task_runs").all()).toEqual([{ run_key: "r1", aside: 0 }]);
+    db.close();
+  });
+
   test("history is append-only and foreign keys are enforced", () => {
     const db = openTasksDb(dbPath());
     const id = insertTask(db);

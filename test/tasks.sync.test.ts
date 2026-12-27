@@ -6,6 +6,7 @@ import { brainFile } from "../src/brain/brain.paths.ts";
 import { readBrain, readHistory } from "../src/brain/brain.store.ts";
 import { brainHandlers } from "../src/host/host.brain.verbs.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
+import type { WorkerView } from "../src/host/workers.types.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
 import { taskAnalytics } from "../src/tasks/tasks.analytics.ts";
 import { gitCheck } from "../src/tasks/tasks.git.ts";
@@ -163,6 +164,123 @@ describe("worker runs", () => {
     await s.tick();
     expect(only(s.db)).toMatchObject({ status: "blocked", why: "manager removed" });
     expect(runsOf(s.db, 1)[0]!.outcome).toBe("stopped");
+    s.dispose();
+  });
+});
+
+describe("a resumed helper (R9)", () => {
+  /** T-1 worked on by one helper that ran to `end`; T-2 is TaskCreate #20 of this chat. `resume(message)` wakes the helper. */
+  let helpers = 0;
+  async function ended(end: Partial<WorkerView> = { status: "completed" }) {
+    const s = setup();
+    const helper = `h${++helpers}`; // verify records outlive a case: each has a helper of its own
+    const said = new Map<string, string>();
+    const control = s.reg.workerControl;
+    s.reg.workerControl = (id) => {
+      const c = control(id);
+      return { ...c, workers: { ...c.workers, said: (taskId: string) => said.get(taskId) ?? null } };
+    };
+    const make = (title: string, extId?: string) => upsertTask(s.db, { project: "-tmp-proj", cwd: s.repo.dir, title, source: extId ? "manager" : "owner",
+      managerId: MID, ...(extId ? { scope: `${MID}:0`, extId } : {}) }, "owner:loopback", 1).task.id;
+    const first = make("alpha job");
+    const second = make("bravo job", "20");
+    const w = worker({ taskId: helper, description: "unrelated words" });
+    s.reg.briefs.set(helper, `Task: T-${first}`);
+    const show = async (o: Partial<WorkerView>) => {
+      s.reg.workers.set(MID, [{ ...w, ...o }]);
+      await s.tick();
+    };
+    await show({});
+    await show(end);
+    const resume = async (message?: string) => {
+      if (message === undefined) said.delete(helper);
+      else said.set(helper, message);
+      await show({});
+      await show({}); // a second tick opens no second run
+    };
+    const status = (id: number) => getTask(s.db, id)!.status;
+    const keys = (id: number) => runsOf(s.db, id).map((r) => r.runKey);
+    return { ...s, w, key: w.toolUseId!, first, second, show, resume, status, keys };
+  }
+  const done = (s: { db: Database }, id: number) => s.db.run("UPDATE tasks SET status = 'done', done_at = 5 WHERE id = ?", [id]);
+
+  for (const [name, message] of [["T-n", (id: number) => `Task: T-${id} do it`], ["#n", () => "Task: #20"]] as const) {
+    test(`resumed with Task: ${name} moves that task, with a run of its own; the done one stays`, async () => {
+      const s = await ended();
+      done(s, s.first);
+      const before = runsOf(s.db, s.first);
+      await s.resume(message(s.second));
+      expect([s.status(s.first), s.status(s.second)]).toEqual(["done", "in_progress"]);
+      expect(s.keys(s.second)).toEqual([`${s.key}@T-${s.second}`]);
+      await s.show({ status: "completed" });
+      expect([s.status(s.first), s.status(s.second)]).toEqual(["done", "review"]);
+      expect(runsOf(s.db, s.first)).toEqual(before);
+      expect(s.keys(s.second)).toHaveLength(1);
+      s.dispose();
+    });
+  }
+
+  test("no task named and the former one in review: it stays there while the run is live and after", async () => {
+    const s = await ended();
+    await s.resume("also check X");
+    expect(s.status(s.first)).toBe("review");
+    expect(runsOf(s.db, s.first)).toMatchObject([{ runKey: s.key, aside: true, endedAt: null }]);
+    await s.show({ status: "failed" });
+    expect(s.status(s.first)).toBe("review");
+    expect(runsOf(s.db, s.first)).toMatchObject([{ aside: true, outcome: "failed" }]);
+    s.dispose();
+  });
+
+  test("no message known (the host restarted) and the former one blocked: in progress again", async () => {
+    const s = await ended({ status: "stopped", by: "host" });
+    expect(s.status(s.first)).toBe("blocked");
+    await s.resume();
+    expect(s.status(s.first)).toBe("in_progress");
+    expect(runsOf(s.db, s.first)).toMatchObject([{ runKey: s.key, aside: false }]);
+    s.dispose();
+  });
+
+  test("no message known and the former one done: recorded aside, nothing reopens", async () => {
+    const s = await ended();
+    done(s, s.first);
+    await s.resume();
+    expect(s.status(s.first)).toBe("done");
+    expect(runsOf(s.db, s.first)).toMatchObject([{ aside: true }]);
+    s.dispose();
+  });
+
+  test("Task: names the done former task: opened and remembered, closed again when nothing changed", async () => {
+    const s = await ended();
+    done(s, s.first);
+    await s.resume(`Task: T-${s.first}`);
+    expect(s.status(s.first)).toBe("in_progress");
+    expect(s.db.query("SELECT task_id AS id FROM task_reopened").all()).toEqual([{ id: s.first }]);
+    writeRecord(record(s.w, { at: new Date(Date.now() + 1000).toISOString(), cwd: s.repo.dir }));
+    await s.show({ status: "completed" });
+    expect(s.status(s.first)).toBe("done");
+    s.dispose();
+  });
+
+  test("a task that does not exist or is cancelled counts as not named", async () => {
+    for (const cancelled of [false, true]) {
+      const s = await ended();
+      if (cancelled) s.db.run("UPDATE tasks SET status = 'cancelled' WHERE id = ?", [s.second]);
+      await s.resume(`Task: T-${cancelled ? s.second : 999}`);
+      expect(s.status(s.first)).toBe("review");
+      expect(runsOf(s.db, s.first)).toMatchObject([{ aside: true }]);
+      expect(runsOf(s.db, s.second)).toEqual([]);
+      s.dispose();
+    }
+  });
+
+  test("resumed twice for the same other task: one run row", async () => {
+    const s = await ended();
+    for (let i = 0; i < 2; i++) {
+      await s.resume(`Task: T-${s.second}`);
+      await s.show({ status: "completed" });
+    }
+    expect(s.keys(s.second)).toEqual([`${s.key}@T-${s.second}`]);
+    expect(s.keys(s.first)).toEqual([s.key]);
     s.dispose();
   });
 });

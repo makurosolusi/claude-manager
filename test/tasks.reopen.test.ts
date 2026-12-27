@@ -18,8 +18,11 @@ afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
 const DONE_AT = Date.now() - 60_000;
 let n = 0;
 
-/** An owner request closed by the finish rule a minute ago, whose one run is then resumed; `committed` dates its first commit. */
-async function reopened(by = "host", committed?: string) {
+/**
+ * An owner request closed by the finish rule a minute ago, whose one run is then resumed; `committed` dates its first commit.
+ * `named`: the message that resumes it names the request (`Task: T-n`).
+ */
+async function reopened(by = "host", committed?: string, named = true) {
   const repo = tempRepo(dirs);
   const reg = fakeReg([{ id: MID, cwd: repo.dir, projectKey: "-tmp-proj", brainKey: "-tmp-proj", transcriptPath: null }]);
   const dir = mkdtempSync(join(tmpdir(), "tasks-reopen-"));
@@ -42,9 +45,14 @@ async function reopened(by = "host", committed?: string) {
   const id = listTasks(db, {}).items[0]!.id;
   db.run("UPDATE tasks SET kind = 'request', source = 'owner', status = 'done', result = 'The page is tidy.', done_at = ?, unverified = 0 WHERE id = ?", [DONE_AT, id]);
   addHistory(db, id, { kind: "status", field: "status", old: "in_progress", new: "done", why: "every step checked and merged", ref: "auto:b1" }, by, DONE_AT);
+  const control = reg.workerControl;
+  reg.workerControl = (m) => {
+    const c = control(m);
+    return { ...c, workers: { ...c.workers, said: () => (named ? `Task: T-${id}` : null) } };
+  };
   reg.workers.set(MID, [w]);
   await t.tick();
-  expect(getTask(db, id)!.status).toBe("in_progress");
+  expect(getTask(db, id)!.status).toBe(named ? "in_progress" : "done");
   const end = async (o: Partial<ReportRecord> = {}, status: "completed" | "failed" = "completed") => {
     report(o);
     reg.workers.set(MID, [{ ...w, status }]);
@@ -59,7 +67,7 @@ async function reopened(by = "host", committed?: string) {
     await t.tick();
     return getTask(db, id)!;
   };
-  return { db, repo, id, end, lose, finish, dispose: t.dispose };
+  return { db, repo, reg, w, tick: t.tick, id, end, lose, finish, dispose: t.dispose };
 }
 const asBefore = { status: "done", result: "The page is tidy.", doneAt: DONE_AT, unverified: false };
 
@@ -71,6 +79,28 @@ describe("a late follow-up on a done request", () => {
     expect(finish.closed()).toMatchObject([{ batch: "b1", at: DONE_AT, tasks: [{ id: r.id }] }]);
     finish.handle({ batch: "b1", undo: true, by: "owner:loopback" });
     expect(getTask(r.db, r.id)!.status).toBe("in_progress");
+    r.dispose();
+  });
+
+  test("resumed without a named task: stays done as it was, the run recorded aside", async () => {
+    const r = await reopened("host", undefined, false);
+    expect(await r.end()).toMatchObject(asBefore);
+    expect(runsOf(r.db, r.id)).toMatchObject([{ aside: true }]);
+    r.dispose();
+  });
+
+  test("another helper's report goes to review while an aside run is still live", async () => {
+    const r = await reopened("host", undefined, false);
+    const other = worker({ taskId: `other${++n}` });
+    r.reg.briefs.set(other.taskId, `Task: T-${r.id}`);
+    r.reg.workers.set(MID, [r.w, other]);
+    await r.tick();
+    expect(getTask(r.db, r.id)!.status).toBe("in_progress");
+    writeRecord(record(other, { commits: [], files: [] }));
+    r.reg.workers.set(MID, [r.w, { ...other, status: "completed" }]);
+    await r.tick();
+    expect(getTask(r.db, r.id)!.status).toBe("review");
+    expect(runsOf(r.db, r.id).map((x) => [x.aside, x.endedAt === null])).toEqual([[true, true], [false, false]]);
     r.dispose();
   });
 

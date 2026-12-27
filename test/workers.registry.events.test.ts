@@ -158,6 +158,23 @@ describe("WorkerRegistry", () => {
     expect(r.find("a1")?.status).toBe("completed");
   });
 
+  test("said: the manager's newest SendMessage by agent id or name, capped; strangers and nested senders are ignored", () => {
+    const send = (to: string, message: unknown): UiEvent => ({ type: "message", msgId: "m", text: "", toolUses: [{ id: `s-${to}`, name: "SendMessage", input: { to, message } }] });
+    const { r } = reg();
+    r.onEvent(agentCall("toolu_a1", { ...BG, name: "wkr-1" }));
+    r.onEvent(result("toolu_a1", "Async agent launched successfully.\nagentId: agent1"));
+    expect(r.said("agent1")).toBeNull();
+    r.onEvent(send("agent1", "Task: T-1"));
+    r.onEvent(send("wkr-1", "Task: T-2"));
+    r.onEvent(send("nobody", "Task: T-3"));
+    r.onEvent(send("agent1", { type: "shutdown_request" }));
+    r.onEvent({ type: "worker", parentToolUseId: "toolu_a1", kind: "assistant", toolUses: [{ id: "n", name: "SendMessage", input: { to: "agent1", message: "Task: T-4" } }] });
+    expect(r.said("agent1")).toBe("Task: T-2");
+    r.onEvent(send("agent1", "x".repeat(1_000_000)));
+    expect(r.said("agent1")!.length).toBeLessThan(1_000_000);
+    expect(r.said("nobody")).toBeNull();
+  });
+
   test("a first runId on a late report doesn't reopen an ended worker", () => {
     const { r } = reg();
     r.onEvent(agentCall("toolu_a1", BG));

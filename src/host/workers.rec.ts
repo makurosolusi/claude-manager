@@ -36,6 +36,7 @@ export interface Rec {
   edits?: Record<string, number>; // files it edited lately, as it named them, with the time (ms)
   noted?: boolean; // the outage note already named it
   refused?: boolean; // its last line was an API failure of the connection (no balance, limit, refused token)
+  said?: string; // the newest SendMessage of the manager to it, capped like a brief: names the task a resume is for
 }
 
 /** Claude Code's words for a background worker an API failure ended ("Agent "x" failed: API Error: 402 ..."), at the end of a failed task. */

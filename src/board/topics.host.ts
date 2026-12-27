@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { shortName } from "../tasks/tasks.inbox.ts";
-import { OPEN_STATUSES } from "../tasks/tasks.types.ts";
+import { OPEN_STATUSES, workerKeyOf } from "../tasks/tasks.types.ts";
 import type { Topic } from "./board.types.ts";
 import { plain } from "./journey.build.ts";
 
@@ -38,5 +38,5 @@ export function buildTopics(db: Database, managerId: string): Topic[] {
     WHERE q.age <= ${TOPICS_MAX} OR q.status IN (${OPEN_STATUSES.map((s) => `'${s}'`).join()})
     ORDER BY q.id DESC LIMIT ${TOPICS_LIMIT}`)
     .all(managerId, managerId)
-    .map((r) => ({ id: r.id, name: r.label ?? autoName(r.title), hue: (r.n % 4) as Topic["hue"], steps: JSON.parse(r.steps) as number[], runs: JSON.parse(r.runs) as string[] }));
+    .map((r) => ({ id: r.id, name: r.label ?? autoName(r.title), hue: (r.n % 4) as Topic["hue"], steps: JSON.parse(r.steps) as number[], runs: (JSON.parse(r.runs) as string[]).map(workerKeyOf) }));
 }

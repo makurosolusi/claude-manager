@@ -22,11 +22,11 @@ const TASK_COLS = `t.id, t.parent_id AS parentId, t.project, t.cwd, t.manager_id
   t.est_min AS estMin, t.est_tokens AS estTokens, t.branch, t.unverified, t.created_at AS createdAt, t.updated_at AS updatedAt,
   t.started_at AS startedAt, t.done_at AS doneAt, t.origin, t.kind, t.doc, t.result`;
 const RUN_COLS = `manager_id AS managerId, run_key AS runKey, task_id AS taskId, agent_id AS agentId, name, role, model, wstatus, link, rid,
-  outcome, commits, evidence, started_at AS startedAt, ended_at AS endedAt, tokens, resumed_at AS resumedAt`;
+  outcome, commits, evidence, started_at AS startedAt, ended_at AS endedAt, tokens, resumed_at AS resumedAt, aside`;
 const HIST_COLS = "id, task_id AS taskId, at, by, kind, field, old, new, why, ref";
 
 const rowTask = (r: Row): Task => ({ ...r, unverified: r.unverified === 1, origin: r.origin ? JSON.parse(r.origin) : null }) as Task;
-const rowRun = (r: Row): TaskRun => ({ ...r, commits: JSON.parse(r.commits), evidence: r.evidence ? JSON.parse(r.evidence) : null }) as TaskRun;
+const rowRun = (r: Row): TaskRun => ({ ...r, commits: JSON.parse(r.commits), evidence: r.evidence ? JSON.parse(r.evidence) : null, aside: r.aside === 1 }) as TaskRun;
 
 /** Fields a new task needs; the rest default (status todo, priority 2). */
 export type NewTask = Pick<Task, "project" | "cwd" | "title" | "source"> & Partial<Pick<Task,
@@ -302,11 +302,12 @@ function sharedAgents(db: Database, ids: readonly string[]): Set<string> {
 
 /** Inserts a run, or refreshes its worker fields (a resume clears ended_at and outcome). */
 export function upsertRun(db: Database, r: Omit<TaskRun, "outcome" | "endedAt" | "tokens" | "evidence" | "commits"> & Partial<Pick<TaskRun, "evidence" | "commits">>): void {
-  db.run(`INSERT INTO task_runs (manager_id, run_key, task_id, agent_id, name, role, model, wstatus, link, rid, commits, evidence, started_at, resumed_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(manager_id, run_key) DO UPDATE SET agent_id = COALESCE(excluded.agent_id, agent_id),
+  db.run(`INSERT INTO task_runs (manager_id, run_key, task_id, agent_id, name, role, model, wstatus, link, rid, commits, evidence, started_at, resumed_at, aside)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(manager_id, run_key) DO UPDATE SET agent_id = COALESCE(excluded.agent_id, agent_id),
       name = COALESCE(excluded.name, name), model = COALESCE(excluded.model, model), wstatus = excluded.wstatus, rid = COALESCE(excluded.rid, rid),
-      ended_at = NULL, outcome = NULL, resumed_at = COALESCE(excluded.resumed_at, resumed_at)`,
-  [r.managerId, r.runKey, r.taskId, r.agentId, r.name, r.role, r.model, r.wstatus, r.link, r.rid, JSON.stringify(r.commits ?? []), r.evidence ? JSON.stringify(r.evidence) : null, r.startedAt, r.resumedAt ?? null]);
+      ended_at = NULL, outcome = NULL, resumed_at = COALESCE(excluded.resumed_at, resumed_at), aside = excluded.aside`,
+  [r.managerId, r.runKey, r.taskId, r.agentId, r.name, r.role, r.model, r.wstatus, r.link, r.rid, JSON.stringify(r.commits ?? []), r.evidence ? JSON.stringify(r.evidence) : null, r.startedAt, r.resumedAt ?? null,
+    r.aside ? 1 : 0]);
 }
 
 /** Updates an open run's status and evidence snapshot; an ended run's evidence stays frozen. */

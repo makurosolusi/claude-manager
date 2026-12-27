@@ -8,7 +8,7 @@ import type { ShellRow } from "../host/workers.shells.ts";
 import type { WorkerView } from "../host/workers.types.ts";
 import { watchOf } from "../supervise/watchdog.tick.ts";
 import { getTask, listTasks, openRuns } from "../tasks/tasks.store.ts";
-import { isOwnRequest, OPEN_STATUSES, type Task } from "../tasks/tasks.types.ts";
+import { isOwnRequest, OPEN_STATUSES, workerKeyOf, type Task } from "../tasks/tasks.types.ts";
 import { listRecords } from "../verify/verify.store.ts";
 import { modelFamily } from "../verify/verify.risk.ts";
 import type { ReportRecord } from "../verify/verify.types.ts";
@@ -184,7 +184,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
     const tasks = boardTasks(db, rows, (err) => d.log(`board: no step times for manager ${rec.id}: ${msg(err)}`));
     const runs = db ? openRuns(db, rec.id) : [];
     const titleOf = new Map(tasks.map((x) => [x.id, `T-${x.id} ${x.title}`]));
-    const taskOfRun = new Map(runs.map((r) => [r.runKey, titleOf.get(r.taskId) ?? `T-${r.taskId}`]));
+    const taskOfRun = new Map(runs.map((r) => [workerKeyOf(r.runKey), titleOf.get(r.taskId) ?? `T-${r.taskId}`]));
     const live = d.reg.workerList(rec.id).filter((w) => RUNNING.has(w.status));
     const workers: NowRow[] = live.map((w) => ({
       kind: "worker", who: w.name || w.type, task: taskOfRun.get(w.toolUseId ?? w.taskId) ?? taskOfRun.get(w.taskId) ?? "", last: w.lastTool ?? w.description,
@@ -194,7 +194,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
     const work = d.reg.workNow(rec.id);
     const shells: NowRow[] = [...work.shells.map((s) => ({ kind: "shell" as const, who: "shell", task: "", last: s.cmd, taskId: s.taskId, elapsedMin: Math.max(0, Math.floor((t - s.startedAt) / MIN_MS)), stalled: false })), ...extraShells];
     const records = listRecords(rec.id);
-    const linked = new Map<string, number>(db ? db.query<{ rid: string; task_id: number }, [string]>("SELECT rid, task_id FROM task_runs WHERE manager_id = ? AND rid IS NOT NULL").all(rec.id).map((r) => [r.rid, r.task_id]) : []);
+    const linked = new Map<string, number>(db ? db.query<{ rid: string; task_id: number }, [string]>("SELECT rid, task_id FROM task_runs WHERE manager_id = ? AND rid IS NOT NULL ORDER BY COALESCE(resumed_at, started_at)").all(rec.id).map((r) => [r.rid, r.task_id]) : []);
     const facts = recordFacts(records, linked, since);
     const taskTitle = new Map(tasks.map((x) => [x.id, text(x.title)]));
     const unverified = [
@@ -205,7 +205,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
       ...tasks.filter((x) => x.unverified).map((x) => ({ rid: `T-${x.id}`, text: `${x.title} was closed on an unverified report` })),
     ];
     return {
-      managerId: rec.id, now: t, working: work.working, managerLast: work.last, tasks, runs: runs.map((r) => ({ taskId: r.taskId, workerKey: r.runKey })),
+      managerId: rec.id, now: t, working: work.working, managerLast: work.last, tasks, runs: runs.map((r) => ({ taskId: r.taskId, workerKey: workerKeyOf(r.runKey) })),
       workers, shells, unverified, questions: d.reg.approvalsOf(rec.id).map((a) => `waits on you: ${a.tool}`), skipped: facts.skipped, git, doneRecords: facts.doneRecords,
       stalled: !!watchOf(rec.id, "manager")?.alert || live.some((w) => w.stalled === true), prevCard,
     };

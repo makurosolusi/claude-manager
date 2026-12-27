@@ -123,7 +123,12 @@ export interface TaskRun {
   tokens: number | null;
   /** When a resume last opened this run after it had ended; null or absent when never. */
   resumedAt?: number | null;
+  /** A resume that named no task and may not move this one: the run is recorded, its start and end move no status. */
+  aside?: boolean;
 }
+
+/** The helper's key behind a run's key: one resumed for another task has its run under `<first key>@T-<id>`. */
+export const workerKeyOf = (runKey: string): string => runKey.replace(/@T-\d+$/, "");
 
 /** One append-only history row. `by` = `host`, `manager:<id8>`, `brain` or `owner:<deviceId|loopback>`. A bounce is a status row with why = BOUNCE_WHY. */
 export interface TaskHistory {

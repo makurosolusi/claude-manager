@@ -166,6 +166,12 @@ function addResumedColumn(db: Database): void {
   if (!cols.some((c) => c.name === "resumed_at")) db.run("ALTER TABLE task_runs ADD COLUMN resumed_at INTEGER");
 }
 
+/** A resumed run that moves no status (tasks.sync.ts); a column, as `link` has a CHECK. Added on open like addResumedColumn. */
+function addAsideColumn(db: Database): void {
+  const cols = db.query<{ name: string }, []>("PRAGMA table_info(task_runs)").all();
+  if (!cols.some((c) => c.name === "aside")) db.run("ALTER TABLE task_runs ADD COLUMN aside INTEGER NOT NULL DEFAULT 0");
+}
+
 /**
  * What keeps a request from being forgotten: the reminder budget per manager, which task was already reminded, project key
  * aliases, a request's separate wishes and the answer column of the inbox (so call it after addRequestsAndDocs, which makes that
@@ -237,6 +243,7 @@ export function openTasksDb(path = join(tasksDir(), "tasks.db")): Database {
       addTaskLinks(db);
       addReopened(db);
       addResumedColumn(db);
+      addAsideColumn(db);
       addNothingForgotten(db);
     }).immediate();
   } catch (err) {

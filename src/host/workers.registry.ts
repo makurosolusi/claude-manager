@@ -80,6 +80,7 @@ export class WorkerRegistry {
       for (const t of ev.toolUses) {
         this.shells.noteCall(t);
         if (AGENT_TOOLS.has(t.name) && !this.recs.has(t.id)) this.add(t);
+        if (t.name === "SendMessage") this.noteSaid(t.input);
         const target = t.name === "TaskStop" ? this.lookup(stopTarget(t.input)) : null;
         if (target?.status === "stopping") this.stopCalls.set(t.id, target);
       }
@@ -161,6 +162,19 @@ export class WorkerRegistry {
   brief(taskId: string): WorkerBrief | null {
     const r = this.lookup(taskId);
     return r ? { type: r.type, description: r.description, prompt: capBytes(r.prompt, WORKER_PROMPT_MAX_BYTES) } : null;
+  }
+
+  /** What the manager last sent this worker (SendMessage), or null; a host restart without a handoff loses it. */
+  said(taskId: string): string | null {
+    return this.lookup(taskId)?.said ?? null;
+  }
+
+  /** Keeps a SendMessage of the manager whose `to` is a known worker: its agent id, or its name (the newest of that name). */
+  private noteSaid(input: unknown): void {
+    const { to, message } = (input ?? {}) as Record<string, unknown>;
+    if (typeof to !== "string" || !to || typeof message !== "string") return;
+    const r = this.lookup(to) ?? [...this.recs.values()].findLast((x) => !x.parent && x.name === to);
+    if (r) r.said = capBytes(message, WORKER_PROMPT_MAX_BYTES);
   }
 
   /**
