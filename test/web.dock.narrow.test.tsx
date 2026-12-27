@@ -26,13 +26,15 @@ describe("a narrow Overview stays readable", () => {
     }
     expect(tile({ id: "work", open: true })).toMatch(/lucide-chevron-right[\s\S]*lucide-list-checks[\s\S]*>Reminders</);
   });
-  test("a closed tile's grip shows muted without a hover, its menu only on hover", () => {
+  test("a closed tile's grip stands last and shows at every width from sm up; its menu only on hover, before it", () => {
     const noop = () => {};
     const out = tile({ reorder: { over: false, onMove: noop, onDragStart: noop, onDragEnd: noop, onDragOver: noop, onDrop: noop }, menu: createElement("i", { "data-menu": true }) });
-    expect(out).toMatch(/<span class="[^"]*max-sm:hidden[^"]*opacity-60[^"]*@max-\[170px\]\/tile:opacity-0[^"]*"><button[^>]*draggable/);
-    expect(out).toMatch(/<span class="inline-flex opacity-0 [^"]*"><i data-menu/);
-    // The width that hides the grip is the tile's own, not the column's.
-    expect(out).toMatch(/^<div data-widget="coming" class="[^"]*@container\/tile/);
+    expect(out).toMatch(/<span class="[^"]*max-sm:hidden[^"]*opacity-60[^"]*"><button[^>]*draggable/);
+    expect(out).toMatch(/<span class="inline-flex opacity-0 [^"]*"><i data-menu="true"><\/i><\/span><span class="[^"]*opacity-60/);
+    // No width of the tile hides it.
+    expect(out).not.toContain("/tile");
+    // Idle, the title keeps room for the grip only; on hover, focus or touch for both; a phone for "⋯".
+    for (const room of ["max-sm:pr-10", "sm:pr-6", "sm:group-hover/slot:pr-11", "sm:group-focus-within/slot:pr-11", "sm:pointer-coarse:pr-11"]) expect(out).toContain(room);
   });
   test("tiles of one row are as tall as each other", () => {
     expect(tile({})).toMatch(/<summary[^>]*class="[^"]*\bh-full\b/);

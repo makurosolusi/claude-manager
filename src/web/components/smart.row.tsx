@@ -17,7 +17,8 @@ interface SmartRowProps {
   /** The fixed slot; `label` says it in words. */
   still?: SmartTime & { label: string; tone: ToneKey };
   /** Tone, icon and motion go to the badge before the name. `quiet`: muted text (tinted text can read as a link). */
-  sentence: { text: string; tone: ToneKey; Icon: LucideIcon; motion?: StateMotion; quiet?: boolean };
+  /** `unseen`: for a screen reader only; the badge still shows. */
+  sentence: { text: string; tone: ToneKey; Icon: LucideIcon; motion?: StateMotion; quiet?: boolean; unseen?: boolean };
   /** Only for more than one step. */
   progress?: { done: number; total: number; text: string };
   asked?: SmartTime;
@@ -82,9 +83,11 @@ export function SmartRow({ name, sub, still, sentence, progress, asked, onOpen, 
           </Stamp>
         )}
       </span>
-      <span title={sentence.text} className={cn("col-start-2 col-end-4 flex min-w-0 text-xs @[54rem]:col-end-6 @[54rem]:row-start-2", sentence.tone === "neutral" || sentence.quiet ? "text-muted-foreground" : TONE_CLASSES[sentence.tone].text, clear, media && cn("@[54rem]:col-end-3", BEFORE_MEDIA))}>
-        <span className="line-clamp-2 min-w-0 break-words">{sentence.text}</span>
-      </span>
+      {sentence.unseen ? <span className="sr-only">{sentence.text}</span> : (
+        <span title={sentence.text} className={cn("col-start-2 col-end-4 flex min-w-0 text-xs @[54rem]:col-end-6 @[54rem]:row-start-2", sentence.tone === "neutral" || sentence.quiet ? "text-muted-foreground" : TONE_CLASSES[sentence.tone].text, clear, media && cn("@[54rem]:col-end-3", BEFORE_MEDIA))}>
+          <span className="line-clamp-2 min-w-0 break-words">{sentence.text}</span>
+        </span>
+      )}
       {progress && (
         <span className={cn("col-start-2 col-end-4 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums @[54rem]:col-start-3 @[54rem]:row-start-1", clear)}>
           <span aria-hidden className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-muted"><span className={cn("block h-full", TONE_CLASSES[sentence.tone].dot)} style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }} /></span>

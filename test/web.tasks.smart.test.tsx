@@ -40,6 +40,21 @@ describe("one main action per state", () => {
     expect(html).toContain("No movement for 3 days");
     expect(row({ step: step("T-1", "next") })).not.toContain("Made ");
   });
+  test("never moved since it was made: the age is said once, by the Made line", () => {
+    const made = NOW - 36 * 60_000;
+    const html = row({ step: step("T-1", "next", { createdAt: made, movedAt: made, from: { kind: "manager" } }) });
+    expect(html).toContain("Made by the manager");
+    expect(html).toContain(">Made 36 min ago<");
+    expect(html).not.toContain("No movement for");
+    expect(html.match(/36 min/g)).toHaveLength(1);
+    expect(html).not.toContain('title="Up next"');
+  });
+  test("moved since it was made: both ages stand", () => {
+    const now = new Date(2026, 11, 27, 12, 0).getTime();
+    const html = renderToStaticMarkup(createElement(TaskRow, { item: { step: step("T-1", "doing", { createdAt: now - DAY, movedAt: now - 10 * 60_000 }) }, now, his: false }));
+    expect(html).toContain(">10 min<");
+    expect(html).toMatch(/>Made yesterday [^<]+</);
+  });
 });
 
 describe("moving a task", () => {

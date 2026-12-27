@@ -66,23 +66,24 @@ const markup = () => renderToStaticMarkup(createElement(ChatDock, { docked: true
 /** The classes around the grip of `title`, and what stands between it and the next "⋯". */
 const gripIn = (html: string, title: string) => new RegExp(`(?:<span class="([^"]*)">)?<button type="button" draggable="true" aria-label="Move ${title} widget[^>]*>(.*?)aria-label="Actions for ${title}"`).exec(html)!;
 
+/** On a closed tile the grip stands last: the classes around it, after that card's "⋯". */
+const tileGripIn = (html: string, title: string) => new RegExp(`aria-label="Actions for ${title}"(?:(?!aria-label="(?:Actions|Move) ).)*<span class="([^"]*)"><button type="button" draggable="true" aria-label="Move ${title} widget`).exec(html)!;
+
 describe("the grip in a card's header", () => {
-  test("a closed tile has it directly before ⋯, muted without hover", () => {
-    const out = markup();
-    const [, classes, between] = gripIn(out, "Notes");
-    expect(between!.match(/<button/g)).toHaveLength(1);
+  test("a closed tile has it directly after ⋯, muted without hover", () => {
+    const classes = tileGripIn(markup(), "Notes")[1];
     expect(classes!.split(" ")).toContain("opacity-60");
     expect(classes!.split(" ")).not.toContain("opacity-0");
   });
   test("on a phone a closed tile has only ⋯, so its title keeps the room; an open one keeps the grip", () => {
     store.set(DOCK_OPEN_KEY, "people");
     const out = markup();
-    expect(gripIn(out, "Notes")[1]!.split(" ")).toContain("max-sm:hidden");
+    expect(tileGripIn(out, "Notes")[1]!.split(" ")).toContain("max-sm:hidden");
     expect(gripIn(out, "People")[1]).not.toContain("max-sm:hidden");
     const title = /<span class="([^"]*)"><svg[^>]*lucide-notebook-pen/.exec(out)![1]!.split(" ");
     expect(title.filter((c) => c.startsWith("max-sm:"))).toEqual(["max-sm:pr-10"]);
     // The wider room for two buttons must not reach a phone under a finger or a focus.
-    expect(title.filter((c) => c.endsWith(":pr-14")).every((c) => c.startsWith("sm:"))).toBe(true);
+    expect(title.filter((c) => c.endsWith(":pr-11")).every((c) => c.startsWith("sm:"))).toBe(true);
   });
   test("an open tile and a block show it without hover, except in a narrow column", () => {
     store.set(DOCK_OPEN_KEY, "people");
@@ -99,7 +100,7 @@ describe("the grip in a card's header", () => {
   test("the listed Needs you tile has it too", () => {
     const r: CardReorder = { over: false, first: false, last: false, onMove: () => {}, onDragStart: () => {}, onDragEnd: () => {}, onDragOver: () => {}, onDrop: () => {} };
     const out = renderToStaticMarkup(createElement(NeedsListedTile, { title: "Needs you", count: 2, wide: false, reorder: r, menu: createElement("i", { id: "menu" }) }));
-    expect(out).toMatch(/aria-label="Move Needs you widget[^>]*>(?:(?!<button).)*<i id="menu">/);
+    expect(out).toMatch(/<i id="menu"><\/i><\/span><span[^>]*><button[^>]*aria-label="Move Needs you widget/);
   });
   test("⋯ offers no step past an end", () => {
     const items = (first: boolean, last: boolean) => {

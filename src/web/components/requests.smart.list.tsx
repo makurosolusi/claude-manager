@@ -12,7 +12,7 @@ import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { SmartHeading } from "@/components/smart.sections.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
-import { hasOlder, knownRows, shownRows } from "@/lib/requests.filter.ts";
+import { hasOlder, isClosed, knownRows, shownRows } from "@/lib/requests.filter.ts";
 import { newestRows, saidOf, sectionOf, smartOrder, type Section } from "@/lib/requests.smart.ts";
 import { dayOf, loadOlder, patchRequests, queryOf, requestsState, type RequestsState } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
@@ -157,7 +157,7 @@ export function SmartList({ project, s, ctx, paged, card }: { project: string; s
           })}
         </ul>
         {foldable && !s.heldOpen && foldAt < 0 && heldHeading}
-        {paged && <Pager {...pager} onPage={go} more={smartHasMore(s)} label={t.list} />}
+        {paged && <Pager {...pager} onPage={go} more={smartHasMore(s)} finished={unfolded.filter((e) => e.row && isClosed(e.row.state)).length} label={t.list} />}
       </div>
       {paged && s.busy && <p role="status" className="text-xs text-muted-foreground">{t.loading}</p>}
       {paged && s.moreFail && <p role="alert" className="text-xs text-tone-danger-fg">{t.failed}</p>}

@@ -48,7 +48,11 @@ export function workSummary(board: Pick<Board, "steps">) {
   return { next, check, stuck, doing, done, yours, waiting: next.length + check.length + stuck.length };
 }
 
-export const workCount = (board: Board | null) => cardCount(board ? workSummary(board).waiting : 0, TASK_WORDS().one, TASK_WORDS().many);
+/** Beside the title: every unfinished task the card lists. */
+export const workCount = (board: Board | null) => {
+  const w = board && workSummary(board);
+  return cardCount(w ? w.waiting + w.doing.length : 0, TASK_WORDS().one, TASK_WORDS().many);
+};
 
 /** The one line of the card while closed ("21 waiting for the team · 2 in progress"). */
 export function workMeta(board: Board | null): string {
@@ -186,7 +190,7 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP, sear
                 ];
               })}
             </ul>
-            <Pager {...pager} label={t.list} />
+            <Pager {...pager} finished={ordered.filter((i) => i.step.state === "done").length} label={t.list} />
           </div>
         </>
       )}

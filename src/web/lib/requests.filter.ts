@@ -14,7 +14,7 @@ export const OLDER_MATCHES = 10;
 
 type Rows = Pick<RequestsState, "days" | "openEarlier" | "firstFrom">;
 
-const isClosed = (state: RequestState): boolean => state === "done" || state === "cancelled";
+export const isClosed = (state: RequestState): boolean => state === "done" || state === "cancelled";
 const isClosedFilter = (f: SmartFilter): f is "done" | "cancelled" => f === "done" || f === "cancelled";
 
 export function matches(row: Pick<RequestRow, "state"> & Partial<Pick<RequestRow, "status">>, filter: RequestFilter): boolean {

@@ -82,8 +82,8 @@ describe("My requests and Tasks, two cards", () => {
       expect(widget(out, id)).toContain(`>${title}</span>`);
       expect(widget(out, id)).toContain(`aria-label="Actions for ${title}"`);
     }
-    expect(widget(out, "work")).toContain(", 1 task");
-    expect(widget(out, "requests")).not.toContain(", 1 task");
+    expect(widget(out, "work")).toContain(", 1 unfinished task");
+    expect(widget(out, "requests")).not.toContain(", 1 unfinished task");
     expect(out).not.toContain("My work");
     expect(out).not.toContain('role="tablist"');
   });

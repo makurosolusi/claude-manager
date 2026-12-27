@@ -5,8 +5,8 @@ import { fmtInt } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
-  { range: (from: number, to: number, total: number) => `${fmtInt(from)}–${fmtInt(to)} of ${fmtInt(total)}`, pages: (label: string) => `Pages of ${label}` },
-  { range: (from, to, total) => `${fmtInt(from)}–${fmtInt(to)} dari ${fmtInt(total)}`, pages: (label) => `Halaman ${label}` },
+  { range: (from: number, to: number, total: number) => `${fmtInt(from)}–${fmtInt(to)} of ${fmtInt(total)}`, pages: (label: string) => `Pages of ${label}`, finished: (n: number) => `${fmtInt(n)} done` },
+  { range: (from, to, total) => `${fmtInt(from)}–${fmtInt(to)} dari ${fmtInt(total)}`, pages: (label) => `Halaman ${label}`, finished: (n) => `${fmtInt(n)} selesai` },
 );
 
 /** One page of `items`. The page is a place in the list: rows that come or go leave it where it is, and one that emptied falls back for good.
@@ -54,15 +54,16 @@ export interface PagerProps {
   /** Inside a menu: the buttons are entries its arrow keys reach. */ menu?: boolean;
   /** The list goes on beyond `total` (not read yet): "of 40+", and Next on the last page asks for one past it. */ more?: boolean;
   className?: string;
+  /** How many of `total` are finished, said after the range: the title beside the list counts the unfinished ones only. */ finished?: number;
 }
 
 /** "1–4 of 13" with the page numbers under a short list; nothing when one page holds it all. */
-export function Pager({ page, size, total, onPage, label, menu, more, className }: PagerProps) {
+export function Pager({ page, size, total, onPage, label, menu, more, className, finished }: PagerProps) {
   if (total <= size && !more) return null;
   const t = SAY();
   return (
     <div role="group" aria-label={t.pages(label)} className={cn("flex flex-wrap items-center justify-between gap-x-2 text-xs text-muted-foreground", className)}>
-      <span role="status" className="tabular-nums">{t.range(page * size + 1, Math.min(total, (page + 1) * size), total)}{more && "+"}</span>
+      <span role="status" className="tabular-nums">{t.range(page * size + 1, Math.min(total, (page + 1) * size), total)}{more && "+"}{!!finished && ` · ${t.finished(finished)}`}</span>
       <Pagination page={page + 1} last={Math.max(1, Math.ceil(total / size))} onPage={(to) => onPage(to - 1)} menu={menu} more={more} />
     </div>
   );

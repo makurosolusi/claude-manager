@@ -53,13 +53,14 @@ function originOf(step: Step, name: string, topic: Topic | undefined) {
 }
 
 /** The one sentence. `his`: the task is in the "Needs you" list, so the result is the owner's to look at. */
-function sentenceOf(item: TaskItem, his: boolean, now: number): { text: string; tone: ToneKey; Icon: LucideIcon; motion?: StateMotion } {
+function sentenceOf(item: TaskItem, his: boolean, now: number): { text: string; tone: ToneKey; Icon: LucideIcon; motion?: StateMotion; unseen?: boolean } {
   const t = TASK_WORDS();
   const { step } = item;
   const section = taskSection(item);
   const [tone, Icon, motion] = LOOK[section];
   const said = (text: string, as: ToneKey = tone, icon: LucideIcon = Icon) => ({ text, tone: as, Icon: icon, motion });
-  if (section === "next") return said(t.upNext(who(step.owner)));
+  // With nobody named it only repeats the heading above it.
+  if (section === "next") return { ...said(t.upNext(who(step.owner))), unseen: !who(step.owner) };
   if (section === "doing") return said(t.working(who(step.owner)));
   if (section === "done") return item.cancelled ? said(endedLine({ cancelled: true, at: item.endedAt }, now), "neutral", Ban) : said(endedLine({ at: item.endedAt }, now));
   if (section === "stuck") {
@@ -95,7 +96,9 @@ export function TaskRow({ item, now, his, topic, run, onAsk, onMove, onReopen, w
   const name = stripTaskId(step.text);
   const id = taskNumber(step.id);
   const href = taskHref(step.id);
-  const still = taskStill(item, now);
+  const age = taskStill(item, now);
+  // Never moved since it was made: the "Made …" line says that age already.
+  const still = age?.kind === "still" && age.since === step.createdAt ? undefined : age;
   const used = run?.elapsedMin;
   const usual = run?.expectedMin;
   const move = taskMove(step);

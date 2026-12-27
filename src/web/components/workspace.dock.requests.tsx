@@ -14,7 +14,7 @@ import { lazyPage } from "@/lib/lazy.page.tsx";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
-import { NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { cardEntries, RequestsPaged } from "@/components/workspace.dock.requests.paged.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useNow } from "@/lib/now.ts";
@@ -169,7 +169,7 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
  * The widget as the column sees it. A request the board sees change makes it read again at once. `shown`: the journeys the progress
  * line is drawn from, which may be the board kept from before it was read.
  */
-export function useRequestsCard(on: boolean, journeys: readonly Journey[] | undefined, props: RequestsViewProps, search?: CardSearch, shown = journeys): CardView {
+export function useRequestsCard(on: boolean, journeys: readonly Journey[] | undefined, props: RequestsViewProps, search?: CardSearch, shown = journeys): CardView & { ready: number } {
   const { project = "" } = props;
   const states = journeys?.map((j) => `${j.requestId}:${j.state}`).join() ?? "";
   const s = useRequestsState(project);
@@ -191,6 +191,8 @@ export function useRequestsCard(on: boolean, journeys: readonly Journey[] | unde
   const name = progress && taskText(rowName(row?.title ?? progress.title, row?.label ?? undefined), props.hidePaths);
   return {
     facts, retry,
+    ready: filterCounts(s).check,
+    count: cardCount(open, t.openOne, t.openMany),
     meta: progress ? progressText(name!, progress) : open > 0 ? t.open(open) : "",
     tool: project ? search?.button : undefined,
     body: (
