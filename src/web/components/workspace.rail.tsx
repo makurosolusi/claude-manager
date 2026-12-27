@@ -1,21 +1,25 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useKeyEffect } from "@/lib/key.effect.use.ts";
-import { Archive, ChevronDown, ClockArrowDown, ChevronRight, Menu, Search, SquarePen } from "lucide-react";
+import { Ellipsis, History, Menu, Search, X } from "lucide-react";
+import { IconButton } from "@/components/ui/icon.button.tsx";
+import { Popover } from "@/components/ui/popover.tsx";
+import { ChatsEntries } from "@/components/workspace.projects.header.tsx";
+import { ChatsRailContext } from "@/lib/workspace.chats.rail.ts";
+import { useWide } from "@/lib/workspace.use.ts";
 import { SHELL_MENU_EVENT } from "@/components/shell.drawer.tsx";
 import { ArchivedList } from "@/components/workspace.archived.tsx";
 import { ChatsList, keyOf, type ChatsView, type Item, type LiveItem, type PastItem } from "@/components/workspace.chats.list.tsx";
 import { ArchiveOlderDialog } from "@/components/workspace.cleanup.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { ProjectName } from "@/components/name.mark.tsx";
-import { FOCUS } from "@/components/workspace.header.tsx";
+import { FOCUS, ICON_BTN } from "@/components/workspace.header.tsx";
 import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
-import { ProjectsPane } from "@/components/workspace.projects.tsx";
+import { focusChatsToggle, NewChatLink, ProjectsPane } from "@/components/workspace.projects.tsx";
 import { ChatsFound } from "@/components/workspace.chats.found.tsx";
 import { CHAT_ROW_ATTR, ROW } from "@/components/workspace.recents.tsx";
 import { SelectionBar } from "@/components/workspace.recents.parts.tsx";
 import type { Auth } from "@/components/workspace.signin.tsx";
 import { UndoToast } from "@/components/workspace.toast.tsx";
-import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { useChatSearch } from "@/lib/chat.search.client.ts";
 import { takeEscape } from "@/lib/escape.ts";
@@ -36,26 +40,24 @@ import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { chatTitle, type PastChat, type Recents } from "@/lib/workspace.use.ts";
 import { usePhone } from "@/lib/phone.use.ts";
 import { LatestChats, latestChats } from "@/components/workspace.rail.latest.tsx";
-import { TasksToggle } from "@/components/tasks.toggle.tsx";
-import { RequestsToggle } from "@/components/requests.toggle.tsx";
-import { AuthStatus } from "@/components/workspace.rail.auth.tsx";
+import { AuthStatus, authStatus } from "@/components/workspace.rail.auth.tsx";
 import { CompactChats, CompactToggle } from "@/components/workspace.rail.compact.tsx";
 
 const SAY = words(
   {
     reopenFailed: "Could not reopen that chat. It may be open somewhere else.", couldNot: (what: string, why: string) => `Could not ${what}: ${why}`, earlier: "Earlier chat", rename: "rename the chat",
-    chats: "Chats", fold: "Fold chats", show: "Show chats", chatsIn: "Chats in ", newIn: (name: string | undefined) => `New chat${name ? ` in ${name}` : ""}`, newChat: "New chat", search: "Search chats",
-    loading: "Loading chats", empty: "Your chats will show up here.", more: "Show more",
+    chats: "Chats", close: "Close chat history", history: "Chat history", more: "Show more", moreMenu: "More", chatsIn: "Chats in ", search: "Search chats",
+    loading: "Loading chats", empty: "Your chats will show up here.",
     blocked: (n: number) => `${plural(n, "selected chat")} can't be deleted while ${n === 1 ? "it is" : "they are"} working or waiting for you. Deselect ${n === 1 ? "it" : "them"}.`,
-    back: "Back to chats", archived: "Archived", older: "Archive older chats…", menu: "Menu",
+    back: "Back to chats", archived: "Archived", menu: "Menu",
     askTitle: (n: number) => `Delete ${plural(n, "chat")} for good?`, del: "Delete for good", cancel: "Cancel",
   },
   {
     reopenFailed: "Chat itu tidak bisa dibuka lagi. Mungkin sedang terbuka di tempat lain.", couldNot: (what, why) => `Tidak bisa ${what}: ${why}`, earlier: "Chat lama", rename: "mengganti nama chat",
-    chats: "Chat", fold: "Lipat chat", show: "Tampilkan chat", chatsIn: "Chat di ", newIn: (name) => `Chat baru${name ? ` di ${name}` : ""}`, newChat: "Chat baru", search: "Cari chat",
-    loading: "Memuat chat", empty: "Chat Anda akan muncul di sini.", more: "Tampilkan lagi",
+    chats: "Chat", close: "Tutup riwayat chat", history: "Riwayat chat", more: "Tampilkan lagi", moreMenu: "Lainnya", chatsIn: "Chat di ", search: "Cari chat",
+    loading: "Memuat chat", empty: "Chat Anda akan muncul di sini.",
     blocked: (n) => `${fmtInt(n)} chat terpilih tidak bisa dihapus selama masih bekerja atau menunggu Anda. Lepas pilihannya.`,
-    back: "Ke chat", archived: "Archive", older: "Archive chat lama…", menu: "Menu",
+    back: "Kembali ke chat", archived: "Chat arsip", menu: "Menu",
     askTitle: (n) => `Hapus ${fmtInt(n)} chat selamanya?`, del: "Hapus selamanya", cancel: "Tidak jadi",
   },
 );
@@ -96,34 +98,72 @@ const blockOf = (i: Item): string | undefined => (i.kind === "live" ? i.c.delete
 
 /** Lines shown of what was said, under the titles that match. */
 const SAID_ROWS = 8;
-const FOOT ="flex-1 text-xs text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground";
+const FOOT = `inline-flex h-11 flex-none items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground ${FOCUS}`;
+const SEARCH_ID = "workspace-chats-search";
 
 /** The left column: the projects pane (collapses to a strip), and below it the chats of the project in view. */
 export function WorkspaceRail(p: Props) {
   const { root, recents, onNavigate, auth, onSignIn } = p;
   const panel = useChatsPanel();
   const [archived, setArchived] = useState(false);
+  const [older, setOlder] = useState(false);
   useKeyEffect(() => setArchived(false), [root?.id]); // another project opens on its chats, never on the previous project's archive
   const phone = usePhone();
+  const wide = useWide();
+  const showArchive = () => {
+    if (!panel.open) panel.toggle();
+    setArchived(true);
+    requestAnimationFrame(() => document.getElementById(SEARCH_ID)?.focus());
+  };
   const pane = (
     <ProjectsPane chats={panel} roots={p.roots} root={root} chatId={p.chatId} managers={recents.all ?? recents.live} terminal={recents.terminal} fresh={recents.fresh} titleOf={chatTitle} onNavigate={onNavigate} onFolder={p.onFolder} onRootsChanged={p.onRootsChanged} onChanged={p.onChanged}
-      compactChats={<CompactChats project={root && { name: root.name, path: root.path_display }} newChatHref={workspaceHref(root?.id)} archived={archived} onNavigate={onNavigate} auth={auth} onSignIn={onSignIn} onArchived={() => setArchived(true)} />}>
-      {(view) => <ChatsNav {...p} view={view} panel={panel} archived={archived} setArchived={setArchived} />}
+      onArchived={showArchive} onOlder={() => setOlder(true)}
+      compactChats={<CompactChats project={root && { name: root.name, path: root.path_display }} newChatHref={workspaceHref(root?.id)} archived={archived} onNavigate={onNavigate} onArchived={() => setArchived(true)} />}>
+      {(view) => <ChatsNav {...p} view={view} panel={panel} archived={archived} setArchived={setArchived} onShowArchive={showArchive} older={older} setOlder={setOlder} />}
     </ProjectsPane>
   );
-  if (!phone) return pane;
   // The phone's drawer: his latest chats first, then the pane at its full use; a low screen scrolls the two as one.
   return (
-    <div className="flex h-full flex-col overflow-y-auto">
-      <LatestChats chats={latestChats(recents.all ?? recents.live, p.roots, p.chatId)} titleOf={chatTitle} hrefOf={workspaceHref} onNavigate={onNavigate} />
-      <div className="min-h-[44rem] flex-1">{pane}</div>
+    <div className="flex h-full min-h-0 w-full flex-col">
+      <div className={cn("min-h-0 flex-1", phone && "flex flex-col overflow-y-auto")}>
+        {phone && <LatestChats chats={latestChats(recents.all ?? recents.live, p.roots, p.chatId)} titleOf={chatTitle} hrefOf={workspaceHref} onNavigate={onNavigate} />}
+        <div className={phone ? "min-h-[44rem] flex-1" : "h-full"}>{pane}</div>
+      </div>
+      {!wide && <RailFoot panel={panel} auth={auth} onSignIn={onSignIn} />}
     </div>
   );
 }
 
-/** The chats of the project in view: New chat, a search, the list (open ones, then earlier ones by date, each with the chat menu; multi-select), then Archived, Archive older chats…, Tasks and the Claude sign-in status. */
-function ChatsNav({ root, chatId, recents, onNavigate, onChanged, auth, onSignIn, view, panel, archived, setArchived }: Props & { view: ChatsView; panel: ChatsPanel; archived: boolean; setArchived: (on: boolean) => void }) {
+/** Under the narrow rail, where there is no status bar: the app menu, the chats toggle, and the sign-in only while it needs him. */
+function RailFoot({ panel, auth, onSignIn }: { panel: ChatsPanel } & Pick<Props, "auth" | "onSignIn">) {
   const t = SAY();
+  const toggle = () => {
+    panel.toggle();
+    // A low screen scrolls the drawer: what just opened is brought into view.
+    if (!panel.open) requestAnimationFrame(() => document.getElementById(CHATS_PANEL_ID)?.scrollIntoView({ block: "end" }));
+  };
+  return (
+    <div className="flex flex-none items-center gap-1 border-t px-2">
+      <button type="button" onClick={() => dispatchEvent(new Event(SHELL_MENU_EVENT))} className={FOOT}><Menu aria-hidden className="size-4 flex-none" />{t.menu}</button>
+      <button type="button" data-chats-toggle="" aria-expanded={panel.open} aria-controls={CHATS_PANEL_ID} onClick={toggle} className={cn(FOOT, "aria-expanded:bg-accent aria-expanded:text-foreground")}><History aria-hidden className="size-4 flex-none" />{t.history}</button>
+      {auth && authStatus(auth).sheet && <div className="min-w-0 flex-1 [&>*]:h-11"><AuthStatus auth={auth} onSignIn={onSignIn} /></div>}
+    </div>
+  );
+}
+
+interface NavProps extends Props {
+  view: ChatsView; panel: ChatsPanel; archived: boolean; setArchived: (on: boolean) => void;
+  /** Opens the archive and puts the focus on its search. */ onShowArchive: () => void;
+  /** The "Archive older chats…" question is up. */ older: boolean; setOlder: (on: boolean) => void;
+}
+
+/** The chats of the project in view: a search and the list (open ones, then earlier ones by date, each with the chat menu; multi-select), or the archive. Closed, it takes no room. */
+export function ChatsNav({ root, chatId, recents, onNavigate, onChanged, view, panel, archived, setArchived, onShowArchive, older, setOlder }: NavProps) {
+  const t = SAY();
+  /** The chats column beside the collapsed strip holds nothing else, so it always shows its list. */
+  const column = useContext(ChatsRailContext).collapsed;
+  const shown = column || panel.open;
+  const reveal = useCallback((el: HTMLElement | null) => el?.scrollIntoView?.({ block: "nearest" }), []);
   const teams = useTeams();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -131,7 +171,6 @@ function ChatsNav({ root, chatId, recents, onNavigate, onChanged, auth, onSignIn
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   /** The picked chats, while "Delete for good" asks about them. */
   const [ask, setAsk] = useState<ChatPick[] | null>(null);
-  const [older, setOlder] = useState(false);
   const anchor = useRef<string | null>(null);
   const { names, setName } = usePastNames();
   const resume = async (o: PastChat) => {
@@ -173,31 +212,44 @@ function ChatsNav({ root, chatId, recents, onNavigate, onChanged, auth, onSignIn
   const clean = useChatCleanup(act, { root: root?.id, chatId, onChanged, fail: setFailure, after: clearPicks, leave: () => { location.hash = workspaceHref(root?.id); } });
   const archive = (list: Item[]) => clean.archive(list.map((i) => ({ ...pickOf(i), name: i.kind === "live" ? recents.live.find((m) => m.id === i.c.id)?.name : undefined })));
   const blocked = chosen.filter((i) => blockOf(i) !== undefined);
+  useEffect(clearPicks, [archived]);
+  const outcome = <>
+    {clean.toast && <UndoToast toast={clean.toast} onUndo={clean.toast.undo && clean.undo} onClose={clean.dismiss} />}
+    {failure && <p role="alert" className="px-2 pt-2 text-xs text-tone-danger-fg">{failure}</p>}
+  </>;
   return (
-    <nav aria-label={t.chats} className="flex h-full min-h-0 w-full flex-col text-foreground">
-      <div className="flex h-10 flex-none items-center gap-1 px-2 pt-1 max-sm:h-12">
-        <Tooltip side="bottom" content={<span className="flex items-center gap-2">{panel.open ? t.fold : t.show}<kbd className="font-sans text-muted-foreground">⌥H</kbd></span>}>
-          <button type="button" aria-label={panel.open ? t.fold : t.show} aria-expanded={panel.open} aria-controls={CHATS_PANEL_ID} aria-keyshortcuts="Alt+H" onClick={panel.toggle}
-            className={`inline-flex size-8 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 ${FOCUS}`}>
-            {panel.open ? <ChevronDown aria-hidden className="size-4" /> : <ChevronRight aria-hidden className="size-4" />}
-          </button>
-        </Tooltip>
+    <nav aria-label={t.chats} className={cn("flex w-full flex-col text-foreground", shown ? "h-full min-h-0" : "flex-none")}>
+      {shown && <div className="flex h-10 flex-none items-center gap-1 px-2 pt-1 max-sm:h-12">
+        {!column && (
+          <IconButton label={t.close} kbd="⌥H" aria-expanded aria-controls={CHATS_PANEL_ID} className="size-8 max-sm:size-11"
+            onClick={(e) => { panel.toggle(); if (e.detail === 0) focusChatsToggle(); }}><X aria-hidden className="size-4" /></IconButton>
+        )}
         <h2 className="flex min-w-0 flex-1 px-1 text-xs font-medium text-fg-subtle" title={root?.path_display}>{root ? <><span className="sr-only">{t.chatsIn}</span><ProjectName name={root.name} title={root.path_display} className="text-sm font-semibold text-foreground" /></> : <span className="truncate">{t.chats}</span>}</h2>
-        <Tooltip side="bottom" content={<span className="flex items-center gap-2">{t.newIn(root?.name)}<kbd className="font-sans text-muted-foreground">⌘⇧O</kbd></span>}>
-          <a data-new-chat="" href={workspaceHref(root?.id)} onClick={onNavigate} aria-keyshortcuts="Meta+Shift+O" className={`inline-flex h-8 flex-none items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium hover:bg-accent max-sm:h-11 ${FOCUS}`}><SquarePen aria-hidden className="size-3.5" />{t.newChat}</a>
-        </Tooltip>
+        {/* Beside the collapsed strip there is no Projects heading and no "…" above: the column has both. */}
+        {column && <>
+          <NewChatLink root={root} onNavigate={onNavigate} className="h-8 max-sm:h-11" />
+          <Popover align="end" label={t.moreMenu} trigger={(tr) => (
+            <button type="button" aria-haspopup="menu" aria-label={t.moreMenu} {...tr} className={cn(ICON_BTN, "size-8 max-sm:size-11")}><Ellipsis aria-hidden className="size-4" /></button>
+          )}>
+            <div role="menu" aria-label={t.moreMenu} className="w-64 max-w-full py-1"><ChatsEntries onArchived={onShowArchive} onOlder={view.editable ? () => setOlder(true) : undefined} olderOff={!root} /></div>
+          </Popover>
+        </>}
         <CompactToggle />
-      </div>
-      {panel.open && <div className="px-2 pt-1">
+      </div>}
+      {shown && archived && <div className="flex flex-none items-center gap-2 px-3">
+        <span className="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground">{t.archived}</span>
+        <button type="button" onClick={() => setArchived(false)} className={`h-7 flex-none rounded-md border px-2 text-xs font-medium hover:bg-accent max-sm:h-11 ${FOCUS}`}>{t.back}</button>
+      </div>}
+      {shown && <div className="px-2 pt-1">
         <label className="flex h-8 items-center gap-2 rounded-md border bg-background px-2 text-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30 max-sm:h-11">
           <Search aria-hidden className="size-3.5 flex-none text-muted-foreground" />
-          <input type="search" aria-label={t.search} placeholder={t.search} value={q} onChange={(e) => { eager.current = false; setQ(e.target.value); }} onKeyDown={(e) => {
+          <input id={SEARCH_ID} type="search" aria-label={t.search} placeholder={t.search} value={q} onChange={(e) => { eager.current = false; setQ(e.target.value); }} onKeyDown={(e) => {
             if (e.key === "Escape" && q) { e.preventDefault(); setQ(""); }
             else if (e.key === "Enter" && needle && !e.nativeEvent.isComposing) { e.preventDefault(); if (!openFirst()) eager.current = said.busy; }
           }} className="min-w-0 flex-1 bg-transparent outline-hidden placeholder:text-muted-foreground" />
         </label>
       </div>}
-      {panel.open && <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2" onKeyDown={(e) => { if (picked.size && takeEscape(e)) clearPicks(); }}>
+      {shown && <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2" onKeyDown={(e) => { if (picked.size && takeEscape(e)) clearPicks(); }}>
         {archived && <ArchivedList key={clean.version} root={root?.id} projectName={root?.name} names={names} query={q} editable={view.editable} onRestored={() => onChanged?.()} onDelete={(id, title) => clean.del([{ id, live: false, sessionId: id, title }])} onDeleteAll={clean.deleteAllArchived} />}
         {!archived && !recents.loaded && <div role="status" aria-label={t.loading} className="flex flex-col gap-1.5 pt-3">{[0, 1, 2, 3].map((i) => <div key={i} className="h-6 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />)}</div>}
         {!archived && recents.loaded && items.length === 0 && <p className="px-2 py-3 text-sm text-muted-foreground">{t.empty}</p>}
@@ -210,19 +262,10 @@ function ChatsNav({ root, chatId, recents, onNavigate, onChanged, auth, onSignIn
         {!archived && recents.more && !needle && <button type="button" onClick={recents.loadMore} className={cn(ROW, "mt-1 text-muted-foreground")}>{t.more}</button>}
         {!archived && chosen.length > 0 && <SelectionBar count={chosen.length} onCancel={clearPicks} onArchive={() => archive(chosen)} onDelete={() => setAsk(chosen.map(pickOf))}
           block={blocked.length ? t.blocked(blocked.length) : null} />}
-        {clean.toast && <UndoToast toast={clean.toast} onUndo={clean.toast.undo && clean.undo} onClose={clean.dismiss} />}
-        {failure && <p role="alert" className="px-2 pt-2 text-xs text-tone-danger-fg">{failure}</p>}
+        {outcome}
       </div>}
-      <div className="flex flex-none flex-col gap-px border-t p-2">
-        <div className="flex gap-1">
-          <button type="button" aria-pressed={archived} onClick={() => { setArchived(!archived); clearPicks(); }} className={cn(ROW, FOOT)}><Archive aria-hidden className="size-4 flex-none" />{archived ? t.back : t.archived}</button>
-          {view.editable && <button type="button" aria-haspopup="dialog" disabled={!root} onClick={() => setOlder(true)} className={cn(ROW, FOOT, "flex-none whitespace-nowrap w-auto disabled:opacity-50")}><ClockArrowDown aria-hidden className="size-4 flex-none" />{t.older}</button>}
-        </div>
-        <TasksToggle onNavigate={onNavigate} />
-        <RequestsToggle onNavigate={onNavigate} />
-        {auth && <AuthStatus auth={auth} onSignIn={onSignIn} />}
-        <button type="button" onClick={() => dispatchEvent(new Event(SHELL_MENU_EVENT))} className={cn(ROW, "text-muted-foreground lg:hidden")}><Menu aria-hidden className="size-4 flex-none" />{t.menu}</button>
-      </div>
+      {/* A closed panel takes no room, but what an action from "…" leaves is still told, with its Undo. */}
+      {!shown && (clean.toast || failure) && <div ref={reveal} className="px-2 pb-2">{outcome}</div>}
       <ConfirmDialog open={ask !== null} destructive title={t.askTitle(ask?.length ?? 0)} body={`${deleteSummary(ask ?? [])} ${forGoodNote()}`} confirmLabel={t.del} cancelLabel={t.cancel} onCancel={() => setAsk(null)}
         onConfirm={() => { const picks = ask; setAsk(null); if (picks) clean.del(picks); }} />
       <ArchiveOlderDialog open={older} root={root?.id} projectName={root?.name} names={names} onClose={() => setOlder(false)} onArchive={clean.archiveOlder} />

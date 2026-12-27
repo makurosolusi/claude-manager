@@ -1,5 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
-import { Activity, BellRing, Bot, Clock, Ellipsis, MessagesSquare, MoonStar, NotebookPen, PanelRight, Timer, Users, type LucideIcon } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Activity, BellRing, Bot, Check, Clock, Ellipsis, ListChecks, MessagesSquare, MoonStar, NotebookPen, PanelRight, Timer, Users, type LucideIcon } from "lucide-react";
+import { REQUESTS_NAME, requestsShown, requestsToggleHref } from "@/components/requests.toggle.tsx";
+import { parseHash } from "@/lib/hash.route.ts";
+import { NAV_ICON } from "@/lib/icon.map.ts";
+import { tasksPlace, toggleHref } from "@/lib/tasks.route.ts";
 import { ActMark } from "@/components/act.mark.tsx";
 import { BreakButton } from "@/components/break.button.tsx";
 import { ToneSign } from "@/components/workspace.composer.menu.tsx";
@@ -41,14 +45,14 @@ const SAY = words(
     note: (n: number) => plural(n, "changed note"), due: (n: number) => plural(n, "due reminder"), reminder: (n: number) => plural(n, "open reminder"),
     chatWorks: "this chat is working", unread: (n: number) => plural(n, "unread message"), jobs: (n: number) => plural(n, "running job"), jobFailed: "a job failed", asleep: "sleep mode is on",
     notes: "Notes", reminders: "Reminders", overview: "Overview", working: "Working now", sleep: "Sleep mode", companion: "Show companion",
-    panel: "open", shown: "shown", hidden: "hidden", on: "on", off: "off", notesWord: "@4xl:[&_button]:after:content-['Notes']", remindersWord: "@4xl:[&_button]:after:content-['Reminders']",
+    panel: "open", shown: "shown", hidden: "hidden", on: "on", off: "off", tasks: "Tasks", notesWord: "@4xl:[&_button]:after:content-['Notes']", remindersWord: "@4xl:[&_button]:after:content-['Reminders']",
   },
   {
     files: "File dan tool", more: "Lainnya", moreOf: (what) => `Lainnya: ${what}`, open: "Buka", page: "Halaman",
     note: (n) => `${fmtInt(n)} catatan berubah`, due: (n) => `${fmtInt(n)} pengingat jatuh tempo`, reminder: (n) => `${fmtInt(n)} pengingat terbuka`,
     chatWorks: "chat ini sedang bekerja", unread: (n) => `${fmtInt(n)} pesan belum dibaca`, jobs: (n) => `${fmtInt(n)} jadwal berjalan`, jobFailed: "ada jadwal yang gagal", asleep: "mode tidur aktif",
     notes: "Notes", reminders: "Reminders", overview: "Overview", working: "Sedang berjalan", sleep: "Mode tidur", companion: "Tampilkan pendamping",
-    panel: "terbuka", shown: "tampil", hidden: "tersembunyi", on: "aktif", off: "mati", notesWord: "@4xl:[&_button]:after:content-['Notes']", remindersWord: "@4xl:[&_button]:after:content-['Reminders']",
+    panel: "terbuka", shown: "tampil", hidden: "tersembunyi", on: "aktif", off: "mati", tasks: "Tasks", notesWord: "@4xl:[&_button]:after:content-['Notes']", remindersWord: "@4xl:[&_button]:after:content-['Reminders']",
   },
 );
 
@@ -110,7 +114,7 @@ export const moreLabel = (marks: readonly MoreMark[]): string => (marks.length ?
 const TONE_ORDER: LiveTone[] = ["danger", "warning", "info"];
 const worstTone = (marks: readonly MoreMark[]): LiveTone => TONE_ORDER.find((t) => marks.some((m) => m.tone === t)) ?? "neutral";
 
-interface EntryProps { id: string; icon: LucideIcon; name: string; /** The state in words; read out with the name, and shown when `quiet` is not set. */ state?: string; quiet?: boolean; mark?: LiveTone; kbd?: string; popup?: "dialog"; onSelect: () => void }
+interface EntryProps { id: string; icon: LucideIcon; name: string; /** The state in words; read out with the name, and shown when `quiet` is not set. */ state?: string; quiet?: boolean; mark?: LiveTone; kbd?: string; popup?: "dialog"; /** A view that is on or off: ticked while it shows. */ checked?: boolean; disabled?: boolean; onSelect: () => void }
 /** The entries whose news in the info tone is work going on. */
 const AT_WORK: ReadonlySet<string> = new Set(["overview", "working", "jobs"]);
 /** The picture of an entry's news: work going on moves, a due reminder is a time, the rest follow their tone. */
@@ -120,16 +124,34 @@ function entrySign(id: string, tone: LiveTone): ReactNode {
   return <ToneSign tone={tone} />;
 }
 /** One entry of the More menu: icon, name, its state in words, a mark when it has news, its shortcut. */
-export function MoreEntry({ id, icon: Icon, name, state, quiet, mark, kbd, popup, onSelect }: EntryProps) {
+export function MoreEntry({ id, icon: Icon, name, state, quiet, mark, kbd, popup, checked, disabled, onSelect }: EntryProps) {
   return (
-    <button type="button" role="menuitem" data-more={id} aria-haspopup={popup} aria-label={state ? `${name}: ${state}` : name} aria-keyshortcuts={kbd?.replace("⌘", "Meta+").replace("⌥", "Alt+").replace("⇧", "Shift+")}
-      className={MENU_ITEM} onClick={(e) => closeMenu(e, onSelect)}>
+    <button type="button" role={checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={checked} disabled={disabled} data-more={id} aria-haspopup={popup} aria-label={state ? `${name}: ${state}` : name} aria-keyshortcuts={kbd?.replace("⌘", "Meta+").replace("⌥", "Alt+").replace("⇧", "Shift+")}
+      className={cn(MENU_ITEM, "disabled:opacity-50")} onClick={(e) => closeMenu(e, onSelect)}>
       <Icon aria-hidden className="size-4 flex-none text-muted-foreground" />
       <span className="flex-none">{name}</span>
       <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">{quiet ? "" : state}</span>
       {mark && <span data-more-dot="entry" className="flex flex-none">{entrySign(id, mark)}</span>}
+      {checked && <Check aria-hidden className="size-4 flex-none" />}
       {kbd && <kbd className="flex-none font-sans text-xs text-muted-foreground max-sm:hidden">{kbd}</kbd>}
     </button>
+  );
+}
+
+const onHash = (fn: () => void) => (addEventListener("hashchange", fn), () => removeEventListener("hashchange", fn));
+const hashNow = () => (typeof location === "undefined" ? "" : location.hash);
+
+/** Tasks and My requests beside the chat: each opens its view and, chosen again, goes back to that chat, replacing the entry so Back does not reopen it. */
+function BesideChat() {
+  const { params } = parseHash(useSyncExternalStore(onHash, hashNow, hashNow));
+  const go = (open: boolean, href: string) => () => { if (open) location.replace(href); else location.hash = href; };
+  const tasks = tasksPlace(params) !== "off";
+  const requests = requestsShown(params);
+  return (
+    <>
+      <MoreEntry id="tasks" icon={ListChecks} name={SAY().tasks} checked={tasks} onSelect={go(tasks, toggleHref(params))} />
+      <MoreEntry id="requests" icon={NAV_ICON.requests} name={REQUESTS_NAME().requests} checked={requests} onSelect={go(requests, requestsToggleHref(params))} />
+    </>
   );
 }
 
@@ -175,6 +197,7 @@ export function MoreMenu({ facts, overview, openBoard, chat, panel }: MoreProps)
             <MoreEntry id="messages" icon={MessagesSquare} name={FLOAT_LABEL.chat} state={stateOf(chatWords(b.chat))} quiet={!mark("messages")} mark={mark("messages")} kbd={CHAT_SHORTCUT} onSelect={open("chat")} />
             <MoreEntry id="jobs" icon={Timer} name={FLOAT_LABEL.jobs} state={stateOf(jobsWords(b.jobs))} quiet={!mark("jobs")} mark={mark("jobs")} kbd={JOBS_SHORTCUT} onSelect={open("jobs")} />
             </>}
+            <BesideChat />
           </Group>
           <Group label={t.page}>
             {!icons && asleep !== null && <MoreEntry id="sleep" icon={MoonStar} name={t.sleep} state={asleep ? t.on : t.off} mark={mark("sleep")} popup="dialog" onSelect={() => press(SLEEP_ID)} />}

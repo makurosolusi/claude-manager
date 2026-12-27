@@ -3,15 +3,11 @@ import { renderToStaticMarkup as html } from "react-dom/server";
 import { ActFace } from "../src/web/components/act.mark.tsx";
 import { AgentAvatar } from "../src/web/components/agent.avatar.tsx";
 import { EmptyState } from "../src/web/components/empty.state.tsx";
-import { CentralRow } from "../src/web/components/workspace.central.row.tsx";
 import { RowMeta } from "../src/web/components/workspace.projects.mark.tsx";
 import { HOUSE_LOOK, LOOKS } from "../src/web/managers/manager.looks.ts";
 import type { WorkView } from "../src/board/work.state.ts";
-import type { ManagerRecord } from "../src/host/host.types.ts";
 
 const view = (state: WorkView["state"], reason: WorkView["reason"]): WorkView => ({ state, reason, since: null, workers: 0, asks: 0 });
-const central = (over: Record<string, unknown> = {}) => ({ id: "c1", cwd: "/p/c", projectKey: "c", status: "idle", central: true, agent: "central", ...over }) as unknown as ManagerRecord;
-const centralRow = (list: ManagerRecord[]) => html(<CentralRow managers={list} chatId={undefined} onNavigate={() => {}} />);
 /** The colours of the house person's ground and suit. */
 const HOUSE = ["#d5c9ee", "#253a5e"];
 
@@ -44,22 +40,6 @@ describe("a manager without a chosen face", () => {
   test("is what an empty manager card shows", () => {
     expect(html(<EmptyState bot="manager" title="Nothing is running" />)).toContain("data-m=");
     expect(html(<EmptyState bot="coder" title="Nothing" />)).not.toContain("data-m=");
-  });
-});
-
-describe("the Central row", () => {
-  test("shows the record's own face with its state", () => {
-    const out = centralRow([central({ animal: "lena", board: { state: view("working", "turn") } })]);
-    expect(out).toContain('data-animal="lena"');
-    expect(out).toContain('data-m="working"');
-    expect(out).toContain('width="28"');
-  });
-  test("no record, or no known face: the house person", () => {
-    for (const list of [[], [central()], [central({ animal: "naga" })]]) {
-      const out = centralRow(list);
-      for (const colour of HOUSE) expect(out).toContain(colour);
-      expect(out).not.toContain("data-animal");
-    }
   });
 });
 

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { CentralRow } from "@/components/workspace.central.row.tsx";
+import { SquarePen } from "lucide-react";
+import { Tooltip } from "@/components/ui/tooltip.tsx";
+import { FOCUS } from "@/components/workspace.header.tsx";
 import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
 import { FIND_ID, ProjectsFind } from "@/components/workspace.projects.find.tsx";
 import { ProjectsNotice } from "@/components/workspace.projects.notice.tsx";
@@ -8,7 +10,7 @@ import { lazyPage } from "@/lib/lazy.page.tsx";
 import { RenameProjectDialog } from "@/components/workspace.projects.dialogs.tsx";
 import { ProjectsBoard } from "@/components/workspace.projects.board.tsx";
 import type { BoardMove } from "@/lib/workspace.board.ts";
-import { ProjectsHeader } from "@/components/workspace.projects.header.tsx";
+import { ProjectsHeader, SIDEBAR_MORE_ID } from "@/components/workspace.projects.header.tsx";
 import { SidebarMenus, type MenuState } from "@/components/workspace.projects.menus.tsx";
 import { RAIL_COLLAPSED_ATTR } from "@/components/workspace.rail.resize.tsx";
 import { ChatsRailContext, RAIL_COMPACT_ATTR, RAIL_READY_ATTR, useChatsRail } from "@/lib/workspace.chats.rail.ts";
@@ -51,13 +53,27 @@ const SAY = words(
     newGroup: "New group", region: "Projects", empty: "No projects yet", noMatch: (q: string) => `No project matches “${q}”.`, noFiltered: "No project matches the filters.",
     deleted: (name: string, n: number) => `Deleted “${name}”. ${plural(n, "project")} moved to Ungrouped.`, removed: (name: string) => `Removed “${name}” from the Workspace. Its folder is untouched.`,
     took: (n: number) => `Took ${plural(n, "project")} off the list. Their folders are untouched.`,
+    newChat: "New chat", newIn: (name: string | undefined) => `New chat${name ? ` in ${name}` : ""}`,
   },
   {
     newGroup: "Grup baru", region: "Proyek", empty: "Belum ada proyek", noMatch: (q) => `Tidak ada proyek yang cocok dengan “${q}”.`, noFiltered: "Tidak ada proyek yang cocok dengan filter.",
     deleted: (name, n) => `“${name}” dihapus. ${fmtInt(n)} proyek dipindah ke Tanpa grup.`, removed: (name) => `“${name}” dikeluarkan dari Workspace. Foldernya tidak disentuh.`,
     took: (n) => `${fmtInt(n)} proyek dikeluarkan dari list. Foldernya tidak disentuh.`,
+    newChat: "Chat baru", newIn: (name) => `Chat baru${name ? ` di ${name}` : ""}`,
   },
 );
+
+/** The one New chat button: at the end of the "Projects" heading line, or in the chats header while the projects are a strip. */
+export function NewChatLink({ root, onNavigate, className }: { root: WorkspaceRoot | undefined; onNavigate: () => void; className: string }) {
+  return (
+    <Tooltip side="bottom" content={<span className="flex items-center gap-2">{SAY().newIn(root?.name)}<kbd className="font-sans text-muted-foreground">⌘⇧O</kbd></span>}>
+      <a data-new-chat="" href={hashHref("/workspace", { root: root?.id })} onClick={onNavigate} aria-keyshortcuts="Meta+Shift+O" className={`inline-flex flex-none items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium text-foreground hover:bg-accent ${FOCUS} ${className}`}><SquarePen aria-hidden className="size-3.5" />{SAY().newChat}</a>
+    </Tooltip>
+  );
+}
+
+/** After the chats panel closed under the keyboard: to the button that opens it again, else to the projects' "…". */
+export const focusChatsToggle = (): number => requestAnimationFrame(() => (document.querySelector<HTMLElement>("[data-chats-toggle]") ?? document.getElementById(SIDEBAR_MORE_ID))?.focus());
 
 // The Workspace projects pane (PLAN/workspace.projects-sidebar): header, project search, the grouped tree; collapsed, an
 // icon strip beside the chats. Groups, order, pins and unread live on the server; the collapsed and folded state, sort
@@ -82,6 +98,8 @@ interface Props {
   children: (chats: ChatsView) => ReactNode;
   /** Shown instead of `children` beside the collapsed strip while the chats column is the compact rail. */
   compactChats?: ReactNode;
+  /** The chats entries of the "…" menu: the archive, and archiving older chats. */
+  onArchived?: () => void; onOlder?: () => void;
 }
 
 /** Status frames of the shared socket (chats someone has open), merged over the polled list. Mounted after the first paint only: a static render must not open a socket. */
@@ -98,7 +116,7 @@ export const patched = (m: ManagerRow, frame: ManagerRecord): ManagerRow => {
   return same || !m.board ? row : { ...row, board: { ...m.board, state: undefined } };
 };
 
-export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal, fresh: listed = false, chats, onNavigate, onFolder, onRootsChanged, onChanged, children, compactChats }: Props) {
+export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal, fresh: listed = false, chats, onNavigate, onFolder, onRootsChanged, onChanged, children, compactChats, onArchived, onOlder }: Props) {
   const editable = onFolder !== undefined; // absent in a read-only dashboard
   const { doc, loaded, error, apply, reload: reloadDoc, clearError } = useSidebarDoc(onRootsChanged);
   // The project list changed (Open Folder, a reload after a removal): the server may have dropped a project from the removed list, so read the document again or it keeps hiding it.
@@ -168,7 +186,11 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
       const { model: m, inOrder, collapsed, chatId: cur, chats: panel, rail: r } = latest.current;
       e.preventDefault();
       if (k.kind === "find") { collapse(false); requestAnimationFrame(() => document.getElementById(FIND_ID)?.focus()); }
-      else if (k.kind === "chats") panel?.toggle();
+      else if (k.kind === "chats") {
+        const inside = panel?.open && document.activeElement?.closest(`#${CHATS_PANEL_ID}`);
+        panel?.toggle();
+        if (inside) focusChatsToggle();
+      }
       else if (k.kind === "collapse") collapse(!collapsed);
       else if (k.kind === "rail") { if (collapsed) r.toggle(); } // the compact rail exists only beside the collapsed strip
       else if (k.kind === "jump") { const p = inOrder[k.n - 1]; if (p) open(p.root.id); }
@@ -265,14 +287,16 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
     <div {...{ [SIDEBAR_ATTR]: "" }} className="flex h-full min-h-0 w-full flex-col">
       {mounted && <LiveStatus onStatus={onStatus} />}
       <section ref={tree} aria-label={SAY().region} style={chats?.open && wide && chats.height !== null ? { height: chats.height } : undefined}
-        className={`flex min-h-0 flex-col border-b ${chats && !chats.open ? "flex-1" : chats?.height != null && wide ? "flex-none" : "max-h-[50%] flex-none max-sm:max-h-[42%]"}`}>
+        className={`flex min-h-0 flex-col ${chats && !chats.open ? "flex-1" : chats?.height != null && wide ? "flex-none border-b" : "max-h-[50%] flex-none border-b max-sm:max-h-[42%]"}`}>
         <ProjectsHeader attention={model.attention} filters={prefs.filters} sort={prefs.sort} groups={doc.groups} editable={editable}
           onFilters={(filters) => setPrefs((p) => ({ ...p, filters }))} onSort={(sort) => setPrefs((p) => ({ ...p, sort }))}
           onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} onBoard={() => setBoard(true)} removed={doc.removed} onRestore={(id) => apply(restoreProjects([id]))} onFolder={onFolder} onNavigate={onNavigate}
-          onClean={editable ? worktrees.askClean : undefined} cleaning={worktrees.cleaning} />
-        <CentralRow managers={live} chatId={chatId} onNavigate={onNavigate} />
-        {/* Central stands above the projects: this heading starts what is theirs, the search and the list. */}
-        <h2 className="px-3.5 pt-3 text-xs font-semibold text-muted-foreground">{SAY().region}</h2>
+          onClean={editable ? worktrees.askClean : undefined} cleaning={worktrees.cleaning} onArchived={onArchived} onOlder={editable ? onOlder : undefined} olderOff={!root} />
+        {/* The negative margins keep the line as tall as its heading. */}
+        <div className="flex items-center gap-2 px-3.5 pt-3">
+          <h2 className="min-w-0 flex-1 truncate text-xs font-semibold text-muted-foreground">{SAY().region}</h2>
+          <NewChatLink root={root} onNavigate={onNavigate} className="-my-1.5 -mr-1.5 h-7 max-sm:-my-3.5 max-sm:h-11" />
+        </div>
         <ProjectsFind value={q} onChange={setQ} />
         <div data-projects-scroll="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-2" onKeyDownCapture={(e) => { if (e.key === "F10" || e.key === "ContextMenu") remember(); }} onContextMenuCapture={remember} onClickCapture={remember} {...hold}>
           {(model.groups.length > 0 || model.temp.length > 0) && (
