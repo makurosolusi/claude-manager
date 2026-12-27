@@ -44,7 +44,7 @@ import { withAnchors } from "@/lib/workspace.turn.ts";
 
 const SAY = words(
   { dismiss: "Dismiss this note", overview: "Overview", back: "Back to where you were", catching: "Catching up…", unread: "Could not read what is new. What you see may be out of date.", retry: "Try again" },
-  { dismiss: "Tutup pesan ini",overview: "Overview", back: "Kembali ke tempat tadi", catching: "Mengejar yang baru…", unread: "Yang baru belum bisa dibaca. Yang Anda lihat mungkin sudah lama.", retry: "Coba lagi" },
+  { dismiss: "Tutup pesan ini", overview: "Overview", back: "Kembali ke tempat tadi", catching: "Mengejar yang baru…", unread: "Yang baru belum bisa dibaca. Yang Anda lihat mungkin sudah lama.", retry: "Coba lagi" },
 );
 const NOTE_BTN = "rounded-sm underline underline-offset-2 hover:text-foreground focus-ring max-sm:min-h-11 max-sm:min-w-11";
 
