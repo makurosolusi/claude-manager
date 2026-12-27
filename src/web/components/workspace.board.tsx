@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Search, X } from "lucide-react";
+import { LayoutGrid, Search, X } from "lucide-react";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { takeEscape } from "@/lib/escape.ts";
 import { touchScreen } from "@/lib/first.field.ts";
@@ -292,7 +292,7 @@ export function WorkspaceBoard({ tags: liveTags, projects: liveProjects, now, se
       onMouseDown={(e) => { if (e.target === e.currentTarget && !dragId) onClose(); }}>
       <div className="flex max-h-full w-full flex-col gap-4 rounded-2xl border bg-background p-4 text-foreground shadow-2xl sm:p-5" style={{ maxWidth: `${width}rem` }}>
         <header className="flex flex-none flex-wrap items-center gap-x-4 gap-y-2">
-          <h2 className="flex-none whitespace-nowrap text-lg font-semibold tracking-tight max-sm:basis-[calc(100%-3.75rem)]">{t.board}</h2>
+          <h2 className="flex flex-none items-center gap-1.5 whitespace-nowrap text-lg font-semibold tracking-tight max-sm:basis-[calc(100%-3.75rem)]"><LayoutGrid aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.board}</h2>
           {onView && !dragId && <div className="max-sm:order-1"><Tabs items={views} value={view} onChange={onView} label={t.view} idBase="board" variant="segment" /></div>}
           <label className="relative ml-auto flex w-full min-w-0 max-w-72 flex-1 items-center max-sm:order-2 max-sm:max-w-none max-sm:basis-0">
             <Search aria-hidden className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />

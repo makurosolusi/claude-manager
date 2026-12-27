@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { SUMMARY_AWAY_MS, type SinceItem, type SinceList, type SinceSummary, type SinceView, type Span } from "../../since/since.types.ts";
+import { ActMark } from "@/components/act.mark.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { TAP, TAP_ROW, TAP_SPACE } from "@/components/card.actions.tsx";
@@ -137,7 +138,7 @@ export function SummaryPart({ said, busy, problem, onAsk }: { said: SinceSummary
   );
   return (
     <div className={cn("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1", TAP_ROW)}>
-      <Button type="button" size="xs" variant="outline" className={TAP} disabled={busy} onClick={onAsk}>{busy ? SAY().busy : SAY().ask}</Button>
+      <Button type="button" size="xs" variant="outline" className={TAP} disabled={busy} onClick={onAsk}>{busy && <ActMark act="write" />}{busy ? SAY().busy : SAY().ask}</Button>
       <span className="text-xs text-muted-foreground">{SAY().price}</span>
       {problem && <p role="alert" className="w-full text-xs break-words text-tone-danger-fg">{problem}</p>}
     </div>

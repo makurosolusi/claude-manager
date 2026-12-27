@@ -1,6 +1,6 @@
 import {
   BellRing, BookOpen, Bot, Brain, CircleHelp, CircleStop, ClipboardList, Coins, Download, FilePen, FilePlus, FileText, FolderSearch, Globe, History, ImageIcon,
-  LayoutDashboard, Link as LinkIcon, ListChecks, ListPlus, ListTodo, MessagesSquare, Moon, NotebookPen, Plug, Search, Send, ShieldCheck, SlidersHorizontal,
+  LayoutDashboard, Link as LinkIcon, ListChecks, ListPlus, ListTodo, MessagesSquare, Moon, Network, NotebookPen, Plug, Search, Send, ShieldCheck, SlidersHorizontal,
   Sparkles, SquareTerminal, TextSearch, Timer, Volume2, Wrench, type LucideIcon,
 } from "lucide-react";
 import type { Act } from "./act.ts";
@@ -11,7 +11,8 @@ import type { Act } from "./act.ts";
 export type Said =
   | "taskAdded" | "taskUpdated" | "tasksSeen" | "helperStopped" | "messageSent" | "skillUsed" | "toolSought" | "recalled" | "telegramSent" | "peerTalked"
   | "reportSent" | "browserUsed" | "terminalUsed" | "permission" | "requests" | "question" | "reminders" | "schedule" | "spoke" | "pictureShown"
-  | "helpersSeen" | "appSeen" | "settingChanged" | "linkSought";
+  | "helpersSeen" | "appSeen" | "settingChanged" | "linkSought" | "approvalAsked" | "dashboardUsed" | "divisionSwitched"
+  | "workHanded" | "projectsSeen";
 
 export interface ToolKind { icon: LucideIcon; act: Act; say?: Said }
 
@@ -28,9 +29,12 @@ const TABLE: readonly [names: string, icon: LucideIcon, act: Act, say?: Said][] 
   ["cm:browser_*", Globe, "web", "browserUsed"], ["cm:terminal_*", SquareTerminal, "run", "terminalUsed"],
   ["cm:request_policy_change cm:*grant* cm:record_decision", ShieldCheck, "tool", "permission"], ["cm:request* cm:tasks_close", ClipboardList, "plan", "requests"],
   ["cm:owner_question", CircleHelp, "send", "question"], ["cm:remind_*", BellRing, "plan", "reminders"], ["cm:job_*", Timer, "plan", "schedule"],
-  ["cm:speak cm:voice_*", Volume2, "speak", "spoke"], ["cm:proof_share", ImageIcon, "send", "pictureShown"], ["cm:list_workers cm:status", Bot, "look", "helpersSeen"],
+  ["cm:speak cm:voice_*", Volume2, "speak", "spoke"], ["cm:proof_share cm:show_owner", ImageIcon, "send", "pictureShown"], ["cm:list_workers cm:status", Bot, "look", "helpersSeen"],
   ["cm:app_read", LayoutDashboard, "look", "appSeen"], ["cm:usage", Coins, "look", "appSeen"], ["cm:guide", BookOpen, "look", "appSeen"],
   ["cm:app_change", SlidersHorizontal, "tool", "settingChanged"], ["cm:sleep", Moon, "tool", "settingChanged"], ["cm:open_link", LinkIcon, "look", "linkSought"],
+  ["cm:approve", ShieldCheck, "tool", "approvalAsked"], ["cm:drive_dashboard", LayoutDashboard, "tool", "dashboardUsed"],
+  ["cm:manager_switch_division", Network, "tool", "divisionSwitched"], ["cm:central_delegate", Send, "send", "workHanded"],
+  ["cm:central_overview", LayoutDashboard, "look", "projectsSeen"],
 ];
 
 const EXACT = new Map<string, ToolKind>();

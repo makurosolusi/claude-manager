@@ -46,7 +46,7 @@ function mcpLine(t: ToolCall, i: Record<string, unknown>): ToolLine {
 }
 
 /** The first words of the Indonesian labels below: each gets "Gagal" in front. */
-const ID_VERB_RE = /^(Menyimpan|Mencari|Menemukan|Mengedit|Menulis|Membaca|Mengambil|Memperbarui|Menghentikan|Bertanya|Menunjukkan|Menambah|Menyelesaikan|Melihat|Mengirim|Memakai|Berbicara|Mengurus|Merapikan|Mencatat|Memeriksa|Mengubah)\b/;
+const ID_VERB_RE = /^(Menyimpan|Mencari|Menemukan|Mengedit|Menulis|Membaca|Mengambil|Memperbarui|Menghentikan|Bertanya|Menunjukkan|Menambah|Menyelesaikan|Melihat|Mengirim|Memakai|Berbicara|Mengurus|Merapikan|Mencatat|Memeriksa|Mengubah|Meminta|Pindah|Menyerahkan)\b/;
 
 const SAY = words(
   {
@@ -59,6 +59,7 @@ const SAY = words(
         [/^Looked /, "Couldn't look "], [/^Finished /, "Couldn't finish "], [/^Used /, "Couldn't use "], [/^Talked /, "Couldn't talk "],
         [/^Handled /, "Couldn't handle "], [/^Sorted /, "Couldn't sort "], [/^Filed /, "Couldn't file "], [/^Spoke$/, "Couldn't speak"],
         [/^Showed /, "Couldn't show "], [/^Changed /, "Couldn't change "], [/^Found /, "Couldn't find "], [/^Updated /, "Couldn't update "], [/^Stopped /, "Couldn't stop "],
+        [/^Asked /, "Couldn't ask "], [/^Switched /, "Couldn't switch "], [/^Handed /, "Couldn't hand "],
       ];
       for (const [re, to] of verbs) if (re.test(text)) return text.replace(re, to);
       return /^[A-Z][a-z]+ed\b/.test(text) ? `Failed: ${text}` : text;
@@ -82,7 +83,8 @@ const SAY = words(
       peerTalked: "Talked with another manager", reportSent: "Sent a report", browserUsed: "Used the browser", terminalUsed: "Used a terminal",
       permission: "Handled a permission", requests: "Sorted the requests", question: "Filed a question for you", reminders: "Handled reminders",
       schedule: "Handled a schedule", spoke: "Spoke", pictureShown: "Showed you a picture", helpersSeen: "Looked at the helpers", appSeen: "Looked in the app",
-      settingChanged: "Changed a setting", linkSought: "Looked up a link",
+      settingChanged: "Changed a setting", linkSought: "Looked up a link", approvalAsked: "Asked for your OK", dashboardUsed: "Used the dashboard",
+      divisionSwitched: "Switched division", workHanded: "Handed work over", projectsSeen: "Looked at all projects",
     } satisfies Record<Said | "taskFinished", string>,
   },
   {
@@ -106,7 +108,8 @@ const SAY = words(
       peerTalked: "Berbicara dengan manager lain", reportSent: "Mengirim laporan", browserUsed: "Memakai browser", terminalUsed: "Memakai terminal",
       permission: "Mengurus izin", requests: "Merapikan permintaan", question: "Mencatat pertanyaan untuk Anda", reminders: "Mengurus pengingat",
       schedule: "Mengurus jadwal", spoke: "Berbicara", pictureShown: "Menunjukkan gambar", helpersSeen: "Memeriksa helper", appSeen: "Melihat data aplikasi",
-      settingChanged: "Mengubah pengaturan", linkSought: "Mencari link",
+      settingChanged: "Mengubah pengaturan", linkSought: "Mencari link", approvalAsked: "Meminta persetujuan", dashboardUsed: "Memakai dashboard",
+      divisionSwitched: "Pindah divisi", workHanded: "Menyerahkan pekerjaan", projectsSeen: "Melihat semua proyek",
     },
   },
 );

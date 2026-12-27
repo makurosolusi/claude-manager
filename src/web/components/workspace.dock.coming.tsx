@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { AlarmClock, Check, ChevronRight, Plus, RotateCcw } from "lucide-react";
+import { AlarmClock, BellRing, Check, ChevronRight, Plus, RotateCcw, Timer } from "lucide-react";
 import { NEXT_SESSION } from "../../reminders/reminder.types.ts";
 import { countdown, runningFor } from "@/components/jobs.float.list.tsx";
 import { ActMark } from "@/components/act.mark.tsx";
@@ -92,6 +92,7 @@ export function comingMeta(c: Coming, now: number, unread = false, failed = fals
 
 const ROW = "flex min-w-0 flex-col gap-0.5 py-1.5";
 const LINE = "flex min-w-0 items-center gap-1.5 text-xs";
+const MARK = "size-3.5 shrink-0 text-muted-foreground";
 const TITLE = cn("min-w-0 truncate rounded-sm text-sm hover:underline max-sm:inline-flex max-sm:min-h-touch max-sm:items-center", FOCUS);
 
 /** A due reminder in two lines: what (the full text on hover, a click opens Reminders), then how late, Done and Snooze. */
@@ -123,7 +124,7 @@ export function JobRow({ job, run, now, busy, onRun }: { job: JobView; run: JobR
     <li className={ROW}>
       <a href={hashHref(`/jobs/${job.id}`)} title={job.brief} className={TITLE}><span className="truncate">{job.brief}</span></a>
       <div className={cn(LINE, !live && onRun && TAP_ROW)}>
-        {live && <><ActMark act="think" size={12} /><span className="sr-only">{t.live}</span></>}
+        {live ? <><ActMark act="run" /><span className="sr-only">{t.live}</span></> : <Timer aria-hidden className={MARK} />}
         <span title={why} className={cn("min-w-0 flex-1 truncate tabular-nums", TONE_CLASSES[live ? "info" : "danger"].text)}>{why}</span>
         {!live && onRun && <Button size="xs" variant="outline" className={TAP} aria-label={t.runAgainOf(job.brief)} disabled={busy} onClick={() => onRun(job)}><RotateCcw aria-hidden />{t.runAgain}</Button>}
       </div>
@@ -267,7 +268,7 @@ export function useComingCard(on: boolean): CardView & { due: number; reminders:
   };
 }
 
-const PART = "text-sm font-semibold";
+const PART = "flex items-center gap-1.5 text-sm font-semibold";
 
 /** The expanded layer: every open reminder and every job, with their pages one click away. */
 export function ComingPanel() {
@@ -280,7 +281,7 @@ export function ComingPanel() {
     <div className="flex min-w-0 flex-col gap-4">
       <Problems s={s} />
       <section aria-label={t.reminders} className="flex min-w-0 flex-col gap-1">
-        <h3 className={PART}>{t.reminders}</h3>
+        <h3 className={PART}><BellRing aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.reminders}</h3>
         {s.onAdded && <RemindLine onAdded={s.onAdded} />}
         {due.length > OVERDUE_ROWS_MAX && <Button size="xs" variant="ghost" className={cn("self-start", TAP, TAP_SPACE)} disabled={s.busy} onClick={() => s.onMoveAll(due)}>{t.overdueAll(due.length)}</Button>}
         {due.length + upcoming.length === 0 && <NothingNow>{s.facts.loading ? t.loading : s.remindersUnread ? notChecked(s.failed) : t.noReminders}</NothingNow>}
@@ -288,7 +289,7 @@ export function ComingPanel() {
         <ShowMore left={reminders.left} onMore={reminders.more} seeAll={{ href: REMINDERS_HREF, label: t.openReminders }} />
       </section>
       <section aria-label={t.jobs} className="flex min-w-0 flex-col gap-1">
-        <h3 className={PART}>{t.jobs}</h3>
+        <h3 className={PART}><Timer aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.jobs}</h3>
         {s.jobs.jobs.length === 0 && <NothingNow>{s.facts.loading ? t.loading : s.jobs.okAt === undefined ? notChecked(s.failed) : t.noJobs}</NothingNow>}
         <ul className="flex min-w-0 flex-col gap-1">
           {jobs.visible.map((j) => {
@@ -297,7 +298,7 @@ export function ComingPanel() {
             return (
               <li key={j.id} className={ROW}>
                 <a href={hashHref(`/jobs/${j.id}`)} title={j.brief} className={TITLE}><span className="truncate">{j.brief}</span></a>
-                <span className="text-xs text-muted-foreground tabular-nums">{kindLabel(j)} · {j.status === "active" ? countdown(j.nextDueAt, s.now) : statusOf(j).text}</span>
+                <span className={cn(LINE, "text-muted-foreground tabular-nums")}><Timer aria-hidden className={MARK} /><span className="min-w-0 truncate">{kindLabel(j)} · {j.status === "active" ? countdown(j.nextDueAt, s.now) : statusOf(j).text}</span></span>
               </li>
             );
           })}

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Shrink } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { words } from "../../lang/lang.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import type { Approval } from "../../host/approvals.ts";
@@ -93,7 +94,7 @@ export function CompactedDivider({ at, summary, carried, running }: { at: string
   const line = (
     <>
       <span aria-hidden className="h-px flex-1 bg-border" />
-      <span className="inline-flex items-center gap-1.5"><Shrink aria-hidden className="size-3.5" />{label}{!!carried && ` · ${t.carried(carried)}`}{!running && at && <> · <RelativeTime iso={at} clock /></>}</span>
+      <span className="inline-flex items-center gap-1.5">{running ? <ActMark act="think" /> : <Shrink aria-hidden className="size-3.5" />}{label}{!!carried && ` · ${t.carried(carried)}`}{!running && at && <> · <RelativeTime iso={at} clock /></>}</span>
       <span aria-hidden className="h-px flex-1 bg-border" />
     </>
   );

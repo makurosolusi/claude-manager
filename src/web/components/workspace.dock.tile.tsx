@@ -1,6 +1,7 @@
 // A quiet card of the Overview: its icon, its title and one live fact. Opened, it spans the row and shows the whole card.
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { Activity, BellRing, CalendarClock, ChevronRight, Clapperboard, Globe, GraduationCap, History, Images, ListChecks, MessageSquare, NotebookPen, Send, Users, type LucideIcon } from "lucide-react";
+import { ChevronRight } from "lucide-react";
+import { ICONS } from "@/components/workspace.dock.icons.ts";
 import { CountMark, dockCardDomId, DROP_RING, HEADER_ROOM, ReorderHandle, TILE_TITLE, TitleRow, WIDGET_BAND, WIDGET_BODY, WIDGET_CARD, WIDGET_HEAD, WIDGET_SLOT, WidgetHead, type CardCount, type CardReorder } from "@/components/workspace.dock.cards.tsx";
 import { CardControls, NARROW_ON_HOVER, QuietControls } from "@/components/workspace.dock.menu.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
@@ -11,11 +12,6 @@ import { heldName } from "@/lib/workspace.dock.read.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { flyFrom } from "@/lib/move.ts";
 import type { DockCardId } from "@/lib/workspace.layout.ts";
-
-const ICONS: Record<DockCardId, LucideIcon> = {
-  video: Clapperboard, needs: BellRing, since: History, work: ListChecks, requests: MessageSquare, now: Activity, coming: CalendarClock,
-  people: Users, browser: Globe, files: Images, notes: NotebookPen, telegram: Send, learning: GraduationCap,
-};
 
 export interface TileProps {
   id: DockCardId; title: string; head?: ReactNode;
@@ -55,12 +51,12 @@ export function DockTile({ id, title, head, fact, count, warn, open, wide, onTog
   }, [open, wide]);
   const Icon = ICONS[id];
   return (
-    <div ref={slot} data-widget={id} style={{ minHeight: pending ? height.data : undefined }} className={cn(WIDGET_SLOT, wide && "col-span-full", reorder?.over && DROP_RING)} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
+    <div ref={slot} data-widget={id} style={{ minHeight: pending ? height.data : undefined }} className={cn(WIDGET_SLOT, !open && "@container/tile", wide && "col-span-full", reorder?.over && DROP_RING)} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
       <details id={dockCardDomId(id)} open={open} onToggle={(e) => { if (e.currentTarget.open !== open) onToggle(id, e.currentTarget.open); }} className={cn(WIDGET_CARD, "h-full")}>
         <summary onClick={() => { from.current = slot.current?.getBoundingClientRect() ?? null; }}
           // Closed, it fills the slot, so the two tiles of a row are equally tall.
           className={open ? cn(WIDGET_HEAD, HEADER_ROOM[[tool, reorder, menu].filter(Boolean).length]) : cn(WIDGET_BAND, "flex h-full min-h-14 flex-col gap-0.5 px-2.5 py-2", FOCUS)}>
-          {open ? <WidgetHead title={title}><CountMark count={count} />{head}</WidgetHead> : (
+          {open ? <WidgetHead id={id} title={title}><CountMark count={count} />{head}</WidgetHead> : (
             <>
               <span className={TILE_TITLE}>
                 <Icon aria-hidden className="size-3.5 shrink-0" />

@@ -17,6 +17,23 @@ describe("a narrow Overview stays readable", () => {
     expect(out).not.toContain("sr-only"); // no separate mark in a tile
     expect(tile({})).not.toContain("tone-warning");
   });
+  test("a card keeps its icon closed and open", () => {
+    for (const open of [false, true]) {
+      expect(tile({ id: "notes", open })).toContain("lucide-notebook-pen");
+      expect(tile({ id: "work", open })).toContain("lucide-list-checks");
+      expect(tile({ id: "needs", open })).toMatch(/lucide-(circle-help|circle-question)/);
+      expect(tile({ id: "requests", open })).toContain("lucide-clipboard-list");
+    }
+    expect(tile({ id: "work", open: true })).toMatch(/lucide-chevron-right[\s\S]*lucide-list-checks[\s\S]*>Reminders</);
+  });
+  test("a closed tile's grip shows muted without a hover, its menu only on hover", () => {
+    const noop = () => {};
+    const out = tile({ reorder: { over: false, onMove: noop, onDragStart: noop, onDragEnd: noop, onDragOver: noop, onDrop: noop }, menu: createElement("i", { "data-menu": true }) });
+    expect(out).toMatch(/<span class="[^"]*max-sm:hidden[^"]*opacity-60[^"]*@max-\[170px\]\/tile:opacity-0[^"]*"><button[^>]*draggable/);
+    expect(out).toMatch(/<span class="inline-flex opacity-0 [^"]*"><i data-menu/);
+    // The width that hides the grip is the tile's own, not the column's.
+    expect(out).toMatch(/^<div data-widget="coming" class="[^"]*@container\/tile/);
+  });
   test("tiles of one row are as tall as each other", () => {
     expect(tile({})).toMatch(/<summary[^>]*class="[^"]*\bh-full\b/);
   });

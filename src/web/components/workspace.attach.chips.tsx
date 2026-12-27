@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CircleAlert, File as FileIcon, Image as ImageIcon, Pencil, Undo2, X } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { Lightbox, LIGHTBOX_BTN } from "@/components/chat.lightbox.tsx";
 import { ScreenshotEditor } from "@/components/screenshot.editor.lazy.tsx";
 import { isGenericName } from "../../attachments/picture.marks.ts";
@@ -58,6 +59,7 @@ function Chip({ a, n, onRemove, onInsert, onDraw, onUndoDraw }: { a: Attachment;
     <li className="flex shrink-0 items-center gap-1 rounded-lg bg-foreground/[0.06] p-0.5 text-xs" data-status={a.status}>
       {preview
         ? <button type="button" aria-label={t.open(label)} onClick={() => setOpen(true)} className="size-8 shrink-0 overflow-hidden rounded-md outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11"><img src={preview} alt="" draggable={false} className="size-full object-cover" /></button>
+        : a.status === "uploading" ? <ActMark act="send" size={16} className="ml-1" />
         : <Icon aria-hidden className={a.status === "error" ? "ml-1 size-4 shrink-0 text-destructive" : "ml-1 size-4 shrink-0 text-muted-foreground"} />}
       {(shown || noPreview || noDraw || a.status === "uploading" || a.status === "error") && (
         <span className="flex min-w-0 flex-col">

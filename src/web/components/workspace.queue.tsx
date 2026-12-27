@@ -1,3 +1,4 @@
+import { Clock } from "lucide-react";
 import type { PendingSend } from "@/components/manager.session.actions.tsx";
 import { pendingLabel } from "@/lib/claude.retry.ts";
 import { inLineWords } from "@/lib/managers.status.ts";
@@ -38,11 +39,12 @@ export function QueuedLine({ message: p, running, name, onTakeBack, onEdit, onDi
   const waits = p.before !== undefined;
   const label = waits ? inLineWords(p.before!) : pendingLabel(!!p.uuid, running, name);
   if (p.back === "read") return <>{t.read}</>;
-  if (!p.uuid || !(running || waits) || !onTakeBack) return <>{label}</>;
+  const clock = <Clock aria-hidden className="mr-1 inline size-3.5 align-text-bottom" />;
+  if (!p.uuid || !(running || waits) || !onTakeBack) return <>{clock}{label}</>;
   const busy = p.back === "asking";
   return (
     <>
-      {p.back === "failed" ? t.noAnswer : label}
+      {clock}{p.back === "failed" ? t.noAnswer : label}
       {!p.bare && <button type="button" className={ACT} disabled={busy} onClick={() => onTakeBack(true)}>{t.change}</button>}
       <button type="button" className={ACT} disabled={busy} onClick={() => onTakeBack(false)}>{t.takeBack}</button>
     </>

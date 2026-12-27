@@ -211,6 +211,9 @@ describe("SystemMessage", () => {
     expect(line({ at: null, carried: 12 })).toContain("Memory tidied · 12 open things carried over");
     expect(line({ at: null, carried: 1 })).toContain("1 open thing carried over");
     expect(line({ at: null, running: true })).toContain("Tidying memory…");
+    expect(line({ at: null, running: true })).toContain('data-act="think"');
+    expect(line({ at: null, running: true })).not.toContain("lucide-shrink");
+    expect(line({ at: null })).toContain("lucide-shrink");
     setCurrentLang("id");
     try {
       expect(line({ at: null, carried: 12 })).toContain("Ingatan dirapikan · 12 hal terbuka ikut terbawa");

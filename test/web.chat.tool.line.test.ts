@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { failedText, toolLine } from "../src/web/lib/chat.tool.line.ts";
 import type { ToolCall } from "../src/web/lib/managers.model.ts";
 
@@ -23,6 +24,15 @@ describe("failed tool titles", () => {
     expect(f("KillShell", {})).toBe("Couldn't stop a shell");
     expect(f("mcp__cm__brain_search", {})).toBe("Couldn't look up brain notes");
     expect(f("mcp__cm__brain_update", {})).toBe("Couldn't edit a brain note");
+  });
+
+  test("an asked approval is said in words, and a failed one never reads as asked", () => {
+    const t = call("mcp__cm__approve", {}, "done");
+    expect(toolLine(t).text).toBe("Asked for your OK");
+    expect(toolLine({ ...t, status: "error" }).text).toBe("Couldn't ask for your OK");
+    setCurrentLang("id");
+    expect(toolLine({ ...t, status: "error" }).text).toBe("Gagal meminta persetujuan");
+    setCurrentLang("en");
   });
 
   test("verbs without a custom form fall back to Failed, commands stay as typed", () => {

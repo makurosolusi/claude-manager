@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Ellipsis, Globe } from "lucide-react";
+import { CircleHelp, Ellipsis, Globe } from "lucide-react";
 import { openIn, unread, useBrowserList, type BrowserList, type BrowserListState } from "@/components/workspace.dock.browser.read.ts";
 import { requestStop, STOP_SAY, StopConfirm, StopIcon } from "@/components/workspace.dock.browser.stop.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
@@ -10,7 +10,7 @@ import { closeMenu } from "@/components/manager.session.menu.tsx";
 import { MENU_ITEM } from "@/components/reminder.snooze.menu.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
-import { LiveDot } from "@/components/live.dot.tsx";
+import { ActMark } from "@/components/act.mark.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
 import { tileWatch } from "@/components/browser.tile.tsx";
@@ -22,7 +22,8 @@ import { ReadError } from "@/components/read.error.tsx";
 import { cardCount, NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { cn } from "@/lib/cn.ts";
 import { words } from "../../lang/lang.ts";
-import { lastStepText } from "@/lib/browser.activity.ts";
+import { activityStatus, lastStepText } from "@/lib/browser.activity.ts";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { elapsedText, liveDriverId, liveTitle } from "@/lib/browser.card.ts";
 import { browserName, needsYouReason, type BrowserSession } from "@/lib/browser.view.ts";
 import { useHeld } from "@/lib/held.use.ts";
@@ -138,11 +139,22 @@ function Thumb({ feed, session, connected }: { feed: BrowserFeed | null; session
 const watchHref = (id: string) => `#/browser?session=${encodeURIComponent(id)}`;
 
 /** `restored`: the row is from before a reload, so the dot does not say that it is open now. */
-const RowDot = ({ needs, restored }: { needs: boolean; restored: boolean }) =>
-  <LiveDot tone={restored ? "neutral" : needs ? "warning" : "info"} label={restored ? SAY().unread : needs ? SAY().waitsDot : SAY().openDot} />;
+function RowMark({ session, now, needs, restored }: { session: BrowserSession; now: number; needs: boolean; restored: boolean }) {
+  const size = "size-3.5 shrink-0";
+  return (
+    <span className="inline-flex shrink-0">
+      {restored ? <Globe aria-hidden className={cn(size, "text-muted-foreground")} />
+        : needs ? <CircleHelp aria-hidden className={cn(size, TONE_CLASSES.warning.text)} />
+        : activityStatus(session, now).key === "working" ? <ActMark act="web" />
+        : <Globe aria-hidden className={cn(size, "text-muted-foreground")} />}
+      <span className="sr-only">{restored ? SAY().unread : needs ? SAY().waitsDot : SAY().openDot}</span>
+    </span>
+  );
+}
 
 /** This chat's picture inside Working now: the first of its browsers (a waiting one first), drawn from the reading the Browser card already has. */
 export function HerePicture({ list: { list, feed, connected, restored }, chat }: { list: Pick<BrowserListState, "list" | "feed" | "connected" | "restored">; chat?: string }) {
+  const now = useNow(SECOND_TICK_MS);
   const s = splitBrowsers(list, chat).here[0];
   if (!s) return null;
   const needs = needsYouReason(s);
@@ -153,7 +165,7 @@ export function HerePicture({ list: { list, feed, connected, restored }, chat }:
         <Thumb key={s.id} feed={restored ? null : feed} session={s} connected={connected} />
         <div className="flex min-w-0 flex-1 flex-col gap-1 text-xs">
           <p className="flex min-w-0 items-center gap-1.5">
-            <RowDot needs={!!needs} restored={restored} />
+            <RowMark session={s} now={now} needs={!!needs} restored={restored} />
             <a href={watchHref(s.id)} aria-label={t.watchOf(ownedHead(s))} className={cn("focus-ring min-w-0 flex-1 rounded-sm hover:underline", TAP)}><Truncate>{ownedHead(s)}</Truncate></a>
           </p>
           {needs && <p className="line-clamp-2 break-words text-tone-warning-fg" title={needs}>{t.waitsBecause(needs)}</p>}
@@ -197,7 +209,7 @@ export function OwnedRow({ session: s, feed, connected, now, call, onStopped, re
         <Thumb feed={feed} session={s} connected={connected} />
         <div className="@container/act flex min-w-0 flex-1 flex-col gap-1 text-xs">
           <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
-            <RowDot needs={!!needs} restored={restored} />
+            <RowMark session={s} now={now} needs={!!needs} restored={restored} />
             <Truncate className="min-w-0 flex-1">{ownedHead(s)}</Truncate>
           </p>
           {needs && <p className="line-clamp-2 break-words text-tone-warning-fg" title={needs}>{t.waitsBecause(needs)}</p>}

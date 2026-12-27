@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { AlertTriangle, Hourglass, ListChecks, SquareTerminal, User, X } from "lucide-react";
+import { Activity, AlertTriangle, History, Hourglass, ListChecks, ListTodo, SquareTerminal, TriangleAlert, User, X, type LucideIcon } from "lucide-react";
 import type { Board, Debt, NowRow } from "../../board/board.types.ts";
 import { SMART_PAGE_ROWS } from "@/components/requests.smart.list.tsx";
 import { WorkBody, workCount } from "@/components/workspace.dock.work.tsx";
@@ -48,9 +48,9 @@ export const useTaskHref = (): ((stepId: string) => string) => {
   return (stepId) => link({ task: stepId });
 };
 
-const Section = ({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) => (
+const Section = ({ icon: Icon, title, count, children }: { icon: LucideIcon; title: string; count?: number; children: React.ReactNode }) => (
   <section aria-label={title} className="flex flex-col gap-1.5">
-    <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{title}{count !== undefined && <span className="ml-1 font-normal">{count}</span>}</h3>
+    <h3 className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase"><Icon aria-hidden className="size-3.5 shrink-0" /><span>{title}{count !== undefined && <span className="ml-1 font-normal">{count}</span>}</span></h3>
     {children}
   </section>
 );
@@ -134,12 +134,12 @@ export function BoardBody({ board, loading, error, shells = [], onOpenShell, roo
       {board && (
         <div className={roomy ? "grid gap-6 lg:grid-cols-2" : "contents"}>
           <div className={roomy ? "flex min-w-0 flex-col gap-6" : "contents"}>
-            <Section title={t.now} count={board.now.length}>{board.now.length ? <ul className="flex flex-col gap-1.5">{board.now.map((r, i) => { const sh = r.kind === "shell" && onOpenShell ? shellOfRow(shells, r.last, r.taskId) : undefined; return <NowItem key={i} row={r} onOpen={sh && (() => onOpenShell!(sh.taskId))} />; })}</ul> : <p className="text-sm text-muted-foreground">{t.idle}</p>}</Section>
-            <Section title={t.tasks} count={workCount(board)?.n}>{board.steps.length ? <WorkBody board={board} onAsk={onAsk} readOnly={!onAsk} size={SMART_PAGE_ROWS} search={search} /> : <p className="text-sm text-muted-foreground">{t.noTasks}</p>}</Section>
+            <Section icon={Activity} title={t.now} count={board.now.length}>{board.now.length ? <ul className="flex flex-col gap-1.5">{board.now.map((r, i) => { const sh = r.kind === "shell" && onOpenShell ? shellOfRow(shells, r.last, r.taskId) : undefined; return <NowItem key={i} row={r} onOpen={sh && (() => onOpenShell!(sh.taskId))} />; })}</ul> : <p className="text-sm text-muted-foreground">{t.idle}</p>}</Section>
+            <Section icon={ListTodo} title={t.tasks} count={workCount(board)?.n}>{board.steps.length ? <WorkBody board={board} onAsk={onAsk} readOnly={!onAsk} size={SMART_PAGE_ROWS} search={search} /> : <p className="text-sm text-muted-foreground">{t.noTasks}</p>}</Section>
           </div>
           <div className={roomy ? "flex min-w-0 flex-col gap-6" : "contents"}>
-            <Section title={t.debt} count={board.debt.length}>{board.debt.length ? <ul className="flex flex-col gap-3">{board.debt.map((d, i) => (d.kind === "unverified" ? <DebtLine key={i} debt={d} at={board.at} /> : <li key={i} className="text-sm break-words">{labelled(d)}</li>))}</ul> : <p className="text-sm text-muted-foreground">{t.noDebt}</p>}</Section>
-            <Section title={t.last}>{board.card ? <WorkCard card={board.card} /> : <p className="text-sm text-muted-foreground">{t.noCard}</p>}</Section>
+            <Section icon={TriangleAlert} title={t.debt} count={board.debt.length}>{board.debt.length ? <ul className="flex flex-col gap-3">{board.debt.map((d, i) => (d.kind === "unverified" ? <DebtLine key={i} debt={d} at={board.at} /> : <li key={i} className="text-sm break-words">{labelled(d)}</li>))}</ul> : <p className="text-sm text-muted-foreground">{t.noDebt}</p>}</Section>
+            <Section icon={History} title={t.last}>{board.card ? <WorkCard card={board.card} /> : <p className="text-sm text-muted-foreground">{t.noCard}</p>}</Section>
           </div>
         </div>
       )}

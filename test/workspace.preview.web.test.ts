@@ -60,6 +60,7 @@ describe("PreviewTab", () => {
     for (const w of ["Fill", "390", "768", "1280"]) expect(out).toContain(`>${w}<`);
     expect(out).toContain('target="_blank"');
     expect(out).toContain("Preview is up");
+    expect(out).toContain("lucide-server");
   });
   test("a down preview shows no iframe; with no targets it says so", () => {
     expect(html([{ ...info, state: "down" }])).not.toContain("<iframe");

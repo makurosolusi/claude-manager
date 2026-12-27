@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { BookOpen, Bot, Brain, BellRing, CircleHelp, CircleStop, ClipboardList, Coins, History, ImageIcon, LayoutDashboard, Link, ListChecks, ListPlus, ListTodo, MessagesSquare, Moon, Plug, Search, Send, ShieldCheck, SlidersHorizontal, Sparkles, SquareTerminal, Globe, Timer, Volume2, Wrench } from "lucide-react";
+import { BookOpen, Bot, Brain, BellRing, CircleHelp, CircleStop, ClipboardList, Coins, History, ImageIcon, LayoutDashboard, Link, ListChecks, ListPlus, ListTodo, MessagesSquare, Moon, Network, Plug, Search, Send, ShieldCheck, SlidersHorizontal, Sparkles, SquareTerminal, Globe, Timer, Volume2, Wrench } from "lucide-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { ToolGroup } from "../src/web/components/chat.tool.group.tsx";
@@ -37,6 +37,8 @@ describe("the table of tools", () => {
     ["mcp__cm__speak", Volume2, "speak"], ["mcp__cm__voice_use", Volume2, "speak"], ["mcp__cm__proof_share", ImageIcon, "send"],
     ["mcp__cm__list_workers", Bot, "look"], ["mcp__cm__status", Bot, "look"], ["mcp__cm__app_read", LayoutDashboard, "look"], ["mcp__cm__usage", Coins, "look"], ["mcp__cm__guide", BookOpen, "look"],
     ["mcp__cm__app_change", SlidersHorizontal, "tool"], ["mcp__cm__sleep", Moon, "tool"], ["mcp__cm__open_link", Link, "look"],
+    ["mcp__cm__approve", ShieldCheck, "tool"], ["mcp__cm__show_owner", ImageIcon, "send"], ["mcp__cm__drive_dashboard", LayoutDashboard, "tool"],
+    ["mcp__cm__manager_switch_division", Network, "tool"], ["mcp__cm__central_delegate", Send, "send"], ["mcp__cm__central_overview", LayoutDashboard, "look"],
   ] as const;
   test("every tool has its own icon and act, and words without its raw name", () => {
     for (const [name, icon, act] of rows) {

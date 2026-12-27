@@ -1,4 +1,5 @@
 // The pictures shared of a piece of work, kept with it: one section for a task's and a request's details.
+import { ClipboardCheck } from "lucide-react";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { ProofCard } from "@/components/proof.card.tsx";
 import { Stamp } from "@/components/stamp.tsx";
@@ -23,7 +24,7 @@ export function ProofSection({ proofs, finished, hidePaths, className }: { proof
   if (!proofs.items.length) return finished ? <p className={cn("text-sm text-muted-foreground", className)}>{t.none}</p> : null;
   return (
     <section aria-label={t.proof} className={cn("flex min-w-0 flex-col gap-2", className)}>
-      <h3 className="text-xs font-medium text-muted-foreground">{t.proof}</h3>
+      <h3 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><ClipboardCheck aria-hidden className="size-3.5 shrink-0" />{t.proof}</h3>
       <ul className="flex flex-col gap-3">
         {visible.map((p) => (
           <li key={p.cmProof} className="flex min-w-0 flex-col gap-1">

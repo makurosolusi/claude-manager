@@ -154,11 +154,14 @@ describe("Browser widget", () => {
     expect(large.match(/aria-label="Take over detected/g)?.length).toBe(20);
     expect(large).toContain("Show more (2 left)");
   });
-  test("a browser we started carries a live dot", () => {
+  test("a browser we started is a globe, moving only while its agent is at work", () => {
     const s = { id: "o1", url: "https://example.com", title: "Shop", startedBy: "owner", owner: {}, createdAt: 1 } as unknown as BrowserSession;
-    const out = renderToStaticMarkup(createElement(OwnedRow, { session: s, feed: null, connected: false, now: 2000, onStopped: () => {} }));
-    expect(out).toContain("motion-safe:animate-ping motion-reduce:hidden");
-    expect(out).toContain('<span class="sr-only">Open</span>');
+    const row = (session: BrowserSession) => renderToStaticMarkup(createElement(OwnedRow, { session, feed: null, connected: false, now: 2000, onStopped: () => {} }));
+    const still = row(s);
+    expect(still).toContain("lucide-globe");
+    expect(still).not.toContain("data-act");
+    expect(still).toContain('<span class="sr-only">Open</span>');
+    expect(row({ ...s, signals: { lastStepAt: 1500 } } as unknown as BrowserSession)).toContain('data-act="web"');
   });
   test("an agent's browser row: two short text lines, one row of actions (Watch, Take over, Stop icon), a menu when narrow", () => {
     const s = { id: "o2", url: "http://127.0.0.1:5981/login", title: "claude-manager", startedBy: "agent", owner: { agent: "manager", task: "QC batch 7" }, lastAction: "eval", createdAt: 0 } as unknown as BrowserSession;
