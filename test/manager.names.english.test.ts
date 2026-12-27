@@ -31,8 +31,8 @@ describe("English pools", () => {
     expect(pickName([])).toBe("mango");
     expect(pickName(["mango"], "en")).toBe("rambutan");
   });
-  test("nameStyle id picks the Indonesian pools; the default setting is en", () => {
-    expect(MANAGERS_DEFAULTS.nameStyle).toBe("en");
+  test("nameStyle id picks the Indonesian pools; the default setting is people", () => {
+    expect(MANAGERS_DEFAULTS.nameStyle).toBe("people");
     expect(pickName([], "id")).toBe(FRUIT_NAMES[0]);
     const en = rec("a", "2026-01-01"), id = rec("a", "2026-01-01");
     assignCallName(en, [en]);

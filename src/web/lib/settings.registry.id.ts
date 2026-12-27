@@ -13,7 +13,7 @@ export const ENTRY_TEXT_ID: Readonly<Record<string, EntryText>> = {
   ownerLanguage: { label: "Manager menulis kepada saya dalam", help: "Bahasa yang dipakai semua manager dan helper saat menulis kepada Anda. Ikuti bahasa pesan saya: dijawab dalam bahasa yang Anda tulis." },
   ownerAddress: { label: "Sapaan dari manager", help: "Sapaan seperti Bu, Mbak, atau Kak; \"Anda\" atau \"you\" berarti tanpa sapaan. Kosong: belum ditanyakan." },
   ownerName: { label: "Nama depan Anda", help: "Sesekali dipakai agar manager terdengar lebih ramah. Kosong: tidak diketahui. Tetap di komputer ini." },
-  nameStyle: { label: "Gaya nama", help: "Bahasa untuk nama baru yang dibuat otomatis, seperti nama panggilan manager dan nama terminal: English (bawaan) atau Indonesia. Nama yang sudah ada tidak berubah." },
+  nameStyle: { label: "Gaya nama", help: "Nama yang diberikan ke manager dan terminal: nama orang (bawaan; terminal memakai nama buah), atau nama hewan dalam bahasa Inggris atau Indonesia. Nama yang sudah diberikan tetap, kecuali nama hewan yang bukan Anda pilih, yang dipindahkan sekali saat start berikutnya." },
   privacy: { label: "Mode privasi", help: "Sembunyikan detail mesin sekarang, untuk screenshot. Berakhir saat dashboard dijalankan ulang." },
   dashboardPrivacy: { label: "Selalu mulai dalam mode privasi", help: "Nyalakan mode privasi setiap kali dashboard dijalankan." },
   storePromptText: { label: "Simpan teks prompt", help: "Simpan teks prompt di database lokal; mati hanya menyimpan metadata." },

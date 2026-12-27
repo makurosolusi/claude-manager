@@ -1,4 +1,5 @@
 // Terminal names: fruit names as defaults (English; Indonesian with nameStyle "id"), and the rules for a name the owner types. Pure (the server imports it too).
+import type { NameStyle } from "../../config/config.namestyle.ts";
 
 /** Default English names, handed out in this order. */
 export const FRUIT_NAMES_EN = [
@@ -21,7 +22,7 @@ export const NAME_MAX = 40;
 const key = (name: string) => name.toLocaleLowerCase();
 
 /** The first fruit of the `style` list no terminal uses; once all are used, "<fruit>-2", then "-3" and so on. */
-export function pickName(used: Iterable<string>, style: "en" | "id" = "en"): string {
+export function pickName(used: Iterable<string>, style: NameStyle = "en"): string {
   const taken = new Set([...used].map(key));
   const fruits: readonly string[] = style === "id" ? FRUIT_NAMES : FRUIT_NAMES_EN;
   for (let round = 1; ; round++) {

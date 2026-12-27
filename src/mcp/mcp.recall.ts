@@ -22,7 +22,9 @@ const matches = (p: DeviceProject, want: string) => [p.name, p.name.split("/").p
 /** The one eligible project `name` (short name or manager call name) points at; throws when none or several do. */
 function pick(projects: DeviceProject[], name: string, cwd: string): DeviceProject {
   const want = lower(name.trim());
-  const found = projects.filter((p) => matches(p, want));
+  // A current name wins; a former call name answers only when no project matches as it is now.
+  const current = projects.filter((p) => matches(p, want));
+  const found = current.length ? current : projects.filter((p) => p.manager?.aliases?.includes(want));
   if (found.length === 1) return found[0]!;
   if (found.length > 1) throw new CliError(`${found.length} projects are called ${JSON.stringify(name)}: use a manager call name or the two-part name (${found.map((p) => p.name).join(", ")}).`);
   if (want === lower(shortName(cwd)) || want === lower(shortName(cwd).split("/").pop() ?? "")) throw new CliError("that is this project: use brain_search for its notes.");

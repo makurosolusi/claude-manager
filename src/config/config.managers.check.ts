@@ -68,7 +68,7 @@ export function managersSettings(config: Partial<Config>): { settings: ManagersS
   const input = raw.terminalInput;
   if (input !== undefined) TERMINAL_INPUTS.includes(input) ? (settings.terminalInput = input as TerminalInput) : bad("terminalInput", 'must be "loopback" or "paired"');
   const style = raw.nameStyle;
-  if (style !== undefined) NAME_STYLES.includes(style as NameStyle) ? (settings.nameStyle = style as NameStyle) : bad("nameStyle", 'must be "en" or "id"');
+  if (style !== undefined) NAME_STYLES.includes(style as NameStyle) ? (settings.nameStyle = style as NameStyle) : bad("nameStyle", 'must be "people", "en" or "id"');
   for (const key of Object.values(SOUND_KEYS)) {
     const id = raw[key];
     if (id === undefined) continue;

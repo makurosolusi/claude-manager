@@ -1,9 +1,10 @@
 import { CliError } from "../cli.error.ts";
 import type { NameStyle } from "../config/config.namestyle.ts";
 import { RAW_EN } from "./manager.animals.en.ts";
+import { hashId, PEOPLE, personOf, pickPerson } from "./manager.people.ts";
 import type { ManagerRecord } from "./manager.record.ts";
 
-// A manager's call name: an English animal ("goat"; Indonesian "kambing" with nameStyle "id"), unique on this device, with an emoji and a colour for its avatar.
+// A manager's call name: a person's name ("lena"; an animal with nameStyle "en" or "id"), unique on this device. An animal has an emoji and a colour for its avatar.
 // The name addresses it as <call>@<project> (the label stays the permanent identity); the owner may rename it.
 
 export interface Animal { id: string; emoji: string; hue: number }
@@ -35,22 +36,18 @@ export const ALL_ANIMALS: readonly Animal[] = [...ANIMALS_EN, ...ANIMALS];
 /** The pool new call names come from. */
 export const poolFor = (style: NameStyle): readonly Animal[] => (style === "id" ? ANIMALS : ANIMALS_EN);
 
-/** A stable 32-bit hash of `s` (FNV-1a), so the same manager id always starts at the same animal. */
-function hash(s: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
-  return h >>> 0;
-}
-
 /** The first animal from a seed-chosen start whose id is not in `taken`; the seed's own animal when the whole pool is taken (the call name then gets a suffix). */
 export function pickAnimal(seed: string, taken: ReadonlySet<string> = new Set(), pool: readonly Animal[] = ANIMALS_EN): Animal {
-  const start = hash(seed) % pool.length;
+  const start = hashId(seed) % pool.length;
   for (let k = 0; k < pool.length; k++) {
     const a = pool[(start + k) % pool.length]!;
     if (!taken.has(a.id)) return a;
   }
   return pool[start]!;
 }
+
+/** The face `name` itself stands for (a person or an animal), or undefined. */
+const faceOf = (name: string): string | undefined => (PEOPLE.includes(name) ? name : ALL_ANIMALS.find((a) => a.id === name)?.id);
 
 /** `raw` as a call name (lowercased, other characters turned into "-"), or null when it cannot be one. */
 export function slugCall(raw: string): string | null {
@@ -66,22 +63,28 @@ export function uniqueCall(base: string, taken: ReadonlySet<string>): string {
 
 const callsOf = (managers: readonly Pick<ManagerRecord, "callName">[]): Set<string> => new Set(managers.map((m) => m.callName).filter((c): c is string => !!c));
 
-/** Gives `rec` an animal of the `style` pool and a device-unique call name among `managers` (a record already in the list is ignored by id); the name is auto-assigned. */
+/** Every name that already reaches one of `managers`: its call name and the names it had before. */
+export const namesInUse = (managers: readonly Pick<ManagerRecord, "callName" | "aliases">[]): Set<string> => new Set([...callsOf(managers), ...managers.flatMap((m) => m.aliases ?? [])]);
+
+/**
+ * Gives `rec` a person's name (style "people") or an animal of the `style` pool, and a device-unique call name among `managers`
+ * (a record already in the list is ignored by id); the name is auto-assigned. `animal` holds the id of the face either way.
+ */
 export function assignCallName(rec: Pick<ManagerRecord, "id" | "callName" | "animal" | "callNameSource">, managers: readonly ManagerRecord[], style: NameStyle = "en"): void {
   const others = managers.filter((m) => m.id !== rec.id);
-  const taken = callsOf(others);
-  const animal = pickAnimal(rec.id, taken, poolFor(style));
-  rec.animal = animal.id;
-  rec.callName = uniqueCall(animal.id, taken);
+  const taken = style === "people" ? namesInUse(others) : callsOf(others);
+  const base = style === "people" ? pickPerson(rec.id, taken) : pickAnimal(rec.id, taken, poolFor(style)).id;
+  rec.animal = base;
+  rec.callName = uniqueCall(base, taken);
   rec.callNameSource = "auto";
 }
 
-/** Gives every record without a call name one, oldest first so the same records always get the same animals. Idempotent; returns how many it set. */
+/** Gives every record without a call name one, oldest first so the same records always get the same names. Idempotent; returns how many it set. */
 export function backfillCallNames(managers: ManagerRecord[], style: NameStyle = "en"): number {
   let n = 0;
   for (const m of [...managers].sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")))) {
     if (m.callName && m.animal) continue;
-    if (m.callName) m.animal = ALL_ANIMALS.find((a) => a.id === m.callName!.replace(/-\d+$/, ""))?.id ?? pickAnimal(m.id).id;
+    if (m.callName) m.animal = faceOf(m.callName.replace(/-\d+$/, "")) ?? (style === "people" ? personOf(m.id) : pickAnimal(m.id).id);
     else assignCallName(m, managers, style);
     n++;
   }
@@ -98,8 +101,8 @@ function earlierCall(name: string, taken: ReadonlySet<string>): string {
 }
 
 /**
- * The owner's rename: `name` (validated, device-unique, else 409) or null for a new animal. With `donor` (the record a
- * fresh session replaces) `rec` takes the donor's name and animal, and the donor keeps the face under "<name>-old".
+ * The owner's rename: `name` (validated, device-unique, else 409) or null for a new one. With `donor` (the record a
+ * fresh session replaces) `rec` takes the donor's name, former names and face, and the donor keeps the face under "<name>-old".
  */
 export function setCallName(rec: ManagerRecord, managers: readonly ManagerRecord[], name: string | null, donor?: ManagerRecord, style: NameStyle = "en"): void {
   if (name === null) return assignCallName(rec, managers, style);
@@ -108,8 +111,11 @@ export function setCallName(rec: ManagerRecord, managers: readonly ManagerRecord
   if (managers.some((m) => m.id !== rec.id && m.id !== donor?.id && m.callName === call)) throw new CliError(`callName: "${call}" is taken by another manager on this device`, 1, "conflict");
   rec.callName = call;
   rec.callNameSource = donor?.callNameSource ?? "owner";
-  rec.animal = donor?.animal ?? rec.animal ?? pickAnimal(rec.id).id;
+  rec.animal = donor?.animal ?? rec.animal ?? (style === "people" ? personOf(rec.id) : pickAnimal(rec.id).id);
   if (donor) {
+    // Who calls a former name means the chat that goes on, not the replaced one.
+    if (donor.aliases?.length) rec.aliases = [...new Set([...(rec.aliases ?? []), ...donor.aliases])];
+    delete donor.aliases;
     donor.callName = earlierCall(call, callsOf(managers.filter((m) => m.id !== donor.id)));
     donor.animal = rec.animal;
     donor.callNameSource = "auto";

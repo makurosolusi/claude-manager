@@ -58,7 +58,7 @@ export interface ManagersSettings {
   managerApprovalGraceMin: number;
   /** Days a closed browser session's log and page thumbnails are kept (src/browser/browser.history.ts). */
   browserHistoryDays: number;
-  /** Which pool new generated names come from: English (default) or Indonesian. Existing names stay. */
+  /** Which names are generated: people (default), or animals in English or Indonesian. Given names stay, but for the one-time move at host start. */
   nameStyle: NameStyle;
   /** Lines of "what the owner did lately" he removed (src/brain/brain.lately.ts). */
   memoryLatelyHidden: LatelyKind[];
@@ -100,7 +100,7 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
   managerApprovals: true,
   managerApprovalGraceMin: 2,
   browserHistoryDays: 30,
-  nameStyle: "en",
+  nameStyle: "people",
   memoryLatelyHidden: [],
 };
 

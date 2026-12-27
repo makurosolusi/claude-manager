@@ -114,8 +114,9 @@ describe("floating notes panel helpers", () => {
 
 describe("settings choice labels", () => {
   test("name style shows words, other choices stay as stored", () => {
-    expect(valueLabel("nameStyle", "en")).toBe("English (default)");
-    expect(valueLabel("nameStyle", "id")).toBe("Indonesian");
+    expect(valueLabel("nameStyle", "people")).toBe("People (default)");
+    expect(valueLabel("nameStyle", "en")).toBe("Animals, English");
+    expect(valueLabel("nameStyle", "id")).toBe("Animals, Indonesian");
     expect(valueLabel("terminalInput", "loopback")).toBe("loopback");
   });
 });

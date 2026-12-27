@@ -17,7 +17,7 @@ const SAY = words(
     managerApprovalGraceMin: { label: "Manager answer window", help: "Minutes a helper's prompt waits for its manager while you sleep before it is denied (1 to 10)." },
     logDetail: { label: "Log detail", help: "What Logs records per action: full, basic (names only) or off (only who, what kind and the outcome)." },
     logValues: { full: "full", basic: "basic", off: "off" },
-    nameValues: { en: "English (default)", id: "Indonesian" },
+    nameValues: { people: "People (default)", en: "Animals, English", id: "Animals, Indonesian" },
     about: {
       general: "Appearance, language, privacy and updates.",
       notifications: "How you hear from managers: Telegram, sounds and alerts.",
@@ -43,7 +43,7 @@ const SAY = words(
     managerApprovalGraceMin: { label: "Waktu tunggu jawaban manager", help: "Berapa menit permintaan helper menunggu managernya saat Anda tidur sebelum ditolak (1 sampai 10)." },
     logDetail: { label: "Rincian log", help: "Yang dicatat Log untuk tiap tindakan: lengkap, dasar (nama saja), atau mati (hanya siapa, jenisnya, dan hasilnya)." },
     logValues: { full: "lengkap", basic: "dasar", off: "mati" },
-    nameValues: { en: "English (bawaan)", id: "Indonesia" },
+    nameValues: { people: "Orang (bawaan)", en: "Hewan, Inggris", id: "Hewan, Indonesia" },
     about: {
       general: "Tampilan, bahasa, privasi, dan pembaruan.",
       notifications: "Cara manager memberi kabar: Telegram, suara, dan peringatan.",
@@ -145,7 +145,7 @@ const ALL: readonly SettingEntry[] = [
   cfg("general", "ownerLanguage", "Managers write to me in", "The language every manager and helper writes to you in. Follow my messages answers in the language you write.", ["language", "locale", "reply", "indonesian", "owner"], { group: "Language", control: "language" }),
   cfg("general", "ownerAddress", "How managers address you", "A title such as Bu, Mbak or Kak; \"Anda\" or \"you\" means no title. Empty: not asked yet.", ["address", "title", "honorific", "call", "pak", "bu", "owner"], { group: "Language" }),
   cfg("general", "ownerName", "Your first name", "Used now and then so managers sound warmer. Empty: unknown. Stays on this computer.", ["name", "nickname", "call", "owner"], { group: "Language" }),
-  cfg("general", "nameStyle", "Name style", "Language of new generated names, such as manager call names and terminal names: English (default) or Indonesian. Names already given stay.", ["name", "names", "english", "indonesian", "animal", "fruit", "language"], { group: "Language" }),
+  cfg("general", "nameStyle", "Name style", "The names managers and terminals get: people (default; terminals get fruit), or animals in English or Indonesian. Names already given stay, except that animal names you did not choose move over once at the next start.", ["name", "names", "people", "english", "indonesian", "animal", "fruit", "language"], { group: "Language" }),
   { id: "privacy", section: "general", label: "Privacy mode", help: "Hide machine details now, for screenshots. Ends when the dashboard restarts.", keywords: ["screenshot", "hide"], store: "dashboard", scope: "machine", gate: "write" },
   cfg("general", "dashboardPrivacy", "Always start in privacy mode", "Turn privacy mode on every time the dashboard starts.", ["screenshot", "hide", "start"]),
   cfg("general", "storePromptText", "Keep prompt text", "Store the text of prompts in the local database; off keeps metadata only.", ["privacy", "database"]),
