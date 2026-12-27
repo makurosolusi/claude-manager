@@ -5,7 +5,7 @@ import { doneOfRun, JobSheet, type JobDone } from "@/components/job.form.tsx";
 import { JobDelivery, JobPlace } from "@/components/job.history.tsx";
 import { JobRuns } from "@/components/job.runs.tsx";
 import { JobToast } from "@/components/job.toast.tsx";
-import { JobActions, JobFace, JobLine, type JobAction } from "@/components/job.row.tsx";
+import { JobActions, JobFace, JobLine, ServiceOffStrip, useServiceOff, type JobAction } from "@/components/job.row.tsx";
 import { useJobUndo } from "@/components/job.undo.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { Panel } from "@/components/panel.tsx";
@@ -28,7 +28,7 @@ const SAY = words(
   {
     couldnt: (a: "run" | "pause" | "resume" | "extend" | "delete" | "load" | "save", why: string) =>
       couldnt({ run: "run the job", pause: "pause the job", resume: "resume the job", extend: "extend the job", delete: "delete the job", load: "load the job", save: "save the schedule" }[a], why),
-    save: "Save",
+    save: "Save", waits: "Waits for the background service",
     gone: "This scheduled job no longer exists. It may have been deleted.", loading: "Loading…", edit: "Edit", pause: "Pause", resume: "Resume", extend: "Extend 7 days", del: "Delete",
     details: "Details", status: "Status", next: "Next run", last: "Last run", lastPrefix: "Last run: ", noRuns: "No runs yet", project: "Project", runs: "Runs",
     runCount: (runs: number, max: number, failed: number, pausesAt: number) => `${runs} of ${max}; ${failed} failed in a row (pauses at ${pausesAt})`,
@@ -37,7 +37,7 @@ const SAY = words(
   {
     couldnt: (a, why) =>
       COULDNT("id")({ run: "menjalankan tugas terjadwal", pause: "menjeda tugas terjadwal", resume: "melanjutkan tugas terjadwal", extend: "memperpanjang tugas terjadwal", delete: "menghapus tugas terjadwal", load: "memuat tugas terjadwal", save: "menyimpan jadwal" }[a], why),
-    save: "Simpan",
+    save: "Simpan", waits: "Menunggu layanan latar",
     gone: "Tugas terjadwal ini sudah tidak ada. Mungkin sudah dihapus.", loading: "Memuat…", edit: "Ubah", pause: "Jeda", resume: "Lanjutkan", extend: "Perpanjang 7 hari", del: "Hapus",
     details: "Rincian", status: "Status", next: "Jalan berikutnya", last: "Terakhir jalan", lastPrefix: "Terakhir: ", noRuns: "Belum pernah jalan", project: "Proyek", runs: "Riwayat jalan",
     runCount: (runs, max, failed, pausesAt) => `${fmtInt(runs)} dari ${fmtInt(max)}; ${fmtInt(failed)} gagal berturut-turut (dijeda pada ${fmtInt(pausesAt)})`,
@@ -64,6 +64,7 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
   const [done, setDone] = useState<JobDone | null>(null);
   const closeToast = useCallback(() => setDone(null), []);
   const now = useNow();
+  const off = useServiceOff();
   const manager = useManagerLabel();
   const undo = useJobUndo(() => setVersion((n) => n + 1));
   const j = data?.job;
@@ -100,6 +101,7 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
   const endless = isEndless(j);
   return (
     <div className="flex flex-col gap-4">
+      <ServiceOffStrip canStart={canWrite} onStarted={() => setVersion((n) => n + 1)} />
       <PageHeader icon={NAV_ICON.jobs} title={jobTitle(j)} description={<span className="flex flex-col gap-1">
           <span className="flex flex-wrap items-center gap-2"><JobFace j={j} size={20} />{kindLabel(j)}{j.type === "ask" && <JobDelivery deliver={j.deliver} />}</span>
           <JobLine j={j} />
@@ -119,7 +121,7 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
       <Panel icon={Info} title={t.details}>
         <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <Fact label={t.status}><ToneBadge tone={status.tone} icon={status.icon ?? jobStatusIcon(j)}>{status.text}</ToneBadge></Fact>
-          {j.status === "active" && j.nextDueAt && <Fact label={t.next}>{fmtNext(j.nextDueAt, now)}</Fact>}
+          {j.status === "active" && j.nextDueAt && <Fact label={t.next}>{off ? t.waits : fmtNext(j.nextDueAt, now)}</Fact>}
           <Fact label={t.last}>{j.lastRun ? `${lastRunText(j.lastRun, now).replace(t.lastPrefix, "")}. ${runSummary(j, j.lastRun)}` : t.noRuns}</Fact>
           <Fact label={t.project}><JobPlace project={j.project} /></Fact>
           <Fact label={t.runs}>{endless ? fmtInt(j.runs) : t.runCount(j.runs, j.caps.maxRuns, j.failStreak, j.caps.failPause)}</Fact>

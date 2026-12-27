@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { setCurrentLang } from "../src/lang/lang.ts";
@@ -7,7 +8,9 @@ import { fmtRelative, runWhen, type JobRun, type JobView } from "../src/web/lib/
 import { DataTable } from "../src/web/components/data.table.tsx";
 import { jobColumns, jobRowClass, type JobMark } from "../src/web/components/job.row.tsx";
 
-const NOW = Date.parse("2026-12-02T10:00:00.000Z");
+afterAll(closeManagersSocket); // a row asks the shared inbox whether the service is off
+
+const NOW =Date.parse("2026-12-02T10:00:00.000Z");
 const STARTED = "2026-12-02T08:00:00.000Z";
 const job = (over: Partial<JobView> = {}): JobView => ({
   id: "j1", type: "schedule", agent: "researcher", project: "/work/acme/app", brief: "summarise issues", schedule: { at: "13:00", tz: "UTC" },
@@ -159,6 +162,20 @@ test("verdict: unsaved trials are not scheduled jobs", () => {
   expect(jobsVerdict([trial, done], false, NOW)).toEqual({ level: "unknown", title: "1 job, none scheduled", line: "" });
   expect(jobsVerdict([trial, soon], false, NOW).line).toBe("1 job");
   expect(jobsVerdict([], false, NOW)).toEqual({ level: "unknown", title: "0 jobs, all paused", line: "" });
+});
+
+test("service off: an active job promises no time, in the row and on the verdict line; a paused one says what it said", () => {
+  expect(jobSentence(soon, NOW, true)).toEqual({ level: "warn", text: "Waits: the background service is off. Has not run yet." });
+  expect(jobSentence(job({ nextDueAt: STARTED }), NOW, true).text).toStartWith("Waits: the background service is off.");
+  expect(jobSentence(failing, NOW, true)).toMatchObject({ level: "bad", text: expect.stringMatching(/^Last run failed .*Waits: the background service is off\.$/) });
+  for (const j of [paused(), waiting, job({ status: "done" })]) expect(jobSentence(j, NOW, true)).toEqual(jobSentence(j, NOW));
+  expect(jobsVerdict([soon, later, paused()], false, NOW, true)).toEqual({ level: "warn", title: "2 jobs wait: the background service is off", line: "3 jobs · 1 paused" });
+  expect(jobsVerdict([failing], false, NOW, true).line).toBe("1 job waits: the background service is off");
+  expect(jobsVerdict([paused()], false, NOW, true)).toEqual(jobsVerdict([paused()], false, NOW));
+  inLang("id", () => {
+    expect(jobSentence(soon, NOW, true).text).toBe("Menunggu: layanan latar sedang mati. Belum pernah jalan.");
+    expect(jobsVerdict([soon], false, NOW, true).title).toBe("1 tugas terjadwal menunggu: layanan latar sedang mati");
+  });
 });
 
 test("Undo is offered only when the opposite action restores the job", () => {

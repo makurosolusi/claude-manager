@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { Check, ChevronsUpDown, Search } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import { Z } from "@/lib/layers.ts";
@@ -24,6 +24,13 @@ export function placePanel(box: { top: number; bottom: number }, view: { top: nu
   const to = side ?? (need > below && above > below ? "up" : "down");
   return to === "down" ? { side: to, top: under, maxHeight: below } : { side: to, top: end - Math.min(need, above), maxHeight: above };
 }
+/** A chip is narrower than a name in the list: the panel under a caller's own trigger is at least this wide (18rem). */
+const OWN_MIN_PX = 288;
+/** Where a panel at least `min` wide sits for a trigger at `box`: from its left edge, moved and narrowed to stay in the window. */
+export function spanPanel(box: { left: number; width: number }, windowWidth: number, min: number): { left: number; width: number } {
+  const width = Math.min(Math.max(box.width, min), windowWidth - 2 * EDGE_PX);
+  return { left: Math.max(EDGE_PX, Math.min(box.left, windowWidth - EDGE_PX - width)), width };
+}
 const FOCUS = "outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
 const SAY = words(
   { find: (what: string) => `Find ${what}`, findMore: (what: string) => `Find ${what}…`, loading: "Loading…", noMatch: "No match." },
@@ -39,10 +46,17 @@ export const filterOptions = (options: readonly PickerOption[], q: string): Pick
 interface Props {
   id: string; label: string; placeholder: string; options: PickerOption[]; value: string; onChange: (v: string) => void;
   invalid?: boolean; describedBy?: string; empty: string; loading?: boolean;
+  /** The caller's own button instead of the field-like one; it must take all of these. */
+  trigger?: (p: TriggerProps) => ReactNode;
+}
+
+export interface TriggerProps {
+  ref: Ref<HTMLButtonElement>; id: string; type: "button"; "aria-haspopup": "listbox"; "aria-expanded": boolean;
+  "aria-invalid"?: true; "aria-describedby"?: string; onClick: () => void;
 }
 
 /** Searchable single-choice picker: a trigger showing the choice, and a panel with a filter combobox over a listbox (arrows, Enter, Esc). */
-export function Picker({ id, label, placeholder, options, value, onChange, invalid, describedBy, empty, loading }: Props) {
+export function Picker({ id, label, placeholder, options, value, onChange, invalid, describedBy, empty, loading, trigger: own }: Props) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
@@ -63,10 +77,12 @@ export function Picker({ id, label, placeholder, options, value, onChange, inval
     const box = wrap.current?.getBoundingClientRect();
     if (!el || !box) return;
     el.style.maxHeight = "";
+    const span = own ? spanPanel(box, document.documentElement.clientWidth, OWN_MIN_PX) : { left: box.left, width: box.width };
+    if (own) el.style.width = `${span.width}px`; // before its height is read
     const v = window.visualViewport;
     const at = placePanel(box, v ? { top: v.offsetTop, bottom: v.offsetTop + v.height } : { top: 0, bottom: innerHeight }, el.offsetHeight, side.current);
     side.current = at.side;
-    Object.assign(el.style, { left: `${box.left}px`, top: `${at.top}px`, width: `${box.width}px`, maxHeight: `${at.maxHeight}px` });
+    Object.assign(el.style, { left: `${span.left}px`, top: `${at.top}px`, width: `${span.width}px`, maxHeight: `${at.maxHeight}px` });
   };
   useLayoutEffect(() => {
     const el = panel.current;
@@ -89,15 +105,19 @@ export function Picker({ id, label, placeholder, options, value, onChange, inval
   };
 
   let lastGroup: string | undefined;
+  const button: TriggerProps = {
+    ref: trigger, id, type: "button", "aria-haspopup": "listbox", "aria-expanded": open, "aria-invalid": invalid || undefined, "aria-describedby": describedBy,
+    onClick: () => (open ? close() : (setActive(Math.max(0, options.findIndex((o) => o.value === value))), setOpen(true))),
+  };
   return (
-    <div ref={wrap} className="relative" onBlur={(e) => { if (open && !wrap.current?.contains(e.relatedTarget as Node | null)) close(false); }}>
-      <button ref={trigger} id={id} type="button" aria-haspopup="listbox" aria-expanded={open} aria-invalid={invalid || undefined} aria-describedby={describedBy}
-        onClick={() => (open ? close() : (setActive(Math.max(0, options.findIndex((o) => o.value === value))), setOpen(true)))}
-        className={cn("flex min-h-11 w-full items-center gap-2.5 rounded-md border border-input bg-transparent px-3 py-1.5 text-left text-sm dark:bg-input/30", FOCUS, invalid && "border-tone-danger-border")}>
-        {chosen ? <>{chosen.icon}<span className="flex min-w-0 flex-1 flex-col"><span className="truncate font-medium">{chosen.label}</span>{chosen.hint && <span className="truncate text-xs text-muted-foreground">{chosen.hint}</span>}</span>{chosen.meta}</>
-          : <span className="flex-1 text-muted-foreground">{loading ? SAY().loading : placeholder}</span>}
-        <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-      </button>
+    <div ref={wrap} className={own ? "relative flex min-w-0 max-w-full" : "relative"} onBlur={(e) => { if (open && !wrap.current?.contains(e.relatedTarget as Node | null)) close(false); }}>
+      {own ? own(button) : (
+        <button {...button} className={cn("flex min-h-11 w-full items-center gap-2.5 rounded-md border border-input bg-transparent px-3 py-1.5 text-left text-sm dark:bg-input/30", FOCUS, invalid && "border-tone-danger-border")}>
+          {chosen ? <>{chosen.icon}<span className="flex min-w-0 flex-1 flex-col"><span className="truncate font-medium">{chosen.label}</span>{chosen.hint && <span className="truncate text-xs text-muted-foreground">{chosen.hint}</span>}</span>{chosen.meta}</>
+            : <span className="flex-1 text-muted-foreground">{loading ? SAY().loading : placeholder}</span>}
+          <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        </button>
+      )}
       {open && (
         <div ref={panel} popover="manual" className={`absolute inset-x-0 top-full mt-1 overflow-hidden rounded-md border bg-popover p-0 text-popover-foreground shadow-lg open:fixed open:flex open:flex-col ${Z.overlay} open:inset-auto open:m-0`}>
           <div className="flex shrink-0 items-center gap-2 border-b px-3">

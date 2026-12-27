@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { JobSheet, type JobDone } from "../src/web/components/job.form.tsx";
 import { JobsEmpty } from "../src/web/components/job.empty.tsx";
+import { spanPanel } from "../src/web/components/job.picker.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { resetStore } from "../src/web/lib/api.store.ts";
 import type { AskStart } from "../src/web/lib/job.ask.ts";
@@ -435,6 +436,61 @@ test("the empty page is the box: Enter or an example hands the sentence over", a
   await settle();
   expect(asked).toHaveLength(2);
   expect(asked[1]).toBe(examples[0]!.textContent);
+});
+
+// Not every row of the tiny page carries React's props, so this asks without them too.
+const roleOf = (n: Node) => (Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))?.[1] as { role?: string } | undefined)?.role;
+const listbox = () => all("UL").filter((u) => roleOf(u) === "listbox");
+const searchBox = () => all("INPUT").find((i) => roleOf(i) === "combobox")!;
+const option = (name: string) => all("DIV").find((d) => roleOf(d) === "option" && d.textContent.includes(name))!;
+
+test("the place chip opens the project list at once: one press picks, Escape closes only the list", async () => {
+  await draw();
+  await readCard("news every morning");
+  expect(listbox()).toHaveLength(0);
+  const chip = () => all("BUTTON").find((b) => (propsOf(b) as unknown as Record<string, unknown>)["aria-haspopup"] === "listbox")!;
+  expect(chip().textContent).toBe("No project");
+  propsOf(chip()).onClick!();
+  await settle();
+  expect(listbox()).toHaveLength(1);
+  expect(searchBox()).toBeDefined();
+  let stopped = false;
+  propsOf(searchBox()).onKeyDown({ key: "Escape", preventDefault() {}, stopPropagation: () => void (stopped = true) });
+  await settle();
+  expect(stopped).toBe(true); // the sheet must not close
+  expect(listbox()).toHaveLength(0);
+  expect(closed).toBe(0);
+  propsOf(chip()).onClick!();
+  await settle();
+  propsOf(option("shop")).onClick!();
+  await settle();
+  expect(listbox()).toHaveLength(0);
+  expect(chip().textContent).toBe("shop");
+});
+
+test("Pick beside a project that was not found opens the same list directly", async () => {
+  await draw(undefined, undefined, { habit: { id: "s:x", kind: "schedule", title: "Weekly summary", rhythm: "weekly", weekday: 1, at: "08:00", project: "/work/shop", brief: "Summarise the week" } });
+  to("/check")[0]!.answer({ checks: [{ need: "project", ok: false, name: "shop" }] });
+  await settle();
+  await click("Choose a project");
+  expect(listbox()).toHaveLength(1);
+  expect(searchBox()).toBeDefined();
+});
+
+test("the panel under a narrow chip is at least 18rem and stays inside a 390 px window", () => {
+  expect(spanPanel({ left: 40, width: 90 }, 1280, 288)).toEqual({ left: 40, width: 288 });
+  expect(spanPanel({ left: 260, width: 90 }, 390, 288)).toEqual({ left: 94, width: 288 });
+  expect(spanPanel({ left: 20, width: 600 }, 390, 288)).toEqual({ left: 8, width: 374 });
+});
+
+test("the form keeps the draft note whole, on its own line above the buttons", async () => {
+  setCurrentLang("id");
+  await draw({ type: "telegram", brief: "halo" });
+  await type("halo semua"); // a changed form
+  const note = all("P").find((p) => (propsOf(p) as unknown as { id?: string }).id === "job-blocked")!;
+  expect(note.textContent).toBe("Draf disimpan untuk tab ini.");
+  expect((propsOf(note) as unknown as { className: string }).className).not.toContain("truncate");
+  expect((note as unknown as { parentNode: Node }).parentNode.nodeName).toBe("FOOTER");
 });
 
 test("a read-only dashboard with no jobs shows one line and no box", async () => {

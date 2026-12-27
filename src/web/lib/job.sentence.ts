@@ -21,6 +21,7 @@ const SAY = words(
     idle: (jobs: string) => `${jobs}, none scheduled`, somePaused: (n: number) => `${n} paused`,
     vDraft: (n: number) => `${plural(n, "job")} waiting to turn on`, someHeld: (n: number) => `${n} waiting to turn on`,
     vUnsaved: (n: number) => `${plural(n, "job")} not saved yet`,
+    off: "Waits: the background service is off.", vOff: (n: number) => `${plural(n, "job")} ${n === 1 ? "waits" : "wait"}: the background service is off`,
   },
   {
     waiting: "Menunggu persetujuan Anda.", done: "Selesai. Tidak akan jalan lagi.", expired: "Kedaluwarsa. Perpanjang untuk memakainya lagi.",
@@ -36,6 +37,7 @@ const SAY = words(
     idle: (jobs) => `${jobs}, tidak ada yang terjadwal`, somePaused: (n) => `${fmtInt(n)} dijeda`,
     vDraft: (n) => `${fmtInt(n)} tugas terjadwal menunggu untuk menyala`, someHeld: (n) => `${fmtInt(n)} menunggu untuk menyala`,
     vUnsaved: (n) => `${fmtInt(n)} jadwal belum disimpan`,
+    off: "Menunggu: layanan latar sedang mati.", vOff: (n) => `${fmtInt(n)} tugas terjadwal menunggu: layanan latar sedang mati`,
   },
 );
 
@@ -60,7 +62,8 @@ function ifResumed(j: JobView, now: number): string {
 
 export interface JobSentence { level: "good" | "warn" | "bad"; text: string }
 
-export function jobSentence(j: JobView, now: number): JobSentence {
+/** `off`: the background service is not running, so no time may be promised. */
+export function jobSentence(j: JobView, now: number, off = false): JobSentence {
   const t = SAY();
   const draft = draftOf(j);
   if (draft) {
@@ -79,11 +82,12 @@ export function jobSentence(j: JobView, now: number): JobSentence {
   }
   const r = j.lastRun;
   if (r?.status === "running") return { level: "good", text: t.running(runWhen(r.startedAt, now)) };
-  const next = !j.nextDueAt ? t.noNext : Date.parse(j.nextDueAt) <= now ? t.due : t.next(fmtNext(j.nextDueAt, now));
+  const waits = off && !!j.nextDueAt;
+  const next = !j.nextDueAt ? t.noNext : waits ? t.off : Date.parse(j.nextDueAt) <= now ? t.due : t.next(fmtNext(j.nextDueAt, now));
   const failed = failure(j, now);
   if (failed) return { level: "bad", text: `${failed} ${next}` };
   const last = !r ? t.never : (r.status === "skipped" ? t.skipped : t.worked)(fmtRelative(r.startedAt, now));
-  return { level: "good", text: `${next} ${last}` };
+  return { level: waits ? "warn" : "good", text: `${next} ${last}` };
 }
 
 export type JobButtonKind = "resume" | "run" | "again" | "telegram" | "signin" | "open" | "save";
@@ -128,14 +132,15 @@ const due = (j: JobView): number => (j.status === "active" && j.nextDueAt ? Date
 export const jobOrder = (jobs: readonly JobView[]): JobView[] => [...jobs].sort((a, b) => rank(a) - rank(b) || due(a) - due(b));
 
 /** The page header's verdict; `more` says that older jobs are not loaded, so no claim is made about them. */
-export function jobsVerdict(jobs: readonly JobView[], more: boolean, now: number): { level: VerdictLevel; title: string; line: string } {
+export function jobsVerdict(jobs: readonly JobView[], more: boolean, now: number, off = false): { level: VerdictLevel; title: string; line: string } {
   const t = SAY();
   // A trial nobody saved is not a scheduled job: the others decide the verdict.
   const kept = jobs.filter((j) => draftOf(j)?.saved !== false);
   if (jobs.length && !kept.length) return { level: "unknown", title: t.vUnsaved(jobs.length), line: "" };
   const count = (more ? t.shown : t.count)(kept.length);
-  const upcoming = kept.filter((j) => j.status === "active" && !running(j) && j.nextDueAt).sort((a, b) => due(a) - due(b))[0];
-  const next = upcoming ? t.vNext(jobTitle(upcoming), due(upcoming) <= now ? t.now : runWhen(upcoming.nextDueAt!, now)) : "";
+  const coming = kept.filter((j) => j.status === "active" && !running(j) && j.nextDueAt).sort((a, b) => due(a) - due(b));
+  const upcoming = coming[0];
+  const next = !upcoming ? "" : off ? t.vOff(coming.length) : t.vNext(jobTitle(upcoming), due(upcoming) <= now ? t.now : runWhen(upcoming.nextDueAt!, now));
   const failed = kept.filter(jobFailed).length;
   const waiting = kept.filter((j) => j.waitingForOk).length;
   const busy = kept.filter(running).length;
@@ -148,7 +153,7 @@ export function jobsVerdict(jobs: readonly JobView[], more: boolean, now: number
   if (busy) return { level, title: t.vRunning(busy), line: line(next || count) };
   if (held && !next) return { level: "warn", title: t.vDraft(held), line: count };
   const paused = kept.filter((j) => j.status === "paused" && !draftOf(j));
-  if (next) return { level, title: next, line: line(count, paused.length ? t.somePaused(paused.length) : "") };
+  if (next) return { level: off ? "warn" : level, title: next, line: line(count, paused.length ? t.somePaused(paused.length) : "") };
   if (paused.length === kept.length) {
     const blocked = paused.some((j) => j.pauseReason === "budget" || j.pauseReason === "manager-missing");
     return { level: blocked ? "warn" : "unknown", title: t.allPaused(count, paused.length), line: "" };

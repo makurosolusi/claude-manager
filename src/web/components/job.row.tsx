@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CalendarClock, ChevronDown, Ellipsis, Sparkles } from "lucide-react";
+import { CalendarClock, ChevronDown, Ellipsis, Sparkles, WifiOff } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { type Column } from "@/components/data.table.tsx";
 import { JobDelivery, JobHistory, JobPlace } from "@/components/job.history.tsx";
@@ -7,7 +7,11 @@ import { closeMenu } from "@/components/manager.session.menu.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
+import { useHostState } from "@/components/workspace.host.bar.tsx";
+import { Strip, useStartHost } from "@/components/workspace.states.tsx";
 import { cn } from "@/lib/cn.ts";
+import { isStartCap } from "@/lib/host.words.ts";
+import { refreshInbox } from "@/lib/use.managers.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { jobButton, jobPageButton, jobSentence, type JobSentence } from "@/lib/job.sentence.ts";
@@ -23,12 +27,14 @@ const SAY = words(
     open: "Open", fresh: "New", changed: "Changed", toggle: (open: boolean, name: string) => `${open ? "Hide" : "Show"} the runs of ${name}`, history: "History",
     job: "Job", today: (spend: string) => `Spent today ${spend}`, actionsColumn: "Actions", named: (label: string, name: string) => `${label}: ${name}`,
     save: "Save", telegram: "Link Telegram", signin: "Sign in", again: "Try again",
+    off: "Schedules do not run while the background service is off.", start: "Start", starting: "Starting…", startFailed: "It could not be started. Wait a minute, then try again.",
   },
   {
     actions: "Tindakan tugas terjadwal", more: (name) => `Tindakan lain untuk ${name}`, details: "Kali jalan dan rincian", edit: "Ubah", pause: "Jeda", resume: "Lanjutkan", extend: "Perpanjang 7 hari", del: "Hapus",
     open: "Buka", fresh: "Baru", changed: "Diubah", toggle: (open, name) => `${open ? "Sembunyikan" : "Tampilkan"} kali jalan ${name}`, history: "Riwayat",
     job: "Tugas terjadwal", today: (spend) => `Biaya hari ini ${spend}`, actionsColumn: "Tindakan", named: (label, name) => `${label}: ${name}`,
     save: "Simpan", telegram: "Hubungkan Telegram", signin: "Masuk", again: "Coba lagi",
+    off: "Jadwal tidak jalan selama layanan latar mati.", start: "Mulai", starting: "Memulai…", startFailed: "Tidak bisa dijalankan. Tunggu sebentar, lalu coba lagi.",
   },
 );
 
@@ -65,9 +71,29 @@ function JobRowMenu({ j, canWrite, onAct, onPage }: { j: JobView; canWrite: bool
 
 const LEVEL_TEXT: Record<JobSentence["level"], string> = { good: "", warn: TONE_CLASSES.warning.text, bad: TONE_CLASSES.danger.text };
 
+/** The background service is known to be off; false while that is still being asked. */
+export function useServiceOff(): boolean {
+  const host = useHostState();
+  return host === "down" || host === "stopped";
+}
+
+/** On top of the jobs pages while the service is off; `onStarted` reads the page again. */
+export function ServiceOffStrip({ canStart, onStarted }: { canStart: boolean; onStarted: () => void }) {
+  const off = useServiceOff();
+  const { busy, failure, start } = useStartHost(() => { refreshInbox(); onStarted(); });
+  if (!off) return null;
+  const t = SAY();
+  return (
+    <Strip tone="warning" icon={WifiOff} action={canStart ? <Button size="sm" busy={busy && "run"} disabled={busy} onClick={() => void start()} className="max-sm:min-h-11">{busy ? t.starting : t.start}</Button> : undefined}>
+      {t.off}
+      {failure && <span role="alert" className="block text-tone-danger-fg">{isStartCap(failure) ? t.startFailed : failure}</span>}
+    </Strip>
+  );
+}
+
 /** The job's state in one sentence, coloured when it needs a look. The newest result stays on hover. */
 export function JobLine({ j }: { j: JobView }) {
-  const s = jobSentence(j, useNow());
+  const s = jobSentence(j, useNow(), useServiceOff());
   return <span title={j.lastResult ?? s.text} className={cn("line-clamp-3 text-sm [overflow-wrap:anywhere]", LEVEL_TEXT[s.level])}>{s.text}</span>;
 }
 

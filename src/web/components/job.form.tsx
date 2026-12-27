@@ -175,8 +175,9 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay, onBack }
         </div>
         <footer className="flex shrink-0 flex-col gap-2 border-t bg-background px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
           {failure && <p role="alert" className="flex items-start gap-1.5 text-sm text-tone-danger-fg"><CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{failure}</p>}
-          <div className="flex items-center gap-2">
-            <p id="job-blocked" aria-live="polite" className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{reason ?? (dirty && !editing ? t.draft : "")}</p>
+          {/* Empty, it takes back the gap under it; hidden instead, its first message would not be announced. */}
+          <p id="job-blocked" aria-live="polite" className="text-xs text-muted-foreground [overflow-wrap:anywhere] empty:-mb-2">{reason ?? (dirty && !editing ? t.draft : "")}</p>
+          <div className="flex items-center justify-end gap-2">
             <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => (dirty ? setAsking(true) : onClose())}>{t.cancel}</Button>
             {!editing && <Button type="submit" variant="outline" data-run="now" className="max-sm:hidden" disabled={busy || reason !== null} title={reason ?? t.runTip}>{t.createRun}</Button>}
             <Button type="submit" className="max-sm:min-h-11" busy={busy && "write"} disabled={busy || reason !== null || (editing && !dirty)} aria-describedby={reason ? "job-blocked" : undefined} title={reason ?? undefined}>

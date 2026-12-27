@@ -5,7 +5,7 @@ import { DataTable } from "@/components/data.table.tsx";
 import { SignInNow } from "@/components/job.ask.card.tsx";
 import { JobsEmpty } from "@/components/job.empty.tsx";
 import { doneOfRun, JobSheet, type JobDone } from "@/components/job.form.tsx";
-import { jobColumns, jobRowClass, type JobAction, type JobMark } from "@/components/job.row.tsx";
+import { jobColumns, jobRowClass, ServiceOffStrip, useServiceOff, type JobAction, type JobMark } from "@/components/job.row.tsx";
 import { JobToast } from "@/components/job.toast.tsx";
 import { useJobUndo } from "@/components/job.undo.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
@@ -82,6 +82,7 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
   const refresh = () => setVersion((n) => n + 1);
   const undo = useJobUndo(refresh);
   const now = useNow();
+  const off = useServiceOff();
   const t = SAY();
   const acting = useRef(false); // a second press can land before `busy` disables the button
   const run = async (what: Parameters<typeof t.couldnt>[0], fn: () => Promise<unknown>, reload = true, name = "") => {
@@ -130,7 +131,8 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader icon={NAV_ICON.jobs} title={t.title} description={empty ? undefined : rows?.length ? <VerdictLine {...jobsVerdict(rows, next !== undefined, now)} /> : t.what}
+      <ServiceOffStrip canStart={canWrite} onStarted={refresh} />
+      <PageHeader icon={NAV_ICON.jobs} title={t.title} description={empty ? undefined : rows?.length ? <VerdictLine {...jobsVerdict(rows, next !== undefined, now, off)} /> : t.what}
         actions={canWrite && !empty && <Button className="max-sm:min-h-11" onClick={() => setSheet({})}><Plus aria-hidden />{t.newJob}</Button>} />
       {empty ? <JobsEmpty canWrite={canWrite} onRead={(read) => setSheet({ start: { read } })} /> : (
         // One named column: a header row would only repeat the page title, so it is left to screen readers.

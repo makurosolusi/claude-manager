@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Check, ChevronDown, CircleAlert, CircleCheck, CircleSlash, FolderGit2, MonitorSmartphone, Pencil, Play, RotateCw, Send, type LucideIcon } from "lucide-react";
 import { INPUT } from "@/components/job.field.tsx";
 import { CHIP, OPTION, WhenChip } from "@/components/job.ask.when.tsx";
 import { noProjectOption } from "@/components/job.form.what.tsx";
-import { Picker, type PickerOption } from "@/components/job.picker.tsx";
+import { Picker, type PickerOption, type TriggerProps } from "@/components/job.picker.tsx";
 import { SignInSheet } from "@/components/workspace.signin.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
@@ -62,16 +62,10 @@ function Title({ title, onChange }: { title: string; onChange: (t: string) => vo
   );
 }
 
-function ProjectMenu({ label, trigger, value, projects, onChange }: { label: string; trigger: (p: { popoverTarget: string; "aria-expanded": boolean }) => ReactNode; value: string; projects: PickerOption[]; onChange: (v: string) => void }) {
+function ProjectMenu({ trigger, value, projects, onChange }: { trigger: (p: TriggerProps) => ReactNode; value: string; projects: PickerOption[]; onChange: (v: string) => void }) {
   const t = SAY();
-  const options = [noProjectOption(), ...projects];
-  return (
-    <Popover label={label} trigger={trigger}>
-      <div className="w-72 max-w-full p-2">
-        <Picker id="job-ask-project" label={t.project} placeholder={t.pick} options={options} value={value} onChange={onChange} empty={t.noProject} />
-      </div>
-    </Popover>
-  );
+  const id = useId();
+  return <Picker id={id} label={t.project} placeholder={t.pick} options={[noProjectOption(), ...projects]} value={value} onChange={onChange} empty={t.noProject} trigger={trigger} />;
 }
 
 /** Mounted only while Claude is signed out: the app's own sign-in window. */
@@ -124,8 +118,8 @@ export function AskCardView({ card, projects, stale, saving, running, tried, res
       <Title title={card.title} onChange={(title) => onChange({ ...card, title })} />
       <div className="flex flex-wrap gap-2">
         <WhenChip when={card.when} tz={card.tz} onChange={(when) => onChange({ ...card, when })} />
-        <ProjectMenu label={t.where} value={card.project} projects={projects} onChange={pickProject} trigger={(p) => (
-          <Button type="button" variant="outline" size="sm" className={CHIP} {...p}>
+        <ProjectMenu value={card.project} projects={projects} onChange={pickProject} trigger={(p) => (
+          <Button variant="outline" size="sm" className={CHIP} title={t.where} {...p}>
             {card.project ? <FolderGit2 aria-hidden /> : <CircleSlash aria-hidden />}<span className="truncate">{name}</span><ChevronDown aria-hidden />
           </Button>
         )} />
@@ -153,8 +147,8 @@ export function AskCardView({ card, projects, stale, saving, running, tried, res
           }
           if (c.need === "claude") return <Line key={c.need} icon={CircleAlert} ok={false} action={<SignIn onDone={onSignedIn} />}>{t.claudeNo}</Line>;
           return (
-            <Line key={c.need} icon={CircleAlert} ok={false} action={<ProjectMenu label={t.pick} value={card.project} projects={projects} onChange={pickProject}
-              trigger={(p) => <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" {...p}>{t.pick}</Button>} />}>{t.projectNo(projectName)}</Line>
+            <Line key={c.need} icon={CircleAlert} ok={false} action={<ProjectMenu value={card.project} projects={projects} onChange={pickProject}
+              trigger={(p) => <Button size="sm" variant="outline" className="max-sm:min-h-11" {...p}>{t.pick}</Button>} />}>{t.projectNo(projectName)}</Line>
           );
         })}
       </ul>

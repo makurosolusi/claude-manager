@@ -9,6 +9,10 @@ import { fmtNext, runNowDone, runSummary, runTook,spendText, statusOf, type JobR
 import { JOB_REASON, timedOutReason } from "../src/jobs/job.reasons.ts";
 import { noJobs } from "../src/web/pages/jobs.page.tsx";
 import { JobList } from "../src/web/components/project.detail.sections.tsx";
+import { ServiceOffStrip } from "../src/web/components/job.row.tsx";
+import { closeManagersSocket, subscribeInbox } from "../src/web/lib/use.managers.ts";
+import type { ManagersSocket } from "../src/web/lib/managers.socket.ts";
+import { installTinyDom } from "./tiny.dom.helpers.ts";
 
 const NOW = Date.parse("2026-12-02T10:00:00.000Z");
 const job = (over: Partial<JobView> = {}): JobView => ({
@@ -123,6 +127,39 @@ test("below sm a row is a stacked card: the actions column hides, and its button
 
 test("the row menu has a 44px tap target on phones", () => {
   expect(table([job()])).toContain("max-sm:size-11");
+});
+
+/** Leaves the shared inbox as one read of a server that answers this way would. */
+const inboxAnswers = async (body: unknown, status = 200) => {
+  const realFetch = globalThis.fetch;
+  const restore = installTinyDom();
+  globalThis.fetch = (async () => Response.json(body, { status })) as unknown as typeof fetch;
+  try {
+    const off = subscribeInbox({ you: null, on: () => () => {} } as unknown as ManagersSocket, () => {});
+    await Bun.sleep(20);
+    off();
+  } finally {
+    globalThis.fetch = realFetch;
+    restore();
+  }
+};
+
+test("service off: the row waits, the strip offers Start (none for a reader); back on, the time returns and the strip goes", async () => {
+  const strip = (canStart: boolean) => renderToStaticMarkup(createElement(ServiceOffStrip, { canStart, onStarted: () => {} }));
+  try {
+    await inboxAnswers({ error: "down", action: "start-host" }, 503);
+    expect(table([job()])).toContain("Waits: the background service is off.");
+    expect(table([job()])).not.toContain("Runs in ");
+    expect(strip(true)).toContain("Schedules do not run while the background service is off.");
+    expect(strip(true)).toMatch(/>Start<\/button>/);
+    expect(strip(false)).not.toContain("<button");
+    await inboxAnswers({ items: [], requests: [] });
+    expect(table([job()])).not.toContain("background service is off");
+    expect(table([job()])).toContain("Runs ");
+    expect(strip(true)).toBe("");
+  } finally {
+    closeManagersSocket();
+  }
 });
 
 test("empty state says what jobs are for", () => {
