@@ -121,7 +121,6 @@ describe("job.read", () => {
   test.each([
     ["no kind", {}],
     ["no schedule", job({ schedule: undefined })],
-    ["a date that passed", job({ schedule: { at: "09:00", on: "2020-01-01" } })],
     ["a title too long", job({ title: "x".repeat(80) })],
     ["cannot without a reason", { kind: "cannot" }],
   ])("%s twice is one plain error with the cost of both", async (_name, answer) => {
@@ -155,11 +154,31 @@ describe("job.read", () => {
     expect(m.asked).toHaveLength(1);
   });
 
+  test("a one-time job later today keeps its timing, without a note", async () => {
+    const r = await reading(job({ schedule: { at: "14:01", on: "2026-12-27" } }));
+    expect(r.schedule).toEqual({ at: "14:01", on: "2026-12-27", tz: "Asia/Jakarta" });
+    expect(r.note).toBeUndefined();
+  });
+
   test.each([
-    ["later today", { at: "14:01", on: "2026-12-27" }],
-    ["one of today's times still ahead", { at: "09:00", more: ["17:00"], on: "2026-12-27" }],
-  ])("a one-time job with %s keeps its timing", async (_name, schedule) => {
-    expect((await reading(job({ schedule }))).schedule).toEqual({ ...schedule, tz: "Asia/Jakarta" });
+    ["today, one still ahead", "2026-12-27", "09:00", ["17:00"], "17:00"],
+    ["a future date, the earliest", "2026-12-28", "17:00", ["09:00"], "09:00"],
+  ])("one date with two times (%s) runs once and says so", async (_name, on, at, more, kept) => {
+    const r = await reading(job({ schedule: { at, more, on }, note: "Catatan." }));
+    expect(r.schedule).toEqual({ at: kept, on, tz: "Asia/Jakarta" });
+    expect(r.note).toBe(`It runs once, at ${kept}; ask again for the other time. Catatan.`);
+  });
+
+  test("one date with two times that both passed cannot be done", async () => {
+    const m = model(job({ schedule: { at: "09:00", more: ["10:00"], on: "2026-12-27" } }));
+    expect(await read(job(), { run: m.run })).toEqual({ reading: { cannot: { what: "That time has already passed." } }, checks: [] });
+    expect(m.asked).toHaveLength(1);
+  });
+
+  test("one date with a time that is no clock is refused, not trimmed", async () => {
+    const m = model(job({ schedule: { at: "09:00", more: ["sore"], on: "2026-12-28" } }));
+    await expect(read(job(), { run: m.run })).rejects.toBeInstanceOf(OneshotError);
+    expect(m.asked).toHaveLength(2);
   });
 
   test("an end date he asked for has a prompt rule, and its note stays beside the raised gap", async () => {
