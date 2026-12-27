@@ -124,7 +124,7 @@ Files are disjoint inside one ship. Tests are `test/<name>.test.ts`.
 |---|---|---|
 | **A** core | new `tasks/tasks.hanging.ts`; `tasks/tasks.db.ts`, `tasks/tasks.open.ts`, `tasks/tasks.verbs.types.ts`, `host/host.types.ts` | new `tasks.hanging`, `tasks.open`, `tasks.db`: C4, C9, an old database opens |
 | **B** closing | `tasks/tasks.store.ts`, `tasks/tasks.close.ts`, `tasks/tasks.finish.ts`; new `tasks/tasks.sweep.steps.ts` | `tasks.store`, `tasks.close`, `tasks.finish`, `tasks.parked`, new `tasks.sweep.steps`: C2, Undo, a second sweep does nothing |
-| **C** memory, end of turn | `policy/carry.ts`, `host/host.condenser.ts`, `tasks/tasks.handover.ts`, `commands/hook.verify.ts`, new `policy/turn.end.ts`, `host/chat.events.map.ts` | `carry`, `host.condense`, new `turn.end`: C1, C3, every silent condition |
+| **C** memory (C1), end of turn (C2) | C1: `policy/carry.ts`, `host/host.condenser.ts`, `tasks/tasks.handover.ts`, `host/chat.next.ts`; C2: `commands/hook.verify.ts`, new `policy/turn.end.ts`, `host/chat.events.map.ts` | `carry`, `host.condense`, new `turn.end`: C1, C3, every silent condition |
 | **I** helpers | `tasks/tasks.sync.ts`, `tasks/tasks.link.ts` and where the host keeps a helper's brief | `tasks.sync`, `tasks.link`: C11, C12 |
 | **D** reminders | `host/drive.rules.ts`, `host/drive.wake.ts`, `tasks/tasks.decide.ts` | `drive.rules`, `drive.wake`, `tasks.decide`: C7, C10 |
 | **F** folder, adoption | new `tasks/tasks.samefolder.ts`, new `tasks/tasks.adopt.ts`; `host/pins.ts`, `tasks/tasks.docs.write.ts`, `tasks/tasks.owner.ts` | new `tasks.samefolder`, new `tasks.adopt`: C6, C8, a second merge does nothing |
@@ -176,6 +176,49 @@ row; 2,000 open rows take less than 100 ms.
 and `cut` (how many rows were left out). Rows that are not material are kept up to a new `OPEN_WORK_MAX = 200` per key; material only fills
 up to the existing `OPEN_PER_KEY`. `openTitles` skips material. No clock value except `until`, so the file does not change every tick. A
 file of the older version still reads.
+
+### Memory after condensing in detail (package C1)
+
+Files: `policy/carry.ts`, `tasks/tasks.handover.ts`, `host/host.condenser.ts`, `host/chat.next.ts`.
+
+- **First section, always there when a row is open:** title "Open work: every item", one line of counts and then every T-number in the
+  order of the snapshot, grouped by turn: "14 open: 2 working, 9 yours, 1 waits on the owner, 2 put off, 0 undecided. Yours: T-1, T-2.
+  Working: T-3. …; not counted: 219 documents and notes". A group of zero is left out of both lists. These numbers come from
+  `snap.counts.managers[<id>]`; when `cut` left out rows of real work, the line ends with "(N more not listed)".
+- "Open requests of the owner" stays, each line `- T-12 [todo, yours] title`; the word is `yours` for `manager`, `working`, `waits on the
+  owner`, `put off`, `undecided`. Without a `turn` (an older file) only the status, as now.
+- "Other open work" (was "Other open tasks of this chat") moves to directly after it and leaves out material.
+- **Shares** (sum at most 1): every item 0.10, requests 0.20, other work 0.15, not on the board yet 0.10, questions 0.08, helpers 0.10,
+  his last messages 0.20, decisions 0.04, files 0.01, commands 0.02. What a section leaves goes to the sections in their order, as now.
+- **No section disappears without a word.** One that gets no room at all still prints its title with "(N left out)", also at a small `max`.
+- `OpenWork` gains `tasks: { id; title }[]`: the open rows of the chat that are neither a request nor material, from `hangingOf`. The
+  check after condensing (`openWork` in host.condenser.ts) compares them too, after requests and questions. A row counts as carried when
+  its T-number stands anywhere in the first section or at the start of a line.
+- `openWorkNote` in chat.next.ts lists them under "Other open work, now yours:", capped by `lines` like the rest.
+
+### The end of a turn in detail (package C2)
+
+New `src/policy/turn.end.ts` (no sqlite, no network, no model: it runs in a hook) and its call in `stop()` of `commands/hook.verify.ts`,
+after the gate did not block and before `closeBoard`. A block returns at once, like the gate's.
+
+`turnEnd({ rows, last, state }): { reason: string; sig: string } | null` is pure; `turnEndFor(key, input, env)` reads and writes.
+
+- **Rows:** the manager's rows of the snapshot (`readOpenSnapshot`) with `turn === "manager"`, in their order.
+- **Signature:** the sorted ids of all those rows. Kept per chat in `<appDir>/tasks/turn.end/<key>.json` (`{ v: 1, sig, at }`, 0600, atomic,
+  `assertTestWriteSafe`), written before the block is returned.
+- **Text**, at most 700 characters, starting with the exported `TURN_END_PREFIX = "Open work that is your turn"`:
+  `Open work that is your turn (9): T-12 title (not started); … and 3 more. Take the next one now, or settle each: close it, put it off
+  with a date, or ask the owner. If he told you to wait or stop, end your turn: the same list does not stop you twice. Do not repeat your
+  report.` At most 8 rows; titles are masked with `redactSecrets`, flattened to one line and cut at 60 characters; the row's reason is not
+  in the snapshot, so use the status in plain words: todo "not started", in_progress "in progress", review "in review, not closed",
+  blocked "blocked", backlog "not started". The closing sentences are never cut; rows are dropped instead.
+- **Silent** (returns null) when: `stop_hook_active` is true; no snapshot, or one without `turn`; no such rows; the signature equals the
+  kept one; a helper is alive (`runningWorkers(readBeats(key), now)`) or `background_tasks` is not empty; the reply asks the owner
+  something (`asksIn(takeMarks(reply).text)` is not empty: his answer comes first); `permission_mode` is `plan`; the budget paused this
+  chat (`readModState()?.perManager?.[session]?.dropPrompts`); the session is Central (`CENTRAL_AGENT`) or unattended (`isUnattended()`
+  with CLAUDE_MANAGER_HOST_SESSION); the owner is asleep for this session (same test as `stop` in hook.sleep.ts: it has its own check).
+- **An error** (unreadable file, broken JSON) is one stderr line and the turn ends.
+- `chat.events.map.ts` leaves a message holding `TURN_END_PREFIX` out of the owner's chat, next to `GATE_FEEDBACK_PREFIX`.
 
 ### Resumed helpers in detail (package I)
 
