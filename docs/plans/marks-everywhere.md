@@ -49,3 +49,48 @@ branch, model) and a badge could still be plain text, and nothing stopped a new 
 1. **Base + People card:** acts `idle` and `offline`; `src/web/components/name.mark.tsx` with `ProjectName` and `DeviceName`; the People card
    (states, projects, Central's own face).
 2. Then at the same time, each in its own files: the other widget cards; the workspace around them; the other pages and `ToneBadge`.
+
+## Step 2, decided
+Paths are under `src/web/components/` unless they start with `pages/`. "Name" means `ProjectName` / `DeviceName`.
+
+### A. The other widget cards
+| File | Marks |
+|---|---|
+| workspace.dock.cards | `NothingNow` and `StaleNote` take the picture themselves (`Inbox`, `TriangleAlert`), so every card has it; "Not checked yet" `CircleHelp`; a card's error line `TriangleAlert` |
+| workspace.dock.tile and every `…Meta` | the closed card's fact shows a mark before each state it counts: "2 working" `ActMark think`, "1 waits for you" `you`, "1 failed" `failed`, due / overdue `Clock` / `TriangleAlert`. One plain fact ("Nothing new") keeps none: the card's icon is there |
+| work, work.row, requests, requests.paged, requests.day | "queued" the task icon of that status, no match `SearchX`, a loading line `ActMark look`; a day's counts: done `CircleCheck`, running `ActMark think`, to check `ClipboardCheck`, talks `MessagesSquare`; "Earlier" `History` |
+| notes, note rows | recording length `Mic`; who wrote it: `UserRound` for him, `Bot` for a manager |
+| telegram | could not load `TriangleAlert`, host off `WifiOff`, nothing yet `Inbox`, not sent `TriangleAlert` |
+| smart.row, progress, since, elsewhere, images | project: Name; a due time `Clock`; "N of M tasks" `ListTodo`; cost `Coins`; "Last time you were away" and its span `Clock`; written by Claude `Sparkles`; waits `you`, helpers `Bot`, working `ActMark` |
+| now | clash `TriangleAlert`, slow `Timer`, waits for you `ActMark you` when no face says it |
+| session | model `Cpu`, memory left `Brain`, cost `Coins`, as of `Clock` |
+| team, workspace.team | state badge: the state's `ActMark`; job `Timer`, last task `ListTodo`, model `Cpu`, spend `Coins`, free `Bot` |
+| coming | due `Clock`, late `TriangleAlert`, countdown `Timer`, last run `CircleCheck` / `CircleAlert` |
+| browser, browser.stop | not up to date and errors `TriangleAlert`; last step `History`; a program without a name `Globe` |
+| learning, rules, saver, suggestion, headline, customize, question, video.widget, shell.chip, shell.ended | learned `Brain`; rules `BookOpen`; saver `Coins`, its cause `CircleHelp`; suggestion `Sparkles`; hidden `EyeOff`, shown `Eye`, empty now `Inbox`; no sound `VolumeX`; done `CircleCheck`; time left `Timer` |
+
+Not: `TopicTag`'s coloured dot (the request's identity), menus, a link that already ends in an arrow.
+
+### B. The workspace around the cards
+| File | Marks |
+|---|---|
+| workspace.hero, .team.switcher | free: act `idle`; not checked `CircleHelp`; spent `Coins`; model `Cpu` |
+| workspace.tray, .header.more, .composer.menu, voice.button | the bare dot becomes the picture of its state (waits `you`, done `done`, warning `TriangleAlert`, danger `OctagonX`), same tone and spoken label; a dot laid over a corner of a button stays a dot |
+| workspace.projects.row, .header, .mark | a project or worktree folder in a chat's second line: `FolderGit2` / `GitBranch`; uncommitted `GitBranch`; the green "connected" dot stays |
+| workspace.frame, .active.*, .phone | the project beside a chat's title: Name |
+| workspace.mention.menu, .chips | device and project headings: Name |
+| workspace.journey, .delegation, .worker.tree, .worker.panel, .shell | the badge gets the state's `ActMark` |
+| approval.parts, chat.system, chat.tool.group, sources.chip, pointing.chip | asks for permission `ShieldCheck`; kind of note by its kind; one failed `CircleAlert`; a website `Globe` |
+| message.popup, people.*, presence.* | device: Name; presence by the acts |
+
+### C. The other pages, and the badge that can't forget
+`ToneBadge` gets a required `icon: LucideIcon | null` (or `lead`); the type check then lists every caller. Pictures by the table; also:
+| File | Marks |
+|---|---|
+| tasks.*, task.body, work.row, work.overview, work.card.debt | the task icon of the status; priority `ArrowUp` / `ArrowDown`; project Name; assignee `Bot`; machine `Laptop` |
+| session.row `ProjectTag`, .side.panel, .summary, live.page, timeline.view | `ProjectTag` draws the folder itself; an ended session `CircleCheck` in place of the ring; branch `GitBranch`; source `Radio` |
+| model.badge, division.member, agents.page | the model family's own icon in the family's colour in place of its dot |
+| managers.*, manager.team, division.*, agent.*, agents.* | state by `ActMark`; default `Star`; edited by you `Pencil`; new version `Download`; source gone `Unplug`; not installed `TriangleAlert`; running `Activity` |
+| inbox.*, peers.* | state of a conversation by its kind; device and project: Name; feedback state by the task icons |
+| central.*, job.*, jobs.*, reminders.*, answers.log, notice.row, policy.* | outcome `CircleCheck` / `CircleAlert` / `Ban`; next run `Clock`, runs for `Timer`; new `Sparkles`; project Name |
+| market.*, claude.*, speech.*, telegram.*, remote.*, machine.*, browser.*, settings.*, whatsnew.* | installed `Check`; update `Download`; high risk `TriangleAlert`; withdrawn `Ban`; archived `Archive`; recommended `ThumbsUp`; in use `Check`; price `Coins`; sees pictures `Image`; a connection's transport `Cable`; on / off / blocked `Check` / `CircleSlash` / `Ban` |
