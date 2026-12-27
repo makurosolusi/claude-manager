@@ -34,7 +34,7 @@ beforeEach(() => {
 });
 
 type Args = Parameters<(typeof host)["handlers"]["tools.owner"]>[0];
-const owner = (action: Args["action"], over: Partial<Args> = {}) => host.handlers["tools.owner"]({ action, id: "t1", by: "Ana", key, ...over }, open);
+const owner = (action: Args["action"], over: Partial<Args> = {}) => host.handlers["tools.owner"]({ action, id: "t1", by: "Ana", key, ...over } as Args, open);
 const events = () => readHistory("t1").events.map((e) => e.event);
 const run = () => {
   permit(["run", "t1", "--"], cwd);
@@ -117,7 +117,7 @@ test("a run in progress ends normally", async () => {
 test("a history changed by hand, an unknown tool, bad words and a stopping host are refused", async () => {
   await owner("archive");
   for (const id of ["none", "../t1", 5 as never]) expect(await owner("restore", { id })).toEqual({ refused: expect.any(String) });
-  expect(await owner("approve" as never)).toEqual({ refused: expect.stringContaining("archive or restore") });
+  expect(await owner("share" as never)).toEqual({ refused: expect.stringContaining("one of archive, restore, withdraw, approve, refuse, unanswer") });
   appendFileSync(join(ctx.app, "toolbox", "t1", "history.jsonl"), "\n");
   expect(await owner("restore")).toEqual({ refused: expect.stringContaining("changed without the app") });
   expect(events()).toEqual(["created", "archived"]);

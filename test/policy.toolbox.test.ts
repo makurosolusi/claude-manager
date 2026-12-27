@@ -106,6 +106,30 @@ describe("the tool's reach is added to the caller's cells", () => {
     expect(old.permit).toEqual({ verb: "run", words: ["run", "t1", "--version", "1", "--", "two words", "x;y"], id: "t1", version: 1, sha256: "1".repeat(64), reach: reach() });
   });
 
+  test("a run takes the shared version while a newer one waits; a test, and a run while nothing is shared, the newest", () => {
+    const by = (agentId?: string) => ({ agentType: "x", managerId: "m", device: "d", ...(agentId ? { agentId } : {}) });
+    const line = (event: string, version: number, over: object = {}) => JSON.stringify({ event, id: "t1", version, sha256: String(version).repeat(64), reach: reach(), by: by("smith"), project: "home", ...over });
+    const passed = (v: number, over = {}) => [line("created", v, over), line("tested", v), line("reviewed", v, { by: by("rev") })];
+    const versions = (...lines: string[]) => {
+      store[join(state(), "toolbox", "t1", "history.jsonl")] = lines.join("\n");
+      return ["run t1 --", "test t1"].map((words) => run("coder", `claude-manager tools ${words}`).permit?.version);
+    };
+    const shared = [...passed(1), line("approved", 1, { by: by() }), line("shared", 1)];
+    const wider = line("created", 2, { reach: reach({ network: true, hosts: ["a.example"] }) });
+    expect(versions(...passed(1), line("created", 2))).toEqual([2, 2]);
+    expect(versions(...shared, line("created", 2))).toEqual([1, 2]);
+    expect(versions(...shared, wider, line("tested", 2), line("reviewed", 2, { by: by("rev") }))).toEqual([1, 2]);
+    expect(versions(...shared, ...passed(2), line("shared", 2))).toEqual([2, 2]);
+    // Made in another project or in an unknown one, or reading the project now: the yes to v1 does not cover it.
+    for (const over of [{ project: "away" }, { project: undefined }, { reach: reach({ project: "read" }) }]) expect(versions(...shared, ...passed(2, over), line("shared", 2))).toEqual([1, 2]);
+    // Damaged lines are skipped, and an event that does not say by whom proves no review.
+    expect(versions("{broken", "7", line("shared", 1, { reach: 5 }), ...shared, line("created", 2), "{cut")).toEqual([1, 2]);
+    expect(versions(...shared.map((l) => l.replace(/"by":\{[^}]*\}/, '"by":null')), line("created", 2))).toEqual([2, 2]);
+    // Taken back: nothing is shared any more.
+    expect(versions(...shared, line("created", 2), line("approved", 1, { ok: false, by: by() }))).toEqual([2, 2]);
+    expect(versions(...shared, line("created", 2), line("unanswered", 1, { by: by() }))).toEqual([2, 2]);
+  });
+
   test("an unknown or broken tool is refused", () => {
     expect(run("coder", "claude-manager tools run nope --").reason).toContain("no readable record");
     tool("t1", reach());

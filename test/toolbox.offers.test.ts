@@ -82,16 +82,11 @@ test("archived, sent back, changed, damaged and secret-needing tools are not off
   expect(logged).toEqual([expect.stringContaining("tool files is not offered")]);
 });
 
-test("the owner's no also holds back the version before it, until a later one is reviewed", () => {
-  const owner = { by: { agentType: "owner", managerId: "", device: "d" } };
+test("after the owner's no it is still offered in its own project, and only there", () => {
   reviewed("good", { cwd: a });
-  makeTool("good", { cwd: a, code: "2;\n" });
-  record("good", "approved", a, { ...owner, version: 2, ok: false });
-  expect(offered()).toEqual([]);
-  reviewed("good", { cwd: a, code: "3;\n" });
-  expect(offered()).toEqual(["good v3"]);
-  record("good", "approved", a, { ...owner, version: 3, ok: false });
-  expect(offered()).toEqual([]);
+  record("good", "approved", a, { by: { agentType: "owner", managerId: "", device: "d" }, ok: false });
+  refreshOffers(log);
+  expect([toolOffer(a, "coder"), toolOffer(b, "coder")]).toEqual([expect.stringContaining("good v1"), ""]);
 });
 
 /** What the host itself says when a worker runs that version there. */

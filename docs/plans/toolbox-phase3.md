@@ -2,7 +2,7 @@
 
 Date: 2026-12-25. Belongs to [toolbox.md](toolbox.md). Designed by the architect, decided by the manager.
 
-**Decided:** (1) in wave 2 a click on the page is enough for the owner's yes; every yes is shown and can be taken back, and the plan says plainly that a program of the same user could forge it. (2) One "back" from a reviewer stands for that exact content; the way on is a new version. (3) Wave 1 is built now with sharing closed. Wave 2 waits for the independent live test and the owner's order.
+**Decided:** (1) in wave 2 a click on the page is enough for the owner's yes; every yes is shown and can be taken back, and the plan says plainly that a program of the same user could forge it. (2) One "back" from a reviewer stands for that exact content; the way on is a new version. (3) Wave 1 was built with sharing closed. (4) **Owner, 2026-12-27: sharing opens, and every tool, harmless ones too, waits for his own yes.** That yes replaces the independent live test as the condition for wave 2; he was told that no outsider has attacked the confinement yet.
 
 ## Settled points that are weaker than they look
 - **"Only `reviewer` judges" can be faked today.** A project's `.claude/agents/reviewer.md` overrides the user-level one (https://code.claude.com/docs/en/sub-agents), and the guard compares only the name (`policy.toolbox.ts:320`). To be fixed in A1.
@@ -10,7 +10,7 @@ Date: 2026-12-25. Belongs to [toolbox.md](toolbox.md). Designed by the architect
 - **The owner's click is not proof.** A same-user process that builds the address at run time passes as him (`policy.owner.ts:13`). A3 narrows this but does not close it.
 
 ## Decisions
-**Switch.** `SHARING_OPEN = false` in new `src/toolbox/sharing.gate.ts`. It is a code constant with no config, env, flag or page setting. Only a reviewed release on the owner's order, after the live test, opens it. No command opens it, though a same-user process could still replace the installed program.
+**Switch.** `SHARING_OPEN` in `src/toolbox/sharing.gate.ts`: false in wave 1, true since wave 2. It is a code constant with no config, env, flag or page setting. No command opens it, though a same-user process could still replace the installed program.
 
 1. **Propose** already works.
    - Toolsmith writes `<project>/.toolsmith/<id>/`, with a `.gitignore` holding `*`.
@@ -84,15 +84,41 @@ type PermitVerb = "run"|"test"|"propose"|"review"|"need"; // Permit gains asked?
 ```
 There is no migration: the event names already exist and history is append-only.
 
-## Wave 2: after the live test, on the owner's order
-1. B: the host records "shared" when a version qualifies, also at host start; `tools.owner` gains `approve`, `refuse` and `back` with version, sha256 and reach.
-2. A: without `--version`, pick `liveVersion` instead of the newest (`policy.toolbox.ts:262`). *Stops an unreviewed update reaching other projects.*
-3. D: new NeedKind `tool` in `src/needs/{needs.types,needs.build,needs.host}.ts`, `src/web/lib/{host.say,needs.ask,overview.suggest}.ts`, plus the panel buttons.
+## Wave 2: sharing with the owner's yes (T-2029)
+**Rules**
+- A version reaches other projects only when its tests passed, another worker reviewed it, and the owner said yes. There is no exception for harmless tools.
+- A yes covers later versions that reach no further **and were made in the same project** as the version he said yes to. Any other version asks again; until he answers, the approved one stays live. Reading a project's files is further than not touching them, also without internet.
+- **Undo** takes back his answer, a yes or a no: it counts as never given, so the question comes back (event `unanswered`).
+- **No** means "stays in the project it was made in": it still runs there, as before he was asked. Archive is the way to stop a tool altogether.
+- After a No he is not asked again for later versions that reach at least as far. The tool's page keeps a button to share it after all.
+- **Stop sharing** takes back every standing yes of the tool. It goes home at once and does not fall back to an older shared version.
+- He is not asked about a tool that needs a secret, since the host refuses to run it anyway.
+- Going back to an older version is left for later: Stop sharing covers the urgent case.
+
+**Contract**
+```ts
+// src/toolbox/rules.share.ts, pure: the newest reviewed version that no yes covers; null when there is nothing to decide.
+interface ShareAsk { version: number; sha256: string; reach: ToolboxReach; answered: boolean } // answered: he said no, so no card
+shareAsk(events: HistoryEvent[], canConfine: boolean): ShareAsk | null
+// src/toolbox/toolbox.asks.ts reads the store: only what he has not answered; a tool that cannot be trusted is left out.
+interface ToolAsk { id: string; version: number; sha256: string; reach: ToolboxReach; purpose: { en: string; id: string }; project: string; at: string }
+toolAsks(log: (line: string) => void): ToolAsk[]
+// src/toolbox/toolbox.host.types.ts, the args of "tools.owner"
+| { action: "archive" | "restore" | "withdraw"; id; by; key? }
+| { action: "approve" | "refuse" | "unanswer"; id; version; sha256; by; key? }
+```
+The sha256 covers `tool.json`, which holds the reach, so version and sha256 are exactly what he was shown.
+
+**Steps**
+1. Host: the owner verbs; "shared" recorded when a version qualifies (after a yes, after a review, at host start); offers for every project.
+2. Guard: `run` without `--version` takes the live version when there is one, else the newest. *Stops an unreviewed update reaching other projects.*
+3. A "Needs you" card (NeedKind `tool`) and the same buttons on the tool's page.
 4. Last, in its own commit: `SHARING_OPEN = true` and its test.
 
 ## Risks and rollback
 - The manager writes the reviewer's brief and could steer it; the page shows the verdict and its reason.
 - Another helper with the same words and folder could use an `asked` permit first.
+- **Known limits of wave 2.** No outsider has attacked the confinement, and a program of the same user that finds the dashboard key could forge a yes. Every yes shows in the tool's history and can be taken back.
 - Rollback: revert the group's commit. To close sharing again, set the constant to false.
 
 ## Open (not verified)

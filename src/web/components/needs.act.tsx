@@ -7,10 +7,12 @@ import { fmtInt, plural } from "@/lib/format.ts";
 import { sayOf } from "@/lib/host.say.ts";
 import { jobAction } from "@/lib/jobs.client.ts";
 import { answerApproval, ManagersApiError, recover, whyOf } from "@/lib/managers.client.ts";
-import { answerQuestions, closeFinished, putOff, refreshNeeds, undoAnswers, undoFinished, UNDO_ANSWER_MS, type OwnerAnswer } from "@/lib/needs.store.ts";
+import { answerQuestions, closeFinished, getNeeds, putOff, refreshNeeds, undoAnswers, undoFinished, UNDO_ANSWER_MS, type OwnerAnswer } from "@/lib/needs.store.ts";
 import type { NeedAct } from "@/lib/overview.suggest.ts";
 import { readStepLists } from "@/lib/requests.act.ts";
 import { backTo, sendBack, setStatus } from "@/lib/tasks.client.ts";
+import { shareTool, type ShareFailure } from "@/lib/tools.share.act.ts";
+import { SHARE_SAY } from "@/lib/tools.share.words.ts";
 import { refreshInbox } from "@/lib/use.managers.ts";
 import { clockAt, COULDNT } from "@/lib/workspace.dock.read.ts";
 import { currentLang, words } from "../../lang/lang.ts";
@@ -22,7 +24,7 @@ const SAY = words(
     answered: (answer: string) => `Answered: ${answer}`, sent: (n: number) => `Sent ${plural(n, "answer")}`, allowed: "Allowed", denied: "Denied", approved: "Approved",
     ran: "Started a new run", resumed: "Resumed", accepted: (title: string) => `Accepted “${title}”`, sentBack: (title: string) => `Marked “${title}” not right yet`,
     did: (title: string) => `Marked “${title}” done`, notYet: (title: string) => `The team has “${title}” again`,
-    what: { answer: "send the answer", approve: "answer the approval", policy: "answer the request", run: "start the job", resume: "resume the chat", close: "close the requests", accept: "accept it", back: "mark it not right yet", did: "mark it done", notyet: "send it back to the team" },
+    what: { answer: "send the answer", approve: "answer the approval", policy: "answer the request", run: "start the job", resume: "resume the chat", close: "close the requests", accept: "accept it", back: "mark it not right yet", did: "mark it done", notyet: "send it back to the team", share: "save your answer" },
     today: (at: string) => `today at ${at}`, tomorrow: (at: string) => `tomorrow at ${at}`, onDay: (day: string, at: string) => `${day} at ${at}`,
     dismissed: "Dismissed", putOff: (title: string, at: string) => `${title}: back ${at}`,
     undo: "Undo", undoIt: "undo it", bringBack: "bring it back", sendAnswers: "send the answers", dismissIt: "dismiss it", putItOff: "put it off",
@@ -32,7 +34,7 @@ const SAY = words(
     answered: (answer) => `Dijawab: ${answer}`, sent: (n) => `${fmtInt(n)} jawaban terkirim`, allowed: "Diizinkan", denied: "Ditolak", approved: "Disetujui",
     ran: "Dijalankan lagi", resumed: "Dilanjutkan", accepted: (title) => `“${title}” diterima`, sentBack: (title) => `“${title}” ditandai belum beres`,
     did: (title) => `“${title}” ditandai sudah beres`, notYet: (title) => `Tim mengerjakan “${title}” lagi`,
-    what: { answer: "mengirim jawaban", approve: "menjawab permintaan izin", policy: "menjawab permintaan", run: "menjalankan pekerjaan terjadwal", resume: "melanjutkan chat", close: "menutup permintaan", accept: "menerimanya", back: "menandai belum beres", did: "menandai sudah beres", notyet: "mengirim kembali ke tim" },
+    what: { answer: "mengirim jawaban", approve: "menjawab permintaan izin", policy: "menjawab permintaan", run: "menjalankan pekerjaan terjadwal", resume: "melanjutkan chat", close: "menutup permintaan", accept: "menerimanya", back: "menandai belum beres", did: "menandai sudah beres", notyet: "mengirim kembali ke tim", share: "menyimpan jawaban Anda" },
     today: (at) => `hari ini pukul ${at}`, tomorrow: (at) => `besok pukul ${at}`, onDay: (day, at) => `${day} pukul ${at}`,
     dismissed: "Diabaikan", putOff: (title, at) => `${title}: kembali ${at}`,
     undo: "Batalkan", undoIt: "membatalkannya", bringBack: "memunculkannya lagi", sendAnswers: "mengirim jawaban", dismissIt: "mengabaikannya", putItOff: "menundanya",
@@ -80,6 +82,28 @@ async function answer(answers: readonly OwnerAnswer[]): Promise<Done> {
   return { text: items.length === 1 ? SAY().answered(items[0]!.answer!) : SAY().sent(items.length), undo: () => undoAnswers(items.map((q) => q.id)), undoMs: UNDO_ANSWER_MS };
 }
 
+class ShareFailed extends Error {
+  constructor(readonly failure: ShareFailure) {
+    super(failure.text);
+  }
+}
+
+/** His answer about sharing a tool; the list is read again either way. A yes and a no can both be taken back. */
+async function share(act: Extract<NeedAct, { kind: "share" }>): Promise<Done> {
+  const { kind: _kind, ...asked } = act;
+  const failure = await shareTool(asked);
+  await refreshNeeds();
+  if (failure) throw new ShareFailed(failure);
+  if (act.action === "withdraw") return { text: SHARE_SAY().refused(act.id) };
+  const { id, version, sha256 } = act;
+  const undo = async () => {
+    const failed = await shareTool({ action: "unanswer", id, version, sha256 });
+    void refreshNeeds();
+    if (failed) throw new ShareFailed(failed);
+  };
+  return { text: act.action === "approve" ? SHARE_SAY().approved(id) : SHARE_SAY().refused(id), undo };
+}
+
 /** Does what a button says, through the routes that existed for it. */
 export async function runNeedAct(act: NeedAct, item: NeedItem, requests: readonly RequestView[]): Promise<Done> {
   switch (act.kind) {
@@ -96,6 +120,7 @@ export async function runNeedAct(act: NeedAct, item: NeedItem, requests: readonl
       // The failure he acted on leaves the list now; the new run brings its own if it fails too.
       await putOff(item.keys, "dismiss").catch((e: unknown) => console.warn(`needs: ${item.key} runs again but stays listed until the host's next look: ${whyOf(e)}`));
       return { text: SAY().ran };
+    case "share": return share(act);
     case "resume":
       await recover(act.chat, "resume");
       void refreshNeeds();
@@ -144,6 +169,8 @@ export interface NeedsActions {
   later: (item: NeedItem, until: "tonight" | "tomorrow" | "dismiss") => void;
   /** Brings back what was put off. */
   back: (keys: readonly string[]) => void;
+  /** By tool id: why his answer about sharing was not saved, for that card. */
+  failed?: ReadonlyMap<string, ShareFailure>;
   undoClosed: (batch: string) => void;
   /** What the last actions did, with Undo, one line each; render it above the list, where it outlives the row and covers nothing. */
   said: ReactNode[];
@@ -173,13 +200,21 @@ export function useNeedsActions(onDone?: () => void): NeedsActions {
   const say = (d: Omit<Said, "id">) => setSaid((s) => [...s, { ...d, id: ++ids }]);
   const gone = (id: number) => setSaid((s) => s.filter((x) => x.id !== id));
   const fail = (text: string) => say({ text, failed: true });
+  const [failed, setFailed] = useState<ReadonlyMap<string, ShareFailure>>(new Map());
+  const forget = (id: string) => setFailed((m) => new Map([...m].filter(([k]) => k !== id)));
+  /** On the tool's card; in a line above the list when no card of it is left. */
+  const notShared = (failure: ShareFailure) => {
+    if (getNeeds().view?.items.some((i) => i.tool?.id === failure.act.id)) setFailed((m) => new Map(m).set(failure.act.id, failure));
+    else fail(failure.text);
+  };
   const go = async (keys: readonly string[], what: string, fn: () => Promise<Done | null>) => {
     setBusy((b) => new Set([...b, ...keys]));
     try {
       const done = await fn();
       if (done) say(done);
     } catch (e) {
-      fail(COULDNT()(what, whyOf(e)));
+      if (e instanceof ShareFailed) notShared(e.failure);
+      else fail(COULDNT()(what, whyOf(e)));
     } finally {
       setBusy((b) => new Set([...b].filter((k) => !keys.includes(k))));
       onDone?.();
@@ -187,8 +222,11 @@ export function useNeedsActions(onDone?: () => void): NeedsActions {
   };
   const back = (keys: readonly string[]) => void go(keys, SAY().bringBack, async () => { await putOff(keys, null); return null; });
   return {
-    busy, back,
-    act: (item, act, requests = []) => void go(item.keys, SAY().what[act.kind], () => runNeedAct(act, item, requests)),
+    busy, back, failed,
+    act: (item, act, requests = []) => {
+      if (act.kind === "share") forget(act.id);
+      void go(item.keys, SAY().what[act.kind], () => runNeedAct(act, item, requests));
+    },
     answerAll: (answers) => void go(answers.map((a) => `question:${a.id}`), SAY().sendAnswers, () => answer(answers)),
     later: (item, until) => void go(item.keys, until === "dismiss" ? SAY().dismissIt : SAY().putItOff, () => laterDone(item, until)),
     undoClosed: (batch) => void go([batch], SAY().undoIt, async () => { await undoFinished(batch); return null; }),

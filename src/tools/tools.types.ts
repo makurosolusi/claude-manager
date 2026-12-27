@@ -49,6 +49,10 @@ export interface ToolboxFacts {
   /** What `reach` cannot say; null when the tool has a problem. */
   may: { project: ToolboxReach["project"]; hosts: string[]; secrets: string[] } | null;
   problem?: ToolboxProblem;
+  /** The newest reviewed version that no yes of the owner covers; `answered`: he said no to it. Absent when there is nothing to decide. */
+  share?: { version: number; sha256: string; may: ToolboxReach; purpose: ToolWords; answered: boolean };
+  /** "yes" while one of his yeses stands, "no" when his last answer was a no. */
+  sharing?: "yes" | "no";
 }
 
 export interface ToolboxFile { path: string; text: string; cut: boolean }
@@ -91,10 +95,11 @@ export interface ToolboxRun {
 /** `GET /api/tools/toolbox?id=`: everything about one tool the agents made; newest first. */
 export interface ToolboxDetail { id: string; versions: ToolboxVersion[]; history: ToolboxEvent[]; runs: ToolboxRun[]; runsFailed: boolean }
 
-export const TOOLBOX_ACTIONS = ["archive", "restore"] as const;
-export type ToolboxAction = (typeof TOOLBOX_ACTIONS)[number];
+export type ToolboxAction = "archive" | "restore";
+/** Sharing with every project: `approve`, `refuse` and `unanswer` (his answer counts as never given) name the exact content he was shown. */
+export type ShareAct = { action: "approve" | "refuse" | "unanswer"; id: string; version: number; sha256: string } | { action: "withdraw"; id: string };
 /** The owner's own act on a tool, and its answer: done, or a sentence saying why not. */
-export interface ToolboxAct { action: ToolboxAction; id: string }
+export type ToolboxAct = { action: ToolboxAction; id: string } | ShareAct;
 export type ToolboxActReply = { ok: true } | { refused: string };
 
 /** One row of `GET /api/tools/use`: real use, from the recorded calls. `name` is the row's `toolKey`. */

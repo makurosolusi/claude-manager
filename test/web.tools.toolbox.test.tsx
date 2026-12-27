@@ -52,7 +52,7 @@ describe("a tool the agents made", () => {
       "Test failed", "Worked", "Refused. The app&#x27;s own note: &quot;not allowed here&quot;", "Code of version 2", "console.log(1)", "Cut off here", "only in the project where it was made"]) expect(html).toContain(part);
     expect(html).not.toContain("<details open");
     expect(html).toMatch(/<pre tabindex="0"[^>]*overflow-auto/i);
-    for (const word of [/manifest/i, /\bsha/i, /\bevent\b/i]) expect(html.replace(/<[^>]+>/g, " ")).not.toMatch(word);
+    for (const word of [/manifest/i, /\bsha(256)?\b/i, /\bevent\b/i]) expect(html.replace(/<[^>]+>/g, " ")).not.toMatch(word);
   });
 
   test("a changed tool says it will not run; privacy hides projects; a failed load can be retried", () => {
@@ -105,7 +105,16 @@ describe("a tool the agents made", () => {
     }
   });
 
-  const entry = (event: "archived" | "restored" | "tested" | "created", who: string, why: string) => ({ at: AT, version: 2, event, who, project: "shop", why });
+  test("sharing sits right below what the tool may reach", () => {
+    const html = view({ row: row({ share: { version: 2, sha256: "a".repeat(64), may: { project: "change", network: true, hosts: ["example.com"], secrets: [] }, purpose: { en: "Says words", id: "Mengucapkan kata" }, answered: false } }) });
+    const at = ["What it may reach", "Sharing", "Meant for"].map((heading) => html.indexOf(`>${heading}<`));
+    expect(at.every((n) => n > 0)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(html.split("Says words")).toHaveLength(2);
+    expect(html.split("these sites only: example.com.")).toHaveLength(2);
+  });
+
+  const entry = (event: "archived" | "restored" | "tested" | "created" | "unanswered", who: string, why: string) => ({ at: AT, version: 2, event, who, project: "shop", why });
 
   test("the history names the owner and the app in the page's language, and no agent with a similar role", () => {
     const detail = { ...DETAIL, versions: [], runs: [], history: [entry("archived", "owner", "a"), entry("archived", "host", "b"), entry("created", "hostess", "c")] };
@@ -118,20 +127,19 @@ describe("a tool the agents made", () => {
     }
   });
 
-  test("reasons the app wrote are in the page's language; an agent's reason stays as written", () => {
+  test("the owner's and the app's acts give no reason; an agent's reason stays, and the app's test note is translated", () => {
     const history = [
-      entry("archived", "owner", "decided on the Tools page"), entry("restored", "owner", "decided on the Tools page"),
-      entry("archived", "host", "not used for 30 days"), entry("tested", "coder", "ran its test cases"),
-      entry("created", "coder", "decided on the Tools page"), entry("created", "coder", "not used for 90 days"),
+      entry("archived", "owner", "decided on the Tools page"), entry("restored", "host", "not used for 30 days"),
+      entry("unanswered", "owner", "the owner undid his answer"), entry("tested", "coder", "ran its test cases"), entry("created", "coder", "seen twice"),
     ];
-    for (const [lang, clicked, unused, tested] of [
-      ["en", "Clicked on the Tools page", "Not used for 30 days", "Ran its test cases"],
-      ["id", "Diklik di halaman Tools", "Tidak dipakai 30 hari", "Contoh ujinya dijalankan"],
+    for (const [lang, tested, undone] of [
+      ["en", "Ran its test cases", "You took back your answer"],
+      ["id", "Contoh ujinya dijalankan", "Anda menarik kembali jawaban"],
     ] as const) {
       setCurrentLang(lang);
       const html = view({ detail: { ...DETAIL, versions: [], runs: [], history } });
-      expect(html.split(`>${clicked}<`)).toHaveLength(3);
-      for (const part of [unused, tested, "decided on the Tools page", "not used for 90 days"]) expect(html).toContain(`>${part}<`);
+      for (const part of [`>${tested}<`, ">seen twice<", undone]) expect(html).toContain(part);
+      for (const part of ["decided on the Tools page", "not used for 30 days", "undid his answer"]) expect(html).not.toContain(part);
     }
   });
 

@@ -7,7 +7,7 @@ import { ID_RE } from "../toolbox/store.paths.ts";
 import type { ToolsVerbs } from "../toolbox/toolbox.host.types.ts";
 import { toolRows } from "../tools/tools.list.ts";
 import { toolboxDetail, toolboxRows } from "../tools/tools.toolbox.ts";
-import { TOOLBOX_ACTIONS, toolKey, type ToolboxAct } from "../tools/tools.types.ts";
+import { toolKey, type ToolboxAct } from "../tools/tools.types.ts";
 import { loadSeenNames, saveSeenNames } from "../tools/tools.seen.store.ts";
 import { toolCalls, toolUse } from "../tools/tools.use.ts";
 import { callerOfRequest } from "./access.guard.ts";
@@ -20,7 +20,8 @@ import { checkWrite } from "./write.guard.ts";
 // GET /api/tools: every tool (ToolRow[]). GET /api/tools/use: real use (ToolUseReply). GET /api/tools/recent?name=: ToolCall[].
 // GET /api/tools/toolbox?id=: one tool the agents made (ToolboxDetail), read only.
 // PUT /api/tools/seen: the owner has seen today's tools, so none of them is "new" any more; an agent is refused.
-// POST /api/tools/toolbox/act {action, id}: the owner archives or restores a tool the agents made (ToolboxActReply); an agent is refused.
+// POST /api/tools/toolbox/act (ToolboxAct): the owner archives or restores a tool the agents made, or decides whether every project may
+// use it (ToolboxActReply); an agent is refused.
 
 const BASE = "/api/tools";
 const SEEN_PATH = `${BASE}/seen`;
@@ -69,19 +70,24 @@ async function markSeen(req: Request, db: Database, session: Parameters<ApiModul
 /** The one host verb this module calls; injectable so tests need no socket. */
 export type ToolsHostCaller = (req: { verb: "tools.owner"; args: ToolsVerbs["tools.owner"]["args"] }) => Promise<unknown>;
 
+const SHA256_RE = /^[0-9a-f]{64}$/;
+
 function actOf(body: unknown): ToolboxAct | null {
   if (typeof body !== "object" || body === null) return null;
-  const { action, id } = body as Record<string, unknown>;
-  const known = TOOLBOX_ACTIONS.find((a) => a === action);
-  return known && typeof id === "string" && ID_RE.test(id) ? { action: known, id } : null;
+  const { action, id, version, sha256 } = body as Record<string, unknown>;
+  if (typeof id !== "string" || !ID_RE.test(id)) return null;
+  if (action === "archive" || action === "restore" || action === "withdraw") return { action, id };
+  if (action !== "approve" && action !== "refuse" && action !== "unanswer") return null;
+  if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1) return null;
+  return typeof sha256 === "string" && SHA256_RE.test(sha256) ? { action, id, version, sha256 } : null;
 }
 
 async function act(req: Request, session: Parameters<ApiModule["write"]>[3], port: number, call: ToolsHostCaller, readKey: () => Promise<string | null>): Promise<Response> {
   const checked = await checkWrite(req, { ...session, port, isWriteRoute: req.method === "POST", maxBytes: SMALL_BODY_BYTES });
   if (!checked.ok) return checked.res;
-  if (callerOfRequest(req)?.agent) return fail(FORBIDDEN, "Only the owner archives or restores a tool; an agent may not");
+  if (callerOfRequest(req)?.agent) return fail(FORBIDDEN, "Only the owner changes a tool; an agent may not");
   const asked = actOf(checked.body);
-  if (!asked) return fail(STATUS.badRequest, `body must be {"action": "archive" or "restore", "id": a toolbox tool id}`);
+  if (!asked) return fail(STATUS.badRequest, `body must be {"action": "archive", "restore", "withdraw", "approve", "refuse" or "unanswer", "id": a toolbox tool id}, the last three with "version" and "sha256"`);
   let key: string | null = null;
   try {
     key = await readKey();

@@ -1,6 +1,8 @@
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { ToolboxArchive } from "@/components/tools.archive.tsx";
 import { NewMark, ReachChips } from "@/components/tools.chips.tsx";
+import { History, Muted } from "@/components/tools.history.tsx";
+import { ToolboxSharing } from "@/components/tools.share.tsx";
 import { Block, ExactName, WhoUsed } from "@/components/tools.detail.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Fold } from "@/components/ui/fold.tsx";
@@ -9,6 +11,7 @@ import { botName } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtTime } from "@/lib/format.ts";
+import { reachNet } from "@/lib/tools.share.words.ts";
 import { purposeOf, useLine, whoName, type UseMap } from "@/lib/tools.view.ts";
 import { BOX_SAY, withReason } from "@/lib/tools.toolbox.words.ts";
 import { TOOLS_SAY } from "@/lib/tools.words.ts";
@@ -26,8 +29,6 @@ export interface ToolboxViewProps {
   hideProjects: boolean;
   now: number;
 }
-
-const Muted = ({ children }: { children: string }) => <p className="text-sm text-muted-foreground">{children}</p>;
 
 function Facts({ facts, hideProjects }: { facts: ToolboxFacts; hideProjects: boolean }) {
   const say = BOX_SAY();
@@ -56,7 +57,7 @@ function MayReach({ row }: { row: ToolboxViewProps["row"] }) {
   return (
     <>
       <p className="text-sm break-words">
-        {[say.project[may.project], may.hosts.length && row.reach?.includes("sends") ? say.hosts(may.hosts.join(", ")) : say.noNetwork,
+        {[say.project[may.project], reachNet({ network: !!row.reach?.includes("sends"), hosts: may.hosts }),
           may.secrets.length ? say.secrets(may.secrets.join(", ")) : ""].filter(Boolean).join(" ")}
       </p>
       <ReachChips reach={row.reach} />
@@ -132,39 +133,6 @@ function Version({ v, live, now }: { v: ToolboxVersion; live: number | null; now
   );
 }
 
-/** The history records the owner as "owner" and the app itself as "host"; anyone else is an agent. */
-function doer(who: string): string {
-  if (who === "owner") return BOX_SAY().you;
-  return who === "host" ? BOX_SAY().theApp : botName(whoName(who));
-}
-
-/** A reason the app itself stored, in the page's language; any other reason stays as written. */
-function reason({ event, who, why }: ToolboxDetail["history"][number]): string {
-  const say = BOX_SAY();
-  if (event === "tested" && why === "ran its test cases") return say.ranTests;
-  if (who === "owner" && (event === "archived" || event === "restored") && why === "decided on the Tools page") return say.clicked;
-  const days = who === "host" && event === "archived" ? /^not used for (\d+) days$/.exec(why)?.[1] : undefined;
-  return days ? say.unused(Number(days)) : why;
-}
-
-function History({ detail, hideProjects, now }: { detail: ToolboxDetail; hideProjects: boolean; now: number }) {
-  const say = BOX_SAY();
-  if (!detail.history.length) return <Muted>{say.noHistory}</Muted>;
-  return (
-    <ol className="flex flex-col gap-1 rounded-lg bg-foreground/[0.04]">
-      {detail.history.map((e, n) => (
-        <li key={n} className="flex flex-col gap-0.5 px-3 py-2 text-sm break-words">
-          <span className="font-medium">{(e.ok === false && say.notPassed[e.event]) || say.events[e.event]} · {say.version(e.version)}</span>
-          <span className="text-xs text-muted-foreground">
-            {[fmtTime(e.at, now), doer(e.who), hideProjects ? "" : e.project].filter(Boolean).join(" · ")}
-          </span>
-          {e.why && <span>{reason(e)}</span>}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 function outcome(r: ToolboxRun): { text: string; tone: keyof typeof TONE_CLASSES } {
   const say = BOX_SAY();
   if (r.interrupted) return { text: say.interrupted, tone: "warning" };
@@ -200,7 +168,7 @@ function Runs({ detail, hideProjects, now }: { detail: ToolboxDetail; hideProjec
   );
 }
 
-/** Everything about one tool the agents made. Archiving and bringing back is all the owner changes here. */
+/** Everything about one tool the agents made. Sharing it, archiving and bringing back are what the owner changes here. */
 export function ToolboxView(p: ToolboxViewProps) {
   const say = BOX_SAY(), tools = TOOLS_SAY();
   const { row, use, detail, now, hideProjects } = p;
@@ -226,6 +194,7 @@ export function ToolboxView(p: ToolboxViewProps) {
         {row.toolbox.live === null && !row.toolbox.problem && row.toolbox.state !== "archived" && <Muted>{say.draftNote}</Muted>}
       </Block>
       <Block title={say.mayReach}><MayReach row={row} /></Block>
+      <ToolboxSharing id={row.name} facts={row.toolbox} onActed={p.onActed} />
       <Block title={say.meant}>
         {row.roles.length
           ? <ul className="flex flex-wrap gap-1.5">{row.roles.map((r) => (

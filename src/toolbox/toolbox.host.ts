@@ -9,7 +9,7 @@ import { listVersions } from "./store.paths.ts";
 import { recordHistory } from "./toolbox.history.state.ts";
 import { actorOf, checkHistory, checkStart, claim, Refused, toolProject, type Start } from "./toolbox.host.checks.ts";
 import { execRun, execTest, Stopped, type Exec } from "./toolbox.host.exec.ts";
-import { archiveOrRestore, requireOwner } from "./toolbox.host.owner.ts";
+import { decide, requireOwner } from "./toolbox.host.owner.ts";
 import { checkNotSentBack, review } from "./toolbox.host.review.ts";
 import type { ToolProposeArgs, ToolRefusal, ToolsVerbs } from "./toolbox.host.types.ts";
 import { need } from "./toolbox.need.ts";
@@ -17,6 +17,7 @@ import { refreshOffers, withOffers } from "./toolbox.offers.ts";
 import type { Permit } from "./toolbox.permit.ts";
 import { runTool } from "./toolbox.run.ts";
 import { appendRun, codeOf, dropMark, makeRunDir, maskArgs, openRuns, removeRunCode, runsDir, savedMarks, saveMark, sweepRuns, type RunLine } from "./toolbox.runs.ts";
+import { shareAll, tryShare } from "./toolbox.share.ts";
 import { sweepDaily, sweepUnused } from "./toolbox.sweep.ts";
 import { checkNoTwin } from "./toolbox.twin.ts";
 import type { ToolWords } from "../tools/tools.types.ts";
@@ -108,6 +109,7 @@ export function toolboxHost({ log, dashboardKey, run = runTool, testMs = TEST_MS
   const stopSweep = sweepDaily(() => {
     if (sweepUnused({ log, busy })) refreshOffers(log);
   }, sweepMs);
+  shareAll(log);
   refreshOffers(log);
 
   /** Takes a slot, makes the run folder, records start and end, and cleans up whatever happens. */
@@ -217,7 +219,9 @@ export function toolboxHost({ log, dashboardKey, run = runTool, testMs = TEST_MS
 
   const reviewVerb: Handler<"tools.review"> = (args) => orRefused(() => {
     if (stopping) throw new Refused("the claude-manager host is stopping.");
-    return review(args.argv, args.cwd);
+    const verdict = review(args.argv, args.cwd);
+    if (verdict.ok) tryShare(verdict.id, log);
+    return verdict;
   });
 
   const needVerb: Handler<"tools.need"> = (args) => orRefused(() => {
@@ -228,7 +232,7 @@ export function toolboxHost({ log, dashboardKey, run = runTool, testMs = TEST_MS
   const ownerVerb: Handler<"tools.owner"> = (args) => orRefused(() => {
     requireOwner(dashboardKey, args);
     if (stopping) throw new Refused("the claude-manager host is stopping.");
-    return archiveOrRestore(args);
+    return decide(args);
   });
 
   return {

@@ -138,8 +138,8 @@ test("content sent back is refused when proposed again; changed content is store
   expect(await propose("console.log('hi');\n")).toMatchObject({ id: "t1", version: 2 });
 });
 
-test("sharing is closed: a reviewed tool does not run in another project", async () => {
-  expect(SHARING_OPEN).toBe(false);
+test("sharing is open, yet a reviewed tool without the owner's yes does not run in another project", async () => {
+  expect(SHARING_OPEN).toBe(true);
   tested();
   await review("--ok");
   const run = (at: string) => {

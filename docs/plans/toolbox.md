@@ -11,10 +11,10 @@ He cannot see or audit the tools his agents have. He wants a page that groups th
 - **Agents reach the toolbox through the CLI** (`claude-manager tools ...`). Workers have no `mcp__cm`; the CLI costs no standing context and the hook already judges each call. Rejected: one MCP tool per toolbox tool (each description is an injection surface and context cost), Claude Skill folders (a description in every session, and `allowed-tools` grants instead of limits). Export as a Skill can come later.
 - **New role `toolsmith`**, without web access, so an injected page never reaches the author of a tool.
 - **A tool only for a need seen twice** or in two projects. Workers record a need in words, never code.
-- **Approval (owner, 2026-12-25):** a tool that can delete, send out or use a secret is shared with all projects only after his one yes. Safe tools are shared after tests and an independent review.
-  - Network access counts as "send out". Changing project files counts as "delete", because the system cannot tell them apart.
+- **Approval (owner, 2026-12-27):** every tool, harmless ones too, is shared with other projects only after its tests, an independent review and his one yes. (From 2026-12-25 until then, safe tools needed no yes.)
   - A new version asks again only when it reaches further than what he approved; until then the approved version stays live.
-  - Where a computer cannot confine a script (Windows, Linux without `bwrap`), every tool counts as risky and needs his yes. This follows from his rule; he is not asked again.
+  - A No keeps the tool in the project it was made in.
+  - Where a computer cannot confine a script (Windows, Linux without `bwrap`), a yes covers only the exact content he was shown.
 - **Reach is what the operating system enforces.** The runner grants exactly what the version declares, and the owner is asked by that. The scan and the reviewer look for more than is declared; then the tool goes back to its author, not to the owner. (Changed 2026-12-25: asking by the scan's guess would trouble him over harmless tools that merely start another program.)
 - **A tool with network names its sites** (2026-12-25, after the security review). It reaches those and nothing else: no other site, no other device on the home network, no server on this computer. "Any site" is not offered; a tool that needs another site is a new version, and that asks again.
 - **A yes covers what he was shown.** Running without confinement needs a yes that said so, for that exact content, drafts included.
@@ -136,7 +136,7 @@ The first runner let a tool read typing in other terminals, reach servers on thi
   - The permit's cwd, verb, id, version, hash, reach and sites must equal the call and the store. The permit's version runs, not the newest. No `agentId` means the main agent, even with `agentType`.
   - The host keeps the hash of each tool's history in a state file of its own, outside `toolbox/`, and refuses a tool whose history or files changed without it.
 - **No independent live attack on the runner yet.** The second reviewer read the code only: its model declined to write attack probes, and we did not talk it round. Its reading narrowed what a tool may read (`/usr/local`, `/etc/ssl`, more secret names). The coder's own tests cover each finding of round one.
-- **What that allows:** an agent that may use the shell can already run a script without any confinement, so a draft in the project where it was born adds no reach. Drafts may run once this part is merged. **Sharing between projects (phase 3) waits for an independent live test**, because there a tool made in one project runs in another.
+- **What that allows:** an agent that may use the shell can already run a script without any confinement, so a draft in the project where it was born adds no reach. Drafts may run once this part is merged. Sharing between projects waited for an independent live test until the owner decided on 2026-12-27 that his yes for each tool takes its place.
 - **The main agent skips the role check on purpose:** it is the owner's deputy.
 - **A tool that reads or changes the project does not start inside claude-manager's data folder** (links resolved), so it cannot write the toolbox store. A tool with project "none" may, because Central works there.
 
@@ -150,7 +150,7 @@ A toolbox tool is a versioned folder in `~/.claude-manager/toolbox`:
 ```
 
 ## Phase 3: sharing
-Detailed plan: [toolbox-phase3.md](toolbox-phase3.md). Wave 1 (toolsmith, review, needs, offer, archive) is built with sharing closed; wave 2 (sharing and the owner's yes) waits for the independent live test.
+Detailed plan: [toolbox-phase3.md](toolbox-phase3.md). Wave 1 (toolsmith, review, needs, offer, archive) is built with sharing closed; wave 2 opens it, with the owner's yes for every tool.
 
 ### How the host does its part
 - **Needs** (`toolbox.need.ts`, kept in `toolbox/.needs.json`, 200 at most). Asked again by the same agent it counts once. At the second agent of a project, or once another project asked too, the calling manager gets one line. That is once per need and project, because a tool made in one project does not run in another. The line and the reply never show more of others than "another project"; a private project does not count for others at all. Like the rest of the store the file can be read by any program of this user.

@@ -122,8 +122,7 @@ async function dispatch(argv: string[]): Promise<number> {
     console.log(`Noted.${told ? " Others asked for it too, so your manager is told." : ""} Go on without it.`);
     return 0;
   }
-  if (sub === "archive" || sub === "restore") throw refusal(`\`tools ${sub}\` is not a command: only the owner decides that, on the Tools page.`);
-  if (sub === "approve" || sub === "share") throw refusal(`\`tools ${sub}\` is not available to anybody yet.`);
+  if (sub && ["archive", "restore", "approve", "share"].includes(sub)) throw refusal(`\`tools ${sub}\` is not a command: only the owner decides that, on the Tools page.`);
   if (sub === "list" && rest.every((a) => a === "--json")) console.log(listText(rest.length > 0));
   else if (sub === "runs" && rest.length <= 1) console.log(runsText(rest[0]));
   else if (sub === "show" && rest[0]) {

@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { ID_RE, toolDir } from "../toolbox/store.paths.ts";
-import type { ToolboxReach } from "../toolbox/store.types.ts";
+import { liveVersion } from "../toolbox/rules.state.ts";
+import type { HistoryEvent, ToolboxReach } from "../toolbox/store.types.ts";
 import type { PermitVerb } from "../toolbox/toolbox.permit.ts";
 import type { Capability, PolicyFs } from "./policy.types.ts";
 
@@ -26,9 +27,12 @@ const isReach = (r: unknown): r is ToolboxReach => {
 
 interface Version { version: number; sha256: string; reach: ToolboxReach }
 
-/** The version as its "created" line recorded it (newest without `wanted`); null when there is no readable record. */
-function recorded(id: string, wanted: number | undefined, fs: PolicyFs): Version | null {
-  let found: Version | null = null;
+/** `live` is the one every project gets, or the newest while none is shared. */
+type Wanted = number | "live" | "newest";
+
+/** The readable events, checked as far as the rules look at them; without a `by` nobody counts as independent. */
+function eventsOf(id: string, fs: PolicyFs): HistoryEvent[] {
+  const events: HistoryEvent[] = [];
   const text = fs.readText(join(toolDir(id), "history.jsonl")) ?? "";
   for (const line of text.split("\n")) {
     if (!line) continue;
@@ -39,23 +43,32 @@ function recorded(id: string, wanted: number | undefined, fs: PolicyFs): Version
       if (err instanceof SyntaxError) continue; // the store skips damaged lines too
       throw err;
     }
-    const { version, sha256, reach } = e;
-    if (e.event !== "created" || e.id !== id || !Number.isSafeInteger(version) || typeof sha256 !== "string" || !isReach(reach)) continue;
-    const v = version as number;
-    if (wanted === undefined ? !found || v > found.version : !found && v === wanted) found = { version: v, sha256, reach };
+    if (e.id !== id || !Number.isSafeInteger(e.version) || typeof e.sha256 !== "string" || !isReach(e.reach)) continue;
+    events.push({ ...e, by: record(e.by) } as unknown as HistoryEvent);
   }
-  return found;
+  return events;
+}
+
+/** The version as its "created" line recorded it; null when there is no readable record. */
+function recorded(id: string, wanted: Wanted, fs: PolicyFs): Version | null {
+  const events = eventsOf(id, fs);
+  const made = events.filter((e) => e.event === "created");
+  // The runner itself refuses a computer that cannot confine.
+  const live = wanted === "live" ? liveVersion(events, true) : null;
+  const version = typeof wanted === "number" ? wanted : live ?? Math.max(...made.map((e) => e.version));
+  const found = made.find((e) => e.version === version);
+  return found ? { version, sha256: found.sha256, reach: found.reach } : null;
 }
 
 /** `recorded`, or the refusal that says why there is none. */
-export function lookup(id: string, wanted: number | undefined, fs: PolicyFs): { found: Version } | { refused: ToolVerdict } {
+export function lookup(id: string, wanted: Wanted, fs: PolicyFs): { found: Version } | { refused: ToolVerdict } {
   let found: Version | null;
   try {
     found = recorded(id, wanted, fs);
   } catch (err) {
     return { refused: refuse("broken", `tool ${id} cannot be read (${(err as NodeJS.ErrnoException).code ?? (err as Error).name}). Go on without it and report this.`) };
   }
-  return found ? { found } : { refused: refuse("unknown", `no readable record of tool ${id}${wanted ? ` version ${wanted}` : ""}. See \`claude-manager tools list\`.`) };
+  return found ? { found } : { refused: refuse("unknown", `no readable record of tool ${id}${typeof wanted === "number" ? ` version ${wanted}` : ""}. See \`claude-manager tools list\`.`) };
 }
 
 const REVIEW_USAGE = "`claude-manager tools review <id> --version <n> --sha <sha256> --ok|--back --why \"<text>\"`";

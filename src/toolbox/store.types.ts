@@ -22,7 +22,8 @@ export interface ToolManifest extends ManifestInput { v: 1; uid: string; version
 /** One declarative test of cases.json; `stdout` lists texts the output must contain. */
 export interface ToolCase { args: string[]; stdin?: string; exit: number; stdout: string[] }
 
-export const EVENT_NAMES = ["created", "tested", "reviewed", "approved", "shared", "rolled-back", "archived", "restored", "candidate"] as const;
+/** `approved` is the owner's answer, a no with `ok: false`; `unanswered` takes his answers to that content back. */
+export const EVENT_NAMES = ["created", "tested", "reviewed", "approved", "unanswered", "shared", "rolled-back", "archived", "restored", "candidate"] as const;
 export type EventName = (typeof EVENT_NAMES)[number];
 
 /**

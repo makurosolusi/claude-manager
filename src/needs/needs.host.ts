@@ -1,18 +1,10 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
-import { existsSync } from "node:fs";
 import type { WorkView } from "../board/work.state.ts";
 import { readSessions } from "../browser/browser.registry.ts";
 import { CliError } from "../cli.error.ts";
 import type { Approval } from "../host/approvals.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import type { HostEvent, ManagerRecord } from "../host/host.types.ts";
-import { getRun } from "../jobs/job.ledger.ts";
-import { listJobs, MAX_LIMIT } from "../jobs/job.store.ts";
-import { jobSubject } from "../jobs/job.types.ts";
-import { listContacts } from "../peers/peers.contacts.ts";
-import { openPeersDb, peersDbPath } from "../peers/peers.db.ts";
-import { reviewId } from "../peers/peers.review.command.ts";
-import { listReview } from "../peers/peers.review.ts";
 import { readRequests } from "../policy/policy.requests.store.ts";
 import { BY_RE, type Finish, type FinishAsk } from "../tasks/tasks.finish.ts";
 import { newestPicks, openQuestions } from "../tasks/questions.store.ts";
@@ -21,11 +13,13 @@ import { isOpen, OPEN_STATUSES } from "../tasks/tasks.types.ts";
 import { browserName, needsYouReason } from "../web/lib/browser.view.ts";
 import { storedAsks } from "./needs.ask.host.ts";
 import { buildNeeds, DISMISSED, PUT_OFF, type NeedsSources } from "./needs.build.ts";
+import { failedJobs, friendsAsking, toolsAsking } from "./needs.sources.ts";
 import type { NeedKind, NeedsVerbs, NeedsView } from "./needs.types.ts";
 
 // The "Needs you" list in the host (docs/plans/improve-backbone.md §3, §6): reads every source, keeps what he put off, and tells the
 // pages when something changed. What is a file or another database (browsers, friends' requests, jobs) and the finished requests are
-// read once per tick, the rest at every read, so the list is never more than one tick old.
+// read once per tick, the rest at every read, so the list is never more than one tick old. Tools are read every time: what he decides or
+// undoes about one shows at once.
 
 export const NEEDS_TICK_MS = 10_000;
 /** Changes are told together after this long, so a burst is one event. */
@@ -38,7 +32,7 @@ const TOMORROW_HOUR = 9;
 
 /** What a key's first word stands for. */
 const KIND_OF: Record<string, NeedKind> = {
-  approval: "approval", policy: "approval", browser: "browser", question: "question", task: "question", crash: "crash", budget: "budget", friend: "friend", job: "job", finished: "finished",
+  approval: "approval", policy: "approval", browser: "browser", question: "question", task: "question", crash: "crash", budget: "budget", friend: "friend", tool: "tool", job: "job", finished: "finished",
 };
 
 export interface NeedsDeps {
@@ -80,30 +74,6 @@ export function snoozeEnd(until: "tonight" | "tomorrow", now: number): number {
   if (until === "tomorrow") return new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1, TOMORROW_HOUR).getTime();
   const tonight = new Date(t.getFullYear(), t.getMonth(), t.getDate(), TONIGHT_HOUR).getTime();
   return tonight > now ? tonight : new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1, TONIGHT_HOUR).getTime();
-}
-
-/** Friends' requests for work that wait for his yes: the rule of the Inbox (`asksWork`), without the friends' words. */
-function friendsAsking(now: number): NeedsSources["friends"] {
-  if (!existsSync(peersDbPath())) return [];
-  const db = openPeersDb();
-  try {
-    const waiting = listReview(db).filter((r) => !!r.ask && r.expiresAt > now);
-    const names = new Map(waiting.length ? listContacts(db).map((c) => [c.deviceId, c.name]) : []);
-    return waiting.map((r) => ({ id: reviewId(r), name: names.get(r.fromDevice) ?? null, at: r.at }));
-  } finally {
-    db.close();
-  }
-}
-
-/** Jobs whose last run failed; `failStreak` spares reading the run of every other one. */
-async function failedJobs(): Promise<NeedsSources["jobs"]> {
-  const failing = (await listJobs({ limit: MAX_LIMIT })).items.filter((j) => j.failStreak > 0 && j.lastRunId);
-  return failing.flatMap((j) => {
-    const r = getRun(j.lastRunId!);
-    if (r?.status !== "failed" && r?.status !== "timeout") return [];
-    const does = jobSubject(j, Infinity);
-    return [{ id: j.id, runId: r.id, subject: j.type === "telegram" || j.type === "ask" || !j.brief.trim() ? does : `${does}: ${j.brief}`, timeout: r.status === "timeout", managerId: r.managerId || null, at: epoch(r.startedAt) }];
-  });
 }
 
 export function startNeeds(d: NeedsDeps): Needs {
@@ -201,6 +171,7 @@ export function startNeeds(d: NeedsDeps): Needs {
       questions: await read("question", partial, [], () => (db ? managers.flatMap((m) => openQuestions(db, m.id)) : noDb())),
       parked: steps.parked,
       chats, ...slow!,
+      tools: await read("tool", partial, [], () => toolsAsking(d.log)),
       finished: await read("finished", partial, [], () => stillOpen(slow!.finished).filter((f) => !steps.shown.has(f.id))),
       closed: await read("finished", partial, [], () => d.finish.closed()),
       asks: await read("question", partial, [], () => (db ? storedAsks(db) : noDb())),

@@ -20,9 +20,10 @@ function ownTool(id: string, project: string): { purpose: string; instead: strin
   // One the host put away because nobody used it may be made anew; the owner's no still holds.
   if (archivedByHost(events) && !no) return null;
   if (historyProblem(id)) return null; // it cannot be used, so it is no reason to go without
-  const instead = no ? "the owner said no to it, so none is made in its place"
-    : isArchived(events) ? "the owner archived it, so none is made in its place"
-    : `look at it with \`claude-manager tools show ${id}\` and propose a new version of it if something is missing`;
+  // A no keeps the tool in this project, where it still runs; put away as well, a new name must not ask him again.
+  const instead = !isArchived(events) ? `look at it with \`claude-manager tools show ${id}\` and propose a new version of it if something is missing`
+    : no ? "the owner said no to sharing it, so none is made in its place"
+    : "the owner archived it, so none is made in its place";
   return { purpose: loadVersion(id, own.version).manifest.purpose.en, instead };
 }
 
