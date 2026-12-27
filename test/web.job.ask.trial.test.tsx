@@ -269,15 +269,36 @@ test("8: one failed read goes on; three in a row say so, and Try again reads wit
   warn.mockRestore();
 });
 
-test("a run that was answered as started but never shows is given up after a minute", async () => {
+test("a run that never shows is cancelled after a minute, and only then said not to have started", async () => {
   await draw();
   await tryNow();
   expect(text()).toContain("Working on it…");
+  calls = [];
   const later = spyOn(Date, "now").mockReturnValue(Date.now() + START_WAIT_MS);
+  await until(() => calls.length > 0);
+  expect(sent()).toEqual(["POST /j7/cancel"]);
+  expect(text()).not.toContain("It did not start.");
+  last().answer({ job, cancelled: true });
   await until(() => !text().includes("Working on it…"));
   later.mockRestore();
   expect(text()).toContain("It did not start.");
   expect(disabled("Try again")).toBe(false);
+});
+
+test("a run that started just before the cancel is waited for, and the cancel is asked once", async () => {
+  await draw();
+  await tryNow();
+  calls = [];
+  const later = spyOn(Date, "now").mockReturnValue(Date.now() + START_WAIT_MS);
+  await until(() => calls.length > 0);
+  last().answer({ job, cancelled: false });
+  await settle();
+  expect(text()).toContain("Working on it…");
+  expect(sent()).toEqual(["POST /j7/cancel"]);
+  serve(run());
+  await until(() => text().includes("Five news"));
+  later.mockRestore();
+  expect(text()).toContain("Five news");
 });
 
 test("9: a long answer scrolls inside its box, and an empty one is said", async () => {

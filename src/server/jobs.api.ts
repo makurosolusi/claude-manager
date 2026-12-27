@@ -4,7 +4,7 @@ import { OneshotError, type OneshotRun } from "../claude/claude.oneshot.ts";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { readAnswer } from "../jobs/job.answer.ts";
 import { getRun, listRuns } from "../jobs/job.ledger.ts";
-import { createJob, DEFAULT_LIMIT, editJob, extendJob, getJob, getJobOrRemoved, listJobs, MAX_LIMIT, pauseJob, removeJob, resumeJob, saveDraft } from "../jobs/job.store.ts";
+import { cancelRunNow, createJob, DEFAULT_LIMIT, editJob, extendJob, getJob, getJobOrRemoved, listJobs, MAX_LIMIT, pauseJob, removeJob, resumeJob, saveDraft } from "../jobs/job.store.ts";
 import { runNowAndKick } from "../jobs/job.kick.ts";
 import { readSentence, type ReadResult } from "../jobs/job.read.ts";
 import { createAsk } from "../jobs/job.say.ts";
@@ -19,7 +19,7 @@ import { isPrivacy, pathOfId, privatePath } from "./privacy.state.ts";
 import { checkWrite } from "./write.guard.ts";
 
 // /api/jobs: GET list (?status=&project=&limit=&before=), GET /:id, GET /:id/runs (?limit=&before=), POST add,
-// PATCH /:id (edit, create's rules), POST /:id/{pause,resume,extend,run,save}, DELETE /:id (soft), POST /read (one sentence
+// PATCH /:id (edit, create's rules), POST /:id/{pause,resume,extend,run,save,cancel}, DELETE /:id (soft), POST /read (one sentence
 // as a schedule; nothing saved, but it costs money), POST /check (what a card's choices need; no model, nothing saved).
 // Every dashboard write is the owner's. "run" only makes the job due now: the host's tick starts it, with every cap, so
 // there is no second runner.
@@ -29,7 +29,7 @@ const READ = `${BASE}/read`;
 const CHECK = `${BASE}/check`;
 const ITEM = /^\/api\/jobs\/(j\d{1,9})$/;
 const RUNS = /^\/api\/jobs\/(j\d{1,9})\/runs$/;
-const ACT = /^\/api\/jobs\/(j\d{1,9})\/(pause|resume|extend|run|save)$/;
+const ACT = /^\/api\/jobs\/(j\d{1,9})\/(pause|resume|extend|run|save|cancel)$/;
 const OWNER = "owner";
 const RUNS_MAX = 200;
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
@@ -133,6 +133,10 @@ async function apply(method: string, path: string, b: Record<string, unknown>, p
     if (act[2] === "pause") return { job: view(await pauseJob(id, OWNER)) };
     if (act[2] === "resume") return { job: view(await resumeJob(id, OWNER)) };
     if (act[2] === "run") return runNow(id);
+    if (act[2] === "cancel") {
+      const { job, cancelled } = await cancelRunNow(id, OWNER);
+      return { job: view(job), cancelled };
+    }
     return { job: view(await extendJob(id, b.days as number, OWNER)) };
   }
   const id = ITEM.exec(path)?.[1];

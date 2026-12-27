@@ -5,7 +5,7 @@ import { jobDetail, jobLine, jobNotice, whenLabel } from "../src/commands/job.fo
 import { keepAnswer, readAnswer } from "../src/jobs/job.answer.ts";
 import { getRun, jobsDir, listRuns } from "../src/jobs/job.ledger.ts";
 import {
-  createJob, draftReady, editJob, expireJobs, finishRun, getJob, jobsFile, markSent, pauseJob, rebaseDue, resumeJob, runJobNow, saveDraft, startRun,
+  cancelRunNow, createJob, draftReady, editJob, expireJobs, finishRun, getJob, jobsFile, markSent, pauseJob, rebaseDue, resumeJob, runJobNow, saveDraft, startRun,
   type RunReport,
 } from "../src/jobs/job.store.ts";
 import type { JobInput } from "../src/jobs/job.validate.ts";
@@ -154,6 +154,21 @@ describe("drafts", () => {
     await expect(draftReady(j.id, T0)).rejects.toThrow(/not a saved draft/);
     await expect(saveDraft(j.id, [], "manager:m1", T0)).rejects.toThrow(/written by owner/);
     await expect(saveDraft(j.id, ["coffee" as never], "owner", T0)).rejects.toThrow(/draft\.missing/);
+  });
+
+  test("cancelling a pending trial stops it from ever running; a started or saved job is left alone", async () => {
+    const j = await createJob(draft, "owner", T0);
+    await runJobNow(j.id, "owner", at(1));
+    const off = await cancelRunNow(j.id, "owner", at(2));
+    expect(off.cancelled).toBe(true);
+    expect(off.job.runNowAt).toBeUndefined();
+    expect(off.job.nextDueAt).toBeUndefined();
+    await expect(startRun(j.id, "", at(3))).rejects.toThrow(/only an active job runs/);
+    expect((await cancelRunNow(j.id, "owner", at(3))).cancelled).toBe(false);
+    const on = await createJob(ask, "owner", T0);
+    await runJobNow(on.id, "owner", at(1));
+    expect(await cancelRunNow(on.id, "owner", at(2))).toMatchObject({ cancelled: false, job: { runNowAt: at(1).toISOString() } });
+    await expect(cancelRunNow(j.id, "manager:m1", at(2))).rejects.toThrow(/only the owner/);
   });
 
   test("an edit keeps a draft a draft and a pending trial pending", async () => {

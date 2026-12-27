@@ -27,7 +27,7 @@ const askedIn = new WeakMap<NonNullable<AskDeps["missingFor"]>, number>();
 /** Sends a finished run's kept answer to Telegram, once; when it can't go the run stays ok and the owner is told once. */
 export async function sendAnswer(d: AskDeps, job: Job, runId: string): Promise<void> {
   const run = getRun(runId);
-  if (job.deliver !== "telegram" || run?.status !== "ok" || !run.answer || run.sent || sending.has(runId)) return;
+  if (run?.deliver !== "telegram" || run.status !== "ok" || !run.answer || run.sent || sending.has(runId)) return;
   sending.add(runId);
   try {
     const answer = readAnswer(job.id, runId);
@@ -74,8 +74,8 @@ export async function checkDrafts(d: AskDeps, now: Date): Promise<void> {
     if (!job.draft?.saved) continue;
     try {
       if ((await missingFor(job)).length) continue;
-      await draftReady(job.id, now);
-      d.notify(`"${titleOf(job)}" is on now.`);
+      // Edited while it was looked at: it stays a draft and is checked again next minute.
+      if ((await draftReady(job.id, now, job.updatedAt)).status === "active") d.notify(`"${titleOf(job)}" is on now.`);
     } catch (err) {
       d.log(`job ${job.id}: its draft could not be checked: ${msg(err)}`);
     }
