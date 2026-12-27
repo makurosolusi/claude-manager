@@ -16,5 +16,6 @@ test("the drawer wrapper does not scroll, so its header and footer stay pinned",
 });
 
 test("the desktop sidebar is exactly one dynamic viewport tall", async () => {
-  expect(await read("shell.sidebar.tsx")).toMatch(/<aside className=\{cn\(["`]sticky top-0 [^"`]*\bh-dvh\b/);
+  // Less the status bar along the bottom of wide windows (status.bar.css; 0px while there is none).
+  expect(await read("shell.sidebar.tsx")).toMatch(/<aside className=\{cn\(["`]sticky top-0 [^"`]* h-\[calc\(100dvh-var\(--status-bar\)\)\] /);
 });
