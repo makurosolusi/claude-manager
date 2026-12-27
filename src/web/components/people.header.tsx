@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { ArrowLeft, Bell, BellOff, Download, MoreVertical, Pencil, Timer, Trash2 } from "lucide-react";
 import { KEEP_DAYS, NICKNAME_MAX_CHARS, type ChatPatch, type ChatSummary, type KeepDays } from "../../people/people.types.ts";
+import { ActMark } from "@/components/act.mark.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { DeviceName } from "@/components/name.mark.tsx";
 import { PeopleFace } from "@/components/people.list.tsx";
 import { MenuRows } from "@/components/people.menu.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
@@ -39,8 +41,8 @@ export function PeopleHeader({ chat, now, onBack, backClass, onPatch, onExport, 
       {onBack && <IconButton label={say.allChats}onClick={onBack} className={cn("-mr-1", backClass)}><ArrowLeft aria-hidden className="size-5" /></IconButton>}
       <PeopleFace chat={chat} size={36} />
       <div className="min-w-0 flex-1">
-        <h2 className="truncate text-[15px] leading-5 font-semibold" title={chat.nickname ? shown(chat.name) : name}>{name}</h2>
-        {chat.link === "linked" && <p className={cn("flex items-center gap-1 truncate text-xs", chat.online ? "text-tone-success-fg" : "text-muted-foreground")}>{seenText(chat, now)}{chat.muted && <BellOff role="img" aria-label={say.muted}className="size-3" />}</p>}
+        <h2 className="truncate text-[15px] leading-5 font-semibold" title={chat.nickname ? shown(chat.name) : name}>{chat.nickname ? name : <DeviceName name={name} className="flex" />}</h2>
+        {chat.link === "linked" && <p className={cn("flex items-center gap-1 truncate text-xs", chat.online ? "text-tone-success-fg" : "text-muted-foreground")}>{!chat.online && <ActMark act="offline" size={12} still />}{seenText(chat, now)}{chat.muted && <BellOff role="img" aria-label={say.muted}className="size-3" />}</p>}
       </div>
       <Popover align="end" label={say.chatOptions} trigger={(t) => <IconButton label={say.chatOptions} {...t}><MoreVertical aria-hidden className="size-5" /></IconButton>}>
         <MenuRows label={say.chatOptions} items={[
