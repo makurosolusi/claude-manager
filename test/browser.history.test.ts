@@ -164,6 +164,17 @@ describe("session outcome, failure and filters", () => {
     expect(summarize("b-eeee-5", [row(1, { result: "error", reason: "exit-2" })]).failure).toEqual({ verb: "click", reason: "exit-2", target: "x.com/a" });
   });
 
+  test("done: a click he was asked about and said no to is no failure; a timeout still is", () => {
+    const no = [
+      row(1, { verb: "open" }),
+      row(2, { decision: "deny", result: "denied", reason: "held" }),
+      row(3, { verb: "gate", decision: "deny", result: "denied", reason: "no:click" }),
+      row(4, { verb: "close" }),
+    ];
+    expect(summarize("b-eeee-5", no)).toMatchObject({ outcome: "done", failure: null });
+    expect(summarize("b-eeee-5", [row(1, { verb: "open" }), row(2, { result: "error", reason: "timeout" }), row(3, { verb: "close" })]).outcome).toBe("failed");
+  });
+
   test("stopped: closed by the reaper or the cap, or gone without a close", () => {
     expect(summarize("b-eeee-5", [row(1), row(2, { verb: "close", reason: "cap" })])).toMatchObject({ outcome: "stopped", closeReason: "cap" });
     expect(summarize("b-eeee-5", [row(1), row(2, { verb: "close", reason: "unreachable" })])).toMatchObject({ outcome: "stopped", closeReason: "unreachable" });

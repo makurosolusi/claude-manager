@@ -1,3 +1,4 @@
+import { ARG_MAX } from "./browser.audit.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
 import { actionSelector, ASK_MAX, checkGate, cursorOf, heldMessage, HELD_EXIT, maskedName, probeTarget, refusedMessage, riskyName, type GateVerdict } from "./browser.gate.ts";
 import { claimNarration, narrationLine } from "./browser.narrate.ts";
@@ -27,6 +28,8 @@ export interface BeforeAction {
   spoken?: Promise<void>;
   /** For plain typing (`typeCheck` given): whether the element is a password field. */
   password?: boolean;
+  /** For an action that needed the owner's yes (held, refused, or run after it): the masked name he was asked about; unset when the element has none. */
+  asked?: string;
 }
 
 /**
@@ -44,9 +47,11 @@ export async function beforeAction(id: string, verb: string, args: string[], typ
   let asked = "";
   let speak = false;
   let named = "";
+  let rowName: string | undefined;
   updateSession(id, (s) => {
     const risky = riskyName(verb, info, sel, password);
     if (risky !== null) {
+      if (info?.name) rowName = maskedName(s, info.name, ARG_MAX);
       asked = maskedName(s, risky, ASK_MAX);
       // A yes is for what the owner saw: the same ref can name another element later, or the same one on another site.
       // The page's own answer first: the stored address is late when a page moves by itself.
@@ -57,9 +62,9 @@ export async function beforeAction(id: string, verb: string, args: string[], typ
     if (info) s.cursor = cursorOf(s, verb, info, now);
     speak = claimNarration(s, now, deps.ownerAsked);
   });
-  if (verdict === "hold") return { stop: { code: HELD_EXIT, err: heldMessage(verb, asked), note: "held" }, password };
-  if (verdict === "no") return { stop: { code: 1, err: refusedMessage(verb, asked), note: "owner-no" }, password };
+  if (verdict === "hold") return { stop: { code: HELD_EXIT, err: heldMessage(verb, asked), note: "held" }, password, asked: rowName };
+  if (verdict === "no") return { stop: { code: 1, err: refusedMessage(verb, asked), note: "owner-no" }, password, asked: rowName };
   const say = deps.narrate;
   const line = speak && say ? narrationLine(verb, named) : null;
-  return line && say ? { spoken: say(line), password } : { password };
+  return line && say ? { spoken: say(line), password, asked: rowName } : { password, asked: rowName };
 }

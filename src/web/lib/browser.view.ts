@@ -8,6 +8,7 @@ import { askSay } from "./browser.ask.words.ts";
 import { gateQuestion } from "./browser.hands.ts";
 import { activityStatus } from "./browser.activity.ts";
 import { liveCallName, type ManagerFields } from "./browser.who.ts";
+import { callNameOf } from "./manager.callname.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -155,19 +156,19 @@ export function stageMode(s: Pick<BrowserSession, "startedBy" | "attached" | "lo
   return s.startedBy === "owner" && !s.attached ? "own" : "shared";
 }
 
-// `name` below is the driving agent's call name (browser.who.ts liveCallName); without it the agent type is shown.
+// `name` below is the driving agent's call name (browser.who.ts liveCallName); without it browserName and startedByText use the agent's persona nickname.
 
 /** The name on a tile: "You" for a session the owner started, else the agent that started it. */
 export const whoOf = (s: Pick<BrowserSession, "startedBy" | "owner">, name = s.owner.agent): string => (s.startedBy === "owner" ? SAY().you : name);
 
 /** "Your browser" or "parrot's browser". */
-export const browserName = (s: Pick<BrowserSession, "startedBy" | "owner">, name = s.owner.agent): string => (s.startedBy === "owner" ? SAY().yourBrowser : SAY().whose(name));
+export const browserName = (s: Pick<BrowserSession, "startedBy" | "owner">, name = callNameOf({ agent: s.owner.agent })): string => (s.startedBy === "owner" ? SAY().yourBrowser : SAY().whose(name));
 
 /** "Started by you", "Started by parrot", plus "· parrot attached" when an agent uses an owner-started session. */
 export function startedByText(s: Pick<BrowserSession, "startedBy" | "owner" | "attached">, name?: string): string {
   const t = SAY();
-  const by = s.startedBy === "owner" ? t.startedByYou : t.startedBy(name ?? s.owner.agent);
-  return s.attached ? `${by} · ${t.attached(name ?? s.attached.agent)}` : by;
+  const by = s.startedBy === "owner" ? t.startedByYou : t.startedBy(name ?? callNameOf({ agent: s.owner.agent }));
+  return s.attached ? `${by} · ${t.attached(name ?? callNameOf({ agent: s.attached.agent }))}` : by;
 }
 
 /** "admin", or "admin (copy)" when the profile was busy and the session uses a copy. */

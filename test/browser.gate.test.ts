@@ -6,6 +6,7 @@ import { answerGate, ASK_MAX, checkGate, cursorOf, GATE_YES_MS, HELD_EXIT, maske
 import { rememberSecrets } from "../src/browser/browser.mask.ts";
 import type { BrowserDeps } from "../src/browser/browser.deps.ts";
 import { execVerb } from "../src/browser/browser.exec.ts";
+import { sessionTimeline } from "../src/browser/browser.history.ts";
 import { claimSession, readSession, updateSession, type StoredSession } from "../src/browser/browser.registry.ts";
 import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { markActor } from "../src/server/access.guard.ts";
@@ -212,6 +213,35 @@ describe("execVerb with the gate", () => {
     expect(r.code).toBe(1);
     expect(r.err).toContain("said no");
     expect(clicks()).toBe(0);
+  });
+
+  /** What the history keeps of the clicks: argument, result and reason of each row. */
+  const clickRows = async () => (await sessionTimeline(id)).filter((r) => r.verb === "click").map((r) => [r.arg, r.result, r.reason]);
+  const clickAct = () => execVerb(id, ["click", "#act"], caller("c1"), deps());
+
+  test("a click he was asked about is kept under the name he was asked about: held, then his no", async () => {
+    names["#act"] = "Log in";
+    await clickAct();
+    updateSession(id, (s) => void answerGate(s, false, Date.now()));
+    await clickAct();
+    expect(await clickRows()).toEqual([["Log in", "denied", "held"], ["Log in", "denied", "owner-no"]]);
+  });
+
+  test("after his yes the run click keeps that name; an ordinary click keeps no page text; a remembered secret stays masked", async () => {
+    names["#act"] = "Log in";
+    await clickAct();
+    updateSession(id, (s) => void answerGate(s, true, Date.now()));
+    await clickAct();
+    names["@e5"] = "Rename";
+    await execVerb(id, ["click", "@e5"], caller("c1"), deps());
+    await execVerb(id, ["click", "#plain"], caller("c1"), deps());
+    updateSession(id, (s) => rememberSecrets(s, ["hunter2-secret"]));
+    names["#act"] = "Delete hunter2-secret";
+    await clickAct();
+    const rows = await clickRows();
+    expect(rows.slice(0, 4)).toEqual([["Log in", "denied", "held"], ["Log in", "ok", undefined], [undefined, "ok", undefined], ["#plain", "ok", undefined]]);
+    expect(rows[4]![0]).toStartWith("Delete ");
+    expect(rows[4]![0]).not.toContain("hunter2");
   });
 
   const hold = () => execVerb(id, ["click", "@e1"], caller("c1"), deps());

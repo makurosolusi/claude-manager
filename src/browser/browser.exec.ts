@@ -61,7 +61,7 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
   if (secret !== undefined && !typing) throw new CliError("--secret-env and --secret-stdin work with fill and type only");
   const readOnly = parsed.known && isReadOnly(verb);
   // Typing verbs carry no argument here (stepArg's allowlist), so the vault read before this call masks it fully.
-  const arg = stepArg(verb, parsed.rest.slice(parsed.verbAt + 1), rec.secrets);
+  let arg = stepArg(verb, parsed.rest.slice(parsed.verbAt + 1), rec.secrets);
   const audit = (decision: "allow" | "deny", note?: string, result?: LedgerResult, thumb?: string | null, step?: LedgerStep) =>
     auditBrowser({ verb, decision, session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id, by: caller.id, note, result, thumb, step: { ...step, arg } });
   const barred = caller.agent && !typing ? reachesPermissions(argv, verb) : null;
@@ -105,6 +105,8 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
     // the audited one (browser.secret.ts).
     const act: BeforeAction = readOnly || secret !== undefined ? {} : await beforeAction(id, verb, typing ? [typing.selector] : parsed.rest.slice(parsed.verbAt + 1), typeCheck, deps);
     const password = typeCheck ? (act.password ?? (await typeCheck())) : false;
+    // A click he was asked about reads in history by the name the question used; no other page text goes there.
+    if (verb === "click" && act.asked) arg = act.asked;
     if (act.stop) {
       audit("deny", act.stop.note);
       return { code: act.stop.code, out: maskRemembered(rec.secrets, note), err: act.stop.err };

@@ -36,13 +36,13 @@ describe("tile text", () => {
     expect(statusOf(session({ attention: "x", control: "owner" })).label).toBe("Paused");
   });
   test("who started it: you or the agent, and who is attached", () => {
-    expect(startedByText(session())).toBe("Started by coder");
+    expect(startedByText(session())).toBe("Started by Otto");
     expect(startedByText(ownerSession())).toBe("Started by you");
-    expect(startedByText(ownerSession({ attached: { callerId: null, agent: "tester" } }))).toBe("Started by you · tester attached");
+    expect(startedByText(ownerSession({ attached: { callerId: null, agent: "tester" } }))).toBe("Started by you · Theo attached");
     expect(whoOf(ownerSession())).toBe("You");
     expect(whoOf(session())).toBe("coder");
     expect(browserName(ownerSession())).toBe("Your browser");
-    expect(browserName(session())).toBe("coder's browser");
+    expect(browserName(session())).toBe("Otto's browser");
   });
   test("stage mode: login, own (Close only) or shared (take over / hand back)", () => {
     expect(stageMode(ownerSession({ login: true }))).toBe("login");

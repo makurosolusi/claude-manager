@@ -32,6 +32,7 @@ import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
 import { useOnScreen } from "@/lib/use.browser.feed.hooks.ts";
 import { heldName } from "@/lib/workspace.dock.read.ts";
+import { callNameOf } from "@/lib/manager.callname.ts";
 import type { SeenView } from "../../server/browser.seen.hub.ts";
 
 const SAY = words(
@@ -187,8 +188,8 @@ export function ownedHead(s: Pick<BrowserSession, "title" | "url">): string {
 export function ownedMeta(s: Pick<BrowserSession, "startedBy" | "owner" | "attached" | "createdAt">, now: number | null, call?: string): string {
   const t = SAY();
   const yours = s.startedBy === "owner";
-  const whose = yours ? t.yours : t.whose(call ?? s.owner.agent);
-  const attached = s.attached ? t.attached(call ?? s.attached.agent) : "";
+  const whose = yours ? t.yours : t.whose(call ?? callNameOf({ agent: s.owner.agent }));
+  const attached = s.attached ? t.attached(call ?? callNameOf({ agent: s.attached.agent })) : "";
   return [whose, attached, yours ? "" : s.owner.task?.trim(), now === null ? "" : t.openFor(elapsedText(now - s.createdAt))].filter(Boolean).join(" · ");
 }
 

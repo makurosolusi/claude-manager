@@ -132,8 +132,8 @@ const NAV_VERBS = new Set(["open", "goto", "navigate"]);
 const ANSWER_VERBS = new Set(["gate", "permission"]);
 export const isAnswer = (verb: string): boolean => ANSWER_VERBS.has(verb);
 
-/** True when a step went wrong: an answer to a question, his No included, is not a failure. */
-export const isFailure = (r: Pick<LedgerRow, "verb" | "result" | "reason">): boolean => r.result !== "ok" && !isAnswer(r.verb) && r.reason !== "owner-no";
+/** True when a step went wrong: asking him first ("held"), or an answer to a question, his No included, is not a failure. */
+export const isFailure = (r: Pick<LedgerRow, "verb" | "result" | "reason">): boolean => r.result !== "ok" && !isAnswer(r.verb) && r.reason !== "owner-no" && r.reason !== "held";
 
 /** A "permission" note is "<answer>:<name>.<name>", or "block:by-app:<names>" when the app refused by itself. */
 function permissionText(note: string, denied: boolean, site: string): string {

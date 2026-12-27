@@ -34,7 +34,7 @@ describe("owner tile", () => {
     expect(html).toContain("<canvas");
     expect(html).toContain("Yours");
     expect(html).not.toContain("No task given");
-    expect(renderToStaticMarkup(<BrowserTile session={ownerSession({ attached: { callerId: null, agent: "tester" } })} feed={null} staged={false} onOpen={noop} />)).toContain("tester attached");
+    expect(renderToStaticMarkup(<BrowserTile session={ownerSession({ attached: { callerId: null, agent: "tester" } })} feed={null} staged={false} onOpen={noop} />)).toContain("Theo attached");
   });
   test("an attached agent asks for the owner: Needs you with Hand over, not Take over", () => {
     const html = renderToStaticMarkup(<BrowserTile session={ownerSession({ attached: { callerId: null, agent: "coder" }, attention: "confirm the order" })} feed={null} staged={false} onOpen={noop} />);
