@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CirclePause, Circle, CircleCheck, ScanSearch, type LucideIcon } from "lucide-react";
+import { CirclePause, Circle, CircleCheck, ListOrdered, ScanSearch, type LucideIcon } from "lucide-react";
 import type { Journey, JourneyStepState } from "../../board/journey.types.ts";
 import { ActMark } from "@/components/act.mark.tsx";
 import { Pager, useCardPager } from "@/components/pager.tsx";
@@ -16,12 +16,12 @@ import { withoutMarks } from "../../attachments/picture.marks.ts";
 const SAY = words(
   {
     cost: "Estimated from token prices, helpers included. Not your bill.", asked: "You asked:", askedWhen: (ago: string) => `Asked ${ago}`,
-    waiting: "Waiting for you", answer: "Answer below", steps: "Steps",
+    waiting: "Waiting for you", answer: "Answer below", steps: "Steps", stepsHead: "Steps",
     notStarted: "Not started yet: it waits its turn.", idle: "Nobody is working on it right now.",
   },
   {
     cost: "Perkiraan dari harga token, termasuk helper. Bukan tagihan Anda.", asked: "Anda meminta:", askedWhen: (ago) => `Diminta ${ago}`,
-    waiting: "Menunggu Anda", answer: "Jawab di bawah", steps: "Langkah",
+    waiting: "Menunggu Anda", answer: "Jawab di bawah", steps: "Langkah", stepsHead: "Langkah pengerjaan",
     notStarted: "Belum dimulai: menunggu giliran.", idle: "Saat ini belum ada yang mengerjakannya.",
   },
 );
@@ -106,6 +106,9 @@ export function JourneyDetails({ j, name, hidePaths, now, ask, onAnswer, allEven
             </li>
           ))}
         </ul>
+      )}
+      {!inCard && !own && j.steps.length > 0 && (
+        <h4 className="-mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><ListOrdered aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{tx.stepsHead}</h4>
       )}
       {!own && (
         <ol aria-label={tx.steps} className="flex flex-col gap-1">

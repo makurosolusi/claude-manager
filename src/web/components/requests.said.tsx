@@ -14,8 +14,7 @@ const SAY = words(
   { deleted: (n) => `(gambar ${n} sudah dihapus)`, missing: (n) => `(gambar ${n} tidak tersedia)` },
 );
 
-/** `text` false: the words are already on screen as the title, only the pictures follow. */
-export function SaidWords({ message, hidePaths, text = true }: { message: RequestMessage; hidePaths: boolean | undefined; text?: boolean }) {
+export function SaidWords({ message, hidePaths }: { message: RequestMessage; hidePaths: boolean | undefined }) {
   const images = message.images ?? [];
   const numbers = pictureNumbers(images);
   const openable = new Set(viewableImages(images, message.uuid, useDeletedMarks()).map((v) => numbers[v.at]));
@@ -25,11 +24,9 @@ export function SaidWords({ message, hidePaths, text = true }: { message: Reques
   }).join("");
   return (
     <>
-      {text && (
-        <PictureContext.Provider value={picturesOf(images, message.uuid)}>
-          <PictureText text={said}>{(part) => taskText(part, hidePaths)}</PictureText>
-        </PictureContext.Provider>
-      )}
+      <PictureContext.Provider value={picturesOf(images, message.uuid)}>
+        <PictureText text={said}>{(part) => taskText(part, hidePaths)}</PictureText>
+      </PictureContext.Provider>
       {images.length > 0 && <div className="py-1.5 whitespace-normal"><ImageGrid images={images} owner={message.uuid} numbered /></div>}
     </>
   );

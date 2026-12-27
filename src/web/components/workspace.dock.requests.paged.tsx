@@ -4,7 +4,7 @@ import { CardPageSize, Pager, usePager, useReadingPager } from "@/components/pag
 import { dayCounts, DayTitle, Talks } from "@/components/requests.day.tsx";
 import { keysOf, Row, type RowContext }from "@/components/requests.row.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
-import { byDay, hasOlder, isClosed, shownRows } from "@/lib/requests.filter.ts";
+import { byDay, hasOlder, shownRows } from "@/lib/requests.filter.ts";
 import { dayOf, loadOlder, openFromEarlier, requestsState, type RequestsState } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { History, TriangleAlert } from "lucide-react";
@@ -91,7 +91,7 @@ export function RequestsPaged({ project, s, ctx }: { project: string; s: Request
             </section>
           );
         })}
-        <Pager {...pager} onPage={go} more={hasMore(s)} finished={entries.filter((e) => e.row && isClosed(e.row.state)).length} label={t.list} />
+        <Pager {...pager} onPage={go} more={hasMore(s)} finished={entries.filter((e) => e.row?.state === "done").length} dropped={entries.filter((e) => e.row?.state === "cancelled").length} label={t.list} />
       </div>
       {s.busy && <p role="status" className="text-xs text-muted-foreground"><ActBefore act="look" />{t.loading}</p>}
       {s.moreFail && <p role="alert" className="text-xs text-tone-danger-fg"><Mark icon={TriangleAlert} />{t.failed}</p>}

@@ -93,7 +93,7 @@ describe("the list", () => {
     resetRequests();
     takePage("/p", { days: [day(today, [row("M:34", { id: null, state: "received", title: "Please look" })])], next: null }, today);
     const out = view();
-    expect(text(out)).toContain("Please look Waiting its turn Asked 1 min ago");
+    expect(text(out)).toContain("Please look Just came in, the manager has not noted it yet Asked 1 min ago");
     expect(out).not.toContain("Ask about");
     expect(out.match(/aria-expanded/g)).toHaveLength(1); // the day header only
   });
@@ -133,11 +133,15 @@ describe("details", () => {
     expect(out).not.toContain("Add a login page");
     expect(out).not.toContain("Asked ");
   });
-  test("all his messages; a single one equal to the title is not repeated", () => {
+  test("all his words, oldest first, a single one that says the title too", () => {
     const say = (messages: { managerId: string; at: number; text: string }[]) => text(renderToStaticMarkup(<Asked messages={messages} title="Add login" hidePaths />));
     const m = (t: string) => ({ managerId: "m1", at: NOW, text: t });
-    expect(say([m("Add login."), m("with Google")])).toContain("Add login. ");
-    expect(say([m("Add login.")])).not.toContain("Add login");
-    expect(say([m("Add login.")])).toStartWith("You asked");
+    expect(say([m("Add login."), m("with Google")])).toMatch(/^You asked ?Add login\. .*with Google/);
+    expect(say([m("Add login.")])).toMatch(/^You asked ?Add login\. .*\d$/);
+  });
+  test("the steps have their own heading, not under a live card", () => {
+    const draw = (inCard?: boolean) => renderToStaticMarkup(<JourneyDetails j={journey} name={undefined} hidePaths now={NOW} ask={null} allEvents={false} onToggleAll={() => {}} inCard={inCard} />);
+    expect(draw()).toMatch(/<h4 [^>]*>.*?<\/svg>Steps<\/h4>/);
+    expect(draw(true)).not.toContain("<h4");
   });
 });

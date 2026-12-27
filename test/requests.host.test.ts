@@ -116,7 +116,35 @@ describe("tasks.requests", () => {
     expect(keys(p)).toEqual([`M:${unfiled}`, `T:${gone.id}`]);
     expect(p.days[0]!.rows[0]).toMatchObject({ id: null, state: "received", title: "please fix the header", status: null, chatOpen: true });
     expect(p.days[0]!.rows[1]).toMatchObject({ managerId: GONE, chatOpen: false, state: "next", status: "todo" });
-    expect(p.days[0]!.talks).toEqual([{ id: question, managerId: LIVE, at: NOW + 1, text: "how does the deploy work", answer: "It ships from main." }]);
+    expect(p.days[0]!.talks).toEqual([{ id: question, managerId: LIVE, uuid: "u4", chatOpen: true, at: NOW + 1, text: "how does the deploy work", answer: "It ships from main." }]);
+  });
+
+  test("a cancelled request names who dropped it and why, without the evidence; reopened and done it names nobody", async () => {
+    const s = setup();
+    const cancel = (title: string, by: string, why: string | null) => {
+      const t = s.ask(title, NOW - 1000);
+      s.db.run("UPDATE tasks SET status = 'cancelled' WHERE id = ?", [t.id]);
+      addHistory(s.db, t.id, { kind: "status", field: "status", old: "todo", new: "cancelled", why }, by, NOW);
+      return t.id;
+    };
+    const said = cancel("drop with a reason", "manager:test", "covered elsewhere (evidence: see the page)");
+    const silent = cancel("drop without a reason", "manager:test", null);
+    const mine = cancel("dropped by the owner", "owner:web", null);
+    const host = cancel("dropped by the host", "host", "too\nold ".repeat(60));
+    const decided = s.ask("dropped by a decision", NOW - 1000);
+    s.db.run("UPDATE tasks SET status = 'cancelled' WHERE id = ?", [decided.id]);
+    addHistory(s.db, decided.id, { kind: "field", field: "decision", old: null, new: "drop", why: "changed my mind", ref: JSON.stringify({ from: "todo", to: "cancelled" }) }, "owner:web", NOW);
+    const back = cancel("dropped then finished", "manager:test", "not needed");
+    s.db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [back]);
+    const rows = new Map((await s.page()).days.flatMap((d) => d.rows).map((r) => [r.id, r]));
+    expect(rows.get(said)!.stopped).toEqual({ by: "manager", why: "covered elsewhere" });
+    expect(rows.get(silent)!.stopped).toEqual({ by: "manager" });
+    expect(rows.get(mine)!.stopped).toEqual({ by: "owner" });
+    expect(rows.get(decided.id)!.stopped).toEqual({ by: "owner", why: "changed my mind" });
+    expect(rows.get(host)!.stopped!.by).toBe("host");
+    expect(rows.get(host)!.stopped!.why).toHaveLength(160);
+    expect(rows.get(host)!.stopped!.why).not.toContain("\n");
+    expect(rows.get(back)).not.toHaveProperty("stopped");
   });
 
   test("finished work is the manager's to check; the owner's only once the chat is gone", async () => {

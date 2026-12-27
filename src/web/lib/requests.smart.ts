@@ -11,6 +11,8 @@ export const SECTIONS = ["needs", "lying", "running", "check", "next", "held", "
 export type Section = (typeof SECTIONS)[number];
 export type StillTone = "neutral" | "warning" | "danger";
 export type Sentence = "waiting" | "stuck" | "working" | "still" | "checking" | "reviewing" | "turn" | "paused" | "later" | "kept" | "done" | "cancelled";
+/** A row can also be a message not noted yet; a journey never is one. */
+export type RowSentence = Sentence | "received";
 export type MainAction = "answer" | "continue" | "accept";
 
 /** When he last wrote about it; a host that sends no `saidAt` knows only when he asked. */
@@ -97,6 +99,9 @@ export function sentenceOf(r: Row, now: number): Sentence {
   if (r.state === "next" || r.state === "received") return "turn";
   return atManager(r) ? "reviewing" : r.state;
 }
+
+/** What a row of "My requests" says: a message not noted yet has its own words, also once it lies. */
+export const rowSentence = (r: Row, now: number): RowSentence => (r.state === "received" ? "received" : sentenceOf(r, now));
 
 /** The one obvious move; null for work under way, waiting its turn and closed rows, and for a message not filed yet. */
 export function mainAction(r: Pick<RequestRow, "id" | "state" | "status" | "yourCheck" | "movedAt" | "updatedAt">, now: number): MainAction | null {

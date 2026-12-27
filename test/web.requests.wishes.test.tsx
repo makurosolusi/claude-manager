@@ -65,12 +65,12 @@ describe("the row", () => {
     const turn = row({ state: "next", status: "todo", queue });
     expect(sentenceText(turn, "turn")).toBe("Waiting its turn, 2 of 5");
     expect(sentenceText(row({ state: "next" }), "turn")).toBe("Waiting its turn");
-    expect(sentenceText(row({ queue }), "paused")).toBe("Paused, 2 of 5");
-    expect(sentenceText(row(), "paused")).toBe("Paused");
+    expect(sentenceText(row({ queue }), "paused")).toBe("Started, nobody is on it now, 2 of 5");
+    expect(sentenceText(row(), "paused")).toBe("Started, nobody is on it now");
     setCurrentLang("id");
     expect(sentenceText(turn, "turn")).toBe("Menunggu giliran, urutan 2 dari 5");
-    expect(sentenceText(row({ queue }), "paused")).toBe("Dijeda, urutan 2 dari 5");
-    expect(sentenceText(row(), "paused")).toBe("Dijeda");
+    expect(sentenceText(row({ queue }), "paused")).toBe("Sudah dimulai, belum dilanjutkan, urutan 2 dari 5");
+    expect(sentenceText(row(), "paused")).toBe("Sudah dimulai, belum dilanjutkan");
   });
 
   test("up next puts work in progress first, then priority, age and id", () => {
@@ -105,12 +105,66 @@ describe("the wishes in the details", () => {
   });
 });
 
-test("a question shows its kept answer, masked; without one nothing is added", () => {
-  const talks: TalkRow[] = [{ id: 1, managerId: "m1", at: NOW, text: "Where is it?", answer: "In /Users/someone/secret/a.ts" }, { id: 2, managerId: "m1", at: NOW, text: "Why?" }];
-  const html = renderToStaticMarkup(createElement(Talks, { talks, ctx: { hidePaths: true, now: NOW, project: "/p", open: () => {} } }));
-  expect(html).toContain("a.ts</p>");
-  expect(html).not.toContain("/Users/someone");
-  expect(html.match(/<p>/g)).toHaveLength(1);
+const talksOf = (talks: TalkRow[]) => renderToStaticMarkup(createElement(Talks, { talks, ctx: { hidePaths: true, now: NOW, project: "/p", open: () => {} } }));
+
+test("a question says its kept answer, masked; without one that none is kept, with the way to the chat while it is there", () => {
+  const q = (id: number, over: Partial<TalkRow> = {}): TalkRow => ({ id, managerId: "m1", at: NOW, text: "Why?", uuid: `u${id}`, chatOpen: true, ...over });
+  const answered = talksOf([q(1, { answer: "In /Users/someone/secret/a.ts" })]);
+  expect(answered).toContain("<p>Answered: ");
+  expect(answered).not.toContain("/Users/someone");
+  expect(answered).not.toContain("<a ");
+  const open = talksOf([q(2)]);
+  expect(open).toMatch(/<p>No answer is kept here <a href="#\/workspace\?chat=m1&amp;locate=user%3Au2" class="[^"]*max-sm:min-h-11[^"]*">Open in chat<\/a><\/p>/);
+  for (const gone of [q(3, { chatOpen: false }), q(4, { uuid: undefined, chatOpen: undefined })]) expect(talksOf([gone])).toContain("<p>No answer is kept here</p>");
+  setCurrentLang("id");
+  expect(talksOf([q(1, { answer: "Ya" })])).toContain("Dijawab: Ya");
+  expect(talksOf([q(2)])).toContain("Jawabannya tidak tersimpan di sini <a ");
+  expect(talksOf([q(2)])).toContain(">Buka di chat</a>");
+});
+
+describe("how a request ended", () => {
+  const dropped = (stopped: RequestRow["stopped"], result: string | null = "dropped") => row({ state: "cancelled", status: "cancelled", closedAt: NOW, stopped, result });
+  const said = (r: RequestRow) => sentenceText(r, "cancelled");
+
+  test("a cancelled row says who dropped it and why", () => {
+    expect(said(dropped({ by: "manager", why: "not needed" }))).toBe("Dropped by the manager: not needed");
+    expect(said(dropped({ by: "manager", why: "not needed" }, "The page covers it"))).toBe("Dropped by the manager: The page covers it");
+    expect(said(dropped({ by: "manager" }))).toBe("Dropped by the manager, no reason was noted");
+    expect(said(dropped({ by: "owner" }, "dropped_by_you"))).toBe("Dropped by you");
+    expect(said(dropped({ by: "owner", why: "changed my mind" }))).toBe("Dropped by you: changed my mind");
+    expect(said(dropped({ by: "host" }))).toBe("Dropped");
+    expect(said(dropped({ by: "host", why: "too old" }))).toBe("Dropped: too old");
+    expect(said(dropped(undefined))).toBe("Dropped");
+    setCurrentLang("id");
+    expect(said(dropped({ by: "manager" }))).toBe("Dihentikan oleh manager, alasannya tidak dicatat");
+    expect(said(dropped({ by: "owner" }))).toBe("Dihentikan oleh Anda");
+    expect(said(dropped({ by: "host", why: "lama" }))).toBe("Dihentikan: lama");
+  });
+
+  test("the heading and the pager count done and dropped apart", () => {
+    const closed = (n: number, state: "done" | "cancelled") => row({ key: `T:${n}`, id: n, title: `closed ${n}`, state, status: state, askedAt: NOW - 1000, closedAt: NOW });
+    const five = [1, 2, 3].map((n) => closed(n, "done")).concat([4, 5].map((n) => closed(n, "cancelled")));
+    // The three he wrote about last stand above the sections: here they are not the closed ones.
+    const newest = [101, 102, 103].map((n) => row({ key: `T:${n}`, id: n }));
+    const text = (p: RequestsPage) => view({ ...p, days: p.days.map((d) => ({ ...d, rows: [...newest, ...d.rows] })) }).replace(/<[^>]*>/g, "");
+    expect(text(page(five))).toContain("Closed · Today · 3 done · 2 dropped");
+    resetRequests();
+    expect(text(page(five.slice(3)))).toContain("Closed · Today · 2 dropped");
+    resetRequests();
+    setCurrentLang("id");
+    expect(text(page(five))).toContain("Ditutup · Hari ini · 3 selesai · 2 dihentikan");
+    const many = Array.from({ length: 25 }, (_, i) => closed(i + 1, i < 20 ? "done" : "cancelled"));
+    resetRequests();
+    expect(text(page(many))).toContain("1–20 dari 28 · 20 selesai · 5 dihentikan");
+  });
+
+  test("a message not noted yet says so, lying for a day in the danger tone", () => {
+    const fresh = row({ key: "M:1", id: null, state: "received", status: null, movedAt: NOW });
+    expect(rowFacts(fresh, NOW, true).sentence).toMatchObject({ text: "Just came in, the manager has not noted it yet", tone: "neutral" });
+    expect(rowFacts(fresh, NOW + 2 * 86_400_000, true).sentence).toMatchObject({ text: "Just came in, the manager has not noted it yet", tone: "danger" });
+    setCurrentLang("id");
+    expect(rowFacts(fresh, NOW, true).sentence.text).toBe("Baru masuk, manager belum mencatatnya");
+  });
 });
 
 describe("what else is open", () => {

@@ -29,7 +29,7 @@ export interface SmartChoice<V extends string> { label: string; value: V; option
 export function SmartHead<K extends string, V extends string = string>({ label, shown, more, moreLabel, active, onPick, choice }: {
   label: string;
   /** The names always in view, each with the tone and icon of its part of the bar: the chips are the legend. */
-  shown: readonly (SmartPart<K> & Look)[];
+  shown: readonly (SmartPart<K> & Look & { /** A chip only: the bar leaves it out. */ noBar?: boolean })[];
   more: readonly SmartPart<K>[];
   moreLabel: string;
   active: K | null;
@@ -45,7 +45,7 @@ export function SmartHead<K extends string, V extends string = string>({ label, 
       {p.label} <span className="tabular-nums">{fmtInt(p.count)}</span>
     </button>
   );
-  const segments = shown.filter((p) => p.count > 0);
+  const segments = shown.filter((p) => p.count > 0 && !p.noBar);
   return (
     <div className="@container flex min-w-0 flex-col gap-1.5">
       {/* One segment compares nothing and reads as a stray thick line. */}
@@ -86,11 +86,11 @@ export function SmartHead<K extends string, V extends string = string>({ label, 
 }
 
 /** A section's heading: its name and count, an action for the whole section, and a fold when it can close. */
-export function SmartHeading({ title, count, action, fold }: { title: string; count: number; action?: ReactNode; fold?: { open: boolean; controls: string; onToggle: () => void } }) {
+export function SmartHeading({ title, count, counted, action, fold }: { title: string; count: number; /** Said in place of the number, ready worded. */ counted?: string; action?: ReactNode; fold?: { open: boolean; controls: string; onToggle: () => void } }) {
   const words = (
     <>
       <span className="font-semibold">{title}</span>
-      {count > 0 && <span className="text-muted-foreground tabular-nums"> · {fmtInt(count)}</span>}
+      {count > 0 && <span className="text-muted-foreground tabular-nums"> · {counted || fmtInt(count)}</span>}
     </>
   );
   return (

@@ -35,6 +35,7 @@ export interface RequestRow {
   checked: boolean; // done, not unverified, and a run of it or of a step ended 'verified'
   last: JourneyEvent|null; decision?: RequestDecision; // stage 2
   result?: string|null; // closed only: one sentence, or a ResultCode (tasks.types.ts) the web words
+  stopped?: { by: "owner"|"manager"|"host"; why?: string }; // cancelled only: who dropped it and why; absent from an older host
   next?: { who: "owner"|"manager"; what: string|null }; // open, filed, not held, not working: whose turn and for what
   /** In review with no manager left to check it: the owner's turn. */
   yourCheck?: true;
@@ -44,7 +45,7 @@ export interface RequestRow {
   /** Its place among the requests of its chat that wait for the manager, when two or more do; absent from an older host. */
   queue?: { pos: number; of: number };
 }
-export interface TalkRow { id: number; managerId: string; at: number; text: string; /** The answer kept with a question; absent from an older host. */ answer?: string } // text and answer: max 160 chars
+export interface TalkRow { id: number; managerId: string; at: number; text: string; /** The answer kept with a question; absent from an older host. */ answer?: string; /** His message in the chat, and whether that chat is still there; absent from an older host. */ uuid?: string; chatOpen?: boolean } // text: max 160 chars
 export interface RequestDay { day: string; rows: RequestRow[]; talks: TalkRow[] } // YYYY-MM-DD in tz
 export interface RequestsPage { days: RequestDay[]; next: string|null; openEarlier?: RequestRow[]; closed?: { done: number; cancelled: number }; /** With `q` only: the matches from `before` on. Absent from a host that ignored `q`. */ matched?: number; /** Open work of the projects that is no request: tasks without a parent, and documents and notes; absent from an older host. */ beside?: { tasks: number; material: number } } // openEarlier, closed, beside: first page only
 /** One message of his on a request. `uuid` and `images` (as the chat shows them) are absent from an older host, `images` also without a picture. */

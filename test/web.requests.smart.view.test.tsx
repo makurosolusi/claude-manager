@@ -36,7 +36,7 @@ const NEWEST = ["Newest · 3", "item-0", "item-8", "item-9"];
 const props = { project: "/p", hidePaths: true, readOnly: false, onAsk: () => {} };
 const view = () => renderToStaticMarkup(createElement(RequestsView, props));
 /** Section headings and row names, in the order they stand. */
-const outline = (s: string) => s.match(/(?:Newest|Needs you|Left lying|Working now|Ready to check|Up next|Put off|Finished · Today) · \d+|item-\d/g) ?? []; // one digit: the still-time follows the name
+const outline = (s: string) => s.match(/(?:Newest|Needs you|Left lying|Working now|Ready to check|Up next|Put off|Closed · Today) · \d+|item-\d/g) ?? []; // one digit: the still-time follows the name
 /** Text of the list only: the head repeats the section names. */
 const list = (html: string) => html.slice(html.indexOf("<ul")).replace(/<[^>]*>/g, "");
 const order = (html: string) => [...new Set(outline(list(html)))];
@@ -83,7 +83,7 @@ describe("the smart order", () => {
     const html = view();
     expect(order(html)).toEqual([
       ...NEWEST, "Needs you · 1", "item-6", "Left lying · 1", "item-5", "Working now · 1", "item-4", "Ready to check · 1", "item-3",
-      "Up next · 1", "item-2", "Put off · 1", "Finished · Today · 1", "item-1",
+      "Up next · 1", "item-2", "Put off · 1", "Closed · Today · 1", "item-1",
     ]);
     expect(html).toContain(">No movement for 4 days</span>");
     expect(html).toContain("All done");
@@ -97,11 +97,11 @@ describe("the smart order", () => {
     load([...Array.from({ length: 7 }, (_, i) => row(i + 1, "working", { movedAt: NOW - i })), row(8, "done")]);
     const box = mount(true);
     expect(box.textContent).toContain("Working now · 4");
-    expect(box.textContent).not.toContain("Finished · Today");
+    expect(box.textContent).not.toContain("Closed · Today");
     flushSync(() => press(box, "Next page"));
     expect(box.textContent).toContain("Working now · 4");
     expect(box.textContent).toContain("item-6");
-    expect(box.textContent).toContain("Finished · Today · 1");
+    expect(box.textContent).toContain("Closed · Today · 1 done");
   });
   test("a host without movedAt shows no still-time and orders by the last write", () => {
     load([row(1, "next", { movedAt: undefined, updatedAt: NOW - 2 * DAY }), row(2, "working", { movedAt: undefined }), ...justAsked().map((r) => ({ ...r, movedAt: undefined }))]);
@@ -154,7 +154,7 @@ describe("what he asked last (T-1766)", () => {
     load([...pile(), row(9, "done", { askedAt: NOW - 9 * DAY, saidAt: NOW - 60_000 })]);
     const html = view();
     expect(list(html)).toMatch(/Newest · 3.*item-9.*You added to it .* · asked .*item-8.*item-7.*Needs you · 2/);
-    expect(list(html)).not.toContain("Finished");
+    expect(list(html)).not.toContain("Closed");
   });
 
   test("a pressed filter and a search show no Newest; the chips keep the full counts", () => {

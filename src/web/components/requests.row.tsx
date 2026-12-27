@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { Ban, CalendarClock, Check, CircleAlert, ClockAlert, Eye, Hammer, Hourglass, MessageCircleWarning, Pause, SearchCheck, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Ban, CalendarClock, Check, CircleAlert, ClockAlert, Eye, Hammer, Hourglass, Inbox, MessageCircleWarning, Pause, SearchCheck, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { Journey } from "../../board/journey.types.ts";
 import type { RequestRow } from "../../tasks/requests.types.ts";
 import { TAP } from "@/components/card.actions.tsx";
@@ -15,7 +15,7 @@ import { spotlight } from "@/lib/spotlight.ts";
 import { SmartRow } from "@/components/smart.row.tsx";
 import type { StateMotion } from "@/components/state.badge.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
-import { mainAction, saidOf, sectionOf, sentenceOf, stillOf, type Sentence } from "@/lib/requests.smart.ts";
+import { mainAction, rowSentence, saidOf, sectionOf, stillOf, type RowSentence } from "@/lib/requests.smart.ts";
 import { taskVerdict } from "@/lib/tasks.verdict.ts";
 import type { Task } from "../../tasks/tasks.types.ts";
 import { addedText, askedText, fullDate, REQUEST_WORDS, sentenceText, spanText } from "@/lib/requests.words.ts";
@@ -61,17 +61,17 @@ function showAbove(key: string): void {
 export const keysOf = (rows: readonly (RequestRow | null)[]): string[] => rows.flatMap((r) => (r && r.id !== null ? [r.key] : []));
 
 /** Tone, icon and motion of each state; the tone is that of the filter the row is counted under. */
-export const SENTENCE: Record<Sentence, [ToneKey, LucideIcon, StateMotion?]> = {
+export const SENTENCE: Record<RowSentence, [ToneKey, LucideIcon, StateMotion?]> = {
   waiting: ["warning", MessageCircleWarning, "nudge"], stuck: ["danger", TriangleAlert], working: ["info", Hammer, "work"], still: ["danger", ClockAlert],
   checking: ["success", Eye], reviewing: ["info", SearchCheck], turn: ["neutral", Hourglass], paused: ["neutral", Pause], later: ["neutral", CalendarClock],
-  kept: ["neutral", CalendarClock], done: ["success", Check], cancelled: ["neutral", Ban],
+  kept: ["neutral", CalendarClock], done: ["success", Check], cancelled: ["neutral", Ban], received: ["neutral", Inbox],
 };
 
 /** The button for a request nobody was told about, where the page can tell there is one to offer. */
 export const StartManager = createContext<((row: RequestRow) => NobodyAct | undefined) | undefined>(undefined);
 
 /** "Nobody was told", in the Tasks page's words; null when someone has the request or it is not waiting. */
-function nobodyText(row: RequestRow, kind: Sentence, now: number): string | null {
+function nobodyText(row: RequestRow, kind: RowSentence, now: number): string | null {
   if (kind !== "turn" || row.id === null || row.managerId !== null || (row.status !== "todo" && row.status !== "in_progress")) return null;
   const task = { status: row.status, managerId: null, project: "", updatedAt: row.updatedAt } as Task;
   return taskVerdict({ task, history: [], runs: [] }, undefined, now).title;
@@ -80,7 +80,7 @@ function nobodyText(row: RequestRow, kind: Sentence, now: number): string | null
 /** What the row and its window both say of a request. */
 export function rowFacts(row: RequestRow, now: number, hidePaths: boolean | undefined, journeys?: readonly Journey[]) {
   const t = REQUEST_WORDS();
-  const kind = sentenceOf(row, now);
+  const kind = rowSentence(row, now);
   const [look, Icon, motion] = SENTENCE[kind];
   // A row paused for days is counted as lying, so its colour says so too.
   const tone = sectionOf(row, now) === "lying" ? "danger" : look;

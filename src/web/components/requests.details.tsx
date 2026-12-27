@@ -16,9 +16,6 @@ import { decisionText, REQUEST_WORDS, resultText } from "@/lib/requests.words.ts
 import { useDockRead } from "@/lib/workspace.dock.read.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 
-/** Text compared for saying the same thing: spacing and a closing dot aside. */
-const plain = (t: string) => t.replace(/\s+/g, " ").trim().replace(/\.$/, "");
-
 /** The journey without what the row and "You asked" already say: its title (in the steps and the history too), his words and their time. */
 export const bare = (j: Journey): Journey => ({
   ...j, title: "", asked: "", askedAt: 0, cost: undefined,
@@ -26,19 +23,18 @@ export const bare = (j: Journey): Journey => ({
   events: j.events.map((e) => (e.say?.what === j.title ? { ...e, say: { ...e.say, what: "" } } : e)),
 });
 
-/** His messages with their time; a single one that is the title word for word shows its time only. */
-export function Asked({ messages, title, hidePaths }: { messages: RequestDetail["messages"]; title: string; hidePaths: boolean | undefined }) {
+/** His messages with their time, his own words always, also when the title says the same. `title` is still sent by task.body.tsx. */
+export function Asked({ messages, hidePaths }: { messages: RequestDetail["messages"]; title?: string; hidePaths: boolean | undefined }) {
   const { visible, pager } = useCardPager(messages);
   if (messages.length === 0) return null;
   const t = REQUEST_WORDS();
-  const same = messages.length === 1 && plain(messages[0]!.text) === plain(title);
   return (
     <section aria-label={t.asked} className="flex flex-col gap-1.5 px-3 pt-3">
       <h4 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><MessageSquare aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{t.asked}</h4>
       <ul className="flex flex-col gap-1.5">
         {visible.map((m, i) => (
           <li key={`${m.at}:${i}`} className="min-w-0 text-sm break-words whitespace-pre-wrap">
-            <SaidWords message={m} hidePaths={hidePaths} text={!same} />{" "}
+            <SaidWords message={m} hidePaths={hidePaths} />{" "}
             <time dateTime={new Date(m.at).toISOString()} className="text-xs text-muted-foreground">{fmtTime(m.at)}</time>
           </li>
         ))}
@@ -125,7 +121,7 @@ export function RequestDetails({ row, hidePaths, now }: { row: ShownRow; hidePat
   }
   return (
     <>
-      <Asked messages={d.messages} title={row.title} hidePaths={hidePaths} />
+      <Asked messages={d.messages} hidePaths={hidePaths} />
       {d.wishes && <WishList wishes={d.wishes} title={row.title} hidePaths={hidePaths} />}
       <ProofSection key={row.id} proofs={d.proofs} finished={d.row?.status === "done" || d.row?.status === "review"} hidePaths={hidePaths} className="px-3 pt-3" />
       {result && <p className="px-3 pt-3 text-sm break-words whitespace-pre-wrap">{t.resultLine(taskText(result, hidePaths))}</p>}

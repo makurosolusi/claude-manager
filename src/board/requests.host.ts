@@ -113,6 +113,15 @@ function movedAtOf(db: Database, request: Task, said?: Pick<Entry, "at" | "said"
   return Math.max(own.at ?? request.createdAt, own.said ?? 0, ...movedTimes(db, family).values());
 }
 
+/** Who dropped a cancelled request and why: the standing decision, else the newest status row that cancelled it (newest first). */
+function stoppedOf(decision: RequestRow["decision"], history: readonly TaskHistory[]): RequestRow["stopped"] {
+  const drop = decision?.act === "drop" ? decision : undefined;
+  const move = drop ? undefined : history.find((h) => h.kind === "status" && h.new === "cancelled");
+  const by = drop?.by ?? (move && (move.by.startsWith("owner:") ? "owner" : move.by.startsWith("manager:") ? "manager" : "host"));
+  const why = words((drop ? drop.why : move?.why?.replace(/ \(evidence: [\s\S]*\)$/, "")) ?? "");
+  return by && { by, ...(why ? { why } : {}) };
+}
+
 /** Reads of one request: each chat's reader is built once per call. */
 export function reading(db: Database, chatOf: ChatOf, now: number) {
   const chats = new Map<string, { open: boolean; read: ReturnType<typeof requestReader> }>();
@@ -145,7 +154,8 @@ export function reading(db: Database, chatOf: ChatOf, now: number) {
     // Nobody else can check it (its chat is gone), or nobody did for a day.
     const yourCheck = request.status === "review" && state === "checking" && (!open || now - movedAt() >= YOUR_CHECK_MS);
     const next = nextOf({ open: isOpen(request.status), state, journey, hasSteps: rows.steps.some((s) => s.status !== "cancelled"), decision, yourCheck });
-    return { journey, open, verified, state, decision, next, yourCheck, movedAt };
+    const stopped = request.status === "cancelled" ? stoppedOf(decision, history.get(request.id) ?? []) : undefined;
+    return { journey, open, verified, state, decision, next, yourCheck, movedAt, stopped };
   };
 }
 
@@ -242,7 +252,7 @@ export function rowsOf(db: Database, chatOf: ChatOf, now: number) {
       };
     }
     const task = getTask(db, e.id)!;
-    const { journey, open, verified, state, decision, next, yourCheck, movedAt } = read(task, true, e);
+    const { journey, open, verified, state, decision, next, yourCheck, movedAt, stopped } = read(task, true, e);
     const label = db.query<{ label: string | null }, [number]>("SELECT label FROM tasks WHERE id = ?").get(e.id)?.label ?? null;
     const step = journey.work?.reason === "parked" ? parkedStep(db, task.id) : undefined;
     const wishes = isOpen(task.status) ? (counts ??= wishCounts(db)).get(task.id) : undefined;
@@ -252,7 +262,7 @@ export function rowsOf(db: Database, chatOf: ChatOf, now: number) {
       key: `T:${task.id}`, id: task.id, project: task.project, managerId: task.managerId, chatOpen: open, title: journey.title, label, state, status: task.status,
       priority: task.priority, movedAt: movedAt(), askedAt: e.at, saidAt: saidIn(e), updatedAt: journey.updatedAt, closedAt: isOpen(task.status) ? null : task.doneAt ?? task.updatedAt,
       done: journey.done, total: journey.total, waiting: journey.waiting.length, unverified: task.unverified, checked: state === "done" && !task.unverified && verified, last: journey.events[0] ?? null, ...(decision ? { decision } : {}),
-      ...resultOf(task), ...(next ? { next } : {}), ...(yourCheck ? { yourCheck: true as const } : {}),
+      ...resultOf(task), ...(stopped ? { stopped } : {}), ...(next ? { next } : {}), ...(yourCheck ? { yourCheck: true as const } : {}),
     };
   };
 }
@@ -317,7 +327,8 @@ export function requestsPage(db: Database, chatOf: ChatOf, a: { project?: unknow
   const older = entries(db, projects, a.before === undefined ? Number.MAX_SAFE_INTEGER : Number(a.before));
   const all = find.length ? matching(db, projects, older, find, every ? places : undefined) : older;
   const matched = find.length ? { matched: all.length } : {};
-  const read = rowsOf(db, once(chatOf), now);
+  const chats = once(chatOf);
+  const read = rowsOf(db, chats, now);
   const row = (e: Entry): RequestRow => (every ? { ...read(e), place: places.get(e.project)! } : read(e));
   const days: RequestDay[] = [];
   let count = 0;
@@ -331,10 +342,10 @@ export function requestsPage(db: Database, chatOf: ChatOf, a: { project?: unknow
       days.push((last = { day: d, rows: [], talks: [] }));
     }
     if (e.kind === "question") {
-      const { answer, ...t } = db.query<{ id: number; managerId: string; text: string; answer: string | null }, [number]>("SELECT id, manager_id AS managerId, text, answer FROM task_inbox WHERE id = ?").get(e.id)!;
+      const { answer, ...t } = db.query<{ id: number; managerId: string; uuid: string; text: string; answer: string | null }, [number]>("SELECT id, manager_id AS managerId, msg_uuid AS uuid, text, answer FROM task_inbox WHERE id = ?").get(e.id)!;
       // The answer goes whole: the store keeps it short already.
       const kept = answer ? oneLine(answer) : "";
-      last.talks.push({ ...t, at: e.at, text: words(t.text), ...(kept ? { answer: kept } : {}) });
+      last.talks.push({ ...t, at: e.at, text: words(t.text), chatOpen: chats(t.managerId) !== null, ...(kept ? { answer: kept } : {}) });
     } else {
       last.rows.push(row(e));
       count++;

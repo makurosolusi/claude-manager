@@ -1,1 +1,1 @@
-**Your requests say more about where each one stands.** You get how many of your wishes are done, its place in line, the answers to your questions and the other open work. [Open requests](#/requests)
+**Your requests say more about where each one stands.** You get how many of your wishes are done, its place in line, the answers to your questions and the other open work. A closed one says whether it was done or dropped, and why, and your own words always show. [Open requests](#/requests)

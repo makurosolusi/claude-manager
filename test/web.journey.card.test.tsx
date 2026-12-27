@@ -56,7 +56,7 @@ describe("JourneyCard", () => {
     const later = held(new Date(2026, 11, 25, 9).getTime());
     expect(later).toContain("Put off until 25 Dec");
     expect(later).toContain("Nobody is working on it.");
-    expect(later).not.toContain("Paused");
+    expect(later).not.toContain("Started, nobody is on it now");
     expect(held(null)).toContain("Kept for later");
   });
   test("nothing to show draws nothing", () => {
@@ -239,8 +239,8 @@ describe("JourneyCard", () => {
       ["failed", { state: "stuck" }, "stuck", "danger", "Stuck"],
       ["waiting its turn", { state: "next" }, "turn", "neutral", "Waiting its turn"],
       ["left lying", { state: "next", ...old }, "still", "danger", "Nobody is on it"],
-      ["paused", { state: "paused" }, "paused", "neutral", "Paused"],
-      ["paused for days", { state: "paused", ...old }, "paused", "danger", "Paused"],
+      ["paused", { state: "paused" }, "paused", "neutral", "Started, nobody is on it now"],
+      ["paused for days", { state: "paused", ...old }, "paused", "danger", "Started, nobody is on it now"],
       ["checked by its manager", { state: "paused", work: check }, "reviewing", "info", "Finished, the manager is checking it"],
       ["ready for him", { state: "paused", work: check, ...old }, "checking", "success", "Finished, for you to check"],
       ["kept", { state: "paused", held: { until: null } }, "kept", "neutral", "Kept for later"],
@@ -259,13 +259,13 @@ describe("JourneyCard", () => {
     test("being checked is never called paused or unattended, also opened and in Indonesian", () => {
       const over = { state: "paused" as const, work: check };
       const html = draw(over, true);
-      expect(html).not.toContain("Paused");
+      expect(html).not.toContain("Started, nobody is on it now");
       expect(html).not.toContain("Nobody is working on it");
       setCurrentLang("id");
       try {
         const id = draw(over, true);
         expect(id).toContain(">Selesai, sedang diperiksa manager<");
-        expect(id).not.toContain("Dijeda");
+        expect(id).not.toContain("Sudah dimulai, belum dilanjutkan");
       } finally { setCurrentLang("en"); }
     });
     test("the request's own colour stays on its name", () => {

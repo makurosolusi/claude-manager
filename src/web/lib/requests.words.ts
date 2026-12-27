@@ -5,7 +5,7 @@ import { RESULT_CODES, type ResultCode } from "../../tasks/tasks.types.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtClock, fmtInt } from "./format.ts";
 import { FILTERS, type RequestFilter } from "./requests.filter.ts";
-import { atManager, DAY_MS, repeats, type Sentence } from "./requests.smart.ts";
+import { atManager, DAY_MS, repeats, type RowSentence } from "./requests.smart.ts";
 import { dayOf } from "./requests.store.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -42,16 +42,19 @@ export const REQUEST_WORDS = words(
       still: (last: string | null) => (last ? `Nobody is on it. Last: ${last}` : "Nobody is on it"),
       checking: (unverified: boolean) => (unverified ? "Finished, for you to check, not double-checked" : "Finished, for you to check"),
       reviewing: "Finished, the manager is checking it",
-      turn: "Waiting its turn", turnOf: (pos: number, of: number) => `Waiting its turn, ${fmtInt(pos)} of ${fmtInt(of)}`, paused: "Paused",
-      pausedOf: (pos: number, of: number) => `Paused, ${fmtInt(pos)} of ${fmtInt(of)}`,
+      turn: "Waiting its turn", turnOf: (pos: number, of: number) => `Waiting its turn, ${fmtInt(pos)} of ${fmtInt(of)}`, paused: "Started, nobody is on it now",
+      pausedOf: (pos: number, of: number) => `Started, nobody is on it now, ${fmtInt(pos)} of ${fmtInt(of)}`,
+      received: "Just came in, the manager has not noted it yet",
     },
+    dropped: (n: number) => `${fmtInt(n)} dropped`, stopped: { owner: "Dropped by you", manager: "Dropped by the manager", host: "Dropped" }, noReason: "no reason was noted",
+    answered: (text: string) => `Answered: ${text}`, noAnswer: "No answer is kept here", openChat: "Open in chat",
     doneOf: (done: number, total: number) => `${fmtInt(done)} of ${fmtInt(total)} done`,
     wishes: "What you want from it", wish: { open: "Open", done: "Done", dropped: "Dropped", moved: "Moved" },
     alsoOpen: "Also open in", otherTasks: (n: number) => `${fmtInt(n)} other ${n === 1 ? "task" : "tasks"}`,
     material: (n: number) => `${fmtInt(n)} ${n === 1 ? "document or note" : "documents and notes"}`,
     addedTo: (added: string, asked: string) => `You added to it ${added} · asked ${asked}`, addedAt: (date: string) => `You added to it ${date}`,
     newRequests: (n: number) => `${fmtInt(n)} new ${n === 1 ? "request" : "requests"}`,
-    sections: { newest: "Newest", needs: "Needs you", lying: "Left lying", running: "Working now", check: "Ready to check", next: "Up next", held: "Put off", finished: "Finished" },
+    sections: { newest: "Newest", needs: "Needs you", lying: "Left lying", running: "Working now", check: "Ready to check", next: "Up next", held: "Put off", finished: "Closed" },
     pick: { needs: "Needs you", lying: "Left lying", running: "Working", check: "Ready to check", next: "Up next", held: "Put off", done: "Done", cancelled: "Dropped" },
     order: "Order", smart: "Smart", byDate: "By date",
     answer: "Answer", allDone: "All done", seeAbove: "Waiting for you, see above",
@@ -119,16 +122,19 @@ export const REQUEST_WORDS = words(
       still: (last) => (last ? `Belum ada yang mengerjakan. Terakhir: ${last}` : "Belum ada yang mengerjakan"),
       checking: (unverified) => (unverified ? "Selesai, tinggal Anda cek, belum diperiksa ulang" : "Selesai, tinggal Anda cek"),
       reviewing: "Selesai, sedang diperiksa manager",
-      turn: "Menunggu giliran", turnOf: (pos, of) => `Menunggu giliran, urutan ${fmtInt(pos)} dari ${fmtInt(of)}`, paused: "Dijeda",
-      pausedOf: (pos, of) => `Dijeda, urutan ${fmtInt(pos)} dari ${fmtInt(of)}`,
+      turn: "Menunggu giliran", turnOf: (pos, of) => `Menunggu giliran, urutan ${fmtInt(pos)} dari ${fmtInt(of)}`, paused: "Sudah dimulai, belum dilanjutkan",
+      pausedOf: (pos, of) => `Sudah dimulai, belum dilanjutkan, urutan ${fmtInt(pos)} dari ${fmtInt(of)}`,
+      received: "Baru masuk, manager belum mencatatnya",
     },
+    dropped: (n) => `${fmtInt(n)} dihentikan`, stopped: { owner: "Dihentikan oleh Anda", manager: "Dihentikan oleh manager", host: "Dihentikan" }, noReason: "alasannya tidak dicatat",
+    answered: (text) => `Dijawab: ${text}`, noAnswer: "Jawabannya tidak tersimpan di sini", openChat: "Buka di chat",
     doneOf: (done, total) => `${fmtInt(done)} dari ${fmtInt(total)} selesai`,
     wishes: "Yang Anda inginkan", wish: { open: "Belum", done: "Selesai", dropped: "Tidak dikerjakan", moved: "Dipindah" },
     alsoOpen: "Masih terbuka di", otherTasks: (n) => `${fmtInt(n)} tugas lain`,
     material: (n) => `${fmtInt(n)} dokumen dan catatan`,
     addedTo: (added, asked) => `Anda tambahkan ${added} · diminta ${asked}`, addedAt: (date) => `Anda tambahkan ${date}`,
     newRequests: (n) => `${fmtInt(n)} permintaan baru`,
-    sections: { newest: "Terbaru", needs: "Perlu Anda", lying: "Terbengkalai", running: "Sedang berjalan", check: "Siap dicek", next: "Berikutnya", held: "Ditunda", finished: "Selesai" },
+    sections: { newest: "Terbaru", needs: "Perlu Anda", lying: "Terbengkalai", running: "Sedang berjalan", check: "Siap dicek", next: "Berikutnya", held: "Ditunda", finished: "Ditutup" },
     pick: { needs: "Perlu Anda", lying: "Terbengkalai", running: "Berjalan", check: "Siap dicek", next: "Berikutnya", held: "Ditunda", done: "Selesai", cancelled: "Dihentikan" },
     order: "Urutan", smart: "Smart", byDate: "Per tanggal",
     answer: "Jawab", allDone: "Beres semua", seeAbove: "Menunggu Anda, lihat di atas",
@@ -253,7 +259,7 @@ export function addedText(askedAt: number, saidAt: number, now: number): string 
 }
 
 /** The one sentence of a row: what is happening or whose move it is. */
-export function sentenceText(row: RequestRow, kind: Sentence): string {
+export function sentenceText(row: RequestRow, kind: RowSentence): string {
   const t = REQUEST_WORDS();
   const say = t.sentence;
   // A step named like its request says nothing the row's name does not.
@@ -275,7 +281,15 @@ export function sentenceText(row: RequestRow, kind: Sentence): string {
     case "paused": return row.queue ? say.pausedOf(row.queue.pos, row.queue.of) : say.paused;
     case "later": return by(row.decision?.until ? t.untilWord(dateText(row.decision.until)) : t.state.later);
     case "kept": return by(t.state.kept);
-    case "cancelled": return by(t.state.cancelled);
+    case "received": return say.received;
+    case "cancelled": {
+      if (!row.stopped) return by(t.state.cancelled);
+      const { by: who, why } = row.stopped;
+      // A result the manager wrote says more than the history's reason; a code says nothing of why.
+      const reason = who === "manager" && row.result && !(RESULT_CODES as readonly string[]).includes(row.result) ? row.result : why;
+      if (reason) return `${t.stopped[who]}: ${reason}`;
+      return who === "manager" ? `${t.stopped.manager}, ${t.noReason}` : t.stopped[who];
+    }
     case "done": {
       const text = resultText(row, row.result) ?? stateWord(row);
       return text.charAt(0).toUpperCase() + text.slice(1);

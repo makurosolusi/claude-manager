@@ -5,6 +5,8 @@ import type { RequestDay, RequestRow } from "../../tasks/requests.types.ts";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { keysOf, Row, type RowContext } from "@/components/requests.row.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
+import { workspaceHref } from "@/components/workspace.rail.tsx";
+import { locateParam } from "@/lib/chat.locate.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtClock } from "@/lib/format.ts";
 import { atManager } from "@/lib/requests.smart.ts";
@@ -32,6 +34,7 @@ export function dayCounts(rows: readonly RequestRow[]): string[] {
     [count((r) => r.state === "working" || atManager(r)), t.running],
     [count((r) => r.state === "checking" && !atManager(r)), t.toCheck],
     [count((r) => r.state === "waiting"), t.waiting],
+    [count((r) => r.state === "cancelled"), t.dropped],
   ];
   return parts.filter(([n]) => n > 0).map(([n, say]) => say(n));
 }
@@ -80,7 +83,12 @@ export function Talks({ talks, ctx, size }: { talks: RequestDay["talks"]; ctx: R
           <li key={q.id} className="break-words">
             <span className="text-foreground">{taskText(q.text, ctx.hidePaths)}</span>{" "}
             <time dateTime={new Date(q.at).toISOString()}>{fmtClock(new Date(q.at))}</time>
-            {q.answer && <p>{taskText(q.answer, ctx.hidePaths)}</p>}
+            {q.answer ? <p>{t.answered(taskText(q.answer, ctx.hidePaths))}</p> : (
+              <p>
+                {t.noAnswer}
+                {q.uuid && q.chatOpen && <>{" "}<a href={workspaceHref(undefined, q.managerId, { locate: locateParam({ kind: "user", uuid: q.uuid }) })} className={cn("inline-flex items-center rounded-sm text-primary hover:underline max-sm:min-h-11 pointer-coarse:min-h-11", FOCUS)}>{t.openChat}</a></>}
+              </p>
+            )}
           </li>
         ))}
       </ul>

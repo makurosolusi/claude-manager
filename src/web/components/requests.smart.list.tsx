@@ -12,7 +12,7 @@ import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { SmartHeading } from "@/components/smart.sections.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
-import { hasOlder, isClosed, knownRows, shownRows } from "@/lib/requests.filter.ts";
+import { hasOlder, knownRows, shownRows } from "@/lib/requests.filter.ts";
 import { newestRows, saidOf, sectionOf, smartOrder, type Section } from "@/lib/requests.smart.ts";
 import { dayOf, loadOlder, patchRequests, queryOf, requestsState, type RequestsState } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
@@ -116,6 +116,10 @@ export function SmartList({ project, s, ctx, paged, card }: { project: string; s
   // Filtered, the list is one walk; else each section is its own.
   const walk = (section: SmartEntry["section"]) => keysOf(ordered.filter((e) => s.filter !== "all" || e.section === section).map((e) => e.row));
   const countOf = (list: string) =>ordered.filter((e) => e.list === list && e.row).length;
+  const closedText = (list: string) => {
+    const of = (state: RequestRow["state"]) => ordered.filter((e) => e.list === list && e.row?.state === state).length;
+    return [of("done") && t.done(of("done")), of("cancelled") && t.dropped(of("cancelled"))].filter(Boolean).join(" · ");
+  };
   const titleOf = (e: SmartEntry) => (e.section === "finished" ? `${t.sections.finished} · ${dayName(e.list.slice("finished:".length), ctx.now)}` : t.sections[e.section]);
   const tell = ctx.tell;
   const toAccept = ordered.flatMap((e) => (e.section === "check" && e.row?.status === "review" && e.row.id !== null && !s.acting.includes(e.row.key) ? [e.row] : []));
@@ -148,7 +152,7 @@ export function SmartList({ project, s, ctx, paged, card }: { project: string; s
               i === foldAt && <li key="held" className="min-w-0">{heldHeading}</li>,
               starts && (
                 <li key={`heading:${e.list}#${nth}`} className="min-w-0">
-                  {e.section === "held" && foldable ? heldHeading : <SmartHeading title={titleOf(e)} count={countOf(e.list)} action={action(e.section)} />}
+                  {e.section === "held" && foldable ? heldHeading : <SmartHeading title={titleOf(e)} count={countOf(e.list)} counted={e.section === "finished" ? closedText(e.list) : undefined} action={action(e.section)} />}
                 </li>
               ),
               e.row && <Row key={e.row.key} row={e.row} keys={walk(e.section)} ctx={ctx} />,
@@ -157,7 +161,7 @@ export function SmartList({ project, s, ctx, paged, card }: { project: string; s
           })}
         </ul>
         {foldable && !s.heldOpen && foldAt < 0 && heldHeading}
-        {paged && <Pager {...pager} onPage={go} more={smartHasMore(s)} finished={unfolded.filter((e) => e.row && isClosed(e.row.state)).length} label={t.list} />}
+        {paged && <Pager {...pager} onPage={go} more={smartHasMore(s)} finished={unfolded.filter((e) => e.row?.state === "done").length} dropped={unfolded.filter((e) => e.row?.state === "cancelled").length} label={t.list} />}
       </div>
       {paged && s.busy && <p role="status" className="text-xs text-muted-foreground">{t.loading}</p>}
       {paged && s.moreFail && <p role="alert" className="text-xs text-tone-danger-fg">{t.failed}</p>}

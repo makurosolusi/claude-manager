@@ -132,6 +132,9 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
   const part = (key: SmartPick) => ({ key, label: t.pick[key], count: counts[key] });
   const listKey = `${project} ${s.filter}`;
   const inBar = (key: SmartPick, kind: keyof typeof SENTENCE) => ({ ...part(key), tone: SENTENCE[kind][0], Icon: SENTENCE[kind][1] });
+  const named = [inBar("needs", "waiting"), inBar("lying", "still"), inBar("running", "working"), inBar("check", "checking")];
+  // The full page has room to say where every request stands; the card keeps the rest under "More". The bar draws open ones only.
+  const overview = scroll ? named : [...named, inBar("next", "turn"), inBar("held", "later"), { ...inBar("done", "done"), noBar: true }, { ...inBar("cancelled", "cancelled"), noBar: true }];
   // An older host counts nothing: while it has older pages the number is not known.
   const found = !q ? null : s.matched ?? (s.next ? null : knownRows(s).length + s.days.reduce((n, d) => n + d.talks.length, 0));
   const none = s.loaded && found === 0;
@@ -152,10 +155,11 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
       {found !== null && found > 0 && <MatchLine q={q} n={found} />}
       {(filtered || counts.all + counts.done + counts.cancelled > 0) && (
         <SmartHead label={t.filterLabel} moreLabel={t.more} active={s.filter === "all" ? null : s.filter} onPick={(f) => chooseFilter(project, f ?? "all")}
-          shown={[inBar("needs", "waiting"), inBar("lying", "still"), inBar("running", "working"), inBar("check", "checking")]}
-          more={[part("next"), part("held"), part("done"), part("cancelled")]}
+          shown={overview}
+          more={scroll ? [part("next"), part("held"), part("done"), part("cancelled")] : []}
           choice={{ label: t.order, value: mode, options: [{ value: "smart", label: t.smart }, { value: "date", label: t.byDate }], onPick: setRequestsMode }} />
       )}
+      {!scroll && foot}
       <div className={cn("@container flex min-w-0 flex-col gap-2", ROWS_RULE)}>
         {!smart && !paged && earlier.length > 0 && (
           <div className="min-w-0 text-xs font-medium">
@@ -188,7 +192,7 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
             {s.moreFail && <span role="alert" className="text-xs text-tone-danger-fg"><Mark icon={TriangleAlert} />{t.failed}</span>}
           </div>
         )}
-        {foot}
+        {scroll && foot}
       </div>
     </div>
   );

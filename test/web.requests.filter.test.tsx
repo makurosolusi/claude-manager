@@ -9,7 +9,7 @@ import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx"
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { fateWord } from "../src/web/lib/message.fate.ts";
 import { chooseFilter, fillFilter, filterCounts, inFilter, matches, shownRows } from "../src/web/lib/requests.filter.ts";
-import { dayOf, requestsState, resetRequests, setRequestsMode, takePage } from "../src/web/lib/requests.store.ts";
+import { dayOf, patchRequests, requestsState, resetRequests, setRequestsMode, takePage } from "../src/web/lib/requests.store.ts";
 import { stateWord } from "../src/web/lib/requests.words.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
@@ -22,7 +22,7 @@ const row = (n: number, state: RequestState, daysAgo = 0, over: Partial<RequestR
   askedAt: NOW - daysAgo * DAY, updatedAt: NOW, closedAt: null, done: 0, total: 0, waiting: 0, unverified: false, checked: false, last: null, ...over,
 });
 const day = (daysAgo: number, rows: RequestRow[]) => ({ day: dayOf(NOW - daysAgo * DAY), rows, talks: [] });
-const view = () => renderToStaticMarkup(createElement(RequestsView, { project: "/p", hidePaths: true, readOnly: false, onAsk: () => {} }));
+const view = (scroll?: boolean) => renderToStaticMarkup(createElement(RequestsView, { project: "/p", hidePaths: true, readOnly: false, onAsk: () => {}, scroll }));
 const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 const settle = () => new Promise((r) => setTimeout(r, 20));
 /** Done rows numbered from `from`, all on one day. */
@@ -98,13 +98,30 @@ describe("counts and matching", () => {
 });
 
 describe("the filtered view", () => {
-  test("at most four names with counts above the list, none at zero, the rest under More", () => {
+  test("the full page shows every name with its count, none at zero; More holds only the order", () => {
     load();
     const out = view();
     expect(out).toContain('role="group" aria-label="Filter requests"');
-    expect(text(out)).toStartWith("Needs you 1 Working 1 Ready to check 1 More Up next 2 Put off 1 Done 40 Order Smart By date Smart By date 4 still open from earlier days");
+    expect(text(out)).toStartWith("Needs you 1 Working 1 Ready to check 1 Up next 2 Put off 1 Done 40 More Order Smart By date Smart By date 4 still open from earlier days");
     expect(text(out)).not.toContain("Left lying");
-    expect(out).toMatch(/<div aria-hidden="true" class="[^"]*h-1 /);
+    expect(out).toContain("@[40rem]:hidden");
+    // The bar draws open ones only: five segments, none for the 40 done.
+    const bar = out.match(/<div aria-hidden="true" class="[^"]*h-1 [^"]*">(.*?)<\/div>/)![1]!;
+    expect(bar.match(/flex-grow:\d+/g)).toEqual(["flex-grow:1", "flex-grow:1", "flex-grow:1", "flex-grow:2", "flex-grow:1"]);
+  });
+  test("the card keeps four names, the rest under More", () => {
+    load();
+    expect(text(view(true))).toStartWith("Needs you 1 Working 1 Ready to check 1 More Up next 2 Put off 1 Done 40 Order");
+  });
+  test("a chosen filter keeps its chip pressed, also at zero", () => {
+    load();
+    chooseFilter("/p", "cancelled");
+    patchRequests("/p", { closed: { done: 40, cancelled: 0 } });
+    expect(view()).toMatch(/aria-pressed="true"[^>]*>(?:<svg[^>]*>.*?<\/svg>)?Dropped <span class="tabular-nums">0</);
+  });
+  test("a closed day says done and dropped apart", () => {
+    expect(dayCounts([row(1, "done"), row(2, "done"), row(3, "cancelled")])).toEqual(["3 requests", "2 done", "1 dropped"]);
+    expect(dayCounts([row(3, "cancelled")])).toEqual(["1 request", "1 dropped"]);
   });
   test("matches stand under their own day, earlier ones too, with no fold or talks", () => {
     load();
