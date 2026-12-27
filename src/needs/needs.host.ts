@@ -1,6 +1,6 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { WorkView } from "../board/work.state.ts";
-import { readSessions } from "../browser/browser.registry.ts";
+import { readSessions, type StoredSession } from "../browser/browser.registry.ts";
 import { CliError } from "../cli.error.ts";
 import type { Approval } from "../host/approvals.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
@@ -10,7 +10,9 @@ import { BY_RE, type Finish, type FinishAsk } from "../tasks/tasks.finish.ts";
 import { newestPicks, openQuestions } from "../tasks/questions.store.ts";
 import { requestOf } from "../tasks/tasks.store.ts";
 import { isOpen, OPEN_STATUSES } from "../tasks/tasks.types.ts";
+import { liveDriverId } from "../web/lib/browser.card.ts";
 import { browserName, waitsFor } from "../web/lib/browser.view.ts";
+import { callNameOf } from "../web/lib/manager.callname.ts";
 import { storedAsks } from "./needs.ask.host.ts";
 import { buildNeeds, DISMISSED, PUT_OFF, type NeedsSources } from "./needs.build.ts";
 import { failedJobs, friendsAsking, toolsAsking } from "./needs.sources.ts";
@@ -38,7 +40,7 @@ const KIND_OF: Record<string, NeedKind> = {
 export interface NeedsDeps {
   /** tasks.db; null when it could not be opened: questions and finished requests are then missing, and the list says so. */
   db: Database | null;
-  managers: () => Pick<ManagerRecord, "id" | "sessionId" | "unattended" | "resumeAt">[];
+  managers: () => (Pick<ManagerRecord, "id" | "sessionId" | "unattended" | "resumeAt"> & Partial<Pick<ManagerRecord, "callName" | "agent">>)[];
   /** Pending approvals of every chat. */
   approvals: () => Approval[];
   /** The state of a chat (`startBoard`); undefined when a fact could not be read. */
@@ -103,7 +105,13 @@ export function startNeeds(d: NeedsDeps): Needs {
   }
 
   /** The Claude session that opened a browser, as the id of its chat. */
-  const chatOf = (session: string | null): string | null => d.managers().find((m) => session !== null && (m.id === session || m.sessionId === session))?.id ?? null;
+  const managerOf = (session: string | null) => d.managers().find((m) => session !== null && (m.id === session || m.sessionId === session));
+  const chatOf = (session: string | null): string | null => managerOf(session)?.id ?? null;
+  /** The name the Browser page gives the driver (web/lib/browser.who.ts); undefined when no listed chat drives it. */
+  const callOf = (s: StoredSession): string | undefined => {
+    const m = managerOf(liveDriverId(s));
+    return m && callNameOf({ ...m, agent: m.agent ?? "" });
+  };
 
   const readSlow = (): Promise<void> => (reading ??= (async () => {
     const partial = new Set<NeedKind>();
@@ -113,8 +121,9 @@ export function startNeeds(d: NeedsDeps): Needs {
         const wait = waitsFor(s);
         if (!wait) return [];
         const held = wait.kind === "gate" ? s.gate! : null;
+        const call = callOf(s);
         return [{
-          id: s.id, managerId: chatOf(s.attached?.callerId ?? s.owner.callerId), name: browserName(s), agent: s.startedBy === "owner" ? null : s.owner.agent,
+          id: s.id, managerId: chatOf(s.attached?.callerId ?? s.owner.callerId), name: browserName(s, call), agent: s.startedBy === "owner" ? null : (call ?? s.owner.agent),
           why: wait.kind === "ask" ? (s.attention ?? wait.text) : wait.text, at: held?.at ?? s.needsYouAt ?? s.createdAt,
           ...(held ? { click: held.name } : {}), ...(wait.kind === "ask" ? { asked: s.ask! } : {}),
         }];

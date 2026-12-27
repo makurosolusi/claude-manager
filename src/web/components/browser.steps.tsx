@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { StepRow } from "../../server/browser.steps.ts";
 import { BrowserLightbox } from "@/components/browser.lightbox.tsx";
 import { clock, Thumb, thumbUrl } from "@/components/browser.history.timeline.tsx";
-import { placeLabel, stepLabel } from "@/lib/browser.labels.ts";
+import { isAnswer, placeLabel, stepLabel } from "@/lib/browser.labels.ts";
 import { cn } from "@/lib/cn.ts";
 import { stillsOf } from "@/lib/use.browser.steps.ts";
 import { words } from "../../lang/lang.ts";
@@ -26,12 +26,23 @@ const STRIP_MAX = 8;
 /** A run of equal steps (same verb, page and result) as one entry with a count. */
 export interface StepGroup { row: StepRow; count: number }
 
+/** The rows as he reads them: an answer is calm, and after his No the refused retry, which says the same, is left out. */
+function asRead(rows: readonly StepRow[]): StepRow[] {
+  let saidNo = false;
+  return rows.flatMap((row) => {
+    if (row.verb === "gate") saidNo = row.result === "denied";
+    else if (row.reason === "held") saidNo = false;
+    else if (saidNo && row.reason === "owner-no") return [];
+    return [isAnswer(row.verb) ? { ...row, result: "ok" as const } : row];
+  });
+}
+
 /** Folds consecutive repeats (a retried click, a polled snapshot) into one entry; the entry keeps the newest row. */
 export function collapseRows(rows: readonly StepRow[]): StepGroup[] {
   const out: StepGroup[] = [];
-  for (const row of rows) {
+  for (const row of asRead(rows)) {
     const last = out[out.length - 1];
-    if (last && last.row.verb === row.verb && last.row.target === row.target && last.row.result === row.result && !row.thumb && !last.row.thumb) out[out.length - 1] = { row, count: last.count + 1 };
+    if (last && last.row.verb === row.verb && last.row.target === row.target && last.row.result === row.result && last.row.reason === row.reason && !row.thumb && !last.row.thumb) out[out.length - 1] = { row, count: last.count + 1 };
     else out.push({ row, count: 1 });
   }
   return out;

@@ -7,7 +7,7 @@ import { HistorySteps } from "@/components/browser.history.steps.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { useApi } from "@/lib/api.client.ts";
-import { failureText, placeLabel, stepLabel } from "@/lib/browser.labels.ts";
+import { failureText, isFailure, placeLabel, stepLabel } from "@/lib/browser.labels.ts";
 import { driverOf } from "@/lib/browser.who.ts";
 import { cn } from "@/lib/cn.ts";
 import { trapTab } from "@/lib/dialog.focus.ts";
@@ -32,7 +32,7 @@ type FailedStep = Pick<StepRow, "verb" | "result" | "reason" | "arg" | "target" 
 
 /** The step a failed session ended on: the saved row once the steps are loaded (it knows a refusal from an error), else the summary's copy. */
 export function failedStep(failure: HistoryFailure, rows: readonly StepRow[] | undefined): FailedStep {
-  const row = rows?.findLast((r) => r.verb !== "close" && r.result !== "ok");
+  const row = rows?.findLast((r) => r.verb !== "close" && isFailure(r));
   return row ?? { ...failure, result: "error" };
 }
 

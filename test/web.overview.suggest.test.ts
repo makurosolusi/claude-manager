@@ -84,6 +84,9 @@ describe("approvals", () => {
 describe("the other kinds", () => {
   test("browser, job, friend, budget and connection lead to their page", () => {
     expect(needRow(item("browser", ["browser:b1:99"]), x()).link).toEqual({ label: "Take over", href: "#/browser?session=b1" });
+    for (const [code, label] of [["browser-click", "Answer"], ["browser-ask", "Answer"], ["browser", "Take over"]] as const) {
+      expect(needRow(item("browser", ["browser:b1:99"], { say: { code } as never }), x()).link).toEqual({ label, href: "#/browser?session=b1" });
+    }
     expect(needRow(item("job", ["job:j1:r9"]), x())).toMatchObject({ buttons: [{ label: "Run again", act: { kind: "run", job: "j1" } }], link: { href: "#/jobs/j1" } });
     expect(needRow(item("friend", ["friend:d1/5"]), x())).toMatchObject({ buttons: [], link: { label: "Open", href: "#/inbox?show=needs" } });
     expect(needRow(item("budget", ["budget:m1:5"], { title: "Paused by budget" }), x()).link!.href).toBe("#/settings/budget");

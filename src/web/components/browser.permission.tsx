@@ -51,10 +51,11 @@ const answerPath = (id: string) => `/api/browser/sessions/${enc(id)}/permission`
 const sitesPath = (profile: string) => `/api/browser/profiles/${enc(profile)}/permissions`;
 
 /** "meet.example.com wants to use the camera", whose camera it is, and the three answers. */
-export function PermissionPromptView({ ask, busy, error, onAnswer }: { ask: BrowserAsk; busy: boolean; error: string | null; onAnswer: (a: PermissionAnswer) => void }) {
+export function PermissionPromptView({ asker, ask, busy, error, onAnswer }: { asker?: string; ask: BrowserAsk; busy: boolean; error: string | null; onAnswer: (a: PermissionAnswer) => void }) {
   const t = SAY();
   return (
     <div role="alertdialog" aria-label={askSay(ask.origin, ask.wants)} className="absolute inset-x-0 top-2 z-20 mx-auto flex w-fit max-w-[min(28rem,94%)] flex-col gap-2 rounded-md border bg-background p-3 text-sm text-foreground shadow-lg">
+      {asker && <p className="truncate text-xs text-muted-foreground">{asker}</p>}
       <p className="font-medium break-words">{askSay(ask.origin, ask.wants)}</p>
       <p className="text-xs text-muted-foreground">{whoseSay(ask.wants, ask.computer)}</p>
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
@@ -68,7 +69,7 @@ export function PermissionPromptView({ ask, busy, error, onAnswer }: { ask: Brow
 }
 
 /** The question of this session's page, if any; the answer goes to the owner-only route and the next push closes it. */
-export function PermissionPrompt({ session }: { session: Pick<BrowserSession, "id" | "ask"> }) {
+export function PermissionPrompt({ session, asker }: { session: Pick<BrowserSession, "id" | "ask">; asker?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ask = session.ask;
@@ -79,7 +80,7 @@ export function PermissionPrompt({ session }: { session: Pick<BrowserSession, "i
     setError(null);
     call("POST", answerPath(session.id), { ask: ask.id, answer: a }).catch((e: unknown) => setError(refusalSay(e))).finally(() => setBusy(false));
   };
-  return <PermissionPromptView ask={ask} busy={busy} error={error} onAnswer={answer} />;
+  return <PermissionPromptView asker={asker} ask={ask} busy={busy} error={error} onAnswer={answer} />;
 }
 
 /** Why an allowed site still has no camera, microphone or location. */

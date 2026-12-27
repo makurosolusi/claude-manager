@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { loadConfigSync } from "../config/config.store.ts";
+import { isAnswer, isFailure } from "../web/lib/browser.labels.ts";
 import { MANAGERS_DEFAULTS, managersSettings } from "../config/config.managers.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
 import type { HistoryOutcome } from "./browser.history.types.ts";
@@ -104,9 +105,9 @@ export function summarize(id: string, rows: readonly LedgerRow[], live = false):
   const last = byTime.at(-1)!;
   const firstTs = byTime[0]!.ts;
   // Closing the session is the last row of every ended one and always ok: the outcome is how the last real action went.
-  const lastWork = newest.find((r) => r.verb !== "close");
+  const lastWork = newest.find((r) => r.verb !== "close" && !isAnswer(r.verb));
   const close = newest.find((r) => r.verb === "close");
-  const failed = lastWork !== undefined && lastWork.result !== "ok";
+  const failed = lastWork !== undefined && isFailure(lastWork);
   const outcome: HistoryOutcome = live ? "open" : failed ? "failed" : close && !close.reason ? "done" : "stopped";
   const by = newest.find((r) => r.by)?.by;
   return {

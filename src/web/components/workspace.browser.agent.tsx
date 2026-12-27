@@ -17,6 +17,8 @@ import { inputRefused } from "@/components/browser.stage.tsx";
 import { writeClip } from "@/lib/browser.clip.ts";
 import type { NavShortcut } from "@/lib/browser.keys.ts";
 import { statusOf, waitsFor } from "@/lib/browser.view.ts";
+import { liveCallName } from "@/lib/browser.who.ts";
+import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { useBrowserSteps } from "@/lib/use.browser.steps.ts";
 import type { WorkspaceBrowser } from "@/lib/use.workspace.browser.ts";
 import { PANEL_FPS, popOutHash } from "@/lib/workspace.browser.ts";
@@ -123,7 +125,10 @@ export function WorkspaceBrowserAgent({ wb, chatId, visible, max, onMax, canMax,
     feed.subscribe(id, "stage", PANEL_FPS);
     return () => feed.unsubscribe(id);
   }, [feed, id, visible]);
-  const hands = useHands(id ?? "", viewed?.gate?.at ?? null, viewed?.attached?.agent ?? viewed?.owner.agent ?? "");
+  const managers = useManagerRows();
+  const call = managers && viewed ? liveCallName(viewed, managers) : undefined;
+  const asker = viewed?.startedBy === "owner" ? undefined : call;
+  const hands = useHands(id ?? "", viewed?.gate?.at ?? null, call ?? viewed?.attached?.agent ?? viewed?.owner.agent ?? "");
   const t = SAY();
   if (!wb.ready) return wb.failed
     ? <div role="alert" className="m-auto flex flex-col items-center gap-2 p-4 text-center text-sm text-tone-danger-fg">{wb.failed}<Button size="sm" variant="outline" className="max-sm:h-11" onClick={wb.retry}>{t.retry}</Button></div>
@@ -156,8 +161,8 @@ export function WorkspaceBrowserAgent({ wb, chatId, visible, max, onMax, canMax,
         : <WatchUrl url={viewed.url} />}
       <div ref={stage} className="relative min-h-0 flex-1 bg-background">
         <BrowserCanvas feed={feed} id={id} connected={connected} input={driving && !pin} variant="stage" resize={fit} fullscreenRef={stage} className="bg-muted" label={t.live(viewed.url)} placeholder={t.waiting} onShortcut={onShortcut} onBlank={setBlank} />
-        <PermissionPrompt session={viewed} />
-        {gate && <GatePromptView name={gate.name} at={gate.at} busy={hands.busy} note={hands.gateNote} onAnswer={hands.answer} />}
+        <PermissionPrompt session={viewed} asker={asker} />
+        {gate && <GatePromptView asker={asker} name={gate.name} at={gate.at} busy={hands.busy} note={hands.gateNote} onAnswer={hands.answer} />}
         {pin && <PinnedStep row={pin} onLive={() => setPin(null)} />}
       </div>
       <div className="flex h-2/5 min-h-24 flex-none flex-col border-t"><BrowserSteps rows={steps.rows} loading={steps.loading} error={steps.error} onPin={setPin} pinned={pin?.n ?? null} /></div>

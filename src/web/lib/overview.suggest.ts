@@ -26,7 +26,7 @@ export const PLAN_SAY = words({ approve: "Approve plan", keep: "Keep planning" }
 /** The English `yes` and `no` are also what is sent as the answer. */
 const SAY = words(
   {
-    yes: "Yes", no: "No", approve: "Approve", deny: "Deny", open: "Open", terminal: "Open terminal", takeOver: "Take over", resume: "Resume",
+    yes: "Yes", no: "No", approve: "Approve", deny: "Deny", open: "Open", terminal: "Open terminal", takeOver: "Take over", answer: "Answer", resume: "Resume",
     connections: "Open Connections", budget: "Open budget", again: "Run again", close: (n: number) => (n > 1 ? `Close ${n}` : "Close"),
     unknown: "unknown", risk: (risk: string) => `${risk} risk`,
     source: { approval: "approvals", question: "questions", browser: "browsers", crash: "stopped chats", budget: "paused chats", friend: "friends' requests", tool: "new tools", job: "jobs", finished: "finished requests" },
@@ -35,7 +35,7 @@ const SAY = words(
     old: (count: number, at: string) => `${count ? "This list is" : "Nothing waited on you"} as of ${at}.`, missing: (names: string) => `Couldn't check ${names}.`,
   },
   {
-    yes: "Ya", no: "Tidak", approve: "Setujui", deny: "Tolak", open: "Buka", terminal: "Buka terminal", takeOver: "Ambil alih", resume: "Lanjutkan",
+    yes: "Ya", no: "Tidak", approve: "Setujui", deny: "Tolak", open: "Buka", terminal: "Buka terminal", takeOver: "Ambil alih", answer: "Jawab", resume: "Lanjutkan",
     connections: "Buka Connections", budget: "Buka Budget", again: "Jalankan lagi", close: (n) => (n > 1 ? `Tutup ${fmtInt(n)}` : "Tutup"),
     unknown: "tidak diketahui", risk: (risk) => `risiko ${({ low: "rendah", medium: "sedang", high: "tinggi" } as Record<string, string>)[risk] ?? risk}`,
     source: { approval: "persetujuan", question: "pertanyaan", browser: "browser", crash: "chat yang terhenti", budget: "chat yang dijeda", friend: "permintaan teman", tool: "tool baru", job: "pekerjaan terjadwal", finished: "permintaan yang selesai" },
@@ -177,7 +177,7 @@ export function needRow(item: NeedItem, x: RowInputs): NeedRow {
       const pick = item.pictures && item.pictures.length === item.options?.length ? item.options.map((label, n) => ({ label, file: item.pictures![n]! })) : undefined;
       return { item, ...(pick ? { pick } : {}), buttons: answers.map((a) => ({ label: a.label, best: a.best, act: { kind: "answer", id, answer: a.answer } })), field: { id, open: answers.length < 2 }, link: inChat };
     }
-    case "browser": return { item, buttons: [], link: { label: t.takeOver,href: hashHref("/browser", { session: stem(idsOf(item, "browser")[0] ?? "") }) } };
+    case "browser": return { item, buttons: [], link: { label: item.say?.code === "browser-click" || item.say?.code === "browser-ask" ? t.answer : t.takeOver,href: hashHref("/browser", { session: stem(idsOf(item, "browser")[0] ?? "") }) } };
     case "crash": {
       const down = chat?.status === "suspended" || chat?.status === "exited";
       return { item, buttons: down ? [{ label: t.resume,act: { kind: "resume", chat: chat.id } }] : [], link: inChat && { ...inChat, jump: false } };

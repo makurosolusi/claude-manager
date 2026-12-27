@@ -33,7 +33,7 @@ beforeEach(() => {
 function rig(o: { db?: Database | null } = {}) {
   const r = {
     events: [] as HostEvent[], logs: [] as string[], timers: [] as { fn: () => void; ms: number }[], asks: [] as FinishAsk[], complete: true, asksRead: 0,
-    managers: [{ id: "m1", sessionId: "s1" }, { id: "m2" }] as { id: string; sessionId?: string; unattended?: boolean; resumeAt?: string }[], states: {} as Record<string, WorkView | undefined>,
+    managers: [{ id: "m1", sessionId: "s1", callName: "Felix", agent: "manager" }, { id: "m2", agent: "manager" }] as { id: string; sessionId?: string; unattended?: boolean; resumeAt?: string; callName?: string; agent: string }[], states: {} as Record<string, WorkView | undefined>,
   };
   const needs = startNeeds({
     db: o.db === undefined ? db : o.db, managers: () => r.managers, approvals: () => [], state: (id) => (id in r.states ? r.states[id] : idle),
@@ -55,7 +55,7 @@ describe("sources", () => {
     ask("gone");
     const t = task("Send me the logo");
     updateFields(db, t.id, { assigneeName: "owner" }, "manager:m1", clock);
-    r.managers.push({ id: "job", unattended: true });
+    r.managers.push({ id: "job", agent: "manager", unattended: true });
     r.states = { m1: { ...idle, state: "failed", reason: "crash", since: 7, detail: "crash: boom" }, job: { ...idle, state: "failed", reason: "crash", since: 8 } };
     const v = await r.list();
     expect(v.items.map((i) => i.key).sort()).toEqual([`question:${q.id}`, `task:${t.id}`, "crash:m1:7"].sort());
@@ -98,7 +98,13 @@ describe("sources", () => {
     const s = make("s1", {});
     make("s2", { control: "owner" });
     const r = rig();
-    expect((await r.list()).items).toEqual([expect.objectContaining({ key: `browser:${s.id}:44`, kind: "browser", managerId: "m1", title: "coder's browser needs you", detail: "a login page" })]);
+    expect((await r.list()).items).toEqual([expect.objectContaining({ key: `browser:${s.id}:44`, kind: "browser", managerId: "m1", title: "Felix's browser needs you", detail: "a login page" })]);
+    r.managers[0]!.callName = "Rima";
+    await r.needs.tick();
+    expect((await r.list()).items[0]!.title).toBe("Rima's browser needs you");
+    r.managers.splice(0, 1);
+    await r.needs.tick();
+    expect((await r.list()).items[0]!.title).toBe("coder's browser needs you");
     updateSession(s.id, (x) => { x.attention = null; });
     await r.needs.tick();
     expect((await r.list()).items).toEqual([]);

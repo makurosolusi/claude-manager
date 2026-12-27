@@ -136,11 +136,12 @@ export function useHands(id: string, gateAt: number | null, agent: string) {
   return { note, point, busy: sent !== null, accepted: !!current?.accepted, gateNote, answer };
 }
 
-/** "May I click <name>?" with Yes and No, over the live view. */
-export function GatePromptView({ name, at, busy, note, onAnswer }: { name: string; at: number; busy: boolean; note: AnswerNote | null; onAnswer: (allow: boolean, at: number) => void }) {
+/** "May I click <name>?" with Yes and No, over the live view. `asker`: whose browser asks, by call name. */
+export function GatePromptView({ asker, name, at, busy, note, onAnswer }: { asker?: string; name: string; at: number; busy: boolean; note: AnswerNote | null; onAnswer: (allow: boolean, at: number) => void }) {
   const t = SAY();
   return (
     <div role="alertdialog" aria-label={t.asks} className="absolute inset-x-0 top-2 z-10 mx-auto flex w-[min(22rem,90%)] flex-col gap-2 rounded-md border bg-background p-3 text-sm shadow-lg">
+      {asker && <p className="truncate text-xs text-muted-foreground">{asker}</p>}
       <p className="font-medium break-words">{gateQuestion(name)}</p>
       <div className="flex gap-2">
         <Button size="sm" variant={deletes(name) ? "destructive" : "default"} disabled={busy} onClick={() => onAnswer(true, at)}>{deletes(name) ? t.yesDelete : t.yes}</Button>

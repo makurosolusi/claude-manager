@@ -1,5 +1,6 @@
 import type { HistoryOutcome } from "../../browser/browser.history.ts";
 import type { LedgerResult, LedgerRow } from "../../browser/browser.ledger.ts";
+import { isPermissionName, type PermissionName } from "../../browser/browser.permissions.text.ts";
 import { words } from "../../lang/lang.ts";
 import type { AuditRow } from "../../server/policy.types.ts";
 
@@ -20,6 +21,14 @@ const SAY = words(
     thisComputer: "This computer", on: (place: string) => ` on ${place}`,
     held: "Held: you had control", looped: "Stopped: the same step repeated", refused: (why: string) => (why ? `Refused (${why})` : "Refused"),
     askedFirst: "Asked you first", saidNo: "You said No",
+    answeredYes: "You answered Yes", answeredNo: "You answered No",
+    noun: { camera: "camera", microphone: "microphone", geolocation: "location", notifications: "notifications", "clipboard-read": "clipboard" },
+    and: " and ", siteChanged: "Site permission changed",
+    appBlocked: (what: string, site: string) => `Blocked ${what || "a request"}${site ? ` from ${site}` : ""}`,
+    youBlocked: (what: string, site: string) => `You blocked ${what || "a request"}${site ? ` from ${site}` : ""}`,
+    youAllowed: (what: string, site: string) => `You allowed ${what || "a request"}${site ? ` for ${site}` : ""}`,
+    youAllowedOnce: (what: string, site: string) => `You allowed ${what || "a request"} once${site ? ` for ${site}` : ""}`,
+    youForgot: (what: string, site: string) => `You cleared the saved answer${what ? ` about ${what}` : ""}${site ? ` for ${site}` : ""}`,
     timedOut: (secs: number) => (secs ? `Timed out after ${secs} s` : "Timed out"), pageClosed: "Page closed", notFound: "Not found",
     failed: (exit: string) => (exit ? `Failed (exit ${exit})` : "Failed"),
     opened: (place: string) => (place ? `Opened ${place}` : "Opened a page"),
@@ -42,6 +51,14 @@ const SAY = words(
     thisComputer: "Komputer ini", on: (place) => ` di ${place}`,
     held: "Ditahan: Anda sedang memegang kendali", looped: "Dihentikan: langkah yang sama terus berulang", refused: (why) => (why ? `Ditolak (${why})` : "Ditolak"),
     askedFirst: "Ditanyakan dulu ke Anda", saidNo: "Dijawab Tidak oleh Anda",
+    answeredYes: "Anda menjawab Ya", answeredNo: "Anda menjawab Tidak",
+    noun: { camera: "kamera", microphone: "mikrofon", geolocation: "lokasi", notifications: "notifikasi", "clipboard-read": "clipboard" },
+    and: " dan ", siteChanged: "Izin situs diubah",
+    appBlocked: (what, site) => `Memblokir ${what || "permintaan"}${site ? ` dari ${site}` : ""}`,
+    youBlocked: (what, site) => `Anda memblokir ${what || "permintaan"}${site ? ` dari ${site}` : ""}`,
+    youAllowed: (what, site) => `Anda mengizinkan ${what || "permintaan"}${site ? ` untuk ${site}` : ""}`,
+    youAllowedOnce: (what, site) => `Anda mengizinkan ${what || "permintaan"} sekali${site ? ` untuk ${site}` : ""}`,
+    youForgot: (what, site) => `Anda menghapus jawaban tersimpan${what ? ` soal ${what}` : ""}${site ? ` untuk ${site}` : ""}`,
     timedOut: (secs) => (secs ? `Waktu habis setelah ${secs} dtk` : "Waktu habis"), pageClosed: "Halaman sudah tertutup", notFound: "Tidak ditemukan",
     failed: (exit) => (exit ? `Gagal (exit ${exit})` : "Gagal"),
     opened: (place) => (place ? `Membuka ${place}` : "Membuka halaman"),
@@ -111,6 +128,23 @@ export function failureText(r: Pick<LedgerRow, "result" | "reason" | "timeoutMs"
 }
 
 const NAV_VERBS = new Set(["open", "goto", "navigate"]);
+/** Rows that record an answer about the agent's browser, his or the app's, not a step the agent took. */
+const ANSWER_VERBS = new Set(["gate", "permission"]);
+export const isAnswer = (verb: string): boolean => ANSWER_VERBS.has(verb);
+
+/** True when a step went wrong: an answer to a question, his No included, is not a failure. */
+export const isFailure = (r: Pick<LedgerRow, "verb" | "result" | "reason">): boolean => r.result !== "ok" && !isAnswer(r.verb) && r.reason !== "owner-no";
+
+/** A "permission" note is "<answer>:<name>.<name>", or "block:by-app:<names>" when the app refused by itself. */
+function permissionText(note: string, denied: boolean, site: string): string {
+  const t = SAY();
+  const parts = note.split(":");
+  const asked = parts.length > 1 ? parts.at(-1)!.split(".") : [];
+  const what = asked.length && asked.every(isPermissionName) ? asked.map((n: PermissionName) => t.noun[n]).join(t.and) : "";
+  if (parts[1] === "by-app" || (!note && denied)) return t.appBlocked(what, site);
+  const answers: Record<string, (what: string, site: string) => string> = { block: t.youBlocked, allow: t.youAllowed, once: t.youAllowedOnce, forget: t.youForgot };
+  return Object.hasOwn(answers, parts[0]!) ? answers[parts[0]!]!(what, site) : t.siteChanged;
+}
 
 /** What the kept argument of a wait was for: text, an address, or an element. */
 function waitedFor(arg: string): string {
@@ -126,9 +160,12 @@ function waitedFor(arg: string): string {
 }
 
 /** What the step did, in a sentence ("Opened example.com", "Clicked 'Sign in'"), without how it ended. */
-function actionText(r: Pick<LedgerRow, "verb" | "arg" | "target" | "to" | "reason">): string {
+function actionText(r: Pick<LedgerRow, "verb" | "arg" | "target" | "to" | "reason" | "result">): string {
   const t = SAY();
   const arg = withoutSignIn(r.arg?.trim() ?? "");
+  const note = r.reason ?? "";
+  if (r.verb === "gate") return note.startsWith("no:") || (!note.startsWith("yes:") && r.result === "denied") ? t.answeredNo : t.answeredYes;
+  if (r.verb === "permission") return permissionText(note, r.result === "denied", placeLabel(r.to || r.target));
   if (NAV_VERBS.has(r.verb)) return t.opened(placeLabel(r.to || r.target));
   if (r.verb === "close") return (t.close as Record<string, string>)[r.reason ?? ""] ?? t.closed;
   if (r.verb === "wait") return `${t.waited}${arg ? waitedFor(arg) : ""}`;
@@ -138,7 +175,7 @@ function actionText(r: Pick<LedgerRow, "verb" | "arg" | "target" | "to" | "reaso
   return (t.plain as Record<string, string>)[r.verb] ?? t.other(r.verb);
 }
 
-const ending = (r: Pick<LedgerRow, "result" | "reason" | "timeoutMs">): string => (r.result === "ok" ? "" : `${DASH}${lowerFirst(failureText(r))}`);
+const ending = (r: Pick<LedgerRow, "verb" | "result" | "reason" | "timeoutMs">): string => (r.result === "ok" || isAnswer(r.verb) ? "" : `${DASH}${lowerFirst(failureText(r))}`);
 
 /** One history step in plain words; a failed or refused one ends with why ("— timed out after 25 s"). */
 export function stepLabel(r: Pick<LedgerRow, "verb" | "result" | "reason" | "arg" | "target" | "to" | "timeoutMs">): string {
@@ -166,7 +203,7 @@ export function browserStepSentence(row: Pick<AuditRow, "rule" | "decision"> & {
   const result = (ended ?? (row.decision === "deny" ? "denied" : "ok")) as LedgerResult;
   const step = { verb: row.rule.slice(RULE_PREFIX.length), target: row.detail?.target ?? "", reason, result };
   const place = placeLabel(step.target);
-  const where = place && !NAV_VERBS.has(step.verb) ? SAY().on(place) : "";
+  const where = place && !NAV_VERBS.has(step.verb) && step.verb !== "permission" ? SAY().on(place) : "";
   return `${actionText(step)}${where}${ending(step)}`;
 }
 

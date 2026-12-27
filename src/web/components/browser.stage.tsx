@@ -106,6 +106,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
   const [pointing, setPointing] = useState(false);
   const t = SAY();
   const by = call ?? t.manager;
+  const asker = s.startedBy === "owner" ? undefined : call;
   const gate = s.ask ? null : (s.gate ?? null);
   const hands = useHands(s.id, s.gate?.at ?? null, by);
   // An accepted answer no longer waits for the owner, though its question may still be on screen.
@@ -141,8 +142,8 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error.error}</p>}
       {hands.note && <p role="status" className="text-xs text-muted-foreground">{hands.note}</p>}
       <div ref={area} className="relative flex min-h-0 flex-1 items-center justify-center">
-        <PermissionPrompt session={s} />
-        {gate && <GatePromptView name={gate.name} at={gate.at}busy={hands.busy} note={hands.gateNote} onAnswer={hands.answer} />}
+        <PermissionPrompt session={s} asker={asker} />
+        {gate && <GatePromptView asker={asker} name={gate.name} at={gate.at}busy={hands.busy} note={hands.gateNote} onAnswer={hands.answer} />}
         <DialogPrompt feed={feed} id={s.id} enabled={driving} onClosed={() => area.current?.querySelector("textarea")?.focus({ preventScroll: true })} />
         <FileChooser feed={feed} id={s.id} enabled={driving} />
         <BrowserCanvas
