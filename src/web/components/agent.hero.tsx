@@ -10,7 +10,8 @@ import { divisionIdsOf } from "@/lib/agents.facets.ts";
 import { liveLine, useLiveBots } from "@/lib/agents.live.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { personaFor } from "@/lib/bot.persona.ts";
-import { accentDot } from "@/lib/division.accent.ts";
+import { accentText } from "@/lib/division.accent.ts";
+import { iconOf } from "@/lib/divisions.view.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { sourceBadge, sourceKey } from "@/lib/agents.facets.ts";
 import { hiredDetail, purposeText } from "@/lib/agents.owner.ts";
@@ -68,7 +69,7 @@ export function AgentHero({ agent, roles, actions }: { agent: AgentDetail; roles
           {on.length > 0 && (
             <ul aria-label={t.onTeams} className="flex flex-wrap items-center gap-1.5">
               <li className="text-xs text-muted-foreground">{t.onTeams}</li>
-              {on.map((d) => <li key={d.id}><a href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)} className={CHIP}><span aria-hidden className={cn("size-2 shrink-0 rounded-full", accentDot(d))} />{d.name}</a></li>)}
+              {on.map((d) => { const Icon = iconOf(d); return <li key={d.id}><a href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)} className={CHIP}><Icon aria-hidden className={cn("size-3 shrink-0", accentText(d))} />{d.name}</a></li>; })}
             </ul>
           )}
           {hired && <p className="text-xs break-words text-muted-foreground">{hired}</p>}

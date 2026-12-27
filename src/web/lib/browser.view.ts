@@ -1,3 +1,4 @@
+import { LogIn, UserRound } from "lucide-react";
 import type { SessionRec } from "../../browser/browser.types.ts";
 import type { Anomaly, SessionSignals } from "../../browser/browser.signals.ts";
 import type { ProfileInfo } from "../../browser/browser.profiles.ts";
@@ -121,9 +122,9 @@ export const sessionsOf = (body: unknown): BrowserSession[] => withoutVideo(list
 /** The pill of a tile: a login window beats everything, then the owner's own browser, then the agent asking for the owner, then the owner holding it. */
 export function statusOf(s: Pick<BrowserSession, "headed" | "control" | "attention" | "startedBy" | "attached" | "login"> & Partial<Pick<BrowserSession, "createdAt" | "signals">>, now?: number): RowStatus {
   const t = SAY();
-  if (s.headed) return { key: "working", label: t.loginWindow, tone: "info", act: null };
-  if (s.login) return { key: "working", label: t.loggingIn, tone: "info", act: null };
-  if (stageMode(s) === "own") return { key: "working", label: t.yours, tone: "info", act: null };
+  if (s.headed) return { key: "working", label: t.loginWindow, tone: "info", icon: LogIn };
+  if (s.login) return { key: "working", label: t.loggingIn, tone: "info", icon: LogIn };
+  if (stageMode(s) === "own") return { key: "working", label: t.yours, tone: "info", icon: UserRound };
   const needs = needsYouReason(s);
   if (needs) return { key: "needs_you", label: t.needsYou, tone: "warning", reason: needs };
   if (s.control === "owner") return { key: "paused", label: t.paused, tone: "neutral" };

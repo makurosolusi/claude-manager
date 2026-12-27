@@ -53,13 +53,13 @@ describe("list rows", () => {
     expect(html).toContain('data-outcome="done"');
     expect(html).toContain("Completed");
     expect(html).toContain('data-animal="parrot"');
-    expect(html).toContain("parrot");
+    expect(html).toContain("Parrot");
     expect(html).toContain("· shop");
     expect(html).toContain("This computer (port 5895)/login");
     expect(html).not.toContain("127.0.0.1");
     expect(html).toContain("12 steps · 3m");
     expect(html).toContain('aria-pressed="true"');
-    expect(html).toContain('aria-label="parrot, Completed, This computer (port 5895)/login, 12 steps, 3m"');
+    expect(html).toContain('aria-label="Parrot, Completed, This computer (port 5895)/login, 12 steps, 3m"');
     expect(html).not.toMatch(/>ok</);
     expect(html).toContain("min-h-11");
   });
@@ -186,7 +186,7 @@ describe("filters", () => {
   test("the bar offers the managers by call name and project, the projects, every outcome, and a phone Filters (n) button", () => {
     const html = renderToStaticMarkup(<HistoryFiltersBar value={{ ...NO_FILTERS, outcome: "failed" }} onChange={() => {}} managers={managers} />);
     expect(html).toContain('aria-label="Manager"');
-    expect(html).toContain(">parrot · shop</option>");
+    expect(html).toContain(">Parrot · shop</option>");
     expect(html).toContain('aria-label="Project"');
     expect(html).toContain(">cm</option>");
     for (const word of ["All", "Completed", "Failed", "Stopped", "Open now"]) expect(html).toContain(`>${word}</button>`);
@@ -197,8 +197,8 @@ describe("filters", () => {
 
   test("picking a project narrows the manager list to it", () => {
     const html = renderToStaticMarkup(<HistoryFiltersBar value={{ ...NO_FILTERS, project: "cm" }} onChange={() => {}} managers={managers} />);
-    expect(html).toContain("octopus · cm");
-    expect(html).not.toContain("parrot · shop</option>");
+    expect(html).toContain("Octopus · cm");
+    expect(html).not.toContain("Parrot · shop</option>");
   });
 });
 

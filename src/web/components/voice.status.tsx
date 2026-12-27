@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CircleCheck, CircleX, Info, ListChecks, Mic, Play, type LucideIcon } from "lucide-react";
+import { CircleCheck, CircleX, Info, ListChecks, Mic, OctagonX, Play, TriangleAlert, type LucideIcon } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { readOnlyNote, SettingGroup } from "@/components/settings.generic.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -22,6 +22,9 @@ export const TRY_MIC_MS = 3000;
 const ACTION = "max-sm:min-h-11 max-sm:w-full";
 const LINE_ICON: Readonly<Record<CheckLine["tone"], LucideIcon>> = { ok: CircleCheck, bad: CircleX, info: Info };
 const LINE_TONE: Readonly<Record<CheckLine["tone"], string>> = { ok: TONE_CLASSES.success.text, bad: TONE_CLASSES.danger.text, info: "text-muted-foreground" };
+
+/** The status line's picture by tone. */
+const HERO_ICON: Partial<Record<keyof typeof TONE_CLASSES, LucideIcon>> = { success: CircleCheck, warning: TriangleAlert, danger: OctagonX };
 
 /** The results of Test everything and Try the mic, one line each with an icon (colour is never the only cue). */
 export function CheckList({ lines }: { lines: readonly CheckLine[] }) {
@@ -59,6 +62,8 @@ export function StatusLine({ view, error, disabled, onRetry }: { view: SpeechVie
   const failed = !view && error;
   const hero = heroLine(view);
   const fix = view && heroFix(view);
+  const tone = failed ? "danger" : hero.tone;
+  const HeroIcon = HERO_ICON[tone] ?? Info;
   return (
     <section aria-labelledby="voice-status-line" data-spot="voice-status" className="flex flex-col gap-1 overflow-hidden rounded-lg bg-card">
       <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
@@ -66,10 +71,10 @@ export function StatusLine({ view, error, disabled, onRetry }: { view: SpeechVie
           <p id="voice-status-line" role={failed ? "alert" : "status"} className="flex min-w-0 items-start gap-2.5 text-base font-medium text-foreground">
             {hero.state === "loading" && !failed
               ? <ActMark act="look" size={16} className="mt-1" />
-              : <span aria-hidden className={cn("mt-1.5 size-2.5 shrink-0 rounded-full", TONE_CLASSES[failed ? "danger" : hero.tone].dot)} />}
+              : <HeroIcon aria-hidden className={cn("mt-[5px] size-3.5 shrink-0", TONE_CLASSES[tone].text)} />}
             <span className="min-w-0 [overflow-wrap:anywhere]">{failed ? `Couldn't load voice. ${error.message}` : hero.text}</span>
           </p>
-          {view?.notice && <p className="pl-5 text-sm text-tone-warning-fg">{view.notice}</p>}
+          {view?.notice && <p className="pl-6 text-sm text-tone-warning-fg">{view.notice}</p>}
         </div>
         {failed ? <Button type="button" variant="outline" className={ACTION} onClick={onRetry}>Try again</Button>
           : fix && !disabled && <Button type="button" className={cn(ACTION, "shrink-0")} onClick={() => void focusSpot(fix.spot)}>{fix.label}</Button>}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Folder, Info, ScrollText, Shield } from "lucide-react";
+import { FolderGit2, Info, ScrollText, Shield } from "lucide-react";
 import { words } from "../../lang/lang.ts";
 import type { AuditResponse } from "../../server/policy.types.ts";
 import type { WindowsView } from "../../server/windows.api.ts";
@@ -41,7 +41,7 @@ const SAY = words(
     noun: "kejadian",
   },
 );
-const FACET_ICON = { decision: Info, role: NAV_ICON.roles, cap: Shield, project: Folder } as const;
+const FACET_ICON = { decision: Info, role: NAV_ICON.roles, cap: Shield, project: FolderGit2 } as const;
 const label = (id: keyof typeof FACET_ICON, v: string) =>
   (id === "decision" ? (SAY().outcome as Record<string, string>)[v] : id === "role" ? agentLabel(v) : id === "project" ? fmtProject(v) : CAP_PLAIN[v as keyof typeof CAP_PLAIN]) ?? v;
 

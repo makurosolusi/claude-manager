@@ -8,7 +8,7 @@ import { useBudget, useBudgetCtl } from "@/lib/smart.client.ts";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { causeText, suggestions } from "@/lib/usage.verdict.ts";
 import { SleepBanner } from "@/components/sleep.banner.tsx";
-import { ModelDot } from "@/components/model.badge.tsx";
+import { ModelMark } from "@/components/model.badge.tsx";
 import { NAV_ICON, KPI_ICON } from "@/lib/icon.map.ts";
 import { cacheLevel } from "@/lib/status.level.ts";
 import type { Overview, Page, ProjectRow, SessionRow, Totals } from "../../server/dashboard.types.ts";
@@ -144,7 +144,7 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
   const sessionCols: Column<SessionRow>[] = [
     { id: "session", header: t.session, cell: (r) => (
         <span className="flex min-w-0 items-center gap-2">
-          {r.model && <ModelDot model={r.model} />}
+          {r.model && <ModelMark model={r.model} className="size-3.5" />}
           <span className="min-w-0 flex-1"><SessionCell id={r.id} title={r.title} projectCwd={r.project_cwd} lastTs={r.last_ts} now={now} /></span>
         </span>
       ),

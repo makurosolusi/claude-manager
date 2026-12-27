@@ -19,7 +19,7 @@ const SAY = words(
 /** What an event came to, by its tone. */
 const OUTCOME: Record<JourneyEvent["tone"], LucideIcon> = { info: Activity, success: CircleCheck, warning: TriangleAlert, danger: CircleAlert };
 
-/** "What happened so far", newest first: its outcome,the sentence and how long ago. Text is masked in privacy mode. */
+/** "What happened so far", newest first: its outcome, the sentence and how long ago. Text is masked in privacy mode. */
 export function JourneyTimeline({ events, now, hidePaths, all, onToggleAll }: { events: readonly JourneyEvent[]; now: number; hidePaths: boolean | undefined; all: boolean; onToggleAll: () => void }) {
   const { visible, pager } = useCardPager(all ? events : events.slice(0, TIMELINE_SHOWN));
   if (events.length === 0) return null;

@@ -1,3 +1,4 @@
+import { TriangleAlert } from "lucide-react";
 import type { AgentRow, AgentScope } from "../../server/agents.types.ts";
 import { Truncate } from "@/components/ui/truncate.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
@@ -5,7 +6,7 @@ import { cn } from "@/lib/cn.ts";
 import { toolsLabel } from "@/lib/agents.table.ts";
 import { words } from "../../lang/lang.ts";
 
-/** Scope states that need attention (a warning dot beside the chip). */
+/** Scope states that need attention (a warning picture in the chip). */
 export const ATTENTION: AgentScope["state"][] = ["edited", "shadowed", "missing"];
 
 const SAY = words<Record<AgentScope["state"], string>>(
@@ -20,12 +21,12 @@ export function ToolsCell({ row }: { row: Pick<AgentRow, "name" | "source" | "to
   return <Truncate className="text-[13px] text-muted-foreground">{toolsLabel(row)}</Truncate>;
 }
 
-/** One scope chip; edited, shadowed or missing files get a warning dot and say why in the title. */
+/** One scope chip; edited, shadowed or missing files get a warning picture and say why in the title. */
 export function ScopeChip({ scope }: { scope: AgentScope }) {
   const warn = ATTENTION.includes(scope.state);
   return (
     <span title={`${scope.scope}: ${scopeState(scope.state)} (${scope.path})`} className="inline-flex h-5 items-center gap-1 rounded-sm bg-foreground/[0.06] px-1.5 text-xs whitespace-nowrap">
-      {warn && <span aria-hidden className={cn("size-1.5 rounded-full", TONE_CLASSES.warning.dot)} />}
+      {warn && <TriangleAlert aria-hidden className={cn("size-3 shrink-0", TONE_CLASSES.warning.text)} />}
       {scope.scope}
       {warn && <span className="sr-only"> ({scopeState(scope.state)})</span>}
     </span>

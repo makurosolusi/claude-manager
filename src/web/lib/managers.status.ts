@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react";
 import type { WaitingOn } from "../../host/waiting.on.ts";
 import type { ExitReason, ManagerRecord } from "../../host/host.types.ts";
 import { GOES_ON, KEPT_WAITS, WENT_ON_ONCE } from "../../host/turn.error.classify.ts";
@@ -20,8 +21,10 @@ export interface RowStatus {
   tone: ToneKey;
   /** The line under the badge; undefined when the label says it all. */
   reason?: string;
-  /** The activity picture when the key alone does not tell it; null = not a robot's activity. */
-  act?: Act | null;
+  /** The activity picture when the key alone does not tell it. */
+  act?: Act;
+  /** A still picture instead of an activity: what is not a robot's (the owner's own browser, the engine), or a state not read. */
+  icon?: LucideIcon;
   /** A health warning says more than this reason, so it is shown instead. */
   healthFirst?: true;
 }

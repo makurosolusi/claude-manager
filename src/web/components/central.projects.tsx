@@ -1,4 +1,4 @@
-import { FolderGit2 } from "lucide-react";
+import { CircleHelp, FolderGit2 } from "lucide-react";
 import { ProjectName } from "@/components/name.mark.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
@@ -70,7 +70,7 @@ export function CentralProjects({ projects, more, rows, needs, now, unchecked, o
                 <ProjectName name={p.project} className="text-sm font-medium" />
                 <span className="flex min-w-0 items-baseline gap-1 text-xs text-muted-foreground"><span className="truncate">{p.manager ? t.tasks(p.openTasks) : t.noManager}</span>{p.manager?.lastActivity && <span className="shrink-0">· <RelativeTime iso={p.manager.lastActivity} /></span>}</span>
               </span>
-              <StatusPill status={old ? { ...LOOK.off, label: notChecked() } : { ...LOOK[state], label: t.state[state] }} />
+              <StatusPill status={old ? { ...LOOK.off, label: notChecked(), icon: CircleHelp } : { ...LOOK[state], label: t.state[state] }} />
             </>
           );
           return (
