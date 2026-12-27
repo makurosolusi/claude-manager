@@ -82,6 +82,14 @@ afterAll(async () => {
 });
 
 const settle = async () => { await Bun.sleep(20); flushSync(() => {}); };
+/** Waits for a chain of answers and reads: a fixed pause is too short on a loaded machine. */
+const until = async (met: () => boolean) => {
+  const end = Date.now() + 2000;
+  while (!met() && Date.now() < end) {
+    await Bun.sleep(1);
+    flushSync(() => {});
+  }
+};
 const draw = async (node: React.ReactNode) => {
   root = createRoot(box);
   flushSync(() => root!.render(node));
@@ -100,7 +108,7 @@ test("Save on the Schedule page asks once, changes nothing before the answer, th
   const before = reads;
   listed = [job()];
   posts[0]!.answer({ job: job() });
-  await settle();
+  await until(() => reads > before && !box.textContent!.includes("Not saved yet") && region.textContent!.includes("Saved. Runs "));
   expect(reads).toBeGreaterThan(before);
   expect(box.textContent).not.toContain("Not saved yet");
   expect(region.textContent).toContain("Saved. Runs ");
