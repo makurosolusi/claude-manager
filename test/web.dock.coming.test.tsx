@@ -47,6 +47,7 @@ describe("Reminders", () => {
     const c = of([], jobs, { j1: run("j1", "failed", "exit 1"), j2: run("j2", "running"), j3: run("j3", "ok") });
     const out = text(view(c));
     expect(out).toContain("Brief j2 Live: Working now · 1h");
+    expect(view(c).match(/data-act="run"/g)).toHaveLength(1);
     expect(out).toContain("Brief j1 18:00 · in 8h Last run: failed");
     expect(out).toContain("Brief j3 19:00 · in 9h Last run: OK");
     expect(out).not.toContain("Run again");

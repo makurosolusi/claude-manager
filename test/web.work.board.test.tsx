@@ -218,7 +218,7 @@ test("the Tasks heading counts the team's queue like the card's header, never hi
   const own = { id: "T-1", text: "Make the login", state: "next", from: { kind: "own" } } as const;
   const piece = { id: "T-2", text: "Add the form", state: "next", from: { kind: "request", id: 1, title: "Make the login" } } as const;
   const view = (steps: Board["steps"]) => renderToStaticMarkup(createElement(WorkBoard, { board: board({ steps }), loading: false, error: null, onClose: () => {} }));
-  const counted = /aria-label="Tasks"[^>]*><h3[^>]*>Tasks<span[^>]*>(\d+)</;
+  const counted = /aria-label="Tasks"[^>]*><h3[^>]*><svg(?:(?!<\/h3>).)*<span>Tasks<span[^>]*>(\d+)</;
   expect(counted.exec(view([own, piece]))?.[1]).toBe("1");
   const onlyOwn = view([own]);
   expect(onlyOwn).not.toMatch(counted);

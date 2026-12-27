@@ -49,8 +49,8 @@ export function CardMenu({ id, title, onExpand, reorder, action, onHide }: { id:
 
 export const CardControls = ({ children }: { children: ReactNode }) => <div className="absolute top-1.5 right-1.5 flex items-center gap-1 max-sm:top-0 max-sm:right-0">{children}</div>;
 
-/** The grip of a closed small card: muted while nobody is on it, so he sees it can be moved; hidden until then only in a narrow column. */
-const GRIP_SHOWN = cn("opacity-60 group-hover/slot:opacity-100 group-focus-within/slot:opacity-100 pointer-coarse:opacity-100", NARROW_ON_HOVER);
+/** The grip of a closed small card: muted while nobody is on it, so he sees it can be moved; hidden until then only in a tile under 170px, where the title needs the room. */
+const GRIP_SHOWN = "opacity-60 motion-safe:transition-opacity group-hover/slot:opacity-100 group-focus-within/slot:opacity-100 pointer-coarse:opacity-100 @max-[170px]/tile:opacity-0 @max-[170px]/tile:group-hover/slot:opacity-100 @max-[170px]/tile:group-focus-within/slot:opacity-100 @max-[170px]/tile:pointer-coarse:opacity-100";
 
 /** A closed small card's buttons: its grip, and "⋯" while he is on it. A phone has no room for the grip: "⋯" moves it there. */
 export const QuietControls = ({ title, reorder, menu }: { title: string; reorder?: CardReorder; menu?: ReactNode }) => (

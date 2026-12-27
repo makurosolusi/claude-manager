@@ -23,6 +23,11 @@ const text = (out: string) => `${out.replace(/<[^>]*>/g, " ")} ${[...out.matchAl
 const ENGLISH = /\b(Work board|Close|Now|Tasks|Debt|Last card|Doing|Review|Next|Blocked|Done|Not|Tests|Waiting|thinking|stalled|shell|background|min|unpushed|unreleased|skipped|finished|unverified|Unverified|Nothing|No|Loading|Could|Ask|Details|Open)\b/;
 afterEach(() => setCurrentLang("en"));
 
+test("every section of the board has its icon", () => {
+  const out = html(board);
+  for (const icon of ["activity", "list-todo", "triangle-alert", "history"]) expect(out).toContain(`lucide-${icon}`);
+});
+
 test("the whole board is Indonesian for an Indonesian owner", () => {
   setCurrentLang("id");
   const out = text(html(board)) + text(html(null)) + text(html({ ...board, now: [], steps: [], debt: [], card: null }));

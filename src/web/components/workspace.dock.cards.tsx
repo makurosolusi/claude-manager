@@ -94,8 +94,8 @@ export const HEADER_ROOM = ["pr-11 max-sm:pr-14", "pr-11 max-sm:pr-14", `pr-[4.5
 /** DOM id of a dock card (the status line scrolls to and focuses `now`). */
 export const dockCardDomId = (id: DockCardId) => `dock-${id}`;
 
-/** A small card's title line: room for "⋯" and, from `sm` up, the grip beside it; in a narrow column the grip's room only while it is seen. */
-export const TILE_TITLE = "flex min-w-0 items-center gap-1.5 pr-11 text-xs text-muted-foreground max-sm:pr-10 sm:@max-[15rem]:pr-6 sm:@max-[15rem]:group-hover/slot:pr-11 sm:@max-[15rem]:group-focus-within/slot:pr-11 sm:@max-[15rem]:pointer-coarse:pr-11";
+/** A small card's title line: room for "⋯" and, from `sm` up, the grip beside it; in a tile under 170px the grip's room only while it is seen. */
+export const TILE_TITLE = "flex min-w-0 items-center gap-1.5 pr-11 text-xs text-muted-foreground max-sm:pr-10 sm:@max-[170px]/tile:pr-6 sm:@max-[170px]/tile:group-hover/slot:pr-11 sm:@max-[170px]/tile:group-focus-within/slot:pr-11 sm:@max-[170px]/tile:pointer-coarse:pr-11";
 /** On the slot a dragged card is over. */
 export const DROP_RING = "rounded-lg ring-2 ring-primary/60";
 
