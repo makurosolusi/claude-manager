@@ -1,7 +1,6 @@
 import type { ShareAct } from "../../tools/tools.types.ts";
 import type { ToolboxReach } from "../../toolbox/store.types.ts";
 import { fmtInt } from "@/lib/format.ts";
-import { BOX_SAY } from "@/lib/tools.toolbox.words.ts";
 import { words } from "../../lang/lang.ts";
 
 /** The words for letting every project use a tool: the "Needs you" card and the tool's page. */
@@ -44,16 +43,28 @@ export const SHARE_SAY = words(
   },
 );
 
+/** What a tool may reach. Here and not with the Tools page's words: "Needs you" says it too, on the opening page. */
+export const REACH_SAY = words(
+  {
+    project: { none: "No project files.", read: "It reads the project's files.", change: "It reads and changes the project's files." },
+    hosts: (hosts: string) => `Sends to these sites only: ${hosts}.`, noNetwork: "No internet.", secrets: (names: string) => `Asks for secret values: ${names}.`,
+  },
+  {
+    project: { none: "Tidak menyentuh file proyek.", read: "Membaca file proyek.", change: "Membaca dan mengubah file proyek." },
+    hosts: (hosts) => `Mengirim hanya ke situs ini: ${hosts}.`, noNetwork: "Tanpa internet.", secrets: (names) => `Meminta nilai rahasia: ${names}.`,
+  },
+);
+
 /** Where a tool can send to, in plain words. */
 export function reachNet({ network, hosts }: Pick<ToolboxReach, "network" | "hosts">): string {
-  if (!network) return BOX_SAY().noNetwork;
-  return hosts.length ? BOX_SAY().hosts(hosts.join(", ")) : SHARE_SAY().anySite;
+  if (!network) return REACH_SAY().noNetwork;
+  return hosts.length ? REACH_SAY().hosts(hosts.join(", ")) : SHARE_SAY().anySite;
 }
 
 /** What he should know before a yes: what it may reach, what that reach makes possible, and who checked it. */
 export function shareLines(may: ToolboxReach): string[] {
   const t = SHARE_SAY();
-  const reach = [BOX_SAY().project[may.project], reachNet(may), may.secrets.length ? BOX_SAY().secrets(may.secrets.join(", ")) : ""];
+  const reach = [REACH_SAY().project[may.project], reachNet(may), may.secrets.length ? REACH_SAY().secrets(may.secrets.join(", ")) : ""];
   const sends = may.network && may.project !== "none" ? [may.hosts.length ? t.sendsSites : t.sendsAny] : [];
   return [reach.filter(Boolean).join(" "), ...sends, t.passed];
 }

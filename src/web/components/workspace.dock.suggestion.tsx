@@ -4,7 +4,6 @@ import type { JobDone } from "@/components/job.form.tsx";
 import { Sparkles, TriangleAlert } from "lucide-react";
 import { Mark } from "@/components/workspace.dock.marks.tsx";
 import { lazyPage } from "@/lib/lazy.page.tsx";
-import { JobToast } from "@/components/job.toast.tsx";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -20,6 +19,7 @@ import { words } from "../../lang/lang.ts";
 // item, carries no number and makes no sound.
 
 const JobSheet = lazyPage("JobSheet", () => import("@/components/job.form.tsx").then((m) => m.JobSheet), { quiet: true });
+const JobToast = lazyPage("JobToast", () => import("@/components/job.toast.tsx").then((m) => m.JobToast), { quiet: true });
 const HABITS_PATH = "/api/habits";
 const HABITS_POLL_MS = 5 * 60_000;
 
@@ -116,7 +116,7 @@ export function SuggestionLine({ unused, onWidget }: { unused: DockCardId | null
       {said && <UndoToast toast={said} onUndo={said.undo} onClose={closeSaid} />}
       {form && <JobSheet open start={{ habit: form }} usedProjects={[form.project]} onClose={() => setForm(null)}
         onDone={(d) => { setForm(null); setMade(d); void act("close", form, () => {}); }} />}
-      <JobToast done={made} onClose={() => setMade(null)} />
+      {made && <JobToast done={made} onClose={() => setMade(null)} />}
     </>
   );
 }

@@ -11,7 +11,7 @@ import { botName } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtTime } from "@/lib/format.ts";
-import { reachNet } from "@/lib/tools.share.words.ts";
+import { REACH_SAY, reachNet } from "@/lib/tools.share.words.ts";
 import { purposeOf, useLine, whoName, type UseMap } from "@/lib/tools.view.ts";
 import { BOX_SAY, withReason } from "@/lib/tools.toolbox.words.ts";
 import { TOOLS_SAY } from "@/lib/tools.words.ts";
@@ -51,9 +51,9 @@ function Facts({ facts, hideProjects }: { facts: ToolboxFacts; hideProjects: boo
 }
 
 function MayReach({ row }: { row: ToolboxViewProps["row"] }) {
-  const say = BOX_SAY();
   const { may } = row.toolbox;
-  if (!may) return <Muted>{say.reachUnknown}</Muted>;
+  if (!may) return <Muted>{BOX_SAY().reachUnknown}</Muted>;
+  const say = REACH_SAY();
   return (
     <>
       <p className="text-sm break-words">

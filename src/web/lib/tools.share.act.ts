@@ -2,7 +2,6 @@ import type { ShareAct, ToolboxActReply } from "../../tools/tools.types.ts";
 import { TOOLS_API } from "@/components/tools.tab.note.tsx";
 import { ApiWriteError, sendJson } from "@/lib/api.write.ts";
 import { SHARE_SAY } from "@/lib/tools.share.words.ts";
-import { withReason } from "@/lib/tools.toolbox.words.ts";
 
 export const ACT_API = `${TOOLS_API}/toolbox/act`;
 /** The route's answer while the app's background service is stopped. */
@@ -17,7 +16,10 @@ async function send(act: ShareAct): Promise<ShareFailure | null> {
   const say = SHARE_SAY();
   try {
     const reply = await sendJson<ToolboxActReply>("POST", ACT_API, act, "");
-    return "refused" in reply ? { act, text: withReason(say.notDone[act.action], reply.refused) } : null;
+    if (!("refused" in reply)) return null;
+    // Loaded on a refusal only: the reasons' words are the Tools page's, and "Needs you" is on the opening page.
+    const { withReason } = await import("@/lib/tools.toolbox.words.ts");
+    return { act, text: withReason(say.notDone[act.action], reply.refused) };
   } catch (err) {
     console.warn(`toolbox ${act.action} ${act.id}: ${(err as Error).message}`);
     return err instanceof ApiWriteError && err.status === HOST_DOWN ? { act, hostDown: true, text: say.hostDown[act.action] } : { act, text: say.noAnswer[act.action] };
