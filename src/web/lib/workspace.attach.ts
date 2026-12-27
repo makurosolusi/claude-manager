@@ -4,6 +4,7 @@ import { words } from "../../lang/lang.ts";
 import { imageTooLargeText, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES } from "../../workspace.limits.ts";
 import { getSession, loadSession } from "./api.write.ts";
 import type { DraftImage } from "./chat.draft.ts";
+import { line, onLineBack } from "./line.ts";
 import { onWake } from "./managers.socket.ts";
 import { smallPicture } from "./picture.small.ts";
 import { uploadId, uploadInParts, xhrSend } from "./upload.parts.ts";
@@ -111,7 +112,10 @@ export function uploadFile(file: File, target: UploadTarget, token: string, onPr
       {
         send: (part) => xhrSend(part, body.type || "application/octet-stream"),
         later: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
-        wake: onWake,
+        wake: (fn) => {
+          const stops = [onWake(fn), onLineBack(line, fn)];
+          return () => stops.forEach((stop) => stop());
+        },
         renew: async () => (await loadSession()).token ?? "",
         now: () => performance.now(),
       },

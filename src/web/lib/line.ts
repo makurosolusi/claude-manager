@@ -122,6 +122,17 @@ export function createLine(env: LineEnv) {
   };
 }
 
+/** Calls `fn` each time a shown loss ends, and never for a good line as it is; returns the way to stop. */
+export function onLineBack(of: Pick<ReturnType<typeof createLine>, "on" | "view">, fn: () => void): () => void {
+  let seen = of.view().backAt;
+  return of.on(() => {
+    const { backAt } = of.view();
+    if (backAt === seen) return;
+    seen = backAt;
+    fn();
+  });
+}
+
 /** The page's own line. `fetch` is taken here, before main.tsx puts its wrappers around it. */
 export const line = createLine({
   send: globalThis.fetch.bind(globalThis),

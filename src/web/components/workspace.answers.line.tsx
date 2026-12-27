@@ -1,6 +1,7 @@
 // Which message an answer is for, and whether a message of his was answered (docs/plans/chat-reply.md, stage 2). One click jumps
 // between the two. A message without link data gets nothing: no word is ever claimed that the host did not record.
 import type { ReactNode } from "react";
+import { onlyMarks, withoutMarks } from "../../attachments/picture.marks.ts";
 import type { MessageFate } from "../../board/journey.types.ts";
 import type { RowLink } from "../../host/turn.links.ts";
 import type { TopicMark } from "../../managers/topic.mark.ts";
@@ -55,7 +56,9 @@ export function answerLine(to: readonly { uuid: string; about: boolean }[], text
   return (
     <span className="flex min-w-0 flex-col items-start">
       {to.map(({ uuid, about }) => {
-        const start = gist(text(uuid) ?? "").slice(0, START_CHARS);
+        const said = text(uuid) ?? "";
+        // Picture marks say nothing beside his words; alone they are all there is to know it by.
+        const start = gist(onlyMarks(said) ? said.replace(/[[\]]/g, "") : withoutMarks(said)).slice(0, START_CHARS);
         if (about && !start) return null;
         return <Jump key={uuid} to={uuid}>{about ? t.about(start) : start ? t.answering(start) : t.earlier}</Jump>;
       })}
