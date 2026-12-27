@@ -17,9 +17,6 @@ import { pickTask } from "@/lib/companion.focus.ts";
 import { seeStepList } from "@/lib/requests.act.ts";
 import { requestsState } from "@/lib/requests.store.ts";
 import { askedText, fullDate, REQUEST_WORDS, sentenceText, spanText } from "@/lib/requests.words.ts";
-import { words } from "../../lang/lang.ts";
-
-const SAY = words({ stepsDone: (steps: string) => `${steps} steps` }, { stepsDone: (steps) => `${steps} langkah` });
 
 /** What was said after a click in the window; `decided`: it was a decision, so the next item is the obvious move. */
 type Said = Notice & { decided: boolean };
@@ -88,7 +85,7 @@ export function RequestWindow({ opened, onOpened, rows, ctx, opener, missing }: 
     : undefined;
   const setAsk = (next: boolean) => onOpened({ key: row.key, keys, ask: next });
   const about = [
-    facts.steps ? SAY().stepsDone(facts.steps) : facts.progress?.text,
+    facts.steps ?? facts.progress?.text,
     askedText(row.askedAt, ctx.now),
     still && (still.kind === "took" ? t.tookLabel(spanText(still.ms)) : t.stillFor(spanText(still.ms))),
   ].filter(Boolean);

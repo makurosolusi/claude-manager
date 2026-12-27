@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import type { RequestRow } from "../src/tasks/requests.types.ts";
 import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
@@ -80,7 +81,15 @@ test("its line counts what he asked for as the row does, else the steps, else no
   expect(await shown({ done: 3, total: 7, wishes: { done: 2, total: 4 } })).toContain("2 of 4 done");
   expect(inWindow()).not.toContain("3 of 7");
   expect(await shown({ done: 3, total: 7 })).toContain("3 of 7 steps");
+  expect(inWindow()).not.toContain("steps steps");
   expect(await shown({})).not.toMatch(/ steps| of \d+ done/);
+  setCurrentLang("id");
+  try {
+    expect(await shown({ done: 1, total: 3 })).toContain("1 dari 3 langkah");
+    expect(inWindow()).not.toContain("langkah langkah");
+  } finally {
+    setCurrentLang("en");
+  }
 });
 
 const key = (name: string) => flushSync(() => props<{ onKeyDown: (e: object) => void }>(find("DIALOG")[0]!).onKeyDown({ key: name, target: {}, preventDefault() {} }));
