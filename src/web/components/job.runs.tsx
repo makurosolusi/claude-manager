@@ -1,7 +1,8 @@
 import { CircleAlert, CircleCheck, type LucideIcon } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { DataTable, type Column } from "@/components/data.table.tsx";
-import { ShowMore, useRunPages } from "@/components/job.history.tsx";
+import { RunResult, ShowMore, useRunPages } from "@/components/job.history.tsx";
+import type { JobRunRow } from "../../server/jobs.types.ts";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -35,13 +36,17 @@ export function RunMark({ status }: { status: JobRun["status"] }) {
 }
 
 /** Columns of the run history: status, start, duration, cost, summary and the session link (the session may be gone after a run). */
-export const runColumns: Column<JobRun>[] = [
+export const runColumns: Column<JobRunRow>[] = [
   { id: "run", get header() { return SAY().run; }, primary: true, hideable: false, width: "w-20", cell: (r) => <span className="tabular-nums">#{r.n} <span className="text-xs text-muted-foreground">{r.id}</span></span> },
   { id: "status", get header() { return SAY().resultColumn; }, cell: (r) => <ToneBadge tone={TONE[r.status]} lead={<RunMark status={r.status} />}>{SAY().result[r.status]}</ToneBadge> },
   { id: "started", get header() { return SAY().started; }, hideBelow: "sm", cell: (r) => <RelativeTime iso={r.startedAt} clock /> },
   { id: "took", get header() { return SAY().took; }, align: "right", hideBelow: "sm", cell: (r) => <span className="tabular-nums">{runTook(r)}</span> },
   { id: "cost", get header() { return SAY().cost; }, align: "right", hideBelow: "md", cell: (r) => <span className="tabular-nums">{r.costUsd === undefined ? "—" : `$${r.costUsd.toFixed(2)}`}</span> },
-  { id: "summary", get header() { return SAY().summary; }, fill: true, cell: (r) => <span title={r.summary} className="block whitespace-normal break-words">{r.summary ?? "—"}</span> },
+  { id: "summary", get header() { return SAY().summary; }, fill: true, cell: (r) => (
+    <span className="flex min-w-0 flex-col items-start gap-1 whitespace-normal">
+      {r.text || r.sent ? <RunResult text={r.text} sent={r.sent} summary={r.summary ?? "—"} /> : <span title={r.summary} className="block break-words">{r.summary ?? "—"}</span>}
+    </span>
+  ) },
   { id: "session", get header() { return SAY().session; }, align: "right", hideBelow: "md", cell: (r) => (r.managerId ? <a className="underline underline-offset-2" href={`#/sessions/${encodeURIComponent(r.managerId)}`}>{SAY().open}</a> : "—") },
 ];
 
