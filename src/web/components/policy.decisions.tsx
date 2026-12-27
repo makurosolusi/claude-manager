@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Folder, Gavel, ShieldAlert, ShieldCheck } from "lucide-react";
+import { FolderGit2, Gavel, ShieldAlert, ShieldCheck } from "lucide-react";
+import { ProjectName } from "@/components/name.mark.tsx";
 import { ActivityDigest } from "@/components/activity.digest.tsx";
 import { NoMatchState } from "@/components/client.table.tsx";
 import { useManagerLabel } from "@/components/notes.author.tsx";
@@ -59,8 +60,10 @@ export function DecisionDetails({ r }: { r: DecisionRecord }) {
       </span>
       {r.summary && <span className="font-mono text-xs [overflow-wrap:anywhere]">{r.summary}</span>}
       <span className="break-words">{r.reason}</span>
-      <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-        {[r.worker, fmtProject(r.project), flags].filter(Boolean).join(" · ")}
+      <span className="flex max-w-full flex-wrap items-center gap-x-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+        {r.worker && <span>{r.worker} ·</span>}
+        {fmtProject(r.project) && <ProjectName name={fmtProject(r.project)} />}
+        {flags && <span>· {flags}</span>}
       </span>
       <a href={r.managerId ? hashHref(`/managers/${encodeURIComponent(r.managerId)}`) : hashHref("/logs", { source: "decisions" })}
         className="focus-ring-inset inline-flex items-center rounded-sm underline underline-offset-4 max-sm:min-h-11">{r.managerId ? t.openChat : t.all}</a>
@@ -75,7 +78,7 @@ export function decisionFacets(state: TableState, items: DecisionRecord[], proje
   const byDecision = countBy(items, (r) => r.decision);
   const names = [...new Set([...projects, ...(state.filters.project ?? [])])].sort();
   return [
-    { id: "project", label: SAY().project, icon: Folder, selected: state.filters.project ?? [], onChange: pick("project"), options: names.map((p) => ({ value: p, label: fmtProject(p), count: byProject.get(p) ?? 0 })) },
+    { id: "project", label: SAY().project, icon: FolderGit2, selected: state.filters.project ?? [], onChange: pick("project"), options: names.map((p) => ({ value: p, label: fmtProject(p), count: byProject.get(p) ?? 0 })) },
     { id: "decision", label: SAY().outcome, icon: Gavel, selected: state.filters.decision ?? [], onChange: pick("decision"),
       options: (Object.keys(DECISION_BADGE) as Decision[]).map((d) => ({ value: d, label: DECISION_BADGE[d].label, tone: DECISION_BADGE[d].tone, icon: DECISION_BADGE[d].icon, count: byDecision.get(d) ?? 0 })) },
   ];
