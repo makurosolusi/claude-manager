@@ -40,7 +40,7 @@ export function DivisionProjects({ division: d, editable, busy, onWrite }: Props
     <div className="flex min-w-0 flex-col gap-3">
       <p className="text-sm text-muted-foreground">{projectsNote(d.name)}</p>
       {adding && <AddProject division={d} busy={busy} onWrite={onWrite} onDone={() => setAdding(false)} />}
-      <Panel title={say.usingThis}count={d.projects.length} action={addButton || undefined}>
+      <Panel icon={FolderGit2} title={say.usingThis} count={d.projects.length} action={addButton || undefined}>
         {d.projects.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-muted-foreground">
             <FolderGit2 aria-hidden className="size-8" />

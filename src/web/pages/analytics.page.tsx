@@ -14,6 +14,7 @@ import { cacheLevel } from "@/lib/status.level.ts";
 import type { Overview, Page, ProjectRow, SessionRow, Totals } from "../../server/dashboard.types.ts";
 import { PageHeader } from "@/components/page.header.tsx";
 import { Panel } from "@/components/panel.tsx";
+import { Coins, FolderGit2, MessagesSquare, SlidersHorizontal } from "lucide-react";
 import { ReroutedLink } from "@/components/reroute.badge.tsx";
 import { StatStrip, type KpiDelta } from "@/components/kpi.card.tsx";
 import { DataTable, type Column } from "@/components/data.table.tsx";
@@ -164,20 +165,20 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
         { icon: KPI_ICON.cache, tone: cache === "success" ? undefined : cache, label: t.cacheRate, value: kpi(d ? fmtPct(cacheHitRate(d.total)) : ""), delta: delta(deltas?.cacheHit, "pt") },
       ]} />
       <UsageAdvice items={advice} />
-      <Panel title={t.perDay} action={chart && <CostLegend series={chart.series} limitUsd={dailyLimit} limitAbove={!!dailyLimit && !limitFits(chart.series, chart.points, dailyLimit)} />}>
+      <Panel icon={Coins} title={t.perDay}action={chart && <CostLegend series={chart.series} limitUsd={dailyLimit} limitAbove={!!dailyLimit && !limitFits(chart.series, chart.points, dailyLimit)} />}>
         {chart ? <CostChart series={chart.series} points={chart.points} models={chart.models} today={today} limitUsd={dailyLimit} /> : <Skeleton className="h-56 w-full" />}
       </Panel>
       <TeamSpendPanel data={teams.data} loading={teams.loading} error={teams.error} range={rangeParam} />
       <SpeechUsagePanel data={speech.data} />
       <div className="grid gap-6 lg:grid-cols-2">
-        <Panel title={t.topProjects} action={<ViewAll href={hashHref("/projects", { range: rangeParam })} />}>
+        <Panel icon={FolderGit2} title={t.topProjects}action={<ViewAll href={hashHref("/projects", { range: rangeParam })} />}>
           <DataTable label={t.topProjects} rows={projects.data?.items} columns={projectCols} rowKey={(r) => r.project} rowHref={(r) => hashHref("/sessions", { project: r.project, range: rangeParam })} loading={projects.loading} error={projects.error} onRetry={onRetry} skeletonRows={TOP_N} />
         </Panel>
-        <Panel title={t.topSessions} action={<ViewAll href={hashHref("/sessions", { sort: "cost", dir: "desc", range: rangeParam })} />}>
+        <Panel icon={MessagesSquare} title={t.topSessions}action={<ViewAll href={hashHref("/sessions", { sort: "cost", dir: "desc", range: rangeParam })} />}>
           <DataTable label={t.topSessions} rows={sessions.data?.items} columns={sessionCols} rowKey={(r) => r.id} rowHref={(r) => `#/sessions/${r.id}`} loading={sessions.loading} error={sessions.error} onRetry={onRetry} skeletonRows={TOP_N} />
         </Panel>
       </div>
-      <Panel title={t.byTier}>
+      <Panel icon={SlidersHorizontal} title={t.byTier}>
         <TierTable rows={d ? costByTier(d.byModel, tiers) : undefined} tiers={tiers} loading={ov.loading} />
       </Panel>
       </div>
