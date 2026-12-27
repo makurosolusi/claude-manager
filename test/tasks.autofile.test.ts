@@ -79,6 +79,38 @@ describe("autofile", () => {
     expect([states(s.db).at(-1)!.state, getTask(s.db, id)!.status, tasksOf(s.db).length]).toEqual(["merged", "todo", 1]);
   });
 
+  /** Files `words` sent under a matter block about a request in `status`; returns [row state, request status]. */
+  function underMatter(words: string, status: "done" | "todo") {
+    const s = setup();
+    say(s.db, "u1", "add a logout button to the header");
+    turnEnded(s.db, MID, ENDED);
+    s.run();
+    const id = tasksOf(s.db)[0]!.id;
+    const block = matterBlock({ task: id, name: "Logout", state: "done", left: 0, pieces: [{ id: "msg_1", mine: false, at: null, kind: "answer", text: "zebraanswer" }] });
+    s.db.run("UPDATE tasks SET status = ? WHERE id = ?", [status, id]);
+    say(s.db, "u2", `${block}${words}`, ENDED - 500);
+    s.run();
+    return [states(s.db).at(-1)!.state, getTask(s.db, id)!.status];
+  }
+
+  test("thanks and questions about a finished request do not open it again", () => {
+    for (const words of ["sudah live?", "Thanks. Is it live?", "Makasih banyak, sudah mantap", "Udah jalan belum? Terima kasih!", "Thank you very much. Has it been released?", "Great, thanks!", "Thanks, is it live?"]) {
+      expect([words, ...underMatter(words, "done")]).toEqual([words, "question", "done"]);
+    }
+  });
+
+  test("an order under a finished request still opens it", () => {
+    for (const words of ["Tolong ubah warnanya jadi hijau", "Makasih. Tambahkan juga tombol hapus", "Bisa tambahkan warna merah?", "Thanks, can you add a delete button?", "sudah mantap tapi geser ke kanan", "Is it live? Fix the color."]) {
+      expect([words, ...underMatter(words, "done")]).toEqual([words, "merged", "todo"]);
+    }
+  });
+
+  test("an open request takes the same words as before", () => {
+    for (const words of ["sudah live?", "Makasih banyak, sudah mantap"]) {
+      expect([words, ...underMatter(words, "todo")]).toEqual([words, "merged", "todo"]);
+    }
+  });
+
   test("leaves a running turn, rows written after the last turn, a chat without a turn, and other channels", () => {
     const s = setup();
     say(s.db, "u1", "add a logout button to the header");

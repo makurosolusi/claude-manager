@@ -14,7 +14,7 @@ const SIGNOFFS = [
   "sampai jumpa(?: lagi| di video (?:berikutnya|selanjutnya))?", "(?:subtitles?|sub) (?:by|oleh)(?: [\\p{L}\\p{N} ]*)?",
 ];
 /** Thanks: dropped at an edge of other words; alone, kept after enough speech. */
-const THANKS = ["terima kasih(?: banyak)?", "terimakasih", "makasih", "thank you(?: very much)?", "thanks"];
+export const THANKS = ["terima kasih(?: banyak)?", "terimakasih", "makasih", "thank you(?: very much)?", "thanks"];
 /** Short answers: dropped at an edge of other words, kept alone (the owner answering "Ya." to a question). */
 const ANSWERS = ["oke", "okay", "ok", "ya", "iya"];
 
