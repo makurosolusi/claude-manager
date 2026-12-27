@@ -144,4 +144,28 @@ describe("job.read", () => {
     for (const text of ["  ", "x".repeat(2001), undefined]) await expect(readSentence(text, { folders: [], probe: probe(), run: m.run })).rejects.toThrow("text");
     expect(m.asked).toHaveLength(0);
   });
+
+  test.each([
+    ["today, earlier", { at: "09:00", on: "2026-12-27" }],
+    ["today, this minute", { at: "14:00", on: "2026-12-27" }],
+    ["a past date", { at: "20:00", on: "2026-12-26" }],
+  ])("a one-time time that has passed (%s) cannot be done, without asking the model again", async (_name, schedule) => {
+    const m = model(job({ schedule }));
+    expect(await read(job(), { run: m.run })).toEqual({ reading: { cannot: { what: "That time has already passed." } }, checks: [] });
+    expect(m.asked).toHaveLength(1);
+  });
+
+  test.each([
+    ["later today", { at: "14:01", on: "2026-12-27" }],
+    ["one of today's times still ahead", { at: "09:00", more: ["17:00"], on: "2026-12-27" }],
+  ])("a one-time job with %s keeps its timing", async (_name, schedule) => {
+    expect((await reading(job({ schedule }))).schedule).toEqual({ ...schedule, tz: "Asia/Jakarta" });
+  });
+
+  test("an end date he asked for has a prompt rule, and its note stays beside the raised gap", async () => {
+    expect(READ_SYSTEM).toContain("an end date is not possible and it goes on until he stops it");
+    const r = await reading(job({ schedule: { every: 5 }, note: "No end date." }));
+    expect(r.note).toContain("15");
+    expect(r.note).toEndWith("No end date.");
+  });
 });

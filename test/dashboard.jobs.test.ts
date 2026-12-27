@@ -222,6 +222,23 @@ describe("jobs API: one sentence", () => {
   });
 });
 
+describe("jobs API: an ask job's result in privacy mode", () => {
+  afterAll(() => setPrivacy(false));
+  test("summary and last result are left out of the runs, the list and the job; other jobs keep theirs", async () => {
+    setPrivacy(false);
+    await createJob({ type: "ask", agent: "", project: "", brief: "news every morning", title: "News", deliver: "app", needs: [], schedule: { at: "09:00", tz: "UTC" } }, "owner");
+    await send("POST", "/api/jobs", body());
+    for (const id of ["j1", "j2"]) await finishRun((await startRun(id, "m1")).id, { status: "ok", summary: "the reply", answer: "the reply" }, "system");
+    expect((await json(get("/api/jobs/j1"))).job).toMatchObject({ lastResult: "the reply", lastRun: { summary: "the reply" } });
+    setPrivacy(true);
+    expect(JSON.stringify(await json(get("/api/jobs/j1")))).not.toContain("the reply");
+    expect(JSON.stringify(await json(get("/api/jobs/j1/runs")))).not.toContain("the reply");
+    const items = (await json(get("/api/jobs"))).items as { id: string; lastResult?: string }[];
+    expect(JSON.stringify(items.find((j) => j.id === "j1"))).not.toContain("the reply");
+    expect(items.find((j) => j.id === "j2")!.lastResult).toBe("the reply");
+  });
+});
+
 describe("the runner resolves the job's division to its manager agent", () => {
   const registry = () => {
     const started: Array<Record<string, unknown>> = [];
