@@ -4,6 +4,11 @@ import { NeedsBadge } from "@/components/needs.badge.tsx";
 import { DueBadge } from "@/components/reminders.badge.tsx";
 import { NavLiveBadge, navLiveText } from "@/components/nav.live.badge.tsx";
 import { SidebarFooter } from "@/components/shell.sidebar.footer.tsx";
+import { useWide } from "@/components/shell.status.bar.tsx";
+import { centralWaiting } from "@/lib/central.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { useManagerRows } from "@/lib/managers.list.store.ts";
+import { useNeeds } from "@/lib/needs.store.ts";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
 import { RobotFace } from "@/bots/index.ts";
@@ -23,9 +28,20 @@ import { words } from "../../lang/lang.ts";
 const FOCUS = "focus-ring-inset";
 
 const SAY = words(
-  { main: "Main", search: "Search", menu: "Menu", expand: "Expand sidebar", collapse: "Collapse sidebar", home: "claude-manager, Workspace" },
-  { main: "Utama", search: "Cari", menu: "Menu", expand: "Lebarkan sidebar", collapse: "Ciutkan sidebar", home: "claude-manager, Workspace" },
+  { main: "Main", search: "Search", menu: "Menu", expand: "Expand sidebar", collapse: "Collapse sidebar", home: "claude-manager, Workspace", centralWaits: (n: number) => `${n} waiting for you` },
+  { main: "Utama", search: "Cari", menu: "Menu", expand: "Lebarkan sidebar", collapse: "Ciutkan sidebar", home: "claude-manager, Workspace", centralWaits: (n) => `${fmtInt(n)} menunggu Anda` },
 );
+
+/** What waits for the owner from Central itself, on its menu entry; nothing at zero. */
+function CentralBadge({ className }: { className: string }) {
+  const n = centralWaiting(useManagerRows() ?? [], useNeeds().view?.items ?? []);
+  if (!n) return null;
+  return (
+    <span aria-label={SAY().centralWaits(n)} data-central-waits="" className={cn("inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-tone-danger px-1 text-[10px] leading-none font-semibold text-white tabular-nums dark:text-background", className)}>
+      {n > 99 ? "99+" : n}
+    </span>
+  );
+}
 
 function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0, live, to }: { item: NavItem; active: boolean; range: Range; rail?: boolean; tall?: boolean; dense?: boolean; hint?: string; tick?: number; live?: NavLive; to?: string }) {
   const badge = rail ? "absolute top-1 right-1.5" : "ml-auto";
@@ -45,6 +61,7 @@ function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0, live,
       {live && <NavLiveBadge live={live} rail={rail} className={rail ? "absolute right-1.5 bottom-1.5" : "ml-auto"} />}
       {item.badge === "needs" &&<NeedsBadge className={badge} />}
       {item.badge === "reminders" && <DueBadge tick={tick} className={badge} />}
+      {item.path === "/central" && <CentralBadge className={badge} />}
     </a>
   );
   // Rail: the label is sr-only, so show it in a tooltip on hover and keyboard focus.
@@ -117,8 +134,9 @@ function CollapseButton({ rail, onToggle }: { rail: boolean; onToggle: () => voi
 
 /** Desktop sidebar (lg and up): 56px rail or 240px expanded, sticky to the viewport height. Collapsed, the top holds the logo (Workspace) over the expand button. */
 export function Sidebar({ path, range, rail, canToggle, onToggle, meta, onSearch }: Props) {
+  const wide = useWide();
   return (
-    <aside className={cn(`sticky top-0 ${Z.nav} hidden h-dvh shrink-0 flex-col border-r bg-background lg:flex`, rail ? "w-14" : "w-60")} aria-label={SAY().menu}>
+    <aside className={cn(`sticky top-0 ${Z.nav} hidden h-[calc(100dvh-var(--status-bar))] shrink-0 flex-col border-r bg-background lg:flex`, rail ? "w-14" : "w-60")} aria-label={SAY().menu}>
       <div className={cn("flex shrink-0 items-center border-b", rail ? "flex-col justify-center gap-1 py-2" : "h-12 pr-2")}>
         <a href={workspaceNavHref({ range: rangeParam(range) })} aria-label={rail ? SAY().home : undefined}
           className={cn("flex min-w-0 flex-1 items-center gap-2 px-5", rail && "size-9 flex-none justify-center rounded-md px-0 hover:bg-surface-hover", !rail && "h-full", FOCUS)}>
@@ -129,7 +147,7 @@ export function Sidebar({ path, range, rail, canToggle, onToggle, meta, onSearch
       </div>
       <SearchRow onSearch={onSearch} rail={rail} />
       <NavGroups path={path} range={range} rail={rail} tick={navTick(meta)} />
-      <SidebarFooter rail={rail} meta={meta}><SettingsLink path={path} range={range} rail={rail} /></SidebarFooter>
+      <SidebarFooter rail={rail} slim={wide} meta={meta}><SettingsLink path={path} range={range} rail={rail} /></SidebarFooter>
     </aside>
   );
 }

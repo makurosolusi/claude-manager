@@ -92,6 +92,7 @@ test("\"Archive older chats…\" with the panel closed shows the dialog, then th
 });
 
 test("narrow: one slim line with Menu and Chat history; the sign-in only while it is needed", () => {
+  g.localStorage = { getItem: () => "open", setItem: noop }; // the chats panel starts closed
   const signedIn = renderToStaticMarkup(rail("signed-in"));
   expect(signedIn).toContain(">Menu</button>");
   expect(signedIn).toMatch(/data-chats-toggle="" aria-expanded="true"[^>]*>.*?Chat history<\/button>/);

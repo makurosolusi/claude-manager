@@ -126,7 +126,7 @@ export function MemoryPage({ dataVersion, selected = null, params = new URLSearc
       {/* The read retries by itself (useApi); the button asks at once. */}
       {list.error && <StaleNote what={t.what_read} facts={{ fail: { offline: false, message: list.error.message }, okAt: list.okAt ?? null }} onRetry={() => setTick((n) => n + 1)} />}
       <div className="grid min-w-0 gap-6 md:grid-cols-[minmax(260px,320px)_minmax(0,1fr)]">
-        <aside aria-label={t.list} className={cn("flex min-w-0 flex-col gap-3 md:sticky md:top-16 md:max-h-[calc(100dvh-5rem)] md:self-start md:-m-1 md:overflow-y-auto md:p-1", selected && "max-md:hidden")}>
+        <aside aria-label={t.list} className={cn("flex min-w-0 flex-col gap-3 md:sticky md:top-16 md:max-h-[calc(100dvh-5rem-var(--status-bar))] md:self-start md:-m-1 md:overflow-y-auto md:p-1", selected && "max-md:hidden")}>
           {!list.data && !list.error && <p role="status" className="px-1 text-sm text-muted-foreground">{t.loading}</p>}
           {list.data && <MemoryProjectList rows={rows} selected={shownId}globalCount={global.data?.items.length} />}
           {list.data && q && !rows.length && <p role="status" className="px-1 text-sm text-muted-foreground">{t.noMatch(q)}</p>}
