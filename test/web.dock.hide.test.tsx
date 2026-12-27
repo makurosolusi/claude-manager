@@ -53,7 +53,10 @@ test("a card's menu hides it, and Undo puts it back as it was", async () => {
   const restore = installTinyDom();
   forgetReads();
   store.set(DOCK_KEPT_KEY, "needs"); // shown also with nothing waiting
-  g.fetch =(() => new Promise(() => {})) as unknown as typeof fetch; // nothing answers yet: only the menu matters
+  // Nothing answers while the menu is used. Each read is failed at the end: the page's shared stores wait for the one on
+  // its way, so one left unanswered would keep every later test file of this process waiting.
+  const held: ((e: Error) => void)[] = [];
+  g.fetch = (() => new Promise((_, reject) => held.push(reject))) as unknown as typeof fetch;
   const box = tinyBox();
   const root = createRoot(box);
   try {
@@ -72,6 +75,7 @@ test("a card's menu hides it, and Undo puts it back as it was", async () => {
     expect(box.textContent).not.toContain("Notes hidden");
   } finally {
     flushSync(() => root.unmount());
+    for (const fail of held) fail(new Error("the test is over"));
     await Bun.sleep(20); // React's own scheduled work needs the page
     g.fetch = real.fetch;
     restore();
