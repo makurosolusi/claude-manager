@@ -69,14 +69,14 @@ Paths are under `src/web/components/` unless they start with `pages/`. "Name" me
 | browser, browser.stop | not up to date and errors `TriangleAlert`; last step `History`; a program without a name `Globe` |
 | learning, rules, saver, suggestion, headline, customize, question, video.widget, shell.chip, shell.ended | learned `Brain`; rules `BookOpen`; saver `Coins`, its cause `CircleHelp`; suggestion `Sparkles`; hidden `EyeOff`, shown `Eye`, empty now `Inbox`; no sound `VolumeX`; done `CircleCheck`; time left `Timer` |
 
-Not: `TopicTag`'s coloured dot (the request's identity), menus, a link that already ends in an arrow.
+Not: menus, a link that already ends in an arrow.
 
 ### B. The workspace around the cards
 | File | Marks |
 |---|---|
 | workspace.hero, .team.switcher | free: act `idle`; not checked `CircleHelp`; spent `Coins`; model `Cpu` |
 | workspace.tray, .header.more, .composer.menu, voice.button | the bare dot becomes the picture of its state (waits `you`, done `done`, warning `TriangleAlert`, danger `OctagonX`), same tone and spoken label; a dot laid over a corner of a button stays a dot |
-| workspace.projects.row, .header, .mark | a project or worktree folder in a chat's second line: `FolderGit2` / `GitBranch`; uncommitted `GitBranch`; the green "connected" dot stays |
+| workspace.projects.row, .header, .mark | a project or worktree folder in a chat's second line: `FolderGit2` / `GitBranch`; uncommitted `GitBranch` |
 | workspace.frame, .active.*, .phone | the project beside a chat's title: Name |
 | workspace.mention.menu, .chips | device and project headings: Name |
 | workspace.journey, .delegation, .worker.tree, .worker.panel, .shell | the badge gets the state's `ActMark` |
@@ -94,3 +94,62 @@ Not: `TopicTag`'s coloured dot (the request's identity), menus, a link that alre
 | inbox.*, peers.* | state of a conversation by its kind; device and project: Name; feedback state by the task icons |
 | central.*, job.*, jobs.*, reminders.*, answers.log, notice.row, policy.* | outcome `CircleCheck` / `CircleAlert` / `Ban`; next run `Clock`, runs for `Timer`; new `Sparkles`; project Name |
 | market.*, claude.*, speech.*, telegram.*, remote.*, machine.*, browser.*, settings.*, whatsnew.* | installed `Check`; update `Download`; high risk `TriangleAlert`; withdrawn `Ban`; archived `Archive`; recommended `ThumbsUp`; in use `Check`; price `Coins`; sees pictures `Image`; a connection's transport `Cable`; on / off / blocked `Check` / `CircleSlash` / `Ban` |
+
+## Step 3: no bare dots (owner, 27 Dec, second picture)
+"Instead of only a round coloured dot, use a coloured icon; also look for other parts that are easier to know by an icon." A dot tells
+colour only, so he still has to read. **Rule 7: a coloured dot never stands for a thing or a state; its picture does, in the same colour.**
+Dots that stay: an unread / news dot, a dot laid over the corner of a button or face, an unsaved-tab dot, the colour choices of a colour
+picker, the key of a chart, the line dots of a timeline whose rows already have a face.
+
+### A request's own picture
+`src/web/lib/topic.icon.ts`: `topicIcon(name)` reads the request's short name (Indonesian or English) and gives the picture of what it is
+about; `TopicTag` and `TopicOpen` draw it in the request's colour (`TOPIC_TEXT[hue]`) where the dot was. The colour still tells two requests
+with the same picture apart, and the bar under the name keeps it. Whole words, lower case; the first group in the table that matches any word
+wins (subject before form: "Gambar permintaan" is a picture, "Kartu pengingat" a reminder). Nothing matches: `ClipboardList`. No setting, nothing for him to choose.
+
+| Words (id / en, with their usual forms) | Picture |
+|---|---|
+| rilis, pasang, pembaruan, versi / release, install, update | `Rocket` |
+| jadwal / schedule | `CalendarClock` |
+| pengingat / reminder | `BellRing` |
+| video, rekam / record | `Clapperboard` |
+| suara, bunyi, ucap / voice, sound | `AudioLines` |
+| telegram | `Send` |
+| browser, tiktok, situs / website | `Globe` |
+| koneksi, client, terputus, jaringan / connection, network | `Cable` |
+| kuota, biaya, token / quota, cost | `Coins` |
+| ingatan, otak, brain / memory | `Brain` |
+| terjemah, penerjemahan, bahasa, istilah / translate, language | `Languages` |
+| animasi, gerak, halus / animation, motion | `Sparkles` |
+| nama, wajah, kontak, people, orang, manager / name, face, contact | `UsersRound` |
+| agen, agent, helper, prompt, central | `Bot` |
+| ikon, penanda, tema, warna / icon, mark, theme, colour | `Shapes` |
+| gambar, foto, bukti, screenshot / picture, image, proof | `Image` |
+| garis waktu, jam / timeline, clock | `ChartGantt` |
+| ide / idea | `Lightbulb` |
+| catatan, readme, laporan, ringkasan / note, report, summary | `FileText` |
+| search, cari, saringan, sisir / find, filter | `Search` |
+| bug, macet, hilang, salah, nyasar, ganda, dobel / stuck, lost, wrong, double, broken | `Bug` |
+| cepat, tahan / fast, speed | `Gauge` |
+| bersih, tutup, rapikan / clean, close, tidy | `BrushCleaning` or the nearest the installed lucide has |
+| pengaturan / settings | `Settings` |
+| machine, mesin, aplikasi / computer, app | `Laptop` |
+| klik, tombol / click, button | `MousePointerClick` |
+| obrolan, chat, balas, balasan, bahas, tanya, pesan, pertanyaan / reply, ask, message, discuss | `MessagesSquare` |
+| kartu, widget, board, dashboard, halaman, panel, workspace, komponen / card, page | `LayoutDashboard` |
+
+### The other dots
+| Where | Picture |
+|---|---|
+| project groups (left list, its menus), "no group" | `Folders` in the group's colour, muted |
+| tags on the board (card, column) | `Tag` in the tag's colour, muted for none |
+| a project with a chat at hand (`ReadyDot`) | act `idle`, still, success tone: what "Idle" wears everywhere |
+| a contact or a device online / offline | `Wifi` success / `WifiOff` muted |
+| teams in the agents header and an agent's head | the team's own icon in the team's colour |
+| model dots left (tiers, analytics) | `ModelMark` |
+| "not checked" (managers list, remote card) | `CircleHelp` |
+| memory used by a chat | `Brain` in the level's colour |
+| rerouted share / a scope that needs a look / edited / a risky tool | `Shuffle` / `TriangleAlert` / `Pencil` / `ShieldAlert` |
+| voice status line, the engine's status, the owner's own browser | by tone `CircleCheck` / `TriangleAlert` / `OctagonX`; his browser `UserRound`, a login window `LogIn` |
+| what happened to a request; the steps of a browser recording | by outcome, on the line where the dot was |
+| a schedule's skipped run | `SkipForward` |
