@@ -1,4 +1,7 @@
-import type { Job, JobRun } from "../jobs/job.types.ts";
+import type { AskCheck, Job, JobRun } from "../jobs/job.types.ts";
+
+/** `POST /api/jobs/check`: what the card's choices need on this computer. */
+export interface JobCheckResponse { checks: AskCheck[] }
 
 /** A job as the dashboard shows it: the record plus what the page would otherwise have to work out. */
 export interface JobView extends Job {

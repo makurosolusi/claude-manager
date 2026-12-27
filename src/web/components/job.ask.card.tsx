@@ -11,7 +11,7 @@ import { isMissing, scheduleFrom, shownChecks, withProject, type AskCard } from 
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import { words } from "../../lang/lang.ts";
-import type { AskDeliver }from "../../jobs/job.types.ts";
+import type { AskDeliver } from "../../jobs/job.types.ts";
 import { TITLE_MAX, TITLE_MIN } from "../../jobs/job.limits.ts";
 
 const SAY = words(
@@ -75,7 +75,7 @@ function ProjectMenu({ label, trigger, value, projects, onChange }: { label: str
 }
 
 /** Mounted only while Claude is signed out: the app's own sign-in window. */
-function SignIn({ onDone }: { onDone: () => void }) {
+export function SignIn({ onDone }: { onDone: () => void }) {
   const auth = useAuth();
   const [open, setOpen] = useState(false);
   return (
@@ -113,7 +113,7 @@ export function AskCardView({ card, projects, stale, saving, onChange, onSignedI
       <div className="flex flex-wrap gap-2">
         <WhenChip when={card.when} tz={card.tz} onChange={(when) => onChange({ ...card, when })} />
         <ProjectMenu label={t.where} value={card.project} projects={projects} onChange={pickProject} trigger={(p) => (
-          <Button type="button" variant="outline" size="sm" className={CHIP} title={card.project || undefined} {...p}>
+          <Button type="button" variant="outline" size="sm" className={CHIP} {...p}>
             {card.project ? <FolderGit2 aria-hidden /> : <Central aria-hidden />}<span className="truncate">{name}</span><ChevronDown aria-hidden />
           </Button>
         )} />

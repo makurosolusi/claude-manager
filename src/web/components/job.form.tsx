@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { CircleAlert } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { AdvancedSection, wayOf } from "@/components/job.form.advanced.tsx";
+import { AskView } from "@/components/job.ask.view.tsx";
+import { AdvancedSection, wayOf }from "@/components/job.form.advanced.tsx";
 import { agentOptions, needsWho, projectOptions, WhatSection, WhoSection } from "@/components/job.form.what.tsx";
 import { WhenSection } from "@/components/job.form.when.tsx";
 import { Sheet } from "@/components/job.sheet.tsx";
@@ -13,6 +14,7 @@ import { COULDNT } from "@/lib/error.copy.ts";
 import { useLang } from "@/lib/lang.use.ts";
 import { words } from "../../lang/lang.ts";
 import { touchScreen } from "@/lib/first.field.ts";
+import { loadSentence } from "@/lib/job.ask.ts";
 import { blockedReason, clearDraft, closeRelay, editBody, EMPTY_FORM, formOf, isDirty, jobBody, LIMITS, loadDraft, saveDraft, serverField, validateForm, type CloseRelay, type FieldErrors, type FieldKey, type JobForm } from "@/lib/job.form.model.ts";
 import { browserTimeZone } from "@/lib/job.schedule.ts";
 import { jobAction, JOBS_PATH, runNowDone, writeJob, type JobView } from "@/lib/jobs.client.ts";
@@ -40,6 +42,7 @@ const SAY = words(
     discardChanges: "Discard your changes?", discardJob: "Discard this job?", discard: "Discard", keep: "Keep editing", stays: (id: string) => `Job ${id} stays as it was.`, lost: "Your changes to this job will be lost.",
     edit: (id: string) => `Edit job ${id}`, newJob: "New job", editDesc: "Changes apply from the next run; a new schedule moves the next run.",
     newDesc: "An agent that runs on its own, on a schedule or in a loop, within limits you set; or a Telegram message sent on a schedule.",
+    askDesc: "Write what you want and when. One sentence is enough.", back: "Write one sentence instead",
   },
   {
     recent: "Terbaru", startNow: (id) => `memulai jadwal ${id} sekarang`, saveJob: (id) => `menyimpan jadwal ${id}`, createJob: "membuat jadwal",
@@ -48,6 +51,7 @@ const SAY = words(
     discardChanges: "Buang perubahan Anda?", discardJob: "Buang jadwal ini?", discard: "Buang", keep: "Lanjut mengubah", stays: (id) => `Jadwal ${id} tetap seperti semula.`, lost: "Perubahan Anda pada jadwal ini akan hilang.",
     edit: (id) => `Ubah jadwal ${id}`, newJob: "Jadwal baru", editDesc: "Perubahan berlaku mulai giliran berikutnya; waktu baru memindahkan giliran berikutnya.",
     newDesc: "Agent yang berjalan sendiri, pada waktu tertentu atau berulang, dalam batas yang Anda tetapkan; atau pesan Telegram yang dikirim pada waktu tertentu.",
+    askDesc: "Tulis apa yang Anda mau dan kapan. Satu kalimat saja.", back: "Tulis satu kalimat saja",
   },
 );
 
@@ -61,10 +65,11 @@ export function doneOfRun(res: JobWriteResponse): JobDone {
   const failed = res.ran && (res.job.lastRun?.status === "failed" || res.job.lastRun?.status === "timeout");
   return { job: res.job, how: res.ran ? "ran" : "started", ...(failed ? { warning: runNowDone(res) } : {}) };
 }
-export interface JobDone { job: JobView; how: "created" | "started" | "ran" | "edited"; warning?: string }
-interface FormProps { initial?: Partial<JobForm>; editing?: JobView; usedProjects: readonly string[]; onDone: (d: JobDone) => void; onClose: () => void; relay: CloseRelay }
+/** `said` and `name`: the toast's own first and second line, for a job saved from one sentence. */
+export interface JobDone { job: JobView; how: "created" | "started" | "ran" | "edited"; warning?: string; said?: string; name?: string }
+interface FormProps { initial?: Partial<JobForm>; editing?: JobView; usedProjects: readonly string[]; onDone: (d: JobDone) => void; onClose: () => void; relay: CloseRelay; onBack?: (brief: string) => void }
 
-function Form({ initial, editing, usedProjects, onDone, onClose, relay }: FormProps) {
+function Form({ initial, editing, usedProjects, onDone, onClose, relay, onBack }: FormProps) {
   // Fixed for this opening: a refetched job (the detail page polls) must not move the baseline under the owner's edits.
   const [start] = useState(() => (editing ? formOf(editing) : { ...EMPTY_FORM, ...initial }));
   const [f, setF] = useState<JobForm>(() => (editing ? start : startForm(initial)));
@@ -166,6 +171,7 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay }: FormPr
     <>
       <form ref={formRef} noValidate onSubmit={(e) => void submit(e)} onKeyDown={onKey} className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain">
+          {onBack && <Button type="button" variant="link" size="sm" className="mx-1 mt-1 max-sm:min-h-11 sm:mx-3" onClick={() => onBack(f.brief)}>{t.back}</Button>}
           <WhatSection f={f} set={set} errors={errors} submitHint={editing ? t.hintSave : t.hintCreate} editing={!!editing} />
           {needsWho(f) && <WhoSection f={f} set={set} errors={errors} agents={agents} projects={projects} loading={agentsApi.loading || projectsApi.loading} />}
           <WhenSection n={needsWho(f) ? 3 : 2} f={f} set={set} errors={errors} tz={tz} now={now} />
@@ -184,21 +190,33 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay }: FormPr
         </footer>
       </form>
       <ConfirmDialog open={asking} title={editing ? t.discardChanges : t.discardJob} destructive confirmLabel={t.discard} cancelLabel={t.keep}
-        body={editing ? t.stays(editing.id) : t.lost}onCancel={() => setAsking(false)} onConfirm={() => { clearDraft(); setAsking(false); onClose(); }} />
+        body={editing ? t.stays(editing.id) : t.lost} onCancel={() => setAsking(false)} onConfirm={() => { clearDraft(); setAsking(false); onClose(); }} />
     </>
   );
 }
 
 interface Props { open: boolean; initial?: Partial<JobForm>; editing?: JobView; usedProjects: readonly string[]; onDone: (d: JobDone) => void; onClose: () => void }
 
-/** The job sheet: New job (from scratch, an example or an agent), or Edit job with `editing`. A new job's draft is kept for the tab; a changed form asks before it is dropped. */
+/**
+ * The job sheet. A new job is one sentence (job.ask.view.tsx), with the form behind "Set the details"; editing, an agent's
+ * job, a loop or a Telegram message open the form at once. An unsent sentence or form draft is kept for the tab; a changed
+ * form asks before it is dropped.
+ */
 export function JobSheet({ open, initial, editing, usedProjects, onDone, onClose }: Props) {
   const relay = useMemo(closeRelay, []);
   const t = SAY();
+  // Where he switched between the sentence and the form, and the sentence he took along. Forgotten on close.
+  const [swap, setSwap] = useState<{ form: boolean; text: string } | null>(null);
+  if (!open && swap) setSwap(null);
+  const formOnly = !!editing || !!initial?.agent || initial?.type === "loop" || initial?.type === "telegram";
+  const ask = !formOnly && !swap?.form;
   return (
     <Sheet open={open} title={editing ? t.edit(editing.id) : t.newJob} onClose={() => relay.request(onClose)}
-      description={editing ? t.editDesc : t.newDesc}>
-      <Form initial={initial} editing={editing} usedProjects={usedProjects} onDone={onDone} onClose={onClose} relay={relay} />
+      description={editing ? t.editDesc : ask ? t.askDesc : t.newDesc}>
+      {ask
+        ? <AskView initial={swap?.text ?? (initial?.brief || loadSentence())} usedProjects={usedProjects} onDone={onDone} onDetails={(text) => setSwap({ form: true, text })} />
+        : <Form initial={swap ? { brief: swap.text } : initial} editing={editing} usedProjects={usedProjects} onDone={onDone} onClose={onClose} relay={relay}
+            onBack={swap ? (text) => setSwap({ form: false, text }) : undefined} />}
     </Sheet>
   );
 }
