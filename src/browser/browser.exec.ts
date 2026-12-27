@@ -123,7 +123,7 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
       r = OPEN_VERBS.has(verb) ? await openPage(deps, call) : await deps.run(call);
     }
     if (rec.adsBlocked) {
-      r = { ...r, out: dropBlockedFailures(r.out), err: dropBlockedFailures(r.err) };
+      if (argv.includes("--observe")) r = { ...r, out: dropBlockedFailures(r.out) }; // any other output may be page text
       const target = OPEN_VERBS.has(verb) ? parsed.rest.slice(parsed.verbAt + 1).find((a) => !a.startsWith("-")) : undefined;
       const why = r.code !== 0 && target ? blockedOpenError(target) : null;
       if (why) r.err = why;

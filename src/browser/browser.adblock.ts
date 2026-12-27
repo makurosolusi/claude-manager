@@ -45,7 +45,13 @@ export function blockedOpenError(address: string): string | null {
   return isAdHost(host) ? `${host} is blocked here as an ad or tracker host; open it with \`claude-manager browser open <url> --with-ads\`.` : null;
 }
 
+// agent-browser 0.45.1 writes its network and page-error lines right under the observation header, before the page tree.
+const OBSERVED_REPORT_RE = /^(observation r\d+ [^\n]*\n)((?:(?:network|page error): [^\n]*(?:\n|$))+)/m;
 const FAILED_REQUEST_RE = /^network: failed \S+ (?:[a-z]+:\/\/)?([^/\s]+)[^\n]*(?:\n|$)/gim;
 
-/** agent-browser's output without the failed-request lines of listed hosts: blocking them is no trouble of the page's. */
-export const dropBlockedFailures = (out: string): string => out.replace(FAILED_REQUEST_RE, (line, host: string) => (isAdHost(host) ? "" : line));
+/**
+ * An `--observe` output without agent-browser's failed-request lines of listed hosts: blocking them is no trouble of
+ * the page's. Everything else stays, so page text that reads like such a line is never lost.
+ */
+export const dropBlockedFailures = (out: string): string =>
+  out.replace(OBSERVED_REPORT_RE, (_, header: string, report: string) => header + report.replace(FAILED_REQUEST_RE, (line, host: string) => (isAdHost(host) ? "" : line)));

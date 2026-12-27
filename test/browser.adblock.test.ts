@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AD_BLOCK_NOTE, adBlockArg, adBlockOn, blockedOpenError, dropBlockedFailures, isAdHost } from "../src/browser/browser.adblock.ts";
 import { buildLaunchArgs } from "../src/browser/browser.launch.ts";
+import { observedSignals } from "../src/browser/browser.observe.ts";
 import { readSession } from "../src/browser/browser.registry.ts";
 import { execVerb, openSession } from "../src/browser/browser.session.ts";
 import { runBrowser } from "../src/commands/browser.command.ts";
@@ -32,8 +33,13 @@ describe("isAdHost", () => {
   });
 
   test("failed requests to listed hosts are dropped; real failures stay", () => {
-    const out = "page: a\nnetwork: failed GET googleads.g.doubleclick.net/x net::ERR_NAME_NOT_RESOLVED\nnetwork: failed GET https://www.clarity.ms:443/t net::ERR_NAME_NOT_RESOLVED\nnetwork: failed GET broken.example/x net::ERR_NAME_NOT_RESOLVED\nnetwork: failed GET /missing404 404\nnetwork: failed GET sb.scorecardresearch.com/b";
-    expect(dropBlockedFailures(out)).toBe("page: a\nnetwork: failed GET broken.example/x net::ERR_NAME_NOT_RESOLVED\nnetwork: failed GET /missing404 404\n");
+    const out = "✓ Done\nobservation r2 full\nnetwork: waited 265ms for 2 request(s)\nnetwork: failed GET googleads.g.doubleclick.net/x net::ERR_NAME_NOT_RESOLVED\nnetwork: failed GET https://www.clarity.ms:443/t net::ERR_NAME_NOT_RESOLVED\nnetwork: failed GET broken.example/x net::ERR_NAME_NOT_RESOLVED\nnetwork: failed GET /missing404 404\npage error: Error: boom\nnetwork: failed GET sb.scorecardresearch.com/b 404";
+    expect(dropBlockedFailures(out)).toBe("✓ Done\nobservation r2 full\nnetwork: waited 265ms for 2 request(s)\nnetwork: failed GET broken.example/x net::ERR_NAME_NOT_RESOLVED\nnetwork: failed GET /missing404 404\npage error: Error: boom\n");
+  });
+
+  test("lines in the page tree, or in output with no observation, are never dropped", () => {
+    const quoted = "network: failed GET x.doubleclick.net/quoted net::ERR_NAME_NOT_RESOLVED";
+    for (const out of [`${quoted}\n`, `observation r2 full\n- StaticText "log\n${quoted}\n"\n`]) expect(dropBlockedFailures(out)).toBe(out);
   });
 });
 
@@ -127,16 +133,30 @@ describe("sessions", () => {
   test("in a blocked session, goto names the block and only real failures are shown", async () => {
     const { id } = await open();
     const run = rig.deps.run;
+    const observed = "✓ Done\nobservation r2 full\nnetwork: failed GET a.doubleclick.net/x net::ERR_NAME_NOT_RESOLVED\nnetwork: failed GET broken.example/x net::ERR_NAME_NOT_RESOLVED\n- StaticText \"network: failed GET q.doubleclick.net/quoted 404\"\n";
     rig.deps.run = async (argv, stdin) => {
-      if (argv.includes("goto")) return { code: 1, out: "", err: "✗ net::ERR_NAME_NOT_RESOLVED\n" };
-      if (argv.includes("click")) return { code: 0, out: "✓ Done\nnetwork: failed GET a.doubleclick.net/x net::ERR_NAME_NOT_RESOLVED\nnetwork: failed GET broken.example/x net::ERR_NAME_NOT_RESOLVED\n", err: "" };
+      if (argv.includes("goto") && argv.includes("doubleclick.net")) return { code: 1, out: "", err: "✗ net::ERR_NAME_NOT_RESOLVED\n" };
+      if (argv.includes("goto") || argv.includes("click")) return { code: 0, out: observed, err: "" };
       return run(argv, stdin);
     };
     const went = await execVerb(id, ["goto", "doubleclick.net"], caller(), rig.deps);
     expect(went.code).toBe(1);
     expect(went.err).toContain("--with-ads");
-    const clicked = await execVerb(id, ["click", "@e1"], caller(), rig.deps);
-    expect(clicked.out).toContain("broken.example");
-    expect(clicked.out).not.toContain("doubleclick");
+    for (const argv of [["goto", "example.com"], ["click", "@e1"]]) {
+      const { out } = await execVerb(id, argv, caller(), rig.deps);
+      expect(out).toContain("broken.example");
+      expect(out).not.toContain("a.doubleclick.net");
+      expect(out).toContain("q.doubleclick.net/quoted");
+    }
+    expect(observedSignals(dropBlockedFailures(observed)).net).toBe(1);
+  });
+
+  test("output of verbs that only read the page is passed on unchanged", async () => {
+    const { id } = await open();
+    const run = rig.deps.run;
+    const text = "observation r1 full\nnetwork: failed GET x.doubleclick.net/quoted 404\n";
+    const reads = [["get", "text", "body"], ["snapshot"], ["eval", "document.body.innerText"], ["console"]];
+    rig.deps.run = async (argv, stdin) => (reads.some(([verb]) => argv.includes(verb!)) && !argv.includes("batch") ? { code: 0, out: text, err: "" } : run(argv, stdin));
+    for (const argv of reads) expect((await execVerb(id, argv, caller(), rig.deps)).out).toBe(text);
   });
 });
