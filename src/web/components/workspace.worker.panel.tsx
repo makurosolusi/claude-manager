@@ -11,7 +11,7 @@ import { flyFrom, shownRect } from "@/lib/move.ts";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { Prose } from "@/components/workspace.message.tsx";
 import { Elapsed, Face, STATE_TONE } from "@/components/workspace.team.tsx";
-import { WorkerTree } from "@/components/workspace.worker.tree.tsx";
+import { StateLead, WorkerTree } from "@/components/workspace.worker.tree.tsx";
 import { WorkerRelay } from "@/components/workspace.worker.relay.tsx";
 import { actOfTool } from "@/lib/act.ts";
 import { noteReason } from "@/lib/chat.tool.line.ts";
@@ -122,7 +122,7 @@ export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hideP
           <h2 className="truncate text-sm font-semibold">{nick} <span className="font-normal text-muted-foreground">· {w.type}</span></h2>
           <p className="truncate text-xs text-muted-foreground">{taskText(workerLabel(w), hidePaths)}</p>
           <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground tabular-nums">
-            <ToneBadge tone={tone.tone}>{tone.label}</ToneBadge>
+            <ToneBadge tone={tone.tone} lead={<StateLead state={state} tool={group?.lastTool ?? w.lastTool} />}>{tone.label}</ToneBadge>
             {state === "working" ? <Elapsed since={w.startedAt} /> : w.endedAt && <span>{fmtSpan(Date.parse(w.endedAt) - Date.parse(w.startedAt))}</span>}
             {(l?.tokens ?? w.tokens) != null && <span>{t.tokens(fmtTokens((l?.tokens ?? w.tokens)!))}</span>}
           </p>
