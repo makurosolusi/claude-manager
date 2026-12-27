@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
-import { Check, CircleCheck, Coins, RefreshCw, ThumbsUp } from "lucide-react";
+import { Check, CircleCheck, Coins, RefreshCw, ThumbsUp, TriangleAlert } from "lucide-react";
+import { LineMark } from "@/components/settings.mark.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -164,9 +165,9 @@ function ModelGroup({ g, a, view, now, write, rec, auto, suggested, onUse, onRef
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Add {article(p.name)} {p.name} key in step 1 to use these models.
           <Button type="button" variant="outline" size="sm" className={TAP} onClick={() => void focusSpot(`speech-${p.id}`)}>Add key</Button></p>
       )}
-      {state === "failed" && <p role="alert" className="flex flex-wrap items-center gap-2 break-words text-sm text-tone-danger-fg">{failWords(p, list?.why)}
+      {state === "failed" && <p role="alert" className="flex flex-wrap items-center gap-2 break-words text-sm text-tone-danger-fg"><TriangleAlert aria-hidden className="size-3.5 shrink-0" />{failWords(p, list?.why)}
         <Button type="button" variant="outline" size="sm" className={TAP} onClick={onRefresh}>Try again</Button></p>}
-      {state === "stale" && <p className="text-sm text-tone-warning-fg">Showing the list from {agoText(list?.fetchedAt, now)}; {p.name} isn't answering.</p>}
+      {state === "stale" && <p className="text-sm text-tone-warning-fg"><LineMark icon={TriangleAlert} />Showing the list from {agoText(list?.fetchedAt, now)}; {p.name} isn't answering.</p>}
       {state === "no-address" && <p className="text-sm text-muted-foreground">Set {p.name}'s address in step 1 to list its models.</p>}
       {state === "ok" && !g.models.length && p.id !== "server" && <p className="text-sm text-muted-foreground">{p.name} offers no listening models right now.</p>}
       {state === "ok" && g.usable && !g.models.length && p.id === "server" && (
@@ -184,7 +185,7 @@ function ModelGroup({ g, a, view, now, write, rec, auto, suggested, onUse, onRef
                 <input type="radio" name={name} className="size-4 shrink-0" checked={auto ? is(a.using ?? rec, m) : chosen === m.id} disabled={!write || !g.usable} onChange={() => onUse(p.id, m.id)} />
                 <span className="flex min-w-0 flex-col">
                   <span className="text-sm font-medium [overflow-wrap:anywhere] text-foreground">{m.name}</span>
-                  <span className="break-words text-xs text-muted-foreground">{[priceWords(m.price), estimateWords(m.price, "listen"), langWords(m, lang)].filter(Boolean).join(" · ")}</span>
+                  <span className="break-words text-xs text-muted-foreground">{(priceWords(m.price) || estimateWords(m.price, "listen")) && <LineMark icon={Coins} small />}{[priceWords(m.price), estimateWords(m.price, "listen"), langWords(m, lang)].filter(Boolean).join(" · ")}</span>
                 </span>
               </label>
               <span className="flex flex-wrap items-center gap-1.5 max-sm:pb-1.5 max-sm:pl-7">
@@ -249,7 +250,7 @@ export function ListenView({ view, write, now, onChoice, models, onRefresh }: Ro
       <div className="flex flex-col gap-3 px-4 py-3" data-spot="speech-listen">
         <ProviderPick role="listen" view={view} lang={a?.lang ?? ""} disabled={!write} onPick={(id) => choose({ primary: id })} />
         {first && first === primary && <NowFirst role="listen" name={nameOf(view, first)} disabled={!write} onBack={() => choose({ primary: null })} />}
-        {error && <p role="alert" className="break-words text-sm text-tone-danger-fg">Couldn't save it: {error}</p>}
+        {error && <p role="alert" className="break-words text-sm text-tone-danger-fg"><LineMark icon={TriangleAlert} />Couldn't save it: {error}</p>}
         {models.error && !a && <Button type="button" variant="outline" size="sm" className={cn(TAP, "self-start")} onClick={onRefresh}>Try again</Button>}
       </div>
       <div className="flex flex-col gap-1">

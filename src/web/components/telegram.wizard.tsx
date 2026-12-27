@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Check } from "lucide-react";
+import { Check, Lock, TriangleAlert, WifiOff } from "lucide-react";
+import { LineMark } from "@/components/settings.mark.tsx";
 import type { BotInfo } from "../../telegram/telegram.types.ts";
 import type { TelegramStatus } from "../../telegram/telegram.verbs.types.ts";
 import { SecretStoreNote } from "@/components/secret.store.note.tsx";
@@ -97,20 +98,20 @@ export function TelegramWizard({ write }: { write: boolean }) {
   const t = SAY();
   if (!view.data) {
     return view.error
-      ? <p role="alert" className="text-sm text-tone-danger-fg">{t.failed} {view.error.message}</p>
+      ? <p role="alert" className="text-sm text-tone-danger-fg"><LineMark icon={TriangleAlert} />{t.failed} {view.error.message}</p>
       : <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>;
   }
-  if (!status) return <p role="status" className="text-sm text-muted-foreground">{t.hostDown}</p>;
+  if (!status) return <p role="status" className="text-sm text-muted-foreground"><LineMark icon={WifiOff} />{t.hostDown}</p>;
   const step = manual ?? stepOf(status);
   const go = (s: WizardStep | null) => { setManual(s); if (s === null) { setSaved(null); reload(); } };
   const onSaved = (bot: BotInfo, leaked: boolean) => { setSaved({ bot, leaked }); setManual(3); reload(); };
   const setup = step < 5 || manual !== null;
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {!write && <p className="text-xs text-fg-subtle">{t.readOnly}</p>}
-      {status.conflict && <p role="alert" className="text-sm text-tone-warning-fg">{t.conflict}</p>}
-      {status.tokenState === "dead" && <p role="alert" className="text-sm text-tone-danger-fg">{t.dead}</p>}
-      {status.tokenState === "unreadable" && <p role="alert" className="text-sm text-tone-warning-fg">{t.unreadable}</p>}
+      {!write && <p className="text-xs text-fg-subtle"><LineMark icon={Lock} small />{t.readOnly}</p>}
+      {status.conflict && <p role="alert" className="text-sm text-tone-warning-fg"><LineMark icon={TriangleAlert} />{t.conflict}</p>}
+      {status.tokenState === "dead" && <p role="alert" className="text-sm text-tone-danger-fg"><LineMark icon={TriangleAlert} />{t.dead}</p>}
+      {status.tokenState === "unreadable" && <p role="alert" className="text-sm text-tone-warning-fg"><LineMark icon={TriangleAlert} />{t.unreadable}</p>}
       <SecretStoreNote store={status.secretStore} />
       <Stepper step={step} />
       <section aria-label={t.step(step, STEP_TITLES()[step])} className="flex flex-col gap-3">

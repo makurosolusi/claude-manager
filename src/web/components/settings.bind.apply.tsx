@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { TriangleAlert } from "lucide-react";
+import { LineMark } from "@/components/settings.mark.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { getSession, loadSession } from "@/lib/api.write.ts";
@@ -104,10 +106,10 @@ export function BindApply({ onDone }: { onDone: () => void }) {
     <div className="flex flex-col items-start gap-2 sm:items-end">
       <ConfirmDialog open={asking} title={t.title} body={applyQuestion()} confirmLabel={t.applyNow} busy={busy} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); void apply(); }} />
       {!applied && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setAsking(true)}>{t.applyNow}</Button>}
-      {error && <span role="alert" className="text-xs text-tone-danger-fg">{error}</span>}
+      {error && <span role="alert" className="text-xs text-tone-danger-fg"><LineMark icon={TriangleAlert} small />{error}</span>}
       {reverted && !applied && (
         <span role="status" className="text-xs text-tone-warning-fg">
-          {t.reverted(addr(reverted.attempted), reverted.reason || null, addr(reverted.previous))}
+          <LineMark icon={TriangleAlert} small />{t.reverted(addr(reverted.attempted), reverted.reason || null, addr(reverted.previous))}
         </span>
       )}
       {applied && <BindApplied applied={applied} />}

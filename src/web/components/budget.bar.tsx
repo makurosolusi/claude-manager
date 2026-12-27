@@ -1,4 +1,5 @@
-import { CircleAlert, Leaf } from "lucide-react";
+import { CircleAlert, Leaf, TriangleAlert } from "lucide-react";
+import { LineMark } from "@/components/settings.mark.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -40,7 +41,7 @@ export function BudgetBar({ budget: b, readOnly, managerId, className }: Props) 
       >
         {SAY().settings}
       </a>
-      {b.error && <span role="alert" className="w-full text-tone-danger-fg">{b.error}</span>}
+      {b.error && <span role="alert" className="w-full text-tone-danger-fg"><LineMark icon={TriangleAlert} small />{b.error}</span>}
     </div>
   );
 }

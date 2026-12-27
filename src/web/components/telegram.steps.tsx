@@ -1,4 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from "react";
+import { Check, TriangleAlert } from "lucide-react";
+import { LineMark } from "@/components/settings.mark.tsx";
 import { cleanTokenPaste } from "../../server/telegram.leak.ts";
 import type { BotInfo } from "../../telegram/telegram.types.ts";
 import { NoticeBar } from "@/components/notice.bar.tsx";
@@ -55,8 +57,8 @@ function ShapeHint({ id, raw }: { id: string; raw: string }) {
   const shape = tokenShape(raw, cleanTokenPaste);
   const t = SAY();
   if (shape.kind === "empty") return <p id={id} className="text-xs text-muted-foreground">{t.looksLike} <Code>123456789:AA…</Code>{t.hidden}</p>;
-  if (shape.kind === "bad") return <p id={id} role="status" className="text-xs text-tone-danger-fg">{t.badShape}</p>;
-  return <p id={id} role="status" className="text-xs text-tone-success-fg">{t.good}{shape.trimmed ? t.trimmed : ""}.</p>;
+  if (shape.kind === "bad") return <p id={id} role="status" className="text-xs text-tone-danger-fg"><LineMark icon={TriangleAlert} small />{t.badShape}</p>;
+  return <p id={id} role="status" className="text-xs text-tone-success-fg"><LineMark icon={Check} small />{t.good}{shape.trimmed ? t.trimmed : ""}.</p>;
 }
 
 /** Saves `token` with `put`, then empties `field`, so the secret never stays in the page; on a failure the field keeps it for a retry. */
@@ -112,7 +114,7 @@ export function LeakWarning() {
   const t = SAY();
   return (
     <div role="alert" className="rounded-md bg-tone-warning-bg p-3 text-sm text-tone-warning-fg">
-      {t.leaked} <Code>/revoke</Code>{t.leakedRest}
+      <LineMark icon={TriangleAlert} />{t.leaked} <Code>/revoke</Code>{t.leakedRest}
     </div>
   );
 }
@@ -122,7 +124,7 @@ export function BotStep({ bot, leaked, onNext }: { bot: BotInfo; leaked: boolean
   const t = SAY();
   return (
     <div className="flex flex-col gap-3">
-      <p role="status" className="text-sm text-foreground">{t.confirmed} <strong>{bot.name}</strong> <span className="font-mono">@{bot.username}</span>.</p>
+      <p role="status" className="text-sm text-foreground"><LineMark icon={Check} />{t.confirmed} <strong>{bot.name}</strong> <span className="font-mono">@{bot.username}</span>.</p>
       {leaked && <LeakWarning />}
       <div><Button type="button" onClick={onNext}>{t.next}</Button></div>
     </div>

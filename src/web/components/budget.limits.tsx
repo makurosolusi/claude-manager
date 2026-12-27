@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { Gauge } from "lucide-react";
+import { Gauge, TriangleAlert } from "lucide-react";
+import { LineMark } from "@/components/settings.mark.tsx";
 import type { SmartSettings } from "../../config/config.smart.ts";
 import { Panel } from "@/components/budget.panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -96,7 +97,7 @@ export function BudgetLimits({ budget, managers, readOnly, busy, saved, onSave }
             </tbody>
           </table>
         )}
-        {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
+        {error && <p role="alert" className="text-xs text-tone-danger-fg"><LineMark icon={TriangleAlert} small />{error}</p>}
         {!readOnly && <Button type="submit" disabled={busy} className="self-start max-sm:min-h-11">{t.save}</Button>}
       </form>
     </Panel>

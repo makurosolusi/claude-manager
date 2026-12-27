@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { Server } from "lucide-react";
+import { Check, CircleSlash, Inbox, Server, TriangleAlert } from "lucide-react";
+import { DeviceName } from "@/components/name.mark.tsx";
+import { LineMark } from "@/components/settings.mark.tsx";
 import type { NodeSummary } from "../../nodes/nodes.view.types.ts";
 import type { NodeLinkResult, TelegramStatus } from "../../telegram/telegram.verbs.types.ts";
 import { NoticeBar } from "@/components/notice.bar.tsx";
@@ -87,17 +89,17 @@ export function TelegramRemotes({ status, disabled, onChange }: Props) {
     <section aria-label="Remotes" className="flex flex-col gap-3 border-t pt-4">
       <h3 className="flex items-center gap-1.5 text-sm font-medium text-foreground"><Server aria-hidden className="size-4 shrink-0 text-muted-foreground" />Remotes</h3>
       <p className="text-xs text-muted-foreground">{t.intro}</p>
-      {stale.length > 0 && <p role="alert" className="text-sm text-tone-warning-fg">{staleText(stale)}</p>}
+      {stale.length > 0 && <p role="alert" className="text-sm text-tone-warning-fg"><LineMark icon={TriangleAlert} />{staleText(stale)}</p>}
       {error && <NoticeBar tone="danger" onClose={() => setError(null)}>{error}</NoticeBar>}
       {rows.length === 0
-        ? <p className="text-sm text-muted-foreground">{t.none}</p>
+        ? <p className="text-sm text-muted-foreground"><LineMark icon={Inbox} />{t.none}</p>
         : (
           <ul aria-label={t.links} className="flex flex-col gap-1">
             {rows.map((r) => (
               <li key={r.node} className="flex flex-col gap-1 py-2 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex min-w-0 flex-col">
-                  <span className="truncate text-sm font-medium text-foreground">{r.node}</span>
-                  <span className={r.linked && !r.current ? "text-xs text-tone-warning-fg" : "text-xs text-muted-foreground"}>{linkText(r, Date.now())}</span>
+                  <DeviceName server name={r.node} className="text-sm font-medium text-foreground" />
+                  <span className={r.linked && !r.current ? "text-xs text-tone-warning-fg" : "text-xs text-muted-foreground"}><LineMark icon={!r.linked ? CircleSlash : r.current ? Check : TriangleAlert} small />{linkText(r, Date.now())}</span>
                 </div>
                 <div className="flex gap-2">
                   <Button type="button" size="sm" variant="outline" disabled={disabled || busy} onClick={() => run("link", [r.node])}>{r.linked ? t.again : t.link}</Button>

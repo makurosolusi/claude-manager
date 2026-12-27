@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { BadgeCheck, Ban,Code, Compass, Download, ExternalLink, FileCheck2, KeyRound, ShieldCheck, Sparkles, Store, TriangleAlert, FileCode2, UserRound, Wrench, type LucideIcon } from "lucide-react";
+import { BadgeCheck, Ban, Code, Compass, Download, ExternalLink, FileCheck2, KeyRound, ShieldCheck, Sparkles, Store, TriangleAlert, FileCode2, UserRound, Wrench, type LucideIcon } from "lucide-react";
 import type { DetailResponse, MarketView } from "../../server/market.types.ts";
 import { InstallChips, Rating, RiskBadge } from "@/components/market.card.tsx";
 import { CodeFiles } from "@/components/market.code.consent.tsx";

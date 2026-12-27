@@ -5,6 +5,9 @@ import { StatusBadge } from "@/components/claude.mcp.tsx";
 import { InstallChips } from "@/components/market.card.tsx";
 import { forwardIcon, kindIcon, linkIcon } from "@/components/remote.marks.ts";
 import { ServiceCardView } from "@/components/service.card.tsx";
+import { LineMark } from "@/components/settings.mark.tsx";
+import { LeakWarning } from "@/components/telegram.steps.tsx";
+import { NewMark } from "@/components/whatsnew.item.tsx";
 import { VoiceCardView } from "@/components/speech.voice.card.tsx";
 import { Ban, CircleHelp, CircleSlash, Info, OctagonX, Pause, TriangleAlert, WifiOff } from "lucide-react";
 import { SeenTile } from "@/components/browser.seen.tile.tsx";
@@ -51,6 +54,22 @@ describe("marks on the settings pages", () => {
   test("browser: watch only has the eye", () => {
     const seen = { id: "1", kind: "playwright", program: "a-program", firstSeen: 0, starter: null, copy: false, canStop: false } as never;
     expect(html(<SeenTile seen={seen} feed={null} connected={false} now={0} />)).toContain("lucide-eye");
+  });
+
+  test("a plain-text state keeps its line: the picture is inline and hidden from speech", () => {
+    const out = html(<p><LineMark icon={TriangleAlert} small />Failed</p>);
+    expect(out).toContain('aria-hidden="true"');
+    expect(out).toContain("inline");
+    expect(out).toContain("size-3");
+  });
+
+  test("telegram: a bad token shape warns with its picture", () => {
+    expect(html(<LeakWarning />)).toContain("lucide-triangle-alert");
+  });
+
+  test("what's new: an unread change sparkles instead of a dot", () => {
+    const out = html(<NewMark />);
+    expect(out).toContain("lucide-sparkles");
   });
 
   test("machine service: read-only is a lock", () => {

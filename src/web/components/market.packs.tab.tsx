@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Layers,SearchX, UserPlus, Users } from "lucide-react";
+import { Check, Layers, SearchX, UserPlus, Users } from "lucide-react";
 import type { PackCard, PackListView } from "../../server/market.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";

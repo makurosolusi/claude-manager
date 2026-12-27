@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Ban, TriangleAlert } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { OffRow } from "@/components/messages.off.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
@@ -81,7 +82,7 @@ export function AuditTab({ dataVersion }: { dataVersion: number }) {
 
   if (error) return (
     <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">
-      {error}<Button size="sm" variant="outline" onClick={() => void load()}>{SAY().retry}</Button>
+      <TriangleAlert aria-hidden className="size-3.5 shrink-0" />{error}<Button size="sm" variant="outline" onClick={() => void load()}>{SAY().retry}</Button>
     </div>
   );
   if (!entries) return <p role="status" className="text-sm text-muted-foreground">{SAY().loadingAudit}</p>;
@@ -99,7 +100,7 @@ function StopAll({ settings, manageHint, busy, onSave }: { settings: MessageSett
   if (!settings.stopAll) return <Button size="sm" variant="destructive" className="self-start max-sm:min-h-11" disabled={off} onClick={() => onSave({ stopAll: true })}>{SAY().stopAll}</Button>;
   return (
     <div role="status" className="flex flex-wrap items-center gap-2 rounded-md bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
-      {SAY().stopped}
+      <Ban aria-hidden className="size-3.5 shrink-0" />{SAY().stopped}
       <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={off} onClick={() => onSave({ stopAll: false })}>{SAY().resume}</Button>
     </div>
   );
@@ -173,7 +174,7 @@ export function MessagesSettings({ write, dataVersion }: { write: boolean; dataV
     <>
       <PageHeader title={s.label} description={s.description} />
       {refused ? <RemoteOnly what="Messages" /> : <>
-        {error && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">{error}<Button size="sm" variant="outline" onClick={() => void load()}>{SAY().retry}</Button></div>}
+        {error && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg"><TriangleAlert aria-hidden className="size-3.5 shrink-0" />{error}<Button size="sm" variant="outline" onClick={() => void load()}>{SAY().retry}</Button></div>}
         {manageHint && <p role="status" className="rounded-md bg-foreground/[0.04] px-3 py-2 text-sm text-muted-foreground">{manageHint}</p>}
         <MessagesSettingsView data={data} manageHint={manageHint} busy={busy} dataVersion={dataVersion}
           onSave={(p) => void run(SAY().saveSettings, () => saveSettings(p))} onTurnOn={(l) => void run(SAY().turnOn,() => turnOn(l.device, l.on))} />

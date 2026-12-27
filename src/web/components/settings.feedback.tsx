@@ -1,4 +1,6 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Check, CircleSlash, Clock, Lock, TriangleAlert } from "lucide-react";
+import { LineMark } from "@/components/settings.mark.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { AdvancedFold, SettingGroup } from "@/components/settings.generic.tsx";
@@ -155,7 +157,7 @@ export function TokenField({ set, disabled, onChanged }: { set: boolean; disable
   return (
     <>
       <form className="flex flex-col gap-2" onSubmit={submit}>
-        <p className="text-xs" role="status">{set ? <span className="text-tone-success-fg">{t.set}</span> : <span className="text-muted-foreground">{t.unset}</span>}</p>
+        <p className="text-xs" role="status">{set ? <span className="text-tone-success-fg"><LineMark icon={Check} small />{t.set}</span> : <span className="text-muted-foreground"><LineMark icon={CircleSlash} small />{t.unset}</span>}</p>
         <label htmlFor={field} className="sr-only">{t.tokenLabel}</label>
         <div className="flex flex-col gap-2 sm:flex-row">
           <Input ref={input} id={field} type="password" autoComplete="off" spellCheck={false} disabled={disabled || busy}
@@ -200,7 +202,7 @@ export function QueueCard({ view, disabled, onChanged, now = Date.now() }: { vie
   const oldServer = q.reason === "unauthorized"; // no token accepted: only a server update helps, so no Send now
   return (
     <div className="flex flex-col gap-2 text-sm">
-      <p role="status" className="font-medium">{q.waiting ? t.waiting(q.waiting) : t.delivered}</p>
+      <p role="status" className="font-medium"><LineMark icon={q.waiting ? Clock : Check} />{q.waiting ? t.waiting(q.waiting) : t.delivered}</p>
       {q.waiting > 0 && q.reason && (
         <div className="rounded-md bg-tone-warning-bg p-3 text-tone-warning-fg">
           {oldServer ? <p>{t.oldServer}</p> : <><p>{REASON_TEXT()[q.reason]}</p><p className="mt-1 text-xs">{REASON_FIX()[q.reason]}</p></>}
@@ -228,9 +230,9 @@ export function FeedbackSettings({ write, urlRow }: { write: boolean; urlRow: Re
   const t = SAY();
   return (
     <>
-      {locked && <p className="text-xs text-fg-subtle">{t.readOnly}</p>}
+      {locked && <p className="text-xs text-fg-subtle"><LineMark icon={Lock} small />{t.readOnly}</p>}
       {!v && (view.error
-        ? <p role="alert" className="text-sm text-tone-danger-fg">{t.loadFailed(failureText(view.error))}</p>
+        ? <p role="alert" className="text-sm text-tone-danger-fg"><LineMark icon={TriangleAlert} />{t.loadFailed(failureText(view.error))}</p>
         : <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>)}
       {v && (
         <>

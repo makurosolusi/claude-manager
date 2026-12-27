@@ -1,4 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
+import { WifiOff } from "lucide-react";
+import { LineMark } from "@/components/settings.mark.tsx";
 import { TG_KINDS, type TelegramSettings, type TgKind } from "../../telegram/telegram.types.ts";
 import type { TelegramStatus } from "../../telegram/telegram.verbs.types.ts";
 import { SELECT } from "@/components/budget.panel.tsx";
@@ -86,7 +88,7 @@ export function TelegramPrefs({ status, settings, disabled, onChange, onReplaceT
           {managers.map((m) => <option key={m.id} value={m.id}>{m.name ?? originOf(m)}</option>)}
         </Select>
       </Row>
-      {choices === "host-down" && <p role="status" className="pb-2 text-xs text-muted-foreground">{telegramHostDownText()}</p>}
+      {choices === "host-down" && <p role="status" className="pb-2 text-xs text-muted-foreground"><LineMark icon={WifiOff} small />{telegramHostDownText()}</p>}
       <fieldset className="flex flex-col gap-1.5 py-2">
         <legend className="pb-1 text-sm font-medium text-foreground">{t.what}</legend>
         {TG_KINDS.map((k) => (
