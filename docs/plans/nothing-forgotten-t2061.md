@@ -272,6 +272,41 @@ table as `sweepOld` does). In one transaction: every open step whose parent is `
 table above would close under a **host** close, closes with `closeWith(db, step, parent.id, …, "host", now)`, so the Undo of the parent's
 last move opens it again. Returns how many. The marker is there → 0 and nothing is written. Nothing calls it yet: package W does.
 
+### Wiring ship 1 in detail (package W1)
+
+Files: `tasks/tasks.host.ts`, `tasks/tasks.verbs.types.ts`, `tasks/tasks.mcp.ts`, `host/host.types.ts` (HOST_VERBS), `tools/tools.words.cm.ts`,
+`docs/managers.md`, tests `tasks.host.test.ts`, `tasks.mcp.test.ts`.
+
+**A fresh snapshot.** The end-of-turn check reads `open.json`, which the ticker writes only every 10 s: a task closed or a question asked
+just before the end of a turn would still be named. All writers in the host share one connection, so SQLite's `total_changes()` says cheaply
+whether anything was written. One function `freshSnapshot()` in `startTasks`: read `SELECT total_changes() AS n`; the same number as at its
+last write → return; else write the snapshot as the tick does (same `openWritten`) and keep the number. An error goes to `log`, never to the
+caller. Callers: the wrapper around every `tasks.*` handler, after `tellChanged()`, and a timer of 1 s (`unref`, cleared in `dispose`) for
+the writers outside `tasks.*` (questions, handover, board). The tick keeps its own unconditional step.
+
+**The sweep.** `sweepSteps(db, now())` runs in `tasksTick` as its own step "steps under closed tasks", before "finished requests". A number
+above 0 is one log line `tasks: closed N steps left open under closed tasks`.
+
+**Verb `tasks.hanging`** `{ managerId?: string; project?: string; limit?: number }` → `{ rows: HangRow[]; counts: HangCounts; more: number }`:
+`hangingOf` with the host's clock, rows without material, the first `limit` (whole number 1 to 200, default 50; anything else is a
+`CliError`), `more` = rows left out. `counts` always covers all. Read-only; in `TASK_VERBS`, `TasksVerbs` and `HOST_VERBS`.
+
+**`requests_pending`** answers with both lists, the unfiled messages first and as now, then the open work of this manager:
+
+```
+No unfiled owner requests.
+
+Open work: 7 (1 working, 4 yours, 1 waits on the owner, 1 put off). Not counted: 12 documents and notes.
+1/7 T-2061 [request, in progress, working] Pastikan tidak ada … : a helper is working
+2/7 T-2070 [step of T-2061, todo, yours] Sambungkan bagian pertama: not started
+```
+
+The turn words are those of `TURN_WORDS` in `policy/carry.ts` (export them, one set of words). A title is flattened, masked with
+`redactSecrets` and cut at 80 characters. Rows left out: a last line `(N more; ask with a higher limit)`. No open work: `No open work.`
+`limit` applies to each list. When only `tasks.hanging` fails (an older host answers "unknown verb"), the messages are still returned with a
+last line `Open work could not be read: <why>`. The description says it: "What is still open: the owner's messages not filed yet, and every
+open task of yours with whose turn it is. Look here before you end your work." `tools.words.cm.ts` says the same in both languages.
+
 ## Cases
 
 1. A chat is condensed with 30 open items and a very long conversation → every open item is named or counted; files and commands give way first.
