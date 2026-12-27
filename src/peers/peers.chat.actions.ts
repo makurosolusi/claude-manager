@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { CENTRAL_HINT, centralOf, crossProjectRefusal } from "../host/central.rules.ts";
 import { loadState } from "../host/host.state.ts";
+import { personName } from "../host/manager.people.ts";
 import type { ManagerRecord } from "../host/manager.record.ts";
 import { ownerNamed } from "../host/owner.words.ts";
 import { cleanLine, noMentions } from "../nodes/nodes.text.ts";
@@ -69,7 +70,7 @@ export async function callText(ctx: PeersCtx, db: Database, managers: readonly L
   const dev = (card.device ?? {}) as Record<string, unknown>;
   // A friend's card is answered from what this device already holds, plus its project and status: no user, name or task text.
   if (onFriendDevice(db, target)) {
-    return [`Answered by the host, no model woken: ${show(target.address)}`, `  device ${show(target.deviceName)} (${showId(target.deviceId)})`, `  project ${plainWord(card.project)}, manager ${show(target.call ?? target.label)}, ${plainStatus(card.status)}`].join("\n");
+    return [`Answered by the host, no model woken: ${show(target.address)}`, `  device ${show(target.deviceName)} (${showId(target.deviceId)})`, `  project ${plainWord(card.project)}, manager ${show(target.call ? personName(target.call) : target.label)}, ${plainStatus(card.status)}`].join("\n");
   }
   return [`Answered by the host, no model woken: ${show(card.address)}`, `  device ${show(dev.name)} (${showId(String(dev.id ?? ""))}), user ${show(dev.user)}`, `  project ${show(card.project)}, manager ${show(card.name ?? card.label)}, ${show(card.status, 20)}`, `  on: ${card.task ? show(card.task) : "(no task title)"}`].join("\n");
 }

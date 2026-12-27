@@ -1,3 +1,4 @@
+import { personName } from "../../host/manager.people.ts";
 import { words } from "../../lang/lang.ts";
 import { personaOf, type Persona } from "../../roles/roles.persona.ts";
 import type { DivisionView, PoolAgent } from "../../server/divisions.types.ts";
@@ -18,8 +19,8 @@ export const personaFor = (name: string, from: readonly PoolAgent[] | Kind = [])
 /** Who answers a chat: the face role, the nickname and where it sits ("Manager · Default"). Plain Claude is just "Claude". `icon` is a division manager's own face (`bot:<id>:<colour>`). */
 export interface Speaker { role: string; nickname: string; title: string; team?: string; manager: boolean; icon?: string | null; /** The manager's call name and animal id (host-assigned), when it has them. */ call?: string; animal?: string }
 
-/** How the activity panel names the speaker: its call name ("kambing"), else its persona's nickname. */
-export const speakerName = (s: Pick<Speaker, "nickname" | "call">): string => s.call ?? s.nickname;
+/** How the activity panel names the speaker: its call name ("Kambing"), else its persona's nickname. */
+export const speakerName = (s: Pick<Speaker, "nickname" | "call">): string => (s.call === undefined ? s.nickname : personName(s.call));
 
 export const CLAUDE_SPEAKER: Speaker = { role: "claude", nickname: "Claude", title: "Claude", manager: false };
 

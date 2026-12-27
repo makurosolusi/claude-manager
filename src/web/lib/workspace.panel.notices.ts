@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { ToastSpec } from "@/components/workspace.panel.ui.tsx";
 import { stopWhy } from "@/lib/workspace.suggest.ts";
 import { words } from "../../lang/lang.ts";
+import { personName } from "../../host/manager.people.ts";
 import type { ManagersSocket } from "@/lib/managers.socket.ts";
 import type { ShellHint, useShells } from "@/lib/workspace.shells.ts";
 
@@ -32,7 +33,7 @@ export function useAgentInputToast(socket: ManagersSocket, enabled: boolean, toa
       if (f.hint.kind !== "agent-input") return;
       const t = SAY();
       const verb = f.hint.verb === undefined || f.hint.verb === "ran" ? t.ran : f.hint.verb === "suggests" ? t.suggests : f.hint.verb;
-      toast({ text: t.hint(f.hint.by, verb, f.hint.text) });
+      toast({ text: t.hint(personName(f.hint.by), verb, f.hint.text) });
     });
   }, [socket, enabled]);
 }

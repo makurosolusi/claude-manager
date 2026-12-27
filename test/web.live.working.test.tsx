@@ -47,7 +47,7 @@ describe("working menu", () => {
 
   test("groups by project, then manager, with the running workers only", () => {
     expect(tree.map((p) => p.name)).toEqual(["shop"]);
-    expect(tree[0]!.managers.map((m) => m.call)).toEqual(["otter", "parrot"]);
+    expect(tree[0]!.managers.map((m) => m.call)).toEqual(["Otter", "Parrot"]);
     expect(tree[0]!.managers[1]!.workers).toEqual([{ id: "t1", role: "coder", title: "Add the login form", elapsed: "4m" }]);
   });
 
@@ -57,7 +57,7 @@ describe("working menu", () => {
     expect(tree[0]!.href).toBe(tree[0]!.managers[0]!.href);
     const html = renderToStaticMarkup(createElement(WorkingList, { tree }));
     expect(html).toContain('href="#/workspace?root=%2Fw%2Fshop&amp;chat=m1"');
-    expect(html).toContain("parrot");
+    expect(html).toContain("Parrot");
     expect(html).toContain("Add the login form");
     expect(html).toContain("4m");
   });
@@ -92,7 +92,8 @@ describe("working menu", () => {
 
 describe("one name for a manager", () => {
   test("the call name wins, the persona is only the fallback", () => {
-    expect(callNameOf(rec("a", { callName: " parrot " }))).toBe("parrot");
+    expect(callNameOf(rec("a", { callName: " parrot " }))).toBe("Parrot");
+    expect(callNameOf(rec("a", { callName: "  " }))).toBe("Max");
     expect(callNameOf(rec("a"))).toBe("Max");
     expect(callNameOf(rec("a"), "Ezra")).toBe("Ezra");
   });

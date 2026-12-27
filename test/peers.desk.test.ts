@@ -428,7 +428,7 @@ describe("bypasses", () => {
     expect(argv).toEqual([
       "/x/claude", "-p", "--model", "haiku", "--output-format", "json", "--json-schema",
       '{"type":"object","properties":{"reply":{"type":["string","null"]},"ask":{"type":["string","null"]}},"required":["reply","ask"],"additionalProperties":false}',
-      "--no-session-persistence", "--permission-prompts", "none", "--max-budget-usd", "0.02", "--system-prompt", deskSystemPrompt("baru", "home"),
+      "--no-session-persistence", "--permission-prompts", "none", "--max-budget-usd", "0.02", "--system-prompt", deskSystemPrompt("Baru", "home"),
       "--tools", "", "--strict-mcp-config", "--setting-sources", "",
     ]);
     expect(opts.timeoutMs).toBe(60_000);
@@ -447,7 +447,7 @@ describe("what leaves this device", () => {
     for (let i = 1; i < 13; i++) s.send({ thread: m.thread, text: `n${i}` });
     for (let i = 0; i < 2; i++) await s.tick();
     const given = s.runs[1]!.opts.stdin;
-    expect(given).toContain("- You answer for: baru\n- Project: web\n- Working on: Fix the login page\n");
+    expect(given).toContain("- You answer for: Baru\n- Project: web\n- Working on: Fix the login page\n");
     expect(given.split("\n").filter((l) => l.startsWith("{")).map((l) => (JSON.parse(l) as { text: string }).text)).toEqual(Array.from({ length: 12 }, (_, i) => `n${i + 1}`));
     expect(given).not.toContain("other conversation");
   });
@@ -456,7 +456,7 @@ describe("what leaves this device", () => {
     const s = await setup({ perms: { directory: false } });
     s.send();
     await s.tick();
-    expect(s.runs[0]!.opts.stdin).toContain("- You answer for: baru");
+    expect(s.runs[0]!.opts.stdin).toContain("- You answer for: Baru");
     for (const no of ["Project:", "login page"]) expect(s.runs[0]!.opts.stdin).not.toContain(no);
   });
 

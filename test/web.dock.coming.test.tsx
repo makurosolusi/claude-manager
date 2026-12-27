@@ -147,7 +147,7 @@ describe("Working now: other projects (W19)", () => {
   const quiet: RunData = { speaker, live: false, mood: "done", label: "Done", bots: [], shells: [], shellInfos: [] };
   const rows = elsewhereOf([mgr("me", "app", "working"), mgr("twin", "app", "working"), mgr("kucing", "toko-online", "working", { workers: 2 }), mgr("elang", "blog", "needs_you"), mgr("rusa", "old", "exited"), mgr("gajah", "idle", "waiting")], "me", NOW);
   test("who works or waits in another project, who waits first; not this project, nobody at rest", () => {
-    expect(rows.map((r) => [r.call, r.project, r.waits])).toEqual([["elang", "blog", true], ["kucing", "toko-online", false]]);
+    expect(rows.map((r) => [r.call, r.project, r.waits])).toEqual([["Elang", "blog", true], ["Kucing", "toko-online", false]]);
     expect(elsewhereOf([mgr("kucing", "toko-online", "working")], "unknown", NOW)).toEqual([]);
   });
   test("one closed line, a link for each", () => {
@@ -156,7 +156,7 @@ describe("Working now: other projects (W19)", () => {
     const out = renderToStaticMarkup(createElement(Elsewhere, { rows }));
     expect(out).toMatch(/^<details class/); // closed
     expect(out).toContain('href="#/workspace?chat=kucing"');
-    expect(text(out)).toContain("kucing · toko-online 2 helpers");
+    expect(text(out)).toContain("Kucing · toko-online 2 helpers");
   });
   test("work there never brings the card up in a quiet chat; somebody who waits for him does", () => {
     const working = rows.filter((r) => !r.waits);

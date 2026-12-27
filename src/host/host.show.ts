@@ -3,6 +3,7 @@ import { maskText } from "../claude/secret.mask.ts";
 import type { DriveVerbs } from "./drive.types.ts";
 import { centralOnly, driveVerbs, type DriveDeps } from "./host.drive.ts";
 import type { HostEvent } from "./host.event.types.ts";
+import { personName } from "./manager.people.ts";
 
 // `ui.show`: a manager offers to show the owner a spot on the dashboard he has open. The host broadcasts a `show` event to every
 // subscriber; the dashboard server passes it to owner tabs only, and the tab asks first: nothing moves until the owner clicks.
@@ -60,7 +61,7 @@ export function showVerbs(d: ShowDeps) {
       last.set(key, at);
       const delivered = d.tabs();
       if (!delivered) return { delivered: 0 };
-      const by = (args.managerId && d.nameOf(args.managerId)) || "A manager";
+      const by = personName((args.managerId && d.nameOf(args.managerId)) || "") || "A manager";
       d.emit({ type: "show", id: crypto.randomUUID(), ...ok, by, at });
       return { delivered };
     },

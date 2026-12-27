@@ -14,6 +14,9 @@ export const PEOPLE: readonly string[] = [
   "gilang", "rini", "raka", "nurul", "tegar", "hanifah", "candra", "zulfa", "yudha", "keisha",
 ];
 
+/** A call name as a person reads it: "surya" is "Surya"; one with a capital stays as it is. Stored names, ids and addresses stay lowercase. */
+export const personName = (call: string): string => (/\p{Lu}/u.test(call) ? call : call.charAt(0).toUpperCase() + call.slice(1));
+
 /** A stable 32-bit hash of `s` (FNV-1a), so the same manager id always starts at the same name. */
 export function hashId(s: string): number {
   let h = 0x811c9dc5;

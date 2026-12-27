@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { appDir } from "../app.paths.ts";
 import { claudeCmd } from "../claude/claude.bin.ts";
 import { oneshot, OneshotError, type OneshotRun } from "../claude/claude.oneshot.ts";
+import { personName } from "../host/manager.people.ts";
 import { cleanLine, stripInvisible } from "../nodes/nodes.text.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import { bodyOf, fairly, finish, gate, openJobs, type Gate, type Job } from "./peers.auto.ts";
@@ -108,7 +109,7 @@ async function answerGroup(ctx: DeskCtx, db: Database, me: Identity, jobs: reado
     if (!before.ok) return before.owner ? holdAll(db, me.deviceId, mine, null) : off(before);
     countTurn(db, first.from_device, first.thread_id, now);
     const m = before.manager;
-    const name = cleanLine(m.call || m.name || labelTail(m.label), FACT_CHARS);
+    const name = cleanLine(personName(m.call ?? "") || m.name || labelTail(m.label), FACT_CHARS);
     const r = await oneshot({
       purpose: "contact_reply", prompt: deskPrompt(before.contact, m, before.hidden, name, transcript(db, me.deviceId, first.from_device, first.thread_id)),
       systemPrompt: deskSystemPrompt(name, cleanLine(me.name, FACT_CHARS)), schema: DESK_SCHEMA, model: ctx.model(), budgetUsd: DESK_BUDGET_USD,

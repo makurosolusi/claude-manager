@@ -33,7 +33,7 @@ describe("a manager's face", () => {
     const face = html(<ManagerAvatar animal="lena" call="lena" size={16} />);
     expect(face).toContain('data-m="still"');
     expect(face).toContain('width="20"');
-    expect(face).toContain('aria-label="lena"');
+    expect(face).toContain('aria-label="Lena"');
     expect(face).not.toContain("mg-ring");
     expect(row(null)).toContain('data-m="still"');
   });
@@ -42,7 +42,7 @@ describe("a manager's face", () => {
     expect(out).toContain('data-m="working"');
     expect(out).toContain('stroke="#3b82f6"');
     expect(out).toContain('class="mg-head"');
-    expect(out).toContain('aria-label="lena, working"');
+    expect(out).toContain('aria-label="Lena, working"');
     expect(out).not.toContain("data-mark");
     expect(out).toContain("text-tone-info");
   });
@@ -107,7 +107,7 @@ describe("a manager's face", () => {
   test("the manager's own face takes the place of the role's face, decorative beside its name", () => {
     const out = html(<BotIdentity name="manager" manager animal="lena" label="lena" act="think" />);
     expect(out).toContain('data-m="working"');
-    expect(out).not.toContain("lena, working");
+    expect(out).not.toContain("Lena, working");
     expect(out).not.toContain("data-s=");
   });
   test("the newest former name, only when there is one", () => {

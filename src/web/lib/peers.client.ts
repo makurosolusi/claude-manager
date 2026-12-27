@@ -1,3 +1,4 @@
+import { personName } from "../../host/manager.people.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import { CENTRAL_NAME } from "./central.ts";
 import { COULDNT } from "./error.copy.ts";
@@ -126,9 +127,8 @@ export const MUTE_CHOICES: readonly { value: MuteFor; label: string }[] = [
 export const muteTarget = (target: { device: string } | { thread: string }, span: MuteFor) => post<{ mutedUntil: number | null }>("mute", { ...target, for: span });
 export const setPerms =(device: string, patch: PermsPatch) => post<{ contact: { perms: PeerPerms } }>("perms", permsBody(device, patch));
 
-const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 /** A manager's name as the thread list writes it (peers.api.review.ts person). */
-export const managerName = (m: Pick<PeerManager, "call" | "name" | "label">): string => (m.call ? capital(m.call) : m.name ?? m.label);
+export const managerName = (m: Pick<PeerManager, "call" | "name" | "label">): string => (m.call ? personName(m.call) : m.name ?? m.label);
 /** Who a new conversation with a device goes to, and whose face stands for it: its Central, else a manager that has not ended, else the first one. */
 export function mainManager(projects: readonly PeerProject[]): PeerManager | null {
   const all = projects.flatMap((p) => p.managers);

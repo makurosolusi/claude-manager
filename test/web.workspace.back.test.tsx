@@ -83,7 +83,7 @@ describe("7: every chat row has its manager's animal and whole name", () => {
     const line = buildSidebar({ roots: [root("/p/api")], doc: emptySidebar(), managers: [chat("a", "/p/api")], titleOf: () => "A title", sort: "manual", filters: NO_FILTERS, query: "", now: NOW }).flat[0]!.chats[0]!;
     const html = renderToStaticMarkup(createElement(LiveRow, { c: line, hint: "", href: "#", current: false, onNavigate: noop, select }));
     expect(html).toContain('data-animal="kambing"');
-    expect(html).toMatch(/data-slot="who" class="flex max-w-full flex-none">.*kambing-gunung-yang-tinggi/);
+    expect(html).toMatch(/data-slot="who" class="flex max-w-full flex-none">.*Kambing-gunung-yang-tinggi/);
     expect(html).toMatch(/class="[^"]*line-clamp-2[^"]*">A title</);
   });
   test("an earlier chat, whose animal is no longer known, has its manager's face and name; plain Claude too", () => {
@@ -125,7 +125,7 @@ describe("20: the chats under every project", () => {
   const managers = [chat("a", "/p/api"), ...Array.from({ length: 7 }, (_, n) => chat(`w${n}`, "/p/web"))];
   test("folded until he opens them, also for the project he is in", () => {
     const html = tree({ managers });
-    expect(html).toContain('aria-label="api, kambing-gunung-yang-tinggi, 1 chat in api, folded"'); // the project's own row still names its manager
+    expect(html).toContain('aria-label="api, Kambing-gunung-yang-tinggi, 1 chat in api, folded"'); // the project's own row still names its manager
     expect(html).toMatch(/aria-label="1 chat in api, folded"/);
     expect(html).not.toContain("Chat a");
     expect(html).not.toContain("Chat w0");

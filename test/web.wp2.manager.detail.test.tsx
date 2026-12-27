@@ -44,7 +44,7 @@ describe("team tab", () => {
   });
   test("the manager by call name on top (persona nickname without one); no path as its name", () => {
     const h = renderToStaticMarkup(<TeamPanel manager={rec({ callName: "otter" })} workers={[]} workerViews={[worker()]} tools={{}} readOnly />);
-    expect(h).toContain(">otter<");
+    expect(h).toContain(">Otter<");
     expect(h).not.toContain(`>${managerPersona("frontend").nickname}<`);
     expect(renderToStaticMarkup(<TeamPanel manager={rec()} workers={[]} workerViews={[worker()]} tools={{}} readOnly />)).toContain(`>${managerPersona("frontend").nickname}<`);
     expect(h).toContain("Manager · shop-web"); // the division list is not loaded in a static render
