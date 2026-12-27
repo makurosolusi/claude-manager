@@ -4,6 +4,7 @@ import { withoutLabels } from "../attachments/picture.marks.ts";
 import { parsePeer, peerText } from "../managers/peer.message.ts";
 import { fenceAfter, heldBack, takeMarks } from "../managers/topic.mark.ts";
 import { stripRef } from "../tasks/reply.line.ts";
+import { TURN_END_PREFIX } from "../policy/turn.end.ts";
 import { GATE_FEEDBACK_PREFIX } from "../verify/verify.types.ts";
 import { contextWindow } from "../server/context.window.ts";
 import { mapCommandUser } from "./chat.events.tasks.ts";
@@ -174,6 +175,7 @@ export function mapUser(m: Json, st: MapState): UiEvent | null {
     return { type: "tool_result", toolUseId: str(tr.tool_use_id), isError: tr.is_error === true, preview: preview(textOf(tr.content)), ...(images.length ? { images } : {}) };
   }
   const text = textOf(content);
-  if (text.includes(GATE_FEEDBACK_PREFIX)) return null; // the verify-stop gate talks to the manager only: it reads it from the hook, the owner's chat shows nothing
+  // The verify-stop blocks talk to the manager only: it reads them from the hook, the owner's chat shows nothing.
+  if (text.includes(GATE_FEEDBACK_PREFIX) || text.includes(TURN_END_PREFIX)) return null;
   return text && !isImageHint(text) ? { type: "notice", text } : null; // e.g. "[Request interrupted by user]"
 }

@@ -94,6 +94,25 @@ describe("hook verify-subagent / verify-post / verify-stop (CLI)", () => {
     expect((await stop("All done.")).stdout).toBe("");
   });
 
+  test("verify-stop names open work once, after the gate, and only for a manager", async () => {
+    e = hookEnv();
+    mkdirSync(join(e.app, "tasks"), { recursive: true });
+    writeFileSync(join(e.app, "tasks", "open.json"), JSON.stringify({ v: 1, managers: { [HOST]: [{ id: 7, title: "tidy the list", status: "todo", priority: 2, turn: "manager" }] }, projects: {} }));
+    const kept = join(e.app, "tasks", "turn.end", `${HOST}.json`);
+    const stop = (o: object = {}, env: Record<string, string> = {}) => run("verify-stop", { session_id: SESSION, transcript_path: parent(), cwd: e.project, hook_event_name: "Stop", last_assistant_message: "All done.", background_tasks: [], ...o }, env);
+    expect((await stop({ agent_id: "aaaa1111bb" })).stdout).toBe("");
+    expect((await stop({}, { CLAUDE_MANAGER_HOST_SESSION: "" })).stdout).toBe("");
+    writeTranscript(parent(), [{ text: "launching" }], "claude-opus-5-5");
+    worker("dddd4444ee", [{ brief: "x" }, { edit: join(e.project, "auth/login.ts") }]);
+    await run("verify-subagent", stopInput("dddd4444ee", "STATUS: DONE\nfixed login"));
+    expect(JSON.parse((await stop()).stdout).reason).toContain("r-dddd4444");
+    expect(existsSync(kept)).toBe(false); // the gate's block left this check for the next end
+    const next = await stop({ last_assistant_message: "Still waiting." });
+    expect(JSON.parse(next.stdout)).toMatchObject({ decision: "block", reason: expect.stringContaining("Open work that is your turn (1): T-7 tidy the list (not started).") });
+    expect(next.code).toBe(0);
+    expect((await stop({ last_assistant_message: "Still waiting." })).stdout).toBe("");
+  });
+
   test("a screen report stays blocked until a tester briefed with its id opened a picture", async () => {
     e = hookEnv();
     writeTranscript(parent(), [{ text: "launching" }], "claude-opus-5-5");

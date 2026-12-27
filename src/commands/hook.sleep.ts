@@ -38,7 +38,9 @@ const roots = (input: SleepHookInput) => sleepRoots(input, { CLAUDE_PROJECT_DIR:
 /** Sleep scope "managers" covers host children only (sleep hooks left in a settings file must not reach other sessions). */
 const covered = (snap: PolicySnapshot) => !!snap.sleep && sleepCovers(snap.sleep, process.env.CLAUDE_MANAGER_HOST_SESSION);
 /** The host paused this session's manager for the budget; a missing mod state means no pause. A bad one throws (no continuation). */
-const budgetPaused = (sessionId: string) => readModState()?.perManager?.[sessionId]?.dropPrompts === true;
+export const budgetPaused = (sessionId: string) => readModState()?.perManager?.[sessionId]?.dropPrompts === true;
+/** The owner is asleep and the sleep window covers this session. */
+export const asleepNow = (input: HookInput, snap: PolicySnapshot, now: Date) => covered(snap) && asleepAt(snap, now, roots(input));
 
 const deny = (reason: string, rule: string): Outcome =>
   ({ out: JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }), decision: "deny", rule });
@@ -47,7 +49,7 @@ function askUser(input: SleepHookInput, snap: PolicySnapshot, now: Date): Outcom
   if (input.tool_name !== ASK_USER_TOOL) return null;
   // An unattended node's host managers have nobody to ask, asleep or not.
   if (process.env.CLAUDE_MANAGER_HOST_SESSION && isUnattended()) return deny(SLEEP_UNATTENDED_DENY, "unattended:ask-user");
-  if (!covered(snap) || !asleepAt(snap, now, roots(input))) return null;
+  if (!asleepNow(input, snap, now)) return null;
   return deny(`The owner is asleep until ${clockOf(snap.sleep!.until)}. Decide yourself, log the decision in your sleep report and continue.`, "asleep:ask-user");
 }
 
@@ -61,7 +63,7 @@ function context(input: SleepHookInput, snap: PolicySnapshot, now: Date, event: 
 async function stop(input: SleepHookInput, snap: PolicySnapshot, now: Date): Promise<Outcome | null> {
   const sleep = snap.sleep;
   if (!sleep || (input.agent_id !== undefined && input.agent_id !== null)) return null; // main session only
-  if (!covered(snap) || !asleepAt(snap, now, roots(input))) return null;
+  if (!asleepNow(input, snap, now)) return null;
   const sessionId = typeof input.session_id === "string" && SLEEP_SESSION_RE.test(input.session_id) ? input.session_id : null;
   if (!sessionId) return null;
   const message = typeof input.last_assistant_message === "string" ? input.last_assistant_message : "";

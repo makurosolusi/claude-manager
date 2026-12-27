@@ -5,6 +5,7 @@ import { readOwned } from "../host/host.owned.ts";
 import { noteLook } from "../lessons/critic.record.ts";
 import { takeMarks } from "../managers/topic.mark.ts";
 import { beatKey, hasBeat, validBeatId } from "../policy/heartbeat.ts";
+import { turnEndFor } from "../policy/turn.end.ts";
 import type { HookInput } from "../policy/policy.types.ts";
 import { asksIn } from "../tasks/questions.detect.ts";
 import { parseStatus } from "../verify/verify.claims.ts";
@@ -92,7 +93,7 @@ function postAgent(input: Input, env: Env, main: string | undefined): string {
   return text ? JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: text } }) : "";
 }
 
-/** Stop (manager only): the gate, then the closing card when the gate did not block. Cheap exits first: a worker. A missing verify dir skips only the gate. */
+/** Stop (manager only): the gate, then the open-work check, then the closing card when neither blocked. Cheap exits first: a worker. A missing verify dir skips only the gate. */
 async function stop(input: Input, env: Env, main: string | undefined): Promise<string> {
   if (input.agent_id !== undefined && input.agent_id !== null) return "";
   const key = beatKey(input, env);
@@ -109,6 +110,8 @@ async function stop(input: Input, env: Env, main: string | undefined): Promise<s
     }
     if (g.block) return JSON.stringify({ decision: "block", reason: g.block });
   }
+  const openWork = turnEndFor(key, input, env);
+  if (openWork) return JSON.stringify({ decision: "block", reason: openWork });
   // The gate above reads the reply raw; what reaches the owner from here on has no task markers.
   await closeBoard(key, input, asksIn(takeMarks(str(input.last_assistant_message)).text));
   nudgeVoice(key, input);

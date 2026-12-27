@@ -1,0 +1,1 @@
+**Your manager no longer stops silently with work left.** When it finishes something while other open work is still its turn, it is reminded once which items, so it takes the next one, closes it, puts it off or asks you.
