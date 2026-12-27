@@ -95,8 +95,10 @@ async function share(act: Extract<NeedAct, { kind: "share" }>): Promise<Done> {
   await refreshNeeds();
   if (failure) throw new ShareFailed(failure);
   if (act.action !== "approve") return { text: SHARE_SAY().refused(act.id) };
+  const { id, version, sha256 } = act;
   const undo = async () => {
-    const failed = await shareTool({ action: "withdraw", id: act.id });
+    // A no for this very content, not `withdraw`: that would also stop an older version he shared before.
+    const failed = await shareTool({ action: "refuse", id, version, sha256 });
     void refreshNeeds();
     if (failed) throw new ShareFailed(failed);
   };

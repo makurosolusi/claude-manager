@@ -101,8 +101,7 @@ export interface RowInputs {
   taskHref: (stepId: string) => string;
 }
 
-/** A card names this many sites and cuts a purpose at this many letters; the tool's page shows both whole. */
-const SITES_SHOWN = 5;
+/** A card cuts a purpose at this many letters; the tool's page shows it whole. Sites are never cut: his yes covers each one. */
 const PURPOSE_SHOWN = 160;
 
 /** The ids behind an item's keys of one word: "approval:a1" gives "a1". */
@@ -188,7 +187,7 @@ export function needRow(item: NeedItem, x: RowInputs): NeedRow {
       const act = (action: "approve" | "refuse"): NeedAct => ({ kind: "share", action, id: ask.id, version: ask.version, sha256: ask.sha256 });
       const purpose = ask.purpose[currentLang()];
       return {
-        item, lines: [purpose.length > PURPOSE_SHOWN ? `${purpose.slice(0, PURPOSE_SHOWN).trimEnd()}…` : purpose, ...shareLines(ask.reach, SITES_SHOWN)],
+        item, lines: [purpose.length > PURPOSE_SHOWN ? `${purpose.slice(0, PURPOSE_SHOWN).trimEnd()}…` : purpose, ...shareLines(ask.reach)],
         buttons: [{ label: say.yes, main: true, act: act("approve") }, { label: say.no, act: act("refuse") }],
         link: { label: t.open, href: hashHref("/tools", { tool: `toolbox/${ask.id}` }) },
       };

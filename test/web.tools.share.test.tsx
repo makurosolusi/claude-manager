@@ -32,8 +32,8 @@ afterEach(() => setCurrentLang("en"));
 describe("the card", () => {
   test("says what it does, what it reaches and that it was checked, with both answers, in both languages", () => {
     for (const [lang, parts] of [
-      ["en", ["Let every project use say-it?", "Says words", "a.com, b.com, c.com, d.com, e.com and 3 more", "Tests passed; another agent checked it.", "It could send there what it reads.", "Yes, share", "No, keep it in its project"]],
-      ["id", ["Izinkan semua proyek memakai say-it?", "Mengucapkan kata", "a.com, b.com, c.com, d.com, e.com dan 3 lainnya", "Ujinya lolos dan agent lain sudah memeriksanya.", "Alat ini bisa mengirim ke sana apa yang dibacanya.", "Ya, izinkan", "Tidak, cukup di proyeknya"]],
+      ["en", ["Let every project use say-it?", "Says words", SITES.join(", "), "Tests passed; another agent checked it.", "It could send there what it reads.", "Yes, share", "No, keep it in its project"]],
+      ["id", ["Izinkan semua proyek memakai say-it?", "Mengucapkan kata", SITES.join(", "), "Ujinya lolos dan agent lain sudah memeriksanya.", "Tool ini bisa mengirim ke sana apa yang dibacanya.", "Ya, izinkan", "Tidak, cukup di proyeknya"]],
     ] as const) {
       setCurrentLang(lang);
       for (const part of parts) expect(card()).toContain(part);
@@ -88,7 +88,7 @@ describe("answering", () => {
       expect(sent).toEqual([yes]);
       expect(done).toMatchObject({ text: "Every project may use say-it" });
       await done!.undo!();
-      expect(sent[1]).toEqual({ action: "withdraw", id: "say-it" });
+      expect(sent[1]).toEqual({ ...yes, action: "refuse" }); // an older shared version stays shared
       const no = await runNeedAct({ kind: "share", ...yes, action: "refuse" }, item(), []);
       expect(no).toEqual({ text: "say-it stays in its project" });
     }));

@@ -151,7 +151,7 @@ function friendEntry(f: NeedsSources["friends"][number]): Entry {
 function toolEntry({ id, version, sha256, reach, purpose, at }: ToolAsk): Entry {
   return entry("tool", {
     key: `tool:${id}:${version}:${sha256.slice(0, 12)}`, at: epoch(at), managerId: null, taskId: null, title: `Let every project use ${id}?`, ...say("tool-share", { id }),
-    tool: { id, version, sha256, reach: { ...reach, hosts: reach.hosts.map((h) => line(h)) }, purpose: { en: line(purpose.en, TITLE_MAX), id: line(purpose.id, TITLE_MAX) } },
+    tool: { id, version, sha256, reach: { ...reach, hosts: reach.hosts.map((h) => line(h, Infinity)) }, purpose: { en: line(purpose.en, TITLE_MAX), id: line(purpose.id, TITLE_MAX) } },
   });
 }
 

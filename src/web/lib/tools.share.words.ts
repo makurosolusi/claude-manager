@@ -12,7 +12,7 @@ export const SHARE_SAY = words(
     every: (n: number) => `Every project may use version ${fmtInt(n)}.`, stays: "Stays in its project, as you chose.",
     staysVersion: (n: number) => `Version ${fmtInt(n)} stays in its project, as you chose.`, later: "You are asked after its tests and review.",
     passed: "Tests passed; another agent checked it.", sendsRead: "It could send there what it reads.",
-    anySite: "Goes online, to any site.", sites: (first: string, more: number) => (more ? `${first} and ${fmtInt(more)} more` : first),
+    anySite: "Goes online, to any site.",
     approved: (id: string) => `Every project may use ${id}`, refused: (id: string) => `${id} stays in its project`,
     notDone: { approve: "It was not shared", refuse: "Your answer was not saved", withdraw: "Sharing was not stopped" } as Record<ShareAct["action"], string>,
     hostDown: {
@@ -27,8 +27,8 @@ export const SHARE_SAY = words(
     yes: "Ya, izinkan", no: "Tidak, cukup di proyeknya", stop: "Berhenti berbagi", anyway: "Bagikan juga", busy: "Menyimpan…",
     every: (n) => `Semua proyek boleh memakai versi ${fmtInt(n)}.`, stays: "Tetap di proyeknya, sesuai pilihan Anda.",
     staysVersion: (n) => `Versi ${fmtInt(n)} tetap di proyeknya, sesuai pilihan Anda.`, later: "Anda ditanya setelah tool ini diuji dan ditinjau.",
-    passed: "Ujinya lolos dan agent lain sudah memeriksanya.", sendsRead: "Alat ini bisa mengirim ke sana apa yang dibacanya.",
-    anySite: "Terhubung ke internet, ke situs mana pun.", sites: (first, more) => (more ? `${first} dan ${fmtInt(more)} lainnya` : first),
+    passed: "Ujinya lolos dan agent lain sudah memeriksanya.", sendsRead: "Tool ini bisa mengirim ke sana apa yang dibacanya.",
+    anySite: "Terhubung ke internet, ke situs mana pun.",
     approved: (id) => `Semua proyek boleh memakai ${id}`, refused: (id) => `${id} tetap di proyeknya`,
     notDone: { approve: "Belum dibagikan", refuse: "Jawaban Anda belum tersimpan", withdraw: "Berbagi belum dihentikan" },
     hostDown: {
@@ -40,16 +40,15 @@ export const SHARE_SAY = words(
   },
 );
 
-/** Where a tool can send to, in plain words; at most `max` sites by name. */
-export function reachNet({ network, hosts }: Pick<ToolboxReach, "network" | "hosts">, max = Infinity): string {
+/** Where a tool can send to, in plain words. */
+export function reachNet({ network, hosts }: Pick<ToolboxReach, "network" | "hosts">): string {
   if (!network) return BOX_SAY().noNetwork;
-  if (!hosts.length) return SHARE_SAY().anySite;
-  return BOX_SAY().hosts(SHARE_SAY().sites(hosts.slice(0, max).join(", "), Math.max(0, hosts.length - max)));
+  return hosts.length ? BOX_SAY().hosts(hosts.join(", ")) : SHARE_SAY().anySite;
 }
 
 /** What he should know before a yes: what it may reach, who checked it, and what that reach makes possible. */
-export function shareLines(may: ToolboxReach, maxSites?: number): string[] {
+export function shareLines(may: ToolboxReach): string[] {
   const t = SHARE_SAY();
-  const reach = [BOX_SAY().project[may.project], reachNet(may, maxSites), may.secrets.length ? BOX_SAY().secrets(may.secrets.join(", ")) : ""];
+  const reach = [BOX_SAY().project[may.project], reachNet(may), may.secrets.length ? BOX_SAY().secrets(may.secrets.join(", ")) : ""];
   return [reach.filter(Boolean).join(" "), t.passed, ...(may.network && may.project !== "none" ? [t.sendsRead] : [])];
 }
