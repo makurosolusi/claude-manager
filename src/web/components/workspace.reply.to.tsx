@@ -2,12 +2,14 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { Reply, X } from "lucide-react";
 import type { Topic } from "../../board/board.types.ts";
 import type { ReplyRef } from "../../tasks/reply.line.ts";
+import { AgainButton, MatterStrip } from "@/components/matter.again.tsx";
 import { ReplyTask, replyTaskName } from "@/components/reply.task.tsx";
 import { topicOfStep } from "@/components/topic.tag.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { focusComposer } from "@/components/workspace.composer.tsx";
 import { ACTION } from "@/components/workspace.message.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
+import { useAsked } from "@/lib/chat.matter.ts";
 import { canReplyTo, gist, previewWords, setReply, useReply } from "@/lib/chat.reply.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -41,6 +43,16 @@ export const sentAt = (m: Source): string | null => m.ts ?? (m.at ? new Date(m.a
 /** From `sm` up the button says its word too, and grows only sideways. */
 const WORDED = "text-xs sm:w-auto! sm:gap-1 sm:px-2 [@media(hover:none)]:sm:min-w-11";
 
+/** Reply and, beside it, Discuss again. */
+function Picks({ chat, to, topic, className, worded }: { chat: string; to: ReplyRef; topic?: Topic; className: string; worded?: boolean }) {
+  return (
+    <div className={`${className} flex items-center gap-1`}>
+      <Pick chat={chat} to={to} topic={topic} className="flex-none" worded={worded} />
+      <AgainButton chat={chat} to={to} topic={topic} focus={focusComposer} className={`${ACTION} ${TOUCH} [@media(hover:hover)]:h-6!`} />
+    </div>
+  );
+}
+
 /** The button itself: it makes `to` the pending reply. `topic`: the task the reply is about. */
 function Pick({ chat, to, topic, className, worded }: { chat: string; to: ReplyRef; topic?: Topic; className: string; worded?: boolean }) {
   const t = SAY();
@@ -68,7 +80,7 @@ export function ReplyButton({ chat, message: m, mine, line, topic, elsewhere }: 
   const id = m.mid ?? m.id;
   const side = mine ? "self-end" : "self-start";
   if (elsewhere || !canReplyTo(id)) return line ? <div className={`flex min-w-0 max-w-full ${side}`}>{line}</div> : null;
-  const button = <Pick chat={chat} to={{ id, mine, at: sentAt(m), text: m.text }} topic={topic} className={line ? "flex-none" : `${IN_GAP} ${side}`} />;
+  const button = <Picks chat={chat} to={{ id, mine, at: sentAt(m), text: m.text }} topic={topic} className={line ? "flex-none" : `${IN_GAP} ${side}`} />;
   if (!line) return button;
   return <div className={`${IN_GAP} ${side} flex max-w-full min-w-0 items-center gap-1 ${mine ? "" : "flex-row-reverse"}`}>{line}{button}</div>;
 }
@@ -76,13 +88,14 @@ export function ReplyButton({ chat, message: m, mine, line, topic, elsewhere }: 
 /** Reply to one task's part of an answer; `text` is that part. `worded`: it says "Reply" where there is room. */
 export function ReplyPartButton({ chat, message: m, topic, text, worded }: { chat: string; message: Source; topic: Topic; text: string; worded?: boolean }) {
   const id = m.mid ?? m.id;
-  return canReplyTo(id) ? <Pick chat={chat} to={{ id, mine: false, at: sentAt(m), text: m.text, part: text }} topic={topic} worded={worded} className={`${IN_GAP} self-end`} /> : null;
+  return canReplyTo(id) ? <Picks chat={chat} to={{ id, mine: false, at: sentAt(m), text: m.text, part: text }} topic={topic} worded={worded} className={`${IN_GAP} self-end`} /> : null;
 }
 
 /** `topics`: the requests the page knows, for the name of the one he replies about. */
 export function ReplyStrip({ chat, name, topics }: { chat: string; name: string; topics?: readonly Topic[] }) {
   const ref = useReply(chat);
   const readOnly = useWriteMode() === false; // the chat hides the Reply buttons there; one kept from before must not show either
+  useAsked(chat, readOnly, focusComposer);
   if (readOnly || !ref) return null;
   const t = SAY();
   const drop = () => { setReply(chat, null); focusComposer(); };
@@ -95,16 +108,20 @@ export function ReplyStrip({ chat, name, topics }: { chat: string; name: string;
   const to = ref.mine ? t.yours : name;
   const { task } = ref;
   const topic = task === undefined ? undefined : topicOfStep(topics, String(task));
+  const close = (
+    <Tooltip side="top" content={t.never}>
+      <button type="button" onClick={drop} aria-label={t.never} className={`inline-flex size-8 flex-none items-center justify-center rounded-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11 ${TOUCH}`}>
+        <X aria-hidden className="size-4" />
+      </button>
+    </Tooltip>
+  );
+  if (ref.matter) return <MatterStrip chat={chat} pending={ref} topics={topics} onKeyDown={onKey} close={close} />;
   return (
     <div role="group" aria-label={`${t.strip} ${to}${task === undefined ? "" : `, ${replyTaskName(task, topic)}`}`} onKeyDown={onKey} className="mb-1.5 flex min-w-0 items-center gap-1">
       <p className="min-w-0 flex-1 truncate rounded-md bg-foreground/[0.04] px-2.5 py-1 text-sm text-muted-foreground">
         <span className="font-medium text-foreground">{t.strip} {to}:</span>{task !== undefined && <> <ReplyTask task={task} topic={topic} className="inline-flex max-w-1/2 align-bottom" /> ·</>} {previewWords(ref.part ?? ref.text)}
       </p>
-      <Tooltip side="top" content={t.never}>
-        <button type="button" onClick={drop} aria-label={t.never} className={`inline-flex size-8 flex-none items-center justify-center rounded-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11 ${TOUCH}`}>
-          <X aria-hidden className="size-4" />
-        </button>
-      </Tooltip>
+      {close}
     </div>
   );
 }

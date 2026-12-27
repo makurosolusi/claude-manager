@@ -220,6 +220,8 @@ const DONE: readonly string[] = [
   "components/manager.timeline.items.ts",
   "components/manager.timeline.tsx",
   "components/managers.host.health.tsx",
+  "components/matter.again.tsx",
+  "components/matter.list.tsx",
   "components/mic.button.tsx",
   "components/model.chain.tsx",
   "components/needs.act.tsx",

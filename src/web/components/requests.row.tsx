@@ -9,6 +9,7 @@ import { RequestActions, type NobodyAct, type Notice } from "@/components/reques
 import { RequestThumb } from "@/components/requests.picture.tsx";
 import { dockCardDomId } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
+import { discussRow } from "@/lib/chat.matter.ts";
 import { cn } from "@/lib/cn.ts";
 import { spotlight } from "@/lib/spotlight.ts";
 import { SmartRow } from "@/components/smart.row.tsx";
@@ -131,7 +132,7 @@ export function Row({ row, keys, ctx }: { row: RequestRow; keys: readonly string
         // A row with nothing to press keeps the same room, so the time columns line up.
         actions={above
           ? <button type="button" onClick={() => showAbove(above)} className={cn(TAP, "cursor-pointer rounded-sm text-left text-xs text-primary hover:underline", FOCUS)}>{t.seeAbove}</button>
-          : ctx.tell && (filed ? <RequestActions name={name} project={ctx.project} row={row} now={ctx.now} tell={ctx.tell} onAsk={onAsk} onReopen={() => ctx.open({ key: row.key, keys, ask: true })} start={start} fold /> : <span />)}
+          : ctx.tell && (filed ? <RequestActions name={name} project={ctx.project} row={row} now={ctx.now} tell={ctx.tell} onAsk={onAsk} onAgain={onAsk && (!ctx.askFor || row.chatOpen) ? () => discussRow(row.id!, row.title, onAsk) : undefined} onReopen={() => ctx.open({ key: row.key, keys, ask: true })} start={start} fold /> : <span />)}
         lone={!above && filed && !!ctx.tell && !onAsk && !start && !row.step && (main === null || main === "answer")}
         stale={ctx.stale}
       />
