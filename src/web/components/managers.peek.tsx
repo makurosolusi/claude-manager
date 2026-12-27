@@ -2,6 +2,7 @@ import type { WorkerView } from "../../host/workers.types.ts";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import type { HealthItem, ManagerRow } from "../../server/managers.types.ts";
 import { BotIdentity } from "@/components/bot.identity.tsx";
+import { Formerly } from "@/managers/manager.former.tsx";
 import { costText, ReasonLine } from "@/components/managers.cells.tsx";
 import { liveWorkers } from "@/components/managers.list.tsx";
 import { managerFace, projectOf } from "@/components/managers.persona.ts";
@@ -60,7 +61,8 @@ export function ManagerPeek({ row, teams, workers, onClose, health, selfWork, ct
     <SidePanel open title={who} description={f.line} onClose={onClose}>
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-5 sm:px-6">
         <div className="flex flex-col gap-3">
-          <BotIdentity name={f.role} manager size="lg" label={who} presence={presenceOf(r.status.key)} act={actOfStatus(r.status)} />
+          <BotIdentity name={f.role} manager animal={m?.animal} size="lg" label={who} presence={presenceOf(r.status.key)} act={actOfStatus(r.status)} />
+          <Formerly aliases={m?.aliases} />
           <ReasonLine r={reason} canWrite={canWrite && !!ctl} busy={stale || (!!m && ctl?.busyId === m.id)} onAction={(a) => m && ctl?.health(m, a)} />
           <span className="flex flex-wrap items-center gap-2"><StatusDot r={r} /><TeamChip name={r.division} team={f.team} /><SourceBadge source={r.source} /></span>
         </div>

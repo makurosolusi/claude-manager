@@ -29,7 +29,7 @@ export function ManagerCell({ r, teams, size = "md" }: { r: UnifiedRow; teams: r
   const f = managerFace(r.agent, r.name, teams, r.division);
   return (
     <span className="flex min-w-0" title={r.path || undefined}>
-      <BotIdentity name={f.role} manager label={r.m ? callNameOf(r.m, f.nickname) : f.nickname} line={f.line} size={size} presence={presenceOf(r.status.key)} act={actOfStatus(r.status)} />
+      <BotIdentity name={f.role} manager animal={r.m?.animal} label={r.m ? callNameOf(r.m, f.nickname) : f.nickname} line={f.line} size={size} presence={presenceOf(r.status.key)} act={actOfStatus(r.status)} />
     </span>
   );
 }

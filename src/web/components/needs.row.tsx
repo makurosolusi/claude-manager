@@ -203,7 +203,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
         <div className={cn("flex min-w-0 flex-col gap-1.5 @2xl:flex-row @2xl:flex-wrap @2xl:items-baseline @2xl:gap-x-2 @2xl:gap-y-0", FIRST_COLUMN)}>
           <p className={cn("min-w-0 text-sm font-medium [overflow-wrap:anywhere]", cut)}>{link ? <a href={link.href} onClick={leave} className={cn("inline-block rounded-sm hover:underline focus-ring", TAP)}>{title}</a> : title}</p>
           <p className="-mt-1 text-xs [overflow-wrap:anywhere] text-muted-foreground @2xl:mt-0">
-            {animal && <span aria-hidden="true" className="mr-1 inline-flex align-text-bottom"><ManagerAvatar animal={animal} size={14} /></span>}{meta}
+            {animal && <span aria-hidden="true" className="mr-1 inline-flex align-text-bottom"><ManagerAvatar animal={animal} size={14} state={item.tone === "danger" ? "failed" : "waiting"} decorative /></span>}{meta}
           </p>
         </div>
         {row.what && <pre className="max-h-40 overflow-auto rounded-md bg-muted/50 px-2 py-1.5 font-mono text-xs [overflow-wrap:anywhere] whitespace-pre-wrap">{row.what}</pre>}

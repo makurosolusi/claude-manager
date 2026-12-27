@@ -2,6 +2,7 @@ import { useRef, useState,type DragEvent, type KeyboardEvent, type MouseEvent, t
 import { ChevronRight, Ellipsis, GripVertical } from "lucide-react";
 import { CURRENT, CURRENT_PARENT } from "@/components/workspace.projects.box.ts";
 import { ROW_MORE } from "@/components/workspace.recents.parts.tsx";
+import { isPerson } from "@/components/manager.avatar.tsx";
 import { DotLine, ReadyDot, RowMeta, StateMark, StateWords, UnreadCount, UnreadDot, unreadIn, WhoMark } from "@/components/workspace.projects.mark.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { projectState } from "../../board/work.state.ts";
@@ -174,7 +175,7 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
         const doing = chatWords(chat.state);
         return (
           <Item key={chat.id} id={`chat:${chat.id}`} level={level + 1} label={[who, doing].filter(Boolean).join(", ")} h={h} onActivate={() => h.onOpen(home, chat.id)} extra={{ title: chat.title }} className={cn(FOLD_ROW, "h-auto min-h-7 max-sm:h-auto max-sm:min-h-11")}>
-            <DotLine slot="meta" parts={[<WhoMark key="who" who={{ animal: chat.animal, name: who }} />, doing && <StateWords key="state" mark={markOf(chat.state)} words={doing} />]} />
+            <DotLine slot="meta" parts={[<WhoMark key="who" who={{ animal: chat.animal, name: who }} mark={markOf(chat.state)} />, doing && <StateWords key="state" mark={markOf(chat.state)} words={doing} bare={isPerson(chat.animal)} />]} />
           </Item>
         );
       })}
@@ -189,7 +190,7 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
                 <span className={cn("min-w-0 truncate", (here || c.unread) && "font-semibold")}>{c.title}</span>{c.unread && <UnreadDot />}
                 {c.at && <span className="ml-auto flex-none text-xs text-muted-foreground"><RelativeTime iso={c.at} /></span>}
               </span>
-              <DotLine slot="meta" parts={[who && <WhoMark key="who" who={who} />, doing && <StateWords key="state" mark={markOf(c.state)} words={doing} />]} />
+              <DotLine slot="meta" parts={[who && <WhoMark key="who" who={who} mark={markOf(c.state)} />, doing && <StateWords key="state" mark={markOf(c.state)} words={doing} bare={isPerson(who.animal)} />]} />
             </span>
           </Item>
         );

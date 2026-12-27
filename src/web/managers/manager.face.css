@@ -1,0 +1,33 @@
+/* The managers' faces (manager.face.tsx): state by pose and ring; movement is transform and opacity only, and only for those who did not ask for reduced motion. */
+.mg-head { transform-origin: 64px 86px; }
+.mg-hand { transform-origin: 104px 132px; }
+.mg-ring { transform-origin: 64px 64px; }
+[data-m="working"] .mg-head { transform: rotate(-3deg) translateY(1px); }
+[data-m="waiting"] .mg-head { transform: rotate(6deg); }
+[data-m="failed"] .mg-head { transform: rotate(-6deg) translateY(3px); }
+[data-m="asleep"] .mg-head { transform: rotate(7deg) translateY(4px); }
+[data-m="asleep"] .mg-all { opacity: 0.55; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-m="done"] .mg-head { transform: translateY(4px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-m="working"] .mg-head { animation: mg-look 4.2s ease-in-out infinite; }
+  [data-m="working"] .mg-ring { animation: mg-spin 1.6s linear infinite; }
+  [data-m="working"] .mg-lamp { animation: mg-lamp 1.4s ease-in-out infinite; }
+  [data-m="waiting"] .mg-head { animation: mg-ask 2.8s ease-in-out infinite; }
+  [data-m="waiting"] .mg-hand { animation: mg-wave 1.4s ease-in-out infinite; }
+  [data-m="waiting"] .mg-ring { animation: mg-pulse 1.8s ease-in-out infinite; }
+  [data-m="done"] .mg-head { animation: mg-nod 1.1s ease-in-out 2; }
+  [data-m="asleep"] .mg-head { animation: mg-rest 4.4s ease-in-out infinite; }
+}
+
+@keyframes mg-look { 0%, 100% { transform: rotate(-3deg) translateY(1px); } 50% { transform: rotate(3deg) translateY(2px); } }
+@keyframes mg-spin { to { transform: rotate(360deg); } }
+@keyframes mg-lamp { 50% { opacity: 0.3; } }
+@keyframes mg-ask { 0%, 100% { transform: none; } 50% { transform: rotate(6deg); } }
+@keyframes mg-wave { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(7deg); } }
+@keyframes mg-pulse { 50% { opacity: 0.6; } }
+@keyframes mg-nod { 50% { transform: translateY(4px); } }
+@keyframes mg-rest { 0%, 100% { transform: rotate(7deg) translateY(4px); } 50% { transform: rotate(7deg) translateY(6px); } }

@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { animalOf } from "@/components/manager.avatar.tsx";
+import { managerDocument } from "@/managers/manager.drawing.ts";
+import { LOOKS, type Look } from "@/managers/manager.looks.ts";
 import { conversationHref, personHref } from "./inbox.conversations.ts";
 import { addKeys, frameKey, readKeys, type PeerMessage } from "./peer.notice.ts";
 import { isSecureContext, secureHint } from "./secure.context.ts";
@@ -15,6 +17,9 @@ const NOTIFIED_KEY = "cm.peer.notified";
 /** How long a tab behind waits for the one in front to speak up. */
 export const FRONT_WAIT_MS = 600;
 const ICON_PX = 96;
+const PERSON_ICON_PX = 128;
+/** A face not drawn by then is left out, so the notification is not seen to wait for it. */
+const ICON_WAIT_MS = 300;
 
 export function parsePrefs(raw: string | null): MessagePrefs {
   try {
@@ -75,8 +80,29 @@ export async function askPermission(): Promise<Permission> {
 }
 export const usePermission = (): Permission => useSyncExternalStore(subscribe, () => permissionOf(), () => "ask" as const);
 
-/** The animal's face as the notification's icon; undefined draws none. */
-export function faceIcon(animal: string | null): string | undefined {
+/** A person's still face as a 128 px PNG. No picture after `ICON_WAIT_MS` or on any failure: the notification comes either way. */
+async function personIcon(look: Look): Promise<string | undefined> {
+  try {
+    const img = new Image();
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(managerDocument(look, PERSON_ICON_PX))}`;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`not drawn within ${ICON_WAIT_MS} ms`)), ICON_WAIT_MS); });
+    await Promise.race([img.decode(), late]).finally(() => clearTimeout(timer));
+    const canvas = Object.assign(document.createElement("canvas"), { width: PERSON_ICON_PX, height: PERSON_ICON_PX });
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return undefined;
+    ctx.drawImage(img, 0, 0, PERSON_ICON_PX, PERSON_ICON_PX);
+    return canvas.toDataURL("image/png");
+  } catch (err) {
+    console.warn(`messages: the face for a notification was not drawn: ${err instanceof Error ? err.message : String(err)}`);
+    return undefined;
+  }
+}
+
+/** The manager's face as the notification's icon; undefined draws none. */
+export function faceIcon(animal: string | null): string | undefined | Promise<string | undefined> {
+  const look = animal ? LOOKS.get(animal) : undefined;
+  if (look) return personIcon(look);
   const a = animalOf(animal);
   if (!a) return undefined;
   const canvas = Object.assign(document.createElement("canvas"), { width: ICON_PX, height: ICON_PX });
@@ -102,7 +128,7 @@ export interface SystemDeps {
   storage?: Pick<Storage, "getItem" | "setItem">;
   wait: (ms: number) => Promise<unknown>;
   show: (title: string, options: NotificationOptions, onClick: () => void) => void;
-  icon: (animal: string | null) => string | undefined;
+  icon: (animal: string | null) => string | undefined | Promise<string | undefined>;
   go: (href: string) => void;
 }
 
@@ -144,7 +170,7 @@ async function notifyOnce({ key, about, tag, href }: Once, text: () => Promise<S
   if (d.front() || readKeys(FRONT_KEY, d.storage).includes(key) || readKeys(NOTIFIED_KEY, d.storage).includes(key)) return false;
   addKeys(NOTIFIED_KEY, [key], d.storage);
   try {
-    d.show(title, { body, icon: d.icon(animal), tag, silent: true }, () => d.go(href));
+    d.show(title, { body, icon: await d.icon(animal), tag, silent: true }, () => d.go(href));
     return true;
   } catch (err) {
     console.warn(`messages: the system notification for ${about} did not show: ${err instanceof Error ? err.message : String(err)}`);

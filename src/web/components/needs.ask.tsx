@@ -42,10 +42,10 @@ const MUTED = "text-xs [overflow-wrap:anywhere] text-muted-foreground";
 const whoText = (chat: ManagerRow): string => (isCentralRow(chat) ? callNameOf(chat) : `${callNameOf(chat)} · ${chatTitle(chat)}`);
 
 /** The same in one line with the manager's face; the title is what gets cut. */
-function Who({ chat }: { chat: ManagerRow }) {
+function Who({ chat, waits }: { chat: ManagerRow; /** It asked: its face waits. */ waits?: boolean }) {
   return (
     <span className="inline-flex max-w-full min-w-0 items-center gap-1 align-bottom whitespace-nowrap">
-      <ManagerAvatar animal={chat.animal} call={callNameOf(chat)} size={16} name className="shrink-0" />
+      <ManagerAvatar animal={chat.animal} call={callNameOf(chat)} size={16} state={waits ? "waiting" : undefined} name className="shrink-0" />
       {!isCentralRow(chat) && <span className="truncate text-muted-foreground"> · {chatTitle(chat)}</span>}
     </span>
   );
@@ -146,7 +146,7 @@ export function useNeedAsk({ item, title, detail, chats, open, readOnly, onLeave
     <div role="group" aria-label={t.box(title)} onKeyDown={onKeyDown} className="flex min-w-0 flex-col gap-1.5 rounded-md bg-foreground/[0.04] p-2">
       <button type="button" aria-expanded={listing} aria-label={`${t.to} ${whoText(to)}, ${t.pick}`} onClick={() => setPicking((p) => !p)} className="flex max-w-full min-w-0 items-center gap-1 self-start rounded-sm px-1 py-0.5 text-left text-xs hover:bg-accent focus-ring max-sm:min-h-11 max-sm:min-w-11">
         <span className="shrink-0 text-muted-foreground">{t.to} </span>
-        <Who chat={to} />
+        <Who chat={to} waits={to.id === item.managerId} />
         <ChevronDown aria-hidden className={cn("size-3.5 shrink-0 text-muted-foreground motion-safe:transition-transform", listing && "rotate-180")} />
       </button>
       {listing && (

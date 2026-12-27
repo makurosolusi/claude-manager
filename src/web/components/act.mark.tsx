@@ -60,17 +60,23 @@ function onPerson(act: Act, size: number): { state: FaceState; covered: boolean;
   return { state, covered: head, badge: "now" };
 }
 
-/** A face that shows the activity; without `act` just the face. A person moves with it and carries the marks of the plan, any other face a badge on its lower
- *  right corner. What the child is, only the page knows: act.css finds a person by its `data-s`. */
+/** From this size a manager's face carries the activity's disc; below it the ring and the head say enough. */
+const MANAGER_DISC_FROM = 28;
+/** A manager's face (docs/plans/manager-people.md) says the rest itself; only the work and the helpers' hourglass get a disc. */
+const managerDisc = (act: Act, size: number): "disc" | "none" => (size >= MANAGER_DISC_FROM && LIVE[act] && !["think", "tool", "you"].includes(act) ? "disc" : "none");
+
+/** A face that shows the activity; without `act` just the face. A person moves with it and carries the marks of the plan, a manager's face its pose and ring,
+ *  any other face a badge on its lower right corner. What the child is, only the page knows: act.css finds them by `data-s` and `data-m`. */
 export function ActFace({ act, size, className, children }: { act?: Act; size: number; className?: string; children: ReactNode }) {
   const px = Math.max(13, Math.round(size * 0.46));
   const { state, covered, badge } = act ? onPerson(act, size) : { state: "idle" as const, covered: false };
-  const face = useMemo(() => ({ state, covered }), [state, covered]);
+  const rest = act === "paused" || act === "asleep";
+  const face = useMemo(() => ({ state, covered, rest }), [state, covered, rest]);
   return (
     <span data-act={act} data-live={act && LIVE[act]} className={cn("act-face relative inline-flex shrink-0 rounded-[26%]", className)}>
       <FaceStateContext value={face}>{children}</FaceStateContext>
       {act && (
-        <span aria-hidden data-person={badge} style={{ "--badge": `${px}px`, "--out": `${-Math.round(size / 8)}px`, "--disc": size < BODY_FROM ? DISC.head : DISC.body } as CSSProperties}
+        <span aria-hidden data-person={badge} data-manager={managerDisc(act, size)}style={{ "--badge": `${px}px`, "--out": `${-Math.round(size / 8)}px`, "--disc": size < BODY_FROM ? DISC.head : DISC.body } as CSSProperties}
           className={cn("act-badge absolute flex items-center justify-center rounded-[30%] bg-current ring-2 ring-background", TONE_CLASSES[ACT_TONE[act]].text)}>
           <ActMark act={act} size={Math.round(px * 0.82)} className="text-background" />
         </span>

@@ -68,7 +68,7 @@ export function ManagerProfile({ team, teams, tick }: Props) {
                   const s = managerStatus(m, now, m.workers ?? 0);
                   return (
                     <li key={m.id} className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
-                      <BotIdentity name={f.role} manager size="md" label={callNameOf(m, f.nickname)} line={m.name ?? projectOf(m.cwd) ?? privacyHidden()} presence={presenceOf(s.key)} act={actOfStatus(s)} href={hashHref(`/managers/${encodeURIComponent(m.id)}`)} />
+                      <BotIdentity name={f.role} manager animal={m.animal} size="md"label={callNameOf(m, f.nickname)} line={m.name ?? projectOf(m.cwd) ?? privacyHidden()} presence={presenceOf(s.key)} act={actOfStatus(s)} href={hashHref(`/managers/${encodeURIComponent(m.id)}`)} />
                       <StatusPill status={s} mark={false} />
                     </li>
                   );

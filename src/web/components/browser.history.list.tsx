@@ -2,7 +2,7 @@ import type { HistoryOutcome, HistorySession } from "../../browser/browser.histo
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { CircleAlert, CircleCheck, CircleSlash } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
-import { ManagerAvatar } from "@/components/manager.avatar.tsx";
+import { hasFace, ManagerAvatar } from "@/components/manager.avatar.tsx";
 import { outcomeLabel, placeLabel } from "@/lib/browser.labels.ts";
 import { dayGroups, OUTCOME_TONE } from "@/lib/browser.history.view.ts";
 import { driverOf, type BrowserDriver } from "@/lib/browser.who.ts";
@@ -57,7 +57,7 @@ export function OutcomePill({ outcome }: { outcome: HistoryOutcome }) {
 export function DriverName({ driver, className }: { driver: BrowserDriver; className?: string }) {
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-1.5", className)}>
-      {driver.animal ? <ManagerAvatar animal={driver.animal} call={driver.call} name size={18} /> : <span className="truncate font-medium">{driver.call}</span>}
+      {hasFace(driver.animal) ? <ManagerAvatar animal={driver.animal} call={driver.call} name size={18} /> : <span className="truncate font-medium">{driver.call}</span>}
       {driver.project && <span className="truncate font-normal text-muted-foreground">· {driver.project}</span>}
     </span>
   );

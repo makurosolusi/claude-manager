@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { words } from "../../lang/lang.ts";
 import { Check, CheckCheck, CircleAlert, Clock } from "lucide-react";
 import { Markdown } from "@/components/claude.md.preview.tsx";
-import { animalOf, ManagerAvatar } from "@/components/manager.avatar.tsx";
+import { hasFace, ManagerAvatar } from "@/components/manager.avatar.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { matchParts, timeLabel } from "@/lib/telegram.history.client.ts";
@@ -57,7 +57,7 @@ function Status({ status }: { status: ChatStatus }) {
 }
 
 function Face({ name, animal }: { name: string; animal?: string | null }) {
-  if (animalOf(animal)) return <ManagerAvatar animal={animal} call={name} size={FACE_PX} />;
+  if (hasFace(animal)) return <ManagerAvatar animal={animal} call={name} size={FACE_PX} />;
   return <span aria-hidden title={name} className="flex size-7 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">{name.charAt(0).toUpperCase()}</span>;
 }
 

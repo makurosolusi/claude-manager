@@ -6,7 +6,7 @@ import { c, e, g, line, m, p, PERSON_INK as INK, r, type Svg } from "./person.pe
 
 export type FaceState = "idle" | "working" | "waiting" | "done" | "trouble";
 /** What the agent does now, and whether the host draws its own disc over the corner (then the person leaves the corner empty). Around a face; without it the person stands still. */
-export const FaceStateContext = createContext<{ state: FaceState; covered: boolean }>({ state: "idle", covered: false });
+export const FaceStateContext = createContext<{ state: FaceState; covered: boolean; /** Paused or asleep: a manager's face lowers its head. */ rest?: boolean }>({ state: "idle", covered: false });
 
 /** From this size the job sign is drawn; below it the hat and the colour tell the job. */
 export const SIGN_FROM = 24;

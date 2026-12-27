@@ -1,7 +1,8 @@
 /* The movement of the activity pictures (components/act.mark.tsx) and state badges (components/state.badge.tsx): transform and opacity only, and only for those who
    did not ask for reduced motion. Still, each picture reads by its shape and tone. */
 
-.act-face:is([data-act="paused"], [data-act="asleep"]) > :not(.act-badge) { opacity: 0.55; }
+/* A manager's face (data-m) dims itself. */
+.act-face:is([data-act="paused"], [data-act="asleep"]) > :not(.act-badge, :has([data-m])) { opacity: 0.55; }
 
 .act-badge { width: var(--badge); height: var(--badge); right: var(--out); bottom: var(--out); }
 /* On a person (data-s) from 24 px: a disc like the ones it draws itself, in its colours (bots/person.face.tsx), one mark in a corner. */
@@ -14,6 +15,15 @@
 .act-face:has(svg[data-s]) > .act-badge[data-person="now"] { border-color: #2f7bff; }
 .act-face:has(svg[data-s]) > .act-badge[data-person="rest-top"] { top: 0; bottom: auto; }
 .act-face:has(svg[data-s]) > .act-badge[data-person="hidden"] { display: none; }
+/* A manager's face (data-m) wears the same disc, or nothing: its pose and ring say the state. */
+.act-face:has(svg[data-m]) > .act-badge[data-manager="none"] { display: none; }
+.act-face:has(svg[data-m]) > .act-badge[data-manager="disc"] {
+  width: var(--disc); height: var(--disc); right: 0; bottom: 0;
+  border: 2px solid #2f7bff; border-radius: 50%; background: #fff; box-shadow: none;
+}
+.act-face:has(svg[data-m]) > .act-badge[data-manager="disc"] .act-mark { width: 88%; color: #1f2433; }
+.act-face:has(svg[data-m]) > .act-badge[data-manager="disc"] .act-mark svg { width: 100%; height: auto; }
+.act-face[data-act="helpers"]:has(svg[data-m]) > .act-badge[data-manager="disc"] { border-color: #1f2433; }
 
 @media (prefers-reduced-motion: no-preference) {
   .state-arc { animation: state-turn 1.4s linear infinite; }
