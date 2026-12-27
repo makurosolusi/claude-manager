@@ -1,6 +1,11 @@
 // CI test runner: `bun scripts/test.shard.ts <shard> <shards>` runs one slice of the suite, so the Windows jobs run in
 // parallel. CI_FILES (space-separated test paths, from a workflow_dispatch input or a `CI-Files:` commit trailer) runs
 // only those files, all in shard 1; the other shards then have nothing to do.
+// Each file runs in its own `bun test` process, so what one file leaves behind (stores, timers, mounts) cannot fail another.
+import { closeSync, mkdtempSync, openSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { failedTestNames } from "./release.lib.ts";
 
 /** Per-test timeout: a hang fails in seconds instead of holding the job until its timeout. */
 const TEST_TIMEOUT_MS = 20_000;
@@ -21,6 +26,52 @@ export function shardOf(files: readonly string[], shard: number, shards: number)
   return files.filter((_, i) => i % shards === shard - 1);
 }
 
+/** Runs one test file to its end: its exit code and everything it wrote. Throws when it cannot be started. */
+export type StartFile = (file: string) => Promise<{ code: number; output: string }>;
+
+/** Runs every file, at most `limit` at a time, printing each one's output as one block. Returns the runner's exit code. */
+export async function runFiles(files: readonly string[], start: StartFile, limit: number, print: (block: string) => void): Promise<number> {
+  const failed: string[] = [];
+  const queue = [...files];
+  const worker = async () => {
+    for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
+      let code = 1;
+      let output = "";
+      let reason = "";
+      try {
+        ({ code, output } = await start(file));
+        if (code !== 0 && !failedTestNames(output).length) reason = `exit ${code}, no test named`;
+      } catch (err) {
+        reason = `could not run: ${(err as Error).message}`;
+      }
+      if (output && !output.endsWith("\n")) output += "\n";
+      if (reason) output += `(fail) ${file}: ${reason}\n`;
+      if (code !== 0) failed.push(file);
+      print(output);
+    }
+  };
+  await Promise.all(Array.from({ length: limit }, worker));
+  print([`${files.length} file(s), ${failed.length} failed`, ...failed.map((f) => `  ${f}`), ""].join("\n"));
+  return failed.length ? 1 : 0;
+}
+
+/** `bun test <file>`, stdout and stderr into one log file under `dir`: a process the test leaves running would hold a pipe
+ * open and hang the runner, but not a file. */
+function bunTest(dir: string): StartFile {
+  let n = 0;
+  return async (file) => {
+    const log = join(dir, `${++n}.log`);
+    const fd = openSync(log, "w");
+    try {
+      const proc = Bun.spawn(["bun", "test", "--timeout", String(TEST_TIMEOUT_MS), file], { stdio: ["inherit", fd, fd] });
+      const code = await proc.exited;
+      return { code, output: await Bun.file(log).text() };
+    } finally {
+      closeSync(fd);
+    }
+  };
+}
+
 if (import.meta.main) {
   const [shard, shards] = Bun.argv.slice(2).map(Number);
   if (!Number.isInteger(shard) || !Number.isInteger(shards) || shard! < 1 || shard! > shards!) {
@@ -33,6 +84,14 @@ if (import.meta.main) {
     process.exit(0);
   }
   console.log(`shard ${shard}/${shards}: ${files.length} file(s)`);
-  const proc = Bun.spawn(["bun", "test", "--timeout", String(TEST_TIMEOUT_MS), ...files], { stdio: ["inherit", "inherit", "inherit"] });
-  process.exit(await proc.exited);
+  const dir = mkdtempSync(join(tmpdir(), "cm-shard-"));
+  const limit = navigator.hardwareConcurrency >= 4 ? 2 : 1;
+  // exitCode, not exit(): a piped stdout must drain first, or the last blocks are lost.
+  process.exitCode = await runFiles(files, bunTest(dir), limit, (block) => process.stdout.write(block));
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch (err) {
+    // Windows: a process left by a test can still hold its log; the results above stand.
+    console.warn(`test.shard: could not remove ${dir}: ${(err as Error).message}`);
+  }
 }
