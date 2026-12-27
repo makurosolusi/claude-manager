@@ -132,6 +132,34 @@ describe("the Reminders card only lists", () => {
   });
 });
 
+describe("what the card does not list", () => {
+  const ahead = (n: number) => Array.from({ length: n }, (_, i) => rem(`r${i}`, at(11 + i)));
+  const link = (n: number) => new RegExp(`<a href="#/reminders"[^>]*>\\+${n} more</a>`);
+  test("past five, a link to the Reminders page says how many more", () => {
+    const out = view(of(ahead(8)));
+    expect(out).toMatch(link(3));
+    expect(out).not.toContain("Reminder r5");
+    expect(view(of(ahead(5)))).not.toContain(" more</a>");
+    expect(text(view(of([])))).toBe("No reminders and no scheduled jobs.");
+  });
+  test("a next-session reminder is counted, due and running ones are not", () => {
+    expect(view(of([...ahead(5), rem("n", "next-session")]))).toMatch(link(1));
+    expect(of([rem("d", at(8)), ...ahead(5)], [job("j1")], { j1: run("j1", "running") }).more).toBe(0);
+  });
+  test("a lone next-session reminder is never \"nothing\"", () => {
+    const c = of([rem("n", "next-session")]);
+    expect(text(view(c))).toBe("+1 more");
+    expect(hasComing(c)).toBe(true);
+    expect(comingMeta(c, NOW)).toBe("+1 more");
+    setCurrentLang("id");
+    try {
+      expect(text(view(c))).toBe("+1 lagi");
+    } finally {
+      setCurrentLang("en");
+    }
+  });
+});
+
 describe("Working now: other projects (W19)", () => {
   const mgr = (id: string, project: string, status: string, over = {}) => ({ id, cwd: `/work/${project}`, projectKey: project, status, agent: "manager", callName: id, ...over }) as unknown as ManagerRow;
   const speaker: Speaker = { role: "manager", nickname: "Max", title: "Manager", manager: true };

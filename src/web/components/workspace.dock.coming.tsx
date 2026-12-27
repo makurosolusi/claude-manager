@@ -36,7 +36,7 @@ const SAY = words(
   {
     one: "thing due or running", many: "things due or running", due: "due", running: "running", nothing: "Nothing planned", markDone: (text: string) => `Mark done: ${text}`,
     done: "Done", snoozeOf: (text: string) => `Snooze: ${text}`, snooze: "Snooze", tookLong: "Took too long", failed: "Failed", live: "Live:", runAgainOf: (text: string) => `Run again: ${text}`,
-    runAgain: "Run again", overdue: (n: number) => `${n} overdue`, moveAll: "Move all to tomorrow", comingUp: "Reminders",
+    runAgain: "Run again", overdue: (n: number) => `${n} overdue`, moveAll: "Move all to tomorrow", comingUp: "Reminders", more: (n: number) => `+${n} more`,
     empty: "No reminders and no scheduled jobs.", start: "start the job", undo: "Undo", stale: "reminders and jobs",
     nextList: "Next up", reminders: "Reminders", overdueAll: (n: number) => `${n} overdue · Move all to tomorrow`, loading: "Loading…", noReminders: "No reminders. Ask your manager to remind you, or add one on the ", remindersPage: "Reminders page",
     openReminders: "Open Reminders", jobs: "Scheduled jobs", noJobs: "No jobs yet. A job runs an agent on a schedule, on its own.", openSchedule: "Open Schedule",
@@ -44,7 +44,7 @@ const SAY = words(
   {
     one: "hal jatuh tempo atau berjalan", many: "hal jatuh tempo atau berjalan", due: "jatuh tempo", running: "berjalan", nothing: "Belum ada rencana", markDone: (text) => `Tandai selesai: ${text}`,
     done: "Selesai", snoozeOf: (text) => `Tunda: ${text}`, snooze: "Tunda", tookLong: "Terlalu lama", failed: "Gagal", live: "Langsung:", runAgainOf: (text) => `Jalankan lagi: ${text}`,
-    runAgain: "Jalankan lagi", overdue: (n) => `${fmtInt(n)} terlambat`, moveAll: "Pindahkan semua ke besok", comingUp: "Reminders",
+    runAgain: "Jalankan lagi", overdue: (n) => `${fmtInt(n)} terlambat`, moveAll: "Pindahkan semua ke besok", comingUp: "Reminders", more: (n) => `+${fmtInt(n)} lagi`,
     empty: "Tidak ada pengingat atau jadwal otomatis.", start: "menjalankan jadwal", undo: "Batalkan", stale: "pengingat dan jadwal",
     nextList: "Segera", reminders: "Reminders", overdueAll: (n) => `${fmtInt(n)} terlambat · Pindahkan semua ke besok`, loading: "Memuat…", noReminders: "Belum ada pengingat. Minta manager mengingatkan Anda, atau tambahkan di ", remindersPage: "halaman Reminders",
     openReminders: "Buka Reminders", jobs: "Scheduled jobs", noJobs: "Belum ada jadwal otomatis. Jadwal menjalankan agent sendiri pada waktunya.", openSchedule: "Buka Schedule",
@@ -64,7 +64,7 @@ const nameOf = (j: JobView): string => (j.type === "ask" ? jobTitle(j) : j.brief
 export interface NextThing { at: string; text: string; href: string; last?: JobRun; brief?: string }
 
 /** What is due, what runs, what comes (soonest first) and the nearest of those. A failure raises no alarm here: "Needs you" has it, until he dismisses it there. */
-export interface Coming { due: Reminder[]; running: { job: JobView; run: JobRun }[]; upcoming: NextThing[]; next: NextThing | null }
+export interface Coming { due: Reminder[]; running: { job: JobView; run: JobRun }[]; upcoming: NextThing[]; next: NextThing | null; /** Ahead but not listed, "next session" reminders among them. */ more: number }
 
 /** Sorts reminders and jobs into what needs a look now and what comes next. A running job is never also "next". */
 export function comingOf(reminders: readonly Reminder[], jobs: readonly JobView[], lastRun: JobsData["lastRun"], now: number): Coming {
@@ -77,21 +77,22 @@ export function comingOf(reminders: readonly Reminder[], jobs: readonly JobView[
       .map((j) => ({ at: j.nextDueAt!, text: nameOf(j), href: hashHref(`/jobs/${j.id}`), last: lastRun(j.id), brief: j.brief })),
   ];
   const soonest = ahead.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(0, UPCOMING_MAX);
-  return { due, running, upcoming: soonest, next: soonest[0] ?? null };
+  const untimed = upcoming.filter((r) => r.due === NEXT_SESSION).length;
+  return { due, running, upcoming: soonest, next: soonest[0] ?? null, more: ahead.length - soonest.length + untimed };
 }
 
 /** "18:00, news summary"; another day keeps its name: "Tomorrow 09:00, news summary". */
 export const nextWords = (n: NextThing, now: number): string => `${shortWhen(n.at, now)}, ${n.text}`;
 
-export const hasComing = (c: Coming): boolean => c.due.length + c.running.length + c.upcoming.length > 0;
+export const hasComing = (c: Coming): boolean => c.due.length + c.running.length + c.upcoming.length + c.more > 0;
 
-export const comingCount =(c: Coming) => cardCount(c.due.length + c.running.length, SAY().one, SAY().many);
+export const comingCount = (c: Coming) => cardCount(c.due.length + c.running.length, SAY().one, SAY().many);
 
 /** The closed card: "2 due · 1 running", else what comes next. `unread`: the reminders or jobs were never read, so "nothing" cannot be said. */
 export function comingMeta(c: Coming, now: number, unread = false, failed = false): string {
   const t = SAY();
   const parts = [c.due.length ? `${c.due.length} ${t.due}` : "", c.running.length ? `${c.running.length} ${t.running}` : ""].filter(Boolean);
-  return parts.join(" · ") || (c.next ? nextWords(c.next, now) : unread ? notChecked(failed) : t.nothing);
+  return parts.join(" · ") || (c.next ? nextWords(c.next, now) : c.more ? t.more(c.more) : unread ? notChecked(failed) : t.nothing);
 }
 
 const ROW = "flex min-w-0 flex-col gap-0.5 py-1.5";
@@ -182,7 +183,7 @@ export function ComingView({ c, now, busy, onDone, onSnooze, onMoveAll, onRun, u
     <>
       {many && <OverdueLine count={c.due.length} open={open} busy={busy} onToggle={() => setOpen(!open)} onMoveAll={() => onMoveAll(c.due)} />}
       {rows.length > 0 && (
-        <ul aria-label={t.comingUp}className="-my-1.5 flex min-w-0 flex-col gap-1">
+        <ul aria-label={t.comingUp} className="-my-1.5 flex min-w-0 flex-col gap-1">
           {visible.map((v) => ("due" in v
             ? <DueRow key={v.due.id} r={v.due} now={now} busy={busy} onDone={onDone} onSnooze={onSnooze} />
             : <JobRow key={v.job.id} job={v.job} run={v.run} now={now} busy={busy} onRun={onRun} />))}
@@ -194,6 +195,7 @@ export function ComingView({ c, now, busy, onDone, onSnooze, onMoveAll, onRun, u
           {c.upcoming.map((n) => <UpcomingRow key={`${n.href} ${n.at} ${n.text}`} n={n} now={now} />)}
         </ul>
       )}
+      {c.more > 0 && <a href={REMINDERS_HREF} className={cn("self-start rounded-sm text-xs text-primary hover:underline", TAP, TAP_SPACE, FOCUS)}>{t.more(c.more)}</a>}
       {!hasComing(c) && <NothingNow mark={unread ? <Mark icon={uncheckedIcon(failed)} /> : undefined}>{unread ? notChecked(failed) : t.empty}</NothingNow>}
     </>
   );

@@ -26,6 +26,8 @@ export interface Step {
   parked?: true;
   /** A finished request that is his to check (requests.host.ts decides; `board` verb only). */
   yourCheck?: true;
+  /** In review with the owner's answer still open (`board` verb only). */
+  waitsOnYou?: true;
   /** `movedAt`: its last run start or end, status change or decision, at least `createdAt`. Both absent from an older host. */
   createdAt?: number;
   movedAt?: number;

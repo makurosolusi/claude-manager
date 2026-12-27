@@ -7,7 +7,7 @@ import type { ManagerRecord } from "../host/host.types.ts";
 import type { ShellRow } from "../host/workers.shells.ts";
 import type { WorkerView } from "../host/workers.types.ts";
 import { watchOf } from "../supervise/watchdog.tick.ts";
-import { getTask, listTasks, openRuns } from "../tasks/tasks.store.ts";
+import { getTask, listTasks, openRuns, waitsOnOwner } from "../tasks/tasks.store.ts";
 import { isOwnRequest, OPEN_STATUSES, workerKeyOf, type Task } from "../tasks/tasks.types.ts";
 import { listRecords } from "../verify/verify.store.ts";
 import { modelFamily } from "../verify/verify.risk.ts";
@@ -247,19 +247,23 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
 
   const yourCheck = (request: Task): boolean => !!d.db && reading(d.db, chatOf, now())(request, false).yourCheck;
 
-  /** The board with his finished requests marked; one that cannot be read stays unmarked (one log line). */
+  /** The board with his finished requests and the steps waiting on his answer marked; one that cannot be read stays unmarked (one log line). */
   function withChecks(b: Board): Board {
-    const his = (s: Step): boolean => {
-      if (!d.db || s.state !== "review") return false;
+    const marks = (s: Step): Pick<Step, "yourCheck" | "waitsOnYou"> => {
+      if (!d.db || s.state !== "review") return {};
       try {
         const task = getTask(d.db, Number(s.id.slice(2)));
-        return !!task && isOwnRequest(task) && yourCheck(task);
+        if (!task) return {};
+        return {
+          ...(isOwnRequest(task) && yourCheck(task) ? { yourCheck: true as const } : {}),
+          ...(task.status === "review" && waitsOnOwner(d.db, task) ? { waitsOnYou: true as const } : {}),
+        };
       } catch (err) {
         d.log(`board: no check owner for ${s.id}: ${msg(err)}`);
-        return false;
+        return {};
       }
     };
-    return { ...b, steps: b.steps.map((s) => (his(s) ? { ...s, yourCheck: true as const } : s)) };
+    return { ...b, steps: b.steps.map((s) => ({ ...s, ...marks(s) })) };
   }
 
   const board = async (rec: ManagerRecord, extraShells: NowRow[] = []): Promise<{ input: BoardInput; board: Board }> => {

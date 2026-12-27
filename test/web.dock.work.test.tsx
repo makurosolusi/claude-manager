@@ -68,6 +68,11 @@ describe("the Work widget is the team's queue", () => {
     expect(after.match(/See if the result/g)).toHaveLength(1);
     expect(work(b)).toMatch(/href="[^"]*task=T-2[^"]*"/);
   });
+  test("a finished step with a question open for him says it waits for his answer", () => {
+    const out = text(work(board([step("T-1", "review", { owner: "coder", waitsOnYou: true })])));
+    expect(out).toContain("Coder finished. It waits for your answer.");
+    expect(out).not.toContain("The manager checks it");
+  });
   test("a stop by the watchdog is said in plain words", () => {
     const out = work(board([step("T-3", "blocked", { why: "stopped by the watchdog" })]));
     expect(text(out)).toContain("Stuck: The app stopped the helper, which hung or was cut off");

@@ -5,7 +5,7 @@ import { words } from "../../lang/lang.ts";
 export const TASK_WORDS = words(
   {
     one: "unfinished task", many: "unfinished tasks", waiting: "waiting for the team", inProgress: (n: number) => `${n} in progress`, queued: "Nothing queued",
-    finished: (name?: string) => (name ? `${name} finished` : "Finished"), see: (said: string) => `${said}. See if the result is what you asked for.`, checks: (said: string) => `${said}. The manager checks it.`,
+    finished: (name?: string) => (name ? `${name} finished` : "Finished"), see: (said: string) => `${said}. See if the result is what you asked for.`, checks: (said: string) => `${said}. The manager checks it.`, waits: (said: string) => `${said}. It waits for your answer.`,
     done: "Done", cancelled: "Cancelled", none: "No tasks yet. They appear when this manager plans work.",
     upNext: (name?: string) => (name ? `Up next for ${name}` : "Up next"), stuck: (why?: string) => (why ? `Stuck: ${why}` : "Stuck. Open to see why."),
     working: (name?: string) => (name ? `${name} is working on it` : "Someone is working on it"), all: "See all work", list: "tasks", filter: "Filter tasks", more: "More",
@@ -19,7 +19,7 @@ export const TASK_WORDS = words(
   },
   {
     one: "tugas belum selesai", many: "tugas belum selesai", waiting: "menunggu tim", inProgress: (n) => `${fmtInt(n)} sedang dikerjakan`, queued: "Kosong",
-    finished: (name) => (name ? `${name} selesai` : "Selesai"), see: (said) => `${said}. Cek apakah hasilnya sesuai permintaan Anda.`, checks: (said) => `${said}. Manager sedang memeriksanya.`,
+    finished: (name) => (name ? `${name} selesai` : "Selesai"), see: (said) => `${said}. Cek apakah hasilnya sesuai permintaan Anda.`, checks: (said) => `${said}. Manager sedang memeriksanya.`, waits: (said) => `${said}. Menunggu jawaban Anda.`,
     done: "Selesai", cancelled: "Dibatalkan", none: "Belum ada tugas. Tugas muncul saat manager ini merencanakan pekerjaan.",
     upNext: (name) => (name ? `Berikutnya untuk ${name}` : "Berikutnya"), stuck: (why) => (why ? `Macet: ${why}` : "Macet. Buka untuk melihat sebabnya."),
     working: (name) => (name ? `${name} sedang mengerjakannya` : "Sedang ada yang mengerjakan"), all: "Lihat semua tugas", list: "tugas", filter: "Saring tugas", more: "Lainnya",

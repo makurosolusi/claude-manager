@@ -25,7 +25,7 @@ import { sweepMergedReview } from "./tasks.sweep.ts";
 import { sweepSteps } from "./tasks.sweep.steps.ts";
 import { hangingOf } from "./tasks.hanging.ts";
 import { fire, mirrored, syncRemoved, syncReview, syncRuns, type SyncCtx, type TasksHost } from "./tasks.sync.ts";
-import { getTask, listHistory, listTasks, runsOf, setOrigin, subtasksOf, updateFields, upsertTask } from "./tasks.store.ts";
+import { getTask, listHistory, listTasks, runsOf, setOrigin, subtasksOf, updateFields, upsertTask, waitsOnOwner } from "./tasks.store.ts";
 import { indexDocs } from "./tasks.docs.ts";
 import { docClose, docNew, docPromote } from "./tasks.docs.write.ts";
 import { usualSamples } from "./tasks.usual.ts";
@@ -253,8 +253,11 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     if (!t) throw new CliError(`no task ${typeof id === "number" ? taskRef(id) : String(id).slice(0, 20)}`, 1, "not_found");
     return t;
   };
-  /** Only an owner request in review carries the flag, so no other row costs a read. */
-  const checkOf = (t: Task): { yourCheck?: boolean } => (d.yourCheck && t.status === "review" && isOwnRequest(t) ? { yourCheck: d.yourCheck(t) } : {});
+  /** Whose turn a task in review is; no other row costs a read. */
+  const checkOf = (t: Task): { yourCheck?: boolean; waitsOnYou?: true } => (t.status !== "review" ? {} : {
+    ...(d.yourCheck && isOwnRequest(t) ? { yourCheck: d.yourCheck(t) } : {}),
+    ...(waitsOnOwner(db, t) ? { waitsOnYou: true as const } : {}),
+  });
   /** Outside `verbs`: it answers later (the picture is re-encoded first) and changes no task. */
   const shareProof = (a: ProofShareArgs) => addProof({ db, host: d.reg, now, log }, a);
   const verbs: { [V in Exclude<keyof TasksVerbs, "tasks.proof.add">]:(a: TasksVerbs[V]["args"]) => TasksVerbs[V]["result"] } = {

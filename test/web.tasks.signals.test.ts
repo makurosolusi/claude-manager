@@ -65,6 +65,7 @@ test("a review row says who checks it: his own request is his, stale or not; oth
   try {
     expect(said({ source: "owner", managerId: null })).toBe("Siap Anda periksa");
     expect(said({})).toBe("Selesai. Manager sedang memeriksanya.");
+    expect(said({ waitsOnYou: true })).toBe("Selesai. Menunggu jawaban Anda.");
   } finally {
     setCurrentLang("en");
   }

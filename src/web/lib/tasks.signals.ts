@@ -66,7 +66,7 @@ function reviewSays(t: TaskListItem, now: number): { reason: string; quiet?: tru
   // An older host sends no `yourCheck`: a request without a chat is then taken as his.
   if ("yourCheck" in t ? t.yourCheck : own && !t.managerId) return { reason: yourCheckText() };
   if (!own && mergeNotDetected(t, now)) return { reason: SAY().notSeen };
-  return { reason: checkingText(t.assigneeName ?? t.assigneeRole ?? undefined, t.why), quiet: true };
+  return { reason: checkingText(t.assigneeName ?? t.assigneeRole ?? undefined, t.why, t.waitsOnYou), quiet: true };
 }
 
 /**

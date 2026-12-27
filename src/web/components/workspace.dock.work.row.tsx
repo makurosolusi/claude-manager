@@ -69,7 +69,7 @@ function sentenceOf(item: TaskItem, his: boolean, now: number): { text: string; 
     return said(t.stuck(why && !repeats(why, stripTaskId(step.text)) ? why : undefined));
   }
   if (his) return said(t.see(t.finished(who(step.owner))));
-  return said(checkingText(step.owner, step.why));
+  return said(checkingText(step.owner, step.why, step.waitsOnYou));
 }
 
 export interface TaskRowProps {

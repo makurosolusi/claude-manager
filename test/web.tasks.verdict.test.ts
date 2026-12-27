@@ -91,6 +91,15 @@ test("cases 12 and 13: a request in review follows the host's flag, and without 
   expect(of({})).toMatchObject({ level: "info", quiet: true });
 });
 
+test("a step in review that waits for his answer says so, with the same buttons", () => {
+  const of = (waitsOnYou?: true) => taskVerdict({ ...detail({ status: "review", parentId: 1, assigneeName: "ann" }), ...(waitsOnYou && { waitsOnYou }) }, rafi, NOW, undefined, false);
+  expect(of(true)).toMatchObject({ level: "warn", title: "Ann finished. It waits for your answer." });
+  expect(of(true).buttons).toEqual(of().buttons);
+  expect(of()).toMatchObject({ level: "info", title: "Ann finished. The manager checks it." });
+  setCurrentLang("id");
+  expect(of(true).title).toBe("Ann selesai. Menunggu jawaban Anda.");
+});
+
 test("managerFor picks the newest live manager of the project", () => {
   const list = [row("a", "Ana"), row("b", "Sari", { createdAt: "2026-12-05" }), row("c", "Gone", { createdAt: "2026-12-09", status: "exited" }), row("d", "Other", { createdAt: "2026-12-10", projectKey: "-q" })];
   expect(managerFor(task(), list)?.id).toBe("b");

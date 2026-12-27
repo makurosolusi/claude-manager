@@ -48,7 +48,7 @@ test("Work shows 5 of 12 and the next page shows others", () => {
 test("Coming up shows 5 of 12 running jobs and the next page shows others", () => {
   const running = twelve((n) => ({ job: { id: `j${n}`, brief: name(n) } as unknown as JobView, run: { status: "running", startedAt: new Date(0).toISOString() } as unknown as JobRun }));
   const noop = () => {};
-  pages(<ComingView c={{ due: [], running, upcoming: [], next: null }} now={0} busy={false} onDone={noop} onSnooze={noop} onMoveAll={noop} />);
+  pages(<ComingView c={{ due: [], running, upcoming: [], next: null, more: 0 }} now={0} busy={false} onDone={noop} onSnooze={noop} onMoveAll={noop} />);
 });
 
 test("Working now shows 5 of 12 helpers and the next page shows others", () => {

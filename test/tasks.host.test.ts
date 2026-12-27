@@ -347,6 +347,21 @@ describe("tasks.list and tasks.get say whose check a request is", () => {
     }
   });
 
+  test("a task waits for his answer only in review with an open question; otherwise the key is absent", () => {
+    const s = setup();
+    const add = (title: string) => s.call("tasks.create", { cwd: "/tmp/proj", managerId: MID, title, by }).task.id;
+    const [asked, quiet, open] = [add("asked"), add("quiet"), add("open")] as const;
+    s.db.run("UPDATE tasks SET status = 'review' WHERE id IN (?, ?)", [asked, quiet]);
+    for (const id of [asked, open]) s.db.run("INSERT INTO owner_questions (manager_id, project, task_id, text, asked_at) VALUES (?, '-tmp-proj', ?, 'Which one?', 1)", [MID, id]);
+    const items = new Map(s.call("tasks.list", {}).items.map((i) => [i.id, i]));
+    expect(items.get(asked)!.waitsOnYou).toBe(true);
+    expect(s.call("tasks.get", { id: asked }).waitsOnYou).toBe(true);
+    for (const id of [quiet, open]) {
+      expect(items.get(id)).not.toHaveProperty("waitsOnYou");
+      expect(s.call("tasks.get", { id })).not.toHaveProperty("waitsOnYou");
+    }
+  });
+
   test("case 15: a page of 100 normal tasks asks nobody whose check they are", () => {
     let calls = 0;
     const s = wired(() => (calls++, true));

@@ -170,6 +170,8 @@ export interface TaskListItem extends Task {
   from?: StepFrom;
   /** Only on an owner request in review: whether it is his to check. Absent from an older host. */
   yourCheck?: boolean;
+  /** In review with the owner's answer still open; absent otherwise. */
+  waitsOnYou?: true;
 }
 
 export type TaskCounts = Record<TaskStatus, number>;
@@ -201,6 +203,8 @@ export interface TaskDetail {
   proofs?: ProofList;
   /** Only on an owner request in review: whether it is his to check. Absent from an older host. */
   yourCheck?: boolean;
+  /** In review with the owner's answer still open; absent otherwise. */
+  waitsOnYou?: true;
 }
 
 /** Time and tokens of one task (§13). Minutes are whole. */
