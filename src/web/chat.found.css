@@ -1,0 +1,6 @@
+/* The words of a message the search brought up (lib/chat.found.ts). */
+::highlight(cm-found) {
+  background-color: var(--tone-warning-bg);
+  color: var(--foreground);
+  text-decoration: underline 2px var(--tone-warning);
+}

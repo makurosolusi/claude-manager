@@ -10,23 +10,8 @@
 @import "./act.css";
 @import "./layers.css";
 @import "./sleep.theme.css";
-
-/* Height of the status bar (shell.status.bar.tsx), wide windows only. Whatever is as high as the window, or fixed to its
-   bottom, takes it off. */
-:root {
-  --status-bar: 0px;
-  scroll-padding-bottom: var(--status-bar);
-}
-@media (width >= 64rem) {
-  :root {
-    --status-bar: 1.75rem;
-  }
-}
-
-/* A button or link of the status bar. */
-@utility status-item {
-  @apply flex h-full min-w-0 items-center gap-1.5 px-2 text-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground focus-ring-inset;
-}
+@import "./status.bar.css";
+@import "./chat.found.css";
 
 /* `dark:` = OS dark unless the user picked light, or an explicit dark choice. */
 @custom-variant dark {
@@ -493,13 +478,6 @@
   --ext-3-fg: #7381d7;
   --ext-4: #f090ab;
   --ext-4-fg: #f090ab;
-}
-
-/* The words of a message the search brought up (lib/chat.found.ts). */
-::highlight(cm-found) {
-  background-color: var(--tone-warning-bg);
-  color: var(--foreground);
-  text-decoration: underline 2px var(--tone-warning);
 }
 
 @layer base {
