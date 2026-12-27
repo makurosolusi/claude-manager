@@ -27,6 +27,9 @@ export const ROW_ROOM = "pr-9 max-sm:pr-11";
 /** The ⋮ of any row in the column: it lies over that room, so showing it on hover moves nothing (always shown on touch). */
 export const ROW_MORE = `absolute top-1/2 right-1 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground aria-expanded:opacity-100 max-sm:right-0 max-sm:size-11 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/row:opacity-100 [@media(hover:hover)]:group-hover/row:opacity-100 ${FOCUS}`;
 
+/** Keeps a ⋮ in sight with a pointer too (merge it after ROW_MORE with `cn`). */
+export const ROW_MORE_SHOWN = "[@media(hover:hover)]:opacity-100";
+
 /** Inline name box: Enter or blur saves, Esc cancels. `onDone` gets the new name, or null when nothing changed. */
 /** After Esc out of a row's rename box: the focus goes to that row's ⋮ button, drawn again in the next frame. */
 const focusRowMenu = (title: string) => requestAnimationFrame(() => [...document.querySelectorAll<HTMLElement>("[data-row-menu]")].find((b) => b.dataset.rowMenu === title)?.focus());

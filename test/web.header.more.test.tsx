@@ -38,7 +38,7 @@ describe("a header with room (T-1146)", () => {
   });
   test("More holds the rest, and has no dot for what stands beside it", () => {
     const html = menu({ facts: roomy, overview: { open: true, docked: true, toggle: () => {} } });
-    expect(entries(html)).toEqual(["tasks", "requests", "rename", "delete", "details"]);
+    expect(entries(html)).toEqual(["tasks", "requests", "rename", "details", "delete"]);
     expect(html).not.toContain("data-more-dot");
   });
 });
@@ -63,12 +63,12 @@ describe("without that room the header keeps four things beside the title", () =
 
 describe("More", () => {
   test("holds the rest by name, in one order", () => {
-    expect(entries(menu())).toEqual(["working", "messages", "jobs", "tasks", "requests", "sleep", "rename", "delete", "details"]);
+    expect(entries(menu())).toEqual(["working", "messages", "jobs", "tasks", "requests", "sleep", "rename", "details", "delete"]);
     expect(menu()).toMatch(/role="menuitemradio" aria-checked="false" data-more="tasks"/);
   });
   test("a live chat adds Overview, with its state, and Open Work board; the menu renders them itself, so its arrow keys reach them", () => {
     const html = menu({ overview: { open: true, docked: true, toggle: () => {} }, openBoard: () => {} });
-    expect(entries(html)).toEqual(["overview", "working", "messages", "jobs", "tasks", "requests", "sleep", "rename", "delete", "board", "details"]);
+    expect(entries(html)).toEqual(["overview", "working", "messages", "jobs", "tasks", "requests", "sleep", "rename", "board", "details", "delete"]);
     expect(html).toContain('aria-label="Overview: shown"');
   });
   test("on a phone Notes, Reminders and Files and tools come first", () => {

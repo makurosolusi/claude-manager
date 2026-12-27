@@ -2,8 +2,12 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import { LazyTreeChats, ProjectsPane } from "../src/web/components/workspace.projects.tsx";
+import { latestChats, LatestChats } from "../src/web/components/workspace.rail.latest.tsx";
+import { LiveRow } from "../src/web/components/workspace.recents.tsx";
+import { stateOfRow } from "../src/web/lib/workspace.sidebar.model.ts";
 import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
 import { installTinyDom, markupOf, press, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -37,7 +41,8 @@ beforeAll(async () => {
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     calls.push({ url: String(url), body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined });
     if (failing && String(url).includes(failing)) return Response.json({ error: "disk is full" }, { status: 500 });
-    return Response.json({ doc: emptySidebar(), etag: "e1", items: [], managers: [], roots: [], workers: [] });
+    // `approvals` and `requests`: the app keeps the inbox it read for the whole process, so later test files see this answer.
+    return Response.json({ doc: emptySidebar(), etag: "e1", items: [], managers: [], roots: [], workers: [], approvals: [], requests: [] });
   }) as never;
   globalThis.WebSocket = class { addEventListener() {} send() {} close() {} } as never;
   restores.push(() => Object.assign(globalThis, saved));
@@ -75,8 +80,11 @@ async function pane(over: { managers?: ManagerRow[]; chatId?: string; editable?:
 describe("the chat rows of the tree", () => {
   test("a chat of another project than the open one has every action; a terminal chat has no ⋮", async () => {
     const p = await pane();
-    expect(entries(p.box, "b1")).toEqual(["rename", "pin", "mark", "up", "down", "archive", "delete", "board", "details"]);
-    expect(entries(p.box, "a1")).toEqual(["rename", "pin", "mark", "archive", "delete", "board", "details"]); // alone in its project: no place to move to
+    expect(entries(p.box, "b1")).toEqual(["rename", "pin", "mark", "up", "down", "archive", "board", "details", "delete"]);
+    expect(entries(p.box, "a1")).toEqual(["rename", "pin", "mark", "archive", "board", "details", "delete"]); // alone in its project: no place to move to
+    const menu = byAttr(rowOf(p.box, "b1"), "role", "menu")[0]!;
+    const roles = all(menu, (n) => ["menuitem", "separator"].includes(n.getAttribute?.("role") ?? "")).map((n) => n.getAttribute!("role"));
+    expect(roles.slice(-2)).toEqual(["separator", "menuitem"]); // Delete stands alone under a line
     const mine = byAttr(p.box, "role", "treeitem").find((n) => n.getAttribute!("aria-label")?.startsWith("In my terminal")) as unknown as HTMLElement;
     expect(mine).toBeDefined();
     expect(byAttr(mine, "data-row-menu")).toHaveLength(0);
@@ -180,6 +188,58 @@ describe("the chat rows of the tree", () => {
     flushSync(() => propsOf(wrap())!.onToggle!({ newState: "closed" }));
     await wait();
     expect(order()[0]).toBe("chat:b3");
+    await p.close();
+  });
+
+  test("the open chat's ⋮ shows without hover; another row's only on hover or focus", async () => {
+    const p = await pane({ chatId: "b1" });
+    const classes = (chat: string) => byAttr(rowOf(p.box, chat), "data-row-menu")[0]!.getAttribute!("class")!.split(" ");
+    expect(classes("b1")).toContain("[@media(hover:hover)]:opacity-100");
+    expect(classes("b1")).not.toContain("[@media(hover:hover)]:opacity-0");
+    expect(classes("b2")).toContain("[@media(hover:hover)]:opacity-0");
+    expect(classes("b2")).not.toContain("[@media(hover:hover)]:opacity-100");
+    await p.close();
+  });
+
+  test("the open chat of the history list shows its ⋮ too", () => {
+    const line = { id: "b1", title: "x".repeat(200), sessionId: "b1", at: ago(1), state: stateOfRow(mgr("b1", "/p/web")) } as never;
+    const button = (current: boolean) => {
+      const html = renderToStaticMarkup(createElement(LiveRow, { c: line, hint: "", href: "#", current, onNavigate: noop, select: { mode: false, on: false, pick: noop } }));
+      expect(html).toContain("line-clamp-2");
+      expect(html).toContain("pr-9");
+      return /<button[^>]*data-row-menu[^>]*class="([^"]*)"/.exec(html)![1]!.split(" ");
+    };
+    expect(button(true)).not.toContain("[@media(hover:hover)]:opacity-0");
+    expect(button(false)).toContain("[@media(hover:hover)]:opacity-0");
+  });
+
+  test("a Latest chats row keeps manager, project and time on one line, cutting the project first", () => {
+    const long = [{ id: "/p/api", name: "a-very-long-project-name-".repeat(4), path_display: "/p/api" }];
+    const html = renderToStaticMarkup(createElement(LatestChats, { chats: latestChats([mgr("a1", "/p/api")], long as never, undefined), titleOf: (m: ManagerRow) => m.title!, hrefOf: () => "#", onNavigate: noop }));
+    expect(html).toContain("[&amp;_[data-slot=meta]]:flex-nowrap");
+    expect(html).toMatch(/title="a-very-long[^"]*" class="[^"]*min-w-0[^"]*shrink-\[9999\]"/);
+    expect(html).toMatch(/<span class="min-w-0 truncate">a-very-long/);
+  });
+
+  test("a Latest chats row has the same ⋮ as its row in the tree, and none before the tree is there", async () => {
+    const managers = [mgr("a1", "/p/api"), mgr("b1", "/p/web")];
+    const latest = createElement(LatestChats, { chats: latestChats(managers, roots as never, undefined), titleOf: (m: ManagerRow) => m.title!, hrefOf: () => "#", onNavigate: noop });
+    expect(renderToStaticMarkup(latest)).not.toContain("data-row-menu");
+    const p = await pane({ managers });
+    const box = tinyBox();
+    const root = createRoot(box);
+    flushSync(() => root.render(latest));
+    await wait();
+    const row = (title: string) => all(box as unknown as Node, (n) => (n as { nodeName?: string }).nodeName === "LI" && n.textContent.includes(title))[0] as unknown as HTMLElement;
+    const inLatest = byAttr(row("Chat b1"), "role", "menuitem").map((n) => n.getAttribute!("data-more"));
+    expect(inLatest).toEqual(entries(p.box, "b1"));
+    expect(inLatest.at(-1)).toBe("delete");
+    flushSync(() => press(row("Chat b1"), "Rename"));
+    flushSync(() => propsOf(byAttr(box, "aria-label", "Chat name")[0]!)!.onKeyDown!({ key: "Enter", currentTarget: { value: "Rilis" }, preventDefault: noop }));
+    await wait();
+    expect(calls.find((c) => c.url.endsWith("/b1/rename"))?.body).toEqual({ name: "Rilis" });
+    expect(row("Rilis")).toBeDefined();
+    flushSync(() => root.unmount());
     await p.close();
   });
 

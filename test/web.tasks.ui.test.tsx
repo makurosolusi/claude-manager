@@ -176,6 +176,15 @@ test("only a row the manager checks is quiet: info tone and an outline Done", ()
   expect(look({ updatedAt: NOW - REVIEW_STALE_MS - 1 })).toEqual(["warning", "default"]);
 });
 
+test("each state line has its own picture right before its words, hidden from readers", () => {
+  const card = (kind: "review" | "stuck" | "over" | "unassigned", id: number, quiet?: true) =>
+    ({ kind, key: `${kind}:${id}`, task: item(id, {}), reason: `why ${id}`, ...(quiet && { quiet }) }) as Attention;
+  const html = strip([card("review", 1), card("review", 2, true), card("stuck", 3), card("over", 4), card("unassigned", 5)]);
+  const marks = [1, 2, 3, 4, 5].map((id) => new RegExp(`<svg[^>]*class="lucide (lucide-[\\w-]+)[^"]*"[^>]*aria-hidden="true"[^>]*>(?:(?!</svg>).)*</svg>why ${id}<`).exec(html)?.[1]);
+  expect(marks.every(Boolean)).toBe(true);
+  expect(new Set(marks).size).toBe(5);
+});
+
 test("an empty strip takes no room so the list moves up", () => {
   expect(strip([])).toBe("");
 });

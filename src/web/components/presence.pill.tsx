@@ -67,7 +67,7 @@ export function PresencePill() {
   if (!s.bots.length && !minimized) return null;
   const ring = cn("inline-flex h-8 items-center gap-2 rounded-full text-xs", s.live ? "bg-tone-info/10" : "bg-foreground/[0.04]");
   const LINK = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
-  const dot = minimized && <span aria-hidden className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-tone-info ring-2 ring-background" />;
+  const dot = minimized && <span aria-hidden className="absolute top-0.5 right-0.5 size-2.5 rounded-full bg-tone-info ring-2 ring-background" />;
   const dock = { [COMPANION_DOCK_ATTR]: "" };
   return (
     <>
