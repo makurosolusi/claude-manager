@@ -60,7 +60,7 @@ export const canReplyTo = (id: string): boolean => /^[A-Za-z0-9_-]{1,80}$/.test(
 const iso = (at: string | null): string | null => at && at.replace(" ", "T");
 
 /** The block that goes in front of his words: the matter's pieces he kept, else the plain reply. */
-const blockOf = (ref: PendingRef): string => (typeof ref.matter === "object" ? matterBlock(ref.matter, ref.matter.out) : replyBlock(ref));
+export const blockOf = (ref: PendingRef): string => (typeof ref.matter === "object" ? matterBlock(ref.matter, ref.matter.out) : replyBlock(ref));
 
 function refOf(r: Reply): PendingRef | null {
   const task = r.task === null ? {} : { task: r.task };
