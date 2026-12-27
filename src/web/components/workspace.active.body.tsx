@@ -78,7 +78,8 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
   const restarts = f.startup ? [] : systemRows(m, crashMaxOf(m), chat.messages.flatMap((x) => (x.system ? [x.system] : []))).map((r) => ({ ...r, text: restartWords(r.text) }));
   return (
     <PathContext.Provider value={d.paths}><RequestOpenContext.Provider value={requests.open}><RequestStateContext.Provider value={requests.states}>
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      {/* On a phone a few lines of the conversation stay, however much stands around it. */}
+      <div className="relative flex min-h-0 flex-1 flex-col max-sm:min-h-16">
         {focus && (
           <div className={`${CHAT_COLUMN} flex items-center gap-2 py-1 text-xs text-muted-foreground`}>
             <p role="status" className="flex min-w-0 flex-1 items-center gap-1.5"><span className="shrink-0">{SAY().only}</span><TopicTag topic={focus} hidePaths={hidePaths} /></p>

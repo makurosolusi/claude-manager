@@ -33,7 +33,7 @@ import { madeFiles } from "@/lib/made.files.ts";
 import { openers, replyMentions } from "@/lib/results.shown.ts";
 import type { ChangesState } from "@/lib/workspace.changes.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
-import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
+import { CHAT_COLUMN, PHONE_GIVES } from "@/lib/workspace.layout.ts";
 import { speakerName } from "@/lib/workspace.persona.ts";
 import { orderJourneys } from "@/lib/workspace.journey.ts";
 import { botsOf, earlierCalls, taskText, workingNow } from "@/lib/workspace.team.ts";
@@ -113,7 +113,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         <ActiveHeaderActions dock={dock} live={live} title={facts.central ? null : taskText(headTitle(m, board.board?.journeys) ?? "", hidePaths) || null} />
         <ShellDrawer taskId={data.openShell} shells={shellInfos} managerId={id} readOnly={readOnly} onClose={() => setOpenShell(null)} />
         {/* Always mounted: whatever comes or goes above the chat, the text being read keeps its place. */}
-        <div ref={scroll.aboveRef}>
+        <div ref={scroll.aboveRef} className={PHONE_GIVES}>
           <Appear>{m.lastError && !errorPassed(m) && !(stoppedByBudget(m) && m.lastError.class === "interrupted") && !(m.continuedIn && m.lastError.class === "context") && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} onNext={readOnly ? undefined : onNext} /></div>}</Appear>
           <Appear>{s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}</Appear>
           <Appear>{failed && <div className={`${CHAT_COLUMN} pt-2`}><Strip tone="warning" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={failed.retry} className="max-sm:min-h-11">{SAY().retry}</Button>}><span title={failed.why}>{SAY().unread}</span></Strip></div>}</Appear>

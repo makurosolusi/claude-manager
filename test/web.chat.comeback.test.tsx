@@ -107,6 +107,23 @@ async function comeBack(): Promise<() => Promise<void>> {
   };
 }
 
+describe("a chat on a phone", () => {
+  test("what stands over the conversation and over the box gives way, so the box stays in place", async () => {
+    chat("visible");
+    await settle();
+    frame({ type: "ready" });
+    frame({ type: "snapshot", managerId: ID, events: [{ type: "user", uuid: "u1", text: "turn 1" }] });
+    await settle();
+    const markup = markupOf(box).replaceAll("&amp;", "&").replaceAll("&gt;", ">");
+    const gives = "max-sm:min-h-0 max-sm:shrink-[999]! max-sm:overflow-y-auto";
+    expect(markup.split(gives)).toHaveLength(3);
+    expect(markup).toContain("flex-1 flex-col max-sm:min-h-16");
+    const notes = markup.indexOf("data-composer-notes");
+    expect(markup.indexOf("data-composer-stack")).toBeLessThan(notes);
+    expect(notes).toBeLessThan(markup.indexOf('id="workspace-composer"'));
+  });
+});
+
 describe("coming back to a running chat", () => {
   test("nothing leaves the screen before the read answers, and nothing can be answered", async () => {
     chat("visible");
