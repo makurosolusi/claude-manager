@@ -5,8 +5,9 @@ import { jobsCommand } from "../src/commands/job.command.ts";
 import { saveConfig } from "../src/config/config.store.ts";
 import { checkDrafts, type AskDeps } from "../src/host/job.ask.ts";
 import { missingOf, type ReadyProbe } from "../src/jobs/job.ready.ts";
-import { jobFromSentence, type SayDeps } from "../src/jobs/job.say.ts";
-import { createJob, getJob, listJobs } from "../src/jobs/job.store.ts";
+import { createAsk, jobFromSentence, type SayDeps } from "../src/jobs/job.say.ts";
+import { listRuns } from "../src/jobs/job.ledger.ts";
+import { createJob, finishRun, getJob, getJobOrRemoved, listJobs, runJobNow, startRun } from "../src/jobs/job.store.ts";
 import { jobTools } from "../src/mcp/mcp.jobs.ts";
 import { baseConfig } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -169,6 +170,66 @@ describe("jobs ask", () => {
     }
     expect(out[0]).toContain("Already saved a moment ago: j1 Berita AI");
     expect(JSON.parse(out[1]!)).toMatchObject({ job: { id: "j1", type: "ask" }, again: true });
+  });
+});
+
+describe("an owner's older trials of the same sentence", () => {
+  const ask = (brief = SENTENCE, trial = true, by = "owner", p = probe()) =>
+    createAsk({ type: "ask", agent: "", project: "", brief, title: "Berita AI", deliver: "telegram", needs: [], schedule: { at: "07:00", tz: "UTC" } }, by, p, trial, NOW);
+  const tried = async (brief?: string) => {
+    const j = await ask(brief);
+    await runJobNow(j.id, "owner", NOW);
+    const run = await startRun(j.id, "m1", NOW);
+    await finishRun(run.id, { status: "ok", summary: "done" }, "system", NOW);
+    return j.id;
+  };
+  const listed = async () => (await jobs()).map((j) => j.id).sort();
+
+  test("tried again after its run ended: only the new one is listed, the old run stays readable", async () => {
+    const old = await tried();
+    const next = await ask();
+    expect(await listed()).toEqual([next.id]);
+    expect((await getJobOrRemoved(old)).status).toBe("deleted");
+    expect(listRuns(old, 10)).toMatchObject([{ status: "ok", summary: "done" }]);
+  });
+
+  test("other casing and spacing is the same sentence", async () => {
+    await tried("cari berita AI");
+    const next = await ask("  Cari \n  BERITA   ai ");
+    expect(await listed()).toEqual([next.id]);
+  });
+
+  test("a trial that runs or waits to start stays", async () => {
+    const running = await ask();
+    await runJobNow(running.id, "owner", NOW);
+    await startRun(running.id, "m1", NOW);
+    const waiting = await ask();
+    await runJobNow(waiting.id, "owner", NOW);
+    const next = await ask();
+    expect(await listed()).toEqual([running.id, waiting.id, next.id].sort());
+  });
+
+  test("a saved job, a saved draft and another sentence are untouched", async () => {
+    const saved = await ask(SENTENCE, false);
+    const draft = await ask(SENTENCE, false, "owner", probe({ telegram: () => false }));
+    expect(draft.draft?.saved).toBe(true);
+    const other = await tried("another sentence");
+    const next = await ask();
+    expect(await listed()).toEqual([saved.id, draft.id, other, next.id].sort());
+    expect(await getJob(saved.id)).toEqual(saved);
+    expect(await getJob(draft.id)).toEqual(draft);
+  });
+
+  test("saved directly: the saved job exists and the old trial is gone", async () => {
+    await tried();
+    const saved = await ask(SENTENCE, false);
+    expect(await jobs()).toMatchObject([{ id: saved.id, status: "active" }]);
+  });
+
+  test("a manager's job leaves the owner's trials", async () => {
+    const old = await tried();
+    const theirs = await ask(SENTENCE, false, "manager:m1");
+    expect(await listed()).toEqual([old, theirs.id].sort());
   });
 });
 
