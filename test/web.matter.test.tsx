@@ -142,7 +142,7 @@ describe("the press", () => {
   test("a piece has its buttons beside who said it, and the list leaves room for the box on a phone", () => {
     const long = { ...matter.pieces[0]!, text: "word ".repeat(60) };
     globalThis.location = { hash: "#/workspace?chat=c1" } as Location;
-    const html = renderToStaticMarkup(<MatterList pieces={[long]} left={0} onToggle={() => {}} />);
+    const html = renderToStaticMarkup(<MatterList pieces={[long, matter.pieces[1]!]} left={0} onToggle={() => {}} />);
     const head = html.slice(html.indexOf("data-head"), html.indexOf("line-clamp-3"));
     expect(head).toContain(">You</span>");
     expect(head).toContain('aria-label="Go to that message:');
