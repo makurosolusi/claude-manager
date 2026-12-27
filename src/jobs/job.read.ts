@@ -25,8 +25,8 @@ const NAME_MAX = 60;
 const NO_JSON = "no JSON in the model output";
 
 const SAY = words(
-  { shortest: (min: number) => `The shortest gap is ${min} minutes, so it runs every ${min} minutes.` },
-  { shortest: (min) => `Jeda terpendek ${min} menit, jadi dijalankan tiap ${min} menit.` },
+  { shortest: (min: number) => `The shortest gap is ${min} minutes, so it runs every ${min} minutes.`, passed: "That time has already passed." },
+  { shortest: (min) => `Jeda terpendek ${min} menit, jadi dijalankan tiap ${min} menit.`, passed: "Waktu itu sudah lewat." },
 );
 
 const text = { type: "string" };
@@ -62,6 +62,7 @@ It can not: send over WhatsApp, e-mail, SMS or any other channel or to other peo
 Answer kind "job" with:
 - title: 3 to 60 characters, short, in his language, saying what he gets (not when).
 - schedule: either "every" (minutes, exactly the gap he said, also when very short) or "at" ("HH:MM", 24 hour). With "at": "days" for chosen weekdays (0 Sunday to 6 Saturday; working days are 1 to 5; leave out for every day), "monthDay" (1 to 31) for once a month, "on" ("YYYY-MM-DD") for once only, "more" for further times of the same day (morning and evening: at "07:00", more ["17:00"]). "every" takes none of the others; if he limits it to certain days or hours, say in "note" that this is not possible.
+- If he names how long or until when it should go on ("for 3 days", "until Friday"), say in "note" that an end date is not possible and it goes on until he stops it.
 - A part of the day without a clock: morning 07:00, noon 12:00, afternoon 17:00, night 20:00. No time at all: pick a sensible one and say so in "note".
 - deliver: "telegram" or "app" only when he says where it goes, else "".
 - needs: "web" when it takes fresh information from the internet, "project" when it works in one of his projects, "app" when it takes the app's own data. A plain reminder needs nothing.
@@ -112,7 +113,16 @@ function promptOf(sentence: string, language: string | null, names: readonly str
 const str = (v: unknown, max: number): string => (typeof v === "string" ? redactSecrets(v).trim().slice(0, max) : "");
 const empty = (v: unknown) => v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length);
 
-interface Ctx { sentence: string; folders: readonly string[]; paired: boolean; now: Date; tz: string; shortest: string }
+interface Ctx { sentence: string; folders: readonly string[]; paired: boolean; now: Date; tz: string; shortest: string; passed: string }
+
+/** A one-time job none of whose times is still ahead. A time that isn't "HH:MM" is left to `buildJob`. */
+function hasPassed(s: NonNullable<JobInput["schedule"]>, now: Date, tz: string): boolean {
+  const { on, at, more } = s as { on?: unknown; at?: unknown; more?: unknown };
+  const times = [at, ...(Array.isArray(more) ? more : [])];
+  if (typeof on !== "string" || !/^\d{4}-\d\d-\d\d$/.test(on) || !times.every((t): t is string => typeof t === "string" && /^\d\d:\d\d$/.test(t))) return false;
+  const today = dayOf(now, tz);
+  return on < today.date || (on === today.date && times.every((t) => t <= today.time));
+}
 
 /** The model's answer as a reading; throws with the reason when its shape or timing is wrong. */
 function readingOf(value: unknown, c: Ctx): { reading: AskReading; unknownProject?: string } {
@@ -125,6 +135,7 @@ function readingOf(value: unknown, c: Ctx): { reading: AskReading; unknownProjec
   if (v.kind !== "job") throw new Error("kind must be job or cannot");
   if (!v.schedule || typeof v.schedule !== "object") throw new Error("job without a schedule");
   const schedule = Object.fromEntries(Object.entries(v.schedule as object).filter(([k, x]) => k !== "tz" && !empty(x))) as NonNullable<JobInput["schedule"]>;
+  if (hasPassed(schedule, c.now, c.tz)) return { reading: { cannot: { what: c.passed } } };
   const raised = typeof schedule.every === "number" && schedule.every > 0 && schedule.every < MIN_EVERY_MIN;
   if (raised) schedule.every = MIN_EVERY_MIN;
 
@@ -137,7 +148,7 @@ function readingOf(value: unknown, c: Ctx): { reading: AskReading; unknownProjec
     "owner", "j0", c.now,
   );
   if (!job.title) throw new Error("job without a title");
-  const note = raised ? c.shortest : str(v.note, NOTE_MAX);
+  const note = [raised ? c.shortest : "", str(v.note, NOTE_MAX)].filter(Boolean).join(" ");
   return {
     reading: { title: job.title, schedule: job.schedule!, deliver, needs: job.needs!, project: project ?? "", ...(note ? { note } : {}) },
     ...(said && !project ? { unknownProject: folderName(said) } : {}),
@@ -153,7 +164,8 @@ export async function readSentence(raw: unknown, d: ReadDeps): Promise<ReadResul
   const config = await loadConfig();
   const language = managersSettings(config).settings.ownerLanguage;
   const prompt = promptOf(sentence, language, namesFor(sentence, d.folders, config), now, tz);
-  const ctx: Ctx = { sentence, folders: d.folders, paired: probe.telegram(), now, tz, shortest: SAY(langOf(language)).shortest(MIN_EVERY_MIN) };
+  const say = SAY(langOf(language));
+  const ctx: Ctx = { sentence, folders: d.folders, paired: probe.telegram(), now, tz, shortest: say.shortest(MIN_EVERY_MIN), passed: say.passed };
 
   let cost = 0;
   for (let attempt = 1; ; attempt++) {

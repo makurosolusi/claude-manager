@@ -170,7 +170,7 @@ describe("jobs ask in a scheduled run", () => {
   test("saves nothing, reads nothing and says why", async () => {
     process.env.CLAUDE_MANAGER_UNATTENDED = "1";
     try {
-      await expect(jobsCommand.run(["ask", SENTENCE])).rejects.toMatchObject({ exitCode: 1, message: expect.stringContaining("a scheduled run can't make new schedules") });
+      await expect(jobsCommand.run(["ask", SENTENCE])).rejects.toMatchObject({ exitCode: 1, message: expect.stringContaining("a scheduled run can't make or change schedules") });
     } finally {
       delete process.env.CLAUDE_MANAGER_UNATTENDED;
     }

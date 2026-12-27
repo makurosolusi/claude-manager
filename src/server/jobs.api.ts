@@ -53,8 +53,16 @@ function spentToday(id: string, now = new Date()): number {
 /** An ask job's project may be "" (Central), which is no path to mask. */
 const shownPath = (project: string) => (project ? privatePath(project) : "");
 
-function view(j: Job): JobView {
-  const lastRun = j.lastRunId ? getRun(j.lastRunId) : undefined;
+/** In privacy mode an ask job's summary and last result may hold its answer, so they are left out like the text. */
+const hidesResult = (j: Job) => j.type === "ask" && isPrivacy();
+const noSummary = ({ summary: _summary, ...run }: JobRun): JobRun => run;
+
+function view(job: Job): JobView {
+  const { lastResult: _lastResult, ...rest } = job;
+  const hide = hidesResult(job);
+  const j = hide ? rest : job;
+  const run = job.lastRunId ? getRun(job.lastRunId) : undefined;
+  const lastRun = run && hide ? noSummary(run) : run;
   return { ...j, project: shownPath(j.project), spentToday: spentToday(j.id), waitingForOk: isWaitingForOk(j), ...(lastRun ? { lastRun } : {}) };
 }
 
@@ -75,11 +83,13 @@ async function list(q: URLSearchParams): Promise<Response> {
   return Response.json({ items: out.items.map(view), ...(out.next === undefined ? {} : { next: out.next }) } satisfies JobListResponse);
 }
 
-function runs(id: string, q: URLSearchParams): Response {
+function runs(job: Job, q: URLSearchParams): Response {
+  const { id } = job;
   const p = page(q);
   if (p instanceof Response) return p;
   const rows = listRuns(id, RUNS_MAX).filter((r: JobRun) => p.before === undefined || num(r.id) < p.before);
-  const items = rows.slice(0, p.limit).map((r): JobRunRow => {
+  const items = rows.slice(0, p.limit).map((row): JobRunRow => {
+    const r = hidesResult(job) ? noSummary(row) : row;
     const text = r.answer && !isPrivacy() ? readAnswer(id, r.id) : undefined;
     return text === undefined ? r : { ...r, text };
   });
@@ -179,8 +189,7 @@ export function makeJobsModule(d: JobsDeps = {}): ApiModule {
       try {
         if (one) return Response.json({ job: view(await getJob(one)) });
         if (many) {
-          await getJobOrRemoved(many); // a removed job's history stays readable
-          return runs(many, url.searchParams);
+          return runs(await getJobOrRemoved(many), url.searchParams); // a removed job's history stays readable
         }
       } catch (err) {
         const res = failed(err);

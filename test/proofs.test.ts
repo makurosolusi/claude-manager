@@ -204,23 +204,44 @@ test("a worker is refused, the manager is not", () => {
   }
 });
 
-test("only an attended manager makes a schedule from a sentence: tool and command line", () => {
+test("only an attended manager makes or changes a schedule: tools, command line and API", () => {
   const hook = (tool_name: string, tool_input: object) => ({ hook_event_name: "PreToolUse", tool_name, tool_input, cwd: "/tmp" });
   const bash = (command: string) => hook("Bash", { command });
   const worker = { agent_id: "a1", agent_type: "coder" };
   const scheduled = { CLAUDE_MANAGER_UNATTENDED: "1" };
+  const writes = [
+    hook("mcp__cm__job_add", { sentence: "x" }),
+    hook("mcp__cm__app_change", { op: "jobs.add" }),
+    hook("mcp__cm__app_change", { op: "jobs.create", input: {} }),
+    ...[
+      'claude-manager jobs ask "every day at 7 send news"', 'cd /tmp && claude-manager jobs --json ask "x"',
+      "claude-manager jobs add x --every 15m --telegram hi", 'claude-manager jobs add coder "ask"', "claude-manager jobs edit j1 --at 09:00",
+      "claude-manager jobs run j1", "claude-manager jobs pause j1", "claude-manager jobs resume j1", "claude-manager jobs extend j1",
+      "claude-manager jobs rm j1", "cd /x && claude-manager jobs add coder --every 1h --brief y", "bun src/cli.ts jobs add coder --loop --brief y",
+      "claude-manager app change jobs.edit --id j1", "claude-manager app change --dry-run jobs.rm",
+      'curl -X POST http://127.0.0.1:5759/api/jobs -d "{}"',
+    ].map(bash),
+    hook("PowerShell", { command: "claude-manager jobs add coder --every 1h --brief y" }),
+  ];
+  const reads = [
+    hook("mcp__cm__job_list", {}), hook("mcp__cm__job_report", { runId: "r1" }), hook("mcp__cm__app_change", { op: "jobs.list" }),
+    ...[
+      "claude-manager jobs list", "claude-manager jobs show j1", "claude-manager jobs runs j1", "claude-manager jobs report r1",
+      'grep "jobs ask" docs', 'grep -r "claude-manager jobs add" docs', 'git commit -m "feat: claude-manager jobs edit"', "curl http://127.0.0.1:5759/api/jobs",
+    ].map(bash),
+  ];
   for (const protect of ["off", "ask"] as const) {
     const run = (input: object, env = {}) => decide(input, snapshotFor(protect), nodePolicyFs, env);
-    for (const input of [hook("mcp__cm__job_add", { sentence: "x" }), bash('claude-manager jobs ask "every day at 7 send news"'), bash('cd /tmp && claude-manager jobs --json ask "x"')]) {
-      expect(run({ ...input, ...worker })).toMatchObject({ decision: "deny", rule: "worker:job-add" });
-      expect(run(input).decision).not.toBe("deny");
+    for (const input of writes) {
+      expect(run({ ...input, ...worker })).toMatchObject({ decision: "deny", rule: "worker:job-add", reason: expect.stringContaining("make or change schedules") });
+      expect(String(run(input).rule)).not.toEndWith(":job-add");
       for (const who of [{}, worker]) {
         expect(run({ ...input, ...who }, scheduled)).toMatchObject({ decision: "deny", rule: "unattended:job-add", reason: expect.stringContaining("name it in your job report") });
       }
     }
-    for (const command of ['grep "jobs ask" docs', 'grep -r "claude-manager jobs ask" docs', 'git commit -m "feat: claude-manager jobs ask"', 'claude-manager jobs add coder "ask"']) {
+    for (const input of reads) {
       for (const [who, env] of [[worker, {}], [{}, scheduled]] as const) {
-        expect(String(run({ ...bash(command), ...who }, env).rule)).not.toEndWith(":job-add");
+        expect(String(run({ ...input, ...who }, env).rule)).not.toEndWith(":job-add");
       }
     }
   }
