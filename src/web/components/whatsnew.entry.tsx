@@ -11,10 +11,19 @@ const SAY = words({ news: "What's new", unread: (n: number) => `${n} unread` }, 
 /** The unread dot; it goes once the page was opened. */
 export const UnreadDot = ({ className }: { className?: string }) => <span aria-hidden data-unread-dot className={cn("size-2 shrink-0 rounded-full bg-tone-info", className)} />;
 
-/** The link itself, without data hooks (tests render it). `rail` shows the icon only, `tall` gives 44px rows. */
-export function WhatsnewLink({ unread, rail, tall }: { unread: number; rail?: boolean; tall?: boolean }) {
+/** The link itself, without data hooks (tests render it). `rail` shows the icon only, `tall` gives 44px rows, `bar` fits the status bar. */
+export function WhatsnewLink({ unread, rail, tall, bar }: { unread: number; rail?: boolean; tall?: boolean; bar?: boolean }) {
   const t = SAY();
   const label = unread ? `${t.news}, ${t.unread(unread)}` : t.news;
+  if (bar) return (
+    <Tooltip side="top" className="h-full min-w-0" content={label}>
+      <a href={hashHref(WHATSNEW_PATH)} aria-label={label} className="status-item">
+        <Gift aria-hidden className="size-3.5 flex-none" />
+        <span className="truncate">{t.news}</span>
+        {unread > 0 && <UnreadDot />}
+      </a>
+    </Tooltip>
+  );
   const link = (
     <a
       href={hashHref(WHATSNEW_PATH)} aria-label={rail ? label : undefined}
@@ -32,8 +41,8 @@ export function WhatsnewLink({ unread, rail, tall }: { unread: number; rail?: bo
   return rail ? <Tooltip side="right" className="w-full" content={label}>{link}</Tooltip> : link;
 }
 
-/** The "What's new" row in the sidebar and drawer footers, with an unread dot after an update. */
-export function WhatsnewEntry({ rail, tall }: { rail?: boolean; tall?: boolean }) {
+/** "What's new" in the drawer footer and the status bar, with an unread dot after an update. */
+export function WhatsnewEntry({ rail, tall, bar }: { rail?: boolean; tall?: boolean; bar?: boolean }) {
   const { view } = useWhatsnew();
-  return <WhatsnewLink unread={view?.unread ?? 0} rail={rail} tall={tall} />;
+  return <WhatsnewLink unread={view?.unread ?? 0} rail={rail} tall={tall} bar={bar} />;
 }

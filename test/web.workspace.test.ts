@@ -22,6 +22,9 @@ import { classifyProblem, greeting, STARTERS, toolSentence, usageNote } from "..
 import { filterSlash, slashItems, slashQuery, slashStep } from "../src/web/lib/workspace.slash.ts";
 
 // test-only fixtures
+import { keepChatsOpen } from "./chats.open.ts";
+
+keepChatsOpen();
 const tool = (id: string, name: string, input: unknown = {}) => ({ id, name, input, status: "done" as const });
 const approval = (over: Partial<Approval> & Record<string, unknown> = {}): Approval => ({
   id: "a1", managerId: "m1", requestId: "p1", tool: "Bash", kind: "tool", input: { command: "git push" },

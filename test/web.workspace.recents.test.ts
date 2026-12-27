@@ -12,6 +12,9 @@ import { listArchived, NAMES_KEY, readNames, removeChats, restoreChats, stopThen
 import { BASE, makeProject } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
+import { keepChatsOpen } from "./chats.open.ts";
+
+keepChatsOpen();
 const ctx = useTempHome();
 
 describe("history archived filter", () => {

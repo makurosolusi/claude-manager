@@ -16,5 +16,5 @@ export function ViewAge({ error }: { error: Error | undefined }) {
   }, []);
   const at = isOffline(error) ? lastHeard() : lateSince();
   if (!at) return null;
-  return <p role="status" className={`fixed bottom-2 left-1/2 ${Z.overlay} -translate-x-1/2 rounded-md border bg-background px-2 py-1 text-xs text-muted-foreground`}>{SAY().asOf(clockAt(at))}</p>;
+  return <p role="status" className={`fixed bottom-[calc(0.5rem+var(--status-bar))] left-1/2 ${Z.overlay} -translate-x-1/2 rounded-md border bg-background px-2 py-1 text-xs text-muted-foreground`}>{SAY().asOf(clockAt(at))}</p>;
 }

@@ -1,10 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { WorkView } from "../src/board/work.state.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { chatWords, projectWords } from "../src/web/lib/workspace.sidebar.words.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
+import { CHATS_OPEN_KEY } from "../src/web/lib/workspace.chats.panel.ts";
 import { ProjectsHeader } from "../src/web/components/workspace.projects.header.tsx";
 import { ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
 import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
@@ -16,6 +17,12 @@ import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
 import { parsePrefs } from "../src/web/lib/workspace.sidebar.use.ts";
 
 // The sidebar (IMPROVE/04 D7-D16, T-1146): true states in words, few marks, one way to write time.
+
+// The chats panel starts closed; these read the list inside it.
+const g = globalThis as unknown as { localStorage?: unknown };
+const savedStorage = g.localStorage;
+beforeAll(() => { g.localStorage = { getItem: (k: string) => (k === CHATS_OPEN_KEY ? "open" : null), setItem: () => {} }; });
+afterAll(() => { g.localStorage = savedStorage; });
 
 const NOW = Date.now();
 const DAY = 86_400_000;

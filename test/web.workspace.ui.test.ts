@@ -13,6 +13,9 @@ import { buildSidebar, NO_FILTERS } from "../src/web/lib/workspace.sidebar.model
 import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
 
 // test-only fixtures
+import { keepChatsOpen } from "./chats.open.ts";
+
+keepChatsOpen();
 const noop = () => {};
 const NOW = new Date(2026, 11, 3, 15, 0, 0);
 const at = (daysAgo: number, hour = 10) => new Date(2026, 11, 3 - daysAgo, hour).toISOString();

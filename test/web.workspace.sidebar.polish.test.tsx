@@ -111,9 +111,9 @@ describe("chats panel", () => {
     expect(clampTreeHeight(paneKeyHeight("End", 300)!, 800)).toBe(680);
     expect(paneKeyHeight("x", 300)).toBeNull();
   });
-  test("open state and height persist; reset removes the height; default is open", () => {
+  test("open state and height persist; reset removes the height; default is closed", () => {
     fake();
-    expect(readChatsOpen()).toBe(true);
+    expect(readChatsOpen()).toBe(false);
     expect(readTreeHeight()).toBeNull();
     saveChatsOpen(false);
     saveTreeHeight(340);
