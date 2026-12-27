@@ -7,7 +7,7 @@ import { orderedCaps } from "./policy.orders.ts";
 import { activeOverlays, managerOf, type Overlay, OWNER_BY } from "./policy.overlays.ts";
 import { GUARDED_CAPS, isCapability, MAIN_ROW, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
 import { type Call, shellCalls } from "./policy.shell.ts";
-import { applyUnattended } from "./policy.unattended.ts";
+import { applyUnattended, scheduleDeny } from "./policy.unattended.ts";
 import { ownerChannelDeny, usesOwnerChannel } from "./policy.telegram.ts";
 import { sendsToOwner, workerChannelDeny } from "./policy.telegram.photo.ts";
 import { togglesSleep } from "./policy.sleep.worker.ts";
@@ -183,9 +183,8 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   if (!main && tool === "mcp__cm__proof_share") { // a card in the owner's chat: the manager looks at a picture before he does
     return { decision: "deny", row, cap: null, rule: "worker:proof", reason: "claude-manager: only your manager shows proof to the owner. Stop this step and report the file paths to your manager." };
   }
-  if (!main && tool === "mcp__cm__job_add") { // a schedule is made from the owner's own words, which only the manager hears
-    return { decision: "deny", row, cap: null, rule: "worker:job-add", reason: "claude-manager: only your manager schedules what the owner asked for. Stop this step and report it to your manager." };
-  }
+  const schedule = scheduleDeny(input, row, main, env); // a schedule is made from the owner's own words, which only the manager hears
+  if (schedule) return schedule;
   if (!main && sendsToOwner(input)) return workerChannelDeny(row); // screenshots and texts: the main manager session only
   if (usesOwnerChannel(input, { photo: main })) {
     // Agents and workers alike, every protection level (H2, H3). A worker's file write whose heredoc body only mentions the channel

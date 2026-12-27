@@ -8,8 +8,7 @@ import { missingOf, type ReadyProbe } from "../src/jobs/job.ready.ts";
 import { jobFromSentence, type SayDeps } from "../src/jobs/job.say.ts";
 import { createJob, getJob, listJobs } from "../src/jobs/job.store.ts";
 import { jobTools } from "../src/mcp/mcp.jobs.ts";
-import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
-import { baseConfig, snapshotFor, useProject } from "./policy.eval.fixture.ts";
+import { baseConfig } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -167,12 +166,14 @@ describe("jobs ask", () => {
   });
 });
 
-describe("a worker", () => {
-  const { ctx } = useProject();
-  test("may not call job_add; the manager may", () => {
-    const input = { tool_name: "mcp__cm__job_add", tool_input: { sentence: SENTENCE }, cwd: ctx.project };
-    const env = { HOME: ctx.home, CLAUDE_PROJECT_DIR: ctx.project };
-    expect(decide({ ...input, agent_id: "a1", agent_type: "coder" }, snapshotFor("ask"), nodePolicyFs, env)).toMatchObject({ decision: "deny", rule: "worker:job-add" });
-    expect(decide(input, snapshotFor("ask"), nodePolicyFs, env).rule).not.toBe("worker:job-add");
+describe("jobs ask in a scheduled run", () => {
+  test("saves nothing, reads nothing and says why", async () => {
+    process.env.CLAUDE_MANAGER_UNATTENDED = "1";
+    try {
+      await expect(jobsCommand.run(["ask", SENTENCE])).rejects.toMatchObject({ exitCode: 1, message: expect.stringContaining("a scheduled run can't make new schedules") });
+    } finally {
+      delete process.env.CLAUDE_MANAGER_UNATTENDED;
+    }
+    expect(await jobs()).toEqual([]);
   });
 });

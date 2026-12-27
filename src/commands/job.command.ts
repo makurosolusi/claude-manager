@@ -9,6 +9,7 @@ import { runNowAndKick } from "../jobs/job.kick.ts";
 import { jobFromSentence } from "../jobs/job.say.ts";
 import type { Job, JobCaps, JobSchedule } from "../jobs/job.types.ts";
 import type { JobInput, JobPatch } from "../jobs/job.validate.ts";
+import { UNATTENDED_ENV, UNATTENDED_NO_SCHEDULE } from "../policy/policy.unattended.ts";
 import type { Command } from "./command.types.ts";
 import { cannotText, jobDetail, jobLine, jobTz, parseDays, parseDuration, runLine, saidLines, statusLabel } from "./job.format.ts";
 
@@ -110,7 +111,7 @@ export function patchOf(j: Job, v: Flags, now: Date = new Date()): JobPatch {
     if (v.loop) throw new CliError("use either --loop or a schedule (--every / --at), not both");
     if (v.every !== undefined && v.at !== undefined) throw new CliError("pick one: --every <30m|2h> or --at <HH:MM>");
     p.type = j.type === "telegram" || j.type === "ask" ? j.type : "schedule";
-    p.schedule = { ...(v.every ? { every: parseDuration(v.every, "--every") } : { ...(j.type === "ask" ? keptDays(j, v) : {}), at: v.at!,...(v.days ? { days: parseDays(v.days) } : {}) }), tz: v.tz ?? j.schedule?.tz };
+    p.schedule = { ...(v.every ? { every: parseDuration(v.every, "--every") } : { ...(j.type === "ask" ? keptDays(j, v) : {}), at: v.at!, ...(v.days ? { days: parseDays(v.days) } : {}) }), tz: v.tz ?? j.schedule?.tz };
   } else if (v.tz !== undefined) {
     if (!j.schedule) throw new CliError("--tz goes with a schedule job");
     p.schedule = { ...j.schedule, tz: v.tz };
@@ -129,6 +130,7 @@ export function patchOf(j: Job, v: Flags, now: Date = new Date()): JobPatch {
 async function ask(words: string[], v: Flags, by: string): Promise<number> {
   const extra = Object.entries(v).filter(([k, x]) => k !== "json" && x !== undefined && x !== false);
   if (extra.length) throw new CliError(`jobs ask takes only the sentence and --json; say the rest in the sentence, not with ${extra.map(([k]) => `--${k}`).join(", ")}`);
+  if (process.env[UNATTENDED_ENV] === "1") throw new CliError(UNATTENDED_NO_SCHEDULE);
   const said = await jobFromSentence(words.join(" "), by);
   if ("cannot" in said) throw new CliError(cannotText(said.cannot));
   console.log(v.json ? JSON.stringify(said, null, 2) : saidLines(said));
