@@ -1,3 +1,4 @@
+import { hostPath } from "./browser.audit.ts";
 import { resetLoop } from "./browser.loop.ts";
 import { maskRemembered } from "./browser.mask.ts";
 import type { StoredSession } from "./browser.registry.ts";
@@ -36,6 +37,8 @@ export interface TargetInfo {
   box: { x: number; y: number; w: number; h: number } | null;
   name: string;
   password: boolean;
+  /** The host (with port) of the page as it answered; null when it gave no address. */
+  host: string | null;
 }
 
 const clean = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, NAME_MAX) : "");
@@ -46,10 +49,10 @@ export function actionSelector(verb: string, args: string[]): string | null {
   return args.find((a) => !a.startsWith("-")) ?? null;
 }
 
-/** The probe's batch: box, text, aria-label, type and value attributes of one element. */
+/** The probe's batch: box, text, aria-label, type and value attributes of one element, then the page's address. */
 export const probeCall = (id: string, sel: string) => ({
   argv: ["--session", id, "--json", "batch"],
-  stdin: JSON.stringify([["get", "box", sel], ["get", "text", sel], ["get", "attr", sel, "aria-label"], ["get", "attr", sel, "type"], ["get", "attr", sel, "value"]]),
+  stdin: JSON.stringify([["get", "box", sel], ["get", "text", sel], ["get", "attr", sel, "aria-label"], ["get", "attr", sel, "type"], ["get", "attr", sel, "value"], ["get", "url"]]),
 });
 
 type Step = { success?: boolean; result?: Record<string, unknown> } | undefined;
@@ -69,7 +72,9 @@ export function parseProbe(out: string): TargetInfo | null {
   const type = clean(ok(3).value).toLowerCase();
   const password = type === "password";
   const name = password ? PASSWORD_NAME : clean(ok(2).value) || clean(ok(1).text) || (LABEL_VALUE_TYPES.includes(type) ? clean(ok(4).value) : "");
-  return { box, name, password };
+  const url = ok(5).url;
+  const host = typeof url === "string" && url ? hostPath(url).split("/")[0]! : null;
+  return { box, name, password, host };
 }
 
 /** Runs the probe; null when it fails (the action then runs as before). */

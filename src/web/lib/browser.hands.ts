@@ -1,5 +1,5 @@
 import type { BrowserCursor } from "../../browser/browser.types.ts";
-import { call } from "./managers.client.ts";
+import { call, ManagersApiError, whyOf } from "./managers.client.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -7,12 +7,44 @@ const SAY = words(
     // Indonesian on both sides: the question was written so before the page had languages, and its test keeps it.
     gate: (name: string) => `Boleh saya klik ${name || "ini"}?`,
     pointed: (text: string) => (text ? `You pointed at ${text}. Say what to do with it.` : "You pointed at something on the page."),
+    changed: "The question just changed, so your answer was not used. This is the new one.",
+    onDashboard: "Another agent browser has this dashboard open, so your click cannot be told from the agent's. Close it or take it over, then answer again.",
+    unseen: "Your answer was not used yet: another agent browser cannot be checked right now. Press again in a moment.",
+    notWaiting: "This question no longer waits for an answer.",
   },
   {
     gate: (name) => `Boleh saya klik ${name || "ini"}?`,
     pointed: (text) => (text ? `Anda menunjuk ${text}. Katakan mau diapakan.` : "Anda menunjuk sesuatu di halaman."),
+    changed: "Pertanyaannya baru saja berganti, jadi jawaban tadi tidak dipakai. Ini yang baru.",
+    onDashboard: "Ada browser agent lain yang sedang membuka dashboard ini, jadi klik Anda tidak bisa dibedakan dari klik agent. Tutup atau ambil alih browser itu, lalu jawab lagi.",
+    unseen: "Jawaban Anda belum dipakai: ada browser agent lain yang belum bisa diperiksa. Tekan lagi sebentar lagi.",
+    notWaiting: "Pertanyaan ini sudah tidak menunggu jawaban.",
   },
 );
+
+const codeOf = (e: unknown): string | undefined => (e instanceof ManagersApiError ? e.code : undefined);
+
+/** A refused answer or pointing as the owner reads it: our words for a code we know, else the server's sentence without the request. */
+export function refusalSay(e: unknown): string {
+  const t = SAY();
+  const known: Record<string, string> = { "question-changed": t.changed, "agent-on-dashboard": t.onDashboard, "agent-unseen": t.unseen, "not-waiting": t.notWaiting };
+  return known[codeOf(e) ?? ""] ?? whyOf(e);
+}
+
+/** What stands under a question after an answer did not count. `calm`: nothing is wrong, the question only changed. */
+export interface AnswerNote {
+  id: string;
+  /** The question the answer was for. */
+  at: number;
+  text: string;
+  calm: boolean;
+}
+
+export const answerNote = (id: string, at: number, e: unknown): AnswerNote => ({ id, at, text: refusalSay(e), calm: codeOf(e) === "question-changed" });
+
+/** The note while it still belongs: never without a waiting question (`at` null); only a calm one outlives its question. */
+export const keptNote = (note: AnswerNote | null, id: string, at: number | null): AnswerNote | null =>
+  note && note.id === id && at !== null && (note.calm || note.at === at) ? note : null;
 
 // T-857: the manager's hands on the live view: where its cursor sits on the canvas, the owner pointing at an element
 // (Alt-click or the Point toggle), and the owner's Yes/No to an action the agent's command held.

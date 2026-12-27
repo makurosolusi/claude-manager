@@ -1,6 +1,6 @@
 import { hostPath } from "../browser/browser.audit.ts";
 import type { BrowserDeps } from "../browser/browser.deps.ts";
-import { readSession, updateSession } from "../browser/browser.registry.ts";
+import { readSession, updateSession, type StoredSession } from "../browser/browser.registry.ts";
 import { RUNNER_TIMEOUT_MS } from "../browser/browser.runner.ts";
 import { isSeenId } from "../browser/browser.seen.ts";
 import { BLANK_URL } from "../browser/browser.session.ts";
@@ -73,11 +73,13 @@ export const OPEN_WAIT_MS = 4 * RUNNER_TIMEOUT_MS;
  * True while the session's own open runs: openSession writes one time to `createdAt` and `acting` and clears `acting`
  * when done (a later verb stamps its own time). A crashed open counts as done after OPEN_WAIT_MS.
  */
+export const inFirstOpen = (r: StoredSession, now: number): boolean => r.lastAction === "open" && r.acting === r.createdAt && now - r.createdAt < OPEN_WAIT_MS;
+
 function opening(id: string): boolean {
   if (isSeenId(id)) return false; // a detected browser has no session file and no open of ours
   const r = readSession(id);
   if (!r) throw new Error(`browser session ${id} was closed`);
-  return r.lastAction === "open" && r.acting === r.createdAt && Date.now() - r.createdAt < OPEN_WAIT_MS;
+  return inFirstOpen(r, Date.now());
 }
 
 /** Waits while the session's own open runs; returns early once nobody watches or the session is gone. */

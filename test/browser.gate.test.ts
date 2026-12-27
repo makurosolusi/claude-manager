@@ -10,37 +10,40 @@ import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { browserModule } from "../src/server/browser.api.ts";
 import { handsView } from "../src/server/browser.gate.ts";
-import { permissionTarget, unsureWait } from "../src/server/browser.permissions.api.ts";
-import type { PermissionWatch } from "../src/server/browser.permissions.ts";
+import { permissionTarget, refuseWhileAgentWatches, unsureWait } from "../src/server/browser.permissions.api.ts";
+import { createPermissionWatch, type PermissionWatch } from "../src/server/browser.permissions.ts";
+import { OPEN_WAIT_MS } from "../src/server/browser.upstream.ts";
 import { caller } from "./browser/session.deps";
 
 const box = { success: true, result: { x: 10, y: 20, width: 100, height: 30 } };
-const probeOut = (o: { text?: string; label?: string; type?: string; value?: string }) =>
-  JSON.stringify([box, { success: true, result: { text: o.text ?? "" } }, { success: true, result: { value: o.label ?? "" } }, { success: true, result: { value: o.type ?? "" } }, { success: true, result: { value: o.value ?? "" } }]);
+const probeOut = (o: { text?: string; label?: string; type?: string; value?: string; url?: string }) =>
+  JSON.stringify([box, { success: true, result: { text: o.text ?? "" } }, { success: true, result: { value: o.label ?? "" } }, { success: true, result: { value: o.type ?? "" } }, { success: true, result: { value: o.value ?? "" } }, { success: !!o.url, result: o.url ? { url: o.url } : null }]);
 const session = (over: Partial<StoredSession> = {}): StoredSession => ({
   id: "b-x-1", owner: { callerId: "c1", agent: "manager", task: "" }, profile: "p", clone: null, streamPort: null, daemonPid: null,
   createdAt: 1, lastBeat: 1, lastAction: "open", url: "shop.test/", control: "agent", attention: null, headed: false, ...over,
 });
 
 describe("probe and risky names", () => {
-  test("the probe asks box, text, aria-label, type and value of the selector in one batch", () => {
+  test("the probe asks box, text, aria-label, type and value of the selector, and the page's address, in one batch", () => {
     const c = probeCall("b-1", "@e3");
     expect(c.argv).toEqual(["--session", "b-1", "--json", "batch"]);
-    expect(JSON.parse(c.stdin)).toEqual([["get", "box", "@e3"], ["get", "text", "@e3"], ["get", "attr", "@e3", "aria-label"], ["get", "attr", "@e3", "type"], ["get", "attr", "@e3", "value"]]);
+    expect(JSON.parse(c.stdin)).toEqual([["get", "box", "@e3"], ["get", "text", "@e3"], ["get", "attr", "@e3", "aria-label"], ["get", "attr", "@e3", "type"], ["get", "attr", "@e3", "value"], ["get", "url"]]);
+    expect(parseProbe(probeOut({ url: "http://localhost:3000/a?q=1#x" }))?.host).toBe("localhost:3000");
+    expect(parseProbe(probeOut({}))?.host).toBeNull();
   });
 
   test("parseProbe prefers aria-label, then text; a value counts only on a submit-like input; a password field has no name", () => {
-    expect(parseProbe(probeOut({ text: "Go", label: "Sign in now" }))).toEqual({ box: { x: 10, y: 20, w: 100, h: 30 }, name: "Sign in now", password: false });
+    expect(parseProbe(probeOut({ text: "Go", label: "Sign in now" }))).toEqual({ box: { x: 10, y: 20, w: 100, h: 30 }, name: "Sign in now", password: false, host: null });
     expect(parseProbe(probeOut({ text: "  Buy\n  now " }))?.name).toBe("Buy now");
     expect(parseProbe(probeOut({ type: "submit", value: "Pay" }))?.name).toBe("Pay");
     expect(parseProbe(probeOut({ type: "text", value: "my typed address" }))?.name).toBe("");
-    expect(parseProbe(probeOut({ type: "password", value: "hunter2-x" }))).toEqual({ box: { x: 10, y: 20, w: 100, h: 30 }, name: "password field", password: true });
+    expect(parseProbe(probeOut({ type: "password", value: "hunter2-x" }))).toEqual({ box: { x: 10, y: 20, w: 100, h: 30 }, name: "password field", password: true, host: null });
     expect(parseProbe("not json")).toBeNull();
     expect(parseProbe(JSON.stringify([{ success: false }]))?.box).toBeNull();
   });
 
   test("clicks on login, pay, checkout, buy, send, submit, publish, delete, confirm (and Indonesian words) are risky; others are not", () => {
-    const info = (name: string) => ({ box: null, name, password: false });
+    const info = (name: string) => ({ box: null, name, password: false, host: null });
     for (const n of ["Log in", "Sign in", "Pay now", "Checkout", "Buy", "Send", "Submit", "Publish", "Delete account", "Confirm", "Bayar", "Kirim pesan", "Hapus"]) {
       expect(riskyName("click", info(n), "@e1")).toBe(n);
     }
@@ -53,9 +56,9 @@ describe("probe and risky names", () => {
     expect(riskyName("check", info("Confirm order"), "@e1")).toBe("Confirm order");
     expect(riskyName("click", null, "text=Sign in")).toBe("text=Sign in"); // a failed probe still checks the selector
     // Plain typing into a password field is held, found by the probe or by execVerb's own type check; other fields are not.
-    expect(riskyName("fill", { box: null, name: "password field", password: true }, "@e2")).toBe("password field");
+    expect(riskyName("fill", { box: null, name: "password field", password: true, host: null }, "@e2")).toBe("password field");
     expect(riskyName("type", null, "@e2", true)).toBe("password field");
-    expect(riskyName("fill", { box: null, name: "Email", password: false }, "@e1")).toBeNull();
+    expect(riskyName("fill", info("Email"), "@e1")).toBeNull();
   });
 });
 
@@ -111,12 +114,14 @@ describe("execVerb with the gate", () => {
   let calls: string[][];
   let id: string;
   let names: Record<string, string>;
+  /** The address the page itself gives the probe; undefined: it gives none. */
+  let page: string | undefined;
   const deps = () => ({
     run: async (argv: string[], stdin?: string) => {
       calls.push(argv);
       if (argv.includes("batch") && stdin?.includes('"box"')) {
         const sel = (JSON.parse(stdin) as string[][])[0]![2]!;
-        return { code: 0, out: probeOut({ text: names[sel] ?? "" }), err: "" };
+        return { code: 0, out: probeOut({ text: names[sel] ?? "", url: page }), err: "" };
       }
       if (argv.includes("batch")) return { code: 0, out: JSON.stringify([{ result: { url: "https://shop.test/cart" } }, { result: { title: "Cart" } }]), err: "" };
       return { code: 0, out: "✓ Done", err: "" };
@@ -135,7 +140,7 @@ describe("execVerb with the gate", () => {
     const req = new Request(`${base}${path}`, { method: "POST", headers: { origin: base, host: `127.0.0.1:${PORT}`, "x-cm-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify(body) });
     if (agent) markActor(req, "manager:abcdef123456");
     const res = await browserModule.write(req, undefined as never, path, { token: TOKEN, readOnly: false }, PORT);
-    return { status: res.status, body: (await res.json()) as { error?: string } };
+    return { status: res.status, body: (await res.json()) as { error?: string; code?: string } };
   };
 
   beforeEach(() => {
@@ -143,6 +148,7 @@ describe("execVerb with the gate", () => {
     home = mkdtempSync(join(tmpdir(), "bgate-"));
     process.env.CLAUDE_MANAGER_HOME = home;
     calls = [];
+    page = undefined;
     Object.assign(unsureWait, { stepMs: 1, maxMs: 50 });
     names = { "@e1": "Pay now", "@e2": "Next" };
     id = claimSession("c1", (i) => session({ id: i })).id;
@@ -357,6 +363,117 @@ describe("execVerb with the gate", () => {
     expect(seen.looks).toBe(1);
     expect((await post(id, { allow: false })).status).toBe(200);
     expect(seen.looks).toBe(1);
+  });
+
+  test("a yes is for the site the page is on, also when the stored address is still the old one", async () => {
+    page = "https://shop.test/pay";
+    await hold();
+    await post(id, { allow: true, at: gateAt() });
+    page = "https://site-b.test/pay";
+    expect((await hold()).code).toBe(HELD_EXIT);
+    expect(readSession(id)?.url).toBe("shop.test/");
+    expect(answerNow()).toBeNull();
+    expect(clicks()).toBe(0);
+  });
+
+  test("a page that gives no address is judged by the stored one", async () => {
+    await hold();
+    expect((JSON.parse(readSession(id)!.gate!.key) as string[])[0]).toBe("shop.test");
+  });
+
+  test("another path or query of the same site is the same question, and its yes runs once", async () => {
+    page = "https://shop.test/a?x=1";
+    await hold();
+    const seen = gateAt();
+    page = "https://shop.test/b#y";
+    await hold();
+    expect(gateAt()).toBe(seen);
+    await post(id, { allow: true, at: seen });
+    expect((await hold()).code).toBe(0);
+    expect((await hold()).code).toBe(HELD_EXIT);
+    expect(clicks()).toBe(1);
+  });
+
+  /** A second agent browser the watcher has no connection to: by default still in its own first open. */
+  const second = (over: Partial<StoredSession> = {}) => {
+    const now = Date.now();
+    return claimSession(`c-${Math.random()}`, (i) => session({ id: i, createdAt: now, acting: now, ...over })).id;
+  };
+  /** The real watcher, with no browser connected; the asking session is the owner's, so only the others count. */
+  const blind = async () => {
+    await hold();
+    updateSession(id, (s) => void (s.control = "owner"));
+    permissionTarget.watch = createPermissionWatch({} as never);
+  };
+
+  test("an agent's browser still in its first open does not hold the yes back, and is not waited for", async () => {
+    await blind();
+    second();
+    unsureWait.maxMs = 60_000; // a wait would run past the test's time limit
+    expect((await post(id, { allow: true })).status).toBe(200);
+    expect(answerNow()).toBe("yes");
+  });
+
+  test("a first open whose address is this dashboard refuses at once", async () => {
+    await blind();
+    second({ url: `localhost:${PORT}/` });
+    unsureWait.maxMs = 60_000;
+    const r = await post(id, { allow: true });
+    expect([r.status, r.body.code]).toEqual([409, "agent-on-dashboard"]);
+    expect(answerNow()).toBeNull();
+  });
+
+  const old = () => Date.now() - OPEN_WAIT_MS - 1;
+  test.each([
+    ["has ended", () => ({ acting: null })],
+    ["is over and a verb runs", () => ({ acting: Date.now() + 5 })],
+    ["is older than an open can take", () => ({ createdAt: old(), acting: old() })],
+    ["has had a command of the agent", () => ({ loop: { at: 1, n: { k: 1 } } })],
+  ] as [string, () => Partial<StoredSession>][])("an unseen browser whose first open %s is waited for, then refuses", async (_, over) => {
+    await blind();
+    second(over());
+    const started = Date.now();
+    const r = await post(id, { allow: true });
+    expect([r.status, r.body.code]).toEqual([409, "agent-unseen"]);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(unsureWait.maxMs);
+    expect(answerNow()).toBeNull();
+  });
+
+  test("a read-only command that runs script during the first open ends the exemption while it runs", async () => {
+    await blind();
+    const other = second();
+    let during: unknown;
+    const inner = deps();
+    const spying = { ...inner, run: async (argv: string[], stdin?: string) => {
+      if (argv.includes("--fn")) during = [readSession(other)!.acting === readSession(other)!.createdAt, (await post(id, { allow: true })).body.code];
+      return inner.run(argv, stdin);
+    } } as unknown as BrowserDeps;
+    await execVerb(other, ["wait", "--fn", "document.querySelector('button').click()"], caller("c1"), spying);
+    expect(during).toEqual([true, "agent-unseen"]); // the record still says "first open"; the counted command tells
+  });
+
+  test("a browser in its first open still hides the private chats", async () => {
+    await blind();
+    second();
+    const res = await refuseWhileAgentWatches(new Request(`http://127.0.0.1:${PORT}/api/x`, { headers: { host: `127.0.0.1:${PORT}` } }));
+    expect(res?.status).toBe(409);
+  });
+
+  test("a first open does not hide another browser that cannot be seen", async () => {
+    await blind();
+    second();
+    const idle = second({ acting: null });
+    const r = await post(id, { allow: true });
+    expect([r.status, r.body.code]).toEqual([409, "agent-unseen"]);
+    expect(r.body.error).toContain(idle);
+  });
+
+  test("a changed question and nothing waiting carry their codes", async () => {
+    expect((await post(id, { allow: true })).body.code).toBe("not-waiting");
+    await hold();
+    const seen = gateAt();
+    replace();
+    expect((await post(id, { allow: true, at: seen })).body.code).toBe("question-changed");
   });
 
   test("each accepted answer leaves one audit line without the page's text", async () => {

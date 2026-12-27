@@ -46,8 +46,8 @@ export async function gateRoute(id: string, body: unknown, host: string, caller:
     if (!changed) answered = answerGate(s, allow, now);
   });
   if (!rec) return fail(STATUS.notFound, `browser session ${id} was closed`);
-  if (changed) return fail(STATUS.conflict, CHANGED);
-  if (!answered) return fail(STATUS.conflict, `nothing in ${id} waits for your answer`);
+  if (changed) return fail(STATUS.conflict, CHANGED, "question-changed");
+  if (!answered) return fail(STATUS.conflict, `nothing in ${id} waits for your answer`, "not-waiting");
   const verb = rec.gate?.verb ?? "";
   auditBrowser({ verb: "gate", decision: allow ? "allow" : "deny", session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id, by: caller.id, note: `${allow ? "yes" : "no"}:${verb}` });
   return Response.json({ gate: { verb, answer: rec.gate?.answer ?? null } });

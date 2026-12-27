@@ -26,7 +26,8 @@ const POLICY_PATH = /^\/api\/policy(?:\/.*)?$/;
 const AUDIT_DEFAULT_SIZE = 50;
 const AUDIT_MAX_SIZE = 100;
 
-export const fail = (status: number, error: string) => Response.json({ error: maskPaths(error) }, { status });
+/** `code` names the refusal for a page that says it in its own words. */
+export const fail = (status: number, error: string, code?: string) => Response.json({ error: maskPaths(error), ...(code && { code }) }, { status });
 export const trim = (pathname: string) => pathname.replace(/\/+$/, "");
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
 

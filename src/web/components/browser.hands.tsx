@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { BrowserCursor } from "../../browser/browser.types.ts";
 import { Button } from "@/components/ui/button.tsx";
-import { cursorFresh, cursorSpot, CURSOR_SHOW_MS, gateQuestion, isPointClick, pointedLine, postGate, postPoint, type CursorSpot } from "@/lib/browser.hands.ts";
+import { answerNote, cursorFresh, cursorSpot, CURSOR_SHOW_MS, gateQuestion, isPointClick, keptNote, pointedLine, postGate, postPoint, refusalSay, type AnswerNote, type CursorSpot } from "@/lib/browser.hands.ts";
 import { scalePoint } from "@/lib/browser.view.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 import { words } from "../../lang/lang.ts";
@@ -86,36 +86,38 @@ export function usePointClicks(o: { on: boolean; pointing: boolean; wrap: RefObj
   }, [o.on, o.wrap]);
 }
 
-/** The stage's side of pointing and the gate: sends them and keeps the last result or error to show. */
-export function useHands(id: string) {
+/** The stage's side of pointing and the gate: sends them and keeps the last result or error to show. `gateAt`: the waiting question's time. */
+export function useHands(id: string, gateAt: number | null) {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [gateError, setGateError] = useState<string | null>(null);
+  const [refused, setRefused] = useState<AnswerNote | null>(null);
+  const gateNote = keptNote(refused, id, gateAt);
+  if (refused !== gateNote) setRefused(gateNote); // dropped for good, so it does not come back with a later question
   const point = (p: { x: number; y: number }) => {
     setNote(SAY().looking);
     postPoint(id, p.x, p.y).then(
       (r) => setNote(pointedLine(r.pointed.text)),
-      (err: Error) => setNote(SAY().unknown(err.message)),
+      (err: unknown) => setNote(SAY().unknown(refusalSay(err))),
     );
   };
   const answer = (allow: boolean, at: number) => {
     setBusy(true);
-    setGateError(null);
+    setRefused(null);
     postGate(id, allow, at).then(
       () => setBusy(false),
-      (err: Error) => (setBusy(false), setGateError(err.message)),
+      (err: unknown) => (setBusy(false), setRefused(answerNote(id, at, err))),
     );
   };
-  return { note, point, busy, gateError, answer };
+  return { note, point, busy, gateNote, answer };
 }
 
 /** "Boleh saya klik <name>?" with Yes and No, over the live view. */
-export function GatePromptView({ name, at, busy, error, onAnswer }: { name: string; at: number; busy: boolean; error: string | null; onAnswer: (allow: boolean, at: number) => void }) {
+export function GatePromptView({ name, at, busy, note, onAnswer }: { name: string; at: number; busy: boolean; note: AnswerNote | null; onAnswer: (allow: boolean, at: number) => void }) {
   const t = SAY();
   return (
-    <div role="alertdialog" aria-label={t.asks} className="absolute inset-x-0 top-2 z-10 mx-auto flex w-fit max-w-[90%] flex-col gap-2 rounded-md border bg-background p-3 text-sm shadow-lg">
-      <p className="font-medium">{gateQuestion(name)}</p>
-      {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
+    <div role="alertdialog" aria-label={t.asks} className="absolute inset-x-0 top-2 z-10 mx-auto flex w-fit max-w-[min(28rem,90%)] flex-col gap-2 rounded-md border bg-background p-3 text-sm shadow-lg">
+      <p className="font-medium break-words">{gateQuestion(name)}</p>
+      {note && <p role={note.calm ? "status" : "alert"} className={`text-xs ${note.calm ? "text-muted-foreground" : "text-tone-danger-fg"}`}>{note.text}</p>}
       <div className="flex gap-2">
         <Button size="sm" disabled={busy} onClick={() => onAnswer(true, at)}>{t.yes}</Button>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => onAnswer(false, at)}>{t.no}</Button>

@@ -3,10 +3,11 @@ import { PROFILE_NAME_RE } from "../browser/browser.paths.ts";
 import { sitePermissions } from "../browser/browser.permissions.ts";
 import { isPermissionName, originOf, PERMISSION_ANSWERS, type PermissionAnswer } from "../browser/browser.permissions.text.ts";
 import { isDashboardAddress } from "../browser/browser.dashboard.ts";
-import { isSessionId, readSession, readSessions } from "../browser/browser.registry.ts";
+import { isSessionId, readSession, readSessions, type StoredSession } from "../browser/browser.registry.ts";
 import type { Caller } from "../control/control.caller.ts";
 import { hostOf } from "./access.guard.ts";
 import { PermissionError, type PermissionWatch } from "./browser.permissions.ts";
+import { inFirstOpen } from "./browser.upstream.ts";
 import { fail, STATUS } from "./policy.api.ts";
 import { LOCAL_HOSTS } from "./write.guard.ts";
 
@@ -26,11 +27,11 @@ export const unsureWait = { stepMs: 150, maxMs: 3000 };
 export const permissionTarget: { watch: PermissionWatch | null } = { watch: null };
 
 /** An agent's browser that shows this dashboard, at the address `host` of this request or any other the dashboard has; `sure` false: cannot tell. */
-async function agentOnDashboard(watch: PermissionWatch | null, host: string): Promise<{ id: string; sure: boolean } | null> {
+async function agentOnDashboard(watch: PermissionWatch | null, host: string, harmless?: (s: StoredSession) => boolean): Promise<{ id: string; sure: boolean } | null> {
   const port = /:(\d+)$/.exec(host)?.[1];
   const hosts = new Set([host, ...(port ? LOCAL_HOSTS.map((h) => `${h}:${port}`) : [])]);
   const has = (h: string) => hosts.has(h) || isDashboardAddress(h);
-  if (watch) return watch.agentShowing({ has });
+  if (watch) return watch.agentShowing({ has }, harmless);
   const open = readSessions().filter((s) => s.control === "agent"); // no connection to any browser: only what their files say
   const on = open.find((s) => has(s.url.split("/")[0]!));
   return on ? { id: on.id, sure: true } : open[0] ? { id: open[0].id, sure: false } : null;
@@ -50,21 +51,27 @@ export async function refuseWhileAgentWatches(req: Request): Promise<Response | 
 }
 
 /**
+ * A browser still in its own first open, with no command counted yet, has run nothing of the agent's that could press
+ * a button. The count matters: a read-only `wait --fn` runs script and leaves the record looking like a first open.
+ */
+const untouched = (s: StoredSession): boolean => inFirstOpen(s, Date.now()) && !s.loop;
+
+/**
  * An agent's browser that shows this dashboard could press Allow like the owner does, and the request would look the
  * same. While one does, or when that cannot be checked, nothing is allowed here: the refusal, else null.
  * Without a watcher only a sure find refuses: nothing can be checked then, and a browser held for this very answer is open.
  */
 export async function sharedWithAgent(watch: PermissionWatch | null, host: string): Promise<Response | null> {
-  let found = await agentOnDashboard(watch, host);
+  let found = await agentOnDashboard(watch, host, untouched);
   for (const until = Date.now() + unsureWait.maxMs; watch && found && !found.sure && Date.now() < until; ) {
     await Bun.sleep(unsureWait.stepMs);
-    found = await agentOnDashboard(watch, host);
+    found = await agentOnDashboard(watch, host, untouched);
   }
   if (!found || (!watch && !found.sure)) return null;
   const why = found.sure
     ? `The agent's browser ${found.id} has this dashboard open, so this click cannot be told from the agent's. Take that browser over or close it, then allow again.`
     : `Cannot see right now what the agent's browser ${found.id} shows, so this click cannot be told from the agent's. Try again in a moment, or take that browser over or close it.`;
-  return fail(STATUS.conflict, why);
+  return fail(STATUS.conflict, why, found.sure ? "agent-on-dashboard" : "agent-unseen");
 }
 
 function asResponse(e: unknown): Response {

@@ -5,7 +5,8 @@ import { words } from "../../lang/lang.ts";
 import type { BrowserAsk } from "../../browser/browser.types.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
-import { call, whyOf } from "@/lib/managers.client.ts";
+import { refusalSay } from "@/lib/browser.hands.ts";
+import { call } from "@/lib/managers.client.ts";
 import type { BrowserSession } from "@/lib/browser.view.ts";
 
 // What a site may use: the question over the live view (a headless browser has no prompt of its own), the note when the
@@ -86,7 +87,7 @@ export function PermissionPrompt({ session }: { session: Pick<BrowserSession, "i
   const answer = (a: PermissionAnswer) => {
     setBusy(true);
     setError(null);
-    call("POST", answerPath(session.id), { ask: ask.id, answer: a }).catch((e: unknown) => setError(whyOf(e))).finally(() => setBusy(false));
+    call("POST", answerPath(session.id), { ask: ask.id, answer: a }).catch((e: unknown) => setError(refusalSay(e))).finally(() => setBusy(false));
   };
   return <PermissionPromptView ask={ask} busy={busy} error={error} onAnswer={answer} />;
 }
@@ -128,7 +129,7 @@ export function SitePermissions({ profile }: { profile: string }) {
   const [busy, setBusy] = useState(false);
   const run = useCallback((req: Promise<{ permissions: SitePermission[] }>) => {
     setBusy(true);
-    req.then((r) => (setItems(r.permissions), setError(null)), (e: unknown) => setError(whyOf(e))).finally(() => setBusy(false));
+    req.then((r) => (setItems(r.permissions), setError(null)), (e: unknown) => setError(refusalSay(e))).finally(() => setBusy(false));
   }, []);
   useEffect(() => run(call("GET", sitesPath(profile))), [profile, run]);
   return <SitePermissionsView profile={profile} items={items} error={error} busy={busy} onChange={(p, setting) => run(call("POST", sitesPath(profile), { origin: p.origin, name: p.name, setting }))} />;

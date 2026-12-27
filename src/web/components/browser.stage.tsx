@@ -101,7 +101,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
   const call = liveCallName(s, managers);
   const who = whoOf(s, call);
   const [pointing, setPointing] = useState(false);
-  const hands = useHands(s.id);
+  const hands = useHands(s.id, s.gate?.at ?? null);
   const onPoint = (p: { x: number; y: number }) => (setPointing(false), hands.point(p));
   const t = SAY();
 
@@ -134,7 +134,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
       {hands.note && <p role="status" className="text-xs text-muted-foreground">{hands.note}</p>}
       <div ref={area} className="relative flex min-h-0 flex-1 items-center justify-center">
         <PermissionPrompt session={s} />
-        {s.gate && !s.ask && <GatePromptView name={s.gate.name} at={s.gate.at} busy={hands.busy} error={hands.gateError} onAnswer={hands.answer} />}
+        {s.gate && !s.ask && <GatePromptView name={s.gate.name} at={s.gate.at} busy={hands.busy} note={hands.gateNote} onAnswer={hands.answer} />}
         <DialogPrompt feed={feed} id={s.id} enabled={driving} onClosed={() => area.current?.querySelector("textarea")?.focus({ preventScroll: true })} />
         <FileChooser feed={feed} id={s.id} enabled={driving} />
         <BrowserCanvas

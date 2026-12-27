@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { isValidElement, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { GatePromptView, ManagerCursorView } from "../src/web/components/browser.hands.tsx";
-import { cursorFresh, cursorSpot, CURSOR_SHOW_MS, gateQuestion, isPointClick, pointedLine, postGate } from "../src/web/lib/browser.hands.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { GatePromptView, ManagerCursorView, useHands } from "../src/web/components/browser.hands.tsx";
+import { cursorFresh, cursorSpot, CURSOR_SHOW_MS, gateQuestion, isPointClick, keptNote, pointedLine, postGate, refusalSay } from "../src/web/lib/browser.hands.ts";
+import { ManagersApiError, whyOf } from "../src/web/lib/managers.client.ts";
+import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 const frame = { w: 1280, h: 800 };
 
@@ -67,25 +72,34 @@ describe("pointing and the gate", () => {
   });
 
   test("the gate prompt asks with Yes and No and shows an answer error", () => {
-    const html = renderToStaticMarkup(<GatePromptView name="Pay now" at={1} busy={false} error="nothing waits" onAnswer={() => {}} />);
+    const note = { id: "b-x-1", at: 1, text: "nothing waits", calm: false };
+    const html = renderToStaticMarkup(<GatePromptView name="Pay now" at={1} busy={false} note={note} onAnswer={() => {}} />);
     expect(html).toContain("Boleh saya klik Pay now?");
     expect(html).toContain(">Yes<");
     expect(html).toContain(">No<");
+    expect(html).toContain('role="alert"');
     expect(html).toContain("nothing waits");
+    expect(html).not.toContain('disabled=""');
   });
 
-  test("after a refused answer the new question shows with the reason and both buttons usable", () => {
-    const why = "The question changed before your answer arrived. Read the new one and answer again.";
-    const html = renderToStaticMarkup(<GatePromptView name="Delete all" at={2} busy={false} error={why} onAnswer={() => {}} />);
-    expect(html).toContain("Boleh saya klik Delete all?");
-    expect(html).toContain(why);
-    expect(html).not.toContain('disabled=""');
+  test("a note stays with its question; a changed-question note also outlives the next change; none survives no question", () => {
+    const calm = { id: "b-x-1", at: 1, text: "changed", calm: true };
+    const danger = { ...calm, calm: false };
+    expect([keptNote(danger, "b-x-1", 1), keptNote(danger, "b-x-1", 2), keptNote(danger, "b-x-1", null)]).toEqual([danger, null, null]);
+    expect([keptNote(calm, "b-x-1", 2), keptNote(calm, "b-x-1", 3), keptNote(calm, "b-x-1", null)]).toEqual([calm, calm, null]);
+    expect(keptNote(calm, "b-other-1", 1)).toBeNull();
+  });
+
+  test("an error without a known code reads as the server's sentence, never the request", () => {
+    expect(refusalSay(new ManagersApiError("POST", "/api/browser/sessions/b-x-1/gate", 500, "the disk is full"))).toBe("the disk is full");
+    const none = new TypeError("fetch failed");
+    expect(refusalSay(none)).toBe(whyOf(none));
   });
 
   test("a click answers with the time of the question shown at that moment", () => {
     const sent: [boolean, number][] = [];
     for (const at of [1000, 2000]) {
-      const view = GatePromptView({ name: "Pay now", at, busy: false, error: null, onAnswer: (allow, shown) => void sent.push([allow, shown]) });
+      const view = GatePromptView({ name: "Pay now", at, busy: false, note: null, onAnswer: (allow, shown) => void sent.push([allow, shown]) });
       for (const click of clicksIn(view)) click();
     }
     expect(sent).toEqual([[true, 1000], [false, 1000], [true, 2000], [false, 2000]]);
@@ -104,5 +118,58 @@ describe("pointing and the gate", () => {
       globalThis.fetch = real;
     }
     expect(bodies.at(-1)).toEqual({ allow: true, at: 1234 });
+  });
+});
+
+describe("a refused answer on an Indonesian page", () => {
+  const CHANGED = "Pertanyaannya baru saja berganti, jadi jawaban tadi tidak dipakai. Ini yang baru.";
+  const UNSEEN = "Jawaban Anda belum dipakai: ada browser agent lain yang belum bisa diperiksa. Tekan lagi sebentar lagi.";
+
+  /** The stage's part: the hook stays while the question comes and goes. */
+  function Stage({ at }: { at: number | null }) {
+    const hands = useHands("b-x-1", at);
+    return at === null ? null : <GatePromptView name="Pay" at={at} busy={hands.busy} note={hands.gateNote} onAnswer={hands.answer} />;
+  }
+
+  test("plain words by code; the changed note is calm and stays, the others leave with their question", async () => {
+    const restore = installTinyDom();
+    const real = globalThis.fetch;
+    let code = "question-changed";
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) =>
+      init?.method === "POST" ? Response.json({ error: "english", code }, { status: 409 }) : Response.json({ token: "t" })) as unknown as typeof fetch;
+    setCurrentLang("id");
+    const box = tinyBox();
+    const root = createRoot(box);
+    const draw = (at: number | null) => flushSync(() => root.render(<Stage at={at} />));
+    const answer = async () => {
+      flushSync(() => press(box, "Ya"));
+      for (let i = 0; i < 6; i++) await Bun.sleep(2);
+      flushSync(() => {});
+    };
+    try {
+      draw(1);
+      await answer();
+      for (const at of [2, 3]) {
+        draw(at);
+        expect(markupOf(box)).toContain(`role="status">${CHANGED}`);
+      }
+      expect(markupOf(box)).toContain("text-muted-foreground");
+      expect(markupOf(box)).not.toMatch(/POST|409|\/api|english|role="alert"|disabled=/);
+      draw(null);
+      draw(4);
+      expect(markupOf(box)).not.toContain(CHANGED);
+      code = "agent-unseen";
+      await answer();
+      expect(markupOf(box)).toContain(`role="alert">${UNSEEN}`);
+      expect(markupOf(box)).toContain("text-tone-danger-fg");
+      draw(5);
+      expect(markupOf(box)).not.toContain(UNSEEN);
+    } finally {
+      flushSync(() => root.unmount());
+      await Bun.sleep(5); // React's scheduled work still reads `window`
+      setCurrentLang("en");
+      globalThis.fetch = real;
+      restore();
+    }
   });
 });
