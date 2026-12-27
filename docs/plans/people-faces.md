@@ -15,7 +15,7 @@ Approved by the owner on 2026-12-27: every agent is a small coloured person whos
 | State | 40 px and up | 24 to 39 px | under 24 px |
 |---|---|---|---|
 | idle, no act | tool and emblem, still | job sign, still | head only |
-| working, only "thinking" or "using a tool" known | tool moves; that picture on a disc instead of the emblem, blue ring | job sign moves, blue ring turns | activity badge |
+| working, only "thinking" or "using a tool" known | tool moves; that picture on a disc instead of the emblem, blue ring | thinking: three dots on the disc; using a tool: job sign moves, blue ring turns | activity badge |
 | working, the activity is known (reading, writing, running, searching…) | tool moves; the activity's picture on a disc instead of the emblem (top right), blue ring: the tool in the hands is never covered | the activity's picture on the disc instead of the job sign, blue ring | activity badge |
 | waiting for the owner | amber disc "?" instead of the emblem, head tilts | amber "?" instead of the sign | activity badge |
 | done | green check instead, smile, one hop | green check | activity badge |

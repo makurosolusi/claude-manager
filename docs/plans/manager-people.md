@@ -49,12 +49,15 @@ If someone chose `en` or `id` himself, nothing moves until he changes the settin
 
 | Activity | Pose and ring | Disc at the lower right |
 |---|---|---|
-| think, tool | working | none |
+| think | working | three dots, from 28 px up |
+| tool | working | none |
 | write, run, read, look, web, plan, send, brain, speak, hear, save | working | the activity's picture, from 28 px up |
 | you | waiting | none |
 | done, failed | done, failed | none |
 | helpers | still: the helpers work, not the manager; amber is only for the owner | the hourglass, from 28 px up |
-| paused, asleep | head down and dimmed, once (the present 0.55 of act.css does not come on top) | none |
+| paused, asleep | head down and dimmed to 0.75, once (the 0.55 of act.css does not come on top) | none |
+
+A manager whose own face is not known (the top bar, an empty page, Central before it first ran) is drawn as the house person, `HOUSE_LOOK`; no name has that look.
 
 Under 28 px a manager shows the ring and the moving head only: a second sign would cover the face.
 
