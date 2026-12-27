@@ -20,7 +20,7 @@ import { ProjectsStrip } from "@/components/workspace.projects.strip.tsx";
 import { groupTreeId, ProjectsTree } from "@/components/workspace.projects.tree.tsx";
 import { useWorktrees } from "@/components/workspace.projects.worktrees.tsx";
 import { ChatsDivider } from "@/components/workspace.chats.divider.tsx";
-import { CHATS_PANEL_ID, type ChatsPanel } from "@/lib/workspace.chats.panel.ts";
+import { CHATS_PANEL_ID, listFolded, pressHistory, type ChatsPanel } from "@/lib/workspace.chats.panel.ts";
 import { useTeams } from "@/components/managers.persona.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 import { useLiveWorkers, workingFor } from "@/lib/agents.live.ts";
@@ -178,6 +178,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   const latest = useRef({ model, inOrder, collapsed: wanted, chatId, chats, rail });
   latest.current = { model, inOrder, collapsed: wanted, chatId, chats, rail };
   const collapsed = wanted && wide;
+  useEffect(() => (collapsed ? listFolded(() => collapse(false)) : undefined), [collapsed]);
   useReveal(model, chatId, (chat) => { if (collapsed) collapse(false); setQ(""); setPrefs((p) => revealed(p, model, chat)); });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -188,7 +189,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
       if (k.kind === "find") { collapse(false); requestAnimationFrame(() => document.getElementById(FIND_ID)?.focus()); }
       else if (k.kind === "chats") {
         const inside = panel?.open && document.activeElement?.closest(`#${CHATS_PANEL_ID}`);
-        panel?.toggle();
+        if (panel) pressHistory();
         if (inside) focusChatsToggle();
       }
       else if (k.kind === "collapse") collapse(!collapsed);

@@ -4,7 +4,7 @@ import { NeedsBadge } from "@/components/needs.badge.tsx";
 import { DueBadge } from "@/components/reminders.badge.tsx";
 import { NavLiveBadge, navLiveText } from "@/components/nav.live.badge.tsx";
 import { SidebarFooter } from "@/components/shell.sidebar.footer.tsx";
-import { useWide } from "@/components/shell.status.bar.tsx";
+import { useWide } from "@/lib/workspace.use.ts";
 import { centralWaiting } from "@/lib/central.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
