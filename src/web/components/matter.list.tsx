@@ -49,7 +49,7 @@ function Item({ piece: p, out, last, onToggle }: { piece: Piece; out: boolean; l
   const long = said.length > LONG_CHARS || p.text.trim().split("\n").length > 3;
   // A block read back carries the local time as written, with a space; the host sends ISO.
   const at = p.at ? Date.parse(p.at.replace(" ", "T")) : NaN;
-  // A request pressed on a list has no message to jump to, and only a chat page can show one.
+  // Only a chat page can show the message.
   const jumps = typeof location !== "undefined" && isChatPath(parseHash(location.hash).path);
   return (
     <li data-piece={p.id} className="flex min-w-0 flex-col gap-0.5 rounded-md bg-foreground/[0.04] px-2.5 py-1.5">
