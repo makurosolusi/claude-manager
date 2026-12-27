@@ -161,14 +161,14 @@ describe("autofile", () => {
     expect(getTask(s.db, b.taskId!)).toMatchObject({ status: "cancelled", result: "merged" });
   });
 
-  test("what the host filed is no work for drive, the suspended alert or the open turn, until a manager takes it", () => {
+  test("what the host filed counts for drive at once, for the suspended alert and the open turn once a manager takes it", () => {
     const s = setup();
     const row = say(s.db, "u1", "add a logout button to the header");
     turnEnded(s.db, MID, ENDED);
     s.run();
     const chat = { view: { state: "idle" as const, reason: "ready" as const, since: null, workers: 0, asks: 0 }, turnOpen: true, approvals: [] };
     const current = () => requestReader(s.db, MID, chat, NOW)(tasksOf(s.db)[0]!).current;
-    expect([drivableTasks(s.db, MID), openTaskCount(s.db, MID), current()]).toEqual([[], 0, false]);
+    expect([drivableTasks(s.db, MID).length, openTaskCount(s.db, MID), current()]).toEqual([1, 0, false]);
     fileRows({ db: s.db, now: () => NOW }, { ids: [row], action: "task", title: "Add a logout button", by: BY });
     expect([drivableTasks(s.db, MID).length, openTaskCount(s.db, MID), current()]).toEqual([1, 1, true]);
   });

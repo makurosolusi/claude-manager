@@ -13,6 +13,7 @@ import { noOrderLine } from "../src/commands/hook.context.ts";
 import { MESSAGE_TURN_LINE } from "../src/host/drive.rules.ts";
 import { READ_DENY } from "../src/host/manager.message.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
+import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { MESSAGE_DENY,noOrderStands, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
 import { TELEGRAM_LABEL } from "../src/telegram/telegram.label.ts";
 import { one, projectIn, regs, setup } from "./manager.registry.fixture.ts";
@@ -22,6 +23,12 @@ import { useTempHome } from "./test.home.ts";
 
 afterEach(async () => { await Promise.all(regs.splice(0).map((r) => r.stopAll())); });
 const home = useTempHome();
+/** A fresh tasks.db with one open row of that manager. */
+function openRow(managerId: string) {
+  const db = openTasksDb(join(home.home, crypto.randomUUID(), "tasks.db"));
+  db.run("INSERT INTO tasks (project, cwd, manager_id, scope, title, status, source, created_at, updated_at) VALUES ('p','/p',?,'p','open task','todo','manager',1,1)", [managerId]);
+  return db;
+}
 const THREAD = "ABCDEFGHJKMNPQRS";
 const MSGS = [{ device: "0123456789ABCDEF", id: THREAD }];
 const DENY = `flags ${MESSAGE_DENY.length}`, OFF = 'flags {"permissions":null}';
@@ -228,7 +235,7 @@ test("Drive goes on after a message turn with the same open tasks, and its text 
   const rested = { ...m, status: "waiting" as const, lastEventAt: "2020-01-01T00:00:00Z" };
   const drive = (rec: typeof m) => new DriveWake({
     registry: { list: () => [rec], waitingOn: () => null, status: () => ({ events: [] }), send: async (_: string, t: string) => void sent.push(t) } as never, resumer: { wake: async () => true }, log: () => undefined,
-    db: { query: () => ({ all: () => [{ id: 1, extId: null, title: "open task", status: "todo", assignee: null, updatedAt: 1 }] }) } as never, autopilot: () => true, driveOn: () => true, record: (async () => undefined) as never,
+    db: openRow(s.id), autopilot: () => true, driveOn: () => true, record: (async () => undefined) as never,
   });
   await drive(rested).tick();
   expect(sent).toHaveLength(1);
@@ -332,7 +339,7 @@ describe("a chat a host shutdown put to sleep", () => {
   const drive = (reg: ManagerRegistry, id: string, sent: string[]) => new DriveWake({
     registry: { list: () => [{ ...one(reg, id), lastEventAt: "2020-01-01T00:00:00Z" }], waitingOn: () => null, status: (x: string) => reg.status(x), send: async (_: string, t: string) => void sent.push(t) } as never,
     resumer: { wake: async () => true }, log: () => undefined, autopilot: () => true, driveOn: () => true, record: (async () => undefined) as never,
-    db: { query: () => ({ all: () => [{ id: 1, extId: null, title: "open task", status: "todo", assignee: null, updatedAt: 1 }] }) } as never,
+    db: openRow(id),
   });
 
   test("is asleep, not stopped by the owner; one he stopped himself before stays his", async () => {
@@ -386,7 +393,7 @@ test("an owner's stop holds Drive past every message turn after it, until his ne
   const tick = () => new DriveWake({
     registry: { list: () => [{ ...one(s.reg, s.id), status: "waiting" as const, lastEventAt: "2020-01-01T00:00:00Z" }], waitingOn: () => null, status: (id: string) => s.reg.status(id), send: async () => void sent++ } as never,
     resumer: { wake: async () => true }, log: () => undefined, autopilot: () => true, driveOn: () => true, record: (async () => undefined) as never,
-    db: { query: () => ({ all: () => [{ id: 1, extId: null, title: "open task", status: "todo", assignee: null, updatedAt: 1 }] }) } as never,
+    db: openRow(s.id),
   }).tick();
   await tick();
   expect(sent).toBe(0);

@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { OWNER_ASSIGNEE } from "../host/drive.rules.ts";
+import { DRIVE_MAX_NO_PROGRESS, OWNER_ASSIGNEE } from "../host/drive.rules.ts";
 import { heldSql } from "./tasks.held.ts";
 import { OPEN_STATUSES, isMaterial, isOwnRequest, type Task, type TaskPriority, type TaskStatus } from "./tasks.types.ts";
 
@@ -64,9 +64,16 @@ function questionsOn(db: Database): Map<number, number> {
     "SELECT task_id AS task, MIN(id) AS id FROM owner_questions WHERE state = 'open' AND task_id IS NOT NULL GROUP BY task_id").all().map((q) => [q.task, q.id]));
 }
 
+/** Manager to the time of Drive's last wake, for the ones where Drive stopped; empty in a database from before that column. */
+function stoppedSince(db: Database): Map<string, number> {
+  if (!db.query("SELECT 1 FROM pragma_table_info('drive_state') WHERE name = 'woke_at'").get()) return new Map();
+  return new Map(db.query<{ id: string; at: number }, [number]>("SELECT manager_id AS id, woke_at AS at FROM drive_state WHERE no_progress >= ?")
+    .all(DRIVE_MAX_NO_PROGRESS).map((s) => [s.id, s.at]));
+}
+
 /** Every open row with its turn, in the order of the work. A fixed number of queries, whatever the number of rows. */
 function judged(db: Database): { row: Row; hang: HangRow }[] {
-  const { rows, running, holds, questions } = db.transaction(() => ({
+  const { rows, running, holds, questions, stopped } = db.transaction(() => ({
     rows: db.query<Row, []>(`SELECT id, title, status, priority, manager_id AS managerId, parent_id AS parentId, project, source, kind AS taskKind,
       assignee_name AS assignee, why AS reason, created_at AS createdAt, updated_at AS updatedAt FROM tasks WHERE status IN (${OPEN_IN})`).all(),
     // A run counts for its own row and for the row above it, whatever the status of the step.
@@ -75,6 +82,7 @@ function judged(db: Database): { row: Row; hang: HangRow }[] {
     holds: new Map(db.query<{ id: number; until: number | null }, []>(
       `SELECT h.task_id AS id, h.until FROM task_holds h JOIN tasks t ON t.id = h.task_id WHERE ${heldSql("t")}`).all().map((h) => [h.id, h.until])),
     questions: questionsOn(db),
+    stopped: stoppedSince(db),
   }))();
 
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -100,7 +108,9 @@ function judged(db: Database): { row: Row; hang: HangRow }[] {
     const parent = r.parentId !== null && holds.has(r.parentId) ? byId.get(r.parentId) : undefined;
     if (parent) return turnOf(parent);
     if (r.status === "backlog" && kind !== "request") return { turn: "undecided", why: "not decided yet" };
-    return { turn: "manager", why: managerWhy(r) };
+    const wokeAt = r.managerId === null ? undefined : stopped.get(r.managerId);
+    const standing = wokeAt !== undefined && r.updatedAt <= wokeAt ? `, standing still since ${dateOf(r.updatedAt)}` : "";
+    return { turn: "manager", why: `${managerWhy(r)}${standing}` };
   };
 
   return rows.map((row) => ({

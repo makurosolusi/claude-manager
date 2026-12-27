@@ -24,6 +24,16 @@ beforeAll(() => { restore = installTinyDom(); });
 afterAll(async () => { await Bun.sleep(20); restore(); });
 
 describe("the quiet line for a note only for the manager", () => {
+  test("Drive's count is the one in its first sentence, never one from a title; an older note is counted by its tags", () => {
+    const item = (id: number, status: string) => ({ ...task(id, "ended with 99 open tasks"), status });
+    expect(quietLine([driveWakeText([item(1, "blocked"), { ...item(2, "review"), finished: true }] as never, false, [item(3, "backlog")] as never)]))
+      .toBe("Continued by itself: 3 tasks are still open");
+    expect(quietLine([driveWakeText([], false, Array.from({ length: 15 }, (_, i) => item(i, "backlog")) as never)])).toBe("Continued by itself: 15 tasks are still open");
+    const older = "[claude-manager] Drive (app reminder, not an owner order): your turn ended with open tasks and nothing running. Next: T-1 ended with 99 open tasks [todo]; T-2 Menu [in progress]. Continue with the first.";
+    expect(isForManager({ role: "user", text: older })).toBe(true);
+    expect(quietLine([older])).toBe("Continued by itself: 2 tasks are still open");
+  });
+
   test("each kind says why, with a count only when the note holds it", () => {
     const lines = (notes: string[]) => notes.map((n) => quietLine([n]));
     const notes = [DRIVE, driveWakeText([1, 2, 3, 4, 5, 6, 7].map((i) => task(i, "Menu")) as never), NUDGE, BROKE_OFF, GO_ON, `${LEFT_OUT_HEAD} T-1 Menu`, CUT];

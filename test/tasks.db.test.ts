@@ -161,7 +161,7 @@ describe("openTasksDb", () => {
 
   test("a fresh db has the reminder, alias and wish tables and the inbox answer column", () => {
     const db = openTasksDb(dbPath());
-    expect(columns(db, "drive_state")).toEqual(["manager_id", "day", "count", "no_progress", "sig", "next_at"]);
+    expect(columns(db, "drive_state")).toEqual(["manager_id", "day", "count", "no_progress", "sig", "next_at", "woke_at"]);
     expect(columns(db, "task_reminded")).toEqual(["task_id", "at"]);
     expect(columns(db, "project_keys")).toEqual(["alias", "key"]);
     expect(columns(db, "task_wishes")).toEqual(["task_id", "n", "text", "state", "note", "at", "by"]);
@@ -193,6 +193,18 @@ describe("openTasksDb", () => {
     expect(schema(c)).toEqual(first);
     expect(c.query("SELECT * FROM task_inbox").all()).toEqual(inbox.map((r) => ({ ...r, answer: null })));
     c.close();
+  });
+
+  test("a drive_state from before woke_at gets the column and keeps its rows", () => {
+    const path = dbPath();
+    const old = openTasksDb(path);
+    old.run("INSERT INTO drive_state (manager_id, day, count, no_progress, sig, next_at) VALUES ('m1', '2026-12-18', 2, 1, 's', 9)");
+    old.run("ALTER TABLE drive_state DROP COLUMN woke_at");
+    old.close();
+    openTasksDb(path).close();
+    const db = openTasksDb(path);
+    expect(db.query("SELECT * FROM drive_state").all()).toEqual([{ manager_id: "m1", day: "2026-12-18", count: 2, no_progress: 1, sig: "s", next_at: 9, woke_at: 0 }]);
+    db.close();
   });
 
   test("a wish starts open, and its number is used once per task", () => {

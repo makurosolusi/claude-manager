@@ -4,6 +4,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { drivableTasks, DriveWake } from "../src/host/drive.wake.ts";
+import { hangingOf } from "../src/tasks/tasks.hanging.ts";
+import { ownerSaid } from "../src/tasks/tasks.proof.ts";
 import { addQuestion, answerQuestion, closeQuestion } from "../src/tasks/questions.store.ts";
 import { upsertRun } from "../src/tasks/tasks.store.ts";
 import { DRIVE_GAP_MIN, DRIVE_IDLE_MIN, DRIVE_MAX_NO_PROGRESS, taskSig } from "../src/host/drive.rules.ts";
@@ -14,6 +16,7 @@ import { openTasksDb } from "../src/tasks/tasks.db.ts";
 // Drive over a fake registry and a real tasks.db in a temp dir; the clock is injected and tick() is called by hand.
 
 const MIN = 60_000;
+const DAY = 24 * 60 * MIN;
 const T0 = Date.parse("2026-12-18T08:00:00.000Z"); // test-only clock
 const root = mkdtempSync(join(tmpdir(), "drive-wake-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -23,9 +26,9 @@ let n = 0;
 beforeEach(() => { db = openTasksDb(join(root, `t${n++}`, "tasks.db")); });
 
 const addTask = (managerId: string, o: { status?: string; assignee?: string | null; title?: string } = {}) =>
-  db.query<{ id: number }, [string, string, string, string | null]>(
-    "INSERT INTO tasks (project, cwd, manager_id, scope, title, status, source, assignee_name, created_at, updated_at) VALUES ('p','/p',?,'p',?,?,'manager',?,1,1) RETURNING id",
-  ).get(managerId, o.title ?? "do it", o.status ?? "todo", o.assignee ?? null)!.id;
+  db.query<{ id: number }, [string, string, string, string | null, number]>(
+    "INSERT INTO tasks (project, cwd, manager_id, scope, title, status, source, assignee_name, created_at, updated_at) VALUES ('p','/p',?,'p',?,?,'manager',?,1,?) RETURNING id",
+  ).get(managerId, o.title ?? "do it", o.status ?? "todo", o.assignee ?? null, T0)!.id;
 
 function rec(id: string, o: Partial<ManagerRecord> = {}): ManagerRecord {
   return {
@@ -55,6 +58,13 @@ function setup(managers: ManagerRecord[], o: { on?: boolean; driveOn?: boolean; 
   return { drive, sent, records, logs, clock };
 }
 
+const state = () => db.query("SELECT * FROM drive_state WHERE manager_id = 'a'").get();
+const step = (parentId: number, status: string, assignee: string | null = null) => {
+  const id = addTask("a", { status, assignee });
+  db.run("UPDATE tasks SET parent_id = ? WHERE id = ?", [parentId, id]);
+  return id;
+};
+
 describe("DriveWake", () => {
   test("wakes an idle manager once with an app turn and records it; no second wake inside the gap", async () => {
     addTask("a");
@@ -79,11 +89,136 @@ describe("DriveWake", () => {
     expect(s.sent).toHaveLength(0);
   });
 
-  test("never wakes for tasks that are owner-assigned, in review or blocked", async () => {
+  test("never wakes for owner rows, a working row, documents, or 2,000 closed ones", async () => {
     addTask("a", { assignee: "owner" });
-    addTask("a", { status: "review" });
-    addTask("a", { status: "blocked" });
+    const running = addTask("a", { status: "in_progress" });
+    upsertRun(db, { managerId: "a", runKey: "r1", taskId: running, agentId: "r1", name: null, role: "coder", model: null, wstatus: "running", link: "explicit", rid: null, startedAt: T0, evidence: null, commits: [] });
+    db.run("UPDATE tasks SET kind = 'plan' WHERE id = ?", [addTask("a", { status: "backlog" })]);
+    db.transaction(() => { for (let i = 0; i < 2000; i++) addTask("a", { status: "done" }); })();
     const s = setup([rec("a")]);
+    s.clock.now = T0 + 30 * DAY;
+    await s.drive.tick();
+    expect(s.sent).toHaveLength(0);
+  });
+
+  test("todo, blocked, a step in review and a row in progress are all named, in hangingOf order", async () => {
+    const todo = addTask("a", { title: "Todo one" });
+    const blocked = addTask("a", { status: "blocked", title: "Blocked one" });
+    db.run("UPDATE tasks SET why = 'no access' WHERE id = ?", [blocked]);
+    const parent = addTask("a", { status: "done" });
+    const review = step(parent, "review");
+    const going = addTask("a", { status: "in_progress", title: "Going one" });
+    expect(drivableTasks(db, "a").map((t) => t.id)).toEqual([going, todo, blocked, review]);
+    const s = setup([rec("a")]);
+    await s.drive.tick();
+    expect(s.sent[0]!.text).toContain(`Next: T-${going} "Going one" [in progress]; T-${todo} "Todo one" [todo]; T-${blocked} "Blocked one" [blocked: no access]. `);
+    expect(s.sent[0]!.text).toContain(`Finished but not closed: T-${review} "do it". `);
+  });
+
+  test("a restart between two wakes keeps the gap, the day count and the lack of progress", async () => {
+    addTask("a");
+    const first = setup([rec("a")]);
+    await first.drive.tick();
+    const again = setup([rec("a")]);
+    await again.drive.tick();
+    expect(again.sent).toHaveLength(0);
+    expect(again.drive.waitingOn("a")).not.toBeNull();
+    again.clock.now += DRIVE_GAP_MIN * MIN;
+    await again.drive.tick();
+    expect(state()).toMatchObject({ count: 2, no_progress: 1 });
+  });
+
+  test("after it stopped, a word of the owner wakes it again; the standing row says since when", async () => {
+    const id = addTask("a");
+    const s = setup([rec("a")]);
+    for (let i = 0; i < DRIVE_MAX_NO_PROGRESS + 1; i++) {
+      await s.drive.tick();
+      s.clock.now += 80 * MIN;
+    }
+    expect(state()).toMatchObject({ no_progress: 3 });
+    expect(hangingOf(db, { managerId: "a", now: s.clock.now }).rows[0]!.why).toBe(`not started, standing still since ${new Date(T0).toLocaleDateString("sv-SE")}`);
+    ownerSaid(db, "a", s.clock.now);
+    await s.drive.tick();
+    expect(s.sent).toHaveLength(DRIVE_MAX_NO_PROGRESS + 1);
+    expect(state()).toMatchObject({ no_progress: 0 });
+    db.run("UPDATE tasks SET updated_at = ? WHERE id = ?", [s.clock.now + 1, id]);
+    expect(hangingOf(db, { managerId: "a", now: s.clock.now }).rows[0]!.why).toBe("not started");
+  });
+
+  test("an item 14 days in backlog is named once, and again 14 days after it was touched", async () => {
+    const id = addTask("a", { status: "backlog", title: "Old idea" });
+    const s = setup([rec("a")]);
+    s.clock.now = T0 + 14 * DAY - 1;
+    await s.drive.tick();
+    expect(s.sent).toHaveLength(0);
+    s.clock.now = T0 + 14 * DAY;
+    await s.drive.tick();
+    expect(s.sent[0]!.text).toContain(`Not touched for 14 days: T-${id} "Old idea". Decide each now`);
+    expect(s.records).toEqual([{ kind: "driven", detail: "woke manager a with 1 untouched task" }]);
+    expect(state()).toMatchObject({ sig: null, no_progress: 0, woke_at: 0, count: 1 });
+    s.clock.now += DAY;
+    await s.drive.tick();
+    expect(s.sent).toHaveLength(1);
+    db.run("UPDATE tasks SET updated_at = ? WHERE id = ?", [s.clock.now, id]);
+    s.clock.now += 14 * DAY;
+    await s.drive.tick();
+    expect(s.sent).toHaveLength(2);
+  });
+
+  test("untouched items ride on the next wake", async () => {
+    addTask("a");
+    const old = addTask("a", { status: "backlog" });
+    const s = setup([rec("a")]);
+    s.clock.now = T0 + 15 * DAY;
+    await s.drive.tick();
+    expect(s.sent).toHaveLength(1);
+    expect(s.sent[0]!.text).toContain("Next: ");
+    expect(s.sent[0]!.text).toContain(`Not touched for 14 days: T-${old} `);
+  });
+
+  test("where Drive stopped, the manager's own old row comes back as untouched, once", async () => {
+    const id = addTask("a");
+    const s = setup([rec("a")]);
+    s.clock.now = T0 + 30 * DAY;
+    for (let i = 0; i < 6; i++) {
+      await s.drive.tick();
+      s.clock.now += 80 * MIN;
+    }
+    expect(s.sent).toHaveLength(DRIVE_MAX_NO_PROGRESS + 1);
+    expect(s.sent.at(-1)!.text).toContain(`Not touched for 14 days: T-${id} `);
+    expect(state()).toMatchObject({ no_progress: 3 });
+  });
+
+  test("a send that fails keeps the old progress, uses a slot and leaves the bundle to be said again", async () => {
+    addTask("a");
+    addTask("a", { status: "backlog" });
+    const s = setup([rec("a")], { sendFails: true });
+    s.clock.now = T0 + 15 * DAY;
+    await s.drive.tick();
+    expect(state()).toMatchObject({ count: 1, no_progress: 0, sig: null, woke_at: 0, next_at: s.clock.now + DRIVE_GAP_MIN * MIN });
+    expect(db.query("SELECT * FROM task_reminded").all()).toEqual([]);
+  });
+
+  test("what the owner put aside himself is never in the bundle, nor a step under it; a manager's hold is", async () => {
+    const hold = (id: number, by: string) => db.run("INSERT INTO task_holds (task_id, until, from_status, by, at) VALUES (?, NULL, 'todo', ?, ?)", [id, by, T0]);
+    const kept = addTask("a", { status: "backlog" });
+    db.run("UPDATE tasks SET source = 'owner', kind = 'request' WHERE id = ?", [kept]);
+    hold(kept, "owner:loopback");
+    step(kept, "todo");
+    const own = addTask("a", { status: "backlog" });
+    hold(own, "owner:loopback");
+    const parked = addTask("a", { status: "backlog", title: "Parked by the manager" });
+    hold(parked, "manager:a");
+    const s = setup([rec("a")]);
+    s.clock.now = T0 + 15 * DAY;
+    await s.drive.tick();
+    expect(s.sent[0]!.text).toContain(`1 task has been lying still. Not touched for 14 days: T-${parked} "Parked by the manager". Decide`);
+  });
+
+  test("the owner's stop also holds the untouched bundle", async () => {
+    addTask("a", { status: "backlog" });
+    const s = setup([rec("a", { ownerStopHeld: true })]);
+    s.clock.now = T0 + 15 * DAY;
     await s.drive.tick();
     expect(s.sent).toHaveLength(0);
   });
@@ -94,11 +229,6 @@ describe("DriveWake", () => {
     db.run("UPDATE tasks SET source = 'owner', kind = 'request', parent_id = ? WHERE id = ?", [o.parentId ?? null, id]);
     return id;
   };
-  const step = (parentId: number, status: string, assignee: string | null = null) => {
-    const id = addTask("a", { status, assignee });
-    db.run("UPDATE tasks SET parent_id = ? WHERE id = ?", [parentId, id]);
-    return id;
-  };
   const ask = (taskId: number) => addQuestion(db, { managerId: "a", project: "p", taskId, text: "Which?", recommend: null, options: [], askedAt: T0, source: "tool" }).id;
   const ids = () => drivableTasks(db, "a").map((t) => [t.id, t.finished ?? false]);
 
@@ -107,7 +237,7 @@ describe("DriveWake", () => {
     step(id, "done");
     const s = setup([rec("a")]);
     await s.drive.tick();
-    expect(s.sent[0]!.text).toContain(`Finished but not closed: T-${id} Tidy the page. Check the result yourself, then close it with tasks_close (evidence and one-sentence result). `
+    expect(s.sent[0]!.text).toContain(`Finished but not closed: T-${id} "Tidy the page". Check the result yourself, then close it with tasks_close (evidence and one-sentence result). `
       + `Only if nobody but the owner can judge it: owner_question with task ${id}.`);
     expect(s.sent[0]!.text).not.toContain("Next:");
   });
@@ -133,15 +263,15 @@ describe("DriveWake", () => {
     expect(drivableTasks(db, "a")).toMatchObject([{ id, finished: true, steps: [sub] }]);
     const s = setup([rec("a")]);
     await s.drive.tick();
-    expect(s.sent[0]!.text).toContain(`T-${id} Tidy the page (steps in review: T-${sub}). Close its steps in review first. Check the result`);
+    expect(s.sent[0]!.text).toContain(`T-${id} "Tidy the page" (steps in review: T-${sub}). Close its steps in review first. Check the result`);
   });
 
   test("a step in review beside one still to do, or parked on the owner, leaves the request out", () => {
     const mixed = request("review");
-    step(mixed, "review");
+    const inReview = step(mixed, "review");
     step(mixed, "todo", "owner");
     step(request("review"), "review", "owner");
-    expect(ids().filter(([, finished]) => finished)).toEqual([]);
+    expect(ids().filter(([, finished]) => finished)).toEqual([[inReview, true]]);
   });
 
   test("a step in review closing between two wakes is progress", () => {
@@ -153,11 +283,15 @@ describe("DriveWake", () => {
     expect(taskSig(drivableTasks(db, "a"))).not.toBe(before);
   });
 
-  test("a step in review is not a request and is not counted", () => {
+  test("a lone step in review is the manager's to close; with a request in review that has other open work, the steps stand for it", () => {
     const parent = addTask("a", { status: "in_progress" });
     const sub = step(parent, "review");
-    db.run("UPDATE tasks SET source = 'owner', kind = 'request' WHERE id = ?", [sub]);
-    expect(ids()).toEqual([[parent, false]]);
+    expect(ids()).toEqual([[parent, false], [sub, true]]);
+    const asked = request("review");
+    const inReview = step(asked, "review");
+    step(asked, "in_progress");
+    expect(ids().map(([id]) => id)).toContain(inReview);
+    expect(ids().map(([id]) => id)).not.toContain(asked);
   });
 
   test("an open owner question on a task or its request leaves it out until it is answered or closed", () => {

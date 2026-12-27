@@ -75,12 +75,18 @@ export const quietNotes = (note: string): string[] => notesOf(note).filter((text
 /** An open task in Drive's list; its titles may hold anything, the status tag after them does not. */
 const DRIVE_TASK_RE = /\[(?:todo|in progress)\](?=; | \(\+\d+ more\)\.|\. Continue)/g;
 
+/** The number in Drive's fixed first sentence, ahead of any title; an older note has none. */
+const DRIVE_TOTAL_RE = /^\[claude-manager\] Drive \(app reminder, not an owner order\): (?:your turn ended with|nothing is running and) (\d+) /;
+
+const driveCount = (note: string): number =>
+  Number(DRIVE_TOTAL_RE.exec(note)?.[1] ?? (note.match(DRIVE_TASK_RE)?.length ?? 0) + Number(/ \(\+(\d+) more\)\. /.exec(note)?.[1] ?? 0));
+
 /** Why a note for the manager started work, in plain words. A count only when the note holds it. */
 function quietReason(note: string): string {
   const t = SAY();
   const unfiled = /^\[claude-manager\] (\d+) owner request/.exec(note)?.[1];
   if (unfiled) return t.unfiled(Number(unfiled));
-  if (/^\[claude-manager\] Drive /.test(note)) return t.openTasks((note.match(DRIVE_TASK_RE)?.length ?? 0) + Number(/ \(\+(\d+) more\)\. /.exec(note)?.[1] ?? 0));
+  if (/^\[claude-manager\] Drive /.test(note)) return t.openTasks(driveCount(note));
   if (/^\[claude-manager\] Your last turn broke off/.test(note)) return t.brokeOff;
   if (/^\[claude-manager\] No person rejected this\./.test(note)) return t.cut;
   return t.afterTidy;

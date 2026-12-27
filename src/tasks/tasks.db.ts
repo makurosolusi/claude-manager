@@ -179,6 +179,8 @@ function addAsideColumn(db: Database): void {
  */
 function addNothingForgotten(db: Database): void {
   db.run("CREATE TABLE IF NOT EXISTS drive_state (manager_id TEXT PRIMARY KEY, day TEXT NOT NULL, count INTEGER NOT NULL, no_progress INTEGER NOT NULL, sig TEXT, next_at INTEGER NOT NULL)");
+  const state = db.query<{ name: string }, []>("PRAGMA table_info(drive_state)").all();
+  if (!state.some((c) => c.name === "woke_at")) db.run("ALTER TABLE drive_state ADD COLUMN woke_at INTEGER NOT NULL DEFAULT 0");
   db.run("CREATE TABLE IF NOT EXISTS task_reminded (task_id INTEGER PRIMARY KEY, at INTEGER NOT NULL)");
   db.run("CREATE TABLE IF NOT EXISTS project_keys (alias TEXT PRIMARY KEY, key TEXT NOT NULL)");
   db.run("CREATE TABLE IF NOT EXISTS task_wishes (task_id INTEGER NOT NULL, n INTEGER NOT NULL, text TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open', note TEXT, at INTEGER, by TEXT, PRIMARY KEY (task_id, n))");
