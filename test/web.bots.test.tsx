@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-  BOT_COLORS, BOT_DESIGN, BOT_IDS, BOT_LABEL, BotFace, BotGallery, BotGrid, BotPicker, botRef, galleryColor, parseBotRef, ROBOT_LOOK,
+  BOT_COLORS, BOT_DESIGN, BOT_IDS, BOT_LABEL, BotFace, BotGallery, BotGrid, BotPicker, botRef, galleryColor, parseBotRef, RobotFace,
 } from "../src/web/bots/index.ts";
 import { ICON_COLORS } from "../src/market/contract/contract.types.ts";
 import { FacesPage } from "../src/web/pages/faces.page.tsx";
@@ -22,9 +22,6 @@ describe("bot kit catalogue", () => {
     expect(BOT_IDS.slice(0, 13)).toEqual(PRESETS as never);
     for (const id of BOT_IDS) expect(BOT_LABEL[id]).toMatch(/^[A-Z]\w+$/);
     expect(Object.keys(BOT_DESIGN).sort()).toEqual([...BOT_IDS].sort());
-    const robots = Object.keys(ROBOT_LOOK);
-    expect(robots.sort()).toEqual(["manager", ...BOT_IDS.slice(13)].sort());
-    expect(new Set(Object.values(ROBOT_LOOK).map((l) => l.accessory)).size).toBe(21);
   });
 
   test("palette is the market contract's ICON_COLORS", () => expect([...BOT_COLORS]).toEqual([...ICON_COLORS]));
@@ -52,24 +49,24 @@ describe("BotFace", () => {
   test.each([40, 160])("every id renders its own data-bot and a distinct drawing at %i px", (size) => {
     const out = BOT_IDS.map((id) => face(id, size));
     BOT_IDS.forEach((id, i) => expect(out[i]).toContain(`data-bot="${id}"`));
-    const drawings = out.map((h) => h.replace(/data-bot="[^"]+"|data-accessory="[^"]+"|aria-label="[^"]+"|var\(--bot-\w+\)/g, ""));
+    const drawings = out.map((h) => h.replace(/data-bot="[^"]+"|aria-label="[^"]+"|var\(--bot-\w+\)/g, ""));
     expect(new Set(drawings).size).toBe(33);
+    for (const h of out) expect(h).not.toContain("data-accessory");
   });
 
-  test("size: details and mouth only from 30 px, disc from 96, blink from 140", () => {
-    expect(face("sprout", 20)).not.toContain("data-detail");
-    expect(face("sprout", 20)).not.toContain("data-mouth");
-    expect(face("sprout", 40)).toContain("data-detail");
-    expect(face("sprout", 40)).toContain('data-mouth="smile"');
-    expect(face("sprout", 40)).not.toContain("data-disc");
-    expect(face("sprout", 96)).toContain("data-disc");
-    expect(face("sprout", 160)).toContain("data-blink");
+  test("the logo robot by size: details only from 30 px, disc from 96, blink from 140", () => {
+    const logo = (size: number) => renderToStaticMarkup(<RobotFace size={size} />);
+    expect(logo(20)).not.toContain("data-detail");
+    expect(logo(40)).toContain("data-detail");
+    expect(logo(40)).not.toContain("data-disc");
+    expect(logo(96)).toContain("data-disc");
+    expect(logo(160)).toContain("data-blink");
   });
 
-  test("colour: a palette name uses its token, any other value is used as is, omitted = the bot's own colour", () => {
-    expect(face("imp", 40, "teal")).toContain('fill="var(--bot-teal)"');
-    expect(face("imp", 40, "var(--ext-3)")).toContain('fill="var(--ext-3)"');
-    expect(face("imp", 40)).toContain(`fill="var(--bot-${BOT_DESIGN.imp.color})"`);
+  test("colour tints the tile: a palette name uses its token, any other value is used as is, the bot's own colour keeps it as drawn", () => {
+    expect(face("imp", 40, "teal")).toContain('fill="color-mix(in srgb, var(--bot-teal) 38%, #fff)"');
+    expect(face("imp", 40, "var(--ext-3)")).toContain('fill="color-mix(in srgb, var(--ext-3) 38%, #fff)"');
+    for (const out of [face("imp", 40), face("imp", 40, BOT_DESIGN.imp.color)]) expect(out).toContain('fill="#ffc0ba"');
   });
 
   test("accessible name: '<Label> bot' by default, title wins, decorative hides it; unknown ids draw the default bot", () => {
@@ -110,14 +107,13 @@ describe("picker and gallery", () => {
     expect(galleryColor("imp", "own")).toBe(BOT_DESIGN.imp.color);
     expect(galleryColor("imp", "lime")).toBe("lime");
     const red = renderToStaticMarkup(<BotGrid color="red" size={160} theme="dark" onPick={() => {}} />);
-    expect(red.match(/<rect x="10" y="16" width="44" height="38" rx="\d+" fill="var\(--bot-red\)"/g)).toHaveLength(20);
-    // The releaser's own colour is red, so its tile stays as drawn; the 12 other people are tinted.
-    expect(red.match(/fill="color-mix\(in srgb, var\(--bot-red\) 38%, #fff\)"/g)).toHaveLength(12);
+    // Releaser, imp and punk are red themselves, so their tiles stay as drawn; the 30 others are tinted.
+    expect(red.match(/fill="color-mix\(in srgb, var\(--bot-red\) 38%, #fff\)"/g)).toHaveLength(30);
     expect(red.match(/width="160" height="160"/g)).toHaveLength(33);
     expect(red).toContain('data-bot-theme="dark"');
     const own = renderToStaticMarkup(<BotGrid color="own" size={40} theme="page" onPick={() => {}} />);
     expect(own).not.toContain("data-bot-theme");
-    expect(new Set([...own.matchAll(/fill="var\(--bot-(\w+)\)"/g)].map((m) => m[1])).size).toBe(12);
+    expect(own).not.toContain("color-mix");
   });
 
   test("Bot faces page: every face opens a menu; 'New agent' opens the create form with the face", () => {

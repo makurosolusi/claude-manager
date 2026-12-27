@@ -8,7 +8,7 @@ import { AgentAvatar } from "../src/web/components/agent.avatar.tsx";
 import { STACK_FACE } from "../src/web/components/face.stack.tsx";
 import type { Act } from "../src/web/lib/act.ts";
 
-const PEOPLE = [...BOT_IDS.slice(0, 13), "default"];
+const PEOPLE = [...BOT_IDS, "default"];
 const css = readFileSync(join(import.meta.dir, "..", "src", "web", "bots", "bots.css"), "utf8");
 
 const draw = (id: string, size: number, state?: FaceState, covered = false, letter = "") => {
@@ -45,8 +45,8 @@ describe("a person by size", () => {
     for (const part of [SIGN, DISC, LAPTOP, "data-zz"]) expect(out).not.toContain(part);
   });
 
-  test("the 13 roles and the person without a trade differ from each other at every size", () => {
-    for (const size of [20, 32, 56, 160]) expect(new Set(PEOPLE.map((id) => draw(id, size).replace(/data-bot="[^"]+"/, ""))).size).toBe(14);
+  test("all 33 and the person without a trade differ from each other at every size", () => {
+    for (const size of [20, 32, 56, 160]) expect(new Set(PEOPLE.map((id) => draw(id, size).replace(/data-bot="[^"]+"/, ""))).size).toBe(34);
   });
 
   test("the tile is rounded inline, so an old round class cannot cut it to a circle, and holds no clip ids", () => {
@@ -54,6 +54,39 @@ describe("a person by size", () => {
     expect(out).toContain('style="border-radius:26%;overflow:hidden"');
     expect(out).not.toContain("clipPath");
     expect(renderToStaticMarkup(<BotFace id="king" />)).toContain('style="border-radius:26%;overflow:hidden"');
+  });
+});
+
+const CROWN = 'd="M39 40 L35 14', HELD = 'transform="translate(64 112) scale(1.45)"', DROPPED = 'transform="translate(0 8)"';
+
+describe("the 20 other faces", () => {
+  test("by size: the sign held between two hands, on the white disc, or left out; the hat always", () => {
+    const big = draw("king", 64);
+    for (const part of [CROWN, HELD]) expect(big).toContain(part);
+    for (const part of [DISC, "data-accessory"]) expect(big).not.toContain(part);
+    const listed = draw("king", 28);
+    for (const part of [CROWN, DISC, 'd="M-9 8 L-11 -7']) expect(listed).toContain(part);
+    expect(listed).not.toContain(HELD);
+    const tiny = draw("king", 20);
+    expect(tiny).toContain(CROWN);
+    for (const part of [HELD, DISC, 'd="M-9 8 L-11 -7']) expect(tiny).not.toContain(part);
+  });
+
+  test.each(["sprout", "bunny", "whirly", "knight", "cozy"])("%s sits 8 units lower at every size; the tile and the corner do not", (id) => {
+    for (const size of [20, 28, 64]) {
+      const out = draw(id, size, "waiting");
+      expect(out.indexOf("<rect")).toBeLessThan(out.indexOf(DROPPED));
+      expect(out).toContain(`</g><g><g transform="translate(${size < 40 ? "88 71" : "106 26"})">`);
+    }
+    expect(draw("king", 64)).not.toContain(DROPPED);
+  });
+
+  test.each(BOT_IDS.slice(13))("%s moves while working and asks with an amber ? while waiting", (id) => {
+    for (const size of [28, 64]) {
+      expect(draw(id, size, "working")).toContain("bot-m bot-m-");
+      const waiting = draw(id, size, "waiting");
+      for (const part of [QUESTION, "#ffc53d", NEWS]) expect(waiting).toContain(part);
+    }
   });
 });
 
@@ -214,16 +247,14 @@ describe("whose face", () => {
     }
   });
 
-  test("saved faces: the role's colour is the approved tile, another colour tints it, the 20 others stay robots, an unknown one is the role's person", () => {
+  test("saved faces: the face's colour is the approved tile, another colour tints it, an unknown one is the role's person", () => {
     expect(avatar("ui-ux", 40, "bot:coder:green")).toContain('fill="#b6f0c8"');
     expect(avatar("coder", 40)).toContain('fill="#b6f0c8"');
     const red = avatar("coder", 40, "bot:coder:red");
     expect(red).toContain('fill="color-mix(in srgb, var(--bot-red) 38%, #fff)"');
     expect(red).not.toContain("#b6f0c8");
-    const king = avatar("coder", 40, "bot:king:amber");
-    expect(king).toContain('data-accessory="crown"');
-    expect(king).toContain('fill="var(--bot-amber)"');
-    expect(king).not.toContain("data-s=");
+    expect(avatar("coder", 40, "bot:imp:red")).toContain('fill="#ffc0ba"');
+    expect(avatar("coder", 40, "bot:imp:teal")).toContain('fill="color-mix(in srgb, var(--bot-teal) 38%, #fff)"');
     expect(avatar("coder", 40, "bot:nope:x")).toBe(avatar("coder", 40));
   });
 

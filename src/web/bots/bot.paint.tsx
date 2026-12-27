@@ -23,10 +23,6 @@ export const SCREEN = "var(--bot-screen, #0b1220)";
 
 /** Sticker look: light fill, dark outline, so accessories read on any head colour, disc or page background in both themes. */
 export const STICKER = { fill: ACC, stroke: INK, strokeWidth: 2.5, strokeLinejoin: "round" } as const;
-export const EYE = { fill: EYE_FILL } as const;
-export const EYE_LINE = { fill: "none", stroke: EYE_FILL, strokeWidth: 2.5, strokeLinecap: "round", strokeLinejoin: "round" } as const;
-/** Ink line drawn on the head (mouths, seams). */
-export const INK_LINE = { fill: "none", stroke: INK, strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 
 /** Line-only accessory: a dark outline under a light stroke, same sticker look as the filled shapes. */
 export function Ln({ d, w = 2.5 }: { d: string; w?: number }) {

@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo } from "react";
-import { BOT_DESIGN, BOT_LABEL, type PersonId } from "./bots.catalog.ts";
+import { BOT_DESIGN, BOT_LABEL, type BotId } from "./bots.catalog.ts";
 import { faceName, type FaceProps, paletteFill } from "./bot.paint.tsx";
 import { PEOPLE } from "./person.drawings.ts";
 import { c, e, g, line, m, p, PERSON_INK as INK, r, type Svg } from "./person.pen.ts";
@@ -56,8 +56,8 @@ function Drawn({ svg }: { svg: Svg }) {
 const Letter = ({ letter, x, y, size, weight }: { letter: string; x: number; y: number; size: number; weight: number }) =>
   letter ? <text x={x} y={y} textAnchor="middle" fontFamily={FONT} fontWeight={weight} fontSize={size} fill={INK} stroke="none">{letter}</text> : null;
 
-/** A preset role as a person with its hat, tool and job sign; "default" is any other agent, with its letter. */
-export function PersonFace({ id, color, size = 32, title, decorative = false, letter = "", ...svg }: FaceProps & { id: PersonId | "default"; letter?: string }) {
+/** One of the kit's faces as a person with its hat, tool and job sign; "default" is any other agent, with its letter. */
+export function PersonFace({ id, color, size = 32, title, decorative = false, letter = "", ...svg }: FaceProps & { id: BotId | "default"; letter?: string }) {
   const { state, covered } = useContext(FaceStateContext);
   const who = PEOPLE[id];
   const own = id === "default" ? undefined : BOT_DESIGN[id].color;
@@ -71,6 +71,12 @@ export function PersonFace({ id, color, size = 32, title, decorative = false, le
   if (!covered && news) corner = small ? disc(x + 67, y + 67, ...news, true) : disc(106, 26, ...news, true);
   else if (!covered && small && signed) corner = disc(x + 67, y + 67, "#fff", who.sign + (state === "working" ? RING : ""), false);
   else if (!covered && !small) corner = who.emblem ?? "";
+  const upright = <>
+    <Drawn svg={figure(id, state)} />
+    {!small && (id === "default"
+      ? <g className="bot-m bot-m-swing"><Drawn svg={who.tool} /><Letter letter={letter} x={64} y={122} size={17} weight={800} /></g>
+      : <Drawn svg={who.tool} />)}
+  </>;
   return (
     <svg
       viewBox={`${x} ${y} ${w} ${w}`}
@@ -86,10 +92,7 @@ export function PersonFace({ id, color, size = 32, title, decorative = false, le
       {...svg}
     >
       <rect x={x} y={y} width={w} height={w} rx={rx} fill={tile} stroke="none" />
-      <Drawn svg={figure(id, state)} />
-      {!small && (id === "default"
-        ? <g className="bot-m bot-m-swing"><Drawn svg={who.tool} /><Letter letter={letter} x={64} y={122} size={17} weight={800} /></g>
-        : <Drawn svg={who.tool} />)}
+      {who.drop ? <g transform={`translate(0 ${who.drop})`}>{upright}</g> : upright}
       <Drawn svg={corner} />
       {id === "default" && small && signed && !covered && <g transform={`translate(${x + 67} ${y + 67})`}><g className="bot-m bot-m-swing"><Letter letter={letter} x={0} y={9} size={25} weight={900} /></g></g>}
       {/* Hidden Zz: the host page may show it (the dashboard does while the owner sleeps; sleep.theme.css). */}

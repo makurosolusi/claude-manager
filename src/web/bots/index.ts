@@ -1,4 +1,4 @@
-/** Bot kit: 33 faces (13 people, 20 robots), palette, picker and gallery. Self-contained; copied into agent-market by scripts/bots.sync.ts. */
+/** Bot kit: 33 faces as people, the logo robot, palette, picker and gallery. Self-contained; copied into agent-market by scripts/bots.sync.ts. */
 export * from "./bots.catalog.ts";
 export { BotFace, FACE_RADIUS } from "./bot.face.tsx";
 export { BLINK_FROM, DISC_FROM, MINI_BELOW, RobotFace } from "./bot.robot.tsx";

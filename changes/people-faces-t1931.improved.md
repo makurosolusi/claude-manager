@@ -1,1 +1,1 @@
-Every agent now has a coloured person as its face, with the hat, tool and sign of its job, and it moves with what the agent does: working, waiting for you, done or stuck. Faces you chose yourself keep working. [Open Agents](#/agents)
+Every agent now has a coloured person as its face, with the hat, tool and sign of its job, and it moves with what the agent does: working, waiting for you, done or stuck. Faces you chose yourself keep working, and the other 20 you can pick (king, wizard, bunny and more) are people now too. [Open Agents](#/agents)
