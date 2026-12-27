@@ -165,6 +165,8 @@ describe("the press", () => {
       expect(html()).toContain("(shortened)");
       expect(html()).toContain("1 older message left out");
       expect(html()).toContain("max-h-[40vh]");
+      // On a phone it lies above the strip, so the box under it stays where it was.
+      for (const c of ["relative mb-1.5", "max-sm:absolute", "max-sm:bottom-full", "max-sm:max-h-[45dvh]", "max-sm:bg-background", "max-sm:shadow-lg"]) expect(html()).toContain(c);
       flushSync(() => press(box, "Take out: Also on My requests."));
       expect(html()).toContain("your order, 1 follow-up, last answer");
       flushSync(() => press(box, "Put back: Also on My requests."));

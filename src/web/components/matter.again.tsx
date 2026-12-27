@@ -87,7 +87,7 @@ export function MatterStrip({ chat, pending, topics, onKeyDown, close }: { chat:
   const topic = task === undefined ? undefined : topicOfStep(topics, String(task));
   const name = ready?.name ? taskText(ready.name, undefined) : topic ? replyTaskName(topic.id, topic) : gist(pending.part ?? pending.text).slice(0, NAMED_CHARS);
   return (
-    <div role="group" aria-label={`${t.strip} ${name}`} onKeyDown={onKeyDown} className="mb-1.5 flex min-w-0 flex-col gap-1">
+    <div role="group" aria-label={`${t.strip} ${name}`} onKeyDown={onKeyDown} className="relative mb-1.5 flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-center gap-1">
         <button type="button" aria-expanded={ready ? open : undefined} aria-controls={ready && open ? listId : undefined} aria-disabled={!ready} onClick={() => ready && setOpen(!open)}
           className={`flex min-w-0 flex-1 items-center gap-2 rounded-md bg-foreground/[0.04] px-2.5 py-1 text-left text-sm text-muted-foreground focus-ring max-sm:min-h-11 [@media(hover:none)]:min-h-11 ${ready ? "cursor-pointer hover:text-foreground" : "cursor-default"}`}>
@@ -104,7 +104,7 @@ export function MatterStrip({ chat, pending, topics, onKeyDown, close }: { chat:
         </button>
         {close}
       </div>
-      {ready && open && <MatterList id={listId} pieces={ready.pieces} left={ready.left} out={ready.out} onToggle={(id) => toggle(chat, id)} />}
+      {ready && open && <MatterList id={listId} pieces={ready.pieces} left={ready.left} out={ready.out} onToggle={(id) => toggle(chat, id)} floating />}
     </div>
   );
 }
