@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { noteOwnerWords, OWNER_WORDS_MS, ownerAskedToRead, ownerNamed,ownerWordsOf } from "../src/host/owner.words.ts";
+import { type Known, noteOwnerWords, OWNER_WORDS_MS, ownerAskedToRead, ownerNamed as namedAmong, ownerWordsOf } from "../src/host/owner.words.ts";
 import type { Entry } from "../src/peers/peers.directory.ts";
 import { FORWARDED_LABEL, STATUS_HEAD, TELEGRAM_LABEL } from "../src/telegram/telegram.label.ts";
 import { projectIn, regs, setup } from "./manager.registry.fixture.ts";
@@ -17,6 +17,12 @@ const fileOf = (id: string) => join(home.app, "host", "owner-words", `${id}.json
 const T = Date.parse("2026-12-22T10:00:00Z"); // test-only
 const peacock = (over: Partial<Entry> = {}): Entry =>
   ({ deviceId: "D", deviceName: "Nabilas-MacBook-Pro", local: false, project: "billing", label: "l", handle: "D/l", status: "waiting", address: "d:l", call: "peacock", aliases: ["heron"], name: "Sari Dewi", ...over }) as Entry;
+
+/** `ownerNamed` with the one manager as everything this computer knows. */
+const ownerNamed = (id: string, target: Entry, now: number): boolean => {
+  const known: Known = { all: [target], people: new Set(), owner: new Set() };
+  return namedAmong(id, target, known, now);
+};
 
 describe("ownerNamed", () => {
   test("call name, alias, given name, project and a device-name part name the target, as whole words in any case", () => {

@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import type { NameStyle } from "../config/config.namestyle.ts";
 import { RAW_EN } from "./manager.animals.en.ts";
+import { NO_AVOID, type NameAvoid } from "./manager.name.rules.ts";
 import { hashId, PEOPLE, personOf, pickPerson } from "./manager.people.ts";
 import type { ManagerRecord } from "./manager.record.ts";
 
@@ -69,11 +70,12 @@ export const namesInUse = (managers: readonly Pick<ManagerRecord, "callName" | "
 /**
  * Gives `rec` a person's name (style "people") or an animal of the `style` pool, and a device-unique call name among `managers`
  * (a record already in the list is ignored by id); the name is auto-assigned. `animal` holds the id of the face either way.
+ * `avoid`: names it must or should not be (manager.name.avoid.ts).
  */
-export function assignCallName(rec: Pick<ManagerRecord, "id" | "callName" | "animal" | "callNameSource">, managers: readonly ManagerRecord[], style: NameStyle = "en"): void {
+export function assignCallName(rec: Pick<ManagerRecord, "id" | "callName" | "animal" | "callNameSource">, managers: readonly ManagerRecord[], style: NameStyle = "en", avoid: NameAvoid = NO_AVOID): void {
   const others = managers.filter((m) => m.id !== rec.id);
   const taken = style === "people" ? namesInUse(others) : callsOf(others);
-  const base = style === "people" ? pickPerson(rec.id, taken) : pickAnimal(rec.id, taken, poolFor(style)).id;
+  const base = style === "people" ? pickPerson(rec.id, taken, avoid) : pickAnimal(rec.id, new Set([...taken, ...avoid.never]), poolFor(style)).id;
   rec.animal = base;
   rec.callName = uniqueCall(base, taken);
   rec.callNameSource = "auto";
@@ -101,14 +103,16 @@ function earlierCall(name: string, taken: ReadonlySet<string>): string {
 }
 
 /**
- * The owner's rename: `name` (validated, device-unique, else 409) or null for a new one. With `donor` (the record a
+ * The owner's rename: `name` (validated, no other manager's current or former name, else 409) or null for a new one. With `donor` (the record a
  * fresh session replaces) `rec` takes the donor's name, former names and face, and the donor keeps the face under "<name>-old".
  */
-export function setCallName(rec: ManagerRecord, managers: readonly ManagerRecord[], name: string | null, donor?: ManagerRecord, style: NameStyle = "en"): void {
-  if (name === null) return assignCallName(rec, managers, style);
+export function setCallName(rec: ManagerRecord, managers: readonly ManagerRecord[], name: string | null, donor?: ManagerRecord, style: NameStyle = "en", avoid?: NameAvoid): void {
+  if (name === null) return assignCallName(rec, managers, style, avoid);
   const call = name.trim().toLowerCase();
   if (!CALL_NAME_RE.test(call)) throw new CliError("callName: use 2-24 characters: lowercase letters, digits and \"-\", starting with a letter");
-  if (managers.some((m) => m.id !== rec.id && m.id !== donor?.id && m.callName === call)) throw new CliError(`callName: "${call}" is taken by another manager on this device`, 1, "conflict");
+  // Former names bind only a rename by choice: a recovery (the new session already runs) and keeping one's own name never fail on them.
+  const former = !donor && call !== rec.callName;
+  if (managers.some((m) => m.id !== rec.id && m.id !== donor?.id && (m.callName === call || (former && m.aliases?.includes(call))))) throw new CliError(`callName: "${call}" is taken by another manager on this device`, 1, "conflict");
   rec.callName = call;
   rec.callNameSource = donor?.callNameSource ?? "owner";
   rec.animal = donor?.animal ?? rec.animal ?? (style === "people" ? personOf(rec.id) : pickAnimal(rec.id).id);

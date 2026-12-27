@@ -1,5 +1,6 @@
 import { ALL_ANIMALS, ANIMALS, ANIMALS_EN, namesInUse, pickAnimal, uniqueCall } from "./manager.animals.ts";
 import { ID_TO_EN } from "./manager.animals.en.ts";
+import { NO_AVOID, type NameAvoid } from "./manager.name.rules.ts";
 import { PEOPLE, personOf, pickPerson } from "./manager.people.ts";
 import type { ManagerRecord } from "./manager.record.ts";
 
@@ -16,14 +17,14 @@ const oldestFirst = (managers: readonly ManagerRecord[]): ManagerRecord[] => [..
  * `aliases`. Every other record keeps its name and only gets a person's face: the one of its name when the list has it.
  * Idempotent; returns how many records changed.
  */
-export function migrateCallNamesToPeople(managers: ManagerRecord[]): number {
+export function migrateCallNamesToPeople(managers: ManagerRecord[], avoid: NameAvoid = NO_AVOID): number {
   let changed = 0;
   const taken = namesInUse(managers);
   for (const m of oldestFirst(managers)) {
     if (!m.callName) continue;
     const base = m.callName.replace(SUFFIX_RE, "");
     if (m.callNameSource !== "owner" && ALL_ANIMALS.some((a) => a.id === base)) {
-      const person = pickPerson(m.id, taken);
+      const person = pickPerson(m.id, taken, avoid);
       m.aliases = [...new Set([...(m.aliases ?? []), m.callName])];
       m.callName = uniqueCall(person, taken);
       m.animal = person;
