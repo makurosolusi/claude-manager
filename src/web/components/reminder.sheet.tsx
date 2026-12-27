@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { Folder, Globe } from "lucide-react";
+import { FolderGit2, Globe } from "lucide-react";
 import { Field, INPUT } from "@/components/job.field.tsx";
 import { projectOptions } from "@/components/job.form.what.tsx";
 import { Picker } from "@/components/job.picker.tsx";
@@ -95,7 +95,7 @@ function Form({ editing, initial, onDone, onClose }: { editing?: Reminder; initi
       </Field>
       <Field id="rem-scope" label={t.where} error={errors.project} hint={d.global ? t.everywhere : t.here}>
         <Choice label={t.where} value={d.global ? "global" : "project"} onChange={(v) => set("global", v === "global")}
-          options={[{ id: "global", label: t.global, icon: <Globe aria-hidden className="size-4" /> }, { id: "project", label: t.one, icon: <Folder aria-hidden className="size-4" /> }]} />
+          options={[{ id: "global", label: t.global, icon: <Globe aria-hidden className="size-4" /> }, { id: "project", label: t.one, icon: <FolderGit2 aria-hidden className="size-4" /> }]} />
         {!d.global && <Picker id="rem-scope" label={t.project} placeholder={t.choose} options={options} value={d.project} onChange={(v) => set("project", v)} loading={projects.loading}
           invalid={!!errors.project} empty={t.noProjects} />}
       </Field>

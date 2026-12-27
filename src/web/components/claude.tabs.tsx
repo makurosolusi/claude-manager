@@ -1,4 +1,5 @@
 import type { ClaudeProject } from "../../server/claude.types.ts";
+import { ProjectName } from "@/components/name.mark.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { pillClass, PillNav } from "@/components/ui/tabs.tsx";
 import { CLAUDE_TABS, claudeHref, type ClaudeTab } from "@/lib/claude.params.ts";
@@ -38,7 +39,7 @@ export function LayerChips({ project }: { project: Pick<ClaudeProject, "name" | 
   return (
     <p aria-label={t.layersLabel} className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
       <span className="shrink-0">{layers.join(" · ")}</span>
-      {project && <span className="min-w-0 truncate font-medium text-foreground" title={project.path_display}>{project.name}</span>}
+      {project && <ProjectName name={project.name} title={project.path_display} className="font-medium text-foreground" />}
     </p>
   );
 }

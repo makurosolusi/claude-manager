@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Folder, Search } from "lucide-react";
+import { FolderGit2, Search } from "lucide-react";
 import { pickerCandidates } from "@/lib/workspace.board.ts";
 import type { ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 import { words } from "../../lang/lang.ts";
@@ -30,7 +30,7 @@ export function BoardPicker({ tag, projects, onPick, onClose }: { tag: string; p
           <li key={n.root.id}>
             <button type="button" onClick={() => onPick(n.root.id)} title={n.root.path_display}
               className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs hover:bg-surface-hover max-sm:min-h-11">
-              <Folder aria-hidden className="size-3.5 flex-none text-muted-foreground" /><span className="min-w-0 truncate">{n.root.name}</span>
+              <FolderGit2 aria-hidden className="size-3.5 flex-none text-muted-foreground" /><span className="min-w-0 truncate">{n.root.name}</span>
             </button>
           </li>
         ))}

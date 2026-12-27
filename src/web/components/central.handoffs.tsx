@@ -35,8 +35,8 @@ const OWN_ACT = { reported: "done", sent: "helpers", held: "paused" } as const s
 
 function pillOf(state: HandoffState): { label: string; tone: ToneKey; mark: { icon: LucideIcon } | { lead: ReactElement } } {
   if (state === "reported" || state === "sent" || state === "held") return { label: SAY().state[state], tone: OWN_TONE[state], mark: { lead: <ActMark act={OWN_ACT[state]} size={12} still /> } };
-  const task = { label: STATUS_LABEL()[state], tone: STATUS_TONE[state] };
-  return { ...task, mark: state === "in_progress" ? { lead: <ActMark act="think" size={12} /> } : { icon: TASK_STATUS_ICON[state] } };
+  // A task's status is not somebody busy, so it is the still icon the task pages use.
+  return { label: STATUS_LABEL()[state], tone: STATUS_TONE[state], mark: { icon: TASK_STATUS_ICON[state] } };
 }
 
 export function CentralHandoffs({ handoffs, onNavigate }: { handoffs: readonly CentralHandoff[]; onNavigate: () => void }) {

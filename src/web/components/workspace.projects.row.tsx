@@ -1,5 +1,5 @@
-import { useRef, useState,type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { ChevronRight, CircleCheck, Coins, Ellipsis, FolderGit2, GitBranch,GripVertical, type LucideIcon } from "lucide-react";
+import { useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { ChevronRight, CircleCheck, Coins, Ellipsis, FolderGit2, GitBranch, GripVertical, type LucideIcon } from "lucide-react";
 import { CURRENT, CURRENT_PARENT } from "@/components/workspace.projects.box.ts";
 import { ROW_MORE } from "@/components/workspace.recents.parts.tsx";
 import { isPerson } from "@/components/manager.avatar.tsx";
@@ -162,8 +162,8 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
   // The line about the folder, with the age: a long branch is cut, and what no longer fits beside it wraps (never a branch squeezed to nothing).
   const where = [
     !worktree && git?.branch && <span key="branch" className="flex min-w-0 items-center gap-1"><Marker icon={GitBranch} /><span className="min-w-0 truncate">{git.branch}</span></span>,
-    // Beside the branch on this line, its picture already says what is uncommitted.
-    git?.dirty && <span key="dirty" title={t.dirty} className="flex flex-none items-center gap-1 text-tone-warning-fg">{(worktree || !git.branch) && <Marker icon={GitBranch} />}{t.dirtyShort}</span>,
+    // A branch's picture already stands on the row: beside its name on this line, or before a worktree's title.
+    git?.dirty && <span key="dirty" title={t.dirty} className="flex flex-none items-center gap-1 text-tone-warning-fg">{!git.branch && <Marker icon={GitBranch} />}{t.dirtyShort}</span>,
     worktree && git?.merged && <span key="merged" className="flex flex-none items-center gap-1"><Marker icon={CircleCheck} />{t.merged}</span>,
     node.costToday > 0 && <span key="cost" title={t.spent(fmtUsd(node.costToday))} className="flex flex-none items-center gap-1 tabular-nums"><Marker icon={Coins} />{fmtUsd(node.costToday)}</span>,
   ].filter(Boolean);

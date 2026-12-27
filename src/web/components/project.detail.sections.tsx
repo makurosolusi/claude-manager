@@ -1,5 +1,5 @@
-import type { LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { CircleCheck, type LucideIcon } from "lucide-react";
+import type { ReactElement, ReactNode } from "react";
 import type { SessionRow, UsageRow } from "../../server/dashboard.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { ActMark } from "@/components/act.mark.tsx";
@@ -27,7 +27,10 @@ const SAY = words(
     working: "bekerja", needs_you: "menunggu Anda", done: "selesai", stuck: "macet", exited: "berhenti", starting: "memulai", waiting: "menunggu", suspended: "dijeda",
   },
 );
-const MANAGER_ACT: Record<ManagerRow["status"], Act> = { working: "think", needs_you: "you", stuck: "failed", exited: "asleep", starting: "think", waiting: "helpers", suspended: "paused" };
+/** `exited` is over, not an activity: it wears the check of an ended chat. */
+const MANAGER_ACT: Record<Exclude<ManagerRow["status"], "exited">, Act> = { working: "think", needs_you: "you", stuck: "failed", starting: "think", waiting: "helpers", suspended: "asleep" };
+const managerMark = (status: ManagerRow["status"]): { icon: LucideIcon } | { lead: ReactElement } =>
+  status === "exited" ? { icon: CircleCheck } : { lead: <ActMark act={MANAGER_ACT[status]} size={12} className="text-current" /> };
 const ROW ="flex min-h-11 min-w-0 items-center gap-3 px-3 py-2 text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-10";
 const LIST = "flex flex-col gap-1 overflow-hidden rounded-md";
 
@@ -97,7 +100,7 @@ export function PeopleList({ managers, agents, root }: { managers: ManagerRow[];
           <a href={hashHref("/workspace", { root, chat: m.id })} className={ROW}>
             <AgentAvatar role={m.agent} manager size={24} decorative />
             <span className="min-w-0 flex-1 truncate">{m.name ?? m.agent}</span>
-            <ToneBadge tone={m.status === "needs_you" ? "warning" : m.status === "stuck" ? "danger" : "success"} lead={<ActMark act={MANAGER_ACT[m.status]} size={12} className="text-current" />}>{SAY()[m.status]}</ToneBadge>
+            <ToneBadge tone={m.status === "needs_you" ? "warning" : m.status === "stuck" ? "danger" : "success"} {...managerMark(m.status)}>{SAY()[m.status]}</ToneBadge>
           </a>
         </li>
       ))}
