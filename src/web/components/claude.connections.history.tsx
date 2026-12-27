@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { History } from "lucide-react";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { TAP } from "@/components/claude.ui.tsx";
@@ -22,7 +23,7 @@ export function ConnectionHistory({ version }: { version: string }) {
   return (
     <section aria-label={t.history} className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
-        <h3 className="text-sm font-medium">{t.history}</h3>
+        <h3 className="flex items-center gap-1.5 text-sm font-medium"><History aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.history}</h3>
         <Button size="xs" variant="outline" className={TAP} aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? t.hide : t.show}</Button>
         {open && <Button size="xs" variant="ghost" className={TAP} onClick={() => void load()}>{t.refresh}</Button>}
       </div>

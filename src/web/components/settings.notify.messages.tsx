@@ -1,3 +1,4 @@
+import { MessageSquare } from "lucide-react";
 import { SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
@@ -24,7 +25,7 @@ export function MessageNotifyView({ prefs, permission, onChange, onAsk }: { pref
   const why = WHY[permission];
   const t = SAY();
   return (
-    <SettingGroup title={t.title}>
+    <SettingGroup title={t.title} icon={MessageSquare}>
       <SettingBlock entry={entry("message-popup")}><Switch showState label={entry("message-popup").label} checked={prefs.popup} onCheckedChange={(popup) => onChange({ popup })} /></SettingBlock>
       <SettingBlock entry={entry("message-system")} note={why && <span className="text-xs text-tone-warning-fg">{why}</span>}>
         <span className="flex flex-wrap items-center justify-end gap-2 text-sm text-muted-foreground">

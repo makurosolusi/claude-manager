@@ -1,6 +1,6 @@
 // The head of the Machine page: is it fine, the one thing to press, three live gauges and what the app did by itself.
 import { useState } from "react";
-import { CircleCheck, CircleHelp, OctagonAlert, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Activity, CircleCheck, CircleHelp, Cpu, HardDrive, MemoryStick, OctagonAlert, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { MachineHistory } from "../../server/machine.types.ts";
 import { TAP } from "@/components/claude.ui.tsx";
 import { MachineSpark } from "@/components/machine.spark.tsx";
@@ -18,6 +18,7 @@ const LEVEL: Record<Level, { tone: ToneKey; Icon: LucideIcon }> = {
   good: { tone: "success", Icon: CircleCheck }, warn: { tone: "warning", Icon: TriangleAlert },
   bad: { tone: "danger", Icon: OctagonAlert }, unknown: { tone: "neutral", Icon: CircleHelp },
 };
+const GAUGE_ICON: Record<Gauge["id"], LucideIcon> = { memory: MemoryStick, cpu: Cpu, disk: HardDrive };
 /** A change in free disk space worth saying. */
 const DISK_CHANGE_BYTES = 1024 ** 3;
 const TOP = 3;
@@ -59,12 +60,13 @@ function Tile({ gauge, line, diskTotal, change, expanded, onPress }: TileProps) 
   const t = HEAD_SAY();
   const { tone, Icon } = LEVEL[gauge.level];
   const label = t.label[gauge.id];
+  const GaugeIcon = GAUGE_ICON[gauge.id];
   const spark = line && lineProps(gauge.id, line, diskTotal);
   // The hover colour is the tile's, so it reaches its edges. Stacked rows on a phone, three columns from @md.
   return (
     <li data-gauge={gauge.id} className="flex min-w-0 flex-col gap-1 rounded-md bg-foreground/[0.04] p-2 has-[>button:active]:bg-foreground/10 has-[>button:hover]:bg-foreground/[0.07] @xl:p-3">
       <button type="button" onClick={onPress} aria-expanded={expanded} className="flex min-h-11 min-w-0 cursor-pointer flex-wrap content-center items-center gap-x-2 gap-y-1 rounded-md text-left focus-ring @md:flex-col @md:content-start @md:items-start">
-        <span className="text-xs text-muted-foreground">{label}</span>
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><GaugeIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{label}</span>
         <span className={cn("flex items-center gap-1 text-sm font-semibold", TONE_CLASSES[tone].text)}>
           <Icon aria-hidden className="size-4 shrink-0" />
           {gauge.word}
@@ -92,7 +94,7 @@ function Hardest({ facts }: { facts: MachineFacts }) {
   const top = hardest(facts).slice(0, TOP);
   return (
     <div id="machine-hardest" className="rounded-md bg-foreground/[0.04] px-3 py-2">
-      <h3 className="text-xs font-medium text-muted-foreground">{t.hardest}</h3>
+      <h3 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Activity aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{t.hardest}</h3>
       {!top.length ? <p className="text-sm text-muted-foreground">{t.nothingBusy}</p> : (
         <ol className="flex flex-col gap-1">
           {top.map((w) => (
@@ -129,7 +131,7 @@ export function MachineHead({ facts, advice, history, now, settled, failed, onJu
   const tidied = history?.tidied;
   return frame(
     <>
-      <VerdictLine size="card" level={v.level} title={v.title} line={line}
+      <VerdictLine size="card" level={v.level} title={v.title} line={line} busy={v.level === "good" && !settled}
         action={v.go && <Button type="button" size="sm" variant="outline" className={TAP} onClick={() => onJump(v.go!)}>{v.go === "disk" ? t.seeDisk : t.seeAdvice}</Button>} />
       {failed && (
         <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">

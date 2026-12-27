@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { SlidersHorizontal } from "lucide-react";
 import type { EffectiveKey, SettingsView, WritableScope } from "../../server/claude.types.ts";
 import { ClaudeList, type ClaudeListItem } from "@/components/claude.list.tsx";
 import { ENV_PREFIX } from "@/components/claude.settings.control.tsx";
@@ -183,7 +184,7 @@ export function SettingsGroups({ view, readOnly, pending, onSave, envAdd, onChan
         return (
           <details key={group} open className="group rounded-md bg-card">
             <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 sm:min-h-9">
-              <h3 className="text-sm font-semibold">{t.groups[group]}</h3>
+              <h3 className="flex items-center gap-1.5 text-sm font-semibold"><SlidersHorizontal aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.groups[group]}</h3>
             </summary>
             <div className="flex min-w-0 flex-col gap-2 border-t px-3 py-2">
               {shown.length > 0 && <ClaudeList label={t.groups[group]} heading="h4" items={shown.map((k) => rowOf(k, view, readOnly, busy, onSave, onChanged))} />}
@@ -202,7 +203,7 @@ export function SettingsGroups({ view, readOnly, pending, onSave, envAdd, onChan
         <details key={searching ? "found" : "idle"} open={searching} className="group rounded-md bg-card">
           <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 sm:min-h-9">
             <UI_ICON.collapsed aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
-            <h3 className="text-sm font-semibold">{moreSettingsTitle(quiet.length)}</h3>
+            <h3 className="flex items-center gap-1.5 text-sm font-semibold"><SlidersHorizontal aria-hidden className="size-4 shrink-0 text-muted-foreground" />{moreSettingsTitle(quiet.length)}</h3>
           </summary>
           <div className="flex min-w-0 flex-col gap-2 border-t px-3 py-2">
             <ClaudeList label={t.moreLabel} heading="h4" items={quiet.map((k) => rowOf(k, view, readOnly, busy, onSave, onChanged))} />

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { FileText } from "lucide-react";
 import type { FileView } from "../../server/claude.types.ts";
 import { MdCard } from "@/components/claude.md.card.tsx";
 import { Async, ClaudeNotice, TAP } from "@/components/claude.ui.tsx";
@@ -37,7 +38,7 @@ export function MdEditor({ project, id, name, readOnly, allowEdit, viaFile, onDi
   return (
     <section aria-label={`File ${name}`} className="flex min-w-0 flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="min-w-0 truncate text-sm font-medium">{name}</h3>
+        <h3 className="flex min-w-0 items-center gap-1.5 text-sm font-medium"><FileText aria-hidden className="size-4 shrink-0 text-muted-foreground" /><span className="min-w-0 truncate">{name}</span></h3>
         <Button size="xs" variant="outline" onClick={onClose} className={TAP}>Close</Button>
       </div>
       {undo && !w.notice && (

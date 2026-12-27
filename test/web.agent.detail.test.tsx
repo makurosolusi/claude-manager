@@ -50,6 +50,10 @@ describe("job panel", () => {
   test("lists three items and links the right teammate", () => {
     const out = html(<JobPanel name="coder" kind="preset" />);
     expect(out.match(/<li /g)?.length).toBe(3);
+    // The headings judge; the list items keep their own ticks.
+    expect(out).toContain("lucide-thumbs-up");
+    expect(out).toContain("lucide-thumbs-down");
+    expect(out).toContain("lucide-check");
     expect(out).toContain("Don&#x27;t hand me…");
     expect(out).toContain('href="#/agents/architect"');
     expect(out).toContain("Archie");

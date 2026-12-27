@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { HardDrive } from "lucide-react";
 import type { ConnBackupView } from "../../claude/connections.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { TAP } from "@/components/claude.ui.tsx";
@@ -31,7 +32,7 @@ export function BackupsDialog({ open, busy, onClose, onRestore }: { open: boolea
     <>
       <dialog ref={ref} aria-label={t.backupsLabel}onCancel={(e) => { e.preventDefault(); onClose(); }}
         className="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-lg border border-border bg-card p-5 text-card-foreground shadow-lg backdrop:bg-black/50">
-        <h2 className="text-base font-semibold">{t.backups}</h2>
+        <h2 className="flex items-center gap-1.5 text-base font-semibold"><HardDrive aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.backups}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{t.backupsNote}</p>
         {error && <p role="alert" className="mt-2 text-sm text-tone-danger-fg">{error}</p>}
         {!error && rows === null && <p role="status" className="mt-2 text-sm text-muted-foreground">{t.loading}</p>}

@@ -1,3 +1,4 @@
+import { Store } from "lucide-react";
 import type { PluginsView } from "../../server/claude.types.ts";
 import { TAP } from "@/components/claude.ui.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -12,7 +13,7 @@ export function MarketplaceList({ marketplaces, readOnly, locked, pending, onUpd
   const t = PLUGIN_SAY();
   return (
     <section className="flex flex-col gap-2" aria-label={t.marketplaces}>
-      <h3 className="text-sm font-medium">{t.marketplaces}</h3>
+      <h3 className="flex items-center gap-1.5 text-sm font-medium"><Store aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.marketplaces}</h3>
       <ul className="flex flex-col gap-1 rounded-md bg-foreground/[0.04]">
         {marketplaces.map((m) => (
           <li key={m.name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">

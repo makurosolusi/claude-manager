@@ -20,7 +20,7 @@ const list = (readOnly: boolean, rows = hooks) => html(createElement(HooksList, 
 describe("hooks tab list", () => {
   test("groups by who the hook is from, one heading each, in first-seen order", () => {
     expect(groupByOwner(hooks.filter((h) => !h.ours)).map(([p, r]) => [p, r.length])).toEqual([[OWN_HOOKS, 3]]);
-    expect(list(false).match(/<h3[^>]*>Your own hooks /g)).toHaveLength(1);
+    expect(list(false).match(/lucide-webhook.*?<\/svg><span class="min-w-0">Your own hooks /g)).toHaveLength(1);
   });
 
   test("group names: an app's own folder or bundle, a plugin, else your own hooks; never a shell word", () => {

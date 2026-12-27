@@ -1,4 +1,4 @@
-import { Undo2 } from "lucide-react";
+import { History, Undo2 } from "lucide-react";
 import type { BrainHistoryLine } from "../../brain/brain.types.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -23,7 +23,7 @@ export function BrainHistory({ items, readOnly, busy, onUndo }: Props) {
   const t = SAY();
   return (
     <section aria-labelledby="brain-history" className="rounded-lg bg-card p-4">
-      <h2 id="brain-history" className="text-sm font-semibold">{t.title}</h2>
+      <h2 id="brain-history" className="flex items-center gap-1.5 text-sm font-semibold"><History aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.title}</h2>
       {items.length === 0 ? (
         <p className="mt-2 text-sm text-muted-foreground">{t.empty}</p>
       ) : (

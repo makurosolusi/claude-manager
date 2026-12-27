@@ -1,3 +1,4 @@
+import { Send } from "lucide-react";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
@@ -35,7 +36,7 @@ export function CentralHandoffs({ handoffs, onNavigate }: { handoffs: readonly C
   if (!handoffs.length) return null;
   return (
     <section aria-label={t.handed} className="flex min-w-0 flex-col gap-1">
-      <h2 className="px-2 text-sm font-semibold">{t.handed}</h2>
+      <h2 className="flex items-center gap-1.5 px-2 text-sm font-semibold"><Send aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.handed}</h2>
       <ul className="flex min-w-0 flex-col gap-1">
         {visible.map((h) => (
           <li key={h.id} className="min-w-0">

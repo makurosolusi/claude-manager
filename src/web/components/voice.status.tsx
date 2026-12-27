@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CircleCheck, CircleX, Info, Mic, Play, type LucideIcon } from "lucide-react";
+import { CircleCheck, CircleX, Info, ListChecks, Mic, Play, type LucideIcon } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { readOnlyNote, SettingGroup } from "@/components/settings.generic.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -97,7 +97,7 @@ export function VoiceChecks({ view, disabled, checking, lines, now, onTest }: {
   const mic = useTryMic(view);
   const keyed = view.providers.some((p) => usableIn(view, p.id));
   return (
-    <SettingGroup title="Check it all">
+    <SettingGroup title="Check it all" icon={ListChecks}>
       <div className="flex flex-col gap-3 px-4 py-3">
         <div className="flex flex-col gap-2 sm:flex-row">
           <Button type="button" variant="outline" className={ACTION} data-spot="voice-test" disabled={disabled || !keyed || checking} onClick={onTest}>

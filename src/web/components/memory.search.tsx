@@ -1,3 +1,4 @@
+import { NotebookPen } from "lucide-react";
 import { type BrainListRow, type BrainSearchHit } from "../../brain/brain.types.ts";
 import { Marked } from "@/components/memory.note.tsx";
 import { GLOBAL_KEY, memoryHref, rowName, sectionTitle } from "@/lib/memory.model.ts";
@@ -25,7 +26,7 @@ export function MemorySearchHits({ q, hits, error, rows }: Props) {
   const t = SAY();
   return (
     <section aria-labelledby="memory-hits" className="flex flex-col gap-1">
-      <h2 id="memory-hits" className="px-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">{t.notes}</h2>
+      <h2 id="memory-hits" className="flex items-center gap-1.5 px-1 text-xs font-medium tracking-wide text-muted-foreground uppercase"><NotebookPen aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{t.notes}</h2>
       {error && <p role="alert" className="px-1 text-sm text-tone-danger-fg">{error}</p>}
       {!error && !hits && <p role="status" className="px-1 text-sm text-muted-foreground">{t.searching}</p>}
       {hits && !hits.length && <p role="status" className="px-1 text-sm text-muted-foreground">{t.none(q)}</p>}

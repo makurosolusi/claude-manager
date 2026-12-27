@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { NotebookPen, Plus } from "lucide-react";
 import type { BrainSectionId, BrainSections } from "../../brain/brain.types.ts";
 import { BrainItemRow, ItemEditor } from "@/components/brain.item.tsx";
 import { EmptySections } from "@/components/empty.sections.tsx";
@@ -52,8 +52,8 @@ export function BrainSectionsList({ sections, readOnly, onEdit, onPin, onMove }:
       {[...rows.filter((r) => r.items.length && r !== writing), ...(writing ? [writing] : [])].map((row) => (
         <section key={row.id} aria-labelledby={`brain-${row.id}`} className="rounded-lg bg-card p-4">
           <h2 id={`brain-${row.id}`} className="flex items-baseline justify-between gap-2 text-sm font-semibold">
-            {row.title}
-            {row.items.length >= row.cap * NEARLY_FULL && <span className="text-xs font-normal text-muted-foreground tabular-nums">{row.items.length}/{row.cap}</span>}
+            <span className="flex min-w-0 items-baseline gap-1.5"><NotebookPen aria-hidden className="size-4 shrink-0 self-center text-muted-foreground" />{row.title}</span>
+            {row.items.length >=row.cap * NEARLY_FULL && <span className="text-xs font-normal text-muted-foreground tabular-nums">{row.items.length}/{row.cap}</span>}
           </h2>
           {row.items.length > 0 && (
             <ul className="mt-1 flex flex-col gap-1">

@@ -110,6 +110,18 @@ test("Try again reads again exactly what failed", async () => {
   }
 });
 
+test("each line has the icon of its kind in its tone, the same one in the list and on the phone", () => {
+  const list = (over: Partial<TodayInput>) => renderToStaticMarkup(<TodayView items={say(over)} onRetry={() => {}} onNavigate={() => {}} />);
+  const phone = (over: Partial<TodayInput>) => renderToStaticMarkup(<TodayLine items={say(over)} onOpen={() => {}} />);
+  const spent: Partial<TodayInput> = { budget: { spentUsd: 15.2, limitUsd: 15 } };
+  for (const out of [list(spent), phone(spent)]) {
+    expect(out).toMatch(/lucide-coins [^"]*text-tone-danger-fg/);
+    expect(out).not.toContain("rounded-full bg-current");
+  }
+  expect(list({ due: 1 })).toContain("lucide-clock");
+  expect(list({ needs: "loading" })).toContain('data-act="look"');
+});
+
 test("phone: one line with the first thing and how many more; none when calm", () => {
   const line = (over: Partial<TodayInput>) => renderToStaticMarkup(<TodayLine items={say(over)} onOpen={() => {}} />);
   expect(line({ waits: 3, due: 1, finished: 1 })).toContain("3 things wait for you · 2 more");

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Radio } from "lucide-react";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
@@ -90,7 +91,7 @@ export function CentralNewsList({ news, rows, projects, now }: Props) {
   if (!news.length) return null;
   return (
     <section aria-label={t.news} className="flex min-w-0 flex-col gap-1">
-      <h2 className="px-2 text-sm font-semibold">{t.news}</h2>
+      <h2 className="flex items-center gap-1.5 px-2 text-sm font-semibold"><Radio aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.news}</h2>
       <ul className="flex min-w-0 flex-col gap-1">
         {visible.map((n) => <NewsRow key={n.id} item={n} who={who(n)} ago={ago} />)}
       </ul>
