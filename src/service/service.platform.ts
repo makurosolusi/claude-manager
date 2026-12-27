@@ -1,10 +1,10 @@
 import { BUS_HINT } from "./service.linux.ts";
-import { plistPath, renderPlist, renderUnit, SERVICE_LABEL, SYSTEMD_UNIT, systemdUnitPath } from "./service.units.ts";
+import { plistPath, renderPlist, renderUnit, SERVICE_LABEL, serviceLogPath, SYSTEMD_UNIT, systemdUnitPath } from "./service.units.ts";
 
 // The supervisors (launchd and systemd here, Task Scheduler in service.win32.ts) behind one shape. A platform only describes work (files plus argv steps); service.manager.ts runs
 // it through an injectable runner, so tests never call the real launchctl or systemctl.
 
-export interface Step { argv: string[]; /** A failure here is expected (e.g. bootout of a job that isn't loaded). */ mayFail?: boolean; /** Added to the error when the step fails. */ hint?: string }
+export interface Step { argv: string[]; /** A failure here is expected (e.g. bootout of a job that isn't loaded). */ mayFail?: boolean; /** Added to the error when the step fails. */ hint?: string; /** The whole error when the step fails, in place of the command and its output. */ failure?: string }
 /**
  * One service operation. `pre` runs in this process; `post` may stop this very process (the dashboard running under
  * the supervisor), so the caller can hand it to a detached shell after answering.
@@ -44,11 +44,38 @@ export function parseSystemctlShow(out: RunResult): { running: boolean; pid?: nu
   return running ? { running, ...(pid ? { pid } : {}) } : { running: false };
 }
 
+/** Seconds a restarted job gets to run: launchd's 10 s ThrottleInterval plus the spawn. */
+const LAUNCH_WAIT_S = 15;
+/**
+ * `sh -c` script, args: target, domain, plist, seconds, failure sentence. On macOS the first spawn after the binary
+ * changed is killed (launchd still holds the old binary's launch constraint: OS_REASON_CODESIGNING); launchd then updates
+ * it and respawns after ThrottleInterval. So wait for that respawn: reloading earlier would throw the pending repair away,
+ * and `kickstart` can't hurry it. Running means the same pid a second apart. A job that never gets there is loaded
+ * afresh once, after bootout has finished (bootstrap fails while the old job is still ending).
+ */
+const ENSURE_RUNNING = `t=$1
+pid() { launchctl print "$t" 2>/dev/null | awk '/^[[:space:]]*state = running$/ { r = 1 } /^[[:space:]]*pid = [0-9]+$/ { p = $3 } END { if (r) print p }'; }
+up() { a=$(pid); [ -n "$a" ] && sleep 1 && [ "$(pid)" = "$a" ]; }
+loaded() { launchctl print "$t" >/dev/null 2>&1; }
+wait_up() { n=$1; while [ "$n" -gt 0 ]; do up && return 0; loaded || return 1; sleep 1; n=$((n - 1)); done; return 1; }
+wait_up "$4" && exit 0
+launchctl bootout "$t"
+n=$4; while [ "$n" -gt 0 ] && loaded; do sleep 1; n=$((n - 1)); done
+launchctl bootstrap "$2" "$3"
+launchctl kickstart "$t"
+wait_up "$4" && exit 0
+echo "$5" >&2
+exit 1`;
+
 export function darwinPlatform(uid: number): ServicePlatform {
   const domain = `gui/${uid}`;
   const target = `${domain}/${SERVICE_LABEL}`;
   const bootstrap = (mayFail = false): Step => ({ argv: ["launchctl", "bootstrap", domain, plistPath()], mayFail });
   const bootout: Step = { argv: ["launchctl", "bootout", target], mayFail: true };
+  const ensureRunning = (): Step => {
+    const failure = `The dashboard did not come back after the restart; the reason is in ${serviceLogPath()}.`;
+    return { argv: ["/bin/sh", "-c", ENSURE_RUNNING, "sh", target, domain, plistPath(), String(LAUNCH_WAIT_S), failure], failure };
+  };
   return {
     name: "darwin",
     unitPath: plistPath,
@@ -57,7 +84,7 @@ export function darwinPlatform(uid: number): ServicePlatform {
     // bootstrap fails when the job is already loaded; kickstart then starts it (with -k: kills it first).
     start: () => ({ pre: [], post: [bootstrap(true), { argv: ["launchctl", "kickstart", target] }] }),
     stop: () => ({ pre: [], post: [bootout] }),
-    restart: () => ({ pre: [], post: [bootstrap(true), { argv: ["launchctl", "kickstart", "-k", target] }] }),
+    restart: () => ({ pre: [], post: [bootstrap(true), { argv: ["launchctl", "kickstart", "-k", target], mayFail: true }, ensureRunning()] }),
     statusStep: () => ({ argv: ["launchctl", "print", target], mayFail: true }),
     parseStatus: parseLaunchctlPrint,
   };

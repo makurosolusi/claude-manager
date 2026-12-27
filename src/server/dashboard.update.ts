@@ -72,6 +72,7 @@ const REAL: DashboardRestartDeps = { openShells: liveOpenShells, restart: () => 
 /**
  * Install's dashboard step: restart the dashboard service at once, unless the owner has terminals open in it (a restart
  * would close them). Then it marks the update as ready and the dashboard restarts itself when they are done.
+ * A service that won't start is said in one line and not claimed as restarted; the install itself is done.
  */
 export async function restartDashboardOrDefer(hostLine: string | null, d: DashboardRestartDeps = REAL): Promise<{ serviceRestarted: boolean; openShells: number | null }> {
   const openShells = await d.openShells();
@@ -80,5 +81,11 @@ export async function restartDashboardOrDefer(hostLine: string | null, d: Dashbo
     return { serviceRestarted: false, openShells };
   }
   clearDashboardUpdate();
-  return { serviceRestarted: await d.restart(), openShells: 0 };
+  try {
+    return { serviceRestarted: await d.restart(), openShells: 0 };
+  } catch (err) {
+    if (!(err instanceof CliError)) throw err;
+    console.error(err.message);
+    return { serviceRestarted: false, openShells: 0 };
+  }
 }

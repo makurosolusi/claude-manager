@@ -145,6 +145,7 @@ export async function serviceStatus(d = defaultDeps()): Promise<ServiceStatus> {
 async function runStep(d: ServiceDeps, s: Step) {
   const r = await d.run(s.argv);
   if (r.code !== 0 && !s.mayFail) {
+    if (s.failure) throw new CliError(s.failure, 1, "server");
     throw new CliError(`"${s.argv.join(" ")}" failed (exit ${r.code}): ${(r.stderr || r.stdout).trim() || "no output"}${s.hint ? `\n${s.hint}` : ""}`, 1, "server");
   }
 }

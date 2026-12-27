@@ -2,8 +2,9 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { runService } from "../src/commands/service.command.ts";
+import { restartDashboardOrDefer } from "../src/server/dashboard.update.ts";
 import { readTcc, refreshStaleService, removeServiceIfInstalled, rotateServiceLog, restartServiceIfInstalled, serviceOp, serviceStatus, tccUpdateNote } from "../src/service/service.manager.ts";
-import { parseLaunchctlPrint, parseSystemctlShow } from "../src/service/service.platform.ts";
+import { darwinPlatform, parseLaunchctlPrint, parseSystemctlShow } from "../src/service/service.platform.ts";
 import { plistPath, renderPlist, renderUnit, serviceEnv, systemdUnitPath, unitWithClaudeDirs } from "../src/service/service.units.ts";
 import { fakeDeps, LAUNCHCTL_RUNNING, LAUNCHCTL_STOPPED, seedLiveBinary, SYSTEMCTL_RUNNING, SYSTEMCTL_STOPPED } from "./service.fake.ts";
 import { useTempHome } from "./test.home.ts";
@@ -223,9 +224,83 @@ describe("operations (fake runner)", () => {
     await serviceOp("install", PORT, deps);
     fake.calls.length = 0;
     expect(await restartServiceIfInstalled(deps)).toBe(true);
-    expect(fake.calls.at(-1)).toBe("launchctl kickstart -k gui/501/dev.claude-manager.dashboard");
+    expect(fake.calls.at(-2)).toBe("launchctl kickstart -k gui/501/dev.claude-manager.dashboard");
+    expect(fake.calls.at(-1)).toStartWith("/bin/sh -c ");
     expect(await removeServiceIfInstalled(deps)).toBe(true);
     expect(existsSync(plistPath())).toBe(false);
+  });
+
+  test("the supervised dashboard's restart hands the same steps, in the same order, to the detached shell", async () => {
+    seedLiveBinary();
+    await serviceOp("install", PORT, fakeDeps().deps);
+    const { deps, fake } = fakeDeps({ supervised: true });
+    expect(await restartServiceIfInstalled(deps)).toBe(true);
+    expect(fake.detached).toEqual([darwinPlatform(501).restart().post]);
+    expect(fake.detached[0]!.map((s) => s.argv[1])).toEqual(["bootstrap", "kickstart", "-c"]);
+  });
+
+  test("a dashboard that will not start: one sentence with the log, an error for restart, not for install", async () => {
+    seedLiveBinary();
+    await serviceOp("install", PORT, fakeDeps().deps);
+    const { deps } = fakeDeps({ run: async (argv) => ({ code: argv[0] === "/bin/sh" ? 1 : 0, stdout: "", stderr: "" }) });
+    const sentence = `The dashboard did not come back after the restart; the reason is in ${join(ctx.app, "logs", "daemon.log")}.`;
+    expect(((await serviceOp("restart", PORT, deps).catch((e: unknown) => e)) as Error).message).toBe(sentence);
+    const err = spyOn(console, "error").mockImplementation(() => {});
+    const d = { openShells: async () => 0, restart: () => restartServiceIfInstalled(deps), mark: () => {} };
+    expect(await restartDashboardOrDefer(null, d)).toEqual({ serviceRestarted: false, openShells: 0 });
+    expect(err.mock.calls).toEqual([[sentence]]);
+    err.mockRestore();
+  });
+});
+
+// The script the restart ends with, run by a real sh against a stand-in launchctl (first on PATH; `sleep` returns at once).
+// The uid is one no Mac has, so even a wrong PATH could not reach a real job.
+unix.describe("after a restart the job is checked", () => {
+  /** `state` is what the job is at first; `script` is shell run by each `print`, `bootstrap` and `kickstart`. */
+  async function ensure(state: "up" | "down" | "gone", on: { print?: string; bootstrap?: string; kickstart?: string } = {}) {
+    const dir = join(ctx.home, `ensure-${Math.random().toString(36).slice(2)}`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "state"), state);
+    const fake = `#!/bin/sh
+cd '${dir}'
+[ "$1" = print ] || echo "$1" >> calls
+case "$1" in
+  print) ${on.print ?? ":"}
+    case $(cat state) in gone) exit 113 ;; up) printf '\\tstate = running\\n\\tpid = 7\\n' ;; *) printf '\\tstate = spawn scheduled\\n' ;; esac ;;
+  bootout) echo gone > state ;;
+  bootstrap) echo down > state; ${on.bootstrap ?? ":"} ;;
+  kickstart) ${on.kickstart ?? ":"} ;;
+esac
+`;
+    writeFileSync(join(dir, "launchctl"), fake, { mode: 0o755 });
+    writeFileSync(join(dir, "sleep"), "#!/bin/sh\n", { mode: 0o755 });
+    const step = darwinPlatform(999999).restart().post.at(-1)!;
+    const p = Bun.spawn(step.argv, { env: { PATH: `${dir}:/usr/bin:/bin` }, stdout: "pipe", stderr: "pipe" });
+    const [stderr, code] = await Promise.all([new Response(p.stderr).text(), p.exited]);
+    const calls = existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8").trim().split("\n") : [];
+    return { code, stderr: stderr.trim(), calls, failure: step.failure };
+  }
+
+  test("running: nothing is touched", async () => {
+    expect(await ensure("up")).toMatchObject({ code: 0, calls: [] });
+  });
+
+  test("launchd's delayed respawn after the signing kill is waited for, not reloaded", async () => {
+    expect(await ensure("down", { print: "echo x >> polls; [ $(wc -l < polls) -ge 18 ] && echo up > state" })).toMatchObject({ code: 0, calls: [] });
+  });
+
+  test("not loaded: loaded afresh at once", async () => {
+    expect(await ensure("gone", { bootstrap: "echo up > state" })).toMatchObject({ code: 0, calls: ["bootout", "bootstrap", "kickstart"] });
+  });
+
+  test("loaded but never running: loaded afresh once, then it runs", async () => {
+    expect(await ensure("down", { kickstart: "echo up > state" })).toMatchObject({ code: 0, calls: ["bootout", "bootstrap", "kickstart"] });
+  });
+
+  test("cannot start at all: one reload, then the sentence", async () => {
+    const r = await ensure("down");
+    expect(r).toMatchObject({ code: 1, calls: ["bootout", "bootstrap", "kickstart"] });
+    expect(r.stderr).toBe(r.failure!);
   });
 });
 
