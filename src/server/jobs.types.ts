@@ -12,5 +12,7 @@ export interface JobView extends Job {
 /** A job write's answer; Run now adds `ran` (the host ran the job at once) and a `note` when it could not. */
 export interface JobWriteResponse { job: JobView; ran?: boolean; note?: string }
 export interface JobListResponse { items: JobView[]; next?: number }
+/** A run row; `text` is the kept answer of a run with `answer`. */
+export type JobRunRow = JobRun & { text?: string };
 /** `left`: older runs after this page (of the newest 200 the ledger keeps per read); `next` is the `before` that fetches them. */
-export interface JobRunsResponse { items: JobRun[]; left: number; next?: number }
+export interface JobRunsResponse { items: JobRunRow[]; left: number; next?: number }

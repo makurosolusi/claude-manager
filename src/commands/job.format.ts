@@ -1,5 +1,5 @@
 import { CliError } from "../cli.error.ts";
-import { isWaitingForOk, jobSubject, type Job, type JobNotice, type JobRun } from "../jobs/job.types.ts";
+import { isEndless, isWaitingForOk, jobSubject, type Job, type JobNotice, type JobRun, type JobSchedule } from "../jobs/job.types.ts";
 import { words } from "../lang/lang.ts";
 import { startCap } from "../web/lib/plain.names.ts";
 
@@ -38,11 +38,13 @@ const SAY = words(
     days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
     every: (span: string) => `every ${span}`, hours: (n: number) => `${n}h`, minutes: (n: number) => `${n}m`, at: (days: string, at: string) => `${days || "daily"} ${at}`,
     loop: (check: string | undefined, gap: string) => `loop${check ? ` until \`${check}\` passes` : ""}, gap ${gap}`,
+    monthly: (day: number, at: string) => `monthly on day ${day} ${at}`, once: (date: string, at: string) => `once ${date} ${at}`,
   },
   {
     days: ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"],
     every: (span) => `tiap ${span}`, hours: (n) => `${n} jam`, minutes: (n) => `${n} mnt`, at: (days, at) => `${days || "tiap hari"} ${at}`,
     loop: (check, gap) => `berulang${check ? ` sampai \`${check}\` lolos` : ""}, jeda ${gap}`,
+    monthly: (day, at) => `tiap tanggal ${day} ${at}`, once: (date, at) => `sekali ${date} ${at}`,
   },
 );
 
@@ -56,10 +58,14 @@ export function daysLabel(days: readonly number[] | undefined): string {
 
 const every = (min: number) => (min % 60 === 0 ? SAY().hours(min / 60) : SAY().minutes(min));
 
+/** A schedule's times of the day: "07:00" or "07:00, 17:00". */
+const clocks = (s: JobSchedule) => [s.at!, ...(s.more ?? [])].sort().join(", ");
+
 /** What the job does and when: "every 2h", "daily 08:00", "Mon-Fri 08:00", "loop until `cmd` passes, gap 5m". */
 export function whenLabel(j: Pick<Job, "schedule" | "loop">): string {
-  if (j.schedule?.every) return SAY().every(every(j.schedule.every));
-  if (j.schedule?.at) return SAY().at(daysLabel(j.schedule.days), j.schedule.at);
+  const s = j.schedule;
+  if (s?.every) return SAY().every(every(s.every));
+  if (s?.at) return s.on ? SAY().once(s.on, clocks(s)) : s.monthDay ? SAY().monthly(s.monthDay, clocks(s)) : SAY().at(daysLabel(s.days), clocks(s));
   const l = j.loop;
   return l ? SAY().loop(l.checkCmd, every(l.gapMin)) : "";
 }
@@ -99,20 +105,22 @@ const NOTICE = words(
   {
     sentence: (who: string, created: boolean, subject: string, when: string) => `${who} ${created ? "started" : "changed"} a scheduled job: ${subject}, ${when}.`,
     daily: (at: string) => `every day at ${at}`, onDays: (days: string, at: string) => `${days} at ${at}`, loop: (gap: string) => `in a loop, ${gap} apart`,
+    monthly: (day: number, at: string) => `every month on day ${day} at ${at}`, once: (date: string, at: string) => `once on ${date} at ${at}`,
   },
   {
     sentence: (who, created, subject, when) => `${who} ${created ? "memulai" : "mengubah"} tugas terjadwal: ${subject}, ${when}.`,
     daily: (at) => `setiap hari pukul ${at}`, onDays: (days, at) => `${days} pukul ${at}`, loop: (gap) => `berulang dengan jeda ${gap}`,
+    monthly: (day, at) => `setiap tanggal ${day} pukul ${at}`, once: (date, at) => `sekali pada ${date} pukul ${at}`,
   },
 );
 
 /** The parts of the one-sentence notice; flat, so a page can say it again in its own language. */
-export type JobNoticeFacts = { who: string; created: boolean; subject: string; every: number | null; at: string | null; days: string | null; gap: number | null };
+export type JobNoticeFacts = { who: string; created: boolean; subject: string; every: number | null; at: string | null; days: string | null; gap: number | null; monthDay?: number; on?: string };
 
 export function jobSentence(f: JobNoticeFacts): string {
   const days = daysLabel(f.days?.split(",").map(Number));
   const when = f.every !== null ? SAY().every(every(f.every))
-    : f.at !== null ? (days ? NOTICE().onDays(days, f.at) : NOTICE().daily(f.at))
+    : f.at !== null ? (f.on ? NOTICE().once(f.on, f.at) : f.monthDay ? NOTICE().monthly(f.monthDay, f.at) : days ? NOTICE().onDays(days, f.at) : NOTICE().daily(f.at))
     : NOTICE().loop(every(f.gap ?? 0));
   return NOTICE().sentence(f.who, f.created, f.subject, when);
 }
@@ -123,35 +131,43 @@ export function jobSentence(f: JobNoticeFacts): string {
  */
 export function jobNotice(j: Job, kind: JobNotice, who: string): { title: string; body: string; code: string; message: string; facts: JobNoticeFacts; href: string } {
   const c = j.caps;
+  const s = j.schedule;
   const facts: JobNoticeFacts = {
     who: startCap(who), created: kind === "created", subject: jobSubject(j),
-    every: j.schedule?.every ?? null, at: j.schedule?.at ?? null, days: j.schedule?.days?.join(",") ?? null, gap: j.loop?.gapMin ?? null,
+    every: s?.every ?? null, at: s?.at ? clocks(s) : null, days: s?.days?.join(",") ?? null, gap: j.loop?.gapMin ?? null,
+    ...(s?.monthDay ? { monthDay: s.monthDay } : {}), ...(s?.on ? { on: s.on } : {}),
   };
+  const daily = `at most $${c.usdPerDay} a day`;
   return {
     code: `job:${j.id}:${kind}`, message: jobSentence(facts), facts, href: `#/jobs/${j.id}`,
     title: `${startCap(who)} ${kind === "created" ? "started" : "changed"} job ${j.id}`,
     body: (j.type === "telegram" ? `Telegram text ${jobSubject(j, NOTICE_BRIEF_CHARS)} (${whenLabel(j)}; at most ${c.maxRuns} sends). `
-      : `${j.agent}: ${clip(j.brief, NOTICE_BRIEF_CHARS)} (${whenLabel(j)}; at most $${c.usdPerDay} a day, ${c.maxRuns} runs, ${c.maxRuntimeMin} min each). `)
+      : isEndless(j) ? `${clip(j.brief, NOTICE_BRIEF_CHARS)} (${whenLabel(j)}; ${daily}, ${c.maxRuntimeMin} min each). `
+      : `${j.agent}: ${clip(j.brief, NOTICE_BRIEF_CHARS)} (${whenLabel(j)}; ${daily}, ${c.maxRuns} runs, ${c.maxRuntimeMin} min each). `)
       + `Pause it: open #/jobs/${j.id} in the dashboard, or run claude-manager jobs pause ${j.id}.`,
   };
 }
 
-export const jobLine = (j: Job) => `${j.id.padEnd(5)} ${statusLabel(j).padEnd(20)} ${(j.type === "telegram" ? `telegram ${jobSubject(j)}` : j.agent).padEnd(14)} ${whenLabel(j).padEnd(24)} ${`${j.runs}/${j.caps.maxRuns}`.padEnd(7)} next ${when(j.nextDueAt, jobTz(j))}`;
+const runCount = (j: Job) => (isEndless(j) ? String(j.runs) : `${j.runs}/${j.caps.maxRuns}`);
+
+export const jobLine = (j: Job) => `${j.id.padEnd(5)} ${statusLabel(j).padEnd(20)} ${(j.type === "telegram" || j.type === "ask" ? `${j.type} ${jobSubject(j)}` : j.agent).padEnd(14)} ${whenLabel(j).padEnd(24)} ${runCount(j).padEnd(7)} next ${when(j.nextDueAt, jobTz(j))}`;
 
 /** `jobs show`: every time in the job's zone; `last` is its newest run, when there is one. */
 export function jobDetail(j: Job, last?: JobRun): string {
   const tz = jobTz(j);
   return [
     `${j.id}  ${j.type}  ${statusLabel(j)}`,
-    ...(j.type === "telegram" ? [] : [`agent     ${j.agent}${j.division ? `  (division ${j.division})` : ""}`]),
-    `project   ${j.project}`,
+    ...(j.type === "telegram" || j.type === "ask" ? [] : [`agent     ${j.agent}${j.division ? `  (division ${j.division})` : ""}`]),
+    ...(j.title ? [`title     ${j.title}`] : []),
+    `project   ${j.project || "Central"}`,
     `when      ${whenLabel(j)}${j.schedule ? `  (${j.schedule.tz})` : ""}`,
     j.type === "telegram" ? `text      ${j.brief}  (sent to your paired Telegram; no agent, no tokens)` : `brief     ${j.brief}`,
-    `runs      ${j.runs}/${j.caps.maxRuns}, ${j.failStreak} failed in a row (pause at ${j.caps.failPause})`,
+    ...(j.deliver ? [`deliver   ${j.deliver}`] : []),
+    `runs      ${runCount(j)}, ${j.failStreak} failed in a row (pause at ${j.caps.failPause})`,
     ...(j.type === "telegram" ? [] : [`caps      ${j.caps.maxRuntimeMin} min per run, $${j.caps.usdPerDay} per day`]),
     `next run  ${when(j.nextDueAt, tz)}`,
     ...(last ? [`last run  ${last.status}, ${when(last.startedAt, tz)}`] : []),
-    `expires   ${when(j.expiresAt, tz)}`,
+    ...(isEndless(j) ? [] : [`expires   ${when(j.expiresAt, tz)}`]),
     `by        ${j.createdBy}, ${when(j.createdAt, tz)}`,
     ...(j.lastResult ? [`last      ${clip(j.lastResult, 300)}`] : []),
   ].join("\n");
