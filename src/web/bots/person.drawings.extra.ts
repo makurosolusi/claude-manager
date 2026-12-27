@@ -5,6 +5,8 @@ import { bare, BODY, c, coat, e, g, HAIR, hairBob, hairFringe, hairLongBack, hai
 
 /** Tall hats and ears sit this much lower, or the tile would cut them. */
 const DROP = 8;
+/** The wizard's hat is taller still: at 8 its outline is cut in the list-size close-up, which starts at y 4. */
+const WIZARD_DROP = 10;
 const FLAME = "M0 -12 C8 -5 9 0 8 5 C7 10 4 12 0 12 C-4 12 -8 10 -8 4 C-8 0 -5 -1 -5 -5 C-2 -4 -1 -8 0 -12 Z";
 
 /** A coat with its collar. */
@@ -20,7 +22,7 @@ export const EXTRA_PEOPLE: Record<ExtraId, Person> = {
     sign: m("sway", line("M0 11 V-2") + p("M0 1 C-9 1 -11 -5 -11 -10 C-3 -10 0 -6 0 1 Z", "#6ea820", 'stroke-width="2.8"') + p("M0 -1 C8 -1 11 -6 11 -11 C3 -11 0 -7 0 -1 Z", "#8fce35", 'stroke-width="2.8"')),
   }),
   blaze: person({
-    tile: "#ffd3ac", skin: SKIN.a, body: suit("#e5484d", "#ffc53d"), head: hairSides(HAIR.ginger),
+    tile: "#ffd3ac", skin: SKIN.a, body: suit("#e5484d", "#ffc53d"), head: hairSides(HAIR.ginger), drop: DROP,
     hat: p("M37 42 C32 26 42 21 42 10 C50 13 52 17 54 20 C56 10 62 6 66 1 C70 9 74 13 75 20 C78 17 81 14 86 12 C86 22 96 27 91 42 C84 34 44 34 37 42 Z", "#ff8a3c") + p("M52 36 C50 28 58 25 62 17 C70 24 77 28 76 36 C68 33 60 33 52 36 Z", "#ffc53d", 'stroke="none"'),
     sign: m("grow", p(FLAME, "#ff8a3c", 'stroke-width="3"') + p("M0 1 C4 4 4 9 0 9 C-4 9 -4 5 0 1 Z", "#ffe08a", 'stroke="none"')),
   }),
@@ -89,7 +91,7 @@ export const EXTRA_PEOPLE: Record<ExtraId, Person> = {
     sign: m("shake", p("M-10 -2 H10 V5 Q10 11 4 11 H-4 Q-10 11 -10 5 Z", "#8c98ab", 'stroke-width="2.8"') + line("M-13 -2 H13 M-3 -6 H3", INK, 3)),
   }),
   wizard: person({
-    tile: "#cdbcff", skin: SKIN.a, body: suit("#5a3cb4", "#5a3cb4"),
+    tile: "#cdbcff", skin: SKIN.a, body: suit("#5a3cb4", "#5a3cb4"), drop: WIZARD_DROP,
     head: hairSides(HAIR.grey) + p("M41 60 C40 94 58 104 64 108 C70 104 88 94 87 60 C80 66 74 57 64 57 C54 57 48 66 41 60 Z", "#e4e8f0") + r(57, 60, 14, 7, 3.5, SKIN.a, 'stroke="none"'),
     hat: p("M42 36 L62 -2 C70 3 74 2 80 8 L86 36 Z", "#5a3cb4") + e(64, 38, 34, 6.5, "#7a5bd6") + star(63, 21, 6, "#ffc53d", 1.8),
     sign: line("M-9 11 L3 -2", INK, 5) + line("M-9 11 L3 -2", "#c98a5b", 2) + m("pop", star(4, -4, 8.5, "#ffc53d", 2.6)),
@@ -115,7 +117,7 @@ export const EXTRA_PEOPLE: Record<ExtraId, Person> = {
     sign: p("M-12 0 C-6 -9 6 -9 12 0 C6 9 -6 9 -12 0 Z", "#fff", 'stroke-width="2.8"') + m("look", c(0, 0, 4.6, "#22b8d4", 'stroke-width="2.6"')),
   }),
   punk: person({
-    tile: "#ffc0ba", skin: SKIN.b, body: suit("#7d8fb3", "#ff4d94") + line("M34 104 L42 112 M94 104 L86 112", "#cfd6e2", 3), head: hairSides("#8a6a5a"),
+    tile: "#ffc0ba", skin: SKIN.b, body: suit("#7d8fb3", "#ff4d94") + line("M34 104 L42 112 M94 104 L86 112", "#cfd6e2", 3), head: hairSides("#8a6a5a"), drop: DROP,
     hat: p("M52 36 L46 16 L56 20 L56 2 L65 13 L73 1 L74 19 L84 14 L77 36 C70 31 60 31 52 36 Z", "#ff4d94"),
     sign: m("shake", line("M-4 8 V-8 L8 -11 V5", INK, 3.4) + c(-7, 8, 4, "#ff4d94", 'stroke-width="2.6"') + c(5, 5, 4, "#ff4d94", 'stroke-width="2.6"')),
   }),
