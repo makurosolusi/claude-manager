@@ -243,12 +243,12 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 describe("ManagersSocket", () => {
   let timers: { fn: () => void; ms: number }[];
   let tokens: boolean[];
-  const make = () => new ManagersSocket({
+  const make = (clearTimer: (h: unknown) => void = () => {}) => new ManagersSocket({
     url: "ws://x/api/managers/ws",
     createSocket: (u) => new FakeSocket(u),
     getToken: async (fresh) => { tokens.push(fresh); return fresh ? "new" : "old"; },
     setTimer: (fn, ms) => timers.push({ fn, ms }),
-    clearTimer: () => {},
+    clearTimer,
     random: () => 0,
   });
   const last = () => FakeSocket.all.at(-1)!;
@@ -323,6 +323,45 @@ describe("ManagersSocket", () => {
     timers[0]!.fn();
     await flush();
     expect(FakeSocket.all).toHaveLength(2);
+  });
+
+  test("the line is back while it waits: connects at once, the wait is cleared and the backoff starts over", async () => {
+    const cleared: unknown[] = [];
+    const s = await up(make((h) => cleared.push(h)));
+    for (let i = 0; i < 4; i++) { last().drop(1006); timers.at(-1)!.fn(); await flush(); }
+    last().drop(1006);
+    expect(timers.at(-1)!.ms).toBe(BACKOFF_MAX_MS);
+    const before = FakeSocket.all.length;
+    s.retryNow();
+    s.retryNow(); // done twice: still one try
+    await flush();
+    expect(FakeSocket.all).toHaveLength(before + 1);
+    expect(cleared).toEqual([timers.length]);
+    last().drop(1006);
+    expect(timers.at(-1)!.ms).toBe(BACKOFF_BASE_MS);
+  });
+
+  test("the line is back during a try: the try goes on, and its failure is retried after the base delay", async () => {
+    const s = await up(make());
+    for (let i = 0; i < 4; i++) { last().drop(1006); timers.at(-1)!.fn(); await flush(); }
+    const before = FakeSocket.all.length;
+    s.retryNow();
+    await flush();
+    expect(FakeSocket.all).toHaveLength(before);
+    last().drop(1006);
+    expect(timers.at(-1)!.ms).toBe(BACKOFF_BASE_MS);
+  });
+
+  test("a connected or closed socket is left alone when the line is back", async () => {
+    const s = await up(make());
+    s.retryNow();
+    await flush();
+    expect(FakeSocket.all).toHaveLength(1);
+    last().drop(1006);
+    s.close();
+    s.retryNow();
+    await flush();
+    expect(FakeSocket.all).toHaveLength(1);
   });
 });
 

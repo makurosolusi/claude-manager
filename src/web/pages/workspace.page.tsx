@@ -29,6 +29,7 @@ import { useWriteMode } from "@/lib/agent.write.ts";
 import { ManagersApiError, rename, whyOf } from "@/lib/managers.client.ts";
 import { hasNativeBridge, rootForOpened } from "@/lib/native.bridge.ts";
 import { isOpenFolderKey } from "@/lib/workspace.folders.ts";
+import { useLine } from "@/lib/line.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { isPassing } from "@/lib/read.retry.ts";
 import { useChanges } from "@/lib/workspace.changes.ts";
@@ -83,6 +84,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const rootId = params.get("root");
   const chat = params.get("chat") ?? undefined;
   const first = usePhoneFirst(usePhone(), chat);
+  const { lost: away } = useLine();
   // Where to land: the link's project, else the last used, else the first. A bare `#/workspace` also reopens that project's last chat.
   const lastRoot = readLastRoot();
   const root = pickRoot(roots, rootId, lastRoot);
@@ -275,6 +277,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       title={header.title}
       project={header.project}
       needs={first}
+      away={away && (body.type !== ActiveChat || first.shown)}
       onRename={writable && !requestsTab && chatActionsShown(place) ? renameChat : undefined}
       chat={chatMenu()}
       newChatHref={workspaceHref(root?.id)}

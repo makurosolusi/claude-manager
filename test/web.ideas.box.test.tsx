@@ -122,11 +122,19 @@ async function open(over: Props = {}, ideasRoot?: string) {
 const close = async () => { flushSync(() => root!.unmount()); root = null; await settle(); };
 const writes = () => calls.map((c) => `${c.method} ${c.path.replace("/api/ideas", "")}`);
 
+/** Counts the uploads and answers each: one left open would keep the page's single upload place from the next test. */
+const answeringXhr = (sent: () => void) => class {
+  upload = {}; status = 201; responseText = '{"id":"x"}'; onload = () => {};
+  open() {}
+  setRequestHeader() {}
+  send() { sent(); queueMicrotask(() => this.onload()); }
+};
+
 describe("the box hook-up", () => {
   test("a picture pasted on an idea's edit form goes to that form, not into the message box", async () => {
     list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
     let uploads = 0;
-    put("XMLHttpRequest", class { upload = {}; open() {} setRequestHeader() {} send() { uploads++; } });
+    put("XMLHttpRequest", answeringXhr(() => uploads++));
     const boxAdds: unknown[] = [];
     await open({ attach: { add: (files: unknown) => { boxAdds.push(files); return []; } } });
     await type("untouched");
@@ -167,7 +175,7 @@ describe("the box hook-up", () => {
   test("a file dropped on the edit form goes to it alone; dropped elsewhere it goes to the message box", async () => {
     list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
     let uploads = 0;
-    put("XMLHttpRequest", class { upload = {}; open() {} setRequestHeader() {} send() { uploads++; } });
+    put("XMLHttpRequest", answeringXhr(() => uploads++));
     const drops: ((e: unknown) => void)[] = [];
     const win = window as unknown as { addEventListener: (type: string, fn: (e: unknown) => void) => void };
     const listen = win.addEventListener;

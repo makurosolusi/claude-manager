@@ -267,8 +267,10 @@ describe("managers page", () => {
     expect(html).toContain("Try again");
   });
 
-  test("a dropped socket shows the reconnect banner", () => {
-    expect(view({ live: { data: list([rec("a")]), error: undefined, loading: false, connected: false, summaries: {}, health: {}, reload: noop } })).toContain("Reconnecting");
+  test("a socket that just dropped shows nothing yet; the banner after 1.5 s is in web.line.pages.test.tsx", () => {
+    const html = view({ live: { data: list([rec("a")]), error: undefined, loading: false, connected: false, summaries: {}, health: {}, reload: noop } });
+    expect(html).toContain("Live · every");
+    expect(html).not.toMatch(/Reconnecting|paused/);
   });
 
   test("host down shows the cause and Start host, read-only shows the hint instead", () => {

@@ -8,7 +8,7 @@ import { cn } from "@/lib/cn.ts";
 import { fmtDuration, fmtInt, fmtRelative, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { syncExplain, syncState, type HostState, type SystemStatus } from "@/lib/system.status.ts";
+import { awayExplain, syncExplain, syncState, type HostState, type SystemStatus } from "@/lib/system.status.ts";
 
 /** A still picture per tone; "info" is the engine starting, which moves. */
 const ENGINE_ICON: Partial<Record<SystemStatus["tone"], LucideIcon>> = { success: CircleCheck, warning: TriangleAlert, danger: OctagonX, neutral: CircleStop };
@@ -77,7 +77,8 @@ interface Props {
 /** Popover body: engine facts, the sync in plain words with its real reason, and the actions as a menu (arrow keys, Esc). */
 export function SystemDetails({ status, host, meta, now, engine, busy, onAction }: Props) {
   const sync = syncState(meta, now);
-  const bad = sync === "failed" || sync === "stalled";
+  const away = status.key === "reconnecting";
+  const box = away || sync === "stalled" ? "bg-tone-warning-bg text-tone-warning-fg" : sync === "failed" ? "bg-tone-danger-bg text-tone-danger-fg" : "bg-muted text-muted-foreground";
   const up = host === "up";
   const { local } = useDashboardPlace();
   const t = SAY();
@@ -89,7 +90,7 @@ export function SystemDetails({ status, host, meta, now, engine, busy, onAction 
       </div>
       <dl className="border-b px-3 py-2">
         <div className="pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase">{t.engine}</div>
-        <Row label={t.state}>{t.host[host]}</Row>
+        <Row label={t.state}>{away ? "—" : t.host[host]}</Row>
         <Row label={t.uptime}>{up && engine?.startedAt ? fmtDuration(now - Date.parse(engine.startedAt)) : "—"}</Row>
         <Row label={t.managers}>{engine ? t.count(engine.managers, engine.running) : up ? t.loading : "—"}</Row>
       </dl>
@@ -99,8 +100,8 @@ export function SystemDetails({ status, host, meta, now, engine, busy, onAction 
           {t.every(fmtDuration(meta?.interval_ms ?? 0))}
         </p>
         <Row label={t.lastSync}>{fmtRelative(meta?.synced_at, now)}</Row>
-        <p className={cn("mt-1.5 rounded-sm px-2 py-1.5 text-xs", bad ? (sync === "failed" ? "bg-tone-danger-bg text-tone-danger-fg" : "bg-tone-warning-bg text-tone-warning-fg") : "bg-muted text-muted-foreground")}>
-          {syncExplain(meta, now)}
+        <p className={cn("mt-1.5 rounded-sm px-2 py-1.5 text-xs", box)}>
+          {away ? awayExplain() : syncExplain(meta, now)}
         </p>
       </dl>
       <div role="menu" aria-label={t.actions} className="flex flex-col py-1">

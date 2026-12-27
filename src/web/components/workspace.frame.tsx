@@ -7,6 +7,7 @@ import { COMPOSER_ID, focusComposer } from "@/components/workspace.composer.tsx"
 import { ChatHeadContext, EditableTitle, FOCUS, IconButton, NO_CHAT_HEAD, type ChatHead } from "@/components/workspace.header.tsx";
 import { HeaderTools } from "@/components/workspace.header.more.tsx";
 import { PhoneButtons, type PhoneNeeds } from "@/components/workspace.phone.tsx";
+import { AwayChip } from "@/components/shell.status.tsx";
 import { ResizableRail } from "@/components/workspace.rail.resize.tsx";
 import { SleepStrip } from "@/components/sleep.strip.tsx";
 import { PanelSplit } from "@/components/workspace.split.tsx";
@@ -81,10 +82,12 @@ interface Props {
    * waiting in it. The header then has no New chat and no Minimize: the page has one chat.
    */
   railAs?: { label: string; key: string; count?: number };
+  /** The line is lost and no chat is on screen whose own strip says so. */
+  away?: boolean;
 }
 
 /** Rail (collapsible) | chat | resizable panel from 1024 px; below, rail and panel are sheets. ⌘B toggles the panel, ⌘⇧O starts a new chat. */
-export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHref, open, setOpen, children, panel, tasks, notice, needs, railAs }: Props) {
+export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHref, open, setOpen, children, panel, tasks, notice, needs, railAs, away }: Props) {
   const wide = useWide();
   const phone = usePhone();
   const [railShown, toggleRail] = useRailPref(railAs?.key ?? RAIL_KEY);
@@ -156,6 +159,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHr
               <EditableTitle title={shownTitle.current} onRename={onRename} editing={editing} setEditing={setEditing} className="min-w-0" />
             </div>
           </div>
+          {away && <AwayChip />}
           {!railAs && <div className="-mr-2 flex flex-none items-center sm:hidden"><PhoneButtons needs={needs} newChatHref={newChatHref} onNew={() => { if (needs?.shown) needs.toggle(); }} /></div>}
           <HeaderTools live={head.live} overview={head.overview} openBoard={head.openBoard} chat={chat && { ...chat, onMine: session && readable ? () => setMineOf(session) : undefined, onMinimize: railAs ? undefined : tray.minimize, onRename: onRename && (() => setEditing(true)) }} panel={panel} />
         </header>

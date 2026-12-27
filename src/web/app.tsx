@@ -22,6 +22,7 @@ import { WhatsnewToast } from "@/components/whatsnew.toast.tsx";
 import { bindNote } from "@/lib/app.bind.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { restoreScroll } from "@/lib/scroll.keep.ts";
+import { useSocketLine } from "@/lib/line.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 import { useViewClear } from "@/lib/view.clear.use.ts";
 import { setDivisionOrder } from "@/lib/division.persona.ts";
@@ -61,6 +62,8 @@ import { Z } from "@/lib/layers.ts";
 const FEEDBACK_SETTINGS_PATH = "/settings/feedback";
 /** Chat pages (Workspace, Central) held while another page shows; 0 keeps none. */
 const KEPT_CHAT_PAGES = 2;
+/** Tells the app window's "not running" line about a lost line: reads wait for the line, so none of them fails any more. */
+const NO_ANSWER = new TypeError("the dashboard does not answer");
 /** Pages with the shell around them that speak Indonesian; the others are still English there. */
 const IN_ID: ReadonlySet<string> = new Set(["/tasks", "/requests", "/managers"]);
 
@@ -143,7 +146,9 @@ export function App() {
     return () => document.removeEventListener("keydown", onKey);
   }, [canToggle, sidebar.toggle]);
 
-  useViewClear(useManagersSocket(), !!meta?.privacy);
+  const socket = useManagersSocket();
+  const { lost } = useSocketLine(socket);
+  useViewClear(socket, !!meta?.privacy);
   useLayoutEffect(restoreScroll, []); // after a reload, before the first paint
 
   return (
@@ -167,7 +172,7 @@ export function App() {
       <CommandPalette state={palette} dispatch={dispatchPalette} />
       <AgentFileHost />
       <WhatsnewToast dataVersion={dataVersion} />
-      <OfflineNotice error={error} />
+      <OfflineNotice error={lost ? NO_ANSWER : error} />
       <SelectionToolbar chat={params.get("chat") ?? undefined} root={params.get("root") ?? readLastRoot()} />
       <SleepAmbience />
       <ShowOffers />

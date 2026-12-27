@@ -19,6 +19,7 @@ import { managerHash } from "@/lib/continue.session.ts";
 import { hashHref, parseHash, withParams } from "@/lib/hash.route.ts";
 import { IdeasRoot } from "@/lib/ideas.use.ts";
 import { whyOf } from "@/lib/managers.client.ts";
+import { useLine } from "@/lib/line.ts";
 import { useManagerRows, useManagersFailed, type StoreRows } from "@/lib/managers.list.store.ts";
 import { refreshNeeds, useNeeds } from "@/lib/needs.store.ts";
 import type { PageProps } from "@/lib/page.props.ts";
@@ -120,6 +121,7 @@ export function CentralPage({ params }: Pick<PageProps, "params">) {
   // Below 1024 px the rail is a drawer: the page says it in one line, and the Overview keeps its own headline.
   const [todayShown, setTodayShown] = useState(false);
   const [nextFailure, setNextFailure] = useState<string | null>(null);
+  const { lost } = useLine();
   const live = rows?.find((m) => m.id === id);
   const [detailsOf, setDetailsOf] = useState<string | null>(null);
   const onNext = live && !readOnly && live.mode === "chat"
@@ -136,6 +138,7 @@ export function CentralPage({ params }: Pick<PageProps, "params">) {
       newChatHref={workspaceHref(root?.id)}
       railAs={{ label: SAY().overview, key: OVERVIEW_KEY, count: waiting }}
       rail={(close) => <Overview readOnly={readOnly} onNavigate={close} chat={id} onShown={setTodayShown} />}
+      away={lost && !id}
     >
       <h1 className="sr-only">{CENTRAL_NAME}</h1>
       {nextFailure && (

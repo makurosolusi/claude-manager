@@ -2,6 +2,7 @@ import { words } from "../../lang/lang.ts";
 import type { SyncMeta, SyncStep } from "../../server/dashboard.types.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtDuration } from "./format.ts";
+import type { LineView } from "./line.ts";
 import { ManagersApiError } from "./managers.client.ts";
 
 // The sidebar's System card: one status for the managers engine (host) and the dashboard's background sync. Pure: `now` is passed in.
@@ -40,7 +41,8 @@ const SAY = words(
     catching: (step: string | null) => `Catching up: the sync is ${step}, so the next import waits for it.`,
     stuck: (step: string) => `Stuck ${step}. Nothing new is imported until it finishes; restarting the engine usually clears it.`,
     none: (age: string) => `No sync has finished for ${age} and none is running. The dashboard process may be busy; check it on Machine.`,
-    degraded: "Degraded", stopped: "Stopped", starting: "Starting", running: "Running",
+    degraded: "Degraded", stopped: "Stopped", starting: "Starting", running: "Running", reconnecting: "Reconnecting…",
+    away: "The dashboard does not answer right now. This page keeps what it shows and is up to date again by itself once the connection is back.",
   },
   {
     step: {
@@ -55,7 +57,8 @@ const SAY = words(
     catching: (step) => `Menyusul: sinkron sedang ${step}, jadi impor berikutnya menunggu.`,
     stuck: (step) => `Macet saat ${step}. Tidak ada yang baru diimpor sebelum selesai; memulai ulang layanan latar belakang biasanya mengatasinya.`,
     none: (age) => `Sudah ${age} tidak ada sinkron yang selesai dan tidak ada yang berjalan. Proses dashboard mungkin sibuk; periksa di Machine.`,
-    degraded: "Terganggu", stopped: "Berhenti", starting: "Memulai", running: "Berjalan",
+    degraded: "Terganggu", stopped: "Berhenti", starting: "Memulai", running: "Berjalan", reconnecting: "Menyambung lagi…",
+    away: "Dashboard sedang tidak menjawab. Halaman ini tetap menampilkan isinya dan diperbarui sendiri begitu tersambung lagi.",
   },
 );
 
@@ -105,11 +108,22 @@ export function syncExplain(meta: SyncMeta | undefined, now: number): string {
   return step ? t.stuck(step) : t.none(fmtDuration(ageOf(meta, now)));
 }
 
-export type SystemKey = "running" | "starting" | "stopped" | "degraded";
+export type SystemKey = "running" | "starting" | "stopped" | "degraded" | "reconnecting";
 
 export interface SystemStatus { key: SystemKey; label: string; tone: ToneKey; /** Healthy: the dot pulses (motion-safe). */ live: boolean }
 
 const status = (key: SystemKey, label: string, tone: ToneKey, live = false): SystemStatus => ({ key, label, tone, live });
+
+/** Once the line is back, the sync's last known age still counts the time without it; the first answer has this long to replace it. */
+export const FIRST_NEWS_MS = 10_000;
+
+/** Whether the signs say "Reconnecting…" instead of what was last known: the line is lost, or just back with no news yet. */
+export const isAway = (line: LineView, meta: SyncMeta | undefined, now: number): boolean =>
+  line.lost || (line.backAt !== undefined && now - line.backAt < FIRST_NEWS_MS && (meta?.received_at ?? line.backAt) < line.backAt && syncState(meta, now) === "stalled");
+
+/** The one status while the line is lost. It mends itself, so it is never red. */
+export const awayStatus = (): SystemStatus => status("reconnecting", SAY().reconnecting, "warning");
+export const awayExplain = (): string => SAY().away;
 
 /** One status for the engine and the sync together: trouble in either wins, a stop the owner made is neutral. */
 export function systemStatus(host: HostState, sync: SyncState, hasWarnings = false): SystemStatus {

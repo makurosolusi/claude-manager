@@ -15,7 +15,8 @@ import { LIST_POLL_MS } from "@/lib/managers.live.ts";
 import { BUDGET_ROUTE, isPaused, LEVEL_TONE, levelFor, overrideLabel, spentText, usedPct, type BudgetCtl } from "@/lib/budget.model.ts";
 import type { AttentionItem } from "@/lib/managers.attention.ts";
 
-export type HostState = "running" | "reconnecting" | "stopped";
+/** `away`: nothing answers at all, which the shell says. */
+export type HostState = "running" | "reconnecting" | "stopped" | "away";
 const LINK = "inline-flex min-h-11 items-center rounded-sm underline-offset-2 outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-0";
 
 function BudgetCell({ budget: b, canWrite }: { budget: BudgetCtl; canWrite: boolean }) {
@@ -53,11 +54,11 @@ interface Props {
   helpers?: number;
 }
 
-/** "Live · refreshes every 10 s" while the host answers; "Live updates paused" otherwise. */
+/** "Live · refreshes every 10 s" while the host answers; "Live updates paused" otherwise. While away it only keeps its place, so nothing moves. */
 function LiveNote({ host }: { host: HostState }) {
-  const live = host === "running";
+  const live = host === "running" || host === "away";
   return (
-    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+    <span className={cn("flex items-center gap-1.5 text-xs text-muted-foreground", host === "away" && "invisible")}>
       <Radio aria-hidden className={cn("size-3.5 flex-none", live ? cn(TONE_CLASSES.success.text, "motion-safe:animate-pulse") : TONE_CLASSES.neutral.text)} />
       {live ? SUMMARY_SAY().live(LIST_POLL_MS / 1000) : SUMMARY_SAY().paused}
     </span>

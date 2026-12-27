@@ -19,6 +19,8 @@ import type { BudgetCtl } from "@/lib/budget.model.ts";
 import type { ContinueOpts } from "@/lib/continue.session.ts";
 import { ManagersApiError } from "@/lib/managers.client.ts";
 import { attentionItems, type OtherRow } from "@/lib/managers.attention.ts";
+import { useLine } from "@/lib/line.ts";
+import { useDropSign } from "@/lib/line.sign.ts";
 import { useNeeds } from "@/lib/needs.store.ts";
 import { homeFromCwds, sortManagers } from "@/lib/managers.list.ts";
 import type { ManagersLive } from "@/lib/managers.live.ts";
@@ -61,7 +63,7 @@ export interface ManagersViewState {
 /** Saved managers listed in the first group; the rest wait in a collapsed "older" group so a long history never fills the page. */
 const SAVED_FIRST = 20;
 
-const hostOf = (s: ManagersViewState["live"]): HostState => (s.error ? "stopped" : !s.connected ? "reconnecting" : "running");
+const hostOf = (s: ManagersViewState["live"], lost: boolean, dropped: boolean): HostState => (lost ? "away" : s.error ? "stopped" : dropped ? "reconnecting" : "running");
 
 /** The Managers page without its data hooks: header, summary, states, the "Needs you" list, Running now and Saved managers. */
 export function ManagersView(p: ManagersViewState) {
@@ -88,6 +90,9 @@ export function ManagersView(p: ManagersViewState) {
   const helpers = running.reduce((n, r) => n + (r.m && p.workersOf?.[r.m.id] ? 0 : r.workers ?? 0), 0);
   const failed = p.otherFail ? others.find((o) => o.sessionId === p.otherFail!.sessionId) : undefined;
   const t = VIEW_SAY();
+  const { lost } = useLine();
+  // Only the socket is down. A lost line is said by the status bar or the top bar's chip, not here a second time.
+  const dropped = useDropSign(!live.connected);
 
   return (
     <div className="flex flex-col gap-4 pb-20 md:pb-0">
@@ -101,8 +106,8 @@ export function ManagersView(p: ManagersViewState) {
         {p.readOnly && <ReadOnlyHint />}
         {ctl.notice && <RowNoticeBar notice={ctl.notice} onClose={ctl.clear} />}
         {/* Spend comes from the database, so the budget shows even while the host is down. */}
-        {!live.loading && <SummaryStrip host={hostOf(live)} budget={p.budget} attention={attention} canWrite={canWrite} working={working} helpers={helpers} costUsd={p.spentToday} costFailed={p.spendFailed}{...(live.data && !hostDown ? { running: running.length } : {})} />}
-        {!live.connected && !live.error && <ReconnectBanner />}
+        {!live.loading && <SummaryStrip host={hostOf(live, lost, dropped)} budget={p.budget} attention={attention} canWrite={canWrite} working={working} helpers={helpers} costUsd={p.spentToday} costFailed={p.spendFailed}{...(live.data && !hostDown ? { running: running.length } : {})} />}
+        {dropped && !live.error && <ReconnectBanner />}
         {hostDown && (!p.idle || byOwner) && <HostDownPanel cause={p.startError ?? live.error!.message} canWrite={canWrite} busy={p.hostBusy} onStart={p.onStartHost} stoppedByOwner={byOwner} />}
         {hostDown && p.idle && !byOwner && (
           <>

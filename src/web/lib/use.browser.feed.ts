@@ -1,5 +1,6 @@
 import { WS_CLOSE } from "../../server/managers.types.ts";
 import { getSession, loadSession } from "./api.write.ts";
+import { line } from "./line.ts";
 import { BACKOFF_BASE_MS, BACKOFF_MAX_MS, WS_PATH, type SocketLike } from "./managers.socket.ts";
 import type { StepRow } from "../../server/browser.steps.ts";
 import type { SeenView } from "../../server/browser.seen.hub.ts";
@@ -47,13 +48,32 @@ export class BrowserFeed {
   private attempt = 0;
   private tokenRetried = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private readonly stopLine: () => void;
   private readonly wanted = new Map<string, Want>();
   private readonly listeners: { [K in keyof Events]: Set<Listener<K>> } = { frame: new Set(), state: new Set(), sessions: new Set(), seen: new Set(), steps: new Set(), error: new Set(), navres: new Set(), clip: new Set(), dialog: new Set(), chooser: new Set(), downloads: new Set(), opres: new Set(), connection: new Set() };
   private readonly states = new Map<string, BrowserState>();
   /** True while the dashboard socket is up and said ready. */
   get connected(): boolean { return this.ready; }
 
-  constructor(private readonly o: FeedOptions = {}) { void this.connect(false); }
+  constructor(private readonly o: FeedOptions = {}) {
+    let backAt = line.view().backAt;
+    this.stopLine = line.on(() => {
+      const now = line.view().backAt;
+      if (now === backAt) return;
+      backAt = now;
+      this.retryNow();
+    });
+    void this.connect(false);
+  }
+
+  /** The line is back after a loss: a wait before the next try ends now, and the backoff starts over. A try already under way goes on. */
+  private retryNow(): void {
+    this.attempt = 0;
+    if (this.closed || this.timer === null) return;
+    clearTimeout(this.timer);
+    this.timer = null;
+    void this.connect(false);
+  }
 
   /** Listens to one kind of push; returns the stop function. */
   on<K extends keyof Events>(kind: K, cb: Listener<K>): () => void {
@@ -117,6 +137,7 @@ export class BrowserFeed {
 
   close(): void {
     this.closed = true;
+    this.stopLine();
     if (this.timer !== null) clearTimeout(this.timer);
     this.ws?.close();
   }
@@ -198,6 +219,9 @@ export class BrowserFeed {
   private retryLater(): void {
     if (this.closed) return;
     const delay = Math.min(BACKOFF_BASE_MS * 2 ** this.attempt++, BACKOFF_MAX_MS);
-    this.timer = setTimeout(() => void this.connect(false), delay);
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      void this.connect(false);
+    }, delay);
   }
 }

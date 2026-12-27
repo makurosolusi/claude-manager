@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { BrowserFrame } from "../src/web/lib/browser.view.ts";
+import { line, type LineView } from "../src/web/lib/line.ts";
 import { decoderFor, forgetDecoders, FrameDecoder, IDLE_MS, viewStatus } from "../src/web/lib/use.browser.canvas.ts";
 import { BrowserFeed } from "../src/web/lib/use.browser.feed.ts";
 
@@ -156,6 +157,53 @@ class Sock {
   close() {}
   push(frame: object) { this.onmessage?.({ data: JSON.stringify(frame) }); }
 }
+
+describe("the feed and the line", () => {
+  const setup = async () => {
+    const socks: Sock[] = [];
+    const waits: { fn: () => void; ms: number }[] = [];
+    let back = () => {};
+    const view = spyOn(line, "view").mockReturnValue({ lost: false });
+    const on = spyOn(line, "on").mockImplementation((cb) => { back = cb; return () => { back = () => {}; }; });
+    const set = spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms: number) => waits.push({ fn, ms })) as never);
+    const clear = spyOn(globalThis, "clearTimeout").mockImplementation(((id: number) => { waits[id - 1]!.fn = () => {}; }) as never);
+    const feed = new BrowserFeed({ url: "ws://test/ws", createSocket: () => { const s = new Sock(); socks.push(s); return s as never; }, getToken: async () => "tok" });
+    const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+    await settle();
+    return {
+      socks, waits, feed, settle,
+      drop: () => socks.at(-1)!.onclose?.({ code: 1006 }),
+      say: async (next: LineView) => { view.mockReturnValue(next); back(); await settle(); },
+      undo: () => { feed.close(); for (const s of [view, on, set, clear]) s.mockRestore(); },
+    };
+  };
+
+  test("an ordinary drop keeps its growing waits; the end of a loss connects at once and starts them over", async () => {
+    const t = await setup();
+    try {
+      for (const ms of [1000, 2000, 4000]) {
+        t.drop();
+        expect(t.waits.at(-1)!.ms).toBe(ms);
+        if (ms < 4000) { t.waits.at(-1)!.fn(); await t.settle(); }
+      }
+      await t.say({ lost: true });
+      expect(t.socks).toHaveLength(3);
+      await t.say({ lost: false, backAt: 5 });
+      expect(t.socks).toHaveLength(4);
+      await t.say({ lost: false, backAt: 9 }); // a try is under way: it goes on alone
+      t.waits.at(-1)!.fn(); // the wait that was ended does nothing any more
+      await t.settle();
+      expect(t.socks).toHaveLength(4);
+      t.drop();
+      expect(t.waits.at(-1)!.ms).toBe(1000);
+      t.feed.close();
+      await t.say({ lost: false, backAt: 12 });
+      expect(t.socks).toHaveLength(4);
+    } finally {
+      t.undo();
+    }
+  });
+});
 
 describe("feed acks and state", () => {
   test("acks go out as back {id, seq}; bstate is kept per session and pushed", async () => {

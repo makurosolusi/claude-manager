@@ -25,6 +25,7 @@ import { GOOGLE_HOME } from "@/lib/browser.address.ts";
 import { browserAdvice, browserVerdict, idleOwn, profileChoices, recentCards, startPlaces } from "@/lib/browser.judge.ts";
 import { PROFILES, SESSIONS, trashProfiles, useBrowserData, type Outcome } from "@/lib/browser.page.data.ts";
 import { readRecentUrls } from "@/lib/browser.recent.ts";
+import { useDropSign } from "@/lib/line.sign.ts";
 import { staleLine } from "@/lib/machine.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { browserName, sessionsOf, stageMode, type BrowserError, type BrowserSession, type OpenRequest } from "@/lib/browser.view.ts";
@@ -89,6 +90,8 @@ export function BrowserPage() {
   const reload = useCallback(() => setTick((n) => n + 1), []);
   const { feed, sessions: pushed, connected, error, clearError } = useBrowserFeed();
   useEffect(() => { if (connected) reload(); }, [connected, reload]);
+  // Only this page's socket is down. A lost line is said by the status bar or the top bar's chip, not here a second time.
+  const dropped = useDropSign(!connected && pushed !== null);
   const { fetched, profiles, places, managers, facts } = useBrowserData(tick, pushed);
   const sessions: BrowserSession[] = pushed ?? sessionsOf(fetched.data);
   // Browsers started outside claude-manager: fetched with the list, then pushed with each bevent.
@@ -188,7 +191,7 @@ export function BrowserPage() {
       <PageHeader title={t.title} icon={Globe} description={<BrowserVerdictLine verdict={browserVerdict({ ...facts, seen: seen.length, stale }, now)} onTakeOver={readOnly ? undefined : (id) => { openStage(id); feed?.control(id, true); }} />}
         tabs={<Tabs items={BROWSER_TABS} value={tab} onChange={goTab} label={t.views} idBase="browser" variant="segment" />} />
       {notice && <Toast tone={notice.tone} onClose={closeNotice} action={notice.action}>{notice.text}</Toast>}
-      {!connected && pushed !== null && <p role="status" className="text-xs text-muted-foreground">{t.reconnecting}</p>}
+      {dropped && <p role="status" className="text-xs text-muted-foreground">{t.reconnecting}</p>}
       {tab === "history" && (
         <div id="browser-panel-history" role="tabpanel" aria-labelledby="browser-tab-history">
           <BrowserHistory managers={managers} now={now} linked={params.get("open")} profile={params.get("profile")} />

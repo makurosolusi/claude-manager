@@ -15,6 +15,7 @@ import { tabSafe } from "@/lib/build.watch.ts";
 import { uploadsBusy } from "@/lib/uploads.busy.ts";
 import { bindNote } from "@/lib/app.bind.ts";
 import { fmtInt } from "@/lib/format.ts";
+import { useLine } from "@/lib/line.ts";
 import { words } from "../../lang/lang.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
 import type { RestartStatus, RestartView } from "../../server/host.restart.api.ts";
@@ -23,7 +24,7 @@ import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { pollService, runService, settled } from "@/lib/service.client.ts";
 import { refreshMeta } from "@/lib/sync.meta.ts";
-import { hostState, syncState, syncSummary, systemStatus } from "@/lib/system.status.ts";
+import { awayStatus, hostState, isAway, syncState, syncSummary, systemStatus } from "@/lib/system.status.ts";
 import { refreshInbox, useInbox, useManagersSocket } from "@/lib/use.managers.ts";
 
 /** The popover's content, downloaded after first paint. */
@@ -173,10 +174,12 @@ export function SystemCard({ meta, rail, tall, bar }: { meta: SyncMeta | undefin
   const view = useRestartView();
   useEffect(startHolding, []);
   const sync = syncState(meta, now);
-  const health = systemStatus(host, sync, !!meta?.warnings.length);
+  const away = isAway(useLine(), meta, now);
+  const health = away ? awayStatus() : systemStatus(host, sync, !!meta?.warnings.length);
   const t = SAY();
-  const st = restarting || view?.hostRestarting ? { key: "starting" as const, label: t.restarting, tone: "info" as const, live: false } : health;
-  const summary = syncSummary(meta, now);
+  const st = !away && (restarting || view?.hostRestarting) ? { key: "starting" as const, label: t.restarting, tone: "info" as const, live: false } : health;
+  /** null: the status word says it all. What was last known of the sync means nothing while the line is lost. */
+  const summary = away || (bar && (sync === "ok" || sync === "syncing")) ? null : syncSummary(meta, now);
   const [engine, setEngine] = useState<EngineInfo | null>(null);
   const [opened, setOpened] = useState(0);
   const [confirm, setConfirm] = useState<"engine" | "dashboard" | null>(null);
@@ -226,9 +229,8 @@ export function SystemCard({ meta, rail, tall, bar }: { meta: SyncMeta | undefin
   const update = view?.update ? <UpdateReady hostLine={view.update.hostLine} busy={busy} onRestart={() => setConfirm("dashboard")} /> : null;
 
   const StateIcon = st.key === "stopped" ? SHELL_ICON.hostDown : SHELL_ICON.host;
-  const quiet = bar && (sync === "ok" || sync === "syncing");
-  const label = t.label(st.label, quiet ? null : summary);
-  const text = quiet ? st.label : `${st.label} · ${summary}`;
+  const label = t.label(st.label, summary);
+  const text = summary === null ? st.label : `${st.label} · ${summary}`;
   return (
     <>
       {!rail && !bar && update}
@@ -258,7 +260,7 @@ export function SystemCard({ meta, rail, tall, bar }: { meta: SyncMeta | undefin
             ) : (
               <>
                 <span className="flex size-4 shrink-0 items-center justify-center"><StateIcon aria-hidden className={cn("size-3.5", TONE_CLASSES[st.tone].text)} /></span>
-                {st.label.length + summary.length <= ROW_TEXT_MAX && <span className="shrink-0 font-medium text-foreground">{st.label}</span>}
+                {st.label.length + (summary?.length ?? 0) <= ROW_TEXT_MAX && <span className="shrink-0 font-medium text-foreground">{st.label}</span>}
                 <span className="min-w-0 truncate text-xs tabular-nums">{summary}</span>
                 <ChevronsUpDown aria-hidden className="ml-auto size-3.5 shrink-0 opacity-60 group-hover:opacity-100" />
               </>

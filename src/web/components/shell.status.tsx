@@ -1,10 +1,12 @@
 import { TriangleAlert } from "lucide-react";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
+import { ActMark } from "@/components/act.mark.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
+import { useLine } from "@/lib/line.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
-import { hostState, syncExplain, syncState, type HostState } from "@/lib/system.status.ts";
+import { awayExplain, awayStatus, hostState, isAway, syncExplain, syncState, type HostState } from "@/lib/system.status.ts";
 import { useInbox } from "@/lib/use.managers.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -25,12 +27,28 @@ export const hostLabel = (state: HostState, short = false): string => SAY()[shor
 export const syncLabel = (state: "failed" | "stalled", short = false): string => SAY()[short ? "syncShort" : "sync"][state];
 const CHIP = "inline-flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs font-medium whitespace-nowrap";
 
-/** Top-bar chips for trouble only: host down/stopped (links to Managers) and sync stalled/failed (tooltip holds the error). Below sm the text is a short label (never icon-only). */
-export function StatusChips({ meta }: { meta: SyncMeta | undefined }) {
+/** "Reconnecting…" in a header row, below lg only: from there the status bar says it. */
+export function AwayChip() {
+  return (
+    <Tooltip focusable side="bottom" className="flex-none lg:hidden" content={awayExplain()}>
+      <span role="status" className={cn(CHIP, "bg-tone-warning-bg text-tone-warning-fg")}>
+        <ActMark act="web" size={14} className="text-current max-[22.5rem]:hidden" />{awayStatus().label}
+      </span>
+    </Tooltip>
+  );
+}
+
+/**
+ * Top-bar chips for trouble only: host down/stopped (links to Managers) and sync stalled/failed (tooltip holds the error). Below sm the text is a short label (never icon-only).
+ * While the line is lost, one chip stands for them all: only below lg, where no status bar says it, and not over a `chat`, whose own strip does.
+ */
+export function StatusChips({ meta, chat = false }: { meta: SyncMeta | undefined; chat?: boolean }) {
   const { error, loaded } = useInbox();
   const host = hostState(error, loaded);
   const now = useNow(SECOND_TICK_MS);
   const sync = syncState(meta, now);
+  const away = isAway(useLine(), meta, now);
+  if (away) return chat ? null : <AwayChip />;
   return (
     <>
       {(host === "down" || host === "stopped") && (

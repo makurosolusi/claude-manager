@@ -178,6 +178,15 @@ export class ManagersSocket {
     return this.sendFrame(frame);
   }
 
+  /** The line is back after a loss: a wait before the next try ends now, and the backoff starts over. A try already under way goes on. */
+  retryNow(): void {
+    this.attempt = 0;
+    if (this.closed || this.timer === null) return;
+    this.o.clearTimer(this.timer);
+    this.timer = null;
+    void this.connect(false);
+  }
+
   /** Stops for good: no reconnect. */
   close(): void {
     this.closed = true;
@@ -264,6 +273,9 @@ export class ManagersSocket {
     const step = Math.min(BACKOFF_BASE_MS * 2 ** this.attempt, BACKOFF_MAX_MS);
     this.attempt++;
     const delay = Math.min(step + this.o.random() * step * BACKOFF_JITTER, BACKOFF_MAX_MS);
-    this.timer = this.o.setTimer(() => void this.connect(false), delay);
+    this.timer = this.o.setTimer(() => {
+      this.timer = null;
+      void this.connect(false);
+    }, delay);
   }
 }

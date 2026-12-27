@@ -4,9 +4,10 @@ import { useCatchUp } from "@/components/manager.session.catchup.tsx";
 import { useHoldChat } from "@/components/manager.session.held.ts";
 import { OutsideSessionView } from "@/components/manager.session.outside.tsx";
 import { useManagerSession } from "@/components/manager.session.state.tsx";
-import { HostDown, LoadError, NotFound, SessionSkeleton } from "@/components/manager.session.states.tsx";
+import { HostDown, LoadError, NotFound, ReconnectingBanner, SessionSkeleton } from "@/components/manager.session.states.tsx";
 import { ManagerSessionView } from "@/components/manager.session.view.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
+import { useChatSign } from "@/lib/line.sign.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { useSessionSmart } from "@/lib/smart.client.ts";
 import { useStickToEnd } from "@/lib/stick.bottom.use.ts";
@@ -26,9 +27,11 @@ function Session({ id }: { id: string }) {
   const smart = useSessionSmart(id);
   const history = showsHistory({ ready: s.load.state === "ready", hasTranscript: !!s.manager?.transcriptPath, messages: s.view.chat.messages.length, earlier: act.earlier });
   useEffect(() => { if (history) act.actions.loadEarlier(); }, [history]);
+  const sign = useChatSign(s.reconnecting);
 
   switch (s.load.state) {
-    case "loading": return <SessionSkeleton />;
+    // Its read waits for the line; the top bar leaves the sign to this page.
+    case "loading": return <>{sign &&<ReconnectingBanner />}<SessionSkeleton /></>;
     case "not-found": return <NotFound />;
     case "outside": return <OutsideSessionView id={id} readOnly={readOnly} />;
     case "host-down": return <HostDown cause={s.load.cause} stoppedByOwner={s.load.stoppedByOwner} canStart={!readOnly} onStarted={s.reload} />;
@@ -51,7 +54,7 @@ function Session({ id }: { id: string }) {
       requests={requests}
       deviceNames={deviceNames}
       readOnly={readOnly}
-      reconnecting={s.reconnecting}
+      reconnecting={sign}
       pending={act.pending}
       earlier={act.earlier}
       // Held as idle it may be working: the header's Stop, which asks first only then, waits too.

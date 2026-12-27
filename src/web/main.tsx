@@ -5,6 +5,7 @@ import { gatedFetch } from "@/lib/device.gate.ts";
 import { fill, firstDraw } from "@/lib/first.draw.ts";
 import { startInstallApp } from "@/lib/install.app.ts";
 import { startLang } from "@/lib/lang.use.ts";
+import { holdingFetch, line } from "@/lib/line.ts";
 import { createQueue, MAX_LOW_READS, MAX_READS } from "@/lib/net.queue.ts";
 import { keepScroll } from "@/lib/scroll.keep.ts";
 import { keepingFetch, readBoot, restoreView } from "@/lib/view.store.ts";
@@ -17,7 +18,9 @@ const CODE_MAX_MS = 1500;
 
 // Every API call goes through window.fetch, so one wrapper sees the moment this device is removed. "/" with only a new hash would not reload, hence reload().
 const queued = createQueue(window.fetch.bind(window), { max: MAX_READS, maxLow: MAX_LOW_READS });
-const gated = gatedFetch(queued,() => location.hash, (url) => (url === "/" ? location.reload() : location.replace(url)));
+// Outside the queue, so a read that waits for a lost line takes no turn.
+const held = holdingFetch(queued, line);
+const gated = gatedFetch(held, () => location.hash, (url) => (url === "/" ? location.reload() : location.replace(url)));
 window.fetch = Object.assign(keepingFetch(gated), { preconnect: () => undefined });
 
 startInstallApp();

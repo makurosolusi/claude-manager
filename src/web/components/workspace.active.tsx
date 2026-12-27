@@ -31,6 +31,8 @@ import { WorkerPanel } from "@/components/workspace.worker.panel.tsx";
 import { stoppedByBudget } from "@/lib/budget.stop.ts";
 import { CHAT_KEYS_ATTR } from "@/lib/chat.keys.ts";
 import type { LocateTarget } from "@/lib/chat.locate.ts";
+import { useLine } from "@/lib/line.ts";
+import { useChatSign } from "@/lib/line.sign.ts";
 import { madeFiles } from "@/lib/made.files.ts";
 import { openers, replyMentions } from "@/lib/results.shown.ts";
 import type { ChangesState } from "@/lib/workspace.changes.ts";
@@ -88,7 +90,9 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const { conversation: onOpenFile, card: openFromCard } = openers(id, openFile);
   const data = useActiveData({ id, root, changes, onOpenChanges, insert, onOpenFile, filesRev });
   const { s, act, meta, smart, hidePaths, readOnly, scroll, dock, board, shellInfos, setOpenShell, setOpenWorker, showWorker, panelWorker, locator, waiting } = data;
-  if (s.load.state === "loading" || (s.load.state === "ready" && !s.manager)) return <ConnectingSkeleton />;
+  const { lost } = useLine();
+  const sign = useChatSign(s.reconnecting);
+  if (s.load.state === "loading" || (s.load.state === "ready" && !s.manager)) return <>{sign && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}<ConnectingSkeleton /></>;
   if (s.load.state === "not-found" || s.load.state === "outside") return <Gone root={root} />;
   if (s.load.state === "host-down") return <HostDownCard cause={s.load.cause} stoppedByOwner={s.load.stoppedByOwner} canStart={!readOnly} onStarted={s.reload} />;
   if (s.load.state === "error") return <ProblemCard problem="other" detail={s.load.message} passing={s.load.passing} onRetry={s.reload} />;
@@ -118,7 +122,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const failed = s.problem?.state === "error" ? { why: s.problem.message, retry: s.reload }
     : s.problem?.state === "host-down" && host === "up" ? { why: s.problem.cause, retry: s.reload }
       : catching.error ? { why: catching.error, retry: catching.retry } : null;
-  const catchingUp = catching.slow && !failed && !s.problem && !s.reconnecting && host === "up";
+  const catchingUp = catching.slow && !failed && !s.problem && !s.reconnecting && !lost && host === "up";
   const sideView = panelWorker
     ? <WorkerPanel place={place} {...data.logFor(panelWorker)} worker={panelWorker} workers={workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} relayVia={speakerName(speaker)} />
     : dock.board && <WorkBoard place={place} board={board.board} loading={board.loading} error={board.error} onClose={() => dock.setBoard(false)} shells={shellInfos} onOpenShell={setOpenShell} onAsk={readOnly ? undefined : dockData.onAsk} />;
@@ -131,7 +135,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         {/* Always mounted: whatever comes or goes above the chat, the text being read keeps its place. */}
         <div ref={scroll.aboveRef} className={PHONE_GIVES}>
           <Appear>{m.lastError && !errorPassed(m) && !(stoppedByBudget(m) && m.lastError.class === "interrupted") && !(m.continuedIn && m.lastError.class === "context") && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} onNext={readOnly ? undefined : onNext} /></div>}</Appear>
-          <Appear>{s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}</Appear>
+          <Appear>{sign &&<div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}</Appear>
           <Appear>{failed && <div className={`${CHAT_COLUMN} pt-2`}><Strip tone="warning" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={failed.retry} className="max-sm:min-h-11">{SAY().retry}</Button>}><span title={failed.why}>{SAY().unread}</span></Strip></div>}</Appear>
           <Appear>{(locator.note || locator.back) && <div className={`${CHAT_COLUMN} pt-2`}><LocateNote note={locator.note} back={locator.back} onClose={locator.clearNote} /></div>}</Appear>
           {/* The board is read after the chat is drawn: what it first says was already so, and does not move in. */}

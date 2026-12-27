@@ -15,6 +15,9 @@ import { showCrumbs, showRange } from "@/lib/shell.routes.ts";
 import { Z } from "@/lib/layers.ts";
 import { words } from "../../lang/lang.ts";
 
+/** A manager's own page is a chat; the other chat pages have no top bar at all. */
+const MANAGER_CHAT = /^\/managers\/(?!(work|needs-you)$|brain\/)/;
+
 const SAY = words({ openMenu: "Open menu" }, { openMenu: "Buka menu" });
 
 interface Props { route: Route; range: Range; meta: SyncMeta | undefined; dataVersion: number; menuOpen: boolean; onMenu: () => void; onSearch: () => void }
@@ -48,7 +51,7 @@ export function Topbar({ route, range, meta, dataVersion, menuOpen, onMenu, onSe
         )}
         <PrivacyChip on={meta?.privacy === true} />
         <ReadOnlyChip />
-        <StatusChips meta={meta} />
+        <StatusChips meta={meta} chat={MANAGER_CHAT.test(route.path)} />
         <PrivacyToggle on={meta?.privacy === true} />
       </div>
       {/* Outside the scrolling row, which would cut its badge. */}
