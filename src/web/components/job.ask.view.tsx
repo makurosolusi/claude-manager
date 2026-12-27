@@ -2,14 +2,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleAlert, RotateCw, SlidersHorizontal } from "lucide-react";
 import { AskBox } from "@/components/job.ask.box.tsx";
 import { AskCardView, SignIn } from "@/components/job.ask.card.tsx";
+import { isRunning, TrialResult, useTrial } from "@/components/job.ask.trial.tsx";
 import { projectOptions } from "@/components/job.form.what.tsx";
 import type { JobDone } from "@/components/job.form.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { ApiWriteError } from "@/lib/api.write.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
-import { canRead, cardOf, checkCard, isMissing, keepSentence, readSentence, runText, saveCard, scheduleFrom, type AskCard } from "@/lib/job.ask.ts";
-import { jobTitle, type JobView } from "@/lib/jobs.client.ts";
+import { canRead, cardOf, checkCard, isMissing, keepSentence, patchJob, readSentence, runText, saveCard, scheduleFrom, type AskCard } from "@/lib/job.ask.ts";
+import { jobAction, jobTitle, type JobView } from "@/lib/jobs.client.ts";
 import { words } from "../../lang/lang.ts";
 import type { AskMissing } from "../../jobs/job.types.ts";
 import type { ClaudeProject } from "../../server/claude.types.ts";
@@ -83,6 +84,8 @@ export function AskView({ initial, usedProjects, onDone, onDetails }: Props) {
   const projectsApi = useApi<ClaudeProject[]>("/api/claude/projects");
   const projects = useMemo(() => projectOptions(projectsApi.data ?? [], usedProjects), [projectsApi.data, usedProjects]);
   const t = SAY();
+  const { trial, failure: trialFailure, start, drop, discard, patched } = useTrial();
+  const running = isRunning(trial);
 
   useEffect(() => keepSentence(text), [text]);
 
@@ -99,6 +102,7 @@ export function AskView({ initial, usedProjects, onDone, onDetails }: Props) {
       const { reading, checks: found } = await readSentence(sentence);
       if (mine !== reads.current) return;
       checks.current++; // a check still running belongs to the old card
+      drop(); // and so does the job that was tried
       if ("cannot" in reading) {
         setCard(null);
         setCannot(reading.cannot);
@@ -145,14 +149,20 @@ export function AskView({ initial, usedProjects, onDone, onDetails }: Props) {
   const stale = !!card && text.trim() !== card.of;
 
   const save = async () => {
-    if (!card || stale || savingRef.current) return;
+    if (!card || stale || running || savingRef.current) return;
     const out = scheduleFrom(card.when, card.tz);
     if ("error" in out) return;
     savingRef.current = true;
     setSaving(true);
     setSaveFailure(null);
     try {
-      const job = await saveCard(card, out.schedule);
+      let job: JobView;
+      if (trial?.id) {
+        // The tried job is the one that is saved: no second job.
+        await patchJob(trial.id, trial.inJob, card, out.schedule);
+        patched(card);
+        job = (await jobAction("save", trial.id)).job;
+      } else job = await saveCard(card, out.schedule);
       keepSentence("");
       onDone({ job, how: "created", said: savedText(job), name: job.title ?? jobTitle(job) });
     } catch (err) {
@@ -163,13 +173,30 @@ export function AskView({ initial, usedProjects, onDone, onDetails }: Props) {
     }
   };
 
+  const tryIt = () => {
+    if (!card || stale || savingRef.current) return;
+    const out = scheduleFrom(card.when, card.tz);
+    if ("error" in out) return;
+    setSaveFailure(null);
+    void start(card, out.schedule);
+  };
+
+  const discardTried = async () => {
+    if (!(await discard())) return;
+    checks.current++;
+    setCard(null);
+    setSaveFailure(null);
+  };
+
   const details = (
     <Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" onClick={() => onDetails(text)}><SlidersHorizontal aria-hidden />{t.details}</Button>
   );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
-      <AskBox text={text} reading={pending !== null} onText={setText} onRead={(x) => void read(x)} />
+      <fieldset disabled={running} className="contents">
+        <AskBox text={text} reading={pending !== null} onText={setText} onRead={(x) => void read(x)} />
+      </fieldset>
       {failure && (
         <div className="flex flex-col gap-2">
           <Problem>{"message" in failure ? COULDNT()(t.readIt, failure.message) : t[failure.why]}</Problem>
@@ -192,7 +219,16 @@ export function AskView({ initial, usedProjects, onDone, onDetails }: Props) {
       {stale && pending !== text.trim() && !failure && (
         <Button type="button" variant="outline" size="sm" className="self-start max-sm:min-h-11" disabled={!canRead(text)} onClick={() => void read(text)}><RotateCw aria-hidden />{t.again}</Button>
       )}
-      {card && <AskCardView card={card} projects={projects} stale={stale} saving={saving} onChange={change} onSignedIn={() => void recheck(card)} onSave={() => void save()} />}
+      {card && (
+        <AskCardView card={card} projects={projects} stale={stale} saving={saving} running={running} tried={!!trial?.id} onChange={change} onSignedIn={() => void recheck(card)} onSave={() => void save()}
+          onTry={tryIt} onDiscard={trial?.id ? () => void discardTried() : undefined}
+          result={(trial || trialFailure) && (
+            <>
+              {trial && <TrialResult trial={trial} card={card} />}
+              {trialFailure && <Problem>{COULDNT()(trialFailure.what, trialFailure.why)}</Problem>}
+            </>
+          )} />
+      )}
       {card && saveFailure && <Problem>{saveFailure}</Problem>}
     </div>
   );
