@@ -148,6 +148,8 @@ export function useTrial() {
     if (!reading) return;
     let live = true;
     let failures = 0;
+    // The cancel found nothing to take back: the run has started and is waited for.
+    let started = false;
     const stop = startVisiblePoll(async () => {
       const t = now.current!;
       try {
@@ -156,7 +158,13 @@ export function useTrial() {
         failures = 0;
         const fresh = run && run.id !== now.current!.skip ? run : undefined;
         if (fresh && fresh.status !== "running") put({ ...now.current!, phase: "idle", run: fresh });
-        else if (!fresh && now.current!.phase === "waiting" && Date.now() - now.current!.since >= START_WAIT_MS) put({ ...now.current!, phase: "idle", note: "" });
+        else if (!fresh && !started && now.current!.phase === "waiting" && Date.now() - now.current!.since >= START_WAIT_MS) {
+          // Taken back first, so a run said not to have started can never happen later.
+          const { cancelled } = await jobAction("cancel", t.id!);
+          if (!live) return;
+          if (cancelled) put({ ...now.current!, phase: "idle", note: "" });
+          else started = true;
+        }
       } catch (err) {
         console.warn(`reading the trial run of job ${t.id} failed: ${reasonOf(err)}`);
         if (live && ++failures >= READS_FAILED_MAX) put({ ...now.current!, phase: "lost" });

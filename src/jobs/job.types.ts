@@ -82,6 +82,8 @@ export interface JobRun {
   retryOf?: string;
   /** The full answer is kept in its own file (job.answer.ts). */
   answer?: true;
+  /** Where an ask run's answer goes, fixed when it starts: a later change of the job sends no older answer. */
+  deliver?: AskDeliver;
   sent?: RunSent;
 }
 

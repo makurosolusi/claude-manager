@@ -101,6 +101,12 @@ describe("job_add", () => {
     expect(await jobs()).toHaveLength(2);
   });
 
+  test("the same sentence twice at the same moment makes one job", async () => {
+    const both = await Promise.all([jobFromSentence(SENTENCE, "owner", deps()), jobFromSentence(SENTENCE, "owner", deps())]);
+    expect(await jobs()).toHaveLength(1);
+    expect(both.map((r) => "again" in r && r.again === true).sort()).toEqual([false, true]);
+  });
+
   test.each([
     [true, "Claude could not read this sentence"],
     [false, "Claude is not signed in"],
