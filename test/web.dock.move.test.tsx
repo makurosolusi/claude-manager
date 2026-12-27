@@ -67,10 +67,12 @@ const markup = () => renderToStaticMarkup(createElement(ChatDock, { docked: true
 const gripIn = (html: string, title: string) => new RegExp(`(?:<span class="([^"]*)">)?<button type="button" draggable="true" aria-label="Move ${title} widget[^>]*>(.*?)aria-label="Actions for ${title}"`).exec(html)!;
 
 describe("the grip in a card's header", () => {
-  test("a closed tile has it directly before ⋯, both only while he is on the card", () => {
+  test("a closed tile has it directly before ⋯, muted without hover", () => {
     const out = markup();
-    expect(gripIn(out, "Notes")[2]!.match(/<button/g)).toHaveLength(1);
-    expect(out).toMatch(/<span class="[^"]*\bopacity-0\b[^"]*"><span class="[^"]*"><button[^>]*aria-label="Move Notes widget/);
+    const [, classes, between] = gripIn(out, "Notes");
+    expect(between!.match(/<button/g)).toHaveLength(1);
+    expect(classes!.split(" ")).toContain("opacity-60");
+    expect(classes!.split(" ")).not.toContain("opacity-0");
   });
   test("on a phone a closed tile has only ⋯, so its title keeps the room; an open one keeps the grip", () => {
     store.set(DOCK_OPEN_KEY, "people");

@@ -55,6 +55,8 @@ const KEPT: Record<string, string> = {
   "components/telegram.wizard.tsx":"the numbered step ring of a progress line: a data mark",
   "components/ui/switch.tsx": "the switch is a control; its outline is its off state (WCAG 1.4.11)",
   "components/voice.cues.tsx": "the icon button that plays a sound",
+  "components/workspace.dock.people.tsx": "the owner asked for clear borders between people, computers and chats",
+  "components/workspace.dock.reach.tsx": "the owner asked for clear borders between people, computers and chats",
 };
 
 /**

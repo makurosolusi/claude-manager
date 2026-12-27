@@ -3,6 +3,7 @@ import { Maximize2, Minimize2 } from "lucide-react";
 import { Portal } from "@/components/ui/portal.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { dockCardDomId } from "@/components/workspace.dock.cards.tsx";
+import { ICONS } from "@/components/workspace.dock.icons.ts";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { flyFrom, shownRect } from "@/lib/move.ts";
 import { Z } from "@/lib/layers.ts";
@@ -60,6 +61,7 @@ export function OverlayFrame({ id, title, onClose, actions, children }: { id: Do
   const grow = useCallback((dialog: HTMLDivElement | null) => {
     if (dialog) flyFrom(dialog, shownRect(document.getElementById(dockCardDomId(id))), { scale: true });
   }, [id]);
+  const Icon = ICONS[id];
   return (
     <LayerContext.Provider value={{ close: onClose }}>
       <div className={`fixed inset-0 ${Z.overlay} bg-black/50`} onClick={onClose} aria-hidden />
@@ -70,7 +72,7 @@ export function OverlayFrame({ id, title, onClose, actions, children }: { id: Do
         className={`fixed inset-3 ${Z.overlay} flex flex-col rounded-xl border bg-background shadow-xl sm:inset-8`}
       >
         <header className="flex items-center gap-2 border-b px-4 py-2">
-          <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
+          <h2 className="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-semibold"><Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" /><span className="min-w-0 truncate">{title}</span></h2>
           {actions}
           <ExpandButton id={id} title={title} expanded onClick={onClose} />
         </header>

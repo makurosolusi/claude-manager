@@ -2,6 +2,7 @@ import { useRef, type DragEvent, type ReactNode } from "react";
 import { ChevronRight, GripVertical } from "lucide-react";
 import { CardControls, NARROW_ON_HOVER, ON_HOVER } from "@/components/workspace.dock.menu.tsx";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
+import { ICONS } from "@/components/workspace.dock.icons.ts";
 import { Stamp } from "@/components/stamp.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -93,8 +94,8 @@ export const HEADER_ROOM = ["pr-11 max-sm:pr-14", "pr-11 max-sm:pr-14", `pr-[4.5
 /** DOM id of a dock card (the status line scrolls to and focuses `now`). */
 export const dockCardDomId = (id: DockCardId) => `dock-${id}`;
 
-/** A small card's title line: room for "⋯", and from `sm` up for the grip beside it while both are seen. */
-export const TILE_TITLE = "flex min-w-0 items-center gap-1.5 pr-6 text-xs text-muted-foreground max-sm:pr-10 sm:group-hover/slot:pr-14 sm:group-focus-within/slot:pr-14 sm:pointer-coarse:pr-14";
+/** A small card's title line: room for "⋯" and, from `sm` up, the grip beside it; in a narrow column the grip's room only while it is seen. */
+export const TILE_TITLE = "flex min-w-0 items-center gap-1.5 pr-11 text-xs text-muted-foreground max-sm:pr-10 sm:@max-[15rem]:pr-6 sm:@max-[15rem]:group-hover/slot:pr-11 sm:@max-[15rem]:group-focus-within/slot:pr-11 sm:@max-[15rem]:pointer-coarse:pr-11";
 /** On the slot a dragged card is over. */
 export const DROP_RING = "rounded-lg ring-2 ring-primary/60";
 
@@ -143,12 +144,16 @@ export const WIDGET_BODY = cn("flex flex-col gap-2 p-3", WIDGET_INSET);
 export const WIDGET_HEAD = cn(WIDGET_BAND, "flex min-h-10 items-center gap-2 pl-3 max-sm:min-h-11", FOCUS);
 
 /** What the header of an open or big card says, on one line. */
-export const WidgetHead = ({ title, children }: { title: string; children?: ReactNode }) => (
-  <>
-    <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open/card:rotate-90 motion-safe:transition-transform" />
-    <TitleRow title={title} className="text-sm font-semibold">{children}</TitleRow>
-  </>
-);
+export const WidgetHead = ({ id, title, children }: { id: DockCardId; title: string; children?: ReactNode }) => {
+  const Icon = ICONS[id];
+  return (
+    <>
+      <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open/card:rotate-90 motion-safe:transition-transform" />
+      <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <TitleRow title={title} className="text-sm font-semibold">{children}</TitleRow>
+    </>
+  );
+};
 
 /** A block of the Overview: a full-width `<details>` with news in it; its open state is the owner's, remembered. */
 export function DockCard({ id, title, count, meta, head, tool, menu, collapsed, onToggle, reorder, chat, unread, children }: {
@@ -166,7 +171,7 @@ export function DockCard({ id, title, count, meta, head, tool, menu, collapsed, 
     <div data-widget={id} className={cn(WIDGET_SLOT, "col-span-full motion-safe:transition-opacity motion-safe:starting:opacity-0", reorder?.over && DROP_RING)} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
     <details ref={card} id={dockCardDomId(id)} style={{ minHeight }} open={!collapsed} onToggle={(e) => { if (e.currentTarget.open === collapsed) onToggle(id, e.currentTarget.open); }} className={WIDGET_CARD}>
       <summary className={cn(WIDGET_HEAD, HEADER_ROOM[[tool, reorder, menu].filter(Boolean).length])}>
-        <WidgetHead title={title}><CountMark count={count} />{head}</WidgetHead>
+        <WidgetHead id={id} title={title}><CountMark count={count} />{head}</WidgetHead>
         {meta && <span title={beside(meta, count)} className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground group-open/card:hidden">{beside(meta, count)}</span>}
       </summary>
       <div className={WIDGET_BODY}>{children}</div>
