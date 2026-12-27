@@ -44,10 +44,11 @@ function captured<T>(fn: () => T): { out: T; err: string } {
 }
 
 describe("turn end check", () => {
-  test("its import graph excludes sqlite", async () => {
+  test("its import graph excludes sqlite and the config store", async () => {
     const res = await Bun.build({ entrypoints: [join(import.meta.dir, "../src/policy/turn.end.ts")], target: "bun" });
     expect(res.success).toBe(true);
-    expect(await res.outputs[0]!.text()).not.toContain("bun:sqlite");
+    const code = await res.outputs[0]!.text();
+    for (const heavy of ["bun:sqlite", "config.store"]) expect(code).not.toContain(heavy);
   });
 
   test("names the manager's rows in order, once per set of ids", () => {
@@ -125,17 +126,29 @@ describe("turn end check", () => {
     expect(captured(() => stop())).toEqual({ out: null, err: "" });
   });
 
-  test("a broken snapshot or kept set ends the turn with one stderr line", () => {
+  test.each(["", "{ broken", "null", "[1]", '"3,7"'])("a damaged kept set %j blocks once and is written anew", (damaged) => {
+    snapshot(five());
+    put(sigPath(), damaged);
+    expect(captured(() => stop())).toMatchObject({ out: expect.stringContaining("(5)"), err: "" });
+    expect(keptSig()).toBe("3,7,9,12,40");
+    expect(stop()).toBeNull();
+  });
+
+  test("a kept set that cannot be read ends the turn with one stderr line", () => {
+    snapshot(five());
+    mkdirSync(sigPath(), { recursive: true }); // reading a directory fails on every platform, as a denied file does
+    const r = captured(() => stop());
+    expect(r.out).toBeNull();
+    expect(r.err.trimEnd().split("\n")).toHaveLength(1);
+    expect(r.err).toContain(`turn end check for ${KEY} skipped`);
+  });
+
+  test("a broken snapshot ends the turn with one stderr line", () => {
     put(openSnapshotPath(), "{ broken");
     const snap = captured(() => stop());
     expect(snap.out).toBeNull();
     expect(snap.err.trimEnd().split("\n")).toHaveLength(1);
     expect(snap.err).toContain(`turn end check for ${KEY} skipped`);
-    snapshot(five());
-    put(sigPath(), "{ broken");
-    const kept = captured(() => stop());
-    expect(kept.out).toBeNull();
-    expect(kept.err).toContain("SyntaxError");
   });
 
   test("60 long rows: at most 8 named, the rest counted, the closing sentences whole", () => {

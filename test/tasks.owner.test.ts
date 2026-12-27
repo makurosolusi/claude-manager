@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTasks } from "../src/tasks/tasks.host.ts";
 import { taskAnalytics } from "../src/tasks/tasks.analytics.ts";
-import { listHistory, movedTimes } from "../src/tasks/tasks.store.ts";
+import { getTask, listHistory, movedTimes, type NewTask, upsertTask } from "../src/tasks/tasks.store.ts";
 import { BOUNCE_WHY } from "../src/tasks/tasks.types.ts";
 import type { TasksVerbs } from "../src/tasks/tasks.verbs.types.ts";
 import { fakeReg } from "./tasks.fixture.ts";
@@ -141,6 +141,19 @@ test("the owner sending a review back records a bounce that analytics count as s
   const rows = listHistory(db, task.id).items.filter((h) => h.kind === "status");
   expect(rows.map((h) => [h.old, h.new, h.why])).toEqual([["review", "in_progress", BOUNCE_WHY], ["todo", "review", null]]);
   expect(taskAnalytics(db, 0, 2000).tasks.find((r) => r.id === task.id)!.bounces).toBe(1);
+});
+
+test("his Done on the last step closes the request and its open plan, and his Undo opens all three again", () => {
+  const { db, call } = setup();
+  const add = (o: Pick<NewTask, "title" | "status"> & Partial<NewTask>) => upsertTask(db, { project: "-tmp-proj", cwd: "/tmp/proj", source: "manager", ...o }, "host", 500).task.id;
+  const request = add({ title: "New checkout", source: "owner", kind: "request", status: "review" });
+  const step = add({ title: "Paste the key", status: "blocked", parentId: request, assigneeName: "owner", why: "needs a key" });
+  const plan = add({ title: "Checkout plan", status: "todo", parentId: request, kind: "plan" });
+  const statuses = () => [request, step, plan].map((id) => getTask(db, id)!.status);
+  call("tasks.status", { id: step, status: "done", from: "blocked", by });
+  expect(statuses()).toEqual(["done", "done", "done"]);
+  call("tasks.status", { id: step, status: "blocked", from: "done", by, undo: true });
+  expect(statuses()).toEqual(["review", "blocked", "todo"]);
 });
 
 test("accepting a review or any other owner move is not a bounce", () => {

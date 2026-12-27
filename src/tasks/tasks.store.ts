@@ -6,6 +6,7 @@ import { loadConfigSync } from "../config/config.store.ts";
 import { OWNER_ASSIGNEE } from "../host/drive.rules.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import { numberOf, searchWords, textTest } from "./search.match.ts";
+import { heldSql } from "./tasks.held.ts";
 import type { HistoryDraft, StepResult } from "./tasks.machine.ts";
 import {
   emptyCounts, isMaterial, isOpen, taskRef, TASKS_PAGE_DEFAULT, TASKS_PAGE_MAX, HISTORY_PAGE,
@@ -135,10 +136,9 @@ const byOwner = (by: string): boolean => by.startsWith("owner:") || by.startsWit
 /** A helper is still on it; a run that moves no status does not count. */
 export const liveRun = (db: Database, id: number): boolean => runsOf(db, id).some((r) => r.endedAt === null && !r.aside);
 
-/** The owner put it off or kept it himself, and that still counts: `heldSql` of tasks.decide.ts, which imports this file. */
-export const putOffByOwner = (db: Database, id: number): boolean => !!db.query(`SELECT 1 FROM task_holds h JOIN tasks t ON t.id = h.task_id
-  WHERE t.id = ? AND t.status = 'backlog' AND h.by LIKE 'owner:%' AND NOT EXISTS (SELECT 1 FROM task_history m WHERE m.task_id = t.id AND m.kind = 'status'
-    AND m.id > (SELECT COALESCE(MAX(id), 0) FROM task_history WHERE task_id = t.id AND field = 'decision'))`).get(id);
+/** The owner put it off or kept it himself, and that still counts. */
+export const putOffByOwner = (db: Database, id: number): boolean =>
+  !!db.query(`SELECT 1 FROM task_holds h JOIN tasks t ON t.id = h.task_id WHERE t.id = ? AND h.by LIKE 'owner:%' AND ${heldSql("t")}`).get(id);
 
 /** What an open step becomes when the task above it is closed as `to` by `by`; null = it stays open. */
 export function closesWith(db: Database, step: Task, to: TaskStatus, by: string): TaskStatus | null {

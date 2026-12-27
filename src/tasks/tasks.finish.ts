@@ -4,7 +4,7 @@ import type { NeedsVerbs, NeedsView } from "../needs/needs.types.ts";
 import { waitsOnAnswer } from "./questions.store.ts";
 import type { GitCheck } from "./tasks.git.ts";
 import { completeGuard, type GuardFail, type GuardRun } from "./tasks.machine.ts";
-import { heldSql } from "./tasks.decide.ts";
+import { heldSql } from "./tasks.held.ts";
 import { statusNote } from "./tasks.owner.ts";
 import { answerIn, changeInMain, countedFiles, lastSaid, projectFiles, readTurns, type Turn } from "./tasks.proof.ts";
 import { applyStep, getTask, runsOf, subtasksOf, WITH } from "./tasks.store.ts";

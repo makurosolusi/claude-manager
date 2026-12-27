@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import type { DecisionAct, RequestDecision } from "./requests.types.ts";
+import { heldSql } from "./tasks.held.ts";
 import { cleanText } from "./tasks.owner.ts";
 import { handToTeam, parkAgain } from "./tasks.parked.ts";
 import { addHistory, applyStep, getTask, runsOf, subtasksOf, UNDONE } from "./tasks.store.ts";
@@ -18,14 +19,6 @@ const ACTS: readonly DecisionAct[] = ["later", "keep", "continue", "drop", "reop
 const BY_RE = /^(?:owner|manager):[^\s]{1,80}$/;
 /** Longest request title a note quotes. */
 const NOTE_TITLE_MAX = 80;
-
-/**
- * SQL: the task in row `t` is held. A hold counts only while the task is `backlog` and no status row is newer than the decision
- * that made it, so a move by anything else (an older binary too) voids it for good.
- */
-export const heldSql = (t: string): string => `(${t}.status = 'backlog' AND EXISTS (SELECT 1 FROM task_holds hold WHERE hold.task_id = ${t}.id AND NOT EXISTS (
-  SELECT 1 FROM task_history moved WHERE moved.task_id = hold.task_id AND moved.kind = 'status'
-  AND moved.id > (SELECT COALESCE(MAX(id), 0) FROM task_history WHERE task_id = hold.task_id AND field = 'decision'))))`;
 
 export interface Hold { until: number | null; from_status: TaskStatus; by: string; why: string | null; at: number }
 

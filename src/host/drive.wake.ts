@@ -4,7 +4,7 @@ import { DRIVE_GAP_MIN, driveDecision, driveWakeText, emptyDriveState, nextGapMs
 import type { ManagerRecord } from "./host.types.ts";
 import { projectRootOf } from "./pins.ts";
 import { OWNER_REQUEST } from "../board/requests.host.ts";
-import { heldSql } from "../tasks/tasks.decide.ts";
+import { heldSql } from "../tasks/tasks.held.ts";
 import { OPEN_STATUSES } from "../tasks/tasks.types.ts";
 import type { WakeDeps } from "./autopilot.wake.ts";
 import type { WaitingOn } from "./waiting.on.ts";

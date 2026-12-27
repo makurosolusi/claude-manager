@@ -4,8 +4,8 @@ import { OWNER_ASSIGNEE } from "../host/drive.rules.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import { handToTeam, parkAgain } from "./tasks.parked.ts";
 import type { TasksHost } from "./tasks.sync.ts";
-import { addHistory, applyStep, closeWith, getTask, lastMove, openStepsOf, requestOf, updateFields, upsertTask, UNDONE } from "./tasks.store.ts";
-import { PRIORITY_LABELS, TASK_BODY_MAX, TASK_COMMENT_MAX, TASK_STATUSES, TASK_TITLE_MAX, BOUNCE_WHY, isOpen, taskRef, type Task, type TaskPriority, type TaskStatus } from "./tasks.types.ts";
+import { addHistory, applyStep, closesWith, closeWith, getTask, lastMove, openStepsOf, requestOf, updateFields, upsertTask, UNDONE } from "./tasks.store.ts";
+import { PRIORITY_LABELS, TASK_BODY_MAX, TASK_COMMENT_MAX, TASK_STATUSES, TASK_TITLE_MAX, BOUNCE_WHY, isMaterial, isOpen, taskRef, type Task, type TaskPriority, type TaskStatus } from "./tasks.types.ts";
 import type { TasksVerbs } from "./tasks.verbs.types.ts";
 
 // The owner's writes from the Tasks page (plan §9 as changed by §18.16): create, priority, status, assign and comment. Each writes history and
@@ -122,7 +122,7 @@ export function ownerHandlers(d: OwnerDeps) {
    * The owner's board move: any status, the owner's choice (no guard). `from` is the status the owner's board showed; when the
    * task has moved since (the ticker, the manager or another tab), 409 instead of overwriting the newer status. A task parked on
    * him is the team's from then on (tasks.parked.ts). Done on a step that waited on him also accepts its request, when that is in
-   * review and nothing else of it is open; the Undo of the step takes both back.
+   * review and only its plans and notes are still open (they close too); the Undo of the step takes all of it back.
    */
   const status = (a: Args<"tasks.status">): Result<"tasks.status"> => {
     const by = byOf(a.by);
@@ -143,7 +143,17 @@ export function ownerHandlers(d: OwnerDeps) {
       const ref = back ? `${UNDONE}${back.id}` : t.why || t.unverified ? `${HAD}${JSON.stringify({ why: t.why, unverified: t.unverified })}` : undefined;
       const step = { status: to, why: had?.why ?? null, ...(had ? { unverified: had.unverified } : {}), undo: a.undo === true, history: [{ ...row, ref }] };
       if (!applyStep(d.db, t, step, by, d.now())) throw new CliError(`task ${taskRef(t.id)} changed meanwhile; reload and try again`, 1, "conflict");
-      if (to === "done" && t.assigneeName === OWNER_ASSIGNEE && request?.status === "review" && !openStepsOf(d.db, request.id).length) closeWith(d.db, request, t.id, "done", by, d.now());
+      if (to === "done" && t.assigneeName === OWNER_ASSIGNEE && request?.status === "review") {
+        const rest = openStepsOf(d.db, request.id);
+        if (rest.every(isMaterial)) {
+          closeWith(d.db, request, t.id, "done", by, d.now());
+          // A request closed with his step takes nothing along by itself (applyStep), so its plans and notes close here.
+          for (const s of rest) {
+            const as = closesWith(d.db, s, "done", by);
+            if (as) closeWith(d.db, s, t.id, as, by, d.now());
+          }
+        }
+      }
       if (undo && parkAgain(d.db, t.id, moveOf(to, from), by, d.now())) return;
       // Closed, or his Undo of a close: a task parked on him stays his, so that Undo brings it back.
       if (isOpen(to) && !(undo && !isOpen(from))) handToTeam(d.db, t.id, moveOf(from, to), by, d.now());

@@ -61,7 +61,14 @@ const statePath = (key: string) => join(appDir(), "tasks", "turn.end", `${key}.j
 function readSig(key: string): string | null {
   const path = statePath(key);
   if (!existsSync(path)) return null;
-  return (JSON.parse(readFileSync(path, "utf8")) as { sig?: string }).sig ?? null;
+  const text = readFileSync(path, "utf8");
+  try {
+    const kept = JSON.parse(text) as { sig?: unknown } | null;
+    return typeof kept?.sig === "string" ? kept.sig : null;
+  } catch (err) {
+    if (err instanceof SyntaxError) return null; // a damaged file is written anew by this end of turn
+    throw err;
+  }
 }
 
 function writeSig(key: string, sig: string): void {
