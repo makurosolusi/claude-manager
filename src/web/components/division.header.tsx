@@ -1,4 +1,6 @@
+import { Activity, Star, TriangleAlert } from "lucide-react";
 import { ReadOnlyBadge } from "@/components/agent.readonly.tsx";
+import { NAV_ICON } from "@/lib/icon.map.ts";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import { DivisionMenu, type MenuItem } from "@/components/division.controls.tsx";
 import { DivisionStart } from "@/components/division.start.tsx";
@@ -44,13 +46,13 @@ export function DivisionHeader({ division: d, running, tab, tabHref, write, busy
             <h1 className="text-xl font-semibold tracking-[-0.01em] break-words">{d.name}</h1>
             <p className="line-clamp-2 text-[13px] break-words text-muted-foreground">{purposeText(d) || say.noPurpose}</p>
             <div className="flex flex-wrap gap-1.5">
-              {d.implicit && <ToneBadge tone="info">Default</ToneBadge>}
-              <ToneBadge>{agentsText(d.roster.length)}</ToneBadge>
-              {!!running && <ToneBadge tone="success">{say.managersRunning(running)}</ToneBadge>}
-              {d.scope_missing && <ToneBadge tone="warning">{say.scopeMissing}</ToneBadge>}
+              {d.implicit && <ToneBadge tone="info" icon={Star}>Default</ToneBadge>}
+              <ToneBadge icon={null}>{agentsText(d.roster.length)}</ToneBadge>
+              {!!running && <ToneBadge tone="success" icon={Activity}>{say.managersRunning(running)}</ToneBadge>}
+              {d.scope_missing && <ToneBadge tone="warning" icon={TriangleAlert}>{say.scopeMissing}</ToneBadge>}
               {d.pack && (
                 <a href={packHref(d.pack.ref)} className="rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
-                  <ToneBadge tone="info">{say.fromPack(packIdOfRef(d.pack.ref), d.pack.version)}</ToneBadge>
+                  <ToneBadge tone="info" icon={NAV_ICON.market}>{say.fromPack(packIdOfRef(d.pack.ref), d.pack.version)}</ToneBadge>
                 </a>
               )}
               {write === false && <ReadOnlyBadge />}

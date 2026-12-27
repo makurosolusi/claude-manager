@@ -1,4 +1,4 @@
-import { PanelRightOpen, Plus } from "lucide-react";
+import { PanelRightOpen, Plus, Star } from "lucide-react";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import { BotIdentity } from "@/components/bot.identity.tsx";
 import type { Column } from "@/components/data.table.tsx";
@@ -67,7 +67,7 @@ export function DivisionCard({ division: d, limits, running, menu = [], live, ac
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h3 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-semibold break-words">
             <a href={divisionHref(d.id)} className={cn("rounded-sm after:absolute after:inset-0 after:rounded-xl max-sm:inline-flex max-sm:min-h-11 max-sm:items-center", FOCUS)}>{d.name}</a>
-            {d.implicit && <ToneBadge tone="info">Default</ToneBadge>}
+            {d.implicit && <ToneBadge tone="info" icon={Star}>Default</ToneBadge>}
           </h3>
           <p className="line-clamp-2 text-sm text-muted-foreground">{purposeText(d) || t.noPurpose}</p>
         </div>
@@ -118,7 +118,7 @@ export const divisionColumns = (t = DIV_SAY()): Column<DivisionRow>[] => [
       return (
         <span className="flex min-w-0 items-center gap-2">
           <span aria-hidden className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg", accentTile(d))}><Icon className="size-4" /></span>
-          <span className="truncate font-medium">{d.name}</span>{d.implicit && <ToneBadge tone="info">Default</ToneBadge>}
+          <span className="truncate font-medium">{d.name}</span>{d.implicit && <ToneBadge tone="info" icon={Star}>Default</ToneBadge>}
         </span>
       );
     },

@@ -1,5 +1,5 @@
 import {
-  Activity, ArrowDown, Bug, ClipboardCheck, ClipboardList, BellRing, ScrollText, BookKey, ArrowRight, ArrowUp, Ban, BookOpen, Boxes, Bot, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft,
+  Activity, ArrowDown, Bug, CircleAlert, CircleStop, Trash2,ClipboardCheck, ClipboardList, BellRing, ScrollText, BookKey, ArrowRight, ArrowUp, Ban, BookOpen, Boxes, Bot, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft,
   ChevronsRight, ChevronsUpDown, CircleCheck, CircleHelp, CirclePause, CircleSlash, Clock, Code, Coins, Columns3, Compass, Copy,
   Cpu, DatabaseZap, Ellipsis, Feather, FolderGit2, FolderOpen, FunnelX,
   Gauge, Gem, Gift, GitBranch, Glasses, Globe,Group, Hammer, HardDrive, Inbox, Layers, LayoutDashboard, Leaf, ListFilter, ListTodo, LoaderCircle, Lock,
@@ -7,7 +7,8 @@ import {
   Crown, Pencil, Search, SearchX, ShieldCheck, Shrink, SlidersHorizontal, SquareTerminal, Sun, Telescope, TextSearch, Timer, TriangleAlert, UserCog, UserRound, Users,
   Laptop, Menu, Store, Network, PanelLeftClose, PanelLeftOpen, Send, Server, ServerOff, Settings, Shield, Smile, Sparkles, WifiOff, Workflow, Wrench, X, Zap, type LucideIcon,
 } from "lucide-react";
-import type { TaskStatus } from "../../tasks/tasks.types.ts";
+import type { RunOutcome, TaskPriority, TaskStatus } from "../../tasks/tasks.types.ts";
+import type { AgentSource } from "./agents.facets.ts";
 import type { ModelFamily, TierKey } from "./model.tier.ts";
 import { toolKind } from "./tool.kinds.ts";
 
@@ -27,6 +28,15 @@ export const CUSTOM_ROLE_ICON: LucideIcon = UserRound;
 export const STATUS_ICON = { live: Radio, idle: CirclePause, ended: CircleCheck } satisfies Record<string, LucideIcon>;
 /** Icon per task status (board columns). */
 export const TASK_STATUS_ICON: Record<TaskStatus, LucideIcon> = { backlog: Inbox, todo: ListTodo, in_progress: Activity, review: ClipboardCheck, blocked: Ban, done: CircleCheck, cancelled: CircleSlash };
+/** Icon per task priority; 2 (normal) is never badged. */
+export const PRIORITY_ICON: Record<TaskPriority, LucideIcon> = { 0: ArrowUp, 1: ArrowUp, 2: ArrowRight, 3: ArrowDown };
+/** Icon per outcome of a task's run. */
+export const OUTCOME_ICON: Record<RunOutcome, LucideIcon> = { verified: CircleCheck, unverified: CircleHelp, partial: TriangleAlert, failed: CircleAlert, stalled: TriangleAlert, stopped: CircleStop };
+/** Icon of a job's state, in the order `statusOf` (jobs.client.ts) words it. */
+export const jobStatusIcon = (j: { status: string; waitingForOk?: unknown }): LucideIcon =>
+  j.waitingForOk ? BellRing : j.status === "paused" ? CirclePause : j.status === "active" ? Clock : j.status === "done" ? CircleCheck : j.status === "expired" ? CircleStop : Trash2;
+/** Icon of where an agent comes from (`sourceKey`, agents.facets.ts). */
+export const SOURCE_ICON: Record<AgentSource, LucideIcon> = { preset: Workflow, yours: UserRound, market: Store, plugin: Plug, builtin: Sparkles, external: FolderOpen };
 /** Icon per context level. */
 export const LEVEL_ICON = { ok: Gauge, warn: TriangleAlert, danger: OctagonX } satisfies Record<string, LucideIcon>;
 /** Icon per stop reason; unknown reasons fall back to CircleSlash. */

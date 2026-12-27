@@ -1,3 +1,4 @@
+import { Activity, CircleAlert, CircleCheck, CircleHelp } from "lucide-react";
 import { words } from "../../lang/lang.ts";
 import type { WorkItem } from "../../work/work.types.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -21,6 +22,8 @@ const SAY = words(
   },
 );
 
+const STATE_ICON = { running: Activity, ok: CircleCheck, failed: CircleAlert, unknown: CircleHelp } as const;
+
 const FACTS = "flex flex-wrap gap-x-3 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
 /** Everything about one Work entry: a helper's or manager's day (with its steps), a background AI call, or a small problem. */
@@ -39,7 +42,7 @@ export function WorkDetails({ item, onOpen }: { item: WorkItem; onOpen: (row: Wo
   if (item.kind === "model") {
     return (
       <div className="flex flex-col items-start gap-1 text-sm">
-        <ToneBadge>{t.state[item.state]}</ToneBadge>
+        <ToneBadge icon={STATE_ICON[item.state]}>{t.state[item.state]}</ToneBadge>
         <span className="break-words">{purposeWords(item.purpose)}</span>
         <span className={FACTS}>
           {item.model && <span>{FAMILY_LABEL[modelFamily(item.model)]}</span>}

@@ -9,6 +9,7 @@ import type { LiveBot } from "@/lib/agents.live.ts";
 import { accentDot } from "@/lib/division.accent.ts";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { UI_ICON } from "@/lib/icon.map.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -52,7 +53,7 @@ export function AgentsTeamHeader({ rows, divisions = [], live = new Map() }: Age
     <section aria-label={t.yourTeam} className="flex flex-col gap-4 rounded-xl bg-card p-4 sm:flex-row sm:items-center sm:gap-6">
       <div className="flex min-w-0 shrink-0 flex-col gap-2">
         <BotIdentity name="manager" manager size="lg" presence={live.get("manager")?.presence} href={manager ? hashHref("/agents/manager") : undefined} line={t.managerLine} className={TAP_LINKS} />
-        {!manager && <ToneBadge tone="warning">{t.notInstalled}</ToneBadge>}
+        {!manager && <ToneBadge tone="warning" icon={UI_ICON.error}>{t.notInstalled}</ToneBadge>}
       </div>
       {teams.length > 0 && (
         <ul aria-label={t.teams} className="flex min-w-0 flex-1 flex-wrap gap-2">

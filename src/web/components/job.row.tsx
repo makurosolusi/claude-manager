@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { ChevronDown, Ellipsis } from "lucide-react";
+import { ChevronDown, Ellipsis, Sparkles } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { type Column } from "@/components/data.table.tsx";
 import { JobHistory } from "@/components/job.history.tsx";
+import { ProjectName } from "@/components/name.mark.tsx";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
@@ -98,7 +99,7 @@ function JobCell({ j, highlight, canWrite, onAct, busy }: RowProps & { highlight
         <span className="flex min-w-0 flex-col">
           <span className="flex min-w-0 items-center gap-1.5">
             <a href={hashHref(`/jobs/${j.id}`)} title={j.id} className="min-w-0 rounded-sm font-medium outline-hidden [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:relative max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-3">{name}</a>
-            {j.id === highlight && <ToneBadge tone="success">{t.fresh}</ToneBadge>}
+            {j.id === highlight && <ToneBadge tone="success" icon={Sparkles}>{t.fresh}</ToneBadge>}
           </span>
           <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]" title={j.brief}>{kindLabel(j)}</span>
         </span>
@@ -107,7 +108,7 @@ function JobCell({ j, highlight, canWrite, onAct, busy }: RowProps & { highlight
       <span data-under-name className="flex min-w-0 flex-col items-start gap-1 pl-9">
         <JobLine j={j} />
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground tabular-nums">
-          <span title={j.project} className="min-w-0 [overflow-wrap:anywhere]">{fmtProject(j.project)}</span>
+          <ProjectName name={fmtProject(j.project)} title={j.project} />
           <span>{t.today(spendText(j))}</span>
           {(j.lastRun || j.runs > 0) && (
             <Button size="xs" variant="ghost" aria-expanded={shown} aria-label={t.toggle(shown, name)} className="max-sm:min-h-11" onClick={() => setShown((o) => !o)}>

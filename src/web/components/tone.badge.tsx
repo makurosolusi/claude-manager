@@ -8,7 +8,8 @@ interface ToneBadgeProps {
   tone?: ToneKey;
   /** Explicit hue classes (family / role); overrides `tone`. */
   hue?: HueClasses;
-  icon?: LucideIcon;
+  /** `null`: a count, a version or a tag, which has no picture. */
+  icon?: LucideIcon | null;
   /** Replaces the icon (e.g. an agent avatar). */
   lead?: ReactNode;
   children: ReactNode;

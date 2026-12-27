@@ -73,8 +73,8 @@ describe("hire dialog body", () => {
   };
   test("marks Bash as high risk and lists what is not copied", () => {
     const html = renderToStaticMarkup(<HirePreviewBody preview={preview} />);
-    expect(html).toMatch(/danger[^>]*>[^<]*<span[^>]*>Bash/);
-    expect(html).not.toMatch(/danger[^>]*>[^<]*<span[^>]*>Read/);
+    expect(html).toMatch(/danger[^>]*>(?:<svg.*?<\/svg>)?<span[^>]*>Bash/);
+    expect(html).not.toMatch(/danger[^>]*>(?:<svg.*?<\/svg>)?<span[^>]*>Read/);
     expect(html).toContain("hooks");
     expect(html).toContain("weird (unknown)");
     expect(html).toContain("Foo");

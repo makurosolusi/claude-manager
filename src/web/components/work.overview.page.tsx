@@ -1,12 +1,12 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { CircleHelp, ListChecks } from "lucide-react";
+import { CircleHelp, ListChecks, TriangleAlert } from "lucide-react";
 import { OVERVIEW_REFRESH_MS } from "../../board/board.types.ts";
 import { DataTable, type Column, type Sort } from "@/components/data.table.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
-import { cardLabel } from "@/components/work.card.tsx";
+import { CARD_ICON, cardLabel } from "@/components/work.card.tsx";
 import { cn } from "@/lib/cn.ts";
 import { WORK_SAY } from "@/components/work.overview.page.words.ts";
 import { listRoots } from "@/lib/workspace.client.ts";
@@ -81,9 +81,9 @@ function cellsOf(row: OverviewRow, unchecked = false) {
     project: row.project ? clamp(row.project, "lg:min-w-34") : gapMark(t.unknown),
     step: b?.step ? clamp(b.step) : gap,
     done: done ? nowrap(done) : gap,
-    stalled: unchecked && !row.remote && b ? <span className="whitespace-nowrap text-muted-foreground">{t.unchecked}</span> : b?.stalled ? <ToneBadge tone="danger">{t.stalledBadge}</ToneBadge> : b ? nowrap(t.notStalled) : gap,
+    stalled: unchecked && !row.remote && b ? <span className="whitespace-nowrap text-muted-foreground">{t.unchecked}</span> : b?.stalled ? <ToneBadge tone="danger" icon={TriangleAlert}>{t.stalledBadge}</ToneBadge> : b ? nowrap(t.notStalled) : gap,
     debt: b ? nowrap(String(b.debt)) : gap,
-    card: card ? <ToneBadge tone={card.tone}>{card.title}</ToneBadge> : gap,
+    card: card ? <ToneBadge tone={card.tone} icon={CARD_ICON[b!.card!]}>{card.title}</ToneBadge> : gap,
   };
 }
 

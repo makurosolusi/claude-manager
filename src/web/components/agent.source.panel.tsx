@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ExternalLink, Flame, FolderOpen, OctagonX, Power, Trash2 } from "lucide-react";
+import { Ban, Download, ExternalLink, Flame, FolderOpen, GitPullRequestArrow, OctagonX, Power, Trash2 } from "lucide-react";
 import type { AgentDetail } from "../../server/agents.types.ts";
 import { FactList } from "@/components/agent.card.tsx";
 import { CopyButton } from "@/components/agent.copy.tsx";
@@ -51,10 +51,10 @@ const SAY = words(
 function upstreamText(a: AgentDetail, market: MarketByName): ReactNode {
   const t = SAY();
   const m = market.get(a.name);
-  if (m?.revoked) return <ToneBadge tone="danger">{t.revoked(m.revoked.reason)}</ToneBadge>;
-  if (m) return m.update ? <ToneBadge tone="info">{t.available(m.latest!)}</ToneBadge> : t.upToDate;
+  if (m?.revoked) return <ToneBadge tone="danger" icon={Ban}>{t.revoked(m.revoked.reason)}</ToneBadge>;
+  if (m) return m.update ? <ToneBadge tone="info" icon={Download}>{t.available(m.latest!)}</ToneBadge> : t.upToDate;
   if (a.upstream_gone) return t.gone;
-  return a.upstream_changed ? <ToneBadge tone="warning">{t.changed}</ToneBadge> : t.same;
+  return a.upstream_changed ? <ToneBadge tone="warning" icon={GitPullRequestArrow}>{t.changed}</ToneBadge> : t.same;
 }
 
 interface SourceProps { agent: AgentDetail; market: MarketByName }
