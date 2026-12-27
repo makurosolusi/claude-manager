@@ -1,0 +1,1 @@
+**A plan or research document whose title names its request, like "Notes redesign (T-12)", now belongs to that request and closes with it, so finished work no longer leaves open documents on the board.**

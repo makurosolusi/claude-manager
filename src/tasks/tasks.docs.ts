@@ -3,7 +3,7 @@ import { lstatSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync,
 import { join, sep } from "node:path";
 import { projectRootOf } from "../host/pins.ts";
 import { realPath } from "../storage/path.real.ts";
-import { docStatus, parseDoc, patchChecklist, taskNoOfHeader, taskNosInName, type DocKind, type LinePatch } from "./tasks.docs.parse.ts";
+import { docStatus, parseDoc, patchChecklist, taskNoOfHeader, taskNosInName, taskNosInTitle, type DocKind, type LinePatch } from "./tasks.docs.parse.ts";
 import { applyStep, closesWith, closeWith, findByExt, getTask, lastMove, stepsOf, updateFields, upsertTask, WITH } from "./tasks.store.ts";
 import { DOC_BYTES_MAX, DOC_FILES_MAX, isMaterial, isOpen, TASK_TITLE_MAX, type Task, type TaskStatus } from "./tasks.types.ts";
 
@@ -80,7 +80,13 @@ function closeWithItsTask(c: Ctx, card: Task): void {
   if (to) closeWith(c.db, card, task.id, to, c.by, c.now);
 }
 
-/** Every pass, without reading a file: a card with no task takes the one its file name ends in, and closes with a closed one. */
+/** The document's own title as its card holds it: "" when the card only has the path, and without a last word the cut may have split. */
+function ownTitle(card: Task, path: string): string {
+  if (path.startsWith(card.title)) return "";
+  return card.title.length < TASK_TITLE_MAX ? card.title : card.title.replace(/\S+$/, "");
+}
+
+/** Every pass, without reading a file: a card with no task takes the one its file name or title names, and closes with a closed one. */
 function settleCards(c: Ctx, log: (line: string) => void): void {
   const ids = c.db.query<{ id: number }, [string]>("SELECT id FROM tasks WHERE source = 'auto' AND scope = ? AND kind IN ('research','plan') ORDER BY id").all(c.scope).map((r) => r.id);
   const each = (what: string, run: (card: Task) => void): void => {
@@ -93,7 +99,8 @@ function settleCards(c: Ctx, log: (line: string) => void): void {
     }
   };
   each("link", (card) => {
-    const numbers = taskNosInName(c.db.query<{ path: string }, [number]>("SELECT ext_id AS path FROM tasks WHERE id = ?").get(card.id)!.path);
+    const { path } = c.db.query<{ path: string }, [number]>("SELECT ext_id AS path FROM tasks WHERE id = ?").get(card.id)!;
+    const numbers = [...taskNosInName(path), ...taskNosInTitle(ownTitle(card, path))];
     const task = numbers.length && isLoose(c.db, card) ? usableTask(c, card, numbers) : null;
     if (task) updateFields(c.db, card.id, { parentId: task.id }, c.by, c.now);
   });
@@ -170,9 +177,9 @@ function indexOne(c: Ctx, rel: string, text: string, changed: boolean, mtime: nu
   const want = docStatus(kind, d.header.status);
   const base = { project: c.project, cwd: c.cwd, scope: c.scope, source: "auto" as const };
   const card = upsertTask(c.db, { ...base, title, extId: rel, kind, doc: rel, status: want ?? "backlog" }, c.by, c.now).task;
-  // A task named in the header beats the file name, and both beat `research:`; a link to a task is never cut.
+  // A task named in the header beats the file name, that beats the title, and all beat `research:`; a link to a task is never cut.
   const loose = isLoose(c.db, card);
-  const task = usableTask(c, card, taskNoOfHeader(d.header.task)) ?? (loose ? usableTask(c, card, taskNosInName(rel)) : null);
+  const task = usableTask(c, card, taskNoOfHeader(d.header.task)) ?? (loose ? usableTask(c, card, [...taskNosInName(rel), ...taskNosInTitle(d.title)]) : null);
   const research = !task && loose && kind === "plan" && d.header.research ? findByExt(c.db, "auto", c.scope, d.header.research) : null;
   const parent = task ?? research;
   updateFields(c.db, card.id, { title, ...(parent ? { parentId: parent.id } : {}) }, c.by, c.now);

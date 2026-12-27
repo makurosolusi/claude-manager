@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { projectKeyOf } from "../src/host/pins.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { guardDocPath, indexDocs, writeIfUnchanged } from "../src/tasks/tasks.docs.ts";
-import { docStatus, parseDoc, patchChecklist, setHeaderKey } from "../src/tasks/tasks.docs.parse.ts";
+import { docStatus, parseDoc, patchChecklist, setHeaderKey, taskNosInTitle } from "../src/tasks/tasks.docs.parse.ts";
 import { docClose, docNew, docPromote } from "../src/tasks/tasks.docs.write.ts";
 import { applyStep, getTask, listTasks, updateFields, upsertTask } from "../src/tasks/tasks.store.ts";
 import type { Task } from "../src/tasks/tasks.types.ts";
@@ -352,10 +352,104 @@ describe("a document belongs to its task", () => {
     expect(s.at("docs/plans/a.md").parentId).toBe(r.id);
   });
 
+  const titled = (title: string, status = "draft", head = "") => doc(status, head).replace("# A plan", `# ${title}`);
+  const reopen = (s: ReturnType<typeof rig>, id: number, undo: boolean, at: number) => {
+    const t = getTask(s.db, id)!;
+    applyStep(s.db, t, { status: "in_progress", why: null, undo, history: [{ kind: "status", field: "status", old: t.status, new: "in_progress" }] }, "owner:x", at);
+  };
+
+  test("the numbers in a title: whole T-n words, left to right", () => {
+    expect(taskNosInTitle("Page (#557, T-12) and T-7: more")).toEqual([12, 7]);
+    for (const none of ["", "Only #285", "XT-12", "PRE-T-12", "T-12abc", "t-12", "T-", "T 12"]) expect(taskNosInTitle(none)).toEqual([]);
+  });
+
+  test("an old card finds its closed task by the title without a read, closes with it, and Undo opens both", () => {
+    const s = rig();
+    const rel = "docs/plans/notes.md";
+    s.write(rel, titled("Notes redesign (T-2)"));
+    s.index();
+    expect(s.at(rel)).toMatchObject({ id: 1, parentId: null });
+    const r = s.task("a");
+    expect(r.id).toBe(2);
+    s.close(r.id, "done");
+    const text = readFileSync(s.file(rel), "utf8");
+    expect(s.index(6000)).toBe(0);
+    expect(s.at(rel)).toMatchObject({ parentId: r.id, status: "done" });
+    expect(readFileSync(s.file(rel), "utf8")).toBe(text);
+    const n = s.changes();
+    s.index(6500);
+    expect(s.changes()).toBe(n);
+    reopen(s, r.id, true, 7000);
+    expect(getTask(s.db, r.id)!.status).toBe("in_progress");
+    expect(s.at(rel).status).toBe("backlog");
+  });
+
+  test("a new document goes under the open task its title names and closes when that closes", () => {
+    const s = rig();
+    const r = s.task("a");
+    s.write("docs/research/page.md", titled(`Page (#557, T-${r.id})`, "open"));
+    s.index();
+    expect(s.at("docs/research/page.md")).toMatchObject({ parentId: r.id, status: "todo" });
+    s.close(r.id, "done");
+    expect(s.at("docs/research/page.md").status).toBe("done");
+  });
+
+  test("the header and the file name beat the title, and a card with a task never moves because of it", () => {
+    const s = rig();
+    const [a, b] = [s.task("a"), s.task("b")];
+    const [name, head] = [`docs/plans/x-t${a.id}.md`, "docs/plans/head.md"];
+    s.write(name, titled(`X (T-${b.id})`));
+    s.write(head, titled(`Y (T-${b.id})`, "draft", `task: T-${a.id}\n`));
+    s.index();
+    for (const rel of [name, head]) expect(s.at(rel).parentId).toBe(a.id);
+    s.write(head, titled(`Y again (T-${b.id})`));
+    s.index(2000);
+    expect(s.at(head)).toMatchObject({ parentId: a.id, title: `Y again (T-${b.id})` });
+  });
+
+  test("a title's first usable number counts; a document, the own step or a foreign task never does", () => {
+    const s = rig();
+    const [other, paper, r] = [s.task("x", { project: "elsewhere" }), s.task("y", { kind: "plan" }), s.task("a")];
+    s.write("docs/plans/two.md", titled(`Two (T-999, T-${other.id}, T-${r.id})`));
+    s.write("docs/plans/paper.md", titled(`After T-${paper.id}`));
+    s.write("docs/plans/own.md", `${titled("Own", "active")}\n## Steps\n- [ ] One like T-${r.id} did\n`);
+    s.index();
+    const step = listTasks(s.db, {}).items.find((t) => t.kind === "step")!;
+    s.write("docs/plans/own.md", readFileSync(s.file("docs/plans/own.md"), "utf8").replace("# Own", `# Own (T-${step.id})`));
+    s.index(2000);
+    expect(s.at("docs/plans/two.md").parentId).toBe(r.id);
+    for (const rel of ["docs/plans/paper.md", "docs/plans/own.md"]) expect(s.at(rel).parentId).toBeNull();
+    expect(getTask(s.db, step.id)!.parentId).toBe(s.at("docs/plans/own.md").id);
+  });
+
+  test("a number cut off at the end of a long title, or in the path of a document without a title, is no link", () => {
+    const s = rig();
+    const tasks = Array.from({ length: 12 }, (_, i) => s.task(`t${i}`));
+    const long = `${"x".repeat(195)} T-${tasks[11]!.id}`; // the card keeps "T-12" of "T-1299"
+    s.write("docs/plans/long.md", titled(`${long}99`));
+    s.write("docs/plans/T-3.md", "no title here\n");
+    s.index();
+    expect(s.at("docs/plans/long.md").title).toEndWith(" T-12");
+    for (const rel of ["docs/plans/long.md", "docs/plans/T-3.md"]) expect(s.at(rel).parentId).toBeNull();
+  });
+
+  test("a card he opened again after its task closed stays open", () => {
+    const s = rig();
+    const r = s.task("a");
+    s.write("docs/plans/again.md", titled(`Again (T-${r.id})`));
+    s.index();
+    s.close(r.id, "done");
+    const id = s.at("docs/plans/again.md").id;
+    expect(getTask(s.db, id)!.status).toBe("done");
+    reopen(s, id, false, 6000);
+    s.index(7000);
+    expect(getTask(s.db, id)!.status).toBe("in_progress");
+  });
+
   test("an idle pass over 300 cards stays under 50 ms", () => {
     const s = rig();
     const r = s.task("a");
-    for (let i = 0; i < 300; i++) s.write(`docs/plans/p${i}${i % 2 ? `-t${r.id}` : ""}.md`, doc("draft"));
+    for (let i = 0; i < 300; i++) s.write(`docs/plans/p${i}${i % 2 ? `-t${r.id}` : ""}.md`, i % 4 ? doc("draft") : titled("Old (T-9999)"));
     s.index();
     s.index(2000);
     const start = performance.now();
