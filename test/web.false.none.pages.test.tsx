@@ -14,6 +14,7 @@ import { OverviewTable } from "../src/web/components/work.overview.page.tsx";
 import { OverviewError } from "../src/web/components/overview.error.tsx";
 import type { InboxLoad } from "../src/web/lib/inbox.conversations.ts";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
+import { resetManagerRows } from "../src/web/lib/managers.list.store.ts";
 import type { PeersOverview } from "../src/web/lib/peers.client.ts";
 import { loadError, NothingChosen } from "../src/web/pages/inbox.page.tsx";
 import type { OverviewRow } from "../src/web/lib/work.overview.ts";
@@ -59,6 +60,7 @@ afterAll(async () => {
 test("Central: held manager rows do not call a project idle, and nothing is planned only after a read", () => {
   const project = { project: "shop", cwd: "/p/shop", openTasks: 0, manager: { id: "m1", status: "idle" } } as unknown as CentralProject;
   const rows = [{ id: "m1", status: "waiting" }] as unknown as ManagerRow[];
+  resetManagerRows(); // no read on this visit: the list another test file read is still in the page-wide store
   const out = renderToStaticMarkup(<CentralProjects projects={[project]} more={0} rows={rows} needs={[]} now={Date.now()} unchecked onNavigate={() => {}} />);
   expect(out).toContain("Not checked yet");
   expect(out).not.toContain(">Idle<");
