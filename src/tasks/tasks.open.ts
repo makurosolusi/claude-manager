@@ -2,7 +2,10 @@ import type { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
+import { projectRootOf } from "../host/pins.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
+import { neverLookUp } from "../storage/path.real.ts";
+import { sameFolder } from "../storage/path.same.ts";
 import { allHanging, countsOf, placed, type HangCounts, type HangRow, type Turn } from "./tasks.hanging.ts";
 import { OPEN_STATUSES, type TaskPriority, type TaskStatus } from "./tasks.types.ts";
 
@@ -27,13 +30,17 @@ export interface OpenQuestion { id: number; text: string }
 /** A message of the owner, secrets masked, as task_inbox holds it (cut at INBOX_TEXT_MAX). `unfiled`: it is no task yet. */
 export interface OwnerOrder { uuid: string; at: number; text: string; unfiled?: true }
 /**
- * `projects` is keyed by the lower-cased project key: the same folder reaches tasks.db and the brain with different case on macOS.
+ * `projects` is keyed by the board's project key as it is; `openTitles` finds the key of a folder that is spelled another way.
  * `questions` and `orders` are keyed by manager, oldest first; absent in a file from before them, or when their table could not be read.
  */
 export interface OpenSnapshot {
   v: 1;
   managers: Record<string, OpenTask[]>;
   projects: Record<string, OpenTask[]>;
+  /** A merged project key and the one its rows went to. Absent in a file from before it, whose `projects` keys are in lower case. */
+  aliases?: Record<string, string>;
+  /** The folder each key of `projects` was made from; a key whose folder is not known has no entry. Absent in a file from before it. */
+  folders?: Record<string, string>;
   /** Of every open row of a key, also those left out of its list. */
   counts?: PerKey<HangCounts>;
   /** How many rows each list left out; a key with none has no entry. */
@@ -72,7 +79,21 @@ function optional<T>(what: string, read: () => T): T | undefined {
   }
 }
 
-interface Extra { id: number; project: string; origin: string | null; kind: string | null }
+interface Extra { id: number; project: string; cwd: string; origin: string | null; kind: string | null }
+
+const aliasesOf = (db: Database): Record<string, string> =>
+  Object.fromEntries(db.query<{ alias: string; key: string }, []>("SELECT alias, key FROM project_keys ORDER BY alias").all().map((r) => [r.alias, r.key]));
+
+/** Per project key the folder it was made from, of its oldest row that tells: a folder that is gone can answer with one above it. */
+function foldersOf(rows: Iterable<Extra>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const { project, cwd } of rows) {
+    if (out[project] !== undefined || neverLookUp(cwd)) continue;
+    const root = projectRootOf(cwd);
+    if (root.replace(/[^a-zA-Z0-9]/g, "-").toLowerCase() === project.toLowerCase()) out[project] = root;
+  }
+  return out;
+}
 
 /**
  * The snapshot as JSON: per manager and per project the open rows as hangingOf orders them, with its open questions and the
@@ -81,16 +102,19 @@ interface Extra { id: number; project: string; origin: string | null; kind: stri
 export function buildOpenSnapshot(db: Database): string {
   const { rows, extras } = db.transaction(() => ({
     rows: allHanging(db, Date.now()).rows,
-    extras: new Map(db.query<Extra, []>(`SELECT id, project, origin, kind FROM tasks WHERE status IN (${OPEN_STATUSES.map((s) => `'${s}'`).join(",")})`).all().map((e) => [e.id, e])),
+    extras: new Map(db.query<Extra, []>(`SELECT id, project, cwd, origin, kind FROM tasks WHERE status IN (${OPEN_STATUSES.map((s) => `'${s}'`).join(",")}) ORDER BY id`).all().map((e) => [e.id, e])),
   }))();
   const lists: PerKey<HangRow[]> = { managers: {}, projects: {} };
   for (const r of rows) {
     if (r.managerId) (lists.managers[r.managerId] ??= []).push(r);
-    (lists.projects[extras.get(r.id)!.project.toLowerCase()] ??= []).push(r);
+    (lists.projects[extras.get(r.id)!.project] ??= []).push(r);
   }
   const counts: PerKey<HangCounts> = { managers: {}, projects: {} };
   const cut: PerKey<number> = { managers: {}, projects: {} };
-  const snap: OpenSnapshot = { v: 1, managers: {}, projects: {}, counts, cut, questions: optional("open questions", () => questionsOf(db)), orders: optional("the owner's messages", () => ordersOf(db)) };
+  const snap: OpenSnapshot = {
+    v: 1, managers: {}, projects: {}, aliases: optional("merged project keys", () => aliasesOf(db)), folders: optional("project folders", () => foldersOf(extras.values())), counts, cut,
+    questions: optional("open questions", () => questionsOf(db)), orders: optional("the owner's messages", () => ordersOf(db)),
+  };
   for (const by of ["managers", "projects"] as const) {
     for (const [key, list] of Object.entries(lists[by])) {
       const kept: OpenTask[] = (snap[by][key] = []);
@@ -135,7 +159,28 @@ export function readOpenSnapshot(path = openSnapshotPath()): OpenSnapshot | null
   }
 }
 
-/** Titles of a manager's open tasks (`by: "managers"`) or a project's (`"projects"`), documents and notes left out, at most `max`; [] without a snapshot. */
-export function openTitles(by: "managers" | "projects", key: string, max = OPEN_PER_KEY): string[] {
-  return (readOpenSnapshot()?.[by][by === "projects" ? key.toLowerCase() : key] ?? []).filter((t) => t.turn !== "material").slice(0, max).map((t) => t.title);
+/**
+ * The key the snapshot has for a reader's project, as `canonKey` picks the board's: `key` itself, else the winner it was merged into,
+ * else the one that differs in letter case only and whose folder is proven to be the reader's `cwd`. Two folders may differ in just
+ * that (`My App`, `my-app`), so without a proof it stays `key`, which has no tasks.
+ */
+function projectIn(snap: OpenSnapshot, key: string, cwd?: string): string {
+  if (Object.hasOwn(snap.projects, key)) return key;
+  if (snap.aliases && Object.hasOwn(snap.aliases, key)) return snap.aliases[key]!;
+  const { folders } = snap;
+  if (!cwd || !folders || neverLookUp(cwd)) return key;
+  const alike = Object.keys(folders).filter((k) => k.toLowerCase() === key.toLowerCase());
+  if (!alike.length) return key;
+  const root = projectRootOf(cwd);
+  return alike.find((k) => sameFolder(folders[k]!, root)) ?? key;
+}
+
+/**
+ * Titles of a manager's open tasks (`by: "managers"`) or a project's (`"projects"`, with the reader's `cwd` also when its folder is
+ * spelled another way), documents and notes left out, at most `max`; [] without a snapshot.
+ */
+export function openTitles(by: "managers" | "projects", key: string, max = OPEN_PER_KEY, cwd?: string): string[] {
+  const snap = readOpenSnapshot();
+  if (!snap) return [];
+  return (snap[by][by === "projects" ? projectIn(snap, key, cwd) : key] ?? []).filter((t) => t.turn !== "material").slice(0, max).map((t) => t.title);
 }

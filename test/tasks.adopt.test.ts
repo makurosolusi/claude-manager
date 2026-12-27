@@ -11,7 +11,7 @@ const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
 const [A, B] = ["-tmp-a", "-tmp-b"];
-const chat = (id: string, o: Partial<AdoptChat> = {}): AdoptChat => ({ id, projectKey: A, mode: "chat", pinned: false, createdAt: "2026-12-01T00:00:00.000Z", ...o });
+const chat = (id: string, o: Partial<AdoptChat> = {}): AdoptChat => ({ id, cwd: "/tmp/a", projectKey: A, mode: "chat", pinned: false, createdAt: "2026-12-01T00:00:00.000Z", ...o });
 
 function setup() {
   const d = mkdtempSync(join(tmpdir(), "tasks-adopt-"));
@@ -76,6 +76,24 @@ test("a gone chat with work in two projects: each part goes to the chat of its p
   s.db.run("INSERT INTO project_keys (alias, key) VALUES ('-tmp-B', ?)", [B]);
   expect(adoptWork(s.db, [chat("a"), chat("b", { projectKey: "-tmp-B" })])).toEqual({ moved: 2, noChat: 0 });
   expect(s.owners("tasks")).toEqual(["a", "b"]);
+});
+
+test("chats removed one after another: the work follows to each next one, waits while there is none, and goes to a new chat", () => {
+  const s = setup();
+  const [a, b, c] = [chat("a", { pinned: true }), chat("b"), chat("c", { createdAt: "2026-11-01T00:00:00.000Z" })];
+  s.task(A, "a");
+  s.ask(A, "a");
+  s.message(A, "a");
+  const holders = () => [...s.owners("tasks"), ...s.owners("owner_questions"), ...s.owners("task_inbox")];
+  expect(adoptWork(s.db, [a, b, c])).toEqual({ moved: 0, noChat: 0 });
+  for (const [left, heir] of [[[b, c], "b"], [[c], "c"]] as const) {
+    expect(adoptWork(s.db, left)).toEqual({ moved: 3, noChat: 0 });
+    expect(holders()).toEqual([heir, heir, heir]);
+  }
+  for (let i = 0; i < 2; i++) expect(adoptWork(s.db, [])).toEqual({ moved: 0, noChat: 3 });
+  expect(holders()).toEqual(["c", "c", "c"]);
+  expect(adoptWork(s.db, [chat("d")])).toEqual({ moved: 3, noChat: 0 });
+  expect(holders()).toEqual(["d", "d", "d"]);
 });
 
 test("moveOpenWork without a project takes all of the chat's open work, with one only that part", () => {

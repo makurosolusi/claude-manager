@@ -3,6 +3,7 @@ import { chmodSync, existsSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { projectKeyOf, projectRootOf } from "../host/pins.ts";
 import { neverLookUp } from "../storage/path.real.ts";
+import { sameFolder } from "../storage/path.same.ts";
 import { holdOf } from "./tasks.decide.ts";
 import { addHistory, applyStep, getTask } from "./tasks.store.ts";
 import { isOpen, taskRef } from "./tasks.types.ts";
@@ -52,27 +53,44 @@ function rootsOf(db: Database, keys: readonly string[], managers: readonly { pro
   return roots;
 }
 
-/** The key a filter or a lookup uses for `key`: a merged key's winner, else a key that has rows, else (where disks fold case) the one that differs in letter case only. */
-export function canonKey(db: Database, key: string, platform: NodeJS.Platform = process.platform): string {
+/** What the disk said of a folder, per way to compare and database: a chat list is read far too often to ask it each time. */
+const proven = new WeakMap<SameFolder, WeakMap<Database, Map<string, string>>>();
+function provenIn(same: SameFolder, db: Database): Map<string, string> {
+  const perDb = proven.get(same) ?? new WeakMap<Database, Map<string, string>>();
+  const seen = perDb.get(db) ?? new Map<string, string>();
+  proven.set(same, perDb.set(db, seen));
+  return seen;
+}
+
+/** Which of the `alike` keys is the folder `cwd`, else `key`. Kept once the folders were there to compare; a missing one is looked at again. */
+function keyOfFolder(db: Database, key: string, alike: readonly string[], cwd: string, same: SameFolder): string {
+  const seen = provenIn(same, db);
+  const question = JSON.stringify([key, cwd, ...alike]);
+  const known = seen.get(question);
+  if (known !== undefined) return known;
+  const root = projectRootOf(cwd);
+  const roots = rootsOf(db, alike);
+  const found = alike.find((k) => [...roots.get(k)!].some((r) => same(r, root)));
+  const allThere = () => existsSync(cwd) && alike.every((k) => roots.get(k)!.size > 0 && [...roots.get(k)!].every((r) => existsSync(r)));
+  if (found !== undefined || allThere()) seen.set(question, found ?? key);
+  return found ?? key;
+}
+
+/**
+ * The key the board has for `key`: a merged key's winner, else a key that has rows, else the one that differs in letter case only
+ * and is proven to stand for the folder `cwd`. Two folders may differ in just that (`My App`, `my-app`), so without a `cwd` or a
+ * proof it is `key` itself.
+ */
+export function canonKey(db: Database, key: string, cwd?: string, same: SameFolder = sameFolder): string {
   const alias = aliasOf(db, key);
   if (alias !== null) return alias;
-  if (isKnown(db, key) || (platform !== "darwin" && platform !== "win32")) return key;
+  if (!cwd || neverLookUp(cwd) || isKnown(db, key)) return key;
   const alike = alikeKeys(db, key);
-  return alike.length === 1 ? alike[0]! : key;
+  return alike.length ? keyOfFolder(db, key, alike, cwd, same) : key;
 }
 
 /** The project key of a new row made in `cwd`: the key its folder has already, however it is spelled. */
-export function projectKeyIn(db: Database, cwd: string, same: SameFolder): string {
-  const key = projectKeyOf(cwd);
-  const alias = aliasOf(db, key);
-  if (alias !== null) return alias;
-  if (isKnown(db, key)) return key;
-  const alike = alikeKeys(db, key);
-  if (!alike.length) return key;
-  const root = projectRootOf(cwd);
-  const roots = rootsOf(db, alike);
-  return alike.find((k) => [...roots.get(k)!].some((r) => same(r, root))) ?? key;
-}
+export const projectKeyIn = (db: Database, cwd: string, same: SameFolder): string => canonKey(db, projectKeyOf(cwd), cwd, same);
 
 /**
  * Folds the rows of a folder that has several keys onto one: the key its chats use, else the one with most rows. Documents and

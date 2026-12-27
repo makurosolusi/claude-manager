@@ -33,7 +33,7 @@ function gitContext(cwd: string): string[] {
 }
 
 /** Titles of this project's open tasks, from the host's snapshot (hooks never open tasks.db). */
-const openTaskTitles = (key: string): string[] => openTitles("projects", key, MAX_TASKS);
+const openTaskTitles = (s: NoteScope): string[] => openTitles("projects", s.key, MAX_TASKS, s.cwd);
 
 function checkpointLines(key: string): string[] {
   const path = join(brainDir(key), "_checkpoint.json");
@@ -45,7 +45,7 @@ function checkpointLines(key: string): string[] {
 /** Words of the current task: branch, git status paths, the project's open tasks and the checkpoint's tasks and refs. */
 export function taskWords(s: NoteScope): Set<string> {
   const lines: string[] = [];
-  for (const [what, read] of [["git context", () => gitContext(s.cwd)], ["open tasks", () => openTaskTitles(s.key)], ["checkpoint", () => checkpointLines(s.key)]] as const) {
+  for (const [what, read] of [["git context", () => gitContext(s.cwd)], ["open tasks", () => openTaskTitles(s)], ["checkpoint", () => checkpointLines(s.key)]] as const) {
     try {
       lines.push(...read());
     } catch (err) {

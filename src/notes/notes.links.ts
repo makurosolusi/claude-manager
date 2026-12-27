@@ -41,7 +41,7 @@ export function itemToTask(d: LinkDeps, loc: Loc, note: Note, key: string, cwd: 
   const known = item.taskNo === null ? null : getTask(d.db, item.taskNo);
   if (known) return known;
   const doc = itemDoc(note.id, key);
-  const project = canonKey(d.db, note.project);
+  const project = canonKey(d.db, note.project, cwd);
   const task = upsertTask(d.db, { project, cwd, scope: `note:${project}`, source: "owner", title: item.text.slice(0, TASK_TITLE_MAX), extId: doc, kind: "item", doc, status: item.checked ? "done" : "todo" }, by, d.now()).task;
   saveNote(loc, { body: patchChecklist(note.body, [{ line: item.line, taskNo: task.id }]) }, { etag: note.etag, now: d.now() });
   return task;

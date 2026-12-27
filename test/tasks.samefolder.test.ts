@@ -92,7 +92,7 @@ describe("mergeFolders", () => {
     expect(rows(s.db, "SELECT text, state FROM owner_questions")).toEqual([{ text: "which one?", state: "open" }]);
     expect(s.lines).toEqual([`tasks: merged ${s.L} into ${s.W}: 7 tasks, 1 messages, 1 questions, 1 news, 4 double`]);
     // The old key still finds the project.
-    expect(canonKey(s.db, s.L, "linux")).toBe(s.W);
+    expect(canonKey(s.db, s.L)).toBe(s.W);
     expect(listTasks(s.db, { project: canonKey(s.db, s.L) }).items.length).toBeGreaterThan(0);
   });
 
@@ -274,7 +274,7 @@ describe("mergeFolders", () => {
     // The next start has a chat on W: the older aliases follow to the new winner.
     s.add("W");
     expect(s.merge().moved).toBe(4);
-    expect([s.L, third, s.W].map((k) => canonKey(s.db, k, "linux"))).toEqual([s.W, s.W, s.W]);
+    expect([s.L, third, s.W].map((k) => canonKey(s.db, k))).toEqual([s.W, s.W, s.W]);
   });
 
   test("an empty database and 2,000 rows cost no write and little time", () => {
@@ -293,33 +293,74 @@ describe("mergeFolders", () => {
 });
 
 describe("the key of a folder", () => {
-  test("a filter: alias, then a known key, then letter case where disks fold it, else as given", () => {
+  test("alias, then a known key, then the same folder's key; without a folder, or in another one, as given", () => {
     const s = setup();
-    expect(canonKey(s.db, s.L, "darwin")).toBe(s.L);
+    expect(canonKey(s.db, s.L, s.other, fold)).toBe(s.L);
     s.add("W");
-    expect(canonKey(s.db, s.L, "darwin")).toBe(s.W);
-    expect(canonKey(s.db, s.L, "win32")).toBe(s.W);
-    expect(canonKey(s.db, s.L, "linux")).toBe(s.L);
+    expect(canonKey(s.db, s.L, s.other, fold)).toBe(s.W);
+    expect(canonKey(s.db, s.L, s.other, () => false)).toBe(s.L);
+    expect(canonKey(s.db, s.L)).toBe(s.L);
     s.add("L");
-    expect(canonKey(s.db, s.L, "darwin")).toBe(s.L);
-    // Two keys fit: neither is guessed.
-    expect(canonKey(s.db, s.W.toUpperCase(), "darwin")).toBe(s.W.toUpperCase());
+    expect(canonKey(s.db, s.L, s.other, fold)).toBe(s.L);
     s.merge();
-    expect(canonKey(s.db, s.L, "linux")).toBe(s.W);
+    expect(canonKey(s.db, s.L)).toBe(s.W);
+  });
+
+  test("two folders whose keys differ in letter case only stay two projects, asked of the real disk", () => {
+    const s = setup();
+    const [first, second] = [join(s.top, "My App"), join(s.top, "my-app")];
+    mkdirSync(first);
+    mkdirSync(second);
+    upsertTask(s.db, { project: projectKeyOf(first), cwd: first, title: "x", source: "manager" }, "host", 1);
+    expect(projectKeyOf(first).toLowerCase()).toBe(projectKeyOf(second).toLowerCase());
+    expect(canonKey(s.db, projectKeyOf(second), second)).toBe(projectKeyOf(second));
+    expect(canonKey(s.db, projectKeyOf(second))).toBe(projectKeyOf(second));
+  });
+
+  test("a folder that is gone, an empty one and one never looked up: the key as given", () => {
+    const s = setup();
+    s.add("W");
+    const gone = join(s.top, "Proj-Gone");
+    s.run("UPDATE tasks SET project = ?, cwd = ?", projectKeyOf(gone), gone);
+    const typed = join(s.top, "proj-gone");
+    for (const cwd of [typed, "", "/Library/Containers/x", undefined]) expect(canonKey(s.db, projectKeyOf(typed), cwd)).toBe(projectKeyOf(typed));
+  });
+
+  test("the disk is asked once per key and folder, whatever it said; a missing folder is asked again", () => {
+    const s = setup();
+    s.add("W");
+    const here = join(s.top, "P.roj");
+    mkdirSync(here);
+    const counted = (answer: boolean) => {
+      let n = 0;
+      return { same: () => (n++, answer), asked: () => n };
+    };
+    const [yes, no, missing] = [counted(true), counted(false), counted(false)];
+    for (let i = 0; i < 3; i++) {
+      expect(canonKey(s.db, s.L, here, yes.same)).toBe(s.W);
+      expect(canonKey(s.db, s.L, here, no.same)).toBe(s.L);
+      expect(canonKey(s.db, s.L, join(s.top, "not-there"), missing.same)).toBe(s.L);
+    }
+    expect([yes.asked(), no.asked(), missing.asked()]).toEqual([1, 1, 3]);
+    // Rows of its own, then a merge, count at once.
+    s.add("L");
+    expect(canonKey(s.db, s.L, here, yes.same)).toBe(s.L);
+    s.merge();
+    expect(canonKey(s.db, s.L, here, no.same)).toBe(s.W);
   });
 
   test("a lookup reads the board's own tables only: news is no project, a missing news table fails nothing, a missing board table does", () => {
     const s = setup();
     s.news(s.W);
-    expect(canonKey(s.db, s.L, "darwin")).toBe(s.L);
+    expect(canonKey(s.db, s.L, s.other, fold)).toBe(s.L);
     expect(projectKeyIn(s.db, s.other, fold)).toBe(s.L);
     s.db.run("DROP TABLE central_news");
     s.add("W");
-    expect(canonKey(s.db, s.W, "darwin")).toBe(s.W);
-    expect(canonKey(s.db, s.L, "darwin")).toBe(s.W);
+    expect(canonKey(s.db, s.W, s.cwd, fold)).toBe(s.W);
+    expect(canonKey(s.db, s.L, s.other, fold)).toBe(s.W);
     expect(projectKeyIn(s.db, s.other, fold)).toBe(s.W);
     s.db.run("DROP TABLE owner_questions");
-    expect(() => canonKey(s.db, s.L, "darwin")).toThrow("no such table: owner_questions");
+    expect(() => canonKey(s.db, s.L, s.other, fold)).toThrow("no such table: owner_questions");
   });
 
   test("a new row: the key the same folder has already, its own when the folder is another", () => {

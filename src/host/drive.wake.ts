@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { autopilotOn, driveOn, recordAutopilot } from "../policy/autopilot.record.ts";
 import {
-  dayOf, DRIVE_GAP_MIN, DRIVE_MAX_NO_PROGRESS, DRIVE_STALE_DAYS, driveDecision, driveWakeText, emptyDriveState, heldBack, nextGapMs, stoppedExit, taskSig,
+  dayOf, DRIVE_GAP_MIN, DRIVE_MAX_NO_PROGRESS, DRIVE_STALE_DAYS, DRIVE_TEXT_STALE, driveDecision, driveWakeText, emptyDriveState, heldBack, nextGapMs, stoppedExit, taskSig,
   type DriveInput, type DriveState, type DriveTask,
 } from "./drive.rules.ts";
 import type { ManagerRecord } from "./host.types.ts";
@@ -19,7 +19,10 @@ import type { WaitingOn } from "./waiting.on.ts";
 /** How often the host runs `DriveWake.tick`. */
 export const DRIVE_TICK_MS = 60_000;
 const MIN_MS = 60_000;
-const STALE_MS = DRIVE_STALE_DAYS * 24 * 60 * MIN_MS;
+const DAY_MS = 24 * 60 * MIN_MS;
+const STALE_MS = DRIVE_STALE_DAYS * DAY_MS;
+/** Untouched work goes alone, with no wake to ride on, only this long after the last time some of it was named. */
+const ALONE_GAP_MS = DAY_MS;
 const OPEN_IN = OPEN_STATUSES.map((s) => `'${s}'`).join(",");
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -90,6 +93,10 @@ function staleTasks(db: Database, managerId: string, rows: readonly HangRow[], s
   ).all(managerId).map((x) => [x.id, x.at]));
   return tasksFrom(db, managerId, old.filter((r) => (said.get(r.id) ?? -1) < r.updatedAt));
 }
+
+/** When untouched work of this manager was last named; 0 = never. */
+const lastNamed = (db: Database, managerId: string): number =>
+  db.query<{ at: number | null }, [string]>("SELECT MAX(r.at) AS at FROM task_reminded r JOIN tasks t ON t.id = r.task_id WHERE t.manager_id = ?").get(managerId)?.at ?? 0;
 
 function loadState(db: Database, managerId: string): DriveState {
   return db.query<DriveState, [string]>(
@@ -168,10 +175,10 @@ export class DriveWake {
       s = { ...s, noProgress: DRIVE_MAX_NO_PROGRESS };
       saveState(db, m.id, s);
     }
-    // Untouched work rides on a wake, or goes alone when there is none to send.
+    // Untouched work rides on a wake, or goes alone, at most once a day, when there is none to send.
     const mayCarry = dec.wake || stopped || dec.why === "no-open-tasks";
     const stale = mayCarry ? staleTasks(db, m.id, rows, stopped, now) : [];
-    const held = !dec.wake && stale.length ? heldBack(s, now) : null;
+    const held = !dec.wake && stale.length ? (heldBack(s, now) ?? (now - lastNamed(db, m.id) < ALONE_GAP_MS ? "named-today" : null)) : null;
     if (!dec.wake && (!stale.length || held)) {
       const at = held === "gap" ? s.nextAt : dec.nextAt;
       return void (at ? this.due.set(m.id, at) : this.due.delete(m.id));
@@ -183,11 +190,9 @@ export class DriveWake {
     const next: DriveState = dec.wake
       ? { day, count, noProgress: dec.noProgress, sigAtWake: taskSig(tasks), nextAt: now + nextGapMs(dec.noProgress), wokeAt: now }
       : { ...s, day, count, nextAt: now + DRIVE_GAP_MIN * MIN_MS };
-    // Written before the send, so a host that stops here does not say it twice.
-    db.transaction(() => {
-      saveState(db, m.id, next);
-      for (const t of stale) db.run("INSERT OR REPLACE INTO task_reminded (task_id, at) VALUES (?, ?)", [t.id, now]);
-    })();
+    // The state is saved before the send, so a host that stops in between does not wake it twice; the untouched rows count as
+    // named only after it, so that host names them at its next wake. Those the text only counts stay due for a later one.
+    saveState(db, m.id, next);
     const untouched = stale.length ? `, ${stale.length} untouched` : "";
     this.d.log(`manager ${m.id}: drive woke it (${tasks.length} open${untouched})`);
     try {
@@ -195,14 +200,14 @@ export class DriveWake {
     } catch (err) {
       // A failed send still uses a slot of the day and waits the base gap again, so a broken manager is retried slowly, not every minute.
       const nextAt = now + DRIVE_GAP_MIN * MIN_MS;
-      db.transaction(() => {
-        saveState(db, m.id, { ...s, day, count, nextAt });
-        for (const t of stale) db.run("DELETE FROM task_reminded WHERE task_id = ?", [t.id]);
-      })();
+      saveState(db, m.id, { ...s, day, count, nextAt });
       this.due.set(m.id, nextAt);
       return void this.d.log(`manager ${m.id}: drive wake failed: ${msg(err)}`);
     }
     this.due.set(m.id, next.nextAt);
+    db.transaction(() => {
+      for (const t of stale.slice(0, DRIVE_TEXT_STALE)) db.run("INSERT OR REPLACE INTO task_reminded (task_id, at) VALUES (?, ?)", [t.id, now]);
+    })();
     const what = tasks.length ? `${tasks.length} open task${tasks.length === 1 ? "" : "s"}` : `${stale.length} untouched task${stale.length === 1 ? "" : "s"}`;
     await this.record("driven", projectRootOf(m.cwd), `woke manager ${m.id} with ${what}`);
   }

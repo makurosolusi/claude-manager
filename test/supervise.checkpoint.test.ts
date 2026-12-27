@@ -166,7 +166,8 @@ describe("open tasks snapshot", () => {
     expect(writeOpenSnapshot(db, text)).toBe(text); // unchanged: not rewritten
     db.close();
     expect(openTitles("managers", SID)).toEqual(["snap one"]);
-    expect(openTitles("projects", "-Users-x-Projects-projA")).toEqual(["snap one"]); // the brain key differs in case;
+    expect(openTitles("projects", "-Users-x-projects-projA")).toEqual(["snap one"]);
+    expect(openTitles("projects", "-Users-x-Projects-projA")).toEqual([]); // another letter case is not known to be the same folder
     expect(openTitles("projects", "projB")).toHaveLength(OPEN_PER_KEY);
     expect(openTitles("managers", "nobody")).toEqual([]);
   });

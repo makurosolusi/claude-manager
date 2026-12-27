@@ -200,7 +200,7 @@ const UNAVAILABLE = 503;
 
 /** `reg` whose chats carry the key their folder has on the board, so no reader compares or stores another spelling. */
 const boardHost = (db: Database, reg: TasksHost): TasksHost => ({
-  list: () => reg.list().map((m) => ({ ...m, projectKey: canonKey(db, m.projectKey) })),
+  list: () => reg.list().map((m) => ({ ...m, projectKey: canonKey(db, m.projectKey, m.cwd) })),
   recordExit: (id, patch) => reg.recordExit(id, patch),
   workerList: (id) => reg.workerList(id),
   workerControl: (id) => reg.workerControl(id),
@@ -286,8 +286,10 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
   });
   /** Outside `verbs`: it answers later (the picture is re-encoded first) and changes no task. */
   const shareProof = (a: ProofShareArgs) => addProof({ db, host, now, log }, a);
+  /** The board's key for the project a page asks for: it sends a key only, so the folder is that of a chat with the same key. */
+  const boardKey = (key: string) => canonKey(db, key, d.reg.list().find((m) => m.projectKey === key)?.cwd);
   /** The filter `a` with its project as the board has it. */
-  const onBoard = <T extends { project?: string }>(a: T): T => (typeof a.project === "string" ? { ...a, project: canonKey(db, a.project) } : a);
+  const onBoard = <T extends { project?: string }>(a: T): T => (typeof a.project === "string" ? { ...a, project: boardKey(a.project) } : a);
   const verbs: { [V in Exclude<keyof TasksVerbs, "tasks.proof.add">]:(a: TasksVerbs[V]["args"]) => TasksVerbs[V]["result"] } = {
     "tasks.list": (a) => {
       try {
@@ -339,9 +341,9 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
       if (channel !== "backfill") guarded(`reading the owner message ${uuid} of manager ${m.id}`, () => d.onOwnerText?.({ managerId: m.id, uuid, text, channel }));
       return res;
     },
-    "tasks.inbox": (a) => ({ items: listInbox(db, { ...(a?.managerId ? { managerId: String(a.managerId) } : {}), ...(a?.project ? { project: canonKey(db, String(a.project)) } : {}), ...(typeof a?.limit === "number" ? { limit: a.limit } : {}), ...(a?.visible === true ? { visible: true } : {}) }) }),
+    "tasks.inbox": (a) => ({ items: listInbox(db, { ...(a?.managerId ? { managerId: String(a.managerId) } : {}), ...(a?.project ? { project: boardKey(String(a.project)) } : {}), ...(typeof a?.limit === "number" ? { limit: a.limit } : {}), ...(a?.visible === true ? { visible: true } : {}) }) }),
     "tasks.byMessage": (a) => ({ items: tasksByMessage(db, a?.uuids) }),
-    "tasks.usual": (a) => ({ samples: usualSamples(db, canonKey(db, String(a?.project ?? "")), now()) }),
+    "tasks.usual": (a) => ({ samples: usualSamples(db, boardKey(String(a?.project ?? "")), now()) }),
     "tasks.file": (a) => fileRows({ db, now, ...(d.originOf ? { originOf: d.originOf } : {}),
       onFiled: (id, title) => {
         try { d.retitle?.(id, title); } catch (err) { d.log(`tasks: chat title of manager ${id} not set from the filed request: ${(err as Error).message}`); }

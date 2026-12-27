@@ -241,13 +241,13 @@ export function startQuestions(d: QuestionsDeps): Questions {
       if (same) return same;
       if (a.taskId !== undefined) {
         const t = typeof a.taskId === "number" ? getTask(db, a.taskId) : null;
-        if (!t || t.project !== canonKey(db, m.projectKey)) throw new CliError(`no task ${String(a.taskId).slice(0, 20)} in this project`, 1, "not_found");
+        if (!t || t.project !== canonKey(db, m.projectKey, m.cwd)) throw new CliError(`no task ${String(a.taskId).slice(0, 20)} in this project`, 1, "not_found");
         if (!OPEN_STATUSES.includes(t.status)) throw conflict(`${taskRef(t.id)} is ${t.status}; file the question without it`);
       }
       if (open.length >= OPEN_MAX) throw conflict(`${OPEN_MAX} questions are open in this chat; close the ones that are settled first`);
       return null;
     };
-    const add = (pictures: string[]) => addQuestion(db, { managerId: m.id, project: canonKey(db, m.projectKey), taskId: a.taskId ?? null, text, recommend, options, pictures, source: "tool", askedAt: now() });
+    const add = (pictures: string[]) => addQuestion(db, { managerId: m.id, project: canonKey(db, m.projectKey, m.cwd), taskId: a.taskId ?? null, text, recommend, options, pictures, source: "tool", askedAt: now() });
     let existing = standing();
     if (existing) return { question: existing, existing: true };
     let question: OwnerQuestion;
@@ -346,7 +346,7 @@ export function startQuestions(d: QuestionsDeps): Questions {
       const text = typeof x?.text === "string" ? cut(dataLine(x.text), QUESTION_MAX) : "";
       if (!text || room <= 0 || known.some((k) => sameQuestion(text, k)) || justFiled.some((q) => pointsBackTo(text, q.text)) || over.some((q) => exactQuestion(text, q.text))) continue;
       const recommend = typeof x?.recommend === "string" ? cut(dataLine(x.recommend), RECOMMEND_MAX) : "";
-      added.push(addQuestion(db, { managerId: m.id, project: canonKey(db, m.projectKey), taskId: null, text, recommend: recommend || null, options: [], source: "prose", askedAt: now() }));
+      added.push(addQuestion(db, { managerId: m.id, project: canonKey(db, m.projectKey, m.cwd), taskId: null, text, recommend: recommend || null, options: [], source: "prose", askedAt: now() }));
       known.push(text);
       room--;
     }

@@ -5,11 +5,11 @@ import { canonKey } from "./tasks.samefolder.ts";
 
 // Open work of a chat that was removed gets a living chat of the same project (docs/plans/nothing-forgotten-t2061.md, package F).
 
-export type AdoptChat = Pick<ManagerRecord, "id" | "projectKey" | "mode" | "pinned" | "createdAt" | "unattended" | "central">;
+export type AdoptChat = Pick<ManagerRecord, "id" | "cwd" | "projectKey" | "mode" | "pinned" | "createdAt" | "unattended" | "central">;
 
 /** The chat that takes over work of project `key`: its pinned one, else its newest; never one that works alone, a terminal, or Central. */
 function heirOf(db: Database, managers: readonly AdoptChat[], key: string): string | null {
-  const fit = managers.filter((m) => m.mode === "chat" && !m.unattended && !m.central && canonKey(db, m.projectKey) === key);
+  const fit = managers.filter((m) => m.mode === "chat" && !m.unattended && !m.central && canonKey(db, m.projectKey, m.cwd) === key);
   fit.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt));
   return fit[0]?.id ?? null;
 }

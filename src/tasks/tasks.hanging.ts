@@ -143,11 +143,10 @@ export function countsOf(rows: readonly HangRow[]): HangCounts {
 
 const listOf = (rows: HangRow[]): Hanging => ({ rows: placed(rows), counts: countsOf(rows) });
 
-/** The open rows of a project (any letter case) and/or a manager. `now` is the reader's clock; a hold ends when tasks.decide returns it. */
+/** The open rows of a project (its key as the board has it, see `canonKey`) and/or a manager. `now` is the reader's clock; a hold ends when tasks.decide returns it. */
 export function hangingOf(db: Database, a: { project?: string; managerId?: string; now: number }): Hanging {
-  const project = a.project?.toLowerCase();
   return listOf(judged(db)
-    .filter(({ row }) => (project === undefined || row.project.toLowerCase() === project) && (a.managerId === undefined || row.managerId === a.managerId))
+    .filter(({ row }) => (a.project === undefined || row.project === a.project) && (a.managerId === undefined || row.managerId === a.managerId))
     .map((j) => j.hang));
 }
 

@@ -81,7 +81,7 @@ export function reportProofs(d: ReportProofDeps): { onEvent(e: HostEvent): void;
   const turns = new Map<string, Said[]>();
   let queue = Promise.resolve();
   /** The chats under their project's own key, as the tasks hold it; `addProof` checks the same one. */
-  const host: ReportProofDeps["host"] = { list: () => d.host.list().map((m) => ({ ...m, projectKey: canonKey(d.db, m.projectKey) })) };
+  const host: ReportProofDeps["host"] = { list: () => d.host.list().map((m) => ({ ...m, projectKey: canonKey(d.db, m.projectKey, m.cwd) })) };
 
   /** What `task_proofs.source` says was handed in, by this or by `proof_share`: each file's hash, and "after:before" for a pair. */
   const keptOn = (task: number): Set<string> =>

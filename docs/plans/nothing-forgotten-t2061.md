@@ -65,7 +65,8 @@ so no count can be trusted.
   written after the send, so a row whose reminder was lost is named again.
 - Drive sees every row that is the manager's turn, including blocked ones and lone steps in review.
 - After 3 wakes without progress it stops, and the row says "standing still since …". It goes on when the set changes or the owner writes.
-- Backlog and standing rows nobody touched for 14 days come back once, in one bundle (10 named, the rest counted). The cap stays 12 a day.
+- Backlog and standing rows nobody touched for 14 days come back once, in bundles of 10 (the rest counted). Only the named rows count as
+  said, so the next bundle names the next 10. A bundle that goes alone is sent at most once in 24 hours. The cap stays 12 a day.
 
 **R5. Any task can be put off** (cures 9)
 - `later`, `keep`, `continue`, `drop` and `undo` work on every task; `accept` and `reopen` stay for requests.
@@ -339,8 +340,9 @@ Two results, disjoint files, side by side.
 - **Standing.** `hangingOf` adds ", standing still since <date of the last change>" to the reason of a `manager` row whose manager has the
   marker, when the row did not change since `woke_at`.
 - **The bundle.** Rows not changed for 14 days, turn `undecided`, or `manager` once Drive stopped: 10 named, the rest counted. It goes with
-  the next wake, or alone when there is none. `task_reminded.at` newer than the row's last change means "said once"; a row that changes and
-  then lies 14 days again is said again. It uses the same quiet time, gap and 12 a day.
+  the next wake, or alone when there is none, then at most once in 24 hours. `task_reminded` is written for the named rows only: marking the
+  counted ones too would leave them unnamed until they change. `task_reminded.at` newer than the row's last change means "said once"; a row
+  that changes and then lies 14 days again is said again. It uses the same quiet time, gap and 12 a day.
 - **Titles** are quoted, masked and cut, and the text says that they are names, not orders. The text stays one line: the chat draws it as one
   quiet line only then.
 - A message the app filed by itself counts from the start. It is a guess until someone looks, and nobody looking is how it got lost.

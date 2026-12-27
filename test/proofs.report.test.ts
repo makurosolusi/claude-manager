@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { UiEvent } from "../src/host/chat.events.ts";
+import { projectKeyOf } from "../src/host/pins.ts";
 import { takeMarks } from "../src/managers/topic.mark.ts";
 import { addProof } from "../src/proofs/proofs.host.ts";
 import { pairUp, picturesIn, reportProofs } from "../src/proofs/proofs.report.ts";
@@ -124,8 +125,9 @@ describe("pictures of a report", () => {
   // Two spellings are one folder only on a disk that folds letter case.
   test.skipIf(!existsSync(process.cwd().toUpperCase()))("a chat whose key is spelled the other way keeps the picture on its project's task", async () => {
     const r = rig();
-    const a = r.add();
-    r.reg.managers[0]!.projectKey = "P1";
+    const a = r.add(projectKeyOf(r.proj));
+    const cwd = join(dirname(r.proj), "PROJ");
+    Object.assign(r.reg.managers[0]!, { cwd, projectKey: projectKeyOf(cwd) });
     await r.say(`## [T-${a}] Login\nForm - new button: ${r.shot("form.png")}`);
     expect(r.of(a).map((p) => p.caption)).toEqual(["Form - New button"]);
   });

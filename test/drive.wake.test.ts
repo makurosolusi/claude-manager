@@ -8,7 +8,7 @@ import { hangingOf } from "../src/tasks/tasks.hanging.ts";
 import { ownerSaid } from "../src/tasks/tasks.proof.ts";
 import { addQuestion, answerQuestion, closeQuestion } from "../src/tasks/questions.store.ts";
 import { upsertRun } from "../src/tasks/tasks.store.ts";
-import { DRIVE_GAP_MIN, DRIVE_IDLE_MIN, DRIVE_MAX_NO_PROGRESS, taskSig } from "../src/host/drive.rules.ts";
+import { DRIVE_GAP_MIN, DRIVE_IDLE_MIN, DRIVE_MAX_NO_PROGRESS, DRIVE_TEXT_STALE, taskSig } from "../src/host/drive.rules.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import type { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
@@ -37,7 +37,7 @@ function rec(id: string, o: Partial<ManagerRecord> = {}): ManagerRecord {
   };
 }
 
-function setup(managers: ManagerRecord[], o: { on?: boolean; driveOn?: boolean; paused?: boolean; busy?: boolean; sendFails?: boolean } = {}) {
+function setup(managers: ManagerRecord[], o: { on?: boolean; driveOn?: boolean; paused?: boolean; busy?: boolean; sendFails?: boolean; sendHangs?: boolean } = {}) {
   const sent: { id: string; text: string; from: string }[] = [];
   const records: { kind: string; detail: string }[] = [];
   const logs: string[] = [];
@@ -47,6 +47,7 @@ function setup(managers: ManagerRecord[], o: { on?: boolean; driveOn?: boolean; 
     send: async (id: string, text: string, _uuid: string, from: string) => {
       if (o.sendFails) throw new Error("spawn failed");
       sent.push({ id, text, from });
+      if (o.sendHangs) await new Promise(() => undefined);
     },
     waitingOn: () => (o.busy ? { kind: "timer", due: "x", label: "automatic resume" } : null),
   } as unknown as ManagerRegistry;
@@ -64,6 +65,10 @@ const step = (parentId: number, status: string, assignee: string | null = null) 
   db.run("UPDATE tasks SET parent_id = ? WHERE id = ?", [parentId, id]);
   return id;
 };
+
+const untouched = (count: number) => Array.from({ length: count }, (_, i) => addTask("a", { status: "backlog", title: `old ${i}` }));
+/** The tasks a wake text names, in its order. */
+const namedIn = (text: string) => [...text.matchAll(/T-(\d+) "/g)].map((x) => Number(x[1]));
 
 describe("DriveWake", () => {
   test("wakes an idle manager once with an app turn and records it; no second wake inside the gap", async () => {
@@ -197,6 +202,85 @@ describe("DriveWake", () => {
     await s.drive.tick();
     expect(state()).toMatchObject({ count: 1, no_progress: 0, sig: null, woke_at: 0, next_at: s.clock.now + DRIVE_GAP_MIN * MIN });
     expect(db.query("SELECT * FROM task_reminded").all()).toEqual([]);
+  });
+
+  test("a host that dies during the send: no second wake inside the gap, and the next one names the untouched rows, once", async () => {
+    const id = addTask("a", { status: "backlog" });
+    const named = `Not touched for 14 days: T-${id} `;
+    const died = setup([rec("a")], { sendHangs: true });
+    died.clock.now = T0 + 15 * DAY;
+    void died.drive.tick();
+    await Bun.sleep(0);
+    expect(died.sent).toHaveLength(1);
+    const next = setup([rec("a")]);
+    next.clock.now = died.clock.now + DRIVE_GAP_MIN * MIN - 1;
+    await next.drive.tick();
+    expect(next.sent).toHaveLength(0);
+    next.clock.now++;
+    await next.drive.tick();
+    expect(next.sent.map((x) => x.text)).toEqual([expect.stringContaining(named)]);
+    next.clock.now += DAY;
+    await next.drive.tick();
+    expect(next.sent).toHaveLength(1);
+  });
+
+  test("untouched rows of a send that failed are named by the next one", async () => {
+    const id = addTask("a", { status: "backlog" });
+    const failing = setup([rec("a")], { sendFails: true });
+    failing.clock.now = T0 + 15 * DAY;
+    await failing.drive.tick();
+    const s = setup([rec("a")]);
+    s.clock.now = failing.clock.now + DRIVE_GAP_MIN * MIN;
+    await s.drive.tick();
+    expect(s.sent[0]!.text).toContain(`Not touched for 14 days: T-${id} `);
+  });
+
+  test("200 untouched rows are one wake that names the first and counts the rest", async () => {
+    db.transaction(() => { for (let i = 0; i < 200; i++) addTask("a", { status: "backlog", title: `${i} ${"long ".repeat(100)}` }); })();
+    const s = setup([rec("a")]);
+    s.clock.now = T0 + 15 * DAY;
+    await s.drive.tick();
+    s.clock.now += DAY - 1;
+    await s.drive.tick();
+    expect(s.sent).toHaveLength(1);
+    expect(namedIn(s.sent[0]!.text)).toHaveLength(DRIVE_TEXT_STALE);
+    expect(s.sent[0]!.text).toContain(`; +${200 - DRIVE_TEXT_STALE} more. `);
+    expect(s.sent[0]!.text.length).toBeLessThan(2000);
+  });
+
+  test("25 untouched rows with nothing else open: ten a day until each was named once, over a restart, then silence", async () => {
+    const ids = untouched(25);
+    const sent: string[] = [];
+    // A new host each day; within a day it is asked every hour.
+    for (let day = 0; day < 5; day++) {
+      const s = setup([rec("a")]);
+      for (let hour = 0; hour < 24; hour++) {
+        s.clock.now = T0 + (15 + day) * DAY + hour * 60 * MIN;
+        await s.drive.tick();
+      }
+      sent.push(...s.sent.map((x) => x.text));
+    }
+    expect(sent.map(namedIn)).toEqual([ids.slice(0, 10), ids.slice(10, 20), ids.slice(20)]);
+    expect(sent.map((t) => /; \+(\d+) more\./.exec(t)?.[1])).toEqual(["15", "5", undefined]);
+  });
+
+  test("with other wakes on the same day each carries the next ten; a failed one marks nobody", async () => {
+    const open = addTask("a", { title: "Open one" });
+    const ids = untouched(25);
+    const start = T0 + 15 * DAY;
+    db.run("UPDATE tasks SET updated_at = ? WHERE id = ?", [start - DAY, open]);
+    const wake = async (i: number, o: { sendFails?: boolean } = {}) => {
+      const s = setup([rec("a")], o);
+      s.clock.now = start + i * 90 * MIN;
+      ownerSaid(db, "a", s.clock.now - DRIVE_IDLE_MIN * MIN); // his word keeps Drive going
+      await s.drive.tick();
+      return s.sent.map((x) => namedIn(x.text.split("Not touched")[1] ?? ""));
+    };
+    expect(await wake(0)).toEqual([ids.slice(0, 10)]);
+    expect(await wake(1, { sendFails: true })).toEqual([]);
+    expect(await wake(2)).toEqual([ids.slice(10, 20)]);
+    expect(await wake(3)).toEqual([ids.slice(20)]);
+    expect(await wake(4)).toEqual([[]]);
   });
 
   test("what the owner put aside himself is never in the bundle, nor a step under it; a manager's hold is", async () => {

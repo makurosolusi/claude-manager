@@ -88,8 +88,8 @@ export function centralOverview(d: OverviewDeps): CentralOverview {
   const counts = new Map<string, number>();
   if (d.db) for (const r of d.db.query<{ project: string; n: number }, []>(`SELECT project, COUNT(*) AS n FROM tasks WHERE status IN (${OPEN_SQL}) GROUP BY project`).all()) counts.set(r.project, r.n);
   /** The key the project's rows have: after a merge a registered folder may still be spelled the other way. */
-  const boardKey = (key: string) => (d.db ? canonKey(d.db, key) : key);
-  const openOf = (p: KnownProject) => counts.get(boardKey(p.projectKey)) ?? 0;
+  const boardKey = (p: KnownProject) => (d.db ? canonKey(d.db, p.projectKey, p.cwd) : p.projectKey);
+  const openOf = (p: KnownProject) => counts.get(boardKey(p)) ?? 0;
   const lastAt = (p: KnownProject) => {
     const m = managerOf(list, p.projectKey);
     return m ? Date.parse(m.lastEventAt ?? m.createdAt) || 0 : 0;
@@ -100,7 +100,7 @@ export function centralOverview(d: OverviewDeps): CentralOverview {
     const m = managerOf(list, p.projectKey);
     const topTasks = d.db
       ? d.db.query<{ id: number; title: string; status: string }, [string]>(`SELECT id, title, status FROM tasks WHERE project = ? AND status IN (${OPEN_SQL})
-          ORDER BY priority ASC, updated_at DESC LIMIT ${OVERVIEW_TASKS_MAX}`).all(boardKey(p.projectKey)).map((t) => shortLine(`${taskRef(t.id)} [${t.status}] ${t.title}`))
+          ORDER BY priority ASC, updated_at DESC LIMIT ${OVERVIEW_TASKS_MAX}`).all(boardKey(p)).map((t) => shortLine(`${taskRef(t.id)} [${t.status}] ${t.title}`))
       : [];
     let notes: string[] = [];
     try {

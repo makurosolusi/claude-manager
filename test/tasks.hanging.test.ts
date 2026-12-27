@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { annotate } from "../src/brain/brain.context.ts";
+import { annotate, taskWords } from "../src/brain/brain.context.ts";
 import type { MemoryItem } from "../src/brain/brain.memory.types.ts";
+import { projectKeyOf } from "../src/host/pins.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { decisions } from "../src/tasks/tasks.decide.ts";
 import { allHanging, hangingOf, type HangRow } from "../src/tasks/tasks.hanging.ts";
@@ -19,8 +20,10 @@ const P = "-tmp-proj";
 const DAY = 86_400_000;
 const NOW = new Date(2026, 11, 27, 12).getTime();
 const dbs: Database[] = [];
+const tops: string[] = [];
 afterEach(() => {
   setSystemTime();
+  for (const top of tops.splice(0)) rmSync(top, { recursive: true, force: true });
   for (const d of dbs.splice(0)) {
     d.close();
     rmSync(dirname(d.filename), { recursive: true, force: true });
@@ -170,12 +173,65 @@ test("7: a long blocked reason is cut at 80 characters; none says blocked", () =
   expect(of(db, add(db, { status: "in_progress" })).why).toBe("in progress, nobody works on it");
 });
 
-test("8: one folder in two spellings is one list", () => {
+/** Writes the snapshot of `db`, changed by `edit`, where the readers look for it. */
+function publish(db: Database, edit: (s: OpenSnapshot) => OpenSnapshot = (s) => s): void {
+  mkdirSync(dirname(openSnapshotPath()), { recursive: true });
+  writeFileSync(openSnapshotPath(), JSON.stringify(edit(snapshot(db))));
+}
+function folder(name: string): string {
+  const top = realpathSync(mkdtempSync(join(tmpdir(), "tasks-hanging-dir-")));
+  tops.push(top);
+  mkdirSync(join(top, name));
+  return join(top, name);
+}
+/** What a chat opened in `cwd` reads as its project's open work. */
+const titlesIn = (cwd: string) => openTitles("projects", projectKeyOf(cwd), undefined, cwd);
+
+test("8: a project key is compared as it is: another letter case is another list", () => {
   const db = open();
-  add(db, { project: "-Users-x-Projects-a" });
-  add(db, { project: "-users-x-projects-a" });
-  expect(hangingOf(db, { project: "-USERS-x-projects-a", now: NOW }).rows.map((r) => [r.pos, r.of])).toEqual([[1, 2], [2, 2]]);
-  expect(Object.keys(snapshot(db).projects)).toEqual(["-users-x-projects-a"]);
+  const a = add(db, { project: "-Users-x-My-App" });
+  add(db, { project: "-Users-x-my-app" });
+  expect(hangingOf(db, { project: "-Users-x-My-App", now: NOW }).rows.map((r) => [r.id, r.of])).toEqual([[a, 1]]);
+  expect(hangingOf(db, { project: "-USERS-x-my-app", now: NOW }).rows).toEqual([]);
+  expect(Object.keys(snapshot(db).projects).sort()).toEqual(["-Users-x-My-App", "-Users-x-my-app"]);
+});
+
+test("a chat in `my-app` never reads the open work of `My App`", () => {
+  const db = open();
+  const first = folder("My App");
+  const second = join(dirname(first), "my-app");
+  mkdirSync(second);
+  add(db, { project: projectKeyOf(first), cwd: first, title: "work of the first" });
+  publish(db);
+  expect(titlesIn(first)).toEqual(["work of the first"]);
+  expect(titlesIn(second)).toEqual([]);
+  expect(taskWords({ key: projectKeyOf(second), cwd: second }).has("first")).toBe(false);
+});
+
+// Two spellings are one folder only on a disk that folds letter case.
+test.skipIf(!existsSync(process.cwd().toUpperCase()))("a chat in another spelling of the folder reads its open work; without its folder, or from an old file, nothing", () => {
+  const db = open();
+  const cwd = folder("proj");
+  const other = join(dirname(cwd), "PROJ");
+  add(db, { project: projectKeyOf(cwd), cwd: join(cwd, "gone"), title: "asked in a folder that is gone" });
+  add(db, { project: projectKeyOf(cwd), cwd, title: "polish" });
+  publish(db);
+  expect(titlesIn(other)).toHaveLength(2);
+  expect(taskWords({ key: projectKeyOf(other), cwd: other }).has("polish")).toBe(true);
+  expect(openTitles("projects", projectKeyOf(other))).toEqual([]);
+  const old = ({ aliases: _a, folders: _f, projects, ...s }: OpenSnapshot): OpenSnapshot =>
+    ({ ...s, projects: Object.fromEntries(Object.entries(projects).map(([k, v]) => [k.toLowerCase(), v])) });
+  publish(db, old);
+  expect([titlesIn(cwd), titlesIn(other)]).toEqual([[], []]);
+});
+
+test("a merged key reads the open work of the key it went to", () => {
+  const db = open();
+  add(db, { title: "work" });
+  db.run("INSERT INTO project_keys (alias, key) VALUES ('-tmp-PROJ', ?)", [P]);
+  publish(db);
+  expect(openTitles("projects", "-tmp-PROJ")).toEqual(["work"]);
+  expect(openTitles("projects", "-tmp-Proj")).toEqual([]);
 });
 
 test("9: a minute later an unchanged board gives the same text", () => {

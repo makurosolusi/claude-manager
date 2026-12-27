@@ -27,8 +27,8 @@ const rec = (id: string, cwd: string, o: Partial<ManagerRecord> = {}): ManagerRe
 let db: Database;
 let n = 0;
 beforeEach(() => void (db = openTasksDb(join(root, `t${n++}`, "tasks.db"))));
-const addTask = (project: string, title: string, status = "todo", priority = 2) =>
-  db.run("INSERT INTO tasks (project, cwd, manager_id, scope, title, status, priority, source, created_at, updated_at) VALUES (?,'/p','m','p',?,?,?,'manager',1,1)", [project, title, status, priority]);
+const addTask = (project: string, title: string, status = "todo", priority = 2, cwd = "/p") =>
+  db.run("INSERT INTO tasks (project, cwd, manager_id, scope, title, status, priority, source, created_at, updated_at) VALUES (?,?,'m','p',?,?,?,'manager',1,1)", [project, cwd, title, status, priority]);
 
 const shop = dir("shop"), blog = dir("blog"), idle = dir("idle-folder"), centralDir = dir("central");
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString();
@@ -80,12 +80,19 @@ test(`caps the list at ${OVERVIEW_PROJECTS_MAX} projects and counts the rest; a 
 test.skipIf(!existsSync(root.toUpperCase()))("a folder registered in another spelling adds no second project, not even for Central's own, and shows the rows its project has", () => {
   const see = (list: ManagerRecord[], folders: string[]) => centralOverview({ list: () => list, folders: () => folders, db, log: () => undefined, reports: () => [], notes: () => [] }).projects.map((p) => [p.cwd, p.openTasks]);
   const up = (p: string) => join(root, p.slice(root.length + 1).toUpperCase());
-  addTask(projectKeyOf(shop), "one");
+  addTask(projectKeyOf(shop), "one", "todo", 2, shop);
   expect(see([rec("c", centralDir, { central: true }), rec("s", shop)], [up(shop), up(centralDir), blog, up(blog)])).toEqual([[shop, 1], [blog, 0]]);
   expect(see([], [up(shop)])).toEqual([[up(shop), 1]]);
   // The same key but for letter case, and another folder: both stay.
   dir("a-b"), dir("A.B");
   expect(see([], [join(root, "a-b"), join(root, "A.B")])).toHaveLength(2);
+});
+
+test("a folder whose key differs from another's in letter case only shows its own rows, not that one's", () => {
+  const [first, second] = [dir("My App"), dir("my-app")];
+  addTask(projectKeyOf(first), "one", "todo", 2, first);
+  const o = centralOverview({ list: () => [rec("s", second)], folders: () => [first], db, log: () => undefined, reports: () => [], notes: () => [] });
+  expect(o.projects.map((p) => [p.cwd, p.openTasks, p.topTasks.length]).toSorted()).toEqual([[first, 1, 1], [second, 0, 0]].toSorted());
 });
 
 test("the verb serves Central and the owner, refuses another manager, and shows reports filed through central.report", async () => {

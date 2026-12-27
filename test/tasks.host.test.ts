@@ -463,7 +463,8 @@ describe("tasks.hanging", () => {
     upsertTask(s.db, { project: "-tmp-proj", cwd: "/tmp/proj", managerId: MID, title: "a plan", source: "manager", kind: "plan", status: "todo" }, "host", 1);
     const r = s.call("tasks.hanging", { managerId: MID });
     expect([r.rows.length, r.more, r.counts.open, r.counts.manager, r.counts.material]).toEqual([50, 10, 60, 60, 1]);
-    expect(s.call("tasks.hanging", { project: "-TMP-proj", limit: 200 }).rows).toHaveLength(60);
+    expect(s.call("tasks.hanging", { project: "-tmp-proj", limit: 200 }).rows).toHaveLength(60);
+    expect(s.call("tasks.hanging", { project: "-TMP-proj", limit: 200 }).rows).toEqual([]); // may be another folder
     expect(s.call("tasks.hanging", { managerId: "nobody" }).rows).toEqual([]);
     for (const limit of [0, 201, 1.5, "5" as unknown as number]) expect(() => s.call("tasks.hanging", { limit })).toThrow(CliError);
     expect(HOST_VERBS).toContain("tasks.hanging");
