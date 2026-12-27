@@ -25,7 +25,7 @@ const SAY = words(
   },
   {
     inDivisions: (names) => `di ${names}`, recent: "Terbaru", all: "Semua proyek", where: "Di mana", who: "Siapa", agent: "Agent", agentHint: "Tiap kali berjalan sendiri, dengan model dan tool agent ini.",
-    chooseAgent: "Pilih agent", noAgents: "Tidak ada agent yang aktif. Aktifkan satu di Agents.", project: "Proyek", filed: "Tempat jadwal disimpan.", folder: "Hanya perlu kalau pekerjaannya di berkas sebuah proyek.",
+    chooseAgent: "Pilih agent", noAgents: "Tidak ada agent yang aktif. Aktifkan satu di Agents.", project: "Proyek", filed: "Tempat jadwal disimpan.", folder: "Hanya perlu kalau pekerjaannya di file sebuah proyek.",
     chooseProject: "Pilih proyek", noProjects: "Belum ada proyek. Buka dulu sebuah folder di Workspace.", what: "Apa", kind: "Jenis jadwal", task: "Agent mengerjakan tugas", telegram: "Kirim pesan Telegram ke saya",
     message: "Pesan", brief: "Perintah", telegramHint: "Teks ini persis yang masuk ke Telegram Anda tiap kali.", specific: "Tulis jelas: apa yang dilihat, apa yang dihasilkan, apa yang tidak boleh disentuh.",
     wanted: "Pesan yang ingin Anda terima", todo: "Apa yang dikerjakan agent tiap kali jalan", templates: "Contoh perintah", add: (label) => `Pakai contoh: ${label}`, ctrl: "Ctrl",
