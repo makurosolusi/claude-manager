@@ -85,11 +85,14 @@ describe("FaceStack", () => {
     expect(html(<FaceStack bots={[{ name: "coder", presence: "working" }]} label="Working now" />)).toContain('data-act="think"');
     expect(html(<FaceStack bots={[]} label="Nobody" />)).toBe("");
   });
-  test("each face sits on an opaque tile of its own shape and covers a quarter of the one before", () => {
-    const out = html(<FaceStack bots={bots} label="Team" max={3} size={28} />);
-    expect(out.match(/rounded-\[26%\] bg-muted ring-2/g)).toHaveLength(3);
-    // Two later faces; the +N chip stands beside them.
-    expect(out.match(/margin-left:-7px/g)).toHaveLength(2);
+  test("each face sits on an opaque tile of its own shape and stands clear of the one before", () => {
+    const out = html(<FaceStack bots={[...bots, ...bots]} label="Team" max={5} size={24} />);
+    expect(out.match(/rounded-\[26%\] bg-muted ring-2/g)).toHaveLength(5);
+    expect(out).toContain('<span class="flex items-center gap-1">');
+    expect(out).not.toMatch(/margin-left|z-index/);
+    // The +N chip keeps the same 4 px gap.
+    expect(out).toContain("+7");
+    expect(out).toMatch(/<button[^>]*class="[^"]*\bml-1\b/);
   });
   test("from keeps a custom agent named like a preset under its own name", () => {
     expect(html(<FaceStack bots={[{ name: "coder", from: "custom" }]} label="Team" />)).toContain('aria-label="Team: coder"');

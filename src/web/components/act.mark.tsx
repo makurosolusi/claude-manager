@@ -49,15 +49,16 @@ const NEWS: Partial<Record<Act, FaceState>> = { you: "waiting", done: "done", fa
 /** Share of a person's face its activity disc takes: as large as the disc the person draws there itself (bots/person.face.tsx). */
 const DISC = { head: "46%", body: "34%" };
 
-/** How a person shows the act (docs/plans/people-faces.md). `badge`: hidden, because the person's own sign or disc tells it; the activity's disc; or a resting
- *  picture in place of the job sign ("rest") or of the emblem ("rest-top"). None under 24 px: there the badge is the one every other face wears. */
-function onPerson(act: Act, size: number): { state: FaceState; covered: boolean; badge?: "hidden" | "now" | "rest" | "rest-top" } {
+/** How a person shows the act (docs/plans/people-faces.md). `badge`: hidden, because the person's own sign or disc tells it; the activity's disc ("now") or a
+ *  resting picture ("rest") in place of the job sign, or with "-top" in place of the emblem. None under 24 px: there the badge is the one every other face wears. */
+function onPerson(act: Act, size: number): { state: FaceState; covered: boolean; badge?: "hidden" | "now" | "now-top" | "rest" | "rest-top" } {
   const state = NEWS[act] ?? (LIVE[act] === "working" ? "working" : "idle");
   if (size < SIGN_FROM) return { state, covered: true };
   const head = size < BODY_FROM;
   if (state === "idle") return { state, covered: true, badge: head ? "rest" : "rest-top" };
-  if (state !== "working" || act === "think" || act === "tool") return { state, covered: false, badge: "hidden" };
-  return { state, covered: head, badge: "now" };
+  // The job sign says "thinking" or "using a tool" by moving; the emblem stands still, so from 40 px they take the disc too.
+  if (state !== "working" || (head && (act === "think" || act === "tool"))) return { state, covered: false, badge: "hidden" };
+  return { state, covered: true, badge: head ? "now" : "now-top" };
 }
 
 /** From this size a manager's face carries the activity's disc; below it the ring and the head say enough. */

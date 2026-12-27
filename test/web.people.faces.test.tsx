@@ -5,7 +5,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { BOT_IDS, BotFace, FACE_RADIUS, type FaceState, FaceStateContext } from "../src/web/bots/index.ts";
 import { ActFace } from "../src/web/components/act.mark.tsx";
 import { AgentAvatar } from "../src/web/components/agent.avatar.tsx";
-import { STACK_FACE } from "../src/web/components/face.stack.tsx";
+import { STACK_FACE, STACK_GAP } from "../src/web/components/face.stack.tsx";
+import { Faces } from "../src/web/components/project.card.tsx";
 import type { Act } from "../src/web/lib/act.ts";
 
 const PEOPLE = [...BOT_IDS, "default"];
@@ -135,13 +136,14 @@ const badge = (html: string) => /data-person="([\w-]+)"/.exec(html)?.[1];
 const KNOWN = ["read", "write", "run", "look", "web", "plan", "send", "brain", "speak", "hear", "save"] as const;
 
 describe("a person inside ActFace", () => {
-  test.each(KNOWN)("%s: 40 px and up the tool and emblem move beside the activity's disc; 24 to 39 px that disc replaces the sign", (act) => {
+  test.each(KNOWN)("%s: its disc takes the emblem's corner from 40 px, the job sign's below", (act) => {
     for (const size of [40, 72]) {
       const out = worn(act, size);
-      for (const part of ['data-s="working"', LAPTOP, EMBLEM, 'data-live="working"']) expect(out).toContain(part);
-      expect(badge(out)).toBe("now");
+      for (const part of ['data-s="working"', LAPTOP, 'data-live="working"']) expect(out).toContain(part);
+      expect(out).not.toContain(EMBLEM);
+      expect(badge(out)).toBe("now-top");
     }
-    for (const size of [24, 39]) {
+    for (const size of [24, 28, 39]) {
       const out = worn(act, size);
       expect(out).toContain('data-s="working"');
       for (const part of [SIGN, RING, DISC]) expect(out).not.toContain(part);
@@ -149,10 +151,17 @@ describe("a person inside ActFace", () => {
     }
   });
 
-  test.each(["think", "tool"] as const)("%s: the person's own tool or sign moves, no extra disc", (act) => {
-    for (const size of [24, 39, 40, 72]) expect(badge(worn(act, size))).toBe("hidden");
-    expect(worn(act, 72)).toContain(EMBLEM);
-    for (const part of [SIGN, RING, 'data-s="working"']) expect(worn(act, 32)).toContain(part);
+  test.each(["think", "tool"] as const)("%s: the same top right disc from 40 px; below, the job sign moves and there is no disc", (act) => {
+    for (const size of [40, 72]) {
+      const out = worn(act, size);
+      expect(badge(out)).toBe("now-top");
+      expect(out).toContain(`data-act="${act}"`);
+      for (const part of [EMBLEM, DISC]) expect(out).not.toContain(part);
+    }
+    for (const size of [24, 28, 39]) {
+      expect(badge(worn(act, size))).toBe("hidden");
+      for (const part of [SIGN, RING, 'data-s="working"']) expect(worn(act, size)).toContain(part);
+    }
   });
 
   test("under 24 px: the activity badge every face wears, and nothing of the person's own", () => {
@@ -179,6 +188,7 @@ describe("a person inside ActFace", () => {
   });
 
   test("no act, or no ActFace: still", () => {
+    for (const part of [EMBLEM, LAPTOP]) expect(worn(undefined, 72)).toContain(part);
     for (const out of [worn(undefined, 32), avatar("coder", 32)]) {
       expect(out).toContain('data-s="idle"');
       expect(out).not.toContain("act-badge");
@@ -191,7 +201,8 @@ describe("a person inside ActFace", () => {
     expect(rules.length).toBeGreaterThan(4);
     for (const rule of rules) expect(rule).toStartWith(".act-face:has(svg[data-s]) > .act-badge[data-person");
     expect(act).toContain('[data-person="hidden"] { display: none; }');
-    expect(act).toContain('[data-person="now"] { border-color: #2f7bff; }');
+    expect(act).toContain('[data-person^="now"] { border-color: #2f7bff; }');
+    expect(act).toContain('[data-person$="-top"] { top: 0; bottom: auto; }');
     for (const [, rule] of act.matchAll(/^(.*\[data-eyes\]) \{/gm)) expect(rule).toEndWith(" svg:not([data-s]) [data-eyes]");
   });
 
@@ -214,6 +225,12 @@ describe("a person inside ActFace", () => {
       for (const act of ["think", "hear", "save"] as const) expect(worn(act, size)).toContain('data-live="working"');
       for (const act of ["you", "helpers"] as const) expect(worn(act, size)).toContain('data-live="waiting"');
     }
+  });
+
+  test("the project card's row: side by side with the stack's gap, nothing covering", () => {
+    const out = renderToStaticMarkup(<Faces faces={[{ name: "coder", manager: false }, { name: "tester", manager: false }]} />);
+    expect(out).toContain(`class="flex ${STACK_GAP}"`);
+    expect(out).not.toMatch(/margin-left|z-index/);
   });
 
   test("a face, its stack and its frame share one soft corner", () => {

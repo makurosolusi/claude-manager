@@ -13,8 +13,8 @@
 }
 .act-face:has(svg[data-s]) > .act-badge[data-person] .act-mark { width: 88%; color: #1f2433; }
 .act-face:has(svg[data-s]) > .act-badge[data-person] .act-mark svg { width: 100%; height: auto; }
-.act-face:has(svg[data-s]) > .act-badge[data-person="now"] { border-color: #2f7bff; }
-.act-face:has(svg[data-s]) > .act-badge[data-person="rest-top"] { top: 0; bottom: auto; }
+.act-face:has(svg[data-s]) > .act-badge[data-person^="now"] { border-color: #2f7bff; }
+.act-face:has(svg[data-s]) > .act-badge[data-person$="-top"] { top: 0; bottom: auto; }
 .act-face:has(svg[data-s]) > .act-badge[data-person="hidden"] { display: none; }
 /* A manager's face (data-m) wears the same disc, or nothing: its pose and ring say the state. */
 .act-face:has(svg[data-m]) > .act-badge[data-manager="none"] { display: none; }
