@@ -151,7 +151,7 @@ export function UpdateChip() {
         </button>
       </Tooltip>
     )}>
-      <div className="w-72 max-w-full whitespace-normal p-3">
+      <div className="w-72 max-w-full p-3">
         <UpdatePanel view={view} store={store} onStart={() => void beginUpdate()} onDismiss={dismissUpdate} />
       </div>
     </Popover>

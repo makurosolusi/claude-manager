@@ -214,13 +214,12 @@ test("a Telegram job: no agent, no run time or spend; the body is the text and t
   expect(editBody({ ...start, brief: "Drink water" }, start, job, TZ, NOW)).toEqual({ project: "/work/app", brief: "Drink water", caps: { maxRuns: 20, maxRuntimeMin: 30, usdPerDay: 1, failPause: 2 } });
 });
 
-test("the empty state invites a first job with three examples", () => {
-  const html = renderToStaticMarkup(createElement(JobsEmpty, { canWrite: true, onStart: () => {} }));
-  expect(html).toContain("Send me a message every hour");
-  expect(html).toContain("Create your first job");
-  expect(html).toContain("Summarise the news every morning");
-  expect(html).toContain("Plan the week every Monday");
-  expect(renderToStaticMarkup(createElement(JobsEmpty, { canWrite: false, onStart: () => {} }))).not.toContain("<button");
+test("the empty state is the sentence box with three examples, without agent words", () => {
+  const html = renderToStaticMarkup(createElement(JobsEmpty, { canWrite: true, onRead: () => {} }));
+  expect(html).toContain("What do you want, and when?");
+  expect(html.match(/<button/g)).toHaveLength(4);
+  expect(html).not.toMatch(/agent|cron/i);
+  expect(renderToStaticMarkup(createElement(JobsEmpty, { canWrite: false, onRead: () => {} }))).not.toContain("<button");
 });
 
 test("Edit fills the form from the job: the closest preset, the caps and the days left", () => {

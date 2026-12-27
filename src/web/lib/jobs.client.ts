@@ -8,7 +8,7 @@ import { getJson } from "./api.client.ts";
 import { sendJson } from "./api.write.ts";
 import { fmtClock, fmtDuration, fmtInt, fmtRelative, fmtTime } from "./format.ts";
 import type { ToneKey } from "./color.tokens.ts";
-import { whenText } from "./job.ask.ts";
+import { whenText } from "./job.when.words.ts";
 import { stampOf, stampText } from "./stamp.ts";
 
 export const JOBS_PATH = "/api/jobs";

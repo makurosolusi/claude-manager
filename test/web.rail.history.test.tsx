@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ChatHistory } from "../src/web/components/shell.status.bar.tsx";
 import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { resetStore } from "../src/web/lib/api.store.ts";
@@ -90,6 +91,38 @@ test("\"Archive older chats…\" with the panel closed shows the dialog, then th
   expect(html).not.toContain("Search chats");
   root.unmount();
 });
+
+// The list is folded to its strip: on its own on a mid-size window, or because he folded it on a wide one.
+for (const [when, narrow, collapsed] of [["a mid-size window", true, false], ["folded by him", false, true]] as const) {
+  test(`${when}: the status bar's "Chat history" unfolds the list with the history open, then closes it`, async () => {
+    const env = globalThis as unknown as { matchMedia: unknown };
+    const was = { matchMedia: env.matchMedia, localStorage: g.localStorage };
+    env.matchMedia = (q: string) => ({ matches: q.startsWith("(min-width") || narrow, addEventListener: noop, removeEventListener: noop });
+    const saved: Record<string, string> = { "cm-workspace-chats-open": "open", "cm-workspace-sidebar": JSON.stringify({ collapsed }) };
+    g.localStorage = { getItem: (k: string) => saved[k] ?? null, setItem: (k: string, v: string) => { saved[k] = v; }, removeItem: noop };
+    const box = tinyBox();
+    const root = createRoot(box);
+    try {
+      flushSync(() => root.render(<>{rail()}<ChatHistory /></>));
+      await tick();
+      const expanded = () => markupOf(box).match(/<button[^>]*data-chats-toggle[^>]*>/i)![0].match(/aria-expanded="(\w+)"/)![1];
+      expect(markupOf(box)).toContain("data-rail-collapsed");
+      expect(expanded()).toBe("false");
+      await click(box, "Chat history");
+      expect(markupOf(box)).not.toContain("data-rail-collapsed");
+      expect(markupOf(box)).toContain("Search chats");
+      expect(expanded()).toBe("true");
+      await click(box, "Chat history");
+      expect(markupOf(box)).not.toContain("data-rail-collapsed");
+      expect(markupOf(box)).not.toContain("Search chats");
+      expect(expanded()).toBe("false");
+    } finally {
+      root.unmount();
+      env.matchMedia = was.matchMedia;
+      g.localStorage = was.localStorage;
+    }
+  });
+}
 
 test("narrow: one slim line with Menu and Chat history; the sign-in only while it is needed", () => {
   g.localStorage = { getItem: () => "open", setItem: noop }; // the chats panel starts closed

@@ -21,15 +21,15 @@ const SAY = words(
 );
 
 /** The one text box: Enter reads, Shift+Enter is a new line; three examples while it is empty. */
-export function AskBox({ text, reading, onText, onRead }: { text: string; reading: boolean; onText: (t: string) => void; onRead: (t: string) => void }) {
+export function AskBox({ id = "job-sentence", text, reading, onText, onRead }: { id?: string; text: string; reading: boolean; onText: (t: string) => void; onRead: (t: string) => void }) {
   const t = SAY();
   const long = text.trim().length > BRIEF_MAX ? validateForm({ ...EMPTY_FORM, brief: text }).brief : undefined;
   // A frame later: the sheet, opening, focuses its first button. Not on a touch screen.
   useEffect(() => {
     if (touchScreen()) return;
-    const f = requestAnimationFrame(() => document.getElementById("job-sentence")?.focus());
+    const f = requestAnimationFrame(() => document.getElementById(id)?.focus());
     return () => cancelAnimationFrame(f);
-  }, []);
+  }, [id]);
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
     e.preventDefault();
@@ -37,17 +37,17 @@ export function AskBox({ text, reading, onText, onRead }: { text: string; readin
   };
   return (
     <div className="flex flex-col gap-2">
-      <label htmlFor="job-sentence" className="text-sm font-medium">{t.label}</label>
+      <label htmlFor={id} className="text-sm font-medium">{t.label}</label>
       <div className="relative">
-        <textarea id="job-sentence" rows={2} value={text} placeholder={t.placeholder} onChange={(e) => onText(e.target.value)} onKeyDown={onKey}
-          aria-invalid={!!long || undefined} aria-describedby={long ? "job-sentence-error" : undefined}
+        <textarea id={id} rows={2} value={text} placeholder={t.placeholder} onChange={(e) => onText(e.target.value)} onKeyDown={onKey}
+          aria-invalid={!!long || undefined} aria-describedby={long ? `${id}-error` : undefined}
           className={`${INPUT} field-sizing-content max-h-60 resize-none pr-14 leading-relaxed`} />
         <Button type="button" size="icon" className="absolute right-1.5 bottom-2.5 max-sm:size-11" aria-label={t.read} title={t.read}
           disabled={!canRead(text)} busy={reading && "read"} onClick={() => onRead(text)}>
           {!reading && <ArrowUp aria-hidden />}
         </Button>
       </div>
-      {long && <p id="job-sentence-error" className="flex items-start gap-1.5 text-xs text-tone-danger-fg"><CircleAlert aria-hidden className="mt-px size-3.5 shrink-0" />{long}</p>}
+      {long && <p id={`${id}-error`} className="flex items-start gap-1.5 text-xs text-tone-danger-fg"><CircleAlert aria-hidden className="mt-px size-3.5 shrink-0" />{long}</p>}
       {reading && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><ActMark act="read" />{t.reading}</p>}
       {!text && (
         <div className="flex flex-wrap gap-2">
