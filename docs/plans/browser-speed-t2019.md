@@ -26,14 +26,19 @@ ready long before. In an open session `goto` takes 25 s and counts as failed.
   and navigate, and `browser.navigate.api.ts`. The logic is in one place.
 - `Runner` gets an optional third argument `{ pageTimeoutMs?: number }`. `launchEnv` always sets
   `AGENT_BROWSER_DEFAULT_TIMEOUT`: 25000 for every normal call, so a remembered value never leaks; `pageTimeoutMs` when given.
-- `PAGE_LOAD_MS = 5000`: the helper opens with that limit.
-  - On (a) it runs `wait --load domcontentloaded --timeout 20000`, with `--observe` when the open had it, in the same
-    session. When that succeeds, its result is the open's result.
-  - On (b) it runs the same open once more with 25000, and then applies (a) if needed.
+- `PAGE_LOAD_MS = 5000`: the helper opens with that limit, and never sends the address a second time. A repeated GET can use
+  up a one-time log-in link, and can replace what the owner opened after taking over (found in review).
+  - On either timeout the navigation goes on in Chrome. The helper runs one
+    `wait --fn "<expr>" --timeout 20000` in the same session, with `--observe` when the open had it. It is true when a
+    document that began after our open is parsed:
+    `Date.now() - performance.now() >= START && location.href !== 'about:blank' && document.readyState !== 'loading'`,
+    with START = `Date.now()` taken just before the open. (The about:blank test is left out when that is the address.)
+    The old page can never pass as the new one, and the whole open stays within the 25 s it always had.
+  - A navigation that ends on Chrome's error page is a failure, not a success.
   - Any other error is returned as it is.
-- After success through (a) the caller gets what a normal open gives: exit 0, page line, observation, and a title for
-  `openSession` (`openedTitle` parses "✓ <title>"; without one, ask `get title`). One extra short line says that parts of
-  the page are still loading and that `wait --text <text>` helps when something is missing.
+- After success through the wait the caller gets what a normal open gives: exit 0, page line, observation, and a title for
+  `openSession` (`openedTitle` parses "✓ <title>"; without one, ask `get title`); under `--json` the same fields a normal
+  open has. One extra short line says that parts of the page are still loading and that `wait --text <text>` helps.
 - The two errors are matched by "waiting for load state" and "waiting for the page to start navigating", in one place,
   with a comment that names the version.
 
