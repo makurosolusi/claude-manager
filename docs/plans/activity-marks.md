@@ -122,3 +122,96 @@ the plug, their raw name as text, and the moving `>_` of a command. The line "6 
 ## Steps
 1. Chat rows and the mapping (this table). 2. A sweep of all other pages for parts without an icon or with a bare spinner; its list and
 decisions are added below. 3. Those parts, by area.
+
+
+## Step 2: the sweep, decided
+All paths are under `src/web/components/` unless they start with `pages/`. Icons are lucide names; use an existing map (`icon.map.ts`) where
+it has the thing. A heading's icon is `aria-hidden`, `size-3.5` (`size-4` beside a `text-sm` title), `shrink-0 text-muted-foreground`, stands
+before the title with `gap-1.5`, and adds no height. It never repeats: a page header, or a list row that shows the same thing, keeps its own.
+
+**One meaning, one icon.** Reminders `BellRing`, never `Bell`. A scheduled job `Timer`; `CalendarClock` only for the Reminders + Schedule
+card. What waits for him `CircleHelp` as a card (`BellRing` is a reminder). His requests `ClipboardList` (`MessageSquare` is the chat). What
+runs now `Activity`. History `History`. People `Users`, one person `UserRound`, a manager or helper `Bot`. Money `Coins`. Danger `OctagonX`,
+a warning `TriangleAlert`.
+
+**Movement.** Something at work shows `ActMark` in the place of its icon: writing, saving, transcribing `write`; checking, searching, loading
+a list `look`; opening a page or connecting to one `web`; sending, uploading `send`; a command, a terminal, a scan of the disk `run`;
+installing, updating, repairing `tool`; speaking and being recorded `speak` (recorded in the danger tone); a model at work `think`.
+No bare `LoaderCircle`, no lone pulsing dot. A page's skeletons stay. A dot stays only where its colour is the identity (a request, a person
+online) or it means "new".
+
+### A. Overview and workspace
+| File | Part: icon |
+|---|---|
+| workspace.dock.cards, .tile, dock.expand | `ICONS` moves to workspace.dock.icons.ts; open cards and the enlarged card keep their icon after the arrow. needs `CircleHelp`, requests `ClipboardList`, work `ListChecks`. The grip of a closed small card always shows (muted, stronger on hover); "⋯" stays on hover |
+| workspace.dock.coming | Reminders `BellRing`, Schedules `Timer`; a running job `ActMark` in the place of `Timer` |
+| workspace.dock.browser | an open browser at work `ActMark web`, waiting `CircleHelp`, else `Globe` |
+| workspace.dock.since | summarising `ActMark write` |
+| work.board | Now `Activity`, Tasks `ListTodo`, Debt `TriangleAlert`, Last `History` |
+| workspace.board, .rail.latest, .archived | `LayoutGrid`, `History`, `Archive` |
+| workspace.rail.auth | `KeyRound`, in the tone of the state |
+| workspace.panel.tabbar, .shell, .preview | terminal at work `ActMark run`; dev server `Server` in its tone |
+| workspace.worker.panel | Helpers `Bot`, Brief `FileText`, Steps `ListChecks`, Final `Check` |
+| workspace.float.shell | the icon of what opened it (an `icon` prop) |
+| workspace.header.more | reminders `BellRing` |
+| chat.quiet.note, chat.peer, proof.section, workspace.queue | `NotebookPen`, `MessagesSquare`, `ClipboardCheck`, `Clock` |
+| chat.system.cards | tidying the context: `ActMark think` in the place of `Shrink`, then `Shrink` |
+| workspace.attach.chips | uploading: `ActMark send` in the place of the file icon |
+| tool.kinds.ts | `approve` `ShieldCheck` tool "Asked for your OK / Meminta persetujuan"; `show_owner` `Image` send as proof_share; `drive_dashboard` `LayoutDashboard` tool "Used the dashboard / Memakai dashboard"; `manager_switch_division` `Network` tool "Switched division / Pindah divisi"; `central_delegate` `Send` send "Handed work over / Menyerahkan pekerjaan"; `central_overview` `LayoutDashboard` look "Looked at all projects / Melihat semua proyek" |
+
+### B. Sound, recording and things that take a while
+| File | Part |
+|---|---|
+| mic.button | recording: `ActMark speak` in the danger tone before the time (the label says it stops); transcribing `write` |
+| recording.pill, .start, notes.list | the red dot becomes `ActMark speak` in the danger tone; paused: `Pause` |
+| recording.panel, recording.text, speech.*, voice.* | writing `write`; speaking `speak`; connecting `web`; checking `look` |
+| browser.record | recording: `ActMark speak`'s place is taken by `Video` with `motion-safe:animate-pulse` |
+| browser.start, .addressbar | `web` |
+| browser.history.list | running `ActMark web`; done `CircleCheck`; failed `CircleAlert`; stopped `CircleSlash` |
+| update.card, claude.version.card, market.actions | updating `tool`; checking `look` |
+| devices.pair, peers.invite | connecting `web`; waiting for the other side `Clock`, pulsing |
+| command.palette.body, memory.search | `look` |
+| bgshell.drawer, manager.terminal.view | `run` |
+| shell.system | `Server` / `ServerOff` in the tone of the state |
+| agent.form, workspace.editor, .signin, .changes, .active, .recents, .states, machine.disk, manager.session.*, market.*.tab, settings.models, files.tree.cells, timeline.view | the bare spinner becomes the fitting `ActMark` |
+| ui/button.tsx | new `busy?: Act \| false`: shows that `ActMark` in the button's own colour in the place of its icon (or before its words), sets `aria-busy` and `disabled` |
+
+### C. Pages built on `Panel`
+`Panel` (panel.tsx), `PanelSection` (panel.section.tsx) and the budget `Panel` get `icon?: LucideIcon`; every caller passes one.
+| Page | Icons |
+|---|---|
+| agent | Warnings `TriangleAlert`, Model & effort `Cpu`, Tools `Wrench`, Files `FileText`, Whose agent `UserRound`, Usage `Coins`, Set by hand `Lock`, System prompt `ScrollText`, Source `FolderOpen`, Danger `OctagonX`, Track record `Activity`, Learned `Brain`, Used by `Users`, Job `Timer`, Hand me `Check`, Don't hand me `Ban`, About `CircleHelp`, Divisions `Network` |
+| analytics | Cost per day `Coins`, Top projects `FolderGit2`, Top sessions `MessagesSquare`, By tier `SlidersHorizontal`, Speech `Volume2`, Spend by team `Network`, Worth doing `Sparkles` |
+| browser, budget | Profiles `UserRound`, Pick up `RotateCcw`, Worth doing `Sparkles`; Routing `Workflow`, Limits `Gauge`, Go on by itself `RotateCcw` |
+| division | Team `Users`, Running managers `Bot`, Decisions `ShieldCheck`, General `Settings`, Look `Smile`, Approved scope `Shield`, Danger `OctagonX`, Projects `FolderGit2` |
+| machine | Storage `DatabaseZap`, Disk `HardDrive`, Memory `Cpu`, Pictures `Image`, Worth doing `Sparkles`, processes `Activity` |
+| policy, logs | Protection `Shield`, How Claude works `Sparkles`, May grant `ShieldCheck`, Temporary `Timer`, Sleep `Moon` (out of the action slot), Set by hand `Lock`, load failed `TriangleAlert`; What happened `ScrollText`, Manager decisions `ShieldCheck` |
+| task | Work `Activity`, Evidence `ClipboardCheck`, Subtasks `ListTodo`, History `History` |
+| others (session, job, service, telegram, reminders) | the fitting one by the rule above |
+
+### D. Headings of their own, and rows with only a dot
+| File | Icons |
+|---|---|
+| needs.row, needs.peek, needs.list | the kind of the item: permission `ShieldCheck`, question `CircleHelp`, plan `ClipboardCheck`, sign-in `KeyRound`, problem `TriangleAlert`, else `CircleHelp`; in the tone the dot had, with the dot's spoken label |
+| managers.list | the dot becomes `ActMark` of the row's state (`act.ts`), same tone and spoken label; not checked: the dot |
+| managers.summary, .sections, .others | `Radio`, `Activity`, `Bot` |
+| remote.card | `Server`, `TriangleAlert`, `ServerOff` in the tone of its health |
+| pages/telegram.page, pages/market.page | `Send` / `WifiOff`; `TriangleAlert` |
+| project.detail.sections | per day `Coins`, models `Boxes`, sessions `MessagesSquare`, people `Users`, memory `Brain`, jobs `Timer` |
+| session.side.panel, .sections | tiles by `KPI_ICON`; Tokens `Layers`, Models `Boxes`, Agents `Bot`, Timeline `Clock` |
+| tasks.panel, .attention, .board | `ListTodo`, `Users`, the status icon of each column |
+| reminder.list | Overdue `TriangleAlert`, upcoming `Clock`, done `Check` |
+| job.runs, jobs.float.list, job.row | run ok `CircleCheck`, failed `CircleAlert`, running `ActMark run`; the row `Timer` |
+| settings.sections, .messages, .generic | the section's icon of settings.nav; groups without one stay |
+| brain.*, memory.* | note section `NotebookPen`, global `Globe`, Suggested `Sparkles`, digest `ScrollText`, History `History`, Learning `Brain` |
+| central.* | Today `Sun`, Projects `FolderGit2`, News `Radio`, Handed over `Send`; today's dots by kind |
+| claude.* | groups `SlidersHorizontal`, marketplaces `Store`, History `History`, Backups `HardDrive`, Outline `ListTodo`, unsaved `PenLine` |
+| inbox.*, peers.* | groups `Users` / `Mail`, one person `UserRound`, Hidden from `Lock`, Managers `Bot`, Invites `Mail` |
+| market.detail, .pack.detail | Purpose `Compass`, Persona `UserRound`, Skills `Sparkles`, Code `Code`, Tools `Wrench`, Downloads `Download`, Rules `ScrollText`, Agents `Bot` |
+| tools.list, .detail; whatsnew.release; requests.screen; agent.peek, division.peek | Purpose `Compass`, Can do `Wrench`, Used by `Users`, Recent `History`; Highlights `Sparkles`; `ClipboardList`; Good for `Check`, Teams `Network`, Team `Users`, Default for `FolderGit2` |
+
+Left alone: day separators, topic dividers, text-only menus and choices, dialog titles, "new" dots.
+
+## Step 3: who does what
+A, B, C and D at the same time, each only in its own files. Then E: every button that swaps its words while it works ("Saving…") uses
+`Button busy` of B.
