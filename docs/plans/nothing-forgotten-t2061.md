@@ -236,6 +236,42 @@ after the gate did not block and before `closeBoard`. A block returns at once, l
      its end move no status
 - **Loose matches** (`linkLaunch`, by the helper's name or by title) skip rows of kind research or plan and rows from the brain.
 
+### Closing in detail (package B)
+
+Read first: `applyStep`, `closeWith`, `openLinked`, `openStepsOf` in `tasks.store.ts`; `closeTasks` in `tasks.close.ts`; `factsOf` and
+`sweepOld` in `tasks.finish.ts`; `kindOf` and `isMaterial` in `tasks.hanging.ts`.
+
+**One place for material.** Move the rule "document or note" to `tasks.types.ts` as `isMaterial(t: Pick<Task, "kind" | "source">)` (kind
+`research` or `plan`, or source `brain`) and use it in `tasks.hanging.ts` too. One rule, not two copies.
+
+**What closes with a parent** (in `applyStep`, for every task that goes from open to `done` or `cancelled`, not only owner requests). For
+each open step below it, at any depth, through `closeWith` with the parent as cause:
+
+| The step | Parent `done` | Parent `cancelled` |
+|---|---|---|
+| has a live run that is not `aside` | stays open | stays open |
+| in review, parked on the owner, or material | closes as `done` | closes as `cancelled` |
+| any other open step, closed by the owner (`owner:` or `telegram:`) | closes as `cancelled` | closes as `cancelled` |
+| any other open step, closed by a manager or the host | stays open | closes as `cancelled` |
+
+- A close with result `merged` takes no step along, whatever it is: the work goes on under the other request.
+- A step the owner put off himself (`holdOf(...).by` starts with `owner:`) stays open under a manager's or the host's close.
+- The Undo of the parent's move opens again exactly what closed with it. A step inside a step: the same, at any depth.
+
+**A manager's close** (`closeTasks`, both `done` and `cancelled`) checks everything first and refuses as a whole with one error:
+- the task itself or a step below it has a live run that is not `aside` → `a helper still works on T-9 "title"; wait for it or stop it first`;
+- as `done`: a step below stays open by the table, is not in the same call and is not put off by the owner → `T-9 "title" under T-5 is
+  still open (todo); finish it, or close it in the same call`. Titles are cut at 60 characters, at most 5 steps are named, then `and N more`.
+- A step already closed with its parent in the same call is not an error.
+
+**Finishing by itself** (`tasks.finish.ts`): material is left out of `factsOf` altogether (steps, runs, `moved`). A request whose only open
+step is a plan document therefore closes when the rest is proven, and the plan closes with it.
+
+**The old pile once**: new `tasks.sweep.steps.ts`, `sweepSteps(db, now): number`, marker `hanging-steps-v1` in `task_sweeps` (create the
+table as `sweepOld` does). In one transaction: every open step whose parent is `done` or `cancelled` (result not `merged`) and that the
+table above would close under a **host** close, closes with `closeWith(db, step, parent.id, …, "host", now)`, so the Undo of the parent's
+last move opens it again. Returns how many. The marker is there → 0 and nothing is written. Nothing calls it yet: package W does.
+
 ## Cases
 
 1. A chat is condensed with 30 open items and a very long conversation → every open item is named or counted; files and commands give way first.
