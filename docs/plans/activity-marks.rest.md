@@ -56,3 +56,23 @@ check must be green now. Icons: `lucide-react`, still, `aria-hidden`, `shrink-0 
 Leave alone, in both parts: names of a chosen thing as a title (an agent, a pack, a file, a market), day titles, empty and welcome titles, "new"
 and unread dots, `components/requests.smart.list.tsx`, `requests.words`, `requests.filter` and everything named `tasks.*`, `smart.*`,
 `workspace.dock*` or `pager` (another coder is in them).
+
+## Part 3 (step E): buttons that swap their words while they work
+Every button below shows a word like "Saving…" while busy and nothing moves. Give it `busy={<the same condition> && "<act>"}`
+(`ui/button.tsx`): it draws the moving mark before the words, hides the button's own icon meanwhile, and sets `disabled` and `aria-busy`.
+Keep the words and the `disabled` condition as they are. When the condition compares an id (`busy === v.ts`), use exactly the condition
+that swaps the words, so only that one button moves. A plain `<button>` that is not `Button`: put
+`{busy && <ActMark act="…" className="text-current" />}` before its words. A condition that covers a hidden earlier reason (loading at the
+start, `checking || busy`): only the state in which the words change.
+
+| Act | Buttons (components/ unless said) |
+|---|---|
+| `write` (saving, creating, adding, making) | settings.feedback.server, settings.feedback (save), division.create, division.settings, preset.editor, speech.providers (2 "Saving…"), reminder.quick.add, reminder.sheet, remote.add.wizard (save), remote.forwards, remote.forward.stats, remote.edit.inline, tier.editor, workspace.folder.dialogs (create), notes.items (make), notes.decisions, voice.step.try, agent.form, recording.text, agent.division.dialog, job.form, workspace.tree.ops, workspace.composer (makeFile), files.info.panel (apply), pages/whatsnew.page (mark all) |
+| `run` (starting, stopping, waking, continuing, working) | workspace.host.bar, managers.states, managers.others, managers.unified.cells, managers.new.dialog, main.agent.start, manager.session.outside, host.down.notice, division.start, policy.sleep.form, policy.sleep.status, sleep.strip, sleep.banner, workspace.silent, workspace.worker.panel, settings.bind.open, confirm.dialog |
+| `look` (loading more, checking, searching, calculating) | telegram.steps, job.history, policy.decisions, reminder.history, activity.all, manager.chat.list, workspace.chat (load earlier), chat.log, work.panel, pages/jobs.page, pages/whatsnew.page (older), market.browse, claude.location, remote.card.detail, files.info.panel (calculate), market.publish.dialog (check), agent.hire.dialog |
+| `web` (testing a connection, opening) | remote.add.wizard (test), settings.feedback (test), workspace.folder.dialogs (open), browser.record (open) |
+| `send` (sending, publishing, uploading) | settings.feedback (send now), telegram.pair, requests.why, screenshot.toolbar, market.publish.dialog (publish) |
+| `tool` (updating, installing, hiring, restoring, deleting, removing) | manager.session.health (updating), market.pack.hire.dialog, market.markets.tab (refresh), claude.plugins.row, notes.history, storage.clean.dialog, machine.cleanup.dialog, division.delete, voice.step.connect, chat.attachments.delete |
+
+Later, with the parts that own these files now: settings.sounds, claude.md.card, claude.marketplaces, claude.plugins, inbox.people,
+workspace.dock.requests, workspace.dock.notes. Left alone: a line of text that is no button, a list's "Loading…", recording.* marks.
