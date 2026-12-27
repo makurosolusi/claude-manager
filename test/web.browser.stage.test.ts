@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { escCloses, inputRefused, stageHint } from "../src/web/components/browser.stage.tsx";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { BrowserStage, escCloses, inputRefused, stageHint } from "../src/web/components/browser.stage.tsx";
+import { session } from "./web.browser.view.test.ts";
 import { tileWatch } from "../src/web/components/browser.tile.tsx";
 import { BrowserFeed } from "../src/web/lib/use.browser.feed.ts";
 
@@ -45,6 +48,28 @@ describe("stage Esc", () => {
     expect(escCloses("Escape", false)).toBe(true);
     expect(escCloses("Escape", true)).toBe(false);
     expect(escCloses("Enter", false)).toBe(false);
+  });
+});
+
+describe("stage while a question waits", () => {
+  const stage = (over: Parameters<typeof session>[0] = {}) =>
+    renderToStaticMarkup(createElement(BrowserStage, { session: session(over), feed: null, now: 0, error: null, onClose: () => {} }));
+  const gate = { key: "", verb: "click", name: "Pay", at: 1, answer: null };
+  const takeOver = (html: string) => html.match(/<button[^>]*>Take over</)?.[0] ?? "";
+
+  test("says it waits for the owner, points at the question and leaves Yes as the only bright button", () => {
+    const html = stage({ gate });
+    expect(html).toContain("Waiting for you");
+    expect(html).toContain("Answer the question above.");
+    expect(html).not.toContain("You are watching");
+    expect(takeOver(html)).toContain('data-variant="outline"');
+  });
+
+  test("without a question the take-over hint stays, its Esc sentence hidden at touch width", () => {
+    const html = stage();
+    expect(html).not.toContain("Waiting for you");
+    expect(html).toContain('You are watching. Take over to click and type.<span class="max-sm:hidden"> Esc closes this view.</span>');
+    expect(takeOver(html)).toContain('data-variant="default"');
   });
 });
 

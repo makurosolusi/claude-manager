@@ -22,6 +22,29 @@ const SAY = words(
   },
 );
 
+/** The first word of a cursor label (the agent's verb) as the owner reads it; English shows the verb itself. */
+const VERBS = words<Record<string, string>>(
+  {},
+  { click: "klik", dblclick: "klik dua kali", fill: "isi", type: "isi", check: "centang", uncheck: "hapus centang", select: "pilih", hover: "tunjuk" },
+);
+
+export const cursorLabel = (label: string): string => {
+  const [verb = "", ...rest] = label.split(" ");
+  const said = VERBS();
+  return Object.hasOwn(said, verb) ? [said[verb], ...rest].join(" ") : label;
+};
+
+/** While a question waits, only an action newer than it keeps its cursor: an older one would point at something else. */
+export const cursorWhileAsked = (cursor: BrowserCursor | null | undefined, askedAt: number | null): BrowserCursor | null =>
+  cursor && (askedAt === null || cursor.at > askedAt) ? cursor : null;
+
+/** Names that delete, in English and Indonesian (with its prefixes): their Yes is drawn as a destructive one. */
+const DELETES_RE = /\b(?:delete|remove|erase|(?:meng|di)?hapus(?:kan)?|(?:mem|di)?buang)\b/i;
+export const deletes = (name: string): boolean => DELETES_RE.test(name);
+
+/** A question that replaces another in the open view ignores presses this long: a second tap meant for the old one. */
+export const SETTLE_MS = 500;
+
 const codeOf = (e: unknown): string | undefined => (e instanceof ManagersApiError ? e.code : undefined);
 
 /** A refused answer or pointing as the owner reads it: our words for a code we know, else the server's sentence without the request. */

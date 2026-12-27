@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { GatePromptView, ManagerCursorView, useHands } from "../src/web/components/browser.hands.tsx";
-import { CHECKING_AFTER_MS, cursorFresh, cursorSpot, CURSOR_SHOW_MS, gateQuestion, isPointClick, keptNote, pointedLine, postGate, REOPEN_AFTER_MS, refusalSay } from "../src/web/lib/browser.hands.ts";
+import { CHECKING_AFTER_MS, cursorFresh, cursorLabel, cursorSpot, CURSOR_SHOW_MS, cursorWhileAsked, gateQuestion, isPointClick, keptNote, pointedLine, postGate, REOPEN_AFTER_MS, refusalSay, SETTLE_MS } from "../src/web/lib/browser.hands.ts";
 import { ManagersApiError, whyOf } from "../src/web/lib/managers.client.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -100,6 +100,38 @@ describe("pointing and the gate", () => {
     expect(refusalSay(none)).toBe(whyOf(none));
   });
 
+  test("a name that deletes makes Yes a red 'Yes, delete'; others stay a plain Yes", () => {
+    const view = (name: string) => renderToStaticMarkup(<GatePromptView name={name} at={1} busy={false} note={null} onAnswer={() => {}} />);
+    for (const name of ["Delete account", "Remove", "Erase data", "Hapus akun", "Menghapus semua", "Buang"]) {
+      expect(view(name)).toMatch(/data-variant="destructive"[^>]*>Yes, delete</);
+    }
+    for (const name of ["Log in", "Undeleted items", ""]) expect(view(name)).toMatch(/data-variant="default"[^>]*>Yes</);
+    setCurrentLang("id");
+    try {
+      expect(view("Hapus akun")).toContain(">Ya, hapus<");
+    } finally {
+      setCurrentLang("en");
+    }
+  });
+
+  test("the cursor's verb is in the owner's language; an unknown one stays", () => {
+    const labels = ["click OK", "dblclick OK", "fill Nama", "type Nama", "check A", "uncheck A", "select B", "hover C", "scroll D", "constructor x"];
+    expect(labels.map(cursorLabel)).toEqual(labels);
+    setCurrentLang("id");
+    try {
+      expect(labels.map(cursorLabel)).toEqual(["klik OK", "klik dua kali OK", "isi Nama", "isi Nama", "centang A", "hapus centang A", "pilih B", "tunjuk C", "scroll D", "constructor x"]);
+    } finally {
+      setCurrentLang("en");
+    }
+  });
+
+  test("while a question waits only a newer action keeps its cursor", () => {
+    const cursor = { x: 1, y: 1, w: 1, h: 1, label: "click A", at: 10 };
+    expect([cursorWhileAsked(cursor, 10), cursorWhileAsked(cursor, 11), cursorWhileAsked(null, 1)]).toEqual([null, null, null]);
+    expect(cursorWhileAsked(cursor, 9)).toBe(cursor);
+    expect(cursorWhileAsked(cursor, null)).toBe(cursor);
+  });
+
   test("a click answers with the time of the question shown at that moment", () => {
     const sent: [boolean, number][] = [];
     for (const at of [1000, 2000]) {
@@ -131,18 +163,19 @@ describe("a refused answer on an Indonesian page", () => {
 
   /** The stage's part: the hook stays while the question comes and goes. */
   function Stage({ at }: { at: number | null }) {
-    const hands = useHands("b-x-1", at);
+    const hands = useHands("b-x-1", at, "Otter");
     return at === null ? null : <GatePromptView name="Pay" at={at} busy={hands.busy} note={hands.gateNote} onAnswer={hands.answer} />;
   }
 
-  const CHECKING = "Memeriksa browser agent lain dulu…";
+  const CHECKING = "Diterima. Satu pemeriksaan singkat dulu…";
+  const GOT_YES = "Ya diterima. Otter mengkliknya sekarang…";
   const settle = async () => {
     for (let i = 0; i < 6; i++) await Bun.sleep(2);
     flushSync(() => {});
   };
 
   /** A mounted stage in Indonesian; `reply` answers each POST. */
-  async function onStage(reply: () => Response | Promise<Response>, run: (s: { draw: (at: number | null) => void; yes: () => void; html: () => string; close: () => void }) => Promise<void>) {
+  async function onStage(reply: () => Response | Promise<Response>, run: (s: { draw: (at: number | null) => void; yes: () => void; no: () => void; html: () => string; close: () => void }) => Promise<void>) {
     const restore = installTinyDom();
     const real = globalThis.fetch;
     globalThis.fetch = (async (_url: unknown, init?: RequestInit) => (init?.method === "POST" ? reply() : Response.json({ token: "t" }))) as unknown as typeof fetch;
@@ -155,7 +188,7 @@ describe("a refused answer on an Indonesian page", () => {
       open = false;
     };
     try {
-      await run({ draw: (at) => flushSync(() => root.render(<Stage at={at} />)), yes: () => flushSync(() => press(box, "Ya")), html: () => markupOf(box), close });
+      await run({ draw: (at) => flushSync(() => root.render(<Stage at={at} />)), yes: () => flushSync(() => press(box, "Ya")), no: () => flushSync(() => press(box, "Tidak")), html: () => markupOf(box), close });
     } finally {
       close();
       await Bun.sleep(5); // React's scheduled work still reads `window`
@@ -251,24 +284,55 @@ describe("a refused answer on an Indonesian page", () => {
   const accepted = () => Response.json({ gate: null });
   const off = (html: string) => html.match(/disabled=/g)?.length ?? 0;
 
-  test("after an accepted yes the buttons stay off, without a note, until another question or none", () => {
+  test("after an accepted yes the buttons stay off, with one received line under them, until another question or none", () => {
     let posts = 0;
     return onStage(() => (posts++, accepted()), async (s) => {
       s.draw(1);
       s.yes();
       await settle();
       expect(off(s.html())).toBe(2);
-      expect(s.html()).not.toMatch(/role="(status|alert)"/);
+      expect(s.html()).toContain(`role="status">${GOT_YES}`);
+      expect(s.html().indexOf(GOT_YES)).toBeGreaterThan(s.html().indexOf(">Tidak<"));
       s.yes();
       await settle();
       expect(posts).toBe(1);
       s.draw(2);
       expect(off(s.html())).toBe(0);
+      expect(s.html()).not.toContain(GOT_YES);
+      await Bun.sleep(SETTLE_MS + 100);
       s.yes();
       await settle();
       s.draw(null);
       s.draw(2);
       expect(off(s.html())).toBe(0);
+    });
+  });
+
+  test("after an accepted no the line says it is not clicked", () =>
+    onStage(accepted, async (s) => {
+      s.draw(1);
+      s.no();
+      await settle();
+      expect(s.html()).toContain('role="status">Baik, tidak diklik.');
+      expect(off(s.html())).toBe(2);
+    }));
+
+  test("a question that replaces one ignores presses for half a second, without greying; the first answers at once", () => {
+    let posts = 0;
+    return onStage(() => (posts++, accepted()), async (s) => {
+      s.draw(1);
+      s.yes();
+      await settle();
+      expect(posts).toBe(1);
+      s.draw(null); // the old question leaves before the next one arrives
+      s.draw(2);
+      s.yes();
+      await settle();
+      expect([posts, off(s.html())]).toEqual([1, 0]);
+      await Bun.sleep(SETTLE_MS + 100);
+      s.yes();
+      await settle();
+      expect(posts).toBe(2);
     });
   });
 

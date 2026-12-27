@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Crosshair, Power, X } from "lucide-react";
 import { GatePromptView, useHands } from "@/components/browser.hands.tsx";
+import { cursorWhileAsked } from "@/lib/browser.hands.ts";
 import { AddressBar } from "@/components/browser.addressbar.tsx";
 import type { NavShortcut } from "@/lib/browser.keys.ts";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
@@ -23,7 +24,8 @@ const SAY = words(
   {
     handOver: "Hand over", handBack: "Hand back",
     loginHint: (profile: string) => `Log in on the page, then press Done. The login is kept in profile ${profile}.`,
-    watching: "You are watching. Take over to click and type. Esc closes this view.",
+    watching: "You are watching. Take over to click and type.", esc: "Esc closes this view.",
+    waitingYou: "Waiting for you", answerAbove: "Answer the question above.",
     drivingOwn: "You are driving. Click the page, then type or paste. Close browser ends it.",
     driving: (hand: string) => `You are driving. Click the page, then type or paste. ${hand} or Close to leave.`,
     pointTitle: "Click something on the page to show it to the manager (or Alt-click any time)", point: "Point",
@@ -36,7 +38,8 @@ const SAY = words(
   {
     handOver: "Serahkan", handBack: "Kembalikan",
     loginHint: (profile) => `Login di halaman, lalu tekan Selesai. Login disimpan di profil ${profile}.`,
-    watching: "Anda sedang menonton. Ambil alih untuk klik dan mengetik. Esc menutup tampilan ini.",
+    watching: "Anda sedang menonton. Ambil alih untuk klik dan mengetik.", esc: "Esc menutup tampilan ini.",
+    waitingYou: "Menunggu Anda", answerAbove: "Jawab pertanyaan di atas.",
     drivingOwn: "Anda yang mengendalikan. Klik halaman, lalu ketik atau tempel. Tutup browser mengakhirinya.",
     driving: (hand) => `Anda yang mengendalikan. Klik halaman, lalu ketik atau tempel. ${hand} atau Tutup untuk keluar.`,
     pointTitle: "Klik sesuatu di halaman untuk menunjukkannya ke manager (atau Alt-klik kapan saja)", point: "Tunjuk",
@@ -62,7 +65,7 @@ export const handVerb = (s: Pick<BrowserSession, "startedBy">): string => (s.sta
 export function stageHint(mode: StageMode, driving: boolean, profile: string, hand = SAY().handBack): string {
   const t = SAY();
   if (mode === "login") return t.loginHint(profile);
-  if (!driving) return t.watching;
+  if (!driving) return `${t.watching} ${t.esc}`;
   return mode === "own" ? t.drivingOwn : t.driving(hand);
 }
 
@@ -101,15 +104,20 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
   const call = liveCallName(s, managers);
   const who = whoOf(s, call);
   const [pointing, setPointing] = useState(false);
-  const hands = useHands(s.id, s.gate?.at ?? null);
-  const onPoint = (p: { x: number; y: number }) => (setPointing(false), hands.point(p));
   const t = SAY();
+  const by = call ?? t.manager;
+  const gate = s.ask ? null : (s.gate ?? null);
+  const hands = useHands(s.id, s.gate?.at ?? null, by);
+  // An accepted answer no longer waits for the owner, though its question may still be on screen.
+  const waiting = gate !== null && !hands.accepted;
+  const watching = mode !== "login" && !driving;
+  const onPoint = (p: { x: number; y: number }) => (setPointing(false), hands.point(p));
 
   return (
     <div role="dialog" aria-modal="true" aria-label={browserName(s, call)} className={`fixed inset-0 ${Z.toast} flex flex-col gap-3 bg-background p-4 text-foreground max-sm:gap-2 max-sm:p-2`}>
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="min-w-0 truncate text-sm font-semibold">{who}</h2>
-        <StatusPill status={statusOf(s, now)} />
+        <StatusPill status={waiting ? { key: "needs_you", label: t.waitingYou, tone: "warning" } : statusOf(s, now)} />
         <span className="text-xs text-muted-foreground max-sm:hidden">{profileLabel(s)}</span>
         <span className="text-xs text-muted-foreground max-sm:hidden">{startedByText(s, call)}</span>
         <span className="min-w-0 flex-1" />
@@ -122,7 +130,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
         {mode === "own" && <Button size="sm" variant="secondary" disabled={busy} onClick={() => onEnd?.(s)} className="max-sm:min-h-11">{t.closeBrowser}</Button>}
         {mode === "shared" && (mine
           ? <Button size="sm" variant="secondary" onClick={() => feed?.control(s.id, false)} className="max-sm:min-h-11">{handVerb(s)}</Button>
-          : <Button size="sm" onClick={() => feed?.control(s.id, true)} className="max-sm:min-h-11">{t.takeOver}</Button>)}
+          : <Button size="sm" variant={waiting ? "outline" : "default"} onClick={() => feed?.control(s.id, true)} className="max-sm:min-h-11">{t.takeOver}</Button>)}
         {mode === "shared" && <Button size="sm" variant="outline" disabled={busy} onClick={() => onEnd?.(s)} aria-label={t.endSession} title={t.endTitle} className="max-sm:min-h-11"><Power aria-hidden /><span className="max-sm:sr-only">{t.endSession}</span></Button>}
         <Button size="sm" variant="outline" onClick={onClose} aria-label={t.closeView} className="max-sm:min-h-11"><X aria-hidden /><span className="max-sm:sr-only">{t.close}</span></Button>
       </div>
@@ -134,7 +142,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
       {hands.note && <p role="status" className="text-xs text-muted-foreground">{hands.note}</p>}
       <div ref={area} className="relative flex min-h-0 flex-1 items-center justify-center">
         <PermissionPrompt session={s} />
-        {s.gate && !s.ask && <GatePromptView name={s.gate.name} at={s.gate.at} busy={hands.busy} note={hands.gateNote} onAnswer={hands.answer} />}
+        {gate && <GatePromptView name={gate.name} at={gate.at}busy={hands.busy} note={hands.gateNote} onAnswer={hands.answer} />}
         <DialogPrompt feed={feed} id={s.id} enabled={driving} onClosed={() => area.current?.querySelector("textarea")?.focus({ preventScroll: true })} />
         <FileChooser feed={feed} id={s.id} enabled={driving} />
         <BrowserCanvas
@@ -147,13 +155,17 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
           label={t.view(s.url)}
           placeholder={t.waiting}
           onShortcut={onShortcut}
-          cursor={s.cursor}
-          by={call ?? t.manager}
+          cursor={cursorWhileAsked(s.cursor, gate?.at ?? null)}
+          by={by}
           pointing={pointing}
           onPoint={mode === "login" ? undefined : onPoint}
         />
       </div>
-      <p className="text-xs text-muted-foreground max-sm:text-sm">{stageHint(mode, driving, s.profile, handVerb(s))}</p>
+      <p className="text-xs text-muted-foreground max-sm:text-sm">
+        {!watching ? stageHint(mode, driving, s.profile, handVerb(s))
+          : waiting ? t.answerAbove
+          : <>{t.watching}<span className="max-sm:hidden"> {t.esc}</span></>}
+      </p>
     </div>
   );
 }

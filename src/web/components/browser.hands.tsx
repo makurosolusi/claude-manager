@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { BrowserCursor } from "../../browser/browser.types.ts";
 import { Button } from "@/components/ui/button.tsx";
-import { answerNote, CHECKING_AFTER_MS, cursorFresh, cursorSpot, CURSOR_SHOW_MS, gateQuestion, isPointClick, keptNote, pointedLine, postGate, postPoint, REOPEN_AFTER_MS, refusalSay, type AnswerNote, type CursorSpot } from "@/lib/browser.hands.ts";
+import { answerNote, CHECKING_AFTER_MS, cursorFresh, cursorLabel, cursorSpot, CURSOR_SHOW_MS, deletes, gateQuestion, isPointClick, keptNote, pointedLine, postGate, postPoint, REOPEN_AFTER_MS, refusalSay, SETTLE_MS, type AnswerNote, type CursorSpot } from "@/lib/browser.hands.ts";
 import { scalePoint } from "@/lib/browser.view.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 import { words } from "../../lang/lang.ts";
@@ -12,11 +12,13 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     looking: "Looking at what you pointed at…", unknown: (why: string) => `Could not tell what is there: ${why}`,
-    asks: "The manager asks before this step", yes: "Yes", no: "No", checking: "Checking the other agent browsers first…",
+    asks: "The manager asks before this step", yes: "Yes", yesDelete: "Yes, delete", no: "No", checking: "Got it. One short check first…",
+    gotYes: (agent: string) => `Yes received. ${agent} clicks it now…`, gotNo: "No received. It will not be clicked.",
   },
   {
     looking: "Melihat yang Anda tunjuk…", unknown: (why) => `Tidak bisa mengenali yang ada di sana: ${why}`,
-    asks: "Manager bertanya dulu sebelum langkah ini", yes: "Ya", no: "Tidak", checking: "Memeriksa browser agent lain dulu…",
+    asks: "Manager bertanya dulu sebelum langkah ini", yes: "Ya", yesDelete: "Ya, hapus", no: "Tidak", checking: "Diterima. Satu pemeriksaan singkat dulu…",
+    gotYes: (agent) => `Ya diterima. ${agent} mengkliknya sekarang…`, gotNo: "Baik, tidak diklik.",
   },
 );
 
@@ -56,7 +58,7 @@ export function CursorLayer({ cursor, by, wrap, canvas, size }: { cursor: Browse
     return () => clearTimeout(t);
   }, [cursor]);
   if (!spot || !cursor || !cursorFresh(cursor, Date.now())) return null;
-  return <ManagerCursorView spot={spot} label={cursor.label} by={by} />;
+  return <ManagerCursorView spot={spot} label={cursorLabel(cursor.label)} by={by} />;
 }
 
 /**
@@ -86,11 +88,21 @@ export function usePointClicks(o: { on: boolean; pointing: boolean; wrap: RefObj
   }, [o.on, o.wrap]);
 }
 
-/** The stage's side of pointing and the gate: sends them and keeps the last result or error to show. `gateAt`: the waiting question's time. */
-export function useHands(id: string, gateAt: number | null) {
+/**
+ * The stage's side of pointing and the gate: sends them and keeps the last result or error to show. `gateAt`: the waiting
+ * question's time; `agent`: who acts on the answer, by call name.
+ */
+export function useHands(id: string, gateAt: number | null, agent: string) {
   const [note, setNote] = useState<string | null>(null);
   // The answer under way; once accepted it keeps its question's buttons off until that question is gone.
-  const [sent, setSent] = useState<{ id: string; at: number; accepted?: boolean } | null>(null);
+  const [sent, setSent] = useState<{ id: string; at: number; allow: boolean; accepted?: boolean } | null>(null);
+  // The last question shown here, and from when its buttons listen (at once for the first one).
+  const shown = useRef<{ id: string; at: number; from: number } | null>(null);
+  useLayoutEffect(() => {
+    const last = shown.current;
+    if (gateAt === null || (last?.id === id && last.at === gateAt)) return;
+    shown.current = { id, at: gateAt, from: last?.id === id ? Date.now() + SETTLE_MS : 0 };
+  }, [id, gateAt]);
   const [slow, setSlow] = useState<object | null>(null);
   const [refused, setRefused] = useState<AnswerNote | null>(null);
   const kept = keptNote(refused, id, gateAt);
@@ -101,9 +113,10 @@ export function useHands(id: string, gateAt: number | null) {
     const t = sent.accepted ? setTimeout(() => setSent(null), REOPEN_AFTER_MS) : setTimeout(() => setSlow(sent), CHECKING_AFTER_MS);
     return () => clearTimeout(t);
   }, [sent]);
-  const checking: AnswerNote | null = sent && slow === sent && sent.id === id && sent.at === gateAt ? { ...sent, text: SAY().checking, calm: true } : null;
+  const current = sent && sent.id === id && sent.at === gateAt ? sent : null;
+  const progress = current?.accepted ? (current.allow ? SAY().gotYes(agent) : SAY().gotNo) : current && slow === current ? SAY().checking : null;
   // "This is the new one" waits until the new one is on screen.
-  const gateNote = checking ?? (kept?.calm && kept.at === gateAt ? null : kept);
+  const gateNote: AnswerNote | null = current && progress !== null ? { id, at: current.at, text: progress, calm: true } : kept?.calm && kept.at === gateAt ? null : kept;
   const point = (p: { x: number; y: number }) => {
     setNote(SAY().looking);
     postPoint(id, p.x, p.y).then(
@@ -112,15 +125,15 @@ export function useHands(id: string, gateAt: number | null) {
     );
   };
   const answer = (allow: boolean, at: number) => {
-    if (sent) return;
-    setSent({ id, at });
+    if (sent || Date.now() < (shown.current?.from ?? 0)) return;
+    setSent({ id, at, allow });
     setRefused(null);
     postGate(id, allow, at).then(
-      () => setSent({ id, at, accepted: true }),
+      () => setSent({ id, at, allow, accepted: true }),
       (err: unknown) => (setSent(null), setRefused(answerNote(id, at, err))),
     );
   };
-  return { note, point, busy: sent !== null, gateNote, answer };
+  return { note, point, busy: sent !== null, accepted: !!current?.accepted, gateNote, answer };
 }
 
 /** "Boleh saya klik <name>?" with Yes and No, over the live view. */
@@ -130,7 +143,7 @@ export function GatePromptView({ name, at, busy, note, onAnswer }: { name: strin
     <div role="alertdialog" aria-label={t.asks} className="absolute inset-x-0 top-2 z-10 mx-auto flex w-[min(22rem,90%)] flex-col gap-2 rounded-md border bg-background p-3 text-sm shadow-lg">
       <p className="font-medium break-words">{gateQuestion(name)}</p>
       <div className="flex gap-2">
-        <Button size="sm" disabled={busy} onClick={() => onAnswer(true, at)}>{t.yes}</Button>
+        <Button size="sm" variant={deletes(name) ? "destructive" : "default"} disabled={busy} onClick={() => onAnswer(true, at)}>{deletes(name) ? t.yesDelete : t.yes}</Button>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => onAnswer(false, at)}>{t.no}</Button>
       </div>
       {note && <p role={note.calm ? "status" : "alert"} className={`text-xs ${note.calm ? "text-muted-foreground" : "text-tone-danger-fg"}`}>{note.text}</p>}

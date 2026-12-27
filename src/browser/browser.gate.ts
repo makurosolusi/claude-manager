@@ -26,8 +26,12 @@ export const RISKY_RE = new RegExp(`\\b(?:${[
 export const GATE_YES_MS = 2 * 60_000;
 /** Exit code of a held action: try again later, like a paused session. */
 export const HELD_EXIT = 75;
-/** Longest name kept in a label, the gate question or a narration line. */
+/** Longest name kept in a cursor label or a narration line. */
 export const NAME_MAX = 60;
+/** Longest name in the gate question, so the owner sees what tells two targets apart. */
+export const ASK_MAX = 160;
+/** Longest name read from the page: what the risky-word check sees. */
+const READ_MAX = 400;
 const PASSWORD_NAME = "password field";
 /** Input types whose `value` attribute is their visible label (never the text a person typed). */
 const LABEL_VALUE_TYPES = ["submit", "button", "reset"];
@@ -41,7 +45,13 @@ export interface TargetInfo {
   host: string | null;
 }
 
-const clean = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, NAME_MAX) : "");
+/** At most `max` characters; a shortened text ends with "…". */
+const cut = (s: string, max: number): string => {
+  const chars = Array.from(s);
+  return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : s;
+};
+
+const clean = (v: unknown): string => (typeof v === "string" ? cut(v.replace(/\s+/g, " ").trim(), READ_MAX) : "");
 
 /** The selector of an action verb (the first word after it that is not a flag), or null for any other verb. */
 export function actionSelector(verb: string, args: string[]): string | null {
@@ -126,9 +136,9 @@ export const refusedMessage = (verb: string, name: string) => `the owner said no
 /** The manager cursor for an action, its label masked like the session's other output. */
 export function cursorOf(s: StoredSession, verb: string, info: TargetInfo, now: number): BrowserCursor | null {
   if (!info.box) return null;
-  const label = maskRemembered(s.secrets, `${verb} ${info.name}`.trim()).slice(0, NAME_MAX);
+  const label = cut(maskRemembered(s.secrets, `${verb} ${info.name}`.trim()), NAME_MAX);
   return { ...info.box, label, at: now };
 }
 
-/** A page name with the session's remembered secrets masked, cut to NAME_MAX. */
-export const maskedName = (s: StoredSession, name: string): string => maskRemembered(s.secrets, name).slice(0, NAME_MAX);
+/** A page name with the session's remembered secrets masked, then cut to `max`. */
+export const maskedName = (s: StoredSession, name: string, max = NAME_MAX): string => cut(maskRemembered(s.secrets, name), max);

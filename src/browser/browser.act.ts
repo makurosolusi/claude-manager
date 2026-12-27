@@ -1,5 +1,5 @@
 import type { BrowserDeps } from "./browser.deps.ts";
-import { actionSelector, checkGate, cursorOf, heldMessage, HELD_EXIT, maskedName, probeTarget, refusedMessage, riskyName, type GateVerdict } from "./browser.gate.ts";
+import { actionSelector, ASK_MAX, checkGate, cursorOf, heldMessage, HELD_EXIT, maskedName, probeTarget, refusedMessage, riskyName, type GateVerdict } from "./browser.gate.ts";
 import { claimNarration, narrationLine } from "./browser.narrate.ts";
 import { updateSession } from "./browser.registry.ts";
 
@@ -47,7 +47,7 @@ export async function beforeAction(id: string, verb: string, args: string[], typ
   updateSession(id, (s) => {
     const risky = riskyName(verb, info, sel, password);
     if (risky !== null) {
-      asked = maskedName(s, risky);
+      asked = maskedName(s, risky, ASK_MAX);
       // A yes is for what the owner saw: the same ref can name another element later, or the same one on another site.
       // The page's own answer first: the stored address is late when a page moves by itself.
       verdict = checkGate(s, JSON.stringify([info?.host ?? s.url.split("/")[0], verb, sel, asked]), verb, asked, now);
