@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { MessagesSquare } from "lucide-react";
-import { PeopleView } from "@/components/people.view.tsx";
+import { lazyPage } from "@/lib/lazy.page.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { FloatPanel, HeaderBadge } from "@/components/workspace.float.shell.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -11,6 +11,9 @@ import { usePeopleChat } from "@/lib/people.use.ts";
 import { INBOX_PATH } from "@/lib/shell.routes.ts";
 import { altShiftLabel, chatMark, chatWords, FLOAT_LABEL } from "@/lib/workspace.floats.ts";
 import { useFloatOpen } from "@/lib/workspace.floats.use.ts";
+
+// Seen only once the panel is open: downloaded right after first paint (lazy.page.tsx).
+const PeopleView = lazyPage("PeopleView", () => import("@/components/people.view.tsx").then((m) => m.PeopleView));
 
 const TRIGGER_ID = "chat-float-toggle";
 const PANEL_ID = "chat-float";
