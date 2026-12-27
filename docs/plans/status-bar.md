@@ -33,8 +33,9 @@ Two pieces, built side by side: **A** the bar, **B** the left list. "Wide" means
    `data-chats-toggle`, tooltip with ⌥H.
 4. `useChatsPanel` is a shared store (`useSyncExternalStore`) with the same return type and storage keys. Nothing saved: the
    panel starts closed. A saved "open" or "closed" is kept.
-5. Right: an available update (only when there is one), What's new with its unread mark, system status (icon, tone, short text;
-   the click opens today's details popover, upward). When wide these leave the sidebar footer, which keeps Settings and the
+5. Right: an available update (only when there is one), What's new ("Yang baru") with its unread mark, system status (icon, tone,
+   the status word alone while the sync is fine, plus the sync summary while it is connecting, failed or stalled; the click opens
+   today's details popover, upward, which has the last sync's age). When wide these leave the sidebar footer, which keeps Settings and the
    theme button. The phone's drawer keeps all.
 6. Central in the main menu gets a small count badge like its neighbours: what waits for the owner from Central itself. Its
    accessible name says it in words. None at 0.
@@ -67,7 +68,7 @@ Wrong if: two scrollbars; something hidden behind the bar; a status shown twice 
    with the panel closed.
 5. A closed panel takes zero height: no header, no divider. Open: a header with a close button (`X`, "Close chat history", ⌥H in
    its tooltip, `aria-controls`), the project's name and the compact toggle; then search and list as today. The divider and its
-   saved height keep working. Closing from inside with the keyboard puts the focus on `[data-chats-toggle]`, else on "…".
+   saved height keep working; with no saved height the projects take up to 62% when wide. Closing from inside with the keyboard puts the focus on `[data-chats-toggle]`, else on "…".
 6. Tasks and My requests beside the chat: if nothing else opens those two, both become entries in the chat header's "More" menu
    (same icons and words, checked while open).
 7. Not wide: one slim line at the very bottom (44 px to touch) with "Menu" (`SHELL_MENU_EVENT`) and a "Chat history" toggle

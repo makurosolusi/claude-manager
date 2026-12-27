@@ -1,0 +1,1 @@
+The bar at the bottom says only "Running" while all is well and names the sync when it needs attention, and your projects keep more of the Workspace's left list while the chat history is open. [Open Workspace](#/workspace)

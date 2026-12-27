@@ -23,7 +23,7 @@ const SAY = words(
     loadingNotes: "Loading release notes…", notLoaded: "Release notes did not load", retry: "Try again",
   },
   {
-    search: "Cari perubahan", categories: "Kategori", title: "What's new", marking: "Menandai…", markAll: "Tandai semua sudah dilihat",
+    search: "Cari perubahan", categories: "Kategori", title: "Yang baru", marking: "Menandai…", markAll: "Tandai semua sudah dilihat",
     noMatch: "Tidak ada perubahan yang cocok", noNotes: "Versi ini tidak punya catatan rilis", tryOther: "Coba kata lain atau kosongkan kategori.",
     loading: "Memuat…", older: "Tampilkan yang lebih lama", searching: "Mencari di rilis lama", failed: (what, why) => `${what} gagal: ${why}`,
     loadingNotes: "Memuat catatan rilis…", notLoaded: "Catatan rilis tidak termuat", retry: "Coba lagi",
