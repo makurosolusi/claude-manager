@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from "react";
-import { CircleCheck, UserPlus } from "lucide-react";
+import { CircleCheck, ShieldAlert, TriangleAlert, UserPlus } from "lucide-react";
 import type { PackHirePlanView, PackMemberPlanView } from "../../server/market.types.ts";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -20,8 +20,8 @@ export function PlanMember({ m }: { m: PackMemberPlanView }) {
       {m.description && <p className="line-clamp-2 text-muted-foreground">{m.description}</p>}
       <ul aria-label={SAY().toolsOf(m.name)} className="flex flex-wrap gap-1">
         {m.tools === null
-          ? <li><ToneBadge tone="danger">{SAY().allTools}</ToneBadge></li>
-          : m.tools.map((t) => <li key={t.name}><ToneBadge tone={t.risk === "high" ? "danger" : "neutral"}>{t.name}</ToneBadge></li>)}
+          ? <li><ToneBadge tone="danger" icon={ShieldAlert}>{SAY().allTools}</ToneBadge></li>
+          : m.tools.map((t) => <li key={t.name}><ToneBadge tone={t.risk === "high" ? "danger" : "neutral"} icon={t.risk === "high" ? TriangleAlert : null}>{t.name}</ToneBadge></li>)}
       </ul>
       {!reuse && notCopied.length > 0 && (
         <p className="text-xs text-muted-foreground">{SAY().notCopied} {notCopied.map((k, i) => <span key={k}>{i > 0 && ", "}<code className="font-mono">{k}</code></span>)}</p>

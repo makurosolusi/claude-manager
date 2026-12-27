@@ -1,6 +1,6 @@
 // The Memory section of the Machine page: one bar over the whole RAM, then who uses it (docs/plans/smart-machine-page.md).
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AppWindow, Bot, ChevronRight, CircleDashed, Cpu, LayoutDashboard, MemoryStick, SquareTerminal, type LucideIcon } from "lucide-react";
+import { AppWindow, Bot, ChevronRight, CircleDashed, Cpu, LayoutDashboard, MemoryStick, SquareTerminal, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ManagersList } from "../../server/managers.types.ts";
 import type { AppRow, ProcRow } from "../../server/machine.types.ts";
 import { TAP } from "@/components/claude.ui.tsx";
@@ -96,7 +96,7 @@ function Apps({ apps, readOnly, busy, close }: { apps: AppRow[]; readOnly: boole
         const ignored = close.ignored.has(a.asn);
         const idle = a.idleMin === null ? say.notTracked : a.idleMin < 1 ? t.inUseNow : t.idle(fmtDuration(a.idleMin * MS_PER_MIN));
         return (
-          <Line key={a.asn} value={fmtBytes(a.memBytes)} sub={idle} name={<span title={a.name}>{a.name}{ignored && <> <ToneBadge tone="danger">{say.didntQuit}</ToneBadge></>}</span>}>
+          <Line key={a.asn} value={fmtBytes(a.memBytes)} sub={idle} name={<span title={a.name}>{a.name}{ignored && <> <ToneBadge tone="danger" icon={TriangleAlert}>{say.didntQuit}</ToneBadge></>}</span>}>
             {!readOnly && (
               <span className="flex shrink-0 flex-wrap justify-end gap-2">
                 <Button size="xs" variant="outline" disabled={off} onClick={() => close.show(a)} className={TAP} aria-label={say.showName(a.name)}>{say.show}</Button>

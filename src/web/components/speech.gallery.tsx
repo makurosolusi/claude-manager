@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from "react";
-import { ChevronRight, Lock, Search } from "lucide-react";
+import { Check, ChevronRight, Lock, Search, ThumbsUp } from "lucide-react";
 import { VoiceCardView } from "@/components/speech.voice.card.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -71,8 +71,8 @@ function GroupView({ g, open, onToggle, provider, props, lang }: {
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 flex-wrap items-center gap-1.5">
             <span className="break-words text-sm font-medium text-foreground">{g.model.name}</span>
-            {g.inUse && <ToneBadge tone="info">In use</ToneBadge>}
-            {g.recommended && !g.inUse && <ToneBadge tone="success">Recommended</ToneBadge>}
+            {g.inUse && <ToneBadge tone="info" icon={Check}>In use</ToneBadge>}
+            {g.recommended && !g.inUse && <ToneBadge tone="success" icon={ThumbsUp}>Recommended</ToneBadge>}
             {!g.usable && <ToneBadge tone="neutral" icon={Lock}>Needs a key</ToneBadge>}
           </span>
           <span className="break-words text-xs text-muted-foreground">

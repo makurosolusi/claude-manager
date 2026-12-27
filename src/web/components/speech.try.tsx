@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Mic, Play, RotateCcw, Upload, Volume2 } from "lucide-react";
+import { Coins, Mic,Play, RotateCcw, Upload, Volume2 } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useMic } from "@/lib/mic.record.ts";
@@ -29,7 +29,7 @@ export function heardLine(h: TryHeard, name: (id: SpeechProviderId) => string, m
 
 /** What the next try costs, always above its button. */
 const Price = ({ model, amount }: { model: SpeechModel; amount: number }) => (
-  <p className="text-sm text-muted-foreground">Price: <span className="tabular-nums text-foreground">{tryPriceWords(model, amount)}</span></p>
+  <p className="text-sm text-muted-foreground"><Coins aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />Price: <span className="tabular-nums text-foreground">{tryPriceWords(model, amount)}</span></p>
 );
 
 export function TryListen({ target, name, disabled }: { target: SpeechModel | null; name: (id: SpeechProviderId) => string; disabled: boolean }) {

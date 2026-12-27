@@ -1,4 +1,4 @@
-import { Check, Lock, Mars, Play, Sparkles, TriangleAlert, Venus, Wand2 } from "lucide-react";
+import { Check, Lock, Mars, Play, ThumbsUp, TriangleAlert, Venus, Wand2 } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -110,7 +110,7 @@ export function VoiceHero({ answer: a, view, write, preview, byHand, busy, onAut
           <span className="flex min-w-0 flex-wrap items-center gap-1.5">
             <span className="truncate text-xl font-semibold text-foreground">{voiceName}</span>
             {using && <ToneBadge tone="info" icon={Check}>In use</ToneBadge>}
-            {(!using || alsoRecommended) && <ToneBadge tone="success" icon={Sparkles}>{pick.kind === "suggested" ? "Suggested" : "Recommended"}</ToneBadge>}
+            {(!using || alsoRecommended) && <ToneBadge tone="success" icon={ThumbsUp}>{pick.kind === "suggested" ? "Suggested" : "Recommended"}</ToneBadge>}
           </span>
           {c && whoWords(c, a.lang) && (
             <span className="flex min-w-0 items-center gap-1 break-words text-sm text-muted-foreground">{Gender && <Gender aria-hidden className="size-3.5 shrink-0" />}{whoWords(c, a.lang)}</span>

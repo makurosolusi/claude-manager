@@ -1,5 +1,5 @@
 import { useState, type DragEvent } from "react";
-import { ArrowDown, ArrowUp, GripVertical, Pause } from "lucide-react";
+import { ArrowDown, ArrowUp, Ban, Cable, Check, Clock, GripVertical, Image, ImageOff, Pause, Star, TriangleAlert } from "lucide-react";
 import type { ConnEntryView } from "../../claude/connections.types.ts";
 import { FieldHint } from "@/components/field.hint.tsx";
 import { TAP } from "@/components/claude.ui.tsx";
@@ -82,12 +82,12 @@ export function ConnectionRow({ e, usedByKnown, index, count, active, manual, pr
       <div className="flex flex-wrap items-center gap-2">
         {canWrite && <GripVertical aria-hidden className={cn("size-4 flex-none cursor-grab text-muted-foreground", paused && PAUSED_DIM)} />}
         <span className={cn("min-w-0 break-words font-medium", paused && "text-muted-foreground")}>{e.name}</span>
-        <ToneBadge tone={chip.tone} icon={paused ? Pause : undefined}>{chip.text}</ToneBadge>
+        <ToneBadge tone={chip.tone} icon={paused ? Pause : e.health.status === "dead" ? Ban : chip.tone === "warning" || chip.tone === "danger" ? TriangleAlert : chip.tone === "info" ? Clock : Check}>{chip.text}</ToneBadge>
         <FieldHint label={t.states} text={t.helpState} />
-        {e.api === "openai" && <ToneBadge tone={paused ? "neutral" : "info"}>OpenAI</ToneBadge>}
-        {e.vision === true && <ToneBadge tone={paused ? "neutral" : "info"}>{t.images}</ToneBadge>}
-        {e.vision === false && <ToneBadge tone={paused ? "neutral" : "danger"}>{t.noImages}</ToneBadge>}
-        {manual && preferred && <ToneBadge tone={paused ? "neutral" : "info"}>{t.preferred}</ToneBadge>}
+        {e.api === "openai" && <ToneBadge tone={paused ? "neutral" : "info"} icon={Cable}>OpenAI</ToneBadge>}
+        {e.vision === true && <ToneBadge tone={paused ? "neutral" : "info"} icon={Image}>{t.images}</ToneBadge>}
+        {e.vision === false && <ToneBadge tone={paused ? "neutral" : "danger"} icon={ImageOff}>{t.noImages}</ToneBadge>}
+        {manual && preferred && <ToneBadge tone={paused ? "neutral" : "info"} icon={Star}>{t.preferred}</ToneBadge>}
         <span className={cn("ml-auto flex items-center gap-1", paused && "text-muted-foreground")}>
           {canWrite && (
             <>

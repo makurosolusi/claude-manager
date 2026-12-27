@@ -8,6 +8,7 @@ import type { Notify } from "@/components/remote.toasts.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
+import { kindIcon } from "@/components/remote.marks.ts";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -31,6 +32,7 @@ export function ReportRow({ g, now, busy, onAck }: { g: ReportGroup; now: number
   const t = REMOTES_SAY();
   const r = g.head;
   const unread = !r.ackedAt;
+  const KindIcon = kindIcon(r.kind);
   return (
     <>
     {g.day && <li aria-hidden className="px-1 pt-2 text-xs font-medium text-muted-foreground">{g.day}</li>}
@@ -39,7 +41,7 @@ export function ReportRow({ g, now, busy, onAck }: { g: ReportGroup; now: number
         <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
           className="flex min-h-11 min-w-0 basis-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9 sm:basis-0 sm:flex-1">
           <ChevronRight aria-hidden className={cn("size-3.5 flex-none text-muted-foreground transition-transform", open && "rotate-90")} />
-          <Badge variant="outline" className={cn("uppercase", TONE_CLASSES[kindTone(r.kind)].badge)}>{r.kind}</Badge>
+          <Badge variant="outline" className={cn("uppercase", TONE_CLASSES[kindTone(r.kind)].badge)}><KindIcon aria-hidden />{r.kind}</Badge>
           <span className={cn("min-w-0 flex-1 truncate", unread && "font-medium")}>{r.title}</span>
           {g.count > 1 && <Badge variant="secondary" className="flex-none">×{g.count}</Badge>}
         </button>

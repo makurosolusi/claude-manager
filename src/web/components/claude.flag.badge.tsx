@@ -1,12 +1,15 @@
+import { Lock, TriangleAlert, type LucideIcon } from "lucide-react";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { flagLabel, flagTip, shortHash } from "@/lib/claude.text.ts";
 
 const TONE: Record<string, "warning" | "danger" | "neutral"> = { secret: "warning", missing: "danger", "too-large": "warning" };
 
+const ICON: Record<string, LucideIcon> = { secret: Lock, missing: TriangleAlert, "too-large": TriangleAlert };
+
 /** A server flag token as a plain-language badge, with its tooltip when it has one. */
 export function FlagBadge({ flag }: { flag: string }) {
-  const badge = <ToneBadge tone={TONE[flag] ?? "neutral"}>{flagLabel(flag)}</ToneBadge>;
+  const badge = <ToneBadge tone={TONE[flag] ?? "neutral"} icon={ICON[flag] ?? null}>{flagLabel(flag)}</ToneBadge>;
   const tip = flagTip(flag);
   return tip ? <Tooltip content={tip} focusable>{badge}</Tooltip> : badge;
 }

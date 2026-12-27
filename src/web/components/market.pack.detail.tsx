@@ -1,4 +1,4 @@
-import { ArrowLeft, BadgeCheck, Bot, CircleCheck, Layers, ScrollText, UserPlus } from "lucide-react";
+import { Archive, ArrowLeft, BadgeCheck, Ban, Bot, Check,Layers, ScrollText, UserPlus } from "lucide-react";
 import type { PackDetailView, PackMemberDetail } from "../../server/market.types.ts";
 import { Err } from "@/components/market.browse.tsx";
 import { RiskBadge } from "@/components/market.card.tsx";
@@ -24,9 +24,9 @@ export function PackMember({ m, market }: { m: PackMemberDetail; market: string 
         <div className="flex flex-wrap gap-1">
           <RiskBadge tools={m.tools} />
           {m.installed
-            ? <ToneBadge tone="success" icon={CircleCheck}>{SAY().installedAs(m.installed.name, m.installed.version)}</ToneBadge>
+            ? <ToneBadge tone="success" icon={Check}>{SAY().installedAs(m.installed.name, m.installed.version)}</ToneBadge>
             : <ToneBadge icon={UserPlus}>{SAY().willBeHired(m.localName ?? undefined)}</ToneBadge>}
-          {m.status !== "ok" && <ToneBadge tone="warning">{m.status === "archived" ? SAY().archived : SAY().withdrawn}</ToneBadge>}
+          {m.status !== "ok" && <ToneBadge tone="warning" icon={m.status === "archived" ? Archive : Ban}>{m.status === "archived" ? SAY().archived : SAY().withdrawn}</ToneBadge>}
         </div>
       </div>
     </li>

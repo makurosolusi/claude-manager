@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { MarketView } from "../../server/market.types.ts";
 import { AgentReview, PackReview } from "@/components/market.publish.review.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
+import { Check, CircleCheck, Clock, Hourglass, TriangleAlert } from "lucide-react";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -109,13 +110,15 @@ export function PublishDialog({ open, target, markets, onClose, onDone }: Props)
   );
 }
 
+const OUTCOME_ICON = { published: CircleCheck, unchanged: Check, pending: Hourglass, rate_limited: Clock, slug_taken: TriangleAlert } as const;
+
 /** The outcome, with a link to the listing on the market's site once there is one. */
 function Result({ result, href }: { result: PublishResult; href: (id: string) => string }) {
   const o = outcomeOf(result);
   const market = "id" in result && result.outcome !== "slug_taken" ? result.id : null;
   return (
     <div role="status" className="flex flex-col gap-2 text-sm">
-      <ToneBadge tone={o.tone} className="w-fit">{SAY().outcomes[result.outcome]}</ToneBadge>
+      <ToneBadge tone={o.tone} icon={result.outcome === "published" && o.tone === "warning" ? Hourglass : OUTCOME_ICON[result.outcome]} className="w-fit">{SAY().outcomes[result.outcome]}</ToneBadge>
       <p>{o.text}</p>
       {o.wait ? <p className="text-tone-warning-fg">{SAY().tryAgain(waitText(o.wait))}</p> : null}
       {market && <a href={href(market)} target="_blank" rel="noreferrer" className="w-fit underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{SAY().openOnMarket(market)}</a>}

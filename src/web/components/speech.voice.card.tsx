@@ -1,4 +1,4 @@
-import { Check, Lock, Mars, Play, Plus, Sparkles, Square, Venus } from "lucide-react";
+import { Check, Lock, Mars, Play, Plus, Square, ThumbsUp, Venus } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -51,13 +51,13 @@ export function VoiceCardView({ card: c, provider, preview, write, compared, com
             <span className="truncate text-sm font-semibold text-foreground" title={c.voice}>{c.name}</span>
             {playing && <ActMark act="speak" size={16} />}
             {c.inUse && <ToneBadge tone="info" icon={Check}>In use</ToneBadge>}
-            {c.recommended && !c.inUse && <ToneBadge tone="success" icon={Sparkles}>Recommended</ToneBadge>}
+            {c.recommended && !c.inUse && <ToneBadge tone="success" icon={ThumbsUp}>Recommended</ToneBadge>}
           </span>
         </div>
       </div>
       <ul aria-label={`About ${c.name}`} className={cn("flex flex-wrap items-center gap-1", locked && "opacity-60")}>
         {Gender && <li><ToneBadge tone="neutral" icon={Gender.icon}>{Gender.word}</ToneBadge></li>}
-        {c.style && <li><ToneBadge tone="neutral">{c.style}</ToneBadge></li>}
+        {c.style && <li><ToneBadge tone="neutral" icon={null}>{c.style}</ToneBadge></li>}
         {c.langs === null ? <li className={CHIP}>Many languages</li> : <>
           {shown && <li className={cn(CHIP, shown === lang && "bg-tone-info-bg text-tone-info-fg")}>{langName(shown)}</li>}
           {rest.length > 0 && <li className={CHIP} title={c.langs.map(langName).join(", ")}>{langCount(rest.length, !!shown)}</li>}

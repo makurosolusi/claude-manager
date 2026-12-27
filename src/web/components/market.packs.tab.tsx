@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Layers, SearchX, UserPlus, Users } from "lucide-react";
+import { Check, Layers,SearchX, UserPlus, Users } from "lucide-react";
 import type { PackCard, PackListView } from "../../server/market.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
@@ -32,7 +32,7 @@ export function PackCardView({ card, market, onHire }: { card: PackCard; market:
       <div className="flex flex-wrap gap-1">
         <ToneBadge icon={Users}>{PACK_SAY().members(card.members)}</ToneBadge>
         <RiskBadge tools={card.tools} />
-        {card.installed && <ToneBadge tone="success">{PACK_SAY().hiredV(card.installed.version)}</ToneBadge>}
+        {card.installed && <ToneBadge tone="success" icon={Check}>{PACK_SAY().hiredV(card.installed.version)}</ToneBadge>}
       </div>
       {onHire && (
         <div className="mt-auto flex justify-end border-t pt-3">

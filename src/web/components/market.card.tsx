@@ -1,4 +1,4 @@
-import { ArrowUpCircle, BadgeCheck, CircleCheck, Download, ShieldAlert, ShieldCheck, Star, UserPlus } from "lucide-react";
+import { BadgeCheck, Check, Download,ShieldAlert, ShieldCheck, Star, UserPlus } from "lucide-react";
 import type { AgentCard } from "../../server/market.types.ts";
 import { MarketIcon } from "@/components/market.icon.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -13,8 +13,8 @@ export function InstallChips({ installed }: { installed: AgentCard["installed"] 
   if (!installed) return null;
   return (
     <span className="flex flex-wrap gap-1">
-      <ToneBadge tone="success" icon={CircleCheck}>{SAY().installed(installed.version)}</ToneBadge>
-      {installed.update && <ToneBadge tone="warning" icon={ArrowUpCircle}>{SAY().update}</ToneBadge>}
+      <ToneBadge tone="success" icon={Check}>{SAY().installed(installed.version)}</ToneBadge>
+      {installed.update && <ToneBadge tone="warning" icon={Download}>{SAY().update}</ToneBadge>}
     </span>
   );
 }

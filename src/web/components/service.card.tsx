@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Server } from "lucide-react";
+import { Check, CircleSlash, Lock, Server, TriangleAlert } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { TAP } from "@/components/claude.ui.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
@@ -26,7 +26,7 @@ export function ServiceCardView({ status, readOnly, pending, error, confirming, 
       <p className="text-sm text-muted-foreground">{t.subtitle}</p>
       {error && <NoticeBar tone="danger" onClose={onCloseError}>{error}</NoticeBar>}
       <div aria-live="polite" className="flex min-w-0 flex-col gap-2 text-sm">
-        {!v ? <p>{t.loading}</p> : busy ? <p>{t.restarting}</p> : <p className={TONE_CLASSES[v.tone].text}>{v.text}</p>}
+        {!v ? <p>{t.loading}</p> : busy ? <p>{t.restarting}</p> : <p className={`flex items-center gap-1.5 ${TONE_CLASSES[v.tone].text}`}>{v.tone === "success" ? <Check aria-hidden className="size-3.5 shrink-0" /> : v.tone === "neutral" ? <CircleSlash aria-hidden className="size-3.5 shrink-0" /> : <TriangleAlert aria-hidden className="size-3.5 shrink-0" />}<span className="min-w-0">{v.text}</span></p>}
         {v?.details && !busy && status && (
           <dl className="grid min-w-0 gap-1 text-xs text-muted-foreground">
             {status.pid !== undefined && <div>{t.process} {status.pid}</div>}
@@ -38,7 +38,7 @@ export function ServiceCardView({ status, readOnly, pending, error, confirming, 
         )}
       </div>
       {v?.notice && <NoticeBar tone="warning" onClose={() => {}} autoDismissMs={0}>{v.notice}</NoticeBar>}
-      {readOnly && status?.supported && <span className={`w-fit rounded-full px-2 py-0.5 text-xs ${TONE_CLASSES.neutral.badge}`}>{t.readOnlyChip}</span>}
+      {readOnly && status?.supported && <span className={`inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-xs ${TONE_CLASSES.neutral.badge}`}><Lock aria-hidden className="size-3 shrink-0" />{t.readOnlyChip}</span>}
       {v && v.buttons.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           {v.buttons.map((b) => b === "uninstall"

@@ -1,6 +1,7 @@
 import { Cable, Server, ServerOff, TriangleAlert } from "lucide-react";
 import { CollapsibleCard } from "@/components/collapsible.card.tsx";
 import { RemoteDetail } from "@/components/remote.card.detail.tsx";
+import { linkIcon } from "@/components/remote.marks.ts";
 import type { Notify } from "@/components/remote.toasts.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { notChecked } from "@/components/workspace.team.tsx";
@@ -22,6 +23,7 @@ export function RemoteCard(p: { node: NodeSummary; /** From an earlier visit, no
   const HealthIcon = !node.online ? ServerOff : health.tone === "success" ? Server : TriangleAlert;
   const drift = driftText(node.drift);
   const badge = !node.remote ? null : p.stale && !tunnel ? unchecked : tunnelBadge({ state: tunnel?.state ?? (node.remote.tunnelOn ? "connecting" : "stopped") }, p.hostRunning);
+  const LinkIcon = linkIcon(p.stale && !tunnel ? "unchecked" : (tunnel?.state ?? (node.remote?.tunnelOn ? "connecting" : "stopped")), p.hostRunning);
   const count = p.forwards ? p.forwards.length : (node.forwards ?? 0);
   const summary = (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -34,7 +36,7 @@ export function RemoteCard(p: { node: NodeSummary; /** From an earlier visit, no
       </span>
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground sm:ml-auto">
         <span title={t.lastSeen}>{seenText(node.lastSeenAt, now)}</span>
-        {badge && <Badge variant="outline" className={TONE_CLASSES[badge.tone].badge}>{t.tunnelBadge(badge.text)}</Badge>}
+        {badge && <Badge variant="outline" className={TONE_CLASSES[badge.tone].badge}><LinkIcon aria-hidden />{t.tunnelBadge(badge.text)}</Badge>}
         {count > 0 && <span className="inline-flex items-center gap-1"><Cable aria-hidden className="size-3.5" />{t.forwards(count)}</span>}
         {node.unacked > 0 && <Badge variant="outline" className={TONE_CLASSES[node.blockers > 0 ? "danger" : "info"].badge}>{t.unread(node.unacked)}</Badge>}
       </span>
