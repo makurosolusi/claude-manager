@@ -6,6 +6,7 @@ import { loadState } from "../host/host.state.ts";
 import { backfillLabels, machineName, projectPart } from "../host/manager.label.ts";
 import type { ManagerRecord, ManagerStatus } from "../host/manager.record.ts";
 import { CALL_NAME_RE } from "../host/manager.animals.ts";
+import { isCloseName } from "../host/manager.name.rules.ts";
 import { callPart, formatAddress, formatCallAddress, labelTail, parseCallAddress, resolveAddress, uniqueAddress } from "./peers.handle.ts";
 import { HUMAN_TAIL, type LocalManager } from "./peers.chat.types.ts";
 import { listContacts } from "./peers.contacts.ts";
@@ -20,6 +21,8 @@ export interface Entry {
   name?: string; call?: string; aliases?: string[]; animal?: string; status: string; task?: string; address: string;
   /** "kambing@project.device", present when the manager has a call name. */
   callAddress?: string;
+  /** On a linked device that is not the owner's own: its free text is never put in front of a manager. */
+  friend?: true;
 }
 /** A device's directory as it travels: `projects` maps a project to its managers. */
 export interface DirData { device: { id: string; name: string; user: string }; projects: { project: string; managers: DirManager[] }[] }
@@ -188,7 +191,7 @@ export function allEntries(db: Database, me: Identity, managers: readonly LocalM
     if (!raw) continue;
     try {
       const dir = parseDirectory(JSON.parse(raw), c.deviceId);
-      if (dir) rows.push(...flatten(dir, false).map((e) => ({ ...e, ...(c.trust === "mine" ? {} : friendsWords(e)), deviceName: c.name })));
+      if (dir) rows.push(...flatten(dir, false).map((e) => ({ ...e, ...(c.trust === "mine" ? {} : { ...friendsWords(e), friend: true as const }), deviceName: c.name })));
     } catch {
       continue; // a damaged cache is only a stale directory: the next directory answer replaces it
     }
@@ -197,7 +200,7 @@ export function allEntries(db: Database, me: Identity, managers: readonly LocalM
   return rows.map((r, i) => ({ ...r, address: uniqueAddress(cands[i]!, cands), ...(r.call ? { callAddress: formatCallAddress(r.call, r.project, r.deviceName) } : {}) }));
 }
 
-const norm = (s: string): string => s.toLowerCase();
+const norm = (s: string): string => s.normalize("NFC").toLowerCase();
 
 /** The entries whose device, project, label, name, task or address contains `query` (all of them for an empty query). */
 export function findEntries(all: readonly Entry[], query: string): Entry[] {
@@ -208,8 +211,23 @@ export function findEntries(all: readonly Entry[], query: string): Entry[] {
 
 const fullName = (e: Entry): string => e.callAddress ?? e.address;
 
+const SUGGESTED = 5;
+const HOW = "use the full address; ask the owner which one when his words do not say";
+/** Up to 5 managers as "full address (on: task)". */
+const listed = (es: readonly Entry[]): string =>
+  es.slice(0, SUGGESTED).map((e) => `${fullName(e)}${e.task && !e.friend ? ` (on: ${cleanLine(e.task, 60)})` : ""}`).join(", ");
+const severalMatch = (spec: string, es: readonly Entry[]): CliError => new CliError(`"${spec}" matches ${es.length} managers (${listed(es)}): ${HOW}`, 1, "invalid");
+
+/** The managers `text` may have meant: the same or a close call name, then any that holds it. Never picked, only listed. */
+function maybeMeant(all: readonly Entry[], text: string): Entry[] {
+  if (!text) return [];
+  const name = parseCallAddress(text)?.name ?? norm(text);
+  const near = all.filter((e) => [e.call, ...(e.aliases ?? [])].some((c) => !!c && (c === name || isCloseName(c, name))));
+  return [...new Set([...near, ...findEntries(all, text)])];
+}
+
 /**
- * The managers a call address means, narrowed to one by who asks: the same project first, then the same device.
+ * The managers a call address means. Several with one name: only the asker's own project on its own device narrows it.
  * Throws when it is still several (listing their full addresses), returns null when no call name matches.
  */
 function byCallAddress(all: readonly Entry[], text: string, fromHandle?: string): Entry | null {
@@ -221,13 +239,15 @@ function byCallAddress(all: readonly Entry[], text: string, fromHandle?: string)
   const hits = current.length ? current : all.filter((e) => e.aliases?.includes(c.name) && where(e));
   if (hits.length <= 1) return hits[0] ?? null;
   const me = fromHandle ? all.find((e) => e.handle === fromHandle) : undefined;
-  const sameDevice = fromHandle ? hits.filter((e) => e.deviceId === deviceOfHandle(fromHandle)) : [];
-  const sameProject = me ? sameDevice.filter((e) => e.project === me.project) : [];
-  for (const group of [sameProject, sameDevice]) if (group.length === 1) return group[0]!;
-  throw new CliError(`"${text}" matches ${hits.length} managers (${hits.slice(0, 5).map(fullName).join(", ")}): use the full address`, 1, "invalid");
+  const own = me ? hits.filter((e) => e.deviceId === me.deviceId && e.project === me.project) : [];
+  if (own.length === 1) return own[0]!;
+  throw severalMatch(text, hits);
 }
 
-/** The one manager `spec` means: a handle, a call address ("kambing", "kambing@project"), an old address ("device:project"), or text that matches exactly one manager. `fromHandle` is who asks. */
+/**
+ * The one manager `spec` names exactly: a handle, a call address ("kambing", "kambing@project"), an old address
+ * ("device:project"), or the whole project, label or given name when only one manager has it. `fromHandle` is who asks.
+ */
 export function resolveEntry(all: readonly Entry[], spec: string, fromHandle?: string): Entry {
   const text = spec.trim();
   const byHandle = all.find((e) => e.handle === text);
@@ -237,11 +257,15 @@ export function resolveEntry(all: readonly Entry[], spec: string, fromHandle?: s
   const cands: Candidate[] = all.map((e) => ({ deviceId: e.deviceId, deviceName: e.deviceName, label: e.label }));
   const a = resolveAddress(text, cands);
   if (a.ok) return all.find((e) => e.deviceId === a.match.deviceId && e.label === a.match.label)!;
-  const hits = a.candidates.length ? a.candidates.map((c) => all.find((e) => e.deviceId === c.deviceId && e.label === c.label)!) : findEntries(all, text);
+  const q = norm(text);
+  const hits = a.candidates.length
+    ? a.candidates.map((c) => all.find((e) => e.deviceId === c.deviceId && e.label === c.label)!)
+    : all.filter((e) => !!q && [e.project, e.label, e.name ?? ""].some((s) => norm(s) === q));
   const [only] = hits;
   if (only && hits.length === 1) return only;
-  const list = hits.slice(0, 5).map(fullName).join(", ");
-  throw new CliError(hits.length ? `"${spec}" matches ${hits.length} managers (${list}): use the full address` : `no manager "${spec}" is known here (a linked device that is offline shows its managers when it is back)`, 1, hits.length ? "invalid" : "not_found");
+  if (hits.length) throw severalMatch(spec, hits);
+  const near = maybeMeant(all, text);
+  throw new CliError(`no manager "${spec}" is known here (a linked device that is offline shows its managers when it is back)${near.length ? `. Maybe: ${listed(near)}; ${HOW}` : ""}`, 1, "not_found");
 }
 
 /** The address a local manager answers to: "device:project[-N]". */

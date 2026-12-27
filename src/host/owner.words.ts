@@ -8,6 +8,7 @@ import { APP_MARK } from "../policy/policy.orders.delivered.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import { TELEGRAM_LABEL } from "../telegram/telegram.label.ts";
 import type { TurnFrom } from "./manager.delivery.ts";
+import { ORDINARY_WORDS, wordsOf } from "./manager.name.rules.ts";
 
 export const OWNER_WORDS_MS = 30 * 60_000;
 /** The latest messages kept: the one that named a manager survives short follow-ups ("kirim apa kabar"). */
@@ -86,10 +87,24 @@ export function forgetOwnerWords(id: string): void {
 const wholeWords = (name: string): RegExp =>
   new RegExp(String.raw`(?<![\p{L}\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, String.raw`\s+`)}(?![\p{L}\p{N}])`, "iu");
 
-const namesOf = (e: Entry): string[] => [
-  ...[e.call, ...(e.aliases ?? []), e.name, e.project].map((n) => n?.trim() ?? "").filter((n) => n.length > 1),
-  ...e.deviceName.split(/[^\p{L}\p{N}]+/u).filter((p) => p.length >= DEVICE_PART_MIN && !DEVICE_STOP.has(p.toLowerCase())),
-];
+const usable = (names: readonly (string | undefined)[]): string[] => names.map((n) => n?.trim().normalize("NFC").toLowerCase() ?? "").filter((n) => n.length > 1);
+
+/** Its project and the telling parts of its device name; the owner's own name in a device name points at no device. */
+const placeNames = (e: Entry, { people, owner }: Known): string[] => usable([
+  e.project,
+  ...(people ? wordsOf(e.deviceName).filter((p) => p.length >= DEVICE_PART_MIN && !DEVICE_STOP.has(p) && !owner?.has(p)) : []),
+]);
+
+/** True when exactly `target` goes by `name` among `all`: current names count before former ones. */
+function soleHolder(all: readonly Entry[], name: string, target: Entry): boolean {
+  const current = all.filter((e) => usable([e.call, e.name]).includes(name));
+  const holders = current.length ? current : all.filter((e) => usable(e.aliases ?? []).includes(name));
+  return holders.length === 1 && holders[0]!.handle === target.handle;
+}
+
+/** A name the owner writes without meaning a manager: an everyday word, or a person's name (`people` null: unknown, so any). */
+const needsAt = (name: string, people: ReadonlySet<string> | null): boolean =>
+  ORDINARY_WORDS.has(name) || !people || wordsOf(name).every((w) => people.has(w));
 
 /** True when the owner wrote anything to manager `managerId` in the last 30 minutes. */
 export function ownerSpoke(managerId: string, now = Date.now()): boolean {
@@ -100,29 +115,38 @@ export function ownerSpoke(managerId: string, now = Date.now()): boolean {
 /** English and Indonesian words that say the owner wants his messages read (T-954): a plain "hi" must not unlock them. */
 const READ_WORDS = /(?<![\p{L}\p{N}])(?:pesan(?:nya|ku|mu)?|(?:mem|di)?baca(?:kan|in|lah|nya)?|messages?|read|inbox|kotak\s+masuk)(?![\p{L}\p{N}])/iu;
 
-/** True when the owner's recent words to `managerId` ask to read messages (the words) or name one of `names` (a person or manager). */
-export function ownerAskedToRead(managerId: string, names: readonly string[], now = Date.now()): boolean {
+/**
+ * True when the owner's recent words to `managerId` ask to read messages (the words) or name one of `names` (a person or
+ * manager). An everyday word or the owner's own name (`owner` null: unknown, so any) counts only as "@name".
+ */
+export function ownerAskedToRead(managerId: string, names: readonly string[], now = Date.now(), owner: ReadonlySet<string> | null = new Set()): boolean {
   const path = pathOf(managerId);
   if (!path) return false;
   const said = read(path).filter((s) => now - s.at < OWNER_WORDS_MS).map((s) => s.text);
   if (!said.length) return false;
-  const named = names.map((n) => n.trim()).filter((n) => n.length > 1);
-  return said.some((t) => READ_WORDS.test(t) || named.some((n) => wholeWords(n).test(t)));
+  const named = usable(names).map((n) => (needsAt(n, owner) ? `@${n}` : n));
+  return said.some((t) => READ_WORDS.test(t) || named.some((n) => wholeWords(n).test(t.normalize("NFC"))));
 }
 
 /** A full call address, "@kambing@project.device"; a sentence's closing dots are not part of it. */
 const ADDRESS_RE = /@[\p{L}\p{N}_-]+@[\p{L}\p{N}_.-]+/gu;
 
+/** What the gate knows besides the words: every known manager, people's names and the owner's (null: they can't be read). */
+export interface Known { all: readonly Entry[]; people: ReadonlySet<string> | null; owner: ReadonlySet<string> | null }
+
 /**
- * True when words the owner gave manager `managerId` in the last 30 minutes name `target`. A full address names only the manager
- * whose own `callAddress` (built by this computer) it is; only the words around addresses are matched against its names.
+ * True when words the owner gave manager `managerId` in the last 30 minutes clearly name `target`. A full address names only
+ * the manager whose own `callAddress` (built by this computer) it is; only the words around addresses are matched further:
+ * its project or device, or a name no other known manager has. An everyday word or a person's name counts only as "@name".
  */
-export function ownerNamed(managerId: string, target: Entry, now = Date.now()): boolean {
+export function ownerNamed(managerId: string, target: Entry, known: Known, now = Date.now()): boolean {
   const path = pathOf(managerId);
   if (!path) return false;
   const said = read(path).filter((s) => now - s.at < OWNER_WORDS_MS).map((s) => s.text);
   const own = target.callAddress?.toLowerCase();
   if (said.some((t) => (t.match(ADDRESS_RE) ?? []).some((a) => a.slice(1).replace(/\.+$/, "").toLowerCase() === own))) return true;
-  const rest = said.map((t) => t.replace(ADDRESS_RE, " "));
-  return namesOf(target).some((n) => rest.some((t) => wholeWords(n).test(t)));
+  const rest = said.map((t) => t.replace(ADDRESS_RE, " ").normalize("NFC"));
+  const says = (n: string): boolean => rest.some((t) => wholeWords(n).test(t));
+  if (placeNames(target, known).some((n) => says(ORDINARY_WORDS.has(n) ? `@${n}` : n))) return true;
+  return usable([target.call, ...(target.aliases ?? []), target.name]).some((n) => soleHolder(known.all, n, target) && says(needsAt(n, known.people) ? `@${n}` : n));
 }

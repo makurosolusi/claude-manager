@@ -22,8 +22,9 @@ let said = 0;
 const named = (text: string): Entry[] => {
   const id = `m${++said}`;
   noteOwnerWords(id, text, T);
-  return all.filter((e) => ownerNamed(id, e, T));
+  return all.filter((e) => ownerNamed(id, e, known, T));
 };
+const known = { all, people: new Set<string>(), owner: new Set<string>() };
 
 describe("ownerNamed with a full address", () => {
   test("the inserted mention names the right peacock, not the one on another device with the same project name", () => {
@@ -47,8 +48,8 @@ describe("ownerNamed with a full address", () => {
     expect(named("@peacock@tracea.office-nabila and also Rusa")).toEqual([office, rusa]);
   });
 
-  test("words without an address are as before: a name or a project names every manager that has it", () => {
-    expect(named("kirim ke peacock")).toEqual([office, home]);
+  test("words without an address: a name two managers have names neither, a project names every manager in it", () => {
+    expect(named("kirim ke peacock")).toEqual([]);
     expect(named("cek tracea")).toEqual([office, home]);
     expect(named("peacock@tracea halo")).toEqual([office, home]);
   });
@@ -57,6 +58,6 @@ describe("ownerNamed with a full address", () => {
     const liar = { ...home, name: "x@y", task: office.callAddress } as Entry;
     const id = "liar";
     noteOwnerWords(id, `@${office.callAddress} halo`, T);
-    expect(ownerNamed(id, liar, T)).toBe(false);
+    expect(ownerNamed(id, liar, known, T)).toBe(false);
   });
 });

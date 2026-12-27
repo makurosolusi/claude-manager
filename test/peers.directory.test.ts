@@ -31,9 +31,9 @@ describe("resolveEntry by call address", () => {
     expect(resolveEntry([here, shop], "AIR-MALIK:SHOP")).toBe(shop);
   });
 
-  test("the same project wins, then the same device", () => {
+  test("the same project wins; the same device alone does not", () => {
     expect(resolveEntry([remote, sibling, here, cat], "kambing", cat.handle)).toBe(here);
-    expect(resolveEntry([remote, sibling, cat], "kambing", cat.handle)).toBe(sibling);
+    expect(() => resolveEntry([remote, sibling, cat], "kambing", cat.handle)).toThrow(/matches 2 managers/);
     expect(() => resolveEntry([remote, sibling, here], "kambing")).toThrow(/matches 3 managers/);
   });
 

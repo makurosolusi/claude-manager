@@ -36,6 +36,7 @@ import { HostGrants } from "./host.grants.ts";
 import { policyHandlers, type PolicyDeps } from "./host.policy.ts";
 import { flushState, hostLog, loadStateOrRecover, saveState } from "./host.state.ts";
 import { migrateCallNamesToEnglish, migrateCallNamesToPeople } from "./manager.callname.migrate.ts";
+import { nameAvoid } from "./manager.name.avoid.ts";
 import type { BootReport } from "./host.handoff.types.ts";
 import { runHandoffHooks, writeHandoffSummary } from "./host.restart.files.ts";
 import type { HostEvent, ManagerRecord } from "./host.types.ts";
@@ -271,8 +272,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   // Auto call names move once to the name style's kind: people's names, or English animals (the old name stays an alias). "id" moves nothing.
   if (loaded && settings.nameStyle !== "id") {
     try {
-      const move = settings.nameStyle === "people" ? migrateCallNamesToPeople : migrateCallNamesToEnglish;
-      if (move(loaded.state.managers) > 0) saveState(loaded.state);
+      const moved = settings.nameStyle === "people" ? migrateCallNamesToPeople(loaded.state.managers, nameAvoid(log)) : migrateCallNamesToEnglish(loaded.state.managers);
+      if (moved > 0) saveState(loaded.state);
     } catch (err) {
       log(`call names: move to "${settings.nameStyle}" not saved: ${msg(err)}`);
     }

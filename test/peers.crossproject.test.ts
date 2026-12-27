@@ -30,7 +30,7 @@ const RECORDS = [record("m1", "web"), record("m2", "web"), record("m3", "shop"),
 const sender = (label: string): Sender => ({ handle: `${me}/${label}`, name: label });
 const entry = (label: string, project: string, device = me): Entry =>
   ({ deviceId: device, deviceName: "d", local: device === me, project, label, handle: `${device}/${label}`, status: "waiting", address: `d:${label}` }) as Entry;
-const check = (from: Sender, targets: Entry[], records = RECORDS) => () => assertSameProject(me, managers, from, targets, () => records);
+const check = (from: Sender, targets: Entry[], records = RECORDS) => () => assertSameProject(me, managers, from, targets, { all: targets, people: new Set(), owner: new Set() }, () => records);
 
 beforeEach(async () => {
   dev = await makeDevice("cp", "http://127.0.0.1:1", dirs);

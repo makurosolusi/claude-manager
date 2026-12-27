@@ -10,6 +10,7 @@ import { MANAGER_NAME_MAX, type ExitReason, type ManagerRecord, type ManagerStat
 import { CONTINUE_PROBE_MS } from "./manager.continue.ts";
 import { appendNote, noteOfEnd, type TurnFrom } from "./manager.delivery.ts";
 import { setCallName } from "./manager.animals.ts";
+import { nameAvoid } from "./manager.name.avoid.ts";
 import { cleanManagerName } from "./manager.name.ts";
 import { BYPASS_RISK, checkCwd, checkMessage, DEFAULT_AGENT } from "./manager.spawn.ts";
 import { waitingText, withdrawWords } from "./manager.takeback.ts";
@@ -326,7 +327,7 @@ export class ManagerRegistry extends RegistryLend {
     const donor = from ? this.get(from) : undefined;
     return this.locks.withWriter(id, async () => {
       const r = this.get(id);
-      setCallName(r, this.state.managers, name, donor, this.d.settings.nameStyle);
+      setCallName(r, this.state.managers, name, donor, this.d.settings.nameStyle, name === null ? nameAvoid(this.log) : undefined);
       for (const x of donor ? [r, donor] : [r]) this.setStatus(x, x.status, true);
       this.log(`manager ${id}: call name ${r.callName} (by ${by})`);
       return { ...r };

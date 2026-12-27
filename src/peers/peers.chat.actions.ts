@@ -4,7 +4,8 @@ import { CENTRAL_HINT, centralOf, crossProjectRefusal } from "../host/central.ru
 import { loadState } from "../host/host.state.ts";
 import { personName } from "../host/manager.people.ts";
 import type { ManagerRecord } from "../host/manager.record.ts";
-import { ownerNamed } from "../host/owner.words.ts";
+import { ownerNameWords, peopleWords } from "../host/manager.name.avoid.ts";
+import { ownerNamed, type Known } from "../host/owner.words.ts";
 import { cleanLine, noMentions } from "../nodes/nodes.text.ts";
 import { callPeer, humanSender, managerSender, openAndSend, postMessage, refreshDirectories } from "./peers.chat.ts";
 import { AUTO_TURN_LIMIT, isThreadId, type LocalManager, type Sender } from "./peers.chat.types.ts";
@@ -25,6 +26,8 @@ import { attachmentNote } from "./peers.files.ts";
 // Everything another device wrote is cleaned to one short line before it is shown.
 
 const show = (s: unknown, max = 100): string => cleanLine(String(s ?? ""), max);
+/** A reached manager as the sender is told: its name and full address. */
+const reached = (e: Entry): string => (e.callAddress ? `${personName(e.call!)} (${show(e.callAddress)})` : show(e.address));
 
 /** The address a manager is listed under: its call address as short as `deviceName` (the viewer's device) allows, else the old "device:project". */
 const listedAddress = (e: Entry, deviceName?: string): string => {
@@ -79,7 +82,7 @@ export async function callText(ctx: PeersCtx, db: Database, managers: readonly L
  * While a Central exists, a manager opens threads only inside its own project or with Central (T-854), or with a manager the
  * owner just named to it (owner.words.ts); Central and people are exempt. `records` are the host's records, read from its state file (the MCP server and CLI are not the host).
  */
-export function assertSameProject(me: string, managers: readonly LocalManager[], from: Sender, targets: readonly Entry[], records: () => readonly ManagerRecord[] = () => loadState().managers): void {
+export function assertSameProject(me: string, managers: readonly LocalManager[], from: Sender, targets: readonly Entry[], known: Known, records: () => readonly ManagerRecord[] = () => loadState().managers): void {
   if (from.human) return;
   const list = records().filter((m) => !!m);
   const central = centralOf(list);
@@ -91,9 +94,12 @@ export function assertSameProject(me: string, managers: readonly LocalManager[],
   const away = targets.find((t) => {
     const m = local(t);
     const elsewhere = m ? crossProjectRefusal(sender?.id, { managerId: m.id }, list, "message") !== null : !sender || t.project !== sender.project;
-    return elsewhere && !(sender && ownerNamed(sender.id, t));
+    return elsewhere && !(sender && ownerNamed(sender.id, t, known));
   });
-  if (away) throw new CliError(`${show(away.address)} is in another project. ${CENTRAL_HINT}`, 1, "conflict");
+  if (!away) return;
+  const same = away.call ? known.all.filter((e) => e.call === away.call) : [];
+  const several = same.length > 1 ? ` Several managers are named ${show(away.call)}: ${same.slice(0, 5).map((e) => show(e.callAddress ?? e.address)).join(", ")}; ask the owner which one.` : "";
+  throw new CliError(`${show(away.address)} is in another project.${several} ${CENTRAL_HINT}`, 1, "conflict");
 }
 
 export async function openText(ctx: PeersCtx, db: Database, managers: readonly LocalManager[], from: Sender, specs: readonly string[], text: string, title: string): Promise<string> {
@@ -101,10 +107,10 @@ export async function openText(ctx: PeersCtx, db: Database, managers: readonly L
   const me = await ensureIdentity(ctxDir(ctx));
   const all = allEntries(db, me, managers);
   const targets = specs.map((s) => resolveEntry(all, s, from.handle));
-  assertSameProject(me.deviceId, managers, from, targets);
+  assertSameProject(me.deviceId, managers, from, targets, { all, people: peopleWords(db), owner: ownerNameWords() });
   assertMayTalk(db, from, targets.map((t) => t.handle));
-  const r =await openAndSend(ctx, db, managers, from, specs, text, title);
-  return `Thread ${r.thread.id} opened and your message sent.${r.notes.length ? `\nNot delivered now: ${r.notes.join("; ")}` : ""}\nThe other manager is woken with it; its reply comes back as a peer message in this thread.`;
+  const r = await openAndSend(ctx, db, managers, from, specs, text, title);
+  return `Thread ${r.thread.id} opened and your message sent to ${targets.map(reached).join(", ")}.${r.notes.length ? `\nNot delivered now: ${r.notes.join("; ")}` : ""}\nThe other manager is woken with it; its reply comes back as a peer message in this thread.`;
 }
 
 export async function sendText(ctx: PeersCtx, db: Database, from: Sender, threadId: string, text: string, by?: Origin): Promise<string> {
