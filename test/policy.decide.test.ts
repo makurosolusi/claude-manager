@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../src/app.paths.ts";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
@@ -18,30 +19,39 @@ const later = (min = 30) => new Date(Date.now() + min * 60_000).toISOString();
 const main = (snap: PolicySnapshot, command: string, more: HookInput = {}) =>
   decide({ tool_name: "Bash", tool_input: { command }, cwd: ctx.project, session_id: SID, ...more }, snap, nodePolicyFs, { HOME: ctx.home, CLAUDE_PROJECT_DIR: ctx.project });
 
+const DENIED = { decision: "deny", rule: "agent:browser-answers" };
+
 describe("the sites' camera and microphone answers (browser/permissions.json)", () => {
   const dir = () => join(appDir(), "browser");
   const file = () => join(dir(), "permissions.json");
 
-  test("an agent's edit or shell write waits for the owner's yes, on both protection levels; lock and temp file too", () => {
+  test("an agent's edit or shell write is refused at every level; lock and temp file too", () => {
     const paths = [file(), `${file()}.lock`, `${file()}.123.tmp`, join(dir(), "PERMISSIONS.json")];
-    const commands = [`echo x > ${file()}`, `cp x ${file()}`, `mv x ${file()}`, `tee ${file()}`, `sed -i s/block/allow/ ${file()}`, `rm ${file()}.lock`, `mv ${dir()} /tmp/b`, `cp -R x ${dir()}`];
-    for (const path of paths) {
-      for (const tool of ["Edit", "Write"]) {
-        for (const protect of ["ask", "manager"] as const) expect([path, call(snapshotFor(protect), "coder", tool, { file_path: path })]).toMatchObject([path, { decision: "ask", cap: "control" }]);
+    const commands = [`echo x > ${file()}`, `cp x ${file()}`, `mv x ${file()}`, `tee ${file()}`, `sed -i s/block/allow/ ${file()}`, `rm ${file()}.lock`, `mv ${dir()} /tmp/b`, `cp -R x ${dir()}`, `rm -rf ${dir()}`];
+    for (const protect of ["off", "ask", "manager"] as const) {
+      const snap = snapshotFor(protect);
+      for (const path of paths) {
+        for (const tool of ["Edit", "Write"]) expect([protect, path, call(snap, "coder", tool, { file_path: path })]).toMatchObject([protect, path, DENIED]);
       }
-    }
-    for (const c of commands) {
-      expect(["ask", "deny"]).toContain(bash(snapshotFor("ask"), "coder", c).decision); // a worker's shell writes may be refused outright (worker:shell-write)
-      expect([c, main(snapshotFor("ask"), c)]).toMatchObject([c, { decision: "ask", cap: "control" }]);
+      for (const c of commands) {
+        expect([protect, c, bash(snap, "coder", c)]).toMatchObject([protect, c, DENIED]);
+        expect([protect, c, main(snap, c)]).toMatchObject([protect, c, DENIED]);
+      }
     }
   });
 
-  test("reading it, and the rest of the browser folder, stay free; with protection off nothing asks", () => {
-    const on = snapshotFor("ask");
-    expect(call(on, "coder", "Read", { file_path: file() }).decision).toBe("default");
-    for (const c of [`cat ${file()}`, `jq . ${file()}`, `ls ${dir()}`, `cp ${file()} /tmp/x`, `cp x ${dir()}/shots/a.png`, `rm ${dir()}/permissions.txt`]) expect([c, bash(on, "coder", c).decision]).toEqual([c, "default"]);
-    expect(call(on, "coder", "Write", { file_path: join(dir(), "shots", "permissions.json") }).decision).toBe("default");
-    expect(call(snapshotFor("off"), "coder", "Write", { file_path: file() }).decision).toBe("default");
+  test("reading it, and the rest of the browser folder, stay free", () => {
+    for (const protect of ["off", "ask"] as const) {
+      const snap = snapshotFor(protect);
+      expect(call(snap, "coder", "Read", { file_path: file() }).decision).toBe("default");
+      expect(call(snap, "coder", "Grep", { pattern: "allow", path: dir() }).decision).toBe("default");
+      for (const c of [`cat ${file()}`, `jq . ${file()}`, `ls ${dir()}`, `grep -r allow ${dir()}`, `cp ${file()} /tmp/x`, `cp x ${dir()}/shots/a.png`, `rm ${dir()}/shots/a.png`, `rm ${dir()}/permissions.txt`, `rm ${dir()}/videos/a.webm`]) {
+        expect([c, main(snap, c).decision]).toEqual([c, "default"]);
+      }
+      // a recursive delete asks for itself under protection; it is never taken for the answers
+      expect(main(snap, `rm -rf ${dir()}/videos`).rule).not.toBe(DENIED.rule);
+      expect(call(snap, "coder", "Write", { file_path: join(dir(), "shots", "permissions.json") }).decision).toBe("default");
+    }
   });
 });
 
@@ -50,28 +60,42 @@ describe("the browser sessions' files (browser/sessions), where a held action's 
   const sessions = () => join(dir(), "sessions");
   const file = () => join(sessions(), "b-x-1.json");
 
-  test("an agent's edit or shell write there waits for the owner's yes", () => {
-    const paths = [file(), `${file()}.123.tmp`, join(dir(), "SESSIONS", "B-X-1.JSON"), join(sessions(), "new.json")];
-    const commands = [`echo x > ${file()}`, `rm ${file()}`, `mv x ${file()}`, `tee ${file()}`, `mv ${sessions()} /tmp/x`, `cp -R x ${sessions()}`];
-    for (const path of paths) {
-      for (const tool of ["Edit", "Write"]) {
-        for (const protect of ["ask", "manager"] as const) expect([path, call(snapshotFor(protect), "coder", tool, { file_path: path })]).toMatchObject([path, { decision: "ask", cap: "control" }]);
+  test("an agent's edit or shell write there is refused at every level, through a link and from code too", () => {
+    mkdirSync(sessions(), { recursive: true });
+    symlinkSync(dir(), join(ctx.home, "browser-link"));
+    const paths = [file(), `${file()}.123.tmp`, join(dir(), "SESSIONS", "B-X-1.JSON"), join(sessions(), "new.json"), join(ctx.home, "browser-link", "sessions", "b-x-1.json")];
+    const named = "/Users/x/.claude-manager/browser/sessions/b.json";
+    const commands = [
+      `echo x > ${file()}`, `sed -i s/no/yes/ ${file()}`, `rm ${file()}`, `mv x ${file()}`, `tee ${file()}`, `mv ${sessions()} /tmp/x`, `cp -R x ${sessions()}`,
+      `rm -rf ~/.claude-manager/browser`, `python3 -c "open('${named}','w')"`, `bun -e 'Bun.write("${named}", "")'`,
+      `python3 -c "open(os.path.join(h, '.claude-manager', 'browser', 'permissions.json'), 'w')"`,
+    ];
+    for (const protect of ["off", "ask", "manager"] as const) {
+      const snap = snapshotFor(protect);
+      for (const path of paths) {
+        for (const tool of ["Edit", "Write"]) expect([protect, path, call(snap, "coder", tool, { file_path: path })]).toMatchObject([protect, path, DENIED]);
+        expect([protect, path, main(snap, "", { tool_name: "Write", tool_input: { file_path: path } })]).toMatchObject([protect, path, DENIED]);
       }
-    }
-    for (const c of commands) {
-      expect(["ask", "deny"]).toContain(bash(snapshotFor("ask"), "coder", c).decision);
-      expect([c, main(snapshotFor("ask"), c)]).toMatchObject([c, { decision: "ask", cap: "control" }]);
+      for (const c of commands) expect([protect, c, main(snap, c)]).toMatchObject([protect, c, DENIED]);
     }
   });
 
-  test("reading, the browser command and the rest of the folder stay free; with protection off nothing asks", () => {
-    const on = snapshotFor("ask");
-    expect(call(on, "coder", "Read", { file_path: file() }).decision).toBe("default");
-    for (const c of [`cat ${file()}`, `jq . ${file()}`, `ls ${sessions()}`, "claude-manager browser list", "claude-manager browser click @e1", "claude-manager browser close"]) {
-      expect([c, main(on, c).decision]).toEqual([c, "default"]);
+  test("reading, the browser command, another home and a mention in text stay free", () => {
+    for (const protect of ["off", "ask"] as const) {
+      const snap = snapshotFor(protect);
+      expect(call(snap, "coder", "Read", { file_path: file() }).decision).toBe("default");
+      for (const c of [
+        `cat ${file()}`, `jq . ${file()}`, `ls ${sessions()}`, `grep yes ${file()}`,
+        "claude-manager browser list", "claude-manager browser open example.com", "claude-manager browser click @e1", "claude-manager browser close", "claude-manager browser record", "claude-manager browser shots",
+        `git commit -m "keep .claude-manager/browser/sessions owner-only"`, "grep -rn browser/sessions src",
+        "echo x > /tmp/x/.claude-manager/browser/sessions/b.json",
+      ]) {
+        expect([c, main(snap, c).decision]).toEqual([c, "default"]);
+      }
+      for (const path of [join(dir(), "shots", "a.png"), join(dir(), "sessions-old.txt"), "/tmp/x/.claude-manager/browser/sessions/b.json"]) {
+        expect([path, call(snap, "coder", "Write", { file_path: path }).decision]).toEqual([path, "default"]);
+      }
     }
-    for (const path of [join(dir(), "shots", "a.png"), join(dir(), "sessions-old.txt")]) expect([path, call(on, "coder", "Write", { file_path: path }).decision]).toEqual([path, "default"]);
-    expect(call(snapshotFor("off"), "coder", "Write", { file_path: file() }).decision).toBe("default");
   });
 });
 

@@ -38,12 +38,25 @@ const couldBe = (segment: string, name: string) =>
  */
 const isStateFile = (name: string) => couldBe(name, "toolbox-history.json") || couldBe(name, "manifest.json") || /^\.cm-.*(?:\.tmp$|[*?[])/.test(name);
 
-/** What no agent writes: the tool store, and the app's settings (config.json), which also hold what the roles are told. */
-type Kept = "store" | "config";
-/** `state`: the state folder as a whole, which holds both. */
+/**
+ * What no agent writes: the tool store, the app's settings (config.json), which also hold what the roles are told, and the
+ * owner's answers to a browser's questions (`browser/sessions`, `browser/permissions.json`).
+ */
+type Kept = "store" | "config" | "browser";
+/** `state`: the state folder as a whole, which holds all of them. */
 type Place = Kept | "state";
 
-/** Whether `path` can name the store (or something in it) or the state folder as a whole; without case (`underState`). */
+/**
+ * Under the state folder: `browser` as a whole, `browser/sessions` and all in it, or `browser/permissions.json` with its
+ * lock and temp files. The rest of `browser/` (shots, videos) is free.
+ */
+function isAnswersFile([folder, entry, ...deeper]: string[]): boolean {
+  if (folder === undefined || !couldBe(folder, "browser")) return false;
+  if (entry === undefined || couldBe(entry, "sessions")) return true;
+  return deeper.length === 0 && (couldBe(entry, "permissions.json") || entry.startsWith("permissions.json."));
+}
+
+/** Whether `path` can name something no agent writes, or the state folder as a whole; without case (`underState`). */
 function place(path: string, cwd?: string, home = process.env.HOME || homedir(), p: typeof nodePath = nodePath, dir = appDir()): Place | null {
   const low = (s: string) => s.toLowerCase();
   let found: "state" | null = null;
@@ -61,7 +74,10 @@ function place(path: string, cwd?: string, home = process.env.HOME || homedir(),
       if (isStateFile(have.at(-1)!)) return "store";
       if (couldBe(have.at(-1)!, "config.json")) return "config";
     }
-    if (!have.slice(0, deep < 0 ? want.length : Math.min(deep, want.length)).every((s, i) => couldBe(s, want[i]!))) continue;
+    if (!have.slice(0, deep < 0 ? want.length : Math.min(deep, want.length)).every((s, i) => couldBe(s, want[i]!))) {
+      if (parent.every((s, i) => couldBe(have[i] ?? "", s)) && isAnswersFile(have.slice(parent.length))) return "browser";
+      continue;
+    }
     if (deep >= 0 || have.length >= want.length) return "store";
     if (have.length === want.length - 1) found = "state";
   }
@@ -72,6 +88,8 @@ function place(path: string, cwd?: string, home = process.env.HOME || homedir(),
 export const isToolStore = (path: string, cwd?: string, home?: string, p?: typeof nodePath, dir?: string): boolean => place(path, cwd, home, p, dir) === "store";
 /** True when `path` is the app's own settings file. */
 export const isAppConfig: typeof isToolStore = (...where) => place(...where) === "config";
+/** True when `path` holds the owner's answers to a browser's questions, or is the folder they are in. */
+export const isBrowserAnswers: typeof isToolStore = (...where) => place(...where) === "browser";
 
 /** Where tests make their throwaway homes. No other folder counts: the home has aliases (`/System/Volumes/Data/…`). */
 const TEMP = /^(?:\/private)?(?:\/tmp|\/var\/folders)\//;
@@ -89,7 +107,7 @@ function byFolderName(path: string): string | null {
   return at < 0 ? null : nodePath.join(appDir(), ...segments.slice(at + 1).map((s) => s.replace(/:.*$/, "")));
 }
 /** The folder and a name in it as strings that code joins: `".claude-manager", "toolbox"`, `".claude-manager/" + "toolbox"`. */
-const JOINED = /\.claude-manager[\\/]*["'`][\s,+"'`\\/]*(toolbox|toolbox-history\.json|manifest\.json|config\.json)(?![\w-])/i;
+const JOINED = /\.claude-manager[\\/]*["'`][\s,+"'`\\/]*(toolbox|toolbox-history\.json|manifest\.json|config\.json|browser[\s,+"'`\\/]+(?:sessions|permissions\.json))(?![\w-])/i;
 
 /** What a word names by its own text: as one path, or in the middle of code, where the folder alone does not count. */
 function named(word: string): Place | null {
@@ -100,8 +118,8 @@ function named(word: string): Place | null {
     const found = path && place(path);
     if (found) return found;
   }
-  const joined = JOINED.exec(word)?.[1];
-  if (joined) return joined.toLowerCase() === "config.json" ? "config" : "store";
+  const joined = JOINED.exec(word)?.[1]?.toLowerCase();
+  if (joined) return joined === "config.json" ? "config" : joined.startsWith("browser") ? "browser" : "store";
   for (const token of word.split(/[\s'"`=(),;<>|&\]}!]+/)) {
     const path = at(token);
     const found = path && place(path);
@@ -184,7 +202,7 @@ function copiesOut(args: string[], touches: (w: string) => unknown): boolean {
 }
 
 /**
- * What a shell call could write, move, delete or link into: it names the store, config.json or the whole state folder, or
+ * What a shell call could write, move, delete or link into: it names something kept or the whole state folder, or
  * runs from inside one, and is not a reader. After such a name `xargs` with a non-reader counts too, and so does a shell
  * or interpreter that takes its program from a pipe.
  */
@@ -245,6 +263,10 @@ const KEPT: Record<Kept, { rule: string; reason: string }> = {
   config: {
     rule: "agent:app-config",
     reason: "claude-manager: the app's config.json is never written directly. Change a setting with `claude-manager config set <key> <value>` or the app operations, which check who may change what; read the file with `cat` or `jq`.",
+  },
+  browser: {
+    rule: "agent:browser-answers",
+    reason: "claude-manager: these files hold the owner's answers to a browser's questions; only the owner answers, in the dashboard. Close or change a browser with `claude-manager browser …`; stop this step and report it.",
   },
 };
 export const storeDeny = (row: string, kept: Kept): PolicyResult => ({ decision: "deny", row, cap: null, ...KEPT[kept] });

@@ -1,1 +1,1 @@
-**Only you answer the browser's questions.** An agent can no longer answer them for you, and your Yes counts only for the exact action you were shown.
+**Only you answer the browser's questions.** An agent can no longer answer them for you, by the dashboard or by writing the files, even with protection off, and your Yes counts only for the exact action you were shown.
