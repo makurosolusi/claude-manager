@@ -5,7 +5,8 @@ import { Select } from "@/components/ui/select.tsx";
 import { closeMenu, ICON_BTN, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { MoreEntry } from "@/components/workspace.header.more.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
-import { UnreadDot } from "@/components/workspace.projects.mark.tsx";
+import { ActMark } from "@/components/act.mark.tsx";
+import { ProjectName } from "@/components/name.mark.tsx";
 import { OpenFolderButton } from "@/components/workspace.open.folder.tsx";
 import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
 import { NeedsBadge } from "@/components/needs.badge.tsx";
@@ -73,10 +74,10 @@ function Inbox({ items, onOpen, onLeave }: { items: AttentionItem[]; onOpen: (a:
           <NeedsPeek onLeave={onLeave} />
           {finished.map((a) => (
             <button key={a.chat} type="button" role="menuitem" onClick={(e) => closeMenu(e, () => onOpen(a))} className={cn(MENU_ITEM, "gap-2.5")}>
-              <span aria-hidden className="mx-0.5 flex-none"><UnreadDot /></span>
+              <ActMark act="done" still />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate font-medium">{a.title}</span>
-                <span className="truncate text-xs text-muted-foreground">{a.project} · {t.finished}</span>
+                <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"><ProjectName name={a.project} /><span className="flex-none">· {t.finished}</span></span>
               </span>
               {a.at && <span className="flex-none text-xs text-muted-foreground"><RelativeTime iso={a.at} /></span>}
             </button>
@@ -125,7 +126,7 @@ function FilterMenu({ filters, sort, groups, removed, editable, onFilters, onSor
           <fieldset><legend className="px-2 pb-1 text-xs font-medium text-muted-foreground">{t.removed}</legend>
             {removed.map((id) => (
               <div key={id} className="flex min-h-11 items-center gap-2 px-2 text-sm sm:min-h-8">
-                <span className="min-w-0 flex-1 truncate" title={id}>{folderOf(id)}</span>
+                <ProjectName name={folderOf(id)} title={id} className="flex-1" />
                 {editable && <button type="button" aria-label={t.restoreOne(folderOf(id))} onClick={() => onRestore(id)} className="rounded px-1.5 py-0.5 font-medium text-primary hover:bg-accent">{t.restore}</button>}
               </div>
             ))}
