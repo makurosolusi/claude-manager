@@ -132,8 +132,8 @@ Files are disjoint inside one ship. Tests are `test/<name>.test.ts`.
 | **D** reminders | `host/drive.rules.ts`, `host/drive.wake.ts`, `tasks/tasks.decide.ts` | `drive.rules`, `drive.wake`, `tasks.decide`: C7, C10 |
 | **F** folder, adoption | F1: new `storage/path.same.ts`; `host/pins.ts`, the records, reminders and jobs. F2: new `tasks/tasks.samefolder.ts`, new `tasks/tasks.adopt.ts`, `tasks/tasks.handover.ts`, `tasks/tasks.docs.write.ts`, `tasks/tasks.owner.ts` | new `path.same`, `pins`; new `tasks.samefolder`, new `tasks.adopt`: C6, C8, a second merge does nothing |
 | **H** wishes | new `tasks/tasks.wishes.ts`; `tasks/tasks.close.ts`, `tasks/tasks.finish.ts`, `tasks/tasks.inbox.ts` | new `tasks.wishes`, `tasks.close`, `tasks.finish`, `tasks.inbox`: C13 |
-| **E** documents | `tasks/tasks.docs.ts`, `tasks/tasks.docs.parse.ts`, `tasks/tasks.brain.ts` (the kept answer of a question goes with H, same file) | `tasks.docs`, `tasks.brain`: C5 |
-| **G** his view | `board/requests.host.ts`, `tasks/requests.types.ts`, `web/components/requests.screen.tsx`, `web/lib/requests.words.ts` | `requests.host`, `web.requests.page`: one count line, place per row, "standing still", "2 of 4 done" |
+| **E** documents | `tasks/tasks.docs.ts`, `tasks/tasks.docs.parse.ts`; the step counts in `tasks/tasks.finish.ts`, `tasks/tasks.store.ts`, `board/journey.host.ts` | `tasks.docs`, `tasks.finish`, `tasks.store`, `journey.build.host`: C5 |
+| **G** his view | `board/requests.host.ts`, `tasks/requests.types.ts`, the "My requests" files of the web (see below) | `requests.host`, `web.requests.*`: "2 of 4 done", the wish list, the place in the queue, the kept answer, what else is open |
 | **W** wiring | `tasks/tasks.host.ts`, `tasks/tasks.mcp.ts`, `docs/managers.md` | `tasks.host`, `tasks.mcp` |
 
 - **Ship 1** (the losing stops): A, then B, C and I side by side, then W: sweep, snapshot after each write, `requests_pending`, verb.
@@ -416,6 +416,58 @@ gone moves too. Work without a chat (his own cards, documents) is not touched. `
 one lost chat in two projects goes to two chats.
 
 **W.** `startTasks` merges once before its first tick, adopts on every tick, and puts `canonKey` in front of the `project` of every `tasks.*` verb.
+
+### Documents in detail (package E)
+
+Files: `tasks/tasks.docs.ts`, `tasks/tasks.docs.parse.ts`, `tasks/tasks.finish.ts` (`factsOf` only), `tasks/tasks.store.ts` (the step
+counts of `listTasks` only), `board/journey.host.ts` (`requestReader` only). `tasks.brain.ts` needs no change.
+
+- **Which task a document belongs to.** The header `task: T-12` (or `task: 12`) first; else the numbers at the end of the file name,
+  `/(?:-t\d+)+\.md$/`, left to right, the first usable one. Usable: it exists, it is of the same project, it is not a document or a note
+  (`isMaterial`), and it is not the card itself or below it (`stepsOf`). A header that names no usable task counts as no header.
+  `nav-simplify-t592-phase3.md` has its number in the middle and stays without a task.
+- **The parent.** A task beats the `research:` header. `research:` works as now when no task is named. A link stays until the file names
+  another usable task; taking the header away does not cut it.
+- **When.** The header is read when the file changed, in `indexOne`. The file name is looked at in every pass for each card whose parent is
+  empty or a document, from the card's `ext_id` and without reading the file, so the existing cards find their task in the first pass
+  after the update. A pass that changes nothing writes nothing: no history row, no `updated_at`.
+- **Status.** Linking never opens a card. Under an open task a card keeps its status. Under a task that is already closed an open card
+  closes with it through `closesWith` and `closeWith`, caused by the task's last move, so that move's Undo opens it again. A task that
+  is closed as `merged`, or has no `lastMove`, closes nothing.
+- **An edit does not open closed work.** A changed file moves a closed card to an open status only when the file itself had closed it: the
+  last move is by `docs` and its `ref` does not start with `WITH`. This holds for documents without a task too. Closing by the file
+  (`status: done`, `promoted`, `closed`, `dropped`) works as now.
+- **Documents are not steps.** `subtasks` and `subtasksDone` of `listTasks`, and the steps `requestReader` hands on, leave out documents
+  and notes. The steps of a plan (kind `step`) that lie under a document of the request do count when a request is judged finished:
+  `factsOf` takes every row of `stepsOf` that is not material, not only those reached through rows that are not material.
+
+Cases: a header and a file name that differ → the header; `-t12-t15.md` where T-12 is gone → T-15; a task of another project → no link; a
+plan whose own step is named in its header → no link; the same pass twice → the second writes nothing; a task closes with a linked draft
+plan → the plan closes, Undo opens both; the plan is edited afterwards → it stays closed; a plan the file had closed goes back to
+`status: active` → open again; a request with 2 steps and 3 documents → "of 2"; 300 cards → under 50 ms a pass.
+
+### His view in detail (package G)
+
+Files: `board/requests.host.ts`, `tasks/requests.types.ts`, `web/lib/requests.words.ts`, `web/lib/requests.smart.ts`,
+`web/lib/requests.store.ts`, `web/components/requests.row.tsx`, `requests.details.tsx`, `requests.day.tsx`, `requests.smart.list.tsx`,
+`workspace.dock.requests.tsx`. Every new field is optional: a page with an older host shows what it shows today.
+
+- **Wishes on the row.** `RequestRow.wishes?: { done; total }`, sent when the request has two wishes or more. `total` leaves out dropped
+  and moved ones; none left: absent. The row's progress then shows them instead of the steps: "2 of 4 done" / "2 dari 4 selesai".
+- **Wishes in the details.** `RequestDetail.wishes?: Wish[]`, a section after "You asked", the same pattern as `Decisions`: "What you want
+  from it" / "Yang Anda inginkan". Each line: an icon with a word for the screen reader (open, done, dropped, moved), the text, and under
+  it the note. A single wish that says the title again shows no section.
+- **Its place.** `RequestRow.queue?: { pos; of }` for a request that is the manager's turn (`allHanging`) and whose status is backlog,
+  todo or in progress, among all such requests of the same chat, sent when there are two or more. The order is the one "Up next" shows:
+  in progress first, then priority, then the oldest `askedAt`, then id; `WITHIN.next` puts in progress first too. The sentence "Waiting
+  its turn" becomes "Waiting its turn, 2 of 5" / "Menunggu giliran, urutan 2 dari 5". No other sentence changes.
+- **The kept answer.** `TalkRow.answer?: string`, at most 160 characters, under the question in "questions and talks".
+- **What else is open.** `RequestsPage.beside?: { tasks; material }` on the first page without a search: open tasks that are no request, no
+  step and no document, and open documents and notes. One quiet line after the list, also in the chat's card: "Also open in Tasks: 6
+  other tasks, 219 documents and notes" / "Masih terbuka di Tasks: 6 tugas lain, 219 dokumen dan catatan". A part of zero is left out,
+  both zero: no line. "Tasks" links to the Tasks page of the project.
+
+"Standing still" needs nothing new: the row already says for how long nothing moved.
 
 ## Cases
 
