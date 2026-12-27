@@ -8,6 +8,8 @@ import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { dashboardShellsText } from "@/components/shell.system.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Popover } from "@/components/ui/popover.tsx";
+import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { UPDATE_CHECK_PATH } from "@/lib/settings.client.ts";
 import { beginUpdate, dismissUpdate, finalNote, isFinal, mb, phaseText, useUpdateStore, type UpdateStore } from "@/lib/update.client.ts";
@@ -104,8 +106,8 @@ export function UpdatePanel({ view, store, showReason, onStart, onDismiss }: { v
   return ahead ? <div className="flex flex-col items-start gap-1">{button}<p role="status" className="break-words text-xs text-muted-foreground">{view.prepared?.state === "downloading" && <ActMark act="tool" className="mr-1.5 align-middle" />}{ahead}</p></div> : button;
 }
 
-/** The Update area wired to the check and the shared run store (sidebar footer, Settings › About). */
-export function UpdateCard({ showReason }: { showReason?: boolean }) {
+/** The check (asked again while a release downloads or waits) and the shared run store. */
+function useUpdate() {
   const store = useUpdateStore();
   const [tick, setTick] = useState(0);
   const view = useApi<UpdateAnswer>(UPDATE_CHECK_PATH, {}, tick).data;
@@ -115,5 +117,43 @@ export function UpdateCard({ showReason }: { showReason?: boolean }) {
     const timer = setInterval(() => setTick((n) => n + 1), poll);
     return () => clearInterval(timer);
   }, [poll]);
+  return { view, store };
+}
+
+/** The Update area (drawer footer, Settings › About). */
+export function UpdateCard({ showReason }: { showReason?: boolean }) {
+  const { view, store } = useUpdate();
   return <UpdatePanel view={view} store={store} showReason={showReason} onStart={() => void beginUpdate()} onDismiss={dismissUpdate} />;
+}
+
+/** What the status bar's update button reads; null when there is nothing to offer or report. */
+export function chipText(view: UpdateAnswer | undefined, store: UpdateStore): string | null {
+  const { run } = store;
+  const t = SAY();
+  if (store.watching && run && !isFinal(run)) return run.to ? t.updatingTo(run.to) : t.updating;
+  const note = store.watching && run ? finalNote(run) : null;
+  if (note) return note.text;
+  if (store.error) return store.error;
+  return view?.newer && view.latest && view.install?.ok !== false ? t.updateTo(view.latest) : null;
+}
+
+/** The status bar's update: shown only when there is one; a click opens the Update area above it. */
+export function UpdateChip() {
+  const { view, store } = useUpdate();
+  const text = chipText(view, store);
+  if (!text) return null;
+  return (
+    <Popover label={SAY().update} align="end" trigger={(p) => (
+      <Tooltip side="top" className="h-full min-w-0" content={text}>
+        <button type="button" {...p} className="status-item max-w-64 aria-expanded:bg-surface-hover">
+          <Download aria-hidden className="size-3.5 flex-none" />
+          <span className="truncate">{text}</span>
+        </button>
+      </Tooltip>
+    )}>
+      <div className="w-72 max-w-full p-3">
+        <UpdatePanel view={view} store={store} onStart={() => void beginUpdate()} onDismiss={dismissUpdate} />
+      </div>
+    </Popover>
+  );
 }

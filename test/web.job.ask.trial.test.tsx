@@ -3,7 +3,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { TRIAL_POLL_MS } from "../src/web/components/job.ask.trial.tsx";
+import { START_WAIT_MS, TRIAL_POLL_MS } from "../src/web/components/job.ask.trial.tsx";
 import { JobSheet, type JobDone } from "../src/web/components/job.form.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { resetStore } from "../src/web/lib/api.store.ts";
@@ -66,6 +66,14 @@ afterAll(async () => {
 });
 
 const settle = async () => { await Bun.sleep(30); flushSync(() => {}); };
+/** Waits for what reads at 5 ms bring: a fixed pause is too short on a loaded machine. */
+const until = async (met: () => boolean) => {
+  const end = Date.now() + 2000;
+  while (!met() && Date.now() < end) {
+    await Bun.sleep(1);
+    flushSync(() => {});
+  }
+};
 const sheet = (open: boolean) => <JobSheet open={open} usedProjects={[]} onDone={(d) => done.push(d)} onClose={() => {}} />;
 
 type Node = { nodeName: string; childNodes: Node[]; textContent: string; getAttribute?: (k: string) => string | null };
@@ -243,21 +251,33 @@ test("8: one failed read goes on; three in a row say so, and Try again reads wit
   let failed = 0;
   runs = () => (++failed === 1 ? Response.json({ error: "boom" }, { status: 500 }) : Response.json({ items: [run()], left: 0 }));
   await tryNow();
+  await until(() => text().includes("Five news"));
   expect(text()).toContain("Five news");
   runs = () => Response.json({ error: "boom" }, { status: 500 });
   reads = 0;
   await click("Try again");
   last().answer({ job, ran: true });
-  await settle();
-  await settle();
+  await until(() => text().includes("The result can't be read right now."));
   expect(text()).toContain("The result can't be read right now.");
   expect(reads).toBe(3);
   calls = [];
   serve(run({ id: "r2", text: "Second answer" }));
   await click("Try again");
+  await until(() => text().includes("Second answer"));
   expect(sent()).toEqual([]);
   expect(text()).toContain("Second answer");
   warn.mockRestore();
+});
+
+test("a run that was answered as started but never shows is given up after a minute", async () => {
+  await draw();
+  await tryNow();
+  expect(text()).toContain("Working on it…");
+  const later = spyOn(Date, "now").mockReturnValue(Date.now() + START_WAIT_MS);
+  await until(() => !text().includes("Working on it…"));
+  later.mockRestore();
+  expect(text()).toContain("It did not start.");
+  expect(disabled("Try again")).toBe(false);
 });
 
 test("9: a long answer scrolls inside its box, and an empty one is said", async () => {

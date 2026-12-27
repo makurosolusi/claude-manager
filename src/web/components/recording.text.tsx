@@ -426,7 +426,7 @@ export function OriginalText({ detail, error, recorded, spoken, rows, player, fi
       {!recorded && !spoken?.length && <p className="px-2 py-6 text-sm text-muted-foreground">{t.nothingKept}</p>}
       {detail && anyWords &&<p className="px-2 text-meta text-muted-foreground tabular-nums">{factsOf(detail)}</p>}
       {player.playing && !following && (
-        <div className={cn("pointer-events-none sticky bottom-4 flex justify-center", Z.raised)}>
+        <div className={cn("pointer-events-none sticky bottom-[calc(1rem+var(--status-bar))] flex justify-center", Z.raised)}>
           <Button size="sm" className="pointer-events-auto rounded-full shadow-floating" onClick={() => setFollowing(true)}><LocateFixed aria-hidden />{t.backToNow}</Button>
         </div>
       )}

@@ -19,6 +19,9 @@ import { buildSidebar, NO_FILTERS } from "../src/web/lib/workspace.sidebar.model
 import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
 import { createSidebarSync } from "../src/web/lib/workspace.sidebar.sync.ts";
 
+import { keepChatsOpen } from "./chats.open.ts";
+
+keepChatsOpen();
 const noop = () => {};
 const root = { id: "/p/api", name: "api", path_display: "/p/api" };
 const mgr = (id: string, over: Partial<ManagerRow> = {}): ManagerRow => ({ id, cwd: "/p/api", status: "waiting", exit: null, title: `Chat ${id}`, createdAt: "2026-12-20T01:00:00Z", lastEventAt: "2026-12-20T02:00:00Z", ...over }) as ManagerRow;

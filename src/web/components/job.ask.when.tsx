@@ -2,7 +2,8 @@ import { CalendarClock, Check, ChevronDown, CircleAlert, Plus, X } from "lucide-
 import { INPUT } from "@/components/job.field.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
-import { scheduleFrom, tomorrowKey, WHEN_KINDS, whenText, type WhenEdit, type WhenKind } from "@/lib/job.ask.ts";
+import { scheduleFrom, WHEN_KINDS, type WhenEdit, type WhenKind } from "@/lib/job.ask.ts";
+import { tomorrowKey, whenText } from "@/lib/job.when.words.ts";
 import { weekdayShort } from "@/lib/job.schedule.ts";
 import { words } from "../../lang/lang.ts";
 import { ASK_MORE_TIMES_MAX, MIN_EVERY_MIN } from "../../jobs/job.limits.ts";

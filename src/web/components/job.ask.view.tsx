@@ -9,35 +9,22 @@ import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { ApiWriteError } from "@/lib/api.write.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
-import { canRead, cardOf, checkCard, isMissing, keepSentence, patchJob, readSentence, runText, saveCard, scheduleFrom, type AskCard } from "@/lib/job.ask.ts";
+import { canRead, cardOf, checkCard, isMissing, keepSentence, patchJob, readSentence, saveCard, scheduleFrom, type AskCard } from "@/lib/job.ask.ts";
+import { savedText } from "@/lib/job.when.words.ts";
 import { jobAction, jobTitle, type JobView } from "@/lib/jobs.client.ts";
 import { words } from "../../lang/lang.ts";
-import type { AskMissing } from "../../jobs/job.types.ts";
 import type { ClaudeProject } from "../../server/claude.types.ts";
 
 const SAY = words(
   {
     again: "Read again", retry: "Try again", details: "Set the details", readIt: "read this sentence", saveIt: "save this",
     offline: "claude-manager can't be reached. Check that it is running, then try again.", signedOut: "Claude is not signed in.", unread: "Claude could not read this sentence.",
-    saved: (when: string) => `Saved. Runs ${when}.`, savedOnly: "Saved.",
-    waits: (what: string) => `Saved as a draft. It turns on by itself once ${what}.`, and: " and ",
-    missing: { claude: "Claude is signed in", telegram: "Telegram is linked", project: "the project is there" } satisfies Record<AskMissing, string>,
   },
   {
     again: "Baca lagi", retry: "Coba lagi", details: "Atur rinci", readIt: "membaca kalimat ini", saveIt: "menyimpan ini",
     offline: "claude-manager tidak bisa dihubungi. Pastikan sedang berjalan, lalu coba lagi.", signedOut: "Claude belum masuk.", unread: "Claude belum bisa membaca kalimat ini.",
-    saved: (when) => `Tersimpan. Berjalan ${when}.`, savedOnly: "Tersimpan.",
-    waits: (what) => `Tersimpan sebagai draf. Menyala sendiri begitu ${what}.`, and: " dan ",
-    missing: { claude: "Claude sudah masuk", telegram: "Telegram terhubung", project: "proyeknya ada" },
   },
 );
-
-/** The toast line after Save: when it runs next, or what a draft waits for. */
-export function savedText(job: JobView, now = new Date()): string {
-  const t = SAY();
-  if (job.draft) return t.waits(job.draft.missing.map((m) => t.missing[m]).join(t.and));
-  return job.nextDueAt ? t.saved(runText(job.nextDueAt, now)) : t.savedOnly;
-}
 
 type Failure = { why: "offline" | "signedOut" | "unread" } | { message: string };
 const reasonOf = (err: unknown): string => (err instanceof ApiWriteError ? err.serverMessage : err instanceof Error ? err.message : String(err));
@@ -61,16 +48,24 @@ const Problem = ({ children }: { children: string }) => (
 interface Props {
   /** The sentence in the box as it opens. */
   initial: string;
+  /** A card already filled (`id`: the saved job it changes), shown with no reading. */
+  filled?: { card: AskCard; id?: string };
+  /** Read the sentence as it opens. */
+  readNow?: boolean;
   usedProjects: readonly string[];
   onDone: (d: JobDone) => void;
-  /** To today's form, with the sentence. */
-  onDetails: (text: string) => void;
+  onClose: () => void;
+  /** To today's form, with the sentence; absent while a saved job is changed. */
+  onDetails?: (text: string) => void;
 }
 
-/** "New job" as one sentence: the box, what was understood, Save. */
-export function AskView({ initial, usedProjects, onDone, onDetails }: Props) {
-  const [text, setText] = useState(initial);
-  const [card, setCard] = useState<AskCard | null>(null);
+/** A job as one sentence: the box, what was understood, Save. */
+export function AskView({ initial, filled, readNow, usedProjects, onDone, onClose, onDetails }: Props) {
+  // Fixed for this opening: a refetched job (the detail page polls) must not move what his changes are compared with.
+  const [from] = useState(filled);
+  const changing = from?.id;
+  const [text, setText] = useState(from?.card.of ?? initial);
+  const [card, setCard] = useState<AskCard | null>(from?.card ?? null);
   const [cannot, setCannot] = useState<{ what: string; nearest?: string } | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [pending, setPending] = useState<string | null>(null);
@@ -87,7 +82,8 @@ export function AskView({ initial, usedProjects, onDone, onDetails }: Props) {
   const { trial, failure: trialFailure, start, drop, discard, patched } = useTrial();
   const running = isRunning(trial);
 
-  useEffect(() => keepSentence(text), [text]);
+  // The tab's kept sentence belongs to a new job typed by him, never to a filled card.
+  useEffect(() => { if (!from) keepSentence(text); }, [from, text]);
 
   const read = async (raw: string) => {
     const sentence = raw.trim();
@@ -129,6 +125,11 @@ export function AskView({ initial, usedProjects, onDone, onDetails }: Props) {
     }
   };
 
+  useEffect(() => {
+    if (from) void recheck(from.card);
+    else if (readNow) void read(initial);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when it opens
+
   const change = (next: AskCard) => {
     const asks = !!card && (next.deliver !== card.deliver || next.project !== card.project || next.needs.join() !== card.needs.join());
     setCard(next);
@@ -156,6 +157,11 @@ export function AskView({ initial, usedProjects, onDone, onDetails }: Props) {
     setSaving(true);
     setSaveFailure(null);
     try {
+      if (changing) {
+        const changed = await patchJob(changing, from.card, card, out.schedule);
+        if (!changed) return onClose();
+        return onDone({ job: changed, how: "edited", said: savedText(changed), name: changed.title ?? jobTitle(changed) });
+      }
       let job: JobView;
       if (trial?.id) {
         // The tried job is the one that is saved: no second job.
@@ -163,7 +169,7 @@ export function AskView({ initial, usedProjects, onDone, onDetails }: Props) {
         patched(card);
         job = (await jobAction("save", trial.id)).job;
       } else job = await saveCard(card, out.schedule);
-      keepSentence("");
+      if (!from) keepSentence("");
       onDone({ job, how: "created", said: savedText(job), name: job.title ?? jobTitle(job) });
     } catch (err) {
       setSaveFailure(COULDNT()(SAY().saveIt, reasonOf(err)));
@@ -188,7 +194,7 @@ export function AskView({ initial, usedProjects, onDone, onDetails }: Props) {
     setSaveFailure(null);
   };
 
-  const details = (
+  const details = onDetails && (
     <Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" onClick={() => onDetails(text)}><SlidersHorizontal aria-hidden />{t.details}</Button>
   );
 
@@ -221,7 +227,7 @@ export function AskView({ initial, usedProjects, onDone, onDetails }: Props) {
       )}
       {card && (
         <AskCardView card={card} projects={projects} stale={stale} saving={saving} running={running} tried={!!trial?.id} onChange={change} onSignedIn={() => void recheck(card)} onSave={() => void save()}
-          onTry={tryIt} onDiscard={trial?.id ? () => void discardTried() : undefined}
+          changing={!!changing} onTry={tryIt} onDiscard={trial?.id ? () => void discardTried() : undefined}
           result={(trial || trialFailure) && (
             <>
               {trial && <TrialResult trial={trial} card={card} />}

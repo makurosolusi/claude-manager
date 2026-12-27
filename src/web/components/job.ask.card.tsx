@@ -22,7 +22,7 @@ const SAY = words(
     telegramNo: "Telegram is not linked yet", link: "Link", claudeNo: "Claude is not signed in", signIn: "Sign in",
     projectNo: (name: string) => (name ? `Project ${name} was not found` : "The project was not found"),
     forever: "Runs until you stop it.", once: "Runs once, then it is done.", draft: "Kept as a draft, and turns itself on once everything is ready.",
-    save: "Save", saving: "Saving…", tryIt: "Try it now", tryAgain: "Try again", discard: "Discard",
+    save: "Save", saveChanges: "Save changes", saving: "Saving…", tryIt: "Try it now", tryAgain: "Try again", discard: "Discard",
   },
   {
     rename: "Ganti judul", title: "Judul", where: "Tempat berjalan", project: "Proyek", pick: "Pilih proyek", noProject: "Belum ada proyek.", central: "Central",
@@ -31,7 +31,7 @@ const SAY = words(
     telegramNo: "Telegram belum terhubung", link: "Hubungkan", claudeNo: "Claude belum masuk", signIn: "Masuk",
     projectNo: (name) => (name ? `Proyek ${name} tidak ditemukan` : "Proyek tidak ditemukan"),
     forever: "Berjalan sampai Anda menghentikannya.", once: "Berjalan sekali, lalu selesai.", draft: "Disimpan sebagai draf, lalu menyala sendiri begitu semuanya siap.",
-    save: "Simpan", saving: "Menyimpan…", tryIt: "Coba sekarang", tryAgain: "Coba lagi", discard: "Buang",
+    save: "Simpan", saveChanges: "Simpan perubahan", saving: "Menyimpan…", tryIt: "Coba sekarang", tryAgain: "Coba lagi", discard: "Buang",
   },
 );
 
@@ -80,7 +80,7 @@ export function SignIn({ onDone }: { onDone: () => void }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}>{SAY().signIn}</Button>
+      <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => setOpen(true)}>{SAY().signIn}</Button>
       <SignInSheet open={open} auth={auth} onClose={() => setOpen(false)} onDone={onDone} />
     </>
   );
@@ -96,11 +96,13 @@ interface Props {
   card: AskCard; projects: PickerOption[]; stale: boolean; saving: boolean;
   /** A try is running: the chips and Save wait. `tried`: there is a try to run again; `onDiscard` only with a tried job. */
   running: boolean; tried: boolean; result?: ReactNode;
+  /** A saved job is changed: no try, and the button says so. */
+  changing?: boolean;
   onChange: (c: AskCard) => void; onSignedIn: () => void; onSave: () => void; onTry: () => void; onDiscard?: () => void;
 }
 
 /** What was understood and whether it can be done. A stale card is pale and can't be saved. */
-export function AskCardView({ card, projects, stale, saving, running, tried, result, onChange, onSignedIn, onSave, onTry, onDiscard }: Props) {
+export function AskCardView({ card, projects, stale, saving, running, tried, result, changing, onChange, onSignedIn, onSave, onTry, onDiscard }: Props) {
   const t = SAY();
   const out = scheduleFrom(card.when, card.tz);
   const Central = NAV_ICON.central;
@@ -148,7 +150,7 @@ export function AskCardView({ card, projects, stale, saving, running, tried, res
           if (c.need === "claude") return <Line key={c.need} icon={CircleAlert} ok={false} action={<SignIn onDone={onSignedIn} />}>{t.claudeNo}</Line>;
           return (
             <Line key={c.need} icon={CircleAlert} ok={false} action={<ProjectMenu label={t.pick} value={card.project} projects={projects} onChange={pickProject}
-              trigger={(p) => <Button type="button" size="sm" variant="outline" {...p}>{t.pick}</Button>} />}>{t.projectNo(projectName)}</Line>
+              trigger={(p) => <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" {...p}>{t.pick}</Button>} />}>{t.projectNo(projectName)}</Line>
           );
         })}
       </ul>
@@ -157,10 +159,12 @@ export function AskCardView({ card, projects, stale, saving, running, tried, res
       {result}
       <div className="flex flex-wrap items-center justify-end gap-2">
         {onDiscard && !running && <Button type="button" variant="ghost" className="max-sm:min-h-11" disabled={saving} onClick={onDiscard}>{t.discard}</Button>}
-        <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={held || cantRun} onClick={onTry}>
-          {tried ? <RotateCw aria-hidden /> : <Play aria-hidden />}{tried ? t.tryAgain : t.tryIt}
-        </Button>
-        <Button type="button" className="max-sm:min-h-11" busy={saving && "write"} disabled={held} onClick={onSave}>{saving ? t.saving : t.save}</Button>
+        {!changing && (
+          <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={held || cantRun} onClick={onTry}>
+            {tried ? <RotateCw aria-hidden /> : <Play aria-hidden />}{tried ? t.tryAgain : t.tryIt}
+          </Button>
+        )}
+        <Button type="button" className="max-sm:min-h-11" busy={saving && "write"} disabled={held} onClick={onSave}>{saving ? t.saving : changing ? t.saveChanges : t.save}</Button>
       </div>
     </section>
   );

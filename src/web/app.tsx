@@ -13,6 +13,8 @@ import { SpeechControls } from "@/components/speech.controls.tsx";
 import { Drawer, SHELL_MENU_EVENT } from "@/components/shell.drawer.tsx";
 import { SectionTabs } from "@/components/shell.section.tabs.tsx";
 import { navTick, Sidebar } from "@/components/shell.sidebar.tsx";
+import { StatusBar } from "@/components/shell.status.bar.tsx";
+import { useWide } from "@/lib/workspace.use.ts";
 import { Topbar } from "@/components/shell.topbar.tsx";
 import { SelectionToolbar } from "@/components/selection.toolbar.tsx";
 import { ViewAge } from "@/components/view.age.tsx";
@@ -69,7 +71,7 @@ const IN_ID: ReadonlySet<string> = new Set(["/tasks", "/requests", "/managers"])
 export function tallClasses(path: string, params: URLSearchParams) {
   const tall = path === "/requests" ? isRequestsTimeline(params) : path === "/tasks" && filtersOf(params).mode === "timeline";
   return {
-    column: tall && "sm:h-dvh sm:min-h-[40rem]",
+    column: tall && "sm:h-[calc(100dvh-var(--status-bar))] sm:min-h-[40rem]",
     main: tall && "sm:min-h-0 sm:flex-1 sm:[&>*:not(:last-child)]:shrink-0",
     footer: tall && "sm:shrink-0",
   };
@@ -88,6 +90,7 @@ export function App() {
   const since = useMemo(() => sinceFor(range), [range, dataVersion]);
   const { tiers, roles } = meta ?? {};
   const sidebar = useSidebar();
+  const wide = useWide();
   const [menu, setMenu] = useState(false);
   const [palette, dispatchPalette] = useReducer(paletteReducer, PALETTE_INIT);
   useVoiceSeen();
@@ -128,13 +131,13 @@ export function App() {
   useLayoutEffect(restoreScroll, []); // after a reload, before the first paint
 
   return (
-    <div className="flex min-h-dvh">
+    <div className="flex min-h-dvh pb-(--status-bar)">
       <ViewAge error={error} />
       <a href="#main" className={`sr-only ${Z.overlay} rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:outline-2 focus:outline-solid focus:outline-ring`}>{SKIP_SAY().skip}</a>
       <Sidebar path={path} range={range} rail={sidebar.rail || full} canToggle={canToggle} onToggle={sidebar.toggle} meta={shownMeta} onSearch={openPalette} />
       <Drawer open={menu} onClose={closeMenu} path={path} range={range} meta={shownMeta} onSearch={openPalette} />
       {/* A docked Chat panel takes its width from the page; the Workspace frame makes that room itself. */}
-      <div className={full || fill ? "flex h-dvh min-w-0 flex-1 flex-col" : cn("flex min-w-0 flex-1 flex-col", tall.column)} style={full ? undefined : { paddingRight: `var(${DOCK_VAR}, 0px)` }}>
+      <div className={full || fill ? "flex h-[calc(100dvh-var(--status-bar))] min-w-0 flex-1 flex-col" : cn("flex min-w-0 flex-1 flex-col", tall.column)} style={full ? undefined : { paddingRight: `var(${DOCK_VAR}, 0px)` }}>
         {!full && <Topbar route={route} range={range} meta={shownMeta} dataVersion={dataVersion} menuOpen={menu} onMenu={() => setMenu(true)} onSearch={openPalette} />}
         <main id="main" tabIndex={-1} lang={lang === "id" && !full && !IN_ID.has(path) ? "en" : undefined} className={full || fill ? "flex min-h-0 w-full flex-1 flex-col outline-hidden" : cn("mx-auto flex w-full max-w-[1280px] flex-col gap-3 px-4 py-3 outline-hidden sm:gap-6 sm:px-6 sm:py-6", tall.main)}>
           {/* The chat page is hidden, not removed, when another page shows. First, as `tallClasses` styles the last child. */}
@@ -162,6 +165,7 @@ export function App() {
       <CompanionLayer route={route} />
       <RecordingPill />
       <SpeechControls />
+      {wide && <StatusBar path={path} meta={shownMeta} />}
       {voice.toast && <Toast tone="info" autoDismissMs={TOAST_MS} onClose={voice.close}>{voice.toast.text}</Toast>}
     </div>
   );

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { TasksDrawer, TasksPanel } from "../src/web/components/tasks.panel.tsx";
 import { WorkBoard } from "../src/web/components/work.board.tsx";
 import { WorkspaceFrame } from "../src/web/components/workspace.frame.tsx";
-import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
+import { MoreMenu } from "../src/web/components/workspace.header.more.tsx";
 import { parseHash } from "../src/web/lib/hash.route.ts";
 import { chatActionsShown, closeHref, closeTasks, escClosesTasks, OVERLAY_OPEN, placeHref, rangeOf, rangeParams,tasksHref, tasksPlace, toggleHref } from "../src/web/lib/tasks.route.ts";
 
@@ -181,10 +181,10 @@ describe("panel, drawer and full view", () => {
     expect(html).toContain("backdrop:bg-foreground/40");
   });
 
-  test("the sidebar entry is a toggle button, not a link", () => {
-    const root = { id: "/p", name: "p" };
-    const html = renderToStaticMarkup(createElement(WorkspaceRail, { roots: [root], root, chatId: undefined, onNavigate: () => {}, recents: { live: [], past: [], loaded: true, more: false, loadMore: () => {} } } as unknown as Parameters<typeof WorkspaceRail>[0]));
-    expect(html).toMatch(/<button type="button" aria-pressed="false"[^>]*>.*?Tasks<\/button>/);
+  test("the chat header's More entry is a toggle button, not a link", () => {
+    const facts = { phone: false, asleep: false, icons: new Set(), badges: { unread: 0, working: null, jobs: null, sleep: null, remindersDue: 0, reminders: null } } as unknown as Parameters<typeof MoreMenu>[0]["facts"];
+    const html = renderToStaticMarkup(createElement(MoreMenu, { facts }));
+    expect(html).toMatch(/<button type="button" role="menuitemradio" aria-checked="false"[^>]*data-more="tasks"/);
     expect(html).not.toContain("view=tasks");
   });
 });

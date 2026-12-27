@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronsUpDown } from "lucide-react";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { SystemDetails, type EngineInfo, type SystemAction } from "@/components/shell.system.details.tsx";
+import type { EngineInfo, SystemAction } from "@/components/shell.system.details.tsx";
+import { lazyPage } from "@/lib/lazy.page.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
@@ -23,6 +24,9 @@ import { pollService, runService, settled } from "@/lib/service.client.ts";
 import { refreshMeta } from "@/lib/sync.meta.ts";
 import { hostState, syncState, syncSummary, systemStatus } from "@/lib/system.status.ts";
 import { refreshInbox, useInbox, useManagersSocket } from "@/lib/use.managers.ts";
+
+/** The popover's content, downloaded after first paint. */
+const SystemDetails = lazyPage("SystemDetails", () => import("@/components/shell.system.details.tsx").then((m) => m.SystemDetails), { quiet: true });
 
 /** "Checking the sync…" goes away on its own; the result shows in the card. */
 const INFO_TOAST_MS = 4000;
@@ -157,9 +161,10 @@ function startHolding(): void {
 
 /**
  * Sidebar and drawer System card: one status for the managers engine and the background sync (dot pulses while healthy),
- * a one-line summary, and a popover with the details, the reason when it is stalled, and the fixes. `rail` = icon only.
+ * a one-line summary, and a popover with the details, the reason when it is stalled, and the fixes. `rail` = icon only,
+ * `bar` = the status bar's button.
  */
-export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; rail?: boolean; tall?: boolean }) {
+export function SystemCard({ meta, rail, tall, bar }: { meta: SyncMeta | undefined; rail?: boolean; tall?: boolean; bar?: boolean }) {
   const { error, loaded } = useInbox();
   const now = useNow(SECOND_TICK_MS);
   const host = hostState(error, loaded);
@@ -222,13 +227,23 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
   const label = t.label(st.label, summary);
   return (
     <>
-      {!rail && update}
+      {!rail && !bar && update}
       {/* Announces the status word only when it changes, never the ticking age. */}
       <span role="status" className="sr-only">{t.status(st.label)}</span>
-      <Popover label={t.popover} trigger={(p) => {
+      <Popover label={t.popover} align={bar ? "end" : "start"} trigger={(p) => {
+        const onClick = () => { if (!p["aria-expanded"]) setOpened((n) => n + 1); };
+        if (bar) return (
+          <Tooltip side="top" className="h-full min-w-0" content={view?.update ? `${st.label} · ${summary}. ${t.updateReady}` : `${st.label} · ${summary}`}>
+            <button type="button" aria-label={view?.update ? `${label}. ${t.updateReady}` : label} {...p} onClick={onClick} className="status-item aria-expanded:bg-surface-hover">
+              <StateIcon aria-hidden className={cn("size-3.5 flex-none", TONE_CLASSES[st.tone].text)} />
+              <span className="truncate tabular-nums">{st.label} · {summary}</span>
+              {view?.update && <span aria-hidden className="size-2 flex-none rounded-full bg-tone-info" />}
+            </button>
+          </Tooltip>
+        );
         const button = (
           <button
-            type="button" aria-label={label} {...p} onClick={() => { if (!p["aria-expanded"]) setOpened((n) => n + 1); }}
+            type="button" aria-label={label} {...p} onClick={onClick}
             className={cn(
               "group relative flex w-full items-center rounded-md text-[13px] text-muted-foreground hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-hover", FOCUS,
               rail ? "size-9 justify-center" : cn("gap-2.5 px-3", tall ? "h-11" : "h-8"),
@@ -250,7 +265,7 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
       }}>
         <SystemDetails status={st} host={host} meta={meta} now={now} engine={engine} busy={busy} onAction={onAction} />
         {view?.line && <LastRestart line={view.line} lost={view.report?.workLost ?? 0} />}
-        {rail && update}
+        {(rail || bar) && update}
       </Popover>
       <ConfirmDialog
         open={confirm === "engine"} busy={busy}
@@ -269,7 +284,7 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
         onCancel={() => setConfirm(null)}
       />
       {/* Beside the card, not in the bottom-right toast stack, where it covered the chat's Send button; the icon rail has no room. */}
-      {note && (rail
+      {note && (rail || bar
         ? <Toast tone={note.tone} onClose={closeNote} autoDismissMs={note.tone === "info" ? INFO_TOAST_MS : undefined}>{note.text}</Toast>
         : <div className="mt-1"><NoticeBar tone={note.tone} onClose={closeNote} autoDismissMs={note.tone === "info" ? INFO_TOAST_MS : undefined}>{note.text}</NoticeBar></div>)}
     </>

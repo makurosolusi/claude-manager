@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { MessageSquare, Mic, Minimize2, Pause, PhoneOff, PictureInPicture, PictureInPicture2, Play, Send } from "lucide-react";
 import { CompanionBalloon } from "@/components/companion.balloon.tsx";
 import { onScreen } from "@/components/keep.tsx";
+import { DRAWER_WIDE } from "@/components/shell.drawer.tsx";
 import { CompanionFace, MOOD_SAY, moodOf } from "@/components/companion.avatar.tsx";
 import { BUTTON_PX, RadialMenu, StatusPill, TOUCH_BUTTON_PX, type MenuAction } from "@/components/companion.menu.tsx";
 import { SpeechBubble } from "@/components/companion.subtitle.tsx";
@@ -136,9 +137,12 @@ export const SIDE_PANEL_IDS = ["workspace-panel", DOCK_ID, "workspace-tasks"] as
 const FIELD = "input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=range]), textarea, select, [contenteditable='true'], [contenteditable='']";
 
 const within = (v: number, lo: number, hi: number): number => Math.min(Math.max(v, lo), Math.max(lo, hi));
-/** Keeps the whole avatar on screen. */
+/** `--status-bar` (index.css) in px, for what is placed by script. */
+const STATUS_BAR_PX = 28;
+export const statusBarPx = (): number => (globalThis.matchMedia?.(DRAWER_WIDE)?.matches ? STATUS_BAR_PX : 0);
+/** Keeps the whole avatar on screen, above the status bar. */
 export const clampSpot = (s: Spot, size: number, vw: number, vh: number): Spot =>
-  ({ right: within(s.right, EDGE_PX, vw - size - EDGE_PX), bottom: within(s.bottom, EDGE_PX, vh - size - EDGE_PX) });
+  ({ right: within(s.right, EDGE_PX, vw - size - EDGE_PX), bottom: within(s.bottom, EDGE_PX + statusBarPx(), vh - size - EDGE_PX) });
 const sameSpot = (a: Spot, b: Spot) => a.right === b.right && a.bottom === b.bottom;
 
 /** True when the avatar at `s` and `box` do not overlap. */

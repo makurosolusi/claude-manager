@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 /** localStorage keys of the chats panel: folded to its header, and the height the owner gave the projects tree above it. */
 export const CHATS_OPEN_KEY = "cm-workspace-chats-open";
@@ -25,19 +25,49 @@ const write = (key: string, value: string | null): void => {
 /** The saved tree height, or null (none or unreadable: the pane's own default). */
 export const readTreeHeight = (): number | null => { const n = Number(read(TREE_HEIGHT_KEY)); return n > 0 ? n : null; };
 export const saveTreeHeight = (h: number | null): void => write(TREE_HEIGHT_KEY, h === null ? null : String(h));
-export const readChatsOpen = (): boolean => read(CHATS_OPEN_KEY) !== "closed";
+/** Closed until he opens it. */
+export const readChatsOpen = (): boolean => read(CHATS_OPEN_KEY) === "open";
 export const saveChatsOpen = (open: boolean): void => write(CHATS_OPEN_KEY, open ? "open" : "closed");
 
 export interface ChatsPanel { open: boolean; toggle: () => void; height: number | null; setHeight: (h: number | null, persist: boolean) => void }
 
-/** Open/closed and the tree height of the chats panel; both are read after the first paint, never during render. */
+let state = { open: false, height: null as number | null };
+const listeners = new Set<() => void>();
+const set = (next: typeof state): void => { state = next; listeners.forEach((l) => l()); };
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+/** Storage until someone listens, then the shared state (which storage, blocked or not, can't undo). */
+const snapshot = () => {
+  if (listeners.size) return state;
+  const open = readChatsOpen(), height = readTreeHeight();
+  if (open !== state.open || height !== state.height) state = { open, height };
+  return state;
+};
+const toggle = (): void => { saveChatsOpen(!state.open); set({ ...state, open: !state.open }); };
+const setHeight = (height: number | null, persist: boolean): void => { if (persist) saveTreeHeight(height); set({ ...state, height }); };
+
+/** Unfolds the left list; set while that list is folded to its narrow strip, where the history is not on screen. */
+let unfold: (() => void) | null = null;
+const setUnfold = (next: typeof unfold): void => { unfold = next; listeners.forEach((l) => l()); };
+/** The list says it is folded; call the returned function once it is not. */
+export function listFolded(expand: () => void): () => void {
+  setUnfold(expand);
+  return () => { if (unfold === expand) setUnfold(null); };
+}
+const onScreen = (): boolean => snapshot().open && !unfold;
+/** True while the history is really on screen: open, in a list that is not folded. */
+export const useHistoryOnScreen = (): boolean => useSyncExternalStore(subscribe, onScreen, onScreen);
+/** The status bar's button and ⌥H: a folded list unfolds with the history open, else the history opens or closes. */
+export function pressHistory(): void {
+  if (!unfold) return toggle();
+  if (!snapshot().open) toggle();
+  unfold();
+}
+
+/** Open/closed and the tree height of the chats panel: one state for the tab, so every button and ⌥H agree. */
 export function useChatsPanel(): ChatsPanel {
-  const [open, setOpen] = useState(true);
-  const [height, setH] = useState<number | null>(null);
-  useEffect(() => { setOpen(readChatsOpen()); setH(readTreeHeight()); }, []);
-  return {
-    open, height,
-    toggle: () => setOpen((o) => { saveChatsOpen(!o); return !o; }),
-    setHeight: (h, persist) => { setH(h); if (persist) saveTreeHeight(h); },
-  };
+  const { open, height } = useSyncExternalStore(subscribe, snapshot, snapshot);
+  return { open, height, toggle, setHeight };
 }

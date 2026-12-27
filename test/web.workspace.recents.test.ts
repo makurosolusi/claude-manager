@@ -12,6 +12,9 @@ import { listArchived, NAMES_KEY, readNames, removeChats, restoreChats, stopThen
 import { BASE, makeProject } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
+import { keepChatsOpen } from "./chats.open.ts";
+
+keepChatsOpen();
 const ctx = useTempHome();
 
 describe("history archived filter", () => {
@@ -65,12 +68,11 @@ describe("removeChats", () => {
 describe("Recents rail markup", () => {
   const root = { id: "r1", name: "acme", path_display: "/p/acme" };
   const past = { sessionId: "s1", title: "Old chat", cwd: null, lastTs: "2020-01-01T00:00:00Z", agent: "claude", continueOptions: ["resume"], workspace: true } as never;
-  const html = renderToStaticMarkup(createElement(WorkspaceRail, { roots: [root], root, chatId: undefined, onNavigate: () => {}, onFolder: () => {}, recents: { live: [], past: [past], loaded: true, more: false, loadMore: () => {} } }));
-
-  test("a past chat has a menu, its group has Archive all, and the rail has an Archived toggle", () => {
+  test("a past chat has a menu, its group has Archive all, and the list's menu opens the archive", () => {
+    const html = renderToStaticMarkup(createElement(WorkspaceRail, { roots: [root], root, chatId: undefined, onNavigate: () => {}, onFolder: () => {}, recents: { live: [], past: [past], loaded: true, more: false, loadMore: () => {} } }));
     expect(html).toContain('aria-label="More for Old chat"');
     expect(html).toContain('aria-label="Archive all: Older"');
-    expect(html).toMatch(/aria-pressed="false"[^>]*>.*Archived/);
+    expect(html).toMatch(/role="menuitem"[^>]*data-more="archived"[^>]*aria-label="Archived chats"/);
   });
 
   test("past names are kept under one storage key", () => {

@@ -1,9 +1,10 @@
 import { claudeCmd, DEFAULT_CLAUDE_BIN } from "../claude/claude.bin.ts";
 import { oneshot, OneshotError, type OneshotRun } from "../claude/claude.oneshot.ts";
 import { managersSettings } from "../config/config.managers.check.ts";
-import { loadConfig } from "../config/config.store.ts";
+import { type Config, loadConfig } from "../config/config.store.ts";
 import { langOf, words } from "../lang/lang.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
+import { isPrivate } from "../projects/projects.private.ts";
 import { BRIEF_MAX, MIN_EVERY_MIN } from "./job.limits.ts";
 import { localTimeZone } from "./job.next.ts";
 import { checksOf, folderName, READY_PROBE, type ReadyProbe } from "./job.ready.ts";
@@ -70,7 +71,7 @@ Answer kind "job" with:
 Answer kind "cannot" when the app can not do it, or the sentence asks for nothing to be scheduled (a greeting, a question to you): "what" is one short sentence in his language saying why; "nearest" is a whole new sentence in his language, with its own time, that does work and comes closest (for a sentence that is no schedule: an example one).`;
 
 export interface ReadDeps {
-  /** Real folders of the known projects; only their names reach the model. */
+  /** Real folders of the known projects; only their names reach the model, a private one only when the sentence holds it. */
   folders: readonly string[];
   probe?: ReadyProbe;
   /** Replaces the process spawn; tests only. */
@@ -86,6 +87,15 @@ function dayOf(at: Date, tz: string): { date: string; weekday: string; time: str
   const f = new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", weekday: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const p = Object.fromEntries(f.formatToParts(at).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, weekday: p.weekday!, time: `${p.hour}:${p.minute}` };
+}
+
+/** `name` as a whole word of the sentence, any case. */
+const saysName = (sentence: string, name: string): boolean =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(sentence);
+
+/** The project names the model is told: a private project's only when the owner's sentence names it. */
+function namesFor(sentence: string, folders: readonly string[], config: Config): string[] {
+  return [...new Set(folders.filter((f) => !isPrivate(f, config) || saysName(sentence, folderName(f))).map(folderName))];
 }
 
 function promptOf(sentence: string, language: string | null, names: readonly string[], now: Date, tz: string): string {
@@ -140,9 +150,9 @@ export async function readSentence(raw: unknown, d: ReadDeps): Promise<ReadResul
   const probe = d.probe ?? READY_PROBE;
   const now = d.now ?? new Date();
   const tz = d.tz ?? localTimeZone();
-  const language = managersSettings(await loadConfig()).settings.ownerLanguage;
-  const names = [...new Set(d.folders.map(folderName))];
-  const prompt = promptOf(sentence, language, names, now, tz);
+  const config = await loadConfig();
+  const language = managersSettings(config).settings.ownerLanguage;
+  const prompt = promptOf(sentence, language, namesFor(sentence, d.folders, config), now, tz);
   const ctx: Ctx = { sentence, folders: d.folders, paired: probe.telegram(), now, tz, shortest: SAY(langOf(language)).shortest(MIN_EVERY_MIN) };
 
   let cost = 0;

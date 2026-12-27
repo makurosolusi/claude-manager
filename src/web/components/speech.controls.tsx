@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { COMPANION_ROOT, companionHost } from "@/components/companion.layer.tsx";
+import { COMPANION_ROOT, companionHost, statusBarPx } from "@/components/companion.layer.tsx";
 import { dockedBar, offAnswer, onSpeechPauseKey, SpeechButtons } from "@/components/speech.buttons.tsx";
 import { raiseRegion, Toast } from "@/components/toaster.tsx";
 import { callNameOf } from "@/lib/manager.callname.ts";
@@ -72,7 +72,7 @@ function FloatingBar({ speech, host }: { speech: Speech; host: HTMLElement }) {
     const mark = layoutMark(el);
     if (!again && mark === seen.current) return;
     seen.current = mark;
-    const size = { w: el.offsetWidth, h: el.offsetHeight }, win = { w: innerWidth, h: innerHeight };
+    const size = { w: el.offsetWidth, h: el.offsetHeight }, win = { w: innerWidth, h: innerHeight - statusBarPx() };
     const recorder = document.querySelector(RECORDER);
     const keep: Keep[] = [...readKeep(el, host !== document.body, false), ...(recorder ? [{ ...boxOf(recorder), fixed: true }] : [])];
     setAt((old) => (old && old.x + size.w <= win.w && old.y + size.h <= win.h && !keep.some((k) => covers(old, size, k)) ? old : placeFor(defaultAt(size, win), size, win, keep)));

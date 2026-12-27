@@ -8,7 +8,8 @@ import { TeamHero } from "../src/web/components/workspace.hero.tsx";
 import { TeamStarters } from "../src/web/components/workspace.starters.tsx";
 import { managerMarkOf } from "../src/web/lib/workspace.manager.mark.ts";
 import { TeamSwitcher } from "../src/web/components/workspace.team.switcher.tsx";
-import { authStatus, CONNECTION_TEXT, WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
+import { Connection } from "../src/web/components/shell.status.bar.tsx";
+import { authStatus, CONNECTION_TEXT } from "../src/web/components/workspace.rail.tsx";
 import { PastRow } from "../src/web/components/workspace.recents.tsx";
 import { STARTERS } from "../src/web/lib/workspace.model.ts";
 import { askDirectly, heroOf, pendingReason, isTeamAgent, placeholderFor, startersFor, STARTERS_MAX, startOfDay, teamCards, teamSpend } from "../src/web/lib/workspace.hero.ts";
@@ -192,9 +193,10 @@ describe("rail", () => {
     expect(s.text).toBe("Claude connected · via custom endpoint");
     expect(s.tip).toContain("Settings › Claude Code");
     expect(s.sheet).toBe(false);
-    const html = renderToStaticMarkup(createElement(WorkspaceRail, { roots: [], root: undefined, chatId: undefined, recents: { live: [], past: [], loaded: true, more: false, loadMore: () => {} }, onNavigate: () => {}, auth: { view, err: null } }));
+    const html = renderToStaticMarkup(createElement(Connection, { auth: { view, err: null } as never }));
     expect(html).toContain('role="tooltip"');
     expect(html).toContain("Change it in Settings › Claude Code.");
+    expect(html).toContain('href="#/settings');
   });
   test("an earlier chat's row: its title and age, who ran it on hover; two chats with one title differ by their full time on hover", () => {
     const row = (lastTs: string) => renderToStaticMarkup(createElement(PastRow, { id: "s1", title: "Fix login", by: managerMarkOf("manager")!.label, lastTs, busy: false, disabled: false, onOpen: () => {}, onRename: () => {}, onArchive: () => {}, onDelete: () => {}, select: { mode: false, on: false, pick: () => {} } }));

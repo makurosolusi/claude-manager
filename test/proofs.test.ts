@@ -204,6 +204,28 @@ test("a worker is refused, the manager is not", () => {
   }
 });
 
+test("only an attended manager makes a schedule from a sentence: tool and command line", () => {
+  const hook = (tool_name: string, tool_input: object) => ({ hook_event_name: "PreToolUse", tool_name, tool_input, cwd: "/tmp" });
+  const bash = (command: string) => hook("Bash", { command });
+  const worker = { agent_id: "a1", agent_type: "coder" };
+  const scheduled = { CLAUDE_MANAGER_UNATTENDED: "1" };
+  for (const protect of ["off", "ask"] as const) {
+    const run = (input: object, env = {}) => decide(input, snapshotFor(protect), nodePolicyFs, env);
+    for (const input of [hook("mcp__cm__job_add", { sentence: "x" }), bash('claude-manager jobs ask "every day at 7 send news"'), bash('cd /tmp && claude-manager jobs --json ask "x"')]) {
+      expect(run({ ...input, ...worker })).toMatchObject({ decision: "deny", rule: "worker:job-add" });
+      expect(run(input).decision).not.toBe("deny");
+      for (const who of [{}, worker]) {
+        expect(run({ ...input, ...who }, scheduled)).toMatchObject({ decision: "deny", rule: "unattended:job-add", reason: expect.stringContaining("name it in your job report") });
+      }
+    }
+    for (const command of ['grep "jobs ask" docs', 'grep -r "claude-manager jobs ask" docs', 'git commit -m "feat: claude-manager jobs ask"', 'claude-manager jobs add coder "ask"']) {
+      for (const [who, env] of [[worker, {}], [{}, scheduled]] as const) {
+        expect(String(run({ ...bash(command), ...who }, env).rule)).not.toEndWith(":job-add");
+      }
+    }
+  }
+});
+
 test("a reloaded chat keeps the line of a choice with pictures on its step", () => {
   const line = JSON.stringify({ cmPick: 3, question: "Which?", options: [{ label: "A", file: "/a.webp" }, { label: "B", file: "/b.webp" }], note: "n" });
   const use = (id: string, name: string) => ({ type: "tool_use", id, name, input: {} });

@@ -21,6 +21,7 @@ import type { ConnectionWiring } from "./connection.wiring.ts";
 import type { HostBudget } from "./host.budget.ts";
 import { Condenser } from "./host.condenser.ts";
 import { markTick, startLagWatch } from "./host.lag.ts";
+import { missingOf, READY_PROBE } from "../jobs/job.ready.ts";
 import { JOB_INTERVAL_MS, jobTick, registerJobTick, type JobTickDeps } from "./job.tick.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 import { MARKET_REFRESH_INTERVAL_MS, marketRefreshTick } from "./market.refresh.tick.ts";
@@ -117,6 +118,7 @@ export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive,
       void runNotify(notifyCommand, { kind: "job", managerId: "jobs", title }).then((r) => !r.ok && log(`notify job: ${r.error}`));
     },
     ownerText,
+    missingFor: (job) => missingOf(job, READY_PROBE),
     claudeBin,
     language: () => configuredLanguage(log),
   };

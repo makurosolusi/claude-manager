@@ -9,7 +9,7 @@ describe("the shell around a timeline", () => {
   test("the window bounds the timeline pages, from sm up only", () => {
     for (const path of ["/requests", "/tasks"]) {
       const classes = Object.values(at(path, "mode=timeline")).join(" ").split(" ");
-      expect(classes).toContain("sm:h-dvh");
+      expect(classes).toContain("sm:h-[calc(100dvh-var(--status-bar))]");
       expect(classes).toContain("sm:flex-1");
       expect(classes.every((c) => c.startsWith("sm:"))).toBe(true);
     }

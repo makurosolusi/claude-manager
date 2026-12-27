@@ -1,5 +1,6 @@
 import { CliError } from "../cli.error.ts";
-import { isEndless, isWaitingForOk, jobSubject, type Job, type JobNotice, type JobRun, type JobSchedule } from "../jobs/job.types.ts";
+import { folderName } from "../jobs/job.ready.ts";
+import { isEndless, isWaitingForOk, jobSubject, type AskCheck, type Job, type JobNotice, type JobRun, type JobSchedule } from "../jobs/job.types.ts";
 import { words } from "../lang/lang.ts";
 import { startCap } from "../web/lib/plain.names.ts";
 
@@ -170,6 +171,32 @@ export function jobDetail(j: Job, last?: JobRun): string {
     ...(isEndless(j) ? [] : [`expires   ${when(j.expiresAt, tz)}`]),
     `by        ${j.createdBy}, ${when(j.createdAt, tz)}`,
     ...(j.lastResult ? [`last      ${clip(j.lastResult, 300)}`] : []),
+  ].join("\n");
+}
+
+const MISSING_SAY = { claude: "Claude is not signed in", telegram: "Telegram is not linked", project: "the project was not found" } as const;
+
+export const cannotText = (c: { what: string; nearest?: string }): string =>
+  `Nothing was saved. ${c.what}${c.nearest ? ` The nearest thing that works: ${JSON.stringify(c.nearest)}` : ""}`;
+
+/** What `jobs ask` and `job_add` answer: what was saved, or the draft it became and why. */
+export function saidLines(said: { job: Job; checks: readonly AskCheck[]; note?: string; again?: true }): string {
+  const { job: j, checks, note, again } = said;
+  const tz = jobTz(j);
+  const missing = j.draft?.missing ?? [];
+  const name = checks.find((c) => c.need === "project" && !c.ok)?.name;
+  const why = missing.map((m) => (m === "project" && name ? `the project "${name}" was not found` : MISSING_SAY[m]));
+  return [
+    `${again ? "Already saved a moment ago" : j.draft ? "Saved as a draft" : "Saved"}: ${j.id} ${jobSubject(j)}`,
+    `when      ${whenLabel(j)}  (${tz})`,
+    `next run  ${when(j.nextDueAt, tz)}`,
+    `goes to   ${j.deliver === "telegram" ? "your Telegram" : "the app"}`,
+    `runs in   ${j.project ? folderName(j.project) : "Central"}`,
+    ...(note ? [`note      ${note}`] : []),
+    ...(why.length ? [`missing   ${why.join(", ")}`] : []),
+    ...(!j.draft ? [] : missing.includes("project")
+      ? [`It does not run until its project is chosen (claude-manager jobs edit ${j.id} --project <dir>); then it turns on by itself.`]
+      : ["It turns on by itself once that is there."]),
   ].join("\n");
 }
 

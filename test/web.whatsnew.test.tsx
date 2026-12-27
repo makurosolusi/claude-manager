@@ -228,8 +228,8 @@ describe("whatsnew unread dot and toast", () => {
 
   test("the toast stack is at the bottom, never over a page header, and lifts over a message box it would cover", () => {
     expect(TOASTER_REGION).toContain("top-auto");
-    expect(TOASTER_REGION).toContain("bottom-20"); // phones: above the floating button
-    expect(TOASTER_REGION).toContain("sm:bottom-16"); // wide: above the page footer
+    expect(TOASTER_REGION).toContain("bottom-[calc(5rem+var(--status-bar))]"); // phones: above the floating button (the bar is 0 there)
+    expect(TOASTER_REGION).toContain("sm:bottom-[calc(4rem+var(--status-bar))]"); // wide: above the page footer and the status bar
     const at = (left: number, top: number, right: number, bottom: number) => ({ getBoundingClientRect: () => ({ left, top, right, bottom }) }) as unknown as Element;
     const region = Object.assign(at(1040, 780, 1424, 836), { style: { bottom: "" } }) as unknown as HTMLElement;
     clearComposer(region, [at(372, 500, 1083, 900)], 900);

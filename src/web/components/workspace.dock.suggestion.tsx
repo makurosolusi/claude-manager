@@ -11,7 +11,6 @@ import { cn } from "@/lib/cn.ts";
 import { UndoToast } from "@/components/workspace.toast.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { getJson } from "@/lib/api.client.ts";
-import type { JobForm } from "@/lib/job.form.model.ts";
 import { call } from "@/lib/managers.client.ts";
 import { COULDNT, failOf, useDockRead } from "@/lib/workspace.dock.read.ts";
 import { dockTitles, type DockCardId } from "@/lib/workspace.layout.ts";
@@ -53,15 +52,11 @@ export function suggestionWords(s: Suggestion): { text: string; yes: string } {
   return { text: t.unused(dockTitles()[s.widget as DockCardId]), yes: t.hide };
 }
 
-/** The schedule form filled from a habit. Who does it stays open, so nothing starts before he has chosen and confirmed. */
-export const formOfHabit = (s: ScheduleSuggestion): Partial<JobForm> =>
-  ({ type: "schedule", brief: s.brief, project: s.project, preset: s.rhythm, at: s.at, ...(s.rhythm === "weekly" ? { days: [s.weekday] } : {}) });
-
 /** Drawn only with something to offer. `data-drive`: a manager that drives the page may not answer for him. */
 export function SuggestionView({ s, busy, problem, onYes, onNo }: { s: Suggestion; busy: boolean; problem: string | null; onYes: () => void; onNo: () => void }) {
   const { text, yes } = suggestionWords(s);
   return (
-    <section aria-label={SAY().region}data-drive="owner" className="flex min-w-0 flex-col gap-1.5 px-1">
+    <section aria-label={SAY().region} data-drive="owner" className="flex min-w-0 flex-col gap-1.5 px-1">
       <p className="text-xs break-words text-muted-foreground"><Mark icon={Sparkles} />{text}</p>
       <div className={cn("flex flex-wrap gap-1.5", TAP_ROW)}>
         <Button type="button" size="xs" variant="outline" className={TAP} disabled={busy} onClick={onYes}>{yes}</Button>
@@ -106,20 +101,20 @@ export function SuggestionLine({ unused, onWidget }: { unused: DockCardId | null
       setProblem(COULDNT()(SAY().save, failOf(e).message));
     } finally { setBusy(false); }
   };
-  const no = (x: Suggestion) => void act("close", x, () => setSaid({ text: SAY().never,undo: () => { setSaid(null); void act("undo", x, () => {}); } }));
+  const no = (x: Suggestion) => void act("close", x, () => setSaid({ text: SAY().never, undo: () => { setSaid(null); void act("undo", x, () => {}); } }));
   const yes = (x: Suggestion) => {
     if (x.kind === "schedule") return setForm(x);
     const widget = x.widget as DockCardId;
     void act("close", x, () => {
       onWidget(widget, false);
-      setSaid({ text: SAY().hidden(dockTitles()[widget]),undo: () => { setSaid(null); onWidget(widget, true); } });
+      setSaid({ text: SAY().hidden(dockTitles()[widget]), undo: () => { setSaid(null); onWidget(widget, true); } });
     });
   };
   return (
     <>
       {s && <SuggestionView s={s} busy={busy || read.restored} problem={problem} onYes={() => yes(s)} onNo={() => no(s)} />}
       {said && <UndoToast toast={said} onUndo={said.undo} onClose={closeSaid} />}
-      {form && <JobSheet open initial={formOfHabit(form)} usedProjects={[form.project]} onClose={() => setForm(null)}
+      {form && <JobSheet open start={{ habit: form }} usedProjects={[form.project]} onClose={() => setForm(null)}
         onDone={(d) => { setForm(null); setMade(d); void act("close", form, () => {}); }} />}
       <JobToast done={made} onClose={() => setMade(null)} />
     </>

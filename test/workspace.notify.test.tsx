@@ -14,6 +14,9 @@ import { CLAUDE_SPEAKER } from "../src/web/lib/workspace.persona.ts";
 // `<task-notification>` and other injected turns become an event line on the worker's card, never an owner bubble;
 // the selected chat sub-row carries the selection highlight.
 
+import { keepChatsOpen } from "./chats.open.ts";
+
+keepChatsOpen();
 const OUTPUT = "/private/tmp/tasks/a7f.output"; // test-only
 const note = (status: string, summary: string) => `<task-notification>
 <task-id>a7f</task-id>
