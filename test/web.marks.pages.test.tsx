@@ -3,10 +3,17 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ModelBadge } from "@/components/model.badge.tsx";
 import { ProjectTag, StatusDot } from "@/components/session.row.tsx";
 import { TaskChips } from "@/components/tasks.board.tsx";
+import { ToneBadge } from "@/components/tone.badge.tsx";
+import { ProjectRow } from "@/components/workspace.projects.row.tsx";
+import { WorkspaceRail } from "@/components/workspace.rail.tsx";
+import type { ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 import { jobStatusIcon, PRIORITY_ICON } from "@/lib/icon.map.ts";
 import { ArrowDown, ArrowUp, BellRing, CircleCheck, CirclePause, Clock } from "lucide-react";
 
 const html = renderToStaticMarkup;
+const root = { id: "/p/acme", name: "acme", path_display: "/p/acme" };
+const recents = { live: [], past: [], loaded: true, more: false, loadMore: () => {} };
+const node = { root, git: undefined, chats: [], worktrees: [], hiddenNodes: [], markers: { unread: 0 }, costToday: 0, at: null, live: false, synthetic: false, pinned: false } as unknown as ProjectNode;
 
 describe("marks on the pages", () => {
   test("a project chip carries the folder and keeps the name cut", () => {
@@ -28,6 +35,29 @@ describe("marks on the pages", () => {
     const out = html(<StatusDot lastTs={null} now={0} />);
     expect(out).toContain("lucide-circle-check");
     expect(out).toContain('aria-label="Ended"');
+  });
+
+  test("a state badge without a picture does not compile", () => {
+    // @ts-expect-error neither icon nor lead
+    const bare = <ToneBadge tone="info">x</ToneBadge>;
+    const fine = [<ToneBadge icon={null}>3</ToneBadge>, <ToneBadge icon={Clock}>due</ToneBadge>, <ToneBadge lead={<b />}>Ana</ToneBadge>];
+    expect([bare, ...fine].map((b) => html(b).includes("<span"))).toEqual([true, true, true, true]);
+  });
+
+  test("the heading over a project's chats has the folder before the name, spoken as before", () => {
+    const out = html(<WorkspaceRail roots={[root]} root={root} chatId={undefined} recents={recents} onNavigate={() => {}} />);
+    const heading = out.match(/<h2[^>]*>.*?<\/h2>/g)!.find((h) => h.includes("Chats in </span>"))!;
+    expect(heading).toMatch(/lucide-folder-git-2[^>]*size-3 shrink-0.*<\/svg><span class="min-w-0 truncate">acme<\/span>/);
+  });
+
+  test("a project row has the folder, a worktree only its branch, a group neither", () => {
+    const row = (over: Partial<ProjectNode>, worktree?: boolean) =>
+      html(<ProjectRow node={{ ...node, ...over }} level={1} selected={undefined} now={0} h={{ focusId: null, onFocusItem: () => {}, onOpen: () => {}, onMenu: () => {} }} worktree={worktree} />);
+    expect(row({})).toMatch(/lucide-folder-git-2[^>]*>(?:(?!<span).)*<\/svg><span class="min-w-0 truncate text-foreground font-semibold">acme/);
+    const branch = row({ git: { branch: "feature/x", dirty: false } as ProjectNode["git"] }, true);
+    expect(branch).toContain("lucide-git-branch");
+    expect(branch).not.toContain("lucide-folder-git-2");
+    expect(row({ synthetic: true })).not.toContain("lucide-folder-git-2");
   });
 
   test("task priority has an arrow, the assignee a bot", () => {

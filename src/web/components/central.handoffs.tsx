@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactElement } from "react";
 import { Send, type LucideIcon } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { ProjectName } from "@/components/name.mark.tsx";
@@ -33,10 +33,10 @@ const OWN_TONE = { reported: "success", sent: "info", held: "neutral" } as const
 /** Central's own states, at rest: `sent` waits for somebody else's answer. */
 const OWN_ACT = { reported: "done", sent: "helpers", held: "paused" } as const satisfies Record<string, Act>;
 
-function pillOf(state: HandoffState): { label: string; tone: ToneKey; icon?: LucideIcon; lead?: ReactNode } {
-  if (state === "reported" || state === "sent" || state === "held") return { label: SAY().state[state], tone: OWN_TONE[state], lead: <ActMark act={OWN_ACT[state]} size={12} still /> };
+function pillOf(state: HandoffState): { label: string; tone: ToneKey; mark: { icon: LucideIcon } | { lead: ReactElement } } {
+  if (state === "reported" || state === "sent" || state === "held") return { label: SAY().state[state], tone: OWN_TONE[state], mark: { lead: <ActMark act={OWN_ACT[state]} size={12} still /> } };
   const task = { label: STATUS_LABEL()[state], tone: STATUS_TONE[state] };
-  return state === "in_progress" ? { ...task, lead: <ActMark act="think" size={12} /> } : { ...task, icon: TASK_STATUS_ICON[state] };
+  return { ...task, mark: state === "in_progress" ? { lead: <ActMark act="think" size={12} /> } : { icon: TASK_STATUS_ICON[state] } };
 }
 
 export function CentralHandoffs({ handoffs, onNavigate }: { handoffs: readonly CentralHandoff[]; onNavigate: () => void }) {
@@ -54,7 +54,7 @@ export function CentralHandoffs({ handoffs, onNavigate }: { handoffs: readonly C
             <a href={hashHref("/workspace", { chat: h.managerId })} onClick={onNavigate} className="flex min-h-11 min-w-0 flex-col items-start gap-1 rounded-md px-2 py-2 focus-ring hover:bg-surface-hover">
               <span className="line-clamp-2 max-w-full text-sm [overflow-wrap:anywhere]">{h.text}</span>
               <span className="flex max-w-full items-baseline gap-1 text-xs text-muted-foreground"><ProjectName name={h.project} /><span className="shrink-0">· <RelativeTime iso={new Date(h.at).toISOString()} clock /></span></span>
-              <ToneBadge tone={pill.tone} icon={pill.icon} lead={pill.lead}>{pill.label}</ToneBadge>
+              <ToneBadge tone={pill.tone} {...pill.mark}>{pill.label}</ToneBadge>
               {h.report && <span className="line-clamp-2 max-w-full text-xs text-muted-foreground [overflow-wrap:anywhere]">{t.lastReport}: {h.report.title}{" · "}<RelativeTime iso={new Date(h.report.at).toISOString()} clock /></span>}
             </a>
           </li>
