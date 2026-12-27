@@ -86,10 +86,19 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
   const seenHub = opts.seen === false ? null : createSeenHub({ ...opts.seen, onChange: () => hub.scan() });
   const seenIds = () => new Set(seenHub?.state().seen.map((s) => s.id) ?? []);
   const chime = opts.chime === false ? null : createBrowserChime(opts.chime ?? realChimeDeps());
+  // The watchers' `get cdp-url` calls still running: stop() does not wait for them, settled() does (tests).
+  const asking = new Set<Promise<unknown>>();
+  const asked = (ask: typeof cdpUrlOf): typeof cdpUrlOf => (run, id) => {
+    const call = ask(run, id);
+    const done: Promise<unknown> = call.catch(() => undefined).finally(() => asking.delete(done)); // its watcher handles a failure
+    asking.add(done);
+    return call;
+  };
   // A read-only dashboard gives nothing, so it does not ask either.
   const permissions = opts.permissions === false || readOnly ? null : createPermissionWatch({
-    run: () => o.deps().run, cdpUrlOf, link: linkPermissions, computer: machineName(), platform: process.platform,
+    run: () => o.deps().run, link: linkPermissions, computer: machineName(), platform: process.platform,
     notify: (session) => hostCall({ verb: "browser.needsYou", args: { session } }, { gapRetry: false }), changed: () => hub.scan(), otherDashboard, ...opts.permissions,
+    cdpUrlOf: asked(opts.permissions?.cdpUrlOf ?? cdpUrlOf),
   });
   if (permissions) permissionTarget.watch = permissions;
   const hub = createControlHub(send, sockets, {
@@ -179,7 +188,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
   const ownerHolds = (id: string) => readSession(id)?.control === "owner";
   const ops = createOps({ send, run, gate, tabAction: od.tabAction, ownerHolds, answered: (id) => watch.answered(id), debounceMs: opts.resizeMs });
   const watch = createOwnerWatch({
-    ...od, run, ownerHolds, retryFirstMs: opts.watchRetryMs,
+    ...od, cdpUrlOf: asked(od.cdpUrlOf), run, ownerHolds, retryFirstMs: opts.watchRetryMs,
     followed(id, tab) {
       const feed = feeds.get(id);
       if (!feed) return;
@@ -234,8 +243,8 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     push: hub.scan,
     /** Live upstreams and frames dropped for backed-up sockets, per session. */
     stats: () => [...feeds].map(([id, f]) => ({ id, viewers: f.viewers.size, upstream: !!f.upstream, dropped: f.dropped })),
-    /** Waits until every session's upstream opens and stops have run (tests). */
-    settled: () => Promise.all([...feeds.values()].map((f) => f.chain)).then(() => undefined),
+    /** Waits until every session's upstream opens and stops, and the watchers' `get cdp-url` calls, have run (tests). */
+    settled: () => Promise.all([...[...feeds.values()].map((f) => f.chain), ...asking]).then(() => undefined),
     stop() {
       stopped = true;
       hub.stop();

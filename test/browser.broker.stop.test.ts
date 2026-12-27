@@ -127,6 +127,28 @@ test("after stop the one call left is the stream disable, and settled() waits fo
   expect(after).toEqual(["stream disable"]);
 });
 
+test("settled() also waits for each watcher's `get cdp-url` that stop() found running, and nothing connects late", async () => {
+  const gates: PromiseWithResolvers<string>[] = [];
+  const cdpUrlOf = () => (gates.push(Promise.withResolvers<string>()), gates.at(-1)!.promise);
+  const connected: string[] = [];
+  const b = broker({
+    owner: { cdpUrlOf, watchCdp: () => (connected.push("owner"), { close: () => {} }) },
+    permissions: { cdpUrlOf, link: async () => (connected.push("permissions"), Promise.reject(new Error("no browser"))) },
+  });
+  held();
+  b.push(); // the owner holds it: both watchers ask for the address
+  expect(gates.length).toBe(2);
+  b.stop();
+  let done = false;
+  const settled = b.settled().then(() => (done = true));
+  gates[0]!.reject(new Error("no browser"));
+  await Bun.sleep(20);
+  expect(done).toBe(false); // the other call still runs
+  gates[1]!.resolve("ws://127.0.0.1:1/x");
+  await settled;
+  expect(connected).toEqual([]);
+});
+
 test("a second dashboard on the same home does not hand back what the owner holds in the first", async () => {
   otherDashboard();
   const id = held();
