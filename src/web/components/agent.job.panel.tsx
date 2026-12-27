@@ -1,4 +1,4 @@
-import { CalendarClock, Check, X } from "lucide-react";
+import { Ban, CalendarClock, Check, Timer, X } from "lucide-react";
 import { Panel } from "@/components/panel.tsx";
 import { hashHref } from "@/lib/hash.route.ts";
 import { personaFor } from "@/lib/workspace.persona.ts";
@@ -37,15 +37,15 @@ export function JobPanel({ name, kind }: { name: string; kind?: "preset" | "cust
   const other = p.notFor ? personaFor(p.notFor.role, "preset") : null;
   const t = SAY();
   return (
-    <Panel title={t.job} className="max-lg:order-1" action={<ScheduleLink name={name} />}>
+    <Panel icon={Timer} title={t.job}className="max-lg:order-1" action={<ScheduleLink name={name} />}>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <h3 className="mb-1.5 text-sm font-medium">{t.handMe}</h3>
+          <h3 className="mb-1.5 flex items-center gap-1.5 text-sm font-medium"><Check aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.handMe}</h3>
           <ul className="flex flex-col gap-1.5 text-sm">{personaText(name, p).goodFor.map((g) => <li key={g} className="flex items-start gap-2"><Check aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />{g}</li>)}</ul>
         </div>
         {p.notFor && other && (
           <div>
-            <h3 className="mb-1.5 text-sm font-medium">{t.dontHandMe}</h3>
+            <h3 className="mb-1.5 flex items-center gap-1.5 text-sm font-medium"><Ban aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.dontHandMe}</h3>
             <p className="flex items-start gap-2 text-sm"><X aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               <span>{NOT_FOR()[name]}{t.ask}<a href={`#${AGENTS_PATH}/${encodeURIComponent(p.notFor.role)}`} className="inline-flex underline underline-offset-2 max-sm:min-h-11 max-sm:items-center">{other.nickname} ({p.notFor.role})</a>{t.instead}</span>
             </p>

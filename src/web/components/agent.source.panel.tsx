@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ExternalLink, Flame, Power, Trash2 } from "lucide-react";
+import { ExternalLink, Flame, FolderOpen, OctagonX, Power, Trash2 } from "lucide-react";
 import type { AgentDetail } from "../../server/agents.types.ts";
 import { FactList } from "@/components/agent.card.tsx";
 import { CopyButton } from "@/components/agent.copy.tsx";
@@ -80,7 +80,7 @@ export function SourcePanel({ agent: a, market }: SourceProps) {
   const action = m ? <a href={hashHref("/market", { agent: m.id })} className={cn(buttonVariants({ variant: m.update ? "default" : "outline", size: "sm" }))}><ExternalLink aria-hidden />{m.update ? t.updateTo(m.latest!) : t.viewInMarket}</a>
     : owner ? <a href={owner.href} className={buttonVariants({ variant: "outline", size: "sm" })}><ExternalLink aria-hidden />{owner.label}</a> : undefined;
   return (
-    <Panel title={t.source} action={action}>
+    <Panel icon={FolderOpen} title={t.source}action={action}>
       <FactList facts={facts} />
     </Panel>
   );
@@ -95,7 +95,7 @@ export function DangerPanel({ agent: a, write, ops }: { agent: AgentDetail; writ
     : a.kind === "preset" ? t.presetNote
     : t.foreignNote;
   return (
-    <Panel title={t.danger} className="border-tone-danger-border">
+    <Panel icon={OctagonX} title={t.danger}className="border-tone-danger-border">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <p className="min-w-0 flex-1 text-sm text-muted-foreground">{body}</p>
         {write && kind && <Button variant="outline" className="border-tone-danger-border text-tone-danger-fg" onClick={() => ops.askRemove([a])}>{kind === "fire" ? <Flame aria-hidden /> : <Trash2 aria-hidden />}{kind === "fire" ? t.fire : t.remove}</Button>}

@@ -1,3 +1,4 @@
+import { ScrollText } from "lucide-react";
 import type { AgentDetail } from "../../server/agents.types.ts";
 import { CopyButton } from "@/components/agent.copy.tsx";
 import { missing } from "@/components/agent.panels.tsx";
@@ -42,6 +43,7 @@ export function PromptPanel({ agent }: { agent: AgentDetail }) {
   const t = SAY();
   return (
     <Panel
+      icon={ScrollText}
       title={t.title}
       action={<span className="flex items-center gap-2 text-xs text-fg-subtle">{promptSourceLabel(agent) && <span className="rounded-sm bg-foreground/[0.06] px-1.5 py-0.5">{promptSourceLabel(agent)}</span>}{prompt && <CopyButton text={prompt} label={t.copy} withLabel />}</span>}
     >

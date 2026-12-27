@@ -1,4 +1,4 @@
-import { TriangleAlert } from "lucide-react";
+import { Coins, Cpu, FileText, TriangleAlert, UserRound, Wrench } from "lucide-react";
 import type { ReactNode } from "react";
 import type { AgentDetail } from "../../server/agents.types.ts";
 import { FactList } from "@/components/agent.card.tsx";
@@ -52,7 +52,7 @@ const SAY = words(
 export function WarningsPanel({ warnings }: { warnings: string[] }) {
   if (!warnings.length) return null;
   return (
-    <Panel title={SAY().warnings} count={warnings.length} className={TONE_CLASSES.warning.badge}>
+    <Panel icon={TriangleAlert} title={SAY().warnings} count={warnings.length} className={TONE_CLASSES.warning.badge}>
       <ul className="flex flex-col gap-2 text-[13px]">
         {warnings.map((w) => <li key={w} className="flex items-start gap-2"><TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{w}</li>)}
       </ul>
@@ -71,7 +71,7 @@ function modelNote(a: AgentDetail): ReactNode {
 export function ModelPanel({ agent, tiers }: { agent: AgentDetail; tiers?: Tiers }) {
   const t = SAY();
   return (
-    <Panel title={t.modelTitle}>
+    <Panel icon={Cpu} title={t.modelTitle}>
       {(agent.tier || agent.pin || agent.alias) && <ModelChain row={agent} tiers={tiers} className="flex-wrap whitespace-normal" />}
       <p className="text-xs text-muted-foreground">{modelNote(agent)}</p>
       <p className="text-sm"><span className="text-muted-foreground">{t.effort}</span>{agent.effort ?? (agent.kind === "external" ? t.effortByFile : t.effortSame)}</p>
@@ -89,7 +89,7 @@ export function ToolsPanel({ agent }: { agent: AgentDetail }) {
   const t = SAY();
   const note: ReactNode = agent.kind === "external" ? externalTools(agent) : agent.disallowed_tools?.length ? t.allExcept(agent.disallowed_tools.join(", ")) : t.allTools;
   return (
-    <Panel title={t.tools} count={agent.tools?.length}>
+    <Panel icon={Wrench} title={t.tools} count={agent.tools?.length}>
       {!agent.tools ? <p className="text-sm text-muted-foreground">{note}</p> : (
         <>
           <p className="text-sm">{toolsSentence(agent.tools)}</p>
@@ -117,7 +117,7 @@ export function FilesPanel({ agent }: { agent: AgentDetail }) {
   const files = agent.scopes.length ? agent.scopes.map((s) => ({ key: s.scope, path: s.path, chip: <ScopeChip scope={s} />, state: s.state })) : agent.file_path ? [{ key: "file", path: agent.file_path, chip: null, state: null }] : [];
   const t = SAY();
   return (
-    <Panel title={t.files}>
+    <Panel icon={FileText} title={t.files}>
       {!files.length ? <p className="text-sm text-muted-foreground">{missing(agent, t.notWritten)}</p> : (
         <ul className="flex flex-col gap-2">
           {files.map((f) => (
@@ -143,7 +143,7 @@ export function OwnerPanel({ agent, write }: { agent: AgentDetail; write: boolea
   const word = statusLabel(s.word);
   const rows: [string, string][] = [[t.owner, ownerLabel(agent)], [t.status, s.why ? `${word}, ${s.why}.` : word], [t.edit, answerText(editAnswer(agent, write))], [t.delete, answerText(deleteAnswer(agent, write))]];
   return (
-    <Panel title={t.whose} action={link && <a href={link.href} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "max-sm:min-h-11")}>{link.label}</a>}>
+    <Panel icon={UserRound} title={t.whose}action={link && <a href={link.href} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "max-sm:min-h-11")}>{link.label}</a>}>
       <FactList facts={rows} />
     </Panel>
   );
@@ -158,7 +158,7 @@ export function UsagePanel({ agent }: { agent: AgentDetail }) {
     ...(u.rerouted_pct === null ? [] : [[t.rerouted, <span className={cn("tabular-nums", u.rerouted_pct > 0 && TONE_CLASSES.warning.text)}>{u.rerouted_pct.toFixed(1)}%</span>] as [string, ReactNode]]),
   ];
   return (
-    <Panel title={t.usageTitle} action={<a href={hashHref(AGENTS_PATH, { tab: "usage", q: agent.name })} className="text-xs underline-offset-2 hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{t.byModel}</a>}>
+    <Panel icon={Coins} title={t.usageTitle}action={<a href={hashHref(AGENTS_PATH, { tab: "usage", q: agent.name })} className="text-xs underline-offset-2 hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{t.byModel}</a>}>
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-[13px]">
         {rows.map(([k, v]) => <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="text-right tabular-nums">{v}</dd></div>)}
       </dl>

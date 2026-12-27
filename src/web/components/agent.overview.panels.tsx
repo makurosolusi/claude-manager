@@ -1,4 +1,4 @@
-import { Plus, X } from "lucide-react";
+import { CircleHelp, Network, Plus, X } from "lucide-react";
 import type { AgentDetail } from "../../server/agents.types.ts";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import { inPool } from "@/components/agent.menu.tsx";
@@ -43,7 +43,7 @@ export function AboutPanel({ agent }: { agent: AgentDetail }) {
   const said = personaText(agent.name, p);
   const t = SAY();
   return (
-    <Panel title={t.about}>
+    <Panel icon={CircleHelp} title={t.about}>
       {p.title && agent.kind === "preset" && <p className="text-sm"><span className="font-medium">{p.nickname}</span>, {said.title}. {said.tagline}</p>}
       {p.tone && <p className="text-sm text-muted-foreground">{t.character(TONES()[agent.name]!)}</p>}
       <p className="text-sm break-words"><span className="text-muted-foreground">{t.whenPicked}</span>{purposeText(agent)}</p>
@@ -60,7 +60,7 @@ export function AgentDivisionsPanel({ agent, divisions, error, write, ops }: Div
   const mine = divisionIdsOf(agent.name, list).map((id) => list.find((d) => d.id === id)!);
   const t = SAY();
   return (
-    <Panel title={t.divisions} count={divisions ? mine.length : undefined}
+    <Panel icon={Network} title={t.divisions}count={divisions ? mine.length : undefined}
       action={write && <Button size="sm" variant="outline" onClick={() => ops.askDivisions([agent.name])}><Plus aria-hidden />{t.add}</Button>}>
       {error ? <p role="alert" className="text-sm text-tone-danger-fg">{t.failed(error.message)}</p>
         : !divisions ? <div role="status" aria-label={t.loading} className="h-8 w-2/3 rounded-md bg-muted motion-safe:animate-pulse" />
