@@ -20,9 +20,9 @@ const manager = (o: Partial<ManagerRow>) => ({ agent: "manager", callName: "guri
 
 describe("origin", () => {
   test("call name and the project's short name; Central and a hidden folder by name only", () => {
-    expect(originOf(manager({}))).toBe("gurita · panel-toko");
+    expect(originOf(manager({}))).toBe("Gurita · panel-toko");
     expect(originOf(manager({ agent: "central", central: true }))).toBe("Central");
-    expect(originOf(manager({ cwd: "[path 1a2b3c4d]" }))).toBe("gurita");
+    expect(originOf(manager({ cwd: "[path 1a2b3c4d]" }))).toBe("Gurita");
   });
   test("a row shows the face beside the name, hidden from a screen reader that already hears the name", () => {
     const row = needRow(item(1, "m2"), { chats: [], approvals: [], requests: [], taskHref: () => "#/t" });

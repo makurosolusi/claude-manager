@@ -41,7 +41,7 @@ describe("live card", () => {
     expect(html).not.toContain("local app");
     expect(html).not.toContain(">127.0.0.1");
     expect(html).toContain('data-animal="parrot"');
-    expect(html).toContain(">parrot</span>");
+    expect(html).toContain(">Parrot</span>");
     expect(html).toContain("· shop");
     expect(html).toContain("“Check the login flow”");
     expect(html).toContain("12:04");
@@ -51,17 +51,17 @@ describe("live card", () => {
 
   test("the stage header names the driver by call name too", () => {
     const html = renderToStaticMarkup(<BrowserStage session={session()} feed={null} now={NOW} error={null} onClose={noop} managers={managers} />);
-    expect(html).toContain('aria-label="parrot&#x27;s browser"');
-    expect(html).toContain("Started by parrot");
+    expect(html).toContain('aria-label="Parrot&#x27;s browser"');
+    expect(html).toContain("Started by Parrot");
     expect(html).not.toContain("Started by coder");
   });
 
   test("keeps the thumbnail, Take over and the end action", () => {
     const html = tile(session({ attention: "captcha" }));
-    expect(html).toContain('aria-label="Open parrot&#x27;s browser"');
+    expect(html).toContain('aria-label="Open Parrot&#x27;s browser"');
     expect(html).toContain("Take over");
-    expect(html).toContain('aria-label="End session: parrot&#x27;s browser"');
-    expect(html).toContain("Started by parrot");
+    expect(html).toContain('aria-label="End session: Parrot&#x27;s browser"');
+    expect(html).toContain("Started by Parrot");
     expect(html).not.toContain("coder");
   });
 

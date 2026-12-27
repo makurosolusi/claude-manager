@@ -56,7 +56,7 @@ export function LiveRow({ c, hint, href, current, onNavigate, open, drag, edge, 
       <a href={href} draggable={false} role={select.mode && picks ? "button" : undefined} aria-current={current ? "page" : undefined} aria-pressed={select.mode && picks ? select.on : undefined} className={cn(CHAT_ROW, (current || select.on) && "bg-tone-info-bg")}
         onClick={(e) => { if (picks && (select.mode || isSelectClick(e))) { e.preventDefault(); select.pick(e.shiftKey); } else onNavigate(); }}>
         {select.mode && picks && <SelectMark on={select.on} />}
-        <Lines title={c.title} strong={current} unread={c.unread} pinned={c.pinned}><RowMeta who={whoOf(c)} mark={markOf(c.state)} words={said} facts={[c.terminal && SAY().inTerminal]} at={c.at} /></Lines>
+        <Lines title={c.title} strong={current} unread={c.unread} pinned={c.pinned}><RowMeta who={whoOf(c)} state={c.state} mark={markOf(c.state)} words={said} facts={[c.terminal && SAY().inTerminal]} at={c.at} /></Lines>
       </a>
       <ChatPeek session={c.sessionId} words={said} hint={hint} />
       {picks && <ChatMenuButton title={c.title} chat={{ ...open, block: c.deleteBlock, onRename: onRename && (() => setEditing(true)), onSelect: onArchive && (() => select.pick(false)), onArchive, onDelete }} />}

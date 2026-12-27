@@ -106,20 +106,18 @@ describe("states", () => {
 
   test("the face is the manager's own person inside the status ring, no robot bust", () => {
     const html = renderToStaticMarkup(<CompanionFace mood="speaking" size={SIZE_PX} />);
-    expect(html).toContain('data-bot="manager"');
     expect(html).toContain('data-avatar="manager"');
-    expect(html).toContain('fill="#cdbcff"'); // the manager's own tile, as across the app
+    expect(html).toContain('fill="#d5c9ee"'); // the house person's ground, as across the app
     expect(html).toContain('clip-path="url(#cmp-tile)"');
-    expect(html).toContain("data-eyes"); // the blink's target
+    expect(html).toContain('<svg aria-hidden="true" data-avatar="manager"'); // a bare svg: a span would not draw inside the ring's svg
     expect(html).toContain('class="cmp-ring"');
     expect(html).not.toContain('data-companion="robot"');
     expect(html).not.toContain("cmr-");
   });
 
-  test("each mood has its motion: idle floats, breathes and blinks; listening leans; thinking tilts and spins faster; paused dims and stops", () => {
+  test("each mood has its motion: idle floats and breathes; listening leans; thinking tilts and spins faster; paused dims and stops", () => {
     expect(FACE_CSS).toContain(".cmp-bob{transform-origin:60px 96px;animation:cmp-bob");
     expect(FACE_CSS).toContain("[data-mood=idle] .cmp-aura{animation:cmp-breathe");
-    expect(FACE_CSS).toContain("[data-mood=idle] .cmp-face [data-eyes]{animation:cmp-blink");
     expect(FACE_CSS).toMatch(/\[data-mood=listening\] \.cmp-head\{transform:[^}]*rotate\(-5deg\)/);
     expect(FACE_CSS).toContain("[data-mood=thinking] .cmp-head{animation:cmp-ponder");
     expect(FACE_CSS).toContain("[data-mood=thinking] .cmp-ring{animation-duration:1.6s}");
@@ -130,7 +128,7 @@ describe("states", () => {
   });
 
   test("reduced motion: every animation and transition stops", () => {
-    expect(FACE_CSS).toContain("@media (prefers-reduced-motion:reduce){.cmp-bob,.cmp-head,.cmp-aura,.cmp-ring,.cmp-face [data-eyes]{animation:none!important;transition:none!important}}");
+    expect(FACE_CSS).toContain("@media (prefers-reduced-motion:reduce){.cmp-bob,.cmp-head,.cmp-aura,.cmp-ring{animation:none!important;transition:none!important}}");
   });
 
   test("speaking: the head nods and the glow pulses with the reply's loudness", () => {

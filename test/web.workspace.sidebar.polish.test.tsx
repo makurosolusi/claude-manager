@@ -47,9 +47,9 @@ describe("manager mark", () => {
       const c = buildSidebar({ roots: [{ id: "/p", name: "p", path_display: "/p" }], doc: emptySidebar(), managers: [m(agent)], titleOf: (x) => x.id, sort: "manual", filters: NO_FILTERS, query: "", now: NOW }).flat[0]!.chats[0]!;
       return chatHint(c, { by: managerMarkOf(c.agent, [DEFAULT, FRONT])?.label, workers: [] });
     };
-    expect(hint("manager")).toMatch(/^a\nkambing · Run by .+ · Default$/);
-    expect(hint("frontend-manager")).toMatch(/^a\nkambing · Run by .+ · Frontend$/);
-    expect(hint("claude")).toBe("a\nkambing");
+    expect(hint("manager")).toMatch(/^a\nKambing · Run by .+ · Default$/);
+    expect(hint("frontend-manager")).toMatch(/^a\nKambing · Run by .+ · Frontend$/);
+    expect(hint("claude")).toBe("a\nKambing");
   });
 });
 

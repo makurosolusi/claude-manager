@@ -56,15 +56,15 @@ function onPerson(act: Act, size: number): { state: FaceState; covered: boolean;
   if (size < SIGN_FROM) return { state, covered: true };
   const head = size < BODY_FROM;
   if (state === "idle") return { state, covered: true, badge: head ? "rest" : "rest-top" };
-  // The job sign says "thinking" or "using a tool" by moving; the emblem stands still, so from 40 px they take the disc too.
-  if (state !== "working" || (head && (act === "think" || act === "tool"))) return { state, covered: false, badge: "hidden" };
+  // The job sign says "using a tool" by moving; the emblem stands still, so from 40 px it takes the disc too. Thinking always shows its dots.
+  if (state !== "working" || (head && act === "tool")) return { state, covered: false, badge: "hidden" };
   return { state, covered: true, badge: head ? "now" : "now-top" };
 }
 
 /** From this size a manager's face carries the activity's disc; below it the ring and the head say enough. */
 const MANAGER_DISC_FROM = 28;
-/** A manager's face (docs/plans/manager-people.md) says the rest itself; only the work and the helpers' hourglass get a disc. */
-const managerDisc = (act: Act, size: number): "disc" | "none" => (size >= MANAGER_DISC_FROM && LIVE[act] && !["think", "tool", "you"].includes(act) ? "disc" : "none");
+/** A manager's face (docs/plans/manager-people.md) says the rest itself; only the work, thinking included, and the helpers' hourglass get a disc. */
+const managerDisc = (act: Act, size: number): "disc" | "none" => (size >= MANAGER_DISC_FROM && LIVE[act] && !["tool", "you"].includes(act) ? "disc" : "none");
 
 /** A face that shows the activity; without `act` just the face. A person moves with it and carries the marks of the plan, a manager's face its pose and ring,
  *  any other face a badge on its lower right corner. What the child is, only the page knows: act.css finds them by `data-s` and `data-m`. */

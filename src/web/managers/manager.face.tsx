@@ -1,5 +1,6 @@
 import { useContext, useId, useMemo } from "react";
 import { FaceStateContext, type FaceState } from "@/bots/index.ts";
+import { cn } from "@/lib/cn.ts";
 import { words } from "../../lang/lang.ts";
 import { managerMarkup, type ManagerState } from "./manager.drawing.ts";
 import type { Look } from "./manager.looks.ts";
@@ -19,10 +20,17 @@ export function useManagerState(state?: ManagerState): ManagerState {
   return state ?? (around.rest ? "asleep" : POSE[around.state]);
 }
 
-/** The drawn person, round; its name and state are said by the element around it. */
-export function ManagerPortrait({ look, size, state }: { look: Look; size: number; state: ManagerState }) {
+interface PortraitProps {
+  look: Look; size: number; state: ManagerState; className?: string; "data-avatar"?: string;
+  /** Accessible name; without it the element around it says who and in what state, and the drawing is hidden. */
+  label?: string;
+}
+
+/** The drawn person, round. */
+export function ManagerPortrait({ look, size, state, className, label, ...data }: PortraitProps) {
   const uid = useId().replace(/\W/g, "");
   // The object is kept, or React would write the markup again on each render and restart its movement.
   const inner = useMemo(() => ({ __html: managerMarkup(look, size, uid, state) }), [look, size, uid, state]);
-  return <svg aria-hidden data-m={state} viewBox="0 0 128 128" width={size} height={size} className="rounded-full" dangerouslySetInnerHTML={inner} />;
+  const named = label ? { role: "img", "aria-label": label } : { "aria-hidden": true };
+  return <svg {...named} {...data} data-m={state} viewBox="0 0 128 128" width={size} height={size} className={cn("rounded-full", className)} dangerouslySetInnerHTML={inner} />;
 }

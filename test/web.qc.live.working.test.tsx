@@ -24,7 +24,7 @@ describe("QC T-408: a manager that waits on its running workers", () => {
   const parrot = rec("parrot", { callName: "parrot", status: "waiting", workers: 2 });
 
   test("the working menu lists it (baseline, passes)", () => {
-    expect(workingTree([parrot], {}, [], NOW).map((p) => p.managers.map((m) => m.call))).toEqual([["parrot"]]);
+    expect(workingTree([parrot], {}, [], NOW).map((p) => p.managers.map((m) => m.call))).toEqual([["Parrot"]]);
   });
 
   test("the sidebar Workspace item counts it, like the working menu does", () => {

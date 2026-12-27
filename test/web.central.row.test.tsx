@@ -25,7 +25,7 @@ test("the row is a labelled button with the title, subtitle and tint when select
   expect(html).toContain(`>${CENTRAL_TITLE}<`);
   expect(html).toContain(CENTRAL_SUBTITLE);
   expect(html).toContain('aria-current="page"');
-  expect(html).toContain("bg-tone-info-bg");
+  expect(html).toContain('data-m="asleep"'); // Central's face, resting while idle
   expect(html).toContain("bg-brand");
   const idle = renderToStaticMarkup(<CentralRow managers={[rec("m1")]} chatId="m1" onNavigate={() => {}} />);
   expect(idle).toContain(`aria-label="Open Central (starts it): ${CENTRAL_SUBTITLE}"`);

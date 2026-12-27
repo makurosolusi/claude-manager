@@ -124,7 +124,7 @@ describe("D9 and D10 title first, few marks", () => {
   test("the title comes first, then the manager's animal and name", () => {
     const row = rowOf(rail([named()]), "a");
     expect(row.indexOf(">Chat a<")).toBeGreaterThan(-1);
-    expect(row.indexOf(">Chat a<")).toBeLessThan(row.search(/>[^<]*kambing/));
+    expect(row.indexOf(">Chat a<")).toBeLessThan(row.search(/>[^<]*Kambing/));
     expect(row).toContain('data-animal="kambing"');
   });
 
