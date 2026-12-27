@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { failedTestNames } from "../scripts/release.lib.ts";
-import { allTests, asFile, runFiles, shardOf, type StartFile } from "../scripts/test.shard.ts";
+import { allTests, asFile, isTiming, runFiles, shardOf, type StartFile } from "../scripts/test.shard.ts";
 
 /** Runs the files through the runner with a fake process per file; returns the exit code and the printed blocks. */
 async function run(files: string[], start: StartFile, limit = 2) {
   const blocks: string[] = [];
-  const code = await runFiles(files, start, limit, (b) => blocks.push(b));
+  const code = await runFiles(files, start, limit, (b) => blocks.push(b), async () => false);
   return { code, blocks, out: blocks.join("") };
 }
 
@@ -54,12 +54,52 @@ test("never more than the limit at once, and a file that ends first keeps its bl
     });
     most = Math.max(most, pending.size);
   }));
+  await Bun.sleep(0); // the first starts follow the timing check
   for (const f of ["b", "c", "a"]) {
     pending.get(f)!();
     await Bun.sleep(0);
   }
   expect((await done).blocks).toEqual(["b 1\nb 2\n", "c 1\nc 2\n", "a 1\na 2\n", "3 file(s), 0 failed\n"]);
   expect(most).toBe(2);
+});
+
+/** Runs the files with `slow*` as timing files; returns which files were running each time one started. */
+async function overlaps(files: string[], failing = "") {
+  const running = new Set<string>();
+  const seen: string[][] = [];
+  const blocks: string[] = [];
+  const code = await runFiles(files, async (f) => {
+    running.add(f);
+    seen.push([...running]);
+    await Bun.sleep(f.startsWith("slow") ? 1 : 5);
+    running.delete(f);
+    return { code: f === failing ? 1 : 0, output: "" };
+  }, 2, (b) => blocks.push(b), async (f) => f.startsWith("slow"));
+  return { code, seen, summary: blocks.filter((b) => b.includes("file(s)")) };
+}
+
+test("timing files start after all the others ended, one at a time, with one summary", async () => {
+  const r = await overlaps(["slow1", "a", "slow2", "b", "c"]);
+  expect(r.seen).toEqual([["a"], ["a", "b"], expect.arrayContaining(["c"]), ["slow1"], ["slow2"]]);
+  expect(r.seen[2]!.some((f) => f.startsWith("slow"))).toBe(false);
+  expect(r.summary).toEqual(["5 file(s), 0 failed\n"]);
+  expect(r.code).toBe(0);
+  expect((await overlaps(["slow1", "slow2"])).seen).toEqual([["slow1"], ["slow2"]]);
+});
+
+test("a failed file, timing or not, is listed and does not stop the timing files", async () => {
+  for (const bad of ["a", "slow1"]) {
+    const r = await overlaps(["slow1", "a", "slow2"], bad);
+    expect(r.seen.map((s) => s.at(-1))).toEqual(["a", "slow1", "slow2"]);
+    expect(r.code).toBe(1);
+    expect(r.summary).toEqual([`3 file(s), 1 failed\n  ${bad}\n`]);
+  }
+});
+
+test("a timing file is told by its use of perf.limit; an unreadable one is not timing", async () => {
+  expect(await isTiming("./test/hook.perf.test.ts")).toBe(true);
+  expect(await isTiming("./test/release.ci.test.ts")).toBe(false);
+  expect(await isTiming("./test/no.such.test.ts")).toBe(false);
 });
 
 test("no files: nothing is started", async () => {

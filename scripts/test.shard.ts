@@ -29,11 +29,20 @@ export function shardOf(files: readonly string[], shard: number, shards: number)
 /** Runs one test file to its end: its exit code and everything it wrote. Throws when it cannot be started. */
 export type StartFile = (file: string) => Promise<{ code: number; output: string }>;
 
-/** Runs every file, at most `limit` at a time, printing each one's output as one block. Returns the runner's exit code. */
-export async function runFiles(files: readonly string[], start: StartFile, limit: number, print: (block: string) => void): Promise<number> {
+/** True for a file that measures speed (it uses test/perf.limit.ts): a neighbour process would slow what it measures. */
+export async function isTiming(file: string): Promise<boolean> {
+  try {
+    return (await Bun.file(file).text()).includes("perf.limit");
+  } catch {
+    return false; // unreadable: its own run fails and says why
+  }
+}
+
+/** Runs every file, at most `limit` at a time, then the timing files one by one, printing each one's output as one block.
+ * Returns the runner's exit code. */
+export async function runFiles(files: readonly string[], start: StartFile, limit: number, print: (block: string) => void, timing = isTiming): Promise<number> {
   const failed: string[] = [];
-  const queue = [...files];
-  const worker = async () => {
+  const worker = async (queue: string[]) => {
     for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
       let code = 1;
       let output = "";
@@ -50,7 +59,10 @@ export async function runFiles(files: readonly string[], start: StartFile, limit
       print(output);
     }
   };
-  await Promise.all(Array.from({ length: limit }, worker));
+  const alone = await Promise.all(files.map(timing));
+  const rest = files.filter((_, i) => !alone[i]);
+  await Promise.all(Array.from({ length: limit }, () => worker(rest)));
+  await worker(files.filter((_, i) => alone[i]));
   print([`${files.length} file(s), ${failed.length} failed`, ...failed.map((f) => `  ${f}`), ""].join("\n"));
   return failed.length ? 1 : 0;
 }
