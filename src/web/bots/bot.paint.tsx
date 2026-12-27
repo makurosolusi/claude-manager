@@ -1,4 +1,19 @@
-import type { ReactNode } from "react";
+import type { ReactNode, SVGProps } from "react";
+import { isBotColor } from "./bots.catalog.ts";
+
+export type FaceProps = Omit<SVGProps<SVGSVGElement>, "color" | "id"> & {
+  /** A palette name (BOT_COLORS, drawn with `--bot-<name>`) or any CSS colour; omitted = the face's own colour. */
+  color?: string;
+  /** Pixel size (square); readable from 20 to 160. */
+  size?: number;
+  /** Accessible name; defaults to "<Label> bot". */
+  title?: string;
+  /** The name is written next to it: hide from assistive tech. */
+  decorative?: boolean;
+};
+
+export const paletteFill = (color: string): string => (isBotColor(color) ? `var(--bot-${color})` : color);
+export const faceName = (decorative: boolean, name: string) => (decorative ? { "aria-hidden": true } : { role: "img", "aria-label": name });
 
 /** Paint tokens with fallbacks, so a face renders even where bots.css or the app tokens are missing. Screen, eye, sticker fill and ink are the same in both themes. */
 export const INK = "var(--bot-ink, #0f172a)";

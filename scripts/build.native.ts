@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import pkg from "../package.json" with { type: "json" };
-import { BotFace } from "../src/web/bots/index.ts";
+import { RobotFace } from "../src/web/bots/index.ts";
 import { codesignArgs } from "../src/install/sign.local.ts";
 import { buildBinary } from "./build.ts";
 
@@ -25,7 +25,7 @@ const ARCHES = { arm64: "bun-darwin-arm64", x86_64: "bun-darwin-x64" } as const;
 export type Arch = keyof typeof ARCHES;
 const MANAGER_HEAD = "#7544cd"; // the bot kit's --bot-violet, as in src/server/favicon.ts
 const ICON_BG = "#f8fafc";
-const ICON_FACE_SIZE = 64; // BotFace draws every detail from 30px; below 96 it adds no CSS-only disc
+const ICON_FACE_SIZE = 64; // RobotFace draws every detail from 30px; below 96 it adds no CSS-only disc
 
 /** `--arch` or the host's architecture. */
 export function nativeArch(flag: string | undefined, hostArch: string = process.arch): Arch {
@@ -101,7 +101,7 @@ ${plistValue(dict, "")}
 
 /** The manager bot on a light rounded square, as a standalone SVG (CSS variables resolved to their fallbacks). */
 export function iconSvg(): string {
-  const face = renderToStaticMarkup(createElement(BotFace, { id: "manager", color: MANAGER_HEAD, size: ICON_FACE_SIZE }))
+  const face = renderToStaticMarkup(createElement(RobotFace, { color: MANAGER_HEAD, size: ICON_FACE_SIZE }))
     .replace(/var\(--[\w-]+,\s*([^)]+)\)/g, "$1")
     .replace(/<svg[^>]*>/, "")
     .replace(/<\/svg>$/, "");

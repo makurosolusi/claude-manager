@@ -11,11 +11,11 @@ interface Props {
   decorative?: boolean;
   /** `main` session running as a manager. */
   manager?: boolean;
-  /** The agent's chosen face (`bot:<id>:<colour>`); absent or unknown = the role's own bot. */
+  /** The agent's chosen face (`bot:<id>:<colour>`); absent or unknown = the role's own person. */
   icon?: string | null;
 }
 
-/** Agent bot: the chosen face, else the preset's own bot, else the default bot with the agent's first letter in its hashed colour. */
+/** An agent's face: the chosen one, else the preset role's person, else the person without a trade, with the agent's first letter and hashed colour. */
 export function AgentAvatar({ role, size = 32, className, decorative = false, manager, icon }: Props) {
   const kind = avatarKind(role, { manager });
   const chosen = parseBotRef(icon);

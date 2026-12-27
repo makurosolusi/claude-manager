@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-  BOT_COLORS, BOT_DESIGN, BOT_IDS, BOT_LABEL, BotFace, BotGallery, BotGrid, BotPicker, botRef, galleryColor, parseBotRef,
+  BOT_COLORS, BOT_DESIGN, BOT_IDS, BOT_LABEL, BotFace, BotGallery, BotGrid, BotPicker, botRef, galleryColor, parseBotRef, ROBOT_LOOK,
 } from "../src/web/bots/index.ts";
 import { ICON_COLORS } from "../src/market/contract/contract.types.ts";
 import { FacesPage } from "../src/web/pages/faces.page.tsx";
@@ -21,8 +21,10 @@ describe("bot kit catalogue", () => {
     expect(new Set(BOT_IDS).size).toBe(33);
     expect(BOT_IDS.slice(0, 13)).toEqual(PRESETS as never);
     for (const id of BOT_IDS) expect(BOT_LABEL[id]).toMatch(/^[A-Z]\w+$/);
-    expect(new Set(BOT_IDS.map((id) => BOT_DESIGN[id].accessory)).size).toBe(33);
-    expect(new Set(BOT_IDS.map((id) => JSON.stringify(BOT_DESIGN[id]))).size).toBe(33);
+    expect(Object.keys(BOT_DESIGN).sort()).toEqual([...BOT_IDS].sort());
+    const robots = Object.keys(ROBOT_LOOK);
+    expect(robots.sort()).toEqual(["manager", ...BOT_IDS.slice(13)].sort());
+    expect(new Set(Object.values(ROBOT_LOOK).map((l) => l.accessory)).size).toBe(21);
   });
 
   test("palette is the market contract's ICON_COLORS", () => expect([...BOT_COLORS]).toEqual([...ICON_COLORS]));
@@ -108,7 +110,9 @@ describe("picker and gallery", () => {
     expect(galleryColor("imp", "own")).toBe(BOT_DESIGN.imp.color);
     expect(galleryColor("imp", "lime")).toBe("lime");
     const red = renderToStaticMarkup(<BotGrid color="red" size={160} theme="dark" onPick={() => {}} />);
-    expect(red.match(/<rect x="10" y="16" width="44" height="38" rx="\d+" fill="var\(--bot-red\)"/g)).toHaveLength(33);
+    expect(red.match(/<rect x="10" y="16" width="44" height="38" rx="\d+" fill="var\(--bot-red\)"/g)).toHaveLength(20);
+    // The releaser's own colour is red, so its tile stays as drawn; the 12 other people are tinted.
+    expect(red.match(/fill="color-mix\(in srgb, var\(--bot-red\) 38%, #fff\)"/g)).toHaveLength(12);
     expect(red.match(/width="160" height="160"/g)).toHaveLength(33);
     expect(red).toContain('data-bot-theme="dark"');
     const own = renderToStaticMarkup(<BotGrid color="own" size={40} theme="page" onPick={() => {}} />);

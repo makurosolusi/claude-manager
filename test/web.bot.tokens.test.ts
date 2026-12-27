@@ -47,7 +47,7 @@ test("every avatar animation is applied only under prefers-reduced-motion: no-pr
   const guarded = [...kitCss.matchAll(guard)].map((m) => m[1]!).join("\n");
   const outside = kitCss.replace(guard, "");
   for (const n of names) {
-    expect(guarded).toContain(`animation: ${n} `);
+    expect(guarded).toMatch(new RegExp(`animation(: ${n} |-name: ${n};)`));
     expect(outside).not.toMatch(new RegExp(`animation(-name)?:[^;]*\\b${n}\\b`));
   }
 });
