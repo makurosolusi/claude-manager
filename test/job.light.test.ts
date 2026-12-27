@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { resolve } from "node:path";
+import { rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { CLAUDE_BIN_ENV } from "../src/claude/claude.bin.ts";
 import { OneshotError, type OneshotRun } from "../src/claude/claude.oneshot.ts";
 import { readAnswer } from "../src/jobs/job.answer.ts";
 import { appendRun, getRun, listRuns } from "../src/jobs/job.ledger.ts";
@@ -78,6 +81,26 @@ describe("light run", () => {
     expect(getRun("r1")).toMatchObject({ status: "ok", sent: "queued", costUsd: 0.02 });
     expect(readAnswer(j.id, "r1")).toBe("lima berita");
     expect(started).toHaveLength(0);
+  });
+
+  test("Claude off PATH: the bare default name runs the resolved path, a full path is used unchanged", async () => {
+    const saved = process.env[CLAUDE_BIN_ENV];
+    const fake = join(tmpdir(), `fake-claude-${process.pid}`);
+    writeFileSync(fake, "#!/bin/sh\n", { mode: 0o755 });
+    process.env[CLAUDE_BIN_ENV] = fake;
+    try {
+      const bins = [undefined, "claude", "/opt/own/claude"];
+      for (const claudeBin of bins) {
+        await createJob(ask(), "owner", T0);
+        await tick(DUE, good(), { claudeBin });
+        await lightSettled();
+      }
+      expect(calls.map((c) => c.argv[0])).toEqual([fake, fake, "/opt/own/claude"]);
+    } finally {
+      if (saved === undefined) delete process.env[CLAUDE_BIN_ENV];
+      else process.env[CLAUDE_BIN_ENV] = saved;
+      rmSync(fake);
+    }
   });
 
   test("the tick does not wait for it, and it counts toward the runs at once", async () => {

@@ -5,7 +5,8 @@ import { DataTable } from "../src/web/components/data.table.tsx";
 import { jobColumns } from "../src/web/components/job.row.tsx";
 import { noRuns, runColumns } from "../src/web/components/job.runs.tsx";
 import { setCurrentLang } from "../src/lang/lang.ts";
-import { fmtNext, runNowDone, runTook,spendText, statusOf, type JobRun, type JobView } from "../src/web/lib/jobs.client.ts";
+import { fmtNext, runNowDone, runSummary, runTook,spendText, statusOf, type JobRun, type JobView } from "../src/web/lib/jobs.client.ts";
+import { JOB_REASON, timedOutReason } from "../src/jobs/job.reasons.ts";
 import { noJobs } from "../src/web/pages/jobs.page.tsx";
 import { JobList } from "../src/web/components/project.detail.sections.tsx";
 
@@ -29,6 +30,30 @@ test("an Indonesian owner reads the table,the empty list and the run history in 
     for (const h of ["Tugas terjadwal", "Menunggu persetujuan Anda.", "hari ini", ">Lanjutkan<", "Riwayat"]) expect(html).toContain(h);
     expect(table([])).toContain("Belum ada tugas terjadwal");
     expect(runColumns.map((c) => c.header)).toEqual(["Kali jalan", "Hasil", "Mulai", "Lama", "Biaya", "Ringkasan", "Sesi"]);
+  } finally {
+    setCurrentLang("en");
+  }
+});
+
+test("the host's own failure reasons are translated; other text stays as written", () => {
+  const said = (summary: string, status: JobRun["status"] = "failed") =>
+    runSummary({ type: "ask" }, { id: "r1", jobId: "j1", n: 1, managerId: "", startedAt: "2026-12-02T08:00:00.000Z", status, summary });
+  const cases: [string, string, string][] = [
+    [JOB_REASON.signin, "Claude is not signed in", "Claude belum masuk ke akun"],
+    [JOB_REASON.limit, "The Claude usage limit is reached", "Batas pemakaian Claude sudah tercapai"],
+    [JOB_REASON.connection, "The connection to Claude failed", "Sambungan ke Claude gagal"],
+    [JOB_REASON.noAnswer, "No answer came back", "Tidak ada jawaban yang kembali"],
+    [timedOutReason(5), "No result within 5 min", "Belum ada hasil dalam 5 menit"],
+    [timedOutReason(30), "No result within 30 min", "Belum ada hasil dalam 30 menit"],
+    ["tidak ada sumber", "Tidak ada sumber", "Tidak ada sumber"],
+    ["Claude is not signed in here", "Claude is not signed in here", "Claude is not signed in here"],
+  ];
+  for (const [stored, en] of cases) expect(said(stored)).toBe(en);
+  setCurrentLang("id");
+  try {
+    for (const [stored, , id] of cases) expect(said(stored)).toBe(id);
+    expect(said(JOB_REASON.noAnswer, "ok")).toBe("No answer came back");
+    expect(said("")).toBe("Tidak ada ringkasan");
   } finally {
     setCurrentLang("en");
   }
