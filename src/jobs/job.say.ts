@@ -59,7 +59,7 @@ export async function jobFromSentence(raw: unknown, by: JobActor, d: SayDeps = {
     console.error(`jobs: reading a schedule sentence failed ($${err.costUsd.toFixed(4)}): ${redactSecrets(err.cause)}`);
     throw new CliError((await probe.claude())
       ? "Claude could not read this sentence. Try again. Nothing was saved."
-      : "Claude is not signed in, so the sentence could not be read. Sign in with `claude auth login`, then say it again. Nothing was saved.");
+      : "Claude is not signed in, so the sentence could not be read. Sign in with `claude auth login`, then say it again. Nothing was saved.", 1, "server");
   }
   const { reading, checks } = out;
   if ("cannot" in reading) return { cannot: reading.cannot };
