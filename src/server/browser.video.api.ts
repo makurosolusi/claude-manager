@@ -4,6 +4,7 @@ import { completeOffer } from "../browser/video.stream.offer.ts";
 import { answerScript, senderScript } from "../browser/video.stream.ts";
 import { CliError } from "../cli.error.ts";
 import type { BrowserDeps } from "../browser/browser.deps.ts";
+import { openPage } from "../browser/browser.goto.ts";
 import { finishSession, openAsOwner } from "../browser/browser.owner.ts";
 import { readSessions, updateSession, type StoredSession } from "../browser/browser.registry.ts";
 import { VIDEO_PROFILE } from "../browser/browser.types.ts";
@@ -52,7 +53,8 @@ export const videoRead = (): Response => {
 
 /** Runs one step in the video session; the error names the step only, since program output can quote the page. */
 async function step(id: string, what: string, argv: readonly string[], deps: BrowserDeps): Promise<void> {
-  const r = await deps.run(["--session", id, ...argv]);
+  const call = ["--session", id, ...argv];
+  const r = argv[0] === "open" ? await openPage(deps, call) : await deps.run(call);
   if (r.code !== 0) throw new CliError(`could not ${what} in the video browser ${id} (exit ${r.code})`);
 }
 

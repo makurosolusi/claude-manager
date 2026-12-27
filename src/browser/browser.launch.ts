@@ -120,11 +120,18 @@ export const downloadPathArgs = (dir: string): string[] => [DOWNLOAD_PATH_FLAG, 
  */
 export const STREAM_SIZE_ENV = { AGENT_BROWSER_STREAM_MAX_WIDTH: "1440", AGENT_BROWSER_STREAM_MAX_HEIGHT: "900" } as const;
 
-/** Environment for the runner: `base` without any AGENT_BROWSER_* variable (so the owner's shell cannot change our flags), plus our runtime dir and stream size. */
-export function launchEnv(base: Record<string, string | undefined> = process.env): Record<string, string> {
+/** agent-browser's own default for how long an action or a page load may take. */
+export const PAGE_TIMEOUT_MS = 25_000;
+
+/**
+ * Environment for the runner: `base` without any AGENT_BROWSER_* variable (so the owner's shell cannot change our flags), plus our runtime dir and stream size.
+ * The daemon remembers the last timeout a command sent, so every call sends one.
+ */
+export function launchEnv(base: Record<string, string | undefined> = process.env, pageTimeoutMs: number = PAGE_TIMEOUT_MS): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(base)) if (v !== undefined && !k.startsWith(ENV_PREFIX)) env[k] = v;
   env[SOCKET_DIR_ENV] = runtimeDir();
+  env.AGENT_BROWSER_DEFAULT_TIMEOUT = String(pageTimeoutMs);
   return { ...env, ...STREAM_SIZE_ENV };
 }
 
