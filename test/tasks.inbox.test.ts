@@ -7,6 +7,7 @@ import { matterBlock } from "../src/tasks/matter.line.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { capture, checkTitle, DuplicateRequest, fileRows, INBOX_ROW_KEEP_MS, listInbox,NUDGE_BACKOFF_MS, nudgeInbox, pruneInbox, renameVerb, shortName, skipsInbox, tasksByMessage } from "../src/tasks/tasks.inbox.ts";
 import { getTask, listHistory, listTasks, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
+import { wishesOf } from "../src/tasks/tasks.wishes.ts";
 import { REQUEST_NUDGE_MS } from "../src/tasks/tasks.types.ts";
 import { fakeReg, MID } from "./tasks.fixture.ts";
 import { saveConfig } from "../src/config/config.store.ts";
@@ -141,8 +142,8 @@ describe("file", () => {
     const seen: [string, string][] = [];
     const deps = { db: d, now: () => NOW, onFiled: (id: string, t: string) => void seen.push([id, t]) };
     cap(d, "u1", "add dark mode to the settings page please");
-    cap(d, "u2", "what is the state of the build");
-    fileRows(deps, { ids: [2], action: "question", by: BY });
+    cap(d, "u2", "what is the state of the build?");
+    fileRows(deps, { ids: [2], action: "question", answer: "green", by: BY });
     expect(seen).toEqual([]);
     fileRows(deps, { ids: [1], action: "task", title: "Add dark mode to the settings page", by: BY });
     expect(seen).toEqual([[MID, "Add dark mode to the settings page"]]);
@@ -251,9 +252,9 @@ describe("file", () => {
 
   test("question and drop close the row without a task", () => {
     const d = db();
-    cap(d, "u1", "what is the status of the deploy");
+    cap(d, "u1", "what is the status of the deploy?");
     cap(d, "u2", "never mind that older request");
-    expect(fileRows({ db: d, now: () => NOW }, { ids: [1], action: "question", by: BY })).toEqual({ state: "question", task: null });
+    expect(fileRows({ db: d, now: () => NOW }, { ids: [1], action: "question", answer: "it is out", by: BY })).toEqual({ state: "question", task: null });
     expect(fileRows({ db: d, now: () => NOW }, { ids: [2], action: "drop", by: BY }).state).toBe("dropped");
     expect(listTasks(d, {}).items).toHaveLength(0);
     expect(listInbox(d, {})).toHaveLength(0);
@@ -266,13 +267,76 @@ describe("file", () => {
   });
 });
 
+describe("file: wishes and answers", () => {
+  const wishesIn = (d: ReturnType<typeof db>, id: number) => wishesOf(d, id).map((w) => [w.n, w.text, w.state]);
+  const file = (d: ReturnType<typeof db>, text: string, a: Partial<Parameters<typeof fileRows>[1]> & { action: "task" | "merge" | "question" }) =>
+    fileRows({ db: d, now: () => NOW }, { ids: [cap(d, crypto.randomUUID(), text).id!], by: BY, ...a });
+  const request = (d: ReturnType<typeof db>, wishes?: string[]) =>
+    file(d, "add a report page please", { action: "task", title: "Add a report page", ...(wishes ? { wishes } : {}) }).task!.id;
+
+  test("a new task keeps its wishes; a bad list makes no task", () => {
+    const d = db();
+    expect(() => file(d, "add dark mode and bigger text", { action: "task", title: "Add dark mode and bigger text", wishes: [] })).toThrow(/1 to 12 lines/);
+    expect(listTasks(d, {}).items).toHaveLength(0);
+    const id = request(d, ["Dark mode", "Bigger text"]);
+    expect(wishesIn(d, id)).toEqual([[1, "Dark mode", "open"], [2, "Bigger text", "open"]]);
+  });
+
+  test("the first wishes merged into a request put its title before them; later ones go on", () => {
+    const d = db();
+    const id = request(d);
+    file(d, "also an export", { action: "merge", into: id, wishes: ["Export"] });
+    file(d, "and printing of it", { action: "merge", into: id, wishes: ["Print"] });
+    expect(wishesIn(d, id)).toEqual([[1, "Add a report page", "open"], [2, "Export", "open"], [3, "Print", "open"]]);
+  });
+
+  test("a merge without wishes adds his words to a list, and nothing without one or without words", () => {
+    const d = db();
+    const bare = request(d);
+    file(d, "make the report printable too", { action: "merge", into: bare });
+    expect(wishesIn(d, bare)).toEqual([]);
+    const listed = file(d, "add a settings page please", { action: "task", title: "Add a settings page now", force: true, wishes: ["Settings page"] }).task!.id;
+    file(d, `make it\nprintable ${"x".repeat(300)}`, { action: "merge", into: listed });
+    // Capture skips pictures without words, so such a row is put there by hand.
+    const pictures = d.query<{ id: number }, [string, number]>("INSERT INTO task_inbox (manager_id, project, cwd, channel, msg_uuid, text, at) VALUES (?,'-p','/p','web','u-pic','[Image 1] [Gambar 2]',?) RETURNING id").get(MID, NOW)!.id;
+    fileRows({ db: d, now: () => NOW }, { ids: [pictures], action: "merge", into: listed, by: BY });
+    expect(wishesIn(d, listed).map((w) => w[0])).toEqual([1, 2]);
+    expect(wishesOf(d, listed)[1]!.text).toStartWith("make it printable");
+    expect(wishesOf(d, listed)[1]!.text.length).toBe(160);
+  });
+
+  test("a row the app filed and a manager files again takes wishes the same way", () => {
+    const d = db();
+    const row = cap(d, "u1", "add dark mode to the settings page").id!;
+    const id = fileRows({ db: d, now: () => NOW }, { ids: [row], action: "task", title: "Add dark mode to settings", by: HOST_FILER }).task!.id;
+    fileRows({ db: d, now: () => NOW }, { ids: [row], action: "task", title: "Dark theme for the settings", wishes: ["Dark theme"], by: BY });
+    expect(wishesIn(d, id)).toEqual([[1, "Dark theme", "open"]]);
+  });
+
+  test("a manager may not call an order a question, unless it forces it, and must give the answer", () => {
+    const d = db();
+    const order = "Fix the header. Is it slow?";
+    expect(() => file(d, order, { action: "question" })).toThrow("file it as a task, or merge it");
+    expect(() => file(d, order, { action: "question", answer: "No" })).toThrow("file it as a task, or merge it");
+    expect(() => file(d, "why is the build red?", { action: "question" })).toThrow("give `answer`");
+    expect(() => file(d, "why is the build red now?", { action: "question", answer: "x".repeat(301) })).toThrow("give `answer`");
+    expect(listInbox(d, { state: "question" })).toHaveLength(0);
+    file(d, "Fix the footer. Is it slow?", { action: "question", answer: "No,\nit is fine", force: true });
+    file(d, "what is the state of the build?", { action: "question", answer: "green" });
+    file(d, "where is the export button?", { action: "question", by: "owner:loopback" });
+    file(d, "where is the import button?", { action: "question", by: HOST_FILER });
+    expect(d.query("SELECT answer FROM task_inbox WHERE state = 'question' ORDER BY id").all()).toEqual(
+      [{ answer: "No, it is fine" }, { answer: "green" }, { answer: null }, { answer: null }]);
+  });
+});
+
 describe("nudge and prune", () => {
   test("an unfiled row is nudged once, after REQUEST_NUDGE_MS; a filed row never", async () => {
     const d = db();
     const reg = fakeReg([{ id: MID, cwd: "/p", projectKey: "-p", brainKey: "-p", transcriptPath: null }]);
     cap(d, "u1", "add dark mode to the settings page", NOW);
     cap(d, "u2", "rename the export button to Download", NOW);
-    fileRows({ db: d, now: () => NOW }, { ids: [2], action: "question", by: BY });
+    fileRows({ db: d, now: () => NOW }, { ids: [2], action: "drop", by: BY });
     await nudgeInbox(d, reg, LIVE, NOW + REQUEST_NUDGE_MS - 1, () => undefined);
     expect(reg.notes).toHaveLength(0);
     await nudgeInbox(d, reg, LIVE, NOW + REQUEST_NUDGE_MS, () => undefined);
@@ -335,7 +399,7 @@ describe("nudge and prune", () => {
     const d = db();
     cap(d, "u1", "add dark mode to the settings page", NOW);
     cap(d, "u2", "rename the export button to Download", NOW);
-    fileRows({ db: d, now: () => NOW }, { ids: [2], action: "question", by: BY });
+    fileRows({ db: d, now: () => NOW }, { ids: [2], action: "drop", by: BY });
     const logs: string[] = [];
     expect(pruneInbox(d, NOW + 31 * 86_400_000, (l) => logs.push(l))).toBe(0);
     expect(pruneInbox(d, NOW + INBOX_ROW_KEEP_MS - 1, (l) => logs.push(l))).toBe(0);

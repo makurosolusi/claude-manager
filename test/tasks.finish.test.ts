@@ -14,6 +14,7 @@ import { gitCheck, type GitCheck } from "../src/tasks/tasks.git.ts";
 import { lastSaid, ownerSaid } from "../src/tasks/tasks.proof.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
 import { fileRows } from "../src/tasks/tasks.inbox.ts";
+import { addWishes, settleWishes } from "../src/tasks/tasks.wishes.ts";
 import { addHistory, applyStep, endRun, getTask, listHistory, listTasks, runsOf, setOrigin, updateFields, upsertRun, upsertTask, type NewTask } from "../src/tasks/tasks.store.ts";
 import { createPromises } from "../src/telegram/telegram.promises.ts";
 import type { SyncCtx } from "../src/tasks/tasks.sync.ts";
@@ -225,6 +226,37 @@ describe("each rule failing alone keeps it open", () => {
   });
 });
 
+describe("a wish without an answer", () => {
+  test("holds a proven request and is what he is asked about; his own close is not refused", async () => {
+    for (const swept of [true, false]) {
+      const r = await setup({ swept, gone: true });
+      const { request } = finished(r.db, T0);
+      addWishes(r.db, request.id, ["Dark mode"], "host", T0);
+      r.wait(ASK_QUIET_MS);
+      await r.finish.tick();
+      await r.finish.tick();
+      expect([swept, r.status(request.id)]).toEqual([swept, "in_progress"]);
+      expect(r.finish.asks().items.map((x) => x.why)).toEqual(["a wish without an answer"]);
+      r.finish.handle({ ids: [request.id], by: BY });
+      expect(r.status(request.id)).toBe("done");
+    }
+  });
+
+  test("a request that still needs its list does not close by itself", async () => {
+    const r = await setup();
+    const { request } = finished(r.db, T0);
+    r.db.run("INSERT INTO task_inbox (manager_id, project, cwd, channel, msg_uuid, text, at, state, task_id) VALUES (?,?,'/tmp/proj','web','u-long',?,?,'filed',?)", [MID, PROJECT, "x".repeat(401), T0, request.id]);
+    r.wait(FINISH_QUIET_MS);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("in_progress");
+    addWishes(r.db, request.id, ["Dark mode"], "host", r.now());
+    settleWishes(r.db, request.id, [{ n: 1, state: "done" }], "host", r.now());
+    r.wait(FINISH_CHECK_MS);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("done");
+  });
+});
+
 describe("sent back by him: only a run that ended later proves it finished", () => {
   type Mark = [name: string, start: TaskStatus, act: (r: Rig, f: ReturnType<typeof finished>, at: number) => void];
   const merged = (r: Rig, id: number, at: number) => {
@@ -272,7 +304,7 @@ describe("sent back by him: only a run that ended later proves it finished", () 
       await r.finish.tick();
       await r.finish.tick();
       expect([swept, r.status(request.id)]).toEqual([swept, "in_progress"]);
-      fileRows({ db: r.db, now: r.now }, { ids: [id], action: "question", by: `manager:${MID}` });
+      fileRows({ db: r.db, now: r.now }, { ids: [id], action: "question", answer: "it works now", force: true, by: `manager:${MID}` });
       r.wait(FINISH_CHECK_MS);
       await r.finish.tick();
       expect([swept, r.status(request.id)]).toEqual([swept, "done"]);

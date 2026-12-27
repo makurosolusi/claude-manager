@@ -12,6 +12,7 @@ import { guardRuns, isOwnerRequest, settleOutcomes, type SyncCtx } from "./tasks
 import { HOST_FILER } from "./tasks.autofile.ts";
 import { RENAMED } from "./tasks.inbox.ts";
 import { BOUNCE_WHY, isMaterial, isOpen, OPEN_STATUSES, taskRef, type ResultCode, type Task, type TaskRun, type TaskStatus } from "./tasks.types.ts";
+import { mustList, openWishes } from "./tasks.wishes.ts";
 
 // Finished owner requests (docs/plans/improve-backbone.md §4). One that is proven finished closes by itself, with Undo for a day; one
 // that looks finished but cannot be proven is offered once in the "Needs you" list. Proof is strict: every run ended, was checked and
@@ -102,6 +103,8 @@ interface Facts {
   held: boolean;
   /** When he last sent it, or a step of it, back (`SENT_BACK`). */
   sentBackAt: number | null;
+  /** A wish of it has no answer, or it still needs its list: it never closes by itself. */
+  wished: boolean;
 }
 /** `answered`: the answer it closes on, null when it closes on its edits. */
 type Proof = { id: number; moved: number; answered: number | null };
@@ -120,7 +123,7 @@ const redone = (f: Facts): boolean => f.sentBackAt === null || allRuns(f).some((
 const settled = (f: Facts): boolean => allRuns(f).length > 0 && !f.steps.some((x) => isOpen(x.status)) && doneSteps(f).every((x) => f.runs.get(x.id)!.length > 0) && redone(f);
 
 /** Nothing stands against closing it now, once it is proven. */
-const mayClose = (f: Facts, now: number): boolean => !f.held && !f.unread && settled(f) && now - f.takenBackAt >= FINISH_QUIET_MS;
+const mayClose = (f: Facts, now: number): boolean => !f.held && !f.unread && !f.wished && settled(f) && now - f.takenBackAt >= FINISH_QUIET_MS;
 
 /** The board says it is over, proven or not. A step in review is the manager's to check, unless it is parked on him. */
 const looksDone = (f: Facts): boolean => f.steps.every((x) => !isOpen(x.status) || (x.status === "review" && x.assigneeName !== "owner"))
@@ -170,6 +173,7 @@ export function startFinish(s: SyncCtx): Finish {
       takenBackAt: num(`SELECT MAX(at) AS n FROM task_history WHERE task_id = ? AND ref LIKE '${TAKEN_BACK}%'`, t.id) ?? 0,
       unread: num(`SELECT 1 AS n FROM task_inbox WHERE manager_id IN (${marks(chats.size)}) AND (state = 'open' OR filed_by = '${HOST_FILER}') AND at > ? LIMIT 1`, ...chats, s.now() - UNREAD_MS) !== null,
       sentBackAt: num(`SELECT MAX(at) AS n FROM task_history WHERE task_id IN (${marks(ids.length)}) AND ${SENT_BACK}`, ...ids),
+      wished: openWishes(db, t.id).length > 0 || mustList(db, t.id),
     };
   }
 
@@ -354,13 +358,16 @@ export function startFinish(s: SyncCtx): Finish {
       const gone = !f.t.managerId || !chats.has(f.t.managerId);
       if (!stale && !(gone && quiet >= ASK_QUIET_MS && looksDone(f))) continue;
       let why: string | null = allRuns(f).length ? null : "a step without a run";
+      let owed = false;
       if (!why) {
         const c = checked.get(id);
         if (c?.moved !== f.moved || c.fail === "not looked") { complete = false; continue; }
-        if (c.fail === "running" || c.fail === "uncommitted" || proven(f)) continue; // work left, or it closes by itself
-        why = c.fail ?? "opened again";
+        const done = !!proven(f);
+        owed = done && f.wished;
+        if (c.fail === "running" || c.fail === "uncommitted" || (done && !owed)) continue; // work left, or it closes by itself
+        why = owed ? "a wish without an answer" : (c.fail ?? "opened again");
       }
-      items.push({ id, key: `finished:${id}:${f.moved}`, managerId: f.t.managerId, project: f.t.project, title: f.t.title, moved: f.moved, why: stale ? "no change for 14 days" : why });
+      items.push({ id, key: `finished:${id}:${f.moved}`, managerId: f.t.managerId, project: f.t.project, title: f.t.title, moved: f.moved, why: stale && !owed ? "no change for 14 days" : why });
     }
     return { items, complete };
   }

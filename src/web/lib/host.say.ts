@@ -18,12 +18,14 @@ const REASON = words(
     "no evidence": "no evidence", unverified: "unverified", "merge not detected": "merge not detected", "a step without a run": "a step without a run",
     "the last report is not a finished one": "the last report is not a finished one", "opened again": "opened again", "no change for 14 days": "no change for 14 days",
     "no change in the main branch yet": "no change in the main branch yet", "no answer in the chat yet": "no answer in the chat yet",
+    "a wish without an answer": "a wish without an answer",
   },
   {
     "a reCAPTCHA check": "pemeriksaan reCAPTCHA", "an hCaptcha check": "pemeriksaan hCaptcha", "a Cloudflare check": "pemeriksaan Cloudflare", "a human check": "pemeriksaan bahwa ini manusia", "needs a person": "perlu orang",
     "no evidence": "belum ada bukti hasilnya", unverified: "hasilnya belum diperiksa", "merge not detected": "belum terlihat digabungkan", "a step without a run": "ada langkah yang belum pernah dikerjakan",
     "the last report is not a finished one": "laporan terakhir belum menyatakan selesai", "opened again": "dibuka lagi", "no change for 14 days": "14 hari tanpa perubahan",
     "no change in the main branch yet": "perubahannya belum ada di branch utama", "no answer in the chat yet": "belum ada jawaban di chat",
+    "a wish without an answer": "ada keinginan yang belum dijawab",
   },
 );
 function reason(why = ""): string {

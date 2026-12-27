@@ -4,9 +4,10 @@ import { redactSecrets } from "../policy/secret.redact.ts";
 import { holdOf } from "./tasks.decide.ts";
 import { cleanText } from "./tasks.owner.ts";
 import { applyStep, closesWith, getTask, liveRun, putOffByOwner, stepsOf, waitsOnOwner } from "./tasks.store.ts";
-import type { TasksHost } from "./tasks.sync.ts";
+import { isOwnerRequest, type TasksHost } from "./tasks.sync.ts";
 import { OPEN_STATUSES, taskRef, type Task } from "./tasks.types.ts";
 import type { TasksVerbs } from "./tasks.verbs.types.ts";
+import { mustList, openWishes, settleWishes, WISHES_MAX } from "./tasks.wishes.ts";
 
 // `tasks.close`: a manager closes open tasks of its own project as done or cancelled, so merged work does not pile up in
 // Review. Audited, not forbidden: every close is a status row by `manager:<id>` with the reason and evidence on the card;
@@ -57,6 +58,30 @@ function unfinished(db: Database, tasks: readonly Task[], as: Args["as"], by: st
   return lines.length > NAMED_MAX ? [...lines.slice(0, NAMED_MAX), `and ${lines.length - NAMED_MAX} more`] : lines;
 }
 
+const ANSWERS_EXAMPLE = 'wishes: [{ "n": 1, "state": "done" }, { "n": 2, "state": "dropped", "note": "why" }, { "n": 3, "state": "moved", "to": 12 }]';
+const LIST_EXAMPLE = 'wishes: [{ "text": "what he asked", "state": "done" }]';
+
+/** Writes the given answers; they belong to the one request of the owner in the call. */
+function answerWishes(db: Database, tasks: readonly Task[], a: Args, by: string, at: number): void {
+  if (a.wishes === undefined) return;
+  const [request, more] = tasks.filter(isOwnerRequest);
+  if (!request || more) throw new CliError("nothing closed: `wishes` answers one request, so close exactly one request of the owner in this call");
+  settleWishes(db, request.id, a.wishes, by, at);
+  const gone = a.wishes.find((w) => w.state === "moved" && a.ids.includes(w.to!));
+  if (gone) throw new CliError(`nothing closed: a wish cannot move to ${taskRef(gone.to!)}, which this call closes`);
+}
+
+/** The requests that still owe an answer to a wish, or their list of wishes. */
+function unanswered(db: Database, tasks: readonly Task[]): string[] {
+  return tasks.filter(isOwnerRequest).flatMap((t) => {
+    if (mustList(db, t.id)) return [`${taskRef(t.id)} needs its list of wishes, each with its answer (his words are long or came in several messages), for example ${LIST_EXAMPLE}`];
+    const open = openWishes(db, t.id);
+    if (!open.length) return [];
+    const some = open.slice(0, WISHES_MAX).map((w) => `${w.n} "${w.text.length > TITLE_MAX ? `${w.text.slice(0, TITLE_MAX)}…` : w.text}"`);
+    return [`${taskRef(t.id)} has wishes without an answer: ${some.join(", ")}; answer each, for example ${ANSWERS_EXAMPLE}`];
+  });
+}
+
 /** The history `why` of one close: the reason, and the evidence when given. */
 export const closeWhy = (reason: string, evidence: string | null): string => (evidence ? `${reason} (evidence: ${evidence})` : reason);
 
@@ -91,6 +116,9 @@ export function closeTasks(d: { db: Database; host: Pick<TasksHost, "list">; now
       const scope = problems.length ? ". A manager closes only open tasks of its own project." : "";
       throw new CliError(`nothing closed: ${[...problems, ...open].join("; ")}${scope}`, 1, "conflict");
     }
+    answerWishes(d.db, tasks, a, by, at);
+    const owed = a.as === "done" ? unanswered(d.db, tasks) : [];
+    if (owed.length) throw new CliError(`nothing closed: ${owed.join("; ")}`, 1, "conflict");
     // Requests first: a step that waited on the owner closes with its request, so its Undo brings it back.
     for (const t of tasks.toSorted((x, y) => Number(x.parentId !== null) - Number(y.parentId !== null))) {
       if (t.parentId !== null && getTask(d.db, t.id)?.status === a.as) continue;

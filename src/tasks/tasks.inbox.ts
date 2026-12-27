@@ -1,10 +1,12 @@
 import type { Database } from "bun:sqlite";
 import { withoutMarks } from "../attachments/picture.marks.ts";
 import { CliError } from "../cli.error.ts";
+import { redactSecrets } from "../policy/secret.redact.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import { shortBlock } from "./matter.line.ts";
 import { stripPointing } from "./pointing.line.ts";
 import { splitReply, stripReply } from "./reply.line.ts";
+import { isPlainQuestion } from "./tasks.autofile.ts";
 import { holdOf } from "./tasks.decide.ts";
 import { bestContained } from "./tasks.link.ts";
 import { repliedTask, replyOn, withdrawReply } from "./tasks.reply.ts";
@@ -15,6 +17,7 @@ import {
   INBOX_TEXT_MAX, OPEN_STATUSES, REQUEST_NUDGE_MS, REQUEST_TITLE_MAX, REQUEST_TITLE_MIN, TASK_BODY_MAX, TASK_COMMENT_MAX, taskRef,
   type InboxChannel, type InboxItem, type InboxState, type Task, type TaskPriority,
 } from "./tasks.types.ts";
+import { addWishes, checkWishes, mergeWishes } from "./tasks.wishes.ts";
 
 // Owner messages as requests (plan A): the host captures every web and Telegram message into task_inbox; the manager files each
 // one as a new task, a merge into an open task, or a question. Inbox rows are not board cards.
@@ -170,6 +173,10 @@ export interface FileArgs {
   into?: number;
   priority?: TaskPriority;
   force?: boolean;
+  /** The separate things he asks for, for a new task or a merge (tasks.wishes.ts). */
+  wishes?: string[];
+  /** The answer to a question, one line; a manager must give it. */
+  answer?: string;
   by: string;
 }
 export interface FileDeps {
@@ -215,6 +222,19 @@ function reopen(db: Database, id: number, by: string, now: number): void {
   applyStep(db, task, { status: "todo", why: null, history: [{ kind: "status", field: "status", old: task.status, new: "todo", ref: "decide:reopen" }] }, by, now);
 }
 
+const ANSWER_MAX = 300;
+
+/** The answer kept with a question. A manager must give one, and may not call an order a question unless it forces it. */
+function answerOf(rows: readonly InboxItem[], a: FileArgs): string | null {
+  const manager = isManager(a.by);
+  if (manager && !a.force && !rows.every((r) => isPlainQuestion(r.text))) {
+    throw new CliError("this asks for more than a plain question: file it as a task, or merge it (force: true only when it asks for nothing)");
+  }
+  const answer = typeof a.answer === "string" ? a.answer.replace(/\s+/g, " ").trim() : "";
+  if (answer.length > ANSWER_MAX || (manager && !answer)) throw new CliError(`give \`answer\`: what you told him, in one line of at most ${ANSWER_MAX} characters`);
+  return answer ? redactSecrets(answer) : null;
+}
+
 /** `tasks.file`: files open rows as a new task (409 + the task when it repeats an open one), a merge, a question, or a drop. */
 export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: Task | null; label?: string; kept?: true } {
   if (typeof a.by !== "string" || !a.by) throw new CliError("by must be set");
@@ -225,10 +245,19 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
   const close = (state: InboxState, taskId: number | null) => {
     for (const r of rows) d.db.run("UPDATE task_inbox SET state = ?, task_id = ?, filed_at = ?, filed_by = ? WHERE id = ?", [state, taskId, now, a.by, r.id]);
   };
-  if (a.action === "question" || a.action === "drop") {
-    close(a.action === "drop" ? "dropped" : "question", null);
-    return { state: a.action === "drop" ? "dropped" : "question", task: null };
+  if (a.action === "question") {
+    const answer = answerOf(rows, a);
+    d.db.transaction(() => {
+      close("question", null);
+      for (const r of rows) d.db.run("UPDATE task_inbox SET answer = ? WHERE id = ?", [answer, r.id]);
+    }).immediate();
+    return { state: "question", task: null };
   }
+  if (a.action === "drop") {
+    close("dropped", null);
+    return { state: "dropped", task: null };
+  }
+  const wishes = a.wishes === undefined ? null : checkWishes(a.wishes);
   const text = rows.map((r) => r.text).join("\n\n");
   const label = shortName(a.label);
   if (a.action === "merge") {
@@ -237,6 +266,7 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
     if (into.project !== first.project) throw new CliError(`${taskRef(into.id)} belongs to another project; merge only within the request's project`);
     if (!OPEN_STATUSES.includes(into.status) && !discussedAgain(rows, into.id)) throw conflict(`${taskRef(into.id)} is ${into.status}; file a new task instead`, TARGET_CLOSED);
     d.db.transaction(() => {
+      mergeWishes(d.db, into, { texts: wishes, rows, old: true }, a.by, now);
       mergedComment(d.db, into.id, rows, a.by, now);
       reopen(d.db, into.id, a.by, now);
       if (label) setLabel(d.db, into.id, label);
@@ -260,6 +290,7 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
     const origin = first.channel === "telegram" ? d.originOf?.(first.managerId, first.at) : null;
     if (origin) setOrigin(d.db, task.id, origin);
     if (label) setLabel(d.db, task.id, label);
+    if (wishes) addWishes(d.db, task.id, wishes, a.by, now);
     close("filed", task.id);
     return { state: "filed" as const, task };
   }).immediate();
@@ -281,11 +312,13 @@ function refile(d: FileDeps, rows: InboxItem[], a: FileArgs): { state: InboxStat
   const kept = !merge && isManager(a.by) && ownerTitled(d.db, target.id);
   const title = merge || kept ? null : checkTitle(a.title);
   const label = shortName(a.label);
+  const wishes = a.wishes === undefined ? null : checkWishes(a.wishes);
   const now = d.now();
   d.db.transaction(() => {
+    const moved = rows.filter((r) => r.taskId !== target.id);
+    mergeWishes(d.db, target, { texts: wishes, rows: moved, old: merge && moved.length > 0 }, a.by, now);
     if (title) renameRequest(d.db, { id: target.id, title, by: a.by }, now);
     if (label) setLabel(d.db, target.id, label);
-    const moved = rows.filter((r) => r.taskId !== target.id);
     mergedComment(d.db, target.id, moved, a.by, now);
     if (merge) reopen(d.db, target.id, a.by, now);
     for (const r of rows) {

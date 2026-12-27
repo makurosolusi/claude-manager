@@ -3,6 +3,7 @@ import type { DecisionAct, RequestDecision, RequestDetail, RequestsPage } from "
 import type { HangCounts, HangRow } from "./tasks.hanging.ts";
 import type { InboxChannel, InboxItem, InboxState, Task, TaskAnalytics, TaskDetail, TaskDigest, TaskHistory, TaskPage, TaskPriority, TaskStatus } from "./tasks.types.ts";
 import type { HostSample } from "./tasks.usual.ts";
+import type { WishAnswer } from "./tasks.wishes.ts";
 import type { TimelineFilter, TimelineKind, TimelinePage, TimelineProject } from "./timeline.types.ts";
 
 /** Rows of `tasks.hanging` without a `limit`, and the most one call returns. */
@@ -75,7 +76,7 @@ export interface TasksVerbs {
   /** What the finished requests of a project took, for the range of their kind; `costRefs` stay between host and server. Read-only. */
   "tasks.usual": { args: { project: string }; result: { samples: HostSample[] } };
   /** Files inbox rows. 409 `conflict` (the message names the T-n) when a new task repeats an open one and `force` is not set. */
-  "tasks.file": { args: { ids: number[]; action: "task" | "merge" | "question" | "drop"; title?: string; label?: string; body?: string; into?: number; priority?: TaskPriority; force?: boolean; by: string }; result: { state: InboxState; task: Task | null; label?: string; kept?: true } };
+  "tasks.file": { args: { ids: number[]; action: "task" | "merge" | "question" | "drop"; title?: string; label?: string; body?: string; into?: number; priority?: TaskPriority; force?: boolean; /** For task and merge: each thing he asked for (tasks.wishes.ts). */ wishes?: string[]; /** For question: the answer in one line; a manager must give it. */ answer?: string; by: string }; result: { state: InboxState; task: Task | null; label?: string; kept?: true } };
   /** A new title (and short name) for an owner request; the old one stays in its history (tasks.inbox.ts `renameRequest`). */
   "tasks.rename": { args: { id: number; title: string; label?: string; by: string }; result: { task: Task } };
   /** Creates docs/research/<slug>.md or docs/plans/<slug>.md from its template; 409 when it exists. */
@@ -87,7 +88,7 @@ export interface TasksVerbs {
    * A manager closes open tasks of its own project (tasks.close.ts); all or nothing, 409 naming each task it refused.
    * `unpictured`: requests closed as done that changed a screen and keep no picture, each named once.
    */
-  "tasks.close": { args: { managerId: string; ids: number[]; as: "done" | "cancelled"; reason: string; evidence?: string; result?: string }; result: { tasks: Task[]; unpictured?: number[] } };
+  "tasks.close": { args: { managerId: string; ids: number[]; as: "done" | "cancelled"; reason: string; evidence?: string; result?: string; /** Answers to the wishes of the one request closed here. */ wishes?: WishAnswer[] }; result: { tasks: Task[]; unpictured?: number[] } };
   /**
    * A decision about one owner request (tasks.decide.ts). `from` is the status the caller saw: 409 when it moved since. `until`
    * (epoch ms) only with `later`. `by` = `owner:<…>` or `manager:<id>`; a manager needs `why` and cannot override the owner.

@@ -14,6 +14,7 @@ import { requestTools } from "../src/tasks/tasks.mcp.ts";
 import { applyStep, getTask, listHistory, upsertRun, upsertTask, type NewTask } from "../src/tasks/tasks.store.ts";
 import type { TaskStatus } from "../src/tasks/tasks.types.ts";
 import type { TasksVerbs } from "../src/tasks/tasks.verbs.types.ts";
+import { addWishes, openWishes, wishesOf } from "../src/tasks/tasks.wishes.ts";
 import { fakeReg, MID } from "./tasks.fixture.ts";
 
 const dirs: string[] = [];
@@ -44,6 +45,63 @@ const fails = (fn: () => unknown): CliError => {
   }
   throw new Error("expected a CliError");
 };
+
+describe("tasks.close: a request closes wish by wish", () => {
+  const request = (s: ReturnType<typeof setup>, words: string[], wishes: string[] = []) => {
+    const id = upsertTask(s.db, { project: "-tmp-proj", cwd: "/tmp/proj", managerId: MID, title: "Add a report page", source: "owner", kind: "request", status: "todo" }, "owner:loopback", 1000).task.id;
+    for (const text of words) s.db.run("INSERT INTO task_inbox (manager_id, project, cwd, channel, msg_uuid, text, at, state, task_id) VALUES (?,?,?,'web',?,?,1,'filed',?)", [MID, "-tmp-proj", "/tmp/proj", crypto.randomUUID(), text, id]);
+    if (wishes.length) addWishes(s.db, id, wishes, `manager:${MID}`, 1000);
+    return id;
+  };
+  const done = (s: ReturnType<typeof setup>, ids: number[], wishes?: TasksVerbs["tasks.close"]["args"]["wishes"]) =>
+    s.call("tasks.close", { managerId: MID, ids, as: "done", reason: "merged", evidence: "a1b2c3d", ...(wishes ? { wishes } : {}) });
+
+  test("refuses with an open wish, naming it, and writes nothing; with every answer it closes", () => {
+    const s = setup();
+    const id = request(s, [], ["Dark mode", `Bigger ${"t".repeat(100)}`]);
+    const err = fails(() => done(s, [id], [{ n: 1, state: "done" }]));
+    expect(err.message).toContain(`T-${id} has wishes without an answer: 2 "Bigger ${"t".repeat(53)}…"; answer each, for example wishes: [{ "n": 1, "state": "done" }`);
+    expect(getTask(s.db, id)!.status).toBe("todo");
+    expect(openWishes(s.db, id)).toHaveLength(2);
+    done(s, [id], [{ n: 1, state: "done" }, { n: 2, state: "dropped", note: "he said no" }]);
+    expect(getTask(s.db, id)!.status).toBe("done");
+    expect(wishesOf(s.db, id).map((w) => [w.state, w.note, w.by])).toEqual([["done", null, `manager:${MID}`], ["dropped", "he said no", `manager:${MID}`]]);
+  });
+
+  test("long words or two messages need the list with the answers; one short message does not", () => {
+    const s = setup();
+    for (const words of [["x".repeat(401)], ["fix the header", "and the footer"]]) {
+      const id = request(s, words);
+      expect(fails(() => done(s, [id])).message).toContain(`T-${id} needs its list of wishes`);
+      done(s, [id], [{ text: "Fix it all", state: "done" }]);
+      expect(getTask(s.db, id)!.status).toBe("done");
+    }
+    const short = request(s, ["x".repeat(400)]);
+    done(s, [short]);
+    expect(getTask(s.db, short)!.status).toBe("done");
+  });
+
+  test("cancelled needs no answers and the owner's own move is never refused", () => {
+    const s = setup();
+    const id = request(s, [], ["Dark mode"]);
+    s.call("tasks.close", { managerId: MID, ids: [id], as: "cancelled", reason: "dropped" });
+    expect(openWishes(s.db, id)).toHaveLength(1);
+    const other = request(s, [], ["Export"]);
+    s.call("tasks.status", { id: other, status: "done", from: "todo", by: "owner:loopback" });
+    expect(getTask(s.db, other)!.status).toBe("done");
+  });
+
+  test("wishes take exactly one request, and cannot move to a task closed in the same call", () => {
+    const s = setup();
+    const a = request(s, [], ["Dark mode"]);
+    const b = request(s, [], ["Export"]);
+    expect(fails(() => done(s, [a, b], [{ n: 1, state: "done" }])).message).toContain("exactly one request of the owner");
+    const step = s.add("todo");
+    expect(fails(() => done(s, [a, step], [{ n: 1, state: "moved", to: step }])).message).toContain("which this call closes");
+    expect(openWishes(s.db, a)).toHaveLength(1);
+    expect(getTask(s.db, a)!.status).toBe("todo");
+  });
+});
 
 describe("tasks.close (host verb)", () => {
   test("closes open tasks of every open state and writes a status row by manager:<id> with reason and evidence", () => {
