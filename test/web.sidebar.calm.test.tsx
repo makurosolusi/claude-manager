@@ -113,6 +113,13 @@ describe("D7 New chat", () => {
       expect(text(button.slice(0, 900))).toContain("New chat");
     }
   });
+
+  test("on a phone its 44 px height leaves 8 px above the search box; a wide screen keeps the line as it was", () => {
+    const html = rail([]);
+    // The button hangs 14 px below its 16 px line: 10 px here and 12 px over the box make 8.
+    expect(html.slice(0, html.indexOf("data-new-chat"))).toMatch(/class="flex items-center gap-2 px-3\.5 pt-3 max-sm:pb-2\.5"(?!.*max-sm:pb-2\.5)/s);
+    expect(html.slice(html.indexOf("data-new-chat")).slice(0, 900)).toContain("max-sm:h-11");
+  });
 });
 
 describe("D8 one chat list", () => {

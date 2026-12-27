@@ -10,6 +10,7 @@ import { resetStore } from "../src/web/lib/api.store.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { fmtRun, scheduleSummary } from "../src/web/lib/job.schedule.ts";
 import { kindLabel, type JobView } from "../src/web/lib/jobs.client.ts";
+import { JobDetailPage } from "../src/web/pages/job-detail.page.tsx";
 import { JobsPage } from "../src/web/pages/jobs.page.tsx";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { installTinyDom, markupOf, press, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
@@ -48,6 +49,7 @@ beforeAll(() => {
     const path = String(url).split("?")[0]!;
     if (path === "/api/session") return Promise.resolve(Response.json({ token: "test-only", write: true }));
     if (path === "/api/jobs" && (!init?.method || init.method === "GET")) { reads++; return Promise.resolve(Response.json({ items: listed })); }
+    if (path === "/api/jobs/j12" && (!init?.method || init.method === "GET")) return Promise.resolve(Response.json({ job: listed[0] }));
     if (!init?.method || init.method === "GET") return Promise.resolve(Response.json(path === "/api/claude/projects" ? [] : { items: [], tiers: {} }));
     return new Promise<Response>((resolve) => posts.push({ path, answer: (data, status = 200) => resolve(Response.json(data, { status })) }));
   }) as typeof fetch;
@@ -129,6 +131,55 @@ test("Save that leaves a draft says what it waits for; a failed Save is said on 
   posts[1]!.answer({ job: { ...tried, draft: { saved: true, missing: ["telegram"] } } });
   await settle();
   expect(region.textContent).toContain("It turns on by itself once Telegram is linked.");
+});
+
+const failed = job({ lastRun: { id: "r1", jobId: "j12", n: 1, managerId: "", startedAt: "2030-01-01T07:00:00.000Z", status: "failed", summary: "no news" } });
+
+test("Try again on a failed row runs the job once, also on a double tap", async () => {
+  listed = [failed];
+  await draw(<JobsPage dataVersion={0} />);
+  press(box, "Try again: News digest");
+  press(box, "Try again: News digest");
+  await settle();
+  expect(posts.map((p) => p.path)).toEqual(["/api/jobs/j12/run"]);
+});
+
+test("a row saved on the page is marked New all over", async () => {
+  listed = [tried];
+  await draw(<JobsPage dataVersion={0} />);
+  press(box, "Save: News digest");
+  await settle();
+  listed = [job()];
+  posts[0]!.answer({ job: job() });
+  await until(() => markupOf(box).includes("data-mark"));
+  expect(markupOf(box)).toMatch(/<TR[^>]*bg-tone-success-bg/);
+});
+
+test("a job's page on a phone has one main button and a menu with every other action; a wide page keeps its buttons", async () => {
+  const phone = async (j: JobView) => {
+    listed = [j];
+    await draw(<JobDetailPage id="j12" dataVersion={0} />);
+    const html = markupOf(box);
+    expect(html).toContain("flex flex-wrap gap-2 max-sm:hidden");
+    const part = html.slice(html.indexOf("data-phone-actions"));
+    flushSync(() => root!.unmount());
+    root = undefined;
+    resetStore();
+    box = tinyBox();
+    return part;
+  };
+  expect(await phone(tried)).toContain("Save: News digest");
+  const main = await phone(failed);
+  expect(main).toContain("Try again: News digest");
+  expect(main).toContain("More actions for News digest");
+  expect(main).toContain("sm:hidden");
+});
+
+test("the phone menu of a job's page reaches edit, run, pause and delete, and leaves out the link to itself", async () => {
+  listed = [failed];
+  await draw(<JobDetailPage id="j12" dataVersion={0} />);
+  const items = [...markupOf(box).matchAll(/role="menuitem"[^>]*>([^<]*)</g)].map((m) => m[1]);
+  expect(items).toEqual(["Edit", "Run now", "Pause", "Delete"]);
 });
 
 test("a draft shows its own icon in the project list, not the pause icon; a paused job keeps it", () => {

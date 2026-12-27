@@ -102,7 +102,7 @@ async function failedJobs(): Promise<NeedsSources["jobs"]> {
     const r = getRun(j.lastRunId!);
     if (r?.status !== "failed" && r?.status !== "timeout") return [];
     const does = jobSubject(j, Infinity);
-    return [{ id: j.id, runId: r.id, subject: j.type === "telegram" || !j.brief.trim() ? does : `${does}: ${j.brief}`, timeout: r.status === "timeout", managerId: r.managerId || null, at: epoch(r.startedAt) }];
+    return [{ id: j.id, runId: r.id, subject: j.type === "telegram" || j.type === "ask" || !j.brief.trim() ? does : `${does}: ${j.brief}`, timeout: r.status === "timeout", managerId: r.managerId || null, at: epoch(r.startedAt) }];
   });
 }
 

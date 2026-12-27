@@ -201,7 +201,7 @@ function Answer({ run }: { run: JobRunRow }) {
   if (!run.text) return <p className="text-sm text-muted-foreground">{run.answer ? t.hidden : t.empty}</p>;
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
-      <div data-answer role="region" aria-label={t.answer} tabIndex={0} className="focus-ring max-h-60 w-full overflow-y-auto rounded-md border bg-background p-3 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
+      <div data-answer role="region" aria-label={t.answer} tabIndex={0} className="focus-ring max-h-[60vh] w-full overflow-y-auto rounded-md border bg-background p-3 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
         {linkify(run.text).map((p, i) => (p.kind === "text" ? p.text : <a key={i} href={p.url} target="_blank" rel="noopener noreferrer" className="break-all underline underline-offset-2">{p.label}</a>))}
       </div>
       <CopyButton text={run.text} label={t.copy} withLabel />

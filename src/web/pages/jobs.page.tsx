@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { DataTable } from "@/components/data.table.tsx";
+import { SignInNow } from "@/components/job.ask.card.tsx";
 import { JobsEmpty } from "@/components/job.empty.tsx";
 import { doneOfRun, JobSheet, type JobDone } from "@/components/job.form.tsx";
-import { jobColumns, type JobAction } from "@/components/job.row.tsx";
+import { jobColumns, jobRowClass, type JobAction, type JobMark } from "@/components/job.row.tsx";
 import { JobToast } from "@/components/job.toast.tsx";
 import { useJobUndo } from "@/components/job.undo.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
@@ -57,7 +58,8 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
   const [more, setMore] = useState<{ version: number; items: JobView[]; next?: number }>({ version: -1, items: [] });
   const [sheet, setSheet] = useState<{ initial?: Partial<JobForm>; start?: AskStart; editing?: JobView } | null>(null);
   const [done, setDone] = useState<JobDone | null>(null);
-  const [highlight, setHighlight] = useState<string | null>(null);
+  const [mark, setMark] = useState<JobMark | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
   const [deleting, setDeleting] = useState<JobView | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -72,16 +74,19 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
     history.replaceState(history.state, "", hashHref("/jobs")); // a reload or Back must not reopen it
   }, [fromAgent, canWrite]);
   useEffect(() => {
-    if (!highlight) return;
-    const t = setTimeout(() => setHighlight(null), HIGHLIGHT_MS);
+    if (!mark?.on) return;
+    const t = setTimeout(() => setMark({ ...mark, on: false }), HIGHLIGHT_MS);
     return () => clearTimeout(t);
-  }, [highlight]);
+  }, [mark]);
 
   const refresh = () => setVersion((n) => n + 1);
   const undo = useJobUndo(refresh);
   const now = useNow();
   const t = SAY();
+  const acting = useRef(false); // a second press can land before `busy` disables the button
   const run = async (what: Parameters<typeof t.couldnt>[0], fn: () => Promise<unknown>, reload = true, name = "") => {
+    if (acting.current) return;
+    acting.current = true;
     setBusy(true);
     setProblem(null);
     try {
@@ -90,21 +95,18 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
     } catch (e) {
       setProblem(SAY().couldnt(what, e instanceof Error ? e.message : String(e), name));
     } finally {
+      acting.current = false;
       setBusy(false);
     }
   };
-  const saving = useRef(false); // a second press can land before `busy` disables the button
-  const save = async (j: JobView) => {
-    if (saving.current) return;
-    saving.current = true;
-    await run("save", async () => {
-      const { job } = await jobAction("save", j.id);
-      setDone({ job, how: "created", said: savedText(job), name: job.title ?? jobTitle(job) });
-    }, true, jobTitle(j));
-    saving.current = false;
-  };
+  const save = (j: JobView) => run("save", async () => {
+    const { job } = await jobAction("save", j.id);
+    setDone({ job, how: "created", said: savedText(job), name: job.title ?? jobTitle(job) });
+    setMark({ id: job.id, how: "new", on: true });
+  }, true, jobTitle(j));
   const onAct = (a: JobAction, j: JobView) => {
     if (a === "delete") setDeleting(j);
+    else if (a === "signin") setSigningIn(true);
     else if (a === "save") void save(j);
     else if (a === "edit") setSheet({ editing: j });
     else if (a === "run") void run("run", async () => setDone(doneOfRun(await jobAction("run", j.id))), true, jobTitle(j));
@@ -120,7 +122,7 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
   const onDone = (d: JobDone) => {
     setSheet(null);
     setDone(d);
-    setHighlight(d.job.id);
+    setMark({ id: d.job.id, how: d.how === "edited" ? "changed" : "new", on: true });
     refresh();
   };
   const closeToast = useCallback(() => setDone(null), []);
@@ -133,13 +135,14 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
       {empty ? <JobsEmpty canWrite={canWrite} onRead={(read) => setSheet({ start: { read } })} /> : (
         // One named column: a header row would only repeat the page title, so it is left to screen readers.
         <div className="flex flex-col gap-3 [&_thead]:sr-only">
-          <DataTable label={t.title} rows={rows && jobOrder(rows)} columns={jobColumns(canWrite, onAct, highlight, busy)} rowKey={(j) => j.id} loading={loading && !data}
+          <DataTable label={t.title} rows={rows && jobOrder(rows)} columns={jobColumns(canWrite, onAct, mark, busy)} rowKey={(j) => j.id} rowClass={jobRowClass(mark)} loading={loading && !data}
             error={error && !data ? new Error(t.couldnt("load", error.message, "")) : undefined} onRetry={refresh} empty={noJobs()} />
           {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
           {data && next !== undefined && <div><Button size="sm" variant="outline" className="max-sm:min-h-11" busy={busy && "look"} disabled={busy} onClick={() => void loadMore()}>{busy ? t.loading : t.loadMore}</Button></div>}
         </div>
       )}
       <JobSheet open={sheet !== null} initial={sheet?.initial} start={sheet?.start} editing={sheet?.editing} usedProjects={rows?.map((j) => j.project) ?? []} onDone={onDone} onClose={() => setSheet(null)} />
+      {signingIn && <SignInNow onClose={() => setSigningIn(false)} onDone={refresh} />}
       <JobToast done={done} onClose={closeToast} />
       {undo.toast}
       <ConfirmDialog open={deleting !== null} title={t.delTitle} destructive busy={busy} confirmLabel={t.del} body={t.delBody(deleting ? jobTitle(deleting) : "")}

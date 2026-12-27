@@ -23,7 +23,7 @@ import { fmtInt } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { jobStatusIcon } from "@/lib/icon.map.ts";
 import { words } from "../../lang/lang.ts";
-import { jobAction, kindLabel, lastRunText, runNowDone, runSummary, statusOf, type JobRun, type JobView } from "@/lib/jobs.client.ts";
+import { jobAction, jobTitle, kindLabel, lastRunText, runNowDone, runSummary, statusOf, type JobRun, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
 import { presetDue, TOMORROW_MORNING } from "@/lib/reminder.form.model.ts";
 import { useReminderActions } from "@/lib/reminders.actions.ts";
@@ -58,8 +58,11 @@ const FAILED: ReadonlySet<JobRun["status"]> = new Set(["failed", "timeout"]);
 /** How many things to come the card lists. */
 const UPCOMING_MAX = 5;
 
-/** One thing with a time ahead: a reminder or a job's next run; `last` is how that job's previous run ended. */
-export interface NextThing { at: string; text: string; href: string; last?: JobRun }
+/** A job made from one sentence has a title of its own; the others go by their brief. */
+const nameOf = (j: JobView): string => (j.type === "ask" ? jobTitle(j) : j.brief);
+
+/** One thing with a time ahead: a reminder or a job's next run; `last` is how that job's previous run ended, `brief` its whole text for the hover. */
+export interface NextThing { at: string; text: string; href: string; last?: JobRun; brief?: string }
 
 /** What is due, what runs, what comes (soonest first) and the nearest of those. A failure raises no alarm here: "Needs you" has it, until he dismisses it there. */
 export interface Coming { due: Reminder[]; running: { job: JobView; run: JobRun }[]; upcoming: NextThing[]; next: NextThing | null }
@@ -72,7 +75,7 @@ export function comingOf(reminders: readonly Reminder[], jobs: readonly JobView[
   const ahead: NextThing[] = [
     ...upcoming.filter((r) => r.due !== NEXT_SESSION).map((r) => ({ at: r.due, text: r.text, href: REMINDERS_HREF })),
     ...jobs.filter((j) => j.status === "active" && j.nextDueAt && Date.parse(j.nextDueAt) > now && !running.some((x) => x.job.id === j.id))
-      .map((j) => ({ at: j.nextDueAt!, text: j.brief, href: hashHref(`/jobs/${j.id}`), last: lastRun(j.id) })),
+      .map((j) => ({ at: j.nextDueAt!, text: nameOf(j), href: hashHref(`/jobs/${j.id}`), last: lastRun(j.id), brief: j.brief })),
   ];
   const soonest = ahead.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(0, UPCOMING_MAX);
   return { due, running, upcoming: soonest, next: soonest[0] ?? null };
@@ -124,11 +127,11 @@ export function JobRow({ job, run, now, busy, onRun }: { job: JobView; run: JobR
   const t = SAY();
   return (
     <li className={ROW}>
-      <a href={hashHref(`/jobs/${job.id}`)} title={job.brief} className={TITLE}><span className="truncate">{job.brief}</span></a>
+      <a href={hashHref(`/jobs/${job.id}`)} title={job.brief} className={TITLE}><span className="truncate">{nameOf(job)}</span></a>
       <div className={cn(LINE, !live && onRun && TAP_ROW)}>
         {live ? <><ActMark act="run" /><span className="sr-only">{t.live}</span></> : <Timer aria-hidden className={MARK} />}
         <span title={why} className={cn("min-w-0 flex-1 truncate tabular-nums", TONE_CLASSES[live ? "info" : "danger"].text)}>{why}</span>
-        {!live && onRun && <Button size="xs" variant="outline" className={TAP} aria-label={t.runAgainOf(job.brief)} disabled={busy} onClick={() => onRun(job)}><RotateCcw aria-hidden />{t.runAgain}</Button>}
+        {!live && onRun && <Button size="xs" variant="outline" className={TAP} aria-label={t.runAgainOf(nameOf(job))} disabled={busy} onClick={() => onRun(job)}><RotateCcw aria-hidden />{t.runAgain}</Button>}
       </div>
     </li>
   );
@@ -138,7 +141,7 @@ export function JobRow({ job, run, now, busy, onRun }: { job: JobView; run: JobR
 function UpcomingRow({ n, now }: { n: NextThing; now: number }) {
   return (
     <li className={ROW}>
-      <a href={n.href} title={n.text} className={TITLE}><span className="truncate">{n.text}</span></a>
+      <a href={n.href} title={n.brief ?? n.text} className={TITLE}><span className="truncate">{n.text}</span></a>
       <div className={cn(LINE, "flex-wrap text-muted-foreground tabular-nums")}>
         <span><Mark icon={Timer} />{shortWhen(n.at, now)} · {countdown(n.at, now)}</span>
         {n.last && <span className="min-w-0 truncate">{n.last.status !== "running" && <Mark icon={n.last.status === "ok" ? CircleCheck : CircleAlert} />}{lastRunText(n.last, now)}</span>}
@@ -301,7 +304,7 @@ export function ComingPanel() {
             const Icon = state.icon ?? (j.status === "paused" ? jobStatusIcon(j) : Timer);
             return (
               <li key={j.id} className={ROW}>
-                <a href={hashHref(`/jobs/${j.id}`)} title={j.brief} className={TITLE}><span className="truncate">{j.brief}</span></a>
+                <a href={hashHref(`/jobs/${j.id}`)} title={j.brief} className={TITLE}><span className="truncate">{nameOf(j)}</span></a>
                 <span className={cn(LINE, "text-muted-foreground tabular-nums")}><Icon aria-hidden className={MARK} /><span className="min-w-0 truncate">{kindLabel(j)} · {j.status === "active" ? countdown(j.nextDueAt, s.now) : state.text}</span></span>
               </li>
             );

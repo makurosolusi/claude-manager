@@ -28,8 +28,9 @@ describe("jobs panel rows", () => {
     const p = job("j1", "paused", undefined, { pauseReason: "owner" });
     const runs: Record<string, JobRun> = { j2: run("j2", "failed", "2026-12-19T09:30:00Z") };
     const html = renderToStaticMarkup(<JobsFloatList jobs={[a, p]} lastRun={(id) => runs[id]} now={NOW} busy={null} onAct={() => {}} />);
-    expect(html).toContain("Pause job j2");
-    expect(html).toContain("Resume job j1");
+    expect(html).toContain("Pause job Coder");
+    expect(html).toContain("Resume job Coder");
+    expect(html).not.toMatch(/job j\d/);
     expect(html).toContain("Last run: failed · ");
     expect(html).toContain("in 2h");
     expect(html).toContain("all green");
@@ -39,9 +40,7 @@ describe("jobs panel rows", () => {
   test("each active row has History and Run now, Send now for a telegram job, both 44px on phones; a paused one has no run button", () => {
     const t = job("j3", "active", "2026-12-19T12:00:00Z", { type: "telegram", agent: "" });
     const html = renderToStaticMarkup(<JobsFloatList jobs={[job("j2", "active", "2026-12-19T12:00:00Z"), t, job("j1", "paused")]} lastRun={() => undefined} now={NOW} busy={null} onAct={() => {}} />);
-    expect(html).toContain('aria-label="Run now: job j2"');
-    expect(html).toContain('aria-label="Send now: job j3"');
-    expect(html).not.toMatch(/(Run|Send) now: job j1/);
+    expect(html.match(/aria-label="(Run|Send) now: [^"]*"/g)).toEqual(['aria-label="Run now: job Coder"', 'aria-label="Send now: job &quot;brief j3&quot;"']);
     expect(html.match(/>History</g)).toHaveLength(3);
     expect(html.match(/max-sm:min-h-11/g)!.length).toBeGreaterThanOrEqual(5);
     expect(html).toContain('aria-expanded="false"');

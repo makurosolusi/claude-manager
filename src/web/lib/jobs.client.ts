@@ -31,7 +31,7 @@ const SAY = words(
     more: (n: number) => `Show more (${n} left)`, schedule: "Schedule", loop: "Loop", telegram: "Telegram", ask: "Schedule", draft: "draft",
     waitingOk: "Waiting for your OK", owner: "paused", errors: "paused: errors", budget: "paused: budget", noManager: "paused: no manager", waits: "Waiting", unsaved: "Not saved yet",
     active: "Active", done: "Done", expired: "Expired", deleted: "Deleted",
-    due: "due", in: (span: string) => `in ${span}`, spend: (spent: string, cap: number) => `$${spent} of $${cap}`, running: "running", underMinute: "<1m", mins: (n: number) => `${n}m`,
+    due: "due", in: (span: string) => `in ${span}`, spend: (spent: string, cap: number) => `$${spent}, limit $${cap}`, running: "running", underMinute: "<1m", mins: (n: number) => `${n}m`,
     ok: "OK", failed: "failed", timeout: "timed out", skipped: "skipped", workingNow: "Working now", lastRun: (word: string, when: string) => `Last run: ${word} · ${when}`,
     sentTg: "Sent to Telegram", working: "Running…", stillGoing: "Skipped: the last run was still going", noSummary: "No summary",
     sendNow: "Send now", runNow: "Run now", soon: (name: string, tg: boolean) => `${name} ${tg ? "sends within a minute" : "runs within a minute"}.`, noted: (name: string, note: string) => `${name} ${note}.`,
@@ -45,7 +45,7 @@ const SAY = words(
     more: (n) => `Tampilkan lagi (${fmtInt(n)} tersisa)`, schedule: "Jadwal", loop: "Loop", telegram: "Telegram", ask: "Jadwal", draft: "draf",
     waitingOk: "Menunggu persetujuan Anda", owner: "dijeda", errors: "dijeda: error", budget: "dijeda: anggaran", noManager: "dijeda: tidak ada manager", waits: "Menunggu", unsaved: "Belum disimpan",
     active: "Aktif", done: "Selesai", expired: "Kedaluwarsa", deleted: "Dihapus",
-    due: "waktunya", in: (span) => `${span} lagi`, spend: (spent, cap) => `$${spent.replace(".", ",")} dari $${fmtInt(cap)}`, running: "berjalan", underMinute: "<1 mnt", mins: (n) => `${fmtInt(n)} mnt`,
+    due: "waktunya", in: (span) => `${span} lagi`, spend: (spent, cap) => `$${spent.replace(".", ",")}, batas $${fmtInt(cap)}`, running: "berjalan", underMinute: "<1 mnt", mins: (n) => `${fmtInt(n)} mnt`,
     ok: "berhasil", failed: "gagal", timeout: "kehabisan waktu", skipped: "dilewati", workingNow: "Sedang berjalan", lastRun: (word, when) => `Terakhir: ${word} · ${when}`,
     sentTg: "Terkirim ke Telegram", working: "Berjalan…", stillGoing: "Dilewati: yang sebelumnya masih berjalan", noSummary: "Tidak ada ringkasan",
     sendNow: "Kirim sekarang", runNow: "Jalankan sekarang", soon: (name, tg) => `${name} ${tg ? "dikirim" : "dijalankan"} dalam semenit.`, noted: (name, note) => `${name} ${note}.`,
@@ -93,7 +93,7 @@ export function fmtNext(iso: string | undefined, now: number): string {
 }
 export { fmtRelative, fmtTime };
 
-/** "$0.40 of $1" spend today against the cap. */
+/** "$0.40, limit $1": today's spend and the cap; the label beside it says "today". */
 export const spendText = (j: Pick<JobView, "spentToday" | "caps">): string => SAY().spend(j.spentToday.toFixed(2), j.caps.usdPerDay);
 
 /** How a run took, "3m" or "—" while it runs. */

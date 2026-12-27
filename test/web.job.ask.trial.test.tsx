@@ -315,7 +315,7 @@ test("9: a long answer scrolls inside its box, and an empty one is said", async 
   await tryNow();
   expect(text()).toContain("line\nline");
   const answer = all("DIV").find((d) => d.getAttribute!("data-answer") !== null)!;
-  expect(answer.getAttribute!("class")).toContain("overflow-y-auto");
+  expect(answer.getAttribute!("class")).toMatch(/max-h-\[60vh\].*overflow-y-auto/);
   expect(answer.textContent).toBe("line\n".repeat(400));
   serve(run({ id: "r2", answer: undefined, sent: undefined, text: undefined }));
   await tryNow("Try again");

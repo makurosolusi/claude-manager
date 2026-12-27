@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { CircleAlert } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { AskView } from "@/components/job.ask.view.tsx";
@@ -17,7 +17,7 @@ import { touchScreen } from "@/lib/first.field.ts";
 import { cardOfHabit, cardOfJob, loadSentence, type AskStart } from "@/lib/job.ask.ts";
 import { blockedReason, clearDraft, closeRelay, editBody, EMPTY_FORM, formOf, isDirty, jobBody, LIMITS, loadDraft, saveDraft, serverField, validateForm, type CloseRelay, type FieldErrors, type FieldKey, type JobForm } from "@/lib/job.form.model.ts";
 import { browserTimeZone } from "@/lib/job.schedule.ts";
-import { jobAction, JOBS_PATH, runNowDone, writeJob, type JobView } from "@/lib/jobs.client.ts";
+import { jobAction, JOBS_PATH, jobTitle, runNowDone, writeJob, type JobView } from "@/lib/jobs.client.ts";
 import type { JobWriteResponse } from "../../server/jobs.types.ts";
 import { useNow } from "@/lib/now.ts";
 import type { AgentsResponse } from "../../server/agents.types.ts";
@@ -36,20 +36,20 @@ export const inAdvanced = (k: FieldKey, f: JobForm): boolean =>
 
 const SAY = words(
   {
-    recent: "Recent", startNow: (id: string) => `start job ${id} now`, saveJob: (id: string) => `save job ${id}`, createJob: "create the job",
+    recent: "Recent", startNow: (title: string) => `start job ${title} now`, saveJob: (title: string) => `save job ${title}`, createJob: "create the job",
     hintSave: "saves your changes", hintCreate: "creates the job", draft: "Draft kept for this tab.", cancel: "Cancel",
     runTip: "Create it, then start the first run on the host's next tick", createRun: "Create and run now", saving: "Saving…", creating: "Creating…", save: "Save changes", create: "Create job",
-    discardChanges: "Discard your changes?", discardJob: "Discard this job?", discard: "Discard", keep: "Keep editing", stays: (id: string) => `Job ${id} stays as it was.`, lost: "Your changes to this job will be lost.",
-    edit: (id: string) => `Edit job ${id}`, newJob: "New job", editDesc: "Changes apply from the next run; a new schedule moves the next run.",
+    discardChanges: "Discard your changes?", discardJob: "Discard this job?", discard: "Discard", keep: "Keep editing", stays: (title: string) => `Job ${title} stays as it was.`, lost: "Your changes to this job will be lost.",
+    edit: (title: string) => `Edit job: ${title}`, newJob: "New job", editDesc: "Changes apply from the next run; a new schedule moves the next run.",
     newDesc: "An agent that runs on its own, on a schedule or in a loop, within limits you set; or a Telegram message sent on a schedule.",
     askDesc: "Write what you want and when. One sentence is enough.", back: "Write one sentence instead",
   },
   {
-    recent: "Terbaru", startNow: (id) => `memulai jadwal ${id} sekarang`, saveJob: (id) => `menyimpan jadwal ${id}`, createJob: "membuat jadwal",
+    recent: "Terbaru", startNow: (title) => `memulai jadwal ${title} sekarang`, saveJob: (title) => `menyimpan jadwal ${title}`, createJob: "membuat jadwal",
     hintSave: "menyimpan perubahan Anda", hintCreate: "membuat jadwal", draft: "Draf disimpan untuk tab ini.", cancel: "Tidak jadi",
     runTip: "Buat, lalu jalankan pertama kali pada putaran host berikutnya", createRun: "Buat dan jalankan sekarang", saving: "Menyimpan…", creating: "Membuat…", save: "Simpan perubahan", create: "Buat jadwal",
-    discardChanges: "Buang perubahan Anda?", discardJob: "Buang jadwal ini?", discard: "Buang", keep: "Lanjut mengubah", stays: (id) => `Jadwal ${id} tetap seperti semula.`, lost: "Perubahan Anda pada jadwal ini akan hilang.",
-    edit: (id) => `Ubah jadwal ${id}`, newJob: "Jadwal baru", editDesc: "Perubahan berlaku mulai giliran berikutnya; waktu baru memindahkan giliran berikutnya.",
+    discardChanges: "Buang perubahan Anda?", discardJob: "Buang jadwal ini?", discard: "Buang", keep: "Lanjut mengubah", stays: (title) => `Jadwal ${title} tetap seperti semula.`, lost: "Perubahan Anda pada jadwal ini akan hilang.",
+    edit: (title) => `Ubah jadwal: ${title}`, newJob: "Jadwal baru", editDesc: "Perubahan berlaku mulai giliran berikutnya; waktu baru memindahkan giliran berikutnya.",
     newDesc: "Agent yang berjalan sendiri, pada waktu tertentu atau berulang, dalam batas yang Anda tetapkan; atau pesan Telegram yang dikirim pada waktu tertentu.",
     askDesc: "Tulis apa yang Anda mau dan kapan. Satu kalimat saja.", back: "Tulis satu kalimat saja",
   },
@@ -134,7 +134,7 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay, onBack }
     try {
       return doneOfRun(await jobAction("run", job.id));
     } catch (err) {
-      return { job, how: "created", warning: COULDNT()(SAY().startNow(job.id), err instanceof ApiWriteError ? err.serverMessage : String(err)) };
+      return { job, how: "created", warning: COULDNT()(SAY().startNow(jobTitle(job)), err instanceof ApiWriteError ? err.serverMessage : String(err)) };
     }
   };
   const runNow = useRef(false);
@@ -153,7 +153,7 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay, onBack }
       const msg = err instanceof ApiWriteError ? err.serverMessage : err instanceof Error ? err.message : String(err);
       const field = err instanceof ApiWriteError && err.status === 400 ? serverField(msg) : null;
       if (field) { setServer({ [field]: msg.replace(/^./, (c) => c.toUpperCase()) }); showFirst({ [field]: msg }); }
-      else setFailure(COULDNT()(editing ? SAY().saveJob(editing.id) : SAY().createJob, msg));
+      else setFailure(COULDNT()(editing ? SAY().saveJob(jobTitle(editing)) : SAY().createJob, msg));
     } finally {
       setBusy(false);
     }
@@ -190,7 +190,7 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay, onBack }
         </footer>
       </form>
       <ConfirmDialog open={asking} title={editing ? t.discardChanges : t.discardJob} destructive confirmLabel={t.discard} cancelLabel={t.keep}
-        body={editing ? t.stays(editing.id) : t.lost} onCancel={() => setAsking(false)} onConfirm={() => { clearDraft(); setAsking(false); onClose(); }} />
+        body={editing ? t.stays(jobTitle(editing)) : t.lost} onCancel={() => setAsking(false)} onConfirm={() => { clearDraft(); setAsking(false); onClose(); }} />
     </>
   );
 }
@@ -216,14 +216,21 @@ export function JobSheet({ open, initial, start, editing, usedProjects, onDone, 
   const readNow = !!given && "read" in given;
   const filled = changing ? { card: cardOfJob(changing), id: changing.id }
     : given && "habit" in given ? { card: cardOfHabit(given.habit) } : given && "card" in given ? given : undefined;
+  // The shared panel wraps a long heading; a job's title stays on one line here, whole on hover.
+  const wholeTitle = (e: MouseEvent) => {
+    const h = (e.target as Element).closest<HTMLElement>("header h2");
+    if (h) h.title = h.textContent ?? "";
+  };
   return (
-    <Sheet open={open} title={editing ? t.edit(editing.id) : t.newJob} onClose={() => relay.request(onClose)}
-      description={editing ? t.editDesc : ask ? t.askDesc : t.newDesc}>
-      {ask
-        ? <AskView key={changing?.id} initial={swap?.text ?? (given && "read" in given ? given.read : initial?.brief || loadSentence())} filled={filled} readNow={readNow}
-            usedProjects={usedProjects} onDone={onDone} onClose={onClose} onDetails={changing ? undefined : (text) => setSwap({ form: true, text })} />
-        : <Form initial={swap ? { brief: swap.text } : initial} editing={editing} usedProjects={usedProjects} onDone={onDone} onClose={onClose} relay={relay}
-            onBack={swap ? (text) => setSwap({ form: false, text }) : undefined} />}
-    </Sheet>
+    <div className="contents [&_header_h2]:truncate" onMouseOver={wholeTitle}>
+      <Sheet open={open} title={editing ? t.edit(jobTitle(editing)) : t.newJob} onClose={() => relay.request(onClose)}
+        description={editing ? t.editDesc : ask ? t.askDesc : t.newDesc}>
+        {ask
+          ? <AskView key={changing?.id} initial={swap?.text ?? (given && "read" in given ? given.read : initial?.brief || loadSentence())} filled={filled} readNow={readNow}
+              usedProjects={usedProjects} onDone={onDone} onClose={onClose} onDetails={changing ? undefined : (text) => setSwap({ form: true, text })} />
+          : <Form initial={swap ? { brief: swap.text } : initial} editing={editing} usedProjects={usedProjects} onDone={onDone} onClose={onClose} relay={relay}
+              onBack={swap ? (text) => setSwap({ form: false, text }) : undefined} />}
+      </Sheet>
+    </div>
   );
 }
