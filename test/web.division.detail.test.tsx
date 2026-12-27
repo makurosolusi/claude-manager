@@ -163,7 +163,7 @@ describe("settings tab", () => {
   const settings = (d: DivisionView) => renderToStaticMarkup(<DivisionSettings division={d} otherNames={["Default"]} busy={false} onWrite={noWrite} onDelete={() => {}} />);
   test("cards; Approved scope with its callout only for a security division; no unsaved bar while clean", () => {
     const html = settings(base);
-    for (const t of ["General", "Look", "Danger zone"]) expect(html).toContain(`>${t}</h2>`);
+    for (const t of ["General", "Look", "Danger zone"]) expect(html).toContain(`>${t}</span></h2>`);
     expect(html).not.toContain("Approved scope");
     expect(html).not.toContain("You have unsaved changes");
     const sec = settings({ ...base, template: "security" });
