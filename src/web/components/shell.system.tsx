@@ -53,7 +53,7 @@ const SAY = words(
     failed: (action: string, why: string) => `${action} failed: ${why}`,
     dashRestarting: "Restarting the dashboard… this page reloads when it is back.",
     dashLost: "The dashboard did not come back within 30 s. Check Machine › Background, or reload this page.",
-    label: (state: string, summary: string) => `System: ${state}. ${summary}. Show details`, status: (state: string) => `System ${state}`,
+    label: (state: string, summary: string | null) => `System: ${state}. ${summary === null ? "" : `${summary}. `}Show details`, status: (state: string) => `System ${state}`,
     popover: "System status", address: "Address", engineTitle: "Restart the managers engine?",
     engineBody: "Running chats and their helpers keep going; the engine is back in a few seconds. Use this when the engine or the sync is stuck.",
     restartEngine: "Restart engine", dashTitle: "Restart the dashboard?", dashBody: (shells: string) => `${shells} Managers and their chats keep running.`,
@@ -66,7 +66,7 @@ const SAY = words(
     failed: (action, why) => `${action} gagal: ${why}`,
     dashRestarting: "Memulai ulang dashboard… halaman ini dimuat ulang saat sudah kembali.",
     dashLost: "Dashboard tidak kembali dalam 30 dtk. Periksa Machine › Latar belakang, atau muat ulang halaman ini.",
-    label: (state, summary) => `Sistem: ${state}. ${summary}. Lihat rincian`, status: (state) => `Sistem ${state}`,
+    label: (state, summary) => `Sistem: ${state}. ${summary === null ? "" : `${summary}. `}Lihat rincian`, status: (state) => `Sistem ${state}`,
     popover: "Keadaan sistem", address: "Alamat", engineTitle: "Mulai ulang layanan latar belakang?",
     engineBody: "Chat yang berjalan dan helper-nya terus bekerja; layanan latar belakang kembali dalam beberapa detik. Pakai saat layanan atau sinkron macet.",
     restartEngine: "Mulai ulang layanan latar belakang", dashTitle: "Mulai ulang dashboard?", dashBody: (shells) => `${shells} Manager dan chat mereka tetap berjalan.`,
@@ -163,7 +163,7 @@ function startHolding(): void {
 /**
  * Sidebar and drawer System card: one status for the managers engine and the background sync (dot pulses while healthy),
  * a one-line summary, and a popover with the details, the reason when it is stalled, and the fixes. `rail` = icon only,
- * `bar` = the status bar's button.
+ * `bar` = the status bar's button, which names the sync only when it needs attention.
  */
 export function SystemCard({ meta, rail, tall, bar }: { meta: SyncMeta | undefined; rail?: boolean; tall?: boolean; bar?: boolean }) {
   const { error, loaded } = useInbox();
@@ -172,7 +172,8 @@ export function SystemCard({ meta, rail, tall, bar }: { meta: SyncMeta | undefin
   const [restarting, setRestarting] = useState(false);
   const view = useRestartView();
   useEffect(startHolding, []);
-  const health = systemStatus(host, syncState(meta, now), !!meta?.warnings.length);
+  const sync = syncState(meta, now);
+  const health = systemStatus(host, sync, !!meta?.warnings.length);
   const t = SAY();
   const st = restarting || view?.hostRestarting ? { key: "starting" as const, label: t.restarting, tone: "info" as const, live: false } : health;
   const summary = syncSummary(meta, now);
@@ -225,7 +226,9 @@ export function SystemCard({ meta, rail, tall, bar }: { meta: SyncMeta | undefin
   const update = view?.update ? <UpdateReady hostLine={view.update.hostLine} busy={busy} onRestart={() => setConfirm("dashboard")} /> : null;
 
   const StateIcon = st.key === "stopped" ? SHELL_ICON.hostDown : SHELL_ICON.host;
-  const label = t.label(st.label, summary);
+  const quiet = bar && (sync === "ok" || sync === "syncing");
+  const label = t.label(st.label, quiet ? null : summary);
+  const text = quiet ? st.label : `${st.label} · ${summary}`;
   return (
     <>
       {!rail && !bar && update}
@@ -234,10 +237,10 @@ export function SystemCard({ meta, rail, tall, bar }: { meta: SyncMeta | undefin
       <Popover label={t.popover} align={bar ? "end" : "start"} trigger={(p) => {
         const onClick = () => { if (!p["aria-expanded"]) setOpened((n) => n + 1); };
         if (bar) return (
-          <Tooltip side="top" className="h-full min-w-0" content={view?.update ? `${st.label} · ${summary}. ${t.updateReady}` : `${st.label} · ${summary}`}>
+          <Tooltip side="top" className="h-full min-w-0" content={view?.update ? `${text}. ${t.updateReady}` : text}>
             <button type="button" aria-label={view?.update ? `${label}. ${t.updateReady}` : label} {...p} onClick={onClick} className="status-item aria-expanded:bg-surface-hover">
               <StateIcon aria-hidden className={cn("size-3.5 flex-none", TONE_CLASSES[st.tone].text)} />
-              <span className="truncate tabular-nums">{st.label} · {summary}</span>
+              <span className="truncate tabular-nums">{text}</span>
               {view?.update && <span aria-hidden className="size-2 flex-none rounded-full bg-tone-info" />}
             </button>
           </Tooltip>
@@ -262,7 +265,7 @@ export function SystemCard({ meta, rail, tall, bar }: { meta: SyncMeta | undefin
             )}
           </button>
         );
-        return <Tooltip side={rail ? "right" : "top"} className={rail ? undefined : "w-full"} content={`${st.label} · ${summary}`}>{button}</Tooltip>;
+        return <Tooltip side={rail ? "right" : "top"} className={rail ? undefined : "w-full"} content={text}>{button}</Tooltip>;
       }}>
         <SystemDetails status={st} host={host} meta={meta} now={now} engine={engine} busy={busy} onAction={onAction} />
         {bar && <AddressRow />}
