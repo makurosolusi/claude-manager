@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { BellRing, Users } from "lucide-react";
+import { BellRing, CircleAlert, Users, type LucideIcon } from "lucide-react";
+import { SENTENCE } from "@/components/requests.row.tsx";
+import { LineMark } from "@/components/settings.mark.tsx";
 import { ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { InboxRow } from "@/components/tasks.inbox.tsx";
 import { SendBackForm } from "@/components/tasks.sendback.tsx";
@@ -94,6 +96,12 @@ const REASON_TONE: Readonly<Record<Attention["kind"], string>> = {
   inbox: "text-tone-info-fg", review: "text-tone-warning-fg", stuck: "text-tone-danger-fg", over: "text-tone-warning-fg", unassigned: "text-tone-neutral-fg",
 };
 
+/** The picture of each state line, the one a request in that state carries (requests.row.tsx); looked up at draw time. */
+const reasonIcon = (a: Exclude<Attention, { kind: "inbox" }>): LucideIcon =>
+  a.kind === "review" ? SENTENCE[a.quiet ? "reviewing" : "checking"][1]
+    : a.kind === "stuck" ? SENTENCE.still[1]
+      : a.kind === "over" ? SENTENCE.stuck[1] : CircleAlert;
+
 interface CardProps {
   a: Exclude<Attention, { kind: "inbox" }>; href: string; readOnly: boolean; stale: boolean; onChanged: () => void; onAccepted: (t: TaskListItem) => void;
   managers: readonly ManagerRow[] | undefined; onNotice: (n: TaskNotice) => void; now: number;
@@ -134,7 +142,7 @@ function TaskAttention({ a, href, readOnly, stale, onChanged, onAccepted, manage
     <li tabIndex={a.kind === "review" && !readOnly ? 0 : undefined} aria-keyshortcuts={a.kind === "review" && !readOnly ? "a b" : undefined} onKeyDown={onKey}
       className="flex min-w-0 flex-col gap-1.5 py-2 text-sm focus-ring first:pt-0 last:pb-0 @2xl:flex-row @2xl:flex-wrap @2xl:items-center @2xl:gap-x-3">
       <p className="min-w-0 [overflow-wrap:anywhere] @2xl:flex-1">
-        <span className={cn("mr-2 text-xs font-medium", a.quiet ? "text-tone-info-fg" : REASON_TONE[a.kind])}>{a.reason}</span>
+        <span className={cn("mr-2 text-xs font-medium", a.quiet ? "text-tone-info-fg" : REASON_TONE[a.kind])}><LineMark icon={reasonIcon(a)} />{a.reason}</span>
         <a href={href} className="hover:underline focus-ring max-sm:inline-block max-sm:py-3"><span className="font-mono text-xs text-muted-foreground">{taskRef(t.id)}</span> {cardTitle(t)}</a>
       </p>
       {!readOnly && back === null && (

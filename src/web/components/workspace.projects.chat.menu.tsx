@@ -4,6 +4,7 @@ import { ChatMenuButton, type ChatActions } from "@/components/workspace.chat.me
 import type { ChatsView } from "@/components/workspace.chats.list.tsx";
 import { Item, type ChatRowProps, type ChatRowType } from "@/components/workspace.projects.row.tsx";
 import { pickOf, settle } from "@/components/workspace.rail.tsx";
+import { offerLatestMenu } from "@/components/workspace.rail.latest.tsx";
 import { RenameField } from "@/components/workspace.recents.parts.tsx";
 import { UndoToast } from "@/components/workspace.toast.tsx";
 import { isCentralRow } from "@/lib/central.ts";
@@ -39,6 +40,9 @@ export interface TreeChatsProps {
 
 interface Menus { of: (c: ChatLine, onRename: () => void) => ChatActions; rename: (c: ChatLine, name: string, undone: () => void) => void; hold: TreeChatsProps["onHold"] }
 
+/** The open chat's ⋮ is always there: its second line ends before it, and it brings no fill of its own. */
+const CURRENT_MORE = "[@media(hover:hover)]:[&_[data-slot=meta]]:pr-6 [@media(hover:hover)]:[&_[data-row-menu]]:bg-transparent";
+
 /** A treeitem that stands for a chat: the row with its ⋮ (none for a chat in his own terminal), or the name box while he renames it. */
 function ChatRow({ chat: c, label, children, className, menus, ...item }: ChatRowProps & { menus: Menus }) {
   const [editing, setEditing] = useState(false);
@@ -60,14 +64,14 @@ function ChatRow({ chat: c, label, children, className, menus, ...item }: ChatRo
   const shows = !c.terminal;
   return (
     <Item {...item} label={label(title)} extra={{ title }} onMenu={shows ? () => button()?.click() : undefined}
-      itemClass="[&:focus-visible_[data-row-menu]]:opacity-100" className={cn(className, shows && [CHAT_ROOM, CHAT_MORE])}>
+      itemClass="[&:focus-visible_[data-row-menu]]:opacity-100" className={cn(className, shows && [CHAT_ROOM, CHAT_MORE, item.current && CURRENT_MORE])}>
       {children(title)}
       {shows && (
         // Nothing done on the ⋮, its menu or its question reaches the row or the tree.
         <span ref={box} className="contents" onClick={(e) => e.stopPropagation()} onToggle={(e) => setOpen((e as unknown as { newState: string }).newState === "open")}
           onContextMenu={(e) => { if ((e.target as Element).closest("[popover],dialog")) e.stopPropagation(); }}
           onKeyDown={(e) => { if (/^(Arrow|Home|End)/.test(e.key)) e.stopPropagation(); }}>
-          <ChatMenuButton title={title} chat={menus.of(c, () => setEditing(true))} />
+          <ChatMenuButton title={title} current={item.current} chat={menus.of(c, () => setEditing(true))} />
         </span>
       )}
     </Item>
@@ -107,6 +111,11 @@ export function TreeChats(props: TreeChatsProps) {
   const latest = useRef({ ...props, menus });
   latest.current = { ...props, menus };
   useEffect(() => { const Row: ChatRowType = (p) => <ChatRow {...p} menus={latest.current.menus} />; onRow(() => Row); }, []);
+  // The "Latest chats" rows above the tree carry the same menu; offered anew after each draw, so a pin or a mark shows there too.
+  useEffect(() => offerLatestMenu((id) => {
+    const c = latest.current.homeOf(id)?.chats.find((x) => x.id === id);
+    return c && { of: (onRename) => latest.current.menus.of(c, onRename), rename: (name, undone) => latest.current.menus.rename(c, name, undone) };
+  }));
   return (
     <>
       {failure && <p role="alert" className="px-2 pt-2 text-xs text-tone-danger-fg">{failure}</p>}

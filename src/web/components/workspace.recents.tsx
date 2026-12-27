@@ -59,7 +59,7 @@ export function LiveRow({ c, hint, href, current, onNavigate, open, drag, edge, 
         <Lines title={c.title} strong={current} unread={c.unread} pinned={c.pinned}><RowMeta who={whoOf(c)} state={c.state} mark={markOf(c.state)} words={said} facts={[c.terminal && SAY().inTerminal]} at={c.at} /></Lines>
       </a>
       <ChatPeek session={c.sessionId} words={said} hint={hint} />
-      {picks && <ChatMenuButton title={c.title} chat={{ ...open, block: c.deleteBlock, onRename: onRename && (() => setEditing(true)), onSelect: onArchive && (() => select.pick(false)), onArchive, onDelete }} />}
+      {picks && <ChatMenuButton title={c.title} current={current} chat={{ ...open, block: c.deleteBlock, onRename: onRename && (() => setEditing(true)), onSelect: onArchive && (() => select.pick(false)), onArchive, onDelete }} />}
     </li>
   );
 }
