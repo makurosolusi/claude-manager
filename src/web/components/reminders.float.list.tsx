@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { AlarmClock, Check, Plus } from "lucide-react";
+import { AlarmClock, Check, Clock, Plus, TriangleAlert, type LucideIcon } from "lucide-react";
 import { RepeatChip, type Repeat } from "@/components/repeat.chip.tsx";
 import { DueChip, ScopeChip } from "@/components/reminder.chips.tsx";
 import { SnoozeMenu, snoozeLabel } from "@/components/reminder.snooze.menu.tsx";
@@ -162,15 +162,15 @@ export function RemindersFloatList(p: ListProps & { onExample: (text: string, wh
     s: (id) => { const r = byId(id); if (r && !p.busy) snoozeHour(r, p.onSnooze); },
   } });
   if (!all.length) return <RemindersEmpty onExample={p.onExample} />;
-  const group = (title: string, rows: readonly Reminder[], count: number) => rows.length > 0 && (
-    <PanelSection title={title} count={count}>
+  const group = (icon: LucideIcon, title: string, rows: readonly Reminder[], count: number) => rows.length > 0 && (
+    <PanelSection icon={icon} title={title} count={count}>
       <ul className="flex flex-col">{rows.map((r) => <ReminderRow key={r.id} r={r} now={p.now} busy={p.busy} onDone={p.onDone} onSnooze={p.onSnooze} rowProps={rowProps} />)}</ul>
     </PanelSection>
   );
   return (
     <div {...listProps}>
-      {group(SAY().due, visible.slice(0, p.due.length), p.due.length)}
-      {group(SAY().upcoming, visible.slice(p.due.length), p.upcoming.length)}
+      {group(TriangleAlert, SAY().due, visible.slice(0, p.due.length), p.due.length)}
+      {group(Clock, SAY().upcoming,visible.slice(p.due.length), p.upcoming.length)}
       <ShowMore left={left} onMore={more} />
       <p className={KEYS_HINT_CLASS}>{keysHint(["D", SAY().keyDone], ["S", SAY().keyHour])}</p>
     </div>

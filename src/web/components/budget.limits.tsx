@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Gauge } from "lucide-react";
 import type { SmartSettings } from "../../config/config.smart.ts";
 import { Panel } from "@/components/budget.panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -62,7 +63,7 @@ export function BudgetLimits({ budget, managers, readOnly, busy, saved, onSave }
     void onSave(patch);
   };
   return (
-    <Panel title={t.title} hint={budget.enabled ? t.hintOn : t.hintOff} saved={saved}>
+    <Panel icon={Gauge} title={t.title}hint={budget.enabled ? t.hintOn : t.hintOff} saved={saved}>
       <details className="text-xs text-muted-foreground">
         <summary className="w-fit cursor-pointer rounded-sm focus-ring max-sm:min-h-11 max-sm:content-center">{t.how}</summary>
         <p>{t.counts}</p>

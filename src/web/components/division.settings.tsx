@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Trash2, TriangleAlert } from "lucide-react";
+import { OctagonX, Settings, Shield, Smile, Trash2, TriangleAlert } from "lucide-react";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import { Counter, CONTROL, describe, Field } from "@/components/agent.form.fields.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
@@ -48,7 +48,7 @@ export function DivisionSettings({ division: d, otherNames, busy, onWrite, onDel
   const say = DIV_SAY();
   return (
     <form className="flex min-w-0 flex-col gap-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
-      <Panel title={say.general}>
+      <Panel icon={Settings} title={say.general}>
         <Field id="ds-name" label={say.name} hint={say.nameHint}error={touched || v.name !== d.name ? error ?? undefined : undefined}>
           <Input id="ds-name" required maxLength={NAME_MAX} aria-invalid={!!error} aria-describedby={describe("ds-name")} value={v.name} onChange={(e) => set({ name: e.target.value })} onBlur={() => setTouched(true)} />
         </Field>
@@ -56,18 +56,18 @@ export function DivisionSettings({ division: d, otherNames, busy, onWrite, onDel
           <textarea id="ds-purpose" rows={2} maxLength={PURPOSE_MAX} className={CONTROL} aria-describedby={describe("ds-purpose")} value={v.purpose} onChange={(e) => set({ purpose: e.target.value })} />
         </Field>
       </Panel>
-      <Panel title={say.look}>
+      <Panel icon={Smile} title={say.look}>
         <DivisionLook name={v.name} icon={v.icon} color={v.color} template={d.template} onChange={set} />
       </Panel>
       {security && (
-        <Panel title={say.scope}>
+        <Panel icon={Shield} title={say.scope}>
           <p role="note" className="flex items-start gap-1.5 rounded-md bg-tone-warning-bg p-2 text-xs text-tone-warning-fg"><TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />{say.scopeWarning}</p>
           <Field id="ds-scope" label={say.scope}counter={<Counter n={v.scope.length} max={SCOPE_MAX} />}>
             <textarea id="ds-scope" rows={4} maxLength={SCOPE_MAX} className={CONTROL} placeholder={say.scopePlaceholder}value={v.scope} onChange={(e) => set({ scope: e.target.value })} />
           </Field>
         </Panel>
       )}
-      <Panel title={say.danger} className="border-tone-danger-border">
+      <Panel icon={OctagonX} title={say.danger}className="border-tone-danger-border">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground">{say.dangerLine}</p>
           <Button type="button" variant="outline" className="text-tone-danger-fg max-sm:min-h-11" disabled={busy} onClick={onDelete}><Trash2 aria-hidden />{say.deleteDivision}</Button>

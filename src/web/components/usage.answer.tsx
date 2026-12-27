@@ -1,5 +1,5 @@
 // Usage and Budget's answer on screen: the verdict under the title, the bar of today's limit, and "Worth doing".
-import { Coins, PowerOff, TrendingUp, type LucideIcon } from "lucide-react";
+import { Coins, PowerOff, Sparkles, TrendingUp, type LucideIcon } from "lucide-react";
 import { AdviceRow } from "@/components/advice.row.tsx";
 import { TAP } from "@/components/card.actions.tsx";
 import { Panel } from "@/components/panel.tsx";
@@ -73,7 +73,7 @@ export function UsageAdvice({ items }: { items: readonly Suggestion[] }) {
   const t = SAY();
   return (
     <div className="@container min-w-0">
-      <Panel title={t.worth} count={items.length}>
+      <Panel icon={Sparkles} title={t.worth}count={items.length}>
         <ul className="flex flex-col gap-1">
           {items.map((s) => (
             <AdviceRow key={s.id} name={s.name} gain="" why={s.why} tone={LOOK[s.id].tone} Icon={LOOK[s.id].Icon} moreLabel={t.more(s.name)}

@@ -1,4 +1,4 @@
-import { ChevronLeft, Users } from "lucide-react";
+import { Activity, Check, ChevronLeft, ScrollText, Users } from "lucide-react";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import type { ManagersList } from "../../server/managers.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
@@ -55,12 +55,12 @@ export function ManagerProfile({ team, teams, tick }: Props) {
         <a href={division} className={cn(buttonVariants(), "max-sm:w-full max-sm:min-h-11")}>{t.open(team.name)}</a>
       </section>
       <div className="grid items-start gap-4 lg:grid-cols-2 [&>*]:min-w-0">
-        <Panel title={t.handOff(f.nickname)} count={team.roster.length}>
+        <Panel icon={Users} title={t.handOff(f.nickname)}count={team.roster.length}>
           {team.roster.length === 0
             ? <EmptyState icon={Users} title={t.noTeam} line={t.addAgents} size="compact" action={{ label: t.open(team.name), href: division }} />
             : <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">{team.roster.map((r) => <li key={r}><BotIdentity name={r} line={botName(r) === r ? undefined : r} href={hashHref(`/agents/${encodeURIComponent(r)}`)} /></li>)}</ul>}
         </Panel>
-        <Panel title={t.running} count={running.length}>
+        <Panel icon={Activity} title={t.running}count={running.length}>
           {running.length === 0
             ? <EmptyState bot={f.role} title={t.notRunning(f.nickname)} line={t.startOne(team.name)} size="compact" />
             : <ul className="flex flex-col gap-1">
@@ -76,11 +76,11 @@ export function ManagerProfile({ team, teams, tick }: Props) {
               </ul>}
         </Panel>
         {text.goodFor[0] && (
-          <Panel title={t.goodFor}>
+          <Panel icon={Check} title={t.goodFor}>
             <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">{text.goodFor.map((g) => <li key={g}>{g}</li>)}</ul>
           </Panel>
         )}
-        {team.rules && <Panel title={t.rules}><p className="text-sm whitespace-pre-wrap">{team.rules}</p></Panel>}
+        {team.rules && <Panel icon={ScrollText} title={t.rules}><p className="text-sm whitespace-pre-wrap">{team.rules}</p></Panel>}
       </div>
     </div>
   );

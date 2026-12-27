@@ -1,7 +1,8 @@
 // "Worth doing": each suggestion as a smart row with its gain, why, one button and the rest under "⋯".
 import { useState } from "react";
-import { AppWindow, Eraser, Images, PowerOff, Trash2, type LucideIcon } from "lucide-react";
+import { AppWindow, Eraser, Images, PowerOff, Sparkles, Trash2, type LucideIcon } from "lucide-react";
 import type { UsageRow } from "../../server/machine.types.ts";
+import { ActMark } from "@/components/act.mark.tsx";
 import { AdviceRow } from "@/components/advice.row.tsx";
 import { TAP } from "@/components/claude.ui.tsx";
 import type { CardMenuItem } from "@/components/card.actions.tsx";
@@ -45,10 +46,10 @@ export interface AdviceListProps {
 export function MachineAdvice({ advice, loading, readOnly, busy, pending, ignored, forceQuit, rows, onRun, onShow, onSeeLeftovers, onDismiss }: AdviceListProps) {
   const [listed, setListed] = useState(false);
   const t = HEAD_SAY();
-  if (!advice.length) return loading ? <Panel title={t.worth}><Skeleton label={t.checking} rows={2} className="px-0" /></Panel> : null;
+  if (!advice.length) return loading ? <Panel icon={Sparkles} title={t.worth}><Skeleton label={t.checking} rows={2} className="px-0" /></Panel> : null;
   return (
     <div id="machine-advice" className="@container min-w-0">
-      <Panel title={t.worth} count={advice.length}>
+      <Panel icon={Sparkles} title={t.worth} count={advice.length}>
         <ul className="flex flex-col gap-1">
           {advice.map((a, i) => {
             const more: CardMenuItem[] = [];
@@ -61,7 +62,7 @@ export function MachineAdvice({ advice, loading, readOnly, busy, pending, ignore
                 main={!readOnly && (
                   // The first row is the page's one primary action, so it says what it gains.
                   <Button type="button" size="xs" variant={i === 0 ? "default" : "outline"} disabled={busy} onClick={() => onRun(a)} className={cn(TAP, "max-sm:min-w-32 max-sm:text-sm")}>
-                    {pending === a.id ? t.working : i === 0 ? `${actionLabel(a, ignored, forceQuit)} · ${fmtBytes(a.gainBytes)}` : actionLabel(a, ignored, forceQuit)}
+                    {pending === a.id ? <><ActMark act="run" className="text-current" />{t.working}</> :i === 0 ? `${actionLabel(a, ignored, forceQuit)} · ${fmtBytes(a.gainBytes)}` : actionLabel(a, ignored, forceQuit)}
                   </Button>
                 )}>
                 {a.id === "tidy" && listed && <TidyList advice={a} rows={rows} />}

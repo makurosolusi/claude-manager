@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { Columns2, X } from "lucide-react";
 import type { AgentRow } from "../../server/agents.types.ts";
 import { agentFacts, AgentStatus, FactList, OwnerBadge } from "@/components/agent.card.tsx";
 import { UsedBy, type UsesState } from "@/components/agent.usedby.tsx";
@@ -35,7 +35,7 @@ export function AgentsCompare({ names, items, write, usesOf, onRemove, onClear }
   if (!names.length) return null;
   const t = SAY();
   return (
-    <Panel title={t.title} count={names.length} action={<Button size="sm" variant="ghost" onClick={onClear}>{t.clear}</Button>}>
+    <Panel icon={Columns2} title={t.title}count={names.length} action={<Button size="sm" variant="ghost" onClick={onClear}>{t.clear}</Button>}>
       {names.length === 1 && <p className="text-sm text-muted-foreground">{t.one(MAX_COMPARE)}</p>}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {names.map((name) => {

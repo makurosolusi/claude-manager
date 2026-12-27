@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Bot, Boxes, Wrench } from "lucide-react";
 import { Panel } from "@/components/panel.tsx";
 import type { ToolCount } from "../../server/session.detail.types.ts";
 import type { UsageRow } from "../../server/dashboard.types.ts";
@@ -21,7 +22,7 @@ const Empty = ({ children }: { children: ReactNode }) => <p className="text-sm t
 /** Models used in the session: family dot + id, requests and cost (server order: cost desc). */
 export function ModelsPanel({ models }: { models: UsageRow[] }) {
   return (
-    <Panel title="Models" count={models.length}>
+    <Panel icon={Boxes} title="Models"count={models.length}>
       {models.length === 0 ? <Empty>No model usage yet. It appears after the session's first request.</Empty> : (
         <ul className={LIST}>
           {models.map((m) => (
@@ -42,7 +43,7 @@ export function ModelsPanel({ models }: { models: UsageRow[] }) {
 /** Tools called in the session with icon, name and call count (server order: most used first). */
 export function ToolsPanel({ tools }: { tools: ToolCount[] }) {
   return (
-    <Panel title="Tools used" count={tools.length}>
+    <Panel icon={Wrench} title="Tools used"count={tools.length}>
       {tools.length === 0 ? <Empty>No tool calls yet. They appear when an agent uses a tool.</Empty> : (
         <ul className={LIST}>
           {tools.map((t) => {
@@ -67,7 +68,7 @@ export function ToolsPanel({ tools }: { tools: ToolCount[] }) {
 export function RolesPanel({ agents, roles }: { agents: AgentNode[]; roles?: readonly RoleMeta[] }) {
   const rows = byRole(agents);
   return (
-    <Panel title="By role" count={rows.length}>
+    <Panel icon={Bot} title="By role"count={rows.length}>
       {rows.length === 0 ? <Empty>No subagents yet. They appear when this session delegates work.</Empty> : (
         <ul className={LIST}>
           {rows.map((r) => (

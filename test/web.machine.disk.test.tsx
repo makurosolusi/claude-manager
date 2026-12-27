@@ -97,6 +97,8 @@ describe("Disk section", () => {
     const running = view(facts(), { scanning: true });
     expect(running).toContain("Checking now…");
     expect(running).toContain('data-part="plugins"');
+    expect(running).toContain('data-act="run"');
+    expect(view(facts())).not.toContain('data-act="run"');
     const failed = view(facts({ usage: usage({ status: "error", error: "no access" }) }));
     expect(failed).toContain("Could not check the disk: no access");
     expect(failed).toContain('data-part="plugins"');

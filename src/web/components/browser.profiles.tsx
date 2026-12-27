@@ -3,6 +3,7 @@ import { SitePermissions } from "@/components/browser.permission.tsx";
 import { CardActions, TAP, type CardMenuItem } from "@/components/card.actions.tsx";
 import { Empty } from "@/components/claude.ui.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { UserRound } from "lucide-react";
 import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Fold } from "@/components/ui/fold.tsx";
@@ -112,7 +113,7 @@ export function BrowserProfiles(props: BrowserProfilesProps) {
   );
   return (
     <div className="@container min-w-0">
-      <Panel title={t.title} count={profiles.length || undefined}>
+      <Panel icon={UserRound} title={t.title}count={profiles.length || undefined}>
         {profiles.length >= SEARCH_FROM && <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t.search} placeholder={t.search} className="max-sm:min-h-11" />}
         {profiles.length === 0 ? <Empty>{t.empty}</Empty>
           : searching && !found.length ? (

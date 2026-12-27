@@ -1,4 +1,4 @@
-import { Ban, Check, CircleHelp, Minus } from "lucide-react";
+import { Ban, Check, CircleHelp, Minus, ShieldCheck } from "lucide-react";
 import type { AgentDetail } from "../../server/agents.types.ts";
 import { Panel } from "@/components/panel.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -26,7 +26,7 @@ export function HandSetCells({ row, agent }: { row: PolicyRow | undefined; agent
   const cells = row ? handSet([row]) : [];
   if (!cells.length) return null;
   return (
-    <Panel title={SAY().title} action={<EditProtection />}>
+    <Panel icon={ShieldCheck} title={SAY().title}action={<EditProtection />}>
       {row!.row !== agent && <p className="text-sm text-muted-foreground">{SAY().shared}</p>}
       <ul className="flex flex-wrap gap-1.5">
         {cells.map((c) => <li key={c.cap}><ToneBadge {...DECISION_VIEW[c.decision]}>{`${CAP_PLAIN[c.cap]}: ${DECISION_LABEL[c.decision]}`}</ToneBadge></li>)}

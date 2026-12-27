@@ -1,6 +1,6 @@
 // The Memory section of the Machine page: one bar over the whole RAM, then who uses it (docs/plans/smart-machine-page.md).
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Cpu } from "lucide-react";
 import type { ManagersList } from "../../server/managers.types.ts";
 import type { AppRow, ProcRow } from "../../server/machine.types.ts";
 import { TAP } from "@/components/claude.ui.tsx";
@@ -206,7 +206,7 @@ export function MemorySection({ facts, readOnly, busy, onStop, onStopAll, onStop
   const say = MACHINE_SAY();
   const { sys, procs, apps } = facts;
   const title = say.memory;
-  const frame = (children: ReactNode) => <div id="machine-memory" className="@container min-w-0 scroll-mt-4"><Panel title={title}>{children}</Panel></div>;
+  const frame = (children: ReactNode) => <div id="machine-memory" className="@container min-w-0 scroll-mt-4"><Panel icon={Cpu} title={title}>{children}</Panel></div>;
 
   if (!sys) {
     if (failed?.sys) return frame(<Failed what={say.what.system} {...failed.sys} />);

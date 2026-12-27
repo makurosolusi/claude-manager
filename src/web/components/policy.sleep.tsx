@@ -71,7 +71,7 @@ export function PolicySleep({ policy, writable, reportOpen, onDone, onFailure }:
     run(() => startSleep({ ...when, maxContinues, scope }, policy.etag), "until" in when ? t.onUntil(when.until === "off" ? null : when.until) : t.onFor(when.for));
 
   return (
-    <Panel title={t.title} action={<Moon aria-hidden className="size-3.5 text-muted-foreground" />}>
+    <Panel icon={Moon} title={t.title}>
       {s && active && <SleepActive s={s} writable={writable} busy={busy} onWake={wake} />}
       {s && active && <NightOverlays tick={Date.parse(s.since)} />}
       {s && unread && <SleepEnded s={s} onRead={() => { markReportRead(s.since); setRead(s.since); }} />}

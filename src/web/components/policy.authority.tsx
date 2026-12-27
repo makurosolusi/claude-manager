@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Info } from "lucide-react";
+import { Info, ShieldCheck, Timer } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Panel } from "@/components/panel.tsx";
@@ -71,6 +71,7 @@ export function AuthorityBody({ data, readOnly, busy, onSave, onRevoke, onRevoke
       {!data.policyEnabled && <p className="text-xs text-muted-foreground">{t.policyOff}</p>}
       <ScopeEditor delegation={data.delegation} readOnly={readOnly} busy={busy} onSave={onSave} />
       <h3 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+        <Timer aria-hidden className="size-3.5 shrink-0" />
         {t.temporary}
         <Tooltip focusable className="outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" content={todayLine(data.today)}><Info aria-label={t.grantsToday} className="size-3.5" /></Tooltip>
       </h3>
@@ -117,7 +118,7 @@ export function PolicyAuthority({ readOnly, tick, onDone, onFailure }: Props) {
   };
   const t = SAY();
   return (
-    <Panel title={t.title}>
+    <Panel icon={ShieldCheck} title={t.title}>
       {saved && <SavedNotice undone={saved.undone} canUndo={canUndo(pin, data.etag)} busy={busy} onClose={() => setSaved(null)} onUndo={() => { if (pin) void save(undoPatch(saved.prev), data.delegation, pin.etag, true); }} />}
       <AuthorityBody data={data} readOnly={readOnly} busy={busy}
         onSave={(p) => void save(p, data.delegation, writeTag(pin, data.etag), false)}

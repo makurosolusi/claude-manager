@@ -1,3 +1,4 @@
+import { RotateCcw } from "lucide-react";
 import type { GoOnSettings as GoOn } from "../../config/config.smart.ts";
 import { Panel, useSaved } from "@/components/budget.panel.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
@@ -23,7 +24,7 @@ export function GoOnAfterPause({ goOn, readOnly, busy, onSave }: { goOn: GoOn; r
   const { saved, save } = useSaved(onSave);
   const t = SAY();
   return (
-    <Panel title={t.title} hint={t.hint} saved={saved}>
+    <Panel icon={RotateCcw} title={t.title}hint={t.hint} saved={saved}>
       {KEYS.map((key) => (
         <Switch key={key} showLabel label={t[key]} checked={goOn[key]} disabled={readOnly} busy={busy} onCheckedChange={(on) => void save({ goOn: { [key]: on } })} />
       ))}

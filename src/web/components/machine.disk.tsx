@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { ArrowDown, ChevronRight, RefreshCw } from "lucide-react";
+import { ArrowDown, ChevronRight, HardDrive, RefreshCw } from "lucide-react";
 import type { CleanupId, ProjectUsage, TrashBatch, TrashView, UsageRow, UsageView } from "../../server/machine.types.ts";
+import { ActMark } from "@/components/act.mark.tsx";
 import { CopyButton } from "@/components/agent.copy.tsx";
 import { TAP } from "@/components/claude.ui.tsx";
 import { CardActions, type CardMenuItem } from "@/components/card.actions.tsx";
@@ -220,7 +221,7 @@ function Checked({ usage, scanning, readOnly, busy, now, onScan }: { usage: Usag
         : usage.scannedAt && <time dateTime={usage.scannedAt} title={fmtTime(usage.scannedAt, now)}>{t.checked(fmtRelative(usage.scannedAt, now))}</time>}
       {!readOnly && (
         <Button size="icon-xs" variant="ghost" disabled={scanning || busy} onClick={onScan} aria-label={t.check} title={t.check} className="max-sm:size-11 pointer-coarse:size-11">
-          <RefreshCw aria-hidden className={cn(scanning && "motion-safe:animate-spin")} />
+          {scanning ? <ActMark act="run" /> : <RefreshCw aria-hidden />}
         </Button>
       )}
     </span>
@@ -241,7 +242,7 @@ export function DiskSection({ facts, readOnly, busy, now, scanning, onScan, onCl
   ));
   return (
     <div id="machine-disk" className="@container min-w-0 scroll-mt-16">
-      <Panel title={t.disk} action={usage && <Checked usage={usage} scanning={scanning} readOnly={readOnly} busy={busy} now={now} onScan={onScan} />}>
+      <Panel icon={HardDrive} title={t.disk}action={usage && <Checked usage={usage} scanning={scanning} readOnly={readOnly} busy={busy} now={now} onScan={onScan} />}>
         {!usage && (failed?.usage ? <Unread text={t.failedFirst(failed.usage.error)} retry={failed.usage.retry} /> : <Skeleton label={t.loading} rows={5} />)}
         {usage?.status === "error" && !scanning && (
           <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ArrowDown, MonitorX } from "lucide-react";
+import { Activity, ArrowDown, MonitorX, type LucideIcon } from "lucide-react";
 import type { ManagersList, ManagerRow } from "../../server/managers.types.ts";
 import type { ProcRow } from "../../server/machine.types.ts";
 import { BotIdentity } from "@/components/bot.identity.tsx";
@@ -149,20 +149,20 @@ interface Props {
   bare?: boolean;
 }
 
-const Bare = ({ children }: { title: string; count?: number; children: ReactNode }) => <div className="flex min-w-0 flex-col gap-3">{children}</div>;
+const Bare = ({ children }: { icon?: LucideIcon; title: string; count?: number; children: ReactNode }) =><div className="flex min-w-0 flex-col gap-3">{children}</div>;
 
 /** Process table: claude-manager, Managers (face per manager, workers indented), your sessions (protected), Leftovers (Stop), Zombies; CPU, memory and uptime sort. */
 export function ProcessesPanel({ procs, hidden, supported = true, readOnly, busy, onStop, onStopAll, onStopProcess, bare }: Props) {
   const [sort, setSort] = useState<ProcSort | null>(null);
   const t = MACHINE_SAY();
   const Frame = bare ? Bare : Panel;
-  if (hidden) return <Frame title={t.processes}><p className="text-sm text-muted-foreground">{privacyHidden()}</p></Frame>;
-  if (!supported) return <Frame title={t.processes}><EmptyState size="compact" icon={MonitorX} title={t.winTitle} line={t.winLine} /></Frame>;
+  if (hidden) return <Frame icon={Activity} title={t.processes}><p className="text-sm text-muted-foreground">{privacyHidden()}</p></Frame>;
+  if (!supported) return <Frame icon={Activity} title={t.processes}><EmptyState size="compact" icon={MonitorX} title={t.winTitle} line={t.winLine} /></Frame>;
   const g = groupProcs(procs);
   const all = offered(g.leftovers);
   const Lock = UI_ICON.lock;
   return (
-    <Frame title={t.processes} count={procs.length}>
+    <Frame icon={Activity} title={t.processes} count={procs.length}>
       {!procs.length && <EmptyState size="compact" icon={UI_ICON.time} title={t.nothing} line={t.nothingLine} />}
       {procs.length > 0 && (
         <table className="w-full table-fixed border-collapse text-sm max-sm:block">

@@ -1,4 +1,4 @@
-import { Bell, BellRing, Check } from "lucide-react";
+import { Bell, BellRing, Check, History } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { PanelSection } from "@/components/panel.section.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -73,7 +73,7 @@ export function RemindersEmpty({ onExample }: { onExample: (text: string, when: 
 export function EarlierTodayList({ lines }: { lines: readonly RecentLine[] }) {
   if (!lines.length) return null;
   return (
-    <PanelSection title={SAY().earlier}count={lines.length} collapsible>
+    <PanelSection icon={History} title={SAY().earlier} count={lines.length} collapsible>
       <ul className="flex flex-col">
         {lines.map((l) => (
           <li key={l.id} data-recent={l.id} className="flex min-w-0 items-start gap-2 rounded-lg px-2 py-1.5 text-sm">

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Trash2, TriangleAlert } from "lucide-react";
+import { Sparkles, Trash2, TriangleAlert } from "lucide-react";
 import { AdviceRow } from "@/components/advice.row.tsx";
 import { TAP } from "@/components/claude.ui.tsx";
 import { Panel } from "@/components/panel.tsx";
@@ -36,7 +36,7 @@ export function BrowserAdviceList({ advice, profiles, readOnly, busy, onTrash, o
   });
   return (
     <div className="@container min-w-0">
-      <Panel title={t.worth} count={advice.length}>
+      <Panel icon={Sparkles} title={t.worth}count={advice.length}>
         <ul className="flex flex-col gap-1">
           {advice.map((a) => {
             const more = [{ label: t.notNow, onClick: () => onDismiss(a.id) }];

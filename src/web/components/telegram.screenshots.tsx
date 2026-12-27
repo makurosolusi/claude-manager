@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { Image } from "lucide-react";
 import { SCREENSHOT_MODES, type ScreenshotMode, type TelegramSettings } from "../../telegram/telegram.types.ts";
 import { SELECT } from "@/components/budget.panel.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
@@ -55,7 +56,7 @@ export function TelegramScreenshots({ settings, disabled, onChange }: Props) {
   const modes = MODE_LABELS();
   return (
     <section aria-label={t.title} className="flex flex-col gap-3 border-t pt-4">
-      <h3 className="text-sm font-medium text-foreground">{t.title}</h3>
+      <h3 className="flex items-center gap-1.5 text-sm font-medium text-foreground"><Image aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.title}</h3>
       {error && <NoticeBar tone="danger" onClose={() => setError(null)}>{error}</NoticeBar>}
       <fieldset className="flex flex-col gap-1.5" aria-describedby={`${ids.mode}-help`}>
         <legend className="pb-1 text-sm text-foreground">{t.when}</legend>

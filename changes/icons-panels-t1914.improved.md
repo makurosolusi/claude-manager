@@ -1,0 +1,1 @@
+Section titles on Agents, Analytics, Browser, Budget, Divisions, Machine, Policy, Logs, Tasks and more now start with a picture, so you find a part before reading it; a disk scan or tidy-up moves while it works.

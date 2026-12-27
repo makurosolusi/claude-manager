@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { Workflow } from "lucide-react";
 import type { RoutingMode } from "../../config/config.smart.ts";
 import { FIELD_ROW, Panel, useSaved } from "@/components/budget.panel.tsx";
 import { Select } from "@/components/ui/select.tsx";
@@ -43,7 +44,7 @@ export function RoutingSettings({ routing, planGuard, readOnly, busy, onSave }: 
   const t = SAY();
   const mode = MODES.includes(routing) ? routing : "auto";
   return (
-    <Panel title={t.title} hint={t.hint} saved={saved}>
+    <Panel icon={Workflow} title={t.title}hint={t.hint} saved={saved}>
       <label className={FIELD_ROW}>
         <span className="w-28 shrink-0">{t.mode}</span>
         <Select label={t.mode} value={routing} disabled={readOnly || busy} aria-describedby={`${id}-r`} onChange={(e) => void save({ routing: e.target.value as RoutingMode })}>

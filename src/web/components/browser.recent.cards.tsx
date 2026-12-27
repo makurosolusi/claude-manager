@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { TriangleAlert } from "lucide-react";
+import { RotateCcw, TriangleAlert } from "lucide-react";
 import { thumbUrl } from "@/components/browser.history.timeline.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -77,7 +77,7 @@ export function RecentCards({ cards, readOnly, busy, onOpen, onRetry }: RecentCa
   const allHistory = <a href="#/browser?tab=history" className="focus-ring rounded-sm text-xs text-muted-foreground underline underline-offset-2 max-sm:flex max-sm:min-h-11 max-sm:items-center">{t.all}</a>;
   return (
     <div className="@container min-w-0">
-      <Panel title={t.title} action={allHistory}>
+      <Panel icon={RotateCcw} title={t.title}action={allHistory}>
         {cards === "failed" ? (
           <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">{t.failed}<Button size="xs" variant="outline" className="max-sm:min-h-11" onClick={onRetry}>{t.retry}</Button></p>
         ) : cards === null ? (

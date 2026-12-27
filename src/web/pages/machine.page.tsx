@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { HardDrive } from "lucide-react";
+import { DatabaseZap, HardDrive } from "lucide-react";
 import type { StorageSummary } from "../../attachments/storage.types.ts";
 import type { AppsView, MachineHistory, ProcRow, SystemView, TrashView, UsageView } from "../../server/machine.types.ts";
 import { TAP } from "@/components/claude.ui.tsx";
@@ -182,7 +182,7 @@ export function MachinePage() {
       </div>
       {storageFailed ? (
         <div id="machine-pictures">
-          <Panel title={t.what.storage}>
+          <Panel icon={DatabaseZap} title={t.what.storage}>
             <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">
               {h.failed(t.what.storage, storageFailed.error)}
               <Button size="xs" variant="outline" onClick={storageFailed.retry} className={TAP}>{h.retry}</Button>

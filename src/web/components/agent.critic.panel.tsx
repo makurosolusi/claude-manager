@@ -1,4 +1,5 @@
 import type { CriticCounts, CriticLesson, CriticTrack } from "../../server/agents.types.ts";
+import { Activity, Brain } from "lucide-react";
 import { Panel } from "@/components/panel.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { fmtInt } from "@/lib/format.ts";
@@ -38,7 +39,7 @@ export function CriticPanels({ record }: { record: CriticTrack }) {
   const used = record.looks + record.misses + record.falseAlarms > 0;
   return (
     <>
-      <Panel title={t.record}>
+      <Panel icon={Activity} title={t.record}>
         {record.looks === 0 && <p className="text-sm text-muted-foreground">{t.none}</p>}
         {used && (
           <table className="w-full text-[13px]">
@@ -57,7 +58,7 @@ export function CriticPanels({ record }: { record: CriticTrack }) {
           </table>
         )}
       </Panel>
-      <Panel title={t.learned} count={record.lessons.length || undefined}>
+      <Panel icon={Brain} title={t.learned}count={record.lessons.length || undefined}>
         {!record.lessons.length ? <p className="text-sm text-muted-foreground">{t.noLessons}</p> : (
           <ul className="flex flex-col gap-2.5">
             {record.lessons.map((l) => (

@@ -1,4 +1,4 @@
-import { Users } from "lucide-react";
+import { Network, Users } from "lucide-react";
 import type { TeamSpend, TeamSpendResponse } from "../../server/team.spend.api.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
@@ -116,7 +116,7 @@ export function TeamSpendPanel({ data, loading, error, range }: { data?: TeamSpe
   const fills = teamFills(items);
   const say = SAY();
   return (
-    <Panel title={say.title} action={<a href={hashHref("/divisions", {})} className={cn("inline-flex items-center rounded-sm text-xs text-muted-foreground hover:text-foreground max-sm:min-h-11", FOCUS)}>{say.divisions}</a>}>
+    <Panel icon={Network} title={say.title}action={<a href={hashHref("/divisions", {})} className={cn("inline-flex items-center rounded-sm text-xs text-muted-foreground hover:text-foreground max-sm:min-h-11", FOCUS)}>{say.divisions}</a>}>
       {error && !data && <p role="alert" className="text-sm text-tone-danger-fg">{say.failed(error.message)}</p>}
       {!data && !error && loading && <Skeleton />}
       {data && !items.length && <EmptyState size="compact" icon={Users} title={say.emptyTitle} line={say.emptyLine} />}

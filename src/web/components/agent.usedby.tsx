@@ -1,3 +1,4 @@
+import { Users } from "lucide-react";
 import type { AgentUseResponse, AgentUseRow } from "../../server/agents.types.ts";
 import { BotIdentity } from "@/components/bot.identity.tsx";
 import { Panel } from "@/components/panel.tsx";
@@ -76,7 +77,7 @@ const PANEL_USES = 20;
 export function UsedByPanel({ name, requests, tick }: { name: string; requests: number; tick: number }) {
   const { data, error } = useApi<AgentUseResponse>("/api/agent-use", {}, tick);
   return (
-    <Panel title={SAY().panel}>
+    <Panel icon={Users} title={SAY().panel}>
       <div className="text-[13px]"><UsedBy uses={{ rows: data?.items.filter((u) => u.agent === name), truncated: data?.truncated, error }} max={PANEL_USES} requests={requests} /></div>
     </Panel>
   );

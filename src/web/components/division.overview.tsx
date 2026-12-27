@@ -1,4 +1,4 @@
-import { ArrowRight, Info, TriangleAlert } from "lucide-react";
+import { ArrowRight, Bot, Info, ShieldCheck, TriangleAlert, Users } from "lucide-react";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { BotIdentity } from "@/components/bot.identity.tsx";
@@ -68,7 +68,7 @@ interface Props {
 function OrgRow({ d, live, tabHref }: { d: DivisionView; live: ReadonlyMap<string, LiveBot>; tabHref: (tab: string) => string }) {
   const say = DIV_SAY();
   return (
-    <Panel title={say.team} count={d.roster.length} action={<a href={tabHref("team")} className="text-xs text-muted-foreground hover:text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{say.manageTeam}</a>}>
+    <Panel icon={Users} title={say.team}count={d.roster.length} action={<a href={tabHref("team")} className="text-xs text-muted-foreground hover:text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{say.manageTeam}</a>}>
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
         <div className="flex shrink-0 items-center gap-3">
           <BotIdentity name="manager" manager size="lg" presence={live.get(d.agent)?.presence ?? "offline"} line={leadLine(d, live)} href={leadHref(d)} />
@@ -113,7 +113,7 @@ export function DivisionOverview({ division: d, limits, managers, tabHref }: Pro
       {stats.length > 0 && <StatStrip label={say.glance(d.name)} items={stats} />}
       {managers && !running.length && !working.length && quietSince(mine, Date.now()) && <p className="text-sm text-muted-foreground">{say.noWork(QUIET_DAYS)}</p>}
       {running.length > 0 && (
-        <Panel title={say.runningPanel}count={running.length}>
+        <Panel icon={Bot} title={say.runningPanel} count={running.length}>
           <ul className="flex flex-col">
             {running.map((m) => (
               <li key={m.id} className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1.5 text-sm">
@@ -141,7 +141,7 @@ function Activity({ ids }: { /** This division's manager ids; undefined while lo
   const items = data && ids ? divisionActivity(data.items, ids).slice(0, ACTIVITY_SHOWN) : [];
   const say = DIV_SAY();
   return (
-    <Panel title={say.decisions} action={<a href="#/logs?source=decisions" className="text-xs text-muted-foreground hover:text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{say.allDecisions}</a>}>
+    <Panel icon={ShieldCheck} title={say.decisions}action={<a href="#/logs?source=decisions" className="text-xs text-muted-foreground hover:text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{say.allDecisions}</a>}>
       {error ? <p role="alert" className="text-sm text-tone-danger-fg">{say.decisionsFailed(error.message)}</p>
         : ids === null ? <p className="text-sm text-muted-foreground">{say.decisionsLater}</p>
         : ids === undefined || (ids.length > 0 && !data) ? <div role="status" aria-label={say.loadingActivity} className="h-16 rounded-md bg-muted motion-safe:animate-pulse" />

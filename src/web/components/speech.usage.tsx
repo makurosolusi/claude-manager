@@ -1,4 +1,5 @@
 import type { SpeechUsage } from "../../speech/speech.types.ts";
+import { Volume2 } from "lucide-react";
 import { Panel } from "@/components/panel.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
 import { fmtInt, fmtUsd, plural } from "@/lib/format.ts";
@@ -37,7 +38,7 @@ export function SpeechUsagePanel({ data }: { data: SpeechUsage | undefined }) {
   if (!data?.providers.length) return null;
   const t = SAY();
   return (
-    <Panel title={t.title} action={<span className="text-xs tabular-nums text-muted-foreground">{t.total(fmtUsd(data.totalUsd))}</span>}>
+    <Panel icon={Volume2} title={t.title}action={<span className="text-xs tabular-nums text-muted-foreground">{t.total(fmtUsd(data.totalUsd))}</span>}>
       <ul className="flex flex-col gap-1 text-sm">
         {data.providers.map((p) => (
           <li key={p.id} className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
