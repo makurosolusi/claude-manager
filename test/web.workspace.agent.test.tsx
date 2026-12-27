@@ -92,6 +92,13 @@ describe("new-chat screen", () => {
     const hero = renderToStaticMarkup(<TeamHero hero={heroOf("division:web", { items: [{ id: "web", name: "Web", purpose: "", manager: "manager", agent: "web-manager", implicit: false, roster: [], rules: "", scope: "", labels: {}, template: null, icon: null, color: null, pack: null, scope_missing: false, warning: null, projects: [] }], pool: [] })} cards={[]} onPick={() => {}} busy={new Set()} onAsk={() => {}} />);
     expect(hero).toContain("Use plain Claude");
     expect(renderToStaticMarkup(<TeamHero hero={PLAIN} cards={[]} onPick={() => {}} busy={new Set()} onAsk={() => {}} />)).not.toContain("Use plain Claude");
+    const live = (busy: ReadonlySet<string> | null, spendUsd?: number) => renderToStaticMarkup(<TeamHero hero={heroOf("division:web", { items: [{ id: "web", name: "Web", purpose: "", manager: "manager", agent: "web-manager", implicit: false, roster: [], rules: "", scope: "", labels: {}, template: null, icon: null, color: null, pack: null, scope_missing: false, warning: null, projects: [] }], pool: [] })} cards={[]} onPick={() => {}} busy={busy} spendUsd={spendUsd} onAsk={() => {}} />);
+    // Free has a still cup, unread has a question mark, today's spend has coins.
+    expect(live(new Set())).toMatch(/data-act="idle"[^>]*data-still.*?Everyone is free/s);
+    expect(live(null)).toMatch(/lucide-circle-(question-mark|help)/);
+    expect(live(null)).not.toContain('data-act="idle"');
+    expect(live(new Set(), 1.5)).toMatch(/lucide-coins.*?spent by this team today/s);
+    expect(live(new Set())).not.toContain("lucide-coins");
   });
 
   test("Options names plain Claude as such, and an unlisted team as a team", () => {

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { Folder } from "lucide-react";
 import { Face } from "@/components/inbox.list.tsx";
+import { DeviceName, ProjectName } from "@/components/name.mark.tsx";
 import { PeopleFace } from "@/components/people.list.tsx";
 import { fbOptionId, ListOption } from "@/components/workspace.feedback.menu.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -75,7 +75,7 @@ export function ManagerMenu({ listId, groups, files = [], lines, active, onPick,
             <ul role="group" aria-labelledby={`${listId}-device-${gi}`}>
               <li role="presentation" className="sticky top-0 z-10 flex h-10 items-center gap-2 bg-popover px-3 text-xs whitespace-nowrap">
                 <PeopleFace chat={{ device: g.key, name: g.face, nickname: null }} size={24} />
-                <span id={`${listId}-device-${gi}`} title={g.device} className="min-w-0 truncate text-sm font-semibold">{g.device}</span>
+                <span id={`${listId}-device-${gi}`} className="flex min-w-0 text-sm font-semibold"><DeviceName name={g.device} /></span>
                 {g.trust && <span className="shrink-0 text-muted-foreground">{g.trust}</span>}
                 {g.presence && (
                   <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
@@ -89,8 +89,7 @@ export function ManagerMenu({ listId, groups, files = [], lines, active, onPick,
                 <li key={p.project} role="presentation">
                   <ul role="group" aria-labelledby={`${listId}-project-${gi}-${pi}`}>
                     <li role="presentation" className="flex h-7 items-center gap-1.5 pr-3 pl-7 text-xs text-muted-foreground">
-                      <Folder aria-hidden className="size-3.5 shrink-0" />
-                      <span id={`${listId}-project-${gi}-${pi}`} title={p.project} className="min-w-0 truncate font-medium">{p.project}</span>
+                      <span id={`${listId}-project-${gi}-${pi}`} className="flex min-w-0 font-medium"><ProjectName name={p.project} /></span>
                     </li>
                     {p.items.map((c, n) => {
                       const i = next++;

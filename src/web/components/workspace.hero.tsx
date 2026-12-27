@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRight, ArrowRightLeft, ExternalLink, X } from "lucide-react";
+import { ArrowRight, ArrowRightLeft, CircleHelp, Coins, Cpu, ExternalLink, X } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
@@ -50,7 +50,7 @@ function BotButton({ bot: b, busy, onAsk }: { bot: HeroBot; busy: boolean; onAsk
             <span className="max-sm:hidden"><Face role={b.name} size={40} working={busy} className="motion-safe:transition-transform motion-safe:group-hover:-translate-y-0.5" /></span>
             <span className="sm:hidden"><Face role={b.name} size={32} working={busy} /></span>
             <span className="w-full truncate text-xs font-medium max-sm:hidden">{b.nickname}</span>
-            <span className="w-full truncate text-[11px] text-muted-foreground max-sm:hidden">{b.nickname === b.name ? fmtModel(b.model) : `${b.name} · ${fmtModel(b.model)}`}</span>
+            <span className="w-full truncate text-[11px] text-muted-foreground max-sm:hidden">{b.nickname !== b.name && `${b.name} · `}<Cpu aria-hidden className="mr-0.5 inline size-3 align-[-2px]" />{fmtModel(b.model)}</span>
           </button>
         </Tooltip>
       )}>
@@ -59,7 +59,7 @@ function BotButton({ bot: b, busy, onAsk }: { bot: HeroBot; busy: boolean; onAsk
             <AgentAvatar role={b.name} size={48} decorative />
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold">{b.nickname}</p>
-              <p className="truncate text-xs text-muted-foreground">{b.name} · {fmtModel(b.model)}{busy && t.busyNow}</p>
+              <p className="truncate text-xs text-muted-foreground">{b.name} · <Cpu aria-hidden className="mr-0.5 inline size-3 align-[-2px]" />{fmtModel(b.model)}{busy && t.busyNow}</p>
             </div>
           </div>
           {b.job && <p className="text-sm">{b.job}</p>}
@@ -119,10 +119,10 @@ export function TeamHero({ hero, cards, onPick, busy, spendUsd, onAsk }: HeroPro
       {m && (
         <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-muted-foreground tabular-nums max-sm:hidden">
           <span className="inline-flex items-center gap-1.5">
-            {busyBots ? <ActMark act="think" size={12} /> : <span aria-hidden className="size-2 rounded-full bg-muted-foreground/40" />}
+            {busyBots ? <ActMark act="think" size={12} /> : busy ? <ActMark act="idle" size={12} still /> : <CircleHelp aria-hidden className="size-3 shrink-0" />}
             {busyBots ? t.busyNowCount(busyBots) : busy ? t.free : notChecked()}
           </span>
-          {spendUsd !== undefined && <span>{t.spent(fmtUsd(spendUsd))}</span>}
+          {spendUsd !== undefined && <span className="inline-flex items-center gap-1"><Coins aria-hidden className="size-3 shrink-0" />{t.spent(fmtUsd(spendUsd))}</span>}
         </p>
       )}
       {m && (

@@ -147,11 +147,14 @@ describe("manager mentions", () => {
     expect(tree(menu)).toEqual([["This computer", [["shop", ["Rusa"], 0]]], ["air", [["tmpl", ["A"], 0], ["web", ["B"], 0]]]]);
     expect(menu.groups.map((g) => [g.trust, g.presence])).toEqual([[null, null], ["Friend", "Online"]]);
     const out = render(menu);
+    // Computer and project headings carry their picture; a long name is cut, the picture whole.
+    expect(out).toMatch(/<svg[^>]*lucide-laptop[^>]*size-3 shrink-0[^>]*>(?:(?!<\/svg>).)*<\/svg><span class="min-w-0 truncate">air<\/span>/s);
+    expect(out).toMatch(/<svg[^>]*lucide-folder-git-?2[^>]*size-3 shrink-0[^>]*>(?:(?!<\/svg>).)*<\/svg><span class="min-w-0 truncate">tmpl<\/span>/s);
     expect(out).toContain("Mention a manager");
     expect(out.match(/>air</g)).toHaveLength(1);
     expect(out.match(/role="group"/g)).toHaveLength(5);
     expect(out.match(/data-people-face=""/g)).toHaveLength(2);
-    expect(out).toMatch(/role="group" aria-labelledby="l-device-1".*id="l-device-1"[^>]*>air<.*>Friend<.*>Online<.*role="group" aria-labelledby="l-project-1-0".*id="l-project-1-0"[^>]*>tmpl<.*role="option".*aria-labelledby="l-project-1-1".*>web</s);
+    expect(out).toMatch(/role="group" aria-labelledby="l-device-1".*id="l-device-1".*>air<.*>Friend<.*>Online<.*role="group" aria-labelledby="l-project-1-0".*id="l-project-1-0".*>tmpl<.*role="option".*aria-labelledby="l-project-1-1".*>web</s);
   });
   test("this computer is a section named so; an own device says it is yours", () => {
     const menu = atMenu({ ...overview, contacts: [contact({ trust: "mine" })] }, undefined, "");

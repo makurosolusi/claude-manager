@@ -70,6 +70,15 @@ describe("the row", () => {
     expect(out).toContain('aria-label="Restore Chat a, Waiting for you · 10m ago, this computer · web"');
     expect(out).toContain('aria-label="Close view: the manager keeps working"');
   });
+  test("each item shows its state as a picture: waiting a bell, idle a still cup, unread a check", () => {
+    const mark = (over: Partial<TrayItem>) => html([item("a", over)]).match(/data-status="[a-z]+"[^>]*><span[^>]*>/)?.[0] ?? "";
+    expect(mark({ status: "needs" })).toContain('data-act="you"');
+    expect(mark({ status: "working" })).toContain('data-act="think"');
+    expect(mark({ status: "working" })).not.toContain("data-still");
+    expect(mark({ status: "idle" })).toContain('data-act="idle"');
+    expect(mark({ status: "idle" })).toContain("data-still");
+    expect(mark({ status: "idle", unread: true })).toContain('data-act="done"');
+  });
   test("the newest three side by side, the rest behind +N, which says when one there needs him", () => {
     const items = ["a", "b", "c", "d"].map((id) => item(id));
     expect(splitTray(items).more.map((i) => i.id)).toEqual(["d"]);
