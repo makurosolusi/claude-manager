@@ -13,6 +13,7 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { tabSafe } from "@/lib/build.watch.ts";
 import { uploadsBusy } from "@/lib/uploads.busy.ts";
+import { bindNote } from "@/lib/app.bind.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
@@ -53,7 +54,7 @@ const SAY = words(
     dashRestarting: "Restarting the dashboard… this page reloads when it is back.",
     dashLost: "The dashboard did not come back within 30 s. Check Machine › Background, or reload this page.",
     label: (state: string, summary: string) => `System: ${state}. ${summary}. Show details`, status: (state: string) => `System ${state}`,
-    popover: "System status", engineTitle: "Restart the managers engine?",
+    popover: "System status", address: "Address", engineTitle: "Restart the managers engine?",
     engineBody: "Running chats and their helpers keep going; the engine is back in a few seconds. Use this when the engine or the sync is stuck.",
     restartEngine: "Restart engine", dashTitle: "Restart the dashboard?", dashBody: (shells: string) => `${shells} Managers and their chats keep running.`,
     shells: (n: number) => (n === 0 ? "No terminals are open in the dashboard." : `${n} open terminal${n === 1 ? "" : "s"} in the dashboard will close.`),
@@ -66,7 +67,7 @@ const SAY = words(
     dashRestarting: "Memulai ulang dashboard… halaman ini dimuat ulang saat sudah kembali.",
     dashLost: "Dashboard tidak kembali dalam 30 dtk. Periksa Machine › Latar belakang, atau muat ulang halaman ini.",
     label: (state, summary) => `Sistem: ${state}. ${summary}. Lihat rincian`, status: (state) => `Sistem ${state}`,
-    popover: "Keadaan sistem", engineTitle: "Mulai ulang layanan latar belakang?",
+    popover: "Keadaan sistem", address: "Alamat", engineTitle: "Mulai ulang layanan latar belakang?",
     engineBody: "Chat yang berjalan dan helper-nya terus bekerja; layanan latar belakang kembali dalam beberapa detik. Pakai saat layanan atau sinkron macet.",
     restartEngine: "Mulai ulang layanan latar belakang", dashTitle: "Mulai ulang dashboard?", dashBody: (shells) => `${shells} Manager dan chat mereka tetap berjalan.`,
     shells: (n) => (n === 0 ? "Tidak ada terminal yang terbuka di dashboard." : `${fmtInt(n)} terminal yang terbuka di dashboard akan ditutup.`),
@@ -264,6 +265,7 @@ export function SystemCard({ meta, rail, tall, bar }: { meta: SyncMeta | undefin
         return <Tooltip side={rail ? "right" : "top"} className={rail ? undefined : "w-full"} content={`${st.label} · ${summary}`}>{button}</Tooltip>;
       }}>
         <SystemDetails status={st} host={host} meta={meta} now={now} engine={engine} busy={busy} onAction={onAction} />
+        {bar && <AddressRow />}
         {view?.line && <LastRestart line={view.line} lost={view.report?.workLost ?? 0} />}
         {(rail || bar) && update}
       </Popover>
@@ -293,6 +295,16 @@ export function SystemCard({ meta, rail, tall, bar }: { meta: SyncMeta | undefin
 
 /** What the dashboard restart does to the owner's terminals. */
 export const dashboardShellsText = (n: number): string => SAY().shells(n);
+
+/** The address this page was opened on, for the status bar's popover: a wide window has no page footer to say it. Wraps, never cut. */
+function AddressRow() {
+  return (
+    <dl className="flex w-76 max-w-full items-baseline justify-between gap-3 border-t border-border px-3 py-2 text-[13px]">
+      <dt className="shrink-0 text-muted-foreground">{SAY().address}</dt>
+      <dd className="min-w-0 text-right break-words tabular-nums">{bindNote(location.hostname, location.port)}</dd>
+    </dl>
+  );
+}
 
 /** The last engine restart's report; work lost above 0 is shown in the warning colour, never hidden. */
 export function LastRestart({ line, lost }: { line: string; lost: number }) {

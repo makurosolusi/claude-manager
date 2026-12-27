@@ -1,6 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import { folderName } from "../jobs/job.folder.ts";
-import { isEndless, isWaitingForOk,jobSubject, type AskCheck, type Job, type JobNotice, type JobRun, type JobSchedule } from "../jobs/job.types.ts";
+import { isEndless, isWaitingForOk, jobSubject, type AskCheck, type Job, type JobNotice, type JobRun, type JobSchedule } from "../jobs/job.types.ts";
 import { words } from "../lang/lang.ts";
 import { startCap } from "../web/lib/plain.names.ts";
 
