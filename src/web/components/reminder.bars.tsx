@@ -49,7 +49,7 @@ export function BulkBar({ count, canWrite, busy, onComplete, onSnooze, onDelete,
   return (
     <Portal>
     <div role="toolbar" aria-label={t.picked(count)}
-      className={`fixed inset-x-3 bottom-[calc(0.75rem+var(--status-bar))]${Z.overlay} mx-auto flex max-w-xl items-center gap-1 rounded-xl border bg-popover p-1.5 pl-3 text-popover-foreground shadow-lg pb-[max(0.375rem,env(safe-area-inset-bottom))]`}>
+      className={`fixed inset-x-3 bottom-[calc(0.75rem+var(--status-bar))] ${Z.overlay} mx-auto flex max-w-xl items-center gap-1 rounded-xl border bg-popover p-1.5 pl-3 text-popover-foreground shadow-lg pb-[max(0.375rem,env(safe-area-inset-bottom))]`}>
       <p aria-live="polite" className="mr-auto text-sm font-medium tabular-nums">{t.count(count)}</p>
       {canWrite && <>
         <Button size="sm" variant="ghost" disabled={busy} className="max-sm:min-h-11" onClick={onComplete}><Check aria-hidden /><span className="max-sm:sr-only">{t.complete}</span></Button>

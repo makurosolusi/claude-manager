@@ -9,6 +9,9 @@ import { parseHash } from "../src/web/lib/hash.route.ts";
 import { chatActionsShown, closeHref, closeTasks, escClosesTasks, OVERLAY_OPEN, placeHref, rangeOf, rangeParams,tasksHref, tasksPlace, toggleHref } from "../src/web/lib/tasks.route.ts";
 
 // test-only: page params as the hash router hands them over
+import { keepChatsOpen } from "./chats.open.ts";
+
+keepChatsOpen();
 const at = (hash: string) => parseHash(hash).params;
 const esc = { key: "Escape", defaultPrevented: false };
 

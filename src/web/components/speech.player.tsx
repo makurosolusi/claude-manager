@@ -89,7 +89,7 @@ export function MiniPlayer({ preview, compare, onUse, usingKey, write, lang, onR
   const inUse = !!now && now.key === usingKey;
   return (
     <div role="region" aria-label="Voice player"
-      className="sticky bottom-0 z-10 flex flex-col gap-2 border-t bg-card/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-4px_12px_-6px_rgb(0_0_0/0.15)] backdrop-blur supports-[backdrop-filter]:bg-card/85">
+      className="sticky bottom-(--status-bar) z-10 flex flex-col gap-2 border-t bg-card/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-4px_12px_-6px_rgb(0_0_0/0.15)] backdrop-blur supports-[backdrop-filter]:bg-card/85">
       {now && (
         <div className="flex min-w-0 items-center gap-3">
           <Button type="button" variant={busy ? "default" : "outline"} className="size-11 shrink-0 rounded-full p-0"

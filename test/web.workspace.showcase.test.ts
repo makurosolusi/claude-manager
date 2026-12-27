@@ -16,6 +16,9 @@ import { BUSY_CHATS_MAX, busyAgents } from "../src/web/lib/workspace.hero.use.ts
 import { managerPersona } from "../src/web/lib/bot.persona.ts";
 
 // test-only fixtures
+import { keepChatsOpen } from "./chats.open.ts";
+
+keepChatsOpen();
 const div = (over: Partial<DivisionView>): DivisionView => ({
   id: "default", name: "Default", purpose: "", manager: "manager", agent: "manager", implicit: true, roster: [], rules: "", scope: "", labels: {},
   template: null, icon: null, color: null, pack: null, scope_missing: false, warning: null, projects: [], ...over,

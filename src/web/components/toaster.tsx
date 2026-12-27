@@ -11,7 +11,7 @@ export const TOASTER_ID = "cm-toaster";
 // It is the only place for a small notice, so the owner knows where to look: the bottom right corner, on phones along the bottom edge.
 // Never at the top, where it covered page titles and header buttons. It sits above the page footer (bottom-16) and a phone's floating
 // button (bottom-20), plus the status bar's height, and `clearComposer` lifts it over a message box it would cover.
-export const TOASTER_REGION = `pointer-events-none fixed inset-x-4 top-auto bottom-[calc(5rem+var(--status-bar))]m-0 h-auto max-h-none w-auto max-w-none overflow-visible border-0 bg-transparent p-0 ${Z.toast} flex flex-col items-stretch gap-2 sm:right-4 sm:bottom-[calc(4rem+var(--status-bar))] sm:left-auto sm:items-end [&>*:nth-last-child(n+4)]:hidden`;
+export const TOASTER_REGION = `pointer-events-none fixed inset-x-4 top-auto bottom-[calc(5rem+var(--status-bar))] m-0 h-auto max-h-none w-auto max-w-none overflow-visible border-0 bg-transparent p-0 ${Z.toast} flex flex-col items-stretch gap-2 sm:right-4 sm:bottom-[calc(4rem+var(--status-bar))] sm:left-auto sm:items-end [&>*:nth-last-child(n+4)]:hidden`;
 const COMPOSER_GAP_PX = 8;
 
 /** Moves the region above any message box (with what sits on it) that its default corner would cover. */

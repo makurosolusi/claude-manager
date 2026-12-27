@@ -16,6 +16,9 @@ import type { ManagerRow } from "../src/server/managers.types.ts";
 // throws "location is not defined" inside whichever later file answers /api/session.
 afterAll(closeManagersSocket);
 
+import { keepChatsOpen } from "./chats.open.ts";
+
+keepChatsOpen();
 const noop = () => {};
 const NOW = Date.parse("2026-12-06T12:00:00Z");
 const root = { id: "r1", name: "acme", path_display: "/p/acme" };

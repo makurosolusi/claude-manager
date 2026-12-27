@@ -141,7 +141,7 @@ export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload, 
           )}
         </div>
       </div>
-      <div className="sticky bottom-0 z-10 -mx-1 flex items-center justify-end gap-2 border-t bg-background px-1 py-3">
+      <div className="sticky bottom-(--status-bar) z-10 -mx-1 flex items-center justify-end gap-2 border-t bg-background px-1 py-3">
         {base && customized.length > 0 && <Button type="button" variant="ghost" onClick={() => set(resetFields(cur, base))} className="mr-auto max-sm:min-h-11"><RotateCcw aria-hidden />{t.resetAll}</Button>}
         <RereadNote show={rereading(teams)} />
         <Button type="button" variant="outline" onClick={() => guard(back)} className="max-sm:min-h-11">{t.cancel}</Button>
