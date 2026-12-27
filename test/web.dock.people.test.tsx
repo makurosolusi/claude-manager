@@ -65,22 +65,29 @@ describe("People", () => {
     const rowsOfContacts = (list: PeerContact[]) => list.length > 0 && createElement(ContactRows, { contacts: list, now: NOW, busy: false, onAct: () => {} });
     const parts = (talks: Conversation[], others: PeerContact[], asking: PeerContact[] = []) =>
       renderToStaticMarkup(createElement(TalkParts, { talks, now: NOW, others: rowsOfContacts(others), asking: rowsOfContacts(asking) }));
-    const strip = /<p class="[^"]*bg-muted\/60[^"]*"><span title="Contacts"[^>]*>Contacts<\/span><\/p>/;
+    const box = /<div role="group" aria-label="Contacts" class="[^"]*rounded-lg border[^"]*"><p class="[^"]*border-b bg-muted [^"]*"><svg [^>]*lucide-users[^>]*aria-hidden="true"[^>]*>(?:(?!<\/svg>).)*<\/svg><span title="Contacts"[^>]*>Contacts<\/span><\/p>/;
     const chat = talk("Stock talk", { group: "friend", people: [] });
     const online = contact("Budi", { online: true });
-    test("contacts under chats get their strip; alone, or with no contacts, there is none", () => {
+    test("contacts stand in their own box inside the talks with people, with or without chats; no contacts, no box", () => {
       const both = parts([chat], [online]);
-      expect(both).toMatch(strip);
-      expect(both.indexOf("Stock talk")).toBeLessThan(both.search(strip));
-      expect(both.search(strip)).toBeLessThan(both.indexOf("Budi"));
-      expect(parts([], [online])).not.toMatch(strip);
-      expect(parts([chat], [])).not.toMatch(strip);
+      expect(both).toMatch(box);
+      expect(both).toMatch(/^<section aria-label="Talks with people"/);
+      expect(both.indexOf("Stock talk")).toBeLessThan(both.search(box));
+      expect(both.search(box)).toBeLessThan(both.indexOf("Budi"));
+      expect(parts([], [online])).toMatch(box);
+      expect(parts([chat], [])).not.toContain('role="group"');
     });
-    test("who asks to join stays first in the part, without a strip", () => {
+    test("who asks to join stays first in the part, without a box", () => {
       const out = parts([chat], [], [contact("Sari", { state: "pending" })]);
-      expect(out).not.toMatch(strip);
+      expect(out).not.toMatch(box);
       expect(out).toMatch(/<\/h3><div|<\/h3><ul aria-label="Contacts"/);
       expect(out.indexOf("Sari")).toBeLessThan(out.indexOf("Stock talk"));
+    });
+    test("the chat parts have their icon before the heading's words", () => {
+      const out = parts([chat, talk("Between", { group: "mine" })], []);
+      for (const [icon, words] of [["message-square", "Talks with people"], ["messages-square", "Talks between managers"]]) {
+        expect(out).toMatch(new RegExp(`<h3 [^>]*><svg [^>]*lucide-${icon} [^>]*aria-hidden="true"[^>]*>(?:(?!</svg>).)*</svg><span class="min-w-0 truncate">${words}</span></h3>`));
+      }
     });
     test("parts are sibling sections, and every one after the first starts with a line", () => {
       const out = parts([chat, talk("Between", { group: "mine" })], []);

@@ -1,10 +1,9 @@
-import { useRef, useState } from "react";
-import { Laptop } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { Bot, Laptop, type LucideIcon } from "lucide-react";
 import { Face } from "@/components/inbox.list.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { closeDrawer, mention, messageHref } from "@/components/workspace.dock.contacts.tsx";
-import { FOCUS } from "@/components/workspace.header.tsx";
 import { MARK_TEXT, StateMark } from "@/components/workspace.projects.mark.tsx";
 import { cn } from "@/lib/cn.ts";
 import type { Conversation } from "@/lib/inbox.conversations.ts";
@@ -20,8 +19,15 @@ import { words } from "../../lang/lang.ts";
 /** Managers a page; with more there is a search too. */
 export const REACH_PAGE = 8;
 
-/** The heading of a part of the People card, as in "Coming up". */
-export const PART = "text-sm font-semibold";
+/** The heading of a part of the People card, its icon left of the words. */
+export function PartHead({ icon: Icon, children }: { icon: LucideIcon; children: string }) {
+  return (
+    <h3 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
+      <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 truncate">{children}</span>
+    </h3>
+  );
+}
 
 const SAY = words(
   {
@@ -42,14 +48,17 @@ interface Props {
 
 const keyOf = (r: Reach) => r.choice.handle;
 
-/** The strip over one group of a part: a computer (with `device`), or the contacts. `note` stands at the right end. */
-export function GroupHead({ name, device = false, note }: { name: string; device?: boolean; note?: string }) {
+/** One group of a part in its own box: a computer, or the contacts. `note` stands at the right end of its head. */
+export function Group({ name, icon: Icon, note, label, className, children }: { name: string; icon: LucideIcon; note?: string; label: string; className?: string; children: ReactNode }) {
   return (
-    <p className="flex min-h-7 min-w-0 items-center gap-1.5 rounded-md bg-muted/60 px-2 text-xs font-medium">
-      {device && <Laptop aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}
-      <span title={name} className="min-w-0 truncate">{name}</span>
-      {note && <span className="ml-auto flex-none font-normal text-muted-foreground">{note}</span>}
-    </p>
+    <div role="group" aria-label={label} className={cn("flex min-w-0 flex-col overflow-hidden rounded-lg border", className)}>
+      <p className="flex min-h-7 min-w-0 items-center gap-1.5 border-b bg-muted px-2 text-xs font-medium">
+        <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        <span title={name} className="min-w-0 truncate">{name}</span>
+        {note && <span className="ml-auto flex-none font-normal text-muted-foreground">{note}</span>}
+      </p>
+      <div className="flex min-w-0 flex-col py-1">{children}</div>
+    </div>
   );
 }
 
@@ -58,7 +67,8 @@ function ReachRow({ r, canMention, conversations }: { r: Reach } & Pick<Props, "
   const { choice: c, manager } = r;
   const t = SAY();
   const where = [c.project, r.chat ? r.chat.title : c.device, r.words].filter(Boolean).join(", ");
-  const look = cn("flex min-h-8 w-full min-w-0 items-center gap-1.5 rounded-sm px-2 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS);
+  // The ring stays inside: the box around the row would cut an outer one off.
+  const look = "focus-ring-inset flex min-h-8 w-full min-w-0 items-center gap-1.5 rounded-sm px-2 text-left text-xs hover:bg-accent/50 max-sm:min-h-11";
   const body = (
     <>
       <Face animal={c.animal} name={c.name} size={20} />
@@ -80,22 +90,21 @@ function ReachPage({ rows, ...how }: { rows: readonly Reach[] } & Pick<Props, "c
   const of = new Map(visible.map((r) => [keyOf(r), r]));
   return (
     <>
-      {sections(visible.map((r) => r.choice), REACH_PAGE).map((d, i) => (
-        <div key={d.key} role="group" aria-label={d.device} className={cn("flex min-w-0 flex-col gap-1", i > 0 && "mt-2")}>
-          <GroupHead device name={d.device} note={d.online ? undefined : SAY().offline(d.presence ?? "")} />
-          <div className="flex min-w-0 flex-col">
+      <div className="flex min-w-0 flex-col gap-2">
+        {sections(visible.map((r) => r.choice), REACH_PAGE).map((d) => (
+          <Group key={d.key} label={d.device} icon={Laptop} name={d.device} note={d.online ? undefined : SAY().offline(d.presence ?? "")}>
             {d.waiting && <p className="px-2 text-xs text-muted-foreground">{d.waiting}</p>}
-            {d.projects.map((p) => (
+            {d.projects.map((p, i) => (
               <div key={p.project} className="flex min-w-0 flex-col">
-                {p.project && <p title={p.project} className="truncate px-2 pt-0.5 text-[11px] text-muted-foreground">{p.project}</p>}
+                {p.project && <p title={p.project} className={cn("truncate px-2 pt-0.5 text-[11px] text-muted-foreground", (i > 0 || d.waiting) && "mt-1")}>{p.project}</p>}
                 <ul aria-label={p.project || d.device} className="flex min-w-0 flex-col">
                   {p.items.map((c) => <li key={c.handle} className="min-w-0"><ReachRow r={of.get(c.handle)!} {...how} /></li>)}
                 </ul>
               </div>
             ))}
-          </div>
-        </div>
-      ))}
+          </Group>
+        ))}
+      </div>
       <Pager {...pager} label={SAY().managers} />
     </>
   );
@@ -112,7 +121,7 @@ export function ReachList({ peers, own, now, ...how }: Props) {
   const found = new Set(filterChoices(rows.map((r) => r.choice), query));
   return (
     <section ref={box} aria-label={t.managers} className="flex min-w-0 flex-col gap-1">
-      <h3 className={PART}>{t.managers}</h3>
+      <PartHead icon={Bot}>{t.managers}</PartHead>
       {rows.length > REACH_PAGE && <Input type="search" aria-label={t.find} placeholder={t.find} value={q} onChange={(e) => setQ(e.target.value)} className="h-7 px-2 text-sm" />}
       {/* A new search starts at its first page. */}
       <ReachPage key={query} rows={rows.filter((r) => found.has(r.choice))} {...how} />

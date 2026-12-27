@@ -1,1 +1,1 @@
-**Clearer People card.** In the Workspace, lines now separate managers from chats, and each computer and your contacts have their own heading strip.
+**Clearer People card.** In the Workspace, each part has a heading with an icon, and each computer and your contacts stand in their own bordered box.
