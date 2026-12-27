@@ -29,7 +29,7 @@ so no count can be trusted.
 9. A task that is no request can't be put off by a manager, so Drive repeats it.
 10. A helper that is resumed for another task moves the status of its first task. (`src/tasks/tasks.sync.ts`, resume)
 11. A loose title match hung helpers on document cards and left those "blocked (worker failed)". (`src/tasks/tasks.link.ts`)
-12. Of 160 closed requests checked against the product, none was wholly missing, but some had one wish of several left out: the
+12. Of 268 closed requests checked against the product, none was wholly missing, but six had one wish of several left out: the
     request was closed as a whole and nobody compared it with every wish in his words.
 
 ## The rules
@@ -138,6 +138,60 @@ Files are disjoint inside one ship. Tests are `test/<name>.test.ts`.
 - **Ship 3**: E and G side by side, then W's docs.
 
 `startTasks` wraps `reg.list()` and the project argument of every `tasks.*` verb with the canonical key (ship 2).
+
+### The core in detail (package A)
+
+Exports of `src/tasks/tasks.hanging.ts`:
+
+- `Turn = "working" | "manager" | "owner" | "until" | "undecided" | "material"`
+- `HangKind = "request" | "step" | "task" | "document" | "note"`
+- `HangRow { id; title; kind; status; priority; managerId: string | null; parentId: number | null; turn; why; pos; of; until?; updatedAt }`
+- `HangCounts { open; working; manager; owner; until; undecided; material }`; `open` is every row except material.
+- `hangingOf(db, { project?, managerId?, now }): { rows; counts }`, `allHanging(db, now)` (every open row once), `placed(rows)` (sets `pos`
+  and `of`).
+
+Project keys are compared lower-cased. **Kind:** `task.kind` research or plan is a document; source brain is a note; `isOwnRequest` is a
+request; a row with a parent is a step; everything else is a task.
+
+**Turn, the first that fits wins:**
+
+1. a document or note → `material`, unless it has a live run → `working`
+2. a live run on the row or on one of its direct steps → `working`
+3. a hold with a date → `until`
+4. parked on the owner (assignee "owner"), an open `owner_questions` row for the task or its parent, or a request whose open steps are all
+   parked on the owner → `owner`
+5. a hold without a date → `undecided`
+6. a step of a held parent → the parent's turn
+7. a backlog row that is not a request → `undecided`
+8. everything else, a backlog request too → `manager`
+
+**`why`, word for word:** "a helper is working", "put off until 2027-01-05", "waits on the owner", "question Q-7 waits for the owner",
+"kept without a date", "not decided yet", "in review, not closed", "blocked: " plus at most 80 characters of the reason (none: "blocked"),
+"in progress, nobody works on it", "not started".
+
+**Order:** material last; then in progress first, then priority, then the oldest `created_at`, then id. Set queries only, never one per
+row; 2,000 open rows take less than 100 ms.
+
+**Snapshot (`open.json`, `buildOpenSnapshot`):** `OpenTask` gains `turn`, `pos`, `of`; a manager or project entry gains optional `counts`
+and `cut` (how many rows were left out). Rows that are not material are kept up to a new `OPEN_WORK_MAX = 200` per key; material only fills
+up to the existing `OPEN_PER_KEY`. `openTitles` skips material. No clock value except `until`, so the file does not change every tick. A
+file of the older version still reads.
+
+### Resumed helpers in detail (package I)
+
+- **The words are kept.** `WorkerRegistry` notes the text of each SendMessage call of the manager whose `to` is a known helper (its agent
+  id or name): the newest one per helper, capped like a brief. `workers.said(taskId): string | null` gives it. Lost at a host restart:
+  then the rule "without a `Task:` line" applies.
+- **One run row per helper and task.** The first run keeps its key (the Agent call's id). Resumed for another task it gets the key
+  `<first key>@T-<id>`, so the first task keeps its run, evidence and tokens. `workerKeyOf(runKey)` strips the suffix; the board and the
+  topics use it to find the helper. In `syncRuns` the open run of a helper is the one whose `workerKeyOf` is its key.
+- **Which task**, on a resume:
+  1. the message names an existing task that is not cancelled (`explicitRef`, `T-n` or `#n` in this chat's scope) → that task; it goes to
+     in progress as on a launch, and a done one is remembered first, as now (`rememberDone`)
+  2. no name in the message, the former task is open and not in review → the former task, as now
+  3. else → the run is recorded on the former task with `aside = 1` (a new column of `task_runs`, since `link` has a CHECK): its start and
+     its end move no status
+- **Loose matches** (`linkLaunch`, by the helper's name or by title) skip rows of kind research or plan and rows from the brain.
 
 ## Cases
 

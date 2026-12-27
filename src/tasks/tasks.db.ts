@@ -166,6 +166,20 @@ function addResumedColumn(db: Database): void {
   if (!cols.some((c) => c.name === "resumed_at")) db.run("ALTER TABLE task_runs ADD COLUMN resumed_at INTEGER");
 }
 
+/**
+ * What keeps a request from being forgotten: the reminder budget per manager, which task was already reminded, project key
+ * aliases, a request's separate wishes and the answer column of the inbox (so call it after addRequestsAndDocs, which makes that
+ * table). Made on every open like addRequestsAndDocs, without a version bump: an older binary ignores all of it.
+ */
+function addNothingForgotten(db: Database): void {
+  db.run("CREATE TABLE IF NOT EXISTS drive_state (manager_id TEXT PRIMARY KEY, day TEXT NOT NULL, count INTEGER NOT NULL, no_progress INTEGER NOT NULL, sig TEXT, next_at INTEGER NOT NULL)");
+  db.run("CREATE TABLE IF NOT EXISTS task_reminded (task_id INTEGER PRIMARY KEY, at INTEGER NOT NULL)");
+  db.run("CREATE TABLE IF NOT EXISTS project_keys (alias TEXT PRIMARY KEY, key TEXT NOT NULL)");
+  db.run("CREATE TABLE IF NOT EXISTS task_wishes (task_id INTEGER NOT NULL, n INTEGER NOT NULL, text TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open', note TEXT, at INTEGER, by TEXT, PRIMARY KEY (task_id, n))");
+  const cols = db.query<{ name: string }, []>("PRAGMA table_info(task_inbox)").all();
+  if (!cols.some((c) => c.name === "answer")) db.run("ALTER TABLE task_inbox ADD COLUMN answer TEXT");
+}
+
 /** What Central handed out (host/central.handoffs.ts). Made on every open like addRequestsAndDocs, without a version bump. */
 function addCentralHandoffs(db: Database): void {
   db.run(`CREATE TABLE IF NOT EXISTS central_handoffs (
@@ -223,6 +237,7 @@ export function openTasksDb(path = join(tasksDir(), "tasks.db")): Database {
       addTaskLinks(db);
       addReopened(db);
       addResumedColumn(db);
+      addNothingForgotten(db);
     }).immediate();
   } catch (err) {
     db.close(); // a garbage or newer file must not stay open for the life of the host

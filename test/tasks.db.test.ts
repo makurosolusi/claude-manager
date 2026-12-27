@@ -25,7 +25,7 @@ describe("openTasksDb", () => {
     const b = openTasksDb(path);
     expect(b.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(TASKS_SCHEMA_VERSION);
     const tables = b.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'task%' ORDER BY name").all().map((r) => r.name);
-    expect(tables).toEqual(["task_brain", "task_cursors", "task_docs", "task_history", "task_holds", "task_inbox", "task_links", "task_proofs", "task_reopened", "task_runs","task_turns", "tasks"]);
+    expect(tables).toEqual(["task_brain", "task_cursors", "task_docs", "task_history", "task_holds", "task_inbox", "task_links", "task_proofs", "task_reminded", "task_reopened", "task_runs","task_turns", "task_wishes", "tasks"]);
     expect(b.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 1 });
     const runCols = b.query<{ name: string }, []>("PRAGMA table_info(task_runs)").all().map((c) => c.name);
     expect(runCols).toContain("evidence");
@@ -155,6 +155,53 @@ describe("openTasksDb", () => {
     expect(b.query("SELECT COUNT(*) AS n FROM task_reopened").get()).toEqual({ n: 0 });
     expect(b.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(2);
     b.close();
+  });
+
+  const columns = (db: Database, table: string) => db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+
+  test("a fresh db has the reminder, alias and wish tables and the inbox answer column", () => {
+    const db = openTasksDb(dbPath());
+    expect(columns(db, "drive_state")).toEqual(["manager_id", "day", "count", "no_progress", "sig", "next_at"]);
+    expect(columns(db, "task_reminded")).toEqual(["task_id", "at"]);
+    expect(columns(db, "project_keys")).toEqual(["alias", "key"]);
+    expect(columns(db, "task_wishes")).toEqual(["task_id", "n", "text", "state", "note", "at", "by"]);
+    expect(columns(db, "task_inbox")).toContain("answer");
+    db.close();
+  });
+
+  test("an old db gains them with its task and inbox rows untouched, and a second open changes nothing", () => {
+    const path = dbPath();
+    const a = openTasksDb(path);
+    const id = insertTask(a);
+    a.run("INSERT INTO task_inbox (manager_id, project, cwd, channel, msg_uuid, text, at, task_id) VALUES ('m1','p','/p','web','u1','do it',5,?)", [id]);
+    for (const t of ["drive_state", "task_reminded", "project_keys", "task_wishes"]) a.run(`DROP TABLE ${t}`);
+    a.run("ALTER TABLE task_inbox DROP COLUMN answer");
+    const tasks = a.query("SELECT * FROM tasks").all();
+    const inbox = a.query<Record<string, unknown>, []>("SELECT * FROM task_inbox").all();
+    a.close();
+    const schema = (db: Database) => db.query("SELECT name, sql, rootpage FROM sqlite_master ORDER BY name").all();
+
+    const b = openTasksDb(path);
+    expect(b.query("SELECT * FROM tasks").all()).toEqual(tasks);
+    expect(b.query("SELECT * FROM task_inbox").all()).toEqual(inbox.map((r) => ({ ...r, answer: null })));
+    for (const t of ["drive_state", "task_reminded", "project_keys", "task_wishes"]) expect(b.query(`SELECT COUNT(*) AS n FROM ${t}`).get()).toEqual({ n: 0 });
+    expect(b.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(2);
+    const first = schema(b);
+    b.close();
+
+    const c = openTasksDb(path);
+    expect(schema(c)).toEqual(first);
+    expect(c.query("SELECT * FROM task_inbox").all()).toEqual(inbox.map((r) => ({ ...r, answer: null })));
+    c.close();
+  });
+
+  test("a wish starts open, and its number is used once per task", () => {
+    const db = openTasksDb(dbPath());
+    const add = () => db.run("INSERT INTO task_wishes (task_id, n, text) VALUES (1, 1, 'dark mode')");
+    add();
+    expect(db.query("SELECT state FROM task_wishes").get()).toEqual({ state: "open" });
+    expect(add).toThrow(/UNIQUE/);
+    db.close();
   });
 
   test("refuses a schema newer than this binary's", () => {
