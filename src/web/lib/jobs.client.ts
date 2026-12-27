@@ -1,5 +1,6 @@
 import { CircleDashed, Hourglass, type LucideIcon } from "lucide-react";
 import { jobSubject, type JobRun, type JobType } from "../../jobs/job.types.ts";
+import { JOB_REASON, readJobReason, timedOutReason } from "../../jobs/job.reasons.ts";
 import { startCap } from "./plain.names.ts";
 import type { JobListResponse, JobRunsResponse, JobView, JobWriteResponse } from "../../server/jobs.types.ts";
 import { whenLabel } from "../../commands/job.format.ts";
@@ -38,6 +39,7 @@ const SAY = words(
     started: (name: string) => `${name} started; its result shows in History.`, sending: "Sending…", starting: "Starting…",
     missing: { claude: "Claude is signed in", telegram: "Telegram is linked", project: "the project folder exists" }, and: " and ",
     turnsOn: (once: string) => (once ? `Turns on by itself once ${once}.` : "Turns on by itself shortly."), tried: "Only tried so far. Save it so it runs on schedule.",
+    reason: { ...JOB_REASON }, timedOutAfter: timedOutReason,
   },
   {
     more: (n) => `Tampilkan lagi (${fmtInt(n)} tersisa)`, schedule: "Jadwal", loop: "Loop", telegram: "Telegram", ask: "Jadwal", draft: "draf",
@@ -51,6 +53,8 @@ const SAY = words(
     started: (name) => `${name} dimulai; hasilnya muncul di Riwayat.`, sending: "Mengirim…", starting: "Memulai…",
     missing: { claude: "Claude masuk", telegram: "Telegram terhubung", project: "folder proyeknya ada" }, and: " dan ",
     turnsOn: (once) => (once ? `Menyala sendiri begitu ${once}.` : "Menyala sendiri sebentar lagi."), tried: "Baru dicoba. Simpan supaya berjalan sesuai jadwal.",
+    reason: { signin: "Claude belum masuk ke akun", limit: "Batas pemakaian Claude sudah tercapai", connection: "Sambungan ke Claude gagal", noAnswer: "Tidak ada jawaban yang kembali" },
+    timedOutAfter: (min) => `Belum ada hasil dalam ${fmtInt(min)} menit`,
   },
 );
 
@@ -119,7 +123,12 @@ export const lastRunText = (r: JobRun, now: number): string => (r.status === "ru
 export function runSummary(j: Pick<JobView, "type">, r: JobRun): string {
   const t = SAY();
   if (j.type === "telegram" && r.status === "ok") return t.sentTg;
-  if (r.summary) return r.summary.replace(/^./, (c) => c.toUpperCase());
+  if (r.summary) {
+    // An ok run's summary is the answer itself, never one of the host's reasons.
+    const known = r.status === "ok" ? null : readJobReason(r.summary);
+    const text = !known ? r.summary : known.key === "timeout" ? t.timedOutAfter(known.min) : t.reason[known.key];
+    return text.replace(/^./, (c) => c.toUpperCase());
+  }
   return r.status === "running" ? t.working : r.status === "skipped" ? t.stillGoing : t.noSummary;
 }
 

@@ -1,8 +1,9 @@
-import { DEFAULT_CLAUDE_BIN } from "../claude/claude.bin.ts";
+import { claudeCmd, DEFAULT_CLAUDE_BIN } from "../claude/claude.bin.ts";
 import { classify } from "../claude/connection.check.ts";
 import { oneshot, OneshotError, whyOf, type OneshotRun } from "../claude/claude.oneshot.ts";
 import { getRun } from "../jobs/job.ledger.ts";
 import { localTimeZone } from "../jobs/job.next.ts";
+import { JOB_REASON, timedOutReason } from "../jobs/job.reasons.ts";
 import { finishRun, startRun, type RunReport } from "../jobs/job.store.ts";
 import type { Job, JobRun } from "../jobs/job.types.ts";
 
@@ -70,26 +71,26 @@ export function askPrompt(job: Pick<Job, "brief" | "schedule">, now: Date, langu
 /** A failed call as the run's status and a short reason; `transient` is a connection failure worth one more try. */
 function failure(err: unknown, job: Job): { status: "failed" | "timeout"; summary: string; transient: boolean } {
   const cause = err instanceof OneshotError ? err.cause : msg(err);
-  if (cause.startsWith("timed out")) return { status: "timeout", summary: `no result within ${job.caps.maxRuntimeMin} min`, transient: false };
+  if (cause.startsWith("timed out")) return { status: "timeout", summary: timedOutReason(job.caps.maxRuntimeMin), transient: false };
   const why = /not logged in|\/login/i.test(cause) ? "signin" : whyOf(cause);
-  if (why === "signin") return { status: "failed", summary: "Claude is not signed in", transient: false };
-  if (why === "limit") return { status: "failed", summary: "the Claude usage limit is reached", transient: false };
+  if (why === "signin") return { status: "failed", summary: JOB_REASON.signin, transient: false };
+  if (why === "limit") return { status: "failed", summary: JOB_REASON.limit, transient: false };
   const cls = classify(cause);
   const transient = cls === "server" || cls === "network";
-  return { status: "failed", summary: transient ? "the connection to Claude failed" : cause.slice(0, REASON_CHARS), transient };
+  return { status: "failed", summary: transient ? JOB_REASON.connection : cause.slice(0, REASON_CHARS), transient };
 }
 
 async function call(d: LightDeps, job: Job, budgetUsd: number, now: Date, signal: AbortSignal): Promise<RunReport> {
   try {
     const { value, costUsd } = await oneshot({
       purpose: "scheduled_ask", prompt: askPrompt(job, now, d.language?.() ?? null), systemPrompt: SYSTEM_PROMPT, schema: SCHEMA,
-      model: LIGHT_MODEL, budgetUsd, timeoutMs: job.caps.maxRuntimeMin * MIN_MS, claudeBin: d.claudeBin ?? DEFAULT_CLAUDE_BIN,
+      model: LIGHT_MODEL, budgetUsd, timeoutMs: job.caps.maxRuntimeMin * MIN_MS, claudeBin: claudeCmd(d.claudeBin ?? DEFAULT_CLAUDE_BIN),
       tools: ["WebSearch", "WebFetch"], signal, ...(d.run ? { run: d.run } : {}),
     });
     const v = value as { ok?: unknown; answer?: unknown; reason?: unknown } | null;
     const answer = typeof v?.answer === "string" ? v.answer.trim() : "";
     if (v?.ok === true && answer) return { status: "ok", summary: answer, answer, costUsd };
-    const reason = typeof v?.reason === "string" && v.reason.trim() ? v.reason.trim() : "no answer came back";
+    const reason = typeof v?.reason === "string" && v.reason.trim() ? v.reason.trim() : JOB_REASON.noAnswer;
     return { status: "failed", summary: reason, costUsd };
   } catch (err) {
     const f = failure(err, job);

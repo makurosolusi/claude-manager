@@ -164,6 +164,14 @@ test("2: a failed or timed-out run says why, and Try again and Save stay", async
   expect(disabled("Save")).toBe(false);
 });
 
+test("2b: an Indonesian card says the host's reason in Indonesian", async () => {
+  setCurrentLang("id");
+  await draw();
+  serve(run({ status: "failed", summary: "Claude is not signed in", answer: undefined, sent: undefined, text: undefined }));
+  await tryNow("Coba sekarang");
+  expect(text()).toContain("Belum berhasil. Claude belum masuk ke akun");
+});
+
 test("3: a run that did not start shows the note and nothing is counted or read", async () => {
   await draw();
   await click("Try it now");

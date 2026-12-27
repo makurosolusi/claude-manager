@@ -20,6 +20,7 @@ const SAY = words(
     allPaused: (jobs: string, n: number) => `${jobs}, ${n === 1 ? "paused" : n === 2 ? "both paused" : "all paused"}`,
     idle: (jobs: string) => `${jobs}, none scheduled`, somePaused: (n: number) => `${n} paused`,
     vDraft: (n: number) => `${plural(n, "job")} waiting to turn on`,
+    vUnsaved: (n: number) => `${plural(n, "job")} not saved yet`,
   },
   {
     waiting: "Menunggu persetujuan Anda.", done: "Selesai. Tidak akan jalan lagi.", expired: "Kedaluwarsa. Perpanjang untuk memakainya lagi.",
@@ -34,6 +35,7 @@ const SAY = words(
     allPaused: (jobs, n) => `${jobs}, ${n === 1 ? "dijeda" : n === 2 ? "keduanya dijeda" : "semuanya dijeda"}`,
     idle: (jobs) => `${jobs}, tidak ada yang terjadwal`, somePaused: (n) => `${fmtInt(n)} dijeda`,
     vDraft: (n) => `${fmtInt(n)} tugas terjadwal menunggu untuk menyala`,
+    vUnsaved: (n) => `${fmtInt(n)} jadwal belum disimpan`,
   },
 );
 
@@ -107,20 +109,23 @@ export const jobOrder = (jobs: readonly JobView[]): JobView[] => [...jobs].sort(
 /** The page header's verdict; `more` says that older jobs are not loaded, so no claim is made about them. */
 export function jobsVerdict(jobs: readonly JobView[], more: boolean, now: number): { level: VerdictLevel; title: string; line: string } {
   const t = SAY();
-  const count = (more ? t.shown : t.count)(jobs.length);
-  const upcoming = jobs.filter((j) => j.status === "active" && !running(j) && j.nextDueAt).sort((a, b) => due(a) - due(b))[0];
+  // A trial nobody saved is not a scheduled job: the others decide the verdict.
+  const kept = jobs.filter((j) => draftOf(j)?.saved !== false);
+  if (jobs.length && !kept.length) return { level: "unknown", title: t.vUnsaved(jobs.length), line: "" };
+  const count = (more ? t.shown : t.count)(kept.length);
+  const upcoming = kept.filter((j) => j.status === "active" && !running(j) && j.nextDueAt).sort((a, b) => due(a) - due(b))[0];
   const next = upcoming ? t.vNext(jobTitle(upcoming), due(upcoming) <= now ? t.now : runWhen(upcoming.nextDueAt!, now)) : "";
-  const failed = jobs.filter(jobFailed).length;
-  const waiting = jobs.filter((j) => j.waitingForOk).length;
-  const busy = jobs.filter(running).length;
+  const failed = kept.filter(jobFailed).length;
+  const waiting = kept.filter((j) => j.waitingForOk).length;
+  const busy = kept.filter(running).length;
   if (failed) return { level: "bad", title: t.vFailed(failed), line: next || count };
   if (waiting) return { level: "warn", title: t.vWaiting(waiting), line: next || count };
   if (busy) return { level: "good", title: t.vRunning(busy), line: next || count };
-  const held = jobs.filter((j) => draftOf(j)?.saved).length;
+  const held = kept.filter((j) => draftOf(j)?.saved).length;
   if (held && !next) return { level: "warn", title: t.vDraft(held), line: count };
-  const paused = jobs.filter((j) => j.status === "paused" && !draftOf(j));
+  const paused = kept.filter((j) => j.status === "paused" && !draftOf(j));
   if (next) return { level: "good", title: next, line: paused.length ? `${count} · ${t.somePaused(paused.length)}` : count };
-  if (paused.length === jobs.length) {
+  if (paused.length === kept.length) {
     const blocked = paused.some((j) => j.pauseReason === "budget" || j.pauseReason === "manager-missing");
     return { level: blocked ? "warn" : "unknown", title: t.allPaused(count, paused.length), line: "" };
   }

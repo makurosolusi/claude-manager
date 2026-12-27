@@ -95,6 +95,22 @@ test("verdict: every branch in both languages", () => {
   });
 });
 
+test("verdict: unsaved trials are not scheduled jobs", () => {
+  const trial = paused({ id: "trial", draft: { missing: [], saved: false } });
+  const three = [trial, { ...trial, id: "t2" }, { ...trial, id: "t3" }];
+  const none = { level: "unknown", line: "" } as const;
+  expect(jobsVerdict([trial], false, NOW)).toEqual({ ...none, title: "1 job not saved yet" });
+  expect(jobsVerdict(three, false, NOW)).toEqual({ ...none, title: "3 jobs not saved yet" });
+  inLang("id", () => {
+    expect(jobsVerdict([trial], false, NOW)).toEqual({ ...none, title: "1 jadwal belum disimpan" });
+    expect(jobsVerdict(three, false, NOW).title).toBe("3 jadwal belum disimpan");
+  });
+  expect(jobsVerdict([trial, held], false, NOW)).toEqual({ level: "unknown", title: "1 job, paused", line: "" });
+  expect(jobsVerdict([trial, done], false, NOW)).toEqual({ level: "unknown", title: "1 job, none scheduled", line: "" });
+  expect(jobsVerdict([trial, soon], false, NOW).line).toBe("1 job");
+  expect(jobsVerdict([], false, NOW)).toEqual({ level: "unknown", title: "0 jobs, all paused", line: "" });
+});
+
 test("Undo is offered only when the opposite action restores the job", () => {
   expect(undoRestores("pause", job(), NOW)).toBe(true);
   for (const j of [job(loop), job({ schedule: { every: 60, tz: "UTC" } }), job({ failStreak: 1 }), job({ retryOf: "r1" }), job({ runNowAt: STARTED }), job({ nextDueAt: STARTED })]) {
