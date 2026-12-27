@@ -26,13 +26,12 @@ const SAY = words(
 /** Fade-and-rise on appearing (150 ms); none under prefers-reduced-motion. */
 const ENTER = "motion-safe:transition motion-safe:duration-150 motion-safe:starting:translate-y-2 motion-safe:starting:opacity-0";
 const SECTION = "flex-none border-t bg-background";
-const ACT: Partial<Record<TrayStatus, Act>> = { working: "think", needs: "you" };
+const ACT: Record<TrayStatus, Act> = { working: "think", needs: "you", idle: "idle" };
 
-/** The words are in the button's name, so the mark is decoration; an idle chat has a plain dot. */
-const StatusDot = ({ status, className }: { status: TrayStatus; className?: string }) => {
-  const act = ACT[status];
-  return <span aria-hidden data-status={status} className={cn("flex-none", act ? "inline-flex" : "size-2 rounded-full bg-tone-success-fg", className)}>{act && <ActMark act={act} size={12} />}</span>;
-};
+/** The words are in the button's name, so the mark is decoration; an idle chat with news shows as done. */
+const StatusMark = ({ status, unread, className }: { status: TrayStatus; unread?: boolean; className?: string }) => (
+  <span aria-hidden data-status={status} className={cn("inline-flex flex-none", className)}><ActMark act={status === "idle" && unread ? "done" : ACT[status]} size={12} still={status === "idle"} /></span>
+);
 
 /** "Needs you" or "New" beside the name; absent when there is nothing to tell. */
 function Badge({ item }: { item: TrayItem }) {
@@ -50,7 +49,7 @@ export function TrayItemView({ item, onRestore, onClose, className }: { item: Tr
   return (
     <div role="group" aria-label={item.title} data-tray-item={item.id} className={cn("flex min-w-0 items-stretch rounded-lg bg-card text-card-foreground shadow-xs", item.status === "needs" && NEEDS_YOU_BG, className)}>
       <button type="button" data-tray-restore={item.id} aria-label={nameOf(item)} onClick={onRestore} className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-0.5 rounded-l-lg px-3 py-1.5 text-left hover:bg-accent focus-ring-inset">
-        <span className="flex min-w-0 items-center gap-2"><StatusDot status={item.status} /><Truncate className="min-w-0 flex-1 text-sm font-medium">{item.title}</Truncate><Badge item={item} /></span>
+        <span className="flex min-w-0 items-center gap-2"><StatusMark status={item.status} unread={item.unread} /><Truncate className="min-w-0 flex-1 text-sm font-medium">{item.title}</Truncate><Badge item={item} /></span>
         <Truncate className="text-xs text-muted-foreground">{item.where}</Truncate>
         <Truncate className="text-xs text-muted-foreground">{item.line}</Truncate>
       </button>
@@ -65,14 +64,14 @@ function MoreMenu({ items, onRestore, onClose }: { items: TrayItem[] } & Handler
   return (
     <Popover align="end" label={SAY().moreList} trigger={(p) => (
       <button type="button" {...p} aria-haspopup="menu" aria-label={SAY().more(items.length, needs)} className="relative inline-flex min-h-11 flex-none items-center rounded-lg bg-card px-3 text-sm font-medium hover:bg-accent aria-expanded:bg-accent focus-ring">
-        +{items.length}{needs > 0 && <StatusDot status="needs" className="absolute top-1.5 right-1.5" />}
+        +{items.length}{needs > 0 && <StatusMark status="needs" className="absolute top-1.5 right-1.5" />}
       </button>
     )}>
       <div role="menu" aria-label={SAY().moreList} className="w-72 max-w-full py-1">
         {items.map((i) => (
           <div key={i.id} className="flex items-center">
             <button type="button" role="menuitem" aria-label={nameOf(i)} onClick={(e) => closeMenu(e, () => onRestore(i))} className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-0.5 px-3 text-left outline-hidden hover:bg-surface-hover focus-visible:bg-surface-hover">
-              <span className="flex min-w-0 items-center gap-2"><StatusDot status={i.status} /><Truncate className="min-w-0 flex-1 text-sm font-medium">{i.title}</Truncate><Badge item={i} /></span>
+              <span className="flex min-w-0 items-center gap-2"><StatusMark status={i.status} unread={i.unread} /><Truncate className="min-w-0 flex-1 text-sm font-medium">{i.title}</Truncate><Badge item={i} /></span>
               <Truncate className="text-xs text-muted-foreground">{i.line}</Truncate>
             </button>
             <button type="button" role="menuitem" aria-label={`${SAY().close} (${i.title})`} onClick={() => onClose(i.id)} className="inline-flex size-11 flex-none items-center justify-center text-muted-foreground outline-hidden hover:bg-surface-hover focus-visible:bg-surface-hover"><X aria-hidden className="size-4" /></button>
@@ -96,7 +95,7 @@ function SheetHandle({ items, onRestore, onClose, handle }: { items: TrayItem[];
         </div></div>
       </div>
       <button ref={handle} type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)} className="flex min-h-11 w-full items-center justify-center gap-2 px-4 text-sm font-medium focus-ring-inset">
-        {needs > 0 && <StatusDot status="needs" />}<span>{SAY().count(items.length, needs)}</span>
+        {needs > 0 && <StatusMark status="needs" />}<span>{SAY().count(items.length, needs)}</span>
         <ChevronUp aria-hidden className={cn("size-4 text-muted-foreground motion-safe:transition-transform motion-safe:duration-150", open && "rotate-180")} />
       </button>
     </section>
