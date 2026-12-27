@@ -84,6 +84,12 @@ describe("what the note says about its recording", () => {
     expect(words(d)).toEqual(say);
     expect(actions(d).map((a) => a?.label)).toEqual(labels);
   });
+  test("the text being written has the dictation mark, the summary the pencil", () => {
+    const marks = (state: "writing" | "summarising" | "ready") => noticesOf(detail({ state })).map((n) => n.work);
+    expect(marks("writing")).toEqual(["hear"]);
+    expect(marks("summarising")).toEqual(["write"]);
+    expect(marks("ready")).toEqual([]);
+  });
   test("Try again writes the failed parts, Write it anyway goes over the limit", () => {
     expect(actions(detail({ segs: [seg(1), seg(2, { state: "failed", text: null })] }))[0]).toMatchObject({ what: "text" });
     expect(actions(detail({ state: "waiting", why: "cap" }))[0]).toMatchObject({ what: "text", overCap: true });

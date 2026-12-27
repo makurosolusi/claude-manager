@@ -1,6 +1,6 @@
 // The Memory section of the Machine page: one bar over the whole RAM, then who uses it (docs/plans/smart-machine-page.md).
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, MemoryStick } from "lucide-react";
+import { AppWindow, Bot, ChevronRight, CircleDashed, Cpu, LayoutDashboard, MemoryStick, SquareTerminal, type LucideIcon } from "lucide-react";
 import type { ManagersList } from "../../server/managers.types.ts";
 import type { AppRow, ProcRow } from "../../server/machine.types.ts";
 import { TAP } from "@/components/claude.ui.tsx";
@@ -29,6 +29,7 @@ type Source = "sys" | "procs" | "apps";
 
 // Grey is for the system only; the role hues keep sessions and apps apart from it and from each other.
 const COLOR: Record<ShareId, string> = { managers: SHARE_COLORS[0], self: SHARE_COLORS[1], sessions: "var(--role-2)", apps: "var(--role-1)", system: SHARE_COLORS[3] };
+const ICON: Record<Share["id"], LucideIcon> = { managers: Bot, self: LayoutDashboard, sessions: SquareTerminal, apps: AppWindow, system: Cpu, free: CircleDashed };
 const MS_PER_MIN = 60_000;
 const MB = 1024 ** 2;
 
@@ -136,7 +137,16 @@ function System({ parts }: { parts: { name: string; bytes: number }[] }) {
   );
 }
 
-const Swatch = ({ color }: { color?: string }) => (color ? <LegendDot color={color} /> : <span aria-hidden className="size-2.5 shrink-0 rounded-full bg-foreground/20" />);
+/** The dot is the bar's legend, the icon says who it is. */
+function Swatch({ id }: { id: Share["id"] }) {
+  const Icon = ICON[id];
+  return (
+    <>
+      {id === "free" ? <span aria-hidden className="size-2.5 shrink-0 rounded-full bg-foreground/20" /> : <LegendDot color={COLOR[id]} />}
+      <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+    </>
+  );
+}
 
 /** The name and its figures: side by side when there is room, the figures on a second line on a phone. */
 function ShareLine({ name, meta, share }: { name: string; meta?: string; share: Share | undefined }) {
@@ -161,7 +171,7 @@ function ShareRow({ id, name, meta, share, open, onToggle, children }: { id: Sha
     <li data-row={id}>
       <button type="button" id={`machine-memory-${id}`} aria-expanded={open} aria-controls={body} onClick={onToggle} {...props}
         className={cn("flex min-h-11 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left focus-ring-inset hover:bg-muted/50", active && "bg-muted/50")}>
-        <Swatch color={COLOR[id]} />
+        <Swatch id={id} />
         <ShareLine name={name} meta={meta} share={share} />
         <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
       </button>
@@ -289,7 +299,7 @@ export function MemorySection({ facts, readOnly, busy, onStop, onStopAll, onStop
           <ShareRow key={r.id} id={r.id} name={shares.get(r.id)?.label ?? SMART_SAY().share[r.id]} meta={r.meta} share={shares.get(r.id)} open={opened.has(r.id)} onToggle={() => toggle(r.id)}>{r.body}</ShareRow>
         ))}
         <li data-row="free" className="flex min-h-11 items-center gap-2 px-1">
-          <Swatch />
+          <Swatch id="free" />
           <ShareLine name={free.label} share={free} />
           <span aria-hidden className="size-4 shrink-0" />
         </li>

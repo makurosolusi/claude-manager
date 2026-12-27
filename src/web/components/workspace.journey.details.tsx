@@ -8,7 +8,7 @@ import type { Act } from "@/lib/act.ts";
 import { cn } from "@/lib/cn.ts";
 import { taskWhy } from "@/lib/host.words.ts";
 import { requestCostText } from "@/lib/message.fate.ts";
-import { agoText, isOwnStep, journeyWord, rowName, stepWord, timeText } from "@/lib/workspace.journey.ts";
+import { agoText, isChecked, isOwnStep, journeyWord, rowName, stepWord, timeText } from "@/lib/workspace.journey.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import { words } from "../../lang/lang.ts";
 import { withoutMarks } from "../../attachments/picture.marks.ts";
@@ -41,9 +41,10 @@ const ROW_TITLE_CHARS = 40;
 /** Text compared for saying the same thing: spacing and a closing dot aside. */
 const plain = (t: string) => t.replace(/\s+/g, " ").trim().replace(/\.$/, "");
 
-/** What happens with a request that has no steps of its own to show. */
-function nowText(j: Journey): string {
+/** What happens with a request that has no steps of its own to show; null when its row says it whole: finished, being checked. */
+function nowText(j: Journey): string | null {
   if (j.held) return SAY().idle;
+  if (isChecked(j)) return null;
   const why = j.steps[0]?.why;
   if (why) return taskWhy(why);
   if (j.state === "next") return SAY().notStarted;

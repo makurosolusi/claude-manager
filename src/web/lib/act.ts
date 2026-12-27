@@ -16,17 +16,17 @@ import { activityOf, type Mood } from "./workspace.turn.ts";
 // What a manager, helper or chat is doing: one name per activity, drawn the same everywhere (components/act.mark.tsx).
 // docs/plans/activity-marks.md
 
-export type Act = "think" | "write" | "run" | "read" | "look" | "web" | "plan" | "send" | "brain" | "speak" | "tool" | "helpers" | "you" | "failed" | "done" | "paused" | "asleep";
+export type Act = "think" | "write" | "run" | "read" | "look" | "web" | "plan" | "send" | "brain" | "speak" | "hear" | "save" | "tool" | "helpers" | "you" | "failed" | "done" | "paused" | "asleep";
 
 export const ACT_TONE: Record<Act, ToneKey> = {
-  think: "info", write: "info", run: "info", read: "info", look: "info", web: "info", plan: "info", send: "info", brain: "info", speak: "info", tool: "info", helpers: "neutral", you: "warning",
+  think: "info", write: "info", run: "info", read: "info", look: "info", web: "info", plan: "info", send: "info", brain: "info", speak: "info", hear: "info", save: "info", tool: "info",helpers: "neutral", you: "warning",
   failed: "danger", done: "success", paused: "neutral", asleep: "neutral",
 };
 
 const SAY = words(
   {
     think: "Thinking", write: "Editing files", run: "Running a command", read: "Reading", look: "Searching", web: "On the web", helpers: "Waiting for helpers",
-    plan: "Updating the tasks", send: "Sending a message", brain: "Checking its notes", speak: "Speaking", tool: "Using a tool",
+    plan: "Updating the tasks", send: "Sending a message", brain: "Checking its notes", speak: "Speaking", hear: "Writing down what was said", save: "Saving", tool: "Using a tool",
     you: "Waiting for you", failed: "Failed", done: "Done", paused: "Paused", asleep: "Idle",
     helpersOf: (n: number) => `Waiting on ${plural(n, "helper")}`,
     permission: (what: string) => `permission: ${what}`, question: "an answer to its question", planOk: "your OK on its plan",
@@ -34,7 +34,7 @@ const SAY = words(
   },
   {
     think: "Berpikir", write: "Mengubah file", run: "Menjalankan perintah", read: "Membaca", look: "Mencari", web: "Membuka web", helpers: "Menunggu helper",
-    plan: "Memperbarui tugas", send: "Mengirim pesan", brain: "Membuka catatan", speak: "Berbicara", tool: "Memakai tool",
+    plan: "Memperbarui tugas", send: "Mengirim pesan", brain: "Membuka catatan", speak: "Berbicara", hear: "Menuliskan ucapan", save: "Menyimpan", tool: "Memakai tool",
     you: "Menunggu Anda", failed: "Gagal", done: "Selesai", paused: "Dijeda", asleep: "Menganggur",
     helpersOf: (n) => `Menunggu ${fmtInt(n)} helper`,
     permission: (what) => `izin: ${what}`, question: "jawaban atas pertanyaannya", planOk: "persetujuan atas rencananya",

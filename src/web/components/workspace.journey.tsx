@@ -1,23 +1,22 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { ChevronRight, ChevronsUpDown, Minus } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, MessageCircleQuestion, Minus } from "lucide-react";
 import type { Topic } from "../../board/board.types.ts";
 import type { Journey } from "../../board/journey.types.ts";
-import { ActMark } from "@/components/act.mark.tsx";
+import { SENTENCE } from "@/components/requests.row.tsx";
+import { StateBadge } from "@/components/state.badge.tsx";
 import { TOPIC_COLOR, TopicTag } from "@/components/topic.tag.tsx";
 import { JourneyDetails } from "@/components/workspace.journey.details.tsx";
 import { useDrawnCards } from "@/components/workspace.journey.incard.tsx";
 import { usePresence } from "@/components/workspace.journey.presence.tsx";
-import { LiveDot } from "@/components/live.dot.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import type { Act } from "@/lib/act.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { cn } from "@/lib/cn.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
 import { NOW_TICK_MS, useNow } from "@/lib/now.ts";
 import { toggleTopic, useTopicFocus } from "@/lib/topic.focus.ts";
-import { JOURNEY_TONE, journeyLabel, journeyWord, orderJourneys, progressOf, readFolded, revealDelta, rowName, saveFolded } from "@/lib/workspace.journey.ts";
+import { journeyKind, journeyLabel, orderJourneys, progressOf, readFolded, revealDelta, rowName, saveFolded } from "@/lib/workspace.journey.ts";
 import { useShortWindow } from "@/lib/short.window.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import { words } from "../../lang/lang.ts";
@@ -37,9 +36,6 @@ const SAY = words(
   },
 );
 
-/** The activity of a whole request, on its row; other states keep a plain dot. */
-const HEAD_ACT: Partial<Record<Journey["state"], Act>> = { working: "think", waiting: "you", stuck: "failed" };
-
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 /** The card never grows past this share of the screen (less on phones); a long journey scrolls inside it. */
 const MAX_H = "max-h-[30vh] sm:max-h-[45vh]";
@@ -55,24 +51,23 @@ const END_SLACK_PX = 2;
 /** Requests listed before "N more". */
 const MAX_ROWS = 3;
 
-function StateMark({ j }: { j: Journey }) {
-  const waiting = j.waiting.length > 0;
-  const act = waiting ? "you" : HEAD_ACT[j.state];
-  const label = waiting ? journeyWord("waiting") : journeyLabel(j);
-  return act ? <span role="img" aria-label={label} className="inline-flex shrink-0"><ActMark act={act} size={12} /></span> : <LiveDot tone={JOURNEY_TONE[j.state]} pulse={false} label={label} />;
+/** The colour, icon and movement the "My requests" card gives this request. */
+function lookOf(j: Journey, now: number) {
+  const { kind, lying } = journeyKind(j, now);
+  const [tone, Icon, motion] = SENTENCE[kind];
+  return { tone: lying ? "danger" as const : tone, Icon, motion };
 }
 
 /** A request's two lines: its name and state, then the bar of finished steps with where it is, or just what happens now. */
-function RowText({ j, topic, word, hidePaths }: { j: Journey; topic: Topic | undefined; word: string | undefined; hidePaths: boolean | undefined }) {
-  const waiting = j.waiting.length > 0;
+function RowText({ j, topic, word, hidePaths, now }: { j: Journey; topic: Topic | undefined; word: string | undefined; hidePaths: boolean | undefined; now: number }) {
   const { percent, text } = progressOf(j);
   const line = taskText(text, hidePaths);
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-      <span className="flex min-w-0 items-center gap-2">
-        <TopicTag topic={{ ...topic, name: rowName(j.title, topic?.name) }} hidePaths={hidePaths} className="flex-1 text-sm" />
-        <StateMark j={j} />
-        <ToneBadge tone={waiting ? "warning" : JOURNEY_TONE[j.state]} className="shrink-0">{waiting ? journeyWord("waiting") : word ?? journeyLabel(j)}</ToneBadge>
+      {/* A long state goes under the name instead of squeezing it. */}
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+        <TopicTag topic={{ ...topic, name: rowName(j.title, topic?.name) }} hidePaths={hidePaths} className="min-w-32 flex-1 text-sm" />
+        <ToneBadge tone={lookOf(j, now).tone} className="shrink-0">{word ?? journeyLabel(j, now)}</ToneBadge>
       </span>
       <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
         {percent !== null && (
@@ -141,7 +136,7 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, onAsk, chat
   const topicOf = (o: Journey) => topics?.find((t) => t.id === o.requestId);
   const nameOf = (o: Journey) => rowName(o.title, topicOf(o)?.name);
   const askButton = (o: Journey, className: string) => onAsk && !readOnly && (
-    <Button type="button" size="xs" variant="outline" className={className} aria-label={tx.askAbout(mask(nameOf(o)))} onClick={() => { pickTask(o.requestId, o.title); onAsk(); }}>{tx.ask}</Button>
+    <Button type="button" size="xs" variant="outline" className={className} aria-label={tx.askAbout(mask(nameOf(o)))} onClick={() => { pickTask(o.requestId, o.title); onAsk(); }}><MessageCircleQuestion aria-hidden className="max-sm:hidden" />{tx.ask}</Button>
   );
   // The button he pressed is gone after the change: the keyboard focus moves to the one that undoes it.
   const fold = (next: boolean) => {
@@ -155,7 +150,7 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, onAsk, chat
       <section aria-label={tx.region} className="flex min-w-0 flex-col rounded-lg bg-card">
         <button ref={toggle} type="button" aria-expanded={false} aria-label={tx.expand} title={tx.expand} onClick={() => fold(false)}
           className={cn("flex min-w-0 cursor-pointer items-center gap-2 px-3 text-left hover:bg-surface-hover", THIN, FOCUS, "focus-visible:-outline-offset-2")}>
-          <StateMark j={first} />
+          <span title={journeyLabel(first, now)} className="inline-flex shrink-0"><StateBadge size="sm" {...lookOf(first, now)} /></span>
           <TopicTag topic={{ ...topicOf(first), name: nameOf(first) }} hidePaths={hidePaths} className="flex-1 text-xs text-muted-foreground" />
           {list.length > 1 && <span className="shrink-0 text-xs text-muted-foreground">+{list.length - 1}</span>}
           <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -186,7 +181,8 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, onAsk, chat
                 <div className="flex min-w-0 items-center">
                   <button type="button" aria-pressed={focus === o.requestId} onClick={() => toggleTopic(chatId ?? "", o.requestId)}
                     className={cn("flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-1 min-h-11 text-left hover:bg-surface-hover", focus === o.requestId && "bg-accent", FOCUS, "focus-visible:-outline-offset-2")}>
-                    <RowText j={o} topic={topicOf(o)} hidePaths={hidePaths} word={team && list.length === 1 && o.state === "working" ? team.word : undefined} />
+                    <StateBadge size="sm" {...lookOf(o, now)} />
+                    <RowText j={o} topic={topicOf(o)} hidePaths={hidePaths} now={now} word={team && list.length === 1 && journeyKind(o, now).kind === "working" ? team.word : undefined} />
                   </button>
                   {/* On a phone "Ask" is in the strip's details, which a row with a card does not open. */}
                   {askButton(o, show ? "max-sm:min-h-11 max-sm:min-w-11" : "max-sm:hidden")}

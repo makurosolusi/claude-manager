@@ -65,6 +65,13 @@ describe("memory section", () => {
     expect(out).toContain("pid 4242");
   });
 
+  test("each part has its own icon beside its name, after the dot that is the bar's legend", () => {
+    const view = firstView(render());
+    const icons = ["managers", "self", "sessions", "apps", "system", "free"].map((id) =>
+      new RegExp(`<li data-row="${id}"[\\s\\S]*?<span aria-hidden="true"[^>]*rounded-full[^>]*></span><svg[^>]*class="[^"]*lucide-([a-z-]+)[^"]*"[^>]*aria-hidden="true"`).exec(view)?.[1]);
+    expect(icons).toEqual(["bot", "layout-dashboard", "terminal-square", "app-window", "cpu", "circle-dashed"]);
+  });
+
   test("apps opened: idle time, Show and Close; protected apps are not listed; read-only drops the buttons", () => {
     const view = firstView(render({ open: "apps" }));
     expect(view).toContain("Chrome");

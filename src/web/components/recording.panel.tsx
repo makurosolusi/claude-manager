@@ -7,6 +7,7 @@ import { RecorderBig, useRecordsHere } from "@/components/recording.wave.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
+import type { Act } from "@/lib/act.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt, fmtUsd, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
@@ -227,7 +228,7 @@ export function RecordingPlayer({ p }: { p: PlayerState }) {
 
 // --- the state of the text and the summary
 
-interface Notice { text: ReactNode; work?: boolean; action?: { label: string; what: "text" | "summary"; overCap?: boolean; disabled?: boolean } }
+interface Notice { text: ReactNode; /** The work going on, as its mark. */ work?: Act; action?: { label: string; what: "text" | "summary"; overCap?: boolean; disabled?: boolean } }
 
 const SAY = words(
   {
@@ -290,8 +291,8 @@ export function noticesOf(d: RecDetail): Notice[] {
     case "held": return d.price
       ? [{ text: t.heldSend(d.price.provider), action: { label: t.write, what: "text" } }]
       : [{ text: <>{t.heldNoKey}{keyLink()}{t.end}</>, action: { label: t.write, what: "text", disabled: true } }];
-    case "writing": return [{ work: true, text: t.writing(writtenOf(d).written, parts.length) }];
-    case "summarising": return [{ work: true, text: t.summarising }];
+    case "writing": return [{ work: "hear", text: t.writing(writtenOf(d).written, parts.length) }];
+    case "summarising": return [{ work: "write", text: t.summarising }];
     case "waiting":
       if (why === "no-key") return [{ text: <>{t.noKeyBefore}{keyLink()}{t.noKeyAfter}</> }];
       if (why === "cap") return [{ text: t.cap, action: { label: t.anyway, what: "text", overCap: true } }];
@@ -346,7 +347,7 @@ export function RecordingHead({ rec, id, readOnly, hidden }: { rec: RecordingSta
       <div role="status" className="flex flex-col gap-1 empty:hidden">
         {noticesOf(d).map((n, i) => (
           <div key={i} className={NOTE_LINE}>
-            <p className="flex min-w-0 flex-1 items-center gap-2">{n.work && <ActMark act="write" />}<span className="min-w-0">{n.text}</span></p>
+            <p className="flex min-w-0 flex-1 items-center gap-2">{n.work && <ActMark act={n.work} />}<span className="min-w-0">{n.text}</span></p>
             {n.action && <Button size="sm" variant="outline" disabled={readOnly || rec.busy || n.action.disabled}
               onClick={() => { const { what, overCap } = n.action!; rec.act(() => retryRecording(note, { what, ...(overCap ? { overCap } : {}) })); }}>{n.action.label}</Button>}
           </div>

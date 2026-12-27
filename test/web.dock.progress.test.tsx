@@ -15,13 +15,19 @@ describe("the progress line", () => {
     expect(out).toContain('aria-label="Progress of Login"');
     expect(out).toContain('aria-valuenow="3"');
     expect(out).toContain("width:50%");
-    expect(progressText("Login", journey())).toBe("Login · 3 of 6");
+    expect(progressText("Login", journey())).toBe("Login · 3 of 6 tasks done");
+    expect(out).toContain('<span class="shrink-0">3 of 6 tasks done</span>');
     setCurrentLang("id");
     try {
-      expect(progressText("Login", journey())).toBe("Login · 3 dari 6");
+      expect(progressText("Login", journey())).toBe("Login · 3 dari 6 tugas selesai");
     } finally {
       setCurrentLang("en");
     }
+  });
+  test("a long name goes on its own line, so the count is never cut", () => {
+    const out = renderToStaticMarkup(createElement(Progress, { j: journey(), name: "Perbaiki halaman pendaftaran dan masuk" }));
+    expect(out).toMatch(/^<div class="[^"]*flex-wrap/);
+    expect(out).toMatch(/<\/span><span class="[^"]*basis-52[^"]*"><span role="progressbar"/);
   });
   test("is of the request being worked on; finished, held and single-step ones have none", () => {
     expect(progressOf([journey({ requestId: 1, state: "waiting" }), journey({ requestId: 2 })])?.requestId).toBe(2);

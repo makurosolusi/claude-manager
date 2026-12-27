@@ -130,7 +130,7 @@ describe("the pill", () => {
     const paused = html(pill({ phase: "paused" }));
     expect(paused).not.toContain("data-act");
     expect(paused).toContain("lucide-pause");
-    expect(html(pill({ phase: "stopping" }))).toContain('data-act="write"');
+    expect(html(pill({ phase: "stopping" }))).toContain('data-act="save"');
   });
   test("paused, saving, left behind by a reload, and in another place", () => {
     expect(text(pill({ phase: "paused" }))).toBe("|wave|Paused 12:04|Resume|Stop|");
