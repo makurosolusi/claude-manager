@@ -53,6 +53,13 @@ function harness(o: { paused?: boolean; spend?: Record<string, number>; check?: 
 }
 
 describe("starting runs", () => {
+  test("an ask job is never carried out as an agent job", async () => {
+    await createJob({ type: "ask", agent: "", project: resolve("/work/a"), brief: "do it", title: "Ask job", deliver: "telegram", needs: ["project"], schedule: { every: 15, tz: "UTC" } }, "owner", T0);
+    const h = harness();
+    await h.tick(15);
+    expect(h.sent[0]!.text).not.toContain("Delegate to");
+  });
+
   test("a job's division starts that division's manager agent; a host without config fails the start", async () => {
     const config = addDivision(await loadConfig(), { id: "frontend", template: "frontend" }).config;
     await createJob({ ...sched(), division: "frontend" }, "owner", T0);

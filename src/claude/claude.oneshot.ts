@@ -40,7 +40,8 @@ export type OneshotRun = (argv: string[], opts: RunOptions) => Promise<RunResult
 
 /** What a background AI call is for; the Activity page words each one (work.row.tsx). */
 export type AiPurpose =
-  | "memory_update" | "memory_tidy" | "recording_summary" | "contact_reply" | "side_question" | "away_summary" | "voice_summary" | "connection_check" | "vision_check";
+  | "memory_update" | "memory_tidy" | "recording_summary" | "contact_reply" | "side_question" | "away_summary" | "voice_summary" | "connection_check" | "vision_check"
+  | "scheduled_ask";
 /** Why a call failed, as a category only: the error text can quote the prompt or the answer. */
 export type AiWhy = "timeout" | "limit" | "signin" | "bad_answer" | "other";
 
@@ -79,6 +80,8 @@ export interface OneshotInput {
   model: string;
   budgetUsd: number;
   timeoutMs?: number;
+  /** The only built-in tools of this run, allowed without asking. Unset: no tool at all. */
+  tools?: readonly ("WebSearch" | "WebFetch")[];
   claudeBin: string;
   /** Replaces the process spawn; tests only. */
   run?: OneshotRun;
@@ -90,17 +93,22 @@ export interface OneshotInput {
 
 /**
  * The argv after the binary; every flag is verified against `claude --help` and PLAN/12 §1.
- * Isolation: `--tools ""` removes the built-in tools; `--strict-mcp-config` without `--mcp-config` loads no MCP server;
+ * Isolation: `--tools ""` removes the built-in tools (with `tools` only those exist, and `--allowedTools` lets them run,
+ * since `--permission-prompts none` denies what would ask); `--strict-mcp-config` without `--mcp-config` loads no MCP server;
  * `--setting-sources ""` loads no user/project/local settings (so no permissions, plugins, hooks or ~/.claude/CLAUDE.md,
  * verified by asking the model). Still loaded: managed (policy) settings and the `claude` binary's own defaults. With
  * an API key `--bare` also skips hooks, auto-memory and keychain reads.
  */
-export const oneshotArgs = (o: { model: string; systemPrompt: string; schema: object; budgetUsd: number; bare: boolean }): string[] => [
-  "-p", "--model", o.model, "--output-format", "json", "--json-schema", JSON.stringify(o.schema),
-  "--no-session-persistence", "--permission-prompts", "none", "--max-budget-usd", String(o.budgetUsd),
-  "--system-prompt", o.systemPrompt, "--tools", "", "--strict-mcp-config", "--setting-sources", "",
-  ...(o.bare ? ["--bare"] : []),
-];
+export const oneshotArgs = (o: { model: string; systemPrompt: string; schema: object; budgetUsd: number; bare: boolean; tools?: OneshotInput["tools"] }): string[] => {
+  const tools = o.tools?.join(",") ?? "";
+  return [
+    "-p", "--model", o.model, "--output-format", "json", "--json-schema", JSON.stringify(o.schema),
+    "--no-session-persistence", "--permission-prompts", "none", "--max-budget-usd", String(o.budgetUsd),
+    "--system-prompt", o.systemPrompt, "--tools", tools, ...(tools ? ["--allowedTools", tools] : []),
+    "--strict-mcp-config", "--setting-sources", "",
+    ...(o.bare ? ["--bare"] : []),
+  ];
+};
 
 export const CANCELLED_CAUSE = "cancelled: the host is stopping";
 
@@ -192,7 +200,7 @@ export async function oneshot(inp: OneshotInput): Promise<{ value: unknown; cost
   let spent: number | null = null; // unknown until the run reports it
   try {
     const bare = Boolean(src.ANTHROPIC_API_KEY); // presence only; the value is never read out
-    const argv = [inp.claudeBin, ...oneshotArgs({ model: inp.model, systemPrompt: inp.systemPrompt, schema: inp.schema, budgetUsd: inp.budgetUsd, bare })];
+    const argv = [inp.claudeBin, ...oneshotArgs({ model: inp.model, systemPrompt: inp.systemPrompt, schema: inp.schema, budgetUsd: inp.budgetUsd, bare, tools: inp.tools })];
     let res: RunResult;
     try {
       res = await (inp.run ?? defaultRun)(argv, { cwd: dir, env, stdin: sealPrompt(inp.prompt), timeoutMs, signal: inp.signal });

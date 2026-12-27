@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readAnswer } from "../src/jobs/job.answer.ts";
 import { createJob, getJob, pauseJob, startRun } from "../src/jobs/job.store.ts";
 import { jobTools } from "../src/mcp/mcp.jobs.ts";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
@@ -42,6 +43,15 @@ describe("job_report", () => {
     await call("job_report", { runId: run.id, status: "failed", summary: "tests broke" });
     expect(await getJob(j.id)).toMatchObject({ failStreak: 1, lastResult: "tests broke" });
   });
+});
+
+test("job_report keeps an ask run's whole result and refuses ok without it", async () => {
+  const j = await createJob({ type: "ask", agent: "", project: "/work/a", brief: "do it", title: "Ask job", deliver: "telegram", needs: ["project"], schedule: { every: 60, tz: "UTC" } }, "owner");
+  const run = await startRun(j.id, "m1");
+  expect((await call("job_report", { runId: run.id, status: "ok", summary: "done" })).text).toMatch(/answer is required/);
+  expect((await call("job_report", { runId: run.id, status: "ok", summary: "done", answer: "x".repeat(4001) })).text).toMatch(/at most 4000/);
+  expect(await call("job_report", { runId: run.id, status: "ok", summary: "done", answer: "all of it" })).not.toMatchObject({ error: true });
+  expect(readAnswer(j.id, run.id)).toBe("all of it");
 });
 
 test("job_list shows this project's active and paused jobs only", async () => {

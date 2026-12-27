@@ -1,8 +1,13 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { signalGroup } from "../machine/process.group.ts";
 import type { Config } from "../config/config.store.ts";
+import { appDir } from "../app.paths.ts";
 import { finishRun, startRun } from "../jobs/job.store.ts";
-import type { Job, JobRun } from "../jobs/job.types.ts";
+import { isEndless, type Job, type JobRun } from "../jobs/job.types.ts";
+import { CENTRAL_AGENT } from "./central.ts";
+import { askPrompt } from "./job.light.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 import { resolveStartAgent } from "./manager.spawn.ts";
 
@@ -21,14 +26,23 @@ export interface JobRunnerDeps {
   loadConfig?: () => Config | Promise<Config>;
   /** test-only: replaces the real shell run of a loop's checkCmd. */
   check?: (cmd: string, cwd: string) => Promise<{ exit: number; ms: number }>;
+  /** The app's language setting, for an ask run's wake text; null when unset. */
+  language?: () => string | null;
 }
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /** The app turn a run starts with; the run id is what `job_report` needs. */
-export function jobWakeText(job: Job, run: JobRun, lastCheckExit?: number): string {
+export function jobWakeText(job: Job, run: JobRun, lastCheckExit?: number, now = new Date(), language: string | null = null): string {
+  const head = `[claude-manager] Job ${job.id} run ${run.n}${isEndless(job) ? "" : `/${job.caps.maxRuns}`} (${job.type}). Unattended: never push, deploy or release.`;
+  if (job.type === "ask") return [
+    head,
+    "Do this yourself:",
+    askPrompt(job, now, language),
+    `When it is done, call job_report with run ${run.id}, status ok or failed, a one-paragraph summary, and the whole result in \`answer\`.`,
+  ].join("\n\n");
   return [
-    `[claude-manager] Job ${job.id} run ${run.n}/${job.caps.maxRuns} (${job.type}). Unattended: never push, deploy or release.`,
+    head,
     `Delegate to ${job.agent}: ${job.brief}`,
     job.lastResult ? `Last result: ${job.lastResult}` : "",
     lastCheckExit !== undefined && lastCheckExit !== 0 ? `The check is still failing (exit ${lastCheckExit}).` : "",
@@ -47,7 +61,14 @@ export async function startJobRun(d: JobRunnerDeps, job: Job, lastCheckExit: num
     if (!d.loadConfig) throw new CliError(`job ${job.id}: this host cannot resolve divisions`, 1, "conflict");
     agent = resolveStartAgent(await d.loadConfig(), { division: job.division, cwd: job.project });
   }
-  const rec = await d.registry.start({ cwd: job.project, separate: true, unattended: true, ...(agent ? { agent } : {}) });
+  let cwd = job.project;
+  // A request that belongs to no project runs in Central's folder.
+  if (job.type === "ask" && !cwd) {
+    cwd = join(appDir(), "central");
+    mkdirSync(cwd, { recursive: true, mode: 0o700 });
+    agent = CENTRAL_AGENT;
+  }
+  const rec = await d.registry.start({ cwd, separate: true, unattended: true, ...(agent ? { agent } : {}) });
   let run: JobRun;
   try {
     run = await startRun(job.id, rec.id, now);
@@ -56,7 +77,7 @@ export async function startJobRun(d: JobRunnerDeps, job: Job, lastCheckExit: num
     throw err;
   }
   try {
-    await d.registry.send(rec.id, jobWakeText(job, run, lastCheckExit), crypto.randomUUID(), "app");
+    await d.registry.send(rec.id, jobWakeText(job, run, lastCheckExit, now, d.language?.() ?? null), crypto.randomUUID(), "app");
   } catch (err) {
     await finishRun(run.id, { status: "failed", summary: `the brief could not be sent: ${msg(err)}` }, "system", now);
     await endSession(d, rec.id, true);

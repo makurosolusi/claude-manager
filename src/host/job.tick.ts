@@ -6,8 +6,10 @@ import { callNameOf } from "../web/lib/manager.callname.ts";
 import { managerName } from "../web/lib/plain.names.ts";
 import { changedNothing, passingFailure, RETRY_WAIT_MS } from "../jobs/job.retry.ts";
 import { expireJobs, finishRun, listJobs, pauseJob, recordCheck, skipRun, startRun, takeNotices } from "../jobs/job.store.ts";
-import type { Job } from "../jobs/job.types.ts";
-import { endSession, runCheck, startJobRun, type JobRunnerDeps } from "./job.runner.ts";
+import type { Job, JobRun } from "../jobs/job.types.ts";
+import { checkDrafts, sendPending, startAsk, type AskDeps } from "./job.ask.ts";
+import { isLightRunning } from "./job.light.ts";
+import { endSession, runCheck, startJobRun } from "./job.runner.ts";
 
 // The host's job tick (every minute): expire, close runs that ended or overran, run loop checks, then start due jobs
 // within the caps (D9): runs at once, overlap = skip, per-run time, per-job daily spend, global budget pause.
@@ -16,7 +18,7 @@ export const JOB_INTERVAL_MS = 60_000;
 const MIN_MS = 60_000;
 const LIST_LIMIT = 200;
 
-export interface JobTickDeps extends JobRunnerDeps {
+export interface JobTickDeps extends AskDeps {
   /** True while the global budget pauses managers: no job starts then. */
   budgetPaused: () => boolean;
   /** USD one session has spent today, null when unknown. */
@@ -68,6 +70,9 @@ export async function jobTick(d: JobTickDeps): Promise<void> {
       d.announce(title, body, dash);
     }
     await sweepRuns(d, now);
+    await checkDrafts(d, now);
+    // Answers of session runs, reported since the last pass; a finished once job is "done" by now.
+    await sendPending(d, (await listJobs({ limit: LIST_LIMIT })).items.filter((j) => j.status === "active" || j.status === "paused" || j.status === "done"), now);
     if (d.budgetPaused()) return;
     await startDue(d, now);
   } catch (err) {
@@ -86,6 +91,12 @@ async function sweepRuns(d: JobTickDeps, now: Date): Promise<void> {
   for (const r of running) {
     try {
       const job = (await listJobs({ limit: LIST_LIMIT })).items.find((j) => j.id === r.jobId);
+      if (job?.type === "ask" && r.managerId === "") {
+        await closeLostLightRun(d, job, r, now);
+        continue;
+      }
+      // A trial's failure tells nobody: its card shows it.
+      const tell = job?.draft ? () => {} : d.notify;
       const rec = d.registry.list().find((m) => m.id === r.managerId);
       const over = job && now.getTime() - Date.parse(r.startedAt) >= job.caps.maxRuntimeMin * MIN_MS;
       const gone = !rec || rec.pid === null;
@@ -105,8 +116,8 @@ async function sweepRuns(d: JobTickDeps, now: Date): Promise<void> {
         retry,
       }, "system", now);
       if (res.job.retryOf === r.id) d.log(`job ${r.jobId}: run ${r.n} failed and changed nothing, it is tried once more`);
-      else d.notify(`Job ${r.jobId} run ${r.n} ${over ? "timed out" : "failed"}${r.retryOf ? " (tried twice)" : ""}`);
-      if (res.job.status === "paused") d.notify(`Job ${r.jobId} paused (${res.job.pauseReason})`);
+      else tell(`Job ${r.jobId} run ${r.n} ${over ? "timed out" : "failed"}${r.retryOf ? " (tried twice)" : ""}`);
+      if (res.job.status === "paused") tell(`Job ${r.jobId} paused (${res.job.pauseReason})`);
       await endSession(d, r.managerId, true);
     } catch (err) {
       d.log(`job run ${r.id}: could not close it: ${msg(err)}`);
@@ -114,6 +125,16 @@ async function sweepRuns(d: JobTickDeps, now: Date): Promise<void> {
   }
   // Unattended sessions whose run is over (reported, or from a previous host) end once quiet.
   for (const m of d.registry.list()) if (m.unattended && !live.has(m.id)) await endSession(d, m.id, false);
+}
+
+/** A light run nobody is carrying out any more (the app restarted): closed as failed and tried once more. */
+async function closeLostLightRun(d: JobTickDeps, job: Job, r: JobRun, now: Date): Promise<void> {
+  // It may have ended since the running runs were read.
+  if (isLightRunning(r.id) || getRun(r.id)?.status !== "running") return;
+  const res = await finishRun(r.id, { status: "failed", summary: "the app was restarted", retry: !r.retryOf }, "system", now);
+  if (res.job.retryOf === r.id || job.draft) return;
+  d.notify(`Job ${job.id} run ${r.n} failed: the app was restarted`);
+  if (res.job.status === "paused") d.notify(`Job ${job.id} paused (${res.job.pauseReason})`);
 }
 
 /** Today's spend of a job: its runs from midnight, each by its own session's spend. */
@@ -125,7 +146,9 @@ function spentToday(d: JobTickDeps, job: Job, now: Date): number {
 async function startDue(d: JobTickDeps, now: Date): Promise<void> {
   const max = d.maxConcurrent ?? DEFAULT_CONCURRENT_RUNS;
   let count = runningRuns().length;
-  for (const job of (await listJobs({ status: "active", limit: LIST_LIMIT })).items) {
+  // A draft's trial is paused but asked for with Run now.
+  const jobs = (await listJobs({ limit: LIST_LIMIT })).items.filter((j) => j.status === "active" || (j.status === "paused" && j.draft?.saved === false && j.runNowAt));
+  for (const job of jobs) {
     try {
       let lastCheck: number | undefined;
       const last = job.lastRunId ? getRun(job.lastRunId) : undefined;
@@ -135,13 +158,18 @@ async function startDue(d: JobTickDeps, now: Date): Promise<void> {
         if (after.status !== "active") continue;
         lastCheck = check.exit;
       } else lastCheck = last?.check?.exit;
-      if (!job.nextDueAt || Date.parse(job.nextDueAt) > now.getTime()) continue;
+      const due = job.status === "paused" ? job.runNowAt : job.nextDueAt;
+      if (!due || Date.parse(due) > now.getTime()) continue;
       if (job.type === "telegram") {
         await sendTelegramJob(d, job, now);
         continue;
       }
       if (last?.status === "running") {
         await skipRun(job.id, now);
+        continue;
+      }
+      if (job.type === "ask") {
+        if (await startAsk(d, job, spentToday(d, job, now), count < max, now)) count++;
         continue;
       }
       if (spentToday(d, job, now) >= job.caps.usdPerDay) {
