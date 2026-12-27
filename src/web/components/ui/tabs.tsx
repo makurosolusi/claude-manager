@@ -1,10 +1,11 @@
 import type { KeyboardEvent, ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { cn } from "@/lib/cn.ts";
 import { SELECTED_FILL, SELECTED_LINE } from "@/lib/selected.style.ts";
 
-/** One tab. `marker` is a small mark after the label (an unread dot); `count` a muted number. */
-export interface TabItem<T extends string = string> { id: T; label: string; count?: number; marker?: ReactNode }
+/** One tab. `icon` stands before the label; `marker` is a small mark after the label (an unread dot); `count` a muted number. */
+export interface TabItem<T extends string = string> { id: T; label: string; icon?: LucideIcon; count?: number; marker?: ReactNode }
 
 /** Props of Tabs. */
 export interface TabsProps<T extends string> {
@@ -75,6 +76,7 @@ export function Tabs<T extends string>({ items, value, onChange, label, idBase, 
               className={cn(TAB, line ? LINE : SEGMENT, dense && "px-2 text-xs", on
                 ? (line ? SELECTED_LINE : SELECTED_FILL)
                 : cn(IDLE, line && "border-transparent"))}>
+              {t.icon && <t.icon aria-hidden className={cn("mr-1.5 shrink-0", dense ? "size-3.5" : "size-4")} />}
               {t.label}
               {t.count !== undefined && <span className="ml-1.5 tabular-nums text-fg-subtle">{t.count}</span>}
               {t.marker !== undefined && <span className="ml-1.5 inline-flex">{t.marker}</span>}

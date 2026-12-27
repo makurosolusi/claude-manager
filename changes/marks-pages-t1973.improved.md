@@ -1,1 +1,1 @@
-Tasks, sessions, projects, agents, divisions, messages and schedules now show a picture before states, project names, priorities and models, so you can tell them apart at a glance. [Open Tasks](#/tasks)
+Tasks, sessions, projects, agents, divisions, messages and schedules now show a picture before states, project names, priorities and models, and every page tab wears the picture of the page it opens, so you can tell them apart at a glance. [Open Tasks](#/tasks)

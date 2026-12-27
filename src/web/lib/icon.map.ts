@@ -1,8 +1,8 @@
 import {
-  Activity, ArrowDown, Bug, CircleAlert, CircleStop, Trash2, ClipboardCheck, ClipboardList, BellRing, ScrollText, BookKey, ArrowRight, ArrowUp, Ban, BookOpen, Boxes, Bot, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft,
+  Activity, ArrowDown, Bug, Cable, CircleAlert, CircleStop, Trash2, ClipboardCheck, ClipboardList, BellRing, ScrollText, BookKey, ArrowRight, ArrowUp, Ban, BookOpen, Boxes, Bot, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft,
   ChevronsRight, ChevronsUpDown, CircleCheck, CircleHelp, CirclePause, CircleSlash, Clock, Code, Coins, Columns3, Compass, Copy,
   Cpu, DatabaseZap, Ellipsis, Feather, FolderGit2, FolderOpen, FunnelX,
-  Gauge, Gem, Gift, GitBranch, Glasses, Globe,Group, Hammer, HardDrive, Inbox, Layers, LayoutDashboard, Leaf, ListFilter, ListTodo, LoaderCircle, Lock,
+  Gauge, Gem, Gift, GitBranch, Glasses, Globe,Group, Hammer, HardDrive, Inbox, Layers, LayoutDashboard, Leaf, ListChecks, ListFilter, ListTodo, LoaderCircle, Lock,
   Mail, MessageCircleQuestionMark, MessageSquare,MessagesSquare, Monitor, Moon, NotebookPen, OctagonX, PenLine, Plug, Radio, Rocket, RotateCcw, Rows3, Rows4, Scissors,
   Crown, Pencil, Search, SearchX, ShieldCheck, Shrink, SlidersHorizontal, SquareTerminal, Sun, Telescope, TextSearch, Timer, TriangleAlert, UserCog, UserRound, Users,
   Laptop, Menu, Store, Network, PanelLeftClose, PanelLeftOpen, Send, Server, ServerOff, Settings, Shield, Smile, Sparkles, WifiOff, Workflow, Wrench, X, Zap, type LucideIcon,
@@ -45,7 +45,15 @@ export const STOP_ICON: Record<string, LucideIcon> = {
 };
 
 /** Navigation icons. */
-export const NAV_ICON = { notes: NotebookPen, workspace: MessageSquare, central: MessageCircleQuestionMark, tasks: ListTodo, requests: ClipboardList, reminders: BellRing, jobs: Timer, logs: ScrollText, memory: Brain, overview: LayoutDashboard, projects: FolderGit2, sessions: MessagesSquare, agents: UserCog, divisions: Network, policy: Shield, roles: Users, live: Radio, managers: Bot, claude: Sparkles, machine: HardDrive, nodes: Server, contacts: Users, messages: Mail, telegram: Send, market: Store, faces: Smile, settings: Settings, browser: Globe, whatsnew: Gift };
+export const NAV_ICON = { notes: NotebookPen, workspace: MessageSquare, central: MessageCircleQuestionMark, tasks: ListTodo, requests: ClipboardList, reminders: BellRing, jobs: Timer, logs: ScrollText, memory: Brain, overview: LayoutDashboard, projects: FolderGit2, sessions: MessagesSquare, agents: UserCog, divisions: Network, policy: Shield, roles: Users, live: Radio, managers: Bot, claude: Sparkles, machine: HardDrive, nodes: Server, contacts: Users, messages: Mail, telegram: Send, market: Store, faces: Smile, settings: Settings, browser: Globe, whatsnew: Gift, workOverview: ListChecks, tools: Wrench };
+/** The icon of a section tab by its path: the one in the heading of the page it opens. "/inbox" is the action "Connect a device". */
+export const SECTION_ICON: Readonly<Record<string, LucideIcon>> = {
+  "/managers": NAV_ICON.managers, "/live": NAV_ICON.live, "/managers/work": NAV_ICON.workOverview, "/agents": NAV_ICON.agents, "/divisions": NAV_ICON.divisions, "/tools": NAV_ICON.tools, "/market": NAV_ICON.market,
+  "/reminders": NAV_ICON.reminders, "/jobs": NAV_ICON.jobs, "/notes": NAV_ICON.notes, "/memory": NAV_ICON.memory, "/analytics": NAV_ICON.overview, "/projects": NAV_ICON.projects, "/sessions": NAV_ICON.sessions,
+  "/machine": NAV_ICON.machine, "/remotes": NAV_ICON.nodes, "/inbox": Cable,
+};
+/** "Needs you" as a heading, tab or tile: the icon of its Overview card. */
+export const NEEDS_ICON: LucideIcon = CircleHelp;
 /** Icons for the app shell (sidebar, drawer, top bar). */
 export const SHELL_ICON = { menu: Menu, close: X, collapse: PanelLeftClose, expand: PanelLeftOpen, host: Server, hostDown: ServerOff };
 /** Icon per Claude Code config source (settings scopes, plugins, ancestor CLAUDE.md, claude-manager's own entries). */

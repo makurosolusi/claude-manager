@@ -132,6 +132,16 @@ describe("a division manager's line", () => {
   });
 });
 
+test("Needs you has its own icon; the green check is only for nothing waiting", () => {
+  const tile = (attention: { key: string; text: string; href: string }[]) => renderToStaticMarkup(<SummaryStrip host="running" attention={attention} canWrite />);
+  const calm = tile([]);
+  expect(calm.match(/lucide-circle-question-mark/g)).toHaveLength(1);
+  expect(calm.match(/lucide-circle-check\b/g)).toHaveLength(1);
+  const busy = tile([{ key: "a", text: "2 questions", href: "#/managers/needs-you" }]);
+  expect(busy.match(/lucide-circle-question-mark/g)).toHaveLength(1);
+  expect(busy).not.toMatch(/lucide-circle-check\b/);
+});
+
 describe("today's cost that could not be read", () => {
   test("shows a dash and why, never Loading or $0", () => {
     const html = renderToStaticMarkup(<SummaryStrip host="running" attention={[]} canWrite costFailed />);

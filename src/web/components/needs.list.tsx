@@ -1,5 +1,4 @@
 import { useRef, useState, type ReactNode } from "react";
-import { BellRing } from "lucide-react";
 import type { NeedItem, NeedsView } from "../../needs/needs.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { matchesSearch, searchWords } from "../../tasks/search.match.ts";
@@ -16,6 +15,7 @@ import { cardCount, CountMark, type CardView } from "@/components/workspace.dock
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
+import { NEEDS_ICON } from "@/lib/icon.map.ts";
 import { sayOf } from "@/lib/host.say.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { NEEDS_HREF } from "@/lib/managers.attention.ts";
@@ -234,8 +234,8 @@ export function NeedsSection({ readOnly, limit, allHref, skipApprovals = false, 
   if (!items.length && (searching || (!elsewhere && (limit != null || skipApprovals)))) return actions.said;
   return (
     <section aria-label={t.needs} className="flex flex-col gap-2">
-      {bare ? null : skipApprovals ? needs.count > items.length && <h2 className="text-sm font-semibold">{t.also}</h2> : (
-        <h2 className="flex items-center gap-2 text-sm font-semibold"><BellRing aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.needs}{count > 0 && <span className="text-muted-foreground tabular-nums">{searching ? items.length : count}</span>}
+      {bare ? null : skipApprovals ? needs.count > items.length && <h2 className="flex items-center gap-2 text-sm font-semibold"><NEEDS_ICON aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.also}</h2> : (
+        <h2 className="flex items-center gap-2 text-sm font-semibold"><NEEDS_ICON aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.needs}{count > 0 && <span className="text-muted-foreground tabular-nums">{searching ? items.length : count}</span>}
           {limit != null && allHref && items.length > limit && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">{t.seeAll(searching ? items.length : count)}</a>}
         </h2>
       )}

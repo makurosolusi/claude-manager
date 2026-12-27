@@ -23,7 +23,8 @@ const made = madeFiles([entry("1", [file("docs/report.md"), file("changes/x.fixe
 const view = (p: { shown?: ShownResult[]; fromYou?: boolean; tool?: boolean; made?: typeof made; initial?: ResultsTab }) => renderToStaticMarkup(createElement(ResultsView, {
   files: { managerId: "m1", refresh: 0, made: p.made ?? [], root: "p", onOpenFile: () => {} }, shown: p.shown ?? [], fromYou: !!p.fromYou, tool: !!p.tool, prefs, initial: p.initial,
 }));
-const tabs = (html: string) => [...html.matchAll(/role="tab"[^>]*>([^<]*)</g)].map((m) => m[1]);
+const TAB = /role="tab"[^>]*><svg[^>]*class="lucide lucide-([\w-]+)[^>]*aria-hidden="true"[^>]*>.*?<\/svg>([^<]*)</g;
+const tabs = (html: string) => [...html.matchAll(TAB)].map((m) => m[2]);
 
 test("the pages, documents and pictures its turns and helpers made, newest first, each once", () => {
   expect(paths([entry("3", [file("docs/report.html"), file("a.ts")]), entry("2", [file("docs/report.html"), file("plan.md", "modified")]), entry("1", [file("plan.md"), file("shot.PNG")], { kind: "worker" })]))
@@ -141,6 +142,7 @@ test("a choice with nothing in it is not offered", () => {
   expect(tabs(view({ made }))).toEqual(["From managers", "Other"]);
   expect(view({ made })).toContain("Nothing shown yet");
   expect(tabs(view({ tool: true, fromYou: true }))).toEqual(["From managers", "From you", "Other"]);
+  expect([...view({ tool: true, fromYou: true }).matchAll(TAB)].map((m) => m[1])).toEqual(["bot", "user-round", "folder-open"]);
 });
 
 test("the count is what was shown, and the closed line is the newest title, said nowhere else in the open card", () => {

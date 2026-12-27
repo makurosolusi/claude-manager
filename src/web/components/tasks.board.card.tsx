@@ -1,8 +1,8 @@
-import { CircleAlert, GitMerge, ShieldQuestion } from "lucide-react";
+import { CircleAlert, GitMerge, ListTree, ShieldQuestion } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { RunLine } from "@/components/tasks.card.run.tsx";
 import { ProjectName } from "@/components/name.mark.tsx";
-import { CUSTOM_ROLE_ICON, PRIORITY_ICON, ROLE_ICON } from "@/lib/icon.map.ts";
+import { CUSTOM_ROLE_ICON, KPI_ICON, PRIORITY_ICON, ROLE_ICON } from "@/lib/icon.map.ts";
 import { KindChip, OwnerQuote, ParentChip, PlanProgress } from "@/components/tasks.card.docs.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -90,8 +90,8 @@ export function TaskCard({ t, href, now, tabbable, draggable, onFocus, showProje
       {t.why && <span className="flex items-start gap-1 text-xs text-tone-danger-fg"><CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" /><span className="break-words" title={t.why}>{taskWhy(t.why)}</span></span>}
       {(usage || (t.subtasks > 0 && !prog)) && (
         <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground tabular-nums">
-          {usage && <span>{usage}</span>}
-          {t.subtasks > 0 && !prog && <span>{say.subtasks(t.subtasks)}</span>}
+          {usage && <span className="inline-flex items-center gap-1"><KPI_ICON.cost aria-hidden className="size-3 shrink-0" />{usage}</span>}
+          {t.subtasks > 0 && !prog && <span className="inline-flex items-center gap-1"><ListTree aria-hidden className="size-3 shrink-0" />{say.subtasks(t.subtasks)}</span>}
         </span>
       )}
     </a>
