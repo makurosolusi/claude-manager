@@ -73,7 +73,7 @@ describe("sending a Discussing again block", () => {
     expect(sentRefs(NEW).map((r) => r.earlier)).toEqual([true, true, undefined]); // what the sender's bubble gets
   });
 
-  test("a piece he took out sends no picture, and a terminal-less app turn sends none", async () => {
+  test("a piece he took out sends no picture, and an app turn sends none", async () => {
     await seed();
     const s = setup();
     const m = await s.reg.start({ cwd: projectIn(home.home) });
