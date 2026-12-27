@@ -39,6 +39,41 @@ At host start, with `nameStyle` `people`, after the English move: every record w
 
 If someone chose `en` or `id` himself, nothing moves until he changes the setting.
 
+## The faces in the app
+
+**One place draws.** `src/web/components/manager.avatar.tsx` stays the only component that turns the record's `animal` id into a face; its callers do not learn what the id is. A person id draws the person, an animal id the animal, an unknown id nothing (the callers have their fallback). `animalOf` becomes `hasFace(id)` for the callers that only ask whether there is a face. The drawing lives in `src/web/managers/`: `manager.looks.ts` (100 looks), `manager.drawing.ts` (parts, props, ring; pure, constants only), `manager.face.tsx` (the component) and `manager.face.css`.
+
+**The component** draws a round svg marked `data-m="<state>"`. Clip ids come from `useId`, so two of the same person on a page never share one. Its accessible name is the call name, and with a state "Lena, working" (Indonesian "Lena, bekerja"); inside a parent that already says the state it stays the call name.
+
+**From the activity to the face** (inside `ActFace`): the context gets an optional `rest`, true for paused and asleep.
+
+| Activity | Pose and ring | Disc at the lower right |
+|---|---|---|
+| think, tool | working | none |
+| write, run, read, look, web, plan, send, brain, speak, hear, save | working | the activity's picture, from 28 px up |
+| you | waiting | none |
+| done, failed | done, failed | none |
+| helpers | still: the helpers work, not the manager; amber is only for the owner | the hourglass, from 28 px up |
+| paused, asleep | head down and dimmed, once (the present 0.55 of act.css does not come on top) | none |
+
+Under 28 px a manager shows the ring and the moving head only: a second sign would cover the face.
+
+**Said once.** Where a manager's face stands in a row with its state, the face carries it and the small mark right beside the words goes; the words keep their colour. A mark that is a column of its own (the lead of a sidebar row) stays.
+
+| Place | Size | State |
+|---|---|---|
+| sidebar and board rows (`WhoMark`, `RowMeta`, `StateWords`) | 20 px | the row's mark: working, waiting, failed, done; none when at rest |
+| Needs you: the question's head, the row's face | 20 px | waiting |
+| speaker of a reply, team rows, dock | as now | `ActFace` |
+| rows that show a manager by its call name with the role's agent face (`BotIdentity … manager`: Managers page and profile, Machine processes) | as now | the manager's own face, through `ActFace`; the role's agent face only when it has none |
+| inbox, message popup, chat bubbles, browser history, linked computers, presence menu | as now; 14 and 16 px become 20 | the state when the page has it, else still |
+
+**System notifications** draw the emoji on a canvas today. A person is drawn from the same svg, still, as a 128 px PNG; when that fails the notification comes without a picture, never late or not at all.
+
+**Details.** Where the manager's details are shown: "Formerly Parrot", from the newest former name, when there is one.
+
+**Cost.** The first load stays under its limit (test/web.budget.test.ts) without raising it.
+
 ## Steps
 
 1. Names and the move (host, settings, docs).
