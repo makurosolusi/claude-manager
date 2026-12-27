@@ -2,10 +2,11 @@ import type { Database } from "bun:sqlite";
 import { lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, sep } from "node:path";
 import { CliError } from "../cli.error.ts";
-import { projectKeyOf, projectRootOf } from "../host/pins.ts";
+import { projectRootOf } from "../host/pins.ts";
 import { realPath } from "../storage/path.real.ts";
 import { docDirOf, forgetDoc, guardDocPath, indexDocs, writeIfUnchanged } from "./tasks.docs.ts";
 import { docTemplate, setHeaderKey, slugOf, type DocKind } from "./tasks.docs.parse.ts";
+import { projectKeyIn, type SameFolder } from "./tasks.samefolder.ts";
 import { findByExt, getTask } from "./tasks.store.ts";
 import { TASK_TITLE_MAX, taskRef, type Task } from "./tasks.types.ts";
 
@@ -41,8 +42,8 @@ function createFile(root: string, kind: DocKind, name: string, content: string):
   return `${docDirOf(kind)}/${name}`;
 }
 
-/** `tasks.doc.new`: creates the file from its template and indexes it; returns the path and the new card. */
-export function docNew(db: Database, a: { cwd: string; kind: DocKind; title: string }, now: number, log: (l: string) => void): { path: string; task: Task } {
+/** `tasks.doc.new`: creates the file from its template and indexes it; returns the path and the new card. `same` finds the project of a folder spelled another way. */
+export function docNew(db: Database, a: { cwd: string; kind: DocKind; title: string }, now: number, log: (l: string) => void, same: SameFolder = () => false): { path: string; task: Task } {
   if (a.kind !== "research" && a.kind !== "plan") throw new CliError('kind must be "research" or "plan"');
   if (typeof a.cwd !== "string" || !a.cwd.startsWith("/")) throw new CliError("cwd must be an absolute path");
   const title = typeof a.title === "string" ? a.title.replace(/\s+/g, " ").trim() : "";
@@ -50,7 +51,7 @@ export function docNew(db: Database, a: { cwd: string; kind: DocKind; title: str
   if (!slug || title.length > TASK_TITLE_MAX) throw new CliError(`title must have letters or digits and be at most ${TASK_TITLE_MAX} characters`);
   const root = projectRootOf(a.cwd);
   const path = createFile(root, a.kind, `${slug}.md`, docTemplate(a.kind, title));
-  const project = projectKeyOf(a.cwd);
+  const project = projectKeyIn(db, a.cwd, same);
   indexDocs(db, project, a.cwd, now, log);
   const task = findByExt(db, "auto", `doc:${project}`, path);
   if (!task) throw new CliError(`${path} was created but not indexed; see the host log`, 1, "server");

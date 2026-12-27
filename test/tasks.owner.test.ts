@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTasks } from "../src/tasks/tasks.host.ts";
 import { taskAnalytics } from "../src/tasks/tasks.analytics.ts";
+import { ownerHandlers } from "../src/tasks/tasks.owner.ts";
 import { getTask, listHistory, movedTimes, type NewTask, upsertTask } from "../src/tasks/tasks.store.ts";
 import { BOUNCE_WHY } from "../src/tasks/tasks.types.ts";
 import type { TasksVerbs } from "../src/tasks/tasks.verbs.types.ts";
@@ -43,6 +44,14 @@ test("giving a backlog task moves it to todo, writes history and wakes the manag
   expect(reg.sent).toEqual([{ id: M1, text: expect.stringContaining("Fix invoice total") }]);
   expect(reg.notes).toEqual([]);
   expect(listHistory(db, id).items.find((h) => h.field === "managerId")).toMatchObject({ old: null, new: M1, by });
+});
+
+test("a card made in a folder spelled another way lands in the project the folder has", () => {
+  const { db, call } = setup();
+  db.run("INSERT INTO project_keys (alias, key) VALUES ('-tmp-Proj', '-tmp-proj')");
+  expect(call("tasks.create", { cwd: "/tmp/Proj", title: "Merged before", by }).task).toMatchObject({ project: "-tmp-proj", scope: "-tmp-proj", cwd: "/tmp/Proj" });
+  const h = ownerHandlers({ db, host: fakeReg([]), log: () => undefined, now: () => 1000, budgetPaused: () => false, same: (a, b) => a.toLowerCase() === b.toLowerCase() });
+  expect(h["tasks.create"]({ cwd: "/tmp/PROJ", title: "Not merged yet", by }).task.project).toBe("-tmp-proj");
 });
 
 test("a second first give is a 409 and wakes nobody; the same manager is told again and the status stays", () => {

@@ -1,8 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { OWNER_ASSIGNEE } from "../host/drive.rules.ts";
-import { projectKeyOf } from "../host/pins.ts";
 import { handToTeam, parkAgain } from "./tasks.parked.ts";
+import { projectKeyIn, type SameFolder } from "./tasks.samefolder.ts";
 import type { TasksHost } from "./tasks.sync.ts";
 import { addHistory, applyStep, closesWith, closeWith, getTask, lastMove, openStepsOf, requestOf, updateFields, upsertTask, UNDONE } from "./tasks.store.ts";
 import { PRIORITY_LABELS, TASK_BODY_MAX, TASK_COMMENT_MAX, TASK_STATUSES, TASK_TITLE_MAX, BOUNCE_WHY, isMaterial, isOpen, taskRef, type Task, type TaskPriority, type TaskStatus } from "./tasks.types.ts";
@@ -26,6 +26,8 @@ export interface OwnerDeps {
   now: () => number;
   /** The manager's budget is paused: a new task waits as a note instead of waking it. */
   budgetPaused: (managerId: string) => boolean;
+  /** Finds the project of a folder spelled another way; without it only keys merged before are found. */
+  same?: SameFolder;
 }
 
 type Args<V extends keyof TasksVerbs> = TasksVerbs[V]["args"];
@@ -92,7 +94,7 @@ export function ownerHandlers(d: OwnerDeps) {
     const body = a.body === undefined || a.body === "" ? "" : cleanText(a.body, "body", TASK_BODY_MAX);
     const priority = a.priority === undefined ? undefined : priorityOf(a.priority);
     const parentId = a.parentId === undefined ? null : taskOf(d.db, a.parentId).id;
-    const project = projectKeyOf(a.cwd);
+    const project = projectKeyIn(d.db, a.cwd, d.same ?? (() => false));
     const { task } = upsertTask(d.db, { project, cwd: a.cwd, managerId: a.managerId ?? null, scope: project, title, body, source: "owner", status: "todo", parentId,
       ...(priority === undefined ? {} : { priority }) }, by, d.now());
     if (a.managerId) deliver(a.managerId, task, createNote(task), true);

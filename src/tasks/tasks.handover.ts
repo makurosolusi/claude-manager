@@ -29,11 +29,15 @@ export const answerUnderway = (db: Database, managerId: string): boolean =>
 export const answerSending = (db: Database, managerId: string): boolean =>
   all(db, "SELECT 1 FROM owner_questions WHERE manager_id = ? AND state = 'answered' AND delivered_at IS NULL AND delivery_uuid IS NOT NULL LIMIT 1", managerId).length > 0;
 
-/** Moves the open tasks, the questions that are open or whose answer was not delivered yet, and the messages not filed yet. What is finished, and what helpers did, stays where it happened. */
-export function moveOpenWork(db: Database, from: string, to: string): void {
-  db.transaction(() => {
-    db.run(`UPDATE tasks SET manager_id = ? WHERE manager_id = ? AND status IN (${OPEN})`, [to, from]);
-    db.run("UPDATE owner_questions SET manager_id = ? WHERE manager_id = ? AND (state = 'open' OR (state = 'answered' AND delivered_at IS NULL))", [to, from]);
-    db.run("UPDATE task_inbox SET manager_id = ? WHERE manager_id = ? AND state = 'open'", [to, from]);
-  }).immediate();
+/** Per table, the rows that go along with a chat's work: the open tasks, the questions that are open or whose answer was not delivered yet, and the messages not filed yet. */
+export const MOVES_ALONG = {
+  tasks: `status IN (${OPEN})`,
+  owner_questions: "(state = 'open' OR (state = 'answered' AND delivered_at IS NULL))",
+  task_inbox: "state = 'open'",
+} as const;
+
+/** Moves what `MOVES_ALONG` names, of one project when given; returns how many rows. What is finished, and what helpers did, stays where it happened. */
+export function moveOpenWork(db: Database, from: string, to: string, project?: string): number {
+  return db.transaction(() => Object.entries(MOVES_ALONG).reduce((n, [table, where]) =>
+    n + db.run(`UPDATE ${table} SET manager_id = ? WHERE manager_id = ? AND ${where}${project === undefined ? "" : " AND project = ?"}`, [to, from, ...(project === undefined ? [] : [project])]).changes, 0)).immediate();
 }

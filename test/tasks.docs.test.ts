@@ -7,7 +7,7 @@ import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { guardDocPath, indexDocs, writeIfUnchanged } from "../src/tasks/tasks.docs.ts";
 import { docStatus, parseDoc, patchChecklist, setHeaderKey } from "../src/tasks/tasks.docs.parse.ts";
 import { docClose, docNew, docPromote } from "../src/tasks/tasks.docs.write.ts";
-import { getTask, listTasks, updateFields } from "../src/tasks/tasks.store.ts";
+import { getTask, listTasks, updateFields, upsertTask } from "../src/tasks/tasks.store.ts";
 import type { Task } from "../src/tasks/tasks.types.ts";
 
 const dirs: string[] = [];
@@ -227,6 +227,15 @@ describe("doc verbs", () => {
     expect(() => docNew(s.db, { cwd: s.root, kind: "research", title: "Should we use Redis?" }, 1000, () => undefined)).toThrow(/exists already/);
     expect(() => docNew(s.db, { cwd: s.root, kind: "plan", title: "!!!" }, 1000, () => undefined)).toThrow(/letters or digits/);
     expect(() => docNew(s.db, { cwd: s.root, kind: "memo" as "plan", title: "x y" }, 1000, () => undefined)).toThrow(/kind/);
+  });
+
+  test("new in a folder spelled another way files the card under the project the folder has", () => {
+    const s = setup();
+    const known = s.project.toUpperCase();
+    upsertTask(s.db, { project: known, cwd: s.root.toUpperCase(), title: "x", source: "manager" }, "host", 1);
+    const make = (title: string, same: boolean) => docNew(s.db, { cwd: s.root, kind: "plan", title }, 1000, () => undefined, () => same).task;
+    expect(make("One", true)).toMatchObject({ project: known, scope: `doc:${known}` });
+    expect(make("Two", false)).toMatchObject({ project: s.project, scope: `doc:${s.project}` });
   });
 
   test("promote makes the plan file and marks the research promoted; close records the reason", () => {
