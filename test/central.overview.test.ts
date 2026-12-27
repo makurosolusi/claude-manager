@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { afterAll, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync,mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { centralVerbs, type CentralDeps } from "../src/host/central.ts";
@@ -74,6 +74,18 @@ test(`caps the list at ${OVERVIEW_PROJECTS_MAX} projects and counts the rest; a 
   expect(logs.some((l) => l.includes("broken brain"))).toBe(true);
   const none = centralOverview({ list: () => [rec("s", shop)], folders: () => { throw new Error("no data.db"); }, db: null, log: (l) => logs.push(l), reports: () => [] , notes: () => [] });
   expect(none.projects.map((p) => p.project)).toEqual(["shop"]);
+});
+
+// Two spellings are one folder only on a disk that folds letter case.
+test.skipIf(!existsSync(root.toUpperCase()))("a folder registered in another spelling adds no second project, not even for Central's own, and shows the rows its project has", () => {
+  const see = (list: ManagerRecord[], folders: string[]) => centralOverview({ list: () => list, folders: () => folders, db, log: () => undefined, reports: () => [], notes: () => [] }).projects.map((p) => [p.cwd, p.openTasks]);
+  const up = (p: string) => join(root, p.slice(root.length + 1).toUpperCase());
+  addTask(projectKeyOf(shop), "one");
+  expect(see([rec("c", centralDir, { central: true }), rec("s", shop)], [up(shop), up(centralDir), blog, up(blog)])).toEqual([[shop, 1], [blog, 0]]);
+  expect(see([], [up(shop)])).toEqual([[up(shop), 1]]);
+  // The same key but for letter case, and another folder: both stay.
+  dir("a-b"), dir("A.B");
+  expect(see([], [join(root, "a-b"), join(root, "A.B")])).toHaveLength(2);
 });
 
 test("the verb serves Central and the owner, refuses another manager, and shows reports filed through central.report", async () => {

@@ -3,6 +3,7 @@ import { extname } from "node:path";
 import type { UiEvent } from "../host/chat.events.ts";
 import type { HostEvent } from "../host/host.event.types.ts";
 import { fenceAfter, sectionsOf, type TopicMark } from "../managers/topic.mark.ts";
+import { canonKey } from "../tasks/tasks.samefolder.ts";
 import { getTask } from "../tasks/tasks.store.ts";
 import type { TasksHost } from "../tasks/tasks.sync.ts";
 import { taskRef } from "../tasks/tasks.types.ts";
@@ -79,6 +80,8 @@ interface Said { text: string; marks: readonly TopicMark[] }
 export function reportProofs(d: ReportProofDeps): { onEvent(e: HostEvent): void; settled(): Promise<void> } {
   const turns = new Map<string, Said[]>();
   let queue = Promise.resolve();
+  /** The chats under their project's own key, as the tasks hold it; `addProof` checks the same one. */
+  const host: ReportProofDeps["host"] = { list: () => d.host.list().map((m) => ({ ...m, projectKey: canonKey(d.db, m.projectKey) })) };
 
   /** What `task_proofs.source` says was handed in, by this or by `proof_share`: each file's hash, and "after:before" for a pair. */
   const keptOn = (task: number): Set<string> =>
@@ -90,7 +93,7 @@ export function reportProofs(d: ReportProofDeps): { onEvent(e: HostEvent): void;
   async function keep(managerId: string, id: number, block: string): Promise<void> {
     const shots = picturesIn(block);
     if (!shots.length) return;
-    const m = d.host.list().find((x) => x.id === managerId);
+    const m = host.list().find((x) => x.id === managerId);
     const task = getTask(d.db, id);
     if (!m || !task || task.project !== m.projectKey) return d.log(`proofs: the report of manager ${managerId} names ${taskRef(id)}, which is not a task of its project; no picture kept`);
     const skipped = (err: unknown) => d.log(`proofs: a picture in the report of manager ${managerId} was not kept on ${taskRef(id)}: ${(err as Error).message}`);
@@ -117,7 +120,7 @@ export function reportProofs(d: ReportProofDeps): { onEvent(e: HostEvent): void;
       // A "before" kept alone is itself the earlier state: an "earlier" picture searched for it would be a wrong pair.
       const alone = labelled(plan.after, BEFORE, AFTER) ? { before: "none" } : {};
       try {
-        await addProof(d, { managerId, task: id, after: plan.after.path, ...(before ? { before: before.path } : alone), caption: captionOf({ before, after: plan.after }, heading ?? task.title) });
+        await addProof({ ...d, host }, { managerId, task: id, after: plan.after.path, ...(before ? { before: before.path } : alone), caption: captionOf({ before, after: plan.after }, heading ?? task.title) });
       } catch (err) {
         skipped(err);
       }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { UiEvent } from "../src/host/chat.events.ts";
 import { takeMarks } from "../src/managers/topic.mark.ts";
@@ -119,6 +119,15 @@ describe("pictures of a report", () => {
     const first = r.of(a).length;
     await r.say(report);
     expect([first, r.of(a).length]).toEqual(order === "paired first" ? [1, 1] : [2, 2]);
+  });
+
+  // Two spellings are one folder only on a disk that folds letter case.
+  test.skipIf(!existsSync(process.cwd().toUpperCase()))("a chat whose key is spelled the other way keeps the picture on its project's task", async () => {
+    const r = rig();
+    const a = r.add();
+    r.reg.managers[0]!.projectKey = "P1";
+    await r.say(`## [T-${a}] Login\nForm - new button: ${r.shot("form.png")}`);
+    expect(r.of(a).map((p) => p.caption)).toEqual(["Form - New button"]);
   });
 
   test("keeps nothing for a text without a task, another project's task, a refused path or a message turn", async () => {

@@ -24,6 +24,8 @@ const COPY_NAME = "tasks.db.before-merge";
 const BY = "host";
 /** Tables with a project key, and the column that holds it. */
 const KEYED = [["tasks", "project"], ["task_inbox", "project"], ["owner_questions", "project"], ["central_news", "project_key"]] as const;
+/** The board's own of them: a lookup reads no other, so a broken news table fails no task verb. */
+const BOARD = KEYED.slice(0, 3);
 /** Scopes that hold the project key: its own rows and brain notes, documents, notes' checklist lines. A chat's own list has another scope and keeps it. */
 const SCOPES = ["", "doc:", "note:"] as const;
 
@@ -33,10 +35,10 @@ const marks = (list: readonly unknown[]) => list.map(() => "?").join(",");
 const aliasOf = (db: Database, key: string): string | null =>
   db.query<{ key: string }, [string]>("SELECT key FROM project_keys WHERE alias = ?").get(key)?.key ?? null;
 const isKnown = (db: Database, key: string): boolean =>
-  KEYED.some(([table, col]) => db.query(`SELECT 1 FROM ${table} WHERE ${col} = ? LIMIT 1`).get(key) !== null);
+  BOARD.some(([table, col]) => db.query(`SELECT 1 FROM ${table} WHERE ${col} = ? LIMIT 1`).get(key) !== null);
 /** The known keys equal to `key` but for letter case. */
 const alikeKeys = (db: Database, key: string): string[] =>
-  all<{ key: string }>(db, KEYED.map(([table, col]) => `SELECT ${col} AS key FROM ${table} WHERE lower(${col}) = ?1`).join(" UNION "), key.toLowerCase()).map((r) => r.key);
+  all<{ key: string }>(db, BOARD.map(([table, col]) => `SELECT ${col} AS key FROM ${table} WHERE lower(${col}) = ?1`).join(" UNION "), key.toLowerCase()).map((r) => r.key);
 
 /** The project roots of the rows under `keys`, per key. Only folders the key was really made from: a folder that is gone can answer with one above it. */
 function rootsOf(db: Database, keys: readonly string[], managers: readonly { projectKey: string; cwd: string }[] = []): Map<string, Set<string>> {

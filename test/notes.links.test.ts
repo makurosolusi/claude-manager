@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readBrain } from "../src/brain/brain.store.ts";
@@ -10,7 +10,7 @@ import { startNotes } from "../src/notes/notes.host.ts";
 import { readNote } from "../src/notes/notes.store.ts";
 import { NOTE_SUMMARY_MAX, type NotesVerbs } from "../src/notes/notes.types.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
-import { applyStep, getTask, listHistory } from "../src/tasks/tasks.store.ts";
+import { applyStep, getTask, listHistory, upsertTask } from "../src/tasks/tasks.store.ts";
 import { syncNote } from "../src/notes/notes.links.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -130,6 +130,19 @@ describe("decisions, summary, promote", () => {
     expect(text).toContain("## From note\n\nTry passkeys first.");
     expect(r.task).toMatchObject({ kind: "research", doc: r.path });
     expect(await failure(s.call("notes.promote", { id: note.id, kind: "research", cwd: s.root }))).toBe("conflict");
+    s.host.dispose();
+  });
+  // Two spellings are one folder only on a disk that folds letter case.
+  test.skipIf(!existsSync(process.cwd().toUpperCase()))("a folder spelled another way: one card for the plan, and a checklist task under the folder's project", async () => {
+    const s = setup();
+    const known = projectKeyOf(s.root.toUpperCase());
+    upsertTask(s.tasks, { project: known, cwd: s.root.toUpperCase(), title: "x", source: "manager" }, "host", 1);
+    const { note } = await s.call("notes.create", { project: s.project, title: "Login plan", body: "- [ ] Try passkeys\n" });
+    const r = await s.call("notes.promote", { id: note.id, kind: "plan", cwd: s.root });
+    expect(s.tasks.query("SELECT id, project FROM tasks WHERE doc = ?").all(r.path)).toEqual([{ id: r.task.id, project: known }]);
+    expect(s.tasks.query("SELECT DISTINCT project FROM task_docs").all()).toEqual([{ project: known }]);
+    const { task } = await s.call("notes.item.task", { id: note.id, key: "try-passkeys", cwd: s.root, by: "owner:loopback" });
+    expect(task).toMatchObject({ project: known, scope: `note:${known}` });
     s.host.dispose();
   });
 });

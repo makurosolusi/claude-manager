@@ -1,1 +1,1 @@
-**A folder opened with different capital letters is one project.** Its chats, reminders and jobs stay together on a Mac instead of splitting in two.
+**A folder opened with different capital letters is one project.** Its chats, tasks, questions, reminders and jobs stay together on a Mac instead of splitting in two, and the open work of a chat you remove goes on in another chat of the project.

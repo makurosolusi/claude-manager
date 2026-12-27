@@ -6,8 +6,10 @@ import { detailProofs } from "../proofs/proofs.store.ts";
 import type { ProofShareArgs } from "../proofs/proofs.types.ts";
 import { CliError } from "../cli.error.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
+import { sameFolder } from "../storage/path.same.ts";
 import { readTrace, workTokens, type TraceEvent } from "../supervise/worker.trace.ts";
 import { readRecord } from "../verify/verify.store.ts";
+import { adoptWork, type AdoptChat } from "./tasks.adopt.ts";
 import { taskAnalytics, taskBounces } from "./tasks.analytics.ts";
 import { autofile, turnEnded } from "./tasks.autofile.ts";
 import { brainItemDone, syncBrain } from "./tasks.brain.ts";
@@ -21,6 +23,7 @@ import { autoTaskFor } from "./tasks.link.ts";
 import { mirrorOps, nextEpoch, scopeOf, type MirrorOp, type MirrorState } from "./tasks.mirror.ts";
 import { ownerHandlers } from "./tasks.owner.ts";
 import { writeOpenSnapshot } from "./tasks.open.ts";
+import { canonKey, mergeFolders } from "./tasks.samefolder.ts";
 import { sweepMergedReview } from "./tasks.sweep.ts";
 import { sweepSteps } from "./tasks.sweep.steps.ts";
 import { hangingOf } from "./tasks.hanging.ts";
@@ -49,6 +52,8 @@ const SNAPSHOT_CHECK_MS = 1_000;
 
 export interface TasksDeps {
   reg: TasksHost;
+  /** The chats that can take over open work of a removed one; without it such work stays where it is. */
+  chats?: () => readonly AdoptChat[];
   log: (line: string) => void;
   budgetPaused: (managerId: string) => boolean;
   /** Tells the owner once that the task system could not start (the host runs on without it). */
@@ -193,12 +198,23 @@ const NO_FINISH: Pick<Finish, "asks" | "closed"> = { asks: () => ({ items: [], c
 /** Exit code the host socket passes through as the HTTP status: the task system is down, the host is not. */
 const UNAVAILABLE = 503;
 
+/** `reg` whose chats carry the key their folder has on the board, so no reader compares or stores another spelling. */
+const boardHost = (db: Database, reg: TasksHost): TasksHost => ({
+  list: () => reg.list().map((m) => ({ ...m, projectKey: canonKey(db, m.projectKey) })),
+  recordExit: (id, patch) => reg.recordExit(id, patch),
+  workerList: (id) => reg.workerList(id),
+  workerControl: (id) => reg.workerControl(id),
+  send: (id, text, uuid) => reg.send(id, text, uuid),
+  ...(reg.workNow ? { workNow: (id: string) => reg.workNow!(id) } : {}),
+});
+
 /**
- * Starts the ticker (re-entry guarded) and returns the `tasks.*` handlers, `dispose` (stops the ticker) and the DB (null when it
- * could not be opened or migrated: the host still starts, one log line and one owner notice say why, and every verb is 503).
- * `finish` is what the "Needs you" list shows of finished requests.
+ * Folds each folder onto one project, starts the ticker (re-entry guarded) and returns the `tasks.*` handlers, `dispose` (stops the
+ * ticker) and the DB (null when it could not be opened or migrated: the host still starts, one log line and one owner notice say why,
+ * and every verb is 503). `finish` is what the "Needs you" list shows of finished requests; `adopt` gives open work of removed chats
+ * a living one, false when that failed.
  */
-export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): void; db: Database | null; tick(): Promise<void>; finish: Pick<Finish, "asks" | "closed">; turnEnded(managerId: string): void } {
+export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): void; db: Database | null; tick(): Promise<void>; finish: Pick<Finish, "asks" | "closed">; turnEnded(managerId: string): void; adopt(): boolean } {
   let db: Database;
   try {
     db = openTasksDb(d.dbPath);
@@ -207,7 +223,7 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     d.log(`tasks: the task system is off, the host runs without it (${why})`);
     d.notify?.(`Tasks are off: ${(err as Error).message}`);
     const down = () => { throw new CliError(why, UNAVAILABLE, "server"); };
-    return { handlers: Object.fromEntries([...TASK_VERBS, "tasks.finish"].map((v) => [v, down])) as HostHandlers, dispose: () => undefined, db: null, tick: async () => undefined, finish: NO_FINISH, turnEnded: () => undefined };
+    return { handlers: Object.fromEntries([...TASK_VERBS, "tasks.finish"].map((v) => [v, down])) as HostHandlers, dispose: () => undefined, db: null, tick: async () => undefined, finish: NO_FINISH, turnEnded: () => undefined, adopt: () => true };
   }
   const now = d.now ?? Date.now;
   const logged = new Set<string>();
@@ -217,12 +233,22 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     logged.add(line);
     d.log(line);
   };
-  const s: SyncCtx = { db, host: d.reg, git: gitCheck(log), log, now, record: readRecord, brainDone: brainItemDone, since: now() - TASKS_TICK_MS, reviewChecked: new Map(), ...(d.originOf ? { originOf: d.originOf } : {}) };
-  const finish = startFinish(s);
-  /** For the calls out of here, which must fail neither a tick nor a verb. */
-  const guarded = (what: string, fn: () => void) => {
-    try { fn(); } catch (err) { log(`tasks: ${what} failed: ${(err as Error).message}`); }
+  /** For the calls out of here, which must fail neither a tick nor a verb; false when `fn` failed. */
+  const guarded = (what: string, fn: () => void): boolean => {
+    try { fn(); return true; } catch (err) { log(`tasks: ${what} failed: ${(err as Error).message}`); return false; }
   };
+  // Before anything else reads or writes a row: every key read from here on is the merged one.
+  guarded("folding folders onto one project", () => mergeFolders(db, d.reg.list(), { same: sameFolder, now: now(), log }));
+  const adopt = () => guarded("giving work of removed chats a living one", () => {
+    const { moved } = d.chats ? adoptWork(db, d.chats()) : { moved: 0 };
+    if (!moved) return;
+    d.log(`tasks: ${moved} open rows of removed chats went to a living chat of their project`);
+    d.onChanged?.([]);
+  });
+  adopt();
+  const host = boardHost(db, d.reg);
+  const s: SyncCtx = { db, host, git: gitCheck(log), log, now, record: readRecord, brainDone: brainItemDone, since: now() - TASKS_TICK_MS, reviewChecked: new Map(), ...(d.originOf ? { originOf: d.originOf } : {}) };
+  const finish = startFinish(s);
   const lastHistory = () => db.query<{ id: number }, []>("SELECT COALESCE(MAX(id), 0) AS id FROM task_history").get()!.id;
   let told = lastHistory();
   /** Reports the history rows written since the last call. */
@@ -243,9 +269,9 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
   });
   const snapshotTimer = setInterval(freshSnapshot, SNAPSHOT_CHECK_MS);
   snapshotTimer.unref();
-  const holds = decisions({ db, host: d.reg, log: d.log, now, budgetPaused: d.budgetPaused });
+  const holds = decisions({ db, host, log: d.log, now, budgetPaused: d.budgetPaused });
   let running: Promise<void> | null = null;
-  const tick = () => (running ??= (markTick("tasks"), guarded("returning put-off requests", holds.returnDue), tasksTick(s, finish)).finally(() => { running = null; tellChanged(); }));
+  const tick = () => (running ??= (markTick("tasks"), adopt(), guarded("returning put-off requests", holds.returnDue), tasksTick(s, finish)).finally(() => { running = null; tellChanged(); }));
   const timer = setInterval(() => void tick(), d.everyMs ?? TASKS_TICK_MS);
   timer.unref();
   const taskOf = (id: unknown) => {
@@ -259,11 +285,13 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     ...(waitsOnOwner(db, t) ? { waitsOnYou: true as const } : {}),
   });
   /** Outside `verbs`: it answers later (the picture is re-encoded first) and changes no task. */
-  const shareProof = (a: ProofShareArgs) => addProof({ db, host: d.reg, now, log }, a);
+  const shareProof = (a: ProofShareArgs) => addProof({ db, host, now, log }, a);
+  /** The filter `a` with its project as the board has it. */
+  const onBoard = <T extends { project?: string }>(a: T): T => (typeof a.project === "string" ? { ...a, project: canonKey(db, a.project) } : a);
   const verbs: { [V in Exclude<keyof TasksVerbs, "tasks.proof.add">]:(a: TasksVerbs[V]["args"]) => TasksVerbs[V]["result"] } = {
     "tasks.list": (a) => {
       try {
-        const page = listTasks(db, listArgs(a ?? {}));
+        const page = listTasks(db, onBoard(listArgs(a ?? {})));
         return { ...page, items: page.items.map((t) => ({ ...t, ...checkOf(t) })) };
       } catch (err) {
         if (err instanceof CliError || !/bad cursor/.test((err as Error).message)) throw err;
@@ -283,14 +311,14 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
       for (const k of ["managerId", "project"] as const) if (a?.[k] !== undefined && typeof a[k] !== "string") throw new CliError(`${k} must be a string`);
       const limit = a?.limit === undefined ? HANGING_LIMIT : a.limit;
       if (!Number.isInteger(limit) || limit < 1 || limit > HANGING_LIMIT_MAX) throw new CliError(`limit must be a whole number from 1 to ${HANGING_LIMIT_MAX}`);
-      const { rows, counts } = hangingOf(db, { ...(a?.managerId === undefined ? {} : { managerId: a.managerId }), ...(a?.project === undefined ? {} : { project: a.project }), now: now() });
+      const { rows, counts } = hangingOf(db, onBoard({ ...(a?.managerId === undefined ? {} : { managerId: a.managerId }), ...(a?.project === undefined ? {} : { project: a.project }), now: now() }));
       const work = rows.filter((r) => r.turn !== "material");
       return { rows: work.slice(0, limit), counts, more: Math.max(0, work.length - limit) };
     },
     "tasks.analytics": (a) => {
       if (typeof a?.since !== "number" || !Number.isFinite(a.since)) throw new CliError("since must be epoch milliseconds");
       if (a.project !== undefined && typeof a.project !== "string") throw new CliError("project must be a string");
-      return taskAnalytics(db, a.since, now(), a.project, a.visible === true);
+      return taskAnalytics(db, a.since, now(), onBoard(a).project, a.visible === true);
     },
     "tasks.digest": () => {
       const page = listTasks(db, { status: [...OPEN_STATUSES], limit: DIGEST_OPEN_MAX });
@@ -298,7 +326,7 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
         ({ id, title, status, priority, project, managerId, assigneeName, why, updatedAt })) };
     },
     "tasks.capture": (a) => {
-      const m = d.reg.list().find((x) => x.id === a?.managerId);
+      const m = host.list().find((x) => x.id === a?.managerId);
       if (!m) throw new CliError(`no manager ${String(a?.managerId).slice(0, 60)}`, 1, "not_found");
       if (typeof a.uuid !== "string" || !a.uuid || typeof a.text !== "string") throw new CliError("uuid and text must be strings");
       if (a.channel !== "web" && a.channel !== "telegram" && a.channel !== "backfill") throw new CliError("channel must be web, telegram or backfill");
@@ -311,24 +339,24 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
       if (channel !== "backfill") guarded(`reading the owner message ${uuid} of manager ${m.id}`, () => d.onOwnerText?.({ managerId: m.id, uuid, text, channel }));
       return res;
     },
-    "tasks.inbox": (a) => ({ items: listInbox(db, { ...(a?.managerId ? { managerId: String(a.managerId) } : {}), ...(a?.project ? { project: String(a.project) } : {}), ...(typeof a?.limit === "number" ? { limit: a.limit } : {}), ...(a?.visible === true ? { visible: true } : {}) }) }),
+    "tasks.inbox": (a) => ({ items: listInbox(db, { ...(a?.managerId ? { managerId: String(a.managerId) } : {}), ...(a?.project ? { project: canonKey(db, String(a.project)) } : {}), ...(typeof a?.limit === "number" ? { limit: a.limit } : {}), ...(a?.visible === true ? { visible: true } : {}) }) }),
     "tasks.byMessage": (a) => ({ items: tasksByMessage(db, a?.uuids) }),
-    "tasks.usual": (a) => ({ samples: usualSamples(db, String(a?.project ?? ""), now()) }),
+    "tasks.usual": (a) => ({ samples: usualSamples(db, canonKey(db, String(a?.project ?? "")), now()) }),
     "tasks.file": (a) => fileRows({ db, now, ...(d.originOf ? { originOf: d.originOf } : {}),
       onFiled: (id, title) => {
         try { d.retitle?.(id, title); } catch (err) { d.log(`tasks: chat title of manager ${id} not set from the filed request: ${(err as Error).message}`); }
       } }, a),
-    "tasks.doc.new": (a) => docNew(db, a, now(), d.log),
+    "tasks.doc.new": (a) => docNew(db, a, now(), d.log, sameFolder),
     "tasks.doc.promote": (a) => docPromote(db, a, now(), d.log),
     "tasks.doc.close": (a) => docClose(db, a, now(), d.log),
     "tasks.close": (a) => {
-      const closed = closeTasks({ db, host: d.reg, now }, a);
+      const closed = closeTasks({ db, host, now }, a);
       const bare = a.as === "done" ? unpictured({ db, record: s.record, log }, closed.tasks) : [];
       return bare.length ? { ...closed, unpictured: bare } : closed;
     },
-    "tasks.rename": (a) => renameVerb({ db, host: d.reg, now }, a),
+    "tasks.rename": (a) => renameVerb({ db, host, now }, a),
     "tasks.decide": holds.decide,
-    ...ownerHandlers({ db, host: d.reg, log: d.log, now, budgetPaused: d.budgetPaused }),
+    ...ownerHandlers({ db, host, log: d.log, now, budgetPaused: d.budgetPaused, same: sameFolder }),
   };
   const handlers = { ...Object.fromEntries(Object.entries({ ...verbs, "tasks.finish": finish.handle }).map(([verb, run]) => [verb, (a: never) => {
     const res = run(a);
@@ -340,5 +368,5 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     clearInterval(timer);
     clearInterval(snapshotTimer);
   };
-  return { handlers, dispose, db, tick, finish, turnEnded: (id) => guarded(`noting the end of a turn of manager ${id}`, () => turnEnded(db, id, now())) };
+  return { handlers, dispose, db, tick, finish, adopt, turnEnded: (id) => guarded(`noting the end of a turn of manager ${id}`, () => turnEnded(db, id, now())) };
 }

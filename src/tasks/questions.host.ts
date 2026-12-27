@@ -16,6 +16,7 @@ import { answersOnly, ASKS_MAX, exactQuestion, isStoredReport, plainText, points
 import {
   addQuestion, answeredBy, answerQuestion, claimDelivery, closedSince, closeQuestion, everyOpenQuestion, getQuestion, markDelivered, openQuestions, orphanQuestions, passQuestions, reopenQuestion, reportBrokenRows, undelivered,
 } from "./questions.store.ts";
+import { canonKey } from "./tasks.samefolder.ts";
 import { getTask } from "./tasks.store.ts";
 import { OPEN_STATUSES, taskRef, type InboxChannel } from "./tasks.types.ts";
 
@@ -71,6 +72,8 @@ export interface QuestionsDeps {
   shownOnTelegram?: (id: number) => boolean;
   /** The chat's running turn answers his question about an item (needs.ask.host.ts). */
   askTurn?: (managerId: string) => boolean;
+  /** Gives open work of removed chats a living one (tasks.host.ts); false when that failed. */
+  adopt?: () => boolean;
   log: (line: string) => void;
   /** A manager filed a new question (never one found in a reply: he got that reply). */
   onAsked?: (q: OwnerQuestion) => void;
@@ -177,8 +180,9 @@ export function startQuestions(d: QuestionsDeps): Questions {
   guarded("judging the stored questions from replies again", undefined, () => {
     for (const q of everyOpenQuestion(db)) if (q.source === "prose" && isStoredReport(q)) closeQuestion(db, q.id, "host", "it was a report, not a question", now());
   });
-  /** Closes the questions whose task or chat is gone. */
+  /** Closes the questions whose task is gone, or whose chat is and no other chat of the project can take them. */
   const sweep = () => {
+    if (d.adopt?.() === false) return; // what could still move must not be closed; the next sweep tries again
     const gone = orphanQuestions(db, new Set(d.reg.list().map((m) => m.id)))
       .filter(({ q, why }) => closeQuestion(db, q.id, "host", why === "chat" ? "the chat was removed" : `${taskRef(q.taskId!)} is finished`, now()));
     changed(gone.map(({ q }) => q.managerId));
@@ -237,13 +241,13 @@ export function startQuestions(d: QuestionsDeps): Questions {
       if (same) return same;
       if (a.taskId !== undefined) {
         const t = typeof a.taskId === "number" ? getTask(db, a.taskId) : null;
-        if (!t || t.project !== m.projectKey) throw new CliError(`no task ${String(a.taskId).slice(0, 20)} in this project`, 1, "not_found");
+        if (!t || t.project !== canonKey(db, m.projectKey)) throw new CliError(`no task ${String(a.taskId).slice(0, 20)} in this project`, 1, "not_found");
         if (!OPEN_STATUSES.includes(t.status)) throw conflict(`${taskRef(t.id)} is ${t.status}; file the question without it`);
       }
       if (open.length >= OPEN_MAX) throw conflict(`${OPEN_MAX} questions are open in this chat; close the ones that are settled first`);
       return null;
     };
-    const add = (pictures: string[]) => addQuestion(db, { managerId: m.id, project: m.projectKey, taskId: a.taskId ?? null, text, recommend, options, pictures, source: "tool", askedAt: now() });
+    const add = (pictures: string[]) => addQuestion(db, { managerId: m.id, project: canonKey(db, m.projectKey), taskId: a.taskId ?? null, text, recommend, options, pictures, source: "tool", askedAt: now() });
     let existing = standing();
     if (existing) return { question: existing, existing: true };
     let question: OwnerQuestion;
@@ -342,7 +346,7 @@ export function startQuestions(d: QuestionsDeps): Questions {
       const text = typeof x?.text === "string" ? cut(dataLine(x.text), QUESTION_MAX) : "";
       if (!text || room <= 0 || known.some((k) => sameQuestion(text, k)) || justFiled.some((q) => pointsBackTo(text, q.text)) || over.some((q) => exactQuestion(text, q.text))) continue;
       const recommend = typeof x?.recommend === "string" ? cut(dataLine(x.recommend), RECOMMEND_MAX) : "";
-      added.push(addQuestion(db, { managerId: m.id, project: m.projectKey, taskId: null, text, recommend: recommend || null, options: [], source: "prose", askedAt: now() }));
+      added.push(addQuestion(db, { managerId: m.id, project: canonKey(db, m.projectKey), taskId: null, text, recommend: recommend || null, options: [], source: "prose", askedAt: now() }));
       known.push(text);
       room--;
     }

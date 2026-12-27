@@ -2,10 +2,12 @@ import type { Database } from "bun:sqlite";
 import { readFileSync, statSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import { addNote } from "../brain/brain.memory.ts";
-import { projectKeyOf, projectRootOf } from "../host/pins.ts";
+import { projectRootOf } from "../host/pins.ts";
+import { sameFolder } from "../storage/path.same.ts";
 import { guardDocPath, forgetDoc, indexDocs, writeIfUnchanged } from "../tasks/tasks.docs.ts";
 import { parseChecklist, patchChecklist, setHeaderKey, type LinePatch } from "../tasks/tasks.docs.parse.ts";
 import { docNew } from "../tasks/tasks.docs.write.ts";
+import { canonKey } from "../tasks/tasks.samefolder.ts";
 import { applyStep, getTask, updateFields, upsertTask } from "../tasks/tasks.store.ts";
 import { TASK_TITLE_MAX, type Task, type TaskStatus } from "../tasks/tasks.types.ts";
 import { decisionsOf } from "./notes.parse.ts";
@@ -39,7 +41,8 @@ export function itemToTask(d: LinkDeps, loc: Loc, note: Note, key: string, cwd: 
   const known = item.taskNo === null ? null : getTask(d.db, item.taskNo);
   if (known) return known;
   const doc = itemDoc(note.id, key);
-  const task = upsertTask(d.db, { project: note.project, cwd, scope: `note:${note.project}`, source: "owner", title: item.text.slice(0, TASK_TITLE_MAX), extId: doc, kind: "item", doc, status: item.checked ? "done" : "todo" }, by, d.now()).task;
+  const project = canonKey(d.db, note.project);
+  const task = upsertTask(d.db, { project, cwd, scope: `note:${project}`, source: "owner", title: item.text.slice(0, TASK_TITLE_MAX), extId: doc, kind: "item", doc, status: item.checked ? "done" : "todo" }, by, d.now()).task;
   saveNote(loc, { body: patchChecklist(note.body, [{ line: item.line, taskNo: task.id }]) }, { etag: note.etag, now: d.now() });
   return task;
 }
@@ -97,14 +100,14 @@ export function summaryOf(note: Note): { title: string; text: string; truncated:
 
 /** `notes.promote`: `tasks.doc.new` makes the research or plan file and card; the note's text is added under `## From note` with a `from_note:` line. */
 export function promoteNote(d: LinkDeps, note: Note, a: { kind: "research" | "plan"; cwd: string }, log: (l: string) => void): { path: string; task: Task } {
-  const made = docNew(d.db, { cwd: a.cwd, kind: a.kind, title: note.title }, d.now(), log);
+  const made = docNew(d.db, { cwd: a.cwd, kind: a.kind, title: note.title }, d.now(), log, sameFolder);
   const root = projectRootOf(a.cwd);
   const abs = guardDocPath(root, made.path);
   if (!abs) throw new CliError(`${made.path} was created but cannot be read back`, 1, "server");
   const text = readFileSync(abs, "utf8");
   const next = `${setHeaderKey(text, "from_note", note.id)}\n## From note\n\n${note.body.trim()}\n`;
   if (!writeIfUnchanged(abs, next, Math.floor(statSync(abs).mtimeMs))) throw new CliError(`${made.path} changed meanwhile; try again`, 1, "conflict");
-  const project = projectKeyOf(a.cwd);
+  const { project } = made.task; // the key the folder has already, which may be another spelling than `a.cwd`
   forgetDoc(d.db, project, made.path);
   indexDocs(d.db, project, a.cwd, d.now(), log);
   return { path: made.path, task: getTask(d.db, made.task.id) ?? made.task };

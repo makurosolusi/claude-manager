@@ -308,6 +308,20 @@ describe("the key of a folder", () => {
     expect(canonKey(s.db, s.L, "linux")).toBe(s.W);
   });
 
+  test("a lookup reads the board's own tables only: news is no project, a missing news table fails nothing, a missing board table does", () => {
+    const s = setup();
+    s.news(s.W);
+    expect(canonKey(s.db, s.L, "darwin")).toBe(s.L);
+    expect(projectKeyIn(s.db, s.other, fold)).toBe(s.L);
+    s.db.run("DROP TABLE central_news");
+    s.add("W");
+    expect(canonKey(s.db, s.W, "darwin")).toBe(s.W);
+    expect(canonKey(s.db, s.L, "darwin")).toBe(s.W);
+    expect(projectKeyIn(s.db, s.other, fold)).toBe(s.W);
+    s.db.run("DROP TABLE owner_questions");
+    expect(() => canonKey(s.db, s.L, "darwin")).toThrow("no such table: owner_questions");
+  });
+
   test("a new row: the key the same folder has already, its own when the folder is another", () => {
     const s = setup();
     expect(projectKeyIn(s.db, s.cwd, fold)).toBe(projectKeyOf(s.cwd));
