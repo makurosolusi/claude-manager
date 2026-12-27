@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Bot, Lock, UserRound } from "lucide-react";
+import { ProjectName } from "@/components/name.mark.tsx";
 import type { RunChange } from "@/components/peers.contact.detail.tsx";
 import { PeerProjects } from "@/components/peers.projects.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
@@ -31,7 +32,7 @@ export function MeDetail({ me, manageHint, run, onCall, onClose }: { me: PeerMe;
           {me.projects.length === 0 && <p className="text-sm text-muted-foreground">{t.noProjectsYet}</p>}
           {me.projects.map((p) => (
             <label key={p.project} title={manageHint} className="flex min-h-11 items-center gap-3 text-sm sm:min-h-9">
-              <input type="checkbox" className="size-4" checked={me.hidden.includes(p.project)} disabled={manageHint !== undefined} onChange={() => toggle(p.project)} />{p.project}
+              <input type="checkbox" className="size-4" checked={me.hidden.includes(p.project)} disabled={manageHint !== undefined} onChange={() => toggle(p.project)} /><ProjectName name={p.project} />
             </label>
           ))}
         </section>

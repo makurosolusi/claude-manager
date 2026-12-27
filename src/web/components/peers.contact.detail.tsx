@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Bell, Bot, MessageSquare, TriangleAlert, UserPlus, type LucideIcon } from "lucide-react";
 import { MuteControl } from "@/components/messages.mute.tsx";
+import { ProjectName } from "@/components/name.mark.tsx";
 import { ContactOff } from "@/components/messages.off.tsx";
 import { ManageButton } from "@/components/peers.contact.card.tsx";
 import { PeerProjects } from "@/components/peers.projects.tsx";
@@ -44,7 +45,7 @@ const CHECK_ROW = "flex min-h-11 items-center gap-3 text-sm sm:min-h-9";
 const CHECK = "size-4 rounded focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
 /** A permission toggle; off (with the hint as tooltip) on a phone. */
-function Toggle({ label, checked, disabled, hint, onChange }: { label: string; checked: boolean; disabled?: boolean; hint?: string; onChange?: (on: boolean) => void }) {
+function Toggle({ label, checked, disabled, hint, onChange }: { label: ReactNode; checked: boolean; disabled?: boolean; hint?: string; onChange?: (on: boolean) => void }) {
   return (
     <label className={CHECK_ROW} title={hint}>
       <input type="checkbox" className={CHECK} checked={checked} disabled={disabled || hint !== undefined} onChange={(e) => onChange?.(e.target.checked)} />
@@ -97,7 +98,7 @@ export function ContactDetail({ contact: c, myProjects, hidden, now, manageHint,
             {myProjects.length === 0 && <p className="text-sm text-muted-foreground">{t.noProjects}</p>}
             {myProjects.map((p) => hidden.includes(p)
               ? <Toggle key={p} label={t.hiddenAll(p)} checked={false} disabled />
-              : <Toggle key={p} label={p} checked={sharesProject(c.perms, p)} hint={manageHint} onChange={() => perm(projectPatch(c.perms, p))} />)}
+              : <Toggle key={p} label={<ProjectName name={p} />} checked={sharesProject(c.perms, p)} hint={manageHint} onChange={() => perm(projectPatch(c.perms, p))} />)}
           </div>
         </Fold>
         <Section title={t.managers} icon={Bot}>
