@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Board } from "../src/board/board.types.ts";
 import { WorkBody } from "../src/web/components/workspace.dock.work.tsx";
+import { TaskButtons, type TaskController } from "../src/web/components/task.body.tsx";
 import { TaskOpen } from "../src/web/components/task.window.tsx";
 import { taskOfLink, walkOf } from "../src/web/lib/task.open.ts";
 import * as client from "../src/web/lib/tasks.client.ts";
@@ -106,6 +107,23 @@ function roles(node: Node, text: string): (string | null)[] {
   return [...own, ...[...node.childNodes].flatMap((c) => roles(c, text))];
 }
 
+/** The icon at the start of each button that reads `text`; undefined is a button of words only. */
+function iconsOf(node: Node, text: string): (string | undefined)[] {
+  const own = node.nodeName === "BUTTON" && node.textContent === text ? [(node.childNodes[0] as Element).getAttribute?.("class")?.split(" ").at(-1)] : [];
+  return [...own, ...[...node.childNodes].flatMap((c) => iconsOf(c, text))];
+}
+
+test("the drawer's decisions wear the same icons as the window's; its other buttons are words only", () => {
+  const html = (status: Task["status"]) => {
+    const d = { ...detail(2), task: task(2, { status }) };
+    const c = { d, busy: false, press: () => {}, verdict: taskVerdict(d, undefined, 0) } as unknown as TaskController;
+    return renderToStaticMarkup(createElement(TaskButtons, { c, chat: null, readOnly: false }));
+  };
+  expect(html("review")).toMatch(/lucide-check".*<\/svg>Done<\/button>.*lucide-undo-2".*<\/svg>Not right yet<\/button>/);
+  expect(html("blocked")).toContain("<button");
+  expect(html("blocked")).not.toContain("<svg");
+});
+
 test("only links to one task count", () => {
   expect(taskOfLink(LINK)).toBe(2);
   expect(taskOfLink("#/workspace?tasks=1&task=7")).toBe(7);
@@ -191,6 +209,8 @@ test("while the manager checks, nothing is asked of him and the decisions wait u
   expect(box.textContent).not.toContain("Nothing you need to do.");
   expect(roles(box, "Done")).toEqual([null]);
   expect(roles(box, "Not right yet")).toEqual([null]);
+  expect(iconsOf(box, "Done")).toEqual(["lucide-check"]);
+  expect(iconsOf(box, "Not right yet")).toEqual(["lucide-undo-2"]);
   flushSync(() => root!.unmount());
   await Bun.sleep(5);
   read.mockRestore();

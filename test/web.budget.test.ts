@@ -5,7 +5,9 @@ import { APP_PAGE, APP_PREFIX, buildApp, compress } from "../src/server/app.asse
 /** Measured 983,207 B (Bun 1.4.2). Raised by 2,000 for the request and dot pictures (their icons and word table); measured 1,002,240 B. */
 // 1,008,000: measured 1,005,850 with the status bar (in the frame of every wide page; its sign-in sheet and the system
 // details load on demand; 1,003,820 before it), rounded up to the next 1,000 plus 2,000.
-const MAX_FIRST_LOAD_GZIP_BYTES = 1_008_000;
+// 1,011,000: measured 1,008,719 with the icons of "Needs you", Done and Not right yet (on the opening page, so not on
+// demand), rounded up the same way.
+const MAX_FIRST_LOAD_GZIP_BYTES = 1_011_000;
 /** Text only these libraries' code carries: recharts' class names and Monaco's global. */
 const HEAVY = { recharts: "recharts-cartesian-axis", monaco: "MonacoEnvironment" };
 

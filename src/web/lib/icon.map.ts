@@ -4,12 +4,13 @@ import {
   Cpu, DatabaseZap, Ellipsis, Feather, FolderGit2, FolderOpen, FunnelX,
   Gauge, Gem, Gift, GitBranch, Glasses, Globe,Group, Hammer, HardDrive, Inbox, Layers, LayoutDashboard, Leaf, ListChecks, ListFilter, ListTodo, LoaderCircle, Lock,
   Mail, MessageCircleQuestionMark, MessageSquare,MessagesSquare, Monitor, Moon, NotebookPen, OctagonX, PenLine, Plug, Radio, Rocket, RotateCcw, Rows3, Rows4, Scissors,
-  Crown, Pencil, Search, SearchX, ShieldCheck, Shrink, SlidersHorizontal, SquareTerminal, Sun, Telescope, TextSearch, Timer, TriangleAlert, UserCog, UserRound, Users,
+  Crown, Pencil, Search, SearchX, ShieldCheck, Shrink, SlidersHorizontal, SquareTerminal, Sun, Telescope, TextSearch, Timer, TriangleAlert, Undo2, UserCog, UserRound, Users,
   Laptop, Menu, Store, Network, PanelLeftClose, PanelLeftOpen, Send, Server, ServerOff, Settings, Shield, Smile, Sparkles, WifiOff, Workflow, Wrench, X, Zap, type LucideIcon,
 } from "lucide-react";
 import type { RunOutcome, TaskPriority, TaskStatus } from "../../tasks/tasks.types.ts";
 import type { AgentSource } from "./agents.facets.ts";
 import type { ModelFamily, TierKey } from "./model.tier.ts";
+import type { TaskAct } from "./tasks.verdict.ts";
 import { toolKind } from "./tool.kinds.ts";
 
 /** Icon per model family. */
@@ -28,6 +29,8 @@ export const CUSTOM_ROLE_ICON: LucideIcon = UserRound;
 export const STATUS_ICON = { live: Radio, idle: CirclePause, ended: CircleCheck } satisfies Record<string, LucideIcon>;
 /** Icon per task status (board columns). */
 export const TASK_STATUS_ICON: Record<TaskStatus, LucideIcon> = { backlog: Inbox, todo: ListTodo, in_progress: Activity, review: ClipboardCheck, blocked: Ban, done: CircleCheck, cancelled: CircleSlash };
+/** Icon of a decision on finished work, in a task's details; the other buttons are words only. */
+export const TASK_ACT_ICON: Partial<Record<TaskAct, LucideIcon>> = { accept: Check, sendBack: Undo2 };
 /** Icon per task priority; 2 (normal) is never badged. */
 export const PRIORITY_ICON: Record<TaskPriority, LucideIcon> = { 0: ArrowUp, 1: ArrowUp, 2: ArrowRight, 3: ArrowDown };
 /** Icon per outcome of a task's run. */

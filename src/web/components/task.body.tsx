@@ -1,7 +1,7 @@
 // What a task's details show and do, shared by the Tasks page's drawer and the Workspace's task window.
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Activity, ClipboardCheck, History, Info, ListTree, MessageSquare, ShieldCheck, ShieldQuestion } from "lucide-react";
-import { TASK_STATUS_ICON } from "@/lib/icon.map.ts";
+import { TASK_ACT_ICON, TASK_STATUS_ICON } from "@/lib/icon.map.ts";
 import { PanelSection } from "@/components/panel.section.tsx";
 import { ProofSection } from "@/components/proof.section.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -197,7 +197,8 @@ export function TaskButtons({ c, chat, readOnly }: { c: TaskController; chat: st
     if (b.act === "chat") return chat && <a key={b.act} href={chat} className={buttonVariants(style)}>{b.label}</a>;
     if (readOnly) return null;
     if (b.act === "start") return <a key={b.act} href={workspaceHref(c.d!.task.cwd)} className={buttonVariants(style)}>{b.label}</a>;
-    return <Button key={b.act} {...style} disabled={c.busy} onClick={() => c.press(b)}>{b.label}</Button>;
+    const Icon = TASK_ACT_ICON[b.act];
+    return <Button key={b.act} {...style} disabled={c.busy} onClick={() => c.press(b)}>{Icon && <Icon aria-hidden />}{b.label}</Button>;
   });
 }
 
