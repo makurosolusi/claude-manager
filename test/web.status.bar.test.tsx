@@ -101,6 +101,10 @@ describe("the system status in the bar", () => {
       return Response.json({ items: [], requests: [] });
     }) as typeof fetch;
     const box = tinyBox(), root = createRoot(box);
+    // The card's update hold ticks for as long as a page lives (`startHolding`). Here the page ends with this test: left
+    // running, it would throw without a `document` inside a later file's test.
+    const realInterval = globalThis.setInterval, intervals: ReturnType<typeof setInterval>[] = [];
+    globalThis.setInterval = ((...args: Parameters<typeof setInterval>) => { const id = realInterval(...args); intervals.push(id); return id; }) as typeof setInterval;
     try {
       flushSync(() => root.render(createElement(SystemCard, { meta: meta(2_000), bar: true })));
       await new Promise((r) => setTimeout(r, 60));
@@ -111,6 +115,7 @@ describe("the system status in the bar", () => {
     } finally {
       root.unmount();
       await new Promise((r) => setTimeout(r, 100)); // React's last scheduled work still reads `window`
+      intervals.forEach(clearInterval); globalThis.setInterval = realInterval;
       restore(); globalThis.fetch = realFetch; resetSession();
     }
   });
