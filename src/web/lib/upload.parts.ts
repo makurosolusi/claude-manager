@@ -4,8 +4,15 @@ import { words } from "../../lang/lang.ts";
 import { isUnpaired } from "./api.write.ts";
 import { RETRY_MS } from "./rec.upload.ts";
 
-/** Bytes per request. */
+/** The most bytes per request, what the server takes. */
 export const PART_BYTES = 64 * 1024;
+const FIRST_PART_BYTES = 16 * 1024;
+const MIN_PART_BYTES = 8 * 1024;
+/** A part answered this fast makes the next one twice as big; one that took longer than SLOW_PART_MS half as big. */
+const FAST_PART_MS = 1000;
+const SLOW_PART_MS = 3000;
+/** Parts on the way at once, over all uploads of the page: the rest of the page shares the same narrow line and must stay alive. */
+const PARTS_AT_ONCE = 1;
 /** A request that shows no progress this long is aborted and sent again. */
 export const STALL_MS = 30_000;
 /** The answers of a tunnel or proxy that could not reach the dashboard. */
@@ -34,6 +41,8 @@ export interface PartsDeps {
   wake: (fn: () => void) => () => void;
   /** A new session token, after the dashboard refused the old one. */
   renew: () => Promise<string>;
+  /** Milliseconds, to time each part. */
+  now: () => number;
 }
 
 export interface PartsUpload {
@@ -57,6 +66,31 @@ export function uploadId(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
+let open = 0;
+/** Requests waiting for a place, first come first. */
+const line: (() => void)[] = [];
+const leave = () => { open--; line.shift()?.(); };
+
+/** Resolves at this request's turn with the way to give its place back; rejects when aborted, and leaves the line. */
+function turn(signal: AbortSignal | undefined): Promise<() => void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const go = () => { signal?.removeEventListener("abort", gone); open++; resolve(leave); };
+    const gone = () => { line.splice(line.indexOf(go), 1); reject(signal!.reason); };
+    if (open < PARTS_AT_ONCE) return go();
+    line.push(go);
+    signal?.addEventListener("abort", gone, { once: true });
+  });
+}
+
+/** What the line carried last, for every upload of the page. */
+let partBytes = FIRST_PART_BYTES;
+const resize = (factor: number) => { partBytes = Math.min(PART_BYTES, Math.max(MIN_PART_BYTES, partBytes * factor)); };
+/** Test hook: the size of a freshly loaded page. */
+export const resetPartSize = (): void => { partBytes = FIRST_PART_BYTES; };
+
+class Stalled extends Error {}
+
 /** `run`, given up when `outer` aborts or when it shows no sign of life (`alive`) for STALL_MS. */
 function bounded<T>(run: (signal: AbortSignal, alive: () => void) => Promise<T>, outer: AbortSignal | undefined, later: PartsDeps["later"]): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -70,7 +104,7 @@ function bounded<T>(run: (signal: AbortSignal, alive: () => void) => Promise<T>,
     const alive = () => {
       if (over) return;
       cancel();
-      cancel = later(() => stop(new Error(`no progress for ${STALL_MS} ms`)), STALL_MS);
+      cancel = later(() => stop(new Stalled(`no progress for ${STALL_MS} ms`)), STALL_MS);
     };
     outer?.addEventListener("abort", gone, { once: true });
     alive();
@@ -112,14 +146,18 @@ export async function uploadInParts(up: PartsUpload, deps: PartsDeps): Promise<{
     const pct = size ? Math.min(99, Math.floor((bytes / size) * 100)) : 0;
     if (pct > shown) up.onProgress((shown = pct));
   };
-  const retry = () => { wait(true); return pause(RETRY_MS[Math.min(fails++, RETRY_MS.length - 1)]!, up.signal, deps); };
+  // A lost link also ends "twice in a row" for a 403: the token may have gone stale again meanwhile.
+  const retry = () => { renewed = false; wait(true); return pause(RETRY_MS[Math.min(fails++, RETRY_MS.length - 1)]!, up.signal, deps); };
   try {
     for (;;) {
       up.signal?.throwIfAborted();
-      const end = Math.min(offset + PART_BYTES, size);
+      const end = Math.min(offset + partBytes, size);
       let body: ArrayBuffer;
       try { body = await up.file.slice(offset, end).arrayBuffer(); } catch (cause) { throw new Error(SAY().unreadable, { cause }); }
       let answer: { status: number; body: string };
+      const done = await turn(up.signal);
+      const sent = deps.now();
+      let took: number;
       try {
         answer = await bounded((signal, alive) => deps.send({
           url: up.url(offset), token, body, signal,
@@ -127,8 +165,10 @@ export async function uploadInParts(up: PartsUpload, deps: PartsDeps): Promise<{
             alive();
             if (loaded > 0) { wait(false); show(offset + loaded); }
           },
-        }), up.signal, deps.later);
-      } catch {
+        }), up.signal, deps.later).finally(done); // the place is free before any pause or session renewal
+        took = deps.now() - sent;
+      } catch (e) {
+        if (e instanceof Stalled) resize(0.5);
         await retry(); // no answer or a stalled request; an abort rejects the pause
         continue;
       }
@@ -157,6 +197,8 @@ export async function uploadInParts(up: PartsUpload, deps: PartsDeps): Promise<{
         continue;
       }
       const ok = answer.status >= 200 && answer.status < 300;
+      if (ok && took <= FAST_PART_MS) resize(2);
+      else if (ok && took > SLOW_PART_MS) resize(0.5);
       if (ok && end === size && (r.id || r.path)) {
         up.onProgress(100);
         return { ...(r.id ? { id: r.id } : {}), ...(r.path ? { path: r.path } : {}) };

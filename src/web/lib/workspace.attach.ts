@@ -109,6 +109,7 @@ export function uploadFile(file: File, target: UploadTarget, token: string, onPr
       later: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
       wake: onWake,
       renew: async () => (await loadSession()).token ?? "",
+      now: () => performance.now(),
     },
   ));
 }

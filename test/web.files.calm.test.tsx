@@ -4,7 +4,9 @@ import { InfoFacts } from "../src/web/components/files.info.panel.tsx";
 import { ContextMenu } from "../src/web/components/workspace.context.menu.tsx";
 import { menuItemsFor, type MenuContext } from "../src/web/components/workspace.tree.menu.tsx";
 import type { FileInfo } from "../src/web/lib/files.info.ts";
-import { bringBack, deletedText, keepCopies, type UndoIo } from "../src/web/lib/files.undo.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { resetSession } from "../src/web/lib/api.write.ts";
+import { bringBack, deletedText, keepCopies, waitingNote, type UndoIo } from "../src/web/lib/files.undo.ts";
 import { FILE_MAX_BYTES } from "../src/web/lib/workspace.attach.ts";
 import type { TreeItem } from "../src/web/lib/workspace.files.ts";
 
@@ -50,6 +52,55 @@ describe("F3: a deleted file comes back with Undo", () => {
     const refused = io({ undo: (async () => ({ undone: [], conflicts: ["a.md"], entry: null })) as never });
     await bringBack("r", item("a.md"), copies, refused.fake);
     expect(refused.calls).toEqual(["write a.md text"]);
+  });
+  test("Undo while the link is down says so in the tree's note; the file arrives when the link is back and the note goes", async () => {
+    const names = ["fetch", "XMLHttpRequest", "document", "window"] as const;
+    const real = names.map((n) => Object.getOwnPropertyDescriptor(globalThis, n));
+    let sends = 0;
+    class Xhr {
+      upload = {};
+      status = 0;
+      responseText = "";
+      onload = noop;
+      onerror = noop;
+      open = noop;
+      setRequestHeader = noop;
+      abort = noop;
+      send() {
+        queueMicrotask(() => {
+          if (++sends === 1) return this.onerror();
+          this.status = 201;
+          this.responseText = JSON.stringify({ path: "a.md" });
+          this.onload();
+        });
+      }
+    }
+    const events = { addEventListener: noop, removeEventListener: noop };
+    const fakes = [
+      async (url: string) => { if (url === "/api/session") return new Response(JSON.stringify({ token: "t" })); throw new Error("link down"); },
+      Xhr, { ...events, visibilityState: "visible" }, events,
+    ];
+    names.forEach((n, i) => Object.defineProperty(globalThis, n, { configurable: true, writable: true, value: fakes[i] }));
+    try {
+      let note: string | null = null;
+      const seen: (string | null)[] = [];
+      await bringBack("r", item("a.md"), copies, undefined, (waiting) => { seen.push((note = waitingNote(note, "a.md", waiting))); });
+      expect(seen).toEqual(["Connection lost. a.md will be put back when it returns.", null]);
+      expect(sends).toBe(2);
+    } finally {
+      names.forEach((n, i) => { if (real[i]) Object.defineProperty(globalThis, n, real[i]); else delete (globalThis as Record<string, unknown>)[n]; });
+      resetSession();
+    }
+  });
+  test("a note that came up meanwhile stays when the wait ends, and the sentence has its Indonesian form", () => {
+    expect(waitingNote("Something else.", "a.md", false)).toBe("Something else.");
+    expect(waitingNote(null, "a.md", false)).toBeNull();
+    setCurrentLang("id");
+    try {
+      expect(waitingNote(null, "a.md", true)).toBe("Koneksi putus. a.md dikembalikan begitu koneksi kembali.");
+    } finally {
+      setCurrentLang("en");
+    }
   });
   test("the notice names it", () => {
     expect([deletedText([item("x/new.md")]), deletedText([item("a"), item("b")])]).toEqual(["new.md deleted", "2 items deleted"]);

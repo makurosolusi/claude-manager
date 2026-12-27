@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BuildWatch, IDLE_MS, RELOADED_KEY, TYPING_MS, unsavedText, type BuildEnv } from "../src/web/lib/build.watch.ts";
 import { SCROLL_KEY, takeScroll } from "../src/web/lib/scroll.keep.ts";
+import { uploadsBusy, whileUploading } from "../src/web/lib/uploads.busy.ts";
 import { holdPlainMic, isConversationOn, isPlainMicBusy, setConversationOn } from "../src/web/lib/conversation.lock.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { ReloadNotice } from "../src/web/components/whatsnew.toast.tsx";
@@ -77,6 +78,22 @@ describe("BuildWatch", () => {
     expect(box.reloads).toBe(1);
     expect(mem.get(RELOADED_KEY)).toBe("3.28.1+b");
     expect(JSON.parse(mem.get(SCROLL_KEY)!)).toEqual({ hash: "#/settings/voice", y: 420 });
+  });
+
+  test("a running upload holds the reload, hidden or not, until it is finished", async () => {
+    let done!: () => void;
+    const upload = whileUploading(new Promise<void>((r) => { done = r; }));
+    const { box, watch } = fake({ uploadsBusy });
+    await watch.check();
+    box.build = "3.28.1+b";
+    box.hidden = true;
+    await watch.check();
+    expect(watch.trySafe()).toBe(false);
+    expect(box.reloads).toBe(0);
+    done();
+    await upload;
+    expect(watch.trySafe()).toBe(true);
+    expect(box.reloads).toBe(1);
   });
 
   test("a visible tab in use shows the banner and reloads only once idle for IDLE_MS", async () => {
