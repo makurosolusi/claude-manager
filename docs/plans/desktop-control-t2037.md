@@ -72,6 +72,7 @@ A Desktop page; same page on the phone. Final wording follows the product's own 
 |---|---|
 | Off | One sentence on what it does, [Turn on] |
 | Needs permission | Two rows, each with [Open settings]; a row turns to "On" by itself |
+| Wrong row turned on | "You turned on **claude-manager**. Desktop needs **claude-manager Desktop**, in the same list." Within 1 second, no button needed |
 | Ready | "Ready. No agent is using it." |
 | Working | Live picture, who is using the Mac, the current action, a large [Stop] |
 | Paused | "You have the mouse. The agent is waiting." |
@@ -95,9 +96,10 @@ Turn on, two permissions, done. Esc on the Mac means Stop.
 8. **Two agents:** one lock, visible queue. Freed when done, when the session ends, or after 2 idle minutes.
 9. **Two displays, Retina:** point = display origin + px × (points per pixel). Old Snap or changed layout: refused.
 10. **Non-ASCII text:** Unicode in small pieces that never split a letter or emoji, then read back (not in password fields).
-11. **Going around the rules:** agent processes have no permission [S, T1]; the shell policy refuses `cliclick`, System Events scripts, `screencapture`, cua-driver, Peekaboo and touching the helper; refusals are audited.
+11. **Owner turns on the wrong row** (happened in the first trial, 2026-12-27): he picked "claude-manager", the name he knows, and the trial window only said "not active". Setup reads which switch macOS recorded, names it and the right one, and asks to turn off claude-manager, because every agent inherits its permissions. The helper lives in `~/Applications`: in the trial an app in `/tmp` was not found by macOS and its row was hidden.
+12. **Going around the rules:** agent processes have no permission [S, T1]; the shell policy refuses `cliclick`, System Events scripts, `screencapture`, cua-driver, Peekaboo and touching the helper; refusals are audited.
 
-**Honest limit of case 11:** the shell policy is a belt, not a wall. A program running as the same user can sign with our certificate (`docs/signing.md`). If Terminal already has Accessibility, so does an agent inside it.
+**Honest limit of case 12:** the shell policy is a belt, not a wall. A program running as the same user can sign with our certificate (`docs/signing.md`). If Terminal already has Accessibility, so does an agent inside it.
 
 ## Stage 0: trials first
 Throwaway code in a temporary folder outside the repo, about 250 lines. Limits are our proposal. The owner clicks two permissions for a trial app and removes it afterwards.
