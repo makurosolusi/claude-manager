@@ -42,8 +42,12 @@ export const REQUEST_WORDS = words(
       still: (last: string | null) => (last ? `Nobody is on it. Last: ${last}` : "Nobody is on it"),
       checking: (unverified: boolean) => (unverified ? "Finished, for you to check, not double-checked" : "Finished, for you to check"),
       reviewing: "Finished, the manager is checking it",
-      turn: "Waiting its turn", paused: "Paused",
+      turn: "Waiting its turn", turnOf: (pos: number, of: number) => `Waiting its turn, ${fmtInt(pos)} of ${fmtInt(of)}`, paused: "Paused",
     },
+    doneOf: (done: number, total: number) => `${fmtInt(done)} of ${fmtInt(total)} done`,
+    wishes: "What you want from it", wish: { open: "Open", done: "Done", dropped: "Dropped", moved: "Moved" },
+    alsoOpen: "Also open in", otherTasks: (n: number) => `${fmtInt(n)} other ${n === 1 ? "task" : "tasks"}`,
+    material: (n: number) => `${fmtInt(n)} ${n === 1 ? "document or note" : "documents and notes"}`,
     addedTo: (added: string, asked: string) => `You added to it ${added} · asked ${asked}`, addedAt: (date: string) => `You added to it ${date}`,
     newRequests: (n: number) => `${fmtInt(n)} new ${n === 1 ? "request" : "requests"}`,
     sections: { newest: "Newest", needs: "Needs you",lying: "Left lying", running: "Working now", check: "Ready to check", next: "Up next", held: "Put off", finished: "Finished" },
@@ -114,8 +118,12 @@ export const REQUEST_WORDS = words(
       still: (last) => (last ? `Belum ada yang mengerjakan. Terakhir: ${last}` : "Belum ada yang mengerjakan"),
       checking: (unverified) => (unverified ? "Selesai, tinggal Anda cek, belum diperiksa ulang" : "Selesai, tinggal Anda cek"),
       reviewing: "Selesai, sedang diperiksa manager",
-      turn: "Menunggu giliran", paused: "Dijeda",
+      turn: "Menunggu giliran", turnOf: (pos, of) => `Menunggu giliran, urutan ${fmtInt(pos)} dari ${fmtInt(of)}`, paused: "Dijeda",
     },
+    doneOf: (done, total) => `${fmtInt(done)} dari ${fmtInt(total)} selesai`,
+    wishes: "Yang Anda inginkan", wish: { open: "Belum", done: "Selesai", dropped: "Tidak dikerjakan", moved: "Dipindah" },
+    alsoOpen: "Masih terbuka di", otherTasks: (n) => `${fmtInt(n)} tugas lain`,
+    material: (n) => `${fmtInt(n)} dokumen dan catatan`,
     addedTo: (added, asked) => `Anda tambahkan ${added} · diminta ${asked}`, addedAt: (date) => `Anda tambahkan ${date}`,
     newRequests: (n) => `${fmtInt(n)} permintaan baru`,
     sections: { newest: "Terbaru", needs: "Perlu Anda",lying: "Terbengkalai", running: "Sedang berjalan", check: "Siap dicek", next: "Berikutnya", held: "Ditunda", finished: "Selesai" },
@@ -261,7 +269,7 @@ export function sentenceText(row: RequestRow, kind: Sentence): string {
     case "still": return say.still(row.last && fresh(row.last.say?.what ?? row.last.text) ? sayText(row.last, true) : null);
     case "checking": return say.checking(row.unverified);
     case "reviewing": return say.reviewing;
-    case "turn": return say.turn;
+    case "turn": return row.queue ? say.turnOf(row.queue.pos, row.queue.of) : say.turn;
     case "paused": return say.paused;
     case "later": return by(row.decision?.until ? t.untilWord(dateText(row.decision.until)) : t.state.later);
     case "kept": return by(t.state.kept);

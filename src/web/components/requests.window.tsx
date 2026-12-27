@@ -88,7 +88,7 @@ export function RequestWindow({ opened, onOpened, rows, ctx, opener, missing }: 
     : undefined;
   const setAsk = (next: boolean) => onOpened({ key: row.key, keys, ask: next });
   const about = [
-    facts.steps && SAY().stepsDone(facts.steps),
+    facts.steps ? SAY().stepsDone(facts.steps) : facts.progress?.text,
     askedText(row.askedAt, ctx.now),
     still && (still.kind === "took" ? t.tookLabel(spanText(still.ms)) : t.stillFor(spanText(still.ms))),
   ].filter(Boolean);

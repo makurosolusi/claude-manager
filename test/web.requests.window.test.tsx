@@ -70,6 +70,19 @@ test("a click opens the window and the list stays as it was; Previous and Next w
   expect(inWindow()).toContain("2 of 2");
 });
 
+test("its line counts what he asked for as the row does, else the steps, else nothing", async () => {
+  await open();
+  const shown = async (over: Partial<RequestRow>) => {
+    flushSync(() => takePage("/p", { days: [{ day: today, rows: [{ ...row(1), ...over }], talks: [] }], next: null }, today));
+    await settle();
+    return inWindow();
+  };
+  expect(await shown({ done: 3, total: 7, wishes: { done: 2, total: 4 } })).toContain("2 of 4 done");
+  expect(inWindow()).not.toContain("3 of 7");
+  expect(await shown({ done: 3, total: 7 })).toContain("3 of 7 steps");
+  expect(await shown({})).not.toMatch(/ steps| of \d+ done/);
+});
+
 const key = (name: string) => flushSync(() => props<{ onKeyDown: (e: object) => void }>(find("DIALOG")[0]!).onKeyDown({ key: name, target: {}, preventDefault() {} }));
 const open = async () => { flushSync(() => pressOpener(box, "request number 1")); await settle(); };
 /** Presses a button of the window as a first click would. */

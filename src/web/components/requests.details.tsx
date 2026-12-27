@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Gavel, MessageSquare } from "lucide-react";
+import { ArrowRight, Ban, Check, Gavel, Hourglass, ListChecks, MessageSquare, type LucideIcon } from "lucide-react";
 import type { Journey } from "../../board/journey.types.ts";
 import type { RequestDetail, RequestRow } from "../../tasks/requests.types.ts";
 import type { TimelineState } from "../../tasks/timeline.types.ts";
@@ -8,6 +8,8 @@ import { ProofSection } from "@/components/proof.section.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { SaidWords } from "@/components/requests.said.tsx";
 import { JourneyDetails } from "@/components/workspace.journey.details.tsx";
+import { cn } from "@/lib/cn.ts";
+import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
 import { fmtTime } from "@/lib/format.ts";
 import { readDetail } from "@/lib/requests.store.ts";
 import { decisionText, REQUEST_WORDS, resultText } from "@/lib/requests.words.ts";
@@ -42,6 +44,42 @@ export function Asked({ messages, title, hidePaths }: { messages: RequestDetail[
         ))}
       </ul>
       <Pager {...pager} label={t.asked} />
+    </section>
+  );
+}
+
+type Wishes = NonNullable<RequestDetail["wishes"]>;
+/** The row's icons and tones for the same states (requests.row.tsx SENTENCE); "moved" has none there. */
+const WISH_LOOK: Record<Wishes[number]["state"], [ToneKey, LucideIcon]> = {
+  open: ["neutral", Hourglass], done: ["success", Check], dropped: ["neutral", Ban], moved: ["neutral", ArrowRight],
+};
+/** Text compared for saying the same thing, case and end punctuation aside. */
+const same = (a: string, b: string) => a.replace(/\s+/g, " ").trim().replace(/[\s.!?…]+$/, "").toLowerCase() === b.replace(/\s+/g, " ").trim().replace(/[\s.!?…]+$/, "").toLowerCase();
+
+/** What he wants from it, one line each; a single one that only says the title again is left out. */
+export function WishList({ wishes, title, hidePaths }: { wishes: Wishes; title: string; hidePaths: boolean | undefined }) {
+  const t = REQUEST_WORDS();
+  const { visible, pager } = useCardPager(wishes);
+  if (wishes.length === 0 || (wishes.length === 1 && same(wishes[0]!.text, title))) return null;
+  return (
+    <section aria-label={t.wishes} className="flex flex-col gap-1.5 px-3 pt-3">
+      <h4 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><ListChecks aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{t.wishes}</h4>
+      <ul className="flex flex-col gap-1.5">
+        {visible.map((w) => {
+          const [tone, Icon] = WISH_LOOK[w.state];
+          return (
+            <li key={w.n} className="flex min-w-0 items-start gap-1.5 text-sm">
+              <Icon aria-hidden className={cn("mt-0.5 size-3.5 shrink-0", TONE_CLASSES[tone].text)} />
+              <span className="sr-only">{t.wish[w.state]}: </span>
+              <div className="min-w-0 flex-1 break-words">
+                <p className={cn(w.state === "dropped" && "text-muted-foreground")}>{taskText(w.text, hidePaths)}</p>
+                {w.note && <p className="text-xs text-muted-foreground">{taskText(w.note, hidePaths)}</p>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <Pager {...pager} label={t.wishes} />
     </section>
   );
 }
@@ -88,6 +126,7 @@ export function RequestDetails({ row, hidePaths, now }: { row: ShownRow; hidePat
   return (
     <>
       <Asked messages={d.messages} title={row.title} hidePaths={hidePaths} />
+      {d.wishes && <WishList wishes={d.wishes} title={row.title} hidePaths={hidePaths} />}
       <ProofSection key={row.id} proofs={d.proofs} finished={d.row?.status === "done" || d.row?.status === "review"} hidePaths={hidePaths} className="px-3 pt-3" />
       {result && <p className="px-3 pt-3 text-sm break-words whitespace-pre-wrap">{t.resultLine(taskText(result, hidePaths))}</p>}
       {d.decisions && <Decisions decisions={d.decisions} />}

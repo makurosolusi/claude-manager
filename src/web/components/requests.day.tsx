@@ -80,6 +80,7 @@ export function Talks({ talks, ctx, size }: { talks: RequestDay["talks"]; ctx: R
           <li key={q.id} className="break-words">
             <span className="text-foreground">{taskText(q.text, ctx.hidePaths)}</span>{" "}
             <time dateTime={new Date(q.at).toISOString()}>{fmtClock(new Date(q.at))}</time>
+            {q.answer && <p>{taskText(q.answer, ctx.hidePaths)}</p>}
           </li>
         ))}
       </ul>

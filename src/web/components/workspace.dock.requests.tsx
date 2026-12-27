@@ -20,7 +20,11 @@ import { useWriteMode } from "@/lib/agent.write.ts";
 import { useNow } from "@/lib/now.ts";
 import { onWork } from "@/lib/needs.store.ts";
 import { byDay, chooseFilter, fillFilter, filterCounts, hasOlder, knownRows, restoreFilter, shownRows, type SmartPick } from "@/lib/requests.filter.ts";
-import { loadOlder, openFromEarlier, patchRequests, queryOf, readPageOne, requestsState, searchKey, setRequestsMode, takePage,useRequestsMode, useRequestsState } from "@/lib/requests.store.ts";
+import { ALL_PROJECTS, loadOlder, openFromEarlier, patchRequests, queryOf, readPageOne, requestsState, searchKey, setRequestsMode, takePage, useRequestsMode, useRequestsState, type RequestsState } from "@/lib/requests.store.ts";
+import { FOCUS } from "@/components/workspace.header.tsx";
+import { hashHref } from "@/lib/hash.route.ts";
+import { useTasksLink } from "@/lib/tasks.link.ts";
+import { TASKS_ROUTE } from "@/lib/tasks.route.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { CircleHelp, History, SearchX, TriangleAlert } from "lucide-react";
 import { ActBefore, Mark } from "@/components/workspace.dock.marks.tsx";
@@ -82,6 +86,20 @@ export function RequestsView({ search, ...props }: RequestsViewProps & { scroll?
   );
 }
 
+/** The open work that is no request, with the way to it; nothing when there is none. */
+function Beside({ project, beside }: { project: string; beside: NonNullable<RequestsState["beside"]> }) {
+  const t = REQUEST_WORDS();
+  const link = useTasksLink();
+  const parts = [beside.tasks > 0 && t.otherTasks(beside.tasks), beside.material > 0 && t.material(beside.material)].filter(Boolean);
+  if (parts.length === 0) return null;
+  const href = project === ALL_PROJECTS ? hashHref(TASKS_ROUTE) : link();
+  return (
+    <p data-beside="" className="min-w-0 text-xs break-words text-muted-foreground">
+      {t.alsoOpen} <a href={href} className={cn("rounded-sm text-primary hover:underline", FOCUS)}>Tasks</a>: {parts.join(", ")}
+    </p>
+  );
+}
+
 /**
  * Everything read so far: what is still open from earlier days, the days and "Show older". `scroll` is the card: the same in pages.
  * `project` is a store key, so it may be a search's.
@@ -117,6 +135,8 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
   // An older host counts nothing: while it has older pages the number is not known.
   const found = !q ? null : s.matched ?? (s.next ? null : knownRows(s).length + s.days.reduce((n, d) => n + d.talks.length, 0));
   const none = s.loaded && found === 0;
+  // It counts the whole project, so it says nothing under a search or a filter.
+  const foot = !q && !filtered && s.beside && <Beside project={project} beside={s.beside} />;
   if (none || s.days.length === 0) {
     const line = none ? <NothingMatches q={q} onClear={onClear} />
       : s.loaded ? <NothingNow>{t.empty}</NothingNow>
@@ -124,7 +144,7 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
       // In the card the note above says it, of the plain list only.
       : scroll && !q ? null : <p role="alert" className="text-xs text-tone-danger-fg"><Mark icon={TriangleAlert} />{t.failed}</p>;
     // The same column as the list and the box above it.
-    return line && <div className="mx-auto w-full max-w-5xl min-w-0">{line}</div>;
+    return line && <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-2">{line}{foot}</div>;
   }
   return (
     <div ref={root} className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-2">
@@ -168,6 +188,7 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
             {s.moreFail && <span role="alert" className="text-xs text-tone-danger-fg"><Mark icon={TriangleAlert} />{t.failed}</span>}
           </div>
         )}
+        {foot}
       </div>
     </div>
   );

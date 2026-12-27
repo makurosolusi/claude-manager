@@ -86,12 +86,17 @@ export function rowFacts(row: RequestRow, now: number, hidePaths: boolean | unde
   const tone = sectionOf(row, now) === "lying" ? "danger" : look;
   const nobody = nobodyText(row, kind, now);
   const left = row.state === "working" ? etaText(journeys?.find((j) => j.requestId === row.id)?.eta ?? null) : null;
+  const wishes = row.state === "done" || row.state === "cancelled" ? undefined : row.wishes;
+  const timed = (fact: string) => (left ? `${fact} · ${left}` : fact);
+  const steps = !wishes && row.total > 1 ? timed(t.stepsOf(row.done, row.total)) : undefined;
   return {
     name: taskText(rowName(row.title, row.label ?? undefined), hidePaths),
     nobody,
     sentence: nobody ? { text: nobody, tone: "warning" as const, Icon: CircleAlert } : { text: taskText(sentenceText(row, kind), hidePaths), tone, Icon, motion },
     still: stillOf(row, now),
-    steps: row.total > 1 ? (left ? `${t.stepsOf(row.done, row.total)} · ${left}` : t.stepsOf(row.done, row.total)) : undefined,
+    steps,
+    // What he asked for says more than the team's steps, so `steps` is left out beside it.
+    progress: wishes ? { ...wishes, text: timed(t.doneOf(wishes.done, wishes.total)) } :steps ? { done: row.done, total: row.total, text: steps } : undefined,
   };
 }
 
@@ -99,7 +104,7 @@ export function rowFacts(row: RequestRow, now: number, hidePaths: boolean | unde
 export function Row({ row, keys, ctx }: { row: RequestRow; keys: readonly string[]; ctx: RowContext }) {
   const t = REQUEST_WORDS();
   const filed = row.id !== null;
-  const { name, nobody, sentence, still, steps } = rowFacts(row, ctx.now, ctx.hidePaths, ctx.journeys);
+  const { name, nobody, sentence, still, progress } = rowFacts(row, ctx.now, ctx.hidePaths, ctx.journeys);
   const onAsk = ctx.askFor ? ctx.askFor(row) : ctx.onAsk;
   const startFor = useContext(StartManager);
   const start = nobody ? startFor?.(row) : undefined;
@@ -122,7 +127,7 @@ export function Row({ row, keys, ctx }: { row: RequestRow; keys: readonly string
             ? { text: t.took(spanText(still.ms)), label: t.tookLabel(spanText(still.ms)), tone: "neutral" as const }
             : { text: twice ? "" : spanText(still.ms), label: t.stillFor(spanText(still.ms)), tone: still.tone }),
         }}
-        progress={steps ? { done: row.done, total: row.total, text: steps } : undefined}
+        progress={progress}
         asked={added
           ? { at: said, text: addedText(row.askedAt, said, ctx.now), full: `${t.addedAt(fullDate(said))} · ${t.askedAt(fullDate(row.askedAt))}`, wraps: true }
           : { at: row.askedAt, text: askedText(row.askedAt, ctx.now), full: fullDate(row.askedAt) }}

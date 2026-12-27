@@ -51,7 +51,8 @@ const WITHIN: Record<Section, (a: RequestRow, b: RequestRow) => number> = {
   lying: (a, b) => Number(b.state === "stuck") - Number(a.state === "stuck") || longestStill(a, b),
   running: (a, b) => movedOf(b) - movedOf(a),
   check: (a, b) => movedOf(b) - movedOf(a),
-  next: (a, b) => (a.priority ?? NO_PRIORITY) - (b.priority ?? NO_PRIORITY) || a.askedAt - b.askedAt,
+  // The order the host numbers the places in (`RequestRow.queue`).
+  next: (a, b) => Number(b.status === "in_progress") - Number(a.status === "in_progress") || (a.priority ?? NO_PRIORITY) - (b.priority ?? NO_PRIORITY) || a.askedAt - b.askedAt || (a.id ?? 0) - (b.id ?? 0),
   held: (a, b) => Number(a.state === "kept") - Number(b.state === "kept") || until(a) - until(b),
   finished: (a, b) => (b.closedAt ?? b.updatedAt) - (a.closedAt ?? a.updatedAt),
 };

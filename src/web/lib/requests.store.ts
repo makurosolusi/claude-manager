@@ -69,9 +69,11 @@ export interface RequestsState {
   closed?: RequestsPage["closed"];
   /** A search only: how many match, as the host counted them. */
   matched?: number;
+  /** Open work that is no request, from page one; absent from an older host. */
+  beside?: RequestsPage["beside"];
 }
 
-const EMPTY: RequestsState = { days: [], openEarlier: [], firstFrom: "", next: null, older: false, opened: {}, drafts: {},earlierOpen: false, acting: [], busy: false, moreFail: false, loaded: false, failed: false, filter: "all", heldOpen: false };
+const EMPTY: RequestsState = { days: [], openEarlier: [], firstFrom: "", next: null, older: false, opened: {}, drafts: {}, earlierOpen: false, acting: [], busy: false, moreFail: false, loaded: false, failed: false, filter: "all", heldOpen: false };
 /** A search shows every match, so nothing starts folded. */
 const FOUND: RequestsState = { ...EMPTY, heldOpen: true, earlierOpen: true };
 const states = new Map<string, RequestsState>();
@@ -134,7 +136,7 @@ export function takePage(project: string, page: RequestsPage, today = dayOf(Date
   const fresh = new Map(openEarlier.map((r) => [r.key, r]));
   const kept = s.days.filter((d) => d.day < from).map((d) => ({ ...d, rows: d.rows.map((r) => fresh.get(r.key) ?? r) }));
   const days = [...page.days, ...kept];
-  patchRequests(project, { loaded: true, failed: false, closed: page.closed, matched: page.matched, days, openEarlier, firstFrom: from, next: s.older && kept.length ? s.next : page.next, older: s.older && kept.length > 0, opened: { ...s.opened, ...decide(s.opened, days, today, !!queryOf(project)) } });
+  patchRequests(project, { loaded: true, failed: false, closed: page.closed, matched: page.matched, beside: page.beside, days, openEarlier, firstFrom: from, next: s.older && kept.length ? s.next : page.next, older: s.older && kept.length > 0, opened: { ...s.opened, ...decide(s.opened, days, today, !!queryOf(project)) } });
 }
 
 /** An older page joins at the bottom; its days are folded unless one is already the newest earlier day. */
