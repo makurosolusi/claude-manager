@@ -10,7 +10,7 @@ import { isCloseName } from "../host/manager.name.rules.ts";
 import { callPart, formatAddress, formatCallAddress, labelTail, parseCallAddress, resolveAddress, uniqueAddress } from "./peers.handle.ts";
 import { HUMAN_TAIL, type LocalManager } from "./peers.chat.types.ts";
 import { listContacts } from "./peers.contacts.ts";
-import type { Candidate, Identity } from "./peers.types.ts";
+import { TAG_LEN, type Candidate, type Identity } from "./peers.types.ts";
 
 // The directory: device -> projects -> managers with the title of what each is on. Own managers come from the host's list,
 // other devices' from the answer they gave to a directory request (kept in contacts.dir_json). Hidden projects are left out.
@@ -197,8 +197,30 @@ export function allEntries(db: Database, me: Identity, managers: readonly LocalM
     }
   }
   const cands: Candidate[] = rows.map((r) => ({ deviceId: r.deviceId, deviceName: r.deviceName, label: r.label }));
-  return rows.map((r, i) => ({ ...r, address: uniqueAddress(cands[i]!, cands), ...(r.call ? { callAddress: formatCallAddress(r.call, r.project, r.deviceName) } : {}) }));
+  const parts = deviceParts(me, rows);
+  return rows.map((r, i) => ({ ...r, address: uniqueAddress(cands[i]!, cands), ...(r.call ? { callAddress: formatCallAddress(r.call, r.project, parts.get(r.deviceId)!) } : {}) }));
 }
+
+/**
+ * The device part of each device's call addresses, one per device so a full address means one manager. A name that reads
+ * the same as another device's gets the start of its id; this computer keeps its plain name, then the lowest id does.
+ */
+function deviceParts(me: Identity, rows: readonly Pick<Entry, "deviceId" | "deviceName">[]): Map<string, string> {
+  const names = new Map(rows.map((r) => [r.deviceId, r.deviceName]));
+  const used = new Set([callPart(me.name)]);
+  const parts = new Map([[me.deviceId, me.name]]);
+  for (const id of [...names.keys()].filter((id) => id !== me.deviceId).sort()) {
+    const name = names.get(id)!;
+    let part = callPart(name) || "device";
+    for (let n = TAG_LEN; used.has(part) && n <= id.length; n++) part = callPart(`${name}-${id.slice(0, n)}`);
+    used.add(part);
+    parts.set(id, part);
+  }
+  return parts;
+}
+
+/** The device part the entry's call address was built with. */
+const devicePart = (e: Entry): string => (e.callAddress ? e.callAddress.slice(e.callAddress.lastIndexOf(".") + 1) : callPart(e.deviceName));
 
 const norm = (s: string): string => s.normalize("NFC").toLowerCase();
 
@@ -233,10 +255,18 @@ function maybeMeant(all: readonly Entry[], text: string): Entry[] {
 function byCallAddress(all: readonly Entry[], text: string, fromHandle?: string): Entry | null {
   const c = parseCallAddress(text);
   if (!c) return null;
-  const where = (e: Entry) => (!c.project || callPart(e.project) === c.project) && (!c.device || callPart(e.deviceName) === c.device);
+  const where = (e: Entry) => (!c.project || callPart(e.project) === c.project) && (!c.device || devicePart(e) === c.device);
   // A current call name wins; an alias (the name before it changed) only answers when no manager has that call name now.
   const current = all.filter((e) => e.call === c.name && where(e));
-  const hits = current.length ? current : all.filter((e) => e.aliases?.includes(c.name) && where(e));
+  const former = all.filter((e) => e.aliases?.includes(c.name) && where(e));
+  const hits = current.length ? current : former;
+  // A name a friend's device chose never takes over what already reaches a manager of the owner's by a weaker match.
+  if (current.length && current.every((e) => e.friend)) {
+    const q = norm(text.trim());
+    const bare = !c.project && !c.device;
+    const own = all.filter((e) => !e.friend && !current.includes(e) && (former.includes(e) || (bare && [e.project, e.label, e.name ?? ""].some((s) => norm(s) === q))));
+    if (own.length) throw severalMatch(text, [...current, ...own]);
+  }
   if (hits.length <= 1) return hits[0] ?? null;
   const me = fromHandle ? all.find((e) => e.handle === fromHandle) : undefined;
   const own = me ? hits.filter((e) => e.deviceId === me.deviceId && e.project === me.project) : [];

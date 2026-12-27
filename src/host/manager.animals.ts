@@ -110,7 +110,9 @@ export function setCallName(rec: ManagerRecord, managers: readonly ManagerRecord
   if (name === null) return assignCallName(rec, managers, style, avoid);
   const call = name.trim().toLowerCase();
   if (!CALL_NAME_RE.test(call)) throw new CliError("callName: use 2-24 characters: lowercase letters, digits and \"-\", starting with a letter");
-  if (managers.some((m) => m.id !== rec.id && m.id !== donor?.id && (m.callName === call || m.aliases?.includes(call)))) throw new CliError(`callName: "${call}" is taken by another manager on this device`, 1, "conflict");
+  // Former names bind only a rename by choice: a recovery (the new session already runs) and keeping one's own name never fail on them.
+  const former = !donor && call !== rec.callName;
+  if (managers.some((m) => m.id !== rec.id && m.id !== donor?.id && (m.callName === call || (former && m.aliases?.includes(call))))) throw new CliError(`callName: "${call}" is taken by another manager on this device`, 1, "conflict");
   rec.callName = call;
   rec.callNameSource = donor?.callNameSource ?? "owner";
   rec.animal = donor?.animal ?? rec.animal ?? (style === "people" ? personOf(rec.id) : pickAnimal(rec.id).id);

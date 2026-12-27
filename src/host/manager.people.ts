@@ -37,7 +37,20 @@ export const personOf = (id: string): string => PEOPLE[hashId(id) % PEOPLE.lengt
 export function pickPerson(seed: string, taken: ReadonlySet<string>, avoid: NameAvoid = NO_AVOID): string {
   const start = hashId(seed) % PEOPLE.length;
   const free = [...PEOPLE.slice(start), ...PEOPLE.slice(0, start)].filter((n) => !taken.has(n) && !avoid.never.has(n));
-  const used = [...taken, ...avoid.linked];
+  const used = [...taken];
+  const nearLinked = closeToLinked(avoid.linked);
   const unlinked = free.filter((n) => !avoid.linked.has(n));
-  return unlinked.find((n) => !used.some((u) => isCloseName(n, u))) ?? unlinked[0] ?? free[0] ?? PEOPLE.find((n) => !avoid.never.has(n)) ?? PEOPLE[0]!;
+  return unlinked.find((n) => !nearLinked.has(n) && !used.some((u) => isCloseName(n, u))) ?? unlinked[0] ?? free[0] ?? PEOPLE.find((n) => !avoid.never.has(n)) ?? PEOPLE[0]!;
+}
+
+const nearCache = new WeakMap<ReadonlySet<string>, ReadonlySet<string>>();
+/** The list's names close to a linked one, worked out once per set of linked names: the one-time move picks many times. */
+function closeToLinked(linked: ReadonlySet<string>): ReadonlySet<string> {
+  let near = nearCache.get(linked);
+  if (!near) {
+    const names = [...linked];
+    near = new Set(PEOPLE.filter((p) => names.some((l) => isCloseName(p, l))));
+    nearCache.set(linked, near);
+  }
+  return near;
 }

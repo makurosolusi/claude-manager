@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../src/app.paths.ts";
@@ -8,11 +8,13 @@ import { nameAvoid, peopleWords } from "../src/host/manager.name.avoid.ts";
 import { AGENT_NAMES, NO_AVOID } from "../src/host/manager.name.rules.ts";
 import { PEOPLE, pickPerson } from "../src/host/manager.people.ts";
 import { noteOwnerWords, ownerAskedToRead, ownerNamed } from "../src/host/owner.words.ts";
-import { assertSameProject } from "../src/peers/peers.chat.actions.ts";
+import { assertSameProject, openText } from "../src/peers/peers.chat.actions.ts";
+import * as chat from "../src/peers/peers.chat.ts";
+import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import type { LocalManager } from "../src/peers/peers.chat.types.ts";
 import { saveContact } from "../src/peers/peers.contacts.ts";
 import { openPeersDb } from "../src/peers/peers.db.ts";
-import { cacheDirectory, resolveEntry, type Entry } from "../src/peers/peers.directory.ts";
+import { allEntries, cacheDirectory, resolveEntry, type Entry } from "../src/peers/peers.directory.ts";
 import { formatCallAddress } from "../src/peers/peers.handle.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -152,6 +154,85 @@ describe("new automatic names", () => {
     const db = openPeersDb();
     expect(peopleWords(db)).toBeNull();
     db.close();
+  });
+});
+
+describe("review findings", () => {
+  const friend = (call: string, project: string, over: Partial<Entry> = {}) => entry(call, project, "nabila", { friend: true, ...over });
+
+  test("recovery and keeping one's own name never fail on a former name", () => {
+    const a = rec("a", { callName: "rina", aliases: ["sapi"] });
+    const b = rec("b", { callName: "sapi" });
+    const fresh = rec("c");
+    setCallName(fresh, [a, b, fresh], "sapi", b, "people");
+    expect(fresh.callName).toBe("sapi");
+    const own = rec("d", { callName: "sapi" });
+    setCallName(own, [a, own], "sapi", undefined, "people");
+    expect(own.callName).toBe("sapi");
+  });
+
+  test("a friend's name does not take over a local former name or project", () => {
+    const local = entry("rina", "web", "office", { aliases: ["sapi"] });
+    const shop = entry("tono", "toko");
+    expect(() => resolveEntry([local, friend("sapi", "x")], "sapi")).toThrow(/sapi@x\.nabila.*rina@web\.office/);
+    expect(() => resolveEntry([shop, friend("toko", "x")], "toko")).toThrow(/toko@x\.nabila.*tono@toko\.office/);
+  });
+
+  test("a friend's chosen names open nothing as plain words; @callname and the full address do", () => {
+    const evil = friend("zed", "tampilan", { name: "tampilan yang", label: "indah" });
+    const open = (said: string) => {
+      const id = `friend${said.length}`;
+      noteOwnerWords(id, said, T);
+      return ownerNamed(id, evil, { all: [evil], people: new Set(), owner: new Set() }, T);
+    };
+    expect(open("buat tampilan yang indah nabila zed")).toBe(false);
+    expect(open("tanya @zed")).toBe(true);
+    expect(open(`tanya @${evil.callAddress}`)).toBe(true);
+  });
+
+  test("two devices reading the same get different full addresses; this computer keeps its own", async () => {
+    const me = await ensureIdentity();
+    const db = openPeersDb();
+    for (const id of ["BBBB000000000000", "AAAA000000000000"]) {
+      saveContact(db, { deviceId: id, name: me.name, signPub: "s", boxPub: "b", trust: "mine" });
+      cacheDirectory(db, id, { device: { id, name: me.name, user: "u" }, projects: [{ project: "web", managers: [{ handle: `${id}/h`, label: "h", call: "lena", status: "waiting" }] }] });
+    }
+    const all = allEntries(db, me, [{ label: "h", project: "web", status: "waiting", call: "lena" } as LocalManager]);
+    db.close();
+    const addresses = all.map((e) => e.callAddress!);
+    expect(new Set(addresses).size).toBe(3);
+    expect(addresses[0]).toBe(formatCallAddress("lena", "web", me.name));
+    for (const e of all) expect(resolveEntry(all, e.callAddress!)).toBe(e);
+  });
+
+  test("the device or project next to the name picks that one; alone it opens nothing", () => {
+    const office = entry("indah", "web");
+    const laptop = entry("indah", "shop", "laptop");
+    const open = (said: string, target: Entry) => {
+      const id = `place-${said.replace(/\W/g, "-")}-${target.deviceId}`;
+      noteOwnerWords(id, said, T);
+      return ownerNamed(id, target, { all: [office, laptop], people: new Set(), owner: new Set() }, T);
+    };
+    expect(["tanya Indah di laptop", "tanya Indah di office", "tanya Indah di web"].map((s) => [open(s, office), open(s, laptop)])).toEqual([[false, true], [true, false], [true, false]]);
+    expect([open("buka laptop di office", office), open("buka laptop di office", laptop)]).toEqual([false, false]);
+  });
+
+  test("100 moves among 500 linked names are quick", () => {
+    const linked = new Set([...PEOPLE.map((p) => `${p}x`), ...Array.from({ length: 400 }, (_, i) => `linked-${i}`)]);
+    const taken = new Set<string>();
+    const start = performance.now();
+    for (let i = 0; i < 100; i++) taken.add(pickPerson(`m${i}`, taken, { never: AGENT_NAMES, linked }));
+    expect(performance.now() - start).toBeLessThan(250); // a few ms when measured; wide for a loaded CI machine
+  });
+
+  test("opening a thread sends to the handles the gate checked", async () => {
+    const me = (await ensureIdentity()).deviceId;
+    const sent = spyOn(chat, "openAndSend").mockResolvedValue({ thread: { id: "th" }, id: "1", notes: [] } as never);
+    const db = openPeersDb();
+    await openText({ url: "http://127.0.0.1:1" } as never, db, [{ label: "toko-rusa", project: "toko", status: "waiting", call: "rusa" } as LocalManager], { handle: `${me}/x`, name: "x", human: true }, ["rusa"], "hi", "t");
+    db.close();
+    expect(sent.mock.calls[0]![4]).toEqual([`${me}/toko-rusa`]);
+    sent.mockRestore();
   });
 });
 

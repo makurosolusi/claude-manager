@@ -95,6 +95,12 @@ const placeNames = (e: Entry, { people, owner }: Known): string[] => usable([
   ...(people ? wordsOf(e.deviceName).filter((p) => p.length >= DEVICE_PART_MIN && !DEVICE_STOP.has(p) && !owner?.has(p)) : []),
 ]);
 
+/** What the owner may call its place next to its name: the project, and any word of the device name, short and shared ones too. */
+const nextToName = (e: Entry, { people, owner }: Known): string[] => usable([
+  e.project,
+  ...(people ? wordsOf(e.deviceName).filter((p) => !owner?.has(p)) : []),
+]);
+
 /** True when exactly `target` goes by `name` among `all`: current names count before former ones. */
 function soleHolder(all: readonly Entry[], name: string, target: Entry): boolean {
   const current = all.filter((e) => usable([e.call, e.name]).includes(name));
@@ -137,7 +143,9 @@ export interface Known { all: readonly Entry[]; people: ReadonlySet<string> | nu
 /**
  * True when words the owner gave manager `managerId` in the last 30 minutes clearly name `target`. A full address names only
  * the manager whose own `callAddress` (built by this computer) it is; only the words around addresses are matched further:
- * its project or device, or a name no other known manager has. An everyday word or a person's name counts only as "@name".
+ * its project or device, or a name no other known manager has (an everyday word or a person's name only as "@name"), or its
+ * name together with its project or device in one message when no other manager there has it. A friend's device chose its
+ * managers' names, project and label, so for those only the full address or "@callname" counts.
  */
 export function ownerNamed(managerId: string, target: Entry, known: Known, now = Date.now()): boolean {
   const path = pathOf(managerId);
@@ -147,6 +155,14 @@ export function ownerNamed(managerId: string, target: Entry, known: Known, now =
   if (said.some((t) => (t.match(ADDRESS_RE) ?? []).some((a) => a.slice(1).replace(/\.+$/, "").toLowerCase() === own))) return true;
   const rest = said.map((t) => t.replace(ADDRESS_RE, " ").normalize("NFC"));
   const says = (n: string): boolean => rest.some((t) => wholeWords(n).test(t));
+  if (target.friend) return usable([target.call]).some((n) => soleHolder(known.all, n, target) && says(`@${n}`));
   if (placeNames(target, known).some((n) => says(ORDINARY_WORDS.has(n) ? `@${n}` : n))) return true;
-  return usable([target.call, ...(target.aliases ?? []), target.name]).some((n) => soleHolder(known.all, n, target) && says(needsAt(n, known.people) ? `@${n}` : n));
+  const names = usable([target.call, ...(target.aliases ?? []), target.name]);
+  if (names.some((n) => soleHolder(known.all, n, target) && says(needsAt(n, known.people) ? `@${n}` : n))) return true;
+  return rest.some((t) => names.some((n) => {
+    if (!wholeWords(n).test(t)) return false;
+    // A word that is the name itself is no place.
+    const placed = (e: Entry) => nextToName(e, known).some((p) => p !== n && wholeWords(p).test(t));
+    return placed(target) && soleHolder(known.all.filter(placed), n, target);
+  }));
 }

@@ -109,7 +109,8 @@ export async function openText(ctx: PeersCtx, db: Database, managers: readonly L
   const targets = specs.map((s) => resolveEntry(all, s, from.handle));
   assertSameProject(me.deviceId, managers, from, targets, { all, people: peopleWords(db), owner: ownerNameWords() });
   assertMayTalk(db, from, targets.map((t) => t.handle));
-  const r = await openAndSend(ctx, db, managers, from, specs, text, title);
+  // By handle: what the gate checked is what is sent to, even when a directory answer arrives meanwhile.
+  const r = await openAndSend(ctx, db, managers, from, targets.map((t) => t.handle), text, title);
   return `Thread ${r.thread.id} opened and your message sent to ${targets.map(reached).join(", ")}.${r.notes.length ? `\nNot delivered now: ${r.notes.join("; ")}` : ""}\nThe other manager is woken with it; its reply comes back as a peer message in this thread.`;
 }
 
