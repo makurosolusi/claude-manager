@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from "bun:test";
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
+import { toolOffer } from "../src/toolbox/offer.ts";
 import { shareAsk } from "../src/toolbox/rules.share.ts";
 import { HOST_ACTOR,liveVersion } from "../src/toolbox/rules.state.ts";
 import { appendEvent, readHistory } from "../src/toolbox/store.history.ts";
@@ -152,6 +153,41 @@ test("a yes to a version that an earlier yes already covers is fine and writes n
   for (const version of [1, 2, 3]) expect(await say("approve", version)).toEqual(ok);
   expect([history().length, live()]).toEqual([before, 3]);
   expect(await say("refuse", 3)).toEqual(no("does not wait")); // it has no yes of its own to take back
+});
+
+/** Where the host lets a version run, and what a new worker is offered there: at home, then in another project. */
+async function places(version: number) {
+  const out: string[] = [];
+  for (const at of [cwd, projectDir(ctx.home, "other")]) {
+    const argv = ["run", "t1", "--version", String(version), "--"];
+    const { sha256, manifest } = loadVersion("t1", version);
+    permit(argv, at, { version, sha256, reach: manifest.reach });
+    const reply = await host.handlers["tools.run"]({ argv, cwd: at }, open);
+    if ("refused" in reply) expect(reply.refused).toContain("made in another project");
+    out.push(`${"refused" in reply ? "refused" : "runs"}, offered ${toolOffer(at, "coder").match(/t1 v\d+/g)?.join(" ") ?? "none"}`);
+  }
+  return out;
+}
+
+test("only what he said yes to runs and is offered in another project, and stopping takes effect at once", async () => {
+  await made(1, { reviewed: false });
+  expect(await places(1)).toEqual(["runs, offered none", "refused, offered none"]);
+  await made(2);
+  expect(await places(2)).toEqual(["runs, offered t1 v2", "refused, offered none"]);
+  await say("approve", 2);
+  expect(await places(2)).toEqual(["runs, offered t1 v2", "runs, offered t1 v2"]);
+  expect(await places(1)).toEqual(["runs, offered t1 v2", "refused, offered t1 v2"]);
+  await made(3, { reviewed: false });
+  expect(await places(3)).toEqual(["runs, offered t1 v2", "refused, offered t1 v2"]);
+  await made(4, { reach: site("b.example") }); // reviewed, but reaching further: its own project gets it, the others keep v2
+  expect(await places(4)).toEqual(["runs, offered t1 v4", "refused, offered t1 v2"]);
+  expect(await places(2)).toEqual(["runs, offered t1 v4", "runs, offered t1 v2"]);
+  await say("refuse", 4);
+  expect(await places(4)).toEqual(["runs, offered t1 v4", "refused, offered t1 v2"]);
+  await made(5);
+  expect(await places(5)).toEqual(["runs, offered t1 v5", "runs, offered t1 v5"]);
+  await send({ action: "withdraw" });
+  for (const version of [2, 5]) expect(await places(version)).toEqual(["runs, offered t1 v5", "refused, offered none"]);
 });
 
 test("stopping what is not shared changes nothing", async () => {
