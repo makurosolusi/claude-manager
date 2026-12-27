@@ -7,6 +7,7 @@ import {
   Crown, Pencil, Search, SearchX, ShieldCheck, Shrink, SlidersHorizontal, SquareTerminal, Sun, Telescope, TextSearch, Timer, TriangleAlert, UserCog, UserRound, Users,
   Laptop, Menu, Store, Network, PanelLeftClose, PanelLeftOpen, Send, Server, ServerOff, Settings, Shield, Smile, Sparkles, WifiOff, Workflow, Wrench, X, Zap, type LucideIcon,
 } from "lucide-react";
+import type { TaskStatus } from "../../tasks/tasks.types.ts";
 import type { ModelFamily, TierKey } from "./model.tier.ts";
 import { toolKind } from "./tool.kinds.ts";
 
@@ -24,6 +25,8 @@ export const CUSTOM_ROLE_ICON: LucideIcon = UserRound;
 
 /** Icon per session status. */
 export const STATUS_ICON = { live: Radio, idle: CirclePause, ended: CircleCheck } satisfies Record<string, LucideIcon>;
+/** Icon per task status (board columns). */
+export const TASK_STATUS_ICON: Record<TaskStatus, LucideIcon> = { backlog: Inbox, todo: ListTodo, in_progress: Activity, review: ClipboardCheck, blocked: Ban, done: CircleCheck, cancelled: CircleSlash };
 /** Icon per context level. */
 export const LEVEL_ICON = { ok: Gauge, warn: TriangleAlert, danger: OctagonX } satisfies Record<string, LucideIcon>;
 /** Icon per stop reason; unknown reasons fall back to CircleSlash. */

@@ -1,3 +1,5 @@
+import { CircleAlert, CircleCheck, type LucideIcon } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { DataTable, type Column } from "@/components/data.table.tsx";
 import { ShowMore, useRunPages } from "@/components/job.history.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -23,10 +25,19 @@ const SAY = words(
 export const noRuns = (): string => SAY().none;
 const TONE: Record<JobRun["status"], ToneKey> = { running: "info", ok: "success", failed: "danger", timeout: "danger", skipped: "neutral" };
 
+const RESULT_ICON: Partial<Record<JobRun["status"], LucideIcon>> = { ok: CircleCheck, failed: CircleAlert, timeout: CircleAlert };
+
+/** The picture beside a run's result; a running one moves, a skipped one has none. */
+export function RunMark({ status }: { status: JobRun["status"] }) {
+  if (status === "running") return <ActMark act="run" />;
+  const Icon = RESULT_ICON[status];
+  return Icon ? <Icon aria-hidden className="size-3.5 shrink-0" /> : null;
+}
+
 /** Columns of the run history: status, start, duration, cost, summary and the session link (the session may be gone after a run). */
 export const runColumns: Column<JobRun>[] = [
   { id: "run", get header() { return SAY().run; }, primary: true, hideable: false, width: "w-20", cell: (r) => <span className="tabular-nums">#{r.n} <span className="text-xs text-muted-foreground">{r.id}</span></span> },
-  { id: "status", get header() { return SAY().resultColumn; }, cell: (r) => <ToneBadge tone={TONE[r.status]}>{SAY().result[r.status]}</ToneBadge> },
+  { id: "status", get header() { return SAY().resultColumn; }, cell: (r) => <ToneBadge tone={TONE[r.status]} lead={<RunMark status={r.status} />}>{SAY().result[r.status]}</ToneBadge> },
   { id: "started", get header() { return SAY().started; }, hideBelow: "sm", cell: (r) => <RelativeTime iso={r.startedAt} clock /> },
   { id: "took", get header() { return SAY().took; }, align: "right", hideBelow: "sm", cell: (r) => <span className="tabular-nums">{runTook(r)}</span> },
   { id: "cost", get header() { return SAY().cost; }, align: "right", hideBelow: "md", cell: (r) => <span className="tabular-nums">{r.costUsd === undefined ? "—" : `$${r.costUsd.toFixed(2)}`}</span> },

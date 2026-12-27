@@ -85,6 +85,9 @@ test("an empty Backlog is a strip that takes a drop; with a card it is a column 
   }
   const html = (items: TaskListItem[]) => renderToStaticMarkup(createElement(TasksBoard, { now: 1, href: (id) => `#${id}`, items }));
   expect(html([item(1, "todo")])).toContain("grid-template-columns:2.75rem minmax(12.5rem,1fr)");
+  // Each column shows its status picture, the narrow Backlog strip too.
+  expect(html([item(1, "todo")])).toContain("lucide-inbox");
+  expect(html([item(1, "todo")])).toContain("lucide-list-todo");
   expect(html([item(1, "backlog")])).not.toContain("grid-template-columns");
 });
 

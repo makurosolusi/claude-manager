@@ -98,7 +98,8 @@ describe("jobs panel rows", () => {
     const a = job("j2", "active", "2026-12-19T11:20:00Z");
     const html = renderToStaticMarkup(<JobsFloatList jobs={[a]} lastRun={() => run("j2", "running")} now={NOW} busy={null} onAct={() => {}} />);
     expect(html).toContain("Working now · 1h");
-    expect(html).toContain('data-act="think"');
+    expect(html).toContain('data-act="run"');
+    expect(html).toContain("lucide-timer");
     expect(html).toContain("in 1h 20m");
     expect(countdown("2026-12-19T09:00:00Z", NOW)).toBe("due now");
     expect(countdown(undefined, NOW)).toBe("—");

@@ -1,3 +1,4 @@
+import { Bot, Boxes, Clock, Layers, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { RequestRow, SessionDetailFull } from "../../server/session.detail.types.ts";
 import type { SessionRow } from "../../server/dashboard.types.ts";
@@ -17,10 +18,10 @@ const TOP_ROLES = 6;
 const STEP_TOOLS = 4;
 
 /** A titled block of the side panel. */
-export function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
+export function Section({ title, icon: Icon, aside, children }: { title: string; icon: LucideIcon; aside?: ReactNode; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="flex items-baseline justify-between text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}{aside && <span className="normal-case tracking-normal">{aside}</span>}</h3>
+      <h3 className="flex items-baseline justify-between text-xs font-medium tracking-wide text-muted-foreground uppercase"><span className="flex items-center gap-1.5 self-center"><Icon aria-hidden className="size-3.5 shrink-0" />{title}</span>{aside && <span className="normal-case tracking-normal">{aside}</span>}</h3>
       {children}
     </section>
   );
@@ -36,7 +37,7 @@ export function TokenBreakdown({ s }: { s: SessionRow }) {
   ];
   const total = parts.reduce((n, p) => n + p.n, 0);
   return (
-    <Section title="Tokens" aside={<span className="text-xs text-muted-foreground">{fmtTokens(total)} · cache hit {fmtPct(cacheHitRate(s))}</span>}>
+    <Section title="Tokens" icon={Layers} aside={<span className="text-xs text-muted-foreground">{fmtTokens(total)} · cache hit {fmtPct(cacheHitRate(s))}</span>}>
       <div role="img" aria-label={parts.map((p) => `${p.label} ${fmtTokens(p.n)}`).join(", ")} className="flex h-2 overflow-hidden rounded-full bg-muted">
         {total > 0 && parts.map((p) => <span key={p.label} className={p.cls} style={{ width: `${(p.n / total) * 100}%` }} />)}
       </div>
@@ -56,7 +57,7 @@ export function TokenBreakdown({ s }: { s: SessionRow }) {
 export function ModelMix({ models }: Pick<SessionDetailFull, "models">) {
   const total = models.reduce((n, m) => n + m.cost_usd, 0);
   return (
-    <Section title="Model mix">
+    <Section title="Model mix" icon={Boxes}>
       {models.length === 0 ? <p className="text-sm text-muted-foreground">No requests yet.</p> : (
         <ul className="flex flex-col gap-2 text-sm">
           {models.map((m) => (
@@ -75,7 +76,7 @@ export function ModelMix({ models }: Pick<SessionDetailFull, "models">) {
 export function AgentsCost({ agents }: Pick<SessionDetailFull, "agents">) {
   const rows = byRole(agents);
   return (
-    <Section title="Agents" aside={<span className="text-xs text-muted-foreground">{plural(agents.length, "run")}</span>}>
+    <Section title="Agents" icon={Bot} aside={<span className="text-xs text-muted-foreground">{plural(agents.length, "run")}</span>}>
       {rows.length === 0 ? <p className="text-sm text-muted-foreground">No agents. The main session did the work itself.</p> : (
         <ul className="flex flex-col gap-1 text-sm">
           {rows.slice(0, TOP_ROLES).map((r) => (
@@ -94,7 +95,7 @@ export function AgentsCost({ agents }: Pick<SessionDetailFull, "agents">) {
 /** Requests in order with the agent's face, model, tools called and cost: what happened, step by step. */
 export function RequestTimeline({ rows, total, error }: { rows: RequestRow[] | undefined; total: number; error?: Error }) {
   return (
-    <Section title="Timeline" aside={rows && <span className="text-xs text-muted-foreground">{total > rows.length ? `first ${fmtInt(rows.length)} of ${fmtInt(total)}` : plural(total, "request")}</span>}>
+    <Section title="Timeline" icon={Clock} aside={rows && <span className="text-xs text-muted-foreground">{total > rows.length ? `first ${fmtInt(rows.length)} of ${fmtInt(total)}` : plural(total, "request")}</span>}>
       {error ? <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load the timeline. {error.message}</p>
         : !rows ? <div aria-hidden className="h-40 animate-pulse rounded-md bg-muted" />
         : rows.length === 0 ? <p className="text-sm text-muted-foreground">No requests yet.</p> : (

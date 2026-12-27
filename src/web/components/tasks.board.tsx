@@ -3,6 +3,7 @@ import { GitMerge, ShieldQuestion, User } from "lucide-react";
 import { TASK_DRAG_TYPE, TaskCard } from "@/components/tasks.board.card.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { cn } from "@/lib/cn.ts";
+import { TASK_STATUS_ICON } from "@/lib/icon.map.ts";
 import { boardColumns, boardKey, columnOrder, doneGroups, dropAction, type BoardAction } from "@/lib/tasks.board.keys.ts";
 import { ApiWriteError } from "@/lib/api.write.ts";
 import { setPriority, setStatus, whyFailed } from "@/lib/tasks.client.ts";
@@ -180,11 +181,12 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
         {columns.map((s, i) => {
           const all = cols[i]!;
           const n = counts?.[s] ?? all.length;
+          const Icon = TASK_STATUS_ICON[s];
           return (
             <section key={s} role="listitem" aria-label={status[s]}{...dropOn(s)}
               className={cn("flex min-w-0 flex-col gap-2 rounded-lg bg-muted/40 px-2 pb-2", over === s && "ring-2 ring-ring/50")}>
               <h3 className={cn("sticky top-0 z-10 -mx-2 flex items-center gap-2 rounded-t-lg bg-muted py-2 text-xs font-semibold", strip[i] ? "flex-col px-1" : "px-3")}>
-                {strip[i] ? <span className="[writing-mode:vertical-rl]">{status[s]}</span> : <ToneBadge tone={STATUS_TONE[s]}>{status[s]}</ToneBadge>}
+                {strip[i] ? <><Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" /><span className="[writing-mode:vertical-rl]">{status[s]}</span></> : <ToneBadge tone={STATUS_TONE[s]} icon={Icon}>{status[s]}</ToneBadge>}
                 <span className="text-muted-foreground tabular-nums" aria-label={t.tasks(n)}>{n}</span>
               </h3>
               {strip[i] ? null : all.length === 0 ? <p className="px-1 py-2 text-xs text-muted-foreground">{t.nothing}</p>
