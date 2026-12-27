@@ -3,16 +3,18 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from 
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { JobSheet, type JobDone } from "../src/web/components/job.form.tsx";
-import { savedText } from "../src/web/components/job.ask.view.tsx";
+import { JobsEmpty } from "../src/web/components/job.empty.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { resetStore } from "../src/web/lib/api.store.ts";
+import type { AskStart } from "../src/web/lib/job.ask.ts";
 import type { JobForm } from "../src/web/lib/job.form.model.ts";
+import { savedText } from "../src/web/lib/job.when.words.ts";
 import type { JobView } from "../src/web/lib/jobs.client.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import type { AskCheck } from "../src/jobs/job.types.ts";
 import { installTinyDom, press, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
 
-interface Call { path: string; body: Record<string, unknown>; answer: (data: unknown, status?: number) => void; drop: () => void }
+interface Call { method: string; path: string; body: Record<string, unknown>; answer: (data: unknown, status?: number) => void; drop: () => void }
 let calls: Call[] = [];
 const focus: (() => void)[] = [];
 const kept = new Map<string, string>();
@@ -41,7 +43,7 @@ beforeAll(() => {
     if (path === "/api/claude/auth") return Promise.resolve(Response.json({ state: "signed-out", login: { state: "idle" } }));
     if (!init?.method || init.method === "GET") return Promise.resolve(Response.json({ items: [], tiers: {} }));
     return new Promise<Response>((resolve, reject) => calls.push({
-      path, body: JSON.parse(String(init.body)),
+      method: init.method!, path, body: JSON.parse(String(init.body)),
       answer: (data, status = 200) => resolve(Response.json(data, { status })),
       drop: () => reject(new TypeError("offline")),
     }));
@@ -70,15 +72,15 @@ afterAll(async () => {
 });
 
 const settle = async () => { await Bun.sleep(10); flushSync(() => {}); };
-const open = async (initial?: Partial<JobForm>, editing?: JobView, isOpen = true) => {
+const open = async (initial?: Partial<JobForm>, editing?: JobView, isOpen = true, start?: AskStart) => {
   box ??= tinyBox();
-  flushSync(() => root.render(<JobSheet open={isOpen} initial={initial} editing={editing} usedProjects={[]} onDone={(d) => done.push(d)} onClose={() => closed++} />));
+  flushSync(() => root.render(<JobSheet open={isOpen} initial={initial} start={start} editing={editing} usedProjects={[]} onDone={(d) => done.push(d)} onClose={() => closed++} />));
   await settle();
 };
-const draw = async (initial?: Partial<JobForm>, editing?: JobView) => {
+const draw = async (initial?: Partial<JobForm>, editing?: JobView, start?: AskStart) => {
   box = tinyBox();
   root = createRoot(box);
-  await open(initial, editing);
+  await open(initial, editing, true, start);
 };
 
 type Node = { nodeName: string; childNodes: Node[]; textContent: string };
@@ -114,8 +116,8 @@ test("1: an empty start or a brief opens the box, and nothing is read by itself"
   expect(calls).toEqual([]);
 });
 
-test("2: editing, an agent, a loop or a Telegram message open today's form", async () => {
-  const job = { id: "j1", type: "ask", agent: "", project: "", brief: "x", caps: { maxRuns: 1, maxRuntimeMin: 1, usdPerDay: 1, failPause: 1 }, expiresAt: "2027-01-01T00:00:00Z" } as unknown as JobView;
+test("2: editing an older type, an agent, a loop or a Telegram message open today's form", async () => {
+  const job = { id: "j1", type: "schedule",agent: "", project: "", brief: "x", caps: { maxRuns: 1, maxRuntimeMin: 1, usdPerDay: 1, failPause: 1 }, expiresAt: "2027-01-01T00:00:00Z" } as unknown as JobView;
   for (const [initial, editing] of [[{ agent: "coder" }], [{ type: "loop" }], [{ type: "telegram" }], [undefined, job]] as const) {
     await draw(initial, editing);
     expect(all("FORM")).toHaveLength(1);
@@ -287,4 +289,126 @@ test("13: closing asks nothing, and the sentence is there when it opens again", 
   await open(undefined, undefined, false);
   await open();
   expect(textarea().value).toBe("half a thought");
+});
+
+const SAVED = {
+  id: "j1", type: "ask", agent: "", project: "/work/shop", brief: "news every morning", title: "News digest",
+  schedule: { at: "07:00", tz: "UTC" }, deliver: "telegram", needs: ["project"], expiresAt: "2027-01-01T00:00:00Z",
+} as unknown as JobView;
+const change = async () => {
+  await draw(undefined, SAVED);
+  to("/check")[0]!.answer({ checks: READY });
+  await settle();
+};
+const patches = () => calls.filter((c) => c.method === "PATCH");
+
+test("changing a saved job: the filled card at once, no reading, no try", async () => {
+  kept.set("cm.jobs.ask", "a new job half typed");
+  await change();
+  expect(textarea().value).toBe("news every morning");
+  expect(text()).toContain("News digest");
+  expect(text()).toContain("Every day at 07:00");
+  expect(text()).toContain("shop");
+  expect(to("/read")).toEqual([]);
+  expect(button("Save changes")).toBeDefined();
+  expect(button("Try it now")).toBeUndefined();
+  expect(button("Set the details")).toBeUndefined();
+  expect(kept.get("cm.jobs.ask")).toBe("a new job half typed");
+});
+
+test("changing only the time sends one PATCH with the schedule, also when pressed twice", async () => {
+  await change();
+  await click("Working days");
+  press(box, "Save changes");
+  press(box, "Save changes");
+  await settle();
+  expect(patches()).toHaveLength(1);
+  expect(patches()[0]!.path).toBe("/api/jobs/j1");
+  expect(patches()[0]!.body).toEqual({ schedule: { at: "07:00", tz: "UTC", days: [1, 2, 3, 4, 5] } });
+  patches()[0]!.answer({ job: { ...SAVED, nextDueAt: new Date(Date.now() + 86_400_000).toISOString() } });
+  await settle();
+  expect(done).toHaveLength(1);
+  expect(done[0]!.how).toBe("edited");
+  expect(done[0]!.said).toStartWith("Saved. Runs ");
+});
+
+test("saving with nothing changed sends nothing and closes", async () => {
+  await change();
+  await click("Save changes");
+  expect(patches()).toEqual([]);
+  expect(to("")).toEqual([]);
+  expect(closed).toBe(1);
+  expect(done).toEqual([]);
+});
+
+test("a changed sentence is read again first, and then goes along as the brief", async () => {
+  await change();
+  await type("news every evening");
+  expect(!!propsOf(button("Save changes")!).disabled).toBe(true);
+  await enter();
+  to("/read")[0]!.answer(answerOf("News digest"));
+  await settle();
+  await click("Save changes");
+  expect(patches()[0]!.body).toMatchObject({ brief: "news every evening" });
+});
+
+test("a job deleted meanwhile says why and keeps his text", async () => {
+  await change();
+  await click("Working days");
+  await click("Save changes");
+  patches()[0]!.answer({ error: "no such job: j1" }, 404);
+  await settle();
+  expect(text()).toContain("no such job: j1");
+  expect(textarea().value).toBe("news every morning");
+  expect(done).toEqual([]);
+});
+
+test("a habit opens a filled card: its day, time and project, this app, nothing read", async () => {
+  await draw(undefined, undefined, { habit: { id: "s:x", kind: "schedule", title: "Weekly summary", rhythm: "weekly", weekday: 1, at: "08:00", project: "/work/shop", brief: "Summarise the week" } });
+  expect(to("/check")[0]!.body).toEqual({ deliver: "app", needs: ["project"], project: "/work/shop" });
+  to("/check")[0]!.answer({ checks: [{ need: "claude", ok: true }, { need: "project", ok: false, name: "shop" }] });
+  await settle();
+  expect(textarea().value).toBe("Summarise the week");
+  expect(text()).toContain("Every Mon at 08:00");
+  expect(text()).toContain("in this app");
+  expect(text()).toContain("Project shop was not found");
+  expect(button("Choose a project")).toBeDefined();
+  expect(to("/read")).toEqual([]);
+});
+
+test("a sentence handed over is read once as the sheet opens", async () => {
+  await draw(undefined, undefined, { read: "news every morning" });
+  expect(textarea().value).toBe("news every morning");
+  expect(to("/read").map((c) => c.body)).toEqual([{ text: "news every morning" }]);
+});
+
+test("the empty page is the box: Enter or an example hands the sentence over", async () => {
+  const asked: string[] = [];
+  box = tinyBox();
+  root = createRoot(box);
+  flushSync(() => root.render(<JobsEmpty canWrite onRead={(s) => asked.push(s)} />));
+  await settle();
+  const read = all("BUTTON").find((b) => b.textContent === "")!; // an arrow, named by aria-label
+  expect(!!propsOf(read).disabled).toBe(true);
+  await enter();
+  expect(asked).toEqual([]);
+  await type("news every morning");
+  await enter();
+  expect(asked).toEqual(["news every morning"]);
+  await type("");
+  const examples = all("BUTTON").filter((b) => b.textContent !== "");
+  expect(examples).toHaveLength(3);
+  propsOf(examples[0]!).onClick!();
+  await settle();
+  expect(asked).toHaveLength(2);
+  expect(asked[1]).toBe(examples[0]!.textContent);
+});
+
+test("a read-only dashboard with no jobs shows one line and no box", async () => {
+  box = tinyBox();
+  root = createRoot(box);
+  flushSync(() => root.render(<JobsEmpty canWrite={false} onRead={() => {}} />));
+  await settle();
+  expect(text()).toBe("Nothing scheduled yet");
+  expect(all("TEXTAREA")).toEqual([]);
 });

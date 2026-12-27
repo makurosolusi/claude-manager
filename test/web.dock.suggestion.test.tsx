@@ -2,12 +2,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { HideSuggestion, ScheduleSuggestion } from "../src/habits/habits.types.ts";
-import { startForm } from "../src/web/components/job.form.tsx";
 import { DockCard } from "../src/web/components/workspace.dock.cards.tsx";
 import { RulesView } from "../src/web/components/workspace.dock.rules.tsx";
-import { formOfHabit, SuggestionLine, suggestionWords, SuggestionView } from "../src/web/components/workspace.dock.suggestion.tsx";
+import { SuggestionLine, suggestionWords, SuggestionView } from "../src/web/components/workspace.dock.suggestion.tsx";
 import { refusal } from "../src/web/lib/drive.guard.ts";
-import { blockedReason, jobBody, validateForm } from "../src/web/lib/job.form.model.ts";
+import { cardOfHabit } from "../src/web/lib/job.ask.ts";
 import { DOCK_USAGE_KEY, openedOn, readUsage, seenOn, UNUSED_DAYS, unusedOf, type DockUsage } from "../src/web/lib/workspace.dock.usage.ts";
 import type { DockCardId } from "../src/web/lib/workspace.layout.ts";
 
@@ -35,11 +34,11 @@ describe("the line", () => {
     expect(html(hide)).toContain('data-drive="owner"');
     expect(refusal({ route: "/workspace", name: "Hide it", chain: [{ tag: "BUTTON" }, { tag: "SECTION", drive: "owner" }] })).toBe("marked for the owner only");
   });
-  test("the form is filled in, and cannot be sent before he chose who does it", () => {
-    const f = startForm(formOfHabit(weekly));
-    expect(blockedReason(validateForm(f))).toBe("Choose an agent.");
-    expect(jobBody({ ...f, agent: "coder" }, "Asia/Makassar")).toMatchObject({ type: "schedule", brief: weekly.brief, project: "/work/app", schedule: { at: "09:15", days: [1], tz: "Asia/Makassar" } });
-    expect(startForm(formOfHabit({ ...weekly, rhythm: "daily" })).preset).toBe("daily");
+  test("yes opens a filled card: his words, the time, the days and the project kept", () => {
+    expect(cardOfHabit(weekly)).toMatchObject({ of: weekly.brief, title: weekly.title, deliver: "app", needs: ["project"], project: "/work/app", when: { kind: "days", at: "09:15", days: [1] } });
+    expect(cardOfHabit({ ...weekly, rhythm: "daily" }).when.kind).toBe("daily");
+    expect(cardOfHabit({ ...weekly, rhythm: "weekdays" }).when.kind).toBe("weekdays");
+    expect(cardOfHabit({ ...weekly, project: "" }).needs).toEqual([]);
   });
 });
 

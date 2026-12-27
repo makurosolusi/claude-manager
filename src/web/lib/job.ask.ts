@@ -1,28 +1,22 @@
-import { BRIEF_MAX, MIN_EVERY_MIN } from "../../jobs/job.limits.ts";
+import { BRIEF_MAX, MIN_EVERY_MIN, TITLE_MAX } from "../../jobs/job.limits.ts";
 import { AT_RE, nextDue } from "../../jobs/job.next.ts";
+import type { ScheduleSuggestion } from "../../habits/habits.types.ts";
 import type { AskCheck, AskDeliver, AskNeed, AskReading, JobSchedule } from "../../jobs/job.types.ts";
 import { words } from "../../lang/lang.ts";
 import { sendJson } from "./api.write.ts";
-import { browserTimeZone, MON_FRI, weekdayShort } from "./job.schedule.ts";
-import { JOBS_PATH, writeJob, type JobView } from "./jobs.client.ts";
+import { browserTimeZone, MON_FRI } from "./job.schedule.ts";
+import { tomorrowKey } from "./job.when.words.ts";
+import { JOBS_PATH, jobTitle, writeJob, type JobView } from "./jobs.client.ts";
 
-// The model of "New job" as one sentence (docs/plans/schedule-one-sentence.md, part D): the card as one plain object, the
-// words for a schedule, and the three requests (read, check, save).
+// The model of "New job" as one sentence (docs/plans/schedule-one-sentence.md, part D): the card as one plain object and
+// the requests (read, check, save).
 
 const SAY = words(
   {
-    locale: "en-GB", today: "today", tomorrow: "tomorrow", and: "and",
-    everyMin: (n: number) => (n === 60 ? "Every hour" : n % 60 === 0 ? `Every ${n / 60} hours` : `Every ${n} minutes`),
-    once: (day: string, at: string) => `Once, ${day} at ${at}`, monthly: (day: number, at: string) => `Monthly on day ${day} at ${at}`,
-    daily: (at: string) => `Every day at ${at}`, workdays: (at: string) => `Working days at ${at}`, chosen: (days: string, at: string) => `Every ${days} at ${at}`,
     time: "Pick a time.", day: "Pick at least one day.", monthDay: "A date from 1 to 31.", date: "Pick a date.", past: "That time has passed.",
     gap: (min: number) => `Whole minutes, at least ${min}.`,
   },
   {
-    locale: "id-ID", today: "hari ini", tomorrow: "besok", and: "dan",
-    everyMin: (n) => (n === 60 ? "Setiap jam" : n % 60 === 0 ? `Setiap ${n / 60} jam` : `Setiap ${n} menit`),
-    once: (day, at) => `Sekali, ${day} ${at}`, monthly: (day, at) => `Tanggal ${day} tiap bulan ${at}`,
-    daily: (at) => `Setiap hari ${at}`, workdays: (at) => `Hari kerja ${at}`, chosen: (days, at) => `Setiap ${days} ${at}`,
     time: "Pilih jam.", day: "Pilih minimal satu hari.", monthDay: "Tanggal 1 sampai 31.", date: "Pilih tanggal.", past: "Waktu itu sudah lewat.",
     gap: (min) => `Menit bulat, minimal ${min}.`,
   },
@@ -53,10 +47,6 @@ export const canRead = (text: string): boolean => text.trim().length >= SENTENCE
 
 const DEFAULT_AT = "07:00";
 const DEFAULT_EVERY = "60";
-
-/** "2026-12-27" of `d` in `tz`. */
-const dayKey = (d: Date, tz: string): string => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
-export const tomorrowKey = (tz: string, now: Date): string => dayKey(new Date(now.getTime() + 86_400_000), tz);
 
 export function whenOf(s: JobSchedule, now = new Date()): WhenEdit {
   const kind: WhenKind = s.every !== undefined ? "every" : s.on ? "once" : s.monthDay ? "monthly"
@@ -91,43 +81,34 @@ export function scheduleFrom(w: WhenEdit, tz: string, now = new Date()): { sched
   return { schedule: base };
 }
 
-const clock = (at: string): string => (SAY().locale === "id-ID" ? at.replace(":", ".") : at);
-const joined = (list: string[]): string => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} ${SAY().and} ${list.at(-1)}`);
-
-/** "today", "tomorrow", else "3 Jan" (with the year when it is not this one). `key` is "YYYY-MM-DD" in `tz`. */
-function dayWord(key: string, tz: string, now: Date): string {
-  const t = SAY();
-  if (key === dayKey(now, tz)) return t.today;
-  if (key === tomorrowKey(tz, now)) return t.tomorrow;
-  const year = key.slice(0, 4) === dayKey(now, tz).slice(0, 4) ? undefined : ("numeric" as const);
-  return new Intl.DateTimeFormat(t.locale, { timeZone: "UTC", day: "numeric", month: "short", year }).format(new Date(`${key}T00:00:00Z`));
-}
-
-/** "Every day at 07:00 and 17:00" / "Setiap hari 07.00 dan 17.00". */
-export function whenText(s: JobSchedule, now = new Date()): string {
-  const t = SAY();
-  if (s.every !== undefined) return t.everyMin(s.every);
-  const at = joined([s.at!, ...(s.more ?? [])].sort().map(clock));
-  if (s.on) return t.once(dayWord(s.on, s.tz, now), at);
-  if (s.monthDay) return t.monthly(s.monthDay, at);
-  if (!s.days?.length || s.days.length === 7) return t.daily(at);
-  if (s.days.join() === MON_FRI.join()) return t.workdays(at);
-  return t.chosen(s.days.map((d) => weekdayShort()[d]!).join(", "), at);
-}
-
-/** "tomorrow 07:00": when a saved job runs next. */
-export function runText(iso: string, now = new Date(), tz = browserTimeZone()): string {
-  const d = new Date(iso);
-  const at = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
-  return `${dayWord(dayKey(d, tz), tz, now)} ${clock(at)}`;
-}
-
 export function cardOf(of: string, reading: Exclude<AskReading, { cannot: unknown }>, checks: AskCheck[]): AskCard {
   const project = checks.find((c) => c.need === "project");
   return {
     of, title: reading.title, when: whenOf(reading.schedule), tz: reading.schedule.tz, deliver: reading.deliver, needs: reading.needs, project: reading.project,
     ...(!reading.project && project && !project.ok && project.name ? { unknown: project.name } : {}),
     checks, ...(reading.note ? { note: reading.note } : {}),
+  };
+}
+
+/** What the sheet starts with instead of an empty box: a filled card (`id`: the saved job it changes), a sentence to read, or a habit. */
+export type AskStart = { card: AskCard; id?: string } | { read: string } | { habit: ScheduleSuggestion };
+
+/** A saved ask job as the card it was saved from. */
+export function cardOfJob(job: JobView): AskCard {
+  const schedule = job.schedule ?? { at: DEFAULT_AT, tz: browserTimeZone() };
+  return {
+    of: job.brief.trim(), title: job.title ?? jobTitle(job), when: whenOf(schedule), tz: schedule.tz,
+    deliver: job.deliver ?? "app", needs: job.needs ?? [], project: job.project, checks: [],
+  };
+}
+
+/** The card for a request he keeps repeating: nothing is read, his words are the sentence. */
+export function cardOfHabit(h: ScheduleSuggestion): AskCard {
+  const tz = browserTimeZone();
+  const days = h.rhythm === "weekdays" ? MON_FRI : h.rhythm === "weekly" ? [h.weekday] : undefined;
+  return {
+    of: h.brief.trim(), title: h.title.slice(0, TITLE_MAX).trim(), when: whenOf({ at: h.at, tz, ...(days ? { days } : {}) }), tz,
+    deliver: "app", needs: h.project ? ["project"] : [], project: h.project, checks: [],
   };
 }
 
@@ -154,16 +135,18 @@ export const tryCard = (card: AskCard, schedule: JobSchedule) => writeJob("POST"
 export const chipsChanged = (from: AskCard, to: AskCard): boolean =>
   JSON.stringify(from.when) !== JSON.stringify(to.when) || from.deliver !== to.deliver || from.project !== to.project || from.needs.join() !== to.needs.join();
 
-/** Brings a tried job up to the card: only what changed, and nothing when nothing did. */
-export async function patchJob(id: string, from: AskCard, to: AskCard, schedule: JobSchedule): Promise<void> {
+/** Brings a job up to the card, sending only what changed. Nothing changed sends nothing and returns undefined. */
+export async function patchJob(id: string, from: AskCard, to: AskCard, schedule: JobSchedule): Promise<JobView | undefined> {
   const patch = {
+    ...(from.of !== to.of ? { brief: to.of } : {}),
     ...(from.title !== to.title ? { title: to.title } : {}),
     ...(JSON.stringify(from.when) !== JSON.stringify(to.when) ? { schedule } : {}),
     ...(from.deliver !== to.deliver ? { deliver: to.deliver } : {}),
     ...(from.project !== to.project ? { project: to.project } : {}),
     ...(from.needs.join() !== to.needs.join() ? { needs: to.needs } : {}),
   };
-  if (Object.keys(patch).length) await writeJob("PATCH", `${JOBS_PATH}/${id}`, patch);
+  if (!Object.keys(patch).length) return undefined;
+  return (await writeJob("PATCH", `${JOBS_PATH}/${id}`, patch)).job;
 }
 
 const KEPT = "cm.jobs.ask";

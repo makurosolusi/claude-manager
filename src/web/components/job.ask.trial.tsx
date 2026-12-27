@@ -20,6 +20,8 @@ import type { JobRunRow } from "../../server/jobs.types.ts";
 export const TRIAL_POLL_MS = 2_000;
 /** This many failed reads in a row and the card says so. */
 const READS_FAILED_MAX = 3;
+/** A run answered as started that has not shown within this long did not start. */
+export const START_WAIT_MS = 60_000;
 
 const SAY = words(
   {
@@ -152,7 +154,9 @@ export function useTrial() {
         const run = (await fetchJobRuns(t.id!, undefined, 1)).items[0];
         if (!live) return;
         failures = 0;
-        if (run && run.id !== now.current!.skip &&run.status !== "running") put({ ...now.current!, phase: "idle", run });
+        const fresh = run && run.id !== now.current!.skip ? run : undefined;
+        if (fresh && fresh.status !== "running") put({ ...now.current!, phase: "idle", run: fresh });
+        else if (!fresh && now.current!.phase === "waiting" && Date.now() - now.current!.since >= START_WAIT_MS) put({ ...now.current!, phase: "idle", note: "" });
       } catch (err) {
         console.warn(`reading the trial run of job ${t.id} failed: ${reasonOf(err)}`);
         if (live && ++failures >= READS_FAILED_MAX) put({ ...now.current!, phase: "lost" });
