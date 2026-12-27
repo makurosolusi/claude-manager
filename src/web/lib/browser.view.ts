@@ -4,6 +4,8 @@ import type { Anomaly, SessionSignals } from "../../browser/browser.signals.ts";
 import type { ProfileInfo } from "../../browser/browser.profiles.ts";
 import type { BrowserKeyCommand } from "../../server/managers.types.ts";
 import type { RowStatus } from "./managers.status.ts";
+import { askSay } from "./browser.ask.words.ts";
+import { gateQuestion } from "./browser.hands.ts";
 import { activityStatus } from "./browser.activity.ts";
 import { liveCallName, type ManagerFields } from "./browser.who.ts";
 import { words } from "../../lang/lang.ts";
@@ -53,6 +55,20 @@ export type BrowserSession = SessionRec & {
 export function needsYouReason(s: Pick<BrowserSession, "attention" | "control" | "headed" | "startedBy" | "attached">): string | null {
   if (!s.attention || s.headed) return null;
   return s.control !== "owner" || (s.startedBy === "owner" && s.attached) ? s.attention : null;
+}
+
+/** What a browser waits for the owner on: `ask` and `gate` are answered in the live view, `attention` by taking over. */
+export interface BrowserWait { kind: "attention" | "ask" | "gate"; text: string }
+
+/**
+ * The one thing this browser waits for, or null: a site's question, then a held click, then the agent's own request. A
+ * question also stands as the agent's request on the server, whose words are kept.
+ */
+export function waitsFor(s: Pick<BrowserSession, "attention" | "control" | "headed" | "startedBy" | "attached" | "ask" | "gate">): BrowserWait | null {
+  const needs = needsYouReason(s);
+  if (s.ask) return { kind: "ask", text: needs ?? askSay(s.ask.origin, s.ask.wants) };
+  if (s.gate && s.gate.answer === null) return { kind: "gate", text: gateQuestion(s.gate.name) };
+  return needs ? { kind: "attention", text: needs } : null;
 }
 
 /** One `bframe`: a base64 JPEG, the page size it was taken at and the broker's rising frame number (acked with `back`). */
@@ -120,12 +136,12 @@ export const withoutVideo = (sessions: readonly BrowserSession[]): BrowserSessio
 export const sessionsOf = (body: unknown): BrowserSession[] => withoutVideo(listOf<BrowserSession>(body, "sessions"));
 
 /** The pill of a tile: a login window beats everything, then the owner's own browser, then the agent asking for the owner, then the owner holding it. */
-export function statusOf(s: Pick<BrowserSession, "headed" | "control" | "attention" | "startedBy" | "attached" | "login"> & Partial<Pick<BrowserSession, "createdAt" | "signals">>, now?: number): RowStatus {
+export function statusOf(s: Pick<BrowserSession, "headed" | "control" | "attention" | "startedBy" | "attached" | "login"> & Partial<Pick<BrowserSession, "createdAt" | "signals" | "ask" | "gate">>, now?: number): RowStatus {
   const t = SAY();
   if (s.headed) return { key: "working", label: t.loginWindow, tone: "info", icon: LogIn };
   if (s.login) return { key: "working", label: t.loggingIn, tone: "info", icon: LogIn };
   if (stageMode(s) === "own") return { key: "working", label: t.yours, tone: "info", icon: UserRound };
-  const needs = needsYouReason(s);
+  const needs = waitsFor(s)?.text;
   if (needs) return { key: "needs_you", label: t.needsYou, tone: "warning", reason: needs };
   if (s.control === "owner") return { key: "paused", label: t.paused, tone: "neutral" };
   const status: RowStatus = now === undefined ? { key: "working", label: t.working, tone: "success" } : activityStatus(s, now);

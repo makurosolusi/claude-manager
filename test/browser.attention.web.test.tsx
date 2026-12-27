@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { BrowserStage } from "../src/web/components/browser.stage.tsx";
 import { BrowserTile } from "../src/web/components/browser.tile.tsx";
 import { needsYouReason } from "../src/web/lib/browser.view.ts";
@@ -18,6 +19,31 @@ describe("needs-you on the Browser page", () => {
     expect(takeOvers(html)).toBe(1); // the banner's, not a second one on the card
     expect(takeOvers(tile())).toBe(1); // the card's own, without a needs-you
     expect(takeOvers(tile({ control: "owner" }))).toBe(0); // already yours
+  });
+
+  const gate = { key: "", verb: "click", name: "Log in", at: 1, answer: null };
+
+  test("a held click shows its question with Answer and needs the owner, also while the owner holds the browser", () => {
+    for (const control of ["agent", "owner"] as const) {
+      const html = tile({ gate, control });
+      expect(html).toContain('title="May I click Log in?">Needs you: May I click Log in?');
+      expect(html).toContain("line-clamp-2");
+      expect(html).toContain(">Answer<");
+      expect(html).toMatch(/Needs you<\/span>/);
+    }
+    expect(tile({ gate: { ...gate, name: "" } })).toContain("Needs you: May I click this?");
+    setCurrentLang("id");
+    expect(tile({ gate })).toContain("Boleh saya klik Log in?");
+    expect(tile({ gate: { ...gate, name: "" } })).toContain("Boleh saya klik ini?");
+    setCurrentLang("en");
+    const gone = tile({ gate: null });
+    expect(gone).not.toContain("May I click");
+    expect(gone).not.toContain(">Answer<");
+  });
+
+  test("attention alone keeps Take over and Hand over, with no Answer", () => {
+    expect(tile({ attention: "a CAPTCHA" })).not.toContain(">Answer<");
+    expect(tile({ attention: "a CAPTCHA", control: "owner", startedBy: "owner", attached: { callerId: null, agent: "coder" } })).toContain(">Hand over<");
   });
 
   test("the reason only while the agent waits for a take over", () => {

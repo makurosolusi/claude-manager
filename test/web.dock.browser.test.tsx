@@ -44,6 +44,22 @@ describe("Browser widget", () => {
     expect(browserMeta({ sessions: [], seen: [seen()] })).toBe("1 open");
     expect(browserMeta({ sessions: [], seen: [] })).toBe("None open");
   });
+  test("a held click counts as waiting, is listed first with its question and Watch, and leaves once answered", () => {
+    const theirs = { callerId: "c2", agent: "manager", task: "" };
+    const gate = { key: "", verb: "click", name: "Log in", at: 1, answer: null };
+    const list = { sessions: [owned("mine"), owned("held", { owner: theirs, gate, control: "owner" })], seen: [] };
+    expect(splitBrowsers(list, "c1").here.map((s) => s.id)).toEqual(["held", "mine"]);
+    expect(browserMeta(list)).toBe("1 waits for you · 1 open");
+    const out = card({ list });
+    expect(out).toContain("Waits for you: May I click Log in?");
+    expect(out).toContain('href="#/browser?session=held"');
+    const picture = renderToStaticMarkup(createElement(HerePicture, { list: state({ list }), chat: "c1" }));
+    expect(picture).toContain("Waits for you: May I click Log in?");
+    setCurrentLang("id");
+    expect(card({ list })).toContain("Boleh saya klik Log in?");
+    setCurrentLang("en");
+    expect(card({ list: { sessions: [owned("held", { gate: null })], seen: [] } })).not.toContain("Waits for you");
+  });
   test("Working now gets one picture, of this chat's browser; none when it has no browser", () => {
     const picture = (sessions: BrowserSession[]) => renderToStaticMarkup(createElement(HerePicture, { list: state({ list: { sessions, seen: [seen()] } }), chat: "c1" }));
     const theirs = owned("theirs", { owner: { callerId: "c2", agent: "manager", task: "" } });

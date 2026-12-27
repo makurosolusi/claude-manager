@@ -68,13 +68,14 @@ describe("pointing and the gate", () => {
   test("the pointed line and the gate question", () => {
     expect(pointedLine('button "Pay"')).toBe('You pointed at button "Pay". Say what to do with it.');
     expect(pointedLine("")).toBe("You pointed at something on the page.");
-    expect(gateQuestion("Sign in")).toBe("Boleh saya klik Sign in?");
+    expect(gateQuestion("Sign in")).toBe("May I click Sign in?");
+    expect(gateQuestion("")).toBe("May I click this?");
   });
 
   test("the gate prompt asks with Yes and No and shows an answer error", () => {
     const note = { id: "b-x-1", at: 1, text: "nothing waits", calm: false };
     const html = renderToStaticMarkup(<GatePromptView name="Pay now" at={1} busy={false} note={note} onAnswer={() => {}} />);
-    expect(html).toContain("Boleh saya klik Pay now?");
+    expect(html).toContain("May I click Pay now?");
     expect(html).toContain(">Yes<");
     expect(html).toContain(">No<");
     expect(html).toContain('role="alert"');

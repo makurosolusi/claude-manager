@@ -136,7 +136,7 @@ export function useHands(id: string, gateAt: number | null, agent: string) {
   return { note, point, busy: sent !== null, accepted: !!current?.accepted, gateNote, answer };
 }
 
-/** "Boleh saya klik <name>?" with Yes and No, over the live view. */
+/** "May I click <name>?" with Yes and No, over the live view. */
 export function GatePromptView({ name, at, busy, note, onAnswer }: { name: string; at: number; busy: boolean; note: AnswerNote | null; onAnswer: (allow: boolean, at: number) => void }) {
   const t = SAY();
   return (

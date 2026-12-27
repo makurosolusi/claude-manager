@@ -35,6 +35,17 @@ const NONE: ReadonlySet<string> = new Set();
 afterEach(() => setCurrentLang("en"));
 
 describe("header line", () => {
+  test("a held click or a site's question needs the owner, without Take over", () => {
+    const gate = { key: "", verb: "click", name: "Log in", at: 1, answer: null };
+    expect(browserVerdict(facts({ sessions: [session({ gate, control: "owner" })] }), NOW)).toEqual({ level: "warn", title: "Parrot needs you", line: "May I click Log in? · room for 2 more", takeOver: undefined });
+    setCurrentLang("id");
+    expect(browserVerdict(facts({ sessions: [session({ gate })] }), NOW).line).toStartWith("Boleh saya klik Log in? · ");
+    setCurrentLang("en");
+    const ask = { id: "p1", origin: "https://example.com", wants: ["camera" as const], at: 1, computer: "mac" };
+    expect(browserVerdict(facts({ sessions: [session({ ask, gate, attention: "example.com wants the camera" })] }), NOW)).toMatchObject({ line: "Example.com wants the camera · room for 2 more", takeOver: undefined });
+    expect(browserVerdict(facts({ sessions: [session({ gate: null })] }), NOW).level).toBe("good");
+  });
+
   test("an agent that needs the owner comes first, with Take over", () => {
     const v = browserVerdict(facts({ sessions: [session(), session({ id: "b-2", attention: "a CAPTCHA", owner: { agent: "coder", callerId: "m2" } } as Partial<BrowserSession>)] }), NOW);
     expect(v).toEqual({ level: "warn", title: "Owl needs you", line: "A CAPTCHA · room for 1 more", takeOver: "b-2" });

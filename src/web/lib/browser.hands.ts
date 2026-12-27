@@ -4,8 +4,7 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    // Indonesian on both sides: the question was written so before the page had languages, and its test keeps it.
-    gate: (name: string) => `Boleh saya klik ${name || "ini"}?`,
+    gate: (name: string) => `May I click ${name || "this"}?`,
     pointed: (text: string) => (text ? `You pointed at ${text}. Say what to do with it.` : "You pointed at something on the page."),
     changed: "The question just changed, so your answer was not used. This is the new one.",
     onDashboard: "Another agent browser has this dashboard open, so your click cannot be told from the agent's. Close it or take it over, then answer again.",

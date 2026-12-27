@@ -6,7 +6,7 @@ import { addressOf, GOOGLE_SEARCH } from "./browser.address.ts";
 import { failureText, outcomeLabel, placeLabel } from "./browser.labels.ts";
 import { recentForm } from "./browser.recent.ts";
 import { BROWSER_SMART_SAY } from "./browser.smart.words.ts";
-import { needsYouReason, stageMode, withoutVideo, type BrowserSession } from "./browser.view.ts";
+import { stageMode, waitsFor, withoutVideo, type BrowserSession } from "./browser.view.ts";
 import { driverOf, liveCallName, type ManagerFields } from "./browser.who.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtRelative } from "./format.ts";
@@ -77,9 +77,12 @@ export function browserVerdict(f: BrowserFacts, now: number): BrowserVerdict {
   const lineOf = (first: string | null) => capital([first, room].filter(Boolean).join(" · "));
   const who = (s: BrowserSession) => liveCallName(s, f.managers) ?? t.you;
 
-  const waiting = open.find((s) => needsYouReason(s) || s.ask);
-  // A permission ask is answered on the stage, not by taking the browser over.
-  if (waiting) return { level: "warn", title: capital(t.needs(who(waiting))), line: lineOf(needsYouReason(waiting)), takeOver: needsYouReason(waiting) ? waiting.id : undefined };
+  const waiting = open.find((s) => waitsFor(s));
+  if (waiting) {
+    const wait = waitsFor(waiting)!;
+    // A site's question and a held click are answered on the stage, not by taking the browser over.
+    return { level: "warn", title: capital(t.needs(who(waiting))), line: lineOf(wait.text), takeOver: wait.kind === "attention" ? waiting.id : undefined };
+  }
   if (open.length) {
     const agents = [...new Set(open.filter((s) => s.control !== "owner").flatMap((s) => liveCallName(s, f.managers) ?? []))];
     const ours = agents.length ? t.working(agents) : t.yours(open.length);

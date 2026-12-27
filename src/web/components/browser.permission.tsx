@@ -5,6 +5,7 @@ import { words } from "../../lang/lang.ts";
 import type { BrowserAsk } from "../../browser/browser.types.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
+import { askSay } from "@/lib/browser.ask.words.ts";
 import { refusalSay } from "@/lib/browser.hands.ts";
 import { call } from "@/lib/managers.client.ts";
 import type { BrowserSession } from "@/lib/browser.view.ts";
@@ -12,13 +13,10 @@ import type { BrowserSession } from "@/lib/browser.view.ts";
 // What a site may use: the question over the live view (a headless browser has no prompt of its own), the note when the
 // computer itself refuses, and the remembered answers of a profile.
 
-// The English of these matches browser.permissions.text.ts, which the server also loads.
 const SAY = words(
   {
-    use: { camera: "use the camera", microphone: "use the microphone", geolocation: "know the location", notifications: "send notifications", "clipboard-read": "read the clipboard" },
     noun: { camera: "camera", microphone: "microphone", geolocation: "location", notifications: "notifications", "clipboard-read": "clipboard" },
-    and: " and ", andUse: " and use ",
-    wants: (site: string, uses: string) => `${site} wants to ${uses}`,
+    and: " and ",
     silent: (computer: string) => `The browser runs on ${computer}, not on the device you are looking from. It has no window, so its notifications do not show on a screen.`,
     whose: (nouns: string, computer: string) => `This is the ${nouns} of ${computer}, the computer this browser runs on, not of the device you are looking from.`,
     remembered: "Remembered for this site and profile", untilLeft: "Until the page is left or reloaded",
@@ -29,10 +27,8 @@ const SAY = words(
     sites: "Site permissions", button: "What sites may use: camera, microphone, location",
   },
   {
-    use: { camera: "memakai kamera", microphone: "memakai mikrofon", geolocation: "mengetahui lokasi", notifications: "mengirim notifikasi", "clipboard-read": "membaca clipboard" },
     noun: { camera: "kamera", microphone: "mikrofon", geolocation: "lokasi", notifications: "notifikasi", "clipboard-read": "clipboard" },
-    and: " dan ", andUse: " dan memakai ",
-    wants: (site, uses) => `${site} ingin ${uses}`,
+    and: " dan ",
     silent: (computer) => `Browser ini berjalan di ${computer}, bukan di perangkat yang Anda pakai untuk melihat. Browser ini tanpa jendela, jadi notifikasinya tidak muncul di layar.`,
     whose: (nouns, computer) => `Ini ${nouns} milik ${computer}, komputer tempat browser ini berjalan, bukan milik perangkat yang Anda pakai untuk melihat.`,
     remembered: "Diingat untuk situs dan profil ini", untilLeft: "Sampai halaman ditinggalkan atau dimuat ulang",
@@ -46,12 +42,6 @@ const SAY = words(
 
 const nounsSay = (names: readonly PermissionName[]): string => names.map((n) => SAY().noun[n]).join(SAY().and);
 
-/** "meet.example.com wants to use the camera and the microphone", in the owner's language. */
-export function askSay(origin: string, wants: readonly PermissionName[]): string {
-  const t = SAY();
-  return t.wants(siteOf(origin), wants.map((w) => t.use[w]).join(t.and).replace(t.andUse, t.and));
-}
-
 /** Whose camera (microphone, …) it is, in the owner's language. */
 const whoseSay = (wants: readonly PermissionName[], computer: string): string =>
   wants.includes("notifications") ? SAY().silent(computer) : SAY().whose(nounsSay(wants), computer);
@@ -64,7 +54,7 @@ const sitesPath = (profile: string) => `/api/browser/profiles/${enc(profile)}/pe
 export function PermissionPromptView({ ask, busy, error, onAnswer }: { ask: BrowserAsk; busy: boolean; error: string | null; onAnswer: (a: PermissionAnswer) => void }) {
   const t = SAY();
   return (
-    <div role="alertdialog" aria-label={askSay(ask.origin, ask.wants)}className="absolute inset-x-0 top-2 z-20 mx-auto flex w-fit max-w-[min(28rem,94%)] flex-col gap-2 rounded-md border bg-background p-3 text-sm text-foreground shadow-lg">
+    <div role="alertdialog" aria-label={askSay(ask.origin, ask.wants)} className="absolute inset-x-0 top-2 z-20 mx-auto flex w-fit max-w-[min(28rem,94%)] flex-col gap-2 rounded-md border bg-background p-3 text-sm text-foreground shadow-lg">
       <p className="font-medium break-words">{askSay(ask.origin, ask.wants)}</p>
       <p className="text-xs text-muted-foreground">{whoseSay(ask.wants, ask.computer)}</p>
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}

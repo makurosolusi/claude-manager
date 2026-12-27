@@ -26,7 +26,7 @@ import { words } from "../../lang/lang.ts";
 import { activityStatus, lastStepText } from "@/lib/browser.activity.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { elapsedText, liveDriverId, liveTitle } from "@/lib/browser.card.ts";
-import { browserName, needsYouReason, type BrowserSession } from "@/lib/browser.view.ts";
+import { browserName, waitsFor, type BrowserSession } from "@/lib/browser.view.ts";
 import { useHeld } from "@/lib/held.use.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
@@ -70,12 +70,12 @@ export { useBrowserList, type BrowserListState };
 /** `here`: the browsers of this chat, and any that waits for the owner (those first). `others`: everything else open on this computer, listed after. */
 export function splitBrowsers(list: BrowserList | null, chat: string | undefined): { here: BrowserSession[]; others: BrowserList } {
   const sessions = list?.sessions ?? [];
-  const waits = sessions.filter((s) => needsYouReason(s) !== null);
+  const waits = sessions.filter((s) => waitsFor(s) !== null);
   const mine = sessions.filter((s) => !waits.includes(s) && !!chat && liveDriverId(s) === chat);
   return { here: [...waits, ...mine], others: { sessions: sessions.filter((s) => !waits.includes(s) && !mine.includes(s)), seen: list?.seen ?? [] } };
 }
 
-const waitingIn = (list: BrowserList) => list.sessions.filter((s) => needsYouReason(s) !== null).length;
+const waitingIn = (list: BrowserList) => list.sessions.filter((s) => waitsFor(s) !== null).length;
 
 export const browserCount = (list: BrowserList | null) => cardCount(openIn(list), SAY().one, SAY().many, { warn: !!list && waitingIn(list) > 0 });
 
@@ -158,7 +158,7 @@ export function HerePicture({ list: { list, feed, connected, restored }, chat }:
   const now = useNow(SECOND_TICK_MS);
   const s = splitBrowsers(list, chat).here[0];
   if (!s) return null;
-  const needs = needsYouReason(s);
+  const needs = waitsFor(s)?.text;
   const t = SAY();
   return (
     <div className="@container/brow min-w-0">
@@ -200,7 +200,7 @@ export function ownedMeta(s: Pick<BrowserSession, "startedBy" | "owner" | "attac
  */
 export function OwnedRow({ session: s, feed, connected, now, call, onStopped, restored = false }: { session: BrowserSession; feed: BrowserFeed | null; connected: boolean; now: number; /** The call name of the manager that drives it. */ call?: string; onStopped: () => void; restored?: boolean }) {
   const name = `${browserName(s, call)} (${ownedHead(s)})`; // two browsers of one manager must not read the same beside Stop
-  const needs = needsYouReason(s);
+  const needs = waitsFor(s)?.text;
   const [asking, setAsking] = useState(false);
   const takeOver = () => { feed?.control(s.id, true); location.hash = watchHref(s.id); };
   const t = SAY();

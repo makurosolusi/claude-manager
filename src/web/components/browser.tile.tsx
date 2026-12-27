@@ -11,9 +11,8 @@ import { cn } from "@/lib/cn.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { DriverName, type HistoryManager } from "@/components/browser.history.list.tsx";
 import { elapsedText, liveTitle } from "@/lib/browser.card.ts";
-import { askSay } from "@/components/browser.permission.tsx";
 import { words } from "../../lang/lang.ts";
-import { browserName, copyHint, needsYouReason, profileLabel, stageMode, startedByText, statusOf, type BrowserSession, type ViewMode } from "@/lib/browser.view.ts";
+import { browserName, copyHint, needsYouReason, profileLabel, stageMode, startedByText, statusOf, waitsFor, type BrowserSession, type ViewMode } from "@/lib/browser.view.ts";
 import { liveDriver } from "@/lib/browser.who.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
 import { useOnScreen } from "@/lib/use.browser.feed.hooks.ts";
@@ -81,6 +80,7 @@ export function BrowserTile({ session: s, feed, staged, onOpen, connected, now =
   }, [feed, s.id, watch, mode]);
   const status = statusOf(s, now);
   const needs = needsYouReason(s);
+  const wait = waitsFor(s);
   const place = cardPlace(s.url);
   const title = s.title?.trim() || place || liveTitle(s);
   const driver = liveDriver(s, managers);
@@ -89,7 +89,7 @@ export function BrowserTile({ session: s, feed, staged, onOpen, connected, now =
   const t = SAY();
   return (
     <article ref={ref} aria-label={`${name}: ${title}`} className={cardFrame(wide)}>
-      <button type="button" onClick={() => onOpen(s.id)} aria-label={t.open(name)}className="group relative block aspect-video w-full overflow-hidden rounded-md border bg-muted outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50">
+      <button type="button" onClick={() => onOpen(s.id)} aria-label={t.open(name)} className="group relative block aspect-video w-full overflow-hidden rounded-md border bg-muted outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50">
         <BrowserCanvas feed={feed} id={s.id} connected={connected ?? feed?.connected ?? false} input={false} variant="thumb" label={t.view(place)} placeholder={s.url ? t.waiting : t.blank} />
       </button>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -105,10 +105,10 @@ export function BrowserTile({ session: s, feed, staged, onOpen, connected, now =
       </div>
       {s.startedBy !== "owner" && <p className="line-clamp-2 text-sm text-foreground"><span className="sr-only">{t.task}</span>{s.owner.task ? `“${s.owner.task}”` : t.noTask}</p>}
       {s.lastAction && <p className="truncate text-xs text-fg-subtle" title={lastStepText(s, now)}>{t.last(lastStepText(s, now))}</p>}
-      {(needs || s.ask) && (
+      {wait && (
         <div role="alert" className="flex items-center gap-2 rounded-md bg-tone-warning-bg px-2 py-1.5">
-          <p className="min-w-0 flex-1 text-xs font-medium text-tone-warning-fg">{t.needs(needs ?? askSay(s.ask!.origin, s.ask!.wants))}</p>
-          {s.ask
+          <p className="line-clamp-2 min-w-0 flex-1 text-xs font-medium break-words text-tone-warning-fg" title={wait.text}>{t.needs(wait.text)}</p>
+          {wait.kind !== "attention"
             ? <Button size="xs" onClick={() => onOpen(s.id)}>{t.answer}</Button>
             : s.control === "owner"
             ? <Button size="xs" onClick={() => feed?.control(s.id, false)}>{t.handOver}</Button>
