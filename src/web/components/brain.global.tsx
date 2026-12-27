@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import { Plus } from "lucide-react";
+import { Globe, Plus, ScrollText, Sparkles } from "lucide-react";
 import { ItemEditor } from "@/components/brain.item.tsx";
 import { NoteRow } from "@/components/brain.note.row.tsx";
 import { useManagerLabel } from "@/components/notes.author.tsx";
@@ -55,7 +55,7 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
       )}
       {s.error && <p role="alert" className="text-sm break-words text-tone-danger-fg">{s.error}{s.retry && <> <Button size="xs" variant="outline" className="max-sm:min-h-11" onClick={s.retry}>{SAY().retry}</Button></>}</p>}
       <section aria-labelledby="brain-global" className="rounded-lg bg-card p-4">
-        <h2 id="brain-global" className="text-sm font-semibold">{SAY().title}</h2>
+        <h2 id="brain-global" className="flex items-center gap-1.5 text-sm font-semibold"><Globe aria-hidden className="size-4 shrink-0 text-muted-foreground" />{SAY().title}</h2>
         {v && !v.items.length && <p className="py-2 text-sm text-muted-foreground">{GLOBAL_EMPTY_TEXT}</p>}
         {v && v.items.length > 0 && (
           <ul className="mt-1 flex flex-col gap-1">
@@ -82,7 +82,7 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
       </section>
       {v && v.candidates.length > 0 && (
         <section aria-labelledby="brain-suggested" className="rounded-lg bg-card p-4">
-          <h2 id="brain-suggested" className="text-sm font-semibold">{SUGGESTED_TITLE}</h2>
+          <h2 id="brain-suggested" className="flex items-center gap-1.5 text-sm font-semibold"><Sparkles aria-hidden className="size-4 shrink-0 text-muted-foreground" />{SUGGESTED_TITLE}</h2>
           <ul className="mt-1 flex flex-col gap-1">
             {v.candidates.map((c) => (
               <li key={c.id} className="flex min-w-0 flex-wrap items-center gap-2 py-1.5">
@@ -114,7 +114,7 @@ function ProfileDigest({ candidates, expired }: { candidates: number; expired: M
   if (!line) return null;
   return (
     <section aria-labelledby="brain-digest" className="rounded-lg bg-card p-4">
-      <h2 id="brain-digest" className="text-sm font-semibold">{DIGEST_TITLE}</h2>
+      <h2 id="brain-digest" className="flex items-center gap-1.5 text-sm font-semibold"><ScrollText aria-hidden className="size-4 shrink-0 text-muted-foreground" />{DIGEST_TITLE}</h2>
       <p className="mt-1 text-xs text-muted-foreground">{line}</p>
       {expired.length > 0 && (
         <ul className="mt-1 flex flex-col gap-1">

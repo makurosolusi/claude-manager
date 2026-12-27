@@ -1,3 +1,4 @@
+import { FolderGit2 } from "lucide-react";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
@@ -58,7 +59,7 @@ export function CentralProjects({ projects, more, rows, needs, now, unchecked, o
   if (!list.length && !more) return null;
   return (
     <section aria-label={t.projects} className="flex min-w-0 flex-col gap-1">
-      <h2 className="px-2 text-sm font-semibold">{t.projects}</h2>
+      <h2 className="flex items-center gap-1.5 px-2 text-sm font-semibold"><FolderGit2 aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.projects}</h2>
       <ul className="flex min-w-0 flex-col">
         {visible.map(({ p, state }) => {
           const old = unchecked && state !== "off" && !read.some((r) => r.id === p.manager?.id);

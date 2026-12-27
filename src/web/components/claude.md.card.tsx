@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { PenLine } from "lucide-react";
 import type { FileView } from "../../server/claude.types.ts";
 import { Outline, extractOutline } from "@/components/claude.md.outline.tsx";
 import { Preview, headingId } from "@/components/claude.md.preview.tsx";
@@ -55,7 +56,7 @@ export function MdCard({ file, text, canEdit, busy, kept, onText, onSave, onDisc
           <div role="group" aria-label="View" className="flex gap-1">
             {panes.map(([k, label]) => <Button key={k} size="xs" variant="outline" aria-pressed={pane === k} onClick={() => setPane(k)} className={pane === k ? `${TAP} ${SELECTED_BUTTON}` : TAP}>{label}</Button>)}
           </div>
-          {dirty && <span className="flex items-center gap-1 text-xs text-tone-warning-fg"><span aria-hidden className="size-2 rounded-full bg-tone-warning-fg" />Unsaved changes</span>}
+          {dirty && <span className="flex items-center gap-1 text-xs text-tone-warning-fg"><PenLine aria-hidden className="size-3 shrink-0" />Unsaved changes</span>}
         </div>
         {kept && canEdit && <p role="status" className="text-xs text-tone-warning-fg">{KEPT_DRAFT_TEXT}</p>}
         {pane === "edit" && (

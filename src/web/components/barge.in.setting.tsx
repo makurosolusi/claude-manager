@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Hand } from "lucide-react";
 import { SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
 import { words } from "../../lang/lang.ts";
@@ -29,7 +30,7 @@ export function BargeInSetting({ view, disabled }: { view: ConfigView | undefine
     ).finally(() => setBusy(false));
   };
   return (
-    <SettingGroup title={entry.label}>
+    <SettingGroup title={entry.label} icon={Hand}>
       <SettingBlock entry={entry}>
         <Switch label={entry.label} checked={on} disabled={disabled || !etag} busy={busy} showState onCheckedChange={toggle} />
       </SettingBlock>

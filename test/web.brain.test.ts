@@ -101,13 +101,13 @@ describe("inline edit through the client", () => {
 describe("brain page", () => {
   test("sections render in order with pins, source badges and the cost line; brain text is escaped", () => {
     const html = body();
-    const at = (["goal", "decisions", "tasks"] as const).map((s) => html.indexOf(`>${BRAIN_TITLES[s]}</h2>`));
+    const at = (["goal", "decisions", "tasks"] as const).map((s) => html.indexOf(`</svg>${BRAIN_TITLES[s]}</span></h2>`));
     expect(at.every((i) => i > 0)).toBe(true);
     expect(at).toEqual([...at].sort((a, b) => a - b));
     // sections with notes first, the others as one line whose words add there
     expect(html.indexOf(">Empty:<")).toBeGreaterThan(at[2]!);
     expect(html).toContain('aria-label="Add to Risks"');
-    expect(html).not.toContain(`>${BRAIN_TITLES.risks}</h2>`);
+    expect(html).not.toContain(`</svg>${BRAIN_TITLES.risks}</span></h2>`);
     expect(html).not.toContain("/15<");
     expect(html).toContain("acme/web");
     expect(html).toContain("This week: $0.12");

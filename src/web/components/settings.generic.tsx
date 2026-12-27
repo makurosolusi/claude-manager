@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
-import { RotateCcw } from "lucide-react";
+import { RotateCcw, type LucideIcon } from "lucide-react";
 import { Select } from "@/components/ui/select.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
@@ -71,10 +71,14 @@ export function SettingBlock({ entry, note, stack, children }: { entry: SettingE
 }
 
 /** A card of entries, separated by hairlines, with an optional small heading above it. */
-export function SettingGroup({ title, children }: { title?: string; children: ReactNode }) {
+export function SettingGroup({ title, icon: Icon, children }: { title?: string; icon?: LucideIcon; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2">
-      {title && <h2 className="px-1 text-[13px] font-medium text-muted-foreground">{title}</h2>}
+      {title && (
+        <h2 className={cn("px-1 text-[13px] font-medium text-muted-foreground", Icon && "flex items-center gap-1.5")}>
+          {Icon && <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}{title}
+        </h2>
+      )}
       <div className="flex flex-col gap-1 overflow-hidden rounded-lg bg-card">{children}</div>
     </section>
   );

@@ -52,6 +52,7 @@ describe("memory section", () => {
     const out = render();
     const view = firstView(out);
     expect(out).toContain('id="machine-memory"');
+    expect(out).toContain("lucide-memory-stick");
     expect(view).toContain("About 5.0 GB of 8.0 GB in use");
     for (const name of ["Managers and helpers", "claude-manager", "Your Claude sessions", "Your apps", "macOS and other programs", "Free"]) expect(view).toContain(name);
     expect(view).toContain('href="#/managers/m1"');

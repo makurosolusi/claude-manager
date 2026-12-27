@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Store } from "lucide-react";
 import type { PluginsView } from "../../server/claude.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { ClaudeList, type ClaudeListItem } from "@/components/claude.list.tsx";
@@ -58,7 +59,7 @@ export function PluginsPanel({ view, project, readOnly, pending, q = "", onActio
       {running && !pending && <p role="status" className="text-sm text-muted-foreground">{t.running(t.busy[running.action], running.id)}</p>}
       {!visible.length ? <Empty>{t.none}</Empty> : !rows.length ? <Empty>{t.noMatches}</Empty> : groupByMarket(rows.filter((p) => !isBuiltin(p.id))).map(([market, items]) => (
         <section key={market} className="flex flex-col gap-1" aria-label={t.installedFrom(market)}>
-          <h3 className="text-xs font-medium text-muted-foreground">{market}</h3>
+          <h3 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Store aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{market}</h3>
           <ClaudeList heading="h4" label={t.marketPlugins(market)} items={items.map((p) => pluginItem(p, ctx))} />
         </section>
       ))}

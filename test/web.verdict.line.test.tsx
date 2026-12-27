@@ -10,6 +10,16 @@ describe("verdict line", () => {
     expect(html).toContain("text-tone-danger-fg");
     expect(html).toContain(">See the disk</button>");
   });
+  test("while busy the looking mark takes the icon's place", () => {
+    for (const size of ["card", "line"] as const) {
+      const busy = renderToStaticMarkup(<VerdictLine size={size} level="good" title="All fine" line="" busy />);
+      expect(busy).toContain('data-act="look"');
+      expect(busy).not.toContain("lucide-circle-check");
+      const done = renderToStaticMarkup(<VerdictLine size={size} level="good" title="All fine" line="" />);
+      expect(done).toContain("lucide-circle-check");
+      expect(done).not.toContain("data-act");
+    }
+  });
   test("line: no heading; only a warning or worse colours the title", () => {
     const warn = renderToStaticMarkup(<VerdictLine level="warn" title="Needs you" line="" />);
     expect(warn).not.toContain("<h2");

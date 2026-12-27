@@ -1,3 +1,4 @@
+import { Gauge } from "lucide-react";
 import { SettingGroup } from "@/components/settings.generic.tsx";
 
 // Settings › Voice: "Response speed", how fast the last spoken replies were (T-827). Reads `status.timing` of GET /api/voice
@@ -51,7 +52,7 @@ export function ResponseSpeed({ status }: { status: object | null | undefined })
   const typical = recent.length > 1 ? speedLine(medianGaps(recent.map(gapsOf))) : null;
   if (!last && !typical) return null;
   return (
-    <SettingGroup title="Response speed">
+    <SettingGroup title="Response speed" icon={Gauge}>
       <dl data-spot="voice-speed" className="grid grid-cols-1 gap-x-4 gap-y-1 px-4 py-3 text-sm min-[360px]:grid-cols-[auto_minmax(0,1fr)]">
         {last && <div className="contents"><dt className="text-muted-foreground">Last reply</dt><dd className="min-w-0 break-words text-foreground">{last}</dd></div>}
         {typical && <div className="contents"><dt className="text-muted-foreground">Usually</dt><dd className="min-w-0 break-words text-foreground">{typical} <span className="text-muted-foreground">(median of the last {recent.length})</span></dd></div>}

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Speech } from "lucide-react";
 import { SettingGroup } from "@/components/settings.generic.tsx";
 import { BargeInSetting } from "@/components/barge.in.setting.tsx";
 import { LeaveTabSetting } from "@/components/leave.tab.setting.tsx";
@@ -115,7 +115,7 @@ export function VoiceBody({ write, config, Anchor, speech, voice, tick, now, che
         <Anchor id="voice-subtitles"><SubtitlesSetting /></Anchor>
         <Anchor id="voice-companion"><CompanionSetting /></Anchor>
         <Anchor id="voice">
-          <SettingGroup title="Spoken updates">
+          <SettingGroup title="Spoken updates" icon={Speech}>
             {v ? <VoiceRows view={v} now={now} disabled={!write} message={message} browser={browser} onSet={onSet} />
               : voice.error ? <p role="alert" className="px-4 py-3 text-sm text-tone-danger-fg">Couldn't load Spoken updates. {voice.error.message}</p> : loading}
           </SettingGroup>

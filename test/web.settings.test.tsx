@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Send } from "lucide-react";
 import { UpdateLine } from "../src/web/components/settings.about.tsx";
-import { AdvancedFold, GenericSettingRow, LOCK_NOTES, READ_ONLY_NOTE } from "../src/web/components/settings.generic.tsx";
+import { AdvancedFold, GenericSettingRow, LOCK_NOTES, READ_ONLY_NOTE, SettingGroup } from "../src/web/components/settings.generic.tsx";
 import { SettingsNav } from "../src/web/components/settings.nav.tsx";
 import type { PageProps } from "../src/web/lib/page.props.ts";
 import { appliesNote, type ConfigRowView, draftOf, parseDraft } from "../src/web/lib/settings.client.ts";
@@ -141,6 +142,11 @@ describe("nav, about and page", () => {
     const g = renderToStaticMarkup(<SettingsPage {...ctx} />);
     for (const t of [">Language</h2>", ">Privacy &amp; data</h2>"]) expect(g).toContain(t);
     expect(g).toContain('id="setting-copy-select"');
+  });
+  test("a group's icon stands before its title; without one the heading is as before", () => {
+    const withIcon = renderToStaticMarkup(<SettingGroup title="Telegram" icon={Send}><p /></SettingGroup>);
+    expect(withIcon).toMatch(/<h2 [^>]*><svg [^>]*lucide-send[^>]*>.*<\/svg>Telegram<\/h2>/);
+    expect(renderToStaticMarkup(<SettingGroup title="X"><p /></SettingGroup>)).toContain('<h2 class="px-1 text-[13px] font-medium text-muted-foreground">X</h2>');
   });
   test("Advanced is collapsed, and Keep going stays out until Autopilot is known to be on", () => {
     const html = renderToStaticMarkup(<AdvancedFold><p>rare</p></AdvancedFold>);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import { Play } from "lucide-react";
+import { Play, Volume2 } from "lucide-react";
 import { Select } from "@/components/ui/select.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { SettingGroup } from "@/components/settings.generic.tsx";
@@ -179,9 +179,9 @@ export function SoundsSettings({ write }: { write: boolean }) {
   };
 
   const t = SAY();
-  if (!view) return <SettingGroup title={t.title}><p role="status" className="px-4 py-3 text-sm text-muted-foreground">{t.loading}</p><ToastHost toast={toast} onClose={closeToast} /></SettingGroup>;
+  if (!view) return <SettingGroup title={t.title} icon={Volume2}><p role="status" className="px-4 py-3 text-sm text-muted-foreground">{t.loading}</p><ToastHost toast={toast} onClose={closeToast} /></SettingGroup>;
   return (
-    <SettingGroup title={t.title}>
+    <SettingGroup title={t.title} icon={Volume2}>
       <p className="px-4 py-3 text-xs text-muted-foreground">{whereSoundsPlay(onThatComputer())}</p>
       {view.legacy.length > 0 && (
         <div role="note" className="flex flex-col gap-2 bg-tone-info-bg px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">

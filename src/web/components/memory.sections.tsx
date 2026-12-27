@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, ChevronDown, Plus } from "lucide-react";
+import { Archive, ChevronDown, NotebookPen, Plus } from "lucide-react";
 import { type ArchivedItem, type BrainSectionId, type BrainSections } from "../../brain/brain.types.ts";
 import { ItemEditor } from "@/components/brain.item.tsx";
 import { EmptySections } from "@/components/empty.sections.tsx";
@@ -64,6 +64,7 @@ export function MemorySections({ sections, readOnly, focusSection, focusNote, co
             <header className="flex items-start gap-2 px-2">
               <div className="flex min-w-0 flex-1 flex-col">
                 <h3 id={`memory-${row.id}`} className="flex items-baseline gap-2 text-sm font-semibold">
+                  <NotebookPen aria-hidden className="size-4 shrink-0 self-center text-muted-foreground" />
                   {title}
                   <span className="text-xs font-normal text-muted-foreground tabular-nums" aria-label={t.of(row.items.length, row.cap)}>{row.items.length}/{row.cap}</span>
                 </h3>

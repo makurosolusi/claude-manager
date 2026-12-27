@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { EyeOff, Info, Languages, Palette, Send } from "lucide-react";
 import type { MarketsResponse } from "../../server/market.types.ts";
 import { AgentNotice } from "@/components/agent.notice.tsx";
 import { DevicesBody } from "@/components/devices.dialog.tsx";
@@ -106,22 +107,22 @@ function General({ config, write }: SectionProps) {
     <>
       <Header id="general" />
       <InstallSetting />
-      <SettingGroup title={SAY().appearance}>
+      <SettingGroup title={SAY().appearance} icon={Palette}>
         <SettingBlock entry={entry("theme")}><ThemeToggle /></SettingBlock>
         <CopyOnSelectSetting />
         <ManagerDriveSetting />
       </SettingGroup>
-      <SettingGroup title={SAY().language}>
+      <SettingGroup title={SAY().language} icon={Languages}>
         <ConfigRows entries={entriesOf("general", "Language")} config={config} write={write} />
       </SettingGroup>
-      <SettingGroup title={SAY().privacy}>
+      <SettingGroup title={SAY().privacy} icon={EyeOff}>
         <SettingBlock entry={entry("privacy")} note={!write && <span className="text-xs text-fg-subtle">{readOnlyNote()}</span>}>
           <PrivacySwitch on={privacy} />
         </SettingBlock>
         <ConfigRows entries={entriesOf("general")} config={config} write={write} />
       </SettingGroup>
       <ConfigFold section="general" config={config} write={write} />
-      <SettingGroup title={SAY().about}>
+      <SettingGroup title={SAY().about} icon={Info}>
         <AboutBlock entry={entry("about")} />
       </SettingGroup>
     </>
@@ -132,7 +133,7 @@ function Notifications({ config, write }: SectionProps) {
   return (
     <>
       <Header id="notifications" />
-      <SettingGroup title="Telegram">
+      <SettingGroup title="Telegram" icon={Send}>
         <SettingBlock entry={entry("telegram")} stack><TelegramWizard write={write} /></SettingBlock>
       </SettingGroup>
       <Whole id="sounds"><SoundsSettings write={write} /></Whole>

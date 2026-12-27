@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Play } from "lucide-react";
+import { Play, Volume2 } from "lucide-react";
 import { SettingGroup } from "@/components/settings.generic.tsx";
 import { cn } from "@/lib/cn.ts";
 import { playCueSound } from "@/lib/conversation.cue.ts";
@@ -59,7 +59,7 @@ export function SoundCuesView({ prefs, busy, error, onSave: save, play }: {
   prefs: CuePrefs; busy: boolean; error: string | null; onSave: (key: string, value: string) => void; play: (name: CueName, choice: CueChoice) => void | Promise<void>;
 }) {
   return (
-    <SettingGroup title={CUES_TITLE}>
+    <SettingGroup title={CUES_TITLE} icon={Volume2}>
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3" data-spot="voice-cues-set">
         <span className="flex flex-col gap-0.5">
           <span className="text-sm font-medium text-foreground">All cues</span>

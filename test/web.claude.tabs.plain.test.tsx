@@ -98,7 +98,7 @@ describe("plugins, MCP and the version card", () => {
     expect(out).toContain(builtinTitle(2));
     expect(out).toContain("2 built-in plugins");
     expect(out).not.toContain(">—<");
-    expect(out).not.toMatch(/<h3[^>]*>builtin<\/h3>/);
+    expect(out).not.toContain("builtin</h3>");
   });
 
   test("MCP empty state and version card speak plainly", () => {

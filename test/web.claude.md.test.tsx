@@ -40,6 +40,15 @@ describe("Preview", () => {
   });
 });
 
+describe("card icons", () => {
+  test("the outline heading has its icon; unsaved changes is a pen, not a dot", () => {
+    const changed = card(true, "# A\nchanged");
+    expect(changed).toContain("lucide-list-tree");
+    expect(changed).toMatch(/lucide-pen-line[^>]*>.*?<\/svg>Unsaved changes/);
+    expect(card(true)).not.toContain("lucide-pen-line");
+  });
+});
+
 describe("extractOutline", () => {
   test("levels 1 to 3 only, skipping fenced code", () => {
     const o = extractOutline("# A\n## B\n#### D\n```\n# not\n```\n### C");

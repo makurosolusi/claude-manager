@@ -1,6 +1,7 @@
 import { createContext, useEffect, useState, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, CircleCheck, CircleHelp, Clock, Coins, Sun, TriangleAlert, WifiOff, type LucideIcon } from "lucide-react";
 import type { SinceView } from "../../since/since.types.ts";
+import { ActMark } from "@/components/act.mark.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { dockCardDomId } from "@/components/workspace.dock.cards.tsx";
 import { readSince } from "@/components/workspace.dock.since.tsx";
@@ -119,6 +120,15 @@ function goToSince(): void {
 
 const ACTION = "max-sm:min-h-11";
 
+/** The icon of each line by its key; any other key (stuck, unknown, unread, partial) warns. */
+const MARK: Partial<Record<string, LucideIcon>> = { needs: CircleHelp, budget: Coins, due: Clock, since: CircleCheck, calm: CircleCheck, down: WifiOff };
+
+function TodayMark({ item, className }: { item: TodayItem; className?: string }) {
+  if (item.key === "checking") return <ActMark act="look" className={className} />;
+  const Icon = MARK[item.key] ?? TriangleAlert;
+  return <Icon aria-hidden className={cn("size-3.5 shrink-0", TONE_CLASSES[item.tone].text, className)} />;
+}
+
 interface ViewProps {
   items: readonly TodayItem[];
   onRetry: () => void;
@@ -137,18 +147,21 @@ export function TodayView({ items, onRetry, onNavigate, list }: ViewProps) {
     // The live region is a wrapper: a role on the list itself would stop it being read as a list.
     <div key={key} role="status" className="min-w-0 empty:sr-only">
     {some.length > 0 && <ul className="flex min-w-0 flex-col gap-2">
-      {some.map(({ key, tone, text, action, hint }) => (
-        <li key={key} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <p className="flex min-w-0 max-w-full grow items-start gap-2 text-sm font-medium [overflow-wrap:anywhere]">
-            <span aria-hidden className={cn("mt-1.5 size-2 shrink-0 rounded-full bg-current", TONE_CLASSES[tone].text)} />
-            <span className="min-w-0">{text}</span>
-          </p>
-          {action && ("href" in action
-            ? <a href={action.href} onClick={onNavigate} className={buttonVariants({ variant: "outline", size: "xs", className: cn("ml-auto focus-ring", ACTION) })}>{action.label}</a>
-            : <Button type="button" size="xs" variant="outline" className={cn("ml-auto", ACTION)} onClick={run[action.run]}>{action.label}</Button>)}
-          {hint && <p className="w-full text-xs text-muted-foreground">{hint}</p>}
-        </li>
-      ))}
+      {some.map((item) => {
+        const { key, text, action, hint } = item;
+        return (
+          <li key={key} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <p className="flex min-w-0 max-w-full grow items-start gap-2 text-sm font-medium [overflow-wrap:anywhere]">
+              <TodayMark item={item} className="mt-0.5" />
+              <span className="min-w-0">{text}</span>
+            </p>
+            {action && ("href" in action
+              ? <a href={action.href} onClick={onNavigate} className={buttonVariants({ variant: "outline", size: "xs", className: cn("ml-auto focus-ring", ACTION) })}>{action.label}</a>
+              : <Button type="button" size="xs" variant="outline" className={cn("ml-auto", ACTION)} onClick={run[action.run]}>{action.label}</Button>)}
+            {hint && <p className="w-full text-xs text-muted-foreground">{hint}</p>}
+          </li>
+        );
+      })}
     </ul>}
     </div>
   );
@@ -158,7 +171,7 @@ export function TodayView({ items, onRetry, onNavigate, list }: ViewProps) {
   const slot = <div key="list" id={CENTRAL_NEEDS_ID} tabIndex={-1} className="min-w-0 empty:hidden">{list}</div>;
   return (
     <section aria-label={t.today} className="flex min-w-0 flex-col gap-2 rounded-md bg-card p-3">
-      <h2 key="title" className="text-sm font-semibold">{t.today}</h2>
+      <h2 key="title" className="flex items-center gap-1.5 text-sm font-semibold"><Sun aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.today}</h2>
       {waits ? [head, slot, rest] : [head, rest, slot]}
       {!all && items.length > SHOWN && <Button key="more" type="button" size="sm" variant="ghost" aria-expanded={false} className={cn("self-start", ACTION)} onClick={() => setAll(true)}>{t.more(items.length - SHOWN)}</Button>}
     </section>
@@ -182,7 +195,7 @@ export function TodayLine({ items, onOpen }: { items: readonly TodayItem[]; onOp
   if (!first) return null;
   return (
     <button type="button" onClick={onOpen} className="flex min-h-11 w-full min-w-0 flex-none items-center gap-2 border-b px-3 py-2 text-left text-sm font-medium focus-ring hover:bg-accent">
-      <span aria-hidden className={cn("size-2 shrink-0 rounded-full bg-current", TONE_CLASSES[first.tone].text)} />
+      <TodayMark item={first} />
       <span className="min-w-0 flex-1 truncate">{first.text}{said.length > 1 && ` · ${SAY().more(said.length - 1)}`}</span>
       <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
     </button>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Brain, Globe } from "lucide-react";
 import type { BrainListRow, BrainSearchHit } from "../../brain/brain.types.ts";
 import type { GlobalView } from "@/lib/brain.global.client.ts";
 import { GlobalNotes } from "@/components/brain.global.tsx";
@@ -137,7 +138,7 @@ export function MemoryPage({ dataVersion, selected = null, params = new URLSearc
               <header className="flex items-start gap-1">
                 <BackToList />
                 <div className="flex flex-col gap-0.5">
-                  <h2 className="text-lg font-semibold tracking-[-0.01em]">Global</h2>
+                  <h2 className="flex items-center gap-1.5 text-lg font-semibold tracking-[-0.01em]"><Globe aria-hidden className="size-4 shrink-0 text-muted-foreground" />Global</h2>
                   <p className="text-xs text-muted-foreground">{t.global}</p>
                 </div>
               </header>
@@ -155,7 +156,7 @@ export function MemoryPage({ dataVersion, selected = null, params = new URLSearc
       </div>
       {!selected && (
         <section aria-labelledby="memory-learning" className="flex max-w-prose flex-col gap-2">
-          <h2 id="memory-learning" className="text-base font-semibold">{t.learning}</h2>
+          <h2 id="memory-learning" className="flex items-center gap-1.5 text-base font-semibold"><Brain aria-hidden className="size-4 shrink-0 text-muted-foreground" />{t.learning}</h2>
           <p className="text-sm text-muted-foreground">{t.better}</p>
           <LearningPanel onPage />
         </section>

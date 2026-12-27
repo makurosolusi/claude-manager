@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Webhook } from "lucide-react";
 import type { HookRow } from "../../server/claude.types.ts";
 import { ClaudeList, type ClaudeListItem } from "@/components/claude.list.tsx";
 import { SourceBadge } from "@/components/claude.source.badge.tsx";
@@ -138,7 +139,10 @@ export function ownerNote(owner: string): string | null {
 export function HookGroup({ owner, hooks, ...o }: { owner: string; hooks: HookRow[]; readOnly: boolean; busy: boolean; onAskRemove: (h: HookRow) => void }) {
   return (
     <section className="flex min-w-0 flex-col gap-1">
-      <h3 className="text-sm font-medium break-words">{owner} <span className="font-normal text-muted-foreground">({hooks.length})</span></h3>
+      <h3 className="flex items-center gap-1.5 text-sm font-medium break-words">
+        <Webhook aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0">{owner} <span className="font-normal text-muted-foreground">({hooks.length})</span></span>
+      </h3>
       {ownerNote(owner) && <p className="text-xs text-muted-foreground">{ownerNote(owner)}</p>}
       <p className="text-xs text-muted-foreground">{groupNote(hooks)}</p>
       <ClaudeList heading="h4" label={HOOK_SAY().groupLabel(owner)} items={hooks.map((h) => hookItem(h, o))} />

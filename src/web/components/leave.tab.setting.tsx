@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { LogOut } from "lucide-react";
 import { SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { endOnLeaveOf, LEAVE_KEY, resetEndOnLeave } from "@/lib/conversation.leave.ts";
 import { ENTRIES } from "@/lib/settings.registry.ts";
@@ -24,7 +25,7 @@ export function LeaveTabSetting({ view, disabled }: { view: ConfigView | undefin
     );
   };
   return (
-    <SettingGroup title={entry.label}>
+    <SettingGroup title={entry.label} icon={LogOut}>
       <SettingBlock entry={entry}>
         <input id={name} type="checkbox" role="switch" aria-label={entry.label} className="size-4 max-sm:size-6" checked={on} disabled={disabled || !etag}
           onChange={(e) => toggle(e.target.checked)} />

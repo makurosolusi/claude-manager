@@ -92,6 +92,17 @@ describe("head", () => {
     expect(out).not.toContain('role="slider"');
   });
 
+  test("each gauge has its icon; a good verdict looks until it is settled", () => {
+    const settled = head({ history });
+    for (const icon of ["lucide-memory-stick", "lucide-cpu", "lucide-hard-drive"]) expect(settled).toContain(icon);
+    const bigCheck = /lucide-circle-check [^"]*size-7/;
+    expect(settled).toMatch(bigCheck);
+    expect(settled).not.toContain("data-act");
+    const looking = head({ history, settled: false });
+    expect(looking).toContain('data-act="look"');
+    expect(looking).not.toMatch(bigCheck);
+  });
+
   test("a processor load past 100% is shown as 100%", () => {
     const points = Array.from({ length: 13 }, (_, i) => ({ at: NOW - (12 - i) * 300_000, memUsedPct: 50, loadPct: i === 6 ? 118 : 40, diskFreeBytes: null }));
     const out = head({ history: { ...history, points } });

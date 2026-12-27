@@ -1,6 +1,7 @@
 // One verdict: is it fine, in one title and one line, and what to press.
 import type { ReactNode } from "react";
 import { CircleCheck, CircleDashed, CircleHelp, Eye, OctagonAlert, TriangleAlert } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 
@@ -16,17 +17,21 @@ export interface VerdictLineProps {
   action?: ReactNode;
   /** `line` sits under a page title (a span, small); `card` heads a big card (h2 and a large icon). */
   size?: "line" | "card";
+  /** Still being checked: the looking mark stands in the icon's place. */
+  busy?: boolean;
 }
 
 const TONE = { good: "success", info: "info", warn: "warning", bad: "danger", unknown: "neutral" } as const;
 const ICON = { good: CircleCheck, info: Eye, warn: TriangleAlert, bad: OctagonAlert, unknown: CircleDashed };
 
-export function VerdictLine({ level, title, line, action, size = "line" }: VerdictLineProps) {
+export function VerdictLine({ level, title, line, action, size = "line", busy }: VerdictLineProps) {
   if (size === "card") {
     const Icon = level === "unknown" ? CircleHelp : ICON[level];
     return (
       <div className="flex min-w-0 items-start gap-3">
-        <Icon aria-hidden className={cn("mt-0.5 size-7 shrink-0", TONE_CLASSES[TONE[level]].text)} />
+        {busy
+          ? <ActMark act="look" size={28} className={cn("mt-0.5", TONE_CLASSES.neutral.text)} />
+          : <Icon aria-hidden className={cn("mt-0.5 size-7 shrink-0", TONE_CLASSES[TONE[level]].text)} />}
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
           <div className="min-w-0 flex-1 basis-64">
             <h2 className="text-lg font-semibold text-foreground">{title}</h2>
@@ -43,7 +48,9 @@ export function VerdictLine({ level, title, line, action, size = "line" }: Verdi
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       <span className="flex min-w-0 items-start gap-2">
-        <Icon aria-hidden className={cn("mt-0.5 size-3.5 shrink-0", tone)} />
+        {busy
+          ? <ActMark act="look" className={cn("mt-0.5", TONE_CLASSES.neutral.text)} />
+          : <Icon aria-hidden className={cn("mt-0.5 size-3.5 shrink-0", tone)} />}
         <span className="min-w-0 break-words">
           <span className={cn(loud && ["font-medium", tone])}>{title}</span>
           {/* A no-break space ties each dot to the piece before it, so no line starts with one. */}
