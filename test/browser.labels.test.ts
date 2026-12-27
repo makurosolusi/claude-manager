@@ -179,7 +179,7 @@ describe("driverOf", () => {
   ];
 
   test("a known manager gives its call name, animal and project", () => {
-    expect(driverOf("m-1", managers, "manager")).toEqual({ call: "parrot", animal: "parrot", project: "shop", id: "m-1" });
+    expect(driverOf("m-1", managers, "manager")).toEqual({ call: "Parrot", animal: "parrot", project: "shop", id: "m-1" });
   });
 
   test("a manager without a call name falls back to its persona nickname", () => {

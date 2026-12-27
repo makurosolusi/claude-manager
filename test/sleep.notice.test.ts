@@ -48,7 +48,7 @@ describe("sleepNoticeText", () => {
     const list = [rec("abcdef1234567890", proj, 1, "fox")];
     expect(starterOf("cli", list)).toBe("owner");
     expect(starterOf("dashboard", list)).toBe("owner");
-    expect(starterOf("manager:abcdef1234567890", list)).toBe("manager fox");
+    expect(starterOf("manager:abcdef1234567890", list)).toBe("manager Fox");
     expect(starterOf("manager:0123456789abcdef", list)).toBe("a manager that is gone");
   });
 });
