@@ -252,6 +252,10 @@ describe("effects that run again when a page shows", () => {
       await draw(kept("a", <Box />));
       expect(box.textContent).toBe("blob:2");
       expect(freed).not.toContain("blob:2");
-    } finally { made.mockRestore(); revoked.mockRestore(); }
+    } finally {
+      // Its upload is never answered: left alone it tries again after this file has taken the page stub away.
+      flushSync(() => attach?.clear());
+      made.mockRestore(); revoked.mockRestore();
+    }
   });
 });

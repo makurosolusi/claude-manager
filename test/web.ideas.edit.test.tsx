@@ -24,6 +24,8 @@ let uploads = 0;
 /** How the next upload ends. */
 let upload: "done" | "failed" | "never" = "done";
 
+/** Uploads left unanswered, ended after their test: one left running holds the page's only place and tries again later. */
+const held: FakeXhr[] = [];
 class FakeXhr {
   upload = {};
   status = 0;
@@ -34,7 +36,7 @@ class FakeXhr {
   setRequestHeader() {}
   send() {
     const n = ++uploads;
-    if (upload === "never") return;
+    if (upload === "never") return void held.push(this);
     this.status = upload === "done" ? 200 : 500;
     this.responseText = JSON.stringify(upload === "done" ? { id: `staged-${n}` } : { error: "disk full" });
     setTimeout(() => this.onload(), 1);
@@ -74,9 +76,12 @@ beforeEach(() => {
 let root: Root | null = null;
 let box: HTMLElement;
 let works: Promise<unknown>[] = [];
-afterEach(() => {
+afterEach(async () => {
   flushSync(() => root?.unmount());
   root = null;
+  upload = "failed"; // also for the ones still waiting for their turn
+  for (const xhr of held.splice(0)) xhr.send();
+  await settle();
 });
 afterAll(async () => {
   await Bun.sleep(20);

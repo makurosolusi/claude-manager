@@ -26,7 +26,7 @@ const run = async (steps: string): Promise<{ created: string[]; revoked: string[
     globalThis.window = { addEventListener() {}, removeEventListener() {} };
     let aborts = 0;
     const answer = (xhr, status, body) => { xhr.status = status; xhr.responseText = JSON.stringify(body); xhr.onload(); };
-    globalThis.XMLHttpRequest = class { upload = {}; open(method, url) { this.url = url; } setRequestHeader() {} abort() { aborts++; } send() { sent.push({ url: this.url, ok: (id) => answer(this, 201, { id }), fail: () => answer(this, 415, { error: "not a picture" }), drop: () => this.onerror() }); } };
+    globalThis.XMLHttpRequest = class { upload = {}; open(method, url) { this.url = url; } setRequestHeader() {} abort() { aborts++; } send(body) { sent.push({ url: this.url, bytes: body.byteLength, got: (received) => answer(this, 200, { received }), ok: (id) => answer(this, 201, { id }), fail: () => answer(this, 415, { error: "not a picture" }), drop: () => this.onerror() }); } };
     const tick = () => Bun.sleep(5);
     const see = () => items.map((a) => [a.key, a.id ?? null, a.preview, a.status]);
     const seen = [];
@@ -121,6 +121,39 @@ test("removing, clearing or undoing a drawing stops the upload: the request is a
   }
   const drawn = await run(`${DRAWN} sent[2].drop(); await tick(); hook().undoDraw("a1"); await Bun.sleep(1100); seen.push(sent.length, "waiting" in items[0] && items[0].waiting);`);
   expect(drawn.seen).toEqual([3, null]);
+});
+
+/** Both small pictures are up; then a browser that copies a large picture into 100000 bytes of WebP (more than one part), after `held` is let go. */
+const SHRINKS = `
+    await tick(); sent[0].ok("s1"); await tick(); sent[1].ok("s2"); await tick();
+    let encoded = 0, held, hold = false;
+    globalThis.createImageBitmap = async () => ({ width: 10, height: 10, close() {} });
+    document.createElement = () => ({ getContext: () => ({ drawImage() {} }), toBlob: (done, type) => { encoded++; const go = () => done(new Blob([new Uint8Array(100000)], { type })); if (hold) held = go; else go(); } });
+    const big = new File([new Uint8Array(200000)], "shot.png", { type: "image/png" });
+    const query = (s, k) => new URL(s.url, "http://x").searchParams.get(k);`;
+
+test("a large chat picture goes as its copy, the chip keeps the original, and a retry sends the same bytes without encoding again", async () => {
+  const r = await run(`${SHRINKS}
+    h = hook(); numbers.push(h.add([big])); await tick();
+    sent[2].got(sent[2].bytes); await tick(); sent[3].drop(); await Bun.sleep(1100);
+    seen.push(sent.slice(2).map((s) => [query(s, "name"), query(s, "size"), query(s, "offset"), s.bytes]), encoded, [items[2].name, items[2].file.name, items[2].file.size]);`);
+  expect(r.seen).toEqual([
+    [["shot.webp", "100000", "0", 65536], ["shot.webp", "100000", "65536", 34464], ["shot.webp", "100000", "65536", 34464]],
+    1,
+    ["shot.png", "shot.png", 200000],
+  ]);
+  expect(r.numbers).toEqual([[1, 2], [3]]);
+});
+
+test("a project file goes as it is, and a chip removed while its copy is made sends nothing and says nothing", async () => {
+  const file = await run(`${SHRINKS}
+    h = hook(); h.add([new File([new Uint8Array(200000)], "data.bin")]); await tick();
+    seen.push(query(sent[2], "name"), query(sent[2], "size"), encoded);`);
+  expect(file.seen).toEqual(["data.bin", "200000", 0]);
+  const gone = await run(`${SHRINKS}
+    hold = true; h = hook(); h.add([big]); await tick(); hook().remove(items[2].key); held(); await tick();
+    seen.push(sent.length, encoded, items.map((a) => a.status));`);
+  expect(gone.seen).toEqual([2, 1, ["done", "done"]]);
 });
 
 test("unmount revokes the previews still attached", async () => {
