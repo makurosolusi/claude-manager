@@ -51,7 +51,7 @@ export function writePlaced(placed: boolean): void {
   } catch { /* storage blocked: the choice holds for this page view */ }
 }
 
-export const isDefaultOrder =(order: readonly DockCardId[]) => order.every((id, i) => id === DOCK_CARD_IDS[i]);
+export const isDefaultOrder = (order: readonly DockCardId[]) => order.every((id, i) => id === DOCK_CARD_IDS[i]);
 
 export function readOrder(): DockCardId[] {
   try { return orderCards((localStorage.getItem(DOCK_ORDER_KEY) ?? "").split(",")); } catch { return [...DOCK_CARD_IDS]; } // storage blocked: the default order

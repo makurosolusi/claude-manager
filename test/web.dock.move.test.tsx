@@ -68,9 +68,19 @@ const gripIn = (html: string, title: string) => new RegExp(`(?:<span class="([^"
 
 describe("the grip in a card's header", () => {
   test("a closed tile has it directly before ⋯, both only while he is on the card", () => {
-    const [, classes, between] = gripIn(markup(), "Notes");
-    expect(between!.match(/<button/g)).toHaveLength(1);
-    expect(classes!.split(" ")).toContain("opacity-0");
+    const out = markup();
+    expect(gripIn(out, "Notes")[2]!.match(/<button/g)).toHaveLength(1);
+    expect(out).toMatch(/<span class="[^"]*\bopacity-0\b[^"]*"><span class="[^"]*"><button[^>]*aria-label="Move Notes widget/);
+  });
+  test("on a phone a closed tile has only ⋯, so its title keeps the room; an open one keeps the grip", () => {
+    store.set(DOCK_OPEN_KEY, "people");
+    const out = markup();
+    expect(gripIn(out, "Notes")[1]!.split(" ")).toContain("max-sm:hidden");
+    expect(gripIn(out, "People")[1]).not.toContain("max-sm:hidden");
+    const title = /<span class="([^"]*)"><svg[^>]*lucide-notebook-pen/.exec(out)![1]!.split(" ");
+    expect(title.filter((c) => c.startsWith("max-sm:"))).toEqual(["max-sm:pr-10"]);
+    // The wider room for two buttons must not reach a phone under a finger or a focus.
+    expect(title.filter((c) => c.endsWith(":pr-14")).every((c) => c.startsWith("sm:"))).toBe(true);
   });
   test("an open tile and a block show it without hover, except in a narrow column", () => {
     store.set(DOCK_OPEN_KEY, "people");

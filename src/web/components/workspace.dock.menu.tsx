@@ -49,9 +49,9 @@ export function CardMenu({ id, title, onExpand, reorder, action, onHide }: { id:
 
 export const CardControls = ({ children }: { children: ReactNode }) => <div className="absolute top-1.5 right-1.5 flex items-center gap-1 max-sm:top-0 max-sm:right-0">{children}</div>;
 
-/** A closed small card's buttons: its grip and "⋯", both only while he is on it. */
+/** A closed small card's buttons: its grip and "⋯", both only while he is on it. A phone has no room for the grip: "⋯" moves it there. */
 export const QuietControls = ({ title, reorder, menu }: { title: string; reorder?: CardReorder; menu?: ReactNode }) => (
   <CardControls>
-    <span className={cn("flex items-center gap-1", ON_HOVER)}>{reorder && <ReorderHandle title={title} r={reorder} />}{menu}</span>
+    <span className={cn("flex items-center gap-1", ON_HOVER)}>{reorder && <span className="inline-flex max-sm:hidden"><ReorderHandle title={title} r={reorder} /></span>}{menu}</span>
   </CardControls>
 );
