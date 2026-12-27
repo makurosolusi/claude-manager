@@ -1,5 +1,6 @@
 import { useRef, type DragEvent, type ReactNode } from "react";
-import { ChevronRight, GripVertical } from "lucide-react";
+import { ChevronRight, GripVertical, Inbox, TriangleAlert } from "lucide-react";
+import { factMarks, Mark } from "@/components/workspace.dock.marks.tsx";
 import { CardControls, NARROW_ON_HOVER, ON_HOVER } from "@/components/workspace.dock.menu.tsx";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { ICONS } from "@/components/workspace.dock.icons.ts";
@@ -176,7 +177,7 @@ export function DockCard({ id, title, count, meta, head, tool, menu, collapsed, 
     <details ref={card} id={dockCardDomId(id)} style={{ minHeight }} open={!collapsed} onToggle={(e) => { if (e.currentTarget.open === collapsed) onToggle(id, e.currentTarget.open); }} className={WIDGET_CARD}>
       <summary className={cn(WIDGET_HEAD, HEADER_ROOM[[tool, reorder, menu].filter(Boolean).length])}>
         <WidgetHead id={id} title={title}><CountMark count={count} />{head}</WidgetHead>
-        {meta && <span title={beside(meta, count)} className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground group-open/card:hidden">{beside(meta, count)}</span>}
+        {meta && <span title={beside(meta, count)} className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground group-open/card:hidden">{factMarks(beside(meta, count))}</span>}
       </summary>
       <div className={WIDGET_BODY}>{children}</div>
     </details>
@@ -204,11 +205,11 @@ export function StaleNote({ what, facts, onRetry }: { what: string; facts: Pick<
   if (!facts.fail || facts.fail.offline) return null;
   return (
     <div role="alert" title={facts.fail.message} className={cn("flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg", TAP_ROW)}>
-      <span>{SAY().stale(what, !!facts.okAt)}{facts.okAt && <>{" "}<Stamp at={new Date(facts.okAt).toISOString()} className="text-inherit" /></>}</span>
+      <span><Mark icon={TriangleAlert} />{SAY().stale(what, !!facts.okAt)}{facts.okAt && <>{" "}<Stamp at={new Date(facts.okAt).toISOString()} className="text-inherit" /></>}</span>
       <Button size="xs" variant="outline" className={TAP} onClick={onRetry}>{SAY().retry}</Button>
     </div>
   );
 }
 
 /** What an empty card the owner kept says when he opens it. */
-export const NothingNow = ({ children }: { children: ReactNode }) => <p className="text-xs text-muted-foreground">{children}</p>;
+export const NothingNow = ({ children, mark = <Mark icon={Inbox} /> }: { children: ReactNode; /** Another picture: not checked, or still read. */ mark?: ReactNode }) => <p className="text-xs text-muted-foreground">{mark}{children}</p>;

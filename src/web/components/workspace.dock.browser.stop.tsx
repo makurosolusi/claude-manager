@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Square } from "lucide-react";
+import { Square, TriangleAlert } from "lucide-react";
+import { Mark } from "@/components/workspace.dock.marks.tsx";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -42,7 +43,7 @@ export function StopConfirm({ id, name, onStopped, onCancel }: { id: string; nam
   const t = STOP_SAY();
   return (
     <div className="flex w-full flex-col gap-1.5">
-      {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
+      {error && <p role="alert" className="text-xs text-tone-danger-fg"><Mark icon={TriangleAlert} />{error}</p>}
       <div className={cn("flex flex-wrap items-center gap-2 text-xs", TAP_ROW)}>
         <span className="min-w-0 break-words">{t.ask(name)}</span>
         <Button size="xs" variant="destructive" className={TAP} disabled={busy} onClick={() => void stop()}>{error ? t.retry : t.stop}</Button>

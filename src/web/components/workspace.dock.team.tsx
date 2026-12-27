@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { Bot, ChevronRight } from "lucide-react";
+import { Mark, uncheckedIcon } from "@/components/workspace.dock.marks.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { Face, notChecked, TeamView, type TeamProps } from "@/components/workspace.team.tsx";
@@ -62,7 +63,7 @@ export function TeamFaces({ seeAll, ...team }: TeamProps & { seeAll?: { href: st
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 px-1">
         {members.length > 0 && (
           <button type="button" title={SAY().show} aria-expanded={open} onClick={() => setOpen((o) => !o)} className={cn("flex min-h-8 min-w-0 cursor-pointer items-center gap-1 rounded-md text-left text-xs text-muted-foreground hover:text-foreground max-sm:min-h-11", FOCUS)}>
-            {team.workers === null ? notChecked(team.readFailed) : SAY().line(freeOf(team.bots), team.bots.length)}<ChevronRight aria-hidden className={cn("size-3 shrink-0 motion-safe:transition-transform", open && "rotate-90")} />
+            <Mark icon={team.workers === null ? uncheckedIcon(team.readFailed) : Bot} className="mr-0" />{team.workers === null ? notChecked(team.readFailed) : SAY().line(freeOf(team.bots), team.bots.length)}<ChevronRight aria-hidden className={cn("size-3 shrink-0 motion-safe:transition-transform", open && "rotate-90")} />
           </button>
         )}
         {link}

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, CircleCheck, Clock, Coins, Sparkles, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Mark } from "@/components/workspace.dock.marks.tsx";
+import { ProjectName } from "@/components/name.mark.tsx";
 import { SUMMARY_AWAY_MS, type SinceItem, type SinceList, type SinceSummary, type SinceView, type Span } from "../../since/since.types.ts";
 import { ActMark } from "@/components/act.mark.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
@@ -66,12 +68,12 @@ const costWords = (c: NonNullable<SinceView["cost"]>): string => SAY().spent(!!c
 const ROW = "flex min-h-7 min-w-0 items-center gap-1.5 rounded-sm text-sm max-sm:min-h-11";
 
 /** One line that opens to what it counts. */
-function Line({ head, names, onOpen, children }: { head: string; names?: string; onOpen: (open: boolean) => void; children: ReactNode }) {
+function Line({ icon, head, names, onOpen, children }: { icon: LucideIcon; head: string;names?: string; onOpen: (open: boolean) => void; children: ReactNode }) {
   return (
     <details className="group/line min-w-0" onToggle={(e) => onOpen(e.currentTarget.open)}>
       <summary className={cn(ROW, "cursor-pointer list-none hover:bg-accent/50 [&::-webkit-details-marker]:hidden", FOCUS)}>
         <ChevronRight aria-hidden className="size-3 shrink-0 text-muted-foreground group-open/line:rotate-90 motion-safe:transition-transform" />
-        <span className="shrink-0 font-medium tabular-nums">{head}</span>
+        <span className="shrink-0 font-medium tabular-nums"><Mark icon={icon} />{head}</span>
         {names && <span title={names} className="min-w-0 truncate text-muted-foreground group-open/line:hidden">{names}</span>}
       </summary>
       {children}
@@ -99,7 +101,7 @@ function Tasks({ list, label }: { list: SinceList; label: string }) {
         <li key={t.taskId} className="min-w-0">
           <a href={href(`T-${t.taskId}`)} data-task-walk={list.items.map((i) => i.taskId).join(" ")} title={t.title} className={cn(ROW, "hover:underline", FOCUS)}>
             <span className="min-w-0 flex-1 truncate">{t.title}</span>
-            <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">{t.project}</span>
+            <ProjectName name={t.project} className="max-w-[40%] shrink-0 text-xs text-muted-foreground" />
           </a>
         </li>
       )}
@@ -114,13 +116,13 @@ export function SinceLines({ view: v, now, onOpen }: { view: SinceView; now: num
   return (
     <div className="flex min-w-0 flex-col">
       {v.seen && <p className="text-xs font-medium text-muted-foreground">{SAY().lastAway}</p>}
-      <p className="text-xs text-muted-foreground tabular-nums">{awayWords(v.span, now)}{v.newNeeds > 0 && ` · ${SAY().needs(v.newNeeds)}`}</p>
-      {v.finished.count > 0 && <Line head={SAY().finishedHead(v.finished.count)} names={namesOf(v.finished)} onOpen={(o) => onOpen("finished", o)}><Tasks list={v.finished} label={SAY().finishedHead(v.finished.count)} /></Line>}
-      {v.stuck.count > 0 && <Line head={SAY().stuckHead(v.stuck.count)} names={namesOf(v.stuck)} onOpen={(o) => onOpen("stuck", o)}><Tasks list={v.stuck} label={SAY().stuckHead(v.stuck.count)} /></Line>}
+      <p className="text-xs text-muted-foreground tabular-nums"><Mark icon={Clock} />{awayWords(v.span, now)}{v.newNeeds > 0 && ` · ${SAY().needs(v.newNeeds)}`}</p>
+      {v.finished.count > 0 && <Line icon={CircleCheck} head={SAY().finishedHead(v.finished.count)} names={namesOf(v.finished)} onOpen={(o) => onOpen("finished", o)}><Tasks list={v.finished} label={SAY().finishedHead(v.finished.count)} /></Line>}
+      {v.stuck.count > 0 && <Line icon={TriangleAlert} head={SAY().stuckHead(v.stuck.count)} names={namesOf(v.stuck)} onOpen={(o) => onOpen("stuck", o)}><Tasks list={v.stuck} label={SAY().stuckHead(v.stuck.count)} /></Line>}
       {v.cost && (
-        <Line head={costWords(v.cost)} onOpen={(o) => onOpen("cost", o)}>
+        <Line icon={Coins} head={costWords(v.cost)} onOpen={(o) => onOpen("cost", o)}>
           <Paged items={v.cost.items} label={costWords(v.cost)}
-            row={(c) => <li key={c.project} className={ROW}><span className="min-w-0 flex-1 truncate">{c.project}</span><span className="shrink-0 text-xs text-muted-foreground tabular-nums">{fmtUsd(c.usd)}</span></li>}
+            row={(c) => <li key={c.project} className={ROW}><ProjectName name={c.project} className="flex-1" /><span className="shrink-0 text-xs text-muted-foreground tabular-nums">{fmtUsd(c.usd)}</span></li>}
             after={<li><a href={hashHref("/analytics")} className={cn(ROW, "text-xs text-muted-foreground hover:underline", FOCUS)}>{SAY().usage}</a></li>} />
         </Line>
       )}
@@ -133,14 +135,14 @@ export function SummaryPart({ said, busy, problem, onAsk }: { said: SinceSummary
   if (said) return (
     <div role="status" className="flex min-w-0 flex-col gap-0.5 rounded-md bg-muted/50 px-2 py-1.5">
       <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{said.text}</p>
-      <p className="text-xs text-muted-foreground">{SAY().written(fmtUsd(said.costUsd))}</p>
+      <p className="text-xs text-muted-foreground"><Mark icon={Sparkles} />{SAY().written(fmtUsd(said.costUsd))}</p>
     </div>
   );
   return (
     <div className={cn("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1", TAP_ROW)}>
       <Button type="button" size="xs" variant="outline" className={TAP} disabled={busy} onClick={onAsk}>{busy && <ActMark act="write" />}{busy ? SAY().busy : SAY().ask}</Button>
       <span className="text-xs text-muted-foreground">{SAY().price}</span>
-      {problem && <p role="alert" className="w-full text-xs break-words text-tone-danger-fg">{problem}</p>}
+      {problem && <p role="alert" className="w-full text-xs break-words text-tone-danger-fg"><Mark icon={TriangleAlert} />{problem}</p>}
     </div>
   );
 }

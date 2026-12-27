@@ -14,6 +14,8 @@ import { WorkerChip } from "@/components/workspace.activity.tsx";
 import { cardCount, NothingNow, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { Elsewhere, type ElsewhereRow } from "@/components/workspace.dock.elsewhere.tsx";
 import { freeMeta, TeamFaces } from "@/components/workspace.dock.team.tsx";
+import { Mark, uncheckedIcon } from "@/components/workspace.dock.marks.tsx";
+import { Timer, TriangleAlert } from "lucide-react";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { Face, notChecked, type TeamProps } from "@/components/workspace.team.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -107,7 +109,7 @@ export function NowBody({ run: r, team, panel = false }: { run: RunData; team?: 
   const t = SAY();
   return (
     <>
-      {clash && <p role="status" className={cn("text-xs [overflow-wrap:anywhere]", TONE_CLASSES.warning.text)}>{clash}</p>}
+      {clash && <p role="status" className={cn("text-xs [overflow-wrap:anywhere]", TONE_CLASSES.warning.text)}><Mark icon={TriangleAlert} />{clash}</p>}
       {/* px-1: the face's badge is drawn outside its box and must not spill past the card's edge. */}
       {managerRow(r) && (
         <p className="flex min-w-0 items-center gap-2 px-1 py-0.5 text-sm">
@@ -119,13 +121,13 @@ export function NowBody({ run: r, team, panel = false }: { run: RunData; team?: 
       {visible.length > 0 && (
         <ul aria-label={t.list} className="flex flex-col gap-2">
           {visible.map((v) => ("waits" in v ? <li key={v.waits.taskId} className="min-w-0"><WaitingRow bot={v.waits} topic={topicOfRun(r.topics, v.waits.toolUseId, v.waits.taskId)} hidePaths={team?.hidePaths} onOpen={r.onOpenWorker} /></li>
-            : "bot" in v ? <li key={v.bot.taskId} className="min-w-0"><WorkerChip bot={v.bot} topic={topicOfRun(r.topics, v.bot.toolUseId, v.bot.taskId)} hidePaths={team?.hidePaths} onOpenWorker={r.onOpenWorker} layout="row" />{slow.has(v.bot.taskId) && <p className="pt-0.5 pl-9 text-xs text-muted-foreground">{slow.get(v.bot.taskId)}</p>}</li>
+            : "bot" in v ? <li key={v.bot.taskId} className="min-w-0"><WorkerChip bot={v.bot} topic={topicOfRun(r.topics, v.bot.toolUseId, v.bot.taskId)} hidePaths={team?.hidePaths} onOpenWorker={r.onOpenWorker} layout="row" />{slow.has(v.bot.taskId) && <p className="pt-0.5 pl-9 text-xs text-muted-foreground"><Mark icon={Timer} />{slow.get(v.bot.taskId)}</p>}</li>
             : "shell" in v ? <li key={v.shell.taskId}><ShellChip shell={v.shell} info={r.shellInfos.find((i) => i.taskId === v.shell.taskId)} onOpen={r.onOpenShell} layout="row" /></li>
             : <li key={v.ended.taskId}><EndedShellRow info={v.ended} managerId={r.managerId!} readOnly={r.readOnly === true} onOpen={r.onOpenShell} /></li>))}
         </ul>
       )}
       {/* In the card the team's line below says that it was not checked itself. */}
-      {rows.length === 0 && !managerRow(r) && (panel || !team?.bots.length || team.workers !== null) && <NothingNow>{r.unread || team?.workers === null ? notChecked(r.readFailed) : t.nobodyNow}</NothingNow>}
+      {rows.length === 0 && !managerRow(r) && (panel || !team?.bots.length || team.workers !== null) && <NothingNow mark={r.unread || team?.workers === null ? <Mark icon={uncheckedIcon(r.readFailed)} /> : undefined}>{r.unread || team?.workers === null ? notChecked(r.readFailed) : t.nobodyNow}</NothingNow>}
       {!panel && <Pager {...paged.pager} label={t.list} />}
       <ShowMore left={panel ? grown.left : 0} onMore={grown.more} />
     </>

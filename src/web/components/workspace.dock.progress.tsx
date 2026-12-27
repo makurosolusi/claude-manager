@@ -1,6 +1,8 @@
 // The My requests card's progress line: the request worked on now, its steps done and a bar.
 import type { Journey } from "../../board/journey.types.ts";
 import { fmtInt } from "@/lib/format.ts";
+import { ListTodo } from "lucide-react";
+import { Mark } from "@/components/workspace.dock.marks.tsx";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -27,7 +29,7 @@ export function Progress({ j, name }: { j: Journey; name: string }) {
         <span role="progressbar" aria-label={SAY().progress(name)} aria-valuemin={0} aria-valuemax={j.total} aria-valuenow={j.done} aria-valuetext={text} className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
           <span className="block h-full rounded-full bg-tone-success-fg" style={{ width: `${Math.round((j.done / j.total) * 100)}%` }} />
         </span>
-        <span className="shrink-0">{text}</span>
+        <span className="shrink-0"><Mark icon={ListTodo} />{text}</span>
       </span>
     </div>
   );

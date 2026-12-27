@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleHelp, Ellipsis, Globe } from "lucide-react";
+import { CircleHelp, Ellipsis, Globe, History, TriangleAlert } from "lucide-react";
+import { Mark } from "@/components/workspace.dock.marks.tsx";
 import { openIn, unread, useBrowserList, type BrowserList, type BrowserListState } from "@/components/workspace.dock.browser.read.ts";
 import { requestStop, STOP_SAY, StopConfirm, StopIcon } from "@/components/workspace.dock.browser.stop.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
@@ -214,7 +215,7 @@ export function OwnedRow({ session: s, feed, connected, now, call, onStopped, re
           </p>
           {needs && <p className="line-clamp-2 break-words text-tone-warning-fg" title={needs}>{t.waitsBecause(needs)}</p>}
           <Truncate className="min-w-0 text-muted-foreground tabular-nums">{ownedMeta(s, restored ? null : now, call)}</Truncate>
-          {s.lastAction && <Truncate className="min-w-0 text-fg-subtle">{restored ? NBSP : t.last(lastStepText(s, now))}</Truncate>}
+          {s.lastAction && <span className="flex min-w-0 items-center text-fg-subtle">{!restored && <Mark icon={History} />}<Truncate className="min-w-0">{restored ? NBSP : t.last(lastStepText(s, now))}</Truncate></span>}
           {asking ? <StopConfirm id={s.id} name={name} onStopped={() => { setAsking(false); onStopped(); }} onCancel={() => setAsking(false)} /> : (
             <div className={cn("mt-1 flex min-w-0 items-center gap-1.5", TAP_ROW)}>
               <a href={watchHref(s.id)} aria-label={t.watchOf(name)} className={cn(buttonVariants({ size: "xs" }), "focus-ring", TAP)}>{t.watch}</a>
@@ -261,7 +262,7 @@ export function SeenRow({ seen: b, now, onStopped, feed = null, connected = fals
       <div className="flex min-w-0 gap-2 @max-[22.5rem]/brow:flex-col">
         {watchable && <div style={{ aspectRatio: ratio }} className={page.outside ? "hidden" : THUMB_BOX}><SeenPicture seen={b} feed={feed} connected={connected} page={page} zoom={zoom} className="relative size-full" /></div>}
         <div className="flex min-w-0 flex-1 flex-col gap-1 text-xs">
-          <Truncate className="min-w-0 text-sm font-medium">{page.title ? ownedHead({ title: page.title, url: page.url }) : (b.program ?? t.fallback)}</Truncate>
+          <span className="flex min-w-0 items-center">{!page.title && !b.program && <Mark icon={Globe} />}<Truncate className="min-w-0 text-sm font-medium">{page.title ? ownedHead({ title: page.title, url: page.url }) : (b.program ?? t.fallback)}</Truncate></span>
           <p className="line-clamp-3 min-w-0 break-words text-muted-foreground tabular-nums" title={`${meta}. ${t.notOurs}`}>{meta}<span className="sr-only">. {t.notOurs}</span></p>
           <NoPicture seen={b} page={page} />
           {asking ? <StopConfirm id={b.id} name={name} onStopped={() => { setAsking(false); onStopped(); }} onCancel={() => setAsking(false)} /> : (
@@ -299,7 +300,7 @@ function BrowserRows({ label, list, state: { feed: live, connected, reload, rest
   );
 }
 
-const SeenProblem = ({ text }: { text: string | null }) => (text ? <p className="text-xs text-muted-foreground">{SAY().outOfDate(text)}</p> : null);
+const SeenProblem = ({ text }: { text: string | null }) => (text ? <p className="text-xs text-muted-foreground"><Mark icon={TriangleAlert} />{SAY().outOfDate(text)}</p> : null);
 
 /** The Browser card: every open browser, one page at a time; a waiting one first, then this chat's, then the rest. */
 export function BrowserBody({ state, chat, nameOf = () => undefined }: { state: BrowserListState; chat?: string; nameOf?: ManagerNameOf }) {
@@ -310,7 +311,7 @@ export function BrowserBody({ state, chat, nameOf = () => undefined }: { state: 
     <>
       <StaleNote what={t.stale} facts={state} onRetry={() => void state.reload()} />
       <SeenProblem text={state.seenError} />
-      {openIn(all) > 0 ? <BrowserRows label={t.list} list={all} state={state} nameOf={nameOf} size={SHOW_MORE_WIDGET} paged /> : <NothingNow>{unread(state) ? t.unread : t.emptyTitle}</NothingNow>}
+      {openIn(all) > 0 ? <BrowserRows label={t.list} list={all} state={state} nameOf={nameOf} size={SHOW_MORE_WIDGET} paged /> : <NothingNow mark={unread(state) ? <Mark icon={CircleHelp} /> : undefined}>{unread(state) ? t.unread : t.emptyTitle}</NothingNow>}
     </>
   );
 }

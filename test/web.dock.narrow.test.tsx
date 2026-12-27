@@ -14,7 +14,7 @@ const tile = (over: Partial<ComponentProps<typeof DockTile>>) => renderToStaticM
 describe("a narrow Overview stays readable", () => {
   test("a tile's fact wraps to two lines, keeps its number and can warn", () => {
     const out = tile({ warn: true });
-    expect(out).toMatch(/<span title="1 due" class="[^"]*line-clamp-2[^"]*text-tone-warning-fg[^"]*">1 due</);
+    expect(out).toMatch(/<span title="1 due" class="[^"]*line-clamp-2[^"]*text-tone-warning-fg[^"]*"><span><svg[^>]*lucide-clock.*?<\/svg>1 due</);
     expect(out).not.toContain("sr-only"); // no separate mark in a tile
     expect(tile({})).not.toContain("tone-warning");
   });

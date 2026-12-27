@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { Brain, ChevronRight, Clock, Coins, Cpu } from "lucide-react";
+import { Mark } from "@/components/workspace.dock.marks.tsx";
 import { WIDGET_INSET } from "@/components/workspace.dock.cards.tsx";
 import { RulesLine } from "@/components/workspace.dock.rules.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -55,19 +56,19 @@ export function SessionBody({ session: s }: { session: Numbers }) {
   const t = SAY();
   return (
     <dl className="flex flex-col gap-3 text-sm">
-      <div className={row}><dt className="shrink-0 text-xs text-muted-foreground">{t.model}</dt><dd className="min-w-0 truncate" title={s.model && s.requested && isRerouted(s.requested, s.model) ? rerouteNote(s.requested, s.model) : undefined}>{modelName(s.model)}</dd></div>
+      <div className={row}><dt className="shrink-0 text-xs text-muted-foreground"><Mark icon={Cpu} />{t.model}</dt><dd className="min-w-0 truncate" title={s.model && s.requested && isRerouted(s.requested, s.model) ? rerouteNote(s.requested, s.model) : undefined}>{modelName(s.model)}</dd></div>
       {left === null ? (
-        <div className={row}><dt className="text-xs text-muted-foreground" title={t.memoryTip}>{t.memory}</dt><dd className="text-muted-foreground" title={t.memoryTip}>{t.unknown}</dd></div>
+        <div className={row}><dt className="text-xs text-muted-foreground" title={t.memoryTip}><Mark icon={Brain} />{t.memory}</dt><dd className="text-muted-foreground" title={t.memoryTip}>{t.unknown}</dd></div>
       ) : (
         <div className="flex flex-col gap-1">
-          <div className={row}><dt className="text-xs text-muted-foreground" title={t.memoryTip}>{t.memory}</dt><dd className={cn("tabular-nums", leftTone(left))} title={t.memoryTip}>{left}%</dd></div>
+          <div className={row}><dt className="text-xs text-muted-foreground" title={t.memoryTip}><Mark icon={Brain} />{t.memory}</dt><dd className={cn("tabular-nums", leftTone(left))} title={t.memoryTip}>{left}%</dd></div>
           <div role="meter" aria-label={t.memory}aria-valuemin={0} aria-valuemax={100} aria-valuenow={left} className="h-1.5 overflow-hidden rounded-full bg-muted">
             <div style={{ width: `${left}%` }} className={cn("h-full rounded-full bg-current motion-safe:transition-[width] motion-safe:duration-500", leftTone(left))} />
           </div>
         </div>
       )}
-      <div className={row}><dt className="shrink-0 text-xs text-muted-foreground" title={t.costTip}>{t.cost}</dt><dd className="tabular-nums" title={t.costTip}>{s.costUsd > 0 ? fmtUsd(s.costUsd) : <span className="text-muted-foreground">{t.unknown}</span>}</dd></div>
-      {s.at && <p className="text-xs text-muted-foreground">{t.lastRun(asOf(s.at))}</p>}
+      <div className={row}><dt className="shrink-0 text-xs text-muted-foreground" title={t.costTip}><Mark icon={Coins} />{t.cost}</dt><dd className="tabular-nums" title={t.costTip}>{s.costUsd > 0 ? fmtUsd(s.costUsd) : <span className="text-muted-foreground">{t.unknown}</span>}</dd></div>
+      {s.at && <p className="text-xs text-muted-foreground"><Mark icon={Clock} />{t.lastRun(asOf(s.at))}</p>}
     </dl>
   );
 }
@@ -86,7 +87,9 @@ export function sessionParts(s: Numbers, now: number): { model: string; left: nu
 /** This chat with its own cost, and what all chats cost today, in one line of the column's head; a click opens this chat's details and the owner's rules it follows. Nothing known, nothing shown. */
 export function SessionLine({ chat, session }: { chat?: string; session: SessionData }) {
   const s = useSessionNumbers(chat, session);
-  const p = sessionParts(s, useNow());
+  const now = useNow();
+  const p = sessionParts(s, now);
+  const asOfRun = s.at ? asOf(s.at, now) : "";
   const [open, setOpen] = useState(false);
   if (!p.model && p.left === null && !p.rest.length) return null;
   return (
@@ -94,9 +97,9 @@ export function SessionLine({ chat, session }: { chat?: string; session: Session
       <summary className={cn("flex min-h-7 cursor-pointer list-none items-center gap-1 rounded text-xs text-muted-foreground tabular-nums hover:text-foreground max-sm:min-h-11 [&::-webkit-details-marker]:hidden", FOCUS)}>
         <span className="sr-only">{SAY().chat}</span>
         <span className="min-w-0">
-          {p.model}
-          {p.left !== null && <>{p.model && " · "}<span className={p.left <= 30 ? leftTone(p.left) : undefined}>{SAY().left(p.left)}</span></>}
-          {(p.model || p.left !== null) && p.rest.length > 0 && " · "}{p.rest.join(" · ")}
+          {p.model && <><Mark icon={Cpu} />{p.model}</>}
+          {p.left !== null && <>{p.model && " · "}<span className={p.left <= 30 ? leftTone(p.left) : undefined}><Mark icon={Brain} />{SAY().left(p.left)}</span></>}
+          {p.rest.map((r, i) => <span key={r}>{(i > 0 || p.model || p.left !== null) && " · "}<Mark icon={r === asOfRun ? Clock : Coins} />{r}</span>)}
         </span>
         <ChevronRight aria-hidden className="size-3 shrink-0 group-open/session:rotate-90 motion-safe:transition-transform" />
       </summary>

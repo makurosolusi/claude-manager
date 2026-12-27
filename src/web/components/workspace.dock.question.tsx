@@ -1,6 +1,8 @@
 // A question of the chat now open, in Needs you: its card stands in the chat, so here are only the answers and the way to it.
 import type { MouseEvent } from "react";
 import { useAnswer } from "@/components/approval.parts.tsx";
+import { TriangleAlert } from "lucide-react";
+import { Mark } from "@/components/workspace.dock.marks.tsx";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -24,7 +26,7 @@ export function ChatQuestion({ ask, href, onGo }: { ask: NonNullable<NeedRow["as
         ))}
         <a href={href} onClick={onGo} className={cn("rounded-sm text-xs text-primary hover:underline focus-ring", TAP)}>{SAY().go}</a>
       </div>
-      {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
+      {error && <p role="alert" className="text-xs text-tone-danger-fg"><Mark icon={TriangleAlert} />{error}</p>}
     </>
   );
 }
