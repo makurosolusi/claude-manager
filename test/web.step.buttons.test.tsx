@@ -64,7 +64,8 @@ const COMMENT = "/api/tasks/76/comments";
 describe("the row in Needs you", () => {
   test("a parked step has It's done as the main button and Not yet, in both languages", () => {
     expect(text(html(parked()))).toContain("It's done Not yet");
-    expect(html(parked())).toMatch(/data-variant="default"[^>]*>It&#x27;s done</);
+    expect(html(parked())).toMatch(/data-variant="default"[^>]*><svg[^>]*lucide-check"[^>]*aria-hidden="true"(?:(?!<\/svg>).)*<\/svg>It&#x27;s done</);
+    expect(html(parked())).toMatch(/lucide-undo-2(?:(?!<\/svg>).)*<\/svg>Not yet</);
     expect(html(parked())).not.toContain("recommended");
     setCurrentLang("id");
     expect(text(html(parked()))).toContain("Sudah beres Belum beres");
@@ -79,7 +80,7 @@ describe("the row in Needs you", () => {
     const form = (optional: boolean) => renderToStaticMarkup(createElement(SendBackForm, { note: "", optional, onNote: () => {}, busy: false, onSend: () => {}, onEsc: () => {}, onCancel: () => {} }));
     expect(form(true)).toContain("(optional)");
     expect(form(true)).not.toMatch(/type="submit"[^>]* disabled/);
-    expect(form(false)).toMatch(/ disabled=""[^>]*>Not right yet|>Not right yet/);
+    expect(form(false)).toMatch(/type="submit"[^>]* disabled=""[^>]*><svg[^>]*lucide-undo-2(?:(?!<\/svg>).)*<\/svg>Not right yet</);
   });
   test("It's done closes the step as listed, and Undo puts it back", async () => {
     const [button] = rowOf(parked()).buttons;
@@ -117,9 +118,11 @@ describe("My requests", () => {
     load(request());
     expect(view()).toContain('aria-label="It&#x27;s done: Video sound"');
     expect(view()).toContain('aria-label="Not yet: Video sound"');
+    expect(view()).toMatch(/aria-label="It&#x27;s done: Video sound"[^>]*><svg[^>]*lucide-check"/);
+    expect(view()).toMatch(/aria-label="Not yet: Video sound"[^>]*><svg[^>]*lucide-undo-2/);
     expect(view()).not.toContain('aria-label="Answer: Video sound"');
     load(request({ step: undefined }));
-    expect(view()).toContain('aria-label="Answer: Video sound"');
+    expect(view()).toMatch(/aria-label="Answer: Video sound"[^>]*>Answer</); // only the two answers wear a picture
     expect(view()).not.toContain("Not yet");
   });
 

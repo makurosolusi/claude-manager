@@ -210,7 +210,7 @@ describe("sidebar rendering and keys", () => {
     const strip = renderToStaticMarkup(createElement(ProjectsStrip, { model, projects: model.flat, selected: "/p/web", onOpen: noop, onExpand: noop, onInbox: noop }));
     expect(strip).toContain('aria-label="api, working"');
     expect(strip).toMatch(/aria-label="web, waiting for you" aria-current="page"/);
-    expect(strip).toContain('aria-label="Needs you: nothing"'); // the one number (useNeeds), not the chats this list counts itself
+    expect(strip).toMatch(/aria-label="Needs you: nothing"[^>]*><svg[^>]*lucide-circle-question-mark/); // the one number (useNeeds), not the chats this list counts itself
   });
 
   test("shortcuts: Cmd/Ctrl+P finds, Cmd+\\ collapses, Alt or Cmd+digit jumps, Alt+N next needs-you; others pass", () => {

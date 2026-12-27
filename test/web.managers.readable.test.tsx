@@ -7,6 +7,7 @@ import { liveColumns } from "../src/web/components/live.columns.tsx";
 import { managerFace } from "../src/web/components/managers.persona.ts";
 import { ManagersView } from "../src/web/components/managers.view.tsx";
 import { levelNote, overrideLabel, spentText, todayText } from "../src/web/lib/budget.model.ts";
+import { HomeSeen } from "../src/web/lib/home.workers.ts";
 import { sayWarning } from "../src/web/lib/host.say.ts";
 import { confirmWords } from "../src/web/lib/managers.actions.ts";
 import { reasonOf } from "../src/web/lib/managers.reason.ts";
@@ -22,9 +23,12 @@ const noop = () => {};
 
 const rec = { id: "shop", cwd: "/Users/dev/code/shop", projectKey: "shop", brainKey: "shop", agent: "manager", mode: "chat", pinned: false, status: "exited", transcriptPath: null,
   createdAt: "2026-11-28T10:00:00.000Z", lastEventAt: "2026-11-28T10:05:00.000Z", pid: null, restarts: [], exit: { reason: "missing-transcript", at: "2026-11-28T10:05:00.000Z" } } as unknown as ManagerRecord;
-const list = () => {
+/** `unchecked`: a running row this visit has not read yet. */
+const list = (unchecked = false) => {
   const [row] = unifiedRows({ managers: [rec], others: [], now: Date.parse("2026-11-28T10:06:00Z"), home: "/Users/dev" }).saved;
-  return renderToStaticMarkup(<ManagerList rows={[row!]} caption="Saved" canWrite ctl={{ busyId: null, pending: {}, health: noop } as unknown as RowCtl} ask={noop as never} health={{}} selfWork={{}} busyId={null} onContinue={noop} />);
+  return renderToStaticMarkup(<HomeSeen value={{ stale: unchecked, unread: new Set() }}>
+    <ManagerList rows={[{ ...row!, running: unchecked }]} caption="Saved" canWrite ctl={{ busyId: null, pending: {}, health: noop } as unknown as RowCtl} ask={noop as never} health={{}} selfWork={{}} busyId={null} onContinue={noop} />
+  </HomeSeen>);
 };
 
 describe("in Indonesian no English is left on the Managers page", () => {
@@ -111,6 +115,12 @@ describe("live sessions table leaves room for the session title", () => {
   test("the context bar sits above its numbers", () => {
     expect(cell("context")).toContain("flex-col");
   });
+});
+
+test("a row not checked yet does not wear the picture of Needs you, which is on the same page", () => {
+  const html = list(true);
+  expect(html).toContain("circle-dashed");
+  expect(html).not.toContain("circle-question-mark");
 });
 
 describe("saved managers table at 1280 px", () => {

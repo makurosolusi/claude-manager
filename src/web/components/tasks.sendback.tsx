@@ -1,4 +1,5 @@
 import { useId, type FormEvent, type KeyboardEvent } from "react";
+import { Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { TASK_COMMENT_MAX } from "../../tasks/tasks.types.ts";
@@ -46,7 +47,7 @@ export function SendBackForm({ note, onNote, busy, size = "sm", onSend, onEsc, o
       <textarea id={id} autoFocus value={note} maxLength={TASK_COMMENT_MAX} rows={2} onChange={(e) => onNote(e.target.value)}
         aria-keyshortcuts="Escape" className="rounded-md border bg-background p-2 text-sm outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40" />
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size={size} disabled={!ready}>{optional ? REQUEST_WORDS().step.not : REQUEST_WORDS().act.reopen}</Button>
+        <Button type="submit" size={size} disabled={!ready}><Undo2 aria-hidden />{optional ? REQUEST_WORDS().step.not : REQUEST_WORDS().act.reopen}</Button>
         <Button type="button" size={size} variant="ghost" onClick={onCancel}>{SAY().cancel}</Button>
       </div>
     </form>

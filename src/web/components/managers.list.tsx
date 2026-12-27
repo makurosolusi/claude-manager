@@ -1,4 +1,4 @@
-import { CircleHelp, MessageSquare, PanelRightOpen } from "lucide-react";
+import { MessageSquare, PanelRightOpen } from "lucide-react";
 import type { WorkerView } from "../../host/workers.types.ts";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import type { HealthItem } from "../../server/managers.types.ts";
@@ -20,6 +20,7 @@ import { useSeen } from "@/lib/home.workers.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import type { ContinueOpts } from "@/lib/continue.session.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { UNCHECKED_ICON } from "@/lib/icon.map.ts";
 import type { OtherRow } from "@/lib/managers.attention.ts";
 import { reasonOf, type Reason } from "@/lib/managers.reason.ts";
 import type { RowCtl } from "@/lib/managers.row.use.ts";
@@ -71,7 +72,7 @@ const LEVEL_TEXT = { good: "", warn: TONE_CLASSES.warning.text, bad: TONE_CLASSE
 /** In place of the sentence of a running row that was not read on this visit yet. */
 const UncheckedLine = () => (
   <span className="flex min-w-0 items-start gap-1.5">
-    <CircleHelp aria-hidden className={cn("mt-[3px] size-3.5 shrink-0", TONE_CLASSES.neutral.text)} />
+    <UNCHECKED_ICON aria-hidden className={cn("mt-[3px] size-3.5 shrink-0", TONE_CLASSES.neutral.text)} />
     <span className="text-sm text-muted-foreground">{notChecked()}</span>
   </span>
 );

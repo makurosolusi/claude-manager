@@ -1,4 +1,4 @@
-import { Archive, Bell, Brush, ChevronsLeft, ClockArrowDown, Ellipsis, FolderOpen, FolderPlus, LayoutGrid, ListFilter, Tags, type LucideIcon } from "lucide-react";
+import { Archive, Brush, ChevronsLeft, ClockArrowDown, Ellipsis, FolderOpen, FolderPlus, LayoutGrid, ListFilter, Tags, type LucideIcon } from "lucide-react";
 import { NextChatButton } from "@/components/chat.next.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Select } from "@/components/ui/select.tsx";
@@ -17,6 +17,7 @@ import { cn } from "@/lib/cn.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { NEEDS_ICON } from "@/lib/icon.map.ts";
 import { hasNativeBridge } from "@/lib/native.bridge.ts";
 import { filterCount, NO_FILTERS, type AttentionItem, type Filters, type SortMode, type StatusFilter } from "@/lib/workspace.sidebar.model.ts";
 import type { SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
@@ -43,7 +44,7 @@ const SAY = words(
   },
 );
 
-// The top row of the column: collapse, an icon each for filter and sort, Open folder…, New project…, New group and the Workspace board, the bell with
+// The top row of the column: collapse, an icon each for filter and sort, Open folder…, New project…, New group and the Workspace board, "Needs you" with
 // the one number of what waits on him, and More, which names them all with their state (a phone has only that) and has the worktree clean-up.
 
 const BADGE = "absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-none";
@@ -57,7 +58,7 @@ const MORE_ID = SIDEBAR_MORE_ID;
 const FILTER_ID = "workspace-sidebar-filter";
 const FILTER_BUTTON_ID = "workspace-sidebar-filter-button";
 
-/** The bell: what its number counts by name (the one "Needs you" list), then the chats that finished while he was away. */
+/** The "Needs you" button: what its number counts by name (the one "Needs you" list), then the chats that finished while he was away. */
 function Inbox({ items, onOpen, onLeave }: { items: AttentionItem[]; onOpen: (a: AttentionItem) => void; onLeave: () => void }) {
   const { count, allClear } = useNeeds();
   const finished = items.filter((a) => a.kind !== "needs");
@@ -65,7 +66,7 @@ function Inbox({ items, onOpen, onLeave }: { items: AttentionItem[]; onOpen: (a:
   return (
     <Popover label={t.attention} align="end" trigger={(p) => (
       <button type="button" {...p} aria-label={t.bell(count, finished.length)}aria-keyshortcuts="Alt+N" className={cn(ICON_BTN, "relative")}>
-        <Bell aria-hidden className="size-4" />
+        <NEEDS_ICON aria-hidden className="size-4" />
         <NeedsBadge className="absolute -top-0.5 -right-0.5" />
       </button>
     )}>
