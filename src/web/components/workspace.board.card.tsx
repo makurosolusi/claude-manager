@@ -1,5 +1,5 @@
 import type { DragEvent, KeyboardEvent } from "react";
-import { BellRing, CircleCheck, Folder, Hammer, MoreHorizontal, Pause, Pin, TriangleAlert, type LucideIcon } from "lucide-react";
+import { BellRing, CircleCheck, Folder, Hammer, MoreHorizontal, Pause, Pin, Tag, TriangleAlert, type LucideIcon } from "lucide-react";
 import { PressButton, RequestDetails } from "@/components/approval.actions.tsx";
 import { BTN } from "@/components/approval.parts.tsx";
 import { backAt } from "@/components/needs.act.tsx";
@@ -8,7 +8,7 @@ import { StateBadge, type StateMotion } from "@/components/state.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { BoardAsk } from "@/components/workspace.board.ask.ts";
 import { DotLine, WhoMark } from "@/components/workspace.projects.mark.tsx";
-import { SWATCH } from "@/components/workspace.projects.row.tsx";
+import { SWATCH_TEXT } from "@/components/workspace.projects.row.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtDuration, fmtInt, fmtRelative, plural } from "@/lib/format.ts";
@@ -101,7 +101,7 @@ export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen
       className={cn(RAISED, "group/chip inline-flex h-6 min-w-0 max-w-40 items-center text-xs text-muted-foreground enabled:hover:text-foreground max-sm:h-11")}>
       {/* The pill stays small on a phone; the button around it is the 44px target. */}
       <span className="flex h-6 min-w-0 items-center gap-1.5 rounded-full bg-background/60 px-2 group-enabled/chip:group-hover/chip:bg-surface-hover">
-        <span aria-hidden className={cn("size-2 flex-none rounded-full", SWATCH[tag.color])} />
+        <Tag aria-hidden className={cn("size-3 flex-none", SWATCH_TEXT[tag.color])} />
         <span className="truncate">{tag.name}</span>
       </span>
     </button>

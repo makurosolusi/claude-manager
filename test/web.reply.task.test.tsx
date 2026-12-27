@@ -123,7 +123,7 @@ describe("the strip and the quote in the sent message", () => {
     setReply("c1", part);
     const known = renderToStaticMarkup(<ReplyStrip chat="c1" name="rabbit" topics={topics} />);
     expect(known).toContain('aria-label="Replying to rabbit, Sleep report"');
-    expect(known).toContain("bg-(--bot-teal)");
+    expect(known).toContain("text-(--bot-teal)");
     expect(known).toContain("The file is missing.");
     expect(known).toContain("</span></span> · The file is missing.");
     const unknown = renderToStaticMarkup(<ReplyStrip chat="c1" name="rabbit" />);
@@ -137,7 +137,7 @@ describe("the strip and the quote in the sent message", () => {
       const from = page.indexOf('data-reply-to="m1"');
       const quote = page.slice(from, page.indexOf("make the file", from));
       expect(quote).toContain("Sleep report");
-      expect(quote).toContain("bg-(--bot-teal)");
+      expect(quote).toContain("text-(--bot-teal)");
       expect(page).not.toContain("about T-2");
     }
     expect(html([{ ...asked, text }], { topics: [] })).toContain(">T-2</span>");

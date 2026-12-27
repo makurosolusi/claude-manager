@@ -39,8 +39,8 @@ describe("an approval", () => {
 });
 
 describe("a presence row", () => {
-  test("online keeps its dot, offline has its picture", () => {
-    expect(menu(true)).toContain("bg-tone-success");
+  test("online and offline each have their picture", () => {
+    expect(menu(true)).toMatch(/lucide-wifi [^"]*text-tone-success-fg/);
     expect(menu(true)).not.toContain('data-act="offline"');
     expect(menu(false)).toContain('data-act="offline" data-still="true"');
     expect(menu(false)).not.toContain("bg-muted-foreground/40");

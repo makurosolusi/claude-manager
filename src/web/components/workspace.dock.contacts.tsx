@@ -1,5 +1,5 @@
 import { useState, type MouseEvent } from "react";
-import { AtSign, CircleCheck, Ellipsis } from "lucide-react";
+import { AtSign, CircleCheck, Ellipsis, Wifi, WifiOff } from "lucide-react";
 import { ProjectName } from "@/components/name.mark.tsx";
 import { newestWith } from "@/components/inbox.new.tsx";
 import { ContactOff } from "@/components/messages.off.tsx";
@@ -13,7 +13,6 @@ import { QUOTE_EVENT } from "@/lib/selection.actions.ts";
 import { mentionInsert } from "@/lib/workspace.mention.manager.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
-import { LiveDot } from "@/components/live.dot.tsx";
 import { Face } from "@/components/inbox.list.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -136,7 +135,7 @@ interface RowProps {
   canMention?: boolean;
 }
 
-/** One contact: dot, name (a click writes to that person), who it is and when last seen; the menu holds its managers and the projects of this device it may see. */
+/** One contact: online or offline picture, name (a click writes to that person), who it is and when last seen; the menu holds its managers and the projects of this device it may see. */
 export function ContactRow({ contact: c, now, myProjects = [], hidden = [], conversations = [], canMention = false, busy, onAct }: RowProps) {
   const pending = c.state === "pending";
   const line = contactLine(c);
@@ -146,7 +145,9 @@ export function ContactRow({ contact: c, now, myProjects = [], hidden = [], conv
   return (
     <li className="flex min-w-0 flex-col gap-0.5 px-2 py-1 text-xs">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2">
-        {c.online ? <LiveDot tone="success" label={t.online} /> : <span role="img" aria-label={t.offline}className="size-2 shrink-0 rounded-full bg-muted-foreground/40" />}
+        {c.online
+          ? <span className="inline-flex shrink-0"><Wifi aria-hidden className="size-3 text-tone-success-fg" /><span className="sr-only">{t.online}</span></span>
+          : <span role="img" aria-label={t.offline} className="inline-flex shrink-0"><WifiOff aria-hidden className="size-3 text-muted-foreground" /></span>}
         {reachable
           ? <button type="button" aria-label={t.write(c.name)} title={t.write(c.name)} onClick={(e) => { closeDrawer(e); openPeopleChat(c.deviceId); }} className={cn(name, "min-h-7 rounded-sm hover:underline max-sm:min-h-11", FOCUS)}>{c.name}</button>
           : <span title={c.name} className={cn(name, "py-1.5")}>{c.name}</span>}

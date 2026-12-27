@@ -45,6 +45,11 @@ export const SWATCH: Record<GroupColor, string> = {
   gray: "bg-zinc-400", red: "bg-red-500", orange: "bg-orange-500", amber: "bg-amber-500", green: "bg-green-500",
   teal: "bg-teal-500", blue: "bg-blue-500", violet: "bg-violet-500", pink: "bg-pink-500",
 };
+/** The same colours for a picture: deeper on light, so it stays readable. */
+export const SWATCH_TEXT: Record<GroupColor, string> = {
+  gray: "text-zinc-500 dark:text-zinc-400", red: "text-red-600 dark:text-red-400", orange: "text-orange-600 dark:text-orange-400", amber: "text-amber-600 dark:text-amber-400",
+  green: "text-green-600 dark:text-green-400", teal: "text-teal-600 dark:text-teal-400", blue: "text-blue-600 dark:text-blue-400", violet: "text-violet-600 dark:text-violet-400", pink: "text-pink-600 dark:text-pink-400",
+};
 /** Chats listed under a project before "+2 more"; the open one is always among them. */
 const CHATS_SHOWN = 5;
 /** Row base: 32 px (44 px touch). */
