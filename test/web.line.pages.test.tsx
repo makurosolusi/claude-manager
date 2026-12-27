@@ -12,7 +12,7 @@ import { line, SIGN_AFTER_MS, useSocketLine, type LineView } from "../src/web/li
 import { resetManagerRows } from "../src/web/lib/managers.list.store.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { BrowserPage } from "../src/web/pages/browser.page.tsx";
-import { FIRST_NEWS_MS } from "../src/web/lib/system.status.ts";
+import { FIRST_NEWS_MS } from "../src/web/lib/line.sign.ts";
 import { CentralPage } from "../src/web/pages/central.page.tsx";
 import { ManagerSessionPage } from "../src/web/pages/manager.session.page.tsx";
 import { WorkspacePage } from "../src/web/pages/workspace.page.tsx";

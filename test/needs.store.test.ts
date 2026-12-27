@@ -89,6 +89,30 @@ test("a failed read keeps the last list and says so, never all clear; the next g
   expect(getNeeds().fresh).toBe(false);
 });
 
+test("a dropped socket takes back freshness, not what the last read found", async () => {
+  for (const count of [0, 3]) {
+    const r = rig();
+    r.reply = async () => view(count);
+    const stop = r.start();
+    await settle();
+    await r.frame("connection", { up: false });
+    expect(getNeeds()).toMatchObject({ count, error: null, fresh: false, allClear: count === 0 });
+    stop();
+  }
+});
+
+test("with the socket down and no read that ever worked, nothing is all clear", async () => {
+  const r = rig({ you: null });
+  const { promise, reject } = Promise.withResolvers<NeedsView>();
+  r.reply = () => promise;
+  r.start();
+  expect(getNeeds()).toMatchObject({ view: null, error: null, allClear: false });
+  reject(new Error("offline"));
+  await settle();
+  expect(getNeeds()).toMatchObject({ view: null, fresh: false, allClear: false });
+  expect(getNeeds().error?.message).toBe("offline");
+});
+
 test("a change during a read is read once more after it, however many came; readers are told only of a difference", async () => {
   const r = rig();
   const { promise, resolve } = Promise.withResolvers<NeedsView>();

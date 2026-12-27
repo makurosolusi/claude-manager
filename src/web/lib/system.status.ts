@@ -2,7 +2,6 @@ import { words } from "../../lang/lang.ts";
 import type { SyncMeta, SyncStep } from "../../server/dashboard.types.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtDuration } from "./format.ts";
-import type { LineView } from "./line.ts";
 import { ManagersApiError } from "./managers.client.ts";
 
 // The sidebar's System card: one status for the managers engine (host) and the dashboard's background sync. Pure: `now` is passed in.
@@ -63,25 +62,26 @@ const SAY = words(
 );
 
 /**
- * A server-measured age plus the time since the page received it (both on one clock each), so a skewed client clock
- * changes nothing. An older server without the ages falls back to its timestamp against the client clock.
+ * A server-measured age, plus the time since the page received it when `counting` (both on one clock each), so a skewed
+ * client clock changes nothing. An older server without the ages falls back to its timestamp against the client clock.
  */
-const aged = (meta: SyncMeta, serverMs: number | undefined, iso: string, now: number) =>
-  serverMs !== undefined && meta.received_at !== undefined ? serverMs + Math.max(0, now - meta.received_at) : now - Date.parse(iso);
-const ageOf = (meta: SyncMeta | undefined, now: number) => (meta?.synced_at ? aged(meta, meta.synced_age_ms, meta.synced_at, now) : NaN);
-const stepAge = (meta: SyncMeta | undefined, now: number) => (meta?.busy ? aged(meta, meta.busy.age_ms, meta.busy.since, now) : NaN);
+const aged = (meta: SyncMeta, serverMs: number | undefined, iso: string, now: number, counting: boolean) =>
+  serverMs !== undefined && meta.received_at !== undefined ? serverMs + (counting ? Math.max(0, now - meta.received_at) : 0) : now - Date.parse(iso);
+const ageOf = (meta: SyncMeta | undefined, now: number, counting = true) => (meta?.synced_at ? aged(meta, meta.synced_age_ms, meta.synced_at, now, counting) : NaN);
+const stepAge = (meta: SyncMeta | undefined, now: number, counting = true) => (meta?.busy ? aged(meta, meta.busy.age_ms, meta.busy.since, now, counting) : NaN);
 
 /**
  * State of the background sync for `meta` at `now`. A late sync while a step is still running (and not stuck) is
  * "syncing": a tick that overran the interval, which skips the next ticks until it ends, is not a stall.
+ * The verdict takes the ages as the server reported them: a server that has gone silent is not a stalled sync.
  */
 export function syncState(meta: SyncMeta | undefined, now: number): SyncState {
   if (!meta) return "connecting";
   if (meta.error) return "failed";
-  const age = ageOf(meta, now);
+  const age = ageOf(meta, now, false);
   if (Number.isNaN(age)) return "connecting";
   if (age <= SYNC_STALL_FACTOR * meta.interval_ms) return "ok";
-  if (meta.busy) return stepAge(meta, now) < (meta.busy.step === "ingest" ? SYNC_INGEST_STUCK_MS : SYNC_STEP_STUCK_MS) ? "syncing" : "stalled";
+  if (meta.busy) return stepAge(meta, now, false) < (meta.busy.step === "ingest" ? SYNC_INGEST_STUCK_MS : SYNC_STEP_STUCK_MS) ? "syncing" : "stalled";
   return age < Math.max(SYNC_IDLE_STALL_MS, SYNC_STALL_FACTOR * meta.interval_ms) ? "ok" : "stalled";
 }
 
@@ -113,13 +113,6 @@ export type SystemKey = "running" | "starting" | "stopped" | "degraded" | "recon
 export interface SystemStatus { key: SystemKey; label: string; tone: ToneKey; /** Healthy: the dot pulses (motion-safe). */ live: boolean }
 
 const status = (key: SystemKey, label: string, tone: ToneKey, live = false): SystemStatus => ({ key, label, tone, live });
-
-/** Once the line is back, the sync's last known age still counts the time without it; the first answer has this long to replace it. */
-export const FIRST_NEWS_MS = 10_000;
-
-/** Whether the signs say "Reconnecting…" instead of what was last known: the line is lost, or just back with no news yet. */
-export const isAway = (line: LineView, meta: SyncMeta | undefined, now: number): boolean =>
-  line.lost || (line.backAt !== undefined && now - line.backAt < FIRST_NEWS_MS && (meta?.received_at ?? line.backAt) < line.backAt && syncState(meta, now) === "stalled");
 
 /** The one status while the line is lost. It mends itself, so it is never red. */
 export const awayStatus = (): SystemStatus => status("reconnecting", SAY().reconnecting, "warning");

@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { useLasting, useLine } from "./line.ts";
-import { FIRST_NEWS_MS } from "./system.status.ts";
 import { useWide } from "./workspace.use.ts";
 
 // When a page says "Reconnecting…" itself, so that it is said once (docs/plans/calm-connection-t2047.md B).
 
-/** True from the end of a shown loss for as long as the status bar or the top bar's chip may still say it (`isAway`). */
+/** Once the line is back, a page's own socket has this long to return before the page says it is away. */
+export const FIRST_NEWS_MS = 10_000;
+
+/** True for that long from the end of a shown loss. */
 function useJustBack(backAt: number | undefined): boolean {
   const [settled, setSettled] = useState<number>();
   useEffect(() => {
