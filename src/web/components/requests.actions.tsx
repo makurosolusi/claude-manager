@@ -3,6 +3,7 @@ import { useState, type MouseEvent } from "react";
 import type { RequestRow } from "../../tasks/requests.types.ts";
 import { isOpen } from "../../tasks/tasks.types.ts";
 import { AskButton, CardActions, TAP, TAP_ROW, type CardMenuItem } from "@/components/card.actions.tsx";
+import { AgainIcon } from "@/components/matter.again.tsx";
 import { inputClass } from "@/components/requests.input.ts";
 import { SendBackForm } from "@/components/tasks.sendback.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
@@ -124,7 +125,7 @@ const ROW_SECOND = "hidden @[24rem]:inline-flex @[54rem]:hidden @[60rem]:inline-
  * The one line of actions, on the row (beside its button, so a click does not open it) and in its window. `onReopen` asks what is
  * not right yet. `fold`: on a row, where the line never wraps.
  */
-export function RequestActions({ name, now, start, onReopen, fold, ...run }: Run & { name: string; now: number; start?: NobodyAct; onReopen: () => void; fold?: boolean }) {
+export function RequestActions({ name, now, start, onReopen, onAgain, fold, ...run }: Run & { name: string; now: number; start?: NobodyAct; onReopen: () => void; /** "Discuss again"; absent where its chat cannot be written to. */ onAgain?: () => void; fold?: boolean }) {
   const t = REQUEST_WORDS();
   const [dating, setDating] = useState(false);
   /** The words of an open "Not yet" box; Esc keeps them in `kept`. */
@@ -174,7 +175,12 @@ export function RequestActions({ name, now, start, onReopen, fold, ...run }: Run
           {kind === "accept" && button(t.act.reopen, onReopen, "ghost", fold ? ROW_SECOND : undefined)}
         </>
       )}
-      ask={onAsk && <AskButton label={t.askAbout(name)} title={t.ask} onClick={point} />}
+      ask={(onAsk || onAgain) && (
+        <>
+          {onAsk && <AskButton label={t.askAbout(name)} title={t.ask} onClick={point} />}
+          {onAgain && <AgainIcon name={name} className={cn(TAP, "text-muted-foreground")} onClick={(e) => once(e, onAgain)} />}
+        </>
+      )}
       more={more}
       moreLabel={t.moreFor(name)}
     />

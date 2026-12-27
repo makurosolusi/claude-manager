@@ -10,6 +10,7 @@ import { rowFacts, StartManager, type Opened, type RowContext } from "@/componen
 import { RequestTitle } from "@/components/requests.title.tsx";
 import { WhyForm } from "@/components/requests.why.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { discussRow } from "@/lib/chat.matter.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
@@ -82,6 +83,9 @@ export function RequestWindow({ opened, onOpened, rows, ctx, opener, missing }: 
   const onAsk = ctx.askFor ? ctx.askFor(row) : ctx.onAsk;
   // The message box is behind the window: it closes first, so the box can take the focus.
   const askThere = onAsk && (() => { close(); setTimeout(() => { pickTask(row.id!, row.title); onAsk(); }, 0); });
+  const againThere = onAsk && (!ctx.askFor || row.chatOpen)
+    ? () => { close(); setTimeout(() => discussRow(row.id!, row.title, onAsk), 0); }
+    : undefined;
   const setAsk = (next: boolean) => onOpened({ key: row.key, keys, ask: next });
   const about = [
     facts.steps && SAY().stepsDone(facts.steps),
@@ -116,7 +120,7 @@ export function RequestWindow({ opened, onOpened, rows, ctx, opener, missing }: 
           )}
           {asking
             ? <WhyForm key={row.key} project={ctx.project} row={row} tell={tellFor(row.key, true)} focus={!!ask} onDone={() => setAsk(false)} onBack={() => setAsk(false)} />
-            : <RequestActions key={row.key} name={facts.name} project={ctx.project} row={row} now={ctx.now} tell={tellFor(row.key, true)} onAsk={askThere} onReopen={() => setAsk(true)} start={facts.nobody ? startFor?.(row) : undefined} />}
+            : <RequestActions key={row.key} name={facts.name} project={ctx.project} row={row} now={ctx.now} tell={tellFor(row.key, true)} onAsk={askThere} onAgain={againThere} onReopen={() => setAsk(true)} start={facts.nobody ? startFor?.(row) : undefined} />}
         </fieldset>
       )}
     >

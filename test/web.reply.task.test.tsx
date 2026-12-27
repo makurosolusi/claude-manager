@@ -41,7 +41,7 @@ const draw = (events: object[], more: More = {}) => (
   <ChatThread view={viewOf(...events)} earlier={{ ...NO_EARLIER, items: more.earlier ?? [] } as never} onLoadEarlier={noop} hasTranscript={false} pending={more.pending ?? []} onDismissPending={noop} running={false} chatId={"chatId" in more ? more.chatId : "c1"} topics={more.topics ?? topics} only={more.only} />
 );
 const html = (events: object[], more?: More) => renderToStaticMarkup(draw(events, more));
-const namesOf = (page: string) => [...page.matchAll(/data-reply-button="[^"]*" aria-label="([^"]*)"/g)].map((m) => m[1]!).filter((n) => n !== "Reply to: two jobs please");
+const namesOf = (page: string) => [...page.matchAll(/data-reply-button="[^"]*" aria-label="(Reply[^"]*)"/g)].map((m) => m[1]!).filter((n) => n !== "Reply to: two jobs please");
 
 /** Draws the chat, runs `act` on it and takes it down again. */
 async function drawn(act: (box: HTMLElement, show: (node: ReturnType<typeof draw>) => void) => void | Promise<void>) {
