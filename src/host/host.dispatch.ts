@@ -1,5 +1,5 @@
-import { refOfRow, rowsFor } from "../attachments/attachments.store.ts";
 import { CliError } from "../cli.error.ts";
+import { sentRefs } from "./chat.images.ts";
 import type { Approvals } from "./approvals.ts";
 import type { Warning } from "./health.ts";
 import type { HostHandler, HostHandlers } from "./host.socket.ts";
@@ -213,7 +213,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       if (a.dictated === true) recordSpoken(id, text, d.log ?? hostLog);
       await reg.send(id, text, uuid, "owner", imageIds, by, { ownerTry: ownerArg(a) });
       if (ownerArg(a)) d.voiceOwner?.(id, text, a.dictated === true);
-      const images = imageIds?.length ? (rowsFor([uuid]).get(uuid) ?? []).map(refOfRow) : [];
+      const images = imageIds?.length ? sentRefs(uuid) : [];
       return { accepted: true, ...(images.length ? { images } : {}) };
     },
     // The dashboard refuses an agent's call; the registry takes back only the owner's own words.

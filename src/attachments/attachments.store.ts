@@ -61,7 +61,22 @@ CREATE INDEX IF NOT EXISTS deleted_attachments_batch ON deleted_attachments(batc
 -- Why: rows of chats removed outside the chat trash (Claude Code's own cleanup, sessions forget) kept their files forever.
 -- The first storage tick that sees no chat of a row on disk notes since when; the row goes after ORPHAN_KEEP_DAYS of that.
 CREATE TABLE IF NOT EXISTS attachment_orphans (uuid TEXT NOT NULL, idx INTEGER NOT NULL, since INTEGER NOT NULL, PRIMARY KEY (uuid, idx));
+-- Why: a picture a message carried from an earlier one looks like its own in message_attachments, so quoting that message
+-- would number it as its own, and a second write of the same turn would label it wrongly.
+CREATE TABLE IF NOT EXISTS carried_attachments (uuid TEXT NOT NULL, sha TEXT NOT NULL, n INTEGER, earlier INTEGER NOT NULL, PRIMARY KEY (uuid, sha));
 `;
+
+/** What a carried picture's label said: its number in its own message, and which earlier message that was. */
+export interface CarriedMark { sha: string; n: number; earlier: number }
+
+export function markCarried(uuid: string, marks: readonly CarriedMark[], db = attachmentsDb()): void {
+  const put = db.prepare("INSERT OR REPLACE INTO carried_attachments (uuid, sha, n, earlier) VALUES ($uuid, $sha, $n, $earlier)");
+  db.transaction(() => { for (const m of marks) put.run({ uuid, sha: m.sha, n: m.n, earlier: m.earlier }); })();
+}
+
+/** The carried pictures of message `uuid`, by blob. */
+export const carriedOf = (uuid: string, db = attachmentsDb()): Map<string, CarriedMark> =>
+  new Map(db.query<CarriedMark, [string]>("SELECT sha, n, earlier FROM carried_attachments WHERE uuid = ?").all(uuid).map((m) => [m.sha, m]));
 
 /** One stored image row. */
 export interface AttachmentRow { uuid: string; idx: number; manager_id: string; session_id: string; kind: "user" | "tool"; sha: string; mime: string; name: string | null; bytes: number; by: string; at: number }
@@ -142,6 +157,7 @@ export function dropRows(uuid: string, db = attachmentsDb()): void {
   db.transaction(() => {
     db.run("DELETE FROM message_attachments WHERE uuid = ?", [uuid]);
     db.run("DELETE FROM attachment_links WHERE uuid = ?", [uuid]);
+    db.run("DELETE FROM carried_attachments WHERE uuid = ?", [uuid]);
   })();
 }
 
