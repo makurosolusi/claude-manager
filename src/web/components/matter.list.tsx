@@ -30,7 +30,10 @@ const LONG_CHARS = 160;
 /** Enough of a message to know it by in a button's name. */
 const NAMED_CHARS = 60;
 
+/** A 44 px target on a phone or a touch screen; the negative margin keeps its row as low as what it shows. */
 const TAP = "max-sm:min-h-11 [@media(hover:none)]:min-h-11";
+const TAP_IN_HEAD = `${TAP} max-sm:-my-3.5 [@media(hover:none)]:-my-3.5`;
+const TAP_UNDER = `${TAP} max-sm:-my-2.5 [@media(hover:none)]:-my-2.5`;
 
 export interface MatterListProps {
   id?: string;
@@ -53,19 +56,22 @@ function Item({ piece: p, out, last, onToggle }: { piece: Piece; out: boolean; l
   const jumps = typeof location !== "undefined" && isChatPath(parseHash(location.hash).path);
   return (
     <li data-piece={p.id} className="flex min-w-0 flex-col gap-0.5 rounded-md bg-foreground/[0.04] px-2.5 py-1.5">
-      <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-        <span className="font-medium text-foreground">{p.mine ? t.you : t.manager}</span>
-        {!Number.isNaN(at) && <span>{fullDate(at)}</span>}
-        {p.cut && <span>({t.shortened})</span>}
-      </p>
+      <div data-head="" className="flex min-w-0 items-center gap-1">
+        <p className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          <span className="font-medium text-foreground">{p.mine ? t.you : t.manager}</span>
+          {!Number.isNaN(at) && <span>{fullDate(at)}</span>}
+          {p.cut && <span>({t.shortened})</span>}
+        </p>
+        {/* Above the words, which the taller targets reach into. */}
+        <span className="relative flex flex-none items-center gap-1">
+          {jumps && <Button type="button" size="icon-xs" variant="ghost" className={`${TAP_IN_HEAD} max-sm:min-w-11 [@media(hover:none)]:min-w-11`} aria-label={t.jump(start)} title={t.jump(start)} onClick={() => askLocate({ kind: "msg", id: p.id, words: p.text })}><CornerUpRight aria-hidden /></Button>}
+          {onToggle && <Button type="button" size="xs" variant="ghost" className={TAP_IN_HEAD} disabled={last} title={last ? t.stays : undefined} aria-label={t.about(out ? t.putBack : t.takeOut, start || t.noWords)} onClick={() => onToggle(p.id)}>{out ? t.putBack : t.takeOut}</Button>}
+        </span>
+      </div>
       <p className={`min-w-0 break-words text-sm [overflow-wrap:anywhere] ${open ? "whitespace-pre-wrap" : "line-clamp-3"} ${out ? "opacity-50" : ""}`}>
         {said ? (open ? p.text : said) : <span className="text-muted-foreground">{t.noWords}</span>}
       </p>
-      <div className="flex min-w-0 flex-wrap items-center gap-1">
-        {long && <Button type="button" size="xs" variant="ghost" className={TAP} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t.less : t.more}</Button>}
-        {jumps && <Button type="button" size="icon-xs" variant="ghost" className={`${TAP} max-sm:min-w-11 [@media(hover:none)]:min-w-11`} aria-label={t.jump(start)} title={t.jump(start)} onClick={() => askLocate({ kind: "msg", id: p.id, words: p.text })}><CornerUpRight aria-hidden /></Button>}
-        {onToggle && <Button type="button" size="xs" variant="ghost" className={`${TAP} ml-auto`} disabled={last} title={last ? t.stays : undefined} aria-label={t.about(out ? t.putBack : t.takeOut, start || t.noWords)} onClick={() => onToggle(p.id)}>{out ? t.putBack : t.takeOut}</Button>}
-      </div>
+      {long && <Button type="button" size="xs" variant="ghost" className={`${TAP_UNDER} relative self-start`} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t.less : t.more}</Button>}
       {last && <p className="text-xs text-muted-foreground">{t.stays}</p>}
     </li>
   );
@@ -75,7 +81,8 @@ export function MatterList({ id, pieces, left, out = [], onToggle }: MatterListP
   const t = SAY();
   const kept = pieces.filter((p) => !out.includes(p.id));
   return (
-    <div id={id} className="flex max-h-[40vh] min-w-0 flex-col gap-1 overflow-y-auto overflow-x-hidden p-0.5">
+    // On a phone the writing box stays on screen below it; the padding leaves the outer targets their full height.
+    <div id={id} className="flex max-h-[40vh] min-w-0 flex-col gap-1 overflow-y-auto overflow-x-hidden p-0.5 max-sm:max-h-[26dvh] max-sm:py-2">
       <ul aria-label={t.list} className="flex min-w-0 flex-col gap-1">
         {pieces.map((p) => <Item key={p.id} piece={p} out={out.includes(p.id)} last={!!onToggle && kept.length === 1 && kept[0] === p} onToggle={onToggle} />)}
       </ul>

@@ -129,6 +129,21 @@ describe("the press", () => {
     expect(strip()).toContain('aria-label="Discussing again Both are built and tested."');
   });
 
+  test("a piece has its buttons beside who said it, and the list leaves room for the box on a phone", () => {
+    const long = { ...matter.pieces[0]!, text: "word ".repeat(60) };
+    globalThis.location = { hash: "#/workspace?chat=c1" } as Location;
+    const html = renderToStaticMarkup(<MatterList pieces={[long]} left={0} onToggle={() => {}} />);
+    const head = html.slice(html.indexOf("data-head"), html.indexOf("line-clamp-3"));
+    expect(head).toContain(">You</span>");
+    expect(head).toContain('aria-label="Go to that message:');
+    expect(head).toContain('aria-label="Take out:');
+    expect(head).not.toContain("Show more");
+    expect(html.indexOf("Show more")).toBeGreaterThan(html.indexOf("line-clamp-3"));
+    expect(html).toContain("max-h-[40vh]");
+    expect(html).toContain("max-sm:max-h-[26dvh]");
+    expect(renderToStaticMarkup(<MatterList pieces={[matter.pieces[1]!]} left={0} />)).not.toContain("Show more");
+  });
+
   test("the strip unfolds the list, and a piece can be taken out and put back", async () => {
     await ready();
     await drawn(<ReplyStrip chat="c1" name="rabbit" />, async (box) => {
