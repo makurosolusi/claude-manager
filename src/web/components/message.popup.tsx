@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { SendHorizontal, X } from "lucide-react";
 import { hasFace, ManagerAvatar } from "@/components/manager.avatar.tsx";
 import { RequestAnswer } from "@/components/inbox.request.tsx";
+import { DeviceName } from "@/components/name.mark.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { loadDraft, saveDraft } from "@/lib/chat.draft.ts";
 import { cn } from "@/lib/cn.ts";
@@ -96,7 +97,7 @@ export function MessagePopupView(p: MessagePopupViewProps) {
         <div className="min-w-0 flex-1">
           <h2 className="font-semibold [overflow-wrap:anywhere]">{title}</h2>
           <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-            {d.device && d.device !== d.name ? `${d.device} · ` : ""}<Stamp at={new Date(card.latest.at).toISOString()} />{card.ids.length > 1 && !newer ? ` · ${card.ids.length} new messages` : ""}
+            {d.device && d.device !== d.name && <><DeviceName name={d.device} className="max-w-full align-bottom" /> · </>}<Stamp at={new Date(card.latest.at).toISOString()} />{card.ids.length > 1 && !newer ? ` · ${card.ids.length} new messages` : ""}
           </p>
         </div>
         <Button type="button" size="icon" variant="ghost" className="-mt-1 -mr-1 size-11 shrink-0 sm:size-8" aria-label="Close" onClick={p.onClose}><X aria-hidden /></Button>

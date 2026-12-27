@@ -5,6 +5,7 @@ import type { ManagerRow } from "../../server/managers.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { ManagerAvatar } from "@/components/manager.avatar.tsx";
 import { setCompanionMinimized, useCompanionMode } from "@/components/companion.layer.tsx";
+import { ProjectName } from "@/components/name.mark.tsx";
 import { botIcon, botName } from "@/lib/bot.persona.ts";
 import { CENTRAL_NAME, centralHref, centralOf } from "@/lib/central.ts";
 import { listWorkers } from "@/lib/workers.client.ts";
@@ -47,7 +48,7 @@ export function WorkingList({ tree, onNavigate }: { tree: readonly MenuProject[]
     <ul className="flex flex-col py-1">
       {tree.map((p) => (
         <li key={p.key} className="px-1">
-          <a href={p.href} onClick={onNavigate} className={`${LINK} block truncate px-3 pt-2 text-xs font-medium tracking-wide text-fg-subtle uppercase hover:text-foreground`}>{p.name}</a>
+          <a href={p.href} onClick={onNavigate} className={`${LINK} block truncate px-3 pt-2 text-xs font-medium tracking-wide text-fg-subtle uppercase hover:text-foreground`}><ProjectName name={p.name} className="flex" /></a>
           <ul className="flex flex-col">
             {p.managers.map((m) => (
               <li key={m.id}>

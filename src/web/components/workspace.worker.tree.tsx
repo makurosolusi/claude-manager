@@ -1,13 +1,15 @@
+import { CircleStop } from "lucide-react";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
+import { ActMark } from "@/components/act.mark.tsx";
 import type { WorkerGroup } from "@/components/manager.session.model.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { Elapsed, Face, STATE_TONE } from "@/components/workspace.team.tsx";
-import { actOfTool } from "@/lib/act.ts";
+import { actOfBotState, actOfTool } from "@/lib/act.ts";
 import { fmtTokens } from "@/lib/format.ts";
 import { personaFor } from "@/lib/workspace.persona.ts";
-import { botStateOf, taskText } from "@/lib/workspace.team.ts";
+import { botStateOf, taskText, type BotState } from "@/lib/workspace.team.ts";
 import { stepWords } from "@/lib/workspace.turn.ts";
 import { childrenOf, workerLabel } from "@/lib/workspace.workers.ts";
 import { words } from "../../lang/lang.ts";
@@ -29,6 +31,12 @@ const SAY = words(
 /** Most tree levels drawn; deeper workers are still in the panel of their parent's row. */
 const MAX_DEPTH = 4;
 
+/** The picture in a helper's state badge; it moves only while the helper works (`tool`: what it runs). */
+export function StateLead({ state, tool }: { state: BotState; tool?: string | null }) {
+  if (state === "stopped") return <CircleStop aria-hidden className="size-3.5 shrink-0" />;
+  return <ActMark act={actOfBotState(state, tool)} still={state !== "working"} />;
+}
+
 /** One worker: face, name, type and task, its live step, time and tokens; a click opens its live panel. */
 function WorkerRow({ w, ctx, depth }: { w: WorkerView; ctx: TreeContext; depth: number }) {
   const state = botStateOf(w.status);
@@ -47,7 +55,7 @@ function WorkerRow({ w, ctx, depth }: { w: WorkerView; ctx: TreeContext; depth: 
       </span>
       <span className="flex shrink-0 items-center gap-2 text-muted-foreground tabular-nums">
         {w.tokens !== undefined && <span className="max-sm:hidden">{SAY().tokens(fmtTokens(w.tokens))}</span>}
-        <ToneBadge tone={tone.tone}>{live ? <>{tone.label} · <Elapsed since={w.startedAt} /></> : tone.label}</ToneBadge>
+        <ToneBadge tone={tone.tone} lead={<StateLead state={state} tool={tool} />}>{live ? <>{tone.label} · <Elapsed since={w.startedAt} /></> : tone.label}</ToneBadge>
       </span>
     </>
   );

@@ -10,7 +10,8 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { MentionText } from "@/components/workspace.mention.chips.tsx";
 import { Prose } from "@/components/workspace.message.tsx";
 import { Elapsed, Face, STATE_TONE } from "@/components/workspace.team.tsx";
-import { WorkerTree } from "@/components/workspace.worker.tree.tsx";
+import { StateLead, WorkerTree } from "@/components/workspace.worker.tree.tsx";
+import { ActMark } from "@/components/act.mark.tsx";
 import { actOfTool } from "@/lib/act.ts";
 import type { Handoff } from "@/lib/answer.shape.ts";
 import { fmtInt, fmtTokens, fmtUsd, plural } from "@/lib/format.ts";
@@ -117,7 +118,7 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
           {entry && entry.files.length > 0 && <span className="max-sm:hidden">{t.files(entry.files.length)}</span>}
           {took !== null && took >= 0 && <span className="max-sm:hidden">{fmtSpan(took)}</span>}
           {worker?.tokens !== undefined && <span className="max-sm:hidden">{t.tokens(fmtTokens(worker.tokens))}</span>}
-          {state === "done" ? <DoneStatus manager={ctx.manager} /> : <ToneBadge tone={s.tone}>{own === "done" ? (waiting > 0 ? t.waitingOn(waiting) : t.waiting) : state !== "working" || !worker ? s.label : phone ? <><span className="sr-only">{s.label} </span><Elapsed since={worker.startedAt} /></> :<>{s.label} · <Elapsed since={worker.startedAt} /></>}</ToneBadge>}
+          {state === "done" ? <DoneStatus manager={ctx.manager} /> : <ToneBadge tone={s.tone} lead={own === "done" ? <ActMark act="helpers" still /> : <StateLead state={state} tool={steps?.lastTool ?? worker?.lastTool} />}>{own === "done" ? (waiting > 0 ? t.waitingOn(waiting) : t.waiting) : state !== "working" || !worker ? s.label : phone ? <><span className="sr-only">{s.label} </span><Elapsed since={worker.startedAt} /></> :<>{s.label} · <Elapsed since={worker.startedAt} /></>}</ToneBadge>}
           {worker && ctx.onOpenWorker && <button type="button" aria-label={t.openLive(nick)} onClick={(e) => { e.preventDefault(); ctx.onOpenWorker!(worker.taskId); }} className={`inline-flex size-7 items-center justify-center rounded-md hover:bg-accent hover:text-foreground max-sm:size-11 ${FOCUS}`}><PanelRight aria-hidden className="size-4" /></button>}
         </span>
       </summary>

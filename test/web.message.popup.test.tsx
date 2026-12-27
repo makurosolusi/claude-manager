@@ -25,7 +25,7 @@ describe("the card", () => {
   test("face, name, device, title, the stored text with hidden characters written out", () => {
     expect(details).toMatchObject({ name: "Peacock", device: "office", animal: "peacock", hasThread: true, manager: { name: "Parrot" }, review: { id: "r1", state: "waiting" } });
     const html = view();
-    for (const s of ["Peacock asks: run the checks</h2>", "office · ", 'data-animal="peacock"', "⟨U+202E⟩", "Hidden characters found"]) expect(html).toContain(s);
+    for (const s of ["Peacock asks: run the checks</h2>", 'class="min-w-0 truncate">office</span></span> · ','data-animal="peacock"', "⟨U+202E⟩", "Hidden characters found"]) expect(html).toContain(s);
     expect(html).not.toContain("<a ");
     // A system notification and a card with hidden text don't say what is asked.
     expect(cardTitle(details)).toBe("Peacock asks for work");

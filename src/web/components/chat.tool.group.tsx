@@ -15,8 +15,8 @@ import { groupHolds, REVEAL_TOOL_EVENT } from "@/lib/shells.view.ts";
 import { fmtSpan } from "@/lib/workspace.turn.ts";
 
 const SAY = words(
-  { failed: "failed", done: "done", oneFailed: "1 failed", notes: (n: number) => plural(n, "note") },
-  { failed: "gagal", done: "selesai", oneFailed: "1 gagal", notes: (n) => `${fmtInt(n)} catatan` },
+  { done: "done", oneFailed: "1 failed", notes: (n: number) => plural(n, "note") },
+  { done: "selesai", oneFailed: "1 gagal", notes: (n) => `${fmtInt(n)} catatan` },
 );
 
 /** A choice with pictures; its code comes only when one is in the chat. */
@@ -62,8 +62,8 @@ export function ToolGroup({ tools, hidePaths, defaultOpen = false, failedId, liv
   const notes = s.failed - (broke ? 1 : 0);
   const shown = open ? tools : tools.filter((t) => t.status === "running" || (live && t === tools.at(-1)) || (broke && t.id === failedId));
   // A running call stands right under this line with its own moving picture and time: one sign, not two.
-  const Status = s.running > 0 ? null
-    : broke ? <CircleAlert aria-label={SAY().failed} className="size-3.5 shrink-0 text-tone-danger-fg" />
+  // A failure has its picture in the "1 failed" badge.
+  const Status = s.running > 0 || broke ? null
     : notes > 0 ? <Info aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
     : <Check aria-label={SAY().done} className="size-3.5 shrink-0 text-tone-success-fg" />;
   return (
@@ -73,7 +73,7 @@ export function ToolGroup({ tools, hidePaths, defaultOpen = false, failedId, liv
         <ChevronRight aria-hidden className={`size-3.5 shrink-0 text-muted-foreground motion-safe:transition-transform ${open ? "rotate-90" : ""}`} />
         <span aria-hidden className="flex shrink-0 items-center gap-1 text-muted-foreground">{kindIcons(tools).map((Icon, i) => <Icon key={i} className="size-3.5" />)}</span>
         <span className="min-w-0 truncate">{workStepsLabel(tools.length)}</span>
-        {broke && <ToneBadge tone="danger">{SAY().oneFailed}</ToneBadge>}
+        {broke && <ToneBadge tone="danger" icon={CircleAlert}>{SAY().oneFailed}</ToneBadge>}
         {notes > 0 && <span className="shrink-0">{SAY().notes(notes)}</span>}
         <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
           {s.ms !== null && s.running === 0 && <span>· {fmtSpan(s.ms)}</span>}

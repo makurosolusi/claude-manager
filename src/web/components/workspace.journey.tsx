@@ -67,7 +67,8 @@ function RowText({ j, topic, word, hidePaths, now }: { j: Journey; topic: Topic 
       {/* A long state goes under the name instead of squeezing it. */}
       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
         <TopicTag topic={{ ...topic, name: rowName(j.title, topic?.name) }} hidePaths={hidePaths} className="min-w-32 flex-1 text-sm" />
-        <ToneBadge tone={lookOf(j, now).tone} className="shrink-0">{word ?? journeyLabel(j, now)}</ToneBadge>
+        {/* No picture: the row's StateBadge already shows this state. */}
+        <ToneBadge tone={lookOf(j, now).tone} icon={null} className="shrink-0">{word ?? journeyLabel(j, now)}</ToneBadge>
       </span>
       <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
         {percent !== null && (

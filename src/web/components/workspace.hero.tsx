@@ -50,7 +50,7 @@ function BotButton({ bot: b, busy, onAsk }: { bot: HeroBot; busy: boolean; onAsk
             <span className="max-sm:hidden"><Face role={b.name} size={40} working={busy} className="motion-safe:transition-transform motion-safe:group-hover:-translate-y-0.5" /></span>
             <span className="sm:hidden"><Face role={b.name} size={32} working={busy} /></span>
             <span className="w-full truncate text-xs font-medium max-sm:hidden">{b.nickname}</span>
-            <span className="w-full truncate text-[11px] text-muted-foreground max-sm:hidden">{b.nickname !== b.name && `${b.name} · `}<Cpu aria-hidden className="mr-0.5 inline size-3 align-[-2px]" />{fmtModel(b.model)}</span>
+            <span className="w-full truncate text-[11px] text-muted-foreground max-sm:hidden">{b.nickname !== b.name && `${b.name} · `}{fmtModel(b.model)}</span>
           </button>
         </Tooltip>
       )}>

@@ -1,5 +1,6 @@
 import { History } from "lucide-react";
 import type { ManagerRow } from "../../server/managers.types.ts";
+import { ProjectName } from "@/components/name.mark.tsx";
 import { ROW } from "@/components/workspace.recents.tsx";
 import { RowMeta } from "@/components/workspace.projects.mark.tsx";
 import { isCentralRow } from "@/lib/central.ts";
@@ -40,7 +41,7 @@ export function LatestChats({ chats, titleOf, hrefOf, onNavigate }: { chats: rea
               <a href={hrefOf(root.id, m.id)} onClick={onNavigate} className={cn(ROW, "h-auto min-h-12 py-1.5 max-sm:h-auto")}>
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
                   <span className="line-clamp-2 [overflow-wrap:anywhere]">{titleOf(m)}</span>
-                  <RowMeta who={whoOf({ agent: m.agent, ...(m.callName && m.animal ? { call: callNameOf(m), animal: m.animal } : {}) })} state={state} mark={markOf(state)} words={chatWords(state)} facts={[root.name]} at={lastAt(m)} />
+                  <RowMeta who={whoOf({ agent: m.agent, ...(m.callName && m.animal ? { call: callNameOf(m), animal: m.animal } : {}) })} state={state} mark={markOf(state)} words={chatWords(state)} tail={<ProjectName name={root.name} className="max-w-full" />} at={lastAt(m)} />
                 </span>
               </a>
             </li>
