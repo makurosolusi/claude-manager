@@ -1,10 +1,9 @@
-import { MessageSquare, PanelRightOpen } from "lucide-react";
+import { CircleHelp, MessageSquare, PanelRightOpen } from "lucide-react";
 import type { WorkerView } from "../../host/workers.types.ts";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import type { HealthItem } from "../../server/managers.types.ts";
-import { ActMark } from "@/components/act.mark.tsx";
 import { FaceStack } from "@/components/face.stack.tsx";
-import { actOfStatus } from "@/components/status.pill.tsx";
+import { StatusMark } from "@/components/status.pill.tsx";
 import { costText, ReasonLine } from "@/components/managers.cells.tsx";
 import type { Ask } from "@/components/managers.dialogs.tsx";
 import { RowMenu } from "@/components/managers.row.menu.tsx";
@@ -72,7 +71,7 @@ const LEVEL_TEXT = { good: "", warn: TONE_CLASSES.warning.text, bad: TONE_CLASSE
 /** In place of the sentence of a running row that was not read on this visit yet. */
 const UncheckedLine = () => (
   <span className="flex min-w-0 items-start gap-1.5">
-    <span aria-hidden className={cn("mt-1.5 size-2 shrink-0 rounded-full", TONE_CLASSES.neutral.dot)} />
+    <CircleHelp aria-hidden className={cn("mt-[3px] size-3.5 shrink-0", TONE_CLASSES.neutral.text)} />
     <span className="text-sm text-muted-foreground">{notChecked()}</span>
   </span>
 );
@@ -96,7 +95,7 @@ function Happening({ r, p, now, hidePaths, clamp }: { r: UnifiedRow; p: ManagerL
   const line = <span title={clamp ? text : undefined} className={cn("text-sm [overflow-wrap:anywhere]",LEVEL_TEXT[s.level], clamp && "line-clamp-2")}>{text}</span>;
   return (
     <span className="flex min-w-0 items-start gap-1.5">
-      <span role="img" aria-label={r.status.label} className="mt-0.5 inline-flex shrink-0"><ActMark act={actOfStatus(r.status)} className={TONE_CLASSES[r.status.tone].text} /></span>
+      <span role="img" aria-label={r.status.label} className="mt-0.5 inline-flex shrink-0"><StatusMark status={r.status} size={14} className={TONE_CLASSES[r.status.tone].text} /></span>
       <span className="flex min-w-0 flex-col items-start gap-0.5">
         {clamp ? <Tooltip content={more ? `${text} · ${more}` : text} focusable>{line}</Tooltip> : line}
         {s.rule === "waits" && m && p.canWrite && <a href={hashHref(r.href)} onClick={stop} className={cn(buttonVariants({ size: "xs", variant: "outline" }), "max-sm:min-h-11")}>{SENTENCE_SAY().answerButton}</a>}

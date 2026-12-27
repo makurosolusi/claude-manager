@@ -6,7 +6,8 @@ import { EmptyState } from "@/components/empty.state.tsx";
 import { FaceStack } from "@/components/face.stack.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import type { LiveBot } from "@/lib/agents.live.ts";
-import { accentDot } from "@/lib/division.accent.ts";
+import { accentText } from "@/lib/division.accent.ts";
+import { iconOf } from "@/lib/divisions.view.ts";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
@@ -59,9 +60,10 @@ export function AgentsTeamHeader({ rows, divisions = [], live = new Map() }: Age
         <ul aria-label={t.teams} className="flex min-w-0 flex-1 flex-wrap gap-2">
           {teams.map((d) => {
             const bots = d.roster.map((name) => ({ name, icon: kind.get(name)?.icon, from: kind.get(name)?.kind, presence: live.get(name)?.presence }));
+            const Icon = iconOf(d);
             return (
               <li key={d.id} className={cn("flex min-w-0 items-center gap-3 rounded-lg bg-foreground/[0.04] py-2 pr-3 pl-2.5")}>
-                <span aria-hidden className={cn("size-2 shrink-0 rounded-full", accentDot(d))} />
+                <Icon aria-hidden className={cn("size-3.5 shrink-0", accentText(d))} />
                 <a href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)} className={LINK}>{d.name}</a>
                 <FaceStack bots={bots} label={t.team(d.name)} max={TEAM_FACES} size={24} />
               </li>

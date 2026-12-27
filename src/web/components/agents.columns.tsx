@@ -1,3 +1,4 @@
+import { Shuffle } from "lucide-react";
 import type { AgentRow } from "../../server/agents.types.ts";
 import { ToolsCell } from "@/components/agent.cells.tsx";
 import { AgentNameCell } from "@/components/agent.name.cell.tsx";
@@ -32,13 +33,13 @@ const SAY = words(
 export const AGENT_HIDEABLE = (["description", "model", "tools", "permission", "requests", "cost", "last", "rerouted"] as const)
   .map((id) => ({ id, get label() { return SAY()[id]; } }));
 
-/** Rerouted share: muted tabular percentage and a small warning dot; the title explains. */
+/** Rerouted share: muted tabular percentage behind a warning-toned picture; the title explains. */
 function Rerouted({ row }: { row: AgentRow }) {
   const pct = row.usage.rerouted_pct;
   if (!pct) return <span className="text-fg-subtle">—</span>;
   return (
     <span title={agentRerouteNote(pct, row.usage.requests)} className="inline-flex items-center justify-end gap-1.5 text-muted-foreground tabular-nums">
-      <span aria-hidden className={cn("size-1.5 rounded-full", TONE_CLASSES.warning.dot)} />{`${Math.round(pct)}%`}
+      <Shuffle aria-hidden className={cn("size-3.5 shrink-0", TONE_CLASSES.warning.text)} />{`${Math.round(pct)}%`}
     </span>
   );
 }

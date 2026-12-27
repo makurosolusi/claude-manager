@@ -21,7 +21,7 @@ import { MarketPage } from "../src/web/pages/market.page.tsx";
 import { liveByAgent, liveLine } from "../src/web/lib/agents.live.ts";
 import { managerPersona } from "../src/web/lib/bot.persona.ts";
 import { cardProps } from "./web.agents.fixture.ts";
-import { accentDot, accentKey, accentTile } from "../src/web/lib/division.accent.ts";
+import { accentKey, accentText, accentTile } from "../src/web/lib/division.accent.ts";
 
 const html = renderToStaticMarkup;
 const NOW = Date.parse("2026-12-05T12:00:00Z"); // test-only
@@ -68,7 +68,7 @@ describe("division accents", () => {
     const auto = accentKey({ id: "backend", color: null, implicit: false });
     expect(auto).not.toBe("slate");
     expect(accentKey({ id: "backend", color: null, implicit: false })).toBe(auto);
-    expect(accentDot({ id: "x", color: "blue", implicit: false })).toBe("bg-blue-500");
+    expect(accentText({ id: "x", color: "blue", implicit: false })).toBe("text-blue-500");
     expect(accentTile({ id: "x", color: "blue", implicit: false })).toContain("bg-blue-500/15");
   });
 });

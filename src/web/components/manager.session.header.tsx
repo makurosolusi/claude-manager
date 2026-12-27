@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronLeft, MessageSquare, Pencil, Play, Square, SquareTerminal, Star } from "lucide-react";
+import { Brain, ChevronLeft,MessageSquare, Pencil, Play, Square, SquareTerminal, Star } from "lucide-react";
 import { SAY } from "@/components/manager.session.header.words.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import { StopButton } from "@/components/manager.session.stop.tsx";
@@ -55,12 +55,12 @@ interface Props {
 const isRunning = (m: Pick<ManagerRecord, "status">) => m.status !== "suspended" && m.status !== "exited";
 const LINK = "inline-flex items-center underline underline-offset-2 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
-/** "62% context": a tone dot plus the number, so the level is never colour alone. */
+/** "62% context": the memory picture in the level's tone plus the number, so the level is never colour alone. */
 export function ContextPct({ pct }: { pct: number }) {
   const rounded = Math.round(pct);
   return (
     <span role="meter" aria-label={SAY().used} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(rounded, 100)} className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
-      <span aria-hidden className={cn("size-2 rounded-full", TONE_CLASSES[LEVEL_TONE[contextLevel(rounded)]].dot)} />
+      <Brain aria-hidden className={cn("size-3 shrink-0", TONE_CLASSES[LEVEL_TONE[contextLevel(rounded)]].text)} />
       {SAY().context(rounded)}
     </span>
   );

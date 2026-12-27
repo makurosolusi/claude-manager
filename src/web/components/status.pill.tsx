@@ -37,17 +37,20 @@ const overIcon = (status: RowStatus | Presence): LucideIcon | null => {
   return status.key === "ended" ? CircleCheck : status.key === "stopped" ? CircleStop : null;
 };
 
+/** The picture of a status: its own `icon`, else that of a chat that is over, else its activity. */
+export function StatusMark({ status, size = 12, className }: { status: RowStatus | Presence; size?: 12 | 14; className?: string }) {
+  const row = typeof status === "string" ? undefined : status;
+  const Icon = row?.icon ?? overIcon(status);
+  if (!Icon) return <ActMark act={row?.act ?? actOfStatus(status)} size={size} className={className} />;
+  return <Icon aria-hidden className={cn("shrink-0", size === 14 ? "size-3.5" : "size-3", TONE_CLASSES[row!.tone].text, className)} />;
+}
+
 /** Status in one vocabulary: the activity picture and the label; the label carries the meaning, picture and colour repeat it. */
 export function StatusPill({ status, pending, variant = "pill", mark = true, className }: StatusPillProps) {
   const s = typeof status === "string" ? PRESENCE[status] : status;
-  // `act: null`: not a robot's activity (the owner's own browser, the engine), so a plain dot.
-  const own = typeof status === "string" ? undefined : status.act;
-  const Over = overIcon(status);
   return (
     <span className={cn("inline-flex w-fit items-center gap-1.5 text-sm font-medium whitespace-nowrap", variant === "pill" && cn("h-6 rounded-full px-2 text-xs", TONE_CLASSES[s.tone].badge), className)}>
-      {mark && (own === null
-        ? <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TONE_CLASSES[s.tone].dot)} />
-        : Over ? <Over aria-hidden className={cn("size-3 shrink-0", TONE_CLASSES.neutral.text)} /> : <ActMark act={own ?? actOfStatus(status)} size={12} />)}
+      {mark && <StatusMark status={status} />}
       {pending ?? s.label}
     </span>
   );

@@ -1,3 +1,4 @@
+import { CircleCheck, OctagonX, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import type { StepRow } from "../../server/browser.steps.ts";
 import { BrowserLightbox } from "@/components/browser.lightbox.tsx";
@@ -5,6 +6,7 @@ import { clock, Thumb, thumbUrl } from "@/components/browser.history.timeline.ts
 import { collapseRows, stepFacts } from "@/components/browser.steps.tsx";
 import { stepLabel } from "@/lib/browser.labels.ts";
 import { cn } from "@/lib/cn.ts";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { stillsOf } from "@/lib/use.browser.steps.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -13,7 +15,11 @@ const SAY = words(
   { none: "Sesi ini tidak menyimpan langkah apa pun.", steps: "Langkah", openAfter: (label) => `Buka halaman setelah: ${label}` },
 );
 
-const DOT = { ok: "bg-tone-success", error: "bg-tone-danger", denied: "bg-tone-warning" } as const;
+const OUTCOME = {
+  ok: { icon: CircleCheck, tone: TONE_CLASSES.success.text },
+  error: { icon: OctagonX, tone: TONE_CLASSES.danger.text },
+  denied: { icon: TriangleAlert, tone: TONE_CLASSES.warning.text },
+} as const;
 const TINT = { ok: "", error: "bg-tone-danger-bg/50", denied: "bg-tone-warning-bg/50" } as const;
 
 /** A closed session's steps, oldest first, as sentences on a time rail; repeats fold into one with a count, and a step with a picture shows it (click for large). */
@@ -29,10 +35,11 @@ export function HistorySteps({ rows }: { rows: readonly StepRow[] }) {
         {collapseRows(rows).map(({ row, count }) => {
           const label = stepLabel(row);
           const facts = stepFacts({ ms: row.ms, net: row.net, pageErr: row.pageErr });
+          const { icon: Outcome, tone } = OUTCOME[row.result];
           return (
             <li key={row.n} data-result={row.result} className={cn("relative flex gap-3 rounded-md py-2 pr-2 pl-6", TINT[row.result])}>
               <span aria-hidden className="absolute top-0 bottom-0 left-2.5 w-px bg-border" />
-              <span aria-hidden className={cn("absolute top-3.5 left-1.5 size-2.5 rounded-full ring-2 ring-background", DOT[row.result])} />
+              <Outcome aria-hidden className={cn("absolute top-3 left-1 size-3.5 shrink-0 rounded-full bg-background", tone)} />
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <p className="text-sm text-foreground">{label}{count > 1 && <span className="ml-1.5 rounded bg-muted px-1 text-xs tabular-nums">×{count}</span>}</p>
                 <p className="text-xs text-muted-foreground tabular-nums"><time dateTime={new Date(row.ts).toISOString()}>{clock(row.ts)}</time>{facts && ` · ${facts}`}</p>

@@ -1,7 +1,7 @@
 import { DataTable, type Column } from "@/components/data.table.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
 import { cacheHitRate, fmtInt, fmtModel, fmtPct, fmtUsd } from "@/lib/format.ts";
-import { ModelDot } from "@/components/model.badge.tsx";
+import { ModelMark } from "@/components/model.badge.tsx";
 import { TierBadge } from "@/components/tier.badge.tsx";
 import { FAMILY_CLASSES } from "@/lib/color.tokens.ts";
 import { tierFamily, type Tiers } from "@/lib/model.tier.ts";
@@ -32,7 +32,7 @@ function TierLabel({ row, tiers }: { row: TierRow; tiers: Tiers | undefined }) {
 function ModelLabel({ model }: { model: string }) {
   return (
     <span className="flex min-w-0 items-center gap-2 pl-4">
-      <ModelDot model={model} />
+      <ModelMark model={model} />
       <span className="truncate font-mono text-xs text-fg-subtle" title={model}>{fmtModel(model)}</span>
     </span>
   );

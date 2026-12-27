@@ -1,3 +1,4 @@
+import { CircleCheck, CircleStop, OctagonX, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
@@ -8,6 +9,9 @@ import { fmtDuration, fmtInt, fmtRelative, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { syncExplain, syncState, type HostState, type SystemStatus } from "@/lib/system.status.ts";
+
+/** A still picture per tone; "info" is the engine starting, which moves. */
+const ENGINE_ICON: Partial<Record<SystemStatus["tone"], LucideIcon>> = { success: CircleCheck, warning: TriangleAlert, danger: OctagonX, neutral: CircleStop };
 
 /** What the popover knows about the engine once opened: managers in its state and when it started; `null` while loading. */
 export interface EngineInfo { managers: number; running: number; startedAt?: string }
@@ -81,7 +85,7 @@ export function SystemDetails({ status, host, meta, now, engine, busy, onAction 
     <div className="flex w-76 max-w-full flex-col text-[13px]">
       <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
         <span className="font-medium">{t.system}</span>
-        <StatusPill status={{ key: status.live ? "working" : "idle", label: status.label, tone: status.tone, act: null }} />
+        <StatusPill status={{ key: status.tone === "info" ? "starting" : status.live ? "working" : "idle", label: status.label, tone: status.tone, icon: ENGINE_ICON[status.tone] }} />
       </div>
       <dl className="border-b px-3 py-2">
         <div className="pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase">{t.engine}</div>

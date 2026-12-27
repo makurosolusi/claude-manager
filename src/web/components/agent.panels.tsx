@@ -1,4 +1,4 @@
-import { Coins, Cpu, FileText, TriangleAlert, UserRound, Wrench } from "lucide-react";
+import { Coins, Cpu, FileText, ShieldAlert, TriangleAlert, UserRound, Wrench } from "lucide-react";
 import type { ReactNode } from "react";
 import type { AgentDetail } from "../../server/agents.types.ts";
 import { FactList } from "@/components/agent.card.tsx";
@@ -98,14 +98,14 @@ export function ToolsPanel({ agent }: { agent: AgentDetail }) {
               <div key={g.group} className="flex flex-wrap items-center gap-1.5">
                 <dt className="w-14 shrink-0 text-xs text-muted-foreground">{groupLabel(g.group)}</dt>
                 {g.tools.map((name) => {
-                  const I = toolIcon(name);
                   const high = toolRiskOf(name).risk === "high";
+                  const I = high ? ShieldAlert : toolIcon(name); // the legend below shows the same picture
                   return <dd key={name} className={cn("inline-flex h-6 items-center gap-1 rounded-sm bg-foreground/[0.06] px-1.5 font-mono text-xs", high && TONE_CLASSES.danger.badge)}><I aria-hidden className="size-3.5 opacity-70" />{name}{high && <span className="sr-only">{t.highRisk}</span>}</dd>;
                 })}
               </div>
             ))}
           </dl>
-          {agent.tools.some((t) => toolRiskOf(t).risk === "high") && <p className="text-xs text-muted-foreground"><span className={cn("mr-1 inline-block size-2 rounded-full", TONE_CLASSES.danger.dot)} aria-hidden />{t.redTools}</p>}
+          {agent.tools.some((t) => toolRiskOf(t).risk === "high") && <p className="text-xs text-muted-foreground"><ShieldAlert aria-hidden className={cn("mr-1 inline-block size-3 shrink-0 align-[-2px]", TONE_CLASSES.danger.text)} />{t.redTools}</p>}
         </>
       )}
     </Panel>

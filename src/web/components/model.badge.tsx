@@ -5,11 +5,6 @@ import { fmtModel } from "@/lib/format.ts";
 import { FAMILY_ICON } from "@/lib/icon.map.ts";
 import { modelFamily } from "@/lib/model.tier.ts";
 
-/** 8px dot in the model's family colour (mark only; always next to a text label). */
-export function ModelDot({ model, className }: { model: string; className?: string }) {
-  return <span aria-hidden className={cn("inline-block size-2 shrink-0 rounded-full", FAMILY_CLASSES[modelFamily(model)].dot, className)} />;
-}
-
 /** The family's own picture in its colour (mark only; always next to a text label). */
 export function ModelMark({ model, className }: { model: string; className?: string }) {
   const family = modelFamily(model);

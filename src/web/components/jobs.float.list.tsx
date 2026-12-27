@@ -1,10 +1,9 @@
 import { useState } from "react";
 import { isRepeating } from "@/components/repeat.chip.tsx";
-import { ChevronDown, Pause, Play, Repeat, Send, Timer, Zap } from "lucide-react";
+import { ChevronDown, Pause, Play, Repeat, Send, SkipForward, Timer, Zap } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { JobHistory } from "@/components/job.history.tsx";
 import { RunMark } from "@/components/job.runs.tsx";
-import { LiveDot } from "@/components/live.dot.tsx";
 import { SHOW_MORE_PANEL, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -75,11 +74,11 @@ interface ListProps {
 
 const RUN_TONE: Record<JobRun["status"], "info" | "success" | "danger" | "neutral"> = { running: "info", ok: "success", failed: "danger", timeout: "danger", skipped: "neutral" };
 
-/** The last run at a glance: a picture and its result, or how long it has been running. A skipped run did nothing, so it keeps a plain dot. */
+/** The last run at a glance: a picture and its result, or how long it has been running. */
 export function LastRun({ run, now }: { run: JobRun; now: number }) {
   const live = run.status === "running";
   return (
-    <ToneBadge tone={RUN_TONE[run.status]} lead={run.status === "skipped" ? <LiveDot tone={RUN_TONE[run.status]} pulse={false} label="" /> : <RunMark status={run.status} />}>
+    <ToneBadge tone={RUN_TONE[run.status]} lead={run.status === "skipped" ? <SkipForward aria-hidden className="size-3 shrink-0" /> : <RunMark status={run.status} />}>
       {live && <span className="sr-only">{SAY().live}</span>}
       <span className="tabular-nums">{live ? runningFor(run, now) : lastRunText(run, now)}</span>
     </ToneBadge>
