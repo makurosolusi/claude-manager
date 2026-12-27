@@ -31,7 +31,7 @@ There is one mark on a face at a time in a corner, never two on top of each othe
 
 - Every saved `bot:<id>:<colour>` keeps working; ids, colours and labels do not change.
 - The colour paints the tile: the role's own colour (or none) gives the approved tile, any other colour gives a soft tint of it. An agent he made himself gets its present hue the same way.
-- The 20 other faces (sprout, king, wizard…) stay robots in step 1 and are redrawn as people in step 2.
+- The 20 other faces (sprout, king, wizard…) are people too: a hat of their own and one held thing, which is also their sign; no emblem.
 
 ## The product's own logo
 

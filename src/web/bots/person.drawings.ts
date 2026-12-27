@@ -1,6 +1,7 @@
-/** The 14 people as the owner approved them (docs/plans/people-faces.md): shapes, colours and delays are his choice, so change none without asking him. */
-import type { PersonId } from "./bots.catalog.ts";
-import { bare, c, draw, e, g, HAIR, hand, line, m, p, PERSON_INK as INK, r, SKIN, star, type Svg } from "./person.pen.ts";
+/** The 13 preset roles and the person without a trade, as the owner approved them (docs/plans/people-faces.md): shapes, colours and delays are his choice, so change none without asking him. */
+import type { BotId, PersonId } from "./bots.catalog.ts";
+import { EXTRA_PEOPLE } from "./person.drawings.extra.ts";
+import { bare, c, coat, draw, e, g, HAIR, hairBob, hairFringe, hairLongBack, hairShort, hairSides, hand, line, m, p, PERSON_INK as INK, r, SKIN, star, type Svg } from "./person.pen.ts";
 
 export interface Person {
   /** Background colour. */
@@ -18,17 +19,14 @@ export interface Person {
   emblem?: Svg;
   /** One bold job sign around 0,0 on a white disc, 24 to 39 px. */
   sign: Svg;
+  /** The whole person, not the tile or the corner, sits this much lower. */
+  drop?: number;
 }
 
-const coat = (fill: string) => p("M22 134 V112 C22 95 34 87 50 84 H78 C94 87 106 95 106 112 V134 Z", fill);
-const hairShort = (f: string) => p("M39 50 C34 27 48 19 66 20 C86 20 94 33 89 50 C87 43 84 39 80 36 C70 41 57 41 49 35 C44 39 41 44 39 50 Z", f);
-const hairFringe = (f: string) => p("M39 50 C37 30 49 21 64 21 C79 21 91 30 89 50 C86 40 78 36 70 33 C62 40 48 40 39 50 Z", f);
-const hairLongBack = (f: string) => p("M34 90 C29 62 31 19 64 19 C97 19 99 62 94 90 Z", f);
-const hairBob = (f: string) => p("M33 74 C29 40 36 19 64 19 C92 19 99 40 95 74 Q86 80 80 72 H48 Q42 80 33 74 Z", f);
 /** Bars turned around 0,0: the teeth of a gear. */
 const teeth = (bar: (turned: string) => Svg) => [0, 45, 90, 135].map((a) => bar(`transform="rotate(${a})"`)).join("");
 
-export const PEOPLE: Record<PersonId | "default", Person> = {
+const ROLES: Record<PersonId | "default", Person> = {
   manager: {
     tile: "#cdbcff", skin: SKIN.b,
     body: coat("#5a3cb4") + p("M52 84 L64 104 L76 84 Z", "#fff") + p("M61 92 H67 L69 98 L66 118 H62 L59 98 Z", "#ffc53d") + line("M52 84 L46 98 L58 112") + line("M76 84 L82 98 L70 112"),
@@ -154,3 +152,5 @@ export const PEOPLE: Record<PersonId | "default", Person> = {
     sign: "",
   },
 };
+
+export const PEOPLE: Record<BotId | "default", Person> = { ...ROLES, ...EXTRA_PEOPLE };

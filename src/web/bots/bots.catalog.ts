@@ -1,52 +1,19 @@
 /**
- * Bot kit catalogue: the 33 faces, their names, own colours and the robots' looks. Self-contained apart from src/bots/bot.ids.ts
+ * Bot kit catalogue: the 33 faces, their names and own colours. Self-contained apart from src/bots/bot.ids.ts
  * (ids, colours, ref parser), so scripts/bots.sync.ts copies the folder into agent-market (and src/bots/bot.ids.ts beside it); edit it here, never there.
  */
 import type { BotColor, BotId } from "../../bots/bot.ids.ts";
 
 export * from "../../bots/bot.ids.ts";
 
-/** The 13 preset roles: drawn as people (person.drawings.ts). */
+/** The 13 preset roles, each with an emblem of its job (person.drawings.ts). */
 export type PersonId = "manager" | "architect" | "researcher" | "coder" | "reviewer" | "writer" | "steward" | "releaser" | "tester" | "debugger" | "seo" | "toolsmith" | "critic";
-/** Drawn as robots: the 20 other faces, and the manager's robot, which is the product's logo. */
-export type RobotId = Exclude<BotId, PersonId> | "manager";
-
-/** Head outline: `box` is the classic rounded square, `square` sharper, `round` a capsule. */
-export type BotHead = "box" | "square" | "round";
-export type BotMouth = "none" | "grille" | "smile" | "teeth" | "o";
-export type BotEyes = "round" | "happy" | "sleepy" | "tall" | "dots" | "angry" | "star" | "visor" | "wave" | "wink" | "dash" | "cyclops" | "x" | "heart";
-export interface RobotLook { head: BotHead; eyes: BotEyes; mouth: BotMouth; accessory: string }
-
-const d = (head: BotHead, eyes: BotEyes, mouth: BotMouth, accessory: string): RobotLook => ({ head, eyes, mouth, accessory });
-
-/** What makes each robot recognisable without its colour: head, eyes, mouth and accessory. */
-export const ROBOT_LOOK: Record<RobotId, RobotLook> = {
-  manager: d("box", "round", "none", "headset"),
-  sprout: d("round", "dots", "smile", "leaf"),
-  blaze: d("square", "angry", "teeth", "flame"),
-  nova: d("box", "star", "o", "star"),
-  bolt: d("square", "visor", "grille", "bolt"),
-  radio: d("box", "wave", "grille", "waves"),
-  king: d("round", "happy", "smile", "crown"),
-  angel: d("round", "sleepy", "o", "halo"),
-  imp: d("square", "angry", "smile", "horns"),
-  rookie: d("box", "wink", "smile", "cap"),
-  cozy: d("round", "dash", "smile", "beanie"),
-  knight: d("square", "visor", "none", "plume"),
-  aviator: d("box", "round", "grille", "aviator"),
-  chef: d("round", "dots", "o", "toque"),
-  wizard: d("box", "star", "none", "wizard-hat"),
-  kitty: d("round", "tall", "o", "cat-ears"),
-  bunny: d("round", "heart", "teeth", "bunny-ears"),
-  whirly: d("box", "x", "smile", "propeller"),
-  cyclops: d("square", "cyclops", "grille", "antennae"),
-  punk: d("square", "x", "teeth", "mohawk"),
-  bow: d("round", "wink", "o", "bow"),
-};
+/** The 20 other faces (person.drawings.extra.ts). */
+export type ExtraId = Exclude<BotId, PersonId>;
 
 const own = (color: BotColor) => ({ color });
 
-/** Each face's own colour: a robot's head, or the choice that gives a person the tile as drawn. */
+/** Each face's own colour: the choice that gives a person the tile as drawn (and the logo robot its head). */
 export const BOT_DESIGN: Record<BotId, { color: BotColor }> = {
   manager: own("violet"), architect: own("blue"), researcher: own("cyan"), coder: own("green"), reviewer: own("orange"), writer: own("amber"),
   steward: own("pink"), releaser: own("red"), tester: own("teal"), debugger: own("indigo"), seo: own("lime"), toolsmith: own("amber"), critic: own("indigo"),
