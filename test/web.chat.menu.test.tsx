@@ -33,14 +33,14 @@ const header = (over: object = {}) => renderToStaticMarkup(createElement(Workspa
 const rowOf = (html: string, id: string) => { const at = html.indexOf(`data-chat-row="${id}"`); return at < 0 ? "" : html.slice(at, html.indexOf("</li>", at)); };
 /** The entries of the chat menu in `html`, by id, in order. */
 const entries = (html: string): string[] => { const at = html.indexOf("data-chat-menu"); return at < 0 ? [] : [...html.slice(at).matchAll(/data-more="([\w-]+)"/g)].map((m) => m[1]!); };
-const ORDER = ["rename", "pin", "mark", "up", "down", "select", "restore", "archive", "delete", "board", "details"];
+const ORDER = ["rename", "pin", "mark", "up", "down", "select", "restore", "archive", "board", "details", "delete"];
 const text = (html: string) => html.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
 
 describe("F4 one menu for a chat", () => {
   test("the header, an open chat, an earlier one and an archived one all draw the same menu, each with what it can do there", () => {
     const html = rail();
-    expect(entries(header())).toEqual(["rename", "pin", "mark", "archive", "delete", "details"]);
-    expect(entries(rowOf(html, "a"))).toEqual(["rename", "pin", "mark", "up", "down", "select", "archive", "delete", "board", "details"]);
+    expect(entries(header())).toEqual(["rename", "pin", "mark", "archive", "details", "delete"]);
+    expect(entries(rowOf(html, "a"))).toEqual(["rename", "pin", "mark", "up", "down", "select", "archive", "board", "details", "delete"]);
     expect(entries(rowOf(html, "old"))).toEqual(["rename", "select", "archive", "delete"]);
     const kept = renderToStaticMarkup(createElement(ArchivedRow, { title: "Kept", lastTs: null, onRestore: noop, onDelete: noop }));
     expect(entries(kept)).toEqual(["restore", "delete"]);

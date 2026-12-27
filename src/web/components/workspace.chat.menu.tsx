@@ -2,8 +2,9 @@ import { useState } from "react";
 import { Archive, ArchiveRestore, ArrowDown, ArrowRightLeft, ArrowUp, EllipsisVertical, ExternalLink, Info, ListChecks, Mail, MailOpen, MessageSquareText, Minimize2, Pencil, Pin, PinOff, SquareKanban, Trash2, type LucideIcon } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
-import { ROW_MORE } from "@/components/workspace.recents.parts.tsx";
+import { ROW_MORE, ROW_MORE_SHOWN } from "@/components/workspace.recents.parts.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
+import { cn } from "@/lib/cn.ts";
 import { forGoodNote } from "@/lib/workspace.chats.clean.ts";
 import { TRAY_SHORTCUT } from "@/lib/workspace.tray.ts";
 import { words } from "../../lang/lang.ts";
@@ -16,7 +17,7 @@ const SAY = words(
   },
   {
     group: "Chat ini", mine: "Pesan Anda", minimize: "Kecilkan chat", rename: "Ganti nama", next: "Lanjut di chat baru", pin: "Sematkan", unpin: "Lepas sematan", read: "Tandai sudah dibaca", unread: "Tandai belum dibaca", up: "Naikkan", down: "Turunkan", select: "Pilih", restore: "Pulihkan", archive: "Arsipkan",
-    del: "Hapus selamanya", board: "Buka Work board", details: "Rincian chat", technical: "Buka tampilan teknis", delTitle: (title) => `Hapus “${title}” selamanya?`, delThis: "Hapus chat ini selamanya?", cancel: "Tidak jadi",
+    del: "Hapus selamanya", board: "Buka papan kerja", details: "Rincian chat", technical: "Buka tampilan teknis", delTitle: (title) => `Hapus “${title}” selamanya?`, delThis: "Hapus chat ini selamanya?", cancel: "Tidak jadi",
     actionsFor: (title) => `Aksi untuk ${title}`, moreFor: (title) => `Menu untuk ${title}`, actions: "Menu chat",
   },
 );
@@ -65,14 +66,15 @@ export function ChatMenuItems({ chat: c }: { chat: ChatActions }) {
       {c.onRestore && item("restore", t.restore, ArchiveRestore, c.onRestore)}
       {c.onNext && item("next", t.next, ArrowRightLeft, c.onNext)}
       {c.onArchive && item("archive", t.archive, Archive, c.onArchive)}
-      {c.onDelete && (
-        <button type="button" role="menuitem" data-more="delete" disabled={!!c.block} title={c.block ?? undefined} className={`${MENU_ITEM} text-tone-danger-fg disabled:opacity-60`} onClick={(e) => closeMenu(e, c.onDelete!)}>
-          <Trash2 aria-hidden className="size-4 flex-none" /><span className="min-w-0"><span className="block">{t.del}</span>{c.block && <span className="block text-xs whitespace-normal text-muted-foreground">{c.block}</span>}</span>
-        </button>
-      )}
       {c.onBoard && item("board", t.board, SquareKanban, c.onBoard)}
       {c.onDetails ? item("details", t.details, Info, c.onDetails)
         : c.details && <a role="menuitem" data-more="details" href={c.details} onClick={(e) => closeMenu(e, () => {})} className={MENU_ITEM}><ExternalLink aria-hidden className="size-4 flex-none text-muted-foreground" />{t.technical}</a>}
+      {c.onDelete && <>
+        <div role="separator" className="my-1 h-px bg-border" />
+        <button type="button" role="menuitem" data-more="delete" disabled={!!c.block} title={c.block ?? undefined} className={`${MENU_ITEM} text-tone-danger-fg disabled:opacity-60`} onClick={(e) => closeMenu(e, c.onDelete!)}>
+          <Trash2 aria-hidden className="size-4 flex-none" /><span className="min-w-0"><span className="block">{t.del}</span>{c.block && <span className="block text-xs whitespace-normal text-muted-foreground">{c.block}</span>}</span>
+        </button>
+      </>}
     </div>
   );
 }
@@ -82,13 +84,13 @@ export const DeleteChatDialog = ({ title, open, onCancel, onConfirm }: { title?:
   <ConfirmDialog open={open} destructive title={title ? SAY().delTitle(title) : SAY().delThis} confirmLabel={SAY().del} cancelLabel={SAY().cancel} onCancel={onCancel} onConfirm={onConfirm} body={forGoodNote()} />
 );
 
-/** The ⋮ of a chat's row, with its menu and the question before a delete. */
-export function ChatMenuButton({ title, chat }: { title: string; chat: ChatActions }) {
+/** The ⋮ of a chat's row, with its menu and the question before a delete. `current`: the open chat's ⋮ shows without hover. */
+export function ChatMenuButton({ title, chat, current }: { title: string; chat: ChatActions; current?: boolean }) {
   const [asking, setAsking] = useState(false);
   return (
     <>
       <Popover align="end" label={SAY().actionsFor(title)} trigger={(p) => (
-        <button type="button" data-row-menu={title} aria-haspopup="menu" aria-label={SAY().moreFor(title)} {...p} className={ROW_MORE}><EllipsisVertical aria-hidden className="size-3.5" /></button>
+        <button type="button" data-row-menu={title} aria-haspopup="menu" aria-label={SAY().moreFor(title)} {...p} className={cn(ROW_MORE, current && ROW_MORE_SHOWN)}><EllipsisVertical aria-hidden className="size-3.5" /></button>
       )}>
         <div role="menu" aria-label={SAY().actions} className="min-w-52"><ChatMenuItems chat={{ ...chat, onDelete: chat.onDelete && (() => setAsking(true)) }} /></div>
       </Popover>

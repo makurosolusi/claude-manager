@@ -1,7 +1,10 @@
+import { useState, useSyncExternalStore } from "react";
 import { History } from "lucide-react";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { ProjectName } from "@/components/name.mark.tsx";
-import { ROW } from "@/components/workspace.recents.tsx";
+import { ChatMenuButton, type ChatActions } from "@/components/workspace.chat.menu.tsx";
+import { openMenu, ROW } from "@/components/workspace.recents.tsx";
+import { RenameField, ROW_ROOM } from "@/components/workspace.recents.parts.tsx";
 import { RowMeta } from "@/components/workspace.projects.mark.tsx";
 import { isCentralRow } from "@/lib/central.ts";
 import { cn } from "@/lib/cn.ts";
@@ -27,26 +30,44 @@ export const latestChats = (managers: readonly ManagerRow[], roots: readonly Wor
     .sort((a, b) => lastAt(b.m).localeCompare(lastAt(a.m)))
     .slice(0, LATEST_MAX);
 
+/** What the projects tree, downloaded later, can do with a chat; undefined for a chat it does not list. */
+export type LatestMenu = (id: string) => { of: (onRename: () => void) => ChatActions; rename: (name: string, undone: () => void) => void } | undefined;
+let offered: LatestMenu | undefined;
+const watchers = new Set<() => void>();
+const set = (next: LatestMenu | undefined) => { offered = next; for (const tell of watchers) tell(); };
+const watch = (tell: () => void) => { watchers.add(tell); return () => { watchers.delete(tell); }; };
+/** Puts the menu on the latest rows; the returned call takes it back. */
+export const offerLatestMenu = (next: LatestMenu) => { set(next); return () => set(undefined); };
+
+/** One latest chat: a link, with the chat's ⋮ beside it, or the name box while he renames it. */
+function LatestRow({ m, root, title, menu, href, onNavigate }: LatestChat & { title: string; menu: ReturnType<LatestMenu>; href: string; onNavigate: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [named, setNamed] = useState<{ was: string; name: string }>(); // the new name shows at once, until the list brings it
+  const shown = named?.was === title ? named.name : title;
+  if (editing && menu) return <RenameField title={shown} onDone={(name) => { setEditing(false); if (name) { setNamed({ was: title, name }); menu.rename(name, () => setNamed(undefined)); } }} />;
+  const state = stateOfRow(m);
+  return (
+    <li className="group/row relative" onContextMenu={openMenu}>
+      <a href={href} onClick={onNavigate} className={cn(ROW, "h-auto min-h-12 py-1.5 max-sm:h-auto", menu && ROW_ROOM)}>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight [&_[data-slot=meta]]:flex-nowrap">
+          <span className="line-clamp-2 [overflow-wrap:anywhere]">{shown}</span>
+          <RowMeta who={whoOf({ agent: m.agent, ...(m.callName && m.animal ? { call: callNameOf(m), animal: m.animal } : {}) })} state={state} mark={markOf(state)} words={chatWords(state)} tail={<ProjectName name={root.name} className="max-w-full shrink-[9999]" />} at={lastAt(m)} />
+        </span>
+      </a>
+      {menu && <ChatMenuButton title={shown} chat={menu.of(() => setEditing(true))} />}
+    </li>
+  );
+}
+
 /** "Latest chats": title, what it does now, its project and how long ago; one tap opens it. */
 export function LatestChats({ chats, titleOf, hrefOf, onNavigate }: { chats: readonly LatestChat[]; titleOf: (m: ManagerRow) => string; hrefOf: (root: string, chat: string) => string; onNavigate: () => void }) {
+  const menu = useSyncExternalStore(watch, () => offered, () => undefined);
   if (!chats.length) return null;
   return (
     <section aria-label={SAY().latest} className="flex-none border-b px-1.5 pb-2">
       <h2 className="flex h-14 items-center gap-1.5 px-2 text-sm font-semibold"><History aria-hidden className="size-4 shrink-0 text-muted-foreground" />{SAY().latest}</h2>
       <ul className="flex flex-col">
-        {chats.map(({ m, root }) => {
-          const state = stateOfRow(m);
-          return (
-            <li key={m.id}>
-              <a href={hrefOf(root.id, m.id)} onClick={onNavigate} className={cn(ROW, "h-auto min-h-12 py-1.5 max-sm:h-auto")}>
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-                  <span className="line-clamp-2 [overflow-wrap:anywhere]">{titleOf(m)}</span>
-                  <RowMeta who={whoOf({ agent: m.agent, ...(m.callName && m.animal ? { call: callNameOf(m), animal: m.animal } : {}) })} state={state} mark={markOf(state)} words={chatWords(state)} tail={<ProjectName name={root.name} className="max-w-full" />} at={lastAt(m)} />
-                </span>
-              </a>
-            </li>
-          );
-        })}
+        {chats.map(({ m, root }) => <LatestRow key={m.id} m={m} root={root} title={titleOf(m)} menu={menu?.(m.id)} href={hrefOf(root.id, m.id)} onNavigate={onNavigate} />)}
       </ul>
     </section>
   );
