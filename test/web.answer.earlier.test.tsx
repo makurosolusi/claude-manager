@@ -34,6 +34,20 @@ describe("an earlier answer", () => {
     expect(parts(old)).toBe(parts(draw([], view)));
   });
 
+  test("a failed step keeps its mark, as the live one has it", () => {
+    const view = live(
+      { type: "user", uuid: "u1", text: "Go" },
+      { type: "message", msgId: "m1", text: "Ran it.", toolUses: [{ id: "c1", name: "Bash", input: { command: "echo c1" } }] },
+      { type: "tool_result", toolUseId: "c1", isError: true, preview: "Exit code 1" },
+    );
+    const failed: Partial<UiMessage> = { tools: ["Bash"], steps: [{ id: "c1", name: "Bash", input: { command: "echo c1" }, status: "error", preview: "Exit code 1" }] };
+    const old = draw([said("u1", "user", "Go"), said("m1", "assistant", "Ran it.", failed)]);
+    const group = (html: string) => { const row = rows(html).find((r) => r.startsWith('<li id="msg-m1"'))!; return row.slice(row.indexOf('<div data-voice="note"'), row.indexOf("</button></div>")); };
+    expect(group(old)).toContain("1 note");
+    expect(group(old)).not.toContain('aria-label="done"');
+    expect(group(old)).toBe(group(draw([], view)));
+  });
+
   test("can be found and jumped to by its id, as a live one can", () => {
     expect(draw([said("u1", "user", "Go"), said("m1", "assistant", "First"), said("m2", "assistant", "Second")]).match(/id="msg-[^"]+"/g)).toEqual(['id="msg-u1"', 'id="msg-m1"', 'id="msg-m2"']);
   });

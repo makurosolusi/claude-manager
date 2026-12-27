@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { appendFileSync, closeSync, mkdirSync, openSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CHUNK_BYTES, findTranscript, lastLineEnd, MAX_PAGE_LIMIT, readPage, toMessage } from "../src/managers/transcript.read.ts";
+import { toolLine } from "../src/web/lib/chat.tool.line.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ID = "4b0cf840-1111-4222-8333-444455556666"; // test-only synthetic session id
@@ -235,5 +236,34 @@ describe("readPage", () => {
     expect(p.items[0]).toMatchObject({ id: entry.uuid, role: "user", images: [{ key: `t.${ID}.0.0`, mime: "image/png", size: 70 }] });
     expect(p.items[1]!.steps).toEqual([{ id: "toolu_s", name: "mcp__browser__screenshot", input: { url: "http://x" }, images: [{ key: `t.${ID}.${resultOffset}.0`, mime: "image/png", size: 70 }] }]);
     expect(JSON.stringify(p)).not.toContain(b64);
+  });
+});
+
+describe("a step's outcome after a reload", () => {
+  const call = (id: string, name = "Bash", input: object = { command: "false" }) => JSON.stringify({ type: "assistant", uuid: `a-${id}`, message: { model: "m", content: [{ type: "tool_use", id, name, input }] } });
+  const result = (id: string, over: object) => JSON.stringify({ type: "user", uuid: `r-${id}`, toolUseResult: "x", message: { content: [{ type: "tool_result", tool_use_id: id, content: "Exit code 1", ...over }] } });
+  const stepsOf = (lines: string[], opts = {}) => readPage(writeTranscript(lines), { showUserText: true, ...opts }).items.flatMap((m) => m.steps ?? []);
+
+  test("a failed call reads as failed, with its result line", () => {
+    expect(stepsOf([call("c1"), result("c1", { is_error: true })])[0]).toMatchObject({ status: "error", preview: "Exit code 1" });
+  });
+  test("a long error is cut", () => {
+    expect(stepsOf([call("c1"), result("c1", { is_error: true, content: "e".repeat(5000) })])[0]!.preview).toHaveLength(2048);
+  });
+  test("is_error false or absent, or no result at all, reads as finished", () => {
+    const steps = stepsOf([call("c1"), result("c1", { is_error: false }), call("c2"), result("c2", {}), call("c3")]);
+    expect(steps.map((s) => [s.status, s.preview])).toEqual([[undefined, undefined], [undefined, undefined], [undefined, undefined]]);
+  });
+  test("a result outside the page leaves its call as it was", () => {
+    const path = writeTranscript([call("c1"), user(1), result("c1", { is_error: true })]);
+    const newest = readPage(path, { limit: 1, showUserText: true });
+    const older = readPage(path, { before: newest.before, limit: 1, showUserText: true });
+    expect(older.items[0]!.steps![0]!.status).toBeUndefined();
+  });
+  test("a to-do list keeps its item count, not its words", () => {
+    const todos = [{ content: "private one", status: "pending" }, { content: "private two", status: "completed" }];
+    const step = stepsOf([call("c1", "TodoWrite", { todos })])[0]!;
+    expect(toolLine({ ...step, status: "done" }).text).toBe("Updated the to-do list (2 items)");
+    expect(JSON.stringify(step)).not.toContain("private");
   });
 });
