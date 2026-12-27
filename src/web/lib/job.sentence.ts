@@ -78,7 +78,7 @@ export function jobSentence(j: JobView, now: number, off = false): JobSentence {
     if (j.pauseReason === "errors") return { level: "bad", text: [t.errors(j.failStreak), failure(j, now)].filter(Boolean).join(" ") };
     if (j.pauseReason === "budget") return { level: "warn", text: t.budget };
     if (j.pauseReason === "manager-missing") return { level: "warn", text: t.noManager };
-    return { level: "good", text: ifResumed(j, now) };
+    return { level: "good", text: off ? t.paused : ifResumed(j, now) };
   }
   const r = j.lastRun;
   if (r?.status === "running") return { level: "good", text: t.running(runWhen(r.startedAt, now)) };

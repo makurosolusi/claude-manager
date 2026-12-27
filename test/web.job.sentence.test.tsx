@@ -164,11 +164,13 @@ test("verdict: unsaved trials are not scheduled jobs", () => {
   expect(jobsVerdict([], false, NOW)).toEqual({ level: "unknown", title: "0 jobs, all paused", line: "" });
 });
 
-test("service off: an active job promises no time, in the row and on the verdict line; a paused one says what it said", () => {
+test("service off: an active job promises no time, in the row and on the verdict line; a paused one keeps only why", () => {
   expect(jobSentence(soon, NOW, true)).toEqual({ level: "warn", text: "Waits: the background service is off. Has not run yet." });
   expect(jobSentence(job({ nextDueAt: STARTED }), NOW, true).text).toStartWith("Waits: the background service is off.");
   expect(jobSentence(failing, NOW, true)).toMatchObject({ level: "bad", text: expect.stringMatching(/^Last run failed .*Waits: the background service is off\.$/) });
-  for (const j of [paused(), waiting, job({ status: "done" })]) expect(jobSentence(j, NOW, true)).toEqual(jobSentence(j, NOW));
+  for (const j of [paused({ pauseReason: "budget" }), waiting, job({ status: "done" })]) expect(jobSentence(j, NOW, true)).toEqual(jobSentence(j, NOW));
+  for (const j of [paused(), paused(loop)]) expect(jobSentence(j, NOW, true).text).toBe("Paused.");
+  inLang("id", () => expect(jobSentence(paused(), NOW, true).text).toBe("Dijeda."));
   expect(jobsVerdict([soon, later, paused()], false, NOW, true)).toEqual({ level: "warn", title: "2 jobs wait: the background service is off", line: "3 jobs · 1 paused" });
   expect(jobsVerdict([failing], false, NOW, true).line).toBe("1 job waits: the background service is off");
   expect(jobsVerdict([paused()], false, NOW, true)).toEqual(jobsVerdict([paused()], false, NOW));
