@@ -110,16 +110,70 @@ describe("request_file: a title in another language than the owner's", () => {
 });
 
 describe("requests_pending", () => {
-  test("lists this manager's open rows with channel and age", async () => {
-    const at = Date.now() - 5 * 60_000;
-    const { calls, run } = setup(() => ({ items: [{ id: 3, channel: "telegram", text: "add https\nto links", at }] }));
+  const counts = { open: 0, working: 0, manager: 0, owner: 0, until: 0, undecided: 0, material: 0 };
+  const none = { rows: [], counts, more: 0 };
+  const row = (id: number, pos: number, o: Record<string, unknown> = {}) =>
+    ({ id, title: "Wire the first part", kind: "task", status: "todo", priority: 2, managerId: "m1", parentId: null, turn: "manager", why: "not started", pos, of: 3, updatedAt: 1, ...o });
+  const message = (id: number) => ({ id, channel: "telegram", text: "add https\nto links", at: Date.now() - 5 * 60_000 });
+  const answer = (items: unknown[], open: unknown) => setup((req) => (req.verb === "tasks.inbox" ? { items } : open));
+
+  test("lists the messages first, then the open work with whose turn it is", async () => {
+    const { calls, run } = answer([message(3)], {
+      rows: [
+        row(2061, 1, { kind: "request", status: "in_progress", turn: "working", why: "a helper is working", title: "Nothing is forgotten" }),
+        row(2070, 2, { kind: "step", parentId: 2061 }),
+        row(2071, 3, { turn: "owner", why: "waits on the owner" }),
+      ],
+      counts: { ...counts, open: 3, working: 1, manager: 1, owner: 1, material: 12 },
+      more: 0,
+    });
     const r = await run("requests_pending", {});
-    expect(r.text).toMatch(/^#3 \[telegram, [45] min ago\] add https to links$/);
-    expect(calls[0]).toEqual({ verb: "tasks.inbox", args: { managerId: "m1", limit: 50 } });
+    expect(r.text.replace(/[45] min/, "5 min")).toBe([
+      "#3 [telegram, 5 min ago] add https to links",
+      "",
+      "Open work: 3 (1 working, 1 yours, 1 waits on the owner). Not counted: 12 documents and notes.",
+      "1/3 T-2061 [request, in progress, working] Nothing is forgotten: a helper is working",
+      "2/3 T-2070 [step of T-2061, todo, yours] Wire the first part: not started",
+      "3/3 T-2071 [task, todo, waits on the owner] Wire the first part: waits on the owner",
+    ].join("\n"));
+    expect(calls).toEqual([{ verb: "tasks.inbox", args: { managerId: "m1", limit: 50 } }, { verb: "tasks.hanging", args: { managerId: "m1", limit: 50 } }]);
   });
 
-  test("an empty inbox and a failing host are told plainly", async () => {
-    expect((await setup(() => ({ items: [] })).run("requests_pending", {})).text).toBe("No unfiled owner requests.");
+  test("no message and no open work are both said", async () => {
+    expect((await answer([], none).run("requests_pending", {})).text).toBe("No unfiled owner requests.\n\nNo open work.");
+  });
+
+  test("says how many rows of each list the limit left out", async () => {
+    const { calls, run } = answer([message(1), message(2), message(3)], { rows: [row(1, 1)], counts: { ...counts, open: 3, manager: 3 }, more: 2 });
+    const { text } = await run("requests_pending", { limit: 1 });
+    expect(text).toContain("(2 more messages; ask with a higher limit)");
+    expect(text).not.toContain("#2 ");
+    expect(text.split("\n").at(-1)).toBe("(2 more; ask with a higher limit)");
+    expect(calls[1]!.args).toEqual({ managerId: "m1", limit: 1 });
+  });
+
+  test("a title is one line, masked and cut at 80", async () => {
+    const secret = "sk-ant-api03-AbCdEf0123456789AbCdEf0123456789AbCdEf0123456789";
+    const title = `Rotate\nthe key ${secret} ${"and more ".repeat(20)}`.slice(0, 200);
+    const { text } = await answer([], { rows: [row(5, 1, { title })], counts: { ...counts, open: 1, manager: 1 }, more: 0 }).run("requests_pending", {});
+    const line = text.split("\n").at(-1)!;
+    expect(line).toStartWith("1/3 T-5 [task, todo, yours] Rotate the key ");
+    expect(line).not.toContain("AbCdEf0123456789");
+    expect(line.slice(line.indexOf("] ") + 2, line.lastIndexOf(": "))).toHaveLength(81);
+  });
+
+  test("an older host still gets the messages, with why the open work is missing", async () => {
+    const { run } = setup((req) => {
+      if (req.verb === "tasks.inbox") return { items: [message(3)] };
+      throw new HostCallError('unknown verb "tasks.hanging"', 400);
+    });
+    const r = await run("requests_pending", {});
+    expect(r.error).toBe(false);
+    expect(r.text).toContain("#3 [telegram");
+    expect(r.text.split("\n").at(-1)).toBe('Open work could not be read: unknown verb "tasks.hanging"');
+  });
+
+  test("a host that is down is an error", async () => {
     expect((await setup(() => { throw new Error("down"); }).run("requests_pending", {})).error).toBe(true);
   });
 });

@@ -4,12 +4,15 @@ import { ownerLangOf } from "../voice/voice.lint.ts";
 import { HostCallError } from "../host/host.client.ts";
 import { toolError, toolOk, type McpTool, type ToolResult } from "../mcp/mcp.server.ts";
 import type { ToolDeps } from "../mcp/mcp.tools.ts";
-import { ASK_REASONS, type AskReason, type NeedsVerbs, type OwnerQuestion } from "../needs/needs.types.ts";
+import { TURN_WORDS } from "../policy/carry.ts";
+import { redactSecrets } from "../policy/secret.redact.ts";
+import { ASK_REASONS,type AskReason, type NeedsVerbs, type OwnerQuestion } from "../needs/needs.types.ts";
 import { PICK_MARK, type PickLine } from "../needs/pick.types.ts";
 import { QUESTION_MAX, RECOMMEND_MAX } from "./questions.detect.ts";
 import { CLOSE_AS, CLOSE_EVIDENCE_MAX, CLOSE_IDS_MAX, CLOSE_REASON_MAX, CLOSE_RESULT_MAX, RESULT_HELP } from "./tasks.close.ts";
 import { WHY_MAX, type InboxItem, type TaskDetail } from "./tasks.types.ts";
-import type { TasksVerbs } from "./tasks.verbs.types.ts";
+import type { HangRow } from "./tasks.hanging.ts";
+import { HANGING_LIMIT, HANGING_LIMIT_MAX, type TasksVerbs } from "./tasks.verbs.types.ts";
 
 // request_file and requests_pending: how a manager turns the owner's messages (the task inbox the host fills) into board tasks.
 // Both go through the host's tasks.file / tasks.inbox verbs, which hold the rules (title shape, duplicate check, one project).
@@ -20,6 +23,7 @@ type Action = (typeof ACTIONS)[number];
 const FILE_MAX = 10;
 const PENDING_MAX = 50;
 const EXCERPT_MAX = 300;
+const OPEN_TITLE_MAX = 80;
 /** The T-n a 409 names; the host puts it only in the message text. */
 const TASK_REF = /\bT-(\d+)\b/;
 
@@ -30,7 +34,41 @@ const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim
 const rowLine = (r: InboxItem, now: number): string =>
   `#${r.id} [${r.channel}, ${Math.max(0, Math.round((now - r.at) / 60_000))} min ago] ${r.text.replace(/\s+/g, " ").slice(0, EXCERPT_MAX)}`;
 
-const LANGUAGE_NAMES = { id: "Indonesian", en: "English" } as const;
+/** The unfiled messages as lines; says how many `limit` left out. The host gives at most PENDING_MAX. */
+async function unfiledText(d: RequestDeps, limit: number): Promise<string> {
+  const { items } = (await d.call({ verb: "tasks.inbox", args: { managerId: d.managerId, limit: PENDING_MAX } })) as { items: InboxItem[] };
+  if (!items.length) return "No unfiled owner requests.";
+  const lines = items.slice(0, limit).map((r) => rowLine(r, Date.now()));
+  const full = items.length >= PENDING_MAX;
+  if (items.length > limit) lines.push(`(${items.length - limit}${full ? " or more" : ""} more messages; ask with a higher limit)`);
+  else if (full) lines.push("(there may be more messages; ask again after filing these)");
+  return lines.join("\n");
+}
+
+const oneLine = (text: string) => redactSecrets(text.replace(/\s+/g, " ").trim());
+
+function openLine(r: HangRow): string {
+  const title = oneLine(r.title);
+  const kind = r.kind === "step" && r.parentId !== null ? `step of T-${r.parentId}` : r.kind;
+  const turn = r.turn === "material" ? "" : `, ${TURN_WORDS[r.turn]}`;
+  return `${r.pos}/${r.of} T-${r.id} [${kind}, ${r.status.replace("_", " ")}${turn}] ${title.length > OPEN_TITLE_MAX ? `${title.slice(0, OPEN_TITLE_MAX)}…` : title}: ${oneLine(r.why)}`;
+}
+
+/** The manager's open work; a failure is a line of the answer, so the messages still arrive. */
+async function openText(d: RequestDeps, limit: number): Promise<string> {
+  try {
+    const { rows, counts, more } = (await d.call({ verb: "tasks.hanging", args: { managerId: d.managerId, limit } })) as TasksVerbs["tasks.hanging"]["result"];
+    if (!counts.open) return "No open work.";
+    const turns = (Object.keys(TURN_WORDS) as (keyof typeof TURN_WORDS)[]).filter((t) => counts[t]).map((t) => `${counts[t]} ${TURN_WORDS[t]}`).join(", ");
+    const material = counts.material ? ` Not counted: ${counts.material} documents and notes.` : "";
+    const left = more ? [`(${more} more${limit < HANGING_LIMIT_MAX ? "; ask with a higher limit" : ""})`] : [];
+    return [`Open work: ${counts.open} (${turns}).${material}`, ...rows.map(openLine), ...left].join("\n");
+  } catch (err) {
+    return `Open work could not be read: ${err instanceof Error ? err.message : String(err)}`;
+  }
+}
+
+const LANGUAGE_NAMES ={ id: "Indonesian", en: "English" } as const;
 
 type RequestDeps = Pick<ToolDeps, "managerId" | "call"> & {
   /** The configured `ownerLanguage`; read from the config by default. */
@@ -76,13 +114,13 @@ export function requestTools(d: RequestDeps): McpTool[] {
   return [
     {
       name: "requests_pending",
-      description: "List the owner's messages not filed yet (number, channel, age, words). File each with request_file before you act on it.",
-      inputSchema: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: PENDING_MAX } } },
+      description: "What is still open: the owner's messages not filed yet, and every open task of yours with whose turn it is. Look here before you end your work. File each message with request_file before you act on it.",
+      inputSchema: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: HANGING_LIMIT_MAX } } },
       async handler(a) {
         try {
-          const limit = typeof a.limit === "number" && a.limit >= 1 ? Math.min(PENDING_MAX, Math.floor(a.limit)) : PENDING_MAX;
-          const { items } = (await d.call({ verb: "tasks.inbox", args: { managerId: d.managerId, limit } })) as { items: InboxItem[] };
-          return toolOk(items.length ? items.map((r) => rowLine(r, Date.now())).join("\n") : "No unfiled owner requests.");
+          const limit = typeof a.limit === "number" && a.limit >= 1 ? Math.min(HANGING_LIMIT_MAX, Math.floor(a.limit)) : HANGING_LIMIT;
+          const messages = await unfiledText(d, limit);
+          return toolOk(`${messages}\n\n${await openText(d, limit)}`);
         } catch (err) {
           return toolError(`requests_pending failed: ${err instanceof Error ? err.message : String(err)}`);
         }

@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
+import { openSnapshotPath, readOpenSnapshot } from "../src/tasks/tasks.open.ts";
 import { HostCallError } from "../src/host/host.client.ts";
 import { REASON_STATUS } from "../src/cli.error.ts";
 import { makeTasksModule } from "../src/server/tasks.api.ts";
@@ -352,6 +353,105 @@ describe("tasks.list and tasks.get say whose check a request is", () => {
     for (let i = 0; i < 100; i++) s.add(`normal task ${i}`, NOW - i, { source: "manager" });
     expect(s.call("tasks.list", { limit: 100 }).items).toHaveLength(100);
     expect(calls).toBe(0);
+  });
+});
+
+describe("the open-tasks snapshot between ticks", () => {
+  /** A module with its timers running (no tick), writing under its own home; `run` restores the home afterwards. */
+  async function live(run: (s: ReturnType<typeof setup> & { logs: string[]; home: string }) => unknown, breakFolder = false) {
+    const home = mkdtempSync(join(tmpdir(), "tasks-fresh-"));
+    dirs.push(home);
+    if (breakFolder) writeFileSync(join(home, "tasks"), "a file, not a folder");
+    const before = process.env.CLAUDE_MANAGER_HOME;
+    process.env.CLAUDE_MANAGER_HOME = home;
+    const logs: string[] = [];
+    const reg = fakeReg([{ id: MID, cwd: "/tmp/proj", projectKey: "-tmp-proj", brainKey: "-tmp-proj", transcriptPath: null }]);
+    const t = startTasks({ reg, log: (l) => logs.push(l), budgetPaused: () => false, dbPath: join(home, "tasks.db"), everyMs: 3_600_000 });
+    const call = <V extends keyof TasksVerbs>(v: V, a: TasksVerbs[V]["args"]) => (t.handlers[v] as (x: unknown, c: unknown) => TasksVerbs[V]["result"])(a, {});
+    try {
+      await run({ ...t, db: t.db!, reg, call, logs, home });
+    } finally {
+      t.dispose();
+      process.env.CLAUDE_MANAGER_HOME = before;
+    }
+  }
+  /** Longer than the module's 1 s check. */
+  const pastCheck = () => Bun.sleep(1_200);
+  const open = () => readOpenSnapshot()?.managers[MID] ?? [];
+  const create = { cwd: "/tmp/proj", managerId: MID, title: "Fix the login page", by };
+
+  test("a closed task is gone as soon as the call returns", () => live((s) => {
+    const { task } = s.call("tasks.create", create);
+    expect(open().map((t) => t.id)).toEqual([task.id]);
+    s.call("tasks.close", { managerId: MID, ids: [task.id], as: "done", reason: "merged", evidence: "abc1234", result: "The login works." });
+    expect(open()).toEqual([]);
+  }));
+
+  test("a question written outside the tasks verbs shows within about a second, without a tick", () => live(async (s) => {
+    const { task } = s.call("tasks.create", create);
+    expect(open()[0]!.turn).toBe("manager");
+    s.db.run("INSERT INTO owner_questions (manager_id, project, task_id, text, asked_at) VALUES (?, '-tmp-proj', ?, 'Which one?', 1)", [MID, task.id]);
+    await pastCheck();
+    expect(open()[0]!.turn).toBe("owner");
+  }));
+
+  test("with nothing written the file is left alone", () => live(async (s) => {
+    s.call("tasks.create", create);
+    rmSync(openSnapshotPath()); // a rewrite would bring it back
+    s.call("tasks.list", {});
+    await pastCheck();
+    expect(existsSync(openSnapshotPath())).toBe(false);
+  }));
+
+  test("a snapshot that cannot be written fails no verb and is logged once", () => live(async (s) => {
+    expect(s.call("tasks.create", create).task.id).toBe(1);
+    expect(s.call("tasks.create", { ...create, title: "Second" }).task.id).toBe(2);
+    await pastCheck();
+    expect(s.logs.filter((l) => l.includes("open tasks snapshot"))).toHaveLength(1);
+  }, true));
+
+  test("after dispose nothing writes it", () => live(async (s) => {
+    s.dispose();
+    upsertTask(s.db, { project: "-tmp-proj", cwd: "/tmp/proj", managerId: MID, title: "late", source: "manager" }, "host", 1);
+    await pastCheck();
+    expect(existsSync(openSnapshotPath())).toBe(false);
+  }));
+});
+
+describe("steps left open under closed tasks", () => {
+  test("the first tick closes an old step in review once, the next one says nothing", async () => {
+    const d = mkdtempSync(join(tmpdir(), "tasks-host-"));
+    dirs.push(d);
+    const logs: string[] = [];
+    const t = startTasks({ reg: fakeReg([]), log: (l) => logs.push(l), budgetPaused: () => false, dbPath: join(d, "tasks.db"), everyMs: 3_600_000 });
+    t.dispose();
+    const add = (status: "review", parentId: number | null) => upsertTask(t.db!, { project: "p", cwd: "/p", title: "old", source: "owner", status, parentId }, "host", 1).task.id;
+    const request = add("review", null);
+    const step = add("review", request);
+    t.db!.run("UPDATE tasks SET status = 'done', result = 'finished' WHERE id = ?", [request]);
+    t.db!.run("INSERT INTO task_history (task_id, at, by, kind, field, old, new) VALUES (?, 2, 'host', 'status', 'status', 'review', 'done')", [request]);
+    await t.tick();
+    expect(getTask(t.db!, step)!.status).toBe("done");
+    const said = () => logs.filter((l) => l.includes("left open under closed tasks"));
+    expect(said()).toEqual(["tasks: closed 1 steps left open under closed tasks"]);
+    const rows = listHistory(t.db!, step).items.length;
+    await t.tick();
+    expect(listHistory(t.db!, step).items).toHaveLength(rows);
+    expect(said()).toHaveLength(1);
+  });
+});
+
+describe("tasks.hanging", () => {
+  test("gives the first rows without documents, how many are left, and counts of all", () => {
+    const s = setup();
+    for (let i = 0; i < 60; i++) upsertTask(s.db, { project: "-tmp-proj", cwd: "/tmp/proj", managerId: MID, title: `task ${i}`, source: "manager", status: "todo" }, "host", i);
+    upsertTask(s.db, { project: "-tmp-proj", cwd: "/tmp/proj", managerId: MID, title: "a plan", source: "manager", kind: "plan", status: "todo" }, "host", 1);
+    const r = s.call("tasks.hanging", { managerId: MID });
+    expect([r.rows.length, r.more, r.counts.open, r.counts.manager, r.counts.material]).toEqual([50, 10, 60, 60, 1]);
+    expect(s.call("tasks.hanging", { project: "-TMP-proj", limit: 200 }).rows).toHaveLength(60);
+    expect(s.call("tasks.hanging", { managerId: "nobody" }).rows).toEqual([]);
+    for (const limit of [0, 201, 1.5, "5" as unknown as number]) expect(() => s.call("tasks.hanging", { limit })).toThrow(CliError);
+    expect(HOST_VERBS).toContain("tasks.hanging");
   });
 });
 

@@ -1,8 +1,13 @@
 import type { Proof, ProofShareArgs } from "../proofs/proofs.types.ts";
 import type { DecisionAct, RequestDecision, RequestDetail, RequestsPage } from "./requests.types.ts";
+import type { HangCounts, HangRow } from "./tasks.hanging.ts";
 import type { InboxChannel, InboxItem, InboxState, Task, TaskAnalytics, TaskDetail, TaskDigest, TaskHistory, TaskPage, TaskPriority, TaskStatus } from "./tasks.types.ts";
 import type { HostSample } from "./tasks.usual.ts";
 import type { TimelineFilter, TimelineKind, TimelinePage, TimelineProject } from "./timeline.types.ts";
+
+/** Rows of `tasks.hanging` without a `limit`, and the most one call returns. */
+export const HANGING_LIMIT = 50;
+export const HANGING_LIMIT_MAX = 200;
 
 /** Filters and keyset cursor of `tasks.list`; `agent` matches the assignee name or role, `q` is a search (search.match.ts). */
 export interface TasksListArgs {
@@ -44,6 +49,8 @@ export interface RequestsVerbs {
  */
 export interface TasksVerbs {
   "tasks.list": { args: TasksListArgs; result: TaskPage };
+  /** Every open row but documents and notes, with whose turn it is (tasks.hanging.ts); `more` = rows past `limit`, `counts` covers all. Read-only. */
+  "tasks.hanging": { args: { managerId?: string; project?: string; limit?: number }; result: { rows: HangRow[]; counts: HangCounts; more: number } };
   /** A manager shares proof of a task of its own project (proofs.host.ts). */
   "tasks.proof.add": { args: ProofShareArgs; result: Proof };
   "tasks.get": { args: { id: number; historyBefore?: number }; result: TaskDetail };

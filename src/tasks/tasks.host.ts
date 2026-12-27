@@ -22,6 +22,8 @@ import { mirrorOps, nextEpoch, scopeOf, type MirrorOp, type MirrorState } from "
 import { ownerHandlers } from "./tasks.owner.ts";
 import { writeOpenSnapshot } from "./tasks.open.ts";
 import { sweepMergedReview } from "./tasks.sweep.ts";
+import { sweepSteps } from "./tasks.sweep.steps.ts";
+import { hangingOf } from "./tasks.hanging.ts";
 import { fire, mirrored, syncRemoved, syncReview, syncRuns, type SyncCtx, type TasksHost } from "./tasks.sync.ts";
 import { getTask, listHistory, listTasks, runsOf, setOrigin, subtasksOf, updateFields, upsertTask } from "./tasks.store.ts";
 import { indexDocs } from "./tasks.docs.ts";
@@ -31,7 +33,7 @@ import { capture, fileRows, listInbox, nudgeInbox, pruneInbox, renameVerb, tasks
 import { noteReply } from "./tasks.reply.ts";
 import { DIGEST_OPEN_MAX, DOC_INDEX_EVERY, isOwnRequest, OPEN_STATUSES, TASK_STATUSES, TASKS_TICK_MS, taskRef, type Task, type TaskStatus } from "./tasks.types.ts";
 import type { TypedArgs } from "./questions.host.ts";
-import type { TasksListArgs, TasksVerbs } from "./tasks.verbs.types.ts";
+import { HANGING_LIMIT, HANGING_LIMIT_MAX, type TasksListArgs, type TasksVerbs } from "./tasks.verbs.types.ts";
 
 // The task system inside the host (plan §1, §9): one ticker every TASKS_TICK_MS folds the managers' TaskCreate/TaskUpdate calls,
 // worker runs, verify records, merges and brain tasks into tasks.db, and the `tasks.*` verbs read and write it.
@@ -42,6 +44,8 @@ const TOKENS_READ_MAX = 64 * 1024 * 1024;
 const AUTO_DEDUPE_MS = 15 * 60_000;
 /** Distinct failure lines remembered so a lasting failure is logged once, not every tick. */
 const LOGGED_MAX = 500;
+/** How soon a write from outside the `tasks.*` verbs (a question, a handover, the board) reaches the open-tasks snapshot. */
+const SNAPSHOT_CHECK_MS = 1_000;
 
 export interface TasksDeps {
   reg: TasksHost;
@@ -130,6 +134,8 @@ const openWritten = new WeakMap<Database, string>();
 /** Ticks run per database, so the docs index runs on every DOC_INDEX_EVERY-th one. */
 const ticks = new WeakMap<Database, number>();
 
+const writeSnapshot = (db: Database) => void openWritten.set(db, writeOpenSnapshot(db, openWritten.get(db) ?? null));
+
 /** One tick: each manager's mirror and runs, removed managers, Review completion, finished requests, brains, then at most one token sum. */
 export async function tasksTick(s: SyncCtx, finish: Finish): Promise<void> {
   const managers = s.host.list();
@@ -144,6 +150,10 @@ export async function tasksTick(s: SyncCtx, finish: Finish): Promise<void> {
   await step("removed managers", () => syncRemoved(s, new Set(managers.map((m) => m.id))));
   await step("merged review sweep", async () => void (await sweepMergedReview(s)));
   await step("review check", () => syncReview(s));
+  await step("steps under closed tasks", async () => {
+    const closed = sweepSteps(s.db, s.now());
+    if (closed > 0) s.log(`tasks: closed ${closed} steps left open under closed tasks`);
+  });
   await step("finished requests", () => finish.tick());
   const brains = new Map(managers.map((m) => [m.brainKey, m.cwd]));
   for (const [key, cwd] of brains) await step(`brain ${key}`, () => syncBrain(s, key, cwd));
@@ -157,7 +167,7 @@ export async function tasksTick(s: SyncCtx, finish: Finish): Promise<void> {
   if (n % DOC_INDEX_EVERY === 1) {
     for (const m of new Map(managers.map((x) => [x.projectKey, x.cwd]))) await step(`docs of ${m[0]}`, async () => void indexDocs(s.db, m[0], m[1], s.now(), s.log));
   }
-  await step("open tasks snapshot", async () => void openWritten.set(s.db, writeOpenSnapshot(s.db, openWritten.get(s.db) ?? null)));
+  await step("open tasks snapshot", async () => writeSnapshot(s.db));
   const job = s.db.query<{ managerId: string; runKey: string; path: string }, []>(`SELECT manager_id AS managerId, run_key AS runKey, transcript AS path
     FROM task_runs WHERE tokens IS NULL AND transcript IS NOT NULL AND ended_at IS NOT NULL ORDER BY ended_at LIMIT 1`).get();
   if (!job) return;
@@ -175,7 +185,7 @@ const listArgs = (a: TasksListArgs): TasksListArgs => {
 };
 
 const TASK_VERBS = ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.assign", "tasks.comment", "tasks.analytics", "tasks.digest",
-  "tasks.capture", "tasks.inbox", "tasks.byMessage", "tasks.usual", "tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close", "tasks.decide", "tasks.rename", "tasks.proof.add"] as const satisfies readonly (keyof TasksVerbs)[];
+  "tasks.capture", "tasks.inbox", "tasks.byMessage", "tasks.usual", "tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close", "tasks.decide", "tasks.rename", "tasks.proof.add", "tasks.hanging"] as const satisfies readonly (keyof TasksVerbs)[];
 /** What the needs list reads while the database is closed: nothing, and it says so. */
 const NO_FINISH: Pick<Finish, "asks" | "closed"> = { asks: () => ({ items: [], complete: false }), closed: () => [] };
 /** Exit code the host socket passes through as the HTTP status: the task system is down, the host is not. */
@@ -221,6 +231,16 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     told = last;
     d.onChanged?.(ids);
   });
+  let snapshotAt = -1;
+  /** Rewrites the open-tasks snapshot when this connection has written anything since the last time. */
+  const freshSnapshot = () => guarded("open tasks snapshot", () => {
+    const { n } = db.query<{ n: number }, []>("SELECT total_changes() AS n").get()!;
+    if (n === snapshotAt) return;
+    writeSnapshot(db);
+    snapshotAt = n;
+  });
+  const snapshotTimer = setInterval(freshSnapshot, SNAPSHOT_CHECK_MS);
+  snapshotTimer.unref();
   const holds = decisions({ db, host: d.reg, log: d.log, now, budgetPaused: d.budgetPaused });
   let running: Promise<void> | null = null;
   const tick = () => (running ??= (markTick("tasks"), guarded("returning put-off requests", holds.returnDue), tasksTick(s, finish)).finally(() => { running = null; tellChanged(); }));
@@ -253,6 +273,14 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
       return { task, ...checkOf(task), subtasks, history: h.items, historyNext: h.next, runs,
         evidence: runs.flatMap((r) => (r.rid && r.evidence ? [{ rid: r.rid, ...r.evidence }] : [])), bounces: taskBounces(db, task.id),
         ...detailProofs(db, [task, ...subtasks], log) };
+    },
+    "tasks.hanging": (a) => {
+      for (const k of ["managerId", "project"] as const) if (a?.[k] !== undefined && typeof a[k] !== "string") throw new CliError(`${k} must be a string`);
+      const limit = a?.limit === undefined ? HANGING_LIMIT : a.limit;
+      if (!Number.isInteger(limit) || limit < 1 || limit > HANGING_LIMIT_MAX) throw new CliError(`limit must be a whole number from 1 to ${HANGING_LIMIT_MAX}`);
+      const { rows, counts } = hangingOf(db, { ...(a?.managerId === undefined ? {} : { managerId: a.managerId }), ...(a?.project === undefined ? {} : { project: a.project }), now: now() });
+      const work = rows.filter((r) => r.turn !== "material");
+      return { rows: work.slice(0, limit), counts, more: Math.max(0, work.length - limit) };
     },
     "tasks.analytics": (a) => {
       if (typeof a?.since !== "number" || !Number.isFinite(a.since)) throw new CliError("since must be epoch milliseconds");
@@ -300,7 +328,12 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
   const handlers = { ...Object.fromEntries(Object.entries({ ...verbs, "tasks.finish": finish.handle }).map(([verb, run]) => [verb, (a: never) => {
     const res = run(a);
     tellChanged();
+    freshSnapshot();
     return res;
   }])), "tasks.proof.add": shareProof } as HostHandlers;
-  return { handlers, dispose: () => clearInterval(timer), db, tick, finish, turnEnded: (id) => guarded(`noting the end of a turn of manager ${id}`, () => turnEnded(db, id, now())) };
+  const dispose = () => {
+    clearInterval(timer);
+    clearInterval(snapshotTimer);
+  };
+  return { handlers, dispose, db, tick, finish, turnEnded: (id) => guarded(`noting the end of a turn of manager ${id}`, () => turnEnded(db, id, now())) };
 }

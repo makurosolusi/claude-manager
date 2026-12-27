@@ -152,7 +152,7 @@ function fit(lines: string[], room: number, more?: (n: number) => string): strin
   return none && none.length <= room ? none : `(${lines.length} left out)`;
 }
 
-const TURN_WORDS: Record<Exclude<Turn, "material">, string> = { working: "working", manager: "yours", owner: "waits on the owner", until: "put off", undecided: "undecided" };
+export const TURN_WORDS: Record<Exclude<Turn, "material">, string> = { working: "working", manager: "yours", owner: "waits on the owner", until: "put off", undecided: "undecided" };
 const COUNT_ORDER = ["working", "manager", "owner", "until", "undecided"] as const;
 const LIST_ORDER = ["manager", "working", "owner", "until", "undecided"] as const;
 export const OPEN_WORK_TITLE = "Open work: every item";
