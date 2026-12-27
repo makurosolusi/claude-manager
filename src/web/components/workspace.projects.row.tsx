@@ -1,7 +1,7 @@
 import { useRef, useState, type ComponentType, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronRight, CircleCheck, Coins, Ellipsis, FolderGit2, GitBranch, GripVertical, type LucideIcon } from "lucide-react";
 import { CURRENT, CURRENT_PARENT } from "@/components/workspace.projects.box.ts";
-import { ROW_MORE } from "@/components/workspace.recents.parts.tsx";
+import { RenameLine, ROW_MORE, type RenameDone } from "@/components/workspace.recents.parts.tsx";
 import { isPerson } from "@/components/manager.avatar.tsx";
 import { DotLine, ReadyDot, RowMeta, StateMark, StateWords, UnreadCount, UnreadDot, unreadIn, WhoMark } from "@/components/workspace.projects.mark.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -115,7 +115,7 @@ export function Item({ id, level, label, current, expanded, h, children, classNa
 }
 
 /** A treeitem that stands for a chat; `label` and `children` take the title, which its row may show newer than the list's. */
-export type ChatRowProps = Omit<Parameters<typeof Item>[0], "label" | "children"> & { chat: ChatLine; label: (title: string) => string; children: (title: string) => ReactNode };
+export type ChatRowProps = Omit<Parameters<typeof Item>[0], "label" | "children"> & { chat: ChatLine; label: (title: string) => string; /** `onRenamed`: given while the chat is renamed, its name line becomes the name box. */ children: (title: string, onRenamed?: RenameDone) => ReactNode };
 export type ChatRowType = ComponentType<ChatRowProps>;
 const PlainChat: ChatRowType = ({ chat, label, children, ...item }) => <Item {...item} label={label(chat.title)} extra={{ title: chat.title }}>{children(chat.title)}</Item>;
 
@@ -193,7 +193,7 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
         const doing = chatWords(chat.state);
         return (
           <ChatItem key={chat.id} chat={chat} id={`chat:${chat.id}`} level={level + 1} label={() => [who, doing].filter(Boolean).join(", ")} h={h} onActivate={() => h.onOpen(home, chat.id)} className={cn(FOLD_ROW, "h-auto min-h-7 max-sm:h-auto max-sm:min-h-11")}>
-            {() => <DotLine slot="meta" parts={[<WhoMark key="who" who={{ animal: chat.animal, name: who }} mark={markOf(chat.state)} state={chat.state} />, doing && <StateWords key="state" mark={markOf(chat.state)} words={doing} bare={isPerson(chat.animal)} />]} />}
+            {(title, onRenamed) => <RenameLine title={title} onDone={onRenamed}><DotLine slot="meta" parts={[<WhoMark key="who" who={{ animal: chat.animal, name: who }} mark={markOf(chat.state)} state={chat.state} />, doing && <StateWords key="state" mark={markOf(chat.state)} words={doing} bare={isPerson(chat.animal)} />]} /></RenameLine>}
           </ChatItem>
         );
       })}
@@ -203,9 +203,9 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
         return (
           <ChatItem key={c.id} chat={c} id={`chat:${c.id}`} level={level + 1} label={(title) => `${[title, who.name, doing].filter(Boolean).join(", ")}${c.unread ? t.unread : ""}`} current={here} h={h} onActivate={() => h.onOpen(id, c.id)}
             className={cn("h-auto min-h-11 px-1.5 py-1 max-sm:h-auto", here && CURRENT)}>
-            {(title) => <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
+            {(title, onRenamed) => <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
               <span className="flex min-w-0 items-center gap-1.5">
-                <span className={cn("min-w-0 truncate", (here || c.unread) && "font-semibold")}>{title}</span>{c.unread && <UnreadDot />}
+                <RenameLine title={title} onDone={onRenamed}><span className={cn("min-w-0 truncate", (here || c.unread) && "font-semibold")}>{title}</span>{c.unread && <UnreadDot />}</RenameLine>
                 {c.at && <span className="ml-auto flex-none text-xs text-muted-foreground"><RelativeTime iso={c.at} /></span>}
               </span>
               <DotLine slot="meta" parts={[who && <WhoMark key="who" who={who} mark={markOf(c.state)} state={c.state} />, doing && <StateWords key="state" mark={markOf(c.state)} words={doing} bare={isPerson(who.animal)} />]} />

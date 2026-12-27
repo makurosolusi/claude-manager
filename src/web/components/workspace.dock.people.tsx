@@ -230,7 +230,7 @@ function PeopleBody({ s, panel = false }: { s: ReturnType<typeof usePeople>; pan
       <StaleNote what={t.stale} facts={s.read} onRetry={() => void s.read.reload()} />
       {s.problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{s.problem}</p>}
       {((!s.read.data && !s.read.fail) || (nobody && !s.chatsRead)) && <p role="status" aria-busy className="text-xs text-muted-foreground">{t.unchecked}</p>}
-      {peers && <ReachList peers={peers} own={own} now={now} canMention={canMention} conversations={s.read.data?.talks ?? []} />}
+      {peers && <ReachList peers={peers} own={own.filter((r) => !r.archived)}now={now} canMention={canMention} conversations={s.read.data?.talks ?? []} />}
       <TalkParts talks={s.talks} now={now} panel={panel} place={place} asking={contacts(s.contacts.filter((c) => c.state === "pending"))}
         others={contacts(s.contacts.filter((c) => c.state !== "pending"))} empty={nobody && s.chatsRead && empty} />
       {panel && <ShowMore left={0} onMore={() => {}} seeAll={{ href: hashHref(INBOX_PATH), label: t.inbox }} />}

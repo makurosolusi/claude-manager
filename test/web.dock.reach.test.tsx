@@ -9,6 +9,8 @@ import type { ManagerRow } from "../src/server/managers.types.ts";
 import { ReachList } from "../src/web/components/workspace.dock.reach.tsx";
 import { peopleFacts } from "../src/web/components/workspace.dock.people.tsx";
 import { DeviceName } from "../src/web/components/name.mark.tsx";
+import { readManagers } from "../src/web/lib/managers.list.shared.ts";
+import { getManagerRows, subscribeManagerRows } from "../src/web/lib/managers.list.store.ts";
 import { placeOf } from "../src/web/lib/workspace.dock.rule.ts";
 import type { PeerContact, PeerManager, PeersOverview } from "../src/web/lib/peers.client.ts";
 import { ownRows, reachRows } from "../src/web/lib/workspace.dock.reach.ts";
@@ -77,6 +79,33 @@ describe("this computer's managers are those of the project list (T-1826)", () =
     expect(names(overview([]), [sleeps])).toEqual(["Owl: Asleep · 6h ago"]);
     setCurrentLang("id");
     expect(names(overview([]), [sleeps])[0]).toStartWith("Owl: Tidur · 6 ");
+  });
+  test("an archived chat is marked to be left out, unless its manager works or waits for him; brought back it counts again", () => {
+    const rows = [
+      row("Owl", { status: "suspended", closing: true }), row("Koala", { closing: true }), row("Lynx", { status: "working", closing: true }),
+      row("Otter", { status: "needs_you", closing: true }), row("Panda"),
+    ];
+    expect(Object.fromEntries(own(rows).map((r) => [r.choice.name, !!r.archived]))).toEqual({ Owl: true, Koala: true, Lynx: false, Otter: false, Panda: false });
+    expect(own([row("Owl")])[0]!.archived).toBeUndefined();
+  });
+  test("a project whose only chat is archived leaves no heading behind", () => {
+    const all = [row("Koala"), row("Owl", { cwd: "/p/web", closing: true })];
+    const kept = own(all, { roots }).filter((r) => !r.archived);
+    const html = renderToStaticMarkup(createElement(ReachList, { peers: overview([]), own: kept, now: NOW, canMention: true, conversations: [] }));
+    expect(text(html)).toContain("Koala");
+    expect(text(html)).not.toMatch(/Owl|web/);
+  });
+  test("the card's rows take the archive mark from the read the chat list makes, without a read of their own", async () => {
+    let asked = 0;
+    const socket = { on: () => () => {} } as never;
+    const stop = subscribeManagerRows(socket, () => {}, { fetchRows: async () => { asked++; return [row("Owl")]; }, doc: { hidden: true, visibilityState: "hidden", addEventListener() {}, removeEventListener() {} } as never });
+    await Bun.sleep(0);
+    await readManagers(async () => ({ managers: [row("Owl", { closing: true })] }) as never);
+    expect(getManagerRows()?.[0]?.closing).toBe(true);
+    await readManagers(async () => ({ managers: [row("Owl")] }) as never);
+    expect(getManagerRows()?.[0]?.closing).toBeUndefined();
+    expect(asked).toBe(1);
+    stop();
   });
   test("showing a chat opens what is folded over it, and only that; the filters go when they hide it", () => {
     const group = { id: "g", name: "G", color: "blue" as const };

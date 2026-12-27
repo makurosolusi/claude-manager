@@ -1,3 +1,4 @@
+import type { ReactNode, SyntheticEvent } from "react";
 import { Check } from "lucide-react";
 import { FOCUS, TITLE_MAX } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -30,21 +31,31 @@ export const ROW_MORE = `absolute top-1/2 right-1 inline-flex size-6 -translate-
 /** Keeps a ⋮ in sight with a pointer too (merge it after ROW_MORE with `cn`). */
 export const ROW_MORE_SHOWN = "[@media(hover:hover)]:opacity-100";
 
-/** Inline name box: Enter or blur saves, Esc cancels. `onDone` gets the new name, or null when nothing changed. */
-/** After Esc out of a row's rename box: the focus goes to that row's ⋮ button, drawn again in the next frame. */
+/** After Esc out of a row's rename box: the focus goes to that row's ⋮ button. */
 const focusRowMenu = (title: string) => requestAnimationFrame(() => [...document.querySelectorAll<HTMLElement>("[data-row-menu]")].find((b) => b.dataset.rowMenu === title)?.focus());
 
-export function RenameField({ title, onDone }: { title: string; onDone: (name: string | null) => void }) {
+/** Takes the new name, or null when nothing changed. */
+export type RenameDone = (name: string | null) => void;
+
+/**
+ * A row's name line, and while `onDone` is given the name box over it: the name stays underneath, unseen, so the row and the
+ * list keep their height. Enter or blur saves, Esc cancels. Nothing done in the box reaches the row, which must not be a link or button meanwhile.
+ */
+export function RenameLine({ title, onDone, children }: { title: string; onDone?: RenameDone; children: ReactNode }) {
+  if (!onDone) return children;
   const done = (el: HTMLInputElement, save: boolean) => {
     const name = el.value.trim().slice(0, TITLE_MAX);
     onDone(save && name && name !== title ? name : null);
   };
+  const stop = (e: SyntheticEvent) => e.stopPropagation();
   return (
-    <li className="px-0.5">
+    <span className="relative flex min-w-0 flex-1">
+      <span aria-hidden className="invisible flex min-w-0 flex-1 items-center gap-1.5">{children}</span>
       <input autoFocus aria-label={SAY().chatName} defaultValue={title} maxLength={TITLE_MAX} onFocus={(e) => e.currentTarget.select()} onBlur={(e) => done(e.currentTarget, true)}
-        onKeyDown={(e) => { if (e.key === "Enter") done(e.currentTarget, true); else if (e.key === "Escape") { e.preventDefault(); done(e.currentTarget, false); focusRowMenu(title); } }}
-        className="h-8 w-full rounded-md border bg-background px-2 text-sm outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 max-sm:h-11" />
-    </li>
+        onClick={stop} onContextMenu={stop}
+        onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") done(e.currentTarget, true); else if (e.key === "Escape") { e.preventDefault(); done(e.currentTarget, false); focusRowMenu(title); } }}
+        className="absolute inset-x-0 top-1/2 h-6 w-full -translate-y-1/2 rounded-md border bg-background px-1 text-sm text-foreground outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30" />
+    </span>
   );
 }
 
