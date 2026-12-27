@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { LoaderCircle, Mic, Play, RotateCcw, Upload, Volume2 } from "lucide-react";
+import { Mic, Play, RotateCcw, Upload, Volume2 } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useMic } from "@/lib/mic.record.ts";
 import { fmtMs, type SpeechProviderId } from "@/lib/speech.client.ts";
@@ -61,7 +62,7 @@ export function TryListen({ target, name, disabled }: { target: SpeechModel | nu
       {target && <Price model={target} amount={TRY_SECONDS} />}
       <div className="flex flex-col gap-2 sm:flex-row">
         <Button type="button" className={ACTION} aria-live="polite" disabled={disabled || !target || busy || mic.state === "sending" || mic.state === "asking"} onClick={() => { setError(null); mic.toggle(); }}>
-          {recording || busy ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Mic aria-hidden />}{busy ? "Writing it down…" : label}
+          {busy || mic.state === "sending" ? <ActMark act="write" className="text-current" /> : recording ? <ActMark act="speak" className="text-current" /> : <Mic aria-hidden />}{busy ? "Writing it down…" : label}
         </Button>
         <Button type="button" variant="outline" className={ACTION} disabled={off} onClick={() => file.current?.click()}><Upload aria-hidden />Upload a clip</Button>
         {again && <Button type="button" variant="outline" className={ACTION} disabled={off} onClick={() => clip.current && run(clip.current.blob, target, clip.current.seconds)}><RotateCcw aria-hidden />Same clip with this model</Button>}
@@ -131,7 +132,7 @@ export function TrySpeak({ target, voice, lang, name, disabled }: {
       {target && <Price model={target} amount={text.trim().length} />}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <Button type="button" className={ACTION} disabled={disabled || busy || !target || !voice || !!limit || !text.trim()} onClick={speak}>
-          {busy ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Volume2 aria-hidden />}{busy ? "Speaking…" : "Play"}
+          {busy ? <ActMark act="speak" className="text-current" /> : <Volume2 aria-hidden />}{busy ? "Speaking…" : "Play"}
         </Button>
         {mine && <Button type="button" variant="outline" className={ACTION} disabled={busy} onClick={() => void play(mine.url)}><Play aria-hidden />Play again, free</Button>}
         {mine && <span role="status" className="min-w-0 break-words text-sm text-muted-foreground">{mine.line}</span>}

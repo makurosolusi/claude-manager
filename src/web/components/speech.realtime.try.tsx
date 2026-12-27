@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, ListChecks, LoaderCircle, Play, Square, TriangleAlert, Volume2 } from "lucide-react";
+import { Check, ListChecks, Play, Square, TriangleAlert, Volume2 } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Select } from "@/components/ui/select.tsx";
@@ -100,7 +101,7 @@ export function TryRealtime({ saved, lang, disabled, own }: {
       <p className="text-sm text-muted-foreground">Price: <span className="tabular-nums text-foreground">{readPrice(text.trim(), own?.model)}</span>{own && ", counted at OpenAI's price. Your server may charge something else."}</p>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <Button type="button" className={ACTION} disabled={off || !text.trim()} onClick={one}>
-          {busy === "one" ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Volume2 aria-hidden />}{busy === "one" ? "Reading…" : "Read it aloud"}
+          {busy === "one" ? <ActMark act="speak" className="text-current" /> :<Volume2 aria-hidden />}{busy === "one" ? "Reading…" : "Read it aloud"}
         </Button>
         {heard && <Button type="button" variant="outline" className={ACTION} disabled={busy === "one"} onClick={() => void play(heard.url)}><Play aria-hidden />Play again, free</Button>}
       </div>
@@ -119,7 +120,7 @@ export function TryRealtime({ saved, lang, disabled, own }: {
         <p className="text-sm text-muted-foreground">Price: <span className="tabular-nums text-foreground">{checkAllPrice(own?.model)}</span></p>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <Button type="button" variant="outline" className={ACTION} disabled={off} onClick={check}>
-            {busy === "check" ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <ListChecks aria-hidden />}{busy === "check" ? `Checking ${Math.min(reads.length + 1, TRIAL_SENTENCES.length)} of ${TRIAL_SENTENCES.length}…` : `Check ${TRIAL_SENTENCES.length} sentences`}
+            {busy === "check" ? <ActMark act="look" className="text-current" /> :<ListChecks aria-hidden />}{busy === "check" ? `Checking ${Math.min(reads.length + 1, TRIAL_SENTENCES.length)} of ${TRIAL_SENTENCES.length}…` : `Check ${TRIAL_SENTENCES.length} sentences`}
           </Button>
           {busy === "check" && <Button type="button" variant="outline" className={ACTION} onClick={() => run.current?.abort()}><Square aria-hidden />Stop</Button>}
         </div>

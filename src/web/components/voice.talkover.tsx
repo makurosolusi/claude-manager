@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { AudioLines, Copy, LoaderCircle, Square } from "lucide-react";
+import { AudioLines, Copy, Square } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { CheckList } from "@/components/voice.status.tsx";
 import { linesOf, runTalkover, type TalkoverResult } from "@/lib/talkover.check.ts";
@@ -64,7 +65,7 @@ export function TalkoverTest({ disabled }: { disabled: boolean }) {
       </div>
       {running && (
         <p role="status" aria-live="assertive" className="flex items-center gap-2 px-4 pb-3 text-lg font-medium text-foreground">
-          <LoaderCircle aria-hidden className="size-4 shrink-0 text-muted-foreground motion-safe:animate-spin" />{prompt}
+          <ActMark act="speak" size={16} />{prompt}
         </p>
       )}
       <CheckList lines={lines} />

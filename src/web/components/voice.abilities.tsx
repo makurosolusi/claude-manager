@@ -1,4 +1,5 @@
-import { Bell, CircleCheck, Info, LoaderCircle, Mic, Repeat, Send, TriangleAlert, Volume2, type LucideIcon } from "lucide-react";
+import { Bell, CircleCheck, Info, Mic, Repeat, Send, TriangleAlert, Volume2, type LucideIcon } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { Switch } from "@/components/claude.ui.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
@@ -10,7 +11,7 @@ import type { Ability, AbilityFix, AbilityId } from "@/lib/voice.abilities.ts";
 // Settings › Voice › What voice can do: one row per ability with its state, and once under the list what to do next.
 
 const ICON: Readonly<Record<AbilityId, LucideIcon>> = { mic: Mic, conversation: Repeat, replies: Volume2, updates: Bell, telegram: Send };
-const BADGE_ICON: Readonly<Record<ToneKey, LucideIcon>> = { success: CircleCheck, warning: TriangleAlert, danger: TriangleAlert, info: LoaderCircle, neutral: Info };
+const BADGE_ICON: Readonly<Record<ToneKey, LucideIcon>> = { success: CircleCheck, warning: TriangleAlert, danger: TriangleAlert, info: Info, neutral: Info };
 const UPDATES_LABEL = "Spoken updates";
 
 /** Scrolls to and rings a row of this page, then puts the cursor in its key field when it has one open. */
@@ -59,7 +60,7 @@ export function AbilityRows({ abilities, updates, disabled, shared = null }: {
                   )}
                   {a.badge && BadgeIcon && (
                     <span role="status" className="min-w-0 max-w-full">
-                      <ToneBadge wrap tone={a.badge.tone} lead={<BadgeIcon aria-hidden className={a.badge.tone === "info" ? "size-3.5 shrink-0 motion-safe:animate-spin" : "size-3.5 shrink-0"} />}>{a.badge.text}</ToneBadge>
+                      <ToneBadge wrap tone={a.badge.tone} lead={a.badge.tone === "info" ? <ActMark act="look" className="text-current" /> : <BadgeIcon aria-hidden className="size-3.5 shrink-0" />}>{a.badge.text}</ToneBadge>
                     </span>
                   )}
                   {a.fix && <FixButton fix={a.fix} />}

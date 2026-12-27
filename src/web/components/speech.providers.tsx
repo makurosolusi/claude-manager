@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from "react";
-import { CircleCheck, CircleX, KeyRound, LoaderCircle, PlugZap, TriangleAlert, type LucideIcon } from "lucide-react";
+import { CircleCheck, CircleX, Info, KeyRound, PlugZap, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { Switch } from "@/components/claude.ui.tsx";
 import { saveTokenField } from "@/components/telegram.steps.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -20,7 +21,7 @@ export const HINT: Readonly<Record<ProviderView["id"], string>> = {
   openai: "Listening and speaking models straight from OpenAI, paid per use.",
   server: "Your own server, or any service that works like OpenAI's.",
 };
-export const TONE_ICON: Readonly<Record<ToneKey, LucideIcon>> = { success: CircleCheck, warning: TriangleAlert, danger: CircleX, info: LoaderCircle, neutral: KeyRound };
+export const TONE_ICON: Readonly<Record<ToneKey, LucideIcon>> = { success: CircleCheck, warning: TriangleAlert, danger: CircleX, info: Info, neutral: KeyRound };
 const LINE_TONE: Readonly<Record<ToneKey, string>> = {
   success: "text-muted-foreground", neutral: "text-muted-foreground", info: "text-muted-foreground", warning: "text-tone-warning-fg", danger: "text-tone-danger-fg",
 };
@@ -197,7 +198,7 @@ export function ProviderPanel({ p, view, now, disabled, checking, onView, onRelo
       <div className="flex flex-col gap-3 empty:hidden" aria-live="polite">
         {ready && !text.trim() ? null : ready ? ( // no address: nothing to test, the problem above says so
           <Button type="button" variant={p.status === "refused" ? "outline" : "default"} className="w-full sm:w-auto sm:self-start" disabled={off} onClick={() => void test()}>
-            {busy === "test" ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <PlugZap aria-hidden />}{busy === "test" ? "Testing…" : dirty ? "Save and test" : "Test connection"}
+            {busy === "test" ? <ActMark act="web" className="text-current" /> : <PlugZap aria-hidden />}{busy === "test" ? "Testing…" : dirty ? "Save and test" : "Test connection"}
           </Button>
         ) : <p className="text-sm text-muted-foreground">Save the key and the connection is tested at once{p.id === "server" ? ", or turn on “This server needs no key”" : ""}. The test is free.</p>}
         <Problem text={error} />

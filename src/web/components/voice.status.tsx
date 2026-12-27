@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { CircleCheck, CircleX, Info, LoaderCircle, Mic, Play, type LucideIcon } from "lucide-react";
+import { CircleCheck, CircleX, Info, Mic, Play, type LucideIcon } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { readOnlyNote, SettingGroup } from "@/components/settings.generic.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { focusSpot } from "@/components/voice.abilities.tsx";
@@ -64,7 +65,7 @@ export function StatusLine({ view, error, disabled, onRetry }: { view: SpeechVie
         <div className="flex min-w-0 flex-col gap-1">
           <p id="voice-status-line" role={failed ? "alert" : "status"} className="flex min-w-0 items-start gap-2.5 text-base font-medium text-foreground">
             {hero.state === "loading" && !failed
-              ? <LoaderCircle aria-hidden className="mt-1 size-4 shrink-0 text-muted-foreground motion-safe:animate-spin" />
+              ? <ActMark act="look" size={16} className="mt-1" />
               : <span aria-hidden className={cn("mt-1.5 size-2.5 shrink-0 rounded-full", TONE_CLASSES[failed ? "danger" : hero.tone].dot)} />}
             <span className="min-w-0 [overflow-wrap:anywhere]">{failed ? `Couldn't load voice. ${error.message}` : hero.text}</span>
           </p>
@@ -86,7 +87,7 @@ function useTryMic(view: SpeechView) {
   const label = mic.state === "sending" ? "Writing it down…" : busy ? `Listening… ${secondsLeft(mic.elapsed, TRY_MIC_MS)}` : "Try the mic";
   const failed: CheckLine | null = mic.message ? { tone: "bad", text: mic.code === "silence" ? NOT_HEARD : mic.message } : null;
   const start = () => { setLine(null); mic.toggle(); };
-  return { busy, label, start, line: busy ? null : failed ?? line };
+  return { busy, state: mic.state, label, start, line: busy ? null : failed ?? line };
 }
 
 /** The checks. `checking`: Test everything (or the silent check on open) is running. */
@@ -100,10 +101,10 @@ export function VoiceChecks({ view, disabled, checking, lines, now, onTest }: {
       <div className="flex flex-col gap-3 px-4 py-3">
         <div className="flex flex-col gap-2 sm:flex-row">
           <Button type="button" variant="outline" className={ACTION} data-spot="voice-test" disabled={disabled || !keyed || checking} onClick={onTest}>
-            {checking ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Play aria-hidden />}{checking ? "Checking…" : "Test everything"}
+            {checking ? <ActMark act="look" className="text-current" /> : <Play aria-hidden />}{checking ? "Checking…" : "Test everything"}
           </Button>
           <Button type="button" variant="outline" className={ACTION} data-spot="voice-try-mic" aria-live="polite" disabled={disabled || !view.listenReady || mic.busy} onClick={mic.start}>
-            <Mic aria-hidden />{mic.label}
+            {mic.state === "sending" ? <ActMark act="write" className="text-current" /> : mic.state === "recording" ? <ActMark act="speak" className="text-tone-danger-fg" /> : <Mic aria-hidden />}{mic.label}
           </Button>
         </div>
         {!keyed && <p className="text-sm text-muted-foreground">Add a key in step 1 first.</p>}

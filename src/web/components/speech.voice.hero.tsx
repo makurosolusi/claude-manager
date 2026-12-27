@@ -1,4 +1,5 @@
-import { Check, LoaderCircle, Lock, Mars, Play, Sparkles, Square, TriangleAlert, Venus, Wand2 } from "lucide-react";
+import { Check, Lock, Mars, Play, Sparkles, TriangleAlert, Venus, Wand2 } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { focusSpot } from "@/components/voice.abilities.tsx";
@@ -100,8 +101,7 @@ export function VoiceHero({ answer: a, view, write, preview, byHand, busy, onAut
       <div className="flex min-w-0 items-center gap-4">
         <Button type="button" variant={playing ? "default" : "outline"} className="relative size-14 shrink-0 rounded-full p-0 [&_svg]:size-6"
           aria-label={`${action} a sample of ${voiceName}`} aria-pressed={playing} disabled={!c || !usable || !write} onClick={() => c && preview.play(c)}>
-          {loading ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : playing ? <Square aria-hidden className="fill-current" /> : <Play aria-hidden className="translate-x-0.5" />}
-          {playing && <span aria-hidden className="absolute inset-0 rounded-full ring-2 ring-primary/30 motion-safe:animate-ping" />}
+          {loading || playing ? <ActMark act="speak" size={24} className="text-current" /> : <Play aria-hidden className="translate-x-0.5" />}
         </Button>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">

@@ -64,7 +64,7 @@ describe("VoiceGallery", () => {
     expect(html).toContain('aria-label="Stop a sample of Harper" aria-pressed="true"');
     expect(html).toContain('role="alert"');
     expect(html).toContain("OpenAI has no key.");
-    expect(render({ preview: { ...IDLE, loadingKey: HARPER } })).toContain("animate-spin");
+    expect(render({ preview: { ...IDLE, loadingKey: HARPER } })).toContain('data-act="speak"');
   });
 
   test("a full compare tray leaves only Remove; read-only disables play, Use and Compare", () => {

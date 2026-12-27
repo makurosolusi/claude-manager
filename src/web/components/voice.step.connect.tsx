@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { ProviderPanel, TONE_ICON } from "@/components/speech.providers.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Step, useReveal } from "@/components/voice.step.tsx";
@@ -76,7 +77,7 @@ export function ConnectStep({ view, write, checking, now, onView, onReload }: {
                   on ? SELECTED_FILL : "hover:bg-muted/50")}>
                 <span className={cn("max-w-full truncate text-sm", on ? "font-semibold" : "font-medium text-muted-foreground")}>{p.name}</span>
                 <span className={cn("flex max-w-full items-center gap-1 text-xs", w.tone === "neutral" || w.tone === "info" ? "text-muted-foreground" : TONE_CLASSES[w.tone].text)}>
-                  <Icon aria-hidden className={cn("size-3 shrink-0", w.tone === "info" && "motion-safe:animate-spin")} /><span className="truncate">{w.text}</span>
+                  {w.tone === "info" ? <ActMark act="look" size={12} className="text-current" /> : <Icon aria-hidden className="size-3 shrink-0" />}<span className="truncate">{w.text}</span>
                 </span>
               </button>
             );
