@@ -1,3 +1,4 @@
+import { Network, ThumbsUp } from "lucide-react";
 import type { AgentRow } from "../../server/agents.types.ts";
 import { agentFacts, FactList, presenceLabel } from "@/components/agent.card.tsx";
 import { personaText } from "@/lib/persona.text.ts";
@@ -49,13 +50,13 @@ export function AgentPeek({ open, onClose, row, write, live, divisions, routed, 
         {line && live && <p className="flex flex-wrap items-center gap-2 text-sm"><StatusPill status={live.presence} pending={presenceLabel(live.presence)} mark={live.presence === "offline"} />{line}{live.task && <span className="w-full text-muted-foreground">“{live.task}”</span>}</p>}
         {p.goodFor.length > 0 && row.kind === "preset" && (
           <section aria-label={t.goodFor} className="flex flex-col gap-1.5 text-sm">
-            <h3 className="text-xs font-medium text-muted-foreground">{t.goodFor}</h3>
+            <h3 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><ThumbsUp aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{t.goodFor}</h3>
             <ul className="list-inside list-disc">{p.goodFor.map((g) => <li key={g}>{g}</li>)}</ul>
           </section>
         )}
         {divisions.length > 0 && (
           <section aria-label={t.teams} className="flex flex-col gap-1.5">
-            <h3 className="text-xs font-medium text-muted-foreground">{t.onTeams}</h3>
+            <h3 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Network aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{t.onTeams}</h3>
             <ul className="flex flex-wrap gap-1.5">{divisions.map((d) => <li key={d.id}><a className={CHIP} href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)}>{d.name}</a></li>)}</ul>
           </section>
         )}

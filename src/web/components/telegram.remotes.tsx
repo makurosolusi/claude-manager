@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Server } from "lucide-react";
 import type { NodeSummary } from "../../nodes/nodes.view.types.ts";
 import type { NodeLinkResult, TelegramStatus } from "../../telegram/telegram.verbs.types.ts";
 import { NoticeBar } from "@/components/notice.bar.tsx";
@@ -84,7 +85,7 @@ export function TelegramRemotes({ status, disabled, onChange }: Props) {
   const t = SAY();
   return (
     <section aria-label="Remotes" className="flex flex-col gap-3 border-t pt-4">
-      <h3 className="text-sm font-medium text-foreground">Remotes</h3>
+      <h3 className="flex items-center gap-1.5 text-sm font-medium text-foreground"><Server aria-hidden className="size-4 shrink-0 text-muted-foreground" />Remotes</h3>
       <p className="text-xs text-muted-foreground">{t.intro}</p>
       {stale.length > 0 && <p role="alert" className="text-sm text-tone-warning-fg">{staleText(stale)}</p>}
       {error && <NoticeBar tone="danger" onClose={() => setError(null)}>{error}</NoticeBar>}

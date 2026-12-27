@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ArrowLeft, Compass, Layers, PackageCheck, Store } from "lucide-react";
+import { ArrowLeft, Compass, Layers, PackageCheck, Store, TriangleAlert } from "lucide-react";
 import { ChoiceMenu } from "@/components/choice.menu.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import type { AgentCard, DetailResponse, InstalledResponse, LocalMarketResponse, MarketsResponse, MarketView } from "../../server/market.types.ts";
@@ -122,7 +122,7 @@ export function MarketPage({ dataVersion, params }: Pick<PageProps, "dataVersion
                   className={cn(pillClass(t.id === tab), "gap-1.5")}>
                   <Icon aria-hidden className="size-4" />{t.label}
                   {count !== undefined && count > 0 && <span className="rounded-full bg-background px-1.5 text-xs tabular-nums">{count}</span>}
-                  {t.id === "installed" && attention > 0 && <span className="size-2 rounded-full bg-tone-warning-fg" title={SAY().attention}><span className="sr-only">{SAY().needAttention(attention)}</span></span>}
+                  {t.id === "installed" && attention > 0 && <span className="inline-flex shrink-0 text-tone-warning-fg" title={SAY().attention}><TriangleAlert aria-hidden className="size-3.5" /><span className="sr-only">{SAY().needAttention(attention)}</span></span>}
                 </a>
               );
             })}

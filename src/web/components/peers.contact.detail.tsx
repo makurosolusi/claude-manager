@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { Bell, Bot, MessageSquare, TriangleAlert, UserPlus, type LucideIcon } from "lucide-react";
 import { MuteControl } from "@/components/messages.mute.tsx";
 import { ContactOff } from "@/components/messages.off.tsx";
 import { ManageButton } from "@/components/peers.contact.card.tsx";
@@ -32,9 +33,9 @@ export interface ContactDetailProps {
   onClose: () => void;
 }
 
-const Section = ({ title, children }: { title: string; children: ReactNode }) => (
+const Section = ({ title, icon: Icon, children }: { title: string; icon: LucideIcon; children: ReactNode }) => (
   <section aria-label={title} className="flex flex-col gap-2 border-b px-4 py-4 last:border-b-0 sm:px-6">
-    <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
+    <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{title}</h3>
     {children}
   </section>
 );
@@ -72,7 +73,7 @@ export function ContactDetail({ contact: c, myProjects, hidden, now, manageHint,
       <div className="min-h-0 flex-1 overflow-y-auto">
         {manageHint && <p className="border-b px-4 py-3 text-sm text-muted-foreground sm:px-6">{manageHint}</p>}
         {pending && (
-          <Section title={t.request}>
+          <Section title={t.request} icon={UserPlus}>
             <p className="text-sm text-muted-foreground">{t.joinedInvite}</p>
             <div className="flex gap-2">
               <ManageButton size="sm" hint={manageHint} onClick={() => void run(t.acceptIt, () => acceptDevice(c.deviceId))}>{t.accept}</ManageButton>
@@ -81,11 +82,11 @@ export function ContactDetail({ contact: c, myProjects, hidden, now, manageHint,
           </Section>
         )}
         {contactOff(c, settings) && (
-          <Section title={t.messages}>
+          <Section title={t.messages} icon={MessageSquare}>
             <ContactOff contact={c} settings={settings} hint={manageHint} onTurnOn={(l) => void run(t.messagesOn, () => turnOn(l.device, l.on))} />
           </Section>
         )}
-        <Section title={t.notifications}>
+        <Section title={t.notifications} icon={Bell}>
           <MuteControl name={c.name} mutedUntil={c.mutedUntil} now={now} hint={manageHint}
             onMute={(span) => void run(t.muteIt, () => muteTarget({ device: c.deviceId }, span))} />
           <p className="text-xs text-muted-foreground">{t.mutedMeans}</p>
@@ -99,11 +100,11 @@ export function ContactDetail({ contact: c, myProjects, hidden, now, manageHint,
               : <Toggle key={p} label={p} checked={sharesProject(c.perms, p)} hint={manageHint} onChange={() => perm(projectPatch(c.perms, p))} />)}
           </div>
         </Fold>
-        <Section title={t.managers}>
+        <Section title={t.managers} icon={Bot}>
           {c.blocked ? <p className="text-sm text-muted-foreground">{t.blockedNothing}</p>
             : <PeerProjects projects={c.projects} onCall={pending ? undefined : onCall} />}
         </Section>
-        <Section title={t.danger}>
+        <Section title={t.danger} icon={TriangleAlert}>
           {!c.blocked && <p className="text-sm text-muted-foreground">{t.blockMeans}</p>}
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline"

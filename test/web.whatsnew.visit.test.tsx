@@ -96,6 +96,13 @@ describe("folding", () => {
     expect(html).not.toContain("data-new");
   });
 
+  test("a category heading has its icon; one without a picture of its own gets a circle", () => {
+    const release = { ...OLD, items: (["fixed", "breaking"] as const).map((category) => ({ ...OLD.items[0]!, id: category, category, highlight: false })) };
+    const html = renderToStaticMarkup(<WhatsnewRelease release={release} open seen={SEEN} />);
+    expect(html).toMatch(/<h3[^>]*><svg[^>]*lucide-wrench[^>]*>.*?<\/svg>Fixed<\/h3>/);
+    expect(html).toMatch(/<h3[^>]*><svg[^>]*lucide-circle [^>]*>.*?<\/svg>Breaking<\/h3>/);
+  });
+
   test("search shows every match, past the fold", () => {
     expect(body(view(), undefined, "Title m").match(/data-item=/g)).toHaveLength(18);
   });

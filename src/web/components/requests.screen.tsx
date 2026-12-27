@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChartGantt, List, type LucideIcon } from "lucide-react";
+import { ChartGantt, ClipboardList, List, type LucideIcon } from "lucide-react";
 import { HostDownNotice } from "@/components/host.down.notice.tsx";
 import { FIND_WORDS, SEARCH_DEBOUNCE_MS } from "@/components/search.results.tsx";
 import { SearchField } from "@/components/search.field.tsx";
@@ -110,7 +110,7 @@ export function RequestsScreen({ project, readOnly, askHref, backHref, params, v
   return (
     <section ref={section} id={REQUESTS_REGION_ID} aria-label={REQUESTS_NAME().requests} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
       <div className={cn("mx-auto flex w-full min-w-0 shrink-0 flex-wrap items-center gap-2", !timeline && "max-w-5xl")}>
-        <h2 className="text-lg font-medium">{REQUESTS_NAME().requests}</h2>
+        <h2 className="flex items-center gap-1.5 text-lg font-medium"><ClipboardList aria-hidden className="size-4 shrink-0 text-muted-foreground" />{REQUESTS_NAME().requests}</h2>
         <SearchField ref={search} shortcut label={FIND_WORDS().requests} value={q} onChange={setQ} debounce={SEARCH_DEBOUNCE_MS} className="min-w-40 flex-1" />
         <div role="group" aria-label={SAY().layout} className="inline-flex overflow-hidden rounded-md bg-foreground/[0.04]">{tab(false, SAY().list, List)}{tab(true, SAY().timeline, ChartGantt)}</div>
         {backHref && <a href={backHref} onClick={(e) => { e.preventDefault(); location.replace(backHref); }} className={cn("inline-flex min-h-9 items-center rounded-md px-2 text-sm text-muted-foreground hover:text-foreground max-sm:min-h-11", FOCUS)}>{SAY().back}</a>}

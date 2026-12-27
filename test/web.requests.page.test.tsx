@@ -235,6 +235,7 @@ describe("the timeline", () => {
     expect(moved[1]).toBe("#/requests");
     const html = renderToStaticMarkup(createElement(RequestsScreen, { project: "/p", readOnly: false, askHref: () => undefined, params: params("#/requests?mode=timeline"), viewHref }));
     expect(html).toContain('aria-pressed="true" class="');
+    expect(html).toMatch(/<h2[^>]*><svg[^>]*lucide-clipboard-list/);
     expect(html.indexOf('aria-pressed="false"')).toBeLessThan(html.indexOf('aria-pressed="true"'));
   });
 

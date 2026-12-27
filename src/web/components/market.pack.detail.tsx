@@ -1,4 +1,4 @@
-import { ArrowLeft, BadgeCheck, CircleCheck, Layers, UserPlus } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Bot, CircleCheck, Layers, ScrollText, UserPlus } from "lucide-react";
 import type { PackDetailView, PackMemberDetail } from "../../server/market.types.ts";
 import { Err } from "@/components/market.browse.tsx";
 import { RiskBadge } from "@/components/market.card.tsx";
@@ -71,11 +71,11 @@ export function PackBody({ data, market, write, onHire }: { data: PackDetailView
         </p>
       )}
       <section className="flex flex-col gap-2" aria-labelledby="pack-rules">
-        <h3 id="pack-rules" className="text-sm font-semibold">{SAY().rules}</h3>
+        <h3 id="pack-rules" className="flex items-center gap-1.5 text-sm font-semibold"><ScrollText aria-hidden className="size-4 shrink-0 text-muted-foreground" />{SAY().rules}</h3>
         <pre tabIndex={0} aria-label={SAY().rulesText} className="max-h-72 overflow-auto rounded-md bg-foreground/[0.04] p-3 font-sans text-sm break-words whitespace-pre-wrap">{p.rules || SAY().noRules}</pre>
       </section>
       <section className="flex flex-col gap-2" aria-labelledby="pack-members">
-        <h3 id="pack-members" className="text-sm font-semibold">{SAY().agents(data.members.length)}</h3>
+        <h3 id="pack-members" className="flex items-center gap-1.5 text-sm font-semibold"><Bot aria-hidden className="size-4 shrink-0 text-muted-foreground" />{SAY().agents(data.members.length)}</h3>
         <ul aria-label={SAY().agentsAria} className="flex flex-col gap-1 rounded-lg bg-foreground/[0.04]">{data.members.map((m) => <PackMember key={m.id} m={m} market={market} />)}</ul>
       </section>
     </div>

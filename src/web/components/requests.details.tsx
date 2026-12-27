@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Gavel, MessageSquare } from "lucide-react";
 import type { Journey } from "../../board/journey.types.ts";
 import type { RequestDetail, RequestRow } from "../../tasks/requests.types.ts";
 import type { TimelineState } from "../../tasks/timeline.types.ts";
@@ -31,7 +32,7 @@ export function Asked({ messages, title, hidePaths }: { messages: RequestDetail[
   const same = messages.length === 1 && plain(messages[0]!.text) === plain(title);
   return (
     <section aria-label={t.asked} className="flex flex-col gap-1.5 px-3 pt-3">
-      <h4 className="text-xs font-medium text-muted-foreground">{t.asked}</h4>
+      <h4 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><MessageSquare aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{t.asked}</h4>
       <ul className="flex flex-col gap-1.5">
         {visible.map((m, i) => (
           <li key={`${m.at}:${i}`} className="min-w-0 text-sm break-words whitespace-pre-wrap">
@@ -51,7 +52,7 @@ export function Decisions({ decisions }: { decisions: NonNullable<RequestDetail[
   const { visible, pager } = useCardPager(decisions);
   return (
     <section aria-label={t.decisions} className="flex flex-col gap-1.5 px-3 pt-3">
-      <h4 className="text-xs font-medium text-muted-foreground">{t.decisions}</h4>
+      <h4 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Gavel aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{t.decisions}</h4>
       <ul className="flex flex-col gap-1.5">
         {visible.map((d, i) => (
           <li key={`${d.at}:${i}`} className="min-w-0 text-sm break-words">

@@ -11,6 +11,11 @@ import { FireBody, MarketHireBody, MarketUpdateBody } from "../src/web/component
 import { renderPage } from "../src/web/app.routes.tsx";
 import { hireBlockedReason, sparkPoints, type DetailTab } from "../src/web/lib/market.view.ts";
 import { activeNav, crumbs, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import { resetStore } from "../src/web/lib/api.store.ts";
+import { MarketPage } from "../src/web/pages/market.page.tsx";
+import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
 
 const card: AgentCard = {
   id: "acme/auditor", author: { handle: "acme", verified: true }, title: "Code Auditor", summary: "Reviews <b>diffs</b>", category: "review", type: "worker", tags: ["audit"],
@@ -97,6 +102,9 @@ describe("Detail", () => {
     expect(html).toContain("Exfiltrates files");
     expect(html).toContain("This agent was revoked");
   });
+  test("a section heading has its icon before the unchanged title", () => {
+    expect(at("overview")).toMatch(/<h2[^>]*><svg[^>]*lucide-compass[^>]*aria-hidden="true"[^>]*>.*?<\/svg>Purpose<\/h2>/);
+  });
   test("sparkline needs two points", () => {
     expect(sparkPoints([3], 10, 10)).toBe("");
     expect(sparkPoints([0, 4], 10, 10).split(" ")).toHaveLength(2);
@@ -144,6 +152,37 @@ describe("Route and nav", () => {
     const ctx = { since: "", range: "7d", dataVersion: 0, tiers: [], roles: [] } as unknown as Parameters<typeof renderPage>[1];
     const el = renderPage({ path: "/market", params: new URLSearchParams() }, ctx) as { type: { name: string } };
     expect(el.type.name).toBe("MarketPage");
+  });
+});
+
+describe("Installed tab", () => {
+  test("installed agents that need attention show a warning triangle with the same words; none shows nothing", async () => {
+    const realFetch = globalThis.fetch;
+    const restore = installTinyDom();
+    const draw = async (items: { update: unknown; revoked: unknown }[]) => {
+      resetStore();
+      globalThis.fetch = (async (url: unknown) => Response.json(String(url).includes("/installed") ? { items } : { markets: [], etag: "", url: "http://market.test", added: true })) as typeof fetch;
+      const box = tinyBox();
+      const root = createRoot(box);
+      flushSync(() => root.render(<MarketPage dataVersion={0} params={new URLSearchParams()} />));
+      await Bun.sleep(20);
+      flushSync(() => {});
+      const html = markupOf(box);
+      flushSync(() => root.unmount());
+      await Bun.sleep(5);
+      return html;
+    };
+    try {
+      const two = await draw([{ update: "2.0.0", revoked: null }, { update: null, revoked: "bad" }]);
+      expect(two).toContain("lucide-triangle-alert");
+      expect(two).toContain('title="Needs you"');
+      expect(two).toContain(">2 need you<");
+      expect(await draw([])).not.toContain("lucide-triangle-alert");
+    } finally {
+      restore();
+      globalThis.fetch = realFetch;
+      resetStore();
+    }
   });
 });
 

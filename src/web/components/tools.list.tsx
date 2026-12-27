@@ -74,7 +74,10 @@ function Section({ section, open, of, onToggle, ...rest }: { section: ToolSectio
           <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
           <span className="flex min-w-0 flex-1 flex-col @3xl:flex-row @3xl:items-center @3xl:gap-3">
             <span className="flex min-w-0 flex-col">
-              <span>{title} <span className="ml-1 rounded-full bg-muted px-2 text-xs font-medium text-muted-foreground tabular-nums">{of === undefined ? fmtInt(section.rows.length) : say.shownOf(section.rows.length, of)}</span></span>
+              <span className="flex items-center gap-1.5">
+                <GroupIcon group={section.id} className="size-4 bg-transparent" />
+                <span>{title} <span className="ml-1 rounded-full bg-muted px-2 text-xs font-medium text-muted-foreground tabular-nums">{of === undefined ? fmtInt(section.rows.length) : say.shownOf(section.rows.length, of)}</span></span>
+              </span>
               <span className="text-xs font-normal text-muted-foreground">{what}</span>
             </span>
             {facts && <span data-facts className="text-xs font-normal text-muted-foreground tabular-nums @3xl:ml-auto @3xl:shrink-0">{facts}</span>}

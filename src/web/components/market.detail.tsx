@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { BadgeCheck, Download, ExternalLink, FileCheck2, KeyRound, ShieldCheck, Store, TriangleAlert, FileCode2 } from "lucide-react";
+import { BadgeCheck, Code, Compass, Download, ExternalLink, FileCheck2, KeyRound, ShieldCheck, Sparkles, Store, TriangleAlert, FileCode2, UserRound, Wrench, type LucideIcon } from "lucide-react";
 import type { DetailResponse, MarketView } from "../../server/market.types.ts";
 import { InstallChips, Rating, RiskBadge } from "@/components/market.card.tsx";
 import { CodeFiles } from "@/components/market.code.consent.tsx";
@@ -34,8 +34,8 @@ export function Sparkline({ daily }: { daily: { day: string; installs: number }[
   );
 }
 
-const Section = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section className="flex flex-col gap-2"><h2 className="text-sm font-semibold">{title}</h2>{children}</section>
+const Section = ({ title, icon: Icon, children }: { title: string; icon: LucideIcon; children: ReactNode }) => (
+  <section className="flex flex-col gap-2"><h2 className="flex items-center gap-1.5 text-sm font-semibold"><Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />{title}</h2>{children}</section>
 );
 
 /** Every tool with its risk explained; an agent that names none gets every tool, which is said plainly. */
@@ -79,9 +79,9 @@ function Overview({ detail }: { detail: DetailResponse }) {
   const a = detail.agent;
   return (
     <div className="flex flex-col gap-5">
-      <Section title={SAY().purpose}><p className="whitespace-pre-wrap break-words text-sm">{a.summary}</p></Section>
-      {a.persona && <Section title="Persona"><p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">{a.persona}</p></Section>}
-      <Section title="Skills">
+      <Section title={SAY().purpose} icon={Compass}><p className="whitespace-pre-wrap break-words text-sm">{a.summary}</p></Section>
+      {a.persona && <Section title="Persona" icon={UserRound}><p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">{a.persona}</p></Section>}
+      <Section title="Skills" icon={Sparkles}>
         {a.tags.length > 0 ? <ul aria-label="Skills" className="flex flex-wrap gap-1.5">{a.tags.map((t) => <li key={t}><ToneBadge>{t}</ToneBadge></li>)}</ul> : <p className="text-sm text-muted-foreground">{SAY().noSkills}</p>}
         <p className="text-xs text-muted-foreground">
           {SAY().category(a.category)}
@@ -89,7 +89,7 @@ function Overview({ detail }: { detail: DetailResponse }) {
           {a.requires.claudeCode && <> · Claude Code {a.requires.claudeCode}</>}
         </p>
       </Section>
-      {detail.downloads && <Section title="Downloads"><div className="flex items-center gap-3 text-sm"><span>{SAY().total(fmtInt(detail.downloads.total))}</span><Sparkline daily={detail.downloads.daily} /></div></Section>}
+      {detail.downloads && <Section title="Downloads" icon={Download}><div className="flex items-center gap-3 text-sm"><span>{SAY().total(fmtInt(detail.downloads.total))}</span><Sparkline daily={detail.downloads.daily} /></div></Section>}
       <p className="text-xs text-muted-foreground">{SAY().created(fmtTime(a.createdAt))} · {SAY().updatedAt(fmtTime(a.updatedAt))}{a.homepage && /^https?:\/\//i.test(a.homepage) && <> · <a className="inline-flex items-center gap-1 underline" href={a.homepage} target="_blank" rel="noreferrer noopener">Homepage<ExternalLink aria-hidden className="size-3" /></a></>}</p>
     </div>
   );
@@ -157,8 +157,8 @@ export function MarketDetail({ detail, actions, tab, tabHref, market }: Props) {
               </a>
             ))}
           </nav>
-          {tab === "overview" && <><Overview detail={detail} />{codeFiles?.length ? <Section title="Code"><CodeFiles code={{ files: codeFiles, totalBytes: codeFiles.reduce((n, f) => n + f.size, 0) }} /></Section> : null}</>}
-          {tab === "permissions" && <Section title={SAY().tools}><Permissions tools={a.tools} /></Section>}
+          {tab === "overview" && <><Overview detail={detail} />{codeFiles?.length ? <Section title="Code" icon={Code}><CodeFiles code={{ files: codeFiles, totalBytes: codeFiles.reduce((n, f) => n + f.size, 0) }} /></Section> : null}</>}
+          {tab === "permissions" && <Section title={SAY().tools} icon={Wrench}><Permissions tools={a.tools} /></Section>}
           {tab === "versions" && <Versions detail={detail} />}
           {tab === "reviews" && <Reviews detail={detail} />}
         </div>
