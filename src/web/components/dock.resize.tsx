@@ -49,7 +49,7 @@ export function DockResizeHandle({ width, onChange, onReset }: { width: number; 
   };
   return (
     <div
-      role="separator" aria-orientation="vertical" aria-label={SAY().label}aria-valuemin={DOCK_MIN_PX} aria-valuemax={DOCK_MAX_PX} aria-valuenow={width} tabIndex={0}
+      role="separator" aria-orientation="vertical" aria-label={SAY().label} aria-valuemin={DOCK_MIN_PX} aria-valuemax={DOCK_MAX_PX} aria-valuenow={width} tabIndex={0}
       title={SAY().hint} onPointerDown={onPointerDown} onKeyDown={onKeyDown} onDoubleClick={onReset}
       className="absolute inset-y-0 left-0 z-10 w-2 cursor-col-resize touch-none outline-hidden after:absolute after:inset-y-0 after:left-0 after:w-0.5 after:bg-transparent after:transition-colors hover:after:bg-ring/60 focus-visible:after:bg-ring motion-reduce:after:transition-none"
     />

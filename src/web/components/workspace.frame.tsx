@@ -10,7 +10,7 @@ import { PhoneButtons, type PhoneNeeds } from "@/components/workspace.phone.tsx"
 import { AwayChip } from "@/components/shell.status.tsx";
 import { ResizableRail } from "@/components/workspace.rail.resize.tsx";
 import { SleepStrip } from "@/components/sleep.strip.tsx";
-import { PanelSplit } from "@/components/workspace.split.tsx";
+import { chatFlex, PanelSplit } from "@/components/workspace.split.tsx";
 import { ChatTray } from "@/components/workspace.tray.tsx";
 import { TASKS_DEFAULT_PX, TASKS_WIDTH_KEY } from "@/components/tasks.panel.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
@@ -124,6 +124,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHr
   const managers = useManagerRows() ?? [];
   // The list of his messages is read by session, as a transcript is: a read-only dashboard has none.
   const session = at && (managers.find((m) => m.id === at)?.sessionId ?? at);
+  const beside = wide && !!(tasks?.docked || panel?.open);
   const readable = useWriteMode() === true;
   const [mineOf, setMineOf] = useState<string>();
   const tray = useChatTray({
@@ -144,7 +145,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHr
           </aside>
         </div>
       )}
-      <div id={CHAT_COLUMN_ID} role="region" aria-label={t.region} className="flex min-h-0 min-w-0 flex-1 flex-col max-sm:pt-[env(safe-area-inset-top)]">
+      <div id={CHAT_COLUMN_ID} role="region" aria-label={t.region} className={`flex min-h-0 min-w-0 ${chatFlex(beside, !tasks?.docked && !!panel?.max)} flex-col max-sm:pt-[env(safe-area-inset-top)]`}>
         {/* Two zones that never overlap: the title takes all the room the few buttons beside it leave (truncated, clipped); those are always
             whole. On a phone the same bar stands at the bottom, where a thumb reaches it: one bar, so it takes no height from the chat. */}
         <header className="@container flex h-12 flex-none items-center gap-2 border-b px-2 pt-[env(safe-area-inset-top)] max-sm:order-last max-sm:border-t max-sm:border-b-0 max-sm:pt-0 sm:px-3">

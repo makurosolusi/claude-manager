@@ -1,4 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { CHAT_COLUMN_ID } from "../lib/workspace.mention.ts";
 import { words } from "../../lang/lang.ts";
 
 /** localStorage key of the panel width the owner dragged to. */
@@ -11,7 +12,32 @@ export const SLIM_PX = 40;
 const CHAT_MIN_PX = 400;
 const KEY_STEP_PX = 16;
 
-/** A panel width kept between the minimum and what leaves the chat its room; `avail` is the width of the row both share. */
+interface Sized { id: string; offsetWidth: number }
+interface Row { clientWidth: number; children: ArrayLike<unknown> }
+type StyleOf = (el: never) => { position?: string; paddingLeft?: string; paddingRight?: string };
+
+/**
+ * The width the chat and the panel really share: the row without its padding and without every other child that stands in it
+ * (the projects list). A child taken out of the flow (a drawer, the skip link) takes no room.
+ */
+export function sharedRoom(row: Row, panel: unknown, styleOf: StyleOf): number {
+  const pad = styleOf(row as never);
+  let room = row.clientWidth - (parseFloat(pad.paddingLeft ?? "") || 0) - (parseFloat(pad.paddingRight ?? "") || 0);
+  for (const el of Array.from(row.children) as Sized[]) {
+    if (el === panel || el.id === CHAT_COLUMN_ID || /absolute|fixed/.test(styleOf(el as never).position ?? "")) continue;
+    room -= el.offsetWidth;
+  }
+  return room;
+}
+
+/**
+ * The chat's flex classes. Beside a panel its basis is its least width (400 px; 320 px beside a maximized one, as CHAT_MIN_PX and
+ * MAXED_CHAT_PX) and the panel, which shrinks 10000 times as fast, gives way first: only a panel already at its minimum makes the
+ * chat narrower, so the page never scrolls sideways.
+ */
+export const chatFlex = (beside: boolean, max: boolean): string => (!beside ? "flex-1" : max ? "flex-[1_1_20rem]" : "flex-[1_1_25rem]");
+
+/** A panel width kept between the minimum and what leaves the chat its room; `avail` is the width the two share. */
 export function clampPanelWidth(w: number, avail: number): number {
   return Math.round(Math.max(PANEL_MIN_PX, Math.min(w, avail - CHAT_MIN_PX)));
 }
@@ -42,7 +68,10 @@ function saveWidth(key: string, w: number): void {
 export function PanelSplit({ wide, open, children, widthKey = PANEL_WIDTH_KEY, defaultWidth = PANEL_DEFAULT_PX, max = false, min = false }: { wide: boolean; open: boolean; children: ReactNode; widthKey?: string; defaultWidth?: number; /** Minimized: a slim bar (SLIM_PX) wide; the children stay mounted. */ min?: boolean; /** Maximized: the panel takes all but MAXED_CHAT_PX of the row; the dragged width is kept for when it is restored. */ max?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(() => readWidth(widthKey, defaultWidth));
-  const avail = () => box.current?.parentElement?.clientWidth ?? innerWidth;
+  const avail = () => {
+    const row = box.current?.parentElement;
+    return row ? sharedRoom(row, box.current, getComputedStyle) : innerWidth;
+  };
   const set = (w: number, persist: boolean) => {
     const next = clampPanelWidth(w, avail());
     setWidth(next);
@@ -53,9 +82,11 @@ export function PanelSplit({ wide, open, children, widthKey = PANEL_WIDTH_KEY, d
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     const right = box.current!.getBoundingClientRect().right;
+    const from = e.clientX;
     const move = (ev: globalThis.PointerEvent) => set(right - ev.clientX, false);
     const up = (ev: globalThis.PointerEvent) => {
-      set(right - ev.clientX, true);
+      // A click that did not drag asks for no width: a panel squeezed by the window keeps its remembered one.
+      if (ev.clientX !== from) set(right - ev.clientX, true);
       document.body.style.removeProperty("cursor");
       removeEventListener("pointermove", move);
       removeEventListener("pointerup", up);
@@ -65,14 +96,15 @@ export function PanelSplit({ wide, open, children, widthKey = PANEL_WIDTH_KEY, d
     addEventListener("pointerup", up);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const next = e.key === "ArrowLeft" ? width + KEY_STEP_PX : e.key === "ArrowRight" ? width - KEY_STEP_PX : e.key === "Home" ? PANEL_MIN_PX : e.key === "End" ? Infinity : null;
+    const now = box.current?.offsetWidth || width; // the layout may hold it narrower than remembered; a step starts from what is seen
+    const next = e.key === "ArrowLeft" ? now + KEY_STEP_PX : e.key === "ArrowRight" ? now - KEY_STEP_PX : e.key === "Home" ? PANEL_MIN_PX : e.key === "End" ? Infinity : null;
     if (next === null) return;
     e.preventDefault();
     set(next, true);
   };
   // One element tree for both sizes: the slot of `children` never moves, so crossing 1024 px keeps the panel (and its edits) mounted.
   return (
-    <div ref={box} hidden={wide && !open} style={wide ? { width: min ? SLIM_PX : max ? maxedWidth() : width } : undefined} className={wide ? `relative flex min-h-0 flex-none border-l [&[hidden]]:hidden ${min ? "min-w-0" : "min-w-80"} ${max && !min ? "max-w-none" : "max-w-[calc(100%-25rem)]"}` : "contents"}>
+    <div ref={box} hidden={wide && !open} style={wide ? { width: min ? SLIM_PX : max ? maxedWidth() : width } : undefined} className={wide ? `relative flex min-h-0 border-l [&[hidden]]:hidden ${min ? "min-w-0 flex-none" : "min-w-80 grow-0 shrink-10000"}` : "contents"}>
       {wide && !max && !min && <div
         role="separator"
         aria-orientation="vertical"
