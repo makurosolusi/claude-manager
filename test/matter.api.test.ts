@@ -182,6 +182,21 @@ describe("the matter of a talk", () => {
     }
   });
 
+  test("gives a message without links its own neighbour", async () => {
+    chat(NOW_SESSION, [user(uid(1), "first question"), answer(uid(10), "First answer."), user(uid(2), "second question"), answer(uid(11), "Second answer.")]);
+    const first = ["first question", "First answer."], second = ["second question", "Second answer."];
+    for (const [message, pair] of [[uid(1), first], [`msg_${uid(10)}`, first], [uid(2), second], [`msg_${uid(11)}`, second]] as const) {
+      const { body } = await get(`?message=${message}`);
+      expect([message, body.pieces.map((p) => p.text)]).toEqual([message, [...pair]]);
+    }
+  });
+
+  test("gives an answer the last of his messages before it", async () => {
+    chat(NOW_SESSION, [user(uid(1), "first question"), user(uid(2), "second question"), answer(uid(10), "One answer."), user(uid(3), "later question"), answer(uid(11), "Later answer.")]);
+    const { body } = await get(`?message=msg_${uid(10)}`);
+    expect(words(body)).toEqual([["said", "second question"], ["answer", "One answer."]]);
+  });
+
   test("404s a message that is not in the chat", async () => {
     chat(NOW_SESSION, [user(uid(1), "hello there")]);
     expect((await get(`?message=${uid(7)}`)).status).toBe(404);

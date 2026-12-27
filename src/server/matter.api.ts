@@ -219,7 +219,7 @@ function talkPieces(said: readonly Said[], pressed: Said): Piece[] {
   const found = new Set([pressed.key]);
   for (const key of found) for (const next of links.get(key)!) found.add(next);
   if (found.size === 1) {
-    const i = said.indexOf(pressed);
+    const i = said.findIndex((s) => s.key === pressed.key); // `pressed` is from an earlier said(), which builds new objects
     const other = pressed.mine ? said.slice(i + 1).find((s) => !s.mine) : said.slice(0, i).findLast((s) => s.mine);
     if (other) found.add(other.key);
   }
