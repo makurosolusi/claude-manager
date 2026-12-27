@@ -129,7 +129,7 @@ function AddSound({ disabled, busy, onFile }: { disabled: boolean; busy: boolean
   return (
     <div className="flex flex-col gap-1 px-4 py-3">
       <div>
-        <Button type="button" variant="outline" disabled={disabled || busy} onClick={() => ref.current?.click()}>{busy ? SAY().uploading : SAY().add}</Button>
+        <Button type="button" variant="outline" disabled={disabled || busy} busy={busy && "write"} onClick={() => ref.current?.click()}>{busy ? SAY().uploading : SAY().add}</Button>
         <input ref={ref} type="file" accept={UPLOAD_ACCEPT} className="sr-only" tabIndex={-1} aria-label={SAY().file} disabled={disabled}
           onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onFile(f); }} />
       </div>

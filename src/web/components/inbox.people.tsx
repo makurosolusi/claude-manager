@@ -285,7 +285,7 @@ export function InboxPeople({ onClose, onWrite, join, add, onUsed }: PanelProps)
               <PeopleList data={data} threads={threads} now={Date.now()} manageHint={manageHint} links={links} onWrite={onWrite} onDetails={details} onConnect={(k) => { setCode(""); connect(k); }}
                 onAccept={(d) => void run(t.accepting, () => acceptDevice(d))} onDecline={(d) => void run(t.declining, () => unlinkDevice(d))}
                 onUnblock={(d) => void run(t.unblocking, () => setBlocked(d, false))} onCancelInvite={(id) => void run(t.cancelling, () => cancelInvite(id))} />
-              {data.contacts.length > 0 && <Button size="sm" variant="ghost" className="min-h-11 self-start" disabled={busy} onClick={askDevices}>{busy ? t.asking : t.refresh}</Button>}
+              {data.contacts.length > 0 && <Button size="sm" variant="ghost" className="min-h-11 self-start" busy={busy && "web"} onClick={askDevices}>{busy ? t.asking : t.refresh}</Button>}
             </>}
           </>}
         </div>

@@ -98,7 +98,7 @@ export function NodeThreadView({ name, unread, now, pager, peer }: { name: strin
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
       {!messages && !problem && <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}
       {messages && messages.length === 0 && !problem && <p className="text-sm text-muted-foreground">{t.none}</p>}
-      {next !== null && <Button size="xs" variant="outline" className="self-center" disabled={loadingOlder} onClick={() => void older()}>{loadingOlder ? t.loadingOlder : t.earlier}</Button>}
+      {next !== null && <Button size="xs" variant="outline" className="self-center" busy={loadingOlder && "look"} onClick={() => void older()}>{loadingOlder ? t.loadingOlder : t.earlier}</Button>}
       {messages && messages.length > 0 && <ul className="flex flex-col gap-2">{messages.map((m) => <ThreadItem key={`${m.dir}:${m.id}`} m={m} now={now} peer={peer} />)}</ul>}
     </section>
   );

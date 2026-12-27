@@ -22,6 +22,7 @@ import { onWork } from "@/lib/needs.store.ts";
 import { byDay, chooseFilter, fillFilter, filterCounts, hasOlder, knownRows, restoreFilter, shownRows, type SmartPick } from "@/lib/requests.filter.ts";
 import { loadOlder, openFromEarlier, patchRequests, queryOf, readPageOne, requestsState, searchKey, setRequestsMode, takePage,useRequestsMode, useRequestsState } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
+import { seeStepList } from "@/lib/requests.act.ts";
 import { useHeld } from "@/lib/held.use.ts";
 import { heldName, useDockRead } from "@/lib/workspace.dock.read.ts";
 import type { Journey } from "../../board/journey.types.ts";
@@ -43,6 +44,8 @@ export function useRequestsRead(project: string, on: boolean, stamp?: string) {
   useLayoutEffect(() => { if (!requestsState(project).loaded) restoreFilter(project); }, [project]);
   useLayoutEffect(() => { if (read.data && !requestsState(project).loaded) takePage(project, read.data); }, [project, read.data]);
   useReadOnWork(on, read.reload);
+  // Here, not only in the lazy details window: an act on a step must reach this list before that chunk has arrived, or if it never does.
+  if (project) seeStepList(project);
   return read;
 }
 
@@ -156,7 +159,7 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
         )}
         {!paged && older && (
           <div className={cn("flex flex-wrap items-center gap-2", TAP_ROW)}>
-            <Button type="button" size="xs" variant="outline" className={TAP} disabled={s.busy} onClick={() => void (filtered ? fillFilter(project, s.filter) : loadOlder(project))}>{s.busy ? t.loading : t.older}</Button>
+            <Button type="button" size="xs" variant="outline" className={TAP} busy={s.busy && "look"} onClick={() => void (filtered ? fillFilter(project, s.filter) : loadOlder(project))}>{s.busy ? t.loading : t.older}</Button>
             {s.moreFail && <span role="alert" className="text-xs text-tone-danger-fg">{t.failed}</span>}
           </div>
         )}

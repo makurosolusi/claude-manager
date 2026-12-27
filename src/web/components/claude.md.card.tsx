@@ -69,7 +69,7 @@ export function MdCard({ file, text, canEdit, busy, kept, onText, onSave, onDisc
         {pane === "diff" && <DiffPane before={file.text} after={text} />}
         {canEdit && (
           <div className="flex gap-2">
-            <Button size="sm" disabled={busy || !dirty} onClick={onSave} className={TAP}>{busy ? "Saving…" : "Save file"}</Button>
+            <Button size="sm" disabled={busy || !dirty} busy={busy && "write"} onClick={onSave} className={TAP}>{busy ? "Saving…" : "Save file"}</Button>
             <Button size="sm" variant="outline" disabled={busy || !dirty} onClick={onDiscard} className={TAP}>Discard</Button>
           </div>
         )}
