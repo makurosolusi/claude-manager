@@ -8,6 +8,7 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import { ReachList } from "../src/web/components/workspace.dock.reach.tsx";
 import { peopleFacts } from "../src/web/components/workspace.dock.people.tsx";
+import { DeviceName } from "../src/web/components/name.mark.tsx";
 import { placeOf } from "../src/web/lib/workspace.dock.rule.ts";
 import type { PeerContact, PeerManager, PeersOverview } from "../src/web/lib/peers.client.ts";
 import { ownRows, reachRows } from "../src/web/lib/workspace.dock.reach.ts";
@@ -69,7 +70,7 @@ describe("this computer's managers are those of the project list (T-1826)", () =
   test("Central is one row without a project title, in no project", () => {
     const all = [row("Koala"), row("Central", { central: true, agent: "central", cwd: "/data/central" })];
     expect(own(all).map((r) => [r.choice.name, r.choice.project, r.chat?.href.startsWith("#/central")])).toEqual([["Central", "", true], ["Koala", "api", false]]);
-    expect(list(overview([]), all)).not.toMatch(/title="central"/i);
+    expect(list(overview([]), all)).not.toMatch(/<span class="min-w-0 truncate">central</i);
   });
   test("one that sleeps says since when", () => {
     const sleeps = row("Owl", { status: "suspended", lastEventAt: new Date(NOW - 6 * 3_600_000).toISOString() });
@@ -93,6 +94,33 @@ describe("this computer's managers are those of the project list (T-1826)", () =
 
 describe("the list", () => {
   const o = overview([contact("Office", [mgr("Office", "otter", "working")]), contact("Laptop", [mgr("Laptop", "panda")], { online: false })], [mgr("me", "koala")]);
+  test("every state has one picture: moving work, else a still one", () => {
+    const sleeps = row("Owl", { status: "suspended", lastEventAt: new Date(NOW - 6 * 3_600_000).toISOString() });
+    const stopped = row("Lynx", { status: "suspended", exit: { reason: "owner", at: "" } });
+    const local = [sleeps, stopped, row("Koala")];
+    expect(own(local).map((r) => [r.choice.name, r.rest]).sort()).toEqual([["Koala", "idle"], ["Lynx", "paused"], ["Owl", "asleep"]]);
+    const away = overview([contact("Budi", [mgr("Budi", "lynx", "needs_you"), mgr("Budi", "otter", "working")]), contact("Laptop", [mgr("Laptop", "panda")], { online: false })]);
+    expect(reachRows(away, NOW).map((r) => r.mark ?? r.rest)).toEqual(["working", "helpers", "offline"]);
+    const html = list(away, local);
+    for (const act of ["asleep", "idle", "offline", "helpers", "paused"]) expect(html).toContain(`data-act="${act}" data-still="true"`);
+    expect(html.match(/data-mark=|data-act=/g)).toHaveLength(6);
+  });
+  test("a computer's name wears the laptop, a server's the server; the name is text", () => {
+    const mac = renderToStaticMarkup(createElement(DeviceName, { name: "<b>Mac</b>" }));
+    expect(mac).toContain("lucide-laptop");
+    expect(mac).toContain('<span class="min-w-0 truncate">&lt;b&gt;Mac');
+    expect(renderToStaticMarkup(createElement(DeviceName, { name: "vps", server: true }))).toContain("lucide-server");
+  });
+  test("Central shows its own animal, else the letter", () => {
+    const central = (animal: string | null) => list(overview([]), [row("Central", { central: true, agent: "central", animal })]);
+    expect(central("owl")).toContain('data-animal="owl"');
+    expect(central(null)).not.toContain("data-animal=");
+  });
+  test("a long project name is cut, its folder is not", () => {
+    const o = overview([contact("Office", [mgr("Office", "otter")])]);
+    o.contacts[0]!.projects[0]!.project = "p".repeat(40);
+    expect(list(o)).toMatch(/<svg [^>]*lucide-folder-git-?2[^>]*size-3 shrink-0[^>]*>(?:(?!<\/svg>).)*<\/svg><span class="min-w-0 truncate">p{40}<\/span>/);
+  });
   test("by device and project, with face, name and state; an offline device says so", () => {
     const html = list(o, [row("Koala")]);
     expect(text(html)).toMatch(/This computer.*api.*Koala.*Chat of Koala.*Idle/);
@@ -146,14 +174,14 @@ describe("where one computer ends and the next begins (T-1908)", () => {
     const o = overview([contact("Office", [mgr("Office", "otter")])]);
     o.contacts[0]!.projects.push({ project: "web", managers: [mgr("Office", "lynx")] });
     const html = list(o);
-    expect(html).toMatch(/<p title="shop" class="(?:(?!mt-1)[^"])*">/);
-    expect(html).toMatch(/<p title="web" class="[^"]* mt-1">/);
+    expect(html).toMatch(/<p class="(?:(?!mt-1)[^"])*"><span title="shop"/);
+    expect(html).toMatch(/<p class="[^"]* mt-1"><span title="web"/);
     o.contacts[0]!.projects = [{ project: "", managers: [mgr("Office", "otter")] }];
-    expect(list(o)).not.toMatch(/<p title=""|<p[^>]*><\/p>/);
+    expect(list(o)).not.toMatch(/lucide-folder-git|<p[^>]*><\/p>/);
   });
   test("the head of an offline computer says so at its right end", () => {
     const html = list(overview([contact("Laptop", [mgr("Laptop", "panda")], { online: false })]));
-    expect(html).toMatch(/>Laptop<\/span><\/span><span class="flex-none [^"]*">Offline · Seen 3h ago<\/span><\/p>/);
+    expect(html).toMatch(/>Laptop<\/span><\/span><span class="inline-flex flex-none [^"]*"><svg [^>]*lucide-wifi-off[^>]*>(?:(?!<\/svg>).)*<\/svg>Offline · Seen 3h ago<\/span><\/p>/);
   });
   test("the head wraps: icon and name are one piece, a note that doesn't fit goes under the name", () => {
     const html = list(overview([contact("Laptop", [mgr("Laptop", "panda")], { online: false })]));
@@ -161,7 +189,7 @@ describe("where one computer ends and the next begins (T-1908)", () => {
   });
   test("project name and rows start where the head's text does, on rows tall enough for a finger", () => {
     const html = list(overview([contact("Office", [mgr("Office", "otter")])]));
-    expect(html).toMatch(/<p title="shop" class="truncate px-2 /);
+    expect(html).toMatch(/<p class="flex min-w-0 px-2 [^"]*"><span title="shop"/);
     expect(html).toMatch(/<ul aria-label="shop" class="flex min-w-0 flex-col">/);
     expect(html).toMatch(/<button type="button"[^>]*class="[^"]* px-2 [^"]*max-sm:min-h-11/);
   });

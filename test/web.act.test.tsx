@@ -31,8 +31,8 @@ describe("which act", () => {
   test("a mood, mark, bot state and presence", () => {
     expect([actOfMood("planning"), actOfMood("planning", "Grep"), actOfMood("waiting"), actOfMood("stopped"), actOfMood("done")]).toEqual(["think", "look", "helpers", "paused", "done"]);
     expect([actOfMark("working"), actOfMark("waiting"), actOfMark("failed")]).toEqual(["think", "you", "failed"]);
-    expect([actOfBotState("working", "Bash"), actOfBotState("working"), actOfBotState("idle"), actOfBotState("stopped")]).toEqual(["run", "think", "asleep", "paused"]);
-    expect([actOfPresence("working"), actOfPresence("waiting"), actOfPresence("idle"), actOfPresence("offline")]).toEqual(["think", "you", "asleep", "asleep"]);
+    expect([actOfBotState("working", "Bash"), actOfBotState("working"), actOfBotState("idle"), actOfBotState("stopped")]).toEqual(["run", "think", "idle", "paused"]);
+    expect([actOfPresence("working"), actOfPresence("waiting"), actOfPresence("idle"), actOfPresence("offline")]).toEqual(["think", "you", "idle", "offline"]);
   });
   test("in both languages", () => {
     expect([actWords("think"), actWords("helpers", 1), actWords("helpers", 2), actWords("you")]).toEqual(["Thinking", "Waiting on 1 helper", "Waiting on 2 helpers", "Waiting for you"]);
@@ -138,6 +138,18 @@ describe("the helpers waited for", () => {
 });
 
 describe("the pictures", () => {
+  test("resting states have their own words and pictures", () => {
+    expect([actWords("idle"), actWords("asleep"), actWords("offline")]).toEqual(["Idle", "Asleep", "Offline"]);
+    expect(renderToStaticMarkup(<ActMark act="idle" />)).toContain("lucide-coffee");
+    expect(renderToStaticMarkup(<ActMark act="offline" />)).toContain("lucide-wifi-off");
+    setCurrentLang("id");
+    expect([actWords("idle"), actWords("asleep"), actWords("offline")]).toEqual(["Menganggur", "Tidur", "Offline"]);
+  });
+  test("a face rests the same way when idle or offline as when asleep; only the small picture differs", () => {
+    const face = (act: "idle" | "offline" | "asleep") => renderToStaticMarkup(<ActFace act={act} size={32}><i /></ActFace>).replace(/<svg.*<\/svg>/, "").replaceAll(act, "");
+    expect(face("idle")).toBe(face("asleep"));
+    expect(face("offline")).toBe(face("asleep"));
+  });
   test("a mark is named only when it stands alone", () => {
     expect(renderToStaticMarkup(<ActMark act="write" alone />)).toContain('aria-label="Editing files"');
     expect(renderToStaticMarkup(<ActMark act="write" />)).not.toContain("aria-label");

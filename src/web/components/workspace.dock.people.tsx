@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { MessageSquare, MessagesSquare, Users } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { listHref, rowLine } from "@/components/inbox.list.tsx";
 import { openPeopleChat } from "@/components/people.float.tsx";
@@ -108,6 +109,9 @@ export function TalkRows({ talks, panel = false, label = SAY().list, place }: { 
           const line = between
             ? [between.names, between.state].filter(Boolean).join(" · ")
             : c.paused && needsYou(c) ? (c.why === "loop" ? SAY().loop(LOOP_STOP) : SAY().paused) : rowLine(c);
+          // The line says "stopped" between managers unless a message waits for him there, and on a person's talk only when he is asked to go on.
+          const stopped = c.paused && (between ? !c.waiting : needsYou(c));
+          const lineAct = stopped ? "paused" : needsYou(c) ? "you" : null;
           const body = (
             <>
               <span className="flex w-full min-w-0 items-center gap-1.5">
@@ -115,7 +119,12 @@ export function TalkRows({ talks, panel = false, label = SAY().list, place }: { 
                 <span title={title} className={cn("min-w-0 flex-1 truncate", c.unread > 0 && "font-semibold")}>{between ? muted(title) : title}</span>
                 {time && <span className="shrink-0 text-[11px] text-muted-foreground">{time}</span>}
               </span>
-              {line && <span className={cn("w-full min-w-0 truncate text-[11px]", needsYou(c) ? "text-tone-warning-fg" : "text-muted-foreground")}>{between ? muted(line) : line}</span>}
+              {line && (
+                <span className={cn("w-full min-w-0 truncate text-[11px]", needsYou(c) ? "text-tone-warning-fg" : "text-muted-foreground")}>
+                  {lineAct && <ActMark act={lineAct} size={12} still className="mr-1 align-[-2px] text-current" />}
+                  {between ? muted(line) : line}
+                </span>
+              )}
             </>
           );
           return (

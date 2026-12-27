@@ -93,7 +93,7 @@ describe("the contacts of the People card", () => {
     expect(out).not.toContain("<b>x</b>");
     expect(out).not.toContain("<i>p</i>");
     expect(out).toMatch(/title="Message &lt;b&gt;x&lt;\/b&gt;" class="[^"]*truncate/);
-    expect(out).toMatch(/title="&lt;i&gt;p&lt;\/i&gt;" class="[^"]*truncate/);
+    expect(out).toMatch(/title="&lt;i&gt;p&lt;\/i&gt;".*<\/svg><span class="min-w-0 truncate">&lt;i&gt;p/);
   });
   test("no switch for messages; when they are off the row says so with Turn on", () => {
     const on = rows([contact({ perms: { directory: true, call: true, projects: null } })]);
@@ -127,7 +127,7 @@ describe("the contacts of the People card", () => {
   });
   test("\"ended\" sits outside the box that shares the line between name and project", () => {
     const out = rows([one([mgr("old", { status: "exited" })])]);
-    expect(out).toMatch(/<span class="flex min-w-0 flex-1[^"]*"><span title="Message old"[^>]*>old<\/span><span title="tracea"[^>]*>tracea<\/span><\/span><span[^>]*>ended</);
+    expect(out).toMatch(/<span class="flex min-w-0 flex-1[^"]*"><span title="Message old"[^>]*>old<\/span><span title="tracea"[^>]*><svg [^>]*lucide-folder-git[^>]*>(?:(?!<\/svg>).)*<\/svg><span[^>]*>tracea<\/span><\/span><\/span><span[^>]*><svg [^>]*lucide-circle-check[^>]*>(?:(?!<\/svg>).)*<\/svg>ended</);
   });
   test("Accept and Decline wrap together", () => {
     expect(rows([contact({ state: "pending" })])).toMatch(/<span class="flex gap-2 [^"]*"><button[^>]*>Accept<\/button><button[^>]*>Decline<\/button><\/span>/);

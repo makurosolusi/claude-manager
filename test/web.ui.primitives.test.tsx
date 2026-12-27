@@ -54,7 +54,7 @@ describe("BotIdentity", () => {
     expect(html(<BotIdentity name="coder" line="x-line" size="sm" />)).not.toContain("x-line");
   });
   test("presence: the activity mark and a spoken label, no ring", () => {
-    for (const [presence, act, manager] of [["working", "think", false], ["waiting", "you", true], ["idle", "asleep", true]] as const) {
+    for (const [presence, act, manager] of [["working", "think", false], ["waiting", "you", true], ["idle", "idle", true]] as const) {
       const out = html(<BotIdentity name="coder" manager={manager} presence={presence} />);
       expect(out).toContain(`data-act="${act}"`);
       expect(out).not.toContain("ring-tone");
@@ -105,6 +105,10 @@ describe("StatusPill", () => {
     expect(html(<StatusPill status="idle" />)).toContain("Idle");
     expect(html(<StatusPill status={managerStatus(rec("needs_you"), NOW)} />)).toContain("Needs you");
     expect(html(<StatusPill status="waiting" />)).toContain("Needs you");
+  });
+  test("an idle agent wears the cup and an offline one the crossed wifi", () => {
+    expect(html(<StatusPill status="idle" />)).toContain("lucide-coffee");
+    expect(html(<StatusPill status="offline" />)).toContain("lucide-wifi-off");
   });
   test("working shows the think mark, pending replaces the label, dot variant has no capsule", () => {
     expect(html(<StatusPill status={managerStatus(rec("working"), NOW)} />)).toContain('data-act="think"');

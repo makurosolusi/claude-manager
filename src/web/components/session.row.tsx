@@ -33,12 +33,12 @@ const SAY = words(
 /** The word of a session status, in the current language. */
 export const statusWord = (s: "live" | "idle" | "ended"): string => SAY()[s];
 
-/** Live: the working picture; idle: the asleep one; ended: a hollow ring. Always carries its word for assistive tech. */
+/** Live: the working picture; idle: the cup; ended: a hollow ring. Always carries its word for assistive tech. */
 export function StatusDot({ lastTs, now }: { lastTs: string | null; now: number }) {
   const s = sessionStatus(lastTs, now);
   return (
     <span role="img" aria-label={statusWord(s)} title={statusWord(s)} className="inline-flex size-3 shrink-0 items-center justify-center">
-      {s === "ended" ? <span aria-hidden className="size-2 rounded-full border border-fg-subtle" /> : <ActMark act={s === "live" ? "think" : "asleep"} size={12} />}
+      {s === "ended" ? <span aria-hidden className="size-2 rounded-full border border-fg-subtle" /> : <ActMark act={s === "live" ? "think" : "idle"} size={12} />}
     </span>
   );
 }
