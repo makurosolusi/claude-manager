@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { OneshotError, type OneshotRun } from "../src/claude/claude.oneshot.ts";
 import { readAnswer } from "../src/jobs/job.answer.ts";
-import { getRun, listRuns } from "../src/jobs/job.ledger.ts";
-import { createJob, getJob, runJobNow, startRun } from "../src/jobs/job.store.ts";
+import { appendRun, getRun, listRuns } from "../src/jobs/job.ledger.ts";
+import { createJob, editJob, finishRun, getJob, removeJob, runJobNow, startRun } from "../src/jobs/job.store.ts";
 import type { JobInput } from "../src/jobs/job.validate.ts";
 import { lightSettled, stopJobRuns } from "../src/host/job.light.ts";
 import { jobTick, type JobTickDeps } from "../src/host/job.tick.ts";
@@ -190,6 +190,75 @@ describe("light run", () => {
   });
 });
 
+describe("changed while it works", () => {
+  /** A light run that stays open until its child is killed. */
+  const hanging = (signals: AbortSignal[]): OneshotRun => (_argv, o) => new Promise((_res, rej) => {
+    signals.push(o.signal!);
+    o.signal!.addEventListener("abort", () => rej(new OneshotError("cancelled")));
+  });
+
+  test("a deleted job's run is closed, its process stopped, the slot free, nothing sent or told", async () => {
+    const j = await createJob(ask(), "owner", T0);
+    const signals: AbortSignal[] = [];
+    await tick(DUE, hanging(signals));
+    await removeJob(j.id, "owner", at(DUE));
+    expect(getRun("r1")).toMatchObject({ status: "failed", summary: "The job was deleted." });
+    await tick(DUE + 1, hanging(signals));
+    await lightSettled();
+    expect(signals[0]!.aborted).toBe(true);
+    expect(sent).toEqual([]);
+    expect(notes).toEqual([]);
+  });
+
+  test("two jobs deleted mid-run leave their slots to a third", async () => {
+    await createJob(ask(), "owner", T0);
+    await createJob(ask(), "owner", T0);
+    const signals: AbortSignal[] = [];
+    await tick(DUE, hanging(signals), { maxConcurrent: 2 });
+    await removeJob("j1", "owner", at(DUE));
+    await removeJob("j2", "owner", at(DUE));
+    await createJob(ask({ schedule: { at: "17:07", tz: "Asia/Jakarta" } }), "owner", T0);
+    await tick(DUE + 3, good(), { maxConcurrent: 2 });
+    await lightSettled();
+    expect(listRuns("j3", 5)[0]).toMatchObject({ status: "ok" });
+    expect(sent).toHaveLength(1);
+  });
+
+  test("a run left open by a job deleted before is closed by the tick", async () => {
+    const j = await createJob(ask(), "owner", T0);
+    await removeJob(j.id, "owner", T0);
+    await appendRun({ id: "r9", jobId: j.id, n: 1, managerId: "", startedAt: T0.toISOString(), status: "running" });
+    await tick(1, good());
+    expect(getRun("r9")).toMatchObject({ status: "failed", summary: "The job was deleted." });
+    expect(notes).toEqual([]);
+  });
+
+  test("an app-only run is not sent after the job turns to Telegram; the next run is", async () => {
+    const j = await createJob(ask({ deliver: "app", schedule: { every: 60, tz: "UTC" } }), "owner", T0);
+    await tick(60, good("old"));
+    await lightSettled();
+    await editJob(j.id, { deliver: "telegram" }, "owner", at(61));
+    await tick(62, good("old"));
+    expect(sent).toEqual([]);
+    await tick(130, good("new"));
+    await lightSettled();
+    expect(sent).toEqual(["Berita AI\n\nnew"]);
+  });
+
+  test("a run without its own delivery is sent only when the job was not changed since it started", async () => {
+    for (const n of [1, 2]) {
+      const j = await createJob(ask({ project: resolve("/work/a"), needs: ["project"] }), "owner", T0);
+      const r = await startRun(j.id, "s1", at(1));
+      const { deliver: _gone, ...old } = getRun(r.id)!;
+      await appendRun(old);
+      if (n === 2) await editJob(j.id, { title: "Lain" }, "owner", at(2));
+      await finishRun(r.id, { status: "ok", answer: `answer ${n}` }, "system", at(3));
+    }
+    await tick(4, good());
+    expect(sent).toEqual(["Berita AI\n\nanswer 1"]);
+  });
+});
+
 describe("drafts", () => {
   const draft = (saved: boolean) => ask({ draft: { missing: [], saved } });
 
@@ -229,6 +298,21 @@ describe("drafts", () => {
     await tick(2, good(), { missingFor });
     expect(await getJob(j.id)).toMatchObject({ status: "active" });
     expect(notes).toEqual(['"Berita AI" is on now.']);
+  });
+
+  test("a saved draft edited while it is checked waits for the next minute", async () => {
+    const j = await createJob(draft(true), "owner", T0);
+    let asked = 0;
+    const missingFor = async () => {
+      if (++asked === 1) await editJob(j.id, { title: "Lain" }, "owner", at(1));
+      return [];
+    };
+    await tick(1, good(), { missingFor });
+    expect((await getJob(j.id)).status).toBe("paused");
+    expect(notes).toEqual([]);
+    await tick(2, good(), { missingFor });
+    expect((await getJob(j.id)).status).toBe("active");
+    expect(notes).toEqual(['"Lain" is on now.']);
   });
 });
 

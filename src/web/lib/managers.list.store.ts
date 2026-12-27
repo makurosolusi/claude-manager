@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 import type { ManagerRow } from "../../server/managers.types.ts";
-import { forgetManagers, nextPollMs, pollManagers, readManagers, rememberedManagers } from "./managers.list.shared.ts";
+import { forgetManagers, nextPollMs, onManagersRead, pollManagers, readManagers, rememberedManagers } from "./managers.list.shared.ts";
 import type { ManagersSocket } from "./managers.socket.ts";
 import { startVisiblePoll, type PollDoc, type PollTimers } from "./poll.visible.ts";
 import { useManagersSocket } from "./use.managers.ts";
@@ -54,7 +54,12 @@ export function subscribeManagerRows(socket: ManagersSocket, listener: () => voi
       if (f.status === "waiting" || f.status === "needs_you") void load();
     });
     const offConnection = socket.on("connection", (f: { up: boolean }) => { if (f.up) void load(); });
-    stop = () => { stopPoll(); off(); offConnection(); };
+    // A chat archived or brought back elsewhere on the page changes here with that read. Only the mark is taken: a status frame may be newer than the rest.
+    const offRead = onManagersRead((list) => {
+      const closing = new Set(list.managers.filter((m) => m.closing).map((m) => m.id));
+      if (rows) publish(rows.map(({ closing: _was, ...m }) => (closing.has(m.id) ? { ...m, closing: true as const } : m)));
+    });
+    stop = () => { stopPoll(); off(); offConnection(); offRead(); };
   }
   return () => {
     if (!listeners.delete(listener)) return;

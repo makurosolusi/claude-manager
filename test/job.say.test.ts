@@ -101,6 +101,12 @@ describe("job_add", () => {
     expect(await jobs()).toHaveLength(2);
   });
 
+  test("the same sentence twice at the same moment makes one job", async () => {
+    const both = await Promise.all([jobFromSentence(SENTENCE, "owner", deps()), jobFromSentence(SENTENCE, "owner", deps())]);
+    expect(await jobs()).toHaveLength(1);
+    expect(both.map((r) => "again" in r && r.again === true).sort()).toEqual([false, true]);
+  });
+
   test.each([
     [true, "Claude could not read this sentence"],
     [false, "Claude is not signed in"],
@@ -170,7 +176,7 @@ describe("jobs ask in a scheduled run", () => {
   test("saves nothing, reads nothing and says why", async () => {
     process.env.CLAUDE_MANAGER_UNATTENDED = "1";
     try {
-      await expect(jobsCommand.run(["ask", SENTENCE])).rejects.toMatchObject({ exitCode: 1, message: expect.stringContaining("a scheduled run can't make new schedules") });
+      await expect(jobsCommand.run(["ask", SENTENCE])).rejects.toMatchObject({ exitCode: 1, message: expect.stringContaining("a scheduled run can't make or change schedules") });
     } finally {
       delete process.env.CLAUDE_MANAGER_UNATTENDED;
     }

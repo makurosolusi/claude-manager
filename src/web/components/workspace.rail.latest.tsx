@@ -4,7 +4,7 @@ import type { ManagerRow } from "../../server/managers.types.ts";
 import { ProjectName } from "@/components/name.mark.tsx";
 import { ChatMenuButton, type ChatActions } from "@/components/workspace.chat.menu.tsx";
 import { openMenu, ROW } from "@/components/workspace.recents.tsx";
-import { RenameField, ROW_ROOM } from "@/components/workspace.recents.parts.tsx";
+import { RenameLine, ROW_ROOM, type RenameDone } from "@/components/workspace.recents.parts.tsx";
 import { RowMeta } from "@/components/workspace.projects.mark.tsx";
 import { isCentralRow } from "@/lib/central.ts";
 import { cn } from "@/lib/cn.ts";
@@ -44,16 +44,19 @@ function LatestRow({ m, root, title, menu, href, onNavigate }: LatestChat & { ti
   const [editing, setEditing] = useState(false);
   const [named, setNamed] = useState<{ was: string; name: string }>(); // the new name shows at once, until the list brings it
   const shown = named?.was === title ? named.name : title;
-  if (editing && menu) return <RenameField title={shown} onDone={(name) => { setEditing(false); if (name) { setNamed({ was: title, name }); menu.rename(name, () => setNamed(undefined)); } }} />;
   const state = stateOfRow(m);
+  const renamed: RenameDone | undefined = editing && menu ? (name) => { setEditing(false); if (name) { setNamed({ was: title, name }); menu.rename(name, () => setNamed(undefined)); } } : undefined;
+  const look = cn(ROW, "h-auto min-h-12 py-1.5 max-sm:h-auto", menu && ROW_ROOM);
+  const line = <span className="line-clamp-2 [overflow-wrap:anywhere]">{shown}</span>;
+  const body = (
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight [&_[data-slot=meta]]:flex-nowrap">
+      {renamed ? <span className="flex min-w-0"><RenameLine title={shown} onDone={renamed}>{line}</RenameLine></span> : line}
+      <RowMeta who={whoOf({ agent: m.agent, ...(m.callName && m.animal ? { call: callNameOf(m), animal: m.animal } : {}) })} state={state} mark={markOf(state)} words={chatWords(state)} tail={<ProjectName name={root.name} className="max-w-full shrink-[9999]" />} at={lastAt(m)} />
+    </span>
+  );
   return (
     <li className="group/row relative" onContextMenu={openMenu}>
-      <a href={href} onClick={onNavigate} className={cn(ROW, "h-auto min-h-12 py-1.5 max-sm:h-auto", menu && ROW_ROOM)}>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight [&_[data-slot=meta]]:flex-nowrap">
-          <span className="line-clamp-2 [overflow-wrap:anywhere]">{shown}</span>
-          <RowMeta who={whoOf({ agent: m.agent, ...(m.callName && m.animal ? { call: callNameOf(m), animal: m.animal } : {}) })} state={state} mark={markOf(state)} words={chatWords(state)} tail={<ProjectName name={root.name} className="max-w-full shrink-[9999]" />} at={lastAt(m)} />
-        </span>
-      </a>
+      {renamed ? <div className={look}>{body}</div> : <a href={href} onClick={onNavigate} className={look}>{body}</a>}
       {menu && <ChatMenuButton title={shown} chat={menu.of(() => setEditing(true))} />}
     </li>
   );

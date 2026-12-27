@@ -70,14 +70,21 @@ function dropRetry(j: Job): void {
 
 /** Adds a job, active at once whoever made it; a manager's is capped per author (MAX_JOBS_PER_MANAGER) and flagged for the owner's notice. Event `job.created`. */
 export async function createJob(input: JobInput, by: JobActor, now: Date = new Date()): Promise<Job> {
-  const j = await mutate((d) => {
+  return (await createJobOnce(input, by, now, () => false)).job;
+}
+
+/** `createJob`, unless a job that is `same` is there: looked up and added under one lock, so two calls make one job. */
+export async function createJobOnce(input: JobInput, by: JobActor, now: Date, same: (j: Job) => boolean): Promise<{ job: Job; again: boolean }> {
+  const out = await mutate((d) => {
+    const there = d.items.findLast((x) => x.status !== "deleted" && same(x));
+    if (there) return { save: false, result: { job: there, again: true } };
     const live = d.items.filter((x) => x.createdBy === by && (x.status === "active" || x.status === "paused")).length;
     if (by.startsWith("manager:") && live >= MAX_JOBS_PER_MANAGER) fail(`${by} already has ${live} jobs; the limit is ${MAX_JOBS_PER_MANAGER}. Remove one first: claude-manager jobs rm <id>`);
     d.items.push(buildJob(input, by, `j${d.nextId++}`, now));
-    return { result: d.items[d.items.length - 1]! };
+    return { result: { job: d.items[d.items.length - 1]!, again: false } };
   });
-  await note("job.created", j, now, ` created by ${by}`);
-  return j;
+  if (!out.again) await note("job.created", out.job, now, ` created by ${by}`);
+  return out;
 }
 
 /** Jobs a manager made or changed that the owner has not been told about, each returned once (the flag is cleared). */
@@ -151,6 +158,20 @@ export async function runJobNow(id: string, by: JobActor, now: Date = new Date()
   return j;
 }
 
+/** Owner-only: takes back a trial's Run now that has not started; `cancelled` false when there is none (it started). */
+export async function cancelRunNow(id: string, by: JobActor, now: Date = new Date()): Promise<{ job: Job; cancelled: boolean }> {
+  checkActor(by);
+  if (by !== "owner") fail(`${by} cannot cancel the run of job ${id}: only the owner does`);
+  return mutate<{ job: Job; cancelled: boolean }>((d) => {
+    const x = find(d, id);
+    if (!isTrial(x) || !x.runNowAt) return { save: false, result: { job: { ...x }, cancelled: false } };
+    delete x.runNowAt;
+    delete x.nextDueAt;
+    x.updatedAt = now.toISOString();
+    return { result: { job: { ...x }, cancelled: true } };
+  });
+}
+
 /** Pauses an active job. Anyone may pause (the safe direction); `reason` is "owner" unless the host pauses it. */
 export async function pauseJob(id: string, by: JobActor, reason: PauseReason = "owner", now: Date = new Date()): Promise<Job> {
   checkActor(by);
@@ -214,16 +235,20 @@ export async function saveDraft(id: string, missing: AskMissing[], by: JobActor,
   return j;
 }
 
-/** The host found nothing missing any more: a saved draft turns itself on. An active job is returned as it is. */
-export async function draftReady(id: string, now: Date = new Date()): Promise<Job> {
+/**
+ * The host found nothing missing any more: a saved draft turns itself on. An active job is returned as it is, and so is
+ * a draft changed since `checkedAt` (its `updatedAt` when it was looked at): what was found missing no longer holds.
+ */
+export async function draftReady(id: string, now: Date = new Date(), checkedAt?: string): Promise<Job> {
   const j = await mutate((d) => {
     const x = find(d, id);
     if (!x.draft && x.status === "active") return { save: false, result: { ...x } };
     if (!x.draft?.saved) fail(`job ${id} is not a saved draft`);
+    if (checkedAt !== undefined && x.updatedAt !== checkedAt) return { save: false, result: { ...x } };
     activate(x, now);
     return { result: { ...x } };
   });
-  await note("job.edited", j, now, " turned on by system");
+  if (!j.draft) await note("job.edited", j, now, " turned on by system");
   return j;
 }
 
@@ -243,14 +268,32 @@ export async function extendJob(id: string, days: number, by: JobActor, now: Dat
   });
 }
 
-/** Soft delete. The owner deletes any job; a manager only one it created. */
+/** Closes a deleted job's open run: no failure count, event or notice. */
+async function closeAsDeleted(runId: string, now: Date): Promise<boolean> {
+  const run = getRun(runId);
+  if (run?.status !== "running") return false;
+  await appendRun({ ...run, endedAt: now.toISOString(), status: "failed", summary: "The job was deleted." });
+  return true;
+}
+
+/** Soft delete, closing a running run in the same write. The owner deletes any job; a manager only one it created. */
 export async function removeJob(id: string, by: JobActor, now: Date = new Date()): Promise<Job> {
   checkActor(by);
-  return mutate((d) => {
+  return mutate(async (d) => {
     const x = find(d, id);
     if (by !== "owner" && by !== "system" && x.createdBy !== by) throw new CliError(`${by} cannot delete job ${id}: it was written by ${x.createdBy}`, 1, "invalid");
+    if (x.lastRunId) await closeAsDeleted(x.lastRunId, now);
     Object.assign(x, { status: "deleted", updatedAt: now.toISOString() });
     return { result: { ...x } };
+  });
+}
+
+/** A run still open although its job is deleted (left by an older version) is closed; true when it was. */
+export async function closeDeletedRun(runId: string, now: Date = new Date()): Promise<boolean> {
+  return mutate(async (d) => {
+    const jobId = getRun(runId)?.jobId;
+    const gone = d.items.find((x) => x.id === jobId)?.status === "deleted";
+    return { save: false, result: gone && (await closeAsDeleted(runId, now)) };
   });
 }
 
@@ -289,7 +332,7 @@ export async function startRun(jobId: string, managerId: string, now: Date = new
     const trial = isTrial(j) && j.runNowAt !== undefined;
     if (j.status !== "active" && !trial) fail(`job ${jobId} is ${j.status}; only an active job runs`);
     if (!runsLeft(j)) fail(`job ${jobId} has used its ${j.caps.maxRuns} runs`);
-    const run: JobRun = { id: `r${d.nextRunId++}`, jobId, n: ++j.runs, managerId, startedAt: now.toISOString(), status: "running", ...(j.retryOf ? { retryOf: j.retryOf } : {}) };
+    const run: JobRun = { id: `r${d.nextRunId++}`, jobId, n: ++j.runs, managerId, startedAt: now.toISOString(), status: "running", ...(j.retryOf ? { retryOf: j.retryOf } : {}), ...(j.type === "ask" && j.deliver ? { deliver: j.deliver } : {}) };
     delete j.retryOf;
     Object.assign(j, { lastRunId: run.id, updatedAt: run.startedAt });
     delete j.runNowAt;
@@ -345,7 +388,9 @@ export async function finishRun(runId: string, r: RunReport, by: JobActor, now: 
     const tried = !run.retryOf ? "" : r.status === "ok" ? "Second try" : "Tried twice";
     const summary = [tried, said].filter(Boolean).join(": ").slice(0, RESULT_MAX);
     const answered = r.answer !== undefined && keepAnswer(j.id, runId, r.answer);
-    const closed: JobRun = { ...run, endedAt: now.toISOString(), status: r.status, ...(summary ? { summary } : {}), ...(r.costUsd === undefined ? {} : { costUsd: r.costUsd }), ...(r.check ? { check: r.check } : {}), ...(answered ? { answer: true as const } : {}) };
+    // A run from before runs kept their delivery takes the job's, only while nothing changed the job since it started.
+    const deliver = run.deliver ?? (j.type === "ask" && j.updatedAt === run.startedAt ? j.deliver : undefined);
+    const closed: JobRun = { ...run, ...(deliver ? { deliver } : {}), endedAt: now.toISOString(), status: r.status, ...(summary ? { summary } : {}), ...(r.costUsd === undefined ? {} : { costUsd: r.costUsd }), ...(r.check ? { check: r.check } : {}), ...(answered ? { answer: true as const } : {}) };
     await appendRun(closed);
     if (r.retry && r.status === "failed" && !run.retryOf && j.status === "active" && runsLeft(j)) {
       // No lastRunId, failStreak or event while it waits: nothing reaches "Needs you" or Telegram.

@@ -5,10 +5,10 @@ import { jobNotice } from "../commands/job.format.ts";
 import { callNameOf } from "../web/lib/manager.callname.ts";
 import { managerName } from "../web/lib/plain.names.ts";
 import { changedNothing, passingFailure, RETRY_WAIT_MS } from "../jobs/job.retry.ts";
-import { expireJobs, finishRun, listJobs, pauseJob, recordCheck, skipRun, startRun, takeNotices } from "../jobs/job.store.ts";
+import { closeDeletedRun, expireJobs, finishRun, listJobs, pauseJob, recordCheck, skipRun, startRun, takeNotices } from "../jobs/job.store.ts";
 import type { Job, JobRun } from "../jobs/job.types.ts";
 import { checkDrafts, sendPending, startAsk, type AskDeps } from "./job.ask.ts";
-import { isLightRunning } from "./job.light.ts";
+import { abortClosedLightRuns, isLightRunning } from "./job.light.ts";
 import { endSession, runCheck, startJobRun } from "./job.runner.ts";
 
 // The host's job tick (every minute): expire, close runs that ended or overran, run loop checks, then start due jobs
@@ -86,11 +86,13 @@ export async function jobTick(d: JobTickDeps): Promise<void> {
 
 /** Closes running runs whose session is gone or past the time cap, and ends sessions of runs that are over. */
 async function sweepRuns(d: JobTickDeps, now: Date): Promise<void> {
+  abortClosedLightRuns();
   const running = runningRuns();
   const live = new Set(running.map((r) => r.managerId));
   for (const r of running) {
     try {
       const job = (await listJobs({ limit: LIST_LIMIT })).items.find((j) => j.id === r.jobId);
+      if (!job && (await closeDeletedRun(r.id, now))) continue;
       if (job?.type === "ask" && r.managerId === "") {
         await closeLostLightRun(d, job, r, now);
         continue;

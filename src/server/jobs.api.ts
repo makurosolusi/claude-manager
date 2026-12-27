@@ -4,7 +4,7 @@ import { OneshotError, type OneshotRun } from "../claude/claude.oneshot.ts";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { readAnswer } from "../jobs/job.answer.ts";
 import { getRun, listRuns } from "../jobs/job.ledger.ts";
-import { createJob, DEFAULT_LIMIT, editJob, extendJob, getJob, getJobOrRemoved, listJobs, MAX_LIMIT, pauseJob, removeJob, resumeJob, saveDraft } from "../jobs/job.store.ts";
+import { cancelRunNow, createJob, DEFAULT_LIMIT, editJob, extendJob, getJob, getJobOrRemoved, listJobs, MAX_LIMIT, pauseJob, removeJob, resumeJob, saveDraft } from "../jobs/job.store.ts";
 import { runNowAndKick } from "../jobs/job.kick.ts";
 import { readSentence, type ReadResult } from "../jobs/job.read.ts";
 import { createAsk } from "../jobs/job.say.ts";
@@ -19,7 +19,7 @@ import { isPrivacy, pathOfId, privatePath } from "./privacy.state.ts";
 import { checkWrite } from "./write.guard.ts";
 
 // /api/jobs: GET list (?status=&project=&limit=&before=), GET /:id, GET /:id/runs (?limit=&before=), POST add,
-// PATCH /:id (edit, create's rules), POST /:id/{pause,resume,extend,run,save}, DELETE /:id (soft), POST /read (one sentence
+// PATCH /:id (edit, create's rules), POST /:id/{pause,resume,extend,run,save,cancel}, DELETE /:id (soft), POST /read (one sentence
 // as a schedule; nothing saved, but it costs money), POST /check (what a card's choices need; no model, nothing saved).
 // Every dashboard write is the owner's. "run" only makes the job due now: the host's tick starts it, with every cap, so
 // there is no second runner.
@@ -29,7 +29,7 @@ const READ = `${BASE}/read`;
 const CHECK = `${BASE}/check`;
 const ITEM = /^\/api\/jobs\/(j\d{1,9})$/;
 const RUNS = /^\/api\/jobs\/(j\d{1,9})\/runs$/;
-const ACT = /^\/api\/jobs\/(j\d{1,9})\/(pause|resume|extend|run|save)$/;
+const ACT = /^\/api\/jobs\/(j\d{1,9})\/(pause|resume|extend|run|save|cancel)$/;
 const OWNER = "owner";
 const RUNS_MAX = 200;
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
@@ -53,8 +53,16 @@ function spentToday(id: string, now = new Date()): number {
 /** An ask job's project may be "" (Central), which is no path to mask. */
 const shownPath = (project: string) => (project ? privatePath(project) : "");
 
-function view(j: Job): JobView {
-  const lastRun = j.lastRunId ? getRun(j.lastRunId) : undefined;
+/** In privacy mode an ask job's summary and last result may hold its answer, so they are left out like the text. */
+const hidesResult = (j: Job) => j.type === "ask" && isPrivacy();
+const noSummary = ({ summary: _summary, ...run }: JobRun): JobRun => run;
+
+function view(job: Job): JobView {
+  const { lastResult: _lastResult, ...rest } = job;
+  const hide = hidesResult(job);
+  const j = hide ? rest : job;
+  const run = job.lastRunId ? getRun(job.lastRunId) : undefined;
+  const lastRun = run && hide ? noSummary(run) : run;
   return { ...j, project: shownPath(j.project), spentToday: spentToday(j.id), waitingForOk: isWaitingForOk(j), ...(lastRun ? { lastRun } : {}) };
 }
 
@@ -75,11 +83,13 @@ async function list(q: URLSearchParams): Promise<Response> {
   return Response.json({ items: out.items.map(view), ...(out.next === undefined ? {} : { next: out.next }) } satisfies JobListResponse);
 }
 
-function runs(id: string, q: URLSearchParams): Response {
+function runs(job: Job, q: URLSearchParams): Response {
+  const { id } = job;
   const p = page(q);
   if (p instanceof Response) return p;
   const rows = listRuns(id, RUNS_MAX).filter((r: JobRun) => p.before === undefined || num(r.id) < p.before);
-  const items = rows.slice(0, p.limit).map((r): JobRunRow => {
+  const items = rows.slice(0, p.limit).map((row): JobRunRow => {
+    const r = hidesResult(job) ? noSummary(row) : row;
     const text = r.answer && !isPrivacy() ? readAnswer(id, r.id) : undefined;
     return text === undefined ? r : { ...r, text };
   });
@@ -123,6 +133,10 @@ async function apply(method: string, path: string, b: Record<string, unknown>, p
     if (act[2] === "pause") return { job: view(await pauseJob(id, OWNER)) };
     if (act[2] === "resume") return { job: view(await resumeJob(id, OWNER)) };
     if (act[2] === "run") return runNow(id);
+    if (act[2] === "cancel") {
+      const { job, cancelled } = await cancelRunNow(id, OWNER);
+      return { job: view(job), cancelled };
+    }
     return { job: view(await extendJob(id, b.days as number, OWNER)) };
   }
   const id = ITEM.exec(path)?.[1];
@@ -179,8 +193,7 @@ export function makeJobsModule(d: JobsDeps = {}): ApiModule {
       try {
         if (one) return Response.json({ job: view(await getJob(one)) });
         if (many) {
-          await getJobOrRemoved(many); // a removed job's history stays readable
-          return runs(many, url.searchParams);
+          return runs(await getJobOrRemoved(many), url.searchParams); // a removed job's history stays readable
         }
       } catch (err) {
         const res = failed(err);

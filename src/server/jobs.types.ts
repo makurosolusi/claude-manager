@@ -12,8 +12,8 @@ export interface JobView extends Job {
   /** The job's newest run (its latest state), when it has run. */
   lastRun?: JobRun;
 }
-/** A job write's answer; Run now adds `ran` (the host ran the job at once) and a `note` when it could not. */
-export interface JobWriteResponse { job: JobView; ran?: boolean; note?: string }
+/** A job write's answer; Run now adds `ran` (the host ran the job at once) and a `note` when it could not, cancel adds `cancelled`. */
+export interface JobWriteResponse { job: JobView; ran?: boolean; note?: string; cancelled?: boolean }
 export interface JobListResponse { items: JobView[]; next?: number }
 /** A run row; `text` is the kept answer of a run with `answer`, left out in privacy mode. */
 export type JobRunRow = JobRun & { text?: string };

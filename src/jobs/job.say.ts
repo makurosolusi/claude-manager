@@ -6,7 +6,7 @@ import { redactSecrets } from "../policy/secret.redact.ts";
 import { BRIEF_MAX } from "./job.limits.ts";
 import { readSentence, type ReadDeps } from "./job.read.ts";
 import { missingOf, READY_PROBE, type ReadyProbe } from "./job.ready.ts";
-import { createJob, listJobs } from "./job.store.ts";
+import { createJob, createJobOnce, listJobs } from "./job.store.ts";
 import type { AskCheck, Job, JobActor } from "./job.types.ts";
 import { cleanText, type JobInput } from "./job.validate.ts";
 
@@ -16,11 +16,15 @@ import { cleanText, type JobInput } from "./job.validate.ts";
 const SAID_TWICE_MS = 60_000;
 
 /** What is missing is worked out here, never taken from the caller; a `trial` is not saved. */
-export async function createAsk(input: JobInput, by: JobActor, probe: ReadyProbe, trial = false, now: Date = new Date()): Promise<Job> {
+async function askInput(input: JobInput, probe: ReadyProbe, trial: boolean): Promise<JobInput> {
   input.deliver ??= probe.telegram() ? "telegram" : "app";
   const missing = await missingOf({ deliver: input.deliver, needs: Array.isArray(input.needs) ? input.needs : [], project: input.project }, probe);
   if (trial || missing.length) input.draft = { missing, saved: !trial };
-  return createJob(input, by, now);
+  return input;
+}
+
+export async function createAsk(input: JobInput, by: JobActor, probe: ReadyProbe, trial = false, now: Date = new Date()): Promise<Job> {
+  return createJob(await askInput(input, probe, trial), by, now);
 }
 
 export type Said =
@@ -38,17 +42,17 @@ function currentFolders(): string[] {
   }
 }
 
-async function saidJustNow(sentence: string, now: Date): Promise<Job | undefined> {
-  const { items } = await listJobs({ limit: 200 });
-  return items.find((j) => j.type === "ask" && j.brief === sentence && j.draft?.saved !== false && now.getTime() - Date.parse(j.createdAt) < SAID_TWICE_MS);
-}
+const saidJustNow = (sentence: string, now: Date) => (j: Job): boolean =>
+  j.type === "ask" && j.brief === sentence && j.draft?.saved !== false && now.getTime() - Date.parse(j.createdAt) < SAID_TWICE_MS;
 
 /** Reads the owner's sentence, checks it and saves it (a draft that waits when something is missing). */
 export async function jobFromSentence(raw: unknown, by: JobActor, d: SayDeps = {}): Promise<Said> {
   const sentence = cleanText("sentence", raw, BRIEF_MAX);
   const probe = d.probe ?? READY_PROBE;
   const now = d.now ?? new Date();
-  const before = await saidJustNow(sentence, now);
+  const same = saidJustNow(sentence, now);
+  // Looked up before reading too: a repeat costs no model call.
+  const before = (await listJobs({ limit: 200 })).items.find(same);
   if (before) return { job: before, checks: [], again: true };
 
   let out: Awaited<ReturnType<typeof readSentence>>;
@@ -64,10 +68,10 @@ export async function jobFromSentence(raw: unknown, by: JobActor, d: SayDeps = {
   const { reading, checks } = out;
   if ("cannot" in reading) return { cannot: reading.cannot };
 
-  // Looked up again: the same sentence may have been saved while this one was being read.
-  const meanwhile = await saidJustNow(sentence, now);
-  if (meanwhile) return { job: meanwhile, checks: [], again: true };
   const { title, schedule, deliver, needs, project, note } = reading;
-  const job = await createAsk({ type: "ask", agent: "", project, brief: sentence, title, schedule, deliver, needs }, by, probe, false, now);
+  const input = await askInput({ type: "ask", agent: "", project, brief: sentence, title, schedule, deliver, needs }, probe, false);
+  // The same sentence may have been saved while this one was being read.
+  const { job, again } = await createJobOnce(input, by, now, same);
+  if (again) return { job, checks: [], again };
   return { job, checks, ...(note ? { note } : {}) };
 }

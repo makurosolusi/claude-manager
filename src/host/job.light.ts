@@ -31,13 +31,21 @@ export interface LightDeps {
 }
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const running = new Map<string, Promise<void>>();
+const running = new Map<string, { work: Promise<void>; cut: AbortController }>();
 let stop = new AbortController();
 
 /** True while this process is carrying out the run. */
 export const isLightRunning = (runId: string): boolean => running.has(runId);
 /** Resolves once no light run is going on. */
-export const lightSettled = async (): Promise<void> => void (await Promise.all(running.values()));
+export const lightSettled = async (): Promise<void> => void (await Promise.all([...running.values()].map((r) => r.work)));
+
+/** Kills the child of every light run that was closed by someone else (its job was deleted). */
+export function abortClosedLightRuns(): void {
+  for (const [runId, r] of running) {
+    const status = getRun(runId)?.status;
+    if (status && status !== "running") r.cut.abort();
+  }
+}
 
 /** The host is stopping: every light run's child is killed and its run stays open for the next host to close. */
 export function stopJobRuns(): void {
@@ -89,10 +97,11 @@ async function call(d: LightDeps, job: Job, budgetUsd: number, now: Date, signal
   }
 }
 
-async function carryOut(d: LightDeps, job: Job, run: JobRun, budgetUsd: number, now: Date, done: (run: JobRun) => Promise<void>): Promise<void> {
+async function carryOut(d: LightDeps, job: Job, run: JobRun, budgetUsd: number, now: Date, cut: AbortSignal, done: (run: JobRun) => Promise<void>): Promise<void> {
   const { signal } = stop;
-  const report = await call(d, job, budgetUsd, now, signal);
+  const report = await call(d, job, budgetUsd, now, AbortSignal.any([signal, cut]));
   if (signal.aborted) return d.log(`job ${job.id}: run ${run.id} was cut off because the host is stopping`);
+  if (getRun(run.id)?.status !== "running") return d.log(`job ${job.id}: run ${run.id} was closed while it worked, its result is dropped`);
   const res = await finishRun(run.id, report, "system", d.now?.() ?? new Date());
   if (report.status === "ok") return done(res.run);
   if (job.draft || res.job.retryOf === run.id) return; // a trial's failure shows on its card; a retry is still to come
@@ -103,8 +112,9 @@ async function carryOut(d: LightDeps, job: Job, run: JobRun, budgetUsd: number, 
 /** Opens the run and starts it in the background; `done` gets a run that ended ok. */
 export async function startLightRun(d: LightDeps, job: Job, budgetUsd: number, now: Date, done: (run: JobRun) => Promise<void>): Promise<void> {
   const run = await startRun(job.id, "", now);
-  const work = carryOut(d, job, run, budgetUsd, now, done)
+  const cut = new AbortController();
+  const work = carryOut(d, job, run, budgetUsd, now, cut.signal, done)
     .catch((err: unknown) => d.log(`job ${job.id}: run ${run.id} (now ${getRun(run.id)?.status ?? "unknown"}) could not be finished: ${msg(err)}`))
     .finally(() => running.delete(run.id));
-  running.set(run.id, work);
+  running.set(run.id, { work, cut });
 }

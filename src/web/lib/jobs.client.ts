@@ -140,7 +140,7 @@ export const runNowBusy = (j: Pick<JobView, "type">): string => (j.type === "tel
 
 const EXTEND_DAYS = 7;
 /** Runs a row action against the API. */
-export const jobAction = (a: "pause" | "resume" | "extend" | "run" | "delete" | "save", id: string) =>
+export const jobAction = (a: "pause" | "resume" | "extend" | "run" | "delete" | "save" | "cancel", id: string) =>
   a === "delete" ? writeJob("DELETE", `${JOBS_PATH}/${id}`) : writeJob("POST", `${JOBS_PATH}/${id}/${a}`, a === "extend" ? { days: EXTEND_DAYS } : {});
 
 /** "Schedule: Working days at 09:00" or "Loop until `bun test` passes, gap 5m"; an ask job only says when. A schedule is worded as on the ask card. */

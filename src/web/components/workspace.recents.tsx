@@ -5,7 +5,7 @@ import { ChatPeek } from "@/components/chat.peek.tsx";
 import { ChatMenuButton, type ChatActions } from "@/components/workspace.chat.menu.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { RowMeta, UnreadDot } from "@/components/workspace.projects.mark.tsx";
-import { isSelectClick, RenameField, ROW_ROOM, SelectMark, type Select } from "@/components/workspace.recents.parts.tsx";
+import { isSelectClick, RenameLine, ROW_ROOM, SelectMark, type RenameDone, type Select } from "@/components/workspace.recents.parts.tsx";
 import { cn } from "@/lib/cn.ts";
 import { whoOf } from "@/lib/workspace.sidebar.managers.ts";
 import { chatWords, markOf } from "@/lib/workspace.sidebar.words.ts";
@@ -28,9 +28,9 @@ export const CHAT_ROW_ATTR = "data-chat-row";
 export const openMenu = (e: MouseEvent<HTMLLIElement>) => { const b = e.currentTarget.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]"); if (b) { e.preventDefault(); b.click(); } };
 
 /** The two lines of a chat row. */
-const Lines = ({ title, strong, unread, pinned, children }: { title: string; strong?: boolean; unread?: boolean; pinned?: boolean; children: ReactNode }) => (
+const Lines = ({ title, strong, unread, pinned, onRenamed, children }: { title: string; strong?: boolean; unread?: boolean; pinned?: boolean; onRenamed?: RenameDone; children: ReactNode }) => (
   <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-    <span className="flex min-w-0 items-center gap-1.5">{pinned && <Pin role="img" aria-label={SAY().pinned} className="size-3 flex-none fill-current text-muted-foreground" />}<span className={cn("line-clamp-2 min-w-0 [overflow-wrap:anywhere]", unread ? "font-semibold" : strong && "font-medium")}>{title}</span>{unread && <UnreadDot />}</span>
+    <span className="flex min-w-0 items-center gap-1.5">{pinned && <Pin role="img" aria-label={SAY().pinned} className="size-3 flex-none fill-current text-muted-foreground" />}<RenameLine title={title} onDone={onRenamed}><span className={cn("line-clamp-2 min-w-0 [overflow-wrap:anywhere]", unread ? "font-semibold" : strong && "font-medium")}>{title}</span>{unread && <UnreadDot />}</RenameLine></span>
     {children}
   </span>
 );
@@ -47,18 +47,25 @@ interface LiveProps extends RowActions {
 /** An open chat: its title, its manager's animal and whole name, what it does now, and the ⋮ menu. A session in his own terminal has no menu: it is only shown here. */
 export function LiveRow({ c, hint, href, current, onNavigate, open, drag, edge, onRename, onArchive, onDelete, select }: LiveProps) {
   const [editing, setEditing] = useState(false);
-  if (editing) return <RenameField title={c.title} onDone={(name) => { setEditing(false); if (name) onRename?.(name); }} />;
   const said = chatWords(c.state);
   const picks = !c.terminal;
+  const look = cn(CHAT_ROW, (current || select.on) && "bg-tone-info-bg");
+  const body = (
+    <>
+      {select.mode && picks && <SelectMark on={select.on} />}
+      <Lines title={c.title} strong={current} unread={c.unread} pinned={c.pinned} onRenamed={editing ? (name) => { setEditing(false); if (name) onRename?.(name); } : undefined}><RowMeta who={whoOf(c)} state={c.state} mark={markOf(c.state)} words={said} facts={[c.terminal && SAY().inTerminal]} at={c.at} /></Lines>
+    </>
+  );
   return (
-    <li className="group/row relative" {...{ [CHAT_ROW_ATTR]: c.id }} onContextMenu={openMenu} {...drag}>
+    <li className="group/row relative" {...{ [CHAT_ROW_ATTR]: c.id }} onContextMenu={openMenu} {...(!editing && drag)}>
       {edge}
-      <a href={href} draggable={false} role={select.mode && picks ? "button" : undefined} aria-current={current ? "page" : undefined} aria-pressed={select.mode && picks ? select.on : undefined} className={cn(CHAT_ROW, (current || select.on) && "bg-tone-info-bg")}
-        onClick={(e) => { if (picks && (select.mode || isSelectClick(e))) { e.preventDefault(); select.pick(e.shiftKey); } else onNavigate(); }}>
-        {select.mode && picks && <SelectMark on={select.on} />}
-        <Lines title={c.title} strong={current} unread={c.unread} pinned={c.pinned}><RowMeta who={whoOf(c)} state={c.state} mark={markOf(c.state)} words={said} facts={[c.terminal && SAY().inTerminal]} at={c.at} /></Lines>
-      </a>
-      <ChatPeek session={c.sessionId} words={said} hint={hint} />
+      {editing ? <div className={look}>{body}</div> : (
+        <a href={href} draggable={false} role={select.mode && picks ? "button" : undefined} aria-current={current ? "page" : undefined} aria-pressed={select.mode && picks ? select.on : undefined} className={look}
+          onClick={(e) => { if (picks && (select.mode || isSelectClick(e))) { e.preventDefault(); select.pick(e.shiftKey); } else onNavigate(); }}>
+          {body}
+        </a>
+      )}
+      {!editing && <ChatPeek session={c.sessionId} words={said} hint={hint} />}
       {picks && <ChatMenuButton title={c.title} current={current} chat={{ ...open, block: c.deleteBlock, onRename: onRename && (() => setEditing(true)), onSelect: onArchive && (() => select.pick(false)), onArchive, onDelete }} />}
     </li>
   );
@@ -69,16 +76,23 @@ interface PastProps extends RowActions { id: string; title: string; /** The Clau
 /** A past chat: no process behind it. A click reopens it; the ⋮ menu is the open chat's, without what needs one (pin, unread, Work board); its name is kept in this browser. */
 export function PastRow({ id, title, agent, by, lastTs, busy, disabled, onOpen, onRename, onArchive, onDelete, select }: PastProps) {
   const [editing, setEditing] = useState(false);
-  if (editing) return <RenameField title={title} onDone={(name) => { setEditing(false); if (name) onRename?.(name); }} />;
+  const look = cn(CHAT_ROW, select.on && "bg-tone-info-bg");
+  const body = (
+    <>
+      {select.mode && <SelectMark on={select.on} />}
+      <Lines title={title} onRenamed={editing ? (name) => { setEditing(false); if (name) onRename?.(name); } : undefined}><RowMeta who={whoOf({ agent })} mark={null} words="" at={lastTs} /></Lines>
+      {busy && <span role="img" aria-label={SAY().opening} className="inline-flex flex-none"><ActMark act="look" className="text-current" /></span>}
+    </>
+  );
   return (
     <li className="group/row relative" {...{ [CHAT_ROW_ATTR]: id }} onContextMenu={openMenu}>
-      <button type="button" disabled={disabled} aria-pressed={select.mode ? select.on : undefined} className={cn(CHAT_ROW, select.on && "bg-tone-info-bg")}
-        onClick={(e) => { if (select.mode || isSelectClick(e)) select.pick(e.shiftKey); else onOpen(); }}>
-        {select.mode && <SelectMark on={select.on} />}
-        <Lines title={title}><RowMeta who={whoOf({ agent })} mark={null} words="" at={lastTs} /></Lines>
-        {busy && <span role="img" aria-label={SAY().opening} className="inline-flex flex-none"><ActMark act="look" className="text-current" /></span>}
-      </button>
-      <ChatPeek session={id} words="" hint={by ? `${title}\n${by}` : title} />
+      {editing ? <div className={look}>{body}</div> : (
+        <button type="button" disabled={disabled} aria-pressed={select.mode ? select.on : undefined} className={look}
+          onClick={(e) => { if (select.mode || isSelectClick(e)) select.pick(e.shiftKey); else onOpen(); }}>
+          {body}
+        </button>
+      )}
+      {!editing && <ChatPeek session={id} words="" hint={by ? `${title}\n${by}` : title} />}
       {onArchive && <ChatMenuButton title={title} chat={{ onRename: onRename && (() => setEditing(true)), onSelect: () => select.pick(false), onArchive, onDelete }} />}
     </li>
   );
