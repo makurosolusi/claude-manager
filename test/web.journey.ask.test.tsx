@@ -48,7 +48,7 @@ afterEach(() => { flushSync(() => root.unmount()); setFocusPick(null); setCurren
 
 const nodes = () => all(box as unknown as Node);
 const labelled = (label: string) => nodes().filter((n) => propsOf(n)?.["aria-label"] === label);
-const worded = (text: string) => nodes().find((n) => propsOf(n)?.children === text && propsOf(n)?.onClick)!;
+const worded = (text: string) => nodes().find((n) => [propsOf(n)?.children].flat().includes(text) && propsOf(n)?.onClick)!;
 
 describe("Ask on the progress card", () => {
   test("points at the request and opens the box, without choosing the row; another row replaces it", () => {

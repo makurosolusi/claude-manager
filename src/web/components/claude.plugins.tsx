@@ -92,7 +92,7 @@ export function PluginsTab({ project, readOnly, q = "" }: { project: string | un
       <ClaudeNotice notice={w.notice} onClose={w.clear} onReload={reload} />
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
         <ClaudeListToolbar tab="plugins" project={project} q={q} placeholder={t.search} />
-        <Button size="xs" variant="outline" disabled={w.pending !== null} onClick={refresh} className={TAP}>{w.pending === "refresh" ? t.refreshing : t.refresh}</Button>
+        <Button size="xs" variant="outline" disabled={w.pending !== null} busy={w.pending === "refresh" && "look"} onClick={refresh} className={TAP}>{w.pending === "refresh" ? t.refreshing : t.refresh}</Button>
       </div>
       <Async state={state} what={t.what} reload={reload}>
         {(view) => (

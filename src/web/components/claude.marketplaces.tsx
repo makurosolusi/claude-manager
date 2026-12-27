@@ -19,7 +19,7 @@ export function MarketplaceList({ marketplaces, readOnly, locked, pending, onUpd
           <li key={m.name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
             <span className="font-mono text-xs break-all">{m.name}</span>
             {!readOnly && (
-              <Button size="xs" variant="outline" disabled={locked} onClick={() => onUpdate(m.name)} className={TAP}>
+              <Button size="xs" variant="outline" disabled={locked} busy={pending === `marketplace:${m.name}` && "tool"} onClick={() => onUpdate(m.name)} className={TAP}>
                 {pending === `marketplace:${m.name}` ? t.updating : t.updateMarketplace}
               </Button>
             )}
@@ -41,7 +41,7 @@ function AvailableRow({ a, readOnly, locked, pending, onInstall }: { a: Availabl
       {!readOnly && (
         <form className="flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); onInstall(a.id, String(new FormData(e.currentTarget).get("scope"))); }}>
           <Select name="scope" label={t.scopeFor(a.id)} defaultValue="user"><option value="user">{t.user}</option><option value="project">{t.project}</option><option value="local">{t.local}</option></Select>
-          <Button type="submit" size="xs" disabled={locked} className={TAP}>{pending === `install:${a.id}` ? t.installing : t.install}</Button>
+          <Button type="submit" size="xs" disabled={locked} busy={pending === `install:${a.id}` && "tool"} className={TAP}>{pending === `install:${a.id}` ? t.installing : t.install}</Button>
         </form>
       )}
     </li>

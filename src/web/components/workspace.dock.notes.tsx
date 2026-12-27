@@ -134,7 +134,7 @@ function NotesBody({ read, nameOf, size, onOpen = openNotesPanel }: { read: Note
   const t = SAY();
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      {data?.items.length !== 0 && <Button size="xs" variant="ghost" onClick={() => void create()} disabled={creating} className={cn("self-start text-muted-foreground", TAP, TAP_SPACE)}><Plus aria-hidden />{creating ? t.starting : t.create}</Button>}
+      {data?.items.length !== 0 && <Button size="xs" variant="ghost" onClick={() => void create()} busy={creating && "write"} className={cn("self-start text-muted-foreground", TAP, TAP_SPACE)}><Plus aria-hidden />{creating ? t.starting : t.create}</Button>}
       {problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{problem}</p>}
       <StaleNote what={t.stale} facts={read} onRetry={() => void read.reload()} />
       {!data && !read.fail && <Skeleton label={t.loading}className="h-10" />}

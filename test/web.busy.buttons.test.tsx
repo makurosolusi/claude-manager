@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { FileView, PluginsView } from "../src/server/claude.types.ts";
+import { MarketplaceList } from "../src/web/components/claude.marketplaces.tsx";
+import { MdCard } from "../src/web/components/claude.md.card.tsx";
 import { ConfirmDialog } from "../src/web/components/confirm.dialog.tsx";
 import { DeleteForm } from "../src/web/components/division.delete.tsx";
 import { HostDownPanel } from "../src/web/components/managers.states.tsx";
@@ -25,6 +28,8 @@ const CASES: [string, string, (busy: boolean) => ReactElement][] = [
   ["delete division", "tool", (busy) => <DeleteForm name="Design" fromPack={undefined} busy={busy} onCancel={noop} onConfirm={noop} />],
   ["mark all as seen", "write", (busy) => whatsnew(busy ? "mark" : null)],
   ["show older", "look", (busy) => whatsnew(busy ? "older" : null)],
+  ["save file", "write", (busy) => <MdCard file={{ text: "a" } as FileView} text="b" canEdit busy={busy} kept={false} onText={noop} onSave={noop} onDiscard={noop} />],
+  ["update marketplace", "tool", (busy) => <MarketplaceList marketplaces={[{ name: "m" }] as PluginsView["marketplaces"]} readOnly={false} locked={busy} pending={busy ? "marketplace:m" : null} onUpdate={noop} />],
 ];
 
 describe("a button that swaps its words while it works also shows the moving mark", () => {
