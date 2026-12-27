@@ -2,7 +2,7 @@ import { CircleHelp, Send, TriangleAlert, WifiOff } from "lucide-react";
 import { Mark } from "@/components/workspace.dock.marks.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { TelegramBubble } from "@/components/telegram.bubble.tsx";
-import { cardCount, NothingNow, StaleNote,type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_WIDGET, ShowMore } from "@/components/show.more.tsx";
 import { fmtInt } from "@/lib/format.ts";

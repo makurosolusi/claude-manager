@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { TriangleAlert } from "lucide-react";
+import { Radio, TriangleAlert } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import type { Page, TimelineItem } from "../../server/dashboard.types.ts";
 import { Badge } from "@/components/ui/badge.tsx";
@@ -65,7 +65,7 @@ export function Timeline({ sessionId, tick = 0 }: { sessionId: string; tick?: nu
           <li key={t.uuid} className="flex flex-col gap-2 py-3">
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <span>{fmtTime(t.ts)}</span>
-              {t.source && <Badge variant="outline">{t.source}</Badge>}
+              {t.source && <Badge variant="outline" className="gap-1"><Radio aria-hidden className="size-3 shrink-0" />{t.source}</Badge>}
               {t.models.map((m) => <ModelBadge key={m} model={m} />)}
             </div>
             <PromptText text={t.text} />

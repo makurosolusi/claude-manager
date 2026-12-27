@@ -50,9 +50,12 @@ test("every state says in words what became of the item, in both languages", () 
 
 test("a row names the manager and project, and keeps the server's order", () => {
   const out = html([item({ id: 1, text: "held first", state: "held", reason: "off" }), item({ id: 2, text: "sent second", state: "direct", reason: "ask" })]);
-  expect(out).toContain('Rusa · shop</span><span class="shrink-0">· <time ');
+  expect(out).toContain('>Rusa ·</span><span title="shop"');
+  expect(out).toContain('>shop</span></span><span class="shrink-0">· <time ');
   expect(out.indexOf("held first")).toBeLessThan(out.indexOf("sent second"));
-  expect(html([item({ managerId: "gone" })])).toContain('>shop</span><span class="shrink-0">· ');
+  const gone = html([item({ managerId: "gone" })]);
+  expect(gone).toContain('>shop</span></span><span class="shrink-0">· ');
+  expect(gone).not.toContain("Rusa");
 });
 
 test("only a row with more text can be opened, and the text stays plain", () => {

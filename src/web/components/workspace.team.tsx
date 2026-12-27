@@ -81,7 +81,7 @@ const MENU_ITEM = `flex min-h-8 items-center rounded-md px-2 text-xs hover:bg-ac
 /** A stopped bot has no activity of its own: its badge draws the stop sign. */
 const STATE_ACT: Record<Exclude<BotState, "stopped">, Act> = { idle: "idle", working: "think", paused: "paused", done: "done", failed: "failed" };
 
-function BotRow({ bot: b,hidePaths, act }: { bot: Bot; hidePaths?: boolean; act: RowActions }) {
+function BotRow({ bot: b, hidePaths, act }: { bot: Bot; hidePaths?: boolean; act: RowActions }) {
   const [menu, setMenu] = useState(false);
   const s = STATE_TONE[b.state];
   const label = b.nickname && b.nickname !== b.name ? `${b.nickname} (${b.name})` : b.name;

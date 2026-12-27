@@ -1,4 +1,5 @@
-import { AlarmClock, CalendarClock, Folder, Globe, Lock, Play } from "lucide-react";
+import { Clock, FolderGit2, Globe, Lock, Play, TriangleAlert } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
@@ -18,12 +19,12 @@ const PLAIN = "bg-foreground/[0.04] text-muted-foreground";
 /** Due as a coloured chip (red overdue, amber today), with the exact time on hover or focus. */
 export function DueChip({ r, now }: { r: Pick<Reminder, "due" | "status">; now: number }) {
   const c = dueChip(r, now);
-  const Icon = c.tone === "info" ? Play : c.tone === "danger" ? AlarmClock : CalendarClock;
+  const Icon = c.tone === "info" ? Play : c.tone === "danger" ? TriangleAlert : Clock;
   return (
     // Bounded by its column (not by its content) so the chip itself can shrink in a narrow docked column.
     <Tooltip content={c.exact} className="max-w-full min-w-0">
       <span className={cn(CHIP, c.tone === "neutral" ? PLAIN : TONE_CLASSES[c.tone].badge)}>
-        <Icon aria-hidden className="size-3.5 shrink-0" />
+        {r.status === "snoozed" ? <ActMark act="asleep" still /> : <Icon aria-hidden className="size-3.5 shrink-0" />}
         {c.tone === "info" ? c.label : <time dateTime={r.due}>{c.label}</time>}
         <span className="sr-only">, {c.exact}</span>
       </span>
@@ -31,12 +32,12 @@ export function DueChip({ r, now }: { r: Pick<Reminder, "due" | "status">; now: 
   );
 }
 
-/** Project name with a folder icon (full path on hover), or Global. */
+/** Project name with the project's picture (full path on hover), or Global. */
 export function ScopeChip({ r }: { r: Pick<Reminder, "scope" | "project"> }) {
   const global = r.scope === "global";
   return (
     <span title={global ? SAY().everywhere : r.project} className={cn(CHIP, PLAIN, "max-w-48")}>
-      {global ? <Globe aria-hidden className="size-3.5 shrink-0" /> : <Folder aria-hidden className="size-3.5 shrink-0" />}
+      {global ? <Globe aria-hidden className="size-3.5 shrink-0" /> : <FolderGit2 aria-hidden className="size-3.5 shrink-0" />}
       <span className="truncate">{global ? SAY().global : projectName(r.project)}</span>
     </span>
   );

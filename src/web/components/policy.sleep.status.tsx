@@ -1,3 +1,5 @@
+import { ActMark } from "@/components/act.mark.tsx";
+import { ProjectName } from "@/components/name.mark.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { clockOf, SLEEP_REPORT_HREF, timeLeft } from "@/lib/policy.status.ts";
@@ -43,10 +45,10 @@ export function SleepActive({ s, writable, busy, onWake }: { s: SleepView; writa
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1 text-sm">
-        <p role="status" className="font-medium">{asleepLine(s)}</p>
+        <p className="flex items-start gap-1.5 font-medium"><ActMark act={s.state === "expired" ? "idle" : "asleep"} still className="mt-0.5" /><span role="status" className="min-w-0">{asleepLine(s)}</span></p>
         <p className="mt-1 break-words text-muted-foreground">
           {s.state === "expired" ? t.cantAsk : s.until === SLEEP_NO_END ? t.endless : t.left(timeLeft(s.until))} · {t.project}{" "}
-          <span title={s.projectDir} className="font-mono text-xs">{projectName(s.projectDir)}</span>
+          <ProjectName name={projectName(s.projectDir)} title={s.projectDir} className="max-w-full align-bottom font-mono text-xs" />
         </p>
       </div>
       <a href={SLEEP_REPORT_HREF} className={LINK_CLASSES()}>{t.report}</a>
@@ -61,6 +63,7 @@ export function SleepEnded({ s, onRead }: { s: SleepView; onRead: () => void }) 
   return (
     <div className="flex flex-col gap-3 rounded-md bg-foreground/[0.04] p-3 sm:flex-row sm:items-center">
       <p className="min-w-0 flex-1 text-sm">
+        <ActMark act="idle" still className="mr-1.5 align-[-0.125em]" />
         <span className="font-medium">{t.slept(clockOf(s.since), clockOf(s.endedAt ?? s.until))} {saved(s)}</span>
         <span className="mt-1 block break-words text-muted-foreground">{managerDecisionsLine(s)} · {t.wrote(s.sessions.length)}</span>
       </p>

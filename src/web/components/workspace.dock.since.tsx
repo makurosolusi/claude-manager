@@ -68,7 +68,7 @@ const costWords = (c: NonNullable<SinceView["cost"]>): string => SAY().spent(!!c
 const ROW = "flex min-h-7 min-w-0 items-center gap-1.5 rounded-sm text-sm max-sm:min-h-11";
 
 /** One line that opens to what it counts. */
-function Line({ icon, head, names, onOpen, children }: { icon: LucideIcon; head: string;names?: string; onOpen: (open: boolean) => void; children: ReactNode }) {
+function Line({ icon, head, names, onOpen, children }: { icon: LucideIcon; head: string; names?: string; onOpen: (open: boolean) => void; children: ReactNode }) {
   return (
     <details className="group/line min-w-0" onToggle={(e) => onOpen(e.currentTarget.open)}>
       <summary className={cn(ROW, "cursor-pointer list-none hover:bg-accent/50 [&::-webkit-details-marker]:hidden", FOCUS)}>

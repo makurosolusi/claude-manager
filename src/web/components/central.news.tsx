@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Radio } from "lucide-react";
+import { Ban, CircleAlert, Clock, Radio, Send, type LucideIcon } from "lucide-react";
+import { ProjectName } from "@/components/name.mark.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
-import { StatusPill } from "@/components/status.pill.tsx";
+import { ToneBadge } from "@/components/tone.badge.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { fmtRelative } from "@/lib/format.ts";
@@ -30,16 +31,17 @@ const SAY = words(
 const LINE_CHARS = 40;
 const ROW = "flex min-h-11 w-full min-w-0 flex-col items-start gap-1 rounded-md px-2 py-2 text-left";
 
-function chipOf(n: CentralNews, ago: (at: number) => string): { label: string; tone: ToneKey } {
+function chipOf(n: CentralNews, ago: (at: number) => string): { label: string; tone: ToneKey; icon: LucideIcon } {
   const t = SAY();
-  if (n.state === "waiting") return { label: t.waiting, tone: "info" };
-  if (n.state === "direct") return { label: t.direct, tone: "success" };
-  if (n.state === "bundled") return { label: n.sentAt === null || ago(n.sentAt) === ago(n.at) ? t.bundled : `${t.bundled} · ${ago(n.sentAt)}`, tone: "success" };
+  if (n.state === "waiting") return { label: t.waiting, tone: "info", icon: Clock };
+  if (n.state === "direct") return { label: t.direct, tone: "success", icon: Send };
+  if (n.state === "bundled") return { label: n.sentAt === null || ago(n.sentAt) === ago(n.at) ? t.bundled : `${t.bundled} · ${ago(n.sentAt)}`, tone: "success", icon: Send };
   const r = n.reason;
-  return { label: r === "central" || r === "off" || r === "own" || r === "stale" || r === "failed" || r === "settled" ? t.held[r] : t.unsent, tone: "neutral" };
+  return { label: r === "central" || r === "off" || r === "own" || r === "stale" || r === "failed" || r === "settled" ? t.held[r] : t.unsent, tone: "neutral", icon: r === "failed" ? CircleAlert : Ban };
 }
 
-function NewsRow({ item, who, ago }: { item: CentralNews; who: string; ago: (at: number) => string }) {
+function NewsRow({ item, who, ago }: { item: CentralNews; who: { manager?: string; project: string }; ago: (at: number) => string }) {
+  const chip = chipOf(item, ago);
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState(() => item.text.includes("\n") || item.text.length > LINE_CHARS);
   const line = useRef<HTMLSpanElement>(null);
@@ -57,8 +59,8 @@ function NewsRow({ item, who, ago }: { item: CentralNews; who: string; ago: (at:
   const body = (
     <>
       <span ref={line} className={`max-w-full self-stretch text-sm [overflow-wrap:anywhere] ${open ? "whitespace-pre-wrap" : "truncate"}`}>{item.text}</span>
-      <span className="flex max-w-full items-baseline gap-1 text-xs text-muted-foreground"><span className="truncate">{who}</span><span className="shrink-0">· <RelativeTime iso={new Date(item.at).toISOString()} clock /></span></span>
-      <StatusPill className="h-auto min-h-6 max-w-full whitespace-normal" status={{ key: "idle", act: null, ...chipOf(item, ago) }} />
+      <span className="flex max-w-full items-baseline gap-1 text-xs text-muted-foreground">{who.manager && <span className="truncate">{who.manager} ·</span>}<ProjectName name={who.project} /><span className="shrink-0">· <RelativeTime iso={new Date(item.at).toISOString()} clock /></span></span>
+      <ToneBadge tone={chip.tone} icon={chip.icon} wrap>{chip.label}</ToneBadge>
     </>
   );
   return (
@@ -86,7 +88,7 @@ export function CentralNewsList({ news, rows, projects, now }: Props) {
   const who = (n: CentralNews) => {
     const row = rows.find((r) => r.id === n.managerId);
     const name = row ? row.label ?? row.name : projects.find((p) => p.manager?.id === n.managerId)?.manager?.label;
-    return name && name !== n.project ? `${name} · ${n.project}` : n.project;
+    return { manager: name && name !== n.project ? name : undefined, project: n.project };
   };
   if (!news.length) return null;
   return (

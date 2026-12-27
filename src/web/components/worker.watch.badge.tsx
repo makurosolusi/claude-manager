@@ -1,4 +1,4 @@
-import { AlertTriangle, Coins, Hourglass, ShieldAlert, ShieldCheck, ShieldQuestion, Users } from "lucide-react";
+import { AlertTriangle, Coins, Eye, Hourglass, ShieldAlert, ShieldCheck, ShieldQuestion, Users } from "lucide-react";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
@@ -50,7 +50,7 @@ export function WatchBadges({ w, live }: { w: WorkerView; live: boolean }) {
       )}
       {warnings.map((text) => <ToneBadge key={text} tone="warning" icon={AlertTriangle} className="max-w-full">{text}</ToneBadge>)}
       {alert && <ToneBadge tone="danger" icon={AlertTriangle} className="max-w-full">{alert}</ToneBadge>}
-      {alert && w.escalated && <ToneBadge tone="danger">owner</ToneBadge>}
+      {alert && w.escalated && <ToneBadge tone="danger" icon={Eye}>owner</ToneBadge>}
       {waitsOn && <ToneBadge tone="neutral" icon={Users}>waits on {waitsOn}</ToneBadge>}
       {chip && w.verify && (
         <span title={w.verify}>
