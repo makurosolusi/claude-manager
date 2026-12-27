@@ -45,7 +45,10 @@ so no count can be trusted.
 
 **R2. Parent and steps end together** (cures 3)
 - One transaction, one Undo, through `closeWith`.
-- Review steps without a live run, steps parked on the owner, documents and notes close with the parent.
+- Review steps without a live run, documents and notes close with the parent.
+- A step that waits on the owner (parked on him, or with an open question to him) closes along only when he closes the parent himself, or
+  when the parent is cancelled by a manager. A trial of the sweep on the real board showed why: it would have ended a design that was
+  waiting for two switches of his, because its parent request was finished.
 - Any other open step, or a live run, makes a manager's close refuse and name the step, unless that step is in the same call.
 - Cancelling takes all steps except those with a live run. The owner's own close is never refused.
 - `material` never holds a request open.
@@ -250,11 +253,15 @@ each open step below it, at any depth, through `closeWith` with the parent as ca
 | The step | Parent `done` | Parent `cancelled` |
 |---|---|---|
 | has a live run that is not `aside` | stays open | stays open |
-| in review, parked on the owner, or material | closes as `done` | closes as `cancelled` |
+| waits on the owner, parent closed by the owner | closes as `done` | closes as `cancelled` |
+| waits on the owner, parent closed by a manager | stays open | closes as `cancelled` |
+| waits on the owner, parent closed by the host or the sweep | stays open | stays open |
+| in review, or material | closes as `done` | closes as `cancelled` |
 | any other open step, closed by the owner (`owner:` or `telegram:`) | closes as `cancelled` | closes as `cancelled` |
 | any other open step, closed by a manager or the host | stays open | closes as `cancelled` |
 
 - A close with result `merged` takes no step along, whatever it is: the work goes on under the other request.
+- "Waits on the owner" = `assigneeName` is `owner`, or an open row in `owner_questions` names the step. Read before the other rows.
 - A step the owner put off himself (`holdOf(...).by` starts with `owner:`) stays open under a manager's or the host's close.
 - The Undo of the parent's move opens again exactly what closed with it. A step inside a step: the same, at any depth.
 
@@ -262,6 +269,7 @@ each open step below it, at any depth, through `closeWith` with the parent as ca
 - the task itself or a step below it has a live run that is not `aside` → `a helper still works on T-9 "title"; wait for it or stop it first`;
 - as `done`: a step below stays open by the table, is not in the same call and is not put off by the owner → `T-9 "title" under T-5 is
   still open (todo); finish it, or close it in the same call`. Titles are cut at 60 characters, at most 5 steps are named, then `and N more`.
+- A step that waits on the owner is named with `still waits on the owner; ask him, or close it in the same call`.
 - A step already closed with its parent in the same call is not an error.
 
 **Finishing by itself** (`tasks.finish.ts`): material is left out of `factsOf` altogether (steps, runs, `moved`). A request whose only open
