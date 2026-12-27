@@ -183,13 +183,13 @@ describe("accept", () => {
     expect(s.row(id).decision).toBeUndefined();
   });
 
-  test("it stops standing once the request left done, and open steps stay as they are", () => {
+  test("it stops standing once the request left done, and his Accept cancels the open step", () => {
     const s = setup();
     const id = s.add("accept with steps", "review");
     const open = s.add("still to do", "todo", id);
     s.decide(id, "accept");
-    expect(getTask(s.db, open)!.status).toBe("todo");
-    expect(s.row(id)).toMatchObject({ state: "done", done: 0, total: 1 });
+    expect(getTask(s.db, open)!.status).toBe("cancelled");
+    expect(s.row(id)).toMatchObject({ state: "done", done: 1, total: 1 });
     s.step(id, "in_progress", T0 + HOUR);
     expect(s.row(id).decision).toBeUndefined();
     s.step(id, "done", T0 + 2 * HOUR);

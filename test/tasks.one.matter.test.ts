@@ -42,28 +42,30 @@ function rig() {
   };
 }
 
-/** The request closed: what waited on him went with it, a step of the team did not. `undo` brings back exactly that. */
-async function closesWithIt(close: () => unknown, as: TaskStatus, undo?: () => unknown): Promise<void> {
+/** In the request: two steps waiting on him (one inside the other), an open step of the team, and one finished before. */
+function family() {
   const step = r.parked("blocked");
   const deep = r.parked("todo", { parentId: step });
   const team = r.add({ parentId: r.request, status: "in_progress" });
   const earlier = r.parked("done");
-  const old = r.of(earlier);
+  const ids = [step, deep, team, earlier];
+  const before = ids.map((id) => r.of(id));
+  return { step, deep, team, earlier, before, now: () => ids.map((id) => r.of(id)) };
+}
+
+/** He closed the request: what waited on him ends the way the request did, the team's open step is cancelled. `undo` brings back exactly that. */
+async function closesWithIt(close: () => unknown, as: TaskStatus, undo: () => unknown): Promise<void> {
+  const f = family();
   await close();
   expect(r.of(r.request)[0]).toBe(as);
-  expect(r.of(step)).toEqual([as, null, "owner"]);
-  expect(r.of(deep)[0]).toBe(as);
-  expect(r.of(team)[0]).toBe("in_progress");
+  expect(f.now()).toEqual([[as, null, "owner"], [as, null, "owner"], ["cancelled", null, null], f.before[3]!]);
   expect(await r.waits()).toEqual([]);
   const row = listHistory(r.db, r.request).items.find((h) => h.kind === "status")!;
-  expect(listHistory(r.db, step).items[0]).toMatchObject({ kind: "status", old: "blocked", new: as, by: row.by, ref: expect.stringContaining(`with:${row.id}:`) });
-  if (!undo) return;
+  expect(listHistory(r.db, f.step).items[0]).toMatchObject({ kind: "status", old: "blocked", new: as, by: row.by, ref: expect.stringContaining(`with:${row.id}:`) });
   await undo();
   expect(r.of(r.request)[0]).toBe("review");
-  expect(r.of(step)).toEqual(["blocked", "try it on your phone", "owner"]);
-  expect(r.of(deep)).toEqual(["todo", "try it on your phone", "owner"]);
-  expect(r.of(earlier)).toEqual(old);
-  expect(movedTimes(r.db, [step]).has(step)).toBe(false); // closed and undone: it is as old as it was
+  expect(f.now()).toEqual(f.before);
+  expect(movedTimes(r.db, [f.step]).has(f.step)).toBe(false); // closed and undone: it is as old as it was
 }
 
 describe("a request that closes takes along what waited on him for it", () => {
@@ -76,10 +78,26 @@ describe("a request that closes takes along what waited on him for it", () => {
       return closesWithIt(() => { batch = r.finish({ ids: [r.request] }, by).batch; }, "done", () => r.finish({ batch, undo: true }, by));
     });
   }
-  test("the manager's tasks_close; his Undo on the board brings it back", () => closesWithIt(() => r.close([r.request]), "done", () => r.status(r.request, "done", "review", true)));
-  test("the automatic close", () => {
+  test("the manager's tasks_close is refused until the open steps are in the call; his Undo on the board brings the request back", () => {
+    const f = family();
+    expect(() => r.close([r.request])).toThrow(new RegExp(`nothing closed: T-${f.step} .*still waits on the owner.*T-${f.deep} .*still waits on the owner.*T-${f.team} .*still open \\(in_progress\\)`));
+    expect(r.of(r.request)[0]).toBe("review");
+    expect(f.now()).toEqual(f.before);
+    r.close([r.request, f.step, f.deep, f.team]);
+    expect([r.request, f.step, f.deep, f.team].map((id) => r.of(id)[0])).toEqual(["done", "done", "done", "done"]);
+    expect(r.of(f.earlier)).toEqual(f.before[3]!);
+    r.status(r.request, "done", "review", true);
+    expect(r.of(r.request)[0]).toBe("review");
+    // Named in the call, so closed on their own: the request's Undo does not open them.
+    expect([f.step, f.deep, f.team].map((id) => r.of(id)[0])).toEqual(["done", "done", "done"]);
+  });
+  test("the automatic close leaves what waits on him, and the team's step, as they were", async () => {
     const s: SyncCtx = { db: r.db, host: r.reg, git: {} as SyncCtx["git"], log: () => undefined, now: () => clock, record: () => null, brainDone: () => undefined, since: 0, reviewChecked: new Map() };
-    return closesWithIt(async () => expect(await fire(s, r.request, { kind: "completed" }, "host")).toBe(true), "done");
+    const f = family();
+    expect(await fire(s, r.request, { kind: "completed" }, "host")).toBe(true);
+    expect(r.of(r.request)[0]).toBe("done");
+    expect(f.now()).toEqual(f.before);
+    expect(await r.waits()).toEqual([]);
   });
 
   test("tasks_close with the request and its step, in either order, is no conflict", () => {
@@ -104,11 +122,13 @@ describe("a request that closes takes along what waited on him for it", () => {
     r.decide({ act: "undo", from: "done" });
     expect(r.of(step)[0]).toBe("in_progress");
   });
-  test("a closing step that is no request takes nothing along", () => {
+  test("a closing step that is no request takes along what is below it too, and Undo", () => {
     const step = r.add({ parentId: r.request, status: "review" });
     const below = r.parked("todo", { parentId: step });
     r.status(step, "review", "done");
-    expect(r.of(below)[0]).toBe("todo");
+    expect(r.of(below)).toEqual(["done", null, "owner"]);
+    r.status(step, "done", "review", true);
+    expect(r.of(below)).toEqual(["todo", "try it on your phone", "owner"]);
   });
 });
 
