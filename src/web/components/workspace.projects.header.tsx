@@ -1,4 +1,4 @@
-import { Bell, Brush, ChevronsLeft, Ellipsis, FolderOpen, FolderPlus, LayoutGrid, ListFilter, Tags, type LucideIcon } from "lucide-react";
+import { Archive, Bell, Brush, ChevronsLeft, ClockArrowDown,Ellipsis, FolderOpen, FolderPlus, LayoutGrid, ListFilter, Tags, type LucideIcon } from "lucide-react";
 import { NextChatButton } from "@/components/chat.next.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Select } from "@/components/ui/select.tsx";
@@ -30,7 +30,7 @@ const SAY = words(
     filterSort: "Filter and sort projects", order: "Order of projects and chats", status: "Status", group: "Group", allGroups: "All groups", ungrouped: "Ungrouped",
     hideIdle: "Hide idle projects", showAll: "Show all", idleOver: (d: number) => `Idle over ${d} days`, removed: "Removed projects", restoreOne: (folder: string) => `Restore ${folder}`, restore: "Restore", clear_: "Clear filters",
     filtersOn: (n: number) => `${plural(n, "filter")} on`, more: "More", moreWith: (on: string) => `More: ${on}`, collapse: "Collapse projects", filter: "Filter and sort",
-    openFolder: "Open folder…", newProject: "New project…", newGroup: "New group", board: "Workspace board", clean: "Remove finished worktrees…", running: "running", tools: "Project tools",
+    openFolder: "Open folder…", newProject: "New project…", newGroup: "New group", board: "Workspace board", clean: "Remove finished worktrees…", running: "running", tools: "Project tools", archived: "Archived chats", older: "Archive older chats…",
   },
   {
     working: "Bekerja", idle: "Diam", myOrder: "Urutan saya", newest: "Terbaru dulu", byName: "Nama",
@@ -39,7 +39,7 @@ const SAY = words(
     filterSort: "Saring dan urutkan proyek", order: "Urutan proyek dan chat", status: "Status", group: "Grup", allGroups: "Semua grup", ungrouped: "Tanpa grup",
     hideIdle: "Sembunyikan proyek diam", showAll: "Tampilkan semua", idleOver: (d) => `Diam lebih dari ${d} hari`, removed: "Proyek yang dikeluarkan", restoreOne: (folder) => `Pulihkan ${folder}`, restore: "Pulihkan", clear_: "Bersihkan filter",
     filtersOn: (n) => `${fmtInt(n)} filter aktif`, more: "Lainnya", moreWith: (on) => `Lainnya: ${on}`, collapse: "Ciutkan proyek", filter: "Saring dan urutkan",
-    openFolder: "Buka folder…", newProject: "Proyek baru…", newGroup: "Grup baru", board: "Workspace board", clean: "Hapus worktree yang sudah selesai…", running: "berjalan", tools: "Tool proyek",
+    openFolder: "Buka folder…", newProject: "Proyek baru…", newGroup: "Grup baru", board: "Workspace board", clean: "Hapus worktree yang sudah selesai…", running: "berjalan", tools: "Tool proyek", archived: "Chat arsip", older: "Archive chat lama…",
   },
 );
 
@@ -52,7 +52,8 @@ const sorts = (): { id: SortMode; label: string }[] => [{ id: "manual", label: S
 const IDLE_DAYS = [3, 7, 30];
 const CHECK_ROW = "flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-sm px-2 text-sm hover:bg-surface-hover sm:min-h-8";
 const NEEDS_HREF = hashHref("/managers/needs-you");
-const MORE_ID = "workspace-sidebar-more";
+export const SIDEBAR_MORE_ID = "workspace-sidebar-more";
+const MORE_ID = SIDEBAR_MORE_ID;
 const FILTER_ID = "workspace-sidebar-filter";
 const FILTER_BUTTON_ID = "workspace-sidebar-filter-button";
 
@@ -145,6 +146,8 @@ export interface HeaderProps {
   /** Opens the Workspace board in browse mode (absent: no entry). */ onBoard?: () => void;
   /** Removes finished worktrees (absent: no entry); `cleaning` while it runs. */ onClean?: () => void; cleaning?: boolean;
   onCollapse?: () => void; onNewGroup: () => void; onFolder?: (kind: FolderDialogKind) => void; onNavigate: () => void;
+  /** Shows the archived chats of the project in view (absent: no entry). */ onArchived?: () => void;
+  /** Asks to archive older chats (absent: no entry); `olderOff` without a project. */ onOlder?: () => void; olderOff?: boolean;
 }
 
 const openFilter = () => document.getElementById(FILTER_ID)?.click();
@@ -155,6 +158,17 @@ function Tool({ id, icon: Icon, name, kbd, pressed, popup, onClick }: { id?: str
     <Tooltip side="bottom" content={<span className="flex items-center gap-2">{name}{kbd && <kbd className="font-sans text-muted-foreground">{kbd}</kbd>}</span>}>
       <button type="button" id={id} aria-label={name} aria-haspopup={popup ? "dialog" : undefined} onClick={onClick} className={cn(ICON_BTN, pressed && "bg-tone-info-bg text-tone-info-fg")}><Icon aria-hidden className="size-4" /></button>
     </Tooltip>
+  );
+}
+
+/** "Archived chats" and "Archive older chats…", as entries of a "…" menu. */
+export function ChatsEntries({ onArchived, onOlder, olderOff }: Pick<HeaderProps, "onArchived" | "onOlder" | "olderOff">) {
+  const t = SAY();
+  return (
+    <>
+      {onArchived && <MoreEntry id="archived" icon={Archive} name={t.archived} onSelect={onArchived} />}
+      {onOlder && <MoreEntry id="archive-older" icon={ClockArrowDown} name={t.older} popup="dialog" disabled={olderOff} onSelect={onOlder} />}
+    </>
   );
 }
 
@@ -203,6 +217,11 @@ export function ProjectsHeader(p: HeaderProps) {
             {p.editable && <MoreEntry id="new-group" icon={Tags} name={t.newGroup} onSelect={p.onNewGroup} />}
             {p.onBoard && <MoreEntry id="workspace-board" icon={LayoutGrid} name={t.board} popup="dialog" onSelect={p.onBoard} />}
             {p.onClean && <MoreEntry id="clean" icon={Brush} name={t.clean} popup="dialog" state={p.cleaning ? t.running : undefined} onSelect={p.onClean} />}
+            {(p.onArchived || p.onOlder) && (
+              <div role="group" className="mt-1 border-t pt-1">
+                <ChatsEntries onArchived={p.onArchived} onOlder={p.onOlder} olderOff={p.olderOff} />
+              </div>
+            )}
           </div>
         </Popover>
         <FilterMenu filters={p.filters} sort={p.sort} groups={p.groups} removed={p.removed ?? []} editable={p.editable} onFilters={p.onFilters} onSort={p.onSort} onRestore={p.onRestore ?? (() => undefined)} />

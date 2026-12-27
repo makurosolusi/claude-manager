@@ -1,9 +1,5 @@
 import { useContext } from "react";
 import { Archive, MessagesSquare, PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
-import { AuthStatus } from "@/components/workspace.rail.auth.tsx";
-import type { Auth } from "@/components/workspace.signin.tsx";
-import { TasksToggle } from "@/components/tasks.toggle.tsx";
-import { RequestsToggle } from "@/components/requests.toggle.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ChatsRailContext } from "@/lib/workspace.chats.rail.ts";
@@ -11,8 +7,8 @@ import { initials } from "@/lib/workspace.sidebar.model.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
-  { compact: "Compact chats", show: "Show chats", chats: "Chats", chatsIn: (name: string) => `Chats in ${name}`, newChat: "New chat", archived: "Archived" },
-  { compact: "Ringkaskan chat", show: "Tampilkan chat", chats: "Chat", chatsIn: (name) => `Chat di ${name}`, newChat: "Chat baru", archived: "Archive" },
+  { compact: "Compact chats", show: "Show chats", chats: "Chats", chatsIn: (name: string) => `Chats in ${name}`, newChat: "New chat", archived: "Archived chats" },
+  { compact: "Ringkaskan chat", show: "Tampilkan chat", chats: "Chat", chatsIn: (name) => `Chat di ${name}`, newChat: "Chat baru", archived: "Chat arsip" },
 );
 
 /** Each entry is a 36 px square (44 px on phones), so nothing in the 52 px column can overlap or cut. */
@@ -27,8 +23,6 @@ interface Props {
   /** Archived has no icon-sized list: this opens it, and the column turns wide. */
   onArchived: () => void;
   onNavigate: () => void;
-  auth?: Pick<Auth, "view" | "err">;
-  onSignIn?: () => void;
 }
 
 /** In the wide chats column beside the collapsed strip: the button that makes the column compact. Absent while the projects pane is open. */
@@ -39,9 +33,9 @@ export function CompactToggle() {
 
 /**
  * The chats column as a 52 px rail beside the collapsed projects strip: the project chip where "Chats in <project>" was, a button
- * that makes the column wide again, New chat, and Archived, Tasks and the connection dot at the bottom. Names show in tooltips.
+ * that makes the column wide again, New chat, and Archived chats at the bottom. Names show in tooltips.
  */
-export function CompactChats({ project, newChatHref, archived, onArchived, onNavigate, auth, onSignIn }: Props) {
+export function CompactChats({ project, newChatHref, archived, onArchived, onNavigate }: Props) {
   const { toggle } = useContext(ChatsRailContext);
   const t = SAY();
   return (
@@ -53,15 +47,12 @@ export function CompactChats({ project, newChatHref, archived, onArchived, onNav
         </a>
       </Tooltip>
       <Tooltip side="right" content={<span className="flex items-center gap-2">{t.newChat}<kbd className="font-sans text-muted-foreground">⌘⇧O</kbd></span>}>
-        <a href={newChatHref} onClick={onNavigate} aria-label={t.newChat} aria-keyshortcuts="Meta+Shift+O" className={`${COMPACT_ENTRY} text-muted-foreground hover:text-foreground`}><SquarePen aria-hidden className="size-4" /></a>
+        <a data-new-chat="" href={newChatHref} onClick={onNavigate} aria-label={t.newChat} aria-keyshortcuts="Meta+Shift+O" className={`${COMPACT_ENTRY} text-muted-foreground hover:text-foreground`}><SquarePen aria-hidden className="size-4" /></a>
       </Tooltip>
       <div className="flex min-h-0 flex-1 flex-col items-center justify-end gap-1">
         <Tooltip side="right" content={t.archived}>
           <button type="button" aria-label={t.archived} aria-pressed={archived} onClick={() => { onArchived(); toggle(); }} className={`${COMPACT_ENTRY} text-muted-foreground hover:text-foreground aria-pressed:bg-tone-info-bg aria-pressed:text-tone-info-fg`}><Archive aria-hidden className="size-4" /></button>
         </Tooltip>
-        <TasksToggle onNavigate={onNavigate} compact />
-        <RequestsToggle onNavigate={onNavigate} compact />
-        {auth && <AuthStatus auth={auth} onSignIn={onSignIn} compact />}
       </div>
     </nav>
   );

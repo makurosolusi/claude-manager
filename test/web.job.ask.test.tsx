@@ -13,7 +13,7 @@ const reading = { title: "Berita AI", schedule: { at: "07:00", tz: TZ }, deliver
 const checks: AskCheck[] = [{ need: "claude", ok: true }, { need: "web", ok: true }, { need: "telegram", ok: false }];
 const card = (more: AskCheck[] = checks) => cardOf("berita ai tiap pagi", reading, more);
 const view = (c = card(), stale = false) =>
-  renderToStaticMarkup(<AskCardView card={c} projects={[]} stale={stale} saving={false} onChange={() => {}} onSignedIn={() => {}} onSave={() => {}} />);
+  renderToStaticMarkup(<AskCardView card={c} projects={[]} stale={stale} saving={false} running={false} tried={false} onChange={() => {}} onSignedIn={() => {}} onSave={() => {}} onTry={() => {}} />);
 
 afterEach(() => setCurrentLang("en"));
 

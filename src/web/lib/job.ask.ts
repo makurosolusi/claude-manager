@@ -145,8 +145,26 @@ export const isMissing = (checks: AskCheck[]): boolean => checks.some((c) => !c.
 export const readSentence = (text: string) => sendJson<{ reading: AskReading; checks: AskCheck[] }>("POST", `${JOBS_PATH}/read`, { text }, "*");
 export const checkCard = (c: Pick<AskCard, "deliver" | "needs" | "project">) =>
   sendJson<{ checks: AskCheck[] }>("POST", `${JOBS_PATH}/check`, { deliver: c.deliver, needs: c.needs, project: c.project }, "*");
-export const saveCard = async (card: AskCard, schedule: JobSchedule): Promise<JobView> =>
-  (await writeJob("POST", JOBS_PATH, { type: "ask", brief: card.of, title: card.title, schedule, deliver: card.deliver, needs: card.needs, project: card.project })).job;
+const jobBody = (card: AskCard, schedule: JobSchedule) => ({ type: "ask", brief: card.of, title: card.title, schedule, deliver: card.deliver, needs: card.needs, project: card.project });
+export const saveCard = async (card: AskCard, schedule: JobSchedule): Promise<JobView> => (await writeJob("POST", JOBS_PATH, jobBody(card, schedule))).job;
+/** A job that is not saved and runs once, so he sees the answer first. */
+export const tryCard = (card: AskCard, schedule: JobSchedule) => writeJob("POST", JOBS_PATH, { ...jobBody(card, schedule), trial: true });
+
+/** Which of the card's chips differ from what a job or an answer was made with. */
+export const chipsChanged = (from: AskCard, to: AskCard): boolean =>
+  JSON.stringify(from.when) !== JSON.stringify(to.when) || from.deliver !== to.deliver || from.project !== to.project || from.needs.join() !== to.needs.join();
+
+/** Brings a tried job up to the card: only what changed, and nothing when nothing did. */
+export async function patchJob(id: string, from: AskCard, to: AskCard, schedule: JobSchedule): Promise<void> {
+  const patch = {
+    ...(from.title !== to.title ? { title: to.title } : {}),
+    ...(JSON.stringify(from.when) !== JSON.stringify(to.when) ? { schedule } : {}),
+    ...(from.deliver !== to.deliver ? { deliver: to.deliver } : {}),
+    ...(from.project !== to.project ? { project: to.project } : {}),
+    ...(from.needs.join() !== to.needs.join() ? { needs: to.needs } : {}),
+  };
+  if (Object.keys(patch).length) await writeJob("PATCH", `${JOBS_PATH}/${id}`, patch);
+}
 
 const KEPT = "cm.jobs.ask";
 const store = (): Storage | null => (typeof sessionStorage === "undefined" ? null : sessionStorage);

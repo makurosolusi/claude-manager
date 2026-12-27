@@ -19,7 +19,7 @@ async function shown(html: string): Promise<string[]> {
     .transform(new Response(html)).text();
   return names;
 }
-const entries = (html: string) => [...html.matchAll(/role="menuitem"[^>]*data-more="([\w-]+)"|data-more="([\w-]+)"[^>]*role="menuitem"/g)].map((m) => m[1] ?? m[2]);
+const entries = (html: string) => [...html.matchAll(/role="menuitem(?:radio)?"[^>]*data-more="([\w-]+)"|data-more="([\w-]+)"[^>]*role="menuitem(?:radio)?"/g)].map((m) => m[1] ?? m[2]);
 const frame = (over: Partial<Parameters<typeof WorkspaceFrame>[0]> = {}) => renderToStaticMarkup(createElement(WorkspaceFrame, {
   rail: () => null, title: "Login page", newChatHref: "#/workspace", open: false, setOpen: () => {}, onRename: () => {}, chat: { onDelete: () => {}, details: "#/managers/m1" },
   panel: { node: null, open: false, toggle: () => {} }, children: createElement("main", null, "chat"), ...over,
@@ -38,7 +38,7 @@ describe("a header with room (T-1146)", () => {
   });
   test("More holds the rest, and has no dot for what stands beside it", () => {
     const html = menu({ facts: roomy, overview: { open: true, docked: true, toggle: () => {} } });
-    expect(entries(html)).toEqual(["rename", "delete", "details"]);
+    expect(entries(html)).toEqual(["tasks", "requests", "rename", "delete", "details"]);
     expect(html).not.toContain("data-more-dot");
   });
 });
@@ -53,7 +53,7 @@ describe("without that room the header keeps four things beside the title", () =
   test("a full view without a chat has More too (messages, jobs, sleep), without the chat's own entries", async () => {
     const html = frame({ title: "Tasks", onRename: undefined, chat: undefined });
     expect(await shown(html)).toContain("More");
-    expect(entries(html)).toEqual(["working", "messages", "jobs"]); // Sleep joins once its state is read
+    expect(entries(html)).toEqual(["working", "messages", "jobs", "tasks", "requests"]); // Sleep joins once its state is read
   });
   test("every shortcut is still on the page", () => {
     const html = frame();
@@ -63,11 +63,12 @@ describe("without that room the header keeps four things beside the title", () =
 
 describe("More", () => {
   test("holds the rest by name, in one order", () => {
-    expect(entries(menu())).toEqual(["working", "messages", "jobs", "sleep", "rename", "delete", "details"]);
+    expect(entries(menu())).toEqual(["working", "messages", "jobs", "tasks", "requests", "sleep", "rename", "delete", "details"]);
+    expect(menu()).toMatch(/role="menuitemradio" aria-checked="false" data-more="tasks"/);
   });
   test("a live chat adds Overview, with its state, and Open Work board; the menu renders them itself, so its arrow keys reach them", () => {
     const html = menu({ overview: { open: true, docked: true, toggle: () => {} }, openBoard: () => {} });
-    expect(entries(html)).toEqual(["overview", "working", "messages", "jobs", "sleep", "rename", "delete", "board", "details"]);
+    expect(entries(html)).toEqual(["overview", "working", "messages", "jobs", "tasks", "requests", "sleep", "rename", "delete", "board", "details"]);
     expect(html).toContain('aria-label="Overview: shown"');
   });
   test("on a phone Notes, Reminders and Files and tools come first", () => {
