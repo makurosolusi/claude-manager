@@ -4,6 +4,7 @@ import { loadDraft, type DraftStore } from "./chat.draft.ts";
 import { isConversationOn, isPlainMicBusy } from "./conversation.lock.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { saveScroll } from "./scroll.keep.ts";
+import { uploadsBusy } from "./uploads.busy.ts";
 import { WHATSNEW_IO } from "./whatsnew.client.ts";
 
 // Keeps an open tab on the dashboard's running build. The page remembers the build it loaded with (version + build time
@@ -36,6 +37,8 @@ export interface BuildEnv {
   editing(): boolean;
   /** The focused field holds words a reload would lose (`unsavedText`). */
   unsavedText?(): boolean;
+  /** A file is still being uploaded: a reload would lose it. */
+  uploadsBusy?(): boolean;
   now(): number;
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
   hash(): string;
@@ -126,11 +129,12 @@ export class BuildWatch {
     }
   }
 
-  /** Safe: voice is idle, and the tab is hidden, or the page has been idle for IDLE_MS and nobody is typing in a focused field.
+  /** Safe: no upload runs, voice is idle, and the tab is hidden, or the page has been idle for IDLE_MS and nobody is typing in a focused field.
    *  Talking is not keys or pointer, so a busy voice counts as activity: the idle time starts when voice ends. */
   safe(): boolean {
     if (this.env.voiceBusy?.()) { this.lastActivity = this.env.now(); return false; }
     if (this.env.unsavedText?.()) return false; // losing typed words is worse than a late update
+    if (this.env.uploadsBusy?.()) return false;
     const now = this.env.now();
     const typing = this.env.editing() && now - this.lastKey < TYPING_MS;
     return this.env.hidden() || (!typing && now - this.lastActivity >= IDLE_MS);
@@ -199,6 +203,7 @@ const browserEnv = (): BuildEnv => ({
   voiceBusy: () => isConversationOn() || isPlainMicBusy(),
   editing: () => isEditing(document.activeElement),
   unsavedText: () => unsavedText(document.activeElement, local()),
+  uploadsBusy,
   now: Date.now,
   storage: session(),
   hash: () => location.hash,

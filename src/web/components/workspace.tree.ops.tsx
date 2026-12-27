@@ -3,7 +3,7 @@ import { Toast } from "@/components/toaster.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { getSession, loadSession } from "@/lib/api.write.ts";
-import { bringBack, deletedText, keepCopies, type Copies } from "@/lib/files.undo.ts";
+import { bringBack, deletedText, keepCopies, waitingNote, type Copies } from "@/lib/files.undo.ts";
 import { untrackedOpNote } from "@/lib/workspace.changes.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
@@ -216,7 +216,8 @@ export function useTreeOps({ root, refresh, expand, onOpenFile, onRenamed, onDel
   const undoDelete = async ({ items, copies }: NonNullable<typeof gone>) => {
     const failed: string[] = [];
     for (const item of items) {
-      try { await bringBack(root, item, copies); } catch (e) { failed.push(`${item.name}: ${whyFailed(e)}`); }
+      const onWaiting = (waiting: boolean) => setNote((n) => waitingNote(n, item.name, waiting));
+      try { await bringBack(root, item, copies, undefined, onWaiting); } catch (e) { failed.push(`${item.name}: ${whyFailed(e)}`); }
       refresh(parentOf(item.path));
     }
     if (failed.length) setNote(SAY().notBack(failed.join(" ")));

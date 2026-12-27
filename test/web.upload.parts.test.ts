@@ -211,6 +211,148 @@ describe("uploadInParts", () => {
   });
 });
 
+describe("parts on the way, over all uploads", () => {
+  /** A send that stays open until the test answers it. */
+  const held = () => {
+    const open: { resolve: (a: Answer) => void; reject: (e: Error) => void }[] = [];
+    const fault: Fault = () => new Promise((resolve, reject) => { open.push({ resolve, reject }); });
+    return { open, fault };
+  };
+  /** Both places are free when two new uploads send at once. */
+  const bothPlacesFree = async () => {
+    const two = [rig(100, { 1: hang }), rig(100, { 1: hang })];
+    const done = two.map((r) => r.start().catch(() => {}));
+    await settle();
+    expect(two.map((r) => r.offsets.length)).toEqual([1, 1]);
+    two.forEach((r) => r.stop.abort());
+    await Promise.all(done);
+  };
+
+  test("10 files: never more than 2 requests open, taken in turns, all finish, none waits", async () => {
+    let open = 0;
+    let most = 0;
+    const order: number[] = [];
+    const rigs = Array.from({ length: 10 }, (_, i) => {
+      const r = rig(KB130);
+      const send = r.deps.send;
+      r.deps.send = async (part) => {
+        most = Math.max(most, ++open);
+        order.push(i);
+        await new Promise((res) => setImmediate(res));
+        try { return await send(part); } finally { open--; }
+      };
+      return r;
+    });
+    expect(await Promise.all(rigs.map((r) => r.start()))).toEqual(rigs.map(() => ({ id: "staged" })));
+    expect(most).toBe(2);
+    expect(order.slice(0, 10)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(rigs.flatMap((r) => r.waiting)).toEqual([]);
+  });
+
+  test("a part's stall limit starts at its turn, and an abort in line leaves it at once", async () => {
+    const h = held();
+    const a = rig(100, { 1: h.fault });
+    const b = rig(100, { 1: h.fault });
+    const c = rig(100);
+    const d = rig(100);
+    const running = [a.start(), b.start()];
+    const third = c.start().then(() => "resolved", () => "rejected");
+    const fourth = d.start();
+    await settle();
+    expect([c.offsets, c.timers, d.offsets]).toEqual([[], [], []]);
+    c.stop.abort();
+    expect(await third).toBe("rejected");
+    h.open[0]!.resolve(json(201, { id: "a" }));
+    expect(await fourth).toEqual({ id: "staged" });
+    expect(c.offsets).toEqual([]);
+    h.open[1]!.resolve(json(201, { id: "b" }));
+    await Promise.all(running);
+    await bothPlacesFree();
+  });
+
+  for (const [name, fault] of [["is refused", say(500)], ["gets no answer", lost], ["throws", () => { throw new Error("boom"); }]] as const) {
+    test(`a part that ${name} gives its place back`, async () => {
+      const rigs = [rig(100, { 1: fault }), rig(100, { 1: fault })];
+      const done = rigs.map((r) => r.start().catch(() => {}));
+      await settle();
+      await bothPlacesFree();
+      rigs.forEach((r) => r.stop.abort());
+      await Promise.all(done);
+    });
+  }
+
+  test("a stalled part gives its place back, and the pause before the retry holds none", async () => {
+    const rigs = [rig(100, { 1: hang }), rig(100, { 1: hang })];
+    const done = rigs.map((r) => r.start().catch(() => {}));
+    await settle();
+    for (const r of rigs) await r.fire();
+    await bothPlacesFree();
+    rigs.forEach((r) => r.stop.abort());
+    await Promise.all(done);
+  });
+
+  test("renewing the session holds no place", async () => {
+    const rigs = [rig(100, { 1: say(403) }), rig(100, { 1: say(403) })];
+    for (const r of rigs) r.deps.renew = () => new Promise(() => {});
+    const done = rigs.map((r) => r.start().catch(() => {}));
+    await settle();
+    await bothPlacesFree();
+    rigs.forEach((r) => r.stop.abort());
+    await Promise.all(done);
+  });
+});
+
+describe("a slow link and a stale session", () => {
+  test("each stall halves the next part, each finished part doubles it again up to 64 KB", async () => {
+    const sizes: number[] = [];
+    const r = rig(KB130 * 2);
+    const send = r.deps.send;
+    r.deps.send = (part) => {
+      sizes.push(part.body.byteLength / 1024);
+      if (sizes.length > 2) return send(part);
+      return new Promise(() => {});
+    };
+    const done = r.start();
+    await settle();
+    for (let i = 0; i < 4; i++) await r.fire(); // stall, pause, stall, pause
+    expect(await done).toEqual({ id: "staged" });
+    expect(sizes).toEqual([64, 32, 16, 32, 64, 64, 64, 20]);
+    expect(r.offsets.slice(0, 3)).toEqual([0, 16 * 1024, 48 * 1024]); // the two stalled requests never reached the fake server
+  });
+
+  test("parts never go below 8 KB", async () => {
+    const sizes: number[] = [];
+    const r = rig(KB130);
+    r.deps.send = (part) => { sizes.push(part.body.byteLength / 1024); return new Promise(() => {}); };
+    const done = r.start().catch(() => {});
+    await settle();
+    for (let i = 0; i < 10; i++) await r.fire();
+    expect(sizes).toEqual([64, 32, 16, 8, 8, 8]);
+    r.stop.abort();
+    await done;
+  });
+
+  test("an ordinary network error keeps the part size", async () => {
+    const r = rig(KB130, { 1: lost });
+    const done = r.start();
+    await settle();
+    await r.fire();
+    await done;
+    expect(r.offsets).toEqual([0, 0, 65536, 131072]);
+  });
+
+  for (const [name, between] of [["no answer", lost], ["a 502", say(502)]] as const) {
+    test(`403, ${name}, 403: the session is renewed again and the upload finishes`, async () => {
+      const r = rig(100, { 1: say(403), 2: between, 3: say(403) });
+      const done = r.start();
+      await settle();
+      await r.fire();
+      expect(await done).toEqual({ id: "staged" });
+      expect(r.renewals()).toBe(2);
+    });
+  }
+});
+
 test("every upload id is its own UUID", () => {
   const ids = [uploadId(), uploadId()];
   expect(ids[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
