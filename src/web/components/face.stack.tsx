@@ -68,7 +68,7 @@ export function FaceStack({ bots, label, max = 4, size = 24, className }: FaceSt
       {rest > 0 && (
         <Popover label={label} trigger={(t) => (
           <button type="button" {...t} aria-label={say.all(bots.length)}
-            className="group/more relative ml-1 inline-flex items-center rounded-full outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:-my-2.5 max-sm:min-h-11 max-sm:min-w-11">
+            className={cn("group/more relative ml-1 inline-flex items-center rounded-full outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:-my-2.5 max-sm:min-h-11 max-sm:min-w-11")}>
             {/* The chip keeps the face size; on a phone the button around it is the 44 px tap target (the negative margin keeps the row height). */}
             <span style={{ height: size, minWidth: size }}
               className="inline-flex items-center justify-center rounded-full bg-muted px-1.5 text-[11px] font-medium tabular-nums text-muted-foreground ring-2 ring-background group-hover/more:text-foreground">

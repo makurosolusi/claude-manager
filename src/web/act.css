@@ -1,8 +1,9 @@
 /* The movement of the activity pictures (components/act.mark.tsx) and state badges (components/state.badge.tsx): transform and opacity only, and only for those who
    did not ask for reduced motion. Still, each picture reads by its shape and tone. */
 
-/* A manager's face (data-m) dims itself. */
-.act-face:is([data-act="paused"], [data-act="asleep"]) > :not(.act-badge, :has([data-m])) { opacity: 0.55; }
+.act-face:is([data-act="paused"], [data-act="asleep"]) > :not(.act-badge) { opacity: 0.55; }
+/* A manager's face (data-m) dims itself, so it is not dimmed twice. */
+.act-face:is([data-act="paused"], [data-act="asleep"]) > :not(.act-badge):has([data-m]) { opacity: 1; }
 
 .act-badge { width: var(--badge); height: var(--badge); right: var(--out); bottom: var(--out); }
 /* On a person (data-s) from 24 px: a disc like the ones it draws itself, in its colours (bots/person.face.tsx), one mark in a corner. */
