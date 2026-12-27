@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AudioLines, ChevronDown, Volume2, VolumeX, X } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
@@ -149,7 +150,7 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
         {on ? (
           <Tooltip side="top" content={t.endTip}>
             <button type="button" data-focus-skip="" aria-label={t.endConv} title={t.endConv}aria-pressed="true" onClick={conv.stop} className={`${VOICE_BTN} bg-tone-info-bg text-tone-info-fg`}>
-              <AudioLines aria-hidden className="size-4 animate-pulse motion-reduce:animate-none" />
+              <ActMark act="speak" size={16} className="text-current" />
             </button>
           </Tooltip>
         ) : <TalkButton talk={talk} tip={t.talkTip} />}

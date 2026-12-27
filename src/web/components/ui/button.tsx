@@ -1,6 +1,8 @@
 // shadcn/ui new-york-v4 (MIT), copied from the registry.
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
+import { ActMark } from "@/components/act.mark.tsx"
+import type { Act } from "@/lib/act.ts"
 import { cn } from "@/lib/cn.ts"
 
 const buttonVariants = cva(
@@ -42,17 +44,26 @@ function Button({
   className,
   variant = "default",
   size = "default",
+  busy,
+  children,
   ...props
 }: React.ComponentProps<"button"> &
-  VariantProps<typeof buttonVariants>) {
+  VariantProps<typeof buttonVariants> & {
+    /** It works on this: the mark of the act takes the icon's place, and it can't be pressed again. */
+    busy?: Act | false
+  }) {
   return (
     <button
       data-slot="button"
       data-variant={variant}
       data-size={size}
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={cn(buttonVariants({ variant, size, className }), busy && "[&>svg]:hidden")}
       {...props}
-    />
+      {...(busy && { "aria-busy": true, disabled: true })}
+    >
+      {busy && <ActMark act={busy} className="text-current" />}
+      {children}
+    </button>
   )
 }
 

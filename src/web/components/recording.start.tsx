@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
 import type { RecActiveResult, RecPrice, RecStartBody } from "../../notes/notes.rec.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { RecMark } from "@/components/recording.mark.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { cn } from "@/lib/cn.ts";
 import { SPEECH_SETTINGS_HREF } from "@/lib/mic.record.ts";
 import { activeRecording, priceLine } from "@/lib/rec.client.ts";
 import { recorder, useRecorder } from "@/lib/rec.browser.ts";
@@ -48,7 +48,7 @@ export function StartFacts({ price, error }: { price: RecPrice | null | undefine
 export function StopButton({ phase, ms, onStop }: { phase: RecPhase; ms: number; onStop: () => void }) {
   return (
     <Button size="sm" variant="outline" disabled={phase === "stopping"} title={phase === "stopping" ? SAY().saving : SAY().stopTip} onClick={onStop} className="border-tone-danger-border bg-tone-danger-bg text-tone-danger-fg hover:bg-tone-danger-bg/70 hover:text-tone-danger-fg dark:bg-tone-danger-bg dark:hover:bg-tone-danger-bg/70">
-      <span aria-hidden className={cn("size-2.5 rounded-full", phase === "recording" ? "bg-tone-danger motion-safe:animate-pulse" : "border-2 border-tone-danger")} />
+      <RecMark phase={phase} />
       <span className="tabular-nums">{fmtRecTime(ms)}</span>{SAY().stop}
     </Button>
   );

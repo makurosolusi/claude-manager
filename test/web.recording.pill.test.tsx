@@ -124,8 +124,13 @@ describe("the pill", () => {
     expect(text(pill({}))).toBe("|wave|12:04|Stop|");
     expect(out).toContain('aria-label="Pause"');
     expect(out).toMatch(/<a href="#\/notes\?id=note000001"[^>]*aria-label="Recording 12:04. Open the note: Weekly talk"/);
-    expect(out).toContain("motion-safe:animate-pulse");
-    expect(out).not.toMatch(/[" ]animate-pulse/);
+    expect(out).toContain('data-act="speak"');
+    expect(out).toContain("text-tone-danger-fg");
+    expect(out).not.toContain("animate-pulse");
+    const paused = html(pill({ phase: "paused" }));
+    expect(paused).not.toContain("data-act");
+    expect(paused).toContain("lucide-pause");
+    expect(html(pill({ phase: "stopping" }))).toContain('data-act="write"');
   });
   test("paused, saving, left behind by a reload, and in another place", () => {
     expect(text(pill({ phase: "paused" }))).toBe("|wave|Paused 12:04|Resume|Stop|");

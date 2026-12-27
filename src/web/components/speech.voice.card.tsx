@@ -1,4 +1,5 @@
-import { AudioLines, Check, LoaderCircle, Lock, Mars, Play, Plus, Sparkles, Square, Venus } from "lucide-react";
+import { Check, Lock, Mars, Play, Plus, Sparkles, Square, Venus } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { focusSpot } from "@/components/voice.abilities.tsx";
@@ -43,13 +44,12 @@ export function VoiceCardView({ card: c, provider, preview, write, compared, com
       <div className={cn("flex min-w-0 items-start gap-3", locked && "opacity-60")}>
         <Button type="button" variant={playing ? "default" : "outline"} className="relative size-11 shrink-0 rounded-full p-0" aria-label={`${action} a sample of ${c.name}`}
           aria-pressed={playing} disabled={locked || !write} onClick={() => preview.play(c)}>
-          {loading ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : playing ? <Square aria-hidden className="fill-current" /> : <Play aria-hidden className="translate-x-px" />}
-          {playing && <span aria-hidden className="absolute inset-0 rounded-full ring-2 ring-primary/30 motion-safe:animate-ping" />}
+          {loading ? <ActMark act="speak" className="text-current" /> : playing ? <Square aria-hidden className="fill-current" /> : <Play aria-hidden className="translate-x-px" />}
         </Button>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 flex-wrap items-center gap-1.5">
             <span className="truncate text-sm font-semibold text-foreground" title={c.voice}>{c.name}</span>
-            {playing && <AudioLines aria-hidden className="size-4 text-tone-info-fg motion-safe:animate-pulse" />}
+            {playing && <ActMark act="speak" size={16} />}
             {c.inUse && <ToneBadge tone="info" icon={Check}>In use</ToneBadge>}
             {c.recommended && !c.inUse && <ToneBadge tone="success" icon={Sparkles}>Recommended</ToneBadge>}
           </span>

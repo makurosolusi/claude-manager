@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { LoaderCircle, Pause, Play } from "lucide-react";
+import { Pause, Play } from "lucide-react";
 import type { RecDetail } from "../../notes/notes.rec.types.ts";
+import { ActMark } from "@/components/act.mark.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { RecorderBig, useRecordsHere } from "@/components/recording.wave.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -211,7 +212,7 @@ export function RecordingPlayer({ p }: { p: PlayerState }) {
   return (
     <div role="group" aria-label={t.player}className="flex min-w-0 items-center gap-2 rounded-lg bg-card py-1 pr-1.5 pl-1.5 sm:gap-3">
       <Button className="size-9 flex-none rounded-full p-0 has-[>svg]:px-0 max-sm:size-11" aria-label={p.playing ? t.pause : t.play} title={p.playing ? t.pause : t.play} onClick={p.toggle}>
-        {p.loading ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : p.playing ? <Pause aria-hidden className="fill-current" /> : <Play aria-hidden className="fill-current" />}
+        {p.loading ? <ActMark act="speak" className="text-current" /> :p.playing ? <Pause aria-hidden className="fill-current" /> : <Play aria-hidden className="fill-current" />}
       </Button>
       <input type="range" min={0} max={Math.ceil(p.total / 1000)} step={1} value={Math.round(p.pos / 1000)} aria-label={t.position}aria-valuetext={time} onChange={(e) => p.seek(Number(e.target.value) * 1000)}
         onKeyDown={(e) => { const by = STEP_KEYS[e.key]; if (by) { e.preventDefault(); p.seek(Math.min(Math.max(0, p.pos + by * SEEK_STEP_MS), p.total)); } }}
@@ -345,7 +346,7 @@ export function RecordingHead({ rec, id, readOnly, hidden }: { rec: RecordingSta
       <div role="status" className="flex flex-col gap-1 empty:hidden">
         {noticesOf(d).map((n, i) => (
           <div key={i} className={NOTE_LINE}>
-            <p className="flex min-w-0 flex-1 items-center gap-2">{n.work && <LoaderCircle aria-hidden className="size-4 flex-none text-muted-foreground motion-safe:animate-spin" />}<span className="min-w-0">{n.text}</span></p>
+            <p className="flex min-w-0 flex-1 items-center gap-2">{n.work && <ActMark act="write" />}<span className="min-w-0">{n.text}</span></p>
             {n.action && <Button size="sm" variant="outline" disabled={readOnly || rec.busy || n.action.disabled}
               onClick={() => { const { what, overCap } = n.action!; rec.act(() => retryRecording(note, { what, ...(overCap ? { overCap } : {}) })); }}>{n.action.label}</Button>}
           </div>

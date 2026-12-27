@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { AudioLines, Check, ListMusic, LoaderCircle, Play, RotateCcw, Square, X } from "lucide-react";
+import { AudioLines, Check, ListMusic, Play, RotateCcw, Square, X } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtMs } from "@/lib/speech.client.ts";
@@ -93,11 +94,11 @@ export function MiniPlayer({ preview, compare, onUse, usingKey, write, lang, onR
         <div className="flex min-w-0 items-center gap-3">
           <Button type="button" variant={busy ? "default" : "outline"} className="size-11 shrink-0 rounded-full p-0"
             aria-label={busy ? `Stop ${now.name}` : `Replay ${now.name}`} onClick={() => (busy ? end() : preview.play(now))}>
-            {loading ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : busy ? <Square aria-hidden className="fill-current" /> : <RotateCcw aria-hidden />}
+            {loading ? <ActMark act="speak" className="text-current" /> :busy ? <Square aria-hidden className="fill-current" /> : <RotateCcw aria-hidden />}
           </Button>
           <div role="status" className="flex min-w-0 flex-1 flex-col">
             <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              {busy && !loading && <AudioLines aria-hidden className="size-3.5 text-tone-info-fg motion-safe:animate-pulse" />}
+              {!loading && (busy ? <ActMark act="speak" /> : <AudioLines aria-hidden className="size-3.5" />)}
               {loading ? "Loading" : busy ? "Playing" : "Last played"}{turn !== null && ` · ${turn + 1} of ${compare.length}`}
             </span>
             <span className="truncate text-sm font-medium text-foreground">

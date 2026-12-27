@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { GripVertical, Pause, Play, Square } from "lucide-react";
 import { COMPANION_ROOT, companionHost } from "@/components/companion.layer.tsx";
 import { RecWave, useQuiet } from "@/components/recording.wave.tsx";
+import { RecMark } from "@/components/recording.mark.tsx";
 import { raiseRegion, Toast } from "@/components/toaster.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -99,7 +100,7 @@ export function RecordingPillView({ kind, phase, ms, note, title, warning, hint,
         <button type="button" onClick={onHandle} aria-label={t.move} title={t.moveTip}
           className="focus-ring flex h-7 flex-none cursor-grab items-center gap-0.5 rounded-full pr-1 pl-1.5 active:cursor-grabbing max-sm:min-h-touch max-sm:min-w-touch max-sm:justify-center">
           <GripVertical aria-hidden className="size-3.5 text-fg-subtle" />
-          <span className={cn("size-3 flex-none rounded-full", on ? "bg-tone-danger motion-safe:animate-pulse" : "border-2 border-tone-danger")} />
+          <RecMark phase={saving ? "stopping" : on ? "recording" : "paused"} />
         </button>
         <a href={hashHref("/notes", { id: note })} draggable={false} aria-label={t.open(state, title)} title={t.openTip(title)}
           className="focus-ring flex h-7 items-center gap-2 rounded-full px-1 text-ui font-medium whitespace-nowrap tabular-nums underline-offset-4 hover:underline max-sm:min-h-touch">
