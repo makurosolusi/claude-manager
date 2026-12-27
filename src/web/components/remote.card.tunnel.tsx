@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CopyButton } from "@/components/agent.copy.tsx";
 import { FieldHint } from "@/components/field.hint.tsx";
+import { linkIcon } from "@/components/remote.marks.ts";
 import type { Notify } from "@/components/remote.toasts.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
@@ -39,6 +40,7 @@ export function RemoteTunnelPanel({ node, stale, tunnel, hostRunning, notify, on
   const address = tunnelAddress(node.name, label, localPort, connected, useNameProbe(label, localPort, connected));
   const state = tunnel?.state ?? (remote?.tunnelOn ? "connecting" : "stopped");
   const badge = stale && !tunnel ? { tone: "neutral" as const, text: notChecked() } : tunnelBadge({ state }, hostRunning);
+  const LinkIcon = linkIcon(stale && !tunnel ? "unchecked" : state, hostRunning);
   const running = state !== "stopped";
   const t = REMOTES_SAY();
   const change = async (on: boolean) => {
@@ -65,7 +67,7 @@ export function RemoteTunnelPanel({ node, stale, tunnel, hostRunning, notify, on
     <section aria-label={t.dashboardTunnel} className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-2">
         <h4 className="text-[13px] font-medium text-muted-foreground">{t.dashboardTunnel}</h4>
-        <Badge variant="outline" className={TONE_CLASSES[badge.tone].badge}>{badge.text}</Badge>
+        <Badge variant="outline" className={TONE_CLASSES[badge.tone].badge}><LinkIcon aria-hidden />{badge.text}</Badge>
         {connected && tunnel?.latencyMs != null && <span className="text-xs tabular-nums text-muted-foreground">{tunnel.latencyMs} ms</span>}
         <LatencySpark history={tunnel?.history} />
         <FieldHint text={t.help.localPort} label={t.theLocalPort} />

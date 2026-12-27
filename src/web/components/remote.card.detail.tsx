@@ -9,6 +9,8 @@ import { RemoteReports } from "@/components/remote.reports.tsx";
 import type { Notify } from "@/components/remote.toasts.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { ActMark } from "@/components/act.mark.tsx";
+import { signInIcon } from "@/components/remote.marks.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
 import { diskText, fetchNodeStatus, removeNode, setAttended, signInView, type NodeLive, type NodeSummary } from "@/lib/nodes.client.ts";
@@ -39,6 +41,7 @@ export function RemoteDetail(p: { node: NodeSummary; /** `node` was not read aga
   const t = REMOTES_SAY();
   const attended = live?.unattended == null ? null : !live.unattended;
   const signIn = signInView(live?.signedIn);
+  const SignInIcon = signInIcon(live?.signedIn);
   const error = live?.error ?? (node.online ? null : node.lastError);
   const act = async (fn: () => Promise<unknown>, done: string, what: string) => {
     setBusy(true);
@@ -51,7 +54,7 @@ export function RemoteDetail(p: { node: NodeSummary; /** `node` was not read aga
     <div className="flex flex-col gap-4">
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
         <div><dt className="flex items-center gap-1 text-xs text-muted-foreground">{t.signIn}<FieldHint text={t.help.signedIn} label={t.signIn} /></dt>
-          <dd><Badge variant="outline" className={TONE_CLASSES[checking && !live ? "neutral" : signIn.tone].badge}>{checking && !live ? t.checking : signIn.text}</Badge></dd></div>
+          <dd><Badge variant="outline" className={TONE_CLASSES[checking && !live ? "neutral" : signIn.tone].badge}>{checking && !live ? <ActMark act="look" size={12} still className="text-current" /> : <SignInIcon aria-hidden />}{checking && !live ? t.checking : signIn.text}</Badge></dd></div>
         <div><dt className="text-xs text-muted-foreground">{t.freeDisk}</dt><dd className="tabular-nums">{diskText(live?.freeDiskBytes)}</dd></div>
         <div><dt className="flex items-center gap-1 text-xs text-muted-foreground">{t.protocol}<FieldHint text={t.help.protocol} label={t.protocol} /></dt><dd className="tabular-nums">{(live?.protocol ?? node.protocol)?.toString() ?? t.notSaid}</dd></div>
         <div><dt className="flex items-center gap-1 text-xs text-muted-foreground">{t.sshAddress}</dt><dd className="truncate font-mono text-xs">{node.alias}</dd></div>

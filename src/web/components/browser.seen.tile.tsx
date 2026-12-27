@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { Eye } from "lucide-react";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
 import { BrowserZoom, useZoom, ZoomTrigger, type Zoom } from "@/components/browser.zoom.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
@@ -187,7 +188,7 @@ export function SeenTile({ seen: b, feed, connected, now, wide = false }: { seen
         </div>
         <p className="line-clamp-3 min-w-0 break-words text-sm" title={seenStartedText(b)}>{seenStartedText(b)}</p>
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <Tooltip content={t.whyWatchOnly} focusable><Badge variant="outline">{t.watchOnly}</Badge></Tooltip>
+          <Tooltip content={t.whyWatchOnly} focusable><Badge variant="outline"><Eye aria-hidden />{t.watchOnly}</Badge></Tooltip>
           <span className="min-w-0 break-words">{t.closeIt}</span>
         </div>
         <p className="text-xs text-muted-foreground tabular-nums">{t.seenFor(elapsedText(now - b.firstSeen))}</p>

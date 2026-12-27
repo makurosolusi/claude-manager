@@ -7,6 +7,7 @@ import type { Notify } from "@/components/remote.toasts.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
+import { forwardIcon } from "@/components/remote.marks.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
 import { PORT_MAX, PORT_MIN } from "@/lib/remotes.edit.ts";
@@ -23,6 +24,7 @@ function ForwardRow({ f, stale, notify, onChanged }: { f: ForwardView; stale: bo
   const [confirmPause, setConfirmPause] = useState(false);
   const t = REMOTES_SAY();
   const st = forwardState(f);
+  const StateIcon = forwardIcon(f);
   const url = forwardUrl(f.localPort);
   const run = async (what: string, done: string, fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -38,7 +40,7 @@ function ForwardRow({ f, stale, notify, onChanged }: { f: ForwardView; stale: bo
         <CopyButton text={url} label={t.copy(url)} />
         <span className="text-xs text-muted-foreground">{t.to(`${f.remoteHost}:${f.remotePort}`)}</span>
         {f.label && <span className="max-w-40 truncate text-xs text-muted-foreground">{f.label}</span>}
-        <Badge variant="outline" className={TONE_CLASSES[st.tone].badge}>{st.text}</Badge>
+        <Badge variant="outline" className={TONE_CLASSES[st.tone].badge}><StateIcon aria-hidden />{st.text}</Badge>
         <span className="ml-auto flex flex-wrap items-center gap-1">
           {f.blocked === "port-in-use" && suggested !== null && (
             <Button size="xs" variant="outline" disabled={busy} onClick={() => void run(t.moveWhat, t.movedTo(forwardUrl(suggested)), () => patchForward(f.node, f.localPort, { localPort: suggested }))}>{t.useSuggested(suggested)}</Button>
