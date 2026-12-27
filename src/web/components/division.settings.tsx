@@ -74,7 +74,7 @@ export function DivisionSettings({ division: d, otherNames, busy, onWrite, onDel
         </div>
       </Panel>
       {dirty && (
-        <div role="region" aria-label={say.unsaved} className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-popover px-4 py-2.5 shadow-md">
+        <div role="region" aria-label={say.unsaved} className="sticky bottom-[calc(0.75rem+var(--status-bar))] z-20 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-popover px-4 py-2.5 shadow-md">
           <span className="text-sm font-medium">{say.unsavedLine}</span>
           <div className="flex gap-2">
             <Button type="button" variant="ghost" className="max-sm:min-h-11" disabled={busy} onClick={discard}>{say.discard}</Button>

@@ -16,6 +16,9 @@ import type { ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 import { jobStatusIcon, PRIORITY_ICON } from "@/lib/icon.map.ts";
 import { ArrowDown, ArrowUp, BellRing, CircleCheck, CirclePause, Clock } from "lucide-react";
 
+import { keepChatsOpen } from "./chats.open.ts";
+
+keepChatsOpen();
 const html = renderToStaticMarkup;
 const root = { id: "/p/acme", name: "acme", path_display: "/p/acme" };
 const recents = { live: [], past: [], loaded: true, more: false, loadMore: () => {} };

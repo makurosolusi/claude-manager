@@ -20,7 +20,7 @@ const lastAt = (m: ManagerRow): string => m.lastEventAt ?? m.createdAt;
 
 export interface LatestChat { m: ManagerRow; root: WorkspaceRoot }
 
-/** His latest open chats of every listed project, newest first; without the one he is in and Central, which has its own row. */
+/** His latest open chats of every listed project, newest first; without the one he is in and Central, which has its own menu entry. */
 export const latestChats = (managers: readonly ManagerRow[], roots: readonly WorkspaceRoot[], current: string | undefined): LatestChat[] =>
   managers.filter((m) => m.id !== current && !isCentralRow(m))
     .flatMap((m) => { const root = ownerOf(m.cwd, roots); return root ? [{ m, root }] : []; })

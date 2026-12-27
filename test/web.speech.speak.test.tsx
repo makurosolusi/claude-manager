@@ -133,7 +133,7 @@ describe("MiniPlayer", () => {
     expect(player()).toBe("");
     const html = player({ preview: { ...IDLE, last: { card: harper, cached: true, usd: 0, ms: 900 } } });
     expect(html).toContain('aria-label="Voice player"');
-    expect(html).toContain("sticky bottom-0");
+    expect(html).toContain("sticky bottom-(--status-bar)");
     expect(html).toContain("safe-area-inset-bottom");
     expect(html).toContain("Last played");
     expect(html).toContain("Harper · MAI Voice 2.1 Flash · replays free");
