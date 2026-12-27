@@ -25,6 +25,11 @@ describe("status bar", () => {
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain("data-chats-toggle");
   });
+  test("text in what opens from the bar wraps: the bar itself sets no nowrap for its popovers to inherit", () => {
+    const classes = bar("/workspace").match(/<section[^>]*class="([^"]*)"/)![1]!;
+    expect(classes).toContain("fixed");
+    expect(classes).not.toContain("whitespace-nowrap");
+  });
   test("takes room only in a wide window", () => {
     const media = (matches: boolean) => (() => ({ matches })) as unknown as typeof matchMedia;
     globalThis.matchMedia = media(true);

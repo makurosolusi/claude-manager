@@ -132,7 +132,7 @@ describe("shell wiring", () => {
   test("the Workspace rail's Menu button asks the shell for the drawer", async () => {
     const rail = await read("components/workspace.rail.tsx");
     expect(rail).toContain("dispatchEvent(new Event(SHELL_MENU_EVENT))");
-    expect(rail).toContain("lg:hidden");
+    expect(rail).toContain("{!wide && <RailFoot "); // under 1024 px only
     expect(await read("components/shell.drawer.tsx")).toContain('SHELL_MENU_EVENT = "shell:menu"');
   });
 

@@ -48,6 +48,24 @@ const snapshot = () => {
 const toggle = (): void => { saveChatsOpen(!state.open); set({ ...state, open: !state.open }); };
 const setHeight = (height: number | null, persist: boolean): void => { if (persist) saveTreeHeight(height); set({ ...state, height }); };
 
+/** Unfolds the left list; set while that list is folded to its narrow strip, where the history is not on screen. */
+let unfold: (() => void) | null = null;
+const setUnfold = (next: typeof unfold): void => { unfold = next; listeners.forEach((l) => l()); };
+/** The list says it is folded; call the returned function once it is not. */
+export function listFolded(expand: () => void): () => void {
+  setUnfold(expand);
+  return () => { if (unfold === expand) setUnfold(null); };
+}
+const onScreen = (): boolean => snapshot().open && !unfold;
+/** True while the history is really on screen: open, in a list that is not folded. */
+export const useHistoryOnScreen = (): boolean => useSyncExternalStore(subscribe, onScreen, onScreen);
+/** The status bar's button and ⌥H: a folded list unfolds with the history open, else the history opens or closes. */
+export function pressHistory(): void {
+  if (!unfold) return toggle();
+  if (!snapshot().open) toggle();
+  unfold();
+}
+
 /** Open/closed and the tree height of the chats panel: one state for the tab, so every button and ⌥H agree. */
 export function useChatsPanel(): ChatsPanel {
   const { open, height } = useSyncExternalStore(subscribe, snapshot, snapshot);
