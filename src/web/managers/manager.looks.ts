@@ -82,5 +82,8 @@ const WOMEN: Entry[] = [
   hij("zulfa", "a", "peach", "charcoal", "blouse", GOLD, "wrap", "maroon"), wom("keisha", "d", "blue", "sand", "open", GOLD, "bob"),
 ];
 
+/** A manager whose own face is not known. None of the names looks like this. */
+export const HOUSE_LOOK: Look = { skin: "b", back: "lilac", suit: "navy", wear: "tie", tie: GOLD, man: "side" };
+
 /** Name → look. A Map, so a name such as "constructor" from another computer finds nothing. */
 export const LOOKS: ReadonlyMap<string, Look> = new Map(MEN.flatMap((m, i) => [m, WOMEN[i]!]));

@@ -175,7 +175,7 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
         const doing = chatWords(chat.state);
         return (
           <Item key={chat.id} id={`chat:${chat.id}`} level={level + 1} label={[who, doing].filter(Boolean).join(", ")} h={h} onActivate={() => h.onOpen(home, chat.id)} extra={{ title: chat.title }} className={cn(FOLD_ROW, "h-auto min-h-7 max-sm:h-auto max-sm:min-h-11")}>
-            <DotLine slot="meta" parts={[<WhoMark key="who" who={{ animal: chat.animal, name: who }} mark={markOf(chat.state)} />, doing && <StateWords key="state" mark={markOf(chat.state)} words={doing} bare={isPerson(chat.animal)} />]} />
+            <DotLine slot="meta" parts={[<WhoMark key="who" who={{ animal: chat.animal, name: who }} mark={markOf(chat.state)} state={chat.state} />, doing && <StateWords key="state" mark={markOf(chat.state)} words={doing} bare={isPerson(chat.animal)} />]} />
           </Item>
         );
       })}
@@ -190,7 +190,7 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
                 <span className={cn("min-w-0 truncate", (here || c.unread) && "font-semibold")}>{c.title}</span>{c.unread && <UnreadDot />}
                 {c.at && <span className="ml-auto flex-none text-xs text-muted-foreground"><RelativeTime iso={c.at} /></span>}
               </span>
-              <DotLine slot="meta" parts={[who && <WhoMark key="who" who={who} mark={markOf(c.state)} />, doing && <StateWords key="state" mark={markOf(c.state)} words={doing} bare={isPerson(who.animal)} />]} />
+              <DotLine slot="meta" parts={[who && <WhoMark key="who" who={who} mark={markOf(c.state)} state={c.state} />, doing && <StateWords key="state" mark={markOf(c.state)} words={doing} bare={isPerson(who.animal)} />]} />
             </span>
           </Item>
         );
@@ -231,12 +231,12 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
         </span>
         {said ? (
           <>
-            <RowMeta who={who} mark={mark} bare words={said} facts={where.length ? [] : facts} tail={!where.length && count} at={where.length ? null : node.at} />
+            <RowMeta who={who} state={last?.chat.state} mark={mark} bare words={said} facts={where.length ? [] : facts} tail={!where.length && count} at={where.length ? null : node.at} />
             {where.length > 0 && <DotLine slot="folder" parts={[...where, count, age]} />}
           </>
         ) : (
           // Nothing to say about what goes on: who was last stands on the folder's line, which saves one.
-          <DotLine slot={where.length ? "folder" : "meta"} parts={[who && <WhoMark key="who" who={who} />, ...where, ...facts.map((f) => f && <span key={f} className="flex-none">{f}</span>), count, age]} />
+          <DotLine slot={where.length ? "folder" : "meta"} parts={[who && <WhoMark key="who" who={who} state={last?.chat.state} />, ...where, ...facts.map((f) => f && <span key={f} className="flex-none">{f}</span>), count, age]} />
         )}
       </span>
       {!node.synthetic && <button type="button" tabIndex={-1} aria-label={t.more(root.name)} onClick={(e) => { e.stopPropagation(); h.onMenu(menuAt(e), node); }} className={PROJECT_MORE}><Ellipsis aria-hidden className="size-3.5" /></button>}

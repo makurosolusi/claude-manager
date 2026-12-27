@@ -6,7 +6,9 @@
 [data-m="waiting"] .mg-head { transform: rotate(6deg); }
 [data-m="failed"] .mg-head { transform: rotate(-6deg) translateY(3px); }
 [data-m="asleep"] .mg-head { transform: rotate(7deg) translateY(4px); }
-[data-m="asleep"] .mg-all { opacity: 0.55; }
+[data-m="asleep"] .mg-all { opacity: 0.75; }
+/* A portrait standing bare inside ActFace dims itself only; act.css finds a face's state in what a child holds, not on the child. */
+.act-face:is([data-act="paused"], [data-act="asleep"]) > svg[data-m]:not(.act-badge) { opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) {
   [data-m="done"] .mg-head { transform: translateY(4px); }

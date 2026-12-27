@@ -135,7 +135,7 @@ export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen
       </div>
       {rich && (
         <div className="flex min-w-0 flex-col gap-1.5">
-          {who && <span className="flex min-w-0 text-xs"><WhoMark who={who} mark={mark} /></span>}
+          {who && <span className="flex min-w-0 text-xs"><WhoMark who={who} mark={mark} state={lead?.state} /></span>}
           {doing !== headline && <p data-slot="doing" title={failure?.why} className="line-clamp-3 break-words leading-5">{doing}</p>}
           {ask && (
             <div className={cn(RAISED, "flex min-w-0 flex-col gap-1.5")}>
@@ -153,7 +153,7 @@ export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen
       )}
       {!rich && (who || about || chip) && (
         <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-          {who && <WhoMark who={who} mark={mark} />}
+          {who && <WhoMark who={who} mark={mark} state={lead?.state} />}
           {about && <span data-slot="about" className="min-w-0 truncate">{about}</span>}
           {chip && <span className="ml-auto flex max-w-[50%] flex-none">{chip}</span>}
         </div>

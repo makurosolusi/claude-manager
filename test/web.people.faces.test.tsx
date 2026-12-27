@@ -153,7 +153,12 @@ describe("a person inside ActFace", () => {
     }
   });
 
-  test.each(["think", "tool"] as const)("%s: the same top right disc from 40 px; below, the job sign moves and there is no disc", (act) => {
+  test("think: its dots on the disc at every size from 24 px", () => {
+    for (const size of [24, 28, 39]) expect(badge(worn("think", size))).toBe("now");
+    for (const size of [40, 72]) expect(badge(worn("think", size))).toBe("now-top");
+  });
+
+  test.each(["tool"] as const)("%s: the same top right disc from 40 px; below, the job sign moves and there is no disc", (act) => {
     for (const size of [40, 72]) {
       const out = worn(act, size);
       expect(badge(out)).toBe("now-top");

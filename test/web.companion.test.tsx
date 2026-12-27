@@ -106,11 +106,10 @@ describe("states", () => {
 
   test("the face is the manager's own person inside the status ring, no robot bust", () => {
     const html = renderToStaticMarkup(<CompanionFace mood="speaking" size={SIZE_PX} />);
-    expect(html).toContain('data-bot="manager"');
     expect(html).toContain('data-avatar="manager"');
-    expect(html).toContain('fill="#cdbcff"'); // the manager's own tile, as across the app
+    expect(html).toContain('fill="#d5c9ee"'); // the house person's ground, as across the app
     expect(html).toContain('clip-path="url(#cmp-tile)"');
-    expect(html).toContain("data-eyes"); // the blink's target
+    expect(html).toContain('<svg aria-hidden="true" data-avatar="manager"'); // a bare svg: a span would not draw inside the ring's svg
     expect(html).toContain('class="cmp-ring"');
     expect(html).not.toContain('data-companion="robot"');
     expect(html).not.toContain("cmr-");
