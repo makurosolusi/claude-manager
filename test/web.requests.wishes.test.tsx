@@ -65,12 +65,12 @@ describe("the row", () => {
     const turn = row({ state: "next", status: "todo", queue });
     expect(sentenceText(turn, "turn")).toBe("Waiting its turn, 2 of 5");
     expect(sentenceText(row({ state: "next" }), "turn")).toBe("Waiting its turn");
-    expect(sentenceText(row({ queue }), "paused")).toBe("Started, nobody is on it now, 2 of 5");
-    expect(sentenceText(row(), "paused")).toBe("Started, nobody is on it now");
+    expect(sentenceText(row({ queue }), "paused")).toBe("Started, waiting its turn to go on, 2 of 5");
+    expect(sentenceText(row(), "paused")).toBe("Started, waiting its turn to go on");
     setCurrentLang("id");
     expect(sentenceText(turn, "turn")).toBe("Menunggu giliran, urutan 2 dari 5");
-    expect(sentenceText(row({ queue }), "paused")).toBe("Sudah dimulai, belum dilanjutkan, urutan 2 dari 5");
-    expect(sentenceText(row(), "paused")).toBe("Sudah dimulai, belum dilanjutkan");
+    expect(sentenceText(row({ queue }), "paused")).toBe("Sudah dimulai, menunggu giliran dilanjutkan, urutan 2 dari 5");
+    expect(sentenceText(row(), "paused")).toBe("Sudah dimulai, menunggu giliran dilanjutkan");
   });
 
   test("up next puts work in progress first, then priority, age and id", () => {
