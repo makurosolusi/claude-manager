@@ -1,9 +1,9 @@
 import type { DragEvent, ReactNode } from "react";
-import { Pin, Plus } from "lucide-react";
+import { Pin, Plus, Tag } from "lucide-react";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { StateBadge } from "@/components/state.badge.tsx";
 import { STATUS_LOOK } from "@/components/workspace.board.card.tsx";
-import { SWATCH } from "@/components/workspace.projects.row.tsx";
+import { SWATCH_TEXT } from "@/components/workspace.projects.row.tsx";
 import { CARD_GAP, slideOffset } from "@/lib/board.drag.ts";
 import { cn } from "@/lib/cn.ts";
 import type { BoardColumn } from "@/lib/workspace.board.ts";
@@ -109,14 +109,14 @@ export function PinnedStrip({ children, empty, active, hot, onDragOver, onDrop }
   );
 }
 
-/** One tag (or Untagged): its colour as a dot, a header with the count, and its cards. */
+/** One tag (or Untagged): a tag picture in its colour,a header with the count, and its cards. */
 export function BoardColumnView({ column, count, children, onAdd, adding, hot, onDragOver, onDrop }: DropProps & { column: BoardColumn; /** Cards after the drop, while one is dragged. */ count: number; children: ReactNode; /** The header "+"; absent: no button. */ onAdd?: () => void; /** The picker open under the header. */ adding?: ReactNode }) {
   const tag = column.tag;
   return (
     <section aria-label={column.name} data-tag-drop={column.id ?? ""} data-board-column={column.id ?? ""} onDragOver={onDragOver} onDrop={onDrop}
       className={cn(COLUMN, "self-stretch", hot && HOT)}>
       <header className={HEADING}>
-        <span aria-hidden className={cn("size-2.5 flex-none rounded-full", tag ? SWATCH[tag.color] : "bg-muted-foreground/40")} />
+        <Tag aria-hidden className={cn("size-3.5 flex-none", tag ? SWATCH_TEXT[tag.color] : "text-muted-foreground")} />
         <h3 className="min-w-0 truncate text-sm font-semibold">{column.name}</h3>
         {count > 0 && <span className={COUNT}>{count}</span>}
         {onAdd && (

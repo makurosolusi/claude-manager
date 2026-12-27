@@ -85,6 +85,47 @@ AskCheck   = { need: "claude" | "web" | "telegram" | "project", ok: boolean, nam
 
 `note`: what had to be adjusted ("the shortest gap is 15 minutes"). `nearest`: a whole new sentence, read again on tap.
 
+## Part D in detail
+
+Two steps, one after the other: **D1** the box, the card and saving (points 1–5, 7, 8, 9); **D2** trying it, changing a saved
+one, the empty page and the Overview's suggestion (points 6, 10, 11, 12). The list, history and detail page are a third piece.
+
+1. **One door.** `JobSheet` keeps its name and props, so its callers need no change. Inside it chooses: `editing` of an older
+   type, or `initial` with an `agent` or `type` "loop"/"telegram" → today's form; everything else → the ask view
+   (`initial.brief` = the sentence in the box). "Set the details" / "Atur rinci" swaps to today's form in the same sheet, with
+   the sentence as its brief; for a new job that form has one quiet link back, "Write one sentence instead" / "Tulis satu
+   kalimat saja".
+2. **The box.** A textarea that grows; Enter reads, Shift+Enter is a new line, an arrow button inside. The sentence is kept for
+   the tab like today's draft. Three example chips under an empty box (his news example; a plain reminder; one about his
+   projects); a tap fills it and reads it. While reading: the shared working mark and "Membaca kalimat Anda…", the box stays
+   editable. A changed sentence makes the old card pale, with "Baca lagi". An answer to an older sentence is dropped.
+3. **The card.** Title (tap to rename) and three chips with icons: when (`CalendarClock`, "Setiap hari 07.00"), where it runs
+   (`FolderGit2` + project, or Central with its mark), where it goes (`Send` "ke Telegram Anda" / `MonitorSmartphone` "di
+   aplikasi ini"). Each opens a small popover. When: every day / working days / chosen days / a date each month / once / every …
+   (15 minutes at least), and the time with "+ jam lain" up to 5. Changing a chip never reads the sentence again.
+4. **Checks**, one line each with icon and tone. Ok: `CircleCheck`, muted text ("Bisa mencari di internet", "Telegram
+   terhubung", "Proyek X ada"); `claude` ok is not shown. Missing: "Telegram belum terhubung [Hubungkan]", "Claude belum masuk
+   [Masuk]", "Proyek X tidak ditemukan [Pilih proyek]". The buttons go where the app already sends him for that. Then one muted
+   line: "Berjalan sampai Anda menghentikannya." / "Berjalan sekali, lalu selesai." / "Disimpan sebagai draf, lalu menyala
+   sendiri begitu semuanya siap." The reading's `note` has its own line.
+5. **`POST /api/jobs/check { deliver, needs, project }` → `{ checks }`** with `checksOf`: no model, nothing saved. Asked after a
+   chip change, and when the window gets the focus again while something is missing, so linking Telegram is noticed by itself.
+6. **Coba sekarang.** `POST /api/jobs` with `trial: true`; again: `POST /:id/run`, after a change `PATCH` first. The card shows
+   "Sedang mengerjakan… 24 dtk" (counting), reading `GET /:id/runs?limit=1` every 2 s; then the whole answer in a scrolling box
+   with working links, and "Terkirim ke Telegram Anda" or why not. Failed: the reason, and the button again. Closing the sheet
+   loses nothing: the tried job waits in the list as "Belum disimpan". Then the buttons are Simpan and Buang (`DELETE`).
+7. **Simpan.** Without a trial `POST`; with one `PATCH` what changed, then `POST /:id/save`. The toast: "Tersimpan. Berjalan
+   besok 07.00." or, for a draft, what it waits for. Pressed twice: one request.
+8. **Can't be done.** `what`, and `nearest` as one button with that sentence; a tap fills the box and reads it. No Simpan.
+9. **Reading fails.** The sentence stays, the reason in plain words, "Coba lagi" and "Atur rinci".
+10. **Changing a saved one**: the ask view filled from the job, button "Simpan perubahan" (`PATCH`); a changed sentence is read
+    again first.
+11. **The empty Schedule page** has the box and the examples itself; reading opens the sheet. One line of explanation, no agent
+    words, no cron.
+12. **The Overview's suggestion** opens the card already filled from his habit (title, days, time, project), without a reading.
+
+A read-only dashboard shows no box. On a phone chips wrap, buttons are 44 px high, nothing scrolls sideways.
+
 ## Done when
 
 - The owner's own sentence, typed in the demo and on this machine, gives the card, a real sample in Telegram and a saved job.

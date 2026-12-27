@@ -1,6 +1,6 @@
-import { ArrowDown, ArrowUp, Check, Circle, Copy, Eye, EyeOff, FolderInput, FolderX, PaintBucket, Palette, Pencil, Pin, PinOff, Plus, SquarePen, TextCursorInput, Trash2, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Circle, Copy, Eye, EyeOff, FolderInput, Folders, FolderX, PaintBucket, Palette, Pencil, Pin, PinOff, Plus, SquarePen, TextCursorInput, Trash2, Undo2 } from "lucide-react";
 import { ContextMenu, type MenuItem } from "@/components/workspace.context.menu.tsx";
-import { SWATCH } from "@/components/workspace.projects.row.tsx";
+import { SWATCH, SWATCH_TEXT } from "@/components/workspace.projects.row.tsx";
 import { pinUndo, tagUndo } from "@/components/workspace.projects.tagdrop.tsx";
 import { cn } from "@/lib/cn.ts";
 import {
@@ -92,8 +92,8 @@ export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReo
     label = t.moveToGroup(menu.node.root.name);
     const moveTo = (group: string | null) => { if (group === cur) return; const u = tagUndo(doc, id, group, t.ungrouped); apply(setGroup(id, group)); onHidden(u.text, u.edit); };
     items = [
-      ...doc.groups.map((g) => ({ id: g.id, label: g.name, icon: cur === g.id ? <Check /> : <span aria-hidden className={cn("size-2.5 rounded-full", SWATCH[g.color])} />, onSelect: () => moveTo(g.id) })),
-      { id: "none", label: t.ungrouped, icon: cur === null ? <Check /> : <Circle />, onSelect: () => moveTo(null) },
+      ...doc.groups.map((g) => ({ id: g.id, label: g.name, icon: cur === g.id ? <Check /> : <Folders className={SWATCH_TEXT[g.color]} />, onSelect: () => moveTo(g.id) })),
+      { id: "none", label: t.ungrouped, icon: cur === null ? <Check /> : <Folders className="text-muted-foreground" />, onSelect: () => moveTo(null) },
       { id: "new", label: t.newGroup, icon: <Plus />, onSelect: () => onNewGroup([id]) },
     ];
   } else if (menu.kind === "group" && menu.g.group) {

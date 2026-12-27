@@ -1,4 +1,5 @@
 import { loadConfig } from "../config/config.store.ts";
+import { configuredLanguage } from "../telegram/telegram.lang.ts";
 import type { SayFacts } from "../needs/needs.types.ts";
 import type { PrimaryAction } from "./health.ts";
 import { APPS_SAMPLE_MS, sampleFront } from "../machine/apps.activity.ts";
@@ -64,6 +65,8 @@ export interface HostTimerDeps {
   ownerAlert: (title: string, body: string, news?: boolean) => string | undefined;
   /** `TelegramHost.closesApps`, for the memory alert's wording. */
   telegramClose: () => boolean;
+  /** The `claude` binary of a scheduled request's light run. */
+  claudeBin?: string;
   /** A telegram job's text to the owner's paired Telegram ("off" when not paired). */
   ownerText: JobTickDeps["ownerText"];
   /** One dismissable dashboard notice per code (the host's own `notice`). */
@@ -101,7 +104,7 @@ export function patientAlert(send: HostTimerDeps["ownerAlert"], now: () => numbe
 }
 
 /** Starts every recurring host timer and returns them, so `onStopping` can clear them. */
-export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls, ownerAlert, telegramClose, ownerText, notice }: HostTimerDeps): ReturnType<typeof setInterval>[] {
+export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls, ownerAlert, telegramClose, ownerText, notice, claudeBin }: HostTimerDeps): ReturnType<typeof setInterval>[] {
   const news = (title: string, body: string) => ownerAlert(title, body, true); // job and update notices
   const jobAlert = patientAlert(news, Date.now, log), updateAlert = patientAlert(news, Date.now, log);
   const jobDeps: JobTickDeps = {
@@ -114,6 +117,8 @@ export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive,
       void runNotify(notifyCommand, { kind: "job", managerId: "jobs", title }).then((r) => !r.ok && log(`notify job: ${r.error}`));
     },
     ownerText,
+    claudeBin,
+    language: () => configuredLanguage(log),
   };
   registerJobTick(jobDeps); // Run now (`jobs.kick`) runs this same tick at once
   const condenser = new Condenser({ reg, paused: (id) => budget?.paused(id) ?? false, log });

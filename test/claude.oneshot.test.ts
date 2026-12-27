@@ -62,6 +62,18 @@ describe("oneshot", () => {
     expect(a).not.toContain("--mcp-config");
   });
 
+  test("given web tools, the run has exactly those, allowed, and still no MCP or settings", async () => {
+    let argv: string[] = [];
+    const run: OneshotRun = async (a) => ((argv = a), { code: 0, stdout: JSON.stringify({ structured_output: {} }), stderr: "" });
+    await oneshot({ ...base, run, tools: ["WebSearch", "WebFetch"] });
+    expect(argv[argv.indexOf("--tools") + 1]).toBe("WebSearch,WebFetch");
+    expect(argv[argv.indexOf("--allowedTools") + 1]).toBe("WebSearch,WebFetch");
+    expect(argv[argv.indexOf("--setting-sources") + 1]).toBe("");
+    expect(argv).not.toContain("--mcp-config");
+    await oneshot({ ...base, run });
+    expect(argv).not.toContain("--allowedTools");
+  });
+
   test("no at sign reaches the child, its attachment switch is off, and one the model copied reads as @ again", async () => {
     let seen: { stdin: string; env: Record<string, string> } | undefined;
     const run: OneshotRun = async (_argv, o) => ((seen = o), { code: 0, stdout: JSON.stringify({ structured_output: { a: "mail me\\u0040x.io", b: [{ c: "\\u0040acme/pkg" }], n: 1, z: null } }), stderr: "" });

@@ -28,10 +28,24 @@ describe("topic of a step or a helper", () => {
 });
 
 describe("TopicTag", () => {
-  test("a dot in the request's colour, the name as normal text, 'About' for screen readers", () => {
+  test("its picture in the request's colour and no dot, the name as normal text, 'About' for screen readers", () => {
     const html = renderToStaticMarkup(<TopicTag topic={topics[0]!} hidePaths={false} />);
-    expect(html).toContain('<span aria-hidden="true" class="size-2 shrink-0 rounded-full bg-(--bot-violet)"></span>');
+    expect(html).toMatch(/<svg [^>]*lucide-layout-dashboard [^>]*text-\(--bot-violet\)[^>]*aria-hidden="true"/);
+    expect(html).not.toContain("rounded-full");
     expect(html).toContain('<span class="sr-only">About: </span>Login page');
+  });
+  test("the same subject gives the same picture in each request's colour; a title without a colour is muted", () => {
+    const draw = (topic: Parameters<typeof TopicTag>[0]["topic"]) => renderToStaticMarkup(<TopicTag topic={topic} hidePaths={false} />);
+    expect(draw({ name: "Jadwal", hue: 1 })).toMatch(/lucide-calendar-clock [^"]*text-\(--bot-teal\)/);
+    expect(draw({ name: "Jadwal", hue: 2 })).toMatch(/lucide-calendar-clock [^"]*text-\(--bot-pink\)/);
+    const title = draw({ name: "Jadwal" });
+    expect(title).toMatch(/lucide-calendar-clock [^"]*text-muted-foreground/);
+    expect(title).toContain('class="min-w-0 truncate"');
+  });
+  test("dotOnly shows the picture alone and still names the request for screen readers", () => {
+    const html = renderToStaticMarkup(<TopicTag topic={topics[0]!} hidePaths={false} dotOnly />);
+    expect(html).toContain("lucide-layout-dashboard");
+    expect(html).toContain('<span class="sr-only"><span class="sr-only">About: </span>Login page</span>');
   });
   test("paths in the name are masked in privacy mode", () => {
     expect(renderToStaticMarkup(<TopicTag topic={{ name: "Edit /Users/me/secret/app.ts" }} hidePaths />)).not.toContain("/Users/me");

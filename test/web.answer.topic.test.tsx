@@ -80,7 +80,7 @@ describe("the chat", () => {
     const html = thread(viewOf(user, say("m1", "[T-1] Form.", 1), say("m2", "More.", 1), say("m3", "[T-2] Report.", 2), say("m4", "All done.")));
     expect(count(html, 'data-topic="1"')).toBe(1);
     expect(count(html, 'data-topic="2"')).toBe(1);
-    expect(html).toContain("bg-(--bot-teal)");
+    expect(html).toContain("text-(--bot-teal)");
     expect(count(html, 'sr-only">About: </span>Login page')).toBe(1);
     expect(html).toContain("About: Login page</span>"); // the second note of the task
   });
