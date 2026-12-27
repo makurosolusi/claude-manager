@@ -7,6 +7,15 @@ import { revokePreviews, type Attachment } from "../src/web/lib/workspace.attach
 const chip = (p: Partial<Attachment>): Attachment => ({ key: "a1", name: "image.png", image: true, status: "done", progress: 100, ...p });
 const html = (items: Attachment[]) => renderToStaticMarkup(<AttachmentChips items={items} onRemove={() => {}} onInsert={() => {}} onDraw={() => {}} onUndoDraw={() => {}} />);
 
+describe("the picture of a file chip", () => {
+  test("a file still going up moves; once up it is the file icon again", () => {
+    const file = (status: Attachment["status"]) => html([chip({ name: "a.pdf", image: false, status })]);
+    expect(file("uploading")).toContain('data-act="send"');
+    expect(file("done")).not.toContain("data-act");
+    expect(file("done")).toContain("lucide-file");
+  });
+});
+
 describe("drawing on a picture (E9)", () => {
   const file = new File(["x"], "image.png", { type: "image/png" });
   test("a picture this page has can be drawn on, with a 44 px button on a phone; other files, one still going up and one that came back with a draft cannot", () => {
