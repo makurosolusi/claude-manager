@@ -1,4 +1,4 @@
-import { Brain, FileText, Wrench } from "lucide-react";
+import { Brain, Coffee, FileText, WifiOff, Wrench } from "lucide-react";
 import { useMemo, useRef, type CSSProperties, type ReactNode } from "react";
 import { BODY_FROM, FaceStateContext, SIGN_FROM, type FaceState } from "@/bots/index.ts";
 import { ACT_TONE, actWords, type Act } from "@/lib/act.ts";
@@ -30,13 +30,15 @@ const PICTURE: Record<Act, ReactNode> = {
   failed: <><path d="M8 3.2v5.6" strokeWidth="2.2" /><circle cx="8" cy="12.2" r="1.3" fill="currentColor" stroke="none" /></>,
   done: <path d="m3.4 8.4 3 3 6.2-6.6" strokeWidth="2.2" />,
   paused: <path d="M5.6 4v8M10.4 4v8" strokeWidth="2.4" />,
+  idle: <Coffee x="1" y="1" width="14" height="14" strokeWidth="2.6" />,
   asleep: <path d="M4.5 4.2h6.6l-6.6 7.6h6.6" />,
+  offline: <WifiOff x="1" y="1" width="14" height="14" strokeWidth="2.6" />,
 };
 
-/** The picture of an activity in its tone. `alone`: no words stand beside it, so it carries its own name. */
-export function ActMark({ act, size = 14, alone, className }: { act: Act; size?: number; alone?: boolean; className?: string }) {
+/** The picture of an activity in its tone. `alone`: no words stand beside it, so it carries its own name. `still`: it tells a state, so it does not move. */
+export function ActMark({ act, size = 14, alone, still, className }: { act: Act; size?: number; alone?: boolean; still?: boolean; className?: string }) {
   return (
-    <span data-act={act} {...(alone ? { role: "img", "aria-label": actWords(act) } : { "aria-hidden": true })} className={cn("act-mark inline-flex shrink-0", TONE_CLASSES[ACT_TONE[act]].text, className)}>
+    <span data-act={act} data-still={still || undefined}{...(alone ? { role: "img", "aria-label": actWords(act) } : { "aria-hidden": true })} className={cn("act-mark inline-flex shrink-0", TONE_CLASSES[ACT_TONE[act]].text, className)}>
       <svg aria-hidden viewBox="0 0 16 16" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{PICTURE[act]}</svg>
     </span>
   );
@@ -71,7 +73,7 @@ const managerDisc = (act: Act, size: number): "disc" | "none" => (size >= MANAGE
 export function ActFace({ act, size, className, children }: { act?: Act; size: number; className?: string; children: ReactNode }) {
   const px = Math.max(13, Math.round(size * 0.46));
   const { state, covered, badge } = act ? onPerson(act, size) : { state: "idle" as const, covered: false };
-  const rest = act === "paused" || act === "asleep";
+  const rest = act === "paused" || act === "idle" || act === "asleep" || act === "offline";
   const face = useMemo(() => ({ state, covered, rest }), [state, covered, rest]);
   return (
     <span data-act={act} data-live={act && LIVE[act]} className={cn("act-face relative inline-flex shrink-0 rounded-[26%]", className)}>

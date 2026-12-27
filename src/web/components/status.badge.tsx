@@ -13,7 +13,7 @@ export function SessionStatusBadge({ lastTs, now, iconOnly }: { lastTs: string |
   const status = sessionStatus(lastTs, now);
   const Icon = STATUS_ICON[status];
   const tone = STATUS_TONE[status];
-  const mark = status === "ended" ? undefined : <ActMark act={status === "live" ? "think" : "asleep"} />;
+  const mark = status === "ended" ? undefined : <ActMark act={status === "live" ? "think" : "idle"} />;
   const label = LIVE_SAY().status[status];
   if (iconOnly) {
     return (

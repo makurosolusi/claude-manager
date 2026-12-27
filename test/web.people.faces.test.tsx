@@ -185,13 +185,13 @@ describe("a person inside ActFace", () => {
       expect(worn(act, size)).toContain(mark);
       expect(badge(worn(act, size))).toBe("hidden");
     }
-    for (const act of ["helpers", "paused", "asleep"] as const) {
+    for (const act of ["helpers", "paused", "idle", "asleep", "offline"] as const) {
       const out = worn(act, size);
       for (const part of [SIGN, EMBLEM, NEWS]) expect(out).not.toContain(part);
       expect(badge(out)).toBe(size < 40 ? "rest" : "rest-top");
       expect(out).toContain('data-s="idle"');
     }
-    expect(web("act.css")).toContain('.act-face:is([data-act="paused"], [data-act="asleep"]) > :not(.act-badge) { opacity: 0.55; }');
+    expect(web("act.css")).toContain('.act-face:is([data-act="paused"], [data-act="idle"], [data-act="asleep"], [data-act="offline"]) > :not(.act-badge) { opacity: 0.55; }');
   });
 
   test("no act, or no ActFace: still", () => {

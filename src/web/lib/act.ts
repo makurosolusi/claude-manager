@@ -16,18 +16,18 @@ import { activityOf, type Mood } from "./workspace.turn.ts";
 // What a manager, helper or chat is doing: one name per activity, drawn the same everywhere (components/act.mark.tsx).
 // docs/plans/activity-marks.md
 
-export type Act = "think" | "write" | "run" | "read" | "look" | "web" | "plan" | "send" | "brain" | "speak" | "hear" | "save" | "tool" | "helpers" | "you" | "failed" | "done" | "paused" | "asleep";
+export type Act = "think" | "write" | "run" | "read" | "look" | "web" | "plan" | "send" | "brain" | "speak" | "hear" | "save" | "tool" | "helpers" | "you" | "failed" | "done" | "paused" | "idle" | "asleep" | "offline";
 
 export const ACT_TONE: Record<Act, ToneKey> = {
   think: "info", write: "info", run: "info", read: "info", look: "info", web: "info", plan: "info", send: "info", brain: "info", speak: "info", hear: "info", save: "info", tool: "info",helpers: "neutral", you: "warning",
-  failed: "danger", done: "success", paused: "neutral", asleep: "neutral",
+  failed: "danger", done: "success", paused: "neutral", idle: "neutral", asleep: "neutral", offline: "neutral",
 };
 
 const SAY = words(
   {
     think: "Thinking", write: "Editing files", run: "Running a command", read: "Reading", look: "Searching", web: "On the web", helpers: "Waiting for helpers",
     plan: "Updating the tasks", send: "Sending a message", brain: "Checking its notes", speak: "Speaking", hear: "Writing down what was said", save: "Saving", tool: "Using a tool",
-    you: "Waiting for you", failed: "Failed", done: "Done", paused: "Paused", asleep: "Idle",
+    you: "Waiting for you", failed: "Failed", done: "Done", paused: "Paused", idle: "Idle", asleep: "Asleep", offline: "Offline",
     helpersOf: (n: number) => `Waiting on ${plural(n, "helper")}`,
     permission: (what: string) => `permission: ${what}`, question: "an answer to its question", planOk: "your OK on its plan",
     terminal: "an answer in the terminal", next: "preparing the next step",
@@ -35,7 +35,7 @@ const SAY = words(
   {
     think: "Berpikir", write: "Mengubah file", run: "Menjalankan perintah", read: "Membaca", look: "Mencari", web: "Membuka web", helpers: "Menunggu helper",
     plan: "Memperbarui tugas", send: "Mengirim pesan", brain: "Membuka catatan", speak: "Berbicara", hear: "Menuliskan ucapan", save: "Menyimpan", tool: "Memakai tool",
-    you: "Menunggu Anda", failed: "Gagal", done: "Selesai", paused: "Dijeda", asleep: "Menganggur",
+    you: "Menunggu Anda", failed: "Gagal", done: "Selesai", paused: "Dijeda", idle: "Menganggur", asleep: "Tidur", offline: "Offline",
     helpersOf: (n) => `Menunggu ${fmtInt(n)} helper`,
     permission: (what) => `izin: ${what}`, question: "jawaban atas pertanyaannya", planOk: "persetujuan atas rencananya",
     terminal: "jawaban di terminal", next: "menyiapkan langkah berikutnya",
@@ -61,11 +61,11 @@ export const actOfMark = (mark: Mark): Act => (mark === "working" ? "think" : ma
 /** A helper's state; `step` is its last tool. */
 export function actOfBotState(state: BotState, step?: string | null): Act {
   if (state === "working") return actOfTool(step);
-  return state === "idle" ? "asleep" : state === "stopped" ? "paused" : state;
+  return state === "stopped" ? "paused" : state;
 }
 
 export const actOfPresence = (presence: Presence): Act =>
-  presence === "working" ? "think" : presence === "waiting" ? "you" : "asleep";
+  presence === "working" ? "think" : presence === "waiting" ? "you" : presence;
 
 /** A helper being waited for, in the words its row shows; `task` is empty when none is known. */
 export interface NowHelper { taskId: string; role: string; name: string; task: string; step: string; tool?: string | null; since: string }

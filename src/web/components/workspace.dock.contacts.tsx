@@ -1,5 +1,6 @@
 import { useState, type MouseEvent } from "react";
-import { AtSign, Ellipsis } from "lucide-react";
+import { AtSign, CircleCheck, Ellipsis } from "lucide-react";
+import { ProjectName } from "@/components/name.mark.tsx";
 import { newestWith } from "@/components/inbox.new.tsx";
 import { ContactOff } from "@/components/messages.off.tsx";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
@@ -93,9 +94,9 @@ function ContactManagers({ projects, device, link, canMention, conversations }: 
               {/* The name's 60% cap is of what face and "ended" leave, so the project keeps a readable share. */}
               <span className="flex min-w-0 flex-1 items-center gap-1.5">
                 <span title={link ? t.message(name) : name} className={cn("max-w-[60%] shrink-0 truncate", ended && "text-muted-foreground")}>{name}</span>
-                <span title={project} className="min-w-0 truncate text-muted-foreground">{project}</span>
+                <ProjectName name={project} className="text-muted-foreground" />
               </span>
-              {ended && <span className="shrink-0 text-[11px] text-muted-foreground">{t.ended}</span>}
+              {ended && <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground"><CircleCheck aria-hidden className="size-3 shrink-0" />{t.ended}</span>}
             </>
           );
           return (

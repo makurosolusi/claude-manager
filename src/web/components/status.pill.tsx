@@ -26,7 +26,8 @@ export function actOfStatus(status: RowStatus | Presence): Act {
   if (status.key === "needs_you" || status.key === "stuck") return "you";
   if (status.key === "paused" || status.key === "stopped") return "paused";
   // An idle manager toned "info" still waits for something: its helpers or a timer.
-  return status.key === "idle" && status.tone === "info" ? "helpers" : "asleep";
+  if (status.key !== "idle") return "asleep";
+  return status.tone === "info" ? "helpers" : "idle";
 }
 
 /** Status in one vocabulary: the activity picture and the label; the label carries the meaning, picture and colour repeat it. */

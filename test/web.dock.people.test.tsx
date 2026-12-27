@@ -37,13 +37,20 @@ describe("People", () => {
     expect(out).toContain("<time ");
     expect(out).not.toContain("claude-manager 5");
     expect(out).toContain('href="#/inbox?c=t%3Aclaude-manager+5"');
-    expect(rows([talk("x", { waiting: 1, ask: "Send the numbers" })])).toMatch(/text-tone-warning-fg">Asks: Send the numbers</);
+    expect(rows([talk("x", { waiting: 1, ask: "Send the numbers" })])).toMatch(/text-tone-warning-fg">.*Asks: Send the numbers</);
   });
   test("a stopped talk with another device asks to go on and says why; one between managers here only stopped", () => {
-    expect(rows([talk("x", { paused: true, why: "loop" })])).toMatch(/text-tone-warning-fg">Stopped after 40 automatic messages\. Continue\?</);
+    expect(rows([talk("x", { paused: true, why: "loop" })])).toMatch(/text-tone-warning-fg">.*Stopped after 40 automatic messages\. Continue\?</);
     const here = talk("y", { paused: true, why: "loop", group: "local" });
-    expect(rows([here])).toMatch(/text-muted-foreground">Kambing · stopped</);
+    expect(rows([here])).toMatch(/text-muted-foreground"><span data-act="paused".*<\/svg><\/span>Kambing · stopped</);
     expect(peopleMeta(openTalks([here]), [])).toBe("Nothing new");
+  });
+  test("a waiting line wears the bell, a stopped one the pause bars, others nothing", () => {
+    const marks = (t: Conversation) => [...rows([t]).matchAll(/data-act="(\w+)" data-still="true"/g)].map((m) => m[1]);
+    expect(marks(talk("x", { waiting: 1, ask: "Send the numbers" }))).toEqual(["you"]);
+    expect(marks(talk("x", { paused: true, why: "loop" }))).toEqual(["paused"]);
+    expect(marks(talk("y", { paused: true, group: "local" }))).toEqual(["paused"]);
+    expect(marks(talk("z"))).toEqual([]);
   });
   test("a private chat with a person opens over the chat, not in the Inbox", () => {
     const out = rows([talk("Budi", { id: "p:d1", kind: "person", group: "person", people: [], title: "Budi", unread: 1 })]);
