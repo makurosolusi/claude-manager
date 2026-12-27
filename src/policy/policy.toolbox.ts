@@ -115,7 +115,7 @@ function capsOf({ project, network, secrets }: ToolboxReach, verb: "run" | "test
   return [...files, ...(online ? (["web"] as const) : []), ...(secrets.length ? (["secrets"] as const) : [])];
 }
 
-/** `run <id> [--version n] -- …` and `test <id> [--version n]`. */
+/** `run <id> [--version n] -- …` and `test <id> [--version n]`. Unnamed, a run takes the shared version and a test the newest. */
 function judgeStart(verb: "run" | "test", words: string[], fs: PolicyFs, judges: boolean): ToolVerdict {
   const dash = words.indexOf("--");
   const head = words.slice(1, verb === "run" ? dash : words.length);
@@ -123,7 +123,7 @@ function judgeStart(verb: "run" | "test", words: string[], fs: PolicyFs, judges:
   const shaped = (verb === "test" || dash > 0) && (head.length === 1 || (head.length === 3 && flag === "--version" && /^[1-9]\d{0,8}$/.test(n!)));
   const usage = verb === "run" ? "`claude-manager tools run <id> [--version n] -- [args...]`" :"`claude-manager tools test <id> [--version n]`";
   if (!shaped || !ID_RE.test(id)) return refuse("usage", `use ${usage}.`);
-  const got = lookup(id, n === undefined ? undefined : Number(n), fs);
+  const got = lookup(id, n !== undefined ? Number(n) : verb === "run" ? "live" : "newest", fs);
   if ("refused" in got) return got.refused;
   const { version, sha256, reach } = got.found;
   return { caps: capsOf(reach, verb, judges), permit: { verb, words, id, version, sha256, reach } };

@@ -19,7 +19,7 @@ function start(cwd: string, project: "none" | "read" | "change") {
   return checkStart(claimed, words);
 }
 
-test("a tool the owner archives or says no to while the caller's role is read does not start", async () => {
+test("a tool the owner archives while the caller's role is read does not start; his no to sharing stops nothing at home", async () => {
   const cwd = projectDir(ctx.home);
   let started = 0;
   const host = toolboxHost({ log: () => {}, run: async () => {
@@ -31,15 +31,15 @@ test("a tool the owner archives or says no to while the caller's role is read do
     permit(argv, cwd, { agentId: "w1", agentType: "coder" });
     return host.handlers["tools.run"]({ argv, cwd }, { onClose: () => {} });
   };
-  for (const [id, event, why] of [["t1", "archived", "is archived"], ["t2", "approved", "the owner said no to it"]] as const) {
+  for (const [id, event, want] of [["t1", "archived", { refused: "tool t1 is archived." }], ["t2", "approved", { exitCode: 0 }]] as const) {
     makeTool(id, { cwd, reach: reachOf({ project: "change" }) });
     expect(await run(id)).toMatchObject({ exitCode: 0 });
     const reply = run(id); // now at the first await: the role is being read
     const { version, project, sha256, reach } = readHistory(id).events[0]!;
     recordHistory(id, (announce) => appendEvent({ id, version, event, by: { agentType: "owner", managerId: "", device: "d" }, project, why: "a test", sha256, reach, ok: false }, announce));
-    expect(await reply).toEqual({ refused: expect.stringContaining(why) });
+    expect(await reply).toMatchObject(want);
   }
-  expect(started).toBe(2);
+  expect(started).toBe(3);
 });
 
 const REFUSED ="cannot start inside claude-manager's own data folder";

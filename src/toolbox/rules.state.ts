@@ -86,7 +86,7 @@ function yeses(events: HistoryEvent[], version: number): HistoryEvent[] {
 /** He said yes to this very content and has not taken it back. */
 export const hasYes = (events: HistoryEvent[], version: number): boolean => yeses(events, version).length > 0;
 
-/** His last word on this content was no:nothing else may stand in for a yes until he says yes to it. */
+/** His last word on this content was no: nothing else may stand in for a yes until he says yes to it. */
 export const saidNo = (events: HistoryEvent[], version: number) =>
   eventsOf(events, version).findLast((e) => e.event === "approved")?.ok === false;
 

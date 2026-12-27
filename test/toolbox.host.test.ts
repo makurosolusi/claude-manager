@@ -104,7 +104,7 @@ describe("refusals", () => {
   test("another project's draft, a tool that needs a secret, an owner's verb", async () => {
     const other = projectDir(ctx.home, "other");
     permit(words(), other);
-    await refused(run(words(), other), "draft of another project");
+    await refused(run(words(), other), "made in another project and is not shared");
     makeTool("sec", { cwd, reach: reachOf({ secrets: ["API"] }) });
     permit(words("sec"), cwd);
     await refused(run(words("sec")), "needs a secret");

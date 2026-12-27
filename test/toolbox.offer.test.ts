@@ -32,6 +32,11 @@ describe("toolOffer", () => {
     expect(toolOffer(home.home, "coder")).toBe("");
   });
 
+  test("one without a project is for every project, but this project's own version stands in for it", () => {
+    offers(entry("a-tool", { project: undefined }), entry("b-tool", { project: undefined }), entry("b-tool", { version: 3 }), entry("c-tool", { project: undefined }), entry("c-tool", { version: 3, project: "other-1234abcd" }));
+    expect(toolOffer(home.home, "coder")).toEndWith(": a-tool v2: Counts lines a-tool; b-tool v3: Counts lines b-tool; c-tool v2: Counts lines c-tool");
+  });
+
   test("at most three tools and 300 characters, purpose on one line and masked", () => {
     offers(...["t1-x", "t2-x", "t3-x", "t4-x"].map((id) => entry(id, { purpose: "ok" })));
     expect(toolOffer(home.home, "coder").match(/ v2: /g)).toHaveLength(3);

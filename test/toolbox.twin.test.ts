@@ -65,9 +65,10 @@ test("one the owner archived or said no to still blocks", async () => {
   expect(await propose("line-count", a)).toEqual({ refused: expect.stringContaining("the owner archived it") });
   record("restored", {});
   record("approved", {}, { ok: false });
-  expect(await propose("line-count", a)).toEqual({ refused: expect.stringContaining("the owner said no to it") });
+  // It stays in use here, so its next version is the way on.
+  expect(await propose("line-count", a)).toEqual({ refused: expect.stringContaining("look at it with") });
   record("archived", { agentType: HOST_ACTOR });
-  expect(await propose("line-count", a)).toEqual({ refused: expect.stringContaining("the owner said no to it") });
+  expect(await propose("line-count", a)).toEqual({ refused: expect.stringContaining("the owner said no to sharing it") });
 });
 
 test("one the host archived for lack of use does not", async () => {
