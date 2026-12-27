@@ -62,7 +62,7 @@ function withStoredImages(page: TranscriptPage, session: string): TranscriptPage
 }
 
 /** Reads the chat's sessions newest first, one page at a time, yielding between pages so the server goes on answering. */
-function transcriptReader(sessions: readonly string[]) {
+export function transcriptReader(sessions: readonly string[]) {
   const read: { session: string; items: UiMessage[] }[] = [];
   let at = 0, pages = 0, before: number | undefined, path: string | null = null;
   return {
@@ -297,7 +297,7 @@ function fit(all: readonly Piece[], pressedId: string | undefined): { pieces: Pi
 }
 
 /** The host's record of the chat; null when it knows none (a session outside the host, or no host). */
-async function recordOf(id: string): Promise<ManagerRecord | null> {
+export async function recordOf(id: string): Promise<ManagerRecord | null> {
   try {
     return (await hostCallAs<{ manager: ManagerRecord }>({ verb: "status", args: { managerId: id } })).manager;
   } catch (err) {
@@ -306,6 +306,10 @@ async function recordOf(id: string): Promise<ManagerRecord | null> {
   }
 }
 
+/** The chat's sessions, the live one first, then the earlier ones newest first. */
+export const sessionsOf = (id: string, record: ManagerRecord | null): string[] =>
+  [record?.sessionId ?? id, ...Object.entries(record?.pastSessions ?? {}).sort(([, a], [, b]) => b.localeCompare(a)).map(([session]) => session)];
+
 /** `GET /api/managers/:id/matter?message=<id>&task=<n>`. */
 export async function matter(id: string, url: URL): Promise<Response> {
   const message = url.searchParams.get("message"), raw = url.searchParams.get("task");
@@ -313,8 +317,7 @@ export async function matter(id: string, url: URL): Promise<Response> {
   if (message !== null && !ID_ONLY.test(message)) return fail(400, "invalid message: use the id of a message of this chat");
   if (raw !== null && !TASK_PARAM.test(raw)) return fail(400, "invalid task: use its number, such as 12");
   const record = await recordOf(id);
-  const past = Object.entries(record?.pastSessions ?? {}).sort(([, a], [, b]) => b.localeCompare(a)).map(([session]) => session);
-  const reader = transcriptReader([record?.sessionId ?? id, ...past]);
+  const reader = transcriptReader(sessionsOf(id, record));
   if (message !== null) await readTo(reader, message);
   const found = message === null ? undefined : reader.said().find((s) => isRow(s.row, message));
 

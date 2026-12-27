@@ -12,6 +12,7 @@ import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage, type Transcr
 import { isLocal } from "./claude.auth.api.ts";
 import { hostCallAs, str, withHealthLinks } from "./managers.service.ts";
 import { matter } from "./matter.api.ts";
+import { place } from "./matter.place.api.ts";
 import type { ManagerDetail } from "./managers.types.ts";
 import { stagedImageIds } from "./workspace.upload.ts";
 import { privateApproval, privateRecord } from "./privacy.state.ts";
@@ -96,12 +97,13 @@ async function detail(id: string, local: boolean): Promise<ManagerDetail> {
   return { ...view, manager: privateRecord(view.manager), approvals: (view.approvals ?? []).map(privateApproval), health: withHealthLinks(view.health ?? [], local) };
 }
 
-/** GET /:id, /:id/transcript (alias /:id/messages), /:id/matter; undefined when the path is not one of them. */
+/** GET /:id, /:id/transcript (alias /:id/messages), /:id/matter, /:id/place; undefined when the path is not one of them. */
 export async function routeIdRead(path: string, url: URL, req?: Request, port?: number): Promise<Response | undefined> {
   const m = idPath(path);
   if (m && m.sub === undefined) return Response.json(await detail(m.id, isLocal(req, url, port))); // another device: binaries by file name
   if (m && READ_SUBS.includes(m.sub!)) return await transcript(m.id, url);
   if (m && m.sub === "matter") return await matter(m.id, url);
+  if (m && m.sub === "place") return await place(m.id, url);
   return undefined;
 }
 

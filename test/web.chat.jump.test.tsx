@@ -104,6 +104,16 @@ describe("the note and the way back", () => {
     expect(chat().note).toBeNull();
   });
 
+  test("a jump with nothing to show only says why, loading no page", () => {
+    let loads = 0;
+    const chat = mount(() => useChatLocate(async () => ++loads > 0, true));
+    flushSync(() => chat().locate(parseLocate("none:missing")!));
+    expect(chat().note).toContain("Could not find where this was talked about");
+    flushSync(() => chat().locate(parseLocate("none:failed")!));
+    expect(chat().note).toContain("Press it again to retry");
+    expect(loads).toBe(0);
+  });
+
   test("says it could not load when a page fetch failed", async () => {
     const chat = mount(() => useChatLocate(async () => "failed", true));
     chat().locate(msg("u1"));

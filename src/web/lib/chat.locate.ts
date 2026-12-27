@@ -7,29 +7,36 @@ import { parseHash, withParams } from "./hash.route.ts";
 import { jumpToTool } from "./shells.view.ts";
 import { focusedTopic, focusTopic } from "./topic.focus.ts";
 
-/** What to show: what showed an image, an owner's message (its uuid) or a tool call (its id), a message the search found, or one replied to. */
-export type LocateTarget = { kind: "user" | "tool"; uuid: string } | ({ kind: "said" } & FoundTarget) | ({ kind: "quote" } & QuoteTarget) | ({ kind: "msg" } & ReplyTarget);
+/**
+ * What to show: what showed an image, an owner's message (its uuid) or a tool call (its id), a message the search found, or one
+ * replied to. `none`: a jump that has nothing to show, so only the note says why.
+ */
+export type LocateTarget = { kind: "user" | "tool"; uuid: string } | ({ kind: "said" } & FoundTarget) | ({ kind: "quote" } & QuoteTarget) | ({ kind: "msg" } & ReplyTarget) | { kind: "none"; why: "missing" | "failed" };
 
 /** Most earlier pages Locate loads before it gives up; a found message may stand far further back than an image he just saw. */
 export const LOCATE_MAX_PAGES = 20;
 export const FOUND_MAX_PAGES = 100;
 /** The text the chat shows when Locate gave up. */
 const SAY = words(
-  { image: "Could not find this image in the chat.", message: "Could not bring up that message. It is further back in this chat.", quote: "Could not find what you quoted. It is no longer shown in this chat.", reply: "That message is not in this chat's history. It may be from before the chat was cleared.", failed: "Could not load earlier messages. Press it again to retry." },
-  { image: "Gambar ini tidak ditemukan di chat.", message: "Pesan itu tidak bisa ditampilkan. Letaknya lebih jauh ke belakang di chat ini.", quote: "Kutipan Anda tidak ditemukan. Sudah tidak tampil di chat ini.", reply: "Pesan itu tidak ada di riwayat chat ini. Mungkin dari sebelum chat dikosongkan.", failed: "Pesan sebelumnya gagal dimuat. Tekan lagi untuk mencoba ulang." },
+  { image: "Could not find this image in the chat.", message: "Could not bring up that message. It is further back in this chat.", quote: "Could not find what you quoted. It is no longer shown in this chat.", reply: "That message is not in this chat's history. It may be from before the chat was cleared.", failed: "Could not load earlier messages. Press it again to retry.", missing: "Could not find where this was talked about in this chat.", lookup: "Could not look up where this was talked about. Press it again to retry." },
+  { image: "Gambar ini tidak ditemukan di chat.", message: "Pesan itu tidak bisa ditampilkan. Letaknya lebih jauh ke belakang di chat ini.", quote: "Kutipan Anda tidak ditemukan. Sudah tidak tampil di chat ini.", reply: "Pesan itu tidak ada di riwayat chat ini. Mungkin dari sebelum chat dikosongkan.", failed: "Pesan sebelumnya gagal dimuat. Tekan lagi untuk mencoba ulang.", missing: "Pembicaraan soal ini tidak ditemukan di chat ini.", lookup: "Pembicaraan soal ini gagal dicari. Tekan lagi untuk mencoba ulang." },
 );
 const HIGHLIGHT_MS = 2000;
 const LOCATE_RE = /^(user|tool):(.{1,200})$/;
 const SAID_RE = /^said:([\w:-]{1,80})\/([\w:-]{0,80})\/(.{1,200})$/;
 
-const QUOTE_RE = /^quote:([\w:-]{1,80})\/([\s\S]{1,400})$/;
+const NONE_RE = /^none:(missing|failed)$/;
+
+const QUOTE_RE =/^quote:([\w:-]{1,80})\/([\s\S]{1,400})$/;
 
 const MSG_RE = /^msg:([A-Za-z0-9_-]{1,80})(?:~([1-9]\d{0,8}))?(?:\/([\s\S]{0,400}))?$/;
 
 /** `?locate=` value of a link that opens a chat at an image, a found message, what a question quoted or a message replied to. */
-export const locateParam = (t: LocateTarget): string => (t.kind === "msg" ? `msg:${t.id}${t.task ? `~${t.task}` : ""}/${t.words.slice(0, 400)}` : t.kind === "quote" ? `quote:${t.asked}/${t.words}` : t.kind === "said" ? `said:${t.message}/${t.near ?? ""}/${t.words}` : `${t.kind}:${t.uuid}`);
+export const locateParam = (t: LocateTarget): string => (t.kind === "none" ? `none:${t.why}` : t.kind === "msg" ?`msg:${t.id}${t.task ? `~${t.task}` : ""}/${t.words.slice(0, 400)}` : t.kind === "quote" ? `quote:${t.asked}/${t.words}` : t.kind === "said" ? `said:${t.message}/${t.near ?? ""}/${t.words}` : `${t.kind}:${t.uuid}`);
 /** The target in a `?locate=` value, or null when it is not one. */
 export function parseLocate(text: string | null | undefined): LocateTarget | null {
+  const n = text ? NONE_RE.exec(text) : null;
+  if (n) return { kind: "none", why: n[1] as "missing" | "failed" };
   const r = text ? MSG_RE.exec(text) : null;
   if (r) return { kind: "msg", id: r[1]!, words: r[3] ?? "", ...(r[2] && { task: Number(r[2]) }) };
   const s = text ? SAID_RE.exec(text) : null;
@@ -52,7 +59,7 @@ function revealMessage(uuid: string): boolean {
 }
 
 /** Shows the target if the page has it. */
-export const revealTarget = async (t: LocateTarget): Promise<boolean> => (t.kind === "msg" ? revealReply(t) : t.kind === "said" ? revealFound(t) : t.kind === "quote" ? revealQuote(t) : t.kind === "tool" ? jumpToTool(t.uuid) : revealMessage(t.uuid));
+export const revealTarget = async (t: LocateTarget): Promise<boolean> => (t.kind === "msg" ? revealReply(t) : t.kind === "said" ? revealFound(t) : t.kind === "quote" ? revealQuote(t) : t.kind === "tool" ? jumpToTool(t.uuid) : t.kind === "user" && revealMessage(t.uuid));
 const twoFrames = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
 
 export interface LocateDeps { reveal: (t: LocateTarget) => Promise<boolean>; settle: () => Promise<void>; /** True once a newer jump took over. */ stale?: () => boolean }
@@ -146,7 +153,8 @@ export function useChatLocate(loadEarlier: () => Promise<Loaded>, ready: boolean
     const mine = ++latest.current;
     const stale = () => mine !== latest.current;
     setNote(null);
-    const gone = SAY()[t.kind === "said" ? "message" : t.kind === "quote" ? "quote" : t.kind === "msg" ? "reply" : "image"];
+    if (t.kind === "none") return setNote(SAY()[t.why === "failed" ? "lookup" : "missing"]);
+    const gone= SAY()[t.kind === "said" ? "message" : t.kind === "quote" ? "quote" : t.kind === "msg" ? "reply" : "image"];
     const chat = parseHash(location.hash).params.get("chat");
     const from = t.kind === "msg" || t.kind === "quote" ? placeNow(chat) : null;
     jumpTo(t, chat, () => load.current(), { reveal: revealTarget, settle: twoFrames, stale }).then(

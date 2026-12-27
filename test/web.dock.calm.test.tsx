@@ -61,7 +61,7 @@ test("going to the question scrolls to its card and puts the focus there", async
   const fakes = [{ hash: "#/workspace?chat=m1" }, { getElementById: () => card }, () => ({ matches: true })];
   names.forEach((k, i) => Object.defineProperty(g, k, { value: fakes[i], configurable: true, writable: true }));
   try {
-    jumpToNeed({ keys: ["approval:a1"], title: "Which one?", managerId: "m1" });
+    jumpToNeed({ keys: ["approval:a1"], title: "Which one?", managerId: "m1", kind: "approval", taskId: null, at: 0 });
     await Bun.sleep(200);
     expect(done).toEqual(["scroll", "focus"]);
     expect(card.tabIndex).toBe(-1);
