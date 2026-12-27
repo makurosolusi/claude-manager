@@ -110,7 +110,7 @@ describe("tasks.requests", () => {
     s.ask("a secret of another project", NOW, LIVE, "-other");
     const unfiled = s.say(`please fix the header\n\n${LINE}`, NOW);
     const question = s.say("how does the deploy work", NOW + 1);
-    fileRows({ db: s.db, now: () => NOW }, { ids: [question], action: "question", by: "manager:test" });
+    fileRows({ db: s.db, now: () => NOW }, { ids: [question], action: "question", answer: "It ships from main.", force: true, by: "manager:test" });
     const p = await s.page();
     expect(keys(p)).toEqual([`M:${unfiled}`, `T:${gone.id}`]);
     expect(p.days[0]!.rows[0]).toMatchObject({ id: null, state: "received", title: "please fix the header", status: null, chatOpen: true });
@@ -219,7 +219,7 @@ describe("tasks.requests", () => {
   test("a question older than the old 30-day window survives the prune", async () => {
     const s = setup();
     const q = s.say("what did we decide last month", NOW - 31 * DAY);
-    fileRows({ db: s.db, now: () => NOW }, { ids: [q], action: "question", by: "manager:test" });
+    fileRows({ db: s.db, now: () => NOW }, { ids: [q], action: "question", answer: "We keep the old queue.", force: true, by: "manager:test" });
     pruneInbox(s.db, NOW);
     expect((await s.page()).days[0]!.talks.map((x) => x.id)).toEqual([q]);
   });
@@ -402,6 +402,14 @@ describe("whose check a finished request is", () => {
     const step = b.steps.find((x) => x.id === `T-${s.id}`)!;
     expect(step.state).toBe("review");
     expect(step.yourCheck).toBe(expected);
+  });
+
+  test("the board's step says it waits for his answer only with an open question", async () => {
+    const s = review(HOUR);
+    const step = async () => ((await s.board.handlers.board!({ managerId: LIVE } as never, {} as never)) as Board).steps.find((x) => x.id === `T-${s.id}`)!;
+    expect(await step()).not.toHaveProperty("waitsOnYou");
+    addQuestion(s.db, { managerId: LIVE, project: P, taskId: s.id, text: "Which colour?", recommend: null, options: [], askedAt: NOW, source: "tool" });
+    expect((await step()).waitsOnYou).toBe(true);
   });
 
   test("case 5: an open question or a step parked on him makes it waiting, never his check", async () => {

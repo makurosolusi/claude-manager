@@ -303,6 +303,17 @@ describe("inbox and documents", () => {
       { verb: "tasks.doc.close", args: { id: 5, reason: "not needed" } },
     ] as never);
   });
+  test("file passes wishes and answer on; a wrong shape is a 400", async () => {
+    const { sent, mod } = fakeHost(() => ({ ok: true }));
+    await post(mod, "/api/tasks/inbox/file", { ids: [1], action: "task", wishes: ["Dark mode", "Export"] });
+    await post(mod, "/api/tasks/inbox/file", { ids: [2], action: "question", answer: "Yes." });
+    expect(sent.map((s) => s.args)).toEqual([
+      { ids: [1], action: "task", wishes: ["Dark mode", "Export"], by: "owner:loopback" },
+      { ids: [2], action: "question", answer: "Yes.", by: "owner:loopback" },
+    ] as never);
+    for (const bad of [{ wishes: "a" }, { wishes: [1] }, { answer: 5 }]) expect((await post(mod, "/api/tasks/inbox/file", { ids: [3], action: "question", ...bad })).status).toBe(400);
+    expect(sent).toHaveLength(2);
+  });
   test("bad shapes are 400 and never reach the host", async () => {
     const { sent, mod } = fakeHost();
     const cases: [string, unknown][] = [

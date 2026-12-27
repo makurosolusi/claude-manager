@@ -384,6 +384,18 @@ describe("claude-manager tasks close", () => {
     expect(await usage(["close", many, "--as", "cancelled", "--reason", "x"])).toContain(`at most ${CLOSE_IDS_MAX}`);
   });
 
+  test("sends the result and the wishes; a --wishes that is no list sends nothing", async () => {
+    const base = ["close", "T-1", "--as", "done", "--reason", "r", "--evidence", "e"];
+    const r = await run([...base, "--result", "Dark mode is in.", "--wishes", '[{"n":1,"state":"done"}]']);
+    expect(r.calls[0]!.args).toMatchObject({ result: "Dark mode is in.", wishes: [{ n: 1, state: "done" }] });
+    for (const bad of ["x", "{}"]) {
+      const calls: HostCall[] = [];
+      const err = await runTasks([...base, "--wishes", bad], { env, call: async (c) => calls.push(c) }).then(() => null, (e: CliError) => e);
+      expect(err!.message).toContain(`--wishes must be a JSON list, for example '[{"n":1,"state":"done"}]'`);
+      expect(calls).toEqual([]);
+    }
+  });
+
   test("outside a host manager session it is refused", async () => {
     expect(await usage(["close", "12", "--as", "cancelled", "--reason", "x"], {})).toContain("only a manager session");
   });
@@ -427,6 +439,15 @@ describe("tasks_close MCP tool", () => {
     expect((await run({ ids: [4], as: "cancelled" })).text).toContain("reason is required");
     expect((await run({ ids: Array.from({ length: CLOSE_IDS_MAX + 1 }, (_, i) => i + 1), as: "cancelled", reason: "x" })).text).toContain(`1-${CLOSE_IDS_MAX}`);
     expect(calls).toEqual([]);
+  });
+
+  test("passes the answers to the wishes only when given", async () => {
+    const { calls, run } = tool(answer("manager"));
+    await run({ ids: [4], as: "cancelled", reason: "stale" });
+    expect(calls.at(-1)!.args).not.toHaveProperty("wishes");
+    const wishes = [{ n: 1, state: "dropped", note: "not wanted" }];
+    await run({ ids: [4], as: "cancelled", reason: "stale", wishes });
+    expect(calls.at(-1)!.args).toMatchObject({ wishes });
   });
 
   test("a host refusal is a tool error", async () => {

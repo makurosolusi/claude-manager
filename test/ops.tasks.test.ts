@@ -16,6 +16,11 @@ test("tasks.file sends the route's body: one inbox row, `new` as `task`, priorit
   expect(plan("tasks.file", { row: "7", action: "merge", into: 3 }).body).toEqual({ action: "merge", ids: [7], into: 3 });
 });
 
+test("tasks.file splits wishes by line and passes the answer", () => {
+  expect(plan("tasks.file", { row: 4, action: "new", wishes: "Dark mode\n\nExport" }).body).toEqual({ action: "task", ids: [4], wishes: ["Dark mode", "Export"] });
+  expect(plan("tasks.file", { row: 4, action: "question", answer: "Yes." }).body).toEqual({ action: "question", ids: [4], answer: "Yes." });
+});
+
 test("the other task operations reach their routes", () => {
   expect(plan("tasks.inbox", { project: "p", limit: 5 })).toMatchObject({ method: "GET", path: "/api/tasks/inbox?project=p&limit=5" });
   expect(plan("tasks.doc-new", { cwd: "/p", kind: "plan", title: "Ship it" })).toMatchObject({ path: "/api/tasks/docs", body: { cwd: "/p", kind: "plan", title: "Ship it" } });

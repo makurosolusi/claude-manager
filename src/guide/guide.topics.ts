@@ -163,7 +163,7 @@ export const TOPICS: Record<string, Topic> = {
     text: [
       "#T-12 in a message names a task: read it with the app_read tool, op tasks.show, input {\"task\":\"T-12\"}. It may belong to another project; reading it is no order to work on it.",
       "Merged work should not wait in Review: a finished owner request is the manager's to check and close; ask him (owner_question with its task) only for what he alone can judge. Close open tasks of your own project as done (with the merge commit or the check as evidence) or cancelled, with a reason; up to 50 at once, all or nothing.",
-      "Each close shows on the card with you as the actor; the owner can reopen any task from the board. Host managers can call the tasks_close tool instead; closing an owner request there also needs result, one plain sentence saying what he got.",
+      "Each close shows on the card with you as the actor; the owner can reopen any task from the board. Host managers can call the tasks_close tool instead; closing an owner request there also needs result, one plain sentence saying what he got. A request with a list of wishes closes as done only with an answer to each (wishes; on the command --wishes).",
       "An owner message nobody filed is filed by the app once the chat is idle. Take it over with request_file and its inbox number: action task with a better title, or merge.",
     ],
     commands: ["tasks close"],

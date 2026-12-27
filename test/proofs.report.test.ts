@@ -8,7 +8,7 @@ import { pairUp, picturesIn, reportProofs } from "../src/proofs/proofs.report.ts
 import { proofsOf } from "../src/proofs/proofs.store.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
 import { requestTools } from "../src/tasks/tasks.mcp.ts";
-import { upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
+import { endRun, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
 import type { TasksVerbs } from "../src/tasks/tasks.verbs.types.ts";
 import { writeRecord } from "../src/verify/verify.store.ts";
 import type { ReportRecord } from "../src/verify/verify.types.ts";
@@ -152,6 +152,8 @@ describe("tasks_close on a screen change without a picture", () => {
     const run = (task: number, rid: string) => {
       writeRecord(record(rid));
       upsertRun(r.db, { managerId: MID, runKey: rid, taskId: task, agentId: null, name: null, role: "coder", model: null, wstatus: "completed", link: "explicit", rid, startedAt: 1 });
+      endRun(r.db, MID, rid, { outcome: "verified", endedAt: 2, tokens: null });
+      r.db.run("UPDATE tasks SET status = 'review' WHERE id = ?", [task]);
     };
     const call = async ({ verb, args }: { verb: string; args?: unknown }) => (r.tasks.handlers as Record<string, (a: unknown, c: unknown) => unknown>)[verb]!(args, {});
     const tool = requestTools({ managerId: MID, call: call as never }).find((t) => t.name === "tasks_close")!;

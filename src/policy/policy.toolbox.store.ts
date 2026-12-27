@@ -266,7 +266,7 @@ const KEPT: Record<Kept, { rule: string; reason: string }> = {
   },
   browser: {
     rule: "agent:browser-answers",
-    reason: "claude-manager: these files hold the owner's answers to a browser's questions; only the owner answers, in the dashboard. Close or change a browser with `claude-manager browser …`; stop this step and report it.",
+    reason: "claude-manager: these files hold the owner's answers to a browser's questions; only the owner answers, in the dashboard. Close or change a browser with claude-manager's browser commands; stop this step and report it.",
   },
 };
 export const storeDeny = (row: string, kept: Kept): PolicyResult => ({ decision: "deny", row, cap: null, ...KEPT[kept] });

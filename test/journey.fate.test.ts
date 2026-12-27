@@ -57,7 +57,7 @@ describe("the fate of a message (C13)", () => {
   });
   test("nothing for a question, a dropped note or another chat's message", () => {
     const s = setup();
-    fileRows({ db: s.db, now: () => T0 }, { ids: [s.say("q", "why is the build red today", 0)], action: "question", by: "manager:1" });
+    fileRows({ db: s.db, now: () => T0 }, { ids: [s.say("q", "why is the build red today", 0)], action: "question", answer: "A test fails on the date.", force: true, by: "manager:1" });
     fileRows({ db: s.db, now: () => T0 }, { ids: [s.say("d", "never mind this one please", 1)], action: "drop", by: "manager:1" });
     capture(s.db, { managerId: "m-2", project: "pk", cwd: "/w", uuid: "o", text: "something for the other chat", channel: "web" }, T0);
     expect(s.fates()).toEqual([]);

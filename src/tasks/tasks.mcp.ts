@@ -11,6 +11,7 @@ import { PICK_MARK, type PickLine } from "../needs/pick.types.ts";
 import { QUESTION_MAX, RECOMMEND_MAX } from "./questions.detect.ts";
 import { CLOSE_AS, CLOSE_EVIDENCE_MAX, CLOSE_IDS_MAX, CLOSE_REASON_MAX, CLOSE_RESULT_MAX, RESULT_HELP } from "./tasks.close.ts";
 import { WHY_MAX, type InboxItem, type TaskDetail } from "./tasks.types.ts";
+import { WISHES_MAX, type WishAnswer } from "./tasks.wishes.ts";
 import type { HangRow } from "./tasks.hanging.ts";
 import { HANGING_LIMIT, HANGING_LIMIT_MAX, type TasksVerbs } from "./tasks.verbs.types.ts";
 
@@ -130,7 +131,7 @@ export function requestTools(d: RequestDeps): McpTool[] {
       name: "request_file",
       description:
         "File owner requests from the inbox (requests_pending, or the number a nudge gave): action task = a new task (a one-line standalone title in the owner's language, 12-120 characters, at least 3 words), " +
-        "merge = add them to an open task (into: its number), question = the owner only asked something. A request that repeats an open task is refused with its T-n: merge into it. " +
+        "merge = add them to an open task (into: its number), question = the owner only asked something (give answer; force only when his words ask for nothing). Several things asked: list them in wishes. A request that repeats an open task is refused with its T-n: merge into it. " +
         "The task number goes into your briefs as `task: T-n`. A request the app filed by itself may be renamed (action task with its inbox number) or merged.",
       inputSchema: {
         type: "object",
@@ -142,7 +143,9 @@ export function requestTools(d: RequestDeps): McpTool[] {
           body: { type: "string", maxLength: 4000 },
           into: { type: "integer", description: "For merge: the task number (the n of T-n)." },
           priority: { type: "integer", minimum: 0, maximum: 3 },
-          force: { type: "boolean", description: "File a new task even though it looks like an open one." },
+          force: { type: "boolean", description: "For task: file it even though it looks like an open one. For question: only when his words ask for nothing." },
+          wishes: { type: "array", items: { type: "string", minLength: 3, maxLength: 160 }, minItems: 1, maxItems: WISHES_MAX, description: "For task or merge: each separate thing he asks for, in his language; give it when he asks for more than one." },
+          answer: { type: "string", maxLength: 300, description: "For question (required): what you told him, one line." },
         },
         required: ["ids", "action"],
       },
@@ -150,7 +153,8 @@ export function requestTools(d: RequestDeps): McpTool[] {
         if (!isInts(a.ids)) return toolError(`ids must be 1-${FILE_MAX} inbox numbers.`);
         if (!ACTIONS.includes(a.action as Action)) return toolError(`action must be one of: ${ACTIONS.join(", ")}.`);
         const args = { ids: a.ids, action: a.action as Action, by, ...(str(a.title) ? { title: str(a.title)! } : {}), ...(str(a.body) ? { body: str(a.body)! } : {}), ...(str(a.label) ? { label: str(a.label)! } : {}),
-          ...(Number.isInteger(a.into) ? { into: a.into as number } : {}), ...(typeof a.priority === "number" ? { priority: a.priority as 0 | 1 | 2 | 3 } : {}), ...(a.force === true ? { force: true } : {}) };
+          ...(Number.isInteger(a.into) ? { into: a.into as number } : {}), ...(typeof a.priority === "number" ? { priority: a.priority as 0 | 1 | 2 | 3 } : {}), ...(a.force === true ? { force: true } : {}),
+          ...(a.wishes === undefined ? {} : { wishes: a.wishes as string[] }), ...(str(a.answer) ? { answer: str(a.answer)! } : {}) };
         try {
           const reads = args.action === "task" && args.title ? await otherThan(d, args.title, args.ids) : null;
           const r = (await d.call({ verb: "tasks.file", args })) as { state: string; task: { id: number; title: string } | null; label?: string; kept?: true };
@@ -168,7 +172,7 @@ export function requestTools(d: RequestDeps): McpTool[] {
       description:
         `Close open board tasks of your own project (backlog, todo, in progress, blocked, review) once their work is merged (done) or no longer wanted (cancelled). ` +
         `Up to ${CLOSE_IDS_MAX} at once, all or nothing. Each close shows on the card with you as the actor, the reason and the evidence; the owner can reopen any task. ` +
-        "done needs evidence: the merge commit or the check that passed. An owner request also needs result: what he got, in one plain sentence.",
+        "done needs evidence: the merge commit or the check that passed. An owner request also needs result: what he got, in one plain sentence, and wishes: an answer to each.",
       inputSchema: {
         type: "object",
         properties: {
@@ -177,6 +181,15 @@ export function requestTools(d: RequestDeps): McpTool[] {
           reason: { type: "string", maxLength: CLOSE_REASON_MAX },
           evidence: { type: "string", maxLength: CLOSE_EVIDENCE_MAX, description: "Required for done: a commit or a check." },
           result: { type: "string", maxLength: CLOSE_RESULT_MAX, description: "Required for an owner request: one plain sentence in his language saying what he got." },
+          wishes: {
+            type: "array",
+            description: "One answer per wish of the request; needed when it has wishes, or when his words are long or came in several messages.",
+            items: {
+              type: "object",
+              properties: { n: { type: "integer" }, text: { type: "string" }, state: { enum: ["done", "dropped", "moved"] satisfies WishAnswer["state"][] }, note: { type: "string" }, to: { type: "integer" } },
+              required: ["state"],
+            },
+          },
         },
         required: ["ids", "as", "reason"],
       },
@@ -185,7 +198,7 @@ export function requestTools(d: RequestDeps): McpTool[] {
         if (!CLOSE_AS.includes(a.as as never)) return toolError(`as must be one of: ${CLOSE_AS.join(", ")}. Nothing was closed.`);
         if (!str(a.reason)) return toolError("reason is required. Nothing was closed.");
         if (a.as === "done" && !str(a.evidence)) return toolError("evidence is required to close as done: the merge commit or the check that passed. Nothing was closed.");
-        const args = { managerId: d.managerId, ids: a.ids as number[], as: a.as as (typeof CLOSE_AS)[number], reason: str(a.reason)!, ...(str(a.evidence) ? { evidence: str(a.evidence)! } : {}), ...(str(a.result) ? { result: str(a.result)! } : {}) };
+        const args = { managerId: d.managerId, ids: a.ids as number[], as: a.as as (typeof CLOSE_AS)[number], reason: str(a.reason)!, ...(str(a.evidence) ? { evidence: str(a.evidence)! } : {}), ...(str(a.result) ? { result: str(a.result)! } : {}), ...(a.wishes === undefined ? {} : { wishes: a.wishes as WishAnswer[] }) };
         try {
           if (!args.result) {
             const asked = await ownerRequests(d, args.ids);

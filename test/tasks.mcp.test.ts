@@ -39,6 +39,21 @@ describe("request_file", () => {
     expect((calls[1] as { args: { into: number } }).args.into).toBe(7);
   });
 
+  test("passes the wishes, and the answer and force of a question", async () => {
+    const { calls, run } = setup((req) => (req.verb === "tasks.file" && req.args.action === "question" ? { state: "question", task: null } : { state: "filed", task }));
+    expect((await run("request_file", { ids: [3], action: "task", title: task.title, wishes: ["Dark mode", "Export"] })).text).toStartWith("Filed as filed: T-7");
+    await run("request_file", { ids: [4], action: "question", answer: "Yes, on Friday.", force: true });
+    expect(calls.filter((c) => c.verb === "tasks.file").map((c) => c.args)).toEqual([
+      { ids: [3], action: "task", by: "manager:m1", title: task.title, wishes: ["Dark mode", "Export"] },
+      { ids: [4], action: "question", by: "manager:m1", force: true, answer: "Yes, on Friday." },
+    ] as never);
+  });
+
+  test("the host's refusal of a question without an answer reaches the manager", async () => {
+    const { run } = setup(() => { throw new HostCallError("give `answer`: what you told him, in one line of at most 300 characters", 400); });
+    expect(await run("request_file", { ids: [4], action: "question" })).toEqual({ error: true, text: "request_file failed: give `answer`: what you told him, in one line of at most 300 characters. Nothing was filed." });
+  });
+
   test("a 409 duplicate names the existing T-n and how to go on", async () => {
     const { run } = setup(() => { throw new HostCallError('this looks like T-12 "Add https to links"; merge into it, or pass force to file a new task', 409, "conflict"); });
     const r = await run("request_file", { ids: [3], action: "task", title: "Make https the default for links" });
