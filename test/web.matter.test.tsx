@@ -197,14 +197,15 @@ describe("what is sent", () => {
     expect(getReply("c1")).toBeNull();
   });
 
-  test("the last piece cannot be taken out, and the button says why", async () => {
+  test("the last piece cannot be taken out: it has no button and no rule text", async () => {
     await ready();
     for (const id of ["u1", "u2", "u3", "m1"]) toggle("c1", id);
     const kept = getReply("c1")!.matter as { out: string[] };
     expect(kept.out).toEqual(["u1", "u2", "u3"]);
     const html = renderToStaticMarkup(<MatterList pieces={matter.pieces} left={0} out={kept.out} onToggle={() => {}} />);
-    expect(html).toContain('disabled="" title="The last message stays: at least one goes along." aria-label="Take out: Both are built and tested."');
-    expect(html).toContain(">The last message stays: at least one goes along.</p>");
+    expect(html).not.toContain("Take out");
+    expect(html).not.toContain("last message stays");
+    expect(html.match(/>Put back</g)).toHaveLength(3);
   });
 
   test("a send that fails brings the same strip back, with the same pieces out", async () => {

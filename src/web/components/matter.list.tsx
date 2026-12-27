@@ -16,13 +16,13 @@ const SAY = words(
   {
     list: "Messages that go along", you: "You", manager: "Manager", shortened: "shortened", more: "Show more", less: "Show less",
     jump: (start: string) => `Go to that message: ${start}`, takeOut: "Take out", putBack: "Put back", about: (act: string, start: string) => `${act}: ${start}`,
-    stays: "The last message stays: at least one goes along.", noWords: "No words (a picture or file)",
+    noWords: "No words (a picture or file)",
     left: (n: number) => (n === 1 ? "1 older message left out" : `${n} older messages left out`),
   },
   {
     list: "Pesan yang ikut", you: "Anda", manager: "Manager", shortened: "dipersingkat", more: "Selengkapnya", less: "Ringkas",
     jump: (start) => `Ke pesan itu: ${start}`, takeOut: "Keluarkan", putBack: "Kembalikan", about: (act, start) => `${act}: ${start}`,
-    stays: "Pesan terakhir tetap ikut: minimal satu.", noWords: "Tanpa kata (gambar atau file)",
+    noWords: "Tanpa kata (gambar atau file)",
     left: (n) => `${n} pesan lama tidak ikut`,
   },
 );
@@ -71,16 +71,14 @@ function Item({ piece: p, out, last, onToggle }: { piece: Piece; out: boolean; l
         {/* Above the words, which the taller targets reach into. */}
         <span className="relative flex flex-none items-center gap-1">
           {jumps && <Button type="button" size="icon-xs" variant="ghost" className={`${TAP_IN_HEAD} max-sm:min-w-11 [@media(hover:none)]:min-w-11`} aria-label={t.jump(start)} title={t.jump(start)} onClick={() => askLocate({ kind: "msg", id: p.id, words: p.text })}><CornerUpRight aria-hidden /></Button>}
-          {onToggle && <Button type="button" size="xs" variant="ghost" className={TAP_IN_HEAD} disabled={last} title={last ? t.stays : undefined} aria-label={t.about(out ? t.putBack : t.takeOut, start || t.noWords)} onClick={() => onToggle(p.id)}>{out ? t.putBack : t.takeOut}</Button>}
+          {onToggle && !last && <Button type="button" size="xs" variant="ghost" className={TAP_IN_HEAD} aria-label={t.about(out ? t.putBack : t.takeOut, start || t.noWords)} onClick={() => onToggle(p.id)}>{out ? t.putBack : t.takeOut}</Button>}
         </span>
       </div>
       <p className={`min-w-0 break-words text-sm [overflow-wrap:anywhere] ${open ? "whitespace-pre-wrap" : "line-clamp-3"} ${out ? "opacity-50" : ""}`}>
         {said ? (open ? p.text : said) : !p.images && <span className="text-muted-foreground">{t.noWords}</span>}
       </p>
       {p.images && <div className={out ? "opacity-50" : undefined}><ImageGrid images={p.images} owner={p.id} numbered /></div>}
-      {long &&<Button type="button" size="xs" variant="ghost" className={`${TAP_UNDER} relative self-start`} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t.less : t.more}</Button>}
-      {last && <p className="text-xs text-muted-foreground">{t.stays}</p>}
-    </li>
+      {long &&<Button type="button" size="xs" variant="ghost" className={`${TAP_UNDER} relative self-start`} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t.less : t.more}</Button>}    </li>
   );
 }
 
