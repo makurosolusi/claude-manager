@@ -14,6 +14,7 @@ import { DialogPrompt } from "@/components/browser.dialog.tsx";
 import { TabStrip } from "@/components/browser.tabs.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { takeEscape } from "@/lib/escape.ts";
 import { Z } from "@/lib/layers.ts";
 import { browserName, handBackText, profileLabel, stageMode, startedByText, statusOf, whoOf, type BrowserError, type BrowserSession, type StageMode } from "@/lib/browser.view.ts";
 import type { HistoryManager } from "@/components/browser.history.list.tsx";
@@ -99,7 +100,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
   const onShortcut = (k: NavShortcut) => { if (k === "address") address.current?.focus(); else feed?.nav(s.id, k); };
   // The stream is the tile's subscription, switched to "stage" while this is open (browser.tile.tsx).
   useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => { if (escCloses(e.key, driving)) onClose(); };
+    const onKey = (e: globalThis.KeyboardEvent) => { if (escCloses(e.key, driving) && takeEscape(e)) onClose(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, driving]);

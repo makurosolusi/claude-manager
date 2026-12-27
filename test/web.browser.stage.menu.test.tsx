@@ -71,6 +71,44 @@ describe("phone menu", () => {
   });
 });
 
+describe("Escape in the live view", () => {
+  /** Draws the stage, then presses Escape on the page as `over` says it arrives. */
+  const escape = async (s: ReturnType<typeof session>, over: { defaultPrevented?: boolean; repeat?: boolean } = {}) => {
+    let closed = 0;
+    let used = false;
+    const listeners: ((e: object) => void)[] = [];
+    const el = <BrowserStage session={s} feed={null} now={0} error={null} onClose={() => closed++} />;
+    const restoreDom = installTinyDom();
+    const win = globalThis.window as unknown as { addEventListener: (type: string, fn: (e: object) => void) => void };
+    const real = win.addEventListener;
+    win.addEventListener = (type, fn) => void (type === "keydown" && listeners.push(fn));
+    try {
+      await drawn(el, () => Response.json({}), async (_box, settle) => {
+        await settle();
+        const e = { key: "Escape", defaultPrevented: false, preventDefault: () => void (used = true), ...over };
+        for (const fn of listeners) fn(e);
+      });
+    } finally {
+      win.addEventListener = real;
+      restoreDom();
+    }
+    return { closed, used };
+  };
+
+  test("with nothing open it closes the view and marks the key used", async () => {
+    expect(await escape(session())).toEqual({ closed: 1, used: true });
+  });
+
+  test("a key the menu already used, or a held key's repeat, closes nothing more", async () => {
+    expect((await escape(session(), { defaultPrevented: true })).closed).toBe(0);
+    expect((await escape(session(), { repeat: true })).closed).toBe(0);
+  });
+
+  test("while driving it belongs to the page: the view stays and the key is not marked used", async () => {
+    expect(await escape(session({ control: "owner" }))).toEqual({ closed: 0, used: false });
+  });
+});
+
 describe("just after the answer, with the question still on screen", () => {
   const answered = async (button: "Yes" | "No", status = 200) => {
     let out = "";
