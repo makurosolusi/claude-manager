@@ -7,7 +7,7 @@ import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import { ridOf, type ReportRecord } from "../verify/verify.types.ts";
 import { holdOf } from "./tasks.decide.ts";
 import type { GitCheck } from "./tasks.git.ts";
-import { explicitRef, linkLaunch } from "./tasks.link.ts";
+import { firstNamed, labelledRefs, linkLaunch } from "./tasks.link.ts";
 import { completeGuard, step, VERIFIED_HOW, type GuardRun, type TaskEvent } from "./tasks.machine.ts";
 import { projectFiles, removedTreeInMain, treeOf } from "./tasks.proof.ts";
 import { closeAgain, rememberDone } from "./tasks.reopen.ts";
@@ -247,14 +247,13 @@ async function track(s: SyncCtx, run: TaskRun, w: WorkerView): Promise<void> {
 }
 
 /**
- * A resume (SendMessage) of an ended helper (§18.12, R9). The task is the one the message names, if it exists and is not
- * cancelled; else the helper's former task while that is open and not in review; else the run is recorded on the former task
+ * A resume (SendMessage) of an ended helper (§18.12, R9). The task is the one a `task:` line of the message names, if it exists
+ * and is not cancelled; else the helper's former task while that is open and not in review; else the run is recorded on the former task
  * `aside`. One run row per helper and task: the first keeps the helper's key, another task's gets `<key>@T-<id>`.
  */
 async function resume(s: SyncCtx, m: Pick<ManagerRecord, "id">, scope: string, w: WorkerView, key: string, runs: ReturnType<typeof helperRuns>): Promise<void> {
-  const ref = explicitRef(s.host.workerControl(m.id).workers.said?.(w.taskId) ?? "");
-  const found = ref && ("id" in ref ? getTask(s.db, ref.id) : mirrored(s.db, scope, ref.ext));
-  const named = found && found.status !== "cancelled" ? found : null;
+  const said = s.host.workerControl(m.id).workers.said?.(w.taskId) ?? "";
+  const named = firstNamed(labelledRefs(said), (ref) => ("id" in ref ? getTask(s.db, ref.id) : mirrored(s.db, scope, ref.ext)));
   const former = runs[0]!.taskId;
   const old = getTask(s.db, former);
   const aside = !named && !(old && old.status !== "review" && OPEN_STATUSES.includes(old.status));

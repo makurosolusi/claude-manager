@@ -18,11 +18,46 @@ const lookup = (tasks: Task[], live: readonly number[] = tasks.map((t) => t.id))
 });
 
 describe("explicit refs", () => {
-  test("task: T-12 and task: #3 are read; T- wins", () => {
+  test("task: T-12 and task: #3 are read; the order in the text decides", () => {
     expect(explicitRef("Task: T-12\nfix it")).toEqual({ id: 12 });
     expect(explicitRef("task: #3")).toEqual({ ext: "3" });
-    expect(explicitRef("task: #3 see task: T-9")).toEqual({ id: 9 });
+    expect(explicitRef("task: #3 see task: T-9")).toEqual({ ext: "3" });
+    expect(explicitRef("see task: #3 and task: T-9")).toEqual({ ext: "3" });
+    expect(explicitRef("see task: T-9 first\nTask: #3")).toEqual({ ext: "3" });
     expect(explicitRef("T-12 without the prefix")).toBeNull();
+  });
+  test("a labelled line may have a list mark and bold; a quoted one is only a mention", () => {
+    for (const line of ["- **Task:** T-7 (step 2)", "* task: T-7", "  **Task**: T-7", "TASK: T-7"]) expect(explicitRef(`as in task: T-1\n${line}`)).toEqual({ id: 7 });
+    for (const line of ["> Task: T-7", "`task: T-7`"]) expect(explicitRef(`${line}\nTask: T-8`)).toEqual({ id: 8 });
+  });
+  test("empty and very long text without a reference: null, fast", () => {
+    const long = ["x".repeat(200_000), " ".repeat(200_000), "\n".repeat(200_000), "task: ".repeat(33_000)];
+    const from = performance.now();
+    for (const text of ["", ...long]) expect(explicitRef(text)).toBeNull();
+    expect(performance.now() - from).toBeLessThan(50);
+  });
+  test("a number quoted further down never beats the header, and leaves a finished task alone", () => {
+    const done = task({ status: "done" });
+    const mine = task({ extId: "284" });
+    const brief = `Task: #284\n\nan example of a header: task: T-${done.id} first`;
+    expect(linkLaunch(launch({ brief }), lookup([done, mine]))).toEqual({ taskId: mine.id, link: "explicit" });
+  });
+  test("an unknown or cancelled label gives way to the next labelled line, never to a mention", () => {
+    const open = task({ title: "zzz" });
+    const cancelled = task({ status: "cancelled" });
+    const brief = `Task: #999\nTask: T-${cancelled.id}\ntask: T-${open.id}`;
+    expect(linkLaunch(launch({ brief }), lookup([open, cancelled]))).toEqual({ taskId: open.id, link: "explicit" });
+    expect(linkLaunch(launch({ brief: `Task: #999\nas in task: T-${open.id}` }), lookup([open]))).toMatchObject({ link: "auto" });
+  });
+  test("without a labelled line a mention counts only for an open task of the same project", () => {
+    const open = task({ title: "zzz" });
+    const brief = (t: Task) => `do it as in task: T-${t.id}`;
+    expect(linkLaunch(launch({ brief: brief(open) }), lookup([open]))).toEqual({ taskId: open.id, link: "explicit" });
+    const not = [{ status: "done" as const }, { status: "cancelled" as const }, { project: "other" }].map((o) => task({ title: "zzz", ...o }));
+    for (const t of not) {
+      expect(linkLaunch(launch({ brief: brief(t) }), lookup([t]))).toMatchObject({ link: "auto" });
+      expect(linkLaunch(launch({ description: brief(t) }), lookup([t]))).toMatchObject({ link: "auto" });
+    }
   });
   test("T-n links any status but cancelled, a done task included; #n looks in this manager's scope", () => {
     const done = task({ status: "done" });

@@ -1,5 +1,5 @@
 import { normalizeText } from "../brain/brain.score.ts";
-import { FUZZY_MIN, FUZZY_WINDOW_MS, LINK_BRIEF_CHARS, TASK_TITLE_MAX, type RunLink, type Task, type TaskStatus } from "./tasks.types.ts";
+import { FUZZY_MIN, FUZZY_WINDOW_MS, OPEN_STATUSES, LINK_BRIEF_CHARS, TASK_TITLE_MAX, type RunLink, type Task, type TaskStatus } from "./tasks.types.ts";
 
 // Which task a manager's worker launch belongs to (plan §2 as changed by §18.3 and §18.11). Pure: the host passes the candidates.
 
@@ -26,18 +26,34 @@ export interface LinkLookup {
 
 export type LinkResult = { taskId: number; link: RunLink } | { create: { title: string; status: "in_progress" }; link: "auto" };
 
-const T_REF = /\btask:\s*T-(\d+)\b/i;
-const HASH_REF = /\btask:\s*#(\w+)\b/i;
+/** A line that begins with `task:`, after an optional list mark and bold stars. A quoted line (`>`, backtick) is not one. */
+const LABEL_REF = /^[ \t]*(?:[-*][ \t]+)?\**task\**:\**[ \t]*(?:T-(\d+)|#(\w+))\b/gim;
+const MENTION_REF = /\btask:\s*(?:T-(\d+)|#(\w+))\b/i;
 /** Statuses fuzzy and owner-name matches may attach to; in_progress joins them only while no run is live on it (see `linkLaunch`). */
 const FUZZY_STATUSES: ReadonlySet<TaskStatus> = new Set(["todo", "backlog", "blocked", "review"]);
 const wordSet = (t: string) => new Set(normalizeText(t).split(" ").filter(Boolean));
 
-/** The explicit `task: T-n` or `task: #n` in a text, or null. */
-export function explicitRef(text: string): { id: number } | { ext: string } | null {
-  const t = T_REF.exec(text);
-  if (t) return { id: Number(t[1]) };
-  const h = HASH_REF.exec(text);
-  return h ? { ext: h[1]! } : null;
+export type TaskRef = { id: number } | { ext: string };
+const toRef = (m: RegExpMatchArray): TaskRef => (m[1] ? { id: Number(m[1]) } : { ext: m[2]! });
+
+/** The references of the labelled lines, in text order. */
+export const labelledRefs = (text: string): TaskRef[] => Array.from(text.matchAll(LABEL_REF), toRef);
+
+/** The first labelled `task: T-n` or `task: #n` of a text; without one, the first mention; else null. */
+export function explicitRef(text: string): TaskRef | null {
+  const labelled = labelledRefs(text)[0];
+  if (labelled) return labelled;
+  const mention = MENTION_REF.exec(text);
+  return mention ? toRef(mention) : null;
+}
+
+/** The task of the first reference that exists and is not cancelled, or null. */
+export function firstNamed(refs: readonly TaskRef[], find: (ref: TaskRef) => Task | null): Task | null {
+  for (const ref of refs) {
+    const t = find(ref);
+    if (t && t.status !== "cancelled") return t;
+  }
+  return null;
 }
 
 /** Share of the title's words that appear in `text` (|title ∩ text| / |title|); 0 for an empty title. */
@@ -67,20 +83,22 @@ export function autoTitle(l: Pick<LaunchInfo, "description" | "brief">): string 
 }
 
 /**
- * Links a launch, first match wins: `task: T-n` (any status but cancelled; a done task reopens), `task: #n` in this manager's
- * scope, an open task whose assignee is the worker's name, the newest open task updated within FUZZY_WINDOW_MS whose title is
- * contained in the launch text at FUZZY_MIN, else auto-create. The last two skip a task a live run holds, but not an in_progress
+ * Links a launch, first match wins: a labelled `task: T-n` or `task: #n` (this manager's scope; any status but cancelled, a
+ * done task reopens), without any labelled line a mention of an open task of this project, an open task whose assignee is the
+ * worker's name, the newest open task updated within FUZZY_WINDOW_MS whose title is contained in the launch text at FUZZY_MIN,
+ * else auto-create. The last two skip a task a live run holds, but not an in_progress
  * one nobody runs: a manager that marked its TaskCreate'd task in_progress before delegating (without a `Task: #n` line) would
  * otherwise get a second auto row while its own task stayed in_progress forever. Neither ever attaches to a document card
  * (research, plan) or a brain note: a run there would leave it "blocked (worker failed)".
  */
 export function linkLaunch(l: LaunchInfo, look: LinkLookup): LinkResult {
   const text = launchText(l);
-  const ref = explicitRef(`${l.description}\n${l.brief}`);
-  if (ref) {
-    const t = "id" in ref ? look.byId(ref.id) : look.byExt(l.scope, ref.ext);
-    if (t && t.status !== "cancelled") return { taskId: t.id, link: "explicit" };
-  }
+  const said = `${l.description}\n${l.brief}`;
+  const find = (ref: TaskRef) => ("id" in ref ? look.byId(ref.id) : look.byExt(l.scope, ref.ext));
+  const labelled = labelledRefs(said);
+  const ref = explicitRef(said);
+  const named = firstNamed(labelled.length || !ref ? labelled : [ref], find);
+  if (named && (labelled.length || (OPEN_STATUSES.includes(named.status) && named.project === l.project))) return { taskId: named.id, link: "explicit" };
   const mine = look.open.filter((t) => t.kind !== "research" && t.kind !== "plan" && t.source !== "brain"
     && (FUZZY_STATUSES.has(t.status) || (t.status === "in_progress" && !look.hasLiveRun(t.id))));
   if (l.name) {
