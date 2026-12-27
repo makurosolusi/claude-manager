@@ -46,6 +46,14 @@ describe("a waiting browser in the panel", () => {
     expect(quiet).not.toContain('role="alertdialog"');
   });
 
+  test("the box stands above the picture and Take over is quiet only while it does", () => {
+    const takeOver = (out: string) => out.split("<button").find((b) => b.split("</button>")[0]!.endsWith("Take over")) ?? "";
+    const asked = html({ gate });
+    expect(asked.indexOf('role="alertdialog"')).toBeLessThan(asked.indexOf("<canvas"));
+    expect(takeOver(asked)).toContain('data-variant="outline"');
+    expect(takeOver(html({}))).toContain('data-variant="default"');
+  });
+
   test("No posts the answer once for the question shown, and the box goes with the question", async () => {
     const restore = installTinyDom();
     const real = globalThis.fetch;
@@ -62,6 +70,11 @@ describe("a waiting browser in the panel", () => {
       flushSync(() => press(box, "No"));
       for (let i = 0; i < 6; i++) await Bun.sleep(2);
       expect(posted).toEqual([{ allow: false, at: 7 }]);
+      // Accepted, with the question still on screen: working again, Take over still quiet.
+      expect(markupOf(box)).toContain("Working");
+      expect(markupOf(box)).not.toContain("Needs you");
+      // The button's class holds a ">", so split the markup by button instead of matching one tag.
+      expect(markupOf(box).split("<BUTTON").find((b) => b.includes("Take over</>"))).toContain('data-variant="outline"');
       flushSync(() => root.render(panel(session({ gate: null }))));
       expect(markupOf(box)).not.toContain("May I click");
     } finally {

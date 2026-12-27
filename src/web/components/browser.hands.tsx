@@ -133,14 +133,14 @@ export function useHands(id: string, gateAt: number | null, agent: string) {
       (err: unknown) => (setSent(null), setRefused(answerNote(id, at, err))),
     );
   };
-  return { note, point, busy: sent !== null, accepted: !!current?.accepted, gateNote, answer };
+  return { note, point, busy: sent !== null, accepted: !!current?.accepted, allowed: !!current?.accepted && current.allow, gateNote, answer };
 }
 
-/** "May I click <name>?" with Yes and No, over the live view. `asker`: whose browser asks, by call name. */
+/** "May I click <name>?" with Yes and No, above the live picture so none of the page is covered. `asker`: whose browser asks, by call name. */
 export function GatePromptView({ asker, name, at, busy, note, onAnswer }: { asker?: string; name: string; at: number; busy: boolean; note: AnswerNote | null; onAnswer: (allow: boolean, at: number) => void }) {
   const t = SAY();
   return (
-    <div role="alertdialog" aria-label={t.asks} className="absolute inset-x-0 top-2 z-10 mx-auto flex w-[min(22rem,90%)] flex-col gap-2 rounded-md border bg-background p-3 text-sm shadow-lg">
+    <div role="alertdialog" aria-label={t.asks} className="mx-auto flex w-[min(22rem,90%)] flex-none flex-col gap-2 rounded-md border bg-background p-3 text-sm shadow-lg">
       {asker && <p className="truncate text-xs text-muted-foreground">{asker}</p>}
       <p className="font-medium break-words">{gateQuestion(name)}</p>
       <div className="flex gap-2">

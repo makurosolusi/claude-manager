@@ -41,7 +41,7 @@ const SAY = words(
     noEnd: (why: string) => `Could not end the session: ${why}`,
     following: "Following this chat's agent", follow: "Follow this chat's agent",
     fit: "Fit page to view",
-    handBack: "Hand back", take: "Take control",
+    handBack: "Hand back", take: "Take over",
     window: "Open in its own window",
     restore: "Restore panel size", maximize: "Maximize panel",
     needsYou: (reason: string) => `Needs you: ${reason}`,
@@ -63,7 +63,7 @@ const SAY = words(
     noEnd: (why) => `Sesi tidak bisa diakhiri: ${why}`,
     following: "Mengikuti agent chat ini", follow: "Ikuti agent chat ini",
     fit: "Sesuaikan ukuran halaman",
-    handBack: "Kembalikan", take: "Ambil kendali",
+    handBack: "Kembalikan", take: "Ambil alih",
     window: "Buka di jendela sendiri",
     restore: "Kembalikan ukuran panel", maximize: "Perbesar panel",
     needsYou: (reason) => `Menunggu Anda: ${reason}`,
@@ -146,11 +146,11 @@ export function WorkspaceBrowserAgent({ wb, chatId, visible, max, onMax, canMax,
       <div className="flex flex-none flex-wrap items-center gap-1.5 border-b px-2 py-1">
         <div className="min-w-0 flex-1 basis-40"><BrowserSessionMenu sessions={list} viewed={viewed} chat={chatId} onPick={pick} onEnd={endIt} /></div>
         <IconButton label={follow ? t.following : t.follow}pressed={follow} onClick={() => setFollow(!follow)}><LocateFixed aria-hidden className="size-4" /></IconButton>
-        <StatusPill status={statusOf(viewed)} />
+        <StatusPill status={statusOf(hands.accepted ? { ...viewed, gate: null } : viewed)} />
         <Badges net={signals?.net ?? 0} pageErr={signals?.pageErr ?? 0} blank={flat || (signals?.blankSince != null && Date.now() - signals.blankSince >= BLANK_MS)} />
         <span className="flex-1" />
         {driving && <IconButton label={t.fit} pressed={fit} onClick={() => setFit(!fit)}><Scaling aria-hidden className="size-4" /></IconButton>}
-        {mine ? <Button size="sm" variant="secondary" onClick={() => feed?.control(id, false)}><Hand aria-hidden />{t.handBack}</Button> : <Button size="sm" onClick={() => feed?.control(id, true)}><Hand aria-hidden />{t.take}</Button>}
+        {mine ? <Button size="sm" variant="secondary" onClick={() => feed?.control(id, false)}><Hand aria-hidden />{t.handBack}</Button> : <Button size="sm" variant={gate ? "outline" : "default"} onClick={() => feed?.control(id, true)}><Hand aria-hidden />{t.take}</Button>}
         <IconButton label={t.window}onClick={() => window.open(`${location.pathname}${popOutHash(id)}`, "_blank", "popup,width=1100,height=800,noopener")}><ExternalLink aria-hidden className="size-4" /></IconButton>
         {canMax && <IconButton label={max ? t.restore : t.maximize}pressed={max} onClick={onMax}>{max ? <Minimize aria-hidden className="size-4" /> : <Maximize aria-hidden className="size-4" />}</IconButton>}
       </div>
@@ -159,11 +159,13 @@ export function WorkspaceBrowserAgent({ wb, chatId, visible, max, onMax, canMax,
       {driving
         ? <div className="flex flex-none flex-col gap-1 border-b bg-card p-1.5 text-card-foreground"><TabStrip feed={feed} id={id} enabled /><AddressBar feed={feed} id={id} fallbackUrl={viewed.url} enabled inputRef={address} /></div>
         : <WatchUrl url={viewed.url} />}
-      <div ref={stage} className="relative min-h-0 flex-1 bg-background">
-        <BrowserCanvas feed={feed} id={id} connected={connected} input={driving && !pin} variant="stage" resize={fit} fullscreenRef={stage} className="bg-muted" label={t.live(viewed.url)} placeholder={t.waiting} onShortcut={onShortcut} onBlank={setBlank} />
-        <PermissionPrompt session={viewed} asker={asker} />
-        {gate && <GatePromptView asker={asker} name={gate.name} at={gate.at} busy={hands.busy} note={hands.gateNote} onAnswer={hands.answer} />}
-        {pin && <PinnedStep row={pin} onLive={() => setPin(null)} />}
+      <div ref={stage} className="flex min-h-0 flex-1 flex-col bg-background">
+        {gate && <div className="flex-none p-2"><GatePromptView asker={asker} name={gate.name} at={gate.at} busy={hands.busy} note={hands.gateNote} onAnswer={hands.answer} /></div>}
+        <div className="relative min-h-0 flex-1">
+          <BrowserCanvas feed={feed} id={id} connected={connected} input={driving && !pin} variant="stage" resize={fit} fullscreenRef={stage} className="bg-muted" label={t.live(viewed.url)} placeholder={t.waiting} onShortcut={onShortcut} onBlank={setBlank} />
+          <PermissionPrompt session={viewed} asker={asker} />
+          {pin && <PinnedStep row={pin} onLive={() => setPin(null)} />}
+        </div>
       </div>
       <div className="flex h-2/5 min-h-24 flex-none flex-col border-t"><BrowserSteps rows={steps.rows} loading={steps.loading} error={steps.error} onPin={setPin} pinned={pin?.n ?? null} /></div>
     </>

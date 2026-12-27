@@ -42,10 +42,14 @@ export async function openClip(path: string): Promise<string | null> {
   }
 }
 
-/** Record button with a length picker; says where the clip was saved and opens it. */
-export function RecordButton({ id, disabled }: { id: string; disabled?: boolean }) {
+/** The label of the Record action for a fixed length, as the phone menu says it. */
+export const recordLabel = (seconds: number): string => `${SAY().record} ${SAY().secs(seconds)}`;
+
+/** One session's recording: held by the view, so it goes on when the control that started it goes away. */
+export function useRecording(id: string) {
   const [seconds, setSeconds] = useState(RECORD_DEFAULT);
-  const [busy, setBusy] = useState(false);
+  /** The length being recorded, or null when idle. */
+  const [recording, setRecording] = useState<number | null>(null);
   const [clip, setClip] = useState<RecordedClip | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
@@ -55,27 +59,37 @@ export function RecordButton({ id, disabled }: { id: string; disabled?: boolean 
     setError(await openClip(path));
     setOpening(false);
   };
-  const record = async () => {
-    setBusy(true);
+  const record = async (length = seconds) => {
+    setRecording(length);
     setError(null);
     setClip(null);
     try {
-      setClip(await call<RecordedClip>("POST", recordPath(id), { seconds }));
+      setClip(await call<RecordedClip>("POST", recordPath(id), { seconds: length }));
     } catch (e) {
       setError(whyOf(e));
     } finally {
-      setBusy(false);
+      setRecording(null);
     }
   };
+  return { seconds, setSeconds, recording, clip, error, opening, open, record };
+}
+
+/** Record button with a length picker; says where the clip was saved and opens it. On a phone only the line shows: the menu records. */
+export function RecordButton({ rec, disabled }: { rec: ReturnType<typeof useRecording>; disabled?: boolean }) {
+  const { seconds, setSeconds, recording, clip, error, opening, open, record } = rec;
+  const busy = recording !== null;
   const t = SAY();
   return (
-    <span className="inline-flex flex-wrap items-center gap-1">
-      <Select label={t.length} value={seconds} disabled={busy} onChange={(e) => setSeconds(Number(e.target.value))}>
-        {RECORD_CHOICES.map((n) => <option key={n} value={n}>{t.secs(n)}</option>)}
-      </Select>
-      <Button size="sm" variant="outline" disabled={busy || disabled} onClick={() => void record()} className="max-sm:min-h-11"><Video aria-hidden className={busy ? "text-tone-danger-fg motion-safe:animate-pulse" : undefined} />{busy ? t.busy(seconds) : t.record}</Button>
-      {clip && <button type="button" disabled={opening} onClick={() => void open(clip.path)} className="inline-flex cursor-pointer items-center gap-1.5 text-left text-xs underline disabled:cursor-progress max-sm:min-h-11">{opening && <ActMark act="web" className="text-current" />}{opening ? t.opening : t.saved(clip.summary)}</button>}
-      {error && <span role="alert" className="text-xs text-tone-danger-fg">{error}</span>}
+    <span className="inline-flex flex-wrap items-center gap-1 max-sm:contents">
+      <span className="contents max-sm:hidden">
+        <Select label={t.length} value={seconds} disabled={busy} onChange={(e) => setSeconds(Number(e.target.value))}>
+          {RECORD_CHOICES.map((n) => <option key={n} value={n}>{t.secs(n)}</option>)}
+        </Select>
+        <Button size="sm" variant="outline" disabled={busy || disabled} onClick={() => void record()}><Video aria-hidden className={busy ? "text-tone-danger-fg motion-safe:animate-pulse" : undefined} />{busy ? t.busy(recording) : t.record}</Button>
+      </span>
+      {busy && <span role="status" className="text-xs text-muted-foreground max-sm:order-last sm:hidden">{t.busy(recording)}</span>}
+      {clip && <button type="button" disabled={opening} onClick={() => void open(clip.path)} className="inline-flex cursor-pointer items-center gap-1.5 text-left text-xs underline disabled:cursor-progress max-sm:order-last max-sm:min-h-11">{opening && <ActMark act="web" className="text-current" />}{opening ? t.opening : t.saved(clip.summary)}</button>}
+      {error && <span role="alert" className="text-xs text-tone-danger-fg max-sm:order-last">{error}</span>}
     </span>
   );
 }

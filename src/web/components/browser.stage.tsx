@@ -8,7 +8,8 @@ import { BrowserCanvas } from "@/components/browser.canvas.tsx";
 import { FileChooser } from "@/components/browser.chooser.tsx";
 import { DownloadsButton } from "@/components/browser.downloads.tsx";
 import { DeviceNote, PermissionPrompt, SitePermissionsButton } from "@/components/browser.permission.tsx";
-import { RecordButton } from "@/components/browser.record.tsx";
+import { RecordButton, useRecording } from "@/components/browser.record.tsx";
+import { BrowserStageMenu } from "@/components/browser.stage.menu.tsx";
 import { DialogPrompt } from "@/components/browser.dialog.tsx";
 import { TabStrip } from "@/components/browser.tabs.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
@@ -25,6 +26,7 @@ const SAY = words(
     handOver: "Hand over", handBack: "Hand back",
     loginHint: (profile: string) => `Log in on the page, then press Done. The login is kept in profile ${profile}.`,
     watching: "You are watching. Take over to click and type.", esc: "Esc closes this view.",
+    watchingOnly: "You are watching.", clicking: (agent: string) => `${agent} clicks it now.`,
     waitingYou: "Waiting for you", answerAbove: "Answer the question above.",
     drivingOwn: "You are driving. Click the page, then type or paste. Close browser ends it.",
     driving: (hand: string) => `You are driving. Click the page, then type or paste. ${hand} or Close to leave.`,
@@ -39,6 +41,7 @@ const SAY = words(
     handOver: "Serahkan", handBack: "Kembalikan",
     loginHint: (profile) => `Login di halaman, lalu tekan Selesai. Login disimpan di profil ${profile}.`,
     watching: "Anda sedang menonton. Ambil alih untuk klik dan mengetik.", esc: "Esc menutup tampilan ini.",
+    watchingOnly: "Anda sedang menonton.", clicking: (agent) => `${agent} sedang mengklik.`,
     waitingYou: "Menunggu Anda", answerAbove: "Jawab pertanyaan di atas.",
     drivingOwn: "Anda yang mengendalikan. Klik halaman, lalu ketik atau tempel. Tutup browser mengakhirinya.",
     driving: (hand) => `Anda yang mengendalikan. Klik halaman, lalu ketik atau tempel. ${hand} atau Tutup untuk keluar.`,
@@ -110,30 +113,47 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
   const gate = s.ask ? null : (s.gate ?? null);
   const hands = useHands(s.id, s.gate?.at ?? null, by);
   // An accepted answer no longer waits for the owner, though its question may still be on screen.
-  const waiting = gate !== null && !hands.accepted;
+  const accepted = gate !== null && hands.accepted;
+  const waiting = gate !== null && !accepted;
+  const recording = useRecording(s.id);
   const watching = mode !== "login" && !driving;
+  const togglePointing = () => setPointing((v) => !v);
   const onPoint = (p: { x: number; y: number }) => (setPointing(false), hands.point(p));
 
   return (
     <div role="dialog" aria-modal="true" aria-label={browserName(s, call)} className={`fixed inset-0 ${Z.toast} flex flex-col gap-3 bg-background p-4 text-foreground max-sm:gap-2 max-sm:p-2`}>
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="min-w-0 truncate text-sm font-semibold">{who}</h2>
-        <StatusPill status={waiting ? { key: "needs_you", label: t.waitingYou, tone: "warning" } : statusOf(s, now)} />
+        {/* Below `sm`: row 1 is name, status, menu and Close and never wraps; everything else is row 2. */}
+        <div className="contents max-sm:flex max-sm:min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:items-center max-sm:gap-2">
+          <h2 className="min-w-0 truncate text-sm font-semibold">{who}</h2>
+          <StatusPill status={waiting ? { key: "needs_you", label: t.waitingYou, tone: "warning" } : accepted ? statusOf({ ...s, gate: null }) : statusOf(s, now)} />
+        </div>
         <span className="text-xs text-muted-foreground max-sm:hidden">{profileLabel(s)}</span>
         <span className="text-xs text-muted-foreground max-sm:hidden">{startedByText(s, call)}</span>
-        <span className="min-w-0 flex-1" />
-        {mode !== "login" && <Button size="sm" variant={pointing ? "default" : "outline"} aria-pressed={pointing} onClick={() => setPointing((v) => !v)} title={t.pointTitle} className="max-sm:min-h-11"><Crosshair aria-hidden /><span className="max-sm:sr-only">{t.point}</span></Button>}
-        {mode !== "login" && <RecordButton id={s.id} />}
-        <SitePermissionsButton session={s} />
-        <DownloadsButton feed={feed} id={s.id} enabled={driving} />
-        {countdown &&<span role="status" className="text-xs text-muted-foreground">{t.handsBack(countdown)}</span>}
-        {mode === "login" && <Button size="sm" disabled={busy} onClick={() => onEnd?.(s)} className="max-sm:min-h-11">{t.done}</Button>}
-        {mode === "own" && <Button size="sm" variant="secondary" disabled={busy} onClick={() => onEnd?.(s)} className="max-sm:min-h-11">{t.closeBrowser}</Button>}
-        {mode === "shared" && (mine
-          ? <Button size="sm" variant="secondary" onClick={() => feed?.control(s.id, false)} className="max-sm:min-h-11">{handVerb(s)}</Button>
-          : <Button size="sm" variant={waiting ? "outline" : "default"} onClick={() => feed?.control(s.id, true)} className="max-sm:min-h-11">{t.takeOver}</Button>)}
-        {mode === "shared" && <Button size="sm" variant="outline" disabled={busy} onClick={() => onEnd?.(s)} aria-label={t.endSession} title={t.endTitle} className="max-sm:min-h-11"><Power aria-hidden /><span className="max-sm:sr-only">{t.endSession}</span></Button>}
-        <Button size="sm" variant="outline" onClick={onClose} aria-label={t.closeView} className="max-sm:min-h-11"><X aria-hidden /><span className="max-sm:sr-only">{t.close}</span></Button>
+        <span className="min-w-0 flex-1 max-sm:hidden" />
+        <div className="contents max-sm:order-last max-sm:flex max-sm:basis-full max-sm:flex-wrap max-sm:items-center max-sm:gap-2 max-sm:empty:hidden">
+          {mode !== "login" && <Button size="sm" variant={pointing ? "default" : "outline"} aria-pressed={pointing} onClick={togglePointing} title={t.pointTitle} className="max-sm:hidden"><Crosshair aria-hidden />{t.point}</Button>}
+          {mode !== "login" && <RecordButton rec={recording} />}
+          <span className="contents max-sm:hidden"><SitePermissionsButton session={s} /></span>
+          <DownloadsButton feed={feed} id={s.id} enabled={driving} />
+          {countdown && <span role="status" className="text-xs text-muted-foreground">{t.handsBack(countdown)}</span>}
+          {mode === "login" && <Button size="sm" disabled={busy} onClick={() => onEnd?.(s)} className="max-sm:order-first max-sm:min-h-11">{t.done}</Button>}
+          {mode === "own" && <Button size="sm" variant="secondary" disabled={busy} onClick={() => onEnd?.(s)} className="max-sm:order-first max-sm:min-h-11">{t.closeBrowser}</Button>}
+          {mode === "shared" && (mine
+            ? <Button size="sm" variant="secondary" onClick={() => feed?.control(s.id, false)} className="max-sm:order-first max-sm:min-h-11">{handVerb(s)}</Button>
+            : <Button size="sm" variant={gate ? "outline" : "default"} onClick={() => feed?.control(s.id, true)} className="max-sm:order-first max-sm:min-h-11">{t.takeOver}</Button>)}
+          {mode === "shared" && <Button size="sm" variant="outline" disabled={busy} onClick={() => onEnd?.(s)} aria-label={t.endSession} title={t.endTitle} className="max-sm:hidden"><Power aria-hidden />{t.endSession}</Button>}
+        </div>
+        <BrowserStageMenu
+          session={s}
+          pointing={pointing}
+          onPoint={mode === "login" ? undefined : togglePointing}
+          onRecord={mode === "login" ? undefined : (seconds) => void recording.record(seconds)}
+          recording={recording.recording !== null}
+          onEnd={mode === "shared" ? () => onEnd?.(s) : undefined}
+          busy={busy}
+        />
+        <Button size="sm" variant="outline" onClick={onClose} aria-label={t.closeView} className="max-sm:min-h-11 max-sm:min-w-11"><X aria-hidden /><span className="max-sm:sr-only">{t.close}</span></Button>
       </div>
       <TabStrip feed={feed} id={s.id} enabled={driving} />
       <AddressBar feed={feed} id={s.id} fallbackUrl={s.url} enabled={driving} inputRef={address} />
@@ -141,9 +161,9 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
       {s.attention && !s.ask && <p role="status" className="text-xs font-medium text-tone-warning-fg">{t.needs(s.attention)}{mine ? t.whenDone(handVerb(s)) : ""}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error.error}</p>}
       {hands.note && <p role="status" className="text-xs text-muted-foreground">{hands.note}</p>}
+      {gate && <GatePromptView asker={asker} name={gate.name} at={gate.at} busy={hands.busy} note={hands.gateNote} onAnswer={hands.answer} />}
       <div ref={area} className="relative flex min-h-0 flex-1 items-center justify-center">
         <PermissionPrompt session={s} asker={asker} />
-        {gate && <GatePromptView asker={asker} name={gate.name} at={gate.at} busy={hands.busy} note={hands.gateNote} onAnswer={hands.answer} />}
         <DialogPrompt feed={feed} id={s.id} enabled={driving} onClosed={() => area.current?.querySelector("textarea")?.focus({ preventScroll: true })} />
         <FileChooser feed={feed} id={s.id} enabled={driving} />
         <BrowserCanvas
@@ -164,6 +184,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
       </div>
       <p className="text-xs text-muted-foreground max-sm:text-sm">
         {!watching ? stageHint(mode, driving, s.profile, handVerb(s))
+          : accepted ? (hands.allowed ? t.clicking(by) : t.watchingOnly)
           : waiting ? t.answerAbove
           : <>{t.watching}<span className="max-sm:hidden"> {t.esc}</span></>}
       </p>
