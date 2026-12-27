@@ -110,14 +110,14 @@ describe("popover keys", () => {
     enterPanel(empty.el, null);
     expect(empty.focused).toEqual(["panel"]);
   });
-  test("a radio menu opens on the chosen entry; none chosen or the chosen one disabled: the first enabled one", () => {
-    type Entry = { name: string; on?: boolean; off?: boolean };
+  test("a menu that starts with choices opens on the chosen one; none chosen, or actions first: the first enabled entry", () => {
+    type Entry = { name: string; on?: boolean; off?: boolean; act?: boolean };
     const opened = (entries: Entry[]) => {
       const focused: string[] = [];
       const el = {
         querySelector: (s: string) => {
           const hit = entries.find((e) => !(e.off && s.includes(":not(:disabled)")) && (e.on || !s.endsWith('[aria-checked="true"]')));
-          return hit ? { focus: () => focused.push(hit.name) } : null;
+          return hit ? { focus: () => focused.push(hit.name), matches: (m: string) => m === "[role=menuitemradio]" && !hit.act } : null;
         },
         contains: () => false, focus: () => focused.push("panel"),
       } as unknown as HTMLElement;
@@ -127,6 +127,12 @@ describe("popover keys", () => {
     expect(opened([{ name: "Auto" }, { name: "Low" }, { name: "High", on: true }])).toEqual(["High"]);
     expect(opened([{ name: "Auto" }, { name: "Low" }])).toEqual(["Auto"]);
     expect(opened([{ name: "Auto", off: true }, { name: "Low" }, { name: "High", on: true, off: true }])).toEqual(["Low"]);
+    // The mode menu: choices, then one action. A mode set elsewhere stands first and disabled.
+    expect(opened([{ name: "Ask first" }, { name: "Plan only", on: true }, { name: "Still guarded", act: true }])).toEqual(["Plan only"]);
+    expect(opened([{ name: "Elsewhere", on: true, off: true }, { name: "Ask first" }, { name: "Still guarded", act: true }])).toEqual(["Ask first"]);
+    // A chat's own menu: actions, then the models.
+    expect(opened([{ name: "Rename", act: true }, { name: "Opus" }, { name: "Haiku", on: true }])).toEqual(["Rename"]);
+    expect(opened([{ name: "Rename", act: true, off: true }, { name: "Stop", act: true }, { name: "Haiku", on: true }])).toEqual(["Stop"]);
   });
   test("on a touch screen a text field is not focused, so no keyboard comes up", () => {
     const focused: string[] = [];
