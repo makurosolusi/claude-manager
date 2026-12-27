@@ -1,5 +1,7 @@
 import type { HistoryOutcome, HistorySession } from "../../browser/browser.history.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
+import { CircleAlert, CircleCheck, CircleSlash } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { ManagerAvatar } from "@/components/manager.avatar.tsx";
 import { outcomeLabel, placeLabel } from "@/lib/browser.labels.ts";
 import { dayGroups, OUTCOME_TONE } from "@/lib/browser.history.view.ts";
@@ -35,12 +37,18 @@ export const problems = (s: Pick<HistorySession, "net" | "pageErr" | "loops">): 
 /** The date-time of a moment in the dashboard's one date format. */
 export const whenText = (ts: number): string => fmtTime(new Date(ts).toISOString());
 
-/** How a session ended, as a tinted pill; the word carries the meaning, the colour repeats it. */
+const OUTCOME_ICON = {
+  done: <CircleCheck aria-hidden className={cn("size-3", TONE_CLASSES.success.text)} />,
+  failed: <CircleAlert aria-hidden className={cn("size-3", TONE_CLASSES.danger.text)} />,
+  stopped: <CircleSlash aria-hidden className="size-3 text-muted-foreground" />,
+  open: <ActMark act="web" size={12} />,
+} satisfies Record<HistoryOutcome, unknown>;
+
+/** How a session ended, as a tinted pill; the word carries the meaning, the icon and colour repeat it. */
 export function OutcomePill({ outcome }: { outcome: HistoryOutcome }) {
-  const tone = TONE_CLASSES[OUTCOME_TONE[outcome]];
   return (
-    <span data-outcome={outcome} className={cn("inline-flex h-5 flex-none items-center gap-1 rounded-full px-2 text-[11px] font-semibold tracking-wide uppercase", tone.badge)}>
-      <span aria-hidden className={cn("size-1.5 rounded-full", tone.dot, outcome === "open" && "motion-safe:animate-pulse")} />{outcomeLabel(outcome)}
+    <span data-outcome={outcome} className={cn("inline-flex h-5 flex-none items-center gap-1 rounded-full px-2 text-[11px] font-semibold tracking-wide uppercase", TONE_CLASSES[OUTCOME_TONE[outcome]].badge)}>
+      {OUTCOME_ICON[outcome]}{outcomeLabel(outcome)}
     </span>
   );
 }
