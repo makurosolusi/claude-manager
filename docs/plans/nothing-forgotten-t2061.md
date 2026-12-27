@@ -1,0 +1,170 @@
+# No request is forgotten (T-2061)
+
+The owner (2026-12-27): requests get lost because new ones keep coming, nothing remembers and reminds, a condensed chat loses
+tasks, and after a big piece of work the manager believes everything is finished and stops. Every request must end in a definite
+decision: solved, rejected, put off until a date, or waiting on him.
+
+He called earlier fixes patchwork. So this is one root and nine rules, built into the app, with no model call of its own. A rule in a
+prompt does not count.
+
+## The root
+
+**An open row has no guaranteed next event.** The carry-over, the idle reminder (Drive), the automatic close, the check after
+condensing and "My requests" each filter differently; what falls outside all of them is seen by nobody. The moments where work gets
+lost (closing, ending a turn, condensing, removing a chat) demand no decision. Documents, notes and doubles share the open statuses,
+so no count can be trusted.
+
+### Measured on a real board, 2026-12-27
+
+1. The carry-over gave "Other open tasks" no room and dropped the section without a word: 14 open tasks vanished, two of them awaited.
+   (`src/policy/carry.ts`, `sectionsOf`, `renderCarry`)
+2. The manager has no way to list its own open work. `requests_pending` shows only messages that are not filed yet.
+3. 11 steps in review stood under requests that were closed long ago. Closing takes along only steps parked on the owner.
+4. Drive wakes for `todo`, `in_progress` and finished requests only, gives up after 3 wakes without progress, and forgets its state at
+   a restart. Newest first: new work takes the place of old.
+5. Of about 270 open rows some 25 were work; 219 were document cards that nothing ever closes, 29 were notes.
+6. One folder opened in two spellings had two project keys: every document card twice, and a close refused as "another project".
+7. When awake, nothing checks open work at the end of a turn (only in sleep mode).
+8. 131 messages were filed as "question" without the answer being kept anywhere.
+9. A task that is no request can't be put off by a manager, so Drive repeats it.
+10. A helper that is resumed for another task moves the status of its first task. (`src/tasks/tasks.sync.ts`, resume)
+11. A loose title match hung helpers on document cards and left those "blocked (worker failed)". (`src/tasks/tasks.link.ts`)
+12. Of 160 closed requests checked against the product, none was wholly missing, but some had one wish of several left out: the
+    request was closed as a whole and nobody compared it with every wish in his words.
+
+## The rules
+
+**R1. Every open row has one answer to "whose turn?"** (cures 1, 2, 4, 5)
+- One function in `src/tasks/tasks.hanging.ts`, used by every reader. Turns: `working` (a live run), `manager`, `owner` (parked on him or
+  an open question), `until` (put off to a date), `undecided` (backlog), `material` (documents, notes).
+- An owner request in backlog without a hold counts as `manager`.
+- Order: in progress, then priority, then **oldest first**. Each row knows its place n of N.
+- The carry-over starts with the counts and every T-number. Open work gets room before files and commands. Every cut says how many.
+- The check after condensing compares all open work, not only requests.
+- `requests_pending` returns the unfiled messages plus this list.
+
+**R2. Parent and steps end together** (cures 3)
+- One transaction, one Undo, through `closeWith`.
+- Review steps without a live run, steps parked on the owner, documents and notes close with the parent.
+- Any other open step, or a live run, makes a manager's close refuse and name the step, unless that step is in the same call.
+- Cancelling takes all steps except those with a live run. The owner's own close is never refused.
+- `material` never holds a request open.
+
+**R3. No silent end of a turn** (cures 7)
+- The `verify-stop` hook blocks once, in at most 700 characters: up to 8 rows that are the manager's turn plus the count, with "go on,
+  close, put off with a date, or ask the owner".
+- No loop: never when `stop_hook_active`, and never twice for the same set of ids. Finishing one item changes the set.
+- Silent with live helpers, an empty set, a budget pause, plan mode, Central, an unattended run or sleep mode (which has its own check).
+- Any error lets the turn end.
+
+**R4. Reminders survive a restart, and end** (cures 4)
+- State is saved before the wake is sent: a crash skips one reminder and never doubles it.
+- Drive sees every row that is the manager's turn, including blocked ones and lone steps in review.
+- After 3 wakes without progress it stops, and the row says "standing still since …". It goes on when the set changes or the owner writes.
+- Backlog and standing rows nobody touched for 14 days come back once, in one bundle (10 named, the rest counted). The cap stays 12 a day.
+
+**R5. Any task can be put off** (cures 9)
+- `later`, `keep`, `continue`, `drop` and `undo` work on every task; `accept` and `reopen` stay for requests.
+- A manager's `later` needs a date. A decision of the owner still wins.
+
+**R6. Documents belong to work, answers are kept** (cures 5, 8)
+- `task: T-n` in the header, or `-t<n>` at the end of the file name, links a document to its task; it closes with it. Editing it does
+  not open it again.
+- Existing cards keep their status and are shown as "N documents and notes, not counted".
+- Filing as "question" needs the answer in one sentence; it shows on the talk row. When `isPlainQuestion` says no, the filing is refused
+  with "file it as a task".
+
+**R7. One folder, one key; open work always has a live chat** (cures 6)
+- Keys that differ only in case are merged only when both paths have the same device and inode (`lstat`, respecting `neverLookUp`).
+  Folders that really differ stay apart.
+- The key maps characters one to one, so the other path is the known path in the alias key's letter case.
+- Work of a removed chat moves within one 10 s tick to `continuedIn`, else the pinned chat, else the newest ordinary chat. With none it
+  shows "no chat" until one opens.
+
+**R8. A request is closed wish by wish** (cures 12)
+- One message often holds several wishes. `request_file` (task and merge) takes `wishes`: 1 to 12 short lines, each one thing he asked for.
+- `tasks_close` as done needs an answer for each wish that is still open: `done`, `dropped` (with a reason) or `moved` (to a T-number that
+  is open). Otherwise it refuses and names them, with what was missing: naming the reason is what makes the next try right.
+- A request without a wish list whose words are longer than 400 characters or came in two or more messages must give the list when it is
+  closed as done. A short one needs none.
+- A request with an open wish never closes by itself; the reason on the card is "a wish without an answer". The owner's own close is
+  never refused.
+- "My requests" shows "2 of 4 done" and the list in the details.
+
+**R9. A helper moves only the task it works on** (cures 10, 11)
+- A resumed helper is linked by the `Task:` line of the message that resumed it. Without one: its former task when that is still open and
+  not in review; else the run is recorded and no status moves.
+- Loose matching (name or title) never attaches a run to a document card or a note.
+
+## Data
+
+Additive, created on open like `addTaskHolds`; an older binary ignores it.
+
+- `drive_state(manager_id PRIMARY KEY, day, count, no_progress, sig, next_at)`
+- `task_reminded(task_id PRIMARY KEY, at)`
+- `project_keys(alias PRIMARY KEY, key)`
+- `task_inbox.answer TEXT NULL`
+- `task_wishes(task_id, n, text, state, note, at, by, PRIMARY KEY (task_id, n))`, `state` = `open`, `done`, `dropped`, `moved`
+- `open.json` stays v1, with `turn`, `pos`, `of` per row and `counts`, `cut` per manager.
+- `hangingOf(db, { project, managerId?, now }): { rows: HangRow[]; counts }`, `HangRow = { id, title, kind, turn, why, pos, of, until? }`
+- New verb `tasks.hanging`.
+
+**Folder merge** (idempotent, one transaction, a copy of tasks.db first): the key with most rows wins. Move tasks, task_inbox,
+owner_questions and central_news; rebuild task_docs and task_brain. Each moved task gets a `project` history row. Of two cards for one
+document keep the one the file names, else the one with runs, else the lower id; its double is cancelled as "same document as T-n".
+
+**Sweep `hanging-steps-v1`** (once): steps in review under a closed parent close with the parent's last move, so its Undo opens them
+again. Other open steps there become the manager's turn.
+
+## Packages
+
+Files are disjoint inside one ship. Tests are `test/<name>.test.ts`.
+
+| | Files | Tests and cases |
+|---|---|---|
+| **A** core | new `tasks/tasks.hanging.ts`; `tasks/tasks.db.ts`, `tasks/tasks.open.ts`, `tasks/tasks.verbs.types.ts`, `host/host.types.ts` | new `tasks.hanging`, `tasks.open`, `tasks.db`: C4, C9, an old database opens |
+| **B** closing | `tasks/tasks.store.ts`, `tasks/tasks.close.ts`, `tasks/tasks.finish.ts`; new `tasks/tasks.sweep.steps.ts` | `tasks.store`, `tasks.close`, `tasks.finish`, `tasks.parked`, new `tasks.sweep.steps`: C2, Undo, a second sweep does nothing |
+| **C** memory, end of turn | `policy/carry.ts`, `host/host.condenser.ts`, `tasks/tasks.handover.ts`, `commands/hook.verify.ts`, new `policy/turn.end.ts`, `host/chat.events.map.ts` | `carry`, `host.condense`, new `turn.end`: C1, C3, every silent condition |
+| **I** helpers | `tasks/tasks.sync.ts`, `tasks/tasks.link.ts` and where the host keeps a helper's brief | `tasks.sync`, `tasks.link`: C11, C12 |
+| **D** reminders | `host/drive.rules.ts`, `host/drive.wake.ts`, `tasks/tasks.decide.ts` | `drive.rules`, `drive.wake`, `tasks.decide`: C7, C10 |
+| **F** folder, adoption | new `tasks/tasks.samefolder.ts`, new `tasks/tasks.adopt.ts`; `host/pins.ts`, `tasks/tasks.docs.write.ts`, `tasks/tasks.owner.ts` | new `tasks.samefolder`, new `tasks.adopt`: C6, C8, a second merge does nothing |
+| **H** wishes | new `tasks/tasks.wishes.ts`; `tasks/tasks.close.ts`, `tasks/tasks.finish.ts`, `tasks/tasks.inbox.ts` | new `tasks.wishes`, `tasks.close`, `tasks.finish`, `tasks.inbox`: C13 |
+| **E** documents | `tasks/tasks.docs.ts`, `tasks/tasks.docs.parse.ts`, `tasks/tasks.brain.ts` (the kept answer of a question goes with H, same file) | `tasks.docs`, `tasks.brain`: C5 |
+| **G** his view | `board/requests.host.ts`, `tasks/requests.types.ts`, `web/components/requests.screen.tsx`, `web/lib/requests.words.ts` | `requests.host`, `web.requests.page`: one count line, place per row, "standing still", "2 of 4 done" |
+| **W** wiring | `tasks/tasks.host.ts`, `tasks/tasks.mcp.ts`, `docs/managers.md` | `tasks.host`, `tasks.mcp` |
+
+- **Ship 1** (the losing stops): A, then B, C and I side by side, then W: sweep, snapshot after each write, `requests_pending`, verb.
+- **Ship 2**: D, F and H side by side, then W: merge, adoption, `wishes` and `answer` fields.
+- **Ship 3**: E and G side by side, then W's docs.
+
+`startTasks` wraps `reg.list()` and the project argument of every `tasks.*` verb with the canonical key (ship 2).
+
+## Cases
+
+1. A chat is condensed with 30 open items and a very long conversation → every open item is named or counted; files and commands give way first.
+2. A request closes while 4 steps are in review → each step ends in the same move, or the close is refused and names the step.
+3. A big request is finished, 5 others are open, the manager ends its turn → it is told once which ones; the same set never stops it twice.
+4. Six requests arrive while one is worked on → all six keep their place; the newest does not push out the oldest.
+5. A plan is written for a task → no extra open work; when the task closes nothing of it stays open.
+6. A folder opened in two spellings → one project, merged once, nothing lost, nothing double. Two really different folders on Linux stay two.
+7. An item lies 14 days in backlog → it comes back once, in one bundle.
+8. A chat is removed or replaced → its open work has a chat within a minute.
+9. Zero requests, and 2,000 rows → no reminder, no slowdown.
+10. The host restarts in the middle → no reminder lost, none doubled.
+11. A helper that finished task X is resumed with `Task: Y` → Y moves, X stays as it was.
+12. A helper's description resembles a document card's title → the card is left alone.
+13. "Do a, b and c", only a and b are built → closing as done is refused and names c; with c `moved` to an open task it closes.
+
+## What others do (December 2026)
+
+Agents that keep long work together use the same few mechanisms: a check in code at the end of a turn that reads the open list, the open
+list put back word for word after condensing, work split into items that can be checked, a list that refuses to close with open items, and
+a reminder with an end. A longer prompt or repeating the goals helps least. R1, R3, R4 and R8 are these mechanisms.
+
+## Risks and way back
+
+- **Wrong merge**: only for a proven same folder, otherwise untouched and logged; history rows and the copy allow the way back.
+- **Nagging and tokens**: at most one extra continuation per changed set and 12 wakes a day.
+- **A close refused too often**: the refusal names the step or wish, and one call can settle all of them.
+- **Rollback**: revert the package; the extra tables do no harm. Undo on a parent opens its swept steps again.
+- Drive runs only with autopilot on. R1 to R3, R8 and R9 work without it.
