@@ -147,10 +147,16 @@ export interface DetectCtx {
   waiting: boolean;
 }
 
+/** A `claude-manager browser <verb>` call, by name or by the path of a script that passes `browser` on; flags may precede the verb. */
+const BROWSER_RE = /(?:^|\s)["']?(?:claude-manager|[^\s"']*\/[^\s"']+)["']? browser (?:(?:--session[= ]\S+|--[\w-]+) )*([a-z][\w-]*)/g;
+/** Verbs that only look at the page; every other one may change what the next look shows. */
+const LOOK_VERBS = new Set(["shot", "screenshot", "snapshot", "get", "eval", "is", "list", "wait"]);
+
 function polling(s: WatchState, now: number): Finding | null {
   const win = s.calls.filter((c) => c.at >= now - POLL_WINDOW_MS);
   if (win.some((c) => c.edit)) return null;
-  const counts = new Map<string, number>();
+  const counts = new Map<string, { cmd: string; n: number }>();
+  let page = 0; // looks repeat only while no other browser step changed the page between them
   let sleeps = 0;
   let shell = 0;
   for (const c of win) {
@@ -158,10 +164,16 @@ function polling(s: WatchState, now: number): Finding | null {
     if (!c.cmd) continue;
     const m = SLEEP_RE.exec(c.cmd);
     if (m && Number(m[1]) * (m[2] ? 60 : 1) >= SLEEP_MIN_S) sleeps++;
-    const k = normCmd(c.cmd);
-    counts.set(k, (counts.get(k) ?? 0) + 1);
+    const cmd = normCmd(c.cmd);
+    const verbs = [...cmd.matchAll(BROWSER_RE)].map((v) => v[1]!);
+    if (verbs.some((v) => !LOOK_VERBS.has(v))) {
+      page++;
+      continue;
+    }
+    const k = verbs.length ? `${page} ${cmd}` : cmd;
+    counts.set(k, { cmd, n: (counts.get(k)?.n ?? 0) + 1 });
   }
-  const [cmd, n] = [...counts].sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
+  const { cmd, n } = [...counts.values()].sort((a, b) => b.n - a.n)[0] ?? { cmd: "", n: 0 };
   const suggest = "TaskStop it, relaunch with a blocking wait (e.g. `gh run watch --exit-status`)";
   if (n >= POLL_ALERT || sleeps >= SLEEP_POLL_ALERT) {
     const top = n >= sleeps ? `"${short(cmd)}" ×${n}` : `sleep ×${sleeps}`;

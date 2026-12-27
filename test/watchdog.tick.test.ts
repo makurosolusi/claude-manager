@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BEAT_SWEEP_MS, beatDir, beatSessions, STALE_AFTER_MS, writeBeat, type Beat } from "../src/policy/heartbeat.ts";
+import { RegistryWorkers } from "../src/host/manager.workers.ts";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import { waitGraph } from "../src/supervise/wait.graph.ts";
 import { assistantCites, hostWatchDeps, watchdogTicker, watchOf, type TickDeps, type WatchManager } from "../src/supervise/watchdog.tick.ts";
@@ -94,6 +95,53 @@ describe("hang (the former stall tick)", () => {
     clock.now += 31 * MIN;
     await tick();
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe("overtime clock", () => {
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const brief = () => "time cap: 20 min";
+  /** The alert texts of one tick at T0 for a helper started `startedAgo` min ago, resumed `resumedAgo` min ago. */
+  async function alerts(startedAgo: number, resumedAgo?: number) {
+    writeBeat(MID, "ag1aaaaaaa", beat({ ts: T0 }));
+    const resumed = resumedAgo === undefined ? {} : { resumedAt: iso(T0 - resumedAgo * MIN) };
+    const { r, tick } = ticker(() => [view({ startedAt: iso(T0 - startedAgo * MIN), ...resumed })], { brief });
+    await tick();
+    return r.alerts.map((a) => a.text);
+  }
+
+  test("a resumed helper is timed from its latest resume", async () => {
+    expect(await alerts(60, 2)).toEqual([]);
+    const late = await alerts(60, 25);
+    expect(late).toHaveLength(1);
+    expect(late[0]).toContain("25m/20m · overtime");
+  });
+
+  test("a helper never resumed is timed from its start", async () => {
+    expect((await alerts(25))[0]).toContain("25m/20m · overtime");
+  });
+
+  test("the listed elapsed minutes, which colour the badge, count from the same moment", () => {
+    const ago = (min: number) => iso(Date.now() - min * MIN);
+    const views = [view({ startedAt: ago(120), resumedAt: ago(3) }), view({ startedAt: ago(20) })];
+    const host = { workerControl: () => ({ workers: { list: () => views, brief: () => null } }) };
+    const listed = RegistryWorkers.prototype.workerList.call(host as unknown as RegistryWorkers, MID);
+    expect(listed.map((w) => w.elapsedMin)).toEqual([3, 20]);
+  });
+
+  test("a wait on the owner before a resume is not taken off the new run", async () => {
+    let w = view({ startedAt: iso(T0) });
+    const asking = new Set(["ag1aaaaaaa"]);
+    const { r, clock, tick } = ticker(() => [w], { brief, asking: () => asking });
+    await tick();
+    clock.now = T0 + 30 * MIN;
+    await tick(); // 30 min waited
+    asking.clear();
+    w = { ...w, resumedAt: iso(T0 + 40 * MIN) };
+    clock.now = T0 + 65 * MIN;
+    writeBeat(MID, "ag1aaaaaaa", beat({ ts: clock.now }));
+    await tick();
+    expect(r.alerts[0]?.text).toContain("25m/20m · overtime");
   });
 });
 

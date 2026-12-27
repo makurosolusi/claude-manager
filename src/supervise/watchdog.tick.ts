@@ -76,7 +76,8 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
   const states = new Map<string, WatchState>();
   const monitor = new BudgetMonitor();
   // Per worker that waited for an answer: it writes no beat while blocked, so silence starts at `last`, and `total` is no run time.
-  const asked = new Map<string, { last: number; total: number; open: boolean }>();
+  // `run` = the worker's `resumedAt` then: a wait before a resume is not inside the clock that starts there.
+  const asked = new Map<string, { last: number; total: number; open: boolean; run?: string }>();
   let sweptAt = -Infinity;
   const read = (k: string, path: string | null, now: number): WatchState => {
     const st = states.get(k) ?? newWatchState(now);
@@ -115,9 +116,11 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
     const views = d.workers(m.id);
     await shellWatch.step(m.id, d.shells?.(m.id) ?? [], now); // late and very-late background shells
     const asking = d.asking?.(m.id);
+    const runs = new Map(views.map((w) => [w.agentId, w.resumedAt]));
+    for (const [id, run] of runs) if (asked.get(`${m.id}/${id}`)?.run !== run) asked.delete(`${m.id}/${id}`);
     for (const id of asking ?? []) {
       const a = asked.get(`${m.id}/${id}`);
-      asked.set(`${m.id}/${id}`, { last: now, total: a ? a.total + (a.open ? now - a.last : 0) : 0, open: true });
+      asked.set(`${m.id}/${id}`, { last: now, total: a ? a.total + (a.open ? now - a.last : 0) : 0, open: true, run: runs.get(id) });
     }
     const beats = new Map([...(d.beats ?? readBeats)(m.id)].map(([id, b]) => [id, { ...b, ts: Math.max(b.ts, asked.get(`${m.id}/${id}`)?.last ?? b.ts) }]));
     const g = waitGraph(m.id, views, beats, now);
@@ -132,7 +135,7 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
       const brief = d.brief(m.id, w.taskId);
       const plan = d.plan?.(m.id, w.agentId, w.transcriptPath, w.type, brief) ?? null;
       const expected = expectedMs(w.type, brief, plan);
-      const startedAt = Date.parse(w.startedAt);
+      const startedAt = Date.parse(w.resumedAt ?? w.startedAt); // the time it sat ended is no work
       const gone = dead.get(w.agentId);
       const bud = monitor.step(k, w.transcriptPath, w.type, plan?.tokens);
       const found: Finding[] = gone

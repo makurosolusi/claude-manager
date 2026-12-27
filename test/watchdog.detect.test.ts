@@ -58,6 +58,30 @@ describe("polling", () => {
     feed(s, [call(T0 + 6.5 * MIN, "", { name: "Edit", edit: true, path: "/p/a.ts" })], T0 + 7 * MIN);
     expect(kinds(s, ctx(T0 + 7 * MIN))).toEqual([]);
   });
+  /** Runs `cmds` half a minute apart and returns the polling findings' details. */
+  const polled = (cmds: (string | TraceEvent)[]) => {
+    const s = newWatchState(T0);
+    const now = T0 + (cmds.length * MIN) / 2;
+    feed(s, cmds.map((c, i) => (typeof c === "string" ? call(T0 + (i * MIN) / 2, c) : c)), now);
+    return detect(s, ctx(now)).filter((f) => f.kind === "polling").map((f) => `${f.clear ? "!" : ""}${f.detail}`);
+  };
+  const br = (rest: string) => `claude-manager browser ${rest}`;
+  test("pictures between other browser steps are different pictures", () => {
+    const steps = ["shot", "click e1", "shot", "scroll down", "shot", "click e2", "shot", "set viewport 390 844", "shot", "click e3", "shot"];
+    expect(polled(steps.map(br))).toEqual([]);
+    expect(polled(steps.map((x) => `bun /repo/src/cli.ts browser --session x ${x}`))).toEqual([]);
+  });
+  test("looks with no other browser step between them still add up", () => {
+    expect(polled(Array(6).fill(br("shot")))).toEqual([`!polling "${br("shot")}" ×6/10m`]);
+    const snap = br("snapshot -i");
+    const read = () => call(T0, "", { name: "Read" });
+    expect(polled([snap, read(), "git status", snap, read(), snap, "git status", snap, snap, snap])).toEqual([`!polling "${snap}" ×6/10m`]);
+    expect(polled(Array(4).fill(br("--session x shot")))).toEqual([`polling "${br("--session x shot")}" ×4/10m`]);
+  });
+  test("a browser click does not reset other commands or sleeps", () => {
+    const run = "sleep 30 && gh run view 123";
+    expect(polled([run, run, br("click e1"), run, run])).toEqual(['polling "gh run view 123" ×4/10m']);
+  });
   test("calls older than the 10 min window do not count", () => {
     const s = newWatchState(T0);
     feed(s, [0, 1, 2, 3].map((i) => call(T0 + i * MIN, "gh pr checks")), T0 + 4 * MIN);

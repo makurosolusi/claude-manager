@@ -16,6 +16,8 @@ export interface WorkerView {
   /** Who paused or stopped it through the host (`host` = reap, crash or host restart); null when the CLI reported the status. */
   by: "manager" | "owner" | "host" | null;
   startedAt: string;
+  /** ISO time its latest resume set it running again; absent when never resumed. */
+  resumedAt?: string;
   lastTool: string | null;
   /** Its latest unanswered Bash call touches git, is owner-only or controls the host. */
   unsafe: boolean;

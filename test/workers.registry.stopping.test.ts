@@ -3,6 +3,50 @@ import { WorkerRegistry } from "../src/host/workers.registry.ts";
 import { agentCall, BG, MID, T0 } from "./workers.registry.fixture.ts";
 
 describe("WorkerRegistry", () => {
+  test("resumedAt is set each time an ended worker runs again, never while running, and is carried", () => {
+    let now = T0;
+    const make = () => new WorkerRegistry({ managerId: MID, now: () => now, writeUnsafe: () => undefined, transcriptOf: () => null });
+    const r = make();
+    const at = (min: number) => new Date(T0 + min * 60_000).toISOString();
+    r.onEvent(agentCall("toolu_a1", BG));
+    r.onEvent({ type: "task", phase: "started", taskId: "task-9", toolUseId: "toolu_a1", runId: "run-1" });
+    r.markControlled("task-9", "running", "manager");
+    expect(r.find("task-9")).not.toHaveProperty("resumedAt");
+
+    r.markControlled("task-9", "stopped", "owner");
+    now = T0 + 40 * 60_000;
+    r.markControlled("task-9", "running", "owner");
+    now = T0 + 41 * 60_000;
+    r.onEvent({ type: "task", phase: "started", taskId: "task-9", runId: "run-2" }); // already running
+    expect(r.find("task-9")).toMatchObject({ startedAt: at(0), resumedAt: at(40) });
+
+    r.onEvent({ type: "task", phase: "notification", taskId: "task-9", status: "completed" });
+    now = T0 + 90 * 60_000;
+    r.onEvent({ type: "task", phase: "started", taskId: "task-9", runId: "run-3" });
+    expect(r.find("task-9")).toMatchObject({ startedAt: at(0), resumedAt: at(90) });
+
+    r.markControlled("task-9", "stopped", "owner");
+    const next = make();
+    next.carryFrom(r);
+    expect(next.find("task-9")?.resumedAt).toBe(at(90));
+  });
+
+  test("the over-size warning is timed from the latest resume, else from the start", () => {
+    let now = T0;
+    const r = new WorkerRegistry({ managerId: MID, now: () => now, writeUnsafe: () => undefined, transcriptOf: () => null });
+    r.onEvent(agentCall("toolu_a1", { ...BG, prompt: "size S ≈30 min" }));
+    r.onEvent({ type: "task", phase: "started", taskId: "task-9", toolUseId: "toolu_a1" });
+    const warnings = (min: number) => ((now = T0 + min * 60_000), r.find("task-9")?.warnings);
+    const over = ["Over its size: S (≈30 min), running 1 h 10 min"];
+    expect(warnings(70)).toEqual(over);
+
+    r.markControlled("task-9", "stopped", "owner");
+    now = T0 + 120 * 60_000;
+    r.markControlled("task-9", "running", "owner");
+    expect(warnings(122)).toBeUndefined();
+    expect(warnings(190)).toEqual(over);
+  });
+
   describe("stopping timeout", () => {
     /** Fake timers: `fire()` runs the oldest pending one. */
     function timed(retry: () => Promise<unknown>) {

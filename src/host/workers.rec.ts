@@ -31,6 +31,7 @@ export interface Rec {
   endedAt: string | null; result: string | null; // both of the latest run
   parent: string | null; // the Agent call of the worker that started it (a nested worker); null for the manager's own calls
   name: string; // the worker's own name from the call input ("wkr-coder-01"), or ""
+  resumedAt?: string; // when an ended or paused worker last turned running again
   sized?: Sized | null; // size label, minutes and Own globs read from its brief (absent in records saved before this field)
   outside?: string[]; // files it edited that no Own glob covers
   edits?: Record<string, number>; // files it edited lately, as it named them, with the time (ms)
@@ -61,6 +62,7 @@ export function carriedRec(v: WorkerView, b: WorkerBrief, now: number, noted = f
     type: b.type || v.type, description: v.description, prompt: capBytes(b.prompt, WORKER_PROMPT_MAX_BYTES), background: true,
     status: v.status, by: v.by, startedAt: v.startedAt, lastTool: v.lastTool, sized: sizeOf(b.prompt),
     callId: v.toolUseId ?? null, endedAt: v.endedAt ?? null, result: v.result ?? null, ...(noted ? { noted } : {}),
+    ...(v.resumedAt ? { resumedAt: v.resumedAt } : {}),
   };
 }
 

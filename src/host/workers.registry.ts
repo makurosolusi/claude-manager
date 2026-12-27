@@ -109,7 +109,7 @@ export class WorkerRegistry {
       if (ev.agentId && SAFE_ID.test(ev.agentId)) r.agentId ??= ev.agentId;
       if (ev.runId && ev.runId !== r.runId) {
         // A new run of an ended worker (SendMessage revived it): running again, and carried again once stopped.
-        if ((r.runId || ev.phase === "started") && !LIVE.has(r.status)) Object.assign(r, { status: "running", stopTo: null, lastNote: null, resumed: false, endedAt: null, result: null });
+        if ((r.runId || ev.phase === "started") && !LIVE.has(r.status)) Object.assign(r, { status: "running", stopTo: null, lastNote: null, resumed: false, resumedAt: this.nowIso(), endedAt: null, result: null });
         r.runId = ev.runId;
       }
       r.activeAt = this.o.now();
@@ -185,6 +185,7 @@ export class WorkerRegistry {
     const r = this.lookup(taskId);
     if (!r) return false;
     const resumed = r.resumed || (status === "running" && canResume(r));
+    if (status === "running" && !LIVE.has(r.status)) r.resumedAt = this.nowIso();
     Object.assign(r, { status, by, stopTo: status === "stopping" ? stopTo : null, resumed, lastNote: null });
     if (status === "stopped" || status === "completed") Object.assign(r, { openBash: null, endedAt: r.endedAt ?? this.nowIso() });
     if (status === "running") Object.assign(r, { endedAt: null, result: null });
@@ -343,10 +344,10 @@ export class WorkerRegistry {
   private view(r: Rec): WorkerView {
     const transcriptPath = r.agentId ? this.transcriptOf(r.agentId) : null;
     const tokens = transcriptTokens(transcriptPath, this.o.log);
-    const warnings = sizeWarnings(r.sized, r.outside, Date.parse(r.startedAt), this.o.now(), LIVE.has(r.status));
+    const warnings = sizeWarnings(r.sized, r.outside, Date.parse(r.resumedAt ?? r.startedAt), this.o.now(), LIVE.has(r.status));
     return {
       taskId: idOf(r), agentId: r.agentId, type: r.type, description: r.description, status: r.status, by: r.by, startedAt: r.startedAt,
-      lastTool: r.lastTool, unsafe: r.openBash !== null && isUnsafeCall(r.openBash), transcriptPath, ...(tokens !== null ? { tokens } : {}),
+      ...(r.resumedAt ? { resumedAt: r.resumedAt } : {}), lastTool: r.lastTool, unsafe: r.openBash !== null && isUnsafeCall(r.openBash), transcriptPath, ...(tokens !== null ? { tokens } : {}),
       ...(r.lastNote ? { lastNote: r.lastNote } : {}), ...(r.callId ? { toolUseId: r.callId } : {}),
       ...(r.endedAt ? { endedAt: r.endedAt } : {}), ...(r.result ? { result: r.result } : {}),
       ...(r.parent ? { parentToolUseId: r.parent } : {}), ...(r.name ? { name: r.name } : {}),

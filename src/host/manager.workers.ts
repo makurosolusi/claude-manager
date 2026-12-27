@@ -61,7 +61,7 @@ export abstract class RegistryWorkers extends RegistryDelivery {
       const until = w.endedAt ? Date.parse(w.endedAt) : now;
       const watch = w.agentId ? watchOf(id, w.agentId) : undefined;
       return {
-        ...w, expectedMin: Math.round(expectedMs(w.type, control.brief(w.taskId)?.prompt) / MIN_MS), elapsedMin: Math.max(0, Math.floor((until - Date.parse(w.startedAt)) / MIN_MS)),
+        ...w, expectedMin: Math.round(expectedMs(w.type, control.brief(w.taskId)?.prompt) / MIN_MS), elapsedMin: Math.max(0, Math.floor((until - Date.parse(w.resumedAt ?? w.startedAt)) / MIN_MS)),
         ...(b && h ? { lastActiveAt: b.ts, idleMin: Math.floor(h.idleMs / MIN_MS), stalled: h.state === "stalled" } : {}),
         ...(watch?.alert ? { alert: watch.alert, escalated: !!watch.escalated } : {}), ...(watch?.waitsOn ? { waitsOn: watch.waitsOn } : {}), ...(watch?.budget ? { workUsed: watch.budget.used, workBudget: watch.budget.limit } : {}),
       };
