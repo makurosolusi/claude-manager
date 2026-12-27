@@ -40,8 +40,8 @@ export interface FaceStackProps {
 
 const stackAct = ({ act, presence: p }: StackBot) => act ?? (p === "working" || p === "waiting" ? actOfPresence(p) : undefined);
 
-/** A stacked face sits on an opaque disc, so the face behind does not show through the drawing; the caller picks the ring colour. */
-export const STACK_FACE = "rounded-full bg-muted ring-2";
+/** A stacked face sits on an opaque tile of its own shape, so the face behind does not show through a dimmed one; the caller picks the ring colour. */
+export const STACK_FACE = "rounded-[26%] bg-muted ring-2";
 /** How far a stacked face covers the one before it: a quarter of its width. */
 export const stackOverlap = (size: number): number => -Math.round(size / 4);
 

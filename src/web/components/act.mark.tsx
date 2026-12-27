@@ -1,5 +1,6 @@
 import { Brain, FileText, Wrench } from "lucide-react";
-import { useRef, type ReactNode } from "react";
+import { useMemo, useRef, type CSSProperties, type ReactNode } from "react";
+import { BODY_FROM, FaceStateContext, SIGN_FROM, type FaceState } from "@/bots/index.ts";
 import { ACT_TONE, actWords, type Act } from "@/lib/act.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
@@ -41,19 +42,37 @@ export function ActMark({ act, size = 14, alone, className }: { act: Act; size?:
   );
 }
 
-/** Keeps a robot's eyes open at night (sleep.theme.css) while it is busy or waits. */
+/** Keeps a face's eyes open at night (sleep.theme.css) while it is busy or waits. */
 const LIVE: Partial<Record<Act, "working" | "waiting">> = { think: "working", write: "working", run: "working", read: "working", look: "working", web: "working", plan: "working", send: "working", brain: "working", speak: "working", hear: "working", save: "working", tool: "working", helpers: "waiting", you: "waiting" };
 
-/** A face with the activity as a badge on its lower right corner; without `act` just the face. */
+const NEWS: Partial<Record<Act, FaceState>> = { you: "waiting", done: "done", failed: "trouble" };
+/** Share of a person's face its activity disc takes: as large as the disc the person draws there itself (bots/person.face.tsx). */
+const DISC = { head: "46%", body: "34%" };
+
+/** How a person shows the act (docs/plans/people-faces.md). `badge`: hidden, because the person's own sign or disc tells it; the activity's disc; or a resting
+ *  picture in place of the job sign ("rest") or of the emblem ("rest-top"). None under 24 px: there the badge is the one every other face wears. */
+function onPerson(act: Act, size: number): { state: FaceState; covered: boolean; badge?: "hidden" | "now" | "rest" | "rest-top" } {
+  const state = NEWS[act] ?? (LIVE[act] === "working" ? "working" : "idle");
+  if (size < SIGN_FROM) return { state, covered: true };
+  const head = size < BODY_FROM;
+  if (state === "idle") return { state, covered: true, badge: head ? "rest" : "rest-top" };
+  if (state !== "working" || act === "think" || act === "tool") return { state, covered: false, badge: "hidden" };
+  return { state, covered: head, badge: "now" };
+}
+
+/** A face that shows the activity; without `act` just the face. A person moves with it and carries the marks of the plan, any other face a badge on its lower
+ *  right corner. What the child is, only the page knows: act.css finds a person by its `data-s`. */
 export function ActFace({ act, size, className, children }: { act?: Act; size: number; className?: string; children: ReactNode }) {
-  const badge = Math.max(13, Math.round(size * 0.46));
-  const out = -Math.round(size / 8);
+  const px = Math.max(13, Math.round(size * 0.46));
+  const { state, covered, badge } = act ? onPerson(act, size) : { state: "idle" as const, covered: false };
+  const face = useMemo(() => ({ state, covered }), [state, covered]);
   return (
-    <span data-act={act} data-live={act && LIVE[act]} className={cn("act-face relative inline-flex shrink-0 rounded-full", className)}>
-      {children}
+    <span data-act={act} data-live={act && LIVE[act]} className={cn("act-face relative inline-flex shrink-0 rounded-[26%]", className)}>
+      <FaceStateContext value={face}>{children}</FaceStateContext>
       {act && (
-        <span aria-hidden style={{ width: badge, height: badge, right: out, bottom: out }} className={cn("act-badge absolute flex items-center justify-center rounded-[30%] bg-current ring-2 ring-background", TONE_CLASSES[ACT_TONE[act]].text)}>
-          <ActMark act={act} size={Math.round(badge * 0.82)} className="text-background" />
+        <span aria-hidden data-person={badge} style={{ "--badge": `${px}px`, "--out": `${-Math.round(size / 8)}px`, "--disc": size < BODY_FROM ? DISC.head : DISC.body } as CSSProperties}
+          className={cn("act-badge absolute flex items-center justify-center rounded-[30%] bg-current ring-2 ring-background", TONE_CLASSES[ACT_TONE[act]].text)}>
+          <ActMark act={act} size={Math.round(px * 0.82)} className="text-background" />
         </span>
       )}
     </span>

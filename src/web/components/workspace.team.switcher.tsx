@@ -44,7 +44,7 @@ export function TeamSwitcher({ cards, value, onPick }: { cards: Hero[]; value: A
                 <span className="line-clamp-2 text-xs text-muted-foreground">{c.purpose}</span>
                 {c.bots.length > 0 && (
                   <span aria-hidden className="mt-1 flex -space-x-1.5">
-                    {c.bots.slice(0, 6).map((b) => <AgentAvatar key={b.name} role={b.name} size={20} decorative className="rounded-full ring-2 ring-card" />)}
+                    {c.bots.slice(0, 6).map((b) => <AgentAvatar key={b.name} role={b.name} size={20} decorative className="ring-2 ring-card" />)}
                   </span>
                 )}
               </span>

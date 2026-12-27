@@ -46,7 +46,7 @@ export function BotIdentity({ name, line, size = "md", presence, act, manager, i
   return (
     <span className={cn("inline-flex min-w-0 items-center", s.gap, className)} data-bot={name}>
       <ActFace act={badge} size={s.face}>
-        <AgentAvatar role={name} size={s.face} manager={manager} icon={icon ?? botIcon(name)} decorative className="rounded-full" />
+        <AgentAvatar role={name} size={s.face} manager={manager} icon={icon ?? botIcon(name)} decorative />
       </ActFace>
       <span className="flex min-w-0 flex-col leading-tight">
         <Name {...(href ? { href } : {})}

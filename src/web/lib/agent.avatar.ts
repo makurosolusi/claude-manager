@@ -11,11 +11,12 @@ export function avatarKind(role: string, opts: { manager?: boolean } = {}): Avat
   return (AVATAR_KINDS as readonly string[]).includes(r) && r !== "default" ? (r as AvatarKind) : "default";
 }
 
-/** Head colour: the preset's own `--bot-*` token; custom and built-in agents wear their hashed `--ext-*` hue (as RoleBadge does); main/empty are grey. */
-export function botFill(role: string, kind: AvatarKind): string {
-  if (kind !== "default") return `var(--bot-${kind})`;
-  const ext = roleColor(role.trim()).ext;
-  return ext && role.trim() && role.trim().toLowerCase() !== "default" ? `var(--ext-${ext})` : "var(--bot-default)";
+/** Tile tint: custom and built-in agents wear their hashed `--ext-*` hue (as RoleBadge does); a preset, main and a nameless one keep the tile as drawn (undefined). */
+export function botFill(role: string, kind: AvatarKind): string | undefined {
+  const name = role.trim();
+  if (kind !== "default" || !name || name.toLowerCase() === "default") return undefined;
+  const ext = roleColor(name).ext;
+  return ext ? `var(--ext-${ext})` : undefined;
 }
 
 /** Accessible name: "Cody, the coder" for a preset, "<name> agent" for any other, "Agent" when there is no name. */
@@ -25,7 +26,7 @@ export function avatarLabel(role: string, kind: AvatarKind): string {
   return name ? `${name} agent` : "Agent";
 }
 
-/** First letter shown on a default bot's screen (custom and built-in agents); empty for main/subagent/unnamed. */
+/** First letter shown on the badge of a person without a trade (custom and built-in agents); empty for main/subagent/unnamed. */
 export function avatarLetter(role: string, kind: AvatarKind): string {
   const name = role.trim();
   if (kind !== "default" || !name || ["main", "subagent", "default"].includes(name.toLowerCase())) return "";

@@ -57,7 +57,7 @@ export function MemberCard({ m, live, selected, onSelect, onRemove }: CardProps)
         <TapBox className="absolute top-3 left-3 z-10 max-sm:top-1 max-sm:left-1"><input type="checkbox" aria-label={DIV_SAY().select(m.name)} checked={!!selected}onChange={onSelect} className={CHECK} /></TapBox>
       )}
       <div className="absolute top-2 right-2 z-10"><DivisionMenu name={m.name} items={memberMenu(m, onRemove)} /></div>
-      <span className={cn("relative rounded-full bg-muted p-2", !m.on && "grayscale")}>
+      <span className={cn("relative rounded-[26%] bg-muted p-2", !m.on && "grayscale")}>
         <ActFace act={live && live.presence !== "offline" ? actOfPresence(live.presence) : undefined} size={72}>
           <AgentAvatar role={m.name} size={72} decorative />
         </ActFace>
@@ -87,7 +87,7 @@ export function memberColumns(o: { selected?: ReadonlySet<string>; onSelect?: (n
       id: "name", header: "Agent", sortKey: "name", primary: true, width: "w-56",
       cell: (m) => (
         <span className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0 rounded-full bg-muted p-0.5"><AgentAvatar role={m.name} size={28} decorative /></span>
+          <span className="shrink-0 rounded-[26%] bg-muted p-0.5"><AgentAvatar role={m.name} size={28} decorative /></span>
           <span className="flex min-w-0 flex-col"><span className="truncate font-medium">{m.nickname}</span>{m.nickname !== m.name && <code className="truncate font-mono text-xs text-muted-foreground">{m.name}</code>}</span>
         </span>
       ),

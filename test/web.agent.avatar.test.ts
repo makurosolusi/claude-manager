@@ -3,7 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentAvatar } from "../src/web/components/agent.avatar.tsx";
 import { avatarKind } from "../src/web/lib/agent.avatar.ts";
-import { BOT_DESIGN, DEFAULT_DESIGN } from "../src/web/bots/index.ts";
 
 const html = (props: Parameters<typeof AgentAvatar>[0]) => renderToStaticMarkup(createElement(AgentAvatar, props));
 const PRESETS = ["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo", "toolsmith", "critic"];
@@ -22,22 +21,12 @@ test("avatarKind: unknown, custom and built-in agents are default; main follows 
   expect(avatarKind("main", { manager: true })).toBe("manager");
 });
 
-test("each kind renders a distinct data-avatar, data-accessory and eye shape", () => {
+test("each kind renders its own data-avatar and person, with eyes the page can close", () => {
   const kinds = [...PRESETS, "Explore"];
   const out = kinds.map((r) => html({ role: r }));
   expect(new Set(out.map((h) => /data-avatar="([^"]+)"/.exec(h)![1])).size).toBe(14);
-  expect(new Set(out.map((h) => /data-accessory="([^"]+)"/.exec(h)![1])).size).toBe(14);
-  expect(new Set([...PRESETS.map((p) => BOT_DESIGN[p as keyof typeof BOT_DESIGN].eyes), DEFAULT_DESIGN.eyes]).size).toBe(14);
-  expect(out.every((h) => h.includes("data-eyes"))).toBe(true);
-});
-
-test("size < 30 drops the data-detail shapes; larger keeps them", () => {
-  for (const r of PRESETS) {
-    expect(html({ role: r, size: 20 })).not.toContain("data-detail");
-    expect(html({ role: r, size: 40 })).toContain("data-detail");
-  }
-  expect(html({ role: "coder", size: 29 })).not.toContain("data-detail");
-  expect(html({ role: "coder", size: 30 })).toContain("data-detail");
+  expect(new Set(out.map((h) => /data-bot="([^"]+)"/.exec(h)![1])).size).toBe(14);
+  expect(out.every((h) => h.includes("data-eyes") && h.includes('data-s="idle"'))).toBe(true);
 });
 
 test("accessible name: 'Cody, the coder' for presets, '<name> agent' for custom, aria-hidden when decorative", () => {
@@ -55,20 +44,16 @@ test("accessible name: 'Cody, the coder' for presets, '<name> agent' for custom,
   expect(d).not.toContain('role="img"');
 });
 
-test("size applies to width and height; default is 32; disc from 96, blink from 140", () => {
+test("size applies to width and height; default is 32", () => {
   expect(html({ role: "coder", size: 48 })).toContain('width="48" height="48"');
   expect(html({ role: "coder" })).toContain('width="32" height="32"');
   expect(html({ role: "coder", className: "x" })).toContain("x");
-  expect(html({ role: "coder", size: 64 })).not.toContain("data-disc");
-  expect(html({ role: "coder", size: 96 })).toContain("data-disc");
-  expect(html({ role: "coder", size: 96 })).not.toContain("data-blink");
-  expect(html({ role: "coder", size: 160 })).toContain("data-blink");
 });
 
-test("head colour: preset token, hashed ext for custom, grey for main", () => {
-  expect(html({ role: "coder" })).toContain("var(--bot-coder)");
+test("tile colour: as drawn for a preset and main, hashed ext for custom", () => {
+  expect(html({ role: "coder" })).toContain('fill="#b6f0c8"');
   expect(html({ role: "Explore" })).toMatch(/var\(--ext-\d\)/);
-  expect(html({ role: "main" })).toContain("var(--bot-default)");
+  expect(html({ role: "main" })).toContain('fill="#f1ede2"');
 });
 
 test("a chosen face (icon) replaces the role's bot and colour; the label stays the agent's; a bad ref falls back", () => {

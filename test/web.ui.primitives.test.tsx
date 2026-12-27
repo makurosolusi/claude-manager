@@ -85,9 +85,9 @@ describe("FaceStack", () => {
     expect(html(<FaceStack bots={[{ name: "coder", presence: "working" }]} label="Working now" />)).toContain('data-act="think"');
     expect(html(<FaceStack bots={[]} label="Nobody" />)).toBe("");
   });
-  test("each face sits on an opaque disc and covers a quarter of the one before", () => {
+  test("each face sits on an opaque tile of its own shape and covers a quarter of the one before", () => {
     const out = html(<FaceStack bots={bots} label="Team" max={3} size={28} />);
-    expect(out.match(/rounded-full bg-muted ring-2/g)).toHaveLength(3);
+    expect(out.match(/rounded-\[26%\] bg-muted ring-2/g)).toHaveLength(3);
     // Two later faces and the +N button.
     expect(out.match(/margin-left:-7px/g)).toHaveLength(3);
   });

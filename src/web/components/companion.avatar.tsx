@@ -1,10 +1,11 @@
 import { useEffect, useRef } from "react";
 import type { ConvState } from "@/lib/conversation.vad.ts";
 import { micLevel, mouthLevel, smoothMouth } from "@/lib/companion.mouth.ts";
+import { FACE_RADIUS } from "@/bots/index.ts";
 import { AgentAvatar } from "./agent.avatar.tsx";
 import { words } from "../../lang/lang.ts";
 
-// The companion's face (T-857, T-868): the manager's own bot (AgentAvatar, the purple face the app shows for a manager) inside a status ring drawn
+// The companion's face (T-857, T-868): the manager's own face (AgentAvatar, the person the app shows for a manager) inside a status ring drawn
 // in the app's tone colours. Its mood follows the conversation: idle floats, breathes its glow and blinks now and then; listening leans in and
 // swells the ring with the mic level; thinking tilts its head to and fro while the ring spins faster; speaking nods and pulses its glow with the
 // reply's loudness (companion.mouth.ts); paused is dimmed and still. prefers-reduced-motion stills it all.
@@ -114,6 +115,8 @@ export function CompanionFace({ mood, hearing = false, size }: { mood: Mood; hea
       <style>{FACE_CSS}</style>
       <defs>
         <radialGradient id="cmp-glow"><stop offset="0" stopColor={NEON} stopOpacity=".35" /><stop offset="1" stopColor={NEON} stopOpacity="0" /></radialGradient>
+        {/* border-radius does not cut an svg inside an svg, so the tile is clipped here. */}
+        <clipPath id="cmp-tile"><rect width={BOT.size} height={BOT.size} rx={BOT.size * (parseFloat(FACE_RADIUS) / 100)} /></clipPath>
       </defs>
       <circle ref={nod.aura} className="cmp-aura" cx="60" cy="60" r="58" fill="url(#cmp-glow)" />
       {/* Status ring: dashed, slowly turning; swells with the mic level while listening, spins faster while thinking. */}
@@ -121,7 +124,7 @@ export function CompanionFace({ mood, hearing = false, size }: { mood: Mood; hea
         <circle className="cmp-ring" cx="60" cy="60" r="55" fill="none" stroke={NEON} strokeWidth={lit ? 2.4 : 1.4} strokeDasharray="10 6 2 6" opacity={lit ? 0.95 : 0.5} />
       </g>
       {/* The manager's own bot, the face the app shows for a manager; it floats, leans, tilts and nods with the mood. */}
-      <g className="cmp-bob"><g ref={nod.head} className="cmp-head"><g transform={`translate(${BOT.at} ${BOT.at})`}>
+      <g className="cmp-bob"><g ref={nod.head} className="cmp-head"><g transform={`translate(${BOT.at} ${BOT.at})`} clipPath="url(#cmp-tile)">
         <AgentAvatar role="manager" manager size={BOT.size} decorative className="cmp-face" />
       </g></g></g>
     </svg>

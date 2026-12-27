@@ -26,7 +26,7 @@ export function SpeakerFace({ speaker, size, mood, act }: { speaker: Speaker; si
 export function FaceStack({ roles, size = 20, max = 4 }: { roles: readonly string[]; size?: number; max?: number }) {
   return (
     <span aria-hidden className="flex -space-x-1.5">
-      {roles.slice(0, max).map((r) => <AgentAvatar key={r} role={r} size={size} decorative className="rounded-full ring-2 ring-background" />)}
+      {roles.slice(0, max).map((r) => <AgentAvatar key={r} role={r} size={size} decorative className="ring-2 ring-background" />)}
       {roles.length > max && <span style={{ height: size, minWidth: size }} className="flex items-center justify-center rounded-full bg-muted px-1 text-[10px] font-medium ring-2 ring-background">+{roles.length - max}</span>}
     </span>
   );

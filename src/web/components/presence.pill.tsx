@@ -76,7 +76,7 @@ export function PresencePill() {
         <button type="button" {...dock} aria-label={SAY().show} title={SAY().show} onClick={() => setCompanionMinimized(false)}
           className={cn("relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-full sm:hidden", LINK)}>
           {/* The dot sits on the face's corner: on the 44 px button's corner the scrolling top bar cuts it off. */}
-          <span className="relative inline-flex"><AgentAvatar role="manager" manager size={22} decorative className="rounded-full" />{dot}</span>
+          <span className="relative inline-flex"><AgentAvatar role="manager" manager size={22} decorative />{dot}</span>
         </button>
       )}
       {/* Phones: the whole pill is one link to Managers; the faces are pictures and the summary is read out. */}
@@ -86,7 +86,7 @@ export function PresencePill() {
             {s.bots.slice(0, PHONE_FACES).map((b, i) => (
               <span key={i} style={{ zIndex: PHONE_FACES - i }} className={cn("relative inline-flex", i > 0 && "-ml-2")}>
                 <ActFace act={b.presence === "working" || b.presence === "waiting" ? actOfPresence(b.presence) : undefined} size={22}>
-                  <AgentAvatar role={b.name} manager icon={botIcon(b.name)} size={22} decorative className="rounded-full ring-2 ring-background" />
+                  <AgentAvatar role={b.name} manager icon={botIcon(b.name)} size={22} decorative className="ring-2 ring-background" />
                 </ActFace>
               </span>
             ))}
@@ -100,7 +100,7 @@ export function PresencePill() {
             <button type="button" {...p} {...{ [WORKING_TRIGGER_ATTR]: "" }} {...dock} aria-keyshortcuts="Alt+Shift+W"
               className={cn(ring, "relative pr-3 pl-1 font-medium whitespace-nowrap text-foreground hover:bg-surface-hover", LINK)}>
               {s.bots.length ? <FaceStack bots={s.bots} label={SAY().onNow} max={3} size={22} />
-                : <AgentAvatar role="manager" manager size={22} decorative className="rounded-full" />}
+                : <AgentAvatar role="manager" manager size={22} decorative />}
               {s.text}
               {minimized && <span className="sr-only">{SAY().minimizedRead}</span>}
               {dot}

@@ -4,7 +4,7 @@ import { ACC, Detail, INK, Ln, STICKER } from "./bot.paint.tsx";
 const ink = (w: number) => ({ fill: "none", stroke: INK, strokeWidth: w, strokeLinecap: "round", strokeLinejoin: "round" }) as const;
 const STAR5 = "M32 1L33.53 4.9L37.71 5.15L34.47 7.8L35.53 11.85L32 9.6L28.47 11.85L29.53 7.8L26.29 5.15L30.47 4.9Z";
 
-/** Accessories of the 20 non-preset bots; an unknown name gets the default ball antenna. */
+/** Accessories of the 20 non-preset bots. */
 export function extraGear(accessory: string, mini: boolean): ReactNode {
   switch (accessory) {
     case "leaf": return <>
@@ -88,6 +88,6 @@ export function extraGear(accessory: string, mini: boolean): ReactNode {
       <path d="M32 10L20 3V17zM32 10L44 3V17z" {...STICKER} /><circle cx={32} cy={10} r={3.6} {...STICKER} />
       <Detail mini={mini}><path d="M24 7v6M40 7v6" {...ink(1.2)} /></Detail>
     </>;
-    default: return <><Ln d="M32 16V9" w={2} /><circle cx={32} cy={7} r={3.4} {...STICKER} /></>;
+    default: return null;
   }
 }

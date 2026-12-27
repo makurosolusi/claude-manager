@@ -14,7 +14,7 @@ export function TeamStarters({ starters, onPick }: { starters: Starter[]; onPick
         <button key={s.label} type="button" onClick={() => onPick(s.prompt)}
           className={`group flex min-h-11 items-center gap-3 rounded-xl bg-card px-3 py-2.5 text-left hover:bg-accent motion-safe:transition-colors ${FOCUS}`}>
           {s.faces.length > 0
-            ? <span aria-hidden className="flex flex-none -space-x-2">{s.faces.map((f, i) => <AgentAvatar key={f} role={f} size={26} manager={i === 0} decorative className="rounded-full ring-2 ring-background" />)}</span>
+            ? <span aria-hidden className="flex flex-none -space-x-2">{s.faces.map((f, i) => <AgentAvatar key={f} role={f} size={26} manager={i === 0} decorative className="ring-2 ring-background" />)}</span>
             : <Sparkles aria-hidden className="size-4 flex-none text-primary" />}
           <span className="flex min-w-0 flex-col">
             <span className="truncate text-sm font-medium">{s.label}</span>

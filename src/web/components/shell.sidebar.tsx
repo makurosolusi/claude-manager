@@ -6,7 +6,7 @@ import { NavLiveBadge, navLiveText } from "@/components/nav.live.badge.tsx";
 import { SidebarFooter } from "@/components/shell.sidebar.footer.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
-import { BotFace } from "@/bots/index.ts";
+import { RobotFace } from "@/bots/index.ts";
 import { cn } from "@/lib/cn.ts";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -122,7 +122,7 @@ export function Sidebar({ path, range, rail, canToggle, onToggle, meta, onSearch
       <div className={cn("flex shrink-0 items-center border-b", rail ? "flex-col justify-center gap-1 py-2" : "h-12 pr-2")}>
         <a href={workspaceNavHref({ range: rangeParam(range) })} aria-label={rail ? SAY().home : undefined}
           className={cn("flex min-w-0 flex-1 items-center gap-2 px-5", rail && "size-9 flex-none justify-center rounded-md px-0 hover:bg-surface-hover", !rail && "h-full", FOCUS)}>
-          <BotFace id="manager" size={20} title="claude-manager" className="shrink-0" />
+          <RobotFace size={20} title="claude-manager" className="shrink-0" />
           <span className={cn("truncate font-mono text-[13px] font-semibold", rail && "sr-only")}>claude-manager</span>
         </a>
         {canToggle && <CollapseButton rail={rail} onToggle={onToggle} />}

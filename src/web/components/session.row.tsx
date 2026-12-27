@@ -78,7 +78,7 @@ export function TeamFaces({ r, compact }: { r: Pick<SessionListRow, "main_agent"
         {!compact && <span className="truncate text-xs text-muted-foreground max-lg:hidden">{role}</span>}
         {r.agents > 0 && (
           <span className="flex items-center">
-            {!compact && r.workers.map((w, i) => <AgentAvatar key={w} role={w} size={FACE_PX - 4} decorative className={cn("rounded-full ring-2 ring-background", i > 0 && "-ml-1.5")} />)}
+            {!compact && r.workers.map((w, i) => <AgentAvatar key={w} role={w} size={FACE_PX - 4} decorative className={cn("ring-2 ring-background", i > 0 && "-ml-1.5")} />)}
             <span className="ml-1 text-xs text-muted-foreground tabular-nums">{fmtInt(r.agents)}</span>
           </span>
         )}

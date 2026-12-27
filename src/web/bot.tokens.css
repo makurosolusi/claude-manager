@@ -1,7 +1,7 @@
-/* Agent bots: role slots 7-13 (steward, releaser, tester, debugger, seo, toolsmith, critic) and the --bot-* avatar tokens.
+/* Agent bots: role slots 7-13 (steward, releaser, tester, debugger, seo, toolsmith, critic) and the robots' fixed paint.
    Own file so index.css stays under the 500-line limit. Same three theme places as the other tokens:
    :root (light), OS dark unless the user chose light, and an explicit [data-theme="dark"].
-   --bot-<name> is the preset's head colour (same values as the bot kit palette in bots/bots.css, which also holds the blink). Screen, eye, accessory
+   The head colours are the bot kit palette in bots/bots.css. Screen, eye, accessory
    fill and ink are the same in both themes on purpose: the screen stays dark and the accessory is a light
    sticker with a dark outline, so both read on any background and on any head colour. */
 @theme inline {
@@ -64,20 +64,6 @@
   --role-13-fg: #3b4a6e;
   --role-13-bg: #f1f4fa;
   --role-13-border: #c3cce0;
-  --bot-critic: #4f46e5;
-  --bot-manager: #7544cd;
-  --bot-architect: #2563eb;
-  --bot-researcher: #0891b2;
-  --bot-coder: #16a34a;
-  --bot-reviewer: #ea580c;
-  --bot-writer: #b87a00;
-  --bot-steward: #db2777;
-  --bot-releaser: #dc2626;
-  --bot-tester: #0d9488;
-  --bot-debugger: #4f46e5;
-  --bot-seo: #4d7c0f;
-  --bot-toolsmith: #b87a00;
-  --bot-default: #64748b;
   --bot-screen: #0b1220;
   --bot-eye: #e6f4ff;
   --bot-ink: #0f172a;
@@ -114,20 +100,6 @@
     --role-13-fg: #c9d4f0;
     --role-13-bg: #171d2c;
     --role-13-border: #38456a;
-    --bot-critic: #818cf8;
-    --bot-manager: #a78bfa;
-    --bot-architect: #60a5fa;
-    --bot-researcher: #22d3ee;
-    --bot-coder: #4ade80;
-    --bot-reviewer: #fb923c;
-    --bot-writer: #facc15;
-    --bot-steward: #f472b6;
-    --bot-releaser: #f87171;
-    --bot-tester: #2dd4bf;
-    --bot-debugger: #818cf8;
-    --bot-seo: #a3e635;
-    --bot-toolsmith: #facc15;
-    --bot-default: #94a3b8;
   }
 }
 
@@ -160,18 +132,4 @@
   --role-13-fg: #c9d4f0;
   --role-13-bg: #171d2c;
   --role-13-border: #38456a;
-  --bot-critic: #818cf8;
-  --bot-manager: #a78bfa;
-  --bot-architect: #60a5fa;
-  --bot-researcher: #22d3ee;
-  --bot-coder: #4ade80;
-  --bot-reviewer: #fb923c;
-  --bot-writer: #facc15;
-  --bot-steward: #f472b6;
-  --bot-releaser: #f87171;
-  --bot-tester: #2dd4bf;
-  --bot-debugger: #818cf8;
-  --bot-seo: #a3e635;
-  --bot-toolsmith: #facc15;
-  --bot-default: #94a3b8;
 }

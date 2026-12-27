@@ -104,11 +104,12 @@ describe("states", () => {
     expect(PHONE_SIZE_PX).toBe(60);
   });
 
-  test("the face is the manager's own bot inside the status ring, no robot bust", () => {
+  test("the face is the manager's own person inside the status ring, no robot bust", () => {
     const html = renderToStaticMarkup(<CompanionFace mood="speaking" size={SIZE_PX} />);
     expect(html).toContain('data-bot="manager"');
     expect(html).toContain('data-avatar="manager"');
-    expect(html).toContain('fill="var(--bot-manager)"'); // the manager's own colour, as across the app
+    expect(html).toContain('fill="#cdbcff"'); // the manager's own tile, as across the app
+    expect(html).toContain('clip-path="url(#cmp-tile)"');
     expect(html).toContain("data-eyes"); // the blink's target
     expect(html).toContain('class="cmp-ring"');
     expect(html).not.toContain('data-companion="robot"');
