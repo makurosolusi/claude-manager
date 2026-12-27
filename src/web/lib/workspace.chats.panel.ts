@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 /** localStorage keys of the chats panel: folded to its header, and the height the owner gave the projects tree above it. */
 export const CHATS_OPEN_KEY = "cm-workspace-chats-open";
@@ -25,19 +25,29 @@ const write = (key: string, value: string | null): void => {
 /** The saved tree height, or null (none or unreadable: the pane's own default). */
 export const readTreeHeight = (): number | null => { const n = Number(read(TREE_HEIGHT_KEY)); return n > 0 ? n : null; };
 export const saveTreeHeight = (h: number | null): void => write(TREE_HEIGHT_KEY, h === null ? null : String(h));
-export const readChatsOpen = (): boolean => read(CHATS_OPEN_KEY) !== "closed";
+/** Closed until he opens it. */
+export const readChatsOpen = (): boolean => read(CHATS_OPEN_KEY) === "open";
 export const saveChatsOpen = (open: boolean): void => write(CHATS_OPEN_KEY, open ? "open" : "closed");
 
 export interface ChatsPanel { open: boolean; toggle: () => void; height: number | null; setHeight: (h: number | null, persist: boolean) => void }
 
-/** Open/closed and the tree height of the chats panel; both are read after the first paint, never during render. */
+const CLOSED = { open: false, height: null as number | null };
+let state = CLOSED;
+const listeners = new Set<() => void>();
+const set = (next: typeof state): void => { state = next; listeners.forEach((l) => l()); };
+/** The first reader reads storage: after the first paint, never during render. */
+const subscribe = (listener: () => void) => {
+  const first = listeners.size === 0;
+  listeners.add(listener);
+  if (first) set({ open: readChatsOpen(), height: readTreeHeight() });
+  return () => void listeners.delete(listener);
+};
+const snapshot = () => state;
+const toggle = (): void => { saveChatsOpen(!state.open); set({ ...state, open: !state.open }); };
+const setHeight = (height: number | null, persist: boolean): void => { if (persist) saveTreeHeight(height); set({ ...state, height }); };
+
+/** Open/closed and the tree height of the chats panel: one state for the tab, so every button and ⌥H agree. */
 export function useChatsPanel(): ChatsPanel {
-  const [open, setOpen] = useState(true);
-  const [height, setH] = useState<number | null>(null);
-  useEffect(() => { setOpen(readChatsOpen()); setH(readTreeHeight()); }, []);
-  return {
-    open, height,
-    toggle: () => setOpen((o) => { saveChatsOpen(!o); return !o; }),
-    setHeight: (h, persist) => { setH(h); if (persist) saveTreeHeight(h); },
-  };
+  const { open, height } = useSyncExternalStore(subscribe, snapshot, () => CLOSED);
+  return { open, height, toggle, setHeight };
 }

@@ -26,6 +26,12 @@ export const CENTRAL_NAME = "Central";
 /** True for the Central record: flagged by the host, or run by the central agent. */
 export const isCentralRow = (m: { central?: true; agent?: string } | null | undefined): boolean => !!m && (m.central === true || m.agent === CENTRAL_AGENT);
 
+/** How many of the "Needs you" items are Central's own. */
+export function centralWaiting(managers: Parameters<typeof centralOf>[0], items: readonly { managerId?: string | null }[]): number {
+  const id = centralOf(managers)?.id;
+  return id ? items.filter((i) => i.managerId === id).length : 0;
+}
+
 /** True when `chatId` is Central's chat in `managers`. */
 export const isCentralChat = (chatId: string | null | undefined, managers: readonly { id: string; central?: true; agent?: string }[]): boolean =>
   !!chatId && managers.some((m) => m.id === chatId && isCentralRow(m));

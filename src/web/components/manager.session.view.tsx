@@ -39,7 +39,7 @@ const SAY = words(
  * `lg:relative`, not static: an `sr-only` (absolute) label in the scrolled panel is clipped by this overflow only when the frame is its
  * containing block; otherwise it sits below the fold and stretches the window into an empty band under the shell (T-407).
  */
-export const SESSION_FRAME = `fixed inset-0 ${Z.nav} flex h-dvh flex-col bg-background lg:relative lg:z-auto lg:h-[calc(100dvh-9.5rem)] lg:min-h-96 lg:overflow-hidden lg:rounded-lg lg:border`;
+export const SESSION_FRAME = `fixed inset-0 ${Z.nav} flex h-dvh flex-col bg-background lg:relative lg:z-auto lg:h-[calc(100dvh-9.5rem-var(--status-bar))] lg:min-h-96 lg:overflow-hidden lg:rounded-lg lg:border`;
 const SIDE = "lg:w-[420px] lg:flex-none";
 const MAIN = "lg:flex-1";
 

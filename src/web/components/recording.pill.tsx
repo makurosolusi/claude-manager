@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { GripVertical, Pause, Play, Square } from "lucide-react";
-import { COMPANION_ROOT, companionHost } from "@/components/companion.layer.tsx";
+import { COMPANION_ROOT, companionHost, statusBarPx } from "@/components/companion.layer.tsx";
 import { RecWave, useQuiet } from "@/components/recording.wave.tsx";
 import { RecMark } from "@/components/recording.mark.tsx";
 import { raiseRegion, Toast } from "@/components/toaster.tsx";
@@ -136,7 +136,7 @@ const useHost = (): HTMLElement => useSyncExternalStore((tell) => {
 }, () => companionHost(document));
 
 const samePoint = (a: Point | null, b: Point) => !!a && a.x === b.x && a.y === b.y;
-const windowSize = (): Size => ({ w: innerWidth, h: innerHeight });
+const windowSize = (): Size => ({ w: innerWidth, h: innerHeight - statusBarPx() });
 
 /** Its place: `at` (null until it is measured), and the ways to move it. `shape` changes when its full size may have. */
 function usePlace(root: RefObject<HTMLDivElement | null>, compact: boolean, host: HTMLElement, shape: string) {
