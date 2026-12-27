@@ -46,6 +46,12 @@ export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void, 
     setPending((l) => [...l, { key, text, at: Date.now(), ...(attachments?.length ? { imageCount: attachments.length } : {}) }]);
     return entryFor(key, uuid, text, attachments, now, question, dictated, landed, named).go();
   };
+  /** Lists a message that cannot go yet as on its way; the returned call takes it off, for `send` to list it again. */
+  const hold = (text: string, imageCount = 0): (() => void) => {
+    const key = crypto.randomUUID();
+    setPending((l) => [...l, { key, text, at: Date.now(), ...(imageCount ? { imageCount } : {}) }]);
+    return () => dismiss(key);
+  };
   /**
    * How `key` is sent; `uuid` is kept across asks and retries: the host files one message per uuid, so it is never sent twice.
    * `named`: it ends with the ref line of the uuid it goes under (reply.line.ts).
@@ -137,5 +143,5 @@ export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void, 
     patch(key, { back: got });
     return got === "done";
   };
-  return { pending, send, dismiss, retry, take, back };
+  return { pending, send, hold, dismiss, retry, take, back };
 }

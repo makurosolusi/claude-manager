@@ -226,12 +226,14 @@ function talkPieces(said: readonly Said[], pressed: Said): Piece[] {
   return said.filter((s) => found.has(s.key)).map((s) => pieceOf(s, s.mine ? "said" : "answer"));
 }
 
+const headOf = (text: string, max: number): string => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
+
 /** At most `max` characters, ending with a sentence or a line where one is in the second half. */
 function shorten(text: string, max: number): string {
-  const head = text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
+  const head = headOf(text, max);
   const end = [...head.matchAll(/[.!?…](?=\s)|(?=\n)/g)].at(-1);
   const at = end ? end.index + end[0].length : 0;
-  return at > max / 2 ? head.slice(0, at).trimEnd() : `${head.trimEnd()}…`;
+  return at > max / 2 ? head.slice(0, at).trimEnd() : `${headOf(text, max - 1).trimEnd()}…`;
 }
 
 const capped = (p: Piece, max: number): Piece => {
@@ -266,9 +268,10 @@ function fit(all: readonly Piece[], pressedId: string | undefined): { pieces: Pi
   for (const id of [newest, pressedId, pieces.find((p) => p.kind === "order")?.id]) {
     const i = pieces.findIndex((p) => p.id === id);
     while (i >= 0 && size > MATTER_BYTES_MAX && pieces[i]!.text.length > SHRUNK_MIN) {
-      const before = blockBytes(pieces[i]!);
-      pieces[i] = capped(pieces[i]!, Math.max(SHRUNK_MIN, Math.floor(pieces[i]!.text.length * 0.8)));
-      size += blockBytes(pieces[i]!) - before;
+      const next = capped(pieces[i]!, Math.max(SHRUNK_MIN, Math.floor(pieces[i]!.text.length * 0.8)));
+      if (next.text.length >= pieces[i]!.text.length) break;
+      size += blockBytes(next) - blockBytes(pieces[i]!);
+      pieces[i] = next;
     }
   }
   return { pieces, left: Math.min(left, LEFT_MAX) };

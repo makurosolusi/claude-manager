@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { withoutMarks } from "../attachments/picture.marks.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
+import { THANKS } from "../speech/speech.clean.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import { stripPointing } from "./pointing.line.ts";
 import { cutWords, discussedAgain, fileRows } from "./tasks.inbox.ts";
@@ -19,6 +20,11 @@ export const HOST_FILER = "host";
 const RUNNING = new Set(["running", "stopping", "paused"]);
 /** Words that open a plain question, English and Indonesian. A request phrased as one ("can you …?", "bisa …?") is not among them. */
 const ASKS = /^(what|why|how|when|where|who|which|is|are|does|do|did|apa|apakah|kenapa|mengapa|bagaimana|gimana|kapan|di ?mana|siapa|berapa)\b/i;
+/** More openers, only for words about a finished request, where the cost of a miss is that the request opens again. */
+const ASKS_DONE = /^(sudah|udah|already|has|have|was|were)\b/i;
+const THANKS_PHRASE = new RegExp(`\\b(?:${[...THANKS, "thx"].join("|")})\\b`, "gu");
+/** Words that may stand beside a thank-you without asking for anything. */
+const PRAISE = new Set(["banyak", "sudah", "udah", "mantap", "keren", "bagus", "ok", "oke", "okay", "sip", "siap", "ya", "great", "nice", "good", "perfect"]);
 const MIN_SENTENCE_WORDS = 3;
 
 /** A turn of the chat ended well; kept in the database so a host restart does not forget it. */
@@ -38,6 +44,16 @@ export const isPlainQuestion = (text: string): boolean => {
   const all = sentences(own(text));
   return all.length > 0 && ASKS.test(all[0]!) && all.every((s) => s.endsWith("?"));
 };
+
+/** True when every sentence is only a thank-you or a question, so nothing in it asks for work. */
+function onlyThanksOrAsks(text: string): boolean {
+  return sentences(own(text)).every((s) => {
+    const lower = s.toLowerCase();
+    const rest = lower.replace(THANKS_PHRASE, "").replace(/^[^\p{L}\p{N}]+/u, "");
+    if (rest.endsWith("?")) return ASKS.test(rest) || ASKS_DONE.test(rest);
+    return rest !== lower && rest.split(/[^\p{L}\p{N}]+/u).every((w) => !w || PRAISE.has(w));
+  });
+}
 
 /** One line from his first sentence that says something, cut at a word; secrets are masked. */
 export function hostTitle(text: string): string {
@@ -81,7 +97,10 @@ function file(d: AutofileDeps, r: Row): void {
   const fileDeps = { db: d.db, now: d.now, ...(d.originOf ? { originOf: d.originOf } : {}) };
   if (!own(r.text) || isPlainQuestion(r.text)) return void fileRows(fileDeps, { ids: [r.id], action: "question", by: HOST_FILER });
   const about = repliedTask(d.db, r.project, r.text);
-  const into = about && (OPEN_STATUSES.includes(about.status) || discussedAgain([r], about.id)) ? about.id : duplicateOf(d.db, r.project, r.text);
+  const open = !!about && OPEN_STATUSES.includes(about.status);
+  const again = !!about && !open && discussedAgain([r], about.id);
+  if (again && onlyThanksOrAsks(r.text)) return void fileRows(fileDeps, { ids: [r.id], action: "question", by: HOST_FILER });
+  const into = about && (open || again) ? about.id : duplicateOf(d.db, r.project, r.text);
   if (into !== null) return void fileRows(fileDeps, { ids: [r.id], action: "merge", into, by: HOST_FILER });
   d.db.transaction(() => {
     if (!d.db.query("SELECT 1 FROM task_inbox WHERE id = ? AND state = 'open'").get(r.id)) return;

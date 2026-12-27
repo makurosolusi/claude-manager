@@ -14,6 +14,7 @@ import { ReplyButton, ReplyStrip } from "../src/web/components/workspace.reply.t
 import { askAgain, discussRow, startMatter, toggle } from "../src/web/lib/chat.matter.ts";
 import { dropCarried, getReply, sendWithReply, setReply, takeReply } from "../src/web/lib/chat.reply.ts";
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
+import { useWorkspaceSend } from "../src/web/lib/workspace.send.ts";
 import { getFocusPick, setFocusPick } from "../src/web/lib/companion.focus.ts";
 import { dayOf, resetRequests, takePage } from "../src/web/lib/requests.store.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
@@ -231,6 +232,26 @@ describe("while it is read", () => {
     expect(getReply("c1")).toBeNull();
   });
 
+  test("his held words are shown until they go, each once", async () => {
+    const { hold, go } = later();
+    serve({ hold });
+    const read = startMatter("c1", to, { message: "m1" });
+    const shown: string[] = [];
+    let out!: ReturnType<typeof useWorkspaceSend>;
+    const Probe = () => { out = useWorkspaceSend("c1"); return null; };
+    await drawn(<Probe />, async () => {
+      const press = (text: string) => sendWithReply("c1", text, async () => { shown.push(`sent ${text}`); return true; }, emptyBox, () => out.hold(text));
+      const done = [press("first"), press("second")];
+      await Bun.sleep(10);
+      expect(out.pending.map((p) => [p.text, p.error])).toEqual([["first", undefined], ["second", undefined]]);
+      go();
+      await Promise.all([read, ...done]);
+      await Bun.sleep(10);
+      expect(out.pending).toEqual([]);
+    });
+    expect(shown).toEqual(["sent first", "sent second"]);
+  });
+
   test("after 5 s it goes as a plain reply and the late answer changes nothing", async () => {
     const { hold, go } = later();
     serve({ hold });
@@ -273,6 +294,33 @@ describe("while it is read", () => {
     expect(getReply("matter-reading")).toEqual(to);
     stored.set("cm.reply.matter-failed", JSON.stringify({ ...to, matter: "failed" }));
     expect(getReply("matter-failed")).toEqual({ ...to, matter: "failed" });
+  });
+});
+
+describe("a saved entry with a broken piece", () => {
+  const good = matter.pieces[0]!;
+  const broken = [{ ...good, id: "u 2" }, { ...good, id: "u3", text: undefined }, { ...good, id: "u4", kind: undefined }, null];
+  const saved = (chat: string, pieces: unknown[], out: unknown[] = []) => stored.set(`cm.reply.${chat}`, JSON.stringify({ ...to, matter: { ...matter, pieces, out } }));
+  const sendIn = async (chat: string) => {
+    let sent = "";
+    await sendWithReply(chat, "go on", async (t) => { sent = t; return true; }, emptyBox);
+    return sent;
+  };
+
+  test("keeps the good pieces", async () => {
+    saved("broken-some", [good, ...broken], [7, null]);
+    const sent = await sendIn("broken-some");
+    expect(sent).toStartWith("[Discussing again T-7 (checking): 1 message, 1 left out]");
+    expect(sent).toEndWith("\n\ngo on");
+  });
+
+  test("with none left it is a plain reply", async () => {
+    saved("broken-all", broken);
+    expect(await sendIn("broken-all")).toBe(`${replyBlock(to)}go on`);
+    saved("broken-rest-out", [good, ...broken], [good.id]);
+    expect(await sendIn("broken-rest-out")).toBe(`${replyBlock(to)}go on`);
+    stored.set("cm.reply.broken-id", JSON.stringify({ ...to, id: "m 1" }));
+    expect(await sendIn("broken-id")).toBe("go on");
   });
 });
 

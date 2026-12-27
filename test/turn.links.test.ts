@@ -5,11 +5,12 @@ import { join } from "node:path";
 import { appDir } from "../src/app.paths.ts";
 import { mapLine, newMapState, type UiEvent } from "../src/host/chat.events.ts";
 import type { KeptTurn } from "../src/host/host.condense.store.ts";
-import { ownWords } from "../src/host/manager.reattach.ts";
+import { ownWords, unreadOf } from "../src/host/manager.reattach.ts";
+import { matterBlock } from "../src/tasks/matter.line.ts";
 import { TurnLinkTracker, withTurnLinks, type TurnLinks } from "../src/host/turn.links.ts";
 import { takeMarks } from "../src/managers/topic.mark.ts";
 import type { TranscriptPage } from "../src/managers/transcript.read.ts";
-import { refLine, splitReply, stripReply } from "../src/tasks/reply.line.ts";
+import { refLine, replyBlock, splitReply, stripReply } from "../src/tasks/reply.line.ts";
 import { chat as chatIn, dbs } from "./host.condense.fixture.ts";
 import { regs } from "./manager.registry.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -108,6 +109,15 @@ describe("marks", () => {
     st.parts = { [B]: { len: sent.length, at: 0, his: true } };
     expect(mapLine({ type: "user", isReplay: true, uuid: B, message: { content: sent } }, st)).toEqual({ type: "user", uuid: B, text: "do it", parts: { len: 5, at: 0, his: true } });
     expect(() => refLine("nope")).toThrow("not a message uuid");
+  });
+});
+
+describe("his words in an unread turn", () => {
+  test("start with what he typed, not with the quoted block", () => {
+    const matterText = matterBlock({ task: 7, name: "Logout", state: "done", left: 0, pieces: [{ id: "msg_1", mine: false, at: null, kind: "answer", text: "quoted" }] });
+    const replyText = replyBlock({ id: "msg_1", mine: false, at: null, text: "quoted" });
+    for (const block of [matterText, replyText]) expect(ownWords(`${block}ship it`, undefined)).toBe("ship it");
+    expect(unreadOf(["u1"], [ownWords(`${matterText}ship it`, undefined)!]).said).toBe("ship it");
   });
 });
 

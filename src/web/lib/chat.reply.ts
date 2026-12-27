@@ -1,8 +1,8 @@
 // The message the owner is replying to: one per chat, kept in this browser until it is sent or dropped, and written in
 // front of his words as the reply block (tasks/reply.line.ts).
 import { useSyncExternalStore } from "react";
-import { replyBlock, splitReply, type Reply, type ReplyRef } from "../../tasks/reply.line.ts";
-import { matterBlock, piecesOf, type Matter } from "../../tasks/matter.line.ts";
+import { ID_ONLY, replyBlock, splitReply, type Reply, type ReplyRef } from "../../tasks/reply.line.ts";
+import { matterBlock, piecesOf, type Matter, type Piece } from "../../tasks/matter.line.ts";
 import { plainText } from "../../tasks/questions.detect.ts";
 import { titleText } from "../../control/message.mark.ts";
 import { splitPointing } from "./companion.focus.ts";
@@ -21,13 +21,26 @@ const keyOf = (chat: string): string => `cm.reply.${chat}`;
 const held = new Map<string, PendingRef | null>();
 const subs = new Set<() => void>();
 
+const KINDS: readonly string[] = ["order", "said", "answer"] satisfies Piece["kind"][];
+
+const soundPiece = (p: Piece | null): boolean => !!p && ID_ONLY.test(String(p.id)) && typeof p.text === "string" && KINDS.includes(p.kind);
+
+/** A saved matter without its broken pieces; null when nothing of it could be sent. */
+function soundMatter(m: PendingRef["matter"]): PendingRef["matter"] | null {
+  if (typeof m !== "object" || !Array.isArray(m?.pieces) || !Array.isArray(m.out) || (m.task !== null && !m.state)) return null;
+  const pieces = m.pieces.filter(soundPiece);
+  const out = m.out.filter((id) => typeof id === "string");
+  return pieces.some((p) => !out.includes(p.id)) ? { ...m, pieces, out } : null;
+}
+
 function load(chat: string): PendingRef | null {
   try {
     const v = JSON.parse(localStorage.getItem(keyOf(chat)) ?? "null") as Partial<PendingRef> | null;
-    if (typeof v?.id !== "string" || typeof v.text !== "string" || typeof v.mine !== "boolean") return null;
+    if (typeof v?.id !== "string" || !ID_ONLY.test(v.id) || typeof v.text !== "string" || typeof v.mine !== "boolean") return null;
     const { task, matter, ...ref } = v as PendingRef;
     // A read does not outlive its page: one saved while reading is a plain reply now.
-    const kept = matter === "failed" || (typeof matter === "object" && Array.isArray(matter?.pieces) && Array.isArray(matter.out)) ? { ...ref, matter } : ref;
+    const read = matter === "failed" ? matter : soundMatter(matter);
+    const kept = read ? { ...ref, matter: read } : ref;
     return Number.isSafeInteger(task) && task! > 0 ? { ...kept, task } : kept;
   } catch { return null; /* no storage, or a corrupt entry: nothing is pending */ }
 }
@@ -96,11 +109,15 @@ export function takeReply(chat: string, sent: string, typed: string): string {
 /**
  * Sends `text` with the pending reply in front of it; a send that fails makes the reply pending again (see `restore`).
  * A command (`/…`) goes as it is, or it would no longer be one.
+ * A message that has to wait is put on screen by `show`, which returns how to take it off again just before it goes.
  */
-export function sendWithReply(chat: string, text: string, send: (sent: string) => Promise<boolean>, box: () => string | null): Promise<boolean> {
+export function sendWithReply(chat: string, text: string, send: (sent: string) => Promise<boolean>, box: () => string | null, show?: () => () => void): Promise<boolean> {
   // A message held for its matter goes first: what is sent after it waits its turn.
   const ahead = held_back.get(chat);
-  if (ahead) return ahead.then(() => sendWithReply(chat, text, send, box));
+  if (ahead) {
+    const hide = show?.();
+    return ahead.then(() => { hide?.(); return sendWithReply(chat, text, send, box, show); });
+  }
   const ref = getReply(chat);
   if (!ref || text.trimStart().startsWith("/")) return send(text);
   const go = (carried: PendingRef) => {
@@ -116,7 +133,9 @@ export function sendWithReply(chat: string, text: string, send: (sent: string) =
   }
   const read = settled(chat);
   held_back.set(chat, read);
+  const hide = show?.();
   return read.then(() => {
+    hide?.();
     held_back.delete(chat);
     const now = getReply(chat);
     if (!now) return send(text); // he dropped it meanwhile
