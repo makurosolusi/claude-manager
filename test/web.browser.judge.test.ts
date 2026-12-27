@@ -42,7 +42,7 @@ describe("header line", () => {
     expect(browserVerdict(facts({ sessions: [session({ gate })] }), NOW).line).toStartWith("Boleh saya klik Log in? · ");
     setCurrentLang("en");
     const ask = { id: "p1", origin: "https://example.com", wants: ["camera" as const], at: 1, computer: "mac" };
-    expect(browserVerdict(facts({ sessions: [session({ ask, gate, attention: "example.com wants the camera" })] }), NOW)).toMatchObject({ line: "Example.com wants the camera · room for 2 more", takeOver: undefined });
+    expect(browserVerdict(facts({ sessions: [session({ ask, gate, attention: "example.com wants the camera" })] }), NOW)).toMatchObject({ line: "Example.com wants to use the camera · room for 2 more", takeOver: undefined });
     expect(browserVerdict(facts({ sessions: [session({ gate: null })] }), NOW).level).toBe("good");
   });
 

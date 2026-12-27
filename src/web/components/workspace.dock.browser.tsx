@@ -41,7 +41,7 @@ const SAY = words(
     one:"browser", many: "browsers", waits: (n: number) => (n === 1 ? "waits for you" : "wait for you"), open: "open", none: "None open",
     live: (place: string) => `Live view of ${place}`, page: "the page", waiting: "Waiting…", blank: "Blank",
     openFor: (age: string) => `${age} open`, waitsDot: "Waits for you", openDot: "Open", waitsBecause: (why: string) => `Waits for you: ${why}`, last: (step: string) => `Last: ${step}`,
-    watchOf: (name: string) => `Watch ${name}`, watch: "Watch", takeOverOf: (name: string) => `Take over ${name}`, takeOver: "Take over",
+    watchOf: (name: string) => `Watch ${name}`, watch: "Watch", answerOf: (name: string) => `Answer ${name}`, answer: "Answer", takeOverOf: (name: string) => `Take over ${name}`, takeOver: "Take over",
     actionsOf: (name: string) => `Actions for ${name}`, moreOf: (name: string) => `More actions for ${name}`,
     seen: (started: string, age: string) => `${started} · seen ${age}`, detected: (what: string) => `detected browser (${what})`, fallback: "Browser",
     noTakeOver: "A detected browser cannot be taken over.", outOfDate: (why: string) => `Detected browsers may be out of date. ${why}`,
@@ -54,7 +54,7 @@ const SAY = words(
     one:"browser", many: "browser", waits: () => "menunggu Anda", open: "terbuka", none: "Tidak ada yang terbuka",
     live: (place) => `Tampilan langsung ${place}`, page: "halaman", waiting: "Menunggu…", blank: "Kosong",
     openFor: (age) => `terbuka ${age}`, waitsDot: "Menunggu Anda", openDot: "Terbuka", waitsBecause: (why) => `Menunggu Anda: ${why}`, last: (step) => `Terakhir: ${step}`,
-    watchOf: (name) => `Tonton ${name}`, watch: "Tonton", takeOverOf: (name) => `Ambil alih ${name}`, takeOver: "Ambil alih",
+    watchOf: (name) => `Tonton ${name}`, watch: "Tonton", answerOf: (name) => `Jawab ${name}`, answer: "Jawab", takeOverOf: (name) => `Ambil alih ${name}`, takeOver: "Ambil alih",
     actionsOf: (name) => `Aksi untuk ${name}`, moreOf: (name) => `Aksi lain untuk ${name}`,
     seen: (started, age) => `${started} · terlihat ${age}`, detected: (what) => `browser terdeteksi (${what})`, fallback: "Browser",
     noTakeOver: "Browser terdeteksi tidak bisa diambil alih.", outOfDate: (why) => `List browser terdeteksi mungkin sudah lama. ${why}`,
@@ -200,7 +200,9 @@ export function ownedMeta(s: Pick<BrowserSession, "startedBy" | "owner" | "attac
  */
 export function OwnedRow({ session: s, feed, connected, now, call, onStopped, restored = false }: { session: BrowserSession; feed: BrowserFeed | null; connected: boolean; now: number; /** The call name of the manager that drives it. */ call?: string; onStopped: () => void; restored?: boolean }) {
   const name = `${browserName(s, call)} (${ownedHead(s)})`; // two browsers of one manager must not read the same beside Stop
-  const needs = waitsFor(s)?.text;
+  const wait = waitsFor(s);
+  const needs = wait?.text;
+  const answers = wait !== null && wait.kind !== "attention"; // a Yes or No stands in the live view
   const [asking, setAsking] = useState(false);
   const takeOver = () => { feed?.control(s.id, true); location.hash = watchHref(s.id); };
   const t = SAY();
@@ -218,7 +220,7 @@ export function OwnedRow({ session: s, feed, connected, now, call, onStopped, re
           {s.lastAction && <span className="flex min-w-0 items-center text-fg-subtle">{!restored && <Mark icon={History} />}<Truncate className="min-w-0">{restored ? NBSP : t.last(lastStepText(s, now))}</Truncate></span>}
           {asking ? <StopConfirm id={s.id} name={name} onStopped={() => { setAsking(false); onStopped(); }} onCancel={() => setAsking(false)} /> : (
             <div className={cn("mt-1 flex min-w-0 items-center gap-1.5", TAP_ROW)}>
-              <a href={watchHref(s.id)} aria-label={t.watchOf(name)} className={cn(buttonVariants({ size: "xs" }), "focus-ring", TAP)}>{t.watch}</a>
+              <a href={watchHref(s.id)} aria-label={answers ? t.answerOf(name) : t.watchOf(name)} className={cn(buttonVariants({ size: "xs" }), "focus-ring", TAP)}>{answers ? t.answer : t.watch}</a>
               <Button size="xs" variant="ghost" className={cn(TAP, "@max-[13rem]/act:hidden")} aria-label={t.takeOverOf(name)} disabled={restored} onClick={takeOver}>{t.takeOver}</Button>
               <StopIcon name={name} disabled={restored} onClick={() => setAsking(true)} className="@max-[13rem]/act:hidden" />
               <span className="hidden @max-[13rem]/act:inline-flex">

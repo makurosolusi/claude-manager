@@ -110,6 +110,18 @@ describe("stepLabel", () => {
     expect(failureText({ result: "denied" })).toBe("Refused");
   });
 
+  test("a click that waited for his Yes says so, not the ledger's word", () => {
+    const held = step({ decision: "deny", result: "denied", reason: "held" });
+    const no = step({ decision: "deny", result: "denied", reason: "owner-no" });
+    expect([stepLabel(held), stepLabel(no)]).toEqual(["Clicked — asked you first", "Clicked — you said No"]);
+    setCurrentLang("id");
+    try {
+      expect([stepLabel(held), stepLabel(no)]).toEqual(["Mengeklik — ditanyakan dulu ke Anda", "Mengeklik — dijawab Tidak oleh Anda"]);
+    } finally {
+      setCurrentLang("en");
+    }
+  });
+
   test("close says who closed it; other verbs read as plain words, an unknown one as itself", () => {
     expect(stepLabel(step({ verb: "close" }))).toBe("Closed the browser");
     expect(stepLabel(step({ verb: "close", reason: "idle" }))).toBe("Closed after sitting idle");

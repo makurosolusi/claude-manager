@@ -104,6 +104,25 @@ describe("sources", () => {
     expect((await r.list()).items).toEqual([]);
   });
 
+  test("a held click is one item with its question until he answers; it wins over the agent's own request; a site's question is listed", async () => {
+    const make = (callerId: string, o: Partial<StoredSession>) => claimSession(callerId, (id) => ({
+      id, owner: { callerId, agent: "coder", task: "t" }, profile: "p", clone: null, streamPort: null, daemonPid: null, createdAt: 1, lastBeat: 1, lastAction: "", url: "x.com/login", control: "agent", attention: null, headed: false, ...o,
+    }) as StoredSession);
+    const held = { key: "", verb: "click", name: "Masuk", at: 50, answer: null };
+    const s = make("s1", { gate: held, attention: "a login page", needsYouAt: 44 });
+    const asking = make("s2", { ask: { id: "p1", origin: "http://127.0.0.1:5991", wants: ["camera"], at: 3, computer: "mac" }, attention: "127.0.0.1:5991 wants to use the camera", needsYouAt: 60 });
+    const r = rig();
+    const items = (await r.list()).items;
+    expect(items.map((i) => [i.key, i.detail, i.say?.code]).sort()).toEqual([
+      [`browser:${asking.id}:60`, "127.0.0.1:5991 wants to use the camera", "browser-ask"],
+      [`browser:${s.id}:50`, "May I click Masuk?", "browser-click"],
+    ].sort());
+    updateSession(s.id, (x) => { x.gate = { ...held, answer: "no" }; x.attention = null; });
+    updateSession(asking.id, (x) => { x.ask = null; x.attention = null; });
+    await r.needs.tick();
+    expect((await r.list()).items).toEqual([]);
+  });
+
   test("a friend's request says who asks and not one of his words; the rule is the Inbox's", async () => {
     const peers = openPeersDb();
     peers.run("INSERT INTO contacts (device_id, name, sign_pub, box_pub) VALUES ('dev1', 'Budi', 'k', 'k')");

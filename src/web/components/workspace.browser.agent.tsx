@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, Hand, LocateFixed, Maximize, Minimize, Scaling } from "lucide-react";
 import { AddressBar } from "@/components/browser.addressbar.tsx";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
+import { GatePromptView, useHands } from "@/components/browser.hands.tsx";
 import { DeviceNote, PermissionPrompt } from "@/components/browser.permission.tsx";
 import { BrowserSessionMenu } from "@/components/browser.session.menu.tsx";
 import { BrowserSteps } from "@/components/browser.steps.tsx";
@@ -15,7 +16,7 @@ import { IconButton } from "@/components/ui/icon.button.tsx";
 import { inputRefused } from "@/components/browser.stage.tsx";
 import { writeClip } from "@/lib/browser.clip.ts";
 import type { NavShortcut } from "@/lib/browser.keys.ts";
-import { statusOf } from "@/lib/browser.view.ts";
+import { statusOf, waitsFor } from "@/lib/browser.view.ts";
 import { useBrowserSteps } from "@/lib/use.browser.steps.ts";
 import type { WorkspaceBrowser } from "@/lib/use.workspace.browser.ts";
 import { PANEL_FPS, popOutHash } from "@/lib/workspace.browser.ts";
@@ -122,6 +123,7 @@ export function WorkspaceBrowserAgent({ wb, chatId, visible, max, onMax, canMax,
     feed.subscribe(id, "stage", PANEL_FPS);
     return () => feed.unsubscribe(id);
   }, [feed, id, visible]);
+  const hands = useHands(id ?? "", viewed?.gate?.at ?? null, viewed?.attached?.agent ?? viewed?.owner.agent ?? "");
   const t = SAY();
   if (!wb.ready) return wb.failed
     ? <div role="alert" className="m-auto flex flex-col items-center gap-2 p-4 text-center text-sm text-tone-danger-fg">{wb.failed}<Button size="sm" variant="outline" className="max-sm:h-11" onClick={wb.retry}>{t.retry}</Button></div>
@@ -132,6 +134,8 @@ export function WorkspaceBrowserAgent({ wb, chatId, visible, max, onMax, canMax,
   const onShortcut = (k: NavShortcut) => { if (k === "address") address.current?.focus(); else feed?.nav(id, k); };
   const endIt = (s: typeof viewed) => void wb.end(s).catch((e: unknown) => onToast(t.noEnd(e instanceof Error ? e.message : String(e))));
   const signals = viewed.signals;
+  const wait = waitsFor(viewed);
+  const gate = viewed.ask ? null : (viewed.gate ?? null);
   return (
     <>
       <div className="flex flex-none flex-wrap items-center gap-1.5 border-b px-2 py-1">
@@ -145,7 +149,7 @@ export function WorkspaceBrowserAgent({ wb, chatId, visible, max, onMax, canMax,
         <IconButton label={t.window}onClick={() => window.open(`${location.pathname}${popOutHash(id)}`, "_blank", "popup,width=1100,height=800,noopener")}><ExternalLink aria-hidden className="size-4" /></IconButton>
         {canMax && <IconButton label={max ? t.restore : t.maximize}pressed={max} onClick={onMax}>{max ? <Minimize aria-hidden className="size-4" /> : <Maximize aria-hidden className="size-4" />}</IconButton>}
       </div>
-      {viewed.needsYou && <p role="status" className="flex-none border-b bg-tone-warning-bg px-3 py-1 text-xs font-medium text-tone-warning-fg">{t.needsYou(viewed.needsYou.reason)}</p>}
+      {wait?.kind === "attention" && <p role="status" className="flex-none border-b bg-tone-warning-bg px-3 py-1 text-xs font-medium text-tone-warning-fg">{t.needsYou(wait.text)}</p>}
       <DeviceNote note={viewed.deviceNote} />
       {driving
         ? <div className="flex flex-none flex-col gap-1 border-b bg-card p-1.5 text-card-foreground"><TabStrip feed={feed} id={id} enabled /><AddressBar feed={feed} id={id} fallbackUrl={viewed.url} enabled inputRef={address} /></div>
@@ -153,6 +157,7 @@ export function WorkspaceBrowserAgent({ wb, chatId, visible, max, onMax, canMax,
       <div ref={stage} className="relative min-h-0 flex-1 bg-background">
         <BrowserCanvas feed={feed} id={id} connected={connected} input={driving && !pin} variant="stage" resize={fit} fullscreenRef={stage} className="bg-muted" label={t.live(viewed.url)} placeholder={t.waiting} onShortcut={onShortcut} onBlank={setBlank} />
         <PermissionPrompt session={viewed} />
+        {gate && <GatePromptView name={gate.name} at={gate.at} busy={hands.busy} note={hands.gateNote} onAnswer={hands.answer} />}
         {pin && <PinnedStep row={pin} onLive={() => setPin(null)} />}
       </div>
       <div className="flex h-2/5 min-h-24 flex-none flex-col border-t"><BrowserSteps rows={steps.rows} loading={steps.loading} error={steps.error} onPin={setPin} pinned={pin?.n ?? null} /></div>

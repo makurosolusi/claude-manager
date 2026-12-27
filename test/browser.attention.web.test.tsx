@@ -57,4 +57,12 @@ describe("needs-you on the Browser page", () => {
     expect(html).toContain("Needs you: a CAPTCHA");
     expect(html).toContain("Hand back when you are done");
   });
+
+  test("a site's question stands in its box only, not again in the line with the server's English words", () => {
+    const ask = { id: "p1", origin: "https://example.com", wants: ["camera" as const], at: 1, computer: "mac" };
+    const html = renderToStaticMarkup(<BrowserStage session={session({ ask, attention: "example.com wants the camera" })} feed={null} now={0} error={null} onClose={noop} />);
+    expect(html.split('role="alertdialog"').length).toBe(2);
+    expect(html).not.toContain("Needs you: ");
+    expect(html).not.toContain("example.com wants the camera");
+  });
 });

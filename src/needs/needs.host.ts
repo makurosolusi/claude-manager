@@ -10,7 +10,7 @@ import { BY_RE, type Finish, type FinishAsk } from "../tasks/tasks.finish.ts";
 import { newestPicks, openQuestions } from "../tasks/questions.store.ts";
 import { requestOf } from "../tasks/tasks.store.ts";
 import { isOpen, OPEN_STATUSES } from "../tasks/tasks.types.ts";
-import { browserName, needsYouReason } from "../web/lib/browser.view.ts";
+import { browserName, waitsFor } from "../web/lib/browser.view.ts";
 import { storedAsks } from "./needs.ask.host.ts";
 import { buildNeeds, DISMISSED, PUT_OFF, type NeedsSources } from "./needs.build.ts";
 import { failedJobs, friendsAsking, toolsAsking } from "./needs.sources.ts";
@@ -110,8 +110,14 @@ export function startNeeds(d: NeedsDeps): Needs {
     const old: Slow = slow ?? { browsers: [], friends: [], jobs: [], finished: [] };
     const [browsers, friends, jobs, finished] = await Promise.all([
       read("browser", partial, old.browsers, () => readSessions().flatMap((s) => {
-        const why = needsYouReason(s);
-        return why ? [{ id: s.id, managerId: chatOf(s.attached?.callerId ?? s.owner.callerId), name: browserName(s), agent: s.startedBy === "owner" ? null : s.owner.agent, why, at: s.needsYouAt ?? s.createdAt }] : [];
+        const wait = waitsFor(s);
+        if (!wait) return [];
+        const held = wait.kind === "gate" ? s.gate! : null;
+        return [{
+          id: s.id, managerId: chatOf(s.attached?.callerId ?? s.owner.callerId), name: browserName(s), agent: s.startedBy === "owner" ? null : s.owner.agent,
+          why: wait.kind === "ask" ? (s.attention ?? wait.text) : wait.text, at: held?.at ?? s.needsYouAt ?? s.createdAt,
+          ...(held ? { click: held.name } : {}), ...(wait.kind === "ask" ? { asked: s.ask! } : {}),
+        }];
       })),
       read("friend", partial, old.friends, () => friendsAsking(now())),
       read("job", partial, old.jobs, failedJobs),

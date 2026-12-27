@@ -137,7 +137,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
       <TabStrip feed={feed} id={s.id} enabled={driving} />
       <AddressBar feed={feed} id={s.id} fallbackUrl={s.url} enabled={driving} inputRef={address} />
       <DeviceNote note={s.deviceNote} />
-      {s.attention && <p role="status" className="text-xs font-medium text-tone-warning-fg">{t.needs(s.attention)}{mine && !s.ask ? t.whenDone(handVerb(s)) : ""}</p>}
+      {s.attention && !s.ask && <p role="status" className="text-xs font-medium text-tone-warning-fg">{t.needs(s.attention)}{mine ? t.whenDone(handVerb(s)) : ""}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error.error}</p>}
       {hands.note && <p role="status" className="text-xs text-muted-foreground">{hands.note}</p>}
       <div ref={area} className="relative flex min-h-0 flex-1 items-center justify-center">

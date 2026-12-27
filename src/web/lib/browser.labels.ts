@@ -19,6 +19,7 @@ const SAY = words(
   {
     thisComputer: "This computer", on: (place: string) => ` on ${place}`,
     held: "Held: you had control", looped: "Stopped: the same step repeated", refused: (why: string) => (why ? `Refused (${why})` : "Refused"),
+    askedFirst: "Asked you first", saidNo: "You said No",
     timedOut: (secs: number) => (secs ? `Timed out after ${secs} s` : "Timed out"), pageClosed: "Page closed", notFound: "Not found",
     failed: (exit: string) => (exit ? `Failed (exit ${exit})` : "Failed"),
     opened: (place: string) => (place ? `Opened ${place}` : "Opened a page"),
@@ -40,6 +41,7 @@ const SAY = words(
   {
     thisComputer: "Komputer ini", on: (place) => ` di ${place}`,
     held: "Ditahan: Anda sedang memegang kendali", looped: "Dihentikan: langkah yang sama terus berulang", refused: (why) => (why ? `Ditolak (${why})` : "Ditolak"),
+    askedFirst: "Ditanyakan dulu ke Anda", saidNo: "Dijawab Tidak oleh Anda",
     timedOut: (secs) => (secs ? `Waktu habis setelah ${secs} dtk` : "Waktu habis"), pageClosed: "Halaman sudah tertutup", notFound: "Tidak ditemukan",
     failed: (exit) => (exit ? `Gagal (exit ${exit})` : "Gagal"),
     opened: (place) => (place ? `Membuka ${place}` : "Membuka halaman"),
@@ -98,6 +100,8 @@ export function failureText(r: Pick<LedgerRow, "result" | "reason" | "timeoutMs"
   if (r.result === "denied") {
     if (reason === "paused") return t.held;
     if (reason === "loop") return t.looped;
+    if (reason === "held") return t.askedFirst;
+    if (reason === "owner-no") return t.saidNo;
     return t.refused(withoutSignIn(reason));
   }
   if (reason === "timeout") return t.timedOut(r.timeoutMs ? Math.round(r.timeoutMs / MS_PER_S) : 0);

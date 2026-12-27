@@ -44,6 +44,9 @@ const NEEDS: NeedItem[] = [
   { requests: [{ id: "p", managerId: "m1", reasons: [], createdAt: iso(NOW) }] },
   { browsers: [{ id: "b", managerId: null, name: "Max's browser", agent: "Max", why: "a Cloudflare check", at: 1 }] },
   { browsers: [{ id: "b", managerId: null, name: "Your browser", agent: null, why: "log in to BRI", at: 1 }] },
+  { browsers: [{ id: "b", managerId: null, name: "Max's browser", agent: "Max", why: "", at: 1, click: "Masuk" }] },
+  { browsers: [{ id: "b", managerId: null, name: "Your browser", agent: null, why: "", at: 1, click: "" }] },
+  { browsers: [{ id: "b", managerId: null, name: "Max's browser", agent: "Max", why: "", at: 1, asked: { origin: "http://127.0.0.1:5991", wants: ["camera", "microphone"] } }] },
   { questions: [question("Shall I push?")] },
   { parked: [{ id: 4, managerId: "m1", title: "Check it", status: "review" as const, why: null, at: 1 }] },
   ...ENDS.map((d) => ({ chats: [chat("m1", "failed", "crash", d)] })),
@@ -113,6 +116,18 @@ describe("every code the host can send", () => {
       const { title = i.title, detail = i.detail } = inEnglish<{ title?: string; detail?: string }>(NEED_SAY, i.say!.code, i.say!.facts)!;
       expect({ code: i.say!.code, title, detail }).toEqual({ code: i.say!.code, title: i.title, detail: i.detail });
     }
+  });
+
+  test("a browser's question reads in Indonesian; unknown wanted things keep the plain line", () => {
+    const item = (asked: { origin: string; wants: string[] }, click?: string) =>
+      buildNeeds(sources({ browsers: [{ id: "b", managerId: null, name: "Max's browser", agent: "Max", why: "a login page", at: 1, ...(click === undefined ? { asked } : { click }) }] }), new Map(), NOW).items[0]!;
+    const camera = item({ origin: "http://127.0.0.1:5991", wants: ["camera", "teleport"] });
+    const unnamed = item({ origin: "", wants: [] }, "");
+    const unknown = item({ origin: "http://127.0.0.1:5991", wants: ["teleport"] });
+    expect([unnamed.detail, unknown.detail, unknown.say?.code]).toEqual(["May I click this?", "a login page", "browser"]);
+    setCurrentLang("id");
+    expect(sayOf(camera)).toEqual({ title: "Browser Max menunggu Anda", detail: "127.0.0.1:5991 ingin memakai kamera" });
+    expect(sayOf(unnamed).detail).toBe("Boleh saya klik ini?");
   });
 
   test("warnings: the same, with the name of the button", async () => {

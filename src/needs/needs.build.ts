@@ -1,4 +1,5 @@
 import type { WorkView } from "../board/work.state.ts";
+import { isPermissionName } from "../browser/browser.permissions.text.ts";
 import type { Approval } from "../host/approvals.ts";
 import { cleanLine } from "../nodes/nodes.text.ts";
 import type { PolicyRequest } from "../policy/policy.types.ts";
@@ -7,6 +8,8 @@ import type { FinishAsk } from "../tasks/tasks.finish.ts";
 import type { TaskStatus } from "../tasks/tasks.types.ts";
 import type { ToolAsk } from "../toolbox/toolbox.asks.ts";
 import { questionsOf, summarizeInput } from "../web/lib/approval.summary.ts";
+import { askSay } from "../web/lib/browser.ask.words.ts";
+import { gateQuestion } from "../web/lib/browser.hands.ts";
 import { crashWords } from "../web/lib/host.words.ts";
 import type { NeedAsk, NeedItem, NeedKind,NeedsView, OwnerQuestion, SayFacts } from "./needs.types.ts";
 
@@ -52,8 +55,8 @@ export interface NeedsSources {
   approvals: readonly Pick<Approval, "id" | "managerId" | "tool" | "kind" | "input" | "createdAt" | "expiresAt">[];
   /** Pending ones. */
   requests: readonly Pick<PolicyRequest, "id" | "managerId" | "reasons" | "createdAt">[];
-  /** `agent`: whose browser it is, as `name` says it; null for the owner's own. */
-  browsers: readonly { id: string; managerId: string | null; name: string; agent: string | null; why: string; at: number }[];
+  /** `agent`: whose browser it is, as `name` says it; null for the owner's own. `click`: the name of a held click; `asked`: a site's question. */
+  browsers: readonly { id: string; managerId: string | null; name: string; agent: string | null; why: string; at: number; click?: string; asked?: { origin: string; wants: readonly string[] } }[];
   /** Open ones. */
   questions: readonly OwnerQuestion[];
   /** Tasks parked on him without a question of their own. */
@@ -130,8 +133,19 @@ function finishedEntry(f: FinishAsk): Entry {
 }
 
 function browserEntry(b: NeedsSources["browsers"][number]): Entry {
+  const agent = b.agent && line(b.agent);
+  const base = { key: `browser:${b.id}:${b.at}`, at: b.at, managerId: b.managerId, taskId: null, title: `${line(b.name)} needs you` };
+  if (b.click !== undefined) {
+    const name = line(b.click);
+    return entry("browser", { ...base, detail: gateQuestion(name), ...say("browser-click", { agent, name }) });
+  }
+  const wants = b.asked?.wants.filter(isPermissionName) ?? [];
+  if (b.asked && wants.length) {
+    const origin = line(b.asked.origin);
+    return entry("browser", { ...base, detail: askSay(origin, wants), ...say("browser-ask", { agent, origin, wants: wants.join(",") }) });
+  }
   const why = line(b.why);
-  return entry("browser", { key: `browser:${b.id}:${b.at}`, at: b.at, managerId: b.managerId, taskId: null, title: `${line(b.name)} needs you`, detail: why, ...say("browser", { agent: b.agent && line(b.agent), why }) });
+  return entry("browser", { ...base, detail: why, ...say("browser", { agent, why }) });
 }
 
 /** A task parked on him, with no question filed; a finished one waits for his check. */

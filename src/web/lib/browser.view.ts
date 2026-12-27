@@ -62,11 +62,11 @@ export interface BrowserWait { kind: "attention" | "ask" | "gate"; text: string 
 
 /**
  * The one thing this browser waits for, or null: a site's question, then a held click, then the agent's own request. A
- * question also stands as the agent's request on the server, whose words are kept.
+ * site's question also stands as the agent's request on the server, in English: the words are made here, in the page's language.
  */
 export function waitsFor(s: Pick<BrowserSession, "attention" | "control" | "headed" | "startedBy" | "attached" | "ask" | "gate">): BrowserWait | null {
   const needs = needsYouReason(s);
-  if (s.ask) return { kind: "ask", text: needs ?? askSay(s.ask.origin, s.ask.wants) };
+  if (s.ask) return { kind: "ask", text: askSay(s.ask.origin, s.ask.wants) };
   if (s.gate && s.gate.answer === null) return { kind: "gate", text: gateQuestion(s.gate.name) };
   return needs ? { kind: "attention", text: needs } : null;
 }

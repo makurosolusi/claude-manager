@@ -1,8 +1,11 @@
+import { isPermissionName } from "../../browser/browser.permissions.text.ts";
 import { CLAUDE_TESTED_FLOOR, CLAUDE_VERSION_TABLE } from "../../claude/claude.versions.ts";
 import { jobSentence, type JobNoticeFacts } from "../../commands/job.format.ts";
 import type { Warning } from "../../host/health.ts";
 import { currentLang, words } from "../../lang/lang.ts";
 import type { NeedItem, SayFacts } from "../../needs/needs.types.ts";
+import { askSay } from "./browser.ask.words.ts";
+import { gateQuestion } from "./browser.hands.ts";
 import { fmtInt, fmtTime } from "./format.ts";
 import { crashWords, RESTART_SAY } from "./host.words.ts";
 
@@ -33,6 +36,12 @@ function reason(why = ""): string {
   return Object.hasOwn(t, why) ? t[why]! : why;
 }
 
+/** A site's question from its facts; nothing when none of the wanted things is known, so the sent line stays. */
+function asked(origin: string, wants = ""): { detail?: string } {
+  const names = wants.split(",").filter(isPermissionName);
+  return names.length ? { detail: askSay(origin, names) } : {};
+}
+
 /** "Needs you" by code (src/needs/needs.build.ts): the title, the line under it, or both; what is left out is somebody else's text and stays as sent. */
 export const NEED_SAY = words(
   {
@@ -42,6 +51,8 @@ export const NEED_SAY = words(
     "tool-waits": (f: { tool: string }) => ({ title: `${f.tool} wants your approval` }),
     "policy-change": { title: "Policy change requested" },
     browser: (f: { agent: string | null; why: string }) => ({ title: `${f.agent === null ? "Your browser" : `${f.agent}'s browser`} needs you`, detail: reason(f.why) }),
+    "browser-click": (f: { agent: string | null; name: string }) => ({ title: `${f.agent === null ? "Your browser" : `${f.agent}'s browser`} needs you`, detail: gateQuestion(f.name) }),
+    "browser-ask": (f: { agent: string | null; origin: string; wants: string }) => ({ title: `${f.agent === null ? "Your browser" : `${f.agent}'s browser`} needs you`, ...asked(f.origin, f.wants) }),
     "question-no-permission": { detail: "Your answer does not allow a push or release by itself." },
     "task-to-check": { detail: "Finished, waits for your check." },
     "chat-stopped": (f: { exit: string | null }) => ({ title: "Stopped by an error", detail: crashWords(f.exit ?? undefined) }),
@@ -62,6 +73,8 @@ export const NEED_SAY = words(
     "tool-waits": (f) => ({ title: `${f.tool} meminta izin Anda` }),
     "policy-change": { title: "Ada permintaan mengubah aturan izin" },
     browser: (f) => ({ title: f.agent === null ? "Browser Anda menunggu Anda" : `Browser ${f.agent} menunggu Anda`, detail: reason(f.why) }),
+    "browser-click": (f) => ({ title: f.agent === null ? "Browser Anda menunggu Anda" : `Browser ${f.agent} menunggu Anda`, detail: gateQuestion(f.name) }),
+    "browser-ask": (f) => ({ title: f.agent === null ? "Browser Anda menunggu Anda" : `Browser ${f.agent} menunggu Anda`, ...asked(f.origin, f.wants) }),
     "question-no-permission": { detail: "Jawaban Anda tidak otomatis mengizinkan push atau rilis." },
     "task-to-check": { detail: "Selesai, menunggu pemeriksaan Anda." },
     "chat-stopped": (f) => ({ title: "Berhenti karena error", detail: crashWords(f.exit ?? undefined) }),
