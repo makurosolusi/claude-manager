@@ -11,7 +11,7 @@ import { useWriteStatus } from "@/lib/agent.write.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import type { JobForm } from "@/lib/job.form.model.ts";
-import { jobAction, runNowDone, runNowLabel, type JobView } from "@/lib/jobs.client.ts";
+import { jobAction, jobTitle, runNowDone, runNowLabel, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
 import { altShiftLabel, FLOAT_LABEL, jobsMark, jobsWords } from "@/lib/workspace.floats.ts";
 import { useFloatOpen, type FloatBadges, type JobsData } from "@/lib/workspace.floats.use.ts";
@@ -22,8 +22,8 @@ const PANEL_ID = "jobs-float";
 export const JOBS_SHORTCUT = altShiftLabel("J", typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
 
 const SAY = words(
-  { pause: (id: string) => `pause job ${id}`, resume: (id: string) => `resume job ${id}`, run: (verb: string, id: string) => `${verb} job ${id}` },
-  { pause: (id) => `menjeda jadwal ${id}`, resume: (id) => `melanjutkan jadwal ${id}`, run: (verb, id) => `${verb} jadwal ${id}` },
+  { pause: (id: string) => `pause job ${id}`, resume: (id: string) => `resume job ${id}`, save: (id: string) => `save job ${id}`, run: (verb: string, id: string) => `${verb} job ${id}` },
+  { pause: (id) => `menjeda jadwal ${id}`, resume: (id) => `melanjutkan jadwal ${id}`, save: (id) => `menyimpan jadwal ${id}`, run: (verb, id) => `${verb} jadwal ${id}` },
 );
 
 /** Header button plus the floating Jobs panel; the badge counts running jobs, or with none running shows a red "!" for a failed run since Jobs was last opened. */
@@ -59,7 +59,8 @@ function JobsPanel({ data, changed, close, onStart }: { data: JobsData; changed:
       changed();
     } catch (e) {
       const t = SAY();
-      setProblem(COULDNT()(a === "run" ? t.run(runNowLabel(j).toLowerCase(), j.id) : t[a](j.id), e instanceof Error ? e.message : String(e)));
+      const ref = j.type === "ask" ? jobTitle(j) : j.id;
+      setProblem(COULDNT()(a === "run" ? t.run(runNowLabel(j).toLowerCase(), ref) : t[a](ref), e instanceof Error ? e.message : String(e)));
     } finally { setBusy(null); }
   };
   return (

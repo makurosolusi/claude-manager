@@ -1,3 +1,4 @@
+import { CircleDashed, Hourglass, type LucideIcon } from "lucide-react";
 import { jobSubject, type JobRun, type JobType } from "../../jobs/job.types.ts";
 import { startCap } from "./plain.names.ts";
 import type { JobListResponse, JobRunsResponse, JobView, JobWriteResponse } from "../../server/jobs.types.ts";
@@ -12,13 +13,21 @@ import { stampOf, stampText } from "./stamp.ts";
 export const JOBS_PATH = "/api/jobs";
 export type { JobRun, JobView };
 export { jobSubject };
-/** A job's name on screen: its role starts with a capital; a telegram job's text stays as the owner typed it. */
-export const jobTitle = (j: Pick<JobView, "type" | "agent" | "brief">): string => (j.type === "telegram" ? jobSubject(j) : startCap(jobSubject(j)));
+/** A job's name on screen: its role starts with a capital; a telegram or ask job's title or text stays as it is. */
+export const jobTitle = (j: Pick<JobView, "type" | "agent" | "brief" | "title">): string => (j.type === "telegram" || j.type === "ask" ? jobSubject(j) : startCap(jobSubject(j)));
+/** The draft a job still is (tried but not saved, or saved and waiting for something); none once it is on. */
+export const draftOf = (j: Pick<JobView, "status" | "draft">) => (j.status === "paused" ? j.draft : undefined);
+/** What a draft waits for, or that it was only tried. */
+export function draftText({ saved, missing }: NonNullable<JobView["draft"]>): string {
+  const t = SAY();
+  if (!saved) return t.tried;
+  return t.turnsOn(missing.map((m) => t.missing[m]).join(t.and));
+}
 
 const SAY = words(
   {
     more: (n: number) => `Show more (${n} left)`, schedule: "Schedule", loop: "Loop", telegram: "Telegram", ask: "Schedule", draft: "draft",
-    waitingOk: "Waiting for your OK", owner: "paused",errors: "paused: errors", budget: "paused: budget", noManager: "paused: no manager",
+    waitingOk: "Waiting for your OK", owner: "paused", errors: "paused: errors", budget: "paused: budget", noManager: "paused: no manager", waits: "Waiting", unsaved: "Not saved yet",
     active: "Active", done: "Done", expired: "Expired", deleted: "Deleted",
     due: "due", in: (span: string) => `in ${span}`, spend: (spent: string, cap: number) => `$${spent} of $${cap}`, running: "running", underMinute: "<1m", mins: (n: number) => `${n}m`,
     ok: "OK", failed: "failed", timeout: "timed out", skipped: "skipped", workingNow: "Working now", lastRun: (word: string, when: string) => `Last run: ${word} · ${when}`,
@@ -26,10 +35,12 @@ const SAY = words(
     sendNow: "Send now", runNow: "Run now", soon: (name: string, tg: boolean) => `${name} ${tg ? "sends within a minute" : "runs within a minute"}.`, noted: (name: string, note: string) => `${name} ${note}.`,
     could: (name: string, tg: boolean, why: string) => `${name} could not ${tg ? "send" : "start"}: ${why}`, sentJob: (name: string) => `Sent to Telegram: ${name}.`,
     started: (name: string) => `${name} started; its result shows in History.`, sending: "Sending…", starting: "Starting…",
+    missing: { claude: "Claude is signed in", telegram: "Telegram is linked", project: "the project folder exists" }, and: " and ",
+    turnsOn: (once: string) => (once ? `Turns on by itself once ${once}.` : "Turns on by itself shortly."), tried: "Only tried so far. Save it so it runs on schedule.",
   },
   {
     more: (n) => `Tampilkan lagi (${fmtInt(n)} tersisa)`, schedule: "Jadwal", loop: "Loop", telegram: "Telegram", ask: "Jadwal", draft: "draf",
-    waitingOk: "Menunggu persetujuan Anda", owner: "dijeda", errors: "dijeda: error", budget: "dijeda: anggaran", noManager: "dijeda: tidak ada manager",
+    waitingOk: "Menunggu persetujuan Anda", owner: "dijeda", errors: "dijeda: error", budget: "dijeda: anggaran", noManager: "dijeda: tidak ada manager", waits: "Menunggu", unsaved: "Belum disimpan",
     active: "Aktif", done: "Selesai", expired: "Kedaluwarsa", deleted: "Dihapus",
     due: "waktunya", in: (span) => `${span} lagi`, spend: (spent, cap) => `$${spent.replace(".", ",")} dari $${fmtInt(cap)}`, running: "berjalan", underMinute: "<1 mnt", mins: (n) => `${fmtInt(n)} mnt`,
     ok: "berhasil", failed: "gagal", timeout: "kehabisan waktu", skipped: "dilewati", workingNow: "Sedang berjalan", lastRun: (word, when) => `Terakhir: ${word} · ${when}`,
@@ -37,6 +48,8 @@ const SAY = words(
     sendNow: "Kirim sekarang", runNow: "Jalankan sekarang", soon: (name, tg) => `${name} ${tg ? "dikirim" : "dijalankan"} dalam semenit.`, noted: (name, note) => `${name} ${note}.`,
     could: (name, tg, why) => `${name} tidak bisa ${tg ? "dikirim" : "dimulai"}: ${why}`, sentJob: (name) => `Terkirim ke Telegram: ${name}.`,
     started: (name) => `${name} dimulai; hasilnya muncul di Riwayat.`, sending: "Mengirim…", starting: "Memulai…",
+    missing: { claude: "Claude masuk", telegram: "Telegram terhubung", project: "folder proyeknya ada" }, and: " dan ",
+    turnsOn: (once) => (once ? `Menyala sendiri begitu ${once}.` : "Menyala sendiri sebentar lagi."), tried: "Baru dicoba. Simpan supaya berjalan sesuai jadwal.",
   },
 );
 
@@ -53,8 +66,10 @@ export const writeJob = (method: "POST" | "PATCH" | "DELETE", path: string, body
 export const TYPE_LABEL: Readonly<Record<JobType, string>> = { get schedule() { return SAY().schedule; }, get loop() { return SAY().loop; }, get telegram() { return SAY().telegram; }, get ask() { return SAY().ask; } };
 
 /** The job's state in words and a tone; a manager's new job says it waits for the owner. */
-export function statusOf(j: JobView): { text: string; tone: ToneKey } {
+export function statusOf(j: JobView): { text: string; tone: ToneKey; icon?: LucideIcon } {
   const t = SAY();
+  const draft = draftOf(j);
+  if (draft) return draft.saved ? { text: t.waits, tone: "warning", icon: Hourglass } : { text: t.unsaved, tone: "neutral", icon: CircleDashed };
   if (j.waitingForOk) return { text: t.waitingOk, tone: "warning" };
   if (j.status === "paused") {
     const why = { owner: t.owner, errors: t.errors, budget: t.budget, "manager-missing": t.noManager, draft: t.draft }[j.pauseReason ?? "owner"];
@@ -124,8 +139,8 @@ export const runNowBusy = (j: Pick<JobView, "type">): string => (j.type === "tel
 
 const EXTEND_DAYS = 7;
 /** Runs a row action against the API. */
-export const jobAction = (a: "pause" | "resume" | "extend" | "run" | "delete", id: string) =>
+export const jobAction = (a: "pause" | "resume" | "extend" | "run" | "delete" | "save", id: string) =>
   a === "delete" ? writeJob("DELETE", `${JOBS_PATH}/${id}`) : writeJob("POST", `${JOBS_PATH}/${id}/${a}`, a === "extend" ? { days: EXTEND_DAYS } : {});
 
-/** "Schedule: Mon-Fri 09:00" or "Loop until `bun test` passes, gap 5m". */
-export const kindLabel = (j: Pick<JobView, "type" | "schedule" | "loop">): string => (j.type === "loop" ? whenLabel(j).replace(/^./, (c) => c.toUpperCase()) : `${TYPE_LABEL[j.type]}: ${whenLabel(j)}`);
+/** "Schedule: Mon-Fri 09:00" or "Loop until `bun test` passes, gap 5m"; an ask job only says when. */
+export const kindLabel = (j: Pick<JobView, "type" | "schedule" | "loop">): string => (j.type === "loop" || j.type === "ask" ? startCap(whenLabel(j)) : `${TYPE_LABEL[j.type]}: ${whenLabel(j)}`);

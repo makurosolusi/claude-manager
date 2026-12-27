@@ -1,5 +1,10 @@
 import { useState } from "react";
-import { CircleCheck, CircleMinus, CircleX, Loader, type LucideIcon } from "lucide-react";
+import { CircleCheck, CircleMinus, CircleX, Loader, MonitorSmartphone, Send, type LucideIcon } from "lucide-react";
+import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { ProjectName } from "@/components/name.mark.tsx";
+import { CENTRAL_NAME } from "@/lib/central.ts";
+import { fmtProject } from "@/lib/format.ts";
+import { lazyPage } from "@/lib/lazy.page.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
@@ -9,7 +14,7 @@ import { words } from "../../lang/lang.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { fetchJobRuns, JOBS_PATH, jobTitle, moreLabel, RUN_WORD, runSummary, runTook, runWhenAge, type JobRun, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
-import type { JobRunsResponse } from "../../server/jobs.types.ts";
+import type { JobRunRow, JobRunsResponse } from "../../server/jobs.types.ts";
 
 /** Runs the panel lists per page. */
 export const HISTORY_SHOWN = 5;
@@ -18,9 +23,11 @@ const HISTORY_POLL_MS = 15_000;
 const SAY = words(
   {
     none: "No runs yet.", more: "load more runs", loading: "Loading…", load: "load the runs", loadingRuns: "Loading runs…", runsOf: (name: string) => `Runs of ${name}`, all: "All runs and details",
+    telegram: "to your Telegram", app: "in this app",
   },
   {
     none: "Belum pernah berjalan.", more: "memuat riwayat berikutnya", loading: "Memuat…", load: "memuat riwayat", loadingRuns: "Memuat riwayat…", runsOf: (name) => `Riwayat ${name}`, all: "Semua riwayat dan rincian",
+    telegram: "ke Telegram Anda", app: "di aplikasi ini",
   },
 );
 
@@ -32,7 +39,7 @@ const ICON: Record<JobRun["status"], { icon: LucideIcon; tone: ToneKey }> = {
 /** A job's runs, newest first, `limit` per page: the first page follows `tick`, `loadMore` appends the next older page. */
 export function useRunPages(id: string, limit: number, tick: number) {
   const first = useApi<JobRunsResponse>(`${JOBS_PATH}/${id}/runs`, { limit }, tick);
-  const [more, setMore] = useState<{ items: JobRun[]; left: number; next?: number } | null>(null);
+  const [more, setMore] = useState<{ items: JobRunRow[]; left: number; next?: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // A re-read first page can overlap a loaded older page once new runs arrive: each run is listed once.
@@ -66,8 +73,26 @@ export function ShowMore({ pages }: { pages: Pick<ReturnType<typeof useRunPages>
   );
 }
 
+/** A run's full answer and whether it was sent; until its code is here, the summary stands in. */
+export const RunResult = lazyPage("RunResult", () => import("@/components/job.answer.tsx").then((m) => m.RunResultView), {
+  fallback: (p) => <span className="line-clamp-3 break-words">{p.summary}</span>,
+});
+
+/** Where a job runs: its project, or Central with its mark. */
+export function JobPlace({ project }: { project: string }) {
+  if (project) return <ProjectName name={fmtProject(project)} title={project} />;
+  return <span className="inline-flex min-w-0 items-center gap-1"><AgentAvatar role="main" manager size={20} decorative />{CENTRAL_NAME}</span>;
+}
+
+/** Where an ask job's answer goes. */
+export function JobDelivery({ deliver }: { deliver: JobView["deliver"] }) {
+  if (!deliver) return null;
+  const Icon = deliver === "telegram" ? Send : MonitorSmartphone;
+  return <span className="inline-flex items-center gap-1 text-muted-foreground"><Icon aria-hidden className="size-3 shrink-0" />{SAY()[deliver]}</span>;
+}
+
 /** One run: status icon, local start time, how long it took and what it did (wraps; never wider than the panel). */
-export function HistoryRow({ j, r, now }: { j: Pick<JobView, "type">; r: JobRun; now: number }) {
+export function HistoryRow({ j, r, now }: { j: Pick<JobView, "type">; r: JobRunRow; now: number }) {
   const { icon: Icon, tone } = ICON[r.status];
   const summary = runSummary(j, r);
   return (
@@ -75,14 +100,14 @@ export function HistoryRow({ j, r, now }: { j: Pick<JobView, "type">; r: JobRun;
       <Icon aria-hidden className={cn("mt-0.5 size-3.5 shrink-0", TONE_CLASSES[tone].text)} />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="text-muted-foreground tabular-nums"><span className="sr-only">{RUN_WORD[r.status]}, </span><time dateTime={r.startedAt}>{runWhenAge(r.startedAt, now)}</time> · {runTook(r)}</span>
-        <span title={summary} className="line-clamp-3 break-words">{summary}</span>
+        {r.text || r.sent ? <RunResult text={r.text} sent={r.sent} summary={summary} /> : <span title={summary} className="line-clamp-3 break-words">{summary}</span>}
       </div>
     </li>
   );
 }
 
 /** The newest runs of one job, shown under its row, `pageSize` at a time with Show more; a link opens the job's page. */
-export function JobHistory({ j, pageSize = HISTORY_SHOWN, version = 0 }: { j: Pick<JobView, "id" | "type" | "agent" | "brief">; pageSize?: number; version?: number }) {
+export function JobHistory({ j, pageSize = HISTORY_SHOWN, version = 0 }: { j: Pick<JobView, "id" | "type" | "agent" | "brief" | "title">;pageSize?: number; version?: number }) {
   const pages = useRunPages(j.id, pageSize, useNow(HISTORY_POLL_MS) + version);
   const now = useNow();
   const t = SAY();

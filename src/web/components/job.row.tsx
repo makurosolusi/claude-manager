@@ -1,20 +1,20 @@
-import { useState } from "react";
-import { ChevronDown, Ellipsis, Sparkles } from "lucide-react";
+import { useState, useSyncExternalStore } from "react";
+import { CalendarClock, ChevronDown, Ellipsis, Sparkles } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { type Column } from "@/components/data.table.tsx";
-import { JobHistory } from "@/components/job.history.tsx";
-import { ProjectName } from "@/components/name.mark.tsx";
+import { JobDelivery, JobHistory, JobPlace } from "@/components/job.history.tsx";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
-import { fmtProject } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { jobButton, jobSentence, type JobSentence } from "@/lib/job.sentence.ts";
-import { jobTitle, kindLabel, RUNS_PAGE, runNowLabel, spendText, type JobView } from "@/lib/jobs.client.ts";
+import { draftOf, jobAction, jobTitle, kindLabel, RUNS_PAGE, runNowLabel, spendText, statusOf, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
+import { isEndless } from "../../jobs/job.types.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -22,11 +22,13 @@ const SAY = words(
     actions: "Job actions", more: (name: string) => `More actions for ${name}`, details: "Runs and details", edit: "Edit", pause: "Pause", resume: "Resume", extend: "Extend 7 days", del: "Delete",
     open: "Open", fresh: "New", toggle: (open: boolean, name: string) => `${open ? "Hide" : "Show"} the runs of ${name}`, history: "History",
     job: "Job", today: (spend: string) => `${spend} today`, actionsColumn: "Actions", named: (label: string, name: string) => `${label}: ${name}`,
+    save: "Save", saveJob: (name: string) => `save ${name}`,
   },
   {
     actions: "Tindakan tugas terjadwal", more: (name) => `Tindakan lain untuk ${name}`, details: "Kali jalan dan rincian", edit: "Ubah", pause: "Jeda", resume: "Lanjutkan", extend: "Perpanjang 7 hari", del: "Hapus",
     open: "Buka", fresh: "Baru", toggle: (open, name) => `${open ? "Sembunyikan" : "Tampilkan"} kali jalan ${name}`, history: "Riwayat",
     job: "Tugas terjadwal", today: (spend) => `${spend} hari ini`, actionsColumn: "Tindakan", named: (label, name) => `${label}: ${name}`,
+    save: "Simpan", saveJob: (name) => `menyimpan ${name}`,
   },
 );
 
@@ -39,6 +41,7 @@ const open = (j: JobView) => j.status === "active" || j.status === "paused" || j
 
 /** The "More actions" menu of one job; a reader (read-only dashboard) gets only the link to the detail page. */
 export function JobRowMenu({ j, canWrite, onAct }: { j: JobView; canWrite: boolean; onAct: OnAct }) {
+  const draft = draftOf(j);
   const item = (a: JobAction, label: string, danger?: boolean) => (
     <button key={a} type="button" role="menuitem" className={cn(ITEM, danger && "border-t text-tone-danger-fg")} onClick={(e) => closeMenu(e, () => onAct(a, j))}>{label}</button>
   );
@@ -51,8 +54,8 @@ export function JobRowMenu({ j, canWrite, onAct }: { j: JobView; canWrite: boole
         {canWrite && j.status !== "done" && item("edit", say.edit)}
         {canWrite && j.status === "active" && item("run", runNowLabel(j))}
         {canWrite && j.status === "active" && item("pause", say.pause)}
-        {canWrite && j.status === "paused" && item("resume", say.resume)}
-        {canWrite && open(j) && item("extend", say.extend)}
+        {canWrite && j.status === "paused" && !draft && item("resume", say.resume)}
+        {canWrite && open(j) && !isEndless(j) && item("extend", say.extend)}
         {canWrite && item("delete", say.del, true)}
       </div>
     </Popover>
@@ -67,39 +70,80 @@ export function JobLine({ j }: { j: JobView }) {
   return <span title={j.lastResult ?? s.text} className={cn("line-clamp-3 text-sm [overflow-wrap:anywhere]", LEVEL_TEXT[s.level])}>{s.text}</span>;
 }
 
+/** An agent job's face; an ask job has no agent: a calendar tile, or Central's face when it works with the app's own data. */
+export function JobFace({ j, size }: { j: Pick<JobView, "type" | "agent" | "project" | "needs">; size: number }) {
+  if (j.type !== "ask") return <AgentAvatar role={j.agent || j.type} size={size} decorative />;
+  if (j.needs?.includes("app") || (!j.project && j.needs?.includes("project"))) return <AgentAvatar role="main" manager size={size} decorative />;
+  return (
+    <span data-ask-face style={{ width: size, height: size }} className="inline-flex shrink-0 items-center justify-center rounded-md bg-foreground/[0.06] text-muted-foreground">
+      <CalendarClock aria-hidden className="size-3/5" />
+    </span>
+  );
+}
+
+// Save happens here, and the list page is not told to read again: the saved job stands in for the row until the list is newer.
+const savedJobs = new Map<string, JobView>();
+const savedListeners = new Set<() => void>();
+const onSaved = (l: () => void) => { savedListeners.add(l); return () => void savedListeners.delete(l); };
+function useSaved(j: JobView): JobView {
+  const read = () => savedJobs.get(j.id);
+  const s = useSyncExternalStore(onSaved, read, read);
+  return s && s.updatedAt > j.updatedAt ? s : j;
+}
+
 interface RowProps { j: JobView; canWrite: boolean; onAct: OnAct; busy?: boolean }
 
 /** The one labelled button of a row, and the ⋯ menu. */
-function JobActions({ j, canWrite, onAct, busy }: RowProps) {
+function JobActions({ j: listed, canWrite, onAct, busy }: RowProps) {
+  const j = useSaved(listed);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   const t = SAY();
   const kind = jobButton(j, canWrite);
   const name = jobTitle(j);
+  const label = kind === "run" ? runNowLabel(j) : kind === "save" ? t.save : t.resume;
+  const save = async () => {
+    setSaving(true);
+    setProblem(null);
+    try {
+      savedJobs.set(j.id, (await jobAction("save", j.id)).job);
+      savedListeners.forEach((l) => l());
+    } catch (e) {
+      setProblem(COULDNT()(t.saveJob(name), e instanceof Error ? e.message : String(e)));
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
-    <span className="flex items-center justify-end gap-1">
+    <span className="flex flex-wrap items-center justify-end gap-1">
       {kind === "open"
         ? <a href={hashHref(`/jobs/${j.id}`)} title={j.id} aria-label={t.named(t.open, name)} className={cn(buttonVariants({ size: "sm", variant: "outline" }), "max-sm:min-h-11")}>{t.open}</a>
-        : <Button size="sm" variant="outline" title={j.id} aria-label={t.named(kind === "run" ? runNowLabel(j) : t.resume, name)} disabled={busy} className="max-sm:min-h-11" onClick={() => onAct(kind, j)}>
-          {kind === "run" ? runNowLabel(j) : t.resume}
+        : <Button size="sm" variant={kind === "save" ? "default" : "outline"} title={j.id} aria-label={t.named(label, name)} disabled={busy || saving} className="max-sm:min-h-11" onClick={() => (kind === "save" ? void save() : onAct(kind, j))}>
+          {label}
         </Button>}
       <JobRowMenu j={j} canWrite={canWrite} onAct={onAct} />
+      {problem && <span role="alert" className="basis-full text-xs whitespace-normal text-tone-danger-fg">{problem}</span>}
     </span>
   );
 }
 
 /** One job: face and name, its sentence, project and spend, and its runs behind History. Below sm the actions sit here. */
-function JobCell({ j, highlight, canWrite, onAct, busy }: RowProps & { highlight?: string | null }) {
+function JobCell({ j: listed, highlight, canWrite, onAct, busy }: RowProps & { highlight?: string | null }) {
+  const j = useSaved(listed);
   const [shown, setShown] = useState(false);
   const t = SAY();
   const name = jobTitle(j);
+  const status = draftOf(j) ? statusOf(j) : null;
   return (
     // The shared table rules its rows; a list of jobs is told apart by space and the row's hover.
     <span className="flex min-w-0 flex-col items-start gap-1 py-2 whitespace-normal [tr:has(&)]:border-b-0">
       <span className={cn("flex min-w-0 items-center gap-2 rounded-md", j.id === highlight && "-m-1 bg-tone-success-bg p-1 ring-2 ring-tone-success-border")}>
-        <AgentAvatar role={j.agent || j.type} size={28} decorative />
+        <JobFace j={j} size={28} />
         <span className="flex min-w-0 flex-col">
-          <span className="flex min-w-0 items-center gap-1.5">
+          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
             <a href={hashHref(`/jobs/${j.id}`)} title={j.id} className="min-w-0 rounded-sm font-medium outline-hidden [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:relative max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-3">{name}</a>
             {j.id === highlight && <ToneBadge tone="success" icon={Sparkles}>{t.fresh}</ToneBadge>}
+            {status && <ToneBadge tone={status.tone} icon={status.icon!}>{status.text}</ToneBadge>}
           </span>
           <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]" title={j.brief}>{kindLabel(j)}</span>
         </span>
@@ -108,7 +152,8 @@ function JobCell({ j, highlight, canWrite, onAct, busy }: RowProps & { highlight
       <span data-under-name className="flex min-w-0 flex-col items-start gap-1 pl-9">
         <JobLine j={j} />
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground tabular-nums">
-          <ProjectName name={fmtProject(j.project)} title={j.project} />
+          <JobPlace project={j.project} />
+          {j.type === "ask" && <JobDelivery deliver={j.deliver} />}
           <span>{t.today(spendText(j))}</span>
           {(j.lastRun || j.runs > 0) && (
             <Button size="xs" variant="ghost" aria-expanded={shown} aria-label={t.toggle(shown, name)} className="max-sm:min-h-11" onClick={() => setShown((o) => !o)}>

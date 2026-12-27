@@ -1,9 +1,10 @@
 // How each scheduled job stands, in one sentence; the order of the list, the one button and the page's verdict. Pure.
 import { nextDue } from "../../jobs/job.next.ts";
+import { isEndless } from "../../jobs/job.types.ts";
 import { words } from "../../lang/lang.ts";
 import type { VerdictLevel } from "@/components/verdict.line.tsx";
 import { fmtInt, plural } from "./format.ts";
-import { fmtNext, fmtRelative, jobTitle, runSummary, runWhen, type JobView } from "./jobs.client.ts";
+import { draftOf, draftText, fmtNext, fmtRelative, jobTitle, runSummary, runWhen, type JobView } from "./jobs.client.ts";
 
 const SAY = words(
   {
@@ -18,6 +19,7 @@ const SAY = words(
     count: (n: number) => plural(n, "job"), shown: (n: number) => `${plural(n, "job")} shown, more not loaded`,
     allPaused: (jobs: string, n: number) => `${jobs}, ${n === 1 ? "paused" : n === 2 ? "both paused" : "all paused"}`,
     idle: (jobs: string) => `${jobs}, none scheduled`, somePaused: (n: number) => `${n} paused`,
+    vDraft: (n: number) => `${plural(n, "job")} waiting to turn on`,
   },
   {
     waiting: "Menunggu persetujuan Anda.", done: "Selesai. Tidak akan jalan lagi.", expired: "Kedaluwarsa. Perpanjang untuk memakainya lagi.",
@@ -31,6 +33,7 @@ const SAY = words(
     count: (n) => `${fmtInt(n)} tugas terjadwal`, shown: (n) => `${fmtInt(n)} tugas terjadwal ditampilkan, sisanya belum dimuat`,
     allPaused: (jobs, n) => `${jobs}, ${n === 1 ? "dijeda" : n === 2 ? "keduanya dijeda" : "semuanya dijeda"}`,
     idle: (jobs) => `${jobs}, tidak ada yang terjadwal`, somePaused: (n) => `${fmtInt(n)} dijeda`,
+    vDraft: (n) => `${fmtInt(n)} tugas terjadwal menunggu untuk menyala`,
   },
 );
 
@@ -57,8 +60,14 @@ export interface JobSentence { level: "good" | "warn" | "bad"; text: string }
 
 export function jobSentence(j: JobView, now: number): JobSentence {
   const t = SAY();
+  const draft = draftOf(j);
+  if (draft) {
+    if (draft.saved) return { level: "warn", text: draftText(draft) };
+    const failed = failure(j);
+    return { level: failed ? "bad" : "good", text: [failed, draftText(draft)].filter(Boolean).join(" ") };
+  }
   if (j.waitingForOk) return { level: "warn", text: t.waiting };
-  if (j.status === "done") return { level: "good", text: t.done };
+  if (j.status === "done" || (isEndless(j) && j.status === "expired")) return { level: "good", text: t.done };
   if (j.status !== "active" && j.status !== "paused") return { level: "warn", text: t.expired };
   if (j.status === "paused") {
     if (j.pauseReason === "errors") return { level: "bad", text: [t.errors(j.failStreak), failure(j)].filter(Boolean).join(" ") };
@@ -75,16 +84,21 @@ export function jobSentence(j: JobView, now: number): JobSentence {
   return { level: "good", text: `${next} ${last}` };
 }
 
-export type JobButtonKind = "resume" | "run" | "open";
+export type JobButtonKind = "resume" | "run" | "open" | "save";
 
-/** The one button of a job: Open for a failure, a run in progress, a finished job or a reader; else Resume or Run now. */
+/** The one button of a job: Save for a tried draft; Open for a waiting draft, a failure, a run in progress, a finished job or a reader; else Resume or Run now. */
 export function jobButton(j: JobView, canWrite: boolean): JobButtonKind {
-  if (!canWrite || jobFailed(j) || running(j)) return "open";
+  const draft = draftOf(j);
+  if (canWrite && draft && !draft.saved) return "save";
+  if (!canWrite || draft || jobFailed(j) || running(j)) return "open";
   return j.status === "paused" ? "resume" : j.status === "active" ? "run" : "open";
 }
 
-const rank = (j: JobView): number =>
-  jobFailed(j) ? 0 : j.waitingForOk ? 1 : running(j) ? 2 : j.status === "active" ? 3 : j.status === "paused" ? 4 : 5;
+const rank = (j: JobView): number => {
+  const draft = draftOf(j);
+  if (draft) return draft.saved ? 1 : 1.5;
+  return jobFailed(j) ? 0 : j.waitingForOk ? 1 : running(j) ? 2 : j.status === "active" ? 3 : j.status === "paused" ? 4 : 5;
+};
 const due = (j: JobView): number => (j.status === "active" && j.nextDueAt ? Date.parse(j.nextDueAt) : Number.MAX_SAFE_INTEGER);
 
 /** Failed, waiting for the owner, running, next due, paused, done; otherwise as served. */
@@ -102,11 +116,13 @@ export function jobsVerdict(jobs: readonly JobView[], more: boolean, now: number
   if (failed) return { level: "bad", title: t.vFailed(failed), line: next || count };
   if (waiting) return { level: "warn", title: t.vWaiting(waiting), line: next || count };
   if (busy) return { level: "good", title: t.vRunning(busy), line: next || count };
-  const paused = jobs.filter((j) => j.status === "paused");
+  const held = jobs.filter((j) => draftOf(j)?.saved).length;
+  if (held && !next) return { level: "warn", title: t.vDraft(held), line: count };
+  const paused = jobs.filter((j) => j.status === "paused" && !draftOf(j));
   if (next) return { level: "good", title: next, line: paused.length ? `${count} · ${t.somePaused(paused.length)}` : count };
   if (paused.length === jobs.length) {
-    const held = paused.some((j) => j.pauseReason === "budget" || j.pauseReason === "manager-missing");
-    return { level: held ? "warn" : "unknown", title: t.allPaused(count, paused.length), line: "" };
+    const blocked = paused.some((j) => j.pauseReason === "budget" || j.pauseReason === "manager-missing");
+    return { level: blocked ? "warn" : "unknown", title: t.allPaused(count, paused.length), line: "" };
   }
   return { level: "unknown", title: t.idle(count), line: paused.length ? t.somePaused(paused.length) : "" };
 }
