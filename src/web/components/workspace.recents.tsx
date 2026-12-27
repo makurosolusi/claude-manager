@@ -1,5 +1,6 @@
 import { useState, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
-import { LoaderCircle, Pin } from "lucide-react";
+import { Pin } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { ChatPeek } from "@/components/chat.peek.tsx";
 import { ChatMenuButton, type ChatActions } from "@/components/workspace.chat.menu.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -75,7 +76,7 @@ export function PastRow({ id, title, agent, by, lastTs, busy, disabled, onOpen, 
         onClick={(e) => { if (select.mode || isSelectClick(e)) select.pick(e.shiftKey); else onOpen(); }}>
         {select.mode && <SelectMark on={select.on} />}
         <Lines title={title}><RowMeta who={whoOf({ agent })} mark={null} words="" at={lastTs} /></Lines>
-        {busy && <LoaderCircle aria-label={SAY().opening} className="size-3.5 flex-none motion-safe:animate-spin" />}
+        {busy && <span role="img" aria-label={SAY().opening} className="inline-flex flex-none"><ActMark act="look" className="text-current" /></span>}
       </button>
       <ChatPeek session={id} words="" hint={by ? `${title}\n${by}` : title} />
       {onArchive && <ChatMenuButton title={title} chat={{ onRename: onRename && (() => setEditing(true)), onSelect: () => select.pick(false), onArchive, onDelete }} />}

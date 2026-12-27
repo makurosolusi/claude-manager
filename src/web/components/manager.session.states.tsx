@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { words } from "../../lang/lang.ts";
-import { LoaderCircle, TriangleAlert, WifiOff } from "lucide-react";
+import { TriangleAlert, WifiOff } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { RUN_HINT } from "@/components/approval.parts.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { isHostDownText } from "@/lib/host.down.ts";
@@ -66,7 +67,7 @@ export function HostDown({ cause, canStart, onStarted, stoppedByOwner = false }:
         <p className="flex items-start gap-2"><WifiOff aria-hidden className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 break-words">{stoppedByOwner ? SAY().stopped : isHostDownText(cause) ? cause : SAY().down(cause)}</span></p>
         {canStart && (
           <div className="flex flex-wrap gap-2">
-            <Button className="max-sm:min-h-11 sm:w-fit" disabled={busy} onClick={() => void start()}>{busy ? SAY().starting : SAY().start}</Button>
+            <Button className="max-sm:min-h-11 sm:w-fit" busy={busy && "run"} onClick={() => void start()}>{busy ? SAY().starting : SAY().start}</Button>
             <Button variant="outline" className="max-sm:min-h-11 sm:w-fit" onClick={() => location.reload()}>{SAY().reload}</Button>
           </div>
         )}
@@ -94,7 +95,7 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
 export function ReconnectingBanner() {
   return (
     <p role="status" className="flex items-center justify-center gap-1.5 bg-tone-warning-bg px-3 py-0.5 text-xs text-tone-warning-fg">
-      <LoaderCircle aria-hidden className="size-3 motion-safe:animate-spin" /> {SAY().reconnecting}
+      <ActMark act="web" size={12} className="text-current" />{SAY().reconnecting}
     </p>
   );
 }

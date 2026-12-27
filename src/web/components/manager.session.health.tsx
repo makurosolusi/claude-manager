@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CircleAlert, CircleCheck, Info, LoaderCircle, TriangleAlert, X } from "lucide-react";
+import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from "lucide-react";
 import type { HealthItem } from "../../server/managers.types.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
@@ -49,8 +49,8 @@ function PrimaryAction({ item, readOnly, busy, handlers, update, onUpdate }: { i
   const label = sayWarning(item).action;
   if (a.verb === CLAUDE_UPDATE_VERB && canUpdateClaude(readOnly)) {
     return (
-      <Button size="sm" disabled={update?.busy} onClick={onUpdate} className="max-sm:min-h-11">
-        {update?.busy && <LoaderCircle aria-hidden className="motion-safe:animate-spin" />}{update?.busy ? SAY().updating : label}
+      <Button size="sm" busy={update?.busy && "tool"} onClick={onUpdate} className="max-sm:min-h-11">
+        {update?.busy ? SAY().updating : label}
       </Button>
     );
   }
@@ -86,7 +86,7 @@ function ClaudeCheck({ item, readOnly, recheck, onRecheck }: { item: HealthItem;
     <span className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 text-xs opacity-80">
       {item.claude.path && <code className="font-mono [overflow-wrap:anywhere]">{item.claude.path}</code>}
       <span>{checkedText(item.claude.checkedAt)}</span>
-      {!readOnly && item.primaryAction.verb !== CLAUDE_RECHECK_VERB && <Button size="sm" variant="ghost" disabled={recheck} onClick={onRecheck} className="h-6 px-2 max-sm:min-h-11">{recheck ? SAY().checking : SAY().recheck}</Button>}
+      {!readOnly && item.primaryAction.verb !== CLAUDE_RECHECK_VERB && <Button size="sm" variant="ghost" busy={recheck && "look"} onClick={onRecheck}className="h-6 px-2 max-sm:min-h-11">{recheck ? SAY().checking : SAY().recheck}</Button>}
     </span>
   );
 }
@@ -138,7 +138,7 @@ export function HealthStrip({ health, readOnly, busy, handlers, onClose, inStack
             <s.icon aria-hidden className="size-4 shrink-0" />
             <span className={MESSAGE}>{text}</span>
             {h.primaryAction.verb === CLAUDE_RECHECK_VERB && !readOnly
-              ? <Button size="sm" variant="outline" disabled={recheck} onClick={onRecheck} className="max-sm:min-h-11">{recheck ? t.checking : action}</Button>
+              ? <Button size="sm" variant="outline" busy={recheck && "look"} onClick={onRecheck}className="max-sm:min-h-11">{recheck ? t.checking : action}</Button>
               : h.primaryAction.verb === CLAUDE_NEWEST_UNDO_VERB && !readOnly
               ? <Button size="sm" variant="outline" disabled={recheck} onClick={onUndoNewest} className="max-sm:min-h-11">{action}</Button>
               : <PrimaryAction item={h} readOnly={readOnly} busy={busy} handlers={handlers} update={update} onUpdate={onUpdate} />}

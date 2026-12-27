@@ -1,4 +1,5 @@
-import { CircleAlert, LoaderCircle } from "lucide-react";
+import { CircleAlert } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { useRef, type ComponentProps } from "react";
 import { flushSync } from "react-dom";
 import { words } from "../../lang/lang.ts";
@@ -127,7 +128,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         </div>
         {/* No height of its own: it lies over the chat, so no row moves when it comes or goes. */}
         <div className="relative z-10 h-0">
-          {catchingUp && <p role="status" className="absolute top-1 left-1/2 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3 py-1 text-xs text-muted-foreground shadow-md"><LoaderCircle aria-hidden className="size-3 motion-safe:animate-spin" />{SAY().catching}</p>}
+          {catchingUp && <p role="status" className="absolute top-1 left-1/2 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3 py-1 text-xs text-muted-foreground shadow-md"><ActMark act="look" size={12} className="text-current" />{SAY().catching}</p>}
         </div>
         <CardJourneys chat={id} journeys={board.board?.journeys} team={facts.joined && <ActivityStrip {...strip!} />}>
           <ActiveBody manager={m} data={data} facts={facts} onSignIn={onSignIn} over={place === "sheet" && sideView} />

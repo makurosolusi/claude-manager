@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { ArrowUpDown, LoaderCircle } from "lucide-react";
+import { ArrowUpDown } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { words } from "../../lang/lang.ts";
 import { ContextMenu, type MenuItem } from "@/components/workspace.context.menu.tsx";
 import { IconButton } from "@/components/workspace.panel.ui.tsx";
@@ -20,7 +21,7 @@ export function SizeCell({ size }: { size: number | null }) {
 
 /** "Downloading…" with, for a folder zip, the size to expect (the browser's own download has no progress the page can read). */
 export function DownloadingCell({ estimate }: { estimate?: number }) {
-  return <span role="status" className="inline-flex flex-none items-center gap-1 text-xs text-muted-foreground"><LoaderCircle aria-hidden className="size-3.5 motion-safe:animate-spin" />{SAY().downloading}{estimate === undefined ? "" : ` ~${formatSize(estimate)}`}…</span>;
+  return <span role="status" className="inline-flex flex-none items-center gap-1 text-xs text-muted-foreground"><ActMark act="send" className="text-current" />{SAY().downloading}{estimate === undefined ? "" : ` ~${formatSize(estimate)}`}…</span>;
 }
 
 /** The toolbar's Sort button and the menu it opens. */
