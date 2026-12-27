@@ -87,7 +87,8 @@ There is no migration: the event names already exist and history is append-only.
 ## Wave 2: sharing with the owner's yes (T-2029)
 **Rules**
 - A version reaches other projects only when its tests passed, another worker reviewed it, and the owner said yes. There is no exception for harmless tools.
-- A yes covers later versions that reach no further, as before. A version that reaches further asks again; until he answers, the approved one stays live.
+- A yes covers later versions that reach no further **and were made in the same project** as the version he said yes to. Any other version asks again; until he answers, the approved one stays live. Reading a project's files is further than not touching them, also without internet.
+- **Undo** takes back his answer, a yes or a no: it counts as never given, so the question comes back (event `unanswered`).
 - **No** means "stays in the project it was made in": it still runs there, as before he was asked. Archive is the way to stop a tool altogether.
 - After a No he is not asked again for later versions that reach at least as far. The tool's page keeps a button to share it after all.
 - **Stop sharing** takes back every standing yes of the tool. It goes home at once and does not fall back to an older shared version.
@@ -104,7 +105,7 @@ interface ToolAsk { id: string; version: number; sha256: string; reach: ToolboxR
 toolAsks(log: (line: string) => void): ToolAsk[]
 // src/toolbox/toolbox.host.types.ts, the args of "tools.owner"
 | { action: "archive" | "restore" | "withdraw"; id; by; key? }
-| { action: "approve" | "refuse"; id; version; sha256; by; key? }
+| { action: "approve" | "refuse" | "unanswer"; id; version; sha256; by; key? }
 ```
 The sha256 covers `tool.json`, which holds the reach, so version and sha256 are exactly what he was shown.
 
