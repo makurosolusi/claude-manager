@@ -8,6 +8,7 @@ import { getJson } from "./api.client.ts";
 import { sendJson } from "./api.write.ts";
 import { fmtClock, fmtDuration, fmtInt, fmtRelative, fmtTime } from "./format.ts";
 import type { ToneKey } from "./color.tokens.ts";
+import { whenText } from "./job.ask.ts";
 import { stampOf, stampText } from "./stamp.ts";
 
 export const JOBS_PATH = "/api/jobs";
@@ -142,5 +143,8 @@ const EXTEND_DAYS = 7;
 export const jobAction = (a: "pause" | "resume" | "extend" | "run" | "delete" | "save", id: string) =>
   a === "delete" ? writeJob("DELETE", `${JOBS_PATH}/${id}`) : writeJob("POST", `${JOBS_PATH}/${id}/${a}`, a === "extend" ? { days: EXTEND_DAYS } : {});
 
-/** "Schedule: Mon-Fri 09:00" or "Loop until `bun test` passes, gap 5m"; an ask job only says when. */
-export const kindLabel = (j: Pick<JobView, "type" | "schedule" | "loop">): string => (j.type === "loop" || j.type === "ask" ? startCap(whenLabel(j)) : `${TYPE_LABEL[j.type]}: ${whenLabel(j)}`);
+/** "Schedule: Working days at 09:00" or "Loop until `bun test` passes, gap 5m"; an ask job only says when. A schedule is worded as on the ask card. */
+export const kindLabel = (j: Pick<JobView, "type" | "schedule" | "loop">): string => {
+  const when = j.schedule ? whenText(j.schedule) : whenLabel(j);
+  return j.type === "loop" || j.type === "ask" ? startCap(when) : `${TYPE_LABEL[j.type]}: ${when}`;
+};

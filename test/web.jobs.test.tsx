@@ -48,7 +48,7 @@ test("status chips say what the job is doing, and why it is paused", () => {
 test("a row shows the agent, type and schedule, project, its sentence, the last result on hover and spend against the cap", () => {
   const html = table([job({ lastResult: "3 new issues" }), job({ id: "j2", status: "paused", pauseReason: "errors", failStreak: 2, type: "loop", schedule: undefined, loop: { checkCmd: "bun test", gapMin: 5 }, nextDueAt: undefined })]);
   expect(html).toContain("researcher");
-  expect(html).toContain("Schedule: Mon-Fri 09:00");
+  expect(html).toContain("Schedule: Working days at 09:00");
   expect(html).toContain("Loop until `bun test` passes, gap 5m");
   expect(html).toContain("acme/app");
   expect(html).toContain("3 new issues");

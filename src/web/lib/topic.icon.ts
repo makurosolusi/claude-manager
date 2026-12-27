@@ -37,9 +37,10 @@ const TABLE: readonly (readonly [LucideIcon, string])[] = [
 ];
 const ROWS = TABLE.map(([icon, list]) => [icon, list.split(" ")] as const);
 
-/** The picture of what a request named `name` is about; `ClipboardList` when no word says. */
+/** The picture of what a request named `name` is about; `ClipboardList` when no word says. Paths are no words of it. */
 export function topicIcon(name: string): LucideIcon {
-  const parts = name.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const prose = name.toLowerCase().split(/\s+/).filter((w) => !/[/\\]/.test(w)).join(" ");
+  const parts = prose.match(/[\p{L}\p{N}]+/gu) ?? [];
   // A word also counts without Indonesian "-nya" or a plural "s"; two neighbours count as one "a-b" term.
   const found = new Set(parts.flatMap((w, i) => [w, w.replace(/nya$/, ""), w.replace(/s$/, ""), `${w}-${parts[i + 1]}`]));
   return ROWS.find(([, list]) => list.some((w) => found.has(w)))?.[0] ?? ClipboardList;

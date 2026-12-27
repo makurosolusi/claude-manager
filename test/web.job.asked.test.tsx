@@ -38,7 +38,7 @@ const inIndonesian = (f: () => void) => {
 test("an active ask job shows its title, when, Central, where it goes and Run now; no agent face, limit or expiry", () => {
   inIndonesian(() => {
     const html = table([job()]);
-    for (const part of [">5 berita AI terbaru</a>", ">Tiap hari 07:00<", "Central", "ke Telegram Anda", ">Jalankan sekarang<", "data-ask-face"]) expect(html).toContain(part);
+    for (const part of [">5 berita AI terbaru</a>", ">Setiap hari 07.00<", "Central", "ke Telegram Anda", ">Jalankan sekarang<", "data-ask-face"]) expect(html).toContain(part);
     for (const no of ["Jadwal:", "dijeda", "Perpanjang", "dari 50", ">—<"]) expect(html).not.toContain(no);
   });
   expect(table([job({ deliver: "app" })])).toContain("in this app");
@@ -47,7 +47,7 @@ test("an active ask job shows its title, when, Central, where it goes and Run no
 
 test("an untitled ask job is called by its sentence, quoted and clipped", () => {
   expect(jobTitle(job({ title: undefined }))).toBe('"setiap pagi cari 5 berita terbaru tenta…"');
-  expect(kindLabel(job())).toBe("Daily 07:00");
+  expect(kindLabel(job())).toBe("Every day at 07:00");
 });
 
 test("a saved draft waits: badge, every missing thing in one sentence, no Resume or Run now", () => {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { createPortal } from "react-dom";
 import { Timer } from "lucide-react";
 import { words } from "../../lang/lang.ts";
@@ -7,6 +7,7 @@ import { JobsFloatList, JobsLoadError, JobsLoading, type FloatAction, type Start
 import { ActMark } from "@/components/act.mark.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { FloatPanel, HeaderBadge } from "@/components/workspace.float.shell.tsx";
+import type { JobDone } from "@/components/job.form.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -17,6 +18,7 @@ import { altShiftLabel, FLOAT_LABEL, jobsMark, jobsWords } from "@/lib/workspace
 import { useFloatOpen, type FloatBadges, type JobsData } from "@/lib/workspace.floats.use.ts";
 
 const JobSheet = lazyPage("JobSheet", () => import("@/components/job.form.tsx").then((m) => m.JobSheet), { quiet: true });
+const JobToast = lazyPage("JobToast", () => import("@/components/job.toast.tsx").then((m) => m.JobToast), { quiet: true });
 const TRIGGER_ID = "jobs-float-toggle";
 const PANEL_ID = "jobs-float";
 export const JOBS_SHORTCUT = altShiftLabel("J", typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
@@ -31,6 +33,8 @@ export function JobsFloat({ badge, data, refresh }: { badge: FloatBadges["jobs"]
   const { open, toggle, close } = useFloatOpen("jobs", "J", TRIGGER_ID);
   const canWrite = useWriteStatus().status === "write";
   const [sheet, setSheet] = useState<Partial<JobForm> | null>(null);
+  const [done, setDone] = useState<JobDone | null>(null);
+  const closeToast = useCallback(() => setDone(null), []);
   const start: StartJob = (initial) => { close(); setSheet(initial); }; // the form takes the screen; the panel steps aside
   return (
     <>
@@ -38,7 +42,8 @@ export function JobsFloat({ badge, data, refresh }: { badge: FloatBadges["jobs"]
         <Timer aria-hidden className="size-4" />{badge.running > 0 && <ActMark act="think" size={12} className="absolute top-0 left-0" />}<HeaderBadge mark={jobsMark(badge)} />
       </IconButton>
       {open && createPortal(<JobsPanel data={data} changed={refresh} close={close} onStart={canWrite ? start : undefined} />, document.body)}
-      {sheet && <JobSheet open initial={sheet} usedProjects={data.jobs.map((j) => j.project)} onDone={() => { setSheet(null); refresh(); }} onClose={() => setSheet(null)} />}
+      {sheet && <JobSheet open initial={sheet} usedProjects={data.jobs.map((j) => j.project)} onDone={(d) => { setSheet(null); setDone(d); refresh(); }} onClose={() => setSheet(null)} />}
+      {done && <JobToast done={done} onClose={closeToast} />}
     </>
   );
 }

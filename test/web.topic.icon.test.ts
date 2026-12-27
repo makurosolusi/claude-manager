@@ -10,6 +10,12 @@ describe("topicIcon", () => {
     ] as const;
     for (const [name, icon] of cases) expect({ name, icon: topicIcon(name) }).toEqual({ name, icon });
   });
+  test("the words of a path are left out; a name that is only a path is the list", () => {
+    expect(topicIcon("Buka berkas /home/contoh/proyek/laporan-installer")).toBe(ClipboardList);
+    expect(topicIcon("Buka C:\\proyek\\installer")).toBe(ClipboardList);
+    expect(topicIcon("/home/contoh/install")).toBe(ClipboardList);
+    expect(topicIcon("Pasang versi baru")).toBe(Rocket);
+  });
   test("usual forms count: case, punctuation, '-nya' and a plural", () => {
     expect(topicIcon("JADWALNYA, lagi")).toBe(CalendarClock);
     expect(topicIcon("Fix the icons")).toBe(Shapes);

@@ -107,7 +107,7 @@ export function HistoryRow({ j, r, now }: { j: Pick<JobView, "type">; r: JobRunR
 }
 
 /** The newest runs of one job, shown under its row, `pageSize` at a time with Show more; a link opens the job's page. */
-export function JobHistory({ j, pageSize = HISTORY_SHOWN, version = 0 }: { j: Pick<JobView, "id" | "type" | "agent" | "brief" | "title">;pageSize?: number; version?: number }) {
+export function JobHistory({ j, pageSize = HISTORY_SHOWN, version = 0 }: { j: Pick<JobView, "id" | "type" | "agent" | "brief" | "title">; pageSize?: number; version?: number }) {
   const pages = useRunPages(j.id, pageSize, useNow(HISTORY_POLL_MS) + version);
   const now = useNow();
   const t = SAY();

@@ -26,19 +26,19 @@ const SAY = words(
     locale: "en-GB",
   },
   {
-    preset: { hourly: "Tiap jam", daily: "Harian", weekdays: "Hari kerja", weekly: "Mingguan", custom: "Cron sendiri" },
+    preset: { hourly: "Setiap jam", daily: "Harian", weekdays: "Hari kerja", weekly: "Mingguan", custom: "Cron sendiri" },
     short: ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"],
     long: ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"],
     shape: "Pakai menit jam * * hari, misalnya 30 9 * * 1-5, atau selang seperti */30 * * * *.",
     fields: (got) => `Baris cron punya 5 kolom (menit jam tanggal bulan hari); ada ${got}.`,
     anyDay: "Tanggal dan bulan harus *: jadwal berjalan menurut jam dan hari.",
-    often: (min, every) => `Paling sering tiap ${min} menit; */${every} terlalu sering.`,
+    often: (min, every) => `Paling sering setiap ${min} menit; */${every} terlalu sering.`,
     hourStep: (max) => `Selang jam harus 1 sampai ${max}.`,
     numbers: "Menit harus 0-59 dan jam 0-23 (satu angka saja).", weekday: "Hari harus *, 0-7, atau nama seperti mon-fri.",
-    write: "Tulis baris cron, misalnya 0 9 * * 1-5.", hours: (max) => `Tiap 1 sampai ${max} jam, dalam jam bulat.`, time: "Pilih jam, misalnya 09:00.", day: "Pilih minimal satu hari.",
-    everyDay: "tiap hari", everyWeekday: "tiap hari kerja", everyWeekend: "tiap akhir pekan", every: (days) => `tiap ${days}`, and: (first, last) => `${first} dan ${last}`,
+    write: "Tulis baris cron, misalnya 0 9 * * 1-5.", hours: (max) => `Setiap 1 sampai ${max} jam, dalam jam bulat.`, time: "Pilih jam, misalnya 09:00.", day: "Pilih minimal satu hari.",
+    everyDay: "setiap hari", everyWeekday: "setiap hari kerja", everyWeekend: "setiap akhir pekan", every: (days) => `setiap ${days}`, and: (first, last) => `${first} dan ${last}`,
     span: (min) => (min % 60 === 0 ? (min === 60 ? "jam" : `${min / 60} jam`) : `${min} menit`),
-    repeats: (span) => `Berjalan tiap ${span}, dihitung sejak jadwal dibuat.`,
+    repeats: (span) => `Berjalan setiap ${span}, dihitung sejak jadwal dibuat.`,
     runs: (days, at, tz) => `Berjalan ${days} pukul ${at}, waktu Anda (${tz}).`,
     locale: "id-ID",
   },
@@ -124,8 +124,11 @@ function daysWords(days: readonly number[] | undefined): string {
 export function scheduleSummary(s: ScheduleInput, tz: string): string {
   const t = SAY();
   if (s.every !== undefined) return t.repeats(t.span(s.every));
-  return t.runs(daysWords(s.days), s.at!, tz);
+  return t.runs(daysWords(s.days), clock(s.at!), tz);
 }
+
+/** A time as read on screen: Indonesian writes "07.00". Inputs and the API keep the colon. */
+const clock = (at: string): string => (SAY().locale === "id-ID" ? at.replace(":", ".") : at);
 
 /** The next `n` run times after `from`, as the host will pick them. */
 export function nextRuns(s: ScheduleInput, tz: string, from: Date, n = 3): Date[] {
@@ -139,7 +142,7 @@ export function fmtRun(d: Date, tz: string): string {
   // Built from parts: the joining words ("at", ",") differ between ICU versions.
   const p = Object.fromEntries(new Intl.DateTimeFormat(SAY().locale,{ timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
     .formatToParts(d).map((x) => [x.type, x.value]));
-  return `${p.weekday} ${p.day} ${p.month}, ${p.hour}:${p.minute}`;
+  return `${p.weekday} ${p.day} ${p.month}, ${clock(`${p.hour}:${p.minute}`)}`;
 }
 
 /** The browser's zone: the form sends it, so the summary's "your time" is the time the schedule uses. */

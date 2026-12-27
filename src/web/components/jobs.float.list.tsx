@@ -15,7 +15,7 @@ import { jobStatusIcon } from "@/lib/icon.map.ts";
 import { words } from "../../lang/lang.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { keysHint, KEYS_HINT_CLASS, useListKeys, type ListKeys } from "@/lib/list.keys.ts";
-import { exampleJobs,type JobForm } from "@/lib/job.form.model.ts";
+import { exampleJobs, type JobForm } from "@/lib/job.form.model.ts";
 import { draftOf, draftText, jobTitle, kindLabel, lastRunText, runNowBusy, runNowLabel, statusOf, type JobRun, type JobView } from "@/lib/jobs.client.ts";
 
 export type FloatAction = "pause" | "resume" | "run" | "save";
