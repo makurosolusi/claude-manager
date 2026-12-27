@@ -57,6 +57,16 @@ describe("buildJourneys picks live owner work only", () => {
     expect(j!.steps.map((x) => x.title)).toEqual(["Its step"]);
   });
 
+  test("a plan under a request is not one of its steps", () => {
+    const s = setup();
+    const r = s.request("Fix login", "in_progress");
+    s.add("Build", "done", { parentId: r.id });
+    s.add("Check", "todo", { parentId: r.id });
+    for (let i = 0; i < 3; i++) upsertTask(s.db, { project: "pk", cwd: "/w", title: `plan ${i}`, source: "auto", kind: "plan", status: "todo", parentId: r.id, extId: `d${i}` }, "test", T0);
+    const [j] = s.journeys();
+    expect([j!.done, j!.total, j!.steps.map((x) => x.title)]).toEqual([1, 2, ["Build", "Check"]]);
+  });
+
   test("stale open requests do not take the live slots; another chat's requests never show", () => {
     const s = setup();
     for (let i = 0; i < 5; i++) s.add("done step", "done", { parentId: s.request(`Stale ${i}`, "review").id });

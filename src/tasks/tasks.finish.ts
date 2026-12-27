@@ -7,7 +7,7 @@ import { completeGuard, type GuardFail, type GuardRun } from "./tasks.machine.ts
 import { heldSql } from "./tasks.held.ts";
 import { statusNote } from "./tasks.owner.ts";
 import { answerIn, changeInMain, countedFiles, lastSaid, projectFiles, readTurns, type Turn } from "./tasks.proof.ts";
-import { applyStep, getTask, runsOf, subtasksOf, WITH } from "./tasks.store.ts";
+import { applyStep, getTask, runsOf, stepsOf, WITH } from "./tasks.store.ts";
 import { guardRuns, isOwnerRequest, settleOutcomes, type SyncCtx } from "./tasks.sync.ts";
 import { HOST_FILER } from "./tasks.autofile.ts";
 import { RENAMED } from "./tasks.inbox.ts";
@@ -157,10 +157,8 @@ export function startFinish(s: SyncCtx): Finish {
   function factsOf(id: number): Facts | null {
     const t = getTask(db, id);
     if (!t || !isOwnerRequest(t) || !isOpen(t.status)) return null;
-    const all = new Map([[t.id, t]]);
-    for (const x of all.values()) for (const y of subtasksOf(db, x.id)) if (!all.has(y.id) && !isMaterial(y)) all.set(y.id, y);
-    const family = [...all.values()];
-    const ids = [...all.keys()];
+    const family = [t, ...stepsOf(db, t.id).filter((y) => !isMaterial(y))]; // also the steps of a plan under it
+    const ids = family.map((x) => x.id);
     const runs = new Map(ids.map((x) => [x, runsOf(db, x)]));
     const flat = [...runs.values()].flat();
     const chats = new Set([...family.map((x) => x.managerId), ...flat.map((r) => r.managerId)].filter((x) => x !== null));

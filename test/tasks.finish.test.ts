@@ -143,6 +143,16 @@ describe("a proven request closes by itself", () => {
     expect([r.status(request.id), r.status(plan.id)]).toEqual(["done", "done"]);
   });
 
+  test("an open step of a plan under it holds it", async () => {
+    const r = await setup();
+    const { request } = finished(r.db, T0);
+    const plan = add(r.db, { title: "the plan", parentId: request.id, status: "backlog", kind: "plan" }, T0);
+    const step = add(r.db, { title: "left to do", parentId: plan.id, status: "todo", kind: "step" }, T0);
+    r.wait(FINISH_QUIET_MS);
+    await r.finish.tick();
+    expect([r.status(request.id), r.status(step.id)]).toEqual(["in_progress", "todo"]);
+  });
+
   test("a request without steps closes on its own run, and a cancelled step does not hold it", async () => {
     const r = await setup();
     const alone = add(r.db, { title: "one small thing", source: "owner", kind: "request", status: "review" }, T0);

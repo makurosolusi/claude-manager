@@ -3,9 +3,9 @@ import { lstatSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync,
 import { join, sep } from "node:path";
 import { projectRootOf } from "../host/pins.ts";
 import { realPath } from "../storage/path.real.ts";
-import { docStatus, parseDoc, patchChecklist, type DocKind, type LinePatch } from "./tasks.docs.parse.ts";
-import { applyStep, findByExt, getTask, updateFields, upsertTask } from "./tasks.store.ts";
-import { DOC_BYTES_MAX, DOC_FILES_MAX, TASK_TITLE_MAX, type Task, type TaskStatus } from "./tasks.types.ts";
+import { docStatus, parseDoc, patchChecklist, taskNoOfHeader, taskNosInName, type DocKind, type LinePatch } from "./tasks.docs.parse.ts";
+import { applyStep, closesWith, closeWith, findByExt, getTask, lastMove, stepsOf, updateFields, upsertTask, WITH } from "./tasks.store.ts";
+import { DOC_BYTES_MAX, DOC_FILES_MAX, isMaterial, isOpen, TASK_TITLE_MAX, type Task, type TaskStatus } from "./tasks.types.ts";
 
 // The docs index: docs/plans/*.md and docs/research/*.md become cards (a plan's steps become child tasks). The host writes `(T-n)`
 // and `[x]` back into a plan file only when its mtime is still what the index read.
@@ -41,6 +41,64 @@ export function guardDocPath(root: string, rel: string): string | null {
 /** True when the latest move of task `id` to done was made by this index (the file's [x]), not by the board, a manager or a merge. */
 function doneByFile(db: Database, id: number): boolean {
   return db.query<{ by: string }, [number]>("SELECT by FROM task_history WHERE task_id = ? AND new = 'done' AND kind IN ('created','status') ORDER BY id DESC LIMIT 1").get(id)?.by === BY;
+}
+
+/** True when the file itself closed card `id`: not the board, a manager, or a close that came with another task's. */
+function closedByFile(db: Database, id: number): boolean {
+  const m = db.query<{ by: string; ref: string | null }, [number]>("SELECT by, ref FROM task_history WHERE task_id = ? AND kind IN ('created','status') ORDER BY id DESC LIMIT 1").get(id);
+  return m?.by === BY && !m.ref?.startsWith(WITH);
+}
+
+const parentOf = (db: Database, t: Task): Task | null => (t.parentId === null ? null : getTask(db, t.parentId));
+
+/** The card has no task yet: nothing above it, or only a document. */
+function isLoose(db: Database, card: Task): boolean {
+  const above = parentOf(db, card);
+  return !above || isMaterial(above);
+}
+
+/** The first of `numbers` that `card` can go under: it exists, is of this project, is work, and is not below the card. */
+function usableTask(c: Ctx, card: Task, numbers: number[]): Task | null {
+  for (const n of numbers) {
+    const t = getTask(c.db, n);
+    if (t && t.project === c.project && !isMaterial(t) && !stepsOf(c.db, card.id).some((s) => s.id === n)) return t;
+  }
+  return null;
+}
+
+/** An open card under a task that is closed closes with it, so the Undo of that close opens it again. */
+function closeWithItsTask(c: Ctx, card: Task): void {
+  if (!isOpen(card.status)) return;
+  let task = parentOf(c.db, card);
+  while (task && isMaterial(task)) task = parentOf(c.db, task);
+  if (!task || isOpen(task.status) || task.result === "merged") return;
+  const move = lastMove(c.db, task.id);
+  if (!move) return;
+  const own = lastMove(c.db, card.id);
+  if (own && own.id > move.id && /^(owner|telegram):/.test(own.by)) return; // he opened it after the task closed
+  const to = closesWith(c.db, card, task.status, c.by);
+  if (to) closeWith(c.db, card, task.id, to, c.by, c.now);
+}
+
+/** Every pass, without reading a file: a card with no task takes the one its file name ends in, and closes with a closed one. */
+function settleCards(c: Ctx, log: (line: string) => void): void {
+  const ids = c.db.query<{ id: number }, [string]>("SELECT id FROM tasks WHERE source = 'auto' AND scope = ? AND kind IN ('research','plan') ORDER BY id").all(c.scope).map((r) => r.id);
+  const each = (what: string, run: (card: Task) => void): void => {
+    for (const id of ids) {
+      try {
+        run(getTask(c.db, id)!);
+      } catch (err) {
+        log(`tasks: ${what} document T-${id} of ${c.project}: ${(err as Error).message}`);
+      }
+    }
+  };
+  each("link", (card) => {
+    const numbers = taskNosInName(c.db.query<{ path: string }, [number]>("SELECT ext_id AS path FROM tasks WHERE id = ?").get(card.id)!.path);
+    const task = numbers.length && isLoose(c.db, card) ? usableTask(c, card, numbers) : null;
+    if (task) updateFields(c.db, card.id, { parentId: task.id }, c.by, c.now);
+  });
+  // After every link is made: a card may stand under another document that only now has its task.
+  each("close", (card) => closeWithItsTask(c, card));
 }
 
 /** Moves `t` to `to` (the file is the truth for a document's status); history by "docs". */
@@ -112,9 +170,15 @@ function indexOne(c: Ctx, rel: string, text: string, changed: boolean, mtime: nu
   const want = docStatus(kind, d.header.status);
   const base = { project: c.project, cwd: c.cwd, scope: c.scope, source: "auto" as const };
   const card = upsertTask(c.db, { ...base, title, extId: rel, kind, doc: rel, status: want ?? "backlog" }, c.by, c.now).task;
-  const research = kind === "plan" && d.header.research ? findByExt(c.db, "auto", c.scope, d.header.research) : null;
-  updateFields(c.db, card.id, { title, ...(research ? { parentId: research.id } : {}) }, c.by, c.now);
-  if (changed && want) moveTo(c.db, getTask(c.db, card.id)!, want, c.now);
+  // A task named in the header beats the file name, and both beat `research:`; a link to a task is never cut.
+  const loose = isLoose(c.db, card);
+  const task = usableTask(c, card, taskNoOfHeader(d.header.task)) ?? (loose ? usableTask(c, card, taskNosInName(rel)) : null);
+  const research = !task && loose && kind === "plan" && d.header.research ? findByExt(c.db, "auto", c.scope, d.header.research) : null;
+  const parent = task ?? research;
+  updateFields(c.db, card.id, { title, ...(parent ? { parentId: parent.id } : {}) }, c.by, c.now);
+  const cur = getTask(c.db, card.id)!;
+  // An edit does not open closed work, unless the file itself had closed it.
+  if (changed && want && (!isOpen(want) || isOpen(cur.status) || closedByFile(c.db, cur.id))) moveTo(c.db, cur, want, c.now);
   const patches: LinePatch[] = [];
   if (kind !== "plan") return patches;
   for (const s of d.steps) {
@@ -177,5 +241,6 @@ export function indexDocs(db: Database, project: string, cwd: string, now: numbe
       log(`tasks: doc ${rel} of ${project} not indexed: ${(err as Error).message}`);
     }
   }
+  settleCards(c, log);
   return n;
 }

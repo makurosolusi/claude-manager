@@ -303,7 +303,7 @@ export function listTasks(db: Database, a: TasksListArgs): TaskPage {
       (SELECT json_object('name', name, 'role', role, 'model', model, 'wstatus', wstatus, 'startedAt', started_at, 'endedAt', ended_at, 'outcome', outcome)
         FROM task_runs WHERE task_id = p.id ORDER BY started_at DESC, run_key DESC LIMIT 1) AS lastRun FROM page p
     LEFT JOIN (SELECT task_id, COUNT(*) AS n, SUM(tokens) AS tokens, group_concat(agent_id) AS agents FROM task_runs WHERE task_id IN (SELECT id FROM page) GROUP BY task_id) r ON r.task_id = p.id
-    LEFT JOIN (SELECT parent_id, COUNT(*) AS n, SUM(status = 'done') AS done FROM tasks WHERE parent_id IN (SELECT id FROM page) GROUP BY parent_id) s ON s.parent_id = p.id
+    LEFT JOIN (SELECT parent_id, COUNT(*) AS n, SUM(status = 'done') AS done FROM tasks WHERE parent_id IN (SELECT id FROM page) AND (kind IS NULL OR kind NOT IN ('research','plan')) AND source <> 'brain' GROUP BY parent_id) s ON s.parent_id = p.id
     ORDER BY p.updatedAt DESC, p.id DESC`).all(...f.binds, ...(cur ? [cur.at, cur.at, cur.id] : []), limit + 1);
   const shared = sharedAgents(db, rows.slice(0, limit).flatMap((r) => (r.agents ? String(r.agents).split(",") : [])));
   // A worker that ran on several tasks: its requests cannot be split between them, so none of them gets its agent ids (no $).

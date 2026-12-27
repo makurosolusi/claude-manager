@@ -98,6 +98,15 @@ export function setHeaderKey(text: string, key: string, value: string): string {
   return lines.join("\n");
 }
 
+/** The task number of a header `task: T-12` (or `12`), as a list; empty when there is none. */
+export function taskNoOfHeader(value: string | undefined): number[] {
+  const m = /^(?:T-)?(\d+)$/i.exec(value ?? "");
+  return m ? [Number(m[1])] : [];
+}
+
+/** The task numbers at the end of a file name (`x-t12-t15.md`), left to right; a number in the middle does not count. */
+export const taskNosInName = (path: string): number[] => (/(?:-t\d+)+\.md$/.exec(path)?.[0].match(/\d+/g) ?? []).map(Number);
+
 /** The board status of a document's header `status:`; null for an unknown word (the card keeps its status). */
 export function docStatus(kind: DocKind, status: string | undefined): TaskStatus | null {
   const s = (status ?? "").toLowerCase();

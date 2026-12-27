@@ -33,6 +33,20 @@ describe("upsertTask", () => {
   });
 });
 
+describe("listTasks step counts", () => {
+  test("documents and notes under a task are not its steps", () => {
+    const db = fresh();
+    const { task } = upsertTask(db, base(), "host", 1);
+    const under = (o: Partial<NewTask>) => upsertTask(db, base({ parentId: task.id, ...o }), "host", 1);
+    under({ status: "done" });
+    under({});
+    under({ kind: "plan", status: "done" });
+    under({ kind: "research" });
+    under({ source: "brain", status: "done" });
+    expect(listTasks(db, {}).items.find((t) => t.id === task.id)).toMatchObject({ subtasks: 2, subtasksDone: 1 });
+  });
+});
+
 describe("updateFields", () => {
   test("writes history only for values that change", () => {
     const db = fresh();

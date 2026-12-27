@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { HOST_FILER } from "../tasks/tasks.autofile.ts";
 import { holdOf } from "../tasks/tasks.decide.ts";
 import { getTask, listHistory, runsOf, subtasksOf } from "../tasks/tasks.store.ts";
-import { OPEN_STATUSES, workerKeyOf, type Task, type TaskHistory, type TaskRun } from "../tasks/tasks.types.ts";
+import { isMaterial, OPEN_STATUSES, workerKeyOf, type Task, type TaskHistory, type TaskRun } from "../tasks/tasks.types.ts";
 import { roleStats, STATS_WINDOW_MS } from "../workers/workers.stats.ts";
 import { buildJourney } from "./journey.build.ts";
 import { costRefsOf } from "./journey.cost.ts";
@@ -68,7 +68,7 @@ export function requestReader(db: Database, managerId: string, chat: JourneyChat
   const asks = openAsks(db, managerId, now);
   const currentTask = chat.turnOpen ? lastFiledTask(db, managerId) : null;
   return (request: Task) => {
-    const steps = subtasksOf(db, request.id).slice(0, STEPS_MAX);
+    const steps = subtasksOf(db, request.id).filter((t) => !isMaterial(t)).slice(0, STEPS_MAX);
     const runs = new Map<number, TaskRun[]>([request, ...steps].map((t) => [t.id, runsOf(db, t.id)]));
     const own = [...runs.values()].flat();
     // A helper asks from the run it is on now, not from one it ended before it was given another task.

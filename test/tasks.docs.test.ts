@@ -7,7 +7,7 @@ import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { guardDocPath, indexDocs, writeIfUnchanged } from "../src/tasks/tasks.docs.ts";
 import { docStatus, parseDoc, patchChecklist, setHeaderKey } from "../src/tasks/tasks.docs.parse.ts";
 import { docClose, docNew, docPromote } from "../src/tasks/tasks.docs.write.ts";
-import { getTask, listTasks, updateFields, upsertTask } from "../src/tasks/tasks.store.ts";
+import { applyStep, getTask, listTasks, updateFields, upsertTask } from "../src/tasks/tasks.store.ts";
 import type { Task } from "../src/tasks/tasks.types.ts";
 
 const dirs: string[] = [];
@@ -215,6 +215,152 @@ describe("index", () => {
     expect(writeIfUnchanged(s.file("docs/plans/rework.md"), "now", cur)).toBe(true);
     expect(readFileSync(s.file("docs/plans/rework.md"), "utf8")).toBe("now");
     expect(readdirSync(s.file("docs/plans"))).toEqual(["rework.md"]); // no temp file left behind
+  });
+});
+
+describe("a document belongs to its task", () => {
+  const doc = (status: string, head = "") => `---\nkind: plan\nstatus: ${status}\n${head}---\n# A plan\n`;
+  const rig = () => {
+    const s = setup();
+    const task = (title: string, o: { project?: string; kind?: "request" | "plan"; parentId?: number; status?: Task["status"] } = {}) =>
+      upsertTask(s.db, { project: s.project, cwd: s.root, title, source: "owner", kind: "request", status: "in_progress", ...o }, "host", 1).task;
+    let tick = 10_000;
+    const write = (rel: string, text: string) => {
+      writeFileSync(s.file(rel), text);
+      utimesSync(s.file(rel), tick, tick++); // old and distinct, so the stat alone tells an edit
+    };
+    const at = (rel: string) => s.byDoc(rel);
+    const changes = () => s.db.query<{ n: number }, []>("SELECT total_changes() AS n").get()!.n;
+    const close = (id: number, to: Task["status"], result?: "merged") => {
+      const t = getTask(s.db, id)!;
+      applyStep(s.db, t, { status: to, why: null, ...(result ? { result } : {}), history: [{ kind: "status", field: "status", old: t.status, new: to }] }, "owner:x", 5000);
+    };
+    return { ...s, task, write, at, changes, close };
+  };
+
+  test("the header beats the file name; else the first usable number at its end, not one in the middle", () => {
+    const s = rig();
+    const [a, b] = [s.task("a"), s.task("b")];
+    s.write("docs/plans/both-t" + b.id + ".md", doc("active", `task: T-${a.id}\n`));
+    s.write(`docs/plans/gone-t999-t${b.id}.md`, doc("draft"));
+    s.write(`docs/plans/nav-t${a.id}-phase3.md`, doc("draft"));
+    s.index();
+    expect(s.at(`docs/plans/both-t${b.id}.md`)).toMatchObject({ parentId: a.id, status: "todo" });
+    expect(s.at(`docs/plans/gone-t999-t${b.id}.md`)).toMatchObject({ parentId: b.id, status: "backlog" });
+    expect(s.at(`docs/plans/nav-t${a.id}-phase3.md`).parentId).toBeNull();
+  });
+
+  test("no link to another project's task, a document, or the plan's own step", () => {
+    const s = rig();
+    const other = s.task("x", { project: "elsewhere" });
+    const paper = s.task("y", { kind: "plan" });
+    s.write(`docs/plans/a-t${other.id}.md`, doc("draft"));
+    s.write("docs/plans/b.md", doc("draft", `task: ${paper.id}\n`));
+    s.write("docs/plans/c.md", `${doc("active")}\n## Steps\n- [ ] One\n`);
+    s.index();
+    const step = listTasks(s.db, {}).items.find((t) => t.kind === "step")!;
+    s.write("docs/plans/c.md", readFileSync(s.file("docs/plans/c.md"), "utf8").replace("status: active", `status: active\ntask: T-${step.id}`));
+    s.index(2000);
+    for (const rel of [`docs/plans/a-t${other.id}.md`, "docs/plans/b.md", "docs/plans/c.md"]) expect(s.at(rel).parentId).toBeNull();
+    expect(getTask(s.db, step.id)!.parentId).toBe(s.at("docs/plans/c.md").id);
+  });
+
+  test("an existing card finds its task by the file name, and the next pass writes nothing", () => {
+    const s = rig();
+    s.write("docs/plans/late-t1.md", doc("draft"));
+    s.index();
+    expect(s.at("docs/plans/late-t1.md").parentId).toBeNull(); // T-1 is the card itself
+    s.write("docs/plans/early-t3.md", doc("draft"));
+    s.index(2000);
+    const request = [s.task("a"), s.task("b")][1]!;
+    expect(request.id).toBe(4);
+    const late = s.task("c"); // T-5
+    s.write("docs/plans/next-t5.md", doc("draft"));
+    s.index(3000);
+    expect(s.at("docs/plans/next-t5.md").parentId).toBe(late.id);
+    expect(s.at("docs/plans/early-t3.md").parentId).toBe(3); // the file did not change
+    const [before, stamp] = [s.changes(), s.at("docs/plans/early-t3.md").updatedAt];
+    s.index(4000);
+    expect(s.changes()).toBe(before);
+    expect(s.at("docs/plans/early-t3.md").updatedAt).toBe(stamp);
+  });
+
+  test("closes with its task, Undo opens both, and a later edit does not open it", () => {
+    const s = rig();
+    const r = s.task("a");
+    const rel = `docs/plans/p-t${r.id}.md`;
+    s.write(rel, doc("draft"));
+    s.index();
+    s.close(r.id, "done");
+    expect(s.at(rel).status).toBe("done");
+    s.write(rel, doc("active", "note: edited\n"));
+    s.index(6000);
+    expect(s.at(rel).status).toBe("done");
+    const closed = getTask(s.db, r.id)!;
+    applyStep(s.db, closed, { status: "in_progress", why: null, undo: true, history: [{ kind: "status", field: "status", old: "done", new: "in_progress" }] }, "owner:x", 7000);
+    expect(s.at(rel).status).toBe("backlog");
+  });
+
+  test("an open card under a long closed task closes in the first pass; the task is untouched", () => {
+    const s = rig();
+    const [r, merged, silent] = [s.task("a"), s.task("m"), s.task("s", { status: "done" })];
+    s.close(r.id, "done");
+    s.close(merged.id, "cancelled", "merged");
+    const before = getTask(s.db, r.id)!;
+    for (const t of [r, merged, silent]) s.write(`docs/plans/p-t${t.id}.md`, doc("draft"));
+    s.index(9000);
+    expect(s.at(`docs/plans/p-t${r.id}.md`).status).toBe("done");
+    expect(s.at(`docs/plans/p-t${merged.id}.md`).status).toBe("backlog");
+    expect(s.at(`docs/plans/p-t${silent.id}.md`).status).toBe("backlog");
+    expect(getTask(s.db, r.id)).toEqual(before);
+    const n = s.changes();
+    s.index(9500);
+    expect(s.changes()).toBe(n);
+  });
+
+  test("a card the file closed opens again when the file says so", () => {
+    const s = rig();
+    const born = "docs/plans/born.md";
+    s.write(born, doc("done"));
+    s.index();
+    s.write(born, doc("active"));
+    s.index(2000);
+    expect(s.at(born).status).toBe("todo");
+    s.write(born, doc("dropped"));
+    s.index(3000);
+    s.write(born, doc("active", "note: again\n"));
+    s.index(4000);
+    expect(s.at(born).status).toBe("todo");
+  });
+
+  test("research: works without a task, and a link stays when the header goes; a task beats research:", () => {
+    const s = rig();
+    s.write("docs/research/q.md", RESEARCH);
+    s.write("docs/plans/a.md", doc("draft", "research: docs/research/q.md\n"));
+    s.index();
+    const research = s.at("docs/research/q.md");
+    expect(s.at("docs/plans/a.md").parentId).toBe(research.id);
+    s.write("docs/plans/a.md", doc("draft"));
+    s.index(2000);
+    expect(s.at("docs/plans/a.md").parentId).toBe(research.id);
+    const r = s.task("a");
+    s.write("docs/plans/a.md", doc("draft", `task: T-${r.id}\nresearch: docs/research/q.md\n`));
+    s.index(3000);
+    expect(s.at("docs/plans/a.md").parentId).toBe(r.id);
+    s.write("docs/plans/a.md", doc("draft", "research: docs/research/q.md\n"));
+    s.index(4000);
+    expect(s.at("docs/plans/a.md").parentId).toBe(r.id);
+  });
+
+  test("an idle pass over 300 cards stays under 50 ms", () => {
+    const s = rig();
+    const r = s.task("a");
+    for (let i = 0; i < 300; i++) s.write(`docs/plans/p${i}${i % 2 ? `-t${r.id}` : ""}.md`, doc("draft"));
+    s.index();
+    s.index(2000);
+    const start = performance.now();
+    expect(s.index(3000)).toBe(0);
+    expect(performance.now() - start).toBeLessThan(50);
   });
 });
 
