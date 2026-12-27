@@ -186,12 +186,22 @@ function parkedStep(db: Database, id: number): ParkedStep | undefined {
     .all(id, OWNER_ASSIGNEE).find((t) => isOpen(t.status) && t.status !== "review");
 }
 
-/** How many of an open request's wishes are answered by being done; nothing for a single wish. */
-function wishCount(db: Database, id: number): RequestRow["wishes"] {
-  const list = wishesOf(db, id);
-  if (list.length < 2) return undefined;
-  const counted = list.filter((w) => w.state !== "dropped" && w.state !== "moved");
-  return counted.length ? { done: counted.filter((w) => w.state === "done").length, total: counted.length } : undefined;
+/**
+ * Open request number to how many of its wishes are answered by being done; none for a single wish. One query for all of them;
+ * which answers count again as open is the rule of `wishesOf` (SENT_BACK_AT there), and a test holds the two together.
+ */
+function wishCounts(db: Database): Map<number, NonNullable<RequestRow["wishes"]>> {
+  const rows = db.query<{ id: number; done: number; total: number }, []>(
+    `WITH sent AS (SELECT h.task_id AS id, MAX(h.at) AS at FROM task_history h WHERE h.task_id IN (SELECT task_id FROM task_wishes) AND (
+       (h.kind = 'field' AND h.field = 'decision' AND h.new IN ('reopen','continue'))
+       OR (h.kind = 'status' AND h.old IN ('done','cancelled') AND h.new NOT IN ('done','cancelled') AND NOT (h.old = 'done' AND (
+         (COALESCE(h.ref, '') = 'decide:reopen' AND NOT EXISTS (SELECT 1 FROM task_history d WHERE d.task_id = h.task_id AND d.at = h.at AND d.field = 'decision' AND d.new = 'reopen'))
+         OR (h.by = 'host' AND COALESCE(h.ref, '') IN (SELECT run_key FROM task_runs WHERE task_id = h.task_id AND resumed_at IS NOT NULL)))))) GROUP BY h.task_id),
+     wishes AS (SELECT w.task_id AS id, CASE WHEN w.state IN ('done','dropped') AND w.at < sent.at THEN 'open' ELSE w.state END AS state
+       FROM task_wishes w JOIN tasks t ON t.id = w.task_id LEFT JOIN sent ON sent.id = w.task_id WHERE t.status NOT IN ('done','cancelled'))
+     SELECT id, SUM(state = 'done') AS done, SUM(state NOT IN ('dropped','moved')) AS total FROM wishes GROUP BY id HAVING COUNT(*) > 1 AND total > 0`,
+  ).all();
+  return new Map(rows.map(({ id, ...n }) => [id, n]));
 }
 
 /** A request in one of these waits its turn; review and blocked do not. */
@@ -218,6 +228,7 @@ function queuesOf(db: Database, now: number): Map<number, NonNullable<RequestRow
 export function rowsOf(db: Database, chatOf: ChatOf, now: number) {
   const read = reading(db, chatOf, now);
   let queues: ReturnType<typeof queuesOf> | undefined;
+  let counts: ReturnType<typeof wishCounts> | undefined;
   return (e: Entry): RequestRow => {
     if (e.kind === "open") {
       const m = db.query<{ managerId: string; text: string }, [number]>("SELECT manager_id AS managerId, text FROM task_inbox WHERE id = ?").get(e.id)!;
@@ -230,7 +241,7 @@ export function rowsOf(db: Database, chatOf: ChatOf, now: number) {
     const { journey, open, verified, state, decision, next, yourCheck, movedAt } = read(task, true, e);
     const label = db.query<{ label: string | null }, [number]>("SELECT label FROM tasks WHERE id = ?").get(e.id)?.label ?? null;
     const step = journey.work?.reason === "parked" ? parkedStep(db, task.id) : undefined;
-    const wishes = isOpen(task.status) ? wishCount(db, task.id) : undefined;
+    const wishes = isOpen(task.status) ? (counts ??= wishCounts(db)).get(task.id) : undefined;
     const queue = isOpen(task.status) ? (queues ??= queuesOf(db, now)).get(task.id) : undefined;
     return {
       ...(step ? { step } : {}), ...(wishes ? { wishes } : {}), ...(queue ? { queue } : {}),

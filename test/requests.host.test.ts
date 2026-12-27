@@ -19,6 +19,7 @@ import { addQuestion } from "../src/tasks/questions.store.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { capture, fileRows, pruneInbox } from "../src/tasks/tasks.inbox.ts";
 import { addHistory, listTasks, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
+import { wishesOf } from "../src/tasks/tasks.wishes.ts";
 import { useTempHome } from "./test.home.ts";
 
 const home = useTempHome();
@@ -384,6 +385,50 @@ describe("what his view shows beside a request", () => {
     expect((await s.detail(one.id)).wishes).toMatchObject([{ n: 1, text: "wish 1", state: "open" }]);
     expect((await s.detail(closed.id)).wishes).toHaveLength(2);
     expect(await s.detail(none.id)).not.toHaveProperty("wishes");
+  });
+
+  test("50 open requests with wishes: one query for all, and the counts say what the list of each request says", async () => {
+    const s = setup();
+    const LISTS = [["done", "open"], ["done", "dropped", "open"], ["moved", "dropped"], ["done", "done", "moved"], ["done"]];
+    const status = (id: number, old: string, to: string, by: string, ref?: string) => addHistory(s.db, id, { kind: "status", field: "status", old, new: to, ...(ref ? { ref } : {}) }, by, NOW - 100);
+    const decision = (id: number, act: string) => addHistory(s.db, id, { kind: "field", field: "decision", new: act, ref: "{}" }, "owner:loopback", NOW - 100);
+    // What can have happened after the answers: some send the request back, so its answers count as open again, some do not.
+    const EVENTS: ((id: number) => void)[] = [
+      () => {}, (id) => decision(id, "reopen"), (id) => decision(id, "continue"), (id) => decision(id, "later"),
+      (id) => status(id, "done", "todo", "manager:test"), (id) => status(id, "cancelled", "todo", "host"), (id) => status(id, "done", "todo", "manager:test", "decide:reopen"),
+      (id) => { status(id, "done", "todo", "owner:loopback", "decide:reopen"); decision(id, "reopen"); }, (id) => status(id, "todo", "in_progress", "host"),
+      (id) => {
+        s.db.run("INSERT INTO task_runs (manager_id, run_key, task_id, role, wstatus, link, started_at, resumed_at) VALUES (?, ?, ?, 'coder', 'running', 'explicit', 1, 2)", [LIVE, `r${id}`, id]);
+        status(id, "done", "in_progress", "host", `r${id}`);
+      },
+    ];
+    const add = (count: number) => {
+      for (let i = 0; i < count; i++) {
+        const { id } = s.ask(`request number ${i} of ${count}`, NOW - 10_000 + i);
+        wish(s.db, id, LISTS[Math.floor(i / EVENTS.length) % LISTS.length]!);
+        s.db.run("UPDATE task_wishes SET at = ? WHERE task_id = ?", [NOW - 200, id]);
+        EVENTS[i % EVENTS.length]!(id);
+      }
+    };
+    const query = s.db.query.bind(s.db);
+    let asked = 0;
+    s.db.query = ((sql: string) => (asked += Number(sql.includes("task_wishes")), query(sql))) as typeof s.db.query;
+    const read = async () => {
+      asked = 0;
+      return { rows: await rowsById(s), asked };
+    };
+    add(2);
+    expect((await read()).asked).toBe(1);
+    add(50);
+    const { rows, asked: queries } = await read();
+    expect([rows.size, queries]).toEqual([52, 1]);
+    const listed = (id: number) => {
+      const list = wishesOf(s.db, id);
+      const counted = list.filter((w) => w.state !== "dropped" && w.state !== "moved");
+      return list.length > 1 && counted.length ? { done: counted.filter((w) => w.state === "done").length, total: counted.length } : undefined;
+    };
+    for (const [id, row] of rows) expect([id, row.wishes]).toEqual([id, listed(id!)]);
+    expect(new Set([...rows.values()].map((r) => JSON.stringify(r.wishes))).size).toBeGreaterThan(5);
   });
 
   test("queue: in progress first, then priority, then the oldest, over the requests of one chat", async () => {

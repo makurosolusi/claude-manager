@@ -42,6 +42,15 @@ function setup() {
   const news = (project: string) => run("INSERT INTO central_news (at, project_key, project, manager_id, kind, text, state) VALUES (1,?,'proj',?,'done','built','waiting')", project, MID);
   return { top, cwd, other, db, W, L, lines, add, doc, merge, run, inbox, ask, news, copy: join(top, "state", "tasks.db.before-merge") };
 }
+/** The folders `My App` (with a row) and `my-app`, and the first one typed `my app`, which has the key of the second; `put` adds a row. */
+function twoApps() {
+  const s = setup();
+  const [first, second, typed] = [join(s.top, "My App"), join(s.top, "my-app"), join(s.top, "my app")];
+  for (const dir of [first, second, typed]) mkdirSync(dir, { recursive: true }); // on a disk that tells case apart `typed` has to be there too
+  const put = (keyOf: string, cwd: string) => upsertTask(s.db, { project: projectKeyOf(keyOf), cwd, title: "x", source: "manager" }, "host", 1).task.id;
+  put(first, first);
+  return { ...s, first, second, typed, put };
+}
 type S = ReturnType<typeof setup>;
 /** Every row of every table, to see that nothing at all changed. */
 const dump = (db: Database) => Object.fromEntries(db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map(({ name }) => [name, db.query(`SELECT * FROM "${name}"`).all()]));
@@ -193,6 +202,30 @@ describe("mergeFolders", () => {
     expect([s, g].map((x) => existsSync(x.copy))).toEqual([false, false]);
   });
 
+  test.each(["a row", "a chat"])("a key that stands for two folders by %s takes part in no merge, twice in a row", (by) => {
+    const s = twoApps();
+    s.put(s.second, s.second);
+    const typed = { projectKey: projectKeyOf(s.second), cwd: s.typed };
+    if (by === "a row") s.put(s.second, s.typed);
+    const was = dump(s.db);
+    const chats = by === "a chat" ? [typed] : [];
+    for (let i = 0; i < 2; i++) expect(mergeFolders(s.db, chats, { same: fold, now: NOW, log: (l) => void s.lines.push(l) })).toEqual({ moved: 0, doubles: 0 });
+    expect(dump(s.db)).toEqual(was);
+    expect(s.lines).toEqual([]);
+  });
+
+  test("rows of a folder that is gone are no second folder: the key is merged as before", () => {
+    const s = setup();
+    const [real, gone] = [join(s.top, "my-app"), join(s.top, "my app")];
+    mkdirSync(real);
+    const put = (key: string, cwd: string) => upsertTask(s.db, { project: projectKeyOf(key), cwd, title: "x", source: "auto" }, "host", 1);
+    put(real, real);
+    put(real, gone);
+    put(join(s.top, "MY-APP"), real);
+    expect(s.merge().moved).toBe(1);
+    expect(rows(s.db, "SELECT DISTINCT project AS k FROM tasks")).toEqual([{ k: projectKeyOf(real) }]);
+  });
+
   test("no copy, no merge: one line, and a later run merges", () => {
     const s = setup();
     halves(s);
@@ -315,6 +348,21 @@ describe("the key of a folder", () => {
     expect(projectKeyOf(first).toLowerCase()).toBe(projectKeyOf(second).toLowerCase());
     expect(canonKey(s.db, projectKeyOf(second), second)).toBe(projectKeyOf(second));
     expect(canonKey(s.db, projectKeyOf(second))).toBe(projectKeyOf(second));
+  });
+
+  test("a known key is not taken for a folder that is another key's: `My App` typed `my app` stays `My App`", () => {
+    const s = twoApps();
+    s.put(s.second, s.second);
+    const [first, second] = [projectKeyOf(s.first), projectKeyOf(s.second)];
+    expect(projectKeyOf(s.typed)).toBe(second);
+    let asked = 0;
+    const same = (a: string, b: string) => (asked++, fold(a, b));
+    const answers = () => [projectKeyIn(s.db, s.typed, same), projectKeyIn(s.db, s.second, same), projectKeyIn(s.db, s.first, same)];
+    expect(answers()).toEqual([first, second, first]);
+    const once = asked;
+    expect(answers()).toEqual([first, second, first]);
+    expect(asked).toBe(once);
+    expect(canonKey(s.db, second)).toBe(second);
   });
 
   test("a folder that is gone, an empty one and one never looked up: the key as given", () => {

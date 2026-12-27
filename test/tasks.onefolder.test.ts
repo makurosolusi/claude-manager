@@ -281,6 +281,20 @@ test("two folders whose names differ in signs and capitals only are two projects
   expect(h.call("tasks.inbox", { project: projectKeyOf(first) }).items).toEqual([]);
 });
 
+test.skipIf(!foldsCase)("`My App` opened as `my app` next to `my-app`: its new task is in `My App`, and the next start moves nothing", () => {
+  const s = setup();
+  const [first, second, typed] = [join(s.state, "../My App"), join(s.state, "../my-app"), join(s.state, "../my app")];
+  mkdirSync(first);
+  mkdirSync(second);
+  const h = s.start();
+  for (const [cwd, home] of [[first, first], [second, second], [typed, first]] as const) {
+    expect(h.call("tasks.create", { cwd, title: `asked in ${cwd}`, by: OWNER }).task.project).toBe(projectKeyOf(home));
+  }
+  h.db.close();
+  expect(projects(s.start()).sort()).toEqual([projectKeyOf(first), projectKeyOf(second)].sort());
+  expect(s.logs).toEqual([]);
+});
+
 test("a chat whose folder is gone or empty keeps its own key", () => {
   const s = setup();
   s.add("W", "pin");

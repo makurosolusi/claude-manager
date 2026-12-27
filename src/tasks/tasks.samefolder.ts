@@ -35,11 +35,20 @@ const marks = (list: readonly unknown[]) => list.map(() => "?").join(",");
 
 const aliasOf = (db: Database, key: string): string | null =>
   db.query<{ key: string }, [string]>("SELECT key FROM project_keys WHERE alias = ?").get(key)?.key ?? null;
-const isKnown = (db: Database, key: string): boolean =>
-  BOARD.some(([table, col]) => db.query(`SELECT 1 FROM ${table} WHERE ${col} = ? LIMIT 1`).get(key) !== null);
-/** The known keys equal to `key` but for letter case. */
-const alikeKeys = (db: Database, key: string): string[] =>
-  all<{ key: string }>(db, BOARD.map(([table, col]) => `SELECT ${col} AS key FROM ${table} WHERE lower(${col}) = ?1`).join(" UNION "), key.toLowerCase()).map((r) => r.key);
+/** The keys that have rows, by their lower-case text, as of `stamp`. */
+const known = new WeakMap<Database, { stamp: string; keys: Map<string, string[]> }>();
+/** The keys with rows that equal `key` but for letter case, `key` itself first when it has some. All keys are read once per change of the database. */
+function alikeKeys(db: Database, key: string): string[] {
+  const { stamp } = db.query<{ stamp: string }, []>(
+    "SELECT total_changes() || ' ' || (SELECT data_version FROM pragma_data_version) || ' ' || (SELECT schema_version FROM pragma_schema_version) AS stamp").get()!;
+  let now = known.get(db);
+  if (now?.stamp !== stamp) {
+    const keys = all<{ key: string }>(db, BOARD.map(([table, col]) => `SELECT ${col} AS key FROM ${table}`).join(" UNION ")).map((r) => r.key);
+    known.set(db, (now = { stamp, keys: Map.groupBy(keys, (k) => k.toLowerCase()) }));
+  }
+  const alike = now.keys.get(key.toLowerCase()) ?? [];
+  return alike.includes(key) ? [key, ...alike.filter((k) => k !== key)] : alike;
+}
 
 /** The project roots of the rows under `keys`, per key. Only folders the key was really made from: a folder that is gone can answer with one above it. */
 function rootsOf(db: Database, keys: readonly string[], managers: readonly { projectKey: string; cwd: string }[] = []): Map<string, Set<string>> {
@@ -62,12 +71,12 @@ function provenIn(same: SameFolder, db: Database): Map<string, string> {
   return seen;
 }
 
-/** Which of the `alike` keys is the folder `cwd`, else `key`. Kept once the folders were there to compare; a missing one is looked at again. */
+/** The first of the `alike` keys that is the folder `cwd`, else `key`. Kept once the folders were there to compare; a missing one is looked at again. */
 function keyOfFolder(db: Database, key: string, alike: readonly string[], cwd: string, same: SameFolder): string {
   const seen = provenIn(same, db);
   const question = JSON.stringify([key, cwd, ...alike]);
-  const known = seen.get(question);
-  if (known !== undefined) return known;
+  const answer = seen.get(question);
+  if (answer !== undefined) return answer;
   const root = projectRootOf(cwd);
   const roots = rootsOf(db, alike);
   const found = alike.find((k) => [...roots.get(k)!].some((r) => same(r, root)));
@@ -77,16 +86,16 @@ function keyOfFolder(db: Database, key: string, alike: readonly string[], cwd: s
 }
 
 /**
- * The key the board has for `key`: a merged key's winner, else a key that has rows, else the one that differs in letter case only
- * and is proven to stand for the folder `cwd`. Two folders may differ in just that (`My App`, `my-app`), so without a `cwd` or a
- * proof it is `key` itself.
+ * The key the board has for `key`: a merged key's winner, else the one that differs in letter case only and is proven to stand for
+ * the folder `cwd`, unless rows of `key` are of that folder. Two folders may differ in just that (`My App`, `my-app`), and the first
+ * typed `my app` has the key of the second, so without a `cwd` or a proof it is `key` itself.
  */
 export function canonKey(db: Database, key: string, cwd?: string, same: SameFolder = sameFolder): string {
   const alias = aliasOf(db, key);
   if (alias !== null) return alias;
-  if (!cwd || neverLookUp(cwd) || isKnown(db, key)) return key;
+  if (!cwd || neverLookUp(cwd)) return key;
   const alike = alikeKeys(db, key);
-  return alike.length ? keyOfFolder(db, key, alike, cwd, same) : key;
+  return alike.some((k) => k !== key) ?keyOfFolder(db, key, alike, cwd, same) : key;
 }
 
 /** The project key of a new row made in `cwd`: the key its folder has already, however it is spelled. */
@@ -152,7 +161,7 @@ function keepCopy(db: Database, path: string): boolean {
   return true;
 }
 
-/** Which key goes into which: keys that differ in letter case only and stand for one folder. */
+/** Which key goes into which: keys that differ in letter case only and stand for one folder. One whose rows or chats are of several folders stays out of it. */
 function findMerges(db: Database, managers: readonly { projectKey: string; cwd: string }[], same: SameFolder): { from: string; to: string }[] {
   const keys = new Set([...all<{ key: string }>(db, KEYED.map(([table, col]) => `SELECT ${col} AS key FROM ${table}`).join(" UNION ")).map((r) => r.key), ...managers.map((m) => m.projectKey)]);
   const merges: { from: string; to: string }[] = [];
@@ -161,6 +170,8 @@ function findMerges(db: Database, managers: readonly { projectKey: string; cwd: 
     const roots = rootsOf(db, alike, managers);
     const folders: string[][] = [];
     for (const key of alike) {
+      const [one, ...others] = [...roots.get(key)!].filter((r) => existsSync(r)); // a folder that is gone is no second one
+      if (others.some((r) => !same(r, one!))) continue;
       const folder = folders.find((f) => f.some((k) => [...roots.get(k)!].some((a) => [...roots.get(key)!].some((b) => same(b, a)))));
       if (folder) folder.push(key);
       else folders.push([key]);
