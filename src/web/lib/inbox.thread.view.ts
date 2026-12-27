@@ -2,7 +2,7 @@ import { ApiWriteError } from "./api.write.ts";
 import { COULDNT } from "./error.copy.ts";
 import { STATE_SAY } from "./inbox.words.ts";
 import { EXPIRY_DAYS_DEFAULT, managerChoices, saveSettings, type MessageReview, type MessageSettings, type ReviewAction, type ReviewItem, type SettingsPatch } from "./messages.client.ts";
-import { clock, setPerms, type PeerContact, type PeerMessage, type PeersOverview, type PermsPatch } from "./peers.client.ts";
+import { clock, managerName, setPerms,type PeerContact, type PeerMessage, type PeersOverview, type PermsPatch } from "./peers.client.ts";
 import { whyFailed } from "./workspace.files.ts";
 
 // What the Inbox conversation says and does, apart from drawing it. Names and texts come from other devices.
@@ -180,13 +180,12 @@ export function revealHidden(text: string): { text: string; hidden: boolean } {
 export const shown = (text: string): string => revealHidden(text).text;
 
 export interface ThreadManager { handle: string; name: string; status: string }
-const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** A manager by handle, as this device knows it (its own and its contacts'), or null. */
 export function findManager(o: PeersOverview, handle: string): ThreadManager | null {
   const all = [o.me.projects, ...o.contacts.map((c) => c.projects)].flatMap((ps) => ps.flatMap((p) => p.managers));
   const m = all.find((x) => x.handle === handle);
-  return m ? { handle, name: shown(m.call ? capital(m.call) : m.name ?? m.label), status: m.status } : null;
+  return m ? { handle, name: shown(managerName(m)), status: m.status } : null;
 }
 
 /** How a request ended; null while it waits, and for a message that asked nothing. */

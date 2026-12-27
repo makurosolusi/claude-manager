@@ -1,3 +1,4 @@
+import { personName } from "../../host/manager.people.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words({ formerly: (name: string) => `Formerly ${name}` }, { formerly: (name) => `Dulu ${name}` });
@@ -6,5 +7,5 @@ const SAY = words({ formerly: (name: string) => `Formerly ${name}` }, { formerly
 export function Formerly({ aliases }: { aliases?: readonly string[] }) {
   const last = aliases?.at(-1);
   if (!last) return null;
-  return <p data-slot="formerly" className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{SAY().formerly(last.charAt(0).toUpperCase() + last.slice(1))}</p>;
+  return <p data-slot="formerly" className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{SAY().formerly(personName(last))}</p>;
 }

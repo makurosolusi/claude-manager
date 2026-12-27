@@ -1,4 +1,5 @@
 import { ALL_ANIMALS, type Animal } from "../../host/manager.animals.ts";
+import { personName } from "../../host/manager.people.ts";
 import { cn } from "@/lib/cn.ts";
 import type { ManagerState } from "@/managers/manager.drawing.ts";
 import { ManagerPortrait, STATE_NAME, useManagerState } from "@/managers/manager.face.tsx";
@@ -42,8 +43,8 @@ export function ManagerAvatar({ animal, call, size = 20, name = false, state, de
   const shown = useManagerState(state);
   const look = animal ? LOOKS.get(animal) : undefined;
   const a = look ? null : animalOf(animal);
-  if (!look && !a) return name && call ? <span className={className}>{call}</span> : null;
-  const label = call ?? animal!;
+  if (!look && !a) return name && call ? <span className={className}>{personName(call)}</span> : null;
+  const label = personName(call ?? animal!);
   const said = look && shown !== "still";
   // Beside a written name a still face says nothing; one with a state says both, so the written name is then hidden from readers.
   const quiet = decorative || (name && !said);

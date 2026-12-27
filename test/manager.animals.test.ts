@@ -117,7 +117,7 @@ describe("assigning call names", () => {
   });
 
   test("identityLine names the manager by call name and address", () => {
-    expect(identityLine({ callName: "kambing", cwd: "/w/shop" }, "office")).toBe("You are kambing (kambing@shop), machine office, project shop.");
+    expect(identityLine({ callName: "kambing", cwd: "/w/shop" }, "office")).toBe("You are Kambing (kambing@shop), machine office, project shop.");
     expect(identityLine({ name: "Shopper", cwd: "/w/shop" }, "office")).toBe("You are Shopper, machine office, project shop.");
   });
 });

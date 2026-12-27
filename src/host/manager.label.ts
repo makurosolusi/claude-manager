@@ -3,6 +3,7 @@ import { basename } from "node:path";
 import { cleanPart, type PeerIdentity } from "../control/peer.identity.ts";
 import { readRole } from "../nodes/nodes.role.ts";
 import { backfillCallNames } from "./manager.animals.ts";
+import { personName } from "./manager.people.ts";
 import type { ManagerRecord } from "./manager.record.ts";
 import { projectRootOf } from "./pins.ts";
 
@@ -25,7 +26,7 @@ export const projectPart = (cwd: string): string => cleanPart(basename(projectRo
 export const identityLine = (who: { name?: string; callName?: string; aliases?: string[]; cwd: string }, machine = machineName()): string => {
   const project = projectPart(who.cwd);
   const former = who.aliases?.at(-1);
-  const me = who.callName ? `${who.callName} (${who.callName}@${project})${former ? `, formerly ${former}` : ""}` : who.name?.trim() || project;
+  const me = who.callName ? `${personName(who.callName)} (${who.callName}@${project})${former ? `, formerly ${personName(former)}` : ""}` : who.name?.trim() || project;
   return `You are ${me}, machine ${machine}, project ${project}.`;
 };
 

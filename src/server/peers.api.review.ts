@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { personName } from "../host/manager.people.ts";
 import { cleanLine } from "../nodes/nodes.text.ts";
 import { searchMessages } from "../peers/peers.chat.ts";
 import { listContacts } from "../peers/peers.contacts.ts";
@@ -78,7 +79,6 @@ export interface PeerPerson { name: string; animal: string | null; device: strin
 type MsgRow = { from_device: string; id: string; body: string };
 
 const cut = (s: string, max: number): string => cleanLine(maskPaths(s), max); // masked whole first, so a cut cannot leave half a path
-const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 const key = (device: string, id: string): string => `${device}:${id}`;
 /** The newest chat message of a thread matching `where`, or null. */
 const newestMsg = (db: Database, threadId: string, where = "", ...args: string[]): (MsgRow & { rowid: number; msg: ChatMsg }) | null => {
@@ -100,7 +100,7 @@ export function inboxView(db: Database, me: Identity, managers: readonly LocalMa
     const tail = handle.slice(handle.indexOf("/") + 1);
     if (isHuman(handle) || tail === "terminal") return { name: here ? "You" : device, animal: null, device, project: null };
     const e = entries.get(handle);
-    const name = e?.call ? capital(e.call) : e?.name ?? labelTail(tail);
+    const name = e?.call ? personName(e.call) : e?.name ?? labelTail(tail);
     return { name: cut(name, NAME_MAX), animal: e?.animal ?? null, device, project: e ? cut(e.project, PROJECT_MAX) : null };
   }
 

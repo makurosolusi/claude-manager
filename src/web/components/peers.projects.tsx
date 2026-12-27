@@ -1,7 +1,7 @@
 import { FolderGit2 } from "lucide-react";
 import { ManagerAvatar } from "@/components/manager.avatar.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { shortCallAddress, type PeerManager, type PeerProject } from "@/lib/peers.client.ts";
+import { managerName, shortCallAddress,type PeerManager, type PeerProject } from "@/lib/peers.client.ts";
 import { PEERS_SAY } from "@/lib/peers.words.ts";
 
 /**
@@ -22,11 +22,11 @@ export function PeerProjects({ projects, onCall, here = false }: { projects: Pee
                 <span className="flex min-w-0 flex-col text-sm">
                   <span className="flex min-w-0 items-center gap-1.5">
                     <ManagerAvatar animal={m.animal} call={m.call} size={20} />
-                    <span className="font-medium">{m.call || m.name || m.label}</span> <span className="text-muted-foreground">· {m.status}{m.task ? ` · ${m.task}` : ""}</span>
+                    <span className="font-medium">{managerName(m)}</span> <span className="text-muted-foreground">· {m.status}{m.task ? ` · ${m.task}` : ""}</span>
                   </span>
                   {m.callAddress && <span className="truncate text-xs text-muted-foreground" title={m.callAddress}>{shortCallAddress(m, here)}</span>}
                 </span>
-                {onCall && <Button variant="outline" size="xs" aria-label={t.callName(m.call || m.name || m.label)} onClick={() => onCall(m)}>{t.call}</Button>}
+                {onCall && <Button variant="outline" size="xs" aria-label={t.callName(managerName(m))} onClick={() => onCall(m)}>{t.call}</Button>}
               </li>
             ))}
           </ul>

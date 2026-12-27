@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
+import { personName } from "../host/manager.people.ts";
 import { cleanLine } from "../nodes/nodes.text.ts";
 import { AUTO_TURN_LIMIT, isThreadId, type LocalManager } from "../peers/peers.chat.types.ts";
 import { listContacts } from "../peers/peers.contacts.ts";
@@ -134,12 +135,12 @@ async function overview(ctx: PeersCtx, db: Database): Promise<Response> {
   });
 }
 
-/** "kambing ⇄ rusa@office": each member's own name (as the sidebar says it), with its device's name when the member is not on this device. */
+/** "Kambing ⇄ Rusa@office": each member's own name (as the sidebar says it), with its device's name when the member is not on this device. */
 function pairOf(db: Database, me: string, members: readonly string[], entries: ReturnType<typeof allEntries>): string {
   const contacts = listContacts(db);
   const name = (h: string) => {
     const known = entries.find((e) => e.handle === h);
-    const tail = cleanLine(known?.call ?? known?.name ?? h.slice(h.indexOf("/") + 1), PAIR_NAME_MAX);
+    const tail = cleanLine(known?.call ? personName(known.call) : known?.name ?? h.slice(h.indexOf("/") + 1), PAIR_NAME_MAX);
     const device = deviceOfHandle(h);
     return device === me ? tail : `${tail}@${cleanLine(contacts.find((c) => c.deviceId === device)?.name ?? device.slice(0, 8), PAIR_NAME_MAX)}`;
   };

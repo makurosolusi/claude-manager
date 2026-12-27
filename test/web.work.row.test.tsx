@@ -32,7 +32,7 @@ test("a helper's row in both languages, with no cost when none is known and no i
 test("a manager's row shows its call name, else the role's name", () => {
   const manager: WorkRowItem = { ...(row as WorkRowItem), agentId: undefined, managerId: "m1", who: "manager", callName: "parrot" };
   const name = () => rowText(foldDays(fromWork([manager]), Date.parse(row.at))[0]!, () => "x").name;
-  expect(name()).toBe("parrot");
+  expect(name()).toBe("Parrot");
   delete manager.callName;
   expect(name()).toBe("Max");
 });

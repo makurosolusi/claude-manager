@@ -36,15 +36,15 @@ describe("Working now", () => {
     expect(out).toContain("Working on Fix the bug");
     expect(out).toContain("Cody, Fix the bug, Reading files. Open its live view");
     expect(out).toMatch(/<summary[^>]*>.*Working now.*<span aria-hidden="true" class="flex shrink-0[^"]*">.*<\/summary>/);
-    expect(text(out)).not.toContain("robin is waiting on"); // the helper's own row says it
+    expect(text(out)).not.toContain("Robin is waiting on"); // the helper's own row says it
     expect(out).toMatch(/href="#\/divisions[^"]*"[^>]*>Whole team</);
   });
   test("a question for the owner: \"waits for you\" in the warning tone, not \"is planning\"", () => {
     const out = dock({ live: true, mood: "planning", label: "Planning…", waiting: true });
-    expect(text(out)).toContain("robin waits for you");
+    expect(text(out)).toContain("Robin waits for you");
     expect(out).toContain('<span class="text-tone-warning-fg">waits for you</span>');
     expect(out).not.toContain("is planning");
-    expect(text(dock({ live: true, mood: "planning", label: "Planning…" }))).toContain("robin is planning");
+    expect(text(dock({ live: true, mood: "planning", label: "Planning…" }))).toContain("Robin is planning");
   });
   test("a paused helper waits for the owner too, as the strip above the chat says", () => {
     const out = dock({}, { team: team([w("p", "tester", "paused", "Try it on a phone"), w("d", "coder", "completed")]) });

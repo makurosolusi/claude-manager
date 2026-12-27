@@ -1,5 +1,6 @@
 // One Activity row in words: who, what happened and the quiet facts. Every source reads the same way.
 import type { AiPurpose, AiWhy } from "../../claude/claude.oneshot.ts";
+import { personName } from "../../host/manager.people.ts";
 import { words } from "../../lang/lang.ts";
 import type { WorkItem } from "../../work/work.types.ts";
 import type { FeedItem, FeedRow } from "./activity.feed.ts";
@@ -125,7 +126,7 @@ function workText(w: WorkItem): RowText {
   const plain = plainSession(w);
   const manager = !w.agentId && !!w.managerId;
   return {
-    name: plain ? sessionName(w.project) : (w as WorkRowItem).callName ?? botName(manager && w.who === "main" ? "manager" : w.who),
+    name: plain ? sessionName(w.project) : personName((w as WorkRowItem).callName ?? "") || botName(manager && w.who === "main" ? "manager" : w.who),
     // "No tools used" says nothing about a chat that only talked.
     what: w.title || (Object.values(w.counts).some(Boolean) ? countsLine(w.counts) : t.shortChat),
     meta: [...(plain || !w.project ? [] : [w.project]), ...(w.failed ? [t.failed(w.failed)] : [])],

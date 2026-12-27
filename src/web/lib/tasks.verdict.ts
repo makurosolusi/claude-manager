@@ -1,6 +1,7 @@
 // Where a task stands, in one sentence, and the buttons that move it on: the Tasks drawer and the "For the team" rows both
 // say it from here. Pure: `now` is passed in.
 import { stuck } from "../../board/work.state.ts";
+import { personName } from "../../host/manager.people.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { isOwnRequest, STUCK_WHY, type Task, type TaskDetail, type TaskHistory, type TaskRun } from "../../tasks/tasks.types.ts";
 import type { VerdictLevel } from "@/components/verdict.line.tsx";
@@ -45,7 +46,7 @@ export interface TaskVerdict { level: VerdictLevel; title: string; buttons: Verd
 type Managers = readonly ManagerRow[];
 
 /** Who does a task, as a name. */
-export const ownerName = (owner?: string | null): string | undefined => (owner ? owner[0]!.toUpperCase() + owner.slice(1) : undefined);
+export const ownerName = (owner?: string | null): string | undefined => (owner ? personName(owner) : undefined);
 
 /** What a row and its details say of work the owner checks. */
 export const yourCheckText = (): string => SAY().review;

@@ -4,7 +4,7 @@ import { managerSessions, type SpendSession } from "../budget/budget.sessions.ts
 import { agentInfo, type CallRow, dayOf, dayWindow, newestRequest, sessionInfo, stepRows, type WorkGroup, workGroups } from "../db/work.repository.ts";
 import { HostCallError, HostDownError } from "../host/host.client.ts";
 import { loadState } from "../host/host.state.ts";
-import { callNameOf } from "../web/lib/manager.callname.ts";
+import { CENTRAL_NAME, isCentralRow } from "../web/lib/central.ts";
 import type { WorkRowItem } from "../web/lib/work.client.ts";
 import { type AuditDetail, type LogDetail, readLogDetail } from "../policy/audit.detail.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
@@ -61,7 +61,7 @@ async function taskRefs(call: TasksHostCaller): Promise<Map<string, string>> {
 
 function describe(db: Database, groups: readonly WorkGroup[], refs: Map<string, string>, managers: readonly NamedManager[]): WorkRowItem[] {
   // Empty when the manager has no name of its own: the row then keeps the role's.
-  const names = new Map(managers.map((m) => [m.id, callNameOf(m, "")]));
+  const names = new Map(managers.map((m) => [m.id, isCentralRow(m) ? CENTRAL_NAME : m.callName?.trim()]));
   const sessions = sessionInfo(db, [...new Set(groups.map((g) => g.sessionId))]);
   const agents = agentInfo(db, groups.flatMap((g) => (g.agentId ? [g.agentId] : [])));
   return groups.map((g) => {

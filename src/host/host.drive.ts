@@ -8,6 +8,7 @@ import {
   type DriveArgs, type DriveOp, type DriveResult, type DriveSnapshot, type DriveStep, type DriveVerbs,
 } from "./drive.types.ts";
 import type { HostEvent } from "./host.event.types.ts";
+import { personName } from "./manager.people.ts";
 import { CliError } from "../cli.error.ts";
 import { centralOnlyRefusal } from "./central.rules.ts";
 import type { ManagerRecord } from "./manager.record.ts";
@@ -205,7 +206,7 @@ export function driveVerbs(d: DriveDeps) {
       lastAt.set(key, at);
       inFlight.add(key);
       const id = crypto.randomUUID();
-      const by = (managerId && d.nameOf(managerId)) || "A manager";
+      const by = personName((managerId && d.nameOf(managerId)) || "") || "A manager";
       let timer: ReturnType<typeof setTimeout> | undefined;
       const result = await new Promise<DriveResult>((resolve) => {
         pending.set(id, resolve);

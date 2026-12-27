@@ -28,7 +28,7 @@ test("the header reads Central with no project before it; other chats keep their
 test("Central's fixed name replaces its random call name (sidebar, header, team strip)", () => {
   expect(callNameOf({ agent: "central", callName: "worm", central: true })).toBe(CENTRAL_NAME);
   expect(callNameOf({ agent: "central", callName: "worm" }, "Max")).toBe("Central");
-  expect(callNameOf({ agent: "manager", callName: "worm" })).toBe("worm");
+  expect(callNameOf({ agent: "manager", callName: "worm" })).toBe("Worm");
 });
 
 test("the composer says Talk to Central; other chats reply to their manager", () => {

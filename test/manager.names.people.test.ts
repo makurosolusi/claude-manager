@@ -4,11 +4,26 @@ import type { ManagerRecord } from "../src/host/host.types.ts";
 import { ALL_ANIMALS, ANIMALS, ANIMALS_EN, assignCallName, backfillCallNames, setCallName } from "../src/host/manager.animals.ts";
 import { migrateCallNamesToPeople } from "../src/host/manager.callname.migrate.ts";
 import { identityLine } from "../src/host/manager.label.ts";
-import { PEOPLE, personOf } from "../src/host/manager.people.ts";
+import { PEOPLE, personName, personOf } from "../src/host/manager.people.ts";
 import { resolveEntry, type Entry } from "../src/peers/peers.directory.ts";
 import { FRUIT_NAMES_EN, pickName } from "../src/web/lib/terminal.names.ts";
 
 const rec = (id: string, createdAt: string, over: Partial<ManagerRecord> = {}) => ({ id, cwd: "/w/shop", createdAt, restarts: [], ...over }) as unknown as ManagerRecord;
+
+describe("a call name as read", () => {
+  test("starts with a capital; one that has a capital, or none at all, stays as it is", () => {
+    expect(["surya", "lena-2", "peacock", "Central", "mcKay", "SURYA", ""].map(personName)).toEqual(["Surya", "Lena-2", "Peacock", "Central", "mcKay", "SURYA", ""]);
+  });
+
+  test("the identity line names the manager with a capital and keeps the address as stored", () => {
+    expect(identityLine({ callName: "surya", aliases: ["budi"], cwd: "/w/shop" }, "office")).toBe("You are Surya (surya@shop), formerly Budi, machine office, project shop.");
+  });
+
+  test("any case the name is typed in finds the same manager", () => {
+    const e = { deviceId: "d", deviceName: "office", local: true, project: "shop", label: "office · shop", handle: "d/shop", call: "surya", callAddress: "surya@shop.office", status: "waiting", address: "office:shop" } as Entry;
+    for (const spec of ["surya", "Surya", "SURYA", "Surya@shop"]) expect(resolveEntry([e], spec)).toBe(e);
+  });
+});
 
 describe("people's names", () => {
   test("100 distinct names, none an animal; the default setting is people", () => {
@@ -125,6 +140,6 @@ describe("the one-time move to people", () => {
 
   test("the chat is told its new name, with the former one once", () => {
     const line = identityLine({ callName: "lena", aliases: ["beo", "parrot"], cwd: "/w/shop" }, "office");
-    expect(line).toBe("You are lena (lena@shop), formerly parrot, machine office, project shop.");
+    expect(line).toBe("You are Lena (lena@shop), formerly Parrot, machine office, project shop.");
   });
 });
