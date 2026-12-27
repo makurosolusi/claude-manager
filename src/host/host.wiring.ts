@@ -53,6 +53,7 @@ import { sweepOrphanBlobs } from "../attachments/attachments.trash.ts";
 import { sweepUploads, UPLOAD_TTL_MS } from "./chat.attachments.ts";
 import { linkMovedChatsOnce } from "./chat.images.ts";
 import { hostTimers } from "./host.timers.ts";
+import { stopJobRuns } from "./job.light.ts";
 import { changesHandlers } from "./host.changes.verbs.ts";
 import { createAutoLinker } from "../nodes/nodes.autolink.ts";
 import { startNodes, type NodesHost } from "../nodes/nodes.host.ts";
@@ -358,7 +359,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   sweepUploads(log);
   linkMovedChatsOnce(reg.list(), log);
   sweepOrphanBlobs(log, UPLOAD_TTL_MS);
-  const timers = hostTimers({ reg, log, notifyCommand: settings.notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls, notice, ownerAlert: (title, body, news) => fileOnNode(tg?.ownerAlert(title, body, news), title, body, log, news), telegramClose: () => tg?.closesApps() ?? false, ownerText: (text, dedupe) => tg?.ownerText(text, dedupe) ?? "off" });
+  const timers = hostTimers({ reg, log, notifyCommand: settings.notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls, notice, claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, ownerAlert: (title, body, news) => fileOnNode(tg?.ownerAlert(title, body, news), title, body, log, news), telegramClose: () => tg?.closesApps() ?? false, ownerText: (text, dedupe) => tg?.ownerText(text, dedupe) ?? "off" });
   // The owner's policy answer skips the budget gate: it is the owner's own turn. A budget-paused manager gets only that
   // turn: `HostBudget.onEvent` stops it again once it is quiet (deliver holds the writer lock from spawn to send).
   const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID(), "app", [], "owner", { same: true }), onEvent, notify, log, ...o.policy });
@@ -467,6 +468,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       shuttingDown = true;
       itemAsks.dispose();
       for (const t of timers) clearInterval(t);
+      stopJobRuns();
       claude.dispose(); fs.dispose(); offFsAlert(); offArrival(); offPeople(); offDirectory(); people.dispose(); desk.dispose();
       resumer.dispose(); conn.dispose();
       wake.dispose(); drive.dispose(); toolbox.dispose();
