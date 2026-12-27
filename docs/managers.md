@@ -254,7 +254,7 @@ Managers and the owner keep reminders with `claude-manager remind` (host manager
 
 ## Ideas
 
-The message box keeps ideas you have not sent (see [dashboard.md](dashboard.md#ideas-in-the-message-box)). A manager gets none of them: an unsent idea is never a message, a task or an order.
+The message box keeps ideas you have not sent (see [dashboard.md](dashboard.md#ideas-in-the-message-box)). A manager is never sent them, since an unsent idea is not a message, a task or an order; its `chat_recall` can only show the open ones of its project that match, quoted and marked as not sent.
 
 ## Automatic resume
 
