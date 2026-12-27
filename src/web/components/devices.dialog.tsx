@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import type { DeviceView } from "../../server/devices.store.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { PairCodeCard } from "@/components/devices.pair.tsx";
+import { DeviceName } from "@/components/name.mark.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { OpenAddress } from "@/components/settings.bind.open.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -119,7 +120,7 @@ export function DevicesBody({ canWrite }: { canWrite: boolean }) {
           {devices.map((d) => (
             <li key={d.id} className="flex items-center justify-between gap-3 rounded-md bg-foreground/[0.04] p-3">
               <span className="flex min-w-0 flex-col">
-                <span className="truncate text-sm font-medium">{d.name}</span>
+                <DeviceName name={d.name} className="text-sm font-medium" />
                 <span className="text-xs text-muted-foreground">{t.lastSeen} <RelativeTime iso={d.lastSeenAt} clock /></span>
               </span>
               {canWrite && <Button type="button" size="sm" variant="outline" onClick={() => setAsking(d)} aria-label={t.removeAria(d.name)} className="min-h-11 sm:min-h-0">{t.remove}</Button>}
