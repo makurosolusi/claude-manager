@@ -1,6 +1,7 @@
 // What a task's details show and do, shared by the Tasks page's drawer and the Workspace's task window.
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Activity, ClipboardCheck, History, Info, ListTodo, MessageSquare } from "lucide-react";
+import { Activity, ClipboardCheck, History, Info, ListTodo, MessageSquare, ShieldCheck, ShieldQuestion } from "lucide-react";
+import { TASK_STATUS_ICON } from "@/lib/icon.map.ts";
 import { PanelSection } from "@/components/panel.section.tsx";
 import { ProofSection } from "@/components/proof.section.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -240,7 +241,7 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded, backT
           <h3 className={H_ICON}><ClipboardCheck aria-hidden className="size-3.5 shrink-0" />{say.evidence}</h3>
           {d.evidence.map((e) => (
             <div key={e.rid} className="rounded-md bg-foreground/[0.04] p-2">
-              <div className="flex flex-wrap items-center gap-1"><ToneBadge tone={e.need === "none" ? "success" : "warning"}>{e.label}</ToneBadge>{e.resolved && <span className="text-xs text-muted-foreground">{say.resolved(e.resolved.how)}</span>}</div>
+              <div className="flex flex-wrap items-center gap-1"><ToneBadge tone={e.need === "none" ? "success" : "warning"} icon={e.need === "none" ? ShieldCheck : ShieldQuestion}>{e.label}</ToneBadge>{e.resolved && <span className="text-xs text-muted-foreground">{say.resolved(e.resolved.how)}</span>}</div>
               {e.commits.length > 0 && <p className="mt-1 text-xs break-all text-muted-foreground">{say.commits(e.commits.map((x) => x.slice(0, 8)).join(", "))}</p>}
               {e.files.length > 0 && <p className="text-xs break-all text-muted-foreground">{say.files(e.files.length, e.files.slice(0, 5).join(", "))}</p>}
             </div>
@@ -252,7 +253,7 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded, backT
   const subtasks = d.subtasks.length > 0 && (
     <section aria-label={say.subtasks} className="flex flex-col gap-1">
       <h3 className={H_ICON}><ListTodo aria-hidden className="size-3.5 shrink-0" />{say.subtasks}</h3>
-      <ul>{d.subtasks.map((s) => <li key={s.id}><a href={taskHref(s.id)} className="flex min-h-11 items-center gap-2 hover:underline sm:min-h-8"><ToneBadge tone={STATUS_TONE[s.status]}>{status[s.status]}</ToneBadge><span className="shrink-0 font-mono text-xs whitespace-nowrap">{taskRef(s.id)}</span>{s.title}</a></li>)}</ul>
+      <ul>{d.subtasks.map((s) => <li key={s.id}><a href={taskHref(s.id)} className="flex min-h-11 items-center gap-2 hover:underline sm:min-h-8"><ToneBadge tone={STATUS_TONE[s.status]} icon={TASK_STATUS_ICON[s.status]}>{status[s.status]}</ToneBadge><span className="shrink-0 font-mono text-xs whitespace-nowrap">{taskRef(s.id)}</span>{s.title}</a></li>)}</ul>
     </section>
   );
   const priority = !readOnly && (

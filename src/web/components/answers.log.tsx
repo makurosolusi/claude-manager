@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { MapPin } from "lucide-react";
+import { Ban, Check, CircleAlert, CircleCheck, CircleHelp, CircleSlash, MapPin } from "lucide-react";
 import type { Approval } from "../../host/approvals.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 import { words } from "../../lang/lang.ts";
@@ -14,6 +14,8 @@ import { listApprovalHistory } from "@/lib/managers.client.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { usePolicy } from "@/lib/policy.use.ts";
 import { useManagerName } from "@/lib/use.manager.name.ts";
+
+const ANSWER_ICON = { success: CircleCheck, danger: Ban, warning: CircleAlert, neutral: CircleHelp } as const;
 
 const LINK = "focus-ring-inset inline-flex items-center rounded-sm text-sm underline underline-offset-4 max-sm:min-h-11";
 
@@ -32,9 +34,9 @@ const SAY = words(
 function Badges({ r }: { r: AnswerRow }) {
   return (
     <>
-      <ToneBadge tone={r.answerTone}>{r.answer}</ToneBadge>
+      <ToneBadge tone={r.answerTone} icon={ANSWER_ICON[r.answerTone]}>{r.answer}</ToneBadge>
       <ToneBadge icon={MapPin}>{r.scope}</ToneBadge>
-      {typeof r.effect.active === "boolean" && <ToneBadge tone={r.effect.active ? "success" : "neutral"}>{r.effect.active ? SAY().inEffect : SAY().notInEffect}</ToneBadge>}
+      {typeof r.effect.active === "boolean" && <ToneBadge tone={r.effect.active ? "success" : "neutral"} icon={r.effect.active ? Check : CircleSlash}>{r.effect.active ? SAY().inEffect : SAY().notInEffect}</ToneBadge>}
     </>
   );
 }

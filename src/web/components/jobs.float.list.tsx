@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { cn } from "@/lib/cn.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
 import { fmtDuration } from "@/lib/format.ts";
+import { jobStatusIcon } from "@/lib/icon.map.ts";
 import { words } from "../../lang/lang.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { keysHint, KEYS_HINT_CLASS, useListKeys, type ListKeys } from "@/lib/list.keys.ts";
@@ -104,7 +105,7 @@ function Row({ j, run, now, busy, version, onAct, rowProps }: Omit<ListProps, "j
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <a href={hashHref(`/jobs/${j.id}`)} className="flex min-w-0 items-center gap-1.5 text-sm font-medium hover:underline max-sm:min-h-touch" title={j.brief}><Timer aria-hidden className="size-4 shrink-0 text-muted-foreground" /><span className="min-w-0 truncate">{jobTitle(j)} · {kindLabel(j)}</span></a>
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-            <ToneBadge tone={s.tone}>{s.text}</ToneBadge>
+            <ToneBadge tone={s.tone} icon={jobStatusIcon(j)}>{s.text}</ToneBadge>
             {isRepeating(j.brief) && <span className="inline-flex items-center gap-1"><Repeat aria-hidden className="size-3.5 shrink-0" />{t.repeating}</span>}
             {run && <LastRun run={run} now={now} />}
             <span>{t.next} <time dateTime={j.nextDueAt} className="tabular-nums">{active ? countdown(j.nextDueAt, now) : "—"}</time></span>

@@ -2,6 +2,7 @@ import { Bot } from "lucide-react";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { fmtDuration } from "@/lib/format.ts";
+import { OUTCOME_ICON } from "@/lib/icon.map.ts";
 import type { RunOutcome, TaskListItem } from "../../tasks/tasks.types.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -29,7 +30,7 @@ export function RunLine({ t, now }: { t: Pick<TaskListItem, "lastRun">; now: num
       <Bot aria-hidden className="size-3.5 shrink-0" />
       <span className="truncate">{who}</span>
       <span className="tabular-nums">{r.endedAt == null ? RUN_SAY().running(elapsed) : elapsed}</span>
-      {r.outcome && <ToneBadge tone={OUTCOME_TONE[r.outcome]}>{RUN_SAY().outcome[r.outcome]}</ToneBadge>}
+      {r.outcome && <ToneBadge tone={OUTCOME_TONE[r.outcome]} icon={OUTCOME_ICON[r.outcome]}>{RUN_SAY().outcome[r.outcome]}</ToneBadge>}
     </span>
   );
 }

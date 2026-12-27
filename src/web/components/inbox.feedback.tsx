@@ -10,6 +10,7 @@ import { failureText, type FeedbackView, type InboxRow } from "@/lib/feedback.cl
 import { useFeedback } from "@/lib/feedback.use.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { useHeld } from "@/lib/held.use.ts";
+import { TASK_STATUS_ICON } from "@/lib/icon.map.ts";
 import { REPORTS_SAY } from "@/lib/inbox.words.ts";
 
 /** A report's id as `?c=` carries it. */
@@ -34,7 +35,7 @@ export function ReportRow({ item, current }: { item: InboxRow; current: boolean 
           </span>
           <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
             <span className="min-w-0 flex-1 truncate">{project} · {item.kind}</span>
-            {label && <ToneBadge tone={STATUS_TONE[status]}>{label}</ToneBadge>}
+            {label && <ToneBadge tone={STATUS_TONE[status]} icon={TASK_STATUS_ICON[status === "new" ? "backlog" : status === "claimed" ? "in_progress" : "done"]}>{label}</ToneBadge>}
           </span>
         </span>
       </a>

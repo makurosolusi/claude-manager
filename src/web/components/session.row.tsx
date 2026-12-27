@@ -1,10 +1,10 @@
-import { Shuffle, TriangleAlert } from "lucide-react";
+import { CircleCheck, FolderGit2, Shuffle, TriangleAlert } from "lucide-react";
 import type { SessionListRow } from "../../server/dashboard.types.ts";
 import { ActMark } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
 import { STACK_GAP } from "@/components/face.stack.tsx";
-import { ModelDot } from "@/components/model.badge.tsx";
+import { ModelMark } from "@/components/model.badge.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -33,20 +33,21 @@ const SAY = words(
 /** The word of a session status, in the current language. */
 export const statusWord = (s: "live" | "idle" | "ended"): string => SAY()[s];
 
-/** Live: the working picture; idle: the cup; ended: a hollow ring. Always carries its word for assistive tech. */
+/** Live: the working picture; idle: the cup; ended: a check. Always carries its word for assistive tech. */
 export function StatusDot({ lastTs, now }: { lastTs: string | null; now: number }) {
   const s = sessionStatus(lastTs, now);
   return (
     <span role="img" aria-label={statusWord(s)} title={statusWord(s)} className="inline-flex size-3 shrink-0 items-center justify-center">
-      {s === "ended" ? <span aria-hidden className="size-2 rounded-full border border-fg-subtle" /> : <ActMark act={s === "live" ? "think" : "idle"} size={12} />}
+      {s === "ended" ? <CircleCheck aria-hidden className="size-3 text-fg-subtle" /> : <ActMark act={s === "live" ? "think" : "idle"} size={12} />}
     </span>
   );
 }
 
 /** Project as a quiet mono chip (`acme/web`). */
 export const ProjectTag = ({ cwd, className }: { cwd: string; className?: string }) => (
-  <span title={cwd} className={cn("inline-block max-w-[18ch] shrink-0 truncate rounded-sm bg-foreground/[0.04] px-1.5 align-bottom font-mono text-[11px] leading-5 text-muted-foreground", className)}>
-    {fmtProject(cwd)}
+  <span title={cwd} className={cn("inline-flex max-w-[calc(18ch+1.75rem)] shrink-0 items-center gap-1 rounded-sm bg-foreground/[0.04] px-1.5 align-bottom font-mono text-[11px] leading-5 text-muted-foreground", className)}>
+    <FolderGit2 aria-hidden className="size-3 shrink-0" />
+    <span className="min-w-0 truncate">{fmtProject(cwd)}</span>
   </span>
 );
 
@@ -88,13 +89,13 @@ export function TeamFaces({ r, compact }: { r: Pick<SessionListRow, "main_agent"
   );
 }
 
-/** Main model as a chip (family dot + id, "+N" more); a routing mark and the model mix live in the tooltip. */
+/** Main model as a chip (family picture + id, "+N" more); a routing mark and the model mix live in the tooltip. */
 export function ModelChip({ r }: { r: SessionListRow }) {
   if (!r.model) return <span className="text-fg-subtle">—</span>;
   const note = mixNote(r.mix, r.requests, r.rerouted);
   const chip = (
     <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-foreground/[0.04] px-2 py-0.5 text-xs">
-      <ModelDot model={r.model} />
+      <ModelMark model={r.model} />
       <span className="truncate font-mono">{fmtModel(r.model)}</span>
       {r.models > 1 && <span className="text-muted-foreground">+{r.models - 1}</span>}
       {r.rerouted > 0 && <Shuffle role="img" aria-label={SAY().routed} className={cn("size-3 shrink-0", TONE_CLASSES.warning.text)} />}

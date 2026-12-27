@@ -28,7 +28,7 @@ export function cardLabel(state: Card["state"], debt: number, open: number): { t
   return { title: SAY().stillOpen(open), tone: "neutral" };
 }
 
-const ICON = { done: CircleCheck, "done-debt": CircleAlert, open: CircleDashed } as const;
+export const CARD_ICON = { done: CircleCheck, "done-debt": CircleAlert, open: CircleDashed } as const;
 const lines = (items: readonly string[]) => items.map(humanLine).filter((t): t is string => !!t);
 
 function List({ label, items, more }: { label: string; items: readonly string[]; more?: number }) {
@@ -62,7 +62,7 @@ export function WorkCard({ card, className, summary, onAsk, fold }: Props) {
   const title = card.state === "open" && queue ? t.waiting(queue) :cardLabel(card.state, card.debt.length, card.open).title;
   // Amber is for unverified chips only: the frame is green when all is done, neutral otherwise.
   const tone: ToneKey = card.state === "done" ? "success" : "neutral";
-  const Icon = ICON[card.state];
+  const Icon = CARD_ICON[card.state];
   const done = lines(card.done);
   const next = lines(card.next);
   const more = (card.nextMore ?? 0) + Math.max(0, next.length - CARD_NEXT_MAX);

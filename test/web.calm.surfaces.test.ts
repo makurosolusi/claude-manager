@@ -48,7 +48,6 @@ const KEPT: Record<string, string> = {
   "components/gantt.history.tsx": "bars and markers on the time axis: data marks",
   "components/people.menu.tsx": "a floating menu",
   "components/screenshot.editor.tsx": "the text input drawn on the picture",
-  "components/session.row.tsx": "the hollow dot of an ended session: a data mark",
   "components/ui/input.tsx": "the shared text input",
   "components/view.age.tsx": "a pill floating over the page",
   "components/manager.avatar.tsx": "the manager's identity ring in its own hue: a data mark",

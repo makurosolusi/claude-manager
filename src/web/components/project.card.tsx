@@ -11,6 +11,7 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
+import { KPI_ICON } from "@/lib/icon.map.ts";
 import { cacheHitRate, fmtInt, fmtPct, fmtUsd, plural } from "@/lib/format.ts";
 import { useLang } from "@/lib/lang.use.ts";
 import { words } from "../../lang/lang.ts";
@@ -43,7 +44,7 @@ export function CacheBadge({ ratio }: { ratio: number }) {
   const tone = cacheLevel(ratio);
   return (
     <Tooltip content={cacheExplainer()} focusable side="top">
-      <ToneBadge tone={tone === "success" ? "neutral" : tone}><span className="sr-only">{SAY().cacheHit}</span><span aria-hidden>Cache </span>{fmtPct(ratio)}</ToneBadge>
+      <ToneBadge tone={tone === "success" ? "neutral" : tone} icon={KPI_ICON.cache}><span className="sr-only">{SAY().cacheHit}</span><span aria-hidden>Cache </span>{fmtPct(ratio)}</ToneBadge>
     </Tooltip>
   );
 }

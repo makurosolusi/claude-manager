@@ -1,7 +1,7 @@
 import type { AgentNode } from "../../server/dashboard.types.ts";
 import { CostCell } from "@/components/cost.cell.tsx";
 import type { Column } from "@/components/data.table.tsx";
-import { ModelDot } from "@/components/model.badge.tsx";
+import { ModelMark }from "@/components/model.badge.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { RoleBadge } from "@/components/role.badge.tsx";
 import { TokenCell } from "@/components/token.cell.tsx";
@@ -19,7 +19,7 @@ function ModelsCell({ models }: { models: string[] }) {
   if (!models.length) return <span className="text-fg-subtle">—</span>;
   return (
     <span className="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap" title={models.join(", ")}>
-      <ModelDot model={models[0]!} />
+      <ModelMark model={models[0]!} />
       <span className="truncate font-mono text-xs">{fmtModel(models[0])}</span>
       {models.length > 1 && <span className="text-xs text-muted-foreground">+{models.length - 1}</span>}
     </span>

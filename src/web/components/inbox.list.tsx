@@ -1,5 +1,7 @@
 import { useEffect, useState, type Ref } from "react";
 import { BellOff, CircleHelp, Clock, Lock, Search, Send, type LucideIcon } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
+import type { Act } from "@/lib/act.ts";
 import { FilterChips } from "@/components/filter.chips.tsx";
 import { SearchField } from "@/components/search.field.tsx";
 import { LIST_SAY } from "@/lib/inbox.words.ts";
@@ -36,6 +38,8 @@ export function rowState(c: Conversation): { tone: ToneKey; label: string } | nu
   if (text === t.notAnswered) return { tone: "danger", label: text };
   return c.waiting > 0 ? { tone: "warning", label: t.waiting } : null;
 }
+
+const stateAct = ({ tone, label }: { tone: ToneKey; label: string }): Act => (tone === "info" ? "think" : tone === "danger" ? "failed" : label === LIST_SAY().paused ? "paused" : "you");
 
 /** The second line of a row: who said what when the chip already says the state, and never a member count. */
 export function rowLine(c: Conversation): string {
@@ -82,7 +86,7 @@ function Row({ c, current, show }: { c: Conversation; current: boolean; show: In
           </span>
           <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
             <span className={cn("min-w-0 flex-1 truncate", c.ask ? "text-tone-warning-fg" : c.unread > 0 && "font-medium text-foreground")}>{line}</span>
-            {state && <ToneBadge tone={state.tone}>{state.label}</ToneBadge>}
+            {state && <ToneBadge tone={state.tone} lead={<ActMark act={stateAct(state)} size={12} className="text-current" />}>{state.label}</ToneBadge>}
             {c.muted && <span role="img" aria-label={LIST_SAY().muted} title={LIST_SAY().muted}><BellOff aria-hidden className="size-3.5" /></span>}
             {c.unread > 0 && (
               <span role="img" aria-label={LIST_SAY().unread(c.unread)} className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 font-medium text-primary-foreground">{c.unread}</span>
