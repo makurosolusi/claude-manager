@@ -8,6 +8,8 @@ export interface Field {
   name: string;
   type: FieldType;
   required?: boolean;
+  /** One of the fields marked so is needed; the usage text shows them as `--a <x>|--b <y>`. */
+  either?: true;
   /** "none" clears it (sent as null). */
   nullable?: boolean;
   values?: readonly string[];

@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleAlert, RotateCw, SlidersHorizontal } from "lucide-react";
 import { AskBox } from "@/components/job.ask.box.tsx";
-import { AskCardView, SignIn } from "@/components/job.ask.card.tsx";
+import { AskCardView } from "@/components/job.ask.card.tsx";
 import { isRunning, TrialResult, useTrial } from "@/components/job.ask.trial.tsx";
 import { projectOptions } from "@/components/job.form.what.tsx";
 import type { JobDone } from "@/components/job.form.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { SignInSheet } from "@/components/workspace.signin.tsx";
 import { useApi } from "@/lib/api.client.ts";
+import { useAuth } from "@/lib/claude.auth.ts";
 import { ApiWriteError } from "@/lib/api.write.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
 import { canRead, cardOf, checkCard, isMissing, keepSentence, patchJob, readSentence, saveCard, scheduleFrom, type AskCard } from "@/lib/job.ask.ts";
@@ -17,12 +19,12 @@ import type { ClaudeProject } from "../../server/claude.types.ts";
 
 const SAY = words(
   {
-    again: "Read again", retry: "Try again", details: "Set the details", readIt: "read this sentence", saveIt: "save this",
+    again: "Read again", retry: "Try again", signIn: "Sign in", details: "Set the details", readIt: "read this sentence", saveIt: "save this",
     offline: "claude-manager can't be reached. Check that it is running, then try again.", signedOut: "Claude is not signed in.", unread: "Claude could not read this sentence.",
   },
   {
-    again: "Baca lagi", retry: "Coba lagi", details: "Atur rinci", readIt: "membaca kalimat ini", saveIt: "menyimpan ini",
-    offline: "claude-manager tidak bisa dihubungi. Pastikan sedang berjalan, lalu coba lagi.", signedOut: "Claude belum masuk.", unread: "Claude belum bisa membaca kalimat ini.",
+    again: "Baca lagi", retry: "Coba lagi", signIn: "Masuk", details: "Atur rinci", readIt: "membaca kalimat ini", saveIt: "menyimpan ini",
+    offline: "Aplikasi tidak bisa dihubungi. Pastikan claude-manager sedang berjalan, lalu coba lagi.", signedOut: "Claude belum masuk.", unread: "Claude belum bisa membaca kalimat ini.",
   },
 );
 
@@ -44,6 +46,18 @@ async function failureOf(err: unknown): Promise<Failure> {
 const Problem = ({ children }: { children: string }) => (
   <p role="alert" className="flex items-start gap-1.5 text-sm break-words text-tone-danger-fg"><CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{children}</span></p>
 );
+
+/** Signing in is the way out of a failed reading, so here it is the filled button (the card's `SignIn` is outlined). */
+function SignInFirst({ onDone }: { onDone: () => void }) {
+  const auth = useAuth();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button type="button" size="sm" className="max-sm:min-h-11" onClick={() => setOpen(true)}>{SAY().signIn}</Button>
+      <SignInSheet open={open} auth={auth} onClose={() => setOpen(false)} onDone={onDone} />
+    </>
+  );
+}
 
 interface Props {
   /** The sentence in the box as it opens. */
@@ -148,6 +162,7 @@ export function AskView({ initial, filled, readNow, usedProjects, onDone, onClos
   }, [missing]); // eslint-disable-line react-hooks/exhaustive-deps -- recheck uses only refs and setters
 
   const stale = !!card && text.trim() !== card.of;
+  const signedOut = !!failure && "why" in failure && failure.why === "signedOut";
 
   const save = async () => {
     if (!card || stale || running || savingRef.current) return;
@@ -207,8 +222,8 @@ export function AskView({ initial, filled, readNow, usedProjects, onDone, onClos
         <div className="flex flex-col gap-2">
           <Problem>{"message" in failure ? COULDNT()(t.readIt, failure.message) : t[failure.why]}</Problem>
           <div className="flex flex-wrap gap-2">
-            {"why" in failure && failure.why === "signedOut" && <SignIn onDone={() => void read(text)} />}
-            <Button type="button" size="sm" className="max-sm:min-h-11" disabled={!canRead(text) || pending !== null} onClick={() => void read(text)}><RotateCw aria-hidden />{t.retry}</Button>
+            {signedOut && <SignInFirst onDone={() => void read(text)} />}
+            <Button type="button" size="sm" variant={signedOut ? "outline" : "default"} className="max-sm:min-h-11" disabled={!canRead(text) || pending !== null} onClick={() => void read(text)}><RotateCw aria-hidden />{t.retry}</Button>
             {details}
           </div>
         </div>

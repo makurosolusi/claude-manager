@@ -6,6 +6,7 @@ import { projectRootOf } from "../host/pins.ts";
 import { telegramSettings } from "../telegram/telegram.config.ts";
 import { openTelegramDb, telegramDir } from "../telegram/telegram.db.ts";
 import { createStore } from "../telegram/telegram.store.ts";
+import { folderName } from "./job.folder.ts";
 import type { AskCheck, AskMissing, Job } from "./job.types.ts";
 
 // What an ask job needs on this computer, looked up without a model call. The dashboard and the host both ask here.
@@ -43,8 +44,7 @@ export const READY_PROBE: ReadyProbe = { claude: claudeReady, telegram: telegram
 
 export type ReadyWant = Pick<Job, "deliver" | "needs" | "project">;
 
-/** The last part of a path: the only form of it a check shows. */
-export const folderName = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
+export { folderName };
 
 /** Only the checks that apply to this job. */
 export async function checksOf(want: ReadyWant, probe: ReadyProbe = READY_PROBE): Promise<AskCheck[]> {
