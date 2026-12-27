@@ -1,11 +1,11 @@
 import type { DragEvent, ReactNode } from "react";
-import { ChevronRight, Ellipsis } from "lucide-react";
+import { ChevronRight, Ellipsis, Folders } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import { LIMITS } from "@/lib/workspace.sidebar.ops.ts";
 import { statesOf, type GroupNode } from "@/lib/workspace.sidebar.model.ts";
 import { BG_CLASS, bgStyle } from "@/components/workspace.projects.tagdrop.tsx";
 import { HiddenMarks, markOfAll, spoken, StateMark, UnreadCount, unreadIn }from "@/components/workspace.projects.mark.tsx";
-import { DragHandle, DropLine, SWATCH, TREE_ITEM, TREE_ROW, type RowHandlers } from "@/components/workspace.projects.row.tsx";
+import { DragHandle, DropLine, SWATCH_TEXT, TREE_ITEM, TREE_ROW, type RowHandlers } from "@/components/workspace.projects.row.tsx";
 import { GROUP_BOX, GROUP_HEAD, GROUP_HEAD_HOVER, LIST } from "@/components/workspace.projects.box.ts";
 import { ROW_MORE, ROW_ROOM } from "@/components/workspace.recents.parts.tsx";
 import { fmtInt } from "@/lib/format.ts";
@@ -22,7 +22,7 @@ const SAY = words(
   },
 );
 
-// A group header of the sidebar tree: colour dot, bold name, count, aggregate markers; click or ←/→ folds it, double-click
+// A group header of the sidebar tree: folders in the group's colour, bold name, count, aggregate markers; click or ←/→ folds it, double-click
 // or F2 renames it inline, and it is both a drag handle (reorder groups) and a drop target (move a project into it).
 
 /** Key of a group in folded lists and tree ids; Ungrouped is "". */
@@ -88,7 +88,7 @@ export function GroupHeader({ g, open, renaming, editable, single, h, drag, onTo
           style={bgStyle(g.group?.bg)} className={cn(TREE_ROW, GROUP_HEAD_HOVER, "rounded-lg font-semibold", open && "rounded-b-none", menu && !renaming && ROW_ROOM, g.group?.bg && BG_CLASS)}>
           {drag?.draggable && g.group && !renaming && <DragHandle />}
           <ChevronRight aria-hidden className={cn("size-3.5 flex-none text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
-          {g.group ? <span aria-hidden className={cn("size-2.5 flex-none rounded-full ring-2 ring-background", SWATCH[g.group.color])} /> : <span aria-hidden className="size-2.5 flex-none rounded-full bg-muted-foreground/40" />}
+          <Folders aria-hidden className={cn("size-3.5 flex-none", g.group ? SWATCH_TEXT[g.group.color] : "text-muted-foreground")} />
           {renaming && g.group ? <GroupNameField name={name} label={t.name} onDone={onRename} /> : <span className={cn("min-w-0 truncate", !g.group && "text-muted-foreground")}>{name}</span>}
           <span className="flex-none text-[11px] font-normal text-muted-foreground tabular-nums">{g.count}</span>
           <span className="flex-1" />

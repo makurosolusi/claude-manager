@@ -3,6 +3,7 @@ import type { Topic } from "../../board/board.types.ts";
 import { TAP } from "@/components/card.actions.tsx";
 import { cn } from "@/lib/cn.ts";
 import { useOpenRequest, type RequestRef } from "@/lib/request.open.ts";
+import { topicIcon } from "@/lib/topic.icon.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -11,8 +12,15 @@ const SAY = words(
   { about: "Tentang: ", open: (name) => `Buka detail: ${name}` },
 );
 
-/** A request's colour, by `Topic.hue`. Only ever a dot or a bar beside its name, never the one cue. */
+/** A request's colour, by `Topic.hue`: its bar, and its picture's. Never the one cue. */
 export const TOPIC_COLOR: Record<Topic["hue"], string> = { 0: "bg-(--bot-violet)", 1: "bg-(--bot-teal)", 2: "bg-(--bot-pink)", 3: "bg-(--bot-cyan)" };
+const TOPIC_TEXT: Record<Topic["hue"], string> = { 0: "text-(--bot-violet)", 1: "text-(--bot-teal)", 2: "text-(--bot-pink)", 3: "text-(--bot-cyan)" };
+
+/** What the request is about, in its colour; 14px, and 12px in small text. */
+function TopicPicture({ name, hue }: { name: string; hue: Topic["hue"] | undefined }) {
+  const Icon = topicIcon(name);
+  return <Icon aria-hidden className={cn("size-[min(1em,0.875rem)] shrink-0", hue === undefined ? "text-muted-foreground" : TOPIC_TEXT[hue])} />;
+}
 
 /** The request a task (`T-n`, a request or one of its steps) belongs to. */
 export function topicOfStep(topics: readonly Topic[] | undefined, stepId: string): Topic | undefined {
@@ -55,19 +63,19 @@ export function TopicOpen({ topic, hidePaths, className, walk, wrap = false }: {
     // The wrapper takes the room `className` asks for; the button is only as wide as its words.
     <span className={cn("flex min-w-0", className)}>
       <button {...button} title={name} data-card="topic" data-card-value={topic.id} className={cn("group/open flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-sm focus-ring", TAP)}>
-        <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TOPIC_COLOR[topic.hue])} />
+        <TopicPicture name={topic.name} hue={topic.hue} />
         <span className={cn(wrap ? WRAPPED : "min-w-0 truncate", "group-hover/open:underline")}>{name}</span>
       </button>
     </span>
   );
 }
 
-/** Which request this is about: its colour dot and its name. `dotOnly`: the name is already on screen beside it, so only screen readers get it again. */
+/** Which request this is about: its picture and its name. `dotOnly` (the picture alone): the name is already on screen beside it, so only screen readers get it again. */
 export function TopicTag({ topic, hidePaths, className, dotOnly = false, about, wrap = false }: { topic: Pick<Topic, "name"> & Partial<Pick<Topic, "hue">>; hidePaths: boolean | undefined; className?: string; dotOnly?: boolean; about?: string; wrap?: boolean }) {
   const name = taskText(topic.name, hidePaths);
   return (
     <span title={`${about ?? ""}${name}`} className={cn("flex min-w-0 items-center gap-1.5", className)}>
-      {topic.hue !== undefined && <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TOPIC_COLOR[topic.hue])} />}
+      <TopicPicture name={topic.name} hue={topic.hue} />
       <span className={dotOnly ? "sr-only" : wrap ? WRAPPED : "min-w-0 truncate"}>{about ?? <span className="sr-only">{SAY().about}</span>}{name}</span>
     </span>
   );

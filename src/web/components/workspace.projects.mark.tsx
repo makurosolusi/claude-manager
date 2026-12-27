@@ -1,5 +1,6 @@
 import { Fragment, type ReactElement } from "react";
 import { Hammer, MessageCircleWarning, Pause, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { hasFace, isPerson, ManagerAvatar } from "@/components/manager.avatar.tsx";
 import type { ManagerState } from "@/managers/manager.drawing.ts";
@@ -19,7 +20,7 @@ const SAY = words(
 );
 
 // The marks of the left column. Four states get the shared state badge: working, waiting on the owner, failed, paused; a project
-// with a chat at hand and none of them has a faint green dot. Everything else is said in words under the title.
+// with a chat at hand and none of them has a green "idle" cup. Everything else is said in words under the title.
 
 /** Tone, icon and motion as the request rows use them. */
 const LOOK: Record<Mark, [ToneKey, LucideIcon, StateMotion?]> = { working: ["info", Hammer, "work"], waiting: ["warning", MessageCircleWarning, "nudge"], failed: ["danger", TriangleAlert], paused: ["warning", Pause] };
@@ -41,7 +42,7 @@ export const markOfAll = (m: Markers): Mark | null => (m.needs ? "waiting" : m.f
 export const spoken = (mark: Mark | null): string => (mark ? SAY().spoken[mark] : "");
 
 export const UnreadDot = () => <span role="img" aria-label={SAY().unread} title={SAY().unread} className="size-1.5 flex-none rounded-full bg-primary" />;
-/** How many chats of a project or group are unread: a number, so it is not taken for the connected dot. */
+/** How many chats of a project or group are unread: a number, not a bare dot. */
 export const UnreadCount = ({ n }: { n: number }) => (n > 0
   ? <span role="img" aria-label={SAY().unreadN(n)} title={SAY().unreadN(n)} className="flex-none rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground tabular-nums">{n}</span>
   : <UnreadDot />);
@@ -57,7 +58,7 @@ export function HiddenMarks({ states }: { states: readonly WorkView[] }) {
   });
 }
 /** A project with a chat at hand and nothing to say about it. */
-export const ReadyDot = () => <span role="img" aria-label={SAY().connected} title={SAY().connected} className="size-1.5 flex-none rounded-full bg-tone-success/50" />;
+export const ReadyDot = () => <span role="img" aria-label={SAY().connected} title={SAY().connected} className="inline-flex flex-none"><ActMark act="idle" size={12} still className="text-tone-success-fg" /></span>;
 
 type Who = { animal?: string; name: string; /** Draws the face where no animal is known. */ role?: string };
 
