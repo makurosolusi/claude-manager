@@ -1,19 +1,17 @@
 import type { Database } from "bun:sqlite";
 import { maskText } from "../claude/secret.mask.ts";
 import type { Config } from "../config/config.store.ts";
-import { projectLabel } from "../host/session.name.ts";
-import { isPrivate, privateList } from "../projects/projects.private.ts";
-import { privatePath } from "../server/privacy.state.ts";
+import { cleanLine } from "../nodes/nodes.text.ts";
 import { shareAsk } from "../toolbox/rules.share.ts";
-import { isReviewed, isSentBack, liveVersion, sameActor, versionState } from "../toolbox/rules.state.ts";
+import { answersTo, hasYes, isReviewed, isSentBack, liveVersion, sameActor, versionState } from "../toolbox/rules.state.ts";
 import { readHistory } from "../toolbox/store.history.ts";
 import { listTools, listVersions, refuseLink, toolboxDir } from "../toolbox/store.paths.ts";
 import { loadVersion } from "../toolbox/store.read.ts";
 import { checkCases, checkManifest } from "../toolbox/store.schema.ts";
 import type { HistoryEvent, ManifestInput, ToolboxReach } from "../toolbox/store.types.ts";
 import { historyProblem } from "../toolbox/toolbox.history.state.ts";
-import { toolProject } from "../toolbox/toolbox.host.checks.ts";
 import { readRuns, runsLog, type RunLine } from "../toolbox/toolbox.runs.ts";
+import { projectNamer } from "./tools.project.ts";
 import { type DiskVersion, readDiskVersion, warnOnce } from "./tools.toolbox.files.ts";
 import { type Reach, TOOL_GROUPS, toolKey, type ToolboxDetail, type ToolboxProblem, type ToolboxFacts, type ToolboxReview, type ToolboxRun, type ToolboxVersion, type ToolRow } from "./tools.types.ts";
 
@@ -28,27 +26,8 @@ const RUNS_SHOWN = 20;
 const CAN_CONFINE = true;
 
 const mask = (text: string) => maskText(text).text;
-
-/**
- * The history names a project as "<folder>-<hash>". It is shown by folder name, and as "" when it is private or hidden,
- * or could be: an id no recorded session explains, while the owner keeps some projects private.
- */
-export function projectNamer(db: Database, config: Config): (id: string) => string {
-  const known = new Map<string, string>();
-  const cwds = db.query<{ cwd: string }, []>("SELECT DISTINCT project_cwd AS cwd FROM sessions WHERE project_cwd IS NOT NULL").all();
-  const listed = [...privateList(config), ...(config.hiddenProjects ?? [])];
-  for (const cwd of [...cwds.map((r) => r.cwd), ...listed]) {
-    try {
-      const id = toolProject(cwd);
-      // One private folder of a project (they share an id) hides its name.
-      if (isPrivate(cwd, config)) known.set(id, "");
-      else if (!known.has(id)) known.set(id, projectLabel(privatePath(id.replace(/-[0-9a-f]{8}$/, ""))));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "ENOENT") warnOnce(`tools: naming a project of the toolbox: ${(err as Error).message}`);
-    }
-  }
-  return (id) => known.get(id) ?? (listed.length ? "" : id.replace(/-[0-9a-f]{8}$/, ""));
-}
+/** A purpose as the owner reads it: one line, no invisible or right-to-left characters, as on his card. */
+const plain = (text: string) => mask(cleanLine(text, Infinity));
 
 /** Every recorded run line; `failed` when the record cannot be read (a link is not followed). */
 export function toolboxRunLines(): { lines: RunLine[]; failed: boolean } {
@@ -137,8 +116,15 @@ function shareOf(tool: Tool): ToolboxFacts["share"] {
   const disk = readDiskVersion(tool.id, ask.version);
   const manifest = !problemOf(tool, ask.version, disk) && parsed<ManifestInput>(disk, "tool.json", checkManifest);
   if (!manifest) return undefined;
-  const purpose = { en: mask(manifest.purpose.en), id: mask(manifest.purpose.id) };
+  const purpose = { en: plain(manifest.purpose.en), id: plain(manifest.purpose.id) };
   return { version: ask.version, sha256: ask.sha256, may: ask.reach, purpose, answered: ask.answered };
+}
+
+/** His standing word on sharing: "yes" while one of his yeses stands on any version, "no" when his last answer was a no. */
+function sharingOf(events: HistoryEvent[]): ToolboxFacts["sharing"] {
+  if (events.some((e) => e.event === "created" && hasYes(events, e.version))) return "yes";
+  const last = events.findLast((e) => e.event === "approved" && answersTo(events, e.version).includes(e));
+  return last?.ok === false ? "no" : undefined;
 }
 
 function toolRow(id: string, project: (id: string) => string, seen: ReadonlySet<string> | null): ToolRow {
@@ -153,11 +139,12 @@ function toolRow(id: string, project: (id: string) => string, seen: ReadonlySet<
   const reach = problem || !manifest ? null : manifest.reach;
   const state = problem || version === null ? null : versionState(tool.events, version, CAN_CONFINE);
   const share = problem || state === "archived" ? undefined : shareOf(tool);
+  const sharing = problem ? undefined : sharingOf(tool.events);
   return {
     name: id,
     origin: "toolbox",
     group: manifest && TOOL_GROUPS.includes(manifest.group) ? manifest.group : "other",
-    does: manifest ? { en: mask(manifest.purpose.en), id: mask(manifest.purpose.id) } : null,
+    does: manifest ? { en: plain(manifest.purpose.en), id: plain(manifest.purpose.id) } : null,
     reach: reach && reachWords(reach),
     roles: (manifest?.usedBy ?? []).map((name) => ({ name: mask(name), access: "yes" as const })),
     ...(manifest ? { inputs: manifest.args.map((a) => mask(a.name)) } : {}),
@@ -171,6 +158,7 @@ function toolRow(id: string, project: (id: string) => string, seen: ReadonlySet<
       may: reach && { project: reach.project, hosts: reach.hosts, secrets: reach.secrets },
       ...(problem ? { problem } : {}),
       ...(share ? { share } : {}),
+      ...(sharing ? { sharing } : {}),
     },
   };
 }

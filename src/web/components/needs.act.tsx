@@ -88,21 +88,20 @@ class ShareFailed extends Error {
   }
 }
 
-/** His answer about sharing a tool; the list is read again either way. A yes can be taken back. */
+/** His answer about sharing a tool; the list is read again either way. A yes and a no can both be taken back. */
 async function share(act: Extract<NeedAct, { kind: "share" }>): Promise<Done> {
   const { kind: _kind, ...asked } = act;
   const failure = await shareTool(asked);
   await refreshNeeds();
   if (failure) throw new ShareFailed(failure);
-  if (act.action !== "approve") return { text: SHARE_SAY().refused(act.id) };
+  if (act.action === "withdraw") return { text: SHARE_SAY().refused(act.id) };
   const { id, version, sha256 } = act;
   const undo = async () => {
-    // A no for this very content, not `withdraw`: that would also stop an older version he shared before.
-    const failed = await shareTool({ action: "refuse", id, version, sha256 });
+    const failed = await shareTool({ action: "unanswer", id, version, sha256 });
     void refreshNeeds();
     if (failed) throw new ShareFailed(failed);
   };
-  return { text: SHARE_SAY().approved(act.id), undo };
+  return { text: act.action === "approve" ? SHARE_SAY().approved(id) : SHARE_SAY().refused(id), undo };
 }
 
 /** Does what a button says, through the routes that existed for it. */

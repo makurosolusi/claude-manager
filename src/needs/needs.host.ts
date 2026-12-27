@@ -10,16 +10,16 @@ import { BY_RE, type Finish, type FinishAsk } from "../tasks/tasks.finish.ts";
 import { newestPicks, openQuestions } from "../tasks/questions.store.ts";
 import { requestOf } from "../tasks/tasks.store.ts";
 import { isOpen, OPEN_STATUSES } from "../tasks/tasks.types.ts";
-import { toolAsks } from "../toolbox/toolbox.asks.ts";
 import { browserName, needsYouReason } from "../web/lib/browser.view.ts";
 import { storedAsks } from "./needs.ask.host.ts";
 import { buildNeeds, DISMISSED, PUT_OFF, type NeedsSources } from "./needs.build.ts";
-import { failedJobs, friendsAsking } from "./needs.sources.ts";
+import { failedJobs, friendsAsking, toolsAsking } from "./needs.sources.ts";
 import type { NeedKind, NeedsVerbs, NeedsView } from "./needs.types.ts";
 
 // The "Needs you" list in the host (docs/plans/improve-backbone.md §3, §6): reads every source, keeps what he put off, and tells the
-// pages when something changed. What is a file or another database (browsers, friends' requests, tools, jobs) and the finished requests are
-// read once per tick, the rest at every read, so the list is never more than one tick old.
+// pages when something changed. What is a file or another database (browsers, friends' requests, jobs) and the finished requests are
+// read once per tick, the rest at every read, so the list is never more than one tick old. Tools are read every time: what he decides or
+// undoes about one shows at once.
 
 export const NEEDS_TICK_MS = 10_000;
 /** Changes are told together after this long, so a burst is one event. */
@@ -62,7 +62,7 @@ export interface Needs {
   dispose(): void;
 }
 
-type Slow = Pick<NeedsSources, "browsers" | "friends" | "tools" | "jobs" | "finished">;
+type Slow = Pick<NeedsSources, "browsers" | "friends" | "jobs" | "finished">;
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const epoch = (iso: string): number => Date.parse(iso) || 0;
@@ -107,22 +107,21 @@ export function startNeeds(d: NeedsDeps): Needs {
 
   const readSlow = (): Promise<void> => (reading ??= (async () => {
     const partial = new Set<NeedKind>();
-    const old: Slow = slow ?? { browsers: [], friends: [], tools: [], jobs: [], finished: [] };
-    const [browsers, friends, tools, jobs, finished] = await Promise.all([
+    const old: Slow = slow ?? { browsers: [], friends: [], jobs: [], finished: [] };
+    const [browsers, friends, jobs, finished] = await Promise.all([
       read("browser", partial, old.browsers, () => readSessions().flatMap((s) => {
         const why = needsYouReason(s);
         return why ? [{ id: s.id, managerId: chatOf(s.attached?.callerId ?? s.owner.callerId), name: browserName(s), agent: s.startedBy === "owner" ? null : s.owner.agent, why, at: s.needsYouAt ?? s.createdAt }] : [];
       })),
       read("friend", partial, old.friends, () => friendsAsking(now())),
-      read("tool", partial, old.tools, () => toolAsks(d.log)),
       read("job", partial, old.jobs, failedJobs),
       read("finished", partial, old.finished, () => {
         const { items, complete } = d.finish.asks();
         if (!complete) partial.add("finished");
         return items;
       }),
-    ] satisfies [Promise<Slow["browsers"]>, Promise<Slow["friends"]>, Promise<Slow["tools"]>, Promise<Slow["jobs"]>, Promise<Slow["finished"]>]);
-    slow = { browsers, friends, tools, jobs, finished };
+    ] satisfies [Promise<Slow["browsers"]>, Promise<Slow["friends"]>, Promise<Slow["jobs"]>, Promise<Slow["finished"]>]);
+    slow = { browsers, friends, jobs, finished };
     slowPartial = partial;
   })().finally(() => { reading = null; }));
 
@@ -172,8 +171,7 @@ export function startNeeds(d: NeedsDeps): Needs {
       questions: await read("question", partial, [], () => (db ? managers.flatMap((m) => openQuestions(db, m.id)) : noDb())),
       parked: steps.parked,
       chats, ...slow!,
-      // As with finished requests: a card he just answered leaves at once, and a newer version takes its place.
-      tools: slow!.tools.length ? await read("tool", partial, slow!.tools, () => toolAsks(d.log)) : [],
+      tools: await read("tool", partial, [], () => toolsAsking(d.log)),
       finished: await read("finished", partial, [], () => stillOpen(slow!.finished).filter((f) => !steps.shown.has(f.id))),
       closed: await read("finished", partial, [], () => d.finish.closed()),
       asks: await read("question", partial, [], () => (db ? storedAsks(db) : noDb())),

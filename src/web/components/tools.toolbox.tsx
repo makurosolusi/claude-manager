@@ -1,6 +1,7 @@
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { ToolboxArchive } from "@/components/tools.archive.tsx";
 import { NewMark, ReachChips } from "@/components/tools.chips.tsx";
+import { History, Muted } from "@/components/tools.history.tsx";
 import { ToolboxSharing } from "@/components/tools.share.tsx";
 import { Block, ExactName, WhoUsed } from "@/components/tools.detail.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -28,8 +29,6 @@ export interface ToolboxViewProps {
   hideProjects: boolean;
   now: number;
 }
-
-const Muted = ({ children }: { children: string }) => <p className="text-sm text-muted-foreground">{children}</p>;
 
 function Facts({ facts, hideProjects }: { facts: ToolboxFacts; hideProjects: boolean }) {
   const say = BOX_SAY();
@@ -134,39 +133,6 @@ function Version({ v, live, now }: { v: ToolboxVersion; live: number | null; now
   );
 }
 
-/** The history records the owner as "owner" and the app itself as "host"; anyone else is an agent. */
-function doer(who: string): string {
-  if (who === "owner") return BOX_SAY().you;
-  return who === "host" ? BOX_SAY().theApp : botName(whoName(who));
-}
-
-/** A reason the app itself stored, in the page's language; any other reason stays as written. */
-function reason({ event, who, why }: ToolboxDetail["history"][number]): string {
-  const say = BOX_SAY();
-  if (event === "tested" && why === "ran its test cases") return say.ranTests;
-  if (who === "owner" && (event === "archived" || event === "restored") && why === "decided on the Tools page") return say.clicked;
-  const days = who === "host" && event === "archived" ? /^not used for (\d+) days$/.exec(why)?.[1] : undefined;
-  return days ? say.unused(Number(days)) : why;
-}
-
-function History({ detail, hideProjects, now }: { detail: ToolboxDetail; hideProjects: boolean; now: number }) {
-  const say = BOX_SAY();
-  if (!detail.history.length) return <Muted>{say.noHistory}</Muted>;
-  return (
-    <ol className="flex flex-col gap-1 rounded-lg bg-foreground/[0.04]">
-      {detail.history.map((e, n) => (
-        <li key={n} className="flex flex-col gap-0.5 px-3 py-2 text-sm break-words">
-          <span className="font-medium">{(e.ok === false && say.notPassed[e.event]) || say.events[e.event]} · {say.version(e.version)}</span>
-          <span className="text-xs text-muted-foreground">
-            {[fmtTime(e.at, now), doer(e.who), hideProjects ? "" : e.project].filter(Boolean).join(" · ")}
-          </span>
-          {e.why && <span>{reason(e)}</span>}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 function outcome(r: ToolboxRun): { text: string; tone: keyof typeof TONE_CLASSES } {
   const say = BOX_SAY();
   if (r.interrupted) return { text: say.interrupted, tone: "warning" };
@@ -228,6 +194,7 @@ export function ToolboxView(p: ToolboxViewProps) {
         {row.toolbox.live === null && !row.toolbox.problem && row.toolbox.state !== "archived" && <Muted>{say.draftNote}</Muted>}
       </Block>
       <Block title={say.mayReach}><MayReach row={row} /></Block>
+      <ToolboxSharing id={row.name} facts={row.toolbox} onActed={p.onActed} />
       <Block title={say.meant}>
         {row.roles.length
           ? <ul className="flex flex-wrap gap-1.5">{row.roles.map((r) => (
@@ -247,7 +214,6 @@ export function ToolboxView(p: ToolboxViewProps) {
         <Block title={say.history}><History detail={detail} hideProjects={hideProjects} now={now} /></Block>
         <Block title={say.runs}><Runs detail={detail} hideProjects={hideProjects} now={now} /></Block>
       </>}
-      <ToolboxSharing id={row.name} facts={row.toolbox} onActed={p.onActed} />
       {/* A tool with a problem does not run anyway, and the app refuses to write to a record it cannot trust. */}
       {!row.toolbox.problem && <ToolboxArchive id={row.name} facts={row.toolbox} onActed={p.onActed} />}
     </div>

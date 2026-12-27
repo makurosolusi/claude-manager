@@ -51,6 +51,8 @@ export interface ToolboxFacts {
   problem?: ToolboxProblem;
   /** The newest reviewed version that no yes of the owner covers; `answered`: he said no to it. Absent when there is nothing to decide. */
   share?: { version: number; sha256: string; may: ToolboxReach; purpose: ToolWords; answered: boolean };
+  /** "yes" while one of his yeses stands, "no" when his last answer was a no. */
+  sharing?: "yes" | "no";
 }
 
 export interface ToolboxFile { path: string; text: string; cut: boolean }
@@ -94,8 +96,8 @@ export interface ToolboxRun {
 export interface ToolboxDetail { id: string; versions: ToolboxVersion[]; history: ToolboxEvent[]; runs: ToolboxRun[]; runsFailed: boolean }
 
 export type ToolboxAction = "archive" | "restore";
-/** Sharing with every project: `approve` and `refuse` name the exact content he was shown. */
-export type ShareAct = { action: "approve" | "refuse"; id: string; version: number; sha256: string } | { action: "withdraw"; id: string };
+/** Sharing with every project: `approve`, `refuse` and `unanswer` (his answer counts as never given) name the exact content he was shown. */
+export type ShareAct = { action: "approve" | "refuse" | "unanswer"; id: string; version: number; sha256: string } | { action: "withdraw"; id: string };
 /** The owner's own act on a tool, and its answer: done, or a sentence saying why not. */
 export type ToolboxAct = { action: ToolboxAction; id: string } | ShareAct;
 export type ToolboxActReply = { ok: true } | { refused: string };

@@ -77,7 +77,7 @@ function actOf(body: unknown): ToolboxAct | null {
   const { action, id, version, sha256 } = body as Record<string, unknown>;
   if (typeof id !== "string" || !ID_RE.test(id)) return null;
   if (action === "archive" || action === "restore" || action === "withdraw") return { action, id };
-  if (action !== "approve" && action !== "refuse") return null;
+  if (action !== "approve" && action !== "refuse" && action !== "unanswer") return null;
   if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1) return null;
   return typeof sha256 === "string" && SHA256_RE.test(sha256) ? { action, id, version, sha256 } : null;
 }
@@ -87,7 +87,7 @@ async function act(req: Request, session: Parameters<ApiModule["write"]>[3], por
   if (!checked.ok) return checked.res;
   if (callerOfRequest(req)?.agent) return fail(FORBIDDEN, "Only the owner changes a tool; an agent may not");
   const asked = actOf(checked.body);
-  if (!asked) return fail(STATUS.badRequest, `body must be {"action": "archive", "restore", "withdraw", "approve" or "refuse", "id": a toolbox tool id}, the last two with "version" and "sha256"`);
+  if (!asked) return fail(STATUS.badRequest, `body must be {"action": "archive", "restore", "withdraw", "approve", "refuse" or "unanswer", "id": a toolbox tool id}, the last three with "version" and "sha256"`);
   let key: string | null = null;
   try {
     key = await readKey();

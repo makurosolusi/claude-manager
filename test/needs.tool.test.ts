@@ -31,7 +31,7 @@ describe("a tool that waits for his yes", () => {
     }, new Map(), NOW);
     expect(v.items.map((i) => i.kind)).toEqual(["friend", "tool", "tool", "tool", "job"]);
     expect(v.items[1]).toMatchObject({ key: `tool:two:2:${"a".repeat(12)}`, managerId: null, title: "Let every project use two?", canSnooze: true, tool: { id: "two", version: 2, sha256: SHA } });
-    expect(v.items.find((i) => i.tool?.id === "three")!.tool!.purpose.en.length).toBeLessThan(2000);
+    expect(v.items.find((i) => i.tool?.id === "three")!.tool!.purpose.en).toBe("x".repeat(2000));
     expect(v.count).toBe(5);
   });
 
@@ -39,6 +39,12 @@ describe("a tool that waits for his yes", () => {
     const host = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6.example.com";
     const reach = { project: "read" as const, network: true, hosts: [`‮${host}​`], secrets: [] };
     expect(buildNeeds({ ...none, tools: [asked("one", { reach })] }, new Map(), NOW).items[0]!.tool!.reach.hosts).toEqual([host]);
+  });
+
+  test("the purpose loses invisible and right-to-left characters; the project is named only when it has a name", () => {
+    const tool = buildNeeds({ ...none, tools: [{ ...asked("one", { purpose: { en: "\u202eSays\u200b words", id: "Kata" } }), madeIn: "toko-online" }] }, new Map(), NOW).items[0]!.tool!;
+    expect(tool).toMatchObject({ purpose: { en: "Says words" }, madeIn: "toko-online" });
+    expect(buildNeeds({ ...none, tools: [{ ...asked("one"), madeIn: "" }] }, new Map(), NOW).items[0]!.tool).not.toHaveProperty("madeIn");
   });
 
   test("may be put off but not dismissed, and no tool means no card", () => {
@@ -54,24 +60,61 @@ function reviewed(id: string) {
   const cwd = projectDir(home.home);
   makeTool(id, { cwd });
   const author = readHistory(id).events[0]!.by;
-  const add = (event: "tested" | "reviewed" | "approved", by: typeof author, ok: boolean) => {
+  const add = (event: "tested" | "reviewed" | "approved" | "unanswered",by: typeof author, ok: boolean) => {
     const { sha256, manifest } = loadVersion(id, 1);
     recordHistory(id, (announce) => appendEvent({ id, version: 1, event, by, project: toolProject(cwd), why: "because", sha256, reach: manifest.reach, ok }, announce));
   };
   add("tested", author, true);
   add("reviewed", { agentType: "reviewer", managerId: "m1", agentId: "judge", device: author.device }, true);
-  return { refuse: () => add("approved", { agentType: "owner", managerId: "", device: author.device }, false) };
+  const owner = { agentType: "owner", managerId: "", device: author.device };
+  return {
+    yes: () => add("approved", owner, true), refuse: () => add("approved", owner, false), undo: () => add("unanswered", owner, true),
+    failTest: () => add("tested", author, false),
+  };
 }
+
+const startList = () => {
+  const needs = startNeeds({ db: openTasksDb(join(home.home, "tasks.db")), managers: () => [], approvals: () => [], state: () => undefined, finish: { asks: () => ({ items: [], complete: true }), closed: () => [] }, emit: () => {}, log: () => {}, now: () => NOW, later: () => {} });
+  return async () => (await needs.handlers["needs.list"]!({}, {} as never)) as NeedsView;
+};
 
 describe("from the store", () => {
   test("the card shows, and leaves the list as soon as he has answered, without waiting for the next tick", async () => {
     const tool = reviewed("say-it");
-    const needs = startNeeds({ db: openTasksDb(join(home.home, "tasks.db")), managers: () => [], approvals: () => [], state: () => undefined, finish: { asks: () => ({ items: [], complete: true }), closed: () => [] }, emit: () => {}, log: () => {}, now: () => NOW, later: () => {} });
-    const list = async () => (await needs.handlers["needs.list"]!({}, {} as never)) as NeedsView;
+    const list = startList();
     const [ask] = toolAsks(() => {});
     expect((await list()).items.map((i) => i.key)).toEqual([`tool:say-it:1:${ask!.sha256.slice(0, 12)}`]);
     tool.refuse();
     expect((await list()).items).toEqual([]);
+    tool.undo();
+    expect((await list()).items).toHaveLength(1);
+    tool.yes();
+    expect((await list()).items).toEqual([]);
+    tool.undo();
+    expect((await list()).items).toHaveLength(1);
+  });
+
+  test("an undone answer brings the card back though the list was first read without it", async () => {
+    const tool = reviewed("say-it");
+    tool.yes();
+    const list = startList();
+    expect((await list()).items).toEqual([]);
+    tool.undo();
+    expect((await list()).items[0]!.tool).toMatchObject({ id: "say-it", madeIn: "project" });
+  });
+
+  test("the page is told of a standing yes while a failed test keeps the tool home, and of a no", async () => {
+    const tool = reviewed("say-it");
+    const db = openDb(join(home.app, "data.db"));
+    const facts = async () => ((await (await toolsModule.read(db, new URL("http://localhost/api/tools"))!).json()) as ToolRow[]).find((r) => r.name === "say-it")!.toolbox!;
+    expect((await facts()).sharing).toBeUndefined();
+    tool.yes();
+    tool.failTest();
+    expect(await facts()).toMatchObject({ sharing: "yes", live: null });
+    tool.refuse();
+    expect((await facts()).sharing).toBe("no");
+    tool.undo();
+    expect((await facts()).sharing).toBeUndefined();
   });
 
   test("the page is told what is asked, then that he said no; a tool nobody reviewed asks nothing", async () => {

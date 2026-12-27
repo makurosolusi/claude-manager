@@ -4,7 +4,8 @@ import { firstCallAt, recentRows, usageRows } from "../db/tools.repository.ts";
 import { projectLabel } from "../host/session.name.ts";
 import { isPrivate } from "../projects/projects.private.ts";
 import { privatePath } from "../server/privacy.state.ts";
-import { projectNamer, runAgent, toolboxRunLines } from "./tools.toolbox.ts";
+import { projectNamer } from "./tools.project.ts";
+import { runAgent, toolboxRunLines } from "./tools.toolbox.ts";
 import { toolKey, type ToolCall, type ToolUse, type ToolUseReply } from "./tools.types.ts";
 
 export const RECENT_LIMIT = 20;

@@ -63,7 +63,7 @@ export interface NeedsSources {
   /** `name` null: a linked device without one. */
   friends: readonly { id: string; name: string | null; at: number }[];
   /** Versions of agent-made tools that wait for his yes to reach every project. */
-  tools: readonly ToolAsk[];
+  tools: readonly (ToolAsk & { madeIn?: string })[];
   /** Jobs whose last run failed. `subject`: what it does, whole; it is masked first and cut then. */
   jobs: readonly { id: string; runId: string; subject: string; timeout: boolean; managerId: string | null; at: number }[];
   finished: readonly FinishAsk[];
@@ -147,11 +147,11 @@ function friendEntry(f: NeedsSources["friends"][number]): Entry {
   return entry("friend", { key: `friend:${f.id}`, at: f.at, managerId: null, taskId: null, title: `${name ?? "A linked device"} asks for work`, ...say("friend-asks", { name }) });
 }
 
-/** The key names the content, so a new version or a changed one is another card. A site name is never masked: his yes covers it. */
-function toolEntry({ id, version, sha256, reach, purpose, at }: ToolAsk): Entry {
+/** The key names the content, so a new version or a changed one is another card. A site name is never masked and nothing is cut: his yes covers it. */
+function toolEntry({ id, version, sha256, reach, purpose, at, madeIn }: NeedsSources["tools"][number]): Entry {
   return entry("tool", {
     key: `tool:${id}:${version}:${sha256.slice(0, 12)}`, at: epoch(at), managerId: null, taskId: null, title: `Let every project use ${id}?`, ...say("tool-share", { id }),
-    tool: { id, version, sha256, reach: { ...reach, hosts: reach.hosts.map((h) => cleanLine(h, Infinity)) }, purpose: { en: line(purpose.en, TITLE_MAX), id: line(purpose.id, TITLE_MAX) } },
+    tool: { id, version, sha256, reach: { ...reach, hosts: reach.hosts.map((h) => cleanLine(h, Infinity)) }, purpose: { en: line(purpose.en, Infinity), id: line(purpose.id, Infinity) }, ...(madeIn ? { madeIn: line(madeIn) } : {}) },
   });
 }
 

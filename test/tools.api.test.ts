@@ -156,12 +156,12 @@ describe("POST /api/tools/toolbox/act", () => {
 
   test("a yes or a no passes the version and content shown; taking it back needs neither", async () => {
     const shown = { id: "say-it", version: 2, sha256: "a".repeat(64) };
-    for (const act of [{ action: "approve", ...shown }, { action: "refuse", ...shown }, { action: "withdraw", id: "say-it" }] as const) {
+    for (const act of [{ action: "approve", ...shown }, { action: "refuse", ...shown }, { action: "unanswer", ...shown }, { action: "withdraw", id: "say-it" }] as const) {
       const r = await post(act);
       expect(r).toMatchObject({ status: 200, body: { ok: true } });
       expect(r.calls).toEqual([{ verb: "tools.owner", args: { ...act, by: "dashboard", key: KEY } }]);
     }
-    for (const action of ["approve", "refuse"]) {
+    for (const action of ["approve", "refuse", "unanswer"]) {
       for (const bad of [{ id: "say-it" }, { ...shown, version: 0 }, { ...shown, version: "2" }, { ...shown, version: 1.5 }, { ...shown, sha256: undefined }, { ...shown, sha256: "abc" }]) {
         const r = await post({ action, ...bad });
         expect(r.status).toBe(400);

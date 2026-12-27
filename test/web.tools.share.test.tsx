@@ -49,12 +49,75 @@ describe("the card", () => {
     expect(long).not.toContain("w".repeat(161));
   });
 
+  test("a long purpose shows whole in place on Show all, and is cut again on Show less", async () => {
+    const restore = installTinyDom();
+    try {
+      await server(() => Response.json({ on: false }), async () => {
+        const box = tinyBox();
+        const root = createRoot(box);
+        const long = item({ purpose: { en: "w".repeat(300), id: "w" } });
+        const row = needRow(long, { chats: [], approvals: [], requests: [], taskHref: () => "#/t" });
+        flushSync(() => root.render(createElement(NeedRowView, { row, now: 2, readOnly: false, actions, requests: [] })));
+        expect(markupOf(box)).not.toContain("w".repeat(161));
+        for (const [label, whole] of [["Show all", true], ["Show less", false]] as const) {
+          flushSync(() => press(box, label)({ detail: 1 }));
+          expect(markupOf(box).includes("w".repeat(300))).toBe(whole);
+        }
+        flushSync(() => root.unmount());
+        await Bun.sleep(20);
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  test("says where the tool was made, in both languages, unless project names are hidden", async () => {
+    const restore = installTinyDom();
+    try {
+      for (const [lang, on, line] of [["en", false, "Made in toko-online"], ["id", false, "Dibuat di proyek toko-online"], ["en", true, "Made in toko-online"]] as const) {
+        setCurrentLang(lang);
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = (async () => Response.json({ on })) as unknown as typeof fetch;
+        resetStore();
+        const box = tinyBox();
+        const root = createRoot(box);
+        try {
+          const row = needRow(item({ madeIn: "toko-online" }), { chats: [], approvals: [], requests: [], taskHref: () => "#/t" });
+          flushSync(() => root.render(createElement(NeedRowView, { row, now: 2, readOnly: false, actions, requests: [] })));
+          await Bun.sleep(30);
+          expect(markupOf(box).includes(line)).toBe(!on);
+          flushSync(() => root.unmount());
+          await Bun.sleep(20);
+        } finally {
+          globalThis.fetch = realFetch;
+          resetStore();
+        }
+      }
+    } finally {
+      restore();
+    }
+  });
+
   test("why the answer was not saved stands on the card of that tool", () => {
     const failed = new Map([["say-it", { act: { action: "withdraw" as const, id: "say-it" }, text: "it changed since you saw it" }]]);
     expect(card(item(), { failed })).toContain("it changed since you saw it");
     expect(card(item({ id: "other" }), { failed })).not.toContain("it changed since you saw it");
   });
 });
+
+type Node = { textContent: string; childNodes: Node[] };
+/** The click handler of the button that says `label`. */
+function press(box: unknown, label: string): (e: object) => void {
+  const find = (n: Node): ((e: object) => void) | undefined => {
+    const props = Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))?.[1] as { onClick?: (e: object) => void } | undefined;
+    if (props?.onClick && n.textContent === label) return props.onClick;
+    for (const c of n.childNodes) { const hit = find(c); if (hit) return hit; }
+    return undefined;
+  };
+  const found = find(box as Node);
+  if (!found) throw new Error(`no button says "${label}"`);
+  return found;
+}
 
 /** Answers the dashboard's calls; `sent` holds the bodies of the acts. */
 async function server(answer: () => Response, check: (sent: unknown[]) => Promise<void>) {
@@ -82,15 +145,14 @@ async function server(answer: () => Response, check: (sent: unknown[]) => Promis
 const yes = { action: "approve" as const, id: "say-it", version: 2, sha256: SHA };
 
 describe("answering", () => {
-  test("a yes sends what was shown and can be undone; a no has no undo", () =>
+  test("a yes and a no send what was shown, and Undo takes either back", () =>
     server(() => Response.json({ ok: true }), async (sent) => {
-      const done = await runNeedAct({ kind: "share", ...yes }, item(), []);
-      expect(sent).toEqual([yes]);
-      expect(done).toMatchObject({ text: "Every project may use say-it" });
-      await done!.undo!();
-      expect(sent[1]).toEqual({ ...yes, action: "refuse" }); // an older shared version stays shared
-      const no = await runNeedAct({ kind: "share", ...yes, action: "refuse" }, item(), []);
-      expect(no).toEqual({ text: "say-it stays in its project" });
+      for (const [action, text] of [["approve", "Every project may use say-it"], ["refuse", "say-it stays in its project"]] as const) {
+        const done = await runNeedAct({ kind: "share", ...yes, action }, item(), []);
+        expect(done).toMatchObject({ text });
+        await done!.undo!();
+        expect(sent.splice(0)).toEqual([{ ...yes, action }, { ...yes, action: "unanswer" }]);
+      }
     }));
 
   test("the same answer twice while it runs is one request", () =>
@@ -118,7 +180,7 @@ describe("the Sharing block of the page", () => {
   test("each state says where it stands, with the buttons that change it", () => {
     const waits = block({ share: share(false) });
     expect(buttons(waits)).toEqual(["Yes, share", "No, keep it in its project"]);
-    expect(waits).toContain("f.com, g.com, h.com");
+    expect(block({ version: 3, share: share(false) })).toContain("f.com, g.com, h.com");
     const shared = block({ state: "shared", live: 2 });
     expect(shared).toContain("Every project may use version 2.");
     expect(buttons(shared)).toEqual(["Stop sharing"]);
@@ -132,6 +194,30 @@ describe("the Sharing block of the page", () => {
     expect(newer).toContain("Every project may use version 1.");
     expect(buttons(newer)).toEqual(["Stop sharing", "Yes, share", "No, keep it in its project"]);
     for (const over of [{ state: "archived" as const, share: share(false) }, { state: null, problem: "changed" as const }]) expect(block(over)).toBe("");
+  });
+
+  test("a standing yes keeps Stop sharing while the tool is paused; after stopping it stays home", () => {
+    for (const [lang, paused, stop, stays] of [
+      ["en", "You allowed sharing. It is paused until its tests pass again.", "Stop sharing", "Stays in its project, as you chose."],
+      ["id", "Anda mengizinkan berbagi. Dijeda sampai ujinya lolos lagi.", "Berhenti berbagi", "Tetap di proyeknya, sesuai pilihan Anda."],
+    ] as const) {
+      setCurrentLang(lang);
+      const waits = block({ state: "draft", sharing: "yes" });
+      expect(waits).toContain(paused);
+      expect(buttons(waits)).toEqual([stop]);
+      const stopped = block({ state: "draft", sharing: "no" });
+      expect(stopped).toContain(stays);
+      expect(buttons(stopped)).toEqual([]);
+      expect(stopped).not.toContain(paused);
+    }
+  });
+
+  test("for the version the page shows above, purpose and reach are not said again; for another all of it is", () => {
+    const same = block({ share: share(false) });
+    for (const part of ["Says words", "a.com", "Version 2"]) expect(same).not.toContain(part);
+    for (const part of ["Tests passed; another agent checked it.", "It could send there what it reads."]) expect(same).toContain(part);
+    const older = block({ version: 3, share: share(false) });
+    for (const part of ["Version 2", "Says words", "h.com", "Tests passed", "It could send there"]) expect(older).toContain(part);
   });
 
   test("Indonesian", () => {
@@ -148,16 +234,9 @@ describe("the Sharing block of the page", () => {
         const root = createRoot(box);
         let acted = 0;
         flushSync(() => root.render(createElement(ToolboxSharing, { id: "say-it", facts: facts({ share: share(false) }), onActed: () => void acted++ })));
-        type Node = { textContent: string; childNodes: Node[] };
-        const find = (n: Node): ((e: object) => void) | undefined => {
-          const props = Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))?.[1] as { onClick?: (e: object) => void } | undefined;
-          if (props?.onClick && n.textContent === "Yes, share") return props.onClick;
-          for (const c of n.childNodes) { const hit = find(c); if (hit) return hit; }
-          return undefined;
-        };
-        const press = find(box as unknown as Node)!;
-        press({ detail: 1 });
-        press({ detail: 2 });
+        const yesPressed = press(box, "Yes, share");
+        yesPressed({ detail: 1 });
+        yesPressed({ detail: 2 });
         await Bun.sleep(30);
         expect(sent).toEqual([yes]);
         expect(markupOf(box)).toContain("Every project may use version 2.");

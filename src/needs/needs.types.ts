@@ -37,7 +37,7 @@ export interface NeedItem {
   status?: Task["status"];
   canSnooze: boolean;
   /** Kind `tool`: the version and content he is asked about, and what the card says of it. */
-  tool?: Pick<ToolAsk, "id" | "version" | "sha256" | "reach" | "purpose">;
+  tool?: Pick<ToolAsk, "id" | "version" | "sha256" | "reach" | "purpose"> & { /** The name of the project it was made in; absent when that is hidden. */ madeIn?: string };
   /** What he asked about it, oldest first, the last few. Absent when nothing, and from a host older than the page. */
   asks?: NeedAsk[];
 }

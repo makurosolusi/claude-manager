@@ -1,4 +1,6 @@
 import { existsSync } from "node:fs";
+import { loadConfigSync } from "../config/config.store.ts";
+import { openDb } from "../db/db.schema.ts";
 import { getRun } from "../jobs/job.ledger.ts";
 import { listJobs, MAX_LIMIT } from "../jobs/job.store.ts";
 import { jobSubject } from "../jobs/job.types.ts";
@@ -6,9 +8,11 @@ import { listContacts } from "../peers/peers.contacts.ts";
 import { openPeersDb, peersDbPath } from "../peers/peers.db.ts";
 import { reviewId } from "../peers/peers.review.command.ts";
 import { listReview } from "../peers/peers.review.ts";
+import { toolAsks } from "../toolbox/toolbox.asks.ts";
+import { projectNamer } from "../tools/tools.project.ts";
 import type { NeedsSources } from "./needs.build.ts";
 
-// Sources of "Needs you" kept in files or a database of their own; needs.host.ts reads them once per tick.
+// Sources of "Needs you" kept in files or a database of their own, read by needs.host.ts.
 
 const epoch = (iso: string): number => Date.parse(iso) || 0;
 
@@ -22,6 +26,24 @@ export function friendsAsking(now: number): NeedsSources["friends"] {
     return waiting.map((r) => ({ id: reviewId(r), name: names.get(r.fromDevice) ?? null, at: r.at }));
   } finally {
     db.close();
+  }
+}
+
+/** Tools that wait for his yes, each with the name of the project it was made in. A name that cannot be read costs the line, not the card. */
+export function toolsAsking(log: (line: string) => void): NeedsSources["tools"] {
+  const asks = toolAsks(log);
+  if (!asks.length) return asks;
+  try {
+    const db = openDb();
+    try {
+      const name = projectNamer(db, loadConfigSync());
+      return asks.map((a) => ({ ...a, madeIn: name(a.project) }));
+    } finally {
+      db.close();
+    }
+  } catch (err) {
+    log(`needs: naming the projects of the tools that wait for the owner failed: ${(err as Error).message}`);
+    return asks;
   }
 }
 

@@ -23,10 +23,14 @@ export function ToolboxSharing({ id, facts, onActed }: { id: string; facts: Tool
 
   const every = done?.action === "approve" ? done.version : done?.action === "withdraw" ? null : facts.live;
   const asked = !done && share && !share.answered ? share : undefined;
-  const no = done ? done.action !== "approve" : share?.answered;
+  const standing = done?.action === "withdraw" ? false : done?.action === "approve" || facts.sharing === "yes";
+  const paused = every === null && standing;
+  const stayed = !done && !share && facts.sharing === "no";
+  const no = done ? done.action !== "approve" : share?.answered || stayed;
   const offer = !done && share?.answered ? share : undefined;
-  const later = !done && !share && every === null && (facts.state === "draft" || facts.state === "tested") && !facts.may?.secrets.length;
-  if (every === null && !asked && !no && !later) return null;
+  const later = !done && !share && !paused && !stayed && every === null && (facts.state === "draft" || facts.state === "tested") && !facts.may?.secrets.length;
+  if (every === null && !paused && !asked && !no && !later) return null;
+  const kept = offer?.version ?? (done?.action === "refuse" ? done.version : undefined);
 
   const act = async (a: ShareAct) => {
     if (busy) return;
@@ -44,18 +48,23 @@ export function ToolboxSharing({ id, facts, onActed }: { id: string; facts: Tool
     <Button type="button" variant={main ? "default" : "outline"} size="sm" className="h-auto min-h-8 max-w-full py-1 whitespace-normal" aria-disabled={busy}
       onClick={(e) => { if (!(e.detail > 1)) void act(a); }}>{label}</Button>
   );
-  const about = (ask: NonNullable<ToolboxFacts["share"]>) => (
-    <div className="flex flex-col gap-1 text-sm [overflow-wrap:anywhere]">
-      <p className="text-xs text-muted-foreground">{say.version(ask.version)}</p>
-      {[ask.purpose[currentLang()], ...shareLines(ask.may)].map((text, n) => <p key={n}>{text}</p>)}
-    </div>
-  );
+  // The page shows the purpose and reach of the newest version above, so for that one they are not said again.
+  const about = (ask: NonNullable<ToolboxFacts["share"]>) => {
+    const above = ask.version === facts.version;
+    const [reach, ...checked] = shareLines(ask.may);
+    return (
+      <div className="flex flex-col gap-1 text-sm [overflow-wrap:anywhere]">
+        {!above && <p className="text-xs text-muted-foreground">{say.version(ask.version)}</p>}
+        {(above ? checked : [ask.purpose[currentLang()], reach, ...checked]).map((text, n) => <p key={n}>{text}</p>)}
+      </div>
+    );
+  };
   const to = (ask: NonNullable<ToolboxFacts["share"]>, action: "approve" | "refuse"): ShareAct => ({ action, id, version: ask.version, sha256: ask.sha256 });
 
   return (
     <Block title={say.block}>
-      {every !== null && <>
-        <p className="text-sm">{say.every(every)}</p>
+      {(every !== null || paused) && <>
+        <p className="text-sm">{every === null ? say.paused : say.every(every)}</p>
         <div className="flex flex-wrap gap-2">{button(say.stop, { action: "withdraw", id })}</div>
       </>}
       {asked && <>
@@ -63,7 +72,7 @@ export function ToolboxSharing({ id, facts, onActed }: { id: string; facts: Tool
         {about(asked)}
         <div className="flex flex-wrap gap-2">{button(say.yes, to(asked, "approve"), true)}{button(say.no, to(asked, "refuse"))}</div>
       </>}
-      {no && <p className="text-sm">{every !== null && offer ? say.staysVersion(offer.version) : say.stays}</p>}
+      {no && <p className="text-sm">{(every !== null || paused) && kept ? say.staysVersion(kept) : say.stays}</p>}
       {offer && <>
         {about(offer)}
         <div className="flex flex-wrap gap-2">{button(say.anyway, to(offer, "approve"))}</div>

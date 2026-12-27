@@ -4,10 +4,10 @@ import { Check, Undo2 } from "lucide-react";
 import type { NeedItem } from "../../needs/needs.types.ts";
 import { PUT_OFF } from "../../needs/needs.build.ts";
 import { PressButton, RequestDetails } from "@/components/approval.actions.tsx";
+import { BlockingQuestion } from "@/components/needs.question.tsx";
+import { ToolSays } from "@/components/needs.tool.tsx";
 import { HostDownNotice } from "@/components/host.down.notice.tsx";
 import { CardActions, TAP, TAP_SPACE, type CardMenuItem } from "@/components/card.actions.tsx";
-import { QuestionForm } from "@/components/approval.question.tsx";
-import { useAnswer } from "@/components/approval.parts.tsx";
 import { ManagerAvatar } from "@/components/manager.avatar.tsx";
 import type { NeedsActions } from "@/components/needs.act.tsx";
 import { NeedMark } from "@/components/needs.mark.tsx";
@@ -19,10 +19,8 @@ import { SendBackForm } from "@/components/tasks.sendback.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
-import { answerApproval } from "@/lib/managers.client.ts";
 import { chatIsOpen, jumpToNeed } from "@/lib/needs.jump.ts";
 import type { NeedRow } from "@/lib/overview.suggest.ts";
-import { refreshNeeds } from "@/lib/needs.store.ts";
 import { usePickCard } from "@/lib/pick.shown.ts";
 import { ago } from "@/lib/reminders.view.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
@@ -100,17 +98,6 @@ function OwnAnswer({ id, title, busy, focus, onSend }: { id: number; title: stri
   );
 }
 
-/** The form of a question the chat stands still for. */
-function BlockingQuestion({ ask }: { ask: NonNullable<NeedRow["ask"]> }) {
-  const { busy, error, send } = useAnswer((e) => /answered/i.test(e.serverMessage));
-  return (
-    <>
-      <QuestionForm titled={ask.questions[0]?.question} questions={ask.questions} busy={busy} onSubmit={(answers) => void send(() => answerApproval(ask.approval, { decision: "allow", answers }), () => void refreshNeeds())} />
-      {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
-    </>
-  );
-}
-
 /** Under "⋯": Tonight and Tomorrow below "Later", and Dismiss where the kind allows it. */
 function putOffItems(item: NeedItem, now: number, busy: boolean, onPick: (until: "tonight" | "tomorrow" | "dismiss") => void): CardMenuItem[] {
   const { later, dismiss } = PUT_OFF[item.kind];
@@ -163,7 +150,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
   const failure = item.tool && actions.failed?.get(item.tool.id);
   const detail = row.what || row.lines || row.details !== undefined || (tasks && tasks.length > 1) ? undefined : said.detail;
   const asking = useNeedAsk({ item, title, detail: row.what ?? row.lines?.join("\n") ?? said.detail, chats, open, readOnly, onLeave });
-  const long = !!fold && (title.length > FOLD_TITLE || (detail?.length ?? 0) > FOLD_DETAIL);
+  const long = !!row.purpose?.short || (!!fold && (title.length > FOLD_TITLE || (detail?.length ?? 0) > FOLD_DETAIL));
   const cut = long && !whole && "line-clamp-3";
   const close = row.buttons.find((b) => b.act.kind === "close" || b.act.kind === "did");
   const swipe: SwipeActs = busy ? {} : {
@@ -212,6 +199,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
           </p>
         </div>
         {row.what && <pre className="max-h-40 overflow-auto rounded-md bg-muted/50 px-2 py-1.5 font-mono text-xs [overflow-wrap:anywhere] whitespace-pre-wrap">{row.what}</pre>}
+        <ToolSays purpose={row.purpose} madeIn={row.madeIn} whole={whole} className={FIRST_COLUMN} />
         {row.lines?.map((text, n) => <p key={n} className={cn("text-xs [overflow-wrap:anywhere] text-muted-foreground", FIRST_COLUMN)}>{text}</p>)}
         {failure?.hostDown && <HostDownNotice said={failure.text} onStarted={() => actions.act(item, { kind: "share", ...failure.act }, requests)} />}
         {failure && !failure.hostDown && <p role="alert" className="text-xs font-medium text-tone-danger-fg [overflow-wrap:anywhere]">{failure.text}</p>}
