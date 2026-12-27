@@ -205,7 +205,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
         {failure && !failure.hostDown && <p role="alert" className="text-xs font-medium text-tone-danger-fg [overflow-wrap:anywhere]">{failure.text}</p>}
         {row.details !== undefined && <RequestDetails warning={row.warning} details={row.details} shown={row.shown} />}
         {detail && <p className={cn("text-xs [overflow-wrap:anywhere] text-muted-foreground", FIRST_COLUMN, cut)}>{detail}</p>}
-        {long && <button type="button" aria-expanded={whole} onClick={() => setWhole((w) => !w)} className="self-start rounded-sm text-xs text-primary hover:underline focus-ring max-sm:min-h-11 max-sm:min-w-11">{whole ? t.less : t.all}</button>}
+        {long && <button type="button" aria-expanded={whole} onClick={() => setWhole((w) => !w)} className="self-start justify-self-start rounded-sm text-xs text-primary hover:underline focus-ring max-sm:min-h-11 max-sm:min-w-11">{whole ? t.less : t.all}</button>}
         {/* The open chat shows this question's whole card already. */}
         {!readOnly && row.ask && (link && open && item.managerId === open ? <ChatQuestion ask={row.ask} href={link.href} onGo={leave} /> : <BlockingQuestion ask={row.ask} />)}
         {pick && <PickGrid question={title} options={pick} recommend={item.recommend} busy={busy} onPick={readOnly || !field ? undefined : (answer) => actions.act(item, { kind: "answer", id: field.id, answer })} />}

@@ -105,8 +105,9 @@ export interface RowInputs {
   taskHref: (stepId: string) => string;
 }
 
-/** A card cuts a purpose at this many letters until he asks for all of it. Sites are never cut: his yes covers each one. */
+/** A card cuts a purpose longer than PURPOSE_CUT_OVER to PURPOSE_SHOWN letters until he asks for all of it, so a cut never hides only a little. Sites are never cut: his yes covers each one. */
 const PURPOSE_SHOWN = 160;
+const PURPOSE_CUT_OVER = 240;
 
 /** The ids behind an item's keys of one word: "approval:a1" gives "a1". */
 const idsOf = (i: NeedItem, word: string): string[] => i.keys.flatMap((k) => (k.startsWith(`${word}:`) ? [k.slice(word.length + 1)] : []));
@@ -192,7 +193,7 @@ export function needRow(item: NeedItem, x: RowInputs): NeedRow {
       const purpose = ask.purpose[currentLang()];
       return {
         item, lines: shareLines(ask.reach),
-        purpose: { whole: purpose, ...(purpose.length > PURPOSE_SHOWN ? { short: `${purpose.slice(0, PURPOSE_SHOWN).trimEnd()}…` } : {}) },
+        purpose: { whole: purpose, ...(purpose.length > PURPOSE_CUT_OVER ? { short: `${purpose.slice(0, PURPOSE_SHOWN).trimEnd()}…` } : {}) },
         ...(ask.madeIn ? { madeIn: say.madeIn(ask.madeIn) } : {}),
         buttons: [{ label: say.yes, main: true, act: act("approve") }, { label: say.no, act: act("refuse") }],
         link: { label: t.open, href: hashHref("/tools", { tool: `toolbox/${ask.id}` }) },

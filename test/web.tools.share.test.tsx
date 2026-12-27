@@ -32,8 +32,8 @@ afterEach(() => setCurrentLang("en"));
 describe("the card", () => {
   test("says what it does, what it reaches and that it was checked, with both answers, in both languages", () => {
     for (const [lang, parts] of [
-      ["en", ["Let every project use say-it?", "Says words", SITES.join(", "), "Tests passed; another agent checked it.", "It could send there what it reads.", "Yes, share", "No, keep it in its project"]],
-      ["id", ["Izinkan semua proyek memakai say-it?", "Mengucapkan kata", SITES.join(", "), "Ujinya lolos dan agent lain sudah memeriksanya.", "Tool ini bisa mengirim ke sana apa yang dibacanya.", "Ya, izinkan", "Tidak, cukup di proyeknya"]],
+      ["en", ["Let every project use say-it?", "Says words", SITES.join(", "), "Tests passed; another agent checked it.", "What it reads could be sent to those sites.", "Yes, share", "No, keep it in its project"]],
+      ["id", ["Izinkan semua proyek memakai say-it?", "Mengucapkan kata", SITES.join(", "), "Ujinya lolos dan agent lain sudah memeriksanya.", "Isi file yang dibacanya bisa ikut terkirim ke situs-situs itu.", "Ya, izinkan", "Tidak, cukup di proyeknya"]],
     ] as const) {
       setCurrentLang(lang);
       for (const part of parts) expect(card()).toContain(part);
@@ -42,7 +42,7 @@ describe("the card", () => {
   });
 
   test("one that cannot both read and send has no warning; any site is said; a long purpose is cut", () => {
-    expect(card(item({ reach: { ...reach, project: "none" } }))).not.toContain("send there");
+    expect(card(item({ reach: { ...reach, project: "none" } }))).not.toContain("could be sent");
     expect(card(item({ reach: { ...reach, hosts: [] } }))).toContain("Goes online, to any site.");
     const long = card(item({ purpose: { en: "w".repeat(300), id: "w" } }));
     expect(long).toContain(`${"w".repeat(160)}…`);
@@ -95,6 +95,32 @@ describe("the card", () => {
       }
     } finally {
       restore();
+    }
+  });
+
+  test("what could be sent stands right after the sites and before the tests, on the card and the page", () => {
+    for (const [lang, hosts, sites, sends, passed] of [
+      ["en", SITES, "h.com.", "What it reads could be sent to those sites.", "Tests passed"],
+      ["id", SITES, "h.com.", "Isi file yang dibacanya bisa ikut terkirim ke situs-situs itu.", "Ujinya lolos"],
+      ["en", [], "to any site.", "What it reads could be sent there.", "Tests passed"],
+      ["id", [], "ke situs mana pun.", "Isi file yang dibacanya bisa ikut terkirim ke sana.", "Ujinya lolos"],
+    ] as const) {
+      setCurrentLang(lang);
+      const may = { ...reach, hosts: [...hosts] };
+      for (const html of [card(item({ reach: may })), block({ version: 3, share: { ...share(false), may } })]) {
+        const at = [sites, sends, passed].map((part) => html.indexOf(part));
+        expect(at.every((n) => n > 0)).toBe(true);
+        expect(at).toEqual([...at].sort((a, b) => a - b));
+      }
+    }
+  });
+
+  test("a purpose is cut only when it is longer than 240 letters, then to 160", () => {
+    for (const [length, cut] of [[185, false], [240, false], [241, true]] as const) {
+      const html = card(item({ purpose: { en: "w".repeat(length), id: "w" } }));
+      expect(html.includes("w".repeat(length))).toBe(!cut);
+      expect(html.includes(`${"w".repeat(160)}…`)).toBe(cut);
+      expect(html.includes("Show all")).toBe(cut);
     }
   });
 
@@ -186,7 +212,7 @@ describe("the Sharing block of the page", () => {
     expect(buttons(shared)).toEqual(["Stop sharing"]);
     const said = block({ share: share(true) });
     expect(said).toContain("Stays in its project, as you chose.");
-    expect(buttons(said)).toEqual(["Share it after all"]);
+    expect(buttons(said)).toEqual(["Let every project use it"]);
     const early = block({ state: "tested" });
     expect(early).toContain("You are asked after its tests and review.");
     expect(buttons(early)).toEqual([]);
@@ -215,9 +241,9 @@ describe("the Sharing block of the page", () => {
   test("for the version the page shows above, purpose and reach are not said again; for another all of it is", () => {
     const same = block({ share: share(false) });
     for (const part of ["Says words", "a.com", "Version 2"]) expect(same).not.toContain(part);
-    for (const part of ["Tests passed; another agent checked it.", "It could send there what it reads."]) expect(same).toContain(part);
+    for (const part of ["Tests passed; another agent checked it.", "What it reads could be sent to those sites."]) expect(same).toContain(part);
     const older = block({ version: 3, share: share(false) });
-    for (const part of ["Version 2", "Says words", "h.com", "Tests passed", "It could send there"]) expect(older).toContain(part);
+    for (const part of ["Version 2", "Says words", "h.com", "Tests passed", "What it reads could be sent"]) expect(older).toContain(part);
   });
 
   test("Indonesian", () => {
