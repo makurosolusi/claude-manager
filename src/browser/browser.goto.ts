@@ -18,7 +18,7 @@ export const STILL_LOADING_NOTE = "Parts of the page are still loading; if somet
 const timedOut = (r: RunResult, how: string) => r.code !== 0 && `${r.err}\n${r.out}`.includes(how);
 
 /** Runs `argv` (with `--session <id>` and `open`, `goto` or `navigate`) and returns once the new page is parsed. */
-export async function openPage(deps: BrowserDeps, argv: string[]): Promise<RunResult> {
+export async function openPage(deps: Pick<BrowserDeps, "run">, argv: string[]): Promise<RunResult> {
   let opened = await deps.run(argv, undefined, { pageTimeoutMs: PAGE_LOAD_MS });
   // The old page is still shown: waiting on it would report it as the new one, so the address is opened once more.
   if (timedOut(opened, NOT_STARTED)) opened = await deps.run(argv, undefined, { pageTimeoutMs: PAGE_TIMEOUT_MS });

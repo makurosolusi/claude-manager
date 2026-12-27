@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { PAGE_LOAD_MS, PAGE_PARSE_MS, STILL_LOADING_NOTE } from "../src/browser/browser.goto.ts";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openPage, PAGE_LOAD_MS, PAGE_PARSE_MS, STILL_LOADING_NOTE } from "../src/browser/browser.goto.ts";
 import { PAGE_TIMEOUT_MS } from "../src/browser/browser.launch.ts";
-import { readSessions } from "../src/browser/browser.registry.ts";
-import type { RunResult } from "../src/browser/browser.runner.ts";
+import { readSessions, removeSession } from "../src/browser/browser.registry.ts";
+import { realRunner, type RunResult } from "../src/browser/browser.runner.ts";
 import { execVerb, openSession } from "../src/browser/browser.session.ts";
 import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { start, type PageServer } from "./browser/page.server";
@@ -102,6 +104,23 @@ describe("opening a page", () => {
     await expect(open()).rejects.toThrow(/could not open .*domcontentloaded/);
     expect(readSessions()).toEqual([]);
     expect(rig.released).toEqual(["b-abcdef12-1"]);
+  });
+
+  test("a session closed between the timeout and the wait gives the 'was closed' error", async () => {
+    const { id } = await open();
+    const dir = mkdtempSync(join(tmpdir(), "goto-"));
+    const bin = join(dir, "ab");
+    writeFileSync(bin, `#!/bin/sh\necho "${STILL_LOADING.err.trim()}" >&2\nexit 1\n`);
+    chmodSync(bin, 0o755);
+    const real = realRunner(async () => bin); // its own guard is what refuses a command for a closed session
+    const run: typeof real = async (argv, stdin, opts) => {
+      const r = await real(argv, stdin, opts);
+      removeSession(id);
+      return r;
+    };
+    const r = await openPage({ run }, ["--session", id, "open", `${site.url}/login`]);
+    expect(r).toEqual({ code: 1, out: "", err: `browser session ${id} was closed` });
+    rmSync(dir, { recursive: true });
   });
 
   test("any other failure is returned as it is, without a second try", async () => {

@@ -63,6 +63,28 @@ test("the holder goes back, forward, reload and to a URL; each is answered with 
   expect(open.argv.slice(-1)[0]).toBe(`${site.url}/`);
 });
 
+test("a goto to a page that is parsed but still loading is ok; a refused address is the same error, tried once", async () => {
+  const { id } = await openSession({ url: `${site.url}/account`, profile: "admin", task: "check the account page" }, caller("abcdef123456"), rig.deps);
+  const sent: Frame[] = [];
+  let failure = "✗ Timed out after 5000ms waiting for load state 'load'\n";
+  let opens = 0;
+  const run: BrowserDeps["run"] = async (argv, stdin) => {
+    const r = await rig.deps.run(argv, stdin);
+    if (!argv.includes("open")) return r;
+    opens++;
+    return { code: 1, out: "", err: failure };
+  };
+  const nav = createNav({ send: (_ws, f) => void sent.push(f as Frame), run: () => run, gate: () => null, setLoading: () => {} });
+  await nav({} as TermWs, { id, action: "goto", url: `${site.url}/login` });
+  failure = "✗ Navigation failed: net::ERR_CONNECTION_REFUSED\n";
+  await nav({} as TermWs, { id, action: "goto", url: `${site.url}/login` });
+  expect(sent).toEqual([
+    { type: "bnavres", id, ok: true },
+    { type: "bnavres", id, ok: false, error: "✗ Navigation failed: net::ERR_CONNECTION_REFUSED" },
+  ]);
+  expect(opens).toBe(2);
+});
+
 test("a socket without the page's control is refused: no command runs", async () => {
   const s = await openSession({ url: `${site.url}/account`, profile: "admin", task: "check the account page" }, caller("abcdef123456"), rig.deps);
   const c = await client(hub());
