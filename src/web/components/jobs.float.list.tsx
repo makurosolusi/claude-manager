@@ -27,15 +27,15 @@ const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const SAY = words(
   {
     under: "under 1m", dueNow: "due now", in: (span: string) => `in ${span}`, live: "Live:", repeating: "Repeating reminder", next: "Next:",
-    pauseJob: (id: string) => `Pause job ${id}`, pause: "Pause", resumeJob: (id: string) => `Resume job ${id}`, resume: "Resume", history: "History",
-    runJob: (verb: string, id: string) => `${verb}: job ${id}`, noJobs: "No jobs yet", what: "A job runs an agent on a schedule or in a loop, on its own, within limits you set.",
+    pauseJob: (name: string) => `Pause job ${name}`, pause: "Pause", resumeJob: (name: string) => `Resume job ${name}`, resume: "Resume", history: "History",
+    runJob: (verb: string, name: string) => `${verb}: job ${name}`, noJobs: "No jobs yet", what: "A job runs an agent on a schedule or in a loop, on its own, within limits you set.",
     newJob: "New job", loading: "Loading jobs", load: "load the jobs", retry: "Retry", open: "open", runNow: "run now",
     workingNow: (span: string) => `Working now · ${span}`, openPage: "Open Schedule", list: "Schedule", save: "Save",
   },
   {
     under: "kurang dari 1 mnt", dueNow: "sekarang waktunya", in: (span) => `${span} lagi`, live: "Langsung:", repeating: "Pengingat berulang", next: "Berikutnya:",
-    pauseJob: (id) => `Jeda jadwal ${id}`, pause: "Jeda", resumeJob: (id) => `Lanjutkan jadwal ${id}`, resume: "Lanjutkan", history: "Riwayat",
-    runJob: (verb, id) => `${verb}: jadwal ${id}`, noJobs: "Belum ada jadwal", what: "Jadwal menjalankan agent pada waktu tertentu atau berulang, sendiri, dalam batas yang Anda tetapkan.",
+    pauseJob: (name) => `Jeda jadwal ${name}`, pause: "Jeda", resumeJob: (name) => `Lanjutkan jadwal ${name}`, resume: "Lanjutkan", history: "Riwayat",
+    runJob: (verb, name) => `${verb}: jadwal ${name}`, noJobs: "Belum ada jadwal", what: "Jadwal menjalankan agent pada waktu tertentu atau berulang, sendiri, dalam batas yang Anda tetapkan.",
     newJob: "Jadwal baru", loading: "Memuat jadwal", load: "memuat jadwal", retry: "Coba lagi", open: "buka", runNow: "jalankan sekarang",
     workingNow: (span) => `Sedang berjalan · ${span}`, openPage: "Buka Schedule", list: "Schedule", save: "Simpan",
   },
@@ -100,7 +100,7 @@ function Row({ j, run, now, busy, version, onAct, rowProps }: Omit<ListProps, "j
   const t = SAY();
   const ask = j.type === "ask";
   const draft = draftOf(j);
-  const ref = ask ? jobTitle(j) : j.id; // an ask job is called by its name, never by "job j12"
+  const ref = jobTitle(j); // called by its name, never by "job j12"
   const Kind = ask ? CalendarClock : Timer;
   return (
     <li data-job={j.id} {...rowProps(j.id)} className="focus-ring flex min-w-0 flex-col gap-1 rounded-lg px-2 py-2 hover:bg-surface-hover">

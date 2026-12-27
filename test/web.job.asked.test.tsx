@@ -8,7 +8,7 @@ import { jobColumns } from "../src/web/components/job.row.tsx";
 import { runColumns } from "../src/web/components/job.runs.tsx";
 import { JobsFloatList } from "../src/web/components/jobs.float.list.tsx";
 import { jobButton, jobOrder, jobSentence, jobsVerdict } from "../src/web/lib/job.sentence.ts";
-import { jobTitle, kindLabel, statusOf, type JobView } from "../src/web/lib/jobs.client.ts";
+import { jobTitle, kindLabel, runWhen, statusOf, type JobView } from "../src/web/lib/jobs.client.ts";
 import type { JobRunRow } from "../src/server/jobs.types.ts";
 
 // The answer's code loads on its own; a static render shows it only once it is here.
@@ -81,14 +81,14 @@ test("a draft is never counted as paused or failed, and a tried one sorts after 
   const active = job({ id: "j3" });
   expect(jobOrder([active, tried, waiting]).map((j) => j.id)).toEqual(["j1", "j2", "j3"]);
   expect(jobsVerdict([waiting], false, NOW)).toEqual({ level: "warn", title: "1 job waiting to turn on", line: "1 job" });
-  expect(jobsVerdict([waiting, active], false, NOW).line).toBe("2 jobs");
+  expect(jobsVerdict([waiting, active], false, NOW).line).toBe("2 jobs · 1 waiting to turn on");
 });
 
 test("a finished one-time ask job says so, with no Extend; a failed run gives its reason without the job id", () => {
   expect(jobSentence(job({ status: "done" }), NOW).text).toBe("Done. It will not run again.");
   expect(jobSentence(job({ status: "expired" }), NOW).text).toBe("Done. It will not run again.");
   const failed = job({ lastRun: { id: "r1", jobId: "j12", n: 1, managerId: "", startedAt: "2026-12-02T07:00:00.000Z", status: "failed", summary: "no news found" } });
-  expect(jobSentence(failed, NOW).text).toStartWith("Last run failed: No news found.");
+  expect(jobSentence(failed, NOW).text).toStartWith(`Last run failed ${runWhen("2026-12-02T07:00:00.000Z", NOW)}: No news found.`);
 });
 
 const answer = `1. Berita <b>satu</b>\n2. https://example.com/a.\n${"panjang ".repeat(500)}`;

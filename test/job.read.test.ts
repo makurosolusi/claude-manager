@@ -96,6 +96,7 @@ describe("job.read", () => {
     expect(await read({ kind: "cannot", ...cannot })).toEqual({ reading: { cannot }, checks: [] });
     expect(await read({ kind: "cannot", what: "Ini bukan jadwal.", nearest: "" }, {}, "halo")).toEqual({ reading: { cannot: { what: "Ini bukan jadwal." } }, checks: [] });
     expect(READ_SYSTEM).toContain("WhatsApp");
+    expect(READ_SYSTEM).toContain("every morning send my mother a WhatsApp"); // nearest keeps his own subject
     expect(READ_SYSTEM).toContain("buy, pay");
     expect(READ_SYSTEM).toContain("push, deploy, publish");
   });

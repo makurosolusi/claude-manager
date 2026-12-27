@@ -70,7 +70,7 @@ Answer kind "job" with:
 - project: the name of the project he means, from the known names, or the name as he said it when it is not among them; "" when he means none.
 - note: one short sentence in his language, only for something you had to adjust or really had to guess; else leave it out.
 
-Answer kind "cannot" when the app can not do it, or the sentence asks for nothing to be scheduled (a greeting, a question to you): "what" is one short sentence in his language saying why; "nearest" is a whole new sentence in his language, with its own time, that does work and comes closest (for a sentence that is no schedule: an example one).`;
+Answer kind "cannot" when the app can not do it, or the sentence asks for nothing to be scheduled (a greeting, a question to you): "what" is one short sentence in his language saying why; "nearest" is a whole new sentence in his language, with its own time, that does work. It keeps his own subject and the time he gave, and changes only the part the app can not do: "every morning send my mother a WhatsApp" becomes "every morning remind me in the app to message my mother on WhatsApp". Never offer an unrelated example, unless the sentence is no schedule at all.`;
 
 export interface ReadDeps {
   /** Real folders of the known projects; only their names reach the model, a private one only when the sentence holds it. */

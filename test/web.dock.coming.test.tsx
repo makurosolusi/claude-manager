@@ -62,6 +62,17 @@ describe("Reminders", () => {
     expect(out).not.toContain("Brief j4");
     expect(out).not.toContain("Late one");
   });
+  test("a job made from one sentence goes by its title, with the sentence on hover; other jobs keep their brief", () => {
+    const ask = job("j1", { type: "ask", agent: "", title: "AI news", brief: "every morning find five news about AI" });
+    const coming = view(of([], [ask, job("j2", { title: "Not shown", nextDueAt: at(19) })]));
+    expect(text(coming)).toStartWith("AI news 18:00 · in 8h");
+    expect(text(coming)).toContain("Brief j2 19:00");
+    expect(coming).toContain('title="every morning find five news about AI"');
+    const live = view(of([], [ask], { j1: run("j1", "running") }));
+    expect(text(live)).toStartWith("AI news Live:");
+    expect(nextWords(of([], [ask]).next!, NOW)).toBe("18:00, AI news");
+    expect(text(renderToStaticMarkup(createElement(JobRow, { job: ask, run: run("j1", "failed", "exit 1"), now: NOW, busy: false, onRun: noop })))).toBe("AI news Failed: Exit 1 Run again");
+  });
   test("something to come is enough to show the card", () => {
     expect(hasComing(of([], [job("j1")]))).toBe(true);
     expect(hasComing(of([]))).toBe(false);

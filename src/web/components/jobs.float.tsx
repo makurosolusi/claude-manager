@@ -24,8 +24,8 @@ const PANEL_ID = "jobs-float";
 export const JOBS_SHORTCUT = altShiftLabel("J", typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
 
 const SAY = words(
-  { pause: (id: string) => `pause job ${id}`, resume: (id: string) => `resume job ${id}`, save: (id: string) => `save job ${id}`, run: (verb: string, id: string) => `${verb} job ${id}` },
-  { pause: (id) => `menjeda jadwal ${id}`, resume: (id) => `melanjutkan jadwal ${id}`, save: (id) => `menyimpan jadwal ${id}`, run: (verb, id) => `${verb} jadwal ${id}` },
+  { pause: (name: string) => `pause job ${name}`, resume: (name: string) => `resume job ${name}`, save: (name: string) => `save job ${name}`, run: (verb: string, name: string) => `${verb} job ${name}` },
+  { pause: (name) => `menjeda jadwal ${name}`, resume: (name) => `melanjutkan jadwal ${name}`, save: (name) => `menyimpan jadwal ${name}`, run: (verb, name) => `${verb} jadwal ${name}` },
 );
 
 /** Header button plus the floating Jobs panel; the badge counts running jobs, or with none running shows a red "!" for a failed run since Jobs was last opened. */
@@ -64,7 +64,7 @@ function JobsPanel({ data, changed, close, onStart }: { data: JobsData; changed:
       changed();
     } catch (e) {
       const t = SAY();
-      const ref = j.type === "ask" ? jobTitle(j) : j.id;
+      const ref = jobTitle(j);
       setProblem(COULDNT()(a === "run" ? t.run(runNowLabel(j).toLowerCase(), ref) : t[a](ref), e instanceof Error ? e.message : String(e)));
     } finally { setBusy(null); }
   };

@@ -1,10 +1,11 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { History, Info } from "lucide-react";
+import { SignInNow } from "@/components/job.ask.card.tsx";
 import { doneOfRun, JobSheet, type JobDone } from "@/components/job.form.tsx";
 import { JobDelivery, JobPlace } from "@/components/job.history.tsx";
 import { JobRuns } from "@/components/job.runs.tsx";
 import { JobToast } from "@/components/job.toast.tsx";
-import { JobFace, JobLine, type JobAction } from "@/components/job.row.tsx";
+import { JobActions, JobFace, JobLine, type JobAction } from "@/components/job.row.tsx";
 import { useJobUndo } from "@/components/job.undo.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { Panel } from "@/components/panel.tsx";
@@ -58,6 +59,8 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
   const [running, setRunning] = useState(false); // Run now / Send now is out: its button says Sending…
   const [problem, setProblem] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const acting = useRef(false); // a second press can land before `busy` disables the button
   const [done, setDone] = useState<JobDone | null>(null);
   const closeToast = useCallback(() => setDone(null), []);
   const now = useNow();
@@ -65,8 +68,11 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
   const undo = useJobUndo(() => setVersion((n) => n + 1));
   const j = data?.job;
 
-  const act = async (a: JobAction | "save", job: JobView) => {
+  const act = async (a: JobAction, job: JobView) => {
     if (a === "edit") return setEditing(true);
+    if (a === "signin") return setSigningIn(true);
+    if (acting.current) return;
+    acting.current = true;
     setBusy(true);
     setRunning(a === "run");
     setProblem(null);
@@ -79,6 +85,7 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
     } catch (e) {
       setProblem(SAY().couldnt(a, e instanceof Error ? e.message : String(e)));
     } finally {
+      acting.current = false;
       setBusy(false);
       setRunning(false);
     }
@@ -87,17 +94,17 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
   if (error && !j) return <p role="alert" className="text-sm">{isNotFound(error) ? t.gone : t.couldnt("load", error.message)}</p>;
   if (!j) return <p className="text-sm text-muted-foreground">{t.loading}</p>;
   const main = jobButton(j, canWrite); // the same one button as the job's row, filled here
-  const btn = (a: JobAction | "save", label: string) => <Button size="sm" variant={a === main ? "default" : "outline"} className="max-sm:min-h-11" disabled={busy} onClick={() => void act(a, j)}>{label}</Button>;
+  const btn = (a: JobAction, label: string) => <Button size="sm" variant={a === main ? "default" : "outline"} className="max-sm:min-h-11" disabled={busy} onClick={() => void act(a, j)}>{label}</Button>;
   const status = statusOf(j);
   const draft = draftOf(j);
   const endless = isEndless(j);
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader icon={NAV_ICON.jobs} title={jobTitle(j)} description={<span className="flex flex-col gap-1" title={j.id}>
+      <PageHeader icon={NAV_ICON.jobs} title={jobTitle(j)} description={<span className="flex flex-col gap-1">
           <span className="flex flex-wrap items-center gap-2"><JobFace j={j} size={20} />{kindLabel(j)}{j.type === "ask" && <JobDelivery deliver={j.deliver} />}</span>
           <JobLine j={j} />
         </span>}
-        actions={canWrite && <div className="flex flex-wrap gap-2">
+        actions={canWrite && <div className="flex flex-wrap gap-2 max-sm:hidden">
           {draft && !draft.saved && btn("save", t.save)}
           {j.status !== "done" && btn("edit", t.edit)}
           {j.status === "active" && btn("run", busy && running ? runNowBusy(j) : runNowLabel(j))}
@@ -106,6 +113,8 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
           {!endless && (j.status === "active" || j.status === "paused" || j.status === "expired") && btn("extend", t.extend)}
           {btn("delete", t.del)}
         </div>} />
+      {/* A phone has no room for that many buttons beside the title: the likeliest one, the rest behind the menu. */}
+      {canWrite && <div data-phone-actions className="flex sm:hidden"><JobActions j={j} canWrite onAct={(a, job) => void act(a, job)} busy={busy} onPage /></div>}
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
       <Panel icon={Info} title={t.details}>
         <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -126,6 +135,7 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
       <Panel icon={History} title={t.runs}><JobRuns id={j.id} tick={tick} /></Panel>
       <JobSheet open={editing} editing={j} usedProjects={[j.project]} onClose={() => setEditing(false)}
         onDone={(d) => { setEditing(false); setDone(d); setVersion((n) => n + 1); }} />
+      {signingIn && <SignInNow onClose={() => setSigningIn(false)} onDone={() => setVersion((n) => n + 1)} />}
       <JobToast done={done} onClose={closeToast} link={false} />
       {undo.toast}
     </div>

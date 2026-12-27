@@ -146,6 +146,13 @@ describe("sources", () => {
     expect(titles[3]).toBe("Job failed: coder");
   });
 
+  test("a failed job made from one sentence goes by its title alone", async () => {
+    mkdirSync(join(home.app, "jobs"), { recursive: true });
+    writeFileSync(jobsFile(), JSON.stringify({ nextId: 2, nextRunId: 2, items: [{ id: "j1", type: "ask", agent: "", project: "", title: "AI news", brief: "every morning find five news about AI", status: "active", failStreak: 1, lastRunId: "r1", createdBy: "owner" }] }));
+    await appendRun({ id: "r1", jobId: "j1", n: 1, managerId: "", startedAt: new Date(1).toISOString(), status: "failed" });
+    expect((await rig().list()).items.map((i) => i.title)).toEqual(["Job failed: AI news"]);
+  });
+
   test("finished requests are asked once per tick, never per read; one he closed leaves at once", async () => {
     const r = rig();
     const [a, b] = [task("one"), task("two")];

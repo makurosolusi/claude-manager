@@ -10,36 +10,38 @@ import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { jobButton, jobSentence, type JobSentence } from "@/lib/job.sentence.ts";
+import { jobButton, jobPageButton, jobSentence, type JobSentence } from "@/lib/job.sentence.ts";
 import { draftOf, jobTitle, kindLabel, RUNS_PAGE, runNowLabel, spendText, statusOf, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
+import { settingsHref } from "@/lib/settings.routes.ts";
 import { isEndless } from "../../jobs/job.types.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
     actions: "Job actions", more: (name: string) => `More actions for ${name}`, details: "Runs and details", edit: "Edit", pause: "Pause", resume: "Resume", extend: "Extend 7 days", del: "Delete",
-    open: "Open", fresh: "New", toggle: (open: boolean, name: string) => `${open ? "Hide" : "Show"} the runs of ${name}`, history: "History",
-    job: "Job", today: (spend: string) => `${spend} today`, actionsColumn: "Actions", named: (label: string, name: string) => `${label}: ${name}`,
-    save: "Save",
+    open: "Open", fresh: "New", changed: "Changed", toggle: (open: boolean, name: string) => `${open ? "Hide" : "Show"} the runs of ${name}`, history: "History",
+    job: "Job", today: (spend: string) => `Spent today ${spend}`, actionsColumn: "Actions", named: (label: string, name: string) => `${label}: ${name}`,
+    save: "Save", telegram: "Link Telegram", signin: "Sign in", again: "Try again",
   },
   {
     actions: "Tindakan tugas terjadwal", more: (name) => `Tindakan lain untuk ${name}`, details: "Kali jalan dan rincian", edit: "Ubah", pause: "Jeda", resume: "Lanjutkan", extend: "Perpanjang 7 hari", del: "Hapus",
-    open: "Buka", fresh: "Baru", toggle: (open, name) => `${open ? "Sembunyikan" : "Tampilkan"} kali jalan ${name}`, history: "Riwayat",
-    job: "Tugas terjadwal", today: (spend) => `${spend} hari ini`, actionsColumn: "Tindakan", named: (label, name) => `${label}: ${name}`,
-    save: "Simpan",
+    open: "Buka", fresh: "Baru", changed: "Diubah", toggle: (open, name) => `${open ? "Sembunyikan" : "Tampilkan"} kali jalan ${name}`, history: "Riwayat",
+    job: "Tugas terjadwal", today: (spend) => `Biaya hari ini ${spend}`, actionsColumn: "Tindakan", named: (label, name) => `${label}: ${name}`,
+    save: "Simpan", telegram: "Hubungkan Telegram", signin: "Masuk", again: "Coba lagi",
   },
 );
 
 const ITEM = "flex min-h-11 w-full items-center px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9";
 
-export type JobAction = "edit" | "run" | "save" | "pause" | "resume" | "extend" | "delete";
+/** `signin` opens the app's sign-in window; the page that lists the job shows it. */
+export type JobAction = "edit" | "run" | "save" | "pause" | "resume" | "extend" | "delete" | "signin";
 type OnAct = (a: JobAction, j: JobView) => void;
 /** A job that can still be paused, resumed or extended (not done or deleted). */
 const open = (j: JobView) => j.status === "active" || j.status === "paused" || j.status === "expired";
 
-/** The "More actions" menu of one job; a reader (read-only dashboard) gets only the link to the detail page. */
-export function JobRowMenu({ j, canWrite, onAct }: { j: JobView; canWrite: boolean; onAct: OnAct }) {
+/** The "More actions" menu of one job; a reader (read-only dashboard) gets only the link to the detail page, which that page itself leaves out (`onPage`). */
+function JobRowMenu({ j, canWrite, onAct, onPage }: { j: JobView; canWrite: boolean; onAct: OnAct; onPage?: boolean }) {
   const draft = draftOf(j);
   const item = (a: JobAction, label: string, danger?: boolean) => (
     <button key={a} type="button" role="menuitem" className={cn(ITEM, danger && "border-t text-tone-danger-fg")} onClick={(e) => closeMenu(e, () => onAct(a, j))}>{label}</button>
@@ -47,9 +49,9 @@ export function JobRowMenu({ j, canWrite, onAct }: { j: JobView; canWrite: boole
   const say = SAY();
   return (
     <Popover label={say.actions} align="end"
-      trigger={(t) => <Button size="icon-sm" variant="ghost" aria-label={say.more(jobTitle(j))} title={j.id} className="max-sm:size-11" {...t}><Ellipsis aria-hidden /></Button>}>
+      trigger={(t) => <Button size="icon-sm" variant="ghost" aria-label={say.more(jobTitle(j))} className="max-sm:size-11" {...t}><Ellipsis aria-hidden /></Button>}>
       <div role="menu" className="flex w-48 flex-col py-1">
-        <a role="menuitem" href={hashHref(`/jobs/${j.id}`)} className={ITEM}>{say.details}</a>
+        {!onPage && <a role="menuitem" href={hashHref(`/jobs/${j.id}`)} className={ITEM}>{say.details}</a>}
         {canWrite && j.status !== "done" && item("edit", say.edit)}
         {canWrite && j.status === "active" && item("run", runNowLabel(j))}
         {canWrite && j.status === "active" && item("pause", say.pause)}
@@ -82,26 +84,34 @@ export function JobFace({ j, size }: { j: Pick<JobView, "type" | "agent" | "proj
 
 interface RowProps { j: JobView; canWrite: boolean; onAct: OnAct; busy?: boolean }
 
-/** The one labelled button of a row, and the ⋯ menu. */
-function JobActions({ j, canWrite, onAct, busy }: RowProps) {
+/** The one labelled button of a job and the ⋯ menu, always on one line. `onPage`: on the job's own page, where the button is filled and never "Open". */
+export function JobActions({ j, canWrite, onAct, busy, onPage }: RowProps & { onPage?: boolean }) {
   const t = SAY();
-  const kind = jobButton(j, canWrite);
+  const kind = onPage ? jobPageButton(j, canWrite) : jobButton(j, canWrite);
   const name = jobTitle(j);
-  const label = kind === "run" ? runNowLabel(j) : kind === "save" ? t.save : t.resume;
+  const link = kind === "open" ? hashHref(`/jobs/${j.id}`) : kind === "telegram" ? settingsHref("notifications", { focus: "telegram" }) : null;
+  const label = kind === "run" ? runNowLabel(j) : kind ? t[kind] : "";
+  const variant = onPage || kind === "save" ? "default" : "outline";
   return (
-    <span className="flex flex-wrap items-center justify-end gap-1">
-      {kind === "open"
-        ? <a href={hashHref(`/jobs/${j.id}`)} title={j.id} aria-label={t.named(t.open, name)} className={cn(buttonVariants({ size: "sm", variant: "outline" }), "max-sm:min-h-11")}>{t.open}</a>
-        : <Button size="sm" variant={kind === "save" ? "default" : "outline"} title={j.id} aria-label={t.named(label, name)} disabled={busy} className="max-sm:min-h-11" onClick={() => onAct(kind, j)}>
+    <span className="flex items-center justify-end gap-1">
+      {link
+        ? <a href={link} aria-label={t.named(label, name)} className={cn(buttonVariants({ size: "sm", variant }), "max-sm:min-h-11")}>{label}</a>
+        : kind && <Button size="sm" variant={variant} aria-label={t.named(label, name)} disabled={busy} className="max-sm:min-h-11" onClick={() => onAct(kind === "again" ? "run" : kind as JobAction, j)}>
           {label}
         </Button>}
-      <JobRowMenu j={j} canWrite={canWrite} onAct={onAct} />
+      <JobRowMenu j={j} canWrite={canWrite} onAct={onAct} onPage={onPage} />
     </span>
   );
 }
 
+/** The job just saved. `on` ends after a while; the mark then keeps its place unseen, so no row moves. */
+export interface JobMark { id: string; how: "new" | "changed"; on: boolean }
+/** The table row of the job just saved: green all over, without changing its size. */
+export const jobRowClass = (mark: JobMark | null) => (j: JobView): string | undefined =>
+  mark?.on && mark.id === j.id ? "bg-tone-success-bg hover:bg-tone-success-bg outline-2 -outline-offset-2 outline-tone-success-border outline-solid" : undefined;
+
 /** One job: face and name, its sentence, project and spend, and its runs behind History. Below sm the actions sit here. */
-function JobCell({ j, highlight, canWrite, onAct, busy }: RowProps & { highlight?: string | null }) {
+function JobCell({ j, mark, canWrite, onAct, busy }: RowProps & { mark?: JobMark | null }) {
   const [shown, setShown] = useState(false);
   const t = SAY();
   const name = jobTitle(j);
@@ -109,13 +119,13 @@ function JobCell({ j, highlight, canWrite, onAct, busy }: RowProps & { highlight
   return (
     // The shared table rules its rows; a list of jobs is told apart by space and the row's hover.
     <span className="flex min-w-0 flex-col items-start gap-1 py-2 whitespace-normal [tr:has(&)]:border-b-0">
-      <span className={cn("flex min-w-0 items-center gap-2 rounded-md", j.id === highlight && "-m-1 bg-tone-success-bg p-1 ring-2 ring-tone-success-border")}>
+      <span className="flex min-w-0 items-center gap-2">
         <JobFace j={j} size={28} />
         <span className="flex min-w-0 flex-col">
           <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <a href={hashHref(`/jobs/${j.id}`)} title={j.id} className="min-w-0 rounded-sm font-medium outline-hidden [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:relative max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-3">{name}</a>
-            {j.id === highlight && <ToneBadge tone="success" icon={Sparkles}>{t.fresh}</ToneBadge>}
+            <a href={hashHref(`/jobs/${j.id}`)} className="min-w-0 rounded-sm font-medium outline-hidden [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:relative max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-3">{name}</a>
             {status && <ToneBadge tone={status.tone} icon={status.icon!}>{status.text}</ToneBadge>}
+            {j.id === mark?.id && <span data-mark className={cn("inline-flex", !mark.on && "invisible")}><ToneBadge tone="success" icon={Sparkles}>{mark.how === "new" ? t.fresh : t.changed}</ToneBadge></span>}
           </span>
           <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]" title={j.brief}>{kindLabel(j)}</span>
         </span>
@@ -140,11 +150,11 @@ function JobCell({ j, highlight, canWrite, onAct, busy }: RowProps & { highlight
   );
 }
 
-/** Columns of the jobs list; `onAct` and `canWrite` feed the row's button and menu; `highlight` marks a just-created job. */
-export function jobColumns(canWrite: boolean, onAct: OnAct, highlight?: string | null, busy?: boolean): Column<JobView>[] {
+/** Columns of the jobs list; `onAct` and `canWrite` feed the row's button and menu; `mark` names the job just saved (its row: `jobRowClass`). */
+export function jobColumns(canWrite: boolean, onAct: OnAct, mark?: JobMark | null, busy?: boolean): Column<JobView>[] {
   const t = SAY();
   return [
-    { id: "job", header: t.job, primary: true, fill: true, hideable: false, width: "min-w-44", cell: (j) => <JobCell j={j} highlight={highlight} canWrite={canWrite} onAct={onAct} busy={busy} /> },
+    { id: "job", header: t.job, primary: true, fill: true, hideable: false, width: "min-w-44", cell: (j) => <JobCell j={j} mark={mark} canWrite={canWrite} onAct={onAct} busy={busy} /> },
     { id: "actions", header: <span className="sr-only">{t.actionsColumn}</span>, align: "right", width: "whitespace-nowrap", hideBelow: "sm", hideable: false, cell: (j) => <JobActions j={j} canWrite={canWrite} onAct={onAct} busy={busy} /> },
   ];
 }

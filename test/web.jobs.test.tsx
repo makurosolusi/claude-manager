@@ -77,7 +77,7 @@ test("a row shows the agent, type and schedule, project, its sentence, the last 
   expect(html).toContain("Loop until `bun test` passes, gap 5m");
   expect(html).toContain("acme/app");
   expect(html).toContain("3 new issues");
-  expect(html).toContain("$0.40 of $1 today");
+  expect(html).toContain("Spent today $0.40, limit $1");
   expect(html).toContain("Paused after 2 failures in a row.");
   expect(html).toContain("data-avatar"); // the agent's face
 });
@@ -135,7 +135,7 @@ test("next run reads relative; spend text shows the cap", () => {
   expect(fmtNext("2026-12-04T10:00:00.000Z", NOW)).toBe("in 2d");
   expect(fmtNext("2026-12-02T09:00:00.000Z", NOW)).toBe("due");
   expect(fmtNext(undefined, NOW)).toBe("—");
-  expect(spendText({ spentToday: 0, caps: { maxRuns: 1, maxRuntimeMin: 1, usdPerDay: 2.5, failPause: 1 } })).toBe("$0.00 of $2.5");
+  expect(spendText({ spentToday: 0, caps: { maxRuns: 1, maxRuntimeMin: 1, usdPerDay: 2.5, failPause: 1 } })).toBe("$0.00, limit $2.5");
 });
 
 test("the run history shows status, duration, cost, summary and the session link", () => {

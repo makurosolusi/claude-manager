@@ -86,6 +86,11 @@ export function SignIn({ onDone }: { onDone: () => void }) {
   );
 }
 
+/** The same window opened by a schedule's own button. Mounted only while asked for, so a page with nothing to sign in to reads no status. */
+export function SignInNow({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  return <SignInSheet open auth={useAuth()} onClose={onClose} onDone={onDone} />;
+}
+
 const Line = ({ icon: Icon, ok, children, action }: { icon: LucideIcon; ok: boolean; children: ReactNode; action?: ReactNode }) => (
   <li className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-sm ${ok ? "text-muted-foreground" : "text-tone-warning-fg"}`}>
     <Icon aria-hidden className="size-4 shrink-0" /><span className="min-w-0 break-words">{children}</span>{action}
