@@ -3,21 +3,26 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, wri
 import { dirname, join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
+import { allHanging, countsOf, placed, type HangCounts, type HangRow, type Turn } from "./tasks.hanging.ts";
 import { OPEN_STATUSES, type TaskPriority, type TaskStatus } from "./tasks.types.ts";
 
 // A small snapshot of the open tasks (`<appDir>/tasks/open.json`) that the host's ticker rewrites when it changes. Hooks
-// read it instead of opening tasks.db, so no hook carries sqlite. Type-only import above: this module loads no sqlite.
+// read it instead of opening tasks.db, so no hook carries sqlite: the readers here run no query.
 
-/** Most tasks kept per manager and per project. */
+/** How long a list material (documents, notes) still fills up. */
 export const OPEN_PER_KEY = 50;
-/** Most open tasks the writer reads from the store in one pass. */
+/** Most rows of real work kept per manager and per project; owner requests are kept beyond it. */
+export const OPEN_WORK_MAX = 200;
+/** Most open questions and owner messages the writer reads from the store in one pass. */
 const OPEN_READ_MAX = 2000;
 
 /** His last messages kept per manager; those he sent that nobody filed yet are kept as well. */
 export const ORDERS_PER_KEY = 8;
 
 /** `tg`: promised in a Telegram conversation (the task has an origin); the resume capsule lists those. `req`: a request of the owner. */
-export interface OpenTask { id: number; title: string; status: TaskStatus; priority: TaskPriority; tg?: true; req?: true }
+/** `turn`, `pos`, `of` as hangingOf says them for this list; absent in a file from before them. */
+export interface OpenTask { id: number; title: string; status: TaskStatus; priority: TaskPriority; tg?: true; req?: true; turn?: Turn; pos?: number; of?: number }
+export interface PerKey<T> { managers: Record<string, T>; projects: Record<string, T> }
 export interface OpenQuestion { id: number; text: string }
 /** A message of the owner, secrets masked, as task_inbox holds it (cut at INBOX_TEXT_MAX). `unfiled`: it is no task yet. */
 export interface OwnerOrder { uuid: string; at: number; text: string; unfiled?: true }
@@ -25,7 +30,17 @@ export interface OwnerOrder { uuid: string; at: number; text: string; unfiled?: 
  * `projects` is keyed by the lower-cased project key: the same folder reaches tasks.db and the brain with different case on macOS.
  * `questions` and `orders` are keyed by manager, oldest first; absent in a file from before them, or when their table could not be read.
  */
-export interface OpenSnapshot { v: 1; managers: Record<string, OpenTask[]>; projects: Record<string, OpenTask[]>; questions?: Record<string, OpenQuestion[]>; orders?: Record<string, OwnerOrder[]> }
+export interface OpenSnapshot {
+  v: 1;
+  managers: Record<string, OpenTask[]>;
+  projects: Record<string, OpenTask[]>;
+  /** Of every open row of a key, also those left out of its list. */
+  counts?: PerKey<HangCounts>;
+  /** How many rows each list left out; a key with none has no entry. */
+  cut?: PerKey<number>;
+  questions?: Record<string, OpenQuestion[]>;
+  orders?: Record<string, OwnerOrder[]>;
+}
 
 export const openSnapshotPath = () => join(appDir(), "tasks", "open.json");
 
@@ -57,22 +72,36 @@ function optional<T>(what: string, read: () => T): T | undefined {
   }
 }
 
-/** The snapshot as JSON: open tasks, most recently updated first, ≤ OPEN_PER_KEY per manager and per project (a manager's owner requests are all kept), with its open questions and the owner's last messages. */
+interface Extra { id: number; project: string; origin: string | null; kind: string | null }
+
+/**
+ * The snapshot as JSON: per manager and per project the open rows as hangingOf orders them, with its open questions and the
+ * owner's last messages. Real work is kept up to OPEN_WORK_MAX (owner requests always); material only fills up to OPEN_PER_KEY.
+ */
 export function buildOpenSnapshot(db: Database): string {
-  // Read with the requests first, so no long list of other tasks pushes one past the limit; then newest first.
-  const rows = db.query<OpenTask & { managerId: string | null; project: string; origin: string | null; kind: string | null; updatedAt: number }, []>(
-    `SELECT id, title, status, priority, manager_id AS managerId, project, origin, kind, updated_at AS updatedAt FROM tasks WHERE status IN (${OPEN_STATUSES.map((s) => `'${s}'`).join(",")})
-     ORDER BY kind IS 'request' DESC, updated_at DESC, id DESC LIMIT ${OPEN_READ_MAX}`).all().sort((a, b) => b.updatedAt - a.updatedAt || b.id - a.id);
-  const snap: OpenSnapshot = { v: 1, managers: {}, projects: {}, questions: optional("open questions", () => questionsOf(db)), orders: optional("the owner's messages", () => ordersOf(db)) };
-  const add = (into: Record<string, OpenTask[]>, key: string | null, t: OpenTask, always = false) => {
-    if (!key) return;
-    const list = (into[key] ??= []);
-    if (always || list.length < OPEN_PER_KEY) list.push(t);
-  };
+  const { rows, extras } = db.transaction(() => ({
+    rows: allHanging(db, Date.now()).rows,
+    extras: new Map(db.query<Extra, []>(`SELECT id, project, origin, kind FROM tasks WHERE status IN (${OPEN_STATUSES.map((s) => `'${s}'`).join(",")})`).all().map((e) => [e.id, e])),
+  }))();
+  const lists: PerKey<HangRow[]> = { managers: {}, projects: {} };
   for (const r of rows) {
-    const t: OpenTask = { id: r.id, title: r.title, status: r.status, priority: r.priority, ...(r.origin ? { tg: true as const } : {}), ...(r.kind === "request" ? { req: true as const } : {}) };
-    add(snap.managers, r.managerId, t, t.req);
-    add(snap.projects, r.project.toLowerCase(), t);
+    if (r.managerId) (lists.managers[r.managerId] ??= []).push(r);
+    (lists.projects[extras.get(r.id)!.project.toLowerCase()] ??= []).push(r);
+  }
+  const counts: PerKey<HangCounts> = { managers: {}, projects: {} };
+  const cut: PerKey<number> = { managers: {}, projects: {} };
+  const snap: OpenSnapshot = { v: 1, managers: {}, projects: {}, counts, cut, questions: optional("open questions", () => questionsOf(db)), orders: optional("the owner's messages", () => ordersOf(db)) };
+  for (const by of ["managers", "projects"] as const) {
+    for (const [key, list] of Object.entries(lists[by])) {
+      const kept: OpenTask[] = (snap[by][key] = []);
+      for (const r of placed(list)) {
+        if (r.turn === "material" ? kept.length >= OPEN_PER_KEY : kept.length >= OPEN_WORK_MAX && r.kind !== "request") continue;
+        const { origin, kind } = extras.get(r.id)!;
+        kept.push({ id: r.id, title: r.title, status: r.status, priority: r.priority, turn: r.turn, pos: r.pos, of: r.of, ...(origin ? { tg: true as const } : {}), ...(kind === "request" ? { req: true as const } : {}) });
+      }
+      counts[by][key] = countsOf(list);
+      if (list.length > kept.length) cut[by][key] = list.length - kept.length;
+    }
   }
   return JSON.stringify(snap);
 }
@@ -106,7 +135,7 @@ export function readOpenSnapshot(path = openSnapshotPath()): OpenSnapshot | null
   }
 }
 
-/** Titles of a manager's open tasks (`by: "managers"`) or a project's (`"projects"`), at most `max`; [] without a snapshot. */
+/** Titles of a manager's open tasks (`by: "managers"`) or a project's (`"projects"`), documents and notes left out, at most `max`; [] without a snapshot. */
 export function openTitles(by: "managers" | "projects", key: string, max = OPEN_PER_KEY): string[] {
-  return (readOpenSnapshot()?.[by][by === "projects" ? key.toLowerCase() : key] ?? []).slice(0, max).map((t) => t.title);
+  return (readOpenSnapshot()?.[by][by === "projects" ? key.toLowerCase() : key] ?? []).filter((t) => t.turn !== "material").slice(0, max).map((t) => t.title);
 }

@@ -60,7 +60,9 @@ export function openTaskIds(): Set<string> | null {
   const snap = readOpenSnapshot();
   if (!snap) return null;
   const lists = [...Object.values(snap.managers), ...Object.values(snap.projects)];
-  return lists.some((l) => l.length >= OPEN_PER_KEY) ? null : new Set(lists.flat().map((t) => `T-${t.id}`));
+  // A file from before `cut` says nothing about what it left out: there a full list counts as cut short.
+  const short = snap.cut ? Object.values(snap.cut).some((byKey) => Object.keys(byKey).length > 0) : lists.some((l) => l.length >= OPEN_PER_KEY);
+  return short ? null : new Set(lists.flat().map((t) => `T-${t.id}`));
 }
 
 /** `notes` with `stale` (a ref changed), `rel` (overlap of note words and refs with the task, 0-1) and, on a pending-on-owner note naming a task that is no longer open, `closed` set; unchanged without a scope. */
