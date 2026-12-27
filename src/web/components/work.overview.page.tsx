@@ -36,7 +36,7 @@ const SEVERAL_HELD = "ui:work.machines";
 function useOverview() {
   const place = useDashboardPlace(); // other machines are listed from the laptop only
   const local = useHeld<OverviewRow[]>(LOCAL_HELD);
-  const remote = useHeld<OverviewRow[]>(REMOTE_HELD);
+  const remote = useHeld<OverviewRow[]>(REMOTE_HELD, place.local === true);
   const [error, setError] = useState<string | null>(null);
   const several = useHeld<boolean>(SEVERAL_HELD);
   const holdLocal = local.hold, holdRemote = remote.hold, holdSeveral = several.hold;

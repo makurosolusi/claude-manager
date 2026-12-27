@@ -70,7 +70,7 @@ export async function listArchived(root: string, before?: string): Promise<{ ite
 /** The Archived view's list, paged ARCHIVED_LIMIT at a time; reads again when `active` turns on and on `reload`. `null` while loading. */
 export function useArchived(root: string | undefined, active: boolean): { items: HistoryItem[] | null; error: string | null; more: boolean; loadMore: () => void; reload: () => void } {
   const at = heldName("card:archived", root ?? "");
-  const { data: page, hold: setPage } = useHeld<{ items: HistoryItem[]; next: string | null }>(root ? at : null);
+  const { data: page, hold: setPage } = useHeld<{ items: HistoryItem[]; next: string | null }>(root ? at : null, active);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {

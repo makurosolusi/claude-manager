@@ -145,7 +145,7 @@ export function useTasks(f: TaskFilters, project: string | undefined): TasksStat
   const name = `${TASKS_PATH}?k=${encodeURIComponent(key)}`;
   const held = useHeld<Rows>(name);
   const rows = held.data ?? NO_ROWS;
-  const remotes = useHeld<RemoteSource[]>(REMOTES_HELD);
+  const remotes = useHeld<RemoteSource[]>(REMOTES_HELD, f.allMachines && local === true);
   const [fail, setFail] = useState<{ name: string; error: string } | null>(null);
   const [tick, setTick] = useState(0);
   const fRef = useRef(f);

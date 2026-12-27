@@ -59,14 +59,17 @@ export function replyMentions(messages: readonly Reply[]): Mention[] {
   return [...out.values()];
 }
 
-/** Where the files he opened from a chat are kept. */
-export const openedName = (chat: string): string => heldName("card:images", `${chat}:opened`);
+/** Where the files he opened from a chat are kept. Under `ui:`: nothing reads it again, so it is never late. */
+export const openedName = (chat: string): string => heldName("ui:results.opened", chat);
+
+/** A kept list; empty when nothing is kept or the kept value is no list. */
+export const keptList = <T,>(data: unknown): T[] | undefined => (Array.isArray(data) ? (data as T[]) : undefined);
 
 /** He opened `path` from the chat: it counts as shown. */
 export function noteOpened(chat: string, path: string, at = Date.now()): void {
   if (!isResultFile(path)) return;
   const name = openedName(chat);
-  const had = (peek(heldKey(name))?.data as Mention[] | undefined) ?? [];
+  const had = keptList<Mention>(peek(heldKey(name))?.data) ?? [];
   hold(name, [{ path, at }, ...had.filter((m) => m.path !== path)].slice(0, OPENED_MAX));
 }
 

@@ -6,8 +6,8 @@ import { listFor, attachmentsDb } from "../src/attachments/attachments.store.ts"
 import type { ChangedFile, ChangeEntry } from "../src/host/shadow.types.ts";
 import { MadeFiles, imagesCount, imagesMeta, notShown, pictureLabel, ResultsView, type ResultsTab } from "../src/web/components/workspace.dock.images.tsx";
 import { madeFiles } from "../src/web/lib/made.files.ts";
-import { documentTitle, mergeShown, openedName, openers, readableName, replyMentions, withOpened, type ShownResult } from "../src/web/lib/results.shown.ts";
-import { heldKey, peek, resetStore } from "../src/web/lib/api.store.ts";
+import { documentTitle, mergeShown, noteOpened, openedName,openers, readableName, replyMentions, withOpened, type ShownResult } from "../src/web/lib/results.shown.ts";
+import { heldKey, peek, resetStore, seed }from "../src/web/lib/api.store.ts";
 import * as paths_ from "../src/web/lib/chat.paths.ts";
 import * as lookup from "../src/web/lib/chat.paths.lookup.ts";
 import { resolveMention } from "../src/web/lib/results.use.ts";
@@ -67,6 +67,22 @@ test("opening from the conversation counts as shown; opening from the card does 
   conversation!("docs/said.md");
   expect(noted()).toEqual(["docs/said.md"]);
   expect(opened).toEqual(["docs/other.md", "docs/said.md"]);
+  resetStore();
+});
+
+test("a file opened after a reload goes on top of the kept list, once, within the limit; a kept value that is no list counts as empty", () => {
+  const name = openedName("reload-test");
+  const noted = () => (peek(heldKey(name))?.data as { path: string }[]).map((m) => m.path);
+  const kept = Array.from({ length: 50 }, (_, i) => ({ path: `f${i}.md`, at: 1 }));
+  seed([{ url: `cm:${name}`, path: name.split("?")[0]!, data: kept, okAt: 1 }]);
+  noteOpened("reload-test", "f3.md");
+  noteOpened("reload-test", "new.md");
+  expect(noted().slice(0, 3)).toEqual(["new.md", "f3.md", "f0.md"]);
+  expect([noted().length, new Set(noted()).size]).toEqual([50, 50]);
+  resetStore();
+  seed([{ url: `cm:${name}`, path: name.split("?")[0]!, data: { odd: true }, okAt: 1 }]);
+  noteOpened("reload-test", "new.md");
+  expect(noted()).toEqual(["new.md"]);
   resetStore();
 });
 

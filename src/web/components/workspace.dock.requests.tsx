@@ -88,7 +88,7 @@ export function RequestsView({ search, ...props }: RequestsViewProps & { scroll?
  */
 export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor, journeys, listed, scroll, onClear }: RequestsViewProps & { scroll?: boolean; onClear?: () => void }) {
   const s = useRequestsState(project);
-  const { restored } = useHeld(heldName("card:requests", project));
+  const { restored } = useHeld(heldName("card:requests", project), false);
   const q = queryOf(project);
   const mode = useRequestsMode();
   const smart = mode === "smart";

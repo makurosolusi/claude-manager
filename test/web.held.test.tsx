@@ -1,11 +1,14 @@
 // useHeld and the age line (docs/plans/chat-keeps.md, 2A): the last answer is there on the first draw, and says when it is old.
-import { afterAll, afterEach, beforeAll, expect, setSystemTime, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { Profiler } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { ViewAge } from "../src/web/components/view.age.tsx";
-import { hold, LATE_MS, lateSince, OLD_MS, peek, heldKey, resetStore, seed, subscribe, whenFresh } from "../src/web/lib/api.store.ts";
+import { hold, heldEntries, LATE_MS, lateSince, OLD_MS, peek, heldKey, resetStore, seed, subscribe, whenFresh } from "../src/web/lib/api.store.ts";
+import * as lookup from "../src/web/lib/chat.paths.lookup.ts";
 import { useHeld, type Held } from "../src/web/lib/held.use.ts";
+import { noteOpened, type Mention } from "../src/web/lib/results.shown.ts";
+import { useShownResults } from "../src/web/lib/results.use.ts";
 import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 
 let restore = () => {};
@@ -79,6 +82,27 @@ test("a kept chat or card has no read of its own, so it is never late", () => {
   for (const off of offs) off();
 });
 
+test("only a listener that reads makes an entry late, however listeners come and go", () => {
+  const now = Date.now();
+  const okAt = now - OLD_MS - 1000;
+  seed([{ url: "/api/roles", path: "/api/roles", data: {}, okAt }]);
+  const key = "/api/roles";
+  const late = () => lateSince(Date.now() + LATE_MS + 50);
+  const looks = subscribe(key, () => {}, false);
+  expect(late()).toBeNull();
+  const reads = subscribe(key, () => {});
+  expect(late()).toBe(okAt);
+  reads();
+  reads();
+  expect(late()).toBeNull();
+  const again = subscribe(key, () => {});
+  looks();
+  looks();
+  expect(late()).toBe(okAt);
+  again();
+  expect(late()).toBeNull();
+});
+
 test("the age shows only for old data whose read is late, or when the service is off", () => {
   const box = tinyBox();
   root = createRoot(box);
@@ -94,4 +118,47 @@ test("the age shows only for old data whose read is late, or when the service is
   expect(draw()).toBe("");
   expect(draw(new Error("GET /api/meta failed", { cause: new TypeError("Failed to fetch") }))).toMatch(/^as of /);
   off();
+});
+
+let results: string[] = [];
+function Results({ replies }: { replies?: Mention[] }) { results = useShownResults("m1", replies, "p").map((r) => r.path); return null; }
+
+/** Does `before` on chat m1 eleven hours ago, reloads, and shows the chat again with no reply naming a file. */
+async function reloadedChat(before: () => void, replies?: Mention[]) {
+  const file: lookup.FileInfo = { real: "/p/a.pdf", dir: false, size: 1, preview: "pdf", open: false, project: "p", rel: "a.pdf" };
+  const spy = spyOn(lookup, "lookupPath").mockImplementation(async () => file);
+  let box = tinyBox();
+  const draw = async (said?: Mention[]) => {
+    flushSync(() => root!.render(<><Results replies={said} /><ViewAge error={undefined} /></>));
+    await Bun.sleep(20);
+  };
+  try {
+    setSystemTime(new Date(Date.now() - 11 * 60 * 60_000));
+    root = createRoot(box);
+    before();
+    await draw(replies);
+    const kept = heldEntries().map(({ entry }) => entry);
+    await close();
+    resetStore();
+    setSystemTime();
+    seed(kept);
+    box = tinyBox();
+    root = createRoot(box);
+    await draw();
+    setSystemTime(new Date(Date.now() + LATE_MS + 2_000));
+    await draw();
+    return box.textContent;
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+test("files opened from a chat long ago stay shown after a reload, without an age line", async () => {
+  const age = await reloadedChat(() => noteOpened("m1", "a.pdf"));
+  expect([results, age, lateSince()]).toEqual([["a.pdf"], "", null]);
+});
+
+test("the list drawn from a reply long ago stays after a reload, without an age line", async () => {
+  const age = await reloadedChat(() => {}, [{ path: "a.pdf" }]);
+  expect([results, age, lateSince()]).toEqual([["a.pdf"], "", null]);
 });

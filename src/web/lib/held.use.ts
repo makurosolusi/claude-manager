@@ -13,11 +13,11 @@ export interface Held<T> {
 
 /**
  * The last answer kept under `name`, by any part of the page, on an earlier visit to it or before a reload; null holds nothing.
- * Only names listed in view.tab.allow.ts outlive a reload.
+ * Only names listed in view.tab.allow.ts outlive a reload. `reads` false: the caller reads nothing for it now.
  */
-export function useHeld<T>(name: string | null): Held<T> {
+export function useHeld<T>(name: string | null, reads = true): Held<T> {
   const key = name === null ? "" : heldKey(name);
-  const listen = useCallback((cb: () => void) => (key ? subscribe(key, cb) : () => {}), [key]);
+  const listen = useCallback((cb: () => void) => (key ? subscribe(key, cb, reads) : () => {}), [key, reads]);
   const entry = useSyncExternalStore(listen, () => peek(key), () => undefined);
   const hold = useCallback((data: T) => { if (name !== null) holdIn(name, data); }, [name]);
   return { data: entry?.data as T | undefined, okAt: entry?.okAt, restored: entry?.restored ?? false, hold };

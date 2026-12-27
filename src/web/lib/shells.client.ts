@@ -50,7 +50,7 @@ export const shellListDelay = (busy: boolean, list: readonly Pick<ShellInfo, "en
 export function useShells(managerId: string, active: boolean): ShellInfo[] {
   const socket = useManagersSocket();
   // Held per manager; not in view.tab.allow.ts, so a reload keeps no command text.
-  const { data, hold } = useHeld<ShellInfo[]>(heldName("card:shells", managerId));
+  const { data, hold } = useHeld<ShellInfo[]>(heldName("card:shells", managerId), active);
   const [readOf, setReadOf] = useState<string>();
   useEffect(() => {
     if (!active) return;

@@ -28,7 +28,7 @@ const keep = (part: Partial<HeldList>): void => hold(BROWSERS, { sessions: [], s
  * `on` false reads nothing.
  */
 export function useBrowserList(on = true) {
-  const held = useHeld<HeldList>(BROWSERS);
+  const held = useHeld<HeldList>(BROWSERS, on);
   const [fail, setFail] = useState<ReadFail | null>(null);
   const { feed, connected } = useBrowserFeed(undefined, on);
   const live = useRef(false);

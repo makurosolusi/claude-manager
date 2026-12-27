@@ -178,7 +178,7 @@ export function ReportPlace({ item }: { item: FeedbackRow }) {
 export function useReports(readerSet: boolean) {
   const [status, setStatus] = useState<string>(DEFAULT_STATUS);
   // Held per status; take, release and resolve on an old row are rechecked by the server.
-  const { data: items, hold } = useHeld<FeedbackRow[]>(heldName("page:inbox.feedback", status));
+  const { data: items, hold } = useHeld<FeedbackRow[]>(heldName("page:inbox.feedback", status), readerSet);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [note, setNote] = useState<Note>(null);

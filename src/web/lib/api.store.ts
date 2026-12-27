@@ -44,6 +44,9 @@ interface Slot {
   entry?: Entry;
   flight?: Flight;
   listeners: Set<() => void>;
+  /** The listeners somebody reads this entry for now, and since when there is one. */
+  readers: Set<() => void>;
+  readSince?: number;
   release?: ReturnType<typeof setTimeout>;
   /** Set while the last read failed and somebody still shows it: one for all its readers. */
   retry?: Retry;
@@ -87,7 +90,7 @@ function trim(): void {
 
 function slotOf(key: string): Slot {
   let s = slots.get(key);
-  if (!s) slots.set(key, (s = { listeners: new Set(), dirty: false, bytes: 0, usedAt: Date.now() }));
+  if (!s) slots.set(key, (s = { listeners: new Set(), readers: new Set(), dirty: false, bytes: 0, usedAt: Date.now() }));
   return s;
 }
 
@@ -133,12 +136,18 @@ function release(key: string, s: Slot): void {
   trim();
 }
 
-export function subscribe(key: string, cb: () => void): () => void {
+/** `reads` false: this listener shows the entry, but nobody reads it for him now, so it cannot be late for him. */
+export function subscribe(key: string, cb: () => void, reads = true): () => void {
   const s = slotOf(key);
   clearTimeout(s.release);
   s.listeners.add(cb);
+  if (reads) {
+    if (!s.readers.size) s.readSince = Date.now();
+    s.readers.add(cb);
+  }
   return () => {
     s.listeners.delete(cb);
+    s.readers.delete(cb);
     s.usedAt = Date.now();
     // One tick later, so a remount or a page switch in the same commit keeps the read.
     if (!s.listeners.size && slots.get(key) === s) s.release = setTimeout(() => release(key, s), 0);
@@ -205,9 +214,9 @@ let seededAt = 0;
 /** When the oldest answer on screen was read that is over OLD_MS old and whose read has not landed after LATE_MS; null when there is none. */
 export function lateSince(now = Date.now()): number | null {
   let oldest: number | null = null;
-  for (const { entry: e, listeners, flight } of slots.values()) {
-    if (!listeners.size || !e?.okAt || e.error || now - e.okAt <= OLD_MS || /^(ui|chat):/.test(e.path)) continue; // those two have no read that could be late
-    const asked = flight?.at ?? (e.restored ? seededAt : now);
+  for (const { entry: e, readers, readSince = 0, flight } of slots.values()) {
+    if (!readers.size || !e?.okAt || e.error || now - e.okAt <= OLD_MS || /^(ui|chat):/.test(e.path)) continue; // those two have no read that could be late
+    const asked = flight?.at ?? (e.restored ? Math.max(seededAt, readSince) : now);
     if (now - asked >= LATE_MS) oldest = Math.min(oldest ?? e.okAt, e.okAt);
   }
   return oldest;

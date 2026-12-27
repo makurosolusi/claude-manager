@@ -2,7 +2,7 @@
 import { useEffect, useMemo } from "react";
 import { fetchServed, lookupPath, type FileInfo } from "./chat.paths.lookup.ts";
 import { useHeld } from "./held.use.ts";
-import { documentTitle, machineMade, mergeShown, openedName, readableName, withOpened, type Mention, type ShownResult } from "./results.shown.ts";
+import { documentTitle, keptList, machineMade, mergeShown, openedName, readableName, withOpened, type Mention, type ShownResult } from "./results.shown.ts";
 import { heldName } from "./workspace.dock.read.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -49,11 +49,11 @@ export async function resolveMention(m: Mention, root: string | undefined): Prom
 /** What this chat showed him, newest first; the held list until the lookup answered. */
 export function useShownResults(chat: string | undefined, replies: readonly Mention[] = NONE, root: string | undefined): ShownResult[] {
   const opened = useHeld<Mention[]>(chat ? openedName(chat) : null);
-  const held = useHeld<ShownResult[]>(chat ? heldName("card:images", `${chat}:shown`) : null);
-  const mentions = useMemo(() => withOpened(replies, opened.data ?? NONE), [replies, opened.data]);
+  const held = useHeld<ShownResult[]>(chat ? heldName("ui:results.shown", chat) : null);
+  const mentions = useMemo(() => withOpened(replies, keptList<Mention>(opened.data) ?? NONE), [replies, opened.data]);
   const key = mentions.map((m) => `${m.path}\t${m.at ?? ""}\t${m.caption ?? ""}`).join("\n");
   const { hold } = held;
-  const before = held.data ?? NONE;
+  const before = keptList<ShownResult>(held.data) ?? NONE;
   useEffect(() => {
     if (!chat || !mentions.length) return;
     let live = true;

@@ -39,7 +39,7 @@ export const heldName = (name: string, key: string): string => (key ? `${name}?k
  */
 export function useDockRead<T>(read: () => Promise<T>, { on, ms, name, key = "", stamp = "" }: { on: boolean; ms: number; name: string; key?: string; stamp?: string }): DockRead<T> {
   const at = heldName(name, key);
-  const held = useHeld<T>(at);
+  const held = useHeld<T>(at, on);
   const [failed, setFailed] = useState<{ at: string; fail: ReadFail } | null>(null);
   const now = useRef({ read, at });
   now.current = { read, at };

@@ -55,7 +55,7 @@ export const polledTerminals = (rows: readonly (readonly [id: string, mode: stri
 /** Workers of each manager, refetched on its events; for a terminal manager also its last message, every 10 s (unless `workersOnly`). */
 export function useHomeDetail(socket: ManagersSocket, managers: readonly ManagerRow[], opts: { workersOnly?: boolean } = {}): Record<string, HomeDetail> {
   const [detail, setDetail] = useState<Record<string, HomeDetail>>({});
-  const { data: before, hold } = useHeld<HeldWorkers>(HELD_WORKERS);
+  const { data: before, hold } = useHeld<HeldWorkers>(HELD_WORKERS, managers.length > 0);
   const key = managers.map((m) => `${m.id}:${m.mode}`).join(",");
   useEffect(() => {
     let live = true;
