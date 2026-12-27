@@ -14,6 +14,7 @@ import { dropCarried, getReply, gist, previewWords, sendWithReply, setReply, tak
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
 import { chatDraftKey, saveDraft } from "../src/web/lib/chat.draft.ts";
 import { replyBlock, splitReply, type ReplyRef } from "../src/tasks/reply.line.ts";
+import { CLAUDE_SPEAKER } from "../src/web/lib/workspace.persona.ts";
 
 const stored = new Map<string, string>();
 const realStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
@@ -218,6 +219,64 @@ describe("on the page", () => {
     expect(thread()).not.toContain("Reply to:");
     // With a mouse: the button takes back its own 24 px and the flex gap, and its row reaches into the gap so it is not clipped.
     for (const cls of ["[@media(hover:hover)]:-mt-2", "[@media(hover:hover)]:-mb-6", "[@media(hover:hover)]:h-6!", "[@media(hover:hover)]:has-[[data-reply-button]]:pb-6"]) expect(html).toContain(cls);
+  });
+
+  describe("under a finished answer", () => {
+    const crew = { speaker: CLAUDE_SPEAKER, roster: ["coder"], onAsk: noop };
+    const topics = [{ id: 1, name: "Login page", hue: 0 as const, steps: [], runs: [] }];
+    const show = (events: object[], running = false) => {
+      const shown = events.reduce<ReturnType<typeof emptyView>>((v, ev) => reduceView(v, ev as never), emptyView());
+      return renderToStaticMarkup(<ChatThread view={shown} earlier={earlier} onLoadEarlier={noop} hasTranscript={false} pending={[]} onDismissPending={noop} running={running} chatId="c1" crew={crew} topics={topics} />);
+    };
+    const asked = { type: "user", uuid: "u1", text: "run the build" };
+    const answer = { type: "message", msgId: "m1", text: "The build is green.", toolUses: [] };
+    const answerRow = (html: string) => html.slice(html.indexOf('data-reply="m1"'));
+    const count = (html: string, part: string) => html.split(part).length - 1;
+    const once = (row: string) => {
+      expect(count(row, 'data-reply-button="true"')).toBe(1);
+      expect(count(row, 'data-reply-button="again"')).toBe(1);
+    };
+    const inOrder = (row: string) => {
+      const at = ['aria-label="Copy reply"', 'aria-label="Ask a bot to follow up"', 'data-reply-button="true"', 'data-reply-button="again"'].map((s) => row.indexOf(s));
+      expect(at).toEqual(at.toSorted((a, b) => a - b));
+      expect(at[0]).toBeGreaterThan(-1);
+    };
+
+    test("Reply and Discuss again stand once, in the footer's row, at its size", () => {
+      const row = answerRow(show([asked, answer]));
+      once(row);
+      inOrder(row);
+      // Copy, Ask a bot, Reply and Discuss again: each 44 px on a touch screen of any width.
+      const buttons = row.match(/<button[^>]*group-hover\/reply[^>]*>/g)!;
+      expect(buttons).toHaveLength(4);
+      for (const b of buttons) expect(b).toContain("[@media(hover:none)]:size-11");
+      for (const hanging of ["-mt-2", "-mb-6", "h-6!"]) expect(row.replace(/has-\[\[data-reply-button\]\]:-mb-6/g, "")).not.toContain(hanging);
+    });
+
+    test("the Answering line stands alone below the row", () => {
+      const row = answerRow(show([asked, answer, { type: "turn_end", userMessageUuid: "u1", ok: true, links: { answers: [["m1", "u1"]], users: {} } }]));
+      once(row);
+      inOrder(row);
+      expect(row.indexOf("Answering: run the build")).toBeGreaterThan(row.indexOf('data-reply-button="again"'));
+    });
+
+    test("an answer whose report block has the button gets none in the footer", () => {
+      const html = show([asked, { ...answer, msgId: "m0", text: "Working.", toolUses: [{ id: "t1", name: "Bash", input: { command: "ls" } }] }, { ...answer, text: "## [T-1]\nLogin finished." }]);
+      const row = answerRow(html);
+      once(row); // the block's head
+      expect(count(row, 'aria-label="Copy reply"')).toBe(1);
+      expect(row.slice(row.indexOf('aria-label="Copy reply"'))).not.toContain("data-reply-button");
+    });
+
+    test("they hang below while the answer runs, and move into the row when it ends", () => {
+      const running = answerRow(show([asked, answer], true));
+      once(running);
+      expect(running).not.toContain('aria-label="Copy reply"');
+      expect(running).toContain("[@media(hover:hover)]:h-6!");
+      const ended = answerRow(show([asked, answer]));
+      once(ended);
+      expect(ended).not.toContain("[@media(hover:hover)]:h-6!");
+    });
   });
 
   test("a read-only device shows no strip, even for a reply kept from before", async () => {

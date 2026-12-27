@@ -43,18 +43,22 @@ export const sentAt = (m: Source): string | null => m.ts ?? (m.at ? new Date(m.a
 /** From `sm` up the button says its word too, and grows only sideways. */
 const WORDED = "text-xs sm:w-auto! sm:gap-1 sm:px-2 [@media(hover:none)]:sm:min-w-11";
 
+/** A button that hangs in the gap is lower; one in the footer is as large as its neighbours. */
+const LOW = "[@media(hover:hover)]:h-6!";
+const buttonClass = (inFoot?: boolean) => (inFoot ? ACTION : `${ACTION} ${LOW}`);
+
 /** Reply and, beside it, Discuss again. */
-function Picks({ chat, to, topic, className, worded }: { chat: string; to: ReplyRef; topic?: Topic; className: string; worded?: boolean }) {
+function Picks({ chat, to, topic, className, worded, inFoot }: { chat: string; to: ReplyRef; topic?: Topic; className: string; worded?: boolean; inFoot?: boolean }) {
   return (
     <div className={`${className} flex items-center gap-1`}>
-      <Pick chat={chat} to={to} topic={topic} className="flex-none" worded={worded} />
-      <AgainButton chat={chat} to={to} topic={topic} focus={focusComposer} className={`${ACTION} ${TOUCH} [@media(hover:hover)]:h-6!`} />
+      <Pick chat={chat} to={to} topic={topic} className="flex-none" worded={worded} inFoot={inFoot} />
+      <AgainButton chat={chat} to={to} topic={topic} focus={focusComposer} className={buttonClass(inFoot)} />
     </div>
   );
 }
 
 /** The button itself: it makes `to` the pending reply. `topic`: the task the reply is about. */
-function Pick({ chat, to, topic, className, worded }: { chat: string; to: ReplyRef; topic?: Topic; className: string; worded?: boolean }) {
+function Pick({ chat, to, topic, className, worded, inFoot }: { chat: string; to: ReplyRef; topic?: Topic; className: string; worded?: boolean; inFoot?: boolean }) {
   const t = SAY();
   const start = gist(to.part ?? to.text).slice(0, NAMED_CHARS);
   const pick = () => {
@@ -63,7 +67,7 @@ function Pick({ chat, to, topic, className, worded }: { chat: string; to: ReplyR
   };
   return (
     <Tooltip side="bottom" content={t.reply} className={className}>
-      <button type="button" data-reply-button onClick={pick} aria-label={topic ? t.replyAbout(replyTaskName(topic.id, topic), start) : start ? t.replyTo(start) : t.reply} className={`${ACTION} ${TOUCH} [@media(hover:hover)]:h-6!${worded ? ` ${WORDED}` : ""}`}>
+      <button type="button" data-reply-button onClick={pick} aria-label={topic ? t.replyAbout(replyTaskName(topic.id, topic), start) : start ? t.replyTo(start) : t.reply} className={`${buttonClass(inFoot)}${worded ? ` ${WORDED}` : ""}`}>
         <Reply aria-hidden className="size-4" />
         {worded && <span className="max-sm:hidden">{t.reply}</span>}
       </button>
@@ -83,6 +87,12 @@ export function ReplyButton({ chat, message: m, mine, line, topic, elsewhere }: 
   const button = <Picks chat={chat} to={{ id, mine, at: sentAt(m), text: m.text }} topic={topic} className={line ? "flex-none" : `${IN_GAP} ${side}`} />;
   if (!line) return button;
   return <div className={`${IN_GAP} ${side} flex max-w-full min-w-0 items-center gap-1 ${mine ? "" : "flex-row-reverse"}`}>{line}{button}</div>;
+}
+
+/** The manager's whole answer, in the row of its footer. */
+export function FootReplyButton({ chat, message: m, topic }: { chat: string; message: Source; topic?: Topic }) {
+  const id = m.mid ?? m.id;
+  return canReplyTo(id) ? <Picks chat={chat} to={{ id, mine: false, at: sentAt(m), text: m.text }} topic={topic} className="flex-none" inFoot /> : null;
 }
 
 /** Reply to one task's part of an answer; `text` is that part. `worded`: it says "Reply" where there is room. */

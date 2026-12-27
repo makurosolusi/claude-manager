@@ -77,6 +77,8 @@ interface Props {
   onAsk?: (text: string) => void;
   /** The reply's changes pill ("3 files changed +12 −4"), which opens them. */
   changes?: ReactNode;
+  /** Reply and Discuss again for the reply's last message. */
+  reply?: ReactNode;
 }
 
 /** The kind of a tool's calls; another tool goes by its own name. */
@@ -98,8 +100,8 @@ export function toolWords(tools: Props["tools"]): string {
   return [...n.values()].map((v) => v.words(v.count)).join(" · ");
 }
 
-/** Under a reply: the changes, Copy, Retry, ask a bot; then the model, time and cost (both of the whole reply), which open to the tools used in words. */
-export function ReplyFooter({ model, ms, costUsd, tools, copyText, onRetry, retryOff, refill, bots, pool, onAsk, changes }: Props) {
+/** Under a reply: the changes, Copy, Retry, ask a bot, Reply, Discuss again; then the model, time and cost (both of the whole reply), which open to the tools used in words. */
+export function ReplyFooter({ model, ms, costUsd, tools, copyText, onRetry, retryOff, refill, bots, pool, onAsk, changes, reply }: Props) {
   const meta = [model ? modelShort(model) : "", ms !== undefined ? fmtSpan(ms) : "", costUsd ? fmtUsd(costUsd) : ""].filter(Boolean).join(" · ");
   return (
     <div className="-ml-2 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1">
@@ -108,6 +110,7 @@ export function ReplyFooter({ model, ms, costUsd, tools, copyText, onRetry, retr
       {copyText && <CopyText text={copyText} />}
       {onRetry && <RetryReply onRetry={onRetry} refill={refill} off={retryOff} />}
       {onAsk && bots.length > 0 && <AskBot bots={bots} pool={pool} onAsk={onAsk} />}
+      {reply}
       {tools.length > 0 ? (
         <FoldLine label={SAY().details} className="ml-auto pl-2 tabular-nums" line={<span className="truncate">{meta || SAY().more}</span>}>
           <p className="text-xs text-muted-foreground">{toolWords(tools)}</p>

@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import { PendingBubbles } from "@/components/workspace.chat.pending.tsx";
 import { ActMark } from "@/components/act.mark.tsx";
 import { composerText } from "@/components/workspace.composer.tsx";
-import { ReplyButton, ReplyPartButton, sentAt, type Source } from "@/components/workspace.reply.to.tsx";
+import { FootReplyButton, ReplyButton, ReplyPartButton, sentAt, type Source } from "@/components/workspace.reply.to.tsx";
 import { canReplyTo, gist, takeReply } from "@/lib/chat.reply.ts";
 import { useKeptRows } from "@/lib/draw.kept.ts";
 import { retryNote } from "@/lib/claude.retry.ts";
@@ -339,11 +339,12 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const headless = running && (last ? last.role === "user" : shownPending.length === 0);
   const speakerHead = <SpeakerLine speaker={crew.speaker} bots={[]} pool={crew.pool} />;
   /** An answer about one task carries it, unless its report's block does; one about more has a button on each part instead (`replyPart`). */
-  const replyTo = (m: Source, mine: boolean, line?: ReactNode) => {
-    const tasks = tasksSaid(about.get(m.id));
-    const inBlock = !mine && tasks.length === 1 && !!about.get(m.id)?.texts.some((parts, k) => voices.get(m.id)?.[k] === "report" && parts.some((p) => p.topic));
-    return chatId ? <ReplyButton chat={chatId} message={m} mine={mine} line={line} topic={tasks.length === 1 ? tasks[0] : undefined} elsewhere={inBlock} /> : line;
-  };
+  const oneTask = (m: Source) => { const tasks = tasksSaid(about.get(m.id)); return tasks.length === 1 ? tasks[0] : undefined; };
+  const inBlock = (m: Source) => !!oneTask(m) && !!about.get(m.id)?.texts.some((parts, k) => voices.get(m.id)?.[k] === "report" && parts.some((p) => p.topic));
+  /** `inFoot`: the buttons stand in the footer (`footReply`), so only the line is left to draw. */
+  const replyTo = (m: Source, mine: boolean, line?: ReactNode, inFoot?: boolean) =>
+    chatId ? <ReplyButton chat={chatId} message={m} mine={mine} line={line} topic={oneTask(m)} elsewhere={inFoot || (!mine && inBlock(m))} /> : line;
+  const footReply = (m: Source) => (chatId && m.text && !inBlock(m) ? <FootReplyButton chat={chatId} message={m} topic={oneTask(m)} /> : undefined);
   const replyButton = (m: Source, worded: boolean): ReplyPart | undefined => (chatId ? (topic, text) => <ReplyPartButton chat={chatId} message={m} topic={topic} text={text} worded={worded} /> : undefined);
   const replyPart = (m: Source) => (tasksSaid(about.get(m.id)).length > 1 ? replyButton(m, false) : undefined);
   /** His message's words, live or loaded from before. */
@@ -460,10 +461,10 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                 opens: first ? { bots, mood: moodOf(reply), plan, working, result } : undefined,
                 ends: end && {
                   proof, look, risk, recap, card, summary: summaryOf(bots.length, ms, foot.costUsd),
-                  foot: { model, ms, costUsd: foot.costUsd, tools: toolTally(calls), copyText: text || undefined, refill, onRetry: again ? () => (refill ? onRefill!(chatId ? takeReply(chatId, again, composerText()) : again) : onRetry!(again)) : undefined, retryOff, changes: footer && end.user ? footer(end.user) : undefined },
+                  foot: { model, ms, costUsd: foot.costUsd, tools: toolTally(calls), copyText: text || undefined, refill, onRetry: again ? () => (refill ? onRefill!(chatId ? takeReply(chatId, again, composerText()) : again) : onRetry!(again)) : undefined, retryOff, changes: footer && end.user ? footer(end.user) : undefined, reply: footReply(m) },
                 },
               }} />
-              {m.text && replyTo(m, false, linesTo(to))}
+              {m.text && replyTo(m, false, linesTo(to), end !== undefined)}
             </>)
           ), end !== undefined && end === lastReply, own || m.role === "assistant" ? marks(m, own) : undefined);
         });
