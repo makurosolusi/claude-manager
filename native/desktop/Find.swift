@@ -1,0 +1,103 @@
+// `find`: the one element with a name. This file only compares and decides; Sight.swift reads the screen.
+import AppKit
+
+enum Kind: String, CaseIterable { case button, link, field, checkbox, radio, menu, tab, row, image, text }
+
+private let kindRoles: [Kind: Set<String>] = [
+  .button: [kAXButtonRole, kAXDisclosureTriangleRole, kAXColorWellRole, kAXMenuButtonRole, kAXPopUpButtonRole], .link: ["AXLink"], .field: fieldRoles,
+  .checkbox: [kAXCheckBoxRole, "AXSwitch"], .radio: [kAXRadioButtonRole], .menu: [kAXMenuItemRole, kAXMenuBarItemRole, kAXMenuButtonRole, kAXPopUpButtonRole],
+  .tab: ["AXTab"], .row: [kAXRowRole, "AXCell"], .image: [kAXImageRole], .text: [kAXStaticTextRole, "AXHeading"],
+]
+extension Kind {
+  func fits(_ role: String, _ subrole: String) -> Bool { kindRoles[self]!.contains(role) || (self == .tab && role == kAXRadioButtonRole && subrole == "AXTabButton") }
+}
+/// Controls and fields: without a kind they come before texts, so a label never makes its own field ambiguous.
+private func isControl(_ role: String) -> Bool { pressable.contains(role) || fieldRoles.contains(role) }
+
+/// How names are compared: without regard to case, outer spaces, runs of spaces and a closing `:`, `*` or `…`.
+func plainName(_ s: String) -> String {
+  let words = s.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+  var short = Substring(words)
+  while let last = short.last, ":*… ".contains(last) { short.removeLast() }
+  return short.isEmpty ? words : String(short) // a button may be called "*"
+}
+
+/// `Named` in src/desktop/desktop.types.ts.
+struct Named {
+  let name: String, kind: Kind?, nth: Int?, starts: Bool
+  init(_ v: Any?) throws {
+    guard let v = v as? Json, let raw = v["name"] as? String, raw.count <= 200 else { throw bad("A target needs a name of at most 200 characters.") }
+    name = plainName(clean(raw))
+    guard !name.isEmpty else { throw bad("The name is empty.") }
+    kind = (v["kind"] as? String).flatMap(Kind.init)
+    if v["kind"] != nil && kind == nil { throw bad("Unknown kind of element.") }
+    nth = integer(v["nth"])
+    if v["nth"] != nil { guard let nth, nth >= 1 else { throw bad("The number of an element counts from 1.") } }
+    starts = boolean(v["starts"]) ?? false
+    if v["starts"] != nil && boolean(v["starts"]) == nil { throw bad("starts is true or false.") }
+  }
+  func fits(_ role: String, _ subrole: String) -> Bool { kind?.fits(role, subrole) ?? (isControl(role) || [.row, .image, .text].contains { (k: Kind) in k.fits(role, subrole) }) }
+}
+
+/// What one `find` asks for: one place, or both ends of a drag.
+struct Wish {
+  let named: [Named], wait: Int, scroll: Bool, gone: Bool, pid: Int?
+  init(_ v: Json) throws {
+    named = try [Named(v["named"])] + (v["to"] == nil ? [] : [Named(v["to"])])
+    guard let wait = integer(v["wait"]), (0...2_500).contains(wait) else { throw bad("wait is 0 to 2500 milliseconds.") }
+    guard let scroll = boolean(v["scroll"]) else { throw bad("scroll is true or false.") }
+    guard v["gone"] == nil || boolean(v["gone"]) != nil, v["pid"] == nil || integer(v["pid"]) != nil else { throw bad("gone is true or false, pid a number.") }
+    self.wait = wait; self.scroll = scroll; gone = boolean(v["gone"]) ?? false; pid = integer(v["pid"])
+    if gone && named.count > 1 { throw bad("Only one element can be waited for until it is gone.") }
+  }
+}
+
+/// An element that could be meant. `inside` is the nearest one around it, by its place in the round; `first`: in an open menu or sheet.
+struct Seen {
+  let el: AXUIElement, role: String, subrole: String, name: String, frame: CGRect, secure: Bool, enabled: Bool, on: Any?, inside: Int?, first: Bool
+  var near: Json { ["kind": Kind.allCases.first { $0.fits(role, subrole) }?.rawValue ?? "control", "name": name] }
+}
+
+/// Where a round looked: the program and the window in front.
+struct Whereabouts { let pid: pid_t, windowId: CGWindowID, frame: CGRect, bundleId: String }
+/// Everything of the wanted kinds; `complete` is false when the walk was cut off by its limit.
+struct Round { let place: Whereabouts, seen: [Seen], complete: Bool }
+
+/// Those with this name, never with a part of it. An open menu or sheet goes first, then the whole name, then controls.
+func matches(_ n: Named, _ all: [Seen]) -> [Seen] {
+  func names(_ s: Seen, whole: Bool) -> Bool { let p = plainName(s.name); return whole ? p == n.name : p.hasPrefix(n.name) }
+  var fit = all.indices.filter { n.fits(all[$0].role, all[$0].subrole) && names(all[$0], whole: !n.starts) }
+  for goesFirst in [{ all[$0].first }, { !n.starts || names(all[$0], whole: true) }, { n.kind != nil || isControl(all[$0].role) }] as [(Int) -> Bool] {
+    let better = fit.filter(goesFirst)
+    if !better.isEmpty { fit = better }
+  }
+  let ids = Set(fit)
+  var out: [Seen] = []
+  for i in fit {
+    // A part with the same name is the same thing: a link and the button in it.
+    var up = all[i].inside, part = false
+    while let u = up, !part { part = ids.contains(u) && plainName(all[u].name) == plainName(all[i].name); up = all[u].inside }
+    if !part && !out.contains(where: { CFEqual($0.el, all[i].el) }) { out.append(all[i]) } // an open menu is reached on two ways
+  }
+  return readingOrder(out)
+}
+
+/// Top to bottom, then left to right. What has its middle within half a height of the first of a line belongs to that line.
+func readingOrder(_ all: [Seen]) -> [Seen] {
+  var lines: [[Seen]] = []
+  for s in all.sorted(by: { ($0.frame.midY, $0.frame.minX) < ($1.frame.midY, $1.frame.minX) }) {
+    if let head = lines.last?.first, s.frame.midY - head.frame.midY <= min(s.frame.height, head.frame.height) / 2 { lines[lines.count - 1].append(s) } else { lines.append([s]) }
+  }
+  return lines.flatMap { $0.sorted { $0.frame.minX < $1.frame.minX } }
+}
+
+/// At most 8 to choose from instead: names that hold the wanted one first, then those that share a word with it.
+func nearby(_ n: Named, _ all: [Seen]) -> [Json] {
+  let words = Set(n.name.split(separator: " "))
+  func far(_ s: Seen) -> Int {
+    let p = plainName(s.name)
+    return p.contains(n.name) || n.name.contains(p) ? 0 : words.isDisjoint(with: p.split(separator: " ")) ? (isControl(s.role) ? 2 : 3) : 1
+  }
+  let named = readingOrder(all.filter { n.fits($0.role, $0.subrole) && !$0.name.isEmpty })
+  return named.enumerated().map { (far($1), $0, $1) }.sorted { ($0.0, $0.1) < ($1.0, $1.1) }.prefix(8).map { $0.2.near }
+}

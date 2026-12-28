@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -334,6 +334,138 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     flag("changed");
     expect(await dragging).toBe("changed");
     expect(posted().at(-1).type).toBe(2);
+  });
+
+  describe("find", () => {
+    type Fake = { role?: string; subrole?: string; name: string; x?: number; y?: number; up?: number; enabled?: boolean; covered?: boolean; far?: boolean; turns?: true };
+    /** The pretended window (native/desktop/trial/FakeWindow.swift), swapped whole so no round reads half of it. */
+    const show = (...nodes: Fake[]) => { writeFileSync(join(dir, "next.json"), JSON.stringify({ nodes })); renameSync(join(dir, "next.json"), join(dir, "window.json")); };
+    const open = async () => {
+      const p = await start(), h = await dial();
+      const find = (name: string | object, more: object = {}) => h.call<any>("find", { named: typeof name === "string" ? { name } : name, wait: 0, scroll: false, ...more })
+        .then((r) => r, (e: HelperError) => ({ code: e.code, message: e.message }));
+      /** The whole answer: `near` and `end` too, whatever the client keeps of them. It dials anew, so it ends `h`: ask last. */
+      const answer = async (fields: object) => {
+        const { data } = await raw(frame(JSON.stringify({ id: "1", m: "find", wait: 0, scroll: false, ...fields })), 500);
+        return JSON.parse(Buffer.from(data, "latin1").subarray(4).toString());
+      };
+      return { ...h, p, find, answer, node: async (name: string | object, more?: object) => (await find(name, more)).snap?.nodes[0] };
+    };
+    const field = "AXTextField", text = "AXStaticText", row = "AXRow";
+
+    test("front says what is in front", async () => {
+      const h = await open();
+      expect(await h.call<any>("front" as "see")).toEqual({ front: { pid: 4242, app: "Trial", bundleId: "com.example.trial", title: "Trial", windowId: 7 } });
+      flag("locked");
+      expect(await h.code("front" as "see")).toBe("locked");
+    });
+
+    test("finds a whole name only, and names what is near", async () => {
+      show({ name: "Don't Save", x: 200 }, { name: "Save" }, { name: "Cancel", x: 400 });
+      const h = await open();
+      const got = await h.find("Save");
+      expect(got).toEqual({ snap: { id: expect.stringMatching(/^[0-9a-f-]{36}$/), nodes: [{ ref: 0, role: "AXButton", name: "Save", frame: { x: 10, y: 10, w: 80, h: 20 }, secure: false }] }, bundleId: "com.example.trial" });
+      show({ name: "Cancel" }, { name: "Don't Save", x: 200 });
+      expect(await h.answer({ named: { name: "Save" } })).toEqual({ id: "1", ok: false, code: "not-found", message: expect.any(String), near: [{ kind: "button", name: "Don't Save" }, { kind: "button", name: "Cancel" }] });
+    });
+
+    test("two of one name: ambiguous, or the one asked for in reading order", async () => {
+      show({ name: "Hapus", y: 300 }, { name: "Hapus", y: 100 }, { name: "Edit" });
+      const h = await open();
+      expect((await h.node({ name: "Hapus", nth: 2 })).frame.y).toBe(300);
+      expect((await h.find({ name: "Hapus", nth: 3 })).code).toBe("not-found");
+      expect(await h.answer({ named: { name: "Hapus" } })).toMatchObject({ code: "ambiguous", near: [{ kind: "button", name: "Hapus" }, { kind: "button", name: "Hapus" }] });
+    });
+
+    test("a label never makes its field ambiguous; case, spaces and a colon do not count", async () => {
+      show({ role: text, name: "Nama:" }, { role: field, name: "Nama:", x: 200 }, { role: row, name: "Nama", y: 90 });
+      const h = await open();
+      expect((await h.node(" nama")).role).toBe(field);
+      expect((await h.node({ name: "nama", kind: "text" })).role).toBe(text);
+    });
+
+    test("says why it cannot be used", async () => {
+      show({ name: "Next", enabled: false }, { name: "Under", covered: true }, { name: "Turning", turns: true });
+      const h = await open(), from = performance.now();
+      expect((await h.find("Next", { wait: 300 })).code).toBe("disabled");
+      expect(performance.now() - from).toBeGreaterThanOrEqual(300);
+      expect((await h.find("Under")).code).toBe("covered");
+      expect((await h.find("Turning")).code).toBe("changed");
+      expect((await h.find("Next", { pid: 1 })).code).toBe("other-app");
+      expect((await h.find("Next", { wait: 2501 })).code).toBe("bad-input");
+    });
+
+    test("waits for what comes and for what goes", async () => {
+      show({ name: "Other" });
+      const h = await open(), coming = h.node("Selesai", { wait: 2500 });
+      await Bun.sleep(800);
+      show({ name: "Selesai" });
+      expect((await coming).name).toBe("Selesai");
+      expect((await h.find("Selesai", { gone: true })).code).toBe("changed");
+      const going = h.find("Selesai", { wait: 2500, gone: true });
+      await Bun.sleep(300);
+      show({ name: "Other" });
+      expect(await going).toEqual({});
+    });
+
+    test("scrolls to what is out of view only when allowed", async () => {
+      show({ name: "Far", far: true });
+      const h = await open();
+      expect((await h.find("Far")).code).toBe("not-found");
+      expect(existsSync(join(dir, "brought"))).toBe(false);
+      expect((await h.node("Far", { scroll: true })).name).toBe("Far");
+      show({ name: "Twin", far: true }, { name: "Twin", y: 90, far: true });
+      rmSync(join(dir, "brought"));
+      expect((await h.find("Twin", { scroll: true })).code).toBe("ambiguous");
+      expect(existsSync(join(dir, "brought"))).toBe(false);
+    });
+
+    test("a search that was cut off is never sure", async () => {
+      const many = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `Item ${i}`, x: (i % 10) * 90, y: Math.floor(i / 10) * 3 }));
+      show({ name: "Save" }, ...many(2600));
+      const h = await open();
+      expect((await h.find("Save")).code).toBe("ambiguous");
+      expect((await h.find("Save", { scroll: true })).code).toBe("ambiguous");
+      expect((await h.find("Item 2599", { gone: true })).code).toBe("changed"); // not seen is not gone
+      for (const n of [300, 2400]) {
+        show({ name: "Save" }, ...many(n));
+        const from = performance.now();
+        expect((await h.node("Save")).name).toBe("Save");
+        console.log(`find among ${n} elements: ${Math.round(performance.now() - from)} ms`);
+      }
+    });
+
+    test("both ends of a drag come from one look", async () => {
+      show({ name: "Card" }, { name: "Done", x: 300 });
+      const h = await open();
+      expect((await h.find("Card", { to: { name: "Done" } })).snap.nodes.map((n: any) => [n.ref, n.name])).toEqual([[0, "Card"], [1, "Done"]]);
+      expect((await h.find("Card", { to: { name: "card" } })).code).toBe("bad-input");
+      expect(await h.answer({ named: { name: "Card" }, to: { name: "Gone" } })).toMatchObject({ code: "not-found", end: "to" });
+      const first = await h.answer({ named: { name: "Gone" }, to: { name: "Card" } });
+      expect(first.code).toBe("not-found");
+      expect(first).not.toHaveProperty("end");
+    });
+
+    test("the owner's hand and Stop end it at once, and its look is forgotten", async () => {
+      show({ name: "Save" });
+      const h = await open(), id = (await h.find("Save")).snap.id, act = { ...click, act: { ...click.act, snap: id } };
+      expect(await h.code("act", act)).toBe("ok"); // its look works like the one of `see`
+      expect(await h.code("probe", click)).toBe("ok"); // and both are kept
+      for (const [end, code] of [[() => h.code("stop"), "stopped"], [() => h.p.kill(31), "stopped"], [() => h.p.kill(30), "paused"]] as const) {
+        if (code === "paused") await Bun.sleep(5100); // Esc is also the owner's hand, and that pause has to be over
+        rmSync(join(dir, "looked"), { force: true });
+        const waiting = h.find("Never", { wait: 2500, scroll: true });
+        await until("a look", () => existsSync(join(dir, "looked")));
+        const from = performance.now();
+        void end();
+        expect((await waiting).code).toBe(code);
+        expect(performance.now() - from).toBeLessThan(200);
+        if (code === "stopped") expect(await h.code("resume")).toBe("ok");
+      }
+      await until("the owner event", () => h.events.some((e) => e.ev === "owner"));
+      await Bun.sleep(5100); // the owner's pause is over, his hand still made it forget
+      expect(await h.code("probe", act)).toBe("see-first");
+    }, 20_000);
   });
 
   test("the newest connection counts, and SIGTERM lets go first", async () => {

@@ -100,8 +100,10 @@ private final class FakeEyes: Eyes {
     while flag("hold-end") { FileManager.default.createFile(atPath: folder.appendingPathComponent("holding").path, contents: nil); usleep(5_000) }
   }
   override func see(image: Bool) throws -> Json { ["id": "s1", "nodes": [Json]()] }
+  override func front() throws -> Json { ["pid": 4242, "app": "Trial", "bundleId": "com.example.trial", "title": "Trial", "windowId": 7] }
+  override func sight() -> Sight { FakeSight(folder: folder) }
   override func look(_ act: Act) throws -> Look {
-    guard act.snap == "s1" else { throw Refused(.seeFirst, "This picture is not the newest one.") }
+    guard act.snap == "s1" || knows(act.snap) else { throw Refused(.seeFirst, "This picture is not the newest one.") }
     if case let .px(x, y)? = act.at { _ = try pixelPoint(x, y, picture: CGSize(width: 100, height: 100), of: CGRect(x: 0, y: 0, width: 100, height: 100)) }
     return Look(hash: flag("changed") ? "h2" : "h1", json: ["hash": "h1"], secure: flag("secure"), at: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 200))
   }
@@ -324,6 +326,21 @@ private func selfTest() -> Never {
   out["a checkbox is pressed at its box"] = firstPoint(tries) { $0.x < 116 ? .itself : .other } == at(108, 61) && firstPoint(tries) { _ in .itself } == at(202.5, 61)
   out["a covered element has no point"] = firstPoint(tries) { _ in .other } == nil && code { _ = try firstPoint(tries) { _ in throw Refused(.never, "") } } == "never"
   out["its group counts only when nothing better does"] = firstPoint(tries) { $0.y < 60 && $0.x > 250 ? .itself : .around } == at(297, 55.5) && firstPoint(tries) { _ in .around } == at(202.5, 61)
+
+  // Names as `find` compares them, kinds and reading order.
+  out["plain names"] = ["nama", " Nama: ", "NAMA *", "Nama…", "na\u{6D}a :"].allSatisfy { plainName($0) == "nama" } && plainName("Save  \u{A0} as") == "save as" && plainName("*") == "*" && plainName("Don't Save") != plainName("Save")
+  func fits(_ kind: String, _ role: String, _ subrole: String = "") -> Bool { Kind(rawValue: kind)!.fits(role, subrole) }
+  out["kinds"] = fits("button", "AXPopUpButton") && fits("menu", "AXPopUpButton") && fits("tab", "AXRadioButton", "AXTabButton") && !fits("tab", "AXRadioButton") && fits("text", "AXHeading") && !fits("button", "AXLink") && fits("row", "AXCell")
+  func seen(_ name: String, _ x: CGFloat, _ y: CGFloat, _ role: String = "AXButton", inside: Int? = nil, first: Bool = false) -> Seen {
+    Seen(el: AXUIElementCreateApplication(pid_t(9_000_000 + Int(x) * 1000 + Int(y))), role: role, subrole: "", name: name, frame: CGRect(x: x, y: y, width: 50, height: 20), secure: false, enabled: true, on: nil, inside: inside, first: first)
+  }
+  func meant(_ v: Json, _ all: [Seen]) -> [String] { matches(try! Named(v), all).map { "\($0.role) \(Int($0.frame.minX)),\(Int($0.frame.minY))" } }
+  out["reading order"] = readingOrder([seen("d", 5, 60), seen("c", 200, 10), seen("b", 90, 18), seen("a", 10, 14)]).map(\.name) == ["a", "b", "c", "d"]
+  out["an open sheet goes first"] = meant(["name": "save"], [seen("Save", 1, 1), seen("Save", 2, 200, first: true)]) == ["AXButton 2,200"]
+  out["the whole name before a beginning"] = meant(["name": "invoice", "starts": true], [seen("Invoice 12", 1, 1), seen("Invoice", 2, 50)]) == ["AXButton 2,50"]
+    && meant(["name": "invoice", "starts": true], [seen("Invoice 12", 1, 1), seen("My invoice", 2, 50)]) == ["AXButton 1,1"] && meant(["name": "invoice"], [seen("Invoice 12", 1, 1)]).isEmpty
+  out["a part with the same name is the same thing"] = meant(["name": "a"], [seen("A", 1, 1, "AXLink"), seen("A", 2, 1, inside: 0)]) == ["AXLink 1,1"]
+  out["bad names"] = [["name": ""], ["name": 1], ["name": "a", "kind": "x"], ["name": "a", "nth": 0], ["name": "a", "starts": 1], ["name": String(repeating: "x", count: 201)]].allSatisfy { v in code { _ = try Named(v) } == "bad-input" }
 
   // Which field gets an Enter.
   var reads = 0

@@ -9,7 +9,7 @@ func axValue(_ el: AXUIElement, _ name: String) -> AnyObject? {
 }
 func axElement(_ v: AnyObject?) -> AXUIElement? { v.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil } }
 func axPid(_ el: AXUIElement) -> pid_t { var p: pid_t = 0; return AXUIElementGetPid(el, &p) == .success ? p : 0 }
-private func axElements(_ v: AnyObject?) -> [AXUIElement] { (v as? [AnyObject])?.compactMap { axElement($0) } ?? [] }
+func axElements(_ v: AnyObject?) -> [AXUIElement] { (v as? [AnyObject])?.compactMap { axElement($0) } ?? [] }
 private func axBox(_ position: AnyObject?, _ size: AnyObject?) -> CGRect? {
   var p = CGPoint.zero, s = CGSize.zero
   guard let position, let size, CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID(),
@@ -23,11 +23,11 @@ private let trashNames: Set<String> = ["trash", "bin", "tong sampah", "sampah"]
 
 /// What we read of an element, in one call to its app. A password field's value is never asked for.
 struct Element {
-  let el: AXUIElement, role: String, subrole: String, title: String, about: String, help: String, hint: String, frame: CGRect?, kids: [AXUIElement], trash: Bool
+  let el: AXUIElement, role: String, subrole: String, title: String, about: String, help: String, hint: String, frame: CGRect?, kids: [AXUIElement], trash: Bool, enabled: Bool
 
   init?(_ el: AXUIElement) {
     let names = [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute, kAXPlaceholderValueAttribute,
-                 kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXURLAttribute]
+                 kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXURLAttribute, kAXEnabledAttribute]
     var out: CFArray?
     guard AXUIElementCopyMultipleAttributeValues(el, names as CFArray, [], &out) == .success, let v = out as? [AnyObject], v.count == names.count,
           let role = v[0] as? String else { return nil }
@@ -36,9 +36,16 @@ struct Element {
     frame = axBox(v[6], v[7]); kids = axElements(v[8])
     let path = (v[9] as? URL)?.path ?? ""
     trash = subrole == "AXTrashDockItem" || path.hasSuffix("/.Trash") || path.hasSuffix("/.Trashes") || trashNames.contains((title.isEmpty ? about : title).lowercased())
+    // Only what can be pressed or filled counts as off: programs say it of plain texts and groups too, and it means nothing there.
+    enabled = boolean(v[10]) != false || !(pressable.contains(role) || fieldRoles.contains(role))
   }
   var secure: Bool { subrole == (kAXSecureTextFieldSubrole as String) }
   var isText: Bool { role == kAXStaticTextRole }
+  /// A checkbox, switch or radio button: true, false, or NSNull when mixed. Nil for anything else.
+  var on: Any? {
+    guard [kAXCheckBoxRole, "AXSwitch", kAXRadioButtonRole].contains(role), let v = axValue(el, kAXValueAttribute) as? NSNumber else { return nil }
+    return [0: false, 1: true][v.intValue] ?? NSNull()
+  }
   /// The text of a label; nothing for any other element.
   var label: String { isText ? clean(axValue(el, kAXValueAttribute) as? String ?? "") : "" }
 
@@ -61,6 +68,7 @@ func clean(_ s: String, max: Int = 200) -> String {
   return String(plain.trimmingCharacters(in: .whitespaces).prefix(max))
 }
 
+let fieldRoles: Set<String> = [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole]
 let pressable: Set<String> = [kAXButtonRole, "AXLink", kAXCheckBoxRole, kAXRadioButtonRole, kAXPopUpButtonRole, kAXMenuButtonRole, kAXMenuItemRole, kAXMenuBarItemRole,
                               kAXDisclosureTriangleRole, kAXComboBoxRole, kAXIncrementorRole, kAXSliderRole, "AXSwitch", "AXTab", kAXColorWellRole]
 

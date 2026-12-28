@@ -1,0 +1,47 @@
+// A window for the trials of `find`, read anew each round from `window.json` beside the socket: { complete?, nodes: [{ role, name, … }] }.
+// The real walk goes through it; only reading an element and pressing points are pretended.
+import AppKit
+
+extension Element {
+  init(fake el: AXUIElement, role: String, subrole: String, name: String, frame: CGRect, kids: [AXUIElement], enabled: Bool) {
+    self.el = el; self.role = role; self.subrole = subrole; title = name; about = ""; help = ""; hint = ""; self.frame = frame; self.kids = kids; trash = false; self.enabled = enabled
+  }
+}
+
+struct FakeSight: Sight {
+  let folder: URL
+  private static let base: pid_t = 9_000_000 // above every real one: these elements are only names for numbers
+  private static let window = CGRect(x: 0, y: 0, width: 1000, height: 800)
+  private var nodes: [Json] {
+    let v = (try? Data(contentsOf: folder.appendingPathComponent("window.json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? Json
+    return v?["nodes"] as? [Json] ?? []
+  }
+  private func at(_ el: AXUIElement) -> Int { Int(axPid(el) - Self.base) - 1 } // -1 is the window
+  private func handle(_ i: Int) -> AXUIElement { AXUIElementCreateApplication(Self.base + pid_t(i + 1)) }
+  private func note(_ name: String) { FileManager.default.createFile(atPath: folder.appendingPathComponent(name).path, contents: nil) }
+  private func has(_ name: String) -> Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) }
+
+  /// `up` names the element around it; without one it lies in the window. What is `far` comes into view once it was scrolled to.
+  private func element(_ i: Int, _ all: [Json], _ kids: [Int: [Int]]) -> Element? {
+    let inside = (kids[i] ?? []).map(handle)
+    if i == -1 { return Element(fake: handle(i), role: "AXWindow", subrole: "", name: "Trial", frame: Self.window, kids: inside, enabled: true) }
+    guard all.indices.contains(i) else { return nil }
+    let v = all[i], far = v["far"] as? Bool == true && !has("brought")
+    let frame = CGRect(x: number(v["x"]) ?? 10, y: (number(v["y"]) ?? 10) + (far ? 5_000 : 0), width: 80, height: 20)
+    return Element(fake: handle(i), role: v["role"] as? String ?? "AXButton", subrole: v["subrole"] as? String ?? "", name: v["name"] as? String ?? "", frame: frame, kids: inside, enabled: v["enabled"] as? Bool ?? true)
+  }
+  func round(_ named: [Named], whole: Bool, check: () throws -> Void) throws -> Round {
+    note("looked")
+    let all = nodes, kids = Dictionary(grouping: all.indices) { integer(all[$0]["up"]) ?? -1 }
+    let root = Root(el: handle(-1), clip: whole ? .infinite : Self.window, first: false)
+    let (seen, complete) = try gather([root], named, read: { element(at($0), all, kids) }, check: check)
+    return Round(place: Whereabouts(pid: 4242, windowId: 7, frame: Self.window, bundleId: "com.example.trial"), seen: seen, complete: complete)
+  }
+  func reaches(_ s: Seen, _ place: Whereabouts) -> Bool { nodes[at(s.el)]["covered"] as? Bool != true }
+  /// `turns`: it gets that name between the round and the second look.
+  func same(_ s: Seen, _ place: Whereabouts) -> Bool {
+    let v = nodes
+    return v.indices.contains(at(s.el)) && v[at(s.el)]["name"] as? String == s.name && v[at(s.el)]["turns"] == nil
+  }
+  func bring(_ s: Seen) { note("brought") }
+}

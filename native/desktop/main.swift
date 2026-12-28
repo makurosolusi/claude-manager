@@ -72,12 +72,16 @@ final class Helper {
   private func receive(_ v: Json, _ c: Conn) {
     let id = v["id"]
     guard id is String || integer(id) != nil, let id else { c.send(["id": NSNull(), "ok": false, "code": Reason.badInput.rawValue, "message": "The request has no id."]); return }
-    let run = brake.run(ms: 8_000) // the dashboard gives up after 9 seconds; nothing may happen after that
+    let search = v["m"] as? String == "find" ? Result { try Wish(v) } : nil
+    // A search has its wait and a last round.
+    let run = brake.run(ms: search == nil ? 8_000 : min(4_000, UInt64((try? search?.get())?.wait ?? 0) + 1_500)) // the dashboard gives up after 9 seconds; nothing may happen after that
     func on(_ q: DispatchQueue?, sent: @escaping () -> Void = {}, _ f: @escaping () throws -> Json) {
       let job = {
         do { if c.send(try f().merging(["id": id, "ok": true]) { $1 }) { sent() } } catch let e as Refused {
           var out: Json = ["id": id, "ok": false, "code": e.code.rawValue, "message": e.message]
           if let n = e.typed { out["typed"] = n }
+          if let near = e.near { out["near"] = near }
+          if e.second { out["end"] = "to" }
           c.send(out)
         } catch { c.send(["id": id, "ok": false, "code": Reason.helper.rawValue, "message": error.localizedDescription]) }
       }
@@ -101,6 +105,15 @@ final class Helper {
       try self.ready(run)
       defer { self.leaveIfLarge() }
       return ["snap": try self.eyes.see(image: image)]
+    }
+    case "front": on(work) { try self.ready(run); return ["front": try self.eyes.front()] }
+    case "find": on(work) {
+      guard let wish = try search?.get() else { throw bad("There is nothing to look for.") }
+      try self.ready(run)
+      return try self.eyes.find(wish) {
+        try self.brake.check(run)
+        if wish.scroll { try self.noQuestion() }
+      }
     }
     case "probe": on(work) { try self.ready(run); return ["probe": try self.eyes.look(try Act(v["act"])).json] }
     case "act": on(work) { ["typed": try self.act(v, run)].compactMapValues { $0 } }
@@ -141,14 +154,15 @@ final class Helper {
     try brake.check(run)
   }
 
+  private func noQuestion() throws { if sync({ cardOpen }) { throw Refused(.asking, "A question is open.") } }
+
   /// Every check again, although the dashboard made them: what counts is what is true at the moment of the click.
   private func act(_ v: Json, _ run: Run) throws -> Int? {
     let act = try Act(v["act"])
     guard let expect = v["expect"] as? String, !expect.isEmpty else { throw bad("The action has no expected target.") }
     try ready(run)
-    let asked = { [self] in if sync({ cardOpen }) { throw Refused(.asking, "A question is open.") } }
     func same() throws -> Look {
-      try asked()
+      try noQuestion()
       let look = try eyes.look(act)
       if look.secure { throw Refused(.secure, "This is a password field.") }
       guard look.hash == expect else { throw Refused(.changed, "The screen changed.") }
@@ -159,7 +173,7 @@ final class Helper {
       try hands.perform(act, at: look.at, to: look.to, run: run, again: { _ = try same() }, still: { dragging in
         if world.locked() { throw Refused(.locked, "The Mac is locked.") }
         try eyes.still(act, dragging: dragging)
-        try asked()
+        try noQuestion()
       })
     } catch let e as Refused { throw act.verb == .type ? Refused(e.code, e.message, typed: hands.typed) : e }
     return act.verb == .type ? hands.typed : nil

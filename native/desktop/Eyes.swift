@@ -5,7 +5,7 @@ import CryptoKit
 /// What an action would touch now. `json` is `Probe` in src/desktop/desktop.types.ts.
 struct Look { let hash: String, json: Json, secure: Bool, at: CGPoint?, to: CGPoint? }
 
-private let nodesMax = 64 // NODES_MAX
+private let nodesMax = 160 // NODES_MAX
 private let changed = Refused(.changed, "The screen changed.")
 
 /// `Probe.spot`: the same element at the same place of the same window has the same one in every look, wherever the window is.
@@ -13,6 +13,14 @@ func spotOf(window: CGWindowID, _ inside: CGRect, role: String, subrole: String,
   let f = frame.map { [$0.minX - inside.minX, $0.minY - inside.minY, $0.width, $0.height].map { "\(($0 * 2).rounded() + 0)" } } ?? [] // halves, since a sum can be a hair off; + 0 turns -0 into 0
   let all = ([String(window), role, subrole] + f).joined(separator: "\n")
   return SHA256.hash(data: Data(all.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+}
+
+/// `Node` in src/desktop/desktop.types.ts.
+private func node(_ ref: Int, role: String, name: String, frame: CGRect, secure: Bool, on: Any?, enabled: Bool) -> Json {
+  var out: Json = ["ref": ref, "role": role, "name": name, "frame": rect(frame), "secure": secure]
+  if let on { out["on"] = on }
+  if !enabled { out["enabled"] = false }
+  return out
 }
 
 class Eyes {
@@ -23,11 +31,14 @@ class Eyes {
   /// What the last full look judged. `hit` is what macOS named at the point, `e` what gets pressed; for keys only `focus` counts.
   private struct Judged { var hit: AXUIElement?, e: Element?, point = CGPoint.zero, focus: AXUIElement? }
   private let camera: Camera, fields = SecureFields(), lock = NSLock()
-  private var kept: Kept?, judged = Judged() // the second one belongs to the work queue
+  /// The agent's own look and the last one of `find`, each with its own id. What forgets one forgets both.
+  private var kept: Kept?, found: Kept?, judged = Judged() // the second one belongs to the work queue
   init(_ camera: Camera) { self.camera = camera }
 
   /// The owner moved or stopped us: the agent must look again.
-  func forget() { lock.lock(); kept = nil; lock.unlock() }
+  func forget() { lock.lock(); kept = nil; found = nil; lock.unlock() }
+  private func known(_ id: String) -> Kept? { lock.lock(); defer { lock.unlock() }; return [kept, found].compactMap { $0 }.first { $0.id == id } }
+  func knows(_ id: String) -> Bool { known(id) != nil }
 
   // MARK: see
 
@@ -36,8 +47,7 @@ class Eyes {
     guard let display = Display.of(front.frame, in: displays) else { throw Refused(.locked, "No display is on.") }
     let scene = { Scene(front.id, frame: front.frame, display: display.frame, all: windows()) }
     var controls: [(e: Element, name: String)] = [], labels: [(e: Element, name: String)] = []
-    // A context menu is not part of the window; it has the focus while it is open.
-    let menu = focused().map { ancestors($0, max: 8) }?.last { axValue($0, kAXRoleAttribute) as? String == kAXMenuRole }
+    let menu = openMenu()
     walk((menu.map { [$0] } ?? []) + [front.window], limit: 2500, ms: 1200, within: scene().area) { e in
       guard let f = e.frame, f.width > 1, f.height > 1 else { return true }
       if pressable.contains(e.role) || e.secure || [kAXTextFieldRole, kAXTextAreaRole].contains(e.role) {
@@ -49,24 +59,53 @@ class Eyes {
     var snap = Kept(id: UUID().uuidString.lowercased(), pid: front.pid, windowId: front.id, frame: front.frame, displays: displays,
                     nodes: picked.map { ($0.e.el, $0.e.role, $0.name, $0.e.frame ?? .zero) })
     var out: Json = ["id": snap.id, "app": front.app, "bundleId": front.bundleId, "windowId": Int(front.id), "title": front.title, "display": display.json,
-                     "nodes": picked.enumerated().map { i, n in ["ref": i, "role": n.e.role, "name": n.name, "frame": rect(n.e.frame ?? .zero), "secure": n.e.secure] as Json }]
+                     "nodes": picked.enumerated().map { i, n in node(i, role: n.e.role, name: n.name, frame: n.e.frame ?? .zero, secure: n.e.secure, on: n.e.on, enabled: n.e.enabled) }]
     if image {
       let secret = { [fields] (area: CGRect) -> [CGRect]? in fields.search([front.pid], within: area); return fields.frames(secureInput: secureInputOn()) }
       let picture = try camera.window(front.id, on: display.id, scene: scene, black: secret)
       let after = try Front()
       guard after.id == front.id, near(after.frame, front.frame) else { throw changed } // else pixels would point elsewhere
       snap.picture = picture
+      out["view"] = ["frame": rect(picture.scene.area), "px": [picture.image.width, picture.image.height]] as Json
       out["image"] = try jpeg(picture.image, quality: 0.8).base64EncodedString()
     }
     lock.lock(); kept = snap; lock.unlock()
     return out
   }
 
+  /// The program and window in front, without a look into it.
+  func front() throws -> Json {
+    let f = try Front()
+    return ["pid": Int(f.pid), "app": f.app, "bundleId": f.bundleId, "title": f.title, "windowId": Int(f.id)]
+  }
+
+  // MARK: find
+
+  /// What `find` looks through; the trial gives a made-up one.
+  func sight() -> Sight { ScreenSight { [unowned self] seen, place in
+    guard let front = try? Front(), front.id == place.windowId else { return false }
+    let snap = Kept(id: "", pid: front.pid, windowId: front.id, frame: front.frame, displays: Display.all(), nodes: [])
+    // A window agents may not touch covers it like any other.
+    return ((try? reach(seen.el, seen.frame, snap, front)) ?? nil) != nil
+  } }
+
+  /// The elements with these names, as a look of its own; `{}` when something was to be gone and is.
+  func find(_ wish: Wish, check: @escaping () throws -> Void) throws -> Json {
+    guard let (place, hits) = try search(wish, sight(), check: check) else { return [:] }
+    let snap = Kept(id: UUID().uuidString.lowercased(), pid: place.pid, windowId: place.windowId, frame: place.frame, displays: Display.all(),
+                    nodes: hits.map { ($0.el, $0.role, $0.name, $0.frame) })
+    // The brake is asked under the lock: what stops us also forgets, and it must not come between the two.
+    lock.lock(); defer { lock.unlock() }
+    try check()
+    found = snap
+    let nodes = hits.enumerated().map { i, h in node(i, role: h.role, name: h.name, frame: h.frame, secure: h.secure, on: h.on, enabled: h.enabled) }
+    return ["snap": ["id": snap.id, "nodes": nodes] as Json, "bundleId": place.bundleId]
+  }
+
   // MARK: probe
 
   func look(_ act: Act) throws -> Look {
-    lock.lock(); let known = kept; lock.unlock()
-    guard let snap = known, snap.id == act.snap else { throw Refused(.seeFirst, "This picture is not the newest one.") }
+    guard let snap = known(act.snap) else { throw Refused(.seeFirst, "This picture is not the newest one.") }
     let front = try Front()
     guard front.pid == snap.pid, front.id == snap.windowId, near(front.frame, snap.frame), Display.all() == snap.displays else { throw changed }
 
@@ -104,6 +143,9 @@ class Eyes {
       }
     }
 
+    if let on = main?.on { json["on"] = on }
+    if main?.enabled == false { json["enabled"] = false }
+
     // Everything the rules judge and the place it was judged at. The crop is only a picture of it, and a browser goes on completing an address by itself.
     var seen = json; seen["crop"] = nil
     if let field = json["enterIn"] as? Json { seen["enterIn"] = ["web": field["web"]] }
@@ -118,8 +160,7 @@ class Eyes {
   /// The quick look right before a press or a key: still what the last full look judged? It walks through nothing, since a slow
   /// look would leave time for a change after it. During a drag the dragged picture lies under the pointer, so only app and window count.
   func still(_ act: Act, dragging: Bool) throws {
-    lock.lock(); let known = kept; lock.unlock()
-    guard let snap = known, snap.id == act.snap else { throw changed }
+    guard let snap = known(act.snap) else { throw changed }
     let front = try Front()
     guard front.pid == snap.pid, front.id == snap.windowId, near(front.frame, snap.frame) else { throw changed }
     let focus = focused()
@@ -164,6 +205,16 @@ class Eyes {
     return hit
   }
 
+  /// Where on the element a press reaches it; nil when something else covers it everywhere we try.
+  private func reach(_ el: AXUIElement, _ frame: CGRect, _ snap: Kept, _ front: Front) throws -> CGPoint? {
+    // macOS may name a part of the element we want, or the group it is in. Anything else covers it there.
+    let around = ancestors(el)
+    return try firstPoint(pressPoints(frame)) { p in
+      guard let hit = try top(p, snap, front) else { return .other }
+      return ancestors(hit).contains { CFEqual($0, el) } ? .itself : around.contains { CFEqual($0, hit) } ? .around : .other
+    }
+  }
+
   private func find(_ place: Place, _ snap: Kept, _ front: Front) throws -> (e: Element, under: AXUIElement, point: CGPoint, secure: Bool) {
     let point: CGPoint
     switch place {
@@ -171,13 +222,7 @@ class Eyes {
       guard i < snap.nodes.count else { throw bad("There is no element \(i) in this picture.") }
       let n = snap.nodes[i]
       guard let e = Element(n.el), let f = e.frame, e.role == n.role, near(f, n.frame), e.name() == n.name else { throw changed }
-      // macOS may name a part of the element we want, or the group it is in. Anything else covers it there.
-      let around = ancestors(n.el)
-      let place = try firstPoint(pressPoints(f)) { p in
-        guard let hit = try top(p, snap, front) else { return .other }
-        return ancestors(hit).contains { CFEqual($0, n.el) } ? .itself : around.contains { CFEqual($0, hit) } ? .around : .other
-      }
-      guard let place, let hit = try top(place, snap, front), let under = Element(hit), let e = Element(n.el) else { throw changed }
+      guard let place = try reach(n.el, f, snap, front), let hit = try top(place, snap, front), let under = Element(hit), let e = Element(n.el) else { throw changed }
       return (e, hit, place, e.secure || under.secure)
     case let .px(x, y):
       guard let (image, scene) = snap.picture else { throw bad("This look at the screen has no picture; use an element number.") }

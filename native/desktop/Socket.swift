@@ -6,13 +6,15 @@ let frameMax = 8 * 1024 * 1024
 
 /// The refusal codes of `Reason` in src/desktop/desktop.types.ts that the helper can give.
 enum Reason: String {
-  case permission, locked, busy, paused, asking, stopped, changed, secure, never, helper
-  case seeFirst = "see-first", badInput = "bad-input"
+  case permission, locked, busy, paused, asking, stopped, changed, secure, never, helper, ambiguous, covered, disabled
+  case seeFirst = "see-first", badInput = "bad-input", notFound = "not-found", otherApp = "other-app"
 }
 struct Refused: Error {
   let code: Reason, message: String
   var typed: Int?
-  init(_ code: Reason, _ message: String, typed: Int? = nil) { self.code = code; self.message = message; self.typed = typed }
+  /// Of a search: what was there instead, each `{ kind, name }`, and whether it is about the second place.
+  var near: [Json]?, second = false
+  init(_ code: Reason, _ message: String, typed: Int? = nil, near: [Json]? = nil) { self.code = code; self.message = message; self.typed = typed; self.near = near }
 }
 
 /// One line to the system log and stderr. Callers pass fixed words only: never a name, title, text or key from the screen.
