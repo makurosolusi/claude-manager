@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Board } from "../../board/board.types.ts";
 import { onWork } from "./needs.store.ts";
+import { readQueued } from "./read.queued.ts";
 import { apiJson, whyFailed } from "./workspace.files.ts";
 
 /** How long to wait before the one retry when the closing card is older than the turn end (the Stop hook may still be writing it). */
@@ -54,13 +55,14 @@ export function useBoard(id: string | undefined, key: BoardKey, enabled = true):
       (board) => { if (alive) { lastCardAt.current = board.card?.at ?? null; setState({ board, error: null, loading: false }); } },
       (e: unknown) => { if (alive) setState((s) => ({ ...s, error: whyFailed(e), loading: false })); },
     );
-    const off = onWork((ids) => {
-      if (!touchesBoard(id, ids)) return;
-      fetchBoard(id).then(
+    const again = readQueued(async () => {
+      if (!alive) return;
+      await fetchBoard(id).then(
         (board) => { if (alive) setState((s) => ({ board, error: null, loading: s.loading })); },
         (e: unknown) => { if (alive) setState((s) => ({ ...s, error: whyFailed(e) })); },
       );
     });
+    const off = onWork((ids) => { if (touchesBoard(id, ids)) again(); });
     return () => { alive = false; off(); };
   }, [id, enabled, key.turns, key.workers]);
   return state;

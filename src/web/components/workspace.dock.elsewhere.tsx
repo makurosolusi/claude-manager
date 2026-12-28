@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { Bot, ChevronRight } from "lucide-react";
 import { ActBefore, Mark } from "@/components/workspace.dock.marks.tsx";
 import { ProjectName } from "@/components/name.mark.tsx";
@@ -15,8 +14,8 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
 import { listManagers } from "@/lib/managers.client.ts";
 import { projectLabel } from "@/lib/managers.list.ts";
-import { onWork } from "@/lib/needs.store.ts";
 import { isRunning } from "@/lib/presence.menu.ts";
+import { useReadOnWork } from "@/lib/read.queued.ts";
 import { useDockRead } from "@/lib/workspace.dock.read.ts";
 
 const SAY = words(
@@ -62,7 +61,7 @@ export function elsewhereLine(rows: readonly ElsewhereRow[]): string {
 /** The managers of other projects, for the Working now card. A list that cannot be read now shows nobody: old news is not "working now". */
 export function useElsewhere(on: boolean, chat: string | undefined): ElsewhereRow[] {
   const read = useDockRead(listManagers, { on: on && !!chat, ms: ELSEWHERE_POLL_MS, name: "card:managers" });
-  useEffect(() => (on && chat ? onWork(() => void read.reload()) : undefined), [on, chat, read.reload]);
+  useReadOnWork(on && !!chat, read.reload);
   return read.fail || !read.data ? [] : elsewhereOf(read.data.managers, chat, Date.now());
 }
 

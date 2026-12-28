@@ -65,6 +65,18 @@ describe("parse", () => {
   });
 });
 
+describe("a document card with no file path", () => {
+  test("the pass logs nothing and leaves it as it is", () => {
+    const s = setup();
+    const card = upsertTask(s.db, { project: s.project, cwd: s.root, title: "Old notes", source: "auto", scope: `doc:${s.project}`, kind: "plan" }, "docs", 1).task;
+    expect(card.extId).toBeNull();
+    const lines: string[] = [];
+    indexDocs(s.db, s.project, s.root, 1000, (line) => lines.push(line));
+    expect(lines).toEqual([]);
+    expect(getTask(s.db, card.id)).toEqual(card);
+  });
+});
+
 describe("path guard", () => {
   test("allows only docs/plans and docs/research markdown; refuses ../, other dirs, symlinks", () => {
     const s = setup();

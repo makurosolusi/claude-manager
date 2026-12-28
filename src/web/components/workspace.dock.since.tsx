@@ -18,7 +18,7 @@ import { fmtInt, fmtUsd } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
-import { onWork } from "@/lib/needs.store.ts";
+import { useReadOnWork } from "@/lib/read.queued.ts";
 import { clockAt, useDockRead } from "@/lib/workspace.dock.read.ts";
 
 const SINCE_PATH = "/api/since";
@@ -224,7 +224,7 @@ export function useSinceCard(on: boolean, readOnly: boolean): CardView {
   const [reading, setReading] = useState<SinceView | null>(null);
   const [done, setDone] = useState<number | null>(null);
   const shows = !!read.data;
-  useEffect(() => (shows ? onWork(() => void read.reload()) : undefined), [shows, read.reload]);
+  useReadOnWork(shows, read.reload);
   const held = reading ?? read.data;
   // Done with it before the host said so: it is the seen one already, never an empty card.
   const view: SinceView | null = held && !held.seen && held.span.from === done ? { ...held, seen: true, newNeeds: 0 } : held;

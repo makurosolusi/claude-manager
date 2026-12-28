@@ -18,7 +18,7 @@ import { cardCount, NothingNow, StaleNote, type CardView } from "@/components/wo
 import { cardEntries, RequestsPaged } from "@/components/workspace.dock.requests.paged.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useNow } from "@/lib/now.ts";
-import { onWork } from "@/lib/needs.store.ts";
+import { useReadOnWork } from "@/lib/read.queued.ts";
 import { byDay, chooseFilter, fillFilter, filterCounts, hasOlder, knownRows, restoreFilter, shownRows, type SmartPick } from "@/lib/requests.filter.ts";
 import { ALL_PROJECTS, loadOlder, openFromEarlier, patchRequests, queryOf, readPageOne, requestsState, searchKey, setRequestsMode, takePage, useRequestsMode, useRequestsState, type RequestsState } from "@/lib/requests.store.ts";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -41,11 +41,6 @@ const SAY = words({ unchecked: "Not checked yet" }, { unchecked: "Belum dicek" }
 
 /** `ROW_RULE` of the Tasks card (smart.row.tsx) on every row of every list in here: Smart, by date, a page, a filter. */
 const ROWS_RULE = "[&_li[data-row]]:relative [&_li[data-row]:not(:first-child)]:before:absolute [&_li[data-row]:not(:first-child)]:before:top-0 [&_li[data-row]:not(:first-child)]:before:right-1 [&_li[data-row]:not(:first-child)]:before:left-10 [&_li[data-row]:not(:first-child)]:before:h-px [&_li[data-row]:not(:first-child)]:before:bg-border";
-
-/** The host says "work changed" when he sends a message, from any channel, and when one is filed or merged: read again then. */
-export function useReadOnWork(on: boolean, reload: () => Promise<void>): void {
-  useEffect(() => (on ? onWork(() => void reload()) : undefined), [on, reload]);
-}
 
 /** Reads page one of `project`; a held one fills the store before the first paint, so the rows are there after a reload too. */
 export function useRequestsRead(project: string, on: boolean, stamp?: string) {

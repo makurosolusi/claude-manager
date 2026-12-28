@@ -81,8 +81,8 @@ function closeWithItsTask(c: Ctx, card: Task): void {
 }
 
 /** The document's own title as its card holds it: "" when the card only has the path, and without a last word the cut may have split. */
-function ownTitle(card: Task, path: string): string {
-  if (path.startsWith(card.title)) return "";
+function ownTitle(card: Task, path: string | null): string {
+  if (path && path.startsWith(card.title)) return "";
   return card.title.length < TASK_TITLE_MAX ? card.title : card.title.replace(/\S+$/, "");
 }
 
@@ -99,8 +99,8 @@ function settleCards(c: Ctx, log: (line: string) => void): void {
     }
   };
   each("link", (card) => {
-    const { path } = c.db.query<{ path: string }, [number]>("SELECT ext_id AS path FROM tasks WHERE id = ?").get(card.id)!;
-    const numbers = [...taskNosInName(path), ...taskNosInTitle(ownTitle(card, path))];
+    const { path } = c.db.query<{ path: string | null }, [number]>("SELECT ext_id AS path FROM tasks WHERE id = ?").get(card.id)!;
+    const numbers = [...taskNosInName(path ?? ""), ...taskNosInTitle(ownTitle(card, path))];
     const task = numbers.length && isLoose(c.db, card) ? usableTask(c, card, numbers) : null;
     if (task) updateFields(c.db, card.id, { parentId: task.id }, c.by, c.now);
   });

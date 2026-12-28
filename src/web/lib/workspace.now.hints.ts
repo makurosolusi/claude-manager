@@ -1,9 +1,8 @@
-import { useEffect } from "react";
 import type { Clash, NowHints, Slow } from "../../since/since.types.ts";
 import { getJson } from "@/lib/api.client.ts";
 import { fmtDuration, fmtInt, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
-import { onWork } from "@/lib/needs.store.ts";
+import { useReadOnWork } from "@/lib/read.queued.ts";
 import { useDockRead } from "@/lib/workspace.dock.read.ts";
 import type { ActiveBot } from "@/lib/workspace.turn.ts";
 
@@ -16,7 +15,7 @@ const HINTS_POLL_MS = 60_000;
 export function useNowHints(on: boolean, chat: string | undefined): NowHints | null {
   const ask = on && !!chat;
   const read = useDockRead(() => getJson<NowHints>(NOW_HINTS_PATH, { chat }), { on: ask, ms: HINTS_POLL_MS, key: chat, name: "card:now.hints" });
-  useEffect(() => (ask ? onWork(() => void read.reload()) : undefined), [ask, read.reload]);
+  useReadOnWork(ask, read.reload);
   return ask && !read.fail && read.data?.clashes ? read.data : null;
 }
 

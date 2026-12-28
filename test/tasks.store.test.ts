@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { step } from "../src/tasks/tasks.machine.ts";
 import {
-  addHistory, applyStep, endRun, findByExt, getTask, listHistory, listTasks, openRuns, refreshRun, runsOf, updateFields, upsertRun, upsertTask, type NewTask,
+  addHistory, applyStep, endRun, findByExt, getTask, listHistory, listTasks, MOVED_SQL, movedTimes, openRuns, refreshRun, runsOf, updateFields, upsertRun,
+  upsertTask, type NewTask,
 } from "../src/tasks/tasks.store.ts";
 
 const dirs: string[] = [];
@@ -44,6 +45,22 @@ describe("listTasks step counts", () => {
     under({ kind: "research" });
     under({ source: "brain", status: "done" });
     expect(listTasks(db, {}).items.find((t) => t.id === task.id)).toMatchObject({ subtasks: 2, subtasksDone: 1 });
+  });
+});
+
+describe("movedTimes", () => {
+  test("reads the history of the asked tasks only, never every task's by kind", () => {
+    const plan = fresh().query<{ detail: string }, [string]>(`EXPLAIN QUERY PLAN ${MOVED_SQL}`).all("[1]").map((r) => r.detail);
+    const history = plan.filter((l) => /\btask_history\b/.test(l));
+    expect(history.length).toBeGreaterThan(0);
+    expect(history.filter((l) => !l.includes("task_history_task (task_id=?)"))).toEqual([]);
+    expect(plan.filter((l) => l.includes("kind=?"))).toEqual([]);
+  });
+
+  test("no ids, no times", () => {
+    const db = fresh();
+    upsertTask(db, base(), "host", 1);
+    expect(movedTimes(db, [])).toEqual(new Map());
   });
 });
 
