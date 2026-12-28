@@ -18,6 +18,8 @@ import { useBoxLists } from "@/components/workspace.composer.lists.tsx";
 import { words } from "../../lang/lang.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { COULDNT } from "@/lib/workspace.dock.read.ts";
+import { ASK_MAX } from "@/lib/needs.ask.ts";
+import { useStandingAsk, type AskAside } from "@/lib/needs.box.ts";
 import { getNeeds } from "@/lib/needs.store.ts";
 import { acceptAll } from "@/lib/overview.suggest.ts";
 import type { NeedsView } from "../../needs/needs.types.ts";
@@ -150,7 +152,7 @@ interface Props {
   /** Stops the running turn, then sends (Ctrl/Cmd+Enter or the "Send now" button, while `working`). */
   onSendNow?: (text: string, images: DraftImage[], question?: boolean, dictated?: boolean, landed?: () => void) => void | Promise<boolean>;
   /** Offers "Ask on the side" while a turn runs: a quick question that never reaches the chat. */
-  onAside?: (question: string) => void;
+  onAside?: AskAside;
   /** Offers the Ask / Do it switch: on Ask the message is a question, so the host does not file it as a task request. Every message starts on Do it. */
   allowQuestion?: boolean;
   /** `/clear`. */
@@ -195,9 +197,12 @@ export const escapeDoes = (s: { list: boolean; working: boolean; waiting: boolea
 
 const NO_HANDLERS: Handlers = {};
 /** claude.ai-style composer: auto-growing box, attachments, `/` menu, one row of controls (+, camera, Options, voice, Send / Stop). */
-export function WorkspaceComposer({ managerId, onSend, draftKey, working, waiting = false, onStop, onSendNow, onNewChat, meta, attach, fill, insert, options, placeholder, blockedReason, starting = false, onBrowse, onDraft, allowQuestion = false, outside, onAside, above, beside, commands: can = NO_HANDLERS, openPicker = openOption }: Props) {
+export function WorkspaceComposer({ managerId, onSend, draftKey, working, waiting = false, onStop, onSendNow, onNewChat, meta, attach, fill, insert, options, placeholder, blockedReason: blocks, starting = false, onBrowse, onDraft, allowQuestion = false, outside, onAside, above, beside, commands: can = NO_HANDLERS, openPicker = openOption }: Props) {
   const short = useShortWindow();
   const readOnly = useWriteMode() === false;
+  /** Set while the chat stands still for the item he asks about: his words then go on the side, also from a stopped chat. */
+  const standing = useStandingAsk(managerId, readOnly, onAside);
+  const blockedReason = standing ? undefined : blocks;
   const [question, setQuestion] = useState(false);
   const [text, setText] = useState(() => initialDraftText(draftKey));
   /** The mic wrote into the text now in the box; goes when the box is emptied (sent or wiped). */
@@ -267,7 +272,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   useEffect(() => onFreeEscape(() => onEsc.current()), []);
 
   const sent = withMentions(text, mentions.items);
-  const excess = charsOver(sent, MESSAGE_MAX);
+  const excess = standing ? Math.max(0, sent.trim().length - ASK_MAX) : charsOver(sent, MESSAGE_MAX);
   const tooLong = excess > 0;
   const [filing, setFiling] = useState<"no" | "busy" | { error: string }>("no");
   const root = readOnly ? undefined : attach.rootId;
@@ -291,10 +296,11 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   const [tried, setTried] = useState(false);
   const notice = tooLong ? [typeof filing === "object" ? filing.error : "", t.tooLong(excess)].filter(Boolean).join(" ")
     : attach.notice || mentions.notice || againError || (askedSave ? why : null) || (holds || tried || !isSignInFirst(blockedReason) ? blockedReason : null) || (attach.failed ? t.failedUpload : null);
-  const canSend = !starting && !blockedReason && why === null && (sent.trim() !== "" || attach.items.some((a) => a.status === "done"));
+  const canSend = !starting && !blockedReason && why === null && (sent.trim() !== "" || (!standing && attach.items.some((a) => a.status === "done")));
   const commands = useCommands({ draftKey, sendAway: (words) => deliver(words, { away: true }), empty: () => { setText(""); attach.clear(); mentions.clear(); }, text, setText, meta, can, readOnly, canSend, blocked: blockedReason, why, send: () => submit(), managerId, onAside, onNewChat, openPicker: (picker) => openPicker(wrap.current, picker), showList: () => typeSign("/") });
   /** A side question is words only, and short: it reads the chat, not files. */
-  const canAside = !!onAside && canSend && !attach.items.length && !text.trim().startsWith("/") && sent.trim() !== "" && sent.trim().length <= ASIDE_MAX;
+  const canAside = !!onAside && !standing && canSend && !attach.items.length && !text.trim().startsWith("/") && sent.trim() !== "" && sent.trim().length <= ASIDE_MAX;
+  const askAside = (ask: (words: string) => void) => { ask(sent.trim()); setText(""); mentions.clear(); focusComposer(); };
   const ideas = useIdeaBox(draftKey, attach.rootId ?? "", {
     read: () => {
       const done = attach.items.filter((a) => a.status === "done");
@@ -312,6 +318,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
     if (ran !== null) return ran;
     if (!canSend) { setTried(true); return false; }
     if (commands.asks()) return false;
+    if (standing) { gone.current = true; askAside(standing); return true; }
     if (showsAcceptAll(text, attach.items.length + mentions.items.length > 0, getNeeds().view, managerId)) { setAccepting(true); return true; }
     void deliver(text, { now });
     return true;
@@ -373,7 +380,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} onRemove={marks.remove} onInsert={marks.insert} onDraw={attach.redraw} onUndoDraw={attach.undoDraw} />
         {/* A quick question leaves the draft and the attachments in the box, and is filed as a question, not as a new request. */}
-        {managerId && <PointingChip onRemoved={focusComposer} onAsk={starting || blockedReason || readOnly ? undefined : (q) => { void onSend(q, [], true); focusComposer(); }} />}
+        {managerId && <PointingChip chat={managerId} onRemoved={focusComposer} onAsk={starting || blockedReason || readOnly ? undefined : (q) => { if (standing) standing(q); else void onSend(q, [], true); focusComposer(); }} />}
         {managerId && (
           <div className="flex flex-col gap-2 px-3 pt-3 empty:hidden">
             <AcceptAllOf chat={managerId} open={accepting} onClose={(done) => { setAccepting(false); if (done) setText(""); focusComposer(); }} />
@@ -412,11 +419,11 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
             <div className="flex flex-none items-center justify-end gap-1 empty:hidden">
               {working && canAside && (
                 <Tooltip side="top" content={t.asideTip}>
-                  <button type="button" onClick={() => { onAside!(sent.trim()); setText(""); mentions.clear(); focusComposer(); }} className={TEXT_ACT}>{t.aside}</button>
+                  <button type="button" onClick={() => askAside(onAside!)} className={TEXT_ACT}>{t.aside}</button>
                 </Tooltip>
               )}
               {holds && !readOnly && <SaveLater disabled={ideas.busy || why !== null} onSave={ideas.save} className={`${TEXT_ACT} @[64rem]/box:hidden`} />}
-              {working && canSend && onSendNow && (
+              {working && canSend && onSendNow && !standing && (
                 <Tooltip side="top" content={t.nowTip}>
                   <button type="button" onClick={() => submit(true)} className={TEXT_ACT}>{t.now}</button>
                 </Tooltip>
@@ -441,7 +448,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
           </div>
           {/* Under 22rem a running conversation's label goes above the voice buttons instead of over the camera. */}
           <div className="col-start-3 row-start-2 flex min-w-0 items-center justify-end @max-[22rem]/box:row-start-3 @max-[22rem]/box:[&>span]:flex-wrap @[64rem]/box:row-start-1">
-            <VoiceButton managerId={managerId} canConverse={!!managerId && !blockedReason} canSwitch={!readOnly} working={working} send={(t) => onSend(t, [], false, true)} onLive={setLive}
+            <VoiceButton managerId={managerId} canConverse={!!managerId && !blockedReason} canSwitch={!readOnly} working={working} send={(t) => (standing ? standing(t) : onSend(t, [], false, true))} onLive={setLive}
               onText={(t) => { setText((cur) => appendTranscript(cur, t)); setDictated(true); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
           </div>
           {allowQuestion && (
@@ -473,7 +480,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
       {notice && (
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 px-2 text-xs">
           <p role="alert" className="text-tone-danger-fg">{notice}</p>
-          {tooLong && root && <Button type="button" size="xs" variant="outline" busy={filing === "busy" && "write"} disabled={filing === "busy"} onClick={makeFile}>{filing === "busy" ? t.making : t.make}</Button>}
+          {tooLong && root && !standing && <Button type="button" size="xs" variant="outline" busy={filing === "busy" && "write"} disabled={filing === "busy"} onClick={makeFile}>{filing === "busy" ? t.making : t.make}</Button>}
         </div>
       )}
     </div>

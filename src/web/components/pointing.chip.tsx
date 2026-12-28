@@ -2,13 +2,14 @@ import { useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNo
 import { MousePointer2, X } from "lucide-react";
 import type { Topic } from "../../board/board.types.ts";
 import { SentMatter } from "@/components/matter.again.tsx";
+import { AnotherChat } from "@/components/pointing.need.tsx";
 import { ReplyTask, replyTaskName } from "@/components/reply.task.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { askLocate } from "@/lib/chat.locate.ts";
 import { previewWords } from "@/lib/chat.reply.ts";
-import { getFocusPick, onFocusPick, setFocusPick, splitPointing, type FocusContext } from "@/lib/companion.focus.ts";
+import { getFocusPick, NEED_ROLE, onFocusPick, pickIn, setFocusPick, splitPointing, type FocusContext } from "@/lib/companion.focus.ts";
 import { isChatPath, parseHash } from "@/lib/hash.route.ts";
 import { splitQuote } from "@/lib/selection.actions.ts";
 import { taskText } from "@/lib/workspace.team.ts";
@@ -24,6 +25,7 @@ const SAY = words(
     ownMessage: "Your message", managerMessage: "The manager's message", toMessage: (start: string) => `Go to that message: ${start}`,
     quickName: "Quick questions",
     quick: ["Where does it stand?", "What is still missing?", "What do you need from me?"],
+    quickNeed: ["Explain simply", "What do you advise?", "What if I wait?"],
   },
   {
     pointing: "Menunjuk", maybe: "Mungkin menunjuk", about: "Tentang", remove: "Hapus yang Anda tunjuk",
@@ -31,6 +33,7 @@ const SAY = words(
     ownMessage: "Pesan Anda", managerMessage: "Pesan manager", toMessage: (start) => `Ke pesan itu: ${start}`,
     quickName: "Pertanyaan cepat",
     quick: ["Sampai mana?", "Apa yang masih kurang?", "Apa yang perlu dari saya?"],
+    quickNeed: ["Jelaskan dengan sederhana", "Apa saran Anda?", "Kalau saya tunda?"],
   },
 );
 
@@ -39,8 +42,11 @@ const NAMED_CHARS = 60;
 
 const CHIP = "inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg bg-foreground/[0.04] text-xs text-muted-foreground";
 
-/** A request's title can name a path, and these places do not know the privacy setting: its paths stay masked on screen. */
-const shownLabel = (role: string, label: string): string => (role === "task" ? taskText(label, undefined) : label);
+/** His next words are about a request or something that waits for him, not about a thing on the screen. */
+const isTopic = (role: string): boolean => role === "task" || role === NEED_ROLE;
+
+/** A topic's title can name a path, and these places do not know the privacy setting: its paths stay masked on screen. */
+const shownLabel = (role: string, label: string): string => (isTopic(role) ? taskText(label, undefined) : label);
 
 export function PickChip({ pick, onRemove }: { pick: FocusContext; onRemove: () => void }) {
   const t = SAY();
@@ -55,7 +61,7 @@ export function PickChip({ pick, onRemove }: { pick: FocusContext; onRemove: () 
     <div onKeyDown={onKey} className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
       <MousePointer2 aria-hidden className="size-3.5 flex-none" />
       <p title={label} className="min-w-0 flex-1 truncate">
-        <span className="font-medium text-foreground">{pick.role === "task" ? t.about : t.pointing}:</span> {label}
+        <span className="font-medium text-foreground">{isTopic(pick.role) ? t.about : t.pointing}:</span> {label}
       </p>
       <Tooltip side="top" content={t.remove}>
         <button type="button" aria-label={t.remove} onClick={onRemove} className="inline-flex size-8 flex-none items-center justify-center rounded-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11 [@media(hover:none)]:size-11">
@@ -66,14 +72,14 @@ export function PickChip({ pick, onRemove }: { pick: FocusContext; onRemove: () 
   );
 }
 
-/** One-click questions about the request he points at. */
-export function QuickAsks({ onAsk }: { onAsk: (question: string) => void }) {
+/** One-click questions about the request he points at, or (`need`) about something that waits for him. */
+export function QuickAsks({ need, onAsk }: { need?: boolean; onAsk: (question: string) => void }) {
   const t = SAY();
   return (
     // The padding keeps the focus ring from being clipped by the scroll box; the margin keeps the left edge in place.
     <ScrollFade className="-m-1 p-1">
       <div role="group" aria-label={t.quickName} className="flex w-max gap-1.5">
-        {t.quick.map((q) => (
+        {(need ? t.quickNeed : t.quick).map((q) => (
           <Button key={q} type="button" size="xs" variant="ghost" className="flex-none rounded-full bg-muted/60 px-2.5 text-muted-foreground hover:bg-muted hover:text-foreground dark:hover:bg-muted" onClick={() => onAsk(q)}>{q}</Button>
         ))}
       </div>
@@ -81,9 +87,9 @@ export function QuickAsks({ onAsk }: { onAsk: (question: string) => void }) {
   );
 }
 
-/** The composer's lines for the pick that goes with the next message; `onRemoved` puts focus back. `onAsk` (absent while the box cannot send) sends a quick question at once. */
-export function PointingChip({ onRemoved, onAsk }: { onRemoved?: () => void; onAsk?: (question: string) => void }) {
-  const pick = useSyncExternalStore(onFocusPick, getFocusPick, getFocusPick);
+/** The composer's lines for the pick that goes with the next message of `chat`; `onRemoved` puts focus back. `onAsk` (absent while the box cannot send) sends a quick question at once. */
+export function PointingChip({ chat, onRemoved, onAsk }: { chat?: string; onRemoved?: () => void; onAsk?: (question: string) => void }) {
+  const pick = pickIn(useSyncExternalStore(onFocusPick, getFocusPick, getFocusPick), chat);
   if (!pick) return null;
   // A second press before the chip is gone would send the question again without it.
   const ask = (q: string) => { if (getFocusPick() === pick) onAsk!(q); };
@@ -92,6 +98,12 @@ export function PointingChip({ onRemoved, onAsk }: { onRemoved?: () => void; onA
     <div className="flex flex-col gap-1.5 pt-2 pr-2 pl-4 @[26rem]/box:pr-4">
       <PickChip pick={pick} onRemove={() => { setFocusPick(null); onRemoved?.(); }} />
       {pick.role === "task" && onAsk && <QuickAsks onAsk={ask} />}
+      {pick.need && (
+        <div className="flex min-w-0 items-center gap-1.5 empty:hidden">
+          {onAsk && <QuickAsks need onAsk={ask} />}
+          {chat && <AnotherChat need={pick.need} chat={chat} />}
+        </div>
+      )}
     </div>
   );
 }
@@ -152,7 +164,7 @@ export function SentText({ text, topic, unlinked, children }: { text: string; to
 
 function Pointed({ pointing }: { pointing: NonNullable<ReturnType<typeof splitPointing>["pointing"]> }) {
   const t = SAY();
-  const lead = !pointing.sure ? t.maybe : pointing.role === "task" ? t.about : t.pointing;
+  const lead = !pointing.sure ? t.maybe : isTopic(pointing.role) ? t.about : t.pointing;
   return (
     <span className="mt-1 flex justify-end">
       <span title={shownLabel(pointing.role, pointing.line)} className={`${CHIP} px-2`}>

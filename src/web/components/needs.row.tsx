@@ -217,7 +217,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
             onEsc={(note) => { setKept(note); refocus.current = true; setBack(null); }} onCancel={() => { setKept(""); refocus.current = true; setBack(null); }} />
         )}
         {row.buttons.length > 0 && own}
-        {asking.box}
+        {asking.history}
         {tasks && tasks.length > 1 && (showing || readOnly) && (
           <ul aria-label={t.finished} data-task-walk={tasks.map((x) => x.id).join(" ")} className="flex min-w-0 flex-col">
             {batch.visible.map((x) => <li key={x.id} className="min-w-0"><a href={taskHref(`T-${x.id}`)} onClick={onLeave} className="block py-1 text-xs [overflow-wrap:anywhere] hover:underline focus-ring max-sm:min-h-11">{x.title}</a></li>)}

@@ -7,15 +7,19 @@ export interface Aside { question: string; answer?: string; costUsd?: number; er
 export function useSideQuestion(id: string) {
   const [aside, setAside] = useState<Aside | null>(null);
   const run = useRef<AbortController | null>(null);
+  const last = useRef<[sent: string, shown: string]>(null);
   const close = () => { run.current?.abort(); run.current = null; setAside(null); };
-  /** Asks; a question that still runs is ended first, so there is one at a time. */
-  const ask = (question: string) => {
+  /** Asks `sent`; a question that still runs is ended first, so there is one at a time. `question`: what he reads as his question, when more is sent than his words. */
+  const ask = (sent: string, question = sent) => {
     run.current?.abort();
     const mine = (run.current = new AbortController());
+    last.current = [sent, question];
     setAside({ question });
     const settle = (a: Aside) => { if (run.current === mine) setAside(a); };
-    askAside(id, question, mine.signal).then((r) => settle({ question, ...r }), (e: unknown) => settle({ question, error: whyOf(e) }));
+    askAside(id, sent, mine.signal).then((r) => settle({ question, ...r }), (e: unknown) => settle({ question, error: whyOf(e) }));
   };
+  /** The last question once more, as it was sent. */
+  const again = () => { if (last.current) ask(...last.current); };
   useEffect(() => () => run.current?.abort(), []);
-  return { aside, running: !!aside && aside.answer === undefined && aside.error === undefined, ask, close };
+  return { aside, running: !!aside && aside.answer === undefined && aside.error === undefined, ask, again, close };
 }

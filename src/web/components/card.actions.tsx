@@ -20,9 +20,9 @@ export const TAP_SPACE = "max-sm:my-2.5 pointer-coarse:my-2.5";
 const ICONS = "flex items-center gap-1.5 max-sm:gap-5 pointer-coarse:gap-5";
 
 /** The Ask button: its icon and word (`title`), named for the item it asks about. */
-export function AskButton({ ref, label, title, expanded, onClick }: { ref?: Ref<HTMLButtonElement>; label: string; title: string; expanded?: boolean; onClick: () => void }) {
+export function AskButton({ label, title, onClick }: { label: string; title: string; onClick: () => void }) {
   return (
-    <Button ref={ref} type="button" size="xs" variant="ghost" className={cn(TAP, "text-muted-foreground")} aria-label={label} title={title} aria-expanded={expanded} onClick={onClick}>
+    <Button type="button" size="xs" variant="ghost" className={cn(TAP, "text-muted-foreground")} aria-label={label} title={title} onClick={onClick}>
       <MessageCircleQuestion aria-hidden />{title}
     </Button>
   );

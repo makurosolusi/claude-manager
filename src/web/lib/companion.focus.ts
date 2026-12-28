@@ -1,4 +1,5 @@
 import { maskText } from "../../claude/secret.mask.ts";
+import type { NeedItem } from "../../needs/needs.types.ts";
 import { PRIVATE_SELECTOR, SECRET_FIELD } from "./drive.guard.ts";
 import { chainOf, type DocLike, isPrivate, LABEL_MAX, nameOf, refOf, roleOf, SPOT_ROLE } from "./drive.target.ts";
 import { EXCLUDED_SELECTOR } from "./selection.filter.ts";
@@ -24,7 +25,16 @@ export const HELD_FOCUS_MS = 60_000;
 
 export type FocusFrom = "selection" | "alt" | "click" | "hover";
 /** What the owner points at, as the manager reads it. */
-export type FocusContext = { ref: string; role: string; label: string; route: string; from: FocusFrom };
+export type FocusContext = {
+  ref: string; role: string; label: string; route: string; from: FocusFrom;
+  /** The one chat this pick is for: no other chat shows it or sends it. */
+  chat?: string;
+  /** The item of "Waiting for you" it names, with the words its row shows. */
+  need?: NeedTopic;
+};
+export interface NeedTopic { item: NeedItem; title: string; detail?: string }
+/** The role of a pick that names something that waits for him. */
+export const NEED_ROLE = "waiting item";
 /** Point mode for the reticle: where the pointer is and what it names (null: nothing there to name). */
 export type PointMode = { x: number; y: number; label: string | null };
 
@@ -153,6 +163,15 @@ export function pickTask(requestId: number, title: string): void {
   setFocusPick({ ref: `task:T-${requestId}`, role: "task", label: clip(mask(squash(title))), route: routeNow(), from: "alt" });
 }
 
+/** Points at something that waits for him, in `chat` only. With a task number the pick names that task, so his words join it. */
+export function pickNeed(need: NeedTopic, chat: string): void {
+  const { key, taskId } = need.item;
+  setFocusPick({ ref: taskId === null ? mask(squash(`need:${key}`)) : `task:T-${taskId}`, role: NEED_ROLE, label: clip(mask(squash(need.title))), route: routeNow(), from: "alt", chat, need });
+}
+
+/** The pick as `chat` has it: null when it is for another chat. */
+export const pickIn = (pick: FocusContext | null, chat: string | undefined): FocusContext | null => (pick?.chat && chat && pick.chat !== chat ? null : pick);
+
 let held: { guess: FocusContext | null; at: number } | null = null;
 let capture: () => FocusContext | null = captureGuess;
 
@@ -168,10 +187,10 @@ export function holdFocus(now = Date.now()): void {
 }
 
 /** The line for the message being sent, or undefined: the deliberate pick (used once), else for `spoken` words that ask about the
- *  screen the guess held at speech start (if fresh, else captured now), worded "may be". */
-export function takeFocusLine(words: string, spoken: boolean, now = Date.now()): string | undefined {
-  const pick = picked;
-  setFocusPick(null);
+ *  screen the guess held at speech start (if fresh, else captured now), worded "may be". A pick for another chat than `chat` stays. */
+export function takeFocusLine(words: string, spoken: boolean, now = Date.now(), chat?: string): string | undefined {
+  const pick = pickIn(picked, chat);
+  if (pick) setFocusPick(null);
   const h = spoken ? held : null;
   if (spoken) held = null;
   if (pick) return focusLine(pick);

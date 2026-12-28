@@ -9,11 +9,12 @@ import { askAside, call, HOST_DOWN, isHostDown, ManagersApiError, whyOf } from "
 import { NEEDS_PATH, refreshNeeds } from "./needs.store.ts";
 import { words } from "../../lang/lang.ts";
 
-/** Longest question the host takes about an item, and longest side question with its context. */
+/** Longest question about an item, and longest side question with its context. */
 export const ASK_MAX = 1000;
 const ASIDE_MAX = 2000;
-/** The chat stands still for the item itself, so a turn could not run there: the side question reads it instead. */
 const STANDS: readonly NeedKind[] = ["approval", "crash", "budget"];
+/** `chat` stands still for the item itself, so a turn could not run there: the side question reads it instead. */
+export const standsFor = (item: Pick<NeedItem, "kind" | "managerId">, chat: string | undefined): boolean => !!chat && item.managerId === chat && STANDS.includes(item.kind);
 
 const SAY = words(
   {
@@ -55,9 +56,9 @@ export interface Asked extends Omit<NeedAsk, "key"> {
 const canTake = (m: ManagerRow): boolean => m.status !== "exited" && !m.closing && !m.outside;
 const newestFirst = (a: ManagerRow, b: ManagerRow) => (b.lastEventAt ?? b.createdAt).localeCompare(a.lastEventAt ?? a.createdAt);
 
-/** Who answers unless he picks another: the item's chat, else the open one, else the newest. */
+/** Who answers unless he picks another: the item's chat (not one that runs in a terminal: its page has no message box), else the open one, else the newest. */
 export function askTarget(item: Pick<NeedItem, "managerId">, chats: readonly ManagerRow[], open?: string): ManagerRow | undefined {
-  return chats.find((c) => c.id === item.managerId) ?? chats.find((c) => c.id === open && canTake(c))
+  return chats.find((c) => c.id === item.managerId && !c.outside) ?? chats.find((c) => c.id === open && canTake(c))
     ?? chats.filter((c) => canTake(c) && !isCentralRow(c)).sort(newestFirst)[0];
 }
 
@@ -90,10 +91,13 @@ export function useAsks(item: NeedItem): readonly Asked[] {
 /** The route is not there: an older host or dashboard. */
 const noRoute = (e: unknown): boolean => e instanceof ManagersApiError && (e.status === 404 || e.status === 501 || /unknown verb/.test(e.serverMessage));
 
+/** A side question about an item: what waits comes before his words, cut to what the side question takes. */
+export const asideAbout = (title: string, detail: string | undefined, text: string): string =>
+  `${[SAY().about(title), detail].filter(Boolean).join(" ").slice(0, ASIDE_MAX - text.length - 2)}\n\n${text}`;
+
 async function aside(key: string, entry: Asked, title: string, detail: string | undefined): Promise<void> {
-  const context = [SAY().about(title), detail].filter(Boolean).join(" ").slice(0, ASIDE_MAX - entry.text.length - 2);
   try {
-    const { answer } = await askAside(entry.managerId, `${context}\n\n${entry.text}`, new AbortController().signal);
+    const { answer } = await askAside(entry.managerId, asideAbout(title, detail, entry.text), new AbortController().signal);
     put(key, entry.id, { ...entry, state: "answered", answer });
   } catch (e) {
     put(key, entry.id, { ...entry, state: "failed", why: failedWhy(e) });
@@ -106,7 +110,7 @@ export interface AskArgs { item: NeedItem; to: string; text: string; title: stri
 export async function askNeed({ item, to, text, title, detail }: AskArgs): Promise<void> {
   const own = to === item.managerId;
   const entry: Asked = { id: --ids, managerId: to, text, at: Date.now(), state: "sent", answer: null, why: null, local: true };
-  const stands = own && STANDS.includes(item.kind);
+  const stands = standsFor(item, to);
   put(item.key, entry.id, stands ? { ...entry, aside: "stands" } : entry);
   if (stands) return aside(item.key, { ...entry, aside: "stands" }, title, detail);
   try {

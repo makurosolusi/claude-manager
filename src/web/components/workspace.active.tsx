@@ -150,7 +150,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           <ActiveBody manager={m} data={data} facts={facts} onSignIn={onSignIn} over={place === "sheet" && sideView} />
         </CardJourneys>
         {!readOnly && <AddressCard key={id} chat={id} waiting={waiting > 0} answers={chat.messages.filter((x) => x.role === "assistant").length} />}
-        <ActiveFoot id={id} root={root} divisions={divisions} manager={m} data={data} facts={facts} insert={insert} onBrowse={onBrowse} signInGate={signInGate} />
+        <ActiveFoot id={id} root={root} divisions={divisions} manager={m} data={data} facts={facts} insert={insert} onBrowse={onBrowse} signInGate={signInGate} onWrite={dockData.onAsk} />
       </div>
       {place === "side" && sideView}
       {data.overviewShown && <ChatDock docked {...dockData} focus={dock.focus} onFocused={dock.focused} />}

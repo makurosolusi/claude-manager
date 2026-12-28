@@ -84,7 +84,7 @@ function sendTo(id: string, text: string): void | Promise<boolean | { failed: st
   const link = links.get(id);
   if (link) return link.send(text);
   const uuid = crypto.randomUUID(); // kept over the retries: the host answers an ask again from its ledger, not with a second turn
-  const context = takeFocusLine(text, true);
+  const context = takeFocusLine(text, true, undefined, id);
   return sendUntilLanded(() => sendWorkspaceMessage(id, text, undefined, false, false, uuid, true, context), SEND_WAITS_MS).then(() => true, (err: unknown) => {
     const why = sendWhy(err);
     console.warn(`conversation: sending to ${id} failed (${why})`, err);

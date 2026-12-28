@@ -1,0 +1,330 @@
+// T-2106: asking about an item that waits, in the chat's message box. The real box and the foot's arrival hook are mounted; the row
+// that leads here: needs.ask.view.test.tsx.
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import type { NeedItem, NeedKind, NeedsView } from "../src/needs/needs.types.ts";
+import type { ManagerRow } from "../src/server/managers.types.ts";
+import { NeedsPeek } from "../src/web/components/needs.peek.tsx";
+import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
+import { resetSession } from "../src/web/lib/api.write.ts";
+import { getFocusPick, pickNeed, pickTask, setFocusPick, splitPointing, takeFocusLine } from "../src/web/lib/companion.focus.ts";
+import { resetManagerRows, subscribeManagerRows } from "../src/web/lib/managers.list.store.ts";
+import type { ManagersSocket } from "../src/web/lib/managers.socket.ts";
+import { ASK_MAX, forgetAsks } from "../src/web/lib/needs.ask.ts";
+import { askAbout, useNeedArrival } from "../src/web/lib/needs.point.ts";
+import { subscribeNeeds } from "../src/web/lib/needs.store.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
+import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
+import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
+
+// test-only fixtures
+const chat = (id: string, name: string, over: object = {}) =>
+  ({ id, name: `${name} work`, callName: name, cwd: "/p/shop", status: "idle", createdAt: "2026-12-01T00:00:00Z", lastEventAt: "2026-12-20T01:00:00Z", ...over }) as unknown as ManagerRow;
+const A = chat("m1", "parrot"), B = chat("m2", "otter"), CENTRAL = chat("c", "lion", { central: true });
+const item = (kind: NeedKind, over: Partial<NeedItem> = {}): NeedItem =>
+  ({ key: `${kind}:1`, keys: [`${kind}:1`], kind, at: 1, managerId: "m1", taskId: null, title: "May I start?", detail: "It costs money.", tone: "warning", canSnooze: false, ...over });
+const topic = (it: NeedItem) => ({ item: it, title: it.title, detail: it.detail });
+const NEED_QUICK = ["Explain simply", "What do you advise?", "What if I wait?"];
+
+interface Node { childNodes: Node[]; nodeName: string; textContent: string }
+const all = (n: Node): Node[] => [n, ...n.childNodes.flatMap(all)];
+const propsOf = (n: Node) => (Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))?.[1] ?? {}) as Record<string, unknown>;
+const attach = { items: [], notice: null, failed: false, uploading: false, rootId: undefined, add: async () => {}, remove() {}, clear() {} };
+const socket = { you: "loopback#1", on: () => () => {} } as unknown as ManagersSocket;
+const still = { visibilityState: "visible", addEventListener() {}, removeEventListener() {} } as const;
+
+let asked: { path: string; body: unknown }[] = [];
+let write = true;
+const realFetch = globalThis.fetch;
+const roots: Root[] = [];
+let stops: (() => void)[] = [];
+/** The page's `hashchange` listeners: the tiny page has no events of its own. */
+const hashHeard = new Set<() => void>();
+let restore = () => {};
+
+beforeAll(() => {
+  restore = installTinyDom();
+  Object.assign(globalThis, {
+    addEventListener: (kind: string, fn: () => void) => { if (kind === "hashchange") hashHeard.add(fn); },
+    removeEventListener: (_kind: string, fn: () => void) => { hashHeard.delete(fn); },
+  });
+});
+beforeEach(() => {
+  asked = [];
+  write = true;
+  location.hash = "#/workspace?root=%2Fp%2Fshop&chat=m1";
+  setFocusPick(null);
+  forgetAsks();
+  resetSession();
+  resetManagerRows();
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    const path = String(url);
+    if (path.includes("/api/session")) return Response.json({ write, token: "t" }); // test-only token
+    if (init?.method !== "POST") return Response.json({ error: "not found" }, { status: 404 });
+    asked.push({ path, body: JSON.parse(String(init.body)) });
+    return Response.json(path.endsWith("/aside") ? { answer: "Yes.", costUsd: 0 } : {});
+  }) as unknown as typeof fetch;
+});
+afterEach(() => {
+  flushSync(() => { for (const r of roots.splice(0)) r.unmount(); });
+  for (const s of stops.splice(0)) s();
+  setFocusPick(null);
+  setCurrentLang("en");
+});
+afterAll(async () => { await Bun.sleep(20); location.hash = ""; globalThis.fetch = realFetch; resetSession(); resetManagerRows(); closeManagersSocket(); restore(); });
+
+const settle = async () => { await Bun.sleep(10); flushSync(() => {}); };
+/** The page knows these chats. */
+async function knows(...chats: ManagerRow[]) {
+  stops.push(subscribeManagerRows(socket, () => {}, { fetchRows: async () => chats, doc: still, timers: { set: () => 0, clear: () => {} } } as never));
+  await settle();
+}
+function draw(el: React.ReactNode) {
+  const box = tinyBox();
+  const root = createRoot(box);
+  roots.push(root);
+  flushSync(() => root.render(el));
+  return box;
+}
+
+type Over = { aside?: boolean; blockedReason?: string; working?: boolean };
+/** A chat's message box; `sent` holds what became an ordinary message (with its pointing line), `beside` what was asked on the side. */
+function box(id: string, { aside = true, ...over }: Over = {}) {
+  const sent: unknown[][] = [];
+  const beside: unknown[][] = [];
+  const onSend = (text: string, images: unknown[], question?: boolean) => { sent.push([text, images.length, !!question, takeFocusLine(text, false, undefined, id)]); };
+  const el = draw(createElement(WorkspaceComposer, {
+    managerId: id, onSend, working: false, onStop() {}, onNewChat() {}, meta: EMPTY_META, attach: attach as never, placeholder: "Reply",
+    ...(aside ? { onAside: (q: string, shown?: string) => { beside.push([q, shown]); } } : {}), ...over,
+  }));
+  const nodes = () => all(el as unknown as Node);
+  const textarea = () => nodes().map(propsOf).find((p) => p.role === "combobox")! as { value: string; onChange: (e: unknown) => void; onKeyDown: (e: unknown) => void };
+  return {
+    sent, beside,
+    text: () => el.textContent!, markup: () => markupOf(el), nodes,
+    draft: () => textarea().value,
+    type: (value: string) => flushSync(() => textarea().onChange({ target: { value } })),
+    enter: () => flushSync(() => textarea().onKeyDown({ key: "Enter", preventDefault() {}, stopPropagation() {}, nativeEvent: {} })),
+    press: (label: string) => { press(el, label); flushSync(() => {}); },
+    chips: () => nodes().filter((n) => n.nodeName === "P" && /^(About|Tentang):/.test(n.textContent)).map((n) => n.textContent),
+    quick: () => { const g = nodes().find((n) => /^(Quick questions|Pertanyaan cepat)$/.test(String(propsOf(n)["aria-label"]))); return g ? g.childNodes.map((n) => n.textContent) : []; },
+  };
+}
+const point = (it: NeedItem, id = "m1") => flushSync(() => pickNeed(topic(it), id));
+
+describe("the topic at the message box", () => {
+  test("one chip with the three quick questions, only at its own chat; the draft stays", () => {
+    const a = box("m1"), b = box("m2");
+    a.type("my draft");
+    point(item("question", { managerId: "m2" }), "m2");
+    expect([a.chips(), a.quick(), a.draft()]).toEqual([[], [], "my draft"]);
+    expect([b.chips(), b.quick()]).toEqual([["About: May I start?"], NEED_QUICK]);
+  });
+
+  test("a quick question goes at once with the pointing line, as a question, once; the draft stays and the chip goes", () => {
+    const a = box("m1");
+    a.type("my draft");
+    point(item("question"));
+    a.press("What do you advise?");
+    expect(a.sent).toEqual([["What do you advise?", 0, true, 'Owner is pointing at: waiting item "May I start?" on /workspace (ref need:question:1)']]);
+    expect(a.beside).toEqual([]);
+    expect([a.chips(), a.draft()]).toEqual([[], "my draft"]);
+  });
+
+  test("his own words go as an ordinary message that names the task", () => {
+    const a = box("m1");
+    point(item("question", { taskId: 42 }));
+    a.type("what is this for?");
+    a.enter();
+    expect(a.sent).toEqual([["what is this for?", 0, false, 'Owner is pointing at: waiting item "May I start?" on /workspace (ref task:T-42)']]);
+  });
+
+  test("an item that was answered meanwhile can still be asked about", async () => {
+    const a = box("m1");
+    point(item("question"));
+    const none: NeedsView = { at: Date.now(), count: 0, items: [], later: 0, partial: [], closed: [] };
+    stops.push(subscribeNeeds(socket, () => {}, { fetch: async () => none, readOnly: () => false, doc: still, timers: { set: () => 0, clear: () => {} } }));
+    await settle();
+    expect(a.chips()).toHaveLength(1);
+    a.press("Explain simply");
+    expect(a.sent).toHaveLength(1);
+  });
+
+  test("another chat's message leaves the topic where it is", () => {
+    point(item("question"), "m2");
+    expect(takeFocusLine("hello", false, undefined, "m1")).toBeUndefined();
+    expect(getFocusPick()?.chat).toBe("m2");
+    expect(takeFocusLine("hello", false, undefined, "m2")).toContain("ref need:question:1");
+  });
+
+  test("asked twice, then another item: one chip, the newest item", () => {
+    const a = box("m1");
+    point(item("question"));
+    point(item("question"));
+    expect(a.chips()).toEqual(["About: May I start?"]);
+    point(item("question", { key: "question:2", title: "Which colour?" }));
+    expect(a.chips()).toEqual(["About: Which colour?"]);
+  });
+
+  test("a very long title with quotes, a key and a path: cut, masked, on one line", () => {
+    const key = ["sk", "ant", "api03", "x".repeat(40)].join("-"); // made up, test-only
+    const a = box("m1");
+    point(item("question", { title: `Use "${key}"\nfrom /Users/me/secret/footer.ts ${"and more ".repeat(35)}` }));
+    const [chip] = a.chips();
+    expect(chip!.length).toBeLessThan(80);
+    expect(chip).toEndWith("…");
+    expect(a.markup()).not.toContain(key);
+    expect(a.markup()).not.toContain("/Users/me");
+    expect(String(propsOf(a.nodes().find((n) => n.nodeName === "P" && n.textContent === chip)!).className)).toContain("truncate");
+    a.press("Explain simply");
+    const said = `Explain simply\n\n[${a.sent[0]![3]}]`;
+    expect(said).not.toContain(key);
+    expect(splitPointing(said).pointing).toMatchObject({ role: "waiting item" }); // the quotes in the title do not break the line
+  });
+
+  test("the quick questions of a task are the ones they were, and it takes no other chat", async () => {
+    await knows(A, B);
+    const a = box("m1");
+    flushSync(() => pickTask(7, "Fix the footer"));
+    expect(a.quick()).toEqual(["Where does it stand?", "What is still missing?", "What do you need from me?"]);
+    expect(a.text()).not.toContain("Another chat");
+  });
+
+  test("Indonesian", async () => {
+    await knows(A, B);
+    setCurrentLang("id");
+    const a = box("m1");
+    point(item("question"));
+    expect(a.chips()).toEqual(["Tentang: May I start?"]);
+    expect(a.quick()).toEqual(["Jelaskan dengan sederhana", "Apa saran Anda?", "Kalau saya tunda?"]);
+    expect(a.text()).toContain("Chat lain");
+  });
+});
+
+describe("a chat that stands still for the item", () => {
+  const before = "About this item that waits for me: “May I start?”. It costs money.\n\n";
+
+  test("a quick question and his own words are asked on the side, never sent as a message, also from a stopped chat", () => {
+    for (const kind of ["approval", "crash", "budget"] as const) {
+      const a = box("m1", { blockedReason: "stopped", working: true });
+      point(item(kind));
+      expect(a.quick()).toEqual(NEED_QUICK);
+      a.press("What do you advise?");
+      point(item(kind));
+      a.type("  why now?  ");
+      a.enter();
+      expect(a.beside).toEqual([[`${before}What do you advise?`, "What do you advise?"], [`${before}why now?`, "why now?"]]);
+      expect(a.sent).toEqual([]);
+      expect([a.chips(), a.draft()]).toEqual([[], ""]);
+      expect(getFocusPick()).toBeNull();
+    }
+  });
+
+  test("without a side question in the box, the item's row takes it", async () => {
+    const a = box("m1", { aside: false });
+    point(item("approval"));
+    a.press("Explain simply");
+    await settle();
+    expect(asked).toEqual([{ path: "/api/managers/m1/aside", body: { question: `${before}Explain simply` } }]);
+    expect(a.sent).toEqual([]);
+  });
+
+  test("words longer than a question may be stay in the box, with the reason", () => {
+    const a = box("m1");
+    point(item("approval"));
+    a.type("x".repeat(ASK_MAX + 5));
+    a.enter();
+    expect([a.beside, a.sent]).toEqual([[], []]);
+    expect(a.draft()).toHaveLength(ASK_MAX + 5);
+  });
+
+  test("the same item at another chat is an ordinary message there", () => {
+    const b = box("m2");
+    point(item("approval"), "m2");
+    b.press("Explain simply");
+    expect([b.sent.length, b.beside]).toEqual([1, []]);
+  });
+
+  test("a stopped chat still blocks a question about an ordinary item", () => {
+    const a = box("m1", { blockedReason: "stopped" });
+    point(item("question"));
+    expect([a.chips(), a.quick()]).toEqual([["About: May I start?"], []]);
+  });
+});
+
+describe("the way to the box", () => {
+  const Foot = ({ id, enter }: { id: string; enter: () => void }) => { useNeedArrival(id, enter); return null; };
+  const go = async () => { for (const f of [...hashHeard]) f(); await settle(); };
+
+  test("the open chat: what lies over it closes, then its box takes him at once; the address stays", () => {
+    const seen: string[] = [];
+    draw(<Foot id="m1" enter={() => seen.push(`in the box of ${getFocusPick()?.chat}`)} />);
+    const at = location.hash;
+    askAbout(topic(item("question")), A, () => seen.push("closed"));
+    expect(seen).toEqual(["closed", "in the box of m1"]);
+    expect(location.hash).toBe(at);
+  });
+
+  test("another chat: it opens, and its box takes him once it is there, once; the open one's does not", async () => {
+    const seen: string[] = [];
+    draw(<Foot id="m1" enter={() => seen.push("m1")} />);
+    askAbout(topic(item("question", { managerId: "m2" })), B);
+    expect(location.hash).toBe("#/workspace?root=%2Fp%2Fshop&chat=m2");
+    await go();
+    expect(seen).toEqual([]);
+    draw(<Foot id="m2" enter={() => seen.push("m2")} />);
+    await settle();
+    await go();
+    expect(seen).toEqual(["m2"]);
+  });
+
+  test("from a page without a chat, Central too", async () => {
+    location.hash = "#/managers/needs-you";
+    const seen: string[] = [];
+    askAbout(topic(item("question", { managerId: "c" })), CENTRAL);
+    expect(location.hash).toBe("#/central?chat=c");
+    draw(<Foot id="c" enter={() => seen.push("c")} />);
+    await settle();
+    expect(seen).toEqual(["c"]);
+  });
+
+  test("Another chat takes the item along; the list has no chat that ended, and is not there without another", async () => {
+    await knows(A, B, chat("m9", "gone", { status: "exited" }));
+    const a = box("m1"), b = box("m2");
+    a.type("my draft");
+    point(item("question"));
+    const menu = a.nodes().find((n) => propsOf(n).role === "menu")!;
+    expect(menu.childNodes.map((n) => n.textContent)).toEqual(["Otter · otter work"]);
+    a.press("Otter · otter work");
+    expect(location.hash).toEndWith("chat=m2");
+    expect([a.chips(), a.draft(), b.chips()]).toEqual([[], "my draft", ["About: May I start?"]]);
+  });
+
+  test("the only chat has no Another chat", async () => {
+    await knows(A, chat("m9", "gone", { status: "exited" }));
+    const a = box("m1");
+    point(item("question"));
+    expect(a.chips()).toHaveLength(1);
+    expect(a.text()).not.toContain("Another chat");
+  });
+
+  test("the bell's menu has Ask on every row a chat can be asked about: it closes and leads to that chat", async () => {
+    location.hash = "#/tasks";
+    await knows(A, B);
+    const items = [item("question", { managerId: "m2" }), item("approval")];
+    const view: NeedsView = { at: Date.now(), count: 2, items, later: 0, partial: [], closed: [] };
+    stops.push(subscribeNeeds(socket, () => {}, { fetch: async () => view, readOnly: () => false, doc: still, timers: { set: () => 0, clear: () => {} } }));
+    await settle();
+    let left = 0;
+    const menu = draw(<NeedsPeek onLeave={() => void left++} />);
+    const asks = all(menu as unknown as Node).filter((n) => String(propsOf(n)["aria-label"]).startsWith("Ask about: "));
+    expect(asks).toHaveLength(2);
+    press(menu, "Ask about: May I start?");
+    expect(left).toBe(1);
+    expect(getFocusPick()).toMatchObject({ chat: "m2", role: "waiting item" });
+    expect(location.hash).toBe("#/workspace?root=%2Fp%2Fshop&chat=m2");
+  });
+});

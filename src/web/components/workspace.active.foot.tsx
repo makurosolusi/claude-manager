@@ -26,6 +26,7 @@ import { liveHandlers } from "@/lib/workspace.commands.run.ts";
 import { CENTRAL_NAME, centralAgentHint, replyPlaceholder } from "@/lib/central.ts";
 import { chatDraftKey } from "@/lib/chat.draft.ts";
 import { createMover, flyFrom, setOrigin, shownRect, takeOrigin } from "@/lib/move.ts";
+import { useNeedArrival } from "@/lib/needs.point.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { CHAT_COLUMN, PHONE_GIVES } from "@/lib/workspace.layout.ts";
 import { useShortWindow } from "@/lib/short.window.ts";
@@ -66,6 +67,8 @@ interface Props {
   insert?: ComposerInsert;
   onBrowse?: () => void;
   signInGate?: SignInGate;
+  /** Closes the drawer, unfolds the box and puts him in it. */
+  onWrite: () => void;
 }
 
 /** The message about to be sent leaves from the message box: its new bubble in the chat flies from there. */
@@ -101,7 +104,8 @@ function useStackGlide() {
 }
 
 /** Everything over and with the message box: what stands in the way, what waits for his answer, what the team does, and the box with its options. */
-export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f, insert, onBrowse, signInGate }: Props) {
+export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f, insert, onBrowse, signInGate, onWrite }: Props) {
+  useNeedArrival(id, onWrite);
   const { s, act, out, smart, meta, attach, side, draft, host, hosted, hidePaths, readOnly, scroll, unsent, waiting, modePick, setStopped } = d;
   const { startup, budgetStop, strip, crashed, live, pool, central } = f;
   const { chat } = s.view;
@@ -145,7 +149,7 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
           <SubtitleBar box={scroll.ref} managerId={id} />
           {!beside && nextStep}
           <PastWork draft={draft} project={root?.id} />
-          {side.aside && <SideQuestion aside={side.aside} onClose={() => { side.close(); focusComposer(); }} onRetry={() => side.ask(side.aside!.question)} />}
+          {side.aside && <SideQuestion aside={side.aside} onClose={() => { side.close(); focusComposer(); }} onRetry={side.again} />}
         </div>
         {/* Outside the scrolling notes: the list it opens would be cut off there. */}
         {d.fold.folded && reply}
