@@ -165,19 +165,20 @@ struct Front {
 /// The element that gets the keyboard, whichever program it belongs to.
 func focused() -> AXUIElement? { axElement(axValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute)) }
 
-/// The password fields on the screen. The search is slow, so for the same programs it runs at most once a second; where the fields are is read anew each time.
+/// The password fields on the screen. The search is slow, so for the same programs and no larger an area it runs at most once a second;
+/// where the fields are is read anew each time.
 final class SecureFields {
-  private var fields: [AXUIElement] = [], at: UInt64 = 0, of: [pid_t] = []
-  func isDue(_ pids: [pid_t]) -> Bool { at == 0 || pids != of || nowNs() - at > 1_000_000_000 }
+  private var fields: [AXUIElement] = [], at: UInt64 = 0, of: [pid_t] = [], over = CGRect.null
+  func isDue(_ pids: [pid_t], within: CGRect) -> Bool { at == 0 || pids != of || !over.contains(within) || nowNs() - at > 1_000_000_000 }
   func search(_ pids: [pid_t], within: CGRect) {
-    guard isDue(pids) else { return }
+    guard isDue(pids, within: within) else { return }
     var found: [AXUIElement] = []
     let end = nowNs() + 900_000_000
     for pid in pids where nowNs() < end {
       let roots = axValue(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AnyObject] ?? []
       walk(roots.compactMap { axElement($0) }, limit: 2500, ms: (end - min(end, nowNs())) / 1_000_000, within: within) { if $0.secure { found.append($0.el) }; return true }
     }
-    fields = found; of = pids; at = nowNs()
+    fields = found; of = pids; over = within; at = nowNs()
   }
   /// Where they are now. Nil: a password is being typed somewhere we cannot find, so the whole picture must be black.
   func frames(secureInput: Bool) -> [CGRect]? {

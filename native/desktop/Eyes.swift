@@ -8,11 +8,6 @@ struct Look { let hash: String, json: Json, secure: Bool, at: CGPoint?, to: CGPo
 private let nodesMax = 64 // NODES_MAX
 private let changed = Refused(.changed, "The screen changed.")
 
-/// The middle of a pixel of a window's picture, on the screen. Compared before it becomes a whole number: a huge one would end the program.
-func pixelPoint(_ x: CGFloat, _ y: CGFloat, picture: CGSize, of frame: CGRect) throws -> CGPoint {
-  guard x >= 0, y >= 0, x < picture.width, y < picture.height else { throw bad("The pixel lies outside the picture.") }
-  return CGPoint(x: frame.minX + (x + 0.5) * frame.width / picture.width, y: frame.minY + (y + 0.5) * frame.height / picture.height)
-}
 /// `Probe.spot`: the same element at the same place of the same window has the same one in every look, wherever the window is.
 func spotOf(window: CGWindowID, _ inside: CGRect, role: String, subrole: String, frame: CGRect?) -> String {
   let f = frame.map { [$0.minX - inside.minX, $0.minY - inside.minY, $0.width, $0.height].map { "\(($0 * 2).rounded() + 0)" } } ?? [] // halves, since a sum can be a hair off; + 0 turns -0 into 0
@@ -23,7 +18,7 @@ func spotOf(window: CGWindowID, _ inside: CGRect, role: String, subrole: String,
 class Eyes {
   private struct Kept {
     let id: String, pid: pid_t, windowId: CGWindowID, frame: CGRect, displays: [Display], nodes: [(el: AXUIElement, role: String, name: String, frame: CGRect)]
-    var image: CGImage?
+    var picture: (image: CGImage, scene: Scene)?
   }
   /// What the last full look judged. `hit` is what macOS named at the point, `e` what gets pressed; for keys only `focus` counts.
   private struct Judged { var hit: AXUIElement?, e: Element?, point = CGPoint.zero, focus: AXUIElement? }
@@ -39,14 +34,15 @@ class Eyes {
   func see(image: Bool) throws -> Json {
     let front = try Front(), displays = Display.all()
     guard let display = Display.of(front.frame, in: displays) else { throw Refused(.locked, "No display is on.") }
+    let scene = { Scene(front.id, frame: front.frame, display: display.frame, all: windows()) }
     var controls: [(e: Element, name: String)] = [], labels: [(e: Element, name: String)] = []
     // A context menu is not part of the window; it has the focus while it is open.
     let menu = focused().map { ancestors($0, max: 8) }?.last { axValue($0, kAXRoleAttribute) as? String == kAXMenuRole }
-    walk((menu.map { [$0] } ?? []) + [front.window], limit: 2500, ms: 1200, within: front.frame) { e in
+    walk((menu.map { [$0] } ?? []) + [front.window], limit: 2500, ms: 1200, within: scene().area) { e in
       guard let f = e.frame, f.width > 1, f.height > 1 else { return true }
       if pressable.contains(e.role) || e.secure || [kAXTextFieldRole, kAXTextAreaRole].contains(e.role) {
         if controls.count < nodesMax { controls.append((e, e.name())) }
-      } else if e.isText || e.role == kAXRowRole, labels.count < nodesMax { let n = e.name(); if !n.isEmpty { labels.append((e, n)) } }
+      } else if [kAXStaticTextRole, kAXRowRole, kAXImageRole].contains(e.role), labels.count < nodesMax { let n = e.name(); if !n.isEmpty { labels.append((e, n)) } }
       return controls.count < nodesMax
     }
     let picked = Array((controls + labels).prefix(nodesMax))
@@ -55,12 +51,12 @@ class Eyes {
     var out: Json = ["id": snap.id, "app": front.app, "bundleId": front.bundleId, "windowId": Int(front.id), "title": front.title, "display": display.json,
                      "nodes": picked.enumerated().map { i, n in ["ref": i, "role": n.e.role, "name": n.name, "frame": rect(n.e.frame ?? .zero), "secure": n.e.secure] as Json }]
     if image {
-      let secret = { [fields] () -> [CGRect]? in fields.search([front.pid], within: front.frame); return fields.frames(secureInput: secureInputOn()) }
-      let picture = try camera.window(front.id, frame: front.frame, black: secret)
+      let secret = { [fields] (area: CGRect) -> [CGRect]? in fields.search([front.pid], within: area); return fields.frames(secureInput: secureInputOn()) }
+      let picture = try camera.window(front.id, on: display.id, scene: scene, black: secret)
       let after = try Front()
       guard after.id == front.id, near(after.frame, front.frame) else { throw changed } // else pixels would point elsewhere
-      snap.image = picture
-      out["image"] = try jpeg(picture, quality: 0.8).base64EncodedString()
+      snap.picture = picture
+      out["image"] = try jpeg(picture.image, quality: 0.8).base64EncodedString()
     }
     lock.lock(); kept = snap; lock.unlock()
     return out
@@ -91,7 +87,9 @@ class Eyes {
         to = drop.point; secure = secure || drop.secure
         json["to"] = target(drop.e, front, secure: drop.secure); places.append(rect(drop.e.frame ?? .zero))
       }
-      if let crop = snap.image.flatMap({ cropped($0, around: (hit.e.frame ?? .zero).intersection(front.frame), point: hit.point, window: front.frame) }) { json["crop"] = crop }
+      if let crop = snap.picture.flatMap({ cropped($0.image, around: (hit.e.frame ?? .zero).intersection($0.scene.area), point: hit.point, area: $0.scene.area) }) { json["crop"] = crop }
+      // The full look right before the press must have found the same place, not only the same element.
+      places += [at, to].compactMap { $0 }.map { rect(CGRect(origin: $0, size: .zero)) }
     } else {
       // Keys go to the focused element, which must belong to the window in front (Spotlight, for one, takes them away from it).
       if let f = focus { guard owner(of: f.el) == front.pid else { throw changed } }
@@ -99,10 +97,16 @@ class Eyes {
         ?? ["role": "", "subrole": "", "name": "", "help": "", "context": [front.title], "secure": secure, "trash": false]
       places.append(rect(focus?.frame ?? .zero))
       json["effect"] = effect(act, front, focus?.el) ?? NSNull()
+      if act.pressesEnter, let f = focus {
+        let up = ancestors(f.el, max: 200).dropFirst().map { axValue($0, kAXRoleAttribute) as? String ?? "" }
+        let field = enterField(role: f.role, up: up, secure: secure) { axValue(f.el, kAXValueAttribute) as? String ?? "" }
+        if let field { json["enterIn"] = ["web": field.web, "text": field.text] as Json }
+      }
     }
 
-    // Everything the rules judge and the place it was judged at. The crop is only a picture of it.
+    // Everything the rules judge and the place it was judged at. The crop is only a picture of it, and a browser goes on completing an address by itself.
     var seen = json; seen["crop"] = nil
+    if let field = json["enterIn"] as? Json { seen["enterIn"] = ["web": field["web"]] }
     let all: Json = ["snap": snap.id, "act": act.raw, "seen": seen,"places": places, "window": Int(front.id)]
     guard JSONSerialization.isValidJSONObject(all), let d = try? JSONSerialization.data(withJSONObject: all, options: .sortedKeys) else { throw Refused(.helper, "The target could not be described.") }
     let hash = SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined()
@@ -152,29 +156,37 @@ class Eyes {
     return axPid(ancestors(el).last ?? el)
   }
 
+  /// What a press here would reach; nil when that is nothing of the program in front.
+  private func top(_ p: CGPoint, _ snap: Kept, _ front: Front) throws -> AXUIElement? {
+    guard snap.displays.contains(where: { $0.frame.contains(p) }) else { return nil }
+    try noneOver(p, snap)
+    guard let hit = try? hit(p), owner(of: hit) == front.pid else { return nil }
+    return hit
+  }
+
   private func find(_ place: Place, _ snap: Kept, _ front: Front) throws -> (e: Element, under: AXUIElement, point: CGPoint, secure: Bool) {
-    var point: CGPoint, wanted: AXUIElement?
+    let point: CGPoint
     switch place {
     case let .ref(i):
       guard i < snap.nodes.count else { throw bad("There is no element \(i) in this picture.") }
       let n = snap.nodes[i]
       guard let e = Element(n.el), let f = e.frame, e.role == n.role, near(f, n.frame), e.name() == n.name else { throw changed }
-      point = CGPoint(x: f.midX, y: f.midY); wanted = n.el
+      // macOS may name a part of the element we want, or the group it is in. Anything else covers it there.
+      let around = ancestors(n.el)
+      let place = try firstPoint(pressPoints(f)) { p in
+        guard let hit = try top(p, snap, front) else { return .other }
+        return ancestors(hit).contains { CFEqual($0, n.el) } ? .itself : around.contains { CFEqual($0, hit) } ? .around : .other
+      }
+      guard let place, let hit = try top(place, snap, front), let under = Element(hit), let e = Element(n.el) else { throw changed }
+      return (e, hit, place, e.secure || under.secure)
     case let .px(x, y):
-      guard let image = snap.image else { throw bad("This look at the screen has no picture; use an element number.") }
-      point = try pixelPoint(x, y, picture: CGSize(width: image.width, height: image.height), of: snap.frame)
+      guard let (image, scene) = snap.picture else { throw bad("This look at the screen has no picture; use an element number.") }
+      point = try pixelPoint(x, y, picture: CGSize(width: image.width, height: image.height), of: scene.area)
+      // Only what the picture shows there: not what lies beside a menu, nor under one that has closed since.
+      guard let drawn = scene.window(at: point), windows().contains(where: { $0.id == drawn.id && near($0.frame, drawn.frame) }) else { throw changed }
     }
-    guard snap.displays.contains(where: { $0.frame.contains(point) }) else { throw changed }
-    try noneOver(point, snap)
-    let hit = try hit(point)
-    guard let under = Element(hit) else { throw changed }
-    guard owner(of: hit) == front.pid else { throw changed } // something of another program lies on top
+    guard let hit = try top(point, snap, front), let under = Element(hit) else { throw changed }
     let up = ancestors(hit)
-    if let wanted {
-      // macOS may name a part of the element we want, or the group it is in. Anything else covers it.
-      guard up.contains(where: { CFEqual($0, wanted) }) || ancestors(wanted).contains(where: { CFEqual($0, hit) }), let e = Element(wanted) else { throw changed }
-      return (e, hit, point, e.secure || under.secure)
-    }
     // The picture or label of a button is under the pointer; the button is what gets pressed.
     let button = pressable.contains(under.role) ? nil : up.dropFirst().prefix(5).lazy.compactMap(Element.init).first { pressable.contains($0.role) }
     return (button ?? under, hit, point, under.secure)

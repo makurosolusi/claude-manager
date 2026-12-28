@@ -31,9 +31,15 @@ final class Camera {
     throw Refused(.helper, "macOS gave no picture (\(e?.domain ?? "unknown") \(e?.code ?? 0)).")
   }
   private func content() throws -> SCShareableContent { try call { SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true, completionHandler: $0) } }
-  private func shoot(_ filter: SCContentFilter, maxWidth: CGFloat, cursor: Bool) throws -> CGImage {
-    let c = SCStreamConfiguration(), scale = min(CGFloat(filter.pointPixelScale), maxWidth / max(1, filter.contentRect.width))
-    c.width = max(1, Int((filter.contentRect.width * scale).rounded())); c.height = max(1, Int((filter.contentRect.height * scale).rounded()))
+  /// `part` of the display, in its own points; nil: all the filter shows.
+  private func shoot(_ filter: SCContentFilter, part: CGRect? = nil, maxWidth: CGFloat, cursor: Bool) throws -> CGImage {
+    let c = SCStreamConfiguration(), size = pictureSize(part?.size ?? filter.contentRect.size, scale: CGFloat(filter.pointPixelScale), maxWidth: maxWidth)
+    c.width = size.w; c.height = size.h
+    if let part {
+      c.sourceRect = part; c.preservesAspectRatio = false // the part fills the picture to its edges
+      c.ignoreShadowsDisplay = true
+      if #available(macOS 14.2, *) { c.includeChildWindows = false } // only the windows we name
+    }
     c.showsCursor = cursor; c.colorSpaceName = CGColorSpace.sRGB; c.ignoreShadowsSingleWindow = true
     return try call { SCScreenshotManager.captureImage(contentFilter: filter, configuration: c, completionHandler: $0) }
   }
@@ -47,13 +53,28 @@ final class Camera {
     }) ?? false
   }
 
-  /// The window alone, 1280 px wide at most. `black` gives the secret places, asked before and after; nil makes all of it black.
-  func window(_ id: CGWindowID, frame: CGRect, black: () -> [CGRect]?) throws -> CGImage {
+  /// The window in front with its menus and popovers, 1280 px wide at most, and what it was when the picture was taken. `black` gives the
+  /// secret places in an area, asked before and after; nil makes all of it black. A menu that opens or closes meanwhile costs one more try.
+  func window(_ id: CGWindowID, on display: CGDirectDisplayID, scene: () -> Scene, black: (CGRect) -> [CGRect]?) throws -> (image: CGImage, scene: Scene) {
     try alone(wait: 1.5) {
-      let before = black()
-      guard let w = try content().windows.first(where: { $0.windowID == id }) else { throw Refused(.changed, "The window is gone.") }
-      let image = try shoot(SCContentFilter(desktopIndependentWindow: w), maxWidth: 1280, cursor: false)
-      return try painted(image, of: frame, black: both(before, black()))
+      for last in [false, true] {
+        let now = scene(), before = black(now.area), all = try content()
+        let shown = now.windows.compactMap { w in all.windows.first { $0.windowID == w.id } }
+        guard let own = shown.last, own.windowID == id else { throw Refused(.changed, "The window is gone.") }
+        if shown.count < now.windows.count && !last { continue }
+        let image: CGImage
+        if now.whole {
+          image = try shoot(SCContentFilter(desktopIndependentWindow: own), maxWidth: 1280, cursor: false)
+        } else {
+          // Not the window's own filter: macOS draws its menus and popovers too, and shrinks everything when one hangs out, without saying so.
+          guard let d = all.displays.first(where: { $0.displayID == display }) else { throw Refused(.changed, "The display is gone.") }
+          let corner = CGDisplayBounds(display).origin
+          image = try shoot(SCContentFilter(display: d, including: shown), part: now.area.offsetBy(dx: -corner.x, dy: -corner.y), maxWidth: 1280, cursor: false)
+        }
+        let done = try painted(image, of: now.area, black: both(before, black(now.area)))
+        if now.same(scene()) { return (done, now) }
+      }
+      throw Refused(.changed, "The windows changed while the picture was taken.")
     }
   }
 
@@ -112,23 +133,23 @@ func jpeg(_ image: CGImage, quality: Double) throws -> Data {
 }
 
 /// The target with some of what is around it, from the agent's own (already blackened) picture; nil when there is nothing to show.
-func cropped(_ image: CGImage, around frame: CGRect, point: CGPoint, window: CGRect) -> String? {
-  guard let area = pieceArea(of: window, around: frame, point: point) else { return nil }
-  let sx = CGFloat(image.width) / window.width, sy = CGFloat(image.height) / window.height
-  let left = ((area.minX - window.minX) * sx).rounded(), top = ((area.minY - window.minY) * sy).rounded()
-  let right = ((area.maxX - window.minX) * sx).rounded(), bottom = ((area.maxY - window.minY) * sy).rounded()
+func cropped(_ image: CGImage, around frame: CGRect, point: CGPoint, area: CGRect) -> String? {
+  guard let piece = pieceArea(of: area, around: frame, point: point) else { return nil }
+  let sx = CGFloat(image.width) / area.width, sy = CGFloat(image.height) / area.height
+  let left = ((piece.minX - area.minX) * sx).rounded(), top = ((piece.minY - area.minY) * sy).rounded()
+  let right = ((piece.maxX - area.minX) * sx).rounded(), bottom = ((piece.maxY - area.minY) * sy).rounded()
   guard let part = image.cropping(to: CGRect(x: left, y: top, width: right - left, height: bottom - top)), let small = shrunk(part, to: 640) else { return nil }
   return (try? jpeg(small, quality: 0.6))?.base64EncodedString()
 }
 
-/// Which part of a window shows a target, in global points: enough around it to tell what is approved (who gets the mail, about
-/// what). Moved inside at an edge, never smaller than the window allows; nil for a target outside of it.
-func pieceArea(of window: CGRect, around frame: CGRect, point: CGPoint) -> CGRect? {
-  let side: CGFloat = 480, width = min(side, window.width), height = min(side, window.height), none = frame.isNull || frame.isEmpty
+/// Which part of a picture's area shows a target, in global points: enough around it to tell what is approved (who gets the mail, about
+/// what). Moved inside at an edge, never smaller than the area allows; nil for a target outside of it.
+func pieceArea(of area: CGRect, around frame: CGRect, point: CGPoint) -> CGRect? {
+  let side: CGFloat = 480, width = min(side, area.width), height = min(side, area.height), none = frame.isNull || frame.isEmpty
   // A very large element (a page) says little: show the part around the pointer.
   let middle = CGPoint(x: none || frame.width > side ? point.x : frame.midX, y: none || frame.height > side ? point.y : frame.midY)
-  guard window.insetBy(dx: -1, dy: -1).contains(middle) else { return nil }
-  return CGRect(x: min(max(window.minX, middle.x - width / 2), window.maxX - width), y: min(max(window.minY, middle.y - height / 2), window.maxY - height), width: width, height: height)
+  guard area.insetBy(dx: -1, dy: -1).contains(middle) else { return nil }
+  return CGRect(x: min(max(area.minX, middle.x - width / 2), area.maxX - width), y: min(max(area.minY, middle.y - height / 2), area.maxY - height), width: width, height: height)
 }
 
 /// The picture with neither side over `side` pixels; one that is small enough stays as it is.

@@ -84,6 +84,7 @@ private let named: [String: Int] = [
 
 func parseChord(_ keys: String) -> Chord? {
   var parts = keys.lowercased().split(separator: "+", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+  if parts.count > 1 && parts.suffix(2).allSatisfy(\.isEmpty) { parts.removeLast(2); parts.append("+") } // "+" and "shift++": here it is the key itself
   let last = parts.removeLast(), key = aliases[last] ?? last
   var flags: CGEventFlags = []
   for p in parts { guard let f = modifiers[p] else { return nil }; flags.insert(f) }

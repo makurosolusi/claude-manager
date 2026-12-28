@@ -139,6 +139,8 @@ private func selfTest() -> Never {
                      ["verb": "type", "snap": "s", "text": "\u{F700}"], ["verb": "key", "snap": "s", "keys": ""], ["verb": "key", "snap": "s", "keys": "cmd+"], ["verb": "key", "snap": "s", "keys": "foo+a"]].allSatisfy { parsed($0) == "bad-input" }
   out["keys"] = parseChord("return")?.code == 36 && parseChord("Escape")?.code == 53 && parseChord("cmd+q")?.flags == .maskCommand && parseChord("arrowdown")?.code == 125
     && parseChord("cmd+shift+enter")?.isPlainEnter == false && parseChord("shift+enter")?.isPlainEnter == true && parseChord("cmd+é") == nil
+  out["plus is a key"] = ["+", "shift++", "cmd++", " + "].allSatisfy { parseChord($0)?.key == "+" } && parseChord("+")?.code == parseChord("shift++")?.code && parseChord("cmd++")?.flags.contains(.maskCommand) == true
+    && ["cmd+", "++a", "a++", "", "+++"].allSatisfy { parseChord($0) == nil }
 
   // The hands.
   do {
@@ -268,9 +270,10 @@ private func selfTest() -> Never {
   out["same spot"] = mine == spot(5, w1, button) && mine == spot(5, w2, button.offsetBy(dx: 33.3, dy: -7)) && mine.range(of: "^[0-9a-f]{16}$", options: .regularExpression) != nil
   out["another spot"] = Set([mine, spot(6, w1, button), spot(5, w1, button.offsetBy(dx: 1, dy: 0)), spot(5, w1, button, role: "AXLink"), spot(5, w1, nil), spot(5, w1, CGRect(x: 1e300, y: 0, width: 1, height: 1))]).count == 6
 
-  let fields = SecureFields(), asked: [pid_t] = [-1]
-  fields.search(asked, within: .zero)
-  out["password fields belong to their programs"] = !fields.isDue(asked) && fields.isDue([-2])
+  let fields = SecureFields(), asked: [pid_t] = [-1], searched = CGRect(x: 0, y: 0, width: 800, height: 600)
+  fields.search(asked, within: searched)
+  out["password fields belong to their programs"] = !fields.isDue(asked, within: searched) && fields.isDue([-2], within: searched)
+  out["a menu makes the area larger: search again"] = fields.isDue(asked, within: searched.union(CGRect(x: -86, y: 100, width: 200, height: 150))) && !fields.isDue(asked, within: searched.insetBy(dx: 50, dy: 50))
 
   // Whose press it was.
   func press(_ pid: Int64, ours: Bool = false, at: CGPoint = p) -> Brake.Press { .init(type: .leftMouseUp, at: at, ns: nowNs(), pid: pid, ours: ours) }
@@ -286,6 +289,48 @@ private func selfTest() -> Never {
   let some = try! painted(white, of: area, black: [CGRect(x: 1020, y: 520, width: 40, height: 20)]), all = try! painted(white, of: area, black: nil)
   out["black where the field is"] = dark(some, 20, 15) && !dark(some, 20, 60) && !dark(some, 60, 15) && !dark(some, 20, 85)
   out["all black when unknown"] = dark(all, 1, 1) && dark(all, 98, 98)
+
+  // What a picture shows. The window is 5 of program 900 on the second display; its menu 6 ends 86 points left of it, the submenu 7 touches only the menu.
+  let screen = CGRect(x: 800, y: 0, width: 1600, height: 1000), shown = CGRect(x: 1000, y: 200, width: 800, height: 600), menu = CGRect(x: 914, y: 400, width: 200, height: 150)
+  func scene(_ over: Win?..., frame: CGRect = shown) -> Scene { Scene(5, frame: frame, display: screen, all: (over + [win(5, 900, frame), win(9, 900, screen)]).compactMap { $0 }) }
+  let lone = scene(), hung = scene(win(3, 901), win(6, 900, menu)), size = pictureSize(hung.area.size, scale: 2, maxWidth: 1280)
+  out["a menu left of the window: the area starts there"] = hung.area == CGRect(x: 914, y: 200, width: 886, height: 600) && hung.windows.map(\.id) == [6, 5] && !hung.whole && size == (1280, 867)
+  do {
+    let c = CGContext(data: nil, width: size.w, height: size.h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    c.setFillColor(.white); c.fill(CGRect(x: 0, y: 0, width: size.w, height: size.h))
+    // The field is 186 points right of the area and 100 below its top; a point is 1280 / 886 = 1.4447 pixels.
+    let field = CGRect(x: 1100, y: 300, width: 150, height: 20), image = try! painted(c.makeImage()!, of: hung.area, black: [field]), whole = CGSize(width: size.w, height: size.h)
+    out["with a menu: black at the field's true place"] = dark(image, 270, 146) && dark(image, 484, 172) && !dark(image, 255, 158) && !dark(image, 499, 158) && !dark(image, 145, 146)
+    let item = try! pixelPoint(72, 361, picture: whole, of: hung.area), text = try! pixelPoint(377, 158, picture: whole, of: hung.area), beside = try! pixelPoint(20, 20, picture: whole, of: hung.area)
+    out["with a menu: a pixel is what is drawn there"] = near(CGRect(origin: item, size: .zero), CGRect(x: 964, y: 450, width: 0, height: 0)) && hung.window(at: item)?.id == 6 && field.contains(text) && hung.window(at: text)?.id == 5 && hung.window(at: beside) == nil
+    let piece = NSBitmapImageRep(data: Data(base64Encoded: cropped(image, around: field, point: text, area: hung.area)!)!)!
+    func ink(_ x: Int, _ y: Int) -> Bool { piece.colorAt(x: x, y: y)!.redComponent < 0.1 }
+    let k = CGFloat(piece.pixelsWide) / 480, left = Int((1100 - 935) * k), top = Int(100 * k) // the piece starts at 935, 200
+    out["with a menu: the question's piece fits it"] = piece.pixelsWide == 640 && ink(left + 4, top + 12) && ink(left + Int(146 * k), top + 12) && !ink(left - 14, top + 12) && !ink(left + Int(162 * k), top + 12)
+  }
+  out["nothing hangs out: the window's own frame"] = lone.area == shown && lone.windows.map(\.id) == [5] && !lone.whole && scene(win(6, 900, menu.offsetBy(dx: 200, dy: 0))).area == shown
+    && pictureSize(shown.size, scale: 2, maxWidth: 1280) == (1280, 960) && pictureSize(shown.size, scale: 1, maxWidth: 1280) == (800, 600)
+  out["what is not ours stays out"] = scene(win(3, 901, menu), win(4, 900, CGRect(x: 850, y: 100, width: 60, height: 60)), win(6, getpid(), menu)).area == shown && !hung.windows.contains { [3, 9].contains($0.id) }
+  let icon = win(8, 900, CGRect(x: 1200, y: 0, width: 30, height: 24)).map { [kCGWindowNumber as String: 8, kCGWindowOwnerPID as String: 900, kCGWindowLayer as String: 25, kCGWindowBounds as String: $0.frame.dictionaryRepresentation] as Json }.flatMap(Win.init)
+  out["its icon in the menu bar stays out"] = icon?.layer == 25 && scene(icon, frame: CGRect(x: 1000, y: 24, width: 800, height: 600)).windows.map(\.id) == [5]
+  out["a submenu belongs to its menu"] = scene(win(7, 900, CGRect(x: 814, y: 420, width: 100, height: 90)), win(6, 900, menu)).area.minX == 814
+  let across = shown.offsetBy(dx: 1000, dy: 0), split = scene(win(6, 900, menu.offsetBy(dx: 1000, dy: 0)), frame: across)
+  out["over the display's edge"] = scene(frame: across).whole && scene(frame: across).area == across && !split.whole && split.area == CGRect(x: 1914, y: 200, width: 486, height: 600)
+  out["the same windows or not"] = hung.same(scene(win(6, 900, menu))) && !hung.same(lone) && !hung.same(scene(win(6, 900, menu.offsetBy(dx: 0, dy: 5)))) && !hung.same(scene(win(7, 900, menu))) && Scene(5, frame: shown, display: screen, all: []).windows.isEmpty
+
+  // Where to press: a checkbox whose frame counts its label in, a link over two lines, something that is covered.
+  let box = CGRect(x: 100, y: 50, width: 205, height: 22), tries = pressPoints(box), small = pressPoints(CGRect(x: 0, y: 0, width: 10, height: 10))
+  out["the middle, then the left end"] = Array(tries.prefix(2)) == [at(202.5, 61), at(108, 61)] && tries.allSatisfy(box.contains) && small.first == at(5, 5) && Set(small.map { "\($0)" }).count == small.count
+  out["a checkbox is pressed at its box"] = firstPoint(tries) { $0.x < 116 ? .itself : .other } == at(108, 61) && firstPoint(tries) { _ in .itself } == at(202.5, 61)
+  out["a covered element has no point"] = firstPoint(tries) { _ in .other } == nil && code { _ = try firstPoint(tries) { _ in throw Refused(.never, "") } } == "never"
+  out["its group counts only when nothing better does"] = firstPoint(tries) { $0.y < 60 && $0.x > 250 ? .itself : .around } == at(297, 55.5) && firstPoint(tries) { _ in .around } == at(202.5, 61)
+
+  // Which field gets an Enter.
+  var reads = 0
+  func enter(_ role: String, _ up: [String], secure: Bool = false, _ value: String = "example.com") -> String { enterField(role: role, up: up, secure: secure) { reads += 1; return value }.map { "\($0.web) \($0.text)" } ?? "none" }
+  out["Enter in a page: its text is not read"] = enter("AXTextField", ["AXGroup", "AXWebArea", "AXScrollArea", "AXWindow"]) == "true " && enter("AXTextField", ["AXGroup"]) == "true " && enter("AXTextField", ["AXWindow"], secure: true) == "false " && reads == 0
+  out["Enter in a field of the program itself"] = enter("AXTextField", ["AXToolbar", "AXWindow", "AXApplication"]) == "false example.com" && enter("AXTextArea", ["AXWindow"], String(repeating: "é", count: 999)) == "false " + String(repeating: "é", count: 300)
+  out["Enter elsewhere"] = ["AXList", "AXOutline", "AXButton", ""].allSatisfy { enter($0, ["AXWindow"]) == "none" }
   out["never"] = isNever(pid: getpid(), owner: "x", title: "") && isNever(pid: 1, owner: "SecurityAgent", title: "") && isNever(pid: 1, owner: "Safari", title: "Mouse & keyboard · claude-manager") && isNever(pid: 1, owner: "Safari", title: "Mouse dan keyboard · claude-manager - Safari")
     && ["Inbox", "Overview · claude-manager", "Mouse & keyboard - Wikipedia"].allSatisfy { !isNever(pid: 1, owner: "Mail", title: $0) }
   out["clean"] = clean(" a\nb\u{202E}c ") == "a b c" && clean(String(repeating: "x", count: 999)).count == 200
