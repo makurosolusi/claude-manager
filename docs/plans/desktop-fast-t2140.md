@@ -161,6 +161,18 @@ The helper keeps two looks: the agent's (`see`) and one of `find`. Each has its 
 
 `call(m, fields?, timeoutMs?)` in the client: `front` 3 s, `find` 5 s, `settle` 2 s, `cancel` 1 s, `probe` with crop 5 s, the rest as today. When a call takes longer than its limit the broker sends `cancel`. For a long drawing the helper's own limit ends 1 s before the dashboard's.
 
+### Settled while building
+- `find` takes `to` as a second name for a drag; `nodes` is then `[at, to]` from one look. A refusal about the second place carries `end: "to"`; both the same element is `bad-input`, and so is a drag that mixes a name with a number or a pixel.
+- With `starts`, an element that has exactly this name wins; only without one do names that go on count.
+- Kinds: button: AXButton, AXDisclosureTriangle, AXColorWell, AXMenuButton, AXPopUpButton · link: AXLink · field: AXTextField, AXTextArea, AXComboBox · checkbox: AXCheckBox, AXSwitch · radio: AXRadioButton · menu: AXMenuItem, AXMenuBarItem, AXMenuButton, AXPopUpButton · tab: AXTab, AXRadioButton with subrole AXTabButton · row: AXRow, AXCell · image: AXImage · text: AXStaticText, AXHeading.
+- `ambiguous`, `disabled` and `covered` are told after the whole `wait`: a page that is still loading may change them.
+- `view` comes only with a picture. The broker always takes one, so an agent's look has it, except from a helper that is older.
+- `RunView.done` in an answer to `more` holds only the entries after `after`; `ms`, `left` and `stop` describe the whole run.
+- **`of` counts the list as the agent wrote it, also after `rest`**: step 5 of 7 stays step 5 of 7. So `of - left.length` steps are behind it.
+- `stop.why.message` in a list says what happened, never "run the command again": the command adds what to do next.
+- `draw @file` takes only `.svg`. The audit has the verb `app`.
+- Alt-click on a link is judged as a plain click.
+
 ## 5. Finding, looking, waiting
 
 **`find`** looks for the name again and again (every 60 ms, up to `wait`; 2.5 s in a list) and answers when exactly one element
