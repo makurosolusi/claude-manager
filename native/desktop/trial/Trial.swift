@@ -28,7 +28,8 @@ private func trialServe(path: String, peer: String) -> Never {
     return getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0 && pid == pid_t(peer)
   } }
   var brake: Brake?
-  world.post = { record.add($0); if !flag("blind") { brake?.handle($0.type, $0) } } // as the tap would see it
+  let field = FakeField(flag)
+  world.post = { record.add($0); field.take($0); if !flag("blind") { brake?.handle($0.type, $0) } } // as the tap would see it
   world.secureInput = { false }
   world.locked = { flag("locked") }
   world.brakeReady = { _, _ in !flag("no-tap") }
@@ -38,7 +39,7 @@ private func trialServe(path: String, peer: String) -> Never {
   world.ax = { !flag("no-ax") }
   world.screen = { _ in !flag("no-screen") }
   world.ask = { _ in FileManager.default.createFile(atPath: folder.appendingPathComponent("asked").path, contents: nil) }
-  world.eyes = { FakeEyes($0, folder, flag) }
+  world.eyes = { FakeEyes($0, folder, flag, field) }
   world.lingerSeconds = 1
 
   // The owner's hand: SIGUSR1 moves the mouse, SIGUSR2 presses Esc.
@@ -92,8 +93,10 @@ private final class Recorder {
 }
 
 private final class FakeEyes: Eyes {
-  private let folder: URL, flag: (String) -> Bool
-  init(_ camera: Camera, _ folder: URL, _ flag: @escaping (String) -> Bool) { self.folder = folder; self.flag = flag; super.init(camera) }
+  private let folder: URL, flag: (String) -> Bool, field: FakeField
+  init(_ camera: Camera, _ folder: URL, _ flag: @escaping (String) -> Bool, _ field: FakeField) { self.folder = folder; self.flag = flag; self.field = field; super.init(camera) }
+  override func inField(_ act: Act) throws -> Bool { try field.ready() }
+  override func shown() -> String? { FileManager.default.createFile(atPath: folder.appendingPathComponent("read").path, contents: nil); return field.shown() }
   /// Holds the end of a connection, so the test can make the next one meanwhile.
   override func forget() {
     super.forget()
@@ -105,7 +108,9 @@ private final class FakeEyes: Eyes {
   override func look(_ act: Act) throws -> Look {
     guard act.snap == "s1" || knows(act.snap) else { throw Refused(.seeFirst, "This picture is not the newest one.") }
     if case let .px(x, y)? = act.at { _ = try pixelPoint(x, y, picture: CGSize(width: 100, height: 100), of: CGRect(x: 0, y: 0, width: 100, height: 100)) }
-    return Look(hash: flag("changed") ? "h2" : "h1", json: ["hash": "h1"], secure: flag("secure"), at: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 200))
+    if flag("never") { throw Refused(.never, "Agents may not touch this window.") }
+    let turned = flag("turns") && flag("posted.jsonl") // the button gets another name while the pointer is on its way
+    return Look(hash: flag("changed") || turned ? "h2" : "h1", json: ["hash": "h1"], secure: flag("secure"), at: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 200))
   }
   override func still(_ act: Act, dragging: Bool) throws { if flag("changed") { throw Refused(.changed, "The screen changed.") } }
 }
@@ -135,7 +140,12 @@ private func selfTest() -> Never {
   func with(_ v: Json) -> Json { act.merging(v) { $1 } }
   out["good acts"] = [act, with(["button": "right", "count": 2]), with(["at": ["px": [1, 2.5]]]), with(["verb": "drag", "to": ["ref": 1]]), with(["verb": "scroll", "dx": 0, "dy": -50]),
                       ["verb": "type", "snap": "s", "text": String(repeating: "👍", count: 2000)], ["verb": "key", "snap": "s", "keys": "cmd+shift+s"]].allSatisfy { parsed($0) == "ok" }
-  out["bad acts"] = [[:], with(["verb": "hover"]), with(["snap": 1]), with(["at": ["ref": -1]]), with(["at": ["ref": true]]), with(["at": ["px": [1]]]), with(["at": ["px": ["a", "b"]]]), with(["count": 3]),
+  out["good holds, hovers and fills"] = [with(["hold": ["shift", "cmd"]]), with(["verb": "drag", "to": ["ref": 1], "hold": ["alt"]]), with(["verb": "hover"]), with(["verb": "fill", "text": ""]), with(["verb": "fill", "text": "a\nb"])].allSatisfy { parsed($0) == "ok" }
+  out["bad holds, hovers and fills"] = [with(["hold": ["ctrl"]]), with(["hold": "shift"]), with(["hold": [1]]), with(["verb": "hover", "hold": ["shift"]]), ["verb": "hover", "snap": "s"], with(["verb": "fill"]), with(["verb": "fill", "text": "a\tb"]),
+                                        ["verb": "fill", "snap": "s", "text": "a"], with(["verb": "fill", "text": String(repeating: "x", count: 2001)])].allSatisfy { parsed($0) == "bad-input" }
+  out["what a field shows"] = sameText(" Rina \n Sari", "Rina  Sari") == true && sameText("", "") == true && sameText(nil, "a") == nil && sameText("0812-34", "0812 34") == .some(nil) && sameText("RINA", "rina") == .some(nil)
+    && sameText("Rina 2", "Rina") == false && sameText("Rina", "") == false && sameText("", "Rina") == false && sameText("0812-35", "0812 34") == false
+  out["bad acts"] = [[:], with(["verb": "press"]), with(["snap": 1]), with(["at": ["ref": -1]]), with(["at": ["ref": true]]), with(["at": ["px": [1]]]), with(["at": ["px": ["a", "b"]]]), with(["count": 3]),
                      with(["button": "middle"]), with(["verb": "drag"]), with(["verb": "scroll", "dx": 1]), with(["verb": "scroll", "dx": 0, "dy": 1e9]),
                      ["verb": "type", "snap": "s", "text": ""], ["verb": "type", "snap": "s", "text": String(repeating: "x", count: 2001)], ["verb": "type", "snap": "s", "text": "a\u{1B}b"],
                      ["verb": "type", "snap": "s", "text": "\u{F700}"], ["verb": "key", "snap": "s", "keys": ""], ["verb": "key", "snap": "s", "keys": "cmd+"], ["verb": "key", "snap": "s", "keys": "foo+a"]].allSatisfy { parsed($0) == "bad-input" }
@@ -196,6 +206,14 @@ private func selfTest() -> Never {
     out["allowed again does not revive an old action"] = code { try b.check(run) } == "helper" && code { try b.check(b.run(ms: 5000)) } == "ok"
     out["too late"] = code { try b.check(Run(epoch: b.run(ms: 0).epoch, deadlineNs: 1)) } == "helper"
     b.set(locked: true); out["locked"] = code { try b.check(b.run(ms: 5000)) } == "locked"
+  }
+
+  do {
+    let (b, r, h) = setup()
+    b.onOwner = { _ in h.release() }
+    _ = code { try h.perform(try Act(["verb": "drag", "snap": "s", "at": ["ref": 0], "to": ["ref": 1], "hold": ["alt"]]), at: p, to: q, run: b.run(ms: 5000), again: {}, still: { if $0 { b.handle(.mouseMoved, moved()) } }) }
+    let held = r.all.map { ($0["flags"] as! Int) & Int(CGEventFlags.maskAlternate.rawValue) != 0 }
+    out["a drag with Alt that is stopped copies nothing"] = h.began && !held[0] && held[1] && held[2] && held.suffix(2) == [false, false] && r.all.last?["type"] as? Int == 2
   }
 
   // What macOS puts into a new event while the owner holds Shift is gone when it leaves.

@@ -8,6 +8,33 @@ extension Element {
   }
 }
 
+/// One text field, holding "Old", that takes what the hands post. Its text goes nowhere but to `sameText`. The flags are what a page may do.
+final class FakeField {
+  private var text = "Old", all = false, focus = false, secret = false
+  private let flag: (String) -> Bool, lock = NSLock()
+  init(_ flag: @escaping (String) -> Bool) { self.flag = flag }
+
+  func take(_ e: CGEvent) {
+    lock.lock(); defer { lock.unlock() }
+    if e.type == .leftMouseDown { focus = !flag("moves-focus"); secret = flag("turns-secret") }
+    guard e.type == .keyDown else { return }
+    if e.flags.contains(.maskCommand) { all = true; if flag("leaves") { focus = false }; return }
+    var n = 0, units = [UniChar](repeating: 0, count: 64)
+    e.keyboardGetUnicodeString(maxStringLength: 64, actualStringLength: &n, unicodeString: &units)
+    if all { text = ""; all = false }
+    if e.getIntegerValueField(.keyboardEventKeycode) != 51 { text += String(decoding: units[0..<n], as: UTF16.self) }
+  }
+  func ready() throws -> Bool {
+    lock.lock(); defer { lock.unlock() }
+    if secret { throw Refused(.secure, "This is a password field.") }
+    return focus && !flag("moves-focus")
+  }
+  func shown() -> String? {
+    lock.lock(); defer { lock.unlock() }
+    return flag("no-value") ? nil : flag("formats") ? text.replacingOccurrences(of: " ", with: "-") : flag("shows-other") ? text + " 2" : text
+  }
+}
+
 struct FakeSight: Sight {
   let folder: URL
   private static let base: pid_t = 9_000_000 // above every real one: these elements are only names for numbers

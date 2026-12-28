@@ -23,15 +23,22 @@ struct Chord {
 }
 
 struct Act {
-  enum Verb: String { case click, drag, scroll, type, key }
+  enum Verb: String { case click, drag, scroll, type, key, hover, fill }
   let verb: Verb, snap: String, raw: Json
-  var at: Place?, to: Place?, right = false, count = 1, dx = 0.0, dy = 0.0, text = "", chord: Chord?
+  /// `hold`: on the mouse events only. No key goes down, so none can stay down.
+  var at: Place?, to: Place?, right = false, count = 1, hold: CGEventFlags = [], dx = 0.0, dy = 0.0, text = "", chord: Chord?
 
   init(_ v: Any?) throws {
     guard let v = v as? Json, let verb = (v["verb"] as? String).flatMap(Verb.init) else { throw bad("The action is missing or unknown.") }
     guard let snap = v["snap"] as? String, !snap.isEmpty else { throw bad("The action has no snap.") }
     self.verb = verb; self.snap = snap; raw = v
+    if let names = v["hold"] {
+      let keys: [String: CGEventFlags] = ["shift": .maskShift, "alt": .maskAlternate, "cmd": .maskCommand] // Ctrl would make it a right click
+      guard verb == .click || verb == .drag, let names = names as? [String], names.allSatisfy({ keys[$0] != nil }) else { throw bad("Only shift, alt and cmd can be held, during a click or a drag.") }
+      hold = CGEventFlags(names.compactMap { keys[$0] })
+    }
     switch verb {
+    case .hover: at = try place(v["at"])
     case .click:
       at = try place(v["at"])
       switch v["button"] as? String { case "right": right = true; case "left": break; default: if v["button"] != nil { throw bad("The button is left or right.") } }
@@ -41,8 +48,10 @@ struct Act {
       at = try place(v["at"])
       guard let x = number(v["dx"]), let y = number(v["dy"]), abs(x) <= 10_000, abs(y) <= 10_000 else { throw bad("Scrolling needs dx and dy, 10000 at most.") }
       dx = x; dy = y
-    case .type:
-      guard let t = v["text"] as? String, !t.isEmpty else { throw bad("The text to type is empty.") }
+    case .type, .fill:
+      if verb == .fill { at = try place(v["at"]) }
+      guard let t = v["text"] as? String, !t.isEmpty || verb == .fill else { throw bad("The text to type is empty.") }
+      guard verb == .type || !t.contains("\t") else { throw bad("A Tab would leave the field.") }
       guard t.unicodeScalars.count <= textMax else { throw bad("The text is longer than \(textMax) characters.") }
       guard t.unicodeScalars.allSatisfy(typable) else { throw bad("The text has control characters that cannot be typed.") }
       text = t
@@ -61,6 +70,14 @@ private func place(_ v: Any?) throws -> Place {
     if let px = v["px"] as? [Any], px.count == 2, let x = number(px[0]), let y = number(px[1]), x >= 0, y >= 0 { return .px(x, y) }
   }
   throw bad("A target is an element number or a pixel.")
+}
+
+/// Whether a field shows what was typed: nil when that cannot be told, as for "0812-34" after "0812 34" or a field that writes in capitals.
+func sameText(_ shown: String?, _ typed: String) -> Bool? {
+  guard let shown else { return nil }
+  func words(_ s: String) -> String { s.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+  func core(_ s: String) -> String { s.filter { $0.isLetter || $0.isNumber }.lowercased() }
+  return words(shown) == words(typed) ? true : core(shown) == core(typed) ? nil : false
 }
 
 func isLineBreak(_ u: Unicode.Scalar) -> Bool { [0x0A, 0x0D, 0x2028, 0x2029].contains(u.value) }

@@ -82,6 +82,7 @@ final class Helper {
           if let n = e.typed { out["typed"] = n }
           if let near = e.near { out["near"] = near }
           if e.second { out["end"] = "to" }
+          if e.began { out["began"] = true }
           c.send(out)
         } catch { c.send(["id": id, "ok": false, "code": Reason.helper.rawValue, "message": error.localizedDescription]) }
       }
@@ -116,7 +117,7 @@ final class Helper {
       }
     }
     case "probe": on(work) { try self.ready(run); return ["probe": try self.eyes.look(try Act(v["act"])).json] }
-    case "act": on(work) { ["typed": try self.act(v, run)].compactMapValues { $0 } }
+    case "act": on(work) { try self.act(v, run) }
     case "frame": on(pictures) {
       guard !world.locked() else { throw Refused(.locked, "The Mac is locked.") }
       guard world.ax() else { throw self.lost("Accessibility is off, so password fields could not be found.") }
@@ -157,7 +158,7 @@ final class Helper {
   private func noQuestion() throws { if sync({ cardOpen }) { throw Refused(.asking, "A question is open.") } }
 
   /// Every check again, although the dashboard made them: what counts is what is true at the moment of the click.
-  private func act(_ v: Json, _ run: Run) throws -> Int? {
+  private func act(_ v: Json, _ run: Run) throws -> Json {
     let act = try Act(v["act"])
     guard let expect = v["expect"] as? String, !expect.isEmpty else { throw bad("The action has no expected target.") }
     try ready(run)
@@ -168,15 +169,29 @@ final class Helper {
       guard look.hash == expect else { throw Refused(.changed, "The screen changed.") }
       return look
     }
-    let look = try same()
+    func inField() throws -> Bool {
+      if world.locked() { throw Refused(.locked, "The Mac is locked.") }
+      try noQuestion()
+      return try eyes.inField(act)
+    }
+    let types = act.verb == .type || act.verb == .fill, look = try same()
     do {
       try hands.perform(act, at: look.at, to: look.to, run: run, again: { _ = try same() }, still: { dragging in
         if world.locked() { throw Refused(.locked, "The Mac is locked.") }
         try eyes.still(act, dragging: dragging)
         try noQuestion()
-      })
-    } catch let e as Refused { throw act.verb == .type ? Refused(e.code, e.message, typed: hands.typed) : e }
-    return act.verb == .type ? hands.typed : nil
+      }, field: Field(ready: inField, shows: { [eyes] in
+        guard try inField() else { throw Refused(.changed, "The keyboard went elsewhere, so the field was not read back.") }
+        return sameText(eyes.shown(), act.text)
+      }))
+    } catch var e as Refused {
+      if types { e.typed = hands.typed }
+      e.began = hands.began
+      throw e
+    }
+    var out: Json = types ? ["typed": hands.typed] : [:]
+    if act.verb == .fill { out["same"] = hands.same ?? NSNull() }
+    return out
   }
 
   /// The real state; tells the dashboard when it differs from the last one.

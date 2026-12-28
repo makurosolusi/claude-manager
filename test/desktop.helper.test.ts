@@ -336,6 +336,114 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     expect(posted().at(-1).type).toBe(2);
   });
 
+  describe("hover, hold and fill", () => {
+    const at = { ref: 0 }, CMD = 1 << 20, SHIFT = 1 << 17;
+    const act = (verb: string, more: object = {}) => ({ act: { verb, snap: "s1", at, ...more }, expect: "h1" });
+    const open = async () => {
+      const p = await start(), h = await dial();
+      const run = (fields: Record<string, unknown>) => h.call<any>("act", fields).catch((e: HelperError) => ({ code: e.code, typed: e.typed, began: e.began, message: e.message }));
+      return { p, h, run, fill: (text: string) => run(act("fill", { text })) };
+    };
+    const types = () => posted().map((e) => e.type);
+    const keys = () => posted().filter((e) => e.type === 10).map((e) => (e.flags & CMD ? "all" : e.key === 51 ? "backspace" : e.text));
+    const wasRead = () => existsSync(join(dir, "read"));
+
+    test("hover only moves the pointer, and not over a window agents may not touch", async () => {
+      const { h, run } = await open();
+      expect(await run(act("hover"))).toEqual({});
+      expect(posted().map((e) => [e.type, e.x, e.y])).toEqual([[5, 100, 100]]);
+      flag("never");
+      expect(await run(act("hover"))).toMatchObject({ code: "never", began: undefined });
+      expect(posted()).toHaveLength(1);
+      expect(await h.code("probe", act("hover"))).toBe("never");
+    });
+
+    test("a held key is a flag of the press alone", async () => {
+      const { run } = await open();
+      expect(await run(act("click", { hold: ["shift"] }))).toEqual({});
+      expect(posted().map((e) => [e.type, e.flags])).toEqual([[5, 0], [1, SHIFT], [2, SHIFT]]);
+      expect(await run(act("drag", { to: { ref: 1 }, hold: ["shift", "cmd"] }))).toEqual({});
+      expect(posted().slice(3).every((e) => e.flags === (e.type === 5 ? 0 : SHIFT | CMD))).toBe(true);
+      expect(types().some((t) => t === 10 || t === 12)).toBe(false);
+    });
+
+    test("fill replaces what was there and reads it back", async () => {
+      const { fill } = await open();
+      expect(await fill("Rina")).toEqual({ typed: 4, same: true });
+      expect(types().slice(0, 3)).toEqual([5, 1, 2]);
+      expect(keys()).toEqual(["all", "Rina"]);
+      expect(await fill("")).toEqual({ typed: 0, same: true });
+      expect(keys().slice(2)).toEqual(["all", "backspace"]);
+      flag("formats");
+      expect(await fill("0812 34")).toEqual({ typed: 7, same: null });
+      flag("no-value");
+      expect(await fill("Rina")).toEqual({ typed: 4, same: null });
+      for (const name of ["formats", "no-value"]) rmSync(join(dir, name));
+      flag("shows-other");
+      expect(await fill("Rina")).toEqual({ typed: 4, same: false });
+    });
+
+    test("fill types nothing once the keyboard is elsewhere", async () => {
+      const { fill } = await open();
+      flag("moves-focus");
+      expect(await fill("Rina")).toMatchObject({ code: "changed", typed: 0, began: true });
+      expect(types()).toEqual([5, 1, 2]);
+      rmSync(join(dir, "moves-focus"));
+      flag("leaves"); // on Select all
+      for (const text of ["", "Rina"]) expect(await fill(text)).toMatchObject({ code: "changed", typed: 0, began: true });
+      expect(keys()).toEqual(["all", "all"]);
+      expect(wasRead()).toBe(false);
+    });
+
+    test("fill leaves a password field alone, also one that became it by the click", async () => {
+      const { fill } = await open();
+      flag("secure");
+      expect(await fill("Rina")).toMatchObject({ code: "secure", began: undefined });
+      expect(posted()).toEqual([]);
+      rmSync(join(dir, "secure"));
+      flag("turns-secret");
+      expect(await fill("Rina")).toMatchObject({ code: "secure", typed: 0, began: true });
+      expect(types()).toEqual([5, 1, 2]);
+      expect(wasRead()).toBe(false);
+    });
+
+    for (const [who, signal, code] of [["the owner's hand", 30, "paused"], ["Esc", 31, "stopped"]] as const) test(`${who} ends a fill at once`, async () => {
+      const { p, fill } = await open(), long = "abcdefghij ".repeat(180);
+      const filling = fill(long);
+      await until("letters", () => keys().length > 4);
+      p.kill(signal);
+      const from = performance.now(), end = await filling;
+      expect(performance.now() - from).toBeLessThan(200);
+      const out = keys().slice(1).join("");
+      expect(end).toMatchObject({ code, typed: out.length, began: true });
+      expect(long.startsWith(out) && out.length > 0 && out.length < long.length).toBe(true);
+      expect(end.message).not.toContain("abc");
+      await Bun.sleep(100);
+      expect(keys().slice(1).join("")).toBe(out);
+      expect(wasRead()).toBe(false);
+      p.kill();
+      expect(await new Response(p.stderr).text()).not.toContain("abc");
+    });
+
+    test("began tells a press from a pointer that only moved", async () => {
+      const { h, run } = await open();
+      flag("turns"); // "Next" becomes "Delete" on the pointer's way
+      expect(await h.code("probe", act("click"))).toBe("ok");
+      expect(await run(act("click"))).toMatchObject({ code: "changed", began: undefined });
+      expect(types()).toEqual([5]);
+      rmSync(join(dir, "turns"));
+      const dragging = run(drag);
+      await until("the press", () => types().includes(1));
+      flag("changed");
+      expect(await dragging).toMatchObject({ code: "changed", began: true });
+      rmSync(join(dir, "changed"));
+      const typing = run(type("abcdefghij ".repeat(180)));
+      await until("letters", () => keys().length > 4);
+      flag("changed");
+      expect(await typing).toMatchObject({ code: "changed", began: true });
+    });
+  });
+
   describe("find", () => {
     type Fake = { role?: string; subrole?: string; name: string; x?: number; y?: number; up?: number; enabled?: boolean; covered?: boolean; far?: boolean; turns?: true };
     /** The pretended window (native/desktop/trial/FakeWindow.swift), swapped whole so no round reads half of it. */

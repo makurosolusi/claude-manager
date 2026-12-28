@@ -14,6 +14,8 @@ struct Refused: Error {
   var typed: Int?
   /// Of a search: what was there instead, each `{ kind, name }`, and whether it is about the second place.
   var near: [Json]?, second = false
+  /// Of an action: a button went down or a key went out before it ended.
+  var began = false
   init(_ code: Reason, _ message: String, typed: Int? = nil, near: [Json]? = nil) { self.code = code; self.message = message; self.typed = typed; self.near = near }
 }
 

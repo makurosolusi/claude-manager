@@ -117,7 +117,11 @@ class Eyes {
     judged = Judged(focus: focus?.el)
     var main = focus
     if let p = act.at {
-      let hit = try find(p, snap, front)
+      var hit = try find(p, snap, front)
+      if act.verb == .fill, !fieldRoles.contains(hit.e.role), // the text drawn in a field lies on it; the field is what gets filled
+         let field = ancestors(hit.e.el).dropFirst().prefix(5).lazy.compactMap(Element.init).first(where: { fieldRoles.contains($0.role) }) {
+        hit.e = field; hit.secure = hit.secure || field.secure
+      }
       judged = Judged(hit: hit.under, e: hit.e, point: hit.point); main = hit.e
       at = hit.point; secure = secure || hit.secure
       json["target"] = target(hit.e, front, secure: secure); places.append(rect(hit.e.frame ?? .zero))
@@ -135,8 +139,11 @@ class Eyes {
       json["target"] = focus.map { target($0, front, secure: secure) }
         ?? ["role": "", "subrole": "", "name": "", "help": "", "context": [front.title], "secure": secure, "trash": false]
       places.append(rect(focus?.frame ?? .zero))
-      json["effect"] = effect(act, front, focus?.el) ?? NSNull()
-      if act.pressesEnter, let f = focus {
+    }
+    // The keys of a `fill` go to its field, which has no focus yet.
+    if act.at == nil || act.verb == .fill {
+      json["effect"] = effect(act, front, main?.el) ?? NSNull()
+      if act.pressesEnter, let f = main {
         let up = ancestors(f.el, max: 200).dropFirst().map { axValue($0, kAXRoleAttribute) as? String ?? "" }
         let field = enterField(role: f.role, up: up, secure: secure) { axValue(f.el, kAXValueAttribute) as? String ?? "" }
         if let field { json["enterIn"] = ["web": field.web, "text": field.text] as Json }
@@ -174,6 +181,22 @@ class Eyes {
     let under = try hit(judged.point)
     guard same(under, judged.hit) || ancestors(under).contains(where: { CFEqual($0, was.el) }) else { throw changed }
   }
+
+  // MARK: fill
+
+  /// Whether the field that was judged, or something in it, has the keyboard. Throws for a password field, also when it became one by the click.
+  func inField(_ act: Act) throws -> Bool {
+    guard let snap = known(act.snap), let field = judged.e else { throw changed }
+    let front = try Front()
+    guard front.pid == snap.pid, front.id == snap.windowId, near(front.frame, snap.frame) else { throw changed }
+    let focus = focused()
+    if secureInputOn() || [focus, field.el].compactMap({ $0 }).contains(where: { axValue($0, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole }) {
+      throw Refused(.secure, "This is a password field.")
+    }
+    return focus.map { ancestors($0).contains { CFEqual($0, field.el) } } ?? false
+  }
+  /// What the field shows. Only `sameText` may see it: it goes into no answer, message or log.
+  func shown() -> String? { judged.e.flatMap { axValue($0.el, kAXValueAttribute) as? String } }
 
   // MARK: finding and describing
 
