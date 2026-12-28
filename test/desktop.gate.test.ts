@@ -300,6 +300,14 @@ describe("Calculator", () => {
     expect(leansOnAround(click, button("Delete"), new Set(), A)).toBe(true); // judged again when what is around it changes
   });
 
+  test("the button of an entry in the history is judged as anywhere else", () => {
+    const row = ["1234 × 56 + 789", "69893"], context = [...row, "Calculator"];
+    expect(run(click, button("Delete", { row: [] }))).toEqual(go);
+    expect(run(click, button("Delete", { row, context }))).toEqual({ ask: "delete", name: "Delete" });
+    const clear = button("Clear", { row, context });
+    expect(run(click, clear)).toEqual(run(click, { ...clear, bundleId: "com.example.other" }));
+  });
+
   test("never, password and claude-manager rules stay first", () => {
     expect(run(click, button("Delete", { secure: true }))).toEqual({ refuse: "secure" });
     expect(run(click, button("Delete", {}, { title: "claude-manager" }))).toMatchObject({ ask: "protected-app" });

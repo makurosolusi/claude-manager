@@ -364,6 +364,7 @@ function isClearingCalculator(act: Act, p: Probe, lean: Lean): boolean {
   const t = p.target, effect = tidy(p.effect ?? "");
   if (p.bundleId.toLowerCase() !== CALCULATOR_ID || act.verb !== "click" || act.button === "right" || act.hold?.length || p.to) return false;
   if (kind(t.role) !== "button" || !CALCULATOR_CLEARS.has(nameOf(t).toLowerCase()) || riskOf([effect]) || isOtherRisk(effect)) return false;
+  if (t.row?.length) return false; // an entry of the history, which it would delete
   lean.around = true;
   return !isQuestion(t.context);
 }
