@@ -149,6 +149,93 @@ describe("Enter and shortcuts", () => {
   });
 });
 
+describe("Enter in a browser's address bar", () => {
+  const bar = (enterIn: unknown, over: Partial<Probe> = {}, name = "Address and search bar") =>
+    probe({ role: "AXTextField", name }, { app: "Google Chrome", bundleId: "com.google.Chrome", enterIn: enterIn as Probe["enterIn"], ...over });
+  const own = (text: string) => bar({ web: false, text });
+  const asked = { ask: "enter", name: "Enter" } as const;
+
+  test.each(["example.com", "https://x.id/a?b=1", "HTTP://x.id", "localhost:3000/a", "example.com:8080", "cuaca hari ini", ""])("opens %j", (text) => {
+    expect(run(key("enter"), own(text))).toEqual(go);
+  });
+
+  test.each([
+    "javascript:alert(1)", " JaVaScript:x", "data:text/html,x", "file:///etc", "chrome://settings", "about:blank", "view-source:x.id",
+    "java​script:x", "java\tscript:x", "javascript:1/alert(1)", `${" ".repeat(295)}javas`,
+  ])("asks for %j", (text) => {
+    expect(run(key("enter"), own(text))).toEqual(asked);
+  });
+
+  test("a web page's own field, or an unreadable enterIn, asks", () => {
+    for (const enterIn of [{ web: true, text: "" }, undefined, null, {}, { text: "a" }, { web: "false", text: "a" }, { web: false }]) {
+      expect(run(key("enter"), bar(enterIn))).toEqual(asked);
+    }
+  });
+
+  test("another app, name, role or a modifier asks", () => {
+    const enterIn = { web: false, text: "example.com" };
+    expect(run(key("enter"), bar(enterIn, { bundleId: "com.other.browser" }))).toEqual(asked);
+    for (const name of ["Name", "Research notes", ""]) expect(run(key("enter"), bar(enterIn, {}, name))).toEqual(asked);
+    expect(run(key("enter"), probe({ role: "AXGroup", name: "Address" }, { bundleId: "com.apple.Safari", enterIn }))).toEqual(asked);
+    expect(run(key("cmd+enter"), bar(enterIn))).toEqual(asked);
+  });
+
+  test("Indonesian name, another browser", () => {
+    expect(run(key("enter"), bar({ web: false, text: "x.id" }, { bundleId: "org.mozilla.firefox" }, "Cari atau masukkan alamat"))).toEqual(go);
+  });
+
+  test("typed text with a new line is judged too", () => {
+    expect(run(type("example.com\n"), own(""))).toEqual(go);
+    expect(run(type("javascript:alert(1)\n"), own(""))).toEqual(asked);
+    expect(run(type("script:alert(1)\n"), own("java"))).toEqual(asked);
+    expect(run(type("example.com\n"), own("data:x"))).toEqual(asked);
+  });
+
+  test("a browser's own search field is checked too; other search fields go", () => {
+    const search = (over: Partial<Probe>) => probe({ role: "AXTextField", subrole: "AXSearchField" }, { app: "Safari", bundleId: "com.apple.Safari", ...over });
+    expect(run(key("enter"), search({ enterIn: { web: false, text: "javascript:alert(1)" } }))).toEqual(asked);
+    expect(run(type("javascript:x\n"), search({ enterIn: { web: false, text: "" } }))).toEqual(asked);
+    expect(run(key("enter"), search({ enterIn: { web: false, text: "cuaca" } }))).toEqual(go);
+    expect(run(key("enter"), search({ enterIn: { web: true, text: "" } }))).toEqual(go);
+    expect(run(key("enter"), search({ app: "Finder", bundleId: "com.apple.finder" }))).toEqual(go);
+    expect(run(key("enter"), search({}))).toEqual(go);
+  });
+
+  test("risky words and our own window still win", () => {
+    const enterIn = { web: false, text: "x.id" };
+    expect(run(key("enter"), bar(enterIn, {}, "Search and pay"))).toMatchObject({ ask: "pay" });
+    expect(run(key("enter"), bar(enterIn, { title: "Tasks - claude-manager" }))).toMatchObject({ ask: "protected-app" });
+  });
+
+  test("what the field holds is not part of a yes", () => {
+    expect(askKey(A, key("enter"), own("one"))).toBe(askKey(A, key("enter"), own("two")));
+  });
+});
+
+describe("Calculator", () => {
+  const calc = (t: Partial<Target> = {}, over: Partial<Probe> = {}) => probe({ role: "AXWindow", ...t }, { app: "Calculator", bundleId: "com.apple.calculator", ...over });
+
+  test("calculating goes", () => {
+    for (const k of ["7", "shift+8", "+", "shift++", "-", "*", "/", "=", ".", ",", "%", "(", ")", "enter", "esc", "backspace", "delete"]) expect(run(key(k), calc())).toEqual(go);
+    expect(run(type("7*6="), calc())).toEqual(go);
+    expect(run(type("(1 + 2,5) % 3"), calc())).toEqual(go);
+  });
+
+  test("anything else asks as before", () => {
+    expect(run(type("abc"), calc())).toMatchObject({ ask: "shortcut" });
+    expect(run(key("a"), calc())).toMatchObject({ ask: "shortcut" });
+    expect(run(key("cmd+7"), calc())).toMatchObject({ ask: "shortcut" });
+    expect(run(key("cmd+q"), calc({}, { effect: "Quit Calculator" }))).toEqual(go);
+    expect(run(key("7"), probe({ role: "AXWindow" }))).toMatchObject({ ask: "shortcut" });
+  });
+
+  test("risky words still win", () => {
+    expect(run(key("7"), calc({ name: "Delete" }))).toEqual({ ask: "delete", name: "Delete" });
+    expect(run(key("enter"), calc({}, { effect: "Delete" }))).toEqual({ ask: "delete", name: "Delete" });
+    expect(run(type("7"), calc({ role: "AXTextField", name: "Password" }))).toEqual({ ask: "login", name: "Password" });
+  });
+});
+
 describe("Tab or a new line in the middle of typed text", () => {
   const tab = { refuse: "bad-input", what: "A Tab leaves this field. End the text there, look again and type the rest." } as const;
   const enterRefused = { refuse: "bad-input", what: "Enter leaves this field. End the text there, look again and type the rest." } as const;

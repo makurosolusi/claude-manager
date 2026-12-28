@@ -21,7 +21,7 @@ macOS may later turn a permission off, or ask about Screen Recording again. The 
 
 An agent asks before it pays, sends, publishes, deletes, logs in, installs or signs something; before it acts in
 System Settings, a terminal, a code editor or claude-manager itself; and when it cannot tell what a button, Enter or a
-shortcut will do. A question shows the whole text to be typed, so such a step takes at most 500 characters at a time.
+shortcut will do. Opening an address in a browser and calculating in Calculator need no answer. A question shows the whole text to be typed, so such a step takes at most 500 characters at a time.
 The question shows the part of the window around the button; click or tap the picture to see the whole window.
 **Yes, this once** covers that one step. After **No**, the same step is refused for 10 minutes. With no
 answer in 10 minutes the step is not done, and you can ask the agent for it again at once.

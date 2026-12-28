@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
-import { agentOf, runDesktop, type DesktopIo } from "../src/commands/desktop.command.ts";
+import { agentOf, desktopCommand, runDesktop, type DesktopIo } from "../src/commands/desktop.command.ts";
 import type { ActResult, AgentCall, Snap } from "../src/desktop/desktop.types.ts";
 
 let home: string;
@@ -50,6 +50,10 @@ describe("what is sent", () => {
     const f = fake([{ ok: true }]);
     expect(await runDesktop(args, f.io)).toBe(0);
     expect(f.sent).toEqual([{ agent: who, do: "act", act: act as never }]);
+  });
+
+  test("help puts the exit codes on their own line", () => {
+    expect(desktopCommand.usage).toContain("see printed.\nExit codes: 0 done");
   });
 
   test("release, and the owner's own shell", async () => {

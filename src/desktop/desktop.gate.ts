@@ -20,6 +20,8 @@ const NAMED_KEYS = new Set(["enter", "esc", "tab", "space", "backspace", "delete
 /** "cmd+shift+s" as modifiers and one key; null when a name is unknown or there is not exactly one key. */
 export function parseKeys(keys: string): { mods: string[]; key: string } | null {
   const parts = keys.toLowerCase().split("+").map((p) => p.trim());
+  // "+" and "shift++": the plus sign is itself the key, not a separator.
+  if (parts.length > 1 && parts.at(-1) === "" && parts.at(-2) === "") parts.splice(-2, 2, "+");
   const last = parts.pop() ?? "";
   const key = KEY_ALIASES[last] ?? last;
   if (!NAMED_KEYS.has(key) && !/^[\x21-\x7e]$/.test(key)) return null;
@@ -136,17 +138,64 @@ const DELETE_KEYS = new Set(["backspace", "delete"]);
 const EDIT_KEYS = new Set(["c", "v", "x", "a", "z", "f"]);
 const TEXT_APPS = new Set(["com.apple.textedit", "com.apple.notes", "com.apple.iwork.pages", "com.apple.pages"]);
 
-/** Enter only types a new line or searches here. */
-function enterIsHarmless(p: Probe): boolean {
+const BROWSER_IDS = new Set([
+  "com.apple.safari", "com.apple.safaritechnologypreview", "com.google.chrome", "com.google.chrome.beta", "com.google.chrome.dev", "com.google.chrome.canary",
+  "org.chromium.chromium", "com.microsoft.edgemac", "com.brave.browser", "org.mozilla.firefox", "company.thebrowser.browser", "com.vivaldi.vivaldi", "com.operasoftware.opera",
+]);
+const ADDRESS_NAME_RE = /\b(?:address|search|alamat|pencarian|penelusuran|cari)\b/i;
+/** The helper cuts a field's text here; what was cut off cannot be judged. */
+const ENTER_IN_MAX = 300;
+
+/** True for an address or search words; false for a scheme that runs or opens something other than a web page. */
+function isAddress(text: string): boolean {
+  // A browser drops these inside an address, so "java<tab>script:" is still a script.
+  const s = text.replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").normalize("NFKC").trimStart();
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(s)?.[1]?.toLowerCase();
+  if (!scheme || scheme === "http" || scheme === "https") return true;
+  // A host with its port, such as localhost:3000. "javascript:1/alert(1)" looks alike and is a script.
+  return scheme !== "javascript" && /^[^:]+:\d+(?:\/|$)/.test(s);
+}
+
+/** The focused field when it is a browser's own, not a web page's; null otherwise. */
+function browserField(p: Probe): Record<string, unknown> | null {
+  const field: unknown = p.enterIn;
+  return BROWSER_IDS.has(p.bundleId.toLowerCase()) && isRecord(field) && field.web === false ? field : null;
+}
+
+/** What Enter would open from such a field is an address or search words. */
+function opensAddress({ text }: Record<string, unknown>, typed: string): boolean {
+  if (!isText(text) || (text.length >= ENTER_IN_MAX && !/^https?:/i.test(text))) return false;
+  // Also joined: a scheme may be half in the field and half in the typed text.
+  return [text, typed, text + typed].every(isAddress);
+}
+
+/** Enter only types a new line, searches or opens an address here. */
+function enterIsHarmless(p: Probe, typed: string): boolean {
   const { role, subrole } = p.target;
-  if (kind(subrole) === "searchfield" || kind(role) === "searchfield") return true;
-  return TEXT_APPS.has(p.bundleId.toLowerCase()) && kind(role) === "textarea";
+  const own = browserField(p);
+  // A browser's own search field also takes addresses, so what it opens is checked whatever its name.
+  if (kind(subrole) === "searchfield" || kind(role) === "searchfield") return !own || opensAddress(own, typed);
+  if (TEXT_APPS.has(p.bundleId.toLowerCase()) && kind(role) === "textarea") return true;
+  return !!own && isTextField(p.target) && ADDRESS_NAME_RE.test(nameOf(p.target)) && opensAddress(own, typed);
 }
 
 /** Enter: a default button that passed the word check, or a place where Enter does nothing risky. */
-function enter(probe: Probe, modified: boolean): Verdict {
-  if (tidy(probe.effect ?? "") || (!modified && enterIsHarmless(probe))) return { go: true };
+function enter(probe: Probe, modified: boolean, typed = ""): Verdict {
+  if (tidy(probe.effect ?? "") || (!modified && enterIsHarmless(probe, typed))) return { go: true };
   return { ask: "enter", name: "Enter" };
+}
+
+const CALCULATOR_ID = "com.apple.calculator";
+const CALCULATOR_TEXT_RE = /^[0-9+\-*/=.,%() ]+$/;
+const CALCULATOR_KEYS = new Set(["enter", "esc", "backspace", "delete"]);
+
+/** Calculating changes nothing on the Mac. */
+function isCalculating(act: Act, p: Probe): boolean {
+  if (p.bundleId.toLowerCase() !== CALCULATOR_ID) return false;
+  if (act.verb === "type") return CALCULATOR_TEXT_RE.test(act.text);
+  if (act.verb !== "key") return false;
+  const { mods, key } = parseKeys(act.keys)!;
+  return mods.every((m) => m === "shift") && (CALCULATOR_KEYS.has(key) || (key.length === 1 && CALCULATOR_TEXT_RE.test(key)));
 }
 
 const NAMELESS_ROLES = new Set(["textfield", "textarea", "combobox", "searchfield", "scrollarea", "scrollbar", "tabgroup", "tab", "row"]);
@@ -200,6 +249,9 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent): Verd
   const names = namesCount(act, probe.target);
   const word = risky(probe, names);
   if (word) return word;
+  // Typing into a field sends nothing by itself, but a login is the owner's to start.
+  if (act.verb === "type" && !names && riskOf([nameOf(probe.target), probe.target.help], ["login"])) return { ask: "login", name: nameOf(probe.target) || probe.app };
+  if (isCalculating(act, probe)) return { go: true };
   if (act.verb === "key") {
     const { mods, key } = parseKeys(act.keys)!;
     const held = mods.filter((m) => m !== "shift");
@@ -210,10 +262,8 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent): Verd
   }
   if (act.verb === "type") {
     const t = probe.target;
-    // Typing into a field sends nothing by itself, but a login is the owner's to start.
-    if (!names && riskOf([nameOf(t), t.help], ["login"])) return { ask: "login", name: nameOf(t) || probe.app };
     if (NEWLINE_RE.test(act.text)) {
-      const verdict = enter(probe, false);
+      const verdict = enter(probe, false, act.text);
       if (!("go" in verdict)) return verdict;
     }
     // Outside a text field single letters are commands.

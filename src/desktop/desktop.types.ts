@@ -16,7 +16,9 @@ export type Act =
 export interface Target { role: string; subrole: string; name: string; help: string; context: string[]; secure: boolean; trash: boolean }
 /** key: menu command of a shortcut, or default button for Enter; null = not found. */
 // spot: the same element in a new look has the same spot
-export interface Probe { hash: string; spot: string; pid: number; app: string; bundleId: string; title: string; target: Target; to?: Target; effect?: string | null; crop?: string }
+export interface Probe { hash: string; spot: string; pid: number; app: string; bundleId: string; title: string; target: Target; to?: Target; effect?: string | null; crop?: string;
+  // The focused text field Enter goes to (text "" in a web page). May hold what the owner typed: never log, store or show it.
+  enterIn?: { web: boolean; text: string } }
 export type Risk = "pay" | "send" | "publish" | "delete" | "login" | "install" | "sign" | "protected-app" | "unnamed" | "enter" | "shortcut";
 export interface Agent { id: string; name: string }
 /** What the owner is told besides the name: the typed text, the key pressed or where a drag ends. */

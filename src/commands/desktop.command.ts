@@ -39,7 +39,8 @@ Use the mouse and keyboard of this Mac. The owner turns it on, watches, and is a
   desktop release                 Give the Mac to the next agent
 
 <n> is an element of see; instead of it, --px x,y is a pixel of the picture (also as --to x,y).
---snap is the id that see printed.Exit codes: 0 done, 75 try later, 1 refused.`;
+--snap is the id that see printed.
+Exit codes: 0 done, 75 try later, 1 refused.`;
 
 export interface DesktopIo {
   api(): Api;
