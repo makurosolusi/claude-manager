@@ -101,7 +101,7 @@ export function Browse({ market, params, dataVersion, onHire, hiring }: BrowsePr
           options={[{ value: "", label: SAY().all }, ...categoriesOf(items, category).map((c) => ({ value: c, label: c }))]} />
         <ChoiceMenu label={SAY().sort}showLabel icon={ArrowDownUp} value={sort} options={MARKET_SORTS.map((o) => ({ value: o.id, label: o.label }))} onChange={(v) => go({ sort: v === "downloads" ? undefined : v })} />
       </div>
-      {first.loading && !first.data && <div role="status" aria-label={SAY().loadingAgents}className="grid grid-cols-1 gap-3sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: SKELETONS }, (_, i) => <CardSkeleton key={i} />)}</div>}
+      {first.loading && !first.data && <div role="status" aria-label={SAY().loadingAgents}className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: SKELETONS }, (_, i) => <CardSkeleton key={i} />)}</div>}
       {first.error && !first.data && <Err what={SAY().catalogue} error={first.error} />}
       {moreError && <Err what={SAY().moreAgents} error={moreError} />}
       {first.data && <Catalogue items={items} market={market} stale={first.data.stale} q={q} filtered={!!(q || category)} next={next} busy={busy} onMore={() => void loadMore()} onHire={onHire} hiring={hiring} />}
