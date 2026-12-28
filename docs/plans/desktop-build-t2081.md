@@ -40,13 +40,13 @@ Unix socket. Each frame is a 4-byte big-endian length plus UTF-8 JSON, 8 MB at m
 
 If check 2 returns nothing on the real Mac, stop and return to the architect. Do not weaken it.
 
-**Dashboard checks the helper:** version only. A false helper has no permissions, and its "yes" reaches only itself.
+**Dashboard checks the helper:** see section 11, rule 1. (The first version checked nothing here. That was wrong: a false helper's "yes" would have counted at the real one after the socket was put back.)
 
 Request `{id,m,…}`; reply `{id,ok:true,…}` or `{id,ok:false,code:Reason,message,typed?}`. `id` is only ever the request's number; the owner's question has its own id in the field `ask`.
 
 | m | Fields | Reply | Timeout |
 |---|---|---|---|
-| hello | – | version, grants | 3 s |
+| hello | – | version, grants, stopped | 3 s |
 | grants | – | ax, screen | 3 s |
 | ask-grant | which | – | 3 s |
 | see | image: boolean | snap | 5 s |
@@ -273,6 +273,33 @@ The other states and hints follow the table in `desktop-control-t2037.md` in the
 **Note** (`note.json`): `DesktopNote` gets `verb: Act["verb"] | null`; kind `grant` has the permission (`ax` or `screen`) in `name`. Needs you: `desktop-click` {agent, verb, name, app}, `desktop-grant` {which}.
 
 **GET /api/desktop/seen** is let in like a note's picture (`checkAsset`), because an `<img>` cannot send the token.
+
+## 11. After the security review of the helper
+A separate check found holes. These rules close them and overrule the sections above where they differ.
+
+**The connection (dashboard)**
+1. **Who the helper is.** After the reply to `hello`, and before any other call or event counts, the dashboard reads the pid at the other end of the socket (`getsockopt(fd, SOL_LOCAL = 0, LOCAL_PEERPID = 2)` through `bun:ffi`; the fd is `socket._handle.fd`) and runs `codesign -v -R=<rule> <pid>` with the rule `identifier "com.makuro.claude-manager.desktop" and certificate leaf = H"<ours>"`. "Ours" is the leaf in `codesign -d -r- <own pid>`, read once per process. Tried on the real Mac on 2026-12-28: the pid is right, a wrong identifier is refused, 0.1 to 1.4 s. No fd, no pid, no certificate of our own, or a failed check → `helper`, and the connection is closed.
+2. **It stays that one.** The same pid is read again with every message that arrives. Another pid → closed as in 1.
+3. **A lost connection voids every Yes** that was not used yet, whoever gave it. A No stays.
+4. **`stopped` in `hello`** is true when the owner pressed Esc and no connection heard it. The dashboard treats it as `{ev:"stop"}`. A helper with such a Stop does not exit until a connection has heard it.
+
+**The card (helper)**
+5. **It must be on top.** Its level is above all normal windows. When a press begins, when it ends, and for a key: no window of another program may lie over the card (any window in front of it that touches its frame with alpha > 0; only the pointer's own window, owned by the WindowServer program itself, is left out). Otherwise the press is no answer, the card comes to the front again and the 0.7 s start anew.
+6. **The pointer must have got there by itself.** The tap keeps the last place of the pointer. A move whose place minus its own delta, or a press whose place, is more than 3 points away from it is a jump. A jump, and a press before the 0.7 s are over, start the 0.7 s anew.
+
+**The hands (helper)**
+7. **The judged element, up to the press.** Directly before every press (each click of a double click, the press of a drag) and before the first key: the same app and window in front, the hit test at the point (or the focus, for keys) gives the element that was judged, nothing of a "never" window over it, no question open. No slow walk stands between this look and the press.
+8. **While typing**, focus leaves the judged element → `changed` with `typed`. The check runs at least every 50 ms and after every Tab and Enter.
+9. **The brake proves itself** before the first event of an action: the tap must see one marked move of ours to the place where the pointer already is, within 100 ms. If not, the tap is made anew, once. Still not → `permission`.
+10. A drag that is cut off goes back to its start and lets go there. `held.json` holds the start too.
+11. Mouse and scroll events carry no modifier.
+12. Events to the dashboard leave on their own queue; nothing that lets go of a button waits for them. The timer that switches the tap off takes the tap's lock and does nothing when a newer one exists.
+13. The list of password fields belongs to the programs it was made for. **Not taken over:** a search that was cut off does not blacken the whole picture. Large web pages are always cut off, macOS draws dots in those fields, and secure input still blackens everything when the field is not found.
+14. `held.json` is read only when it is a regular file (`O_NOFOLLOW`, `O_NONBLOCK`, at most 4 KB). A pixel outside the picture, however large, is `bad-input`.
+
+**The rules (`judge`)**
+15. **`Probe.spot`**: a hash of window id, role, subrole and the element's frame relative to the window. Unlike `hash` it stays the same in a new look. `askKey` uses it for an element without a name, else his Yes would never match and he would be asked for ever.
+16. **`type` with a Tab or a new line in the middle** → `bad-input`: "A Tab (or Enter) leaves the field. End the text there, look again and type the rest." Go on as before: Tab or new line as the last character; both in the text areas of `TEXT_APPS`; a new line in any other text area. The refusal carries its sentence: `{ refuse: Reason; what?: string }`.
 
 ## Work split
 C writes `desktop.types.ts` first. A, B, C and E run in parallel, D starts when B and C are done; E is given in two briefs, first the page, then the menu, Needs you and the documents; no file has two owners. All work in the one checkout; the manager commits each part by path.
