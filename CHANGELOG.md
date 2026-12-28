@@ -6,6 +6,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.35.0] - 2026-12-28
+
+### Added
+- Slash commands work in the message box: type `/` to see them all with what they do, for example `/effort high`, `/model`, `/plan`, `/rename` or `/tasks`; one that cannot work here says why.
+- Choose how hard Claude thinks right in the message box: the new Effort button next to the model (on a phone, under Options, whose button then shows the level you picked).
+- Talk about an idea you saved but never sent and your manager can find and understand it, without taking it as an order.
+- **Your manager no longer stops silently with work left.** When it finishes something while other open work is still its turn, it is reminded once which items, so it takes the next one, closes it, puts it off or asks you.
+
+### Changed
+- **Ask about something that waits for you in the message box.** Press Ask on it and it stands above the box of its chat, with three ready questions and room for your own words. **Ask more** under the answer keeps the topic. [Open Needs you](#/managers/needs-you)
+- **A request that asks for several things is closed only when each one has an answer: done, dropped with a reason, or moved to another task.**
+- **No speech server is built in any more.** Your speech key goes only to an address you saved yourself; an address you already saved works as before.
+- **No open request drops out of sight.** Every open task now says whose turn it is, and a full list no longer pushes old work out. Every open item also stays in view after a chat is condensed. Your manager can also look up at any moment what is still open.
+- **The Reminders card only lists reminders.** To add one, ask your manager or use the [Reminders page](#/reminders).
+- **See at a glance which request a part of a report is about.** Its full title now stands in small text under the short name.
+- **A closed request no longer leaves steps behind.** Steps waiting for review and its documents close with it in one move that Undo takes back, and it is not closed while other steps are still unfinished.
+- **Your requests say more about where each one stands.** You get how many of your wishes are done, its place in line, the answers to your questions and the other open work. A closed one says whether it was done or dropped, and why, and your own words always show. [Open requests](#/requests)
+- **Screenshots you paste in the chat upload much faster.** A lighter copy with the same width and height is sent.
+
+### Fixed
+- **The buttons under an answer stand in one row.** Reply and Discuss again now sit beside Copy and "Ask a bot to follow up" instead of on a second line. The time and state of your own message now share one line under it.
+- **No more false "as of" time.** The small label at the bottom of a chat no longer appears after a reload just because you last opened a file hours ago.
+- **Only you answer the browser's questions.** An agent can no longer answer them for you, by the dashboard or by writing the files, even with protection off; your Yes counts only for the action and site you were shown, no longer waits for a browser that is still opening, and a refused answer now says why in plain words. The question shows the full name (up to 160 characters), says your answer arrived, makes a delete a red "Yes, delete", and ignores a second tap meant for the question before. A click waiting for your Yes now also shows on the [Browser page](#/browser), in "Needs you" and in the chat's Browser card, where you press Answer or say Yes or No in the panel beside the chat, and the history says what you answered and what the app blocked, while the question and "Needs you" say which agent asks by its name. The question now stands above the live picture instead of covering it, and on a phone Close stays in one place in the live view, with Point, Record, Site permissions and End session under "…".
+- A browser question now names the same asker as the Browser page, and the history of site permissions shows the full site address with its port. A browser step you were asked about no longer shows as failed, and history names the button instead of its code selector.
+- **A dropped connection stays calm.** The page keeps what it shows, says "Reconnecting…" once, and is current again by itself when the connection is back.
+- When changing the model fails, the message box now says why.
+- **After an update on a Mac, claude-manager now waits until the dashboard is really back before it calls it restarted.** It loads it again by itself if it did not return, and says so in one sentence if it still cannot start.
+- **Your manager can now put off, keep or drop any old open task, not only your requests, so nothing hangs forever.**
+- **A plan or research document whose title names its request, like "Notes redesign (T-12)", now belongs to that request and closes with it, so finished work no longer leaves open documents on the board.**
+- **A resumed helper moves only the task it works on.** Closed tasks no longer reopen because their helper was given something else.
+- **A helper that only checks no longer finishes your task.** A task you or the manager started stays open until work is done on it, and one waiting for you is yours again when a helper changed nothing.
+- **A folder opened with different capital letters is one project.** Its chats, tasks, questions, reminders and jobs stay together on a Mac instead of splitting in two, and the open work of a chat you remove goes on in another chat of the project. Two different folders with nearly the same name, such as `My App` and `my-app`, stay two projects, however you type their paths.
+- **The chat stays readable beside the Files and Tasks panels.** However far you drag a panel, and when you open the projects list or make the window smaller, the chat keeps its room. The panel gets the width you chose back as soon as there is space again.
+- **Plans and research no longer look like open work.** Each one now sits with the task it was written for, closes with it, and is not counted as a step.
+- **A question you are asked once now shows once, even when the reply ends by asking it again in other words.**
+- **The Reminders card says when there are more reminders than it shows, and finished work that waits for your answer says so.** A "+3 more" line in the card opens [Reminders](#/reminders).
+- **Your manager is now reminded of all its open work, also blocked, unchecked and long-untouched items, and keeps track of this over a restart.**
+- **A helper's report lists only the files it really changed. Pieces of code no longer count as files, so a new task is no longer refused as one that "already failed 2 times".**
+- **Schedules are clearer.** You pick a place in one press, the whole footer message of the form shows, and while the background service is off [Scheduled jobs](#/jobs) says so, with a Start button, instead of promising a run time.
+- **A helper is recorded on the task its brief is headed with; a task number inside a sentence, in a code example or from another project no longer opens a finished task.**
+- **Attached pictures and files finish on a bad connection.** After a drop they carry on by themselves from where they stopped.
+- **Helpers are no longer interrupted by mistake.** A tester taking pictures between clicks keeps working, and a resumed helper is timed from when it was resumed.
+- **When you send a request back, everything you asked for in it is checked again before it can be closed.**
+
 ## [3.34.0] - 2026-12-27
 
 ### Added

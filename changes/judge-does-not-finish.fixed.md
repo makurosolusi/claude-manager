@@ -1,1 +1,0 @@
-**A helper that only checks no longer finishes your task.** A task you or the manager started stays open until work is done on it, and one waiting for you is yours again when a helper changed nothing.

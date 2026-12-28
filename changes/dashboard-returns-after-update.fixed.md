@@ -1,1 +1,0 @@
-**After an update on a Mac, claude-manager now waits until the dashboard is really back before it calls it restarted.** It loads it again by itself if it did not return, and says so in one sentence if it still cannot start.

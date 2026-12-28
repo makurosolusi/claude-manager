@@ -1,1 +1,0 @@
-**A folder opened with different capital letters is one project.** Its chats, tasks, questions, reminders and jobs stay together on a Mac instead of splitting in two, and the open work of a chat you remove goes on in another chat of the project. Two different folders with nearly the same name, such as `My App` and `my-app`, stay two projects, however you type their paths.

@@ -1,1 +1,0 @@
-**Ask about something that waits for you in the message box.** Press Ask on it and it stands above the box of its chat, with three ready questions and room for your own words. **Ask more** under the answer keeps the topic. [Open Needs you](#/managers/needs-you)

@@ -1,1 +1,0 @@
-**The chat stays readable beside the Files and Tasks panels.** However far you drag a panel, and when you open the projects list or make the window smaller, the chat keeps its room. The panel gets the width you chose back as soon as there is space again.
