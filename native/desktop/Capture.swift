@@ -118,7 +118,7 @@ final class Camera {
   func screen() throws -> (jpeg: Data, w: Int, h: Int) {
     try alone(wait: 0) {
       let all = Display.all()
-      let owner = NSWorkspace.shared.frontmostApplication?.processIdentifier
+      let owner = frontApp()?.processIdentifier
       let front = windows().first { $0.pid == owner && $0.layer == 0 }
       guard let d = front.flatMap({ Display.of($0.frame, in: all) }) ?? all.first else { throw Refused(.locked, "No display is on.") }
       func secret() -> [CGRect]? {

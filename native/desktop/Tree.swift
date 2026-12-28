@@ -169,12 +169,24 @@ struct Display: Equatable {
 func rect(_ r: CGRect) -> Json { ["x": r.minX, "y": r.minY, "w": r.width, "h": r.height] }
 func near(_ a: CGRect, _ b: CGRect) -> Bool { [a.minX - b.minX, a.minY - b.minY, a.width - b.width, a.height - b.height].allSatisfy { abs($0) <= 1 } }
 
+/// The program in front now; nil when macOS names none, or not in time. The only place that asks for it, and never on the main thread.
+/// AppKit keeps its last answer until the main run loop goes round once more, and asking does not wake that loop: ours sleeps most of the
+/// time, so an answer could be minutes old. We let it go round first; an observer with the last place in the row sees when that is done.
+func frontApp() -> NSRunningApplication? {
+  let main = CFRunLoopGetMain(), round = DispatchSemaphore(value: 0)
+  let last = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeTimers.rawValue, false, .max) { _, _ in round.signal() }
+  CFRunLoopAddObserver(main, last, .commonModes)
+  CFRunLoopWakeUp(main)
+  guard round.wait(timeout: .now() + 0.5) == .success else { CFRunLoopObserverInvalidate(last); return nil } // an old answer is worse than none
+  return NSWorkspace.shared.frontmostApplication
+}
+
 /// The window that gets the keyboard now.
 struct Front {
   let pid: pid_t, app: String, bundleId: String, root: AXUIElement, window: AXUIElement, title: String, id: CGWindowID, frame: CGRect
 
   init() throws {
-    guard let a = NSWorkspace.shared.frontmostApplication else { throw Refused(.changed, "No app is in front.") }
+    guard let a = frontApp() else { throw Refused(.changed, "No app is in front.") }
     pid = a.processIdentifier; app = a.localizedName ?? ""; bundleId = a.bundleIdentifier ?? ""
     root = AXUIElementCreateApplication(pid)
     guard !isNever(pid: pid, owner: app, title: "") else { throw Refused(.never, "Agents may not touch this window.") }

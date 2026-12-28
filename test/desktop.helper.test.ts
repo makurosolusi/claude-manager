@@ -38,6 +38,10 @@ describe("the committed helper", () => {
     expect(readFileSync(join(import.meta.dir, "../scripts/build.desktop.ts"), "utf8")).not.toContain("CM_TRIAL");
   });
 
+  test("asks for the program in front in one place only, since macOS may answer with an old one", () => {
+    expect(swiftFiles().flatMap((path) => readFileSync(path, "utf8").match(/\bfrontmostApplication\b/g) ?? [])).toHaveLength(1);
+  });
+
   test.skipIf(process.platform !== "darwin")("ends at once when launchd did not start it", () => {
     const p = Bun.spawnSync([join(DESKTOP_BIN, "helper")], { stderr: "pipe", timeout: 5000 });
     expect(p.exitCode).toBe(78);

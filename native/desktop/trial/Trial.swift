@@ -538,6 +538,21 @@ private func selfTest() -> Never {
   let wide: Json = ["title": String(repeating: "漢", count: 600), "detail": String(repeating: "字", count: 600)]
   out["text too tall for the screen: a wider card"] = card(wide).frame.height > 800 && card(wide, fits: 800).frame.height <= 800 && card(wide, fits: 800).frame.width > bare.frame.width
 
+  // Which program is in front: AppKit drops its last answer only when the main run loop goes round, and an idle one sleeps. So it must have
+  // gone round after each question; this shows it without switching programs. While it cannot, there is no answer instead of an old one.
+  var rounds = 0, anew: [Bool] = [], blocked = false
+  CFRunLoopAddObserver(CFRunLoopGetMain(), CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeTimers.rawValue, true, 0) { _, _ in rounds += 1 }, .commonModes)
+  Thread.detachNewThread {
+    for _ in 1...3 { usleep(100_000); let before = rounds; _ = try? Front(); anew.append(rounds > before) }
+    let hold = DispatchSemaphore(value: 0), holds = DispatchSemaphore(value: 0)
+    DispatchQueue.main.async { holds.signal(); hold.wait() }
+    holds.wait(); blocked = frontApp() == nil; hold.signal()
+    DispatchQueue.main.async { CFRunLoopStop(CFRunLoopGetMain()) }
+  }
+  CFRunLoopRun()
+  out["the program in front is asked anew each time"] = anew == [true, true, true]
+  out["no old answer while the main thread is busy"] = blocked
+
   try? FileManager.default.removeItem(at: folder)
   print(String(decoding: try! JSONSerialization.data(withJSONObject: out, options: .sortedKeys), as: UTF8.self))
   exit(0)

@@ -8,7 +8,7 @@ struct Grants: Equatable { let ax: Bool, screen: Bool; var json: Json { ["ax": a
 func accessibilityWorks() -> Bool {
   guard AXIsProcessTrusted() else { return false }
   let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
-  for app in [NSWorkspace.shared.frontmostApplication, finder].compactMap({ $0 }) {
+  for app in [frontApp(), finder].compactMap({ $0 }) {
     var v: CFTypeRef?
     switch AXUIElementCopyAttributeValue(AXUIElementCreateApplication(app.processIdentifier), kAXRoleAttribute as CFString, &v) {
     case .success, .noValue, .attributeUnsupported: return true
