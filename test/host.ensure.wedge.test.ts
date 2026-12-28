@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { captureWedgeSample, WEDGE_SAMPLE_TIMEOUT_MS, WEDGE_SAMPLES_KEPT, type SampleDeps } from "../src/host/host.sample.ts";
-import { stopWedgedHost, type WedgeDeps } from "../src/host/host.ensure.ts";
-import { ensureHostDir } from "../src/host/host.paths.ts";
+import { readFileSync } from "node:fs";
+import { makeHostLeave, markLeaving, stopWedgedHost, type WedgeDeps } from "../src/host/host.ensure.ts";
+import { ensureHostDir, hostLogPath } from "../src/host/host.paths.ts";
 import { useTempHome } from "./test.home.ts";
+import { isWin } from "./test.platform.ts";
 
 // The stack sample taken before autopilot stops a wedged host (macOS only; never blocks recovery).
 
@@ -75,6 +77,7 @@ describe("captureWedgeSample", () => {
 
 describe("stopWedgedHost with a sample", () => {
   const HOST = 5000; // test-only pid
+  const LEAVE = isWin ? "SIGTERM" : "SIGUSR2";
 
   test("samples before any signal, then stops the host", async () => {
     ensureHostDir();
@@ -86,6 +89,45 @@ describe("stopWedgedHost with a sample", () => {
       sample: async (pid) => void events.push(`sample ${pid}`),
     };
     await stopWedgedHost(HOST, d);
-    expect(events).toEqual([`sample ${HOST}`, `kill ${HOST} SIGTERM`]);
+    expect(events).toEqual([`sample ${HOST}`, `kill ${HOST} ${LEAVE}`]);
+  });
+
+  test("a host that already said it is leaving is only waited for: no sample, no second signal", async () => {
+    ensureHostDir();
+    markLeaving(true); // names this process
+    const events: string[] = [];
+    let probes = 0;
+    await stopWedgedHost(process.pid, { kill: (_pid, sig) => void events.push(sig), alive: () => ++probes < 4, sample: async () => void events.push("sample") });
+    expect(events).toEqual([]);
+    expect(readFileSync(hostLogPath(), "utf8")).toContain("heard the request to leave and handed its chats over");
+  });
+
+  test("a host that heard but outlasts its handoff deadline is ended, and the log says so", async () => {
+    ensureHostDir();
+    markLeaving(true);
+    const events: string[] = [];
+    await stopWedgedHost(process.pid, { kill: (_pid, sig) => void events.push(sig), alive: () => !events.includes("SIGKILL"), hearMs: 0, leaveMs: 200 });
+    expect(events).toEqual(["SIGKILL"]);
+    expect(readFileSync(hostLogPath(), "utf8")).toContain("was not done by its deadline and was ended");
+  });
+
+  test("a pid that is no longer the host is not signalled, neither first nor after the wait", async () => {
+    ensureHostDir();
+    const events: string[] = [];
+    const kill = (_pid: number, sig: string) => void events.push(sig);
+    expect(await makeHostLeave(HOST, { kill, alive: () => true, isHost: () => false })).toBe("it had already ended by itself");
+    expect(events).toEqual([]);
+    // It ended on the first signal and its pid went to another process.
+    expect(await makeHostLeave(HOST, { kill, alive: () => true, isHost: () => events.length === 0, hearMs: 0 })).toContain("ended at once");
+    expect(events).toEqual([LEAVE]);
+  });
+
+  test("another host's leaving marker is no sign of this one", async () => {
+    ensureHostDir();
+    markLeaving(true);
+    const events: string[] = [];
+    await stopWedgedHost(HOST, { kill: (_pid, sig) => void events.push(sig), alive: () => !events.includes("SIGKILL"), hearMs: 200, leaveMs: 60_000 });
+    expect(events).toEqual([LEAVE, "SIGKILL"]);
+    expect(readFileSync(hostLogPath(), "utf8")).toContain("did not hear the request to leave within 0.2 s and was ended");
   });
 });

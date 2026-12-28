@@ -4,21 +4,20 @@ import { CliError } from "../cli.error.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import type { Warning } from "./health.ts";
 import { within } from "./chat.lines.ts";
-import { PTY_DRAIN_MAX_MS } from "./host.busy.ts";
-import { HANDOFF_HOOK_TIMEOUT_MS } from "./host.restart.files.ts";
 import { pingHost } from "./host.client.ts";
 import { guardHandlers } from "./host.dispatch.ts";
 import { trackRealPaths } from "../storage/path.real.ts";
 import { ensureHostDir, hostPidPath, hostRealpathPath, hostServeLockPath, hostSockPath } from "./host.paths.ts";
 import { serveHost, sockPathProblem, type HostHandlers } from "./host.socket.ts";
 import { emptyState, flushState, hostLog, loadState, readPid, removePidIf, writePid } from "./host.state.ts";
-import { isHostProcess } from "./host.ensure.ts";
+import { clearLeaving, HANDOFF_TIMEOUT_MS, isHostProcess, markLeaving } from "./host.ensure.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import type { ManagerRecord, PingResult } from "./host.types.ts";
 import type { BootReport } from "./host.handoff.types.ts";
 import { wireManagerHost, type ManagerHostOptions } from "./host.wiring.ts";
 
 export { REAP_INTERVAL_MS, VAULT_COPY_INTERVAL_MS, type ManagerHostOptions } from "./host.wiring.ts";
+export { HANDOFF_TIMEOUT_MS } from "./host.ensure.ts";
 
 /** How long a starting daemon probes an existing socket before treating it as dead. */
 const PROBE_TIMEOUT_MS = 1000;
@@ -28,8 +27,6 @@ const PROBE_TIMEOUT_MS = 1000;
  * it, and it ends well inside the HOST_STOP_WAIT_MS a `stop` or `restart` waits for the process to exit.
  */
 export const SHUTDOWN_STOP_TIMEOUT_MS = 20_000;
-/** Deadline of `onHandoff`: the handoff hooks, then a busy terminal manager's quiet-wait (PTY_DRAIN_MAX_MS), plus a margin. */
-export const HANDOFF_TIMEOUT_MS = HANDOFF_HOOK_TIMEOUT_MS + PTY_DRAIN_MAX_MS + 10_000;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export interface DaemonOptions {
@@ -121,6 +118,7 @@ export async function runDaemon(input: DaemonOptions | (() => DaemonOptions | Pr
       try {
         const handoff = o.handoff === true && opts.onHandoff !== undefined;
         hostLog(`stopping: ${why}${handoff ? " (handoff: children keep running)" : ""}`);
+        await step("saying it is leaving", () => markLeaving(handoff)); // first: whoever judged this host dead waits on it
         await step("marking the host as stopping", () => opts.onStopping?.());
         await step("closing the socket", () => server?.stop());
         // A handoff that runs late is logged, never escalated to a kill: the next host cuts and resumes what was not handed off.
@@ -159,6 +157,7 @@ export async function runDaemon(input: DaemonOptions | (() => DaemonOptions | Pr
       throw new CliError(`claude-manager host pid ${prev} is still running (stopping or not answering); not starting a second one`, 1, "conflict");
     }
     rmSync(hostPidPath(), { force: true });
+    clearLeaving(); // the last host's; its pid may be this one's
     if (typeof input === "function") opts = await input();
     const handlers: HostHandlers = {
       ...guardHandlers({ list: () => ({ managers: managers() }), ...opts.handlers }, () => stopping !== null),

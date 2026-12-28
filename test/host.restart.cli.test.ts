@@ -13,7 +13,7 @@ import { posixOnly } from "./test.platform.ts";
 // (the helper's wait once held a run from inside a host chat for 135 s after it was done).
 
 const unix = posixOnly("a real host serve and CLI processes");
-/** A restart that left nothing behind exits well inside this (the old bug: RESTART_HELPER_WAIT_MS, 135 s). */
+/** A restart that left nothing behind exits well inside this (the old bug: RESTART_HELPER_WAIT_MS, over 2 min). */
 const EXIT_WITHIN_MS = 20_000;
 const spawned: number[] = [];
 afterAll(() => {

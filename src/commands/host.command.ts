@@ -3,7 +3,9 @@ import { CliError } from "../cli.error.ts";
 import { hostCall, pingHost } from "../host/host.client.ts";
 import { startManagerHost } from "../host/host.daemon.ts";
 import { ensureHost, markStoppedByOwner } from "../host/host.ensure.ts";
-import { HOST_STOP_WAIT_MS, restartHostReport, restartLine, restartViaHelper, stopLeftChildren, waitHostExit, type EngineRestart, type RestartOutcome } from "../host/host.restart.ts";
+import { ensureHostDir, hostEnsureLockPath } from "../host/host.paths.ts";
+import { endHost, HOST_STOP_WAIT_MS, restartHostReport, restartLine, restartViaHelper, silentHostPid, stopLeftChildren, waitHostExit, type EngineRestart, type RestartOutcome } from "../host/host.restart.ts";
+import { withFileLock } from "../storage/file.lock.ts";
 import { restartDashboardOrDefer } from "../server/dashboard.update.ts";
 import { deferredDashboardLine } from "./install.command.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
@@ -15,7 +17,7 @@ import type { Command } from "./command.types.ts";
 const USAGE = `Usage: claude-manager host <subcommand>
 
   host start [--json]    Start the background host that owns manager sessions (no-op when running)
-  host stop [--json]     Suspend every manager and stop the host (with no host running, stops the chats a restart left running)
+  host stop [--json]     Suspend every manager and stop the host (also one that no longer answers, and the chats it or a restart left running)
   host status [--json]   pid, uptime and manager count, or "host not running"
   host restart [--json]  Restart the host at once and the dashboard service. Chats keep running and the new host adopts
                          them; a terminal chat gets up to 60 s to go quiet, then is cut and resumed with a note.
@@ -43,23 +45,47 @@ async function start(json: boolean): Promise<number> {
   return 0;
 }
 
-/** Stops the running host (managers suspended) and waits for its pid to exit: that pid, or null when no host answers. Also used by `uninstall`. */
-export async function stopRunningHost(): Promise<number | null> {
-  const live = await pingHost();
-  if (!live) return null;
-  // Before the shutdown ask: the dashboard tick must see an owner stop, not a crash, and leave the host down.
-  markStoppedByOwner();
+/** Asks host `pid`, which answers, to stop (managers suspended) and waits for it to exit. */
+async function askToStop(pid: number): Promise<number> {
   await hostCall({ verb: "shutdown", args: {} });
-  await waitHostExit(live.pid, stopWait.isAlive, stopWait.timeoutMs);
-  return live.pid;
+  await waitHostExit(pid, stopWait.isAlive, stopWait.timeoutMs);
+  return pid;
+}
+
+/** How long a stop that got no answer waits for another stop, start or replacement of the host: past the longest of them. */
+const SILENT_STOP_LOCK_MS = 3 * 60_000;
+const SILENT_STOP_NOTE = "The host does not answer. Stopping it; this can take about 40 seconds.";
+
+/**
+ * Stops the host (managers suspended) and waits for its pid to exit: `pid` is null when no host runs. Without an answer
+ * it decides under the ensure lock: a second stop waits instead of signalling again (a second SIGTERM means "exit now"),
+ * and a host being started or replaced is up, then asked as usual, its chats not taken for left-overs. A host that runs
+ * but does not answer is ended (`endHost`). Then, as with no host (a restart whose new host never came up), the chats
+ * left running unsupervised are stopped: `killed`. Also used by `uninstall`.
+ */
+export async function stopRunningHost(): Promise<{ pid: number | null; killed: string[] }> {
+  // The mark goes before the host is asked or ended: the dashboard tick must see an owner stop, not a crash.
+  const ask = async (pid: number) => (markStoppedByOwner(), { pid: await askToStop(pid), killed: [] });
+  const live = await pingHost();
+  if (live) return ask(live.pid);
+  ensureHostDir();
+  return withFileLock(hostEnsureLockPath(), async () => {
+    const late = await pingHost(); // only slow, or a new one while this waited for the lock
+    if (late) return ask(late.pid);
+    const pid = silentHostPid();
+    if (pid !== null) {
+      markStoppedByOwner();
+      console.error(SILENT_STOP_NOTE);
+      await endHost(pid);
+    }
+    return { pid, killed: await stopDeps.reapLeft() };
+  }, { timeoutMs: SILENT_STOP_LOCK_MS });
 }
 
 async function stop(json: boolean): Promise<number> {
   markStoppedByOwner(); // even with no host running: a later dashboard tick must not start one
-  const pid = await stopRunningHost();
+  const { pid, killed } = await stopRunningHost();
   if (pid === null) {
-    // A restart whose new host never came up leaves its chats running unsupervised: stop them too.
-    const killed = await stopDeps.reapLeft();
     const tail = killed.length ? `; stopped ${killed.length} chat${killed.length === 1 ? "" : "s"} left running` : "";
     return out(json, { stopped: false, running: false, killed }, `host not running${tail}`), 0;
   }
@@ -67,7 +93,7 @@ async function stop(json: boolean): Promise<number> {
   return 0;
 }
 
-/** What `host stop` with no host running stops: chat children a handoff left, proven ours (stopLeftChildren). Tests replace it. */
+/** What `host stop` stops when no host runs, or once a silent one is gone: chat children a handoff left, proven ours (stopLeftChildren). Tests replace it. */
 export const stopDeps = { reapLeft: (): Promise<string[]> => stopLeftChildren() };
 
 /** What `host restart` runs; tests replace it. */
@@ -157,19 +183,24 @@ export function guardProcess(shutdown: (why: string) => Promise<void>, log: (lin
 
 /**
  * Foreground daemon; SIGTERM/SIGINT stop it gracefully. A signal while it is already stopping (a second signal, or one
- * after a `shutdown` request) stops it at once: children killed, state saved, exit 1. Once stopped the process exits
- * (1 after repeated uncaught exceptions), so nothing left running can keep it alive after host.pid is gone.
+ * after a `shutdown` request) stops it at once: children killed (during a handoff: left for the next host), state saved,
+ * exit 1. SIGUSR2 comes from a process that found this host not answering (host.ensure.ts): it leaves and hands its
+ * chats over; while already stopping it changes nothing. Windows has no SIGUSR2; there the host is simply ended. Once
+ * stopped the process exits (1 after repeated uncaught exceptions), so nothing left running can keep it alive after
+ * host.pid is gone.
  */
 async function serve(): Promise<number> {
   installProblemLog("host");
   const daemon = await startManagerHost();
   const guard = guardProcess((why) => daemon.shutdown(why));
+  const stop = (why: string, o?: { handoff: boolean }) => void daemon.shutdown(why, o).catch((err: unknown) => console.error(`host shutdown: ${(err as Error).message}`));
   const onSignal = (sig: NodeJS.Signals) => {
     if (daemon.stopping()) return void daemon.forceStop(`${sig} while stopping`).finally(() => process.exit(1));
-    void daemon.shutdown(sig).catch((err: unknown) => console.error(`host shutdown: ${(err as Error).message}`));
+    stop(sig);
   };
   process.on("SIGTERM", onSignal);
   process.on("SIGINT", onSignal);
+  if (process.platform !== "win32") process.on("SIGUSR2", () => stop("SIGUSR2, it was found not answering", { handoff: true }));
   await daemon.closed;
   guard.remove();
   process.exit(guard.state.fatal ? 1 : 0);

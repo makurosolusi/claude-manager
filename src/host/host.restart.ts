@@ -5,7 +5,7 @@ import { signalGroup } from "../machine/process.group.ts";
 import { hookCommand } from "../policy/policy.hook.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { hostCall, pingHost } from "./host.client.ts";
-import { ensureHost, isHostProcess, startBlocker } from "./host.ensure.ts";
+import { ensureHost, HOST_HEAR_MS, HOST_KILL_WAIT_MS, isHostProcess, makeHostLeave, startBlocker, type WedgeDeps } from "./host.ensure.ts";
 import { HANDOFF_TIMEOUT_MS, SHUTDOWN_STOP_TIMEOUT_MS } from "./host.daemon.ts";
 import { within } from "./chat.lines.ts";
 import { chatRoot, childPaths, sameProcess } from "./chat.stdio.ts";
@@ -26,11 +26,9 @@ const PROBE_TIMEOUT_MS = 1000;
 export const HOST_STOP_WAIT_MS = 25_000;
 /**
  * After SIGTERM, how long before SIGKILL: past the host's own shutdown deadline plus the state save, so a host that
- * takes the TERM as its first stop request (a graceful stop) is never cut off mid-flush. A stopping host exits at once.
+ * takes the TERM as its stop request (a graceful stop) is never cut off mid-flush, also one too old to show a sign.
  */
 export const HOST_TERM_GRACE_MS = SHUTDOWN_STOP_TIMEOUT_MS + 5000;
-/** How long a SIGKILLed host may take to be gone. */
-const HOST_KILL_WAIT_MS = 3000;
 
 /** Waits until `pid` is gone; throws a 409 CliError naming the pid after `timeoutMs`. */
 export async function waitHostExit(pid: number, isAlive: (pid: number) => boolean = pidAlive, timeoutMs = HOST_STOP_WAIT_MS): Promise<void> {
@@ -49,55 +47,78 @@ export interface EndHostDeps {
   /** Still the host (`… host serve`)? Checked before each signal, so a recycled pid is never signalled. */
   isHost: (pid: number) => boolean;
   signal: (pid: number, sig: NodeJS.Signals) => void;
-  waitMs: number;
+  /** How long it may take to be gone, or to show that it heard the stop (`leaving`). */
   graceMs: number;
+  /** test-only: how long one that heard may take to be gone (else as `makeHostLeave`). */
+  leaveMs?: number;
   killWaitMs: number;
 }
 const REAL_END: EndHostDeps = {
   alive: pidAlive, isHost: (pid) => isHostProcess(pid), signal: (pid, sig) => void signalGroup(pid, sig),
-  waitMs: HOST_STOP_WAIT_MS, graceMs: HOST_TERM_GRACE_MS, killWaitMs: HOST_KILL_WAIT_MS,
+  graceMs: HOST_TERM_GRACE_MS, killWaitMs: HOST_KILL_WAIT_MS,
+};
+
+/** True once `pid` is gone, false when it still runs after `ms`. */
+async function exitsWithin(pid: number, alive: (pid: number) => boolean, ms: number): Promise<boolean> {
+  try {
+    await waitHostExit(pid, alive, ms);
+    return true;
+  } catch (err) {
+    if (err instanceof CliError) return false;
+    throw err;
+  }
+}
+
+/**
+ * Ends host `pid`, which does not answer, for good (`host stop`; a restart uses `replaceHost`). The steps are
+ * `makeHostLeave`'s, with SIGTERM, a graceful stop that ends its chats, in place of the handover signal: one that is
+ * already leaving is only waited for (a SIGTERM then means "exit now"), and one that neither exits nor shows a sign within
+ * `graceMs` gets SIGKILL (Windows: both are `taskkill /T /F`). Throws, naming the pid, when even SIGKILL failed. Chats
+ * that a handover or a SIGKILL leaves running are the caller's to stop (`stopLeftChildren`).
+ */
+export async function endHost(pid: number, d: EndHostDeps = REAL_END): Promise<void> {
+  const kill = (p: number, leave: NodeJS.Signals) => {
+    const sig = leave === "SIGKILL" ? leave : "SIGTERM";
+    hostLog(`stop: host pid ${p} does not answer and still runs; sending ${sig}`);
+    d.signal(p, sig);
+  };
+  await makeHostLeave(pid, { kill, alive: d.alive, isHost: d.isHost, hearMs: d.graceMs, leaveMs: d.leaveMs });
+  await waitHostExit(pid, (p) => d.alive(p) && d.isHost(p), d.killWaitMs);
+}
+
+/**
+ * A restart signals the host process alone (Unix), never its group. Windows has no handover signal: the tree is ended
+ * with `taskkill /T /F`, chats included, and the next host lists them as cut.
+ */
+const REAL_REPLACE: WedgeDeps = {
+  kill: process.platform === "win32" ? (pid, sig) => void signalGroup(pid, sig) : (pid, sig) => void process.kill(pid, sig),
+  alive: pidAlive, isHost: (pid) => isHostProcess(pid),
 };
 
 /**
- * Ends host `pid`. `stopping` (it took a `shutdown` request): waits up to `waitMs` for it to exit first. Then SIGTERM,
- * which a stopping host takes as "exit now" (children killed, state saved) and any other host as a graceful stop; then,
- * only after `graceMs` (past its shutdown deadline), SIGKILL (Windows: both are `taskkill /T /F`). Each signal goes only
- * while the pid is still the host. Throws, naming the pid, when even SIGKILL failed. Children a SIGKILL leaves behind
- * are reaped by the next host at boot (`reapOrphans`).
+ * Gets host `pid` out of the way of the next one without cutting its chats: never SIGTERM, which ends them. `stopping`
+ * (it took a `shutdown` request): waits up to `waitMs` for it to exit; past that its deadline is over. A host still
+ * there is made to leave (`makeHostLeave`). Throws, naming the pid, when even SIGKILL failed.
  */
-export async function endHost(pid: number, stopping: boolean, d: EndHostDeps = REAL_END): Promise<void> {
-  const gone = async (ms: number) => {
-    try {
-      await waitHostExit(pid, d.alive, ms);
-      return true;
-    } catch (err) {
-      if (err instanceof CliError) return false;
-      throw err;
-    }
-  };
-  if (stopping && (await gone(d.waitMs))) return;
-  for (const [sig, ms] of [["SIGTERM", d.graceMs], ["SIGKILL", d.killWaitMs]] as const) {
-    if (!d.alive(pid)) return;
-    if (!d.isHost(pid)) return void hostLog(`host pid ${pid} is no longer the host; not sending ${sig}`);
-    hostLog(`host pid ${pid} still running; sending ${sig}`);
-    d.signal(pid, sig);
-    if (await gone(ms)) return;
-  }
-  await waitHostExit(pid, d.alive, 0); // throws, naming the pid
+export async function replaceHost(pid: number, stopping: boolean, waitMs: number, d: WedgeDeps = REAL_REPLACE): Promise<void> {
+  if (stopping && (await exitsWithin(pid, d.alive, waitMs))) return;
+  const how = await makeHostLeave(pid, stopping ? { ...d, leaveMs: 0 } : d);
+  hostLog(`restart: replacing host pid ${pid}, ${stopping ? `still running ${waitMs / 1000} s after it was asked to stop` : "not answering"}: ${how}`);
+  await waitHostExit(pid, (p) => d.alive(p) && (d.isHost?.(p) ?? true), HOST_KILL_WAIT_MS);
 }
 
 /** The pid in host.pid when that process is alive and is the host (one that stopped answering, e.g. while stopping). */
-function silentHostPid(): number | null {
+export function silentHostPid(): number | null {
   const pid = readPid();
   return pid !== null && pidAlive(pid) && isHostProcess(pid) ? pid : null;
 }
 
-/** How long a handing-off host may take to exit before it gets SIGTERM: past its own handoff deadline. */
+/** How long a handing-off host may take to exit before it is ended: past its own handoff deadline. */
 export const HANDOFF_EXIT_WAIT_MS = HANDOFF_TIMEOUT_MS + 5000;
 /** After the new host answers, how long to wait for its boot report (the adoption of the old host's children). */
 export const BOOT_REPORT_WAIT_MS = 10_000;
 /** How long a caller inside a host chat waits for its detached restart helper. */
-export const RESTART_HELPER_WAIT_MS = HANDOFF_EXIT_WAIT_MS + HOST_TERM_GRACE_MS + 30_000;
+export const RESTART_HELPER_WAIT_MS = HANDOFF_EXIT_WAIT_MS + HOST_HEAR_MS + HOST_KILL_WAIT_MS + 30_000;
 
 /** A finished host restart: the new pid and what happened to the children. */
 export interface RestartOutcome { pid: number; report: RestartReport }
@@ -108,7 +129,7 @@ export interface EngineRestart extends RestartOutcome { serviceRestarted: boolea
 export interface RestartHostDeps {
   ping: () => Promise<PingResult | null>;
   call: typeof hostCall;
-  /** Ends the old host (`endHost`), waiting up to `waitMs` for a host that took the shutdown request. */
+  /** Gets the old host out of the way (`replaceHost`), waiting up to `waitMs` for a host that took the shutdown request. */
   end: (pid: number, stopping: boolean, waitMs: number) => Promise<void>;
   start: () => Promise<{ pid: number }>;
   /** Why `start` would be refused (`startBlocker`), checked before the old host is stopped; fakes may leave it out. */
@@ -119,7 +140,7 @@ export interface RestartHostDeps {
 }
 const REAL_RESTART: RestartHostDeps = {
   ping: () => pingHost({ timeoutMs: PROBE_TIMEOUT_MS }), call: hostCall,
-  end: (pid, stopping, waitMs) => endHost(pid, stopping, { ...REAL_END, waitMs }),
+  end: (pid, stopping, waitMs) => replaceHost(pid, stopping, waitMs),
   start: () => ensureHost({ allowStart: true, deliberate: true }), blocker: startBlocker,
   silentPid: silentHostPid, now: Date.now, sleep: (ms) => Bun.sleep(ms),
 };
@@ -157,7 +178,8 @@ export function buildReport(ms: number, running: number, handoff: { handedOff: s
  * Restarts the host so it runs the live binary (`host restart`, install/update's last step). A host that speaks the
  * handoff protocol (`ping.handoff`) leaves its chat children running and the new one adopts them; an older host stops
  * them (a one-time cut, so the first upgrade still works). While it runs, the `restarting` marker lets MCP tools and
- * hooks retry instead of failing. A host that no longer answers gets SIGTERM (`endHost`): never two hosts at once.
+ * hooks retry instead of failing. A host that no longer answers hands over or is ended, its chats left
+ * running (`replaceHost`): never two hosts at once.
  * Returns null when no host ran. A restart that could not start the next host is refused before the old one is
  * stopped (CliError naming the pid that keeps running). `report.ms` runs from `since` (the CLI passes its own start
  * time, so it is what the owner waits) to the new host's first ping.
@@ -179,7 +201,7 @@ export async function restartHostReport(d: RestartHostDeps = REAL_RESTART, since
     await d.end(pid, live !== null, handoff ? HANDOFF_EXIT_WAIT_MS : HOST_STOP_WAIT_MS);
     const next = await d.start();
     const ms = d.now() - t0;
-    const summary = handoff ? takeHandoffSummary() : null;
+    const summary = takeHandoffSummary(); // a silent host that heard the signal writes one too; null without a handoff
     const report = buildReport(ms, running, summary, await bootReport(d), !handoff && running > 0);
     writeLastRestart({ at: new Date(d.now()).toISOString(), pid: next.pid, report }); // the dashboard shows it, whoever restarted
     return { pid: next.pid, report };

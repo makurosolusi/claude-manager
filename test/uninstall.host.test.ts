@@ -1,11 +1,11 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { stopWait } from "../src/commands/host.command.ts";
+import { stopDeps, stopWait } from "../src/commands/host.command.ts";
 import { runUninstall } from "../src/commands/uninstall.command.ts";
 import { loadConfig } from "../src/config/config.store.ts";
 import { pingHost } from "../src/host/host.client.ts";
 import { runDaemon } from "../src/host/host.daemon.ts";
-import { hostPidPath } from "../src/host/host.paths.ts";
+import { hostPidPath, hostStoppedPath } from "../src/host/host.paths.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { useTempHome } from "./test.home.ts";
@@ -45,8 +45,23 @@ describe("uninstall stops the host", () => {
     }
   });
 
-  test("with no host running, uninstall says nothing about it", async () => {
+  test("with no host running, uninstall says nothing about it and leaves no stopped-by-owner mark", async () => {
     await install(resolveTarget("user"), await loadConfig());
-    expect(await uninstallLog([])).not.toContain("the host");
+    const text = await uninstallLog([]);
+    expect(text).not.toContain("the host");
+    expect(text).not.toContain("left running");
+    expect(existsSync(hostStoppedPath())).toBe(false);
+  });
+
+  test("with no host running, chats left running are stopped, and it says so", async () => {
+    await install(resolveTarget("user"), await loadConfig());
+    const saved = stopDeps.reapLeft;
+    stopDeps.reapLeft = async () => ["m1", "m2"];
+    try {
+      expect(await uninstallLog([])).toContain("Stopped 2 chats left running");
+    } finally {
+      stopDeps.reapLeft = saved;
+    }
+    expect(existsSync(hostStoppedPath())).toBe(false);
   });
 });

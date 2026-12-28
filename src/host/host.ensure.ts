@@ -9,7 +9,9 @@ import { processCommandOf } from "../system/proc.info.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { HostDownError, pingHost } from "./host.client.ts";
-import { captureWedgeSample } from "./host.sample.ts";
+import { PTY_DRAIN_MAX_MS } from "./host.busy.ts";
+import { HANDOFF_HOOK_TIMEOUT_MS } from "./host.restart.files.ts";
+import { captureWedgeSample, WEDGE_SAMPLE_TIMEOUT_MS } from "./host.sample.ts";
 import { sockPathProblem } from "./host.socket.ts";
 import type { PingResult } from "./host.types.ts";
 import { ensureHostDir, hostDir, hostEnsureLockPath, hostLogPath, hostPidPath, hostSockPath, hostStoppedPath, removeHostSock } from "./host.paths.ts";
@@ -33,6 +35,9 @@ export function hostSpawnArgv(): string[] {
   return [command, ...args];
 }
 
+/** `host serve` as two whole arguments: `dashboard --host server1` is no host. */
+const SERVE_COMMAND = new RegExp(`(^|\\s)${SERVE_ARGS.join(" ")}(\\s|$)`);
+
 /**
  * True when `pid` runs `… host serve` (guards against a recycled pid in a stale host.pid). On Windows a failed process
  * listing, or a live pid whose command line Windows does not show, answers true: a live host's pid and socket files must
@@ -42,13 +47,13 @@ export function isHostProcess(pid: number, platform: string = process.platform, 
   if (platform === "win32") {
     try {
       const p = winProcess(pid, { fresh: true, run });
-      return p !== null && (!p.command || p.command.includes(SERVE_ARGS.join(" ")));
+      return p !== null && (!p.command || SERVE_COMMAND.test(p.command));
     } catch (err) {
       hostLog(`host pid ${pid}: could not read its command line, treating it as the host: ${err instanceof Error ? err.message : String(err)}`);
       return true;
     }
   }
-  return processCommandOf(pid)?.includes(SERVE_ARGS.join(" ")) ?? false;
+  return SERVE_COMMAND.test(processCommandOf(pid) ?? "");
 }
 
 function withCause(text: string): string {
@@ -60,7 +65,44 @@ function withCause(text: string): string {
 export const HOST_WEDGED_MS = 120_000;
 /** Last, patient ping before a wedged host is stopped: a slow but alive host answers within this and is kept. */
 export const HOST_WEDGED_PROBE_MS = 8000;
-const HOST_STOP_GRACE_MS = 10_000;
+/** Deadline of a host's handoff: the handoff hooks, then a busy terminal manager's quiet-wait, plus a margin. */
+export const HANDOFF_TIMEOUT_MS = HANDOFF_HOOK_TIMEOUT_MS + PTY_DRAIN_MAX_MS + 10_000;
+/**
+ * "Leave, and hand your work over": what a silent host gets, never SIGTERM, which is a full stop that ends every chat.
+ * `host serve` answers it with a handoff; a host too old to know it dies of it at once (the signal's default), which cuts
+ * no chat child either. Windows has no such signal: there the host is ended at once (any signal is a TerminateProcess),
+ * its chats end with it (their pipes break) and the next host lists them as cut by a host restart.
+ */
+const LEAVE_SIGNAL: NodeJS.Signals = process.platform === "win32" ? "SIGTERM" : "SIGUSR2";
+/** How long a silent host has to show that it heard the signal (`leaving`); a frozen event loop never does and is killed. */
+export const HOST_HEAR_MS = 15_000;
+/** How long a host that heard may take to be gone: its whole handoff deadline, plus the state save. */
+const HOST_LEAVE_MS = HANDOFF_TIMEOUT_MS + 5000;
+/** How long a SIGKILLed host may take to be gone. */
+export const HOST_KILL_WAIT_MS = 3000;
+
+const leavingPath = () => join(hostDir(), "leaving");
+
+/**
+ * The host's sign that it is on its way out (`<pid> handoff|stop`), written first thing when a stop begins, so another
+ * process can tell a host that heard from a frozen one. It stays after the exit; the next host removes it at boot.
+ */
+export function markLeaving(handoff: boolean): void {
+  writeFileSync(leavingPath(), `${process.pid} ${handoff ? "handoff" : "stop"}\n`, { mode: 0o600 });
+}
+export const clearLeaving = (): void => rmSync(leavingPath(), { force: true });
+
+/** How host `pid` said it is leaving, or null while it showed no sign. */
+function leaving(pid: number): "handoff" | "stop" | null {
+  try {
+    const seen = /^(\d+) (handoff|stop)\n$/.exec(readFileSync(leavingPath(), "utf8"));
+    return seen && Number(seen[1]) === pid ? (seen[2] as "handoff" | "stop") : null;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw new Error(`read the leaving marker of host pid ${pid} (${leavingPath()}): ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+  }
+}
+
 const wedgedPath = () => join(hostDir(), "unanswered.json");
 const clearWedged = () => rmSync(wedgedPath(), { force: true });
 
@@ -88,35 +130,72 @@ export function wedgedLongEnough(pid: number, now = Date.now()): boolean {
   return count >= 2 && now - first >= HOST_WEDGED_MS;
 }
 
-/** What `stopWedgedHost` needs of the system; tests pass fakes. */
+/** What `makeHostLeave` needs of the system; tests pass fakes. */
 export interface WedgeDeps {
   kill: (pid: number, signal: NodeJS.Signals) => void;
   alive: (pid: number) => boolean;
+  /** Still the host (`… host serve`)? Checked before each signal, so a recycled pid is never signalled. Fakes may leave it out. */
+  isHost?: (pid: number) => boolean;
   /** Takes a stack sample of the host before it is stopped; never throws. Absent: none is taken. */
   sample?: (pid: number) => Promise<unknown>;
+  /** test-only: replaces HOST_HEAR_MS. */
+  hearMs?: number;
+  /** Replaces HOST_LEAVE_MS: 0 for a host that already had its deadline; tests shorten it. */
+  leaveMs?: number;
 }
 
-const REAL_WEDGE: WedgeDeps = { kill: (pid, sig) => process.kill(pid, sig), alive: pidAlive, sample: (pid) => captureWedgeSample(pid) };
+const REAL_WEDGE: WedgeDeps = { kill: (pid, sig) => process.kill(pid, sig), alive: pidAlive, isHost: (pid) => isHostProcess(pid), sample: (pid) => captureWedgeSample(pid) };
 
 /**
- * Stops a wedged host: the host process only (SIGTERM, SIGKILL after a grace), never its manager children. They run in
- * their own process groups on files, not pipes, so they outlive it; the next host adopts each from its checkpoint
- * (manager.checkpoint.ts) or, without one, reaps it at boot after checking its command line (`reapOrphans`).
- * Runs under the ensure lock, so a second ensure caller can't spawn a host while this one stops it.
+ * Makes a host leave without cutting its chats and says how that went ("it …"). It gets LEAVE_SIGNAL once: a slow host hears it,
+ * says so (`leaving`) and has its whole handoff deadline; one that shows no sign within HOST_HEAR_MS is frozen and gets
+ * SIGKILL, as does one that outlasts the deadline. Only the host process is signalled, never its children. Chat children
+ * run in their own process groups on files, not pipes, so they outlive it either way; the next host adopts each from its
+ * handoff, else from its checkpoint (manager.checkpoint.ts) or, without one, reaps it at boot after checking its command
+ * line (`reapOrphans`). A terminal chat can't outlive a killed host, which owns its PTY: the next one lists it as cut.
+ * A host that already gave the sign gets no second one: a caller that takes over from one that died waiting only waits on.
  */
-export async function stopWedgedHost(hostPid: number, d: WedgeDeps = REAL_WEDGE): Promise<void> {
+export async function makeHostLeave(hostPid: number, d: WedgeDeps): Promise<string> {
+  const { hearMs = HOST_HEAR_MS, leaveMs = HOST_LEAVE_MS, isHost = () => true } = d;
   const signal = (pid: number, sig: NodeJS.Signals) => {
     try {
       d.kill(pid, sig);
     } catch (err) {
-      hostLog(`wedged host ${hostPid}: ${sig} to pid ${pid} failed: ${err instanceof Error ? err.message : String(err)}`);
+      hostLog(`host ${hostPid}: ${sig} to pid ${pid} failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
-  if (d.sample) await d.sample(hostPid); // before any signal: a restart destroys the frozen stack
-  signal(hostPid, "SIGTERM");
-  for (const deadline = Date.now() + HOST_STOP_GRACE_MS; d.alive(hostPid) && Date.now() < deadline;) await Bun.sleep(POLL_MS);
-  if (d.alive(hostPid)) signal(hostPid, "SIGKILL");
-  const detail = `stopped host pid ${hostPid}, unanswered for ${HOST_WEDGED_MS / 1000} s; its managers keep running and the new host takes them over; restarting it`;
+  if (!leaving(hostPid)) {
+    if (d.sample) await d.sample(hostPid); // before any signal: a restart destroys the frozen stack
+    if (!d.alive(hostPid) || !isHost(hostPid)) return "it had already ended by itself";
+    signal(hostPid, LEAVE_SIGNAL);
+  }
+  for (const end = Date.now() + hearMs; d.alive(hostPid) && !leaving(hostPid) && Date.now() < end;) await Bun.sleep(POLL_MS);
+  const heard = leaving(hostPid);
+  if (heard) for (const end = Date.now() + leaveMs; d.alive(hostPid) && Date.now() < end;) await Bun.sleep(POLL_MS);
+  const late = d.alive(hostPid) && isHost(hostPid);
+  if (late) signal(hostPid, "SIGKILL");
+  const chats = process.platform === "win32" ? "its chats ended with it and the new host lists them" : "its chats are taken over from their checkpoints";
+  return heard
+    ? late ? `it heard the request to leave but was not done by its deadline and was ended; what it had not handed over is taken over from its checkpoints`
+      : heard === "handoff" ? "it heard the request to leave and handed its chats over" : "it was already stopping, chats included, and finished that"
+    : late ? `it did not hear the request to leave within ${hearMs / 1000} s and was ended; ${chats}` : `it ended at once, without a handover; ${chats}`;
+}
+
+/**
+ * Autopilot replaces a wedged host: `makeHostLeave`, then a log line and a decision that say what happened. Runs under
+ * the ensure lock, so a second ensure caller can't spawn a host while this one stops it. Throws, naming the pid, when the
+ * host is still there HOST_KILL_WAIT_MS later: its files must stay and no second host may start.
+ */
+export async function stopWedgedHost(hostPid: number, d: WedgeDeps = REAL_WEDGE): Promise<void> {
+  const how = await makeHostLeave(hostPid, d);
+  const still = () => d.alive(hostPid) && (d.isHost?.(hostPid) ?? true);
+  for (const end = Date.now() + HOST_KILL_WAIT_MS; still(); await Bun.sleep(POLL_MS)) {
+    if (Date.now() < end) continue;
+    const tried = `host pid ${hostPid} does not answer and still runs ${HOST_KILL_WAIT_MS / 1000} s after it was asked to leave and then sent SIGKILL; no new host was started`;
+    hostLog(`autopilot: ${tried}`);
+    throw new HostDownError(`claude-manager ${tried}`);
+  }
+  const detail = `replacing host pid ${hostPid}, unanswered for ${HOST_WEDGED_MS / 1000} s: ${how}`;
   hostLog(`autopilot: ${detail}`);
   await recordAutopilot("recovered", null, detail);
 }
@@ -124,13 +203,13 @@ export async function stopWedgedHost(hostPid: number, d: WedgeDeps = REAL_WEDGE)
 /**
  * Nobody answers on the socket: remove host.pid/host.sock left by a dead host. A live host process that doesn't answer
  * is reported; with `allowStart` and autopilot on, once it stayed silent for HOST_WEDGED_MS (two sightings) and misses
- * one last HOST_WEDGED_PROBE_MS ping, it is stopped and respawned. Returns the ping when that last probe answered.
+ * one last HOST_WEDGED_PROBE_MS ping, it is made to leave (`stopWedgedHost`) and respawned. Returns the ping when that last probe answered.
  */
 async function cleanStale(allowStart: boolean): Promise<PingResult | null> {
   const pid = readPid();
   if (pid !== null && pidAlive(pid) && isHostProcess(pid)) {
     if (!wedgedLongEnough(pid) || !allowStart || !autopilotOn()) {
-      throw new HostDownError(`claude-manager host pid ${pid} is running but not answering on ${hostSockPath()}; stop it with: kill ${pid}`);
+      throw new HostDownError(`claude-manager host pid ${pid} is running but not answering on ${hostSockPath()}; replace it with: claude-manager host restart`);
     }
     const slow = await pingHost({ timeoutMs: HOST_WEDGED_PROBE_MS });
     if (slow) {
@@ -248,6 +327,8 @@ export async function ensureHost({ allowStart, explicit = true, deliberate = fal
         clearWedged();
         return { started: false, pid: again.pid };
       }
+      // Again: the owner may have stopped the host while this background caller waited for the lock.
+      if (allowStart && !explicit && isStoppedByOwner()) return { started: false, pid: 0, stoppedByOwner: true };
       const slow = await cleanStale(allowStart);
       if (slow) return { started: false, pid: slow.pid };
       if (!allowStart) throw new HostDownError(withCause("claude-manager host is not running"));
@@ -255,7 +336,9 @@ export async function ensureHost({ allowStart, explicit = true, deliberate = fal
       const proc = await spawnHost();
       return { started: true, pid: await waitForHost(proc) };
     },
-    // A waiter outlasts the holder's worst case: slow probe, wedged-host stop, then a start.
-    { timeoutMs: HOST_WEDGED_PROBE_MS + HOST_STOP_GRACE_MS + HOST_START_TIMEOUT_MS + 5000 },
+    // A waiter outlasts the holder's worst case: slow probe, stack sample, a wedged host that hears late and hands over
+    // for its whole deadline, then a start. About 2 min; the holder of a live lock is never broken, so a caller that
+    // gives up earlier (its own deadline, Ctrl-C) neither signals nor starts anything.
+    { timeoutMs: HOST_WEDGED_PROBE_MS + WEDGE_SAMPLE_TIMEOUT_MS + HOST_HEAR_MS + HOST_LEAVE_MS + HOST_START_TIMEOUT_MS + 5000 },
   );
 }

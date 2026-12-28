@@ -196,6 +196,18 @@ describe("host daemon (in process)", () => {
     expect(readFileSync(hostLogPath(), "utf8")).toContain("shutdown: stopping managers failed: not done after 50 ms; killed what was left; saving state anyway");
   });
 
+  test("a stopping host says so before anything else, and how; the next host removes the marker", async () => {
+    const marker = join(ctx.app, "host", "leaving");
+    for (const handoff of [true, false]) {
+      let seen = "";
+      const d = await runDaemon({ onStopping: () => void (seen = readFileSync(marker, "utf8")), onHandoff: () => {}, onShutdown: () => {} });
+      expect(existsSync(marker)).toBe(false); // the previous round's is gone
+      await d.shutdown("test", { handoff });
+      expect(seen).toBe(`${process.pid} ${handoff ? "handoff" : "stop"}\n`);
+      expect(existsSync(marker)).toBe(true); // still there for a process that looks after the exit
+    }
+  });
+
   test("from source, starting the host needs the dev opt-in", () => {
     delete process.env.CLAUDE_MANAGER_DEV_POLICY;
     expect(() => hostSpawnArgv()).toThrow(HOST_SOURCE_ERROR);

@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { managersTick, resetStoppedNote } from "../src/commands/dashboard.managers.tick.ts";
@@ -8,7 +8,8 @@ import { hostCommand, restartDeps, restartEngine } from "../src/commands/host.co
 import { HOST_SESSION_ENV } from "../src/host/host.owned.ts";
 import { HostDownError } from "../src/host/host.client.ts";
 import { clearStoppedByOwner, ensureHost, isStoppedByOwner, markStoppedByOwner } from "../src/host/host.ensure.ts";
-import { hostPidPath, hostStartsPath, hostStoppedPath } from "../src/host/host.paths.ts";
+import { ensureHostDir, hostEnsureLockPath, hostPidPath, hostStartsPath, hostStoppedPath } from "../src/host/host.paths.ts";
+import { withFileLock } from "../src/storage/file.lock.ts";
 import { closeMenu } from "../src/web/components/manager.session.header.tsx";
 import { HostDown } from "../src/web/components/manager.session.states.tsx";
 import { HostDownPanel } from "../src/web/components/managers.states.tsx";
@@ -85,6 +86,21 @@ describe("host stop marker", () => {
     expect(await ensureHost({ allowStart: true, explicit: false })).toEqual({ started: false, pid: 0, stoppedByOwner: true });
     expect([existsSync(hostStartsPath()), existsSync(hostPidPath())]).toEqual([false, false]);
     expect(isStoppedByOwner()).toBe(true);
+  });
+
+  test("a stop that lands while a background ensure waits for the lock: still nothing cleaned or spawned", async () => {
+    ensureHostDir();
+    writeFileSync(hostPidPath(), "999999999\n"); // a dead host's file: cleaning would remove it
+    let ensured: ReturnType<typeof ensureHost> | undefined;
+    await withFileLock(hostEnsureLockPath(), async () => {
+      ensured = ensureHost({ allowStart: true, explicit: false });
+      await Bun.sleep(300); // past its first check
+      markStoppedByOwner();
+    });
+    const r = await ensured!.catch((e: unknown) => e);
+    if (!(r instanceof Error) && (r as { started: boolean }).started) process.kill((r as { pid: number }).pid, "SIGTERM"); // a failing run leaves no host
+    expect(r).toEqual({ started: false, pid: 0, stoppedByOwner: true });
+    expect([existsSync(hostStartsPath()), existsSync(hostPidPath())]).toEqual([false, true]);
   });
 
   test("an explicit ensure clears the marker before it tries to start", async () => {

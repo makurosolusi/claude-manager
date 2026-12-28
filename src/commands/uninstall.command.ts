@@ -54,7 +54,8 @@ export async function runUninstall(args: string[], deps: { env?: NodeJS.ProcessE
     // The host runs that binary too: a `host serve` left behind would keep managers going with nothing installed.
     const host = await stopRunningHost().catch((e: unknown) => new Error(`could not stop the host: ${e instanceof Error ? e.message : String(e)}`));
     if (host instanceof Error) console.log(`${host.message}; stop it with: claude-manager host stop`);
-    else if (host !== null) console.log(`Stopped the host (pid ${host}); managers suspended`);
+    else if (host.pid !== null) console.log(`Stopped the host (pid ${host.pid}); managers suspended`);
+    else if (host.killed.length) console.log(`Stopped ${host.killed.length} chat${host.killed.length === 1 ? "" : "s"} left running`);
     if (await removeServiceIfInstalled()) console.log("Removed the dashboard service");
     // The PATH link goes with the last install; a file in that spot that is not our link is never touched.
     if (unlinkLive()) console.log("Removed the claude-manager link from PATH");

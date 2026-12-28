@@ -1,17 +1,24 @@
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Checkpointer } from "../src/brain/brain.checkpoint.ts";
 import { CANCELLED_CAUSE, defaultRun } from "../src/claude/claude.oneshot.ts";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { MIN_CLAUDE } from "../src/host/health.context.ts";
 import { hostCall, pingHost } from "../src/host/host.client.ts";
-import { SHUTDOWN_STOP_TIMEOUT_MS, startManagerHost, type DaemonHandle } from "../src/host/host.daemon.ts";
+import { runDaemon, SHUTDOWN_STOP_TIMEOUT_MS, startManagerHost, type DaemonHandle } from "../src/host/host.daemon.ts";
 import { STOP_SIGINT_AFTER_MS } from "../src/host/chat.timeouts.ts";
-import { endHost } from "../src/host/host.restart.ts";
-import { hostPidPath } from "../src/host/host.paths.ts";
+import { hostCommand, stopDeps, stopWait } from "../src/commands/host.command.ts";
+import { runUninstall } from "../src/commands/uninstall.command.ts";
+import { loadConfig } from "../src/config/config.store.ts";
+import { isHostProcess, markLeaving } from "../src/host/host.ensure.ts";
+import { endHost, HOST_TERM_GRACE_MS } from "../src/host/host.restart.ts";
+import { ensureHostDir, hostEnsureLockPath, hostLogPath, hostPidPath, hostStoppedPath } from "../src/host/host.paths.ts";
+import { install } from "../src/install/install.service.ts";
+import { resolveTarget } from "../src/install/install.target.ts";
 import { loadState } from "../src/host/host.state.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
+import { withFileLock } from "../src/storage/file.lock.ts";
 import { brainFixture, disposers, KEY, message, turnEnd } from "./host.brain.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 import { posixOnly } from "./test.platform.ts";
@@ -201,37 +208,99 @@ describe("host stop deadline (in process)", () => {
 });
 
 describe("end a host by pid", () => {
-  test("a stopping host is waited for, then SIGTERM, then SIGKILL after the grace; a host that exits in time gets no signal", async () => {
+  test("SIGTERM, then SIGKILL after the grace; one that exits on the SIGTERM gets nothing more, one already gone nothing at all", async () => {
     const sent: string[] = [];
     let living = true;
-    const deps = { alive: () => living, isHost: () => true, signal: (_p: number, s: NodeJS.Signals) => void sent.push(s), waitMs: 50, graceMs: 50, killWaitMs: 50 };
-    await expect(endHost(4242, true, deps)).rejects.toThrow("host pid 4242 is still stopping");
+    const deps = { alive: () => living, isHost: () => true, signal: (_p: number, s: NodeJS.Signals) => void sent.push(s), graceMs: 50, killWaitMs: 50 };
+    await expect(endHost(4242, deps)).rejects.toThrow("host pid 4242 is still stopping");
     expect(sent).toEqual(["SIGTERM", "SIGKILL"]);
     sent.length = 0;
-    await endHost(4242, true, { ...deps, signal: (_p, s) => (sent.push(s), void (living = s !== "SIGTERM")) });
+    await endHost(4242, { ...deps, signal: (_p, s) => (sent.push(s), void (living = s !== "SIGTERM")) });
     expect(sent).toEqual(["SIGTERM"]);
     sent.length = 0;
-    await endHost(4242, true, deps); // living is false now
+    await endHost(4242, deps); // living is false now
     expect(sent).toEqual([]);
   });
 
-  test("a host that is not stopping gets SIGTERM first (its stop request); SIGKILL only after a grace past the shutdown deadline", async () => {
+  test("SIGKILL comes only after a grace past the host's own shutdown deadline", async () => {
     const sent: { sig: string; at: number }[] = [];
     const t0 = Date.now();
     let living = true;
-    const deps = { alive: () => living, isHost: () => true, signal: (_p: number, sig: NodeJS.Signals) => void (sent.push({ sig, at: Date.now() - t0 }), sig === "SIGKILL" && (living = false)), waitMs: 60_000, graceMs: 300, killWaitMs: 50 };
-    await endHost(4242, false, deps);
+    await endHost(4242, { alive: () => living, isHost: () => true, signal: (_p, sig) => void (sent.push({ sig, at: Date.now() - t0 }), sig === "SIGKILL" && (living = false)), graceMs: 300, killWaitMs: 50 });
     expect(sent.map((x) => x.sig)).toEqual(["SIGTERM", "SIGKILL"]);
-    expect(sent[0]!.at).toBeLessThan(1000); // no wait for a stop that was never asked
     expect(sent[1]!.at).toBeGreaterThanOrEqual(300);
-    const { HOST_TERM_GRACE_MS } = await import("../src/host/host.restart.ts");
     expect(HOST_TERM_GRACE_MS).toBeGreaterThan(SHUTDOWN_STOP_TIMEOUT_MS);
+  });
+
+  test("a host that already said it is leaving is only waited for, past the grace; SIGKILL once its deadline is over", async () => {
+    ensureHostDir();
+    markLeaving(false); // names this process
+    const sent: string[] = [];
+    const t0 = Date.now();
+    const deps = { isHost: () => true, signal: (_p: number, s: NodeJS.Signals) => void sent.push(s), graceMs: 50, killWaitMs: 50 };
+    await endHost(process.pid, { ...deps, alive: () => Date.now() - t0 < 500 });
+    expect(sent).toEqual([]);
+    await expect(endHost(process.pid, { ...deps, alive: () => true, leaveMs: 200 })).rejects.toThrow("is still stopping");
+    expect(sent).toEqual(["SIGKILL"]);
   });
 
   test("a pid that is no longer the host is never signalled", async () => {
     const sent: string[] = [];
-    await endHost(4242, false, { alive: () => true, isHost: () => false, signal: (_p, s) => void sent.push(s), waitMs: 50, graceMs: 50, killWaitMs: 50 });
+    await endHost(4242, { alive: () => true, isHost: () => false, signal: (_p, s) => void sent.push(s), graceMs: 50, killWaitMs: 50 });
     expect(sent).toEqual([]);
+  });
+
+  test("`host stop` with a pid file that names another program, a dead pid or nothing: no host running, no signal", async () => {
+    ensureHostDir();
+    const other = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 30000)"], { stdout: "ignore", stderr: "ignore" });
+    const dead = Bun.spawn([process.execPath, "-e", ""], { stdout: "ignore", stderr: "ignore" });
+    await dead.exited;
+    const lines: string[] = [];
+    const log = spyOn(console, "log").mockImplementation((l: string) => void lines.push(l));
+    try {
+      for (const pid of [other.pid, dead.pid, null]) {
+        if (pid === null) rmSync(hostPidPath(), { force: true });
+        else writeFileSync(hostPidPath(), `${pid}\n`);
+        expect(await hostCommand.run(["stop"])).toBe(0);
+      }
+      expect(lines).toEqual(["host not running", "host not running", "host not running"]);
+      expect([other.exitCode, other.signalCode, alive(other.pid)]).toEqual([null, null, true]);
+    } finally {
+      log.mockRestore();
+      other.kill("SIGKILL");
+    }
+  });
+
+  test("`host stop` while a host is being replaced (no pid file yet): it waits, asks the new host, and takes no chat for a left-over", async () => {
+    ensureHostDir();
+    const lines: string[] = [];
+    let reaped = 0;
+    const log = spyOn(console, "log").mockImplementation((l: string) => void lines.push(l));
+    const saved = { reapLeft: stopDeps.reapLeft, isAlive: stopWait.isAlive };
+    stopDeps.reapLeft = async () => (reaped++, ["m1"]);
+    stopWait.isAlive = () => existsSync(hostPidPath()); // the daemon runs in this process
+    let d: Awaited<ReturnType<typeof runDaemon>> | undefined;
+    let stop: Promise<number> | undefined;
+    try {
+      await withFileLock(hostEnsureLockPath(), async () => {
+        stop = Promise.resolve(hostCommand.run(["stop"]));
+        await Bun.sleep(500);
+        expect([lines, reaped]).toEqual([[], 0]);
+        d = await runDaemon();
+      });
+      expect(await stop).toBe(0);
+      await d!.closed;
+      expect([lines, reaped]).toEqual([[`host stopped (pid ${process.pid}); managers suspended`], 0]);
+      lines.length = 0;
+      expect(await hostCommand.run(["stop", "--json"])).toBe(0); // nothing runs now: left-over chats are reaped
+      expect(lines.map((l) => JSON.parse(l))).toEqual([{ stopped: false, running: false, killed: ["m1"] }]);
+      expect(existsSync(hostEnsureLockPath())).toBe(false);
+    } finally {
+      log.mockRestore();
+      stopDeps.reapLeft = saved.reapLeft;
+      stopWait.isAlive = saved.isAlive;
+      await d?.shutdown("test");
+    }
   });
 });
 
@@ -279,7 +348,7 @@ unix.describe("real host process", () => {
     expect(fresh).toBeGreaterThan(0);
     spawned.push(fresh);
     expect(Date.now() - t0).toBeLessThan(PROMPT_MS); // the 60 s one-shot was killed, not waited for
-    expect(alive(old)).toBe(false);
+    expect(await gone(old, 2000)).toBe(true);
     expect(await gone(oneshots()[0]!.pid, 3000)).toBe(true);
     expect(alive(fresh)).toBe(true);
     expect((await pingHost())?.pid).toBe(fresh);
@@ -308,6 +377,80 @@ unix.describe("real host process", () => {
     expect(await gone(m.pid!, 2000)).toBe(true);
     expect(readFileSync(join(home.app, "host", "host.log"), "utf8")).toContain("stopping now: SIGTERM while stopping");
   }, 30_000);
+
+  const SILENT_NOTE = "The host does not answer. Stopping it; this can take about 40 seconds.";
+  const hostLogText = () => readFileSync(hostLogPath(), "utf8");
+  /** Silent as a stuck host is: a stopped process answers nothing and takes no signal but SIGKILL until SIGCONT. */
+  const freeze = (pid: number) => process.kill(pid, "SIGSTOP");
+
+  test("`host stop` on a frozen host: SIGKILL after its grace, the chat it leaves is stopped too, and it says stopped", async () => {
+    const { bin } = fakeClaudeBin();
+    const env = hostEnv(bin);
+    const pid = await startHost(env);
+    const m = await startBusyManager();
+    freeze(pid);
+    const t0 = Date.now();
+    const p = Bun.spawn([process.execPath, join(REPO, "src", "cli.ts"), "host", "stop"], { cwd: REPO, env, stdout: "pipe", stderr: "pipe" });
+    const err = p.stderr.getReader();
+    expect(new TextDecoder().decode((await err.read()).value)).toBe(`${SILENT_NOTE}\n`);
+    expect([alive(pid), Date.now() - t0 < HOST_TERM_GRACE_MS]).toEqual([true, true]); // said at the start, not at the end
+    expect([await new Response(p.stdout).text(), await p.exited, (await err.read()).done]).toEqual([`host stopped (pid ${pid}); managers suspended\n`, 0, true]);
+    expect(Date.now() - t0).toBeGreaterThan(HOST_TERM_GRACE_MS);
+    expect([await gone(pid, 2000), await gone(m.pid!, 2000)]).toEqual([true, true]);
+    expect(hostLogText()).toContain(`host pid ${pid} does not answer and still runs; sending SIGKILL`);
+    expect(existsSync(hostStoppedPath())).toBe(true); // the dashboard leaves it down
+  }, 70_000);
+
+  test("`host stop` twice on a silent host that wakes: one SIGTERM, a graceful stop, no error, no SIGKILL", async () => {
+    const { bin } = fakeClaudeBin();
+    const env = hostEnv(bin);
+    const pid = await startHost(env);
+    freeze(pid);
+    const stops = [cli(env, "stop"), cli(env, "stop")];
+    for (const end = Date.now() + 30_000; !hostLogText().includes("sending SIGTERM") && Date.now() < end;) await Bun.sleep(50);
+    await Bun.sleep(1000); // the second is waiting by now
+    process.kill(pid, "SIGCONT");
+    const done = await Promise.all(stops);
+    expect(done.map((r) => r.code)).toEqual([0, 0]);
+    expect(done.map((r) => r.err).sort()).toEqual(["", SILENT_NOTE]); // only the one that ends it says so
+    expect(done.map((r) => r.out).sort()).toEqual(["host not running", `host stopped (pid ${pid}); managers suspended`]);
+    expect(await gone(pid, 2000)).toBe(true);
+    expect(hostLogText().match(/sending SIG\w+/g)).toEqual(["sending SIGTERM"]);
+    expect(hostLogText()).toContain("stopping: SIGTERM");
+    expect(hostLogText()).not.toContain("stopping now");
+  }, 70_000);
+
+  test("`host stop` on a host only slow to answer: asked as usual, no signal", async () => {
+    const { bin } = fakeClaudeBin();
+    const env = hostEnv(bin);
+    const pid = await startHost(env);
+    freeze(pid);
+    const stop = cli(env, "stop");
+    for (const end = Date.now() + 30_000; !existsSync(hostEnsureLockPath()) && Date.now() < end;) await Bun.sleep(25); // the first ping went unanswered
+    process.kill(pid, "SIGCONT");
+    expect(await stop).toEqual({ code: 0, err: "", out: `host stopped (pid ${pid}); managers suspended` });
+    expect(hostLogText()).toContain("stopping: stop requested");
+    expect(hostLogText()).not.toContain("sending SIG");
+  }, 60_000);
+
+  test("`uninstall --purge-data` with a silent host: the host is gone before the files are", async () => {
+    const { bin } = fakeClaudeBin();
+    const pid = await startHost(hostEnv(bin));
+    await install(resolveTarget("user"), await loadConfig());
+    freeze(pid);    const lines: string[] = [];
+    const log = spyOn(console, "log").mockImplementation((l: string) => {
+      lines.push(l);
+      // Not alive(pid): macOS keeps a killed process' pid for some ms while it exits (ps: state E), though none of its code runs any more.
+      if (l.startsWith("Stopped the host")) expect([isHostProcess(pid), existsSync(home.app)]).toEqual([false, true]);
+    });
+    try {
+      expect(await runUninstall(["--purge-data"], { env: {} })).toBe(0);
+    } finally {
+      log.mockRestore();
+    }
+    expect(lines).toContain(`Stopped the host (pid ${pid}); managers suspended`);
+    expect(existsSync(home.app)).toBe(false);
+  }, 70_000);
 
   test("a second host never starts while the old pid still runs, even with the socket closed", async () => {
     const { bin } = fakeClaudeBin();
