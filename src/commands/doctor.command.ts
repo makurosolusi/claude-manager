@@ -2,7 +2,10 @@ import { hidden } from "../machine/process.group.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { withConfigLock } from "../config/config.apply.ts";
-import { loadConfig } from "../config/config.store.ts";
+import { type Config, loadConfig } from "../config/config.store.ts";
+import { liveApi } from "../control/control.call.ts";
+import { defaultDesktopDeps, installedHelperVersion } from "../desktop/desktop.install.ts";
+import type { DesktopStatus } from "../desktop/desktop.types.ts";
 import { type InstallRecord, loadManifest } from "../install/install.manifest.ts";
 import { parseSettings, readText } from "../install/install.target.ts";
 import { checkHookRuns } from "./doctor.hook.run.ts";
@@ -120,6 +123,37 @@ function checkProvider(): DoctorCheck {
     : { ok: true, label: "provider: Anthropic API" };
 }
 
+/** The running dashboard's view of Desktop: only it may talk to the helper. */
+const desktopStatus = async (): Promise<DesktopStatus> => {
+  const { status, body } = await liveApi()("GET", "/api/desktop");
+  if (status !== 200) throw new Error(`the dashboard answered ${status}`);
+  return body as DesktopStatus;
+};
+const bundledHelperVersion = async () => (await Bun.file(join(defaultDesktopDeps().bundle, "version")).text()).trim();
+
+/** One line, only when Desktop is on. */
+export async function checkDesktop(
+  config: Config,
+  read: () => Promise<DesktopStatus> = desktopStatus,
+  installed: () => string | null = installedHelperVersion,
+  bundled: () => Promise<string> = bundledHelperVersion,
+): Promise<DoctorCheck[]> {
+  if (config.desktop?.enabled !== true) return [];
+  const version = installed();
+  const again = "Fix: turn Desktop off and on again on the dashboard's Desktop page";
+  if (!version) return [{ ok: false, label: `Desktop: on, but the helper app is missing. ${again}` }];
+  try {
+    const want = await bundled();
+    if (want !== version) return [{ ok: "warn", label: `Desktop: on, but helper ${version} is not this release's ${want}. ${again}` }];
+    const { grants } = await read();
+    const yes = (b: boolean) => (b ? "yes" : "no");
+    const all = grants.ax && grants.screen;
+    return [{ ok: all || "warn", label: `Desktop: on, helper ${version}, Accessibility ${yes(grants.ax)}, Screen Recording ${yes(grants.screen)}${all ? "" : ". Fix: open the dashboard's Desktop page and follow the permission steps"}` }];
+  } catch (err) {
+    return [{ ok: "warn", label: `Desktop: on, helper ${version}, permissions unknown (${(err as Error).message}). ${fixRun("claude-manager service restart")}` }];
+  }
+}
+
 const tag = (c: DoctorCheck) => (c.ok === true ? "ok  " : c.ok === "warn" ? "warn" : "FAIL");
 
 export const doctorCommand: Command = {
@@ -146,6 +180,8 @@ export const doctorCommand: Command = {
     if (server.length) sections.push(["Server", server]); // Linux only
     const noPs = checkPs();
     if (noPs.length) sections.push(["System", noPs]);
+    const desktop = await checkDesktop(config);
+    if (desktop.length) sections.push(["Desktop", desktop]);
     const sounds = await checkSounds();
     if (sounds.length) sections.push(["Sounds", sounds]);
     const qa = await checkQaBrowsers(undefined, undefined, (pids) => stopQaBrowsers(pids));

@@ -18,12 +18,12 @@ const POLL_MS = 100;
 const AGENT_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 /**
- * Run by the agent: `sign.sh <keychain> <sha1> <identifier> <file> <result>`, password on stdin. Unlocks the keychain,
+ * Run by the agent: `sign.sh <keychain> <sha1> <identifier> <file> <result> [runtime]`, password on stdin. Unlocks the keychain,
  * puts it on the user search list only when it was not there, signs, removes it again, then writes codesign's exit code
  * to <result> (the caller waits for that file) and its errors to <result>.err.
  */
 export const SIGN_SCRIPT = `#!/bin/bash
-KC=$1; SHA1=$2; ID=$3; FILE=$4; OUT=$5
+KC=$1; SHA1=$2; ID=$3; FILE=$4; OUT=$5; RT=$6
 code=70
 ADDED=0
 list() { security list-keychains -d user | sed -e 's/^[[:space:]]*"//' -e 's/"$//'; }
@@ -43,7 +43,7 @@ case "$(printf '%s\\n' \${BEFORE[@]+"\${BEFORE[@]}"})" in *"$KC"*) ;; *)
   ADDED=1
   security list-keychains -d user -s \${BEFORE[@]+"\${BEFORE[@]}"} "$KC" 2>>"$OUT.err" || exit
 esac
-codesign --force --keychain "$KC" --sign "$SHA1" --identifier "$ID" "$FILE" 2>>"$OUT.err"
+codesign --force \${RT:+--options runtime} --keychain "$KC" --sign "$SHA1" --identifier "$ID" "$FILE" 2>>"$OUT.err"
 code=$?
 `;
 
@@ -106,7 +106,7 @@ export async function cleanStaleAgents(workDir: string, io: Pick<AgentIo, "run" 
 }
 
 /** Signs `file` with the identity `sha1` in `keychain` through a one-shot gui-domain agent; throws when it cannot. */
-export async function signViaAgent(file: string, id: { sha1: string; keychain: string; identifier: string }, password: string, workDir: string, io: AgentIo): Promise<void> {
+export async function signViaAgent(file: string, id: { sha1: string; keychain: string; identifier: string; runtime?: true }, password: string, workDir: string, io: AgentIo): Promise<void> {
   const domain = io.domain ?? defaultDomain();
   await cleanStaleAgents(workDir, io);
   const label = `${SIGN_AGENT_PREFIX}${process.pid}-${randomBytes(4).toString("hex")}`;
@@ -117,7 +117,7 @@ export async function signViaAgent(file: string, id: { sha1: string; keychain: s
   try {
     writeFileSync(script, SIGN_SCRIPT, { mode: 0o700 });
     writeFileSync(stdin, `${password}\n`, { mode: 0o600 });
-    writeFileSync(plist, signAgentPlist(label, ["/bin/bash", script, id.keychain, id.sha1, id.identifier, file, result], stdin, log), { mode: 0o600 });
+    writeFileSync(plist, signAgentPlist(label, ["/bin/bash", script, id.keychain, id.sha1, id.identifier, file, result, ...(id.runtime ? ["runtime"] : [])], stdin, log), { mode: 0o600 });
     const boot = await io.run(["launchctl", "bootstrap", domain, plist]);
     if (boot.code !== 0) throw new Error(`no gui login session to sign in (launchctl bootstrap ${domain}: exit ${boot.code}: ${firstLine(boot.err)})`);
     loaded = true;

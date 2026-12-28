@@ -97,6 +97,8 @@ export interface Config extends Partial<ManagersSettings> {
   voice?: Partial<import("../voice/voice.config.ts").VoiceSettings>;
   /** Speech provider order (src/speech/speech.config.ts), kept raw; `speechSettings` validates. Owner-only. Absent = defaults. */
   speech?: { listen?: unknown; speak?: unknown; auto?: unknown; primary?: unknown; models?: unknown; voices?: unknown; baseUrls?: unknown; customOpen?: unknown; livePreview?: unknown; bargeIn?: unknown; endOnLeave?: unknown; cues?: unknown };
+  /** The Desktop feature (src/desktop); absent = off. Only `enableDesktop` turns it on. */
+  desktop?: { enabled: boolean };
   /** Default migrations already run (`key@version`, src/config/config.migrate.ts); a stored old default is unset only the first time. */
   migrations?: string[];
 }
@@ -165,6 +167,7 @@ function withDefaults(stored: Partial<Config>): Config {
     ...(saved.telegram !== undefined ? { telegram: saved.telegram } : {}), // raw; `telegramSettings` validates
     ...(saved.voice !== undefined ? { voice: saved.voice } : {}), // raw; `voiceSettings` validates
     ...(saved.speech !== undefined ? { speech: saved.speech } : {}), // raw; `speechSettings` validates
+    ...(saved.desktop?.enabled === true ? { desktop: { enabled: true } } : {}), // anything else reads as off
     ...pickManagers(saved), // raw; `managersSettings` validates
     ...(saved.migrations?.length ? { migrations: saved.migrations } : {}),
   };

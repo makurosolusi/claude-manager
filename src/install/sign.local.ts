@@ -129,10 +129,10 @@ function cleanStaleWork(dir: string, alive: (pid: number) => boolean): void {
   }
 }
 
-/** Fails unless `file` carries CODE_SIGN_ID and passes `codesign --verify --strict`. */
-export async function verifySigned(file: string, io: Pick<SignIo, "run">): Promise<void> {
+/** Fails unless `file` carries `identifier` and passes `codesign --verify --strict`. */
+export async function verifySigned(file: string, io: Pick<SignIo, "run">, identifier: string = CODE_SIGN_ID): Promise<void> {
   const d = await io.run(["codesign", "-dv", file]);
-  if (d.code !== 0 || !d.err.split("\n").includes(`Identifier=${CODE_SIGN_ID}`)) throw new Error(`${file} is not signed as ${CODE_SIGN_ID}`);
+  if (d.code !== 0 || !d.err.split("\n").includes(`Identifier=${identifier}`)) throw new Error(`${file} is not signed as ${identifier}`);
   const v = await io.run(["codesign", "--verify", "--strict", file]);
   if (v.code !== 0) throw new Error(`codesign --verify ${file}: ${v.err.trim()}`);
 }
@@ -186,12 +186,12 @@ export async function ensureIdentity(io: SignIo, until: number = Date.now() + SI
  * Signs with the local identity, through a one-shot agent in the gui session (src/install/sign.agent.ts). When the agent
  * reports the identity or keychain unusable, the record (and a bad keychain) is dropped so the next run makes a new one.
  */
-async function signWithIdentity(file: string, id: LocalIdentity, io: SignIo, until: number): Promise<void> {
+async function signWithIdentity(file: string, id: LocalIdentity, io: SignIo, until: number, as: SignAs): Promise<void> {
   const password = await io.readSecret(SIGN_KEYCHAIN_SECRET);
   if (!password) throw new Error(`secret ${SIGN_KEYCHAIN_SECRET} is missing`);
   const timeoutMs = Math.min(io.agent?.timeoutMs ?? SIGN_AGENT_TIMEOUT_MS, left(until, "start the signing agent"));
   try {
-    await signViaAgent(file, { ...id, identifier: CODE_SIGN_ID }, password, signDir(), { run: io.run, ...io.agent, timeoutMs });
+    await signViaAgent(file, { ...id, ...as }, password, signDir(), { run: io.run, ...io.agent, timeoutMs });
   } catch (err) {
     const msg = (err as Error).message;
     if (IDENTITY_BROKEN.test(msg)) {
@@ -203,10 +203,13 @@ async function signWithIdentity(file: string, id: LocalIdentity, io: SignIo, unt
   }
 }
 
+/** What a signature carries; `runtime` adds the hardened runtime. */
+type SignAs = { identifier: string; runtime?: true };
+
 /** Makes or reuses the identity and signs with it, holding the signing lock so a concurrent install or update waits. */
-async function signLocked(file: string, io: SignIo, until: number): Promise<void> {
+async function signLocked(file: string, io: SignIo, until: number, as: SignAs = { identifier: CODE_SIGN_ID }): Promise<void> {
   const lock = join(signDir(), "sign.lock");
-  await withFileLock(lock, async () => signWithIdentity(file, await ensureIdentity(io, until), io, until), { timeoutMs: left(until, "wait for the signing lock"), staleMs: LOCK_STALE_MS });
+  await withFileLock(lock, async () => signWithIdentity(file, await ensureIdentity(io, until), io, until, as), { timeoutMs: left(until, "wait for the signing lock"), staleMs: LOCK_STALE_MS });
 }
 
 /**
@@ -233,5 +236,20 @@ export async function signLocal(file: string, io?: SignIo, platform: string = pr
       io.warn(`code signing failed (${(err as Error).message}; ad hoc: ${(adhocErr as Error).message}); installed with the release's own signature`);
       return "unsigned";
     }
+  }
+}
+
+/**
+ * Signs an app bundle with the local identity and the hardened runtime. Unlike `signLocal` it throws on any failure and
+ * never signs ad hoc: macOS would forget the app's permissions at its next update.
+ */
+export async function signBundle(app: string, identifier: string, io?: SignIo): Promise<void> {
+  try {
+    if (!io && localSignDisabled()) throw new Error(`local signing is off (${LOCAL_SIGN_ENV}=off, or HOME is not the user's own)`);
+    const signIo = io ?? defaultSignIo();
+    await signLocked(app, signIo, Date.now() + (signIo.deadlineMs ?? SIGN_DEADLINE_MS), { identifier, runtime: true });
+    await verifySigned(app, signIo, identifier);
+  } catch (err) {
+    throw new Error(`could not sign ${app} as ${identifier}: ${(err as Error).message}`, { cause: err });
   }
 }

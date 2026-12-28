@@ -11,6 +11,7 @@ import { unlinkLive, unlinkLiveWindows } from "../install/live.link.ts";
 import { removeSshPath } from "../install/ssh.path.ts";
 import { uninstall } from "../install/uninstall.service.ts";
 import { callerOf } from "../control/control.caller.ts";
+import { removeDesktop } from "../desktop/desktop.install.ts";
 import { assertOwnerUninstalls } from "../policy/policy.owner.ts";
 import { removeServiceIfInstalled } from "../service/service.manager.ts";
 import type { Command } from "./command.types.ts";
@@ -27,6 +28,14 @@ export async function runUninstall(args: string[], deps: { env?: NodeJS.ProcessE
     },
   });
   const target = resolveTarget(values.scope!);
+  // The helper has strong macOS permissions, so it goes first, with the last install (like the dashboard service).
+  const others = Object.values((await loadManifest()).installs).filter((r) => r.settingsPath !== target.settingsPath);
+  if (!values["dry-run"] && !others.length) {
+    const caller = callerOf(deps.env);
+    if (caller.agent) assertOwnerUninstalls(await loadConfig(), caller);
+    const left = await removeDesktop();
+    if (left.length) console.log(`Desktop was not removed completely:\n  ${left.join("\n  ")}`);
+  }
   // One lock for the whole write phase (uninstall.service never takes it, so nothing re-enters).
   const write = async () => {
     const caller = callerOf(deps.env);

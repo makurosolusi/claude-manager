@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { checkClaude, claudeVersionOnce } from "../src/commands/doctor.command.ts";
+import { checkClaude, checkDesktop, claudeVersionOnce } from "../src/commands/doctor.command.ts";
+import { loadConfig } from "../src/config/config.store.ts";
+import type { DesktopStatus } from "../src/desktop/desktop.types.ts";
 import { installFakes } from "./secrets.fake.ts";
 import { useTempHome } from "./test.home.ts";
 import { posixOnly, scriptBin } from "./test.platform.ts";
@@ -29,6 +31,20 @@ test("claude --version is spawned once however many checks ask", async () => {
   expect(await checkClaude(version)).toEqual({ ok: true, label: "claude 2.1.332 (Claude Code)" });
   expect((await checkClaude(claudeVersionOnce(null))).ok).toBe(false);
 }, 60_000); // Windows compiles the stub
+
+test("the Desktop line: nothing when off; else version and permissions, or the problem and its fix", async () => {
+  const status = (ax: boolean, screen: boolean) => async () => ({ grants: { ax, screen } }) as DesktopStatus;
+  const down = async (): Promise<DesktopStatus> => { throw new Error("the dashboard is not running"); };
+  const off = await loadConfig();
+  const v = async () => "aaaaaaaaaaaa";
+  const line = async (read: () => Promise<DesktopStatus>, installed: string | null) => (await checkDesktop({ ...off, desktop: { enabled: true } }, read, () => installed, v))[0]!;
+  expect(await checkDesktop(off, status(true, true))).toEqual([]);
+  expect(await line(status(true, true), "aaaaaaaaaaaa")).toEqual({ ok: true, label: "Desktop: on, helper aaaaaaaaaaaa, Accessibility yes, Screen Recording yes" });
+  expect((await line(status(true, false), "aaaaaaaaaaaa")).label).toContain("Screen Recording no. Fix:");
+  expect((await line(status(true, true), null)).label).toContain("helper app is missing. Fix:");
+  expect((await line(status(true, true), "old")).label).toContain("not this release's aaaaaaaaaaaa. Fix:");
+  expect((await line(down, "aaaaaaaaaaaa")).label).toContain("permissions unknown (the dashboard is not running). Fix");
+});
 
 /** Runs `doctor` against a stub claude, an empty `ps` and the fake secret tools; `display` is the X11 DISPLAY the child sees (none = headless Linux). */
 async function runDoctor(display?: string) {
