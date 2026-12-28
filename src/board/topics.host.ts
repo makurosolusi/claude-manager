@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { withoutMarks } from "../attachments/picture.marks.ts";
 import { shortName } from "../tasks/tasks.inbox.ts";
 import { OPEN_STATUSES, workerKeyOf } from "../tasks/tasks.types.ts";
 import type { Topic } from "./board.types.ts";
@@ -39,8 +40,9 @@ export function buildTopics(db: Database, managerId: string): Topic[] {
     ORDER BY q.id DESC LIMIT ${TOPICS_LIMIT}`)
     .all(managerId, managerId)
     .map((r) => {
-      const name = r.label ?? autoName(r.title);
-      const title = plain(r.title);
-      return { id: r.id, name, ...(title !== name ? { title } : {}), hue: (r.n % 4) as Topic["hue"], steps: JSON.parse(r.steps) as number[], runs: (JSON.parse(r.runs) as string[]).map(workerKeyOf) };
+      // A picture's mark says nothing here; a title of marks alone still names the request.
+      const title = plain(withoutMarks(r.title));
+      const name = r.label ?? autoName(title || r.title);
+      return { id: r.id, name, ...(title && title !== name ? { title } : {}), hue: (r.n % 4) as Topic["hue"], steps: JSON.parse(r.steps) as number[], runs: (JSON.parse(r.runs) as string[]).map(workerKeyOf) };
     });
 }

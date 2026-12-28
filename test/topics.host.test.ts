@@ -57,6 +57,28 @@ describe("buildTopics", () => {
     expect("title" in topics[3]!).toBe(false);
   });
 
+  test("a picture's mark never shows in the title or the name, and an empty title is left out", () => {
+    const s = setup();
+    const labelled = (title: string, label: string) => setLabel(s.db, s.ask(title, "todo"), label);
+    labelled("[Gambar 1] selain judul tambahkan keterangan", "Keterangan judul");
+    labelled("Ubah [Image 2] jadi rapi", "Rapikan");
+    labelled("[Gambar 1]", "Gambar");
+    s.ask("[Gambar 1]", "todo");
+    labelled("[draf] rapikan menu", "Menu");
+    s.ask("[Gambar 1] Halaman masuk", "todo");
+    const topics = buildTopics(s.db, MANAGER).reverse();
+    expect(topics.map((t) => [t.name, t.title])).toEqual([
+      ["Keterangan judul", "selain judul tambahkan keterangan"],
+      ["Rapikan", "Ubah jadi rapi"],
+      ["Gambar", undefined],
+      ["[Gambar 1]", undefined],
+      ["Menu", "[draf] rapikan menu"],
+      ["Halaman masuk", undefined],
+    ]);
+    expect("title" in topics[2]!).toBe(false);
+    expect("title" in topics[3]!).toBe(false);
+  });
+
   test("names at most the limit: the newest ones stay and the newest open ones fill the rest", () => {
     const s = setup();
     const open = s.many(60, "todo");
