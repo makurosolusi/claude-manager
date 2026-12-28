@@ -5,6 +5,8 @@ export const STROKES_MAX = 400, POINTS_MAX = 20_000;
 const SVG_CHARS_MAX = 2_000_000;
 const NUMBER_MAX = 1e9, NUMBER_CHARS_MAX = 64;
 const STEP_MIN = 0.5;
+// A straight line needs no points for its shape; three steps in one keep the pen moving evenly.
+const STRAIGHT = 3;
 const CORNER_COS = Math.cos((20 * Math.PI) / 180);
 const NOTHING = "The path draws nothing.";
 
@@ -264,9 +266,11 @@ function stepAt(s: Seg, t: number, { flat, gap }: Fineness): number {
   return Math.min(gap, Math.max(STEP_MIN, Math.sqrt(8 * radius * 3 * flat) / 3));
 }
 
+const straightSteps = (s: Line, fine: Fineness) => Math.ceil(speed(s, 0) / (STRAIGHT * fine.gap));
+
 /** How many points a part will need, without making them. */
 function estimate(s: Seg, fine: Fineness): number {
-  if (s.k === "L") return Math.ceil(speed(s, 0) / fine.gap);
+  if (s.k === "L") return straightSteps(s, fine);
   const samples = 32;
   let sum = 0;
   const at = cuts(s);
@@ -284,7 +288,7 @@ function estimate(s: Seg, fine: Fineness): number {
 function walk(s: Seg, from: number, to: number, fine: Fineness, out: Pt[]): void {
   const end: Pt = to === 1 ? s.b : value(s, to, 0);
   if (s.k === "L") {
-    const n = Math.max(1, Math.ceil(speed(s, 0) / fine.gap));
+    const n = Math.max(1, straightSteps(s, fine));
     for (let i = 1; i < n; i++) out.push(towards(s.a, s.b, i / n));
   } else {
     let t = from;
@@ -341,7 +345,7 @@ function tooMany(points: number): Bad {
   return new Bad(`This drawing needs ${count(points)} points; at most ${count(POINTS_MAX)} fit in one step. Draw it smaller or in parts.`);
 }
 
-/** box null: the numbers stay as they are. margin: part left free on each side. flat: furthest a line may lie off the curve; gap: longest step. Both in the unit of the box. */
+/** box null: the numbers stay as they are. margin: part left free on each side. flat: furthest a line may lie off the curve; gap: longest step on a curve; a straight line takes three times that. Both in the unit of the box. */
 export function pathToStrokes(path: string, fit: { box: Box | null; viewBox?: Box; margin: number; flat: number; gap: number }):
   { ok: true; strokes: [number, number][][]; points: number } | { ok: false; error: string } {
   return attempt(() => {

@@ -74,13 +74,13 @@ const APP_WAIT_MS = 5_000, APP_POLL_MS = 100;
 /** Points of a drawing: furthest off the curve, longest step, and the part of the place left free on each side. */
 const DRAW_FLAT = 0.1, DRAW_GAP = 4, DRAW_MARGIN = 0.04;
 const DRAW_GAP_MS = 6;
-/** What the helper waits after the press and before letting go of each stroke. */
-const STROKE_REST_MS = 80;
+/** What a point and a line take as measured, with the helper's looks in between. */
+const POINT_MS = 10, STROKE_MS = 200;
 const PART_MS = 5_000, DRAW_MAX_MS = 60_000;
-/** An action's own limit in the client, and how much longer than its drawing a part may take. */
-const ACT_MS = 9_000, PART_EXTRA_MS = 3_000;
-/** A line is never cut in two, so it has to fit in one part with that time to spare. */
-const LINE_MAX_MS = DRAW_MAX_MS - PART_EXTRA_MS;
+/** A line is never cut in two, so it has to fit in one part. */
+const LINE_MAX_MS = 57_000;
+/** An action's own limit in the client, and how much longer than the helper itself we wait for a part. */
+const ACT_MS = 9_000, HELPER_EXTRA_MS = 1_000;
 const MIXED_DRAG = "Give both ends of a drag by name, or both by number or pixel.";
 const DRAW_IN_PIXEL = "Draw in a name or an element number, or use at x,y,w,h.";
 const TOO_LONG = `The list took more than ${RUN_MAX_MS / 1000} s.`;
@@ -209,7 +209,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     if (total > DRAW_MAX_MS) return bad(`This drawing has ${fitted.points} points in ${fitted.strokes.length} lines and takes ${Math.ceil(total / 1000)} s; at most ${DRAW_MAX_MS / 1000} s fit in one step. Draw it smaller or in parts.`);
     const longest = Math.max(...fitted.strokes.map((s) => costOf([s])));
     if (longest > LINE_MAX_MS) return bad(`One line of this drawing takes ${Math.ceil(longest / 1000)} s; at most ${LINE_MAX_MS / 1000} s fit in one line. Lift the pen in between (a new M in the path).`);
-    const parts = partsOf(fitted.strokes).map((strokes) => ({ strokes, timeoutMs: Math.max(ACT_MS, costOf(strokes) + PART_EXTRA_MS) }));
+    const parts = partsOf(fitted.strokes).map((strokes) => ({ strokes, timeoutMs: Math.max(ACT_MS, helperMs(strokes) + HELPER_EXTRA_MS) }));
     return act(job, { verb: "draw", snap: snap.id, ...(node ? { at: { ref: node.ref } } : {}), strokes: fitted.strokes }, { send: { gapMs: DRAW_GAP_MS, parts } });
   }
 
@@ -323,7 +323,10 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
   return { step, front, bindTo, settle, ended };
 }
 
-const costOf = (strokes: Strokes) => strokes.reduce((ms, s) => ms + s.length * DRAW_GAP_MS + STROKE_REST_MS, 0);
+const costOf = (strokes: Strokes) => strokes.reduce((ms, s) => ms + s.length * POINT_MS + STROKE_MS, 0);
+
+/** When the helper itself gives up on a part: `drawingMs` in native/desktop/Draw.swift, the same formula. */
+const helperMs = (strokes: Strokes) => Math.min(110_000, strokes.reduce((ms, s) => ms + s.length * (DRAW_GAP_MS + 9) + 300, 3_000));
 
 /** Whole strokes in parts of about PART_MS, so that Stop and the progress work as for any step. */
 function partsOf(strokes: Strokes): Strokes[] {

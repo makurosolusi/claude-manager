@@ -729,15 +729,58 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       expect(held()).toBe(false);
     });
 
-    for (const how of ["", "slow"]) test(`600 points take 3.6 s${how && ", also when each event is slow"}`, async () => {
+    const drags = () => posted().filter((e) => e.type === 6);
+    /** The time from each point to the next, on the helper's own clock. */
+    const gapsOf = (all: any[]): number[] => all.slice(1).map((e, i) => e.ms - all[i].ms);
+    for (const how of ["", "slow"]) test(`600 points all go out, never close together${how && ", also when each event is slow"}`, async () => {
       const h = await open();
       if (how) flag(how);
       expect((await h.draw({ ...draw(row(600, 10)), gapMs: 6 })).code).toBe("ok");
-      const all = posted().filter((e) => e.type === 6), took = all.at(-1).ms - all[0].ms;
+      const all = drags(), took = all.at(-1).ms - all[0].ms;
       console.log(`600 points${how && ", slow events"}: ${Math.round(took)} ms`);
-      expect(all).toHaveLength(604);
-      expect(Math.abs(took - 3600)).toBeLessThan(200);
+      expect(all.map((e) => e.x)).toEqual([110, 110, ...row(600, 10).map(([x]) => 100 + x), 709, 709]);
+      expect(Math.min(...gapsOf(all))).toBeGreaterThanOrEqual(5);
+      if (!how) expect(took).toBeLessThan(5_500);
     }, 15_000);
+
+    test("a program that answers late: nothing goes out meanwhile, and nothing is caught up with", async () => {
+      const h = await open(), drawing = h.draw(draw(row(200, 10)));
+      await pressed();
+      flag("busy");
+      expect((await drawing).code).toBe("ok");
+      const all = drags(), between = gapsOf(all);
+      expect(all).toHaveLength(204);
+      expect(between.filter((ms) => ms >= 200)).toHaveLength(1);
+      expect(Math.min(...between)).toBeGreaterThanOrEqual(5);
+    }, 15_000);
+
+    test("a busy program holds the line at its corner, not after it", async () => {
+      const h = await open();
+      flag("busy"); // the first look of a line comes with its first point
+      const line: Line = [[10, 10], [10, 10], [10, 10], [14, 10], [18, 10], [18, 10], [18, 10], [18, 14], [18, 18], [18, 18], [18, 18]];
+      const drawing = h.draw(draw(line));
+      await until("the first look", () => !existsSync(join(dir, "busy")));
+      flag("busy"); // the next one comes after the start's third copy
+      expect((await drawing).code).toBe("ok");
+      const all = drags();
+      expect(all.map((e) => [e.x - 100, e.y - 50])).toEqual(line);
+      expect(gapsOf(all).findIndex((ms) => ms >= 200)).toBe(2);
+    });
+
+    for (const [who, end, code] of [["Esc", (h) => process.kill(h.pid, 31), "stopped"], ["cancel", (h) => h.call("cancel"), "helper"], ["the owner's hand", (h) => process.kill(h.pid, 30), "paused"]] as [string, (h: Awaited<ReturnType<typeof open>>) => unknown, string][]) {
+      test(`${who} while the program answers late ends the line`, async () => {
+        const h = await open(), drawing = h.draw(draw(row(600, 10)));
+        await pressed();
+        flag("busy");
+        await until("the late answer", () => !existsSync(join(dir, "busy")));
+        end(h);
+        expect(await drawing).toMatchObject({ code, began: true });
+        const [before, last] = posted().slice(-2);
+        expect([before.type, last.type, last.x, last.y]).toEqual([6, 2, before.x, before.y]);
+        expect(last.ms).toBeLessThan(Number(readFileSync(join(dir, "answered"), "utf8")) + 20);
+        expect(held()).toBe(false);
+      });
+    }
 
     test("a button that came up under the second line is not pressed", async () => {
       const h = await open(), drawing = h.draw(draw(row(40, 10), [[610, 60], [600, 90]]));

@@ -135,8 +135,13 @@ private final class FakeEyes: Eyes {
     }
     return Look(hash: flag("changed") || flag("turned") || turned ? "h2" : "h1", json: ["hash": "h1"].merging(crop ? ["crop": "AAAA"] : [:]) { $1 }, secure: flag("secure"), at: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 200))
   }
-  /// `moved`: the window got elsewhere.
+  /// `moved`: the window got elsewhere. `busy`: the program answers one look of a line only after 200 ms; the flag goes as that begins, and `answered` comes with its end.
   override func still(_ act: Act, dragging: Bool, at start: CGPoint? = nil) throws {
+    if dragging && flag("busy") {
+      try? FileManager.default.removeItem(at: folder.appendingPathComponent("busy"))
+      usleep(200_000)
+      FileManager.default.createFile(atPath: folder.appendingPathComponent("answered").path, contents: Data("\(Double(nowNs()) / 1e6)".utf8))
+    }
     let under = FakeCanvas.under(flag), moved = !near(FakeCanvas.window, FakeCanvas.window.offsetBy(dx: flag("moved") ? 30 : 0, dy: 0))
     let blocked = try start.map { under.blocker(try under.hit($0), on: FakeCanvas.canvas) != nil } ?? false
     if flag("changed") || moved || blocked { throw Refused(.changed, "The screen changed.") }
@@ -241,9 +246,24 @@ private func selfTest() -> Never {
       && parsed(["verb": "draw", "snap": "s"]) == "bad-input" && parsed(["verb": "draw", "snap": "s", "at": ["ref": -1], "strokes": [two]]) == "bad-input"
     out["the gap"] = (try? gapMs(nil)) == 6 && (try? gapMs(20)) == 20 && [0, 21, 1.5, "6", NSNull()].allSatisfy { v in code { _ = try gapMs(v) } == "bad-input" }
     func ms(_ strokes: Any, _ gap: Any = 6) -> UInt64? { drawingMs(["m": "act", "gapMs": gap, "act": ["verb": "draw", "strokes": strokes] as Json]) }
-    out["its time"] = ms([Array(repeating: [1, 1], count: 600)]) == 6_700 && ms([two, two], 10) == 3_240 && ms([Array(repeating: [1, 1], count: 20_000)]) == 60_000 && ms("x") == 3_000 && drawingMs(["m": "act", "act": act]) == nil && drawingMs(["m": "probe"]) == nil
+    out["its time"] = ms([Array(repeating: [1, 1], count: 600)]) == 12_300 && ms([two, two], 10) == 3_676 && ms(Array(repeating: Array(repeating: [1, 1], count: 50), count: 400)) == 110_000 && ms("x") == 3_000 && drawingMs(["m": "act", "act": act]) == nil && drawingMs(["m": "probe"]) == nil
     let placed = try? onScreen([points([[0, 0], [250.5, 400]])], nil, picture: (CGSize(width: 500, height: 400), CGRect(x: 10, y: 20, width: 1000, height: 800)))
     out["pixels of the picture"] = placed == [points([[10, 20], [511, 820]])] && code { _ = try onScreen([], nil, picture: nil) } == "bad-input"
+
+    // Each look during a line notes how many events had gone out when it began and when it ended.
+    func confirmed(_ line: [[Double]], _ corners: [[Double]]) -> Bool {
+      let (b, r, h) = setup(); var looks: [Int] = []
+      let pen = Pen(lines: [points(line)], gapMs: 6, start: { _ in })
+      let c = code { try h.perform(try Act(["verb": "draw", "snap": "s", "strokes": [line]]), at: nil, to: nil, run: b.run(ms: 5000), again: {}, still: { if $0 { looks.append(r.all.count) } }, pen: pen) }
+      let at = { (v: Json) in CGPoint(x: v["x"] as! Double, y: v["y"] as! Double) }
+      let drags = r.all.enumerated().filter { $0.element["type"] as? Int == 6 }
+      return c == "ok" && points(corners).allSatisfy { p in
+        let copies = drags.filter { at($0.element) == p }.map(\.offset)
+        return copies.count == 3 && looks.contains(copies[2] + 1)
+      } && drags.map { at($0.element) } == sentPoints(points(line))
+    }
+    out["a corner is confirmed before the line goes on"] = confirmed([[10, 10], [14, 10], [18, 10], [18, 14], [18, 18]], [[10, 10], [18, 10]])
+    out["so is one that comes with its repeats, which stay three"] = confirmed([[10, 10], [10, 10], [10, 10], [14, 10], [18, 10], [18, 10], [18, 10], [18, 14], [18, 18], [18, 18], [18, 18]], [[10, 10], [18, 10]])
   }
   do {
     let (b, r, h) = setup(); let run = b.run(ms: 5000)

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { pathToStrokes } from "../src/desktop/desktop.path.ts";
 import type { ActResult, Point, Probe, RunView, Snap, Step } from "../src/desktop/desktop.types.ts";
 import { A, makeRig, NEVER, probeOf, type Rig, see, target, why } from "./desktop.rig.ts";
@@ -14,11 +16,11 @@ afterEach(() => void Object.assign(console, saved));
 type Strokes = [number, number][][];
 type Draw = Extract<Step, { do: "draw" }>;
 const draw = (path: string, more: Partial<Draw> = { in: { name: "Canvas" } }): Step => ({ line: 1, text: "draw", do: "draw", path, ...more });
-/** Lines across the whole canvas, each 368 points long: 0.6 s. */
+/** Lines across the whole canvas, each 368 points long: 31 steps of at most 12, so 36 points with the repeats of both ends, and 36 * 10 + 200 ms. */
 const across = (n: number) => Array.from({ length: n }, (_, i) => `M0 ${(i * 40) / n}H100`).join("");
-/** The same without lifting the pen. */
+/** The same without lifting the pen: 31 steps each and 2 repeats at a corner, so 33n + 3 points. */
 const zigzag = (n: number) => `M0 0${Array.from({ length: n }, (_, i) => `L${i % 2 ? 0 : 100} ${((i + 1) * 40) / n}`).join("")}`;
-const TWELVE_S = across(20);
+const TWELVE_S = across(21);
 const whole = (path: string): Strokes => {
   const r = pathToStrokes(path, { box: [0, 0, 400, 200], margin: 0.04, flat: 0.1, gap: 4 });
   if (!r.ok) throw new Error(r.error);
@@ -49,7 +51,7 @@ test("a drawing of 12 s goes out in parts: all its points in order, each part pr
   const parts = sent(r);
   expect(parts.length).toBeGreaterThanOrEqual(3);
   expect(parts.flatMap((p) => p.act.strokes)).toEqual(whole(TWELVE_S));
-  for (const p of parts) expect(p.act.strokes.reduce((ms, s) => ms + s.length * p.gapMs + 80, 0)).toBeLessThanOrEqual(5_000);
+  for (const p of parts) expect(p.act.strokes.reduce((ms, s) => ms + s.length * 10 + 200, 0)).toBeLessThanOrEqual(5_000);
   expect(parts.map((p) => p.expect)).toEqual(parts.map((_, i) => `h${i + 1}`));
   expect(drawn(r)).toEqual([["allow", undefined]]);
 });
@@ -103,9 +105,11 @@ test("another element or program at the place before part 2: changed, no part 2,
 
 test("over a limit: bad-input with the numbers, nothing sent", async () => {
   const cases: [string, RegExp][] = [
-    [across(110), /has [\d,]+ points in 110 lines and takes 73 s; at most 60 s/],
-    [across(400), /needs 3\d,\d+ points; at most 20,000/],
-    [zigzag(104), /One line of this drawing takes 60 s; at most 57 s/],
+    [across(110), /has 3960 points in 110 lines and takes 62 s; at most 60 s/], // 110 * 560 ms
+    // The most that fits at all, 400 lines of 50 points: one across, and 12 steps back. 200 s for the points, 80 s for the lines.
+    [across(400).replaceAll("H100", "H100H61.5"), /has 20000 points in 400 lines and takes 280 s; at most 60 s/],
+    [across(400).replaceAll("H100", "H100H0"), /needs 27,600 points; at most 20,000/], // 69 a line
+    [zigzag(175), /One line of this drawing takes 58 s; at most 57 s/], // 5778 points and one line: 57,980 ms
     ["M0 0L", /./],
   ];
   for (const [path, text] of cases) {
@@ -115,16 +119,34 @@ test("over a limit: bad-input with the numbers, nothing sent", async () => {
   }
 });
 
+test("the helper gives up on a part before the dashboard does, by the same formula", async () => {
+  const swift = readFileSync(join(import.meta.dir, "../native/desktop/Draw.swift"), "utf8");
+  const constant = (name: string) => Number(new RegExp(`\\b${name} = ([\\d_]+)`).exec(swift)![1]!.replaceAll("_", ""));
+  const [point, line, rest, most] = ["pointExtraMs", "lineMs", "restMs", "drawingMaxMs"].map(constant) as [number, number, number, number];
+  // One line; parts of 8 lines; the longest line there may be, of 5679 points.
+  for (const [path, first] of [["M0 0H100", 9_000], [TWELVE_S, 8 * (36 * 15 + 300) + 4_000], [zigzag(172), 5679 * 15 + 300 + 4_000]] as const) {
+    const r = canvas();
+    expect(runOf(await list(r, [draw(path)])).stop).toBeUndefined();
+    const parts = r.rig.calls.filter((c) => c.m === "act");
+    expect(parts[0]!.timeoutMs).toBe(first);
+    for (const { fields, timeoutMs } of parts) {
+      const { act, gapMs } = fields as { act: { strokes: Strokes }; gapMs: number };
+      const helper = Math.min(most, act.strokes.flat().length * (gapMs + point) + act.strokes.length * line + rest);
+      expect(timeoutMs).toBe(Math.max(9_000, helper + 1_000));
+    }
+  }
+});
+
 test("on the picture of a look: pixels stay pixels, with an element number the points count from its corner", async () => {
   const r = canvas();
   const snap = await see(r);
   await list(r, [draw("M0 0H100", { box: [10, 20, 100, 50] })], snap);
   expect(sent(r)[0]!.act).not.toHaveProperty("at");
   const xs = [...new Set(sent(r)[0]!.act.strokes[0]!.map(([x]) => x))]; // a line rests on its first point
-  // 100 pixels are 200 points here, so a step of 4 points is 2 pixels.
+  // 100 pixels are 200 points here, so a straight step of at most 12 points is 6 pixels: the 92 inside the margin take 16.
   expect(Math.min(...xs)).toBeGreaterThanOrEqual(10);
   expect(Math.max(...xs)).toBeLessThanOrEqual(110);
-  expect(xs[1]! - xs[0]!).toBeCloseTo(2, 0);
+  expect(xs[1]! - xs[0]!).toBeCloseTo(92 / 16);
   await list(r, [draw("M0 0H100", { in: { ref: 1 } })], await see(r));
   expect(sent(r)[1]!.act).toMatchObject({ at: { ref: 1 }, strokes: whole("M0 0H100") });
 });

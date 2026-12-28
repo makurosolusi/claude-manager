@@ -24,11 +24,14 @@ func gapMs(_ v: Any?) throws -> Int {
   return ms
 }
 
+/// What a point may take on top of its gap, what a line and an act may take on top of their points, and the most an act may take, in ms:
+/// about half as much again as they do take. `helperMs` in src/server/desktop.step.ts has the same formula and waits a little longer.
+private let pointExtraMs = 9, lineMs = 300, restMs = 3_000, drawingMaxMs = 110_000
 /// How long an `act` with a drawing may take; nil for any other message. What is wrong in it is said later, by `Act`.
 func drawingMs(_ message: Json) -> UInt64? {
   guard message["m"] as? String == "act", let act = message["act"] as? Json, act["verb"] as? String == Act.Verb.draw.rawValue else { return nil }
   let all = act["strokes"] as? [[Any]] ?? [], points = all.reduce(0) { $0 + $1.count }
-  return UInt64(min(60_000, points * ((try? gapMs(message["gapMs"])) ?? gapDefault) + all.count * 100 + 3_000))
+  return UInt64(min(drawingMaxMs, points * (((try? gapMs(message["gapMs"])) ?? gapDefault) + pointExtraMs) + all.count * lineMs + restMs))
 }
 
 /// The points as they are sent. Some programs keep only every third, so a start, an end and a corner over 20° go out three times. The

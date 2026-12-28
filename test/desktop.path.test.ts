@@ -75,7 +75,31 @@ describe("pathToStrokes", () => {
     expect(rest).toEqual([]);
     expect([times(line!, [0, 0]), times(line!, [100, 0])]).toEqual([3, 3]);
     expect(line!.every(([x, y]) => y === 0 && x >= 0 && x <= 100)).toBe(true);
-    expect(Math.max(...steps(line!))).toBeLessThanOrEqual(4 + 1e-9);
+    expect(Math.max(...steps(line!))).toBeLessThanOrEqual(12 + 1e-9);
+  });
+
+  test("a straight line takes three gaps in one step", () => {
+    const [long] = draw("M0 0L120 0").strokes;
+    expect(long).toHaveLength(15);
+    expect(steps(long!)).toEqual(Array(10).fill(12));
+    expect(draw("M0 0L10 0").strokes).toEqual([[[0, 0], [0, 0], [0, 0], [10, 0], [10, 0], [10, 0]]]);
+  });
+
+  test("corners and the closing line of straight shapes", () => {
+    const [bent] = draw("M0 0L100 0L100 100").strokes;
+    expect(times(bent!, [100, 0])).toBe(3);
+    expect([bent![0], bent!.at(-1)]).toEqual([[0, 0], [100, 100]]);
+    expect(Math.max(...steps(bent!))).toBeLessThanOrEqual(12 + 1e-9);
+    const [closed] = draw("M0 0H100V100Z").strokes;
+    expect(closed!.at(-1)).toEqual([0, 0]);
+    expect(Math.max(...steps(closed!))).toBeLessThanOrEqual(12 + 1e-9);
+  });
+
+  test("a straight line between curves keeps its end, and curves keep their points", () => {
+    expect(draw("M0 0C0 80 100 80 100 0").points).toBe(53);
+    expect(draw(circle(50)).points).toBe(93);
+    const [mixed] = draw("M0 0C0 20 20 20 20 0L45 0C45 20 65 20 65 0").strokes;
+    for (const end of [[20, 0], [45, 0]] as Pt[]) expect(times(mixed!, end)).toBe(3);
   });
 
   test("case 2: each corner of a closed square stands three times and it ends at its start", () => {
@@ -168,10 +192,12 @@ describe("pathToStrokes", () => {
 
   test("case 10: too many points are counted, not built", () => {
     const began = performance.now();
-    expect(errorOf("M0 0L10000000 0")).toBe("This drawing needs 2,500,000 points; at most 20,000 fit in one step. Draw it smaller or in parts.");
+    expect(errorOf("M0 0L10000000 0")).toBe("This drawing needs 833,334 points; at most 20,000 fit in one step. Draw it smaller or in parts.");
     expect(errorOf(circle(1e8))).toContain("points; at most 20,000");
     expect(performance.now() - began).toBeLessThan(50);
-    expect(errorOf(`M0 0H${4 * POINTS_MAX}`)).toContain("needs 20,005 points");
+    // n steps of 12 make n + 5 points: at the limit they go through, five more are counted the same.
+    expect(draw(`M0 0H${12 * (POINTS_MAX - 5)}`).points).toBe(POINTS_MAX);
+    expect(errorOf(`M0 0H${12 * POINTS_MAX}`)).toContain("needs 20,005 points");
   });
 
   test("case 13: S and T without a curve before them start at the current point", () => {

@@ -31,6 +31,13 @@ struct Pen {
   let start: (CGPoint) throws -> Void
 }
 
+/// Short sleeps that end on time. macOS puts those of `usleep` together to save power: 6 ms were measured to take 15.
+private final class Nap {
+  private let done = DispatchSemaphore(value: 0), timer = DispatchSource.makeTimerSource(flags: .strict, queue: .global(qos: .userInteractive))
+  init() { timer.setEventHandler { [done] in done.signal() }; timer.resume() }
+  func sleep(ns: UInt64) { timer.schedule(deadline: .now() + .nanoseconds(Int(ns)), leeway: .nanoseconds(0)); done.wait() }
+}
+
 /// What one or more key events carry: text, or a real key where text would not do.
 enum Piece: Equatable { case text([UInt16], characters: Int), key(Int, characters: Int) }
 
@@ -148,19 +155,23 @@ final class Hands {
     try prove(p, run)
   }
 
-  /// One line with the button down. Every point has its own time from the start of the line, so a slow one is caught up with.
+  /// One line with the button down. A point goes out `gapMs` or more after the one before it was sent, and after a wait the line goes on at
+  /// that pace. It never catches up: points sent close together reach the program in front as one jump, straight across what lay between.
+  /// After the last copy of a start or corner the next point waits for a look that began after that copy. The program answers it only once it
+  /// is free again, so a busy one cannot merge the corner away.
   private func draw(_ points: [CGPoint], gapMs: Int, _ still: (Bool) throws -> Void, _ run: Run) throws {
-    let from = nowNs()
-    var looked: UInt64 = 0, sent = (x: 0, y: 0)
+    let gap = UInt64(gapMs) * 1_000_000, nap = Nap()
+    var last = nowNs(), looked: UInt64 = 0, sent = (x: 0, y: 0)
     for (i, p) in points.enumerated() {
-      let due = from + UInt64((i + 1) * gapMs) * 1_000_000
       while true {
         try brake.check(run)
         let now = nowNs()
-        if now >= due { break }
-        usleep(UInt32(min(2_000_000, due - now) / 1000) + 1)
+        if now >= last + gap { break }
+        nap.sleep(ns: min(2_000_000, last + gap - now))
       }
-      if nowNs() - looked > 40_000_000 { try still(true); looked = nowNs() }
+      let corner = i >= 2 && points[i - 1] == points[i - 2] && points[i - 1] != p
+      // Every 40 ms; the next chance comes only a gap later.
+      if corner || nowNs() - looked > 40_000_000 - gap { try still(true); looked = nowNs() }
       // Whole pixels, as a mouse reports them; what is left over goes into the next one.
       let whole = (x: Int((p.x - points[0].x).rounded()), y: Int((p.y - points[0].y).rounded()))
       lock.lock(); defer { lock.unlock() }
@@ -169,6 +180,7 @@ final class Hands {
         e?.setIntegerValueField(.mouseEventDeltaX, value: Int64(whole.x - sent.x)); e?.setIntegerValueField(.mouseEventDeltaY, value: Int64(whole.y - sent.y))
         return e
       }
+      last = nowNs()
       pressed?.at = p // a stop lets go here
       sent = whole
     }

@@ -20,7 +20,7 @@ export const probeOf = (name: string, over: Partial<Probe> = {}): Probe => ({ ha
 
 export type Reply = Record<string, unknown> | Promise<Record<string, unknown>>;
 export const node = (ref: number): Node => ({ ref, role: "AXButton", name: `n${ref}`, frame: { x: 0, y: 0, w: 400, h: 200 }, secure: false });
-interface Call { m: HelperMethod; fields: Record<string, unknown> }
+interface Call { m: HelperMethod; fields: Record<string, unknown>; timeoutMs?: number }
 
 /** Lets every promise that can settle do so; nothing in here waits for a timer. */
 export const settle = async () => {
@@ -129,10 +129,10 @@ export function makeRig(over: Partial<BrokerDeps> = {}) {
       let open = true;
       const pending = new Set<(e: Error) => void>();
       const helper: Helper = {
-        call: <T>(m: HelperMethod, fields: Record<string, unknown> = {}) =>
+        call: <T>(m: HelperMethod, fields: Record<string, unknown> = {}, timeoutMs?: number) =>
           new Promise<T>((resolve, reject) => {
             if (!open) return reject(new HelperError("helper", "closed"));
-            rig.calls.push({ m, fields });
+            rig.calls.push({ m, fields, timeoutMs });
             pending.add(reject);
             // As the real client: the reply is dropped once the connection is gone.
             Promise.resolve().then(() => (rig.on[m] ?? defaults[m])(fields)).then((v) => resolve(v as T), reject).finally(() => pending.delete(reject));
