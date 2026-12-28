@@ -1,7 +1,7 @@
 # Mouse & keyboard: which engine (T-2140)
 
-28 Dec 2026. Status: **proposal, waits for the owner's yes to the trial.** Replaces the "Not cua-driver" decision in
-`desktop-control-t2037.md` if the trial passes. Everything about permission, questions, Stop and takeover in
+28 Dec 2026. Status: **the owner said yes to the trial on this Mac (28 Dec, 17:34); running.** Replaces the "Not cua-driver"
+decision in `desktop-control-t2037.md` if the trial passes. Everything about permission, questions, Stop and takeover in
 `desktop-build-t2081.md` stays.
 
 ## Why this note
@@ -45,6 +45,21 @@ find, press, type and check code step by step.
 use the program's own press action before the mouse. Sound, but we would rebuild for months what A already has, and background work
 would still be missing.
 
+## After a closer look: two jobs, not one
+
+The design review narrowed option A. Both parts below are true at the same time:
+
+1. **The stopping is ours.** The refusal comes from our own check, which stays in front of any engine. So it is designed again first:
+   compare only the target itself; on a change look and judge again, instead of giving up. An owner's yes still counts for exactly
+   what he saw.
+2. **cua-driver replaces little, but adds what we lack.** It takes single steps (press, right click, fill, type, key, scroll) and can
+   send them to a window that is not in front, without the owner's mouse. Finding, seeing, waiting, dragging and drawing stay ours: its
+   drag in the background cannot be stopped half way and holds 400 points at most (ours: 20,000).
+
+How it is built in: linked statically from the pinned source (0.87.0, commit `58fd2cf7`) into the helper, so there is no second file and
+macOS's library check stays as strict as today. Six fixed tools; no tool name ever comes from outside. If a stop is not quiet within
+100 ms, the helper ends itself. In the trial a list of steps chooses the engine; the rules in front are the same.
+
 ## The trial decides
 
 Same tasks, same Mac, both engines, each number read from the page or the picture and not from the engine.
@@ -55,7 +70,7 @@ Same tasks, same Mac, both engines, each number read from the page or the pictur
 | 100 targets of 8 to 40 points | 100 hit, 0 missed (ours: 100) |
 | Address, then Enter in Safari, no pause | 6 of 6 (ours: 1 of 6) |
 | Same form while the owner's program stays in front | done, his pointer does not move |
-| Boat drawing (30 lines) in Preview | 99 % within 1 px, none over 2 px; if ours draws better, ours keeps drawing |
+| Boat drawing (30 lines) in Preview | ours only: 99 % within 1 px, none over 2 px |
 | Stop in the middle of a drag | nothing sent after 100 ms, button released |
 | Owner moves the mouse or presses Esc | same |
 | Risky step without a question | 0 |
