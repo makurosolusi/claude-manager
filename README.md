@@ -65,6 +65,7 @@ The sidebar has three groups, with **Settings** at the foot:
 | Insight | **Activity**: what happened. **Usage**: estimated cost, projects and sessions. **Devices**: this machine and your remotes. |
 
 - **Each recent request has a live card** in the chat: who is on it and since when, what waits for you, then the result ([details](docs/dashboard.md#following-a-request-in-its-chat)).
+- **Message box.** Type `/` to see the slash commands, and set how hard Claude thinks with **Effort** or `/effort high`. Attached files carry on by themselves after a dropped connection ([details](docs/dashboard.md#the-message-box)).
 - **Proof, not promises.** Finished work can come with before and after pictures or a video. A manager can also put two to four designs side by side; one click picks one.
 - **Reports in blocks.** One block per request, and you can answer each one: Done, Not right yet or Put off, with Undo.
 - **Needs you** puts questions, approvals and finished work in one list, with their buttons.
@@ -102,6 +103,7 @@ A job never pushes or deploys. See [Divisions](docs/divisions.md), [Jobs](docs/j
 ## More it does
 
 - **Keeps going.** Workers report stalls, a crashed chat manager resumes, and a restart of the engine keeps running work ([details](docs/dashboard.md#restarting-the-engine)).
+- **Keeps open work in view.** Every open task says whose turn it is, and the manager can look them all up ([details](docs/managers.md#nothing-gets-forgotten)).
 - **Remembers.** Each project has a brain: goal, decisions, tasks and conventions. Your notes are yours to change ([details](docs/managers.md#project-brain)).
 - **Shows progress.** See what a manager does now, and the live output of its background commands ([details](docs/dashboard.md#what-a-manager-is-doing-now)).
 - **Watches spending.** You get a notice; pausing at a limit is off until you turn it on ([details](docs/managers.md#smart-routing-and-budgets)).
