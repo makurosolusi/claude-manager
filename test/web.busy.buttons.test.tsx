@@ -23,7 +23,7 @@ const CASES: [string, string, (busy: boolean) => ReactElement][] = [
   ["host down panel", "run", (busy) => <HostDownPanel cause="gone" canWrite busy={busy} onStart={noop} />],
   ["screenshot toolbar", "send", (busy) => (
     <ScreenshotToolbar tool="select" onTool={noop} color="red" onColor={noop} canUndo={false} canRedo={false} onUndo={noop} onRedo={noop}
-      ratio={null} onRatio={noop} crop={null} onRemoveCrop={noop} busy={busy} error={null} onCancel={noop} onSend={noop} />
+      ratio={null} onRatio={noop} crop={null} onRemoveCrop={noop} busy={busy} error={null} onCancel={noop} copied={false} onCopy={noop} onDownload={noop} onSend={noop} />
   )],
   ["delete division", "tool", (busy) => <DeleteForm name="Design" fromPack={undefined} busy={busy} onCancel={noop} onConfirm={noop} />],
   ["mark all as seen", "write", (busy) => whatsnew(busy ? "mark" : null)],

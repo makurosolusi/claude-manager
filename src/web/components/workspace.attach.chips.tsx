@@ -85,14 +85,14 @@ function Chip({ a, n, onRemove, onInsert, onDraw, onUndoDraw }: { a: Attachment;
         </button>
       </span>
       {open && preview && (
-        <Lightbox images={[{ key: a.key, mime: "image/*", label, src: preview }]} start={0} onClose={() => setOpen(false)}
+        <Lightbox images={[{ key: a.key, mime: "image/*", label, src: preview }]} start={0} onClose={() => setOpen(false)} edit={false}
           actions={() => <>
             {drawable && <button type="button" aria-label={t.drawIt} title={t.drawIt} onClick={draw} className={LIGHTBOX_BTN}><Pencil aria-hidden className="size-4" /></button>}
             {a.original && <button type="button" aria-label={t.undo} title={t.undo} onClick={undo}className={LIGHTBOX_BTN}><Undo2 aria-hidden className="size-4" /></button>}
           </>} />
       )}
       {canvas && createPortal(
-        <ScreenshotEditor source={canvas} draw={{ tool: "circle", sendLabel: t.use, label: t.drawOn(label) }} onCancel={close} onSend={(png) => { onDraw(a.key, png); close(); }} />,
+        <ScreenshotEditor source={canvas} name={a.name} draw={{ tool: "circle", sendLabel: t.use, label: t.drawOn(label) }} onCancel={close} onSend={(png) => { onDraw(a.key, png); close(); }} />,
         document.body,
       )}
     </li>

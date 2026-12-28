@@ -1,6 +1,6 @@
 // Draws the annotated screenshot on a canvas and encodes it as a PNG that fits the attachment limit.
 
-import { arrowHead, cropOf, fitSize, shrinkFactor, strokeFor, type Pt, type Rect, type Shape } from "@/lib/screenshot.annotate.ts";
+import { arrowHead, cropOf, fitSize, MAX_SIDE, shrinkFactor, strokeFor, type Pt, type Rect, type Shape } from "@/lib/screenshot.annotate.ts";
 import { pixelate } from "@/lib/screenshot.pixelate.ts";
 import { dotRadius, pixelRect, type TextSize } from "@/lib/screenshot.geometry.ts";
 
@@ -71,15 +71,15 @@ export function paint(ctx: CanvasRenderingContext2D, src: Source, shapes: readon
 
 const toBlob = (c: HTMLCanvasElement) => new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("PNG encoding failed"))), "image/png"));
 
-/** Annotated, cropped PNG; scaled down in steps until it is at most `maxBytes`. */
-export async function exportPng(src: Source, shapes: readonly Shape[], maxBytes: number): Promise<Blob> {
+/** Annotated, cropped PNG, its long side at most `maxSide`; scaled down in steps until it is at most `maxBytes`. */
+export async function exportPng(src: Source, shapes: readonly Shape[], maxBytes: number, maxSide = MAX_SIDE): Promise<Blob> {
   const full = document.createElement("canvas");
   full.width = src.width; full.height = src.height;
   const fctx = full.getContext("2d");
   if (!fctx) throw new Error("Canvas is not available");
   paint(fctx, src, shapes);
   const crop: Rect = cropOf(shapes) ?? { x: 0, y: 0, w: src.width, h: src.height };
-  let { w, h } = fitSize(crop.w, crop.h);
+  let { w, h } = fitSize(crop.w, crop.h, maxSide);
   for (let i = 0; ; i++) {
     const out = document.createElement("canvas");
     out.width = w; out.height = h;

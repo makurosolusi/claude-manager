@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Minus, Plus, RotateCcw, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Minus, Pencil, Plus, RotateCcw, X } from "lucide-react";
 import { attachmentUrl } from "../../attachments/attachments.types.ts";
 import { fmtBytes, ImagePlaceholder, loadFailed } from "@/components/chat.images.tsx";
+import { ScreenshotEditor } from "@/components/screenshot.editor.lazy.tsx";
+import { usePictureAgain } from "@/lib/picture.again.ts";
+import { copyPng, copyProblem, drawingOf, dropDrawing, editedName, keepDrawing, openProblem, pictureSource } from "@/lib/picture.edit.ts";
+import type { History } from "@/lib/screenshot.annotate.ts";
+import { exportPng, type Source } from "@/lib/screenshot.render.ts";
 import { words } from "../../lang/lang.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { FULL_PICTURE, Z } from "@/lib/layers.ts";
@@ -14,12 +19,12 @@ export interface LightboxImage { key: string; mime: string; label: string; size?
 
 const SAY = words(
   {
-    copied: "Copied", noCopy: (why: string) => `Could not copy: ${why}`, viewer: (label: string) => `Image viewer: ${label}`, of: (at: number, all: number) => ` · ${at} of ${all}`,
+    copied: "Copied", edit: "Edit", resume: "Continue editing", editing: "Edit picture", viewer: (label: string) => `Image viewer: ${label}`, of: (at: number, all: number) => ` · ${at} of ${all}`,
     out: "Zoom out", level: "Zoom level", in: "Zoom in", fit: "Fit to screen", download: "Download", copy: "Copy image", original: "Open original in a new tab", close: "Close", prev: "Previous image", next: "Next image",
     enlarge: (name: string) => `Enlarge ${name}`,
   },
   {
-    copied: "Tersalin", noCopy: (why) => `Tidak bisa menyalin: ${why}`, viewer: (label) => `Penampil gambar: ${label}`, of: (at, all) => ` · ${fmtInt(at)} dari ${fmtInt(all)}`,
+    copied: "Tersalin", edit: "Edit", resume: "Lanjut edit", editing: "Edit gambar", viewer: (label) => `Penampil gambar: ${label}`, of: (at, all) => ` · ${fmtInt(at)} dari ${fmtInt(all)}`,
     out: "Perkecil", level: "Tingkat zoom", in: "Perbesar", fit: "Pas di layar", download: "Download", copy: "Salin gambar", original: "Buka aslinya di tab baru", close: "Tutup", prev: "Gambar sebelumnya", next: "Gambar berikutnya",
     enlarge: (name) => `Perbesar ${name}`,
   },
@@ -29,26 +34,23 @@ const SAY = words(
 export const enlargeLabel = (name: string): string => SAY().enlarge(name);
 /** A pointer that moved further than this (px) was a drag, not a click on the backdrop. */
 const CLICK_SLOP_PX = 8;
-/** How long a status note ("Copied") stays, in ms. */
+/** How long a status note ("Copied") stays, in ms; a problem is a sentence, so it stays longer. */
 const NOTE_MS = 2000;
+const PROBLEM_MS = 8000;
 const BTN = "inline-flex size-9 items-center justify-center rounded-md text-white/90 outline-hidden hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-white disabled:opacity-40 max-sm:size-11";
 /** The viewer's toolbar button look (an icon button on the dark bar), for the buttons a caller adds with `actions`. */
 export const LIGHTBOX_BTN = BTN;
 const FIT: View = { zoom: 1, x: 0, y: 0 };
 
-/** Copies the image to the clipboard; browsers take PNG only, so another type is drawn to a canvas first. */
-async function copyImage(url: string): Promise<void> {
-  const blob = await (await fetch(url)).blob();
-  const png = blob.type === "image/png" ? blob : await new Promise<Blob>((resolve, reject) => {
-    createImageBitmap(blob).then((bmp) => {
-      const c = document.createElement("canvas");
-      Object.assign(c, { width: bmp.width, height: bmp.height });
-      c.getContext("2d")!.drawImage(bmp, 0, 0);
-      c.toBlob((b) => (b ? resolve(b) : reject(new Error("the browser could not convert it to PNG"))), "image/png");
-    }, reject);
-  });
-  await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
-}
+/** Copies the image to the clipboard; browsers take PNG only, so it is drawn to one. */
+const copyImage = (url: string): Promise<void> => copyPng(pictureSource(url).then((source) => exportPng(source, [], Infinity, Infinity)));
+
+/** The picture being edited, as it was when Edit was pressed. */
+interface Editing { id: string; name: string; source: Source }
+
+/** Keeps what happens in the editor from the layers around the viewer: a portal's events still bubble to its React parents. */
+const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
+const KEPT_INSIDE = { onKeyDown: stop, onPointerDown: stop, onPointerMove: stop, onPointerUp: stop, onPointerCancel: stop, onClick: stop, onDoubleClick: stop };
 
 interface LightboxProps {
   images: readonly LightboxImage[]; start: number; onClose: () => void;
@@ -56,10 +58,12 @@ interface LightboxProps {
   actions?: (image: LightboxImage, index: number) => ReactNode;
   /** Inside a layer that is already modal (the expanded dock panel): fills it and takes its keys, instead of opening a second dialog. */
   embedded?: boolean;
+  /** False where the caller has its own way to draw on the picture. */
+  edit?: boolean;
 }
 
-/** Full-screen viewer: zoom (buttons, wheel, pinch, double-click, + / - / 0), pan by dragging, previous/next (arrows), download, copy, open original; Esc closes. */
-export function Lightbox({ images, start, onClose, actions, embedded = false }: LightboxProps) {
+/** Full-screen viewer: zoom (buttons, wheel, pinch, double-click, + / - / 0), pan by dragging, previous/next (arrows), download, copy, open original, edit; Esc closes. */
+export function Lightbox({ images, start, onClose, actions, embedded = false, edit = true }: LightboxProps) {
   const ids = images.map((i) => i.id ?? i.key);
   // The shown image is tracked by its id, so a list that grows, shrinks or reorders never moves the viewer to another image.
   const [shown, setShown] = useState(ids[start] ?? "");
@@ -105,16 +109,23 @@ export function Lightbox({ images, start, onClose, actions, embedded = false }: 
     else zoomBy(ZOOM.step);
   };
   const zoomOut = () => zoomBy(1 / ZOOM.step);
-  const say = (text: string) => { setNote(text); setTimeout(() => setNote(null), NOTE_MS); };
+  const say = (text: string, ms = NOTE_MS) => { setNote(text); setTimeout(() => setNote(null), ms); };
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const editRef = useRef<HTMLButtonElement>(null);
+  const again = usePictureAgain();
+  /** The picture on screen, and the one Edit is loading: a slow load must not open over another picture or a closed viewer. */
+  const onScreen = useRef("");
+  onScreen.current = index === null ? "" : ids[index]!;
+  const loading = useRef<string | null>(null);
 
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     closeRef.current?.focus();
-    return () => before?.focus();
+    return () => { loading.current = null; before?.focus(); };
   }, []);
   // True when the key was the viewer's.
   const handleKey = (e: Pick<KeyboardEvent, "key" | "preventDefault">): boolean => {
-    const act = lightboxAct(e.key);
+    const act = editing ? null : lightboxAct(e.key);
     if (!act) return false;
     e.preventDefault();
     if (act === "close") onClose();
@@ -173,15 +184,42 @@ export function Lightbox({ images, start, onClose, actions, embedded = false }: 
   if (!image || index === null) return null;
   const url = image.src ?? attachmentUrl(image.key);
   const t = SAY();
-  const copy = () => copyImage(url).then(() => say(t.copied), (e: unknown) => say(t.noCopy((e as Error).message)));
+  const copy = () => copyImage(url).then(() => say(t.copied), (e: unknown) => say(copyProblem(e), PROBLEM_MS));
   const many = images.length > 1;
+  const id = ids[index]!;
+  const openEditor = () => {
+    if (editing || loading.current === id) return;
+    loading.current = id;
+    const wanted = () => loading.current === id && onScreen.current === id;
+    const done = () => { if (loading.current === id) loading.current = null; };
+    pictureSource(url).then(
+      (source) => { if (wanted()) setEditing({ id, source, name: image.file ?? image.label }); done(); },
+      (e: unknown) => { if (wanted()) say(openProblem(e, "edit"), PROBLEM_MS); done(); },
+    );
+  };
+  const closeEditor = (drawing: History, taken: boolean) => {
+    if (!editing) return;
+    if (!taken && drawing.now.length > 0) keepDrawing(editing.id, drawing);
+    else dropDrawing(editing.id);
+    setEditing(null);
+    requestAnimationFrame(() => editRef.current?.focus());
+  };
+  const attach = again && ((png: Blob) => {
+    if (!editing) return;
+    dropDrawing(editing.id);
+    setEditing(null);
+    onClose();
+    again(new File([png], editedName(editing.name), { type: "image/png" }));
+  });
+  const hidden = editing ? " invisible" : "";
 
   const layer = (
-    <div {...FULL_PICTURE} {...(embedded ? { role: "region", onKeyDown: onLayerKey, className: "flex min-h-0 flex-1 flex-col rounded-lg bg-black/90 text-white" } : { role: "dialog", "aria-modal": true, onKeyDown: inside ? onLayerKey : undefined, className: `fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white` })} aria-label={t.viewer(image.label)}>
+    <div {...FULL_PICTURE} {...(embedded ? { role: "region", onKeyDown: onLayerKey, className: `flex min-h-0 flex-1 flex-col rounded-lg bg-black/90 text-white${hidden}` } : { role: "dialog", "aria-modal": true, onKeyDown: inside ? onLayerKey : undefined, className: `fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white${hidden}` })} aria-label={t.viewer(image.label)}>
       <div className="flex flex-wrap items-center gap-1 p-2">
         {/* On a phone the name goes under the buttons, so all of them, Close last, fit one row; a worded button may stand beside it there. */}
-        <p className="min-w-0 flex-1 truncate px-2 text-sm max-sm:order-last max-sm:basis-1/2" aria-live="polite">{image.label}{image.size !== undefined && ` · ${fmtBytes(image.size)}`}{many && t.of(index + 1, images.length)}</p>
+        <p className="min-w-0 flex-1 truncate px-2 text-sm max-sm:order-last max-sm:basis-1/4" aria-live="polite">{image.label}{image.size !== undefined && ` · ${fmtBytes(image.size)}`}{many && t.of(index + 1, images.length)}</p>
         {actions?.(image, index)}
+        {edit && !failed && <button ref={editRef} type="button" className={`${BTN} w-auto gap-1.5 px-2.5 text-sm max-sm:order-last max-sm:w-auto`} onClick={openEditor}><Pencil aria-hidden className="size-4" />{drawingOf(id) ? t.resume : t.edit}</button>}
         <button type="button" className={BTN} aria-label={t.out}onClick={zoomOut} disabled={zoom <= ZOOM.min}><Minus aria-hidden className="size-4" /></button>
         <span className="w-12 text-center text-xs tabular-nums max-sm:hidden" aria-label={t.level}>{Math.round(zoom * 100)}%</span>
         <button type="button" className={BTN} aria-label={t.in}onClick={zoomIn} disabled={zoom >= ZOOM.max}><Plus aria-hidden className="size-4" /></button>
@@ -204,7 +242,17 @@ export function Lightbox({ images, start, onClose, actions, embedded = false }: 
       {note && <p role="status" className="pb-3 text-center text-sm">{note}</p>}
     </div>
   );
-  return embedded ? layer : createPortal(layer, inside ?? document.body);
+  return (
+    <>
+      {embedded ? layer : createPortal(layer, inside ?? document.body)}
+      {editing && createPortal(
+        <div className="contents" {...KEPT_INSIDE}>
+          <ScreenshotEditor source={editing.source} name={editing.name} label={t.editing} start={drawingOf(editing.id)} onCancel={closeEditor} keeps onSend={attach ?? undefined} />
+        </div>,
+        inside ?? document.body,
+      )}
+    </>
+  );
 }
 
 /** A picture already in memory. */

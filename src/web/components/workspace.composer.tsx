@@ -225,10 +225,10 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   /** He typed "ya semua": the answers it gives are shown, and nothing is sent yet. */
   const [accepting, setAccepting] = useState(false);
   const [againError, setAgainError] = useState<string | null>(null);
-  const takePicture = useRef<(p: OldPicture) => void>(() => {});
+  const takePicture = useRef<(p: OldPicture | File) => void>(() => {});
   takePicture.current = (p) => {
     setAgainError(null);
-    pictureFile(p).then((f) => marks.add([f]), (e: unknown) => setAgainError(COULDNT()(SAY().usePicture, (e as Error).message)));
+    (p instanceof File ? Promise.resolve(p) : pictureFile(p)).then((f) => marks.add([f]), (e: unknown) => setAgainError(COULDNT()(SAY().usePicture, (e as Error).message)));
   };
   useEffect(() => (readOnly ? undefined : onPictureAgain((p) => takePicture.current(p))), [readOnly]);
 

@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent } from "react";
 import { ScreenshotToolbar } from "@/components/screenshot.toolbar.tsx";
-import { COLORS, commit, cropIndex, cropOf, emptyHistory, nextNumber, pushShape, redo, replaceAt, undo, type Pt, type Shape, type Tool } from "@/lib/screenshot.annotate.ts";
+import { COLORS, commit, cropIndex, cropOf, emptyHistory, nextNumber, pushShape, redo, replaceAt, undo, type History, type Pt, type Shape, type Tool } from "@/lib/screenshot.annotate.ts";
 import { cursorFor, fitRatio, hitHandle, hitTest, inRect } from "@/lib/screenshot.geometry.ts";
 import { dragShapes, press, selectedIndex, type Drag, type Selection } from "@/lib/screenshot.gesture.ts";
 import { overlay } from "@/lib/screenshot.overlay.ts";
 import { exportPng, paint, textSizeFor, type Source } from "@/lib/screenshot.render.ts";
+import { copyPng, copyProblem, editedName, saveFile } from "@/lib/picture.edit.ts";
 import { IMAGE_MAX_BYTES } from "@/lib/workspace.attach.ts";
 import { FULL_PICTURE, Z } from "@/lib/layers.ts";
+import { words } from "../../lang/lang.ts";
 
 export { TOOLBAR } from "@/components/screenshot.toolbar.tsx";
 
@@ -16,8 +18,27 @@ const HIT_RADIUS = { mouse: 12, touch: 22 };
 const CLICK_SLOP = 3;
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
+const SAY = words(
+  { title: "Annotate screenshot", picture: "Screenshot", text: "Annotation text", noPicture: (why: string) => `Could not prepare the picture: ${why}` },
+  { title: "Coret-coret screenshot", picture: "Screenshot", text: "Teks anotasi", noPicture: (why) => `Gambar tidak bisa disiapkan: ${why}` },
+);
+/** How long Copy says "Copied", in ms. */
+const COPIED_MS = 2000;
+
 type Props = {
-  source: Source; onCancel: () => void; onSend: (png: Blob) => void;
+  source: Source;
+  /** `taken`: the drawing as it is now was copied or downloaded. */
+  onCancel: (drawing: History, taken: boolean) => void;
+  /** The caller keeps the drawing after `onCancel`. */
+  keeps?: boolean;
+  /** The finishing button's action; without it there is no such button. */
+  onSend?: (png: Blob) => void;
+  /** A drawing to go on with. */
+  start?: History;
+  /** The picture's file name, for Download. */
+  name?: string;
+  /** The dialog's name. */
+  label?: string;
   /** Opened to draw on a picture that is in the message already: starts with this tool instead of Crop, and says so on its button. */
   draw?: { tool: Tool; sendLabel: string; label: string };
 };
@@ -26,12 +47,12 @@ type Typing = { at: Pt; value: string; index: number | null; color: string };
 export const START = { tool: "crop", sel: "crop" } as const satisfies { tool: Tool; sel: Selection };
 
 /** Full-screen annotation editor: draw on a screenshot, then Send gives back a PNG within the chat image limit. */
-export function ScreenshotEditor({ source, onCancel, onSend, draw }: Props) {
+export function ScreenshotEditor({ source, onCancel, onSend, start, name = "screenshot.png", label, draw, keeps }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [tool, setTool] = useState<Tool>(draw?.tool ?? START.tool);
   const [color, setColor] = useState<string>(COLORS[0]);
-  const [hist, setHist] = useState(emptyHistory);
+  const [hist, setHist] = useState(() => start ?? emptyHistory());
   const [sel, setSel] = useState<Selection>(draw ? null : START.sel);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [typing, setTyping] = useState<Typing | null>(null);
@@ -41,12 +62,22 @@ export function ScreenshotEditor({ source, onCancel, onSend, draw }: Props) {
   const [shown, setShown] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  /** The shapes that last left the editor, to tell whether the drawing changed since. */
+  const taken = useRef<Shape[] | null>(null);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const alive = useRef(true);
   const bounds = useMemo(() => ({ w: source.width, h: source.height }), [source]);
   const px = shown > 0 ? bounds.w / shown : 1;
 
   const shapes = useMemo(() => (drag ? dragShapes(drag, { bounds, ratio }) : hist.now), [drag, hist.now, bounds, ratio]);
   const picked = drag && drag.mode.type !== "draw" ? drag.mode.index : selectedIndex(shapes, sel);
   const textSize = () => textSizeFor(canvas.current?.getContext("2d"));
+
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; clearTimeout(copiedTimer.current); };
+  }, []);
 
   useEffect(() => {
     root.current?.focus();
@@ -80,29 +111,54 @@ export function ScreenshotEditor({ source, onCancel, onSend, draw }: Props) {
     if (next && s?.kind === "crop") change(replaceAt(hist.now, i, { kind: "crop", rect: fitRatio(s.rect, next, bounds) }));
   };
 
+  const close = () => onCancel(hist, taken.current === hist.now);
+  const failed = (e: unknown) => setError(SAY().noPicture((e as Error).message));
+  /** The whole picture at its own size: nothing limits what is copied or saved. */
+  const fullPng = () => exportPng(source, hist.now, Infinity, Infinity);
+  const copy = () => {
+    const shapes = hist.now;
+    setError(null);
+    copyPng(fullPng()).then(() => {
+      taken.current = shapes;
+      setCopied(true);
+      clearTimeout(copiedTimer.current);
+      copiedTimer.current = setTimeout(() => setCopied(false), COPIED_MS);
+    }, (e: unknown) => setError(copyProblem(e)));
+  };
+  const download = () => {
+    const shapes = hist.now;
+    setError(null);
+    fullPng().then((png) => { saveFile(png, editedName(name)); taken.current = shapes; }).catch(failed);
+  };
+
+  /** Runs what a key does; false when the key is not the editor's. */
+  const handleKey = (e: KeyboardEvent): boolean => {
+    if (e.key === "Escape") {
+      if (drag) setDrag(null);
+      else if (typing) setTyping(null);
+      else if (picked !== null) setSel(null);
+      else close();
+      return true;
+    }
+    if (typing) return false;
+    const mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase();
+    if (mod && key === "z") { step(e.shiftKey ? redo : undo); return true; }
+    if (mod && key === "c") { copy(); return true; }
+    if (drag || picked === null) return false;
+    if (e.key === "Delete" || e.key === "Backspace") { removeAt(picked); return true; }
+    const arrow = ARROWS[e.key], s = hist.now[picked];
+    if (!arrow || s?.kind !== "crop") return false;
+    const far = e.shiftKey ? 10 : 1;
+    const x = Math.min(bounds.w - s.rect.w, Math.max(0, s.rect.x + arrow[0] * far)), y = Math.min(bounds.h - s.rect.h, Math.max(0, s.rect.y + arrow[1] * far));
+    change(replaceAt(hist.now, picked, { kind: "crop", rect: { ...s.rect, x, y } }), e.repeat);
+    return true;
+  };
+
+  // Capture phase: a key the editor uses must not also reach the viewer or panel under it (Esc would close both).
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        if (drag) setDrag(null);
-        else if (typing) setTyping(null);
-        else if (picked !== null) setSel(null);
-        else onCancel();
-        return;
-      }
-      if (typing) return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); step(e.shiftKey ? redo : undo); return; }
-      if (drag || picked === null) return;
-      if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeAt(picked); return; }
-      const arrow = ARROWS[e.key], s = hist.now[picked];
-      if (!arrow || s?.kind !== "crop") return;
-      e.preventDefault();
-      const far = e.shiftKey ? 10 : 1;
-      const x = Math.min(bounds.w - s.rect.w, Math.max(0, s.rect.x + arrow[0] * far)), y = Math.min(bounds.h - s.rect.h, Math.max(0, s.rect.y + arrow[1] * far));
-      change(replaceAt(hist.now, picked, { kind: "crop", rect: { ...s.rect, x, y } }), e.repeat);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const onKey = (e: KeyboardEvent) => { if (handleKey(e)) { e.preventDefault(); e.stopPropagation(); } };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   });
 
   const at = (e: { clientX: number; clientY: number }): Pt => {
@@ -168,29 +224,33 @@ export function ScreenshotEditor({ source, onCancel, onSend, draw }: Props) {
     if (s?.kind === "text") setTyping({ at: s.at, value: s.text, index: i, color: s.color });
   };
 
-  const send = async () => {
+  const send = async (finish: (png: Blob) => void) => {
     setBusy(true);
     setError(null);
-    try { onSend(await exportPng(source, hist.now, IMAGE_MAX_BYTES)); } catch (e) { setError(`Could not prepare the picture:${(e as Error).message}`); setBusy(false); }
+    try {
+      const png = await exportPng(source, hist.now, IMAGE_MAX_BYTES);
+      if (alive.current) finish(png); // he may have closed the editor while it was prepared
+    } catch (e) { failed(e); setBusy(false); }
   };
   const box = canvas.current?.getBoundingClientRect();
   const dragged = drag && drag.mode.type === "resize" ? cursorFor(drag.mode.handle) : drag?.mode.type === "move" ? "move" : null;
   const cursor = dragged ?? hover ?? (tool === "select" ? "default" : "crosshair");
 
   return (
-    <div ref={root} tabIndex={-1} role="dialog" aria-modal="true" {...FULL_PICTURE} aria-label={draw?.label ?? "Annotate screenshot"} className={`fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white outline-hidden`}>
+    <div ref={root} tabIndex={-1} role="dialog" aria-modal="true" {...FULL_PICTURE} aria-label={draw?.label ?? label ?? SAY().title} className={`fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white outline-hidden`}>
       <ScreenshotToolbar
         tool={tool} onTool={pick} color={color} onColor={recolor}
         canUndo={hist.past.length > 0} canRedo={hist.future.length > 0} onUndo={() => step(undo)} onRedo={() => step(redo)}
         ratio={ratio} onRatio={reshape} crop={cropOf(shapes)} onRemoveCrop={() => removeAt(cropIndex(hist.now))}
-        busy={busy} error={error} onCancel={onCancel} onSend={() => void send()} sendLabel={draw?.sendLabel}
+        busy={busy} error={error} onCancel={close} keeps={keeps} copied={copied} onCopy={copy} onDownload={download}
+        onSend={onSend && (() => void send(onSend))} sendLabel={draw?.sendLabel}
       />
       <div onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)} style={{ cursor }} className="relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-auto p-6">
-        <canvas ref={canvas} width={bounds.w} height={bounds.h} aria-label="Screenshot" onDoubleClick={editText} className="max-h-full max-w-full touch-none bg-white object-contain" />
+        <canvas ref={canvas} width={bounds.w} height={bounds.h} aria-label={SAY().picture} onDoubleClick={editText} className="max-h-full max-w-full touch-none bg-white object-contain" />
         {typing && box && (
           <input
             autoFocus
-            aria-label="Annotation text"
+            aria-label={SAY().text}
             value={typing.value}
             onChange={(e) => setTyping({ ...typing, value: e.target.value })}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitText(); } }}

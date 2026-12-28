@@ -827,10 +827,16 @@ const untranslated = (tsx: string): string[] => shownStrings(tsx, true).filter((
 type Pair = { at: string; en: string; id: string };
 /** Arguments to try a function with: it may take a count, a name, a flag or a record. */
 const SAMPLES: readonly unknown[] = [1, 3, "Rima", true, false, null, {}, ["Rima", "Budi"]];
+/** For an entry that needs its own record, by its key: these would put "undefined" into every other table's words. */
+const OWN_SAMPLES: Record<string, readonly unknown[]> = {
+  // A named target, typing with none, no agent's name.
+  "desktop-click": [{ agent: "Rima", verb: "click", name: "Budi", app: "Rima" }, { agent: "Rima", verb: "type", name: "", app: "Budi" }, { agent: null, verb: "key", name: "Rima", app: "Budi" }],
+  "desktop-grant": [{ which: "ax" }, { which: "screen" }],
+};
 function pairs(en: unknown, id: unknown, at: string): Pair[] {
   if (typeof en === "string") return [{ at, en, id: String(id) }];
   if (typeof en === "function") {
-    const found = SAMPLES.flatMap((sample) => {
+    const found = (OWN_SAMPLES[at.slice(at.lastIndexOf(".") + 1)] ?? SAMPLES).flatMap((sample) => {
       const args = Array(en.length).fill(sample);
       try { return pairs(en(...args), (id as (...a: unknown[]) => unknown)(...args), `${at}(${JSON.stringify(sample)})`); } catch { return []; /* it takes something else */ }
     });
