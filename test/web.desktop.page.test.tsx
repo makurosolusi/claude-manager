@@ -29,7 +29,7 @@ const STATES: [State, Partial<DesktopStatus>, Record<Lang, [string, string[]]>][
   ["ready", {}, { en: ["Ready. No agent is using it.", ["Turn off"]], id: ["Siap. Belum ada agent", ["Matikan"]] }],
   ["working", held, { en: ["is using the Mac.", ["Stop"]], id: ["sedang memakai Mac.", ["Hentikan"]] }],
   ["paused", held, { en: ["You have the mouse. The agent is waiting.", ["Stop"]], id: ["Mouse sedang Anda pakai.", ["Hentikan"]] }],
-  ["asking", { ...held, ask }, { en: ["Click &quot;Send&quot; in Mail?", ["Stop", "No"]], id: ["Klik &quot;Send&quot; di Mail?", ["Hentikan", "Tidak"]] }],
+  ["asking", { ...held, ask }, { en: ["An agent is waiting for your answer.", ["Stop", "No"]], id: ["Agent menunggu jawaban Anda.", ["Hentikan", "Tidak"]] }],
   ["stopped", {}, { en: ["Stopped. No agent can use the Mac.", ["Allow again", "Turn off"]], id: ["Dihentikan.", ["Izinkan lagi", "Matikan"]] }],
   ["locked", {}, { en: ["waits until you unlock it", ["Stop"]], id: ["sampai Anda membukanya", ["Hentikan"]] }],
 ];
@@ -130,13 +130,14 @@ describe("rough data and picture", () => {
     setCurrentLang("en");
     expect(now("click", "x".repeat(200))).toContain("line-clamp-2 break-words");
   });
-  test("the box is the same before and after the first picture", () => {
-    const box = 'class="flex aspect-[16/10] max-h-[70vh] w-full';
+  test("the box is low until there is a picture, then a screen's shape", () => {
+    const box = "aspect-[16/10] max-h-[70vh]";
     const before = draw(view(status()));
-    expect(before).toContain("Nothing to show yet.");
-    expect(before).toContain(box);
+    expect(before).toContain("bg-muted h-40");
+    expect(before).not.toContain(box);
     const after = draw(view(status({ seen: { at: NOW - 12_000, app: "Mail" } })));
     expect(after).toContain(box);
+    expect(after).not.toContain("h-40");
     expect(after).toContain(`/api/desktop/seen?at=${NOW - 12_000}`);
     expect(after).toContain("What the agent last saw in Mail, 12 s ago");
   });
@@ -153,7 +154,7 @@ describe("failures", () => {
     expect(stale).toContain("Ready. No agent is using it.");
     expect(stale).toContain("Not up to date, trying again.");
     const old = draw(view(status(), { old: true }));
-    expect(old).toContain("Update claude-manager to use Desktop.");
+    expect(old).toContain("Update claude-manager to use Mouse &amp; keyboard.");
     expect(buttons(old)).toEqual([]);
   });
 });
@@ -268,5 +269,5 @@ describe("store", () => {
 test("#/desktop shows the page", async () => {
   await preloadAt("#/desktop");
   const el = renderPage({ path: "/desktop", params: new URLSearchParams() }, { since: "", range: "30d", dataVersion: 0 });
-  expect(renderToStaticMarkup(<>{el}</>)).toContain("Desktop");
+  expect(renderToStaticMarkup(<>{el}</>)).toContain("Mouse &amp; keyboard");
 });

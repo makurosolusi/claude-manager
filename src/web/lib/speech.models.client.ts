@@ -42,7 +42,7 @@ export { SAMPLE_TEXT, sampleText } from "../../speech/speech.voices.known.ts";
 
 const pageToken = async () => (getSession() ?? (await loadSession())).token ?? "";
 /** A fetch with the page token, asked once more after a 403 (the dashboard restarted with a new token). */
-async function withToken(run: (token: string) => Promise<Response>): Promise<Response> {
+export async function withToken(run: (token: string) => Promise<Response>): Promise<Response> {
   const res = await run(await pageToken());
   if (res.status !== FORBIDDEN) return res;
   return run((await loadSession()).token ?? "");

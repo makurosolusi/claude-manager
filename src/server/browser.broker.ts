@@ -133,7 +133,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     if (maxFps !== undefined && !(Number.isInteger(maxFps) && (maxFps as number) >= 1 && (maxFps as number) <= STAGE_FPS)) return refuse(ws, id, STATUS.badRequest, `bsub: maxFps must be an integer 1-${STAGE_FPS}`);
     const mac = id === DESKTOP_ID;
     if (mac && ws.data.elsewhere !== true) return refuse(ws, id, STATUS.forbidden, "The live picture is only for a paired phone or computer elsewhere.");
-    if (mac && !o.desktop.enabled()) return refuse(ws, id, STATUS.notFound, "Desktop is off");
+    if (mac && !o.desktop.enabled()) return refuse(ws, id, STATUS.notFound, "Mouse & keyboard is off");
     // A browser the scan detected may be watched too, read-only (browser.seen.view.ts); gate() refuses it any input.
     const rec = mac ? { url: "" } : (readSession(id) ?? (seenIds().has(id) ? { url: "" } : null));
     if (!rec) return refuse(ws, id, STATUS.notFound, `no browser session ${id}`);

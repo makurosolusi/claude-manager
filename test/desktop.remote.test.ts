@@ -128,7 +128,7 @@ describe("the live picture on the hub socket", () => {
     watch(c);
     await c.wait("bframe");
     s.on = false;
-    expect((await c.wait("berror", 2))[1]).toMatchObject({ id: DESKTOP_ID, error: "live view ended: Desktop is off" });
+    expect((await c.wait("berror", 2))[1]).toMatchObject({ id: DESKTOP_ID, error: "live view ended: Mouse & keyboard is off" });
     expect([s.watched, s.released]).toEqual([1, 1]);
   });
 

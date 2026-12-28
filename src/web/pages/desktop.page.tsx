@@ -43,13 +43,12 @@ export function DesktopScreen({ view, run, now }: { view: DesktopView; run: Run;
       {!view.old && view.note && <NoticeBar tone={view.note === "card" || view.note === "gone" ? "info" : "danger"}>{t.note[view.note]}</NoticeBar>}
       {s?.hint === "no-service" && view.setupError && <NoticeBar tone="danger">{view.setupError}</NoticeBar>}
       {!s && !view.old && !view.stale && <Skeleton label={t.loading} rows={3} className="rounded-lg bg-card" />}
-      {s && (
+      {s && !(s.state === "off" && s.hint) && (
         <Card className="gap-0 py-4">
           <CardContent className="flex flex-col gap-3 px-4">
             {s.notDone && !idle && <p className="break-words text-sm text-muted-foreground">{t.notDone(s.notDone)}</p>}
-            {s.state === "off" && !s.hint && <p className="text-sm">{t.offNext}</p>}
+            {s.state === "off" && <p className="text-sm">{t.offNext}</p>}
             {s.state === "unsupported" && <p className="text-sm">{t.unsupportedNext}</p>}
-            {s.state === "off" && s.hint === "reset-failed" && <p className="text-sm text-muted-foreground">{t.offBody}</p>}
             <DesktopWho status={s} view={view} run={run} />
             {s.state === "asking" && s.ask && <DesktopAsk ask={s.ask} canAnswer={s.canAnswer} view={view} run={run} />}
             {setupRows(s).length > 0 && <DesktopSetup status={s} view={view} run={run} />}

@@ -19,7 +19,8 @@ export function DesktopWho({ status, view, run }: { status: DesktopStatus; view:
     <div className="flex items-center gap-3">
       <div className="min-w-0 flex-1">
         {status.user && <p className="truncate font-medium" title={status.user.name}>{status.user.name}</p>}
-        {status.action && <p className="line-clamp-2 break-words text-sm text-muted-foreground">{t.action} {actionLine(status.action)}</p>}
+        {/* While he is asked, the last action is over; the question's card says what comes next. */}
+        {status.action && status.state !== "asking" && <p className="line-clamp-2 break-words text-sm text-muted-foreground">{t.action} {actionLine(status.action)}</p>}
         {status.queue.length > 0 && <p className="line-clamp-2 break-all text-xs text-muted-foreground">{t.next} {queueLine(status.queue.map((a) => a.name))}</p>}
       </div>
       <Button variant="destructive" size="lg" className="shrink-0" busy={view.pending.has("stop") && "run"} onClick={() => run("stop")}>
@@ -55,7 +56,8 @@ export function DesktopPicture({ status, now }: { status: DesktopStatus; now: nu
   const caption = seen ? t.seen(seen.app, agoShort(now - seen.at)) : null;
   return (
     <figure className="flex min-w-0 flex-col gap-1">
-      <div className="flex aspect-[16/10] max-h-[70vh] w-full items-center justify-center overflow-hidden rounded-lg bg-muted">
+      {/* A whole screen's height only once there is something to show; an empty one reads as broken. */}
+      <div className={`flex w-full items-center justify-center overflow-hidden rounded-lg bg-muted ${status.canWatch || seen ? "aspect-[16/10] max-h-[70vh]" : "h-40"}`}>
         {status.canWatch ? <LivePicture />
           : seen ? <img src={`${SEEN_URL}?at=${seen.at}`} alt={caption!} onError={() => setBroken(seen.at)} className="size-full object-contain" />
           : <p className="px-3 text-center text-sm text-muted-foreground">{t.nothing}</p>}

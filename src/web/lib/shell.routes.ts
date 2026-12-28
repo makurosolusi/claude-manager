@@ -7,9 +7,11 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   { work: "Work", workspace: "Workspace", central: "Central", tasks: "Tasks", myRequests: "My requests", inbox: "Inbox", manage: "Manage", team: "Team", schedule: "Schedule", knowledge: "Knowledge", insight: "Insight", activity: "Activity", usage: "Usage", devices: "Devices", settings: "Settings", managers: "Managers", agents: "Agents", divisions: "Divisions", tools: "Tools", hire: "Hire",
     reminders: "Reminders", jobs: "Scheduled jobs", notes: "Notes", memory: "Memory", overview: "Overview", projects: "Projects", sessions: "Sessions", machine: "Machine", remotes: "Remotes",
-    connect: "Connect a device", faces: "Bot faces", whatsnew: "What's new", workOverview: "Work overview", needsYou: "Needs you", brain: "Brain", global: "Global", live: "Live sessions", roles: "Roles", market: "Market", notFound: "Not found", chat: "Chat", manager: "Manager", job: "Scheduled job" },
+    connect: "Connect a device", faces: "Bot faces", whatsnew: "What's new", workOverview: "Work overview", needsYou: "Needs you", brain: "Brain", global: "Global", live: "Live sessions", roles: "Roles", market: "Market", notFound: "Not found", chat: "Chat", manager: "Manager", job: "Scheduled job", desktop: "Mouse & keyboard" },
   {
     // Menu and tab names are English in both languages (docs/plans/indonesian-interface.md, section 10); only what names no place is translated.
+    // Except Mouse & keyboard, which the owner asked for in both (docs/plans/desktop-build-t2081.md, section 12, rule 19).
+    desktop: "Mouse dan keyboard",
     reminders: "Reminders", jobs: "Scheduled jobs", notes: "Notes", memory: "Memory", overview: "Overview", projects: "Projects", sessions: "Sessions", machine: "Machine", remotes: "Remotes",
     connect: "Hubungkan perangkat", faces: "Bot faces", whatsnew: "What's new", workOverview: "Work overview", needsYou: "Menunggu Anda", brain: "Brain", global: "Global", live: "Live sessions", roles: "Roles", market: "Market", notFound: "Tidak ditemukan", chat: "Chat", manager: "Manager", job: "Scheduled job",
     work: "Work", workspace: "Workspace", central: "Central", tasks: "Tasks", myRequests: "My requests", inbox: "Inbox", manage: "Manage", team: "Team", schedule: "Schedule", knowledge: "Knowledge", insight: "Insight", activity: "Activity", usage: "Usage", devices: "Devices", settings: "Settings", managers: "Managers", agents: "Agents", divisions: "Divisions", tools: "Tools", hire: "Hire" },
@@ -69,7 +71,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { path: "/tasks", get label() { return SAY().tasks; }, icon: NAV_ICON.tasks },
     { path: "/requests", get label() { return SAY().myRequests; }, icon: NAV_ICON.requests },
     { path: "/browser", label: "Browser", icon: NAV_ICON.browser },
-    { path: "/desktop", label: "Desktop", icon: NAV_ICON.desktop },
+    { path: "/desktop", get label() { return SAY().desktop; }, icon: NAV_ICON.desktop },
     { path: INBOX_PATH, get label() { return SAY().inbox; }, icon: NAV_ICON.messages },
   ] },
   { id: "manage", get label() { return SAY().manage; }, items: [

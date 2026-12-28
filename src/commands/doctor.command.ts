@@ -140,17 +140,17 @@ export async function checkDesktop(
 ): Promise<DoctorCheck[]> {
   if (config.desktop?.enabled !== true) return [];
   const version = installed();
-  const again = "Fix: turn Desktop off and on again on the dashboard's Desktop page";
-  if (!version) return [{ ok: false, label: `Desktop: on, but the helper app is missing. ${again}` }];
+  const again = "Fix: turn Mouse & keyboard off and on again on the dashboard's Mouse & keyboard page";
+  if (!version) return [{ ok: false, label: `Mouse & keyboard: on, but the helper app is missing. ${again}` }];
   try {
     const want = await bundled();
-    if (want !== version) return [{ ok: "warn", label: `Desktop: on, but helper ${version} is not this release's ${want}. ${again}` }];
+    if (want !== version) return [{ ok: "warn", label: `Mouse & keyboard: on, but helper ${version} is not this release's ${want}. ${again}` }];
     const { grants } = await read();
     const yes = (b: boolean) => (b ? "yes" : "no");
     const all = grants.ax && grants.screen;
-    return [{ ok: all || "warn", label: `Desktop: on, helper ${version}, Accessibility ${yes(grants.ax)}, Screen Recording ${yes(grants.screen)}${all ? "" : ". Fix: open the dashboard's Desktop page and follow the permission steps"}` }];
+    return [{ ok: all || "warn", label: `Mouse & keyboard: on, helper ${version}, Accessibility ${yes(grants.ax)}, Screen Recording ${yes(grants.screen)}${all ? "" : ". Fix: open the dashboard's Mouse & keyboard page and follow the permission steps"}` }];
   } catch (err) {
-    return [{ ok: "warn", label: `Desktop: on, helper ${version}, permissions unknown (${(err as Error).message}). ${fixRun("claude-manager service restart")}` }];
+    return [{ ok: "warn", label: `Mouse & keyboard: on, helper ${version}, permissions unknown (${(err as Error).message}). ${fixRun("claude-manager service restart")}` }];
   }
 }
 
@@ -181,7 +181,7 @@ export const doctorCommand: Command = {
     const noPs = checkPs();
     if (noPs.length) sections.push(["System", noPs]);
     const desktop = await checkDesktop(config);
-    if (desktop.length) sections.push(["Desktop", desktop]);
+    if (desktop.length) sections.push(["Mouse & keyboard", desktop]);
     const sounds = await checkSounds();
     if (sounds.length) sections.push(["Sounds", sounds]);
     const qa = await checkQaBrowsers(undefined, undefined, (pids) => stopQaBrowsers(pids));

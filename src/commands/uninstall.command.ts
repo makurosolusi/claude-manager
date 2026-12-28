@@ -34,7 +34,7 @@ export async function runUninstall(args: string[], deps: { env?: NodeJS.ProcessE
     const caller = callerOf(deps.env);
     if (caller.agent) assertOwnerUninstalls(await loadConfig(), caller);
     const left = await removeDesktop();
-    if (left.length) console.log(`Desktop was not removed completely:\n  ${left.join("\n  ")}`);
+    if (left.length) console.log(`Mouse & keyboard was not removed completely:\n  ${left.join("\n  ")}`);
   }
   // One lock for the whole write phase (uninstall.service never takes it, so nothing re-enters).
   const write = async () => {

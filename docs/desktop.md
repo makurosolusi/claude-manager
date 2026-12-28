@@ -1,11 +1,11 @@
-# Desktop
+# Mouse & keyboard
 
 Agents can use the mouse and keyboard of your Mac, for apps that have no command or web way. You watch, you can stop them,
 and they ask before risky steps. It is off until you turn it on. It needs a Mac with macOS 14 or newer.
 
 ## Turning it on
 
-1. Open **Desktop** in the menu and press **Turn on**.
+1. Open **Mouse & keyboard** in the menu and press **Turn on**.
 2. Turn on two switches in macOS: **Accessibility** (to click and type) and **Screen Recording** (to see the window).
    The row in macOS is called "claude-manager", with our icon. The page shows **On** by itself.
 

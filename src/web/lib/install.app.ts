@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { words } from "../../lang/lang.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { getJson } from "./api.client.ts";
 import { isChatPath, type Route } from "./hash.route.ts";
@@ -116,12 +117,12 @@ export function windowTitle(route: Route, rows: readonly Pick<ManagerRow, "id" |
   return chat ? chatTitle(chat) : base;
 }
 
-/** Both words in every language: the helper never lets an agent touch a window with them (docs/plans/desktop-build-t2081.md, section 7). */
-const DESKTOP_TITLE = "Desktop · claude-manager";
+/** "mouse", "keyboard" and "claude-manager" in every language: an agent's click on a window titled with all three is refused (desktop.gate.ts). */
+const DESKTOP_TITLE = words({ title: "Mouse & keyboard · claude-manager" }, { title: "Mouse dan keyboard · claude-manager" });
 
 /** The page's own title, in place of the app's name; "" keeps the name. An app window is called by the chat on screen. */
 export function pageTitle(route: Route, rows: Parameters<typeof windowTitle>[1], appWindow: boolean): string {
-  if (route.path === "/desktop") return DESKTOP_TITLE;
+  if (route.path === "/desktop") return DESKTOP_TITLE().title;
   return appWindow ? windowTitle(route, rows, "") : "";
 }
 

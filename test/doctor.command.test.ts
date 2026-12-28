@@ -39,7 +39,7 @@ test("the Desktop line: nothing when off; else version and permissions, or the p
   const v = async () => "aaaaaaaaaaaa";
   const line = async (read: () => Promise<DesktopStatus>, installed: string | null) => (await checkDesktop({ ...off, desktop: { enabled: true } }, read, () => installed, v))[0]!;
   expect(await checkDesktop(off, status(true, true))).toEqual([]);
-  expect(await line(status(true, true), "aaaaaaaaaaaa")).toEqual({ ok: true, label: "Desktop: on, helper aaaaaaaaaaaa, Accessibility yes, Screen Recording yes" });
+  expect(await line(status(true, true), "aaaaaaaaaaaa")).toEqual({ ok: true, label: "Mouse & keyboard: on, helper aaaaaaaaaaaa, Accessibility yes, Screen Recording yes" });
   expect((await line(status(true, false), "aaaaaaaaaaaa")).label).toContain("Screen Recording no. Fix:");
   expect((await line(status(true, true), null)).label).toContain("helper app is missing. Fix:");
   expect((await line(status(true, true), "old")).label).toContain("not this release's aaaaaaaaaaaa. Fix:");

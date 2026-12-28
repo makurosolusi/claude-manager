@@ -15,7 +15,8 @@ test("menu and tab names read the same in both languages, and the old Indonesian
   const english = names();
   try {
     setCurrentLang("id");
-    expect(names()).toEqual(english);
+    // Mouse & keyboard is the one name the owner asked for in both languages.
+    expect(names()).toEqual(english.map((n) => (n === "Mouse & keyboard" ? "Mouse dan keyboard" : n)));
     expect(crumbs("/nowhere")).toEqual([{ label: "Tidak ditemukan" }]);
     for (const lang of ["id", "en"] as const) {
       setCurrentLang(lang);

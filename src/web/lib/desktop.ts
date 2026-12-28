@@ -1,9 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { Act, DesktopStatus, Which } from "../../desktop/desktop.types.ts";
+import type { Act, AskDetail, DesktopStatus, Which } from "../../desktop/desktop.types.ts";
 import { words } from "../../lang/lang.ts";
 import { call, ManagersApiError } from "./managers.client.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { pollService, runService, SERVICE_SAY, serviceError, settled } from "./service.client.ts";
+import { withToken } from "./speech.models.client.ts";
 
 // The reads and writes of the Desktop page, and the words for each state.
 
@@ -41,14 +42,22 @@ async function installService(): Promise<void> {
   if (!settled.install(s)) throw new Error(SERVICE_SAY().late(SERVICE_SAY().install));
 }
 
+/** `call` sends no page token on a GET, and the status route wants one. */
+const pageRequest: typeof call = async <T,>(method: Parameters<typeof call>[0], path: string, body?: unknown): Promise<T> => {
+  if (method !== "GET") return call<T>(method, path, body);
+  const res = await withToken((token) => fetch(path, { cache: "no-store", headers: token ? { "X-CM-Token": token } : {} }));
+  if (!res.ok) throw new ManagersApiError(method, path, res.status, await res.text());
+  return (await res.json()) as T;
+};
+
 export const SAY = words(
   {
-    title: "Desktop",
+    title: "Mouse & keyboard",
     off: "Agents can use the mouse and keyboard of this Mac. You watch, and they ask before paying, sending or deleting.",
     offNext: "Press Turn on. Then turn on two switches in macOS.",
-    noService: "Desktop needs claude-manager to start by itself on this Mac.", setUp: "Set it up",
-    resetFailed: "Desktop is off, but macOS kept the permissions. Press Try again to remove them.",
-    unsupported: "Not available on this computer yet.", unsupportedNext: "Desktop needs a Mac with macOS 14 or newer.",
+    noService: "Mouse & keyboard needs claude-manager to start by itself on this Mac.", setUp: "Set it up",
+    resetFailed: "Mouse & keyboard is off, but macOS kept the permissions. Press Try again to remove them.",
+    unsupported: "Not available on this computer yet.", unsupportedNext: "Mouse & keyboard needs a Mac with macOS 14 or newer.",
     needsGrant: "Turn on two switches in macOS to finish.",
     oldRow: "macOS shows two rows named claude-manager. Turn on the one with this icon, and turn off the other.",
     dead: (what: string) => `macOS did not accept the switch for ${what}. Press Put it right, then turn the switch on once more.`,
@@ -58,8 +67,11 @@ export const SAY = words(
     question: (verb: string, name: string, app: string) => `${verb} "${name}" in ${app}?`,
     doing: (verb: string, name: string, app: string) => (name ? `${verb} "${name}" in ${app}` : `${verb} in ${app}`),
     typeIn: "Type", looking: (app: string) => `Looking at ${app}`,
+    waiting: "An agent is waiting for your answer.",
     askHidden: "The agent is asking you. Answer on the card on this Mac.",
     onCard: "Answer on the card on this Mac.",
+    detailLine: ({ kind, text, chars }: AskDetail) =>
+      kind === "text" ? `Text: “${text}”${chars ? ` (${chars} characters)` : ""}` : kind === "keys" ? `Shortcut: ${text}` : `To: ${text}`,
     verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press" } satisfies Record<Act["verb"], string>,
     turnOn: "Turn on", turnOff: "Turn off", tryAgain: "Try again", stop: "Stop", allowAgain: "Allow again", yes: "Yes, this once", no: "No",
     open: "Open settings", openFor: (what: string) => `Open settings for ${what}`, repair: "Put it right", repairFor: (what: string) => `Put ${what} right`,
@@ -67,13 +79,13 @@ export const SAY = words(
     purpose: { ax: "Lets agents click and type.", screen: "Lets agents see the window they work in." } satisfies Record<Which, string>,
     findRow: "In macOS, turn on the row called \"claude-manager\" with our icon.",
     on: "On", offState: "Off", lost: (what: string) => `macOS turned off ${what}. Turn it on again.`,
-    offTitle: "Turn off Desktop?", offBody: "Both macOS permissions are removed. To use it again, turn on both switches.",
-    next: "Next:", action: "Now:", picture: "Picture of the Mac", nothing: "Nothing to show yet.",
+    offTitle: "Turn off Mouse & keyboard?", offBody: "Both macOS permissions are removed. To use it again, turn on both switches.",
+    next: "Next:", action: "Now:", picture: "Picture of the Mac", nothing: "The Mac's screen shows here while an agent works.",
     seen: (app: string, ago: string) => `What the agent last saw in ${app}, ${ago}`,
     secondsAgo: (n: number) => `${n} s ago`, minutesAgo: (n: number) => `${n} min ago`,
     crop: (name: string) => `The place on screen: ${name}`,
     notDone: (name: string) => `Not done: ${name}. Ask the agent again if you still want it.`,
-    stale: "Not up to date, trying again.", old: "Update claude-manager to use Desktop.", loading: "Loading Desktop",
+    stale: "Not up to date, trying again.", old: "Update claude-manager to use Mouse & keyboard.", loading: "Loading Mouse & keyboard",
     note: {
       failed: "That did not work. Try again in a moment.",
       "stop-failed": "Stop did not work. Press Stop again, or press Esc on the Mac.",
@@ -82,12 +94,12 @@ export const SAY = words(
     },
   },
   {
-    title: "Desktop",
+    title: "Mouse dan keyboard",
     off: "Agent bisa memakai mouse dan keyboard Mac ini. Anda melihatnya, dan agent bertanya dulu sebelum membayar, mengirim, atau menghapus.",
     offNext: "Tekan Nyalakan. Lalu nyalakan dua sakelar di macOS.",
-    noService: "Desktop perlu claude-manager berjalan otomatis di Mac ini.", setUp: "Siapkan",
-    resetFailed: "Desktop sudah mati, tetapi macOS masih menyimpan izinnya. Tekan Coba lagi untuk menghapusnya.",
-    unsupported: "Belum tersedia di komputer ini.", unsupportedNext: "Desktop memerlukan Mac dengan macOS 14 atau lebih baru.",
+    noService: "Mouse dan keyboard perlu claude-manager berjalan otomatis di Mac ini.", setUp: "Siapkan",
+    resetFailed: "Mouse dan keyboard sudah mati, tetapi macOS masih menyimpan izinnya. Tekan Coba lagi untuk menghapusnya.",
+    unsupported: "Belum tersedia di komputer ini.", unsupportedNext: "Mouse dan keyboard memerlukan Mac dengan macOS 14 atau lebih baru.",
     needsGrant: "Nyalakan dua sakelar di macOS untuk menyelesaikan.",
     oldRow: "macOS menampilkan dua baris bernama claude-manager. Nyalakan yang berikon ini, dan matikan yang satunya.",
     dead: (what) => `macOS belum menerima sakelar ${what}. Tekan Bereskan, lalu nyalakan sakelarnya sekali lagi.`,
@@ -97,8 +109,11 @@ export const SAY = words(
     question: (verb, name, app) => `${verb} "${name}" di ${app}?`,
     doing: (verb, name, app) => (name ? `${verb} "${name}" di ${app}` : `${verb} di ${app}`),
     typeIn: "Ketik", looking: (app) => `Melihat ${app}`,
+    waiting: "Agent menunggu jawaban Anda.",
     askHidden: "Agent bertanya kepada Anda. Jawab di kartu yang muncul di layar Mac ini.",
     onCard: "Jawab di kartu yang muncul di layar Mac ini.",
+    detailLine: ({ kind, text, chars }) =>
+      kind === "text" ? `Teks: “${text}”${chars ? ` (${chars} karakter)` : ""}` : kind === "keys" ? `Shortcut: ${text}` : `Ke: ${text}`,
     verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan" },
     turnOn: "Nyalakan", turnOff: "Matikan", tryAgain: "Coba lagi", stop: "Hentikan", allowAgain: "Izinkan lagi", yes: "Ya, sekali ini", no: "Tidak",
     open: "Buka pengaturan", openFor: (what) => `Buka pengaturan ${what}`, repair: "Bereskan", repairFor: (what) => `Bereskan ${what}`,
@@ -106,13 +121,13 @@ export const SAY = words(
     purpose: { ax: "Agar agent bisa mengklik dan mengetik.", screen: "Agar agent bisa melihat jendela tempatnya bekerja." },
     findRow: "Di macOS, nyalakan baris bernama \"claude-manager\" dengan ikon kita.",
     on: "Aktif", offState: "Mati", lost: (what) => `macOS mematikan ${what}. Nyalakan lagi.`,
-    offTitle: "Matikan Desktop?", offBody: "Kedua izin macOS dihapus. Untuk memakainya lagi, nyalakan kedua sakelar.",
-    next: "Berikutnya:", action: "Sekarang:", picture: "Gambar Mac", nothing: "Belum ada yang bisa ditampilkan.",
+    offTitle: "Matikan Mouse dan keyboard?", offBody: "Kedua izin macOS dihapus. Untuk memakainya lagi, nyalakan kedua sakelar.",
+    next: "Berikutnya:", action: "Sekarang:", picture: "Gambar Mac", nothing: "Layar Mac tampil di sini saat agent bekerja.",
     seen: (app, ago) => `Yang terakhir dilihat agent di ${app}, ${ago}`,
     secondsAgo: (n) => `${n} detik lalu`, minutesAgo: (n) => `${n} menit lalu`,
     crop: (name) => `Tempatnya di layar: ${name}`,
     notDone: (name) => `Tidak dikerjakan: ${name}. Minta agent lagi kalau masih diperlukan.`,
-    stale: "Data belum yang terbaru, mencoba lagi.", old: "Perbarui claude-manager untuk memakai Desktop.", loading: "Memuat Desktop",
+    stale: "Data belum yang terbaru, mencoba lagi.", old: "Perbarui claude-manager untuk memakai Mouse dan keyboard.", loading: "Memuat Mouse dan keyboard",
     note: {
       failed: "Belum berhasil. Coba lagi sebentar lagi.",
       "stop-failed": "Belum berhasil berhenti. Tekan Hentikan lagi, atau tekan Esc di Mac.",
@@ -141,7 +156,7 @@ export function sentence(s: DesktopStatus, opened: Which | null): string {
     case "ready": return t.ready;
     case "working": return t.working(s.user?.name ?? "Agent");
     case "paused": return t.paused;
-    case "asking": return s.ask ? t.question(t.verb[s.ask.verb], s.ask.name, s.ask.app) : t.askHidden;
+    case "asking": return s.ask ? t.waiting : t.askHidden;
     case "stopped": return t.stopped;
     case "locked": return t.locked;
   }
@@ -167,7 +182,7 @@ export const pollMs = (s: DesktopStatus | null): number =>
   s && (s.state === "needs-grant" || s.state === "working" || s.state === "asking" || s.state === "paused") ? FAST_MS : SLOW_MS;
 
 /** The page's state outside React: one read at a time, one request per action, and no old read over a newer answer. */
-export function createDesktopStore(request: typeof call = call, install: () => Promise<void> = installService) {
+export function createDesktopStore(request: typeof call = pageRequest, install: () => Promise<void> = installService) {
   let view: DesktopView = { status: null, stale: false, old: false, pending: new Set(), opened: null, note: null, setupError: null };
   const listeners = new Set<() => void>();
   let epoch = 0;

@@ -115,7 +115,7 @@ export const SETTINGS: readonly Setting[] = [
 /** Keys of config.json set by other commands, so `config list` can say where. */
 export const CONFIG_ELSEWHERE: Readonly<Record<string, string>> = {
   hiddenProjects: "projects hide", privateProjects: "projects private", roleModels: "roles set", customRoles: "agents create", roleOverrides: "agents edit",
-  disabledRoles: "agents disable", policy: "policy", desktop: "the dashboard's Desktop page", smart: "smart.* keys above", tiers: "tiers.* keys above", statusLine: "statusline use",
+  disabledRoles: "agents disable", policy: "policy", desktop: "the dashboard's Mouse & keyboard page", smart: "smart.* keys above", tiers: "tiers.* keys above", statusLine: "statusline use",
   migrations: "none: kept by claude-manager so an old default is unset once",
   tiersAuto: "none: in memory only, never stored",
   tiersPinned: "tiers.* keys above (tiers you picked a model for; latest removes one)",

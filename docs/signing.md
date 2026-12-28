@@ -74,9 +74,9 @@ turn it on. With the local identity this grant persists across updates on that M
 3. `claude-manager update` (or `install` a newer build).
 4. Step 1 shows the same hash, and step 2 still works without a prompt.
 
-## The Desktop helper
+## The Mouse & keyboard helper
 
-The helper app of [Desktop](desktop.md) is signed with the same local certificate, under its own identifier
+The helper app of [Mouse & keyboard](desktop.md) is signed with the same local certificate, under its own identifier
 `com.makuro.claude-manager.desktop`. It is replaced and signed again only when its own version changes. Any other
 update leaves it and its two macOS permissions in place.
 

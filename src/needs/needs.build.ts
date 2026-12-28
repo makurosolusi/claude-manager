@@ -161,7 +161,7 @@ function desktopEntry(n: NonNullable<NeedsSources["desktop"]>): Entry {
   const name = line(n.name);
   if (n.kind === "grant") {
     const lost = Object.hasOwn(DESKTOP_GRANT, name) ? { detail: `macOS turned off ${DESKTOP_GRANT[name]}.` } : {};
-    return entry("desktop", { ...base, title: "Desktop needs a permission", ...lost, ...say("desktop-grant", { which: name }) });
+    return entry("desktop", { ...base, title: "Mouse & keyboard needs a permission", ...lost, ...say("desktop-grant", { which: name }) });
   }
   const agent = (n.agent && line(n.agent.name)) || null;
   const app = line(n.app);

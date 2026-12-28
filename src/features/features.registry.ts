@@ -37,7 +37,7 @@ export const FEATURES: Feature[] = [
   { id: "browser", words: ["browser", "buka browser", "chrome", "peramban", "login web", "web page", "halaman web", "website"], commands: ["browser"], pages: ["/browser"],
     line: (s) => `Browser: \`claude-manager browser open <url> --profile <profile> --task "<why>"\`, then \`wait --text <text>\`, don't repeat. Profiles: ${list(s.profiles, "none yet")}.` },
   { id: "desktop", words: ["desktop", "mouse", "keyboard", "layar mac", "screen of this mac", "kendali mac", "control the mac"], commands: ["desktop"], pages: ["/desktop"],
-    line: () => "Desktop (if turned on): `claude-manager desktop see`." },
+    line: () => "Mouse & keyboard (if on): `claude-manager desktop see`." },
   { id: "telegram", words: ["telegram", "kirim ke telegram", "kirim telegram", "riwayat telegram", "test telegram", "send telegram", "tg"], commands: ["telegram"], pages: [],
     line: (s) => s.role === "node" ? "Telegram (on a node): `claude-manager nodes report --kind done --title \"<t>\" --telegram \"<text>\"`."
       : s.telegram === "linked" ? "Telegram: linked. `claude-manager telegram send --text \"<text>\"`; `claude-manager telegram photo <path>` for a screenshot, `telegram video <path>` for a `browser record` clip (save it in ~/.claude-manager/screenshots, a browser shot or a project folder)."

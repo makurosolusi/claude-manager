@@ -1,0 +1,197 @@
+import { afterEach, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { AskDetail, DesktopStatus } from "../src/desktop/desktop.types.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { desktopApiDeps, desktopModule } from "../src/server/desktop.api.ts";
+import type { DesktopBroker, DesktopView } from "../src/server/desktop.broker.ts";
+import { detailLine } from "../src/server/desktop.say.ts";
+import { DesktopScreen } from "../src/web/pages/desktop.page.tsx";
+import { loadSession } from "../src/web/lib/api.write.ts";
+import { createDesktopStore, SAY } from "../src/web/lib/desktop.ts";
+import { useTempHome } from "./test.home.ts";
+
+// The Desktop page's own requests against the real route, with only the broker faked.
+
+useTempHome();
+const TOKEN = "qa-token";
+const off: DesktopView = { state: "off", grants: { ax: false, screen: false }, lost: null, hint: null, user: null, queue: [], action: null, ask: null, notDone: null, seen: null };
+const saved = { fetch: globalThis.fetch, warn: console.warn, broker: desktopApiDeps.broker };
+
+afterEach(() => {
+  globalThis.fetch = saved.fetch;
+  console.warn = saved.warn;
+  desktopApiDeps.broker = saved.broker;
+  setCurrentLang("en");
+});
+
+const screen = (status: Partial<DesktopStatus>) => {
+  setCurrentLang("id");
+  const view = { status: { ...off, canAnswer: false, canWatch: false, ...status }, stale: false, old: false, pending: new Set(), opened: null, note: null, setupError: null } as never;
+  return renderToStaticMarkup(<DesktopScreen view={view} run={() => {}} now={0} />);
+};
+
+test("permissions that macOS kept are not called removed", () => {
+  const html = screen({ hint: "reset-failed" });
+  expect(html).toContain("macOS masih menyimpan izinnya");
+  // The closed Turn off dialog says it is going to remove them; only what is on screen counts.
+  expect(html.split("<dialog")[0]).not.toContain("Kedua izin macOS dihapus");
+});
+
+test("Set it up has no empty card under it", () => {
+  const html = screen({ hint: "no-service" });
+  expect(html).toContain("Siapkan");
+  expect(html).not.toMatch(/data-slot="card-content"[^>]*><\/div>/);
+});
+
+test("the page's status read is let in by the dashboard", async () => {
+  desktopApiDeps.broker = { status: async () => off } as unknown as DesktopBroker;
+  console.warn = () => {};
+  globalThis.fetch = (async (input: string, init?: RequestInit) => {
+    if (input === "/api/session") return Response.json({ token: TOKEN, readOnly: false });
+    const req = new Request(`http://127.0.0.1:5993${input}`, init);
+    return desktopModule.read!(null as never, new URL(req.url), req, { readOnly: false, token: TOKEN });
+  }) as typeof fetch;
+
+  const store = createDesktopStore();
+  await store.refresh();
+
+  expect(store.get().stale).toBe(false);
+  expect(store.get().status?.state).toBe("off");
+});
+
+/** The route with `token` as the page token of a restarted dashboard; `/api/session` hands out `given`. */
+async function readAfterRestart(given: string) {
+  const reads: { url: string; status: number }[] = [];
+  console.warn = () => {};
+  desktopApiDeps.broker = { status: async () => off } as unknown as DesktopBroker;
+  globalThis.fetch = (async (input: string, init?: RequestInit) => {
+    if (input === "/api/session") return Response.json({ token: given, readOnly: false });
+    const req = new Request(`http://127.0.0.1:5993${input}`, init);
+    const res = await desktopModule.read!(null as never, new URL(req.url), req, { readOnly: false, token: "new-token" });
+    reads.push({ url: input, status: res!.status });
+    return res;
+  }) as typeof fetch;
+  await loadSession();
+  const store = createDesktopStore();
+  return { reads, store };
+}
+
+test("a 403 after a restart is asked once more with the new token", async () => {
+  const { reads, store } = await readAfterRestart("old-token");
+  const serve = globalThis.fetch;
+  globalThis.fetch = (async (input: string, init?: RequestInit) =>
+    input === "/api/session" ? Response.json({ token: "new-token", readOnly: false }) : serve(input, init)) as typeof fetch;
+  await store.refresh();
+
+  expect(reads).toEqual([{ url: "/api/desktop", status: 403 }, { url: "/api/desktop", status: 200 }]);
+  expect(store.get().stale).toBe(false);
+  expect(store.get().status?.state).toBe("off");
+});
+
+test("403 twice shows the note and asks no third time", async () => {
+  const { reads, store } = await readAfterRestart("old-token");
+  await store.refresh();
+
+  expect(reads.map((r) => r.status)).toEqual([403, 403]);
+  expect(store.get().stale).toBe(true);
+});
+
+test("the last picture is let in as the page's <img> asks for it, without a token in the address", async () => {
+  desktopApiDeps.broker = { seen: () => ({ image: "AAAA" }) } as unknown as DesktopBroker;
+  const html = screen({ state: "ready", grants: { ax: true, screen: true }, seen: { at: 7, app: "Mail" } });
+  const src = /<img src="([^"]+)"/.exec(html)![1]!;
+  expect(src).toBe("/api/desktop/seen?at=7");
+  expect(html).not.toMatch(/crossorigin|referrerpolicy/i);
+
+  // What a browser sends for a same-origin <img>: the fetch-site header and no token.
+  const req = new Request(`http://127.0.0.1:5993${src}`, { headers: { "sec-fetch-site": "same-origin" } });
+  const res = await desktopModule.read!(null as never, new URL(req.url), req, { readOnly: false, token: TOKEN });
+
+  expect(res!.status).toBe(200);
+  expect(res!.headers.get("content-type")).toBe("image/jpeg");
+});
+
+const asking = (detail?: AskDetail) => ({
+  state: "asking" as const,
+  grants: { ax: true, screen: true },
+  ask: { id: "q", key: "k", agent: { id: "a", name: "Theo" }, verb: "type" as const, risk: "send" as const, name: "Body", app: "Mail", crop: "AAAA", at: 0, until: 1, detail },
+});
+
+test("the question says what will be typed, pressed or where a drag ends", () => {
+  const long = "x".repeat(300);
+  const cases: [AskDetail, string, string][] = [
+    [{ kind: "text", text: "hello↵" }, "Text: “hello↵”", "Teks: “hello↵”"],
+    [{ kind: "text", text: long, chars: 812 }, `Text: “${long}” (812 characters)`, `Teks: “${long}” (812 karakter)`],
+    [{ kind: "keys", text: "cmd+return" }, "Shortcut: cmd+return", "Shortcut: cmd+return"],
+    [{ kind: "to", text: "Trash" }, "To: Trash", "Ke: Trash"],
+  ];
+  for (const [detail, en, id] of cases) {
+    setCurrentLang("en");
+    expect(SAY().detailLine(detail)).toBe(en);
+    expect([detailLine(detail, "en"), detailLine(detail, "id")]).toEqual([en, id]);
+    const html = screen(asking(detail));
+    // Under the agent's name, above the picture, breaking inside long words and scrolling after six lines.
+    expect(html).toMatch(/>Theo<\/p><p[^>]*class="max-h-30 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-5">[^<]*<\/p><\/div><img/);
+    expect(html).toContain(id);
+  }
+});
+
+test("a question without a detail has no line for it", () => {
+  expect(screen(asking())).toMatch(/>Theo<\/p><\/div><img/);
+});
+
+/** The page as drawn in `lang`, without the closed Turn off dialog. */
+const shown = (lang: "en" | "id", status: Partial<DesktopStatus>) => {
+  screen({});
+  setCurrentLang(lang);
+  const view = { status: { ...off, canAnswer: false, canWatch: false, ...status }, stale: false, old: false, pending: new Set(), opened: null, note: null, setupError: null } as never;
+  return renderToStaticMarkup(<DesktopScreen view={view} run={() => {}} now={0} />).split("<dialog")[0]!;
+};
+const LANGS = [
+  { lang: "en", question: "Type into &quot;Body&quot; in Mail?", waiting: "An agent is waiting for your answer.", now: "Now:", empty: "The Mac&#x27;s screen shows here while an agent works." },
+  { lang: "id", question: "Ketik di &quot;Body&quot; di Mail?", waiting: "Agent menunggu jawaban Anda.", now: "Sekarang:", empty: "Layar Mac tampil di sini saat agent bekerja." },
+] as const;
+
+for (const { lang, question, waiting, now, empty } of LANGS) {
+  test(`asking in ${lang}: the question leads the card and is said once on screen`, () => {
+    const html = shown(lang, asking());
+    expect(html).toContain(`role="group" aria-label="${question}"`);
+    expect(html).toMatch(/<p tabindex="0" class="max-h-18 overflow-y-auto break-words text-base font-medium leading-6">[^<]*<\/p><p[^>]*>Theo<\/p>/);
+    // Once as the card's first line, once as its name for a screen reader.
+    expect(html.split(question).length - 1).toBe(2);
+    expect(html).toContain(waiting);
+  });
+
+  test(`asking in ${lang}: the last action is not called current`, () => {
+    const held = { user: { id: "a", name: "Theo" }, action: { verb: "see" as const, name: "", app: "Mail" } };
+    expect(shown(lang, { ...asking(), ...held })).not.toContain(now);
+    expect(shown(lang, { ...asking(), ...held, state: "working", ask: null })).toContain(now);
+  });
+
+  test(`no picture yet in ${lang}: a low box that says what comes there`, () => {
+    const html = shown(lang, { state: "ready", grants: { ax: true, screen: true } });
+    expect(html).toContain(empty);
+    expect(html).toContain("bg-muted h-40");
+  });
+}
+
+test("the hint beside No takes the free width, and the picture of the place sits beside the words when wide", () => {
+  const html = shown("en", asking());
+  expect(html).toContain('<p class="min-w-0 grow basis-48 text-sm">Answer on the card on this Mac.</p>');
+  expect(html).toContain('class="flex flex-col gap-2 sm:flex-row sm:items-start"');
+  expect(shown("en", { ...asking(), ask: { ...asking().ask, crop: undefined } })).not.toContain("<img");
+});
+
+test("the page calls itself Mouse & keyboard, never Desktop, in both languages", () => {
+  for (const [lang, name] of [["en", "Mouse & keyboard"], ["id", "Mouse dan keyboard"]] as const) {
+    setCurrentLang(lang);
+    expect(SAY().title).toBe(name);
+    expect(JSON.stringify(SAY())).not.toContain("Desktop");
+  }
+});
+
+test("off with a hint has no card; off without one and unsupported keep theirs", () => {
+  for (const hint of ["reset-failed", "no-service"] as const) expect(screen({ hint })).not.toContain('data-slot="card"');
+  expect(screen({})).toContain("Tekan Nyalakan.");
+  expect(screen({ state: "unsupported" })).toContain("macOS 14");
+});

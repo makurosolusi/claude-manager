@@ -52,7 +52,7 @@ test("every old and new hash renders its own page, never the 404; an unknown one
 
 test("nav has 13 items with Workspace first; sections list their tabs; Team counts what waits, Schedule the due reminders", () => {
   expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => [i.label, ...(i.tabs?.map((t) => t.label) ?? [])])])).toEqual([
-    ["Work", [["Workspace"], ["Central"], ["Tasks"], ["My requests"], ["Browser"], ["Desktop"], ["Inbox"]]],
+    ["Work", [["Workspace"], ["Central"], ["Tasks"], ["My requests"], ["Browser"], ["Mouse & keyboard"], ["Inbox"]]],
     ["Manage", [["Team", "Managers", "Live sessions", "Work overview", "Agents", "Divisions", "Tools"], ["Schedule", "Reminders", "Scheduled jobs"], ["Knowledge", "Notes", "Memory"]]],
     ["Insight", [["Activity"], ["Usage", "Overview", "Projects", "Sessions"], ["Devices", "Machine", "Remotes"]]],
   ]);

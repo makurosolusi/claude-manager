@@ -14,14 +14,22 @@ export function DesktopAsk({ ask, canAnswer, view, run }: { ask: Ask; canAnswer:
   const busy = view.pending.has("answer");
   return (
     <div role="group" aria-label={question} className="flex flex-col gap-2 rounded-lg border border-tone-warning-border bg-tone-warning-bg/40 p-3">
-      <p className="truncate text-xs text-muted-foreground" title={ask.agent.name}>{ask.agent.name}</p>
-      {ask.crop && broken !== ask.id && (
-        <img src={cropSrc(ask.crop)} alt={t.crop(ask.name)} onError={() => setBroken(ask.id)} className="max-h-32 max-w-full self-start rounded-md border object-contain" />
-      )}
+      {/* The picture sits beside the words on a wide screen, so what is below starts higher. */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          {/* At most three and six lines, then they scroll inside; a long word breaks instead of leaving the card. */}
+          <p tabIndex={0} className="max-h-18 overflow-y-auto break-words text-base font-medium leading-6">{question}</p>
+          <p className="truncate text-xs text-muted-foreground" title={ask.agent.name}>{ask.agent.name}</p>
+          {ask.detail && <p tabIndex={0} className="max-h-30 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-5">{t.detailLine(ask.detail)}</p>}
+        </div>
+        {ask.crop && broken !== ask.id && (
+          <img src={cropSrc(ask.crop)} alt={t.crop(ask.name)} onError={() => setBroken(ask.id)} className="max-h-32 max-w-full self-start rounded-md border object-contain sm:max-w-[40%] sm:shrink-0" />
+        )}
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         {canAnswer && <Button disabled={busy} onClick={() => run("answer", { id: ask.id, yes: true })}>{t.yes}</Button>}
         <Button variant="outline" disabled={busy} onClick={() => run("answer", { id: ask.id, yes: false })}>{t.no}</Button>
-        {!canAnswer && <p className="min-w-0 basis-48 text-sm">{t.onCard}</p>}
+        {!canAnswer && <p className="min-w-0 grow basis-48 text-sm">{t.onCard}</p>}
       </div>
     </div>
   );
