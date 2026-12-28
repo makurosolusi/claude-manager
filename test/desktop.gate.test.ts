@@ -441,8 +441,32 @@ describe("hover, hold, draw and disabled", () => {
     expect(run(line, probe({ role: "AXScrollArea" }, { app: "TextEdit", bundleId: "com.apple.TextEdit" }))).toEqual(go);
     expect(run(line, probe({ role: "AXGroup" }))).toEqual(go);
     expect(run(line, probe({ role: "AXScrollArea" }, terminalApp))).toEqual({ ask: "protected-app", name: "Terminal" });
-    expect(run(line, probe({ name: "Kirim" }))).toMatchObject({ ask: "send" });
-    expect(run(line, probe({ name: "Bin", trash: true }))).toMatchObject({ ask: "delete" });
+    expect(run(line, probe({ role: "AXGroup", name: "Kirim" }))).toMatchObject({ ask: "send" });
+    expect(run(line, probe({ role: "AXGroup", name: "Bin", trash: true }))).toMatchObject({ ask: "delete" });
+    const canvas = probe({ role: "AXGroup", name: "Kanvas" }, { to: target({ role: "AXGroup", name: "Sampah", trash: true }) });
+    expect(run(line, canvas)).toEqual({ ask: "delete", name: "Kanvas" });
+  });
+
+  test.each([
+    ["AXButton", "", "button"], ["AXLink", "", "link"], ["AXCheckBox", "", "checkbox"], ["AXCheckBox", "AXSwitch", "switch"],
+    ["AXRadioButton", "", "radio button"], ["AXMenuItem", "", "menu item"], ["AXPopUpButton", "", "pop-up"], ["AXRadioButton", "AXTabButton", "tab"],
+    ["AXRow", "", "row"], ["AXCell", "", "cell"], ["AXTextField", "", "text field"], ["AXTextArea", "", "text area"], ["AXComboBox", "", "combo box"],
+  ])("no line starts or ends on %s %s, also with a yes", (role, subrole, said) => {
+    const no = { refuse: "bad-input", what: `Draw on a canvas, not on a ${said}.` } as const;
+    const on = probe({ role, subrole });
+    const to = probe({ role: "AXGroup" }, { to: target({ role, subrole }) });
+    for (const p of [on, to]) expect(run(line, p, new Set([askKey(A, line, p)]))).toEqual(no);
+  });
+
+  test("the question shows a held key", () => {
+    const held = (hold: ("shift" | "alt" | "cmd")[], more = {}) => detailOf({ verb: "click", snap: "s1", at: { ref: 1 }, hold, ...more } as Act, probe({ name: "Delete" }));
+    expect(held(["cmd"])).toEqual({ kind: "keys", text: "cmd+click" });
+    expect(held(["cmd"], { button: "right" })).toEqual({ kind: "keys", text: "cmd+right click" });
+    expect(held(["cmd"], { count: 2 })).toEqual({ kind: "keys", text: "cmd+double click" });
+    expect(held(["shift", "cmd"])).toEqual({ kind: "keys", text: "cmd+shift+click" });
+    expect(held([])).toBeUndefined();
+    const drag: Act = { verb: "drag", snap: "s1", at: { ref: 1 }, to: { ref: 2 }, hold: ["alt"] };
+    expect(detailOf(drag, probe({}, { to: target({ name: "Archive" }) }))).toEqual({ kind: "to", text: "Archive · alt+drag" });
   });
 
   test("a yes covers one drawing at one kind of place", () => {

@@ -291,7 +291,8 @@ async function doSteps(agent: Agent, { values, positionals }: Parsed, io: Deskto
   const { run } = answer;
   const snap = run.snap && saved(run.snap, agent);
   for (const l of run.left) lines.set(l.line, l.text);
-  const later = !!run.stop && isLater(run.stop.why);
+  // A step that had begun leaves no rest to go on with, whatever stopped it.
+  const later = !!run.stop && !("began" in run.stop.why && run.stop.why.began) && isLater(run.stop.why);
   if (values.json) printJson({ ...run, ...(snap && { snap }) }, io);
   else {
     io.out(runText(run, lines, later));

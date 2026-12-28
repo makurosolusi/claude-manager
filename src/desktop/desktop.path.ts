@@ -3,7 +3,7 @@ import type { Box } from "./desktop.types.ts";
 
 export const STROKES_MAX = 400, POINTS_MAX = 20_000;
 const SVG_CHARS_MAX = 2_000_000;
-const NUMBER_MAX = 1e9;
+const NUMBER_MAX = 1e9, NUMBER_CHARS_MAX = 64;
 const STEP_MIN = 0.5;
 const CORNER_COS = Math.cos((20 * Math.PI) / 180);
 const NOTHING = "The path draws nothing.";
@@ -44,7 +44,7 @@ function reader(text: string) {
     if (first) space(); else comma();
     NUMBER.lastIndex = i;
     const found = NUMBER.exec(text);
-    if (!found || !(Math.abs(Number(found[0])) <= NUMBER_MAX)) return fail();
+    if (!found || found[0].length > NUMBER_CHARS_MAX || !(Math.abs(Number(found[0])) <= NUMBER_MAX)) return fail();
     i = NUMBER.lastIndex;
     return Number(found[0]);
   };
@@ -370,11 +370,13 @@ const SKIPPED = new Set(["title", "desc", "metadata", "defs", "style", "linearGr
 const MARKUP = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<!DOCTYPE(?:[^[>]|\[[^\]]*\])*>/y;
 const TAG = /<(\/?)([A-Za-z_][\w.:-]*)((?:\s+[^\s=/<>"']+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/y;
 const ATTR = /([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-const LENGTH = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(?:px)?\s*$/;
+const PLAIN_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
+/** A number, also as px. Spaces and unit are cut off by hand: a pattern for them takes quadratic time on a long run. */
 function numberOf(text: string): number | undefined {
-  const found = LENGTH.exec(text);
-  const n = found ? Number(found[1]) : NaN;
+  let plain = text.trim();
+  if (plain.endsWith("px")) plain = plain.slice(0, -2).trimEnd();
+  const n = plain.length <= NUMBER_CHARS_MAX && PLAIN_NUMBER.test(plain) ? Number(plain) : NaN;
   return Math.abs(n) <= NUMBER_MAX ? n : undefined;
 }
 
@@ -449,10 +451,22 @@ function frame(root: Attrs): Box | undefined {
   return w !== undefined && h !== undefined && w >= 0 && h >= 0 ? [0, 0, w, h] : undefined;
 }
 
+/** CSS without its comments; one left open runs to the end. One pass: a pattern looks for the end again from every start. */
+function uncommented(css: string): string {
+  let out = "", from = 0;
+  for (let open = css.indexOf("/*"); open >= 0; open = css.indexOf("/*", from)) {
+    out += css.slice(from, open);
+    const close = css.indexOf("*/", open + 2);
+    if (close < 0) return out;
+    from = close + 2;
+  }
+  return out + css.slice(from);
+}
+
 /** The declarations of a style attribute, by property name. */
 function styleOf(attrs: Attrs): Attrs {
   const found: Attrs = new Map();
-  for (const declaration of (attrs.get("style") ?? "").replace(/\/\*[\s\S]*?\*\//g, "").split(";")) {
+  for (const declaration of uncommented(attrs.get("style") ?? "").split(";")) {
     const colon = declaration.indexOf(":");
     if (colon > 0) found.set(declaration.slice(0, colon).trim().toLowerCase(), declaration.slice(colon + 1).trim().toLowerCase());
   }

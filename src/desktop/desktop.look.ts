@@ -55,6 +55,9 @@ const NO_NEXT: ReadonlySet<Reason> = new Set(["stopped", "denied", "never", "off
 function nextLine(why: NotDone, later: boolean): string[] {
   if ("refused" in why && NO_NEXT.has(why.refused)) return [];
   if ("refused" in why && why.began) return ["Next: that step had begun, so it is not repeated. Check the look, then send what is still needed as a new list."];
+  // The dashboard keeps no rest after these two.
+  if ("refused" in why && why.refused === "locked") return ["Next: claude-manager desktop wait, then see and send what is still needed as a new list."];
+  if ("refused" in why && why.refused === "helper") return ["Next: look with claude-manager desktop see, then send what is still needed as a new list."];
   if (later) return ["Next: claude-manager desktop wait && claude-manager desktop do --rest"];
   return ["Next: correct that step and send the rest as a new list, or try it once more with claude-manager desktop do --rest"];
 }

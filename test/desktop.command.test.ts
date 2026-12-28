@@ -239,10 +239,16 @@ describe("do", () => {
     ].join("\n"));
   });
 
-  test.each([["busy", 75], ["paused", 75], ["locked", 75], ["permission", 75], ["asking", 75], ["stopped", 1], ["denied", 1], ["not-found", 1]] as const)("stopped by %s exits %d", async (reason, code) => {
+  test.each(["busy", "paused", "locked", "permission", "asking"] as const)("stopped by %s after its step began exits 1", async (reason) => {
+    const f = fake([stopAt5({ ok: false, refused: reason, message: "", began: true })], LIST);
+    expect(await runDesktop(["do"], f.io)).toBe(1);
+    expect(f.out[0]).toContain("Next: that step had begun, so it is not repeated.");
+  });
+
+  test.each([["busy", 75], ["paused", 75], ["locked", 75],["permission", 75], ["asking", 75], ["stopped", 1], ["denied", 1], ["not-found", 1]] as const)("stopped by %s exits %d", async (reason, code) => {
     const f = fake([stopAt5({ ok: false, refused: reason, message: "" })], LIST);
     expect(await runDesktop(["do"], f.io)).toBe(code);
-    expect(f.out[0]!.includes("desktop wait && ")).toBe(code === 75);
+    expect(f.out[0]!.includes("desktop wait && ")).toBe(code === 75 && reason !== "locked");
     expect(f.out[0]!.includes("Next:")).toBe(reason !== "stopped" && reason !== "denied");
   });
 
@@ -273,10 +279,13 @@ describe("do", () => {
     expect(h.err).toEqual(["5 of 7 steps are known to be done.", "Gone."]);
   });
 
-  test.each(["bad-input", "helper"] as const)("%s on the first step still says what to do next", async (reason) => {
+  test.each([
+    ["bad-input", "Next: correct that step and send the rest as a new list, or try it once more with claude-manager desktop do --rest"],
+    ["helper", "Next: look with claude-manager desktop see, then send what is still needed as a new list."],
+  ] as const)("%s on the first step still says what to do next", async (reason, next) => {
     const f = fake([ran({ done: [], left: at(1, 7), stop: { line: 3, why: { ok: false, refused: reason, message: "Why." } } })], LIST);
     expect(await runDesktop(["do"], f.io)).toBe(1);
-    expect(f.out[0]).toEndWith("\nNext: correct that step and send the rest as a new list, or try it once more with claude-manager desktop do --rest");
+    expect(f.out[0]).toEndWith(`\n${next}`);
   });
 
   test("typed text is only in its own step's line, in no file", async () => {

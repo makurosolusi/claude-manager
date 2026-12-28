@@ -98,6 +98,17 @@ describe("runText", () => {
     }
   });
 
+  test.each([
+    ["locked", "Next: claude-manager desktop wait, then see and send what is still needed as a new list."],
+    ["helper", "Next: look with claude-manager desktop see, then send what is still needed as a new list."],
+  ] as const)("%s keeps no rest, so none is offered", (reason, next) => {
+    for (const later of [true, false]) {
+      const text = runText(run({ left: steps(1, 7), stop: { line: 2, why: refused(reason) } }), none, later);
+      expect(text.split("\n").at(-1)).toBe(next);
+      expect(text).not.toContain("--rest");
+    }
+  });
+
   test("the last step began: no empty Not done line", () => {
     expect(runText(run({ of: 1, left: steps(1, 1), stop: { line: 2, why: refused("changed", { began: true }) } }), none, false)).not.toContain("Not done");
   });

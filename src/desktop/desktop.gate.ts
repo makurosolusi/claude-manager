@@ -325,7 +325,7 @@ const NAMELESS_SUBROLES = new Set(["searchfield", "securetextfield", "tabbutton"
 
 function unnamed(act: Act, probe: Probe): Verdict {
   const t = probe.target;
-  // The helper lets no drawing start on an element a press would trigger.
+  // A drawing on something a press would trigger is refused before this.
   if (nameOf(t) || act.verb === "scroll" || act.verb === "draw" || NAMELESS_ROLES.has(kind(t.role)) || NAMELESS_SUBROLES.has(kind(t.subrole))) return { go: true };
   return { ask: "unnamed", name: "an unnamed control" };
 }
@@ -364,6 +364,14 @@ function leavesField(text: string, p: Probe): string | null {
   return null;
 }
 
+/** What a press would trigger, by role or subrole, with the word the agent reads: no line is drawn there. */
+const NOT_CANVAS = new Map(Object.entries({
+  button: "button", link: "link", checkbox: "checkbox", switch: "switch", radiobutton: "radio button", menuitem: "menu item", menubaritem: "menu item",
+  menubutton: "pop-up", popupbutton: "pop-up", tab: "tab", tabbutton: "tab", row: "row", tablerow: "row", outlinerow: "row", cell: "cell",
+  textfield: "text field", searchfield: "text field", textarea: "text area", combobox: "combo box",
+}));
+const notCanvas = (t: Target): string | undefined => NOT_CANVAS.get(kind(t.subrole)) ?? NOT_CANVAS.get(kind(t.role));
+
 function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent): Verdict {
   if (badInput(act)) return { refuse: "bad-input" };
   assertTarget(probe.target);
@@ -377,10 +385,12 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent): Verd
   if (probe.enabled === false) return { refuse: "disabled" };
   const leaves = act.verb === "fill" ? badFill(act.text, probe.target) : typing(act) ? leavesField(act.text, probe) : null;
   if (leaves) return { refuse: "bad-input", what: leaves };
+  const pressed = act.verb === "draw" ? notCanvas(probe.target) ?? (probe.to && notCanvas(probe.to)) : undefined;
+  if (pressed) return { refuse: "bad-input", what: `Draw on a canvas, not on a ${pressed}.` };
   if (yesKeys.has(askKey(agent, act, probe))) return { go: true };
   if (isProtected(probe) || isOurWindow(probe)) return { ask: "protected-app", name: nameOf(probe.target) || probe.app };
   // A drawing is a drag that ends on the element it began on.
-  if ((act.verb === "drag" && probe.to?.trash) || (act.verb === "draw" && probe.target.trash)) return { ask: "delete", name: nameOf(probe.target) || "an item" };
+  if (((act.verb === "drag" || act.verb === "draw") && probe.to?.trash) || (act.verb === "draw" && probe.target.trash)) return { ask: "delete", name: nameOf(probe.target) || "an item" };
   const names = namesCount(act, probe.target);
   const word = risky(probe, names);
   if (word) return word;
@@ -416,7 +426,10 @@ const SHOWN_MAX = 500;
 const shownText = (text: string): string =>
   text.replace(/\r\n|[\r\n\p{Zl}\p{Zp}]/gu, "↵").replace(/\t/g, "⇥").replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "");
 
-/** What a question says besides the name: the typed text, the shortcut or where a drag ends. */
+/** The held keys and what they are held for, such as "cmd+click". */
+const heldFor = (hold: readonly string[], how: string): string => [...[...hold].sort(), how].join("+");
+
+/** What a question says besides the name: the typed text, the shortcut, the held keys or where a drag ends. */
 export function detailOf(act: Act, probe: Probe): AskDetail | undefined {
   if (probe.target.secure || probe.to?.secure) return undefined;
   if (typing(act)) return { kind: "text", text: shownText(act.text) };
@@ -426,8 +439,13 @@ export function detailOf(act: Act, probe: Probe): AskDetail | undefined {
     const named = "ask" in asked && JSON.stringify(parseKeys(asked.name)) === JSON.stringify(parseKeys(act.keys));
     return named ? undefined : { kind: "keys", text: act.keys };
   }
+  if (act.verb === "click") {
+    const how = act.button === "right" ? "right click" : act.count === 2 ? "double click" : "click";
+    return act.hold?.length ? { kind: "keys", text: heldFor(act.hold, how) } : undefined;
+  }
   if (act.verb !== "drag" || !probe.to) return undefined;
-  return { kind: "to", text: cutName(nameOf(probe.to) || (probe.to.trash ? "Trash" : probe.to.role)) };
+  const end = cutName(nameOf(probe.to) || (probe.to.trash ? "Trash" : probe.to.role));
+  return { kind: "to", text: act.hold?.length ? `${end} · ${heldFor(act.hold, "drag")}` : end };
 }
 
 /**

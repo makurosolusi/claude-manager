@@ -111,9 +111,35 @@ describe("parseSteps", () => {
     expect(steps(`wait gone "Memuat"`)[0]).toMatchObject({ for: { name: "Memuat" }, gone: true });
     expect(steps(`wait "gone"`)[0]).toMatchObject({ for: { name: "gone" }, gone: false });
     expect(fault("wait gone").error).toContain("wait needs more");
-    expect(fault("wait gone 2s").error).toContain("wait gone needs a name");
-    expect(fault("wait 500", "s1").error).toContain("wait needs a name");
     expect(fault("wait 2s --for 3s").error).toContain("--for works on wait");
+    expect(steps(`wait "5m"`)[0]).toMatchObject({ for: { name: "5m" } });
+    expect(steps("wait 2s")[0]).toMatchObject({ do: "pause", ms: 2000 });
+  });
+
+  test.each(["wait 1m", "wait 2sec", "wait .5s", "wait 500", "wait gone 5m", "wait gone 500ms", "wait gone 2s"])("%s is no time and no name", (line) => {
+    expect(fault(`key enter\n${line}`, "s1")).toEqual({ ok: false, line: 2, error: "Write a time as 500ms or 2s, or the name in quotes." });
+  });
+
+  test.each([
+    ["type hunter2 geheim", "Too much on this line: type takes one text."],
+    [`fill "Nama" hunter2 geheim`, "Too much on this line: fill takes one target and one text."],
+    ["fill 98765", "The target is an element number and needs --snap"],
+    ["fill button 98765 x", "A kind or #n does not go with The target"],
+    ["typehunter2", "Unknown step. Steps are:"],
+    [`type"hunter" x`, "Unknown step. Steps are:"],
+    ["fillgeheim", "Unknown step. Steps are:"],
+  ])("no text of type or fill in the message (%s)", (line, start) => {
+    const { error } = fault(line);
+    expect(error).toStartWith(start);
+    expect(error).not.toMatch(/hunter|geheim|98765/);
+  });
+
+  test("a long run of digits is refused at once", () => {
+    const began = performance.now();
+    const got = fault(`click ${"1".repeat(100_000)}x`);
+    // About 15 ms; the quadratic pattern took seconds, so the room is for a busy machine.
+    expect(performance.now() - began).toBeLessThan(500);
+    expect(got.error).toContain("name");
   });
 
   test("draw", () => {

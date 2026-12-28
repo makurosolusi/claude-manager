@@ -14,6 +14,8 @@ type Verb = keyof typeof FORMS;
 const KINDS = new Set<string>(["button", "link", "field", "checkbox", "radio", "menu", "tab", "row", "image", "text"] satisfies Kind[]);
 const HOLDS = new Set<string>(["shift", "alt", "cmd"] satisfies Hold[]);
 const TIME = /^(\d+(?:\.\d+)?)(ms|s)$/;
+// The dot and what follows it are one group: two runs of digits side by side take quadratic time on a long word.
+const TWO_NUMBERS = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+),[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 
 /** at: the word begins with an @ outside quotes. */
 type Word = { v: string; quoted: boolean; at: boolean };
@@ -74,7 +76,10 @@ function reader(all: Word[], o: Options) {
   const end = () => {
     if (flags.has("--hold")) throw new Error("--hold works on click, double and drag only.");
     if (flags.has("--for")) throw new Error("--for works on wait for a name only.");
-    if (peek()) throw new Error(`Too much on this line after "${all[all.indexOf(peek()!) - 1]!.v}". Put a text with spaces in quotes.`);
+    if (!peek()) return;
+    // What follows type or fill may be a secret: it is never quoted.
+    const where = verb === "type" ? ": type takes one text" : verb === "fill" ? ": fill takes one target and one text" : ` after "${all[all.indexOf(peek()!) - 1]!.v}"`;
+    throw new Error(`Too much on this line${where}. Put a text with spaces in quotes.`);
   };
   return { verb, form, snap: o.snap, readSvg: o.readSvg, peek, next, bare, flag, end };
 }
@@ -99,19 +104,21 @@ function target(r: Reader, missing = r.form): Spot {
   const nth = count && !count.quoted && /^#\d+$/.test(count.v) ? Number(r.next().v.slice(1)) : undefined;
   if (nth === 0) throw new Error("#n counts from 1.");
   if (!word.quoted && /^\d+(,\d+)?$/.test(word.v)) {
-    if (kind || nth) throw new Error(`A kind or #n does not go with ${word.v}; for something named ${word.v} write "${word.v}".`);
-    return place(word.v, r.snap);
+    // After fill the word may be its text, sent without a target.
+    const [it, named] = r.verb === "fill" ? ["The target", "something named so, put it in quotes"] : [word.v, `something named ${word.v} write "${word.v}"`];
+    if (kind || nth) throw new Error(`A kind or #n does not go with ${it}; for ${named}.`);
+    return place(word.v, r.snap, it, named);
   }
-  if (!word.quoted && /^[+-]?(\d+\.?\d*|\.\d+),[+-]?(\d+\.?\d*|\.\d+)$/.test(word.v))
-    throw new Error("A pixel is two whole numbers from 0, such as 300,200.");
+  if (!word.quoted && TWO_NUMBERS.test(word.v)) throw new Error("A pixel is two whole numbers from 0, such as 300,200.");
   return { ...named(word.v), ...(kind && { kind }), ...(nth && { nth }) };
 }
 
-function place(word: string, snap: string | undefined): Spot {
+/** `it` and `named`: how the messages call the word and say to use it as a name. */
+function place(word: string, snap: string | undefined, it: string, named: string): Spot {
   const [x, y] = word.split(",").map(Number) as [number, number?];
   const what = y === undefined ? "an element number" : "a pixel";
-  if (!snap) throw new Error(`${word} is ${what} and needs --snap <id>. For something named ${word} write "${word}".`);
-  if (!Number.isSafeInteger(x) || (y !== undefined && !Number.isSafeInteger(y))) throw new Error(`${word.slice(0, 20)} is too large.`);
+  if (!snap) throw new Error(`${it} is ${what} and needs --snap <id>. For ${named}.`);
+  if (!Number.isSafeInteger(x) || (y !== undefined && !Number.isSafeInteger(y))) throw new Error(`${it.slice(0, 20)} is too large.`);
   return y === undefined ? { ref: x } : { px: [x, y] };
 }
 
@@ -133,13 +140,12 @@ function milliseconds(word: string, max: number): number {
 function wait(r: Reader): Parsed {
   const gone = r.bare("gone");
   const first = r.peek();
-  if (first && !first.quoted && TIME.test(first.v)) {
-    if (gone) throw new Error(`wait gone needs a name; for something named ${first.v} write "${first.v}".`);
+  // A word that begins like a number is a time, never a name: "1m" must not become a wait for "1m".
+  if (first && !first.quoted && /^[\d.]/.test(first.v)) {
+    if (gone || !TIME.test(first.v)) throw new Error("Write a time as 500ms or 2s, or the name in quotes.");
     return { do: "pause", ms: milliseconds(r.next().v, PAUSE_MAX_MS) };
   }
-  // A snap is passed on so that a number gets the message below, not the one that asks for --snap.
-  const spot = target({ ...r, snap: "any" });
-  if (!("name" in spot)) throw new Error("wait needs a name, not an element number or pixel. For a plain time write 500ms or 2s.");
+  const spot = target(r) as Named; // numbers and pixels begin with a digit and ended above
   const limit = r.flag("--for");
   return { do: "wait", for: spot, gone, ms: limit === undefined ? WAIT_MS : milliseconds(limit, WAIT_MAX_MS) };
 }
@@ -223,7 +229,11 @@ function step(r: Reader): Parsed {
 function parseLine(line: string, o: Options): Parsed {
   const all = words(line);
   const verb = all[0]!.v;
-  if (!Object.hasOwn(FORMS, verb)) throw new Error(`Unknown step "${verb.slice(0, 40)}". Steps are: ${Object.keys(FORMS).join(", ")}.`);
+  if (!Object.hasOwn(FORMS, verb)) {
+    // A line that lost a space holds the text of a type or fill in its first word: only a plain word is quoted.
+    const plain = !all[0]!.quoted && /^[a-z]{1,12}$/i.test(verb) && !/^(type|fill)./i.test(verb);
+    throw new Error(`Unknown step${plain ? ` "${verb}"` : ""}. Steps are: ${Object.keys(FORMS).join(", ")}.`);
+  }
   const r = reader(all, o);
   const parsed = step(r);
   r.end();

@@ -128,7 +128,7 @@ describe("pathToStrokes", () => {
     expect(Math.abs((Math.min(...ys) + Math.max(...ys)) / 2 - 350)).toBeLessThan(0.01);
     expect((Math.max(...xs) - Math.min(...xs)) / (Math.max(...ys) - Math.min(...ys))).toBeCloseTo(100 / (90 - top), 3);
     for (const corner of [map([50, 25]), map([50, 90])]) expect(times(all, corner)).toBeGreaterThanOrEqual(3);
-  });
+  }, 30_000); // the measuring here is heavy: over 5 s on a busy Mac
 
   test("case 6: a horizontal line lies at mid height over the width less the margins", () => {
     const [line] = draw("M3 7H13", { box: [100, 200, 300, 100] }).strokes;
@@ -285,5 +285,19 @@ describe("svgToPath", () => {
     `<svg>${" ".repeat(2_000_000)}</svg>`,
   ])("a faulty SVG is an error (%#)", (svg) => {
     expect(svgToPath(svg)).toMatchObject({ ok: false, error: expect.any(String) });
+  });
+
+  const digits = "1".repeat(100_000);
+  test.each([
+    ["spaces in a length", `<svg><rect width="1${" ".repeat(100_000)}x" height="1"/></svg>`, /^width=".*in the SVG is not supported/],
+    ["comments left open in a style", `<svg><path style="${"/* ".repeat(66_000)}" d="M0 0L1 1"/></svg>`, null],
+    ["digits in points", `<svg><polyline points="${digits}x 1"/></svg>`, /^"1{20}" in the SVG is not a number\.$/],
+    ["digits in path data", `<svg><path d="M${digits}x 0"/></svg>`, /^The path is wrong at character 2/],
+  ])("hostile %s takes under 200 ms", (_name, svg, error) => {
+    const began = performance.now();
+    const got = svgToPath(svg);
+    expect(performance.now() - began).toBeLessThan(200);
+    if (error) expect(got).toMatchObject({ ok: false, error: expect.stringMatching(error) });
+    else expect(got).toMatchObject({ ok: true, path: "M0 0L1 1" });
   });
 });
