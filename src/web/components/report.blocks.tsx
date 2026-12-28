@@ -24,7 +24,7 @@ export const REPORT_HEADINGS = "[&_:is(h1,h2,h3)]:text-base";
 function CardState({ card, unreadSince, hidePaths }: { card: RequestCard; unreadSince: number | undefined; hidePaths: boolean | undefined }) {
   const lines = cardLines(card, { now: useNow(), unreadSince, hidePaths });
   return (
-    <span className="ml-auto flex min-w-0 items-center gap-1.5 text-xs font-medium select-none">
+    <span className="order-last col-span-full mt-1 flex min-w-0 items-center gap-1.5 text-xs font-medium select-none @[26rem]:mt-0 @[26rem]:ml-auto">
       <StateBadge tone={lines.tone} Icon={lines.Icon} motion={lines.motion} size="sm" />
       {/* An old read of an open request has no state: the card's own line says when it was read. */}
       <span className={cn("min-w-0 break-words", TONE_CLASSES[lines.tone].text)}>{lines.state ?? lines.body}</span>
@@ -68,16 +68,16 @@ export function ReportBlocks({ parts, hidePaths, reply, newest }: { parts: reado
   return (
     <div className="flex min-w-0 flex-col gap-3 p-3">
       {blocks.map(({ topic, text, full }, i) => topic ? (
-        <section key={i} data-topic={topic.id} aria-label={taskText(topic.name, hidePaths)} className="min-w-0 rounded-lg bg-report-block">
+        <section key={i} data-topic={topic.id} aria-label={taskText(topic.name, hidePaths)} className="@container min-w-0 rounded-lg bg-report-block">
           {/* Reply stands on the head at all times, quiet; with a mouse it is not hidden as under a reply. */}
-          {/* A grid, so the title's line under the name leaves Reply on the first row. */}
+          {/* A grid: Reply stays on the first row. In a narrow block the title's line, then the state, take the full width under the name. */}
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center rounded-t-lg bg-report-head px-3 py-2 last:rounded-b-lg [&_[data-reply-button]]:opacity-100!">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="contents min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @[26rem]:flex">
               <h3 className="flex min-w-0 text-[15px] font-semibold"><TopicOpen topic={topic} hidePaths={hidePaths} walk={walk} wrap /></h3>
               <RequestState id={topic.id} hidePaths={hidePaths} />
             </div>
-            {full && reply && <span className="ml-2 flex flex-none *:my-0!">{reply(topic, full)}</span>}
-            {topic.title && <p title={taskText(topic.title, hidePaths)} className="col-start-1 mt-1 line-clamp-2 min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{taskText(topic.title, hidePaths)}</p>}
+            {full && reply && <span className="col-start-2 row-start-1 ml-2 flex flex-none *:my-0!">{reply(topic, full)}</span>}
+            {topic.title && <p title={taskText(topic.title, hidePaths)} className="col-span-full @[26rem]:col-end-2 mt-1 line-clamp-2 min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{taskText(topic.title, hidePaths)}</p>}
           </div>
           {text && <div className={cn("min-w-0 px-3 py-3", BLOCK_HEADINGS)}><Prose text={text} /></div>}
           {/* A request the report comes back to is answered once, under its last block. */}

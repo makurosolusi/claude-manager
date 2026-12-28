@@ -73,11 +73,21 @@ describe("the title under the name", () => {
     const [first, other, again] = sections(html);
     const [, full, classes, text] = line(first!)!;
     expect([full, text]).toEqual([release.title, release.title]);
-    for (const c of ["text-xs", "text-muted-foreground", "line-clamp-2", "[overflow-wrap:anywhere]"]) expect(classes).toContain(c);
+    for (const c of ["mt-1", "text-xs", "text-muted-foreground", "line-clamp-2", "[overflow-wrap:anywhere]"]) expect(classes!.split(" ")).toContain(c);
     expect(first).toContain('aria-label="Next release"');
     expect(/<h3.*?<\/h3>/s.exec(first!)![0]).not.toContain(release.title);
     expect(line(again!)![3]).toBe(release.title);
     expect(line(other!)).toBeNull();
+  });
+
+  test("a narrow block stacks name, title and state over the full width; a wide one keeps the state beside the name", () => {
+    const [html] = sections(render([part("a", release)], { cards: [card(3, "done")], unreadSince: undefined }));
+    expect(html).toMatch(/^<section [^>]*class="@container /);
+    // Narrow, the wrapper of name and state is no box, so both are cells of the head's grid.
+    expect(html).toContain('<div class="contents min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @[26rem]:flex"><h3');
+    expect(html).toContain('class="order-last col-span-full mt-1 flex min-w-0 items-center gap-1.5 text-xs font-medium select-none @[26rem]:mt-0 @[26rem]:ml-auto"');
+    expect(html).toContain('<span class="col-start-2 row-start-1 ml-2 flex flex-none *:my-0!">');
+    expect(line(html!)![2]).toStartWith("col-span-full @[26rem]:col-end-2 ");
   });
 
   test("no title, as from an older host: no line, not even an empty one", () => {
