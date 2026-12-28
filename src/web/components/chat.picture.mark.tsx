@@ -14,6 +14,11 @@ const MARK = "relative cursor-pointer rounded-md border bg-background/70 px-1.5 
 
 const SAY = words({ open: (n: number) => `Open image ${n}` }, { open: (n) => `Buka gambar ${n}` });
 
+/** A mark as a small button; `text` is the mark as typed, shown without its brackets. */
+export function MarkButton({ n, text, onOpen }: { n: number; text: string; onOpen: () => void }) {
+  return <button type="button" aria-label={SAY().open(n)} onClick={onOpen} className={MARK}>{text.slice(1, -1)}</button>;
+}
+
 function PictureMark({ n, text, source }: { n: number; text: string; source: PictureSource }) {
   const [open, setOpen] = useState(false);
   const viewable = viewableImages(source.images, source.owner, useDeletedMarks());
@@ -21,7 +26,7 @@ function PictureMark({ n, text, source }: { n: number; text: string; source: Pic
   if (start < 0) return text; // deleted or missing: nothing to open
   return (
     <>
-      <button type="button" aria-label={SAY().open(n)}onClick={() => setOpen(true)} className={MARK}>{text.slice(1, -1)}</button>
+      <MarkButton n={n} text={text} onOpen={() => setOpen(true)} />
       {open && <Lightbox images={viewable} start={start} onClose={() => setOpen(false)} actions={(_, i) => viewable[i] && <UseAgain picture={viewable[i]} onUsed={() => setOpen(false)} />} />}
     </>
   );

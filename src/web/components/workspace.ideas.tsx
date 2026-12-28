@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronRight, Ellipsis, Lightbulb } from "lucide-react";
 import { Lightbox } from "@/components/chat.lightbox.tsx";
+import { MarkButton } from "@/components/chat.picture.mark.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { COMPOSER_ID } from "@/components/workspace.composer.tsx";
 import { closeMenu, FOCUS, MENU_ITEM } from "@/components/workspace.header.tsx";
@@ -15,6 +16,7 @@ import { RelativeTime } from "@/components/relative.time.tsx";
 import { useShortWindow } from "@/lib/short.window.ts";
 import { useRoots } from "@/lib/workspace.use.ts";
 import { words } from "../../lang/lang.ts";
+import { splitMarks } from "../../attachments/picture.marks.ts";
 import { ideaTitle, saysMore } from "../../ideas/ideas.title.ts";
 import type { Idea, IdeaList, IdeaPictureInput } from "../../ideas/ideas.types.ts";
 
@@ -131,7 +133,9 @@ function Row({ idea, box, act, readOnly, onDeleted, onBoth, up, down }: RowProps
           <p className="text-xs text-muted-foreground">
             <RelativeTime iso={saved} clock />{idea.pictures.length > 0 && ` · ${t.pictures(idea.pictures.length)}`}
           </p>
-          {(whole || saysMore(idea.text, title)) && <p className={`${whole ? "" : "line-clamp-2"} text-sm break-words whitespace-pre-wrap text-muted-foreground`}>{idea.text}</p>}
+          {(whole || saysMore(idea.text, title)) && <p className={`${whole ? "" : "line-clamp-2"} text-sm break-words whitespace-pre-wrap text-muted-foreground`}>
+            {splitMarks(idea.text, (n) => n <= idea.pictures.length).map((p, i) => (p.n ? <MarkButton key={i} n={p.n} text={p.text} onOpen={() => setPicture(p.n! - 1)} /> : p.text))}
+          </p>}
           {whole && idea.pictures.length > 1 && <div className="flex flex-wrap gap-1 pt-1">{idea.pictures.map((_, i) => thumb(i))}</div>}
         </div>
       </div>
