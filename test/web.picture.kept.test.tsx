@@ -157,6 +157,14 @@ describe("the preview after editing", () => {
     expect(props(line()).className).toContain("max-sm:basis-full");
   });
 
+  test("the top bar is solid black and keeps its padding", () => {
+    view();
+    const bar = nodes().find((n) => n.childNodes.includes(button("Close")!))!;
+    const classes = (props(bar).className as string).split(" ");
+    expect(classes).toContain("p-2");
+    expect(classes).toContain("bg-black");
+  });
+
   test("each picture of a list has its own result", async () => {
     view(pictures(2));
     await cropAndLeave();
@@ -255,10 +263,10 @@ describe("the preview after editing", () => {
     expect(nodes().some((n) => n.nodeName === "IMG")).toBe(false);
   });
 
-  test("a new note replaces the earlier timer, and closing the viewer leaves none", async () => {
+  /** Holds the note's long timers, to fire by hand; the rest run as usual. */
+  async function withHeldTimers(run: (pending: Map<object, () => void>) => Promise<void>) {
     const real = { setTimeout: g.setTimeout, clearTimeout: g.clearTimeout };
     const pending = new Map<object, () => void>();
-    // Only the note's long timers are held; the rest run as usual.
     g.setTimeout = (fn: () => void, ms: number) => {
       if (ms < 1000) return real.setTimeout(fn, ms);
       const timer = {};
@@ -267,6 +275,44 @@ describe("the preview after editing", () => {
     };
     g.clearTimeout = (timer: object) => { if (!pending.delete(timer)) real.clearTimeout(timer); };
     try {
+      await run(pending);
+    } finally {
+      Object.assign(g, real);
+    }
+  }
+  const copyIcon = () => all(button("Copy image")!).map((n) => n.getAttribute?.("class")?.match(/lucide-(copy|check)/)?.[1]).find(Boolean);
+
+  test("a copy that worked shows a check mark until the note goes, also when pressed twice", () =>
+    withHeldTimers(async (pending) => {
+      view(pictures(2));
+      expect(copyIcon()).toBe("copy");
+      click("Copy image");
+      await settle();
+      click("Copy image");
+      await settle();
+      expect([copyIcon(), status(), pending.size]).toEqual(["check", ["Copied"], 1]);
+      flushSync(() => [...pending.values()][0]!());
+      expect([copyIcon(), status()]).toEqual(["copy", []]);
+      click("Copy image");
+      await settle();
+      click("Next image");
+      expect(copyIcon()).toBe("copy");
+    }));
+
+  test("a copy that failed keeps the copy icon, also after one that worked", () =>
+    withHeldTimers(async (pending) => {
+      view();
+      click("Copy image");
+      await settle();
+      encodes = false;
+      click("Copy image");
+      await settle();
+      expect([copyIcon(), status().length, pending.size]).toEqual(["copy", 1, 1]);
+      expect(status()).not.toEqual(["Copied"]);
+    }));
+
+  test("a new note replaces the earlier timer, and closing the viewer leaves none", () =>
+    withHeldTimers(async (pending) => {
       view();
       click("Copy image");
       await settle();
@@ -282,10 +328,7 @@ describe("the preview after editing", () => {
       closeViewer();
       await settle();
       expect(pending.size).toBe(0);
-    } finally {
-      Object.assign(g, real);
-    }
-  });
+    }));
 
   test("without edit there is no Edit and no Show original, even with a kept drawing", () => {
     const images = pictures();

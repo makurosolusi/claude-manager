@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState,type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Minus, Pencil, Plus, RotateCcw, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Minus, Pencil, Plus, RotateCcw, X } from "lucide-react";
 import { attachmentUrl } from "../../attachments/attachments.types.ts";
 import { fmtBytes, ImagePlaceholder, loadFailed } from "@/components/chat.images.tsx";
 import { ScreenshotEditor } from "@/components/screenshot.editor.lazy.tsx";
@@ -82,8 +82,10 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
   const [note, setNote] = useState<string | null>(null);
   /** True while the original is asked for although an edited picture exists. */
   const [original, setOriginal] = useState(false);
-  /** Starts another picture from the beginning: fitted, loadable again, its edited version first. */
-  const refit = () => { setView(FIT); setFailed(false); setOriginal(false); };
+  /** True while the note says a copy worked: the Copy button shows a check mark. */
+  const [copied, setCopied] = useState(false);
+  /** Starts another picture from the beginning: fitted, loadable again, its edited version first, not yet copied. */
+  const refit = () => { setView(FIT); setFailed(false); setOriginal(false); setCopied(false); };
   const result = edit ? keptOf(ids[index ?? 0] ?? "")?.png : undefined;
   const [address, setAddress] = useState<{ png: Blob; url: string } | null>(null);
   // Before paint, so the original is never on screen while the edited picture's address is made.
@@ -126,11 +128,12 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
   const zoomOut = () => zoomBy(1 / ZOOM.step);
   /** The note's timer; null once the viewer is closed, when a late note is not shown. */
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null | undefined>(undefined);
-  const say = (text: string, ms = NOTE_MS) => {
+  const say = (text: string, ms = NOTE_MS, done = false) => {
     if (noteTimer.current === null) return;
     clearTimeout(noteTimer.current);
     setNote(text);
-    noteTimer.current = setTimeout(() => setNote(null), ms);
+    setCopied(done);
+    noteTimer.current = setTimeout(() => { setNote(null); setCopied(false); }, ms);
   };
   const [editing, setEditing] = useState<Editing | null>(null);
   const editRef = useRef<HTMLButtonElement>(null);
@@ -221,7 +224,7 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
   const src = !edited ? url : address?.png === edited ? address.url : undefined;
   const size = edited ? edited.size : image.size;
   const file = image.file ?? image.label;
-  const copy = () => (edited ? copyPng(Promise.resolve(edited)) : copyImage(url)).then(() => say(t.copied), (e: unknown) => say(copyProblem(e), PROBLEM_MS));
+  const copy = () => (edited ? copyPng(Promise.resolve(edited)) : copyImage(url)).then(() => say(t.copied, NOTE_MS, onScreen.current === ids[index]), (e: unknown) => say(copyProblem(e), PROBLEM_MS));
   const many = images.length > 1;
   const id = ids[index]!;
   const openEditor = () => {
@@ -264,7 +267,7 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
   const layer = (
     <div {...FULL_PICTURE} {...(embedded ? { role: "region", onKeyDown: onLayerKey, className: `flex min-h-0 flex-1 flex-col rounded-lg bg-black/90 text-white${hidden}` } : { role: "dialog", "aria-modal": true, onKeyDown: inside ? onLayerKey : undefined, className: `fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white${hidden}` })} aria-label={t.viewer(image.label)}>
       {/* On a phone the icon buttons (all but the `order-last` ones, callers' too) share the first row, Close last. */}
-      <div className="flex flex-wrap items-center gap-1 p-2 max-sm:[&>:not([class*=order-last])]:w-auto max-sm:[&>:not([class*=order-last])]:min-w-6 max-sm:[&>:not([class*=order-last])]:flex-1">
+      <div className="flex flex-wrap items-center gap-1 rounded-t-[inherit] bg-black p-2 max-sm:[&>:not([class*=order-last])]:w-auto max-sm:[&>:not([class*=order-last])]:min-w-6 max-sm:[&>:not([class*=order-last])]:flex-1">
         {/* Ends the phone's first row, so nothing worded slips in after Close. */}
         <span aria-hidden className="-mt-1 basis-full max-sm:order-last sm:hidden" />
         {/* The name gives way first; what follows it stays whole. With an edited picture the line has a row to itself on a phone. */}
@@ -275,25 +278,25 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
         {actions?.(image, index)}
         {edit && !failed && <button ref={editRef} type="button" className={`${BTN} w-auto gap-1.5 px-2.5 text-sm max-sm:order-last max-sm:w-auto`} onClick={openEditor}><Pencil aria-hidden className="size-4" />{drawingOf(id) ? t.resume : t.edit}</button>}
         {result && <button type="button" className={`${BTN} w-auto px-2.5 text-sm max-sm:order-last max-sm:w-auto`} onClick={() => { refit(); setOriginal(!original); }}>{original ? t.showEdited : t.showOriginal}</button>}
-        <button type="button" className={BTN} aria-label={t.out}onClick={zoomOut} disabled={zoom <= ZOOM.min}><Minus aria-hidden className="size-4" /></button>
+        <button type="button" className={BTN} aria-label={t.out} onClick={zoomOut} disabled={zoom <= ZOOM.min}><Minus aria-hidden className="size-4" /></button>
         <span className="w-12 text-center text-xs tabular-nums max-sm:hidden" aria-label={t.level}>{Math.round(zoom * 100)}%</span>
-        <button type="button" className={BTN} aria-label={t.in}onClick={zoomIn} disabled={zoom >= ZOOM.max}><Plus aria-hidden className="size-4" /></button>
+        <button type="button" className={BTN} aria-label={t.in} onClick={zoomIn} disabled={zoom >= ZOOM.max}><Plus aria-hidden className="size-4" /></button>
         <button type="button" className={BTN} aria-label={t.fit} onClick={fit}><RotateCcw aria-hidden className="size-4" /></button>
         <a className={BTN} href={src} download={edited ? editedName(file) : file} aria-label={t.download}><Download aria-hidden className="size-4" /></a>
-        <button type="button" className={BTN} aria-label={t.copy} onClick={copy}><Copy aria-hidden className="size-4" /></button>
+        <button type="button" className={BTN} aria-label={t.copy} onClick={copy}>{copied ? <Check aria-hidden className="size-4" /> : <Copy aria-hidden className="size-4" />}</button>
         {!image.noOriginal && <a className={BTN} href={url} target="_blank" rel="noopener noreferrer" aria-label={t.original}><ExternalLink aria-hidden className="size-4" /></a>}
-        <button ref={closeRef} type="button" className={BTN} aria-label={t.close}onClick={onClose}><X aria-hidden className="size-5" /></button>
+        <button ref={closeRef} type="button" className={BTN} aria-label={t.close} onClick={onClose}><X aria-hidden className="size-5" /></button>
       </div>
       <div ref={stageRef} className="relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-hidden" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
         onDoubleClick={onDouble} onClick={(e) => e.target === e.currentTarget && press.current.backdrop && press.current.moved < CLICK_SLOP_PX && onClose()}>
-        {failed ? <ImagePlaceholder label={image.label} why={loadFailed()}className="size-64 border-white/30 bg-white/5 text-white/80" /> : (
+        {failed ? <ImagePlaceholder label={image.label} why={loadFailed()} className="size-64 border-white/30 bg-white/5 text-white/80" /> : (
           // A new element per address: a reused one would go on showing the old picture until the new one is decoded.
           <img ref={imgRef} key={src ?? image.key} src={src} alt={image.label} draggable={false} referrerPolicy={image.src ? "no-referrer" : undefined} onError={() => setFailed(true)}
             style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${zoom})` }}
             className={`max-h-full max-w-full object-contain select-none ${zoom > 1 ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in"}`} />
         )}
-        {many && <button type="button" className={`${BTN} absolute left-2`} aria-label={t.prev}onClick={() => go(-1)}><ChevronLeft aria-hidden className="size-6" /></button>}
-        {many && <button type="button" className={`${BTN} absolute right-2`} aria-label={t.next}onClick={() => go(1)}><ChevronRight aria-hidden className="size-6" /></button>}
+        {many && <button type="button" className={`${BTN} absolute left-2`} aria-label={t.prev} onClick={() => go(-1)}><ChevronLeft aria-hidden className="size-6" /></button>}
+        {many && <button type="button" className={`${BTN} absolute right-2`} aria-label={t.next} onClick={() => go(1)}><ChevronRight aria-hidden className="size-6" /></button>}
       </div>
       {note && <p role="status" className="pb-3 text-center text-sm">{note}</p>}
     </div>
