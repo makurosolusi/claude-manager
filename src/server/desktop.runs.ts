@@ -1,0 +1,244 @@
+import { randomUUID } from "node:crypto";
+import type { ActResult, Agent, Reason, RunView, Snap, Step } from "../desktop/desktop.types.ts";
+import { errorText } from "./desktop.deps.ts";
+import { refusal, type Refusal } from "./desktop.say.ts";
+import { createStepper, type Front, type Job, type Mark, RUN_MAX_MS, type StepHost, type Stopped, type Turn } from "./desktop.step.ts";
+
+// Lists of steps (`desktop do`; docs/plans/desktop-fast-t2140.md, section 3): one step after the other, ended by the first that does
+// not fit. What is left can go on after the owner's answer. A list never takes the Mac by itself: whatever breaks its turn ends it.
+
+/** A call is answered after this long, also when its list still runs. */
+export const ANSWER_MS = 10_000;
+/** So long may the command take to ask again. */
+const ASK_AGAIN_MS = 3_000;
+/** How long the rest of a list, and the answer of one that ended, are kept. */
+const KEEP_MS = 600_000;
+const UNKNOWN = "This list is no longer running. Run `claude-manager desktop see`.";
+const NO_REST = "There is no rest of a list to go on with. Run `claude-manager desktop see` and send the steps that are left.";
+/** After these nothing is kept: the step may have happened, or the owner ended it all. */
+const NO_REST_AFTER: ReadonlySet<Reason> = new Set<Reason>(["helper", "stopped", "locked"]);
+
+export interface RunHost extends StepHost {
+  mark(): Mark;
+  inTurn<T>(work: () => Promise<T>): Promise<T>;
+  take(turn: Turn): Promise<{ snap: Snap } | { no: Refusal }>;
+  blocked(): Reason | null;
+}
+
+interface Run {
+  id: string;
+  job: Job;
+  steps: Step[];
+  /** The window the kept rest belongs to. */
+  from: Front | null;
+  done: RunView["done"];
+  /** Dropped rests so far when it began; more of them mean that it keeps none. */
+  drops: number;
+  started: number;
+  /** When it ended; null while it runs. */
+  over: number | null;
+  stop?: RunView["stop"];
+  snap?: Snap;
+  /** Calls that wait for it, and since when there are none. */
+  waiting: number;
+  quietSince: number;
+  /** The command that waited was ended. */
+  left: boolean;
+  finished: Promise<void>;
+}
+
+interface Rest { agent: string; steps: Step[]; snap?: string; bound: Front | null; until: number }
+
+export function createRuns(host: RunHost) {
+  const { deps } = host;
+  const runs = new Map<string, Run>();
+  const sleepers = new Set<() => void>();
+  let rest: Rest | null = null;
+  let drops = 0;
+
+  function sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const wake = () => {
+        cancel();
+        sleepers.delete(wake);
+        resolve();
+      };
+      const cancel = deps.after(ms, wake);
+      sleepers.add(wake);
+    });
+  }
+  const nudge = () => [...sleepers].forEach((wake) => wake());
+  const steps = createStepper(host, sleep);
+
+  const kept = (): Rest | null => (rest && deps.now() >= rest.until ? (rest = null) : rest);
+  const working = (agentId?: string) => [...runs.values()].find((r) => r.over === null && (agentId === undefined || r.job.turn.agent.id === agentId));
+
+  function view(run: Run, after: number): ActResult {
+    const { id, stop, snap } = run;
+    const left = run.steps.slice(run.done.length).map(({ line, text }) => ({ line, text }));
+    return { ok: true, run: { id, of: run.steps.length, done: run.done.slice(after), ms: (run.over ?? deps.now()) - run.started, more: run.over === null, ...(stop ? { stop } : {}), left, ...(snap ? { snap } : {}) } };
+  }
+
+  /** Until the list has ended, `by` has come or the caller is gone. */
+  async function waitFor(run: Run, by: number, signal?: AbortSignal): Promise<void> {
+    if (run.over !== null || signal?.aborted) return;
+    let cancel = () => {};
+    let onAbort = () => {};
+    await Promise.race([
+      run.finished,
+      new Promise<void>((resolve) => {
+        cancel = deps.after(Math.max(0, by - deps.now()), resolve);
+        onAbort = resolve;
+        signal?.addEventListener("abort", onAbort);
+      }),
+    ]);
+    cancel();
+    signal?.removeEventListener("abort", onAbort);
+  }
+
+  async function answer(run: Run, after: number, by: number, signal?: AbortSignal): Promise<ActResult> {
+    run.waiting++;
+    await waitFor(run, by, signal);
+    run.waiting--;
+    run.quietSince = deps.now();
+    if (signal?.aborted && !run.waiting) {
+      run.left = true;
+      nudge();
+    }
+    return view(run, after);
+  }
+
+  // ---- at work ----
+
+  function begin(agent: Agent, list: Step[], snap: string | undefined, from: Front | null, by: number, signal?: AbortSignal): Promise<ActResult> {
+    const now = deps.now();
+    const gone = () => run.left || (run.waiting === 0 && deps.now() - run.quietSince >= ASK_AGAIN_MS);
+    const job: Job = { turn: { agent, was: host.mark(), gone }, snap, bound: null, stirred: false, until: now + RUN_MAX_MS };
+    const run: Run = { id: randomUUID(), job, steps: list, from, done: [], drops, started: now, over: null, waiting: 0, quietSince: now, left: false, finished: Promise.resolve() };
+    runs.set(run.id, run);
+    run.finished = host.inTurn(() => work(run));
+    return answer(run, 0, by, signal);
+  }
+
+  /** Never throws: whatever happens, the caller reads which steps were done. */
+  async function work(run: Run): Promise<void> {
+    run.started = deps.now();
+    run.job.until = run.started + RUN_MAX_MS;
+    let stop: Stopped | null;
+    try {
+      stop = await stepAll(run);
+      if (stop) run.stop = { line: run.steps[run.done.length]!.line, ...stop };
+      if (stop) await keepRest(run, stop.why);
+      if (!stop || !isHelper(stop)) run.snap = await lastLook(run);
+    } catch (err) {
+      console.error(`desktop: list ${run.id}, step ${run.done.length + 1} of ${run.steps.length}: ${errorText(err)}`);
+      const next = run.steps[run.done.length];
+      if (next) run.stop ??= { line: next.line, why: { ...refusal("helper"), message: "This step failed and may have happened. Run `desktop see` and check before you do anything else." } };
+    }
+    run.over = deps.now();
+  }
+
+  async function stepAll(run: Run): Promise<Stopped | null> {
+    const { job, steps: list } = run;
+    const { turn } = job;
+    if (run.from && list[0]!.do !== "app") {
+      const no = await sameWindow(run, run.from);
+      if (no) return { why: no };
+    }
+    while (run.done.length < list.length) {
+      const s = list[run.done.length]!;
+      turn.step = { n: run.done.length + 1, of: list.length };
+      const no = steps.ended(job);
+      if (no) return { why: no };
+      host.touch(turn.agent);
+      const r = await steps.step(job, s);
+      if ("why" in r) return r;
+      run.done.push({ line: s.line, ...(r.note ? { note: r.note } : {}) });
+    }
+    return null;
+  }
+
+  /** The rest goes on only where it stopped. */
+  async function sameWindow({ job }: Run, from: Front): Promise<Refusal | null> {
+    const no = steps.ended(job);
+    if (no) return no;
+    const got = await steps.front(job.turn);
+    if ("no" in got) return got.no;
+    return got.front.pid === from.pid && got.front.windowId === from.windowId ? steps.ended(job) : refusal("see-first");
+  }
+
+  const isHelper = ({ why }: Stopped) => "refused" in why && why.refused === "helper";
+
+  async function keepRest(run: Run, why: Stopped["why"]): Promise<void> {
+    if ("refused" in why && (why.began || NO_REST_AFTER.has(why.refused))) return;
+    const { turn } = run.job;
+    let bound = run.job.bound ?? run.from;
+    // The steps before may have opened another window of the same program.
+    if (run.job.bound && !turn.gone() && ("held" in why || !host.recheck(turn))) {
+      const got = await steps.front(turn);
+      if ("front" in got && got.front.pid === run.job.bound.pid) bound = got.front;
+    }
+    if (run.drops !== drops) return;
+    rest = { agent: turn.agent.id, steps: run.steps.slice(run.done.length), snap: run.job.snap, bound, until: deps.now() + KEEP_MS };
+  }
+
+  /** How the window looks at the end; undefined when it may not be looked at now. */
+  async function lastLook({ job }: Run): Promise<Snap | undefined> {
+    const { turn } = job;
+    if (host.recheck(turn) || turn.gone()) return;
+    await steps.settle(job); // when it stays restless, the look is as good as it gets
+    if (host.recheck(turn) || turn.gone()) return;
+    const got = await host.take(turn);
+    if ("no" in got) return;
+    const { image: _image, ...snap } = got.snap;
+    return snap;
+  }
+
+  // ---- calls ----
+
+  function drop(agentId?: string) {
+    if (agentId !== undefined && rest?.agent !== agentId && !working(agentId)) return;
+    rest = null;
+    drops++;
+  }
+
+  return {
+    start(agent: Agent, list: Step[], snap: string | undefined, by: number, signal?: AbortSignal): Promise<ActResult> {
+      rest = null;
+      return begin(agent, list, snap, null, by, signal);
+    },
+    rest(agent: Agent, by: number, signal?: AbortSignal): Promise<ActResult> | ActResult {
+      const from = kept();
+      if (from?.agent !== agent.id) return { ...refusal("see-first"), message: NO_REST };
+      rest = null;
+      return begin(agent, from!.steps, from!.snap, from!.bound, by, signal);
+    },
+    more(agent: Agent, id: string, after: number, by: number, signal?: AbortSignal): Promise<ActResult> | ActResult {
+      const run = runs.get(id);
+      if (run?.job.turn.agent.id === agent.id) return answer(run, after, by, signal);
+      const why = host.blocked();
+      return why ? refusal(why) : { ...refusal("see-first"), message: UNKNOWN };
+    },
+    /** Waits for the agent's own list; the answer to give when that takes too long. This does not count as waiting for the list. */
+    async settled(agent: Agent, by: number, signal?: AbortSignal): Promise<ActResult | null> {
+      const run = working(agent.id);
+      if (!run) return null;
+      await waitFor(run, by, signal);
+      return run.over === null ? view(run, run.done.length) : null;
+    },
+    /** A list works, or its rest waits. */
+    waits: () => kept() !== null || working() !== undefined,
+    /** Ends every sleep, so that a list sees at once what happened. */
+    nudge,
+    /** The rest is void: of everybody, or only of this agent. */
+    drop,
+    /** Nothing can be asked for any more. */
+    clear() {
+      drop();
+      runs.clear();
+    },
+    tick() {
+      for (const [id, run] of runs) if (run.over !== null && deps.now() - run.over >= KEEP_MS) runs.delete(id);
+    },
+  };
+}

@@ -8,7 +8,7 @@ import { type BrokerDeps, errorText } from "./desktop.deps.ts";
 export interface LinkOwner {
   /** Why nothing may be connected now; null = go. */
   blocked(): Reason | null;
-  /** Nobody uses the Mac, so the helper may be replaced. */
+  /** Nothing works, asks or waits, so the helper may be replaced. An agent may hold the Mac: it keeps it and has to look again. */
   free(): boolean;
   install(): Promise<EnableResult>;
   opened(helper: Helper, grants: Grants): void;
@@ -42,7 +42,7 @@ export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner:
   let opening: Promise<Helper> | null = null;
   /** Counts the connections: what an older one still says is not heard, except Esc. */
   let current = 0;
-  /** An old helper is in use; it is replaced once nobody holds the Mac. */
+  /** An old helper is in use; it is replaced once nothing needs it. */
   let old = false;
   /** Tried once per process: a helper that still differs is used as it is. */
   let replaced = false;

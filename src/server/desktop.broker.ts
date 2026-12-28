@@ -3,12 +3,14 @@ import { type Helper, HelperError, type HelperMethod } from "../desktop/desktop.
 import { askKey, detailOf, judge, nameOf } from "../desktop/desktop.gate.ts";
 import type { DisableResult, EnableResult } from "../desktop/desktop.install.ts";
 import { createLock } from "../desktop/desktop.lock.ts";
-import { type Act, type ActResult, type Agent, type AgentCall, ASK_MS, type Ask, type DesktopStatus, IDLE_MS, type Probe, QUIET_MS, type Reason, type Risk, type Snap, type State, type Verdict, type Which } from "../desktop/desktop.types.ts";
+import { type Act, type ActResult, type Agent, type AgentCall, ASK_MS, type Ask, type Box, type DesktopStatus, IDLE_MS, type Probe, QUIET_MS, type Reason, type Risk, type Snap, type State, type Verdict, type Which } from "../desktop/desktop.types.ts";
 import { createAsks } from "./desktop.asks.ts";
 import { type BrokerDeps, errorText, realBrokerDeps } from "./desktop.deps.ts";
 import { createLink } from "./desktop.link.ts";
+import { ANSWER_MS, createRuns } from "./desktop.runs.ts";
 import { allowTitle, askTitle, detailLine, halfDone, refusal, type Refusal } from "./desktop.say.ts";
 import { createSetup } from "./desktop.setup.ts";
+import type { Acted, ActOptions, Mark, Turn } from "./desktop.step.ts";
 
 // Decides whether an agent may use this Mac's mouse and keyboard right now (docs/plans/desktop-build-t2081.md, section 10).
 // Everything is in memory except the Stop. A doubt refuses: nothing here ever lets an action go because a check failed.
@@ -18,6 +20,11 @@ const TICK_MS = 1_000;
 const RECONNECT_MS = 10_000;
 /** The longest detail line the helper's card takes, in characters. */
 const DETAIL_MAX = 600;
+/** Cutting a picture out for the question takes longer than a plain look. */
+const CROP_TIMEOUT_MS = 5_000;
+const NO_STATE = "This is no checkbox or switch, so it cannot be checked or unchecked. Use click.";
+const RADIO_OFF = "A radio button cannot be unchecked. Choose another one of its group.";
+const MAYBE_DONE = "Part of this step may already have happened: check before you do it again.";
 
 /** What the page shows; who may answer and watch depends on the request (desktop.api.ts). */
 export type DesktopView = Omit<DesktopStatus, "canAnswer" | "canWatch">;
@@ -32,7 +39,10 @@ export function createDesktopBroker(deps: BrokerDeps) {
   /** Turned on after it was off, and no proven helper has answered since. */
   let justEnabled = false;
   let freedAt = 0;
-  let snap: { id: string; agent: string } | null = null;
+  /** The holder's last look (`see`). */
+  let look: { agent: string; snap: Snap } | null = null;
+  /** The last look of a list's search by name. */
+  let found: string | null = null;
   let seen: { image: string; app: string; at: number } | null = null;
   let action: DesktopStatus["action"] = null;
   /** The open question of [Allow again]; `drawn` is its card on the connection `on`. */
@@ -56,8 +66,13 @@ export function createDesktopBroker(deps: BrokerDeps) {
   let noteKey: string | undefined;
   let untick: (() => void) | null = null;
   let tail: Promise<unknown> = Promise.resolve();
+  /** Work on the Mac that runs right now. */
+  let busy = 0;
   /** Counts every Stop: work begun before one never goes on after it. */
   let epoch = 0;
+  /** Counts whatever else ends work: the owner's hand, a locked screen, a lost connection, a change of hands. */
+  let breaks = 0;
+  let broken: Reason = "see-first";
   const cuts = new Set<(err: Error) => void>();
   const said = new Map<string, string>();
 
@@ -82,15 +97,15 @@ export function createDesktopBroker(deps: BrokerDeps) {
   const isStopped = () => stoppedHere || deps.stopped.read();
   const isLocked = () => lockedHeard && link.live() !== null;
   const isPaused = () => deps.now() < pausedUntil;
-  const wanted = () => lock.holder() !== null || viewers > 0 || asks.open() !== null || allowCard !== null || setup.active();
+  const wanted = () => lock.holder() !== null || viewers > 0 || asks.open() !== null || allowCard !== null || setup.active() || runs.waits();
 
   const link = createLink(deps, {
     blocked: () => (!deps.supported() ? "unsupported" : !on() ? "off" : !deps.supervised() ? "helper" : null),
-    free: () => lock.holder() === null && viewers === 0 && !asks.open() && !allowCard,
+    free: () => viewers === 0 && !asks.open() && !allowCard && busy === 0 && asks.yes().size === 0 && !runs.waits(),
     install,
     opened(helper, grants) {
       lockedHeard = false;
-      snap = null;
+      forget();
       setup.take(grants);
       const first = justEnabled;
       justEnabled = false;
@@ -107,17 +122,20 @@ export function createDesktopBroker(deps: BrokerDeps) {
       else if (event.ev === "grants") setup.take(event);
       else if (event.ev === "card") cardAnswer(event.ask, event.yes);
       else {
-        lockedHeard = event.locked;
-        snap = null;
+        screenLocked(event.locked);
         drawnOn = null;
         if (allowCard) allowCard.on = undefined;
         drawCard();
       }
       syncNote();
     },
-    over: () => asks.voidYes(),
+    over() {
+      asks.voidYes();
+      forget();
+      runs.drop();
+      interrupt("helper");
+    },
     gone() {
-      snap = null;
       drawnOn = null;
       if (!wanted()) return;
       reconnectUntil = deps.now() + RECONNECT_MS;
@@ -143,9 +161,28 @@ export function createDesktopBroker(deps: BrokerDeps) {
       work.then(resolve, reject).finally(() => cuts.delete(reject));
     });
   }
-  function request<T>(m: HelperMethod, fields: Record<string, unknown>): Promise<T> {
+  function request<T>(m: HelperMethod, fields: Record<string, unknown>, timeoutMs?: number): Promise<T> {
     const helper = link.live();
-    return helper ? cuttable(helper.call<T>(m, fields)) : Promise.reject(new HelperError("helper", `${m}: the connection to the Mouse & keyboard helper is closed`));
+    return helper ? cuttable(helper.call<T>(m, fields, timeoutMs)) : Promise.reject(new HelperError("helper", `${m}: the connection to the Mouse & keyboard helper is closed`));
+  }
+
+  const mark = (): Mark => ({ epoch, breaks });
+  /** What runs now ends before its next step; a sleeping list wakes for it. */
+  function interrupt(reason: Reason) {
+    breaks++;
+    broken = reason;
+    runs.nudge();
+  }
+  /** Every look is over: numbers and pixels need a new one. */
+  function forget() {
+    look = found = null;
+  }
+  function screenLocked(locked: boolean) {
+    lockedHeard = locked;
+    forget();
+    if (!locked) return;
+    runs.drop();
+    interrupt("locked");
   }
 
   // ---- time ----
@@ -157,6 +194,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
 
   function tick() {
     sync();
+    runs.tick();
     if (wanted()) lastNeed = deps.now();
     if (on()) {
       setup.tick(link.live() !== null && lock.holder() === null && viewers === 0 && !allowCard);
@@ -165,6 +203,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       drawCard();
     }
     if (deps.now() - lastNeed < IDLE_MS) return;
+    runs.clear();
     link.close();
     untick?.();
     untick = null;
@@ -194,13 +233,18 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const id = lock.holder()?.id ?? null;
     if (id === lastHolder) return;
     lastHolder = id;
-    snap = action = null;
+    forget();
+    action = null;
+    interrupt("see-first");
     since = id === null ? null : deps.now();
     if (id === null) {
       freedAt = deps.now();
       return;
     }
-    if (id !== lastAgent) asks.voidYes();
+    if (id !== lastAgent) {
+      asks.voidYes();
+      runs.drop();
+    }
     lastAgent = id;
   }
 
@@ -232,13 +276,16 @@ export function createDesktopBroker(deps: BrokerDeps) {
     allowCard = drawnOn = null;
     lock = createLock(deps.now);
     lastHolder = since = null;
-    snap = seen = action = null;
+    seen = action = null;
+    forget();
+    runs.clear();
     pausedUntil = 0;
     resumeDue = false;
     const helper = link.live();
     if (helper) stopSent = tell(helper, "stop"); // it closes its card too
     for (const cut of [...cuts]) cut(new HelperError("stopped", "stopped"));
     cuts.clear();
+    runs.nudge();
     syncNote();
     try {
       deps.dropPictures();
@@ -404,7 +451,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
   function pause() {
     if (!lock.holder()) return;
     pausedUntil = deps.now() + QUIET_MS;
-    snap = null;
+    forget();
+    interrupt("paused");
   }
 
   function blocked(): Reason | null {
@@ -428,32 +476,31 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   /** The same checks after a wait on the helper. The lock is not taken anew: whoever lost it must look again. */
-  function recheck(agent: Agent, was: number): Refusal | null {
+  function recheck({ agent, was }: Turn): Refusal | null {
     sync();
     const why = blocked();
     if (why) return refusal(why);
     const holder = lock.holder();
-    if (epoch !== was || !holder) return refusal("see-first");
+    if (epoch !== was.epoch || !holder) return refusal("see-first");
     if (holder.id !== agent.id) return refusal("busy", { name: holder.name, n: lock.queue().findIndex((a) => a.id === agent.id) + 1 || lock.queue().length + 1 });
-    return asks.open() ? refusal("asking") : isPaused() ? refusal("paused") : null;
+    if (asks.open()) return refusal("asking");
+    if (isPaused()) return refusal("paused");
+    return breaks === was.breaks ? null : refusal(broken);
   }
 
   /** What a failed call means for everybody, and what this agent reads. */
-  function failed(m: HelperMethod, err: unknown, was: number): Refusal {
+  function failed(m: HelperMethod, err: unknown, was: Mark): Refusal {
     sync();
-    if (epoch !== was) return refusal(blocked() ?? "see-first");
+    if (epoch !== was.epoch) return refusal(blocked() ?? "see-first");
     const code = err instanceof HelperError ? err.code : "helper";
-    const typed = err instanceof HelperError ? err.typed : undefined;
+    const { typed, near, began } = err instanceof HelperError ? err : ({} as Partial<HelperError>);
     if (code === "helper") console.error(`desktop: ${m}: ${errorText(err)}`);
     if (code === "paused") pause();
-    if (code === "see-first" || code === "changed") snap = null;
-    if (code === "locked") {
-      lockedHeard = true;
-      snap = null;
-    }
+    if (code === "see-first" || code === "changed") forget();
+    if (code === "locked") screenLocked(true);
     if (code === "permission") void setup.poll().then(syncNote);
     if (code === "stopped") stop();
-    return refusal(code, { typed, ...(code === "bad-input" ? { what: errorText(err) } : {}) });
+    return refusal(code, { typed, near, began, ...(code === "bad-input" ? { what: errorText(err) } : {}) });
   }
 
   async function admit(agent: Agent): Promise<Refusal | null> {
@@ -470,77 +517,153 @@ export function createDesktopBroker(deps: BrokerDeps) {
     return check(agent);
   }
 
-  async function see(agent: Agent, withImage: boolean): Promise<ActResult> {
-    const was = epoch;
+  /** A new look, with its picture: the owner's page shows it, and `picture` hands it over later. */
+  async function take(turn: Turn, area?: { snap: string; px: Box }): Promise<{ snap: Snap } | { no: Refusal }> {
     let got: Snap;
     try {
-      got = (await request<{ snap: Snap }>("see", { image: true })).snap;
+      got = (await request<{ snap: Snap }>("see", { image: true, ...(area ? { area } : {}) })).snap;
     } catch (err) {
-      return failed("see", err, was);
+      return { no: failed("see", err, turn.was) };
     }
-    const now = recheck(agent, was);
-    if (now) return now;
-    const { image, ...rest } = got;
-    snap = { id: got.id, agent: agent.id };
-    if (image) seen = { image, app: got.app, at: deps.now() };
-    action = { verb: "see", name: "", app: got.app };
-    deps.audit({ verb: "see", decision: "allow", agent, app: got.app });
-    return { ok: true, snap: withImage ? got : rest };
+    const no = recheck(turn);
+    if (no) return { no };
+    look = { agent: turn.agent.id, snap: got };
+    if (got.image) seen = { image: got.image, app: got.app, at: deps.now() };
+    return { snap: got };
   }
 
-  async function act(agent: Agent, a: Act, signal?: AbortSignal): Promise<ActResult> {
-    const was = epoch;
-    const stale = () => snap?.id !== a.snap || snap.agent !== agent.id;
-    if (stale()) return refusal("see-first");
+  function shown(agent: Agent, snap: Snap, withImage: boolean): ActResult {
+    action = { verb: "see", name: "", app: snap.app };
+    deps.audit({ verb: "see", decision: "allow", agent, app: snap.app });
+    const { image: _image, ...rest } = snap;
+    return { ok: true, snap: withImage ? snap : rest };
+  }
+
+  const lookOf = (agent: Agent, id: string | undefined): Snap | null => (look?.agent === agent.id && look.snap.id === id ? look.snap : null);
+
+  async function see(turn: Turn, withImage: boolean, area?: { snap: string; px: Box }): Promise<ActResult> {
+    if (area && !lookOf(turn.agent, area.snap)) return refusal("see-first");
+    const got = await take(turn, area);
+    return "no" in got ? got.no : shown(turn.agent, got.snap, withImage);
+  }
+
+  /** The last look and its picture; a new one when there is none. */
+  function picture(turn: Turn): Promise<ActResult> | ActResult {
+    return look?.agent === turn.agent.id && look.snap.image ? shown(turn.agent, look.snap, true) : see(turn, true);
+  }
+
+  /** What lies at the action's place now, for this turn only. */
+  async function probed(turn: Turn, a: Act, crop = false): Promise<{ probe: Probe } | { no: Refusal }> {
+    const stale = () => a.snap !== found && !lookOf(turn.agent, a.snap);
+    if (stale()) return { no: refusal("see-first") };
     let probe: Probe;
     try {
-      probe = (await request<{ probe: Probe }>("probe", { act: a })).probe;
+      probe = (await request<{ probe: Probe }>("probe", { act: a, ...(crop ? { crop } : {}) }, crop ? CROP_TIMEOUT_MS : undefined)).probe;
     } catch (err) {
-      return failed("probe", err, was);
+      return { no: failed("probe", err, turn.was) };
     }
-    const now = recheck(agent, was) ?? (stale() ? refusal("see-first") : null);
-    if (now) return now;
-    if (signal?.aborted) return nobodyWaits(); // nothing below waits until `act` is sent or the question is open
+    const no = recheck(turn) ?? (stale() ? refusal("see-first") : turn.gone() ? nobodyWaits() : null);
+    if (no) return { no };
+    return turn.pid !== undefined && probe.pid !== turn.pid ? { no: refusal("other-app") } : { probe };
+  }
 
+  /** One action, alone or as a step of a list: probed, checked, judged, sent. */
+  async function act(turn: Turn, given: Act, { set, relook, send }: ActOptions = {}): Promise<Acted> {
+    const { agent, was } = turn;
+    let whole = given;
+    /** What goes out in one message: all of it, or a part of a drawing. */
+    const part = (i: number): Act => (send && whole.verb === "draw" ? { ...whole, strokes: send.parts[i]!.strokes } : whole);
+    let first = await probed(turn, part(0));
+    if (relook && "no" in first && ["changed", "see-first"].includes(first.no.refused) && !recheck(turn) && !turn.gone()) {
+      const got = await take(turn);
+      if ("no" in got) return got.no;
+      whole = { ...whole, snap: got.snap.id };
+      first = await probed(turn, part(0));
+    }
+    if ("no" in first) return first.no;
+    // Nothing below waits until `act` is sent or the question is prepared.
+    const { probe } = first;
     const no = (reason: Reason, what?: string) => {
-      deps.audit({ verb: a.verb, decision: "deny", agent, app: probe?.app, note: reason });
+      deps.audit({ verb: whole.verb, decision: "deny", agent, app: probe?.app, note: reason });
       return refusal(reason, { what });
     };
     let key: string;
     let verdict: Verdict;
     try {
-      key = askKey(agent, a, probe);
-      verdict = asks.refused(key) ? { refuse: "denied" } : judge(a, probe, asks.yes(), agent);
+      key = askKey(agent, whole, probe);
+      verdict = asks.refused(key) ? { refuse: "denied" } : judge(whole, probe, asks.yes(), agent);
     } catch {
       return no("helper"); // a probe the rules cannot read; its text is not logged, it may quote the screen
     }
     if ("refuse" in verdict) return no(verdict.refuse, verdict.what);
-    if ("ask" in verdict) return { ok: false, held: openQuestion(agent, a, key, verdict.ask, verdict.name, probe) };
+    if (set !== undefined) {
+      if (probe.on === undefined) return no("bad-input", NO_STATE);
+      if (!set && probe.target.role === "AXRadioButton") return no("bad-input", RADIO_OFF);
+      if (probe.on === set) return { ok: true, note: "already so" };
+    }
+    if ("ask" in verdict) {
+      const again = await probed(turn, part(0), true); // the card's picture is cut out only now
+      if ("no" in again) return again.no;
+      if (again.probe.hash !== probe.hash) {
+        forget();
+        return no("changed");
+      }
+      return { ok: false, held: openQuestion(agent, whole, key, verdict.ask, verdict.name, again.probe) };
+    }
 
     asks.voidYes(); // this one is spent, any other was for the screen before it
-    action = { verb: a.verb, name: nameOf(probe.target) || (a.verb === "key" ? a.keys : ""), app: probe.app };
-    const log = (typed?: number, note?: Reason) => deps.audit({ verb: a.verb, decision: "allow", agent, app: probe.app, ...(typed === undefined ? {} : { typed }), ...(note ? { note } : {}) });
-    try {
-      const { typed } = await request<{ typed?: number }>("act", { act: a, expect: probe.hash });
-      log(typed);
+    show(turn, whole.verb, nameOf(probe.target) || (whole.verb === "key" ? whole.keys : ""), probe.app);
+    const log = (typed?: number, note?: Reason) => deps.audit({ verb: whole.verb, decision: "allow", agent, app: probe.app, ...(typed === undefined ? {} : { typed }), ...(note ? { note } : {}) });
+    let typed: number | undefined;
+    let expect = probe.hash;
+    for (let i = 0; i < (send?.parts.length ?? 1); i++) {
+      if (i > 0) {
+        const next = await probed(turn, part(i));
+        const bad = "no" in next ? next.no : next.probe.spot !== probe.spot || next.probe.pid !== probe.pid ? refusal("changed") : null;
+        if (bad || "no" in next) {
+          log(typed, bad!.refused);
+          return begun(bad!);
+        }
+        expect = next.probe.hash;
+      }
+      let same: boolean | null | undefined;
+      try {
+        ({ typed, same } = await request<{ typed?: number; same?: boolean | null }>("act", { act: part(i), expect, ...(send ? { gapMs: send.gapMs } : {}) }, send?.parts[i]!.timeoutMs));
+      } catch (err) {
+        const r = failed("act", err, was);
+        log(r.typed, r.refused);
+        if (r.refused === "helper") {
+          forget();
+          return { ...halfDone(r.typed), began: true };
+        }
+        return r.began || r.typed || i > 0 ? begun(r) : r;
+      }
       sync();
-      if (epoch !== was) return refusal(blocked() ?? "see-first", { typed });
+      if (epoch !== was.epoch) {
+        log(typed);
+        return begun(refusal(blocked() ?? "see-first", { typed }));
+      }
       lock.touch(agent);
-      asks.tellOnce(agent.id); // it went on: an older No is no news any more
-      return { ok: true, ...(typed === undefined ? {} : { typed }) };
-    } catch (err) {
-      const r = failed("act", err, was);
-      log(r.typed, r.refused);
-      if (r.refused !== "helper") return r;
-      snap = null;
-      return halfDone(r.typed);
+      if (same === false) {
+        log(typed, "not-as-typed");
+        return begun(refusal("not-as-typed", { typed }));
+      }
     }
+    log(typed);
+    asks.tellOnce(agent.id); // it went on: an older No is no news any more
+    return { ok: true, ...(typed === undefined ? {} : { typed }) };
+  }
+
+  const begun = (r: Refusal): Refusal => ({ ...r, message: `${r.message} ${MAYBE_DONE}`, began: true });
+
+  function show({ step }: Turn, verb: NonNullable<DesktopStatus["action"]>["verb"], name: string, app: string) {
+    action = { verb, name, app, ...(step ? { step } : {}) };
   }
 
   /** Asks the owner; what the agent gets back has no picture and no detail. */
   function openQuestion(agent: Agent, a: Act, key: string, risk: Risk, name: string, probe: Probe): Ask {
-    const shown = detailOf(a, probe);
-    const { crop, detail, ...held } = asks.ask({ key, agent, verb: a.verb, risk, name, app: probe.app, ...(shown ? { detail: shown } : {}), ...(probe.crop ? { crop: probe.crop } : {}) });
+    const told = detailOf(a, probe);
+    const { crop, detail, ...held } = asks.ask({ key, agent, verb: a.verb, risk, name, app: probe.app, ...(told ? { detail: told } : {}), ...(probe.crop ? { crop: probe.crop } : {}) });
     drawnOn = null;
     deps.audit({ verb: a.verb, decision: "ask", agent, app: probe.app, note: risk });
     syncNote();
@@ -564,6 +687,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       asks.drop();
       closeCard(q.id);
     }
+    runs.drop(agent.id);
     lock.release(agent);
     holderChanged();
     syncNote();
@@ -591,16 +715,47 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const agent = known(call.agent);
     if (call.do === "release") return release(agent);
     if (call.do === "wait") return waitFor(agent);
+    const by = deps.now() + ANSWER_MS;
+    if (call.do === "more") {
+      sync();
+      return runs.more(agent, call.run, call.after, by, signal);
+    }
+    const running = call.do === "picture" ? await runs.settled(agent, by, signal) : null;
+    if (running) return running;
     const refused = await admit(agent);
     if (refused) return refused;
-    // One after the other. A Stop ends the wait of the running one, so the others are answered at once too.
-    const mine = tail.then(() => {
+    if (call.do === "run") return runs.start(agent, call.steps, call.snap, by, signal);
+    if (call.do === "rest") return runs.rest(agent, by, signal);
+    return inTurn(async () => {
       if (signal?.aborted) return nobodyWaits();
-      return check(agent) ?? (call.do === "act" ? act(agent, call.act, signal) : see(agent, call.do === "see" && call.image));
+      const no = check(agent);
+      if (no) return no;
+      const turn: Turn = { agent, was: mark(), gone: () => signal?.aborted === true };
+      if (call.do === "act") return act(turn, call.act);
+      return call.do === "see" ? see(turn, call.image, call.area) : picture(turn);
+    });
+  }
+
+  /** One after the other. A Stop ends the wait of the running one, so the others are answered at once too. */
+  function inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const mine = tail.then(async () => {
+      busy++;
+      try {
+        return await work();
+      } finally {
+        busy--;
+      }
     });
     tail = mine.catch(() => {}); // its own caller gets the error
     return mine;
   }
+
+  const runs = createRuns({
+    deps, mark, recheck, inTurn, request, failed, act, take, lookOf, show, blocked,
+    newest: (agent) => found ?? (look?.agent === agent.id ? look.snap.id : null),
+    found: (id) => void (found = id),
+    touch: (agent) => lock.touch(agent),
+  });
 
   // ---- on and off ----
 

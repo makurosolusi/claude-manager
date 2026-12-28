@@ -1,5 +1,5 @@
-import { badInput } from "../desktop/desktop.gate.ts";
-import type { Act, Agent, AgentCall, DesktopStatus, Which } from "../desktop/desktop.types.ts";
+import { badInput, badSteps } from "../desktop/desktop.gate.ts";
+import type { Act, Agent, AgentCall, Box, DesktopStatus, Step, Which } from "../desktop/desktop.types.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { desktop, type DesktopBroker, type DesktopView } from "./desktop.broker.ts";
@@ -31,6 +31,8 @@ const ANYBODY: ReadonlySet<Action> = new Set<Action>(["agent", "stop", "disable"
 const ACCEPTED = 202;
 const FORBIDDEN = 403;
 const AGENT_TEXT_MAX = 100;
+/** A list of 50 steps, each with a path of 200,000 characters that its line may quote once more. */
+const AGENT_BODY_MAX = 24 * 1024 * 1024;
 const OWNER_ONLY = "Only the owner does this, on the Mouse & keyboard page. Ask the owner.";
 
 /** Replaced in tests. */
@@ -54,6 +56,12 @@ function statusFor(req: Request, v: DesktopView): DesktopStatus {
   return { ...status, ask: status.ask && { ...status.ask, name: "" }, action: status.action && { ...status.action, name: "" }, notDone: null, halted: null };
 }
 
+/** The part of a look to take again, in pixels of its picture. */
+function isArea(v: unknown): v is { snap: string; px: Box } {
+  if (!isRecord(v) || !isShort(v.snap) || !Array.isArray(v.px) || v.px.length !== 4) return false;
+  return v.px.every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0) && v.px[2] > 0 && v.px[3] > 0;
+}
+
 /** The call, or what is wrong with it in words for the agent. */
 function agentCallOf(body: unknown): AgentCall | string {
   if (!isRecord(body)) return "Expected { agent, do }.";
@@ -62,14 +70,26 @@ function agentCallOf(body: unknown): AgentCall | string {
   const agent: Agent = { id: a.id, name: a.name };
   switch (body.do) {
     case "see":
-      return typeof body.image === "boolean" ? { agent, do: "see", image: body.image } : "image: expected true or false.";
+      if (typeof body.image !== "boolean") return "image: expected true or false.";
+      if (body.area === undefined) return { agent, do: "see", image: body.image };
+      return isArea(body.area) ? { agent, do: "see", image: body.image, area: { snap: body.area.snap, px: body.area.px } } : "area: expected the id of the last look and x,y,w,h in pixels of its picture.";
     case "act":
       return badInput(body.act) ?? { agent, do: "act", act: body.act as Act };
+    case "run": {
+      const bad = badSteps(body.steps, body.snap);
+      if (bad) return bad.line ? `Line ${bad.line}: ${bad.what}` : bad.what;
+      return { agent, do: "run", steps: body.steps as Step[], ...(body.snap === undefined ? {} : { snap: body.snap as string }) };
+    }
+    case "more":
+      if (!isShort(body.run)) return "run: expected the id of a list.";
+      return Number.isInteger(body.after) && (body.after as number) >= 0 ? { agent, do: "more", run: body.run, after: body.after as number } : "after: expected a whole number of 0 or more.";
     case "wait":
     case "release":
+    case "picture":
+    case "rest":
       return { agent, do: body.do };
     default:
-      return "do: expected see, act, wait or release.";
+      return "do: expected see, picture, act, run, rest, more, wait or release.";
   }
 }
 
@@ -147,7 +167,7 @@ export const desktopModule: ApiModule = {
   async write(req, _db, pathname, session, port) {
     const action = actionOf(trim(pathname));
     if (action && callerOfRequest(req) && !ANYBODY.has(action)) return fail(FORBIDDEN, OWNER_ONLY);
-    const checked = await checkWrite(req, { ...session, port, isWriteRoute: req.method === "POST" && action !== undefined });
+    const checked = await checkWrite(req, { ...session, port, isWriteRoute: req.method === "POST" && action !== undefined, ...(action === "agent" ? { maxBytes: AGENT_BODY_MAX } : {}) });
     if (!checked.ok) return checked.res;
     if (action === "agent") return agentRoute(checked.body, req.signal);
     try {

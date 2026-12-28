@@ -1,0 +1,323 @@
+import { HelperError, type HelperMethod } from "../desktop/desktop.client.ts";
+import { neverApp, protectedApp } from "../desktop/desktop.gate.ts";
+import { pathToStrokes } from "../desktop/desktop.path.ts";
+import type { Act, ActResult, Agent, DesktopStatus, Named, Node, Point, Reason, Rect, Snap, Step } from "../desktop/desktop.types.ts";
+import { plainName } from "./desktop.apps.ts";
+import { type BrokerDeps, errorText } from "./desktop.deps.ts";
+import { refusal, type Refusal } from "./desktop.say.ts";
+
+// Does one step of a list (docs/plans/desktop-fast-t2140.md, sections 3, 5 and 6). What touches the Mac's mouse goes through
+// `act` of the broker, as a single command does; here a name becomes a place, and an app comes to the front.
+
+/** The moment work began: how many Stops and other breaks there had been. */
+export interface Mark { epoch: number; breaks: number }
+/** One agent's work on the Mac: a single command or a step of a list. */
+export interface Turn {
+  agent: Agent;
+  was: Mark;
+  /** Nobody waits for the answer any more. */
+  gone(): boolean;
+  step?: { n: number; of: number };
+  /** The program it may act in; any when it is not set. */
+  pid?: number;
+}
+export interface ActOptions {
+  /** Press only when the checkbox is not already so. */
+  set?: boolean;
+  /** For keys: when the window is another one by now, look once more by itself. */
+  relook?: boolean;
+  /** A drawing goes out in these parts; it is judged once, as a whole. */
+  send?: { gapMs: number; parts: { strokes: Strokes; timeoutMs: number }[] };
+}
+export type NotDone = Exclude<ActResult, { ok: true }>;
+export type Acted = { ok: true; typed?: number; note?: string } | NotDone;
+type Strokes = [number, number][][];
+export type Near = NonNullable<HelperError["near"]>;
+export interface Front { pid: number; app: string; bundleId: string; title: string; windowId: number }
+
+/** What a step needs of the broker. */
+export interface StepHost {
+  deps: Pick<BrokerDeps, "now" | "after" | "audit" | "findApp" | "openApp">;
+  recheck(turn: Turn): Refusal | null;
+  request<T>(m: HelperMethod, fields: Record<string, unknown>, timeoutMs?: number): Promise<T>;
+  failed(m: HelperMethod, err: unknown, was: Mark): Refusal;
+  act(turn: Turn, act: Act, options?: ActOptions): Promise<Acted>;
+  /** The agent's own look with this id, while it is the last one. */
+  lookOf(agent: Agent, id: string | undefined): Snap | null;
+  /** The id of the newest look an action may be based on. */
+  newest(agent: Agent): string | null;
+  found(id: string): void;
+  touch(agent: Agent): void;
+  show(turn: Turn, verb: NonNullable<DesktopStatus["action"]>["verb"], name: string, app: string): void;
+}
+
+/** A list at work. */
+export interface Job {
+  turn: Turn;
+  /** The look its element numbers and pixels belong to. */
+  snap?: string;
+  /** The program it works in, from its first step on. */
+  bound: Front | null;
+  /** Something was sent that may still move the screen. */
+  stirred: boolean;
+  /** When its time is over. */
+  until: number;
+}
+export type Stopped = { why: NotDone; near?: Near };
+export type Stepped = { note?: string } | Stopped;
+
+export const RUN_MAX_MS = 120_000;
+const FIND_MS = 2_500, SETTLE_MS = 1_000;
+const APP_WAIT_MS = 5_000, APP_POLL_MS = 100;
+/** Points of a drawing: furthest off the curve, longest step, and the part of the place left free on each side. */
+const DRAW_FLAT = 0.1, DRAW_GAP = 4, DRAW_MARGIN = 0.04;
+const DRAW_GAP_MS = 6;
+/** What the helper waits after the press and before letting go of each stroke. */
+const STROKE_REST_MS = 80;
+const PART_MS = 5_000, DRAW_MAX_MS = 60_000;
+/** An action's own limit in the client, and how much longer than its drawing a part may take. */
+const ACT_MS = 9_000, PART_EXTRA_MS = 3_000;
+const MIXED_DRAG = "Give both ends of a drag by name, or both by number or pixel.";
+const DRAW_IN_PIXEL = "Draw in a name or an element number, or use at x,y,w,h.";
+const TOO_LONG = `The list took more than ${RUN_MAX_MS / 1000} s. Run \`claude-manager desktop do --rest\` for the steps not done.`;
+
+/** A later look may still find it. */
+const MAY_COME: ReadonlySet<Reason> = new Set<Reason>(["not-found", "ambiguous", "covered", "disabled"]);
+/** Opening another app does not help against these. */
+const NO_APP_NOW: ReadonlySet<Reason> = new Set<Reason>(["off", "unsupported", "permission", "locked", "paused", "asking", "stopped", "helper"]);
+
+const isNamed = (at: Point | Named | undefined): at is Named => at !== undefined && "name" in at;
+const bad = (what: string): Stopped => ({ why: refusal("bad-input", { what }) });
+
+export type Stepper = ReturnType<typeof createStepper>;
+
+/** `sleep` ends early when something happens that a list must look at. */
+export function createStepper(host: StepHost, sleep: (ms: number) => Promise<void>) {
+  const { deps } = host;
+
+  /** Why the list may not go on now. */
+  function ended({ turn, until }: Job): Refusal | null {
+    const no = host.recheck(turn);
+    if (no) return no;
+    if (turn.gone()) return refusal("see-first");
+    return deps.now() >= until ? { ...refusal("see-first"), message: TOO_LONG } : null;
+  }
+
+  async function front({ was }: Turn): Promise<{ front: Front } | { no: Refusal }> {
+    try {
+      return { front: (await host.request<{ front: Front }>("front", {})).front };
+    } catch (err) {
+      return { no: host.failed("front", err, was) };
+    }
+  }
+
+  function bindTo(job: Job, to: Front) {
+    job.bound = to;
+    job.turn.pid = to.pid;
+  }
+
+  /** Waits until the window is still, when something sent before may still move it. */
+  async function settle(job: Job): Promise<Refusal | null> {
+    if (!job.stirred) return null;
+    try {
+      await host.request("settle", { max: SETTLE_MS });
+    } catch (err) {
+      return host.failed("settle", err, job.turn.was);
+    }
+    job.stirred = false;
+    return ended(job);
+  }
+
+  async function find(job: Job, named: Named, { ms = FIND_MS, scroll = !protectedApp(job.bound!.bundleId, job.bound!.app), ...more }: { ms?: number; scroll?: boolean; to?: Named; gone?: true } = {}): Promise<Snap | Stopped> {
+    for (let left = Math.min(ms, job.until - deps.now()); ; ) {
+      const wait = Math.min(FIND_MS, left);
+      left -= wait;
+      let last: Stopped;
+      try {
+        const { snap } = await host.request<{ snap: Snap }>("find", { named, ...more, wait, scroll, pid: job.turn.pid });
+        const no = ended(job);
+        if (no) return { why: no };
+        host.found(snap.id);
+        return snap;
+      } catch (err) {
+        const why = host.failed("find", err, job.turn.was);
+        last = { why, ...(err instanceof HelperError && err.near ? { near: err.near } : {}) };
+        if (!MAY_COME.has(why.refused)) return last;
+      }
+      const no = ended(job);
+      if (no) return { why: no };
+      if (left <= 0) return last;
+      host.touch(job.turn.agent);
+    }
+  }
+
+  async function act(job: Job, a: Act, options: ActOptions = {}): Promise<Stepped> {
+    const r = await host.act(job.turn, a, options);
+    if (!r.ok) return { why: r };
+    if (r.note) return { note: r.note };
+    if (a.verb !== "hover") job.stirred = true;
+    return {};
+  }
+
+  async function acting(job: Job, { act: a, set }: Extract<Step, { do: "act" }>): Promise<Stepped> {
+    const at = "at" in a ? a.at : undefined, to = "to" in a ? a.to : undefined;
+    if (at === undefined) return act(job, { ...a, snap: host.newest(job.turn.agent) ?? "" } as Act, { relook: true });
+    if (to !== undefined && isNamed(at) !== isNamed(to)) return bad(MIXED_DRAG);
+    if (!isNamed(at)) {
+      const no = await settle(job);
+      return no ? { why: no } : act(job, { ...a, snap: job.snap ?? "" } as Act, { set });
+    }
+    const got = await find(job, at, isNamed(to) ? { to } : {});
+    if ("why" in got) return got;
+    const [first, second] = got.nodes;
+    if (!first || (to && !second)) return { why: refusal("helper") };
+    return act(job, { ...a, at: { ref: first.ref }, ...(second && to ? { to: { ref: second.ref } } : {}), snap: got.id } as Act, { set });
+  }
+
+  /** Where to draw: an element, or the picture of the agent's look. */
+  async function placeOf(job: Job, at: Extract<Step, { do: "draw" }>["in"]): Promise<{ snap: Snap; node?: Node } | Stopped> {
+    if (isNamed(at)) {
+      const got = await find(job, at);
+      if ("why" in got) return got;
+      return got.nodes[0] ? { snap: got, node: got.nodes[0] } : { why: refusal("helper") };
+    }
+    if (at && "px" in at) return bad(DRAW_IN_PIXEL);
+    const no = await settle(job);
+    if (no) return { why: no };
+    const snap = host.lookOf(job.turn.agent, job.snap);
+    if (!snap) return { why: refusal("see-first") };
+    if (!at) return { snap };
+    const node = snap.nodes.find((n) => n.ref === at.ref);
+    return node ? { snap, node } : bad(`There is no element ${at.ref} in that look.`);
+  }
+
+  async function drawing(job: Job, step: Extract<Step, { do: "draw" }>): Promise<Stepped> {
+    const place = await placeOf(job, step.in);
+    if ("why" in place) return place;
+    const { snap, node } = place;
+    const size: Rect | undefined = node?.frame;
+    /** Points of the screen per unit of the numbers sent. */
+    const scale = size ? 1 : snap.view.frame.w / snap.view.px[0];
+    if (!(scale > 0 && Number.isFinite(scale))) return { why: refusal("see-first") };
+    const fitted = pathToStrokes(step.path, { box: size ? [0, 0, size.w, size.h] : (step.box ?? null), viewBox: step.viewBox, margin: DRAW_MARGIN, flat: DRAW_FLAT / scale, gap: DRAW_GAP / scale });
+    if (!fitted.ok) return bad(fitted.error);
+    const total = costOf(fitted.strokes);
+    if (total > DRAW_MAX_MS) return bad(`This drawing has ${fitted.points} points in ${fitted.strokes.length} lines and takes ${Math.ceil(total / 1000)} s; at most ${DRAW_MAX_MS / 1000} s fit in one step. Draw it smaller or in parts.`);
+    const parts = partsOf(fitted.strokes).map((strokes) => ({ strokes, timeoutMs: Math.min(DRAW_MAX_MS, Math.max(ACT_MS, costOf(strokes) + PART_EXTRA_MS)) }));
+    return act(job, { verb: "draw", snap: snap.id, ...(node ? { at: { ref: node.ref } } : {}), strokes: fitted.strokes }, { send: { gapMs: DRAW_GAP_MS, parts } });
+  }
+
+  async function pause(job: Job, ms: number): Promise<Stepped> {
+    const end = deps.now() + ms;
+    for (;;) {
+      const no = ended(job);
+      if (no) return { why: no };
+      const left = Math.min(end, job.until) - deps.now();
+      if (left <= 0) return {};
+      await sleep(left);
+    }
+  }
+
+  async function app(job: Job, wanted: string): Promise<Stepped> {
+    const { turn } = job;
+    const want = plainName(wanted);
+    /** `name` is the program's own; what the agent wrote is not recorded. */
+    const log = (decision: "allow" | "deny", name?: string, note?: Reason) => deps.audit({ verb: "app", decision, agent: turn.agent, ...(name ? { app: name } : {}), ...(note ? { note } : {}) });
+    const before = await front(turn);
+    if ("no" in before && NO_APP_NOW.has(before.no.refused)) return { why: before.no };
+    const now = "front" in before ? before.front : null;
+    const stay = (to: Front): Stepped => {
+      const no = ended(job);
+      if (no) return { why: no };
+      bindTo(job, to);
+      log("allow", to.app);
+      return { note: "already in front" };
+    };
+    if (now && (plainName(now.app) === want || now.bundleId.toLowerCase() === want)) return stay(now);
+    const it = await deps.findApp(wanted);
+    if ("similar" in it) {
+      log("deny", undefined, "bad-input");
+      return bad(`There is no app "${wanted}" on this Mac.${it.similar.length ? ` Similar: ${it.similar.join(", ")}.` : ""}`);
+    }
+    if (neverApp(it.bundleId, it.name)) {
+      log("deny", it.name, "never");
+      return { why: refusal("never") };
+    }
+    if (now?.bundleId === it.bundleId) return stay(now);
+    const no = ended(job);
+    if (no) return { why: no };
+    host.show(turn, "app", it.name, it.name);
+    job.stirred = true;
+    try {
+      await deps.openApp(it.path);
+      log("allow", it.name);
+    } catch (err) {
+      log("allow", it.name, "other-app");
+      console.error(`desktop: ${errorText(err)}`);
+      return { why: { ...refusal("other-app"), message: `${it.name} could not be opened.` } };
+    }
+    for (const end = deps.now() + APP_WAIT_MS; ; ) {
+      const no = ended(job);
+      if (no) return { why: no };
+      const got = await front(turn);
+      if ("no" in got && NO_APP_NOW.has(got.no.refused)) return { why: got.no };
+      if ("front" in got && got.front.bundleId === it.bundleId) {
+        const no = ended(job);
+        if (no) return { why: no };
+        bindTo(job, got.front);
+        return {};
+      }
+      if (deps.now() >= end) return { why: refusal("other-app") };
+      await sleep(APP_POLL_MS);
+    }
+  }
+
+  async function doStep(job: Job, step: Exclude<Step, { do: "app" }>): Promise<Stepped> {
+    switch (step.do) {
+      case "act": return acting(job, step);
+      case "draw": return drawing(job, step);
+      case "pause": return pause(job, step.ms);
+      case "wait": {
+        host.show(job.turn, "wait", step.for.name, job.bound!.app);
+        const got = await find(job, step.for, { ms: step.ms, scroll: false, ...(step.gone ? { gone: true } : {}) });
+        return "why" in got ? got : {};
+      }
+    }
+  }
+
+  /** One step. Its place, the rules and the Mac's state are looked at anew, whatever the step before it found. */
+  async function step(job: Job, s: Step): Promise<Stepped> {
+    if (s.do === "app") return app(job, s.name);
+    if (!job.bound) {
+      const got = await front(job.turn);
+      const no = "no" in got ? got.no : ended(job);
+      if (no) return { why: no };
+      if ("front" in got) bindTo(job, got.front);
+    }
+    const r = await doStep(job, s);
+    if (!("why" in r) || !("refused" in r.why) || r.why.refused !== "changed" || r.why.began || ended(job)) return r;
+    // Another program in front is told as that: the way on is another one.
+    const got = await front(job.turn);
+    return "front" in got && got.front.pid !== job.turn.pid ? { why: refusal("other-app") } : r;
+  }
+
+  return { step, front, settle, ended };
+}
+
+const costOf = (strokes: Strokes) => strokes.reduce((ms, s) => ms + s.length * DRAW_GAP_MS + STROKE_REST_MS, 0);
+
+/** Whole strokes in parts of about PART_MS, so that Stop and the progress work as for any step. */
+function partsOf(strokes: Strokes): Strokes[] {
+  const parts: Strokes[] = [];
+  let ms = 0;
+  for (const stroke of strokes) {
+    const cost = costOf([stroke]);
+    if (parts.length && ms + cost <= PART_MS) parts.at(-1)!.push(stroke);
+    else {
+      parts.push([stroke]);
+      ms = 0;
+    }
+    ms += cost;
+  }
+  return parts;
+}

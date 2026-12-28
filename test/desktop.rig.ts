@@ -1,0 +1,199 @@
+import type { DesktopAudit } from "../src/desktop/desktop.audit.ts";
+import { type Helper, HelperError, type HelperEvent, type HelperMethod } from "../src/desktop/desktop.client.ts";
+import type { DisableResult, EnableResult } from "../src/desktop/desktop.install.ts";
+import type { Act, ActResult, Agent, DesktopNote, Grants, Node, Probe, Reason, Target } from "../src/desktop/desktop.types.ts";
+import type { FoundApp } from "../src/server/desktop.apps.ts";
+import { createDesktopBroker } from "../src/server/desktop.broker.ts";
+import type { BrokerDeps } from "../src/server/desktop.deps.ts";
+import type { Front } from "../src/server/desktop.step.ts";
+
+// The broker with a fake helper, clock and Mac, for the tests of desktop.broker.ts and desktop.runs.ts.
+
+export const A: Agent = { id: "agent-a", name: "Alpha" };
+export const B: Agent = { id: "agent-b", name: "Beta" };
+export const C: Agent = { id: "agent-c", name: "Gamma" };
+export const NEVER = new Promise<never>(() => {});
+export const MIN = 60_000;
+
+export const target = (name: string, over: Partial<Target> = {}): Target => ({ role: "AXButton", subrole: "", name, help: "", context: [], secure: false, trash: false, ...over });
+export const probeOf = (name: string, over: Partial<Probe> = {}): Probe => ({ hash: `h-${name}`, spot: `s-${name}`, pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", target: target(name), crop: "Y3JvcA==", ...over });
+
+export type Reply = Record<string, unknown> | Promise<Record<string, unknown>>;
+export const node = (ref: number): Node => ({ ref, role: "AXButton", name: `n${ref}`, frame: { x: 0, y: 0, w: 400, h: 200 }, secure: false });
+interface Call { m: HelperMethod; fields: Record<string, unknown> }
+
+/** Lets every promise that can settle do so; nothing in here waits for a timer. */
+export const settle = async () => {
+  for (let i = 0; i < 400; i++) await Promise.resolve();
+};
+
+export function makeRig(over: Partial<BrokerDeps> = {}) {
+  let now = 1_000_000;
+  let ticker: (() => void) | null = null;
+  let snaps = 0;
+  const timers = new Set<{ at: number; fn: () => void }>();
+  /** Runs what is due until `to`, each at its own time. */
+  const passTo = async (to: number) => {
+    for (;;) {
+      const next = [...timers].filter((t) => t.at <= to).sort((a, b) => a.at - b.at)[0];
+      if (!next) break;
+      timers.delete(next);
+      now = Math.max(now, next.at);
+      next.fn();
+      await settle();
+    }
+    now = to;
+  };
+  const rig = {
+    calls: [] as Call[],
+    connects: 0,
+    enables: 0,
+    disables: 0,
+    resets: [] as string[],
+    panes: [] as string[],
+    audits: [] as DesktopAudit[],
+    note: null as DesktopNote | null,
+    noteClears: 0,
+    stoppedFile: false,
+    /** Pictures of `desktop see` on the disk. */
+    pictures: true,
+    grants: { ax: true, screen: true } as Grants,
+    helperVersion: "1",
+    refuseConnect: false,
+    config: { enabled: true, lang: "en" as "en" | "id" },
+    configBroken: false,
+    probe: probeOf("Reload"),
+    disableResult: { ok: true } as DisableResult,
+    enableResult: { ok: true } as EnableResult,
+    oldRow: false as boolean | null,
+    /** Replaces the helper's answer to one method. */
+    on: {} as Partial<Record<HelperMethod, (fields: Record<string, unknown>) => Reply>>,
+    emit: (_: HelperEvent) => {},
+    /** The helper process ends: open calls fail, then the event. */
+    die: () => {},
+    count: (m: HelperMethod) => rig.calls.filter((c) => c.m === m).length,
+    last: (m: HelperMethod) => rig.calls.findLast((c) => c.m === m)?.fields,
+    async advance(ms: number, step = 1_000) {
+      for (let left = ms; left > 0; left -= step) {
+        await passTo(now + Math.min(step, left));
+        ticker?.();
+        await settle();
+      }
+    },
+    /** Time passes and nothing runs, as while the Mac sleeps. */
+    skip: (ms: number) => void (now += ms),
+    ticking: () => ticker !== null,
+    now: () => now,
+    timers: () => timers.size,
+    /** The program in front. */
+    front: { pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", windowId: 1 } as Front,
+    /** The apps on this Mac, and the paths that were opened. */
+    apps: {} as Record<string, FoundApp>,
+    opened: [] as string[],
+  };
+  const defaults: Record<HelperMethod, (fields: Record<string, any>) => Reply> = {
+    front: () => ({ front: { ...rig.front } }),
+    find: () => ({ snap: { id: `find-${++snaps}`, nodes: [node(7), node(8)] }, bundleId: rig.front.bundleId }),
+    settle: () => ({}), cancel: () => ({}),
+    hello: () => ({ version: rig.helperVersion, grants: { ...rig.grants } }),
+    grants: () => ({ ...rig.grants }),
+    see: () => ({ snap: { id: `snap-${++snaps}`, app: "Mail", bundleId: "com.apple.mail", windowId: 1, title: "Inbox", display: {}, nodes: [node(1), node(2)], view: { frame: { x: 0, y: 0, w: 1200, h: 800 }, px: [600, 400] }, image: "cGlj" } }),
+    probe: () => ({ probe: rig.probe }),
+    act: () => ({}),
+    frame: () => ({ data: "ZnJhbWU=", w: 10, h: 5 }),
+    "ask-grant": () => ({}), card: () => ({}), "card-close": () => ({}), stop: () => ({}), resume: () => ({}), quit: () => ({}),
+  };
+  const deps: BrokerDeps = {
+    now: () => now,
+    every(_ms, fn) {
+      ticker = fn;
+      return () => (ticker = null);
+    },
+    after(ms, fn) {
+      const timer = { at: now + ms, fn };
+      timers.add(timer);
+      return () => void timers.delete(timer);
+    },
+    findApp: async (name) => rig.apps[name] ?? { similar: [] },
+    openApp: async (path) => void rig.opened.push(path),
+    supported: () => true,
+    supervised: () => true,
+    nameOf: (agent) => agent.name,
+    config() {
+      if (rig.configBroken) throw new Error("config.json: broken");
+      return rig.config;
+    },
+    async connect(onEvent) {
+      rig.connects++;
+      if (rig.refuseConnect) throw new HelperError("helper", "cannot connect");
+      let open = true;
+      const pending = new Set<(e: Error) => void>();
+      const helper: Helper = {
+        call: <T>(m: HelperMethod, fields: Record<string, unknown> = {}) =>
+          new Promise<T>((resolve, reject) => {
+            if (!open) return reject(new HelperError("helper", "closed"));
+            rig.calls.push({ m, fields });
+            pending.add(reject);
+            // As the real client: the reply is dropped once the connection is gone.
+            Promise.resolve().then(() => (rig.on[m] ?? defaults[m])(fields)).then((v) => resolve(v as T), reject).finally(() => pending.delete(reject));
+          }),
+        close() {
+          open = false;
+          for (const reject of pending) reject(new HelperError("helper", "closed"));
+        },
+      };
+      rig.emit = (e) => open && onEvent(e);
+      rig.die = () => {
+        if (!open) return;
+        helper.close();
+        onEvent({ ev: "gone" });
+      };
+      return helper;
+    },
+    version: () => "1",
+    async enable() {
+      rig.enables++;
+      if (rig.enableResult.ok) rig.config = { ...rig.config, enabled: true };
+      return rig.enableResult;
+    },
+    async disable() {
+      rig.disables++;
+      rig.config = { ...rig.config, enabled: false };
+      return rig.disableResult;
+    },
+    async resetGrant(which) {
+      rig.resets.push(which);
+      return true;
+    },
+    oldRowOn: () => rig.oldRow,
+    async openPane(which) {
+      rig.panes.push(which);
+    },
+    audit: (line) => void rig.audits.push(line),
+    note: { write: (n) => void (rig.note = n), clear: () => ((rig.note = null), void rig.noteClears++) },
+    stopped: { read: () => rig.stoppedFile, write: () => void (rig.stoppedFile = true), clear: () => void (rig.stoppedFile = false) },
+    dropPictures: () => void (rig.pictures = false),
+    resetLeft: () => false,
+    ...over,
+  };
+  return { ...rig, rig, deps, broker: createDesktopBroker(deps) };
+}
+
+export type Rig = ReturnType<typeof makeRig>;
+
+export const why = (r: ActResult): Reason | "ok" | "held" => (r.ok ? "ok" : "held" in r ? "held" : r.refused);
+export const click = (snap: string, ref = 1): Act => ({ verb: "click", snap, at: { ref } });
+export const see = async (r: Rig, agent = A) => {
+  const got = await r.broker.agent({ agent, do: "see", image: true });
+  if (!got.ok || !got.snap) throw new Error(`see was refused: ${JSON.stringify(got)}`);
+  return got.snap.id;
+};
+export const act = (r: Rig, a: Act, agent = A) => r.broker.agent({ agent, do: "act", act: a });
+export const wait = (r: Rig, agent = A) => r.broker.agent({ agent, do: "wait" });
+/** An open question for "Send". */
+export async function ask(r: Rig, agent = A) {
+  r.rig.probe = probeOf("Send");
+  const got = await act(r, click(await see(r, agent)), agent);
+  if (got.ok || !("held" in got)) throw new Error(`not asked: ${JSON.stringify(got)}`);
+  return got.held;
+}

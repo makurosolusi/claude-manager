@@ -4,6 +4,7 @@ import { appDir } from "../app.paths.ts";
 import { managersSettings } from "../config/config.managers.check.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { auditDesktop, type DesktopAudit } from "../desktop/desktop.audit.ts";
+import { findApp, type FoundApp } from "./desktop.apps.ts";
 import { connectHelper, type Helper, type HelperEvent } from "../desktop/desktop.client.ts";
 import { defaultDesktopDeps, desktopSupported, disableDesktop, type DisableResult, enableDesktop, type EnableResult, oldRowOn, resetGrant, resetLeft } from "../desktop/desktop.install.ts";
 import { clearDesktopNote, writeDesktopNote } from "../desktop/desktop.note.ts";
@@ -22,6 +23,8 @@ export interface BrokerDeps {
   now(): number;
   /** Calls `fn` every `ms` until the returned function is called. */
   every(ms: number, fn: () => void): () => void;
+  /** Calls `fn` once after `ms`, unless the returned function was called before. */
+  after(ms: number, fn: () => void): () => void;
   supported(): boolean;
   /** This process is the service's dashboard; the helper answers no other. */
   supervised(): boolean;
@@ -39,6 +42,9 @@ export interface BrokerDeps {
   resetLeft(): boolean;
   oldRowOn(): boolean | null;
   openPane(which: Which): Promise<void>;
+  findApp(name: string): Promise<FoundApp>;
+  /** Opens the app at this path, or brings it to the front. */
+  openApp(path: string): Promise<void>;
   audit(line: DesktopAudit): void;
   note: { write(n: DesktopNote): void; clear(): void };
   /** The Stop that outlives a restart. */
@@ -59,6 +65,10 @@ export const realBrokerDeps = (): BrokerDeps => ({
     const timer = setInterval(fn, ms);
     timer.unref();
     return () => clearInterval(timer);
+  },
+  after(ms, fn) {
+    const timer = setTimeout(fn, ms);
+    return () => clearTimeout(timer);
   },
   supported: () => desktopSupported(),
   supervised: () => isSupervised(),
@@ -85,6 +95,11 @@ export const realBrokerDeps = (): BrokerDeps => ({
   async openPane(which) {
     const r = await runTool(["/usr/bin/open", `x-apple.systempreferences:com.apple.preference.security?${PANES[which]}`], "", OPEN_TIMEOUT_MS);
     if (r.code !== 0) throw new Error(`open System Settings at ${PANES[which]}: exit ${r.code}: ${r.err.trim()}`);
+  },
+  findApp: (name) => findApp(name),
+  async openApp(path) {
+    const r = await runTool(["/usr/bin/open", "-a", path], "", OPEN_TIMEOUT_MS);
+    if (r.code !== 0) throw new Error(`open ${path}: exit ${r.code}: ${r.err.trim()}`);
   },
   audit(line) {
     const failed = auditDesktop(line);
