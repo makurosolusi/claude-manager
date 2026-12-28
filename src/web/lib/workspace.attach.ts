@@ -7,9 +7,9 @@ import type { DraftImage } from "./chat.draft.ts";
 import { lazyCode } from "./lazy.page.tsx";
 import { line, onLineBack } from "./line.ts";
 import { onWake } from "./managers.socket.ts";
+import { uploadId, uploadInParts, xhrSend } from "./upload.parts.ts";
 import { whileUploading } from "./uploads.busy.ts";
 
-const PARTS = lazyCode("upload", () => import("./upload.parts.ts"));
 const SMALL = lazyCode("small picture", () => import("./picture.small.ts"));
 
 /** Largest image (bytes) and most images per message (PLAN/workspace decision 5). */
@@ -109,7 +109,6 @@ export const smallCopy = (file: File, code: Pick<typeof SMALL, "once"> = SMALL):
  *  `signal` aborts. Resolves with the server's `{ id }` (chat image) or `{ path }` (file saved in the project). */
 export function uploadFile(file: File, target: UploadTarget, token: string, onProgress: (pct: number) => void, opts: { signal?: AbortSignal; onWaiting?: (waiting: boolean) => void } = {}): Promise<{ id?: string; path?: string }> {
   const run = async () => {
-    const { uploadId, uploadInParts, xhrSend } = await PARTS.need(opts);
     // Made once, before the address and the parts, so that every retry sends the same bytes. A project file is never touched.
     const body = "chat" in target ? await smallCopy(file) : file;
     const query = `${uploadQuery(target, body.name)}&upload=${uploadId()}`;

@@ -3,9 +3,6 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { createLine, line, SIGN_AFTER_MS } from "../src/web/lib/line.ts";
 import { uploadFile } from "../src/web/lib/workspace.attach.ts";
 
-// uploadFile downloads this at its first use; here it is there already, so `settle` measures the waiting alone.
-await import("../src/web/lib/upload.parts.ts");
-
 /** Well under the first backoff (1 s): what has not been sent by now is still waiting. */
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
 
@@ -107,6 +104,19 @@ test("a shown loss that ends sends the next part at once, each time, and the fir
   finish();
   expect(await up.done).toEqual({ path: "uploads/a.txt" });
   expect([cable.listening(), page.count(), doc.count()]).toEqual([0, 0, 0]);
+});
+
+test("three files attached in one cut each wait for the line, and all arrive", async () => {
+  const ups = [start(), start(), start()];
+  await settle();
+  await cable.lose();
+  for (let i = 0; i < 3; i++) await cut();
+  expect(ups.map((up) => up.waiting)).toEqual([[true], [true], [true]]);
+  expect(Xhr.sent.length).toBe(3);
+  await cable.comeBack();
+  for (let i = 0; i < 3; i++) { finish(); await settle(); }
+  expect(await Promise.all(ups.map((up) => up.done))).toEqual(Array(3).fill({ path: "uploads/a.txt" }));
+  expect(Xhr.sent.length).toBe(6);
 });
 
 for (const [status, body] of [[502, {}], [409, { received: 0 }]] as const) {

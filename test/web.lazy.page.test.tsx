@@ -122,44 +122,20 @@ test("a quiet part draws nothing until it is loaded", async () => {
   close();
 });
 
-/** Code an action runs, whose first `failures` downloads fail. */
-function flakyCode(failures: number, waits: readonly number[] = [1]) {
+test("an action's code: two calls share one download, a failed one rejects and the next downloads again, and no failure counts towards a reload", async () => {
+  server = "up";
+  const reached = spyOn(WHATSNEW_IO, "get"); // the watcher asks the server at every failure it counts
+  reached.mockClear();
   let asked = 0;
   const code = lazyCode("probe", async () => {
-    if (asked++ < failures) throw new Error("chunk is gone");
+    if (asked++ < 3) throw new Error("chunk is gone");
     return { run: () => "ran" };
-  }, waits);
-  return Object.assign(code, { asked: () => asked });
-}
-
-test("an action's code: waits out a lost line, says so once, and is downloaded once for all that need it", async () => {
-  server = "down";
-  const code = flakyCode(5);
-  const said: boolean[] = [];
-  const [first, second] = await Promise.all([code.need({ onWaiting: (w) => said.push(w) }), code.need()]);
+  });
+  for (let i = 0; i < 3; i++) await expect(code.once()).rejects.toThrow("load code probe: chunk is gone");
+  const [first, second] = await Promise.all([code.once(), code.once()]);
   expect([first.run(), second.run()]).toEqual(["ran", "ran"]);
-  expect(said).toEqual([true, false]);
-  await code.need();
-  expect(code.asked()).toBe(6);
-});
-
-test("an action's code that never comes although the server is there: the action says why, and the next use asks again", async () => {
-  server = "up";
-  const code = flakyCode(3);
-  await expect(code.need()).rejects.toThrow("A part of the dashboard did not load. Reload the page and try again.");
-  expect(code.asked()).toBe(3);
-  expect((await code.need()).run()).toBe("ran");
-});
-
-test("an action cancelled while its code is waited for ends at once", async () => {
-  server = "down";
-  const code = flakyCode(9, [10_000]);
-  const stop = new AbortController();
-  const done = code.need({ signal: stop.signal });
-  await Bun.sleep(5);
-  stop.abort(new Error("cancelled"));
-  await expect(done).rejects.toThrow("cancelled");
-  expect(code.asked()).toBe(1);
+  expect(asked).toBe(4);
+  expect(reached).not.toHaveBeenCalled();
 });
 
 test("a picture whose shrinking code does not load goes as it is", async () => {

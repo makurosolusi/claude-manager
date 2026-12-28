@@ -16,8 +16,8 @@ const PRELOAD_GAP_MS = 200;
 export const RETRY_WAITS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 15_000];
 
 const SAY = words(
-  { loading: "Loading…", failed: "This page did not load.", retry: "Try again", codeFailed: "A part of the dashboard did not load. Reload the page and try again." },
-  { loading: "Memuat…", failed: "Halaman ini tidak termuat.", retry: "Coba lagi", codeFailed: "Sebagian dashboard tidak termuat. Muat ulang halaman, lalu coba lagi." },
+  { loading: "Loading…", failed: "This page did not load.", retry: "Try again" },
+  { loading: "Memuat…", failed: "Halaman ini tidak termuat.", retry: "Coba lagi" },
 );
 
 export type LazyPage<P> = ((props: P) => JSX.Element) & { preload(): Promise<void> };
@@ -90,52 +90,21 @@ export interface LazyCode<T> {
   preload(): Promise<void>;
   /** One try: for work that has a way without this code. */
   once(): Promise<T>;
-  /** Tries until the code is here; rejects when `signal` aborts, or with a sentence when the server is there and the code still does not come. `onWaiting` says that a try failed and another comes. */
-  need(opts?: { signal?: AbortSignal; onWaiting?: (waiting: boolean) => void }): Promise<T>;
 }
 
-/** Code an action runs, downloaded like a page: ahead of need when the browser is idle, else at its first use. */
-export function lazyCode<T>(name: string, load: () => Promise<T>, waits: readonly number[] = RETRY_WAITS_MS): LazyCode<T> {
+/**
+ * Code an action can do without, downloaded like a page: ahead of need when the browser is idle, else at its first use. Its failures
+ * never count towards a reload of the tab (lib/build.watch.ts): that would throw away what the action holds.
+ */
+export function lazyCode<T>(name: string, load: () => Promise<T>): LazyCode<T> {
   let pending: Promise<T> | undefined;
-  const id = {}; // this code, for the watcher's count of failures
-  const once = () => (pending ??= load().then(
-    (code) => { pageArrived(id); return code; },
-    (err: Error) => {
-      pending = undefined; // the next use asks again
-      throw new Error(`load code ${name}: ${err.message}`, { cause: err });
-    },
-  ));
-  const need: LazyCode<T>["need"] = async ({ signal, onWaiting } = {}) => {
-    let waiting = false;
-    try {
-      for (let tries = 0; ; tries++) {
-        signal?.throwIfAborted();
-        try {
-          return await once();
-        } catch (err) {
-          console.warn((err as Error).message);
-          if (!waiting) onWaiting?.((waiting = true));
-          if ((await pageMissing(id)) === "stuck") throw new Error(SAY().codeFailed, { cause: err });
-          await pause(waits[Math.min(tries, waits.length - 1)]!, signal);
-        }
-      }
-    } finally {
-      if (waiting) onWaiting?.(false);
-    }
-  };
-  const code = { once, need, preload: () => once().then(() => {}) };
+  const once = () => (pending ??= load().catch((err: Error) => {
+    pending = undefined; // the next use asks again
+    throw new Error(`load code ${name}: ${err.message}`, { cause: err });
+  }));
+  const code = { once, preload: () => once().then(() => {}) };
   pages.push(code);
   return code;
-}
-
-/** Waits `ms`; rejects when aborted. */
-function pause(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(signal.reason);
-    const gone = () => { clearTimeout(timer); reject(signal!.reason); };
-    const timer = setTimeout(() => { signal?.removeEventListener("abort", gone); resolve(); }, ms);
-    signal?.addEventListener("abort", gone, { once: true });
-  });
 }
 
 /** A download ahead of need: a failure only warns, and opening the page tries again and says so there. */
