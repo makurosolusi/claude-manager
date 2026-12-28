@@ -120,6 +120,47 @@ describe("select", () => {
   });
 });
 
+describe("mark sizes", () => {
+  /** What `paint` asks of the canvas on a 900 px wide picture (stroke 3, text 18), with the pen it holds then. */
+  function painted(shapes: Shape[]) {
+    const ops: unknown[][] = [];
+    const ctx = new Proxy({ canvas: { width: 900, height: 600 } } as Record<string, unknown>, {
+      get: (o, k: string) => o[k] ?? ((...args: unknown[]) => { if (k !== "drawImage") ops.push([k, o.lineWidth, o.font, o.fillStyle, ...args]); }),
+      set: (o, k: string, v) => { o[k] = v; return true; },
+    });
+    paint(ctx as unknown as CanvasRenderingContext2D, { width: 900, height: 600 } as Source, shapes);
+    return ops;
+  }
+  const arrow = (size?: "s" | "m" | "l"): Shape => ({ kind: "arrow", color: "#f00", size, from: { x: 0, y: 100 }, to: { x: 200, y: 100 } });
+  const marks = (size?: "s"): Shape[] => [arrow(size), { kind: "box", color: "#f00", size, rect: { x: 1, y: 1, w: 9, h: 9 } }, { kind: "text", color: "#f00", size, at: { x: 1, y: 1 }, text: "a" }, { kind: "number", color: "#f00", size, at: { x: 50, y: 50 }, n: 1 }];
+
+  test("a large arrow has a shaft and a head 2.8 times those of a small one", () => {
+    const reach = (size: "s" | "l") => {
+      const ops = painted([arrow(size)]);
+      const barb = ops.filter((o) => o[0] === "moveTo")[1]!; // the head starts at its first barb
+      return { width: ops.find((o) => o[0] === "stroke")![1] as number, head: Math.hypot(200 - (barb[4] as number), 100 - (barb[5] as number)) };
+    };
+    expect(reach("l").width).toBeCloseTo(reach("s").width * 2.8);
+    expect(reach("l").head).toBeCloseTo(reach("s").head * 2.8);
+  });
+  test("marks without a size are drawn as before, which is small", () => {
+    expect(painted(marks())).toEqual(painted(marks("s")));
+    expect(painted(marks()).find((o) => o[0] === "strokeRect")![1]).toBe(3);
+    expect(painted(marks()).find((o) => o[0] === "fillText")![2]).toBe("600 18px system-ui, sans-serif");
+  });
+  test("the number on a white dot is dark, on any other white", () => {
+    const ink = (color: string) => painted([{ kind: "number", color, at: { x: 50, y: 50 }, n: 7 }]).find((o) => o[0] === "fillText")![3];
+    expect(ink("#ffffff")).toBe("#111827");
+    expect(ink("#111827")).toBe("#ffffff");
+  });
+  test("a large text is picked and kept inside the picture by its own size", () => {
+    const sized = (_: string, size?: "s" | "m" | "l") => ({ w: size === "l" ? 100 : 40, h: 12 });
+    const large: Shape = { kind: "text", color: "#000", size: "l", at: { x: 10, y: 10 }, text: "a" };
+    expect(hitTest([large], { x: 90, y: 15 }, 1, sized)).toBe(0);
+    expect(moveShape(large, 500, 0, B, sized)).toMatchObject({ at: { x: 100, y: 10 } });
+  });
+});
+
 describe("blur after move", () => {
   /** A canvas context over a real pixel buffer; like the browser, get/putImageData truncate to whole pixels. */
   function fakeCtx(w: number, h: number) {

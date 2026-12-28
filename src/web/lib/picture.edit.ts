@@ -1,4 +1,4 @@
-// What editing a picture from the preview needs: loading it, copying and saving the result, and the drawings kept until he is done.
+// What editing a picture from the preview needs: loading it, copying and saving the result, and the drawings kept with their results.
 
 import { words } from "../../lang/lang.ts";
 import type { History } from "@/lib/screenshot.annotate.ts";
@@ -86,12 +86,20 @@ export function saveFile(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-const kept = new Map<string, History>();
-export const drawingOf = (id: string): History | undefined => kept.get(id);
+/** A kept drawing, the picture it gives once made, and whether it was copied or downloaded. */
+export interface Kept { drawing: History; taken: boolean; png?: Blob }
+
+const kept = new Map<string, Kept>();
+export const keptOf = (id: string): Kept | undefined => kept.get(id);
+export const drawingOf = (id: string): History | undefined => kept.get(id)?.drawing;
 export const dropDrawing = (id: string): void => { kept.delete(id); };
-/** Keeps an unfinished drawing; the oldest goes when there are too many. */
-export function keepDrawing(id: string, drawing: History): void {
+/** Keeps a drawing; the oldest goes when there are too many. Marks left as they were keep their picture and stay taken. */
+export function keepDrawing(id: string, drawing: History, taken = false): Kept {
+  const before = kept.get(id);
+  const same = before?.drawing.now === drawing.now ? before : undefined;
+  const entry: Kept = { drawing, taken: taken || !!same?.taken, png: same?.png };
   kept.delete(id);
-  kept.set(id, drawing);
+  kept.set(id, entry);
   if (kept.size > KEPT_DRAWINGS) kept.delete(kept.keys().next().value!);
+  return entry;
 }

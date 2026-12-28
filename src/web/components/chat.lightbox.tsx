@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState,type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Minus, Pencil, Plus, RotateCcw, X } from "lucide-react";
 import { attachmentUrl } from "../../attachments/attachments.types.ts";
 import { fmtBytes, ImagePlaceholder, loadFailed } from "@/components/chat.images.tsx";
 import { ScreenshotEditor } from "@/components/screenshot.editor.lazy.tsx";
 import { usePictureAgain } from "@/lib/picture.again.ts";
-import { copyPng, copyProblem, drawingOf, dropDrawing, editedName, keepDrawing, openProblem, pictureSource } from "@/lib/picture.edit.ts";
+import { copyPng, copyProblem, drawingOf, dropDrawing, editedName, keepDrawing, keptOf, openProblem, pictureSource } from "@/lib/picture.edit.ts";
 import type { History } from "@/lib/screenshot.annotate.ts";
 import { exportPng, type Source } from "@/lib/screenshot.render.ts";
 import { words } from "../../lang/lang.ts";
@@ -22,11 +22,13 @@ const SAY = words(
     copied: "Copied", edit: "Edit", resume: "Continue editing", editing: "Edit picture", viewer: (label: string) => `Image viewer: ${label}`, of: (at: number, all: number) => ` · ${at} of ${all}`,
     out: "Zoom out", level: "Zoom level", in: "Zoom in", fit: "Fit to screen", download: "Download", copy: "Copy image", original: "Open original in a new tab", close: "Close", prev: "Previous image", next: "Next image",
     enlarge: (name: string) => `Enlarge ${name}`,
+    edited: "Edited", showOriginal: "Show original", showEdited: "Show edited", noResult: (why: string) => `Could not make the edited picture: ${why}`,
   },
   {
     copied: "Tersalin", edit: "Edit", resume: "Lanjut edit", editing: "Edit gambar", viewer: (label) => `Penampil gambar: ${label}`, of: (at, all) => ` · ${fmtInt(at)} dari ${fmtInt(all)}`,
     out: "Perkecil", level: "Tingkat zoom", in: "Perbesar", fit: "Pas di layar", download: "Download", copy: "Salin gambar", original: "Buka aslinya di tab baru", close: "Tutup", prev: "Gambar sebelumnya", next: "Gambar berikutnya",
     enlarge: (name) => `Perbesar ${name}`,
+    edited: "Diedit", showOriginal: "Lihat asli", showEdited: "Lihat hasil edit", noResult: (why) => `Hasil edit tidak bisa dibuat: ${why}`,
   },
 );
 
@@ -72,19 +74,32 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
   useEffect(() => {
     if (index === null) { onClose(); return; }
     lastIndex.current = index;
-    if (ids[index] !== shown) { setShown(ids[index]!); setView(FIT); setFailed(false); }
+    if (ids[index] !== shown) { setShown(ids[index]!); refit(); }
   });
   const [view, setView] = useState<View>(FIT);
   const { zoom } = view;
   const [failed, setFailed] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  /** True while the original is asked for although an edited picture exists. */
+  const [original, setOriginal] = useState(false);
+  /** Starts another picture from the beginning: fitted, loadable again, its edited version first. */
+  const refit = () => { setView(FIT); setFailed(false); setOriginal(false); };
+  const result = edit ? keptOf(ids[index ?? 0] ?? "")?.png : undefined;
+  const [address, setAddress] = useState<{ png: Blob; url: string } | null>(null);
+  // Before paint, so the original is never on screen while the edited picture's address is made.
+  useLayoutEffect(() => {
+    if (!result) return;
+    const made = URL.createObjectURL(result);
+    setAddress({ png: result, url: made });
+    return () => URL.revokeObjectURL(made);
+  }, [result]);
   const stageRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const pointers = useRef(new Map<number, Point>());
   const press = useRef({ backdrop: false, moved: 0 });
   const closeRef = useRef<HTMLButtonElement>(null);
   const image = images[index ?? 0];
-  const go = (d: number) => { if (index !== null) setShown(ids[stepIndex(index, d, images.length)]!); setView(FIT); setFailed(false); };
+  const go = (d: number) => { if (index !== null) setShown(ids[stepIndex(index, d, images.length)]!); refit(); };
   /** The picture's fitted size, the room around it and where that room's centre is, as laid out now. */
   const measure = () => {
     const stage = stageRef.current;
@@ -109,7 +124,14 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
     else zoomBy(ZOOM.step);
   };
   const zoomOut = () => zoomBy(1 / ZOOM.step);
-  const say = (text: string, ms = NOTE_MS) => { setNote(text); setTimeout(() => setNote(null), ms); };
+  /** The note's timer; null once the viewer is closed, when a late note is not shown. */
+  const noteTimer = useRef<ReturnType<typeof setTimeout> | null | undefined>(undefined);
+  const say = (text: string, ms = NOTE_MS) => {
+    if (noteTimer.current === null) return;
+    clearTimeout(noteTimer.current);
+    setNote(text);
+    noteTimer.current = setTimeout(() => setNote(null), ms);
+  };
   const [editing, setEditing] = useState<Editing | null>(null);
   const editRef = useRef<HTMLButtonElement>(null);
   const again = usePictureAgain();
@@ -117,11 +139,21 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
   const onScreen = useRef("");
   onScreen.current = index === null ? "" : ids[index]!;
   const loading = useRef<string | null>(null);
+  /** The editor being left while its picture is made, and the pictures whose taken drawing goes with this viewer. */
+  const leaving = useRef<Editing | null>(null);
+  const takenHere = useRef(new Set<string>());
 
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     closeRef.current?.focus();
-    return () => { loading.current = null; before?.focus(); };
+    if (noteTimer.current === null) noteTimer.current = undefined;
+    return () => {
+      clearTimeout(noteTimer.current ?? undefined);
+      noteTimer.current = null;
+      loading.current = null;
+      for (const id of takenHere.current) if (keptOf(id)?.taken) dropDrawing(id);
+      before?.focus();
+    };
   }, []);
   // True when the key was the viewer's.
   const handleKey = (e: Pick<KeyboardEvent, "key" | "preventDefault">): boolean => {
@@ -184,7 +216,12 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
   if (!image || index === null) return null;
   const url = image.src ?? attachmentUrl(image.key);
   const t = SAY();
-  const copy = () => copyImage(url).then(() => say(t.copied), (e: unknown) => say(copyProblem(e), PROBLEM_MS));
+  const edited = original ? undefined : result;
+  /** What is on screen, and what Download saves. */
+  const src = !edited ? url : address?.png === edited ? address.url : undefined;
+  const size = edited ? edited.size : image.size;
+  const file = image.file ?? image.label;
+  const copy = () => (edited ? copyPng(Promise.resolve(edited)) : copyImage(url)).then(() => say(t.copied), (e: unknown) => say(copyProblem(e), PROBLEM_MS));
   const many = images.length > 1;
   const id = ids[index]!;
   const openEditor = () => {
@@ -193,16 +230,27 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
     const wanted = () => loading.current === id && onScreen.current === id;
     const done = () => { if (loading.current === id) loading.current = null; };
     pictureSource(url).then(
-      (source) => { if (wanted()) setEditing({ id, source, name: image.file ?? image.label }); done(); },
+      (source) => { if (wanted()) setEditing({ id, source, name: file }); done(); },
       (e: unknown) => { if (wanted()) say(openProblem(e, "edit"), PROBLEM_MS); done(); },
     );
   };
   const closeEditor = (drawing: History, taken: boolean) => {
-    if (!editing) return;
-    if (!taken && drawing.now.length > 0) keepDrawing(editing.id, drawing);
-    else dropDrawing(editing.id);
-    setEditing(null);
-    requestAnimationFrame(() => editRef.current?.focus());
+    if (!editing || leaving.current === editing) return;
+    const done = () => {
+      setEditing(null);
+      refit();
+      requestAnimationFrame(() => editRef.current?.focus());
+    };
+    if (drawing.now.length === 0) { dropDrawing(editing.id); done(); return; }
+    const entry = keepDrawing(editing.id, drawing, taken);
+    if (entry.taken) takenHere.current.add(editing.id);
+    if (entry.png) { done(); return; }
+    // The editor stays until the picture is there, so the original never shows in between.
+    leaving.current = editing;
+    exportPng(editing.source, drawing.now, Infinity, Infinity).then(
+      (png) => { entry.png = png; done(); },
+      (e: unknown) => { done(); say(SAY().noResult((e as Error).message), PROBLEM_MS); },
+    );
   };
   const attach = again && ((png: Blob) => {
     if (!editing) return;
@@ -217,14 +265,15 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
     <div {...FULL_PICTURE} {...(embedded ? { role: "region", onKeyDown: onLayerKey, className: `flex min-h-0 flex-1 flex-col rounded-lg bg-black/90 text-white${hidden}` } : { role: "dialog", "aria-modal": true, onKeyDown: inside ? onLayerKey : undefined, className: `fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white${hidden}` })} aria-label={t.viewer(image.label)}>
       <div className="flex flex-wrap items-center gap-1 p-2">
         {/* On a phone the name goes under the buttons, so all of them, Close last, fit one row; a worded button may stand beside it there. */}
-        <p className="min-w-0 flex-1 truncate px-2 text-sm max-sm:order-last max-sm:basis-1/4" aria-live="polite">{image.label}{image.size !== undefined && ` · ${fmtBytes(image.size)}`}{many && t.of(index + 1, images.length)}</p>
+        <p className="min-w-0 flex-1 truncate px-2 text-sm max-sm:order-last max-sm:basis-1/4" aria-live="polite">{image.label}{edited && ` · ${t.edited}`}{size !== undefined && ` · ${fmtBytes(size)}`}{many && t.of(index + 1, images.length)}</p>
         {actions?.(image, index)}
         {edit && !failed && <button ref={editRef} type="button" className={`${BTN} w-auto gap-1.5 px-2.5 text-sm max-sm:order-last max-sm:w-auto`} onClick={openEditor}><Pencil aria-hidden className="size-4" />{drawingOf(id) ? t.resume : t.edit}</button>}
+        {result && <button type="button" className={`${BTN} w-auto px-2.5 text-sm max-sm:order-last max-sm:w-auto`} onClick={() => { refit(); setOriginal(!original); }}>{original ? t.showEdited : t.showOriginal}</button>}
         <button type="button" className={BTN} aria-label={t.out}onClick={zoomOut} disabled={zoom <= ZOOM.min}><Minus aria-hidden className="size-4" /></button>
         <span className="w-12 text-center text-xs tabular-nums max-sm:hidden" aria-label={t.level}>{Math.round(zoom * 100)}%</span>
         <button type="button" className={BTN} aria-label={t.in}onClick={zoomIn} disabled={zoom >= ZOOM.max}><Plus aria-hidden className="size-4" /></button>
         <button type="button" className={BTN} aria-label={t.fit} onClick={fit}><RotateCcw aria-hidden className="size-4" /></button>
-        <a className={BTN} href={url} download={image.file ?? image.label} aria-label={t.download}><Download aria-hidden className="size-4" /></a>
+        <a className={BTN} href={src} download={edited ? editedName(file) : file} aria-label={t.download}><Download aria-hidden className="size-4" /></a>
         <button type="button" className={BTN} aria-label={t.copy} onClick={copy}><Copy aria-hidden className="size-4" /></button>
         {!image.noOriginal && <a className={BTN} href={url} target="_blank" rel="noopener noreferrer" aria-label={t.original}><ExternalLink aria-hidden className="size-4" /></a>}
         <button ref={closeRef} type="button" className={BTN} aria-label={t.close}onClick={onClose}><X aria-hidden className="size-5" /></button>
@@ -232,7 +281,8 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
       <div ref={stageRef} className="relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-hidden" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
         onDoubleClick={onDouble} onClick={(e) => e.target === e.currentTarget && press.current.backdrop && press.current.moved < CLICK_SLOP_PX && onClose()}>
         {failed ? <ImagePlaceholder label={image.label} why={loadFailed()}className="size-64 border-white/30 bg-white/5 text-white/80" /> : (
-          <img ref={imgRef} key={image.key} src={url} alt={image.label} draggable={false} referrerPolicy={image.src ? "no-referrer" : undefined} onError={() => setFailed(true)}
+          // A new element per address: a reused one would go on showing the old picture until the new one is decoded.
+          <img ref={imgRef} key={src ?? image.key} src={src} alt={image.label} draggable={false} referrerPolicy={image.src ? "no-referrer" : undefined} onError={() => setFailed(true)}
             style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${zoom})` }}
             className={`max-h-full max-w-full object-contain select-none ${zoom > 1 ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in"}`} />
         )}

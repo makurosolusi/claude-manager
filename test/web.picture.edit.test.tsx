@@ -26,9 +26,13 @@ const blobs = new Map<string, Blob>();
 let fetched = 0, encodes = true, clipboard = true, made = 0;
 let answer: () => Promise<Response> = async () => new Response("png", { headers: { "content-type": "image/png" } });
 
-/** A canvas context that takes every call and remembers the last drawImage. */
+/** A canvas context that takes every call, logs it with the pen held then, and remembers the last drawImage. */
 const context = (canvas: any) => new Proxy({ canvas } as Record<string, any>, {
-  get: (o, k: string) => o[k] ?? (k === "drawImage" ? (...a: unknown[]) => { canvas.drawn = a.slice(1); } : k === "measureText" ? () => ({ width: 10 }) : () => {}),
+  get: (o, k: string) => o[k] ?? ((...a: any[]) => {
+    (canvas.ops ??= []).push({ op: k, args: a, width: o.lineWidth, font: o.font });
+    if (k === "drawImage") canvas.drawn = a.slice(1);
+    return k === "measureText" ? { width: 10 } : undefined;
+  }),
   set: (o, k: string, v) => { o[k] = v; return true; },
 });
 
@@ -89,6 +93,7 @@ function key(name: string, mod: { metaKey?: boolean } = {}) {
 function drag(from: [number, number], to: [number, number]) {
   const canvas = named("Screenshot") as any;
   canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: WIDTH, height: HEIGHT });
+  Object.assign(canvas, { width: WIDTH, height: HEIGHT }); // the tiny DOM keeps React's attributes apart from the properties
   const stage = nodes().find((n) => n.childNodes.includes(canvas))!;
   const at = ([clientX, clientY]: [number, number]) => ({ clientX, clientY, pointerId: 1, pointerType: "mouse", button: 0, target: canvas, currentTarget: { setPointerCapture() {} }, preventDefault() {}, shiftKey: false });
   flushSync(() => props(stage).onPointerDown(at(from)));
@@ -158,7 +163,7 @@ describe("editing from the preview", () => {
     const got: File[] = [];
     const off = onPictureAgain((p) => { got.push(p as File); });
     await open({ file: "my/photo.jpg" });
-    click("Send to chat");
+    click("Attach to chat");
     await settle();
     off();
     expect(got.map((f) => [f.name, f.type])).toEqual([["myphoto-edited.png", "image/png"]]);
@@ -168,7 +173,7 @@ describe("editing from the preview", () => {
 
   test("without a message box there is no finishing button and Copy is the main one", async () => {
     await open();
-    expect(button("Send to chat")).toBeUndefined();
+    expect(button("Attach to chat")).toBeUndefined();
     expect(props(button("Copy")!).className).toContain("bg-primary");
   });
 
@@ -179,6 +184,7 @@ describe("editing from the preview", () => {
       expect(key("Escape")).toEqual({ prevented: true, stopped: true });
       expect(editor()).toBeDefined();
       expect(key("Escape").stopped).toBe(true);
+      await settle(); // the editor stays until the kept picture is made
       expect(editor()).toBeUndefined();
       expect(closed).toBe(0);
       if ("embedded" in lightbox) flushSync(() => props(named("Image viewer: shot.png")!).onKeyDown({ key: "Escape", preventDefault() {}, stopPropagation() {} }));
@@ -254,20 +260,21 @@ describe("editing from the preview", () => {
     expect(markupOf(g.document.body)).toContain("300 × 80 px");
   });
 
-  test("a drawing not taken is kept under Continue editing; once copied the next Edit starts clean", async () => {
-    await open();
+  test("a drawing not taken is kept under Continue editing; once copied it goes with the viewer", async () => {
+    const image = await open();
     drag([100, 10], [400, 90]);
     leave();
+    await settle();
     click("Continue editing");
     await settle();
     expect(markupOf(g.document.body)).toContain("300 × 80 px");
     click("Copy");
     await settle();
     leave();
-    expect(button("Edit")).toBeDefined();
-    click("Edit");
     await settle();
-    expect(markupOf(g.document.body)).toContain("Drag on the picture to crop.");
+    expect(button("Continue editing")).toBeDefined();
+    flushSync(() => root!.unmount());
+    expect(drawingOf(image.key)).toBeUndefined();
   });
 
   for (const [lang, stays, goes] of [["en", "Close", "Cancel"], ["id", "Tutup", "Batal"]] as const) {
@@ -280,12 +287,50 @@ describe("editing from the preview", () => {
     });
   }
 
-  test("on a phone the 16 tool, colour, undo and redo buttons share the grid, and the X still says Remove crop", async () => {
+  /** What the last repaint of the editor's canvas drew with `op`; the marks come before the selection frame. */
+  const drew = (op: string): { args: any[]; width: number; font: string }[] => {
+    const ops = (named("Screenshot") as any).ops as { op: string }[];
+    return ops.slice(ops.findLastIndex((o) => o.op === "drawImage")).filter((o) => o.op === op) as never;
+  };
+  const boxWidths = () => drew("strokeRect").slice(0, 2).map((o) => o.width);
+
+  test("a size changes the selected mark only, in one undo step, however often it is pressed", async () => {
+    await open();
+    click("Box");
+    drag([10, 10], [600, 60]);
+    drag([1000, 10], [1600, 60]);
+    expect(boxWidths()).toEqual([32, 32]); // Medium is where the editor starts
+    click("Select");
+    drag([10, 30], [10, 30]);
+    click("Size: Small");
+    click("Size: Small");
+    expect(boxWidths()).toEqual([20, 32]);
+    click("Undo");
+    expect(boxWidths()).toEqual([32, 32]);
+  });
+
+  test("a text just typed takes the size pressed next, and its frame grows with it", async () => {
+    await open();
+    click("Text");
+    drag([100, 10], [100, 10]);
+    const input = () => named("Annotation text")!;
+    expect(props(input()).style.fontSize).toBe(192); // the canvas is shown at its own size
+    flushSync(() => props(input()).onChange({ target: { value: "Halo" } }));
+    flushSync(() => props(input()).onKeyDown({ key: "Enter", preventDefault() {} }));
+    click("Size: Large");
+    expect(drew("fillText").map((o) => o.font)).toEqual(["600 336px system-ui, sans-serif"]);
+    expect(drew("strokeRect")[0]!.args).toEqual([100, 10, 10, 336 * 1.2]);
+  });
+
+  test("on a phone 18 cells share the grid, one size button steps through the sizes, and the X still says Remove crop", async () => {
     await open();
     drag([100, 10], [400, 90]);
-    const grid = nodes().find((n) => n.getAttribute?.("class")?.includes("max-sm:grid-cols-8"))!;
-    const cells = all(grid).filter((n) => n.nodeName === "BUTTON");
-    expect(cells).toHaveLength(16);
+    const grid = nodes().find((n) => n.getAttribute?.("class")?.includes("max-sm:grid-cols-9"))!;
+    const cells = all(grid).filter((n) => n.nodeName === "BUTTON" && !props(n).className.includes("max-sm:hidden"));
+    expect(cells).toHaveLength(18);
+    const size = cells.find((n) => props(n).className.includes("sm:hidden"))!;
+    const seen = [0, 1, 2].map(() => { flushSync(() => props(size).onClick()); return props(size)["aria-label"]; });
+    expect(seen).toEqual(["Size: Large", "Size: Small", "Size: Medium"]);
     for (const cell of cells) expect(props(cell).className).toContain("max-sm:w-full");
     expect(props(named("Remove crop")!).title).toBe("Remove crop");
     flushSync(() => props(named("Remove crop")!).onClick());
@@ -298,7 +343,7 @@ describe("editing from the preview", () => {
     show();
     click("Edit");
     await settle();
-    for (const word of ["Pilih", "Kotak", "Potong", "Batalkan", "Tutup", "Salin", "Download", "Kirim ke chat", "Bebas"]) expect(button(word)).toBeDefined();
+    for (const word of ["Pilih", "Kotak", "Potong", "Batalkan", "Tutup", "Salin", "Download", "Lampirkan ke chat", "Ukuran: Sedang", "Bebas"]) expect(button(word)).toBeDefined();
     expect(named("Edit gambar")).toBeDefined();
     off();
     flushSync(() => root!.unmount());

@@ -1,6 +1,6 @@
 // Draws the annotated screenshot on a canvas and encodes it as a PNG that fits the attachment limit.
 
-import { arrowHead, cropOf, fitSize, MAX_SIDE, shrinkFactor, strokeFor, type Pt, type Rect, type Shape } from "@/lib/screenshot.annotate.ts";
+import { arrowHead, cropOf, factorOf, fitSize, MAX_SIDE, shrinkFactor, strokeFor, type MarkSize, type Pt, type Rect, type Shape } from "@/lib/screenshot.annotate.ts";
 import { pixelate } from "@/lib/screenshot.pixelate.ts";
 import { dotRadius, pixelRect, type TextSize } from "@/lib/screenshot.geometry.ts";
 
@@ -9,19 +9,19 @@ export type Source = CanvasImageSource & { width: number; height: number };
 const MAX_SHRINKS = 6;
 
 /** Text size that scales with the image like the stroke does. */
-const fontFor = (w: number, h: number) => strokeFor(w, h) * 6;
+export const fontFor = (w: number, h: number, size?: MarkSize) => strokeFor(w, h) * 6 * factorOf(size);
 const LINE_HEIGHT = 1.2;
 const fontCss =(size: number) => `600 ${size}px system-ui, sans-serif`;
 
 /** The room a text mark takes, measured with the font it is drawn in. */
-export const textSizeFor = (ctx: CanvasRenderingContext2D | null | undefined): TextSize => (text) => {
-  const size = ctx ? fontFor(ctx.canvas.width, ctx.canvas.height) : 0;
+export const textSizeFor = (ctx: CanvasRenderingContext2D | null | undefined): TextSize => (text, size) => {
   if (!ctx) return { w: 0, h: 0 };
+  const font = fontFor(ctx.canvas.width, ctx.canvas.height, size);
   ctx.save();
-  ctx.font = fontCss(size);
+  ctx.font = fontCss(font);
   const w = ctx.measureText(text).width;
   ctx.restore();
-  return { w, h: size * LINE_HEIGHT };
+  return { w, h: font * LINE_HEIGHT };
 };
 
 function path(ctx: CanvasRenderingContext2D, pts: Pt[]) {
@@ -35,7 +35,6 @@ export function paint(ctx: CanvasRenderingContext2D, src: Source, shapes: readon
   const { width: w, height: h } = ctx.canvas;
   const lw = strokeFor(w, h);
   ctx.drawImage(src, 0, 0, w, h);
-  ctx.lineWidth = lw;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   for (const s of shapes) {
@@ -49,23 +48,24 @@ export function paint(ctx: CanvasRenderingContext2D, src: Source, shapes: readon
       continue;
     }
     ctx.strokeStyle = ctx.fillStyle = s.color;
+    ctx.lineWidth = lw * factorOf(s.size);
+    const font = fontFor(w, h, s.size);
     if (s.kind === "box") ctx.strokeRect(s.rect.x, s.rect.y, s.rect.w, s.rect.h);
     else if (s.kind === "circle") { ctx.beginPath(); ctx.ellipse(s.rect.x + s.rect.w / 2, s.rect.y + s.rect.h / 2, s.rect.w / 2, s.rect.h / 2, 0, 0, 2 * Math.PI); ctx.stroke(); }
     else if (s.kind === "number") {
-      const size = fontFor(w, h);
       ctx.beginPath();
-      ctx.arc(s.at.x, s.at.y, dotRadius(size * LINE_HEIGHT), 0, 2 * Math.PI);
+      ctx.arc(s.at.x, s.at.y, dotRadius(font * LINE_HEIGHT), 0, 2 * Math.PI);
       ctx.fill();
       ctx.save();
-      ctx.fillStyle = "#ffffff";
-      ctx.font = fontCss(size);
+      ctx.fillStyle = s.color === "#ffffff" ? "#111827" : "#ffffff";
+      ctx.font = fontCss(font);
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(String(s.n), s.at.x, s.at.y);
       ctx.restore();
     } else if (s.kind === "pen") path(ctx, s.points);
-    else if (s.kind === "arrow") { path(ctx, [s.from, s.to]); const [a, b] = arrowHead(s.from, s.to, lw * 5); path(ctx, [a, s.to, b]); }
-    else { ctx.font = fontCss(fontFor(w, h)); ctx.textBaseline = "top"; ctx.fillText(s.text, s.at.x, s.at.y); }
+    else if (s.kind === "arrow") { path(ctx, [s.from, s.to]); const [a, b] = arrowHead(s.from, s.to, ctx.lineWidth * 5); path(ctx, [a, s.to, b]); }
+    else { ctx.font = fontCss(font); ctx.textBaseline = "top"; ctx.fillText(s.text, s.at.x, s.at.y); }
   }
 }
 

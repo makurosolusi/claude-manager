@@ -1,12 +1,11 @@
 // Pure geometry for editing screenshot marks: handles, hit test, move, resize, clamping. Image pixels; no DOM.
 
-import { MIN_DRAG, type Pt, type Rect, type Shape } from "@/lib/screenshot.annotate.ts";
+import { MIN_DRAG, type MarkSize, type Pt, type Rect, type Shape } from "@/lib/screenshot.annotate.ts";
 
 export type Bounds = { w: number; h: number };
 export type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "from" | "to";
 /** Width and height a text takes on the image; measured by the caller. */
-export type TextSize = (text: string) => Bounds;
-type TextShape = Extract<Shape, { kind: "text" }>;
+export type TextSize = (text: string, size?: MarkSize) => Bounds;
 
 /** Smallest crop side, in image pixels. */
 export const MIN_CROP = 16;
@@ -17,8 +16,8 @@ const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n
 export const dotRadius = (lineHeight: number): number => lineHeight * 0.75;
 
 export function boundsOf(s: Shape, textSize: TextSize): Rect {
-  if (s.kind === "text") return { ...s.at, ...textSize((s as TextShape).text) };
-  if (s.kind === "number") { const r = dotRadius(textSize("0").h); return { x: s.at.x - r, y: s.at.y - r, w: 2 * r, h: 2 * r }; }
+  if (s.kind === "text") return { ...s.at, ...textSize(s.text, s.size) };
+  if (s.kind === "number") { const r = dotRadius(textSize("0", s.size).h); return { x: s.at.x - r, y: s.at.y - r, w: 2 * r, h: 2 * r }; }
   if (s.kind !== "arrow" && s.kind !== "pen") return s.rect;
   const pts = s.kind === "arrow" ? [s.from, s.to] : s.points;
   const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);

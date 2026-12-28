@@ -4,16 +4,24 @@ export type Pt = { x: number; y: number };
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Tool = "select" | "box" | "circle" | "arrow" | "pen" | "text" | "number" | "crop" | "blur";
 /** Presets for the colour pick (red first: the usual "look here"). */
-export const COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#3b82f6", "#111827"] as const;
+export const COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#3b82f6", "#111827", "#ffffff"] as const;
+
+export type MarkSize = "s" | "m" | "l";
+/** What a size multiplies the stroke, arrow head, text and number dot by. */
+export const SIZES: Record<MarkSize, number> = { s: 1, m: 1.6, l: 2.8 };
+/** A mark without a size is drawn as small. */
+export const factorOf = (size?: MarkSize): number => SIZES[size ?? "s"];
+
+type Ink = { color: string; size?: MarkSize };
 
 export type Shape =
-  | { kind: "box"; color: string; rect: Rect }
-  | { kind: "circle"; color: string; rect: Rect }
+  | (Ink & { kind: "box"; rect: Rect })
+  | (Ink & { kind: "circle"; rect: Rect })
   /** A numbered dot, its middle at `at`. */
-  | { kind: "number"; color: string; at: Pt; n: number }
-  | { kind: "arrow"; color: string; from: Pt; to: Pt }
-  | { kind: "pen"; color: string; points: Pt[] }
-  | { kind: "text"; color: string; at: Pt; text: string }
+  | (Ink & { kind: "number"; at: Pt; n: number })
+  | (Ink & { kind: "arrow"; from: Pt; to: Pt })
+  | (Ink & { kind: "pen"; points: Pt[] })
+  | (Ink & { kind: "text"; at: Pt; text: string })
   | { kind: "crop"; rect: Rect }
   | { kind: "blur"; rect: Rect };
 
@@ -38,11 +46,11 @@ export function arrowHead(from: Pt, to: Pt, len: number): [Pt, Pt] {
 }
 
 /** Builds the shape a finished drag makes, or null when it is too small to mean anything. */
-export function shapeFromDrag(tool: Exclude<Tool, "select" | "pen" | "text" | "number">, color: string, from: Pt, to: Pt, bounds: { w: number; h: number }): Shape | null {
-  if (tool === "arrow") return Math.hypot(to.x - from.x, to.y - from.y) < MIN_DRAG ? null : { kind: "arrow", color, from, to };
+export function shapeFromDrag(tool: Exclude<Tool, "select" | "pen" | "text" | "number">, color: string, from: Pt, to: Pt, bounds: { w: number; h: number }, size?: MarkSize): Shape | null {
+  if (tool === "arrow") return Math.hypot(to.x - from.x, to.y - from.y) < MIN_DRAG ? null : { kind: "arrow", color, size, from, to };
   const rect = rectBetween(from, to, bounds);
   if (rect.w < MIN_DRAG || rect.h < MIN_DRAG) return null;
-  return tool === "box" || tool === "circle" ? { kind: tool, color, rect } : { kind: tool, rect };
+  return tool === "box" || tool === "circle" ? { kind: tool, color, size, rect } : { kind: tool, rect };
 }
 
 /** The number the next dot gets: one more than the highest there. */

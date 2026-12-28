@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent } from "react";
 import { ScreenshotToolbar } from "@/components/screenshot.toolbar.tsx";
-import { COLORS, commit, cropIndex, cropOf, emptyHistory, nextNumber, pushShape, redo, replaceAt, undo, type History, type Pt, type Shape, type Tool } from "@/lib/screenshot.annotate.ts";
+import { COLORS, commit, cropIndex, cropOf, emptyHistory, factorOf, nextNumber, pushShape, redo, replaceAt, undo, type History, type MarkSize, type Pt, type Shape, type Tool } from "@/lib/screenshot.annotate.ts";
 import { cursorFor, fitRatio, hitHandle, hitTest, inRect } from "@/lib/screenshot.geometry.ts";
 import { dragShapes, press, selectedIndex, type Drag, type Selection } from "@/lib/screenshot.gesture.ts";
 import { overlay } from "@/lib/screenshot.overlay.ts";
-import { exportPng, paint, textSizeFor, type Source } from "@/lib/screenshot.render.ts";
+import { exportPng, fontFor, paint, textSizeFor, type Source } from "@/lib/screenshot.render.ts";
 import { copyPng, copyProblem, editedName, saveFile } from "@/lib/picture.edit.ts";
 import { IMAGE_MAX_BYTES } from "@/lib/workspace.attach.ts";
 import { FULL_PICTURE, Z } from "@/lib/layers.ts";
@@ -42,7 +42,7 @@ type Props = {
   /** Opened to draw on a picture that is in the message already: starts with this tool instead of Crop, and says so on its button. */
   draw?: { tool: Tool; sendLabel: string; label: string };
 };
-type Typing = { at: Pt; value: string; index: number | null; color: string };
+type Typing = { at: Pt; value: string; index: number | null; color: string; size?: MarkSize };
 /** The editor opens as if Crop had just been chosen, so the first drag crops. */
 export const START = { tool: "crop", sel: "crop" } as const satisfies { tool: Tool; sel: Selection };
 
@@ -52,6 +52,7 @@ export function ScreenshotEditor({ source, onCancel, onSend, start, name = "scre
   const canvas = useRef<HTMLCanvasElement>(null);
   const [tool, setTool] = useState<Tool>(draw?.tool ?? START.tool);
   const [color, setColor] = useState<string>(COLORS[0]);
+  const [size, setSize] = useState<MarkSize>("m");
   const [hist, setHist] = useState(() => start ?? emptyHistory());
   const [sel, setSel] = useState<Selection>(draw ? null : START.sel);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -104,6 +105,12 @@ export function ScreenshotEditor({ source, onCancel, onSend, start, name = "scre
     setColor(c);
     const s = picked === null ? undefined : hist.now[picked];
     if (picked !== null && s && "color" in s) change(replaceAt(hist.now, picked, { ...s, color: c }));
+  };
+  const rescale = (next: MarkSize) => {
+    setSize(next);
+    const s = picked === null ? undefined : hist.now[picked];
+    // A mark without a size already looks small: no undo step for nothing.
+    if (picked !== null && s && "color" in s && factorOf(s.size) !== factorOf(next)) change(replaceAt(hist.now, picked, { ...s, size: next }));
   };
   const reshape = (next: number | null) => {
     setRatio(next);
@@ -171,8 +178,14 @@ export function ScreenshotEditor({ source, onCancel, onSend, start, name = "scre
     if (!typing) return;
     const value = typing.value.trim() ? typing.value : null;
     const old = typing.index === null ? undefined : hist.now[typing.index];
-    if (old?.kind === "text") change(replaceAt(hist.now, typing.index!, value ? { ...old, text: value } : null));
-    else if (value) setHist((h) => pushShape(h, { kind: "text", color: typing.color, at: typing.at, text: value }));
+    if (old?.kind === "text") {
+      change(replaceAt(hist.now, typing.index!, value ? { ...old, text: value } : null));
+      if (!value) setSel(null); // the index now names another mark
+    } else if (value) {
+      // Selected, so a colour or size pressed next changes this text.
+      setSel(hist.now.length);
+      setHist((h) => pushShape(h, { kind: "text", color: typing.color, size: typing.size, at: typing.at, text: value }));
+    }
     setTyping(null);
   };
 
@@ -183,9 +196,9 @@ export function ScreenshotEditor({ source, onCancel, onSend, start, name = "scre
     if (typing) { commitText(); return; }
     const p = at(e);
     // preventDefault: the mousedown that follows would take focus from the new input and close it.
-    if (tool === "text") { if (onCanvas) { e.preventDefault(); setTyping({ at: p, value: "", index: null, color }); } return; }
-    if (tool === "number") { if (onCanvas) setHist((h) => pushShape(h, { kind: "number", color, at: p, n: nextNumber(h.now) })); return; }
-    const started = press({ shapes: hist.now, tool, sel, color, p, radius: radiusFor(e), textSize: textSize() });
+    if (tool === "text") { if (onCanvas) { e.preventDefault(); setSel(null); setTyping({ at: p, value: "", index: null, color, size }); } return; }
+    if (tool === "number") { if (onCanvas) setHist((h) => pushShape(h, { kind: "number", color, size, at: p, n: nextNumber(h.now) })); return; }
+    const started = press({ shapes: hist.now, tool, sel, color, size, p, radius: radiusFor(e), textSize: textSize() });
     if (!onCanvas && started.drag?.mode.type === "draw") return;
     setSel(started.sel);
     if (!started.drag) return;
@@ -221,7 +234,7 @@ export function ScreenshotEditor({ source, onCancel, onSend, start, name = "scre
     if (tool !== "select") return;
     const i = hitTest(hist.now, at(e), HIT_RADIUS.mouse * px, textSize());
     const s = i === null ? undefined : hist.now[i];
-    if (s?.kind === "text") setTyping({ at: s.at, value: s.text, index: i, color: s.color });
+    if (s?.kind === "text") setTyping({ at: s.at, value: s.text, index: i, color: s.color, size: s.size });
   };
 
   const send = async (finish: (png: Blob) => void) => {
@@ -239,7 +252,7 @@ export function ScreenshotEditor({ source, onCancel, onSend, start, name = "scre
   return (
     <div ref={root} tabIndex={-1} role="dialog" aria-modal="true" {...FULL_PICTURE} aria-label={draw?.label ?? label ?? SAY().title} className={`fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white outline-hidden`}>
       <ScreenshotToolbar
-        tool={tool} onTool={pick} color={color} onColor={recolor}
+        tool={tool} onTool={pick} color={color} onColor={recolor} size={size} onSize={rescale}
         canUndo={hist.past.length > 0} canRedo={hist.future.length > 0} onUndo={() => step(undo)} onRedo={() => step(redo)}
         ratio={ratio} onRatio={reshape} crop={cropOf(shapes)} onRemoveCrop={() => removeAt(cropIndex(hist.now))}
         busy={busy} error={error} onCancel={close} keeps={keeps} copied={copied} onCopy={copy} onDownload={download}
@@ -255,8 +268,8 @@ export function ScreenshotEditor({ source, onCancel, onSend, start, name = "scre
             onChange={(e) => setTyping({ ...typing, value: e.target.value })}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitText(); } }}
             onBlur={commitText}
-            style={{ position: "fixed", left: box.left + (typing.at.x / bounds.w) * box.width, top: box.top + (typing.at.y / bounds.h) * box.height, color: typing.color }}
-            className="min-w-32 rounded border border-white/60 bg-black/50 px-1 text-base font-semibold outline-hidden"
+            style={{ position: "fixed", left: box.left + (typing.at.x / bounds.w) * box.width, top: box.top + (typing.at.y / bounds.h) * box.height, color: typing.color, fontSize: Math.max(16, (fontFor(bounds.w, bounds.h, typing.size) * box.width) / bounds.w) }}
+            className="min-w-32 rounded border border-white/60 bg-black/50 px-1 font-semibold outline-hidden"
           />
         )}
       </div>
