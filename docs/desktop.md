@@ -13,7 +13,8 @@ macOS may later turn a permission off, or ask about Screen Recording again. The 
 
 ## What you see
 
-- Who is using the Mac, what it is doing now, and who is next. One agent at a time.
+- Who is using the Mac, what it is doing now (in a list of steps also which one, such as "Step 3 of 8"), and who is next.
+  One agent at a time.
 - On this Mac: the last window picture an agent got, never a live view.
 - On a paired device elsewhere (your phone, for example): a live picture of the screen. Password fields are blacked out.
 
@@ -56,9 +57,29 @@ program files. The rules that block the known commands for this are a belt, not 
 
 ## The agent's commands
 
+An agent looks once with `see`, then sends its whole list of steps to one `do`: one step per line on standard input, at
+most 50. For example:
+
+```text
+app "Safari"
+fill "Name" "Rina"
+check "Show pictures"
+click button "Save"
+wait "Saved"
+```
+
+The steps are `app`, `click`, `double`, `right`, `hover`, `fill`, `type`, `key`, `check`, `uncheck`, `scroll`, `drag`,
+`draw` and `wait`. A step names its button or field as `see` shows it. `draw "<svg path>" in "Canvas"` or
+`draw @file.svg in "Canvas"` draws with the mouse. The rules above hold for each step; the first step that cannot be
+done ends the list, and the command says which one it was.
+
 | Command | What it does |
 |---|---|
 | `claude-manager desktop see` | Lists the front window and saves its picture |
+| `claude-manager desktop see --zoom 10,20,300,200 --snap <id>` | Shows that part of the picture (x,y,w,h) at full resolution |
+| `claude-manager desktop do` | Does a list of steps |
+| `claude-manager desktop do --rest` | Goes on with the step that stopped the last list |
+| `claude-manager desktop picture` | Gives the agent the picture of the last look |
 | `claude-manager desktop click <n> --snap <id>` | Clicks (also `--right`, `--double`) |
 | `claude-manager desktop drag <n> --to <n> --snap <id>` | Drags |
 | `claude-manager desktop scroll <n> --by 0,300 --snap <id>` | Scrolls |

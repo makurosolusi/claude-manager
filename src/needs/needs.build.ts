@@ -153,7 +153,9 @@ function browserEntry(b: NeedsSources["browsers"][number]): Entry {
 }
 
 /** The words of host.say.ts for what a Desktop question is about to do, and for the macOS permissions. */
-const DESKTOP_VERB: Record<Act["verb"], string> = { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press" };
+const DESKTOP_VERB: Record<Act["verb"], string> = { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in" };
+/** The verbs that need another word when nothing is named. */
+const DESKTOP_BARE: Partial<Record<Act["verb"], string>> = { type: "Type", fill: "Type", hover: "Point", draw: "Draw" };
 const DESKTOP_GRANT: Record<string, string> = { ax: "Accessibility", screen: "Screen Recording" };
 
 /** A name that is empty or only repeats the app's is left out, as in askTitle (src/server/desktop.say.ts). */
@@ -161,7 +163,7 @@ function desktopQuestion(verb: Act["verb"] | null, name: string, app: string): s
   const word = verb ? DESKTOP_VERB[verb] : "Use";
   const own = name.trim().toLowerCase();
   if (own && own !== app.trim().toLowerCase()) return `${word} "${name}" in ${app}?`;
-  return `${verb === "type" ? "Type" : word} in ${app}?`;
+  return `${(verb && DESKTOP_BARE[verb]) || word} in ${app}?`;
 }
 
 function desktopEntry(n: NonNullable<NeedsSources["desktop"]>): Entry {

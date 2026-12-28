@@ -136,6 +136,32 @@ describe("rough data and picture", () => {
     setCurrentLang("en");
     expect(now("click", "x".repeat(200))).toContain("line-clamp-2 break-words");
   });
+  test("the place in the list stands before the action, and only for a list", () => {
+    type Action = NonNullable<DesktopStatus["action"]>;
+    const now = (action: Omit<Action, "app">, app = "Safari") => draw(view(status({ state: "working", ...held, action: { ...action, app } })));
+    const cases: [Omit<Action, "app">, string, string][] = [
+      [{ verb: "click", name: "Simpan", step: { n: 3, of: 8 } }, "Step 3 of 8 · Click &quot;Simpan&quot; in Safari", "Langkah 3 dari 8 · Klik &quot;Simpan&quot; di Safari"],
+      [{ verb: "click", name: "Simpan" }, "Click &quot;Simpan&quot; in Safari", "Klik &quot;Simpan&quot; di Safari"],
+      [{ verb: "fill", name: "" }, "Type in Safari", "Ketik di Safari"],
+      [{ verb: "fill", name: "Nama" }, "Fill in &quot;Nama&quot; in Safari", "Isi &quot;Nama&quot; di Safari"],
+      [{ verb: "hover", name: "Menu" }, "Point at &quot;Menu&quot; in Safari", "Arahkan ke &quot;Menu&quot; di Safari"],
+      [{ verb: "hover", name: "" }, "Point in Safari", "Arahkan di Safari"],
+      [{ verb: "draw", name: "Kanvas" }, "Draw in &quot;Kanvas&quot; in Safari", "Gambar di &quot;Kanvas&quot; di Safari"],
+      [{ verb: "draw", name: "" }, "Draw in Safari", "Gambar di Safari"],
+      [{ verb: "app", name: "Safari" }, "Opening Safari", "Membuka Safari"],
+      [{ verb: "wait", name: "Saved", step: { n: 8, of: 8 } }, "Step 8 of 8 · Waiting for &quot;Saved&quot; in Safari", "Langkah 8 dari 8 · Menunggu &quot;Saved&quot; di Safari"],
+      [{ verb: "wait", name: "" }, "Waiting in Safari", "Menunggu di Safari"],
+      [{ verb: "see", name: "", step: { n: 1, of: 2 } }, "Step 1 of 2 · Looking at Safari", "Langkah 1 dari 2 · Melihat Safari"],
+    ];
+    for (const [action, en, id] of cases) {
+      setCurrentLang("en");
+      expect(now(action)).toContain(`Now: ${en}<`);
+      setCurrentLang("id");
+      expect(now(action)).toContain(`Sekarang: ${id}<`);
+    }
+    setCurrentLang("en");
+    expect(now({ verb: "click", name: "x".repeat(200), step: { n: 3, of: 8 } })).toMatch(/line-clamp-2 break-words[^>]*>Now: Step 3 of 8 · Click &quot;x{200}/);
+  });
   test("the box is low until there is a picture, then a screen's shape", () => {
     const box = "aspect-[16/10] max-h-[70vh]";
     const before = draw(view(status()));

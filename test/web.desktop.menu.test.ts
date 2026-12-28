@@ -64,7 +64,7 @@ describe("Needs you", () => {
     expect(say["desktop-grant"]!(grant("screen").facts).detail).toBe("macOS turned off Screen Recording.");
   });
   test("each verb has its word; an unknown or missing one still asks", () => {
-    const cases = [["drag", "Drag", "Seret"], ["scroll", "Scroll", "Gulir"], ["type", "Type into", "Ketik di"], ["key", "Press", "Tekan"], ["hover", "Use", "Pakai"], ["ax", "Use", "Pakai"], ["toString", "Use", "Pakai"], [undefined, "Use", "Pakai"]] as const;
+    const cases = [["drag", "Drag", "Seret"], ["scroll", "Scroll", "Gulir"], ["type", "Type into", "Ketik di"], ["key", "Press", "Tekan"], ["fill", "Fill in", "Isi"], ["hover", "Point at", "Arahkan ke"], ["draw", "Draw in", "Gambar di"], ["ax", "Use", "Pakai"], ["toString", "Use", "Pakai"], [undefined, "Use", "Pakai"]] as const;
     for (const [verb, en, id] of cases) {
       const facts = { agent: null, verb, name: "Send", app: "Mail" };
       expect(NEED_SAY("en")["desktop-click"]!(facts).detail).toBe(`${en} "Send" in Mail?`);
@@ -74,6 +74,10 @@ describe("Needs you", () => {
   test("a name that is empty or only repeats the app's is left out", () => {
     const cases = [
       ["type", "Terminal", "Terminal", "Type in Terminal?", "Ketik di Terminal?"],
+      ["fill", "", "Safari", "Type in Safari?", "Ketik di Safari?"],
+      ["hover", "", "Safari", "Point in Safari?", "Arahkan di Safari?"],
+      ["draw", "", "Preview", "Draw in Preview?", "Gambar di Preview?"],
+      ["toString", "", "Mail", "Use in Mail?", "Pakai di Mail?"],
       ["click", "", "Mail", "Click in Mail?", "Klik di Mail?"],
       ["other", "Terminal", "Terminal", "Use in Terminal?", "Pakai di Terminal?"],
       ["click", "Send", "Mail", 'Click "Send" in Mail?', 'Klik "Send" di Mail?'],

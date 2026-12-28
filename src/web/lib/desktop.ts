@@ -72,12 +72,15 @@ export const SAY = words(
     locked: "The Mac is locked. The agent waits until you unlock it.",
     question: (verb: string, name: string, app: string) => `${verb} "${name}" in ${app}?`,
     doing: (verb: string, name: string, app: string) => (name ? `${verb} "${name}" in ${app}` : `${verb} in ${app}`),
-    typeIn: "Type", looking: (app: string) => `Looking at ${app}`,
+    bare: { type: "Type", fill: "Type", hover: "Point", draw: "Draw" } as Partial<Record<Act["verb"], string>>,
+    looking: (app: string) => `Looking at ${app}`, opening: (app: string) => `Opening ${app}`,
+    waitingFor: (name: string, app: string) => (name ? `Waiting for "${name}" in ${app}` : `Waiting in ${app}`),
+    step: (n: number, of: number) => `Step ${n} of ${of}`,
     waiting: "An agent is waiting for your answer.",
     askHidden: "The agent is asking you. Answer on the card on this Mac.",
     onCard: "Answer on the card on this Mac.",
     detailLine: ({ kind, text }: AskDetail) => kind === "text" ? `Text: “${text}”` : kind === "keys" ? `Shortcut: ${text}` : `To: ${text}`,
-    verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press" } satisfies Record<Act["verb"], string>,
+    verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in" } satisfies Record<Act["verb"], string>,
     turnOn: "Turn on", turnOff: "Turn off", tryAgain: "Try again", stop: "Stop", allowAgain: "Allow again", yes: "Yes, this once", no: "No",
     open: "Open settings", openFor: (what: string) => `Open settings for ${what}`, repair: "Put it right", repairFor: (what: string) => `Put ${what} right`,
     permission: { ax: "Accessibility", screen: "Screen Recording" } satisfies Record<Which, string>,
@@ -119,12 +122,15 @@ export const SAY = words(
     locked: "Mac terkunci. Agent menunggu sampai Anda membukanya.",
     question: (verb, name, app) => `${verb} "${name}" di ${app}?`,
     doing: (verb, name, app) => (name ? `${verb} "${name}" di ${app}` : `${verb} di ${app}`),
-    typeIn: "Ketik", looking: (app) => `Melihat ${app}`,
+    bare: { type: "Ketik", fill: "Ketik", hover: "Arahkan", draw: "Gambar" },
+    looking: (app) => `Melihat ${app}`, opening: (app) => `Membuka ${app}`,
+    waitingFor: (name, app) => (name ? `Menunggu "${name}" di ${app}` : `Menunggu di ${app}`),
+    step: (n, of) => `Langkah ${n} dari ${of}`,
     waiting: "Agent menunggu jawaban Anda.",
     askHidden: "Agent bertanya kepada Anda. Jawab di kartu yang muncul di layar Mac ini.",
     onCard: "Jawab di kartu yang muncul di layar Mac ini.",
     detailLine: ({ kind, text }) => kind === "text" ? `Teks: “${text}”` : kind === "keys" ? `Shortcut: ${text}` : `Ke: ${text}`,
-    verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan" },
+    verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di" },
     turnOn: "Nyalakan", turnOff: "Matikan", tryAgain: "Coba lagi", stop: "Hentikan", allowAgain: "Izinkan lagi", yes: "Ya, sekali ini", no: "Tidak",
     open: "Buka pengaturan", openFor: (what) => `Buka pengaturan ${what}`, repair: "Bereskan", repairFor: (what) => `Bereskan ${what}`,
     permission: { ax: "Aksesibilitas", screen: "Perekaman Layar" },
@@ -196,10 +202,10 @@ export function sentence(s: DesktopStatus, opened: Which | null): string {
 /** A name that is empty or only repeats the app's is left out, so the app is not said twice. */
 const ownName = (name: string, app: string): string => (name.trim().toLowerCase() === app.trim().toLowerCase() || !name.trim() ? "" : name);
 
-/** Without a name, "Type into" would have nothing to go into; Indonesian "Ketik di" already ends in "di". */
+/** Without a name, "Type into" would have nothing to go into, and Indonesian "Ketik di" already ends in "di": `bare` has the word for that. */
 function doingLine(verb: Act["verb"], name: string, app: string): string {
   const t = SAY();
-  return t.doing(verb === "type" && !name ? t.typeIn : t.verb[verb], name, app);
+  return t.doing((!name && t.bare[verb]) || t.verb[verb], name, app);
 }
 
 /** The open question, in the card's words (askTitle in src/server/desktop.say.ts). */
@@ -209,10 +215,21 @@ export function askLine(verb: Act["verb"], name: string, app: string): string {
   return shown ? t.question(t.verb[verb], shown, app) : `${doingLine(verb, "", app)}?`;
 }
 
-/** What the agent is doing now. */
-export function actionLine({ verb, name, app }: NonNullable<DesktopStatus["action"]>): string {
-  // Scrolling moves a window, not the element it was aimed at.
-  return verb === "see" ? SAY().looking(app) : doingLine(verb, verb === "scroll" ? "" : ownName(name, app), app);
+/** What the agent is doing now, after its place in the list it sent. */
+export function actionLine({ step, ...action }: NonNullable<DesktopStatus["action"]>): string {
+  return [step && SAY().step(step.n, step.of), actionWords(action)].filter(Boolean).join(" · ");
+}
+
+function actionWords({ verb, name, app }: Omit<NonNullable<DesktopStatus["action"]>, "step">): string {
+  const t = SAY();
+  switch (verb) {
+    case "see": return t.looking(app);
+    case "app": return t.opening(app);
+    case "wait": return t.waitingFor(ownName(name, app), app);
+    // Scrolling moves a window, not the element it was aimed at.
+    case "scroll": return doingLine(verb, "", app);
+    default: return doingLine(verb, ownName(name, app), app);
+  }
 }
 
 /** Two names, then how many more wait. */
