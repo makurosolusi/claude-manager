@@ -106,7 +106,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-self`], { timeout: 20_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
     expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
-    expect(Object.keys(out).length).toBeGreaterThanOrEqual(52);
+    expect(Object.keys(out).length).toBeGreaterThanOrEqual(60);
     expect(readFileSync(trial).includes(MARKER)).toBe(true); // so its absence in the shipped one means something
   });
 
@@ -208,10 +208,35 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     expect(await h.code("act", click)).toBe("stopped"); // heard is not allowed again
     p.kill(31);
     await until("the stop event", () => h.events.some((e) => e.ev === "stop"));
-    await Bun.sleep(20);
+    expect(await h.code("stop")).toBe("ok"); // the dashboard's answer to it
     h.close();
     expect(await p.exited).toBe(0); // both were heard, so it ends by itself
+    await start();
+    expect((await dial()).greeting.stopped).toBe(false);
   }, 10_000);
+
+  test("an Esc sent to a dashboard that never answers it was not heard", async () => {
+    const p = await start(), h = await dial();
+    p.kill(31); // SIGUSR2
+    await until("the stop event", () => h.events.some((e) => e.ev === "stop"));
+    h.close();
+    await Bun.sleep(1500); // the trial leaves 1 s after the last connection
+    expect(p.exitCode).toBe(null);
+    expect((await dial()).greeting.stopped).toBe(true);
+  }, 10_000);
+
+  test("every question gets a new tap for its own time", async () => {
+    await start();
+    const h = await dial();
+    flag("no-tap"); // so no window opens on this Mac
+    for (const s of [60, 90]) expect(await h.code("card", { ask: "a", kind: "ask", title: "T", lang: "en", until: Date.now() + s * 1000 })).toBe("permission");
+    const seconds = readFileSync(join(dir, "renewed"), "utf8").trim().split("\n").map(Number);
+    expect(seconds).toHaveLength(2);
+    [65, 95].forEach((most, i) => { // 5 more than the question
+      expect(seconds[i]!).toBeLessThanOrEqual(most);
+      expect(seconds[i]!).toBeGreaterThan(most - 4);
+    });
+  });
 
   test("a connection made while the last one is still ending keeps the helper there", async () => {
     const p = await start(), first = await dial();
@@ -328,9 +353,14 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const ps = (field: string) => Bun.spawnSync(["ps", "-o", `${field}=`, "-p", String(p.pid)]).stdout.toString().trim();
     const cpu = () => ps("time").split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
     await Bun.sleep(300);
-    const before = cpu();
-    await Bun.sleep(3000);
-    expect(cpu() - before).toBeLessThanOrEqual(0.021); // two steps of ps's clock: what an empty AppKit program uses too on a busy Mac
+    // Two steps of ps's clock: what an empty AppKit program uses too. A busy Mac may spoil one window; a spin shows in all of them.
+    const used: number[] = [];
+    while (used.length < 3 && !(used.at(-1)! <= 0.021)) {
+      const before = cpu();
+      await Bun.sleep(3000);
+      used.push(cpu() - before);
+    }
+    expect(Math.min(...used)).toBeLessThanOrEqual(0.021);
     expect(Number(ps("rss")) / 1024).toBeLessThan(150);
-  }, 10_000);
+  }, 15_000);
 });

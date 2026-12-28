@@ -18,13 +18,13 @@ final class Helper {
   init(folder: URL) {
     held = Held(folder: folder)
     held.releaseLeftover(post: world.post) // before anything else
-    tap = Tap(brake); hands = Hands(brake: brake, held: held, renew: { [tap] in world.brakeAnew(tap) }, post: world.post); eyes = world.eyes(camera)
+    tap = Tap(brake); hands = Hands(brake: brake, held: held, renew: { [tap] in world.brakeAnew(tap, actionSeconds) }, post: world.post); eyes = world.eyes(camera)
     card = Card(brake: brake, opened: { [weak self] v in self?.sync { self?.cardOpen = v } }) { [weak self] ask, yes in self?.tell(["ev": "card", "ask": ask, "yes": yes]) }
     brake.onOwner = { [weak self] first in self?.events.async { self?.hands.release(); self?.eyes.forget(); if first { self?.tell(["ev": "owner"]) } } }
     brake.onEsc = { [weak self] in
       guard let self else { return }
-      let n = sync { self.escs += 1; return self.escs }
-      events.async { self.halt(); self.tell(["ev": "stop"], stop: n) }
+      sync { self.escs += 1 }
+      events.async { self.halt(); self.tell(["ev": "stop"]) }
     }
     brake.set(locked: world.locked())
     watch = Watch(locked: { [weak self] v in
@@ -36,10 +36,9 @@ final class Helper {
   }
 
   private func sync<T>(_ f: () -> T) -> T { state.lock(); defer { state.unlock() }; return f() }
-  /// `stop`: this message says that Esc was pressed for the n-th time.
-  private func tell(_ v: Json, stop n: Int = 0) {
+  private func tell(_ v: Json) {
     guard let c = sync({ conn }) else { return }
-    telling.async { if c.send(v) { self.told(n) } }
+    telling.async { c.send(v) }
   }
   private func told(_ n: Int) { sync { heard = max(heard, n) } }
   /// Everything ends now: button up, no more letters, question gone.
@@ -115,14 +114,15 @@ final class Helper {
     case "card": on(DispatchQueue.main) {
       let q = try Question(v)
       guard !world.locked() else { throw Refused(.locked, "The Mac is locked.") }
-      // Without the tap nobody could tell the owner's click from a program's.
-      guard world.brakeReady(self.tap, max(0, q.untilMs / 1000 - Date().timeIntervalSince1970) + 5) else { throw self.lost("Accessibility is off, so the answer could not be checked.") }
+      // Without the tap nobody could tell the owner's click from a program's. A new one each time: the old may see nothing since Accessibility was off.
+      guard world.brakeAnew(self.tap, max(0, q.untilMs / 1000 - Date().timeIntervalSince1970) + 5) else { throw self.lost("Accessibility is off, so the answer could not be checked.") }
       guard self.sync({ self.conn === c }) else { throw Refused(.helper, "The connection ended.") }
       self.card.show(q)
       return [:]
     }
     case "card-close": on(nil) { guard let ask = v["ask"] as? String else { throw bad("The question has no id.") }; self.closeCard(ask); return [:] }
-    case "stop": brake.set(stopped: true); halt(); on(nil) { [:] }
+    // Its answer to an Esc too. Only this counts as heard: a dashboard that hangs never reads what we wrote.
+    case "stop": told(sync { escs }); brake.set(stopped: true); halt(); on(nil) { [:] }
     case "resume": brake.set(stopped: false); on(nil) { [:] }
     case "quit": on(nil) { [:] }; leave()
     default: on(nil) { throw bad("Unknown message.") }
@@ -137,7 +137,7 @@ final class Helper {
     brake.set(locked: locked)
     if locked { throw Refused(.locked, "The Mac is locked.") }
     guard world.ax() else { throw lost("Accessibility is off.") }
-    guard world.brakeReady(tap, 130) else { throw Refused(.permission, "macOS gave no working brake, so nothing may act.") }
+    guard world.brakeReady(tap, actionSeconds) else { throw Refused(.permission, "macOS gave no working brake, so nothing may act.") }
     try brake.check(run)
   }
 

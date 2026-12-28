@@ -49,14 +49,17 @@ final class Brake {
   func handle(_ type: CGEventType, _ event: CGEvent) {
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput { reenable(); return }
     let now = nowNs(), pid = event.getIntegerValueField(.eventSourceUnixProcessID)
-    // macOS may report the modifiers of our own shortcut as an event of its own, without the mark.
-    let ours = event.getIntegerValueField(.eventSourceUserData) == ourMark || (type == .flagsChanged && pid == Int64(getpid()))
+    // Any program can write our mark, so the sender must be us too. macOS may report the modifiers of our own shortcut as an event of its own, without the mark.
+    let ours = pid == Int64(getpid()) && (event.getIntegerValueField(.eventSourceUserData) == ourMark || type == .flagsChanged)
     if [.leftMouseDown, .leftMouseUp, .keyDown].contains(type) {
       sync { presses = presses.suffix(63) + [Press(type: type, at: event.location, ns: now, pid: pid, ours: ours)] }
     }
+    let last = sync { place } // before `track` puts the new one there
     track(type, event, now, ours)
     if ours { return }
-    if type == .mouseMoved && event.getIntegerValueField(.mouseEventDeltaX) == 0 && event.getIntegerValueField(.mouseEventDeltaY) == 0 { return }
+    // macOS sends moves of nothing by itself. Screen Sharing's may carry no delta either, but they get somewhere.
+    if type == .mouseMoved && event.getIntegerValueField(.mouseEventDeltaX) == 0 && event.getIntegerValueField(.mouseEventDeltaY) == 0
+      && last.map({ hypot(event.location.x - $0.x, event.location.y - $0.y) <= 1 }) ?? true { return }
     if type == .keyDown && event.getIntegerValueField(.keyboardEventKeycode) == escKey {
       sync { stopped = true; lastOwner = now; epoch += 1 }
       return onEsc()
@@ -90,8 +93,8 @@ final class Brake {
     let dx = moved ? event.getDoubleValueField(.mouseEventDeltaX) : 0, dy = moved ? event.getDoubleValueField(.mouseEventDeltaY) : 0
     sync {
       if ours && type == .mouseMoved { ownMoves = (ownMoves.count + 1, p) }
-      if !ours && moved && pid != 0 { movers[pid] = now }
-      if !ours, let from = place {
+      if !ours && pid != 0 { movers[pid] = now } // a press puts the pointer there too
+      if pid == 0, let from = place { // only the hardware's moves are relative; Screen Sharing's just name the new place
         /// Straight on, or stopped by the edge of a screen on the way.
         func continues(_ from: CGFloat, _ to: CGFloat, _ delta: CGFloat, _ edges: [CGFloat]) -> Bool {
           abs(to - delta - from) <= 3 || (edges.contains { abs($0 - to) <= 1.5 } && to >= min(from, from + delta) - 3 && to <= max(from, from + delta) + 3)
@@ -105,6 +108,9 @@ final class Brake {
   /// Presses of this kind within the last second, newest last.
   func recent(_ type: CGEventType) -> [Press] { let now = nowNs(); return sync { presses.filter { $0.type == type && now - min(now, $0.ns) < 1_000_000_000 } } }
 }
+
+/// How long an action keeps the tap: longer than the two minutes after which the dashboard frees an unused lock.
+let actionSeconds = 130.0
 
 /// The event tap, on its own thread so a busy helper never delays the owner's mouse. Needs Accessibility only.
 final class Tap {
@@ -120,20 +126,21 @@ final class Tap {
   }
   private func switchOff(_ mine: Int) {
     lock.lock(); defer { lock.unlock() }
-    if mine == turn, let port { CGEvent.tapEnable(tap: port, enable: false) }
+    guard mine == turn, let port else { return }
+    CGEvent.tapEnable(tap: port, enable: false)
+    brake.seed(at: nil, screens: []) // the pointer goes on unseen: the old place would make macOS's own move of nothing look like the owner
   }
   /// In place of one that sees nothing any more, as after Accessibility was turned off and on.
-  func renew() -> Bool {
+  func renew(seconds: Double) -> Bool {
     lock.lock()
     if let port { CFMachPortInvalidate(port) } // its thread ends with it
     port = nil
     lock.unlock()
-    return keep()
+    return keep(seconds: seconds)
   }
 
   /// Watching from now on, for at least this long. False: no working brake, so nothing may act.
-  /// The default outlasts the two minutes after which the dashboard frees an unused lock.
-  func keep(seconds: Double = 130) -> Bool {
+  func keep(seconds: Double) -> Bool {
     lock.lock(); defer { lock.unlock() }
     guard AXIsProcessTrusted() else { return false } // asking for a tap without it could make macOS show a question
     if port == nil { make() }

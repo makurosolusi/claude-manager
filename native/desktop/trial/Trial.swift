@@ -32,7 +32,9 @@ private func trialServe(path: String, peer: String) -> Never {
   world.secureInput = { false }
   world.locked = { flag("locked") }
   world.brakeReady = { _, _ in !flag("no-tap") }
-  world.brakeAnew = { _ in FileManager.default.createFile(atPath: folder.appendingPathComponent("renewed").path, contents: nil) }
+  // False under no-tap: a true one would let a question open its window. The seconds are noted, one line each.
+  var renewed = ""
+  world.brakeAnew = { renewed += "\($1)\n"; return FileManager.default.createFile(atPath: folder.appendingPathComponent("renewed").path, contents: Data(renewed.utf8)) && !flag("no-tap") }
   world.ax = { !flag("no-ax") }
   world.screen = { _ in !flag("no-screen") }
   world.ask = { _ in FileManager.default.createFile(atPath: folder.appendingPathComponent("asked").path, contents: nil) }
@@ -56,8 +58,11 @@ private func trialServe(path: String, peer: String) -> Never {
   withExtendedLifetime(hands) { serve(fd, folder: folder) { brake = $0.brake } }
 }
 
-private func moved(dx: Int64 = 3, dy: Int64 = 0, to p: CGPoint = CGPoint(x: 5, y: 5), _ type: CGEventType = .mouseMoved) -> CGEvent {
+/// Pid 0 is the hardware. An event made by a program carries that program's pid by itself, so our own ones need no help here.
+private func moved(dx: Int64 = 3, dy: Int64 = 0, to p: CGPoint = CGPoint(x: 5, y: 5), pid: Int64 = 0, marked: Bool = false, _ type: CGEventType = .mouseMoved) -> CGEvent {
   let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: .left)!
+  e.setIntegerValueField(.eventSourceUnixProcessID, value: pid)
+  if marked { e.setIntegerValueField(.eventSourceUserData, value: ourMark) }
   e.setIntegerValueField(.mouseEventDeltaX, value: dx); e.setIntegerValueField(.mouseEventDeltaY, value: dy)
   return e
 }
@@ -176,9 +181,9 @@ private func selfTest() -> Never {
     let text = "line one\nline two é", c = code { try h.perform(try Act(["verb": "type", "snap": "s", "text": text]), at: nil, to: nil, run: run, again: {}, still: { _ in }) }
     let downs = r.all.filter { $0["type"] as? Int == 10 }
     out["typing"] = c == "ok" && h.typed == text.unicodeScalars.count && downs.map { $0["key"] as? Int == 36 ? "\n" : $0["text"] as! String }.joined() == text && r.all.count == 1 + 2 * downs.count // the move that proves the brake comes first
-    b.handle(.mouseMoved, moved(dx: 0))
+    b.handle(.mouseMoved, moved(dx: 0, to: b.seenMoves.at))
     out["a move of nothing is not the owner"] = code { try b.check(run) } == "ok"
-    let ours = moved(); ours.setIntegerValueField(.eventSourceUserData, value: ourMark); b.handle(.mouseMoved, ours)
+    b.handle(.mouseMoved, moved(pid: Int64(getpid()), marked: true))
     out["our own move is not the owner"] = code { try b.check(run) } == "ok"
     b.set(stopped: true)
     out["stopped"] = code { try b.check(run) } == "stopped"
@@ -207,10 +212,34 @@ private func selfTest() -> Never {
   out["put at the edge, then moved"] = way([moved(dx: 5, to: at(999.9, 400))])
   do {
     let b = Brake(); b.seed(at: at(500, 400), screens: [])
-    let own = moved(dx: 0, to: at(100, 100)); own.setIntegerValueField(.eventSourceUserData, value: ourMark)
-    b.handle(.mouseMoved, own); b.handle(.mouseMoved, moved(dx: 2, to: at(102, 100)))
-    out["our own move is no jump, and the way goes on from there"] = b.lastJump(by: { _ in true }) == 0
-    out["moved there by another program"] = b.lastJump(by: { _ in false }) != 0
+    let run = b.run(ms: 5000)
+    b.handle(.mouseMoved, mouseEvent(.mouseMoved, at(100, 100), source: nil)!) // as the hands make it, pid and mark untouched
+    out["our own move: seen, no pause, no jump"] = b.seenMoves == (1, at(100, 100)) && code { try b.check(run) } == "ok" && b.lastJump(by: { $0 == 0 }) == 0
+    b.handle(.mouseMoved, moved(dx: 0, to: at(100.4, 100)))
+    out["macOS's own move of nothing after ours"] = code { try b.check(run) } == "ok"
+    b.handle(.mouseMoved, moved(dx: 2, to: at(102, 100)))
+    out["the way goes on from our own move"] = b.lastJump(by: { $0 == 0 }) == 0 && code { try b.check(run) } == "paused"
+  }
+  for (name, type, pid) in [("move", CGEventType.mouseMoved, Int64(1)), ("press", .rightMouseDown, 1), ("move without a sender", .mouseMoved, 0)] {
+    let b = Brake(); b.seed(at: at(500, 400), screens: []); let run = b.run(ms: 5000), from = nowNs()
+    b.handle(type, moved(dx: 0, to: at(300, 300), pid: pid, marked: true, type))
+    out["a \(name) with a forged mark"] = b.seenMoves.count == 0 && b.lastJump(by: { $0 == 0 }) >= from && code { try b.check(run) } == "paused"
+  }
+  do {
+    // Screen Sharing, played by pid 1: places without a way to them.
+    let b = Brake(); b.seed(at: at(500, 400), screens: []); let run = b.run(ms: 5000)
+    var s = Settling(); s.start(nowNs() - 650_000_000)
+    for i in 1...5 { b.handle(.mouseMoved, moved(dx: 0, to: at(500 - CGFloat(i) * 40, 400), pid: 1)) }
+    out["Screen Sharing's moves are the owner's hand"] = code { try b.check(run) } == "paused"
+    usleep(100_000)
+    b.handle(.leftMouseDown, moved(dx: 0, to: at(300, 400), pid: 1, .leftMouseDown))
+    let hand = { (pid: Int64) in pid <= 1 }, press = b.recent(.leftMouseDown)
+    out["a click right after them counts"] = b.lastJump(by: hand) == 0 && ownersPress(press, at: at(300, 400), by: hand) && s.allows(pressAt: press[0].ns, lastJump: b.lastJump(by: hand))
+    out["the same from another program does not"] = !s.allows(pressAt: press[0].ns, lastJump: b.lastJump(by: { $0 == 0 }))
+  }
+  do {
+    let b = Brake(), run = b.run(ms: 5000); b.handle(.mouseMoved, moved(dx: 0, to: at(300, 300)))
+    out["a move of nothing without a last place"] = code { try b.check(run) } == "ok"
   }
   do {
     var s = Settling(); let second: UInt64 = 1_000_000_000
