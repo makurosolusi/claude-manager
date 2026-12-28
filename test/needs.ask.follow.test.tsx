@@ -99,6 +99,7 @@ async function foot() {
   return {
     sent, panel,
     entered: () => entered,
+    type: (words: string) => flushSync(() => textarea().onChange({ target: { value: words } })),
     ask: async (words: string) => {
       flushSync(() => textarea().onChange({ target: { value: words } }));
       flushSync(() => textarea().onKeyDown({ key: "Enter", preventDefault() {}, stopPropagation() {}, nativeEvent: {} }));
@@ -180,6 +181,50 @@ describe("the side answer about an item that waits", () => {
     expect(f.about()[0]![0]).toStartWith("Tentang: ");
     await f.press("Tanya lagi");
     expect(getFocusPick()?.need?.last).toBe("Pertanyaan saya sebelumnya: “amankah?” Jawaban Anda: “Yes.”");
+  });
+
+  test("comes into view when asked, answered, failed and after Ask more; never on a mere re-render", async () => {
+    const proto = Object.getPrototypeOf(tinyBox()) as { scrollIntoView?: (to: object) => void };
+    const frame = globalThis.requestAnimationFrame;
+    const seen: [string, object][] = [];
+    let frames: FrameRequestCallback[] = [];
+    proto.scrollIntoView = function (this: Node, to: object) { seen.push([this.textContent, to]); };
+    globalThis.requestAnimationFrame = (fn) => frames.push(fn);
+    const paint = () => { for (const fn of frames.splice(0)) fn(0); };
+    try {
+      const f = await foot();
+      point();
+      let answer = (_: Response) => {};
+      reply = () => new Promise<Response>((done) => { answer = done; }) as unknown as Response;
+      await f.ask("is it safe?");
+      expect(seen.map(([text]) => text.includes("Reading the chat…"))).toEqual([true]);
+      expect(seen[0]![1]).toEqual({ block: "nearest" });
+      answer(Response.json({ answer: "Yes.", costUsd: 0 }));
+      await settle();
+      expect(seen).toHaveLength(2);
+      expect(seen[1]![0]).toContain("Yes.");
+      f.type("a draft"); // draws the foot again
+      expect(seen).toHaveLength(2);
+      paint();
+      seen.length = 0;
+      await f.press("Ask more");
+      expect([f.entered(), seen.length]).toEqual([1, 0]); // not before the box has grown
+      paint();
+      expect(seen).toHaveLength(1);
+      reply = () => Response.json({ error: "boom" }, { status: 502 });
+      await f.ask("why?"); // replaces the shown one, then fails
+      expect(seen.at(-1)![0]).toContain("boom");
+      reply = () => Response.json({ answer: "Fine.", costUsd: 0 });
+      await f.press("Try again");
+      await f.press("Ask more");
+      await f.press("Close side answer");
+      const before = seen.length;
+      paint(); // closed before its frame
+      expect(seen).toHaveLength(before);
+    } finally {
+      delete proto.scrollIntoView;
+      globalThis.requestAnimationFrame = frame;
+    }
   });
 
   test("Esc and the X still close it", async () => {

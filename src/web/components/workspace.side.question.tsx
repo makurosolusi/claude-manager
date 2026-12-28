@@ -41,11 +41,16 @@ export function SideQuestion({ aside: a, chat, onWrite, onClose, onRetry }: Prop
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+  // On a phone the notes over the box scroll, so the panel can land below what is seen. Once per change of the question or its answer:
+  // after that he may scroll up.
+  const section = useRef<HTMLElement>(null);
+  const show = () => section.current?.scrollIntoView?.({ block: "nearest" });
+  useEffect(() => { show(); }, [a]);
   const t = SAY();
   const { about, answer } = a;
   const title = about && taskText(about.title, undefined);
   return (
-    <section aria-label={t.region}className="flex flex-col gap-2 rounded-xl bg-foreground/[0.04] px-3 py-2 text-sm">
+    <section ref={section} aria-label={t.region} className="flex flex-col gap-2 rounded-xl bg-foreground/[0.04] px-3 py-2 text-sm">
       <header className="flex items-center gap-2 text-xs text-muted-foreground">
         <MessageCircleQuestion aria-hidden className="size-4 shrink-0" />
         <span className="min-w-0 flex-1">{t.note}{a.costUsd !== undefined && t.cost(fmtUsd(a.costUsd))}</span>
@@ -59,7 +64,7 @@ export function SideQuestion({ aside: a, chat, onWrite, onClose, onRetry }: Prop
           : <p role="status" className="text-muted-foreground">{t.reading}</p>}
       </div>
       {a.error !== undefined && <Button type="button" size="sm" variant="outline" onClick={onRetry} className="self-start max-sm:min-h-11">{t.retry}</Button>}
-      {about && answer !== undefined && <Button type="button" size="sm" variant="outline" onClick={() => { pickNeed({ ...about, last: t.last(a.question, cut(answer)) }, chat); onWrite(); }} className="self-start max-sm:min-h-11">{t.more}</Button>}
+      {about && answer !== undefined && <Button type="button" size="sm" variant="outline" onClick={() => { pickNeed({ ...about, last: t.last(a.question, cut(answer)) }, chat); onWrite(); requestAnimationFrame(show); /* the box grew, the notes shrank */ }} className="self-start max-sm:min-h-11">{t.more}</Button>}
     </section>
   );
 }
