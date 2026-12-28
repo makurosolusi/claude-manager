@@ -45,6 +45,8 @@ export interface ClientDeps {
 
 type Run = (cmd: string[], stdin?: string, timeoutMs?: number) => Promise<Ran>;
 
+/** By its full path: folders the user can write to come first on the service's PATH. */
+const CODESIGN = "/usr/bin/codesign";
 /** codesign took up to 1.4 s when tried. */
 const CODESIGN_TIMEOUT_MS = 5000;
 const SOL_LOCAL = 0, LOCAL_PEERPID = 2, PID_BYTES = 4;
@@ -75,10 +77,10 @@ function ownLeaf(run: Run): Promise<string> {
   const known = ownLeaves.get(run);
   if (known) return known;
   const reading = (async () => {
-    const r = await run(["codesign", "-d", "-r-", String(process.pid)], "", CODESIGN_TIMEOUT_MS);
-    if (r.code !== 0 || r.killed) throw new Error(`cannot read the signature of claude-manager itself: codesign ${r.killed ? "took too long" : `exit ${r.code}: ${r.err.trim()}`}`);
+    const r = await run([CODESIGN, "-d", "-r-", String(process.pid)], "", CODESIGN_TIMEOUT_MS);
+    if (r.code !== 0 || r.killed) throw new Error(`cannot read the signature of this program: codesign ${r.killed ? "took too long" : `exit ${r.code}: ${r.err.trim()}`}`);
     const leaf = LEAF.exec(`${r.out}\n${r.err}`)?.[1];
-    if (!leaf) throw new Error("claude-manager itself is not signed with this Mac's certificate, so its helper cannot be told from another program");
+    if (!leaf) throw new Error("this program is not signed with this Mac's certificate, so its helper cannot be told from another program");
     return leaf;
   })();
   ownLeaves.set(run, reading);
@@ -89,7 +91,7 @@ function ownLeaf(run: Run): Promise<string> {
 /** Throws unless process `pid` is the helper signed with our own certificate. */
 async function assertOurHelper(pid: number, run: Run): Promise<void> {
   const rule = `identifier "${DESKTOP_BUNDLE_ID}" and certificate leaf = H"${await ownLeaf(run)}"`;
-  const r = await run(["codesign", "-v", `-R=${rule}`, String(pid)], "", CODESIGN_TIMEOUT_MS);
+  const r = await run([CODESIGN, "-v", `-R=${rule}`, String(pid)], "", CODESIGN_TIMEOUT_MS);
   if (r.killed) throw new Error(`the check of process ${pid} took too long`);
   if (r.code !== 0) throw new Error(`process ${pid} is not our helper: codesign exit ${r.code}: ${r.err.trim()}`);
 }
@@ -97,6 +99,14 @@ async function assertOurHelper(pid: number, run: Run): Promise<void> {
 interface Pending {
   resolve: (reply: any) => void;
   reject: (err: HelperError) => void;
+}
+
+function isStop(body: string): boolean {
+  try {
+    return JSON.parse(body)?.ev === "stop";
+  } catch {
+    return false; // broken JSON is no Stop, and the connection ends anyway
+  }
 }
 
 export function connectHelper(onEvent: (event: HelperEvent) => void, deps: ClientDeps = {}): Promise<Helper> {
@@ -126,13 +136,35 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
     if (dropped) onEvent({ ev: "gone" });
   };
 
+  /** Takes the next whole frame; null when there is none yet, or the connection has ended. */
+  const nextFrame = (): string | null => {
+    if (closed || buffer.length < 4) return null;
+    const length = buffer.readUInt32BE(0);
+    if (length > FRAME_MAX) {
+      end(`the Mouse & keyboard helper sent a frame of ${length} bytes, over the ${FRAME_MAX} limit`, true);
+      return null;
+    }
+    if (buffer.length < 4 + length) return null;
+    const body = buffer.toString("utf8", 4, 4 + length);
+    buffer = buffer.subarray(4 + length);
+    return body;
+  };
+
   const receive = (body: string) => {
-    if (peer !== null && peerPid(socket) !== peer) return end("another program answers at the Desktop helper's socket", true);
+    if (peer !== null && peerPid(socket) !== peer) {
+      // macOS names no process once the helper has exited. Of what a proven one sent last, only its Stop counts.
+      for (let b: string | null = proven ? body : null; b !== null; b = nextFrame()) {
+        if (!isStop(b)) continue;
+        onEvent({ ev: "stop" });
+        break;
+      }
+      return end("another program answers at the Mouse & keyboard helper's socket", true);
+    }
     let msg: any;
     try {
       msg = JSON.parse(body);
     } catch (err) {
-      return end(`the Desktop helper sent broken JSON: ${(err as Error).message}`, true);
+      return end(`the Mouse & keyboard helper sent broken JSON: ${(err as Error).message}`, true);
     }
     if (typeof msg?.ev === "string") {
       if (proven) onEvent(msg as HelperEvent);
@@ -145,30 +177,23 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
     pending.delete(id);
     const { id: _id, ok, ...reply } = msg;
     if (ok === true) call.resolve(reply);
-    else call.reject(new HelperError(reply.code ?? "helper", reply.message ?? "the Desktop helper refused", reply.typed));
+    else call.reject(new HelperError(reply.code ?? "helper", reply.message ?? "the Mouse & keyboard helper refused", reply.typed));
   };
 
   socket.on("data", (chunk: Buffer) => {
     buffer = Buffer.concat([buffer, chunk]);
-    while (!closed && buffer.length >= 4) {
-      const length = buffer.readUInt32BE(0);
-      if (length > FRAME_MAX) return end(`the Desktop helper sent a frame of ${length} bytes, over the ${FRAME_MAX} limit`, true);
-      if (buffer.length < 4 + length) return;
-      const body = buffer.toString("utf8", 4, 4 + length);
-      buffer = buffer.subarray(4 + length);
-      receive(body);
-    }
+    for (let body = nextFrame(); body !== null; body = nextFrame()) receive(body);
   });
 
   const send = <T>(id: string, m: HelperMethod, fields: Record<string, unknown>): Promise<T> =>
     new Promise<T>((resolve, reject) => {
-      if (closed) return reject(new HelperError("helper", `${m}: the connection to the Desktop helper is closed`));
+      if (closed) return reject(new HelperError("helper", `${m}: the connection to the Mouse & keyboard helper is closed`));
       const body = Buffer.from(JSON.stringify({ ...fields, id, m }));
       if (body.length > FRAME_MAX) return reject(new HelperError("bad-input", `${m}: the request is over ${FRAME_MAX} bytes`));
       const timeout = deps.timeouts?.[m] ?? CALL_TIMEOUT_MS[m];
       const timer = setTimeout(() => {
         pending.delete(id);
-        reject(new HelperError("helper", `the Desktop helper did not answer ${m} within ${timeout} ms`));
+        reject(new HelperError("helper", `the Mouse & keyboard helper did not answer ${m} within ${timeout} ms`));
       }, timeout);
       pending.set(id, {
         resolve: (reply) => (clearTimeout(timer), resolve(reply)),
@@ -179,11 +204,15 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
       socket.write(Buffer.concat([head, body]));
     });
 
-  /** The first `hello`: its reply is passed on only after the proof, and a failed proof ends the connection. */
+  /**
+   * The first `hello`: its reply is passed on only after the proof, and a failed proof ends the connection. Only an Esc
+   * counts without the proof: the helper tells it once, and a stranger's Esc makes nothing possible.
+   */
   const greet = async <T>(fields: Record<string, unknown>): Promise<T> => {
     greeting = true;
     try {
       const reply = await send<Record<string, unknown>>(String(++seq), "hello", fields);
+      if (reply.stopped === true) stopHeard = true;
       try {
         const pid = closed ? null : peerPid(socket);
         if (pid === null) throw new Error("the process at the other end is unknown");
@@ -191,11 +220,14 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
         await assertOurHelper(pid, run);
         if (!closed && peerPid(socket) !== pid) throw new Error("it changed during the check");
       } catch (err) {
-        end(`the Desktop helper could not be proven to be ours: ${(err as Error).message}`, false);
+        end(`the Mouse & keyboard helper could not be proven to be ours: ${(err as Error).message}`, false);
       }
       if (closed) throw new HelperError("helper", closedWhy);
       proven = true;
       return (stopHeard ? { ...reply, stopped: true } : reply) as T;
+    } catch (err) {
+      if (stopHeard) onEvent({ ev: "stop" });
+      throw err;
     } finally {
       greeting = false;
     }
@@ -204,10 +236,10 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
   const helper: Helper = {
     call<T>(m: HelperMethod, fields: Record<string, unknown> = {}): Promise<T> {
       if (proven || closed) return send<T>(String(++seq), m, fields);
-      if (m !== "hello" || greeting) return Promise.reject(new HelperError("helper", `${m}: the Desktop helper is not proven to be ours yet`));
+      if (m !== "hello" || greeting) return Promise.reject(new HelperError("helper", `${m}: the Mouse & keyboard helper is not proven to be ours yet`));
       return greet<T>(fields);
     },
-    close: () => end("the connection to the Desktop helper was closed", false),
+    close: () => end("the connection to the Mouse & keyboard helper was closed", false),
   };
 
   return new Promise<Helper>((resolve, reject) => {
@@ -217,10 +249,10 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
       resolve(helper);
     });
     socket.on("error", (err) => {
-      if (open) return end(`the connection to the Desktop helper failed: ${err.message}`, true);
+      if (open) return end(`the connection to the Mouse & keyboard helper failed: ${err.message}`, true);
       closed = true;
-      reject(new HelperError("helper", `cannot connect to the Desktop helper at ${path}: ${err.message}`));
+      reject(new HelperError("helper", `cannot connect to the Mouse & keyboard helper at ${path}: ${err.message}`));
     });
-    socket.on("close", () => end("the Desktop helper closed the connection", true));
+    socket.on("close", () => end("the Mouse & keyboard helper closed the connection", true));
   });
 }

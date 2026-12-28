@@ -31,7 +31,7 @@ const ANYBODY: ReadonlySet<Action> = new Set<Action>(["agent", "stop", "disable"
 const ACCEPTED = 202;
 const FORBIDDEN = 403;
 const AGENT_TEXT_MAX = 100;
-const OWNER_ONLY = "Only the owner does this, on the Desktop page. Ask the owner.";
+const OWNER_ONLY = "Only the owner does this, on the Mouse & keyboard page. Ask the owner.";
 
 /** Replaced in tests. */
 export const desktopApiDeps: { broker: DesktopBroker; elsewhere: (req: Request) => boolean } = { broker: desktop, elsewhere: ownerElsewhere };
@@ -40,12 +40,12 @@ const actionOf = (path: string) => ACTIONS.find((a) => path === `${BASE}/${a}`);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isShort = (v: unknown): v is string => typeof v === "string" && v.trim() !== "" && v.length <= AGENT_TEXT_MAX;
 
-/** Names on the screen are left out in privacy mode; the picture of the question is only for the owner's page. */
+/** Names on the screen are left out in privacy mode; the picture and the detail of the question are only for the owner's page. */
 function statusFor(req: Request, v: DesktopView): DesktopStatus {
   const away = desktopApiDeps.elsewhere(req);
   const status = { ...v, canAnswer: away, canWatch: away };
   if (v.ask && (isPrivacy() || callerOfRequest(req))) {
-    const { crop: _crop, ...ask } = v.ask;
+    const { crop: _crop, detail: _detail, ...ask } = v.ask;
     status.ask = ask;
   }
   if (!isPrivacy()) return status;
@@ -71,11 +71,12 @@ function agentCallOf(body: unknown): AgentCall | string {
   }
 }
 
-async function agentRoute(body: unknown): Promise<Response> {
+/** `signal` ends when the command stopped waiting for its answer. */
+async function agentRoute(body: unknown, signal: AbortSignal): Promise<Response> {
   const call = agentCallOf(body);
   if (typeof call === "string") return Response.json(refusal("bad-input", { what: call }));
   try {
-    return Response.json(await desktopApiDeps.broker.agent(call));
+    return Response.json(await desktopApiDeps.broker.agent(call, signal));
   } catch (err) {
     console.error(`dashboard: desktop ${call.do} failed: ${errorText(err)}`);
     return Response.json(refusal("helper"));
@@ -107,7 +108,7 @@ async function run(action: Exclude<Action, "agent">, body: unknown, req: Request
     case "repair": {
       const which = input.which;
       if (which !== "ax" && which !== "screen") return fail(STATUS.badRequest, "which: expected ax or screen");
-      if (!broker.enabled()) return fail(STATUS.conflict, "Desktop is off", "off");
+      if (!broker.enabled()) return fail(STATUS.conflict, "Mouse & keyboard is off", "off");
       await broker[action](which satisfies Which);
       break;
     }
@@ -146,7 +147,7 @@ export const desktopModule: ApiModule = {
     if (action && callerOfRequest(req) && !ANYBODY.has(action)) return fail(FORBIDDEN, OWNER_ONLY);
     const checked = await checkWrite(req, { ...session, port, isWriteRoute: req.method === "POST" && action !== undefined });
     if (!checked.ok) return checked.res;
-    if (action === "agent") return agentRoute(checked.body);
+    if (action === "agent") return agentRoute(checked.body, req.signal);
     try {
       return await run(action!, checked.body, req);
     } catch (err) {

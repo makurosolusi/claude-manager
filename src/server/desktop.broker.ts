@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { type Helper, HelperError, type HelperMethod } from "../desktop/desktop.client.ts";
-import { askKey, judge, nameOf } from "../desktop/desktop.gate.ts";
+import { askKey, detailOf, judge, nameOf } from "../desktop/desktop.gate.ts";
 import type { DisableResult, EnableResult } from "../desktop/desktop.install.ts";
 import { createLock } from "../desktop/desktop.lock.ts";
 import { type Act, type ActResult, type Agent, type AgentCall, ASK_MS, type Ask, type DesktopStatus, IDLE_MS, type Probe, QUIET_MS, type Reason, type Risk, type Snap, type State, type Verdict, type Which } from "../desktop/desktop.types.ts";
 import { createAsks } from "./desktop.asks.ts";
 import { type BrokerDeps, errorText, realBrokerDeps } from "./desktop.deps.ts";
 import { createLink } from "./desktop.link.ts";
-import { allowTitle, askTitle, halfDone, refusal, type Refusal } from "./desktop.say.ts";
+import { allowTitle, askTitle, detailLine, halfDone, refusal, type Refusal } from "./desktop.say.ts";
 import { createSetup } from "./desktop.setup.ts";
 
 // Decides whether an agent may use this Mac's mouse and keyboard right now (docs/plans/desktop-build-t2081.md, section 10).
@@ -16,6 +16,8 @@ import { createSetup } from "./desktop.setup.ts";
 const TICK_MS = 1_000;
 /** How long a lost connection is made again, once a tick. */
 const RECONNECT_MS = 10_000;
+/** The longest detail line the helper's card takes, in characters. */
+const DETAIL_MAX = 600;
 
 /** What the page shows; who may answer and watch depends on the request (desktop.api.ts). */
 export type DesktopView = Omit<DesktopStatus, "canAnswer" | "canWatch">;
@@ -24,11 +26,16 @@ export function createDesktopBroker(deps: BrokerDeps) {
   const asks = createAsks(deps.now);
   let lock = createLock(deps.now);
   let lastHolder: string | null = null;
+  /** Who had the Mac last, also while it is free. */
+  let lastAgent: string | null = null;
+  /** Turned on after it was off, and no proven helper has answered since. */
+  let justEnabled = false;
   let freedAt = 0;
   let snap: { id: string; agent: string } | null = null;
   let seen: { image: string; app: string; at: number } | null = null;
   let action: DesktopStatus["action"] = null;
-  let allowCard: { id: string; until: number } | null = null;
+  /** The open question of [Allow again]; `drawn` is its card on the connection `on`. */
+  let allowCard: { id: string; until: number; on?: Helper; drawn?: Promise<unknown> } | null = null;
   let pausedUntil = 0;
   let lockedHeard = false;
   let stoppedHere = false;
@@ -83,6 +90,9 @@ export function createDesktopBroker(deps: BrokerDeps) {
       lockedHeard = false;
       snap = null;
       setup.take(grants);
+      const first = justEnabled;
+      justEnabled = false;
+      if (first && grants.ax === false && isStopped()) liftFresh();
       if (isStopped()) tell(helper, "stop");
       else if (resumeDue) tell(helper, "resume");
       drawCard();
@@ -98,6 +108,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
         lockedHeard = event.locked;
         snap = null;
         drawnOn = null;
+        if (allowCard) allowCard.on = undefined;
         drawCard();
       }
       syncNote();
@@ -132,7 +143,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
   function request<T>(m: HelperMethod, fields: Record<string, unknown>): Promise<T> {
     const helper = link.live();
-    return helper ? cuttable(helper.call<T>(m, fields)) : Promise.reject(new HelperError("helper", `${m}: the connection to the Desktop helper is closed`));
+    return helper ? cuttable(helper.call<T>(m, fields)) : Promise.reject(new HelperError("helper", `${m}: the connection to the Mouse & keyboard helper is closed`));
   }
 
   // ---- time ----
@@ -181,7 +192,12 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (id === lastHolder) return;
     lastHolder = id;
     snap = action = null;
-    if (id === null) freedAt = deps.now();
+    if (id === null) {
+      freedAt = deps.now();
+      return;
+    }
+    if (id !== lastAgent) asks.voidYes();
+    lastAgent = id;
   }
 
   /** The file "Needs you" is built from: a lost permission or the open question. */
@@ -220,6 +236,12 @@ export function createDesktopBroker(deps: BrokerDeps) {
     for (const cut of [...cuts]) cut(new HelperError("stopped", "stopped"));
     cuts.clear();
     syncNote();
+    try {
+      deps.dropPictures();
+      logOnce("delete the pictures", null);
+    } catch (err) {
+      logOnce("delete the pictures", err);
+    }
   }
 
   function stop(): void {
@@ -227,6 +249,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const { enabled, broken } = settings();
     const first = !isStopped();
     if (enabled || broken) stoppedHere = true;
+    justEnabled = false; // a Stop pressed after turning on is not lifted by it
     halt();
     if (!stoppedHere) return;
     try {
@@ -239,19 +262,36 @@ export function createDesktopBroker(deps: BrokerDeps) {
 
   /** The setting was turned off elsewhere (another process, a hand in config.json). */
   function turnedOff() {
+    justEnabled = false;
     halt();
     link.close();
     setup.reset();
   }
 
   /** Throws when the Stop cannot be taken back: then it stays. */
-  function resume() {
+  function lift() {
     deps.stopped.clear();
     stoppedHere = false;
     allowCard = null;
     resumeDue = true;
+  }
+
+  function resume() {
+    const card = allowCard;
+    lift();
     const helper = link.live();
-    if (helper) void tell(helper, "resume");
+    if (!helper) return;
+    if (card?.on === helper) closeCard(card.id); // while it is open the helper refuses every action
+    void tell(helper, "resume");
+  }
+
+  /** After turning off and on, macOS itself asks the owner again; that replaces [Allow again]. */
+  function liftFresh() {
+    try {
+      lift();
+    } catch (err) {
+      console.error(`desktop: lift the Stop after turning on: ${errorText(err)}`);
+    }
   }
 
   /** [Allow again]. "card": the owner is asked on this Mac. */
@@ -264,10 +304,9 @@ export function createDesktopBroker(deps: BrokerDeps) {
       return "done";
     }
     const card = (allowCard = { id: randomUUID(), until: deps.now() + ASK_MS });
-    const { lang } = settings();
     try {
-      const helper = await link.ensure();
-      if (allowCard === card) await helper.call("card", { ask: card.id, kind: "allow", title: allowTitle(lang), lang, agent: "", app: "", name: "", until: card.until });
+      await link.ensure();
+      if (allowCard === card) await drawAllow();
     } catch (err) {
       if (allowCard === card) allowCard = null;
       throw new Error(`show the card on this Mac: ${errorText(err)}`, { cause: err });
@@ -277,13 +316,36 @@ export function createDesktopBroker(deps: BrokerDeps) {
 
   // ---- the owner's answer ----
 
+  /** The card of [Allow again], once per connection; undefined when it cannot be drawn now. */
+  function drawAllow(): Promise<unknown> | undefined {
+    const card = allowCard;
+    const helper = link.live();
+    if (!card || !helper || isLocked() || deps.now() >= card.until) return;
+    if (card.on === helper) return card.drawn;
+    card.on = helper;
+    const { lang } = settings();
+    card.drawn = helper.call("card", { ask: card.id, kind: "allow", title: allowTitle(lang), lang, agent: "", app: "", name: "", until: card.until });
+    card.drawn.then(
+      () => logOnce("draw the card", null),
+      (err) => {
+        if (allowCard !== card) return;
+        logOnce("draw the card", err);
+        if (card.on === helper) card.on = undefined; // tried again at the next tick
+      },
+    );
+    return card.drawn;
+  }
+
+  /** Draws what waits for his answer. After a Stop that is only [Allow again]. */
   function drawCard() {
+    void drawAllow();
     const q = asks.open();
     const helper = link.live();
     if (!q || !helper || drawnOn === helper || isLocked()) return;
     drawnOn = helper;
     const { lang } = settings();
-    helper.call("card", { ask: q.id, kind: "ask", title: askTitle(q, lang), lang, agent: q.agent.name, app: q.app, name: q.name, until: q.until, ...(q.crop ? { crop: q.crop } : {}) }).then(
+    const detail = q.detail && [...detailLine(q.detail, lang)].slice(0, DETAIL_MAX).join("");
+    helper.call("card", { ask: q.id, kind: "ask", title: askTitle(q, lang), ...(detail ? { detail } : {}), lang, agent: q.agent.name, app: q.app, name: q.name, until: q.until, ...(q.crop ? { crop: q.crop } : {}) }).then(
       () => logOnce("draw the card", null),
       (err) => {
         if (asks.open()?.id !== q.id) return;
@@ -416,7 +478,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     return { ok: true, snap: withImage ? got : rest };
   }
 
-  async function act(agent: Agent, a: Act): Promise<ActResult> {
+  async function act(agent: Agent, a: Act, signal?: AbortSignal): Promise<ActResult> {
     const was = epoch;
     const stale = () => snap?.id !== a.snap || snap.agent !== agent.id;
     if (stale()) return refusal("see-first");
@@ -428,6 +490,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     }
     const now = recheck(agent, was) ?? (stale() ? refusal("see-first") : null);
     if (now) return now;
+    if (signal?.aborted) return nobodyWaits(); // nothing below waits until `act` is sent or the question is open
 
     const no = (reason: Reason, what?: string) => {
       deps.audit({ verb: a.verb, decision: "deny", agent, app: probe?.app, note: reason });
@@ -444,7 +507,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if ("refuse" in verdict) return no(verdict.refuse, verdict.what);
     if ("ask" in verdict) return { ok: false, held: openQuestion(agent, a, key, verdict.ask, verdict.name, probe) };
 
-    asks.spend(key);
+    asks.voidYes(); // this one is spent, any other was for the screen before it
     action = { verb: a.verb, name: nameOf(probe.target) || (a.verb === "key" ? a.keys : ""), app: probe.app };
     const log = (typed?: number, note?: Reason) => deps.audit({ verb: a.verb, decision: "allow", agent, app: probe.app, ...(typed === undefined ? {} : { typed }), ...(note ? { note } : {}) });
     try {
@@ -464,9 +527,10 @@ export function createDesktopBroker(deps: BrokerDeps) {
     }
   }
 
-  /** Asks the owner; what the agent gets back has no picture. */
+  /** Asks the owner; what the agent gets back has no picture and no detail. */
   function openQuestion(agent: Agent, a: Act, key: string, risk: Risk, name: string, probe: Probe): Ask {
-    const { crop, ...held } = asks.ask({ key, agent, verb: a.verb, risk, name, app: probe.app, ...(probe.crop ? { crop: probe.crop } : {}) });
+    const shown = detailOf(a, probe);
+    const { crop, detail, ...held } = asks.ask({ key, agent, verb: a.verb, risk, name, app: probe.app, ...(shown ? { detail: shown } : {}), ...(probe.crop ? { crop: probe.crop } : {}) });
     drawnOn = null;
     deps.audit({ verb: a.verb, decision: "ask", agent, app: probe.app, note: risk });
     syncNote();
@@ -496,7 +560,11 @@ export function createDesktopBroker(deps: BrokerDeps) {
     return { ok: true };
   }
 
-  async function agentCall(call: AgentCall): Promise<ActResult> {
+  /** Its request was closed: nothing is done for it, and nobody reads this. */
+  const nobodyWaits = () => refusal("see-first");
+
+  /** `signal`: the command stopped waiting. What was sent to the helper before that runs to its end. */
+  async function agentCall(call: AgentCall, signal?: AbortSignal): Promise<ActResult> {
     if (on()) wake();
     const agent: Agent = { id: call.agent.id, name: call.agent.name };
     if (call.do === "release") return release(agent);
@@ -504,7 +572,10 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const refused = await admit(agent);
     if (refused) return refused;
     // One after the other. A Stop ends the wait of the running one, so the others are answered at once too.
-    const mine = tail.then(() => check(agent) ?? (call.do === "act" ? act(agent, call.act) : see(agent, call.do === "see" && call.image)));
+    const mine = tail.then(() => {
+      if (signal?.aborted) return nobodyWaits();
+      return check(agent) ?? (call.do === "act" ? act(agent, call.act, signal) : see(agent, call.do === "see" && call.image));
+    });
     tail = mine.catch(() => {}); // its own caller gets the error
     return mine;
   }
@@ -517,20 +588,23 @@ export function createDesktopBroker(deps: BrokerDeps) {
 
   async function enable(): Promise<EnableResult> {
     sync();
-    if (!deps.supported()) return { ok: false, why: "unsupported", detail: "Desktop needs a Mac with macOS 14 or newer." };
-    if (!deps.supervised()) return { ok: false, why: "no-service", detail: "Desktop needs the dashboard to run as a service on this Mac." };
+    if (!deps.supported()) return { ok: false, why: "unsupported", detail: "Mouse & keyboard needs a Mac with macOS 14 or newer." };
+    if (!deps.supervised()) return { ok: false, why: "no-service", detail: "Mouse & keyboard needs the dashboard to run as a service on this Mac." };
     if (on() && lock.holder()) return { ok: true }; // a new helper now would cut the agent's work
+    const { enabled, broken } = settings();
     link.close();
     const r = await install();
     if (!r.ok) return r;
     resetFailed = false;
+    if (!enabled && !broken) justEnabled = true; // turning on what is on never lifts a Stop
+    link.close(); // one made during the install would not count as the first
     sync();
     wake();
     connect();
     return r;
   }
 
-  /** Throws when the helper could not be removed: Desktop then stays stopped. */
+  /** The Stop stays, also after turning on again (see `opened`). Throws when the helper could not be removed. */
   async function disable(): Promise<DisableResult> {
     if (!deps.supported()) return { ok: true };
     stop();
@@ -541,8 +615,6 @@ export function createDesktopBroker(deps: BrokerDeps) {
       await installing?.catch(() => {}); // its caller gets the error; what it installed goes now
       const r = await deps.disable();
       resetFailed = !r.ok;
-      deps.stopped.clear();
-      stoppedHere = false;
       return r;
     } finally {
       disabling = false;
@@ -566,7 +638,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
 
   function hint(): DesktopStatus["hint"] {
     if (!deps.supported()) return null;
-    if (resetFailed) return "reset-failed";
+    if (resetFailed || (!on() && deps.resetLeft?.())) return "reset-failed";
     if (on()) return setup.hint();
     return deps.supervised() ? null : "no-service";
   }
@@ -608,7 +680,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     },
     enabled: () => on(),
     async frame(): Promise<{ data: string; w: number; h: number }> {
-      const off = () => new HelperError("off", "Desktop is off");
+      const off = () => new HelperError("off", "Mouse & keyboard is off");
       if (!on()) throw off();
       wake();
       const helper = await link.ensure();

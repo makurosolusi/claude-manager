@@ -23,6 +23,10 @@ const AGENT = { id: "agent-a", name: "Alpha" };
 const PROBE: Probe = { hash: "h", spot: "s", pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", crop: "Y3JvcA==", target: { role: "AXButton", subrole: "", name: "Send", help: "", context: [], secure: false, trash: false } };
 
 let calls: HelperMethod[];
+let resets: string[];
+let pictures: boolean;
+/** The helper's answer to each method; a function makes it when it is asked. */
+let replies: Partial<Record<HelperMethod, unknown>>;
 let emit: (e: HelperEvent) => void;
 let enabled: boolean;
 let supported: boolean;
@@ -34,11 +38,12 @@ const savedError = console.error;
 
 beforeEach(() => {
   calls = [];
-  enabled = supported = true;
+  resets = [];
+  enabled = supported = pictures = true;
   enableResult = { ok: true };
   stopped = elsewhere = false;
   console.error = () => {};
-  const replies: Partial<Record<HelperMethod, unknown>> = {
+  replies = {
     hello: { version: "1", grants: { ax: true, screen: true } }, grants: { ax: true, screen: true },
     see: { snap: { id: "snap-1", app: "Mail", nodes: [], image: Buffer.from("jpeg").toString("base64") } }, probe: { probe: PROBE },
   };
@@ -46,11 +51,11 @@ beforeEach(() => {
     now: () => 1_000_000, every: () => () => {}, supported: () => supported, supervised: () => true, config: () => ({ enabled, lang: "en" }), version: () => "1",
     async connect(onEvent) {
       emit = onEvent;
-      return { call: async <T>(m: HelperMethod) => (calls.push(m), (replies[m] ?? {}) as T), close() {} };
+      return { call: async <T>(m: HelperMethod) => (calls.push(m), (typeof replies[m] === "function" ? replies[m]() : (replies[m] ?? {})) as T), close() {} };
     },
     enable: async () => enableResult,
     disable: async () => ((enabled = false), { ok: true }),
-    resetGrant: async () => true, oldRowOn: () => false, openPane: async () => {}, audit() {}, note: { write() {}, clear() {} },
+    dropPictures: () => void (pictures = false), resetGrant: async (which) => (resets.push(which), true), oldRowOn: () => false, openPane: async () => {}, audit() {}, note: { write() {}, clear() {} },
     stopped: { read: () => stopped, write: () => void (stopped = true), clear: () => void (stopped = false) },
   };
   desktopApiDeps.broker = createDesktopBroker(deps);
@@ -156,12 +161,75 @@ test("turning on: 409 without the service, a plain status on Linux, the installe
   expect(calls).toEqual([]);
 });
 
-test("open and repair check their permission name and need Desktop on", async () => {
+test("repair: one that works is not reset and shows as on; a helper that cannot be asked is an error for the page", async () => {
+  emit = () => {};
+  await get("/api/desktop");
+  emit({ ev: "grants", ax: false, screen: true }); // old news
+  expect(await post("repair", { which: "ax" })).toMatchObject({ status: 200, body: { grants: { ax: true, screen: true }, lost: null } });
+  replies.grants = () => { throw new Error("no answer"); };
+  const failed = await post("repair", { which: "ax" });
+  expect(failed.status).toBeGreaterThanOrEqual(500);
+  expect(failed.body.error).toBeString();
+  expect(resets).toEqual([]);
+});
+
+test("a command that ended does not get its action done", async () => {
+  await agent({ do: "see", image: false });
+  let probed = () => {};
+  const atProbe = new Promise<void>((done) => (probed = done));
+  let answer = (_: unknown) => {};
+  replies.probe = () => (probed(), new Promise((done) => (answer = done)));
+  let aborted = () => {};
+  const ended = new Promise<void>((done) => (aborted = done));
+  let told = (_: unknown) => {};
+  const answered = new Promise((done) => (told = done));
+  const server = Bun.serve({
+    port: 0, hostname: "127.0.0.1",
+    async fetch(req): Promise<Response> {
+      req.signal.addEventListener("abort", () => aborted());
+      const res = await desktopModule.write(req, undefined as never, "/api/desktop/agent", SESSION, Number(new URL(req.url).port));
+      told(await res.clone().json());
+      return res;
+    },
+  });
+  try {
+    const command = new AbortController();
+    const base = `http://127.0.0.1:${server.port}`;
+    const sent = fetch(`${base}/api/desktop/agent`, {
+      method: "POST", signal: command.signal, headers: { origin: base, "x-cm-token": TOKEN, "content-type": "application/json" },
+      body: JSON.stringify({ agent: AGENT, do: "act", act: send }),
+    }).catch(() => null);
+    await atProbe;
+    command.abort();
+    await sent;
+    await ended;
+    answer({ probe: { ...PROBE, target: { ...PROBE.target, name: "Reload" } } });
+    expect(await answered).toMatchObject({ refused: "see-first" });
+    expect(calls).not.toContain("act");
+  } finally {
+    await server.stop(true);
+  }
+});
+
+test("open and repair check their permission name and need the feature on", async () => {
   expect((await post("open", { which: "camera" })).status).toBe(400);
   expect((await post("open", { which: "ax" })).status).toBe(200);
   expect((await post("repair", {})).status).toBe(400);
   enabled = false;
-  expect((await post("open", { which: "ax" })).status).toBe(409);
+  expect(await post("open", { which: "ax" })).toMatchObject({ status: 409, body: { error: "Mouse & keyboard is off" } });
+});
+
+test("a Stop, then off and on over the page's routes: still stopped while Accessibility is on", async () => {
+  await agent({ do: "see", image: true });
+  await post("stop");
+  expect(pictures).toBe(false);
+  await post("disable");
+  expect((await get("/api/desktop/seen")).status).toBe(404);
+  enabled = true; // what the installer writes
+  await post("enable");
+  expect((await (await get("/api/desktop")).json()) as unknown).toMatchObject({ state: "stopped" });
+  expect(await post("allow")).toEqual({ status: 202, body: { card: true } });
+  expect(stopped).toBe(true);
 });
 
 test("the last picture: for the page's img, never cached, gone after Stop", async () => {
@@ -188,6 +256,18 @@ test("the status needs the token; the question's picture is only for the owner's
   expect(hidden).not.toContain("Send");
   expect(hidden).not.toContain("crop");
   expect((await get("/api/desktop/other")).status).toBe(404);
+});
+
+test("the text to be typed is only for the owner's page", async () => {
+  replies.probe = { probe: { ...PROBE, target: { ...PROBE.target, role: "AXGroup", name: "Canvas" } } };
+  await agent({ do: "see", image: false });
+  const held = await agent({ do: "act", act: { verb: "type", snap: "snap-1", text: "halo" } });
+  expect(held.body.held).toMatchObject({ name: "Canvas" });
+  expect(JSON.stringify(held)).not.toContain("halo");
+  expect((await (await get("/api/desktop")).json()) as unknown).toMatchObject({ ask: { detail: { kind: "text", text: "halo" } } });
+  expect(await (await get("/api/desktop", { by: "manager:abcdef123456" })).text()).not.toContain("halo");
+  setPrivacy(true);
+  expect(await (await get("/api/desktop")).text()).not.toContain("halo");
 });
 
 test("malformed agent calls are 200 with bad-input, and never reach the helper", async () => {

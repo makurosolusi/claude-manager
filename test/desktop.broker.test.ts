@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { DesktopAudit } from "../src/desktop/desktop.audit.ts";
 import { type Helper, HelperError, type HelperEvent, type HelperMethod } from "../src/desktop/desktop.client.ts";
-import type { DisableResult, EnableResult } from "../src/desktop/desktop.install.ts";
+import { type DesktopDeps, desktopAppPath, disableDesktop, type DisableResult, enableDesktop, type EnableResult } from "../src/desktop/desktop.install.ts";
 import type { Act, ActResult, Agent, AgentCall, DesktopNote, Grants, Probe, Reason, Target } from "../src/desktop/desktop.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { createDesktopBroker, desktop } from "../src/server/desktop.broker.ts";
 import { type BrokerDeps, realBrokerDeps } from "../src/server/desktop.deps.ts";
-import { askTitle } from "../src/server/desktop.say.ts";
+import { askTitle, detailLine } from "../src/server/desktop.say.ts";
 import { SAY } from "../src/web/lib/desktop.ts";
 import { useTempHome } from "./test.home.ts";
 import { expectMode } from "./test.platform.ts";
@@ -48,6 +48,8 @@ function makeRig(over: Partial<BrokerDeps> = {}) {
     note: null as DesktopNote | null,
     noteClears: 0,
     stoppedFile: false,
+    /** Pictures of `desktop see` on the disk. */
+    pictures: true,
     grants: { ax: true, screen: true } as Grants,
     helperVersion: "1",
     refuseConnect: false,
@@ -145,6 +147,7 @@ function makeRig(over: Partial<BrokerDeps> = {}) {
     audit: (line) => void rig.audits.push(line),
     note: { write: (n) => void (rig.note = n), clear: () => ((rig.note = null), void rig.noteClears++) },
     stopped: { read: () => rig.stoppedFile, write: () => void (rig.stoppedFile = true), clear: () => void (rig.stoppedFile = false) },
+    dropPictures: () => void (rig.pictures = false),
     ...over,
   };
   return { ...rig, rig, deps, broker: createDesktopBroker(deps) };
@@ -347,6 +350,53 @@ test("the card of Allow again: No keeps the Stop, and it ends after 10 minutes",
   expect(r.broker.view().state).toBe("stopped");
   r.rig.on.card = () => Promise.reject(new HelperError("permission", "Accessibility is off"));
   await expect(r.broker.allow(false)).rejects.toThrow("show the card on this Mac: Accessibility is off");
+});
+
+/** A helper that refuses every action while its card is open, as the real one does. */
+function cardHelper(r: Rig) {
+  let open: unknown = null;
+  r.rig.on.card = (f) => ((open = f.ask), {});
+  r.rig.on["card-close"] = (f) => (open === f.ask && (open = null), {});
+  r.rig.on.act = () => (open ? Promise.reject(new HelperError("asking", "A question is open.")) : {});
+  return { answer: (yes: boolean) => { const id = open as string; open = null; r.rig.emit({ ev: "card", ask: id, yes }); } };
+}
+
+test("allowed again from another device: the card on the Mac is closed, and the next action goes", async () => {
+  const r = makeRig();
+  cardHelper(r);
+  await see(r);
+  r.broker.stop();
+  expect(await r.broker.allow(false)).toBe("card");
+  const id = r.rig.last("card")!.ask;
+  expect(await r.broker.allow(true)).toBe("done");
+  expect(await r.broker.allow(true)).toBe("done"); // twice closes once
+  expect(r.rig.calls.filter((c) => c.m === "card-close").map((c) => c.fields)).toEqual([{ ask: id }]);
+  expect(r.rig.count("resume")).toBe(1);
+  expect(await act(r, click(await see(r)))).toEqual({ ok: true });
+});
+
+test("a Yes on the card itself resumes once and closes no card", async () => {
+  const r = makeRig();
+  const card = cardHelper(r);
+  await see(r);
+  r.broker.stop();
+  await r.broker.allow(false);
+  card.answer(true);
+  await settle();
+  expect([r.rig.count("resume"), r.rig.count("card-close")]).toEqual([1, 0]);
+  expect(await act(r, click(await see(r)))).toEqual({ ok: true });
+});
+
+test("allowed from another device while the Mac is locked, or after the card's end: no card is there to close", async () => {
+  for (const end of [(r: Rig) => r.rig.emit({ ev: "screen", locked: true }), (r: Rig) => r.rig.skip(10 * MIN)]) {
+    const r = makeRig();
+    await see(r);
+    r.broker.stop();
+    await r.broker.allow(false);
+    end(r);
+    await r.broker.allow(true);
+    expect([r.rig.count("resume"), r.rig.count("card-close")]).toEqual([1, 0]);
+  }
 });
 
 // ---- case 4: the owner has the mouse ----
@@ -570,7 +620,7 @@ const losses: [string, (r: Rig) => Promise<unknown>][] = [
     await r.broker.enable();
   }],
   ["the helper was restarted for a permission", async (r) => {
-    r.rig.emit({ ev: "grants", ax: true, screen: false });
+    r.rig.grants = { ax: true, screen: false };
     await r.broker.repair("screen");
     r.rig.grants = { ax: true, screen: true };
     r.rig.emit({ ev: "grants", ax: true, screen: true });
@@ -650,7 +700,7 @@ test("turning off while an agent works stops first, then removes", async () => {
   expect(["stopped", "off"]).toContain(why(await running));
   expect(order.slice(0, 1)).toEqual(["stop"]);
   expect(order.at(-1)).toBe("disable");
-  expect(r.rig.stoppedFile).toBe(false);
+  expect([r.rig.stoppedFile, r.rig.pictures]).toEqual([true, false]);
   expect(r.broker.view()).toMatchObject({ state: "off", hint: null, grants: { ax: false, screen: false } });
   expect(why(await wait(r))).toBe("off");
 });
@@ -663,7 +713,254 @@ test("macOS kept a permission: off, with its hint until it is turned on again", 
   expect(r.broker.view()).toMatchObject({ state: "off", hint: "reset-failed" });
   expect(await r.broker.enable()).toEqual({ ok: true });
   await settle();
-  expect(r.broker.view()).toMatchObject({ state: "ready", hint: null });
+  expect(r.broker.view()).toMatchObject({ state: "stopped", hint: null }); // Accessibility never went off
+});
+
+test("a permission macOS kept is still told after a restart, until a reset worked or it is on again", async () => {
+  const bundle = join(home.home, "helper-files");
+  mkdirSync(bundle, { recursive: true });
+  for (const name of ["helper", "Info.plist", "AppIcon.icns", "version"]) writeFileSync(join(bundle, name), "1");
+  let refuse = false;
+  const mac: DesktopDeps = {
+    platform: "darwin", osRelease: "24.6.0", home: home.home, uid: 501, supervised: true, bundle, sign: async () => {}, sleep: async () => {},
+    write: (path, data, mode) => (mkdirSync(dirname(path), { recursive: true }), writeFileSync(path, data, { mode })),
+    async run(cmd) {
+      if (cmd[0] !== "/usr/bin/tccutil") return { code: 0, out: "", err: "" };
+      const err = !existsSync(desktopAppPath(home.home)) ? "tccutil: No such bundle identifier" : refuse ? "boom" : "";
+      return { code: err ? 1 : 0, out: "", err };
+    },
+  };
+  /** A dashboard over this home, with the real installer. */
+  const start = (enabled: boolean) => {
+    const r = makeRig({ resetLeft: realBrokerDeps().resetLeft });
+    const turned = (on: boolean) => void (r.rig.config = { ...r.rig.config, enabled: on });
+    turned(enabled);
+    r.deps.disable = () => disableDesktop(mac).finally(() => turned(false));
+    r.deps.enable = async () => {
+      const got = await enableDesktop(mac);
+      if (got.ok) turned(true);
+      return got;
+    };
+    return r;
+  };
+  try {
+    const first = start(false);
+    expect(await first.broker.enable()).toEqual({ ok: true });
+    refuse = true;
+    expect(await first.broker.disable()).toEqual({ ok: false, why: "reset-failed" });
+    expect(first.broker.view()).toMatchObject({ state: "off", hint: "reset-failed" });
+    const second = start(false);
+    expect(second.broker.view()).toMatchObject({ state: "off", hint: "reset-failed" });
+    expect(await second.broker.disable()).toEqual({ ok: false, why: "reset-failed" });
+    refuse = false;
+    expect(await second.broker.disable()).toEqual({ ok: true });
+    expect(second.broker.view()).toMatchObject({ state: "off", hint: null });
+    expect(start(false).broker.view().hint).toBeNull();
+
+    await second.broker.enable();
+    refuse = true;
+    await second.broker.disable();
+    refuse = false;
+    const third = start(false);
+    expect(third.broker.view().hint).toBe("reset-failed");
+    third.rig.grants = { ax: false, screen: false };
+    expect(await third.broker.enable()).toEqual({ ok: true });
+    await settle();
+    expect(third.broker.view()).toMatchObject({ state: "needs-grant", hint: null });
+    third.rig.emit({ ev: "grants", ax: true, screen: true });
+    expect(third.broker.view()).toMatchObject({ state: "ready", hint: null });
+    expect(existsSync(join(home.app, "desktop", "reset-left"))).toBe(false);
+  } finally {
+    rmSync(join(home.app, "desktop"), { recursive: true, force: true });
+  }
+});
+
+test("turning on what is already on never lifts a Stop, also when Accessibility is off", async () => {
+  const r = makeRig();
+  await see(r);
+  r.broker.stop();
+  r.rig.grants = { ax: false, screen: true };
+  expect(await r.broker.enable()).toEqual({ ok: true });
+  await settle();
+  expect(r.rig.enables).toBe(1); // it may still repair the install
+  expect(r.broker.view().grants.ax).toBe(false);
+  expect([r.rig.stoppedFile, r.rig.count("resume")]).toEqual([true, 0]);
+});
+
+/** What macOS does when the owner turns the feature off, and on again without a restart in between. */
+async function offAndOn(r: Rig, grants: Grants) {
+  await r.broker.disable();
+  r.rig.grants = grants;
+  await r.broker.enable();
+  await settle();
+}
+
+test("off and on with Accessibility still on: the Stop stays, and only the card lifts it", async () => {
+  const r = makeRig();
+  await see(r);
+  r.broker.stop();
+  await offAndOn(r, { ax: true, screen: true });
+  expect(r.broker.view().state).toBe("stopped");
+  expect([r.rig.stoppedFile, r.rig.count("resume")]).toEqual([true, 0]);
+  r.rig.emit({ ev: "grants", ax: false, screen: true }); // later is too late
+  r.rig.grants = { ax: false, screen: true };
+  r.rig.die();
+  await settle();
+  expect(r.rig.stoppedFile).toBe(true);
+  r.rig.emit({ ev: "grants", ax: true, screen: true });
+  expect(await r.broker.allow(false)).toBe("card");
+  r.rig.emit({ ev: "card", ask: r.rig.last("card")!.ask as string, yes: true });
+  expect(r.broker.view().state).toBe("ready");
+});
+
+for (const pressed of [true, false]) {
+  test(`off, on and both switches${pressed ? " after a Stop" : ""}: ready again without another question`, async () => {
+    const r = makeRig();
+    await see(r);
+    if (pressed) r.broker.stop();
+    await offAndOn(r, { ax: false, screen: false });
+    expect(r.broker.view().state).toBe("needs-grant");
+    expect([r.rig.stoppedFile, r.rig.count("resume")]).toEqual([false, 1]);
+    r.rig.emit({ ev: "grants", ax: true, screen: true });
+    expect(r.broker.view().state).toBe("ready");
+    await see(r);
+  });
+}
+
+test("a Stop pressed after turning on is not lifted by the first hello", async () => {
+  const r = makeRig();
+  await r.broker.disable();
+  r.rig.grants = { ax: false, screen: false };
+  let answer = (_: Record<string, unknown>) => {};
+  r.rig.on.hello = () => new Promise((resolve) => (answer = resolve));
+  await r.broker.enable();
+  await settle();
+  r.broker.stop();
+  answer({ version: "1", grants: r.rig.grants });
+  await settle();
+  expect(r.rig.stoppedFile).toBe(true);
+});
+
+test("the hello after turning on is not proven: the Stop stays until a proven one says Accessibility is off", async () => {
+  const r = makeRig();
+  await see(r);
+  r.broker.stop();
+  r.rig.on.hello = () => Promise.reject(new HelperError("helper", "not our helper"));
+  await offAndOn(r, { ax: false, screen: false });
+  expect([r.broker.view().state, r.rig.stoppedFile]).toEqual(["stopped", true]);
+  r.rig.on.hello = undefined;
+  await r.broker.status();
+  expect([r.broker.view().state, r.rig.stoppedFile]).toEqual(["needs-grant", false]);
+});
+
+test("a helper that answers during the install does not count as the first one", async () => {
+  const r = makeRig();
+  await r.broker.disable();
+  r.rig.grants = { ax: false, screen: false };
+  const real = r.deps.enable;
+  r.deps.enable = async () => {
+    const got = await real();
+    await r.broker.status(); // the page reads while the installer still works
+    expect(r.rig.stoppedFile).toBe(true);
+    return got;
+  };
+  await r.broker.enable();
+  await settle();
+  expect(r.rig.stoppedFile).toBe(false);
+});
+
+test("Esc told by a hello whose proof then fails is written", async () => {
+  const r = makeRig();
+  r.rig.on.hello = () => {
+    r.rig.emit({ ev: "stop" }); // as the client does it
+    return Promise.reject(new HelperError("helper", "could not be proven to be ours"));
+  };
+  expect(why(await r.broker.agent({ agent: A, do: "see", image: true }))).toBe("stopped");
+  expect(r.rig.stoppedFile).toBe(true);
+  expect(r.rig.calls.map((c) => c.m)).toEqual(["hello"]);
+});
+
+test("the card of Allow again is drawn again after a lost connection and after unlocking, until its end", async () => {
+  const r = makeRig();
+  await see(r);
+  r.broker.stop();
+  await r.broker.allow(false);
+  const card = r.rig.last("card")!;
+  await r.rig.advance(3_000);
+  expect(r.rig.count("card")).toBe(1);
+  r.rig.die();
+  await settle();
+  expect(r.rig.count("card")).toBe(2);
+  expect(r.rig.last("card")).toEqual(card); // same id, same end
+  expect(r.rig.calls.slice(-2).map((c) => c.m)).toEqual(["stop", "card"]); // a Stop closes the card
+  r.rig.emit({ ev: "screen", locked: true });
+  r.rig.emit({ ev: "screen", locked: false });
+  expect(r.rig.count("card")).toBe(3);
+  r.rig.skip(10 * MIN);
+  r.rig.die();
+  await r.broker.status();
+  await r.rig.advance(2_000);
+  expect(r.rig.count("card")).toBe(3);
+  r.rig.emit({ ev: "card", ask: card.ask as string, yes: true });
+  expect(r.broker.view().state).toBe("stopped");
+});
+
+test("a card of Allow again that failed once after a reconnect is tried at the next tick", async () => {
+  const r = makeRig();
+  await see(r);
+  r.broker.stop();
+  await r.broker.allow(false);
+  r.rig.on.card = () => Promise.reject(new HelperError("helper", "no window"));
+  r.rig.die();
+  await settle();
+  r.rig.on.card = undefined;
+  await r.rig.advance(1_000);
+  expect(r.rig.count("card")).toBe(3);
+  r.rig.emit({ ev: "card", ask: r.rig.last("card")!.ask as string, yes: true });
+  expect(r.broker.view().state).toBe("ready");
+});
+
+test("Stop deletes the saved pictures, also when that fails once", async () => {
+  const r = makeRig();
+  await see(r);
+  r.broker.stop();
+  expect(r.rig.pictures).toBe(false);
+  const bad = makeRig({ dropPictures: () => { throw new Error("EPERM"); } });
+  await see(bad);
+  bad.broker.stop();
+  expect(bad.broker.view().state).toBe("stopped");
+  expect(logged).toContain("desktop: delete the pictures: EPERM");
+});
+
+test("the real pictures are deleted, and nothing else in that folder", () => {
+  const folder = join(home.app, "desktop");
+  try {
+    mkdirSync(join(folder, "seen", "agent-a"), { recursive: true });
+    writeFileSync(join(folder, "seen", "agent-a", "1.jpg"), "x");
+    writeFileSync(join(folder, "stopped"), "");
+    const { dropPictures } = realBrokerDeps();
+    dropPictures();
+    dropPictures(); // twice is no error
+    expect(readdirSync(folder)).toEqual(["stopped"]);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("repair asks the helper first: a permission that works is never reset, and no answer is an error", async () => {
+  const r = makeRig();
+  await r.broker.repair("ax"); // nothing known yet
+  expect(r.broker.view().grants).toEqual({ ax: true, screen: true });
+  r.rig.emit({ ev: "grants", ax: false, screen: true }); // what is known is old
+  await r.broker.repair("ax");
+  expect(r.broker.view()).toMatchObject({ grants: { ax: true, screen: true }, lost: null });
+  r.rig.emit({ ev: "grants", ax: false, screen: true });
+  r.rig.on.grants = () => Promise.reject(new HelperError("helper", "no answer"));
+  await expect(r.broker.repair("ax")).rejects.toThrow("before a reset: no answer");
+  r.rig.die();
+  r.rig.refuseConnect = true;
+  await expect(r.broker.repair("ax")).rejects.toThrow("before a reset");
+  expect([r.rig.resets, r.rig.panes, r.rig.count("quit")]).toEqual([[], [], 0]);
 });
 
 test("hints in their order: a kept permission before the missing service, a dead switch before an old row", async () => {
@@ -817,7 +1114,127 @@ test("the card says what the page says, in both languages", () => {
     for (const verb of ["click", "drag", "scroll", "type", "key"] as const) {
       expect(askTitle({ verb, name: "Send", app: "Mail" }, lang)).toBe(SAY().question(SAY().verb[verb], "Send", "Mail"));
     }
+    for (const detail of [{ kind: "text", text: "halo" }, { kind: "text", text: "a … b", chars: 812 }, { kind: "keys", text: "cmd+s" }, { kind: "to", text: "Trash" }] as const) {
+      expect(detailLine(detail, lang)).toBe(SAY().detailLine(detail));
+    }
   }
+  expect(detailLine({ kind: "text", text: "a … b", chars: 812 }, "en")).toBe("Text: “a … b” (812 characters)");
+  expect(detailLine({ kind: "text", text: "a … b", chars: 812 }, "id")).toBe("Teks: “a … b” (812 karakter)");
+  expect([detailLine({ kind: "keys", text: "cmd+s" }, "id"), detailLine({ kind: "to", text: "Trash" }, "id")]).toEqual(["Shortcut: cmd+s", "Ke: Trash"]);
+});
+
+const typing = (snap: string, text: string): Act => ({ verb: "type", snap, text });
+
+test("a question for typing shows the text on the card and the page, and nowhere else", async () => {
+  const r = makeRig();
+  r.rig.probe = probeOf("Canvas", { target: target("Canvas", { role: "AXGroup" }) });
+  const got = await act(r, typing(await see(r), "halo"));
+  if (got.ok || !("held" in got)) throw new Error(`not asked: ${JSON.stringify(got)}`);
+  expect(r.rig.last("card")).toMatchObject({ detail: "Text: “halo”" });
+  expect(r.broker.view().ask!.detail).toEqual({ kind: "text", text: "halo" });
+  expect(Object.keys(got.held)).not.toContain("detail");
+  expect(Object.keys(got.held)).not.toContain("crop");
+  expect(JSON.stringify([got, r.rig.note, r.rig.audits, logged])).not.toContain("halo");
+});
+
+test("the card's detail is in the owner's language, fits the card, and is left out when there is none", async () => {
+  const r = makeRig();
+  r.rig.config.lang = "id";
+  r.rig.probe = probeOf("Canvas", { target: target("Canvas", { role: "AXGroup" }) });
+  await act(r, typing(await see(r), "😀".repeat(812)));
+  const line = r.rig.last("card")!.detail as string;
+  expect(line).toStartWith("Teks: “😀");
+  expect(line).toEndWith("😀” (812 karakter)");
+  expect([...line].length).toBeLessThanOrEqual(600);
+  const plain = makeRig();
+  await ask(plain);
+  expect(plain.rig.last("card")).not.toHaveProperty("detail");
+  expect(plain.broker.view().ask).not.toHaveProperty("detail");
+});
+
+// ---- a Yes is for this action only ----
+
+test("a Yes is void once another action went; a look does not void it", async () => {
+  const r = makeRig();
+  r.broker.answer((await ask(r)).id, true);
+  await see(r);
+  expect(why(await act(r, click(await see(r))))).toBe("ok");
+  r.broker.answer((await ask(r)).id, true);
+  r.rig.probe = probeOf("Reload");
+  expect(why(await act(r, click(await see(r))))).toBe("ok");
+  r.rig.probe = probeOf("Send");
+  expect(why(await act(r, click(await see(r))))).toBe("held");
+  expect(r.rig.count("act")).toBe(2);
+});
+
+test("a Yes is void once another question opened", async () => {
+  const r = makeRig();
+  r.broker.answer((await ask(r)).id, true);
+  r.rig.probe = probeOf("Delete");
+  await act(r, click(await see(r)));
+  r.broker.answer(r.broker.view().ask!.id, false);
+  r.rig.probe = probeOf("Send");
+  expect(why(await act(r, click(await see(r))))).toBe("held");
+});
+
+for (const [name, other, want] of [["another agent had the Mac", true, "held"], ["the same agent let go and came back", false, "ok"]] as const) {
+  test(`a Yes after ${name}: ${want}`, async () => {
+    const r = makeRig();
+    r.broker.answer((await ask(r)).id, true);
+    await r.broker.agent({ agent: A, do: "release" });
+    if (other) {
+      await wait(r, B);
+      await r.broker.agent({ agent: B, do: "release" });
+    }
+    expect(why(await act(r, click(await see(r))))).toBe(want);
+  });
+}
+
+// ---- the command stopped waiting ----
+
+test("a closed request in the queue does nothing; the next one runs", async () => {
+  const r = makeRig();
+  const snap = await see(r);
+  let done = (_: Record<string, unknown>) => {};
+  r.rig.on.act = () => new Promise((resolve) => (done = resolve));
+  const first = act(r, click(snap));
+  const closed = new AbortController();
+  const second = r.broker.agent({ agent: A, do: "act", act: click(snap, 2) }, closed.signal);
+  const third = act(r, click(snap, 3));
+  await settle();
+  closed.abort();
+  r.rig.on.act = undefined;
+  done({});
+  expect((await Promise.all([first, second, third])).map(why)).toEqual(["ok", "see-first", "ok"]);
+  for (const m of ["probe", "act"] as const) {
+    expect(r.rig.calls.filter((c) => c.m === m).map((c) => (c.fields.act as { at: { ref: number } }).at.ref)).toEqual([1, 3]);
+  }
+});
+
+test("closed between probe and act: not sent, no question, and the Yes is still there", async () => {
+  const r = makeRig();
+  r.broker.answer((await ask(r)).id, true);
+  const closeAtProbe = async (name: string) => {
+    const snap = await see(r);
+    const closed = new AbortController();
+    r.rig.on.probe = () => (closed.abort(), { probe: probeOf(name) });
+    const got = await r.broker.agent({ agent: A, do: "act", act: click(snap) }, closed.signal);
+    r.rig.on.probe = undefined;
+    return why(got);
+  };
+  expect(await closeAtProbe("Send")).toBe("see-first");
+  expect(await closeAtProbe("Delete")).toBe("see-first");
+  expect([r.rig.count("act"), r.broker.view().ask]).toEqual([0, null]);
+  expect(why(await act(r, click(await see(r))))).toBe("ok");
+});
+
+test("closed after act was sent: it runs to its end", async () => {
+  const r = makeRig();
+  const snap = await see(r);
+  const closed = new AbortController();
+  r.rig.on.act = () => (closed.abort(), {});
+  expect(await r.broker.agent({ agent: A, do: "act", act: click(snap) }, closed.signal)).toEqual({ ok: true });
+  expect(r.rig.audits.at(-1)).toMatchObject({ verb: "click", decision: "allow" });
 });
 
 test("a note left by the dashboard before this one is deleted at the start", () => {

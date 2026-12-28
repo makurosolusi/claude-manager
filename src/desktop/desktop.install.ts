@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { release } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,20 +6,24 @@ import { appDir, home } from "../app.paths.ts";
 import { withConfigLock } from "../config/config.apply.ts";
 import { loadConfig, saveConfig } from "../config/config.store.ts";
 import { signBundle } from "../install/sign.local.ts";
-import { ensurePrivateDir } from "../mod/mod.state.ts";
+import { ensurePrivateDir, writePrivateFile } from "../mod/mod.state.ts";
 import { type Ran, runTool } from "../secrets/secrets.run.ts";
 import { isSupervised } from "../service/service.units.ts";
 import { withFileLock } from "../storage/file.lock.ts";
+import { HELPER_FILES, type HelperBundle, readBundle, writeApp } from "./desktop.bundle.ts";
 import type { Which } from "./desktop.types.ts";
 
-// Installs and removes the Desktop helper app and its LaunchAgent (docs/plans/desktop-build-t2081.md, section 2).
-// The app has strong macOS permissions, so a half install is never left behind: any failure removes all of it.
+// Installs and removes the Desktop helper app and its LaunchAgent (docs/plans/desktop-build-t2081.md, sections 2 and 12).
+// The app has strong macOS permissions: a failed first install leaves nothing, a failed update keeps the old helper.
 
 export const DESKTOP_BUNDLE_ID = "com.makuro.claude-manager.desktop";
 export const DESKTOP_LABEL = "dev.claude-manager.desktop";
 /** Folder the compiled macOS binary embeds the helper under (scripts/build.ts). */
 export const HELPER_EMBED_DIR = "desktop-helper";
-export const HELPER_FILES = ["helper", "Info.plist", "AppIcon.icns", "version"] as const;
+export { HELPER_FILES };
+// Full paths: the service's PATH has folders anyone may write to.
+const LAUNCHCTL = "/bin/launchctl";
+const TCCUTIL = "/usr/bin/tccutil";
 const MIN_DARWIN = 23; // macOS 14: SCScreenshotManager does not exist before it
 const TOOL_TIMEOUT_MS = 20_000;
 /** A booted-out job ends after launchctl has returned; bootstrap fails until it has. */
@@ -29,12 +33,17 @@ const LOCK_WAIT_MS = 120_000;
 const LOCK_STALE_MS = 240_000;
 const NOT_LOADED = new Set([0, 3, 113]);
 const SERVICES: Record<Which, string> = { ax: "Accessibility", screen: "ScreenCapture" };
-/** tccutil's answer for a bundle id macOS has never seen: there is nothing to reset. */
+/** tccutil's answer for a bundle id macOS does not know: nothing to reset, unless Desktop was installed here. */
 const UNKNOWN_BUNDLE = /No such bundle identifier/i;
 
 export const desktopAppPath = (userHome: string = home()) => join(userHome, "Applications", "claude-manager", "claude-manager.app");
 export const desktopPlistPath = (userHome: string = home()) => join(userHome, "Library", "LaunchAgents", `${DESKTOP_LABEL}.plist`);
 export const desktopSocketPath = () => join(appDir(), "desktop", "helper.sock");
+const seenPath = () => join(appDir(), "desktop", "seen");
+const resetLeftPath = () => join(appDir(), "desktop", "reset-left");
+// An update is made and signed in `.new`; the running app waits in `.old` until the new one runs.
+const stagedApp = (userHome: string) => join(dirname(desktopAppPath(userHome)), ".new", "claude-manager.app");
+const keptApp = (userHome: string) => join(dirname(desktopAppPath(userHome)), ".old", "claude-manager.app");
 
 /** Every step that reaches outside this process; tests replace all of it. */
 export interface DesktopDeps {
@@ -99,21 +108,6 @@ export function installedHelperVersion(userHome: string = home()): string | null
   return existsSync(path) ? readFileSync(path, "utf8").trim() : null;
 }
 
-/** The helper files to install, read up front so a broken build changes nothing. */
-async function readBundle(dir: string) {
-  const files = new Map<(typeof HELPER_FILES)[number], Uint8Array>();
-  for (const name of HELPER_FILES) {
-    try {
-      files.set(name, await Bun.file(join(dir, name)).bytes());
-    } catch (err) {
-      throw new Error(`the Desktop helper file ${join(dir, name)} cannot be read: ${text(err)}`, { cause: err });
-    }
-  }
-  const info = new TextDecoder().decode(files.get("Info.plist"));
-  const executable = /<key>CFBundleExecutable<\/key>\s*<string>([^<]+)<\/string>/.exec(info)?.[1] ?? "helper";
-  return { files, executable, version: new TextDecoder().decode(files.get("version")).trim() };
-}
-
 const isEnabled = async () => (await loadConfig()).desktop?.enabled === true;
 
 async function setEnabled(enabled: boolean): Promise<void> {
@@ -123,29 +117,83 @@ async function setEnabled(enabled: boolean): Promise<void> {
   });
 }
 
-/** `tccutil reset` of one permission for the helper; null when done, else what went wrong. */
-async function resetOne(which: Which, d: DesktopDeps): Promise<string | null> {
-  const what = `tccutil reset ${SERVICES[which]} ${DESKTOP_BUNDLE_ID}`;
+/** Whether the app, its plist, a failed reset or config.json says Desktop is or was on this Mac. */
+async function installedHere(userHome: string): Promise<boolean> {
+  return existsSync(desktopAppPath(userHome)) || existsSync(desktopPlistPath(userHome)) || resetLeft().length > 0
+    // A broken config.json must not stop an uninstall; the files above are what matters then.
+    || (await isEnabled().catch((err: unknown) => (console.error(`desktop: cannot read the config: ${text(err)}`), false)));
+}
+
+function drop(path: string): string | null {
   try {
-    const r = await d.run(["tccutil", "reset", SERVICES[which], DESKTOP_BUNDLE_ID]);
-    if (r.code === 0 || UNKNOWN_BUNDLE.test(r.err)) return null;
-    return `${what}: exit ${r.code}: ${r.err.trim()}`;
+    rmSync(path, { recursive: true, force: true });
+    return null;
   } catch (err) {
-    return `${what}: ${text(err)}`;
+    return `${path} could not be deleted: ${text(err)}`;
+  }
+}
+
+/** The permissions macOS kept after a failed reset; a marker that cannot be read counts as both. */
+export function resetLeft(): Which[] {
+  const both: Which[] = ["ax", "screen"];
+  try {
+    const kept: unknown = JSON.parse(readFileSync(resetLeftPath(), "utf8"));
+    return Array.isArray(kept) && kept.length && kept.every((w) => both.includes(w)) ? kept : both;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "ENOENT" ? [] : both;
+  }
+}
+
+/** Keeps what is left for the next try, also over a restart; null when done, else what went wrong. */
+function keepResetLeft(kept: Which[]): string | null {
+  if (!kept.length) return drop(resetLeftPath());
+  try {
+    writePrivateFile(resetLeftPath(), JSON.stringify(kept));
+    return null;
+  } catch (err) {
+    return `the permissions macOS kept (${kept.join(", ")}) could not be noted: ${text(err)}`;
+  }
+}
+
+/**
+ * `tccutil reset` of one permission for the helper; null when done, else what went wrong. macOS only knows the bundle id
+ * while the app is there, so an installed helper whose app is gone is put back for the second try, then taken away.
+ */
+async function resetOne(which: Which, d: DesktopDeps, here: boolean): Promise<string | null> {
+  const cmd = [TCCUTIL, "reset", SERVICES[which], DESKTOP_BUNDLE_ID];
+  const app = desktopAppPath(d.home);
+  let putBack = false;
+  try {
+    let r = await d.run(cmd);
+    if (r.code !== 0 && UNKNOWN_BUNDLE.test(r.err)) {
+      if (!here) return null;
+      if (!existsSync(app)) {
+        const helper = await readBundle(d.bundle);
+        putBack = true;
+        writeApp(d.write, app, helper);
+      }
+      r = await d.run(cmd);
+    }
+    return r.code === 0 ? null : `${cmd.join(" ")}: exit ${r.code}: ${r.err.trim()}`;
+  } catch (err) {
+    return `${cmd.join(" ")}: ${text(err)}`;
+  } finally {
+    const left = putBack ? drop(app) : null;
+    if (left) console.error(`desktop: ${left}`);
   }
 }
 
 /** Removes one macOS permission of the helper (the page's [Put it right]); false when it failed. */
 export async function resetGrant(which: Which, d: DesktopDeps = defaultDesktopDeps()): Promise<boolean> {
   if (d.platform !== "darwin") return false;
-  const failed = await resetOne(which, d);
+  const failed = await locked(async () => resetOne(which, d, await installedHere(d.home))).catch(text);
   if (failed) console.error(`desktop: ${failed}`);
   return !failed;
 }
 
 async function bootout(d: DesktopDeps): Promise<string | null> {
   try {
-    const r = await d.run(["launchctl", "bootout", `${domain(d)}/${DESKTOP_LABEL}`]);
+    const r = await d.run([LAUNCHCTL, "bootout", `${domain(d)}/${DESKTOP_LABEL}`]);
     return NOT_LOADED.has(r.code) ? null : `the helper's LaunchAgent ${DESKTOP_LABEL} may still be loaded (launchctl bootout: exit ${r.code}: ${r.err.trim()})`;
   } catch (err) {
     return `the helper's LaunchAgent ${DESKTOP_LABEL} may still be loaded (${text(err)})`;
@@ -157,27 +205,31 @@ async function bootstrap(d: DesktopDeps): Promise<void> {
   let last: Ran | undefined;
   for (let i = 0; i < BOOTSTRAP_TRIES; i++) {
     if (i) await d.sleep(BOOTSTRAP_WAIT_MS);
-    last = await d.run(["launchctl", "bootstrap", domain(d), desktopPlistPath(d.home)]);
+    last = await d.run([LAUNCHCTL, "bootstrap", domain(d), desktopPlistPath(d.home)]);
     if (last.code === 0) return;
   }
   throw new Error(`launchctl bootstrap ${DESKTOP_LABEL}: exit ${last!.code}: ${last!.err.trim()}`);
 }
 
+async function ensureLoaded(d: DesktopDeps): Promise<void> {
+  if ((await d.run([LAUNCHCTL, "print", `${domain(d)}/${DESKTOP_LABEL}`])).code !== 0) await bootstrap(d);
+}
+
 /** Takes everything off this Mac and turns the feature off. Never throws: what it could not do is in `left`. */
-async function teardown(d: DesktopDeps): Promise<{ resetFailed: boolean; left: string[] }> {
+async function teardown(d: DesktopDeps, here: boolean): Promise<{ resetFailed: boolean; left: string[] }> {
   const left: string[] = [];
   const note = (s: string | null) => void (s && left.push(s));
   note(await bootout(d));
-  const resets = [await resetOne("ax", d), await resetOne("screen", d)];
-  resets.forEach(note);
-  const app = desktopAppPath(d.home);
-  for (const path of [app, desktopPlistPath(d.home), desktopSocketPath()]) {
-    try {
-      rmSync(path, { recursive: true, force: true });
-    } catch (err) {
-      note(`${path} could not be deleted: ${text(err)}`);
-    }
+  const kept: Which[] = [];
+  for (const which of ["ax", "screen"] as const) {
+    const failed = await resetOne(which, d, here);
+    if (failed) kept.push(which);
+    note(failed);
   }
+  note(keepResetLeft(kept)); // before the app goes: with neither, the next try would see "never installed"
+  const app = desktopAppPath(d.home);
+  const paths = [app, dirname(stagedApp(d.home)), dirname(keptApp(d.home)), desktopPlistPath(d.home), desktopSocketPath(), seenPath()];
+  paths.forEach((path) => note(drop(path)));
   try {
     const folder = dirname(app);
     if (existsSync(folder) && !readdirSync(folder).length) rmdirSync(folder);
@@ -187,65 +239,111 @@ async function teardown(d: DesktopDeps): Promise<{ resetFailed: boolean; left: s
   try {
     await setEnabled(false);
   } catch (err) {
-    note(`Desktop could not be turned off in config.json: ${text(err)}`);
+    note(`Mouse & keyboard could not be turned off in config.json: ${text(err)}`);
   }
-  return { resetFailed: resets.some(Boolean), left };
+  return { resetFailed: kept.length > 0, left };
 }
 
 /** One install or removal at a time, across processes. */
 const locked = <T>(fn: () => Promise<T>) =>
   withFileLock(join(appDir(), "desktop", "install.lock"), fn, { timeoutMs: LOCK_WAIT_MS, staleMs: LOCK_STALE_MS });
 
-async function install(d: DesktopDeps): Promise<EnableResult> {
-  const helper = await readBundle(d.bundle).catch((err: unknown) => text(err));
-  if (typeof helper === "string") return { ok: false, why: "sign", detail: helper };
-  const { files, executable, version } = helper;
+/** After a failed update: the old app back in place (when it was moved) and its service running; null, or why not. */
+async function restore(d: DesktopDeps, moved: boolean, plist: string): Promise<string | null> {
   const app = desktopAppPath(d.home);
-  const program = join(app, "Contents", "MacOS", executable);
+  const path = desktopPlistPath(d.home);
+  try {
+    if (moved) {
+      rmSync(app, { recursive: true, force: true });
+      renameSync(keptApp(d.home), app);
+    }
+    if (!existsSync(path) || readFileSync(path, "utf8") !== plist) d.write(path, plist, 0o644);
+    await ensureLoaded(d);
+    return null;
+  } catch (err) {
+    return `the old helper could not be put back: ${text(err)}`;
+  }
+}
+
+async function install(d: DesktopDeps): Promise<EnableResult> {
+  let helper: HelperBundle;
+  try {
+    helper = await readBundle(d.bundle);
+  } catch (err) {
+    return { ok: false, why: "sign", detail: text(err) };
+  }
+  const app = desktopAppPath(d.home);
+  const next = stagedApp(d.home);
+  const old = keptApp(d.home);
+  if (!existsSync(app) && existsSync(old)) renameSync(old, app); // a swap that was cut short
+  const program = join(app, "Contents", "MacOS", helper.executable);
   const plistPath = desktopPlistPath(d.home);
   const plist = desktopPlist(program);
+  const oldPlist = existsSync(plistPath) ? readFileSync(plistPath, "utf8") : null;
   const enabled = await isEnabled();
-  const same = enabled && installedHelperVersion(d.home) === version && existsSync(program) && existsSync(plistPath) && readFileSync(plistPath, "utf8") === plist;
+  const same = enabled && installedHelperVersion(d.home) === helper.version && existsSync(program) && oldPlist === plist;
+  const update = enabled && existsSync(app);
+  const here = await installedHere(d.home);
   let why: "sign" | "reset" | "start" = "start";
+  let stopped = false;
+  let moved = false;
   try {
     if (same) {
-      if ((await d.run(["launchctl", "print", `${domain(d)}/${DESKTOP_LABEL}`])).code !== 0) await bootstrap(d);
+      await ensureLoaded(d);
       return { ok: true };
     }
     // An update keeps the permissions (same signing identity); anything else starts with none.
     if (!enabled) {
       why = "reset";
-      const failed = (await resetOne("ax", d)) ?? (await resetOne("screen", d));
+      const failed = (await resetOne("ax", d, here)) ?? (await resetOne("screen", d, here));
       if (failed) throw new Error(failed);
     }
+    why = "sign";
+    rmSync(next, { recursive: true, force: true });
+    writeApp(d.write, next, helper);
+    await d.sign(next, DESKTOP_BUNDLE_ID);
     why = "start";
+    stopped = true;
     const stuck = await bootout(d);
     if (stuck) throw new Error(stuck);
-    why = "sign";
-    rmSync(app, { recursive: true, force: true });
-    const contents = join(app, "Contents");
-    d.write(program, files.get("helper")!, 0o755);
-    d.write(join(contents, "Info.plist"), files.get("Info.plist")!, 0o644);
-    d.write(join(contents, "Resources", "AppIcon.icns"), files.get("AppIcon.icns")!, 0o644);
-    d.write(join(contents, "Resources", "version"), files.get("version")!, 0o644);
-    await d.sign(app, DESKTOP_BUNDLE_ID);
-    why = "start";
+    if (existsSync(app)) {
+      rmSync(old, { recursive: true, force: true });
+      mkdirSync(dirname(old), { recursive: true });
+      renameSync(app, old);
+      moved = true;
+    }
+    renameSync(next, app);
     d.write(plistPath, plist, 0o644);
     await bootstrap(d);
     await setEnabled(true);
+    for (const path of [dirname(next), dirname(old)]) {
+      const left = drop(path);
+      if (left) console.error(`desktop: ${left}`);
+    }
     return { ok: true };
   } catch (err) {
-    const { left } = await teardown(d);
-    return { ok: false, why, detail: [text(err), ...left].join("; ") };
+    if (!update) {
+      const { left } = await teardown(d, here);
+      return { ok: false, why, detail: [text(err), ...left].join("; ") };
+    }
+    const failed = [drop(dirname(next)), stopped ? await restore(d, moved, oldPlist ?? plist) : null];
+    const detail = [text(err), ...failed.filter(Boolean)].join("; ");
+    console.error(`desktop: the update failed (${detail})`);
+    return { ok: false, why, detail };
   }
 }
 
 /** Installs, signs and loads the helper, then turns the feature on. Also replaces a helper of another version. */
 export async function enableDesktop(d: DesktopDeps = defaultDesktopDeps()): Promise<EnableResult> {
-  if (!desktopSupported(d.platform, d.osRelease)) return { ok: false, why: "unsupported", detail: "Desktop needs macOS 14 or newer" };
+  if (!desktopSupported(d.platform, d.osRelease)) return { ok: false, why: "unsupported", detail: "Mouse & keyboard needs macOS 14 or newer" };
   if (!d.supervised) return { ok: false, why: "no-service", detail: 'the dashboard is not running as a service; run "claude-manager service install"' };
   try {
-    return await locked(() => install(d));
+    return await locked(async () => {
+      const r = await install(d);
+      const left = r.ok ? keepResetLeft([]) : null;
+      if (left) console.error(`desktop: ${left}`);
+      return r;
+    });
   } catch (err) {
     return { ok: false, why: "start", detail: text(err) };
   }
@@ -257,10 +355,10 @@ export async function disableDesktop(d: DesktopDeps = defaultDesktopDeps()): Pro
     await setEnabled(false);
     return { ok: true };
   }
-  const { resetFailed, left } = await locked(() => teardown(d));
+  const { resetFailed, left } = await locked(async () => teardown(d, await installedHere(d.home)));
   if (left.length) console.error(`desktop: ${left.join("; ")}`);
   if (resetFailed) return { ok: false, why: "reset-failed" };
-  if (left.length) throw new Error(`Desktop was not removed completely: ${left.join("; ")}`);
+  if (left.length) throw new Error(`Mouse & keyboard was not removed completely: ${left.join("; ")}`);
   return { ok: true };
 }
 
@@ -268,12 +366,11 @@ export async function disableDesktop(d: DesktopDeps = defaultDesktopDeps()): Pro
 export async function removeDesktop(d: DesktopDeps = defaultDesktopDeps()): Promise<string[]> {
   if (d.platform !== "darwin") return [];
   try {
-    const present = existsSync(desktopAppPath(d.home)) || existsSync(desktopPlistPath(d.home))
-      // A broken config.json must not stop an uninstall; the files above are what matters then.
-      || (await isEnabled().catch((err: unknown) => (console.error(`desktop: cannot read the config: ${text(err)}`), false)));
-    return present ? (await locked(() => teardown(d))).left : [];
+    if (await installedHere(d.home)) return (await locked(() => teardown(d, true))).left;
+    const left = drop(seenPath());
+    return left ? [left] : [];
   } catch (err) {
-    return [`the Desktop helper could not be removed: ${text(err)}`];
+    return [`the Mouse & keyboard helper could not be removed: ${text(err)}`];
   }
 }
 

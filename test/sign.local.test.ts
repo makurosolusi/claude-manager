@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { CODE_SIGN_ID, codesignArgs, ensureIdentity, localSignDisabled, signDir, signKeychainPath, signLocal, SIGN_KEYCHAIN_SECRET, type SignIo } from "../src/install/sign.local.ts";
+import { CODE_SIGN_ID, codesignArgs, ensureIdentity, localSignDisabled, signDir, signBundle, signKeychainPath, signLocal, SIGN_KEYCHAIN_SECRET, type SignIo } from "../src/install/sign.local.ts";
 import { liveBinPath, promoteBinary } from "../src/install/live.binary.ts";
 import { shouldSign, signBuild } from "../scripts/sign.ts";
 import { useTempHome } from "./test.home.ts";
@@ -13,9 +13,9 @@ const SHA1 = "52212BE9AB426D30718A81148A83CCAC97FDFC36"; // test-only
 
 /**
  * A fake process runner: records every call; `fail` decides which ones exit 1. codesign -dv reports CODE_SIGN_ID.
- * `launchctl bootstrap` plays the agent: it writes `agentCode` to the result file (last program argument); null never does.
+ * `launchctl bootstrap` plays the agent: it writes `agentCode` to the result file (6th script argument); null never does.
  */
-function fakeIo(fail: (cmd: string[]) => boolean = () => false, agentCode: string | null = "0", opts: { agentErr?: (password: string) => string; createAddsToList?: boolean } = {}) {
+function fakeIo(fail: (cmd: string[]) => boolean = () => false, agentCode: string | null = "0", opts: { agentErr?: (password: string) => string; createAddsToList?: boolean; identifier?: string } = {}) {
   const calls: string[][] = [];
   const warnings: string[] = [];
   const secrets = new Map<string, string>();
@@ -25,22 +25,22 @@ function fakeIo(fail: (cmd: string[]) => boolean = () => false, agentCode: strin
     async run(cmd, stdin = "") {
       calls.push(cmd);
       if (fail(cmd)) return { code: 1, out: "", err: "error: The specified item could not be found in the keychain." };
-      if (cmd[0] === "security" && stdin.includes("create-keychain")) {
+      if (cmd[0] === "/usr/bin/security" && stdin.includes("create-keychain")) {
         writeFileSync(signKeychainPath(), "kc");
         if (opts.createAddsToList) list.now = [...list.now, signKeychainPath()];
       }
-      if (cmd[0] === "security" && cmd[1] === "list-keychains") {
+      if (cmd[0] === "/usr/bin/security" && cmd[1] === "list-keychains") {
         if (cmd[4] === "-s") list.now = cmd.slice(5);
         return { code: 0, out: list.now.map((k) => `    "${k}"\n`).join(""), err: "" };
       }
       if (cmd.includes("-fingerprint")) return { code: 0, out: `SHA1 Fingerprint=${SHA1.match(/../g)!.join(":")}\n`, err: "" };
-      if (cmd[1] === "-dv") return { code: 0, out: "", err: `Executable=${cmd[2]}\nIdentifier=${CODE_SIGN_ID}\n` };
-      if (cmd[0] === "launchctl" && cmd[1] === "bootstrap") {
+      if (cmd[1] === "-dv") return { code: 0, out: "", err: `Executable=${cmd[2]}\nIdentifier=${opts.identifier ?? CODE_SIGN_ID}\n` };
+      if (cmd[0] === "/bin/launchctl" && cmd[1] === "bootstrap") {
         const plist = readFileSync(cmd[3]!, "utf8");
         plists.push(plist);
         const args = [...plist.split("<array>")[1]!.split("</array>")[0]!.matchAll(/<string>([^<]*)<\/string>/g)].map((m) => m[1]!);
-        if (opts.agentErr) writeFileSync(`${args.at(-1)!}.err`, opts.agentErr(secrets.get(SIGN_KEYCHAIN_SECRET)!));
-        if (agentCode !== null) writeFileSync(args.at(-1)!, `${agentCode}\n`);
+        if (opts.agentErr) writeFileSync(`${args[6]!}.err`, opts.agentErr(secrets.get(SIGN_KEYCHAIN_SECRET)!));
+        if (agentCode !== null) writeFileSync(args[6]!, `${agentCode}\n`);
       }
       return { code: 0, out: "", err: "" };
     },
@@ -61,7 +61,7 @@ function machO(name: string): string {
 
 describe("sign arguments", () => {
   test("ad hoc with the stable identifier", () => {
-    expect(codesignArgs("/b")).toEqual(["codesign", "--force", "--sign", "-", "--identifier", "com.makuro.claude-manager", "/b"]);
+    expect(codesignArgs("/b")).toEqual(["/usr/bin/codesign", "--force", "--sign", "-", "--identifier", "com.makuro.claude-manager", "/b"]);
   });
 
   test("the build signs only darwin binaries, only on macOS, and checks the result", async () => {
@@ -71,7 +71,7 @@ describe("sign arguments", () => {
     expect(shouldSign(undefined, "linux")).toBe(false);
     const { io, calls } = fakeIo();
     await signBuild("/out", io.run as never);
-    expect(calls).toEqual([codesignArgs("/out"), ["codesign", "-dv", "/out"], ["codesign", "--verify", "--strict", "/out"]]);
+    expect(calls).toEqual([codesignArgs("/out"), ["/usr/bin/codesign", "-dv", "/out"], ["/usr/bin/codesign", "--verify", "--strict", "/out"]]);
     await expect(signBuild("/out", fakeIo((c) => c[1] === "--force").io.run as never)).rejects.toThrow("codesign /out as com.makuro.claude-manager failed");
   });
 });
@@ -83,12 +83,14 @@ describe("signLocal", () => {
     expect(await signLocal(file, io, "darwin")).toBe("local");
     expect(warnings).toEqual([]);
     const boot = calls.find((c) => c[1] === "bootstrap")!;
-    expect(boot.slice(0, 3)).toEqual(["launchctl", "bootstrap", "gui/501"]);
+    expect(boot.slice(0, 3)).toEqual(["/bin/launchctl", "bootstrap", "gui/501"]);
     const label = /<key>Label<\/key><string>([^<]+)</.exec(plists[0]!)![1]!;
     expect(label).toStartWith("dev.claude-manager.sign.");
     expect(plists[0]).toContain("<key>LimitLoadToSessionType</key><string>Aqua</string>");
     expect(plists[0]).toContain(`<string>${signKeychainPath()}</string><string>${SHA1}</string><string>${CODE_SIGN_ID}</string><string>${file}</string>`);
-    expect(calls).toContainEqual(["launchctl", "bootout", `gui/501/${label}`]);
+    expect(calls).toContainEqual(["/bin/launchctl", "bootout", `gui/501/${label}`]);
+    // Exact programs: one planted earlier on PATH is never run.
+    expect([...new Set(calls.map((c) => c[0]))].sort()).toEqual(["/bin/launchctl", "/usr/bin/codesign", "/usr/bin/openssl", "/usr/bin/security"]);
     const password = secrets.get(SIGN_KEYCHAIN_SECRET)!;
     expect(plists[0]).not.toContain(password);
     expect(calls.some((c) => c.some((a) => a.includes(password)))).toBe(false);
@@ -113,7 +115,7 @@ describe("signLocal", () => {
   }
 
   test("never throws: when ad hoc fails too it warns and leaves the file", async () => {
-    const { io, warnings } = fakeIo((c) => c[0] === "codesign");
+    const { io, warnings } = fakeIo((c) => c[0] === "/usr/bin/codesign");
     expect(await signLocal(machO("cm"), io, "darwin")).toBe("unsigned");
     expect(warnings).toHaveLength(1);
   });
@@ -125,6 +127,28 @@ describe("signLocal", () => {
     expect(await signLocal(script, io, "darwin")).toBe("skipped");
     expect(await signLocal(machO("cm"), io, "linux")).toBe("skipped");
     expect(calls).toEqual([]);
+  });
+});
+
+describe("signBundle", () => {
+  const ID = "com.example.app"; // test-only
+
+  test("signs the app under its own identifier with the hardened runtime", async () => {
+    const { io, calls, plists } = fakeIo(undefined, "0", { identifier: ID });
+    await signBundle("/x/claude-manager.app", ID, io);
+    expect(plists[0]).toContain(`<string>${ID}</string><string>/x/claude-manager.app</string>`);
+    expect(plists[0]).toContain("<string>runtime</string>");
+    expect(calls).toContainEqual(["/usr/bin/codesign", "--verify", "--strict", "/x/claude-manager.app"]);
+  });
+
+  test("throws on failure and never signs ad hoc", async () => {
+    const { io, calls } = fakeIo(undefined, "1", { identifier: ID });
+    await expect(signBundle("/x/app", ID, io)).rejects.toThrow(`could not sign /x/app as ${ID}`);
+    expect(calls.some((c) => c[0] === "/usr/bin/codesign" && c.includes("--sign"))).toBe(false);
+  });
+
+  test("with the real runner under test it refuses instead of touching the keychain", async () => {
+    await expect(signBundle("/x/app", ID)).rejects.toThrow("local signing is off");
   });
 });
 
@@ -171,7 +195,7 @@ describe("hardening", () => {
     mkdirSync(join(signDir(), stale), { recursive: true });
     writeFileSync(join(signDir(), stale, "stdin"), "secret\n"); // test-only
     expect(await signLocal(machO("cm"), io, "darwin")).toBe("local");
-    expect(calls).toContainEqual(["launchctl", "bootout", `gui/501/${stale}`]);
+    expect(calls).toContainEqual(["/bin/launchctl", "bootout", `gui/501/${stale}`]);
     expect(existsSync(join(signDir(), stale))).toBe(false);
   });
 
@@ -206,7 +230,7 @@ describe("hardening", () => {
     const added = fakeIo(() => false, "0", { createAddsToList: true });
     await ensureIdentity(added.io);
     expect(added.list.now).toEqual(["/k/login.keychain-db"]);
-    expect(added.calls).toContainEqual(["security", "list-keychains", "-d", "user", "-s", "/k/login.keychain-db"]);
+    expect(added.calls).toContainEqual(["/usr/bin/security", "list-keychains", "-d", "user", "-s", "/k/login.keychain-db"]);
     const same = fakeIo();
     await ensureIdentity(same.io);
     expect(same.calls.some((c) => c[1] === "list-keychains" && c.includes("-s"))).toBe(false);

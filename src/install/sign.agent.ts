@@ -14,6 +14,7 @@ export const SIGN_AGENT_PREFIX = "dev.claude-manager.sign.";
 /** Longest wait for the agent to finish signing. */
 export const SIGN_AGENT_TIMEOUT_MS = 60_000;
 const POLL_MS = 100;
+const LAUNCHCTL = "/bin/launchctl"; // a full path: the service's PATH has folders anyone may write to
 /** launchd gives agents a bare environment; the script needs only the system tools. */
 const AGENT_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
 
@@ -26,24 +27,24 @@ export const SIGN_SCRIPT = `#!/bin/bash
 KC=$1; SHA1=$2; ID=$3; FILE=$4; OUT=$5; RT=$6
 code=70
 ADDED=0
-list() { security list-keychains -d user | sed -e 's/^[[:space:]]*"//' -e 's/"$//'; }
+list() { /usr/bin/security list-keychains -d user | sed -e 's/^[[:space:]]*"//' -e 's/"$//'; }
 finish() {
   if [ "$ADDED" = 1 ]; then
     NOW=(); while IFS= read -r k; do [ "$k" != "$KC" ] && NOW+=("$k"); done < <(list)
-    security list-keychains -d user -s \${NOW[@]+"\${NOW[@]}"} 2>>"$OUT.err" || code=71
+    /usr/bin/security list-keychains -d user -s \${NOW[@]+"\${NOW[@]}"} 2>>"$OUT.err" || code=71
   fi
   echo "$code" > "$OUT.tmp" && mv "$OUT.tmp" "$OUT"
 }
 trap finish EXIT
 IFS= read -r PW || { echo "no password on stdin" >>"$OUT.err"; exit; }
-printf 'unlock-keychain -p %s "%s"\\n' "$PW" "$KC" | security -i >/dev/null 2>>"$OUT.err"
+printf 'unlock-keychain -p %s "%s"\\n' "$PW" "$KC" | /usr/bin/security -i >/dev/null 2>>"$OUT.err"
 grep -q 'returned -' "$OUT.err" && exit
 BEFORE=(); while IFS= read -r k; do BEFORE+=("$k"); done < <(list)
 case "$(printf '%s\\n' \${BEFORE[@]+"\${BEFORE[@]}"})" in *"$KC"*) ;; *)
   ADDED=1
-  security list-keychains -d user -s \${BEFORE[@]+"\${BEFORE[@]}"} "$KC" 2>>"$OUT.err" || exit
+  /usr/bin/security list-keychains -d user -s \${BEFORE[@]+"\${BEFORE[@]}"} "$KC" 2>>"$OUT.err" || exit
 esac
-codesign --force \${RT:+--options runtime} --keychain "$KC" --sign "$SHA1" --identifier "$ID" "$FILE" 2>>"$OUT.err"
+/usr/bin/codesign --force \${RT:+--options runtime} --keychain "$KC" --sign "$SHA1" --identifier "$ID" "$FILE" 2>>"$OUT.err"
 code=$?
 `;
 
@@ -98,7 +99,7 @@ export async function cleanStaleAgents(workDir: string, io: Pick<AgentIo, "run" 
   const names = existsSync(workDir) ? readdirSync(workDir) : [];
   const stale = names.filter((n) => { const pid = agentOwner(n); return pid !== null && !alive(pid); });
   for (const label of stale) {
-    const out = await io.run(["launchctl", "bootout", `${domain}/${label}`]);
+    const out = await io.run([LAUNCHCTL, "bootout", `${domain}/${label}`]);
     if (!NOT_LOADED.has(out.code)) process.stderr.write(`could not boot out the stale signing agent ${label}: exit ${out.code}: ${firstLine(out.err)}\n`);
     rmSync(join(workDir, label), { recursive: true, force: true });
   }
@@ -118,7 +119,7 @@ export async function signViaAgent(file: string, id: { sha1: string; keychain: s
     writeFileSync(script, SIGN_SCRIPT, { mode: 0o700 });
     writeFileSync(stdin, `${password}\n`, { mode: 0o600 });
     writeFileSync(plist, signAgentPlist(label, ["/bin/bash", script, id.keychain, id.sha1, id.identifier, file, result, ...(id.runtime ? ["runtime"] : [])], stdin, log), { mode: 0o600 });
-    const boot = await io.run(["launchctl", "bootstrap", domain, plist]);
+    const boot = await io.run([LAUNCHCTL, "bootstrap", domain, plist]);
     if (boot.code !== 0) throw new Error(`no gui login session to sign in (launchctl bootstrap ${domain}: exit ${boot.code}: ${firstLine(boot.err)})`);
     loaded = true;
     const sleep = io.sleep ?? ((ms: number) => Bun.sleep(ms));
@@ -132,7 +133,7 @@ export async function signViaAgent(file: string, id: { sha1: string; keychain: s
     }
   } finally {
     if (loaded) {
-      const out = await io.run(["launchctl", "bootout", `${domain}/${label}`]);
+      const out = await io.run([LAUNCHCTL, "bootout", `${domain}/${label}`]);
       if (!NOT_LOADED.has(out.code)) process.stderr.write(`could not boot out the signing agent ${label}: exit ${out.code}: ${firstLine(out.err)}\n`);
     }
     rmSync(dir, { recursive: true, force: true }); // the password file goes with it

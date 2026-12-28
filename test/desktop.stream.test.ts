@@ -91,5 +91,5 @@ test("turned off ends the view and releases once", async () => {
   });
   await Bun.sleep(100);
   await up!.stop();
-  expect([r.calls.length, r.ended, r.released]).toEqual([1, ["Desktop is off"], 1]);
+  expect([r.calls.length, r.ended, r.released]).toEqual([1, ["Mouse & keyboard is off"], 1]);
 });

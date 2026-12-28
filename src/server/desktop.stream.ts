@@ -61,7 +61,7 @@ export function openDesktopUpstream(on: UpstreamEvents, o: { source: DesktopSour
   function failed(err: Error & { code?: unknown }) {
     if (err.code === "off") {
       stop();
-      return on.ended("Desktop is off");
+      return on.ended("Mouse & keyboard is off");
     }
     // A lasting failure is one line, not one every retry.
     if (err.message !== failure) console.warn(`dashboard: live picture of this Mac failed, trying again: ${(failure = err.message)}`);

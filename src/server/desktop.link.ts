@@ -40,7 +40,7 @@ interface Dialled {
 export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner: LinkOwner): Link {
   let live: Helper | null = null;
   let opening: Promise<Helper> | null = null;
-  /** Counts the connections: what an older one still says is not heard. */
+  /** Counts the connections: what an older one still says is not heard, except Esc. */
   let current = 0;
   /** An old helper is in use; it is replaced once nobody holds the Mac. */
   let old = false;
@@ -53,7 +53,7 @@ export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner:
   async function dial(gen: number): Promise<Dialled> {
     let helper: Helper | null = null;
     helper = await deps.connect((event) => {
-      if (gen !== current) return;
+      if (gen !== current && event.ev !== "stop") return;
       if (event.ev !== "gone") return owner.event(event);
       if (!live || live !== helper) return; // still at hello, which fails by itself
       live = null;
@@ -63,7 +63,7 @@ export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner:
     try {
       const { version, grants, stopped } = await helper.call<Omit<Dialled, "helper"> & { stopped?: boolean }>("hello");
       if (stopped === true) owner.event({ ev: "stop" }); // Esc that no connection heard: the helper tells it only once
-      if (typeof version !== "string" || !grants) throw new HelperError("helper", "the Desktop helper answered hello without a version or permissions");
+      if (typeof version !== "string" || !grants) throw new HelperError("helper", "the Mouse & keyboard helper answered hello without a version or permissions");
       if (gen !== current) throw givenUp();
       return { helper, version, grants };
     } catch (err) {
@@ -81,7 +81,7 @@ export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner:
         replaced = true;
         made.helper.close();
         const r = await owner.install();
-        if (!r.ok) throw new HelperError("helper", `the Desktop helper could not be replaced (${r.why}): ${r.detail}`);
+        if (!r.ok) throw new HelperError("helper", `the Mouse & keyboard helper could not be replaced (${r.why}): ${r.detail}`);
         if (gen !== current) throw givenUp();
         made = await dial(gen);
       }
@@ -117,7 +117,7 @@ export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner:
 
   const assertFree = () => {
     const why = owner.blocked();
-    if (why) throw new HelperError(why, `Desktop does not connect now: ${why}`);
+    if (why) throw new HelperError(why, `Mouse & keyboard does not connect now: ${why}`);
   };
   const close = () => {
     current++;

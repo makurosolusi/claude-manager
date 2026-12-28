@@ -10,8 +10,9 @@ const PASSWORD = "0123456789abcdef0123456789abcdef0123456789abcdef"; // test-onl
 const KC = "/k dir/local-signing.keychain-db"; // a space: the search list must survive it
 
 /**
- * Runs SIGN_SCRIPT as the agent would, with fake `security` and `codesign` first on PATH. The fakes log their argv (and
- * security's stdin) and keep the search list in a file; `codesignExit` is what codesign returns.
+ * Runs SIGN_SCRIPT as the agent would, with its full `security` and `codesign` paths swapped for fakes that log their
+ * argv (and security's stdin) and keep the search list in a file; `codesignExit` is what codesign returns. Programs of
+ * the same names planted first on PATH log "planted" and must never run.
  */
 async function runScript(codesignExit: number, listed: string[]) {
   const bin = join(ctx.home, "bin");
@@ -23,6 +24,9 @@ async function runScript(codesignExit: number, listed: string[]) {
     writeFileSync(join(bin, name), `#!/bin/bash\nprintf '%s|' ${name} "$@" >> "${log}"; echo >> "${log}"\n${body}\n`);
     chmodSync(join(bin, name), 0o755);
   };
+  const planted = join(ctx.home, "planted");
+  mkdirSync(planted, { recursive: true });
+  for (const name of ["security", "codesign"]) writeFileSync(join(planted, name), `#!/bin/bash\necho planted >> "${log}"\nexit 1\n`, { mode: 0o755 });
   fake("security", [
     `if [ "$1" = "-i" ]; then cat >> "${log}"; exit 0; fi`,
     `if [ "$1" = list-keychains ] && [ "$3" = -s ]; then shift 3; : > "${listFile}"; for k in "$@"; do printf '    "%s"\\n' "$k" >> "${listFile}"; done; exit 0; fi`,
@@ -31,12 +35,13 @@ async function runScript(codesignExit: number, listed: string[]) {
   fake("codesign", `exit ${codesignExit}`);
   const script = join(ctx.home, "sign.sh");
   const result = join(ctx.home, "result");
-  writeFileSync(script, SIGN_SCRIPT);
+  writeFileSync(script, SIGN_SCRIPT.replaceAll("/usr/bin/security", `"${join(bin, "security")}"`).replaceAll("/usr/bin/codesign", `"${join(bin, "codesign")}"`));
   const p = Bun.spawn(["/bin/bash", script, KC, "SHA1", "com.example.id", "/b/cm", result], {
-    stdin: Buffer.from(`${PASSWORD}\n`), stdout: "pipe", stderr: "pipe", env: { PATH: `${bin}:/usr/bin:/bin` },
+    stdin: Buffer.from(`${PASSWORD}\n`), stdout: "pipe", stderr: "pipe", env: { PATH: `${planted}:/usr/bin:/bin` },
   });
   await p.exited;
   const calls = readFileSync(log, "utf8");
+  expect(calls).not.toContain("planted");
   return { code: readFileSync(result, "utf8").trim(), calls, argv: calls.split("\n").filter((l) => /^(security|codesign)\|/.test(l)), list: readFileSync(listFile, "utf8") };
 }
 

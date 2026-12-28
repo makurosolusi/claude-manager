@@ -87,6 +87,11 @@ export function createSetup(deps: Pick<BrokerDeps, "now" | "resetGrant" | "oldRo
     },
     open,
     async repair(which) {
+      try {
+        take(await (await link.ensure()).call<Grants>("grants"));
+      } catch (err) {
+        throw new Error(`ask the helper for the permission ${which} before a reset: ${errorText(err)}`, { cause: err });
+      }
       if (grants?.[which]) return; // it works, and a reset would take it away
       if (!(await deps.resetGrant(which))) throw new Error(`macOS did not reset the permission ${which}`);
       delete opened[which];

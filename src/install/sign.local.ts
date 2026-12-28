@@ -35,6 +35,9 @@ const IDENTITY_BROKEN = /could not be found in the keychain|no identity found|re
 const KEYCHAIN_BROKEN = /returned -2529[345]\b/;
 // LibreSSL in the base system: its PKCS#12 defaults are the ones `security import` reads (OpenSSL 3 would need -legacy).
 const OPENSSL = "/usr/bin/openssl";
+// Full paths: the service's PATH has folders anyone may write to.
+const CODESIGN = "/usr/bin/codesign";
+const SECURITY = "/usr/bin/security";
 const MACHO_MAGICS = new Set([0xcffaedfe, 0xcefaedfe, 0xfeedfacf, 0xfeedface, 0xcafebabe]);
 
 export const signDir = () => join(appDir(), "signing");
@@ -68,7 +71,7 @@ export const defaultSignIo = (): SignIo => ({
 
 /** `codesign` arguments for an ad hoc signature with the stable identifier (the local identity signs in sign.agent.ts). */
 export function codesignArgs(file: string): string[] {
-  return ["codesign", "--force", "--sign", "-", "--identifier", CODE_SIGN_ID, file];
+  return [CODESIGN, "--force", "--sign", "-", "--identifier", CODE_SIGN_ID, file];
 }
 
 /** Env switch: `off` means never sign for real (set for every test process by test/test.preload.ts). */
@@ -116,7 +119,7 @@ async function must(io: SignIo, what: string, cmd: string[], opts: { until: numb
 
 /** The user keychain search list, as `security list-keychains -d user` prints it. */
 async function searchList(io: SignIo, until: number): Promise<string[]> {
-  const r = await must(io, "read the keychain search list", ["security", "list-keychains", "-d", "user"], { until });
+  const r = await must(io, "read the keychain search list", [SECURITY, "list-keychains", "-d", "user"], { until });
   return [...r.out.matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
 }
 
@@ -131,9 +134,9 @@ function cleanStaleWork(dir: string, alive: (pid: number) => boolean): void {
 
 /** Fails unless `file` carries `identifier` and passes `codesign --verify --strict`. */
 export async function verifySigned(file: string, io: Pick<SignIo, "run">, identifier: string = CODE_SIGN_ID): Promise<void> {
-  const d = await io.run(["codesign", "-dv", file]);
+  const d = await io.run([CODESIGN, "-dv", file]);
   if (d.code !== 0 || !d.err.split("\n").includes(`Identifier=${identifier}`)) throw new Error(`${file} is not signed as ${identifier}`);
-  const v = await io.run(["codesign", "--verify", "--strict", file]);
+  const v = await io.run([CODESIGN, "--verify", "--strict", file]);
   if (v.code !== 0) throw new Error(`codesign --verify ${file}: ${v.err.trim()}`);
 }
 
@@ -164,7 +167,7 @@ export async function ensureIdentity(io: SignIo, until: number = Date.now() + SI
     if (!sha1 || sha1.length !== 40) throw new Error(`unexpected fingerprint output ${JSON.stringify(fp.out.trim())}`);
     // create-keychain may add the new keychain to the user's search list; the list is put back as it was.
     const before = await searchList(io, until);
-    await must(io, "create the signing keychain", ["security", "-i"], { until, secret: password, stdin: [
+    await must(io, "create the signing keychain", [SECURITY, "-i"], { until, secret: password, stdin: [
       `create-keychain -p ${password} ${quoted(kc)}`,
       `set-keychain-settings ${quoted(kc)}`, // no auto-lock timeout
       `unlock-keychain -p ${password} ${quoted(kc)}`,
@@ -173,7 +176,7 @@ export async function ensureIdentity(io: SignIo, until: number = Date.now() + SI
       `set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ${password} ${quoted(kc)}`,
     ].join("\n") + "\n" });
     const after = await searchList(io, until);
-    if (after.join("\n") !== before.join("\n")) await must(io, "restore the keychain search list", ["security", "list-keychains", "-d", "user", "-s", ...before], { until });
+    if (after.join("\n") !== before.join("\n")) await must(io, "restore the keychain search list", [SECURITY, "list-keychains", "-d", "user", "-s", ...before], { until });
     const identity: LocalIdentity = { sha1, keychain: kc, created: new Date().toISOString() };
     await writeJson(identityPath(), identity);
     return identity;

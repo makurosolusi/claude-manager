@@ -1,14 +1,13 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { embedsHelper, writeDesktopHelper } from "../scripts/build.ts";
 import { runUninstall } from "../src/commands/uninstall.command.ts";
 import { configPath, loadConfig, saveConfig } from "../src/config/config.store.ts";
 import * as desktop from "../src/desktop/desktop.install.ts";
-import { type DesktopDeps, desktopAppPath, desktopPlistPath, desktopSocketPath, disableDesktop, enableDesktop, installedHelperVersion, oldRowOn, removeDesktop, resetGrant } from "../src/desktop/desktop.install.ts";
+import { type DesktopDeps, desktopAppPath, desktopPlistPath, desktopSocketPath, disableDesktop, enableDesktop, installedHelperVersion, oldRowOn, removeDesktop, resetGrant, resetLeft } from "../src/desktop/desktop.install.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
-import { codesignArgs, signBundle, signKeychainPath, type SignIo } from "../src/install/sign.local.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -23,6 +22,7 @@ function fake(over: Partial<DesktopDeps> = {}, version = "aaaaaaaaaaaa") {
   writeFileSync(join(bundle, "AppIcon.icns"), "icon");
   writeFileSync(join(bundle, "version"), `${version}\n`);
   const calls: string[] = [];
+  const programs = new Set<string>(); // every argv[0] given to the runner
   const failing: Record<string, string> = {};
   const deps: DesktopDeps = {
     platform: "darwin",
@@ -32,7 +32,8 @@ function fake(over: Partial<DesktopDeps> = {}, version = "aaaaaaaaaaaa") {
     supervised: true,
     bundle,
     run: async (cmd) => {
-      const name = `${cmd[0]} ${cmd[1]}`;
+      const name = `${cmd[0]!.split("/").at(-1)} ${cmd[1]}`;
+      programs.add(cmd[0]!);
       calls.push(name);
       return failing[name] ? { code: 1, out: "", err: failing[name] } : { code: 0, out: "", err: "" };
     },
@@ -45,7 +46,18 @@ function fake(over: Partial<DesktopDeps> = {}, version = "aaaaaaaaaaaa") {
     sleep: async () => {},
     ...over,
   };
-  return { deps, calls, failing };
+  return { deps, calls, failing, programs };
+}
+
+const UNKNOWN = `tccutil: No such bundle identifier "${ID}": OSStatus error -10814.`;
+const seen = () => join(dirname(desktopSocketPath()), "seen");
+async function quiet<T>(fn: () => Promise<T>): Promise<T> {
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    return await fn();
+  } finally {
+    error.mockRestore();
+  }
 }
 
 const enabled = async () => (await loadConfig()).desktop?.enabled === true;
@@ -56,9 +68,9 @@ describe("enableDesktop", () => {
     const { deps, calls } = fake();
     expect(await enableDesktop(deps)).toEqual({ ok: true });
     expect(calls).toEqual([
-      "tccutil reset", "tccutil reset", "launchctl bootout",
+      "tccutil reset", "tccutil reset",
       "write cm-helper", "write Info.plist", "write AppIcon.icns", "write version",
-      `sign ${ID}`, "write dev.claude-manager.desktop.plist", "launchctl bootstrap",
+      `sign ${ID}`, "launchctl bootout", "write dev.claude-manager.desktop.plist", "launchctl bootstrap",
     ]);
     expect(await enabled()).toBe(true);
     const plist = readFileSync(desktopPlistPath(deps.home), "utf8");
@@ -95,9 +107,9 @@ describe("enableDesktop", () => {
     const next = fake({}, "bbbbbbbbbbbb");
     expect(await enableDesktop(next.deps)).toEqual({ ok: true });
     expect(next.calls).not.toContain("tccutil reset");
-    expect(next.calls[0]).toBe("launchctl bootout");
-    expect(next.calls).toContain(`sign ${ID}`);
+    expect(next.calls.indexOf(`sign ${ID}`)).toBeLessThan(next.calls.indexOf("launchctl bootout"));
     expect(installedHelperVersion(next.deps.home)).toBe("bbbbbbbbbbbb");
+    expect(existsSync(join(dirname(desktopAppPath(next.deps.home)), ".old"))).toBe(false);
   });
 
   test("two clicks at once install once", async () => {
@@ -121,18 +133,39 @@ describe("enableDesktop", () => {
     });
   }
 
-  test("a failed update turns the feature off and removes it", async () => {
-    await enableDesktop(fake().deps);
-    const next = fake({ sign: async () => { throw new Error("locked keychain"); } }, "bbbbbbbbbbbb");
-    expect(await enableDesktop(next.deps)).toMatchObject({ ok: false, why: "sign", detail: "locked keychain" });
-    expect(gone(next.deps)).toBe(true);
-    expect(await enabled()).toBe(false);
+  const updates: [string, DesktopDeps["sign"], string, string[]][] = [
+    ["a failed signature", async () => { throw new Error("locked keychain"); }, "sign", []],
+    // The new app vanishes after signing, so the old one is already moved aside when the swap fails.
+    ["a swap that fails half way", async (app) => rmSync(app, { recursive: true }), "start", ["launchctl bootout", "launchctl print", "launchctl bootstrap"]],
+  ];
+  for (const [name, sign, why, launchd] of updates) {
+    test(`${name} in an update keeps the old app, its service and its permissions`, async () => {
+      await enableDesktop(fake().deps);
+      const next = fake({ sign }, "bbbbbbbbbbbb");
+      next.failing["launchctl print"] = "not loaded";
+      const plist = readFileSync(desktopPlistPath(next.deps.home), "utf8");
+      expect(await quiet(() => enableDesktop(next.deps))).toMatchObject({ ok: false, why });
+      expect(next.calls.filter((c) => !c.startsWith("write"))).toEqual(launchd);
+      expect(installedHelperVersion(next.deps.home)).toBe("aaaaaaaaaaaa");
+      expect(readFileSync(desktopPlistPath(next.deps.home), "utf8")).toBe(plist);
+      expect(await enabled()).toBe(true);
+      expect(existsSync(join(dirname(desktopAppPath(next.deps.home)), ".new"))).toBe(false);
+    });
+  }
+
+  test("a bundle id macOS does not know yet is nothing to reset, also where Desktop never was", async () => {
+    const f = fake();
+    f.failing["tccutil reset"] = UNKNOWN;
+    expect(await disableDesktop(f.deps)).toEqual({ ok: true });
+    expect(await enableDesktop(f.deps)).toEqual({ ok: true });
   });
 
-  test("a bundle id macOS does not know yet is nothing to reset", async () => {
+  test("programs are run by their full path, never looked up on PATH", async () => {
     const f = fake();
-    f.failing["tccutil reset"] = `tccutil: No such bundle identifier "${ID}": OSStatus error -10814.`;
-    expect(await enableDesktop(f.deps)).toEqual({ ok: true });
+    await enableDesktop(f.deps);
+    await enableDesktop(f.deps);
+    await disableDesktop(f.deps);
+    expect([...f.programs].sort()).toEqual(["/bin/launchctl", "/usr/bin/tccutil"]);
   });
 
   test("a broken helper folder is refused before anything is touched", async () => {
@@ -185,6 +218,123 @@ describe("disable and remove", () => {
     expect(await enabled()).toBe(false);
   });
 
+  // [case, does macOS know the id once the app is back, helper files readable, result, tccutil calls]
+  const appGone: [string, boolean, boolean, object, number][] = [
+    ["put back and reset", true, true, { ok: true }, 4],
+    ["still unknown after it is put back", false, true, { ok: false, why: "reset-failed" }, 4],
+    ["cannot be put back", true, false, { ok: false, why: "reset-failed" }, 2],
+  ];
+  for (const [name, knows, readable, result, tries] of appGone) {
+    test(`app deleted by hand, ${name}`, async () => {
+      const { deps, calls } = fake();
+      await enableDesktop(deps);
+      rmSync(desktopAppPath(deps.home), { recursive: true });
+      let asked = 0;
+      const run: DesktopDeps["run"] = async (cmd) => {
+        if (cmd[0] !== "/usr/bin/tccutil") return deps.run(cmd);
+        asked++;
+        return knows && existsSync(desktopAppPath(deps.home)) ? { code: 0, out: "", err: "" } : { code: 1, out: "", err: UNKNOWN };
+      };
+      const bundle = readable ? deps.bundle : join(ctx.home, "nowhere");
+      calls.length = 0;
+      expect(await quiet(() => resetGrant("ax", { ...deps, run, bundle }))).toBe(result === appGone[0]![3]);
+      expect(existsSync(desktopAppPath(deps.home))).toBe(false); // a reset alone leaves no unsigned app behind
+      asked = 0;
+      expect(await quiet(() => disableDesktop({ ...deps, run, bundle }))).toEqual(result as never);
+      expect(asked).toBe(tries);
+      expect(gone(deps)).toBe(true);
+    });
+  }
+
+  const marker = () => join(dirname(desktopSocketPath()), "reset-left");
+  /** A tccutil that refuses the services in `refuse`, and knows our bundle id only while the app is there. */
+  function mac(refuse: string[]) {
+    const f = fake();
+    const asked: string[] = [];
+    const run: DesktopDeps["run"] = async (cmd) => {
+      if (cmd[0] !== "/usr/bin/tccutil") return f.deps.run(cmd);
+      const there = existsSync(desktopAppPath(f.deps.home));
+      asked.push(`${cmd[2]} ${there ? "app" : "no app"}`);
+      if (!there) return { code: 1, out: "", err: UNKNOWN };
+      return refuse.includes(cmd[2]!) ? { code: 1, out: "", err: "boom" } : { code: 0, out: "", err: "" };
+    };
+    return { deps: { ...f.deps, run }, refuse, asked };
+  }
+
+  test("a failed reset is remembered: the next try puts the app back instead of taking it for never installed", async () => {
+    const { deps, refuse, asked } = mac([]);
+    await enableDesktop(deps);
+    refuse.push("Accessibility", "ScreenCapture");
+    for (let i = 0; i < 2; i++) {
+      expect(await quiet(() => disableDesktop(deps))).toEqual({ ok: false, why: "reset-failed" });
+      expect(gone(deps)).toBe(true);
+      expect(JSON.parse(readFileSync(marker(), "utf8"))).toEqual(["ax", "screen"]);
+    }
+    refuse.length = asked.length = 0;
+    expect(await disableDesktop(deps)).toEqual({ ok: true });
+    expect(asked).toEqual(["Accessibility no app", "Accessibility app", "ScreenCapture no app", "ScreenCapture app"]);
+    expect([existsSync(marker()), gone(deps)]).toEqual([false, true]);
+  });
+
+  test("only one reset fails: the marker names it, and the next success clears it", async () => {
+    const { deps, refuse } = mac([]);
+    await enableDesktop(deps);
+    refuse.push("ScreenCapture");
+    expect(await quiet(() => disableDesktop(deps))).toEqual({ ok: false, why: "reset-failed" });
+    expect(resetLeft()).toEqual(["screen"]);
+    refuse.length = 0;
+    expect(await removeDesktop(deps)).toEqual([]);
+    expect(resetLeft()).toEqual([]);
+  });
+
+  test("turned on again after a failed reset: the marker goes", async () => {
+    const { deps, refuse } = mac([]);
+    await enableDesktop(deps);
+    refuse.push("Accessibility");
+    await quiet(() => disableDesktop(deps));
+    expect(await quiet(() => enableDesktop(deps))).toMatchObject({ ok: false, why: "reset" });
+    expect(resetLeft()).toEqual(["ax"]);
+    refuse.length = 0;
+    expect(await enableDesktop(deps)).toEqual({ ok: true });
+    expect(existsSync(marker())).toBe(false);
+  });
+
+  test("a marker nobody can read counts as both", () => {
+    expect(resetLeft()).toEqual([]);
+    mkdirSync(dirname(marker()), { recursive: true });
+    for (const bad of ["", "{", "[]", '["all"]', "null"]) {
+      writeFileSync(marker(), bad);
+      expect(resetLeft()).toEqual(["ax", "screen"]);
+    }
+  });
+
+  test("a marker that cannot be written is named in what is left, and turning off still ends", async () => {
+    const { deps, refuse } = mac([]);
+    await enableDesktop(deps);
+    refuse.push("Accessibility");
+    mkdirSync(join(marker(), "in the way"), { recursive: true });
+    const left = await quiet(() => removeDesktop(deps));
+    expect(left).toHaveLength(2);
+    expect(left[1]).toContain("the permissions macOS kept (ax) could not be noted");
+    expect(await quiet(() => disableDesktop(deps))).toEqual({ ok: false, why: "reset-failed" });
+    expect(await enabled()).toBe(false);
+  });
+
+  test("turning off and uninstalling delete the pictures,also after a failed step, and keep the Stop", async () => {
+    const f = fake();
+    const stopped = join(dirname(desktopSocketPath()), "stopped");
+    const leave = () => (mkdirSync(seen(), { recursive: true }), writeFileSync(join(seen(), "a.jpg"), "x"), writeFileSync(stopped, ""));
+    await enableDesktop(f.deps);
+    f.failing["tccutil reset"] = "boom";
+    f.failing["launchctl bootout"] = "busy";
+    for (const remove of [disableDesktop, removeDesktop, removeDesktop]) {
+      leave(); // after the first round Desktop is no longer installed
+      await quiet<unknown>(() => remove(f.deps));
+      expect(existsSync(seen())).toBe(false);
+      expect(existsSync(stopped)).toBe(true);
+    }
+  });
+
   test("removeDesktop does nothing where Desktop never was, and says what is left when it cannot", async () => {
     const clean = fake();
     expect(await removeDesktop(clean.deps)).toEqual([]);
@@ -205,7 +355,7 @@ describe("disable and remove", () => {
       await install(resolveTarget("user"), await loadConfig());
       expect(await runUninstall([], { env: {} })).toBe(0);
       expect(order[0]).toBe("remove");
-      expect(order[1]).toBe("Desktop was not removed completely:\n  the app stays");
+      expect(order[1]).toBe("Mouse & keyboard was not removed completely:\n  the app stays");
       expect(order.join("\n")).toContain("Uninstalled (user scope)");
       order.length = 0;
       await install(resolveTarget("user"), await loadConfig());
@@ -238,52 +388,6 @@ test("oldRowOn is the dashboard's own Accessibility answer, or null", () => {
   } finally {
     error.mockRestore();
   }
-});
-
-/** A signing runner that records calls; `agentCode` is what the one-shot agent reports for codesign. */
-function signIo(agentCode = "0") {
-  const calls: string[][] = [];
-  const agentArgs: string[][] = [];
-  const secrets = new Map<string, string>();
-  const io: SignIo = {
-    async run(cmd, stdin = "") {
-      calls.push(cmd);
-      if (cmd[0] === "security" && stdin.includes("create-keychain")) writeFileSync(signKeychainPath(), "kc");
-      if (cmd.includes("-fingerprint")) return { code: 0, out: `SHA1 Fingerprint=${"AB:".repeat(19)}AB\n`, err: "" };
-      if (cmd[1] === "-dv") return { code: 0, out: "", err: `Identifier=${ID}\n` };
-      if (cmd[1] === "bootstrap") {
-        const args = [...readFileSync(cmd[3]!, "utf8").split("<array>")[1]!.split("</array>")[0]!.matchAll(/<string>([^<]*)<\/string>/g)].map((m) => m[1]!);
-        agentArgs.push(args);
-        writeFileSync(args[6]!, `${agentCode}\n`);
-      }
-      return { code: 0, out: "", err: "" };
-    },
-    agent: { domain: "gui/501", sleep: async () => {}, timeoutMs: 50 },
-    readSecret: async (name) => secrets.get(name) ?? null,
-    storeSecret: async (name, value) => void secrets.set(name, value),
-    warn: () => {},
-  };
-  return { io, calls, agentArgs };
-}
-
-describe("signBundle", () => {
-  test("signs the app under its own identifier with the hardened runtime", async () => {
-    const { io, calls, agentArgs } = signIo();
-    await signBundle("/x/claude-manager.app", ID, io);
-    expect(agentArgs[0]!.slice(4)).toEqual([ID, "/x/claude-manager.app", agentArgs[0]![6]!, "runtime"]);
-    expect(calls).toContainEqual(["codesign", "--verify", "--strict", "/x/claude-manager.app"]);
-  });
-
-  test("throws on failure and never signs ad hoc", async () => {
-    const { io, calls } = signIo("1");
-    await expect(signBundle("/x/app", ID, io)).rejects.toThrow(`could not sign /x/app as ${ID}`);
-    expect(calls).not.toContainEqual(codesignArgs("/x/app"));
-    expect(calls.some((c) => c[0] === "codesign" && c.includes("-"))).toBe(false);
-  });
-
-  test("with the real runner under test it refuses instead of touching the keychain", async () => {
-    await expect(signBundle("/x/app", ID)).rejects.toThrow("local signing is off");
-  });
 });
 
 describe("build", () => {

@@ -5,7 +5,7 @@ import { managersSettings } from "../config/config.managers.check.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { auditDesktop, type DesktopAudit } from "../desktop/desktop.audit.ts";
 import { connectHelper, type Helper, type HelperEvent } from "../desktop/desktop.client.ts";
-import { defaultDesktopDeps, desktopSupported, disableDesktop, type DisableResult, enableDesktop, type EnableResult, oldRowOn, resetGrant } from "../desktop/desktop.install.ts";
+import { defaultDesktopDeps, desktopSupported, disableDesktop, type DisableResult, enableDesktop, type EnableResult, oldRowOn, resetGrant, resetLeft } from "../desktop/desktop.install.ts";
 import { clearDesktopNote, writeDesktopNote } from "../desktop/desktop.note.ts";
 import type { DesktopNote, Which } from "../desktop/desktop.types.ts";
 import { type Lang, langOf } from "../lang/lang.ts";
@@ -30,12 +30,16 @@ export interface BrokerDeps {
   enable(): Promise<EnableResult>;
   disable(): Promise<DisableResult>;
   resetGrant(which: Which): Promise<boolean>;
+  /** Turning off left a permission in macOS, maybe before a restart. */
+  resetLeft?(): boolean;
   oldRowOn(): boolean | null;
   openPane(which: Which): Promise<void>;
   audit(line: DesktopAudit): void;
   note: { write(n: DesktopNote): void; clear(): void };
   /** The Stop that outlives a restart. */
   stopped: { read(): boolean; write(): void; clear(): void };
+  /** Deletes the window pictures `desktop see` saved for the agents. */
+  dropPictures(): void;
 }
 
 const PANES: Record<Which, string> = { ax: "Privacy_Accessibility", screen: "Privacy_ScreenCapture" };
@@ -65,9 +69,10 @@ export const realBrokerDeps = (): BrokerDeps => ({
   enable: () => enableDesktop(),
   disable: () => disableDesktop(),
   resetGrant: (which) => resetGrant(which),
+  resetLeft: () => resetLeft().length > 0,
   oldRowOn: () => oldRowOn(),
   async openPane(which) {
-    const r = await runTool(["open", `x-apple.systempreferences:com.apple.preference.security?${PANES[which]}`], "", OPEN_TIMEOUT_MS);
+    const r = await runTool(["/usr/bin/open", `x-apple.systempreferences:com.apple.preference.security?${PANES[which]}`], "", OPEN_TIMEOUT_MS);
     if (r.code !== 0) throw new Error(`open System Settings at ${PANES[which]}: exit ${r.code}: ${r.err.trim()}`);
   },
   audit(line) {
@@ -80,4 +85,5 @@ export const realBrokerDeps = (): BrokerDeps => ({
     write: () => writePrivateFile(stoppedPath(), ""),
     clear: () => rmSync(stoppedPath(), { force: true }),
   },
+  dropPictures: () => rmSync(join(appDir(), "desktop", "seen"), { recursive: true, force: true }),
 });
