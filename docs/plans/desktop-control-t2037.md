@@ -1,6 +1,6 @@
 # Desktop: an agent uses the mouse and keyboard of this Mac (T-2037)
 
-Designed by the architect, decided by the manager on 2026-12-27. **Nothing is built in the product.** The trials run on his Mac; who holds the permissions was measured on 2026-12-28 (see T1), mouse and typing are not measured yet. Research: `docs/research/desktop-agents-newer-t2037.md`.
+Designed by the architect, decided by the manager on 2026-12-27. **Nothing is built in the product.** The trials ran on his Mac on 2026-12-28: mouse, typing and the brake work (see Stage 0); only the picture (T4) is still open. Research: `docs/research/desktop-agents-newer-t2037.md`.
 
 Marks: **[S]** = our inference, to be proven in a trial.
 
@@ -62,9 +62,9 @@ Every caller passes them. A check that fails means **no action** (the Browser fe
 3. **Enter, newline and shortcuts** are judged by their effect: default button, menu command, send in a chat. Dragging to Trash is deleting.
 4. **System Settings, Terminal-like apps and claude-manager:** ask. macOS permission dialogs, the question card and the Desktop page can never be clicked by an agent.
 5. **Password fields** are not read and are black in every picture. The owner types them, or a saved secret is used after his yes.
-6. **No clear name:** ask, with a crop. Text fields, scrolling, tabs and list rows pass.
+6. **No clear name:** ask, with a crop. Text fields, scrolling, tabs and list rows pass. The close, minimise and zoom buttons carry no name but do carry a kind (subrole): name them from it. That halves the unnamed buttons (T6: 29% to 15%).
 7. **A yes** covers one action on the same target for 2 minutes.
-8. **The answer must be proven to come from the owner.** On the Mac: the helper saw a physical click or key within 1 second in the front window that holds the dashboard. On a phone: a paired device. A plain local HTTP call is refused.
+8. **The answer must be proven to come from the owner.** On the Mac: the helper saw a click or key of the owner within 1 second in the front window that holds the dashboard. **His clicks may come through macOS Screen Sharing** (his press on 2026-12-28 came from `ScreensharingAgent`), so a physical click must not be required: accept the hardware and Apple's own Screen Sharing process, checked by its path and Apple signature, never by its name; refuse every other program [S: whether another program can fake that source]. On a phone: a paired device. A plain local HTTP call is refused.
 9. **Audit** every action, refusal and answer. Typed text is recorded by length only.
 
 ## What the owner sees
@@ -90,7 +90,7 @@ Turn on, two permissions, done. Esc on the Mac means Stop.
 
 ## Cases
 1. **Permission lost:** red row and one notification. The agent gets exit 75 and is told not to try another way. macOS 15 may ask for Screen Recording again about monthly; only the owner can click that. **A switch can also show "on" and do nothing:** macOS stores which build a row belongs to. On this Mac the Screen Recording row still names an old build of claude-manager, and turning it off and on does not refresh it. So the status always comes from what the helper can really do, never from the switch, and setup repairs the row (ask macOS again, else remove and add it) instead of telling him to turn it on again [S for the repair].
-2. **Owner moves the mouse:** pause at once, release buttons, stop typing, tell the agent how many letters arrived. After 5 quiet seconds it may continue but must `see` first. Something being dragged drops where it is.
+2. **Owner moves the mouse** (his own or through Screen Sharing: everything without our mark counts as his): pause at once, release buttons, stop typing, tell the agent how many letters arrived. After 5 quiet seconds it may continue but must `see` first. Something being dragged drops where it is.
 3. **Locked, asleep, logged out:** no action, and the agent does not wake the screen.
 4. **Question while he is on his phone:** card on the page and a Telegram link. No answer in 10 minutes counts as No, and the page keeps "Not done: Send".
 5. **Crash:** the held button is noted before it is pressed; the restarted helper first releases it. Lost dashboard: release and stop.
@@ -107,13 +107,15 @@ Turn on, two permissions, done. Esc on the Mac means Stop.
 ## Stage 0: trials first
 Throwaway code in a temporary folder outside the repo, about 250 lines. Limits are our proposal. The owner clicks two permissions for a trial app and removes it afterwards.
 
-**Trial of 2026-12-28:** version 8 of the trial app runs as a child of claude-manager and uses the Accessibility permission he already gave it, only after he presses "Mulai uji" in a window that says so. That is for the trial only. The picture part (T4) is not in this run.
+**Trial of 2026-12-28:** version 8 of the trial app runs as a child of claude-manager and uses the Accessibility permission he already gave it, only after he presses "Mulai uji" in a window that says so. That is for the trial only. The picture part (T4) is not in this run. Version 9 fixed our own text box, which was one point wide; he pressed again at 11:29 and typing passed.
 
 | | Result so far |
 |---|---|
 | T1 | The program that holds the permission passes it to everything it starts, unless started with the disclaim call. Our main program can always be made to use its own row (`BUN_BE_BUN`) |
 | T2 | Accessibility: still on after a new build was installed over the old one at 07:00. Screen Recording: a row tied to an old build is on and useless, so the helper must be signed with the local certificate from its first start |
-| T3, T5, T6 | Wait for the owner's press |
+| T3 | **Works, with one gap.** Stopped 7.7 ms after a movement that was not ours, and 2.3 ms after Esc (limit 100 ms); no third permission; the tap was never switched off; our 384 events were told apart. The movement came from another program, not the mouse itself, and Esc was sent by the app: a hand on the real mouse and the real Esc key are still to be tried in stage 2 |
+| T5 | **Pass.** 12 of 12 clicks and the drag on the exact point; 222 of 222 characters identical, with é, 你好 and emoji, in 0.26 s; after `kill -9` during a drag the button was released in 76 ms. Only in our own test window and on one display: other apps and two displays are still to be tried |
+| T6 | 12 of 41 buttons without a name (29%, limit 30%), 6 of 41 (15%) without the window's own three. Four apps, not ten: close to the limit, so measure again in stage 2 |
 | T4 | Not measured |
 
 | | How | Fails when |
@@ -141,7 +143,7 @@ Sizes are estimated lines. Each stage: `claude-manager test --changed`, `bunx ts
 - Helper (~600): `native/desktop/{Input,Tap,Tree,Held}.swift`.
 - Rules (~500): `src/desktop/desktop.{gate,lock,audit}.ts`, a test per rule in both languages, failure = refuse.
 - Command and policy (~350): `src/commands/desktop.command.ts`, `src/policy/desktop.outofband.ts`, `src/guide/guide.desktop.ts`.
-- Server and page (~300): Stop, questions, proof of a physical click; test that a local HTTP "yes" is refused.
+- Server and page (~300): Stop, questions, proof that the click is the owner's (mouse, keyboard or Screen Sharing); test that a local HTTP "yes" is refused.
 - Registration (~60).
 
 **Stage 3, from afar (~250):** Telegram, history, queue view.
@@ -149,7 +151,7 @@ Sizes are estimated lines. Each stage: `claude-manager test --changed`, `bunx ts
 **Undo:** turn the feature off, unload the LaunchAgent, delete the helper folder. The leftover rows in macOS settings are his to remove.
 
 ## Risks
-- **Asks too often** when many buttons have no name; T6 measures it before stage 2.
+- **Asks too often** when many buttons have no name; T6: 15% after naming the window's own buttons, measured in four apps.
 - **Judges wrong:** a risky button with a plain name ("OK", "Continue") may pass; dialog text helps but is not perfect.
 - **Screen content goes to the model provider** as pictures of the window in use.
 - **8 GB of memory:** unknown until T4.
