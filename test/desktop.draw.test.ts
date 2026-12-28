@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { HelperError } from "../src/desktop/desktop.client.ts";
+import { orderStrokes } from "../src/desktop/desktop.order.ts";
 import { pathToStrokes } from "../src/desktop/desktop.path.ts";
 import type { ActResult, Point, Probe, RunView, Snap, Step } from "../src/desktop/desktop.types.ts";
 import { A, B, makeRig, NEVER, probeOf, type Rig, see, settle, target, why } from "./desktop.rig.ts";
@@ -22,10 +23,11 @@ const across = (n: number) => Array.from({ length: n }, (_, i) => `M0 ${(i * 40)
 /** The same without lifting the pen: 31 steps each and 2 repeats at a corner, so 33n + 3 points. */
 const zigzag = (n: number) => `M0 0${Array.from({ length: n }, (_, i) => `L${i % 2 ? 0 : 100} ${((i + 1) * 40) / n}`).join("")}`;
 const TWELVE_S = across(21);
+/** What goes to the helper: the lines of `across` lie closer than a drag may take hold, so their order changes. */
 const whole = (path: string): Strokes => {
   const r = pathToStrokes(path, { box: [0, 0, 400, 200], margin: 0.04, flat: 0.1, gap: 4 });
   if (!r.ok) throw new Error(r.error);
-  return r.strokes;
+  return orderStrokes(r.strokes, 16);
 };
 
 /** A canvas that is not in a protected app, unless `over` says so. */

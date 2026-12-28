@@ -70,8 +70,9 @@ wait "Saved"
 
 The steps are `app`, `click`, `double`, `right`, `hover`, `fill`, `type`, `key`, `check`, `uncheck`, `scroll`, `drag`,
 `draw` and `wait`. A step names its button or field as `see` shows it. `draw "<svg path>" in "Canvas"` or
-`draw @file.svg in "Canvas"` draws with the mouse. The rules above hold for each step; the first step that cannot be
-done ends the list, and the command says which one it was.
+`draw @file.svg in "Canvas"` draws with the mouse. Lines that touch are drawn in an order in which none begins on
+another, because some apps would move the line instead. The rules above hold for each step; the first step that cannot
+be done ends the list, and the command says which one it was.
 
 | Command | What it does |
 |---|---|

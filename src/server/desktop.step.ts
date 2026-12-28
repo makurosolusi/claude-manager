@@ -1,5 +1,6 @@
 import { HelperError, type HelperMethod } from "../desktop/desktop.client.ts";
 import { judge, neverApp } from "../desktop/desktop.gate.ts";
+import { orderStrokes } from "../desktop/desktop.order.ts";
 import { pathToStrokes } from "../desktop/desktop.path.ts";
 import type { Act, ActResult, Agent, DesktopStatus, Named, Node, Point, Reason, Rect, Snap, Step } from "../desktop/desktop.types.ts";
 import { type FoundApp, plainName } from "./desktop.apps.ts";
@@ -74,6 +75,8 @@ const APP_WAIT_MS = 5_000, APP_POLL_MS = 100;
 /** Points of a drawing: furthest off the curve, longest step, and the part of the place left free on each side. */
 const DRAW_FLAT = 0.1, DRAW_GAP = 4, DRAW_MARGIN = 0.04;
 const DRAW_GAP_MS = 6;
+/** Points of the screen: a drag beginning this close to a line may take hold of it, and move it. */
+const DRAW_NEAR = 16;
 /** What a point and a line take as measured, with the helper's looks in between. */
 const POINT_MS = 10, STROKE_MS = 200;
 const PART_MS = 5_000, DRAW_MAX_MS = 60_000;
@@ -219,12 +222,13 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     if (!(scale > 0 && Number.isFinite(scale))) return { why: refusal("see-first") };
     const fitted = pathToStrokes(step.path, { box: size ? [0, 0, size.w, size.h] : (step.box ?? null), viewBox: step.viewBox, margin: DRAW_MARGIN, flat: DRAW_FLAT / scale, gap: DRAW_GAP / scale });
     if (!fitted.ok) return bad(fitted.error);
-    const total = costOf(fitted.strokes);
-    if (total > DRAW_MAX_MS) return bad(`This drawing has ${fitted.points} points in ${fitted.strokes.length} lines and takes ${Math.ceil(total / 1000)} s; at most ${DRAW_MAX_MS / 1000} s fit in one step. Draw it smaller or in parts.`);
-    const longest = Math.max(...fitted.strokes.map((s) => costOf([s])));
+    const ordered = orderStrokes(fitted.strokes, DRAW_NEAR / scale);
+    const total = costOf(ordered);
+    if (total > DRAW_MAX_MS) return bad(`This drawing has ${fitted.points} points in ${ordered.length} lines and takes ${Math.ceil(total / 1000)} s; at most ${DRAW_MAX_MS / 1000} s fit in one step. Draw it smaller or in parts.`);
+    const longest = Math.max(...ordered.map((s) => costOf([s])));
     if (longest > LINE_MAX_MS) return bad(`One line of this drawing takes ${Math.ceil(longest / 1000)} s; at most ${LINE_MAX_MS / 1000} s fit in one line. Lift the pen in between (a new M in the path).`);
-    const parts = partsOf(fitted.strokes).map((strokes) => ({ strokes, timeoutMs: Math.max(ACT_MS, helperMs(strokes) + HELPER_EXTRA_MS) }));
-    return act(job, { verb: "draw", snap: snap.id, ...(node ? { at: { ref: node.ref } } : {}), strokes: fitted.strokes }, { send: { gapMs: DRAW_GAP_MS, parts } });
+    const parts = partsOf(ordered).map((strokes) => ({ strokes, timeoutMs: Math.max(ACT_MS, helperMs(strokes) + HELPER_EXTRA_MS) }));
+    return act(job, { verb: "draw", snap: snap.id, ...(node ? { at: { ref: node.ref } } : {}), strokes: ordered }, { send: { gapMs: DRAW_GAP_MS, parts } });
   }
 
   async function pause(job: Job, ms: number): Promise<Stepped> {
