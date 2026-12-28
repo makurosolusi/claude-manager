@@ -6,6 +6,7 @@ import type { HookInput, PolicyResult } from "./policy.types.ts";
 import { callRunsSecret, lineRunsSecret, RUNTIMES } from "./policy.runs.secret.ts";
 import { baseName, type Call, shellCalls, withScripts } from "./policy.shell.ts";
 import { cliTails, cliWords, RUNNERS, touchesSecret } from "./policy.three.ts";
+import { isVaultPath } from "./policy.vault.ts";
 import { isOwnerSendCli, isOwnerSendTool } from "./policy.telegram.photo.ts";
 
 // The owner channel (Telegram) is the owner's alone (H2, H3): no agent session, main or worker, may run the telegram
@@ -157,7 +158,8 @@ function channelCall(call: Call, cwd: string | undefined, net: boolean, photo: b
   if (at >= 0 && cliTails(raw.slice(at + 1)).some(channelCli)) return true;
   // A word that is a command line of its own (`ssh box 'claude-manager nodes feedback-token'`, `sh -c '…'`).
   if (argv.some((w) => /\s/.test(w) && shellCalls(w, "sh").some((c) => channelCli(cliWords(c.argv))))) return true;
-  return touchesSecret(call) && raw.some((w) => HOST_ONLY_SECRETS.some((s) => w.includes(s)));
+  // `raw` too: a path kept in a variable first (`F=~/.claude-manager/secrets/x; jq . "$F"`) is only in the assignment.
+  return [...raw, ...call.ins, ...call.outs].some((w) => HOST_ONLY_SECRETS.some((s) => w.includes(s))) && (touchesSecret(call) || raw.some((w) => isVaultPath(w)));
 }
 
 /** The folder `cd`/`pushd` moves to, from `cwd`; undefined when it can't be read (`cd -`, a variable). */
@@ -181,6 +183,47 @@ export function* callsAt(calls: Call[], cwd: string | undefined, home: string): 
   }
 }
 
+/** A shell, or what hands text to one, as any word of a call (`env bash`, `xargs sh -c`, `docker exec x sh`). */
+const SHELL_WORDS = new Set(["sh", "bash", "rbash", "zsh", "dash", "ash", "ksh", "mksh", "fish", "csh", "tcsh", "pwsh", "powershell", "cmd", "ssh", "sudo", "doas", "su"]);
+/** The same, only as the command itself: elsewhere these are ordinary words (`git add .`). */
+const SHELL_HEADS = new Set([".", "source", "parallel", "at", "batch", "make", "gmake"]);
+/** The parser replaces an `eval` by its script, so it is looked for in the text. */
+const EVAL_RE = /(?<![\w-])(?:eval|iex|invoke-expression)(?![\w-])/i;
+
+/**
+ * A command that may run a heredoc's text as shell: it has a shell anywhere, a program whose name can't be read (`$X`, a glob), or runs a
+ * file that another of its calls names (`cat > x.sh; ./x.sh`). In doubt, true. Not seen: code for python, node or bun that starts a shell.
+ */
+function mayRunText(command: string, calls: Call[]): boolean {
+  if (EVAL_RE.test(command)) return true;
+  if (calls.some((c) => c.raw.some((w) => w.split(/[\s='"`;|&()]+/).some((p) => SHELL_WORDS.has(baseName(p)))))) return true;
+  // One pass each (a hook that runs out of time decides nothing): the words that may name a file, and what each variable is set to.
+  const files = new Set<string>();
+  const vars = new Map<string, Set<string>>();
+  for (const c of calls) {
+    for (const w of [...c.argv.slice(1), ...c.outs]) files.add(baseName(w));
+    for (const w of c.raw) {
+      const [, name, value] = /^(\w+)=([^]*)$/.exec(w) ?? [];
+      if (name !== undefined && value !== undefined) vars.set(name, (vars.get(name) ?? new Set()).add(value));
+    }
+  }
+  const runs = (p: string) => SHELL_HEADS.has(baseName(p)) || /[$*?{]|\[[^\]]+\]/.test(p) || (p !== "" && files.has(baseName(p)));
+  return [...new Set(calls.map((c) => c.argv[0] ?? ""))].some((head) => {
+    const values = vars.get(/^\$\{?(\w+)\}?$/.exec(head)?.[1] ?? "");
+    return values ? files.has(baseName(head)) || [...values].some(runs) : runs(head);
+  });
+}
+
+/** More heredocs than this in one command are not taken out of its text one by one: it is judged as shell. */
+const MAX_BODIES = 50;
+
+/** The command without its heredoc bodies, when no shell of it can run them; else all of it. */
+function outsideBodies(command: string, calls: Call[]): string {
+  const bodies = calls.flatMap((c) => c.docs ?? []);
+  if (bodies.length > MAX_BODIES || mayRunText(command, calls)) return command;
+  return bodies.reduce((t, b) => t.replace(b.text, () => "\n"), command);
+}
+
 /** A shell command that reaches the channel: per call (following `cd`/`pushd`/`popd`), then over its whole text. */
 function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | undefined, photo: boolean, callsOnly = false): boolean {
   const calls = shellCalls(command, dialect);
@@ -192,8 +235,9 @@ function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | und
   }
   if (callsOnly) return false;
   const text = normalisePaths(command.replace(/(?<![\w.-])(?:~|\$HOME|\$\{HOME\})(?=[\\/])/g, home));
-  // Only slashes and stars (`/**` opening a doc comment in a heredoc) is no path in text; as a word of a command, one in a shell's heredoc too, it is.
-  if (NAMED_RE.test(text) || text.split(/[\s'"`=(),;]+/).some((w) => w.length > 1 && isAbsolute(w) && !/^[/*]+$/.test(w) && inTelegramState(w, undefined, home))) return true;
+  const reaches = (t: string, stars: boolean) => t.split(/[\s'"`=(),;]+/).some((w) => w.length > 1 && isAbsolute(w) && (stars || !/^[/*]+$/.test(w)) && inTelegramState(w, undefined, home));
+  // Only slashes and stars (`/**` opening a doc comment) is no path in a heredoc that no shell of this command can run; anywhere else it is.
+  if (NAMED_RE.test(text) || reaches(text, false) || (reaches(text, true) && reaches(normalisePaths(outsideBodies(command, calls)), true))) return true;
   if (withScripts(calls).some((c) => [...c.raw, ...c.ins, ...c.outs].some((w) => inTelegramState(w, undefined, home)))) return true;
   if (API_RE.test(text) && NET_RE.test(text)) return true; // curl, a function or alias wrapping it, a heredoc to a runtime
   if (VERB_RE.test(text) && calls.some((c) => RUNTIMES.test(baseName(c.argv[0] ?? "")))) return true;

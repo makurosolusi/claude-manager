@@ -144,13 +144,16 @@ describe("connection guard", () => {
     for (const command of [
       `${see} '.nodes[] | select(.role=="AXButton") | .name'`, `${see} -r '.nodes[] | select(.role=="AXButton") | .name'`, `${see} ".nodes[] | select(.role==\\"AXButton\\") | .name"`,
       // `[]` with a later `]`: the program read as a glob matched every path that ends in one of the last bracket's letters.
-      `${see} '.nodes[]|select(.role=="AXButton")|[.ref,.role,.name]'`, `${see} -r ".nodes[]|select(.role==\\"AXButton\\")|[.ref,.role,.name]"`, "jq -c '.nodes[]|[.ref,.name]' x.json",
+      `${see} '.nodes[]|select(.role=="AXButton")|[.ref,.role,.name]'`, `${see} -r ".nodes[]|select(.role==\\"AXButton\\")|[.ref,.role,.name]"`, "jq -c '.nodes[]|[.ref,.name]' x.json", `jq '.nodes[] | select(.role=="AXButton")' /tmp/x.json`,
       // Backwards ranges in the brackets: no error either (an error leaves the call without a decision).
       `${see} '.nodes[.b-.a]'`, `${see} '.nodes[]|{t:"title-case"}|[.name]'`, `${see} '[.nodes[]|select(.role|test("[z-a]"))][0].ref'`,
     ]) expect([command, workerCall("Bash", { command }).rule]).not.toEqual([command, "owner:connection"]);
     for (const command of [
       "jq . ~/.claude-manager/claude-connection.json", "jq --slurpfile a ~/.claude-manager/claude-connection.json . x.json", "jq --rawfile a ~/.claude-manager/claude-c*.json . x.json",
       "jq -f ~/.claude-manager/claude-connection.json x.json", "cd ~/.claude-manager && jq . *.json", "jq '.a[]|[.name]' ~/.claude-manager/claude-c*.json", `jq '.a[.b-.a]' "$HOME"/.claude-m*/claude-c*.json`,
+      // Redirected, piped or through a variable, spelled out or as a glob.
+      ...["~/.claude-manager/claude-connection.json", "~/.claude-m*/claude-c*.json"].flatMap((f) => [`jq . < ${f}`, `F=${f}; jq -r '.a[]' "$F"`, `F=${f} && jq . < $F`, `cat ${f} | jq '.[]'`]),
+      `D=~/.claude-manager; jq '.a[]|[.name]' "$D"/claude-c*.json`,
       // Bracket globs that reach the list, `]` or a backwards range inside included.
       "cat ~/.claude-manager/claude-connectio[n].json", "cat ~/.claude-manager/claude-connectio[!x].json", "cat ~/.claude-manager/claude-connectio[a-z].json",
       "cat ~/.claude-manager/claude-connectio[!]x].json", "cat ~/.claude-manager/claude-connectio[^]x].json",

@@ -329,6 +329,38 @@ describe("the telegram state folder (~/.claude-manager/telegram) is closed to ag
     for (const command of ["ls /*", "cp -r /* /tmp/x"]) expect(refused(command)).toEqual([command, false]); // as before: one level reaches no owner-only folder
   });
 
+  test("a heredoc that a shell on the command can run is read as shell, `/**` included; one for a file or a runtime is not", () => {
+    const refused = (command: string) => [command, usesOwnerChannel({ tool_name: "Bash", tool_input: { command }, cwd: home.home })];
+    const fed = (line: string, after = "") => `${line}\ncat /**\nEOF${after}`;
+    const f = "/tmp/claude/x.sh";
+    for (const command of [
+      ...["sh", "bash", "zsh", "dash", "ksh", "fish", "/bin/bash", "env bash", "/usr/bin/env -i sh -s", "xargs -I{} sh -c '{}'", "ssh box", "sudo sh", "sudo tee x", "tee x | sh", "source /dev/stdin", ". /dev/stdin",
+        "parallel", "while read -r l; do $l; done", "while read -r l; do eval \"$l\"; done", "$SHELL", "b\"as\"h", "/bin/ba?h", "(bash)", "{ bash; }", "docker exec -i x sh"].map((to) => fed(`cat <<'EOF' | ${to}`)),
+      fed("bash <<EOF"), fed("sh -s <<'EOF'"), fed("cat <<EOF | tee x | sh"), fed(`cat <<EOF > ${f} && bash ${f}`), fed(`cat > ${f} <<'EOF'`, `\nbash ${f}`), fed(`cat > ${f} <<'EOF'`, `\nchmod +x ${f}; ${f}`),
+      fed(`F=${f}; cat > $F <<'EOF'`, "\nchmod +x $F && $F"), fed(`F=${f}; cat > ${f} <<'EOF'`, "\n$F"), fed("cat > x.sh <<'EOF'", "\n./x.sh"), fed("B=bash; cat <<'EOF' | $B"), fed("alias b=bash; cat <<'EOF' | b"),
+      fed("f() { bash; }; cat <<'EOF' | f"), fed("bash <(cat <<'EOF'", "\n)"), fed("bash -c \"$(cat <<'EOF'", "\n)\""), fed("eval \"$(cat <<'EOF'", "\n)\""), fed("source <(cat <<'EOF'", "\n)"), "bash <<< 'cat /**'",
+      `python3 -c 'import glob; print(glob.glob("/**"))'`, // not in a heredoc: as before
+    ]) expect(refused(command)).toEqual([command, true]);
+    const doc = "/** Adds one. */\nexport const a = 1;\n/**\n * Two lines, for bash.\n */";
+    for (const command of [
+      `cat > /tmp/claude/x.ts <<'EOF'\n${doc}\nEOF`, `cat > /tmp/claude/x.ts <<'EOF'\n${doc}\nEOF\ngit add . && bun test x.test.ts`, `cat <<'EOF' | tee src/a.ts\n${doc}\nEOF`,
+      `python3 - <<'EOF'\n${doc}\nEOF`, `B=/opt/bun; $B - <<'EOF'\n${doc}\nEOF`,
+    ]) expect(refused(command)).toEqual([command, false]);
+    // A hook that runs out of time decides nothing: many calls after such a heredoc stay fast.
+    const started = performance.now();
+    usesOwnerChannel({ tool_name: "Bash", tool_input: { command: `cat > a.ts <<'EOF'\n${doc}\nEOF\n${Array.from({ length: 8000 }, (_, i) => `V${i}=a; p${i} w${i}`).join("; ")}` }, cwd: home.home });
+    usesOwnerChannel({ tool_name: "Bash", tool_input: { command: `cat > a.ts <<'EOF'\n${doc}\nEOF\n`.repeat(2000) }, cwd: home.home });
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  test("a token file read through jq is refused, piped, redirected or through a variable", () => {
+    for (const file of ["~/.claude-manager/telegram/dashboard.key", "~/.claude-manager/tele*/dashboard.key", "~/.claude-manager/secrets/telegram-bot-token"]) {
+      for (const command of [`jq . ${file}`, `jq . < ${file}`, `F=${file}; jq -r '.a[]' "$F"`, `F=${file} && jq . < $F`, `cat ${file} | jq '.[]'`, `jq --rawfile a ${file} . x.json`]) {
+        for (const input of [MAIN, WORKER]) expect([command, hook({ tool_name: "Bash", tool_input: { command }, ...input }, snapshotFor("off")).decision]).toEqual([command, "deny"]);
+      }
+    }
+  });
+
   test("Read, Edit, Write, Grep and Glob on it are denied, by absolute path and relative to a cwd inside it", () => {
     const db = join(appDir(), "telegram", "telegram.db");
     const calls: HookInput[] = [
