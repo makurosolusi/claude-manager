@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { HelperError } from "../src/desktop/desktop.client.ts";
 import { pathToStrokes } from "../src/desktop/desktop.path.ts";
 import type { ActResult, Point, Probe, RunView, Snap, Step } from "../src/desktop/desktop.types.ts";
-import { A, makeRig, NEVER, probeOf, type Rig, see, target, why } from "./desktop.rig.ts";
+import { A, B, makeRig, NEVER, probeOf, type Rig, see, settle, target, why } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
 
 // `draw`: one drawing is judged once and goes out in parts of about 5 s. The canvas is 400 x 200 points.
@@ -67,6 +68,58 @@ test("Stop during part 2: no part 3, the drawing had begun, no rest", async () =
   await see(r);
   expect(why(await goOn(r))).toBe("see-first");
   expect(sent(r)).toHaveLength(2);
+});
+
+/** An action stays on its way until it is cancelled, as with the real helper. */
+function endless(r: Rig) {
+  let end = () => {};
+  r.rig.on.act = () => new Promise((_, reject) => (end = () => reject(new HelperError("helper", "The action was ended.", undefined, { began: true }))));
+  r.rig.on.cancel = () => (end(), {});
+}
+
+test("a release during a drawing: one cancel, no part 2, and the next agent can start at once", async () => {
+  const r = canvas();
+  endless(r);
+  const going = list(r, [draw(TWELVE_S)]);
+  await settle();
+  // Another agent's release and a killed command that only waits its turn end nothing.
+  await r.broker.agent({ agent: B, do: "release" });
+  const other = new AbortController();
+  const queued = r.broker.agent({ agent: A, do: "see", image: false }, other.signal);
+  await settle();
+  other.abort();
+  await settle();
+  expect(r.rig.count("cancel")).toBe(0);
+  await r.broker.agent({ agent: A, do: "release" });
+  await see(r, B);
+  expect(runOf(await going).stop!.why).toMatchObject({ began: true });
+  await queued;
+  expect([r.rig.count("cancel"), sent(r).length]).toEqual([1, 1]);
+  expect(r.broker.view().user).toEqual(B);
+});
+
+test("a release with nothing on its way sends no cancel, nor does a drawing that ends by itself", async () => {
+  const r = canvas();
+  expect(runOf(await list(r, [draw(TWELVE_S)])).stop).toBeUndefined();
+  await r.broker.agent({ agent: A, do: "release" });
+  expect(r.rig.count("cancel")).toBe(0);
+});
+
+test("the command dies during a drawing, or during a single drag: one cancel, nothing more is drawn", async () => {
+  const drag = async (r: Rig, signal: AbortSignal) => r.broker.agent({ agent: A, do: "act", act: { verb: "drag", snap: await see(r), at: { ref: 1 }, to: { ref: 2 } } }, signal);
+  const drawing = (r: Rig, signal: AbortSignal) => r.broker.agent({ agent: A, do: "run", steps: [draw(TWELVE_S)] }, signal);
+  for (const start of [drag, drawing]) {
+    const r = canvas({ to: target("Shelf", { role: "AXImage" }) });
+    endless(r);
+    const gone = new AbortController();
+    const going = start(r, gone.signal);
+    await settle();
+    expect(sent(r)).toHaveLength(1);
+    gone.abort();
+    await going;
+    await r.rig.advance(2_000);
+    expect([r.rig.count("cancel"), sent(r).length]).toEqual([1, 1]);
+  }
 });
 
 test("in a protected app: one question for the whole drawing; after Yes all parts go", async () => {

@@ -136,7 +136,7 @@ test("an app agents may not touch: never, whether it has to be opened or is in f
   r.rig.front = { ...r.rig.front, app: guarded.name, bundleId: guarded.bundleId };
   expect(reason(runOf(await list(r, app("SecurityAgent"))))).toBe("never");
   expect(r.rig.opened).toEqual([]);
-  expect(r.rig.audits).toEqual([1, 2].map(() => ({ verb: "app", decision: "deny", agent: A, app: "SecurityAgent", note: "never" })));
+  expect(r.rig.audits.filter((a) => a.verb !== "see")).toEqual([1, 2].map(() => ({ verb: "app", decision: "deny", agent: A, app: "SecurityAgent", note: "never" })));
 });
 
 test("an opened app that does not come to the front within 5 s: other-app, and its rest can go on", async () => {

@@ -26,6 +26,8 @@ const NO_STATE = "This is no checkbox or switch, so it cannot be checked or unch
 const RADIO_OFF = "A radio button cannot be unchecked. Choose another one of its group.";
 const NO_LOOK = "You have no look to show the picture of. Run `desktop see`.";
 const MAYBE_DONE = "Part of this step may already have happened: check before you do it again.";
+/** What a Stop ends a wait with. The helper's own answer is always another error, so the two can be told apart. */
+const CUT = new HelperError("stopped", "stopped");
 
 /** What the page shows; who may answer and watch depends on the request (desktop.api.ts). */
 export type DesktopView = Omit<DesktopStatus, "canAnswer" | "canWatch">;
@@ -69,6 +71,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
   let tail: Promise<unknown> = Promise.resolve();
   /** Work on the Mac that runs right now. */
   let busy = 0;
+  /** Whose `act` the helper has not answered yet. */
+  let acting: Turn | null = null;
   /** Counts every Stop: work begun before one never goes on after it. */
   let epoch = 0;
   /** Counts whatever else ends work: the owner's hand, a locked screen, a lost connection, a change of hands. */
@@ -284,7 +288,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     resumeDue = false;
     const helper = link.live();
     if (helper) stopSent = tell(helper, "stop"); // it closes its card too
-    for (const cut of [...cuts]) cut(new HelperError("stopped", "stopped"));
+    for (const cut of [...cuts]) cut(CUT);
     cuts.clear();
     runs.nudge();
     syncNote();
@@ -633,6 +637,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
         expect = next.probe.hash;
       }
       let same: boolean | null | undefined;
+      acting = turn;
       try {
         ({ typed, same } = await request<{ typed?: number; same?: boolean | null }>("act", { act: part(i), expect, ...(send ? { gapMs: send.gapMs } : {}) }, send?.parts[i]!.timeoutMs));
       } catch (err) {
@@ -642,7 +647,11 @@ export function createDesktopBroker(deps: BrokerDeps) {
           forget();
           return { ...halfDone(r.typed), began: true };
         }
-        return r.began || r.typed || i > 0 ? begun(r) : r;
+        // After a Stop `r` no longer says it: only an answer of the helper itself can say that nothing had begun.
+        const silent = err === CUT || !(err instanceof HelperError) || err.code === "helper";
+        return silent || err.began || r.typed || i > 0 ? begun(r) : r;
+      } finally {
+        acting = null;
       }
       sync();
       if (epoch !== was.epoch) {
@@ -658,6 +667,13 @@ export function createDesktopBroker(deps: BrokerDeps) {
     log(typed);
     asks.tellOnce(agent.id); // it went on: an older No is no news any more
     return { ok: true, ...(typed === undefined ? {} : { typed }) };
+  }
+
+  /** Ends what the helper does for this turn right now and lets go of the button. Not a Stop: the next request works. */
+  function cancel(turn: Turn) {
+    if (acting !== turn) return;
+    acting = null; // once is enough
+    link.live()?.call("cancel").catch((err) => console.error(`desktop: cancel: ${errorText(err)}`));
   }
 
   const begun = (r: Refusal): Refusal => ({ ...r, message: `${r.message} ${MAYBE_DONE}`, began: true });
@@ -693,6 +709,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       asks.drop();
       closeCard(q.id);
     }
+    if (acting?.agent.id === agent.id) cancel(acting);
     runs.drop(agent.id);
     lock.release(agent);
     holderChanged();
@@ -715,7 +732,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     }
   }
 
-  /** `signal`: the command stopped waiting. What was sent to the helper before that runs to its end. */
+  /** `signal`: the command stopped waiting. An action on its way ends then; a look runs to its end. */
   async function agentCall(call: AgentCall, signal?: AbortSignal): Promise<ActResult> {
     if (on()) wake();
     const agent = known(call.agent);
@@ -737,7 +754,13 @@ export function createDesktopBroker(deps: BrokerDeps) {
       if (no) return no;
       const turn: Turn = { agent, was: mark(), gone: () => signal?.aborted === true };
       if (call.do === "see") return see(turn, call.image, call.area);
-      return act(turn, (call as Extract<AgentCall, { do: "act" }>).act); // the only one left; TypeScript cannot rule out "release" | "wait"
+      const left = () => cancel(turn);
+      signal?.addEventListener("abort", left);
+      try {
+        return await act(turn, (call as Extract<AgentCall, { do: "act" }>).act); // the only one left; TypeScript cannot rule out "release" | "wait"
+      } finally {
+        signal?.removeEventListener("abort", left);
+      }
     });
   }
 
@@ -756,7 +779,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   const runs = createRuns({
-    deps, mark, recheck, inTurn, request, cuttable, failed, act, take, lookOf, show, blocked,
+    deps, mark, recheck, inTurn, request, cuttable, failed, act, cancel, take, lookOf, show, blocked,
     newest: (agent) => found ?? (look?.agent === agent.id ? look.snap.id : null),
     found: (id) => void (found = id),
     touch: (agent) => lock.touch(agent),

@@ -15,6 +15,7 @@ const ASK_AGAIN_MS = 3_000;
 const KEEP_MS = 600_000;
 const UNKNOWN = "This list is no longer running. Run `claude-manager desktop see`.";
 const NO_REST = "There is no rest of a list to go on with. Run `claude-manager desktop see` and send the steps that are left.";
+const NOT_BEGUN = "Nothing of this list was done: the owner is still asked about the list before it, and `--rest` goes on with that one. Send this list again after it.";
 /** After these nothing is kept: the step may have happened, or the owner ended it all. */
 const NO_REST_AFTER: ReadonlySet<Reason> = new Set<Reason>(["helper", "stopped", "locked"]);
 
@@ -22,6 +23,8 @@ export interface RunHost extends StepHost {
   mark(): Mark;
   inTurn<T>(work: () => Promise<T>): Promise<T>;
   take(turn: Turn): Promise<{ snap: Snap } | { no: Refusal }>;
+  /** Ends the action this turn has on its way, if any. */
+  cancel(turn: Turn): void;
   blocked(): Reason | null;
 }
 
@@ -107,6 +110,7 @@ export function createRuns(host: RunHost) {
     run.quietSince = deps.now();
     if (signal?.aborted && !run.waiting) {
       run.left = true;
+      host.cancel(run.job.turn);
       nudge();
     }
     return view(run, after);
@@ -132,7 +136,8 @@ export function createRuns(host: RunHost) {
     try {
       stop = await stepAll(run);
       if (stop) run.stop = { line: run.steps[run.done.length]!.line, ...stop };
-      if (stop) await keepRest(run, stop.why);
+      if (stop && "refused" in stop.why && stop.why.refused === "asking" && !run.done.length && kept()) run.stop!.why = { ...stop.why, message: NOT_BEGUN };
+      else if (stop) await keepRest(run, stop.why);
       if (!stop || !isHelper(stop)) run.snap = await lastLook(run);
     } catch (err) {
       console.error(`desktop: list ${run.id}, step ${run.before + run.done.length + 1} of ${run.before + run.steps.length}: ${errorText(err)}`);
@@ -198,6 +203,7 @@ export function createRuns(host: RunHost) {
     const got = await host.take(turn);
     if ("no" in got) return;
     const { image: _image, ...snap } = got.snap;
+    deps.audit({ verb: "see", decision: "allow", agent: turn.agent, app: snap.app });
     return snap;
   }
 
@@ -245,7 +251,10 @@ export function createRuns(host: RunHost) {
       runs.clear();
     },
     tick() {
-      for (const [id, run] of runs) if (run.over !== null && deps.now() - run.over >= KEEP_MS) runs.delete(id);
+      for (const [id, run] of runs) {
+        if (run.over === null && run.job.turn.gone()) host.cancel(run.job.turn); // its command ended between two calls
+        if (run.over !== null && deps.now() - run.over >= KEEP_MS) runs.delete(id);
+      }
     },
   };
 }

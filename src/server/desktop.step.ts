@@ -1,5 +1,5 @@
 import { HelperError, type HelperMethod } from "../desktop/desktop.client.ts";
-import { neverApp, protectedApp } from "../desktop/desktop.gate.ts";
+import { judge, neverApp } from "../desktop/desktop.gate.ts";
 import { pathToStrokes } from "../desktop/desktop.path.ts";
 import type { Act, ActResult, Agent, DesktopStatus, Named, Node, Point, Reason, Rect, Snap, Step } from "../desktop/desktop.types.ts";
 import { type FoundApp, plainName } from "./desktop.apps.ts";
@@ -93,6 +93,12 @@ const NO_APP_NOW: ReadonlySet<Reason> = new Set<Reason>(["off", "unsupported", "
 const isNamed = (at: Point | Named | undefined): at is Named => at !== undefined && "name" in at;
 const bad = (what: string): Stopped => ({ why: refusal("bad-input", { what }) });
 
+/** A search scrolls by itself only where the rules let a `scroll` go without a question. */
+function mayScroll(agent: Agent, { pid, app, bundleId, title }: Front): boolean {
+  const target = { role: "", subrole: "", name: "", help: "", context: [], secure: false, trash: false };
+  return "go" in judge({ verb: "scroll", snap: "front", at: { ref: 0 }, dx: 0, dy: 1 }, { hash: "", spot: "", pid, app, bundleId, title, target }, new Set(), agent);
+}
+
 export type Stepper = ReturnType<typeof createStepper>;
 
 /** `sleep` ends early when something happens that a list must look at. */
@@ -132,7 +138,15 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     return ended(job);
   }
 
-  async function find(job: Job, named: Named, { ms = FIND_MS, scroll = !protectedApp(job.bound!.bundleId, job.bound!.app), ...more }: { ms?: number; scroll?: boolean; to?: Named; gone?: true } = {}): Promise<Snap | Stopped> {
+  /** Looks for it; `still`: without scrolling. The window is asked for anew, a step before may have changed its page. */
+  async function find(job: Job, named: Named, { ms = FIND_MS, still = false, ...more }: { ms?: number; still?: boolean; to?: Named; gone?: true } = {}): Promise<Snap | Stopped> {
+    let scroll = false;
+    if (!still) {
+      const got = await front(job.turn);
+      const no = "no" in got ? got.no : ended(job);
+      if (no) return { why: no };
+      scroll = "front" in got && mayScroll(job.turn.agent, got.front);
+    }
     for (let left = Math.min(ms, job.until - deps.now()); ; ) {
       const wait = Math.min(FIND_MS, left);
       left -= wait;
@@ -298,7 +312,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
       case "pause": return pause(job, step.ms);
       case "wait": {
         host.show(job.turn, "wait", step.for.name, job.bound!.app);
-        const got = await find(job, step.for, { ms: step.ms, scroll: false, ...(step.gone ? { gone: true } : {}) });
+        const got = await find(job, step.for, { ms: step.ms, still: true, ...(step.gone ? { gone: true } : {}) });
         return "why" in got ? got : {};
       }
     }

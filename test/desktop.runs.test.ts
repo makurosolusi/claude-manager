@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { HelperError } from "../src/desktop/desktop.client.ts";
 import { badSteps } from "../src/desktop/desktop.gate.ts";
 import type { ActResult, Agent, Ask, Named, Probe, Reason, RunView, Step, StepAct } from "../src/desktop/desktop.types.ts";
+import { runText } from "../src/desktop/desktop.look.ts";
 import { REFUSAL_TEXT } from "../src/desktop/desktop.words.ts";
 import { halfDone, inList, refusal } from "../src/server/desktop.say.ts";
 import { A, B, makeRig, NEVER, probeOf, type Rig, see, settle, target, wait, why } from "./desktop.rig.ts";
@@ -71,7 +72,8 @@ test("1: three steps that pass: all done, with a look at the end and one audit l
   expect(got.stop).toBeUndefined();
   expect(got.snap!.image).toBeUndefined();
   expect(pressed(r)).toBe(3);
-  expect(r.rig.audits.map((a) => `${a.verb}:${a.decision}`)).toEqual(["click:allow", "type:allow", "click:allow"]);
+  expect(r.rig.audits.map((a) => `${a.verb}:${a.decision}`)).toEqual(["click:allow", "type:allow", "click:allow", "see:allow"]);
+  expect(r.rig.audits.at(-1)).toEqual({ verb: "see", decision: "allow", agent: A, app: "Mail" });
   expect(r.broker.view().action).toMatchObject({ verb: "click", name: "Reload", step: { n: 3, of: 3 } });
   // Each act carries the hash of its own probe.
   expect(r.rig.calls.filter((c) => c.m === "act").map((c) => c.fields.expect)).toEqual(["h-Name", "h-Reload", "h-Reload"]);
@@ -491,7 +493,114 @@ test("a step that fails in an unexpected way may have happened: no rest", async 
   expect(why(await goOn(r))).toBe("see-first");
 });
 
-test("a field that shows something else ends the list as begun", async () => {
+test("Stop while a press is on its way: that step may have happened, the one after it is not done", async () => {
+  const r = makeRig();
+  onScreen(r);
+  r.rig.on.act = () => (pressed(r) === 2 ? NEVER : {});
+  const steps = [press("Name"), press("Reload"), press("Close")];
+  const going = run(r, steps);
+  await settle();
+  r.broker.stop();
+  const got = listOf(await going);
+  const told = runText(got, new Map(steps.map((s) => [s.line, s.text])), false); // first: Bun's toMatchObject writes into what it reads
+  expect(told.split("\n")).toContain("Not done: 3 click");
+  expect(told).toContain("may already have happened");
+  expect(got.stop).toMatchObject({ line: 2, why: { refused: "stopped", began: true } });
+  await r.broker.allow(true);
+  expect(why(await goOn(r))).toBe("see-first");
+});
+
+test("Stop before the press was sent, or the helper's own no: the step has not begun", async () => {
+  const r = makeRig();
+  onScreen(r);
+  r.rig.on.probe = () => NEVER;
+  const going = run(r, [press("Name")]);
+  await settle();
+  r.broker.stop();
+  const before = listOf(await going);
+  expect(reason(before)).toBe("stopped");
+  expect(before.stop!.why).not.toHaveProperty("began");
+  for (const code of ["stopped", "changed", "see-first"] as const) {
+    const r = makeRig();
+    onScreen(r);
+    r.rig.on.act = () => Promise.reject(new HelperError(code, code));
+    const got = listOf(await run(r, [press("Name")]));
+    expect(reason(got)).toBe(code);
+    expect(got.stop!.why).not.toHaveProperty("began");
+  }
+});
+
+test("two lists at once, the first asks at step 3: its rest is kept, and the second says that nothing of it was done", async () => {
+  const r = makeRig();
+  onScreen(r);
+  const first = run(r, [press("Name"), press("Reload"), press("Send"), press("Close")]);
+  const second = run(r, [press("Other"), press("Last")]);
+  expect(listOf(await first).stop).toMatchObject({ line: 3, why: { held: { name: "Send" } } });
+  const got = listOf(await second);
+  expect(got).toMatchObject({ done: [], stop: { line: 5, why: { refused: "asking", message: expect.stringContaining("Nothing of this list was done") } } });
+  yes(r);
+  const then = listOf(await goOn(r));
+  expect(then.stop).toBeUndefined();
+  expect(lines(then.done)).toEqual([3, 4]);
+  expect(then.of).toBe(4);
+});
+
+test("a search by name scrolls only where a single scroll would go", async () => {
+  const cases: [Partial<Rig["rig"]["front"]>, boolean][] = [
+    [{}, true],
+    [{ app: "Safari", bundleId: "com.apple.Safari", title: "claude-manager" }, false],
+    [{ app: "Safari", bundleId: "com.apple.Safari", title: "Mouse & keyboard · claude-manager" }, false],
+    [{ app: "Terminal", bundleId: "com.apple.Terminal" }, false],
+  ];
+  for (const [front, scroll] of cases) {
+    const r = makeRig();
+    onScreen(r);
+    r.rig.front = { ...r.rig.front, ...front };
+    await run(r, [press("Kirim")]);
+    expect([front.title, r.rig.last("find")]).toEqual([front.title, expect.objectContaining({ scroll })]);
+  }
+  // A step of the list itself brought the dashboard's page to the front.
+  const r = makeRig();
+  onScreen(r);
+  r.rig.on.act = () => ((r.rig.front = { ...r.rig.front, title: "claude-manager" }), {});
+  await run(r, [press("Tab"), press("Kirim")]);
+  expect(r.rig.calls.filter((c) => c.m === "find").map((c) => c.fields.scroll)).toEqual([true, false]);
+});
+
+test("the command is ended: in a pause between steps the helper gets no cancel, during a press exactly one", async () => {
+  for (const during of ["pause", "press"]) {
+    const r = makeRig();
+    onScreen(r);
+    if (during === "press") r.rig.on.act = () => NEVER;
+    const gone = new AbortController();
+    const going = run(r, [press("Name"), rest(2_000), press("Reload")], { signal: gone.signal });
+    await settle();
+    gone.abort();
+    await going;
+    await r.rig.advance(5_000);
+    expect([during, r.rig.count("cancel")]).toEqual([during, during === "press" ? 1 : 0]);
+    expect(pressed(r)).toBe(1);
+  }
+});
+
+test("nobody asks again during a press: one cancel once the time for that is over; a command that waits for its turn cancels nothing", async () => {
+  const r = makeRig();
+  onScreen(r);
+  r.rig.on.act = () => NEVER;
+  const going = run(r, [press("Name")]);
+  const gone = new AbortController();
+  const queued = r.broker.agent({ agent: A, do: "run", steps: [press("Reload")] }, gone.signal);
+  await settle();
+  gone.abort();
+  await queued;
+  await r.rig.advance(10_000);
+  expect(listOf(await going).more).toBe(true);
+  expect(r.rig.count("cancel")).toBe(0);
+  await r.rig.advance(5_000);
+  expect(r.rig.count("cancel")).toBe(1);
+});
+
+test("a field that shows something else ends the list as begun",async () => {
   const r = makeRig();
   onScreen(r, { Name: { target: target("Name", { role: "AXTextField" }) } });
   r.rig.on.act = () => ({ typed: 4, same: false });
