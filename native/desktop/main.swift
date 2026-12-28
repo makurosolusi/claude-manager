@@ -1,0 +1,193 @@
+// claude-manager's Desktop helper: the only hands and eyes on this Mac, and the brake. It answers our dashboard and nobody
+// else, starts no other program, and does nothing by itself. Contract: docs/plans/desktop-build-t2081.md.
+import AppKit
+
+final class Helper {
+  let brake = Brake(), hands: Hands, camera = Camera(), held: Held
+  private let tap: Tap, eyes: Eyes
+  /// One look or action at a time. Stop, resume, quit and the card never wait for it.
+  private let work = DispatchQueue(label: "work", qos: .userInteractive), pictures = DispatchQueue(label: "pictures"), asking = DispatchQueue(label: "asking")
+  private let events = DispatchQueue(label: "events", qos: .userInteractive)
+  private let state = NSLock()
+  private var conn: Conn?, ending: DispatchWorkItem?, known: Grants?, cardOpen = false, watch: Watch?
+  private var card: Card!
+
+  init(folder: URL) {
+    held = Held(folder: folder)
+    held.releaseLeftover(post: world.post) // before anything else
+    tap = Tap(brake); hands = Hands(brake: brake, held: held, post: world.post); eyes = world.eyes(camera)
+    card = Card(brake: brake, opened: { [weak self] v in self?.sync { self?.cardOpen = v } }) { [weak self] ask, yes in self?.tell(["ev": "card", "ask": ask, "yes": yes]) }
+    brake.onOwner = { [weak self] first in self?.events.async { self?.hands.release(); self?.eyes.forget(); if first { self?.tell(["ev": "owner"]) } } }
+    brake.onEsc = { [weak self] in self?.events.async { self?.halt(); self?.tell(["ev": "stop"]) } }
+    brake.set(locked: world.locked())
+    watch = Watch(locked: { [weak self] v in
+      self?.brake.set(locked: v)
+      if v { self?.hands.release() }
+      self?.tell(["ev": "screen", "locked": v])
+    }, grants: { [weak self] in _ = self?.grants() })
+    leaveSoon()
+  }
+
+  private func sync<T>(_ f: () -> T) -> T { state.lock(); defer { state.unlock() }; return f() }
+  private func tell(_ v: Json) { sync { conn }?.send(v) }
+  /// Everything ends now: button up, no more letters, question gone.
+  private func halt() { hands.release(); eyes.forget(); closeCard(nil) }
+  private func closeCard(_ ask: String?) { DispatchQueue.main.async { self.card.close(ask) } }
+
+  // MARK: connection
+
+  /// The newest connection counts. Both were proven to be the dashboard; an older one is a leftover of its restart.
+  func attach(_ c: Conn) {
+    let old = sync { () -> Conn? in let o = conn; conn = c; ending?.cancel(); ending = nil; return o }
+    if let old { brake.newEpoch(); halt(); old.close() }
+    c.read({ [weak self] in self?.receive($0, c) }, onEnd: { [weak self] in self?.detach(c) })
+  }
+  private func detach(_ c: Conn) {
+    guard sync({ () -> Bool in if conn !== c { return false }; conn = nil; return true }) else { return }
+    brake.newEpoch(); halt(); leaveSoon()
+  }
+  private func leaveSoon() {
+    let w = DispatchWorkItem { [weak self] in self?.leave() }
+    sync { ending?.cancel(); ending = w }
+    DispatchQueue.global().asyncAfter(deadline: .now() + world.lingerSeconds, execute: w)
+  }
+  /// Lets go of everything first. launchd starts us again with the next connection.
+  func leave() { brake.set(stopped: true); hands.release(); exit(0) }
+
+  // MARK: messages
+
+  private func receive(_ v: Json, _ c: Conn) {
+    let id = v["id"]
+    guard id is String || integer(id) != nil, let id else { return c.send(["id": NSNull(), "ok": false, "code": Reason.badInput.rawValue, "message": "The request has no id."]) }
+    let run = brake.run(ms: 8_000) // the dashboard gives up after 9 seconds; nothing may happen after that
+    func on(_ q: DispatchQueue?, _ f: @escaping () throws -> Json) {
+      let job = {
+        do { c.send(try f().merging(["id": id, "ok": true]) { $1 }) } catch let e as Refused {
+          var out: Json = ["id": id, "ok": false, "code": e.code.rawValue, "message": e.message]
+          if let n = e.typed { out["typed"] = n }
+          c.send(out)
+        } catch { c.send(["id": id, "ok": false, "code": Reason.helper.rawValue, "message": error.localizedDescription]) }
+      }
+      if let q { q.async(execute: job) } else { job() }
+    }
+    switch v["m"] as? String {
+    case "hello": on(asking) { ["version": helperVersion, "grants": self.grants().json] }
+    case "grants": on(asking) { self.grants().json }
+    case "ask-grant": on(nil) {
+      guard let which = v["which"] as? String, ["ax", "screen"].contains(which) else { throw bad("Which permission: ax or screen.") }
+      DispatchQueue.main.async { world.ask(which) }
+      return [:]
+    }
+    case "see": on(work) {
+      guard let image = boolean(v["image"]) else { throw bad("image is true or false.") }
+      try self.ready(run)
+      defer { self.leaveIfLarge() }
+      return ["snap": try self.eyes.see(image: image)]
+    }
+    case "probe": on(work) { try self.ready(run); return ["probe": try self.eyes.look(try Act(v["act"])).json] }
+    case "act": on(work) { ["typed": try self.act(v, run)].compactMapValues { $0 } }
+    case "frame": on(pictures) {
+      guard !world.locked() else { throw Refused(.locked, "The Mac is locked.") }
+      guard world.ax() else { throw self.lost("Accessibility is off, so password fields could not be found.") }
+      defer { self.leaveIfLarge() }
+      let p = try self.camera.screen()
+      return ["data": p.jpeg.base64EncodedString(), "w": p.w, "h": p.h]
+    }
+    case "card": on(DispatchQueue.main) {
+      let q = try Question(v)
+      guard !world.locked() else { throw Refused(.locked, "The Mac is locked.") }
+      // Without the tap nobody could tell the owner's click from a program's.
+      guard world.brakeReady(self.tap, max(0, q.untilMs / 1000 - Date().timeIntervalSince1970) + 5) else { throw self.lost("Accessibility is off, so the answer could not be checked.") }
+      guard self.sync({ self.conn === c }) else { throw Refused(.helper, "The connection ended.") }
+      self.card.show(q)
+      return [:]
+    }
+    case "card-close": on(nil) { guard let ask = v["ask"] as? String else { throw bad("The question has no id.") }; self.closeCard(ask); return [:] }
+    case "stop": brake.set(stopped: true); halt(); on(nil) { [:] }
+    case "resume": brake.set(stopped: false); on(nil) { [:] }
+    case "quit": on(nil) { [:] }; leave()
+    default: on(nil) { throw bad("Unknown message.") }
+    }
+  }
+
+  // MARK: the work
+
+  /// What every look and action needs. In this order: a locked Mac says so before a missing permission does.
+  private func ready(_ run: Run) throws {
+    let locked = world.locked()
+    brake.set(locked: locked)
+    if locked { throw Refused(.locked, "The Mac is locked.") }
+    guard world.ax() else { throw lost("Accessibility is off.") }
+    guard world.brakeReady(tap, 130) else { throw Refused(.permission, "macOS gave no working brake, so nothing may act.") }
+    try brake.check(run)
+  }
+
+  /// Every check again, although the dashboard made them: what counts is what is true at the moment of the click.
+  private func act(_ v: Json, _ run: Run) throws -> Int? {
+    let act = try Act(v["act"])
+    guard let expect = v["expect"] as? String, !expect.isEmpty else { throw bad("The action has no expected target.") }
+    try ready(run)
+    let asked = { [self] in if sync({ cardOpen }) { throw Refused(.asking, "A question is open.") } }
+    func same() throws -> Look {
+      try asked()
+      let look = try eyes.look(act)
+      if look.secure { throw Refused(.secure, "This is a password field.") }
+      guard look.hash == expect else { throw Refused(.changed, "The screen changed.") }
+      return look
+    }
+    let look = try same()
+    do {
+      try hands.perform(act, at: look.at, to: look.to, run: run, again: { _ = try same() }, still: {
+        try asked()
+        if world.locked() { throw Refused(.locked, "The Mac is locked.") }
+        try eyes.still(act)
+      })
+    } catch let e as Refused { throw act.verb == .type ? Refused(e.code, e.message, typed: hands.typed) : e }
+    return act.verb == .type ? hands.typed : nil
+  }
+
+  /// The real state; tells the dashboard when it differs from the last one.
+  @discardableResult private func grants() -> Grants {
+    // No picture can be taken of a locked Mac; that is not a lost permission.
+    let now = Grants(ax: world.ax(), screen: world.locked() ? sync { known?.screen } ?? CGPreflightScreenCaptureAccess() : world.screen(camera))
+    let before = sync { () -> Grants? in let k = known; known = now; return k }
+    if let before, before != now { tell(now.json.merging(["ev": "grants"]) { $1 }) }
+    return now
+  }
+  private func lost(_ message: String) -> Refused { asking.async { self.grants() }; return Refused(.permission, message) }
+
+  /// Above 150 MB we start afresh, after the answer went out. Never during an action, which holds the work queue, or under an open question.
+  private func leaveIfLarge() {
+    guard memoryMb() > 150, !sync({ cardOpen }) else { return }
+    asking.asyncAfter(deadline: .now() + 0.2) { self.work.async { log("over 150 MB, starting afresh"); self.leave() } }
+  }
+}
+
+func serve(_ socket: Int32, folder: URL) -> Never {
+  signal(SIGPIPE, SIG_IGN)
+  AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.5) // for every call: an app that hangs must not hang us
+  let app = NSApplication.shared
+  app.setActivationPolicy(.accessory)
+  let helper = Helper(folder: folder)
+  let ends = [SIGTERM, SIGINT, SIGHUP].map { s -> DispatchSourceSignal in
+    signal(s, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: s, queue: .global(qos: .userInteractive))
+    source.setEventHandler { helper.leave() }
+    source.resume()
+    return source
+  }
+  acceptLoop(socket, allowed: { world.allowed($0) }) { helper.attach($0) }
+  withExtendedLifetime(ends) { app.run() }
+  exit(0)
+}
+
+#if CM_TRIAL
+trialMain()
+#else
+guard let socket = launchdSocket(), let folder = socketFolder(socket) else {
+  // Started by hand: there is nobody to answer, and nothing is touched.
+  log("not started by launchd; version \(helperVersion)")
+  exit(78)
+}
+serve(socket, folder: folder)
+#endif
