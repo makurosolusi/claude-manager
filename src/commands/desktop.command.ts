@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { appDir } from "../app.paths.ts";
@@ -7,10 +7,13 @@ import { callerOf, type Caller } from "../control/control.caller.ts";
 import { liveApi } from "../control/control.call.ts";
 import type { Api } from "../control/control.types.ts";
 import { badInput } from "../desktop/desktop.gate.ts";
-import type { Act, ActResult, Agent, AgentCall, Point, Reason, Snap } from "../desktop/desktop.types.ts";
+import { lookText, runText } from "../desktop/desktop.look.ts";
+import { parseSteps } from "../desktop/desktop.steps.ts";
+import type { Act, ActResult, Agent, AgentCall, Box, Point, Reason, RunView, Snap } from "../desktop/desktop.types.ts";
 import { heldText, refusalText, SCREEN_DATA_NOTE } from "../desktop/desktop.words.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
+import { readStdin, StdinTooLargeError } from "./hook.stdin.ts";
 import { parseDuration } from "./job.format.ts";
 
 // `claude-manager desktop`: sends one call to the dashboard, which holds the rules. It never retries an action.
@@ -24,12 +27,35 @@ const POLL_MS = 2_000, MIN_MS = 60_000, WAIT_DEFAULT = "10m";
 const ID_SHOWN = 8;
 /** One action may take the helper 9 s, after the connection and the proof of who it is. */
 const CALL_TIMEOUT_MS = 20_000;
+const MB = 1024 * 1024, LIST_MAX_MB = 1, SVG_MAX_MB = 2;
 
 const USAGE = `Usage: claude-manager desktop <verb> [args]
 
 Use the mouse and keyboard of this Mac. The owner turns it on, watches, and is asked before anything risky.
 
-  desktop see [--no-image]        The front window as JSON (elements with ref numbers) and its picture's path
+  desktop see [--no-image] [--json]       The front window: its elements by number and name, and its picture's path
+  desktop see --zoom 10,20,300,200 --snap <id>
+                                          That part of the picture (x,y,w,h) again, at full resolution
+  desktop do 'click "Save"' [--snap <id>] [--json]
+                                          A whole list of steps in one call, the fast way: one step per argument, or
+                                          one per line on stdin, at most 50. The first that does not go ends it
+  desktop do --rest                       Go on with the step that stopped the last list
+  desktop picture                         The last look's picture as one data: address
+
+  claude-manager desktop do <<'EOF'
+  app "Safari"
+  fill "Name" "Rina"
+  check "Show pictures"
+  click button "Save"
+  wait "Saved"
+  EOF
+
+Steps: app, click, double, right, hover, fill, type, key, check, uncheck, scroll "List" 0,300, drag "Item" to "Folder",
+draw "<svg path>" in "Canvas", draw @file.svg in "Canvas", wait "Name" --for 30s, wait gone "Name", wait 500ms.
+A target is the whole name see shows, also with its kind (button "Save"), as the second one ("Save" #2) or by its
+beginning ("Invoice…"). An element number (12) or a pixel (300,200) needs --snap.
+
+One action per call:
   desktop click <n> --snap <id> [--right] [--double]
   desktop drag <n> --to <n> --snap <id>
   desktop scroll <n> --by 0,300 --snap <id>
@@ -49,10 +75,33 @@ export interface DesktopIo {
   err(text: string): void;
   sleep(ms: number): Promise<void>;
   now(): number;
+  /** The list of `do`; "" on a terminal. */
+  stdin(): Promise<string>;
+  /** Throws the sentence that is said about the step's line. */
+  readSvg(path: string): string;
+}
+
+async function readList(): Promise<string> {
+  if (process.stdin.isTTY) return "";
+  try {
+    return await readStdin(LIST_MAX_MB * MB);
+  } catch (err) {
+    if (err instanceof StdinTooLargeError) throw bad(`The list is larger than ${LIST_MAX_MB} MB. Nothing was done.`);
+    throw err;
+  }
+}
+
+export function readSvg(path: string): string {
+  if (!/\.svg$/i.test(path)) throw new Error(`${path} is not an .svg file.`);
+  const stat = statSync(path, { throwIfNoEntry: false });
+  if (!stat?.isFile()) throw new Error(`There is no file ${path}.`);
+  if (stat.size > SVG_MAX_MB * MB) throw new Error(`${path} is larger than ${SVG_MAX_MB} MB.`);
+  return readFileSync(path, "utf8");
 }
 
 const realIo = (): DesktopIo => ({
   api: () => liveApi(CALL_TIMEOUT_MS), caller: callerOf(), out: (t) => console.log(t), err: (t) => console.error(t), sleep: (ms) => Bun.sleep(ms), now: Date.now,
+  stdin: readList, readSvg,
 });
 
 /** Who the dashboard sees; the owner's own shell has no agent id. */
@@ -80,6 +129,7 @@ function pair(text: string, what: string): [number, number] {
 const OPTIONS = {
   "no-image": { type: "boolean" }, snap: { type: "string" }, px: { type: "string" }, to: { type: "string" }, by: { type: "string" },
   right: { type: "boolean" }, double: { type: "boolean" }, timeout: { type: "string" },
+  json: { type: "boolean" }, zoom: { type: "string" }, rest: { type: "boolean" },
 } as const;
 
 function parse(args: string[]) {
@@ -102,7 +152,7 @@ function parse(args: string[]) {
 type Parsed = ReturnType<typeof parse>;
 
 /** The action of an act verb, checked before it is sent. */
-function actOf(verb: Act["verb"], { values, positionals }: Parsed): Act {
+function actOf(verb: "click" | "drag" | "scroll" | "type" | "key", { values, positionals }: Parsed): Act {
   const rest = positionals.slice(1);
   const snap = values.snap ?? "";
   const word = () => {
@@ -129,6 +179,15 @@ function actOf(verb: Act["verb"], { values, positionals }: Parsed): Act {
   return act;
 }
 
+/** The part of the picture that `see --zoom` asks for. */
+function areaOf({ zoom, snap }: Parsed["values"]): { area?: { snap: string; px: Box } } {
+  if (zoom === undefined) return {};
+  if (!snap) throw usageError("desktop", "see --zoom needs --snap <id>, the look its pixels belong to", USAGE);
+  const px = zoom.split(",").map((p) => (/^\d+(\.\d+)?$/.test(p.trim()) ? Number(p) : NaN));
+  if (px.length !== 4 || !px.every(Number.isFinite) || !(px[2]! > 0 && px[3]! > 0)) throw bad("--zoom takes x,y,w,h in pixels of the picture, such as 10,20,300,200.");
+  return { area: { snap, px: px as Box } };
+}
+
 /** The picture as a file only this user reads, one per agent so they don't pile up. */
 function savePicture(agent: Agent, image: string): string {
   const dir = join(appDir(), "desktop", "seen");
@@ -140,26 +199,35 @@ function savePicture(agent: Agent, image: string): string {
   return path;
 }
 
-function printSnap(snap: Snap, agent: Agent, io: DesktopIo): void {
+/** The look with the path of its picture in place of the picture. */
+const saved = (snap: Snap, agent: Agent): Snap => (snap.image ? { ...snap, image: savePicture(agent, snap.image) } : snap);
+
+function printJson(value: unknown, io: DesktopIo): void {
   io.out(SCREEN_DATA_NOTE);
-  io.out(JSON.stringify(snap.image ? { ...snap, image: savePicture(agent, snap.image) } : snap));
+  io.out(JSON.stringify(value));
 }
+
+function printSnap(snap: Snap, io: DesktopIo, json = false): void {
+  if (json) printJson(snap, io);
+  else io.out(lookText(snap, snap.image ?? null));
+}
+
+const noResult = (what: string) => new CliError(`${what} without a result. It is not known what was done; do not retry blindly.`, 1, "conflict");
 
 async function send(api: Api, call: AgentCall): Promise<ActResult> {
   const res = await api("POST", "/api/desktop/agent", call);
   const body = res.body as ActResult | null;
   if (res.status === 200 && body && typeof body === "object" && typeof body.ok === "boolean") return body;
-  throw new CliError(`desktop ${call.do}: the dashboard answered ${res.status} without a result. Nothing is known to be done; do not retry blindly.`, 1, "conflict");
+  throw noResult(`desktop ${call.do}: the dashboard answered ${res.status}`);
 }
 
+type NotDone = Exclude<ActResult, { ok: true }>;
+const isLater = (r: NotDone) => "held" in r || LATER.has(r.refused);
+
 /** Prints why it did not go and returns the exit code. */
-function printRefusal(r: Exclude<ActResult, { ok: true }>, io: DesktopIo): number {
-  if ("held" in r) {
-    io.err(heldText(r.held));
-    return LATER_EXIT;
-  }
-  io.err(r.message || refusalText(r.refused, { typed: r.typed }));
-  return LATER.has(r.refused) ? LATER_EXIT : 1;
+function printRefusal(r: NotDone, io: DesktopIo): number {
+  io.err("held" in r ? heldText(r.held) : r.message || refusalText(r.refused, { typed: r.typed }));
+  return isLater(r) ? LATER_EXIT : 1;
 }
 
 async function wait(agent: Agent, timeout: string, io: DesktopIo): Promise<number> {
@@ -176,20 +244,93 @@ async function wait(agent: Agent, timeout: string, io: DesktopIo): Promise<numbe
   }
 }
 
+/** Sends a list (or `rest`) once, then only asks how it goes on. Returns the whole run. */
+async function follow(agent: Agent, first: AgentCall, io: DesktopIo): Promise<{ run: RunView } | { refused: NotDone }> {
+  const api = io.api();
+  const done: RunView["done"] = [];
+  let call = first, of = 0;
+  try {
+    for (;;) {
+      const r = await send(api, call);
+      if (!r.ok) {
+        if (of) io.err(`${done.length} of ${of} steps are known to be done.`);
+        return { refused: r };
+      }
+      if (!r.run) throw noResult(`desktop ${call.do}: the dashboard answered`);
+      done.push(...r.run.done);
+      if (!r.run.more) return { run: { ...r.run, done } };
+      of = r.run.of;
+      call = { agent, do: "more", run: r.run.id, after: done.length };
+    }
+  } catch (err) {
+    if (of) io.err(`${done.length} of ${of} steps are known to be done.`);
+    throw err;
+  }
+}
+
+async function doSteps(agent: Agent, { values, positionals }: Parsed, io: DesktopIo): Promise<number> {
+  const words = positionals.slice(1);
+  /** The steps as written, by line. */
+  const lines = new Map<number, string>();
+  let call: AgentCall = { agent, do: "rest" };
+  if (values.rest) {
+    if (words.length) throw usageError("desktop", "do --rest goes on with the last list and takes no steps", USAGE);
+  } else {
+    const read = parseSteps(words.length ? words.join("\n") : await io.stdin(), { snap: values.snap, readSvg: io.readSvg });
+    if (!read.ok) {
+      io.err(`${read.line ? `Line ${read.line}: ` : ""}${read.error}${/[.!?]$/.test(read.error) ? "" : "."} Nothing was done.`);
+      return 1;
+    }
+    for (const s of read.steps) lines.set(s.line, s.text);
+    call = { agent, do: "run", steps: read.steps, ...(values.snap !== undefined && { snap: values.snap }) };
+  }
+  const answer = await follow(agent, call, io);
+  if ("refused" in answer) return printRefusal(answer.refused, io);
+  const { run } = answer;
+  const snap = run.snap && saved(run.snap, agent);
+  for (const l of run.left) lines.set(l.line, l.text);
+  const later = !!run.stop && isLater(run.stop.why);
+  if (values.json) printJson({ ...run, ...(snap && { snap }) }, io);
+  else {
+    io.out(runText(run, lines, later));
+    if (snap) printSnap(snap, io);
+  }
+  if (!run.stop) return 0;
+  return later ? LATER_EXIT : 1;
+}
+
+/** One line and nothing else: Claude Code shows it to the model as a picture. */
+async function picture(agent: Agent, io: DesktopIo): Promise<number> {
+  const api = io.api();
+  for (;;) {
+    const r = await send(api, { agent, do: "picture" });
+    if (!r.ok) return printRefusal(r, io);
+    if (r.run?.more) continue; // its own list still runs; the dashboard holds each answer for up to 10 s
+    if (!r.snap?.image) {
+      io.err("There is no picture yet. Run `desktop see` first.");
+      return 1;
+    }
+    io.out(`data:image/jpeg;base64,${r.snap.image}`);
+    return 0;
+  }
+}
+
 export async function runDesktop(args: string[], io: DesktopIo): Promise<number> {
   const parsed = parse(args);
   const verb = parsed.positionals[0];
   const agent = agentOf(io.caller);
   if (verb === "wait") return wait(agent, parsed.values.timeout ?? WAIT_DEFAULT, io);
+  if (verb === "do") return doSteps(agent, parsed, io);
+  if (verb === "picture") return picture(agent, io);
   let call: AgentCall;
-  if (verb === "see") call = { agent, do: "see", image: !parsed.values["no-image"] };
+  if (verb === "see") call = { agent, do: "see", image: !parsed.values["no-image"], ...areaOf(parsed.values) };
   else if (verb === "release") call = { agent, do: "release" };
   else if (verb === "click" || verb === "drag" || verb === "scroll" || verb === "type" || verb === "key") call = { agent, do: "act", act: actOf(verb, parsed) };
   else throw usageError("desktop", verb ? `unknown verb ${JSON.stringify(verb.slice(0, 40))}` : "which verb?", USAGE);
   const r = await send(io.api(), call);
   if (!r.ok) return printRefusal(r, io);
   if (verb === "release") io.out("Released.");
-  else if (r.snap) printSnap(r.snap, agent, io);
+  else if (r.snap) printSnap(saved(r.snap, agent), io, parsed.values.json);
   else io.out(r.typed === undefined ? "Done." : `Done: ${r.typed} characters typed.`);
   return 0;
 }
