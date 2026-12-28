@@ -165,6 +165,17 @@ describe("the preview after editing", () => {
     expect(classes).toContain("bg-black");
   });
 
+  test("the note lies over the picture's room, last in it, and takes no click", async () => {
+    view(pictures(2));
+    click("Copy image");
+    await settle();
+    const note = nodes().find((n) => n.getAttribute?.("role") === "status")!;
+    const stage = nodes().find((n) => n.childNodes.includes(note))!;
+    expect(stage.childNodes.at(-1)).toBe(note);
+    expect(stage.childNodes.some((n) => n.nodeName === "IMG")).toBe(true);
+    expect((props(note).className as string).split(" ")).toEqual(expect.arrayContaining(["pointer-events-none", "absolute", "bottom-3"]));
+  });
+
   test("each picture of a list has its own result", async () => {
     view(pictures(2));
     await cropAndLeave();

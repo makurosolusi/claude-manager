@@ -297,8 +297,9 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
         )}
         {many && <button type="button" className={`${BTN} absolute left-2`} aria-label={t.prev} onClick={() => go(-1)}><ChevronLeft aria-hidden className="size-6" /></button>}
         {many && <button type="button" className={`${BTN} absolute right-2`} aria-label={t.next} onClick={() => go(1)}><ChevronRight aria-hidden className="size-6" /></button>}
+        {/* Over the picture, not below the stage: it must not resize the picture, nor take its clicks. Last, so a zoomed picture stays under it. */}
+        {note && <p role="status" className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center text-center"><span className="max-w-[90%] rounded-md bg-black px-3 py-1.5 text-sm wrap-anywhere">{note}</span></p>}
       </div>
-      {note && <p role="status" className="pb-3 text-center text-sm">{note}</p>}
     </div>
   );
   return (
