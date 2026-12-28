@@ -14,13 +14,13 @@ import { COMPOSER_ID, composerText, focusComposer, WorkspaceComposer,type Compos
 import { HostDownBar } from "@/components/workspace.host.bar.tsx";
 import { NextStepLine } from "@/components/workspace.next.step.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
-import { SideQuestion } from "@/components/workspace.side.question.tsx";
 import { SignInCard, signInReason, type SignInGate } from "@/components/workspace.signin.tsx";
 import { SilentLine } from "@/components/workspace.silent.tsx";
 import { ReplyStrip } from "@/components/workspace.reply.to.tsx";
 import { sendWithReply } from "@/lib/chat.reply.ts";
 import { planMessageId } from "@/lib/approval.summary.ts";
 import { wentOnLine } from "@/lib/budget.stop.ts";
+import { lazyPage } from "@/lib/lazy.page.tsx";
 import { modelFailed } from "@/lib/smart.client.ts";
 import { liveHandlers } from "@/lib/workspace.commands.run.ts";
 import { CENTRAL_NAME, centralAgentHint, replyPlaceholder } from "@/lib/central.ts";
@@ -42,6 +42,9 @@ const SAY = words(
   { readOnly: "This dashboard is read-only, so messages cannot be sent here.", stopped: "This chat is stopped. Resume it to continue." },
   { readOnly: "Dashboard ini hanya bisa dibaca, jadi pesan tidak bisa dikirim dari sini.", stopped: "Chat ini berhenti. Lanjutkan dulu untuk meneruskan." },
 );
+
+/** The side answer's code comes with the first side question. */
+const SideQuestion = lazyPage("SideQuestion", () => import("@/components/workspace.side.question.tsx").then((m) => m.SideQuestion), { quiet: true });
 
 type Failed = { error: string | null; clearError: () => void };
 /** The one error strip for the three picks of the message box. Its dismiss button clears the error it shows, and the next one shows; none while `covered`: the strip then shows another error. */
@@ -149,7 +152,7 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
           <SubtitleBar box={scroll.ref} managerId={id} />
           {!beside && nextStep}
           <PastWork draft={draft} project={root?.id} />
-          {side.aside && <SideQuestion aside={side.aside} onClose={() => { side.close(); focusComposer(); }} onRetry={side.again} />}
+          {side.aside && <SideQuestion aside={side.aside} chat={id} onWrite={onWrite} onClose={() => { side.close(); focusComposer(); }} onRetry={side.again} />}
         </div>
         {/* Outside the scrolling notes: the list it opens would be cut off there. */}
         {d.fold.folded && reply}

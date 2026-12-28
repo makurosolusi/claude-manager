@@ -16,6 +16,7 @@ import { ASIDE_BUDGET_USD, asideContext, makeAsideModule, QUESTION_MAX } from ".
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import { SideQuestion } from "../src/web/components/workspace.side.question.tsx";
+import type { Aside } from "../src/web/lib/side.question.ts";
 import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -158,11 +159,14 @@ describe("on the page", () => {
     expect(box("how far?", { attach: { ...attach, items: [{ key: "a", name: "a.png", image: true, status: "done", progress: 100, id: "f1" }] } })).not.toContain("Ask on the side");
   });
   test("the panel is marked as a side answer, shows the cost, and an answer is text, never markup", () => {
-    const html = renderToStaticMarkup(createElement(SideQuestion, { aside: { question: "how far?", answer: "<b>half</b>", costUsd: 0.012 }, onClose: noop, onRetry: noop }));
+    const panel = (a: Aside) => renderToStaticMarkup(createElement(SideQuestion, { aside: a, chat: "m1", onWrite: noop, onClose: noop, onRetry: noop }));
+    const html = panel({ question: "how far?", answer: "<b>half</b>", costUsd: 0.012 });
+    expect(html).not.toContain("About:"); // no topic: no line about one, nothing to ask on
+    expect(html).not.toContain("Ask more");
     expect(html).toContain('aria-label="Side answer"');
     expect(html).toContain("Your manager does not see this. Cost $0.01.");
     expect(html).toContain("&lt;b&gt;half");
     expect(html).toContain('aria-label="Close side answer"');
-    expect(renderToStaticMarkup(createElement(SideQuestion, { aside: { question: "q", error: "no" }, onClose: noop, onRetry: noop }))).toContain("Try again");
+    expect(panel({ question: "q", error: "no" })).toContain("Try again");
   });
 });

@@ -10,6 +10,7 @@ The owner, 2026-12-28, about the box in the row: "pindahkan ke chat box agar leb
 - Above the box stand the same three one-click questions and, when there are other chats, a small "Another chat" menu that takes the topic along.
 - What he sends is his own message in that chat, with the line that names the item. The answer comes in the chat. The item stays open.
 - A chat that stands still for the item (`approval`, `crash`, `budget`) answers in the side question panel above the box, as before with the item's title and detail put before his words. The same goes for a question about another item of that chat, because a message would only wait there too; with the switch on "Do it" his typed words stay an ordinary message.
+- The side answer names its topic above the question and offers **Ask more / Tanya lagi**: the item goes back to the box, and the next question carries the last question and its answer (cut to 600 characters), so "why?" is understood. A side question is words only: marks of attached pictures are left out, the pictures stay in the box, and a box with nothing but marks cannot be sent.
 - That lasts only while the item still waits. Once it is settled, his words are an ordinary message with the topic line. An item that becomes the topic also sets the "Ask | Do it" switch to Ask; he can set it back to Do it for this topic, and without the topic it stands on Do it again.
 - Questions and answers already kept on an item stay readable in its row. The route `POST /api/needs/ask` stays for them and for a chat that has no side question.
 

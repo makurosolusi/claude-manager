@@ -2,12 +2,12 @@
 // message box asks it on the side.
 import { useState, useSyncExternalStore } from "react";
 import type { NeedItem } from "../../needs/needs.types.ts";
-import { getFocusPick, onFocusPick, pickIn, setFocusPick } from "./companion.focus.ts";
+import { getFocusPick, type NeedTopic, onFocusPick, pickIn, setFocusPick } from "./companion.focus.ts";
 import { asideAbout, askNeed, standsFor } from "./needs.ask.ts";
 import { useNeeds, type NeedsState } from "./needs.store.ts";
 
-/** Asks on the side: `question` is what is sent, `shown` what he reads as his question. */
-export type AskAside = (question: string, shown?: string) => void;
+/** Asks on the side: `question` is what is sent, `shown` what he reads as his question, `about` the item it is about. */
+export type AskAside = (question: string, shown?: string, about?: NeedTopic) => void;
 
 /** The item is not settled, as far as the list knows: put off is still waiting, and a list or a source that could not be read says nothing. */
 function stillWaits({ keys, kind }: NeedItem, { view, error }: NeedsState): boolean {
@@ -57,7 +57,9 @@ export function useStandingAsk(chat: string | undefined, readOnly: boolean, onAs
   if (!own && !standsStill(chat, needs)) return [null, false];
   return [(words) => {
     setFocusPick(null);
-    if (onAside) onAside(asideAbout(need.title, need.detail, words), words);
-    else void askNeed({ ...need, to: chat, text: words, still: true });
+    // The earlier exchange first: a long detail is what gets cut.
+    const detail = [need.last, need.detail].filter(Boolean).join(" ");
+    if (onAside) onAside(asideAbout(need.title, detail, words), words, need);
+    else void askNeed({ ...need, detail, to: chat, text: words, still: true });
   }, own];
 }

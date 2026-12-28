@@ -195,14 +195,14 @@ describe("the topic at the message box", () => {
     expect(a.chips()).toEqual(["About: Which colour?"]);
   });
 
-  test("a long title is whole in the line, on hover and in the words that are sent; only the box's width cuts it", () => {
+  test("a long title is whole in the line, on hover and in the words that are sent; two lines on a phone, one from there up", () => {
     // made up, test-only
     const title = "Apakah halaman pendaftaran pelanggan perlu dibuat ulang dari awal supaya tombol lanjut tidak tertutup keyboard di ponsel lama, atau cukup diperbaiki jaraknya saja?" + " ya".repeat(25);
     const a = box("m1");
     point(item("question", { title }));
     const line = propsOf(a.nodes().find((n) => n.nodeName === "P" && n.textContent === `About: ${title}`)!);
     expect(line.title).toBe(title);
-    expect(String(line.className)).toContain("truncate");
+    expect(String(line.className).split(" ")).toEqual(expect.arrayContaining(["line-clamp-2", "sm:line-clamp-1"]));
     a.press("Explain simply");
     expect(a.sent[0]![3]).toContain(`waiting item "${title}" on`);
   });
@@ -213,7 +213,13 @@ describe("the topic at the message box", () => {
     expect(a.chips()[0]).toEndWith("…");
   });
 
-  test("a very long title with quotes, a key and a path: masked, on one line", () => {
+  test("a thing on the screen keeps one line", () => {
+    const a = box("m1");
+    flushSync(() => setFocusPick({ ref: "button:Save", role: "button", label: "Save", route: "/workspace", from: "alt" }));
+    expect(String(propsOf(a.nodes().find((n) => n.nodeName === "P" && n.textContent === "Pointing at: Save")!).className)).toContain("truncate");
+  });
+
+  test("a very long title with quotes, a key and a path: masked", () => {
     const key = ["sk", "ant", "api03", "x".repeat(40)].join("-"); // made up, test-only
     const a = box("m1");
     point(item("question", { title: `Use "${key}"\nfrom /Users/me/secret/footer.ts ${"and more ".repeat(35)}` }));
@@ -221,7 +227,7 @@ describe("the topic at the message box", () => {
     expect(chip).toEndWith("and more and more");
     expect(a.markup()).not.toContain(key);
     expect(a.markup()).not.toContain("/Users/me");
-    expect(String(propsOf(a.nodes().find((n) => n.nodeName === "P" && n.textContent === chip)!).className)).toContain("truncate");
+    expect(String(propsOf(a.nodes().find((n) => n.nodeName === "P" && n.textContent === chip)!).className)).toContain("line-clamp-2");
     a.press("Explain simply");
     const said = `Explain simply\n\n[${a.sent[0]![3]}]`;
     expect(said).not.toContain(key);
@@ -476,6 +482,68 @@ describe("files at a question that goes on the side", () => {
     const a = box("m1", { attach: { items: [picture] } });
     point(item("approval"));
     expect(a.text()).toContain("Lampiran tetap di sini: pertanyaan ini hanya membawa kata-kata.");
+  });
+});
+
+describe("picture marks at a question that goes on the side", () => {
+  const picture = { key: "p1", id: "p1", name: "shot.png", size: 3, image: true, status: "done" }; // made up, test-only
+  const open = (over: Over = {}) => { const a = box("m1", { allowQuestion: true, attach: { items: [picture] }, ...over }); point(item("approval")); return a; };
+  const send = (a: ReturnType<typeof open>) => propsOf(a.nodes().find((n) => propsOf(n)["aria-label"] === "Send message")!);
+  const field = (a: ReturnType<typeof open>) => { const p = propsOf(a.nodes().find((n) => propsOf(n).role === "combobox")!); return [p.placeholder, p["aria-label"]]; };
+
+  test("marks alone are nothing to ask: Send is off and Enter asks nothing", () => {
+    const a = open();
+    a.type("[Image 1]");
+    expect(send(a).disabled).toBe(true);
+    a.enter();
+    a.speak("[Image 1]");
+    expect([a.beside, a.sent, a.draft()]).toEqual([[], [], "[Image 1]"]);
+  });
+
+  test("only the words are asked and shown; the box empties and the picture stays", () => {
+    let cleared = 0;
+    const a = open({ attach: { items: [picture], clear: () => { cleared++; } } });
+    a.type("[Image 1] How long would that take?");
+    a.enter();
+    expect(a.beside.map((b) => b[1])).toEqual(["How long would that take?"]);
+    expect(String(a.beside[0]![0])).not.toContain("[Image");
+    expect([a.draft(), cleared, a.sent]).toEqual(["", 0, []]);
+    point(item("approval"));
+    a.type("[Gambar 1] a [Gambar 2] b");
+    a.enter();
+    point(item("approval"));
+    a.speak("[Image 1] and now?");
+    expect(a.beside.map((b) => b[1]).slice(1)).toEqual(["a b", "and now?"]);
+  });
+
+  test("marks do not count towards how long a question may be", () => {
+    const a = open();
+    a.type(`[Image 1] ${"x".repeat(ASK_MAX)}`);
+    a.enter();
+    expect(a.beside).toHaveLength(1);
+  });
+
+  test("the box says it takes a question only while the chat stands still for it", async () => {
+    await lists([item("question"), item("approval")]);
+    const a = box("m1", { allowQuestion: true });
+    expect(field(a)).toEqual(["Reply", "Reply"]);
+    point(item("question"));
+    expect(field(a)).toEqual(["Ask about this…", "Ask about this…"]);
+    a.choose("do");
+    expect(field(a)).toEqual(["Reply", "Reply"]);
+    setCurrentLang("id");
+    a.choose("ask");
+    expect(field(a)).toEqual(["Tanya tentang ini…", "Tanya tentang ini…"]);
+  });
+
+  test("Do it sends an ordinary message with its mark and its picture", async () => {
+    await lists([item("question"), item("approval")]);
+    const a = box("m1", { allowQuestion: true, attach: { items: [picture] } });
+    point(item("question"));
+    a.choose("do");
+    a.type("[Image 1] fix this");
+    a.enter();
+    expect([a.beside, a.sent.map((s) => s.slice(0, 3))]).toEqual([[], [["[Image 1] fix this", 1, false]]]);
   });
 });
 

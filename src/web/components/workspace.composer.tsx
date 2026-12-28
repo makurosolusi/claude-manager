@@ -30,6 +30,7 @@ import { MESSAGE_MAX } from "@/components/manager.chat.composer.tsx";
 import { stagedImage, textWithFiles, type useAttachments } from "@/lib/workspace.attach.ts";
 import { loadDraft, type DraftImage } from "@/lib/chat.draft.ts";
 import { usePictureMarks } from "@/lib/picture.marks.use.ts";
+import { withoutMarks } from "../../attachments/picture.marks.ts";
 import { ownItems, type Handlers } from "@/lib/workspace.commands.ts";
 import { ASIDE_MAX, useCommands } from "@/lib/workspace.commands.use.ts";
 import type { ChatMeta } from "@/lib/workspace.meta.ts";
@@ -55,7 +56,7 @@ export const composerText = (): string => (document.getElementById(COMPOSER_ID) 
 const SAY = words(
   {
     /** Why Send is off while an attachment failed: sending without it would silently drop the file. */
-    failedUpload: "A file did not upload. Remove it to send your message without it.", uploading: "A file is still uploading.", filesStay: "Your files stay here: this question goes as words only.",
+    failedUpload: "A file did not upload. Remove it to send your message without it.", uploading: "A file is still uploading.", filesStay: "Your files stay here: this question goes as words only.", askThis: "Ask about this…",
     signs: { "@": "Managers and files", "#": "Tasks, notes, reports", "/": "Commands and skills" },
     usePicture: "use that picture again", makeFileWhat: "make it an attachment",
     tooLong: (n: number) => `This message is ${n.toLocaleString("en")} ${n === 1 ? "character" : "characters"} too long.`,
@@ -65,7 +66,7 @@ const SAY = words(
     ctrlEnter: "Ctrl Enter", shiftEnter: "Shift Enter", toSend: "to send",sendsNow: "sends now", newLine: "for a new line", making: "Making it an attachment…", make: "Make it an attachment",
   },
   {
-    failedUpload: "Ada file yang gagal di-upload. Hapus file itu untuk mengirim pesan tanpanya.", uploading: "Ada file yang masih di-upload.", filesStay: "Lampiran tetap di sini: pertanyaan ini hanya membawa kata-kata.",
+    failedUpload: "Ada file yang gagal di-upload. Hapus file itu untuk mengirim pesan tanpanya.", uploading: "Ada file yang masih di-upload.", filesStay: "Lampiran tetap di sini: pertanyaan ini hanya membawa kata-kata.", askThis: "Tanya tentang ini…",
     signs: { "@": "Manager dan file", "#": "Tugas, catatan, laporan", "/": "Perintah dan skill" },
     usePicture: "memakai gambar itu lagi", makeFileWhat: "menjadikannya lampiran",
     tooLong: (n) => `Pesan ini kelebihan ${fmtInt(n)} karakter.`,
@@ -274,7 +275,9 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   useEffect(() => onFreeEscape(() => onEsc.current()), []);
 
   const sent = withMentions(text, mentions.items);
-  const excess = standing ? Math.max(0, sent.trim().length - ASK_MAX) : charsOver(sent, MESSAGE_MAX);
+  /** The words as they go: a side question takes no pictures, so their marks stay behind too. */
+  const goes = (standing ? withoutMarks(sent) : sent).trim();
+  const excess = standing ? Math.max(0, goes.length - ASK_MAX) : charsOver(sent, MESSAGE_MAX);
   const tooLong = excess > 0;
   const [filing, setFiling] = useState<"no" | "busy" | { error: string }>("no");
   const root = readOnly ? undefined : attach.rootId;
@@ -299,11 +302,11 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   const notice = tooLong ? [typeof filing === "object" ? filing.error : "", t.tooLong(excess)].filter(Boolean).join(" ")
     : attach.notice || mentions.notice || againError || (askedSave ? why : null) || (holds || tried || !isSignInFirst(blockedReason) ? blockedReason : null) || (attach.failed ? t.failedUpload : null) || (standing && attach.items.length ? why : null);
   const stay = !notice && standing && attach.items.length > 0;
-  const canSend = !starting && !blockedReason && why === null && (sent.trim() !== "" || (!standing && attach.items.some((a) => a.status === "done")));
+  const canSend = !starting && !blockedReason && why === null && (goes !== "" || (!standing && attach.items.some((a) => a.status === "done")));
   const commands = useCommands({ draftKey, sendAway: (words) => deliver(words, { away: true }), empty: () => { setText(""); attach.clear(); mentions.clear(); }, text, setText, meta, can, readOnly, canSend, blocked: blockedReason, why, send: () => submit(), managerId, onAside, onNewChat, openPicker: (picker) => openPicker(wrap.current, picker), showList: () => typeSign("/") });
   /** A side question is words only, and short: it reads the chat, not files. */
   const canAside = !!onAside && !standing && canSend && !attach.items.length && !text.trim().startsWith("/") && sent.trim() !== "" && sent.trim().length <= ASIDE_MAX;
-  const askAside = (ask: (words: string) => void) => { ask(sent.trim()); setText(""); mentions.clear(); focusComposer(); };
+  const askAside = (ask: (words: string) => void) => { ask(goes); setText(""); mentions.clear(); focusComposer(); };
   const ideas = useIdeaBox(draftKey, attach.rootId ?? "", {
     read: () => {
       const done = attach.items.filter((a) => a.status === "done");
@@ -395,10 +398,10 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
           rows={1}
           value={live ? appendTranscript(text, live) : text}
           role="combobox"
-          aria-label={placeholder}
+          aria-label={standing ? t.askThis : placeholder}
           aria-autocomplete="list"
           {...lists.aria}
-          placeholder={placeholder}
+          placeholder={standing ? t.askThis : placeholder}
           enterKeyHint="enter"
           onChange={(e) => { const t = typedOf(e.target.value, text, live); setText(t.text); if (!t.keepLive) setLive(""); lists.typed(); commands.typed(); setAccepting(false); setAgainError(null); }}
           onKeyDown={onKey}
@@ -451,7 +454,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
           </div>
           {/* Under 22rem a running conversation's label goes above the voice buttons instead of over the camera. */}
           <div className="col-start-3 row-start-2 flex min-w-0 items-center justify-end @max-[22rem]/box:row-start-3 @max-[22rem]/box:[&>span]:flex-wrap @[64rem]/box:row-start-1">
-            <VoiceButton managerId={managerId} canConverse={!!managerId && !blockedReason} canSwitch={!readOnly} working={working} send={(t) => { if (standing) return standing(t); setQuestion(false); return onSend(t, [], allowQuestion && question, true); }} onLive={setLive}
+            <VoiceButton managerId={managerId} canConverse={!!managerId && !blockedReason} canSwitch={!readOnly} working={working} send={(t) => { if (standing) { const said = withoutMarks(t).trim(); return said ? standing(said) : undefined; } setQuestion(false); return onSend(t, [], allowQuestion && question, true); }} onLive={setLive}
               onText={(t) => { setText((cur) => appendTranscript(cur, t)); setDictated(true); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
           </div>
           {allowQuestion && (

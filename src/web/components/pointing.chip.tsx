@@ -59,7 +59,7 @@ export function PickChip({ pick, onRemove }: { pick: FocusContext; onRemove: () 
   return (
     <div onKeyDown={onKey} className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
       <MousePointer2 aria-hidden className="size-3.5 flex-none" />
-      <p title={label} className="min-w-0 flex-1 truncate">
+      <p title={label} className={`min-w-0 flex-1 ${isTopic(pick.role) ? "line-clamp-2 break-words sm:line-clamp-1" : "truncate"}`}>
         <span className="font-medium text-foreground">{isTopic(pick.role) ? t.about : t.pointing}:</span> {label}
       </p>
       <Tooltip side="top" content={t.remove}>

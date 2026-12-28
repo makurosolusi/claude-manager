@@ -32,7 +32,8 @@ export type FocusContext = {
   /** The item of "Waiting for you" it names, with the words its row shows. */
   need?: NeedTopic;
 };
-export interface NeedTopic { item: NeedItem; title: string; detail?: string }
+/** `last`: his earlier question about it and the answer; it goes with the next one and is never shown. */
+export interface NeedTopic { item: NeedItem; title: string; detail?: string; last?: string }
 /** The role of a pick that names something that waits for him. */
 export const NEED_ROLE = "waiting item";
 /** Point mode for the reticle: where the pointer is and what it names (null: nothing there to name). */
