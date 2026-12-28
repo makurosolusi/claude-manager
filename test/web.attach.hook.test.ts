@@ -27,9 +27,13 @@ const run = async (steps: string): Promise<{ created: string[]; revoked: string[
     let aborts = 0;
     const answer = (xhr, status, body) => { xhr.status = status; xhr.responseText = JSON.stringify(body); xhr.onload(); };
     globalThis.XMLHttpRequest = class { upload = {}; open(method, url) { this.url = url; } setRequestHeader() {} abort() { aborts++; } send(body) { sent.push({ url: this.url, bytes: body.byteLength, got: (received) => answer(this, 200, { received }), ok: (id) => answer(this, 201, { id }), fail: () => answer(this, 415, { error: "not a picture" }), drop: () => this.onerror() }); } };
+    /** Waits for what must happen, however slow the machine; \`tick\` only gives what must NOT happen a chance to. */
+    const until = async (met) => { const end = Date.now() + 3000; while (!met()) { if (Date.now() > end) throw new Error("still waiting after 3 s for " + met); await Bun.sleep(1); } };
     const tick = () => Bun.sleep(5);
+    const sends = (count) => until(() => sent.length >= count);
     const see = () => items.map((a) => [a.key, a.id ?? null, a.preview, a.status]);
     const seen = [];
+    await import(${JSON.stringify(new URL("../src/web/lib/picture.small.ts", import.meta.url).pathname)}); // the hook downloads it at its first picture
     const { useAttachments } = await import(${JSON.stringify(new URL("../src/web/lib/workspace.attach.ts", import.meta.url).pathname)});
     const png = (name) => new File([new Uint8Array([1, 2, 3])], name, { type: "image/png" });
     const hook = () => { at = 0; return useAttachments("root"); };
@@ -76,14 +80,17 @@ test("clear revokes every preview", async () => {
   expect(r.items).toBe(0);
 });
 
-/** Both pictures are up (s1, s2), then the first is drawn on. */
-const DRAWN = `
-    await tick(); sent[0].ok("s1"); await tick(); sent[1].ok("s2"); await tick();
-    h = hook(); h.redraw("a1", new Blob(["drawn"], { type: "image/png" })); await tick();`;
+/** Both pictures are up (s1, s2). */
+const UP = `
+    await sends(1); sent[0].ok("s1"); await sends(2); sent[1].ok("s2"); await until(() => items.every((a) => a.status === "done"));`;
+
+/** Both pictures are up, then the first is drawn on. */
+const DRAWN = `${UP}
+    h = hook(); h.redraw("a1", new Blob(["drawn"], { type: "image/png" })); await sends(3);`;
 
 test("a drawn copy takes the picture's place and number; Undo puts the picture back; its first preview lives until then", async () => {
   const r = await run(`${DRAWN}
-    seen.push(see()); sent[2].ok("s3"); await tick(); seen.push(see(), items[0].name, [...revoked]);
+    seen.push(see()); sent[2].ok("s3"); await until(() => items[0].id === "s3"); seen.push(see(), items[0].name, [...revoked]);
     hook().undoDraw("a1"); seen.push(see(), "original" in items[0] && items[0].original);`);
   const second = ["a2", "s2", "blob:2", "done"];
   expect(r.seen.slice(0, 4)).toEqual([[["a1", null, "blob:3", "uploading"], second], [["a1", "s3", "blob:3", "done"], second], "a.png", []]);
@@ -92,23 +99,23 @@ test("a drawn copy takes the picture's place and number; Undo puts the picture b
 });
 
 test("a drawn copy that cannot be saved gives the picture back, never a failed one; an answer after Undo changes nothing", async () => {
-  const failed = await run(`${DRAWN} sent[2].fail(); await tick(); seen.push(see()[0]);`);
+  const failed = await run(`${DRAWN} sent[2].fail(); await until(() => items[0].status !== "uploading"); seen.push(see()[0]);`);
   expect(failed.seen).toEqual([["a1", "s1", "blob:1", "done"]]);
   const late = await run(`${DRAWN} hook().undoDraw("a1"); sent[2].ok("s3"); await tick(); seen.push(see()[0]);`);
   expect(late.seen).toEqual([["a1", "s1", "blob:1", "done"]]);
 });
 
 test("drawn on twice, sent or removed: every preview is freed once", async () => {
-  const r = await run(`${DRAWN} sent[2].ok("s3"); await tick(); hook().redraw("a1", new Blob(["again"], { type: "image/png" })); await tick(); hook().clear();`);
+  const r = await run(`${DRAWN} sent[2].ok("s3"); await until(() => items[0].id === "s3"); hook().redraw("a1", new Blob(["again"], { type: "image/png" })); await sends(4); hook().clear();`);
   expect(r.created).toEqual(["blob:1", "blob:2", "blob:3", "blob:4"]);
   expect(r.revoked.sort()).toEqual(["blob:1", "blob:2", "blob:3", "blob:4"]);
 });
 
 test("a dropped connection leaves the chip uploading and waiting; the same picture twice has two upload ids", async () => {
   const r = await run(`
-    await tick(); h.add([png("a.png")]); await tick();
-    sent[0].drop(); await tick(); seen.push([items[0].status, items[0].waiting]);
-    sent[1].drop(); await tick(); // one part at a time: each drop lets the next picture send
+    await sends(1); h.add([png("a.png")]);
+    sent[0].drop(); await until(() => items[0].waiting); seen.push([items[0].status, items[0].waiting]);
+    await sends(2); sent[1].drop(); await sends(3); // one part at a time: each drop lets the next picture send
     seen.push(new Set(sent.map((s) => new URL(s.url, "http://x").searchParams.get("upload"))).size);`);
   expect(r.seen).toEqual([["uploading", true], 3]);
 });
@@ -116,16 +123,15 @@ test("a dropped connection leaves the chip uploading and waiting; the same pictu
 test("removing, clearing or undoing a drawing stops the upload: the request is aborted and nothing more is sent", async () => {
   // Removing the picture on the way lets the waiting one send; clearing takes that one out of line too.
   for (const [stop, requests] of [["h.remove(items[0].key);", 2], ["h.clear();", 1]] as const) {
-    const r = await run(`await tick(); ${stop} await tick(); seen.push(aborts, sent.length);`);
+    const r = await run(`await sends(1); ${stop} await sends(${requests}); await tick(); seen.push(aborts, sent.length);`);
     expect(r.seen).toEqual([1, requests]);
   }
-  const drawn = await run(`${DRAWN} sent[2].drop(); await tick(); hook().undoDraw("a1"); await Bun.sleep(1100); seen.push(sent.length, "waiting" in items[0] && items[0].waiting);`);
+  const drawn = await run(`${DRAWN} sent[2].drop(); await until(() => items[0].waiting); hook().undoDraw("a1"); await Bun.sleep(1100); seen.push(sent.length, "waiting" in items[0] && items[0].waiting);`);
   expect(drawn.seen).toEqual([3, null]);
 });
 
 /** Both small pictures are up; then a browser that copies a large picture into 100000 bytes of WebP (more than one part), after `held` is let go. */
-const SHRINKS = `
-    await tick(); sent[0].ok("s1"); await tick(); sent[1].ok("s2"); await tick();
+const SHRINKS = `${UP}
     let encoded = 0, held, hold = false;
     globalThis.createImageBitmap = async () => ({ width: 10, height: 10, close() {} });
     document.createElement = () => ({ getContext: () => ({ drawImage() {} }), toBlob: (done, type) => { encoded++; const go = () => done(new Blob([new Uint8Array(100000)], { type })); if (hold) held = go; else go(); } });
@@ -134,8 +140,8 @@ const SHRINKS = `
 
 test("a large chat picture goes as its copy, the chip keeps the original, and a retry sends the same bytes without encoding again", async () => {
   const r = await run(`${SHRINKS}
-    h = hook(); numbers.push(h.add([big])); await tick();
-    sent[2].got(sent[2].bytes); await tick(); sent[3].drop(); await Bun.sleep(1100);
+    h = hook(); numbers.push(h.add([big])); await sends(3);
+    sent[2].got(sent[2].bytes); await sends(4); sent[3].drop(); await sends(5);
     seen.push(sent.slice(2).map((s) => [query(s, "name"), query(s, "size"), query(s, "offset"), s.bytes]), encoded, [items[2].name, items[2].file.name, items[2].file.size]);`);
   expect(r.seen).toEqual([
     [["shot.webp", "100000", "0", 65536], ["shot.webp", "100000", "65536", 34464], ["shot.webp", "100000", "65536", 34464]],
@@ -147,11 +153,11 @@ test("a large chat picture goes as its copy, the chip keeps the original, and a 
 
 test("a project file goes as it is, and a chip removed while its copy is made sends nothing and says nothing", async () => {
   const file = await run(`${SHRINKS}
-    h = hook(); h.add([new File([new Uint8Array(200000)], "data.bin")]); await tick();
+    h = hook(); h.add([new File([new Uint8Array(200000)], "data.bin")]); await sends(3);
     seen.push(query(sent[2], "name"), query(sent[2], "size"), encoded);`);
   expect(file.seen).toEqual(["data.bin", "200000", 0]);
   const gone = await run(`${SHRINKS}
-    hold = true; h = hook(); h.add([big]); await tick(); hook().remove(items[2].key); held(); await tick();
+    hold = true; h = hook(); h.add([big]); await until(() => held); hook().remove(items[2].key); held(); await tick();
     seen.push(sent.length, encoded, items.map((a) => a.status));`);
   expect(gone.seen).toEqual([2, 1, ["done", "done"]]);
 });

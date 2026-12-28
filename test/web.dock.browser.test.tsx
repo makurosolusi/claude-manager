@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { nowCard, type RunData } from "../src/web/components/workspace.dock.now.tsx";
@@ -10,7 +10,11 @@ import { browserName, startedByText, type BrowserSession } from "../src/web/lib/
 import { callNameOf } from "../src/web/lib/manager.callname.ts";
 import { cardPlace, NO_LIVE_VIEW, SeenTile, watchSeen } from "../src/web/components/browser.seen.tile.tsx";
 import { viewStatusLabel } from "../src/web/lib/use.browser.canvas.ts";
+import { BrowserCanvas } from "../src/web/components/browser.canvas.lazy.tsx";
 import { setCurrentLang } from "../src/lang/lang.ts";
+
+// The live picture's code is downloaded when needed; these tests are about the picture itself.
+beforeAll(() => BrowserCanvas.preload());
 
 // test-only fixtures
 const seen = (over: Partial<SeenView> = {}): SeenView => ({ id: "b-seen-1", kind: "chrome-debug-port", starter: null, firstSeen: 1000, ...over });

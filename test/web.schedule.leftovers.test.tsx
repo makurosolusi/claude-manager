@@ -86,7 +86,7 @@ afterAll(async () => {
 const settle = async () => { await Bun.sleep(20); flushSync(() => {}); };
 /** Waits for a chain of answers and reads: a fixed pause is too short on a loaded machine. */
 const until = async (met: () => boolean) => {
-  const end = Date.now() + 2000;
+  const end = Date.now() + 3000;
   while (!met() && Date.now() < end) {
     await Bun.sleep(1);
     flushSync(() => {});
@@ -202,25 +202,28 @@ test("a draft shows its own icon in the dock's jobs; a paused job the pause icon
 test("a job made from the floating panel is told by the same toast as on the page", async () => {
   await draw(<JobsFloat badge={{ running: 0, failed: false }} data={{ jobs: [], lastRun: () => undefined, loading: false, error: undefined, okAt: 1, staleAt: undefined }} refresh={() => {}} />);
   const body = document.body as unknown as HTMLElement;
+  type Node = { nodeName: string; textContent: string; childNodes: Node[] };
+  const find = (n: Node, is: (n: Node) => boolean): Node | undefined => (is(n) ? n : n.childNodes.map((c) => find(c, is)).find(Boolean));
+  // The panel's list, the sheet and the toast are each downloaded when first needed.
+  const pressOnceThere = async (at: HTMLElement, text: string) => {
+    await until(() => !!find(at as unknown as Node, (n) => n.nodeName === "BUTTON" && n.textContent === text));
+    press(at, text);
+  };
+  const field = () => find(box as unknown as Node, (n) => n.nodeName === "TEXTAREA");
+  const textarea = () => Object.entries(field()!).find(([k]) => k.startsWith("__reactProps$"))![1] as unknown as { value: string; onChange: (e: object) => void; onKeyDown: (e: object) => void };
   press(box, "Schedule: none running");
-  await settle();
-  press(body, "New job");
-  await settle();
-  await settle(); // the sheet's code arrives after the first pass
-  type Node = { nodeName: string; childNodes: Node[] };
-  const find = (n: Node): Node | undefined => (n.nodeName === "TEXTAREA" ? n : n.childNodes.map(find).find(Boolean));
-  const textarea = () => Object.entries(find(box as unknown as Node)!).find(([k]) => k.startsWith("__reactProps$"))![1] as unknown as { onChange: (e: object) => void; onKeyDown: (e: object) => void };
+  await pressOnceThere(body, "New job");
+  await until(() => !!field());
   textarea().onChange({ target: { value: "setiap pagi cari berita" } });
-  await settle();
+  await until(() => textarea().value === "setiap pagi cari berita");
   textarea().onKeyDown({ key: "Enter", shiftKey: false, nativeEvent: {}, preventDefault() {} });
-  await settle();
+  await until(() => posts.length > 0);
+  const asked = posts.length;
   posts[0]!.answer({ reading: { title: "News digest", schedule: { at: "07:00", tz: "UTC" }, deliver: "app", needs: [], project: "" }, checks: [] });
-  await settle();
-  press(box, "Save");
-  await settle();
+  await pressOnceThere(box, "Save");
+  await until(() => posts.length > asked);
   posts.at(-1)!.answer({ job: job() });
-  await settle();
-  await settle();
+  await until(() => region.textContent!.includes("Open job"));
   expect(region.textContent).toContain("Saved. Runs ");
   expect(region.textContent).toContain("News digest");
   expect(region.textContent).toContain("Open job");
