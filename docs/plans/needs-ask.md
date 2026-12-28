@@ -2,6 +2,18 @@
 
 The owner's words: "pada menunggu anda tambahkan fitur untuk bisa mention ke manager atau tanya kemanager jadi ketika aku kurang jelas bisa aku tanyakan langsung".
 
+## Since T-2106: the question is asked in the chat box
+
+The owner, 2026-12-28, about the box in the row: "pindahkan ke chat box agar lebih leluasa tidak berhimpitan di ruang sempit itu" (move it to the chat box so it is roomy, not squeezed into that narrow space).
+
+- **Ask / Tanya** opens nothing in the row any more. It opens the item's chat if another one is open, puts "About: <title>" above the message box and the cursor in it. This is the topic line every other Ask uses.
+- Above the box stand the same three one-click questions and, when there are other chats, a small "Another chat" menu that takes the topic along.
+- What he sends is his own message in that chat, with the line that names the item. The answer comes in the chat. The item stays open.
+- A chat that stands still for the item (`approval`, `crash`, `budget`) answers in the side question panel above the box, as before with the item's title and detail put before his words.
+- Questions and answers already kept on an item stay readable in its row. The route `POST /api/needs/ask` stays for them and for a chat that has no side question.
+
+The sections below describe the first version; where they differ on **where** he asks and reads, this part counts.
+
 ## What he gets
 
 Every row of "Waiting for you" / "Menunggu Anda" has an **Ask / Tanya** button. It opens a small box in the row:
