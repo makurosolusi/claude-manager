@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type ClientDeps, connectHelper, FRAME_MAX,type Helper, type HelperEvent } from "../src/desktop/desktop.client.ts";
+import { type ClientDeps, connectHelper, FRAME_MAX, type Helper, type HelperEvent, realPeerPid } from "../src/desktop/desktop.client.ts";
 import { posixOnly } from "./test.platform.ts";
 
 const posix = posixOnly("unix socket");
@@ -26,8 +26,31 @@ const frame = (body: unknown) => {
   return Buffer.concat([head, bytes]);
 };
 
-/** A fake helper on a real socket; `onRequest` gets each parsed request. */
+const OUR_LEAF = "ab".repeat(20);
+const HELPER_PID = 4242;
+const ran = (code: number, out = "", err = "") => ({ code, out, err });
+const RULE = `-R=identifier "com.makuro.claude-manager.desktop" and certificate leaf = H"${OUR_LEAF}"`;
+
+/** codesign: this program is signed with OUR_LEAF, and `ours` are the pids of the real helper. */
+function codesign(ours: number[] = [HELPER_PID], own = `designated => identifier "com.makuro.claude-manager" and certificate leaf = H"${OUR_LEAF}"\n`) {
+  const cmds: string[][] = [];
+  const run: ClientDeps["run"] = async (cmd) => {
+    cmds.push(cmd);
+    if (cmd[1] === "-d") return ran(0, own, "Executable=/x/claude-manager\n");
+    return ours.some((pid) => cmd.join(" ") === ["codesign", "-v", RULE, pid].join(" ")) ? ran(0) : ran(3, "", `${cmd.at(-1)}: code failed to satisfy specified code requirement(s)`);
+  };
+  return { run, cmds };
+}
+
+/** A fake helper on a real socket, already proven; `onRequest` gets each parsed request after `hello`. */
 async function start(onRequest: (req: any, socket: Socket) => void, timeouts?: ClientDeps["timeouts"]) {
+  const got = await startUnproven((req, socket) => (req.m === "hello" ? void socket.write(frame({ id: req.id, ok: true })) : onRequest(req, socket)), { timeouts });
+  await got.helper.call("hello");
+  return got;
+}
+
+/** The same before its `hello`. */
+async function startUnproven(onRequest: (req: any, socket: Socket) => void, deps: ClientDeps = {}) {
   dir = mkdtempSync(join(tmpdir(), "cm-d-"));
   const path = join(dir, "h.sock");
   server = createServer((socket) => {
@@ -44,13 +67,13 @@ async function start(onRequest: (req: any, socket: Socket) => void, timeouts?: C
   });
   await new Promise<void>((done) => server!.listen(path, done));
   const events: HelperEvent[] = [];
-  helper = await connectHelper((e) => events.push(e), { path, timeouts });
-  return { helper, events };
+  helper = await connectHelper((e) => events.push(e), { path, peerPid: () => HELPER_PID, run: codesign().run, ...deps });
+  return { helper, events, path };
 }
 
 posix.test("a reply split over three chunks, then two replies in one chunk", async () => {
   const held: any[] = [];
-  const { helper } = await start((req, socket) => {
+  const { helper } = await startUnproven((req, socket) => {
     if (req.m === "hello") {
       const bytes = frame({ id: req.id, ok: true, version: "v1" });
       socket.write(bytes.subarray(0, 2));
@@ -102,7 +125,7 @@ posix.test("a caller's own id or m never replaces the request's", async () => {
     socket.write(frame({ id: req.id, ok: true }));
   });
   await helper.call("card", { id: "mine", m: "quit" });
-  expect(got).toEqual({ id: "1", m: "card" });
+  expect(got).toEqual({ id: "2", m: "card" });
 });
 
 posix.test("no reply in time fails that call only, and a late reply is ignored", async () => {
@@ -141,6 +164,111 @@ posix.test("close rejects open calls without a gone event; a request over the li
   helper.close();
   await expect(open).rejects.toMatchObject({ code: "helper" });
   expect(events).toEqual([]);
+});
+
+// ---- who is at the other end ----
+
+const greets = (more: unknown[] = []) => (req: any, socket: Socket) =>
+  void socket.write(Buffer.concat([frame({ ev: "card", ask: "q0", yes: true }), frame({ id: req.id, ok: true, version: "v1" }), ...more.map(frame)]));
+
+const strangers: [string, () => ClientDeps, string][] = [
+  ["a program with another signature", () => ({ run: codesign([]).run }), "is not our helper"],
+  ["a socket that does not tell its process", () => ({ peerPid: () => null }), "the process at the other end is unknown"],
+  ["a connection without its file descriptor", () => ({ peerPid: () => realPeerPid({ _handle: {} } as unknown as Socket) }), "is unknown"],
+  ["our own program without a certificate", () => ({ run: codesign([HELPER_PID], 'designated => cdhash H"0123"\n').run }), "claude-manager itself is not signed"],
+  ["a codesign that cannot start", () => ({ run: async () => { throw new Error("cannot run codesign"); } }), "cannot run codesign"],
+  ["a check that never ended", () => { const c = codesign(); return { run: async (cmd) => ({ ...(await c.run!(cmd)), ...(cmd[1] === "-v" ? { killed: true } : {}) }) }; }, "took too long"],
+  ["a process that changed during the check", () => { let n = 0; return { peerPid: () => (n++ ? 666 : HELPER_PID) }; }, "changed during the check"],
+];
+for (const [name, deps, why] of strangers) {
+  posix.test(`${name}: hello fails, the connection is closed and no event is delivered`, async () => {
+    let gone = () => {};
+    const closed = new Promise<void>((done) => (gone = done));
+    const { helper, events } = await startUnproven((req, socket) => {
+      socket.on("close", gone);
+      greets([{ ev: "stop" }])(req, socket);
+    }, deps());
+    await expect(helper.call("hello")).rejects.toMatchObject({ code: "helper", message: expect.stringContaining(why) });
+    await closed;
+    await expect(helper.call("see")).rejects.toMatchObject({ code: "helper" });
+    expect(events).toEqual([]);
+  });
+}
+
+posix.test("before the proof only hello goes out, and hello waits for the proof", async () => {
+  let pass = () => {};
+  const checking = new Promise<void>((done) => (pass = done));
+  const { run } = codesign();
+  const seen: string[] = [];
+  const { helper, events } = await startUnproven((req, socket) => (seen.push(req.m), greets([{ ev: "owner" }])(req, socket)), {
+    run: async (cmd) => (cmd[1] === "-v" && (await checking), run!(cmd)),
+  });
+  await expect(helper.call("act")).rejects.toMatchObject({ code: "helper", message: expect.stringContaining("not proven") });
+  let done = false;
+  const hello = helper.call("hello").then((r) => ((done = true), r));
+  await Bun.sleep(30);
+  await expect(helper.call("see")).rejects.toMatchObject({ code: "helper" });
+  expect(done).toBe(false);
+  pass();
+  expect(await hello).toEqual({ version: "v1" });
+  expect(seen).toEqual(["hello"]);
+  expect(events).toEqual([]);
+});
+
+posix.test("Esc during the proof is not lost: hello says stopped", async () => {
+  const { helper, events } = await startUnproven(greets([{ ev: "stop" }]));
+  expect(await helper.call("hello")).toEqual({ version: "v1", stopped: true });
+  expect(events).toEqual([]);
+});
+
+posix.test("another process answers later: closed as gone, and the Yes it sent does not count", async () => {
+  let pid = HELPER_PID;
+  const { helper, events } = await startUnproven((req, socket) => {
+    if (req.m === "hello") return void socket.write(frame({ id: req.id, ok: true }));
+    pid = 666;
+    socket.write(Buffer.concat([frame({ ev: "card", ask: "q1", yes: true }), frame({ id: req.id, ok: true })]));
+  }, { peerPid: () => pid });
+  await helper.call("hello");
+  await expect(helper.call("card", { ask: "q1" })).rejects.toMatchObject({ code: "helper", message: expect.stringContaining("another program") });
+  expect(events).toEqual([{ ev: "gone" }]);
+});
+
+posix.test("our own certificate is read once, the helper is checked on every connection", async () => {
+  const { run, cmds } = codesign();
+  const deps: ClientDeps = { run, peerPid: () => HELPER_PID };
+  const { helper, path } = await startUnproven(greets(), deps);
+  const second = await connectHelper(() => {}, { ...deps, path });
+  await Promise.all([helper.call("hello"), second.call("hello")]);
+  second.close();
+  expect(cmds.filter((c) => c[1] === "-d")).toEqual([["codesign", "-d", "-r-", String(process.pid)]]);
+  expect(cmds.filter((c) => c[1] === "-v")).toHaveLength(2);
+});
+
+test.skipIf(process.platform !== "darwin")("macOS names the process at the other end, up to its last message", async () => {
+  dir = mkdtempSync(join(tmpdir(), "cm-d-"));
+  const path = join(dir, "h.sock");
+  // Answers hello, then on the next request sends a Stop and ends at once.
+  const other = Bun.spawn([process.execPath, "-e", `
+    const frame = (b) => { const s = Buffer.from(JSON.stringify(b)); const h = Buffer.alloc(4); h.writeUInt32BE(s.length); return Buffer.concat([h, s]); };
+    require("node:net").createServer((s) => s.on("data", (d) => {
+      const req = JSON.parse(d.subarray(4).toString());
+      if (req.m === "hello") s.write(frame({ id: req.id, ok: true, pid: process.pid }));
+      else s.write(frame({ ev: "stop" }), () => process.exit(0));
+    })).listen(process.argv[1], () => console.log("ready"));
+  `, path], { stdout: "pipe", stderr: "inherit" });
+  try {
+    await other.stdout.getReader().read();
+    const { run, cmds } = codesign([other.pid]);
+    const events: HelperEvent[] = [];
+    helper = await connectHelper((e) => events.push(e), { path, run }); // the real peerPid
+    expect(await helper.call<{ pid: number }>("hello")).toEqual({ pid: other.pid });
+    expect(cmds.at(-1)!.at(-1)).toBe(String(other.pid));
+    await expect(helper.call("quit")).rejects.toMatchObject({ code: "helper" });
+    expect(events).toEqual([{ ev: "stop" }, { ev: "gone" }]);
+  } finally {
+    other.kill();
+    await other.exited;
+  }
 });
 
 posix.test("no helper listening rejects instead of hanging", async () => {

@@ -14,6 +14,8 @@ export interface Asks {
   yes(): Set<string>;
   /** A Yes counts once. */
   spend(key: string): void;
+  /** The connection is over: every Yes goes. The question and a No stay. */
+  voidYes(): void;
   /** He refused this very action, or did not answer, within ASK_MS. */
   refused(key: string): boolean;
   /** True once after a No, for the agent that waits on it. */
@@ -60,6 +62,7 @@ export function createAsks(now: () => number): Asks {
     drop: close,
     yes: () => new Set(prune(good).keys()),
     spend: (key) => void good.delete(key),
+    voidYes: () => good.clear(),
     refused: (key) => prune(refused).has(key),
     tellOnce: (agentId) => untold.delete(agentId),
     notDone: () => notDone,

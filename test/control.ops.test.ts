@@ -8,7 +8,7 @@ import { runApp, runGroup } from "../src/commands/app.command.ts";
 import { loadConfig } from "../src/config/config.store.ts";
 import { callerOf } from "../src/control/control.caller.ts";
 import { parseOp, runOpCli } from "../src/control/control.cli.ts";
-import { localApi } from "../src/control/control.call.ts";
+import { liveApi, localApi } from "../src/control/control.call.ts";
 import { runOp } from "../src/control/control.run.ts";
 import { findOp, OPS } from "../src/control/ops.catalog.ts";
 import { openDb } from "../src/db/db.schema.ts";
@@ -16,6 +16,7 @@ import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
 import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { detectOrder } from "../src/policy/policy.orders.detect.ts";
 import { readRequests } from "../src/policy/policy.requests.store.ts";
+import { registerDashboard, unregisterDashboard } from "../src/server/dashboard.registry.ts";
 import { addPair } from "./control.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -274,6 +275,17 @@ test("the same request through the local API and the CLI gives the same body", a
   const api = (await localApi(db, "cli")("GET", "/api/agents")).body;
   expect((await cli(["agents", "list", "--json"])).json.result).toEqual(JSON.parse(JSON.stringify(api)));
 });
+
+test("a call to the running dashboard ends after the time its caller gives it", async () => {
+  const silent = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Promise<Response>(() => {}) });
+  registerDashboard(silent.port!);
+  try {
+    await expect(liveApi(50)("GET", "/api/desktop")).rejects.toThrow("did not answer");
+  } finally {
+    unregisterDashboard();
+    await silent.stop(true);
+  }
+}, 2_000);
 
 test("app list and help reach the registry", async () => {
   expect(await run(["app", "help", "agents.edit"])).toBe(0);

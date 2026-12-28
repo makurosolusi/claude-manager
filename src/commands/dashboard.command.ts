@@ -31,6 +31,7 @@ import { createLiveSocket, SPEECH_LIVE_PATH } from "../server/speech.live.ts";
 import { appPage } from "../server/app.assets.ts";
 import type { Command } from "./command.types.ts";
 import { registerDashboard, unregisterDashboard } from "../server/dashboard.registry.ts";
+import { desktop } from "../server/desktop.broker.ts";
 import { startChatSearch } from "../search/search.service.ts";
 import { startMemory } from "../memory/memory.service.ts";
 import { startOrphansLoop } from "./dashboard.orphans.tick.ts";
@@ -131,6 +132,7 @@ Options:
     const reaper = startOrphansLoop(state, readOnly);
     const purger = startTrashPurgeLoop(readOnly);
     const stopAutoUpdate = startUpdateLoop(readOnly, isSupervised(), bind, server.port ?? port);
+    if (!readOnly) desktop.start();
     registerDashboard(server.port ?? port);
     process.once("exit", () => unregisterDashboard());
     for (const line of startupLines(bind, server.port ?? port)) console.log(line);

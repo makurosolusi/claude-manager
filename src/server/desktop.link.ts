@@ -13,7 +13,10 @@ export interface LinkOwner {
   install(): Promise<EnableResult>;
   opened(helper: Helper, grants: Grants): void;
   event(event: Exclude<HelperEvent, { ev: "gone" }>): void;
+  /** The connection ended by itself. */
   gone(): void;
+  /** A connection is over, whoever ended it; called before `gone`. */
+  over(): void;
 }
 
 export interface Link {
@@ -54,10 +57,12 @@ export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner:
       if (event.ev !== "gone") return owner.event(event);
       if (!live || live !== helper) return; // still at hello, which fails by itself
       live = null;
+      owner.over();
       owner.gone();
     });
     try {
-      const { version, grants } = await helper.call<Omit<Dialled, "helper">>("hello");
+      const { version, grants, stopped } = await helper.call<Omit<Dialled, "helper"> & { stopped?: boolean }>("hello");
+      if (stopped === true) owner.event({ ev: "stop" }); // Esc that no connection heard: the helper tells it only once
       if (typeof version !== "string" || !grants) throw new HelperError("helper", "the Desktop helper answered hello without a version or permissions");
       if (gen !== current) throw givenUp();
       return { helper, version, grants };
@@ -118,6 +123,7 @@ export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner:
     current++;
     live?.close();
     live = opening = null;
+    owner.over();
   };
 
   return {
@@ -131,6 +137,7 @@ export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner:
       assertFree();
       const before = live;
       live = null;
+      owner.over();
       const quit = before?.call("quit").catch((err) => console.warn(`desktop: quit: ${errorText(err)}`)).then(() => before.close());
       return begin(quit);
     },

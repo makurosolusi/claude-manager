@@ -20,7 +20,7 @@ const PORT = 4569;
 const BASE = `http://127.0.0.1:${PORT}`;
 const SESSION: WriteSession = { token: TOKEN, readOnly: false };
 const AGENT = { id: "agent-a", name: "Alpha" };
-const PROBE: Probe = { hash: "h", pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", crop: "Y3JvcA==", target: { role: "AXButton", subrole: "", name: "Send", help: "", context: [], secure: false, trash: false } };
+const PROBE: Probe = { hash: "h", spot: "s", pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", crop: "Y3JvcA==", target: { role: "AXButton", subrole: "", name: "Send", help: "", context: [], secure: false, trash: false } };
 
 let calls: HelperMethod[];
 let emit: (e: HelperEvent) => void;

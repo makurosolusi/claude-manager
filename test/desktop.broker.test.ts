@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DesktopAudit } from "../src/desktop/desktop.audit.ts";
 import { type Helper, HelperError, type HelperEvent, type HelperMethod } from "../src/desktop/desktop.client.ts";
@@ -7,10 +7,11 @@ import type { DisableResult, EnableResult } from "../src/desktop/desktop.install
 import type { Act, ActResult, Agent, AgentCall, DesktopNote, Grants, Probe, Reason, Target } from "../src/desktop/desktop.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { createDesktopBroker, desktop } from "../src/server/desktop.broker.ts";
-import type { BrokerDeps } from "../src/server/desktop.deps.ts";
+import { type BrokerDeps, realBrokerDeps } from "../src/server/desktop.deps.ts";
 import { askTitle } from "../src/server/desktop.say.ts";
 import { SAY } from "../src/web/lib/desktop.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 // The broker with a fake helper, clock and Mac. "never" = the helper is dead: it takes the call and stays silent.
 
@@ -22,7 +23,7 @@ const NEVER = new Promise<never>(() => {});
 const MIN = 60_000;
 
 const target = (name: string, over: Partial<Target> = {}): Target => ({ role: "AXButton", subrole: "", name, help: "", context: [], secure: false, trash: false, ...over });
-const probeOf = (name: string, over: Partial<Probe> = {}): Probe => ({ hash: `h-${name}`, pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", target: target(name), crop: "Y3JvcA==", ...over });
+const probeOf = (name: string, over: Partial<Probe> = {}): Probe => ({ hash: `h-${name}`, spot: `s-${name}`, pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", target: target(name), crop: "Y3JvcA==", ...over });
 
 type Reply = Record<string, unknown> | Promise<Record<string, unknown>>;
 interface Call { m: HelperMethod; fields: Record<string, unknown> }
@@ -547,6 +548,76 @@ test("another version is replaced once, when nobody holds the Mac", async () => 
   expect(r.rig.enables).toBe(1);
 });
 
+test("a replacement that failed: its reason is in the log, and it is not tried again", async () => {
+  const r = makeRig();
+  r.rig.helperVersion = "0";
+  r.rig.enableResult = { ok: false, why: "sign", detail: "no signing key" };
+  await r.broker.status();
+  await settle();
+  expect(r.rig.enables).toBe(1);
+  expect(logged.join("\n")).toContain("could not be replaced (sign): no signing key");
+  expect(r.rig.count("see")).toBe(0);
+  await see(r); // the old one is used as it is
+  expect(r.rig.enables).toBe(1);
+});
+
+// ---- a lost connection and a Stop nobody heard ----
+
+const losses: [string, (r: Rig) => Promise<unknown>][] = [
+  ["the helper went away", async (r) => r.rig.die()],
+  ["the helper was turned on anew", async (r) => {
+    await r.broker.agent({ agent: A, do: "release" });
+    await r.broker.enable();
+  }],
+  ["the helper was restarted for a permission", async (r) => {
+    r.rig.emit({ ev: "grants", ax: true, screen: false });
+    await r.broker.repair("screen");
+    r.rig.grants = { ax: true, screen: true };
+    r.rig.emit({ ev: "grants", ax: true, screen: true });
+  }],
+];
+for (const [name, lose] of losses) {
+  test(`a Yes not used yet is void once ${name}; a No stays`, async () => {
+    const r = makeRig();
+    const no = await ask(r);
+    r.broker.answer(no.id, false);
+    r.rig.probe = probeOf("Delete");
+    const held = await act(r, click(await see(r)));
+    if (held.ok || !("held" in held)) throw new Error("not asked");
+    r.broker.answer(held.held.id, true);
+    await lose(r);
+    await settle();
+    expect(why(await act(r, click(await see(r))))).toBe("held");
+    expect(r.rig.count("act")).toBe(0);
+    r.broker.answer(r.broker.view().ask!.id, true);
+    r.rig.probe = probeOf("Send");
+    expect(why(await act(r, click(await see(r))))).toBe("denied");
+  });
+}
+
+test("Esc that no connection heard stops everything at hello, before anything else is sent", async () => {
+  const r = makeRig();
+  r.rig.on.hello = () => ({ version: "1", grants: r.rig.grants, stopped: true });
+  expect(why(await r.broker.agent({ agent: A, do: "see", image: true }))).toBe("stopped");
+  expect(r.rig.calls.map((c) => c.m)).toEqual(["hello", "stop"]);
+  expect(r.rig.stoppedFile).toBe(true);
+  expect(r.broker.view()).toMatchObject({ state: "stopped", user: null });
+});
+
+test("Esc told to an old helper's connection counts although that helper is replaced", async () => {
+  const r = makeRig();
+  let first = true;
+  r.rig.on.hello = () => {
+    const was = first;
+    first = false;
+    return was ? { version: "0", grants: r.rig.grants, stopped: true } : { version: "1", grants: r.rig.grants, stopped: false };
+  };
+  await r.broker.status();
+  await settle();
+  expect(r.rig.enables).toBe(1);
+  expect(r.broker.view().state).toBe("stopped");
+});
+
 test("the connection is closed after two idle minutes, and the clock stops", async () => {
   const r = makeRig();
   await see(r);
@@ -593,6 +664,46 @@ test("macOS kept a permission: off, with its hint until it is turned on again", 
   expect(await r.broker.enable()).toEqual({ ok: true });
   await settle();
   expect(r.broker.view()).toMatchObject({ state: "ready", hint: null });
+});
+
+test("hints in their order: a kept permission before the missing service, a dead switch before an old row", async () => {
+  let supervised = true;
+  const r = makeRig({ supervised: () => supervised });
+  await see(r);
+  r.rig.disableResult = { ok: false, why: "reset-failed" };
+  await r.broker.disable();
+  supervised = false;
+  expect(r.broker.view().hint).toBe("reset-failed");
+  supervised = true;
+  r.rig.grants = { ax: false, screen: true };
+  r.rig.oldRow = true;
+  await r.broker.enable();
+  await settle();
+  expect(r.broker.view().hint).toBe("old-row");
+  await r.broker.open("ax");
+  await r.rig.advance(20_000);
+  expect(r.broker.view().hint).toBe("dead");
+});
+
+test("the real Stop file: written by Stop, read by the next dashboard, removed by Allow again", async () => {
+  const { stopped } = realBrokerDeps();
+  const path = join(home.app, "desktop", "stopped");
+  try {
+    const r = makeRig({ stopped });
+    await see(r);
+    r.broker.stop();
+    expect(existsSync(path)).toBe(true);
+    expectMode(path, 0o600);
+    const next = makeRig({ stopped });
+    next.broker.start();
+    expect(why(await wait(next))).toBe("stopped");
+    expect(await next.broker.allow(true)).toBe("done");
+    expect(existsSync(path)).toBe(false);
+    stopped.clear(); // twice is no error
+    expect(why(await wait(next))).toBe("ok");
+  } finally {
+    rmSync(join(home.app, "desktop"), { recursive: true, force: true });
+  }
 });
 
 test("a removal that failed leaves it stopped", async () => {
@@ -675,6 +786,14 @@ test("refused by rule: password field, macOS's own window, a probe nobody can re
   expect(r.rig.audits.filter((a) => a.decision === "deny").map((a) => a.note)).toEqual(["secure", "never", "helper"]);
 });
 
+test("a Tab in the middle of a text is refused with its own sentence", async () => {
+  const r = makeRig();
+  r.rig.probe = probeOf("Subject", { target: target("Subject", { role: "AXTextField" }) });
+  const got = await act(r, { verb: "type", snap: await see(r), text: "one\ttwo" });
+  expect(got).toMatchObject({ refused: "bad-input", message: expect.stringContaining("A Tab leaves this field.") });
+  expect(r.rig.count("act")).toBe(0);
+});
+
 test("every refusal says what the agent does next", async () => {
   const { refusal } = await import("../src/server/desktop.say.ts");
   const all: Reason[] = ["off", "unsupported", "permission", "locked", "busy", "paused", "asking", "stopped", "see-first", "changed", "secure", "never", "denied", "helper", "bad-input"];
@@ -706,6 +825,12 @@ test("a note left by the dashboard before this one is deleted at the start", () 
   r.broker.start();
   expect(r.rig.noteClears).toBe(1);
   expect(r.rig.connects).toBe(0);
+});
+
+test("a start that fails is logged and lets the dashboard go on", () => {
+  const r = makeRig({ supported: () => { throw new Error("sysctl failed"); } });
+  expect(() => r.broker.start()).not.toThrow();
+  expect(logged).toEqual(["desktop: start: sysctl failed"]);
 });
 
 test("the one real instance wrote nothing when it was loaded", () => {

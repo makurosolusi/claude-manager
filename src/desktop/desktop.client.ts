@@ -1,9 +1,11 @@
 import { connect, type Socket } from "node:net";
-import { desktopSocketPath } from "./desktop.install.ts";
+import { type Ran, runTool } from "../secrets/secrets.run.ts";
+import { DESKTOP_BUNDLE_ID, desktopSocketPath } from "./desktop.install.ts";
 import type { Reason } from "./desktop.types.ts";
 
-// The dashboard's side of the helper socket (docs/plans/desktop-build-t2081.md, section 3): each frame is a 4-byte
+// The dashboard's side of the helper socket (docs/plans/desktop-build-t2081.md, sections 3 and 11): each frame is a 4-byte
 // big-endian length plus UTF-8 JSON. Connecting starts the helper (launchd socket activation). A call is never retried.
+// `hello` answers only once the program at the other end is proven to be our helper; nothing else counts before that.
 
 export const FRAME_MAX = 8 * 1024 * 1024;
 export const CALL_TIMEOUT_MS = {
@@ -36,6 +38,60 @@ export interface Helper {
 export interface ClientDeps {
   path?: string;
   timeouts?: Partial<Record<HelperMethod, number>>;
+  /** The process at the other end; null when it cannot be told. */
+  peerPid?: (socket: Socket) => number | null;
+  run?: Run;
+}
+
+type Run = (cmd: string[], stdin?: string, timeoutMs?: number) => Promise<Ran>;
+
+/** codesign took up to 1.4 s when tried. */
+const CODESIGN_TIMEOUT_MS = 5000;
+const SOL_LOCAL = 0, LOCAL_PEERPID = 2, PID_BYTES = 4;
+
+function loadGetsockopt() {
+  const { dlopen, ptr } = require("bun:ffi") as typeof import("bun:ffi");
+  const { getsockopt } = dlopen("libSystem.B.dylib", { getsockopt: { args: ["i32", "i32", "i32", "ptr", "ptr"], returns: "i32" } }).symbols;
+  return (fd: number): number | null => {
+    const pid = new Int32Array(1);
+    const size = new Uint32Array([PID_BYTES]);
+    return getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, ptr(pid), ptr(size)) === 0 && pid[0]! > 0 ? pid[0]! : null;
+  };
+}
+let getsockoptPid: ReturnType<typeof loadGetsockopt> | undefined;
+
+/** Right only after the first reply: until then macOS names launchd, which made the socket. */
+export function realPeerPid(socket: Socket): number | null {
+  const fd = (socket as { _handle?: { fd?: unknown } | null })._handle?.fd; // Bun has no public way to it
+  if (typeof fd !== "number" || fd < 0) return null;
+  return (getsockoptPid ??= loadGetsockopt())(fd);
+}
+
+const LEAF = /^designated => .*\bcertificate leaf = H"([0-9a-f]{40})"/m;
+/** The certificate this program is signed with, read once per process (keyed by `run`, so each test has its own). */
+const ownLeaves = new WeakMap<Run, Promise<string>>();
+
+function ownLeaf(run: Run): Promise<string> {
+  const known = ownLeaves.get(run);
+  if (known) return known;
+  const reading = (async () => {
+    const r = await run(["codesign", "-d", "-r-", String(process.pid)], "", CODESIGN_TIMEOUT_MS);
+    if (r.code !== 0 || r.killed) throw new Error(`cannot read the signature of claude-manager itself: codesign ${r.killed ? "took too long" : `exit ${r.code}: ${r.err.trim()}`}`);
+    const leaf = LEAF.exec(`${r.out}\n${r.err}`)?.[1];
+    if (!leaf) throw new Error("claude-manager itself is not signed with this Mac's certificate, so its helper cannot be told from another program");
+    return leaf;
+  })();
+  ownLeaves.set(run, reading);
+  reading.catch(() => ownLeaves.delete(run)); // a failure is told to the caller and read again next time
+  return reading;
+}
+
+/** Throws unless process `pid` is the helper signed with our own certificate. */
+async function assertOurHelper(pid: number, run: Run): Promise<void> {
+  const rule = `identifier "${DESKTOP_BUNDLE_ID}" and certificate leaf = H"${await ownLeaf(run)}"`;
+  const r = await run(["codesign", "-v", `-R=${rule}`, String(pid)], "", CODESIGN_TIMEOUT_MS);
+  if (r.killed) throw new Error(`the check of process ${pid} took too long`);
+  if (r.code !== 0) throw new Error(`process ${pid} is not our helper: codesign exit ${r.code}: ${r.err.trim()}`);
 }
 
 interface Pending {
@@ -50,10 +106,20 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
   let buffer = Buffer.alloc(0);
   let seq = 0;
   let closed = false;
+  let closedWhy = "";
+  const { peerPid = realPeerPid, run = runTool } = deps;
+  /** The process that answered `hello`. */
+  let peer: number | null = null;
+  /** `peer` is proven to be our helper. */
+  let proven = false;
+  let greeting = false;
+  /** Esc was pressed before `peer` was proven. */
+  let stopHeard = false;
 
   const end = (why: string, dropped: boolean) => {
     if (closed) return;
     closed = true;
+    closedWhy = why;
     socket.destroy();
     for (const p of pending.values()) p.reject(new HelperError("helper", why));
     pending.clear();
@@ -61,13 +127,18 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
   };
 
   const receive = (body: string) => {
+    if (peer !== null && peerPid(socket) !== peer) return end("another program answers at the Desktop helper's socket", true);
     let msg: any;
     try {
       msg = JSON.parse(body);
     } catch (err) {
       return end(`the Desktop helper sent broken JSON: ${(err as Error).message}`, true);
     }
-    if (typeof msg?.ev === "string") return onEvent(msg as HelperEvent);
+    if (typeof msg?.ev === "string") {
+      if (proven) onEvent(msg as HelperEvent);
+      else if (msg.ev === "stop") stopHeard = true; // the helper counts it as heard, so the reply to hello carries it
+      return;
+    }
     const id = String(msg?.id);
     const call = pending.get(id);
     if (!call) return; // a reply that came after its timeout
@@ -108,8 +179,34 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
       socket.write(Buffer.concat([head, body]));
     });
 
+  /** The first `hello`: its reply is passed on only after the proof, and a failed proof ends the connection. */
+  const greet = async <T>(fields: Record<string, unknown>): Promise<T> => {
+    greeting = true;
+    try {
+      const reply = await send<Record<string, unknown>>(String(++seq), "hello", fields);
+      try {
+        const pid = closed ? null : peerPid(socket);
+        if (pid === null) throw new Error("the process at the other end is unknown");
+        peer = pid;
+        await assertOurHelper(pid, run);
+        if (!closed && peerPid(socket) !== pid) throw new Error("it changed during the check");
+      } catch (err) {
+        end(`the Desktop helper could not be proven to be ours: ${(err as Error).message}`, false);
+      }
+      if (closed) throw new HelperError("helper", closedWhy);
+      proven = true;
+      return (stopHeard ? { ...reply, stopped: true } : reply) as T;
+    } finally {
+      greeting = false;
+    }
+  };
+
   const helper: Helper = {
-    call: <T>(m: HelperMethod, fields: Record<string, unknown> = {}) => send<T>(String(++seq), m, fields),
+    call<T>(m: HelperMethod, fields: Record<string, unknown> = {}): Promise<T> {
+      if (proven || closed) return send<T>(String(++seq), m, fields);
+      if (m !== "hello" || greeting) return Promise.reject(new HelperError("helper", `${m}: the Desktop helper is not proven to be ours yet`));
+      return greet<T>(fields);
+    },
     close: () => end("the connection to the Desktop helper was closed", false),
   };
 

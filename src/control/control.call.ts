@@ -50,13 +50,13 @@ export function runningDashboard(): DashboardEntry | null {
 }
 
 /** An `Api` on the running dashboard over loopback, for state that lives in that process. */
-export function liveApi(): Api {
+export function liveApi(timeoutMs = LIVE_TIMEOUT_MS): Api {
   const entry = runningDashboard();
   if (!entry) throw new CliError("the dashboard is not running; start it with: claude-manager dashboard", 1, "conflict");
   const base = `http://127.0.0.1:${entry.port}`;
   return async (method, path, body, etag) => {
     try {
-      const signal = AbortSignal.timeout(LIVE_TIMEOUT_MS);
+      const signal = AbortSignal.timeout(timeoutMs);
       const { token } = (await (await fetch(`${base}/api/session`, { signal })).json()) as { token: string | null };
       return await result(await fetch(base + path, { method, signal, headers: headersFor(entry.port, token ?? "", etag), ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
     } catch (err) {

@@ -45,6 +45,7 @@ export const ELSEWHERE: readonly Elsewhere[] = [
   { method: "POST", path: "/api/sounds/test", cli: "sounds test" },
   { method: "POST", path: "/api/sounds/upload", cli: "sounds add" },
   { method: "POST", path: "/api/sounds/adopt", cli: "sounds adopt" },
+  { method: "POST", path: "/api/desktop/agent", cli: "desktop see" },
   { method: "POST", path: "/api/market/hire", cli: "market hire" },
   { method: "POST", path: "/api/market/update", cli: "market update" },
   { method: "POST", path: "/api/market/fire", cli: "market fire" },
@@ -106,7 +107,15 @@ const VOICES = "owner only, dashboard only: people's voices; the route refuses a
 const PEOPLE_CHAT = "owner only, dashboard only: private messages between people; the route refuses agent callers";
 const IMAGE_DELETE ="dashboard only: the owner deletes stored chat images; the route refuses agent callers";
 const IDEAS = "owner only, dashboard only: the ideas he has not sent yet are his alone; the route refuses agent callers";
+const DESKTOP_SETUP = "owner only, dashboard only: part of letting agents use this Mac's mouse and keyboard; the route refuses agent callers";
 export const EXEMPT: readonly Exempt[] = [
+  { method: "POST", path: "/api/desktop/enable", reason: DESKTOP_SETUP },
+  { method: "POST", path: "/api/desktop/open", reason: DESKTOP_SETUP },
+  { method: "POST", path: "/api/desktop/repair", reason: DESKTOP_SETUP },
+  { method: "POST", path: "/api/desktop/allow", reason: "the owner's own consent after a Stop: the route refuses agent callers, and on this Mac he confirms on the helper's card" },
+  { method: "POST", path: "/api/desktop/answer", reason: "the owner's own consent: his answer to a question before a risky action; the route refuses an agent's Yes" },
+  { method: "POST", path: "/api/desktop/stop", reason: "dashboard button (Stop): the owner ends all agent work on this Mac at once; an agent ends its own with `claude-manager desktop release`" },
+  { method: "POST", path: "/api/desktop/disable", reason: "dashboard only: the owner turns Desktop off, which removes the helper and its macOS permissions; an agent has no use for it" },
   { method: "POST", path: "/api/jobs/check", reason: "dashboard only: rechecks a schedule card after a choice changed, saving nothing; `claude-manager jobs ask` checks by itself" },
   { method: "POST", path: "/api/ideas", reason: IDEAS },
   { method: "PATCH", path: "/api/ideas/:id", reason: IDEAS },

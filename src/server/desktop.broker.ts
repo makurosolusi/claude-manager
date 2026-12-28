@@ -102,6 +102,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       }
       syncNote();
     },
+    over: () => asks.voidYes(),
     gone() {
       snap = null;
       drawnOn = null;
@@ -428,9 +429,9 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const now = recheck(agent, was) ?? (stale() ? refusal("see-first") : null);
     if (now) return now;
 
-    const no = (reason: Reason) => {
+    const no = (reason: Reason, what?: string) => {
       deps.audit({ verb: a.verb, decision: "deny", agent, app: probe?.app, note: reason });
-      return refusal(reason);
+      return refusal(reason, { what });
     };
     let key: string;
     let verdict: Verdict;
@@ -440,7 +441,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     } catch {
       return no("helper"); // a probe the rules cannot read; its text is not logged, it may quote the screen
     }
-    if ("refuse" in verdict) return no(verdict.refuse);
+    if ("refuse" in verdict) return no(verdict.refuse, verdict.what);
     if ("ask" in verdict) return { ok: false, held: openQuestion(agent, a, key, verdict.ask, verdict.name, probe) };
 
     asks.spend(key);
@@ -597,8 +598,14 @@ export function createDesktopBroker(deps: BrokerDeps) {
     repair: (which: Which) => (wake(), setup.repair(which)),
     /** The last window picture an agent got: base64 JPEG. */
     seen: () => (sync(), seen),
-    /** At the start of the dashboard: a question of the one before it is gone. */
-    start: () => sync(),
+    /** At the start of the dashboard: a question of the one before it is gone. Never throws: the dashboard starts without Desktop too. */
+    start() {
+      try {
+        sync();
+      } catch (err) {
+        console.error(`desktop: start: ${errorText(err)}`);
+      }
+    },
     enabled: () => on(),
     async frame(): Promise<{ data: string; w: number; h: number }> {
       const off = () => new HelperError("off", "Desktop is off");

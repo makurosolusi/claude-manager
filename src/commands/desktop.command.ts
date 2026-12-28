@@ -22,6 +22,8 @@ const LATER: ReadonlySet<Reason> = new Set(["permission", "locked", "busy", "pau
 const WAITABLE: ReadonlySet<Reason> = new Set(["locked", "busy", "paused", "asking"]);
 const POLL_MS = 2_000, MIN_MS = 60_000, WAIT_DEFAULT = "10m";
 const ID_SHOWN = 8;
+/** One action may take the helper 9 s, after the connection and the proof of who it is. */
+const CALL_TIMEOUT_MS = 20_000;
 
 const USAGE = `Usage: claude-manager desktop <verb> [args]
 
@@ -49,7 +51,7 @@ export interface DesktopIo {
 }
 
 const realIo = (): DesktopIo => ({
-  api: liveApi, caller: callerOf(), out: (t) => console.log(t), err: (t) => console.error(t), sleep: (ms) => Bun.sleep(ms), now: Date.now,
+  api: () => liveApi(CALL_TIMEOUT_MS), caller: callerOf(), out: (t) => console.log(t), err: (t) => console.error(t), sleep: (ms) => Bun.sleep(ms), now: Date.now,
 });
 
 /** Who the dashboard sees; the owner's own shell has no agent id. */
