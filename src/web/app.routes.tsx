@@ -44,6 +44,7 @@ const InboxPage = lazyPage("InboxPage", () => import("@/pages/inbox.page.tsx").t
 const ManagersPage = lazyPage("ManagersPage", () => import("@/pages/managers.page.tsx").then((m) => m.ManagersPage));
 const ManagerSessionPage = lazyPage("ManagerSessionPage", () => import("@/pages/manager.session.page.tsx").then((m) => m.ManagerSessionPage));
 const BrowserPage = lazyPage("BrowserPage", () => import("@/pages/browser.page.tsx").then((m) => m.BrowserPage));
+const DesktopPage = lazyPage("DesktopPage", () => import("@/pages/desktop.page.tsx").then((m) => m.DesktopPage));
 const CentralPage = lazyPage("CentralPage", () => import("@/pages/central.page.tsx").then((m) => m.CentralPage));
 const TasksPage = lazyPage("TasksPage", () => import("@/pages/tasks.page.tsx").then((m) => m.TasksPage));
 const RequestsPage = lazyPage("RequestsPage", () => import("@/pages/requests.page.tsx").then((m) => m.RequestsPage));
@@ -77,6 +78,7 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   let page;
   if (sessionId) page = <SessionDetailPage id={decodeURIComponent(sessionId)} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/browser") page = <BrowserPage />;
+  else if (path === "/desktop") page = <DesktopPage />;
   else if (path === "/workspace") page = <WorkspacePage params={params} />;
   else if (path === "/central") page = <CentralPage params={params} />;
   else if (path === "/tasks") page = <TasksPage params={params} />;

@@ -1,0 +1,67 @@
+import { useEffect, useRef, useState } from "react";
+import { Square } from "lucide-react";
+import { DESKTOP_ID, type DesktopStatus } from "../../desktop/desktop.types.ts";
+import { BrowserCanvas } from "@/components/browser.canvas.lazy.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { actionLine, agoShort,queueLine, SAY, SEEN_URL, type DesktopView, type Run } from "@/lib/desktop.ts";
+import { usePhone } from "@/lib/phone.use.ts";
+import { useBrowserFeed, useOnScreen } from "@/lib/use.browser.feed.hooks.ts";
+
+/** Frames a second asked for the live picture on a wide and on a narrow screen. */
+const FPS = { wide: 5, narrow: 2 };
+
+/** Who has the Mac, what they do and who is next, with the large Stop. */
+export function DesktopWho({ status, view, run }: { status: DesktopStatus; view: DesktopView; run: Run }) {
+  const t = SAY();
+  const held = status.state === "working" || status.state === "paused" || status.state === "asking" || status.state === "locked";
+  if (!held) return null;
+  return (
+    <div className="flex items-center gap-3">
+      <div className="min-w-0 flex-1">
+        {status.user && <p className="truncate font-medium" title={status.user.name}>{status.user.name}</p>}
+        {status.action && <p className="line-clamp-2 break-words text-sm text-muted-foreground">{t.action} {actionLine(status.action)}</p>}
+        {status.queue.length > 0 && <p className="line-clamp-2 break-all text-xs text-muted-foreground">{t.next} {queueLine(status.queue.map((a) => a.name))}</p>}
+      </div>
+      <Button variant="destructive" size="lg" className="shrink-0" busy={view.pending.has("stop") && "run"} onClick={() => run("stop")}>
+        <Square aria-hidden />{t.stop}
+      </Button>
+    </div>
+  );
+}
+
+function LivePicture() {
+  const t = SAY();
+  const ref = useRef<HTMLDivElement>(null);
+  const { feed, connected } = useBrowserFeed();
+  const shown = useOnScreen(ref);
+  const phone = usePhone();
+  useEffect(() => {
+    if (!feed || !shown) return;
+    feed.subscribe(DESKTOP_ID, "stage", phone ? FPS.narrow : FPS.wide);
+    return () => feed.unsubscribe(DESKTOP_ID);
+  }, [feed, shown, phone]);
+  return (
+    <div ref={ref} className="size-full">
+      <BrowserCanvas feed={feed} id={DESKTOP_ID} connected={connected} input={false} variant="zoom" label={t.picture} placeholder={t.nothing} />
+    </div>
+  );
+}
+
+/** The box keeps one shape for the live view, the still and the empty text, so the page never jumps. */
+export function DesktopPicture({ status, now }: { status: DesktopStatus; now: number }) {
+  const t = SAY();
+  const [broken, setBroken] = useState<number | null>(null);
+  const seen = status.seen && status.seen.at !== broken ? status.seen : null;
+  const caption = seen ? t.seen(seen.app, agoShort(now - seen.at)) : null;
+  return (
+    <figure className="flex min-w-0 flex-col gap-1">
+      <div className="flex aspect-[16/10] max-h-[70vh] w-full items-center justify-center overflow-hidden rounded-lg bg-muted">
+        {status.canWatch ? <LivePicture />
+          : seen ? <img src={`${SEEN_URL}?at=${seen.at}`} alt={caption!} onError={() => setBroken(seen.at)} className="size-full object-contain" />
+          : <p className="px-3 text-center text-sm text-muted-foreground">{t.nothing}</p>}
+      </div>
+      {/* The line is there without a caption too, so it takes no new space later. */}
+      <figcaption className="h-4 truncate text-xs text-muted-foreground" title={caption ?? undefined}>{status.canWatch ? "" : caption}</figcaption>
+    </figure>
+  );
+}

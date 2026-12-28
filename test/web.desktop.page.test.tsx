@@ -1,0 +1,272 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { DesktopStatus, State } from "../src/desktop/desktop.types.ts";
+import { setCurrentLang, type Lang } from "../src/lang/lang.ts";
+import { preloadAt, renderPage } from "../src/web/app.routes.tsx";
+import { createDesktopStore, pollMs, type DesktopView } from "../src/web/lib/desktop.ts";
+import { ManagersApiError } from "../src/web/lib/managers.client.ts";
+import { DesktopScreen } from "../src/web/pages/desktop.page.tsx";
+
+const NOW = 1_000_000;
+const LONG = "A very long agent name that goes on and on for sixty chars!!";
+const ask = { id: "q1", key: "k", agent: { id: "a", name: "Theo" }, verb: "click" as const, risk: "send" as const, name: "Send", app: "Mail", crop: "AAAA", at: NOW, until: NOW + 1 };
+const status = (over: Partial<DesktopStatus> = {}): DesktopStatus => ({
+  state: "ready", grants: { ax: true, screen: true }, lost: null, hint: null, user: null, queue: [], action: null, ask: null, notDone: null, canAnswer: false, canWatch: false, seen: null, ...over,
+});
+const held = { user: { id: "a", name: LONG }, action: { verb: "click" as const, name: "Send", app: "Mail" } };
+const view = (s: DesktopStatus | null, over: Partial<DesktopView> = {}): DesktopView => ({ status: s, stale: false, old: false, pending: new Set(), opened: null, note: null, setupError: null, ...over });
+const draw = (v: DesktopView) => renderToStaticMarkup(<DesktopScreen view={v} run={() => {}} now={NOW} />);
+/** The visible names of the buttons, the closed confirm dialog aside. */
+const buttons = (html: string) => [...html.split("<dialog")[0]!.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1]!.replace(/<[^>]*>/g, ""));
+const INSIDE_WORDS = /helper|broker|socket|TCC/i;
+
+afterAll(() => setCurrentLang("en"));
+
+const STATES: [State, Partial<DesktopStatus>, Record<Lang, [string, string[]]>][] = [
+  ["unsupported", {}, { en: ["Not available on this computer yet.", []], id: ["Belum tersedia di komputer ini.", []] }],
+  ["off", {}, { en: ["Agents can use the mouse and keyboard", ["Turn on"]], id: ["Agent bisa memakai mouse dan keyboard", ["Nyalakan"]] }],
+  ["needs-grant", { grants: { ax: false, screen: false } }, { en: ["Turn on two switches", ["Turn off", "Open settings", "Open settings"]], id: ["Nyalakan dua sakelar", ["Matikan", "Buka pengaturan", "Buka pengaturan"]] }],
+  ["ready", {}, { en: ["Ready. No agent is using it.", ["Turn off"]], id: ["Siap. Belum ada agent", ["Matikan"]] }],
+  ["working", held, { en: ["is using the Mac.", ["Stop"]], id: ["sedang memakai Mac.", ["Hentikan"]] }],
+  ["paused", held, { en: ["You have the mouse. The agent is waiting.", ["Stop"]], id: ["Mouse sedang Anda pakai.", ["Hentikan"]] }],
+  ["asking", { ...held, ask }, { en: ["Click &quot;Send&quot; in Mail?", ["Stop", "No"]], id: ["Klik &quot;Send&quot; di Mail?", ["Hentikan", "Tidak"]] }],
+  ["stopped", {}, { en: ["Stopped. No agent can use the Mac.", ["Allow again", "Turn off"]], id: ["Dihentikan.", ["Izinkan lagi", "Matikan"]] }],
+  ["locked", {}, { en: ["waits until you unlock it", ["Stop"]], id: ["sampai Anda membukanya", ["Hentikan"]] }],
+];
+
+describe("each state, both languages", () => {
+  for (const [state, over, expected] of STATES) {
+    for (const lang of ["en", "id"] as const) {
+      test(`${state} in ${lang}`, () => {
+        setCurrentLang(lang);
+        const html = draw(view(status({ state, ...over })));
+        expect(html).toContain(expected[lang][0]);
+        expect(buttons(html)).toEqual(expected[lang][1]);
+        expect(html).not.toMatch(INSIDE_WORDS);
+      });
+    }
+  }
+});
+
+describe("hints", () => {
+  for (const lang of ["en", "id"] as const) {
+    test(`no-service, reset-failed, old-row and dead in ${lang}`, () => {
+      setCurrentLang(lang);
+      const noService = draw(view(status({ state: "off", hint: "no-service" })));
+      expect(noService).toContain(lang === "en" ? "to start by itself on this Mac." : "berjalan otomatis di Mac ini.");
+      expect(noService).not.toContain("Terminal");
+      expect(buttons(noService)).toEqual([lang === "en" ? "Set it up" : "Siapkan"]);
+      expect(buttons(draw(view(status({ state: "off", hint: "reset-failed" }))))).toEqual([lang === "en" ? "Try again" : "Coba lagi"]);
+      const oldRow = draw(view(status({ state: "needs-grant", hint: "old-row", grants: { ax: false, screen: true } })));
+      expect(oldRow).toContain(lang === "en" ? "with this icon" : "berikon ini");
+      expect(oldRow).toContain("/favicon.svg");
+      const dead = draw(view(status({ state: "needs-grant", hint: "dead", grants: { ax: true, screen: false } })));
+      expect(dead).toContain(lang === "en" ? "did not accept the switch for Screen Recording" : "belum menerima sakelar Perekaman Layar");
+      expect(buttons(dead)).toContain(lang === "en" ? "Put it right" : "Bereskan");
+      for (const html of [noService, oldRow, dead]) expect(html).not.toMatch(INSIDE_WORDS);
+    });
+  }
+  test("a permission lost while ready shows only that row", () => {
+    setCurrentLang("en");
+    const html = draw(view(status({ lost: "screen", grants: { ax: true, screen: false } })));
+    expect(html).toContain("macOS turned off Screen Recording.");
+    expect(html).not.toContain("Accessibility");
+    expect(buttons(html)).toEqual(["Turn off", "Open settings"]);
+    expect(html).toContain('aria-label="Open settings for Screen Recording"');
+    expect(html).not.toContain("<figure");
+  });
+  test("the picture stays only for a live view that lost Accessibility alone", () => {
+    const noClick = { lost: "ax" as const, grants: { ax: false, screen: true } };
+    expect(draw(view(status(noClick)))).not.toContain("<figure");
+    expect(draw(view(status({ ...noClick, canWatch: true })))).toContain("<figure");
+    expect(draw(view(status({ lost: "screen", grants: { ax: true, screen: false }, canWatch: true })))).not.toContain("<figure");
+  });
+  test("the age of the last picture is said in full", () => {
+    const seen = (ms: number) => status({ seen: { at: NOW - ms, app: "Mail" } });
+    setCurrentLang("id");
+    expect(draw(view(seen(12_000)))).toContain("di Mail, 12 detik lalu");
+    expect(draw(view(seen(180_000)))).toContain("di Mail, 3 menit lalu");
+    setCurrentLang("en");
+    expect(draw(view(seen(180_000)))).toContain("in Mail, 3 min ago");
+  });
+});
+
+describe("questions", () => {
+  test("no Yes on this Mac; both answers elsewhere; gone once answered", () => {
+    setCurrentLang("en");
+    const here = draw(view(status({ state: "asking", ask })));
+    expect(here).not.toContain("Yes");
+    expect(here).toContain("Answer on the card on this Mac.");
+    expect(here).toContain("data:image/jpeg;base64,AAAA");
+    expect(buttons(draw(view(status({ state: "asking", ask, canAnswer: true }))))).toEqual(["Stop", "Yes, this once", "No"]);
+    expect(draw(view(status({ state: "working", ...held })))).not.toContain("card on this Mac");
+  });
+});
+
+describe("rough data and picture", () => {
+  test("long names are cut and a queue of five shows two names and +3", () => {
+    setCurrentLang("en");
+    const queue = ["One", "Two", "Three", "Four", "Five"].map((name) => ({ id: name, name }));
+    const html = draw(view(status({ state: "working", ...held, queue, seen: { at: NOW - 12_000, app: "W".repeat(80) } })));
+    expect(html).toContain("One, Two +3");
+    expect(html).not.toContain("Three");
+    expect(html).toContain(`title="${LONG}"`);
+    expect(html).toContain("truncate");
+  });
+  test("the current action is said in his language", () => {
+    const now = (verb: "click" | "type" | "see", name: string) => draw(view(status({ state: "working", ...held, action: { verb, name, app: "TextEdit" } })));
+    const cases = [
+      ["click", "Save", "Click &quot;Save&quot; in TextEdit", "Klik &quot;Save&quot; di TextEdit"],
+      ["see", "", "Looking at TextEdit", "Melihat TextEdit"],
+      ["click", "", "Click in TextEdit", "Klik di TextEdit"],
+      ["type", "", "Type in TextEdit", "Ketik di TextEdit"],
+    ] as const;
+    for (const [verb, name, en, id] of cases) {
+      setCurrentLang("en");
+      expect(now(verb, name)).toContain(`Now: ${en}<`);
+      setCurrentLang("id");
+      expect(now(verb, name)).toContain(`Sekarang: ${id}<`);
+    }
+    setCurrentLang("en");
+    expect(now("click", "x".repeat(200))).toContain("line-clamp-2 break-words");
+  });
+  test("the box is the same before and after the first picture", () => {
+    const box = 'class="flex aspect-[16/10] max-h-[70vh] w-full';
+    const before = draw(view(status()));
+    expect(before).toContain("Nothing to show yet.");
+    expect(before).toContain(box);
+    const after = draw(view(status({ seen: { at: NOW - 12_000, app: "Mail" } })));
+    expect(after).toContain(box);
+    expect(after).toContain(`/api/desktop/seen?at=${NOW - 12_000}`);
+    expect(after).toContain("What the agent last saw in Mail, 12 s ago");
+  });
+  test("a viewer that may watch gets the live canvas instead of the still", () => {
+    const html = draw(view(status({ canWatch: true, seen: { at: NOW, app: "Mail" } })));
+    expect(html).not.toContain("/api/desktop/seen");
+  });
+});
+
+describe("failures", () => {
+  test("stale keeps the last state; an old server says to update", () => {
+    setCurrentLang("en");
+    const stale = draw(view(status(), { stale: true }));
+    expect(stale).toContain("Ready. No agent is using it.");
+    expect(stale).toContain("Not up to date, trying again.");
+    const old = draw(view(status(), { old: true }));
+    expect(old).toContain("Update claude-manager to use Desktop.");
+    expect(buttons(old)).toEqual([]);
+  });
+});
+
+/** A fake server: each call waits until the test settles it. */
+function fake() {
+  const calls: { method: string; path: string; body: unknown; ok: (v: unknown) => void; fail: (status: number) => void }[] = [];
+  const request = (method: string, path: string, body?: unknown) =>
+    new Promise((ok, reject) => calls.push({ method, path, body, ok, fail: (s) => reject(new ManagersApiError("POST", path, s, "x")) }));
+  return { calls, store: createDesktopStore(request as Parameters<typeof createDesktopStore>[0]) };
+}
+const settle = () => new Promise((r) => setTimeout(r, 0));
+const loaded = async (s: DesktopStatus) => {
+  const f = fake();
+  void f.store.refresh();
+  f.calls[0]!.ok(s);
+  await settle();
+  return f;
+};
+
+describe("store", () => {
+  test("Stop twice sends one request, shows Stopped at once, and an older read cannot undo it", async () => {
+    const { calls, store } = await loaded(status({ state: "working", ...held }));
+    void store.refresh();
+    void store.run("stop");
+    void store.run("stop");
+    expect(store.get().status!.state).toBe("stopped");
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["GET /api/desktop", "GET /api/desktop", "POST /api/desktop/stop"]);
+    calls[1]!.ok(status({ state: "working", ...held }));
+    await settle();
+    expect(store.get().status!.state).toBe("stopped");
+    calls[2]!.ok(status({ state: "stopped" }));
+    await settle();
+    expect(store.get().pending.size).toBe(0);
+  });
+  test("a Stop that fails shows what is true and what to do", async () => {
+    const { calls, store } = await loaded(status({ state: "working", ...held }));
+    void store.run("stop");
+    calls[1]!.fail(500);
+    await settle();
+    expect(store.get().status!.state).toBe("working");
+    calls[2]!.ok(status({ state: "working", ...held }));
+    await settle();
+    expect(store.get()).toMatchObject({ status: { state: "working" }, note: "stop-failed" });
+    expect(draw(store.get())).toContain("press Esc on the Mac");
+  });
+  test("a failed read keeps the last state; a 404 marks an old server", async () => {
+    const { calls, store } = await loaded(status());
+    void store.refresh();
+    calls[1]!.fail(500);
+    await settle();
+    expect(store.get()).toMatchObject({ stale: true, old: false, status: { state: "ready" } });
+    void store.refresh();
+    calls[2]!.fail(404);
+    await settle();
+    expect(store.get().old).toBe(true);
+  });
+  test("an answer sends the id; a question answered elsewhere goes at the next status", async () => {
+    const { calls, store } = await loaded(status({ state: "asking", ask }));
+    void store.run("answer", { id: "q1", yes: false });
+    expect(calls[1]!.body).toEqual({ id: "q1", yes: false });
+    calls[1]!.fail(409);
+    await settle();
+    calls[2]!.ok(status({ state: "working", ...held }));
+    await settle();
+    expect(store.get().note).toBe("gone");
+    expect(draw(store.get())).not.toContain('role="group"');
+  });
+  test("Allow again on this Mac points to the card until the state changes", async () => {
+    const { calls, store } = await loaded(status({ state: "stopped" }));
+    void store.run("allow");
+    calls[1]!.ok({ card: true });
+    await settle();
+    calls[2]!.ok(status({ state: "stopped" }));
+    await settle();
+    expect(store.get().note).toBe("card");
+    void store.refresh();
+    calls[3]!.ok(status());
+    await settle();
+    expect(store.get().note).toBeNull();
+  });
+  test("Set it up installs once, then reads the status; a failure says why", async () => {
+    setCurrentLang("en");
+    const calls: string[] = [];
+    let fail = false;
+    const request = async (method: string, path: string) => (calls.push(`${method} ${path}`), status({ state: "off", hint: "no-service" }));
+    const store = createDesktopStore(request as Parameters<typeof createDesktopStore>[0], async () => {
+      calls.push("install");
+      if (fail) throw new Error("launchctl said no");
+    });
+    await store.refresh();
+    await Promise.all([store.run("setup"), store.run("setup")]);
+    expect(calls).toEqual(["GET /api/desktop", "install", "GET /api/desktop"]);
+    expect(store.get().setupError).toBeNull();
+    fail = true;
+    await store.run("setup");
+    expect(draw(store.get())).toContain("set up background running. launchctl said no.");
+  });
+  test("the card note names the button on the card", () => {
+    setCurrentLang("en");
+    expect(draw(view(status({ state: "stopped" }), { note: "card" }))).toContain("Now click Yes on the card");
+    setCurrentLang("id");
+    expect(draw(view(status({ state: "stopped" }), { note: "card" }))).toContain("Sekarang klik Ya di kartu");
+    setCurrentLang("en");
+  });
+  test("reads every second only while something is going on", () => {
+    for (const state of ["needs-grant", "working", "asking", "paused"] as const) expect(pollMs(status({ state }))).toBe(1000);
+    for (const state of ["off", "ready", "stopped", "locked", "unsupported"] as const) expect(pollMs(status({ state }))).toBe(5000);
+  });
+});
+
+test("#/desktop shows the page", async () => {
+  await preloadAt("#/desktop");
+  const el = renderPage({ path: "/desktop", params: new URLSearchParams() }, { since: "", range: "30d", dataVersion: 0 });
+  expect(renderToStaticMarkup(<>{el}</>)).toContain("Desktop");
+});
