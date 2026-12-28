@@ -4,7 +4,7 @@ import CryptoKit
 
 /// What an action would touch now. `json` is `Probe` in src/desktop/desktop.types.ts.
 struct Look {
-  let hash: String, json: Json, secure: Bool, at: CGPoint?, to: CGPoint?
+  let hash: String, around: String, json: Json, secure: Bool, at: CGPoint?, to: CGPoint?
   /// Of a `draw`, in global points.
   var lines: [[CGPoint]] = []
 }
@@ -19,14 +19,23 @@ func spotOf(window: CGWindowID, _ inside: CGRect, role: String, subrole: String,
   return SHA256.hash(data: Data(all.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
 }
 
-/// `Probe.hash`: everything the rules judge and, in `place`, where it was judged. The crop is only a picture of it, and a browser goes on
-/// completing an address by itself.
-func hashOf(_ probe: Json, _ place: Json) throws -> String {
-  var seen = probe; seen["crop"] = nil
+/// `Probe.hash`: the target itself and, in `place`, where it was judged. `Probe.around`: the window's title and the texts around the target,
+/// which often change by themselves. The crop is only a picture, and a browser goes on completing an address by itself: both are in neither.
+func hashesOf(_ probe: Json, _ place: Json) throws -> (hash: String, around: String) {
+  let title = probe["title"] as? String ?? ""
+  var seen = probe, around: Json = ["title": title]
+  seen["crop"] = nil; seen["title"] = nil
+  seen["ours"] = title.lowercased().contains("claude-manager") // the rules ask about every action in such a window
   if let field = probe["enterIn"] as? Json { seen["enterIn"] = ["web": field["web"]] }
-  let all = place.merging(["seen": seen]) { $1 }
-  guard JSONSerialization.isValidJSONObject(all), let d = try? JSONSerialization.data(withJSONObject: all, options: .sortedKeys) else { throw Refused(.helper, "The target could not be described.") }
-  return SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined()
+  for end in ["target", "to"] {
+    guard var t = probe[end] as? Json else { continue }
+    around[end] = t.removeValue(forKey: "context"); seen[end] = t
+  }
+  func sha(_ v: Json) throws -> String {
+    guard JSONSerialization.isValidJSONObject(v), let d = try? JSONSerialization.data(withJSONObject: v, options: .sortedKeys) else { throw Refused(.helper, "The target could not be described.") }
+    return SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined()
+  }
+  return (try sha(place.merging(["seen": seen]) { $1 }), try sha(around))
 }
 
 /// How many texts of its own row a target's context starts with; the rest of the 13 is what is around that.
@@ -206,10 +215,10 @@ class Eyes {
     if let on = main?.on { json["on"] = on }
     if main?.enabled == false { json["enabled"] = false }
 
-    let hash = try hashOf(json, ["snap": snap.id, "act": act.raw, "places": places, "window": Int(front.id)])
-    json["hash"] = hash
+    let (hash, around) = try hashesOf(json,["snap": snap.id, "act": act.raw, "places": places, "window": Int(front.id)])
+    json["hash"] = hash; json["around"] = around
     json["spot"] = spotOf(window: front.id, front.frame, role: main?.role ?? "", subrole: main?.subrole ?? "", frame: main?.frame)
-    return Look(hash: hash, json: json, secure: secure, at: at, to: to, lines: lines)
+    return Look(hash: hash, around: around, json: json, secure: secure, at: at, to: to, lines: lines)
   }
 
   private func under(_ snap: Kept, _ front: Front) -> Below {

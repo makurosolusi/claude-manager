@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { type Helper, HelperError, type HelperMethod } from "../desktop/desktop.client.ts";
-import { askKey, detailOf, judge, nameOf } from "../desktop/desktop.gate.ts";
+import { askKey, detailOf, differing, judge, leansOnAround, nameOf } from "../desktop/desktop.gate.ts";
 import type { DisableResult, EnableResult } from "../desktop/desktop.install.ts";
 import { createLock } from "../desktop/desktop.lock.ts";
-import { type Act, type ActResult, type Agent, type AgentCall, ASK_MS, type Ask, type Box, type DesktopStatus, IDLE_MS, type Probe, QUIET_MS, type Reason, type Risk, type Snap, type State, type Verdict, type Which } from "../desktop/desktop.types.ts";
+import { type Act, type ActResult, type Agent, type AgentCall, ASK_MS, type Ask, type Box, type DesktopStatus, IDLE_MS, type Probe, QUIET_MS, type Reason, type Risk, type Snap, type State, type Target, type Verdict, type Which } from "../desktop/desktop.types.ts";
 import { createAsks } from "./desktop.asks.ts";
 import { type BrokerDeps, errorText, realBrokerDeps } from "./desktop.deps.ts";
 import { createLink } from "./desktop.link.ts";
@@ -22,6 +22,11 @@ const RECONNECT_MS = 10_000;
 const DETAIL_MAX = 600;
 /** Cutting a picture out for the question takes longer than a plain look. */
 const CROP_TIMEOUT_MS = 5_000;
+/** How long an action is tried again while its target changes, and the wait before every try after the second. */
+const AGAIN_MS = 2_000;
+const AGAIN_GAP_MS = 60;
+/** How many times a question is prepared while its target changes. */
+const ASK_ROUNDS = 3;
 const NO_STATE = "This is no checkbox or switch, so it cannot be checked or unchecked. Use click.";
 const RADIO_OFF = "A radio button cannot be unchecked. Choose another one of its group.";
 const NO_LOOK = "You have no look to show the picture of. Run `desktop see`.";
@@ -79,6 +84,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
   let breaks = 0;
   let broken: Reason = "see-first";
   const cuts = new Set<(err: Error) => void>();
+  /** Each wakes an action that waits for its next try. */
+  const naps = new Set<() => void>();
   const said = new Map<string, string>();
 
   /** A failure that lasts is one line, not one for every try. */
@@ -176,7 +183,24 @@ export function createDesktopBroker(deps: BrokerDeps) {
   function interrupt(reason: Reason) {
     breaks++;
     broken = reason;
+    nudge();
+  }
+  /** Whatever waits looks at once whether it may still go on. */
+  function nudge() {
     runs.nudge();
+    for (const wake of [...naps]) wake();
+  }
+  /** Ends early when something happens that the action must look at. */
+  function nap(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const wake = () => {
+        off();
+        naps.delete(wake);
+        resolve();
+      };
+      const off = deps.after(ms, wake);
+      naps.add(wake);
+    });
   }
   /** Every look is over: numbers and pixels need a new one. */
   function forget() {
@@ -290,7 +314,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (helper) stopSent = tell(helper, "stop"); // it closes its card too
     for (const cut of [...cuts]) cut(CUT);
     cuts.clear();
-    runs.nudge();
+    nudge();
     syncNote();
     try {
       deps.dropPictures();
@@ -501,7 +525,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const { typed, near, began } = err instanceof HelperError ? err : ({} as Partial<HelperError>);
     if (code === "helper") console.error(`desktop: ${m}: ${errorText(err)}`);
     if (code === "paused") pause();
-    if (code === "see-first" || code === "changed") forget();
+    if (code === "see-first" || (code === "changed" && m !== "act" && m !== "probe")) forget(); // our own `act` tries again first
     if (code === "locked") screenLocked(true);
     if (code === "permission") void setup.poll().then(syncNote);
     if (code === "stopped") stop();
@@ -577,8 +601,17 @@ export function createDesktopBroker(deps: BrokerDeps) {
     return turn.pid !== undefined && probe.pid !== turn.pid ? { no: refusal("other-app") } : { probe };
   }
 
-  /** One action, alone or as a step of a list: probed, checked, judged, sent. */
-  async function act(turn: Turn, given: Act, { set, relook, send }: ActOptions = {}): Promise<Acted> {
+  /** One action, alone or as a step of a list. The agent must look again only when its target would not hold still. */
+  async function act(turn: Turn, given: Act, options: ActOptions = {}): Promise<Acted> {
+    const differed = new Set<string>();
+    const r = await tried(turn, given, options, differed);
+    if (differed.size) console.warn(`desktop: looked again: ${[...differed].join(", ")}`);
+    if ("refused" in r && r.refused === "changed") forget();
+    return r;
+  }
+
+  /** Probed, checked, judged, sent; all of it again while the target changes and nothing went out. `differed` gets the names of what did. */
+  async function tried(turn: Turn, given: Act, { set, relook, send }: ActOptions, differed: Set<string>): Promise<Acted> {
     const { agent, was } = turn;
     let whole = given;
     /** What goes out in one message: all of it, or a part of a drawing. */
@@ -591,67 +624,114 @@ export function createDesktopBroker(deps: BrokerDeps) {
       first = await probed(turn, part(0));
     }
     if ("no" in first) return first.no;
-    // Nothing below waits until `act` is sent or the question is prepared.
-    const { probe } = first;
+    // Between a verdict and what follows from it nothing waits.
+    const aim = first.probe;
+    /** The newest one: only this is judged, shown to the owner and pressed. */
+    let probe = aim;
+    const good = asks.yes(); // his Yes serves every try of this one action
     const no = (reason: Reason, what?: string) => {
       deps.audit({ verb: whole.verb, decision: "deny", agent, app: probe?.app, note: reason });
       return refusal(reason, { what });
     };
-    let key: string;
-    let verdict: Verdict;
-    try {
-      key = askKey(agent, whole, probe);
-      verdict = asks.refused(key) ? { refuse: "denied" } : judge(whole, probe, asks.yes(), agent);
-    } catch {
-      return no("helper"); // a probe the rules cannot read; its text is not logged, it may quote the screen
-    }
-    if ("refuse" in verdict) return no(verdict.refuse, verdict.what);
-    if (set !== undefined) {
-      if (probe.on === undefined) return no("bad-input", NO_STATE);
-      if (!set && probe.target.role === "AXRadioButton") return no("bad-input", RADIO_OFF);
-      if (probe.on === set) return { ok: true, note: "already so" };
-    }
-    if ("ask" in verdict) {
-      const again = await probed(turn, part(0), true); // the card's picture is cut out only now
-      if ("no" in again) return again.no;
-      if (again.probe.hash !== probe.hash) {
-        forget();
-        return no("changed");
+    /** Every rule on `probe`. `lean`: it may go only while what is around the target stays the same too. */
+    const weigh = (): { end: { ok: true; note: string } | Refusal } | { key: string; ask: Risk; name: string } | { lean: boolean } => {
+      let key: string;
+      let verdict: Verdict;
+      try {
+        key = askKey(agent, whole, probe);
+        verdict = asks.refused(key) ? { refuse: "denied" } : judge(whole, probe, good, agent);
+      } catch {
+        return { end: no("helper") }; // a probe the rules cannot read; its text is not logged, it may quote the screen
       }
-      return { ok: false, held: openQuestion(agent, whole, key, verdict.ask, verdict.name, again.probe) };
-    }
+      if ("refuse" in verdict) return { end: no(verdict.refuse, verdict.what) };
+      if (set !== undefined) {
+        if (probe.on === undefined) return { end: no("bad-input", NO_STATE) };
+        if (!set && probe.target.role === "AXRadioButton") return { end: no("bad-input", RADIO_OFF) };
+        if (probe.on === set) return { end: { ok: true, note: "already so" } };
+      }
+      return "ask" in verdict ? { key, ...verdict } : { lean: leansOnAround(whole, probe, good, agent) };
+    };
+    const differ = (before: Probe) => differing(before, probe).forEach((name) => differed.add(name));
+    /** The same, and a question goes to the owner: always about the probe whose picture he sees. */
+    const decide = async (): Promise<{ end: Acted } | { lean: boolean }> => {
+      let verdict = weigh();
+      for (let round = 0; "ask" in verdict; round++) {
+        if (round === ASK_ROUNDS) return { end: no("changed") };
+        const again = await probed(turn, part(0), true); // the card's picture is cut out only now
+        if ("no" in again) return { end: again.no };
+        const before = probe;
+        probe = again.probe;
+        verdict = weigh();
+        if ("ask" in verdict && probe.hash === before.hash) return { end: { ok: false, held: openQuestion(agent, whole, verdict.key, verdict.ask, verdict.name, probe) } };
+        differ(before);
+      }
+      return verdict;
+    };
+    const alike = (a?: Target, b?: Target) => a?.role === b?.role && (a && nameOf(a)) === (b && nameOf(b));
+    /** Still what the agent meant. Keys have no place of their own; the helper keeps them in the same window. */
+    const aimed = () => probe.pid === aim.pid && (whole.verb === "key" || whole.verb === "type" || (probe.spot === aim.spot && alike(probe.target, aim.target) && alike(probe.to, aim.to)));
 
+    let goes = await decide();
+    if ("end" in goes) return goes.end;
     asks.voidYes(); // this one is spent, any other was for the screen before it
-    show(turn, whole.verb, nameOf(probe.target) || (whole.verb === "key" ? whole.keys : ""), probe.app);
     const log = (typed?: number, note?: Reason) => deps.audit({ verb: whole.verb, decision: "allow", agent, app: probe.app, ...(typed === undefined ? {} : { typed }), ...(note ? { note } : {}) });
     let typed: number | undefined;
-    let expect = probe.hash;
     for (let i = 0; i < (send?.parts.length ?? 1); i++) {
+      /** Nothing of this part went out, but the parts before it did. */
+      const over = (r: Refusal): Refusal => {
+        log(typed, r.refused);
+        return i > 0 ? begun(r) : r;
+      };
       if (i > 0) {
         const next = await probed(turn, part(i));
-        const bad = "no" in next ? next.no : next.probe.spot !== probe.spot || next.probe.pid !== probe.pid ? refusal("changed") : null;
-        if (bad || "no" in next) {
-          log(typed, bad!.refused);
-          return begun(bad!);
-        }
-        expect = next.probe.hash;
+        if ("no" in next) return over(next.no);
+        if (next.probe.spot !== aim.spot || next.probe.pid !== aim.pid) return over(refusal("changed"));
+        probe = next.probe;
       }
       let same: boolean | null | undefined;
-      acting = turn;
-      try {
-        ({ typed, same } = await request<{ typed?: number; same?: boolean | null }>("act", { act: part(i), expect, ...(send ? { gapMs: send.gapMs } : {}) }, send?.parts[i]!.timeoutMs));
-      } catch (err) {
-        const r = failed("act", err, was);
-        log(r.typed, r.refused);
-        if (r.refused === "helper") {
-          forget();
-          return { ...halfDone(r.typed), began: true };
+      const until = deps.now() + AGAIN_MS;
+      for (let tries = 0; ; ) {
+        if (aimed()) {
+          show(turn, whole.verb, nameOf(probe.target) || (whole.verb === "key" ? whole.keys : ""), probe.app);
+          acting = turn;
+          try {
+            const fields = { act: part(i), expect: probe.hash, ...(goes.lean ? { around: probe.around ?? "" } : {}), ...(send ? { gapMs: send.gapMs } : {}) };
+            ({ typed, same } = await request<{ typed?: number; same?: boolean | null }>("act", fields, send?.parts[i]!.timeoutMs));
+            break;
+          } catch (err) {
+            const r = failed("act", err, was);
+            // After a Stop `r` no longer says it: only an answer of the helper itself can say that nothing had begun.
+            const silent = err === CUT || !(err instanceof HelperError) || err.code === "helper";
+            const sent = silent || err.began || !!r.typed;
+            if (sent || r.refused !== "changed") {
+              log(r.typed, r.refused);
+              if (r.refused === "helper") {
+                forget();
+                return { ...halfDone(r.typed), began: true };
+              }
+              return sent || i > 0 ? begun(r) : r;
+            }
+          } finally {
+            acting = null;
+          }
         }
-        // After a Stop `r` no longer says it: only an answer of the helper itself can say that nothing had begun.
-        const silent = err === CUT || !(err instanceof HelperError) || err.code === "helper";
-        return silent || err.began || r.typed || i > 0 ? begun(r) : r;
-      } finally {
-        acting = null;
+        // Nothing went out, so it is looked at and judged anew.
+        let next: Awaited<ReturnType<typeof probed>>;
+        do {
+          if (tries++ > 0) await nap(AGAIN_GAP_MS);
+          const end = recheck(turn) ?? (turn.gone() ? nobodyWaits() : deps.now() >= until ? refusal("changed") : null);
+          if (end) return over(end);
+          next = await probed(turn, part(i));
+          if ("no" in next && next.no.refused !== "changed") return over(next.no);
+          if ("no" in next) differed.add("window");
+        } while ("no" in next);
+        const before = probe;
+        probe = next.probe;
+        const verdict = i > 0 ? weigh() : await decide();
+        differ(before);
+        if ("ask" in verdict) return over(refusal("changed")); // no question in the middle of a drawing
+        if ("end" in verdict) return i > 0 && "refused" in verdict.end ? over(verdict.end) : verdict.end;
+        goes = verdict;
       }
       sync();
       if (epoch !== was.epoch) {

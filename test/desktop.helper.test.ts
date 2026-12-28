@@ -708,10 +708,38 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       }
     });
 
+    test("a change around the target counts only for an act that names it, before and after the pointer's way", async () => {
+      const h = await open(), leaning = { ...click, around: "a1" };
+      expect(await h.code("act", leaning)).toBe("ok");
+      flag("around");
+      for (const probed of [true, false]) {
+        fresh();
+        if (probed) await h.call("probe", { act: click.act });
+        expect(await h.code("act", leaning)).toBe("changed");
+        expect(posted()).toEqual([]);
+        expect(await h.code("act", { ...click, around: "a2" })).toBe("ok");
+        expect(await h.code("act", click)).toBe("ok");
+      }
+      rmSync(join(dir, "around"));
+      flag("turns-around");
+      fresh();
+      expect(await h.code("act", leaning)).toBe("changed");
+      expect(types()).toEqual([5]);
+      expect(await h.code("act", click)).toBe("ok");
+    });
+
+    test("case 11: around left out is fine, an empty or wrong one is bad-input", async () => {
+      const h = await open();
+      expect(await h.code("act", click)).toBe("ok");
+      fresh();
+      for (const around of ["", 1, null]) expect(await h.code("act", { ...click, around })).toBe("bad-input");
+      expect(posted()).toEqual([]);
+    });
+
     test("a probe has a picture only when asked", async () => {
       const h = await open();
-      expect(await h.call<any>("probe", { act: click.act })).toEqual({ probe: { hash: "h1" } });
-      expect(await h.call<any>("probe", { act: click.act, crop: true })).toEqual({ probe: { hash: "h1", crop: "AAAA" } });
+      expect(await h.call<any>("probe", { act: click.act })).toEqual({ probe: { hash: "h1", around: "a1" } });
+      expect(await h.call<any>("probe", { act: click.act, crop: true })).toEqual({ probe: { hash: "h1", around: "a1", crop: "AAAA" } });
       expect(await h.cost(click)).toBe(1);
     });
 

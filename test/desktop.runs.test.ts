@@ -5,7 +5,7 @@ import type { ActResult, Agent, Ask, Named, Probe, Reason, RunView, Step, StepAc
 import { runText } from "../src/desktop/desktop.look.ts";
 import { REFUSAL_TEXT } from "../src/desktop/desktop.words.ts";
 import { halfDone, inList, refusal } from "../src/server/desktop.say.ts";
-import { A, B, makeRig, NEVER, probeOf, type Rig, see, settle, target, wait, why } from "./desktop.rig.ts";
+import { A, B, makeRig, moving, NEVER, probeOf, type Rig, see, settle, target, wait, why } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
 
 // Lists of steps on the real broker with a fake helper and clock. The numbers are the cases of the brief (task #326).
@@ -138,14 +138,71 @@ test("4: the Yes was for another row: asked again, nothing pressed", async () =>
   expect(pressed(r)).toBe(0);
 });
 
-test("the screen changes between the rules and the question: changed, no question", async () => {
+test("the target changes on every look before the question: three rounds, found once more, then changed and no question", async () => {
   const r = makeRig();
   onScreen(r);
   let probes = 0;
   r.rig.on.probe = () => ({ probe: probeOf("Send", { hash: `h${++probes}` }) });
   expect(reason(listOf(await run(r, [press("Send")])))).toBe("changed");
   expect(r.broker.view().ask).toBeNull();
-  expect(r.rig.calls.filter((c) => c.m === "probe").map((c) => c.fields.crop)).toEqual([undefined, true]);
+  const rounds = [undefined, true, true, true];
+  expect(r.rig.calls.filter((c) => c.m === "probe").map((c) => c.fields.crop)).toEqual([...rounds, ...rounds]);
+  expect([r.rig.count("find"), pressed(r)]).toEqual([2, 0]);
+});
+
+test("the target changes once between the rules and the question: judged anew, one question", async () => {
+  const r = makeRig();
+  onScreen(r);
+  let probes = 0;
+  r.rig.on.probe = () => ({ probe: probeOf("Send", { hash: ++probes === 1 ? "h1" : "h2" }) });
+  expect(reason(listOf(await run(r, [press("Send")])))).toBe("held");
+  expect(r.rig.calls.filter((c) => c.m === "probe").map((c) => c.fields.crop)).toEqual([undefined, true, true]);
+});
+
+test("case 9: a named button moved by a layout shift is found again and pressed once", async () => {
+  const r = makeRig();
+  const over = onScreen(r);
+  const accept: number[] = [];
+  r.rig.on.act = () => {
+    if (over.Save) return (accept.push(r.rig.count("find")), {});
+    over.Save = { hash: "h-lower", spot: "s-lower" }; // the page moved while the pointer was on its way
+    return Promise.reject(new HelperError("changed", "The screen changed."));
+  };
+  const going = run(r, [press("Save"), press("Close")]);
+  await r.rig.advance(3_000);
+  const got = listOf(await going);
+  expect(got.stop).toBeUndefined();
+  expect(accept).toEqual([2, 3]); // Save after the second search, then Close
+  expect(r.rig.calls.filter((c) => c.m === "act").map((c) => c.fields.expect)).toEqual(["h-Save", "h-lower", "h-Close"]);
+});
+
+test("a place by number is not looked for again", async () => {
+  const r = makeRig();
+  moving(r, probeOf("Save"), [probeOf("Save", { spot: "s-lower" })]);
+  const going = run(r, [doing({ verb: "click", at: { ref: 1 } })], { snap: await see(r) });
+  await r.rig.advance(3_000);
+  expect(reason(listOf(await going))).toBe("changed");
+  expect([r.rig.count("find"), pressed(r)]).toEqual([0, 1]);
+});
+
+test("a later part of a drawing is tried again only while nothing of it went out", async () => {
+  for (const began of [undefined, true] as const) {
+    const r = makeRig();
+    onScreen(r, { Canvas: { target: target("Canvas", { role: "AXImage" }) } });
+    r.rig.on.act = () => (r.rig.count("act") === 2 ? Promise.reject(new HelperError("changed", "", undefined, { began })) : {});
+    // 21 lines across: more than one part.
+    const path = Array.from({ length: 21 }, (_, i) => `M0 ${(i * 40) / 21}H100`).join("");
+    const got = listOf(await run(r, [step({ do: "draw", path, in: { name: "Canvas" } }, "draw")]));
+    const parts = r.rig.calls.filter((c) => c.m === "act").map((c) => JSON.stringify((c.fields.act as { strokes: unknown }).strokes));
+    if (began) {
+      expect(got.stop!.why).toMatchObject({ refused: "changed", began: true });
+      expect(parts).toHaveLength(2);
+    } else {
+      expect(got.stop).toBeUndefined();
+      expect(parts[2]).toBe(parts[1]!);
+      expect(new Set(parts).size).toBe(parts.length - 1);
+    }
+  }
 });
 
 test("5: Stop between two steps, then Allow at once: the list is over and nothing more is sent", async () => {
@@ -524,7 +581,9 @@ test("Stop before the press was sent, or the helper's own no: the step has not b
     const r = makeRig();
     onScreen(r);
     r.rig.on.act = () => Promise.reject(new HelperError(code, code));
-    const got = listOf(await run(r, [press("Name")]));
+    const going = run(r, [press("Name")]);
+    await r.rig.advance(5_000); // "changed" is tried again, and once more after a new search
+    const got = listOf(await going);
     expect(reason(got)).toBe(code);
     expect(got.stop!.why).not.toHaveProperty("began");
   }

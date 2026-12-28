@@ -238,15 +238,19 @@ function isNever(p: Probe): boolean {
 
 const isOurWindow = (p: Probe) => p.bundleId.toLowerCase().startsWith("com.makuro.claude-manager") || /claude-manager/i.test(`${p.app} ${p.title}`);
 
+/** Set by the rules when they used what is around the target, not only the target itself. */
+interface Lean { around: boolean }
+
 /**
  * The first risky word on the elements, or in the dialog when the button's own name says nothing. With `names` false only
  * the menu command or default button (`effect`) is looked at.
  */
-function risky(probe: Probe, names: boolean): Extract<Verdict, { ask: unknown }> | null {
+function risky(probe: Probe, names: boolean, lean: Lean): Extract<Verdict, { ask: unknown }> | null {
   const targets = !names ? [] : probe.to ? [probe.target, probe.to] : [probe.target];
   const effect = tidy(probe.effect ?? "");
   const own = targets.flatMap((t) => [nameOf(t), t.help]);
   const vague = names && [...targets.map(nameOf), effect].some(isVague);
+  if (vague) lean.around = true; // also when nothing risky is there now
   const texts = [...own, effect, ...(vague ? targets.flatMap((t) => t.context) : [])];
   const found = riskOf(texts) ?? (texts.some(isOtherRisk) ? "send" : null);
   if (!found) return null;
@@ -372,7 +376,7 @@ const NOT_CANVAS = new Map(Object.entries({
 }));
 const notCanvas = (t: Target): string | undefined => NOT_CANVAS.get(kind(t.subrole)) ?? NOT_CANVAS.get(kind(t.role));
 
-function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent): Verdict {
+function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean: Lean = { around: false }): Verdict {
   if (badInput(act)) return { refuse: "bad-input" };
   assertTarget(probe.target);
   if (probe.to) assertTarget(probe.to);
@@ -387,12 +391,15 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent): Verd
   if (leaves) return { refuse: "bad-input", what: leaves };
   const pressed = act.verb === "draw" ? notCanvas(probe.target) ?? (probe.to && notCanvas(probe.to)) : undefined;
   if (pressed) return { refuse: "bad-input", what: `Draw on a canvas, not on a ${pressed}.` };
-  if (yesKeys.has(askKey(agent, act, probe))) return { go: true };
+  if (yesKeys.has(askKey(agent, act, probe))) {
+    lean.around = true;
+    return { go: true };
+  }
   if (isProtected(probe) || isOurWindow(probe)) return { ask: "protected-app", name: nameOf(probe.target) || probe.app };
   // A drawing is a drag that ends on the element it began on.
   if (((act.verb === "drag" || act.verb === "draw") && probe.to?.trash) || (act.verb === "draw" && probe.target.trash)) return { ask: "delete", name: nameOf(probe.target) || "an item" };
   const names = namesCount(act, probe.target);
-  const word = risky(probe, names);
+  const word = risky(probe, names, lean);
   if (word) return word;
   // Typing into a field sends nothing by itself, but a login is the owner's to start.
   if (typing(act) && !names && riskOf([nameOf(probe.target), probe.target.help], ["login"])) return { ask: "login", name: nameOf(probe.target) || probe.app };
@@ -463,4 +470,25 @@ export function judge(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent
   } catch {
     return { refuse: "helper" }; // the reason is in the verdict; the input is not logged, it may hold typed text
   }
+}
+
+/** True when the verdict of `judge` also stands on what is around the target: an owner's yes, or a vague name read with its context. */
+export function leansOnAround(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent): boolean {
+  const lean: Lean = { around: false };
+  try {
+    rules(act, probe, yesKeys, agent, lean);
+    return lean.around;
+  } catch {
+    return true; // the stricter one; `judge` refuses this probe
+  }
+}
+
+/** The names of what differs between two probes, never what they hold: it may quote the screen. */
+export function differing(a: Probe, b: Probe): string[] {
+  const under = (name: string, t?: Target) => Object.entries(t ?? {}).map(([k, v]) => [`${name}.${k}`, v]);
+  const flat = ({ hash: _hash, around: _around, crop: _crop, target, to, ...own }: Partial<Probe> = {}): Record<string, unknown> =>
+    Object.fromEntries([...Object.entries(own), ...under("target", target), ...under("to", to)]);
+  const [x, y] = [flat(a), flat(b)];
+  const names = Object.keys({ ...x, ...y }).filter((k) => JSON.stringify(x[k]) !== JSON.stringify(y[k]));
+  return names.length ? names : [a.hash === b.hash ? "nothing" : "place"];
 }

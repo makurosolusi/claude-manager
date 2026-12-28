@@ -16,7 +16,29 @@ export const NEVER = new Promise<never>(() => {});
 export const MIN = 60_000;
 
 export const target = (name: string, over: Partial<Target> = {}): Target => ({ role: "AXButton", subrole: "", name, help: "", context: [], secure: false, trash: false, ...over });
-export const probeOf = (name: string, over: Partial<Probe> = {}): Probe => ({ hash: `h-${name}`, spot: `s-${name}`, pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", target: target(name), crop: "Y3JvcA==", ...over });
+export const probeOf = (name: string, over: Partial<Probe> = {}): Probe => ({ hash: `h-${name}`, around: `a-${name}`, spot: `s-${name}`, pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", target: target(name), crop: "Y3JvcA==", ...over });
+
+/** The two hashes as the real helper makes them: the target itself, and the title and texts around it. */
+const sealed = (p: Probe): Probe => {
+  const { title, target, to, crop: _crop, hash: _hash, around: _around, ...own } = p;
+  const bare = (t?: Target) => t && { ...t, context: [] };
+  return { ...p, hash: JSON.stringify([own, bare(target), bare(to)]), around: JSON.stringify([title, target.context, to?.context]) };
+};
+/** A helper that compares as the real one does. The screen turns into the next of `turns` just before each press; what was pressed comes back. */
+export function moving(r: Rig, first: Probe, turns: (Probe | HelperError)[] = []): Probe[] {
+  const pressed: Probe[] = [];
+  let screen = sealed(first);
+  r.rig.on.probe = () => ({ probe: screen });
+  r.rig.on.act = ({ expect, around }) => {
+    const next = turns.shift();
+    if (next instanceof HelperError) return Promise.reject(next);
+    if (next) screen = sealed(next);
+    if (screen.hash !== expect || (around !== undefined && screen.around !== around)) return Promise.reject(new HelperError("changed", "The screen changed."));
+    pressed.push(screen);
+    return {};
+  };
+  return pressed;
+}
 
 export type Reply = Record<string, unknown> | Promise<Record<string, unknown>>;
 export const node = (ref: number): Node => ({ ref, role: "AXButton", name: `n${ref}`, frame: { x: 0, y: 0, w: 400, h: 200 }, secure: false });
@@ -74,6 +96,7 @@ export function makeRig(over: Partial<BrokerDeps> = {}) {
     count: (m: HelperMethod) => rig.calls.filter((c) => c.m === m).length,
     last: (m: HelperMethod) => rig.calls.findLast((c) => c.m === m)?.fields,
     async advance(ms: number, step = 1_000) {
+      await settle(); // what was just asked for sets its timers first
       for (let left = ms; left > 0; left -= step) {
         await passTo(now + Math.min(step, left));
         ticker?.();

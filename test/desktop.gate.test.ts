@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { askKey, badInput, badSteps, detailOf, judge, nameOf, neverApp, parseKeys, protectedApp } from "../src/desktop/desktop.gate.ts";
+import { askKey, badInput, badSteps, detailOf, differing, judge, leansOnAround, nameOf,neverApp, parseKeys, protectedApp } from "../src/desktop/desktop.gate.ts";
 import type { Act, Agent, Probe, Step, Target } from "../src/desktop/desktop.types.ts";
 
 const A: Agent = { id: "a-1", name: "Ana" };
@@ -37,6 +37,31 @@ describe("risky words", () => {
     expect(run(click, probe({ name: "Lanjutkan", context: ["Hapus semua?"] }))).toMatchObject({ ask: "delete" });
     expect(run(click, probe({ name: "OK", context: ["Saved"] }))).toEqual(go);
     expect(run(click, probe({ name: "Cancel", context: ["Delete 3 files?"] }))).toEqual(go);
+  });
+});
+
+describe("what is around the target", () => {
+  const leans = (act: Act, p: Probe, yes = new Set<string>()) => leansOnAround(act, p, yes, A);
+
+  test("a verdict leans on it after a Yes, and for a vague name, risky or not", () => {
+    const send = probe({ name: "Send" });
+    expect(leans(click, send)).toBe(false);
+    expect(leans(click, send, new Set([askKey(A, click, send)]))).toBe(true);
+    expect(leans(click, probe({ name: "OK", context: ["Close tab"] }))).toBe(true);
+    expect(leans(click, probe({ name: "OK" }))).toBe(true); // a risky text may come
+    expect(leans(key("enter"), probe({ role: "AXTextField" }, { effect: "OK" }))).toBe(true); // the default button
+    expect(leans(click, probe({ name: "Reload", context: ["Pay 200"] }))).toBe(false);
+    expect(leans(type("Rina"), probe({ role: "AXTextField", name: "OK" }))).toBe(false); // its name presses nothing
+    expect(leans({ verb: "drag", snap: "s", at: { ref: 1 }, to: { ref: 2 } }, probe({ name: "a" }, { to: target({ name: "OK" }) }))).toBe(true);
+    expect(leans(click, {} as Probe)).toBe(true);
+  });
+
+  test("only the names of what differs, never what it holds", () => {
+    const a = probe({ name: "OK", context: ["Close tab"] }, { crop: "A", to: target({ name: "x" }) });
+    expect(differing(a, { ...a, hash: "h2", title: "Other", crop: "B", target: { ...a.target, context: ["Pay 200"] }, to: target({ name: "y" }) })).toEqual(["title", "target.context", "to.name"]);
+    expect(differing(a, { ...a, enterIn: { web: false, text: "secret" } })).toEqual(["enterIn"]);
+    expect(differing(a, { ...a, hash: "h2" })).toEqual(["place"]);
+    expect(differing(a, { ...a, around: "x" })).toEqual(["nothing"]);
   });
 });
 

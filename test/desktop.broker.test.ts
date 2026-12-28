@@ -10,7 +10,7 @@ import { hostStatePath } from "../src/host/host.paths.ts";
 import { realBrokerDeps } from "../src/server/desktop.deps.ts";
 import { askTitle, detailLine } from "../src/server/desktop.say.ts";
 import { askLine, SAY } from "../src/web/lib/desktop.ts";
-import { A, act, ask, B, C, click, makeRig, MIN, NEVER, probeOf, type Rig, see, settle, target, wait, why } from "./desktop.rig.ts";
+import { A, act, ask, B, C, click, makeRig, MIN, moving, NEVER, probeOf, type Rig, see, settle, target, wait, why } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
 import { expectMode } from "./test.platform.ts";
 
@@ -44,7 +44,7 @@ test("a Yes on the card lets the same action go once; the next time he is asked 
   expect(await wait(r)).toEqual({ ok: true });
   const snap = await see(r);
   expect(await act(r, click(snap))).toEqual({ ok: true });
-  expect(r.rig.last("act")).toEqual({ act: click(snap), expect: "h-Send" });
+  expect(r.rig.last("act")).toEqual({ act: click(snap), expect: "h-Send", around: "a-Send" });
   expect(why(await act(r, click(snap)))).toBe("held");
   expect(r.rig.count("act")).toBe(1);
   expect(r.rig.audits.map((a) => `${a.verb}:${a.decision}`)).toEqual(["see:allow", "click:ask", "answer:allow", "see:allow", "click:allow", "click:ask"]);
@@ -1312,6 +1312,225 @@ test("a start that fails is logged and lets the dashboard go on", () => {
   const r = makeRig({ supported: () => { throw new Error("sysctl failed"); } });
   expect(() => r.broker.start()).not.toThrow();
   expect(logged).toEqual(["desktop: start: sysctl failed"]);
+});
+
+// ---- the screen changes between the probe and the press ----
+
+/** A button at one and the same place, whatever it is called. */
+const button = (name: string, context: string[] = [], over: Partial<Probe> = {}) => probeOf(name, { spot: "s", target: target(name, { context }), ...over });
+const field = (name: string, over: Partial<Probe> = {}) => probeOf(name, { target: target(name, { role: "AXTextField" }), ...over });
+const notHeld = () => new HelperError("changed", "The screen changed.");
+const looked = () => logged.filter((l) => l.startsWith("desktop: looked again"));
+const lookedOnce = (fields: string) => expect(looked()).toEqual([`desktop: looked again: ${fields}`]);
+/** How often the helper was asked for something of an action. */
+const work = (r: Rig) => r.rig.count("probe") + r.rig.count("act");
+
+test("case 1: the title or the texts around the target change: pressed, once, at the first try", async () => {
+  for (const next of [button("Open", ["1 new"], { title: "Inbox (3)" }), button("Open", ["2 new"])]) {
+    const r = makeRig();
+    const pressed = moving(r, button("Open", ["1 new"]), [next]);
+    expect(await act(r, click(await see(r)))).toEqual({ ok: true });
+    expect([pressed.length, r.rig.count("act")]).toEqual([1, 1]);
+    expect(r.rig.last("act")).not.toHaveProperty("around");
+  }
+  expect(looked()).toEqual([]);
+});
+
+test("case 1: keys go on although the focus and the menu command changed meanwhile, and the new ones are judged", async () => {
+  const keys = async (next: Probe) => {
+    const r = makeRig();
+    const pressed = moving(r, field("Address", { effect: "Go" }), [next]);
+    const got = await act(r, { verb: "key", snap: await see(r), keys: "enter" });
+    return [why(got), pressed.length, r.rig.count("act")];
+  };
+  expect(await keys(field("Address", { spot: "s-lower", effect: "Go" }))).toEqual(["ok", 1, 2]);
+  lookedOnce("spot");
+  expect(await keys(field("Address", { effect: "Send" }))).toEqual(["held", 0, 1]);
+});
+
+test("case 2: Cancel turns into Delete at the same place: not pressed, the owner is asked about Delete", async () => {
+  const r = makeRig();
+  const pressed = moving(r, button("Cancel"), [button("Delete", [], { crop: "bmV3" })]);
+  const got = await act(r, click(await see(r)));
+  expect(got).toMatchObject({ held: { name: "Delete", risk: "delete" } });
+  expect(r.rig.last("card")).toMatchObject({ name: "Delete", crop: "bmV3" });
+  expect([pressed, r.rig.count("act")]).toEqual([[], 1]);
+  lookedOnce("target.name");
+  expect(logged.join()).not.toContain("Delete");
+});
+
+test("case 2: another harmless name, place or drop target is not what was meant: changed, not pressed", async () => {
+  const drop = (to: string) => button("File", [], { to: target(to) });
+  for (const [from, into] of [[button("Cancel"), button("Close")], [button("Close"), button("Close", [], { spot: "s2" })], [button("Close"), button("Close", [], { pid: 2 })], [drop("Work"), drop("Home")]] as const) {
+    const r = makeRig();
+    const pressed = moving(r, from, [into]);
+    const snap = await see(r);
+    const going = act(r, from.to ? { verb: "drag", snap, at: { ref: 1 }, to: { ref: 2 } } : click(snap));
+    await r.rig.advance(3_000);
+    expect(why(await going)).toBe("changed");
+    expect([pressed, r.rig.count("act")]).toEqual([[], 1]);
+  }
+});
+
+test("case 3: OK whose text turns from Close tab to Pay 200: not pressed under the old verdict, asked", async () => {
+  const r = makeRig();
+  const pressed = moving(r, button("OK", ["Close tab"]), [button("OK", ["Pay 200"])]);
+  expect(await act(r, click(await see(r)))).toMatchObject({ held: { name: "OK", risk: "pay" } });
+  expect(r.rig.last("act")).toHaveProperty("around");
+  expect([pressed, r.rig.count("act")]).toEqual([[], 1]);
+  lookedOnce("target.context");
+});
+
+test("case 4: the owner said yes, then the texts around change: asked again, never pressed with the old Yes", async () => {
+  const r = makeRig();
+  const pressed = moving(r, button("Send", ["To Andi"]), [button("Send", ["To Budi"])]);
+  const snap = await see(r);
+  expect(why(await act(r, click(snap)))).toBe("held");
+  r.broker.answer(r.broker.view().ask!.id, true);
+  expect(why(await act(r, click(snap)))).toBe("held");
+  expect([pressed, r.rig.count("act")]).toEqual([[], 1]);
+  r.broker.answer(r.broker.view().ask!.id, true);
+  expect(why(await act(r, click(snap)))).toBe("ok");
+  expect(pressed.map((p) => p.target.context)).toEqual([["To Budi"]]);
+});
+
+test("case 5: a Yes serves the second try of the same action, and is void after it", async () => {
+  const r = makeRig();
+  const pressed = moving(r, button("Send"), [notHeld()]);
+  const snap = await see(r);
+  await act(r, click(snap));
+  r.broker.answer(r.broker.view().ask!.id, true);
+  expect(why(await act(r, click(snap)))).toBe("ok");
+  expect([pressed.length, r.rig.count("act")]).toEqual([1, 2]);
+  expect(r.rig.audits.filter((a) => a.verb === "click").map((a) => a.decision)).toEqual(["ask", "allow"]);
+  lookedOnce("nothing");
+  expect(why(await act(r, click(snap)))).toBe("held");
+  expect(pressed).toHaveLength(1);
+});
+
+test("case 5: a Yes is void too when every try failed", async () => {
+  const r = makeRig();
+  const pressed = moving(r, button("Send"), Array.from({ length: 100 }, notHeld));
+  await act(r, click(await see(r)));
+  r.broker.answer(r.broker.view().ask!.id, true);
+  const going = act(r, click(await see(r)));
+  await r.rig.advance(3_000);
+  expect(why(await going)).toBe("changed");
+  r.rig.on.act = undefined;
+  expect(why(await act(r, click(await see(r))))).toBe("held");
+  expect(pressed).toEqual([]);
+});
+
+test("case 6: a target that never holds still: changed after 2 s, nothing pressed, the look is over", async () => {
+  const r = makeRig();
+  let n = 0;
+  moving(r, button("Open"));
+  r.rig.on.probe = () => ({ probe: button("Open", [], { hash: `h${++n}` }) });
+  const snap = await see(r);
+  const from = r.rig.now();
+  let ended = 0;
+  const going = act(r, click(snap)).then((got) => ((ended = r.rig.now() - from), got));
+  await settle();
+  expect([r.rig.count("probe"), r.rig.count("act")]).toEqual([2, 2]); // the second try waits for nothing
+  await r.rig.advance(60);
+  expect(r.rig.count("act")).toBe(3);
+  await r.rig.advance(3_000);
+  expect(why(await going)).toBe("changed");
+  expect(ended).toBeGreaterThanOrEqual(2_000);
+  expect(ended).toBeLessThanOrEqual(2_060);
+  lookedOnce("place");
+  const before = work(r);
+  expect(why(await act(r, click(snap)))).toBe("see-first");
+  expect(work(r)).toBe(before);
+  expect(r.rig.timers()).toBe(0);
+});
+
+test("a target that holds still again after a while is pressed once, and its look stays good", async () => {
+  const r = makeRig();
+  const pressed = moving(r, button("Open"), Array.from({ length: 5 }, notHeld));
+  const snap = await see(r);
+  const going = act(r, click(snap));
+  await r.rig.advance(1_000);
+  expect(why(await going)).toBe("ok");
+  expect([pressed.length, r.rig.count("act")]).toEqual([1, 6]);
+  expect(why(await act(r, click(snap)))).toBe("ok");
+});
+
+test("case 7: changed after something went out is never tried again", async () => {
+  for (const err of [new HelperError("changed", "", undefined, { began: true }), new HelperError("changed", "", 3, {})]) {
+    const r = makeRig();
+    const pressed = moving(r, field("Name"), [err]);
+    const got = await act(r, { verb: "type", snap: await see(r), text: "Rina" });
+    expect(got).toMatchObject({ refused: "changed", began: true });
+    expect([pressed, r.rig.count("probe"), r.rig.count("act")]).toEqual([[], 1, 1]);
+  }
+});
+
+for (const [name, how, want] of [
+  ["Stop", (r: Rig) => r.broker.stop(), "stopped"],
+  ["Esc", (r: Rig) => r.rig.emit({ ev: "stop" }), "stopped"],
+  ["the owner's mouse", (r: Rig) => r.rig.emit({ ev: "owner" }), "paused"],
+  ["a locked screen", (r: Rig) => r.rig.emit({ ev: "screen", locked: true }), "locked"],
+  ["a lost connection", (r: Rig) => r.rig.die(), "helper"],
+] as const) {
+  test(`case 8: ${name} between two tries ends it at once, with no look or press after it`, async () => {
+    const r = makeRig();
+    const pressed = moving(r, button("Open"), Array.from({ length: 100 }, notHeld));
+    const going = act(r, click(await see(r)));
+    await r.rig.advance(300);
+    const before = work(r);
+    expect(before).toBeGreaterThan(6);
+    how(r);
+    expect(why(await going)).toBe(want); // the clock stands still
+    await r.rig.advance(3_000);
+    expect([pressed, work(r)]).toEqual([[], before]);
+  });
+}
+
+test("case 8: a caller that went away between two tries: nothing more is sent", async () => {
+  const r = makeRig();
+  moving(r, button("Open"), Array.from({ length: 100 }, notHeld));
+  const gone = new AbortController();
+  const going = r.broker.agent({ agent: A, do: "act", act: click(await see(r)) }, gone.signal);
+  await r.rig.advance(300);
+  const before = work(r);
+  gone.abort();
+  await r.rig.advance(100);
+  expect(why(await going)).toBe("see-first");
+  expect(work(r)).toBe(before);
+});
+
+test("case 10: the focus jumps to a password field between two tries: secure, nothing typed", async () => {
+  const secret = probeOf("Password", { target: target("Password", { role: "AXTextField", secure: true }) });
+  for (const turns of [[secret], [notHeld(), new HelperError("secure", "This is a password field.")]]) {
+    const r = makeRig();
+    const pressed = moving(r, field("Name"), turns);
+    expect(why(await act(r, { verb: "type", snap: await see(r), text: "Rina" }))).toBe("secure");
+    expect(pressed).toEqual([]);
+  }
+});
+
+test("a question is about the look whose picture is shown, also when the target changed before it", async () => {
+  const r = makeRig();
+  moving(r, button("Send"));
+  const later = [button("Send", ["To Andi"], { hash: "h1" }), button("Send", ["To Budi"], { hash: "h2", crop: "b2xk" }), button("Send", ["To Citra"], { hash: "h2", crop: "bmV3" })];
+  r.rig.on.probe = () => ({ probe: later.shift() });
+  expect(why(await act(r, click(await see(r))))).toBe("held");
+  expect(r.rig.last("card")).toMatchObject({ crop: "bmV3" });
+  r.broker.answer(r.broker.view().ask!.id, true);
+  const pressed = moving(r, button("Send", ["To Citra"]));
+  expect(why(await act(r, click(await see(r))))).toBe("ok");
+  expect(pressed).toHaveLength(1);
+});
+
+test("a checkbox that got its state meanwhile is not pressed again", async () => {
+  const box = (on: boolean) => probeOf("News", { target: target("News", { role: "AXCheckBox" }), on });
+  const r = makeRig();
+  const pressed = moving(r, box(false), [box(true)]);
+  r.rig.on.find = () => ({ snap: { id: "find-1", nodes: [{ ref: 7, role: "AXCheckBox", name: "News", frame: { x: 0, y: 0, w: 9, h: 9 }, secure: false }] }, bundleId: "com.apple.mail" });
+  const got = await r.broker.agent({ agent: A, do: "run", steps: [{ line: 1, text: "check", do: "act", act: { verb: "click", at: { name: "News" } }, set: true }] });
+  expect(got).toMatchObject({ ok: true, run: { done: [{ line: 1, note: "already so" }] } });
+  expect([pressed, r.rig.count("act")]).toEqual([[], 1]);
 });
 
 test("the one real instance wrote nothing when it was loaded", () => {

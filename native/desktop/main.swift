@@ -181,13 +181,17 @@ final class Helper {
   private func act(_ v: Json, _ run: Run) throws -> Json {
     let act = try Act(v["act"])
     guard let expect = v["expect"] as? String, !expect.isEmpty else { throw bad("The action has no expected target.") }
+    // Sent when the verdict also stood on what is around the target; without it a change there is fine.
+    let around = v["around"] as? String
+    guard v["around"] == nil || around?.isEmpty == false else { throw bad("What is around the target cannot be empty.") }
+    func fits(_ look: Look) -> Bool { look.hash == expect && (around == nil || look.around == around) }
     let gap = try gapMs(v["gapMs"])
     try ready(run)
     func same() throws -> Look {
       try noQuestion()
       let look = try eyes.look(act)
       if look.secure { throw Refused(.secure, "This is a password field.") }
-      guard look.hash == expect else { throw Refused(.changed, "The screen changed.") }
+      guard fits(look) else { throw Refused(.changed, "The screen changed.") }
       return look
     }
     func still(dragging: Bool, at start: CGPoint? = nil) throws {
@@ -203,7 +207,7 @@ final class Helper {
     // The dashboard's probe of a moment ago is that first look. The one after the pointer arrived is always made.
     func first() throws -> Look {
       guard [.click, .drag, .hover].contains(act.verb), let p = probed, p.job == jobs - 1, nowNs() - p.ns < probeLastsNs,
-            p.look.hash == expect, !p.look.secure, NSDictionary(dictionary: p.act.raw).isEqual(to: act.raw), eyes.knows(act.snap) else { return try same() }
+            fits(p.look), !p.look.secure, NSDictionary(dictionary: p.act.raw).isEqual(to: act.raw), eyes.knows(act.snap) else { return try same() }
       try noQuestion()
       return p.look
     }

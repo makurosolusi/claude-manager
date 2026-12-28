@@ -36,8 +36,8 @@ export type Step = { line: number; text: string } & (
   | { do: "pause"; ms: number });
 export interface Target { role: string; subrole: string; name: string; help: string; context: string[]; secure: boolean; trash: boolean }
 /** key: menu command of a shortcut, or default button for Enter; null = not found. */
-// spot: the same element in a new look has the same spot
-export interface Probe { hash: string; spot: string; pid: number; app: string; bundleId: string; title: string; target: Target; to?: Target; effect?: string | null; crop?: string;
+// hash: the target itself. around: the window's title and the texts around it. spot: the same element in a new look has the same spot
+export interface Probe { hash: string; around?: string; spot: string; pid: number; app: string; bundleId: string; title: string; target: Target; to?: Target; effect?: string | null; crop?: string;
   // The focused text field Enter goes to (text "" in a web page). May hold what the owner typed: never log, store or show it.
   enterIn?: { web: boolean; text: string };
   // on: a checkbox, switch or radio button; null: mixed. Both are part of the hash.

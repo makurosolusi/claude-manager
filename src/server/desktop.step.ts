@@ -2,7 +2,7 @@ import { HelperError, type HelperMethod } from "../desktop/desktop.client.ts";
 import { judge, neverApp } from "../desktop/desktop.gate.ts";
 import { orderStrokes } from "../desktop/desktop.order.ts";
 import { pathToStrokes } from "../desktop/desktop.path.ts";
-import type { Act, ActResult, Agent, DesktopStatus, Named, Node, Point, Reason, Rect, Snap, Step } from "../desktop/desktop.types.ts";
+import type { Act, ActResult, Agent, DesktopStatus, Named, Node, Point, Reason, Rect, Snap, Spot, Step } from "../desktop/desktop.types.ts";
 import { type FoundApp, plainName } from "./desktop.apps.ts";
 import { type BrokerDeps, errorText } from "./desktop.deps.ts";
 import { refusal, type Refusal } from "./desktop.say.ts";
@@ -309,10 +309,18 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     }
   }
 
+  const untouched = (r: Stepped): boolean => "why" in r && "refused" in r.why && r.why.refused === "changed" && !r.why.began;
+
+  /** What has a name may lie elsewhere by now: found and acted on once more. A number or pixel belongs to the agent's own look. */
+  async function twice(job: Job, at: Spot | undefined, go: () => Promise<Stepped>): Promise<Stepped> {
+    const r = await go();
+    return isNamed(at) && untouched(r) && !ended(job) ? go() : r;
+  }
+
   async function doStep(job: Job, step: Exclude<Step, { do: "app" }>): Promise<Stepped> {
     switch (step.do) {
-      case "act": return acting(job, step);
-      case "draw": return drawing(job, step);
+      case "act": return twice(job, "at" in step.act ? step.act.at : undefined, () => acting(job, step));
+      case "draw": return twice(job, step.in, () => drawing(job, step));
       case "pause": return pause(job, step.ms);
       case "wait": {
         host.show(job.turn, "wait", step.for.name, job.bound!.app);
@@ -332,7 +340,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
       if ("front" in got) bindTo(job, got.front);
     }
     const r = await doStep(job, s);
-    if (!("why" in r) || !("refused" in r.why) || r.why.refused !== "changed" || r.why.began || ended(job)) return r;
+    if (!untouched(r) || ended(job)) return r;
     // Another program in front is told as that: the way on is another one.
     const got = await front(job.turn);
     return "front" in got && got.front.pid !== job.turn.pid ? { why: refusal("other-app") } : r;

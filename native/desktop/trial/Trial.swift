@@ -129,13 +129,15 @@ private final class FakeEyes: Eyes {
     }
   }
   private var looks = ""
-  /// Each one is a letter in `looks`. `turned`: the button has another name now, which only this look sees.
+  /// Each one is a letter in `looks`. `turned`: the button has another name now, which only this look sees. `around`: the texts around it do.
   override func look(_ act: Act, crop: Bool = false) throws -> Look {
     looks += "x"
     FileManager.default.createFile(atPath: folder.appendingPathComponent("looks").path, contents: Data(looks.utf8))
     guard knows(act.snap) else { throw Refused(.seeFirst, "This picture is not the newest one.") }
+    // `turns-around`: only once the pointer is on its way.
+    let around = flag("around") || (flag("turns-around") && flag("posted.jsonl")) ? "a2" : "a1", json: Json = ["hash": "h1", "around": "a1"]
     if act.snap != "s1", let seen = pictures[act.snap], case let .px(x, y)? = act.at {
-      return Look(hash: "h1", json: ["hash": "h1"], secure: false, at: try pixelPoint(x, y, picture: seen.size, of: seen.area), to: nil)
+      return Look(hash: "h1", around: around, json: json, secure: false, at: try pixelPoint(x, y, picture: seen.size, of: seen.area), to: nil)
     }
     if case let .px(x, y)? = act.at { _ = try pixelPoint(x, y, picture: CGSize(width: 100, height: 100), of: CGRect(x: 0, y: 0, width: 100, height: 100)) }
     if flag("never") { throw Refused(.never, "Agents may not touch this window.") }
@@ -145,9 +147,9 @@ private final class FakeEyes: Eyes {
     if act.verb == .draw {
       let lines = try onScreen(act.lines, act.at == nil ? nil : FakeCanvas.frame, picture: (CGSize(width: 500, height: 400), FakeCanvas.window))
       _ = try ground(lines, window: FakeCanvas.window, bundleId: flag("finder") ? "com.apple.finder" : "com.example.trial", given: act.at == nil ? nil : FakeCanvas.canvas, FakeCanvas.under(flag))
-      return Look(hash: flag("changed") ? "h2" : "h1", json: ["hash": "h1"], secure: flag("secure"), at: lines[0][0], to: nil, lines: lines)
+      return Look(hash: flag("changed") ? "h2" : "h1", around: around, json: json, secure: flag("secure"), at: lines[0][0], to: nil, lines: lines)
     }
-    return Look(hash: flag("changed") || flag("turned") || turned ? "h2" : "h1", json: ["hash": "h1"].merging(crop ? ["crop": "AAAA"] : [:]) { $1 }, secure: flag("secure"), at: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 200))
+    return Look(hash: flag("changed") || flag("turned") || turned ? "h2" : "h1", around: around, json: json.merging(crop ? ["crop": "AAAA"] : [:]) { $1 }, secure: flag("secure"), at: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 200))
   }
   /// `moved`: the window got elsewhere. `busy`: the program answers one look of a line only after 200 ms; the flag goes as that begins, and `answered` comes with its end.
   override func still(_ act: Act, dragging: Bool, at start: CGPoint? = nil) throws {
@@ -498,8 +500,22 @@ private func selfTest() -> Never {
   out["the own row"] = andi == ["Andi", "Hapus"] && budi == ["Budi", "Hapus"]
   out["a list entry is a row"] = row(["AXButton", "AXGroup", "AXGroup", "AXList"], [[], ["Hapus"], ["Citra"], ["x"]]) == ["Citra"]
   out["no row"] = row(["AXButton", "AXGroup", "AXWindow"], [[], ["x"], ["x"]]).isEmpty && row(["AXButton", "AXList"], [["Hapus"], ["x"]]).isEmpty && row([], []).isEmpty
-  func hash(_ context: [String], _ more: Json = [:]) -> String { try! hashOf((["target": ["name": "Hapus", "context": context]] as Json).merging(more) { $1 }, ["snap": "s"]) }
-  out["the hash knows the row, not the crop"] = hash(andi + ["Kontak"]) != hash(budi + ["Kontak"]) && hash(andi) == hash(andi, ["crop": "AAAA"]) && hash(andi).count == 64
+  func hashes(_ context: [String], _ target: Json = [:], _ more: Json = [:]) -> (hash: String, around: String) {
+    let own: Json = ["name": "Hapus", "role": "AXButton", "context": context]
+    return try! hashesOf((["title": "Kontak", "target": own.merging(target) { $1 }] as Json).merging(more) { $1 }, ["snap": "s"])
+  }
+  let one = hashes(andi)
+  out["the row is around the target, not in it"] = hashes(budi).hash == one.hash && hashes(budi).around != one.around && one.hash.count == 64 && one.around.count == 64
+  let retitled = hashes(andi, [:], ["title": "Lain"])
+  out["the title is around the target"] = retitled.hash == one.hash && retitled.around != one.around
+  out["the title of our own page is another target"] = hashes(andi, [:], ["title": "Claude-Manager"]).hash != one.hash
+  func drop(_ name: String, _ text: String) -> (hash: String, around: String) { hashes(andi, [:], ["to": ["name": name, "context": [text]] as Json]) }
+  out["where a drag ends has both too"] = drop("A", "x").hash == drop("A", "y").hash && drop("A", "x").around != drop("A", "y").around && drop("A", "x").hash != drop("B", "x").hash
+  func address(_ text: String) -> Json { ["enterIn": ["web": false, "text": text] as Json] }
+  out["the crop and the address are in neither"] = hashes(andi, [:], ["crop": "AAAA"]) == one && hashes(andi, [:], address("a")) == hashes(andi, [:], address("ab"))
+  let ofTarget: [Json] = [["name": "Simpan"], ["role": "AXLink"], ["subrole": "x"], ["help": "x"], ["secure": true], ["trash": true]]
+  let ofProbe: [Json] = [["pid": 2], ["bundleId": "x"], ["effect": "Send"], ["on": true], ["enabled": false], address("")]
+  out["everything else is the target"] = (ofTarget.map { hashes(andi, $0) } + ofProbe.map { hashes(andi, [:], $0) }).allSatisfy { $0.hash != one.hash && $0.around == one.around }
 
   // Still or not: the same twice, never two rounds that saw nothing.
   func rounds(_ ms: Int, _ all: [Calm?]) -> Int { var n = 0; try? settled(ms: ms, { _ in n += 1; return all[min(n, all.count) - 1] }, check: {}); return n }
