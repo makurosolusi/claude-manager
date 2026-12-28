@@ -104,8 +104,8 @@ test("at zero there is no badge, no card and no number", async () => {
 
 describe("All clear is said only when it is known", () => {
   // Drawn in a page, not to a string: calm needs the reminders read, which a server render never does.
-  test("a fresh, whole, empty list says so", async () => {
-    await shows(view());
+  /** The Overview's words once it is drawn and the reminders are read (there are none). */
+  async function drawn(d: Partial<DockData> = {}): Promise<string> {
     const restore = installTinyDom();
     const real = globalThis.fetch;
     forgetReads();
@@ -113,9 +113,9 @@ describe("All clear is said only when it is known", () => {
     const box = tinyBox();
     const root = createRoot(box);
     try {
-      flushSync(() => root.render(createElement(ChatDock, { docked: true, ...quiet })));
+      flushSync(() => root.render(createElement(ChatDock, { docked: true, ...quiet, ...d })));
       await Bun.sleep(50);
-      expect(markupOf(box)).toContain("All calm");
+      return text(markupOf(box));
     } finally {
       flushSync(() => root.unmount());
       await Bun.sleep(20); // React's own scheduled work needs the page
@@ -123,24 +123,39 @@ describe("All clear is said only when it is known", () => {
       restore();
       forgetReads();
     }
+  }
+  const at = new Date(2026, 11, 23, 14, 2).getTime();
+  test("a fresh, whole, empty list says so", async () => {
+    await shows(view());
+    expect(await drawn()).toContain("All calm");
   });
   test("a task of the team, or one step waiting, never makes it a lie: something waits", async () => {
     await shows(view({ items: three.slice(0, 1) }));
-    for (const b of [board, quiet.board]) expect(dock({ board: b })).not.toContain("All clear");
+    for (const b of [board, quiet.board]) expect(await drawn({ board: b })).not.toContain("All calm");
   });
   test("a source that could not be read is named", async () => {
     await shows(view({ partial: ["job", "friend"] }));
-    expect(dock()).not.toContain("All clear");
-    expect(dock()).toContain("Couldn't check jobs and friends' requests");
+    const page = await drawn();
+    expect(page).not.toContain("All calm");
+    expect(page).toContain("Couldn't check jobs and friends' requests");
   });
-  test("an old list says since when", async () => {
-    await shows(view({ at: new Date(2026, 11, 23, 14, 2).getTime() }), false);
-    expect(dock()).not.toContain("All clear");
-    expect(dock()).toContain("as of 14:02");
+  test("an old list with something waiting says since when", async () => {
+    await shows(view({ at, items: three.slice(0, 1) }), false);
+    const page = await drawn();
+    expect(page).not.toContain("All calm");
+    expect(page).toContain("as of 14:02");
+  });
+  test("an old empty list that was read well stays calm when only the live connection drops", async () => {
+    await shows(view({ at }), false);
+    const page = await drawn();
+    expect(page).toContain("All calm, nothing needs you");
+    expect(page).not.toContain("Couldn't check");
+    expect(page).not.toContain("as of 14:02");
   });
   test("a list that was never read says that, and an open board with nothing in it does not fill in for it", async () => {
     await shows(new Error("host is down"));
-    expect(dock()).not.toContain("All clear");
-    expect(dock()).toContain("Couldn't check what waits on you");
+    const page = await drawn();
+    expect(page).not.toContain("All calm");
+    expect(page).toContain("Couldn't check what waits");
   });
 });

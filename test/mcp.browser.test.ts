@@ -29,9 +29,10 @@ function fakePage(o: { probeName?: string; field?: Record<string, string> } = {}
       const verbAt = argv.findIndex((a, i) => i > 1 && !a.startsWith("-"));
       const verb = argv[verbAt];
       if (verb === "eval") return json({ success: true, data: { result: argv[verbAt + 1] === "window.innerHeight" ? 600 : y } });
+      // The element probe (box, text, aria-label, type, value, url) asks for the url too, so it is matched first.
+      if (verb === "batch" && stdin?.includes('"box"')) return json([{ x: 1, y: 2, width: 3, height: 4 }, { text: o.probeName ?? "Next" }, { value: "" }, { value: "" }, { value: "" }, { url }].map((result) => ({ success: true, result })));
       if (verb === "batch" && stdin?.includes('"url"')) return json([{ result: { url } }, { result: { title: "T" } }]);
       if (verb === "batch" && stdin?.includes('"autocomplete"')) return json(["type", "autocomplete", "name", "aria-label", "placeholder"].map((a) => ({ success: true, result: { value: o.field?.[a] ?? "" } })));
-      if (verb === "batch" && stdin?.includes('"box"')) return json([{ success: true, result: { x: 1, y: 2, width: 3, height: 4 } }, { success: true, result: { text: o.probeName ?? "Next" } }]);
       if (verb === "scroll") y += Number(argv[verbAt + 2]);
       if (verb === "press" && argv[verbAt + 1] === "Enter") url = "http://a.test/result";
       if (verb === "snapshot") return { code: 0, out: '- textbox "Search" [ref=e1]\n- button "Sign in" [ref=e2]', err: "" };
@@ -124,7 +125,8 @@ describe("browser_page", () => {
     expect(r.isError).toBe(true);
     expect(textOf(r)).toStartWith(`held: waiting for the owner's yes to click "Sign in"`);
     expect(page.verbs()).not.toContain("click");
-    expect(readSession(id)?.gate).toMatchObject({ key: "click @e2", answer: null });
+    // The yes is bound to the page's site, the action, the element and the name the owner is shown.
+    expect(readSession(id)?.gate).toMatchObject({ key: JSON.stringify(["a.test", "click", "@e2", "Sign in"]), answer: null });
   });
 
   test("a closed session gives a clear error, never ok", async () => {
