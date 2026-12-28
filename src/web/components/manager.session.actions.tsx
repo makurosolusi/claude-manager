@@ -13,6 +13,8 @@ import { setMode, type Mode } from "@/lib/managers.term.ts";
 export interface PendingSend {
   key: string;
   text: string;
+  /** What he pointed at, without the brackets; shown, never part of `text`. */
+  context?: string;
   uuid?: string;
   /** When he sent it from here, in ms since the epoch; unset for one only listed by the host. */
   at?: number;

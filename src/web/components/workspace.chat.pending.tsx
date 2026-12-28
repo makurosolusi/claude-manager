@@ -45,7 +45,7 @@ export function PendingBubbles({ pending, running, name, known, topics, onDismis
   const t = SAY();
   return pending.map((p) => (
     <li key={p.key} data-move={p.key} data-hero="sent">
-      <UserBubble images={p.images}><SentText text={p.text} topic={repliedTopic(topics, p.text)} unlinked>{(said) => <PictureText text={said}>{(x) => <MentionText text={x} known={known} />}</PictureText>}</SentText></UserBubble>
+      <UserBubble images={p.images}><SentText text={p.context ? `${p.text}\n\n[${p.context}]` : p.text} topic={repliedTopic(topics, p.text)} unlinked>{(said) => <PictureText text={said}>{(x) => <MentionText text={x} known={known} />}</PictureText>}</SentText></UserBubble>
       {!!p.at && <div className={HIS_ROW}><HisLine at={new Date(p.at).toISOString()} /></div>}
       {!!p.imageCount && !p.images && !p.error && <p className="mt-1 text-right text-xs text-muted-foreground">{t.withImages(p.imageCount)}</p>}
       <p className="mt-1 text-right text-xs text-muted-foreground" role="status">

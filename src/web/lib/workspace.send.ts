@@ -59,6 +59,7 @@ export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void, 
   const entryFor = (key: string, uuid: string, text: string, attachments?: SentImage[], now = false, question = false, dictated = false, landed?: () => void, named = false) => {
     // What the owner points at, taken once for every retry. A row made from the record has it in its words: what he points at now stays his.
     const context = built.current.has(key) ? undefined : takeFocusLine(text, dictated, undefined, id);
+    if (context) patch(key, { context });
     let retried = false;
     const go = () => sendUntilLanded(() => sendWorkspaceMessage(id, text, attachments, now, question, entry.uuid, dictated, context, named)).then((r) => {
       patch(key, { uuid: r.uuid, ...(r.images ? { images: r.images } : {}) });
