@@ -333,6 +333,7 @@ A second check, and a run of the page in a real browser, found more. These rules
 
 **The page**
 18. Its reads carry the page token, asked again once after a 403. The text under a failed reset does not say the permissions were removed. No empty card.
+19. **Its name is "Mouse & keyboard"** (Indonesian "Mouse dan keyboard") in the menu, the page, the tab title and every text the owner reads; "Desktop" made him think of a desktop app, which is on hold (2026-12-28). The interface stays in the web dashboard. The route `#/desktop`, the command `claude-manager desktop` and the file names stay. The "never" rule (helper and gate) looks for `mouse`, `keyboard` and `claude-manager` in the window title.
 
 ## Work split
 C writes `desktop.types.ts` first. A, B, C and E run in parallel, D starts when B and C are done; E is given in two briefs, first the page, then the menu, Needs you and the documents; no file has two owners. All work in the one checkout; the manager commits each part by path.
