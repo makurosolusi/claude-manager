@@ -3,7 +3,7 @@ import { fetchNodes } from "./nodes.client.ts";
 import type { NavPresence, PresenceKey } from "./shell.routes.ts";
 import { getFeedback } from "./feedback.client.ts";
 
-/** localStorage key of the last known presence, so a reload does not flash tabs that are about to hide. */
+/** localStorage key of the last known presence, so a reload does not flash what depends on it. */
 export const PRESENCE_KEY = "cm-nav-presence";
 const KEYS: readonly PresenceKey[] = ["remotes", "feedback"];
 
@@ -43,13 +43,13 @@ export const useNavPresenceValue = (): NavPresence => useSyncExternalStore(subsc
 
 /**
  * Reads the facts again when `tick` changes and publishes them to every `useNavPresenceValue`. A failed read keeps the last
- * known value (unknown shows the tab).
+ * known value.
  */
 export function useNavPresence(tick: number): NavPresence {
   useEffect(() => {
     let live = true;
     const set = (patch: NavPresence) => { if (live) remember(patch); };
-    // A failed read changes nothing: the last known value (or unknown = shown) stays.
+    // A failed read changes nothing: the last known value (or unknown) stays.
     const keep = () => undefined;
     fetchNodes().then((r) => set({ remotes: r.nodes.length > 0 }), keep);
     // The local feedback view (no call to the feedback server): a stored token means this computer reads reports. A failed read (tunnel, agent) means no.

@@ -10,7 +10,7 @@ import { logsHrefFromActivity } from "../src/web/pages/logs.page.tsx";
 import { parseHash } from "../src/web/lib/hash.route.ts";
 import { mergeItems } from "../src/web/lib/palette.sources.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
-import { activeNav, crumbs, itemShown, NAV_GROUPS, navPlace, shownTabs, showCrumbs, showRange, showsCost, stripFor, type NavPresence } from "../src/web/lib/shell.routes.ts";
+import { activeNav, crumbs, NAV_GROUPS, navPlace, showCrumbs, showRange, showsCost, stripFor } from "../src/web/lib/shell.routes.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 
 // The managers socket (behind the nav badge) reads `location` when first created during render.
@@ -77,15 +77,11 @@ test("navPlace picks the most specific home; stripFor is undefined on record pag
   for (const p of ["/agents/coder", "/memory/proj", "/managers/m-1", "/managers/brain/proj", "/jobs/j3", "/sessions/abc", "/divisions/x", "/logs", "/workspace", "/inbox", "/nope"]) expect([p, stripFor(p)]).toEqual([p, undefined]);
 });
 
-test("hide-empty: unknown shows, empty hides, the current page and its item stay, and an item hides when all its tabs do", () => {
-  const item = (label: string) => NAV_GROUPS.flatMap((g) => g.items).find((i) => i.label === label)!;
-  const labels = (l: string, p: NavPresence, path: string) => shownTabs(item(l), p, path).map((t) => t.label);
-  expect(labels("Devices", {}, "/machine")).toEqual(["Machine", "Remotes"]); // unknown
-  expect(labels("Devices", { remotes: false }, "/machine")).toEqual(["Machine"]);
-  expect(labels("Devices", { remotes: false }, "/remotes")).toEqual(["Machine", "Remotes"]); // current page stays
-  expect(labels("Schedule",{ remotes: false }, "/")).toEqual(["Reminders", "Scheduled jobs"]); // never hidden
-  const empty: NavPresence = { remotes: false, feedback: false };
-  for (const label of ["Inbox", "Devices", "Activity"]) expect([label, itemShown(item(label), empty, "/")]).toEqual([label, true]);
+test("nothing hides for being empty: no tab carries a rule, and the sidebar links every item to its first page", () => {
+  const items = NAV_GROUPS.flatMap((g) => g.items);
+  for (const tab of items.flatMap((i) => i.tabs ?? [])) expect(Object.keys(tab).filter((k) => !["path", "label", "also"].includes(k))).toEqual([]);
+  const html = renderToStaticMarkup(createElement(NavGroups, { path: "/", range: "30d" }));
+  for (const item of items.filter((i) => i.path !== "/workspace")) expect(html).toContain(`href="#${item.path}"`);
 });
 
 test("Bot faces is not in the sidebar but its route, title and palette entry still work", () => {

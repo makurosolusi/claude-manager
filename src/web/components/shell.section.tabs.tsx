@@ -6,8 +6,7 @@ import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { SECTION_ICON } from "@/lib/icon.map.ts";
 import { rangeParam, type Range } from "@/lib/range.ts";
-import { navPlace, shownTabs, stripFor, type NavItem } from "@/lib/shell.routes.ts";
-import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
+import { navPlace, stripFor, type NavItem } from "@/lib/shell.routes.ts";
 
 const LINK = "inline-flex min-h-11 shrink-0 items-center gap-1.5 px-4 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9";
 
@@ -44,10 +43,9 @@ export function revealCurrent(strip: HTMLElement) {
 /**
  * The section strip above a page: links to the sibling pages of its sidebar item (Team: Managers, Agents, Divisions), plus the item's
  * action (Hire, Connect a device). A `<nav>` of links with `aria-current`, not a tablist, so it never nests in a page's own tabs. Nothing on record
- * pages and on untabbed items; one shown tab and no action also shows nothing.
+ * pages and on untabbed items; one tab and no action also shows nothing.
  */
 export function SectionTabs({ path, range, tick }: { path: string; range: Range; tick: number }) {
-  const presence = useNavPresenceValue();
   const nav = useRef<HTMLElement>(null);
   useEffect(() => {
     const el = nav.current;
@@ -58,11 +56,11 @@ export function SectionTabs({ path, range, tick }: { path: string; range: Range;
     const watch = new ResizeObserver(() => revealCurrent(el));
     for (const child of el.children) watch.observe(child);
     return () => watch.disconnect();
-  }, [path, presence]);
+  }, [path]);
   const strip = stripFor(path);
   if (!strip) return null;
   const { item, tab } = strip;
-  const tabs = shownTabs(item, presence, path);
+  const tabs = item.tabs ?? [];
   const action = item.action;
   if (tabs.length < 2 && !action) return null;
   const params = { range: rangeParam(range) };

@@ -21,7 +21,7 @@ import type { NavLive } from "@/lib/nav.live.ts";
 import { useNavLive } from "@/lib/use.nav.live.ts";
 import { useNavPresence } from "@/lib/use.nav.presence.ts";
 import { workspaceNavHref } from "@/lib/workspace.restore.ts";
-import { activeNav, itemShown, NAV_GROUPS, SETTINGS_NAV, shownTabs, type NavItem } from "@/lib/shell.routes.ts";
+import { activeNav, NAV_GROUPS, SETTINGS_NAV, type NavItem } from "@/lib/shell.routes.ts";
 import { Z } from "@/lib/layers.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -43,11 +43,11 @@ function CentralBadge({ className }: { className: string }) {
   );
 }
 
-function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0, live, to }: { item: NavItem; active: boolean; range: Range; rail?: boolean; tall?: boolean; dense?: boolean; hint?: string; tick?: number; live?: NavLive; to?: string }) {
+function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0, live }: { item: NavItem; active: boolean; range: Range; rail?: boolean; tall?: boolean; dense?: boolean; hint?: string; tick?: number; live?: NavLive }) {
   const badge = rail ? "absolute top-1 right-1.5" : "ml-auto";
   const link = (
     <a
-      href={item.path === "/workspace" ? (active ? location.hash : workspaceNavHref({ range: rangeParam(range) })) : hashHref(to ?? item.path, { range: rangeParam(range) })}
+      href={item.path === "/workspace" ? (active ? location.hash : workspaceNavHref({ range: rangeParam(range) })) : hashHref(item.path,{ range: rangeParam(range) })}
       aria-current={active ? "page" : undefined}
       aria-keyshortcuts={hint ? "Meta+, Control+," : undefined}
       className={cn(
@@ -76,17 +76,17 @@ export function NavGroups({ path, range, rail, tall, tick }: { path: string; ran
   const id = useId();
   const active = activeNav(path);
   const live = useNavLive(tick ?? 0);
-  const presence = useNavPresence(tick ?? 0);
-  const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((item) => itemShown(item, presence, path)) })).filter((g) => g.items.length > 0);
+  // Reads the facts that Settings, the Inbox and others use; the menu itself shows every item.
+  useNavPresence(tick ?? 0);
   return (
     <ScrollFade axis="y" className="relative min-h-0 flex-1 overscroll-contain">
     <nav aria-label={SAY().main} className="py-2">
-      {groups.map((g, i) => (
+      {NAV_GROUPS.map((g, i) => (
         <div key={g.id} className={cn(i > 0 && (rail ? "mt-2 border-t pt-2" : "mt-3"))}>
           <h2 id={`${id}-${g.id}`} className={rail ? "sr-only" : "px-3 pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase"}>{g.label}</h2>
           <ul aria-labelledby={`${id}-${g.id}`} className="flex flex-col">
             {g.items.map((item) => (
-              <li key={item.path}><NavLink item={item} active={item.path === active} range={range} rail={rail} tall={tall} tick={tick} live={live[item.path]} to={shownTabs(item, presence, path)[0]?.path} /></li>
+              <li key={item.path}><NavLink item={item} active={item.path === active} range={range} rail={rail} tall={tall} tick={tick} live={live[item.path]} /></li>
             ))}
           </ul>
         </div>

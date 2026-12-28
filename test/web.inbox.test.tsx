@@ -10,7 +10,9 @@ import { needsYou, rowText } from "../src/web/lib/inbox.view.ts";
 import type { ReviewItem } from "../src/web/lib/messages.client.ts";
 import type { PeerThread } from "../src/web/lib/peers.client.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { itemShown, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
+import { NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
+import { NavGroups } from "../src/web/components/shell.sidebar.tsx";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 
 const NOW = Date.UTC(2026, 11, 20, 12, 0);
 const thread = (id: string, over: Partial<PeerThread> = {}): PeerThread => ({ id, title: `Thread ${id}`, members: 2, paused: false, unread: 0, lastAt: NOW - 60_000, ...over });
@@ -94,7 +96,14 @@ describe("page and nav", () => {
   test("the Inbox item never hides: with no friends and no Telegram it is how a first device gets linked", () => {
     const inbox = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.label === "Inbox")!;
     expect(inbox.tabs).toBeUndefined(); // one page, no strip
-    for (const p of [{}, { remotes: false }, { feedback: false }, { remotes: false, feedback: false }]) expect(itemShown(inbox, p, "/")).toBe(true);
+    const g = globalThis as { location?: unknown }, had = "location" in g;
+    if (!had) g.location = { protocol: "http:", host: "127.0.0.1:5755", hostname: "127.0.0.1", port: "5755", hash: "" };
+    try {
+      expect(renderToStaticMarkup(createElement(NavGroups, { path: "/", range: "30d" }))).toContain(`href="#${inbox.path}"`);
+    } finally {
+      closeManagersSocket();
+      if (!had) delete g.location;
+    }
   });
 
   test("the old addresses replace themselves with the part of the Inbox they became, keeping join, add and the range", () => {

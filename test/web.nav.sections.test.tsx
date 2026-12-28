@@ -1,12 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { createElement } from "react";
+import { createElement, Fragment } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { NavGroups } from "../src/web/components/shell.sidebar.tsx";
+import { resetSession } from "../src/web/lib/api.write.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
+import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
 import { Breadcrumb } from "../src/web/components/shell.breadcrumb.tsx";
 import { revealCurrent, SectionTabs }from "../src/web/components/shell.section.tabs.tsx";
 import { navLive } from "../src/web/lib/nav.live.ts";
 import { SECTION_ICON } from "../src/web/lib/icon.map.ts";
 import { activeNav, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
-import { parsePresence, PRESENCE_KEY } from "../src/web/lib/use.nav.presence.ts";
+import { parsePresence, PRESENCE_KEY, useNavPresenceValue } from "../src/web/lib/use.nav.presence.ts";
 
 const rawStrip = (path: string) => renderToStaticMarkup(createElement(SectionTabs, { path, range: "30d", tick: 0 }));
 /** A label and its unseen bold copy, which holds the bold width. */
@@ -92,10 +98,58 @@ describe("section strip", () => {
     expect(activeNav("/inbox")).toBe("/inbox");
   });
 
-  test("tabs that fill from outside hide only once known empty (none known here: all shown)", () => {
+  test("tabs that fill from outside never hide (nothing known yet: all shown)", () => {
     const html = strip("/machine");
     expect(html).toContain(">Machine<");
     expect(html).toContain(">Remotes<");
+  });
+
+  test("a computer with no remote keeps the Remotes tab and the same menu as one with a remote", async () => {
+    const restore = installTinyDom(), realFetch = globalThis.fetch, realInterval = globalThis.setInterval;
+    // The tiny page has no element lists to watch; the strip skips watching without an observer.
+    Object.assign(globalThis, { ResizeObserver: undefined });
+    // Timers the shell starts live as long as a page does; here the page ends with this test.
+    const intervals: ReturnType<typeof setInterval>[] = [];
+    globalThis.setInterval = ((...args: Parameters<typeof setInterval>) => { const id = realInterval(...args); intervals.push(id); return id; }) as typeof setInterval;
+    let exists = false;
+    globalThis.fetch = (async (url: string) => {
+      const path = String(url).split("?")[0];
+      if (path === "/api/session") return Response.json({ token: "test-only", readOnly: false });
+      if (path === "/api/nodes") return Response.json({ nodes: exists ? [{ name: "box" }] : [] });
+      if (path === "/api/feedback") return Response.json({ reader: { via: exists ? "token" : null } });
+      return Response.json({ items: [], requests: [] });
+    }) as typeof fetch;
+    const Facts = () => createElement("output", null, JSON.stringify(useNavPresenceValue()));
+    const box = tinyBox(), root = createRoot(box);
+    const draw = async (path: string, tick: number) => {
+      flushSync(() => root.render(createElement(Fragment, null,
+        createElement(NavGroups, { path, range: "30d", tick }),
+        createElement(SectionTabs, { path, range: "30d", tick }),
+        createElement(Facts))));
+      await new Promise((r) => setTimeout(r, 60));
+      const html = markupOf(box);
+      const links = (part: string) => [...part.matchAll(/<A [^>]*href="([^"]*)"/g)].map((m) => m[1]);
+      const at = html.indexOf('<NAV aria-label="Devices"');
+      return { html, menu: links(html.slice(0, at)), tabs: links(html.slice(at)), current: html.slice(at).match(/<A aria-current="page"[^>]*href="([^"]*)"/)?.[1] };
+    };
+    try {
+      const tabs = ["#/machine", "#/remotes", "#/inbox?people=1&add=1"];
+      const bare = await draw("/machine", 1);
+      expect(bare.html).toContain('{"remotes":false,"feedback":false}');
+      expect([bare.tabs, bare.current]).toEqual([tabs, "#/machine"]);
+      const onRemotes = await draw("/remotes", 1);
+      expect([onRemotes.tabs, onRemotes.current]).toEqual([tabs, "#/remotes"]);
+      exists = true;
+      const full = await draw("/machine", 2);
+      expect(full.html).toContain('{"remotes":true,"feedback":true}');
+      expect([full.tabs, full.menu]).toEqual([tabs, bare.menu]);
+      expect((await draw("/remotes", 2)).tabs).toEqual(tabs);
+    } finally {
+      root.unmount();
+      await new Promise((r) => setTimeout(r, 100)); // React's last scheduled work still reads `window`
+      intervals.forEach(clearInterval); globalThis.setInterval = realInterval;
+      closeManagersSocket(); restore(); globalThis.fetch = realFetch; resetSession();
+    }
   });
 });
 
@@ -152,10 +206,11 @@ describe("shell wiring", () => {
     expect(await read("components/shell.drawer.tsx")).toContain('SHELL_MENU_EVENT = "shell:menu"');
   });
 
-  test("the sidebar has a Search row, hides empty items and no longer shows the notices badge", async () => {
+  test("the sidebar has a Search row, shows every item while reading the facts, and no longer shows the notices badge", async () => {
     const side = await read("components/shell.sidebar.tsx");
     expect(side).toContain("SearchRow");
-    expect(side).toContain("itemShown(");
+    expect(side).toContain("{NAV_GROUPS.map(");
+    expect(side).toContain("useNavPresence(tick ?? 0)");
     expect(side).not.toContain("NoticesBadge");
     expect(await Bun.file(new URL("../src/web/components/notices.badge.tsx", import.meta.url)).exists()).toBe(false);
   });

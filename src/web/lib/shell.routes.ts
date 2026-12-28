@@ -32,11 +32,11 @@ export function bothNames(...labels: string[]): string {
   return labels.flatMap((label) => keys.filter((k) => now[k] === label).flatMap((k) => [...new Set([en[k], id[k], OLD_ID_NAMES[k]])])).filter(Boolean).join(" ");
 }
 
-/** Facts the shell asks once: a remote machine exists (its tab hides when false; unknown shows it), this computer reads feedback reports. */
+/** Facts the shell asks once: a remote machine exists, this computer reads feedback reports. The navigation itself never depends on them. */
 export type PresenceKey = "remotes" | "feedback";
 export type NavPresence = Partial<Record<PresenceKey, boolean>>;
 /** A page inside a section. `also` are other paths that belong to it (a path or the start of one). */
-export interface NavTab { path: string; label: string; also?: string[]; /** The tab hides when this fact is false. */ hideWhenEmpty?: PresenceKey }
+export interface NavTab { path: string; label: string; also?: string[] }
 /** A link at the end of a section strip. With `params` it is a shortcut into a page that lives in another section, so it claims no path. */
 export interface NavAction { label: string; path: string; params?: Record<string, string> }
 /** The path of a tabbed item is its first tab's. `badge` is the count it shows: what waits for the owner, or reminders that are due. */
@@ -101,7 +101,7 @@ export const NAV_GROUPS: NavGroup[] = [
     ] },
     { path: "/machine", get label() { return SAY().devices; }, icon: NAV_ICON.machine, action: { get label() { return SAY().connect; }, path: INBOX_PATH, params: { people: "1", add: "1" } }, tabs: [
       { path: "/machine", get label() { return SAY().machine; } },
-      { path: "/remotes", get label() { return SAY().remotes; }, also: ["/nodes"], hideWhenEmpty: "remotes" },
+      { path: "/remotes", get label() { return SAY().remotes; }, also: ["/nodes"] },
     ] },
   ] },
 ];
@@ -144,16 +144,6 @@ export function stripFor(path: string): { item: NavItem; tab?: NavTab } | undefi
   const exact = place.tab ? [place.tab.path, ...(place.tab.also ?? [])].includes(path) : path === place.item.action?.path;
   return exact ? { item: place.item, tab: place.tab } : undefined;
 }
-
-/** The tabs to show: those not hidden for being empty. The current page's tab always stays. */
-export function shownTabs(item: NavItem, p: NavPresence, path: string): NavTab[] {
-  const here = navPlace(path)?.tab;
-  return (item.tabs ?? []).filter((t) => t === here || !t.hideWhenEmpty || p[t.hideWhenEmpty] !== false);
-}
-
-/** An item hides only when all its tabs do; the current page's item always shows. */
-export const itemShown = (item: NavItem, p: NavPresence, path: string): boolean =>
-  !item.tabs || shownTabs(item, p, path).length > 0 || navPlace(path)?.item === item;
 
 /** Nav item path that `path` belongs to (detail pages belong to their list; `/` is Workspace); undefined for unknown paths. */
 export function activeNav(path: string): string | undefined {
