@@ -29,21 +29,23 @@ function kindOf({ role, subrole }: Node & { subrole?: string }): string {
   return Object.hasOwn(KIND, role) ? KIND[role]! : role.replace(/^AX/, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "") || "element";
 }
 
-function place({ x, y, w, h }: Rect, { frame, px }: Snap["view"]): string {
+type View = NonNullable<Snap["view"]>;
+
+function place({ x, y, w, h }: Rect, { frame, px }: View): string {
   const sx = px[0] / frame.w, sy = px[1] / frame.h;
   return `${Math.round((x + w / 2 - frame.x) * sx)},${Math.round((y + h / 2 - frame.y) * sy)} ${Math.round(w * sx)}x${Math.round(h * sy)}`;
 }
 
-function nodeLine(n: Node, view: Snap["view"]): string {
+function nodeLine(n: Node, view: View | undefined): string {
   const state = n.on === undefined ? "" : n.on === null ? "mixed" : n.on ? "on" : "off";
-  return [n.ref, kindOf(n), quoted(n.name), state, n.enabled === false && "disabled", n.secure && "password", place(n.frame, view)].filter((p) => p !== "" && p !== false).join(" ");
+  return [n.ref, kindOf(n), quoted(n.name), state, n.enabled === false && "disabled", n.secure && "password", view && place(n.frame, view)].filter((p) => p !== "" && p !== false && p !== undefined).join(" ");
 }
 
-/** The window, one line per element. `picture`: the path it was saved to, null without one. */
+/** The window, one line per element. `picture`: the path it was saved to, null without one. An older helper sends no `view`: then no places. */
 export function lookText(snap: Snap, picture: string | null): string {
-  const size = `picture ${snap.view.px.join("x")}${picture ? ` ${picture}` : ""}`;
-  const head = `snap ${snap.id}  ${cut(sentence(snap.app), NAME_CUT)} ${quoted(snap.title)}  ${size} · places are the middle of each element, in pixels of the picture`;
-  return [SCREEN_DATA_NOTE, head, ...snap.nodes.map((n) => nodeLine(n, snap.view))].join("\n");
+  const shown = [snap.view?.px.join("x"), picture].filter(Boolean).join(" ");
+  const head = `snap ${snap.id}  ${cut(sentence(snap.app), NAME_CUT)} ${quoted(snap.title)}${shown && `  picture ${shown}`}`;
+  return [SCREEN_DATA_NOTE, snap.view ? `${head} · places are the middle of each element, in pixels of the picture` : head,...snap.nodes.map((n) => nodeLine(n, snap.view))].join("\n");
 }
 
 type NotDone = Exclude<ActResult, { ok: true }>;
@@ -72,7 +74,8 @@ export function runText(run: RunView, lines: ReadonlyMap<number, string>, later:
   const before = of - left.length;
   const firstDone = Math.max(0, before - (stop && at < 0 ? 1 : 0) - done.length);
   const notes = done.flatMap((d, i) => (d.note ? [`Step ${firstDone + i + 1}: ${sentence(d.note)}`] : []));
-  if (!stop) return [`Done: ${done.length} of ${of} in ${seconds}.`, ...notes].join("\n");
+  // After `do --rest` the count is of the whole list, `done` only what the rest did.
+  if (!stop) return [`Done: ${done.length < of ? "the last " : ""}${done.length} of ${of} in ${seconds}.`, ...notes].join("\n");
 
   const { why, near = [] } = stop;
   const text = [`Stopped at step ${at < 0 ? before : before + at + 1} of ${of} after ${seconds}: ${lines.get(stop.line) ?? `line ${stop.line} of the list`}`, whyText(why)];

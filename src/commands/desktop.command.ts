@@ -248,22 +248,24 @@ async function wait(agent: Agent, timeout: string, io: DesktopIo): Promise<numbe
 async function follow(agent: Agent, first: AgentCall, io: DesktopIo): Promise<{ run: RunView } | { refused: NotDone }> {
   const api = io.api();
   const done: RunView["done"] = [];
-  let call = first, of = 0;
+  let call = first, last: RunView | undefined;
+  // Counted from what is left: after a rest, `done` lacks the steps before it.
+  const sayKnown = () => last && io.err(`${last.of - last.left.length} of ${last.of} steps are known to be done.`);
   try {
     for (;;) {
       const r = await send(api, call);
       if (!r.ok) {
-        if (of) io.err(`${done.length} of ${of} steps are known to be done.`);
+        sayKnown();
         return { refused: r };
       }
       if (!r.run) throw noResult(`desktop ${call.do}: the dashboard answered`);
       done.push(...r.run.done);
       if (!r.run.more) return { run: { ...r.run, done } };
-      of = r.run.of;
+      last = r.run;
       call = { agent, do: "more", run: r.run.id, after: done.length };
     }
   } catch (err) {
-    if (of) io.err(`${done.length} of ${of} steps are known to be done.`);
+    sayKnown();
     throw err;
   }
 }

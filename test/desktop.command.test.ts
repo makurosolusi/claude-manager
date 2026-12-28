@@ -107,6 +107,15 @@ describe("replies", () => {
     }
   });
 
+  test("a look of an older helper, without view, is printed all the same", async () => {
+    const { view: _, ...old } = { ...snap, nodes: [{ ref: 3, role: "AXButton", name: "Send", frame: { x: 1, y: 1, w: 2, h: 2 }, secure: false }] };
+    const f = fake([{ ok: true, snap: old }]);
+    expect(await runDesktop(["click", "3", "--snap", "s1"], f.io)).toBe(0);
+    expect(f.out[0]).toEndWith('\n3 button "Send"');
+    expect(await runDesktop(["see", "--json"], f.io)).toBe(0);
+    expect(JSON.parse(f.out[2]!)).toEqual(old);
+  });
+
   test("see --json prints the data note, the JSON and saves the picture as 0600", async () => {
     const f = fake([{ ok: true, snap: { ...snap, image } }]);
     expect(await runDesktop(["see", "--json"], f.io)).toBe(0);
@@ -246,6 +255,28 @@ describe("do", () => {
     expect(await runDesktop(["do", "--rest"], none.io)).toBe(1);
     expect([none.err, none.out]).toEqual([["There is no list to go on with."], []]);
     expect(await runDesktop(["do", "--rest"], fake([{ ok: false, refused: "paused", message: "" }]).io)).toBe(75);
+  });
+
+  test("a rest counts the whole list: finished, stopped again, or lost", async () => {
+    const f = fake([ran({ done: done(5, 6), more: true, left: at(7, 7) }), ran({ done: [{ line: 9, note: "saved" }], ms: 1_200 })]);
+    expect(await runDesktop(["do", "--rest"], f.io)).toBe(0);
+    expect(f.sent[1]).toMatchObject({ do: "more", after: 2 });
+    expect(f.out.join("\n")).toBe(`Done: the last 3 of 7 in 1.2 s.\nStep 7: saved\n${look}`);
+
+    const g = fake([ran({ done: [{ line: 7, note: "was open" }], left: at(6, 7), stop: { line: 8, why: { ok: false, refused: "not-found", message: "" } } })]);
+    expect(await runDesktop(["do", "--rest"], g.io)).toBe(1);
+    expect(g.out[0]).toStartWith('Stopped at step 6 of 7 after 1.9 s: wait "Terkirim"\n');
+    expect(g.out[0]).toContain('\nNot done: 6 wait "Terkirim" · 7 key cmd+s\nStep 5: was open\nNext: ');
+
+    const h = fake([ran({ done: done(5, 5), more: true, left: at(6, 7) }), { ok: false, refused: "see-first", message: "Gone." }]);
+    expect(await runDesktop(["do", "--rest"], h.io)).toBe(1);
+    expect(h.err).toEqual(["5 of 7 steps are known to be done.", "Gone."]);
+  });
+
+  test.each(["bad-input", "helper"] as const)("%s on the first step still says what to do next", async (reason) => {
+    const f = fake([ran({ done: [], left: at(1, 7), stop: { line: 3, why: { ok: false, refused: reason, message: "Why." } } })], LIST);
+    expect(await runDesktop(["do"], f.io)).toBe(1);
+    expect(f.out[0]).toEndWith("\nNext: correct that step and send the rest as a new list, or try it once more with claude-manager desktop do --rest");
   });
 
   test("typed text is only in its own step's line, in no file", async () => {

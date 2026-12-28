@@ -7,7 +7,7 @@ export type Display = Rect & { id: number; pxW: number; pxH: number };
 /** on: a checkbox, switch or radio button, null when mixed; enabled only when false. */
 export interface Node { ref: number; role: string; name: string; frame: Rect; secure: boolean; on?: boolean | null; enabled?: boolean }
 /** view: what the picture shows, in global points, and its size in pixels. */
-export interface Snap { id: string; app: string; bundleId: string; windowId: number; title: string; display: Display; nodes: Node[]; view: { frame: Rect; px: [number, number] }; image?: string }
+export interface Snap { id: string; app: string; bundleId: string; windowId: number; title: string; display: Display; nodes: Node[]; view?: { frame: Rect; px: [number, number] }; image?: string }
 export type Point = { ref: number } | { px: [number, number] }; // px: pixel in the snap's image
 export type Kind = "button" | "link" | "field" | "checkbox" | "radio" | "menu" | "tab" | "row" | "image" | "text";
 /** nth counts from 1 in reading order; starts: the name may go on after this. */

@@ -54,6 +54,12 @@ describe("lookText", () => {
     expect(text).not.toContain("\u001b");
   });
 
+  test("without view: names and states, no places", () => {
+    const old = look([node({ on: true, enabled: false, role: "AXCheckBox" })], { view: undefined });
+    expect(lookText(old, null).split("\n").slice(1)).toEqual(['snap s1  Safari "Uji cepat"', '1 checkbox "OK" on disabled']);
+    expect(lookText(old, "/x/a.jpg").split("\n")[1]).toBe('snap s1  Safari "Uji cepat"  picture /x/a.jpg');
+  });
+
   test("160 elements without a picture: every one, and a header without a path", () => {
     const lines = lookText(look(Array.from({ length: 160 }, (_, ref) => node({ ref }))), null).split("\n");
     expect(lines).toHaveLength(162);
