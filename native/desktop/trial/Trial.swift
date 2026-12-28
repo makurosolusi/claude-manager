@@ -106,10 +106,19 @@ private final class FakeEyes: Eyes {
     super.forget()
     while flag("hold-end") { FileManager.default.createFile(atPath: folder.appendingPathComponent("holding").path, contents: nil); usleep(5_000) }
   }
-  override func see(image: Bool) throws -> Json { ["id": "s1", "nodes": [Json]()] }
+  /// The pictures it gave, by id. `s1` is all of a window of 1600x1000 points on a 2x display.
+  private var pictures: [String: (size: CGSize, area: CGRect)] = ["s1": (CGSize(width: 1280, height: 800), CGRect(x: 100, y: 50, width: 1600, height: 1000))]
+  override func see(image: Bool, zoom: Zoom? = nil) throws -> Json {
+    guard let zoom else { return ["id": "s1", "nodes": [Json]()] }
+    guard let was = pictures[zoom.snap] else { throw Refused(.seeFirst, "This picture is not the newest one.") }
+    if flag("moved") { throw Refused(.changed, "The screen changed.") }
+    let part = try zoom.frame(picture: was.size, of: was.area, scale: 2), size = pictureSize(part.size, scale: 2, maxWidth: partWidth(part.size)), id = "z\(pictures.count)"
+    pictures[id] = (CGSize(width: size.w, height: size.h), part)
+    return ["id": id, "nodes": [Json](), "view": ["frame": rect(part), "px": [size.w, size.h]] as Json]
+  }
   override func front() throws -> Json { ["pid": 4242, "app": "Trial", "bundleId": "com.example.trial", "title": "Trial", "windowId": 7] }
   override func sight() -> Sight { FakeSight(folder: folder) }
-  override func knows(_ id: String) -> Bool { id == "s1" || super.knows(id) }
+  override func knows(_ id: String) -> Bool { pictures[id] != nil || super.knows(id) }
   /// Another title each time while `restless` is there.
   override func calm() -> (Double) -> Calm? {
     var n = 0
@@ -125,6 +134,9 @@ private final class FakeEyes: Eyes {
     looks += "x"
     FileManager.default.createFile(atPath: folder.appendingPathComponent("looks").path, contents: Data(looks.utf8))
     guard knows(act.snap) else { throw Refused(.seeFirst, "This picture is not the newest one.") }
+    if act.snap != "s1", let seen = pictures[act.snap], case let .px(x, y)? = act.at {
+      return Look(hash: "h1", json: ["hash": "h1"], secure: false, at: try pixelPoint(x, y, picture: seen.size, of: seen.area), to: nil)
+    }
     if case let .px(x, y)? = act.at { _ = try pixelPoint(x, y, picture: CGSize(width: 100, height: 100), of: CGRect(x: 0, y: 0, width: 100, height: 100)) }
     if flag("never") { throw Refused(.never, "Agents may not touch this window.") }
     let turned = flag("turns") && flag("posted.jsonl") // the button gets another name while the pointer is on its way
@@ -402,6 +414,26 @@ private func selfTest() -> Never {
     let k = CGFloat(piece.pixelsWide) / 480, left = Int((1100 - 935) * k), top = Int(100 * k) // the piece starts at 935, 200
     out["with a menu: the question's piece fits it"] = piece.pixelsWide == 640 && ink(left + 4, top + 12) && ink(left + Int(146 * k), top + 12) && !ink(left - 14, top + 12) && !ink(left + Int(162 * k), top + 12)
   }
+  // A part of that picture: the menu's left half and some of the window. Its elements and pixels count in the part, a question's piece in all.
+  let half = CGRect(x: 1014, y: 300, width: 200, height: 160), part = hung.part(half)
+  out["a part: its own area, the same windows"] = part.area == half && part.windows.map(\.id) == [6, 5] && part.window(at: at(1050, 450))?.id == 6 && part.window(at: at(1150, 450))?.id == 5 && !part.same(hung)
+  do {
+    // The field starts 100 points right of the part's left edge and ends 50 points beyond its right one; 2 pixels are a point.
+    let c = CGContext(data: nil, width: 400, height: 320, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    c.setFillColor(.white); c.fill(CGRect(x: 0, y: 0, width: 400, height: 320))
+    let field = CGRect(x: 1114, y: 400, width: 150, height: 20), image = try! painted(c.makeImage()!, of: half, black: [field])
+    out["a part: black where only half of the field is in it"] = dark(image, 204, 220) && dark(image, 398, 220) && !dark(image, 188, 220) && !dark(image, 398, 188) && !dark(image, 398, 252)
+    let corner = try! painted(c.makeImage()!, of: half, black: [CGRect(x: 1204, y: 450, width: 100, height: 40)])
+    out["a part: black where only a corner of the field is in it"] = dark(corner, 398, 318) && dark(corner, 384, 304) && !dark(corner, 360, 318) && !dark(corner, 398, 280)
+    let cut = cutOut(image, CGRect(x: 1114, y: 400, width: 50, height: 20), of: half)!
+    out["a part cut out of a full picture"] = cut.width == 100 && cut.height == 40 && dark(cut, 0, 0) && dark(cut, 99, 39)
+  }
+  func zoomed(_ px: [Any], _ size: CGSize = CGSize(width: 1280, height: 867), scale: CGFloat = 2) throws -> CGRect { try Zoom(["snap": "s", "px": px] as Json).frame(picture: size, of: hung.area, scale: scale) }
+  let odd = try! zoomed([33.3, 41, 77, 55]), all1 = try! zoomed([0, 0, 1e300, 1e300])
+  out["a part lies on whole pixels, inside the picture"] = [odd.minX, odd.minY, odd.width, odd.height].allSatisfy { ($0 * 2).rounded() == $0 * 2 } && hung.area.contains(odd) && abs(odd.minX - 937.05) <= 0.25 && all1 == hung.area
+  out["a part is never larger than on the display"] = pictureSize(CGSize(width: 250, height: 125), scale: 2, maxWidth: partWidth(CGSize(width: 250, height: 125))) == (500, 250)
+    && pictureSize(CGSize(width: 250, height: 125), scale: 1, maxWidth: partWidth(CGSize(width: 250, height: 125))) == (250, 125) && pictureSize(CGSize(width: 500, height: 1000), scale: 2, maxWidth: partWidth(CGSize(width: 500, height: 1000))) == (640, 1280)
+  out["not a part"] = [[0, 0, 10], [0, 0, 10, "9"], [0, 0, 10, true], [0, 0, Double.nan, 10], [0, 0, 10, Double.infinity], [-1, 0, 50, 50], [0, 0, 7.9, 50]].allSatisfy { px in code { _ = try zoomed(px) } == "bad-input" }
   out["nothing hangs out: the window's own frame"] = lone.area == shown && lone.windows.map(\.id) == [5] && !lone.whole && scene(win(6, 900, menu.offsetBy(dx: 200, dy: 0))).area == shown
     && pictureSize(shown.size, scale: 2, maxWidth: 1280) == (1280, 960) && pictureSize(shown.size, scale: 1, maxWidth: 1280) == (800, 600)
   out["what is not ours stays out"] = scene(win(3, 901, menu), win(4, 900, CGRect(x: 850, y: 100, width: 60, height: 60)), win(6, getpid(), menu)).area == shown && !hung.windows.contains { [3, 9].contains($0.id) }

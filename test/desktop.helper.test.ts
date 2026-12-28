@@ -132,6 +132,52 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     expect(await p.exited).toBe(0);
   });
 
+  describe("a part of a look, from the screen anew", () => {
+    // `s1` shows all of a window at 100,50 of 1600x1000 points on a 2x display, in 1280x800 pixels: 1.25 points each.
+    const part = (h: { call: any }, snap: string, px: unknown): Promise<any> => h.call("see", { image: true, area: { snap, px } }).then((r: any) => r.snap);
+
+    test("is as sharp as the display, and a pixel of it is the right place on the screen", async () => {
+      await start();
+      const h = await dial(), snap = await part(h, "s1", [200, 100, 200, 100]);
+      expect(snap.id).not.toBe("s1");
+      expect(snap.view).toEqual({ frame: { x: 350, y: 175, w: 250, h: 125 }, px: [500, 250] });
+      expect(await h.code("act", { act: { verb: "click", snap: snap.id, at: { px: [10, 10] } }, expect: "h1" })).toBe("ok");
+      const press = posted().find((e) => e.type === 1);
+      expect(Math.abs(press.x - 355.25)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(press.y - 180.25)).toBeLessThanOrEqual(0.5);
+      expect(await h.code("act", { act: { verb: "click", snap: snap.id, at: { px: [500, 10] } }, expect: "h1" })).toBe("bad-input");
+      // A part of the part counts in the part's own pixels.
+      expect((await part(h, snap.id, [100, 50, 200, 100])).view).toEqual({ frame: { x: 400, y: 200, w: 100, h: 50 }, px: [200, 100] });
+    });
+
+    test("has 1280 pixels at most on its longer side", async () => {
+      await start();
+      const h = await dial();
+      expect((await part(h, "s1", [0, 0, 1280, 800])).view).toEqual({ frame: { x: 100, y: 50, w: 1600, h: 1000 }, px: [1280, 800] });
+      expect((await part(h, "s1", [0, 0, 400, 800])).view).toEqual({ frame: { x: 100, y: 50, w: 500, h: 1000 }, px: [640, 1280] });
+    });
+
+    test("is cut to the picture, and refused when that leaves nothing", async () => {
+      await start();
+      const h = await dial();
+      expect((await part(h, "s1", [1180, 760, 200, 100])).view).toEqual({ frame: { x: 1575, y: 1000, w: 125, h: 50 }, px: [250, 100] });
+      for (const px of [[1280, 0, 100, 100], [5000, 5000, 10, 10], [1275, 0, 100, 100], [0, 0, 4, 4], [0, 0, 0, 0]])
+        expect(await h.call("see", { image: true, area: { snap: "s1", px } }).then(() => "ok", (e: HelperError) => [e.code, e.message])).toEqual(["bad-input", "That leaves less than 8x8 pixels of the picture, which is 1280x800."]);
+      for (const area of [{ snap: "s1", px: [-1, 0, 100, 100] }, { snap: "s1", px: [0, 0, -100, 100] }, { snap: "s1", px: [NaN, 0, 100, 100] }, { snap: "s1", px: [0, 0, 100] }, { snap: "s1" }, { px: [0, 0, 100, 100] }, "s1", null])
+        expect([area, await h.code("see", { image: true, area })]).toEqual([area, "bad-input"]);
+      expect(await h.code("see", { image: false, area: { snap: "s1", px: [0, 0, 100, 100] } })).toBe("bad-input");
+    });
+
+    test("of an old look or a window that moved: look again", async () => {
+      await start();
+      const h = await dial(), area = { snap: "s1", px: [0, 0, 100, 100] };
+      expect(await h.code("see", { image: true, area: { ...area, snap: "gone" } })).toBe("see-first");
+      flag("moved");
+      expect(await h.code("see", { image: true, area })).toBe("changed");
+      expect(await h.call<any>("see", { image: true })).toEqual({ snap: { id: "s1", nodes: [] } });
+    });
+  });
+
   test("bad frames and messages end in an error or a closed connection, never a crash", async () => {
     const p = await start();
     const big = Buffer.alloc(4); big.writeUInt32BE(8 * 1024 * 1024 + 1);

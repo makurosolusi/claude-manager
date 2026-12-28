@@ -5,6 +5,9 @@ import ImageIO
 import ScreenCaptureKit
 import UniformTypeIdentifiers
 
+/// A picture and what it shows.
+typealias Shot = (image: CGImage, scene: Scene)
+
 private final class Box<T> { var value: T?; var error: Error? }
 
 final class Camera {
@@ -56,24 +59,34 @@ final class Camera {
 
   /// The window in front with its menus and popovers, 1280 px wide at most, and what it was when the picture was taken. `black` gives the
   /// secret places in an area, asked before and after; nil makes all of it black. A menu that opens or closes meanwhile costs one more try.
-  func window(_ id: CGWindowID, on display: CGDirectDisplayID, scene: () -> Scene, black: (CGRect) -> [CGRect]?) throws -> (image: CGImage, scene: Scene) {
+  /// `part`, in global points: a picture of that alone too, taken anew at the display's own pixels, 1280 px at most on its longer side.
+  func window(_ id: CGWindowID, on display: CGDirectDisplayID, part: CGRect? = nil, scene: () -> Scene, black: (CGRect) -> [CGRect]?) throws -> (whole: Shot, part: Shot?) {
     try alone(wait: 1.5) {
       for last in [false, true] {
         let now = scene(), before = black(now.area), all = try content()
         let shown = now.windows.compactMap { w in all.windows.first { $0.windowID == w.id } }
         guard let own = shown.last, own.windowID == id else { throw Refused(.changed, "The window is gone.") }
         if shown.count < now.windows.count && !last { continue }
-        let image: CGImage
+        let image: CGImage, detail: CGImage?
         if now.whole {
-          image = try shoot(SCContentFilter(desktopIndependentWindow: own), maxWidth: 1280, cursor: false)
+          let filter = SCContentFilter(desktopIndependentWindow: own)
+          image = try shoot(filter, maxWidth: 1280, cursor: false)
+          // `sourceRect` counts from the display, where this window is only in part, so the part is cut out of a full-size picture.
+          detail = try part.map { r in
+            guard let cut = cutOut(try shoot(filter, maxWidth: .greatestFiniteMagnitude, cursor: false), r, of: now.area).flatMap({ shrunk($0, to: 1280) }) else { throw Refused(.helper, "The picture could not be cut.") }
+            return cut
+          }
         } else {
           // Not the window's own filter: macOS draws its menus and popovers too, and shrinks everything when one hangs out, without saying so.
           guard let d = all.displays.first(where: { $0.displayID == display }) else { throw Refused(.changed, "The display is gone.") }
           let corner = CGDisplayBounds(display).origin
-          image = try shoot(SCContentFilter(display: d, including: shown), part: now.area.offsetBy(dx: -corner.x, dy: -corner.y), maxWidth: 1280, cursor: false)
+          let filter = SCContentFilter(display: d, including: shown)
+          image = try shoot(filter, part: now.area.offsetBy(dx: -corner.x, dy: -corner.y), maxWidth: 1280, cursor: false)
+          detail = try part.map { try shoot(filter, part: $0.offsetBy(dx: -corner.x, dy: -corner.y), maxWidth: partWidth($0.size), cursor: false) }
         }
-        let done = try painted(image, of: now.area, black: both(before, black(now.area)))
-        if now.same(scene()) { return (done, now) }
+        let secret = both(before, black(now.area)), done = try painted(image, of: now.area, black: secret)
+        let small = try part.flatMap { r in try detail.map { (image: try painted($0, of: r, black: secret), scene: now.part(r)) } }
+        if now.same(scene()) { return ((done, now), small) }
       }
       throw Refused(.changed, "The windows changed while the picture was taken.")
     }
@@ -158,11 +171,16 @@ func jpeg(_ image: CGImage, quality: Double) throws -> Data {
 /// The target with some of what is around it, from the agent's own (already blackened) picture; nil when there is nothing to show.
 func cropped(_ image: CGImage, around frame: CGRect, point: CGPoint, area: CGRect) -> String? {
   guard let piece = pieceArea(of: area, around: frame, point: point) else { return nil }
+  guard let part = cutOut(image, piece, of: area), let small = shrunk(part, to: 640) else { return nil }
+  return (try? jpeg(small, quality: 0.6))?.base64EncodedString()
+}
+
+/// This piece of the picture of `area`, both in global points.
+func cutOut(_ image: CGImage, _ piece: CGRect, of area: CGRect) -> CGImage? {
   let sx = CGFloat(image.width) / area.width, sy = CGFloat(image.height) / area.height
   let left = ((piece.minX - area.minX) * sx).rounded(), top = ((piece.minY - area.minY) * sy).rounded()
   let right = ((piece.maxX - area.minX) * sx).rounded(), bottom = ((piece.maxY - area.minY) * sy).rounded()
-  guard let part = image.cropping(to: CGRect(x: left, y: top, width: right - left, height: bottom - top)), let small = shrunk(part, to: 640) else { return nil }
-  return (try? jpeg(small, quality: 0.6))?.base64EncodedString()
+  return image.cropping(to: CGRect(x: left, y: top, width: right - left, height: bottom - top))
 }
 
 /// Which part of a picture's area shows a target, in global points: enough around it to tell what is approved (who gets the mail, about

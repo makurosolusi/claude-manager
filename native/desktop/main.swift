@@ -108,9 +108,11 @@ final class Helper {
     }
     case "see": on(work) {
       guard let image = boolean(v["image"]) else { throw bad("image is true or false.") }
+      let zoom = try v["area"].map(Zoom.init)
+      guard image || zoom == nil else { throw bad("area is a part of a picture, so image must be true.") }
       try self.ready(run)
       defer { self.leaveIfLarge() }
-      return ["snap": try self.eyes.see(image: image)]
+      return ["snap": try self.eyes.see(image: image, zoom: zoom)]
     }
     case "front": on(work) { try self.ready(run); return ["front": try self.eyes.front()] }
     case "find": on(work) {

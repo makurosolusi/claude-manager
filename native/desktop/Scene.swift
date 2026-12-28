@@ -5,7 +5,8 @@ import AppKit
 /// place in the picture is worked out from it, never from the window's own frame.
 struct Scene {
   /// Front to back; the last one is the window in front, unless it is gone.
-  let windows: [Win], area: CGRect
+  let windows: [Win]
+  private(set) var area: CGRect
   /// The window alone, as it is even where no display shows it. Else the part of the display that `area` is.
   let whole: Bool
 
@@ -29,6 +30,9 @@ struct Scene {
     area = whole ? frame : union.intersection(display)
   }
 
+  /// The same windows, of which the picture shows only this part.
+  func part(_ r: CGRect) -> Scene { var s = self; s.area = r; return s }
+
   func same(_ other: Scene) -> Bool {
     near(area, other.area) && whole == other.whole && windows.map(\.id) == other.windows.map(\.id) && zip(windows, other.windows).allSatisfy { near($0.frame, $1.frame) }
   }
@@ -41,6 +45,34 @@ func pictureSize(_ area: CGSize, scale: CGFloat, maxWidth: CGFloat) -> (w: Int, 
   let s = min(scale, maxWidth / max(1, area.width))
   return (max(1, Int((area.width * s).rounded())), max(1, Int((area.height * s).rounded())))
 }
+
+/// `area` of a `see`: a part of the picture of an earlier look, in that picture's pixels.
+struct Zoom {
+  let snap: String, x: Double, y: Double, w: Double, h: Double
+
+  init(_ v: Any) throws {
+    guard let v = v as? Json, let snap = v["snap"] as? String, let all = v["px"] as? [Any], all.count == 4 else { throw bad("area takes the id of a look and x, y, w, h in pixels of its picture.") }
+    let px = all.compactMap(number)
+    guard px.count == 4, px.allSatisfy({ $0 >= 0 }) else { throw bad("area takes four numbers in pixels of the picture, none below 0.") }
+    self.snap = snap; (x, y, w, h) = (px[0], px[1], px[2], px[3])
+  }
+
+  /// Where that part is on the screen, without what lies outside the picture. It starts and ends on whole pixels of the display, so
+  /// macOS has nothing to blur.
+  func frame(picture: CGSize, of area: CGRect, scale: CGFloat) throws -> CGRect {
+    let wide = min(x + w, picture.width) - x, high = min(y + h, picture.height) - y, least = 8.0
+    guard wide >= least, high >= least else {
+      throw bad("That leaves less than \(Int(least))x\(Int(least)) pixels of the picture, which is \(Int(picture.width))x\(Int(picture.height)).")
+    }
+    func whole(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
+    let sx = area.width / picture.width, sy = area.height / picture.height
+    let width = min(area.width, max(1, whole(wide * sx))), height = min(area.height, max(1, whole(high * sy)))
+    return CGRect(x: min(max(area.minX, whole(area.minX + x * sx)), area.maxX - width), y: min(max(area.minY, whole(area.minY + y * sy)), area.maxY - height), width: width, height: height)
+  }
+}
+
+/// The `maxWidth` that keeps the longer side of a part's picture at 1280 pixels at most.
+func partWidth(_ part: CGSize) -> CGFloat { 1280 * min(1, part.width / max(1, part.height)) }
 
 /// The middle of a pixel of a picture, on the screen. Compared before it becomes a whole number: a huge one would end the program.
 func pixelPoint(_ x: CGFloat, _ y: CGFloat, picture: CGSize, of area: CGRect) throws -> CGPoint {

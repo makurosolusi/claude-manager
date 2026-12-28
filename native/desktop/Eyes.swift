@@ -52,7 +52,8 @@ private func node(_ ref: Int, role: String, name: String, frame: CGRect, secure:
 class Eyes {
   private struct Kept {
     let id: String, pid: pid_t, windowId: CGWindowID, frame: CGRect, displays: [Display], nodes: [(el: AXUIElement, role: String, name: String, frame: CGRect)]
-    var picture: (image: CGImage, scene: Scene)?
+    /// `picture` is what the agent got; `whole` shows all of the window, also when the agent got a part.
+    var picture: Shot?, whole: Shot?
   }
   /// What the last full look judged. `hit` is what macOS named at the point, `e` what gets pressed; for keys only `focus` counts.
   private struct Judged { var hit: AXUIElement?, e: Element?, point = CGPoint.zero, focus: AXUIElement? }
@@ -68,13 +69,24 @@ class Eyes {
 
   // MARK: see
 
-  func see(image: Bool) throws -> Json {
+  /// `zoom`: only a part of an earlier look, larger. Everything must still be where that look saw it.
+  func see(image: Bool, zoom: Zoom? = nil) throws -> Json {
+    let was = try zoom.map { z in
+      guard let old = known(z.snap), old.picture != nil else { throw Refused(.seeFirst, "This picture is not the newest one.") }
+      return old
+    }
     let front = try Front(), displays = Display.all()
     guard let display = Display.of(front.frame, in: displays) else { throw Refused(.locked, "No display is on.") }
     let scene = { Scene(front.id, frame: front.frame, display: display.frame, all: windows()) }
+    if let was {
+      guard front.pid == was.pid, front.id == was.windowId, near(front.frame, was.frame), displays == was.displays else { throw changed }
+    }
+    let part = try zoom.flatMap { z in
+      try was?.picture.map { try z.frame(picture: CGSize(width: $0.image.width, height: $0.image.height), of: $0.scene.area, scale: CGFloat(display.pxW) / display.frame.width) }
+    }
     var controls: [(e: Element, name: String)] = [], labels: [(e: Element, name: String)] = []
     let menu = openMenu()
-    walk((menu.map { [$0] } ?? []) + [front.window], limit: 2500, ms: 1200, within: scene().area) { e in
+    walk((menu.map { [$0] } ?? []) + [front.window], limit: 2500, ms: 1200, within: part ?? scene().area) { e in
       guard let f = e.frame, f.width > 1, f.height > 1 else { return true }
       if pressable.contains(e.role) || e.secure || [kAXTextFieldRole, kAXTextAreaRole].contains(e.role) {
         if controls.count < nodesMax { controls.append((e, e.name())) }
@@ -88,10 +100,12 @@ class Eyes {
                      "nodes": picked.enumerated().map { i, n in node(i, role: n.e.role, name: n.name, frame: n.e.frame ?? .zero, secure: n.e.secure, on: n.e.on, enabled: n.e.enabled) }]
     if image {
       let secret = { [fields] (area: CGRect) -> [CGRect]? in fields.search([front.pid], within: area); return fields.frames(secureInput: secureInputOn()) }
-      let picture = try camera.window(front.id, on: display.id, scene: scene, black: secret)
+      let shots = try camera.window(front.id, on: display.id, part: part, scene: scene, black: secret), picture = shots.part ?? shots.whole
       let after = try Front()
       guard after.id == front.id, near(after.frame, front.frame) else { throw changed } // else pixels would point elsewhere
-      snap.picture = picture
+      // A menu that closed or opened since: the agent chose the part by what is gone.
+      if let old = was?.whole { guard old.scene.same(shots.whole.scene) else { throw changed } }
+      snap.picture = picture; snap.whole = shots.whole
       out["view"] = ["frame": rect(picture.scene.area), "px": [picture.image.width, picture.image.height]] as Json
       out["image"] = try jpeg(picture.image, quality: 0.8).base64EncodedString()
     }
@@ -151,7 +165,7 @@ class Eyes {
       at = lines[0][0]; secure = secure || e.secure
       json["target"] = target(e, front, secure: secure)
       places = [rect(e.frame ?? .zero), rect(CGRect(origin: lines[0][0], size: .zero))]
-      if crop, let crop = snap.picture.flatMap({ cropped($0.image, around: (e.frame ?? .zero).intersection($0.scene.area), point: lines[0][0], area: $0.scene.area) }) { json["crop"] = crop }
+      if crop, let crop = snap.whole.flatMap({ cropped($0.image, around: (e.frame ?? .zero).intersection($0.scene.area), point: lines[0][0], area: $0.scene.area) }) { json["crop"] = crop }
     } else if let p = act.at {
       var hit = try find(p, snap, front)
       if act.verb == .fill, !fieldRoles.contains(hit.e.role), // the text drawn in a field lies on it; the field is what gets filled
@@ -166,7 +180,7 @@ class Eyes {
         to = drop.point; secure = secure || drop.secure
         json["to"] = target(drop.e, front, secure: drop.secure); places.append(rect(drop.e.frame ?? .zero))
       }
-      if crop, let crop = snap.picture.flatMap({ cropped($0.image, around: (hit.e.frame ?? .zero).intersection($0.scene.area), point: hit.point, area: $0.scene.area) }) { json["crop"] = crop }
+      if crop, let crop = snap.whole.flatMap({ cropped($0.image, around: (hit.e.frame ?? .zero).intersection($0.scene.area), point: hit.point, area: $0.scene.area) }) { json["crop"] = crop }
       // The full look right before the press must have found the same place, not only the same element.
       places += [at, to].compactMap { $0 }.map { rect(CGRect(origin: $0, size: .zero)) }
     } else {
