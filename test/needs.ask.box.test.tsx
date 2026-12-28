@@ -8,6 +8,7 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import type { NeedItem, NeedKind, NeedsView } from "../src/needs/needs.types.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import { NeedsPeek } from "../src/web/components/needs.peek.tsx";
+import { VoiceButton } from "../src/web/components/voice.button.tsx";
 import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { getFocusPick, pickNeed, pickTask, setFocusPick, splitPointing, takeFocusLine } from "../src/web/lib/companion.focus.ts";
@@ -101,12 +102,21 @@ function draw(el: React.ReactNode) {
   return box;
 }
 
+interface Fiber { type: unknown; memoizedProps: unknown; child: Fiber | null; sibling: Fiber | null; stateNode: { current: Fiber } }
+/** The voice button's props in the tree on screen: the tiny page has no microphone to speak a turn with. */
+function voiceOf(container: object): Parameters<typeof VoiceButton>[0] {
+  const top = Object.entries(container).find(([k]) => k.startsWith("__reactContainer$"))![1] as Fiber;
+  const find = (f: Fiber | null): Fiber | null => (!f || f.type === VoiceButton ? f : find(f.child) ?? find(f.sibling));
+  return find(top.stateNode.current)!.memoizedProps as Parameters<typeof VoiceButton>[0];
+}
+
 type Over = { aside?: boolean; blockedReason?: string; working?: boolean; allowQuestion?: boolean };
 /** A chat's message box; `sent` holds what became an ordinary message (with its pointing line), `beside` what was asked on the side. */
 function box(id: string, { aside = true, ...over }: Over = {}) {
   const sent: unknown[][] = [];
   const beside: unknown[][] = [];
-  const onSend = (text: string, images: unknown[], question?: boolean) => { sent.push([text, images.length, !!question, takeFocusLine(text, false, undefined, id)]); };
+  const dictated: boolean[] = [];
+  const onSend = (text: string, images: unknown[], question?: boolean, spoken = false) => { dictated.push(spoken); sent.push([text, images.length, !!question, takeFocusLine(text, spoken, undefined, id)]); };
   const el = draw(createElement(WorkspaceComposer, {
     managerId: id, onSend, working: false, onStop() {}, onNewChat() {}, meta: EMPTY_META, attach: attach as never, placeholder: "Reply",
     ...(aside ? { onAside: (q: string, shown?: string) => { beside.push([q, shown]); } } : {}), ...over,
@@ -114,7 +124,9 @@ function box(id: string, { aside = true, ...over }: Over = {}) {
   const nodes = () => all(el as unknown as Node);
   const textarea = () => nodes().map(propsOf).find((p) => p.role === "combobox")! as { value: string; onChange: (e: unknown) => void; onKeyDown: (e: unknown) => void };
   return {
-    sent, beside,
+    sent, beside, dictated,
+    /** One turn of a conversation: what the box lends its voice button as it is drawn now. */
+    speak: (words: string) => flushSync(() => { void voiceOf(el).send(words); }),
     text: () => el.textContent!, markup: () => markupOf(el), nodes,
     draft: () => textarea().value,
     type: (value: string) => flushSync(() => textarea().onChange({ target: { value } })),
@@ -369,6 +381,44 @@ describe("the Ask / Do it switch", () => {
     point(item("question"));
     a.drop();
     expect([a.chips(), a.stands(), a.draft()]).toEqual([[], "do", "my draft"]);
+  });
+
+  test("spoken words about an item are a question, use the topic up and leave the draft", () => {
+    const a = open();
+    a.type("my draft");
+    point(item("question"));
+    a.speak("what is this for?");
+    expect(a.sent).toEqual([["what is this for?", 0, true, expect.stringContaining("ref need:question:1")]]);
+    expect(a.dictated).toEqual([true]);
+    expect([a.chips(), a.stands(), a.draft()]).toEqual([[], "do", "my draft"]);
+  });
+
+  test("each turn of a conversation goes as the switch stands then", () => {
+    const a = open();
+    a.speak("one");
+    a.choose("ask");
+    a.speak("two");
+    expect(a.stands()).toBe("do");
+    a.speak("three");
+    point(item("question"));
+    a.choose("do");
+    a.speak("four");
+    expect(a.sent.map((s) => [s[0], s[2]])).toEqual([["one", false], ["two", true], ["three", false], ["four", false]]);
+    expect(a.dictated).toEqual([true, true, true, true]);
+  });
+
+  test("a box without the switch sends spoken words as work", () => {
+    const a = box("m1");
+    point(item("question"));
+    a.speak("then build it");
+    expect(a.sent[0]!.slice(0, 3)).toEqual(["then build it", 0, false]);
+  });
+
+  test("spoken words go on the side while the chat stands still for the item", () => {
+    const a = open();
+    point(item("approval"));
+    a.speak("why now?");
+    expect([a.beside.map((b) => b[1]), a.sent, a.stands()]).toEqual([["why now?"], [], "do"]);
   });
 
   test("a box that opens with the item already there stands on Ask", () => {
