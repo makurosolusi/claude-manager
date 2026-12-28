@@ -212,8 +212,29 @@ The shell policy refuses the known commands for this; it is a belt, not a wall.
 - **Chat:** the exit 75 text; no new UI.
 - **Telegram:** stage 3, as a `desktop.needsYou` verb beside `host.wiring.ts:462` reading the same note.
 
+## 9. The page
+- **Menu:** "Desktop" right after "Browser", same group, both languages. The document title has "Desktop" and "claude-manager" in every language.
+- **Layout:** one header (title, one status sentence, the main button at the right), then one main card. While an agent works the picture fills the card; above it who uses the Mac and the current action, and a large red Stop that stays visible on a phone without scrolling. The product's own cards, buttons, tones and spacing; no new colours.
+- **Picture:** `canWatch` → the live stream of `DESKTOP_ID` on the same canvas as the browser. Else `seen` → the still from `/api/desktop/seen` with "What <agent> last saw in <app>, 12 s ago". Neither → "Nothing to show yet."
+- **Status:** `GET /api/desktop` every second in setup, working, asking or paused, else every 5 s; none while the tab is hidden.
+- **Turning off** asks once: "Turn off Desktop? Both macOS permissions are removed. To use it again, turn on both switches."
+- **Setup:** two rows, Accessibility (Aksesibilitas) and Screen Recording (Perekaman Layar), each with one line on what it is for, [Open settings] and a state that turns to "On" by itself. It names what he will see in macOS: the row called "claude-manager" with our icon.
+- **Buttons** are busy at once and cannot be pressed twice. An error says what to do next in one sentence.
+- **Never on screen:** helper, broker, socket, TCC or other inside words.
+
+| State | English | Indonesian | Button |
+|---|---|---|---|
+| off | Agents can use the mouse and keyboard of this Mac. You watch, and they ask before paying, sending or deleting. | Agent bisa memakai mouse dan keyboard Mac ini. Anda melihatnya, dan agent bertanya dulu sebelum membayar, mengirim, atau menghapus. | Turn on / Nyalakan |
+| ready | Ready. No agent is using it. | Siap. Belum ada agent yang memakainya. | Turn off / Matikan (quiet) |
+| paused | You have the mouse. The agent is waiting. | Mouse sedang Anda pakai. Agent menunggu. | Stop / Hentikan |
+| asking, `canAnswer` | <verb> "<name>" in <app>? | <verb> "<name>" di <app>? | Yes, this once / Ya, sekali ini · No / Tidak |
+| asking, on this Mac | same, and: Answer on the card on this Mac. | sama, dan: Jawab di kartu yang muncul di layar Mac ini. | No / Tidak |
+| stopped | Stopped. No agent can use the Mac. | Dihentikan. Tidak ada agent yang bisa memakai Mac. | Allow again / Izinkan lagi |
+
+The other states and hints follow the table in `desktop-control-t2037.md` in the same tone.
+
 ## Work split
-C writes `desktop.types.ts` first. A, B, C and E run in parallel, D starts when B and C are done; no file has two owners. All work in the one checkout; the manager commits each part by path.
+C writes `desktop.types.ts` first. A, B, C and E run in parallel, D starts when B and C are done; E is given in two briefs, first the page, then the menu, Needs you and the documents; no file has two owners. All work in the one checkout; the manager commits each part by path.
 
 | Part | Files | Needs | Tests |
 |---|---|---|---|
