@@ -15,7 +15,7 @@ import { resetManagerRows, subscribeManagerRows } from "../src/web/lib/managers.
 import type { ManagersSocket } from "../src/web/lib/managers.socket.ts";
 import { ASK_MAX, forgetAsks } from "../src/web/lib/needs.ask.ts";
 import { askAbout, useNeedArrival } from "../src/web/lib/needs.point.ts";
-import { subscribeNeeds } from "../src/web/lib/needs.store.ts";
+import { refreshNeeds, subscribeNeeds } from "../src/web/lib/needs.store.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
@@ -82,6 +82,17 @@ async function knows(...chats: ManagerRow[]) {
   stops.push(subscribeManagerRows(socket, () => {}, { fetchRows: async () => chats, doc: still, timers: { set: () => 0, clear: () => {} } } as never));
   await settle();
 }
+/** The page's list of what waits, read before anything is drawn; the returned function reads it anew (an error: that read fails). */
+async function lists(first: NeedItem[] | Error, over: Partial<NeedsView> = {}) {
+  let now = first;
+  const read = async (): Promise<NeedsView> => {
+    if (now instanceof Error) throw now;
+    return { at: 1, count: now.length, items: now, later: 0, partial: [], closed: [], ...over };
+  };
+  stops.push(subscribeNeeds(socket, () => {}, { fetch: read, readOnly: () => false, doc: still, timers: { set: () => 0, clear: () => {} } }));
+  await settle();
+  return async (next: NeedItem[] | Error) => { now = next; await refreshNeeds(); flushSync(() => {}); };
+}
 function draw(el: React.ReactNode) {
   const box = tinyBox();
   const root = createRoot(box);
@@ -90,7 +101,7 @@ function draw(el: React.ReactNode) {
   return box;
 }
 
-type Over = { aside?: boolean; blockedReason?: string; working?: boolean };
+type Over = { aside?: boolean; blockedReason?: string; working?: boolean; allowQuestion?: boolean };
 /** A chat's message box; `sent` holds what became an ordinary message (with its pointing line), `beside` what was asked on the side. */
 function box(id: string, { aside = true, ...over }: Over = {}) {
   const sent: unknown[][] = [];
@@ -109,6 +120,10 @@ function box(id: string, { aside = true, ...over }: Over = {}) {
     type: (value: string) => flushSync(() => textarea().onChange({ target: { value } })),
     enter: () => flushSync(() => textarea().onKeyDown({ key: "Enter", preventDefault() {}, stopPropagation() {}, nativeEvent: {} })),
     press: (label: string) => { press(el, label); flushSync(() => {}); },
+    /** What the Ask / Do it switch stands on; it is drawn twice (narrow and wide box). */
+    stands: () => [...new Set(nodes().map(propsOf).filter((p) => p.type === "radio" && p.checked).map((p) => p.value))].join(),
+    choose: (value: "ask" | "do") => flushSync(() => (nodes().map(propsOf).find((p) => p.type === "radio" && p.value === value)!.onChange as () => void)()),
+    drop: () => flushSync(() => (nodes().map(propsOf).find((p) => p["aria-label"] === "Remove what you point at")!.onClick as () => void)()),
     chips: () => nodes().filter((n) => n.nodeName === "P" && /^(About|Tentang):/.test(n.textContent)).map((n) => n.textContent),
     quick: () => { const g = nodes().find((n) => /^(Quick questions|Pertanyaan cepat)$/.test(String(propsOf(n)["aria-label"]))); return g ? g.childNodes.map((n) => n.textContent) : []; },
   };
@@ -143,11 +158,10 @@ describe("the topic at the message box", () => {
   });
 
   test("an item that was answered meanwhile can still be asked about", async () => {
+    const now = await lists([item("question")]);
     const a = box("m1");
     point(item("question"));
-    const none: NeedsView = { at: Date.now(), count: 0, items: [], later: 0, partial: [], closed: [] };
-    stops.push(subscribeNeeds(socket, () => {}, { fetch: async () => none, readOnly: () => false, doc: still, timers: { set: () => 0, clear: () => {} } }));
-    await settle();
+    await now([]);
     expect(a.chips()).toHaveLength(1);
     a.press("Explain simply");
     expect(a.sent).toHaveLength(1);
@@ -169,13 +183,30 @@ describe("the topic at the message box", () => {
     expect(a.chips()).toEqual(["About: Which colour?"]);
   });
 
-  test("a very long title with quotes, a key and a path: cut, masked, on one line", () => {
+  test("a long title is whole in the line, on hover and in the words that are sent; only the box's width cuts it", () => {
+    // made up, test-only
+    const title = "Apakah halaman pendaftaran pelanggan perlu dibuat ulang dari awal supaya tombol lanjut tidak tertutup keyboard di ponsel lama, atau cukup diperbaiki jaraknya saja?" + " ya".repeat(25);
+    const a = box("m1");
+    point(item("question", { title }));
+    const line = propsOf(a.nodes().find((n) => n.nodeName === "P" && n.textContent === `About: ${title}`)!);
+    expect(line.title).toBe(title);
+    expect(String(line.className)).toContain("truncate");
+    a.press("Explain simply");
+    expect(a.sent[0]![3]).toContain(`waiting item "${title}" on`);
+  });
+
+  test("a task's title is cut as it was", () => {
+    const a = box("m1");
+    flushSync(() => pickTask(7, "Fix the footer ".repeat(10)));
+    expect(a.chips()[0]).toEndWith("…");
+  });
+
+  test("a very long title with quotes, a key and a path: masked, on one line", () => {
     const key = ["sk", "ant", "api03", "x".repeat(40)].join("-"); // made up, test-only
     const a = box("m1");
     point(item("question", { title: `Use "${key}"\nfrom /Users/me/secret/footer.ts ${"and more ".repeat(35)}` }));
     const [chip] = a.chips();
-    expect(chip!.length).toBeLessThan(80);
-    expect(chip).toEndWith("…");
+    expect(chip).toEndWith("and more and more");
     expect(a.markup()).not.toContain(key);
     expect(a.markup()).not.toContain("/Users/me");
     expect(String(propsOf(a.nodes().find((n) => n.nodeName === "P" && n.textContent === chip)!).className)).toContain("truncate");
@@ -252,6 +283,113 @@ describe("a chat that stands still for the item", () => {
     const a = box("m1", { blockedReason: "stopped" });
     point(item("question"));
     expect([a.chips(), a.quick()]).toEqual([["About: May I start?"], []]);
+  });
+
+  const line = 'Owner is pointing at: waiting item "May I start?" on /workspace (ref need:approval:1)';
+
+  test("settled while it stands at the box: his words, also long ones, and a quick question are ordinary messages with the topic", async () => {
+    const now = await lists([item("approval")]);
+    const a = box("m1");
+    const long = "x".repeat(ASK_MAX + 5);
+    point(item("approval"));
+    a.type(long);
+    a.enter();
+    expect([a.sent, a.beside]).toEqual([[], []]); // it still waits: too long for the side
+    await now([item("approval", { key: "approval:2", keys: ["approval:2"] })]); // another one waits, not this one
+    a.enter();
+    point(item("approval"));
+    a.press("Explain simply");
+    expect(a.sent).toEqual([[long, 0, false, line], ["Explain simply", 0, true, line]]);
+    expect(a.beside).toEqual([]);
+  });
+
+  test("on the side while it waits, also folded with others or put off", async () => {
+    for (const [items, over] of [
+      [[item("approval")], {}],
+      [[item("approval", { key: "approval:9", keys: ["approval:9", "approval:1"] })], {}],
+      [[], { later: 1, laterItems: [{ keys: ["approval:1"], title: "May I start?", until: 2 }] }],
+      [[], { later: 1 }], // a host that does not name what was put off
+      [[], { partial: ["approval"] }], // this source could not be read
+    ] as [NeedItem[], Partial<NeedsView>][]) {
+      await lists(items, over);
+      const a = box("m1");
+      point(item("approval"));
+      a.type("why now?");
+      a.enter();
+      expect([a.beside.length, a.sent.length]).toEqual([1, 0]);
+      flushSync(() => { for (const r of roots.splice(0)) r.unmount(); });
+      for (const s of stops.splice(0)) s();
+    }
+  });
+
+  test("a list that was never read, or whose last read failed, takes nothing back", async () => {
+    const now = await lists(new Error("down"));
+    const a = box("m1");
+    const ask = () => { point(item("approval")); a.type("why now?"); a.enter(); };
+    ask();
+    await now([]);
+    await now(new Error("down"));
+    ask();
+    expect([a.beside.length, a.sent.length]).toEqual([2, 0]);
+  });
+});
+
+describe("the Ask / Do it switch", () => {
+  const open = () => box("m1", { allowQuestion: true });
+  const says = (a: ReturnType<typeof open>, text: string) => { a.type(text); a.enter(); return a.sent.at(-1)!.slice(0, 3); };
+
+  test("an item puts it on Ask and leaves his words; after sending, a message without a topic starts on Do it", () => {
+    const a = open();
+    expect(a.stands()).toBe("do");
+    a.type("what is this for?");
+    point(item("question"));
+    expect([a.stands(), a.draft()]).toEqual(["ask", "what is this for?"]);
+    a.enter();
+    expect(a.sent).toEqual([["what is this for?", 0, true, expect.stringContaining("ref need:question:1")]]);
+    expect(a.stands()).toBe("do");
+    expect(says(a, "build it")).toEqual(["build it", 0, false]);
+  });
+
+  test("set to Do it by hand it stays so while he types and is sent so; the next item puts it on Ask again", () => {
+    const a = open();
+    point(item("question"));
+    a.choose("do");
+    a.type("then");
+    expect(a.stands()).toBe("do");
+    expect(says(a, "then build it")).toEqual(["then build it", 0, false]);
+    point(item("question"));
+    a.choose("do");
+    point(item("question", { key: "question:2" }));
+    expect(a.stands()).toBe("ask");
+  });
+
+  test("the topic taken away: back on Do it, his words stay", () => {
+    const a = open();
+    a.type("my draft");
+    point(item("question"));
+    a.drop();
+    expect([a.chips(), a.stands(), a.draft()]).toEqual([[], "do", "my draft"]);
+  });
+
+  test("a box that opens with the item already there stands on Ask", () => {
+    point(item("question"));
+    expect(open().stands()).toBe("ask");
+  });
+
+  test("another chat's item, a task and a thing on the screen do not move it, either way", () => {
+    const a = open();
+    const others = [
+      () => pickNeed(topic(item("question", { managerId: "m2" })), "m2"),
+      () => pickTask(7, "Fix the footer"),
+      () => setFocusPick({ ref: "button:Save", role: "button", label: "Save", route: "/workspace", from: "alt" }),
+    ];
+    for (const set of ["do", "ask"] as const) {
+      a.choose(set);
+      for (const other of others) {
+        flushSync(other);
+        expect(a.stands()).toBe(set);
+      }
+    }
   });
 });
 

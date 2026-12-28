@@ -163,10 +163,11 @@ export function pickTask(requestId: number, title: string): void {
   setFocusPick({ ref: `task:T-${requestId}`, role: "task", label: clip(mask(squash(title))), route: routeNow(), from: "alt" });
 }
 
-/** Points at something that waits for him, in `chat` only. With a task number the pick names that task, so his words join it. */
+/** Points at something that waits for him, in `chat` only. With a task number the pick names that task, so his words join it.
+ *  Its title stays whole (the host already bounds it): the box cuts what it has no room for. */
 export function pickNeed(need: NeedTopic, chat: string): void {
   const { key, taskId } = need.item;
-  setFocusPick({ ref: taskId === null ? mask(squash(`need:${key}`)) : `task:T-${taskId}`, role: NEED_ROLE, label: clip(mask(squash(need.title))), route: routeNow(), from: "alt", chat, need });
+  setFocusPick({ ref: taskId === null ? mask(squash(`need:${key}`)) : `task:T-${taskId}`, role: NEED_ROLE, label: mask(squash(need.title)), route: routeNow(), from: "alt", chat, need });
 }
 
 /** The pick as `chat` has it: null when it is for another chat. */

@@ -1,20 +1,47 @@
 // A message about something its own chat stands still for (an approval, an error, the spending limit) would only wait there, so the
 // message box asks it on the side.
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
+import type { NeedItem } from "../../needs/needs.types.ts";
 import { getFocusPick, onFocusPick, pickIn, setFocusPick } from "./companion.focus.ts";
 import { asideAbout, askNeed, standsFor } from "./needs.ask.ts";
+import { useNeeds, type NeedsState } from "./needs.store.ts";
 
 /** Asks on the side: `question` is what is sent, `shown` what he reads as his question. */
 export type AskAside = (question: string, shown?: string) => void;
 
+/** The item is not settled, as far as the list knows: put off is still waiting, and a list or a source that could not be read says nothing. */
+function stillWaits({ keys, kind }: NeedItem, { view, error }: NeedsState): boolean {
+  if (!view || error || view.partial.includes(kind) || (view.later > 0 && !view.laterItems)) return true;
+  return [...view.items, ...(view.laterItems ?? [])].some((i) => i.keys.some((k) => keys.includes(k)));
+}
+
+const usePick = (chat: string | undefined) => pickIn(useSyncExternalStore(onFocusPick, getFocusPick, getFocusPick), chat);
+
 /**
- * How words about the item at `chat`'s box are asked while the chat stands still for it; null: they are an ordinary message.
+ * The box's Ask / Do it switch (true = Ask). An item that becomes the box's topic puts it on Ask, also after he set it otherwise for
+ * the one before; without that topic it is back on Do it. Any other pick leaves it alone.
+ */
+export function useAskSwitch(chat: string | undefined): [question: boolean, set: (question: boolean) => void] {
+  const pick = usePick(chat);
+  const topic = chat && pick?.need ? pick : null;
+  const [question, setQuestion] = useState(false);
+  const [seen, setSeen] = useState<typeof topic>(null);
+  if (topic !== seen) {
+    setSeen(topic);
+    setQuestion(topic !== null);
+  }
+  return [question, setQuestion];
+}
+
+/**
+ * How words about the item at `chat`'s box are asked while the chat stands still for it; null: they are an ordinary message, also once
+ * the item was settled while it stood there.
  * Without `onAside` (another side question runs) the item's row shows the question and its answer.
  */
 export function useStandingAsk(chat: string | undefined, readOnly: boolean, onAside: AskAside | undefined): ((words: string) => void) | null {
-  const pick = pickIn(useSyncExternalStore(onFocusPick, getFocusPick, getFocusPick), chat);
-  const need = pick?.need;
-  if (!need || !chat || readOnly || !standsFor(need.item, chat)) return null;
+  const need = usePick(chat)?.need;
+  const needs = useNeeds();
+  if (!need || !chat || readOnly || !standsFor(need.item, chat) || !stillWaits(need.item, needs)) return null;
   return (words) => {
     setFocusPick(null);
     if (onAside) onAside(asideAbout(need.title, need.detail, words), words);

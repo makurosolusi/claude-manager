@@ -19,7 +19,7 @@ import { words } from "../../lang/lang.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { COULDNT } from "@/lib/workspace.dock.read.ts";
 import { ASK_MAX } from "@/lib/needs.ask.ts";
-import { useStandingAsk, type AskAside } from "@/lib/needs.box.ts";
+import { useAskSwitch, useStandingAsk, type AskAside } from "@/lib/needs.box.ts";
 import { getNeeds } from "@/lib/needs.store.ts";
 import { acceptAll } from "@/lib/overview.suggest.ts";
 import type { NeedsView } from "../../needs/needs.types.ts";
@@ -153,7 +153,7 @@ interface Props {
   onSendNow?: (text: string, images: DraftImage[], question?: boolean, dictated?: boolean, landed?: () => void) => void | Promise<boolean>;
   /** Offers "Ask on the side" while a turn runs: a quick question that never reaches the chat. */
   onAside?: AskAside;
-  /** Offers the Ask / Do it switch: on Ask the message is a question, so the host does not file it as a task request. Every message starts on Do it. */
+  /** Offers the Ask / Do it switch: on Ask the message is a question, so the host does not file it as a task request. Every message starts on Do it, but for one about an item that waits for him. */
   allowQuestion?: boolean;
   /** `/clear`. */
   onNewChat: () => void;
@@ -203,7 +203,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   /** Set while the chat stands still for the item he asks about: his words then go on the side, also from a stopped chat. */
   const standing = useStandingAsk(managerId, readOnly, onAside);
   const blockedReason = standing ? undefined : blocks;
-  const [question, setQuestion] = useState(false);
+  const [question, setQuestion] = useAskSwitch(managerId);
   const [text, setText] = useState(() => initialDraftText(draftKey));
   /** The mic wrote into the text now in the box; goes when the box is emptied (sent or wiped). */
   const [dictated, setDictated] = useState(false);
