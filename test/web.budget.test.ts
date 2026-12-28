@@ -9,7 +9,9 @@ import { APP_PAGE, APP_PREFIX, buildApp, compress } from "../src/server/app.asse
 // demand), rounded up the same way.
 // 1,012,000: measured 1,011,408 with the upload code (a failed download of it would cost the owner the file he attached, so not on
 // demand), rounded up to the next 1,000.
-const MAX_FIRST_LOAD_GZIP_BYTES = 1_012_000;
+// 1,013,000: measured 1,012,128 with Desktop's menu entry, icon and "Needs you" words (all on the opening page, so not on
+// demand), rounded up to the next 1,000.
+const MAX_FIRST_LOAD_GZIP_BYTES = 1_013_000;
 /** Text only these libraries' code carries: recharts' class names and Monaco's global. */
 const HEAVY = { recharts: "recharts-cartesian-axis", monaco: "MonacoEnvironment" };
 

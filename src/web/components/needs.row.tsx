@@ -98,9 +98,12 @@ function OwnAnswer({ id, title, busy, focus, onSend }: { id: number; title: stri
   );
 }
 
+/** A kind from a newer host cannot be put off here: this page does not know its rule. */
+const putOffRule = (kind: NeedItem["kind"]) => PUT_OFF[kind] ?? { later: false, dismiss: false };
+
 /** Under "⋯": Tonight and Tomorrow below "Later", and Dismiss where the kind allows it. */
 function putOffItems(item: NeedItem, now: number, busy: boolean, onPick: (until: "tonight" | "tomorrow" | "dismiss") => void): CardMenuItem[] {
-  const { later, dismiss } = PUT_OFF[item.kind];
+  const { later, dismiss } = putOffRule(item.kind);
   const t = SAY();
   const { title } = sayOf(item);
   const entry = (label: string, until: "tonight" | "tomorrow" | "dismiss"): CardMenuItem => ({ label, name: t.about(label, title), disabled: busy, onClick: () => onPick(until) });
@@ -154,7 +157,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
   const cut = long && !whole && "line-clamp-3";
   const close = row.buttons.find((b) => b.act.kind === "close" || b.act.kind === "did");
   const swipe: SwipeActs = busy ? {} : {
-    ...(PUT_OFF[item.kind].later && { later: () => actions.later(item, new Date(now).getHours() < TONIGHT_HOUR ? "tonight" : "tomorrow") }),
+    ...(putOffRule(item.kind).later && { later: () => actions.later(item, new Date(now).getHours() < TONIGHT_HOUR ? "tonight" : "tomorrow") }),
     ...(close && { done: () => actions.act(item, close.act, requests) }),
   };
   // The open chat's card shows the pictures: the row leads there, and draws them itself only while that card is not on the page.

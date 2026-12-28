@@ -42,6 +42,16 @@ function asked(origin: string, wants = ""): { detail?: string } {
   return names.length ? { detail: askSay(origin, names) } : {};
 }
 
+/** The words of the Desktop items: what a question is about to do ("other" for a verb this page does not know), and the macOS permissions. */
+const DESKTOP = words<Record<string, string>>(
+  { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", other: "Use", ax: "Accessibility", screen: "Screen Recording" },
+  { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", other: "Pakai", ax: "Aksesibilitas", screen: "Perekaman Layar" },
+);
+const desktopVerb = (t: Record<string, string>, verb = ""): string => t[Object.hasOwn(t, verb) && verb !== "ax" && verb !== "screen" ? verb : "other"]!;
+/** A permission this page does not know is not named at all. */
+const lostGrant = (which: string, line: (name: string) => string, t: Record<string, string>): { detail?: string } =>
+  which === "ax" || which === "screen" ? { detail: line(t[which]!) } : {};
+
 /** "Needs you" by code (src/needs/needs.build.ts): the title, the line under it, or both; what is left out is somebody else's text and stays as sent. */
 export const NEED_SAY = words(
   {
@@ -53,6 +63,8 @@ export const NEED_SAY = words(
     browser: (f: { agent: string | null; why: string }) => ({ title: `${f.agent === null ? "Your browser" : `${f.agent}'s browser`} needs you`, detail: reason(f.why) }),
     "browser-click": (f: { agent: string | null; name: string }) => ({ title: `${f.agent === null ? "Your browser" : `${f.agent}'s browser`} needs you`, detail: gateQuestion(f.name) }),
     "browser-ask": (f: { agent: string | null; origin: string; wants: string }) => ({ title: `${f.agent === null ? "Your browser" : `${f.agent}'s browser`} needs you`, ...asked(f.origin, f.wants) }),
+    "desktop-click": (f: { agent: string | null; verb?: string; name: string; app: string }) => ({ title: `${f.agent ?? "An agent"} asks about this Mac`, detail: `${desktopVerb(DESKTOP("en"), f.verb)} "${f.name}" in ${f.app}?` }),
+    "desktop-grant": (f: { which: string }) => ({ title: "Desktop needs a permission", ...lostGrant(f.which, (name) => `macOS turned off ${name}.`, DESKTOP("en")) }),
     "question-no-permission": { detail: "Your answer does not allow a push or release by itself." },
     "task-to-check": { detail: "Finished, waits for your check." },
     "chat-stopped": (f: { exit: string | null }) => ({ title: "Stopped by an error", detail: crashWords(f.exit ?? undefined) }),
@@ -75,6 +87,8 @@ export const NEED_SAY = words(
     browser: (f) => ({ title: f.agent === null ? "Browser Anda menunggu Anda" : `Browser ${f.agent} menunggu Anda`, detail: reason(f.why) }),
     "browser-click": (f) => ({ title: f.agent === null ? "Browser Anda menunggu Anda" : `Browser ${f.agent} menunggu Anda`, detail: gateQuestion(f.name) }),
     "browser-ask": (f) => ({ title: f.agent === null ? "Browser Anda menunggu Anda" : `Browser ${f.agent} menunggu Anda`, ...asked(f.origin, f.wants) }),
+    "desktop-click": (f) => ({ title: `${f.agent ?? "Agent"} bertanya soal Mac ini`, detail: `${desktopVerb(DESKTOP("id"), f.verb)} "${f.name}" di ${f.app}?` }),
+    "desktop-grant": (f) => ({ title: "Desktop perlu izin", ...lostGrant(f.which, (name) => `macOS mematikan ${name}.`, DESKTOP("id")) }),
     "question-no-permission": { detail: "Jawaban Anda tidak otomatis mengizinkan push atau rilis." },
     "task-to-check": { detail: "Selesai, menunggu pemeriksaan Anda." },
     "chat-stopped": (f) => ({ title: "Berhenti karena error", detail: crashWords(f.exit ?? undefined) }),

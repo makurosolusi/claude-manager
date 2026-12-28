@@ -1,4 +1,4 @@
-import { CircleHelp, ClipboardCheck, KeyRound, ShieldCheck, TriangleAlert, type LucideIcon } from "lucide-react";
+import { CircleHelp, ClipboardCheck, KeyRound, Monitor, ShieldCheck, TriangleAlert, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import type { NeedRow } from "@/lib/overview.suggest.ts";
@@ -7,6 +7,7 @@ import type { NeedRow } from "@/lib/overview.suggest.ts";
 export function needIcon({ item, ask }: Pick<NeedRow, "item" | "ask">): LucideIcon {
   if (item.tone === "danger" || item.kind === "budget") return TriangleAlert;
   if (item.kind === "browser") return KeyRound;
+  if (item.kind === "desktop") return Monitor;
   if (item.kind !== "approval" || ask || item.say?.code === "question-waits") return CircleHelp;
   return item.say?.code === "plan-waits" ? ClipboardCheck : ShieldCheck;
 }

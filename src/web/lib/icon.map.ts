@@ -48,7 +48,7 @@ export const STOP_ICON: Record<string, LucideIcon> = {
 };
 
 /** Navigation icons. */
-export const NAV_ICON = { notes: NotebookPen, workspace: MessageSquare, central: MessageCircleQuestionMark, tasks: ListTodo, requests: ClipboardList, reminders: BellRing, jobs: Timer, logs: ScrollText, memory: Brain, overview: LayoutDashboard, projects: FolderGit2, sessions: MessagesSquare, agents: UserCog, divisions: Network, policy: Shield, roles: Users, live: Radio, managers: Bot, claude: Sparkles, machine: HardDrive, nodes: Server, contacts: Users, messages: Mail, telegram: Send, market: Store, faces: Smile, settings: Settings, browser: Globe, whatsnew: Gift, workOverview: ListChecks, tools: Wrench };
+export const NAV_ICON = { notes: NotebookPen, workspace: MessageSquare, central: MessageCircleQuestionMark, tasks: ListTodo, requests: ClipboardList, reminders: BellRing, jobs: Timer, logs: ScrollText, memory: Brain, overview: LayoutDashboard, projects: FolderGit2, sessions: MessagesSquare, agents: UserCog, divisions: Network, policy: Shield, roles: Users, live: Radio, managers: Bot, claude: Sparkles, machine: HardDrive, nodes: Server, contacts: Users, messages: Mail, telegram: Send, market: Store, faces: Smile, settings: Settings, browser: Globe, desktop: Monitor, whatsnew: Gift, workOverview: ListChecks, tools: Wrench };
 /** The icon of a section tab by its path: the one in the heading of the page it opens. "/inbox" is the action "Connect a device". */
 export const SECTION_ICON: Readonly<Record<string, LucideIcon>> = {
   "/managers": NAV_ICON.managers, "/live": NAV_ICON.live, "/managers/work": NAV_ICON.workOverview, "/agents": NAV_ICON.agents, "/divisions": NAV_ICON.divisions, "/tools": NAV_ICON.tools, "/market": NAV_ICON.market,

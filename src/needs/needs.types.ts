@@ -2,7 +2,7 @@
 import type { Task } from "../tasks/tasks.types.ts";
 import type { ToolAsk } from "../toolbox/toolbox.asks.ts";
 
-export type NeedKind = "approval" | "question" | "browser" | "crash" | "budget" | "friend" | "tool" | "job" | "finished";
+export type NeedKind = "approval" | "question" | "browser" | "crash" | "budget" | "friend" | "tool" | "job" | "finished" | "desktop";
 
 /**
  * What a text of the host is about, as plain data: names, counts, times, a title. Never a secret or a sentence of the host. Pages and

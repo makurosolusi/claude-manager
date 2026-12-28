@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useHashRoute } from "./hash.route.ts";
-import { isAppWindow, windowTitle } from "./install.app.ts";
+import { isAppWindow, pageTitle } from "./install.app.ts";
 import { useLang } from "./lang.use.ts";
 import { useManagerRows } from "./managers.list.store.ts";
 import { useNeeds } from "./needs.store.ts";
@@ -49,9 +49,9 @@ export function useTabStatus(): void {
     return () => { env.current = null; restoreTab(e); };
   }, []);
 
-  // An app window has no tabs beside it: its title is the chat on screen. A tab keeps the app's name.
+  // An app window has no tabs beside it: its title is the chat on screen. A tab keeps the app's name. Desktop has its own in both.
   const route = useHashRoute();
-  const name = isAppWindow() ? windowTitle(route, rows ?? [], "") : "";
+  const name = pageTitle(route, rows ?? [], isAppWindow());
   // The title is words: the server's language can arrive after the counts, so a change of language writes it again.
   const lang = useLang();
   useEffect(() => {

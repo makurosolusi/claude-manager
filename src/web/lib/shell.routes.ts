@@ -69,6 +69,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { path: "/tasks", get label() { return SAY().tasks; }, icon: NAV_ICON.tasks },
     { path: "/requests", get label() { return SAY().myRequests; }, icon: NAV_ICON.requests },
     { path: "/browser", label: "Browser", icon: NAV_ICON.browser },
+    { path: "/desktop", label: "Desktop", icon: NAV_ICON.desktop },
     { path: INBOX_PATH, get label() { return SAY().inbox; }, icon: NAV_ICON.messages },
   ] },
   { id: "manage", get label() { return SAY().manage; }, items: [

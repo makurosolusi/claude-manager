@@ -116,6 +116,15 @@ export function windowTitle(route: Route, rows: readonly Pick<ManagerRow, "id" |
   return chat ? chatTitle(chat) : base;
 }
 
+/** Both words in every language: the helper never lets an agent touch a window with them (docs/plans/desktop-build-t2081.md, section 7). */
+const DESKTOP_TITLE = "Desktop · claude-manager";
+
+/** The page's own title, in place of the app's name; "" keeps the name. An app window is called by the chat on screen. */
+export function pageTitle(route: Route, rows: Parameters<typeof windowTitle>[1], appWindow: boolean): string {
+  if (route.path === "/desktop") return DESKTOP_TITLE;
+  return appWindow ? windowTitle(route, rows, "") : "";
+}
+
 /** True when a read got no answer at all (the service is off), not when it got an error. */
 export function isOffline(err: Error | undefined): boolean {
   for (let e: unknown = err; e instanceof Error; e = e.cause) if (e instanceof TypeError) return true;

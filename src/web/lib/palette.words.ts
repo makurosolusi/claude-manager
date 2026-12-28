@@ -22,6 +22,7 @@ export const PAGE_WORDS: Record<string, string> = {
   "/tasks": "tugas pekerjaan daftar list papan permintaan board todo",
   "/requests": "permintaan saya my requests yang saya minta semua proyek",
   "/browser": "peramban situs web internet halaman",
+  "/desktop": "mouse keyboard desktop layar screen control kendali",
   "/inbox": "kotak masuk obrolan percakapan pesan surat",
   "/messages": "pesan butuh jawaban izin pertanyaan",
   "/contacts": "kontak orang teman hubungkan perangkat undang",

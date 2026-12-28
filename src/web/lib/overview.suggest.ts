@@ -26,19 +26,19 @@ export const PLAN_SAY = words({ approve: "Approve plan", keep: "Keep planning" }
 /** The English `yes` and `no` are also what is sent as the answer. */
 const SAY = words(
   {
-    yes: "Yes", no: "No", approve: "Approve", deny: "Deny", open: "Open", terminal: "Open terminal", takeOver: "Take over", answer: "Answer", resume: "Resume",
+    yes: "Yes", no: "No", approve: "Approve", deny: "Deny", open: "Open", terminal: "Open terminal", takeOver: "Take over", openDesktop: "Open Desktop", answer: "Answer", resume: "Resume",
     connections: "Open Connections", budget: "Open budget", again: "Run again", close: (n: number) => (n > 1 ? `Close ${n}` : "Close"),
     unknown: "unknown", risk: (risk: string) => `${risk} risk`,
-    source: { approval: "approvals", question: "questions", browser: "browsers", crash: "stopped chats", budget: "paused chats", friend: "friends' requests", tool: "new tools", job: "jobs", finished: "finished requests" },
+    source: { approval: "approvals", question: "questions", browser: "browsers", desktop: "Desktop", crash: "stopped chats", budget: "paused chats", friend: "friends' requests", tool: "new tools", job: "jobs", finished: "finished requests" },
     listed: (names: readonly string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`),
     clear: "All clear. Nothing waits on you.", failed: "Couldn't check what waits on you.", checking: "Checking what waits on you…",
     old: (count: number, at: string) => `${count ? "This list is" : "Nothing waited on you"} as of ${at}.`, missing: (names: string) => `Couldn't check ${names}.`,
   },
   {
-    yes: "Ya", no: "Tidak", approve: "Setujui", deny: "Tolak", open: "Buka", terminal: "Buka terminal", takeOver: "Ambil alih", answer: "Jawab", resume: "Lanjutkan",
+    yes: "Ya", no: "Tidak", approve: "Setujui", deny: "Tolak", open: "Buka", terminal: "Buka terminal", takeOver: "Ambil alih", openDesktop: "Buka Desktop", answer: "Jawab", resume: "Lanjutkan",
     connections: "Buka Connections", budget: "Buka Budget", again: "Jalankan lagi", close: (n) => (n > 1 ? `Tutup ${fmtInt(n)}` : "Tutup"),
     unknown: "tidak diketahui", risk: (risk) => `risiko ${({ low: "rendah", medium: "sedang", high: "tinggi" } as Record<string, string>)[risk] ?? risk}`,
-    source: { approval: "persetujuan", question: "pertanyaan", browser: "browser", crash: "chat yang terhenti", budget: "chat yang dijeda", friend: "permintaan teman", tool: "tool baru", job: "pekerjaan terjadwal", finished: "permintaan yang selesai" },
+    source: { approval: "persetujuan", question: "pertanyaan", browser: "browser", desktop: "Desktop", crash: "chat yang terhenti", budget: "chat yang dijeda", friend: "permintaan teman", tool: "tool baru", job: "pekerjaan terjadwal", finished: "permintaan yang selesai" },
     listed: (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} dan ${names.at(-1)}`),
     clear: "Semua beres. Tidak ada yang menunggu Anda.", failed: "Tidak bisa memeriksa apa yang menunggu Anda.", checking: "Memeriksa apa yang menunggu Anda…",
     old: (count, at) => `${count ? "List ini" : "Tidak ada yang menunggu Anda"} per ${at}.`, missing: (names) => `Tidak bisa memeriksa ${names}.`,
@@ -178,6 +178,7 @@ export function needRow(item: NeedItem, x: RowInputs): NeedRow {
       return { item, ...(pick ? { pick } : {}), buttons: answers.map((a) => ({ label: a.label, best: a.best, act: { kind: "answer", id, answer: a.answer } })), field: { id, open: answers.length < 2 }, link: inChat };
     }
     case "browser": return { item, buttons: [], link: { label: item.say?.code === "browser-click" || item.say?.code === "browser-ask" ? t.answer : t.takeOver, href: hashHref("/browser", { session: stem(idsOf(item, "browser")[0] ?? "") }) } };
+    case "desktop": return { item, buttons: [], link: { label: item.say?.code === "desktop-click" ? t.answer : t.openDesktop, href: hashHref("/desktop") } };
     case "crash": {
       const down = chat?.status === "suspended" || chat?.status === "exited";
       return { item, buttons: down ? [{ label: t.resume, act: { kind: "resume", chat: chat.id } }] : [], link: inChat && { ...inChat, jump: false } };
@@ -210,6 +211,8 @@ export function needRow(item: NeedItem, x: RowInputs): NeedRow {
       const tasks = titles.slice(0, ids.length).map((title, n) => ({ id: ids[n]!, title }));
       return { item, buttons: [{ label: t.close(ids.length),act: { kind: "close", ids } }], tasks, unnamed: ids.length - tasks.length };
     }
+    // A kind from a newer host: its plain words, and its chat when it has one.
+    default: return { item, buttons: [], link: inChat };
   }
 }
 
@@ -235,6 +238,6 @@ export function needsNote({ view, error, fresh, allClear, count }: NeedsState): 
   if (!view) return error ? t.failed : t.checking;
   const old = fresh ? "" : t.old(count, clockAt(view.at));
   const source: Record<NeedKind, string> = t.source;
-  const missing = view.partial.length ? t.missing(t.listed(view.partial.map((k) => source[k]))) : "";
+  const missing = view.partial.length ? t.missing(t.listed(view.partial.map((k) => source[k] ?? k))) : "";
   return [old, missing].filter(Boolean).join(" ") || null;
 }

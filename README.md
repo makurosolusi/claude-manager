@@ -153,7 +153,7 @@ Releases have the command-line program and installers, no desktop app. On a Mac 
 - [Dashboard](docs/dashboard.md) and [the dashboard as an app](docs/app-window.md)
 - [Managers](docs/managers.md), [Divisions](docs/divisions.md), [Jobs](docs/jobs.md), [Market](docs/market.md)
 - [Protection](docs/policy.md), [Configuration](docs/configuration.md), [Service mode](docs/service.md)
-- [Browser](docs/browser.md), [Notes](docs/notes.md), [Telegram](docs/telegram.md), [Feedback](docs/feedback.md)
+- [Browser](docs/browser.md), [Desktop](docs/desktop.md), [Notes](docs/notes.md), [Telegram](docs/telegram.md), [Feedback](docs/feedback.md)
 - [Usage analytics and privacy](docs/privacy.md), [Troubleshooting](docs/troubleshooting.md)
 - [Development and releasing](docs/development.md), [Roadmap](docs/ROADMAP.md), [Changelog](CHANGELOG.md)
 

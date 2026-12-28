@@ -40,6 +40,7 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/tasks": { what: "Tasks: the tasks of all projects on one page, board or list", command: "tasks" },
   "/requests": { what: "My requests: what the owner asked for, in every project", command: "app read tasks.list" },
   "/browser": { what: "Browser: agents' browsers live, take over and hand back, profiles and logins", command: "browser list" },
+  "/desktop": { what: "Desktop: agents use the mouse and keyboard of this Mac; watch, stop, answer and turn it on or off", command: "desktop see" },
   "/managers": { what: "Team, Managers: start, stop, rename, message", command: "managers list" },
   "/managers/needs-you": { page: "needs-you", what: "Approvals and permission requests", command: "managers approvals" },
   "/managers/work": { page: "work", what: "Work overview: what every manager on every machine is doing now, its step, debt and closing card", command: "managers list" },
