@@ -55,7 +55,7 @@ export const composerText = (): string => (document.getElementById(COMPOSER_ID) 
 const SAY = words(
   {
     /** Why Send is off while an attachment failed: sending without it would silently drop the file. */
-    failedUpload: "A file did not upload. Remove it to send your message without it.", uploading: "A file is still uploading.",
+    failedUpload: "A file did not upload. Remove it to send your message without it.", uploading: "A file is still uploading.", filesStay: "Your files stay here: this question goes as words only.",
     signs: { "@": "Managers and files", "#": "Tasks, notes, reports", "/": "Commands and skills" },
     usePicture: "use that picture again", makeFileWhat: "make it an attachment",
     tooLong: (n: number) => `This message is ${n.toLocaleString("en")} ${n === 1 ? "character" : "characters"} too long.`,
@@ -65,7 +65,7 @@ const SAY = words(
     ctrlEnter: "Ctrl Enter", shiftEnter: "Shift Enter", toSend: "to send",sendsNow: "sends now", newLine: "for a new line", making: "Making it an attachment…", make: "Make it an attachment",
   },
   {
-    failedUpload: "Ada file yang gagal di-upload. Hapus file itu untuk mengirim pesan tanpanya.", uploading: "Ada file yang masih di-upload.",
+    failedUpload: "Ada file yang gagal di-upload. Hapus file itu untuk mengirim pesan tanpanya.", uploading: "Ada file yang masih di-upload.", filesStay: "Lampiran tetap di sini: pertanyaan ini hanya membawa kata-kata.",
     signs: { "@": "Manager dan file", "#": "Tugas, catatan, laporan", "/": "Perintah dan skill" },
     usePicture: "memakai gambar itu lagi", makeFileWhat: "menjadikannya lampiran",
     tooLong: (n) => `Pesan ini kelebihan ${fmtInt(n)} karakter.`,
@@ -203,7 +203,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   /** Set while the chat stands still for the item he asks about: his words then go on the side, also from a stopped chat. */
   const standing = useStandingAsk(managerId, readOnly, onAside);
   const blockedReason = standing ? undefined : blocks;
-  const [question, setQuestion] = useAskSwitch(managerId);
+  const [question, setQuestion, chooseQuestion] = useAskSwitch(managerId);
   const [text, setText] = useState(() => initialDraftText(draftKey));
   /** The mic wrote into the text now in the box; goes when the box is emptied (sent or wiped). */
   const [dictated, setDictated] = useState(false);
@@ -295,7 +295,8 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   /** He pressed Enter while Send was off. */
   const [tried, setTried] = useState(false);
   const notice = tooLong ? [typeof filing === "object" ? filing.error : "", t.tooLong(excess)].filter(Boolean).join(" ")
-    : attach.notice || mentions.notice || againError || (askedSave ? why : null) || (holds || tried || !isSignInFirst(blockedReason) ? blockedReason : null) || (attach.failed ? t.failedUpload : null);
+    : attach.notice || mentions.notice || againError || (askedSave ? why : null) || (holds || tried || !isSignInFirst(blockedReason) ? blockedReason : null) || (attach.failed ? t.failedUpload : null) || (standing && attach.items.length ? why : null);
+  const stay = !notice && standing && attach.items.length > 0;
   const canSend = !starting && !blockedReason && why === null && (sent.trim() !== "" || (!standing && attach.items.some((a) => a.status === "done")));
   const commands = useCommands({ draftKey, sendAway: (words) => deliver(words, { away: true }), empty: () => { setText(""); attach.clear(); mentions.clear(); }, text, setText, meta, can, readOnly, canSend, blocked: blockedReason, why, send: () => submit(), managerId, onAside, onNewChat, openPicker: (picker) => openPicker(wrap.current, picker), showList: () => typeSign("/") });
   /** A side question is words only, and short: it reads the chat, not files. */
@@ -414,7 +415,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
           <div className={"col-span-3 col-start-1 row-start-1 flex min-w-0 items-center gap-2 @max-[26rem]/box:flex-col-reverse @max-[26rem]/box:items-stretch @max-[26rem]/box:gap-1 @max-[22rem]/box:col-span-5 @[26rem]/box:col-span-5 @[64rem]/box:col-span-1 @[64rem]/box:col-start-2" + (short ? " @max-[26rem]/box:col-span-5" : "")}>
             <div className="flex min-w-0 flex-1 items-center gap-1 @max-[26rem]/box:flex-none">
               {options}
-              {short && allowQuestion && <div className="ml-auto flex-none @[26rem]/box:hidden"><AskSwitch question={question} onChange={setQuestion} /></div>}
+              {short && allowQuestion && <div className="ml-auto flex-none @[26rem]/box:hidden"><AskSwitch question={question} onChange={chooseQuestion} /></div>}
             </div>
             <div className="flex flex-none items-center justify-end gap-1 empty:hidden">
               {working && canAside && (
@@ -453,7 +454,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
           </div>
           {allowQuestion && (
             <div className={"col-span-2 col-start-4 row-start-1 flex justify-end self-end @max-[22rem]/box:col-span-5 @max-[22rem]/box:col-start-1 @max-[22rem]/box:row-start-2 @[26rem]/box:self-center @[26rem]/box:col-span-1 @[26rem]/box:col-start-4 @[26rem]/box:row-start-2 @[64rem]/box:row-start-1" + (short ? " @max-[26rem]/box:hidden" : "")}>
-              <AskSwitch question={question} onChange={setQuestion} />
+              <AskSwitch question={question} onChange={chooseQuestion} />
             </div>
           )}
           <div className="col-start-5 row-start-2 flex items-center justify-end gap-1 @max-[22rem]/box:row-start-3 @[64rem]/box:row-start-1">
@@ -471,15 +472,15 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
           </div>
         </div>
       </div>
-      {!notice && !commands.note && <p aria-hidden className="pointer-events-none absolute right-3 -bottom-5 hidden text-[11px] text-fg-subtle opacity-0 transition-opacity group-focus-within/wrap:opacity-100 motion-reduce:transition-none [@media(pointer:fine)_and_(min-width:640px)]:block">
+      {!notice && !stay && !commands.note && <p aria-hidden className="pointer-events-none absolute right-3 -bottom-5 hidden text-[11px] text-fg-subtle opacity-0 transition-opacity group-focus-within/wrap:opacity-100 motion-reduce:transition-none [@media(pointer:fine)_and_(min-width:640px)]:block">
         <kbd className="font-sans">Enter</kbd> {t.toSend} · {working && <><kbd className="font-sans">{t.ctrlEnter}</kbd> {t.sendsNow} · </>}<kbd className="font-sans">{t.shiftEnter}</kbd> {t.newLine}
       </p>}
       {/* Always there: a screen reader only reads what is put into a line it knows. */}
       <p role="status" className="px-2 text-xs text-muted-foreground not-empty:mt-1.5">{commands.note && commands.note.tone !== "no" && commands.note.say}</p>
       {commands.note?.tone === "no" && <p role="alert" className="mt-1.5 px-2 text-xs text-tone-danger-fg">{commands.note.say}</p>}
-      {notice && (
+      {(notice || stay) && (
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 px-2 text-xs">
-          <p role="alert" className="text-tone-danger-fg">{notice}</p>
+          {stay ? <p role="status" className="text-muted-foreground">{t.filesStay}</p> : <p role="alert" className="text-tone-danger-fg">{notice}</p>}
           {tooLong && root && !standing && <Button type="button" size="xs" variant="outline" busy={filing === "busy" && "write"} disabled={filing === "busy"} onClick={makeFile}>{filing === "busy" ? t.making : t.make}</Button>}
         </div>
       )}

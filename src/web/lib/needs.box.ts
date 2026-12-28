@@ -17,20 +17,23 @@ function stillWaits({ keys, kind }: NeedItem, { view, error }: NeedsState): bool
 
 const usePick = (chat: string | undefined) => pickIn(useSyncExternalStore(onFocusPick, getFocusPick, getFocusPick), chat);
 
+/** What he set the switch to himself for an item at the box: it still stands when he comes back to that chat. */
+const chosen = new WeakMap<object, boolean>();
+
 /**
  * The box's Ask / Do it switch (true = Ask). An item that becomes the box's topic puts it on Ask, also after he set it otherwise for
- * the one before; without that topic it is back on Do it. Any other pick leaves it alone.
+ * the one before; without that topic it is back on Do it. Any other pick leaves it alone. `choose` is his own press, `set` the box's.
  */
-export function useAskSwitch(chat: string | undefined): [question: boolean, set: (question: boolean) => void] {
+export function useAskSwitch(chat: string | undefined): [question: boolean, set: (question: boolean) => void, choose: (question: boolean) => void] {
   const pick = usePick(chat);
   const topic = chat && pick?.need ? pick : null;
   const [question, setQuestion] = useState(false);
   const [seen, setSeen] = useState<typeof topic>(null);
   if (topic !== seen) {
     setSeen(topic);
-    setQuestion(topic !== null);
+    setQuestion(topic !== null && (chosen.get(topic) ?? true));
   }
-  return [question, setQuestion];
+  return [question, setQuestion, (q) => { if (topic) chosen.set(topic, q); setQuestion(q); }];
 }
 
 /**

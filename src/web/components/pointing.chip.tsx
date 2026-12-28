@@ -5,7 +5,6 @@ import { SentMatter } from "@/components/matter.again.tsx";
 import { AnotherChat } from "@/components/pointing.need.tsx";
 import { ReplyTask, replyTaskName } from "@/components/reply.task.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { askLocate } from "@/lib/chat.locate.ts";
 import { previewWords } from "@/lib/chat.reply.ts";
@@ -72,18 +71,15 @@ export function PickChip({ pick, onRemove }: { pick: FocusContext; onRemove: () 
   );
 }
 
-/** One-click questions about the request he points at, or (`need`) about something that waits for him. */
+/** One-click questions about the request he points at, or (`need`) about something that waits for him. They wrap in the row they stand in. */
 export function QuickAsks({ need, onAsk }: { need?: boolean; onAsk: (question: string) => void }) {
   const t = SAY();
   return (
-    // The padding keeps the focus ring from being clipped by the scroll box; the margin keeps the left edge in place.
-    <ScrollFade className="-m-1 p-1">
-      <div role="group" aria-label={t.quickName} className="flex w-max gap-1.5">
-        {(need ? t.quickNeed : t.quick).map((q) => (
-          <Button key={q} type="button" size="xs" variant="ghost" className="flex-none rounded-full bg-muted/60 px-2.5 text-muted-foreground hover:bg-muted hover:text-foreground dark:hover:bg-muted" onClick={() => onAsk(q)}>{q}</Button>
-        ))}
-      </div>
-    </ScrollFade>
+    <div role="group" aria-label={t.quickName} className="contents">
+      {(need ? t.quickNeed : t.quick).map((q) => (
+        <Button key={q} type="button" size="xs" variant="ghost" className="flex-none rounded-full bg-muted/60 px-2.5 text-muted-foreground hover:bg-muted hover:text-foreground dark:hover:bg-muted" onClick={() => onAsk(q)}>{q}</Button>
+      ))}
+    </div>
   );
 }
 
@@ -97,11 +93,10 @@ export function PointingChip({ chat, onRemoved, onAsk }: { chat?: string; onRemo
     // The right padding follows the composer bar's, so the X ends where the send button does.
     <div className="flex flex-col gap-1.5 pt-2 pr-2 pl-4 @[26rem]/box:pr-4">
       <PickChip pick={pick} onRemove={() => { setFocusPick(null); onRemoved?.(); }} />
-      {pick.role === "task" && onAsk && <QuickAsks onAsk={ask} />}
-      {pick.need && (
-        <div className="flex min-w-0 items-center gap-1.5 empty:hidden">
-          {onAsk && <QuickAsks need onAsk={ask} />}
-          {chat && <AnotherChat need={pick.need} chat={chat} />}
+      {isTopic(pick.role) && (
+        <div className="flex flex-wrap items-center gap-1.5 empty:hidden">
+          {onAsk && <QuickAsks need={!!pick.need} onAsk={ask} />}
+          {pick.need && chat && <AnotherChat need={pick.need} chat={chat} />}
         </div>
       )}
     </div>

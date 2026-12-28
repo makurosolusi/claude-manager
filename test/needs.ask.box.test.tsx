@@ -110,15 +110,15 @@ function voiceOf(container: object): Parameters<typeof VoiceButton>[0] {
   return find(top.stateNode.current)!.memoizedProps as Parameters<typeof VoiceButton>[0];
 }
 
-type Over = { aside?: boolean; blockedReason?: string; working?: boolean; allowQuestion?: boolean };
+type Over = { attach?: object; aside?: boolean; blockedReason?: string; working?: boolean; allowQuestion?: boolean };
 /** A chat's message box; `sent` holds what became an ordinary message (with its pointing line), `beside` what was asked on the side. */
-function box(id: string, { aside = true, ...over }: Over = {}) {
+function box(id: string, { aside = true, attach: files, ...over }: Over = {}) {
   const sent: unknown[][] = [];
   const beside: unknown[][] = [];
   const dictated: boolean[] = [];
   const onSend = (text: string, images: unknown[], question?: boolean, spoken = false) => { dictated.push(spoken); sent.push([text, images.length, !!question, takeFocusLine(text, spoken, undefined, id)]); };
   const el = draw(createElement(WorkspaceComposer, {
-    managerId: id, onSend, working: false, onStop() {}, onNewChat() {}, meta: EMPTY_META, attach: attach as never, placeholder: "Reply",
+    managerId: id, onSend, working: false, onStop() {}, onNewChat() {}, meta: EMPTY_META, attach: { ...attach, ...files } as never, placeholder: "Reply",
     ...(aside ? { onAside: (q: string, shown?: string) => { beside.push([q, shown]); } } : {}), ...over,
   }));
   const nodes = () => all(el as unknown as Node);
@@ -346,6 +346,45 @@ describe("a chat that stands still for the item", () => {
   });
 });
 
+describe("files at a question that goes on the side", () => {
+  const STAY = "Your files stay here: this question goes as words only.";
+  const picture = { key: "p1", id: "p1", name: "shot.png", size: 3, image: true, status: "done" }; // made up, test-only
+
+  test("the box says they stay, and the question still goes; not without files, nor for an ordinary message", () => {
+    let cleared = 0;
+    const a = box("m1", { attach: { items: [picture], clear: () => { cleared++; } } });
+    expect(a.text()).not.toContain(STAY);
+    point(item("question"));
+    expect(a.text()).not.toContain(STAY);
+    point(item("approval"));
+    expect(a.nodes().filter((n) => propsOf(n).role === "status" && n.textContent === STAY)).toHaveLength(1);
+    expect(a.nodes().filter((n) => propsOf(n).role === "alert" && n.textContent.includes(STAY))).toEqual([]); // nothing went wrong
+    a.type("why now?");
+    a.enter();
+    expect([a.beside.length, a.sent, cleared]).toEqual([1, [], 0]);
+    expect(a.text()).not.toContain(STAY);
+    const b = box("m1");
+    point(item("approval"));
+    expect(b.text()).not.toContain(STAY);
+  });
+
+  test("what keeps the box from sending is said first", () => {
+    const a = box("m1", { attach: { items: [{ ...picture, status: "uploading" }], uploading: true } });
+    const b = box("m1", { attach: { items: [{ ...picture, status: "error" }], failed: true } });
+    point(item("approval"));
+    expect(a.text()).toContain("A file is still uploading.");
+    expect(b.text()).toContain("A file did not upload.");
+    expect(a.text() + b.text()).not.toContain(STAY);
+  });
+
+  test("Indonesian", () => {
+    setCurrentLang("id");
+    const a = box("m1", { attach: { items: [picture] } });
+    point(item("approval"));
+    expect(a.text()).toContain("Lampiran tetap di sini: pertanyaan ini hanya membawa kata-kata.");
+  });
+});
+
 describe("the Ask / Do it switch", () => {
   const open = () => box("m1", { allowQuestion: true });
   const says = (a: ReturnType<typeof open>, text: string) => { a.type(text); a.enter(); return a.sent.at(-1)!.slice(0, 3); };
@@ -419,6 +458,34 @@ describe("the Ask / Do it switch", () => {
     point(item("approval"));
     a.speak("why now?");
     expect([a.beside.map((b) => b[1]), a.sent, a.stands()]).toEqual([["why now?"], [], "do"]);
+  });
+
+  test("what he chose for the item stands when he comes back to its chat; only his own press counts", () => {
+    const leave = () => flushSync(() => { for (const r of roots.splice(0)) r.unmount(); });
+    open();
+    point(item("question"));
+    leave(); // never pressed
+    box("m2", { allowQuestion: true });
+    leave();
+    const back = open();
+    expect(back.stands()).toBe("ask");
+    back.choose("do");
+    leave();
+    box("m2", { allowQuestion: true });
+    leave();
+    const again = open();
+    expect(again.stands()).toBe("do");
+    point(item("question", { key: "question:2" }));
+    expect(again.stands()).toBe("ask");
+  });
+
+  test("the switch going back after a send is not his choice: the same item again stands on Ask, also in a box drawn anew", () => {
+    const a = open();
+    point(item("question"));
+    says(a, "what is this for?");
+    expect(a.stands()).toBe("do");
+    point(item("question"));
+    expect([a.stands(), open().stands()]).toEqual(["ask", "ask"]);
   });
 
   test("a box that opens with the item already there stands on Ask", () => {
