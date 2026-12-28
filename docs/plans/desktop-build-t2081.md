@@ -42,7 +42,7 @@ If check 2 returns nothing on the real Mac, stop and return to the architect. Do
 
 **Dashboard checks the helper:** version only. A false helper has no permissions, and its "yes" reaches only itself.
 
-Request `{id,m,…}`; reply `{id,ok:true,…}` or `{id,ok:false,code:Reason,message,typed?}`.
+Request `{id,m,…}`; reply `{id,ok:true,…}` or `{id,ok:false,code:Reason,message,typed?}`. `id` is only ever the request's number; the owner's question has its own id in the field `ask`.
 
 | m | Fields | Reply | Timeout |
 |---|---|---|---|
@@ -53,11 +53,11 @@ Request `{id,m,…}`; reply `{id,ok:true,…}` or `{id,ok:false,code:Reason,mess
 | probe | act | probe | 2 s |
 | act | act, expect (probe.hash) | typed? | 9 s |
 | frame | – | data (JPEG base64), w, h | 3 s |
-| card | id, kind: "ask"\|"allow", agent, app, name, crop?, until | – | 2 s |
-| card-close | id | – | 2 s |
+| card | ask, kind: "ask"\|"allow", title (finished sentence), lang: "en"\|"id", agent, app, name, crop?, until | – | 2 s |
+| card-close | ask | – | 2 s |
 | stop / resume / quit | – | – | 1 s |
 
-Events: `{ev:"owner"}` (at most one per 250 ms), `{ev:"stop"}` (Esc), `{ev:"screen",locked}`, `{ev:"grants",ax,screen}`, `{ev:"card",id,yes}`.
+Events: `{ev:"owner"}` (at most one per 250 ms), `{ev:"stop"}` (Esc), `{ev:"screen",locked}`, `{ev:"grants",ax,screen}`, `{ev:"card",ask,yes}`. Both kinds of card have the buttons "Yes, this once" / "No" ("Ya, sekali ini" / "Tidak").
 
 - **Dashboard dies:** the helper releases buttons, stops typing, closes the card, exits.
 - **Helper dies:** pending calls fail as `helper` and the dashboard reconnects at once. The new helper reads `held.json`, written before each press, and releases first.
@@ -114,12 +114,12 @@ export type Verdict = { go: true } | { ask: Risk; name: string } | { refuse: Rea
 export type State = "unsupported" | "off" | "needs-grant" | "ready" | "working" | "paused" | "asking" | "stopped" | "locked";
 export interface DesktopStatus {
   state: State; grants: Grants; lost: Which | null; hint: "old-row" | "dead" | "no-service" | "reset-failed" | null;
-  user: Agent | null; queue: Agent[]; action: string | null; ask: Ask | null; notDone: string | null; canAnswer: boolean; canWatch: boolean;
-  seen: { at: number; app: string; w: number; h: number } | null; // the last window picture an agent got: GET /api/desktop/seen
+  user: Agent | null; queue: Agent[]; action: { verb: Act["verb"] | "see"; name: string; app: string } | null; ask: Ask | null; notDone: string | null; canAnswer: boolean; canWatch: boolean;
+  seen: { at: number; app: string } | null; // the last window picture an agent got: GET /api/desktop/seen
 }
 export type AgentCall = { agent: Agent; do: "see"; image: boolean } | { agent: Agent; do: "act"; act: Act } | { agent: Agent; do: "wait" | "release" };
 /** ~/.claude-manager/desktop/note.json, 0600: display only, never an answer. */
-export interface DesktopNote { kind: "ask" | "grant"; id: string; agent: Agent | null; name: string; app: string; at: number }
+export interface DesktopNote { kind: "ask" | "grant"; id: string; agent: Agent | null; verb: Act["verb"] | null; name: string; app: string; at: number }
 ```
 
 **State order:** unsupported, off, needs-grant, locked, stopped, asking, paused, working, ready.
@@ -208,7 +208,7 @@ The shell policy refuses the known commands for this; it is a belt, not a wall.
 ## 8. Where questions show
 - **Card on the Mac:** question, crop, [Yes, this once] [No].
 - **Page:** same content. Elsewhere it has both buttons; on the Mac it has [No] and "Answer on the card on this Mac."
-- **Needs you:** the host builds this list and cannot see dashboard memory, so the broker writes `note.json` and `needs.host.ts:122` reads it like browser sessions. New kind `desktop`; codes `desktop-click` {agent,name,app} and `desktop-grant` {which}. A lost permission uses the same path. The broker deletes the note on answer and at start.
+- **Needs you:** the host builds this list and cannot see dashboard memory, so the broker writes `note.json` and `needs.host.ts:122` reads it like browser sessions. New kind `desktop`; codes `desktop-click` {agent,verb,name,app} and `desktop-grant` {which}. A lost permission uses the same path. The broker deletes the note on answer and at start.
 - **Chat:** the exit 75 text; no new UI.
 - **Telegram:** stage 3, as a `desktop.needsYou` verb beside `host.wiring.ts:462` reading the same note.
 
@@ -232,6 +232,47 @@ The shell policy refuses the known commands for this; it is a belt, not a wall.
 | stopped | Stopped. No agent can use the Mac. | Dihentikan. Tidak ada agent yang bisa memakai Mac. | Allow again / Izinkan lagi |
 
 The other states and hints follow the table in `desktop-control-t2037.md` in the same tone.
+
+## 10. The server's part, rule by rule
+`createDesktopBroker(deps)` in `src/server/desktop.broker.ts` holds everything in memory; `desktop` is the one instance the routes and the live stream use. `DesktopStatus.action` is `{verb, name, app} | null` and `seen` is `{at, app} | null`, so the page says them in his language.
+
+**Connection**
+1. Connect only when something needs the helper: a status read while the feature is on, an agent call, a live viewer, a card. Close it when nothing asked for 2 minutes and there is no lock, viewer, question or open setup.
+2. At `hello`, another version than the embedded one → `enableDesktop()` once nobody holds the lock, then connect again.
+3. `{ev:"gone"}` while a lock, viewer or question exists → connect again at once, then once a second for 10 s. The snaps are void. An open question stays and its card is drawn again.
+
+**Permissions**
+4. A status read in `needs-grant` asks `grants`, once a second at most. After [Open settings] for Screen Recording and while it is still off: `quit` and connect again every 3 s.
+5. Both on once → setup is complete. A permission lost afterwards sets `lost` and keeps the state; agents get `permission`; the note (`grant`) is written, and removed when it is back.
+6. [Open settings] asks macOS through `ask-grant`, then opens the matching pane. 20 s later and still off → hint `dead`. [Put it right] = `resetGrant(which)`, `quit`, connect, `ask-grant`, open the pane; the hint goes.
+7. Hint `no-service` whenever the feature is off and the dashboard does not run as a service, so the page offers "Set it up" before he presses in vain. Hint `old-row` in `needs-grant` while `oldRowOn()` is true and `ax` is off. Order of hints: reset-failed, no-service, dead, old-row.
+
+**Stop**
+8. Stop, Esc on the Mac and turning off all do the same at once, without waiting for the action that runs: the helper's `stop`, no lock, no queue, no question (card closed, note deleted), no yes, no snaps, no last picture. A helper that does not answer changes nothing about it.
+9. Stopped is written to `~/.claude-manager/desktop/stopped`, so a restart or an update does not lift it. Only [Allow again] and turning off remove it.
+10. [Allow again]: from a paired device elsewhere at once; else a card of kind `allow`, 202 `{card:true}`, valid for `ASK_MS`.
+
+**One agent call** (`see` and `act` run one after the other; `stop`, `answer` and `disable` never wait for them)
+11. Checks in this order, first hit wins: unsupported, off, permission, locked, stopped, busy (the lock; the message has the holder's name and the place), asking, paused. They are repeated after every wait on the helper: what changed meanwhile refuses.
+12. An open question, a pause and a locked screen keep the holder's lock alive.
+13. `act` needs the newest snap id of that same agent; a pause, a locked screen, a lost connection, Stop and a release void it → `see-first`.
+14. `probe` → a question he said No to, or did not answer, is remembered by its `askKey` for `ASK_MS` → `denied` → else `judge`. `ask` → the question: note, card, audit, `held`. `go` → the yes key is spent before `act` is sent with `expect: probe.hash`.
+15. An action that failed after it was sent is never repeated, and its yes stays spent.
+16. `wait` runs the checks of 11 and takes the lock when it is free. Right after a No or no answer it returns `denied` once. `release` frees the lock or leaves the queue.
+17. `see` always takes the picture (for "last seen") and leaves it out of the reply when `image` is false.
+
+**The owner's answer**
+18. Yes and No come from the card's event or from POST answer, and settle the same way, once. Another id than the open one → 409 `question-changed`. A yes key lives `YES_MS`.
+19. The card's sentence is the page's own (`Click "Send" in Mail?` / `Klik "Send" di Mail?`), in the language of `ownerLanguage`.
+20. `notDone` is the name of what he refused or did not answer, until the next question, Stop or turning off.
+
+**Pause**: `{ev:"owner"}` while an agent holds the lock → paused until `QUIET_MS` after the last one; snaps void.
+
+**Audit**: one line each for see, act, refusal by rule, question, answer, stop. Never typed text, names on screen or titles.
+
+**Note** (`note.json`): `DesktopNote` gets `verb: Act["verb"] | null`; kind `grant` has the permission (`ax` or `screen`) in `name`. Needs you: `desktop-click` {agent, verb, name, app}, `desktop-grant` {which}.
+
+**GET /api/desktop/seen** is let in like a note's picture (`checkAsset`), because an `<img>` cannot send the token.
 
 ## Work split
 C writes `desktop.types.ts` first. A, B, C and E run in parallel, D starts when B and C are done; E is given in two briefs, first the page, then the menu, Needs you and the documents; no file has two owners. All work in the one checkout; the manager commits each part by path.
