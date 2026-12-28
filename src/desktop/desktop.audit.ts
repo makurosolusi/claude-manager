@@ -1,0 +1,39 @@
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { appendAudit, safe } from "../commands/hook.audit.ts";
+import { policyAuditFilePath } from "../policy/policy.paths.ts";
+import type { Act, Agent, Reason, Risk } from "./desktop.types.ts";
+
+// The audit line of every desktop action, refusal and answer, in the policy audit (as browser.audit.ts).
+
+export interface DesktopAudit {
+  /** What happened: an action's verb, "see", or the owner's "answer" or "stop". */
+  verb: Act["verb"] | "see" | "answer" | "stop";
+  /** allow: ran, or the owner said yes. ask: the owner is asked. deny: refused, or the owner said no. */
+  decision: "allow" | "ask" | "deny";
+  agent: Agent | null;
+  /** The app's name. Window titles and element names are never recorded: they can quote what is on screen. */
+  app?: string;
+  /** Why the owner is asked, or why it was refused. */
+  note?: Risk | Reason;
+  /** Characters typed; the text itself is never passed in. */
+  typed?: number;
+}
+
+/** Longest app name kept. */
+const APP_MAX = 80;
+
+/** One line in the audit; returns an error text instead of throwing, or null. */
+export function auditDesktop(a: DesktopAudit, now = new Date()): string | null {
+  try {
+    mkdirSync(dirname(policyAuditFilePath()), { recursive: true });
+  } catch (err) {
+    return `desktop ${a.verb}: audit append failed (${(err as NodeJS.ErrnoException).code ?? (err as Error).name})`;
+  }
+  const command = [a.verb, a.note, a.typed === undefined ? "" : `typed ${a.typed} characters`].filter(Boolean).join(" ");
+  return appendAudit({
+    ts: now.toISOString(), session_id: safe(a.agent?.id), agent_id: null, role: "desktop", tool: "claude-manager", cap: "desktop",
+    decision: a.decision, rule: `desktop:${a.verb}`, mode: null,
+    detail: { ...(a.agent ? { agent: a.agent.name.slice(0, APP_MAX) } : {}), ...(a.app ? { target: a.app.slice(0, APP_MAX) } : {}), command },
+  });
+}

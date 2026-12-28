@@ -13,6 +13,7 @@ import { budgetCommand } from "./budget.command.ts";
 import type { Command } from "./command.types.ts";
 import { dashboardCommand } from "./dashboard.command.ts";
 import { decisionsCommand } from "./decisions.command.ts";
+import { desktopCommand } from "./desktop.command.ts";
 import { devicesCommand } from "./devices.command.ts";
 import { evalCommand } from "./eval.command.ts";
 import { doctorCommand } from "./doctor.command.ts";
@@ -66,7 +67,7 @@ import { whatsnewCommand } from "./whatsnew.command.ts";
 export const commandGroups: { title: string; commands: Command[] }[] = [
   { title: "Setup", commands: [installCommand, uninstallCommand, rolesCommand, hireCommand, fireCommand, exportCommand, marketCommand, divisionsCommand, tierCommand, connectionCommand, statuslineCommand, soundsCommand] },
   { title: "Permissions", commands: [protectCommand, policyCommand, ordersCommand, sleepCommand, decisionsCommand, grantCommand, secretCommand] },
-  { title: "Managers", commands: [runCommand, attachCommand, switchCommand, workersCommand, verifyCommand, testCommand, superviseCommand, hostCommand, budgetCommand, devicesCommand, brainCommand, notesCommand, lessonsCommand, tasksCommand, remindCommand, jobsCommand, nodesCommand, peersCommand, remotesCommand, telegramCommand, browserCommand, toolsCommand]},
+  { title: "Managers", commands: [runCommand, attachCommand, switchCommand, workersCommand, verifyCommand, testCommand, superviseCommand, hostCommand, budgetCommand, devicesCommand, brainCommand, notesCommand, lessonsCommand, tasksCommand, remindCommand, jobsCommand, nodesCommand, peersCommand, remotesCommand, telegramCommand, browserCommand, desktopCommand, toolsCommand]},
   { title: "Feedback", commands: [feedbackCommand] },
   { title: "Analytics", commands: [evalCommand, dashboardCommand, serviceCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
   { title: "Maintenance", commands: [guideCommand, doctorCommand, updateCommand, whatsnewCommand, housekeepCommand, storageCommand, setupCommand] },

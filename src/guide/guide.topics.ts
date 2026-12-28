@@ -2,6 +2,7 @@
 // Nothing here states a permission rule: those are read from the live state (guide.state.ts).
 
 import { BROWSER_TOPIC } from "./guide.browser.ts";
+import { DESKTOP_TOPIC } from "./guide.desktop.ts";
 import { PEERS_TOPIC } from "./guide.peers.ts";
 import { REPORT_TOPICS } from "./guide.reports.ts";
 import { VOICE_TOPIC } from "./guide.voice.ts";
@@ -17,6 +18,7 @@ export interface Topic {
 
 export const TOPICS: Record<string, Topic> = {
   browser: BROWSER_TOPIC,
+  desktop: DESKTOP_TOPIC,
   peers: PEERS_TOPIC,
   "plain-words": VOICE_TOPIC,
   manager: {

@@ -1,0 +1,32 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { auditDesktop } from "../src/desktop/desktop.audit.ts";
+import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
+
+let home: string;
+const before = process.env.CLAUDE_MANAGER_HOME;
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), "cm-desk-audit-"));
+  process.env.CLAUDE_MANAGER_HOME = home;
+});
+afterEach(() => {
+  if (before === undefined) delete process.env.CLAUDE_MANAGER_HOME;
+  else process.env.CLAUDE_MANAGER_HOME = before;
+  rmSync(home, { recursive: true, force: true });
+});
+
+const rows = () => readFileSync(policyAuditFilePath(), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+
+test("one line per action in the policy audit; typed text only as its length", () => {
+  expect(auditDesktop({ verb: "type", decision: "allow", agent: { id: "a-1", name: "Ana" }, app: "Mail", typed: 12 })).toBeNull();
+  expect(auditDesktop({ verb: "click", decision: "ask", agent: null, app: "Mail", note: "send" })).toBeNull();
+  expect(rows()[0]).toMatchObject({ role: "desktop", cap: "desktop", decision: "allow", rule: "desktop:type", session_id: "a-1", detail: { agent: "Ana", target: "Mail", command: "type typed 12 characters" } });
+  expect(rows()[1]).toMatchObject({ decision: "ask", session_id: null, detail: { target: "Mail", command: "click send" } });
+});
+
+test("a failed write is an error text, not a throw", () => {
+  process.env.CLAUDE_MANAGER_HOME = "/dev/null/nope";
+  expect(auditDesktop({ verb: "see", decision: "deny", agent: null })).toContain("audit append failed");
+});

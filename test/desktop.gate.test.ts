@@ -1,0 +1,183 @@
+import { describe, expect, test } from "bun:test";
+import { askKey, badInput, judge, nameOf, parseKeys } from "../src/desktop/desktop.gate.ts";
+import type { Act, Agent, Probe, Target } from "../src/desktop/desktop.types.ts";
+
+const A: Agent = { id: "a-1", name: "Ana" };
+const target = (over: Partial<Target> = {}): Target => ({ role: "AXButton", subrole: "", name: "", help: "", context: [], secure: false, trash: false, ...over });
+const probe = (t: Partial<Target> = {}, over: Partial<Probe> = {}): Probe => ({ hash: "h1", pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", target: target(t), ...over });
+const click: Act = { verb: "click", snap: "s1", at: { ref: 1 } };
+const type = (text: string): Act => ({ verb: "type", snap: "s1", text });
+const key = (keys: string): Act => ({ verb: "key", snap: "s1", keys });
+const run = (act: Act, p: Probe, yes = new Set<string>()) => judge(act, p, yes, A);
+const go = { go: true } as const;
+
+describe("risky words", () => {
+  test.each([
+    ["Send", "send"], ["Kirim", "send"], ["Dikirim", "send"], ["Pay now", "pay"], ["Bayar", "pay"], ["Berlangganan", "pay"], ["Donate", "pay"],
+    ["Hapus akun", "delete"], ["Menghapus", "delete"], ["Move to Trash", "delete"], ["Atur ulang", "delete"],
+    ["Balas", "send"], ["Bagikan", "send"], ["Reply", "send"], ["Publish", "publish"], ["Deploy", "publish"], ["Tayangkan", "publish"],
+    ["Tanda tangan", "sign"], ["Setuju", "sign"], ["I accept", "sign"], ["Install", "install"], ["Perbarui", "install"], ["Copot", "install"],
+    ["Sign in", "login"], ["Log in", "login"], ["Kata sandi", "login"], ["Izinkan", "login"], ["Unlock", "login"], ["Confirm", "send"],
+  ] as const)("%s asks %s", (name, risk) => {
+    expect(run(click, probe({ name }))).toEqual({ ask: risk, name });
+  });
+
+  test("whole words only", () => {
+    for (const name of ["Sender settings", "Payload", "Signals", "Installed apps"]) expect(run(click, probe({ name }))).toEqual(go);
+  });
+
+  test("several words: pay before delete before send", () => {
+    expect(run(click, probe({ name: "Send and pay" }))).toMatchObject({ ask: "pay" });
+    expect(run(click, probe({ name: "Send", help: "Delete after" }))).toMatchObject({ ask: "delete" });
+  });
+
+  test("help text counts; context only for vague buttons", () => {
+    expect(run(click, probe({ name: "Arrow", help: "Send message" }))).toMatchObject({ ask: "send" });
+    expect(run(click, probe({ name: "OK", context: ["Delete 3 files?"] }))).toEqual({ ask: "delete", name: "OK" });
+    expect(run(click, probe({ name: "Lanjutkan", context: ["Hapus semua?"] }))).toMatchObject({ ask: "delete" });
+    expect(run(click, probe({ name: "OK", context: ["Saved"] }))).toEqual(go);
+    expect(run(click, probe({ name: "Cancel", context: ["Delete 3 files?"] }))).toEqual(go);
+  });
+});
+
+describe("refusals and protected windows", () => {
+  test("a password field", () => {
+    expect(run(type("x"), probe({ role: "AXTextField", secure: true }))).toEqual({ refuse: "secure" });
+  });
+
+  test.each([
+    { app: "SecurityAgent", bundleId: "com.apple.SecurityAgent" },
+    { app: "UserNotificationCenter", bundleId: "com.apple.UserNotificationCenter" },
+    { app: "claude-manager", bundleId: "com.makuro.claude-manager.desktop" },
+    { app: "Google Chrome", bundleId: "com.google.Chrome", title: "Desktop - claude-manager" },
+  ])("never: $app", (over) => {
+    expect(run(click, probe({ name: "Allow" }, over))).toEqual({ refuse: "never" });
+  });
+
+  test.each([
+    ["Terminal", "com.apple.Terminal"], ["System Settings", "com.apple.systempreferences"], ["Code", "com.microsoft.VSCode"],
+  ])("%s asks for clicking, typing and scrolling", (app, bundleId) => {
+    const p = probe({ name: "Body" }, { app, bundleId });
+    for (const act of [click, type("ls"), { verb: "scroll", snap: "s1", at: { ref: 1 }, dx: 0, dy: 3 } as Act]) expect(run(act, p)).toEqual({ ask: "protected-app", name: "Body" });
+  });
+
+  test("a claude-manager window asks", () => {
+    expect(run(click, probe({ name: "Body" }, { app: "Safari", bundleId: "com.apple.Safari", title: "Tasks - claude-manager" }))).toMatchObject({ ask: "protected-app" });
+  });
+
+  test("drag to the Trash", () => {
+    const drag: Act = { verb: "drag", snap: "s1", at: { ref: 1 }, to: { ref: 2 } };
+    expect(run(drag, probe({ name: "a.txt", role: "AXRow" }, { to: target({ name: "Bin", trash: true }) }))).toEqual({ ask: "delete", name: "a.txt" });
+    expect(run(drag, probe({ name: "a.txt", role: "AXRow" }, { to: target({ name: "Folder" }) }))).toEqual(go);
+  });
+});
+
+describe("yes keys", () => {
+  const p = probe({ name: "Send" });
+  const yes = new Set([askKey(A, click, p)]);
+
+  test("the same target goes", () => {
+    expect(run(click, p, yes)).toEqual(go);
+  });
+
+  test("another agent, app, role, name, context, button or text asks again", () => {
+    expect(judge(click, p, yes, { id: "b-2", name: "Ben" })).toMatchObject({ ask: "send" });
+    expect(run(click, probe({ name: "Send" }, { bundleId: "com.other.app" }), yes)).toMatchObject({ ask: "send" });
+    expect(run(click, probe({ name: "Send", role: "AXMenuItem" }), yes)).toMatchObject({ ask: "send" });
+    expect(run(click, probe({ name: "Send all" }), yes)).toMatchObject({ ask: "send" });
+    expect(run(click, probe({ name: "Send", context: ["to everyone"] }), yes)).toMatchObject({ ask: "send" });
+    expect(run({ ...click, button: "right" } as Act, p, yes)).toMatchObject({ ask: "send" });
+    const term = probe({ name: "Body" }, { bundleId: "com.apple.Terminal" });
+    const typed = new Set([askKey(A, type("ls"), term)]);
+    expect(run(type("ls"), term, typed)).toEqual(go);
+    expect(run(type("rm -rf x"), term, typed)).toMatchObject({ ask: "protected-app" });
+  });
+
+  test("two unnamed buttons do not share a yes", () => {
+    const one = probe({}, { hash: "one" });
+    expect(run(click, probe({}, { hash: "two" }), new Set([askKey(A, click, one)]))).toMatchObject({ ask: "unnamed" });
+  });
+
+  test("a yes never opens a password field or a never window", () => {
+    const secure = probe({ secure: true });
+    expect(run(click, secure, new Set([askKey(A, click, secure)]))).toEqual({ refuse: "secure" });
+    const never = probe({}, { bundleId: "com.apple.SecurityAgent" });
+    expect(run(click, never, new Set([askKey(A, click, never)]))).toEqual({ refuse: "never" });
+  });
+});
+
+describe("Enter and shortcuts", () => {
+  const textEdit = { app: "TextEdit", bundleId: "com.apple.TextEdit" };
+
+  test("Enter is judged by the default button, else by where it is", () => {
+    expect(run(key("enter"), probe({ role: "AXWindow" }, { effect: "Delete" }))).toEqual({ ask: "delete", name: "Delete" });
+    expect(run(key("return"), probe({ role: "AXWindow", context: ["Delete it?"] }, { effect: "OK" }))).toMatchObject({ ask: "delete" });
+    expect(run(key("enter"), probe({ role: "AXTextArea" }, textEdit))).toEqual(go);
+    expect(run(key("enter"), probe({ role: "AXTextField", subrole: "AXSearchField" }))).toEqual(go);
+    expect(run(key("enter"), probe({ role: "AXTextArea" }))).toEqual({ ask: "enter", name: "Enter" });
+    expect(run(key("cmd+enter"), probe({ role: "AXTextArea" }, textEdit))).toMatchObject({ ask: "enter" });
+  });
+
+  test("a newline in typed text is Enter", () => {
+    expect(run(type("hi\n"), probe({ role: "AXTextArea" }))).toMatchObject({ ask: "enter" });
+    expect(run(type("hi\n"), probe({ role: "AXTextArea" }, textEdit))).toEqual(go);
+    expect(run(type("hi\r"), probe({ role: "AXTextArea" }, { effect: "Send" }))).toMatchObject({ ask: "send" });
+    expect(run(type("hi"), probe({ role: "AXTextArea" }))).toEqual(go);
+  });
+
+  test("shortcuts go, ask by their menu command, or ask as unknown", () => {
+    const p = probe({ role: "AXWindow" });
+    for (const k of ["tab", "esc", "up", "shift+left", "backspace", "pagedown", "cmd+c", "cmd+a", "cmd+f"]) expect(run(key(k), p)).toEqual(go);
+    expect(run(key("cmd+q"), probe({}, { effect: null }))).toEqual({ ask: "shortcut", name: "cmd+q" });
+    expect(run(key("cmd+backspace"), p)).toMatchObject({ ask: "shortcut" });
+    expect(run(key("space"), p)).toMatchObject({ ask: "shortcut" });
+    expect(run(key("cmd+shift+d"), probe({}, { effect: "Send" }))).toEqual({ ask: "send", name: "Send" });
+    expect(run(key("cmd+n"), probe({}, { effect: "New Message" }))).toEqual(go);
+  });
+});
+
+describe("no name", () => {
+  test.each([{ role: "AXTextField" }, { role: "AXTextArea" }, { role: "AXRow" }, { role: "AXRadioButton", subrole: "AXTabButton" }])("$role goes", (t) => {
+    expect(run(click, probe(t))).toEqual(go);
+  });
+
+  test("scrolling goes", () => {
+    expect(run({ verb: "scroll", snap: "s1", at: { px: [1, 2] }, dx: 0, dy: -4 }, probe({ role: "AXGroup" }))).toEqual(go);
+  });
+
+  test("the window's buttons are named from the subrole; the rest ask", () => {
+    expect(nameOf(target({ subrole: "AXCloseButton" }))).toBe("Close");
+    expect(run(click, probe({ subrole: "AXCloseButton" }))).toEqual(go);
+    expect(run(click, probe())).toMatchObject({ ask: "unnamed" });
+  });
+});
+
+describe("bad input and errors", () => {
+  test.each([
+    [{}, "Unknown action"], [{ verb: "click", snap: "", at: { ref: 1 } }, "--snap"],
+    [{ verb: "click", snap: "s", at: { px: [NaN, 1] } }, "pixel"], [{ verb: "click", snap: "s", at: { ref: -1 } }, "element number"],
+    [{ verb: "type", snap: "s", text: "" }, "empty"], [{ verb: "type", snap: "s", text: "a".repeat(2001) }, "2000"],
+    [{ verb: "key", snap: "s", keys: "cmd+wat" }, "Unknown key"], [{ verb: "key", snap: "s", keys: "hyper+a" }, "Unknown key"],
+    [{ verb: "scroll", snap: "s", at: { ref: 1 }, dx: 0, dy: 0 }, "--by"],
+  ])("refuses %j", (act, said) => {
+    expect(badInput(act)).toContain(said);
+    expect(run(act as Act, probe({ name: "Body" }))).toEqual({ refuse: "bad-input" });
+  });
+
+  test("2000 characters and key names are fine", () => {
+    expect(badInput(type("é".repeat(2000)))).toBeNull();
+    expect(parseKeys("Command+Shift+S")).toEqual({ mods: ["cmd", "shift"], key: "s" });
+  });
+
+  test("an unreadable probe is refused, never let through", () => {
+    for (const p of [undefined, {}, probe({ context: undefined }), probe({ secure: undefined }), { ...probe(), bundleId: undefined }]) {
+      expect(run(click, p as unknown as Probe)).toEqual({ refuse: "helper" });
+    }
+    expect(run({ verb: "drag", snap: "s", at: { ref: 1 }, to: { ref: 2 } }, probe({ name: "a" }))).toEqual({ refuse: "helper" });
+  });
+
+  test("a very long name is cut in the question", () => {
+    const v = run(click, probe({ name: `Send ${"x".repeat(500)}` })) as { name: string };
+    expect(v.name.length).toBe(160);
+  });
+});

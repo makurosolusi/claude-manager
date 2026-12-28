@@ -5,6 +5,7 @@ import { appDir } from "../app.paths.ts";
 import { writeSeenNote } from "../browser/browser.seen.note.ts";
 import { CliError } from "../cli.error.ts";
 import { outOfBandResult } from "../policy/browser.outofband.ts";
+import { desktopOutOfBandResult } from "../policy/desktop.outofband.ts";
 import { noteContext } from "../policy/context.nudge.ts";
 import { beatKey, hookBeat, writeBeat } from "../policy/heartbeat.ts";
 import { noteTaskStop } from "../policy/heartbeat.stop.ts";
@@ -118,8 +119,10 @@ export async function runPreToolUse(): Promise<number> {
   if (input.tool_name === "TaskStop") attempt("TaskStop note", () => noteTaskStop(input, process.env));
   // A browser outside `claude-manager browser`: ad-hoc browsing is denied; a project's own Playwright test run is a notice (allowed, flagged, with a note).
   const flagged = attempt("browser guard", () => outOfBandResult(input));
+  // The Mac used outside `claude-manager desktop` is denied, whatever the protection setting.
+  const around = attempt("desktop guard", () => desktopOutOfBandResult(input));
   const tokens = attempt("helper size", () => helperTokens(input));
-  const early = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("helper size limit", () => sizeResult(input, tokens)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? attempt("worker governor", () => governorResult(input, process.env)) ?? attempt("brief check", () => briefResult(input, process.env)) ?? (flagged && !flagged.notice ? flagged : null);
+  const early = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("helper size limit", () => sizeResult(input, tokens)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? attempt("worker governor", () => governorResult(input, process.env)) ?? attempt("brief check", () => briefResult(input, process.env)) ?? (flagged && !flagged.notice ? flagged : null) ?? around;
   const result = early ?? attempt("policy check", () => decideInProcess(input, snap ?? BASELINE_SNAPSHOT));
   // A shell call drops this agent's unclaimed asked permits of before its batch (ASKED_BATCH_MS), so no later script can spend them. One stat until a tool is used.
   const { session_id: session, agent_id: agentId } = input;

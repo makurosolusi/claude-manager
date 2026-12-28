@@ -7,6 +7,7 @@ import type { HostCall } from "../host/host.types.ts";
 import { projectRootOf } from "../host/pins.ts";
 import { auditDetail, readLogDetail } from "../policy/audit.detail.ts";
 import { outOfBandResult } from "../policy/browser.outofband.ts";
+import { desktopOutOfBandResult } from "../policy/desktop.outofband.ts";
 import { decideInProcess } from "../policy/policy.eval.process.ts";
 import type { HookInput, PolicySnapshot } from "../policy/policy.types.ts";
 import { fail } from "./workspace.http.ts";
@@ -55,7 +56,7 @@ export function policyRefusal(command: string, root: string, managerId: string, 
   const input: HookInput = { tool_name: "Bash", tool_input: { command }, cwd: root, session_id: managerId };
   const flagged = outOfBandResult(input);
   // No snapshot: the built-in baseline (protection off), as in the hook, so the always-on checks still gate a terminal run.
-  const r = flagged && !flagged.notice ? flagged : decideInProcess(input, snap ?? BASELINE_SNAPSHOT);
+  const r = (flagged && !flagged.notice ? flagged : null) ?? desktopOutOfBandResult(input) ?? decideInProcess(input, snap ?? BASELINE_SNAPSHOT);
   if (r?.decision === "deny") return r.reason;
   if (r?.decision === "ask") return `${r.reason}. This needs the owner's yes, which a terminal tool does not ask for: leave it to the owner, or say so in your report.`;
   return null;
