@@ -1,5 +1,8 @@
 import type { BrowserDeps } from "../browser/browser.deps.ts";
 import { readSession } from "../browser/browser.registry.ts";
+import { DESKTOP_ID } from "../desktop/desktop.types.ts";
+import { desktop } from "./desktop.broker.ts";
+import type { DesktopSource } from "./desktop.stream.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { listDashboards } from "./dashboard.registry.ts";
 import type { TerminalInput } from "../config/config.managers.ts";
@@ -63,6 +66,8 @@ export interface BrokerOptions {
   chime?: false | ChimeDeps;
   /** The site permissions' wiring (tests), or false for none. */
   permissions?: false | Partial<PermissionHooks>;
+  /** Where the live picture of the Mac comes from (tests). */
+  desktop?: DesktopSource;
 }
 
 const OWNER_DEPS = { watchCdp, cdpUrlOf, followPopup, tabAction };
@@ -77,11 +82,12 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     deps: opts.deps ?? browserApiDeps.deps,
     thumbMs: opts.thumbMs ?? THUMB_INTERVAL_MS,
     terminalInput: opts.terminalInput ?? configTerminalInput,
+    desktop: opts.desktop ?? desktop,
   };
   const refuse = (ws: TermWs, id: string, status: number, error: string) => send(ws, { type: "berror", id, error, status });
   const canDrive = (ws: TermWs) => inputRefusal(readOnly, ws.data.by, o.terminalInput) === null;
   const drivers = (id: string) => [...(feeds.get(id)?.viewers.keys() ?? [])].filter(canDrive);
-  const { feeds, feedOf, sendState, setState, retune, endViews, sync } = createUpstreams({ send, refuse, canDrive, deps: o.deps });
+  const { feeds, feedOf, sendState, setState, retune, endViews, sync } = createUpstreams({ send, refuse, canDrive, deps: o.deps, desktop: o.desktop });
   // Read-only process scan; `seen: false` turns it off (tests that must not see this machine's own browsers).
   const seenHub = opts.seen === false ? null : createSeenHub({ ...opts.seen, onChange: () => hub.scan() });
   const seenIds = () => new Set(seenHub?.state().seen.map((s) => s.id) ?? []);
@@ -108,7 +114,8 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     handBackMs: opts.handBackMs,
     reapMs: opts.reapMs,
     scanMs: opts.scanMs,
-    feeds: () => [...feeds].map(([id, f]) => ({ id, viewers: f.viewers.size, stage: [...f.viewers.values()].filter((v) => v.mode === "stage").length })),
+    // Not the Mac's picture: it has no session file, so the scan would end it, and it is no browser to list or count.
+    feeds: () => [...feeds].filter(([id]) => id !== DESKTOP_ID).map(([id, f]) => ({ id, viewers: f.viewers.size, stage: [...f.viewers.values()].filter((v) => v.mode === "stage").length })),
     seen: seenHub ? seenHub.state : undefined,
     cap: () => sessionCap(o.deps().totalMem()),
     onList: (sessions, seen) => (chime?.observe(sessions, seen), permissions?.sync(sessions)),
@@ -124,8 +131,11 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     const m = (mode ?? "thumb") as ViewMode;
     if (!MODES.includes(m)) return refuse(ws, id, STATUS.badRequest, 'bsub: mode must be "thumb" or "stage"');
     if (maxFps !== undefined && !(Number.isInteger(maxFps) && (maxFps as number) >= 1 && (maxFps as number) <= STAGE_FPS)) return refuse(ws, id, STATUS.badRequest, `bsub: maxFps must be an integer 1-${STAGE_FPS}`);
+    const mac = id === DESKTOP_ID;
+    if (mac && ws.data.elsewhere !== true) return refuse(ws, id, STATUS.forbidden, "The live picture is only for a paired phone or computer elsewhere.");
+    if (mac && !o.desktop.enabled()) return refuse(ws, id, STATUS.notFound, "Desktop is off");
     // A browser the scan detected may be watched too, read-only (browser.seen.view.ts); gate() refuses it any input.
-    const rec = readSession(id) ?? (seenIds().has(id) ? { url: "" } : null);
+    const rec = mac ? { url: "" } : (readSession(id) ?? (seenIds().has(id) ? { url: "" } : null));
     if (!rec) return refuse(ws, id, STATUS.notFound, `no browser session ${id}`);
     // One stage per socket: a new stage turns this socket's other one into a thumb (amendment 12).
     for (const [other, f] of feeds) {
@@ -141,7 +151,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     sendState(ws, id, feed.state);
     const open = watch.dialogOf(id);
     if (open && canDrive(ws)) send(ws, dialogFrame(id, open));
-    if (canDrive(ws)) files.joined(ws, id);
+    if (!mac && canDrive(ws)) files.joined(ws, id);
     v.offer();
     retune(feed);
     return sync(id, feed);
@@ -166,6 +176,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
   function gate(ws: TermWs, id: string): { status: number; error: string } | null {
     const why = inputRefusal(readOnly, ws.data.by, o.terminalInput);
     if (why) return { status: STATUS.forbidden, error: why };
+    if (id === DESKTOP_ID) return { status: STATUS.forbidden, error: "The live picture only shows: it takes no input." };
     const rec = readSession(id);
     if (!rec) return { status: STATUS.notFound, error: `no browser session ${id}` };
     if (rec.control !== "owner") return { status: STATUS.conflict, error: `the agent has control of ${id}; take over first` };
@@ -199,7 +210,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     chooser: (id, c) => files.chooser(id, c),
     navigated: (id, page) => files.cleanup(id, page),
   });
-  const files = createPageFiles({ send, refuse, drivers, gate, watched: () => [...feeds.keys()], pollMs: opts.downloadsMs,
+  const files = createPageFiles({ send, refuse, drivers, gate, watched: () => [...feeds.keys()].filter((id) => id !== DESKTOP_ID), pollMs: opts.downloadsMs,
     chooserOf: watch.chooserOf, fill: watch.fillChooser, cancel: watch.cancelChooser });
 
   /** Popups and dialogs are followed only while the owner holds the page; a hand-back also restores the agent's size. */

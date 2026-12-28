@@ -5,6 +5,8 @@ import { RUNNER_TIMEOUT_MS } from "../browser/browser.runner.ts";
 import { isSeenId } from "../browser/browser.seen.ts";
 import { BLANK_URL } from "../browser/browser.session.ts";
 import { VIDEO_PROFILE } from "../browser/browser.types.ts";
+import { DESKTOP_ID } from "../desktop/desktop.types.ts";
+import type { DesktopSource } from "./desktop.stream.ts";
 import { openUpstream, type StreamTab, type Upstream, type UpstreamFrame } from "./browser.frames.ts";
 import { upstreamFps, type Latest, type Pacer } from "./browser.pacing.ts";
 import type { TermWs } from "./managers.term.ts";
@@ -76,7 +78,7 @@ export const OPEN_WAIT_MS = 4 * RUNNER_TIMEOUT_MS;
 export const inFirstOpen = (r: StoredSession, now: number): boolean => r.lastAction === "open" && r.acting === r.createdAt && now - r.createdAt < OPEN_WAIT_MS;
 
 function opening(id: string): boolean {
-  if (isSeenId(id)) return false; // a detected browser has no session file and no open of ours
+  if (isSeenId(id) || id === DESKTOP_ID) return false; // a detected browser and the Mac's picture have no session file and no open of ours
   const r = readSession(id);
   if (!r) throw new Error(`browser session ${id} was closed`);
   return inFirstOpen(r, Date.now());
@@ -92,6 +94,7 @@ export interface UpstreamHooks {
   refuse: (ws: TermWs, id: string, status: number, error: string) => void;
   canDrive: (ws: TermWs) => boolean;
   deps: () => BrowserDeps;
+  desktop: DesktopSource;
 }
 
 /** The feeds of a broker, keyed by session id, with the state and upstream handling that goes with them. */
@@ -180,7 +183,7 @@ export function createUpstreams(h: UpstreamHooks) {
             feed.upstream = null;
             endViews(id, feed, BAD_GATEWAY, `live view ended: ${why}`);
           },
-        }, { maxFps: fps });
+        }, { maxFps: fps, desktop: h.desktop });
         [feed.upstream, feed.fps] = [up, fps];
         setState(id, feed, { stream: "live" });
         retune(feed);

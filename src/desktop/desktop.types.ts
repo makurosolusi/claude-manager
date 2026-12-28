@@ -30,4 +30,4 @@ export interface DesktopStatus {
 }
 export type AgentCall = { agent: Agent; do: "see"; image: boolean } | { agent: Agent; do: "act"; act: Act } | { agent: Agent; do: "wait" | "release" };
 /** ~/.claude-manager/desktop/note.json, 0600: display only, never an answer. */
-export interface DesktopNote { kind: "ask" | "grant"; id: string; agent: Agent | null; name: string; app: string; at: number }
+export interface DesktopNote { kind: "ask" | "grant"; id: string; agent: Agent | null; verb: Act["verb"] | null; name: string; app: string; at: number }

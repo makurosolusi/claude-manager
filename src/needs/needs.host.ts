@@ -2,6 +2,7 @@ import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { WorkView } from "../board/work.state.ts";
 import { readSessions, type StoredSession } from "../browser/browser.registry.ts";
 import { CliError } from "../cli.error.ts";
+import { readDesktopNote } from "../desktop/desktop.note.ts";
 import type { Approval } from "../host/approvals.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import type { HostEvent, ManagerRecord } from "../host/host.types.ts";
@@ -34,7 +35,7 @@ const TOMORROW_HOUR = 9;
 
 /** What a key's first word stands for. */
 const KIND_OF: Record<string, NeedKind> = {
-  approval: "approval", policy: "approval", browser: "browser", question: "question", task: "question", crash: "crash", budget: "budget", friend: "friend", tool: "tool", job: "job", finished: "finished",
+  approval: "approval", policy: "approval", browser: "browser", desktop: "desktop", question: "question", task: "question", crash: "crash", budget: "budget", friend: "friend", tool: "tool", job: "job", finished: "finished",
 };
 
 export interface NeedsDeps {
@@ -64,7 +65,7 @@ export interface Needs {
   dispose(): void;
 }
 
-type Slow = Pick<NeedsSources, "browsers" | "friends" | "jobs" | "finished">;
+type Slow = Pick<NeedsSources, "browsers" | "desktop" | "friends" | "jobs" | "finished">;
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const epoch = (iso: string): number => Date.parse(iso) || 0;
@@ -118,7 +119,7 @@ export function startNeeds(d: NeedsDeps): Needs {
   const readSlow = (): Promise<void> => (reading ??= (async () => {
     const partial = new Set<NeedKind>();
     const old: Slow = slow ?? { browsers: [], friends: [], jobs: [], finished: [] };
-    const [browsers, friends, jobs, finished] = await Promise.all([
+    const [browsers, desktop, friends, jobs, finished] = await Promise.all([
       read("browser", partial, old.browsers, () => readSessions().flatMap((s) => {
         const wait = waitsFor(s);
         if (!wait) return [];
@@ -130,6 +131,10 @@ export function startNeeds(d: NeedsDeps): Needs {
           ...(held ? { click: held.name } : {}), ...(wait.kind === "ask" ? { asked: s.ask! } : {}),
         }];
       })),
+      read("desktop", partial, old.desktop, () => {
+        const note = readDesktopNote();
+        return note && { ...note, managerId: chatOf(note.agent?.id ?? null) };
+      }),
       read("friend", partial, old.friends, () => friendsAsking(now())),
       read("job", partial, old.jobs, failedJobs),
       read("finished", partial, old.finished, () => {
@@ -137,8 +142,8 @@ export function startNeeds(d: NeedsDeps): Needs {
         if (!complete) partial.add("finished");
         return items;
       }),
-    ] satisfies [Promise<Slow["browsers"]>, Promise<Slow["friends"]>, Promise<Slow["jobs"]>, Promise<Slow["finished"]>]);
-    slow = { browsers, friends, jobs, finished };
+    ] satisfies [Promise<Slow["browsers"]>, Promise<Slow["desktop"]>, Promise<Slow["friends"]>, Promise<Slow["jobs"]>, Promise<Slow["finished"]>]);
+    slow = { browsers, desktop, friends, jobs, finished };
     slowPartial = partial;
   })().finally(() => { reading = null; }));
 

@@ -1,0 +1,145 @@
+import { type Helper, HelperError, type HelperEvent } from "../desktop/desktop.client.ts";
+import type { EnableResult } from "../desktop/desktop.install.ts";
+import type { Grants, Reason } from "../desktop/desktop.types.ts";
+import { type BrokerDeps, errorText } from "./desktop.deps.ts";
+
+// The one connection to the Desktop helper: made when somebody needs it, replaced when its version is old, one at a time.
+
+export interface LinkOwner {
+  /** Why nothing may be connected now; null = go. */
+  blocked(): Reason | null;
+  /** Nobody uses the Mac, so the helper may be replaced. */
+  free(): boolean;
+  install(): Promise<EnableResult>;
+  opened(helper: Helper, grants: Grants): void;
+  event(event: Exclude<HelperEvent, { ev: "gone" }>): void;
+  gone(): void;
+}
+
+export interface Link {
+  live(): Helper | null;
+  opening(): boolean;
+  /** The connection, made if there is none. */
+  ensure(): Promise<Helper>;
+  /** Ends the helper and connects to a new one: macOS may keep a permission's old answer per process. */
+  restart(): Promise<Helper>;
+  close(): void;
+  /** Replaces an old helper that was in use until now. */
+  tick(): void;
+}
+
+interface Dialled {
+  helper: Helper;
+  version: string;
+  grants: Grants;
+}
+
+export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner: LinkOwner): Link {
+  let live: Helper | null = null;
+  let opening: Promise<Helper> | null = null;
+  /** Counts the connections: what an older one still says is not heard. */
+  let current = 0;
+  /** An old helper is in use; it is replaced once nobody holds the Mac. */
+  let old = false;
+  /** Tried once per process: a helper that still differs is used as it is. */
+  let replaced = false;
+  let failure = "";
+
+  const givenUp = () => new HelperError("helper", "the connection was given up while it was made");
+
+  async function dial(gen: number): Promise<Dialled> {
+    let helper: Helper | null = null;
+    helper = await deps.connect((event) => {
+      if (gen !== current) return;
+      if (event.ev !== "gone") return owner.event(event);
+      if (!live || live !== helper) return; // still at hello, which fails by itself
+      live = null;
+      owner.gone();
+    });
+    try {
+      const { version, grants } = await helper.call<Omit<Dialled, "helper">>("hello");
+      if (typeof version !== "string" || !grants) throw new HelperError("helper", "the Desktop helper answered hello without a version or permissions");
+      if (gen !== current) throw givenUp();
+      return { helper, version, grants };
+    } catch (err) {
+      helper.close();
+      throw err;
+    }
+  }
+
+  async function open(gen: number): Promise<Helper> {
+    let made = await dial(gen);
+    const want = deps.version();
+    if (want && made.version !== want && !replaced) {
+      old = !owner.free();
+      if (!old) {
+        replaced = true;
+        made.helper.close();
+        const r = await owner.install();
+        if (!r.ok) throw new HelperError("helper", `the Desktop helper could not be replaced (${r.why}): ${r.detail}`);
+        if (gen !== current) throw givenUp();
+        made = await dial(gen);
+      }
+    }
+    live = made.helper;
+    owner.opened(made.helper, made.grants);
+    return made.helper;
+  }
+
+  function begin(first: Promise<unknown> = Promise.resolve()): Promise<Helper> {
+    const gen = ++current;
+    const mine = first.then(() => {
+      if (gen !== current) throw givenUp();
+      return open(gen);
+    });
+    opening = mine;
+    const done = () => {
+      if (opening === mine) opening = null;
+    };
+    mine.then(
+      () => {
+        done();
+        failure = "";
+      },
+      (err) => {
+        done();
+        // A lasting failure is one line, not one for every try.
+        if (errorText(err) !== failure) console.error(`desktop: no connection to the helper: ${(failure = errorText(err))}`);
+      },
+    );
+    return mine;
+  }
+
+  const assertFree = () => {
+    const why = owner.blocked();
+    if (why) throw new HelperError(why, `Desktop does not connect now: ${why}`);
+  };
+  const close = () => {
+    current++;
+    live?.close();
+    live = opening = null;
+  };
+
+  return {
+    live: () => live,
+    opening: () => opening !== null,
+    async ensure() {
+      assertFree();
+      return live ?? opening ?? begin();
+    },
+    async restart() {
+      assertFree();
+      const before = live;
+      live = null;
+      const quit = before?.call("quit").catch((err) => console.warn(`desktop: quit: ${errorText(err)}`)).then(() => before.close());
+      return begin(quit);
+    },
+    close,
+    tick() {
+      if (!old || !live || opening || !owner.free()) return;
+      old = false;
+      close();
+      begin().catch(() => {}); // logged in begin
+    },
+  };
+}

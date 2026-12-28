@@ -3,7 +3,9 @@ import { updateSession } from "../browser/browser.registry.ts";
 import type { Runner } from "../browser/browser.runner.ts";
 import { isSeenId } from "../browser/browser.seen.ts";
 import { streamOff } from "../browser/browser.session.ts";
+import { DESKTOP_ID } from "../desktop/desktop.types.ts";
 import { openSeenUpstream } from "./browser.seen.view.ts";
+import { openDesktopUpstream, type DesktopSource } from "./desktop.stream.ts";
 
 // The upstream end of the live view: one WebSocket to a session's agent-browser stream (enabled only while someone
 // watches), ack-paced at a rate the broker sets, and the backpressure check for frames on a hub socket.
@@ -120,7 +122,12 @@ async function disableStream(run: Runner, id: string): Promise<void> {
  * agent-browser refuses a foreign one). The port goes into the session file while the stream is on, so the reaper can
  * tell a dead stream.
  */
-export async function openUpstream(id: string, run: Runner, on: UpstreamEvents, o: { maxFps?: number; openMs?: number } = {}): Promise<Upstream> {
+export async function openUpstream(id: string, run: Runner, on: UpstreamEvents, o: { maxFps?: number; openMs?: number; desktop?: DesktopSource } = {}): Promise<Upstream> {
+  // The Mac's own picture comes from the Desktop helper, not from a browser.
+  if (id === DESKTOP_ID) {
+    if (!o.desktop) throw new Error(`no source for the live picture ${id}`);
+    return openDesktopUpstream(on, { maxFps: o.maxFps, source: o.desktop });
+  }
   // A browser we only detected has no agent-browser stream: its read-only view comes straight from its own debug port.
   if (isSeenId(id)) return openSeenUpstream(id, on, { openMs: o.openMs });
   const openMs = o.openMs ?? UPSTREAM_OPEN_MS;

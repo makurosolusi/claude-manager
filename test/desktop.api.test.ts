@@ -1,0 +1,205 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { type HelperEvent, type HelperMethod } from "../src/desktop/desktop.client.ts";
+import type { EnableResult } from "../src/desktop/desktop.install.ts";
+import type { Probe } from "../src/desktop/desktop.types.ts";
+import { markActor } from "../src/server/access.guard.ts";
+import { API_MODULES, isWriteRoute } from "../src/server/api.routes.ts";
+import { desktopApiDeps, desktopModule } from "../src/server/desktop.api.ts";
+import { createDesktopBroker } from "../src/server/desktop.broker.ts";
+import type { BrokerDeps } from "../src/server/desktop.deps.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
+import type { WriteSession } from "../src/server/write.guard.ts";
+import { useTempHome } from "./test.home.ts";
+
+// The Desktop routes on a real broker with a fake helper. What the broker decides is tested in desktop.broker.test.ts.
+
+useTempHome();
+// test-only values
+const TOKEN = "k".repeat(64);
+const PORT = 4569;
+const BASE = `http://127.0.0.1:${PORT}`;
+const SESSION: WriteSession = { token: TOKEN, readOnly: false };
+const AGENT = { id: "agent-a", name: "Alpha" };
+const PROBE: Probe = { hash: "h", pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", crop: "Y3JvcA==", target: { role: "AXButton", subrole: "", name: "Send", help: "", context: [], secure: false, trash: false } };
+
+let calls: HelperMethod[];
+let emit: (e: HelperEvent) => void;
+let enabled: boolean;
+let supported: boolean;
+let enableResult: EnableResult;
+let stopped: boolean;
+let elsewhere: boolean;
+const saved = { ...desktopApiDeps };
+const savedError = console.error;
+
+beforeEach(() => {
+  calls = [];
+  enabled = supported = true;
+  enableResult = { ok: true };
+  stopped = elsewhere = false;
+  console.error = () => {};
+  const replies: Partial<Record<HelperMethod, unknown>> = {
+    hello: { version: "1", grants: { ax: true, screen: true } }, grants: { ax: true, screen: true },
+    see: { snap: { id: "snap-1", app: "Mail", nodes: [], image: Buffer.from("jpeg").toString("base64") } }, probe: { probe: PROBE },
+  };
+  const deps: BrokerDeps = {
+    now: () => 1_000_000, every: () => () => {}, supported: () => supported, supervised: () => true, config: () => ({ enabled, lang: "en" }), version: () => "1",
+    async connect(onEvent) {
+      emit = onEvent;
+      return { call: async <T>(m: HelperMethod) => (calls.push(m), (replies[m] ?? {}) as T), close() {} };
+    },
+    enable: async () => enableResult,
+    disable: async () => ((enabled = false), { ok: true }),
+    resetGrant: async () => true, oldRowOn: () => false, openPane: async () => {}, audit() {}, note: { write() {}, clear() {} },
+    stopped: { read: () => stopped, write: () => void (stopped = true), clear: () => void (stopped = false) },
+  };
+  desktopApiDeps.broker = createDesktopBroker(deps);
+  desktopApiDeps.elsewhere = () => elsewhere;
+});
+afterEach(() => {
+  Object.assign(desktopApiDeps, saved);
+  console.error = savedError;
+  setPrivacy(false);
+});
+
+interface From { by?: string; headers?: Record<string, string> }
+async function post(action: string, body: unknown = {}, from: From = {}) {
+  const path = `/api/desktop/${action}`;
+  const req = new Request(`${BASE}${path}`, { method: "POST", headers: { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json", ...from.headers }, body: JSON.stringify(body) });
+  if (from.by) markActor(req, from.by);
+  const res = await desktopModule.write(req, undefined as never, path, SESSION, PORT);
+  return { status: res.status, body: (await res.json()) as Record<string, any> };
+}
+async function get(path: string, from: From = {}) {
+  const req = new Request(`${BASE}${path}`, { headers: { "x-cm-token": TOKEN, ...from.headers } });
+  if (from.by) markActor(req, from.by);
+  return (await desktopModule.read(undefined as never, new URL(req.url), req, SESSION))!;
+}
+const agent = async (call: Record<string, unknown>) => (await post("agent", { agent: AGENT, ...call }, { by: "manager:abcdef123456" }));
+const send = { verb: "click", snap: "snap-1", at: { ref: 1 } };
+async function openQuestion(): Promise<string> {
+  await agent({ do: "see", image: false });
+  const r = await agent({ do: "act", act: send });
+  return r.body.held.id;
+}
+
+test("the module is registered, and only its known POSTs are writes", () => {
+  expect(API_MODULES.some((m) => m.matches("/api/desktop") && m.matches("/api/desktop/seen"))).toBe(true);
+  for (const a of ["enable", "disable", "stop", "open", "repair", "answer", "allow", "agent"]) expect(isWriteRoute("POST", `/api/desktop/${a}`)).toBe(true);
+  expect(isWriteRoute("GET", "/api/desktop")).toBe(false);
+  expect(isWriteRoute("POST", "/api/desktop/other")).toBe(false);
+  expect(desktopModule.matches("/api/desktops")).toBe(false);
+});
+
+test("a Yes from this Mac is refused with use-card; the card's click lets the action go once", async () => {
+  const id = await openQuestion();
+  expect(await post("answer", { id, yes: true })).toMatchObject({ status: 403, body: { code: "use-card" } });
+  expect((await agent({ do: "wait" })).body.refused).toBe("asking");
+  emit({ ev: "card", ask: id, yes: true });
+  expect((await agent({ do: "act", act: send })).body).toEqual({ ok: true });
+  expect((await agent({ do: "act", act: send })).body.held).toBeDefined();
+  expect(calls.filter((m) => m === "act")).toHaveLength(1);
+});
+
+test("a paired device elsewhere says Yes; the same id twice, or another one, is 409", async () => {
+  const id = await openQuestion();
+  elsewhere = true;
+  expect(await post("answer", { id: "other", yes: true })).toMatchObject({ status: 409, body: { code: "question-changed" } });
+  expect(await post("answer", { id, yes: true })).toMatchObject({ status: 200, body: { state: "working", ask: null, canAnswer: true } });
+  expect((await post("answer", { id, yes: true })).status).toBe(409);
+});
+
+test("No works from this Mac and for an agent; the action is then denied", async () => {
+  const id = await openQuestion();
+  expect(await post("answer", { id, yes: false }, { by: "manager:abcdef123456" })).toMatchObject({ status: 200, body: { notDone: "Send" } });
+  expect((await agent({ do: "act", act: send })).body.refused).toBe("denied");
+});
+
+test("agents and callers in this process may only ask, stop, turn off and say No", async () => {
+  const id = await openQuestion();
+  elsewhere = true; // even then
+  for (const by of ["manager:abcdef123456", "dashboard"]) {
+    for (const [action, body] of [["enable", {}], ["allow", {}], ["open", { which: "ax" }], ["repair", { which: "ax" }], ["answer", { id, yes: true }]] as const) {
+      expect((await post(action, body, { by })).status).toBe(403);
+    }
+  }
+  expect(await post("stop", {}, { by: "manager:abcdef123456" })).toMatchObject({ status: 200, body: { state: "stopped" } });
+  expect((await post("allow", {}, { by: "manager:abcdef123456" })).status).toBe(403);
+  expect(await post("disable", {}, { by: "manager:abcdef123456" })).toMatchObject({ status: 200, body: { state: "off" } });
+});
+
+test("a write without the page's token or from another site does not count", async () => {
+  expect((await post("stop", {}, { headers: { "x-cm-token": "wrong" } })).status).toBe(403);
+  expect((await post("stop", {}, { headers: { origin: "https://example.com" } })).status).toBe(403);
+  expect(stopped).toBe(false);
+});
+
+test("Allow again: a card on this Mac, at once from elsewhere", async () => {
+  await agent({ do: "see", image: true });
+  await post("stop");
+  expect(await post("allow")).toEqual({ status: 202, body: { card: true } });
+  expect(stopped).toBe(true);
+  elsewhere = true;
+  expect(await post("allow")).toMatchObject({ status: 200, body: { state: "ready" } });
+  expect(stopped).toBe(false);
+});
+
+test("turning on: 409 without the service, a plain status on Linux, the installer's reason otherwise", async () => {
+  enableResult = { ok: false, why: "no-service", detail: "not a service" };
+  expect(await post("enable")).toMatchObject({ status: 409, body: { code: "no-service" } });
+  enableResult = { ok: false, why: "sign", detail: "codesign: exit 1" };
+  expect(await post("enable")).toMatchObject({ status: 500, body: { error: "codesign: exit 1", code: "sign" } });
+  supported = false;
+  calls = [];
+  expect(await post("enable")).toMatchObject({ status: 200, body: { state: "unsupported" } });
+  expect((await get("/api/desktop")).status).toBe(200);
+  expect(calls).toEqual([]);
+});
+
+test("open and repair check their permission name and need Desktop on", async () => {
+  expect((await post("open", { which: "camera" })).status).toBe(400);
+  expect((await post("open", { which: "ax" })).status).toBe(200);
+  expect((await post("repair", {})).status).toBe(400);
+  enabled = false;
+  expect((await post("open", { which: "ax" })).status).toBe(409);
+});
+
+test("the last picture: for the page's img, never cached, gone after Stop", async () => {
+  expect((await get("/api/desktop/seen")).status).toBe(404);
+  expect((await agent({ do: "see", image: false })).body.snap.image).toBeUndefined();
+  const img = await get("/api/desktop/seen", { headers: { "sec-fetch-site": "same-origin" } });
+  expect([img.status, img.headers.get("content-type"), img.headers.get("cache-control"), await img.text()]).toEqual([200, "image/jpeg", "no-store", "jpeg"]);
+  expect((await get("/api/desktop/seen", { by: "manager:abcdef123456" })).status).toBe(403);
+  setPrivacy(true);
+  expect((await get("/api/desktop/seen")).status).toBe(403);
+  setPrivacy(false);
+  await post("stop");
+  expect((await get("/api/desktop/seen")).status).toBe(404);
+});
+
+test("the status needs the token; the question's picture is only for the owner's page, names go in privacy mode", async () => {
+  expect((await get("/api/desktop", { headers: { "x-cm-token": "wrong" } })).status).toBe(403);
+  await openQuestion();
+  const page = (await (await get("/api/desktop")).json()) as Record<string, any>;
+  expect(page).toMatchObject({ state: "asking", canAnswer: false, canWatch: false, ask: { name: "Send", crop: "Y3JvcA==" }, user: AGENT });
+  expect(((await (await get("/api/desktop", { by: "manager:abcdef123456" })).json()) as Record<string, any>).ask.crop).toBeUndefined();
+  setPrivacy(true);
+  const hidden = await (await get("/api/desktop")).text();
+  expect(hidden).not.toContain("Send");
+  expect(hidden).not.toContain("crop");
+  expect((await get("/api/desktop/other")).status).toBe(404);
+});
+
+test("malformed agent calls are 200 with bad-input, and never reach the helper", async () => {
+  const bad: unknown[] = [
+    [], "x", null, {}, { agent: AGENT }, { agent: AGENT, do: "fly" }, { agent: { id: "a" }, do: "wait" }, { agent: { id: "", name: "x" }, do: "wait" },
+    { agent: { id: "a".repeat(101), name: "x" }, do: "wait" }, { agent: { id: "a", name: 5 }, do: "wait" }, { agent: AGENT, do: "see" }, { agent: AGENT, do: "act" },
+    { agent: AGENT, do: "act", act: { verb: "click", at: { ref: 1 } } }, { agent: AGENT, do: "act", act: { verb: "type", snap: "s", text: "x".repeat(2_001) } },
+  ];
+  for (const body of bad) {
+    const r = await post("agent", body);
+    expect([r.status, r.body.ok, r.body.refused]).toEqual([200, false, "bad-input"]);
+    expect(r.body.message).toContain("Correct it and run the command again.");
+  }
+  expect(calls).toEqual([]);
+});

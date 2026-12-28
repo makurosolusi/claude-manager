@@ -1,5 +1,6 @@
 import type { WorkView } from "../board/work.state.ts";
 import { isPermissionName } from "../browser/browser.permissions.text.ts";
+import type { Act, DesktopNote } from "../desktop/desktop.types.ts";
 import type { Approval } from "../host/approvals.ts";
 import { cleanLine } from "../nodes/nodes.text.ts";
 import type { PolicyRequest } from "../policy/policy.types.ts";
@@ -37,6 +38,7 @@ const TO_CHECK = "Finished, waits for your check.";
 export const PUT_OFF: Record<NeedKind, { later: boolean; dismiss: boolean }> = {
   approval: { later: false, dismiss: false },
   browser: { later: false, dismiss: false },
+  desktop: { later: false, dismiss: false },
   question: { later: true, dismiss: true },
   crash: { later: false, dismiss: true },
   budget: { later: true, dismiss: false },
@@ -46,7 +48,7 @@ export const PUT_OFF: Record<NeedKind, { later: boolean; dismiss: boolean }> = {
   finished: { later: true, dismiss: true },
 };
 
-const ORDER: readonly NeedKind[] = ["approval", "browser", "question", "crash", "budget", "friend", "tool", "job", "finished"];
+const ORDER: readonly NeedKind[] = ["approval", "browser", "desktop", "question", "crash", "budget", "friend", "tool", "job", "finished"];
 /** Kinds that are something gone wrong. */
 const DANGER: ReadonlySet<NeedKind> = new Set<NeedKind>(["crash", "job"]);
 
@@ -57,6 +59,8 @@ export interface NeedsSources {
   requests: readonly Pick<PolicyRequest, "id" | "managerId" | "reasons" | "createdAt">[];
   /** `agent`: whose browser it is, as `name` says it; null for the owner's own. `click`: the name of a held click; `asked`: a site's question. */
   browsers: readonly { id: string; managerId: string | null; name: string; agent: string | null; why: string; at: number; click?: string; asked?: { origin: string; wants: readonly string[] } }[];
+  /** The open question or lost permission of Desktop (desktop.note.ts). */
+  desktop?: (DesktopNote & { managerId: string | null }) | null;
   /** Open ones. */
   questions: readonly OwnerQuestion[];
   /** Tasks parked on him without a question of their own. */
@@ -148,6 +152,25 @@ function browserEntry(b: NeedsSources["browsers"][number]): Entry {
   return entry("browser", { ...base, detail: why, ...say("browser", { agent, why }) });
 }
 
+/** The words of host.say.ts for what a Desktop question is about to do, and for the macOS permissions. */
+const DESKTOP_VERB: Record<Act["verb"], string> = { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press" };
+const DESKTOP_GRANT: Record<string, string> = { ax: "Accessibility", screen: "Screen Recording" };
+
+function desktopEntry(n: NonNullable<NeedsSources["desktop"]>): Entry {
+  const base = { key: `desktop:${n.id}`, at: n.at, managerId: n.managerId, taskId: null };
+  const name = line(n.name);
+  if (n.kind === "grant") {
+    const lost = Object.hasOwn(DESKTOP_GRANT, name) ? { detail: `macOS turned off ${DESKTOP_GRANT[name]}.` } : {};
+    return entry("desktop", { ...base, title: "Desktop needs a permission", ...lost, ...say("desktop-grant", { which: name }) });
+  }
+  const agent = (n.agent && line(n.agent.name)) || null;
+  const app = line(n.app);
+  return entry("desktop", {
+    ...base, title: `${agent ?? "An agent"} asks about this Mac`, detail: `${n.verb ? DESKTOP_VERB[n.verb] : "Use"} "${name}" in ${app}?`,
+    ...say("desktop-click", { agent, verb: n.verb ?? "other", name, app }),
+  });
+}
+
 /** A task parked on him, with no question filed; a finished one waits for his check. */
 function parkedEntry(t: NeedsSources["parked"][number]): Entry {
   return entry("question", {
@@ -208,6 +231,7 @@ export function buildNeeds(s: NeedsSources, snoozes: ReadonlyMap<string, number>
     ...s.approvals.map(approvalEntry),
     ...s.requests.map(requestEntry),
     ...s.browsers.map(browserEntry),
+    ...(s.desktop ? [desktopEntry(s.desktop)] : []),
     ...s.questions.map(questionEntry),
     ...s.parked.map(parkedEntry),
     ...s.chats.flatMap(chatEntry),

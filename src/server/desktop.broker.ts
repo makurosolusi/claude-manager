@@ -1,0 +1,628 @@
+import { randomUUID } from "node:crypto";
+import { type Helper, HelperError, type HelperMethod } from "../desktop/desktop.client.ts";
+import { askKey, judge, nameOf } from "../desktop/desktop.gate.ts";
+import type { DisableResult, EnableResult } from "../desktop/desktop.install.ts";
+import { createLock } from "../desktop/desktop.lock.ts";
+import { type Act, type ActResult, type Agent, type AgentCall, ASK_MS, type Ask, type DesktopStatus, IDLE_MS, type Probe, QUIET_MS, type Reason, type Risk, type Snap, type State, type Verdict, type Which } from "../desktop/desktop.types.ts";
+import { createAsks } from "./desktop.asks.ts";
+import { type BrokerDeps, errorText, realBrokerDeps } from "./desktop.deps.ts";
+import { createLink } from "./desktop.link.ts";
+import { allowTitle, askTitle, halfDone, refusal, type Refusal } from "./desktop.say.ts";
+import { createSetup } from "./desktop.setup.ts";
+
+// Decides whether an agent may use this Mac's mouse and keyboard right now (docs/plans/desktop-build-t2081.md, section 10).
+// Everything is in memory except the Stop. A doubt refuses: nothing here ever lets an action go because a check failed.
+
+const TICK_MS = 1_000;
+/** How long a lost connection is made again, once a tick. */
+const RECONNECT_MS = 10_000;
+
+/** What the page shows; who may answer and watch depends on the request (desktop.api.ts). */
+export type DesktopView = Omit<DesktopStatus, "canAnswer" | "canWatch">;
+
+export function createDesktopBroker(deps: BrokerDeps) {
+  const asks = createAsks(deps.now);
+  let lock = createLock(deps.now);
+  let lastHolder: string | null = null;
+  let freedAt = 0;
+  let snap: { id: string; agent: string } | null = null;
+  let seen: { image: string; app: string; at: number } | null = null;
+  let action: DesktopStatus["action"] = null;
+  let allowCard: { id: string; until: number } | null = null;
+  let pausedUntil = 0;
+  let lockedHeard = false;
+  let stoppedHere = false;
+  /** The helper still has to be told that he allowed it again. */
+  let resumeDue = false;
+  let stopSent: Promise<unknown> = Promise.resolve();
+  let disabling = false;
+  let resetFailed = false;
+  let installing: Promise<EnableResult> | null = null;
+  let viewers = 0;
+  let wasOn = false;
+  let lastNeed = 0;
+  let reconnectUntil = 0;
+  /** The connection the open question was drawn on. */
+  let drawnOn: Helper | null = null;
+  let noteKey: string | undefined;
+  let untick: (() => void) | null = null;
+  let tail: Promise<unknown> = Promise.resolve();
+  /** Counts every Stop: work begun before one never goes on after it. */
+  let epoch = 0;
+  const cuts = new Set<(err: Error) => void>();
+  const said = new Map<string, string>();
+
+  /** A failure that lasts is one line, not one for every try. */
+  function logOnce(what: string, err: unknown | null) {
+    const message = err === null ? "" : errorText(err);
+    if (message && said.get(what) !== message) console.error(`desktop: ${what}: ${message}`);
+    said.set(what, message);
+  }
+
+  function settings(): { enabled: boolean; lang: "en" | "id"; broken: boolean } {
+    try {
+      const s = deps.config();
+      logOnce("read the settings", null);
+      return { ...s, broken: false };
+    } catch (err) {
+      logOnce("read the settings", err);
+      return { enabled: false, lang: "en", broken: true };
+    }
+  }
+  const on = () => deps.supported() && !disabling && settings().enabled;
+  const isStopped = () => stoppedHere || deps.stopped.read();
+  const isLocked = () => lockedHeard && link.live() !== null;
+  const isPaused = () => deps.now() < pausedUntil;
+  const wanted = () => lock.holder() !== null || viewers > 0 || asks.open() !== null || allowCard !== null || setup.active();
+
+  const link = createLink(deps, {
+    blocked: () => (!deps.supported() ? "unsupported" : !on() ? "off" : !deps.supervised() ? "helper" : null),
+    free: () => lock.holder() === null && viewers === 0 && !asks.open() && !allowCard,
+    install,
+    opened(helper, grants) {
+      lockedHeard = false;
+      snap = null;
+      setup.take(grants);
+      if (isStopped()) tell(helper, "stop");
+      else if (resumeDue) tell(helper, "resume");
+      drawCard();
+      syncNote();
+    },
+    event(event) {
+      sync();
+      if (event.ev === "owner") pause();
+      else if (event.ev === "stop") stop();
+      else if (event.ev === "grants") setup.take(event);
+      else if (event.ev === "card") cardAnswer(event.ask, event.yes);
+      else {
+        lockedHeard = event.locked;
+        snap = null;
+        drawnOn = null;
+        drawCard();
+      }
+      syncNote();
+    },
+    gone() {
+      snap = null;
+      drawnOn = null;
+      if (!wanted()) return;
+      reconnectUntil = deps.now() + RECONNECT_MS;
+      connect();
+      wake();
+    },
+  });
+  const setup = createSetup(deps, link);
+
+  const connect = () => void link.ensure().catch(() => {}); // logged by the link
+
+  function tell(helper: Helper, m: "stop" | "resume"): Promise<unknown> {
+    return helper.call(m).then(
+      () => void (m === "resume" && (resumeDue = false)),
+      (err) => console.error(`desktop: ${m}: ${errorText(err)}`),
+    );
+  }
+
+  /** A wait that Stop ends at once, whatever the helper does. */
+  function cuttable<T>(work: Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      cuts.add(reject);
+      work.then(resolve, reject).finally(() => cuts.delete(reject));
+    });
+  }
+  function request<T>(m: HelperMethod, fields: Record<string, unknown>): Promise<T> {
+    const helper = link.live();
+    return helper ? cuttable(helper.call<T>(m, fields)) : Promise.reject(new HelperError("helper", `${m}: the connection to the Desktop helper is closed`));
+  }
+
+  // ---- time ----
+
+  function wake() {
+    lastNeed = deps.now();
+    untick ??= deps.every(TICK_MS, tick);
+  }
+
+  function tick() {
+    sync();
+    if (wanted()) lastNeed = deps.now();
+    if (on()) {
+      setup.tick(link.live() !== null && lock.holder() === null && viewers === 0 && !allowCard);
+      link.tick();
+      if (!link.live() && !link.opening() && wanted() && deps.now() < reconnectUntil) connect();
+      drawCard();
+    }
+    if (deps.now() - lastNeed < IDLE_MS) return;
+    link.close();
+    untick?.();
+    untick = null;
+  }
+
+  /** Brings everything that ends by itself up to now. Called before every decision. */
+  function sync() {
+    const isOn = on();
+    if (wasOn && !isOn) turnedOff();
+    wasOn = isOn;
+    if (isOn && !stoppedHere && deps.stopped.read()) {
+      stoppedHere = true; // by another process, or before the restart
+      halt();
+    }
+    const q = asks.open();
+    if (q && deps.now() >= q.until) settle(false, false);
+    if (allowCard && deps.now() >= allowCard.until) allowCard = null;
+    const holder = lock.holder();
+    if (holder && (asks.open() || isLocked() || isPaused())) lock.touch(holder);
+    holderChanged();
+    if (seen && !holder && deps.now() - freedAt >= IDLE_MS) seen = null;
+    syncNote();
+  }
+
+  function holderChanged() {
+    const id = lock.holder()?.id ?? null;
+    if (id === lastHolder) return;
+    lastHolder = id;
+    snap = action = null;
+    if (id === null) freedAt = deps.now();
+  }
+
+  /** The file "Needs you" is built from: a lost permission or the open question. */
+  function syncNote() {
+    if (!deps.supervised()) return; // it belongs to the service's dashboard
+    const lost = on() ? setup.lost() : null;
+    const q = asks.open();
+    const key = lost ? `grant-${lost}` : (q?.id ?? "");
+    if (key === noteKey) return;
+    noteKey = key;
+    try {
+      if (lost) deps.note.write({ kind: "grant", id: key, agent: null, verb: null, name: lost, app: "", at: deps.now() });
+      else if (q) deps.note.write({ kind: "ask", id: q.id, agent: q.agent, verb: q.verb, name: q.name, app: q.app, at: q.at });
+      else deps.note.clear();
+      logOnce("write the note", null);
+    } catch (err) {
+      noteKey = undefined; // tried again at the next tick
+      logOnce("write the note", err);
+    }
+  }
+
+  // ---- stop ----
+
+  /** Ends all work now. Nothing in here waits. */
+  function halt() {
+    epoch++;
+    asks.clear();
+    allowCard = drawnOn = null;
+    lock = createLock(deps.now);
+    lastHolder = null;
+    snap = seen = action = null;
+    pausedUntil = 0;
+    resumeDue = false;
+    const helper = link.live();
+    if (helper) stopSent = tell(helper, "stop"); // it closes its card too
+    for (const cut of [...cuts]) cut(new HelperError("stopped", "stopped"));
+    cuts.clear();
+    syncNote();
+  }
+
+  function stop(): void {
+    if (!deps.supported()) return;
+    const { enabled, broken } = settings();
+    const first = !isStopped();
+    if (enabled || broken) stoppedHere = true;
+    halt();
+    if (!stoppedHere) return;
+    try {
+      deps.stopped.write();
+    } catch (err) {
+      console.error(`desktop: keep the Stop over a restart: ${errorText(err)}`);
+    }
+    if (first) deps.audit({ verb: "stop", decision: "deny", agent: null, note: "stopped" });
+  }
+
+  /** The setting was turned off elsewhere (another process, a hand in config.json). */
+  function turnedOff() {
+    halt();
+    link.close();
+    setup.reset();
+  }
+
+  /** Throws when the Stop cannot be taken back: then it stays. */
+  function resume() {
+    deps.stopped.clear();
+    stoppedHere = false;
+    allowCard = null;
+    resumeDue = true;
+    const helper = link.live();
+    if (helper) void tell(helper, "resume");
+  }
+
+  /** [Allow again]. "card": the owner is asked on this Mac. */
+  async function allow(elsewhere: boolean): Promise<"done" | "card"> {
+    sync();
+    wake();
+    if (!on() || !isStopped()) return "done";
+    if (elsewhere) {
+      resume();
+      return "done";
+    }
+    const card = (allowCard = { id: randomUUID(), until: deps.now() + ASK_MS });
+    const { lang } = settings();
+    try {
+      const helper = await link.ensure();
+      if (allowCard === card) await helper.call("card", { ask: card.id, kind: "allow", title: allowTitle(lang), lang, agent: "", app: "", name: "", until: card.until });
+    } catch (err) {
+      if (allowCard === card) allowCard = null;
+      throw new Error(`show the card on this Mac: ${errorText(err)}`, { cause: err });
+    }
+    return "card";
+  }
+
+  // ---- the owner's answer ----
+
+  function drawCard() {
+    const q = asks.open();
+    const helper = link.live();
+    if (!q || !helper || drawnOn === helper || isLocked()) return;
+    drawnOn = helper;
+    const { lang } = settings();
+    helper.call("card", { ask: q.id, kind: "ask", title: askTitle(q, lang), lang, agent: q.agent.name, app: q.app, name: q.name, until: q.until, ...(q.crop ? { crop: q.crop } : {}) }).then(
+      () => logOnce("draw the card", null),
+      (err) => {
+        if (asks.open()?.id !== q.id) return;
+        logOnce("draw the card", err);
+        if (drawnOn === helper) drawnOn = null; // tried again at the next tick
+        if (err instanceof HelperError && err.code === "permission") void setup.poll().then(syncNote);
+      },
+    );
+  }
+
+  function closeCard(id: string) {
+    link.live()?.call("card-close", { ask: id }).catch((err) => console.warn(`desktop: card-close: ${errorText(err)}`));
+  }
+
+  function settle(yes: boolean, onCard: boolean) {
+    const q = asks.settle(yes);
+    if (!q) return;
+    drawnOn = null;
+    deps.audit({ verb: "answer", decision: yes ? "allow" : "deny", agent: q.agent, app: q.app, note: q.risk });
+    if (!onCard) closeCard(q.id);
+    syncNote();
+  }
+
+  function cardAnswer(id: string, yes: boolean) {
+    if (asks.open()?.id === id) return settle(yes, true);
+    if (allowCard?.id !== id) return;
+    allowCard = null;
+    if (!yes) return;
+    try {
+      resume();
+    } catch (err) {
+      console.error(`desktop: allow again: ${errorText(err)}`);
+    }
+  }
+
+  /** False: that question is not open any more. */
+  function answer(id: string, yes: boolean): boolean {
+    sync();
+    if (asks.open()?.id !== id) return false;
+    settle(yes, false);
+    return true;
+  }
+
+  // ---- one agent call ----
+
+  function pause() {
+    if (!lock.holder()) return;
+    pausedUntil = deps.now() + QUIET_MS;
+    snap = null;
+  }
+
+  function blocked(): Reason | null {
+    if (!deps.supported()) return "unsupported";
+    if (!on()) return "off";
+    const g = setup.grants();
+    if (g && !(g.ax && g.screen)) return "permission";
+    if (isLocked()) return "locked";
+    return isStopped() ? "stopped" : null;
+  }
+
+  /** Every check, in the plan's order; the first that hits wins. Takes the lock, or a place in the queue. */
+  function check(agent: Agent): Refusal | null {
+    sync();
+    const why = blocked();
+    if (why) return refusal(why);
+    const n = lock.take(agent);
+    holderChanged();
+    if (n > 0) return refusal("busy", { name: lock.holder()?.name, n });
+    return asks.open() ? refusal("asking") : isPaused() ? refusal("paused") : null;
+  }
+
+  /** The same checks after a wait on the helper. The lock is not taken anew: whoever lost it must look again. */
+  function recheck(agent: Agent, was: number): Refusal | null {
+    sync();
+    const why = blocked();
+    if (why) return refusal(why);
+    const holder = lock.holder();
+    if (epoch !== was || !holder) return refusal("see-first");
+    if (holder.id !== agent.id) return refusal("busy", { name: holder.name, n: lock.queue().findIndex((a) => a.id === agent.id) + 1 || lock.queue().length + 1 });
+    return asks.open() ? refusal("asking") : isPaused() ? refusal("paused") : null;
+  }
+
+  /** What a failed call means for everybody, and what this agent reads. */
+  function failed(m: HelperMethod, err: unknown, was: number): Refusal {
+    sync();
+    if (epoch !== was) return refusal(blocked() ?? "see-first");
+    const code = err instanceof HelperError ? err.code : "helper";
+    const typed = err instanceof HelperError ? err.typed : undefined;
+    if (code === "helper") console.error(`desktop: ${m}: ${errorText(err)}`);
+    if (code === "paused") pause();
+    if (code === "see-first" || code === "changed") snap = null;
+    if (code === "locked") {
+      lockedHeard = true;
+      snap = null;
+    }
+    if (code === "permission") void setup.poll().then(syncNote);
+    if (code === "stopped") stop();
+    return refusal(code, { typed, ...(code === "bad-input" ? { what: errorText(err) } : {}) });
+  }
+
+  async function admit(agent: Agent): Promise<Refusal | null> {
+    sync();
+    if (blocked() === "permission") await cuttable(setup.poll()).catch(() => {}); // cut by Stop: the check below says so
+    const refused = check(agent);
+    if (refused || link.live()) return refused;
+    try {
+      await cuttable(link.ensure());
+    } catch {
+      sync();
+      return refusal(blocked() ?? "helper"); // logged by the link
+    }
+    return check(agent);
+  }
+
+  async function see(agent: Agent, withImage: boolean): Promise<ActResult> {
+    const was = epoch;
+    let got: Snap;
+    try {
+      got = (await request<{ snap: Snap }>("see", { image: true })).snap;
+    } catch (err) {
+      return failed("see", err, was);
+    }
+    const now = recheck(agent, was);
+    if (now) return now;
+    const { image, ...rest } = got;
+    snap = { id: got.id, agent: agent.id };
+    if (image) seen = { image, app: got.app, at: deps.now() };
+    action = { verb: "see", name: "", app: got.app };
+    deps.audit({ verb: "see", decision: "allow", agent, app: got.app });
+    return { ok: true, snap: withImage ? got : rest };
+  }
+
+  async function act(agent: Agent, a: Act): Promise<ActResult> {
+    const was = epoch;
+    const stale = () => snap?.id !== a.snap || snap.agent !== agent.id;
+    if (stale()) return refusal("see-first");
+    let probe: Probe;
+    try {
+      probe = (await request<{ probe: Probe }>("probe", { act: a })).probe;
+    } catch (err) {
+      return failed("probe", err, was);
+    }
+    const now = recheck(agent, was) ?? (stale() ? refusal("see-first") : null);
+    if (now) return now;
+
+    const no = (reason: Reason) => {
+      deps.audit({ verb: a.verb, decision: "deny", agent, app: probe?.app, note: reason });
+      return refusal(reason);
+    };
+    let key: string;
+    let verdict: Verdict;
+    try {
+      key = askKey(agent, a, probe);
+      verdict = asks.refused(key) ? { refuse: "denied" } : judge(a, probe, asks.yes(), agent);
+    } catch {
+      return no("helper"); // a probe the rules cannot read; its text is not logged, it may quote the screen
+    }
+    if ("refuse" in verdict) return no(verdict.refuse);
+    if ("ask" in verdict) return { ok: false, held: openQuestion(agent, a, key, verdict.ask, verdict.name, probe) };
+
+    asks.spend(key);
+    action = { verb: a.verb, name: nameOf(probe.target) || (a.verb === "key" ? a.keys : ""), app: probe.app };
+    const log = (typed?: number, note?: Reason) => deps.audit({ verb: a.verb, decision: "allow", agent, app: probe.app, ...(typed === undefined ? {} : { typed }), ...(note ? { note } : {}) });
+    try {
+      const { typed } = await request<{ typed?: number }>("act", { act: a, expect: probe.hash });
+      log(typed);
+      sync();
+      if (epoch !== was) return refusal(blocked() ?? "see-first", { typed });
+      lock.touch(agent);
+      asks.tellOnce(agent.id); // it went on: an older No is no news any more
+      return { ok: true, ...(typed === undefined ? {} : { typed }) };
+    } catch (err) {
+      const r = failed("act", err, was);
+      log(r.typed, r.refused);
+      if (r.refused !== "helper") return r;
+      snap = null;
+      return halfDone(r.typed);
+    }
+  }
+
+  /** Asks the owner; what the agent gets back has no picture. */
+  function openQuestion(agent: Agent, a: Act, key: string, risk: Risk, name: string, probe: Probe): Ask {
+    const { crop, ...held } = asks.ask({ key, agent, verb: a.verb, risk, name, app: probe.app, ...(probe.crop ? { crop: probe.crop } : {}) });
+    drawnOn = null;
+    deps.audit({ verb: a.verb, decision: "ask", agent, app: probe.app, note: risk });
+    syncNote();
+    drawCard();
+    return held;
+  }
+
+  async function waitFor(agent: Agent): Promise<ActResult> {
+    sync();
+    if (blocked() === "permission") await cuttable(setup.poll()).catch(() => {}); // as in admit
+    sync();
+    if (!blocked() && asks.tellOnce(agent.id)) return refusal("denied");
+    return check(agent) ?? { ok: true };
+  }
+
+  function release(agent: Agent): ActResult {
+    sync();
+    if (!deps.supported() || !on()) return refusal(deps.supported() ? "off" : "unsupported");
+    const q = asks.open();
+    if (q?.agent.id === agent.id) {
+      asks.drop();
+      closeCard(q.id);
+    }
+    lock.release(agent);
+    holderChanged();
+    syncNote();
+    return { ok: true };
+  }
+
+  async function agentCall(call: AgentCall): Promise<ActResult> {
+    if (on()) wake();
+    const agent: Agent = { id: call.agent.id, name: call.agent.name };
+    if (call.do === "release") return release(agent);
+    if (call.do === "wait") return waitFor(agent);
+    const refused = await admit(agent);
+    if (refused) return refused;
+    // One after the other. A Stop ends the wait of the running one, so the others are answered at once too.
+    const mine = tail.then(() => check(agent) ?? (call.do === "act" ? act(agent, call.act) : see(agent, call.do === "see" && call.image)));
+    tail = mine.catch(() => {}); // its own caller gets the error
+    return mine;
+  }
+
+  // ---- on and off ----
+
+  function install(): Promise<EnableResult> {
+    return (installing ??= deps.enable().finally(() => (installing = null)));
+  }
+
+  async function enable(): Promise<EnableResult> {
+    sync();
+    if (!deps.supported()) return { ok: false, why: "unsupported", detail: "Desktop needs a Mac with macOS 14 or newer." };
+    if (!deps.supervised()) return { ok: false, why: "no-service", detail: "Desktop needs the dashboard to run as a service on this Mac." };
+    if (on() && lock.holder()) return { ok: true }; // a new helper now would cut the agent's work
+    link.close();
+    const r = await install();
+    if (!r.ok) return r;
+    resetFailed = false;
+    sync();
+    wake();
+    connect();
+    return r;
+  }
+
+  /** Throws when the helper could not be removed: Desktop then stays stopped. */
+  async function disable(): Promise<DisableResult> {
+    if (!deps.supported()) return { ok: true };
+    stop();
+    disabling = true;
+    try {
+      await stopSent; // the helper's own time limit ends it
+      sync();
+      await installing?.catch(() => {}); // its caller gets the error; what it installed goes now
+      const r = await deps.disable();
+      resetFailed = !r.ok;
+      deps.stopped.clear();
+      stoppedHere = false;
+      return r;
+    } finally {
+      disabling = false;
+      sync();
+    }
+  }
+
+  // ---- what the page reads ----
+
+  function state(): State {
+    if (!deps.supported()) return "unsupported";
+    if (!on()) return "off";
+    // Before the first answer of the helper only the Stop is certain.
+    if (!setup.complete() && !(setup.grants() === null && isStopped())) return "needs-grant";
+    if (isLocked()) return "locked";
+    if (isStopped()) return "stopped";
+    if (asks.open()) return "asking";
+    if (isPaused()) return "paused";
+    return lock.holder() ? "working" : "ready";
+  }
+
+  function hint(): DesktopStatus["hint"] {
+    if (!deps.supported()) return null;
+    if (resetFailed) return "reset-failed";
+    if (on()) return setup.hint();
+    return deps.supervised() ? null : "no-service";
+  }
+
+  function view(): DesktopView {
+    sync();
+    return {
+      state: state(), grants: setup.grants() ?? { ax: false, screen: false }, lost: setup.lost(), hint: hint(),
+      user: lock.holder(), queue: lock.queue(), action, ask: asks.open(), notDone: asks.notDone(),
+      seen: seen && { at: seen.at, app: seen.app },
+    };
+  }
+
+  /** The view after asking the helper what only it knows. */
+  async function status(): Promise<DesktopView> {
+    sync();
+    if (on()) {
+      wake();
+      if (!setup.complete() || setup.lost()) await setup.poll();
+      else connect();
+    }
+    return view();
+  }
+
+  return {
+    view, status, enable, disable, stop, allow, answer,
+    agent: agentCall,
+    open: (which: Which) => (wake(), setup.open(which)),
+    repair: (which: Which) => (wake(), setup.repair(which)),
+    /** The last window picture an agent got: base64 JPEG. */
+    seen: () => (sync(), seen),
+    /** At the start of the dashboard: a question of the one before it is gone. */
+    start: () => sync(),
+    enabled: () => on(),
+    async frame(): Promise<{ data: string; w: number; h: number }> {
+      const off = () => new HelperError("off", "Desktop is off");
+      if (!on()) throw off();
+      wake();
+      const helper = await link.ensure();
+      const frame = await helper.call<{ data: string; w: number; h: number }>("frame");
+      if (!on()) throw off();
+      return frame;
+    },
+    /** Counts one live viewer until the returned function is called. */
+    watching(): () => void {
+      viewers++;
+      if (on()) wake();
+      let left = false;
+      return () => {
+        if (!left) viewers--;
+        left = true;
+      };
+    },
+  };
+}
+
+export type DesktopBroker = ReturnType<typeof createDesktopBroker>;
+
+/** The one of this process. It connects and writes only when something is asked of it. */
+export const desktop: DesktopBroker = createDesktopBroker(realBrokerDeps());

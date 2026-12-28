@@ -31,6 +31,8 @@ export interface WsData extends HubWsData {
   window?: string | null;
   /** The page is on this computer (own.computer.ts), for sounds only; undefined = the connection does not say. */
   own?: boolean;
+  /** A paired device that is not this Mac (desktop.remote.ts): only such a socket may watch the Mac. Never sent to the page. */
+  elsewhere?: boolean;
   tsubs: Set<string>;
   holders: Map<string, string | null>;
 }

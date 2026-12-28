@@ -130,7 +130,8 @@ describe("stepArg", () => {
 });
 
 describe("live stream page into the saved session", () => {
-  const upstreams = () => createUpstreams({ send: () => {}, refuse: () => {}, canDrive: () => true, deps: () => rig.deps });
+  const desktop = { enabled: () => false, frame: () => Promise.reject(new Error("no desktop here")), watching: () => () => {} };
+  const upstreams = () => createUpstreams({ send: () => {}, refuse: () => {}, canDrive: () => true, deps: () => rig.deps, desktop });
   const tab = (url: string, title: string) => ({ id: "t1", title, url, active: true });
 
   test("the URL and active title are written to the session, once the stream settles", async () => {

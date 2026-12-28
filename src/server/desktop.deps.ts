@@ -1,0 +1,83 @@
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { appDir } from "../app.paths.ts";
+import { managersSettings } from "../config/config.managers.check.ts";
+import { loadConfigSync } from "../config/config.store.ts";
+import { auditDesktop, type DesktopAudit } from "../desktop/desktop.audit.ts";
+import { connectHelper, type Helper, type HelperEvent } from "../desktop/desktop.client.ts";
+import { defaultDesktopDeps, desktopSupported, disableDesktop, type DisableResult, enableDesktop, type EnableResult, oldRowOn, resetGrant } from "../desktop/desktop.install.ts";
+import { clearDesktopNote, writeDesktopNote } from "../desktop/desktop.note.ts";
+import type { DesktopNote, Which } from "../desktop/desktop.types.ts";
+import { type Lang, langOf } from "../lang/lang.ts";
+import { writePrivateFile } from "../mod/mod.state.ts";
+import { runTool } from "../secrets/secrets.run.ts";
+import { isSupervised } from "../service/service.units.ts";
+
+// Everything the Desktop broker does outside its own memory. Tests replace all of it; loading this file does nothing.
+
+export interface BrokerDeps {
+  now(): number;
+  /** Calls `fn` every `ms` until the returned function is called. */
+  every(ms: number, fn: () => void): () => void;
+  supported(): boolean;
+  /** This process is the service's dashboard; the helper answers no other. */
+  supervised(): boolean;
+  /** Throws when config.json cannot be read. */
+  config(): { enabled: boolean; lang: Lang };
+  connect(onEvent: (event: HelperEvent) => void): Promise<Helper>;
+  /** The helper version this program carries; null when it carries none. */
+  version(): string | null;
+  enable(): Promise<EnableResult>;
+  disable(): Promise<DisableResult>;
+  resetGrant(which: Which): Promise<boolean>;
+  oldRowOn(): boolean | null;
+  openPane(which: Which): Promise<void>;
+  audit(line: DesktopAudit): void;
+  note: { write(n: DesktopNote): void; clear(): void };
+  /** The Stop that outlives a restart. */
+  stopped: { read(): boolean; write(): void; clear(): void };
+}
+
+const PANES: Record<Which, string> = { ax: "Privacy_Accessibility", screen: "Privacy_ScreenCapture" };
+const OPEN_TIMEOUT_MS = 10_000;
+const stoppedPath = () => join(appDir(), "desktop", "stopped");
+
+export const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+export const realBrokerDeps = (): BrokerDeps => ({
+  now: Date.now,
+  every(ms, fn) {
+    const timer = setInterval(fn, ms);
+    timer.unref();
+    return () => clearInterval(timer);
+  },
+  supported: () => desktopSupported(),
+  supervised: () => isSupervised(),
+  config() {
+    const config = loadConfigSync();
+    return { enabled: config.desktop?.enabled === true, lang: langOf(managersSettings(config).settings.ownerLanguage) };
+  },
+  connect: (onEvent) => connectHelper(onEvent),
+  version() {
+    const path = join(defaultDesktopDeps().bundle, "version");
+    return existsSync(path) ? readFileSync(path, "utf8").trim() : null;
+  },
+  enable: () => enableDesktop(),
+  disable: () => disableDesktop(),
+  resetGrant: (which) => resetGrant(which),
+  oldRowOn: () => oldRowOn(),
+  async openPane(which) {
+    const r = await runTool(["open", `x-apple.systempreferences:com.apple.preference.security?${PANES[which]}`], "", OPEN_TIMEOUT_MS);
+    if (r.code !== 0) throw new Error(`open System Settings at ${PANES[which]}: exit ${r.code}: ${r.err.trim()}`);
+  },
+  audit(line) {
+    const failed = auditDesktop(line);
+    if (failed) console.error(failed);
+  },
+  note: { write: writeDesktopNote, clear: clearDesktopNote },
+  stopped: {
+    read: () => existsSync(stoppedPath()),
+    write: () => writePrivateFile(stoppedPath(), ""),
+    clear: () => rmSync(stoppedPath(), { force: true }),
+  },
+});

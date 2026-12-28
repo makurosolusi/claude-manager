@@ -1,0 +1,156 @@
+import { badInput } from "../desktop/desktop.gate.ts";
+import type { Act, Agent, AgentCall, DesktopStatus, Which } from "../desktop/desktop.types.ts";
+import { callerOfRequest } from "./access.guard.ts";
+import type { ApiModule } from "./api.routes.ts";
+import { desktop, type DesktopBroker, type DesktopView } from "./desktop.broker.ts";
+import { errorText } from "./desktop.deps.ts";
+import { ownerElsewhere } from "./desktop.remote.ts";
+import { refusal } from "./desktop.say.ts";
+import { hostErrorResponse } from "./managers.service.ts";
+import { checkAsset } from "./notes.privacy.ts";
+import { fail, STATUS, trim } from "./policy.api.ts";
+import { isPrivacy } from "./privacy.state.ts";
+import { checkRead, checkWrite } from "./write.guard.ts";
+
+// The Desktop routes (docs/plans/desktop-build-t2081.md, sections 6 and 10); every decision is made in desktop.broker.ts.
+//   GET  /api/desktop         -> DesktopStatus
+//   GET  /api/desktop/seen    -> the last window picture an agent got (JPEG); let in like a note's picture
+//   POST /api/desktop/enable, /disable, /stop                       -> DesktopStatus
+//   POST /api/desktop/open, /repair { which: "ax"|"screen" }        -> DesktopStatus
+//   POST /api/desktop/answer { id, yes }                            -> DesktopStatus; a Yes only from a paired device elsewhere
+//   POST /api/desktop/allow                                         -> DesktopStatus, or 202 { card: true } on this Mac
+//   POST /api/desktop/agent AgentCall                               -> ActResult, always 200
+// An agent, or anything else in this process, may only ask (agent), stop, turn off and say No.
+
+const BASE = "/api/desktop";
+const SEEN = `${BASE}/seen`;
+const ACTIONS = ["enable", "disable", "stop", "open", "repair", "answer", "allow", "agent"] as const;
+type Action = (typeof ACTIONS)[number];
+/** Open to every caller. "answer" is judged by what it says. */
+const ANYBODY: ReadonlySet<Action> = new Set<Action>(["agent", "stop", "disable", "answer"]);
+const ACCEPTED = 202;
+const FORBIDDEN = 403;
+const AGENT_TEXT_MAX = 100;
+const OWNER_ONLY = "Only the owner does this, on the Desktop page. Ask the owner.";
+
+/** Replaced in tests. */
+export const desktopApiDeps: { broker: DesktopBroker; elsewhere: (req: Request) => boolean } = { broker: desktop, elsewhere: ownerElsewhere };
+
+const actionOf = (path: string) => ACTIONS.find((a) => path === `${BASE}/${a}`);
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isShort = (v: unknown): v is string => typeof v === "string" && v.trim() !== "" && v.length <= AGENT_TEXT_MAX;
+
+/** Names on the screen are left out in privacy mode; the picture of the question is only for the owner's page. */
+function statusFor(req: Request, v: DesktopView): DesktopStatus {
+  const away = desktopApiDeps.elsewhere(req);
+  const status = { ...v, canAnswer: away, canWatch: away };
+  if (v.ask && (isPrivacy() || callerOfRequest(req))) {
+    const { crop: _crop, ...ask } = v.ask;
+    status.ask = ask;
+  }
+  if (!isPrivacy()) return status;
+  return { ...status, ask: status.ask && { ...status.ask, name: "" }, action: status.action && { ...status.action, name: "" }, notDone: null };
+}
+
+/** The call, or what is wrong with it in words for the agent. */
+function agentCallOf(body: unknown): AgentCall | string {
+  if (!isRecord(body)) return "Expected { agent, do }.";
+  const a = body.agent;
+  if (!isRecord(a) || !isShort(a.id) || !isShort(a.name)) return `agent: expected an id and a name of 1 to ${AGENT_TEXT_MAX} characters.`;
+  const agent: Agent = { id: a.id, name: a.name };
+  switch (body.do) {
+    case "see":
+      return typeof body.image === "boolean" ? { agent, do: "see", image: body.image } : "image: expected true or false.";
+    case "act":
+      return badInput(body.act) ?? { agent, do: "act", act: body.act as Act };
+    case "wait":
+    case "release":
+      return { agent, do: body.do };
+    default:
+      return "do: expected see, act, wait or release.";
+  }
+}
+
+async function agentRoute(body: unknown): Promise<Response> {
+  const call = agentCallOf(body);
+  if (typeof call === "string") return Response.json(refusal("bad-input", { what: call }));
+  try {
+    return Response.json(await desktopApiDeps.broker.agent(call));
+  } catch (err) {
+    console.error(`dashboard: desktop ${call.do} failed: ${errorText(err)}`);
+    return Response.json(refusal("helper"));
+  }
+}
+
+function seenResponse(): Response {
+  const seen = desktopApiDeps.broker.seen();
+  if (!seen) return fail(STATUS.notFound, "no picture");
+  return new Response(Buffer.from(seen.image, "base64"), { headers: { "content-type": "image/jpeg", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+}
+
+async function run(action: Exclude<Action, "agent">, body: unknown, req: Request): Promise<Response> {
+  const { broker, elsewhere } = desktopApiDeps;
+  const input = isRecord(body) ? body : {};
+  switch (action) {
+    case "enable": {
+      const r = await broker.enable();
+      if (!r.ok && r.why !== "unsupported") return fail(r.why === "no-service" ? STATUS.conflict : STATUS.internal, r.detail, r.why);
+      break;
+    }
+    case "disable":
+      await broker.disable(); // a kept permission is told by the status's hint
+      break;
+    case "stop":
+      broker.stop();
+      break;
+    case "open":
+    case "repair": {
+      const which = input.which;
+      if (which !== "ax" && which !== "screen") return fail(STATUS.badRequest, "which: expected ax or screen");
+      if (!broker.enabled()) return fail(STATUS.conflict, "Desktop is off", "off");
+      await broker[action](which satisfies Which);
+      break;
+    }
+    case "allow":
+      if ((await broker.allow(elsewhere(req))) === "card") return Response.json({ card: true }, { status: ACCEPTED });
+      break;
+    case "answer": {
+      const { id, yes } = input;
+      if (typeof id !== "string" || !id || typeof yes !== "boolean") return fail(STATUS.badRequest, "expected { id, yes }");
+      if (yes && callerOfRequest(req)) return fail(FORBIDDEN, OWNER_ONLY);
+      // On this Mac an agent can press the page's button too; only the helper can tell a real click on its card.
+      if (yes && !elsewhere(req)) return fail(FORBIDDEN, "Answer Yes on the card on this Mac.", "use-card");
+      if (!broker.answer(id, yes)) return fail(STATUS.conflict, "That question is already closed.", "question-changed");
+    }
+  }
+  return Response.json(statusFor(req, broker.view()));
+}
+
+export const desktopModule: ApiModule = {
+  matches: (p) => trim(p) === BASE || trim(p).startsWith(`${BASE}/`),
+  isWrite: (method, p) => method === "POST" && actionOf(trim(p)) !== undefined,
+  async read(_db, url, req, session) {
+    const path = trim(url.pathname);
+    if (path === SEEN) return checkAsset(req, session) ?? seenResponse();
+    if (path !== BASE) return fail(STATUS.notFound, "not found");
+    const denied = checkRead(req, session);
+    if (denied) return denied;
+    try {
+      return Response.json(statusFor(req!, await desktopApiDeps.broker.status()));
+    } catch (err) {
+      return hostErrorResponse(err, "GET /api/desktop");
+    }
+  },
+  async write(req, _db, pathname, session, port) {
+    const action = actionOf(trim(pathname));
+    if (action && callerOfRequest(req) && !ANYBODY.has(action)) return fail(FORBIDDEN, OWNER_ONLY);
+    const checked = await checkWrite(req, { ...session, port, isWriteRoute: req.method === "POST" && action !== undefined });
+    if (!checked.ok) return checked.res;
+    if (action === "agent") return agentRoute(checked.body);
+    try {
+      return await run(action!, checked.body, req);
+    } catch (err) {
+      return hostErrorResponse(err, `POST ${BASE}/${action}`);
+    }
+  },
+};

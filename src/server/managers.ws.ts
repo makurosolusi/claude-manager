@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { Server, WebSocketHandler } from "bun";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { hostOf, requestInfo } from "./access.guard.ts";
+import { ownerElsewhere } from "./desktop.remote.ts";
 import { deviceOf, listDevices, onRevoke } from "./devices.store.ts";
 import { hostSubscribe } from "../host/host.client.ts";
 import { createBroker, type BrokerOptions } from "./browser.broker.ts";
@@ -118,7 +119,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     if (!loopback && !device) return fail(HTTP.unauthorized, "pair this device first");
     const by = loopback ? "loopback" : device!.id;
     const window = windowKind(req.headers.get("user-agent"), hostOf(req), device?.name);
-    const data: WsData = { own: ownComputer(req, ip), window, deviceId: device?.id ?? null, by, keyboard: keyboardIdOf(by), hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
+    const data: WsData = { own: ownComputer(req, ip), elsewhere: ownerElsewhere(req), window, deviceId: device?.id ?? null, by, keyboard: keyboardIdOf(by), hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
     return server.upgrade(req, { data }) ? undefined : fail(HTTP.badRequest, "expected a WebSocket upgrade");
   }
 

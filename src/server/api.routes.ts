@@ -72,6 +72,7 @@ import { memoryModule } from "./memory.api.ts";
 import { boardModule } from "./board.api.ts";
 import { checkedModule } from "./checked.api.ts";
 import { browserModule } from "./browser.api.ts";
+import { desktopModule } from "./desktop.api.ts";
 import { shellsApiModule } from "./shells.api.ts";
 import { remindersModule } from "./reminders.api.ts";
 import { selfWorkModule } from "./selfwork.api.ts";
@@ -165,6 +166,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   peersModule, // /api/peers and /api/peers/{threads[/:id],post,open,name,hide,block,unblock,unlink,invite,join,refresh} (own prefix, no overlap)
   peopleModule, // /api/people-chat[/files[/:id]|/settings|/:device[/send|/read|/messages/:id]] (own prefix, no overlap)
   browserModule, // /api/browser/{sessions,profiles}[/:id|/:name[/login]] (own prefix, no overlap)
+  desktopModule, // /api/desktop[/seen|/{enable,disable,stop,open,repair,answer,allow,agent}] (own prefix, no overlap)
   remotesForwardsModule, // /api/remotes/:name/forwards[/:local] and /api/remotes/_ports/:port; before remotesModule, whose :name route would match first
   remotesTestModule, // /api/remotes/_test; same reason
   remotesModule, // /api/remotes and /api/remotes/{events,:name/tunnel} (own prefix, no overlap)

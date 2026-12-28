@@ -47,6 +47,8 @@ const NEEDS: NeedItem[] = [
   { browsers: [{ id: "b", managerId: null, name: "Max's browser", agent: "Max", why: "", at: 1, click: "Masuk" }] },
   { browsers: [{ id: "b", managerId: null, name: "Your browser", agent: null, why: "", at: 1, click: "" }] },
   { browsers: [{ id: "b", managerId: null, name: "Max's browser", agent: "Max", why: "", at: 1, asked: { origin: "http://127.0.0.1:5991", wants: ["camera", "microphone"] } }] },
+  { desktop: { kind: "ask" as const, id: "q1", agent: { id: "a1", name: "Max" }, verb: "click" as const, name: "Send", app: "Mail", at: 1, managerId: null } },
+  { desktop: { kind: "grant" as const, id: "g1", agent: null, verb: null, name: "screen", app: "", at: 1, managerId: null } },
   { questions: [question("Shall I push?")] },
   { parked: [{ id: 4, managerId: "m1", title: "Check it", status: "review" as const, why: null, at: 1 }] },
   ...ENDS.map((d) => ({ chats: [chat("m1", "failed", "crash", d)] })),
