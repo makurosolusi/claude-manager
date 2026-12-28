@@ -200,10 +200,12 @@ const NO_HANDLERS: Handlers = {};
 export function WorkspaceComposer({ managerId, onSend, draftKey, working, waiting = false, onStop, onSendNow, onNewChat, meta, attach, fill, insert, options, placeholder, blockedReason: blocks, starting = false, onBrowse, onDraft, allowQuestion = false, outside, onAside, above, beside, commands: can = NO_HANDLERS, openPicker = openOption }: Props) {
   const short = useShortWindow();
   const readOnly = useWriteMode() === false;
-  /** Set while the chat stands still for the item he asks about: his words then go on the side, also from a stopped chat. */
-  const standing = useStandingAsk(managerId, readOnly, onAside);
-  const blockedReason = standing ? undefined : blocks;
+  /** Set while the chat stands still and an item is at the box: a quick question then goes on the side, also from a stopped chat. */
+  const [quickAside, own] = useStandingAsk(managerId, readOnly, onAside);
   const [question, setQuestion, chooseQuestion] = useAskSwitch(managerId);
+  /** The same for what he types or says: all of it when the chat stands still for that item, else only a question. */
+  const standing = own || (allowQuestion && question) ? quickAside : null;
+  const blockedReason = standing ? undefined : blocks;
   const [text, setText] = useState(() => initialDraftText(draftKey));
   /** The mic wrote into the text now in the box; goes when the box is emptied (sent or wiped). */
   const [dictated, setDictated] = useState(false);
@@ -319,8 +321,8 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
     if (ran !== null) return ran;
     if (!canSend) { setTried(true); return false; }
     if (commands.asks()) return false;
+    if (!own && showsAcceptAll(text, attach.items.length + mentions.items.length > 0, getNeeds().view, managerId)) { setAccepting(true); return true; }
     if (standing) { gone.current = true; askAside(standing); return true; }
-    if (showsAcceptAll(text, attach.items.length + mentions.items.length > 0, getNeeds().view, managerId)) { setAccepting(true); return true; }
     void deliver(text, { now });
     return true;
   };
@@ -381,7 +383,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} onRemove={marks.remove} onInsert={marks.insert} onDraw={attach.redraw} onUndoDraw={attach.undoDraw} />
         {/* A quick question leaves the draft and the attachments in the box, and is filed as a question, not as a new request. */}
-        {managerId && <PointingChip chat={managerId} onRemoved={focusComposer} onAsk={starting || blockedReason || readOnly ? undefined : (q) => { if (standing) standing(q); else void onSend(q, [], true); focusComposer(); }} />}
+        {managerId && <PointingChip chat={managerId} onRemoved={focusComposer} onAsk={starting || (blocks && !quickAside) || readOnly ? undefined : (q) => { if (quickAside) quickAside(q); else void onSend(q, [], true); focusComposer(); }} />}
         {managerId && (
           <div className="flex flex-col gap-2 px-3 pt-3 empty:hidden">
             <AcceptAllOf chat={managerId} open={accepting} onClose={(done) => { setAccepting(false); if (done) setText(""); focusComposer(); }} />

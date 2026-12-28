@@ -37,17 +37,27 @@ export function useAskSwitch(chat: string | undefined): [question: boolean, set:
 }
 
 /**
- * How words about the item at `chat`'s box are asked while the chat stands still for it; null: they are an ordinary message, also once
- * the item was settled while it stood there.
+ * `chat` stands still for something in the list. Not for a policy request, which is an approval but stops no turn. A pause that is put
+ * off, or folded into one card with other chats', names its chat only in its keys.
+ */
+const standsStill = (chat: string, { view, error }: NeedsState): boolean => !!view && !error
+  && (view.items.some((i) => standsFor(i, chat) && !i.key.startsWith("policy:"))
+    || [...view.items, ...(view.laterItems ?? [])].some((i) => i.keys.some((k) => k.startsWith(`budget:${chat}:`))));
+
+/**
+ * How words about the item at `chat`'s box are asked while the chat stands still; null: they are an ordinary message, also once the item
+ * was settled while it stood there. `own`: it stands still for that very item, so all he writes goes this way; else only a question does.
  * Without `onAside` (another side question runs) the item's row shows the question and its answer.
  */
-export function useStandingAsk(chat: string | undefined, readOnly: boolean, onAside: AskAside | undefined): ((words: string) => void) | null {
+export function useStandingAsk(chat: string | undefined, readOnly: boolean, onAside: AskAside | undefined): [ask: ((words: string) => void) | null, own: boolean] {
   const need = usePick(chat)?.need;
   const needs = useNeeds();
-  if (!need || !chat || readOnly || !standsFor(need.item, chat) || !stillWaits(need.item, needs)) return null;
-  return (words) => {
+  if (!need || !chat || readOnly) return [null, false];
+  const own = standsFor(need.item, chat) && stillWaits(need.item, needs);
+  if (!own && !standsStill(chat, needs)) return [null, false];
+  return [(words) => {
     setFocusPick(null);
     if (onAside) onAside(asideAbout(need.title, need.detail, words), words);
-    else void askNeed({ ...need, to: chat, text: words });
-  };
+    else void askNeed({ ...need, to: chat, text: words, still: true });
+  }, own];
 }

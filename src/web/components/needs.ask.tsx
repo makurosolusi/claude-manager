@@ -97,7 +97,7 @@ export function useNeedAsk({ item, title, detail, chats, open, readOnly, onLeave
           {a.state === "answered" && a.aside && <p className={MUTED}>{a.aside === "stands" ? t.stands : t.old}</p>}
           {a.state === "failed" && <p role="alert" className="text-xs [overflow-wrap:anywhere] text-tone-danger-fg">{plainWhy(a.why ?? "")}</p>}
           {a.state === "failed" && !readOnly && i === asks.length - 1 && (
-            <Button type="button" size="xs" variant="outline" className={cn("self-start", TAP, TAP_SPACE)} onClick={() => { dropAsk(item.key, a); void askNeed({ item, to: a.managerId, text: a.text, title, detail }); }}>{t.retry}</Button>
+            <Button type="button" size="xs" variant="outline" className={cn("self-start", TAP, TAP_SPACE)} onClick={() => { dropAsk(item.key, a); void askNeed({ item, to: a.managerId, text: a.text, title, detail, still: a.aside === "stands" }); }}>{t.retry}</Button>
           )}
         </li>
       ))}

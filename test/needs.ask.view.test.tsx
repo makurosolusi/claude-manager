@@ -10,7 +10,7 @@ import type { NeedsActions } from "../src/web/components/needs.act.tsx";
 import { NeedRowView } from "../src/web/components/needs.row.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { getFocusPick, setFocusPick } from "../src/web/lib/companion.focus.ts";
-import { forgetAsks } from "../src/web/lib/needs.ask.ts";
+import { askNeed, forgetAsks } from "../src/web/lib/needs.ask.ts";
 import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
 
 // test-only fixtures
@@ -224,6 +224,21 @@ describe("what was asked about it", () => {
       expect(asked).toEqual([{ path: "/api/managers/m1/aside", body: { question: "About this item that waits for me: “May I start?”. It costs money.\n\nWhat do you advise?" } }]);
       expect(row.text()).toContain("It waits for money.Read from the chat; the manager waits for your answer");
     }
+  });
+
+  test("a failed side question of a chat that stands still for something else is asked on the side again", async () => {
+    setCurrentLang("id");
+    reply = () => Response.json({ error: "Something odd." }, { status: 500 });
+    const it = item("question");
+    const row = mount(it);
+    await askNeed({ item: it, to: "m1", text: "Why?", title: "May I start?", still: true });
+    await settle();
+    expect(row.text()).toContain("Something odd.");
+    reply = () => Response.json({ answer: "It waits for money.", costUsd: 0 });
+    row.press("Coba lagi");
+    await settle();
+    expect(asked.map((a) => a.path)).toEqual(["/api/managers/m1/aside", "/api/managers/m1/aside"]);
+    expect(row.text()).toContain("It waits for money.");
   });
 
   test("an older host without the route: the side question instead", async () => {

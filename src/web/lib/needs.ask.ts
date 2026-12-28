@@ -104,13 +104,14 @@ async function aside(key: string, entry: Asked, title: string, detail: string | 
   }
 }
 
-export interface AskArgs { item: NeedItem; to: string; text: string; title: string; detail?: string }
+/** `still`: the chat stands still for something else than the item. */
+export interface AskArgs { item: NeedItem; to: string; text: string; title: string; detail?: string; still?: boolean }
 
 /** Sends one question to the chat `to`. It never answers or removes the item. */
-export async function askNeed({ item, to, text, title, detail }: AskArgs): Promise<void> {
+export async function askNeed({ item, to, text, title, detail, still }: AskArgs): Promise<void> {
   const own = to === item.managerId;
   const entry: Asked = { id: --ids, managerId: to, text, at: Date.now(), state: "sent", answer: null, why: null, local: true };
-  const stands = standsFor(item, to);
+  const stands = still || standsFor(item, to);
   put(item.key, entry.id, stands ? { ...entry, aside: "stands" } : entry);
   if (stands) return aside(item.key, { ...entry, aside: "stands" }, title, detail);
   try {

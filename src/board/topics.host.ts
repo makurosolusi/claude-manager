@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { withoutMarks } from "../attachments/picture.marks.ts";
+import { splitMarks, withoutMarks } from "../attachments/picture.marks.ts";
 import { shortName } from "../tasks/tasks.inbox.ts";
 import { OPEN_STATUSES, workerKeyOf } from "../tasks/tasks.types.ts";
 import type { Topic } from "./board.types.ts";
@@ -23,6 +23,12 @@ function autoName(title: string): string {
   return parts.join(" ");
 }
 
+/** A first word in small letters only: no address, file name or name such as "iPhone". */
+const SMALL_WORD = /^[\p{Ll}-]+(?=[,.:;!?]*(?:\s|$))/u;
+/** `title` of a `raw` one that began with a picture's mark: what stood behind the mark now begins the line, so with a capital. */
+const afterMark = (raw: string, title: string): string =>
+  splitMarks(raw.trimStart(), () => true)[0]!.n && SMALL_WORD.test(title) ? title[0]!.toUpperCase() + title.slice(1) : title;
+
 interface Row { id: number; title: string; label: string | null; n: number; steps: string; runs: string }
 
 /**
@@ -41,7 +47,7 @@ export function buildTopics(db: Database, managerId: string): Topic[] {
     .all(managerId, managerId)
     .map((r) => {
       // A picture's mark says nothing here; a title of marks alone still names the request.
-      const title = plain(withoutMarks(r.title));
+      const title = afterMark(r.title, plain(withoutMarks(r.title)));
       const name = r.label ?? autoName(title || r.title);
       return { id: r.id, name, ...(title && title !== name ? { title } : {}), hue: (r.n % 4) as Topic["hue"], steps: JSON.parse(r.steps) as number[], runs: (JSON.parse(r.runs) as string[]).map(workerKeyOf) };
     });

@@ -307,7 +307,7 @@ describe("a chat that stands still for the item", () => {
     a.type(long);
     a.enter();
     expect([a.sent, a.beside]).toEqual([[], []]); // it still waits: too long for the side
-    await now([item("approval", { key: "approval:2", keys: ["approval:2"] })]); // another one waits, not this one
+    await now([item("approval", { key: "approval:2", keys: ["approval:2"], managerId: "m2" })]); // another chat's waits, not this one
     a.enter();
     point(item("approval"));
     a.press("Explain simply");
@@ -343,6 +343,100 @@ describe("a chat that stands still for the item", () => {
     await now(new Error("down"));
     ask();
     expect([a.beside.length, a.sent.length]).toEqual([2, 0]);
+  });
+});
+
+describe("a question about an item of a chat that stands still for another one", () => {
+  const before = "About this item that waits for me: “May I start?”. It costs money.\n\n";
+  const PICTURE = { key: "p1", id: "p1", name: "shot.png", size: 3, image: true, status: "done" }; // made up, test-only
+  const open = (over: Over = {}) => { const a = box("m1", { allowQuestion: true, ...over }); point(item("question")); return a; };
+  const types = (a: ReturnType<typeof open>, text = "why now?") => { a.type(text); a.enter(); };
+  const waits = [item("question"), item("approval")];
+
+  test("a quick question goes on the side whatever the switch says, also from a stopped chat", async () => {
+    await lists(waits);
+    for (const over of [{}, { blockedReason: "stopped" }]) {
+      const a = open(over);
+      a.press("What do you advise?");
+      point(item("question"));
+      a.choose("do");
+      a.press("Explain simply");
+      expect([a.beside.map((b) => b[0]), a.sent]).toEqual([[`${before}What do you advise?`, `${before}Explain simply`], []]);
+    }
+  });
+
+  test("typed and spoken words go on the side on Ask, and stay an ordinary message with their files on Do it", async () => {
+    await lists(waits);
+    const a = open({ attach: { items: [PICTURE] } });
+    types(a);
+    point(item("question"));
+    a.speak("and now?");
+    expect([a.beside.map((b) => b[1]), a.sent]).toEqual([["why now?", "and now?"], []]);
+    for (const say of [() => types(a, "build it"), () => a.speak("build it")]) {
+      point(item("question"));
+      a.choose("do");
+      say();
+    }
+    expect(a.sent.map((s) => s.slice(0, 3))).toEqual([["build it", 1, false], ["build it", 0, false]]);
+    expect(a.beside).toHaveLength(2);
+  });
+
+  test("files stay, and the box says so only on Ask", async () => {
+    await lists(waits);
+    const a = open({ attach: { items: [PICTURE] } });
+    expect(a.text()).toContain("Your files stay here");
+    a.choose("do");
+    expect(a.text()).not.toContain("Your files stay here");
+  });
+
+  test("an ordinary message when nothing makes this chat stand still, or the list could not be read", async () => {
+    for (const items of [
+      [item("question")],
+      [item("question"), item("approval", { managerId: "m2" })],
+      [item("question"), item("approval", { key: "policy:1", keys: ["policy:1"] })], // a policy request stops no turn
+      new Error("down"),
+    ]) {
+      await lists(items);
+      const a = open();
+      types(a);
+      point(item("question"));
+      a.press("Explain simply");
+      expect([a.beside, a.sent.map((s) => s[2])]).toEqual([[], [true, true]]);
+      flushSync(() => { for (const r of roots.splice(0)) r.unmount(); });
+      for (const s of stops.splice(0)) s();
+    }
+  });
+
+  test("the approval is settled while the question stands at the box: an ordinary message from then on", async () => {
+    const now = await lists(waits);
+    const a = open();
+    await now([item("question")]);
+    types(a);
+    expect([a.beside, a.sent.length]).toEqual([[], 1]);
+  });
+
+  test("a pause that is put off, or folded with other chats', still stops this one", async () => {
+    const keys = ["budget:m2:1", "budget:m1:1"];
+    for (const [items, over] of [
+      [[item("question")], { later: 1, laterItems: [{ keys, title: "Paused by budget", until: 2 }] }],
+      [[item("question"), item("budget", { key: keys[0]!, keys, managerId: null })], {}],
+    ] as [NeedItem[], Partial<NeedsView>][]) {
+      await lists(items, over);
+      const a = open();
+      types(a);
+      expect([a.beside.length, a.sent]).toEqual([1, []]);
+      flushSync(() => { for (const r of roots.splice(0)) r.unmount(); });
+      for (const s of stops.splice(0)) s();
+    }
+  });
+
+  test("while another side question runs, the item's row takes it, still on the side", async () => {
+    await lists(waits);
+    const a = open({ aside: false });
+    a.press("Explain simply");
+    await settle();
+    expect(asked).toEqual([{ path: "/api/managers/m1/aside", body: { question: `${before}Explain simply` } }]);
+    expect(a.sent).toEqual([]);
   });
 });
 

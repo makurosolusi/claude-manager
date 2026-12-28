@@ -57,6 +57,21 @@ describe("buildTopics", () => {
     expect("title" in topics[3]!).toBe(false);
   });
 
+  test("words that stood behind a picture's mark begin with a capital; a link, a file, a name and any other title stay as they are", () => {
+    const s = setup();
+    const titles: [string, string][] = [
+      ["[Gambar 1]  selain title, ubah", "Selain title, ubah"],
+      [" [Image 1] [Image 2] émile, rapikan", "Émile, rapikan"],
+      ["selain title [Gambar 1] ubah", "selain title ubah"],
+      ["selain title", "selain title"],
+      ["[Gambar 1] https://example.com/a rusak", "https://example.com/a rusak"],
+      ["[Gambar 1] footer.tsx rusak", "footer.tsx rusak"],
+      ["[Gambar 1] iPhone rusak", "iPhone rusak"],
+    ];
+    for (const [title] of titles) setLabel(s.db, s.ask(title, "todo"), "Nama");
+    expect(buildTopics(s.db, MANAGER).reverse().map((t) => t.title)).toEqual(titles.map(([, shown]) => shown));
+  });
+
   test("a picture's mark never shows in the title or the name, and an empty title is left out", () => {
     const s = setup();
     const labelled = (title: string, label: string) => setLabel(s.db, s.ask(title, "todo"), label);
@@ -68,7 +83,7 @@ describe("buildTopics", () => {
     s.ask("[Gambar 1] Halaman masuk", "todo");
     const topics = buildTopics(s.db, MANAGER).reverse();
     expect(topics.map((t) => [t.name, t.title])).toEqual([
-      ["Keterangan judul", "selain judul tambahkan keterangan"],
+      ["Keterangan judul", "Selain judul tambahkan keterangan"],
       ["Rapikan", "Ubah jadi rapi"],
       ["Gambar", undefined],
       ["[Gambar 1]", undefined],
