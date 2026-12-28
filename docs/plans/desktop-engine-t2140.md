@@ -201,6 +201,17 @@ the refusal names the way that works, and a page belongs in the agents' own brow
 **Ten minutes without a break** (29 Dec, 00:15, Safari behind, 337 rounds): the helper stayed between 29 and 35 MB. One round ended by itself
 ("The screen changed") and typed nothing in a wrong place.
 
+**From the order to done, thinking included** (29 Dec, 01:00 to 01:21, a fresh Sonnet agent for every run, which first reads the guide):
+
+| Order | Done after the order | Of which the hands | Last word of the agent |
+|---|---|---|---|
+| Form with nine parts, Safari behind (3 runs) | 8.4 to 9.2 s | 2.7 to 3.3 s | 13 to 19 s |
+| A sum with 13 or 14 presses, Calculator behind (3 runs) | 11.6 to 13.5 s | 5 to 6 s | 15 to 17 s |
+| The same form in the agents' own browser (1 run) | 27.8 s, of which 17.4 s the wait for the model's first word | page's own time 1.6 s | 35 s |
+
+All right answers, read back from the window. Before that, the first Calculator run stood still for four minutes: its button "Delete" asked
+the owner. That question is gone for Calculator's own clearing buttons, and stays for an entry of its history.
+
 Accepted: when the helper itself crashes while a Chrome-like program was asked for its whole page, that program stays asked until it is
 started anew, which makes it a little slower.
 
