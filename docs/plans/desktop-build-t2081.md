@@ -301,6 +301,39 @@ A separate check found holes. These rules close them and overrule the sections a
 15. **`Probe.spot`**: a hash of window id, role, subrole and the element's frame relative to the window. Unlike `hash` it stays the same in a new look. `askKey` uses it for an element without a name, else his Yes would never match and he would be asked for ever.
 16. **`type` with a Tab or a new line in the middle** → `bad-input`: "A Tab (or Enter) leaves the field. End the text there, look again and type the rest." Go on as before: Tab or new line as the last character; both in the text areas of `TEXT_APPS`; a new line in any other text area. The refusal carries its sentence: `{ refuse: Reason; what?: string }`.
 
+## 12. After the security review of the dashboard side
+A second check, and a run of the page in a real browser, found more. These rules overrule the sections above where they differ. Known limit, accepted: agents on this Mac run as the same user, so an agent that breaks the rules on purpose can still remove files or give another agent's id. The aim is that no ordinary command gets around the owner.
+
+**What the owner sees**
+1. **He sees what he allows.** `Ask.detail?: { kind: "text" | "keys" | "to"; text: string; chars?: number }`, made by `detailOf(act, probe)`. `text`: what will be typed, a line break as `↵`, a Tab as `⇥`, invisible characters removed; over 300 characters: the first 240, ` … `, the last 60, and `chars` = the full count. `keys`: the shortcut, left out when the question's name already is that shortcut. `to`: where a drag ends (its name, else `Trash`, else its role). Shown on the card and on the page, one line under the question: `Text: “…”` with ` (812 characters)` when shortened, `Keys: …`, `To: …`; Indonesian `Teks: “…”` with ` (812 karakter)`, `Tombol: …`, `Ke: …`. Never in the note, the audit or a log, and not in the answer to the agent.
+2. The wire message `card` gets `detail?: string` (that line, at most 600 characters), drawn under the title in regular 12 pt text, wrapped in full.
+
+**A Yes**
+3. `askKey` always holds `spot`, also for an element with a name.
+4. A Yes that was not used yet is void when any other action was carried out, a new question opens, or another agent gets the Mac. A look (`see`) does not void it.
+
+**Stop**
+5. Turning Desktop off keeps the Stop. It is lifted by [Allow again] on the card, or when the first proven `hello` after turning on says Accessibility is off: then macOS itself asks the owner again.
+6. An Esc told by `hello` counts even when the proof of the helper then fails.
+7. Stop, turning off and uninstalling delete `~/.claude-manager/desktop/seen`.
+8. Agents' shell, Write and Edit calls that touch `~/.claude-manager/desktop` are refused like the other ways around; Read is not (the picture is there).
+9. The [Allow again] card is drawn again after a lost connection, until it is answered or its time is over.
+
+**Acting**
+10. When the command stopped waiting (its request was closed), its action is not carried out any more.
+11. **No word check on names** where nothing happens by itself: scrolling; Tab, Esc, arrows, PageUp, PageDown; `cmd` with C, V, X, A, Z, F; a left click into a text field; typing into a text field without a line break (there only `login` words count). The menu item or default button (`effect`) always counts.
+12. `type` where the focus is no text field (text field, text area, combo box, search field) → ask `shortcut`: single letters are commands there. Backspace and `delete` go unasked only in a text field; elsewhere → ask `delete`.
+13. More words. delete: don't save, replace, move to bin, shut down, restart, jangan simpan, timpa, matikan komputer, mulai ulang, and "ganti" when it is the whole name. pay: withdraw, tarik dana, tarik tunai. send: posting, tweet. login: log out, sign out, log keluar, keluar dari akun, and "keluar" when it is the whole name. Vague: proceed, lanjut.
+
+**Install**
+14. System programs are run by their full path: `/usr/bin/codesign`, `/usr/bin/tccutil`, `/bin/launchctl`, `/usr/bin/open`, `/usr/bin/security`.
+15. An update whose signing fails keeps the old app, its service and its permissions, and says so in the log. Only a first install that fails is taken away again.
+16. "No such bundle identifier" counts as "nothing to remove" only when Desktop was never installed here. When it was, the app is put back before the reset; if that is not possible, the reset counts as failed.
+17. [Repair] asks the helper for the permission first and never resets one that works.
+
+**The page**
+18. Its reads carry the page token, asked again once after a 403. The text under a failed reset does not say the permissions were removed. No empty card.
+
 ## Work split
 C writes `desktop.types.ts` first. A, B, C and E run in parallel, D starts when B and C are done; E is given in two briefs, first the page, then the menu, Needs you and the documents; no file has two owners. All work in the one checkout; the manager commits each part by path.
 
