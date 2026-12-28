@@ -1,6 +1,6 @@
 # Desktop: an agent uses the mouse and keyboard of this Mac (T-2037)
 
-Designed by the architect, decided by the manager on 2026-12-27. **Nothing is built in the product.** The trials ran on his Mac on 2026-12-28: mouse, typing and the brake work (see Stage 0); only the picture (T4) is still open. Research: `docs/research/desktop-agents-newer-t2037.md`.
+Designed by the architect, decided by the manager on 2026-12-27. **Being built since 2026-12-28 (T-2081); the exact contract is `desktop-build-t2081.md`.** The trials ran on his Mac on 2026-12-28: mouse, typing and the brake work (see Stage 0); only the picture (T4) is still open. Research: `docs/research/desktop-agents-newer-t2037.md`.
 
 Marks: **[S]** = our inference, to be proven in a trial.
 

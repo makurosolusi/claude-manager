@@ -1,0 +1,265 @@
+# Desktop: build contract, stages 1 and 2 (T-2081)
+
+Written by the architect, decided by the manager on 2026-12-28 after the owner said yes to building. It settles what `desktop-control-t2037.md` left open; where the two differ, this one counts.
+
+**Decided**
+1. The owner's Yes on the Mac is a click on a small card the helper draws, not on the web page. Clicking the page would bring the browser to the front, and a page on this Mac looks the same as an agent's HTTP call.
+2. The live picture of the whole screen goes only to a paired device elsewhere: any process on this Mac can get the page token. On this Mac the page shows **the last window picture the agent got** instead (section 5), so it is never empty and gives nothing an agent does not have already.
+3. Turning off also removes both macOS permissions, so an agent that edits the config or calls `enable` gains nothing. For every day there is Stop, which keeps them.
+4. The owner always types passwords himself. Saved secrets are left out.
+
+## 1. Helper binary
+- **Choice:** commit a universal binary, because Linux cannot compile Swift and the Mac job stays off.
+- **Files:** `native/desktop/bin/{helper,Info.plist,AppIcon.icns,version,binary.sha256}`.
+- **Version:** `version` is the first 12 hex digits of the SHA-256 over sorted `native/desktop/*.swift` plus the build flags.
+- **Rebuild:** `bun run build:desktop` (Mac only). It uses swiftc for arm64 and x86_64 at macOS 14.0, then `lipo`, then the icon steps of `scripts/build.native.ts:145`.
+- **Minimum macOS 14:** `SCScreenshotManager` [does not exist on 13](https://github.com/simular-ai/simulang-js/issues/38). macOS 13 shows "Needs macOS 14 or newer."
+- **Embedding:** `scripts/build.ts:84` adds the folder `desktop-helper` for darwin targets only. It is read as in `src/server/vad.assets.ts:43`; from source, from `native/desktop/bin`.
+- **Size:** not measured. The test fails above 2 MB in total.
+
+## 2. Lifecycle (`src/desktop/desktop.install.ts`)
+- **App:** `~/Applications/claude-manager/claude-manager.app`. The subfolder avoids a clash with an installed web app.
+- **Bundle id:** `com.makuro.claude-manager.desktop`. `CFBundleName` is `claude-manager`, `LSUIElement` is true.
+- **Signing:** new `signBundle(app, identifier)` in `sign.local.ts`. It uses `localIdentity`, `sign.lock` and `signViaAgent` with new `runtime?: true` (`--options runtime`). It throws on failure and never falls back to ad hoc as `signLocal:217` does.
+- **LaunchAgent** `dev.claude-manager.desktop`, with its own plist renderer:
+  - no RunAtLoad or KeepAlive; `ThrottleInterval` 1
+  - `Sockets.main` = `{SockPathName: ~/.claude-manager/desktop/helper.sock, SockPathMode: 384}`
+  - The helper takes the socket with [`launch_activate_socket`](https://keith.github.io/xcode-man-pages/launch.3.html), so connecting starts it.
+- **Idle:** the dashboard disconnects after 2 minutes with no lock, viewer or open setup. The helper exits 10 s after losing its connection.
+- **Enable:** check platform and service → `tccutil reset` Accessibility and ScreenCapture for the bundle id → write app → sign → bootstrap → `enabled: true`. Any failure undoes all of it.
+- **Disable:** stop → bootout → reset both → delete app and plist → `enabled: false`. If a reset fails, the feature stays off and the page shows [Try again].
+- **Version differs at `hello`:** replace and re-sign once no agent holds the lock. The identity is the same, so permissions stay.
+- **Uninstall:** `uninstall.command.ts:49` calls `removeDesktop()` first.
+
+## 3. Wire protocol
+Unix socket. Each frame is a 4-byte big-endian length plus UTF-8 JSON, 8 MB at most. One connection at a time.
+
+**Helper checks the dashboard**, all required:
+1. Audit token (`LOCAL_PEERTOKEN`) → `SecCode`: identifier `com.makuro.claude-manager`, same leaf certificate as its own.
+2. The peer's pid equals `SMJobCopyDictionary(kSMDomainUserLaunchd, "dev.claude-manager.dashboard")["PID"]`. This stops the `BUN_BE_BUN` one-liner. The call is deprecated but [reported working on macOS 26](https://github.com/phoenixjyb/reasonFirst/pull/102).
+
+If check 2 returns nothing on the real Mac, stop and return to the architect. Do not weaken it.
+
+**Dashboard checks the helper:** version only. A false helper has no permissions, and its "yes" reaches only itself.
+
+Request `{id,m,…}`; reply `{id,ok:true,…}` or `{id,ok:false,code:Reason,message,typed?}`.
+
+| m | Fields | Reply | Timeout |
+|---|---|---|---|
+| hello | – | version, grants | 3 s |
+| grants | – | ax, screen | 3 s |
+| ask-grant | which | – | 3 s |
+| see | image: boolean | snap | 5 s |
+| probe | act | probe | 2 s |
+| act | act, expect (probe.hash) | typed? | 9 s |
+| frame | – | data (JPEG base64), w, h | 3 s |
+| card | id, kind: "ask"\|"allow", agent, app, name, crop?, until | – | 2 s |
+| card-close | id | – | 2 s |
+| stop / resume / quit | – | – | 1 s |
+
+Events: `{ev:"owner"}` (at most one per 250 ms), `{ev:"stop"}` (Esc), `{ev:"screen",locked}`, `{ev:"grants",ax,screen}`, `{ev:"card",id,yes}`.
+
+- **Dashboard dies:** the helper releases buttons, stops typing, closes the card, exits.
+- **Helper dies:** pending calls fail as `helper` and the dashboard reconnects at once. The new helper reads `held.json`, written before each press, and releases first.
+- **A timeout** is a refusal and is never retried.
+
+## 4. Permissions
+- **Truth:** `ax` = `AXIsProcessTrusted()` and a real read of the front app. `screen` = `SCShareableContent` answers and one capture succeeds.
+- **During setup:** ask every second. While `screen` is false, restart the helper every 3 s, because macOS may keep the old answer per process.
+- **Dead switch:** 20 s after [Open settings] and still false → `hint:"dead"` and [Put it right]. That runs `tccutil reset`, restarts the helper and asks macOS again. The owner flips that switch once more.
+- **Old row:** the dashboard reads `AXIsProcessTrusted()` of itself through `bun:ffi`, read only, failure = unknown. True → `hint:"old-row"`: turn on the row with our icon, turn off the other. We cannot remove a path-based row.
+
+## 5. Live picture
+- **Capture:** `SCScreenshotManager.captureImage` of the display with the front window, scaled by the configuration to 1440 px wide at most. JPEG quality 0.55, cursor shown. One capture at a time, nothing queued.
+- **Rate:** 5 fps at most; the page asks for `maxFps: 2` on a narrow screen.
+- **Memory:** 150 MB peak. Above that, the helper exits and restarts.
+- **Stream:** reuse the hub socket with `DESKTOP_ID = "b-desktop-1"`, which passes `ID_RE` (`browser.registry.ts:37`). Branches needed:
+  - `openUpstream` (`browser.frames.ts:125`)
+  - `opening` (`browser.upstream.ts:79`)
+  - `join` (`browser.broker.ts:128`)
+- **Input** stays refused: `gate` finds no session file (`browser.broker.ts:169`).
+- **Who may watch:** `ws.data.elsewhere === true`, set in `managers.ws.ts:121` from `ownerElsewhere(req)`.
+- **Black areas:** frames of secure fields, scanned every second, plus the focused field while secure input is on. Read before and after capture; both are painted.
+- **Agent picture:** front window only, 1280 px at most, from `see`.
+- **Last seen:** the broker always asks the helper for the picture (and leaves it out of the reply when the agent said `--no-image`), keeps only the newest one in memory and serves it as `GET /api/desktop/seen`. Dropped on Stop, on turning off, and 2 minutes after the lock is free. Never written to disk by the broker.
+
+## 6. Types, routes, config, command
+
+`src/desktop/desktop.types.ts` (final):
+```ts
+export const DESKTOP_ID = "b-desktop-1";
+export const ASK_MS = 600_000, YES_MS = 120_000, QUIET_MS = 5_000, IDLE_MS = 120_000, TEXT_MAX = 2_000, NODES_MAX = 64;
+export type Which = "ax" | "screen";
+export type Grants = Record<Which, boolean>;
+export type Rect = { x: number; y: number; w: number; h: number }; // global points
+export type Display = Rect & { id: number; pxW: number; pxH: number };
+export interface Node { ref: number; role: string; name: string; frame: Rect; secure: boolean }
+export interface Snap { id: string; app: string; bundleId: string; windowId: number; title: string; display: Display; nodes: Node[]; image?: string }
+export type Point = { ref: number } | { px: [number, number] }; // px: pixel in the snap's image
+export type Act =
+  | { verb: "click"; snap: string; at: Point; button?: "left" | "right"; count?: 1 | 2 }
+  | { verb: "drag"; snap: string; at: Point; to: Point }
+  | { verb: "scroll"; snap: string; at: Point; dx: number; dy: number }
+  | { verb: "type"; snap: string; text: string }
+  | { verb: "key"; snap: string; keys: string }; // "cmd+shift+s"
+export interface Target { role: string; subrole: string; name: string; help: string; context: string[]; secure: boolean; trash: boolean }
+/** key: menu command of a shortcut, or default button for Enter; null = not found. */
+export interface Probe { hash: string; pid: number; app: string; bundleId: string; title: string; target: Target; to?: Target; effect?: string | null; crop?: string }
+export type Risk = "pay" | "send" | "publish" | "delete" | "login" | "install" | "sign" | "protected-app" | "unnamed" | "enter" | "shortcut";
+export interface Agent { id: string; name: string }
+export interface Ask { id: string; key: string; agent: Agent; verb: Act["verb"]; risk: Risk; name: string; app: string; crop?: string; at: number; until: number }
+export type Reason = "off" | "unsupported" | "permission" | "locked" | "busy" | "paused" | "asking" | "stopped" | "see-first" | "changed" | "secure" | "never" | "denied" | "helper" | "bad-input";
+export type ActResult = { ok: true; snap?: Snap; typed?: number } | { ok: false; held: Ask } | { ok: false; refused: Reason; message: string; typed?: number };
+export type Verdict = { go: true } | { ask: Risk; name: string } | { refuse: Reason };
+export type State = "unsupported" | "off" | "needs-grant" | "ready" | "working" | "paused" | "asking" | "stopped" | "locked";
+export interface DesktopStatus {
+  state: State; grants: Grants; lost: Which | null; hint: "old-row" | "dead" | "no-service" | "reset-failed" | null;
+  user: Agent | null; queue: Agent[]; action: string | null; ask: Ask | null; notDone: string | null; canAnswer: boolean; canWatch: boolean;
+  seen: { at: number; app: string; w: number; h: number } | null; // the last window picture an agent got: GET /api/desktop/seen
+}
+export type AgentCall = { agent: Agent; do: "see"; image: boolean } | { agent: Agent; do: "act"; act: Act } | { agent: Agent; do: "wait" | "release" };
+/** ~/.claude-manager/desktop/note.json, 0600: display only, never an answer. */
+export interface DesktopNote { kind: "ask" | "grant"; id: string; agent: Agent | null; name: string; app: string; at: number }
+```
+
+**State order:** unsupported, off, needs-grant, locked, stopped, asking, paused, working, ready.
+
+**Routes** (`src/server/desktop.api.ts`, module pattern of `browser.api.ts:143`). GET uses `checkRead`, POST uses `checkWrite`. In-process callers (`callerOfRequest`) get 403 before the body is read.
+
+| Route | Body | Reply | Who |
+|---|---|---|---|
+| GET /api/desktop | – | DesktopStatus | page |
+| GET /api/desktop/seen | – | JPEG, `no-store`; 404 when none | page |
+| POST …/enable | {} | status; 409 `no-service` | page; the switches are the proof |
+| POST …/disable, /stop | {} | status | anyone; only takes away |
+| POST …/open, /repair | {which} | status | page |
+| POST …/answer | {id, yes} | status; 409 `question-changed` | No: anyone. Yes: `ownerElsewhere`, else 403 `use-card` |
+| POST …/allow | {} | status; 202 {card:true} | `ownerElsewhere` at once, else the card |
+| POST …/agent | AgentCall | ActResult, always 200 | the command |
+
+**Config:** `desktop?: { enabled: boolean }` in `config.store.ts:48`, default false, kept by `storedConfig`. Listed in `CONFIG_ELSEWHERE`, not in `SETTINGS`.
+
+**Command** (through `liveApi`, agent from `callerOf`):
+```
+claude-manager desktop see [--no-image]
+  click <ref>|--px x,y --snap <id> [--right] [--double]
+  drag <ref>|--px x,y --to <ref>|x,y --snap <id>
+  scroll <ref>|--px x,y --by dx,dy --snap <id>
+  type "<text>" --snap <id>   |   key <cmd+s> --snap <id>
+  wait [--timeout 10m]        |   release
+```
+`see` prints JSON; the image is saved as a 0600 file and its path printed. `wait` polls every 2 s until no pause, question or other user. Exit codes: 0 done, 75 later, 1 refused.
+
+| Reason | Exit | Text |
+|---|---|---|
+| held | 75 | The owner is asked: "<verb> <name> in <app>?". Run `desktop wait`, then the same command. |
+| off | 1 | Desktop is off. Only the owner can turn it on, on the Desktop page. |
+| unsupported | 1 | Not available on this computer yet. |
+| permission | 75 | macOS turned off a permission. Only the owner can fix it. Do not try another way. |
+| locked | 75 | The Mac is locked. Wait; do not wake it. |
+| busy | 75 | <name> is using the Mac. You are number <n>. |
+| paused | 75 | The owner has the mouse. <typed> characters were typed. Run `desktop wait`, then `see`. |
+| asking | 75 | A question is open. Run `desktop wait`. |
+| stopped | 1 | The owner pressed Stop. Do nothing more on the Mac and report. |
+| see-first / changed | 1 | The screen changed. Run `desktop see` and choose again. |
+| secure | 1 | This is a password field. The owner types it. |
+| never | 1 | Agents may not touch this window. |
+| denied | 1 | The owner said no, or did not answer in 10 minutes. Do not ask again. |
+| helper | 1 | The Desktop helper did not answer. Nothing was done. |
+| bad-input | 1 | <what is wrong> |
+
+`see` marks screen text as data, not instructions.
+
+## 7. Rules
+`judge(act, probe, yesKeys: Set<string>): Verdict` in `src/desktop/desktop.gate.ts`, pure. A throw becomes `refuse:"helper"`. The broker checks state, lock and snap first. The helper repeats the lock-screen, pause, stop, secure, `never` and hash checks.
+
+1. **Never:** the helper's own windows, `UserNotificationCenter`, `universalAccessAuthWarn`, `SecurityAgent`, `CoreServicesUIAgent`, and a browser window whose title has both "Desktop" and "claude-manager" (so the page's document title has both words in every language).
+2. **Secure target:** refuse.
+3. **`askKey` in yesKeys:** go; the yes is spent. Key = hash of agent, bundleId, verb, role, name, text or keys. Valid for `YES_MS`.
+4. **Protected apps:** ask. System Settings, Terminal, iTerm2, Warp, kitty, Ghostty, Alacritty, WezTerm, VS Code, Cursor, Zed, Script Editor, Automator, Shortcuts, any claude-manager window.
+5. **Drag to Trash:** ask `delete`.
+6. **Risky word** in name, help or effect: ask. For OK, Yes, Continue, Ya and Lanjutkan, `context` counts too.
+7. **`key`:** arrows, Tab, Escape, Backspace, Page keys and cmd+C/V/X/A/Z/F go. Enter, or a newline in `type`: known default button → rule 6; TextEdit, Notes and Pages text areas and search fields → go; otherwise ask `enter`. Other shortcuts: `effect` null → ask `shortcut`.
+8. **No name:** text fields, scrolling, tabs and rows go. Close, minimise and zoom are named from the subrole. The rest ask `unnamed`.
+
+`RISKY_RE` (`browser.gate.ts:19`) runs first; these add to it in `desktop.words.ts`, whole words, any case:
+
+| Risk | English | Indonesian |
+|---|---|---|
+| pay | purchase, order now, place order, subscribe, transfer, donate | langganan, transfer, donasi, checkout |
+| send | reply, forward, share, post, invite | balas, teruskan, bagikan, undang |
+| publish | release, deploy, go live | rilis, tayangkan |
+| delete | remove, erase, move to trash, empty trash, discard, reset | hilangkan, pindahkan ke tong sampah, kosongkan, atur ulang |
+| login | password, passcode, authorize, allow, unlock | kata sandi, sandi, izinkan, otorisasi, buka kunci |
+| install | install, update now, uninstall | pasang, instal, perbarui, copot |
+| sign | sign, signature, agree, accept | tanda tangan, tandatangani, setuju, terima |
+
+**Proof of the owner's Yes**
+- **On the Mac or through Screen Sharing:** the card is a non-activating panel, so the target app stays in front. Its button counts only for a real mouse-up or key-down without our mark, whose source pid is 0 or `ScreensharingAgent` checked by path and Apple signature. `AXPress` and events from other programs do nothing.
+- **Phone:** `ownerElsewhere(req)` in new `src/server/desktop.remote.ts`: no in-process caller, a real `deviceOf`, no proxy header, and a peer that is neither loopback nor one of this Mac's addresses (`addressBook`, `own.computer.ts:14`).
+
+**What an agent on this Mac could still fake**
+- It could pair a false device and call from another machine.
+- It could sign with our certificate and replace the dashboard's launchd job.
+- It could edit our program files.
+
+The shell policy refuses the known commands for this; it is a belt, not a wall.
+
+## 8. Where questions show
+- **Card on the Mac:** question, crop, [Yes, this once] [No].
+- **Page:** same content. Elsewhere it has both buttons; on the Mac it has [No] and "Answer on the card on this Mac."
+- **Needs you:** the host builds this list and cannot see dashboard memory, so the broker writes `note.json` and `needs.host.ts:122` reads it like browser sessions. New kind `desktop`; codes `desktop-click` {agent,name,app} and `desktop-grant` {which}. A lost permission uses the same path. The broker deletes the note on answer and at start.
+- **Chat:** the exit 75 text; no new UI.
+- **Telegram:** stage 3, as a `desktop.needsYou` verb beside `host.wiring.ts:462` reading the same note.
+
+## Work split
+C writes `desktop.types.ts` first. A, B, C and E run in parallel, D starts when B and C are done; no file has two owners. All work in the one checkout; the manager commits each part by path.
+
+| Part | Files | Needs | Tests |
+|---|---|---|---|
+| **A Helper** | new `native/desktop/{main,Socket,Peer,Grants,Capture,Tree,Input,Tap,Held,Card}.swift`, `native/desktop/bin/*`, `scripts/build.desktop.ts` | §3; trial `Hands.swift`, `Core.swift` | `test/desktop.helper.test.ts`: source hash, binary hash, size |
+| **B Install and link** | new `src/desktop/desktop.{install,client}.ts`; `sign.local.ts`, `sign.agent.ts`, `scripts/build.ts`, `uninstall.command.ts`, `config.store.ts`, `config.settings.ts`, `doctor.command.ts`, `package.json` | A's file names | `test/desktop.{install,client}.test.ts` (fake helper socket), `sign.*.test.ts` |
+| **C Rules and command** | new `src/desktop/desktop.{types,gate,words,lock,audit}.ts`, `src/commands/desktop.command.ts`, `src/policy/desktop.outofband.ts`, `src/guide/guide.desktop.ts`; `hook.command.ts:120`, `workspace.shells.agent.policy.ts:56`, `guide.topics.ts`, `commands.registry.ts` | types | one test per rule and word in both languages; `test/desktop.{lock,command,outofband}.test.ts` |
+| **D Server** | new `src/server/desktop.{api,broker,remote}.ts`; `api.routes.ts:133`, `browser.{frames,upstream,broker}.ts`, `managers.{ws,term}.ts`, `needs.{types,build,host}.ts` | B's client, C's `judge`, `createLock`, `audit` | `test/desktop.{api,broker,remote}.test.ts`: local yes 403, in-process 403, loopback gets no picture; `needs.host.test.ts` |
+| **E Page and registration** | new `src/web/pages/desktop.page.tsx`, `src/web/components/desktop.{setup,stage,ask}.tsx`; `app.routes.tsx`, `shell.routes.ts`, `icon.map.ts`, `palette.words.ts`, `open.links.ts`, `overview.suggest.ts`, `needs.mark.tsx`, `host.say.ts`, `features.registry.ts`, `docs/{desktop,signing}.md`, `changes/` | types; fake status until D lands | `test/web.desktop.page.test.tsx`: every state, both languages; shell and features tests |
+
+**Shared signatures**
+- **B:** `enableDesktop()`, `disableDesktop()`, `removeDesktop()`, `resetGrant(which)`, `oldRowOn(): boolean|null`, `connectHelper(onEvent): Promise<Helper>`; `Helper.call(m, fields)`, `Helper.close()`.
+- **C:** `createLock(now)` with `take(agent): number` (0 = holds, n = place), `touch`, `release`, `holder`, `queue`; `auditDesktop(line)`, typed text by length only; `REFUSAL_TEXT: Record<Reason, string>`.
+
+**Policy refuses for agents:** `cliclick`, `osascript` with System Events, `screencapture`, cua-driver, Peekaboo, `tccutil`, `launchctl` on either of our labels, anything naming `helper.sock` or the helper app.
+
+**Order:** types → A–E → join D with B and C → Mac trials → review. Stage 1 may ship alone with `/agent` answering `off`. Acting ships only with the rules, brake and Stop.
+
+**Checks per part:** `claude-manager test --changed`, `bunx tsc --noEmit`. Swift is compiled only on the Mac.
+
+## Cases
+| Case | Owner |
+|---|---|
+| Feature off; Linux, Windows, macOS 13 | D (state), E (sentence) |
+| Permission missing, lost, or on but dead | A (truth), B (repair), D (note), E |
+| Locked or asleep | A |
+| Killed while holding a button | A; B reconnects |
+| Dashboard restarts during a question | D: question gone, note deleted, agent must `see` |
+| Two agents | C (lock) |
+| Owner moves the mouse while typing | A stops; D pauses 5 s and voids the snap |
+| Several displays | A: snap carries its display; changed layout = `changed` |
+| App update while an agent works | B; until the dashboard restarts, the signature check may fail → `helper` |
+| Turned off while working | D stops first, then B removes |
+
+## Owner's part
+Turn on, then two macOS switches. Extra steps we cannot avoid: turn off the old row if it is on; flip a dead switch once more; macOS 15's [monthly question](https://mole.fit/blog/what-is-tccd-mac); one click on the card for [Allow again].
+
+## Must be tried on the real Mac
+1. `SMJobCopyDictionary` gives the dashboard's pid (**works**, 2026-12-28, macOS 15.6.1: the same pid as `launchctl list`, nothing for an unknown label); a `BUN_BE_BUN` script is refused (to do).
+2. Both rows show our name and icon from the `~/Applications` subfolder, beside the old row.
+3. `tccutil reset` works for our bundle id without sudo and revives a dead row. [Reports differ](https://developer.apple.com/forums/thread/696174).
+4. T4: capture from the LaunchAgent, time, memory under 150 MB, any repeated macOS prompt.
+5. The card gets clicks from the real mouse, keyboard and Screen Sharing, and refuses another program's, including one that sets a false source pid.
+6. Socket start, and button release after `kill -9` with `ThrottleInterval` 1.
+7. Real Esc and mouse, two displays, unnamed buttons in ten apps.
+
+## Risks and rollback
+- **Too many questions**, mostly from Enter and unnamed buttons. Measure in trial 7 before changing rules.
+- **A password field may show for up to a second** in a window that just appeared; macOS draws dots there.
+- **Undo:** turn off, then revert the commits. No data migration.
