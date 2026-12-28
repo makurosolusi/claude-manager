@@ -12,8 +12,8 @@ const TICK_MS = 1000;
 /** Base64 carries 3 bytes in 4 characters. */
 const B64_RATIO = 3 / 4;
 
-/** A decoded frame and the page size it was taken at (clicks are mapped against w×h, not the bitmap size). */
-export interface Drawn { bitmap: ImageBitmap; w: number; h: number; at: number }
+/** A decoded frame and the page size it was taken at (clicks are mapped against w×h, not the bitmap size); `app` as its frame gave it. */
+export interface Drawn { bitmap: ImageBitmap; w: number; h: number; at: number; app?: string | null }
 type Decode = (data: string) => Promise<ImageBitmap>;
 type Sink = (d: Drawn) => void;
 
@@ -82,7 +82,7 @@ export class FrameDecoder {
         // Disposed while decoding: nobody keeps this picture.
         if (this.disposed) { bitmap.close(); break; }
         const prev = this.last;
-        this.last = { bitmap, w: f.w, h: f.h, at: this.clock() };
+        this.last = { bitmap, w: f.w, h: f.h, at: this.clock(), app: f.app };
         this.log.push({ at: this.last.at, bytes: Math.round(f.data.length * B64_RATIO) });
         while (this.log.length && this.last.at - this.log[0]!.at > STATS_MS) this.log.shift();
         for (const sink of this.sinks) sink(this.last);

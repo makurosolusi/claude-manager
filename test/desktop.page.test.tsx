@@ -1,15 +1,22 @@
 import { afterEach, expect, test } from "bun:test";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { AskDetail, DesktopStatus } from "../src/desktop/desktop.types.ts";
+import { type AskDetail, DESKTOP_ID, type DesktopStatus } from "../src/desktop/desktop.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { desktopApiDeps, desktopModule } from "../src/server/desktop.api.ts";
 import type { DesktopBroker, DesktopView } from "../src/server/desktop.broker.ts";
 import { detailLine } from "../src/server/desktop.say.ts";
+import { BrowserCanvas } from "../src/web/components/browser.canvas.lazy.tsx";
+import { DesktopPicture } from "../src/web/components/desktop.stage.tsx";
 import { DesktopScreen } from "../src/web/pages/desktop.page.tsx";
 import { loadSession } from "../src/web/lib/api.write.ts";
 import { createDesktopStore, SAY } from "../src/web/lib/desktop.ts";
 import { fmtClock } from "../src/web/lib/format.ts";
+import type { SocketLike } from "../src/web/lib/managers.socket.ts";
+import { decoderFor, forgetDecoders } from "../src/web/lib/use.browser.canvas.ts";
 import { useTempHome } from "./test.home.ts";
+import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 
 // The Desktop page's own requests against the real route, with only the broker faked.
 
@@ -149,8 +156,8 @@ const shown = (lang: "en" | "id", status: Partial<DesktopStatus>) => {
   return renderToStaticMarkup(<DesktopScreen view={view} run={() => {}} now={0} />).split("<dialog")[0]!;
 };
 const LANGS = [
-  { lang: "en", question: "Type into &quot;Body&quot; in Mail?", waiting: "An agent is waiting for your answer.", now: "Now:", empty: "The Mac&#x27;s screen shows here while an agent works." },
-  { lang: "id", question: "Ketik di &quot;Body&quot; di Mail?", waiting: "Agent menunggu jawaban Anda.", now: "Sekarang:", empty: "Layar Mac tampil di sini saat agent bekerja." },
+  { lang: "en", question: "Type into &quot;Body&quot; in Mail?", waiting: "An agent is waiting for your answer.", now: "Now:", empty: "The window an agent works in shows here." },
+  { lang: "id", question: "Ketik di &quot;Body&quot; di Mail?", waiting: "Agent menunggu jawaban Anda.", now: "Sekarang:", empty: "Jendela yang sedang dikerjakan agent tampil di sini." },
 ] as const;
 
 for (const { lang, question, waiting, now, empty } of LANGS) {
@@ -196,10 +203,60 @@ test("the asking agent's name is said once: not in the card when it already stan
 });
 
 const lineBar = { en: "To stop the agent, press Esc on the Mac.", id: "Untuk menghentikan agent, tekan Esc di Mac." };
-const drawn = (status: Partial<DesktopStatus>, over: { lineLost?: boolean; stale?: boolean; now?: number } = {}) => {
+const drawn = (status: Partial<DesktopStatus>, over: { lineLost?: boolean; stale?: boolean; now?: number; privacy?: boolean } = {}) => {
   const view = { status: { ...off, grants: { ax: true, screen: true }, canAnswer: false, canWatch: false, ...status }, stale: !!over.stale, old: false, pending: new Set(), opened: null, note: null, setupError: null } as never;
-  return renderToStaticMarkup(<DesktopScreen view={view} run={() => {}} now={over.now ?? 0} lineLost={over.lineLost} />).split("<dialog")[0]!;
+  return renderToStaticMarkup(<DesktopScreen view={view} run={() => {}} now={over.now ?? 0} lineLost={over.lineLost} privacy={over.privacy} />).split("<dialog")[0]!;
 };
+
+/** The picture box on another device, fed over a fake socket: the real feed, decoder and canvas. */
+async function livePage() {
+  const restore = installTinyDom();
+  const g = globalThis as unknown as { WebSocket: unknown; createImageBitmap: unknown };
+  const before = { WebSocket: g.WebSocket, createImageBitmap: g.createImageBitmap };
+  const proto = Object.getPrototypeOf(tinyBox()) as { getContext?: unknown };
+  let socket: SocketLike, decodes = 0, seq = 0;
+  const wordsAtDraw: string[] = [];
+  g.WebSocket = class {
+    readyState = 1;
+    constructor() { socket = this as unknown as SocketLike; }
+    send() {}
+    close() {}
+  };
+  g.createImageBitmap = async () => (decodes++, { width: 10, height: 5, close() {} });
+  globalThis.fetch = (async () => Response.json({ token: TOKEN, readOnly: false })) as unknown as typeof fetch;
+  forgetDecoders([]);
+  await BrowserCanvas.preload();
+  const box = tinyBox();
+  const caption = (n: Node): Node | undefined => (n.nodeName === "FIGCAPTION" ? n : [...n.childNodes].map(caption).find(Boolean));
+  const words = () => caption(box)!.textContent;
+  proto.getContext = () => ({ drawImage: () => wordsAtDraw.push(words()!) });
+  const root = createRoot(box);
+  const push = async (frame: object) => {
+    socket.onmessage!({ data: JSON.stringify(frame) });
+    await Bun.sleep(20);
+  };
+  let ready = false;
+  return {
+    words, wordsAtDraw,
+    text: () => box.textContent,
+    decodes: () => decodes,
+    async status(status: Partial<DesktopStatus>) {
+      const all = { ...off, canAnswer: false, canWatch: true, ...status } as DesktopStatus;
+      flushSync(() => root.render(<DesktopPicture status={all} now={0} />));
+      await Bun.sleep(20);
+      if (!ready) await push({ type: "ready" });
+      ready = true;
+    },
+    picture: (app: string | null | undefined) => push({ type: "bframe", id: DESKTOP_ID, seq: ++seq, data: "AAAA", w: 10, h: 5, app }),
+    async leave() {
+      flushSync(() => root.unmount());
+      await Bun.sleep(20); // React's own scheduler still looks at `window` once
+      delete proto.getContext;
+      Object.assign(g, before);
+      restore();
+    },
+  };
+}
 
 for (const lang of ["en", "id"] as const) {
   test(`line lost in ${lang}: the Esc bar only while an agent holds the Mac, and never with the old-data bar`, () => {
@@ -277,11 +334,52 @@ for (const lang of ["en", "id"] as const) {
     expect(now).toContain(`${SAY().action} ${line}<`);
   });
 
-  test(`live picture in ${lang} says it is live`, () => {
+  test(`live picture in ${lang}: its words are those of the picture drawn, whatever the status says`, async () => {
     setCurrentLang(lang);
-    for (const state of ["ready", "stopped"] as const) expect(drawn({ state, canWatch: true })).toContain(lang === "en" ? "The Mac&#x27;s screen, live</figcaption>" : "Layar Mac, langsung</figcaption>");
+    const said = lang === "en"
+      ? { display: "The Mac's screen, live", safari: "The window agents work in: Safari, live", first: "The first picture is on its way." }
+      : { display: "Layar Mac, langsung", safari: "Jendela yang sedang dikerjakan agent: Safari, langsung", first: "Gambar pertama segera muncul." };
+    const page = await livePage();
+    try {
+      const behind = { state: "working", behind: "Safari" } as const;
+      await page.status(behind);
+      expect(page.words()).toBe("");
+      expect(page.text()).toContain(said.first);
+      await page.picture(null);
+      expect(page.words()).toBe(said.display); // the window's first picture is not there yet
+      await page.picture("Safari");
+      expect(page.words()).toBe(said.safari);
+      await page.status({ state: "ready", behind: null });
+      expect(page.words()).toBe(said.safari);
+      await page.picture(null);
+      expect(page.words()).toBe(said.display);
+      await page.picture(undefined); // a server that does not say
+      expect(page.words()).toBe("");
+      // Never before the picture: what stood below while each one was being drawn. And one decode for each.
+      expect(page.wordsAtDraw).toEqual(["", said.display, said.safari, said.display]);
+      expect(page.decodes()).toBe(4);
+    } finally {
+      await page.leave();
+    }
   });
 }
+
+test("the live picture: watching again starts with the words of the picture kept, and nothing listens once the page is left", async () => {
+  const page = await livePage();
+  const { sinks } = decoderFor(DESKTOP_ID) as unknown as { sinks: Set<unknown> };
+  const listening = () => sinks.size;
+  try {
+    await page.status({ state: "working", behind: "Safari" });
+    await page.picture("Safari");
+    await page.status({ state: "ready", canWatch: false });
+    expect([page.words(), listening()]).toEqual(["", 0]);
+    await page.status({ state: "ready" });
+    expect([page.words(), listening()]).toEqual([SAY().window("Safari", SAY().now), 2]); // the canvas and the words
+  } finally {
+    await page.leave();
+  }
+  expect(listening()).toBe(0);
+});
 
 test("working behind his windows says so, in both languages; only the working state does", () => {
   const user = { id: "a", name: "Amel" };
@@ -293,6 +391,56 @@ test("working behind his windows says so, in both languages; only the working st
     const paused = drawn({ state: "paused", user, behind: "Safari" });
     expect(paused).toContain(SAY().paused);
     expect(paused).not.toContain(said[lang]);
+  }
+});
+
+test("the picture box says which window it shows, or why it is empty, in both languages", () => {
+  const user = { id: "a", name: "Amel" };
+  const said = {
+    en: { first: "The first picture is on its way.", front: "An agent works in the window in front on this Mac.", here: "The window an agent works in shows here.", ago: "The window agents work in: Safari, 1 s ago", last: "What the agent last saw in Mail, 1 s ago" },
+    id: { first: "Gambar pertama segera muncul.", front: "Agent bekerja di jendela paling depan di Mac ini.", here: "Jendela yang sedang dikerjakan agent tampil di sini.", ago: "Jendela yang sedang dikerjakan agent: Safari, 1 detik lalu", last: "Yang terakhir dilihat agent di Mail, 1 detik lalu" },
+  };
+  const large = "aspect-[16/10]", low = "bg-muted h-40";
+  for (const lang of ["en", "id"] as const) {
+    setCurrentLang(lang);
+    const t = said[lang], behind = { state: "working", user, behind: "Safari" } as const;
+    const cases: [Partial<DesktopStatus>, string, string][] = [
+      [behind, t.first, large],
+      [{ ...behind, seen: { app: "Safari", at: 1_000 } }, `${t.ago}</figcaption>`, large],
+      [{ ...behind, seen: { app: "Mail", at: 1_000 } }, `${t.last}</figcaption>`, large],
+      [{ ...behind, canWatch: true }, "></figcaption>", large], // no picture drawn yet, so no words
+      [{ state: "working", user }, t.front, low],
+      [{ state: "ready" }, t.here, low],
+      [{ ...behind, state: "locked" }, t.here, low],
+    ];
+    for (const [status, text, box] of cases) {
+      const html = drawn(status, { now: 2_000 });
+      expect(html).toContain(text);
+      expect(html).toContain(box);
+    }
+    // A long name is cut in the line and whole in its tooltip.
+    const app = "n".repeat(300);
+    expect(drawn({ ...behind, behind: app, seen: { app, at: 1_000 } }, { now: 2_000 })).toMatch(new RegExp(`<figcaption class="h-4 truncate [^>]*title="[^"]*${app}`));
+  }
+});
+
+test("privacy mode: the box on this Mac is low and says so, with no picture; not known yet and off draw as before", () => {
+  const behind = { state: "working", user: { id: "a", name: "Amel" }, behind: "Safari" } as const;
+  const seen = { app: "Safari", at: 1_000 };
+  for (const [lang, text] of [["en", "Hidden in privacy mode"], ["id", "Disembunyikan dalam mode privasi"]] as const) {
+    setCurrentLang(lang);
+    for (const status of [behind, { ...behind, seen }, { state: "ready", seen }, { state: "ready" }] as const) {
+      const html = drawn(status, { privacy: true });
+      expect(html).toContain(`>${text}</p>`);
+      expect(html).toContain("bg-muted h-40");
+      expect(html).not.toContain("<img");
+      expect(html).toMatch(/<figcaption[^>]*><\/figcaption>/);
+      for (const privacy of [undefined, false]) expect(drawn(status, { privacy })).not.toContain(text);
+    }
+    expect(drawn({ ...behind, seen }, { privacy: undefined })).toContain("<img");
+    const live = drawn({ ...behind, canWatch: true }, { privacy: true });
+    expect(live).not.toContain(text);
+    expect(live).toContain("aspect-[16/10]");
   }
 });
 

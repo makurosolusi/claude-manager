@@ -41,6 +41,7 @@ private func trialServe(path: String, peer: String) -> Never {
   world.ax = { !flag("no-ax") }
   world.screen = { _ in !flag("no-screen") }
   world.ask = { _ in FileManager.default.createFile(atPath: folder.appendingPathComponent("asked").path, contents: nil) }
+  world.camera = { FakeCamera(folder, flag) }
   world.eyes = { FakeEyes($0, folder, flag, field) }
   world.lingerSeconds = 1
   // Another program than the one worked in, unless `in-front`. `front-unknown`: macOS does not say.
@@ -184,9 +185,30 @@ private final class FakeBackground: Background {
   }
 }
 
+/// Its pictures only say what they would show. Any other window than the made-up one is really looked for, so a test names only those that are refused.
+/// `picture-takes`: the one of the made-up window is not done before the flag goes; `taking` says that it has begun.
+private final class FakeCamera: Camera {
+  private let folder: URL, flag: (String) -> Bool
+  init(_ folder: URL, _ flag: @escaping (String) -> Bool) { self.folder = folder; self.flag = flag }
+  override func screen() throws -> (jpeg: Data, w: Int, h: Int) { try pretend(wait: 0); return (Data("display".utf8), 1440, 900) }
+  override func behind(_ pin: Pin) throws -> (jpeg: Data, w: Int, h: Int) {
+    guard pin.pid == 4242 && pin.windowId == 7 else { return try super.behind(pin) }
+    try pretend(wait: 0) { while flag("picture-takes") { FileManager.default.createFile(atPath: folder.appendingPathComponent("taking").path, contents: nil); usleep(5_000) } }
+    return (Data("window 7 of 4242".utf8), 1280, 800)
+  }
+}
+private extension Camera {
+  /// Waits as a real capture does, and takes nothing.
+  func pretend(wait: Double, _ f: () -> Void = {}) throws {
+    guard busy.wait(timeout: .now() + wait) == .success else { throw Refused(.busy, "The last picture is still being taken.") }
+    defer { busy.signal() }
+    f()
+  }
+}
+
 private final class FakeEyes: Eyes {
-  private let folder: URL, flag: (String) -> Bool, field: FakeField
-  init(_ camera: Camera, _ folder: URL, _ flag: @escaping (String) -> Bool, _ field: FakeField) { self.folder = folder; self.flag = flag; self.field = field; super.init(camera) }
+  private let camera: Camera, folder: URL, flag: (String) -> Bool, field: FakeField
+  init(_ camera: Camera, _ folder: URL, _ flag: @escaping (String) -> Bool, _ field: FakeField) { self.camera = camera; self.folder = folder; self.flag = flag; self.field = field; super.init(camera) }
   override func inField(_ act: Act) throws -> Bool { try field.ready() }
   override func shown() -> String? { FileManager.default.createFile(atPath: folder.appendingPathComponent("read").path, contents: nil); return field.shown() }
   /// Holds the end of a connection, so the test can make the next one meanwhile.
@@ -197,6 +219,7 @@ private final class FakeEyes: Eyes {
   /// The pictures it gave, by id. `s1` is all of a window of 1600x1000 points on a 2x display.
   private var pictures: [String: (size: CGSize, area: CGRect)] = ["s1": (CGSize(width: 1280, height: 800), CGRect(x: 100, y: 50, width: 1600, height: 1000))]
   override func see(image: Bool, zoom: Zoom? = nil) throws -> Json {
+    if image { try camera.pretend(wait: 1.5) }
     guard let zoom else { return ["id": "s1", "nodes": [Json]()] }
     guard let was = pictures[zoom.snap] else { throw Refused(.seeFirst, "This picture is not the newest one.") }
     if flag("moved") { throw Refused(.changed, "The screen changed.") }
@@ -214,12 +237,14 @@ private final class FakeEyes: Eyes {
   override func aim(_ before: Aim?) throws -> Aim { inOrder(folder, "aim"); return Aim(pid: pin!.pid, window: pin!.windowId, role: "AXButton", web: !flag("native-field"), el: AXUIElementCreateApplication(pin!.pid)) }
   override func sight() -> Sight { FakeSight(folder: folder) }
   override func knows(_ id: String) -> Bool { pictures[id] != nil || super.knows(id) }
-  /// Another title each time while `restless` is there.
+  /// Another title each time while `restless` is there. `glanced`: it got a picture.
   override func calm() -> (Double) -> Calm? {
     var n = 0
-    return { [flag, folder] _ in
+    return { [flag, folder, camera] seconds in
       n += 1
       FileManager.default.createFile(atPath: folder.appendingPathComponent("settling").path, contents: nil)
+      guard (try? camera.pretend(wait: seconds)) != nil else { return nil }
+      FileManager.default.createFile(atPath: folder.appendingPathComponent("glanced").path, contents: nil)
       return Calm(windowId: 7, title: flag("restless") ? "\(n)" : "Trial", focus: nil, picture: nil)
     }
   }
@@ -568,6 +593,19 @@ private func selfTest() -> Never {
   out["same spot"] = mine == spot(5, w1, button) && mine == spot(5, w2, button.offsetBy(dx: 33.3, dy: -7)) && mine.range(of: "^[0-9a-f]{16}$", options: .regularExpression) != nil
   out["another spot"] = Set([mine, spot(6, w1, button), spot(5, w1, button.offsetBy(dx: 1, dy: 0)), spot(5, w1, button, role: "AXLink"), spot(5, w1, nil), spot(5, w1, CGRect(x: 1e300, y: 0, width: 1, height: 1))]).count == 6
 
+  do {
+    // Held as by another capture, longer than both wait: so nothing here gets as far as asking macOS for a picture.
+    let camera = Camera(), nowhere = Scene(1, frame: .zero, display: .zero, all: [])
+    camera.busy.wait()
+    func take(_ wait: Double?) -> (String, ms: UInt64) {
+      let from = nowNs(), scene = { nowhere }, black = { (_: CGRect) -> [CGRect]? in nil }
+      let c = code { if let wait { _ = try camera.window(1, on: 0, wait: wait, scene: scene, black: black) } else { _ = try camera.window(1, on: 0, scene: scene, black: black) } }
+      return (c, (nowNs() - from) / 1_000_000)
+    }
+    let live = take(0), agent = take(nil)
+    out["another capture goes on: the live view does not wait, the agent does"] = live.0 == "busy" && live.ms < 200 && agent.0 == "busy" && agent.ms >= 1_400
+    camera.busy.signal()
+  }
   let fields = SecureFields(), asked: [pid_t] = [-1], searched = CGRect(x: 0, y: 0, width: 800, height: 600)
   fields.search(asked, within: searched)
   out["password fields belong to their programs"] = !fields.isDue(asked, within: searched) && fields.isDue([-2], within: searched)
@@ -645,6 +683,36 @@ private func selfTest() -> Never {
 
   // What a press there reaches. Each element is a number and its role; a way goes from the innermost one out to the window.
   func handle(_ i: Int) -> AXUIElement { AXUIElementCreateApplication(pid_t(9_700_000 + i)) }
+
+  // The owner's picture of window 5, element 5: the program's other real windows are not in it.
+  typealias Listed = (el: Int, subrole: String, frame: CGRect)
+  /// The windows in that picture and its area; `list`: what the program names besides window 5.
+  func owners(_ over: [Win?], _ list: [Listed], own: Bool = true, late: Bool = false) throws -> (ids: [CGWindowID], area: CGRect) {
+    let itself: [Listed] = own ? [(5, kAXStandardWindowSubrole, shown)] : [], list = itself + list
+    let all = (over + [win(5, 900, shown), win(9, 900, screen)]).compactMap { $0 }
+    func named(_ el: AXUIElement) -> Listed { list.first { CFEqual(handle($0.el), el) }! }
+    let left = try withoutOthers(all, 5, own: handle(5), listed: { if late { Late.note(.cannotComplete) }; return list.map { handle($0.el) } }, subrole: { named($0).subrole as CFString }, frame: { named($0).frame })
+    let s = Scene(5, frame: shown, display: screen, all: left)
+    return (s.windows.map(\.id), s.area)
+  }
+  let otherAt = shown.offsetBy(dx: -90, dy: 40), touching = CGRect(x: 850, y: 200, width: 150, height: 600)
+  func alone(_ frame: CGRect) -> Bool { (try? owners([win(6, 900, frame)], [(6, kAXStandardWindowSubrole, frame)])).map { $0 == ([5], shown) } == true }
+  out["owner's picture: another real window over it stays out"] = alone(otherAt)
+  out["owner's picture: one with its very frame stays out, it does not"] = alone(shown)
+  out["owner's picture: one beside it that touches it stays out"] = alone(touching)
+  out["owner's picture: its menus, sheets and dialogs stay"] = (try? owners([win(6, 900, menu)], []))?.ids == [6, 5]
+    && [kAXDialogSubrole, "AXSheet", kAXFloatingWindowSubrole].allSatisfy { kind in (try? owners([win(6, 900, menu)], [(6, kind, menu)]))?.ids == [6, 5] }
+  out["owner's picture: the program did not name its windows"] = code { _ = try owners([win(6, 900, otherAt)], [], late: true) } == "changed" && code { _ = try owners([win(6, 900, otherAt)], [], own: false) } == "changed"
+  /// What a picture asks of the program before it is painted, in order.
+  func asks(_ chromeLike: Bool?) -> [String] {
+    var asked: [String] = []
+    let c = code { _ = try secretsBehind(chromeLike: chromeLike, refresh: { asked.append("refresh") }) { asked.append("search"); return [] } }
+    return asked + [c]
+  }
+  out["owner's picture: a Chrome-like program is refreshed before the search"] = asks(true) == ["refresh", "search", "ok"]
+  out["owner's picture: another program is only searched"] = asks(false) == ["search", "ok"]
+  out["owner's picture: none of a program the agent has not looked at"] = asks(nil) == ["changed"]
+
   func reached(_ way: [(Int, String)], _ wanted: Int, around: [Int] = [], twin: Bool = false) -> Under {
     lies(way.map { handle($0.0) }, on: handle(wanted), around: ([wanted] + around).map(handle), role: { el in way.first { CFEqual(handle($0.0), el) }!.1 }) { _ in twin }
   }
@@ -764,6 +832,13 @@ private func selfTest() -> Never {
   out["one whose number another has now is not touched"] = tree { w, start in _ = ask(w); start(2); w.letGo() } == ["\(manual) true"]
   out["a brake before the flag: not set, and asked later"] = tree { w, _ in out["the brake's refusal comes through"] = ask(w, true) == "stopped" && w.asked(7) == nil; _ = ask(w) } == ["\(manual) true"]
   out["nothing is switched on after the last switching off"] = tree { w, _ in _ = ask(w); w.letGo(forGood: true); _ = ask(w) } == ["\(manual) true", "\(manual) false"]
+
+  for chrome in [true, false] {
+    _ = tree(chrome: chrome) { w, _ in
+      let before = w.chromeLike(7); _ = ask(w); let looked = w.chromeLike(7); w.letGo()
+      out["not looked at, Chrome-like or not: \(chrome)"] = before == nil && looked == chrome && w.chromeLike(7) == nil && !w.isChromeLike(7)
+    }
+  }
 
   // Names as `find` compares them, kinds and reading order.
   out["plain names"] = ["nama", " Nama: ", "NAMA *", "Nama…", "na\u{6D}a :"].allSatisfy { plainName($0) == "nama" } && plainName("Save  \u{A0} as") == "save as" && plainName("*") == "*" && plainName("Don't Save") != plainName("Save")

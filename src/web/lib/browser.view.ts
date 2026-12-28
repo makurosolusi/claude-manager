@@ -72,8 +72,8 @@ export function waitsFor(s: Pick<BrowserSession, "attention" | "control" | "head
   return needs ? { kind: "attention", text: needs } : null;
 }
 
-/** One `bframe`: a base64 JPEG, the page size it was taken at and the broker's rising frame number (acked with `back`). */
-export interface BrowserFrame { id: string; seq?: number; data: string; w: number; h: number }
+/** One `bframe`: a base64 JPEG, the page size it was taken at and the broker's rising frame number (acked with `back`). The Mac's say whose window they show in `app`, null for its display. */
+export interface BrowserFrame { id: string; seq?: number; data: string; w: number; h: number; app?: string | null }
 
 /** One tab of a session, as `bstate` lists it. */
 export interface BrowserTab { id: string; title: string; url: string; active: boolean }

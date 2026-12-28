@@ -62,7 +62,7 @@ export type State = "unsupported" | "off" | "needs-grant" | "ready" | "working" 
 export interface DesktopStatus {
   state: State; grants: Grants; lost: Which | null; hint: "old-row" | "dead" | "no-service" | "reset-failed" | null;
   user: Agent | null; since: number | null /* when the holder took the Mac, epoch ms */; queue: Agent[]; action: { verb: Act["verb"] | "see" | "app" | "wait"; name: string; app: string; step?: { n: number; of: number } } | null; ask: Ask | null; notDone: { name: string; again: number | null } | null; canAnswer: boolean; canWatch: boolean;
-  seen: { at: number; app: string } | null; // the last window picture an agent got: GET /api/desktop/seen
+  seen: { at: number; app: string } | null; // the newest picture of a window agents work in, their own look or one for the page: GET /api/desktop/seen
   /** Who the last Stop stopped. `undone`: the name in the question it closed ("" without a name), null without a question. */
   halted: { name: string; at: number; undone: string | null } | null;
   /** The program the holder works in while its window need not be in front, so the owner may go on using the Mac; else null. */

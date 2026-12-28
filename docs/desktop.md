@@ -17,8 +17,11 @@ macOS may later turn a permission off, or ask about Screen Recording again. The 
   One agent at a time.
 - When an agent works in a window behind yours: which app that is, on the page and as a mark next to
   **Mouse & keyboard** in the menu.
-- On this Mac: the last window picture an agent got, never a live view.
-- On a paired device elsewhere (your phone, for example): a live picture of the screen. Password fields are blacked out.
+- On this Mac: the window an agent works in behind yours, renewed about every second. For the window in front, the last
+  picture the agent got.
+- On a paired device elsewhere (your phone, for example): a live picture of the screen, or of the window an agent works in
+  behind yours.
+- Password fields are blacked out, and privacy mode hides the picture.
 
 ## When it asks
 

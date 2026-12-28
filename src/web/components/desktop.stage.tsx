@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button.tsx";
 import { actionLine, agoShort, queueLine, SAY, SEEN_URL, seenPicture, type DesktopView, type Run } from "@/lib/desktop.ts";
 import { fmtClock } from "@/lib/format.ts";
 import { usePhone } from "@/lib/phone.use.ts";
+import { privacyHidden } from "@/lib/privacy.ts";
+import { decoderFor } from "@/lib/use.browser.canvas.ts";
 import { useBrowserFeed, useOnScreen } from "@/lib/use.browser.feed.hooks.ts";
 
 /** Frames a second asked for the live picture on a wide and on a narrow screen. */
@@ -38,7 +40,8 @@ export function DesktopWho({ status, view, run }: { status: DesktopStatus; view:
   );
 }
 
-function LivePicture() {
+/** `onDrawn` hears whose window each drawn picture shows: null the display, undefined not known or no picture any more. */
+function LivePicture({ empty, onDrawn }: { empty: string; onDrawn: (app: string | null | undefined) => void }) {
   const t = SAY();
   const ref = useRef<HTMLDivElement>(null);
   const { feed, connected } = useBrowserFeed();
@@ -49,36 +52,51 @@ function LivePicture() {
     feed.subscribe(DESKTOP_ID, "stage", phone ? FPS.narrow : FPS.wide);
     return () => feed.unsubscribe(DESKTOP_ID);
   }, [feed, shown, phone]);
+  useEffect(() => {
+    const stop = decoderFor(DESKTOP_ID).attach((d) => onDrawn(d.app));
+    return () => { stop(); onDrawn(undefined); };
+  }, [onDrawn]);
   return (
     <div ref={ref} className="size-full">
-      <BrowserCanvas feed={feed} id={DESKTOP_ID} connected={connected} input={false} variant="zoom" label={t.picture} placeholder={t.nothing} />
+      <BrowserCanvas feed={feed} id={DESKTOP_ID} connected={connected} input={false} variant="zoom" label={t.picture} placeholder={empty} />
     </div>
   );
 }
 
 /** The box keeps one shape for the live view, the still and the empty text, so the page never jumps. */
-export function DesktopPicture({ status, now }: { status: DesktopStatus; now: number }) {
+export function DesktopPicture({ status, now, privacy }: { status: DesktopStatus; now: number; privacy?: boolean }) {
   const t = SAY();
   const [broken, setBroken] = useState<number | null>(null);
-  const seen = status.seen && status.seen.at !== broken ? status.seen : null;
-  const caption = seen ? t.seen(seen.app, agoShort(now - seen.at)) : null;
+  // The server gives no still in privacy mode. Not known yet draws as off, so nothing flashes.
+  const hidden = privacy === true && !status.canWatch;
+  const seen = !hidden && status.seen && status.seen.at !== broken ? status.seen : null;
+  const { behind } = status;
+  // While the Mac is locked no picture is taken.
+  const locked = status.state === "locked";
+  const coming = !!behind && !locked && !hidden;
+  const ago = seen && agoShort(now - seen.at);
+  const caption = seen && (status.state === "working" && behind === seen.app ? t.window(seen.app, ago!) : t.seen(seen.app, ago!));
+  // The live words come from the picture on screen: the status may already name another window.
+  const [drawn, setDrawn] = useState<string | null | undefined>();
+  const live = drawn ? t.window(drawn, t.now) : drawn === null ? t.live : null;
+  const line = status.canWatch ? live : caption;
   // Kept as it was pressed: the next status read may name a newer picture.
   const [viewed, setViewed] = useState<LightboxImage | null>(null);
   return (
     <figure className="flex min-w-0 flex-col gap-1">
-      {/* A whole screen's height only once there is something to show; an empty one reads as broken. */}
-      <div className={`flex w-full items-center justify-center overflow-hidden rounded-lg bg-muted ${status.canWatch || seen ? "aspect-[16/10] max-h-[70vh]" : "h-40"}`}>
-        {status.canWatch ? <LivePicture />
+      {/* A whole screen's height only once there is something to show or on its way; an empty one reads as broken. */}
+      <div className={`flex w-full items-center justify-center overflow-hidden rounded-lg bg-muted ${status.canWatch || seen || coming ? "aspect-[16/10] max-h-[70vh]" : "h-40"}`}>
+        {status.canWatch ? <LivePicture empty={coming ? t.first : t.nothing} onDrawn={setDrawn} />
           : seen ? (
             <PictureButton name={caption!} onOpen={() => setViewed(seenPicture(`${SEEN_URL}?at=${seen.at}`, caption!))} pinned className="size-full">
               <img src={`${SEEN_URL}?at=${seen.at}`} alt={caption!} onError={() => setBroken(seen.at)} className="size-full object-contain" />
             </PictureButton>
           )
-          : <p className="px-3 text-center text-sm text-muted-foreground">{t.nothing}</p>}
+          : <p className="px-3 text-center text-sm text-muted-foreground">{hidden ? privacyHidden() : coming ? t.first : status.user && !locked ? t.front : t.here}</p>}
       </div>
-      {viewed && <Lightbox images={[viewed]} start={0} onClose={() => setViewed(null)} />}
+      {viewed && !hidden && <Lightbox images={[viewed]} start={0} onClose={() => setViewed(null)} />}
       {/* The line is there without a caption too, so it takes no new space later. */}
-      <figcaption className="h-4 truncate text-xs text-muted-foreground" title={caption ?? undefined}>{status.canWatch ? t.live : caption}</figcaption>
+      <figcaption className="h-4 truncate text-xs text-muted-foreground" title={line ?? undefined}>{line}</figcaption>
     </figure>
   );
 }

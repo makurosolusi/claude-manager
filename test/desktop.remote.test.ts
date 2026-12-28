@@ -69,7 +69,7 @@ function hub(lan = true) {
     frame: async () => {
       if (!s.on) throw Object.assign(new Error("off"), { code: "off" });
       s.calls++;
-      return { data: "aGk=", w: 1440, h: 900 };
+      return { data: "aGk=", w: 1440, h: 900, app: s.calls === 1 ? null : "Safari" };
     },
   };
   const port = start({ lan, hub: { terminalInput: () => "paired", browser: { deps: () => rig.deps, scanMs: 20, reapMs: 20, seen: false, chime: false, desktop: source } } });
@@ -96,6 +96,7 @@ describe("the live picture on the hub socket", () => {
     const [first] = await c.wait("bframe");
     expect(first).toMatchObject({ id: DESKTOP_ID, data: "aGk=", w: 1440, h: 900 });
     await c.wait("bframe", 3); // over many scans and reap ticks
+    expect(frames(c, "bframe").slice(0, 2).map((f) => f.app)).toEqual([null, "Safari"]); // whose window each one shows
     expect(frames(c, "berror")).toEqual([]);
     expect(frames(c, "bstate").at(-1)).toMatchObject({ stream: "live" });
     for (const e of frames(c, "bevent")) expect(JSON.stringify(e)).not.toContain(DESKTOP_ID);

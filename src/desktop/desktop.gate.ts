@@ -348,6 +348,26 @@ function isCalculating(act: Act, p: Probe): boolean {
   return mods.every((m) => m === "shift") && (CALCULATOR_KEYS.has(key) || (key.length === 1 && CALCULATOR_TEXT_RE.test(key)));
 }
 
+/** Calculator's own buttons that take away what was typed, like the keys delete and backspace. */
+const CALCULATOR_CLEARS = new Set(["delete", "clear", "all clear", "ac", "c", "hapus", "hapus semua", "bersihkan"]);
+const DECLINE_RE = /^(?:cancel|no|batal|batalkan|tidak)$/i;
+const SENTENCE_RE = /\p{L}.*[.?!]$/u;
+
+/**
+ * Whether these texts around a button are those of a question. The helper does not say that it sits in a sheet, but gives the
+ * sheet's texts then. Only the words of deleting count: the keypad itself has "Change Sign".
+ */
+const isQuestion = (context: string[]): boolean =>
+  context.map(tidy).some((s) => !CALCULATOR_CLEARS.has(s.toLowerCase()) && (riskOf([s], ["delete"]) !== null || isVague(s) || DECLINE_RE.test(s) || SENTENCE_RE.test(s)));
+
+function isClearingCalculator(act: Act, p: Probe, lean: Lean): boolean {
+  const t = p.target, effect = tidy(p.effect ?? "");
+  if (p.bundleId.toLowerCase() !== CALCULATOR_ID || act.verb !== "click" || act.button === "right" || act.hold?.length || p.to) return false;
+  if (kind(t.role) !== "button" || !CALCULATOR_CLEARS.has(nameOf(t).toLowerCase()) || riskOf([effect]) || isOtherRisk(effect)) return false;
+  lean.around = true;
+  return !isQuestion(t.context);
+}
+
 const NAMELESS_ROLES = new Set(["textfield", "textarea", "combobox", "searchfield", "scrollarea", "scrollbar", "tabgroup", "tab", "row"]);
 const NAMELESS_SUBROLES = new Set(["searchfield", "securetextfield", "tabbutton", "tablerow", "outlinerow"]);
 
@@ -422,6 +442,7 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
   if (isProtected(probe) || isOurWindow(probe)) return { ask: "protected-app", name: nameOf(probe.target) || probe.app };
   // A drawing is a drag that ends on the element it began on.
   if (((act.verb === "drag" || act.verb === "draw") && probe.to?.trash) || (act.verb === "draw" && probe.target.trash)) return { ask: "delete", name: nameOf(probe.target) || "an item" };
+  if (isClearingCalculator(act, probe, lean)) return { go: true };
   const names = namesCount(act, probe.target);
   const word = risky(probe, names, lean);
   if (word) return word;

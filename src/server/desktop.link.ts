@@ -21,6 +21,8 @@ export interface LinkOwner {
 
 export interface Link {
   live(): Helper | null;
+  /** The live helper is the very version this program carries. */
+  fits(): boolean;
   opening(): boolean;
   /** The connection, made if there is none. */
   ensure(): Promise<Helper>;
@@ -39,6 +41,7 @@ interface Dialled {
 
 export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner: LinkOwner): Link {
   let live: Helper | null = null;
+  let fits = false;
   let opening: Promise<Helper> | null = null;
   /** Counts the connections: what an older one still says is not heard, except Esc. */
   let current = 0;
@@ -86,6 +89,7 @@ export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner:
       made = await dial(gen);
     }
     live = made.helper;
+    fits = made.version === want;
     owner.opened(made.helper, made.grants);
     return made.helper;
   }
@@ -127,6 +131,7 @@ export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner:
 
   return {
     live: () => live,
+    fits: () => live !== null && fits,
     opening: () => opening !== null,
     async ensure() {
       assertFree();

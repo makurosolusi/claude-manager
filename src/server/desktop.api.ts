@@ -58,6 +58,12 @@ function statusFor(req: Request, v: DesktopView): DesktopStatus {
   return { ...status, ask: status.ask && { ...status.ask, name: "" }, action: status.action && { ...status.action, name: "" }, notDone: null, halted: null };
 }
 
+/**
+ * The owner's page on this Mac, which shows the last window picture: only its reads begin a new one. A command that reads the
+ * status over HTTP has no browser's header, and in privacy mode no picture is shown (both as in checkAsset).
+ */
+const isPageHere = (req: Request): boolean => !isPrivacy() && !callerOfRequest(req) && req.headers.get("sec-fetch-site") === "same-origin" && !desktopApiDeps.elsewhere(req);
+
 const isUsing = ({ state, user }: DesktopView): boolean => state === "working" || state === "asking" || (state === "paused" && user !== null);
 
 /** The part of a look to take again, in pixels of its picture. */
@@ -168,7 +174,7 @@ export const desktopModule: ApiModule = {
     if (denied) return denied;
     try {
       if (path === USING) return Response.json({ working: isUsing(desktopApiDeps.broker.view()) });
-      return Response.json(statusFor(req!, await desktopApiDeps.broker.status()));
+      return Response.json(statusFor(req!, await desktopApiDeps.broker.status({ here: isPageHere(req!) })));
     } catch (err) {
       return hostErrorResponse(err, `GET ${path}`);
     }

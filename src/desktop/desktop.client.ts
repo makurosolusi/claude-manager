@@ -217,7 +217,8 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
         pending.delete(id);
         reject(new HelperError("helper", `the Mouse & keyboard helper did not answer ${m} within ${timeout} ms`, undefined, m === "act" ? { began: true } : {}));
         // Ends what the helper still does. Its own failure changes nothing: this call has already failed. An unproven helper gets only `hello`.
-        if (m !== "cancel" && proven) send(String(++seq), "cancel", {}).catch(() => {});
+        // Not for a picture: `cancel` would end the agent's action, which goes on beside it.
+        if (m !== "cancel" && m !== "frame" && proven) send(String(++seq), "cancel", {}).catch(() => {});
       }, timeout);
       pending.set(id, {
         resolve: (reply) => (clearTimeout(timer), resolve(reply)),

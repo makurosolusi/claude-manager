@@ -49,6 +49,8 @@ export interface UpstreamFrame {
   w: number;
   h: number;
   seq: number | null;
+  /** The Mac only: the app whose window this shows, null for the whole display. */
+  app?: string | null;
 }
 
 export interface UpstreamEvents {

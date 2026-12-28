@@ -62,6 +62,7 @@ test("one upstream for every viewer: enabled on the first, the last frame for a 
   b.send({ type: "bsub", id: s.id, mode: "thumb" });
   const [first] = await b.wait("bframe");
   expect(first).toMatchObject({ type: "bframe", id: s.id, w: 1280, h: 720 });
+  expect(Object.keys(first!)).toEqual(["type", "id", "seq", "data", "w", "h"]); // `app` is only in the Mac's frames
   expect(Buffer.from(String(first!.data), "base64").subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8])); // a JPEG
   expect(streamCalls("enable")).toBe(1);
   a.send({ type: "bunsub", id: s.id });

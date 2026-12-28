@@ -38,7 +38,9 @@ final class WholeTree {
     }
     keep(true, nil)
   }
-  func isChromeLike(_ pid: pid_t) -> Bool { lock.withLock { programs[pid]?.chromeLike == true } }
+  func isChromeLike(_ pid: pid_t) -> Bool { chromeLike(pid) == true }
+  /// Nil: the work has not looked at this program since we started or let go, so its tree may not be whole.
+  func chromeLike(_ pid: pid_t) -> Bool? { lock.withLock { programs[pid]?.chromeLike } }
   func asked(_ pid: pid_t) -> UInt64? { lock.withLock { programs[pid]?.asked } }
 
   /// Switches off what we switched on. It asks no brake: it also has to happen after a Stop. `forGood`: nothing is switched on any more.

@@ -198,6 +198,9 @@ the refusal names the way that works, and a page belongs in the agents' own brow
 
 **Stopped half way, behind** (23:58, 25 numbered lines into TextEdit): ended on line 3 in both rounds, nothing added in the 4 s after it.
 
+**Ten minutes without a break** (29 Dec, 00:15, Safari behind, 337 rounds): the helper stayed between 29 and 35 MB. One round ended by itself
+("The screen changed") and typed nothing in a wrong place.
+
 Accepted: when the helper itself crashes while a Chrome-like program was asked for its whole page, that program stays asked until it is
 started anew, which makes it a little slower.
 

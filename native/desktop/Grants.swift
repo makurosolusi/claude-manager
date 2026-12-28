@@ -48,6 +48,7 @@ struct World {
   var ax: () -> Bool = accessibilityWorks
   var screen: (Camera) -> Bool = { CGPreflightScreenCaptureAccess() && $0.works() }
   var ask: (String) -> Void = askGrant
+  var camera: () -> Camera = { Camera() }
   var eyes: (Camera) -> Eyes = { Eyes($0) }
   var engine: () -> Background = { BehindEngine() }
   var whole = WholeTree()

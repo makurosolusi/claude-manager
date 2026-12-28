@@ -271,6 +271,40 @@ describe("Calculator", () => {
     expect(run(key("enter"), calc({}, { effect: "Delete" }))).toEqual({ ask: "delete", name: "Delete" });
     expect(run(type("7"), calc({ role: "AXTextField", name: "Password" }))).toEqual({ ask: "login", name: "Password" });
   });
+
+  const keypad = ["Calculator", "1,234.", "Delete", "All Clear", "Change Sign", "Percent", "Divide", "7", "8", "9", "."];
+  const button = (name: string, t: Partial<Target> = {}, over: Partial<Probe> = {}) => calc({ role: "AXButton", name, context: keypad, ...t }, over);
+
+  test("its own buttons that clear go like the keys", () => {
+    for (const name of ["Delete", "Clear", "All Clear", "AC", "C", "Hapus", "Hapus Semua", "Bersihkan", "DELETE"]) {
+      expect(run(click, button(name))).toEqual(go);
+      expect(run({ ...click, count: 2 }, button(name))).toEqual(go);
+    }
+  });
+
+  test("the same word anywhere else asks", () => {
+    const asks = { ask: "delete" };
+    expect(run(click, button("Delete", { role: "AXMenuItem" }))).toMatchObject(asks);
+    expect(run(click, button("Delete History"))).toMatchObject(asks);
+    expect(run(click, button("Delete", {}, { effect: "Delete History" }))).toMatchObject(asks);
+    expect(run(click, button("Delete", {}, { app: "Finder", bundleId: "com.apple.finder" }))).toMatchObject(asks);
+    expect(run({ ...click, button: "right" }, button("Delete"))).toMatchObject(asks);
+    expect(run({ ...click, hold: ["alt"] }, button("Delete"))).toMatchObject(asks);
+    expect(run({ verb: "drag", snap: "s1", at: { ref: 1 }, to: { ref: 2 } }, button("7", {}, { to: target({ name: "Delete" }) }))).toMatchObject(asks);
+  });
+
+  test("the same button in a question or sheet asks", () => {
+    for (const words of [["Delete all history?"], ["Clear History", "Cancel"], ["This cannot be undone."], ["Riwayat", "Batal"], ["Delete History"], ["OK"]]) {
+      expect(run(click, button("Delete", { context: ["Calculator", ...words, "Delete"] }))).toEqual({ ask: "delete", name: "Delete" });
+    }
+    expect(leansOnAround(click, button("Delete"), new Set(), A)).toBe(true); // judged again when what is around it changes
+  });
+
+  test("never, password and claude-manager rules stay first", () => {
+    expect(run(click, button("Delete", { secure: true }))).toEqual({ refuse: "secure" });
+    expect(run(click, button("Delete", {}, { title: "claude-manager" }))).toMatchObject({ ask: "protected-app" });
+    expect(run(click, button("Delete", {}, { title: "Mouse & keyboard - claude-manager" }))).toEqual({ refuse: "never" });
+  });
 });
 
 describe("Tab or a new line in the middle of typed text", () => {

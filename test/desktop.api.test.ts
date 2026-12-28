@@ -260,6 +260,29 @@ test("the last picture: for the page's img, never cached, gone after Stop", asyn
   expect((await get("/api/desktop/seen")).status).toBe(404);
 });
 
+test("#363 case 8: only a read of the owner's page on this Mac begins a picture of the window worked in behind", async () => {
+  replies.front = { front: { pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", windowId: 7 } };
+  replies.frame = { data: Buffer.from("window").toString("base64"), w: 1, h: 1 };
+  expect((await agent({ do: "see", image: false, behind: "Mail" })).status).toBe(200);
+  const page = { headers: { "sec-fetch-site": "same-origin" } };
+  const pictures = async (path: string, from?: From) => {
+    expect((await get(path, from)).status).toBe(200);
+    await Bun.sleep(0);
+    return calls.filter((m) => m === "frame").length;
+  };
+  expect(await pictures("/api/desktop")).toBe(0); // a command, without a browser's header
+  expect(await pictures("/api/desktop", { ...page, by: "manager:abcdef123456" })).toBe(0);
+  expect(await pictures("/api/desktop/using", page)).toBe(0);
+  elsewhere = true;
+  expect(await pictures("/api/desktop", page)).toBe(0);
+  elsewhere = false;
+  setPrivacy(true);
+  expect(await pictures("/api/desktop", page)).toBe(0);
+  setPrivacy(false);
+  expect(await pictures("/api/desktop", page)).toBe(1);
+  expect(await (await get("/api/desktop/seen", page)).text()).toBe("window");
+});
+
 test("the status needs the token; the question's picture is only for the owner's page, names go in privacy mode", async () => {
   expect((await get("/api/desktop", { headers: { "x-cm-token": "wrong" } })).status).toBe(403);
   await openQuestion();

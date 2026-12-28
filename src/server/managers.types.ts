@@ -179,8 +179,8 @@ export type ServerFrame =
   | { type: "sherror"; id: string; error: string; status: number }
   /** Paths (relative, ≤200) that changed under the subscribed root; `overflow` when there were more. */
   | { type: "fs"; root: string; paths: string[]; overflow?: true }
-  /** One JPEG frame (base64) of a browser session, `w`x`h` its page size; ack it with `back {id, seq}` once drawn. `seq` rises per session, across stream reconnects. */
-  | { type: "bframe"; id: string; seq: number; data: string; w: number; h: number }
+  /** One JPEG frame (base64) of a browser session, `w`x`h` its page size; ack it with `back {id, seq}` once drawn. `seq` rises per session, across stream reconnects. `app`: the program in it, only for the Mac's screen. */
+  | { type: "bframe"; id: string; seq: number; data: string; w: number; h: number; app?: string | null }
   /**
    * The page state of a watched session, sent to its viewers on change and on joining. `url` (and each tab's) is the full
    * URL only for a socket with input rights, else host and path. `stream`: connecting, live, or ended (a berror follows).

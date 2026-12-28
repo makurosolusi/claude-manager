@@ -1281,6 +1281,377 @@ test("#354 no rest, an unknown list, no picture: the look named is the one behin
   }
 });
 
+// ---- the window worked in behind, on the page of this Mac (task #363, its cases by number) ----
+
+const SAFARI = { pid: 1, app: "Safari", bundleId: "com.apple.Safari", title: "Start", windowId: 7 };
+const NOTES = { pid: 2, app: "Notes", bundleId: "com.apple.Notes", title: "List", windowId: 8 };
+/** 15 s in which a list does nothing. */
+const long = () => [rest(5_000), rest(5_000), rest(5_000)];
+/** Safari and Notes behind, and a long list that has begun in Safari without a `see`. */
+async function workingRig() {
+  const { r } = behindRig();
+  r.rig.on.front = ({ behind }) => {
+    const { pid } = (typeof behind === "object" ? behind : {}) as { pid?: number };
+    return { front: behind === "Notes" || pid === NOTES.pid ? NOTES : behind ? SAFARI : r.rig.front };
+  };
+  const list = run(r, [press("Name"), ...long(), press("Close")], { behind: "Safari" });
+  await settle();
+  return { r, list };
+}
+/** One read by the owner's page on this Mac, and what it set going. */
+async function pageReads(r: Rig) {
+  const view = await r.broker.status({ here: true });
+  await settle();
+  return view;
+}
+const frames = (r: Rig) => r.rig.calls.filter((c) => c.m === "frame").map((c) => c.fields);
+/** The helper's next pictures wait until `give`. */
+function heldFrames(r: Rig) {
+  const waiting: (() => void)[] = [];
+  r.rig.on.frame = () => new Promise((done) => waiting.push(() => done({ data: "late", w: 1, h: 1 })));
+  return { give: async () => (waiting.splice(0).forEach((done) => done()), await settle()) };
+}
+
+test("#363 case 1: the first read begins the picture, the next one has it, each later one is newer", async () => {
+  const { r } = await workingRig();
+  expect(await pageReads(r)).toMatchObject({ state: "working", behind: "Safari", seen: null });
+  let last = r.rig.now();
+  for (let i = 0; i < 4; i++) {
+    await r.rig.advance(1_000);
+    expect((await pageReads(r)).seen).toEqual({ app: "Safari", at: last });
+    last = r.rig.now();
+  }
+  expect(r.broker.seen()!.image).toBe("ZnJhbWU=");
+  expect(frames(r)).toEqual(Array(5).fill({ behind: PINNED }));
+});
+
+test("#363 case 2 and 8: without a page on this Mac no picture is asked for", async () => {
+  const { r } = await workingRig();
+  await r.rig.advance(5_000);
+  for (const read of [() => r.broker.status(), () => r.broker.status({ here: false }), async () => r.broker.view()]) {
+    await read();
+    await settle();
+  }
+  expect(frames(r)).toEqual([]);
+});
+
+test("#363 case 3: two tabs within 700 ms are one picture", async () => {
+  const { r } = await workingRig();
+  await Promise.all([pageReads(r), pageReads(r)]);
+  r.rig.skip(699);
+  await pageReads(r);
+  expect(frames(r)).toHaveLength(1);
+  r.rig.skip(1);
+  await pageReads(r);
+  expect(frames(r)).toHaveLength(2);
+});
+
+test("#363 case 4: a picture still being taken holds up no read and no second one begins; the live picture waits for it", async () => {
+  const { r } = await workingRig();
+  const { give } = heldFrames(r);
+  for (let i = 0; i < 3; i++) {
+    expect((await pageReads(r)).seen).toBeNull();
+    r.rig.skip(100);
+  }
+  const live = r.broker.frame();
+  await settle();
+  expect(frames(r)).toHaveLength(1);
+  await give();
+  expect(r.broker.view().seen).not.toBeNull();
+  await r.rig.advance(1_200); // five times 300 ms after the first began
+  await give();
+  expect((await live).data).toBe("late");
+  expect(frames(r)).toEqual([{ behind: PINNED }, { behind: PINNED }]);
+});
+
+test("#363 case 5: a picture that comes after a Stop, off, a lock or a release is thrown away", async () => {
+  const ends: Record<string, (r: Rig) => unknown> = {
+    stop: (r) => r.broker.stop(), off: (r) => r.broker.disable(), locked: (r) => r.rig.emit({ ev: "screen", locked: true }), release: (r) => r.broker.agent({ agent: A, do: "release" }),
+  };
+  for (const [name, end] of Object.entries(ends)) {
+    const { r } = await workingRig();
+    const { give } = heldFrames(r);
+    await pageReads(r);
+    expect([name, frames(r).length]).toEqual([name, 1]);
+    void end(r);
+    await settle();
+    await give();
+    expect([name, r.broker.view().seen, r.broker.seen()]).toEqual([name, null, null]);
+  }
+});
+
+test("#363 case 6: a picture of A's window is not shown once B works in another, nor once A does", async () => {
+  for (const agent of [B, A]) {
+    const { r, list } = await workingRig();
+    await r.rig.advance(31_000);
+    expect(reason(listOf(await list))).toBeNull();
+    const { give } = heldFrames(r);
+    await pageReads(r);
+    if (agent === B) await r.broker.agent({ agent: A, do: "release" });
+    void run(r, [press("Name"), ...long()], { agent, behind: "Notes" });
+    await settle();
+    expect(r.broker.view()).toMatchObject({ behind: "Notes", user: { id: agent.id } });
+    const before = r.broker.seen(); // the look that ended A's list
+    expect(before!.image).toBe("cGlj");
+    await give();
+    expect(r.broker.seen()).toBe(before);
+    r.rig.skip(700);
+    await pageReads(r);
+    await give();
+    expect(r.broker.view().seen).toMatchObject({ app: "Notes" });
+    expect(frames(r).at(-1)).toEqual({ behind: { pid: NOTES.pid, windowId: NOTES.windowId } });
+  }
+});
+
+test("#363 case 7: in front the page begins no picture, and the live picture is the display", async () => {
+  const r = makeRig();
+  onScreen(r);
+  void run(r, [press("Name"), ...long()]);
+  await settle();
+  expect(await pageReads(r)).toMatchObject({ state: "working", behind: null });
+  expect(frames(r)).toEqual([]);
+  await r.broker.frame();
+  expect(frames(r)).toEqual([{}]);
+});
+
+test("#363 case 9: ten refused pictures keep the old one and are one log line; a busy helper is none", async () => {
+  const { r } = await workingRig();
+  await pageReads(r);
+  const old = r.broker.view().seen;
+  expect(old).not.toBeNull();
+  for (const [code, count] of [["busy", 0], ["changed", 1]] as const) {
+    logged = [];
+    r.rig.on.frame = () => Promise.reject(new HelperError(code, "no picture"));
+    for (let i = 0; i < 10; i++) {
+      r.rig.skip(1_000);
+      expect((await pageReads(r)).seen).toEqual(old);
+    }
+    expect([code, logged.length]).toEqual([code, count]);
+  }
+  expect(frames(r)).toHaveLength(21);
+});
+
+test("#363 case 10: between two lists the window still shows; the page keeps the Mac from no one", async () => {
+  for (const free of [(r: Rig) => r.broker.agent({ agent: A, do: "release" }), async (r: Rig) => {
+    for (let i = 0; i < 125; i++) {
+      await r.rig.advance(1_000);
+      await pageReads(r);
+    }
+  }]) {
+    const { r, list } = await workingRig();
+    await r.rig.advance(31_000);
+    await list;
+    await pageReads(r);
+    expect(r.broker.view()).toMatchObject({ behind: "Safari", seen: { app: "Safari", at: r.rig.now() } });
+    await free(r);
+    const before = frames(r).length;
+    r.rig.skip(1_000);
+    expect(await pageReads(r)).toMatchObject({ user: null, behind: null });
+    expect(frames(r)).toHaveLength(before);
+  }
+});
+
+test("#363 case 11: off, nothing is asked of the helper", async () => {
+  const { r } = await workingRig();
+  await r.broker.disable();
+  const before = r.rig.calls.length;
+  r.rig.skip(1_000);
+  expect((await pageReads(r)).state).toBe("off");
+  expect(r.rig.calls).toHaveLength(before);
+});
+
+// ---- the live picture: what it shows is what is worked in, and it leaves the program its time (cases of the review) ----
+
+const windowOf = (fields: Record<string, unknown>) => (fields.behind as { windowId: number } | undefined)?.windowId ?? 0;
+/** Every picture is named after its window, 0 the display, and waits until `give`. */
+function namedFrames(r: Rig) {
+  const waiting: (() => void)[] = [];
+  r.rig.on.frame = (fields) => new Promise((done) => waiting.push(() => done({ data: `w${windowOf(fields)}`, w: 1, h: 1 })));
+  return { give: async () => (waiting.shift()!(), await settle()), open: () => waiting.length };
+}
+/** Every picture takes `ms`; `at` is when each began. */
+function slowFrames(r: Rig, ms: number, fail = false) {
+  const at: [window: number, ms: number][] = [], start = r.rig.now();
+  r.rig.on.frame = (fields) => {
+    at.push([windowOf(fields), r.rig.now() - start]);
+    return new Promise((done, no) => r.deps.after(ms, () => (fail ? no(new HelperError("changed", "no picture")) : done({ data: `w${windowOf(fields)}`, w: 1, h: 1 }))));
+  };
+  return at;
+}
+
+test("#363 case 1a: a display under way when work behind begins is thrown away, the window is taken instead", async () => {
+  const { r } = behindRig();
+  const { give } = namedFrames(r);
+  const live = r.broker.frame();
+  await settle();
+  void run(r, [press("Name"), ...long()], { behind: "Mail" });
+  await settle();
+  expect(r.broker.view().behind).toBe("Mail");
+  await give();
+  expect(r.broker.seen()).toBeNull(); // no display on the page of this Mac either
+  await give();
+  expect((await live).data).toBe("w7");
+  expect(frames(r)).toEqual([{}, { behind: PINNED }]);
+});
+
+test("#363 case 1b: a window under way when a Stop comes is never handed out", async () => {
+  const { r } = await workingRig();
+  const { give } = namedFrames(r);
+  const live = r.broker.frame();
+  await settle();
+  r.broker.stop();
+  await give();
+  await give();
+  expect((await live).data).toBe("w0");
+  expect(frames(r)).toEqual([{ behind: PINNED }, {}]);
+});
+
+test("#363 case 1c: outdated twice is `changed`, and the next call works", async () => {
+  const { r } = behindRig();
+  const { give, open } = namedFrames(r);
+  const live = r.broker.frame().catch((e) => e);
+  await settle();
+  void run(r, [press("Name"), ...long()], { behind: "Mail" });
+  await settle();
+  await give();
+  r.broker.stop();
+  await give();
+  expect(await live).toMatchObject({ code: "changed" });
+  expect([frames(r).length, open()]).toEqual([2, 0]);
+  const next = r.broker.frame();
+  await settle();
+  await give();
+  expect((await next).data).toBe("w0");
+});
+
+test("#363 case 1d: nothing changes, one picture; it is the page's of this Mac too", async () => {
+  const { r } = await workingRig();
+  expect((await r.broker.frame()).data).toBe("ZnJhbWU=");
+  expect(frames(r)).toEqual([{ behind: PINNED }]);
+  expect(r.broker.view().seen).toEqual({ app: "Safari", at: r.rig.now() });
+});
+
+test("#363 case 3a and 3b: the next picture of a window begins after 700 ms or five times what the last one took, a failed one too", async () => {
+  for (const [took, next, fail] of [[100, 700, false], [1_000, 5_000, false], [1_000, 5_000, true]] as const) {
+    const { r } = await workingRig();
+    const at = slowFrames(r, took, fail);
+    await pageReads(r);
+    for (let ms = 0; ms < next; ms += 100) {
+      expect([took, ms, at.length]).toEqual([took, ms, 1]);
+      await r.rig.advance(100, 100);
+      await pageReads(r);
+    }
+    expect(at).toEqual([[7, 0], [7, next]]);
+  }
+});
+
+test("#363 case 3c: the live picture waits for its time instead of failing, one at a time beside the page; the display never waits", async () => {
+  const { r } = await workingRig();
+  const at = slowFrames(r, 1_000);
+  await pageReads(r);
+  const live = r.broker.frame();
+  for (let i = 0; i < 60; i++) {
+    await r.rig.advance(100, 100);
+    await pageReads(r);
+  }
+  expect((await live).data).toBe("w7");
+  expect(at).toEqual([[7, 0], [7, 5_000]]);
+
+  const front = makeRig(), shown = slowFrames(front, 1_000);
+  for (let i = 0; i < 3; i++) {
+    const got = front.broker.frame();
+    await front.rig.advance(1_000);
+    await got;
+  }
+  expect(shown).toEqual([[0, 0], [0, 1_000], [0, 2_000]]);
+});
+
+test("#363 case 3c: a page read after the time is over leaves the picture to the live one that still waits", async () => {
+  const { r } = await workingRig();
+  const at = slowFrames(r, 100);
+  await pageReads(r);
+  await r.rig.advance(100, 100);
+  const live = r.broker.frame();
+  await settle();
+  r.rig.skip(700); // the live one has not woken yet
+  await pageReads(r);
+  expect(at).toEqual([[7, 0]]);
+  await r.rig.advance(200, 100);
+  expect((await live).data).toBe("w7");
+  expect(at).toHaveLength(2);
+});
+
+test("T-2190: a live picture names the program whose window it shows, null for the display; one taken again names the new window's", async () => {
+  const front = makeRig();
+  expect((await front.broker.frame()).app).toBeNull();
+
+  const { r } = await workingRig();
+  expect((await r.broker.frame()).app).toBe("Safari");
+
+  const { r: moved, list } = await workingRig();
+  await moved.rig.advance(31_000);
+  await list; // over: the next one may work in another window
+  const { give } = namedFrames(moved);
+  const live = moved.broker.frame();
+  await settle();
+  void run(moved, [press("Name"), ...long()], { behind: "Notes" });
+  await settle();
+  await give();
+  await give();
+  expect(await live).toMatchObject({ data: `w${NOTES.windowId}`, app: "Notes" });
+});
+
+test("#363 case 3d: a Stop, or off, while the live picture waits: no more pictures of the window", async () => {
+  for (const off of [false, true]) {
+    const { r } = await workingRig();
+    const at = slowFrames(r, 1_000);
+    await pageReads(r);
+    await r.rig.advance(1_000);
+    const live = r.broker.frame().catch((e) => e);
+    await settle();
+    void (off ? r.broker.disable() : r.broker.stop());
+    await r.rig.advance(3_000);
+    expect(await live).toMatchObject(off ? { code: "off" } : { data: "w0" });
+    expect(at).toEqual(off ? [[7, 0]] : [[7, 0], [0, 1_000]]);
+  }
+});
+
+test("#363: a Mac that slept during a picture, or a clock set back, holds up the next one for 15 s at most", async () => {
+  for (const [jump, latest] of [[3_600_000, 15_000], [-3_600_000, 0]] as const) {
+    const { r } = await workingRig();
+    const { give } = namedFrames(r);
+    void r.broker.frame();
+    await settle();
+    r.rig.skip(jump);
+    // Whoever holds the Mac must still hold it after the jump.
+    void run(r, [press("Name"), ...long()], { behind: "Safari" });
+    await settle();
+    await give();
+    const before = frames(r).length;
+    void r.broker.frame();
+    await r.rig.advance(latest);
+    expect([jump, frames(r).length > before]).toEqual([jump, true]);
+  }
+});
+
+test("#363: a helper of another version, which would send the whole display, is asked for no picture", async () => {
+  const old = behindRig().r;
+  old.rig.helperVersion = "0";
+  void run(old, [press("Name"), ...long()], { behind: "Mail" });
+  await settle();
+  expect(await pageReads(old)).toMatchObject({ behind: "Mail", seen: null });
+  await expect(old.broker.frame()).rejects.toMatchObject({ code: "helper", message: expect.stringContaining("another version") });
+  expect(frames(old)).toEqual([]);
+  // In front the live picture is the display, whatever the version.
+  await old.broker.agent({ agent: A, do: "release" });
+  await old.rig.advance(16_000);
+  void run(old, [press("Name"), ...long()]);
+  await settle();
+  expect(old.broker.view()).toMatchObject({ state: "working", behind: null });
+  await old.broker.frame();
+  expect(frames(old)).toEqual([{}]);
+});
+
 test("the rest is gone after 10 minutes, a new list, a locked screen or a lost connection", async () => {
   const lose: ((r: Rig) => unknown)[] = [
     (r) => r.rig.advance(601_000, 30_000), (r) => run(r, [press("Close")]), (r) => (r.rig.emit({ ev: "screen", locked: true }), r.rig.emit({ ev: "screen", locked: false })), (r) => r.rig.die(),

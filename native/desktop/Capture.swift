@@ -10,9 +10,9 @@ typealias Shot = (image: CGImage, scene: Scene)
 
 private final class Box<T> { var value: T?; var error: Error? }
 
-final class Camera {
+class Camera {
   /// One capture at a time, nothing queued behind it.
-  private let busy = DispatchSemaphore(value: 1)
+  let busy = DispatchSemaphore(value: 1)
   private let fields = SecureFields()
 
   /// Runs `f` as the only capture; `wait` is how long another one may still take.
@@ -60,10 +60,11 @@ final class Camera {
   /// The window in front with its menus and popovers, 1280 px wide at most, and what it was when the picture was taken. `black` gives the
   /// secret places in an area, asked before and after; nil makes all of it black. A menu that opens or closes meanwhile costs one more try.
   /// `part`, in global points: a picture of that alone too, taken anew at the display's own pixels, 1280 px at most on its longer side.
-  func window(_ id: CGWindowID, on display: CGDirectDisplayID, part: CGRect? = nil, scene: () -> Scene, black: (CGRect) -> [CGRect]?) throws -> (whole: Shot, part: Shot?) {
-    try alone(wait: 1.5) {
-      for last in [false, true] {
-        let now = scene(), before = black(now.area), all = try content()
+  /// `wait`: how long another capture may still take. Who waits for none gets one try only: a live view soon asks again.
+  func window(_ id: CGWindowID, on display: CGDirectDisplayID, part: CGRect? = nil, wait: Double = 1.5, scene: () throws -> Scene, black: (CGRect) throws -> [CGRect]?) throws -> (whole: Shot, part: Shot?) {
+    try alone(wait: wait) {
+      for last in wait > 0 ? [false, true] : [true] {
+        let now = try scene(), before = try black(now.area), all = try content()
         let shown = now.windows.compactMap { w in all.windows.first { $0.windowID == w.id } }
         guard let own = shown.last, own.windowID == id else { throw Refused(.changed, "The window is gone.") }
         if shown.count < now.windows.count && !last { continue }
@@ -84,9 +85,9 @@ final class Camera {
           image = try shoot(filter, part: now.area.offsetBy(dx: -corner.x, dy: -corner.y), maxWidth: 1280, cursor: false)
           detail = try part.map { try shoot(filter, part: $0.offsetBy(dx: -corner.x, dy: -corner.y), maxWidth: partWidth($0.size), cursor: false) }
         }
-        let secret = both(before, black(now.area)), done = try painted(image, of: now.area, black: secret)
+        let secret = both(before, try black(now.area)), done = try painted(image, of: now.area, black: secret)
         let small = try part.flatMap { r in try detail.map { (image: try painted($0, of: r, black: secret), scene: now.part(r)) } }
-        if now.same(scene()) { return ((done, now), small) }
+        if now.same(try scene()) { return ((done, now), small) }
       }
       throw Refused(.changed, "The windows changed while the picture was taken.")
     }
@@ -114,6 +115,24 @@ final class Camera {
     }
   }
 
+  /// The one window an agent works in behind others, for the owner's live view. Only a look: it waits for no other capture, and what
+  /// the work goes by (`Eyes`) learns nothing of it.
+  func behind(_ pin: Pin) throws -> (jpeg: Data, w: Int, h: Int) {
+    let front = try Front(pin)
+    guard let display = Display.of(front.frame, in: Display.all()) else { throw Refused(.locked, "No display is on.") }
+    let shot = try window(front.id, on: display.id, wait: 0, scene: {
+      Scene(front.id, frame: front.frame, display: display.frame, all: try withoutOthers(windows(), front.id, own: front.window) { axElements(axValue(front.root, kAXWindowsAttribute)) })
+    }, black: { [fields] area in
+      try secretsBehind(chromeLike: world.whole.chromeLike(front.pid), refresh: { refresh(front.pid, window: front.frame) }) {
+        fields.search([front.pid], within: area)
+        return fields.frames(secureInput: secureInputOn(), of: front.pid)
+      }
+    }).whole
+    // The black places were worked out from where it was, and its title may be one of the never list by now.
+    guard near(try Front(pin).frame, front.frame) else { throw Refused(.changed, "The window moved while the picture was taken.") }
+    return (try jpeg(shot.image, quality: 0.7), shot.image.width, shot.image.height)
+  }
+
   /// The display with the window in front, for the owner's live view.
   func screen() throws -> (jpeg: Data, w: Int, h: Int) {
     try alone(wait: 0) {
@@ -137,6 +156,14 @@ final class Camera {
       return (try jpeg(done, quality: 0.55), done.width, done.height)
     }
   }
+}
+
+/// The secret places of a window behind others. A covered page that has just become a login form tells of its password field only after a
+/// refresh. `chromeLike` nil: it may tell of none at all, so there is no picture before the agent has looked at that program.
+func secretsBehind(chromeLike: Bool?, refresh: () -> Void, search: () -> [CGRect]?) throws -> [CGRect]? {
+  guard let chromeLike else { throw Refused(.changed, "The agent has not looked at this program yet.") }
+  if chromeLike { refresh() }
+  return search()
 }
 
 private func both(_ a: [CGRect]?, _ b: [CGRect]?) -> [CGRect]? { a.flatMap { a in b.map { a + $0 } } }

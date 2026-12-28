@@ -21,7 +21,7 @@ function rig(o: { maxFps?: number; retryMs?: number; behave?: (n: number) => Pro
       r.most = Math.max(r.most, ++r.running);
       try {
         await o.behave?.(r.calls.length);
-        return { data: "aGk=", w: 100, h: 50 };
+        return { data: "aGk=", w: 100, h: 50, app: r.calls.length === 1 ? null : "Safari" };
       } finally {
         r.running--;
       }
@@ -40,7 +40,7 @@ test("the next capture only after the ack of the last one", async () => {
   expect(r.calls.length).toBe(1);
   up!.ack(r.frames[0]!.seq!);
   await Bun.sleep(30);
-  expect(r.frames.map((f) => [f.seq, f.data, f.w, f.h])).toEqual([[1, "aGk=", 100, 50], [2, "aGk=", 100, 50]]);
+  expect(r.frames.map((f) => [f.seq, f.data, f.w, f.h, f.app])).toEqual([[1, "aGk=", 100, 50, null], [2, "aGk=", 100, 50, "Safari"]]);
 });
 
 test("never more than five a second, whatever is asked, and one at a time", async () => {

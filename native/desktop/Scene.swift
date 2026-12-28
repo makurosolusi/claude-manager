@@ -40,6 +40,19 @@ struct Scene {
   func window(at p: CGPoint) -> Win? { windows.first { $0.frame.insetBy(dx: -1, dy: -1).contains(p) } }
 }
 
+/// For the owner's picture of window `id`, which is `own`: `all` without the program's other real windows, which may be his. Dialogs, sheets
+/// and menus stay. A program that does not name its windows in time is asked again with the next picture.
+func withoutOthers(_ all: [Win], _ id: CGWindowID, own: AXUIElement, listed: () -> [AXUIElement],
+                   subrole: (AXUIElement) -> AnyObject? = { axValue($0, kAXSubroleAttribute) }, frame: (AXUIElement) -> CGRect? = axFrame) throws -> [Win] {
+  let others = try? answered { () -> [CGRect]? in
+    let there = listed()
+    guard there.contains(where: { CFEqual($0, own) }) else { return nil }
+    return there.filter { !CFEqual($0, own) && subrole($0) as? String == kAXStandardWindowSubrole }.compactMap(frame)
+  }
+  guard let others else { throw Refused(.changed, "The program did not name its windows.") }
+  return all.filter { w in w.id == id || !others.contains { near($0, w.frame) } }
+}
+
 /// The picture of an area this large, `maxWidth` pixels wide at most and never larger than on the display.
 func pictureSize(_ area: CGSize, scale: CGFloat, maxWidth: CGFloat) -> (w: Int, h: Int) {
   let s = min(scale, maxWidth / max(1, area.width))

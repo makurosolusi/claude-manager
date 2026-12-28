@@ -52,7 +52,7 @@ Request `{id,m,…}`; reply `{id,ok:true,…}` or `{id,ok:false,code:Reason,mess
 | see | image: boolean | snap | 5 s |
 | probe | act | probe | 2 s |
 | act | act, expect (probe.hash) | typed? | 9 s |
-| frame | – | data (JPEG base64), w, h | 3 s |
+| frame | behind?: {pid, windowId} (section 16) | data (JPEG base64), w, h | 3 s |
 | card | ask, kind: "ask"\|"allow", title (finished sentence), lang: "en"\|"id", agent, app, name, crop?, until | – | 2 s |
 | card-close | ask | – | 2 s |
 | stop / resume / quit | – | – | 1 s |
@@ -387,6 +387,38 @@ Esc keeps stopping everything, also when he meant it for his own program. Only h
 **Page:** the side menu shows on "Mouse & keyboard" that an agent is working, with the mark other entries have, on every page. It reads the server's state only, and never wakes the helper for it.
 
 **Known limits:** two windows of one program (his Chrome window in front, the agent's behind) count as one program, so the agent waits; keys sent to a program go to the window that has its keyboard focus.
+
+## 16. The page shows the window an agent works in behind (T-2140)
+Before: while an agent works behind his windows, the page on this Mac shows the agent's own last `see`, or nothing when it only sent a list, and a device elsewhere shows the display with **his** window on it. So the one place meant for watching shows nothing of the work.
+
+**The rule of section 5 stays:** on this Mac only a window agents may see leaves the server, never a display.
+
+**Wire:** `frame` takes an optional `behind: {pid, windowId}`, the same field as `see`. With it the reply is a picture of that window alone (`data`, `w`, `h` as before). Without it nothing changes.
+
+**Helper**
+1. Runs on `pictures`, like the display, with a camera of its own: the agent's looks and checks never wait for a picture for the owner. It reads only, and it changes nothing the work depends on: not the kept look, not the pinned window, not the entered field, not the brake. The one thing it asks of a Chrome-like program is what lies at a point, since a covered page tells its newest state only then.
+2. The same refusals as `see` for that window: locked, no permission, a program or title on the never list, a window that is gone.
+3. Black places exactly as in the agent's picture of a window behind: that program's secure fields before and after, everything when a password goes somewhere we cannot find. A Chrome-like page is asked anew first. While the agent has not looked at a program since the helper started, there is no picture of it: its page may not tell of a password field yet.
+4. Another real window of the same program that lies over it is left out, since it may be his own; menus, sheets and dialogs stay. Only in his picture: the agent sees it, because a press is refused there.
+
+**Dashboard server**
+1. `worksIn()`: the window the holder works in behind (`pid`, `windowId`, the program's own name), from the running turn, else from its last one. It ends where `workers` ends.
+2. The live stream (`frame()`) asks for that window while there is one, else for the display as before.
+3. On this Mac a read of the status by his page starts one such picture, without waiting for it: at most one at a time. It becomes `seen`. No page open, no picture. An agent's or a remote device's read starts none.
+4. A picture that comes back after a Stop, after turning off, for another holder or for another window is thrown away, in the live stream too. A failure keeps the old picture and is one log line, not one a second.
+5. The next picture of that window begins at the earliest 700 ms, or five times what the last one took, after the last one began: watching takes at most about a fifth of the program's time, so it does not slow the work.
+6. A device that only watches does not keep an older helper from being replaced.
+7. Each live frame carries the name of the program in it (null: the display). The page writes its line from the frame that is drawn, never from the status, so the words and the picture always belong together.
+
+**Page**
+| Situation | On this Mac | On a device elsewhere |
+|---|---|---|
+| Works behind, picture there | that window, "The window agents work in: Safari, 1s ago" | live, "The window agents work in: Safari, live" |
+| Works behind, no picture yet | "The first picture is on its way." | same |
+| Works in front, no picture yet | "An agent works in the window in front on this Mac." | live display, as before |
+| Nobody works | "The window an agent works in shows here." | as before |
+
+**Known limits:** the picture on this Mac is one read old (about a second, on a heavy page 5 to 15); in front it is still the agent's last look, because he sees that window himself. Above 150 MB the helper starts afresh between two steps, also when a picture made it large. A menu or dialog of his own window of that program shows when it touches the agent's window. In the first two seconds after an agent's first look at a Chrome-like program its page may not be whole yet.
 
 ## Work split
 C writes `desktop.types.ts` first. A, B, C and E run in parallel, D starts when B and C are done; E is given in two briefs, first the page, then the menu, Needs you and the documents; no file has two owners. All work in the one checkout; the manager commits each part by path.

@@ -58,6 +58,24 @@ describe("frame decoder", () => {
     expect(late).toEqual(["one", "two"]);
   });
 
+  test("a picture keeps the `app` of the frame it was decoded from, not of the newest one", async () => {
+    const { calls, decode } = manualDecode();
+    const dec = new FrameDecoder(decode);
+    const apps: unknown[] = [];
+    dec.attach((d) => apps.push(d.app));
+    dec.push(frame(1, { app: null }), () => {});
+    dec.push(frame(2, { app: "Safari" }), () => {});
+    calls[0]!.done(bitmap("one"));
+    await tick();
+    expect(apps).toEqual([null]);
+    calls[1]!.done(bitmap("two"));
+    await tick();
+    dec.push(frame(3), () => {}); // a browser's
+    calls[2]!.done(bitmap("three"));
+    await tick();
+    expect(apps).toEqual([null, "Safari", undefined]);
+  });
+
   test("the same pushed frame from the tile and the stage is decoded once", () => {
     const { calls, decode } = manualDecode();
     const dec = new FrameDecoder(decode);

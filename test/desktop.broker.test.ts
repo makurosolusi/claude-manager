@@ -578,19 +578,18 @@ async function oldHelperInUse(): Promise<{ r: Rig; snap: string }> {
   const r = makeRig();
   await see(r);
   r.rig.helperVersion = "0";
+  // macOS is still looking for a program when the connection goes: the turn is under way at the new one.
   let done = () => {};
-  r.rig.on.act = () => new Promise((resolve) => (done = () => resolve({})));
-  const going = act(r, click(await see(r)));
+  const find = r.deps.findApp;
+  r.deps.findApp = () => new Promise((resolve) => (done = () => resolve({ similar: [] })));
+  const going = r.broker.agent({ agent: A, do: "run", steps: [{ line: 1, text: "app", do: "app", name: "Notes" }] });
   await settle();
-  // A viewer keeps the old one in use until the test lets go.
-  const leave = r.broker.watching();
   r.rig.die();
   await settle();
+  r.deps.findApp = find;
   done();
   await going;
   const snap = await see(r);
-  leave();
-  delete r.rig.on.act;
   expect([r.rig.enables, r.rig.connects]).toEqual([0, 2]);
   return { r, snap };
 }
@@ -604,9 +603,8 @@ test("an old helper is replaced while an agent holds the Mac and nothing works: 
   expect(why(await act(r, click(await see(r))))).toBe("ok");
 });
 
-test("an old helper stays while the rest of a list waits, a question is open, a Yes waits or somebody watches", async () => {
+test("an old helper stays while the rest of a list waits, a question is open or a Yes waits", async () => {
   const run = (r: Rig) => r.broker.agent({ agent: A, do: "run", steps: [{ line: 1, text: "click", do: "act", act: { verb: "click", at: { name: "Name" } } }] });
-  let leave = () => {};
   const holds: [string, (r: Rig) => unknown, (r: Rig) => unknown][] = [
     ["a rest", async (r) => {
       r.rig.on.find = () => Promise.reject(new HelperError("not-found", "none"));
@@ -622,7 +620,6 @@ test("an old helper stays while the rest of a list waits, a question is open, a 
       void run(r);
       await settle();
     }, (r) => r.broker.stop()],
-    ["a viewer", (r) => void (leave = r.broker.watching()), () => leave()],
   ];
   for (const [what, hold, letGo] of holds) {
     const { r } = await oldHelperInUse();
@@ -634,6 +631,42 @@ test("an old helper stays while the rest of a list waits, a question is open, a 
     await r.rig.advance(1_000);
     expect([what, r.rig.enables]).toEqual([what, 1]);
   }
+});
+
+test("#363 case 2a: somebody who only watches does not keep an old helper, and the live picture goes on with the new one", async () => {
+  // Found old at the first connection, and only once an agent's action is over.
+  const first = makeRig();
+  first.rig.helperVersion = "0";
+  first.broker.watching();
+  await first.broker.frame();
+  expect(first.rig.enables).toBe(1);
+
+  const { r } = await oldHelperInUse();
+  r.broker.watching();
+  await r.broker.agent({ agent: A, do: "release" });
+  expect((await r.broker.frame()).data).toBe("ZnJhbWU=");
+  expect(r.rig.enables).toBe(0);
+  r.rig.on.frame = () => NEVER; // the picture under way ends with the old helper
+  const cut = r.broker.frame().catch((e) => e);
+  await r.rig.advance(1_000);
+  expect((await cut).code).toBe("helper");
+  delete r.rig.on.frame;
+  expect(r.rig.enables).toBe(1);
+  expect((await r.broker.frame()).data).toBe("ZnJhbWU=");
+});
+
+test("#363 case 2b: with somebody watching, an old helper stays until the turn under way ends", async () => {
+  const { r, snap } = await oldHelperInUse();
+  r.broker.watching();
+  let done = () => {};
+  r.rig.on.act = () => new Promise((resolve) => (done = () => resolve({})));
+  const going = act(r, click(snap));
+  await r.rig.advance(5_000);
+  expect(r.rig.enables).toBe(0);
+  done();
+  expect(why(await going)).toBe("ok");
+  await r.rig.advance(1_000);
+  expect(r.rig.enables).toBe(1);
 });
 
 test("a helper that is right again after a lost connection is not replaced", async () => {
@@ -1245,7 +1278,7 @@ test("since is when the holder took the Mac, not when it last acted", async () =
 test("the live picture: off is told by its code, and no picture leaves after turning off", async () => {
   const r = makeRig();
   expect(r.broker.enabled()).toBe(true);
-  expect(await r.broker.frame()).toEqual({ data: "ZnJhbWU=", w: 10, h: 5 });
+  expect(await r.broker.frame()).toEqual({ data: "ZnJhbWU=", w: 10, h: 5, app: null });
   r.rig.on.frame = () => ((r.rig.config = { enabled: false, lang: "en" }), { data: "x", w: 1, h: 1 });
   await expect(r.broker.frame()).rejects.toMatchObject({ code: "off" });
   await expect(r.broker.frame()).rejects.toMatchObject({ code: "off" });

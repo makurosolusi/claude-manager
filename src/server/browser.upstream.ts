@@ -139,7 +139,8 @@ export function createUpstreams(h: UpstreamHooks) {
 
   function onFrame(id: string, feed: Feed, f: UpstreamFrame) {
     const seq = ++feed.seq;
-    feed.last = { seq, json: JSON.stringify({ type: "bframe", id, seq, data: f.data, w: f.w, h: f.h }) };
+    // A browser's frame has no `app`, and JSON leaves out what is undefined.
+    feed.last = { seq, json: JSON.stringify({ type: "bframe", id, seq, data: f.data, w: f.w, h: f.h, app: f.app }) };
     for (const v of feed.viewers.values()) v.offer();
     if (f.seq !== null) feed.upstream?.ack(f.seq); // passed on: the stream may send the next one
   }

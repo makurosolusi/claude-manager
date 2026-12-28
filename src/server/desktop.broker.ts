@@ -8,6 +8,7 @@ import { isVague } from "../desktop/desktop.words.ts";
 import { createAsks } from "./desktop.asks.ts";
 import { type BrokerDeps, errorText, realBrokerDeps } from "./desktop.deps.ts";
 import { createLink } from "./desktop.link.ts";
+import { createLive, type Works } from "./desktop.live.ts";
 import { ANSWER_MS, createRuns } from "./desktop.runs.ts";
 import { allowTitle, askTitle, detailLine, halfDone, lookBehind, refusal, type Refusal } from "./desktop.say.ts";
 import { createSetup } from "./desktop.setup.ts";
@@ -60,8 +61,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
   let pausedUntil = 0, pausedBehind = 0;
   /** The agents whose last call was for behind. */
   const askedBehind = new Set<string>();
-  /** The program each of them really worked in behind, by the program's own name. */
-  const workers = new Map<string, string>();
+  /** The window each of them really worked in behind. */
+  const workers = new Map<string, Works>();
   let lockedHeard = false;
   let stoppedHere = false;
   let halted: DesktopStatus["halted"] = null;
@@ -125,23 +126,26 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (!holder) return false;
     return running?.agent.id === holder.id ? isBehind(running) : askedBehind.has(holder.id);
   }
-  /** The program the holder works in behind; null for a holder in front, none, or one whose window was never found. */
-  function worksBehind(): string | null {
+  /** An object: its window was found, so `app` is the program's own name and no longer the agent's words. */
+  const worksOf = ({ behind, app }: Turn): Works | null => (typeof behind === "object" && app ? { app, ...behind } : null);
+  /** The window the holder works in behind; null for a holder in front, none, or one whose window was never found. */
+  function worksIn(): Works | null {
     const holder = lock.holder();
     if (!holder || !holderBehind()) return null;
-    if (running?.agent.id === holder.id && typeof running.behind === "object") return running.app ?? null;
-    return workers.get(holder.id) ?? null;
+    return (running?.agent.id === holder.id ? worksOf(running) : null) ?? workers.get(holder.id) ?? null;
   }
-  /** `workers` only has names of agents whose last call was for behind. */
+  const worksBehind = (): string | null => worksIn()?.app ?? null;
+  /** `workers` only has windows of agents whose last call was for behind. */
   function hinted(agentId: string, no: Refusal): Refusal {
-    const name = workers.get(agentId);
+    const name = workers.get(agentId)?.app;
     return name === undefined ? no : lookBehind(no, name);
   }
   const wanted = () => lock.holder() !== null || viewers > 0 || asks.open() !== null || allowCard !== null || setup.active() || runs.waits();
 
   const link = createLink(deps, {
     blocked: () => (!deps.supported() ? "unsupported" : !on() ? "off" : !deps.supervised() ? "helper" : null),
-    free: () => viewers === 0 && !asks.open() && !allowCard && busy === 0 && asks.yes().size === 0 && !runs.waits(),
+    // Who only watches does not count: the live picture goes on by itself with the new helper.
+    free: () => !asks.open() && !allowCard && busy === 0 && asks.yes().size === 0 && !runs.waits(),
     install,
     opened(helper, grants) {
       lockedHeard = false;
@@ -953,8 +957,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
       } finally {
         busy--;
         running = null;
-        // An object: its window was found, so `app` is the program's own name and no longer the agent's words.
-        if (typeof turn.behind === "object" && turn.app && askedBehind.has(turn.agent.id)) workers.set(turn.agent.id, turn.app);
+        const works = worksOf(turn);
+        if (works && askedBehind.has(turn.agent.id)) workers.set(turn.agent.id, works);
       }
     });
     tail = mine.catch(() => {}); // its own caller gets the error
@@ -1040,13 +1044,24 @@ export function createDesktopBroker(deps: BrokerDeps) {
     };
   }
 
-  /** The view after asking the helper what only it knows. */
-  async function status(): Promise<DesktopView> {
+  /** Its pictures keep neither the lock nor the helper. */
+  const live = createLive(deps, link, {
+    on, sync, worksIn, nap, logOnce,
+    watch() {
+      const stops = epoch, holder = lock.holder()?.id;
+      return () => epoch === stops && !blocked() && lock.holder()?.id === holder;
+    },
+    seen: (image, app) => void (seen = { image, app, at: deps.now() }),
+  });
+
+  /** The view after asking the helper what only it knows. `here`: the owner's page on this Mac asks, so a new picture is begun for its next read. */
+  async function status({ here = false } = {}): Promise<DesktopView> {
     sync();
     if (on()) {
       wake();
       if (!setup.complete() || setup.lost()) await setup.poll();
       else connect();
+      if (here) live.shoot();
     }
     return view();
   }
@@ -1056,7 +1071,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     agent: agentCall,
     open: (which: Which) => (wake(), setup.open(which)),
     repair: (which: Which) => (wake(), setup.repair(which)),
-    /** The last window picture an agent got: base64 JPEG. */
+    /** The newest picture of a window agents work in: base64 JPEG. */
     seen: () => (sync(), seen),
     /** At the start of the dashboard: a question of the one before it is gone. Never throws: the dashboard starts without Desktop too. */
     start() {
@@ -1067,14 +1082,10 @@ export function createDesktopBroker(deps: BrokerDeps) {
       }
     },
     enabled: () => on(),
-    async frame(): Promise<{ data: string; w: number; h: number }> {
-      const off = () => new HelperError("off", "Mouse & keyboard is off");
-      if (!on()) throw off();
-      wake();
-      const helper = await link.ensure();
-      const frame = await helper.call<{ data: string; w: number; h: number }>("frame");
-      if (!on()) throw off();
-      return frame;
+    /** The live picture: the window worked in behind while there is one, else the display. */
+    frame() {
+      if (on()) wake();
+      return live.frame();
     },
     /** Counts one live viewer until the returned function is called. */
     watching(): () => void {

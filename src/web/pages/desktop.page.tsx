@@ -13,6 +13,7 @@ import { haltedLine, notDoneLine, SAY, sentence, useDesktop, type DesktopView, t
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import { useLine } from "@/lib/line.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
+import { usePrivacy } from "@/lib/privacy.ts";
 
 /** The states in which an agent holds the Mac: without the line he cannot stop it from here. */
 const HELD: ReadonlySet<State> = new Set<State>(["working", "paused", "asking", "locked"]);
@@ -40,7 +41,7 @@ function ButtonRow({ label, text, busy, onClick }: { label: string; text: string
   );
 }
 
-export function DesktopScreen({ view, run, now, lineLost = false }: { view: DesktopView; run: Run; now: number; lineLost?: boolean }) {
+export function DesktopScreen({ view, run, now, lineLost = false, privacy }: { view: DesktopView; run: Run; now: number; lineLost?: boolean; privacy?: boolean }) {
   const t = SAY();
   const [askOff, setAskOff] = useState(false);
   const s = view.old ? null : view.status;
@@ -70,7 +71,7 @@ export function DesktopScreen({ view, run, now, lineLost = false }: { view: Desk
             <DesktopWho status={s} view={view} run={run} />
             {s.state === "asking" && s.ask && <DesktopAsk ask={s.ask} canAnswer={s.canAnswer} view={view} run={run} />}
             {setupRows(s).length > 0 && <DesktopSetup status={s} view={view} run={run} />}
-            {!idle && !blind && s.state !== "needs-grant" && <DesktopPicture status={s} now={now} />}
+            {!idle && !blind && s.state !== "needs-grant" && <DesktopPicture status={s} now={now} privacy={privacy} />}
           </CardContent>
         </Card>
       )}
@@ -85,5 +86,6 @@ export function DesktopPage() {
   const { view, run } = useDesktop();
   const now = useNow(SECOND_TICK_MS);
   const { lost } = useLine();
-  return <DesktopScreen view={view} run={run} now={now} lineLost={lost} />;
+  const privacy = usePrivacy();
+  return <DesktopScreen view={view} run={run} now={now} lineLost={lost} privacy={privacy} />;
 }

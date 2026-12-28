@@ -152,6 +152,14 @@ posix.test("a find without an answer fails at its limit and sends cancel once; a
   expect(seen).toEqual(["find", "cancel", "act", "cancel"]);
 });
 
+posix.test("a picture without an answer fails at its limit and sends no cancel, which would end the agent's action", async () => {
+  const seen: string[] = [];
+  const { helper } = await start((req) => void seen.push(req.m), { cancel: 20 });
+  await expect(helper.call("frame", {}, 30)).rejects.toMatchObject({ code: "helper" });
+  await Bun.sleep(30);
+  expect(seen).toEqual(["frame"]);
+});
+
 posix.test("a refusal carries near (at most 8) and began; wrong shapes are dropped", async () => {
   const good = { kind: "button", name: "Save" };
   const replies = [

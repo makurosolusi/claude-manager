@@ -380,9 +380,15 @@ describe("wait", () => {
     expect(f.sent).toHaveLength(1);
   });
 
-  test("gives up after --timeout with exit 75", async () => {
+  test.each([["1m", 60], ["90s", 90], ["2m", 120], ["1h", 3600]] as const)("gives up after --timeout %s with exit 75", async (timeout, seconds) => {
     const f = fake([asking]);
-    expect(await runDesktop(["wait", "--timeout", "1m"], f.io)).toBe(75);
-    expect(f.sent).toHaveLength(31);
+    expect(await runDesktop(["wait", "--timeout", timeout], f.io)).toBe(75);
+    expect(f.sent).toHaveLength(seconds / 2 + 1); // one ask every 2 s
+  });
+
+  test.each(["0s", "abc", "90"])("--timeout %s is refused with an example in seconds", async (timeout) => {
+    const f = fake([asking]);
+    await expect(runDesktop(["wait", "--timeout", timeout], f.io)).rejects.toThrow("such as 90s or 5m");
+    expect(f.sent).toEqual([]);
   });
 });

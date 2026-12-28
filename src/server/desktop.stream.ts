@@ -55,7 +55,7 @@ export function openDesktopUpstream(on: UpstreamEvents, o: { source: DesktopSour
     if (stopped) return;
     failure = "";
     unacked = true;
-    on.frame({ data: f.data, w: f.w, h: f.h, seq: ++seq });
+    on.frame({ data: f.data, w: f.w, h: f.h, seq: ++seq, app: f.app });
   }
 
   function failed(err: Error & { code?: unknown }) {

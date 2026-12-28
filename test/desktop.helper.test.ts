@@ -968,7 +968,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
   });
 
   describe("behind other windows", () => {
-    const behind = { pid: 4242, windowId: 7 }, engine = (): any[] => (existsSync(join(dir, "engine.jsonl")) ? readFileSync(join(dir, "engine.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+    const behind = { pid: 4242, windowId: 7 }, engine = (): any[] => (existsSync(join(dir, "engine.jsonl")) ? readFileSync(join(dir, "engine.jsonl"), "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)) : []); // read while it is written: a line counts once its end is there
     const deeds = () => engine().filter((e) => e.deed).map((e) => e.deed);
     const open = async () => {
       const p = await start(), h = await dial();
@@ -1391,6 +1391,64 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       await h.call("release");
       await h.call("front", { behind });
       expect(tree()).toEqual([on, off, on]);
+    });
+
+    describe("a picture of that window for the owner", () => {
+      const saw = (h: { call: any }, fields: object = {}): Promise<any> => h.call("frame", fields).then((r: any) => [Buffer.from(r.data, "base64").toString(), r.w, r.h], (e: HelperError) => e.code);
+      const display = ["display", 1440, 900], window = ["window 7 of 4242", 1280, 800];
+
+      test("shows the window asked for, and without one the display as before", async () => {
+        const h = await open();
+        expect(await saw(h, { behind })).toEqual(window);
+        expect(await saw(h)).toEqual(display);
+      });
+
+      test("a window that is gone, a program that ended or one of the never list is refused, never the display instead", async () => {
+        const h = await open(), finder = Number(Bun.spawnSync(["pgrep", "-x", "Finder"]).stdout.toString().trim().split("\n")[0]);
+        expect(finder).toBeGreaterThan(0);
+        const none = 0xffffffff; // no window has this number, so no picture is taken
+        expect(await saw(h, { behind: { pid: finder, windowId: none } })).toBe("changed");
+        expect(await saw(h, { behind: { pid: 0x7ffffff0, windowId: none } })).toBe("changed");
+        expect(await saw(h, { behind: { pid: h.p.pid, windowId: none } })).toBe("never"); // the helper itself
+      });
+
+      test("without a number for both it is bad input; locked and without Accessibility say so", async () => {
+        const h = await open();
+        for (const wrong of [{}, { pid: 4242 }, { windowId: 7 }, { pid: "4242", windowId: 7 }, { pid: 4242, windowId: 7.5 }, { pid: 4242, windowId: -1 }, { pid: 2 ** 40, windowId: 7 }, "Trial", null])
+          expect([wrong, await saw(h, { behind: wrong })]).toEqual([wrong, "bad-input"]);
+        for (const [name, code] of [["locked", "locked"], ["no-ax", "permission"]] as const) {
+          flag(name);
+          expect(await saw(h, { behind })).toBe(code);
+          rmSync(join(dir, name));
+        }
+        expect(await saw(h, { behind })).toEqual(window);
+      });
+
+      test("the look the agent works by stays good, and a step does not wait for the picture nor the picture for it", async () => {
+        writeFileSync(join(dir, "window.json"), JSON.stringify({ nodes: [{ name: "Save" }] }));
+        const h = await open(), snap = (await h.call<any>("find", { named: { name: "Save" }, wait: 0, scroll: false })).snap.id as string;
+        const on = { ...click, act: { ...click.act, snap } };
+        expect(await saw(h, { behind })).toEqual(window);
+        expect(await h.code("probe", on)).toBe("ok");
+        flag("engine-reads"); // the step holds the work queue until this goes
+        const step = h.run(click);
+        await until("the step", () => engine().some((e) => e.reads));
+        expect(await saw(h, { behind })).toEqual(window);
+        expect(deeds()).toEqual([]);
+        rmSync(join(dir, "engine-reads"));
+        expect(await step).toEqual({ confirmed: true });
+        flag("picture-takes");
+        const picture = saw(h, { behind });
+        await until("the picture", () => existsSync(join(dir, "taking")));
+        expect(await h.run(click)).toEqual({ confirmed: true });
+        // The agent's own pictures come from another camera; the owner gets one at a time.
+        expect(await h.code("see", { image: true, behind })).toBe("ok");
+        expect(await h.code("settle", { max: 300, behind })).toBe("ok");
+        expect(existsSync(join(dir, "glanced"))).toBe(true);
+        expect([await saw(h, { behind }), await saw(h)]).toEqual(["busy", "busy"]);
+        rmSync(join(dir, "picture-takes"));
+        expect(await picture).toEqual(window);
+      });
     });
 
     test("a program is found by its name, and one that does not run is not started", async () => {

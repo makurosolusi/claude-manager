@@ -14,7 +14,6 @@ import { heldText, refusalText, SCREEN_DATA_NOTE } from "../desktop/desktop.word
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
 import { readStdin, StdinTooLargeError } from "./hook.stdin.ts";
-import { parseDuration } from "./job.format.ts";
 
 // `claude-manager desktop`: sends one call to the dashboard, which holds the rules. It never retries an action.
 
@@ -23,7 +22,7 @@ export const LATER_EXIT = 75;
 const LATER: ReadonlySet<Reason> = new Set(["permission", "locked", "busy", "paused", "asking"]);
 /** `wait` goes on while the refusal is one of these: they end by themselves. */
 const WAITABLE: ReadonlySet<Reason> = new Set(["locked", "busy", "paused", "asking"]);
-const POLL_MS = 2_000, MIN_MS = 60_000, WAIT_DEFAULT = "10m";
+const POLL_MS = 2_000, WAIT_DEFAULT = "10m";
 const ID_SHOWN = 8;
 /** One action may take the helper 9 s, after the connection and the proof of who it is. */
 const CALL_TIMEOUT_MS = 20_000;
@@ -66,7 +65,7 @@ One action per call, in the window in front:
   desktop scroll <n> --by 0,300 --snap <id>
   desktop type "<text>" --snap <id>
   desktop key cmd+s --snap <id>   Press keys, such as enter, tab or cmd+s
-  desktop wait [--timeout 10m]    Wait while the owner is asked or has the mouse, or another agent works
+  desktop wait [--timeout 90s]    Wait (10m unless you say) while the owner is asked or has the mouse, or another agent works
   desktop release                 Give the Mac to the next agent
 
 <n> is an element of see; instead of it, --px x,y is a pixel of the picture (also as --to x,y).
@@ -236,8 +235,17 @@ function printRefusal(r: NotDone, io: DesktopIo): number {
   return isLater(r) ? LATER_EXIT : 1;
 }
 
+const UNIT_MS = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
+
+/** Like `parseDuration` of the jobs, which counts in minutes, but with seconds, as in a list's steps. */
+function timeoutMs(text: string): number {
+  const m = /^(\d{1,5})([smhd])$/.exec(text.trim().toLowerCase());
+  if (!m || Number(m[1]) < 1) throw new CliError(`--timeout expects a duration such as 90s or 5m; got ${JSON.stringify(text)}`);
+  return Number(m[1]) * UNIT_MS[m[2] as keyof typeof UNIT_MS];
+}
+
 async function wait(agent: Agent, timeout: string, io: DesktopIo): Promise<number> {
-  const end = io.now() + parseDuration(timeout, "--timeout") * MIN_MS;
+  const end = io.now() + timeoutMs(timeout);
   const api = io.api();
   for (;;) {
     const r = await send(api, { agent, do: "wait" });

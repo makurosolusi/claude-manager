@@ -9,10 +9,12 @@ private let showsNs: UInt64 = 300_000_000
 private let memoryMaxMb = 150.0
 
 final class Helper {
-  let brake = Brake(), hands: Hands, camera = Camera(), held: Held
+  let brake = Brake(), hands: Hands, camera = world.camera(), held: Held
+  /// Takes the pictures for the owner, so that the agent's own never wait for one of them.
+  private let ownersCamera = world.camera()
   private let tap: Tap, eyes: Eyes
-  /// One look or action at a time. Stop, resume, quit and the card never wait for it.
-  private let work = DispatchQueue(label: "work", qos: .userInteractive), pictures = DispatchQueue(label: "pictures"), asking = DispatchQueue(label: "asking")
+  /// One look or action at a time. Stop, resume, quit and the card never wait for it. `pictures` takes any number, so that a second one is told `busy` by the camera and is not queued.
+  private let work = DispatchQueue(label: "work", qos: .userInteractive), pictures = DispatchQueue(label: "pictures", attributes: .concurrent), asking = DispatchQueue(label: "asking")
   /// What the dashboard is told waits for the dashboard; what lets go of a button waits for nobody.
   private let events = DispatchQueue(label: "events", qos: .userInteractive), telling = DispatchQueue(label: "telling", qos: .userInteractive)
   private let state = NSLock()
@@ -156,10 +158,12 @@ final class Helper {
     // Not a Stop: what was asked for until now ends as after a lost connection, and the next request works.
     case "cancel": brake.newEpoch(); endEngine(); hands.release(); on(nil) { [:] }
     case "frame": on(pictures) {
+      let pin = try pin.get()
       guard !world.locked() else { throw Refused(.locked, "The Mac is locked.") }
       guard world.ax() else { throw self.lost("Accessibility is off, so password fields could not be found.") }
       defer { self.leaveIfLarge() }
-      let p = try self.camera.screen()
+      // A window that is gone is a refusal, never the display: the owner's own window lies in front there.
+      let p = try pin.map { try self.ownersCamera.behind($0) } ?? self.ownersCamera.screen()
       return ["data": p.jpeg.base64EncodedString(), "w": p.w, "h": p.h]
     }
     case "card": on(DispatchQueue.main) {
