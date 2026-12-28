@@ -2,7 +2,7 @@ import { HelperError, type HelperMethod } from "../desktop/desktop.client.ts";
 import { neverApp, protectedApp } from "../desktop/desktop.gate.ts";
 import { pathToStrokes } from "../desktop/desktop.path.ts";
 import type { Act, ActResult, Agent, DesktopStatus, Named, Node, Point, Reason, Rect, Snap, Step } from "../desktop/desktop.types.ts";
-import { plainName } from "./desktop.apps.ts";
+import { type FoundApp, plainName } from "./desktop.apps.ts";
 import { type BrokerDeps, errorText } from "./desktop.deps.ts";
 import { refusal, type Refusal } from "./desktop.say.ts";
 
@@ -40,6 +40,8 @@ export interface StepHost {
   deps: Pick<BrokerDeps, "now" | "after" | "audit" | "findApp" | "openApp">;
   recheck(turn: Turn): Refusal | null;
   request<T>(m: HelperMethod, fields: Record<string, unknown>, timeoutMs?: number): Promise<T>;
+  /** A wait that Stop ends at once. */
+  cuttable<T>(work: Promise<T>): Promise<T>;
   failed(m: HelperMethod, err: unknown, was: Mark): Refusal;
   act(turn: Turn, act: Act, options?: ActOptions): Promise<Acted>;
   /** The agent's own look with this id, while it is the last one. */
@@ -77,9 +79,11 @@ const STROKE_REST_MS = 80;
 const PART_MS = 5_000, DRAW_MAX_MS = 60_000;
 /** An action's own limit in the client, and how much longer than its drawing a part may take. */
 const ACT_MS = 9_000, PART_EXTRA_MS = 3_000;
+/** A line is never cut in two, so it has to fit in one part with that time to spare. */
+const LINE_MAX_MS = DRAW_MAX_MS - PART_EXTRA_MS;
 const MIXED_DRAG = "Give both ends of a drag by name, or both by number or pixel.";
 const DRAW_IN_PIXEL = "Draw in a name or an element number, or use at x,y,w,h.";
-const TOO_LONG = `The list took more than ${RUN_MAX_MS / 1000} s. Run \`claude-manager desktop do --rest\` for the steps not done.`;
+const TOO_LONG = `The list took more than ${RUN_MAX_MS / 1000} s.`;
 
 /** A later look may still find it. */
 const MAY_COME: ReadonlySet<Reason> = new Set<Reason>(["not-found", "ambiguous", "covered", "disabled"]);
@@ -197,13 +201,15 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     const { snap, node } = place;
     const size: Rect | undefined = node?.frame;
     /** Points of the screen per unit of the numbers sent. */
-    const scale = size ? 1 : snap.view.frame.w / snap.view.px[0];
+    const scale = size ? 1 : snap.view ? snap.view.frame.w / snap.view.px[0] : NaN;
     if (!(scale > 0 && Number.isFinite(scale))) return { why: refusal("see-first") };
     const fitted = pathToStrokes(step.path, { box: size ? [0, 0, size.w, size.h] : (step.box ?? null), viewBox: step.viewBox, margin: DRAW_MARGIN, flat: DRAW_FLAT / scale, gap: DRAW_GAP / scale });
     if (!fitted.ok) return bad(fitted.error);
     const total = costOf(fitted.strokes);
     if (total > DRAW_MAX_MS) return bad(`This drawing has ${fitted.points} points in ${fitted.strokes.length} lines and takes ${Math.ceil(total / 1000)} s; at most ${DRAW_MAX_MS / 1000} s fit in one step. Draw it smaller or in parts.`);
-    const parts = partsOf(fitted.strokes).map((strokes) => ({ strokes, timeoutMs: Math.min(DRAW_MAX_MS, Math.max(ACT_MS, costOf(strokes) + PART_EXTRA_MS)) }));
+    const longest = Math.max(...fitted.strokes.map((s) => costOf([s])));
+    if (longest > LINE_MAX_MS) return bad(`One line of this drawing takes ${Math.ceil(longest / 1000)} s; at most ${LINE_MAX_MS / 1000} s fit in one line. Lift the pen in between (a new M in the path).`);
+    const parts = partsOf(fitted.strokes).map((strokes) => ({ strokes, timeoutMs: Math.max(ACT_MS, costOf(strokes) + PART_EXTRA_MS) }));
     return act(job, { verb: "draw", snap: snap.id, ...(node ? { at: { ref: node.ref } } : {}), strokes: fitted.strokes }, { send: { gapMs: DRAW_GAP_MS, parts } });
   }
 
@@ -226,33 +232,46 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     const before = await front(turn);
     if ("no" in before && NO_APP_NOW.has(before.no.refused)) return { why: before.no };
     const now = "front" in before ? before.front : null;
+    const never = (name: string): Stopped => {
+      log("deny", name, "never");
+      return { why: refusal("never") };
+    };
     const stay = (to: Front): Stepped => {
       const no = ended(job);
       if (no) return { why: no };
+      if (neverApp(to.bundleId, to.app)) return never(to.app);
       bindTo(job, to);
       log("allow", to.app);
       return { note: "already in front" };
     };
     if (now && (plainName(now.app) === want || now.bundleId.toLowerCase() === want)) return stay(now);
-    const it = await deps.findApp(wanted);
+    let it: FoundApp;
+    try {
+      it = await host.cuttable(deps.findApp(wanted));
+    } catch (err) {
+      const no = ended(job); // a Stop cuts the search
+      if (no) return { why: no };
+      log("deny", undefined, "other-app");
+      console.error(`desktop: ${errorText(err)}`);
+      return { why: { ...refusal("other-app"), message: `The app could not be looked up: ${errorText(err)}.` } };
+    }
     if ("similar" in it) {
       log("deny", undefined, "bad-input");
       return bad(`There is no app "${wanted}" on this Mac.${it.similar.length ? ` Similar: ${it.similar.join(", ")}.` : ""}`);
     }
-    if (neverApp(it.bundleId, it.name)) {
-      log("deny", it.name, "never");
-      return { why: refusal("never") };
-    }
+    if (neverApp(it.bundleId, it.name)) return never(it.name);
     if (now?.bundleId === it.bundleId) return stay(now);
     const no = ended(job);
     if (no) return { why: no };
     host.show(turn, "app", it.name, it.name);
     job.stirred = true;
     try {
-      await deps.openApp(it.path);
+      await host.cuttable(deps.openApp(it.path));
       log("allow", it.name);
     } catch (err) {
-      log("allow", it.name, "other-app");
+      const no = ended(job); // a Stop cuts the wait; the app may still come
+      log("allow", it.name, no?.refused ?? "other-app");
+      if (no) return { why: no };
       console.error(`desktop: ${errorText(err)}`);
       return { why: { ...refusal("other-app"), message: `${it.name} could not be opened.` } };
     }
@@ -267,7 +286,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
         bindTo(job, got.front);
         return {};
       }
-      if (deps.now() >= end) return { why: refusal("other-app") };
+      if (deps.now() >= end) return { why: { ...refusal("other-app"), message: `${it.name} did not come to the front within ${APP_WAIT_MS / 1000} s.` } };
       await sleep(APP_POLL_MS);
     }
   }
@@ -301,7 +320,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     return "front" in got && got.front.pid !== job.turn.pid ? { why: refusal("other-app") } : r;
   }
 
-  return { step, front, settle, ended };
+  return { step, front, bindTo, settle, ended };
 }
 
 const costOf = (strokes: Strokes) => strokes.reduce((ms, s) => ms + s.length * DRAW_GAP_MS + STROKE_REST_MS, 0);

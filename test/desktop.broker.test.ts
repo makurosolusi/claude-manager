@@ -487,6 +487,81 @@ test("another version is replaced once, when nothing needs the helper", async ()
   expect(r.rig.enables).toBe(1);
 });
 
+/** The connection is lost while A works, and the new one finds an old helper. */
+async function oldHelperInUse(): Promise<{ r: Rig; snap: string }> {
+  const r = makeRig();
+  await see(r);
+  r.rig.helperVersion = "0";
+  let done = () => {};
+  r.rig.on.act = () => new Promise((resolve) => (done = () => resolve({})));
+  const going = act(r, click(await see(r)));
+  await settle();
+  // A viewer keeps the old one in use until the test lets go.
+  const leave = r.broker.watching();
+  r.rig.die();
+  await settle();
+  done();
+  await going;
+  const snap = await see(r);
+  leave();
+  delete r.rig.on.act;
+  expect([r.rig.enables, r.rig.connects]).toEqual([0, 2]);
+  return { r, snap };
+}
+
+test("an old helper is replaced while an agent holds the Mac and nothing works: it keeps the Mac and has to look again", async () => {
+  const { r, snap } = await oldHelperInUse();
+  await r.rig.advance(1_000);
+  expect(r.rig.enables).toBe(1);
+  expect(r.broker.view().user?.id).toBe(A.id);
+  expect(why(await act(r, click(snap)))).toBe("see-first");
+  expect(why(await act(r, click(await see(r))))).toBe("ok");
+});
+
+test("an old helper stays while the rest of a list waits, a question is open, a Yes waits or somebody watches", async () => {
+  const run = (r: Rig) => r.broker.agent({ agent: A, do: "run", steps: [{ line: 1, text: "click", do: "act", act: { verb: "click", at: { name: "Name" } } }] });
+  let leave = () => {};
+  const holds: [string, (r: Rig) => unknown, (r: Rig) => unknown][] = [
+    ["a rest", async (r) => {
+      r.rig.on.find = () => Promise.reject(new HelperError("not-found", "none"));
+      await run(r);
+    }, (r) => (delete r.rig.on.find, run(r))],
+    ["a question", (r) => ask(r), (r) => r.broker.answer(r.broker.view().ask!.id, false)],
+    ["a Yes", async (r) => {
+      await ask(r);
+      r.broker.answer(r.broker.view().ask!.id, true);
+    }, (r) => r.rig.advance(2 * MIN)],
+    ["a list at work", async (r) => {
+      r.rig.on.find = () => NEVER;
+      void run(r);
+      await settle();
+    }, (r) => r.broker.stop()],
+    ["a viewer", (r) => void (leave = r.broker.watching()), () => leave()],
+  ];
+  for (const [what, hold, letGo] of holds) {
+    const { r } = await oldHelperInUse();
+    await hold(r);
+    await r.rig.advance(3_000);
+    expect([what, r.rig.enables]).toEqual([what, 0]);
+    await letGo(r);
+    await settle();
+    await r.rig.advance(1_000);
+    expect([what, r.rig.enables]).toEqual([what, 1]);
+  }
+});
+
+test("a helper that is right again after a lost connection is not replaced", async () => {
+  const { r } = await oldHelperInUse();
+  const leave = r.broker.watching();
+  r.rig.helperVersion = "1";
+  r.rig.die();
+  await settle();
+  leave();
+  const { connects } = r.rig;
+  await r.rig.advance(5_000);
+  expect([r.rig.enables, r.rig.connects]).toEqual([0, connects]);
+});
+
 test("a replacement that failed: its reason is in the log, and it is not tried again", async () => {
   const r = makeRig();
   r.rig.helperVersion = "0";
@@ -951,6 +1026,42 @@ test("see without a picture leaves it out of the reply only; a Stop deletes it",
   expect(r.broker.seen()).toBeNull();
 });
 
+const picture = (r: Rig, agent = A) => r.broker.agent({ agent, do: "picture" });
+
+test("`picture` gives the last look with its picture, and never takes a new one", async () => {
+  const r = makeRig();
+  expect(await picture(r)).toMatchObject({ refused: "see-first", message: expect.stringContaining("no look") });
+  expect(r.broker.view().user).toBeNull();
+  const got = await r.broker.agent({ agent: A, do: "see", image: false });
+  if (!got.ok) throw new Error("see was refused");
+  expect(await picture(r)).toEqual({ ok: true, snap: { ...got.snap!, image: "cGlj" } });
+  expect(why(await picture(r, B))).toBe("see-first");
+  expect(r.broker.view()).toMatchObject({ user: A, queue: [] });
+  r.rig.emit({ ev: "owner" }); // he may have changed the window
+  expect(why(await picture(r))).toBe("see-first");
+  expect(r.rig.count("see")).toBe(1);
+  r.broker.stop();
+  expect(why(await picture(r))).toBe("stopped");
+});
+
+test("`picture` while the agent's own list runs: more after 10 s, then the look at its end", async () => {
+  const r = makeRig();
+  const steps = [1, 2, 3].map((line) => ({ line, text: "wait", do: "pause", ms: 5_000 }) as const);
+  const going = r.broker.agent({ agent: A, do: "run", steps });
+  await settle();
+  const first = picture(r);
+  await r.rig.advance(10_000);
+  const list = await going;
+  if (!list.ok || !list.run) throw new Error("no list");
+  expect(await first).toMatchObject({ ok: true, run: { id: list.run.id, more: true } });
+  const end = r.broker.agent({ agent: A, do: "more", run: list.run.id, after: 0 });
+  const second = picture(r);
+  await r.rig.advance(6_000);
+  const ended = await end;
+  if (!ended.ok || !ended.run) throw new Error("no list");
+  expect(await second).toEqual({ ok: true, snap: { ...ended.run.snap!, image: "cGlj" } });
+});
+
 test("an old, missing or foreign snap never reaches the helper", async () => {
   const r = makeRig();
   const first = await see(r);
@@ -1057,7 +1168,7 @@ test("the live picture: off is told by its code, and no picture leaves after tur
 test("the card says what the page says, in both languages", () => {
   for (const lang of ["en", "id"] as const) {
     setCurrentLang(lang);
-    for (const verb of ["click", "drag", "scroll", "type", "key"] as const) {
+    for (const verb of ["click", "drag", "scroll", "type", "key", "fill", "hover", "draw"] as const) {
       for (const name of ["Send", "", "  ", "Mail", " mail "]) {
         expect(askTitle({ verb, name, app: "Mail" }, lang)).toBe(askLine(verb, name, "Mail"));
       }
@@ -1067,6 +1178,12 @@ test("the card says what the page says, in both languages", () => {
       expect(detailLine(detail, lang)).toBe(SAY().detailLine(detail));
     }
   }
+  const rows = [
+    ["fill", "en", 'Fill in "X" in Safari?', "Type in Safari?"], ["fill", "id", 'Isi "X" di Safari?', "Ketik di Safari?"],
+    ["hover", "en", 'Point at "X" in Safari?', "Point in Safari?"], ["hover", "id", 'Arahkan ke "X" di Safari?', "Arahkan di Safari?"],
+    ["draw", "en", 'Draw in "X" in Safari?', "Draw in Safari?"], ["draw", "id", 'Gambar di "X" di Safari?', "Gambar di Safari?"],
+  ] as const;
+  for (const [verb, lang, named, nameless] of rows) expect(["X", ""].map((name) => askTitle({ verb, name, app: "Safari" }, lang))).toEqual([named, nameless]);
   expect([detailLine({ kind: "text", text: "halo" }, "en"), detailLine({ kind: "text", text: "halo" }, "id")]).toEqual(["Text: “halo”", "Teks: “halo”"]);
   expect([detailLine({ kind: "keys", text: "cmd+s" }, "id"), detailLine({ kind: "to", text: "Trash" }, "id")]).toEqual(["Shortcut: cmd+s", "Ke: Trash"]);
 });

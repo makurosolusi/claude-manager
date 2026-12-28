@@ -1,0 +1,140 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { pathToStrokes } from "../src/desktop/desktop.path.ts";
+import type { ActResult, Point, Probe, RunView, Snap, Step } from "../src/desktop/desktop.types.ts";
+import { A, makeRig, NEVER, probeOf, type Rig, see, target, why } from "./desktop.rig.ts";
+import { useTempHome } from "./test.home.ts";
+
+// `draw`: one drawing is judged once and goes out in parts of about 5 s. The canvas is 400 x 200 points.
+
+useTempHome();
+const saved = { error: console.error, warn: console.warn };
+beforeEach(() => void (console.error = console.warn = () => {}));
+afterEach(() => void Object.assign(console, saved));
+
+type Strokes = [number, number][][];
+type Draw = Extract<Step, { do: "draw" }>;
+const draw = (path: string, more: Partial<Draw> = { in: { name: "Canvas" } }): Step => ({ line: 1, text: "draw", do: "draw", path, ...more });
+/** Lines across the whole canvas, each 368 points long: 0.6 s. */
+const across = (n: number) => Array.from({ length: n }, (_, i) => `M0 ${(i * 40) / n}H100`).join("");
+/** The same without lifting the pen. */
+const zigzag = (n: number) => `M0 0${Array.from({ length: n }, (_, i) => `L${i % 2 ? 0 : 100} ${((i + 1) * 40) / n}`).join("")}`;
+const TWELVE_S = across(20);
+const whole = (path: string): Strokes => {
+  const r = pathToStrokes(path, { box: [0, 0, 400, 200], margin: 0.04, flat: 0.1, gap: 4 });
+  if (!r.ok) throw new Error(r.error);
+  return r.strokes;
+};
+
+/** A canvas that is not in a protected app, unless `over` says so. */
+function canvas(over: Partial<Probe> = {}): Rig {
+  const r = makeRig();
+  r.rig.probe = probeOf("Canvas", { target: target("Canvas", { role: "AXImage" }), ...over });
+  return r;
+}
+const list = (r: Rig, steps: Step[], snap?: string) => r.broker.agent({ agent: A, do: "run", steps, ...(snap ? { snap } : {}) });
+const goOn = (r: Rig) => r.broker.agent({ agent: A, do: "rest" });
+function runOf(got: ActResult): RunView {
+  if (!got.ok || !got.run) throw new Error(`no list: ${JSON.stringify(got)}`);
+  return got.run;
+}
+const reason = (v: RunView) => (v.stop ? why(v.stop.why) : null);
+const sent = (r: Rig) => r.rig.calls.filter((c) => c.m === "act").map((c) => c.fields as { act: { strokes: Strokes; at?: Point }; expect: string; gapMs: number });
+const drawn = (r: Rig) => r.rig.audits.filter((a) => a.verb === "draw").map((a) => [a.decision, a.note]);
+
+test("a drawing of 12 s goes out in parts: all its points in order, each part probed, one audit line", async () => {
+  const r = canvas();
+  let n = 0;
+  r.rig.on.probe = () => ({ probe: { ...r.rig.probe, hash: `h${++n}` } }); // the canvas looks different after each part
+  expect(runOf(await list(r, [draw(TWELVE_S)])).stop).toBeUndefined();
+  const parts = sent(r);
+  expect(parts.length).toBeGreaterThanOrEqual(3);
+  expect(parts.flatMap((p) => p.act.strokes)).toEqual(whole(TWELVE_S));
+  for (const p of parts) expect(p.act.strokes.reduce((ms, s) => ms + s.length * p.gapMs + 80, 0)).toBeLessThanOrEqual(5_000);
+  expect(parts.map((p) => p.expect)).toEqual(parts.map((_, i) => `h${i + 1}`));
+  expect(drawn(r)).toEqual([["allow", undefined]]);
+});
+
+test("Stop during part 2: no part 3, the drawing had begun, no rest", async () => {
+  const r = canvas();
+  r.rig.on.act = () => (sent(r).length === 2 ? (r.broker.stop(), NEVER) : {});
+  const got = runOf(await list(r, [draw(TWELVE_S)]));
+  expect(got.stop!.why).toMatchObject({ refused: "stopped", began: true });
+  expect(sent(r)).toHaveLength(2);
+  expect(drawn(r)).toEqual([["allow", "stopped"]]);
+  await r.broker.allow(true);
+  await see(r);
+  expect(why(await goOn(r))).toBe("see-first");
+  expect(sent(r)).toHaveLength(2);
+});
+
+test("in a protected app: one question for the whole drawing; after Yes all parts go", async () => {
+  const r = canvas({ app: "Terminal", bundleId: "com.apple.terminal" });
+  expect(reason(runOf(await list(r, [draw(TWELVE_S)])))).toBe("held");
+  expect(sent(r)).toEqual([]);
+  r.broker.answer(r.broker.view().ask!.id, true);
+  const got = runOf(await goOn(r));
+  expect(got.stop).toBeUndefined();
+  expect(sent(r).flatMap((p) => p.act.strokes)).toEqual(whole(TWELVE_S));
+  expect(drawn(r)).toEqual([["ask", expect.any(String)], ["allow", undefined]]);
+});
+
+test("a Yes for one drawing is not one for another", async () => {
+  const r = canvas({ app: "Terminal", bundleId: "com.apple.terminal" });
+  await list(r, [draw(TWELVE_S)]);
+  r.broker.answer(r.broker.view().ask!.id, true);
+  // The same first part, another end.
+  expect(reason(runOf(await list(r, [draw(`${TWELVE_S}M0 0V40`)])))).toBe("held");
+  expect(sent(r)).toEqual([]);
+});
+
+test("another element or program at the place before part 2: changed, no part 2, no rest", async () => {
+  for (const other of [{ spot: "s-other" }, { pid: 2 }]) {
+    const r = canvas({ app: "Terminal", bundleId: "com.apple.terminal" });
+    await list(r, [draw(TWELVE_S)]);
+    r.broker.answer(r.broker.view().ask!.id, true);
+    const probe = r.rig.probe;
+    r.rig.on.probe = () => ({ probe: sent(r).length ? { ...probe, ...other } : probe });
+    const got = runOf(await goOn(r));
+    expect(got.stop!.why).toMatchObject({ refused: "pid" in other ? "other-app" : "changed", began: true });
+    expect(sent(r)).toHaveLength(1);
+    expect(why(await goOn(r))).toBe("see-first");
+  }
+});
+
+test("over a limit: bad-input with the numbers, nothing sent", async () => {
+  const cases: [string, RegExp][] = [
+    [across(110), /has [\d,]+ points in 110 lines and takes 73 s; at most 60 s/],
+    [across(400), /needs 3\d,\d+ points; at most 20,000/],
+    [zigzag(104), /One line of this drawing takes 60 s; at most 57 s/],
+    ["M0 0L", /./],
+  ];
+  for (const [path, text] of cases) {
+    const r = canvas();
+    expect(runOf(await list(r, [draw(path)])).stop!.why).toMatchObject({ refused: "bad-input", message: expect.stringMatching(text) });
+    expect([r.rig.count("act"), r.rig.count("probe")]).toEqual([0, 0]);
+  }
+});
+
+test("on the picture of a look: pixels stay pixels, with an element number the points count from its corner", async () => {
+  const r = canvas();
+  const snap = await see(r);
+  await list(r, [draw("M0 0H100", { box: [10, 20, 100, 50] })], snap);
+  expect(sent(r)[0]!.act).not.toHaveProperty("at");
+  const xs = [...new Set(sent(r)[0]!.act.strokes[0]!.map(([x]) => x))]; // a line rests on its first point
+  // 100 pixels are 200 points here, so a step of 4 points is 2 pixels.
+  expect(Math.min(...xs)).toBeGreaterThanOrEqual(10);
+  expect(Math.max(...xs)).toBeLessThanOrEqual(110);
+  expect(xs[1]! - xs[0]!).toBeCloseTo(2, 0);
+  await list(r, [draw("M0 0H100", { in: { ref: 1 } })], await see(r));
+  expect(sent(r)[1]!.act).toMatchObject({ at: { ref: 1 }, strokes: whole("M0 0H100") });
+});
+
+test("a look without `view`, as an older helper gives: a drawing in pixels and a part of the picture are see-first", async () => {
+  const r = canvas();
+  r.rig.on.see = () => ({ snap: { id: "old", app: "Mail", bundleId: "com.apple.mail", windowId: 1, title: "", nodes: [], image: "cGlj" } as unknown as Snap });
+  const snap = await see(r);
+  expect(reason(runOf(await list(r, [draw("M0 0H100", { box: [10, 20, 100, 50] })], snap)))).toBe("see-first");
+  await see(r);
+  expect(why(await r.broker.agent({ agent: A, do: "see", image: false, area: { snap, px: [0, 0, 10, 10] } }))).toBe("see-first");
+  expect([r.rig.count("act"), r.rig.count("probe")]).toEqual([0, 0]);
+});

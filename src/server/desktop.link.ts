@@ -75,16 +75,15 @@ export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner:
   async function open(gen: number): Promise<Helper> {
     let made = await dial(gen);
     const want = deps.version();
-    if (want && made.version !== want && !replaced) {
-      old = !owner.free();
-      if (!old) {
-        replaced = true;
-        made.helper.close();
-        const r = await owner.install();
-        if (!r.ok) throw new HelperError("helper", `the Mouse & keyboard helper could not be replaced (${r.why}): ${r.detail}`);
-        if (gen !== current) throw givenUp();
-        made = await dial(gen);
-      }
+    const differs = !!want && made.version !== want && !replaced;
+    old = differs && !owner.free();
+    if (differs && !old) {
+      replaced = true;
+      made.helper.close();
+      const r = await owner.install();
+      if (!r.ok) throw new HelperError("helper", `the Mouse & keyboard helper could not be replaced (${r.why}): ${r.detail}`);
+      if (gen !== current) throw givenUp();
+      made = await dial(gen);
     }
     live = made.helper;
     owner.opened(made.helper, made.grants);

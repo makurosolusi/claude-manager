@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ActResult, Agent, Reason, RunView, Snap, Step } from "../desktop/desktop.types.ts";
 import { errorText } from "./desktop.deps.ts";
-import { refusal, type Refusal } from "./desktop.say.ts";
+import { inList, refusal, type Refusal } from "./desktop.say.ts";
 import { createStepper, type Front, type Job, type Mark, RUN_MAX_MS, type StepHost, type Stopped, type Turn } from "./desktop.step.ts";
 
 // Lists of steps (`desktop do`; docs/plans/desktop-fast-t2140.md, section 3): one step after the other, ended by the first that does
@@ -29,6 +29,8 @@ interface Run {
   id: string;
   job: Job;
   steps: Step[];
+  /** Steps of the list as the agent wrote it that were done before this rest of it. */
+  before: number;
   /** The window the kept rest belongs to. */
   from: Front | null;
   done: RunView["done"];
@@ -47,7 +49,9 @@ interface Run {
   finished: Promise<void>;
 }
 
-interface Rest { agent: string; steps: Step[]; snap?: string; bound: Front | null; until: number }
+/** What a list begins with; `from` and `before` as in Run. */
+type Start = Pick<Run, "steps" | "before" | "from"> & { snap?: string };
+interface Rest extends Start { agent: string; until: number }
 
 export function createRuns(host: RunHost) {
   const { deps } = host;
@@ -76,7 +80,7 @@ export function createRuns(host: RunHost) {
   function view(run: Run, after: number): ActResult {
     const { id, stop, snap } = run;
     const left = run.steps.slice(run.done.length).map(({ line, text }) => ({ line, text }));
-    return { ok: true, run: { id, of: run.steps.length, done: run.done.slice(after), ms: (run.over ?? deps.now()) - run.started, more: run.over === null, ...(stop ? { stop } : {}), left, ...(snap ? { snap } : {}) } };
+    return { ok: true, run: { id, of: run.before + run.steps.length, done: run.done.slice(after), ms: (run.over ?? deps.now()) - run.started, more: run.over === null, ...(stop ? { stop } : {}), left, ...(snap ? { snap } : {}) } };
   }
 
   /** Until the list has ended, `by` has come or the caller is gone. */
@@ -110,11 +114,11 @@ export function createRuns(host: RunHost) {
 
   // ---- at work ----
 
-  function begin(agent: Agent, list: Step[], snap: string | undefined, from: Front | null, by: number, signal?: AbortSignal): Promise<ActResult> {
+  function begin(agent: Agent, { steps: list, before, from, snap }: Start, by: number, signal?: AbortSignal): Promise<ActResult> {
     const now = deps.now();
     const gone = () => run.left || (run.waiting === 0 && deps.now() - run.quietSince >= ASK_AGAIN_MS);
     const job: Job = { turn: { agent, was: host.mark(), gone }, snap, bound: null, stirred: false, until: now + RUN_MAX_MS };
-    const run: Run = { id: randomUUID(), job, steps: list, from, done: [], drops, started: now, over: null, waiting: 0, quietSince: now, left: false, finished: Promise.resolve() };
+    const run: Run = { id: randomUUID(), job, steps: list, before, from, done: [], drops, started: now, over: null, waiting: 0, quietSince: now, left: false, finished: Promise.resolve() };
     runs.set(run.id, run);
     run.finished = host.inTurn(() => work(run));
     return answer(run, 0, by, signal);
@@ -131,10 +135,11 @@ export function createRuns(host: RunHost) {
       if (stop) await keepRest(run, stop.why);
       if (!stop || !isHelper(stop)) run.snap = await lastLook(run);
     } catch (err) {
-      console.error(`desktop: list ${run.id}, step ${run.done.length + 1} of ${run.steps.length}: ${errorText(err)}`);
+      console.error(`desktop: list ${run.id}, step ${run.before + run.done.length + 1} of ${run.before + run.steps.length}: ${errorText(err)}`);
       const next = run.steps[run.done.length];
-      if (next) run.stop ??= { line: next.line, why: { ...refusal("helper"), message: "This step failed and may have happened. Run `desktop see` and check before you do anything else." } };
+      if (next) run.stop ??= { line: next.line, why: { ...refusal("helper"), message: "This step failed and may have happened.", began: true } };
     }
+    if (run.stop) run.stop.why = inList(run.stop.why);
     run.over = deps.now();
   }
 
@@ -147,7 +152,7 @@ export function createRuns(host: RunHost) {
     }
     while (run.done.length < list.length) {
       const s = list[run.done.length]!;
-      turn.step = { n: run.done.length + 1, of: list.length };
+      turn.step = { n: run.before + run.done.length + 1, of: run.before + list.length };
       const no = steps.ended(job);
       if (no) return { why: no };
       host.touch(turn.agent);
@@ -164,7 +169,9 @@ export function createRuns(host: RunHost) {
     if (no) return no;
     const got = await steps.front(job.turn);
     if ("no" in got) return got.no;
-    return got.front.pid === from.pid && got.front.windowId === from.windowId ? steps.ended(job) : refusal("see-first");
+    if (got.front.pid !== from.pid || got.front.windowId !== from.windowId) return refusal("see-first");
+    steps.bindTo(job, got.front); // now: a program that comes to the front after this is another one
+    return steps.ended(job);
   }
 
   const isHelper = ({ why }: Stopped) => "refused" in why && why.refused === "helper";
@@ -172,14 +179,14 @@ export function createRuns(host: RunHost) {
   async function keepRest(run: Run, why: Stopped["why"]): Promise<void> {
     if ("refused" in why && (why.began || NO_REST_AFTER.has(why.refused))) return;
     const { turn } = run.job;
-    let bound = run.job.bound ?? run.from;
+    let from = run.job.bound ?? run.from;
     // The steps before may have opened another window of the same program.
     if (run.job.bound && !turn.gone() && ("held" in why || !host.recheck(turn))) {
       const got = await steps.front(turn);
-      if ("front" in got && got.front.pid === run.job.bound.pid) bound = got.front;
+      if ("front" in got && got.front.pid === run.job.bound.pid) from = got.front;
     }
     if (run.drops !== drops) return;
-    rest = { agent: turn.agent.id, steps: run.steps.slice(run.done.length), snap: run.job.snap, bound, until: deps.now() + KEEP_MS };
+    rest = { agent: turn.agent.id, steps: run.steps.slice(run.done.length), before: run.before + run.done.length, from, snap: run.job.snap, until: deps.now() + KEEP_MS };
   }
 
   /** How the window looks at the end; undefined when it may not be looked at now. */
@@ -205,13 +212,13 @@ export function createRuns(host: RunHost) {
   return {
     start(agent: Agent, list: Step[], snap: string | undefined, by: number, signal?: AbortSignal): Promise<ActResult> {
       rest = null;
-      return begin(agent, list, snap, null, by, signal);
+      return begin(agent, { steps: list, before: 0, from: null, snap }, by, signal);
     },
     rest(agent: Agent, by: number, signal?: AbortSignal): Promise<ActResult> | ActResult {
-      const from = kept();
-      if (from?.agent !== agent.id) return { ...refusal("see-first"), message: NO_REST };
+      const left = kept();
+      if (left?.agent !== agent.id) return { ...refusal("see-first"), message: NO_REST };
       rest = null;
-      return begin(agent, from!.steps, from!.snap, from!.bound, by, signal);
+      return begin(agent, left, by, signal);
     },
     more(agent: Agent, id: string, after: number, by: number, signal?: AbortSignal): Promise<ActResult> | ActResult {
       const run = runs.get(id);

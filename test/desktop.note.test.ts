@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { appDir } from "../src/app.paths.ts";
 import { clearDesktopNote, readDesktopNote, writeDesktopNote } from "../src/desktop/desktop.note.ts";
 import type { DesktopNote } from "../src/desktop/desktop.types.ts";
+import { askTitle } from "../src/server/desktop.say.ts";
 import { startNeeds } from "../src/needs/needs.host.ts";
 import type { NeedsView } from "../src/needs/needs.types.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
@@ -90,6 +91,18 @@ describe("Needs you", () => {
     }
   });
 
+  test("filling, pointing and drawing are asked in the card's words", async () => {
+    const r = rig();
+    for (const verb of ["fill", "hover", "draw"] as const) {
+      writeDesktopNote({ ...ask, verb });
+      const [item] = await r.list();
+      expect(item!.detail).toBe(askTitle({ verb, name: "Send", app: "Mail" }, "en"));
+      for (const lang of ["en", "id"] as const) {
+        expect(NEED_SAY(lang)["desktop-click"]!(item!.say!.facts as never)).toMatchObject({ detail: askTitle({ verb, name: "Send", app: "Mail" }, lang) });
+      }
+    }
+  });
+
   test("a name that is empty or only repeats the app's is left out, on the host as on the page", async () => {
     const r = rig();
     const cases = [
@@ -97,6 +110,9 @@ describe("Needs you", () => {
       ["click", "", "Mail", "Click in Mail?"],
       [null, "Terminal", "Terminal", "Use in Terminal?"],
       ["key", " terminal ", "Terminal", "Press in Terminal?"],
+      ["fill", "", "Mail", "Type in Mail?"],
+      ["hover", "", "Mail", "Point in Mail?"],
+      ["draw", "", "Mail", "Draw in Mail?"],
       ["click", "Send", "Mail", 'Click "Send" in Mail?'],
     ] as const;
     for (const [verb, name, app, detail] of cases) {

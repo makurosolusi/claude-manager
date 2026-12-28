@@ -7,16 +7,19 @@ import { type Lang, words } from "../lang/lang.ts";
 /** The page's own sentence (SAY in src/web/lib/desktop.ts, which needs React); test/desktop.broker.test.ts keeps them equal. */
 const CARD = words(
   {
-    verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw on" } satisfies Record<Act["verb"], string>,
+    verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in" } satisfies Record<Act["verb"], string>,
+    /** Where the verb above needs a name after it. */
+    bare: { type: "Type", fill: "Type", hover: "Point", draw: "Draw" } as Partial<Record<Act["verb"], string>>,
     question: (verb: string, name: string, app: string) => `${verb} "${name}" in ${app}?`,
-    nameless: (verb: string, app: string) => `${verb} in ${app}?`, typeIn: "Type",
+    nameless: (verb: string, app: string) => `${verb} in ${app}?`,
     detail: { text: "Text", keys: "Shortcut", to: "To" } satisfies Record<AskDetail["kind"], string>,
     allow: "Let agents use this Mac again?",
   },
   {
-    verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Tunjuk", draw: "Gambar di" },
+    verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di" },
+    bare: { type: "Ketik", fill: "Ketik", hover: "Arahkan", draw: "Gambar" },
     question: (verb, name, app) => `${verb} "${name}" di ${app}?`,
-    nameless: (verb, app) => `${verb} di ${app}?`, typeIn: "Ketik",
+    nameless: (verb, app) => `${verb} di ${app}?`,
     detail: { text: "Teks", keys: "Shortcut", to: "Ke" },
     allow: "Izinkan agent memakai Mac ini lagi?",
   },
@@ -34,7 +37,7 @@ export function askTitle({ verb, name, app }: Pick<Ask, "verb" | "name" | "app">
   const say = CARD(lang);
   const own = name.trim().toLowerCase();
   if (own && own !== app.trim().toLowerCase()) return say.question(say.verb[verb], name, app);
-  return say.nameless(verb === "type" || verb === "fill" ? say.typeIn : say.verb[verb], app);
+  return say.nameless(say.bare[verb] ?? say.verb[verb], app);
 }
 export const allowTitle = (lang: Lang): string => CARD(lang).allow;
 
@@ -62,3 +65,11 @@ export const halfDone = (typed?: number): Refusal => ({
   message: "The Mouse & keyboard helper stopped answering during the action, so part of it may be done. Run `desktop see` and check before you do anything else.",
   ...(typed === undefined ? {} : { typed }),
 });
+
+/** Sentences that send the agent to a command. */
+const COMMANDS = / ?(?:Run `(?:claude-manager )?desktop [^.]*|Correct it and run the command again)\./g;
+
+/** Why a list stopped, without those: a list ends with its own look and its own next line. test/desktop.runs.test.ts tries every text. */
+export function inList(why: Exclude<ActResult, { ok: true }>): Exclude<ActResult, { ok: true }> {
+  return "held" in why ? why : { ...why, message: why.message.replace(COMMANDS, "").trim() };
+}

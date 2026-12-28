@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { HelperError } from "../src/desktop/desktop.client.ts";
 import { badSteps } from "../src/desktop/desktop.gate.ts";
-import type { ActResult, Agent, Named, Probe, RunView, Step, StepAct } from "../src/desktop/desktop.types.ts";
+import type { ActResult, Agent, Ask, Named, Probe, Reason, RunView, Step, StepAct } from "../src/desktop/desktop.types.ts";
+import { REFUSAL_TEXT } from "../src/desktop/desktop.words.ts";
+import { halfDone, inList, refusal } from "../src/server/desktop.say.ts";
 import { A, B, makeRig, NEVER, probeOf, type Rig, see, settle, target, wait, why } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -336,7 +338,7 @@ test("a list ends after 120 s, and its rest can go on", async () => {
   onScreen(r);
   let got = listOf(await answered(r, run(r, [...Array.from({ length: 30 }, () => rest(5_000)), press("Reload")])));
   while (got.more) got = listOf(await answered(r, more(r, got.id)));
-  expect(got.stop!.why).toMatchObject({ refused: "see-first", message: expect.stringContaining("--rest") });
+  expect(got.stop!.why).toMatchObject({ refused: "see-first", message: "The list took more than 120 s." });
   expect(got.done).toHaveLength(23);
   expect(pressed(r)).toBe(0);
 });
@@ -375,6 +377,37 @@ test("14: a typed text reaches nothing but the helper and the agent", async () =
   expect(logged.join("\n")).not.toContain("hunter2");
 });
 
+test("what a step says reaches no audit line, log, note or status: an app, a drawing, a typed text that is asked, failed steps", async () => {
+  const SECRET = "hunter2";
+  const steps: (() => Step)[] = [
+    () => step({ do: "app", name: SECRET }, `app "${SECRET}"`),
+    () => step({ do: "draw", in: { name: "Canvas" }, path: "M0 0H10" }, `draw ${SECRET}`),
+    () => step({ do: "draw", in: { name: SECRET }, path: SECRET }, `draw ${SECRET}`),
+    () => ({ ...doing({ verb: "type", text: SECRET }), text: `type ${SECRET}` }),
+    () => ({ ...press(SECRET), text: `click ${SECRET}` }),
+  ];
+  const fails: [string, (r: Rig) => unknown][] = [
+    ["nothing", () => {}],
+    ["asks", (r) => (r.rig.probe = probeOf("Send", { app: "Terminal", bundleId: "com.apple.terminal" }))],
+    ["find", (r) => (r.rig.on.find = () => Promise.reject(new HelperError("not-found", "none")))],
+    ["act", (r) => (r.rig.on.act = () => Promise.reject(new HelperError("helper", "no answer", 2, { began: true })))],
+    ["front", (r) => (r.rig.on.front = () => ({}))],
+  ];
+  for (const [what, fail] of fails) {
+    for (const make of steps) {
+      const r = makeRig();
+      onScreen(r);
+      r.rig.on.probe = () => ({ probe: r.rig.probe }); // a name on the screen may be shown to him; here it is the agent's words that count
+      fail(r);
+      const s = make();
+      await run(r, [s]);
+      // The owner alone reads on his page what he is asked to allow.
+      const { ask, ...status } = r.broker.view();
+      expect([what, s.do, JSON.stringify([r.rig.audits, logged, r.rig.note, status, { ...ask, detail: null }])]).not.toEqual([what, s.do, expect.stringContaining(SECRET)]);
+    }
+  }
+});
+
 test("check and uncheck press only when it is not so already", async () => {
   const r = makeRig();
   onScreen(r, { On: { on: true }, Mixed: { on: null }, Radio: { on: true, target: target("Radio", { role: "AXRadioButton" }) } });
@@ -397,6 +430,65 @@ test("a long wait asks the helper again, never scrolls, and ends when its time i
   expect(reason(listOf(await run(r, [waitFor("Done", 3_000, true), press("Reload")])))).toBe("not-found");
   expect(r.rig.last("find")).toMatchObject({ gone: true, wait: 500 });
   expect(pressed(r)).toBe(0);
+});
+
+test("a list of 7 in three goes: the numbers are those of the whole list, `done` is only what this go did", async () => {
+  const r = makeRig();
+  onScreen(r);
+  const find = r.rig.on.find!;
+  let missing = "n3";
+  r.rig.on.find = (f) => ((f.named as Named).name === missing ? Promise.reject(new HelperError("not-found", "none")) : find(f));
+  const steps = [1, 2, 3, 4, 5, 6, 7].map((n) => press(`n${n}`));
+  const pages: unknown[] = [];
+  const act = () => (pages.push(r.broker.view().action!.step), {});
+  r.rig.on.act = act;
+  const seen = (v: RunView) => [v.of, lines(v.done), v.stop?.line, lines(v.left)];
+  expect(seen(listOf(await run(r, steps)))).toEqual([7, [1, 2], 3, [3, 4, 5, 6, 7]]);
+  missing = "n5";
+  expect(seen(listOf(await goOn(r)))).toEqual([7, [3, 4], 5, [5, 6, 7]]);
+  missing = "";
+  expect(seen(listOf(await goOn(r)))).toEqual([7, [5, 6, 7], undefined, []]);
+  expect(pages).toEqual([1, 2, 3, 4, 5, 6, 7].map((n) => ({ n, of: 7 })));
+});
+
+test("a program that comes in between the check of the window and the first step of the rest is not worked in", async () => {
+  const r = makeRig();
+  onScreen(r);
+  const find = r.rig.on.find!;
+  r.rig.on.find = () => Promise.reject(new HelperError("not-found", "none"));
+  await run(r, [press("Name")]);
+  r.rig.on.find = find;
+  const mail = r.rig.front, safari = { ...mail, pid: 2, app: "Safari", bundleId: "com.apple.Safari" };
+  let asked = 0;
+  r.rig.on.front = () => ({ front: asked++ ? safari : mail });
+  r.rig.on.probe = () => ({ probe: probeOf("Name", { pid: 2, app: "Safari", bundleId: "com.apple.Safari" }) });
+  expect(reason(listOf(await goOn(r)))).toBe("other-app");
+  expect(pressed(r)).toBe(0);
+});
+
+test("why a list stopped: every text is a sentence, and none sends the agent to a command", () => {
+  const near = [{ kind: "button", name: "Edit" }];
+  const all = (Object.keys(REFUSAL_TEXT) as Reason[]).flatMap((x) => [refusal(x), refusal(x, { near, typed: 3, what: "Give both ends." })]);
+  const told = [...all, halfDone(), halfDone(3)].flatMap((x) => [x, { ...x, message: `${x.message} Part of it may be done: check first.` }]);
+  for (const x of told) {
+    const { message } = inList(x) as { message: string };
+    expect(message).toMatch(/^\S.*[.?]$/);
+    expect(message).not.toMatch(/run `[^`]*desktop|run the command again/i);
+    expect(message).not.toContain("  ");
+    expect(inList(x)).toEqual({ ...x, message });
+  }
+  expect(inList(refusal("not-found", { near }))).toMatchObject({ message: 'Nothing with that name is in the window. Use a name that `desktop see` shows. There is: button "Edit".' });
+  const held = { ok: false as const, held: {} as Ask };
+  expect(inList(held)).toBe(held);
+});
+
+test("a step that fails in an unexpected way may have happened: no rest", async () => {
+  const r = makeRig();
+  onScreen(r);
+  r.rig.on.front = () => ({});
+  expect(listOf(await run(r, [press("Name")])).stop!.why).toEqual({ ok: false, refused: "helper", began: true, message: "This step failed and may have happened." });
+  r.rig.on.front = () => ({ front: r.rig.front });
+  expect(why(await goOn(r))).toBe("see-first");
 });
 
 test("a field that shows something else ends the list as begun", async () => {

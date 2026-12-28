@@ -24,6 +24,7 @@ const DETAIL_MAX = 600;
 const CROP_TIMEOUT_MS = 5_000;
 const NO_STATE = "This is no checkbox or switch, so it cannot be checked or unchecked. Use click.";
 const RADIO_OFF = "A radio button cannot be unchecked. Choose another one of its group.";
+const NO_LOOK = "You have no look to show the picture of. Run `desktop see`.";
 const MAYBE_DONE = "Part of this step may already have happened: check before you do it again.";
 
 /** What the page shows; who may answer and watch depends on the request (desktop.api.ts). */
@@ -542,14 +543,19 @@ export function createDesktopBroker(deps: BrokerDeps) {
   const lookOf = (agent: Agent, id: string | undefined): Snap | null => (look?.agent === agent.id && look.snap.id === id ? look.snap : null);
 
   async function see(turn: Turn, withImage: boolean, area?: { snap: string; px: Box }): Promise<ActResult> {
-    if (area && !lookOf(turn.agent, area.snap)) return refusal("see-first");
+    if (area && !lookOf(turn.agent, area.snap)?.view) return refusal("see-first");
     const got = await take(turn, area);
     return "no" in got ? got.no : shown(turn.agent, got.snap, withImage);
   }
 
-  /** The last look and its picture; a new one when there is none. */
-  function picture(turn: Turn): Promise<ActResult> | ActResult {
-    return look?.agent === turn.agent.id && look.snap.image ? shown(turn.agent, look.snap, true) : see(turn, true);
+  /** The agent's last look and its picture. Never a new one: that has other numbers than those the agent has read. */
+  function picture(agent: Agent): ActResult {
+    sync();
+    const why = blocked();
+    if (why) return refusal(why);
+    if (look?.agent !== agent.id || !look.snap.image) return { ...refusal("see-first"), message: NO_LOOK };
+    lock.touch(agent); // a look is only kept while its agent holds the Mac
+    return shown(agent, look.snap, true);
   }
 
   /** What lies at the action's place now, for this turn only. */
@@ -720,8 +726,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       sync();
       return runs.more(agent, call.run, call.after, by, signal);
     }
-    const running = call.do === "picture" ? await runs.settled(agent, by, signal) : null;
-    if (running) return running;
+    if (call.do === "picture") return (await runs.settled(agent, by, signal)) ?? picture(agent);
     const refused = await admit(agent);
     if (refused) return refused;
     if (call.do === "run") return runs.start(agent, call.steps, call.snap, by, signal);
@@ -731,8 +736,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
       const no = check(agent);
       if (no) return no;
       const turn: Turn = { agent, was: mark(), gone: () => signal?.aborted === true };
-      if (call.do === "act") return act(turn, call.act);
-      return call.do === "see" ? see(turn, call.image, call.area) : picture(turn);
+      if (call.do === "see") return see(turn, call.image, call.area);
+      return act(turn, (call as Extract<AgentCall, { do: "act" }>).act); // the only one left; TypeScript cannot rule out "release" | "wait"
     });
   }
 
@@ -751,7 +756,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   const runs = createRuns({
-    deps, mark, recheck, inTurn, request, failed, act, take, lookOf, show, blocked,
+    deps, mark, recheck, inTurn, request, cuttable, failed, act, take, lookOf, show, blocked,
     newest: (agent) => found ?? (look?.agent === agent.id ? look.snap.id : null),
     found: (id) => void (found = id),
     touch: (agent) => lock.touch(agent),
