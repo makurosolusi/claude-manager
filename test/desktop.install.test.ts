@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { embedsHelper, writeDesktopHelper } from "../scripts/build.ts";
 import { runUninstall } from "../src/commands/uninstall.command.ts";
@@ -70,7 +70,15 @@ describe("enableDesktop", () => {
     expect(installedHelperVersion(deps.home)).toBe("aaaaaaaaaaaa");
   });
 
-  test("the same version again changes nothing; a job that is not loaded is loaded", async () => {
+  test("an open socket folder made before is closed to others", async () => {
+    const dir = dirname(desktopSocketPath());
+    mkdirSync(dir, { recursive: true });
+    chmodSync(dir, 0o755);
+    expect(await enableDesktop(fake().deps)).toEqual({ ok: true });
+    expect(statSync(dir).mode & 0o777).toBe(0o700);
+  });
+
+  test("the same version again changes nothing;a job that is not loaded is loaded", async () => {
     const { deps, calls, failing } = fake();
     await enableDesktop(deps);
     calls.length = 0;

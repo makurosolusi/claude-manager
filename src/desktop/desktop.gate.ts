@@ -82,8 +82,8 @@ export function askKey(agent: Agent, act: Act, probe: Probe): string {
   const input = act.verb === "type" ? act.text : act.verb === "key" ? act.keys : "";
   const click = act.verb === "click" ? [act.button ?? "left", act.count ?? 1] : null;
   const to = probe.to ? [probe.to.role, nameOf(probe.to), probe.to.trash] : null;
-  // An element without a name looks like any other one: its hash tells them apart.
-  const parts = [agent.id, probe.bundleId, act.verb, t.role, t.subrole, name, t.help, t.context, probe.effect ?? null, input, click, to, name ? null : probe.hash];
+  // An element without a name looks like any other one: its spot tells them apart, and stays the same in a new look.
+  const parts = [agent.id, probe.bundleId, act.verb, t.role, t.subrole, name, t.help, t.context, probe.effect ?? null, input, click, to, name ? null : probe.spot];
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
 
@@ -150,14 +150,30 @@ function unnamed(act: Act, probe: Probe): Verdict {
   return { ask: "unnamed", name: "an unnamed control" };
 }
 
+const TAB_LEAVES = "A Tab leaves this field. End the text there, look again and type the rest.";
+const ENTER_LEAVES = "Enter leaves this field. End the text there, look again and type the rest.";
+
+/** A Tab or line break before the last character moves on, and the rest of the text would reach something nobody judged. */
+function leavesField(text: string, p: Probe): string | null {
+  const area = kind(p.target.role) === "textarea";
+  if (area && TEXT_APPS.has(p.bundleId.toLowerCase())) return null;
+  for (const c of text.replace(/(?:\r\n|.)$/su, "")) {
+    if (c === "\t") return TAB_LEAVES;
+    if (!area && NEWLINE_RE.test(c)) return ENTER_LEAVES;
+  }
+  return null;
+}
+
 function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent): Verdict {
   if (badInput(act)) return { refuse: "bad-input" };
   assertTarget(probe.target);
   if (probe.to) assertTarget(probe.to);
-  if (![probe.app, probe.bundleId, probe.title, probe.hash].every(isText)) throw new Error("desktop probe: unreadable window");
+  if (![probe.app, probe.bundleId, probe.title, probe.hash, probe.spot].every(isText)) throw new Error("desktop probe: unreadable window");
   if (act.verb === "drag" && !probe.to) throw new Error("desktop probe: no drop target");
   if (isNever(probe)) return { refuse: "never" };
   if (probe.target.secure || probe.to?.secure) return { refuse: "secure" };
+  const leaves = act.verb === "type" ? leavesField(act.text, probe) : null;
+  if (leaves) return { refuse: "bad-input", what: leaves };
   if (yesKeys.has(askKey(agent, act, probe))) return { go: true };
   if (isProtected(probe) || isOurWindow(probe)) return { ask: "protected-app", name: nameOf(probe.target) || probe.app };
   if (act.verb === "drag" && probe.to?.trash) return { ask: "delete", name: nameOf(probe.target) || "an item" };

@@ -4,7 +4,7 @@ import type { Act, Agent, Probe, Target } from "../src/desktop/desktop.types.ts"
 
 const A: Agent = { id: "a-1", name: "Ana" };
 const target = (over: Partial<Target> = {}): Target => ({ role: "AXButton", subrole: "", name: "", help: "", context: [], secure: false, trash: false, ...over });
-const probe = (t: Partial<Target> = {}, over: Partial<Probe> = {}): Probe => ({ hash: "h1", pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", target: target(t), ...over });
+const probe = (t: Partial<Target> = {}, over: Partial<Probe> = {}): Probe => ({ hash: "h1", spot: "p1", pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", target: target(t), ...over });
 const click: Act = { verb: "click", snap: "s1", at: { ref: 1 } };
 const type = (text: string): Act => ({ verb: "type", snap: "s1", text });
 const key = (keys: string): Act => ({ verb: "key", snap: "s1", keys });
@@ -94,8 +94,13 @@ describe("yes keys", () => {
   });
 
   test("two unnamed buttons do not share a yes", () => {
-    const one = probe({}, { hash: "one" });
-    expect(run(click, probe({}, { hash: "two" }), new Set([askKey(A, click, one)]))).toMatchObject({ ask: "unnamed" });
+    const one = probe({}, { spot: "one" });
+    expect(run(click, probe({}, { spot: "two" }), new Set([askKey(A, click, one)]))).toMatchObject({ ask: "unnamed" });
+  });
+
+  test("a yes for an unnamed button holds in a new look", () => {
+    const asked = probe({}, { hash: "look-1" });
+    expect(run(click, probe({}, { hash: "look-2" }), new Set([askKey(A, click, asked)]))).toEqual(go);
   });
 
   test("a yes never opens a password field or a never window", () => {
@@ -136,6 +141,38 @@ describe("Enter and shortcuts", () => {
   });
 });
 
+describe("Tab or a new line in the middle of typed text", () => {
+  const tab = { refuse: "bad-input", what: "A Tab leaves this field. End the text there, look again and type the rest." } as const;
+  const enterRefused = { refuse: "bad-input", what: "Enter leaves this field. End the text there, look again and type the rest." } as const;
+  const field = probe({ role: "AXTextField" });
+  const search = probe({ role: "AXTextField", subrole: "AXSearchField" });
+  const webArea = probe({ role: "AXTextArea" }, { app: "Safari", bundleId: "com.apple.Safari" });
+
+  test("is refused, also with a yes for it", () => {
+    expect(run(type("a\tb"), field)).toEqual(tab);
+    expect(run(type("a\tb"), field, new Set([askKey(A, type("a\tb"), field)]))).toEqual(tab);
+    expect(run(type("a\nb"), search)).toEqual(enterRefused);
+    expect(run(type("a\n\n"), search)).toEqual(enterRefused);
+    expect(run(type("a\tb"), webArea)).toEqual(tab);
+  });
+
+  test("is refused before a protected app asks", () => {
+    expect(run(type("a\tb"), probe({ role: "AXTextField" }, { bundleId: "com.apple.Terminal" }))).toEqual(tab);
+  });
+
+  test("the first one found decides", () => {
+    expect(run(type("a\nb\tc"), field)).toEqual(enterRefused);
+    expect(run(type("a\tb\nc"), field)).toEqual(tab);
+  });
+
+  test("as the last character, or where the text area takes it, it goes on as before", () => {
+    expect(run(type("a\t"), field)).toEqual(go);
+    expect(run(type("a\r\n"), search)).toEqual(go);
+    expect(run(type("a\nb"), webArea)).toEqual({ ask: "enter", name: "Enter" });
+    expect(run(type("a\tb\nc"), probe({ role: "AXTextArea" }, { app: "TextEdit", bundleId: "com.apple.TextEdit" }))).toEqual(go);
+  });
+});
+
 describe("no name", () => {
   test.each([{ role: "AXTextField" }, { role: "AXTextArea" }, { role: "AXRow" }, { role: "AXRadioButton", subrole: "AXTabButton" }])("$role goes", (t) => {
     expect(run(click, probe(t))).toEqual(go);
@@ -170,7 +207,7 @@ describe("bad input and errors", () => {
   });
 
   test("an unreadable probe is refused, never let through", () => {
-    for (const p of [undefined, {}, probe({ context: undefined }), probe({ secure: undefined }), { ...probe(), bundleId: undefined }]) {
+    for (const p of [undefined, {}, probe({ context: undefined }), probe({ secure: undefined }), { ...probe(), bundleId: undefined }, { ...probe(), spot: undefined }]) {
       expect(run(click, p as unknown as Probe)).toEqual({ refuse: "helper" });
     }
     expect(run({ verb: "drag", snap: "s", at: { ref: 1 }, to: { ref: 2 } }, probe({ name: "a" }))).toEqual({ refuse: "helper" });

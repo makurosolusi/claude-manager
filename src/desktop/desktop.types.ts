@@ -15,13 +15,14 @@ export type Act =
   | { verb: "key"; snap: string; keys: string }; // "cmd+shift+s"
 export interface Target { role: string; subrole: string; name: string; help: string; context: string[]; secure: boolean; trash: boolean }
 /** key: menu command of a shortcut, or default button for Enter; null = not found. */
-export interface Probe { hash: string; pid: number; app: string; bundleId: string; title: string; target: Target; to?: Target; effect?: string | null; crop?: string }
+// spot: the same element in a new look has the same spot
+export interface Probe { hash: string; spot: string; pid: number; app: string; bundleId: string; title: string; target: Target; to?: Target; effect?: string | null; crop?: string }
 export type Risk = "pay" | "send" | "publish" | "delete" | "login" | "install" | "sign" | "protected-app" | "unnamed" | "enter" | "shortcut";
 export interface Agent { id: string; name: string }
 export interface Ask { id: string; key: string; agent: Agent; verb: Act["verb"]; risk: Risk; name: string; app: string; crop?: string; at: number; until: number }
 export type Reason = "off" | "unsupported" | "permission" | "locked" | "busy" | "paused" | "asking" | "stopped" | "see-first" | "changed" | "secure" | "never" | "denied" | "helper" | "bad-input";
 export type ActResult = { ok: true; snap?: Snap; typed?: number } | { ok: false; held: Ask } | { ok: false; refused: Reason; message: string; typed?: number };
-export type Verdict = { go: true } | { ask: Risk; name: string } | { refuse: Reason };
+export type Verdict = { go: true } | { ask: Risk; name: string } | { refuse: Reason; what?: string };
 export type State = "unsupported" | "off" | "needs-grant" | "ready" | "working" | "paused" | "asking" | "stopped" | "locked";
 export interface DesktopStatus {
   state: State; grants: Grants; lost: Which | null; hint: "old-row" | "dead" | "no-service" | "reset-failed" | null;

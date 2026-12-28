@@ -6,6 +6,7 @@ import { appDir, home } from "../app.paths.ts";
 import { withConfigLock } from "../config/config.apply.ts";
 import { loadConfig, saveConfig } from "../config/config.store.ts";
 import { signBundle } from "../install/sign.local.ts";
+import { ensurePrivateDir } from "../mod/mod.state.ts";
 import { type Ran, runTool } from "../secrets/secrets.run.ts";
 import { isSupervised } from "../service/service.units.ts";
 import { withFileLock } from "../storage/file.lock.ts";
@@ -152,7 +153,7 @@ async function bootout(d: DesktopDeps): Promise<string | null> {
 }
 
 async function bootstrap(d: DesktopDeps): Promise<void> {
-  mkdirSync(dirname(desktopSocketPath()), { recursive: true, mode: 0o700 });
+  ensurePrivateDir(dirname(desktopSocketPath()));
   let last: Ran | undefined;
   for (let i = 0; i < BOOTSTRAP_TRIES; i++) {
     if (i) await d.sleep(BOOTSTRAP_WAIT_MS);
