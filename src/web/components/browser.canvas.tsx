@@ -7,15 +7,11 @@ import { words } from "../../lang/lang.ts";
 import { useCanvasInput } from "@/lib/use.canvas.input.ts";
 import { useBlankWatch } from "@/lib/browser.flat.ts";
 import { usePinchZoom } from "@/lib/use.pinch.zoom.ts";
-import { runsOutside, useBrowserCanvas, useStageResize, viewStatusLabel, type ViewStatus } from "@/lib/use.browser.canvas.ts";
+import { useBrowserCanvas, useStageResize } from "@/lib/use.browser.canvas.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
 import type { BrowserCursor } from "../../browser/browser.types.ts";
+import { canvasBox, CanvasChip, CanvasPlaceholder } from "@/components/browser.canvas.lazy.tsx";
 import { CursorLayer, usePointClicks } from "@/components/browser.hands.tsx";
-
-const CHIP: Record<ViewStatus, string> = {
-  live: "bg-tone-success-bg text-tone-success-fg", idle: "bg-muted text-muted-foreground", connecting: "bg-muted text-muted-foreground",
-  reconnecting: "bg-tone-warning-bg text-tone-warning-fg", ended: "bg-tone-danger-bg text-tone-danger-fg",
-};
 
 const SAY = words(
   { keys: "Keyboard input for the page", full: "Full screen", manager: "Manager" },
@@ -58,9 +54,6 @@ export interface BrowserCanvasProps {
   onPoint?: (p: { x: number; y: number }) => void;
 }
 
-/** The chip names a problem with the picture (connecting, reconnecting, ended). "Live" and "Idle" only said whether frames were arriving on a still page, which contradicted the status pill, so the pill alone says what the agent is doing. */
-export const showChip = (status: ViewStatus): boolean => status !== "live" && status !== "idle";
-
 /** Whether the view asks the page to fit its size: only on a stage that holds control and was told to (taking control alone keeps the page as the agent had it). */
 export const fitsPage = (variant: BrowserCanvasProps["variant"], input: boolean, resize: boolean): boolean => variant === "stage" && input && resize;
 
@@ -96,7 +89,7 @@ export function BrowserCanvas({ feed, id, connected, input, variant, label, plac
     p.catch((err: Error) => console.warn(`browser view: fullscreen for ${id} failed: ${err.message}`));
   };
   return (
-    <div ref={wrap} className={cn("relative flex size-full items-center justify-center overflow-hidden", stage && "bg-black", className)}>
+    <div ref={wrap} className={canvasBox(stage, className)}>
       <canvas
         ref={canvas}
         role="img"
@@ -111,11 +104,11 @@ export function BrowserCanvas({ feed, id, connected, input, variant, label, plac
         )}
       />
       {stage && <CursorLayer cursor={cursor} by={by} wrap={wrap} canvas={canvas} size={view.size} />}
-      {!view.size && !runsOutside(view.status, id) && <span className="text-xs text-muted-foreground">{placeholder}</span>}
+      {!view.size && <CanvasPlaceholder status={view.status} id={id}>{placeholder}</CanvasPlaceholder>}
       {note && <span role="alert" className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-2 py-1 text-xs text-white">{note}</span>}
       {input && <textarea ref={keys} aria-label={t.keys} autoCapitalize="off" autoComplete="off" autoCorrect="off" spellCheck={false} className="sr-only" />}
       <div className="absolute right-1.5 top-1.5 z-10 flex items-center gap-1">
-        {chip && showChip(view.status) && <span role="status" title={`${view.stats.fps} fps · ${view.stats.kbps} KB/s`} className={cn("rounded px-1.5 py-0.5 text-[11px] font-medium", runsOutside(view.status, id) ? "bg-black/60 text-white" : CHIP[view.status])}>{viewStatusLabel(view.status, id)}</span>}
+        {chip && <CanvasChip status={view.status} id={id} title={`${view.stats.fps} fps · ${view.stats.kbps} KB/s`} />}
         {stage && (
           <button type="button" onClick={fullscreen} aria-label={t.full} title={t.full} className="rounded bg-black/60 p-1 text-white hover:bg-black/80">
             <Maximize2 aria-hidden className="size-3.5" />

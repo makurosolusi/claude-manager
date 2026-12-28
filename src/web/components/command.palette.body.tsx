@@ -13,7 +13,8 @@ import { cn } from "@/lib/cn.ts";
 import { colorOf } from "@/lib/divisions.view.ts";
 import { NAV_ICON, UI_ICON } from "@/lib/icon.map.ts";
 import { paletteActions } from "@/lib/palette.actions.ts";
-import { groupItems, mergeItems, usePaletteData, type PaletteAction, type PaletteItem, type PaletteState } from "@/lib/palette.sources.ts";
+import { groupItems, mergeItems, usePaletteData, type PaletteItem } from "@/lib/palette.sources.ts";
+import type { PaletteAction, PaletteState } from "@/lib/palette.state.ts";
 import { REFOCUS_EVENT } from "@/lib/settings.routes.ts";
 
 /** The row's lead: a bot face, a tinted division tile, or the page/session icon. */

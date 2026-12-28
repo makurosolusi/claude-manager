@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import { Timer } from "lucide-react";
 import { words } from "../../lang/lang.ts";
 import { lazyPage } from "@/lib/lazy.page.tsx";
-import { JobsFloatList, JobsLoadError, JobsLoading, type FloatAction, type StartJob } from "@/components/jobs.float.list.tsx";
+import type { FloatAction, StartJob } from "@/components/jobs.float.list.tsx";
+import { JobsLoadError, JobsLoading } from "@/components/jobs.float.parts.tsx";
 import { ActMark } from "@/components/act.mark.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { FloatPanel, HeaderBadge } from "@/components/workspace.float.shell.tsx";
@@ -17,6 +18,7 @@ import { useNow } from "@/lib/now.ts";
 import { altShiftLabel, FLOAT_LABEL, jobsMark, jobsWords } from "@/lib/workspace.floats.ts";
 import { useFloatOpen, type FloatBadges, type JobsData } from "@/lib/workspace.floats.use.ts";
 
+const JobsFloatList = lazyPage("JobsFloatList", () => import("@/components/jobs.float.list.tsx").then((m) => m.JobsFloatList), { fallback: (_, problem) => problem ?? <JobsLoading /> });
 const JobSheet = lazyPage("JobSheet", () => import("@/components/job.form.tsx").then((m) => m.JobSheet), { quiet: true });
 const JobToast = lazyPage("JobToast", () => import("@/components/job.toast.tsx").then((m) => m.JobToast), { quiet: true });
 const TRIGGER_ID = "jobs-float-toggle";

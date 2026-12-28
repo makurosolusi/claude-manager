@@ -7,7 +7,7 @@ import { SEARCH_EVENT } from "@/lib/chat.search.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import { lazyPage } from "@/lib/lazy.page.tsx";
-import type { PaletteAction, PaletteState } from "@/lib/palette.sources.ts";
+import type { PaletteAction, PaletteState } from "@/lib/palette.state.ts";
 import { useFocusFromUrl } from "@/lib/spotlight.ts";
 import { words } from "../../lang/lang.ts";
 

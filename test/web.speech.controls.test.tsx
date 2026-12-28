@@ -4,7 +4,7 @@ import { onSpeechPauseKey } from "../src/web/components/speech.buttons.tsx";
 import { SpeechBar, SpeechControls } from "../src/web/components/speech.controls.tsx";
 import { SubtitleBar } from "../src/web/components/subtitle.bar.tsx";
 import { setCurrentLang } from "../src/lang/lang.ts";
-import { MORE_SHORTCUTS } from "../src/web/lib/shortcuts.ts";
+import { MORE_SHORTCUTS } from "../src/web/lib/shortcuts.list.ts";
 import { clipStarted, noteClipText, resetSubtitles } from "../src/web/lib/subtitle.store.ts";
 import { addSpeechPlayer, getSpeech, pauseSpeech, resetSpeechStop, speechChanged, stopAllSpeech } from "../src/web/lib/voice.stop.ts";
 

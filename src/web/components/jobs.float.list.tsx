@@ -7,10 +7,8 @@ import { RunMark } from "@/components/job.runs.tsx";
 import { SHOW_MORE_PANEL, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { Skeleton } from "@/components/ui/skeleton.tsx";
+import { countdown, runningFor } from "@/components/jobs.float.parts.tsx";
 import { cn } from "@/lib/cn.ts";
-import { COULDNT } from "@/lib/error.copy.ts";
-import { fmtDuration } from "@/lib/format.ts";
 import { jobStatusIcon } from "@/lib/icon.map.ts";
 import { words } from "../../lang/lang.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -22,43 +20,20 @@ export type FloatAction = "pause" | "resume" | "run" | "save";
 /** Opens the New job form filled in (an example), or empty. */
 export type StartJob = (initial: Partial<JobForm>) => void;
 
-const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
-
 const SAY = words(
   {
-    under: "under 1m", dueNow: "due now", in: (span: string) => `in ${span}`, live: "Live:", repeating: "Repeating reminder", next: "Next:",
+    live: "Live:", repeating: "Repeating reminder", next: "Next:",
     pauseJob: (name: string) => `Pause job ${name}`, pause: "Pause", resumeJob: (name: string) => `Resume job ${name}`, resume: "Resume", history: "History",
     runJob: (verb: string, name: string) => `${verb}: job ${name}`, noJobs: "No jobs yet", what: "A job runs an agent on a schedule or in a loop, on its own, within limits you set.",
-    newJob: "New job", loading: "Loading jobs", load: "load the jobs", retry: "Retry", open: "open", runNow: "run now",
-    workingNow: (span: string) => `Working now · ${span}`, openPage: "Open Schedule", list: "Schedule", save: "Save",
+    newJob: "New job", open: "open", runNow: "run now", openPage: "Open Schedule", list: "Schedule", save: "Save",
   },
   {
-    under: "kurang dari 1 mnt", dueNow: "sekarang waktunya", in: (span) => `${span} lagi`, live: "Langsung:", repeating: "Pengingat berulang", next: "Berikutnya:",
+    live: "Langsung:", repeating: "Pengingat berulang", next: "Berikutnya:",
     pauseJob: (name) => `Jeda jadwal ${name}`, pause: "Jeda", resumeJob: (name) => `Lanjutkan jadwal ${name}`, resume: "Lanjutkan", history: "Riwayat",
     runJob: (verb, name) => `${verb}: jadwal ${name}`, noJobs: "Belum ada jadwal", what: "Jadwal menjalankan agent pada waktu tertentu atau berulang, sendiri, dalam batas yang Anda tetapkan.",
-    newJob: "Jadwal baru", loading: "Memuat jadwal", load: "memuat jadwal", retry: "Coba lagi", open: "buka", runNow: "jalankan sekarang",
-    workingNow: (span) => `Sedang berjalan · ${span}`, openPage: "Buka Schedule", list: "Schedule", save: "Simpan",
+    newJob: "Jadwal baru", open: "buka", runNow: "jalankan sekarang", openPage: "Buka Schedule", list: "Schedule", save: "Simpan",
   },
 );
-
-/** A span in plain units: "under 1m", "45m", "1h 20m", "2d 3h". */
-export function spanText(ms: number): string {
-  if (ms < MIN) return SAY().under;
-  if (ms < HOUR) return fmtDuration(ms);
-  const [big, small] = ms < DAY ? [HOUR, MIN] as const : [DAY, HOUR] as const;
-  const rest = Math.floor((ms % big) / small) * small;
-  return rest ? `${fmtDuration(ms)} ${fmtDuration(rest)}` : fmtDuration(ms);
-}
-
-/** Countdown to the next run: "in 1h 20m"; "due now" once the time has come; "—" with none. */
-export function countdown(iso: string | undefined, now: number): string {
-  if (!iso) return "—";
-  const ahead = Date.parse(iso) - now;
-  return ahead <= 0 ? SAY().dueNow : SAY().in(spanText(ahead));
-}
-
-/** How long a running run has been going: "Working now · 3m". */
-export const runningFor = (r: JobRun, now: number): string => SAY().workingNow(spanText(Math.max(0, now - Date.parse(r.startedAt))));
 
 interface ListProps {
   jobs: readonly JobView[];
@@ -143,19 +118,6 @@ export function JobsEmptyState({ onStart }: { onStart?: StartJob }) {
       line={t.what}
       action={onStart ? { label: t.newJob, onClick: () => onStart({}) } : { label: SAY().openPage, href: hashHref("/jobs") }}
       examples={onStart ? exampleJobs().map((x) =>({ label: x.title, onClick: () => onStart(x.form) })) : undefined} />
-  );
-}
-
-/** Grey rows while the jobs load. */
-export const JobsLoading = ({ rows = 4 }: { rows?: number }) => <Skeleton label={SAY().loading} rows={rows} className="px-1" />;
-
-/** The jobs could not be read: why, and Retry. */
-export function JobsLoadError({ message, retry }: { message: string; retry: () => void }) {
-  return (
-    <div role="alert" className="flex min-w-0 flex-wrap items-center gap-2 px-1 text-sm text-tone-danger-fg">
-      <span className="min-w-0 break-words">{COULDNT()(SAY().load, message)}</span>
-      <Button size="xs" variant="outline" className="max-sm:min-h-11" onClick={retry}>{SAY().retry}</Button>
-    </div>
   );
 }
 

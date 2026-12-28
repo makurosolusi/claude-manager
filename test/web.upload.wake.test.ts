@@ -3,6 +3,9 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { createLine, line, SIGN_AFTER_MS } from "../src/web/lib/line.ts";
 import { uploadFile } from "../src/web/lib/workspace.attach.ts";
 
+// uploadFile downloads this at its first use; here it is there already, so `settle` measures the waiting alone.
+await import("../src/web/lib/upload.parts.ts");
+
 /** Well under the first backoff (1 s): what has not been sent by now is still waiting. */
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
 

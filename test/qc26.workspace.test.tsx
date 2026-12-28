@@ -23,7 +23,7 @@ import { classifySystemMessage } from "../src/web/lib/chat.system.ts";
 import { applyEvent, emptyChat, type ChatState, type WireEvent } from "../src/web/lib/managers.model.ts";
 import type { ManagersSocket } from "../src/web/lib/managers.socket.ts";
 import { subscribeNeeds } from "../src/web/lib/needs.store.ts";
-import { TOP_SHORTCUTS } from "../src/web/lib/shortcuts.ts";
+import { TOP_SHORTCUTS } from "../src/web/lib/shortcuts.list.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { FLOAT_LABEL } from "../src/web/lib/workspace.floats.ts";
 import { repliesOf } from "../src/web/lib/workspace.turn.ts";

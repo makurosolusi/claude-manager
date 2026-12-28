@@ -3,8 +3,12 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { lazyPage } from "../src/web/lib/lazy.page.tsx";
+import { CanvasWaiting } from "../src/web/components/browser.canvas.lazy.tsx";
+import { lazyCode, lazyPage } from "../src/web/lib/lazy.page.tsx";
+import { decoderFor } from "../src/web/lib/use.browser.canvas.ts";
+import type { BrowserFeed } from "../src/web/lib/use.browser.feed.ts";
 import { WHATSNEW_IO } from "../src/web/lib/whatsnew.client.ts";
+import { smallCopy } from "../src/web/lib/workspace.attach.ts";
 import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 let restore = () => {};
@@ -116,6 +120,73 @@ test("a quiet part draws nothing until it is loaded", async () => {
   await Bun.sleep(20);
   expect(box.textContent).toBe("the part");
   close();
+});
+
+/** Code an action runs, whose first `failures` downloads fail. */
+function flakyCode(failures: number, waits: readonly number[] = [1]) {
+  let asked = 0;
+  const code = lazyCode("probe", async () => {
+    if (asked++ < failures) throw new Error("chunk is gone");
+    return { run: () => "ran" };
+  }, waits);
+  return Object.assign(code, { asked: () => asked });
+}
+
+test("an action's code: waits out a lost line, says so once, and is downloaded once for all that need it", async () => {
+  server = "down";
+  const code = flakyCode(5);
+  const said: boolean[] = [];
+  const [first, second] = await Promise.all([code.need({ onWaiting: (w) => said.push(w) }), code.need()]);
+  expect([first.run(), second.run()]).toEqual(["ran", "ran"]);
+  expect(said).toEqual([true, false]);
+  await code.need();
+  expect(code.asked()).toBe(6);
+});
+
+test("an action's code that never comes although the server is there: the action says why, and the next use asks again", async () => {
+  server = "up";
+  const code = flakyCode(3);
+  await expect(code.need()).rejects.toThrow("A part of the dashboard did not load. Reload the page and try again.");
+  expect(code.asked()).toBe(3);
+  expect((await code.need()).run()).toBe("ran");
+});
+
+test("an action cancelled while its code is waited for ends at once", async () => {
+  server = "down";
+  const code = flakyCode(9, [10_000]);
+  const stop = new AbortController();
+  const done = code.need({ signal: stop.signal });
+  await Bun.sleep(5);
+  stop.abort(new Error("cancelled"));
+  await expect(done).rejects.toThrow("cancelled");
+  expect(code.asked()).toBe(1);
+});
+
+test("a picture whose shrinking code does not load goes as it is", async () => {
+  const file = new File(["big"], "shot.png", { type: "image/png" });
+  const missing = lazyCode<typeof import("../src/web/lib/picture.small.ts")>("small picture", () => Promise.reject(new Error("chunk is gone")));
+  expect(await smallCopy(file, missing)).toBe(file);
+});
+
+test("a browser view before its code says the same, and keeps and answers the one picture of a still page", async () => {
+  let push: (f: object) => void = () => {};
+  const acked: unknown[] = [];
+  const feed = { on: (_: string, cb: typeof push) => { push = cb; return () => {}; }, state: () => undefined, ack: async (...a: unknown[]) => void acked.push(a) } as unknown as BrowserFeed;
+  const before = globalThis.createImageBitmap;
+  globalThis.createImageBitmap = (async () => ({ close() {} })) as unknown as typeof createImageBitmap;
+  const { box, close } = await open(() => <CanvasWaiting feed={feed} id="b-wait" connected input={false} variant="stage" label="view" placeholder="Waiting for the first picture" problem={null} />);
+  try {
+    expect(box.textContent).toContain("Waiting for the first picture");
+    expect(box.textContent).toContain("Connecting");
+    push({ id: "b-other", data: "AAAA", w: 1, h: 1, seq: 1 });
+    push({ id: "b-wait", data: "AAAA", w: 8, h: 6, seq: 7 });
+    await Bun.sleep(5);
+    expect(acked).toEqual([["b-wait", 7]]);
+    expect(decoderFor("b-wait").last).toMatchObject({ w: 8, h: 6 });
+  } finally {
+    close();
+    globalThis.createImageBitmap = before;
+  }
 });
 
 test("a failed quiet download is asked again when the page opens", async () => {

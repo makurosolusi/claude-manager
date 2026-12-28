@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Eye } from "lucide-react";
-import { BrowserCanvas } from "@/components/browser.canvas.tsx";
+import { BrowserCanvas } from "@/components/browser.canvas.lazy.tsx";
 import { BrowserZoom, useZoom, ZoomTrigger, type Zoom } from "@/components/browser.zoom.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";

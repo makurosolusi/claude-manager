@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { closeWhenWide } from "../src/web/components/shell.drawer.tsx";
 import { fuzzyScore } from "../src/web/lib/palette.match.ts";
-import { baseName, failReducer, groupItems, mergeItems, PALETTE_INIT, paletteReducer } from "../src/web/lib/palette.sources.ts";
+import { baseName, failReducer, groupItems, mergeItems } from "../src/web/lib/palette.sources.ts";
+import { PALETTE_INIT, paletteReducer } from "../src/web/lib/palette.state.ts";
 import { managerPersona } from "../src/web/lib/bot.persona.ts";
 import { parseLocate } from "../src/web/lib/chat.locate.ts";
 import type { ChatHit } from "../src/web/lib/chat.search.client.ts";

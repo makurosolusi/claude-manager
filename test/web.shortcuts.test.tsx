@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { JOBS_SHORTCUT } from "../src/web/components/jobs.float.tsx";
-import { ShortcutsList } from "../src/web/components/shortcuts.sheet.tsx";
+import { ShortcutsList } from "../src/web/components/shortcuts.list.tsx";
 import { mergeItems } from "../src/web/lib/palette.sources.ts";
 import { PAGE_WORDS, SETTING_WORDS } from "../src/web/lib/palette.words.ts";
 import { SECTIONS } from "../src/web/lib/settings.registry.ts";
 import { NAV_PAGES, OFF_NAV_PAGES, SETTINGS_NAV } from "../src/web/lib/shell.routes.ts";
-import { isHelpKey, isNewChatKey, keysOf, MORE_SHORTCUTS, TOP_SHORTCUTS, topShortcuts } from "../src/web/lib/shortcuts.ts";
+import { keysOf, MORE_SHORTCUTS, TOP_SHORTCUTS, topShortcuts } from "../src/web/lib/shortcuts.list.ts";
+import { isHelpKey, isNewChatKey } from "../src/web/lib/shortcuts.ts";
 import { notesShortcutLabel } from "../src/web/lib/notes.float.ts";
 import { altShiftLabel } from "../src/web/lib/workspace.floats.ts";
 

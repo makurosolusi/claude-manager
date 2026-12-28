@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { Globe, Power } from "lucide-react";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { lastStepText } from "@/lib/browser.activity.ts";
-import { BrowserCanvas } from "@/components/browser.canvas.tsx";
+import { BrowserCanvas } from "@/components/browser.canvas.lazy.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";

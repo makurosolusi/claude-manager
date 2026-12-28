@@ -13,7 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { ActMark } from "@/components/act.mark.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
-import { BrowserCanvas } from "@/components/browser.canvas.tsx";
+import { BrowserCanvas } from "@/components/browser.canvas.lazy.tsx";
 import { tileWatch } from "@/components/browser.tile.tsx";
 import { BrowserZoom, useZoom, ZoomTrigger } from "@/components/browser.zoom.tsx";
 import { cardPlace, CloseThere, NoPicture, SeenPicture, seenCanWatch, seenStartedText, seenStarterText, useSeenWatch } from "@/components/browser.seen.tile.tsx";

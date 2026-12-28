@@ -20,7 +20,6 @@ import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx
 import { OpenFolderButton } from "@/components/workspace.open.folder.tsx";
 import { TasksDrawer, TasksPanel, useTasksDocked } from "@/components/tasks.panel.tsx";
 import { WorkspaceRail } from "@/components/workspace.rail.tsx";
-import { TerminalChat } from "@/components/workspace.terminal.tsx";
 import { SignInSheet } from "@/components/workspace.signin.tsx";
 import { ConnectingSkeleton, HostDownCard, ProblemCard, Strip } from "@/components/workspace.states.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -60,6 +59,8 @@ export const TasksView = lazyPage("TasksView", () => import("@/components/tasks.
 export const RequestsScreen = lazyPage("RequestsScreen", () => import("@/components/requests.screen.tsx").then((m) => m.RequestsScreen));
 const OpenFolderDialog = lazyPage("OpenFolderDialog", () => import("@/components/workspace.folder.dialogs.tsx").then((m) => m.OpenFolderDialog), { quiet: true });
 const NewProjectDialog = lazyPage("NewProjectDialog", () => import("@/components/workspace.folder.dialogs.tsx").then((m) => m.NewProjectDialog), { quiet: true });
+/** Until its code is here, what it shows while it reads the session. */
+const TerminalChat = lazyPage("TerminalChat", () => import("@/components/workspace.terminal.tsx").then((m) => m.TerminalChat), { fallback: (_, problem) => problem ?? <ConnectingSkeleton /> });
 const TaskOpen = lazyPage("TaskOpen", () => import("@/components/task.window.tsx").then((m) => m.TaskOpen), { quiet: true });
 const CTA = "inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium disabled:opacity-60 max-sm:min-h-11";
 

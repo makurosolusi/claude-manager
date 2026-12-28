@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BrowserProfiles, searchProfiles } from "../src/web/components/browser.profiles.tsx";
+import { BrowserCanvas } from "../src/web/components/browser.canvas.lazy.tsx";
+import { BrowserProfiles,searchProfiles } from "../src/web/components/browser.profiles.tsx";
 import { BrowserStage } from "../src/web/components/browser.stage.tsx";
 import { BrowserGrid, BrowserTile } from "../src/web/components/browser.tile.tsx";
 import { ShowMore, showMoreSlice, SHOW_MORE_PANEL } from "../src/web/components/show.more.tsx";
@@ -12,6 +13,7 @@ import { LoginDialog } from "../src/web/components/browser.new.tsx";
 import { ownerSession, session } from "./web.browser.view.test.ts";
 
 const noop = () => {};
+await BrowserCanvas.preload();
 
 describe("tile", () => {
   test("shows agent, task, host and path, profile copy badge, status and last action", () => {

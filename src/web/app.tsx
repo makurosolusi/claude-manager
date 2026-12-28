@@ -39,7 +39,7 @@ const RecordingPill = lazyPage("RecordingPill", () => import("@/components/recor
 const SKIP_SAY = words({ skip: "Skip to content" }, { skip: "Lompat ke isi" });
 import { DOCK_VAR } from "@/lib/notes.float.use.ts";
 import { parseRange, sinceFor } from "@/lib/range.ts";
-import { PALETTE_INIT, paletteReducer } from "@/lib/palette.sources.ts";
+import { PALETTE_INIT, paletteReducer } from "@/lib/palette.state.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import { INBOX_PATH, shellShortcut, showsCost } from "@/lib/shell.routes.ts";
 import { useSidebar } from "@/lib/sidebar.prefs.ts";

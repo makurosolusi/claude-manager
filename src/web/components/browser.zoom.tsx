@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Maximize2, X } from "lucide-react";
-import { BrowserCanvas } from "@/components/browser.canvas.tsx";
+import { BrowserCanvas } from "@/components/browser.canvas.lazy.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { FULL_PICTURE } from "@/lib/layers.ts";

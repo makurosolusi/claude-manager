@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { AlarmClock, BellRing, Check, ChevronRight, CircleAlert, CircleCheck, Clock, RotateCcw, Timer, TriangleAlert } from "lucide-react";
 import { ActBefore, Mark, uncheckedIcon } from "@/components/workspace.dock.marks.tsx";
 import { NEXT_SESSION } from "../../reminders/reminder.types.ts";
-import { countdown, runningFor } from "@/components/jobs.float.list.tsx";
+import { countdown, runningFor } from "@/components/jobs.float.parts.tsx";
 import { ActMark } from "@/components/act.mark.tsx";
 import { ReminderRow } from "@/components/reminders.float.list.tsx";
 import { SnoozeMenu, snoozeLabel } from "@/components/reminder.snooze.menu.tsx";

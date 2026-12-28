@@ -4,11 +4,13 @@ import { words } from "../../lang/lang.ts";
 import { imageTooLargeText, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES } from "../../workspace.limits.ts";
 import { getSession, loadSession } from "./api.write.ts";
 import type { DraftImage } from "./chat.draft.ts";
+import { lazyCode } from "./lazy.page.tsx";
 import { line, onLineBack } from "./line.ts";
 import { onWake } from "./managers.socket.ts";
-import { smallPicture } from "./picture.small.ts";
-import { uploadId, uploadInParts, xhrSend } from "./upload.parts.ts";
 import { whileUploading } from "./uploads.busy.ts";
+
+const PARTS = lazyCode("upload", () => import("./upload.parts.ts"));
+const SMALL = lazyCode("small picture", () => import("./picture.small.ts"));
 
 /** Largest image (bytes) and most images per message (PLAN/workspace decision 5). */
 export const IMAGE_MAX_BYTES = MAX_IMAGE_BYTES;
@@ -100,12 +102,16 @@ export function uploadQuery(target: UploadTarget, name: string): string {
   return q.toString();
 }
 
+/** The picture's smaller copy; the picture itself when the code that makes one does not load. */
+export const smallCopy = (file: File, code: Pick<typeof SMALL, "once"> = SMALL): Promise<File> => code.once().then(({ smallPicture }) => smallPicture(file), (err: Error) => { console.warn(`${err.message}; ${file.type} goes as it is`); return file; });
+
 /** Uploads one file, reporting progress; a large chat picture goes as its smaller copy (`smallPicture`). A lost connection is waited out (`onWaiting`) and only the missing bytes go again, until
  *  `signal` aborts. Resolves with the server's `{ id }` (chat image) or `{ path }` (file saved in the project). */
 export function uploadFile(file: File, target: UploadTarget, token: string, onProgress: (pct: number) => void, opts: { signal?: AbortSignal; onWaiting?: (waiting: boolean) => void } = {}): Promise<{ id?: string; path?: string }> {
   const run = async () => {
+    const { uploadId, uploadInParts, xhrSend } = await PARTS.need(opts);
     // Made once, before the address and the parts, so that every retry sends the same bytes. A project file is never touched.
-    const body = "chat" in target ? await smallPicture(file) : file;
+    const body = "chat" in target ? await smallCopy(file) : file;
     const query = `${uploadQuery(target, body.name)}&upload=${uploadId()}`;
     return uploadInParts(
       { file: body, token, onProgress, ...opts, url: (offset) => `${UPLOAD_PATH}?${query}&offset=${offset}&size=${body.size}` },

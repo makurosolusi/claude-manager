@@ -10,7 +10,8 @@ import { WorkspaceFrame } from "../src/web/components/workspace.frame.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { newestOf, pressAnswer } from "../src/web/lib/approval.keys.ts";
 import { messageStep, TOP_GAP_PX } from "../src/web/lib/chat.keys.ts";
-import { answerKeyOf, isAnswerFocusKey, messageKeyOf, MORE_SHORTCUTS } from "../src/web/lib/shortcuts.ts";
+import { MORE_SHORTCUTS } from "../src/web/lib/shortcuts.list.ts";
+import { answerKeyOf, isAnswerFocusKey, messageKeyOf } from "../src/web/lib/shortcuts.ts";
 import { movedText } from "../src/web/lib/workspace.dock.reorder.ts";
 
 beforeEach(resetSession);
