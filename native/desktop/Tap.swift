@@ -18,6 +18,7 @@ final class Brake {
 
   private let lock = NSLock()
   private var stopped = false, locked = false, epoch = 0, lastOwner: UInt64 = 0, told: UInt64 = 0, presses: [Press] = []
+  private var place: CGPoint?, screens: [CGRect] = [], jumpNs: UInt64 = 0, movers: [Int64: UInt64] = [:], ownMoves: (count: Int, at: CGPoint) = (0, .zero)
   /// Called on the tap's thread, so both must return at once.
   var onOwner: (_ tell: Bool) -> Void = { _ in }, onEsc: () -> Void = {}
   var reenable: () -> Void = {}
@@ -53,6 +54,7 @@ final class Brake {
     if [.leftMouseDown, .leftMouseUp, .keyDown].contains(type) {
       sync { presses = presses.suffix(63) + [Press(type: type, at: event.location, ns: now, pid: pid, ours: ours)] }
     }
+    track(type, event, now, ours)
     if ours { return }
     if type == .mouseMoved && event.getIntegerValueField(.mouseEventDeltaX) == 0 && event.getIntegerValueField(.mouseEventDeltaY) == 0 { return }
     if type == .keyDown && event.getIntegerValueField(.keyboardEventKeycode) == escKey {
@@ -68,6 +70,38 @@ final class Brake {
     onOwner(tell)
   }
 
+  // MARK: the pointer's way
+
+  /// Where the pointer is now; without it the first move after a rest of the tap would look like a jump.
+  func seed(at p: CGPoint?, screens all: [CGRect]) { sync { place = p; screens = all; movers = [:] } }
+  /// When the pointer last got somewhere without the owner's hand: by a jump, or moved there by another program's events. 0: never.
+  func lastJump(by hand: (Int64) -> Bool = isOwnersHand) -> UInt64 {
+    let (jump, others) = sync { (jumpNs, movers) }
+    return others.filter { !hand($0.key) }.values.reduce(jump, max)
+  }
+  /// How many moves of ours the tap has seen, and where the last one went: the proof that it works.
+  var seenMoves: (count: Int, at: CGPoint) { sync { ownMoves } }
+
+  /// A program can put the pointer somewhere else without any event. The next event then does not continue from the last place.
+  private func track(_ type: CGEventType, _ event: CGEvent, _ now: UInt64, _ ours: Bool) {
+    let moves: [CGEventType] = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged], moved = moves.contains(type)
+    guard moved || [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp].contains(type) else { return }
+    let p = event.location, pid = event.getIntegerValueField(.eventSourceUnixProcessID)
+    let dx = moved ? event.getDoubleValueField(.mouseEventDeltaX) : 0, dy = moved ? event.getDoubleValueField(.mouseEventDeltaY) : 0
+    sync {
+      if ours && type == .mouseMoved { ownMoves = (ownMoves.count + 1, p) }
+      if !ours && moved && pid != 0 { movers[pid] = now }
+      if !ours, let from = place {
+        /// Straight on, or stopped by the edge of a screen on the way.
+        func continues(_ from: CGFloat, _ to: CGFloat, _ delta: CGFloat, _ edges: [CGFloat]) -> Bool {
+          abs(to - delta - from) <= 3 || (edges.contains { abs($0 - to) <= 1.5 } && to >= min(from, from + delta) - 3 && to <= max(from, from + delta) + 3)
+        }
+        if !continues(from.x, p.x, dx, screens.flatMap { [$0.minX, $0.maxX] }) || !continues(from.y, p.y, dy, screens.flatMap { [$0.minY, $0.maxY] }) { jumpNs = now }
+      }
+      place = p
+    }
+  }
+
   /// Presses of this kind within the last second, newest last.
   func recent(_ type: CGEventType) -> [Press] { let now = nowNs(); return sync { presses.filter { $0.type == type && now - min(now, $0.ns) < 1_000_000_000 } } }
 }
@@ -75,9 +109,27 @@ final class Brake {
 /// The event tap, on its own thread so a busy helper never delays the owner's mouse. Needs Accessibility only.
 final class Tap {
   let brake: Brake
-  private var port: CFMachPort?, off: DispatchWorkItem?, offAt = DispatchTime.now()
+  private var port: CFMachPort?, off: DispatchWorkItem?, offAt = DispatchTime.now(), turn = 0
   private let lock = NSLock()
-  init(_ brake: Brake) { self.brake = brake; brake.reenable = { [weak self] in if let p = self?.port { CGEvent.tapEnable(tap: p, enable: true) } } }
+  init(_ brake: Brake) { self.brake = brake; brake.reenable = { [weak self] in self?.again() } }
+
+  /// macOS switched it off. Not when its time is over: that was us.
+  private func again() {
+    lock.lock(); defer { lock.unlock() }
+    if let port, .now() < offAt { CGEvent.tapEnable(tap: port, enable: true) }
+  }
+  private func switchOff(_ mine: Int) {
+    lock.lock(); defer { lock.unlock() }
+    if mine == turn, let port { CGEvent.tapEnable(tap: port, enable: false) }
+  }
+  /// In place of one that sees nothing any more, as after Accessibility was turned off and on.
+  func renew() -> Bool {
+    lock.lock()
+    if let port { CFMachPortInvalidate(port) } // its thread ends with it
+    port = nil
+    lock.unlock()
+    return keep()
+  }
 
   /// Watching from now on, for at least this long. False: no working brake, so nothing may act.
   /// The default outlasts the two minutes after which the dashboard frees an unused lock.
@@ -87,8 +139,8 @@ final class Tap {
     if port == nil { make() }
     guard let port else { return false }
     if !CGEvent.tapIsEnabled(tap: port) { CGEvent.tapEnable(tap: port, enable: true) }
-    off?.cancel()
-    let work = DispatchWorkItem { CGEvent.tapEnable(tap: port, enable: false) } // the owner's own work costs us nothing then
+    off?.cancel(); turn += 1 // one that already waits for the lock finds a newer turn
+    let work = DispatchWorkItem { [weak self, turn] in self?.switchOff(turn) } // the owner's own work costs us nothing then
     off = work
     offAt = max(offAt, .now() + seconds) // a waiting question keeps it on longer than the next look at the screen would
     DispatchQueue.global().asyncAfter(deadline: offAt, execute: work)

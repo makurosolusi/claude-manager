@@ -42,6 +42,7 @@ struct World {
   var secureInput: () -> Bool = { IsSecureEventInputEnabled() }
   var locked: () -> Bool = screenLocked
   var brakeReady: (Tap, Double) -> Bool = { $0.keep(seconds: $1) }
+  var brakeAnew: (Tap) -> Bool = { $0.renew() }
   var ax: () -> Bool = accessibilityWorks
   var screen: (Camera) -> Bool = { CGPreflightScreenCaptureAccess() && $0.works() }
   var ask: (String) -> Void = askGrant

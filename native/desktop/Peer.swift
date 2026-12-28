@@ -48,14 +48,20 @@ func isDashboard(_ fd: Int32) -> Bool {
   return signedAsDashboard(withUnsafeBytes(of: &token) { Data($0) })
 }
 
+/// The program file behind a pid, from the kernel.
+func programPath(_ pid: pid_t) -> String? {
+  var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+  return proc_pidpath(pid, &path, UInt32(path.count)) > 0 ? String(cString: path) : nil
+}
+/// By its path, which macOS protects; the owner name in the window list is any program's to choose.
+func isWindowServer(_ pid: pid_t) -> Bool { programPath(pid) == "/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer" }
+
 private let sharingPath = "/System/Library/CoreServices/RemoteManagement/ScreensharingAgent.bundle/Contents/MacOS/ScreensharingAgent"
 
 /// The source of a click or key: 0 is the hardware; else only Apple's own Screen Sharing, by path and Apple's signature.
 func isOwnersHand(sourcePid: Int64) -> Bool {
   if sourcePid == 0 { return true }
-  guard let pid = pid_t(exactly: sourcePid), pid > 0 else { return false }
-  var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
-  guard proc_pidpath(pid, &path, UInt32(path.count)) > 0, String(cString: path) == sharingPath,
+  guard let pid = pid_t(exactly: sourcePid), pid > 0, programPath(pid) == sharingPath,
         let rule = requirement("identifier \"com.apple.screensharing.agent\" and anchor apple"),
         let code = guest([kSecGuestAttributePid: pid]) else { return false }
   return SecCodeCheckValidity(code, [], rule) == errSecSuccess

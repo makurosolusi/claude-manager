@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { askKey, badInput, detailOf, judge, nameOf, parseKeys } from"../src/desktop/desktop.gate.ts";
+import { askKey, badInput, detailOf, judge, nameOf, parseKeys } from "../src/desktop/desktop.gate.ts";
 import type { Act, Agent, Probe, Target } from "../src/desktop/desktop.types.ts";
 
 const A: Agent = { id: "a-1", name: "Ana" };

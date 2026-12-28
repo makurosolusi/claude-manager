@@ -8,13 +8,27 @@ struct Look { let hash: String, json: Json, secure: Bool, at: CGPoint?, to: CGPo
 private let nodesMax = 64 // NODES_MAX
 private let changed = Refused(.changed, "The screen changed.")
 
+/// The middle of a pixel of a window's picture, on the screen. Compared before it becomes a whole number: a huge one would end the program.
+func pixelPoint(_ x: CGFloat, _ y: CGFloat, picture: CGSize, of frame: CGRect) throws -> CGPoint {
+  guard x >= 0, y >= 0, x < picture.width, y < picture.height else { throw bad("The pixel lies outside the picture.") }
+  return CGPoint(x: frame.minX + (x + 0.5) * frame.width / picture.width, y: frame.minY + (y + 0.5) * frame.height / picture.height)
+}
+/// `Probe.spot`: the same element at the same place of the same window has the same one in every look, wherever the window is.
+func spotOf(window: CGWindowID, _ inside: CGRect, role: String, subrole: String, frame: CGRect?) -> String {
+  let f = frame.map { [$0.minX - inside.minX, $0.minY - inside.minY, $0.width, $0.height].map { "\(($0 * 2).rounded() + 0)" } } ?? [] // halves, since a sum can be a hair off; + 0 turns -0 into 0
+  let all = ([String(window), role, subrole] + f).joined(separator: "\n")
+  return SHA256.hash(data: Data(all.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+}
+
 class Eyes {
   private struct Kept {
     let id: String, pid: pid_t, windowId: CGWindowID, frame: CGRect, displays: [Display], nodes: [(el: AXUIElement, role: String, name: String, frame: CGRect)]
     var image: CGImage?
   }
+  /// What the last full look judged. `hit` is what macOS named at the point, `e` what gets pressed; for keys only `focus` counts.
+  private struct Judged { var hit: AXUIElement?, e: Element?, point = CGPoint.zero, focus: AXUIElement? }
   private let camera: Camera, fields = SecureFields(), lock = NSLock()
-  private var kept: Kept?
+  private var kept: Kept?, judged = Judged() // the second one belongs to the work queue
   init(_ camera: Camera) { self.camera = camera }
 
   /// The owner moved or stopped us: the agent must look again.
@@ -65,8 +79,11 @@ class Eyes {
     let focus = focused().flatMap(Element.init)
     if focus?.secure == true { secure = true }
 
+    judged = Judged(focus: focus?.el)
+    var main = focus
     if let p = act.at {
       let hit = try find(p, snap, front)
+      judged = Judged(hit: hit.under, e: hit.e, point: hit.point); main = hit.e
       at = hit.point; secure = secure || hit.secure
       json["target"] = target(hit.e, front, secure: secure); places.append(rect(hit.e.frame ?? .zero))
       if let q = act.to {
@@ -85,25 +102,49 @@ class Eyes {
     }
 
     // Everything the rules judge and the place it was judged at. The crop is only a picture of it.
-    var judged = json; judged["crop"] = nil
-    let all: Json = ["snap": snap.id, "act": act.raw, "seen": judged, "places": places, "window": Int(front.id)]
+    var seen = json; seen["crop"] = nil
+    let all: Json = ["snap": snap.id, "act": act.raw, "seen": seen,"places": places, "window": Int(front.id)]
     guard JSONSerialization.isValidJSONObject(all), let d = try? JSONSerialization.data(withJSONObject: all, options: .sortedKeys) else { throw Refused(.helper, "The target could not be described.") }
     let hash = SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined()
     json["hash"] = hash
+    json["spot"] = spotOf(window: front.id, front.frame, role: main?.role ?? "", subrole: main?.subrole ?? "", frame: main?.frame)
     return Look(hash: hash, json: json, secure: secure, at: at, to: to)
   }
 
-  /// The quick look while we type or drag: same app and window, no password.
-  func still(_ act: Act) throws {
+  /// The quick look right before a press or a key: still what the last full look judged? It walks through nothing, since a slow
+  /// look would leave time for a change after it. During a drag the dragged picture lies under the pointer, so only app and window count.
+  func still(_ act: Act, dragging: Bool) throws {
     lock.lock(); let known = kept; lock.unlock()
-    guard let snap = known else { throw changed }
-    guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == snap.pid, windows().contains(where: { $0.id == snap.windowId && near($0.frame, snap.frame) }) else { throw changed }
+    guard let snap = known, snap.id == act.snap else { throw changed }
+    let front = try Front()
+    guard front.pid == snap.pid, front.id == snap.windowId, near(front.frame, snap.frame) else { throw changed }
     let focus = focused()
     if secureInputOn() || focus.flatMap({ axValue($0, kAXSubroleAttribute) as? String }) == kAXSecureTextFieldSubrole { throw Refused(.secure, "This is a password field.") }
-    if act.at == nil, let focus, owner(of: focus) != snap.pid { throw changed }
+    if dragging { return }
+    guard act.at != nil else { guard same(focus, judged.focus) else { throw changed }; return }
+    // The same element can get another name or place, as a button that turns from "Cancel" into "Delete".
+    guard let was = judged.e, let e = Element(was.el), near(e.frame ?? .zero, was.frame ?? .zero),
+          [e.role, e.subrole, e.title, e.about] == [was.role, was.subrole, was.title, was.about] else { throw changed }
+    try noneOver(judged.point, snap)
+    let under = try hit(judged.point)
+    guard same(under, judged.hit) || ancestors(under).contains(where: { CFEqual($0, was.el) }) else { throw changed }
   }
 
   // MARK: finding and describing
+
+  private func same(_ a: AXUIElement?, _ b: AXUIElement?) -> Bool { if let a, let b { return CFEqual(a, b) }; return a == nil && b == nil }
+  private func hit(_ p: CGPoint) throws -> AXUIElement {
+    var ref: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &ref) == .success, let hit = ref else { throw changed }
+    return hit
+  }
+  /// No window that agents may not touch lies over this point of the target's window.
+  private func noneOver(_ p: CGPoint, _ snap: Kept) throws {
+    for w in windows() { // front to back
+      if w.frame.contains(p) && isNever(pid: w.pid, owner: w.owner, title: w.title) { throw Refused(.never, "Agents may not touch this window.") }
+      if w.id == snap.windowId { break }
+    }
+  }
 
   /// The program whose window an element is in. Web pages live in a helper process of the browser, so the element's own pid will not do.
   private func owner(of el: AXUIElement) -> pid_t {
@@ -111,7 +152,7 @@ class Eyes {
     return axPid(ancestors(el).last ?? el)
   }
 
-  private func find(_ place: Place, _ snap: Kept, _ front: Front) throws -> (e: Element, point: CGPoint, secure: Bool) {
+  private func find(_ place: Place, _ snap: Kept, _ front: Front) throws -> (e: Element, under: AXUIElement, point: CGPoint, secure: Bool) {
     var point: CGPoint, wanted: AXUIElement?
     switch place {
     case let .ref(i):
@@ -121,26 +162,22 @@ class Eyes {
       point = CGPoint(x: f.midX, y: f.midY); wanted = n.el
     case let .px(x, y):
       guard let image = snap.image else { throw bad("This look at the screen has no picture; use an element number.") }
-      guard Int(x) < image.width, Int(y) < image.height else { throw bad("The pixel lies outside the picture.") }
-      point = CGPoint(x: snap.frame.minX + (x + 0.5) * snap.frame.width / CGFloat(image.width), y: snap.frame.minY + (y + 0.5) * snap.frame.height / CGFloat(image.height))
+      point = try pixelPoint(x, y, picture: CGSize(width: image.width, height: image.height), of: snap.frame)
     }
     guard snap.displays.contains(where: { $0.frame.contains(point) }) else { throw changed }
-    for w in windows() { // front to back
-      if w.frame.contains(point) && isNever(pid: w.pid, owner: w.owner, title: w.title) { throw Refused(.never, "Agents may not touch this window.") }
-      if w.id == snap.windowId { break }
-    }
-    var ref: AXUIElement?
-    guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &ref) == .success, let hit = ref, let under = Element(hit) else { throw changed }
+    try noneOver(point, snap)
+    let hit = try hit(point)
+    guard let under = Element(hit) else { throw changed }
     guard owner(of: hit) == front.pid else { throw changed } // something of another program lies on top
     let up = ancestors(hit)
     if let wanted {
       // macOS may name a part of the element we want, or the group it is in. Anything else covers it.
       guard up.contains(where: { CFEqual($0, wanted) }) || ancestors(wanted).contains(where: { CFEqual($0, hit) }), let e = Element(wanted) else { throw changed }
-      return (e, point, e.secure || under.secure)
+      return (e, hit, point, e.secure || under.secure)
     }
     // The picture or label of a button is under the pointer; the button is what gets pressed.
     let button = pressable.contains(under.role) ? nil : up.dropFirst().prefix(5).lazy.compactMap(Element.init).first { pressable.contains($0.role) }
-    return (button ?? under, point, under.secure)
+    return (button ?? under, hit, point, under.secure)
   }
 
   /// `Target` in desktop.types.ts.

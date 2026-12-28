@@ -7,18 +7,25 @@ final class Helper {
   private let tap: Tap, eyes: Eyes
   /// One look or action at a time. Stop, resume, quit and the card never wait for it.
   private let work = DispatchQueue(label: "work", qos: .userInteractive), pictures = DispatchQueue(label: "pictures"), asking = DispatchQueue(label: "asking")
-  private let events = DispatchQueue(label: "events", qos: .userInteractive)
+  /// What the dashboard is told waits for the dashboard; what lets go of a button waits for nobody.
+  private let events = DispatchQueue(label: "events", qos: .userInteractive), telling = DispatchQueue(label: "telling", qos: .userInteractive)
   private let state = NSLock()
   private var conn: Conn?, ending: DispatchWorkItem?, known: Grants?, cardOpen = false, watch: Watch?
+  /// How often Esc was pressed, and up to which one the dashboard knows it.
+  private var escs = 0, heard = 0
   private var card: Card!
 
   init(folder: URL) {
     held = Held(folder: folder)
     held.releaseLeftover(post: world.post) // before anything else
-    tap = Tap(brake); hands = Hands(brake: brake, held: held, post: world.post); eyes = world.eyes(camera)
+    tap = Tap(brake); hands = Hands(brake: brake, held: held, renew: { [tap] in world.brakeAnew(tap) }, post: world.post); eyes = world.eyes(camera)
     card = Card(brake: brake, opened: { [weak self] v in self?.sync { self?.cardOpen = v } }) { [weak self] ask, yes in self?.tell(["ev": "card", "ask": ask, "yes": yes]) }
     brake.onOwner = { [weak self] first in self?.events.async { self?.hands.release(); self?.eyes.forget(); if first { self?.tell(["ev": "owner"]) } } }
-    brake.onEsc = { [weak self] in self?.events.async { self?.halt(); self?.tell(["ev": "stop"]) } }
+    brake.onEsc = { [weak self] in
+      guard let self else { return }
+      let n = sync { self.escs += 1; return self.escs }
+      events.async { self.halt(); self.tell(["ev": "stop"], stop: n) }
+    }
     brake.set(locked: world.locked())
     watch = Watch(locked: { [weak self] v in
       self?.brake.set(locked: v)
@@ -29,7 +36,12 @@ final class Helper {
   }
 
   private func sync<T>(_ f: () -> T) -> T { state.lock(); defer { state.unlock() }; return f() }
-  private func tell(_ v: Json) { sync { conn }?.send(v) }
+  /// `stop`: this message says that Esc was pressed for the n-th time.
+  private func tell(_ v: Json, stop n: Int = 0) {
+    guard let c = sync({ conn }) else { return }
+    telling.async { if c.send(v) { self.told(n) } }
+  }
+  private func told(_ n: Int) { sync { heard = max(heard, n) } }
   /// Everything ends now: button up, no more letters, question gone.
   private func halt() { hands.release(); eyes.forget(); closeCard(nil) }
   private func closeCard(_ ask: String?) { DispatchQueue.main.async { self.card.close(ask) } }
@@ -47,7 +59,9 @@ final class Helper {
     brake.newEpoch(); halt(); leaveSoon()
   }
   private func leaveSoon() {
-    let w = DispatchWorkItem { [weak self] in self?.leave() }
+    // An Esc nobody heard keeps us here: the next connection must learn of it, and its end asks this again.
+    // So does a connection: it may have come before this timer was set, or while it began, too late to cancel it.
+    let w = DispatchWorkItem { [weak self] in if let self, sync({ self.conn == nil && self.escs == self.heard }) { leave() } }
     sync { ending?.cancel(); ending = w }
     DispatchQueue.global().asyncAfter(deadline: .now() + world.lingerSeconds, execute: w)
   }
@@ -58,11 +72,11 @@ final class Helper {
 
   private func receive(_ v: Json, _ c: Conn) {
     let id = v["id"]
-    guard id is String || integer(id) != nil, let id else { return c.send(["id": NSNull(), "ok": false, "code": Reason.badInput.rawValue, "message": "The request has no id."]) }
+    guard id is String || integer(id) != nil, let id else { c.send(["id": NSNull(), "ok": false, "code": Reason.badInput.rawValue, "message": "The request has no id."]); return }
     let run = brake.run(ms: 8_000) // the dashboard gives up after 9 seconds; nothing may happen after that
-    func on(_ q: DispatchQueue?, _ f: @escaping () throws -> Json) {
+    func on(_ q: DispatchQueue?, sent: @escaping () -> Void = {}, _ f: @escaping () throws -> Json) {
       let job = {
-        do { c.send(try f().merging(["id": id, "ok": true]) { $1 }) } catch let e as Refused {
+        do { if c.send(try f().merging(["id": id, "ok": true]) { $1 }) { sent() } } catch let e as Refused {
           var out: Json = ["id": id, "ok": false, "code": e.code.rawValue, "message": e.message]
           if let n = e.typed { out["typed"] = n }
           c.send(out)
@@ -71,7 +85,12 @@ final class Helper {
       if let q { q.async(execute: job) } else { job() }
     }
     switch v["m"] as? String {
-    case "hello": on(asking) { ["version": helperVersion, "grants": self.grants().json] }
+    case "hello":
+      var n = 0
+      on(asking, sent: { self.told(n) }) {
+        let grants = self.grants().json, stopped = self.sync { n = self.escs; return n > self.heard }
+        return ["version": helperVersion, "grants": grants, "stopped": stopped]
+      }
     case "grants": on(asking) { self.grants().json }
     case "ask-grant": on(nil) {
       guard let which = v["which"] as? String, ["ax", "screen"].contains(which) else { throw bad("Which permission: ax or screen.") }
@@ -137,10 +156,10 @@ final class Helper {
     }
     let look = try same()
     do {
-      try hands.perform(act, at: look.at, to: look.to, run: run, again: { _ = try same() }, still: {
-        try asked()
+      try hands.perform(act, at: look.at, to: look.to, run: run, again: { _ = try same() }, still: { dragging in
         if world.locked() { throw Refused(.locked, "The Mac is locked.") }
-        try eyes.still(act)
+        try eyes.still(act, dragging: dragging)
+        try asked()
       })
     } catch let e as Refused { throw act.verb == .type ? Refused(e.code, e.message, typed: hands.typed) : e }
     return act.verb == .type ? hands.typed : nil
@@ -156,19 +175,21 @@ final class Helper {
   }
   private func lost(_ message: String) -> Refused { asking.async { self.grants() }; return Refused(.permission, message) }
 
-  /// Above 150 MB we start afresh, after the answer went out. Never during an action, which holds the work queue, or under an open question.
+  /// Above 150 MB we start afresh, after the answer went out. Never during an action, which holds the work queue, under an open question or with an Esc nobody heard.
   private func leaveIfLarge() {
-    guard memoryMb() > 150, !sync({ cardOpen }) else { return }
-    asking.asyncAfter(deadline: .now() + 0.2) { self.work.async { log("over 150 MB, starting afresh"); self.leave() } }
+    let needed = { [self] in sync { cardOpen || escs > heard } }
+    guard memoryMb() > 150, !needed() else { return }
+    asking.asyncAfter(deadline: .now() + 0.2) { self.work.async { if !needed() { log("over 150 MB, starting afresh"); self.leave() } } }
   }
 }
 
-func serve(_ socket: Int32, folder: URL) -> Never {
+func serve(_ socket: Int32, folder: URL, made: (Helper) -> Void = { _ in }) -> Never {
   signal(SIGPIPE, SIG_IGN)
   AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.5) // for every call: an app that hangs must not hang us
   let app = NSApplication.shared
   app.setActivationPolicy(.accessory)
   let helper = Helper(folder: folder)
+  made(helper)
   let ends = [SIGTERM, SIGINT, SIGHUP].map { s -> DispatchSourceSignal in
     signal(s, SIG_IGN)
     let source = DispatchSource.makeSignalSource(signal: s, queue: .global(qos: .userInteractive))

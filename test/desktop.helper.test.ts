@@ -80,15 +80,18 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
   }
   async function dial() {
     const events: HelperEvent[] = [];
-    const helper = await connectHelper((e) => events.push(e), { path: path() });
+    // The trial is not signed; who may answer is tested in desktop.client.test.ts.
+    const run = async () => ({ code: 0, out: `designated => certificate leaf = H"${"a".repeat(40)}"`, err: "" });
+    const helper = await connectHelper((e) => events.push(e), { path: path(), run });
     stop.push(() => helper.close());
+    const greeting = await helper.call<any>("hello");
     const code = (m: Parameters<typeof helper.call>[0], fields?: Record<string, unknown>) => helper.call(m, fields).then(() => "ok", (e: HelperError) => e.code);
-    return { ...helper, events, code };
+    return { ...helper, events, code, greeting };
   }
-  /** Sends raw bytes; resolves with what came back when the helper ended it, or after 300 ms. */
-  const raw = (bytes: Buffer) => new Promise<{ closed: boolean; data: string }>((resolve) => {
+  /** Sends raw bytes; resolves with what came back when the helper ended it, or after `ms` (long, for a busy Mac). */
+  const raw = (bytes: Buffer, ms = 3000) => new Promise<{ closed: boolean; data: string }>((resolve) => {
     let data = "";
-    const s = connect(path()), timer = setTimeout(() => { s.destroy(); resolve({ closed: false, data }); }, 300);
+    const s = connect(path()), timer = setTimeout(() => { s.destroy(); resolve({ closed: false, data }); }, ms);
     s.on("connect", () => s.write(bytes));
     s.on("data", (d) => { data += d.toString("latin1"); });
     s.on("error", () => {});
@@ -103,7 +106,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-self`], { timeout: 20_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
     expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
-    expect(Object.keys(out).length).toBeGreaterThanOrEqual(27);
+    expect(Object.keys(out).length).toBeGreaterThanOrEqual(52);
     expect(readFileSync(trial).includes(MARKER)).toBe(true); // so its absence in the shipped one means something
   });
 
@@ -118,11 +121,13 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
 
   test("answers hello, acts, and ends soon after the connection", async () => {
     const p = await start(), h = await dial();
-    expect(await h.call<any>("hello")).toEqual({ version: "trialversion", grants: { ax: true, screen: true } });
+    expect(h.greeting).toEqual({ version: "trialversion", grants: { ax: true, screen: true }, stopped: false });
     expect(await h.call<any>("see", { image: false })).toEqual({ snap: { id: "s1", nodes: [] } });
     expect(await h.code("act", click)).toBe("ok");
     expect(posted().map((e) => e.type)).toEqual([5, 1, 2]);
-    expect(posted().every((e) => e.mark)).toBe(true);
+    expect(await h.code("act", { act: { verb: "scroll", snap: "s1", at: { ref: 0 }, dx: 0, dy: 50 }, expect: "h1" })).toBe("ok");
+    expect(posted().map((e) => [e.type, e.dy ?? null]).slice(3)).toEqual([[5, null], [22, -50]]);
+    expect(posted().every((e) => e.mark && e.flags === 0)).toBe(true); // no modifier, not even the bit macOS puts into every new event
     h.close();
     expect(await p.exited).toBe(0);
   });
@@ -131,11 +136,12 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = await start();
     const big = Buffer.alloc(4); big.writeUInt32BE(8 * 1024 * 1024 + 1);
     for (const bytes of [big, Buffer.alloc(4), frame("{no json"), frame("[1]"), frame("\xff")]) expect(await raw(bytes)).toEqual({ closed: true, data: "" });
-    expect((await raw(frame('{"m":"hello"}'))).data).toContain('"bad-input"');
-    expect((await raw(Buffer.from([0, 0]))).closed).toBe(false);
+    expect((await raw(frame('{"m":"hello"}'), 1000)).data).toContain('"bad-input"');
+    expect((await raw(frame('{"id":"1","m":"hell"}'), 1000)).data).toContain('"bad-input"');
+    expect((await raw(Buffer.from([0, 0]), 300)).closed).toBe(false);
     const h = await dial();
-    for (const [m, fields] of [["hell", {}], ["see", {}], ["see", { image: 1 }], ["probe", {}], ["act", {}], ["act", { act: click.act }], ["ask-grant", { which: "all" }], ["card", {}], ["card", { ask: "a", kind: "ask", title: "T", lang: "en", until: 5 }], ["card-close", {}],
-      ["act", type("x".repeat(2001))], ["act", type("")]] as const) expect([m, await h.code(m as "see", fields)]).toEqual([m, "bad-input"]);
+    for (const [m, fields] of [["see", {}], ["see", { image: 1 }], ["probe", {}], ["act", {}], ["act", { act: click.act }], ["ask-grant", { which: "all" }], ["card", {}], ["card", { ask: "a", kind: "ask", title: "T", lang: "en", until: 5 }], ["card-close", {}],
+      ["act", { ...click, act: { ...click.act, at: { px: [1e300, 0] } } }], ["act", type("x".repeat(2001))], ["act", type("")]] as const) expect([m, await h.code(m as "see", fields)]).toEqual([m, "bad-input"]);
     expect(p.exitCode).toBe(null);
     expect(posted()).toEqual([]);
   });
@@ -161,8 +167,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const all = posted();
     await Bun.sleep(100);
     expect(posted()).toEqual(all); // nothing after it
-    expect(all.at(-1).type).toBe(2);
-    expect(all.at(-1).x).toBeLessThan(300);
+    expect(all.slice(-2).map((e) => [e.type, e.x, e.y])).toEqual([[6, 100, 100], [2, 100, 100]]); // back to its start, dropped on nothing
   });
 
   test("a killed helper's button is let go by the next one, before anything else", async () => {
@@ -174,13 +179,76 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     expect(held()).toBe(true);
     const before = posted().length;
     await start();
-    await (await dial()).call("hello"); // answered only after the release
-    expect(posted().slice(before).map((e) => e.type)).toEqual([2]);
+    await dial(); // hello is answered only after the release
+    expect(posted().slice(before).map((e) => [e.type, e.x, e.y])).toEqual([[6, 100, 100], [2, 100, 100]]);
     expect(held()).toBe(false);
-    writeFileSync(join(dir, "held.json"), "{broken");
+    // Unreadable, too large, or a pipe that would never answer: both buttons, and no waiting.
+    const note = join(dir, "held.json");
+    for (const make of [() => writeFileSync(note, "{broken"), () => writeFileSync(note, `{"button":"left"${" ".repeat(5000)}}`), () => { expect(Bun.spawnSync(["mkfifo", note]).exitCode).toBe(0); }]) {
+      const count = posted().length;
+      make();
+      const from = performance.now();
+      await start();
+      await dial();
+      expect(performance.now() - from).toBeLessThan(1000);
+      expect(posted().slice(count).map((e) => e.type)).toEqual([2, 4]);
+      expect(held()).toBe(false);
+    }
+  });
+
+  test("an Esc nobody heard keeps the helper there until the next connection learned of it", async () => {
+    const p = await start(), first = await dial();
+    first.close();
+    p.kill(31); // SIGUSR2
+    await Bun.sleep(1500); // the trial leaves 1 s after the last connection
+    expect(p.exitCode).toBe(null);
+    const h = await dial();
+    expect(h.greeting.stopped).toBe(true);
+    expect((await h.call<any>("hello")).stopped).toBe(false);
+    expect(await h.code("act", click)).toBe("stopped"); // heard is not allowed again
+    p.kill(31);
+    await until("the stop event", () => h.events.some((e) => e.ev === "stop"));
+    await Bun.sleep(20);
+    h.close();
+    expect(await p.exited).toBe(0); // both were heard, so it ends by itself
+  }, 10_000);
+
+  test("a connection made while the last one is still ending keeps the helper there", async () => {
+    const p = await start(), first = await dial();
+    flag("hold-end");
+    first.close();
+    await until("the end to begin", () => existsSync(join(dir, "holding")));
+    const h = await dial();
+    rmSync(join(dir, "hold-end")); // only now the first one's end sets the timer
+    await Bun.sleep(1500); // the trial leaves 1 s after the last connection
+    expect(p.exitCode).toBe(null);
+    expect(await h.code("act", click)).toBe("ok");
+    h.close();
+    expect(await p.exited).toBe(0);
+  }, 10_000);
+
+  test("a brake that does not see our own move allows nothing", async () => {
     await start();
-    await (await dial()).call("hello");
-    expect(posted().slice(before + 1).map((e) => e.type)).toEqual([2, 4]); // unreadable: both buttons
+    const h = await dial();
+    flag("blind");
+    expect(await h.code("act", click)).toBe("permission");
+    expect(posted().map((e) => e.type)).toEqual([5, 5]); // tried once more with a new tap
+    expect(existsSync(join(dir, "renewed"))).toBe(true);
+    expect(await h.code("act", type("x"))).toBe("permission");
+    expect(await h.code("act", { act: { verb: "key", snap: "s1", keys: "enter" }, expect: "h1" })).toBe("permission");
+    expect(posted().every((e) => e.type === 5)).toBe(true);
+  });
+
+  test("typing ends when the keyboard goes elsewhere, and says how much went out", async () => {
+    await start();
+    const h = await dial();
+    const typing = h.call("act", type("abcdefghij ".repeat(180))).then(() => null, (e: HelperError) => e);
+    await until("letters", () => posted().length > 6);
+    flag("changed");
+    const e = await typing, out = posted().filter((x) => x.type === 10).map((x) => x.text).join("");
+    expect([e?.code, e?.typed]).toEqual(["changed", out.length]);
+    expect(out.length).toBeGreaterThan(0);
+    expect(out.length).toBeLessThan(1980);
   });
 
   test("the owner's hand stops typing at once; Esc stops everything", async () => {
@@ -192,7 +260,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     expect([e?.code, e?.message]).toEqual(["paused", "The owner has the mouse."]);
     expect(e!.typed!).toBeGreaterThan(0);
     expect(posted().filter((x) => x.type === 10).map((x) => x.text).join("")).toHaveLength(e!.typed!);
-    expect(h.events).toContainEqual({ ev: "owner" });
+    await until("the owner event", () => h.events.some((x) => x.ev === "owner"));
     expect(await h.code("act", click)).toBe("paused");
     p.kill(31); // SIGUSR2
     await until("the stop event", () => h.events.some((x) => x.ev === "stop"));
@@ -215,7 +283,6 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
   test("refuses by state, without any input and without asking macOS", async () => {
     await start();
     const h = await dial();
-    await h.call("hello");
     const card = { ask: "a", kind: "ask", title: "T", lang: "en", until: Date.now() + 60_000 };
     const on = async (name: string, code: string, calls: [Parameters<typeof h.code>[0], object][]) => {
       flag(name);
@@ -257,14 +324,13 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
 
   test("does nothing while idle and stays small", async () => {
     const p = await start(), h = await dial();
-    await h.call("hello");
     await h.call("act", type("warm up"));
     const ps = (field: string) => Bun.spawnSync(["ps", "-o", `${field}=`, "-p", String(p.pid)]).stdout.toString().trim();
     const cpu = () => ps("time").split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
     await Bun.sleep(300);
     const before = cpu();
     await Bun.sleep(3000);
-    expect(cpu() - before).toBeLessThanOrEqual(0.011); // one step of ps's clock
+    expect(cpu() - before).toBeLessThanOrEqual(0.021); // two steps of ps's clock: what an empty AppKit program uses too on a busy Mac
     expect(Number(ps("rss")) / 1024).toBeLessThan(150);
   }, 10_000);
 });

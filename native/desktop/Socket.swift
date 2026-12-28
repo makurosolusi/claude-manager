@@ -55,10 +55,11 @@ final class Conn {
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
   }
 
-  func send(_ v: Json) {
-    guard let frame = encodeFrame(v) else { log("a reply could not be encoded"); return close() }
+  /// Whether it went out whole.
+  @discardableResult func send(_ v: Json) -> Bool {
+    guard let frame = encodeFrame(v) else { log("a reply could not be encoded"); close(); return false }
     sending.lock(); defer { sending.unlock() }
-    guard open else { return }
+    guard open else { return false }
     let sent = frame.withUnsafeBytes { raw -> Bool in
       var at = 0
       while at < raw.count {
@@ -70,6 +71,7 @@ final class Conn {
       return true
     }
     if !sent { open = false; shutdown(fd, SHUT_RDWR) } // half a frame is useless: end it, the reader then sees the end
+    return sent
   }
 
   /// Ends the connection; the reader notices and frees the descriptor.

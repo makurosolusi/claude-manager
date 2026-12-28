@@ -67,7 +67,7 @@ const kind = (s: string) => s.toLowerCase().replace(/^ax/, "");
 const TEXT_FIELDS = new Set(["textfield", "textarea", "combobox", "searchfield"]);
 const isTextField = (t: Target) => TEXT_FIELDS.has(kind(t.role)) || TEXT_FIELDS.has(kind(t.subrole));
 const cutName = (s: string) => Array.from(s).slice(0, NAME_MAX).join("");
-const WINDOW_BUTTONS: Record<string, string> ={ closebutton: "Close", minimizebutton: "Minimise", zoombutton: "Zoom", fullscreenbutton: "Zoom" };
+const WINDOW_BUTTONS: Record<string, string> = { closebutton: "Close", minimizebutton: "Minimise", zoombutton: "Zoom", fullscreenbutton: "Zoom" };
 
 /** The element's name; the window's own three buttons are named from their subrole. */
 export const nameOf = (t: Target): string => tidy(t.name) || (WINDOW_BUTTONS[kind(t.subrole)] ?? "");
@@ -170,7 +170,7 @@ function namesCount(act: Act, t: Target): boolean {
   return !(PLAIN_KEYS.has(key) || (DELETE_KEYS.has(key) && isTextField(t)));
 }
 
-const TAB_LEAVES ="A Tab leaves this field. End the text there, look again and type the rest.";
+const TAB_LEAVES = "A Tab leaves this field. End the text there, look again and type the rest.";
 const ENTER_LEAVES = "Enter leaves this field. End the text there, look again and type the rest.";
 
 /** A Tab or line break before the last character moves on, and the rest of the text would reach something nobody judged. */

@@ -1,4 +1,4 @@
-# Desktop: build contract, stages 1 and 2 (T-2081)
+# Mouse & keyboard: build contract, stages 1 and 2 (T-2081)
 
 Written by the architect, decided by the manager on 2026-12-28 after the owner said yes to building. It settles what `desktop-control-t2037.md` left open; where the two differ, this one counts.
 
@@ -153,7 +153,7 @@ claude-manager desktop see [--no-image]
 | Reason | Exit | Text |
 |---|---|---|
 | held | 75 | The owner is asked: "<verb> <name> in <app>?". Run `desktop wait`, then the same command. |
-| off | 1 | Desktop is off. Only the owner can turn it on, on the Desktop page. |
+| off | 1 | Mouse & keyboard is off. Only the owner can turn it on, on the Mouse & keyboard page. |
 | unsupported | 1 | Not available on this computer yet. |
 | permission | 75 | macOS turned off a permission. Only the owner can fix it. Do not try another way. |
 | locked | 75 | The Mac is locked. Wait; do not wake it. |
@@ -165,7 +165,7 @@ claude-manager desktop see [--no-image]
 | secure | 1 | This is a password field. The owner types it. |
 | never | 1 | Agents may not touch this window. |
 | denied | 1 | The owner said no, or did not answer in 10 minutes. Do not ask again. |
-| helper | 1 | The Desktop helper did not answer. Nothing was done. |
+| helper | 1 | The Mouse & keyboard helper did not answer. Nothing was done. |
 | bad-input | 1 | <what is wrong> |
 
 `see` marks screen text as data, not instructions.
@@ -173,7 +173,7 @@ claude-manager desktop see [--no-image]
 ## 7. Rules
 `judge(act, probe, yesKeys: Set<string>): Verdict` in `src/desktop/desktop.gate.ts`, pure. A throw becomes `refuse:"helper"`. The broker checks state, lock and snap first. The helper repeats the lock-screen, pause, stop, secure, `never` and hash checks.
 
-1. **Never:** the helper's own windows, `UserNotificationCenter`, `universalAccessAuthWarn`, `SecurityAgent`, `CoreServicesUIAgent`, and a browser window whose title has both "Desktop" and "claude-manager" (so the page's document title has both words in every language).
+1. **Never:** the helper's own windows, `UserNotificationCenter`, `universalAccessAuthWarn`, `SecurityAgent`, `CoreServicesUIAgent`, and a browser window whose title has "mouse", "keyboard" and "claude-manager" (so the page's document title has these words in every language).
 2. **Secure target:** refuse.
 3. **`askKey` in yesKeys:** go; the yes is spent. Key = hash of agent, bundleId, verb, role, name, text or keys. Valid for `YES_MS`.
 4. **Protected apps:** ask. System Settings, Terminal, iTerm2, Warp, kitty, Ghostty, Alacritty, WezTerm, VS Code, Cursor, Zed, Script Editor, Automator, Shortcuts, any claude-manager window.
@@ -213,11 +213,11 @@ The shell policy refuses the known commands for this; it is a belt, not a wall.
 - **Telegram:** stage 3, as a `desktop.needsYou` verb beside `host.wiring.ts:462` reading the same note.
 
 ## 9. The page
-- **Menu:** "Desktop" right after "Browser", same group, both languages. The document title has "Desktop" and "claude-manager" in every language.
+- **Menu:** "Mouse & keyboard" right after "Browser", same group, both languages. The document title has the name and "claude-manager" in every language.
 - **Layout:** one header (title, one status sentence, the main button at the right), then one main card. While an agent works the picture fills the card; above it who uses the Mac and the current action, and a large red Stop that stays visible on a phone without scrolling. The product's own cards, buttons, tones and spacing; no new colours.
 - **Picture:** `canWatch` → the live stream of `DESKTOP_ID` on the same canvas as the browser. Else `seen` → the still from `/api/desktop/seen` with "What <agent> last saw in <app>, 12 s ago". Neither → "Nothing to show yet."
 - **Status:** `GET /api/desktop` every second in setup, working, asking or paused, else every 5 s; none while the tab is hidden.
-- **Turning off** asks once: "Turn off Desktop? Both macOS permissions are removed. To use it again, turn on both switches."
+- **Turning off** asks once: "Turn off Mouse & keyboard? Both macOS permissions are removed. To use it again, turn on both switches."
 - **Setup:** two rows, Accessibility (Aksesibilitas) and Screen Recording (Perekaman Layar), each with one line on what it is for, [Open settings] and a state that turns to "On" by itself. It names what he will see in macOS: the row called "claude-manager" with our icon.
 - **Buttons** are busy at once and cannot be pressed twice. An error says what to do next in one sentence.
 - **Never on screen:** helper, broker, socket, TCC or other inside words.
@@ -302,10 +302,10 @@ A separate check found holes. These rules close them and overrule the sections a
 16. **`type` with a Tab or a new line in the middle** → `bad-input`: "A Tab (or Enter) leaves the field. End the text there, look again and type the rest." Go on as before: Tab or new line as the last character; both in the text areas of `TEXT_APPS`; a new line in any other text area. The refusal carries its sentence: `{ refuse: Reason; what?: string }`.
 
 ## 12. After the security review of the dashboard side
-A second check, and a run of the page in a real browser, found more. These rules overrule the sections above where they differ. Known limit, accepted: agents on this Mac run as the same user, so an agent that breaks the rules on purpose can still remove files or give another agent's id. The aim is that no ordinary command gets around the owner.
+A second check, and a run of the page in a real browser, found more. These rules overrule the sections above where they differ. Known limit, accepted: agents on this Mac run as the same user, so an agent that breaks the rules on purpose can still remove files or give another agent's id. The aim is that no ordinary command gets around the owner. Also accepted: `GET /api/desktop` shows an agent the open question with its text and picture (it can see the screen anyway), and a look that was answered just before a Stop may save its picture after the folder was emptied.
 
 **What the owner sees**
-1. **He sees what he allows.** `Ask.detail?: { kind: "text" | "keys" | "to"; text: string; chars?: number }`, made by `detailOf(act, probe)`. `text`: what will be typed, a line break as `↵`, a Tab as `⇥`, invisible characters removed; over 300 characters: the first 240, ` … `, the last 60, and `chars` = the full count. `keys`: the shortcut, left out when the question's name already is that shortcut. `to`: where a drag ends (its name, else `Trash`, else its role). Shown on the card and on the page, one line under the question: `Text: “…”` with ` (812 characters)` when shortened, `Keys: …`, `To: …`; Indonesian `Teks: “…”` with ` (812 karakter)`, `Tombol: …`, `Ke: …`. Never in the note, the audit or a log, and not in the answer to the agent.
+1. **He sees what he allows.** `Ask.detail?: { kind: "text" | "keys" | "to"; text: string; chars?: number }`, made by `detailOf(act, probe)`. `text`: what will be typed, a line break as `↵`, a Tab as `⇥`, invisible characters removed; over 300 characters: the first 240, ` … `, the last 60, and `chars` = the full count. `keys`: the shortcut, left out when the question's name already is that shortcut. `to`: where a drag ends (its name, else `Trash`, else its role). Shown on the card and on the page, one line under the question: `Text: “…”` with ` (812 characters)` when shortened, `Shortcut: …`, `To: …`; Indonesian `Teks: “…”` with ` (812 karakter)`, `Shortcut: …`, `Ke: …`. Never in the note, the audit or a log, and not in the answer to the agent.
 2. The wire message `card` gets `detail?: string` (that line, at most 600 characters), drawn under the title in regular 12 pt text, wrapped in full.
 
 **A Yes**
@@ -314,7 +314,7 @@ A second check, and a run of the page in a real browser, found more. These rules
 
 **Stop**
 5. Turning Desktop off keeps the Stop. It is lifted by [Allow again] on the card, or when the first proven `hello` after turning on says Accessibility is off: then macOS itself asks the owner again.
-6. An Esc told by `hello` counts even when the proof of the helper then fails.
+6. An Esc told by `hello` counts even when the proof of the helper then fails. Turning on what is already on never lifts a Stop. A Stop taken back from another device also closes the card on the Mac. A `stop` event counts also when the helper is gone before it can be checked again.
 7. Stop, turning off and uninstalling delete `~/.claude-manager/desktop/seen`.
 8. Agents' shell, Write and Edit calls that touch `~/.claude-manager/desktop` are refused like the other ways around; Read is not (the picture is there).
 9. The [Allow again] card is drawn again after a lost connection, until it is answered or its time is over.
@@ -328,7 +328,7 @@ A second check, and a run of the page in a real browser, found more. These rules
 **Install**
 14. System programs are run by their full path: `/usr/bin/codesign`, `/usr/bin/tccutil`, `/bin/launchctl`, `/usr/bin/open`, `/usr/bin/security`.
 15. An update whose signing fails keeps the old app, its service and its permissions, and says so in the log. Only a first install that fails is taken away again.
-16. "No such bundle identifier" counts as "nothing to remove" only when Desktop was never installed here. When it was, the app is put back before the reset; if that is not possible, the reset counts as failed.
+16. "No such bundle identifier" counts as "nothing to remove" only when Desktop was never installed here. When it was, the app is put back before the reset; if that is not possible, the reset counts as failed. A failed reset leaves the marker `~/.claude-manager/desktop/reset-left` (which permissions are left); it counts as "was installed here", keeps [Try again] on the page also after a restart, and goes when both resets worked or the feature is on again.
 17. [Repair] asks the helper for the permission first and never resets one that works.
 
 **The page**

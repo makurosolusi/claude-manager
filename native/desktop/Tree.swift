@@ -105,11 +105,11 @@ struct Win {
 func windows() -> [Win] { (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [Json] ?? []).compactMap(Win.init) }
 
 private let neverPrograms: Set<String> = ["usernotificationcenter", "universalaccessauthwarn", "securityagent", "coreservicesuiagent"]
-/// Their windows are titled after files and folders, so a title there says nothing about the Desktop page. The dashboard asks the owner for each action in them.
+/// Their windows are titled after files and folders, so a title there says nothing about our page. The dashboard asks the owner for each action in them.
 private let titleMeansNothing: Set<String> = ["com.apple.terminal", "com.googlecode.iterm2", "dev.warp.warp-stable", "net.kovidgoyal.kitty", "com.mitchellh.ghostty",
   "org.alacritty", "com.github.wez.wezterm", "com.microsoft.vscode", "com.todesktop.230313mzl4w4u92", "dev.zed.zed"]
 
-/// Rule 1: our own windows, macOS's permission windows and the Desktop page. No agent may touch them, in no picture are they shown.
+/// Rule 1: our own windows, macOS's permission windows and the page "Mouse & keyboard" (Indonesian "Mouse dan keyboard"). No agent may touch them, in no picture are they shown.
 func isNever(pid: pid_t, owner: String, title: String) -> Bool {
   if pid == getpid() || neverPrograms.contains(owner.lowercased()) { return true }
   let app = NSRunningApplication(processIdentifier: pid)
@@ -117,7 +117,7 @@ func isNever(pid: pid_t, owner: String, title: String) -> Bool {
   if let file = app?.executableURL?.lastPathComponent.lowercased(), neverPrograms.contains(file) { return true }
   let t = title.lowercased(), id = app?.bundleIdentifier?.lowercased() ?? ""
   if id == "com.makuro.claude-manager.desktop" { return true }
-  return t.contains("desktop") && t.contains("claude-manager") && !titleMeansNothing.contains(id)
+  return ["mouse", "keyboard", "claude-manager"].allSatisfy(t.contains) && !titleMeansNothing.contains(id)
 }
 
 struct Display: Equatable {
@@ -165,18 +165,19 @@ struct Front {
 /// The element that gets the keyboard, whichever program it belongs to.
 func focused() -> AXUIElement? { axElement(axValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute)) }
 
-/// The password fields on the screen. The search is slow, so it runs at most once a second; where the fields are is read anew each time.
+/// The password fields on the screen. The search is slow, so for the same programs it runs at most once a second; where the fields are is read anew each time.
 final class SecureFields {
-  private var fields: [AXUIElement] = [], at: UInt64 = 0
+  private var fields: [AXUIElement] = [], at: UInt64 = 0, of: [pid_t] = []
+  func isDue(_ pids: [pid_t]) -> Bool { at == 0 || pids != of || nowNs() - at > 1_000_000_000 }
   func search(_ pids: [pid_t], within: CGRect) {
-    guard at == 0 || nowNs() - at > 1_000_000_000 else { return }
+    guard isDue(pids) else { return }
     var found: [AXUIElement] = []
     let end = nowNs() + 900_000_000
     for pid in pids where nowNs() < end {
       let roots = axValue(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AnyObject] ?? []
       walk(roots.compactMap { axElement($0) }, limit: 2500, ms: (end - min(end, nowNs())) / 1_000_000, within: within) { if $0.secure { found.append($0.el) }; return true }
     }
-    fields = found; at = nowNs()
+    fields = found; of = pids; at = nowNs()
   }
   /// Where they are now. Nil: a password is being typed somewhere we cannot find, so the whole picture must be black.
   func frames(secureInput: Bool) -> [CGRect]? {
