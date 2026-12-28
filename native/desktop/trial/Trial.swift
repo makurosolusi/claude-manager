@@ -49,12 +49,13 @@ private func trialServe(path: String, peer: String) -> Never {
     source.resume()
     return source
   }
-  let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+  // The test connects as soon as it sees the socket's name, so that name must appear only once somebody listens.
+  let fd = socket(AF_UNIX, SOCK_STREAM, 0), early = folder.appendingPathComponent("new").path
   var a = sockaddr_un(); a.sun_family = sa_family_t(AF_UNIX)
-  withUnsafeMutableBytes(of: &a.sun_path) { to in path.utf8CString.withUnsafeBytes { to.copyMemory(from: UnsafeRawBufferPointer(rebasing: $0.prefix(to.count - 1))) } }
-  unlink(path)
+  withUnsafeMutableBytes(of: &a.sun_path) { to in early.utf8CString.withUnsafeBytes { to.copyMemory(from: UnsafeRawBufferPointer(rebasing: $0.prefix(to.count - 1))) } }
+  unlink(early)
   let bound = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
-  guard bound == 0, listen(fd, 8) == 0 else { log("no trial socket (errno \(errno))"); exit(71) }
+  guard bound == 0, listen(fd, 8) == 0, rename(early, path) == 0 else { log("no trial socket (errno \(errno))"); exit(71) }
   withExtendedLifetime(hands) { serve(fd, folder: folder) { brake = $0.brake } }
 }
 

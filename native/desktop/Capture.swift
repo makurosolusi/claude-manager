@@ -113,15 +113,34 @@ func jpeg(_ image: CGImage, quality: Double) throws -> Data {
 
 /// The target with some of what is around it, from the agent's own (already blackened) picture; nil when there is nothing to show.
 func cropped(_ image: CGImage, around frame: CGRect, point: CGPoint, window: CGRect) -> String? {
+  guard let area = pieceArea(of: window, around: frame, point: point) else { return nil }
   let sx = CGFloat(image.width) / window.width, sy = CGFloat(image.height) / window.height
-  let base = frame.isNull || frame.isEmpty ? CGRect(origin: point, size: .zero) : frame
-  var r = CGRect(x: (base.minX - window.minX) * sx, y: (base.minY - window.minY) * sy, width: base.width * sx, height: base.height * sy).insetBy(dx: -60, dy: -30)
+  let left = ((area.minX - window.minX) * sx).rounded(), top = ((area.minY - window.minY) * sy).rounded()
+  let right = ((area.maxX - window.minX) * sx).rounded(), bottom = ((area.maxY - window.minY) * sy).rounded()
+  guard let part = image.cropping(to: CGRect(x: left, y: top, width: right - left, height: bottom - top)), let small = shrunk(part, to: 640) else { return nil }
+  return (try? jpeg(small, quality: 0.6))?.base64EncodedString()
+}
+
+/// Which part of a window shows a target, in global points: enough around it to tell what is approved (who gets the mail, about
+/// what). Moved inside at an edge, never smaller than the window allows; nil for a target outside of it.
+func pieceArea(of window: CGRect, around frame: CGRect, point: CGPoint) -> CGRect? {
+  let side: CGFloat = 480, width = min(side, window.width), height = min(side, window.height), none = frame.isNull || frame.isEmpty
   // A very large element (a page) says little: show the part around the pointer.
-  if r.width > 480 { r.origin.x = (point.x - window.minX) * sx - 240; r.size.width = 480 }
-  if r.height > 240 { r.origin.y = (point.y - window.minY) * sy - 120; r.size.height = 240 }
-  let inside = r.integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
-  guard !inside.isEmpty, let part = image.cropping(to: inside) else { return nil }
-  return (try? jpeg(part, quality: 0.7))?.base64EncodedString()
+  let middle = CGPoint(x: none || frame.width > side ? point.x : frame.midX, y: none || frame.height > side ? point.y : frame.midY)
+  guard window.insetBy(dx: -1, dy: -1).contains(middle) else { return nil }
+  return CGRect(x: min(max(window.minX, middle.x - width / 2), window.maxX - width), y: min(max(window.minY, middle.y - height / 2), window.maxY - height), width: width, height: height)
+}
+
+/// The picture with neither side over `side` pixels; one that is small enough stays as it is.
+private func shrunk(_ image: CGImage, to side: CGFloat) -> CGImage? {
+  let scale = side / CGFloat(max(image.width, image.height))
+  if scale >= 1 { return image }
+  let w = max(1, Int((CGFloat(image.width) * scale).rounded())), h = max(1, Int((CGFloat(image.height) * scale).rounded()))
+  guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+        let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue) else { return nil }
+  c.interpolationQuality = .high
+  c.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+  return c.makeImage()
 }
 
 /// Memory macOS counts against us now, in MB.

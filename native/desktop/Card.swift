@@ -50,7 +50,7 @@ final class CardView: NSView {
     cropBox = .zero
     var y = max(titleBox.maxY, detailBox.maxY) + 12
     if let c = q.crop, c.size.width > 0, c.size.height > 0 {
-      let room = maxHeight - y - 16 - buttons, s = min(1, wide / c.size.width, 150 / c.size.height)
+      let room = maxHeight - y - 16 - buttons, s = min(1, wide / c.size.width, 260 / c.size.height)
       // The text goes first: a picture that no longer fits gets smaller, and one too small to tell anything is left out.
       if c.size.height * s <= room || room >= CardView.leastCrop {
         let fit = min(s, room / c.size.height)
