@@ -22,6 +22,7 @@ macOS may later turn a permission off, or ask about Screen Recording again. The 
 An agent asks before it pays, sends, publishes, deletes, logs in, installs or signs something; before it acts in
 System Settings, a terminal, a code editor or claude-manager itself; and when it cannot tell what a button, Enter or a
 shortcut will do. A question shows the whole text to be typed, so such a step takes at most 500 characters at a time.
+The question shows the part of the window around the button; click or tap the picture to see the whole window.
 **Yes, this once** covers that one step. After **No**, the same step is refused for 10 minutes. With no
 answer in 10 minutes the step is not done, and you can ask the agent for it again at once.
 
@@ -33,7 +34,7 @@ You always type passwords yourself.
 ## Stop, Esc and your own mouse
 
 - **Stop** on the page, or **Esc** on the Mac, ends it. No agent can use the Mac until you press **Allow again**
-  (on this Mac you confirm that on the card).
+  (on this Mac you confirm that on the card). The page says who was stopped, when, and which step was not done.
   If the page loses its connection while an agent holds the Mac, use **Esc**.
 - Move the mouse or type, and the agent pauses. After 5 quiet seconds it may go on, after looking at the screen again.
 - A locked Mac: the agent waits. It does not wake or unlock it.

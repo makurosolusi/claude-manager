@@ -49,9 +49,9 @@ function statusFor(req: Request, v: DesktopView): DesktopStatus {
     const { crop: _crop, detail: _detail, ...ask } = v.ask;
     status.ask = ask;
   }
-  if (caller) status.notDone = null; // what he refused, and until when, is told on the owner's page only
+  if (caller) status.notDone = status.halted = null; // what he refused or stopped is told on the owner's page only
   if (!isPrivacy()) return status;
-  return { ...status, ask: status.ask && { ...status.ask, name: "" }, action: status.action && { ...status.action, name: "" }, notDone: null };
+  return { ...status, ask: status.ask && { ...status.ask, name: "" }, action: status.action && { ...status.action, name: "" }, notDone: null, halted: null };
 }
 
 /** The call, or what is wrong with it in words for the agent. */

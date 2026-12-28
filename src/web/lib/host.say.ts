@@ -44,10 +44,16 @@ function asked(origin: string, wants = ""): { detail?: string } {
 
 /** The words of the Desktop items: what a question is about to do ("other" for a verb this page does not know), and the macOS permissions. */
 const DESKTOP = words<Record<string, string>>(
-  { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", other: "Use", ax: "Accessibility", screen: "Screen Recording" },
-  { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", other: "Pakai", ax: "Aksesibilitas", screen: "Perekaman Layar" },
+  { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", typeIn: "Type", key: "Press", other: "Use", ax: "Accessibility", screen: "Screen Recording" },
+  { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", typeIn: "Ketik", key: "Tekan", other: "Pakai", ax: "Aksesibilitas", screen: "Perekaman Layar" },
 );
 const desktopVerb = (t: Record<string, string>, verb = ""): string => t[Object.hasOwn(t, verb) && verb !== "ax" && verb !== "screen" ? verb : "other"]!;
+/** A name that is empty or only repeats the app's is left out, as in askTitle (src/server/desktop.say.ts). */
+function desktopAsk(t: Record<string, string>, f: { verb?: string; name: string; app: string }, at: "in" | "di"): string {
+  const own = f.name.trim().toLowerCase();
+  if (own && own !== f.app.trim().toLowerCase()) return `${desktopVerb(t, f.verb)} "${f.name}" ${at} ${f.app}?`;
+  return `${f.verb === "type" ? t.typeIn : desktopVerb(t, f.verb)} ${at} ${f.app}?`;
+}
 /** A permission this page does not know is not named at all. */
 const lostGrant = (which: string, line: (name: string) => string, t: Record<string, string>): { detail?: string } =>
   which === "ax" || which === "screen" ? { detail: line(t[which]!) } : {};
@@ -63,7 +69,7 @@ export const NEED_SAY = words(
     browser: (f: { agent: string | null; why: string }) => ({ title: `${f.agent === null ? "Your browser" : `${f.agent}'s browser`} needs you`, detail: reason(f.why) }),
     "browser-click": (f: { agent: string | null; name: string }) => ({ title: `${f.agent === null ? "Your browser" : `${f.agent}'s browser`} needs you`, detail: gateQuestion(f.name) }),
     "browser-ask": (f: { agent: string | null; origin: string; wants: string }) => ({ title: `${f.agent === null ? "Your browser" : `${f.agent}'s browser`} needs you`, ...asked(f.origin, f.wants) }),
-    "desktop-click": (f: { agent: string | null; verb?: string; name: string; app: string }) => ({ title: `${f.agent ?? "An agent"} asks about this Mac`, detail: `${desktopVerb(DESKTOP("en"), f.verb)} "${f.name}" in ${f.app}?` }),
+    "desktop-click": (f: { agent: string | null; verb?: string; name: string; app: string }) => ({ title: `${f.agent ?? "An agent"} asks about this Mac`, detail: desktopAsk(DESKTOP("en"), f, "in") }),
     "desktop-grant": (f: { which: string }) => ({ title: "Mouse & keyboard needs a permission", ...lostGrant(f.which, (name) => `macOS turned off ${name}.`, DESKTOP("en")) }),
     "question-no-permission": { detail: "Your answer does not allow a push or release by itself." },
     "task-to-check": { detail: "Finished, waits for your check." },
@@ -87,7 +93,7 @@ export const NEED_SAY = words(
     browser: (f) => ({ title: f.agent === null ? "Browser Anda menunggu Anda" : `Browser ${f.agent} menunggu Anda`, detail: reason(f.why) }),
     "browser-click": (f) => ({ title: f.agent === null ? "Browser Anda menunggu Anda" : `Browser ${f.agent} menunggu Anda`, detail: gateQuestion(f.name) }),
     "browser-ask": (f) => ({ title: f.agent === null ? "Browser Anda menunggu Anda" : `Browser ${f.agent} menunggu Anda`, ...asked(f.origin, f.wants) }),
-    "desktop-click": (f) => ({ title: `${f.agent ?? "Agent"} bertanya soal Mac ini`, detail: `${desktopVerb(DESKTOP("id"), f.verb)} "${f.name}" di ${f.app}?` }),
+    "desktop-click": (f) => ({ title: `${f.agent ?? "Agent"} bertanya soal Mac ini`, detail: desktopAsk(DESKTOP("id"), f, "di") }),
     "desktop-grant": (f) => ({ title: "Mouse dan keyboard perlu izin", ...lostGrant(f.which, (name) => `macOS mematikan ${name}.`, DESKTOP("id")) }),
     "question-no-permission": { detail: "Jawaban Anda tidak otomatis mengizinkan push atau rilis." },
     "task-to-check": { detail: "Selesai, menunggu pemeriksaan Anda." },

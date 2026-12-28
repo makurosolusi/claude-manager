@@ -2,8 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { Square } from "lucide-react";
 import { DESKTOP_ID, type DesktopStatus } from "../../desktop/desktop.types.ts";
 import { BrowserCanvas } from "@/components/browser.canvas.lazy.tsx";
+import { Lightbox, type LightboxImage } from "@/components/chat.lightbox.tsx";
+import { PictureButton } from "@/components/picture.button.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { actionLine, agoShort,queueLine, SAY, SEEN_URL, type DesktopView, type Run } from "@/lib/desktop.ts";
+import { actionLine, agoShort, queueLine, SAY, SEEN_URL, seenPicture, type DesktopView, type Run } from "@/lib/desktop.ts";
+import { fmtClock } from "@/lib/format.ts";
 import { usePhone } from "@/lib/phone.use.ts";
 import { useBrowserFeed, useOnScreen } from "@/lib/use.browser.feed.hooks.ts";
 
@@ -18,7 +21,12 @@ export function DesktopWho({ status, view, run }: { status: DesktopStatus; view:
   return (
     <div className="flex items-center gap-3">
       <div className="min-w-0 flex-1">
-        {status.user && <p className="truncate font-medium" title={status.user.name}>{status.user.name}</p>}
+        {status.user && (
+          <p className="flex items-baseline gap-2">
+            <span className="min-w-0 truncate font-medium" title={status.user.name}>{status.user.name}</span>
+            {status.since !== null && <span className="shrink-0 text-sm font-normal text-muted-foreground">{t.since(fmtClock(new Date(status.since)))}</span>}
+          </p>
+        )}
         {/* "Now" only while it is going on: a question, a pause, a lock or a lost permission means it is over. */}
         {status.action && status.state === "working" && !status.lost && <p className="line-clamp-2 break-words text-sm text-muted-foreground">{t.action} {actionLine(status.action)}</p>}
         {status.queue.length > 0 && <p className="line-clamp-2 break-all text-xs text-muted-foreground">{t.next} {queueLine(status.queue.map((a) => a.name))}</p>}
@@ -54,14 +62,21 @@ export function DesktopPicture({ status, now }: { status: DesktopStatus; now: nu
   const [broken, setBroken] = useState<number | null>(null);
   const seen = status.seen && status.seen.at !== broken ? status.seen : null;
   const caption = seen ? t.seen(seen.app, agoShort(now - seen.at)) : null;
+  // Kept as it was pressed: the next status read may name a newer picture.
+  const [viewed, setViewed] = useState<LightboxImage | null>(null);
   return (
     <figure className="flex min-w-0 flex-col gap-1">
       {/* A whole screen's height only once there is something to show; an empty one reads as broken. */}
       <div className={`flex w-full items-center justify-center overflow-hidden rounded-lg bg-muted ${status.canWatch || seen ? "aspect-[16/10] max-h-[70vh]" : "h-40"}`}>
         {status.canWatch ? <LivePicture />
-          : seen ? <img src={`${SEEN_URL}?at=${seen.at}`} alt={caption!} onError={() => setBroken(seen.at)} className="size-full object-contain" />
+          : seen ? (
+            <PictureButton name={caption!} onOpen={() => setViewed(seenPicture(`${SEEN_URL}?at=${seen.at}`, caption!))} pinned className="size-full">
+              <img src={`${SEEN_URL}?at=${seen.at}`} alt={caption!} onError={() => setBroken(seen.at)} className="size-full object-contain" />
+            </PictureButton>
+          )
           : <p className="px-3 text-center text-sm text-muted-foreground">{t.nothing}</p>}
       </div>
+      {viewed && <Lightbox images={[viewed]} start={0} onClose={() => setViewed(null)} />}
       {/* The line is there without a caption too, so it takes no new space later. */}
       <figcaption className="h-4 truncate text-xs text-muted-foreground" title={caption ?? undefined}>{status.canWatch ? t.live : caption}</figcaption>
     </figure>

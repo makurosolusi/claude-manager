@@ -8,13 +8,14 @@ import { detailLine } from "../src/server/desktop.say.ts";
 import { DesktopScreen } from "../src/web/pages/desktop.page.tsx";
 import { loadSession } from "../src/web/lib/api.write.ts";
 import { createDesktopStore, SAY } from "../src/web/lib/desktop.ts";
+import { fmtClock } from "../src/web/lib/format.ts";
 import { useTempHome } from "./test.home.ts";
 
 // The Desktop page's own requests against the real route, with only the broker faked.
 
 useTempHome();
 const TOKEN = "qa-token";
-const off: DesktopView = { state: "off", grants: { ax: false, screen: false }, lost: null, hint: null, user: null, queue: [], action: null, ask: null, notDone: null, seen: null };
+const off: DesktopView = { state: "off", grants: { ax: false, screen: false }, lost: null, hint: null, user: null, since: null, queue: [], action: null, ask: null, notDone: null, seen: null, halted: null };
 const saved = { fetch: globalThis.fetch, warn: console.warn, broker: desktopApiDeps.broker };
 
 afterEach(() => {
@@ -131,13 +132,13 @@ test("the question says what will be typed, pressed or where a drag ends", () =>
     expect([detailLine(detail, "en"), detailLine(detail, "id")]).toEqual([en, id]);
     const html = screen(asking(detail));
     // Under the agent's name, above the picture, breaking inside long words.
-    expect(html).toMatch(/>Theo<\/p><p class="whitespace-pre-wrap break-words text-sm leading-5">[^<]*<\/p><\/div><img/);
+    expect(html).toMatch(/>Theo<\/p><p class="whitespace-pre-wrap break-words text-sm leading-5">[^<]*<\/p><\/div><button[^>]*><img/);
     expect(html).toContain(id);
   }
 });
 
 test("a question without a detail has no line for it", () => {
-  expect(screen(asking())).toMatch(/>Theo<\/p><\/div><img/);
+  expect(screen(asking())).toMatch(/>Theo<\/p><\/div><button[^>]*><img/);
 });
 
 /** The page as drawn in `lang`, without the closed Turn off dialog. */
@@ -179,7 +180,8 @@ test("a question scrolls nothing and cuts nothing: every text wraps", () => {
   const name = "n".repeat(300);
   const text = "x".repeat(500);
   const html = shown("en", { ...asking({ kind: "text", text }), ask: { ...asking({ kind: "text", text }).ask, name, agent: { id: "a", name } } });
-  const card = html.slice(html.indexOf('role="group"'), html.indexOf("<figure"));
+  // The words only: the picture's button clips its own corners.
+  const card = html.slice(html.indexOf('role="group"'), html.indexOf("<figure")).replace(/<button type="button" aria-label="Enlarge .*?<\/button>/, "");
   expect(card).not.toMatch(/max-h-(18|30)|overflow-|truncate|line-clamp/);
   expect(card).toContain(`Text: “${text}”`);
   expect(card.match(/break-words/g)).toHaveLength(3);
@@ -188,9 +190,9 @@ test("a question scrolls nothing and cuts nothing: every text wraps", () => {
 test("the asking agent's name is said once: not in the card when it already stands above", () => {
   const holder = shown("en", { ...asking(), user: { id: "a", name: "Theo" } });
   expect(holder.split(">Theo<").length - 1).toBe(1);
-  expect(holder).toMatch(/Type into &quot;Body&quot; in Mail\?<\/p><\/div><img/);
+  expect(holder).toMatch(/Type into &quot;Body&quot; in Mail\?<\/p><\/div><button[^>]*><img/);
   const other = shown("en", { ...asking(), user: { id: "b", name: "Ana" } });
-  expect(other).toMatch(/>Theo<\/p><\/div><img/);
+  expect(other).toMatch(/>Theo<\/p><\/div><button[^>]*><img/);
 });
 
 const lineBar = { en: "To stop the agent, press Esc on the Mac.", id: "Untuk menghentikan agent, tekan Esc di Mac." };
@@ -244,8 +246,35 @@ for (const lang of ["en", "id"] as const) {
     const [header, card] = html.split('data-slot="card"') as [string, string];
     expect(header).toContain(`>${SAY().turnOff}</button>`);
     expect(header).not.toContain(SAY().allowAgain + "</button>");
-    expect(card).toContain("flex flex-col items-start gap-2");
-    expect(card).toMatch(new RegExp(`${SAY().allowNext}</p><button[^>]*>${SAY().allowAgain}</button>`));
+    expect(card).toContain("flex flex-wrap items-center gap-x-3 gap-y-2");
+    expect(card).toMatch(new RegExp(`${SAY().allowAgain}</button><p class="min-w-0 flex-1 basis-56 text-sm">${SAY().allowNext}</p>`));
+  });
+
+  test(`off in ${lang}: Turn on stands before its sentence in the card, the header has no button`, () => {
+    setCurrentLang(lang);
+    const [header, card] = drawn({ state: "off" }).split('data-slot="card"') as [string, string];
+    expect(header).not.toContain("<button");
+    expect(card).toMatch(new RegExp(`${SAY().turnOn}</button><p class="min-w-0 flex-1 basis-56 text-sm">${SAY().offNext}</p>`));
+  });
+
+  test(`the holder in ${lang}: since when stands after a long name that is cut`, () => {
+    setCurrentLang(lang);
+    const name = "n".repeat(200);
+    const since = new Date(2026, 0, 1, 13, 39).getTime();
+    const html = drawn({ state: "working", user: { id: "a", name }, since });
+    const time = `${lang === "en" ? "since" : "sejak"} ${fmtClock(new Date(since))}`;
+    expect(html).toContain(`<span class="min-w-0 truncate font-medium" title="${name}">${name}</span><span class="shrink-0 text-sm font-normal text-muted-foreground">${time}</span>`);
+    expect(html).toContain(`${SAY().stop}</button>`);
+  });
+
+  test(`a name equal to the app's in ${lang}: the question and the Now line say the app once`, () => {
+    setCurrentLang(lang);
+    const line = lang === "en" ? "Type in Terminal" : "Ketik di Terminal";
+    const card = shown(lang, { ...asking(), ask: { ...asking().ask, name: "Terminal", app: "Terminal" } });
+    expect(card).toContain(`aria-label="${line}?"`);
+    setCurrentLang(lang);
+    const now = drawn({ state: "working", action: { verb: "type", name: " terminal ", app: "Terminal" }, user: { id: "a", name: "Theo" } });
+    expect(now).toContain(`${SAY().action} ${line}<`);
   });
 
   test(`live picture in ${lang} says it is live`, () => {
@@ -277,6 +306,6 @@ test("the page calls itself Mouse & keyboard, never Desktop, in both languages",
 
 test("off with a hint has no card; off without one and unsupported keep theirs", () => {
   for (const hint of ["reset-failed", "no-service"] as const) expect(screen({ hint })).not.toContain('data-slot="card"');
-  expect(screen({})).toContain("Tekan Nyalakan.");
+  expect(screen({})).toContain("Setelah itu, nyalakan dua sakelar di macOS.");
   expect(screen({ state: "unsupported" })).toContain("macOS 14");
 });

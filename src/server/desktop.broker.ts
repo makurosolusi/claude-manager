@@ -26,6 +26,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   const asks = createAsks(deps.now);
   let lock = createLock(deps.now);
   let lastHolder: string | null = null;
+  let since: number | null = null;
   /** Who had the Mac last, also while it is free. */
   let lastAgent: string | null = null;
   /** Turned on after it was off, and no proven helper has answered since. */
@@ -39,6 +40,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   let pausedUntil = 0;
   let lockedHeard = false;
   let stoppedHere = false;
+  let halted: DesktopStatus["halted"] = null;
   /** The helper still has to be told that he allowed it again. */
   let resumeDue = false;
   let stopSent: Promise<unknown> = Promise.resolve();
@@ -173,6 +175,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const isOn = on();
     if (wasOn && !isOn) turnedOff();
     wasOn = isOn;
+    if (!isOn) halted = null;
     if (isOn && !stoppedHere && deps.stopped.read()) {
       stoppedHere = true; // by another process, or before the restart
       halt();
@@ -192,6 +195,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (id === lastHolder) return;
     lastHolder = id;
     snap = action = null;
+    since = id === null ? null : deps.now();
     if (id === null) {
       freedAt = deps.now();
       return;
@@ -227,7 +231,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     asks.clear();
     allowCard = drawnOn = null;
     lock = createLock(deps.now);
-    lastHolder = null;
+    lastHolder = since = null;
     snap = seen = action = null;
     pausedUntil = 0;
     resumeDue = false;
@@ -250,8 +254,12 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const first = !isStopped();
     if (enabled || broken) stoppedHere = true;
     justEnabled = false; // a Stop pressed after turning on is not lifted by it
+    const q = asks.open();
+    const who = lock.holder()?.name ?? q?.agent.name;
+    const was = who === undefined ? null : { name: who, at: deps.now(), undone: q ? q.name : null };
     halt();
     if (!stoppedHere) return;
+    if (first) halted = was;
     try {
       deps.stopped.write();
     } catch (err) {
@@ -263,6 +271,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   /** The setting was turned off elsewhere (another process, a hand in config.json). */
   function turnedOff() {
     justEnabled = false;
+    halted = null;
     halt();
     link.close();
     setup.reset();
@@ -272,6 +281,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   function lift() {
     deps.stopped.clear();
     stoppedHere = false;
+    halted = null;
     allowCard = null;
     resumeDue = true;
   }
@@ -563,10 +573,22 @@ export function createDesktopBroker(deps: BrokerDeps) {
   /** Its request was closed: nothing is done for it, and nobody reads this. */
   const nobodyWaits = () => refusal("see-first");
 
+  /** The command only knows a role; the owner knows the call name. */
+  function known({ id, name }: Agent): Agent {
+    try {
+      const called = deps.nameOf({ id, name });
+      logOnce("read the agent's name", null);
+      return { id, name: called };
+    } catch (err) {
+      logOnce("read the agent's name", err);
+      return { id, name };
+    }
+  }
+
   /** `signal`: the command stopped waiting. What was sent to the helper before that runs to its end. */
   async function agentCall(call: AgentCall, signal?: AbortSignal): Promise<ActResult> {
     if (on()) wake();
-    const agent: Agent = { id: call.agent.id, name: call.agent.name };
+    const agent = known(call.agent);
     if (call.do === "release") return release(agent);
     if (call.do === "wait") return waitFor(agent);
     const refused = await admit(agent);
@@ -647,8 +669,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
     sync();
     return {
       state: state(), grants: setup.grants() ?? { ax: false, screen: false }, lost: setup.lost(), hint: hint(),
-      user: lock.holder(), queue: lock.queue(), action, ask: asks.open(), notDone: asks.notDone(),
-      seen: seen && { at: seen.at, app: seen.app },
+      user: lock.holder(), since, queue: lock.queue(), action, ask: asks.open(), notDone: asks.notDone(),
+      seen: seen && { at: seen.at, app: seen.app }, halted,
     };
   }
 

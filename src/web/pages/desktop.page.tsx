@@ -9,7 +9,7 @@ import { PageHeader } from "@/components/page.header.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Card, CardContent } from "@/components/ui/card.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
-import { notDoneLine, SAY, sentence, useDesktop, type DesktopView, type Run } from "@/lib/desktop.ts";
+import { haltedLine, notDoneLine, SAY, sentence, useDesktop, type DesktopView, type Run } from "@/lib/desktop.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import { useLine } from "@/lib/line.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
@@ -26,9 +26,18 @@ function MainButton({ view, run, onTurnOff }: { view: DesktopView; run: Run; onT
   const turnOff = <Button variant="ghost" busy={busy("disable")} onClick={onTurnOff}>{t.turnOff}</Button>;
   if (s.hint === "reset-failed") return <Button busy={busy("disable")} onClick={() => run("disable")}>{t.tryAgain}</Button>;
   if (s.hint === "no-service") return <Button busy={busy("setup")} onClick={() => run("setup")}>{t.setUp}</Button>;
-  if (s.state === "off") return <Button busy={busy("enable")} onClick={() => run("enable")}>{t.turnOn}</Button>;
   if (s.state === "stopped" || s.state === "ready" || s.state === "needs-grant") return turnOff;
   return null;
+}
+
+/** A button and what comes of it on one row; on a narrow phone the sentence goes under the button. */
+function ButtonRow({ label, text, busy, onClick }: { label: string; text: string; busy: boolean; onClick: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <Button className="shrink-0" busy={busy && "run"} onClick={onClick}>{label}</Button>
+      <p className="min-w-0 flex-1 basis-56 text-sm">{text}</p>
+    </div>
+  );
 }
 
 export function DesktopScreen({ view, run, now, lineLost = false }: { view: DesktopView; run: Run; now: number; lineLost?: boolean }) {
@@ -54,13 +63,9 @@ export function DesktopScreen({ view, run, now, lineLost = false }: { view: Desk
         <Card className="gap-0 py-4">
           <CardContent className="flex flex-col gap-3 px-4">
             {s.notDone && !idle && <p className="break-words text-sm text-muted-foreground">{notDoneLine(s.notDone, now)}</p>}
-            {s.state === "stopped" && (
-              <div className="flex flex-col items-start gap-2">
-                <p className="text-sm">{t.allowNext}</p>
-                <Button busy={view.pending.has("allow") && "run"} onClick={() => run("allow")}>{t.allowAgain}</Button>
-              </div>
-            )}
-            {s.state === "off" && <p className="text-sm">{t.offNext}</p>}
+            {s.state === "stopped" && s.halted && <p className="break-words text-sm text-muted-foreground">{haltedLine(s.halted)}</p>}
+            {s.state === "stopped" && <ButtonRow label={t.allowAgain} text={t.allowNext} busy={view.pending.has("allow")} onClick={() => run("allow")} />}
+            {s.state === "off" && <ButtonRow label={t.turnOn} text={t.offNext} busy={view.pending.has("enable")} onClick={() => run("enable")} />}
             {s.state === "unsupported" && <p className="text-sm">{t.unsupportedNext}</p>}
             <DesktopWho status={s} view={view} run={run} />
             {s.state === "asking" && s.ask && <DesktopAsk ask={s.ask} canAnswer={s.canAnswer} view={view} run={run} />}

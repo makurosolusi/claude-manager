@@ -7,9 +7,10 @@ import { type DesktopDeps, desktopAppPath, disableDesktop, type DisableResult, e
 import type { Act, ActResult, Agent, AgentCall, DesktopNote, Grants, Probe, Reason, Target } from "../src/desktop/desktop.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { createDesktopBroker, desktop } from "../src/server/desktop.broker.ts";
+import { hostStatePath } from "../src/host/host.paths.ts";
 import { type BrokerDeps, realBrokerDeps } from "../src/server/desktop.deps.ts";
 import { askTitle, detailLine } from "../src/server/desktop.say.ts";
-import { SAY } from "../src/web/lib/desktop.ts";
+import { askLine, SAY } from "../src/web/lib/desktop.ts";
 import { useTempHome } from "./test.home.ts";
 import { expectMode } from "./test.platform.ts";
 
@@ -94,6 +95,7 @@ function makeRig(over: Partial<BrokerDeps> = {}) {
     },
     supported: () => true,
     supervised: () => true,
+    nameOf: (agent) => agent.name,
     config() {
       if (rig.configBroken) throw new Error("config.json: broken");
       return rig.config;
@@ -285,6 +287,35 @@ test("Stop closes an open question: a later Yes finds nothing", async () => {
   expect(r.rig.note).toBeNull();
   expect(r.broker.answer(held.id, true)).toBe(false);
   expect(why(await wait(r))).toBe("stopped");
+});
+
+test("Stop keeps who was stopped, when and which question was left; Allow again and turning off forget it", async () => {
+  const r = makeRig();
+  await ask(r);
+  r.broker.stop();
+  const first = { name: "Alpha", at: 1_000_000, undone: "Send" };
+  expect(r.broker.view().halted).toEqual(first);
+  r.rig.skip(MIN);
+  r.broker.stop();
+  expect(r.broker.view().halted).toEqual(first);
+  await r.broker.allow(true);
+  expect(r.broker.view().halted).toBeNull();
+  await see(r);
+  r.broker.stop();
+  expect(r.broker.view().halted).toEqual({ name: "Alpha", at: 1_000_000 + MIN, undone: null });
+  await r.broker.disable();
+  expect(r.broker.view().halted).toBeNull();
+});
+
+test("Stop with nobody on the Mac stops nobody; turned off elsewhere forgets it", async () => {
+  const idle = makeRig();
+  idle.broker.stop();
+  expect(idle.broker.view()).toMatchObject({ state: "stopped", halted: null });
+  const r = makeRig();
+  await see(r);
+  r.broker.stop();
+  r.rig.config = { ...r.rig.config, enabled: false };
+  expect(r.broker.view().halted).toBeNull();
 });
 
 test("Stop answers three waiting agents at once, with a dead helper too", async () => {
@@ -1110,6 +1141,63 @@ test("every refusal says what the agent does next", async () => {
   for (const reason of all) expect(refusal(reason).message).toMatch(/Wait|wait|Run|run|report|owner|You are number|Do not/);
 });
 
+// ---- the name he knows, and since when ----
+
+test("a name that only repeats the app's is not said twice", () => {
+  const ask = { verb: "type" as const, name: "Terminal", app: "Terminal" };
+  expect([askTitle(ask, "en"), askTitle(ask, "id")]).toEqual(["Type in Terminal?", "Ketik di Terminal?"]);
+  const bare = { ...ask, verb: "click" as const, name: "" };
+  expect([askTitle(bare, "en"), askTitle(bare, "id")]).toEqual(["Click in Terminal?", "Klik di Terminal?"]);
+  expect(askTitle({ verb: "click", name: "Send", app: "Mail" }, "en")).toBe('Click "Send" in Mail?');
+});
+
+test("the name the owner knows goes to the status, the queue, the question, the audit and the note", async () => {
+  const names: Record<string, string> = { [A.id]: "Amel", [B.id]: "Central" };
+  const r = makeRig({ nameOf: (agent) => names[agent.id] ?? agent.name });
+  const held = await ask(r, { ...A, name: "manager" });
+  await wait(r, { ...B, name: "manager" });
+  expect(held.agent).toEqual({ id: A.id, name: "Amel" });
+  expect(r.broker.view()).toMatchObject({ user: { id: A.id, name: "Amel" }, queue: [{ id: B.id, name: "Central" }] });
+  expect(r.rig.last("card")).toMatchObject({ agent: "Amel" });
+  expect(r.rig.note!.agent!.name).toBe("Amel");
+  expect(r.rig.audits.at(-1)!.agent!.name).toBe("Amel");
+});
+
+test("a name that cannot be read leaves the sent one, and the call goes through", async () => {
+  const r = makeRig({ nameOf: () => { throw new Error("invalid host state"); } });
+  await see(r);
+  await see(r);
+  expect(r.broker.view().user).toEqual(A);
+  expect(logged).toEqual(["desktop: read the agent's name: invalid host state"]);
+});
+
+test("the real name source: the call name, Central's name, else what was sent", () => {
+  const { nameOf } = realBrokerDeps();
+  const unknown = { id: "5fcdb4fc", name: "agent 5fcdb4fc" };
+  expect(nameOf(unknown)).toBe("agent 5fcdb4fc");
+  mkdirSync(dirname(hostStatePath()), { recursive: true });
+  const managers = [{ id: "m1", callName: "amel" }, { id: "c1", callName: "lena", central: true }, { id: "m2", callName: "  " }];
+  writeFileSync(hostStatePath(), JSON.stringify({ version: 1, managers, pins: {} }));
+  expect(["m1", "c1", "m2", unknown.id].map((id) => nameOf({ id, name: "manager" }))).toEqual(["Amel", "Central", "manager", "manager"]);
+});
+
+test("since is when the holder took the Mac, not when it last acted", async () => {
+  const r = makeRig();
+  expect(r.broker.view().since).toBeNull();
+  await see(r);
+  const took = r.broker.view().since!;
+  r.rig.skip(4_000);
+  await see(r);
+  await wait(r, B);
+  expect(r.broker.view().since).toBe(took);
+  r.rig.skip(4_000);
+  await r.broker.agent({ agent: A, do: "release" });
+  await wait(r, B);
+  expect(r.broker.view()).toMatchObject({ user: B, since: took + 8_000 });
+  r.broker.stop();
+  expect(r.broker.view().since).toBeNull();
+});
+
 // ---- the rest ----
 
 test("the live picture: off is told by its code, and no picture leaves after turning off", async () => {
@@ -1125,6 +1213,9 @@ test("the card says what the page says, in both languages", () => {
   for (const lang of ["en", "id"] as const) {
     setCurrentLang(lang);
     for (const verb of ["click", "drag", "scroll", "type", "key"] as const) {
+      for (const name of ["Send", "", "  ", "Mail", " mail "]) {
+        expect(askTitle({ verb, name, app: "Mail" }, lang)).toBe(askLine(verb, name, "Mail"));
+      }
       expect(askTitle({ verb, name: "Send", app: "Mail" }, lang)).toBe(SAY().question(SAY().verb[verb], "Send", "Mail"));
     }
     for (const detail of [{ kind: "text", text: "halo" }, { kind: "keys", text: "cmd+s" }, { kind: "to", text: "Trash" }] as const) {

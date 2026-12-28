@@ -85,6 +85,23 @@ describe("Needs you", () => {
     }
   });
 
+  test("a name that is empty or only repeats the app's is left out, on the host as on the page", async () => {
+    const r = rig();
+    const cases = [
+      ["type", "Terminal", "Terminal", "Type in Terminal?"],
+      ["click", "", "Mail", "Click in Mail?"],
+      [null, "Terminal", "Terminal", "Use in Terminal?"],
+      ["key", " terminal ", "Terminal", "Press in Terminal?"],
+      ["click", "Send", "Mail", 'Click "Send" in Mail?'],
+    ] as const;
+    for (const [verb, name, app, detail] of cases) {
+      writeDesktopNote({ ...ask, verb, name, app });
+      const [item] = await r.list();
+      expect(item!.detail).toBe(detail);
+      expect(NEED_SAY("en")["desktop-click"]!(item!.say!.facts as never)).toEqual({ title: item!.title, detail });
+    }
+  });
+
   test("a lost permission, known or not", async () => {
     const r = rig();
     for (const which of ["ax", "screen", "camera", "constructor"]) {

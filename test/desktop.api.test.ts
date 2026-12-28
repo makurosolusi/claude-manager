@@ -48,7 +48,7 @@ beforeEach(() => {
     see: { snap: { id: "snap-1", app: "Mail", nodes: [], image: Buffer.from("jpeg").toString("base64") } }, probe: { probe: PROBE },
   };
   const deps: BrokerDeps = {
-    now: () => 1_000_000, every: () => () => {}, supported: () => supported, supervised: () => true, config: () => ({ enabled, lang: "en" }), version: () => "1",
+    now: () => 1_000_000, every: () => () => {}, supported: () => supported, supervised: () => true, nameOf: (agent) => agent.name, config: () => ({ enabled, lang: "en" }), version: () => "1",
     async connect(onEvent) {
       emit = onEvent;
       return { call: async <T>(m: HelperMethod) => (calls.push(m), (typeof replies[m] === "function" ? replies[m]() : (replies[m] ?? {})) as T), close() {} };
@@ -133,6 +133,16 @@ test("agents and callers in this process may only ask, stop, turn off and say No
   expect(await post("stop", {}, { by: "manager:abcdef123456" })).toMatchObject({ status: 200, body: { state: "stopped" } });
   expect((await post("allow", {}, { by: "manager:abcdef123456" })).status).toBe(403);
   expect(await post("disable", {}, { by: "manager:abcdef123456" })).toMatchObject({ status: 200, body: { state: "off" } });
+});
+
+test("who was stopped is told on the owner's page only, never to an agent or in privacy mode", async () => {
+  await openQuestion();
+  expect(await post("stop", {}, { by: "manager:abcdef123456" })).toMatchObject({ status: 200, body: { halted: null } });
+  const read = async (from?: From) => ((await (await get("/api/desktop", from)).json()) as Record<string, unknown>).halted;
+  expect(await read()).toEqual({ name: AGENT.name, at: 1_000_000, undone: "Send" });
+  expect(await read({ by: "manager:abcdef123456" })).toBeNull();
+  setPrivacy(true);
+  expect(await read()).toBeNull();
 });
 
 test("a write without the page's token or from another site does not count", async () => {

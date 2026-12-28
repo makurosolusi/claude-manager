@@ -9,12 +9,14 @@ const CARD = words(
   {
     verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press" } satisfies Record<Act["verb"], string>,
     question: (verb: string, name: string, app: string) => `${verb} "${name}" in ${app}?`,
+    nameless: (verb: string, app: string) => `${verb} in ${app}?`, typeIn: "Type",
     detail: { text: "Text", keys: "Shortcut", to: "To" } satisfies Record<AskDetail["kind"], string>,
     allow: "Let agents use this Mac again?",
   },
   {
     verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan" },
     question: (verb, name, app) => `${verb} "${name}" di ${app}?`,
+    nameless: (verb, app) => `${verb} di ${app}?`, typeIn: "Ketik",
     detail: { text: "Teks", keys: "Shortcut", to: "Ke" },
     allow: "Izinkan agent memakai Mac ini lagi?",
   },
@@ -27,7 +29,13 @@ export function detailLine(detail: AskDetail, lang: Lang): string {
   return `${say.detail[detail.kind]}: ${text}`;
 }
 
-export const askTitle = (ask: Pick<Ask, "verb" | "name" | "app">, lang: Lang): string => CARD(lang).question(CARD(lang).verb[ask.verb], ask.name, ask.app);
+/** A name that is empty or only repeats the app's is left out, so the app is not said twice. */
+export function askTitle({ verb, name, app }: Pick<Ask, "verb" | "name" | "app">, lang: Lang): string {
+  const say = CARD(lang);
+  const own = name.trim().toLowerCase();
+  if (own && own !== app.trim().toLowerCase()) return say.question(say.verb[verb], name, app);
+  return say.nameless(verb === "type" ? say.typeIn : say.verb[verb], app);
+}
 export const allowTitle = (lang: Lang): string => CARD(lang).allow;
 
 /** For the refusals whose shared text does not say what to do now. */

@@ -156,6 +156,14 @@ function browserEntry(b: NeedsSources["browsers"][number]): Entry {
 const DESKTOP_VERB: Record<Act["verb"], string> = { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press" };
 const DESKTOP_GRANT: Record<string, string> = { ax: "Accessibility", screen: "Screen Recording" };
 
+/** A name that is empty or only repeats the app's is left out, as in askTitle (src/server/desktop.say.ts). */
+function desktopQuestion(verb: Act["verb"] | null, name: string, app: string): string {
+  const word = verb ? DESKTOP_VERB[verb] : "Use";
+  const own = name.trim().toLowerCase();
+  if (own && own !== app.trim().toLowerCase()) return `${word} "${name}" in ${app}?`;
+  return `${verb === "type" ? "Type" : word} in ${app}?`;
+}
+
 function desktopEntry(n: NonNullable<NeedsSources["desktop"]>): Entry {
   const base = { key: `desktop:${n.id}`, at: n.at, managerId: n.managerId, taskId: null };
   const name = line(n.name);
@@ -166,7 +174,7 @@ function desktopEntry(n: NonNullable<NeedsSources["desktop"]>): Entry {
   const agent = (n.agent && line(n.agent.name)) || null;
   const app = line(n.app);
   return entry("desktop", {
-    ...base, title: `${agent ?? "An agent"} asks about this Mac`, detail: `${n.verb ? DESKTOP_VERB[n.verb] : "Use"} "${name}" in ${app}?`,
+    ...base, title: `${agent ?? "An agent"} asks about this Mac`, detail: desktopQuestion(n.verb, name, app),
     ...say("desktop-click", { agent, verb: n.verb ?? "other", name, app }),
   });
 }

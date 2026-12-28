@@ -7,11 +7,14 @@ import { auditDesktop, type DesktopAudit } from "../desktop/desktop.audit.ts";
 import { connectHelper, type Helper, type HelperEvent } from "../desktop/desktop.client.ts";
 import { defaultDesktopDeps, desktopSupported, disableDesktop, type DisableResult, enableDesktop, type EnableResult, oldRowOn, resetGrant, resetLeft } from "../desktop/desktop.install.ts";
 import { clearDesktopNote, writeDesktopNote } from "../desktop/desktop.note.ts";
-import type { DesktopNote, Which } from "../desktop/desktop.types.ts";
+import type { Agent, DesktopNote, Which } from "../desktop/desktop.types.ts";
+import { personName } from "../host/manager.people.ts";
+import { loadState } from "../host/host.state.ts";
 import { type Lang, langOf } from "../lang/lang.ts";
 import { writePrivateFile } from "../mod/mod.state.ts";
 import { runTool } from "../secrets/secrets.run.ts";
 import { isSupervised } from "../service/service.units.ts";
+import { CENTRAL_NAME, isCentralRow } from "../web/lib/central.ts";
 
 // Everything the Desktop broker does outside its own memory. Tests replace all of it; loading this file does nothing.
 
@@ -22,6 +25,8 @@ export interface BrokerDeps {
   supported(): boolean;
   /** This process is the service's dashboard; the helper answers no other. */
   supervised(): boolean;
+  /** The name the owner knows this agent by, else the sent one. Throws when the host's records cannot be read. */
+  nameOf(agent: Agent): string;
   /** Throws when config.json cannot be read. */
   config(): { enabled: boolean; lang: Lang };
   connect(onEvent: (event: HelperEvent) => void): Promise<Helper>;
@@ -57,6 +62,12 @@ export const realBrokerDeps = (): BrokerDeps => ({
   },
   supported: () => desktopSupported(),
   supervised: () => isSupervised(),
+  nameOf(agent) {
+    const record = loadState().managers.find((m) => m.id === agent.id);
+    if (isCentralRow(record)) return CENTRAL_NAME;
+    const call = record?.callName?.trim();
+    return call ? personName(call) : agent.name;
+  },
   config() {
     const config = loadConfigSync();
     return { enabled: config.desktop?.enabled === true, lang: langOf(managersSettings(config).settings.ownerLanguage) };

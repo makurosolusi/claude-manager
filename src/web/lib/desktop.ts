@@ -1,6 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Act, AskDetail, DesktopStatus, Which } from "../../desktop/desktop.types.ts";
 import { words } from "../../lang/lang.ts";
+import type { LightboxImage } from "@/components/chat.lightbox.tsx";
+import { fmtClock } from "./format.ts";
 import { call, ManagersApiError } from "./managers.client.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { pollService, runService, SERVICE_SAY, serviceError, settled } from "./service.client.ts";
@@ -10,6 +12,8 @@ import { withToken } from "./speech.models.client.ts";
 
 const BASE = "/api/desktop";
 export const SEEN_URL = `${BASE}/seen`;
+/** A picture of the Mac as the viewer takes it. */
+export const seenPicture = (src: string, label: string): LightboxImage => ({ key: src, mime: "image/jpeg", label, src, noOriginal: true, file: "mac.jpg" });
 /** How often the status is read while something is going on, and while nothing is. */
 const FAST_MS = 1_000, SLOW_MS = 5_000;
 const HTTP_NOT_FOUND = 404, HTTP_CONFLICT = 409;
@@ -52,14 +56,14 @@ export const SAY = words(
   {
     title: "Mouse & keyboard",
     off: "Agents can use the mouse and keyboard of this Mac. You watch, and they ask before paying, sending or deleting.",
-    offNext: "Press Turn on. Then turn on two switches in macOS.",
+    offNext: "Then turn on two switches in macOS.",
     noService: "Mouse & keyboard needs claude-manager to start by itself on this Mac.", setUp: "Set it up",
     resetFailed: "Mouse & keyboard is off, but macOS kept the permissions. Press Try again to remove them.",
     unsupported: "Not available on this computer yet.", unsupportedNext: "Mouse & keyboard needs a Mac with macOS 14 or newer.",
     needsGrant: "Turn on two switches in macOS to finish.",
     oneSwitch: (what: string) => `Turn on one more switch in macOS: ${what}.`,
     lineLost: "No connection to the dashboard. To stop the agent, press Esc on the Mac.",
-    allowNext: "Press Allow again to let agents use the Mac.", live: "The Mac's screen, live",
+    allowNext: "Then agents can use the Mac again.", live: "The Mac's screen, live",
     saidNo: (name: string, min: number) => `Not done: ${name}. You said No; the agent can ask again in ${min} min.`,
     oldRow: "macOS shows two rows named claude-manager. Turn on the one with this icon, and turn off the other.",
     dead: (what: string) => `macOS did not accept the switch for ${what}. Press Put it right, then turn the switch on once more.`,
@@ -81,11 +85,13 @@ export const SAY = words(
     findRow: "In macOS, turn on the row called \"claude-manager\" with this icon.",
     on: "On", offState: "Off", lost: (what: string) => `macOS turned off ${what}. Turn it on again.`,
     offTitle: "Turn off Mouse & keyboard?", offBody: "Both macOS permissions are removed. To use it again, turn on both switches.",
-    next: "Next:", action: "Now:", picture: "Picture of the Mac", nothing: "The Mac's screen shows here while an agent works.",
+    since: (time: string) => `since ${time}`, next: "Next:", action: "Now:", picture: "Picture of the Mac", nothing: "The Mac's screen shows here while an agent works.",
     seen: (app: string, ago: string) => `What the agent last saw in ${app}, ${ago}`,
     secondsAgo: (n: number) => `${n} s ago`, minutesAgo: (n: number) => `${n} min ago`,
     crop: (name: string) => `The place on screen: ${name}`,
     notDone: (name: string) => `Not done: ${name}. Ask the agent again if you still want it.`,
+    stoppedWho: (name: string, time: string) => `Stopped ${name} at ${time}.`,
+    undone: (what: string) => `Not done: ${what}.`, undoneUnnamed: "Its question was not done.",
     stale: "Not up to date, trying again.", old: "Update claude-manager to use Mouse & keyboard.", loading: "Loading Mouse & keyboard",
     note: {
       failed: "That did not work. Try again in a moment.",
@@ -97,14 +103,14 @@ export const SAY = words(
   {
     title: "Mouse dan keyboard",
     off: "Agent bisa memakai mouse dan keyboard Mac ini. Anda melihatnya, dan agent bertanya dulu sebelum membayar, mengirim, atau menghapus.",
-    offNext: "Tekan Nyalakan. Lalu nyalakan dua sakelar di macOS.",
+    offNext: "Setelah itu, nyalakan dua sakelar di macOS.",
     noService: "Mouse dan keyboard perlu claude-manager berjalan otomatis di Mac ini.", setUp: "Siapkan",
     resetFailed: "Mouse dan keyboard sudah mati, tetapi macOS masih menyimpan izinnya. Tekan Coba lagi untuk menghapusnya.",
     unsupported: "Belum tersedia di komputer ini.", unsupportedNext: "Mouse dan keyboard memerlukan Mac dengan macOS 14 atau lebih baru.",
     needsGrant: "Nyalakan dua sakelar di macOS untuk menyelesaikan.",
     oneSwitch: (what) => `Tinggal satu sakelar lagi di macOS: ${what}.`,
     lineLost: "Sambungan ke dashboard terputus. Untuk menghentikan agent, tekan Esc di Mac.",
-    allowNext: "Tekan Izinkan lagi agar agent bisa memakai Mac lagi.", live: "Layar Mac, langsung",
+    allowNext: "Setelah itu agent bisa memakai Mac lagi.", live: "Layar Mac, langsung",
     saidNo: (name, min) => `Tidak dikerjakan: ${name}. Anda menjawab Tidak; agent bisa bertanya lagi dalam ${min} menit.`,
     oldRow: "macOS menampilkan dua baris bernama claude-manager. Nyalakan yang berikon ini, dan matikan yang satunya.",
     dead: (what) => `macOS belum menerima sakelar ${what}. Tekan Bereskan, lalu nyalakan sakelarnya sekali lagi.`,
@@ -126,11 +132,13 @@ export const SAY = words(
     findRow: "Di macOS, nyalakan baris bernama \"claude-manager\" dengan ikon ini.",
     on: "Aktif", offState: "Mati", lost: (what) => `macOS mematikan ${what}. Nyalakan lagi.`,
     offTitle: "Matikan Mouse dan keyboard?", offBody: "Kedua izin macOS dihapus. Untuk memakainya lagi, nyalakan kedua sakelar.",
-    next: "Berikutnya:", action: "Sekarang:", picture: "Gambar Mac", nothing: "Layar Mac tampil di sini saat agent bekerja.",
+    since: (time) => `sejak ${time}`, next: "Berikutnya:", action: "Sekarang:", picture: "Gambar Mac", nothing: "Layar Mac tampil di sini saat agent bekerja.",
     seen: (app, ago) => `Yang terakhir dilihat agent di ${app}, ${ago}`,
     secondsAgo: (n) => `${n} detik lalu`, minutesAgo: (n) => `${n} menit lalu`,
     crop: (name) => `Tempatnya di layar: ${name}`,
     notDone: (name) => `Tidak dikerjakan: ${name}. Minta agent lagi kalau masih diperlukan.`,
+    stoppedWho: (name, time) => `${name} dihentikan pukul ${time}.`,
+    undone: (what) => `Tidak dikerjakan: ${what}.`, undoneUnnamed: "Yang ditanyakannya tidak dikerjakan.",
     stale: "Data belum yang terbaru, mencoba lagi.", old: "Perbarui claude-manager untuk memakai Mouse dan keyboard.", loading: "Memuat Mouse dan keyboard",
     note: {
       failed: "Belum berhasil. Coba lagi sebentar lagi.",
@@ -152,6 +160,13 @@ export const saysLost = (state: DesktopStatus["state"]): boolean => state === "r
 export function notDoneLine({ name, again }: NonNullable<DesktopStatus["notDone"]>, now: number): string {
   const left = again === null ? 0 : again - now;
   return left > 0 ? SAY().saidNo(name, Math.ceil(left / 60_000)) : SAY().notDone(name);
+}
+
+/** Who Stop stopped, when, and what was therefore not done. */
+export function haltedLine({ name, at, undone }: NonNullable<DesktopStatus["halted"]>): string {
+  const t = SAY();
+  const rest = undone === null ? "" : undone ? t.undone(undone) : t.undoneUnnamed;
+  return [t.stoppedWho(name, fmtClock(new Date(at))), rest].filter(Boolean).join(" ");
 }
 
 /** The one status sentence under the title. */
@@ -178,12 +193,26 @@ export function sentence(s: DesktopStatus, opened: Which | null): string {
   }
 }
 
-/** What the agent is doing now. Without a name, "Type into" would have nothing to go into. */
-export function actionLine({ verb, name, app }: NonNullable<DesktopStatus["action"]>): string {
+/** A name that is empty or only repeats the app's is left out, so the app is not said twice. */
+const ownName = (name: string, app: string): string => (name.trim().toLowerCase() === app.trim().toLowerCase() || !name.trim() ? "" : name);
+
+/** Without a name, "Type into" would have nothing to go into; Indonesian "Ketik di" already ends in "di". */
+function doingLine(verb: Act["verb"], name: string, app: string): string {
   const t = SAY();
-  if (verb === "see") return t.looking(app);
-  // Indonesian "Ketik di" already ends in "di", so the nameless form starts from "Ketik".
   return t.doing(verb === "type" && !name ? t.typeIn : t.verb[verb], name, app);
+}
+
+/** The open question, in the card's words (askTitle in src/server/desktop.say.ts). */
+export function askLine(verb: Act["verb"], name: string, app: string): string {
+  const t = SAY();
+  const shown = ownName(name, app);
+  return shown ? t.question(t.verb[verb], shown, app) : `${doingLine(verb, "", app)}?`;
+}
+
+/** What the agent is doing now. */
+export function actionLine({ verb, name, app }: NonNullable<DesktopStatus["action"]>): string {
+  // Scrolling moves a window, not the element it was aimed at.
+  return verb === "see" ? SAY().looking(app) : doingLine(verb, verb === "scroll" ? "" : ownName(name, app), app);
 }
 
 /** Two names, then how many more wait. */
@@ -255,7 +284,7 @@ export function createDesktopStore(request: typeof call = pageRequest, install: 
       setupError: null,
       ...(body && "which" in body && { opened: body.which }),
       // Stop shows at once; the answer, or the next read, says what is true.
-      ...(action === "stop" && s && { status: { ...s, state: "stopped", user: null, queue: [], action: null, ask: null } }),
+      ...(action === "stop" && s && { status: { ...s, state: "stopped", user: null, since: null, queue: [], action: null, ask: null, halted: null } }),
     });
     let note: DesktopView["note"] = null;
     let answer: Partial<DesktopStatus> | null = null;

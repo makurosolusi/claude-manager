@@ -1,23 +1,27 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DesktopStatus, State } from "../src/desktop/desktop.types.ts";
 import { setCurrentLang, type Lang } from "../src/lang/lang.ts";
 import { preloadAt, renderPage } from "../src/web/app.routes.tsx";
 import { createDesktopStore, pollMs, type DesktopView } from "../src/web/lib/desktop.ts";
+import { fmtClock } from "../src/web/lib/format.ts";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
 import { DesktopScreen } from "../src/web/pages/desktop.page.tsx";
+import { installTinyDom, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
 
 const NOW = 1_000_000;
 const LONG = "A very long agent name that goes on and on for sixty chars!!";
 const ask = { id: "q1", key: "k", agent: { id: "a", name: "Theo" }, verb: "click" as const, risk: "send" as const, name: "Send", app: "Mail", crop: "AAAA", at: NOW, until: NOW + 1 };
 const status = (over: Partial<DesktopStatus> = {}): DesktopStatus => ({
-  state: "ready", grants: { ax: true, screen: true }, lost: null, hint: null, user: null, queue: [], action: null, ask: null, notDone: null, canAnswer: false, canWatch: false, seen: null, ...over,
+  state: "ready", grants: { ax: true, screen: true }, lost: null, hint: null, user: null, since: null, queue: [], action: null, ask: null, notDone: null, canAnswer: false, canWatch: false, seen: null, halted: null, ...over,
 });
 const held = { user: { id: "a", name: LONG }, action: { verb: "click" as const, name: "Send", app: "Mail" } };
 const view = (s: DesktopStatus | null, over: Partial<DesktopView> = {}): DesktopView => ({ status: s, stale: false, old: false, pending: new Set(), opened: null, note: null, setupError: null, ...over });
 const draw = (v: DesktopView) => renderToStaticMarkup(<DesktopScreen view={v} run={() => {}} now={NOW} />);
-/** The visible names of the buttons, the closed confirm dialog aside. */
-const buttons = (html: string) => [...html.split("<dialog")[0]!.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1]!.replace(/<[^>]*>/g, ""));
+/** The visible names of the buttons, the closed confirm dialog and the pictures that open the viewer aside. */
+const buttons = (html: string) => [...html.split("<dialog")[0]!.matchAll(/<button(?![^>]*aria-label="(?:Enlarge|Perbesar) )[^>]*>(.*?)<\/button>/g)].map((m) => m[1]!.replace(/<[^>]*>/g, ""));
 const INSIDE_WORDS = /helper|broker|socket|TCC/i;
 
 afterAll(() => setCurrentLang("en"));
@@ -115,12 +119,13 @@ describe("rough data and picture", () => {
     expect(html).toContain("truncate");
   });
   test("the current action is said in his language", () => {
-    const now = (verb: "click" | "type" | "see", name: string) => draw(view(status({ state: "working", ...held, action: { verb, name, app: "TextEdit" } })));
+    const now = (verb: "click" | "type" | "scroll" | "see", name: string) => draw(view(status({ state: "working", ...held, action: { verb, name, app: "TextEdit" } })));
     const cases = [
       ["click", "Save", "Click &quot;Save&quot; in TextEdit", "Klik &quot;Save&quot; di TextEdit"],
       ["see", "", "Looking at TextEdit", "Melihat TextEdit"],
       ["click", "", "Click in TextEdit", "Klik di TextEdit"],
       ["type", "", "Type in TextEdit", "Ketik di TextEdit"],
+      ["scroll", "Send", "Scroll in TextEdit", "Gulir di TextEdit"],
     ] as const;
     for (const [verb, name, en, id] of cases) {
       setCurrentLang("en");
@@ -145,6 +150,79 @@ describe("rough data and picture", () => {
   test("a viewer that may watch gets the live canvas instead of the still", () => {
     const html = draw(view(status({ canWatch: true, seen: { at: NOW, app: "Mail" } })));
     expect(html).not.toContain("/api/desktop/seen");
+  });
+});
+
+describe("after Stop", () => {
+  const at = new Date(2026, 0, 1, 13, 52).getTime();
+  const stopped = (undone: string | null) => draw(view(status({ state: "stopped", halted: { name: "Amel", at, undone } })));
+  test("says who was stopped, when and what was not done, above Allow again", () => {
+    for (const [lang, who, named, unnamed, again] of [
+      ["en", `Stopped Amel at ${fmtClock(new Date(at))}.`, "Not done: Send.", "Its question was not done.", "Allow again"],
+      ["id", `Amel dihentikan pukul ${fmtClock(new Date(at))}.`, "Tidak dikerjakan: Kirim.", "Yang ditanyakannya tidak dikerjakan.", "Izinkan lagi"],
+    ] as const) {
+      setCurrentLang(lang);
+      const html = stopped(lang === "en" ? "Send" : "Kirim");
+      expect(html).toContain(`<p class="break-words text-sm text-muted-foreground">${who} ${named}</p>`);
+      expect(html.indexOf(who)).toBeLessThan(html.indexOf(`${again}</button>`));
+      expect(stopped("")).toContain(`>${who} ${unnamed}</p>`);
+      expect(stopped(null)).toContain(`>${who}</p>`);
+      expect(draw(view(status({ state: "stopped" })))).not.toContain("Amel");
+    }
+    setCurrentLang("en");
+  });
+});
+
+describe("the picture opens in the viewer", () => {
+  type Node = { childNodes: Node[]; getAttribute?: (k: string) => string | null };
+  const all = (n: Node): Node[] => [n, ...n.childNodes.flatMap(all)];
+  const named = (box: unknown, label: string) => all(box as Node).find((n) => n.getAttribute?.("aria-label") === label);
+  const body = () => (globalThis as unknown as { document: { body: unknown } }).document.body;
+  const src = () => all(named(body(), `Image viewer: ${label}`)!).map((n) => n.getAttribute?.("src")).find(Boolean);
+  const click = (n: Node) => {
+    const props = Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))![1] as unknown as { onClick: (e: object) => void };
+    flushSync(() => props.onClick({ currentTarget: { focus() {} } }));
+  };
+  let label = "";
+
+  /** Draws the page, presses the picture and reads the viewer, again after a newer status, then closes it. */
+  async function open(first: DesktopStatus, next: DesktopStatus, name: string) {
+    label = name;
+    setCurrentLang("en");
+    const restore = [installTinyDom(), stubDialog()];
+    const runs: string[] = [];
+    const box = tinyBox();
+    const root = createRoot(box);
+    const show = (s: DesktopStatus) => flushSync(() => root.render(<DesktopScreen view={view(s)} run={(a) => void runs.push(a)} now={NOW} />));
+    try {
+      show(first);
+      click(named(box, `Enlarge ${name}`)!);
+      const opened = src();
+      show(next);
+      const later = src();
+      click(named(body(), "Close")!);
+      const closed = named(body(), `Image viewer: ${name}`) === undefined;
+      const still = named(box, `Enlarge ${name}`) !== undefined;
+      return { opened, later, closed, still, runs };
+    } finally {
+      flushSync(() => root.unmount());
+      await new Promise((r) => setTimeout(r, 30)); // React's last scheduled work still needs the page
+      for (const undo of restore.reverse()) undo();
+    }
+  }
+  const asking = (seenAt: number | null) => status({ state: "asking", ask, seen: seenAt === null ? null : { at: seenAt, app: "Mail" } });
+
+  test("the question's: the whole window, kept over a newer read, and nothing is answered", async () => {
+    const got = await open(asking(5), asking(9), "The place on screen: Send");
+    expect(got).toEqual({ opened: "/api/desktop/seen?at=5", later: "/api/desktop/seen?at=5", closed: true, still: true, runs: [] });
+  });
+  test("the question's without a window picture: the piece itself", async () => {
+    expect((await open(asking(null), asking(null), "The place on screen: Send")).opened).toBe("data:image/jpeg;base64,AAAA");
+  });
+  test("the still picture lower on the page", async () => {
+    const seen = (at: number) => status({ seen: { at, app: "Mail" } });
+    const got = await open(seen(NOW - 12_000), seen(NOW - 12_500), "What the agent last saw in Mail, 12 s ago");
+    expect(got).toMatchObject({ opened: `/api/desktop/seen?at=${NOW - 12_000}`, later: `/api/desktop/seen?at=${NOW - 12_000}`, closed: true });
   });
 });
 

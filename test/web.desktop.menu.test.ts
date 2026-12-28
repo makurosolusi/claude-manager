@@ -71,6 +71,18 @@ describe("Needs you", () => {
       expect(NEED_SAY("id")["desktop-click"]!(facts).detail).toBe(`${id} "Send" di Mail?`);
     }
   });
+  test("a name that is empty or only repeats the app's is left out", () => {
+    const cases = [
+      ["type", "Terminal", "Terminal", "Type in Terminal?", "Ketik di Terminal?"],
+      ["click", "", "Mail", "Click in Mail?", "Klik di Mail?"],
+      ["other", "Terminal", "Terminal", "Use in Terminal?", "Pakai di Terminal?"],
+      ["click", "Send", "Mail", 'Click "Send" in Mail?', 'Klik "Send" di Mail?'],
+    ] as const;
+    for (const [verb, name, app, en, id] of cases) {
+      const facts = { agent: null, verb, name, app };
+      expect([NEED_SAY("en")["desktop-click"]!(facts).detail, NEED_SAY("id")["desktop-click"]!(facts).detail]).toEqual([en, id]);
+    }
+  });
   test("a permission this page does not know is not named", () => {
     setCurrentLang("id");
     expect(sayOf(item({ say: grant("camera") }))).toEqual({ title: "Mouse dan keyboard perlu izin", detail: undefined });
