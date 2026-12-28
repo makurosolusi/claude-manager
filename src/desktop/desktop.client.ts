@@ -168,7 +168,7 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
     }
     if (typeof msg?.ev === "string") {
       if (proven) onEvent(msg as HelperEvent);
-      else if (msg.ev === "stop") stopHeard = true; // the helper counts it as heard, so the reply to hello carries it
+      else if (msg.ev === "stop") stopHeard = true; // kept for the reply to hello; the helper counts an Esc as heard once that reply went out, or on `stop`
       return;
     }
     const id = String(msg?.id);

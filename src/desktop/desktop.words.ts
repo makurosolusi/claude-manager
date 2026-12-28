@@ -87,7 +87,7 @@ export const REFUSAL_TEXT: Record<Reason, string> = {
   changed: "The screen changed. Run `desktop see` and choose again.",
   secure: "This is a password field. The owner types it.",
   never: "Agents may not touch this window.",
-  denied: "The owner said no, or did not answer in 10 minutes. Do not ask again.",
+  denied: "The owner said no, or did not answer in 10 minutes. Nothing was done. Do not try another way; report it.",
   helper: "The Mouse & keyboard helper did not answer. Nothing was done.",
   "bad-input": "<what>",
 };

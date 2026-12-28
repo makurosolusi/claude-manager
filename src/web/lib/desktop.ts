@@ -11,10 +11,8 @@ import { withToken } from "./speech.models.client.ts";
 const BASE = "/api/desktop";
 export const SEEN_URL = `${BASE}/seen`;
 /** How often the status is read while something is going on, and while nothing is. */
-const FAST_MS = 1_000;
-const SLOW_MS = 5_000;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
+const FAST_MS = 1_000, SLOW_MS = 5_000;
+const HTTP_NOT_FOUND = 404, HTTP_CONFLICT = 409;
 
 /** `setup` is not a Desktop route: it installs the background service. */
 export type DesktopAction = "enable" | "disable" | "open" | "repair" | "stop" | "answer" | "allow" | "setup";
@@ -59,6 +57,10 @@ export const SAY = words(
     resetFailed: "Mouse & keyboard is off, but macOS kept the permissions. Press Try again to remove them.",
     unsupported: "Not available on this computer yet.", unsupportedNext: "Mouse & keyboard needs a Mac with macOS 14 or newer.",
     needsGrant: "Turn on two switches in macOS to finish.",
+    oneSwitch: (what: string) => `Turn on one more switch in macOS: ${what}.`,
+    lineLost: "No connection to the dashboard. To stop the agent, press Esc on the Mac.",
+    allowNext: "Press Allow again to let agents use the Mac.", live: "The Mac's screen, live",
+    saidNo: (name: string, min: number) => `Not done: ${name}. You said No; the agent can ask again in ${min} min.`,
     oldRow: "macOS shows two rows named claude-manager. Turn on the one with this icon, and turn off the other.",
     dead: (what: string) => `macOS did not accept the switch for ${what}. Press Put it right, then turn the switch on once more.`,
     ready: "Ready. No agent is using it.", working: (agent: string) => `${agent} is using the Mac.`,
@@ -70,14 +72,13 @@ export const SAY = words(
     waiting: "An agent is waiting for your answer.",
     askHidden: "The agent is asking you. Answer on the card on this Mac.",
     onCard: "Answer on the card on this Mac.",
-    detailLine: ({ kind, text, chars }: AskDetail) =>
-      kind === "text" ? `Text: “${text}”${chars ? ` (${chars} characters)` : ""}` : kind === "keys" ? `Shortcut: ${text}` : `To: ${text}`,
+    detailLine: ({ kind, text }: AskDetail) => kind === "text" ? `Text: “${text}”` : kind === "keys" ? `Shortcut: ${text}` : `To: ${text}`,
     verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press" } satisfies Record<Act["verb"], string>,
     turnOn: "Turn on", turnOff: "Turn off", tryAgain: "Try again", stop: "Stop", allowAgain: "Allow again", yes: "Yes, this once", no: "No",
     open: "Open settings", openFor: (what: string) => `Open settings for ${what}`, repair: "Put it right", repairFor: (what: string) => `Put ${what} right`,
     permission: { ax: "Accessibility", screen: "Screen Recording" } satisfies Record<Which, string>,
     purpose: { ax: "Lets agents click and type.", screen: "Lets agents see the window they work in." } satisfies Record<Which, string>,
-    findRow: "In macOS, turn on the row called \"claude-manager\" with our icon.",
+    findRow: "In macOS, turn on the row called \"claude-manager\" with this icon.",
     on: "On", offState: "Off", lost: (what: string) => `macOS turned off ${what}. Turn it on again.`,
     offTitle: "Turn off Mouse & keyboard?", offBody: "Both macOS permissions are removed. To use it again, turn on both switches.",
     next: "Next:", action: "Now:", picture: "Picture of the Mac", nothing: "The Mac's screen shows here while an agent works.",
@@ -101,6 +102,10 @@ export const SAY = words(
     resetFailed: "Mouse dan keyboard sudah mati, tetapi macOS masih menyimpan izinnya. Tekan Coba lagi untuk menghapusnya.",
     unsupported: "Belum tersedia di komputer ini.", unsupportedNext: "Mouse dan keyboard memerlukan Mac dengan macOS 14 atau lebih baru.",
     needsGrant: "Nyalakan dua sakelar di macOS untuk menyelesaikan.",
+    oneSwitch: (what) => `Tinggal satu sakelar lagi di macOS: ${what}.`,
+    lineLost: "Sambungan ke dashboard terputus. Untuk menghentikan agent, tekan Esc di Mac.",
+    allowNext: "Tekan Izinkan lagi agar agent bisa memakai Mac lagi.", live: "Layar Mac, langsung",
+    saidNo: (name, min) => `Tidak dikerjakan: ${name}. Anda menjawab Tidak; agent bisa bertanya lagi dalam ${min} menit.`,
     oldRow: "macOS menampilkan dua baris bernama claude-manager. Nyalakan yang berikon ini, dan matikan yang satunya.",
     dead: (what) => `macOS belum menerima sakelar ${what}. Tekan Bereskan, lalu nyalakan sakelarnya sekali lagi.`,
     ready: "Siap. Belum ada agent yang memakainya.", working: (agent) => `${agent} sedang memakai Mac.`,
@@ -112,14 +117,13 @@ export const SAY = words(
     waiting: "Agent menunggu jawaban Anda.",
     askHidden: "Agent bertanya kepada Anda. Jawab di kartu yang muncul di layar Mac ini.",
     onCard: "Jawab di kartu yang muncul di layar Mac ini.",
-    detailLine: ({ kind, text, chars }) =>
-      kind === "text" ? `Teks: “${text}”${chars ? ` (${chars} karakter)` : ""}` : kind === "keys" ? `Shortcut: ${text}` : `Ke: ${text}`,
+    detailLine: ({ kind, text }) => kind === "text" ? `Teks: “${text}”` : kind === "keys" ? `Shortcut: ${text}` : `Ke: ${text}`,
     verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan" },
     turnOn: "Nyalakan", turnOff: "Matikan", tryAgain: "Coba lagi", stop: "Hentikan", allowAgain: "Izinkan lagi", yes: "Ya, sekali ini", no: "Tidak",
     open: "Buka pengaturan", openFor: (what) => `Buka pengaturan ${what}`, repair: "Bereskan", repairFor: (what) => `Bereskan ${what}`,
     permission: { ax: "Aksesibilitas", screen: "Perekaman Layar" },
     purpose: { ax: "Agar agent bisa mengklik dan mengetik.", screen: "Agar agent bisa melihat jendela tempatnya bekerja." },
-    findRow: "Di macOS, nyalakan baris bernama \"claude-manager\" dengan ikon kita.",
+    findRow: "Di macOS, nyalakan baris bernama \"claude-manager\" dengan ikon ini.",
     on: "Aktif", offState: "Mati", lost: (what) => `macOS mematikan ${what}. Nyalakan lagi.`,
     offTitle: "Matikan Mouse dan keyboard?", offBody: "Kedua izin macOS dihapus. Untuk memakainya lagi, nyalakan kedua sakelar.",
     next: "Berikutnya:", action: "Sekarang:", picture: "Gambar Mac", nothing: "Layar Mac tampil di sini saat agent bekerja.",
@@ -141,6 +145,15 @@ export const SAY = words(
 export const deadPermission = (s: DesktopStatus, opened: Which | null): Which =>
   s.lost ?? (opened && !s.grants[opened] ? opened : s.grants.ax ? "screen" : "ax");
 
+/** The states in which the sentence under the title is about the lost permission. */
+export const saysLost = (state: DesktopStatus["state"]): boolean => state === "ready" || state === "working" || state === "paused";
+
+/** What was not done. After his No it also says when the agent may ask again. */
+export function notDoneLine({ name, again }: NonNullable<DesktopStatus["notDone"]>, now: number): string {
+  const left = again === null ? 0 : again - now;
+  return left > 0 ? SAY().saidNo(name, Math.ceil(left / 60_000)) : SAY().notDone(name);
+}
+
 /** The one status sentence under the title. */
 export function sentence(s: DesktopStatus, opened: Which | null): string {
   const t = SAY();
@@ -148,11 +161,14 @@ export function sentence(s: DesktopStatus, opened: Which | null): string {
   if (s.hint === "no-service") return t.noService;
   if (s.hint === "old-row") return t.oldRow;
   if (s.hint === "dead") return t.dead(t.permission[deadPermission(s, opened)]);
-  if (s.lost && s.state === "ready") return t.lost(t.permission[s.lost]);
+  if (s.lost && saysLost(s.state)) return t.lost(t.permission[s.lost]);
   switch (s.state) {
     case "unsupported": return t.unsupported;
     case "off": return t.off;
-    case "needs-grant": return t.needsGrant;
+    case "needs-grant": {
+      const missing = (["ax", "screen"] as const).filter((which) => !s.grants[which]);
+      return missing.length === 1 ? t.oneSwitch(t.permission[missing[0]!]) : t.needsGrant;
+    }
     case "ready": return t.ready;
     case "working": return t.working(s.user?.name ?? "Agent");
     case "paused": return t.paused;

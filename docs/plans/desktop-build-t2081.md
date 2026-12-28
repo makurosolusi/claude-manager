@@ -114,7 +114,7 @@ export type Verdict = { go: true } | { ask: Risk; name: string } | { refuse: Rea
 export type State = "unsupported" | "off" | "needs-grant" | "ready" | "working" | "paused" | "asking" | "stopped" | "locked";
 export interface DesktopStatus {
   state: State; grants: Grants; lost: Which | null; hint: "old-row" | "dead" | "no-service" | "reset-failed" | null;
-  user: Agent | null; queue: Agent[]; action: { verb: Act["verb"] | "see"; name: string; app: string } | null; ask: Ask | null; notDone: string | null; canAnswer: boolean; canWatch: boolean;
+  user: Agent | null; queue: Agent[]; action: { verb: Act["verb"] | "see"; name: string; app: string } | null; ask: Ask | null; notDone: { name: string; again: number | null } | null; canAnswer: boolean; canWatch: boolean;
   seen: { at: number; app: string } | null; // the last window picture an agent got: GET /api/desktop/seen
 }
 export type AgentCall = { agent: Agent; do: "see"; image: boolean } | { agent: Agent; do: "act"; act: Act } | { agent: Agent; do: "wait" | "release" };
@@ -164,7 +164,7 @@ claude-manager desktop see [--no-image]
 | see-first / changed | 1 | The screen changed. Run `desktop see` and choose again. |
 | secure | 1 | This is a password field. The owner types it. |
 | never | 1 | Agents may not touch this window. |
-| denied | 1 | The owner said no, or did not answer in 10 minutes. Do not ask again. |
+| denied | 1 | The owner said no, or did not answer in 10 minutes. Nothing was done. Do not try another way; report it. |
 | helper | 1 | The Mouse & keyboard helper did not answer. Nothing was done. |
 | bad-input | 1 | <what is wrong> |
 
@@ -256,7 +256,7 @@ The other states and hints follow the table in `desktop-control-t2037.md` in the
 11. Checks in this order, first hit wins: unsupported, off, permission, locked, stopped, busy (the lock; the message has the holder's name and the place), asking, paused. They are repeated after every wait on the helper: what changed meanwhile refuses.
 12. An open question, a pause and a locked screen keep the holder's lock alive.
 13. `act` needs the newest snap id of that same agent; a pause, a locked screen, a lost connection, Stop and a release void it → `see-first`.
-14. `probe` → a question he said No to, or did not answer, is remembered by its `askKey` for `ASK_MS` → `denied` → else `judge`. `ask` → the question: note, card, audit, `held`. `go` → the yes key is spent before `act` is sent with `expect: probe.hash`.
+14. `probe` → a question he said No to is remembered by its `askKey` for `ASK_MS` → `denied` → else `judge`. `ask` → the question: note, card, audit, `held`. `go` → the yes key is spent before `act` is sent with `expect: probe.hash`.
 15. An action that failed after it was sent is never repeated, and its yes stays spent.
 16. `wait` runs the checks of 11 and takes the lock when it is free. Right after a No or no answer it returns `denied` once. `release` frees the lock or leaves the queue.
 17. `see` always takes the picture (for "last seen") and leaves it out of the reply when `image` is false.
@@ -264,7 +264,7 @@ The other states and hints follow the table in `desktop-control-t2037.md` in the
 **The owner's answer**
 18. Yes and No come from the card's event or from POST answer, and settle the same way, once. Another id than the open one → 409 `question-changed`. A yes key lives `YES_MS`.
 19. The card's sentence is the page's own (`Click "Send" in Mail?` / `Klik "Send" di Mail?`), in the language of `ownerLanguage`.
-20. `notDone` is the name of what he refused or did not answer, until the next question, Stop or turning off.
+20. `notDone` is what he refused or did not answer, and after a No until when it is refused (`again`), until the next question, Stop or turning off.
 
 **Pause**: `{ev:"owner"}` while an agent holds the lock → paused until `QUIET_MS` after the last one; snaps void.
 
@@ -306,7 +306,7 @@ A separate check found holes. These rules close them and overrule the sections a
 A second check, and a run of the page in a real browser, found more. These rules overrule the sections above where they differ. Known limit, accepted: agents on this Mac run as the same user, so an agent that breaks the rules on purpose can still remove files or give another agent's id. The aim is that no ordinary command gets around the owner. Also accepted: `GET /api/desktop` shows an agent the open question with its text and picture (it can see the screen anyway), and a look that was answered just before a Stop may save its picture after the folder was emptied.
 
 **What the owner sees**
-1. **He sees what he allows.** `Ask.detail?: { kind: "text" | "keys" | "to"; text: string; chars?: number }`, made by `detailOf(act, probe)`. `text`: what will be typed, a line break as `↵`, a Tab as `⇥`, invisible characters removed; over 300 characters: the first 240, ` … `, the last 60, and `chars` = the full count. `keys`: the shortcut, left out when the question's name already is that shortcut. `to`: where a drag ends (its name, else `Trash`, else its role). Shown on the card and on the page, one line under the question: `Text: “…”` with ` (812 characters)` when shortened, `Shortcut: …`, `To: …`; Indonesian `Teks: “…”` with ` (812 karakter)`, `Shortcut: …`, `Ke: …`. Never in the note, the audit or a log, and not in the answer to the agent.
+1. **He sees what he allows.** `Ask.detail?: { kind: "text" | "keys" | "to"; text: string }`, made by `detailOf(act, probe)`. `text`: all of what will be typed, a line break as `↵`, a Tab as `⇥`, invisible characters removed. It is never cut: typing that needs his Yes takes at most 500 characters at a time, more is `bad-input`. `keys`: the shortcut, left out when the question's name already is that shortcut. `to`: where a drag ends (its name, else `Trash`, else its role). Shown on the card and on the page, one line under the question: `Text: “…”`, `Shortcut: …`, `To: …`; Indonesian `Teks: “…”`, `Shortcut: …`, `Ke: …`. Never in the note, the audit or a log, and not in the answer to the agent.
 2. The wire message `card` gets `detail?: string` (that line, at most 600 characters), drawn under the title in regular 12 pt text, wrapped in full.
 
 **A Yes**
@@ -335,6 +335,17 @@ A second check, and a run of the page in a real browser, found more. These rules
 **The page**
 18. Its reads carry the page token, asked again once after a 403. The text under a failed reset does not say the permissions were removed. No empty card.
 19. **Its name is "Mouse & keyboard"** (Indonesian "Mouse dan keyboard") in the menu, the page, the tab title and every text the owner reads; "Desktop" made him think of a desktop app, which is on hold (2026-12-28). The interface stays in the web dashboard. The route `#/desktop`, the command `claude-manager desktop` and the file names stay. The "never" rule (helper and gate) looks for `mouse`, `keyboard` and `claude-manager` in the window title.
+
+## 13. After every state of the page was seen in a real browser
+These rules overrule the sections above where they differ.
+1. **Line lost** while an agent holds the Mac (working, paused, asking, locked): a warning bar says "No connection to the dashboard. To stop the agent, press Esc on the Mac." In every other state only the app's own sign speaks.
+2. **One permission on** in `needs-grant`: "Turn on one more switch in macOS: Screen Recording." A lost permission is the page's sentence in ready, working and paused.
+3. "Now:" shows only while an agent works and no permission is lost.
+4. **No answer in 10 minutes is not a No.** The agent hears `denied` once and may ask again at once; he was away. Only his No refuses the action for `ASK_MS`, and the page says for how many minutes. An agent that reads the status gets `notDone: null`.
+5. **Stopped:** the header keeps [Turn off]; [Allow again] is in the card, left, under a line that says what it does. It never stands where [Stop] stood: a double click would take the Stop back.
+6. **Nothing in a question scrolls or is cut**, on the page or on the card; Yes and No come after it.
+7. The live picture says "The Mac's screen, live".
+8. The icon is `MousePointerClick` in the menu, the header and "Needs you". `Monitor` is the theme button's.
 
 ## Work split
 C writes `desktop.types.ts` first. A, B, C and E run in parallel, D starts when B and C are done; E is given in two briefs, first the page, then the menu, Needs you and the documents; no file has two owners. All work in the one checkout; the manager commits each part by path.

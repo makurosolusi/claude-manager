@@ -19,8 +19,8 @@ export function DesktopWho({ status, view, run }: { status: DesktopStatus; view:
     <div className="flex items-center gap-3">
       <div className="min-w-0 flex-1">
         {status.user && <p className="truncate font-medium" title={status.user.name}>{status.user.name}</p>}
-        {/* While he is asked, the last action is over; the question's card says what comes next. */}
-        {status.action && status.state !== "asking" && <p className="line-clamp-2 break-words text-sm text-muted-foreground">{t.action} {actionLine(status.action)}</p>}
+        {/* "Now" only while it is going on: a question, a pause, a lock or a lost permission means it is over. */}
+        {status.action && status.state === "working" && !status.lost && <p className="line-clamp-2 break-words text-sm text-muted-foreground">{t.action} {actionLine(status.action)}</p>}
         {status.queue.length > 0 && <p className="line-clamp-2 break-all text-xs text-muted-foreground">{t.next} {queueLine(status.queue.map((a) => a.name))}</p>}
       </div>
       <Button variant="destructive" size="lg" className="shrink-0" busy={view.pending.has("stop") && "run"} onClick={() => run("stop")}>
@@ -63,7 +63,7 @@ export function DesktopPicture({ status, now }: { status: DesktopStatus; now: nu
           : <p className="px-3 text-center text-sm text-muted-foreground">{t.nothing}</p>}
       </div>
       {/* The line is there without a caption too, so it takes no new space later. */}
-      <figcaption className="h-4 truncate text-xs text-muted-foreground" title={caption ?? undefined}>{status.canWatch ? "" : caption}</figcaption>
+      <figcaption className="h-4 truncate text-xs text-muted-foreground" title={caption ?? undefined}>{status.canWatch ? t.live : caption}</figcaption>
     </figure>
   );
 }

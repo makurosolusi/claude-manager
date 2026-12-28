@@ -118,10 +118,10 @@ const asking = (detail?: AskDetail) => ({
 });
 
 test("the question says what will be typed, pressed or where a drag ends", () => {
-  const long = "x".repeat(300);
+  const long = "x".repeat(500);
   const cases: [AskDetail, string, string][] = [
     [{ kind: "text", text: "hello↵" }, "Text: “hello↵”", "Teks: “hello↵”"],
-    [{ kind: "text", text: long, chars: 812 }, `Text: “${long}” (812 characters)`, `Teks: “${long}” (812 karakter)`],
+    [{ kind: "text", text: long }, `Text: “${long}”`, `Teks: “${long}”`],
     [{ kind: "keys", text: "cmd+return" }, "Shortcut: cmd+return", "Shortcut: cmd+return"],
     [{ kind: "to", text: "Trash" }, "To: Trash", "Ke: Trash"],
   ];
@@ -130,8 +130,8 @@ test("the question says what will be typed, pressed or where a drag ends", () =>
     expect(SAY().detailLine(detail)).toBe(en);
     expect([detailLine(detail, "en"), detailLine(detail, "id")]).toEqual([en, id]);
     const html = screen(asking(detail));
-    // Under the agent's name, above the picture, breaking inside long words and scrolling after six lines.
-    expect(html).toMatch(/>Theo<\/p><p[^>]*class="max-h-30 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-5">[^<]*<\/p><\/div><img/);
+    // Under the agent's name, above the picture, breaking inside long words.
+    expect(html).toMatch(/>Theo<\/p><p class="whitespace-pre-wrap break-words text-sm leading-5">[^<]*<\/p><\/div><img/);
     expect(html).toContain(id);
   }
 });
@@ -156,7 +156,7 @@ for (const { lang, question, waiting, now, empty } of LANGS) {
   test(`asking in ${lang}: the question leads the card and is said once on screen`, () => {
     const html = shown(lang, asking());
     expect(html).toContain(`role="group" aria-label="${question}"`);
-    expect(html).toMatch(/<p tabindex="0" class="max-h-18 overflow-y-auto break-words text-base font-medium leading-6">[^<]*<\/p><p[^>]*>Theo<\/p>/);
+    expect(html).toMatch(/<p class="break-words text-base font-medium leading-6">[^<]*<\/p><p[^>]*>Theo<\/p>/);
     // Once as the card's first line, once as its name for a screen reader.
     expect(html.split(question).length - 1).toBe(2);
     expect(html).toContain(waiting);
@@ -174,6 +174,91 @@ for (const { lang, question, waiting, now, empty } of LANGS) {
     expect(html).toContain("bg-muted h-40");
   });
 }
+
+test("a question scrolls nothing and cuts nothing: every text wraps", () => {
+  const name = "n".repeat(300);
+  const text = "x".repeat(500);
+  const html = shown("en", { ...asking({ kind: "text", text }), ask: { ...asking({ kind: "text", text }).ask, name, agent: { id: "a", name } } });
+  const card = html.slice(html.indexOf('role="group"'), html.indexOf("<figure"));
+  expect(card).not.toMatch(/max-h-(18|30)|overflow-|truncate|line-clamp/);
+  expect(card).toContain(`Text: “${text}”`);
+  expect(card.match(/break-words/g)).toHaveLength(3);
+});
+
+test("the asking agent's name is said once: not in the card when it already stands above", () => {
+  const holder = shown("en", { ...asking(), user: { id: "a", name: "Theo" } });
+  expect(holder.split(">Theo<").length - 1).toBe(1);
+  expect(holder).toMatch(/Type into &quot;Body&quot; in Mail\?<\/p><\/div><img/);
+  const other = shown("en", { ...asking(), user: { id: "b", name: "Ana" } });
+  expect(other).toMatch(/>Theo<\/p><\/div><img/);
+});
+
+const lineBar = { en: "To stop the agent, press Esc on the Mac.", id: "Untuk menghentikan agent, tekan Esc di Mac." };
+const drawn = (status: Partial<DesktopStatus>, over: { lineLost?: boolean; stale?: boolean; now?: number } = {}) => {
+  const view = { status: { ...off, grants: { ax: true, screen: true }, canAnswer: false, canWatch: false, ...status }, stale: !!over.stale, old: false, pending: new Set(), opened: null, note: null, setupError: null } as never;
+  return renderToStaticMarkup(<DesktopScreen view={view} run={() => {}} now={over.now ?? 0} lineLost={over.lineLost} />).split("<dialog")[0]!;
+};
+
+for (const lang of ["en", "id"] as const) {
+  test(`line lost in ${lang}: the Esc bar only while an agent holds the Mac, and never with the old-data bar`, () => {
+    setCurrentLang(lang);
+    for (const state of ["working", "paused", "asking", "locked"] as const) {
+      const html = drawn({ state }, { lineLost: true, stale: true });
+      expect(html).toContain(lineBar[lang]);
+      expect(html).not.toContain(SAY().stale);
+    }
+    for (const state of ["ready", "stopped"] as const) expect(drawn({ state }, { lineLost: true })).not.toContain(lineBar[lang]);
+    expect(drawn({ state: "working" })).not.toContain(lineBar[lang]);
+  });
+
+  test(`one switch left in ${lang}: it is named`, () => {
+    setCurrentLang(lang);
+    const html = drawn({ state: "needs-grant", grants: { ax: true, screen: false } });
+    expect(html).toContain(lang === "en" ? "Turn on one more switch in macOS: Screen Recording." : "Tinggal satu sakelar lagi di macOS: Perekaman Layar.");
+    expect(drawn({ state: "needs-grant", grants: { ax: false, screen: true } })).toContain(SAY().oneSwitch(SAY().permission.ax));
+    expect(drawn({ state: "needs-grant", grants: { ax: false, screen: false } })).toContain(SAY().needsGrant);
+  });
+
+  test(`a permission lost while the agent holds the Mac in ${lang}: said once, and nothing is called current`, () => {
+    setCurrentLang(lang);
+    for (const state of ["working", "paused"] as const) {
+      const html = drawn({ state, lost: "screen", grants: { ax: true, screen: false }, user: { id: "a", name: "coder" }, action: { verb: "click", name: "Send", app: "Mail" } });
+      expect(html.split(SAY().lost(SAY().permission.screen)).length - 1).toBe(1);
+      expect(html).not.toContain(SAY().working("coder"));
+      expect(html).not.toContain(SAY().action);
+    }
+  });
+
+  test(`what was not done in ${lang}: the minutes left after his No, then the plain sentence`, () => {
+    setCurrentLang(lang);
+    const at = (again: number | null, now: number) => drawn({ state: "ready", notDone: { name: "Send", again } }, { now });
+    expect(at(600_000, 0)).toContain(SAY().saidNo("Send", 10));
+    expect(at(600_000, 539_000)).toContain(SAY().saidNo("Send", 2));
+    expect(at(600_000, 599_999)).toContain(SAY().saidNo("Send", 1));
+    for (const html of [at(600_000, 600_000), at(null, 0)]) expect(html).toContain(SAY().notDone("Send"));
+  });
+
+  test(`stopped in ${lang}: Allow again is in the card under its line, not in the header`, () => {
+    setCurrentLang(lang);
+    const html = drawn({ state: "stopped" });
+    const [header, card] = html.split('data-slot="card"') as [string, string];
+    expect(header).toContain(`>${SAY().turnOff}</button>`);
+    expect(header).not.toContain(SAY().allowAgain + "</button>");
+    expect(card).toContain("flex flex-col items-start gap-2");
+    expect(card).toMatch(new RegExp(`${SAY().allowNext}</p><button[^>]*>${SAY().allowAgain}</button>`));
+  });
+
+  test(`live picture in ${lang} says it is live`, () => {
+    setCurrentLang(lang);
+    for (const state of ["ready", "stopped"] as const) expect(drawn({ state, canWatch: true })).toContain(lang === "en" ? "The Mac&#x27;s screen, live</figcaption>" : "Layar Mac, langsung</figcaption>");
+  });
+}
+
+test("the page's icon is the mouse pointer, not the theme button's monitor", () => {
+  const html = drawn({ state: "ready" });
+  expect(html).toContain("lucide-mouse-pointer-click");
+  expect(html).not.toContain("lucide-monitor");
+});
 
 test("the hint beside No takes the free width, and the picture of the place sits beside the words when wide", () => {
   const html = shown("en", asking());

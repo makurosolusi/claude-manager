@@ -236,12 +236,11 @@ describe("no word check where nothing happens by itself", () => {
 describe("detailOf", () => {
   const p = probe({ role: "AXTextField" });
 
-  test("typed text: breaks and Tabs drawn, invisible characters gone, long text shortened", () => {
+  test("typed text: breaks and Tabs drawn, invisible characters gone, nothing cut", () => {
     expect(detailOf(type("ha​lo\r\n"), p)).toEqual({ kind: "text", text: "halo↵" });
     expect(detailOf(type("a\tb\n"), p)).toEqual({ kind: "text", text: "a⇥b↵" });
-    expect(detailOf(type("x".repeat(300)), p)).toEqual({ kind: "text", text: "x".repeat(300) });
-    const long = "a".repeat(752) + "b".repeat(60);
-    expect(detailOf(type(long), p)).toEqual({ kind: "text", text: `${"a".repeat(240)} … ${"b".repeat(60)}`, chars: 812 });
+    const long = "a".repeat(440) + "b".repeat(60);
+    expect(detailOf(type(long), p)).toEqual({ kind: "text", text: long });
     expect(detailOf(type("x"), probe({ secure: true }))).toBeUndefined();
   });
 
@@ -258,6 +257,33 @@ describe("detailOf", () => {
     expect(detailOf(drag, probe({}, { to: target({ role: "AXGroup" }) }))).toEqual({ kind: "to", text: "AXGroup" });
     expect(detailOf(click, p)).toBeUndefined();
     expect(detailOf({ verb: "scroll", snap: "s1", at: { ref: 1 }, dx: 0, dy: 1 }, p)).toBeUndefined();
+  });
+});
+
+describe("a question shows the whole text", () => {
+  const terminal = probe({ name: "Body" }, { app: "Terminal", bundleId: "com.apple.Terminal" });
+  const asked = { ask: "protected-app", name: "Body" } as const;
+  const tooLong = { refuse: "bad-input", what: "The owner must be able to read what he allows. Type at most 500 characters at a time here." } as const;
+
+  test("500 characters are asked about, 501 are refused without a question", () => {
+    const text = "é".repeat(500);
+    expect(run(type(text), terminal)).toEqual(asked);
+    expect(detailOf(type(text), terminal)).toEqual({ kind: "text", text });
+    expect(run(type(`${text}x`), terminal)).toEqual(tooLong);
+  });
+
+  test("the shown form counts: invisible characters do not, a drawn line break does", () => {
+    expect(run(type("a".repeat(498) + "​".repeat(40)), terminal)).toEqual(asked);
+    expect(run(type(`${"a".repeat(500)}\n`), probe({ role: "AXTextField" }, { effect: "Send" }))).toEqual(tooLong);
+  });
+
+  test("without a question a long text goes", () => {
+    expect(run(type("a".repeat(1900)), probe({ role: "AXTextArea" }, { app: "Notes", bundleId: "com.apple.Notes" }))).toEqual(go);
+  });
+
+  test("a Yes already given for a long text still goes", () => {
+    const act = type("a".repeat(900));
+    expect(run(act, terminal, new Set([askKey(A, act, terminal)]))).toEqual(go);
   });
 });
 

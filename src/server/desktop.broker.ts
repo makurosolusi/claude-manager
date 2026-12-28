@@ -178,7 +178,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       halt();
     }
     const q = asks.open();
-    if (q && deps.now() >= q.until) settle(false, false);
+    if (q && deps.now() >= q.until) settle("timeout", false);
     if (allowCard && deps.now() >= allowCard.until) allowCard = null;
     const holder = lock.holder();
     if (holder && (asks.open() || isLocked() || isPaused())) lock.touch(holder);
@@ -360,11 +360,11 @@ export function createDesktopBroker(deps: BrokerDeps) {
     link.live()?.call("card-close", { ask: id }).catch((err) => console.warn(`desktop: card-close: ${errorText(err)}`));
   }
 
-  function settle(yes: boolean, onCard: boolean) {
-    const q = asks.settle(yes);
+  function settle(answer: boolean | "timeout", onCard: boolean) {
+    const q = asks.settle(answer);
     if (!q) return;
     drawnOn = null;
-    deps.audit({ verb: "answer", decision: yes ? "allow" : "deny", agent: q.agent, app: q.app, note: q.risk });
+    deps.audit({ verb: "answer", decision: answer === true ? "allow" : "deny", agent: q.agent, app: q.app, note: q.risk });
     if (!onCard) closeCard(q.id);
     syncNote();
   }
@@ -638,7 +638,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
 
   function hint(): DesktopStatus["hint"] {
     if (!deps.supported()) return null;
-    if (resetFailed || (!on() && deps.resetLeft?.())) return "reset-failed";
+    if (resetFailed || (!on() && deps.resetLeft())) return "reset-failed";
     if (on()) return setup.hint();
     return deps.supervised() ? null : "no-service";
   }

@@ -224,19 +224,17 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent): Verd
 
 // ---- what the owner is shown ----
 
-const SHOWN_MAX = 300, SHOWN_HEAD = 240, SHOWN_TAIL = 60;
+/** The longest shown text a question may be about: the owner reads all of it before a Yes. */
+const SHOWN_MAX = 500;
 
-/** The text as the owner can read it: line breaks and Tabs drawn, invisible characters gone, a long one shortened. */
-function shownText(text: string): AskDetail {
-  const all = Array.from(text.replace(/\r\n|[\r\n\p{Zl}\p{Zp}]/gu, "↵").replace(/\t/g, "⇥").replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, ""));
-  if (all.length <= SHOWN_MAX) return { kind: "text", text: all.join("") };
-  return { kind: "text", text: `${all.slice(0, SHOWN_HEAD).join("")} … ${all.slice(-SHOWN_TAIL).join("")}`, chars: all.length };
-}
+/** The text as the owner can read it: line breaks and Tabs drawn, invisible characters gone. */
+const shownText = (text: string): string =>
+  text.replace(/\r\n|[\r\n\p{Zl}\p{Zp}]/gu, "↵").replace(/\t/g, "⇥").replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "");
 
 /** What a question says besides the name: the typed text, the shortcut or where a drag ends. */
 export function detailOf(act: Act, probe: Probe): AskDetail | undefined {
   if (probe.target.secure || probe.to?.secure) return undefined;
-  if (act.verb === "type") return shownText(act.text);
+  if (act.verb === "type") return { kind: "text", text: shownText(act.text) };
   if (act.verb === "key") {
     // Left out when the question's name already is this shortcut.
     const asked = judge(act, probe, new Set(), { id: "", name: "" });
@@ -254,7 +252,11 @@ export function detailOf(act: Act, probe: Probe): AskDetail | undefined {
 export function judge(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent): Verdict {
   try {
     const verdict = rules(act, probe, yesKeys, agent);
-    return "ask" in verdict ? { ask: verdict.ask, name: cutName(verdict.name) } : verdict;
+    if (!("ask" in verdict)) return verdict;
+    if (act.verb === "type" && Array.from(shownText(act.text)).length > SHOWN_MAX) {
+      return { refuse: "bad-input", what: `The owner must be able to read what he allows. Type at most ${SHOWN_MAX} characters at a time here.` };
+    }
+    return { ask: verdict.ask, name: cutName(verdict.name) };
   } catch {
     return { refuse: "helper" }; // the reason is in the verdict; the input is not logged, it may hold typed text
   }

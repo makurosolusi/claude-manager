@@ -20,7 +20,7 @@ export interface Probe { hash: string; spot: string; pid: number; app: string; b
 export type Risk = "pay" | "send" | "publish" | "delete" | "login" | "install" | "sign" | "protected-app" | "unnamed" | "enter" | "shortcut";
 export interface Agent { id: string; name: string }
 /** What the owner is told besides the name: the typed text, the key pressed or where a drag ends. */
-export interface AskDetail { kind: "text" | "keys" | "to"; text: string; chars?: number }
+export interface AskDetail { kind: "text" | "keys" | "to"; text: string }
 export interface Ask { id: string; key: string; agent: Agent; verb: Act["verb"]; risk: Risk; name: string; app: string; detail?: AskDetail; crop?: string; at: number; until: number }
 export type Reason = "off" | "unsupported" | "permission" | "locked" | "busy" | "paused" | "asking" | "stopped" | "see-first" | "changed" | "secure" | "never" | "denied" | "helper" | "bad-input";
 export type ActResult = { ok: true; snap?: Snap; typed?: number } | { ok: false; held: Ask } | { ok: false; refused: Reason; message: string; typed?: number };
@@ -28,7 +28,7 @@ export type Verdict = { go: true } | { ask: Risk; name: string } | { refuse: Rea
 export type State = "unsupported" | "off" | "needs-grant" | "ready" | "working" | "paused" | "asking" | "stopped" | "locked";
 export interface DesktopStatus {
   state: State; grants: Grants; lost: Which | null; hint: "old-row" | "dead" | "no-service" | "reset-failed" | null;
-  user: Agent | null; queue: Agent[]; action: { verb: Act["verb"] | "see"; name: string; app: string } | null; ask: Ask | null; notDone: string | null; canAnswer: boolean; canWatch: boolean;
+  user: Agent | null; queue: Agent[]; action: { verb: Act["verb"] | "see"; name: string; app: string } | null; ask: Ask | null; notDone: { name: string; again: number | null } | null; canAnswer: boolean; canWatch: boolean;
   seen: { at: number; app: string } | null; // the last window picture an agent got: GET /api/desktop/seen
 }
 export type AgentCall = { agent: Agent; do: "see"; image: boolean } | { agent: Agent; do: "act"; act: Act } | { agent: Agent; do: "wait" | "release" };

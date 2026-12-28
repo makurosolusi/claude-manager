@@ -148,6 +148,7 @@ function makeRig(over: Partial<BrokerDeps> = {}) {
     note: { write: (n) => void (rig.note = n), clear: () => ((rig.note = null), void rig.noteClears++) },
     stopped: { read: () => rig.stoppedFile, write: () => void (rig.stoppedFile = true), clear: () => void (rig.stoppedFile = false) },
     dropPictures: () => void (rig.pictures = false),
+    resetLeft: () => false,
     ...over,
   };
   return { ...rig, rig, deps, broker: createDesktopBroker(deps) };
@@ -219,7 +220,7 @@ test("No: that action is denied, wait says so once, and the page has what was no
   const r = makeRig();
   const held = await ask(r);
   r.rig.emit({ ev: "card", ask: held.id, yes: false });
-  expect(r.broker.view()).toMatchObject({ ask: null, notDone: "Send", state: "working" });
+  expect(r.broker.view()).toMatchObject({ ask: null, notDone: { name: "Send", again: expect.any(Number) }, state: "working" });
   expect(why(await wait(r))).toBe("denied");
   expect(await wait(r)).toEqual({ ok: true });
   expect(why(await act(r, click(await see(r))))).toBe("denied");
@@ -229,16 +230,28 @@ test("No: that action is denied, wait says so once, and the page has what was no
   expect(r.broker.view().notDone).toBeNull();
 });
 
-test("no answer in 10 minutes is a No, without any event of the helper", async () => {
+test("no answer in 10 minutes: the agent hears No once, and may ask for the same again at once", async () => {
   const r = makeRig();
   const held = await ask(r);
   await r.rig.advance(10 * MIN);
   expect(r.broker.answer(held.id, true)).toBe(false);
-  expect(r.broker.view().notDone).toBe("Send");
+  expect(r.broker.view().notDone).toEqual({ name: "Send", again: null });
   expect(why(await wait(r))).toBe("denied");
-  expect(why(await act(r, click(await see(r))))).toBe("denied");
-  await r.rig.advance(10 * MIN);
+  expect(await wait(r)).toEqual({ ok: true });
   expect(why(await act(r, click(await see(r))))).toBe("held");
+  expect(r.rig.count("act")).toBe(0);
+});
+
+test("his No refuses that action for 10 minutes, then it is asked again", async () => {
+  const r = makeRig();
+  const held = await ask(r);
+  r.rig.emit({ ev: "card", ask: held.id, yes: false });
+  const again = r.broker.view().notDone!.again!;
+  await r.rig.advance(10 * MIN - 1);
+  expect(why(await act(r, click(await see(r))))).toBe("denied");
+  await r.rig.advance(1);
+  expect(why(await act(r, click(await see(r))))).toBe("held");
+  expect(again).toBeGreaterThan(0);
 });
 
 test("a Yes that comes after the 10 minutes counts for nothing, even when no timer ran", async () => {
@@ -246,7 +259,7 @@ test("a Yes that comes after the 10 minutes counts for nothing, even when no tim
   const held = await ask(r);
   r.rig.skip(10 * MIN);
   r.rig.emit({ ev: "card", ask: held.id, yes: true });
-  expect(r.broker.view().notDone).toBe("Send");
+  expect(r.broker.view().notDone).toEqual({ name: "Send", again: null });
 });
 
 // ---- case 3: Stop ----
@@ -1114,12 +1127,11 @@ test("the card says what the page says, in both languages", () => {
     for (const verb of ["click", "drag", "scroll", "type", "key"] as const) {
       expect(askTitle({ verb, name: "Send", app: "Mail" }, lang)).toBe(SAY().question(SAY().verb[verb], "Send", "Mail"));
     }
-    for (const detail of [{ kind: "text", text: "halo" }, { kind: "text", text: "a … b", chars: 812 }, { kind: "keys", text: "cmd+s" }, { kind: "to", text: "Trash" }] as const) {
+    for (const detail of [{ kind: "text", text: "halo" }, { kind: "keys", text: "cmd+s" }, { kind: "to", text: "Trash" }] as const) {
       expect(detailLine(detail, lang)).toBe(SAY().detailLine(detail));
     }
   }
-  expect(detailLine({ kind: "text", text: "a … b", chars: 812 }, "en")).toBe("Text: “a … b” (812 characters)");
-  expect(detailLine({ kind: "text", text: "a … b", chars: 812 }, "id")).toBe("Teks: “a … b” (812 karakter)");
+  expect([detailLine({ kind: "text", text: "halo" }, "en"), detailLine({ kind: "text", text: "halo" }, "id")]).toEqual(["Text: “halo”", "Teks: “halo”"]);
   expect([detailLine({ kind: "keys", text: "cmd+s" }, "id"), detailLine({ kind: "to", text: "Trash" }, "id")]).toEqual(["Shortcut: cmd+s", "Ke: Trash"]);
 });
 
@@ -1141,10 +1153,9 @@ test("the card's detail is in the owner's language, fits the card, and is left o
   const r = makeRig();
   r.rig.config.lang = "id";
   r.rig.probe = probeOf("Canvas", { target: target("Canvas", { role: "AXGroup" }) });
-  await act(r, typing(await see(r), "😀".repeat(812)));
+  await act(r, typing(await see(r), "😀".repeat(500)));
   const line = r.rig.last("card")!.detail as string;
-  expect(line).toStartWith("Teks: “😀");
-  expect(line).toEndWith("😀” (812 karakter)");
+  expect(line).toBe(`Teks: “${"😀".repeat(500)}”`);
   expect([...line].length).toBeLessThanOrEqual(600);
   const plain = makeRig();
   await ask(plain);

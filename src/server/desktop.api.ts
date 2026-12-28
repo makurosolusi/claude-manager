@@ -44,10 +44,12 @@ const isShort = (v: unknown): v is string => typeof v === "string" && v.trim() !
 function statusFor(req: Request, v: DesktopView): DesktopStatus {
   const away = desktopApiDeps.elsewhere(req);
   const status = { ...v, canAnswer: away, canWatch: away };
-  if (v.ask && (isPrivacy() || callerOfRequest(req))) {
+  const caller = callerOfRequest(req);
+  if (v.ask && (isPrivacy() || caller)) {
     const { crop: _crop, detail: _detail, ...ask } = v.ask;
     status.ask = ask;
   }
+  if (caller) status.notDone = null; // what he refused, and until when, is told on the owner's page only
   if (!isPrivacy()) return status;
   return { ...status, ask: status.ask && { ...status.ask, name: "" }, action: status.action && { ...status.action, name: "" }, notDone: null };
 }

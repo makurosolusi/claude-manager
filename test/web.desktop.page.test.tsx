@@ -30,7 +30,7 @@ const STATES: [State, Partial<DesktopStatus>, Record<Lang, [string, string[]]>][
   ["working", held, { en: ["is using the Mac.", ["Stop"]], id: ["sedang memakai Mac.", ["Hentikan"]] }],
   ["paused", held, { en: ["You have the mouse. The agent is waiting.", ["Stop"]], id: ["Mouse sedang Anda pakai.", ["Hentikan"]] }],
   ["asking", { ...held, ask }, { en: ["An agent is waiting for your answer.", ["Stop", "No"]], id: ["Agent menunggu jawaban Anda.", ["Hentikan", "Tidak"]] }],
-  ["stopped", {}, { en: ["Stopped. No agent can use the Mac.", ["Allow again", "Turn off"]], id: ["Dihentikan.", ["Izinkan lagi", "Matikan"]] }],
+  ["stopped", {}, { en: ["Stopped. No agent can use the Mac.", ["Turn off", "Allow again"]], id: ["Dihentikan.", ["Matikan", "Izinkan lagi"]] }],
   ["locked", {}, { en: ["waits until you unlock it", ["Stop"]], id: ["sampai Anda membukanya", ["Hentikan"]] }],
 ];
 
@@ -60,6 +60,7 @@ describe("hints", () => {
       const oldRow = draw(view(status({ state: "needs-grant", hint: "old-row", grants: { ax: false, screen: true } })));
       expect(oldRow).toContain(lang === "en" ? "with this icon" : "berikon ini");
       expect(oldRow).toContain("/favicon.svg");
+      expect(oldRow).toContain(lang === "en" ? "&quot;claude-manager&quot; with this icon." : "&quot;claude-manager&quot; dengan ikon ini.");
       const dead = draw(view(status({ state: "needs-grant", hint: "dead", grants: { ax: true, screen: false } })));
       expect(dead).toContain(lang === "en" ? "did not accept the switch for Screen Recording" : "belum menerima sakelar Perekaman Layar");
       expect(buttons(dead)).toContain(lang === "en" ? "Put it right" : "Bereskan");

@@ -55,7 +55,7 @@ beforeEach(() => {
     },
     enable: async () => enableResult,
     disable: async () => ((enabled = false), { ok: true }),
-    dropPictures: () => void (pictures = false), resetGrant: async (which) => (resets.push(which), true), oldRowOn: () => false, openPane: async () => {}, audit() {}, note: { write() {}, clear() {} },
+    dropPictures: () => void (pictures = false), resetGrant: async (which) => (resets.push(which), true), resetLeft: () => false, oldRowOn: () => false, openPane: async () => {}, audit() {}, note: { write() {}, clear() {} },
     stopped: { read: () => stopped, write: () => void (stopped = true), clear: () => void (stopped = false) },
   };
   desktopApiDeps.broker = createDesktopBroker(deps);
@@ -116,7 +116,9 @@ test("a paired device elsewhere says Yes; the same id twice, or another one, is 
 
 test("No works from this Mac and for an agent; the action is then denied", async () => {
   const id = await openQuestion();
-  expect(await post("answer", { id, yes: false }, { by: "manager:abcdef123456" })).toMatchObject({ status: 200, body: { notDone: "Send" } });
+  // An agent is not told what was refused or until when; the owner's page is.
+  expect(await post("answer", { id, yes: false }, { by: "manager:abcdef123456" })).toMatchObject({ status: 200, body: { notDone: null } });
+  expect(desktopApiDeps.broker.view().notDone).toEqual({ name: "Send", again: 1_000_000 + 10 * 60_000 });
   expect((await agent({ do: "act", act: send })).body.refused).toBe("denied");
 });
 

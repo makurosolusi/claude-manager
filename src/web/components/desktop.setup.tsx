@@ -1,7 +1,7 @@
 import { Check } from "lucide-react";
 import type { DesktopStatus, Which } from "../../desktop/desktop.types.ts";
 import { Button } from "@/components/ui/button.tsx";
-import { deadPermission, SAY, type DesktopView, type Run } from "@/lib/desktop.ts";
+import { deadPermission, SAY, saysLost, type DesktopView, type Run } from "@/lib/desktop.ts";
 import { LOGO_URL } from "@/lib/tab.status.apply.ts";
 
 /** The permissions that need him: both during setup, else only the one macOS turned off. */
@@ -26,7 +26,7 @@ export function DesktopSetup({ status, view, run }: { status: DesktopStatus; vie
             <li key={which} className="flex flex-wrap items-center gap-3 py-3">
               <div className="min-w-0 flex-1 basis-56">
                 <p className="font-medium">{name}</p>
-                <p className="text-xs text-muted-foreground">{status.lost === which && status.state !== "ready" ? t.lost(name) : t.purpose[which]}</p>
+                <p className="text-xs text-muted-foreground">{status.lost === which && !saysLost(status.state) ? t.lost(name) : t.purpose[which]}</p>
               </div>
               <span role="status" className={on ? "flex items-center gap-1 text-sm font-medium text-tone-success-fg" : "text-sm text-muted-foreground"}>
                 {on && <Check aria-hidden className="size-4" />}{on ? t.on : t.offState}

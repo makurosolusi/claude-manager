@@ -10,14 +10,12 @@ const CARD = words(
     verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press" } satisfies Record<Act["verb"], string>,
     question: (verb: string, name: string, app: string) => `${verb} "${name}" in ${app}?`,
     detail: { text: "Text", keys: "Shortcut", to: "To" } satisfies Record<AskDetail["kind"], string>,
-    chars: (n: number) => `(${n} characters)`,
     allow: "Let agents use this Mac again?",
   },
   {
     verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan" },
     question: (verb, name, app) => `${verb} "${name}" di ${app}?`,
     detail: { text: "Teks", keys: "Shortcut", to: "Ke" },
-    chars: (n) => `(${n} karakter)`,
     allow: "Izinkan agent memakai Mac ini lagi?",
   },
 );
@@ -26,7 +24,7 @@ const CARD = words(
 export function detailLine(detail: AskDetail, lang: Lang): string {
   const say = CARD(lang);
   const text = detail.kind === "text" ? `“${detail.text}”` : detail.text;
-  return `${say.detail[detail.kind]}: ${text}${detail.chars === undefined ? "" : ` ${say.chars(detail.chars)}`}`;
+  return `${say.detail[detail.kind]}: ${text}`;
 }
 
 export const askTitle = (ask: Pick<Ask, "verb" | "name" | "app">, lang: Lang): string => CARD(lang).question(CARD(lang).verb[ask.verb], ask.name, ask.app);

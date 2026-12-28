@@ -31,7 +31,7 @@ export interface BrokerDeps {
   disable(): Promise<DisableResult>;
   resetGrant(which: Which): Promise<boolean>;
   /** Turning off left a permission in macOS, maybe before a restart. */
-  resetLeft?(): boolean;
+  resetLeft(): boolean;
   oldRowOn(): boolean | null;
   openPane(which: Which): Promise<void>;
   audit(line: DesktopAudit): void;

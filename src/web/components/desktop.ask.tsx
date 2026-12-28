@@ -17,10 +17,11 @@ export function DesktopAsk({ ask, canAnswer, view, run }: { ask: Ask; canAnswer:
       {/* The picture sits beside the words on a wide screen, so what is below starts higher. */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-2">
-          {/* At most three and six lines, then they scroll inside; a long word breaks instead of leaving the card. */}
-          <p tabIndex={0} className="max-h-18 overflow-y-auto break-words text-base font-medium leading-6">{question}</p>
-          <p className="truncate text-xs text-muted-foreground" title={ask.agent.name}>{ask.agent.name}</p>
-          {ask.detail && <p tabIndex={0} className="max-h-30 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-5">{t.detailLine(ask.detail)}</p>}
+          {/* Nothing is cut or scrolls inside: what he allows is all in sight, above the answers. */}
+          <p className="break-words text-base font-medium leading-6">{question}</p>
+          {/* The holder's name already stands above the card. */}
+          {ask.agent.name !== view.status?.user?.name && <p className="break-words text-xs text-muted-foreground">{ask.agent.name}</p>}
+          {ask.detail && <p className="whitespace-pre-wrap break-words text-sm leading-5">{t.detailLine(ask.detail)}</p>}
         </div>
         {ask.crop && broken !== ask.id && (
           <img src={cropSrc(ask.crop)} alt={t.crop(ask.name)} onError={() => setBroken(ask.id)} className="max-h-32 max-w-full self-start rounded-md border object-contain sm:max-w-[40%] sm:shrink-0" />
