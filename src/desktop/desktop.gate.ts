@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { TEXT_MAX, type Act, type Agent, type Point, type Probe, type Target, type Verdict } from "./desktop.types.ts";
+import { TEXT_MAX, type Act, type Agent, type AskDetail, type Point, type Probe, type Target, type Verdict } from "./desktop.types.ts";
 import { isOtherRisk, isVague, riskOf, tidy } from "./desktop.words.ts";
 
 // The rules that decide whether an agent's action goes, is asked or is refused (docs/plans/desktop-build-t2081.md §7).
@@ -64,7 +64,10 @@ export const pointText = (p: Point): string => ("ref" in p ? String(p.ref) : p.p
 
 /** "AXTextArea" and "textarea" are the same kind. */
 const kind = (s: string) => s.toLowerCase().replace(/^ax/, "");
-const WINDOW_BUTTONS: Record<string, string> = { closebutton: "Close", minimizebutton: "Minimise", zoombutton: "Zoom", fullscreenbutton: "Zoom" };
+const TEXT_FIELDS = new Set(["textfield", "textarea", "combobox", "searchfield"]);
+const isTextField = (t: Target) => TEXT_FIELDS.has(kind(t.role)) || TEXT_FIELDS.has(kind(t.subrole));
+const cutName = (s: string) => Array.from(s).slice(0, NAME_MAX).join("");
+const WINDOW_BUTTONS: Record<string, string> ={ closebutton: "Close", minimizebutton: "Minimise", zoombutton: "Zoom", fullscreenbutton: "Zoom" };
 
 /** The element's name; the window's own three buttons are named from their subrole. */
 export const nameOf = (t: Target): string => tidy(t.name) || (WINDOW_BUTTONS[kind(t.subrole)] ?? "");
@@ -82,8 +85,8 @@ export function askKey(agent: Agent, act: Act, probe: Probe): string {
   const input = act.verb === "type" ? act.text : act.verb === "key" ? act.keys : "";
   const click = act.verb === "click" ? [act.button ?? "left", act.count ?? 1] : null;
   const to = probe.to ? [probe.to.role, nameOf(probe.to), probe.to.trash] : null;
-  // An element without a name looks like any other one: its spot tells them apart, and stays the same in a new look.
-  const parts = [agent.id, probe.bundleId, act.verb, t.role, t.subrole, name, t.help, t.context, probe.effect ?? null, input, click, to, name ? null : probe.spot];
+  // Two elements can look alike: the spot tells them apart, and stays the same in a new look.
+  const parts = [agent.id, probe.bundleId, act.verb, t.role, t.subrole, name, t.help, t.context, probe.effect ?? null, input, click, to, probe.spot];
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
 
@@ -104,19 +107,22 @@ const isProtected = (p: Probe) => PROTECTED_IDS.has(p.bundleId.toLowerCase()) ||
 
 function isNever(p: Probe): boolean {
   if (NEVER_IDS.has(p.bundleId.toLowerCase()) || NEVER_APPS.has(p.app.toLowerCase())) return true;
-  // The Desktop page, in any browser (also one we do not know). An editor or terminal with such a title is asked below.
+  // The "Mouse & keyboard" page, in any browser (also one we do not know). An editor or terminal with such a title is asked below.
   const title = tidy(p.title).toLowerCase();
-  return !isProtected(p) && title.includes("desktop") && title.includes("claude-manager");
+  return !isProtected(p) && ["mouse", "keyboard", "claude-manager"].every((w) => title.includes(w));
 }
 
 const isOurWindow = (p: Probe) => p.bundleId.toLowerCase().startsWith("com.makuro.claude-manager") || /claude-manager/i.test(`${p.app} ${p.title}`);
 
-/** The first risky word on the elements, or in the dialog when the button's own name says nothing. */
-function risky(probe: Probe): Extract<Verdict, { ask: unknown }> | null {
-  const targets = probe.to ? [probe.target, probe.to] : [probe.target];
+/**
+ * The first risky word on the elements, or in the dialog when the button's own name says nothing. With `names` false only
+ * the menu command or default button (`effect`) is looked at.
+ */
+function risky(probe: Probe, names: boolean): Extract<Verdict, { ask: unknown }> | null {
+  const targets = !names ? [] : probe.to ? [probe.target, probe.to] : [probe.target];
   const effect = tidy(probe.effect ?? "");
   const own = targets.flatMap((t) => [nameOf(t), t.help]);
-  const vague = [...targets.map(nameOf), effect].some(isVague);
+  const vague = names && [...targets.map(nameOf), effect].some(isVague);
   const texts = [...own, effect, ...(vague ? targets.flatMap((t) => t.context) : [])];
   const found = riskOf(texts) ?? (texts.some(isOtherRisk) ? "send" : null);
   if (!found) return null;
@@ -124,7 +130,9 @@ function risky(probe: Probe): Extract<Verdict, { ask: unknown }> | null {
   return { ask: found, name: (onElement ? nameOf(probe.target) : effect) || effect || probe.app };
 }
 
-const PLAIN_KEYS = new Set(["up", "down", "left", "right", "tab", "esc", "backspace", "pageup", "pagedown"]);
+const PLAIN_KEYS = new Set(["up", "down", "left", "right", "tab", "esc", "pageup", "pagedown"]);
+/** In a text field they remove characters; anywhere else they remove the selected item. */
+const DELETE_KEYS = new Set(["backspace", "delete"]);
 const EDIT_KEYS = new Set(["c", "v", "x", "a", "z", "f"]);
 const TEXT_APPS = new Set(["com.apple.textedit", "com.apple.notes", "com.apple.iwork.pages", "com.apple.pages"]);
 
@@ -150,7 +158,19 @@ function unnamed(act: Act, probe: Probe): Verdict {
   return { ask: "unnamed", name: "an unnamed control" };
 }
 
-const TAB_LEAVES = "A Tab leaves this field. End the text there, look again and type the rest.";
+/** False where the action does nothing by itself, so the element's own words say nothing about it. */
+function namesCount(act: Act, t: Target): boolean {
+  if (act.verb === "scroll") return false;
+  if (act.verb === "click") return act.button === "right" || !isTextField(t);
+  if (act.verb === "type") return NEWLINE_RE.test(act.text) || !isTextField(t);
+  if (act.verb !== "key") return true;
+  const { mods, key } = parseKeys(act.keys)!;
+  if (mods.join() === "cmd") return !EDIT_KEYS.has(key);
+  if (mods.some((m) => m !== "shift")) return true;
+  return !(PLAIN_KEYS.has(key) || (DELETE_KEYS.has(key) && isTextField(t)));
+}
+
+const TAB_LEAVES ="A Tab leaves this field. End the text there, look again and type the rest.";
 const ENTER_LEAVES = "Enter leaves this field. End the text there, look again and type the rest.";
 
 /** A Tab or line break before the last character moves on, and the rest of the text would reach something nobody judged. */
@@ -177,20 +197,54 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent): Verd
   if (yesKeys.has(askKey(agent, act, probe))) return { go: true };
   if (isProtected(probe) || isOurWindow(probe)) return { ask: "protected-app", name: nameOf(probe.target) || probe.app };
   if (act.verb === "drag" && probe.to?.trash) return { ask: "delete", name: nameOf(probe.target) || "an item" };
-  const word = risky(probe);
+  const names = namesCount(act, probe.target);
+  const word = risky(probe, names);
   if (word) return word;
   if (act.verb === "key") {
     const { mods, key } = parseKeys(act.keys)!;
     const held = mods.filter((m) => m !== "shift");
     if (key === "enter") return enter(probe, held.length > 0);
+    if (!held.length && DELETE_KEYS.has(key)) return isTextField(probe.target) ? { go: true } : { ask: "delete", name: nameOf(probe.target) || probe.app };
     if ((!held.length && PLAIN_KEYS.has(key)) || (mods.join() === "cmd" && EDIT_KEYS.has(key))) return { go: true };
     return tidy(probe.effect ?? "") ? { go: true } : { ask: "shortcut", name: act.keys };
   }
-  if (act.verb === "type" && NEWLINE_RE.test(act.text)) {
-    const verdict = enter(probe, false);
-    if (!("go" in verdict)) return verdict;
+  if (act.verb === "type") {
+    const t = probe.target;
+    // Typing into a field sends nothing by itself, but a login is the owner's to start.
+    if (!names && riskOf([nameOf(t), t.help], ["login"])) return { ask: "login", name: nameOf(t) || probe.app };
+    if (NEWLINE_RE.test(act.text)) {
+      const verdict = enter(probe, false);
+      if (!("go" in verdict)) return verdict;
+    }
+    // Outside a text field single letters are commands.
+    if (!isTextField(t)) return { ask: "shortcut", name: nameOf(t) || probe.app };
   }
   return unnamed(act, probe);
+}
+
+// ---- what the owner is shown ----
+
+const SHOWN_MAX = 300, SHOWN_HEAD = 240, SHOWN_TAIL = 60;
+
+/** The text as the owner can read it: line breaks and Tabs drawn, invisible characters gone, a long one shortened. */
+function shownText(text: string): AskDetail {
+  const all = Array.from(text.replace(/\r\n|[\r\n\p{Zl}\p{Zp}]/gu, "↵").replace(/\t/g, "⇥").replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, ""));
+  if (all.length <= SHOWN_MAX) return { kind: "text", text: all.join("") };
+  return { kind: "text", text: `${all.slice(0, SHOWN_HEAD).join("")} … ${all.slice(-SHOWN_TAIL).join("")}`, chars: all.length };
+}
+
+/** What a question says besides the name: the typed text, the shortcut or where a drag ends. */
+export function detailOf(act: Act, probe: Probe): AskDetail | undefined {
+  if (probe.target.secure || probe.to?.secure) return undefined;
+  if (act.verb === "type") return shownText(act.text);
+  if (act.verb === "key") {
+    // Left out when the question's name already is this shortcut.
+    const asked = judge(act, probe, new Set(), { id: "", name: "" });
+    const named = "ask" in asked && JSON.stringify(parseKeys(asked.name)) === JSON.stringify(parseKeys(act.keys));
+    return named ? undefined : { kind: "keys", text: act.keys };
+  }
+  if (act.verb !== "drag" || !probe.to) return undefined;
+  return { kind: "to", text: cutName(nameOf(probe.to) || (probe.to.trash ? "Trash" : probe.to.role)) };
 }
 
 /**
@@ -200,7 +254,7 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent): Verd
 export function judge(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent): Verdict {
   try {
     const verdict = rules(act, probe, yesKeys, agent);
-    return "ask" in verdict ? { ask: verdict.ask, name: Array.from(verdict.name).slice(0, NAME_MAX).join("") } : verdict;
+    return "ask" in verdict ? { ask: verdict.ask, name: cutName(verdict.name) } : verdict;
   } catch {
     return { refuse: "helper" }; // the reason is in the verdict; the input is not logged, it may hold typed text
   }

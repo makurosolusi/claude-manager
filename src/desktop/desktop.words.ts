@@ -13,17 +13,20 @@ const whole = (words: string[]) => new RegExp(`\\b(?:${words.join("|")})\\b`, "i
 /** Each list also holds RISKY_RE's own words, so that a match there gets its risk. */
 const RISK_RE: Record<WordRisk, RegExp> = {
   pay: whole([
-    "pay|payment|checkout|check out|buy|purchase|order now|place order|subscribe|transfer|donate",
+    "pay|payment|checkout|check out|buy|purchase|order now|place order|subscribe|transfer|donate|withdraw",
+    "(?:di)?tarik (?:dana|tunai)|(?:menarik|penarikan) (?:dana|tunai)",
     "(?:mem|di)?bayar(?:kan)?|pembayaran|(?:mem|di)?beli(?:kan)?|pembelian|pesan sekarang|buat pesanan",
     "(?:ber)?langganan|(?:men|di)?transfer(?:kan)?|donasi",
   ]),
   delete: whole([
     "delete|remove|erase|move to trash|empty trash|discard|reset",
+    "don['’]t save|replace|move to bin|shut ?down|restart|jangan simpan|(?:di)?timpa|menimpa",
+    "(?:di)?matikan komputer|mematikan komputer|(?:me|di)?mulai ulang",
     "(?:meng|di)?hapus(?:kan)?|(?:mem|di)?buang|(?:meng|di)?hilangkan",
     "(?:(?:me|di)?mindahkan|(?:di)?pindahkan) ke tong sampah|(?:di)?kosongkan|mengosongkan|(?:meng|di)?atur ulang",
   ]),
   send: whole([
-    "send|submit|reply|forward|share|post|invite",
+    "send|submit|reply|forward|share|post|invite|posting|(?:mem|di)posting|tweet",
     "(?:di)?kirim(?:kan)?|mengirim(?:kan)?|(?:meng|di)?ajukan|serahkan",
     "(?:mem|di)?balas|(?:di)?teruskan|meneruskan|(?:mem|di)?bagikan|(?:meng|di)?undang",
   ]),
@@ -31,9 +34,9 @@ const RISK_RE: Record<WordRisk, RegExp> = {
     "publish|release|deploy|go live",
     "(?:me|di)?terbitkan|menerbitkan|(?:mem|di)?publikasikan|(?:me|di)?rilis|(?:di)?tayangkan|menayangkan",
   ]),
-  // "Sign in" is logging in, not signing.
+  // "Sign in" and "sign out" are logging in and out, not signing.
   sign: whole([
-    "sign(?![ -]?in\\b)|signature|agree|accept",
+    "sign(?![ -]?(?:in|out)\\b)|signature|agree|accept",
     "tanda tangan|(?:di)?tandatangani|menandatangani|(?:di)?setuju(?:i)?|menyetujui|(?:di)?terima|menerima",
   ]),
   install: whole([
@@ -41,7 +44,7 @@ const RISK_RE: Record<WordRisk, RegExp> = {
     "(?:di)?pasang(?:kan)?|memasang(?:kan)?|(?:meng|di)?instal(?:l)?|(?:mem|di)?perbarui|(?:men|di)?copot",
   ]),
   login: whole([
-    "log[ -]?in|sign[ -]?in|password|passcode|authorize|allow|unlock",
+    "log[ -]?in|sign[ -]?in|log[ -]?out|sign[ -]?out|log keluar|keluar dari akun|password|passcode|authorize|allow|unlock",
     "masuk|kata sandi|sandi|(?:meng|di)?izinkan|otorisasi|(?:mem|di)?buka kunci",
   ]),
 };
@@ -49,20 +52,22 @@ const RISK_RE: Record<WordRisk, RegExp> = {
 /** "Confirm" says nothing of what is confirmed: the dialog's words decide, else it counts as sending. */
 const CONFIRM_RE = whole(["confirm", "(?:di)?konfirmasi(?:kan)?|mengonfirmasi(?:kan)?"]);
 /** Button names that say nothing either: the dialog's text counts too. */
-const VAGUE = new Set(["ok", "okay", "yes", "continue", "ya", "lanjutkan"]);
+const VAGUE = new Set(["ok", "okay", "yes", "continue", "proceed", "ya", "lanjut", "lanjutkan"]);
+/** Words that are risky only as the whole name: "Ganti nama" and "Keluar dari layar penuh" are not. */
+const WHOLE_NAME: Partial<Record<string, WordRisk>> = { ganti: "delete", keluar: "login" };
 
 /** One line of plain words: no invisible characters, one kind of space. */
 export const tidy = (s: string): string => s.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
 
-export const isVague = (s: string): boolean => {
-  const t = tidy(s);
-  return VAGUE.has(t.toLowerCase().replace(/[^\p{L}]+$/u, "")) || CONFIRM_RE.test(t);
-};
+/** A button's whole name without its dots or question mark. */
+const bare = (s: string) => tidy(s).toLowerCase().replace(/[^\p{L}]+$/u, "");
 
-/** The risk of these texts, the first in RISK_ORDER; null when no word is risky. */
-export function riskOf(texts: readonly string[]): WordRisk | null {
+export const isVague = (s: string): boolean => VAGUE.has(bare(s)) || CONFIRM_RE.test(tidy(s));
+
+/** The risk of these texts, the first in `order`; null when no word is risky. */
+export function riskOf(texts: readonly string[], order: readonly WordRisk[] = RISK_ORDER): WordRisk | null {
   const all = texts.map(tidy).filter(Boolean);
-  return RISK_ORDER.find((r) => all.some((t) => RISK_RE[r].test(t))) ?? null;
+  return order.find((r) => all.some((t) => RISK_RE[r].test(t) || WHOLE_NAME[bare(t)] === r)) ?? null;
 }
 
 /** True when a text is a bare confirm, or one of RISKY_RE's words that no list above named. */
@@ -70,7 +75,7 @@ export const isOtherRisk =(s: string): boolean => CONFIRM_RE.test(tidy(s)) || RI
 
 /** `<name>`, `<n>` and `<typed>` are filled by `refusalText`; `<what>` is what is wrong with the input. */
 export const REFUSAL_TEXT: Record<Reason, string> = {
-  off: "Desktop is off. Only the owner can turn it on, on the Desktop page.",
+  off: "Mouse & keyboard is off. Only the owner can turn it on, on its page in the dashboard.",
   unsupported: "Not available on this computer yet.",
   permission: "macOS turned off a permission. Only the owner can fix it. Do not try another way.",
   locked: "The Mac is locked. Wait; do not wake it.",

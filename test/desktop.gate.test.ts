@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { askKey, badInput, judge, nameOf, parseKeys } from "../src/desktop/desktop.gate.ts";
+import { askKey, badInput, detailOf, judge, nameOf, parseKeys } from"../src/desktop/desktop.gate.ts";
 import type { Act, Agent, Probe, Target } from "../src/desktop/desktop.types.ts";
 
 const A: Agent = { id: "a-1", name: "Ana" };
@@ -49,7 +49,8 @@ describe("refusals and protected windows", () => {
     { app: "SecurityAgent", bundleId: "com.apple.SecurityAgent" },
     { app: "UserNotificationCenter", bundleId: "com.apple.UserNotificationCenter" },
     { app: "claude-manager", bundleId: "com.makuro.claude-manager.desktop" },
-    { app: "Google Chrome", bundleId: "com.google.Chrome", title: "Desktop - claude-manager" },
+    { app: "Google Chrome", bundleId: "com.google.Chrome", title: "Mouse & keyboard - claude-manager" },
+    { app: "Safari", bundleId: "com.apple.Safari", title: "Mouse dan keyboard - claude-manager" },
   ])("never: $app", (over) => {
     expect(run(click, probe({ name: "Allow" }, over))).toEqual({ refuse: "never" });
   });
@@ -103,6 +104,13 @@ describe("yes keys", () => {
     expect(run(click, probe({}, { hash: "look-2" }), new Set([askKey(A, click, asked)]))).toEqual(go);
   });
 
+  test("two buttons with one name at two places do not share a yes", () => {
+    const one = probe({ name: "Pay" }, { spot: "left" });
+    const yesOne = new Set([askKey(A, click, one)]);
+    expect(run(click, probe({ name: "Pay" }, { spot: "right" }), yesOne)).toMatchObject({ ask: "pay" });
+    expect(run(click, probe({ name: "Pay" }, { spot: "left", hash: "new" }), yesOne)).toEqual(go);
+  });
+
   test("a yes never opens a password field or a never window", () => {
     const secure = probe({ secure: true });
     expect(run(click, secure, new Set([askKey(A, click, secure)]))).toEqual({ refuse: "secure" });
@@ -132,7 +140,7 @@ describe("Enter and shortcuts", () => {
 
   test("shortcuts go, ask by their menu command, or ask as unknown", () => {
     const p = probe({ role: "AXWindow" });
-    for (const k of ["tab", "esc", "up", "shift+left", "backspace", "pagedown", "cmd+c", "cmd+a", "cmd+f"]) expect(run(key(k), p)).toEqual(go);
+    for (const k of ["tab", "esc", "up", "shift+left", "pagedown","cmd+c", "cmd+a", "cmd+f"]) expect(run(key(k), p)).toEqual(go);
     expect(run(key("cmd+q"), probe({}, { effect: null }))).toEqual({ ask: "shortcut", name: "cmd+q" });
     expect(run(key("cmd+backspace"), p)).toMatchObject({ ask: "shortcut" });
     expect(run(key("space"), p)).toMatchObject({ ask: "shortcut" });
@@ -186,6 +194,70 @@ describe("no name", () => {
     expect(nameOf(target({ subrole: "AXCloseButton" }))).toBe("Close");
     expect(run(click, probe({ subrole: "AXCloseButton" }))).toEqual(go);
     expect(run(click, probe())).toMatchObject({ ask: "unnamed" });
+  });
+});
+
+describe("no word check where nothing happens by itself", () => {
+  const scroll: Act = { verb: "scroll", snap: "s1", at: { ref: 1 }, dx: 0, dy: 3 };
+  const reply = probe({ role: "AXTextField", name: "Reply" });
+
+  test("scrolling, moving, copying, clicking into and typing into a field go", () => {
+    expect(run(scroll, probe({ name: "Pay now" }))).toEqual(go);
+    for (const k of ["up", "tab", "pagedown", "shift+left"]) expect(run(key(k), probe({ name: "Delete" }))).toEqual(go);
+    expect(run(key("cmd+c"), probe({ name: "Send" }))).toEqual(go);
+    expect(run(click, probe({ role: "AXTextArea", name: "Send a message" }))).toEqual(go);
+    expect(run(type("halo"), reply)).toEqual(go);
+    for (const k of ["backspace", "delete"]) expect(run(key(k), reply)).toEqual(go);
+  });
+
+  test("right click, a password field and the menu command are still checked", () => {
+    expect(run({ ...click, button: "right" } as Act, probe({ role: "AXTextArea", name: "Send a message" }))).toMatchObject({ ask: "send" });
+    expect(run(type("x"), probe({ role: "AXTextField", name: "Password" }))).toEqual({ ask: "login", name: "Password" });
+    expect(run(key("cmd+z"), probe({ role: "AXTextArea" }, { effect: "Undo Send" }))).toEqual({ ask: "send", name: "Undo Send" });
+  });
+
+  test("protected apps and unnamed controls still ask", () => {
+    const term = probe({ role: "AXTextArea" }, { app: "Terminal", bundleId: "com.apple.Terminal" });
+    for (const act of [scroll, click, type("ls"), key("up"), key("cmd+c")]) expect(run(act, term)).toMatchObject({ ask: "protected-app" });
+    expect(run(click, probe())).toMatchObject({ ask: "unnamed" });
+  });
+
+  test.each(["AXList", "AXButton", "AXWebArea"])("outside a text field (%s) typing asks and delete keys delete", (role) => {
+    const p = probe({ role, name: "Inbox" });
+    expect(run(type("e"), p)).toEqual({ ask: "shortcut", name: "Inbox" });
+    for (const k of ["backspace", "delete"]) expect(run(key(k), p)).toEqual({ ask: "delete", name: "Inbox" });
+  });
+
+  test("a default button does not let letters through outside a text field", () => {
+    expect(run(type("a\n"), probe({ role: "AXList" }, { effect: "OK" }))).toMatchObject({ ask: "shortcut" });
+  });
+});
+
+describe("detailOf", () => {
+  const p = probe({ role: "AXTextField" });
+
+  test("typed text: breaks and Tabs drawn, invisible characters gone, long text shortened", () => {
+    expect(detailOf(type("ha​lo\r\n"), p)).toEqual({ kind: "text", text: "halo↵" });
+    expect(detailOf(type("a\tb\n"), p)).toEqual({ kind: "text", text: "a⇥b↵" });
+    expect(detailOf(type("x".repeat(300)), p)).toEqual({ kind: "text", text: "x".repeat(300) });
+    const long = "a".repeat(752) + "b".repeat(60);
+    expect(detailOf(type(long), p)).toEqual({ kind: "text", text: `${"a".repeat(240)} … ${"b".repeat(60)}`, chars: 812 });
+    expect(detailOf(type("x"), probe({ secure: true }))).toBeUndefined();
+  });
+
+  test("keys are left out when the question already names them", () => {
+    expect(detailOf(key("cmd+enter"), probe({ role: "AXWindow" }, { effect: "Send" }))).toEqual({ kind: "keys", text: "cmd+enter" });
+    expect(detailOf(key("cmd+q"), probe({ role: "AXWindow" }))).toBeUndefined();
+    expect(detailOf(key("return"), probe({ role: "AXWindow" }))).toBeUndefined();
+  });
+
+  test("where a drag ends; nothing for click and scroll", () => {
+    const drag: Act = { verb: "drag", snap: "s1", at: { ref: 1 }, to: { ref: 2 } };
+    expect(detailOf(drag, probe({}, { to: target({ trash: true }) }))).toEqual({ kind: "to", text: "Trash" });
+    expect(detailOf(drag, probe({}, { to: target({ name: "Archive" }) }))).toEqual({ kind: "to", text: "Archive" });
+    expect(detailOf(drag, probe({}, { to: target({ role: "AXGroup" }) }))).toEqual({ kind: "to", text: "AXGroup" });
+    expect(detailOf(click, p)).toBeUndefined();
+    expect(detailOf({ verb: "scroll", snap: "s1", at: { ref: 1 }, dx: 0, dy: 1 }, p)).toBeUndefined();
   });
 });
 

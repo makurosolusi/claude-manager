@@ -1,9 +1,10 @@
+import { normalize } from "node:path";
 import { isMainSession } from "./policy.eval.ts";
 import { baseName, CODE_FLAG, INTERPRETERS, runsStdin, shellCalls, withScripts, type Call } from "./policy.shell.ts";
 import type { HookInput, PolicyResult } from "./policy.types.ts";
 
 // PreToolUse: an agent that uses the Mac outside `claude-manager desktop` (cliclick, System Events, screencapture, another
-// driver, the helper's socket or app, its permissions or services) skips the rules that ask the owner. Agents only: the
+// driver, the helper's socket or app, its permissions or services, its state folder) skips the rules that ask the owner. Agents only: the
 // owner's own shell has no hook. Hook fast path: no spawn, no network; a command without a marker word is not parsed.
 // ponytail: a seat belt like browser.outofband.ts: a script file on disk is not read.
 
@@ -12,20 +13,24 @@ export const DESKTOP_REFUSAL = "Use claude-manager desktop: it asks the owner be
 export type DesktopForm = "cliclick" | "system-events" | "screencapture" | "driver" | "tccutil" | "launchctl" | "helper";
 
 const SHELL_TOOLS: readonly string[] = ["Bash", "Monitor", "PowerShell"];
-const MARKERS = /cliclick|system\s*\\?\s*events|systemevents|screencapture|cua-driver|peekaboo|tccutil|launchctl|helper\.sock|claude-manager(?:\.desktop|\/claude-manager\.app)/i;
+const MARKERS = /cliclick|system\s*\\?\s*events|systemevents|screencapture|cua-driver|peekaboo|tccutil|launchctl|helper\.sock|claude-manager(?:\.desktop|\/desktop|\/claude-manager\.app)|desktop\/(?:stopped|note\.json|seen)/i;
+/** Desktop's own folder (Stop, the note, the pictures), also named from inside ~/.claude-manager. */
+const STATE = /\.claude-manager\/desktop(?![\w.-])|(?:^|[/=:])desktop\/(?:stopped|note\.json|seen)(?![\w.-])/i;
+const STATE_DIR = /(?:^|\/)\.claude-manager\/desktop\//i;
+const FILE_TOOLS: readonly string[] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
 const DRIVER_RE = /^(?:cua-driver|peekaboo)(?:-[\w.]+)?(?:@[\w.^~-]+)?$/i;
 const PROGRAMS: Record<string, DesktopForm> = { cliclick: "cliclick", screencapture: "screencapture", tccutil: "tccutil" };
 const SYSTEM_EVENTS = /system\s*\\?\s*events|systemevents/i;
 const LABELS = /dev\.claude-manager\.(?:desktop|dashboard)(?![\w-])/;
 const HELPER = /(?:^|[/=:])helper\.sock$|desktop\/helper\.sock|claude-manager\/claude-manager\.app|com\.makuro\.claude-manager\.desktop/i;
-const CODE_MARKERS = /\b(?:cliclick|screencapture|tccutil|cua-driver|peekaboo)\b|system\s*events|helper\.sock|claude-manager\/claude-manager\.app/i;
+const CODE_MARKERS = /\b(?:cliclick|screencapture|tccutil|cua-driver|peekaboo)\b|system\s*events|helper\.sock|claude-manager\/claude-manager\.app|claude-manager\/desktop(?![\w.-])|\bdesktop\/(?:stopped|note\.json|seen)\b/i;
 const MCP_RE = /^mcp__[a-z0-9_-]*(?:cua[-_]driver|peekaboo)/i;
 const NAME_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 
 /** Their words are text to search or print: they cannot connect to the socket or start the app. */
 const TEXT_ONLY: ReadonlySet<string> = new Set(["git", "grep", "rg", "echo", "printf"]);
 /** A path or id, not prose: a quoted commit message that only mentions one has spaces around it. */
-const namesHelper = (w: string) => !/\s/.test(w) && HELPER.test(w);
+const namesHelper = (w: string) => !/\s/.test(w) && (HELPER.test(w) || STATE.test(w));
 
 /** The code an interpreter is given on its command line or stdin. */
 function inlineCode(call: Call): string {
@@ -66,10 +71,17 @@ export function desktopFormIn(command: string, dialect: "sh" | "ps" = "sh"): Des
 
 const rowOf = (input: HookInput) => (typeof input.agent_type === "string" && NAME_RE.test(input.agent_type) ? input.agent_type : isMainSession(input) ? "main" : "unknown");
 
-/** The refusal for an agent's shell call or driver tool that goes around the desktop rules, else null. */
+/** A file tool that writes into Desktop's state folder; reading stays free. */
+function writesState(tool: string, input: unknown): boolean {
+  if (!FILE_TOOLS.includes(tool)) return false;
+  const { file_path, notebook_path } = (input ?? {}) as { file_path?: unknown; notebook_path?: unknown };
+  return [file_path, notebook_path].some((p) => typeof p === "string" && STATE_DIR.test(normalize(p)));
+}
+
+/** The refusal for an agent's shell call, file write or driver tool that goes around the desktop rules, else null. */
 export function desktopOutOfBandResult(input: HookInput): PolicyResult | null {
   const tool = typeof input.tool_name === "string" ? input.tool_name : "";
-  let form: DesktopForm | null = MCP_RE.test(tool) ? "driver" : null;
+  let form: DesktopForm | null = MCP_RE.test(tool) ? "driver" : writesState(tool, input.tool_input) ? "helper" : null;
   if (!form && SHELL_TOOLS.includes(tool)) {
     const command = (input.tool_input as { command?: unknown } | undefined)?.command;
     if (typeof command === "string") form = desktopFormIn(command, tool === "PowerShell" ? "ps" : "sh");

@@ -19,7 +19,9 @@ export interface Target { role: string; subrole: string; name: string; help: str
 export interface Probe { hash: string; spot: string; pid: number; app: string; bundleId: string; title: string; target: Target; to?: Target; effect?: string | null; crop?: string }
 export type Risk = "pay" | "send" | "publish" | "delete" | "login" | "install" | "sign" | "protected-app" | "unnamed" | "enter" | "shortcut";
 export interface Agent { id: string; name: string }
-export interface Ask { id: string; key: string; agent: Agent; verb: Act["verb"]; risk: Risk; name: string; app: string; crop?: string; at: number; until: number }
+/** What the owner is told besides the name: the typed text, the key pressed or where a drag ends. */
+export interface AskDetail { kind: "text" | "keys" | "to"; text: string; chars?: number }
+export interface Ask { id: string; key: string; agent: Agent; verb: Act["verb"]; risk: Risk; name: string; app: string; detail?: AskDetail; crop?: string; at: number; until: number }
 export type Reason = "off" | "unsupported" | "permission" | "locked" | "busy" | "paused" | "asking" | "stopped" | "see-first" | "changed" | "secure" | "never" | "denied" | "helper" | "bad-input";
 export type ActResult = { ok: true; snap?: Snap; typed?: number } | { ok: false; held: Ask } | { ok: false; refused: Reason; message: string; typed?: number };
 export type Verdict = { go: true } | { ask: Risk; name: string } | { refuse: Reason; what?: string };

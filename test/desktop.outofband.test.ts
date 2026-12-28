@@ -31,6 +31,13 @@ const REFUSED: [string, string][] = [
   ["open -b com.makuro.claude-manager.desktop", "helper"],
   [`python3 -c "s.connect('/Users/me/.claude-manager/desktop/helper.sock')"`, "helper"],
   [`bun -e "Bun.spawn(['screencapture','a.png'])"`, "helper"],
+  ["rm ~/.claude-manager/desktop/stopped", "helper"],
+  ["cd ~/.claude-manager && rm desktop/stopped", "helper"],
+  [`rm -rf "$HOME/.claude-manager/desktop"`, "helper"],
+  ["cat ~/.claude-manager/desktop/note.json", "helper"],
+  ["cp x.jpg desktop/seen/a-1.jpg", "helper"],
+  ["echo x > ~/.claude-manager/desktop/note.json", "helper"],
+  [`python3 -c "import os; os.remove(os.path.expanduser('~/.claude-manager/desktop/stopped'))"`, "helper"],
 ];
 
 const ALLOWED = [
@@ -42,6 +49,12 @@ const ALLOWED = [
   "grep -rn screencapture src",
   "rg helper.sock src",
   "bun test test/desktop.outofband.test.ts",
+  "git add src/desktop/desktop.gate.ts",
+  "ls src/desktop",
+  "grep -r stopped src/server/desktop.broker.ts",
+  "bun test ./test/desktop.gate.test.ts",
+  "ls ~/.claude-manager/desktop-notes",
+  'git commit -m "fix: keep ~/.claude-manager/desktop/stopped"',
   `osascript -e 'display notification "done"'`,
   "launchctl list",
   "launchctl print gui/501/com.example.other",
@@ -65,6 +78,15 @@ describe("desktopOutOfBandResult", () => {
     expect(desktopOutOfBandResult(bash("", { tool_name: "mcp__cua-driver__click" }))).toMatchObject({ rule: "desktop:outofband:driver" });
     expect(desktopOutOfBandResult(bash("screencapture a.png", { tool_name: "Write" }))).toBeNull();
     expect(desktopOutOfBandResult({ tool_name: "Bash" })).toBeNull();
+  });
+
+  test("file tools may not write Desktop's folder; reading and other files are free", () => {
+    const file = (tool_name: string, tool_input: Record<string, string>) => desktopOutOfBandResult({ ...bash(""), tool_name, tool_input });
+    const path = "/Users/me/.claude-manager/desktop/stopped";
+    for (const tool of ["Write", "Edit", "MultiEdit"]) expect(file(tool, { file_path: path })).toMatchObject({ rule: "desktop:outofband:helper" });
+    expect(file("NotebookEdit", { notebook_path: "/Users/me/.claude-manager/x/../desktop/a.ipynb" })).not.toBeNull();
+    expect(file("Read", { file_path: path })).toBeNull();
+    expect(file("Write", { file_path: "/Users/me/Projects/claude-manager/src/desktop/desktop.gate.ts" })).toBeNull();
   });
 
   test("the terminal tools of a manager are refused the same way", () => {

@@ -95,9 +95,10 @@ describe("replies", () => {
 
   const click = ["click", "1", "--snap", "s1"];
   test("held: exit 75 with the question, sent once", async () => {
-    const f = fake([{ ok: false, held: { id: "q", key: "k", agent: who, verb: "click", risk: "send", name: "Send", app: "Mail", at: 0, until: 1 } }]);
+    const f = fake([{ ok: false, held: { id: "q", key: "k", agent: who, verb: "click", risk: "send", name: "Send", app: "Mail", detail: { kind: "text", text: "private words" }, at: 0, until: 1 } }]);
     expect(await runDesktop(click, f.io)).toBe(75);
     expect(f.err[0]).toContain('"click Send in Mail?"');
+    expect([...f.out, ...f.err].join()).not.toContain("private words");
     expect(f.sent).toHaveLength(1);
   });
 
