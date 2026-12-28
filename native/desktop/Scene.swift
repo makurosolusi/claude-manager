@@ -90,6 +90,18 @@ func pressPoints(_ f: CGRect) -> [CGPoint] {
 
 /// What lies at a point, seen from the element we want: it or a part of it, a group it is in, or something else.
 enum Under { case itself, around, other }
+/// `up` is what macOS named at the point and what that lies in, innermost first; `around` the same for the element we want. A button in a
+/// row is pressed on its own, so there the row is not reached. `twin`: it is the wanted one once more, as the button that fills a link.
+func lies(_ up: [AXUIElement], on el: AXUIElement, around: [AXUIElement], role: (AXUIElement) -> String, twin: (AXUIElement) -> Bool) -> Under {
+  guard let i = up.firstIndex(where: { CFEqual($0, el) }) else { return around.contains { a in up.first.map { CFEqual(a, $0) } ?? false } ? .around : .other }
+  return up[..<i].contains { pressable.contains(role($0)) && !twin($0) } ? .other : .itself
+}
+/// For a `fill`: which of these, innermost first, is the field. The text drawn in a field lies on it; a button in it does something else.
+func fieldAt(_ roles: [String]) throws -> Int? {
+  guard let i = roles.firstIndex(where: fieldRoles.contains) else { return nil }
+  if roles[..<i].contains(where: pressable.contains) { throw bad("This is a button in the field, not the field itself.") }
+  return i
+}
 /// The first point where the element itself lies; else the first where macOS names only a group around it, as some programs do for all they show.
 func firstPoint(_ points: [CGPoint], _ under: (CGPoint) throws -> Under) rethrows -> CGPoint? {
   var second: CGPoint?

@@ -82,8 +82,8 @@ func ground(_ lines: [[CGPoint]], window: CGRect, bundleId: String, given: AXUIE
   guard let first = lines.first?.first else { throw bad("The drawing has no points.") }
   guard lines.allSatisfy({ $0.allSatisfy(window.contains) }) else { throw bad("A point of the drawing lies outside of the window.") }
   let end = nowNs() + groundNs, canvas = try given ?? under.hit(first)
-  // As for a click, what is close around it is what a press reaches: a picture in a button is the button.
-  if let role = under.up(canvas).prefix(6).first(where: { taken.contains($0.role) })?.role { throw bad("There is an \(role) here: a line would press it.") }
+  // Whatever it lies in gets the press too: a picture in a button is the button, and a link counts however deep in it the canvas is.
+  if let role = under.up(canvas).first(where: { taken.contains($0.role) })?.role { throw bad("There is an \(role) here: a line would press it.") }
   for p in lines.flatMap({ [$0[0], $0[$0.count - 1]] }) {
     guard nowNs() < end else { throw bad("The drawing has too many lines for one step here.") }
     if let role = under.blocker(try under.hit(p), on: canvas) { throw bad("A line starts or ends on something else, an \(role).") }

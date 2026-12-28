@@ -60,7 +60,7 @@ struct Seen {
 
 /// Where a round looked: the program and the window in front.
 struct Whereabouts { let pid: pid_t, windowId: CGWindowID, frame: CGRect, bundleId: String }
-/// Everything of the wanted kinds; `complete` is false when the walk was cut off by its limit.
+/// Everything of the wanted kinds; `complete` is false when the walk was cut off by its limit or the program did not answer for a part.
 struct Round { let place: Whereabouts, seen: [Seen], complete: Bool }
 
 /// Those with this name, never with a part of it. An open menu or sheet goes first, then the whole name, then controls.

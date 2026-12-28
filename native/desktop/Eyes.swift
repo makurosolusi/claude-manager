@@ -168,9 +168,12 @@ class Eyes {
       if crop, let crop = snap.whole.flatMap({ cropped($0.image, around: (e.frame ?? .zero).intersection($0.scene.area), point: lines[0][0], area: $0.scene.area) }) { json["crop"] = crop }
     } else if let p = act.at {
       var hit = try find(p, snap, front)
-      if act.verb == .fill, !fieldRoles.contains(hit.e.role), // the text drawn in a field lies on it; the field is what gets filled
-         let field = ancestors(hit.e.el).dropFirst().prefix(5).lazy.compactMap(Element.init).first(where: { fieldRoles.contains($0.role) }) {
-        hit.e = field; hit.secure = hit.secure || field.secure
+      if act.verb == .fill {
+        let up = ancestors(hit.e.el, max: 6)
+        if let i = try fieldAt(up.map(roleOf)), i > 0 {
+          guard let field = Element(up[i]) else { throw changed }
+          hit.e = field; hit.secure = hit.secure || field.secure
+        }
       }
       judged = Judged(hit: hit.under, e: hit.e, point: hit.point); main = hit.e
       at = hit.point; secure = secure || hit.secure
@@ -239,7 +242,7 @@ class Eyes {
     }
     try noneOver(judged.point, snap)
     let under = try hit(judged.point)
-    guard same(under, judged.hit) || ancestors(under).contains(where: { CFEqual($0, was.el) }) else { throw changed }
+    guard same(under, judged.hit) || reached(was.el, by: under, around: []) == .itself else { throw changed }
   }
 
   /// Reads anew each time what `settle` compares, in so many seconds; nil while there is no window in front. The trial gives a made-up one.
@@ -305,7 +308,14 @@ class Eyes {
     let around = ancestors(el)
     return try firstPoint(pressPoints(frame)) { p in
       guard let hit = try top(p, snap, front) else { return .other }
-      return ancestors(hit).contains { CFEqual($0, el) } ? .itself : around.contains { CFEqual($0, hit) } ? .around : .other
+      return reached(el, by: hit, around: around)
+    }
+  }
+  private func roleOf(_ el: AXUIElement) -> String { axValue(el, kAXRoleAttribute) as? String ?? "" }
+  private func reached(_ el: AXUIElement, by hit: AXUIElement, around: [AXUIElement]) -> Under {
+    lies(ancestors(hit), on: el, around: around, role: roleOf) { inner in
+      guard pressable.contains(roleOf(el)), let a = Element(inner)?.name(), let b = Element(el)?.name() else { return false }
+      return !a.isEmpty && plainName(a) == plainName(b)
     }
   }
 

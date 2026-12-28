@@ -36,13 +36,16 @@ final class FakeField {
 }
 
 /// A canvas at 100,50 in a window of 1000 × 800 with a button at its lower right. `popup`: a button on the canvas itself, at 700,100. `shape`: a drawn thing at 300,300.
+/// `in-link`: the canvas lies in seven groups in a link; `deep`: only in the groups.
 enum FakeCanvas {
   static let window = CGRect(x: 0, y: 0, width: 1000, height: 800), frame = CGRect(x: 100, y: 50, width: 700, height: 600)
   private static func handle(_ i: Int) -> AXUIElement { AXUIElementCreateApplication(9_500_000 + pid_t(i)) }
   static let canvas = handle(1)
   static func under(_ flag: @escaping (String) -> Bool) -> Below {
     let win = (handle(0), "AXWindow"), own = (canvas, "AXGroup"), button = (handle(2), "AXButton"), popup = (handle(3), "AXButton"), icon = (handle(4), "AXImage"), shape = (handle(5), "AXImage")
-    let ways = [[win], [own, win], [button, win], [popup, own, win], [icon, popup, own, win], [shape, own, win]]
+    let groups = flag("in-link") || flag("deep") ? (10...16).map { (handle($0), "AXGroup") } : []
+    let out = groups + (flag("in-link") ? [(handle(17), "AXLink")] : []) + [win]
+    let ways = [[win], [own] + out, [button, win], [popup, own] + out, [icon, popup, own] + out, [shape, own] + out]
     return Below(hit: { p in
       if CGRect(x: 900, y: 700, width: 80, height: 20).contains(p) { return button.0 }
       if flag("popup") && CGRect(x: 700, y: 100, width: 80, height: 20).contains(p) { return icon.0 }
@@ -70,6 +73,8 @@ struct FakeSight: Sight {
     let inside = (kids[i] ?? []).map(handle)
     if i == -1 { return Element(fake: handle(i), role: "AXWindow", subrole: "", name: "Trial", frame: Self.window, kids: inside, enabled: true) }
     guard all.indices.contains(i) else { return nil }
+    // `late`: the program does not answer for it, after 100 ms.
+    if all[i]["late"] as? Bool == true { usleep(100_000); Late.note(.cannotComplete); return nil }
     let v = all[i], far = v["far"] as? Bool == true && !has("brought")
     let frame = CGRect(x: number(v["x"]) ?? 10, y: (number(v["y"]) ?? 10) + (far ? 5_000 : 0), width: 80, height: 20)
     return Element(fake: handle(i), role: v["role"] as? String ?? "AXButton", subrole: v["subrole"] as? String ?? "", name: v["name"] as? String ?? "", frame: frame, kids: inside, enabled: v["enabled"] as? Bool ?? true)

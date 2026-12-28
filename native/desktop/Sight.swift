@@ -30,7 +30,7 @@ private func choose(_ n: Named, _ round: Round, brought: AXUIElement?, _ sight: 
   }
   if hits.isEmpty { return .no(Refused(.notFound, "Nothing with this name is there.", near: nearby(n, round.seen))) }
   // There may be a second one in the part nobody saw.
-  if !round.complete { return no(.ambiguous, "The window has too much in it to be sure that this is the only one.", hits) }
+  if !round.complete { return no(.ambiguous, "Not all of the window could be read, so there may be another one.", hits) }
   var open: [Seen] = []
   for h in hits {
     try check()
@@ -108,7 +108,7 @@ let findLimit = 2_500, findMs: UInt64 = 1_200
 
 func gather(_ roots: [Root], _ named: [Named], limit: Int = findLimit, ms: UInt64 = findMs, read: (AXUIElement) -> Element?, check: () throws -> Void) throws -> (seen: [Seen], complete: Bool) {
   var queue = roots.map { (el: $0.el, clip: $0.clip, first: $0.first, inside: Int?.none) }, at = 0, seen: [Seen] = []
-  let end = nowNs() + ms * 1_000_000
+  let end = nowNs() + ms * 1_000_000, late = Late.count
   while at < queue.count {
     if at >= limit || nowNs() > end { return (seen, false) }
     try check()
@@ -128,7 +128,7 @@ func gather(_ roots: [Root], _ named: [Named], limit: Int = findLimit, ms: UInt6
     if e.role == kAXMenuBarItemRole || (e.role == kAXMenuItemRole && boolean(axValue(e.el, kAXSelectedAttribute)) != true) { continue }
     queue += e.kids.map { ($0, next.clip, next.first, next.inside) }
   }
-  return (seen, true)
+  return (seen, Late.count == late) // what did not answer may hold anything
 }
 
 /// The context menu that is open: not part of the window, but it has the focus.

@@ -139,6 +139,8 @@ private final class FakeEyes: Eyes {
     }
     if case let .px(x, y)? = act.at { _ = try pixelPoint(x, y, picture: CGSize(width: 100, height: 100), of: CGRect(x: 0, y: 0, width: 100, height: 100)) }
     if flag("never") { throw Refused(.never, "Agents may not touch this window.") }
+    // Only what a `fill` goes to: the text drawn in the field, or its clear button.
+    if act.verb == .fill { _ = try fieldAt([flag("clear-button") ? "AXButton" : "AXStaticText", "AXTextField", "AXWindow"]) }
     let turned = flag("turns") && flag("posted.jsonl") // the button gets another name while the pointer is on its way
     if act.verb == .draw {
       let lines = try onScreen(act.lines, act.at == nil ? nil : FakeCanvas.frame, picture: (CGSize(width: 500, height: 400), FakeCanvas.window))
@@ -450,6 +452,30 @@ private func selfTest() -> Never {
   out["a checkbox is pressed at its box"] = firstPoint(tries) { $0.x < 116 ? .itself : .other } == at(108, 61) && firstPoint(tries) { _ in .itself } == at(202.5, 61)
   out["a covered element has no point"] = firstPoint(tries) { _ in .other } == nil && code { _ = try firstPoint(tries) { _ in throw Refused(.never, "") } } == "never"
   out["its group counts only when nothing better does"] = firstPoint(tries) { $0.y < 60 && $0.x > 250 ? .itself : .around } == at(297, 55.5) && firstPoint(tries) { _ in .around } == at(202.5, 61)
+
+  // What a press there reaches. Each element is a number and its role; a way goes from the innermost one out to the window.
+  func handle(_ i: Int) -> AXUIElement { AXUIElementCreateApplication(pid_t(9_700_000 + i)) }
+  func reached(_ way: [(Int, String)], _ wanted: Int, around: [Int] = [], twin: Bool = false) -> Under {
+    lies(way.map { handle($0.0) }, on: handle(wanted), around: ([wanted] + around).map(handle), role: { el in way.first { CFEqual(handle($0.0), el) }!.1 }) { _ in twin }
+  }
+  let inRow = [(2, "AXCell"), (1, "AXRow"), (0, "AXWindow")], onDelete = [(4, "AXImage"), (3, "AXButton")] + inRow
+  let line = pressPoints(CGRect(x: 0, y: 0, width: 600, height: 20)), pressed = firstPoint(line) { reached((250...350).contains($0.x) ? onDelete : inRow, 1) }
+  out["a button in the middle of a row: pressed beside it"] = pressed == at(8, 10) && reached(onDelete, 1) == .other && reached(Array(onDelete.dropFirst()), 2) == .other
+  out["a button all over a row: no point"] = firstPoint(line) { _ in reached(onDelete, 1) } == nil
+  out["the button itself, by its picture too"] = reached(onDelete, 3) == .itself && reached(Array(onDelete.dropFirst()), 3) == .itself
+  out["a row by its cell, text or field; a link by its text"] = reached(inRow, 1) == .itself && reached([(5, "AXStaticText")] + inRow, 1) == .itself && reached([(5, "AXTextField")] + inRow, 1) == .itself
+    && reached([(5, "AXStaticText"), (6, "AXGroup"), (7, "AXLink"), (0, "AXWindow")], 7) == .itself
+  out["a button that fills its link is the link"] = reached([(5, "AXButton"), (7, "AXLink")], 7, twin: true) == .itself && reached([(5, "AXButton"), (7, "AXLink")], 7) == .other
+  out["a group around it, or something else"] = reached([(2, "AXCell"), (1, "AXRow")], 9, around: [2, 1]) == .around && reached(inRow, 9) == .other
+  out["the field for a fill"] = (try? fieldAt(["AXStaticText", "AXTextField", "AXLink"])) == 1 && (try? fieldAt(["AXTextField"])) == 0 && (try! fieldAt(["AXButton", "AXWindow"])) == nil
+    && [["AXButton", "AXTextField"], ["AXImage", "AXButton", "AXTextField"], ["AXButton", "AXComboBox"]].allSatisfy { roles in code { _ = try fieldAt(roles) } == "bad-input" }
+
+  // An attribute that did not come in time; one that is not there, or a place, says nothing.
+  func late(_ e: AXError) -> Int { var e = e; let n = Late.count; Late.note(AXValueCreate(.axError, &e)! as AnyObject); return Late.count - n }
+  var spot = CGPoint.zero
+  let counted = Late.count
+  Late.note(AXValueCreate(.cgPoint, &spot)! as AnyObject); Late.note("text" as AnyObject); Late.note(AXError.success)
+  out["what did not come in time is counted"] = Late.count == counted && late(.cannotComplete) == 1 && late(.noValue) == 0 && late(.attributeUnsupported) == 0
 
   // Names as `find` compares them, kinds and reading order.
   out["plain names"] = ["nama", " Nama: ", "NAMA *", "Nama…", "na\u{6D}a :"].allSatisfy { plainName($0) == "nama" } && plainName("Save  \u{A0} as") == "save as" && plainName("*") == "*" && plainName("Don't Save") != plainName("Save")

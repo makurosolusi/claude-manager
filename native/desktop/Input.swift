@@ -233,7 +233,9 @@ final class Hands {
     // No note, no press: a button nobody would release is worse than a click that did not happen.
     do { try held.write(right: right, at: p, drag: drag) } catch { throw Refused(.helper, "held.json could not be written: \(error.localizedDescription)") }
     pressed = (p, right, drag, flags)
-    try send(run) { mouseEvent(right ? .rightMouseDown : .leftMouseDown, p, right: right, clicks: clicks, flags: flags, source: source) }
+    // No down went out (a stop landed while the note was written): forget it, or `release` would send an up for nothing.
+    do { try send(run) { mouseEvent(right ? .rightMouseDown : .leftMouseDown, p, right: right, clicks: clicks, flags: flags, source: source) } }
+    catch { pressed = nil; held.clear(); throw error }
     began = true
   }
   private func lift(_ p: CGPoint, clicks: Int, _ run: Run) throws {

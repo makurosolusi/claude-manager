@@ -3,9 +3,23 @@ import AppKit
 
 // MARK: one element
 
+/// How often a program did not answer in time, counted for each thread: another one that reads something else changes nothing here.
+enum Late {
+  private static let key = "claude-manager.late"
+  static var count: Int { Thread.current.threadDictionary[key] as? Int ?? 0 }
+  static func note(_ e: AXError) { if e == .cannotComplete { Thread.current.threadDictionary[key] = count + 1 } }
+  /// In a reading of many attributes, the error of one stands where its value would be.
+  static func note(_ v: AnyObject) {
+    var e = AXError.success
+    if CFGetTypeID(v) == AXValueGetTypeID(), AXValueGetValue(v as! AXValue, .axError, &e) { note(e) }
+  }
+}
+
 func axValue(_ el: AXUIElement, _ name: String) -> AnyObject? {
   var v: CFTypeRef?
-  return AXUIElementCopyAttributeValue(el, name as CFString, &v) == .success ? v : nil
+  let e = AXUIElementCopyAttributeValue(el, name as CFString, &v)
+  Late.note(e)
+  return e == .success ? v : nil
 }
 func axElement(_ v: AnyObject?) -> AXUIElement? { v.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil } }
 func axPid(_ el: AXUIElement) -> pid_t { var p: pid_t = 0; return AXUIElementGetPid(el, &p) == .success ? p : 0 }
@@ -29,8 +43,11 @@ struct Element {
     let names = [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute, kAXPlaceholderValueAttribute,
                  kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXURLAttribute, kAXEnabledAttribute]
     var out: CFArray?
-    guard AXUIElementCopyMultipleAttributeValues(el, names as CFArray, [], &out) == .success, let v = out as? [AnyObject], v.count == names.count,
-          let role = v[0] as? String else { return nil }
+    let e = AXUIElementCopyMultipleAttributeValues(el, names as CFArray, [], &out)
+    Late.note(e)
+    guard e == .success, let v = out as? [AnyObject], v.count == names.count else { return nil }
+    v.prefix(9).forEach(Late.note) // up to the children: what tells which element it is and what lies in it
+    guard let role = v[0] as? String else { return nil }
     func text(_ i: Int) -> String { clean(v[i] as? String ?? "") }
     self.el = el; self.role = role; subrole = text(1); title = text(2); about = text(3); help = text(4); hint = text(5)
     frame = axBox(v[6], v[7]); kids = axElements(v[8])
@@ -51,7 +68,8 @@ struct Element {
 
   /// The name a person would use: its title, else its description, label, hint, or the text drawn on it.
   func name() -> String {
-    for s in [title, about, label, windowButtons[subrole] ?? ""] where !s.isEmpty { return s }
+    for s in [title, about] where !s.isEmpty { return s } // without asking the program once more
+    for s in [label, windowButtons[subrole] ?? ""] where !s.isEmpty { return s }
     if let t = axElement(axValue(el, kAXTitleUIElementAttribute)).flatMap(Element.init) { let s = t.isText ? t.label : t.title; if !s.isEmpty { return s } }
     if !hint.isEmpty { return hint }
     guard pressable.contains(role) || role == "AXCell" || role == kAXRowRole else { return "" }
@@ -96,8 +114,8 @@ func ancestors(_ el: AXUIElement, max: Int = 40) -> [AXUIElement] {
   return out
 }
 
-/// The same with the role of each.
-func rolesUp(_ el: AXUIElement) -> [(el: AXUIElement, role: String)] { ancestors(el).map { ($0, axValue($0, kAXRoleAttribute) as? String ?? "") } }
+/// The same with the role of each, as far as the program: a web page can be very deep.
+func rolesUp(_ el: AXUIElement) -> [(el: AXUIElement, role: String)] { ancestors(el, max: 200).map { ($0, axValue($0, kAXRoleAttribute) as? String ?? "") } }
 
 // MARK: windows and displays
 

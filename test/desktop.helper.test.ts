@@ -429,6 +429,15 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       expect(await fill("Rina")).toEqual({ typed: 4, same: false });
     });
 
+    test("fill never presses the clear button of a field", async () => {
+      await open();
+      flag("clear-button");
+      const h = await dial();
+      const no = await h.call("act", { act: { verb: "fill", snap: "s1", at: { ref: 0 }, text: "Rina" }, expect: "h1" }).then(() => null, (e: HelperError) => e);
+      expect([no?.code, no?.message]).toEqual(["bad-input", "This is a button in the field, not the field itself."]);
+      expect(posted()).toEqual([]);
+    });
+
     test("fill types nothing once the keyboard is elsewhere", async () => {
       const { fill } = await open();
       flag("moves-focus");
@@ -491,7 +500,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
   });
 
   describe("find", () => {
-    type Fake = { role?: string; subrole?: string; name: string; x?: number; y?: number; up?: number; enabled?: boolean; covered?: boolean; far?: boolean; turns?: true };
+    type Fake = { role?: string; subrole?: string; name: string; x?: number; y?: number; up?: number; enabled?: boolean; covered?: boolean; far?: boolean; turns?: true; late?: true };
     /** The pretended window (native/desktop/trial/FakeWindow.swift), swapped whole so no round reads half of it. */
     const show = (...nodes: Fake[]) => { writeFileSync(join(dir, "next.json"), JSON.stringify({ nodes })); renameSync(join(dir, "next.json"), join(dir, "window.json")); };
     const open = async () => {
@@ -587,6 +596,22 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
         expect((await h.node("Save")).name).toBe("Save");
         console.log(`find among ${n} elements: ${Math.round(performance.now() - from)} ms`);
       }
+    });
+
+    test("a part that does not answer may hold anything", async () => {
+      show({ name: "Save" }, { role: "AXGroup", name: "", late: true }, { name: "Save", y: 90, up: 1 });
+      const h = await open();
+      expect((await h.find("Save")).code).toBe("ambiguous");
+      expect((await h.find("Other", { gone: true })).code).toBe("changed");
+      const from = performance.now();
+      expect((await h.find("Other", { gone: true, wait: 600 })).code).toBe("changed");
+      expect((await h.find("Save", { wait: 600 })).code).toBe("ambiguous");
+      expect(performance.now() - from).toBeLessThan(2_500); // each ends with its wait
+      const later = h.node("Save", { wait: 2500 });
+      await Bun.sleep(300);
+      show({ name: "Save" }, { role: "AXGroup", name: "" });
+      expect((await later).name).toBe("Save"); // it answers again
+      expect(await h.find("Other", { gone: true, wait: 600 })).toEqual({});
     });
 
     test("both ends of a drag come from one look", async () => {
@@ -871,6 +896,16 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       expect(types().filter((t) => t === 1).length).toBe(types().filter((t) => t === 2).length);
       expect(held()).toBe(false);
       expect(await h.code("act", click)).toBe("ok");
+    });
+
+    test("a canvas deep in a link is the link; deep in plain groups it is a canvas", async () => {
+      const h = await open();
+      flag("in-link");
+      expect((await h.draw(draw(row(2, 10)))).code).toBe("bad-input");
+      expect(posted()).toEqual([]);
+      rmSync(join(dir, "in-link"));
+      flag("deep");
+      expect((await h.draw(draw(row(2, 10)))).code).toBe("ok");
     });
 
     test("refuses what a drawing may not touch, before any press", async () => {
