@@ -42,7 +42,9 @@ test("the Desktop line: nothing when off; else version and permissions, or the p
   expect(await line(status(true, true), "aaaaaaaaaaaa")).toEqual({ ok: true, label: "Mouse & keyboard: on, helper aaaaaaaaaaaa, Accessibility yes, Screen Recording yes" });
   expect((await line(status(true, false), "aaaaaaaaaaaa")).label).toContain("Screen Recording no. Fix:");
   expect((await line(status(true, true), null)).label).toContain("helper app is missing. Fix:");
-  expect((await line(status(true, true), "old")).label).toContain("not this release's aaaaaaaaaaaa. Fix:");
+  expect(await line(status(true, true), "old")).toEqual({ ok: true, label: "Mouse & keyboard: An older helper is still running; it is replaced by itself as soon as no question is open." });
+  const older = await checkDesktop({ ...off, desktop: { enabled: true } }, status(true, false), () => "old", v);
+  expect(older.map((c) => c.ok)).toEqual([true, "warn"]); // a missing permission is still told
   expect((await line(down, "aaaaaaaaaaaa")).label).toContain("permissions unknown (the dashboard is not running). Fix");
 });
 

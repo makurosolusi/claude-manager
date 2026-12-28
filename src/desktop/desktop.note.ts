@@ -9,7 +9,7 @@ import type { DesktopNote } from "./desktop.types.ts";
 
 /** A real note is a few hundred bytes; anything this big is not ours. */
 const NOTE_MAX_BYTES = 64 * 1024;
-const VERBS: ReadonlySet<unknown> = new Set<NonNullable<DesktopNote["verb"]>>(["click", "drag", "scroll", "type", "key"]);
+const VERBS: ReadonlySet<unknown> = new Set<NonNullable<DesktopNote["verb"]>>(["click", "drag", "scroll", "type", "key", "fill", "hover", "draw"]);
 
 const notePath = () => join(appDir(), "desktop", "note.json");
 

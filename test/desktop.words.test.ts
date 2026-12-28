@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { heldText, isVague, REFUSAL_TEXT, refusalText, riskOf, RISK_ORDER } from "../src/desktop/desktop.words.ts";
+import { askTitle, refusal } from "../src/server/desktop.say.ts";
 
 // Every word of the contract's table (and RISKY_RE's), in both languages.
 const WORDS: Record<(typeof RISK_ORDER)[number], string[]> = {
@@ -45,6 +46,21 @@ describe("texts", () => {
     expect(refusalText("busy", { name: "Ana", n: 2 })).toBe("Ana is using the Mac. You are number 2.");
     expect(refusalText("paused", { typed: 7 })).toContain("7 characters were typed");
     for (const reason of Object.keys(REFUSAL_TEXT) as (keyof typeof REFUSAL_TEXT)[]) expect(refusalText(reason)).not.toMatch(/<\w+>/);
+  });
+
+  test("names near the one looked for are told, on one line each", () => {
+    expect(refusalText("not-found")).toStartWith("Nothing with that name is in the window.");
+    expect(refusalText("not-found", { near: [] })).toBe(refusalText("not-found"));
+    expect(refusalText("ambiguous", { near: [{ kind: "button", name: "Save" }, { kind: "link", name: "Save\n<what>" }] }))
+      .toBe('More than one thing has that name. Add its kind, or #2 for the second one. There is: button "Save", link "Save <what>".');
+  });
+
+  test("the card and the refusal know the new actions", () => {
+    expect(askTitle({ verb: "fill", name: "Nama", app: "Safari" }, "en")).toBe('Fill in "Nama" in Safari?');
+    expect(askTitle({ verb: "fill", name: "", app: "Safari" }, "id")).toBe("Ketik di Safari?");
+    expect(askTitle({ verb: "draw", name: "Kanvas", app: "Safari" }, "id")).toBe('Gambar di "Kanvas" di Safari?');
+    expect(refusal("not-found", { near: [{ kind: "button", name: "Save" }], began: true })).toEqual({ ok: false, refused: "not-found", message: `${refusalText("not-found")} There is: button "Save".`, began: true });
+    expect(refusal("covered")).not.toHaveProperty("began");
   });
 
   test("the held text names the question and the way on", () => {

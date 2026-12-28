@@ -1,0 +1,250 @@
+// The lines of `claude-manager desktop do` as checked steps, or the first bad line. Pure.
+import { badSteps } from "./desktop.gate.ts";
+import { pathToStrokes, svgToPath } from "./desktop.path.ts";
+import type { Box, Hold, Kind, Named, Spot, Step, StepAct } from "./desktop.types.ts";
+
+const TEXT_CUT = 160;
+const WAIT_MS = 10_000, WAIT_MAX_MS = 60_000, PAUSE_MAX_MS = 5_000;
+const FORMS = {
+  app: `app "Safari"`, click: `click "Save"`, double: `double "Notes"`, right: `right "Notes"`, hover: `hover "Help"`,
+  fill: `fill "Name" "text"`, type: `type "text"`, key: `key cmd+s`, check: `check "Show pictures"`, uncheck: `uncheck "Show pictures"`,
+  scroll: `scroll "List" 0,300`, drag: `drag "Item" to "Folder"`, draw: `draw "M0 0L10 10" in "Canvas"`, wait: `wait "Done"`,
+};
+type Verb = keyof typeof FORMS;
+const KINDS = new Set<string>(["button", "link", "field", "checkbox", "radio", "menu", "tab", "row", "image", "text"] satisfies Kind[]);
+const HOLDS = new Set<string>(["shift", "alt", "cmd"] satisfies Hold[]);
+const TIME = /^(\d+(?:\.\d+)?)(ms|s)$/;
+
+/** at: the word begins with an @ outside quotes. */
+type Word = { v: string; quoted: boolean; at: boolean };
+type Options = { snap?: string; readSvg: (path: string) => string };
+type Parsed = Step extends infer S ? S extends Step ? Omit<S, "line" | "text"> : never : never;
+
+const WORD = /[ \t]*(?:((?:"(?:\\.|[^"\\])*"|'[^']*'|[^ \t"'])+)|(["']))/y;
+const PART = /"((?:\\.|[^"\\])*)"|'([^']*)'|([^"']+)/g;
+const ESCAPES: Record<string, string> = { '"': '"', "\\": "\\", n: "\n", t: "\t" };
+
+function words(line: string): Word[] {
+  const found: Word[] = [];
+  WORD.lastIndex = 0;
+  for (let m = WORD.exec(line); m; m = WORD.exec(line)) {
+    if (m[2]) throw new Error("A quote is not closed. Write a line break inside a text as \\n.");
+    let v = "", quoted = false;
+    for (const [, double, single, bare] of m[1]!.matchAll(PART)) {
+      quoted ||= bare === undefined;
+      v += bare ?? single ?? double!.replace(/\\(["\\nt])/g, (_, c: string) => ESCAPES[c]!);
+    }
+    found.push({ v, quoted, at: m[1]!.startsWith("@") });
+  }
+  return found;
+}
+
+/** The words of one line, taken from the left; --hold and --for may stand anywhere after the verb. */
+function reader(all: Word[], o: Options) {
+  const flags = new Map<string, string>();
+  const rest: Word[] = [];
+  for (let i = 1; i < all.length; i++) {
+    const word = all[i]!;
+    if (word.quoted || (word.v !== "--hold" && word.v !== "--for")) { rest.push(word); continue; }
+    const value = all[++i];
+    if (!value) throw new Error(`${word.v} needs a value: ${word.v === "--hold" ? "--hold shift" : "--for 30s"}`);
+    if (flags.has(word.v)) throw new Error(`${word.v} is there twice.`);
+    flags.set(word.v, value.v);
+  }
+  let used = 0;
+  const verb = all[0]!.v as Verb;
+  const form = `${verb} needs more: ${FORMS[verb]}`;
+  const peek = () => rest[used];
+  const next = (missing = form): Word => {
+    const word = rest[used];
+    if (!word) throw new Error(missing);
+    used++;
+    return word;
+  };
+  const bare = (value: string) => {
+    const found = peek()?.v === value && !peek()!.quoted;
+    if (found) used++;
+    return found;
+  };
+  const flag = (name: string) => {
+    const value = flags.get(name);
+    flags.delete(name);
+    return value;
+  };
+  const end = () => {
+    if (flags.has("--hold")) throw new Error("--hold works on click, double and drag only.");
+    if (flags.has("--for")) throw new Error("--for works on wait for a name only.");
+    if (peek()) throw new Error(`Too much on this line after "${all[all.indexOf(peek()!) - 1]!.v}". Put a text with spaces in quotes.`);
+  };
+  return { verb, form, snap: o.snap, readSvg: o.readSvg, peek, next, bare, flag, end };
+}
+type Reader = ReturnType<typeof reader>;
+
+function named(name: string): Named {
+  if (!name) throw new Error("The name is empty.");
+  const start = name.replace(/(…|\.\.\.)$/, "");
+  return start === name || /^[.…]+$/.test(name) ? { name } : { name: start, starts: true };
+}
+
+function target(r: Reader, missing = r.form): Spot {
+  let word = r.next(missing);
+  let kind: Kind | undefined;
+  if (!word.quoted && KINDS.has(word.v)) {
+    kind = word.v as Kind;
+    const unnamed = `Name what to press after "${kind}"; to use the word itself as a name, put it in quotes.`;
+    word = r.next(unnamed);
+    if (!word.quoted && KINDS.has(word.v)) throw new Error(unnamed);
+  }
+  const count = r.peek();
+  const nth = count && !count.quoted && /^#\d+$/.test(count.v) ? Number(r.next().v.slice(1)) : undefined;
+  if (nth === 0) throw new Error("#n counts from 1.");
+  if (!word.quoted && /^\d+(,\d+)?$/.test(word.v)) {
+    if (kind || nth) throw new Error(`A kind or #n does not go with ${word.v}; for something named ${word.v} write "${word.v}".`);
+    return place(word.v, r.snap);
+  }
+  if (!word.quoted && /^[+-]?(\d+\.?\d*|\.\d+),[+-]?(\d+\.?\d*|\.\d+)$/.test(word.v))
+    throw new Error("A pixel is two whole numbers from 0, such as 300,200.");
+  return { ...named(word.v), ...(kind && { kind }), ...(nth && { nth }) };
+}
+
+function place(word: string, snap: string | undefined): Spot {
+  const [x, y] = word.split(",").map(Number) as [number, number?];
+  const what = y === undefined ? "an element number" : "a pixel";
+  if (!snap) throw new Error(`${word} is ${what} and needs --snap <id>. For something named ${word} write "${word}".`);
+  if (!Number.isSafeInteger(x) || (y !== undefined && !Number.isSafeInteger(y))) throw new Error(`${word.slice(0, 20)} is too large.`);
+  return y === undefined ? { ref: x } : { px: [x, y] };
+}
+
+function hold(value: string | undefined): { hold?: Hold[] } {
+  if (value === undefined) return {};
+  const keys = value.split("+");
+  if (keys.includes("ctrl")) throw new Error("Hold shift, alt or cmd; ctrl is a right click: use right.");
+  if (!keys.every((k) => HOLDS.has(k)) || new Set(keys).size !== keys.length) throw new Error("--hold takes shift, alt or cmd, each once: --hold shift+cmd");
+  return { hold: keys as Hold[] };
+}
+
+function milliseconds(word: string, max: number): number {
+  const found = TIME.exec(word);
+  const ms = found ? Math.round(Number(found[1]) * (found[2] === "s" ? 1000 : 1)) : 0;
+  if (!(ms > 0 && ms <= max)) throw new Error(`"${word.slice(0, 20)}" is not a time above 0 and at most ${max / 1000}s, such as 500ms or 2s.`);
+  return ms;
+}
+
+function wait(r: Reader): Parsed {
+  const gone = r.bare("gone");
+  const first = r.peek();
+  if (first && !first.quoted && TIME.test(first.v)) {
+    if (gone) throw new Error(`wait gone needs a name; for something named ${first.v} write "${first.v}".`);
+    return { do: "pause", ms: milliseconds(r.next().v, PAUSE_MAX_MS) };
+  }
+  // A snap is passed on so that a number gets the message below, not the one that asks for --snap.
+  const spot = target({ ...r, snap: "any" });
+  if (!("name" in spot)) throw new Error("wait needs a name, not an element number or pixel. For a plain time write 500ms or 2s.");
+  const limit = r.flag("--for");
+  return { do: "wait", for: spot, gone, ms: limit === undefined ? WAIT_MS : milliseconds(limit, WAIT_MAX_MS) };
+}
+
+function source(r: Reader): { path: string; viewBox?: Box } {
+  const word = r.next();
+  if (!word.at) return { path: word.v };
+  const file = word.v.slice(1);
+  if (!/\.svg$/i.test(file)) throw new Error("Give an .svg file, or the path itself in quotes.");
+  const read = svgToPath(r.readSvg(file));
+  if (!read.ok) throw new Error(read.error);
+  return { path: read.path, ...(read.viewBox && { viewBox: read.viewBox }) };
+}
+
+function box(word: string): Box {
+  const parts = word.split(",");
+  const found = parts.map(Number);
+  if (parts.length !== 4 || !parts.every((p) => /^\d+(\.\d+)?$/.test(p)) || !found.every(Number.isFinite) || !(found[2]! > 0 && found[3]! > 0))
+    throw new Error("at needs x,y,w,h in pixels, such as at 10,20,300,200");
+  return found as Box;
+}
+
+function draw(r: Reader): Parsed {
+  const drawing = source(r);
+  const where: { in?: Spot; box?: Box } = {};
+  if (r.bare("in")) where.in = target(r);
+  else {
+    if (r.bare("at")) where.box = box(r.next().v);
+    if (!r.snap) {
+      r.end();
+      throw new Error(`draw without "in" counts in pixels and needs --snap <id>.`);
+    }
+  }
+  const trial = pathToStrokes(drawing.path, { box: [0, 0, 100, 100], viewBox: drawing.viewBox, margin: 0.04, flat: 0.1, gap: 4 });
+  if (!trial.ok) throw new Error(trial.error);
+  return { do: "draw", ...drawing, ...where };
+}
+
+const act = (a: StepAct, set?: boolean): Parsed => ({ do: "act", act: a, ...(set !== undefined && { set }) });
+
+function text(r: Reader, emptyToo = false): string {
+  const { v } = r.next();
+  if (!v && !emptyToo) throw new Error(r.form);
+  return v;
+}
+
+function step(r: Reader): Parsed {
+  const click = (button: "left" | "right", count: 1 | 2, set?: boolean, held?: string) =>
+    act({ verb: "click", at: target(r), button, count, ...hold(held) }, set);
+  switch (r.verb) {
+    case "app": return { do: "app", name: text(r) };
+    case "click": return click("left", 1, undefined, r.flag("--hold"));
+    case "double": return click("left", 2, undefined, r.flag("--hold"));
+    case "right": return click("right", 1);
+    case "check": return click("left", 1, true);
+    case "uncheck": return click("left", 1, false);
+    case "hover": return act({ verb: "hover", at: target(r) });
+    case "fill": return act({ verb: "fill", at: target(r), text: text(r, true) });
+    case "type": return act({ verb: "type", text: text(r) });
+    case "key": return act({ verb: "key", keys: text(r) });
+    case "scroll": {
+      const at = target(r);
+      const by = /^(-?\d+),(-?\d+)$/.exec(r.next().v);
+      const dx = Number(by?.[1]), dy = Number(by?.[2]);
+      if (!Number.isSafeInteger(dx) || !Number.isSafeInteger(dy)) throw new Error(r.form);
+      return act({ verb: "scroll", at, dx, dy });
+    }
+    case "drag": {
+      const two = `drag needs two targets: ${FORMS.drag}`;
+      const at = target(r, two);
+      if (!r.bare("to")) throw new Error(two);
+      const to = target(r, two);
+      if ("name" in at !== "name" in to) throw new Error("drag needs both targets by name, or both as number or pixel.");
+      return act({ verb: "drag", at, to, ...hold(r.flag("--hold")) });
+    }
+    case "draw": return draw(r);
+    case "wait": return wait(r);
+  }
+}
+
+function parseLine(line: string, o: Options): Parsed {
+  const all = words(line);
+  const verb = all[0]!.v;
+  if (!Object.hasOwn(FORMS, verb)) throw new Error(`Unknown step "${verb.slice(0, 40)}". Steps are: ${Object.keys(FORMS).join(", ")}.`);
+  const r = reader(all, o);
+  const parsed = step(r);
+  r.end();
+  return parsed;
+}
+
+export function parseSteps(input: string, o: Options): { ok: true; steps: Step[] } | { ok: false; line: number; error: string } {
+  const steps: Step[] = [];
+  for (const [i, raw] of input.split("\n").entries()) {
+    const line = raw.replace(/\r$/, "");
+    if (/^[ \t]*(#|$)/.test(line)) continue;
+    const trimmed = line.trim();
+    const shown = trimmed.length > TEXT_CUT ? `${trimmed.slice(0, TEXT_CUT - 1)}…` : trimmed;
+    try {
+      steps.push({ line: i + 1, text: shown, ...parseLine(line, o) } as Step);
+    } catch (e) {
+      // Also what readSvg throws: its message is the answer for this line.
+      return { ok: false, line: i + 1, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  if (!steps.length) return { ok: false, line: 0, error: "There is no step." };
+  const bad = badSteps(steps, o.snap);
+  return bad ? { ok: false, line: bad.line, error: bad.what } : { ok: true, steps };
+}

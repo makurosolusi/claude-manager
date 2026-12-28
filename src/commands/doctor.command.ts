@@ -144,11 +144,11 @@ export async function checkDesktop(
   if (!version) return [{ ok: false, label: `Mouse & keyboard: on, but the helper app is missing. ${again}` }];
   try {
     const want = await bundled();
-    if (want !== version) return [{ ok: "warn", label: `Mouse & keyboard: on, but helper ${version} is not this release's ${want}. ${again}` }];
+    const old: DoctorCheck[] = want === version ? [] : [{ ok: true, label: "Mouse & keyboard: An older helper is still running; it is replaced by itself as soon as no question is open." }];
     const { grants } = await read();
     const yes = (b: boolean) => (b ? "yes" : "no");
     const all = grants.ax && grants.screen;
-    return [{ ok: all || "warn", label: `Mouse & keyboard: on, helper ${version}, Accessibility ${yes(grants.ax)}, Screen Recording ${yes(grants.screen)}${all ? "" : ". Fix: open the dashboard's Mouse & keyboard page and follow the permission steps"}` }];
+    return [...old, { ok: all || "warn", label: `Mouse & keyboard: on, helper ${version}, Accessibility ${yes(grants.ax)}, Screen Recording ${yes(grants.screen)}${all ? "" : ". Fix: open the dashboard's Mouse & keyboard page and follow the permission steps"}` }];
   } catch (err) {
     return [{ ok: "warn", label: `Mouse & keyboard: on, helper ${version}, permissions unknown (${(err as Error).message}). ${fixRun("claude-manager service restart")}` }];
   }

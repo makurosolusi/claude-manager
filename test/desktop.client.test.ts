@@ -139,6 +139,32 @@ posix.test("no reply in time fails that call only, and a late reply is ignored",
   expect(await helper.call("grants")).toEqual({});
 });
 
+posix.test("a find without an answer fails at its limit and sends cancel once; an act that began says so", async () => {
+  const seen: string[] = [];
+  const { helper } = await start((req) => void seen.push(req.m), { cancel: 20 });
+  const found = await helper.call("find", {}, 30).catch((e) => e);
+  expect(found).toMatchObject({ code: "helper", message: "the Mouse & keyboard helper did not answer find within 30 ms" });
+  expect(found.began).toBeUndefined();
+  await Bun.sleep(60); // cancel reaches its own limit too, and sends none
+  expect(seen).toEqual(["find", "cancel"]);
+  await expect(helper.call("act", {}, 30)).rejects.toMatchObject({ code: "helper", began: true });
+  await Bun.sleep(60);
+  expect(seen).toEqual(["find", "cancel", "act", "cancel"]);
+});
+
+posix.test("a refusal carries near (at most 8) and began; wrong shapes are dropped", async () => {
+  const good = { kind: "button", name: "Save" };
+  const replies = [
+    { near: [{ ...good, extra: 1 }, null, "x", { kind: 1, name: "a" }, ...Array(9).fill(good)], began: true },
+    { near: "Save", began: "yes" },
+  ];
+  const { helper } = await start((req, socket) => void socket.write(frame({ id: req.id, ok: false, code: "ambiguous", message: "two", ...replies.shift() })));
+  const first = await helper.call("find").catch((e) => e);
+  expect(first).toMatchObject({ code: "ambiguous", near: Array(8).fill(good), began: true });
+  const second = await helper.call("find").catch((e) => e);
+  expect([second.near, second.began]).toEqual([undefined, undefined]);
+});
+
 const oversized = Buffer.alloc(4);
 oversized.writeUInt32BE(FRAME_MAX + 1);
 const breaks: [string, (socket: Socket) => void, string][] = [

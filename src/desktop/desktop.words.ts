@@ -73,7 +73,7 @@ export function riskOf(texts: readonly string[], order: readonly WordRisk[] = RI
 /** True when a text is a bare confirm, or one of RISKY_RE's words that no list above named. */
 export const isOtherRisk =(s: string): boolean => CONFIRM_RE.test(tidy(s)) || RISKY_RE.test(tidy(s));
 
-/** `<name>`, `<n>` and `<typed>` are filled by `refusalText`; `<what>` is what is wrong with the input. */
+/** `<name>`, `<n>` and `<typed>` are filled by `refusalText`, which also adds the names near the one looked for; `<what>` is what is wrong with the input. */
 export const REFUSAL_TEXT: Record<Reason, string> = {
   off: "Mouse & keyboard is off. Only the owner can turn it on, on its page in the dashboard.",
   unsupported: "Not available on this computer yet.",
@@ -90,11 +90,20 @@ export const REFUSAL_TEXT: Record<Reason, string> = {
   denied: "The owner said no, or did not answer in 10 minutes. Nothing was done. Do not try another way; report it.",
   helper: "The Mouse & keyboard helper did not answer. Nothing was done.",
   "bad-input": "<what>",
+  "not-found": "Nothing with that name is in the window. Use a name that `desktop see` shows.",
+  ambiguous: "More than one thing has that name. Add its kind, or #2 for the second one.",
+  covered: "Something else lies over it. Run `desktop see`, close what covers it, then try again.",
+  disabled: "It is there but switched off. Do first what it waits for, such as filling a field.",
+  "not-as-typed": "The field shows something else than was typed. Look at it before going on.",
+  "other-app": "Another app came to the front. Run `desktop see` before you go on.",
 };
 
-export function refusalText(reason: Reason, values: { name?: string; n?: number; typed?: number; what?: string } = {}): string {
+export interface RefusalValues { name?: string; n?: number; typed?: number; what?: string; near?: { kind: string; name: string }[] }
+
+export function refusalText(reason: Reason, values: RefusalValues = {}): string {
   const fill = { name: values.name ?? "Another agent", n: values.n ?? 1, typed: values.typed ?? 0, what: values.what ?? "The input is not valid." };
-  return REFUSAL_TEXT[reason].replace(/<(name|n|typed|what)>/g, (_, key: keyof typeof fill) => String(fill[key]));
+  const text = REFUSAL_TEXT[reason].replace(/<(name|n|typed|what)>/g, (_, key: keyof typeof fill) => String(fill[key]));
+  return values.near?.length ? `${text} There is: ${values.near.map((n) => `${n.kind} "${tidy(n.name)}"`).join(", ")}.` : text;
 }
 
 /** What the agent reads while the owner is asked. */

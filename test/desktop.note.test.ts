@@ -48,6 +48,11 @@ describe("the note file", () => {
     expect(readDesktopNote()).toBeNull();
   });
 
+  test.each(["fill", "hover", "draw"] as const)("a question about %s is read back", (verb) => {
+    writeDesktopNote({ ...ask, verb });
+    expect(readDesktopNote()).toEqual({ ...ask, verb });
+  });
+
   test("empty, half-written, foreign or oversized is no note", () => {
     const bad = [
       "", "{", JSON.stringify(ask).slice(0, 30), "null", "[]", '"ask"', "{}",

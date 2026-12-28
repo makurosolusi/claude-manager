@@ -1,0 +1,158 @@
+import { describe, expect, test } from "bun:test";
+import { parseSteps } from "../src/desktop/desktop.steps.ts";
+import type { Step } from "../src/desktop/desktop.types.ts";
+
+const noFile = () => {
+  throw new Error("no such file");
+};
+const parse = (text: string, snap?: string, readSvg: (path: string) => string = noFile) => parseSteps(text, { snap, readSvg });
+
+function steps(text: string, snap?: string, readSvg?: (path: string) => string): Step[] {
+  const got = parse(text, snap, readSvg);
+  if (!got.ok) throw new Error(`line ${got.line}: ${got.error}`);
+  return got.steps;
+}
+function fault(text: string, snap?: string, readSvg?: (path: string) => string) {
+  const got = parse(text, snap, readSvg);
+  if (got.ok) throw new Error(`accepted: ${text}`);
+  return got;
+}
+const act = (text: string, snap?: string) => {
+  const [step] = steps(text, snap);
+  if (step?.do !== "act") throw new Error("not an act");
+  return step.act;
+};
+const at = (text: string, snap?: string) => (act(text, snap) as { at: unknown }).at;
+
+describe("parseSteps", () => {
+  test("the example of the plan", () => {
+    const got = steps(`app "Safari"\nfill "Nama depan" "Rina"\nclick "Besar"\ncheck "Tampilkan gambar"\nclick button "Hitung hasil"\nwait "Selesai"\n`);
+    expect(got.map((s) => [s.line, s.do])).toEqual([[1, "app"], [2, "act"], [3, "act"], [4, "act"], [5, "act"], [6, "wait"]]);
+    expect(got[1]).toMatchObject({ text: `fill "Nama depan" "Rina"`, act: { verb: "fill", at: { name: "Nama depan" }, text: "Rina" } });
+    expect(got[3]).toMatchObject({ set: true, act: { verb: "click", button: "left", count: 1 } });
+    expect(got[4]).toMatchObject({ act: { at: { name: "Hitung hasil", kind: "button" } } });
+    expect(got[5]).toMatchObject({ for: { name: "Selesai" }, gone: false, ms: 10_000 });
+  });
+
+  test("names, nth and kind", () => {
+    expect(at("click Besar")).toEqual({ name: "Besar" });
+    expect(at(`click "Besar" #2`)).toEqual({ name: "Besar", nth: 2 });
+    expect(at(`click button "Hitung hasil"`)).toEqual({ name: "Hitung hasil", kind: "button" });
+    expect(fault(`click "Besar" #0`).error).toBe("#n counts from 1.");
+    expect(fault(`click ""`).error).toBe("The name is empty.");
+  });
+
+  test("a kind word alone is not a name", () => {
+    expect(fault("click menu").error).toBe(`Name what to press after "menu"; to use the word itself as a name, put it in quotes.`);
+    expect(fault("click button menu").error).toStartWith(`Name what to press after "button"`);
+    expect(at(`click "menu"`)).toEqual({ name: "menu" });
+  });
+
+  test("numbers and pixels", () => {
+    expect(fault("click 7").error).toBe(`7 is an element number and needs --snap <id>. For something named 7 write "7".`);
+    expect(fault("click 30,40").error).toContain("is a pixel and needs --snap");
+    expect(at(`click "7"`)).toEqual({ name: "7" });
+    expect(at("click 7", "s1")).toEqual({ ref: 7 });
+    expect(at("click 30,40", "s1")).toEqual({ px: [30, 40] });
+    expect(fault("click button 7", "s1").error).toContain("does not go with 7");
+    expect(fault("click 7 #2", "s1").error).toContain("does not go with 7");
+    expect(fault(`click ${"9".repeat(400)}`, "s1").error).toContain("too large");
+  });
+
+  test("two numbers that are no pixel", () => {
+    for (const line of ["click 1.5,2", "click -3,40"]) expect(fault(line, "s1").error).toBe("A pixel is two whole numbers from 0, such as 300,200.");
+    expect(at(`click "1.5,2"`)).toEqual({ name: "1.5,2" });
+  });
+
+  test("a beginning of a name", () => {
+    expect(at(`click "Save As…"`)).toEqual({ name: "Save As", starts: true });
+    expect(at(`click "Save As..."`)).toEqual({ name: "Save As", starts: true });
+    expect(at(`click "..."`)).toEqual({ name: "..." });
+  });
+
+  test("texts of fill", () => {
+    expect(act(String.raw`fill "Nama" "a \"b\"\nc"`)).toMatchObject({ text: 'a "b"\nc' });
+    expect(act(String.raw`fill "Nama" "x\\y\tz\q"`)).toMatchObject({ text: "x\\y\tz\\q" });
+    expect(act(`fill "Nama" ""`)).toMatchObject({ text: "" });
+    expect(act(`fill Na"ma x" 'y z'`)).toMatchObject({ at: { name: "Nama x" }, text: "y z" });
+    expect(fault(`fill "Nama"`).error).toBe(`fill needs more: fill "Name" "text"`);
+    expect(fault(`type ""`).error).toContain("type needs more");
+  });
+
+  test("clicks and hold", () => {
+    expect(act(`click "A" --hold shift+cmd`)).toMatchObject({ hold: ["shift", "cmd"] });
+    expect(act(`double "A"`)).toMatchObject({ button: "left", count: 2 });
+    expect(act(`right "A"`)).toMatchObject({ button: "right" });
+    expect(steps(`uncheck "A"`)[0]).toMatchObject({ set: false });
+    expect(fault(`right "A" --hold shift`).error).toBe("--hold works on click, double and drag only.");
+    expect(fault(`click "A" --hold shift+shift`).error).toContain("each once");
+    expect(fault(`click "A" --hold ctrl`).error).toBe("Hold shift, alt or cmd; ctrl is a right click: use right.");
+    expect(fault(`click "A" --hold`).error).toContain("needs a value");
+  });
+
+  test("drag, scroll, hover and key", () => {
+    expect(act(`drag "A" to "B" --hold alt`)).toMatchObject({ at: { name: "A" }, to: { name: "B" }, hold: ["alt"] });
+    expect(act("drag 3 to 40,50", "s1")).toMatchObject({ at: { ref: 3 }, to: { px: [40, 50] } });
+    for (const line of [`drag "A" to 40,50`, `drag 3 to "B"`])
+      expect(fault(line, "s1").error).toBe("drag needs both targets by name, or both as number or pixel.");
+    for (const line of [`drag "A" "B"`, `drag "A" to`, "drag"])
+      expect(fault(line).error).toBe(`drag needs two targets: drag "Item" to "Folder"`);
+    expect(act(`scroll "L" 0,-300`)).toMatchObject({ dx: 0, dy: -300 });
+    expect(fault(`scroll "L" down`).error).toContain("scroll needs more");
+    expect(act(`hover "A"`)).toMatchObject({ verb: "hover" });
+    expect(act("key cmd+s")).toEqual({ verb: "key", keys: "cmd+s" });
+  });
+
+  test("wait and pause", () => {
+    expect(fault(`wait "Selesai" --for 90s`).error).toContain("at most 60s");
+    expect(fault("wait 6s").error).toContain("at most 5s");
+    expect(steps("wait 500ms")[0]).toMatchObject({ do: "pause", ms: 500 });
+    expect(steps(`wait "Selesai" --for 30s`)[0]).toMatchObject({ ms: 30_000 });
+    expect(steps(`wait gone "Memuat"`)[0]).toMatchObject({ for: { name: "Memuat" }, gone: true });
+    expect(steps(`wait "gone"`)[0]).toMatchObject({ for: { name: "gone" }, gone: false });
+    expect(fault("wait gone").error).toContain("wait needs more");
+    expect(fault("wait gone 2s").error).toContain("wait gone needs a name");
+    expect(fault("wait 500", "s1").error).toContain("wait needs a name");
+    expect(fault("wait 2s --for 3s").error).toContain("--for works on wait");
+  });
+
+  test("draw", () => {
+    expect(steps(`draw "M0 0L10 10" in "Kanvas"`)[0]).toMatchObject({ do: "draw", path: "M0 0L10 10", in: { name: "Kanvas" } });
+    expect(steps(`draw "M0 0L10 10" at 1,2,30,40`, "s1")[0]).toMatchObject({ box: [1, 2, 30, 40] });
+    const svg = () => `<svg viewBox="0 0 10 10"><path d="M0 0L10 10"/></svg>`;
+    for (const line of [`draw @a.svg in "K"`, `draw @"my a.svg" in "K"`])
+      expect(steps(line, undefined, svg)[0]).toMatchObject({ path: "M0 0L10 10", viewBox: [0, 0, 10, 10] });
+    expect(fault("draw @a.txt").error).toBe("Give an .svg file, or the path itself in quotes.");
+    expect(fault(`click "A"\ndraw @a.svg in "K"`)).toEqual({ ok: false, line: 2, error: "no such file" });
+    expect(fault(`draw "M0 0L10 10"`).error).toContain("needs --snap");
+    expect(fault(`draw "M0 0L10 10" at 1,2,30,40`).error).toContain("needs --snap");
+    expect(fault(`draw "M0 0L10 10" at 1,2,0,40`, "s1").error).toContain("at needs x,y,w,h");
+    expect(fault(`draw "nonsense" in "K"`).error).toStartWith("The path is wrong");
+  });
+
+  test("quotes", () => {
+    expect(act(`type "it's fine"`)).toMatchObject({ text: "it's fine" });
+    expect(act(`type 'say "hi"'`)).toMatchObject({ text: 'say "hi"' });
+    expect(fault(`key enter\ntype "open`)).toEqual({ ok: false, line: 2, error: "A quote is not closed. Write a line break inside a text as \\n." });
+  });
+
+  test("one bad line refuses all, with its number in the text", () => {
+    const got = fault(`click "A"\nclick "B"\nclick "C"\n  # note\n\nclik "D"`);
+    expect(got).toEqual({ ok: false, line: 6, error: `Unknown step "clik". Steps are: app, click, double, right, hover, fill, type, key, check, uncheck, scroll, drag, draw, wait.` });
+    expect(fault(`click Save now`).error).toBe(`Too much on this line after "Save". Put a text with spaces in quotes.`);
+    expect(fault("toString x").error).toStartWith("Unknown step");
+  });
+
+  test("too many steps, and none", () => {
+    expect(fault(`key enter\n`.repeat(51)).error).toContain("50");
+    expect(fault("")).toEqual({ ok: false, line: 0, error: "There is no step." });
+    expect(fault("# only\n\n")).toMatchObject({ line: 0 });
+  });
+
+  test("CRLF and a long line", () => {
+    expect(steps("click \"A\"\r\nkey enter\r\n")).toHaveLength(2);
+    const long = steps(`type "${"x".repeat(300)}"`)[0]!.text;
+    expect(long).toHaveLength(160);
+    expect(long).toEndWith("…");
+  });
+});

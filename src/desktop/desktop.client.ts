@@ -10,6 +10,7 @@ import type { Reason } from "./desktop.types.ts";
 export const FRAME_MAX = 8 * 1024 * 1024;
 export const CALL_TIMEOUT_MS = {
   hello: 3000, grants: 3000, "ask-grant": 3000, see: 5000, probe: 2000, act: 9000, frame: 3000, card: 2000, "card-close": 2000, stop: 1000, resume: 1000, quit: 1000,
+  front: 3000, find: 5000, settle: 2000, cancel: 1000,
 } as const;
 export type HelperMethod = keyof typeof CALL_TIMEOUT_MS;
 
@@ -21,17 +22,35 @@ export type HelperEvent =
   | { ev: "card"; ask: string; yes: boolean }
   | { ev: "gone" };
 
+/** An element that nearly fits a name. */
+type Near = { kind: string; name: string };
+const NEAR_MAX = 8;
+
 /** A refused or failed call; `typed` is how many characters were typed before it stopped. */
 export class HelperError extends Error {
-  constructor(public code: Reason, message: string, public typed?: number) {
+  readonly near?: Near[];
+  /** A button or key went out, or may have. */
+  readonly began?: true;
+  constructor(public code: Reason, message: string, public typed?: number, more: { near?: Near[]; began?: true } = {}) {
     super(message);
     this.name = "HelperError";
+    if (more.near) this.near = more.near;
+    if (more.began) this.began = true;
   }
 }
 
+/** `near` and `began` of a refusal; anything of another shape is left out. */
+function moreOf(reply: Record<string, unknown>): { near?: Near[]; began?: true } {
+  const near = (Array.isArray(reply.near) ? reply.near : [])
+    .filter((n): n is Near => typeof n?.kind === "string" && typeof n.name === "string")
+    .slice(0, NEAR_MAX)
+    .map(({ kind, name }) => ({ kind, name }));
+  return { ...(near.length ? { near } : {}), ...(reply.began === true ? { began: true } : {}) };
+}
+
 export interface Helper {
-  /** The reply without `id` and `ok`. */
-  call<T = Record<string, unknown>>(m: HelperMethod, fields?: Record<string, unknown>): Promise<T>;
+  /** The reply without `id` and `ok`. `timeoutMs` replaces the method's own limit. */
+  call<T = Record<string, unknown>>(m: HelperMethod, fields?: Record<string, unknown>, timeoutMs?: number): Promise<T>;
   close(): void;
 }
 
@@ -177,7 +196,7 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
     pending.delete(id);
     const { id: _id, ok, ...reply } = msg;
     if (ok === true) call.resolve(reply);
-    else call.reject(new HelperError(reply.code ?? "helper", reply.message ?? "the Mouse & keyboard helper refused", reply.typed));
+    else call.reject(new HelperError(reply.code ?? "helper", reply.message ?? "the Mouse & keyboard helper refused", reply.typed, moreOf(reply)));
   };
 
   socket.on("data", (chunk: Buffer) => {
@@ -185,15 +204,17 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
     for (let body = nextFrame(); body !== null; body = nextFrame()) receive(body);
   });
 
-  const send = <T>(id: string, m: HelperMethod, fields: Record<string, unknown>): Promise<T> =>
+  const send = <T>(id: string, m: HelperMethod, fields: Record<string, unknown>, timeoutMs?: number): Promise<T> =>
     new Promise<T>((resolve, reject) => {
       if (closed) return reject(new HelperError("helper", `${m}: the connection to the Mouse & keyboard helper is closed`));
       const body = Buffer.from(JSON.stringify({ ...fields, id, m }));
       if (body.length > FRAME_MAX) return reject(new HelperError("bad-input", `${m}: the request is over ${FRAME_MAX} bytes`));
-      const timeout = deps.timeouts?.[m] ?? CALL_TIMEOUT_MS[m];
+      const timeout = timeoutMs ?? deps.timeouts?.[m] ?? CALL_TIMEOUT_MS[m];
       const timer = setTimeout(() => {
         pending.delete(id);
-        reject(new HelperError("helper", `the Mouse & keyboard helper did not answer ${m} within ${timeout} ms`));
+        reject(new HelperError("helper", `the Mouse & keyboard helper did not answer ${m} within ${timeout} ms`, undefined, m === "act" ? { began: true } : {}));
+        // Ends what the helper still does. Its own failure changes nothing: this call has already failed. An unproven helper gets only `hello`.
+        if (m !== "cancel" && proven) send(String(++seq), "cancel", {}).catch(() => {});
       }, timeout);
       pending.set(id, {
         resolve: (reply) => (clearTimeout(timer), resolve(reply)),
@@ -234,8 +255,8 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
   };
 
   const helper: Helper = {
-    call<T>(m: HelperMethod, fields: Record<string, unknown> = {}): Promise<T> {
-      if (proven || closed) return send<T>(String(++seq), m, fields);
+    call<T>(m: HelperMethod, fields: Record<string, unknown> = {}, timeoutMs?: number): Promise<T> {
+      if (proven || closed) return send<T>(String(++seq), m, fields, timeoutMs);
       if (m !== "hello" || greeting) return Promise.reject(new HelperError("helper", `${m}: the Mouse & keyboard helper is not proven to be ours yet`));
       return greet<T>(fields);
     },

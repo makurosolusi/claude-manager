@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { askKey, badInput, detailOf, judge, nameOf, parseKeys } from "../src/desktop/desktop.gate.ts";
-import type { Act, Agent, Probe, Target } from "../src/desktop/desktop.types.ts";
+import { askKey, badInput, badSteps, detailOf, judge, nameOf, neverApp, parseKeys, protectedApp } from "../src/desktop/desktop.gate.ts";
+import type { Act, Agent, Probe, Step, Target } from "../src/desktop/desktop.types.ts";
 
 const A: Agent = { id: "a-1", name: "Ana" };
 const target = (over: Partial<Target> = {}): Target => ({ role: "AXButton", subrole: "", name: "", help: "", context: [], secure: false, trash: false, ...over });
@@ -374,7 +374,172 @@ describe("a question shows the whole text", () => {
   });
 });
 
+const fill = (text: string): Act => ({ verb: "fill", snap: "s1", at: { ref: 1 }, text });
+const safari = { app: "Safari", bundleId: "com.apple.Safari" };
+const terminalApp = { app: "Terminal", bundleId: "com.apple.Terminal" };
+const field = (name: string, over: Partial<Probe> = safari) => probe({ role: "AXTextField", name }, over);
+
+describe("fill is judged like type", () => {
+  test("into a field it goes, also with an empty text; a login asks", () => {
+    expect(run(fill("Rina"), field("Nama"))).toEqual(go);
+    expect(run(fill(""), field("Nama"))).toEqual(go);
+    expect(run(fill("x"), field("Password"))).toEqual({ ask: "login", name: "Password" });
+    expect(run(fill("x"), probe({ role: "AXTextField", secure: true }))).toEqual({ refuse: "secure" });
+  });
+
+  test("a line break only in a text area, a Tab nowhere, also as the last character and with a yes", () => {
+    const notes = { app: "Notes", bundleId: "com.apple.Notes" };
+    const area = probe({ role: "AXTextArea" }, notes);
+    expect(run(fill("a\nb"), area)).toEqual(go);
+    expect(run(fill("a\tb"), area)).toMatchObject({ refuse: "bad-input" });
+    expect(run(fill("a\nb"), probe({ role: "AXTextArea" }, safari))).toEqual({ ask: "enter", name: "Enter" });
+    for (const text of ["a\nb", "a\n", `a${String.fromCharCode(0x2028)}`, "a\t"]) {
+      const p = field("Nama", notes);
+      expect(run(fill(text), p, new Set([askKey(A, fill(text), p)]))).toMatchObject({ refuse: "bad-input", what: expect.stringContaining("leaves this field") });
+    }
+  });
+
+  test("what is no text field is refused", () => {
+    expect(run(fill("x"), probe({ name: "Body" }, safari))).toEqual({ refuse: "bad-input", what: "This is no text field. Use click, then type." });
+  });
+
+  test("a yes covers exactly this text, and not typing it", () => {
+    const p = field("Body", terminalApp);
+    const yes = new Set([askKey(A, fill("A"), p)]);
+    expect(run(fill("A"), p, yes)).toEqual(go);
+    expect(run(fill("B"), p, yes)).toMatchObject({ ask: "protected-app" });
+    expect(run(type("A"), p, yes)).toMatchObject({ ask: "protected-app" });
+  });
+
+  test("the owner is shown the text, 500 characters at most", () => {
+    expect(detailOf(fill("halo"), field("Nama"))).toEqual({ kind: "text", text: "halo" });
+    expect(run(fill("a".repeat(600)), field("Body", terminalApp))).toEqual({ refuse: "bad-input", what: "The owner must be able to read what he allows. Type at most 500 characters at a time here." });
+  });
+});
+
+describe("hover, hold, draw and disabled", () => {
+  const hover: Act = { verb: "hover", snap: "s1", at: { ref: 1 } };
+  const draw = (strokes: [number, number][][]): Act => ({ verb: "draw", snap: "s1", at: { ref: 1 }, strokes });
+  const line = draw([[[0, 0], [9.5, 4]]]);
+
+  test("hover goes, but not over a password field or a window nobody may touch", () => {
+    expect(run(hover, probe({ name: "Kirim" }))).toEqual(go);
+    expect(run(hover, probe({ name: "Kirim" }, terminalApp))).toEqual(go);
+    expect(run(hover, probe({ role: "AXTextField", secure: true }))).toEqual({ refuse: "secure" });
+    expect(run(hover, probe({}, { bundleId: "com.apple.SecurityAgent" }))).toEqual({ refuse: "never" });
+  });
+
+  test("a held key is part of a yes, in any order", () => {
+    const p = probe({ name: "Kirim" });
+    const held = (...hold: ("shift" | "alt" | "cmd")[]): Act => ({ verb: "click", snap: "s1", at: { ref: 1 }, hold });
+    expect(run(held("shift"), p)).toEqual({ ask: "send", name: "Kirim" });
+    expect(run(held("shift"), p, new Set([askKey(A, click, p)]))).toMatchObject({ ask: "send" });
+    expect(run(held("shift", "cmd"), p, new Set([askKey(A, held("cmd", "shift"), p)]))).toEqual(go);
+  });
+
+  test("a drawing goes without a name, asks in a protected app and by risky words", () => {
+    expect(run(line, probe({ role: "AXScrollArea" }, { app: "TextEdit", bundleId: "com.apple.TextEdit" }))).toEqual(go);
+    expect(run(line, probe({ role: "AXGroup" }))).toEqual(go);
+    expect(run(line, probe({ role: "AXScrollArea" }, terminalApp))).toEqual({ ask: "protected-app", name: "Terminal" });
+    expect(run(line, probe({ name: "Kirim" }))).toMatchObject({ ask: "send" });
+    expect(run(line, probe({ name: "Bin", trash: true }))).toMatchObject({ ask: "delete" });
+  });
+
+  test("a yes covers one drawing at one kind of place", () => {
+    const p = probe({ role: "AXScrollArea" }, terminalApp);
+    const keys = [line, draw([[[0, 0], [9.5, 5]]]), draw([[[0, 0]], [[9.5, 4]]]), { ...line, at: undefined } as Act].map((a) => askKey(A, a, p));
+    expect(new Set(keys).size).toBe(4);
+    expect(askKey(A, structuredClone(line), p)).toBe(keys[0]!);
+  });
+
+  test("switched off is refused without a question, also with a yes; never and secure come first", () => {
+    const off = probe({ name: "Kirim" }, { enabled: false });
+    expect(run(click, off, new Set([askKey(A, click, off)]))).toEqual({ refuse: "disabled" });
+    expect(run(click, probe({ secure: true }, { enabled: false }))).toEqual({ refuse: "secure" });
+    expect(run(click, probe({}, { bundleId: "com.apple.SecurityAgent", enabled: false }))).toEqual({ refuse: "never" });
+  });
+
+  test("the state of a checkbox is part of a yes; a probe without it is judged as before", () => {
+    const box = (over: Partial<Probe>) => probe({ role: "AXCheckBox", name: "Kirim" }, over);
+    expect(askKey(A, click, box({ on: true }))).not.toBe(askKey(A, click, box({ on: false })));
+    expect(run(click, box({}))).toEqual({ ask: "send", name: "Kirim" });
+    expect(run(click, box({}), new Set([askKey(A, click, box({}))]))).toEqual(go);
+    expect(run(click, box({ enabled: "no" as unknown as boolean }))).toEqual({ refuse: "helper" });
+  });
+
+  test("apps by id or name, any case", () => {
+    expect([neverApp("com.apple.SecurityAgent", "x"), neverApp("", "SecurityAgent"), neverApp("com.apple.Safari", "Safari")]).toEqual([true, true, false]);
+    expect([protectedApp("com.apple.Terminal", "x"), protectedApp("", "iTerm2"), protectedApp("com.apple.Safari", "Safari")]).toEqual([true, true, false]);
+  });
+});
+
+describe("badSteps", () => {
+  const step = (over: object, n = 1) => ({ line: n, text: "secret line", ...over });
+  const act = (a: object, more: object = {}) => step({ do: "act", act: a, ...more });
+  const save = { name: "Save" };
+  const good: Step[] = [
+    { line: 1, text: "", do: "app", name: "Safari" },
+    { line: 2, text: "", do: "act", act: { verb: "fill", at: { name: "Nama", kind: "field", nth: 2 }, text: "" } },
+    { line: 3, text: "", do: "act", act: { verb: "click", at: { name: "Tampil", starts: true } }, set: true },
+    { line: 4, text: "", do: "act", act: { verb: "drag", at: save, to: save, hold: ["shift"] } },
+    { line: 5, text: "", do: "act", act: { verb: "key", keys: "cmd+s" } },
+    { line: 6, text: "", do: "draw", path: "M0 0L1 1", viewBox: [0, 0, 10, 10], in: save },
+    { line: 7, text: "", do: "wait", for: save, gone: true, ms: 60_000 },
+    { line: 8, text: "", do: "pause", ms: 5000 },
+  ];
+
+  test("a good list passes; numbers and pixels need a look", () => {
+    expect(badSteps(good)).toBeNull();
+    const placed = [act({ verb: "click", at: { ref: 3 } }), act({ verb: "drag", at: save, to: { px: [1, 2] } }), step({ do: "draw", path: "M0 0", box: [0, 0, 5, 5] }), step({ do: "draw", path: "M0 0" })];
+    for (const s of placed) {
+      expect(badSteps([s], "s1")).toBeNull();
+      expect(badSteps([s])).toMatchObject({ line: 1, what: expect.stringContaining("--snap") });
+    }
+  });
+
+  test("the size of the list, and the line of a bad step", () => {
+    const pause = step({ do: "pause", ms: 1 });
+    for (const list of [[], Array(51).fill(pause), null, {}, [null], [{ ...pause, line: 0 }]]) expect(badSteps(list)).toMatchObject({ line: 0, what: expect.any(String) });
+    expect(badSteps(Array(50).fill(pause))).toBeNull();
+    expect(badSteps([pause, pause, { ...act({ verb: "click", at: { px: [1, 2] } }), line: 7 }])).toMatchObject({ line: 7, what: expect.stringContaining("--snap") });
+  });
+
+  test.each([
+    step({ do: "app", name: "/bin/sh" }), step({ do: "app", name: "-a" }), step({ do: "app", name: " " }), step({ do: "app", name: "x".repeat(101) }),
+    act({ verb: "draw", strokes: [[[0, 0]]] }), act({ verb: "shout" }), act({ verb: "click" }), act({ verb: "drag", at: save }), act({ verb: "click", at: { name: "Save", ref: 1 } }),
+    act({ verb: "click", at: { name: "" } }), act({ verb: "click", at: { name: "x".repeat(201) } }), act({ verb: "click", at: { name: "a", nth: 0 } }), act({ verb: "click", at: { name: "a", nth: 1000 } }),
+    act({ verb: "click", at: { name: "a", kind: "toString" } }), act({ verb: "click", at: { name: "a", starts: false } }),
+    act({ verb: "click", at: save, count: 3 }), act({ verb: "click", at: save, hold: ["ctrl"] }), act({ verb: "type", text: "" }), act({ verb: "fill", at: save, text: "a".repeat(2001) }), act({ verb: "key", keys: "hyper+a" }), act({ verb: "scroll", at: save, dx: 0, dy: 0 }),
+    act({ verb: "click", at: save, button: "right" }, { set: true }), act({ verb: "click", at: save, count: 2 }, { set: true }), act({ verb: "click", at: save, hold: ["cmd"] }, { set: false }), act({ verb: "hover", at: save }, { set: true }), act({ verb: "click", at: save }, { set: "yes" }),
+    step({ do: "wait", for: save, gone: false, ms: 99 }), step({ do: "wait", for: save, gone: false, ms: 60_001 }), step({ do: "wait", for: { ref: 1 }, gone: false, ms: 500 }), step({ do: "wait", for: save, ms: 500 }),
+    step({ do: "pause", ms: 0 }), step({ do: "pause", ms: 5001 }), step({ do: "pause", ms: NaN }), step({ do: "toString" }), { ...step({ do: "pause", ms: 5 }), text: 1 },
+    step({ do: "draw", path: "" }), step({ do: "draw", path: "M".repeat(200_001) }), step({ do: "draw", path: "M0 0", in: save, box: [0, 0, 1, 1] }), step({ do: "draw", path: "M0 0", box: [0, 0, 0, 1] }), step({ do: "draw", path: "M0 0", in: save, viewBox: [0, 0, 1, NaN] }),
+  ])("refuses step %#, without quoting it", (bad) => {
+    const said = badSteps([bad], "s1");
+    expect(said?.line).toBe(1);
+    expect(said?.what).toBeString();
+    expect(said?.what).not.toContain("secret line");
+  });
+});
+
 describe("bad input and errors", () => {
+  const at = { ref: 1 };
+  test.each([
+    [{ verb: "fill", snap: "s", text: "a" }, "target"], [{ verb: "fill", snap: "s", at }, "missing"], [{ verb: "fill", snap: "s", at, text: "a".repeat(2001) }, "2000"],
+    [{ verb: "hover", snap: "s" }, "target"],
+    [{ verb: "click", snap: "s", at, hold: ["ctrl"] }, "--hold"], [{ verb: "click", snap: "s", at, hold: ["cmd", "cmd"] }, "--hold"], [{ verb: "click", snap: "s", at, hold: "cmd" }, "--hold"],
+    [{ verb: "click", snap: "s", at, hold: ["cmd"], button: "right" }, "right"], [{ verb: "scroll", snap: "s", at, dx: 0, dy: 1, hold: ["cmd"] }, "--hold"],
+    [{ verb: "draw", snap: "s", strokes: [] }, "400"], [{ verb: "draw", snap: "s", strokes: Array(401).fill([[0, 0]]) }, "400"], [{ verb: "draw", snap: "s", strokes: [[]] }, "one point"],
+    [{ verb: "draw", snap: "s", strokes: [Array(20_001).fill([0, 0])] }, "20000"], [{ verb: "draw", snap: "s", strokes: [[[0, Infinity]]] }, "numbers"], [{ verb: "draw", snap: "s", at: { ref: -1 }, strokes: [[[0, 0]]] }, "element number"],
+  ])("refuses a new action %#", (act, said) => {
+    expect(badInput(act)).toContain(said);
+    expect(run(act as unknown as Act, probe({ role: "AXTextField", name: "Body" }))).toEqual({ refuse: "bad-input" });
+  });
+
+  test("the largest drawing is fine", () => {
+    expect(badInput({ verb: "draw", snap: "s", strokes: Array(400).fill(Array(50).fill([-1.5, 2])) })).toBeNull();
+  });
+
   test.each([
     [{}, "Unknown action"], [{ verb: "click", snap: "", at: { ref: 1 } }, "--snap"],
     [{ verb: "click", snap: "s", at: { px: [NaN, 1] } }, "pixel"], [{ verb: "click", snap: "s", at: { ref: -1 } }, "element number"],
