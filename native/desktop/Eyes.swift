@@ -15,6 +15,28 @@ func spotOf(window: CGWindowID, _ inside: CGRect, role: String, subrole: String,
   return SHA256.hash(data: Data(all.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
 }
 
+/// `Probe.hash`: everything the rules judge and, in `place`, where it was judged. The crop is only a picture of it, and a browser goes on
+/// completing an address by itself.
+func hashOf(_ probe: Json, _ place: Json) throws -> String {
+  var seen = probe; seen["crop"] = nil
+  if let field = probe["enterIn"] as? Json { seen["enterIn"] = ["web": field["web"]] }
+  let all = place.merging(["seen": seen]) { $1 }
+  guard JSONSerialization.isValidJSONObject(all), let d = try? JSONSerialization.data(withJSONObject: all, options: .sortedKeys) else { throw Refused(.helper, "The target could not be described.") }
+  return SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined()
+}
+
+/// How many texts of its own row a target's context starts with; the rest of the 13 is what is around that.
+let rowWords = 6
+/// The texts of the nearest row, cell or list entry around an element, `roles` innermost first. One with nothing but the element's own
+/// name tells no row from the next, as a cell that holds only its button.
+func ownRow(_ roles: [String], own: String, texts: (Int) -> [String]) -> [String] {
+  for (i, role) in roles.enumerated() where [kAXRowRole, "AXCell"].contains(role) || roles.dropFirst(i + 1).first == kAXListRole {
+    let words = texts(i)
+    if words.contains(where: { $0 != own }) { return words }
+  }
+  return []
+}
+
 /// `Node` in src/desktop/desktop.types.ts.
 private func node(_ ref: Int, role: String, name: String, frame: CGRect, secure: Bool, on: Any?, enabled: Bool) -> Json {
   var out: Json = ["ref": ref, "role": role, "name": name, "frame": rect(frame), "secure": secure]
@@ -104,7 +126,8 @@ class Eyes {
 
   // MARK: probe
 
-  func look(_ act: Act) throws -> Look {
+  /// `crop`: with a picture of the target, for a question to the owner. The hash is the same without it.
+  func look(_ act: Act, crop: Bool = false) throws -> Look {
     guard let snap = known(act.snap) else { throw Refused(.seeFirst, "This picture is not the newest one.") }
     let front = try Front()
     guard front.pid == snap.pid, front.id == snap.windowId, near(front.frame, snap.frame), Display.all() == snap.displays else { throw changed }
@@ -130,7 +153,7 @@ class Eyes {
         to = drop.point; secure = secure || drop.secure
         json["to"] = target(drop.e, front, secure: drop.secure); places.append(rect(drop.e.frame ?? .zero))
       }
-      if let crop = snap.picture.flatMap({ cropped($0.image, around: (hit.e.frame ?? .zero).intersection($0.scene.area), point: hit.point, area: $0.scene.area) }) { json["crop"] = crop }
+      if crop, let crop = snap.picture.flatMap({ cropped($0.image, around: (hit.e.frame ?? .zero).intersection($0.scene.area), point: hit.point, area: $0.scene.area) }) { json["crop"] = crop }
       // The full look right before the press must have found the same place, not only the same element.
       places += [at, to].compactMap { $0 }.map { rect(CGRect(origin: $0, size: .zero)) }
     } else {
@@ -153,12 +176,7 @@ class Eyes {
     if let on = main?.on { json["on"] = on }
     if main?.enabled == false { json["enabled"] = false }
 
-    // Everything the rules judge and the place it was judged at. The crop is only a picture of it, and a browser goes on completing an address by itself.
-    var seen = json; seen["crop"] = nil
-    if let field = json["enterIn"] as? Json { seen["enterIn"] = ["web": field["web"]] }
-    let all: Json = ["snap": snap.id, "act": act.raw, "seen": seen,"places": places, "window": Int(front.id)]
-    guard JSONSerialization.isValidJSONObject(all), let d = try? JSONSerialization.data(withJSONObject: all, options: .sortedKeys) else { throw Refused(.helper, "The target could not be described.") }
-    let hash = SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined()
+    let hash = try hashOf(json, ["snap": snap.id, "act": act.raw, "places": places, "window": Int(front.id)])
     json["hash"] = hash
     json["spot"] = spotOf(window: front.id, front.frame, role: main?.role ?? "", subrole: main?.subrole ?? "", frame: main?.frame)
     return Look(hash: hash, json: json, secure: secure, at: at, to: to)
@@ -180,6 +198,17 @@ class Eyes {
     try noneOver(judged.point, snap)
     let under = try hit(judged.point)
     guard same(under, judged.hit) || ancestors(under).contains(where: { CFEqual($0, was.el) }) else { throw changed }
+  }
+
+  /// Reads anew each time what `settle` compares, in so many seconds; nil while there is no window in front. The trial gives a made-up one.
+  func calm() -> (Double) -> Calm? {
+    let glance = camera.glance()
+    return { seconds in
+      guard let front = try? Front() else { return nil }
+      do { return Calm(windowId: front.id, title: front.title, focus: focused(), picture: try glance(front.id, seconds)) }
+      catch let e as Refused where e.code == .permission { return Calm(windowId: front.id, title: front.title, focus: focused(), picture: nil) }
+      catch { return nil } // busy or too slow says nothing about the window
+    }
   }
 
   // MARK: fill
@@ -263,17 +292,27 @@ class Eyes {
   /// `Target` in desktop.types.ts.
   private func target(_ e: Element, _ front: Front, secure: Bool) -> Json {
     let finder = front.bundleId == "com.apple.finder" && ["trash", "bin", "tong sampah", "sampah"].contains(front.title.lowercased())
-    return ["role": e.role, "subrole": e.subrole, "name": e.name(), "help": e.help, "context": context(e.el, front), "secure": secure, "trash": e.trash || finder]
+    let name = e.name()
+    return ["role": e.role, "subrole": e.subrole, "name": name, "help": e.help, "context": context(e.el, name, front),"secure": secure, "trash": e.trash || finder]
   }
 
-  /// The words around it: of its dialog when it is in one, else of the group it sits in. "OK" means nothing without them.
-  private func context(_ el: AXUIElement, _ front: Front) -> [String] {
-    let up = ancestors(el)
+  /// The words around it: of its own row first, then of its dialog when it is in one, else of the group it sits in. "OK" means nothing without them.
+  private func context(_ el: AXUIElement, _ name: String, _ front: Front) -> [String] {
+    let up = ancestors(el), roles = up.map { axValue($0, kAXRoleAttribute) as? String ?? "" }
     let dialogs: Set<String> = [kAXDialogSubrole, kAXSystemDialogSubrole, "AXApplicationDialog", "AXApplicationAlertDialog", "AXApplicationAlert"]
-    let dialog = up.first { axValue($0, kAXRoleAttribute) as? String == kAXSheetRole || dialogs.contains(axValue($0, kAXSubroleAttribute) as? String ?? "") }
-    let root = dialog ?? (up.count > 3 ? up[3] : up.last ?? el)
-    var words = [front.title]
-    walk([root], limit: 200, ms: 200) { if $0.isText { let s = $0.label; if !s.isEmpty { words.append(s) } }; return words.count < 13 }
+    let dialog = up.indices.first { roles[$0] == kAXSheetRole || dialogs.contains(axValue(up[$0], kAXSubroleAttribute) as? String ?? "") }
+    let root = dialog.map { up[$0] } ?? (up.count > 3 ? up[3] : up.last ?? el)
+    func texts(_ of: AXUIElement, limit: Int, ms: UInt64, _ more: (String) -> Bool) {
+      walk([of], limit: limit, ms: ms) { let s = $0.label; return s.isEmpty || more(s) }
+    }
+    // A dialog inside of a row is what counts, not the row around it.
+    let row = ownRow(Array(roles.prefix(dialog ?? roles.count)), own: name) { i in
+      var words: [String] = []
+      texts(up[i], limit: 60, ms: 60) { words.append($0); return words.count < rowWords }
+      return words
+    }
+    var words = row + [front.title]
+    texts(root, limit: 200, ms: 200) { if !row.contains($0) { words.append($0) }; return words.count < 13 }
     return words.filter { !$0.isEmpty }
   }
 

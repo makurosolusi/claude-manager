@@ -576,6 +576,124 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     }, 20_000);
   });
 
+  describe("one look fewer, cancel and settle", () => {
+    const looks = () => (existsSync(join(dir, "looks")) ? readFileSync(join(dir, "looks"), "utf8").length : 0);
+    const types = () => posted().map((e) => e.type);
+    const fresh = () => { for (const name of ["posted.jsonl", "turned"]) rmSync(join(dir, name), { force: true }); };
+    const hover = { act: { verb: "hover", snap: "s1", at: { ref: 0 } }, expect: "h1" };
+    /** How many full looks an act needs when `between` happens after its probe. */
+    async function open() {
+      const { pid } = await start(), h = await dial();
+      const cost = async (ask: { act: object }, between: () => unknown = () => {}) => {
+        await h.call("probe", { act: ask.act });
+        await between();
+        const before = looks();
+        expect(await h.code("act", ask)).toBe("ok");
+        return looks() - before;
+      };
+      return { ...h, cost, pid };
+    }
+
+    test("an act right after its own probe looks once, after the pointer arrived", async () => {
+      const h = await open();
+      for (const ask of [click, drag, hover]) expect(await h.cost(ask)).toBe(1);
+      const before = looks();
+      expect(await h.code("act", hover)).toBe("ok"); // one probe serves one act
+      expect(looks() - before).toBe(2);
+      expect(await h.cost(type("a"))).toBe(1); // it has only the first look, and that is made
+      expect(await h.cost({ act: { verb: "scroll", snap: "s1", at: { ref: 0 }, dx: 0, dy: 50 }, expect: "h1" } as typeof click)).toBe(2);
+      expect(await h.cost({ act: { verb: "fill", snap: "s1", at: { ref: 0 }, text: "a" }, expect: "h1" } as typeof click)).toBe(2);
+      const from = performance.now();
+      await h.cost(click);
+      const took = performance.now() - from;
+      console.log(`probe and click: ${Math.round(took)} ms`);
+      expect(took).toBeLessThan(200);
+    });
+
+    test("anything between the two, or too much time, makes the first look needed", async () => {
+      const h = await open();
+      for (const between of [() => h.call("probe", { act: hover.act }), () => h.call("see", { image: false }), () => h.call("front"), () => h.code("find", { name: "x", wait: 0 }), () => Bun.sleep(310)])
+        expect(await h.cost(click, between)).toBe(2);
+      await h.call("probe", { act: click.act });
+      fresh();
+      const before = looks();
+      expect(await h.code("act", { ...click, expect: "h0" })).toBe("changed"); // the rules judged something else
+      expect([looks() - before, posted()]).toEqual([1, []]);
+    });
+
+    test("a button that turns into another after the probe is never pressed", async () => {
+      const h = await open();
+      for (const [wait, sent] of [[0, [5]], [400, []]] as const) {
+        fresh();
+        await h.call("probe", { act: click.act });
+        flag("turned");
+        await Bun.sleep(wait);
+        expect(await h.code("act", click)).toBe("changed");
+        expect(types()).toEqual([...sent]); // the pointer at most
+      }
+    });
+
+    test("a probe has a picture only when asked", async () => {
+      const h = await open();
+      expect(await h.call<any>("probe", { act: click.act })).toEqual({ probe: { hash: "h1" } });
+      expect(await h.call<any>("probe", { act: click.act, crop: true })).toEqual({ probe: { hash: "h1", crop: "AAAA" } });
+      expect(await h.cost(click)).toBe(1);
+    });
+
+    test("cancel ends a drag at its start, and the next act works", async () => {
+      const h = await open(), dragging = h.code("act", drag);
+      await until("a drag under way", () => types().filter((t) => t === 6).length > 3);
+      const from = performance.now();
+      expect(await h.call<any>("cancel")).toEqual({});
+      expect(performance.now() - from).toBeLessThan(100); // it does not wait for the act
+      expect(await dragging).toBe("helper");
+      expect(posted().slice(-2).map((e) => [e.type, e.x, e.y])).toEqual([[6, 100, 100], [2, 100, 100]]);
+      expect(held()).toBe(false);
+      expect(await h.code("act", click)).toBe("ok");
+      expect(h.events).toEqual([]); // no Stop and no owner
+    });
+
+    test("cancel with nothing to end does nothing", async () => {
+      const h = await open();
+      for (let i = 0; i < 2; i++) expect(await h.call<any>("cancel")).toEqual({});
+      expect(await h.code("act", click)).toBe("ok");
+      expect(types()).toEqual([5, 1, 2]);
+      expect(h.events).toEqual([]);
+    });
+
+    test("settle ends when the window is still, or when its time is over", async () => {
+      const h = await open();
+      const took = async (fields: Record<string, unknown>) => { const from = performance.now(); expect(await h.call<any>("settle", fields)).toEqual({}); return performance.now() - from; };
+      const still = await took({ max: 1000 });
+      expect(still).toBeGreaterThan(75);
+      expect(still).toBeLessThan(250);
+      flag("restless");
+      const short = await took({ max: 300 });
+      expect(short).toBeGreaterThan(295);
+      expect(short).toBeLessThan(500);
+      for (const max of [undefined, 5000, 0, -1, "9", 1.5]) {
+        const all = await took({ max });
+        expect(all).toBeGreaterThan(990);
+        expect(all).toBeLessThan(1300);
+      }
+    }, 15_000);
+
+    test("the owner's Esc, his hand and cancel end a settle", async () => {
+      const h = await open();
+      flag("restless");
+      for (const [end, code] of [[() => h.call("cancel"), "helper"], [() => process.kill(h.pid, 30), "paused"], [() => process.kill(h.pid, 31), "stopped"]] as const) {
+        if (code === "stopped") await Bun.sleep(5100); // his pause has to be over
+        rmSync(join(dir, "settling"), { force: true });
+        const settling = h.code("settle", { max: 1000 });
+        await until("a round", () => existsSync(join(dir, "settling")));
+        const from = performance.now();
+        end();
+        expect(await settling).toBe(code);
+        expect(performance.now() - from).toBeLessThan(200);
+      }
+    }, 15_000);
+  });
+
   test("the newest connection counts, and SIGTERM lets go first", async () => {
     const p = await start(), old = await dial(), h = await dial();
     await until("the old one to end", () => old.events.some((e) => e.ev === "gone"));

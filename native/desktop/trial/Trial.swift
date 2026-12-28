@@ -105,12 +105,26 @@ private final class FakeEyes: Eyes {
   override func see(image: Bool) throws -> Json { ["id": "s1", "nodes": [Json]()] }
   override func front() throws -> Json { ["pid": 4242, "app": "Trial", "bundleId": "com.example.trial", "title": "Trial", "windowId": 7] }
   override func sight() -> Sight { FakeSight(folder: folder) }
-  override func look(_ act: Act) throws -> Look {
-    guard act.snap == "s1" || knows(act.snap) else { throw Refused(.seeFirst, "This picture is not the newest one.") }
+  override func knows(_ id: String) -> Bool { id == "s1" || super.knows(id) }
+  /// Another title each time while `restless` is there.
+  override func calm() -> (Double) -> Calm? {
+    var n = 0
+    return { [flag, folder] _ in
+      n += 1
+      FileManager.default.createFile(atPath: folder.appendingPathComponent("settling").path, contents: nil)
+      return Calm(windowId: 7, title: flag("restless") ? "\(n)" : "Trial", focus: nil, picture: nil)
+    }
+  }
+  private var looks = ""
+  /// Each one is a letter in `looks`. `turned`: the button has another name now, which only this look sees.
+  override func look(_ act: Act, crop: Bool = false) throws -> Look {
+    looks += "x"
+    FileManager.default.createFile(atPath: folder.appendingPathComponent("looks").path, contents: Data(looks.utf8))
+    guard knows(act.snap) else { throw Refused(.seeFirst, "This picture is not the newest one.") }
     if case let .px(x, y)? = act.at { _ = try pixelPoint(x, y, picture: CGSize(width: 100, height: 100), of: CGRect(x: 0, y: 0, width: 100, height: 100)) }
     if flag("never") { throw Refused(.never, "Agents may not touch this window.") }
     let turned = flag("turns") && flag("posted.jsonl") // the button gets another name while the pointer is on its way
-    return Look(hash: flag("changed") || turned ? "h2" : "h1", json: ["hash": "h1"], secure: flag("secure"), at: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 200))
+    return Look(hash: flag("changed") || flag("turned") || turned ? "h2" : "h1", json: ["hash": "h1"].merging(crop ? ["crop": "AAAA"] : [:]) { $1 }, secure: flag("secure"), at: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 200))
   }
   override func still(_ act: Act, dragging: Bool) throws { if flag("changed") { throw Refused(.changed, "The screen changed.") } }
 }
@@ -359,6 +373,24 @@ private func selfTest() -> Never {
     && meant(["name": "invoice", "starts": true], [seen("Invoice 12", 1, 1), seen("My invoice", 2, 50)]) == ["AXButton 1,1"] && meant(["name": "invoice"], [seen("Invoice 12", 1, 1)]).isEmpty
   out["a part with the same name is the same thing"] = meant(["name": "a"], [seen("A", 1, 1, "AXLink"), seen("A", 2, 1, inside: 0)]) == ["AXLink 1,1"]
   out["bad names"] = [["name": ""], ["name": 1], ["name": "a", "kind": "x"], ["name": "a", "nth": 0], ["name": "a", "starts": 1], ["name": String(repeating: "x", count: 201)]].allSatisfy { v in code { _ = try Named(v) } == "bad-input" }
+
+  // Its own row first: two buttons of one name in two rows.
+  func row(_ roles: [String], _ texts: [[String]]) -> [String] { ownRow(roles, own: "Hapus") { texts[$0] } }
+  let inTable = ["AXButton", "AXCell", "AXRow", "AXTable", "AXWindow"], andi = row(inTable, [[], ["Hapus"], ["Andi", "Hapus"], ["x"], ["x"]]), budi = row(inTable, [[], ["Hapus"], ["Budi", "Hapus"], ["x"], ["x"]])
+  out["the own row"] = andi == ["Andi", "Hapus"] && budi == ["Budi", "Hapus"]
+  out["a list entry is a row"] = row(["AXButton", "AXGroup", "AXGroup", "AXList"], [[], ["Hapus"], ["Citra"], ["x"]]) == ["Citra"]
+  out["no row"] = row(["AXButton", "AXGroup", "AXWindow"], [[], ["x"], ["x"]]).isEmpty && row(["AXButton", "AXList"], [["Hapus"], ["x"]]).isEmpty && row([], []).isEmpty
+  func hash(_ context: [String], _ more: Json = [:]) -> String { try! hashOf((["target": ["name": "Hapus", "context": context]] as Json).merging(more) { $1 }, ["snap": "s"]) }
+  out["the hash knows the row, not the crop"] = hash(andi + ["Kontak"]) != hash(budi + ["Kontak"]) && hash(andi) == hash(andi, ["crop": "AAAA"]) && hash(andi).count == 64
+
+  // Still or not: the same twice, never two rounds that saw nothing.
+  func rounds(_ ms: Int, _ all: [Calm?]) -> Int { var n = 0; try? settled(ms: ms, { _ in n += 1; return all[min(n, all.count) - 1] }, check: {}); return n }
+  func calm(_ title: String, _ picture: String? = nil, _ window: CGWindowID = 1, focus: pid_t? = nil) -> Calm { Calm(windowId: window, title: title, focus: focus.map(AXUIElementCreateApplication), picture: picture.map { Data($0.utf8) }) }
+  out["still when twice the same"] = rounds(5_000, [calm("a", "1")]) == 2
+  out["any of the four differs: not still"] = calm("a", "1") != calm("a", "2") && calm("a", "1") != calm("b", "1") && calm("a", "1") != calm("a", "1", 2) && calm("a") != calm("a", focus: 9_000_001)
+  out["the same focus is the same"] = calm("a", focus: 9_000_001) == calm("a", focus: 9_000_001) && calm("a", focus: 9_000_002) != calm("a", focus: 9_000_001)
+  out["still only after the last change"] = rounds(5_000, [calm("a", "1"), calm("a", "2"), calm("b", "2"), calm("b", "2")]) == 4
+  out["nothing seen is not still"] = (2...4).contains(rounds(200, [nil])) && code { try settled(ms: 900, { _ in nil }) { throw Refused(.paused, "") } } == "paused"
 
   // Which field gets an Enter.
   var reads = 0

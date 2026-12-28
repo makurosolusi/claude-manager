@@ -2,6 +2,9 @@
 // else, starts no other program, and does nothing by itself. Contract: docs/plans/desktop-build-t2081.md.
 import AppKit
 
+/// How long an action may use the look of its own probe.
+private let probeLastsNs: UInt64 = 300_000_000
+
 final class Helper {
   let brake = Brake(), hands: Hands, camera = Camera(), held: Held
   private let tap: Tap, eyes: Eyes
@@ -14,6 +17,8 @@ final class Helper {
   /// How often Esc was pressed, and up to which one the dashboard knows it.
   private var escs = 0, heard = 0
   private var card: Card!
+  /// Belong to the work queue: how many jobs it had, and the last look of a `probe` with the number of its job.
+  private var jobs = 0, probed: (job: Int, act: Act, look: Look, ns: UInt64)?
 
   init(folder: URL) {
     held = Held(folder: folder)
@@ -86,7 +91,7 @@ final class Helper {
           c.send(out)
         } catch { c.send(["id": id, "ok": false, "code": Reason.helper.rawValue, "message": error.localizedDescription]) }
       }
-      if let q { q.async(execute: job) } else { job() }
+      if q === work { work.async { self.jobs += 1; job() } } else if let q { q.async(execute: job) } else { job() }
     }
     switch v["m"] as? String {
     case "hello":
@@ -116,8 +121,21 @@ final class Helper {
         if wish.scroll { try self.noQuestion() }
       }
     }
-    case "probe": on(work) { try self.ready(run); return ["probe": try self.eyes.look(try Act(v["act"])).json] }
+    case "probe": on(work) {
+      try self.ready(run)
+      let act = try Act(v["act"]), look = try self.eyes.look(act, crop: boolean(v["crop"]) == true)
+      self.probed = (self.jobs, act, look, nowNs())
+      return ["probe": look.json]
+    }
     case "act": on(work) { try self.act(v, run) }
+    case "settle": on(work) {
+      try self.ready(run)
+      let max = integer(v["max"]).flatMap { (1...settleMaxMs).contains($0) ? $0 : nil } ?? settleMaxMs
+      try settled(ms: max, self.eyes.calm()) { try self.brake.check(run) }
+      return [:]
+    }
+    // Not a Stop: what was asked for until now ends as after a lost connection, and the next request works.
+    case "cancel": brake.newEpoch(); hands.release(); on(nil) { [:] }
     case "frame": on(pictures) {
       guard !world.locked() else { throw Refused(.locked, "The Mac is locked.") }
       guard world.ax() else { throw self.lost("Accessibility is off, so password fields could not be found.") }
@@ -174,7 +192,14 @@ final class Helper {
       try noQuestion()
       return try eyes.inField(act)
     }
-    let types = act.verb == .type || act.verb == .fill, look = try same()
+    // The dashboard's probe of a moment ago is that first look. The one after the pointer arrived is always made.
+    func first() throws -> Look {
+      guard [.click, .drag, .hover].contains(act.verb), let p = probed, p.job == jobs - 1, nowNs() - p.ns < probeLastsNs,
+            p.look.hash == expect, !p.look.secure, NSDictionary(dictionary: p.act.raw).isEqual(to: act.raw), eyes.knows(act.snap) else { return try same() }
+      try noQuestion()
+      return p.look
+    }
+    let types = act.verb == .type || act.verb == .fill, look = try first()
     do {
       try hands.perform(act, at: look.at, to: look.to, run: run, again: { _ = try same() }, still: { dragging in
         if world.locked() { throw Refused(.locked, "The Mac is locked.") }

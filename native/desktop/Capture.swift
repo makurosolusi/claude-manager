@@ -1,5 +1,6 @@
 // Pictures: one window for the agent, one display for the owner. What must stay secret is painted black before a picture leaves this file.
 import AppKit
+import CryptoKit
 import ImageIO
 import ScreenCaptureKit
 import UniformTypeIdentifiers
@@ -20,19 +21,19 @@ final class Camera {
     return try autoreleasepool(invoking: f)
   }
 
-  /// One ScreenCaptureKit call; 2 seconds at most.
-  private func call<T>(_ start: (@escaping (T?, Error?) -> Void) -> Void) throws -> T {
+  /// One ScreenCaptureKit call.
+  private func call<T>(within seconds: Double = 2, _ start: (@escaping (T?, Error?) -> Void) -> Void) throws -> T {
     let box = Box<T>(), done = DispatchSemaphore(value: 0)
     start { box.value = $0; box.error = $1; done.signal() }
-    guard done.wait(timeout: .now() + 2) == .success else { throw Refused(.helper, "macOS gave no picture in time.") }
+    guard done.wait(timeout: .now() + seconds) == .success else { throw Refused(.helper, "macOS gave no picture in time.") }
     if let v = box.value { return v }
     let e = box.error as NSError?
     if e?.domain == SCStreamErrorDomain && e?.code == SCStreamError.userDeclined.rawValue { throw Refused(.permission, "Screen Recording is off.") }
     throw Refused(.helper, "macOS gave no picture (\(e?.domain ?? "unknown") \(e?.code ?? 0)).")
   }
-  private func content() throws -> SCShareableContent { try call { SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true, completionHandler: $0) } }
+  private func content(within seconds: Double = 2) throws -> SCShareableContent { try call(within: seconds) { SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true, completionHandler: $0) } }
   /// `part` of the display, in its own points; nil: all the filter shows.
-  private func shoot(_ filter: SCContentFilter, part: CGRect? = nil, maxWidth: CGFloat, cursor: Bool) throws -> CGImage {
+  private func shoot(_ filter: SCContentFilter, part: CGRect? = nil, maxWidth: CGFloat, cursor: Bool, within seconds: Double = 2) throws -> CGImage {
     let c = SCStreamConfiguration(), size = pictureSize(part?.size ?? filter.contentRect.size, scale: CGFloat(filter.pointPixelScale), maxWidth: maxWidth)
     c.width = size.w; c.height = size.h
     if let part {
@@ -41,7 +42,7 @@ final class Camera {
       if #available(macOS 14.2, *) { c.includeChildWindows = false } // only the windows we name
     }
     c.showsCursor = cursor; c.colorSpaceName = CGColorSpace.sRGB; c.ignoreShadowsSingleWindow = true
-    return try call { SCScreenshotManager.captureImage(contentFilter: filter, configuration: c, completionHandler: $0) }
+    return try call(within: seconds) { SCScreenshotManager.captureImage(contentFilter: filter, configuration: c, completionHandler: $0) }
   }
 
   /// Can we really take a picture? A switch that shows "on" can be dead.
@@ -75,6 +76,28 @@ final class Camera {
         if now.same(scene()) { return (done, now) }
       }
       throw Refused(.changed, "The windows changed while the picture was taken.")
+    }
+  }
+
+  /// The fingerprint of a picture of one window, 160 px wide, in so many seconds: only to see whether something changed. The picture
+  /// itself goes nowhere, so nothing in it is painted black. Finding the window is the slow part, so that is done once.
+  func glance() -> (CGWindowID, Double) throws -> Data {
+    var found: (id: CGWindowID, filter: SCContentFilter)?
+    return { [self] id, seconds in
+      let end = nowNs() + UInt64(seconds * 1e9)
+      func left() -> Double { Double(end - min(end, nowNs())) / 1e9 }
+      return try alone(wait: seconds) {
+        if found?.id != id {
+          guard let w = try content(within: left()).windows.first(where: { $0.windowID == id }) else { throw Refused(.changed, "The window is gone.") }
+          found = (id, SCContentFilter(desktopIndependentWindow: w))
+        }
+        let image = try shoot(found!.filter, maxWidth: 160, cursor: false, within: left())
+        guard let pixels = image.dataProvider?.data as Data? else { throw Refused(.helper, "macOS gave no picture.") }
+        var sum = SHA256()
+        // Row by row: what fills up the end of a row means nothing and may differ.
+        for y in 0..<image.height { sum.update(data: pixels.dropFirst(y * image.bytesPerRow).prefix(image.width * image.bitsPerPixel / 8)) }
+        return Data(sum.finalize())
+      }
     }
   }
 

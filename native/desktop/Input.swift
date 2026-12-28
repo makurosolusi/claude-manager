@@ -180,6 +180,7 @@ final class Hands {
   }
   private func lift(_ p: CGPoint, clicks: Int, _ run: Run) throws {
     lock.lock(); defer { lock.unlock() }
+    try brake.check(run) // let go by `release` a moment ago: a drag is back at its start, not done
     guard let right = pressed?.right, let flags = pressed?.flags else { return }
     try send(run) { mouseEvent(right ? .rightMouseUp : .leftMouseUp, p, right: right, clicks: clicks, flags: flags, source: source) }
     pressed = nil
