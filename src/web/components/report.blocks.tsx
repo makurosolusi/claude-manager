@@ -70,12 +70,14 @@ export function ReportBlocks({ parts, hidePaths, reply, newest }: { parts: reado
       {blocks.map(({ topic, text, full }, i) => topic ? (
         <section key={i} data-topic={topic.id} aria-label={taskText(topic.name, hidePaths)} className="min-w-0 rounded-lg bg-report-block">
           {/* Reply stands on the head at all times, quiet; with a mouse it is not hidden as under a reply. */}
-          <div className="flex min-w-0 items-center gap-2 rounded-t-lg bg-report-head px-3 py-2 last:rounded-b-lg [&_[data-reply-button]]:opacity-100!">
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+          {/* A grid, so the title's line under the name leaves Reply on the first row. */}
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center rounded-t-lg bg-report-head px-3 py-2 last:rounded-b-lg [&_[data-reply-button]]:opacity-100!">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
               <h3 className="flex min-w-0 text-[15px] font-semibold"><TopicOpen topic={topic} hidePaths={hidePaths} walk={walk} wrap /></h3>
               <RequestState id={topic.id} hidePaths={hidePaths} />
             </div>
-            {full && reply && <span className="flex flex-none *:my-0!">{reply(topic, full)}</span>}
+            {full && reply && <span className="ml-2 flex flex-none *:my-0!">{reply(topic, full)}</span>}
+            {topic.title && <p title={taskText(topic.title, hidePaths)} className="col-start-1 mt-1 line-clamp-2 min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{taskText(topic.title, hidePaths)}</p>}
           </div>
           {text && <div className={cn("min-w-0 px-3 py-3", BLOCK_HEADINGS)}><Prose text={text} /></div>}
           {/* A request the report comes back to is answered once, under its last block. */}

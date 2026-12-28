@@ -64,6 +64,33 @@ describe("the blocks", () => {
   });
 });
 
+describe("the title under the name", () => {
+  const release = { ...topic(3, "Next release"), title: "Release the next version once all work is done" };
+  const line = (html: string) => /<p title="([^"]*)" class="([^"]*)">([^<]*)<\/p>/.exec(html);
+
+  test("a small muted line of two lines at most, outside the h3, on every block of the request", () => {
+    const html = render([part("a", release), part("b", sleep), part("c", release)]);
+    const [first, other, again] = sections(html);
+    const [, full, classes, text] = line(first!)!;
+    expect([full, text]).toEqual([release.title, release.title]);
+    for (const c of ["text-xs", "text-muted-foreground", "line-clamp-2", "[overflow-wrap:anywhere]"]) expect(classes).toContain(c);
+    expect(first).toContain('aria-label="Next release"');
+    expect(/<h3.*?<\/h3>/s.exec(first!)![0]).not.toContain(release.title);
+    expect(line(again!)![3]).toBe(release.title);
+    expect(line(other!)).toBeNull();
+  });
+
+  test("no title, as from an older host: no line, not even an empty one", () => {
+    expect(sections(render([part("", login)]))[0]).not.toContain("<p");
+  });
+
+  test("a path in it is hidden like in the name", () => {
+    const html = render([part("a", { ...release, title: "Fix /Users/someone/app/login.ts today" })]);
+    expect(line(html)!.slice(1, 4)).toEqual(["Fix …/login.ts today", expect.any(String), "Fix …/login.ts today"]);
+    expect(html).not.toContain("/Users/someone");
+  });
+});
+
 describe("the technical line", () => {
   test.each(["Technical detail: tsc clean.", "**Technical details:** tsc clean.", "Detail teknis: tsc bersih.", "**Detail teknis**: tsc bersih."])("%p moves to the foot, the reply keeps it", (tail) => {
     const html = render([part(`Form done.\n\n${tail}`, login)]);

@@ -38,6 +38,25 @@ describe("buildTopics", () => {
     expect(buildTopics(s.db, MANAGER).map((t) => t.name)).toEqual(["Masuk dengan", "Add a page", "Halaman masuk"]);
   });
 
+  test("the whole title comes along only when the name does not already say it, as one plain line", () => {
+    const s = setup();
+    setLabel(s.db, s.ask("Rilis versi berikutnya setelah semua pekerjaan beres dan siap", "todo"), "Rilis berikutnya");
+    s.ask("Halaman masuk", "todo");
+    s.ask("Halaman masuk dengan nomor telepon", "todo");
+    setLabel(s.db, s.ask("Daftar anggota", "todo"), "Daftar anggota");
+    s.ask("Perbaiki\n\ntombol simpan di halaman profil", "todo");
+    const topics = buildTopics(s.db, MANAGER).reverse();
+    expect(topics.map((t) => [t.name, t.title])).toEqual([
+      ["Rilis berikutnya", "Rilis versi berikutnya setelah semua pekerjaan beres dan siap"],
+      ["Halaman masuk", undefined],
+      ["Halaman masuk", "Halaman masuk dengan nomor telepon"],
+      ["Daftar anggota", undefined],
+      [expect.any(String), "Perbaiki tombol simpan di halaman profil"],
+    ]);
+    expect("title" in topics[1]!).toBe(false);
+    expect("title" in topics[3]!).toBe(false);
+  });
+
   test("names at most the limit: the newest ones stay and the newest open ones fill the rest", () => {
     const s = setup();
     const open = s.many(60, "todo");

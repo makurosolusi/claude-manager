@@ -96,7 +96,11 @@ export interface Card {
 }
 
 /** What a chat note can be about: one owner request with its short name, fixed colour, step task ids and open run keys. */
-export interface Topic { id: number; name: string; hue: 0 | 1 | 2 | 3; steps: number[]; runs: string[] }
+export interface Topic {
+  id: number; name: string; hue: 0 | 1 | 2 | 3; steps: number[]; runs: string[];
+  /** The request's whole title; absent when the name already says it, and from an older host. */
+  title?: string;
+}
 
 export interface Board {
   /** The newest owner requests, closed ones included (`board` verb only); absent when the task system is off or there are none. */

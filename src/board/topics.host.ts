@@ -38,5 +38,9 @@ export function buildTopics(db: Database, managerId: string): Topic[] {
     WHERE q.age <= ${TOPICS_MAX} OR q.status IN (${OPEN_STATUSES.map((s) => `'${s}'`).join()})
     ORDER BY q.id DESC LIMIT ${TOPICS_LIMIT}`)
     .all(managerId, managerId)
-    .map((r) => ({ id: r.id, name: r.label ?? autoName(r.title), hue: (r.n % 4) as Topic["hue"], steps: JSON.parse(r.steps) as number[], runs: (JSON.parse(r.runs) as string[]).map(workerKeyOf) }));
+    .map((r) => {
+      const name = r.label ?? autoName(r.title);
+      const title = plain(r.title);
+      return { id: r.id, name, ...(title !== name ? { title } : {}), hue: (r.n % 4) as Topic["hue"], steps: JSON.parse(r.steps) as number[], runs: (JSON.parse(r.runs) as string[]).map(workerKeyOf) };
+    });
 }

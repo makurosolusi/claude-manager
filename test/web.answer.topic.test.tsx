@@ -48,6 +48,12 @@ describe("which task a note is about", () => {
     ]);
   });
 
+  test("a new title of a request draws its message again", () => {
+    const chat = chatOf(user, say("m1", "[T-1] Form."));
+    const key = (list: Topic[]) => topicsOf(chat.messages, list).get("m1")!.key;
+    expect(key([{ ...topics[0]!, title: "A new title" }])).not.toBe(key(topics));
+  });
+
   test("sectionsOf cuts at the marks and keeps what stands before the first", () => {
     expect(sectionsOf("Hello\nA\nB", [{ at: 6, id: 1 }, { at: 8, id: 2 }])).toEqual([{ text: "Hello" }, { id: 1, text: "A" }, { id: 2, text: "B" }]);
   });

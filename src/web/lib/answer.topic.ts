@@ -173,7 +173,7 @@ export function topicsOf(
     }
   });
   for (const about of out.values()) {
-    about.key = JSON.stringify([[...about.ids], about.texts.map((parts) => parts.map((s) => [s.topic?.id, s.topic?.name, s.topic?.hue, s.named]))]);
+    about.key = JSON.stringify([[...about.ids], about.texts.map((parts) => parts.map((s) => [s.topic?.id, s.topic?.name, s.topic?.title, s.topic?.hue, s.named]))]);
   }
   return out;
 }
