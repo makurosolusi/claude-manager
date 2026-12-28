@@ -500,12 +500,13 @@ private func selfTest() -> Never {
   out["the own row"] = andi == ["Andi", "Hapus"] && budi == ["Budi", "Hapus"]
   out["a list entry is a row"] = row(["AXButton", "AXGroup", "AXGroup", "AXList"], [[], ["Hapus"], ["Citra"], ["x"]]) == ["Citra"]
   out["no row"] = row(["AXButton", "AXGroup", "AXWindow"], [[], ["x"], ["x"]]).isEmpty && row(["AXButton", "AXList"], [["Hapus"], ["x"]]).isEmpty && row([], []).isEmpty
-  func hashes(_ context: [String], _ target: Json = [:], _ more: Json = [:]) -> (hash: String, around: String) {
-    let own: Json = ["name": "Hapus", "role": "AXButton", "context": context]
+  func hashes(_ row: [String], _ target: Json = [:], _ more: Json = [:]) -> (hash: String, around: String) {
+    let own: Json = ["name": "Hapus", "role": "AXButton", "row": row, "context": row + ["Kontak"]]
     return try! hashesOf((["title": "Kontak", "target": own.merging(target) { $1 }] as Json).merging(more) { $1 }, ["snap": "s"])
   }
   let one = hashes(andi)
-  out["the row is around the target, not in it"] = hashes(budi).hash == one.hash && hashes(budi).around != one.around && one.hash.count == 64 && one.around.count == 64
+  let busier = hashes(andi, ["context": andi + ["Kontak", "3 baru"]])
+  out["the row is the target, the other texts are around it"] = hashes(budi).hash != one.hash && busier.hash == one.hash && busier.around != one.around && one.hash.count == 64 && one.around.count == 64
   let retitled = hashes(andi, [:], ["title": "Lain"])
   out["the title is around the target"] = retitled.hash == one.hash && retitled.around != one.around
   out["the title of our own page is another target"] = hashes(andi, [:], ["title": "Claude-Manager"]).hash != one.hash

@@ -176,6 +176,81 @@ test("case 9: a named button moved by a layout shift is found again and pressed 
   expect(r.rig.calls.filter((c) => c.m === "act").map((c) => c.fields.expect)).toEqual(["h-Save", "h-lower", "h-Close"]);
 });
 
+/** One step on a thing found by name while the screen turns into `turns`. */
+async function during(first: Probe, turns: Probe[], s: Step) {
+  const r = makeRig();
+  const got = moving(r, first, turns);
+  const going = run(r, [s]);
+  await r.rig.advance(6_000);
+  const list = listOf(await going);
+  return { came: reason(list) ?? "ok", note: list.done[0]?.note, pressed: got.length, finds: r.rig.count("find") };
+}
+const archive = (row: string[], over: Partial<Probe> = {}) => probeOf("Archive", { target: target("Archive", { row }), ...over });
+
+test("aimed 2: the only Archive, whose own row shows a running percentage, is pressed once", async () => {
+  const turns = [archive(["12 %"]), archive(["13 %"])];
+  expect(await during(archive(["11 %"]), turns, press("Archive"))).toEqual({ came: "ok", note: undefined, pressed: 1, finds: 1 });
+});
+
+test("aimed 3: a checkbox turned on by itself: check says already so, a plain click by name never turns it off", async () => {
+  const box = (on: boolean) => probeOf("News", { target: target("News", { role: "AXCheckBox" }), on });
+  expect(await during(box(false), [box(true)], check("News"))).toMatchObject({ came: "ok", note: "already so", pressed: 0 });
+  // Also not when it is found a second time.
+  expect(await during(box(false), [box(true)], press("News"))).toMatchObject({ came: "changed", pressed: 0, finds: 2 });
+});
+
+test("aimed 7: Archive #2 is another one after a shift: not found again, not pressed", async () => {
+  const second = doing({ verb: "click", at: { name: "Archive", nth: 2 } });
+  for (const next of [archive(["Budi"]), archive(["Andi"], { spot: "s-lower" })]) {
+    expect(await during(archive(["Andi"]), [next], second)).toEqual({ came: "changed", note: undefined, pressed: 0, finds: 1 });
+  }
+  const drag = doing({ verb: "drag", at: { name: "File" }, to: { name: "Archive", nth: 2 } });
+  const drop = (row: string[]) => probeOf("File", { to: target("Archive", { row }) });
+  expect(await during(drop(["Andi"]), [drop(["Budi"])], drag)).toMatchObject({ came: "changed", pressed: 0, finds: 1 });
+});
+
+/** A drawing in parts; the screen is `after` once the first part went out. With `yes` he is asked first and allows it. */
+async function drawn(first: Partial<Probe>, after: Partial<Probe>, yes = false) {
+  const r = makeRig();
+  const canvas = { ...probeOf("Canvas", { target: target("Canvas", { role: "AXImage" }) }), ...first };
+  moving(r, canvas);
+  const send = r.rig.on.act!;
+  r.rig.on.act = (f) => {
+    const sent = send(f);
+    moving(r, { ...canvas, ...after }); // also takes the place of this
+    return sent;
+  };
+  const path = Array.from({ length: 21 }, (_, i) => `M0 ${(i * 40) / 21}H100`).join("");
+  let got = listOf(await run(r, [step({ do: "draw", path, in: { name: "Canvas" } }, "draw")]));
+  if (yes) {
+    expect([reason(got), pressed(r)]).toEqual(["held", 0]);
+    expect(r.broker.answer(r.broker.view().ask!.id, true)).toBe(true);
+    got = listOf(await goOn(r));
+  }
+  return { r, stop: got.stop?.why, parts: pressed(r) };
+}
+
+test("aimed 9: a drawing without a Yes whose window becomes ours after part 1: no part 2, told as begun", async () => {
+  const { r, stop, parts } = await drawn({}, { title: "Overview · claude-manager" });
+  expect(stop).toMatchObject({ refused: "changed", began: true });
+  expect([parts, r.broker.view().ask]).toEqual([1, null]);
+  // A refusal of the rules is told as that; another title that needs no question goes on.
+  expect((await drawn({}, { enabled: false })).stop).toMatchObject({ refused: "disabled", began: true });
+  const on = await drawn({}, { title: "Drawing, edited" });
+  expect([on.stop, on.parts > 1]).toEqual([undefined, true]);
+});
+
+test("aimed 10: a drawing after a Yes for Doc A stops at Doc B, and goes on when only a counter beside it changes", async () => {
+  const term = { app: "Terminal", bundleId: "com.apple.terminal", title: "Doc A" };
+  const other = await drawn(term, { title: "Doc B" }, true);
+  expect(other.stop).toMatchObject({ refused: "changed", began: true });
+  expect(other.parts).toBe(1);
+  const counted = await drawn(term, { target: target("Canvas", { role: "AXImage", context: ["2 lines"] }) }, true);
+  expect([counted.stop, counted.parts > 1]).toEqual([undefined, true]);
+  // The Yes opens nothing that no Yes may open.
+  expect((await drawn(term, { enabled: false }, true)).stop).toMatchObject({ refused: "disabled", began: true });
+});
+
 test("a place by number is not looked for again", async () => {
   const r = makeRig();
   moving(r, probeOf("Save"), [probeOf("Save", { spot: "s-lower" })]);

@@ -34,9 +34,10 @@ export type Step = { line: number; text: string } & (
   | { do: "draw"; path: string; viewBox?: Box; in?: Spot; box?: Box } // path data; the broker fits it once it knows the place
   | { do: "wait"; for: Named; gone: boolean; ms: number }
   | { do: "pause"; ms: number });
-export interface Target { role: string; subrole: string; name: string; help: string; context: string[]; secure: boolean; trash: boolean }
+/** row: the texts of its own row or list entry, also the first of `context`; an older helper does not send it. */
+export interface Target { role: string; subrole: string; name: string; help: string; row?: string[]; context: string[]; secure: boolean; trash: boolean }
 /** key: menu command of a shortcut, or default button for Enter; null = not found. */
-// hash: the target itself. around: the window's title and the texts around it. spot: the same element in a new look has the same spot
+// hash: the target itself, with its row. around: the window's title and the texts around it. spot: the same element in a new look has the same spot
 export interface Probe { hash: string; around?: string; spot: string; pid: number; app: string; bundleId: string; title: string; target: Target; to?: Target; effect?: string | null; crop?: string;
   // The focused text field Enter goes to (text "" in a web page). May hold what the owner typed: never log, store or show it.
   enterIn?: { web: boolean; text: string };

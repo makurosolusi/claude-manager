@@ -56,6 +56,18 @@ describe("what is around the target", () => {
     expect(leans(click, {} as Probe)).toBe(true);
   });
 
+  test("a Yes for a drag covers only the end he saw, with the texts around it", () => {
+    const drag: Act = { verb: "drag", snap: "s", at: { ref: 1 }, to: { ref: 2 } };
+    const into = (account: string) => probe({ name: "Send" }, { to: target({ name: "Work", context: [account] }) });
+    const yes = new Set([askKey(A, drag, into("A"))]);
+    expect(run(drag, into("A"), yes)).toEqual(go);
+    expect(run(drag, into("B"), yes)).toMatchObject({ ask: "send" });
+  });
+
+  test("a row that cannot be read is refused", () => {
+    expect(run(click, probe({ name: "Open", row: [1] as unknown as string[] }))).toEqual({ refuse: "helper" });
+  });
+
   test("only the names of what differs, never what it holds", () => {
     const a = probe({ name: "OK", context: ["Close tab"] }, { crop: "A", to: target({ name: "x" }) });
     expect(differing(a, { ...a, hash: "h2", title: "Other", crop: "B", target: { ...a.target, context: ["Pay 200"] }, to: target({ name: "y" }) })).toEqual(["title", "target.context", "to.name"]);

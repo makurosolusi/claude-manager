@@ -189,7 +189,7 @@ export const nameOf = (t: Target): string => tidy(t.name) || (WINDOW_BUTTONS[kin
 const isText = (v: unknown): v is string => typeof v === "string";
 /** A probe the rules cannot read is an error, never a pass. */
 function assertTarget(t: Target): void {
-  if (![t.role, t.subrole, t.name, t.help].every(isText) || !t.context.every(isText) || typeof t.secure !== "boolean" || typeof t.trash !== "boolean") throw new Error("desktop probe: unreadable target");
+  if (![t.role, t.subrole, t.name, t.help].every(isText) || !t.context.every(isText) || !(t.row ?? []).every(isText) || typeof t.secure !== "boolean" || typeof t.trash !== "boolean") throw new Error("desktop probe: unreadable target");
 }
 
 const sha256 = (v: unknown): string => createHash("sha256").update(JSON.stringify(v)).digest("hex");
@@ -203,7 +203,7 @@ export function askKey(agent: Agent, act: Act, probe: Probe): string {
   const hold = act.verb === "click" || act.verb === "drag" ? [...(act.hold ?? [])].sort() : [];
   // With a place the points count from its corner, without one they are pixels: the same numbers draw elsewhere.
   const drawing = act.verb === "draw" ? sha256([!!act.at, act.strokes]) : null;
-  const to = probe.to ? [probe.to.role, nameOf(probe.to), probe.to.trash] : null;
+  const to = probe.to ? [probe.to.role, nameOf(probe.to), probe.to.trash, probe.to.context] : null;
   // Two elements can look alike: the spot tells them apart, and stays the same in a new look.
   const parts = [agent.id, probe.bundleId, act.verb, t.role, t.subrole, name, t.help, t.context, probe.effect ?? null, input, click, to, probe.spot, hold, probe.on ?? null, drawing];
   return sha256(parts);

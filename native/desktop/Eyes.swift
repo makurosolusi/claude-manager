@@ -19,8 +19,8 @@ func spotOf(window: CGWindowID, _ inside: CGRect, role: String, subrole: String,
   return SHA256.hash(data: Data(all.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
 }
 
-/// `Probe.hash`: the target itself and, in `place`, where it was judged. `Probe.around`: the window's title and the texts around the target,
-/// which often change by themselves. The crop is only a picture, and a browser goes on completing an address by itself: both are in neither.
+/// `Probe.hash`: the target itself with the words of its row and, in `place`, where it was judged. `Probe.around`: the window's title and
+/// `context`, which often change by themselves. The crop is only a picture, and a browser goes on completing an address by itself: both are in neither.
 func hashesOf(_ probe: Json, _ place: Json) throws -> (hash: String, around: String) {
   let title = probe["title"] as? String ?? ""
   var seen = probe, around: Json = ["title": title]
@@ -199,7 +199,7 @@ class Eyes {
       // Keys go to the focused element, which must belong to the window in front (Spotlight, for one, takes them away from it).
       if let f = focus { guard owner(of: f.el) == front.pid else { throw changed } }
       json["target"] = focus.map { target($0, front, secure: secure) }
-        ?? ["role": "", "subrole": "", "name": "", "help": "", "context": [front.title], "secure": secure, "trash": false]
+        ?? ["role": "", "subrole": "", "name": "", "help": "", "row": [], "context": [front.title], "secure": secure, "trash": false]
       places.append(rect(focus?.frame ?? .zero))
     }
     // The keys of a `fill` go to its field, which has no focus yet.
@@ -215,7 +215,7 @@ class Eyes {
     if let on = main?.on { json["on"] = on }
     if main?.enabled == false { json["enabled"] = false }
 
-    let (hash, around) = try hashesOf(json,["snap": snap.id, "act": act.raw, "places": places, "window": Int(front.id)])
+    let (hash, around) = try hashesOf(json, ["snap": snap.id, "act": act.raw, "places": places, "window": Int(front.id)])
     json["hash"] = hash; json["around"] = around
     json["spot"] = spotOf(window: front.id, front.frame, role: main?.role ?? "", subrole: main?.subrole ?? "", frame: main?.frame)
     return Look(hash: hash, around: around, json: json, secure: secure, at: at, to: to, lines: lines)
@@ -353,12 +353,12 @@ class Eyes {
   /// `Target` in desktop.types.ts.
   private func target(_ e: Element, _ front: Front, secure: Bool) -> Json {
     let finder = front.bundleId == "com.apple.finder" && ["trash", "bin", "tong sampah", "sampah"].contains(front.title.lowercased())
-    let name = e.name()
-    return ["role": e.role, "subrole": e.subrole, "name": name, "help": e.help, "context": context(e.el, name, front),"secure": secure, "trash": e.trash || finder]
+    let name = e.name(), (row, context) = self.context(e.el, name, front)
+    return ["role": e.role, "subrole": e.subrole, "name": name, "help": e.help, "row": row, "context": context, "secure": secure, "trash": e.trash || finder]
   }
 
   /// The words around it: of its own row first, then of its dialog when it is in one, else of the group it sits in. "OK" means nothing without them.
-  private func context(_ el: AXUIElement, _ name: String, _ front: Front) -> [String] {
+  private func context(_ el: AXUIElement, _ name: String, _ front: Front) -> (row: [String], all: [String]) {
     let up = ancestors(el), roles = up.map { axValue($0, kAXRoleAttribute) as? String ?? "" }
     let dialogs: Set<String> = [kAXDialogSubrole, kAXSystemDialogSubrole, "AXApplicationDialog", "AXApplicationAlertDialog", "AXApplicationAlert"]
     let dialog = up.indices.first { roles[$0] == kAXSheetRole || dialogs.contains(axValue(up[$0], kAXSubroleAttribute) as? String ?? "") }
@@ -374,7 +374,7 @@ class Eyes {
     }
     var words = row + [front.title]
     texts(root, limit: 200, ms: 200) { if !row.contains($0) { words.append($0) }; return words.count < 13 }
-    return words.filter { !$0.isEmpty }
+    return (row, words.filter { !$0.isEmpty })
   }
 
   /// What a key would do: the default button for Enter, the menu command for a shortcut. Nil: we do not know, so the owner is asked.

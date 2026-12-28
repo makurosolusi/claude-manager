@@ -27,6 +27,10 @@ export interface ActOptions {
   set?: boolean;
   /** For keys: when the window is another one by now, look once more by itself. */
   relook?: boolean;
+  /** Found by names that only one thing has: it is still the same one when its row says something else. */
+  unique?: boolean;
+  /** What the first look of a step found, kept by the broker for when the step is done a second time. */
+  first?: { meant?: string };
   /** A drawing goes out in these parts; it is judged once, as a whole. */
   send?: { gapMs: number; parts: { strokes: Strokes; timeoutMs: number }[] };
 }
@@ -94,6 +98,8 @@ const MAY_COME: ReadonlySet<Reason> = new Set<Reason>(["not-found", "ambiguous",
 const NO_APP_NOW: ReadonlySet<Reason> = new Set<Reason>(["off", "unsupported", "permission", "locked", "paused", "asking", "stopped", "helper"]);
 
 const isNamed = (at: Point | Named | undefined): at is Named => at !== undefined && "name" in at;
+/** All of these are names that only one thing has; "Archive #2" is another one once the list has moved. */
+const isUnique = (...places: (Spot | undefined)[]) => places.every((at) => isNamed(at) && at.nth === undefined);
 const bad = (what: string): Stopped => ({ why: refusal("bad-input", { what }) });
 
 /** A search scrolls by itself only where the rules let a `scroll` go without a question. */
@@ -180,7 +186,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     return {};
   }
 
-  async function acting(job: Job, { act: a, set }: Extract<Step, { do: "act" }>): Promise<Stepped> {
+  async function acting(job: Job, { act: a, set }: Extract<Step, { do: "act" }>, again: ActOptions): Promise<Stepped> {
     const at = "at" in a ? a.at : undefined, to = "to" in a ? a.to : undefined;
     if (at === undefined) return act(job, { ...a, snap: host.newest(job.turn.agent) ?? "" } as Act, { relook: true });
     if (to !== undefined && isNamed(at) !== isNamed(to)) return bad(MIXED_DRAG);
@@ -192,7 +198,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     if ("why" in got) return got;
     const [first, second] = got.nodes;
     if (!first || (to && !second)) return { why: refusal("helper") };
-    return act(job, { ...a, at: { ref: first.ref }, ...(second && to ? { to: { ref: second.ref } } : {}), snap: got.id } as Act, { set });
+    return act(job, { ...a, at: { ref: first.ref }, ...(second && to ? { to: { ref: second.ref } } : {}), snap: got.id } as Act, { set, ...again });
   }
 
   /** Where to draw: an element, or the picture of the agent's look. */
@@ -212,7 +218,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     return node ? { snap, node } : bad(`There is no element ${at.ref} in that look.`);
   }
 
-  async function drawing(job: Job, step: Extract<Step, { do: "draw" }>): Promise<Stepped> {
+  async function drawing(job: Job, step: Extract<Step, { do: "draw" }>, again: ActOptions): Promise<Stepped> {
     const place = await placeOf(job, step.in);
     if ("why" in place) return place;
     const { snap, node } = place;
@@ -228,7 +234,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     const longest = Math.max(...ordered.map((s) => costOf([s])));
     if (longest > LINE_MAX_MS) return bad(`One line of this drawing takes ${Math.ceil(longest / 1000)} s; at most ${LINE_MAX_MS / 1000} s fit in one line. Lift the pen in between (a new M in the path).`);
     const parts = partsOf(ordered).map((strokes) => ({ strokes, timeoutMs: Math.max(ACT_MS, helperMs(strokes) + HELPER_EXTRA_MS) }));
-    return act(job, { verb: "draw", snap: snap.id, ...(node ? { at: { ref: node.ref } } : {}), strokes: ordered }, { send: { gapMs: DRAW_GAP_MS, parts } });
+    return act(job, { verb: "draw", snap: snap.id, ...(node ? { at: { ref: node.ref } } : {}), strokes: ordered }, { send: { gapMs: DRAW_GAP_MS, parts }, ...again });
   }
 
   async function pause(job: Job, ms: number): Promise<Stepped> {
@@ -311,16 +317,17 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
 
   const untouched = (r: Stepped): boolean => "why" in r && "refused" in r.why && r.why.refused === "changed" && !r.why.began;
 
-  /** What has a name may lie elsewhere by now: found and acted on once more. A number or pixel belongs to the agent's own look. */
-  async function twice(job: Job, at: Spot | undefined, go: () => Promise<Stepped>): Promise<Stepped> {
-    const r = await go();
-    return isNamed(at) && untouched(r) && !ended(job) ? go() : r;
+  /** What has a name of its own may lie elsewhere by now: found and acted on once more. A number or pixel belongs to the agent's own look. */
+  async function twice(job: Job, unique: boolean, go: (again: ActOptions) => Promise<Stepped>): Promise<Stepped> {
+    const again: ActOptions = { unique, first: {} };
+    const r = await go(again);
+    return unique && untouched(r) && !ended(job) ? go(again) : r;
   }
 
   async function doStep(job: Job, step: Exclude<Step, { do: "app" }>): Promise<Stepped> {
     switch (step.do) {
-      case "act": return twice(job, "at" in step.act ? step.act.at : undefined, () => acting(job, step));
-      case "draw": return twice(job, step.in, () => drawing(job, step));
+      case "act": return twice(job, "at" in step.act && isUnique(step.act.at, ...("to" in step.act ? [step.act.to] : [])), (again) => acting(job, step, again));
+      case "draw": return twice(job, isUnique(step.in), (again) => drawing(job, step, again));
       case "pause": return pause(job, step.ms);
       case "wait": {
         host.show(job.turn, "wait", step.for.name, job.bound!.app);

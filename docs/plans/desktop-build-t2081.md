@@ -347,6 +347,16 @@ These rules overrule the sections above where they differ.
 7. The live picture says "The Mac's screen, live".
 8. The icon is `MousePointerClick` in the menu, the header and "Needs you". `Monitor` is the theme button's.
 
+## 14. When the target changed between the look and the press
+These rules overrule the sections above where they differ.
+1. **The probe has two hashes.** `hash`: the target itself, the words of its own row (`Target.row`) and its place. `around`: the window's title and the other texts around it, which change by themselves. A change in `around` alone stops nothing, unless the verdict leaned on it: an owner's Yes, or a vague name such as OK read with the words around it.
+2. **A target that changed is looked at and judged again** for at most `AGAIN_MS`, as long as nothing went out. After something went out nothing is ever tried again.
+3. **`aimed()` in the broker is the only definition of "still what the agent meant"**, against the first probe of the step: program, place, role, name and help of both ends; `on` unless the step sets a state; the focused field for keys and typing; `effect` for keys; the row unless the target was found by a name only one thing has. It is checked before every question and every press, so the question's picture and the thing pressed are the agent's own target. Not the same → `changed`.
+4. "Archive #2" is not searched a second time: in a list that moved, the second one is another thing.
+5. Each part of a drawing is judged before it goes out, never with a new question. After a Yes the window's title must still be the one he saw; the texts around may change, since the drawing changes them.
+6. `askKey` also holds what is around the end of a drag.
+7. Accepted: an app that adds "Edited" to its title ends a drawing he said Yes to after its first part (told as begun, the rest can go on with a new question). A name only one thing has is not held to its row.
+
 ## Work split
 C writes `desktop.types.ts` first. A, B, C and E run in parallel, D starts when B and C are done; E is given in two briefs, first the page, then the menu, Needs you and the documents; no file has two owners. All work in the one checkout; the manager commits each part by path.
 

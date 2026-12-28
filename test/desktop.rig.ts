@@ -15,7 +15,7 @@ export const C: Agent = { id: "agent-c", name: "Gamma" };
 export const NEVER = new Promise<never>(() => {});
 export const MIN = 60_000;
 
-export const target = (name: string, over: Partial<Target> = {}): Target => ({ role: "AXButton", subrole: "", name, help: "", context: [], secure: false, trash: false, ...over });
+export const target = (name: string, over: Partial<Target> = {}): Target => ({ role: "AXButton", subrole: "", name, help: "", row: [], context: [], secure: false, trash: false, ...over });
 export const probeOf = (name: string, over: Partial<Probe> = {}): Probe => ({ hash: `h-${name}`, around: `a-${name}`, spot: `s-${name}`, pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", target: target(name), crop: "Y3JvcA==", ...over });
 
 /** The two hashes as the real helper makes them: the target itself, and the title and texts around it. */

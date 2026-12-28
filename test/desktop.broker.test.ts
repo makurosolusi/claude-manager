@@ -1336,27 +1336,101 @@ test("case 1: the title or the texts around the target change: pressed, once, at
   expect(looked()).toEqual([]);
 });
 
-test("case 1: keys go on although the focus and the menu command changed meanwhile, and the new ones are judged", async () => {
-  const keys = async (next: Probe) => {
+/** One action while the screen turns into `turns`: what came of it, how much was pressed and how often it was tried. */
+async function during(r: Rig, first: Probe, turns: (Probe | HelperError)[], a: (snap: string) => Act) {
+  const pressed = moving(r, first, turns);
+  const going = act(r, a(await see(r)));
+  await r.rig.advance(3_000);
+  return [why(await going), pressed.length, r.rig.count("act")];
+}
+const pixel = (snap: string): Act => ({ verb: "click", snap, at: { px: [10, 10] } });
+const enter = (snap: string): Act => ({ verb: "key", snap, keys: "enter" });
+const inRow = (name: string, row: string[], over: Partial<Probe> = {}) => probeOf(name, { spot: "s", target: target(name, { row, context: [...row, "Inbox"] }), ...over });
+
+test("aimed 1: the list shifts under a click on Archive in Andi's row: Budi's is not pressed, nobody is asked", async () => {
+  for (const a of [pixel, click]) {
     const r = makeRig();
-    const pressed = moving(r, field("Address", { effect: "Go" }), [next]);
-    const got = await act(r, { verb: "key", snap: await see(r), keys: "enter" });
-    return [why(got), pressed.length, r.rig.count("act")];
-  };
-  expect(await keys(field("Address", { spot: "s-lower", effect: "Go" }))).toEqual(["ok", 1, 2]);
-  lookedOnce("spot");
-  expect(await keys(field("Address", { effect: "Send" }))).toEqual(["held", 0, 1]);
+    expect(await during(r, inRow("Archive", ["Andi"]), [inRow("Archive", ["Budi"])], a)).toEqual(["changed", 0, 1]);
+    expect(r.broker.view().ask).toBeNull();
+  }
+  expect(looked()[0]).toContain("target.row");
+  expect(logged.join()).not.toContain("Budi");
 });
 
-test("case 2: Cancel turns into Delete at the same place: not pressed, the owner is asked about Delete", async () => {
+test("aimed 1: Andi's row comes back within the time: pressed once", async () => {
   const r = makeRig();
-  const pressed = moving(r, button("Cancel"), [button("Delete", [], { crop: "bmV3" })]);
-  const got = await act(r, click(await see(r)));
-  expect(got).toMatchObject({ held: { name: "Delete", risk: "delete" } });
-  expect(r.rig.last("card")).toMatchObject({ name: "Delete", crop: "bmV3" });
-  expect([pressed, r.rig.count("act")]).toEqual([[], 1]);
-  lookedOnce("target.name");
+  const andi = inRow("Archive", ["Andi"]), budi = inRow("Archive", ["Budi"]);
+  const pressed = moving(r, andi, [budi]);
+  const going = act(r, pixel(await see(r)));
+  await r.rig.advance(500);
+  expect(pressed).toEqual([]);
+  const back = moving(r, andi);
+  await r.rig.advance(500);
+  expect([why(await going), back.length]).toEqual(["ok", 1]);
+});
+
+test("aimed 1: a helper that sends no row: a click is held to all texts around it", async () => {
+  const old = (context: string[]) => button("Archive", [], { target: { ...target("Archive", { context }), row: undefined } });
+  expect(await during(makeRig(), old(["Andi"]), [{ ...old(["Budi"]), enabled: true }], pixel)).toEqual(["changed", 0, 1]);
+  const typing = { effect: null, target: { ...target("Address", { role: "AXTextField", context: ["1"] }), row: undefined } };
+  const later = { ...typing, target: { ...typing.target, context: ["2"] }, enterIn: { web: false, text: "" } };
+  expect(await during(makeRig(), probeOf("Address", typing), [probeOf("Address", later)], (snap) => ({ verb: "type", snap, text: "a" }))).toEqual(["ok", 1, 2]);
+});
+
+test("aimed 3: a checkbox turned on by itself before a plain click is not turned off", async () => {
+  const box = (on: boolean) => probeOf("News", { target: target("News", { role: "AXCheckBox" }), on });
+  expect(await during(makeRig(), box(false), [box(true)], pixel)).toEqual(["changed", 0, 1]);
+});
+
+test("aimed 4: the focus jumps from Subject to Amount: nothing is typed", async () => {
+  const text = (snap: string): Act => ({ verb: "type", snap, text: "Hello" });
+  expect(await during(makeRig(), field("Subject"), [field("Amount")], text)).toEqual(["changed", 0, 1]);
+  expect(await during(makeRig(), field("Subject"), [field("Subject", { spot: "s-lower" })], text)).toEqual(["changed", 0, 1]);
+});
+
+test("aimed 5: the default button goes from Cancel to Quit Anyway: Enter is not pressed, nobody is asked", async () => {
+  for (const effect of ["Quit Anyway", "Send", null]) {
+    const r = makeRig();
+    expect(await during(r, field("Name", { effect: "Cancel" }), [field("Name", { effect })], enter)).toEqual(["changed", 0, 1]);
+    expect(r.broker.view().ask).toBeNull();
+  }
+});
+
+test("aimed 6: Enter in Safari's address field while its suggestions, title and text change: pressed once", async () => {
+  const address = (n: number, text: string) => probeOf("Address", { app: "Safari", bundleId: "com.apple.Safari", title: `Page ${n}`, effect: null, enterIn: { web: false, text }, target: target("Address and search", { role: "AXTextField", context: [`Page ${n}`, `suggestion ${n}`] }) });
+  // `moving` counts the text as the target, which makes it stricter than the real helper: judged anew, and pressed.
+  expect(await during(makeRig(), address(1, "exa"), [address(2, "example.com")], enter)).toEqual(["ok", 1, 2]);
+  expect(await during(makeRig(), address(1, "exa"), [address(2, "exa")], enter)).toEqual(["ok", 1, 1]);
+  // What it would open now is judged all the same.
+  expect(await during(makeRig(), address(1, "exa"), [address(1, "javascript:x")], enter)).toEqual(["held", 0, 1]);
+});
+
+test("aimed 8: Cancel becomes Delete under a click: no question, changed", async () => {
+  const r = makeRig();
+  expect(await during(r, button("Cancel"), [button("Delete")], pixel)).toEqual(["changed", 0, 1]);
+  expect([r.broker.view().ask, r.rig.count("card")]).toEqual([null, 0]);
+  expect(looked()[0]).toContain("target.name");
   expect(logged.join()).not.toContain("Delete");
+});
+
+test("aimed 8: another target comes while the question is prepared: it is not asked about", async () => {
+  const r = makeRig();
+  moving(r, button("Send"));
+  r.rig.on.probe = ({ crop }) => ({ probe: button(crop || r.rig.count("probe") > 1 ? "Delete" : "Send") });
+  const going = act(r, pixel(await see(r)));
+  await r.rig.advance(3_000);
+  expect([why(await going), r.broker.view().ask, r.rig.count("card"), r.rig.count("act")]).toEqual(["changed", null, 0, 0]);
+});
+
+test("aimed 11: a Yes for a drag to Work in account A is not used for account B", async () => {
+  const r = makeRig();
+  const drag = (account: string) => button("Send", [], { to: target("Work", { context: [account] }) });
+  const pressed = moving(r, drag("A"), [drag("B")]);
+  const a: Act = { verb: "drag", snap: await see(r), at: { ref: 1 }, to: { ref: 2 } };
+  expect(why(await act(r, a))).toBe("held");
+  r.broker.answer(r.broker.view().ask!.id, true);
+  expect(why(await act(r, a))).toBe("held");
+  expect(pressed).toEqual([]);
 });
 
 test("case 2: another harmless name, place or drop target is not what was meant: changed, not pressed", async () => {

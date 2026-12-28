@@ -611,7 +611,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   /** Probed, checked, judged, sent; all of it again while the target changes and nothing went out. `differed` gets the names of what did. */
-  async function tried(turn: Turn, given: Act, { set, relook, send }: ActOptions, differed: Set<string>): Promise<Acted> {
+  async function tried(turn: Turn, given: Act, { set, relook, send, unique, first: seen = {} }: ActOptions, differed: Set<string>): Promise<Acted> {
     const { agent, was } = turn;
     let whole = given;
     /** What goes out in one message: all of it, or a part of a drawing. */
@@ -633,13 +633,29 @@ export function createDesktopBroker(deps: BrokerDeps) {
       deps.audit({ verb: whole.verb, decision: "deny", agent, app: probe?.app, note: reason });
       return refusal(reason, { what });
     };
-    /** Every rule on `probe`. `lean`: it may go only while what is around the target stays the same too. */
-    const weigh = (): { end: { ok: true; note: string } | Refusal } | { key: string; ask: Risk; name: string } | { lean: boolean } => {
+    /** What makes it the thing the agent meant, besides its place: never the title, other texts around it or the address in a field. */
+    const traits = (p: Probe): string => {
+      const placed = whole.verb !== "key" && whole.verb !== "type";
+      const thing = (t?: Target) => t && [t.role, t.subrole, nameOf(t), t.help, unique ? null : (t.row ?? (placed ? t.context : null))];
+      return JSON.stringify([p.pid, thing(p.target), thing(p.to), p.effect ?? null, set === undefined ? (p.on ?? null) : null]);
+    };
+    /** Still what the agent meant: the only thing that is asked about or pressed. */
+    const aimed = () => (seen.meant ??= traits(probe)) === traits(probe) && probe.spot === aim.spot;
+    /** The title he saw, once a part of a drawing went out with his Yes. */
+    let yesTitle: string | undefined;
+    /** Every rule on `probe`. `lean`: it may go only while what is around the target stays the same too. `lost`: not what was meant. */
+    const weigh = (): { end: { ok: true; note: string } | Refusal } | { key: string; ask: Risk; name: string } | { lean: boolean; yes: boolean } | { lost: true } => {
       let key: string;
+      let yes = good;
       let verdict: Verdict;
       try {
+        if (!aimed() && !probe.target.secure) return { lost: true }; // a password field ends it at once
         key = askKey(agent, whole, probe);
-        verdict = asks.refused(key) ? { refuse: "denied" } : judge(whole, probe, good, agent);
+        if (yesTitle !== undefined) {
+          if (probe.title !== yesTitle) return { end: refusal("changed") };
+          yes = new Set([key]); // the drawing itself changes the texts around it
+        }
+        verdict = asks.refused(key) ? { refuse: "denied" } : judge(whole, probe, yes, agent);
       } catch {
         return { end: no("helper") }; // a probe the rules cannot read; its text is not logged, it may quote the screen
       }
@@ -649,11 +665,11 @@ export function createDesktopBroker(deps: BrokerDeps) {
         if (!set && probe.target.role === "AXRadioButton") return { end: no("bad-input", RADIO_OFF) };
         if (probe.on === set) return { end: { ok: true, note: "already so" } };
       }
-      return "ask" in verdict ? { key, ...verdict } : { lean: leansOnAround(whole, probe, good, agent) };
+      return "ask" in verdict ? { key, ...verdict } : { lean: leansOnAround(whole, probe, yes, agent), yes: yes.has(key) };
     };
     const differ = (before: Probe) => differing(before, probe).forEach((name) => differed.add(name));
     /** The same, and a question goes to the owner: always about the probe whose picture he sees. */
-    const decide = async (): Promise<{ end: Acted } | { lean: boolean }> => {
+    const decide = async (): Promise<{ end: Acted } | { lean: boolean; yes: boolean } | { lost: true }> => {
       let verdict = weigh();
       for (let round = 0; "ask" in verdict; round++) {
         if (round === ASK_ROUNDS) return { end: no("changed") };
@@ -667,9 +683,6 @@ export function createDesktopBroker(deps: BrokerDeps) {
       }
       return verdict;
     };
-    const alike = (a?: Target, b?: Target) => a?.role === b?.role && (a && nameOf(a)) === (b && nameOf(b));
-    /** Still what the agent meant. Keys have no place of their own; the helper keeps them in the same window. */
-    const aimed = () => probe.pid === aim.pid && (whole.verb === "key" || whole.verb === "type" || (probe.spot === aim.spot && alike(probe.target, aim.target) && alike(probe.to, aim.to)));
 
     let goes = await decide();
     if ("end" in goes) return goes.end;
@@ -682,16 +695,25 @@ export function createDesktopBroker(deps: BrokerDeps) {
         log(typed, r.refused);
         return i > 0 ? begun(r) : r;
       };
+      /** Judges a newer look; what ends the action comes back. */
+      const rejudge = async (next: Probe): Promise<Acted | null> => {
+        probe = next;
+        const verdict = i > 0 ? weigh() : await decide();
+        if ("ask" in verdict) return over(refusal("changed")); // no question in the middle of a drawing
+        if ("end" in verdict) return i > 0 && "refused" in verdict.end ? over(verdict.end) : verdict.end;
+        goes = verdict;
+        return null;
+      };
       if (i > 0) {
         const next = await probed(turn, part(i));
-        if ("no" in next) return over(next.no);
-        if (next.probe.spot !== aim.spot || next.probe.pid !== aim.pid) return over(refusal("changed"));
-        probe = next.probe;
+        const end = "no" in next ? over(next.no) : await rejudge(next.probe);
+        if (end) return end;
+        if ("lost" in goes) return over(refusal("changed"));
       }
       let same: boolean | null | undefined;
       const until = deps.now() + AGAIN_MS;
       for (let tries = 0; ; ) {
-        if (aimed()) {
+        if (!("lost" in goes)) {
           show(turn, whole.verb, nameOf(probe.target) || (whole.verb === "key" ? whole.keys : ""), probe.app);
           acting = turn;
           try {
@@ -726,13 +748,11 @@ export function createDesktopBroker(deps: BrokerDeps) {
           if ("no" in next) differed.add("window");
         } while ("no" in next);
         const before = probe;
-        probe = next.probe;
-        const verdict = i > 0 ? weigh() : await decide();
+        const end = await rejudge(next.probe);
         differ(before);
-        if ("ask" in verdict) return over(refusal("changed")); // no question in the middle of a drawing
-        if ("end" in verdict) return i > 0 && "refused" in verdict.end ? over(verdict.end) : verdict.end;
-        goes = verdict;
+        if (end) return end;
       }
+      if (i === 0 && "yes" in goes && goes.yes) yesTitle = probe.title;
       sync();
       if (epoch !== was.epoch) {
         log(typed);
