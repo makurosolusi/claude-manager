@@ -1,15 +1,15 @@
 # Mouse & keyboard: which engine (T-2140)
 
-28 Dec 2026. Status: **the owner said yes to the trial on this Mac (28 Dec, 17:34); running.** Replaces the "Not cua-driver"
-decision in `desktop-control-t2037.md` if the trial passes. Everything about permission, questions, Stop and takeover in
+28 Dec 2026. Status: **the owner said yes to the trial on this Mac (28 Dec, 17:34). Both engines are built; the comparison waits until
+this Mac is unlocked.** Replaces the "Not cua-driver" decision in `desktop-control-t2037.md` if the trial passes. Everything about permission, questions, Stop and takeover in
 `desktop-build-t2081.md` stays.
 
 ## Why this note
 
 The owner said we only patch. He is right. Ten fixes on 28 Dec treated symptoms of one decision in our own engine: a step is
-refused when *anything* around the target changed between the dashboard's look and the press (`native/desktop/main.swift:186`,
-`hashOf` in `Eyes.swift`). A clock, a loading bar or a suggestion list is enough. Known example: address, then Enter in Safari
-stops 5 of 6 times without a pause.
+refused when *anything* around the target changed between the dashboard's look and the press. A clock, a loading bar or a suggestion
+list was enough. Known example: address, then Enter in Safari stopped 5 of 6 times without a pause. Since the same evening the target
+alone is compared, and a changed one is judged again (`desktop-build-t2081.md`, section 14).
 
 The first research already recommended cua-driver. We rejected it because it "opens a second road that skips our rules". That was
 true of its command and its server. It is not true of its library, which we did not look at then.
@@ -62,20 +62,24 @@ macOS's library check stays as strict as today. Six fixed tools; no tool name ev
 
 ## The trial decides
 
-Same tasks, same Mac, both engines, each number read from the page or the picture and not from the engine.
+Same tasks, same Mac, both engines, each number read from the page or the picture and not from the engine. "Ours" was measured on 28 Dec
+with helper `8ea48bd35894`; the stricter check that came after it (`52c654e33f07`) is not measured on a real screen yet.
 
-| Test | Pass |
-|---|---|
-| Nine-step form, clock on the page | at most 3 s (ours: 2.8 s) |
-| 100 targets of 8 to 40 points | 100 hit, 0 missed (ours: 100) |
-| Address, then Enter in Safari, no pause | 6 of 6 (ours: 1 of 6) |
-| Same form while the owner's program stays in front | done, his pointer does not move |
-| Boat drawing (30 lines) in Preview | ours only: 99 % within 1 px, none over 2 px |
-| Stop in the middle of a drag | nothing sent after 100 ms, button released |
-| Owner moves the mouse or presses Esc | same |
-| Risky step without a question | 0 |
-| Memory of the helper, 10 minutes of work | at most 150 MB more, CPU back to 0 when idle |
-| Network | nothing leaves this Mac |
+| Test | Pass | Ours | cua-driver |
+|---|---|---|---|
+| Nine-step form, clock on the page | at most 3 s | 2.2 to 2.6 s | – |
+| 100 targets of 8 to 40 points | 100 hit, 0 missed | 100, 0 | – |
+| Address, then Enter in Safari, no pause | 6 of 6 | 12 of 12 (before: 1 of 6) | – |
+| Same form while the owner's program stays in front | done, his pointer does not move | cannot | – |
+| Boat drawing (30 lines) on a page in Safari, three times | all lines, 99 % within 1 px, none over 2 px | 30 of 30, about 21 s, 98.0 % within 1 px, 99 % within 1.08, farthest 1.46 | not its job |
+| Stop in the middle of a drag | nothing sent after 100 ms, button released | – | – |
+| Owner moves the mouse or presses Esc | same | – | – |
+| Risky step without a question | 0 | – | – |
+| Memory of the helper, 10 minutes of work | at most 150 MB more, CPU back to 0 when idle | – | – |
+| Network | nothing leaves this Mac | has no network code | – |
+
+A dash is not measured yet. The boat misses 99 % by the page, not by the hand: Safari hands a page whole pixels only, so a perfect hand
+scores 96.3 to 100 % there, and with that half pixel taken out ours scores 99.6 %.
 
 A passes → build it, ours stays as fallback for one release. A fails on Stop, takeover or network → B, at once. A fails on one app
 kind only → A, with that kind through ours.
