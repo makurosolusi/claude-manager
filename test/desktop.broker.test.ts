@@ -1446,13 +1446,29 @@ test("case 2: another harmless name, place or drop target is not what was meant:
   }
 });
 
-test("case 3: OK whose text turns from Close tab to Pay 200: not pressed under the old verdict, asked", async () => {
-  const r = makeRig();
-  const pressed = moving(r, button("OK", ["Close tab"]), [button("OK", ["Pay 200"])]);
-  expect(await act(r, click(await see(r)))).toMatchObject({ held: { name: "OK", risk: "pay" } });
-  expect(r.rig.last("act")).toHaveProperty("around");
-  expect([pressed, r.rig.count("act")]).toEqual([[], 1]);
-  lookedOnce("target.context");
+test("case 3: OK whose text turns from Close tab to something else, risky or not: not pressed, nobody is asked", async () => {
+  for (const [a, text] of [[click, "Pay 200"], [pixel, "Overwrite the file?"]] as const) {
+    const r = makeRig();
+    expect(await during(r, button("OK", ["Close tab"]), [button("OK", [text])], a)).toEqual(["changed", 0, 1]);
+    expect(r.rig.last("act")).toHaveProperty("around");
+    expect(r.broker.view().ask).toBeNull();
+  }
+  expect(looked()[0]).toContain("target.context");
+});
+
+test("vague: Enter whose default button is OK in both looks, but of another dialog, is not pressed", async () => {
+  const inDialog = (text: string) => probeOf("Name", { effect: "OK", target: target("Name", { role: "AXTextField", context: [text] }) });
+  expect(await during(makeRig(), inDialog("Show tips?"), [inDialog("Overwrite the file?")], enter)).toEqual(["changed", 0, 1]);
+});
+
+test("vague: a drag that ends on Yes in another dialog is not done", async () => {
+  const drop = (text: string) => button("File", [], { to: target("Yes", { context: [text] }) });
+  expect(await during(makeRig(), drop("Show tips?"), [drop("Overwrite the file?")], (snap) => ({ verb: "drag", snap, at: { ref: 1 }, to: { ref: 2 } }))).toEqual(["changed", 0, 1]);
+});
+
+test("a thing that is the trash by now is another one", async () => {
+  const bin = (trash: boolean) => probeOf("Folder", { spot: "s", target: target("Folder", { trash }) });
+  expect(await during(makeRig(), bin(false), [bin(true)], pixel)).toEqual(["changed", 0, 1]);
 });
 
 test("case 4: the owner said yes, then the texts around change: asked again, never pressed with the old Yes", async () => {

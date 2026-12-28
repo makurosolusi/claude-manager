@@ -192,6 +192,18 @@ test("aimed 2: the only Archive, whose own row shows a running percentage, is pr
   expect(await during(archive(["11 %"]), turns, press("Archive"))).toEqual({ came: "ok", note: undefined, pressed: 1, finds: 1 });
 });
 
+test("vague: a named OK found again in another dialog is not pressed; in the same one, only moved, it is", async () => {
+  const ok = (text: string, spot = "s") => probeOf("OK", { spot, target: target("OK", { context: [text] }) });
+  expect(await during(ok("Show tips?"), [ok("Overwrite the file?", "s-lower")], press("OK"))).toMatchObject({ came: "changed", pressed: 0, finds: 2 });
+  expect(await during(ok("Show tips?"), [ok("Show tips?", "s-lower")], press("OK"))).toMatchObject({ came: "ok", pressed: 1, finds: 2 });
+});
+
+test("vague: a named Save is no vague name: other texts around it may change, also when it moved", async () => {
+  const save = (text: string, spot = "s") => probeOf("Save", { spot, target: target("Save", { context: [text] }) });
+  expect(await during(save("1 word"), [save("2 words")], press("Save"))).toMatchObject({ came: "ok", pressed: 1, finds: 1 });
+  expect(await during(save("1 word"), [save("2 words", "s-lower")], press("Save"))).toMatchObject({ came: "ok", pressed: 1, finds: 2 });
+});
+
 test("aimed 3: a checkbox turned on by itself: check says already so, a plain click by name never turns it off", async () => {
   const box = (on: boolean) => probeOf("News", { target: target("News", { role: "AXCheckBox" }), on });
   expect(await during(box(false), [box(true)], check("News"))).toMatchObject({ came: "ok", note: "already so", pressed: 0 });

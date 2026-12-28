@@ -4,6 +4,7 @@ import { askKey, detailOf, differing, judge, leansOnAround, nameOf } from "../de
 import type { DisableResult, EnableResult } from "../desktop/desktop.install.ts";
 import { createLock } from "../desktop/desktop.lock.ts";
 import { type Act, type ActResult, type Agent, type AgentCall, ASK_MS, type Ask, type Box, type DesktopStatus, IDLE_MS, type Probe, QUIET_MS, type Reason, type Risk, type Snap, type State, type Target, type Verdict, type Which } from "../desktop/desktop.types.ts";
+import { isVague } from "../desktop/desktop.words.ts";
 import { createAsks } from "./desktop.asks.ts";
 import { type BrokerDeps, errorText, realBrokerDeps } from "./desktop.deps.ts";
 import { createLink } from "./desktop.link.ts";
@@ -633,10 +634,11 @@ export function createDesktopBroker(deps: BrokerDeps) {
       deps.audit({ verb: whole.verb, decision: "deny", agent, app: probe?.app, note: reason });
       return refusal(reason, { what });
     };
-    /** What makes it the thing the agent meant, besides its place: never the title, other texts around it or the address in a field. */
+    /** What makes it the thing the agent meant, besides its place: never the address in a field, and the texts around it only for a vague name. */
     const traits = (p: Probe): string => {
       const placed = whole.verb !== "key" && whole.verb !== "type";
-      const thing = (t?: Target) => t && [t.role, t.subrole, nameOf(t), t.help, unique ? null : (t.row ?? (placed ? t.context : null))];
+      const vague = [nameOf(p.target), p.to ? nameOf(p.to) : "", p.effect ?? ""].some(isVague); // "OK" is another one in another dialog
+      const thing = (t?: Target) => t && [t.role, t.subrole, nameOf(t), t.help, t.trash, unique ? null : (t.row ?? (placed ? t.context : null)), vague ? t.context : null];
       return JSON.stringify([p.pid, thing(p.target), thing(p.to), p.effect ?? null, set === undefined ? (p.on ?? null) : null]);
     };
     /** Still what the agent meant: the only thing that is asked about or pressed. */
