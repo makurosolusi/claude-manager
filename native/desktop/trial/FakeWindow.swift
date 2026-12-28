@@ -35,6 +35,23 @@ final class FakeField {
   }
 }
 
+/// A canvas at 100,50 in a window of 1000 × 800 with a button at its lower right. `popup`: a button on the canvas itself, at 700,100. `shape`: a drawn thing at 300,300.
+enum FakeCanvas {
+  static let window = CGRect(x: 0, y: 0, width: 1000, height: 800), frame = CGRect(x: 100, y: 50, width: 700, height: 600)
+  private static func handle(_ i: Int) -> AXUIElement { AXUIElementCreateApplication(9_500_000 + pid_t(i)) }
+  static let canvas = handle(1)
+  static func under(_ flag: @escaping (String) -> Bool) -> Below {
+    let win = (handle(0), "AXWindow"), own = (canvas, "AXGroup"), button = (handle(2), "AXButton"), popup = (handle(3), "AXButton"), icon = (handle(4), "AXImage"), shape = (handle(5), "AXImage")
+    let ways = [[win], [own, win], [button, win], [popup, own, win], [icon, popup, own, win], [shape, own, win]]
+    return Below(hit: { p in
+      if CGRect(x: 900, y: 700, width: 80, height: 20).contains(p) { return button.0 }
+      if flag("popup") && CGRect(x: 700, y: 100, width: 80, height: 20).contains(p) { return icon.0 }
+      if flag("shape") && CGRect(x: 300, y: 300, width: 80, height: 20).contains(p) { return shape.0 }
+      return frame.contains(p) ? own.0 : win.0
+    }, up: { el in ways.first { CFEqual($0[0].0, el) }!.map { (el: $0.0, role: $0.1) } })
+  }
+}
+
 struct FakeSight: Sight {
   let folder: URL
   private static let base: pid_t = 9_000_000 // above every real one: these elements are only names for numbers

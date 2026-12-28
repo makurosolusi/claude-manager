@@ -79,7 +79,7 @@ final class Helper {
     guard id is String || integer(id) != nil, let id else { c.send(["id": NSNull(), "ok": false, "code": Reason.badInput.rawValue, "message": "The request has no id."]); return }
     let search = v["m"] as? String == "find" ? Result { try Wish(v) } : nil
     // A search has its wait and a last round.
-    let run = brake.run(ms: search == nil ? 8_000 : min(4_000, UInt64((try? search?.get())?.wait ?? 0) + 1_500)) // the dashboard gives up after 9 seconds; nothing may happen after that
+    let run = brake.run(ms: search == nil ? drawingMs(v) ?? 8_000 : min(4_000, UInt64((try? search?.get())?.wait ?? 0) + 1_500)) // the dashboard gives up after 9 seconds; nothing may happen after that
     func on(_ q: DispatchQueue?, sent: @escaping () -> Void = {}, _ f: @escaping () throws -> Json) {
       let job = {
         do { if c.send(try f().merging(["id": id, "ok": true]) { $1 }) { sent() } } catch let e as Refused {
@@ -179,6 +179,7 @@ final class Helper {
   private func act(_ v: Json, _ run: Run) throws -> Json {
     let act = try Act(v["act"])
     guard let expect = v["expect"] as? String, !expect.isEmpty else { throw bad("The action has no expected target.") }
+    let gap = try gapMs(v["gapMs"])
     try ready(run)
     func same() throws -> Look {
       try noQuestion()
@@ -186,6 +187,11 @@ final class Helper {
       if look.secure { throw Refused(.secure, "This is a password field.") }
       guard look.hash == expect else { throw Refused(.changed, "The screen changed.") }
       return look
+    }
+    func still(dragging: Bool, at start: CGPoint? = nil) throws {
+      if world.locked() { throw Refused(.locked, "The Mac is locked.") }
+      try eyes.still(act, dragging: dragging, at: start)
+      try noQuestion()
     }
     func inField() throws -> Bool {
       if world.locked() { throw Refused(.locked, "The Mac is locked.") }
@@ -201,14 +207,10 @@ final class Helper {
     }
     let types = act.verb == .type || act.verb == .fill, look = try first()
     do {
-      try hands.perform(act, at: look.at, to: look.to, run: run, again: { _ = try same() }, still: { dragging in
-        if world.locked() { throw Refused(.locked, "The Mac is locked.") }
-        try eyes.still(act, dragging: dragging)
-        try noQuestion()
-      }, field: Field(ready: inField, shows: { [eyes] in
+      try hands.perform(act, at: look.at, to: look.to, run: run, again: { _ = try same() }, still: { try still(dragging: $0) }, field: Field(ready: inField, shows: { [eyes] in
         guard try inField() else { throw Refused(.changed, "The keyboard went elsewhere, so the field was not read back.") }
         return sameText(eyes.shown(), act.text)
-      }))
+      }), pen: Pen(lines: look.lines, gapMs: gap, start: { try still(dragging: false, at: $0) }))
     } catch var e as Refused {
       if types { e.typed = hands.typed }
       e.began = hands.began

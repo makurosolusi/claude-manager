@@ -3,7 +3,11 @@ import AppKit
 import CryptoKit
 
 /// What an action would touch now. `json` is `Probe` in src/desktop/desktop.types.ts.
-struct Look { let hash: String, json: Json, secure: Bool, at: CGPoint?, to: CGPoint? }
+struct Look {
+  let hash: String, json: Json, secure: Bool, at: CGPoint?, to: CGPoint?
+  /// Of a `draw`, in global points.
+  var lines: [[CGPoint]] = []
+}
 
 private let nodesMax = 160 // NODES_MAX
 private let changed = Refused(.changed, "The screen changed.")
@@ -138,8 +142,17 @@ class Eyes {
     if focus?.secure == true { secure = true }
 
     judged = Judged(focus: focus?.el)
-    var main = focus
-    if let p = act.at {
+    var main = focus, lines: [[CGPoint]] = []
+    if act.verb == .draw {
+      let given = try act.at.map { try find($0, snap, front) }
+      lines = try onScreen(act.lines, given?.e.frame, picture: snap.picture.map { (CGSize(width: $0.image.width, height: $0.image.height), $0.scene.area) })
+      guard let e = Element(try ground(lines, window: front.frame, bundleId: front.bundleId, given: given?.e.el, under(snap, front))) else { throw changed }
+      judged = Judged(hit: e.el, e: e, point: lines[0][0]); main = e
+      at = lines[0][0]; secure = secure || e.secure
+      json["target"] = target(e, front, secure: secure)
+      places = [rect(e.frame ?? .zero), rect(CGRect(origin: lines[0][0], size: .zero))]
+      if crop, let crop = snap.picture.flatMap({ cropped($0.image, around: (e.frame ?? .zero).intersection($0.scene.area), point: lines[0][0], area: $0.scene.area) }) { json["crop"] = crop }
+    } else if let p = act.at {
       var hit = try find(p, snap, front)
       if act.verb == .fill, !fieldRoles.contains(hit.e.role), // the text drawn in a field lies on it; the field is what gets filled
          let field = ancestors(hit.e.el).dropFirst().prefix(5).lazy.compactMap(Element.init).first(where: { fieldRoles.contains($0.role) }) {
@@ -164,7 +177,7 @@ class Eyes {
       places.append(rect(focus?.frame ?? .zero))
     }
     // The keys of a `fill` go to its field, which has no focus yet.
-    if act.at == nil || act.verb == .fill {
+    if (act.at == nil && act.verb != .draw) || act.verb == .fill {
       json["effect"] = effect(act, front, main?.el) ?? NSNull()
       if act.pressesEnter, let f = main {
         let up = ancestors(f.el, max: 200).dropFirst().map { axValue($0, kAXRoleAttribute) as? String ?? "" }
@@ -179,22 +192,37 @@ class Eyes {
     let hash = try hashOf(json, ["snap": snap.id, "act": act.raw, "places": places, "window": Int(front.id)])
     json["hash"] = hash
     json["spot"] = spotOf(window: front.id, front.frame, role: main?.role ?? "", subrole: main?.subrole ?? "", frame: main?.frame)
-    return Look(hash: hash, json: json, secure: secure, at: at, to: to)
+    return Look(hash: hash, json: json, secure: secure, at: at, to: to, lines: lines)
+  }
+
+  private func under(_ snap: Kept, _ front: Front) -> Below {
+    let all = windows()
+    return Below(hit: { [self] p in
+      guard let el = try top(p, snap, front, all) else { throw changed }
+      return el
+    }, up: rolesUp)
   }
 
   /// The quick look right before a press or a key: still what the last full look judged? It walks through nothing, since a slow
   /// look would leave time for a change after it. During a drag the dragged picture lies under the pointer, so only app and window count.
-  func still(_ act: Act, dragging: Bool) throws {
+  /// `at`: where the next line of a drawing starts.
+  func still(_ act: Act, dragging: Bool, at start: CGPoint? = nil) throws {
     guard let snap = known(act.snap) else { throw changed }
     let front = try Front()
     guard front.pid == snap.pid, front.id == snap.windowId, near(front.frame, snap.frame) else { throw changed }
     let focus = focused()
     if secureInputOn() || focus.flatMap({ axValue($0, kAXSubroleAttribute) as? String }) == kAXSecureTextFieldSubrole { throw Refused(.secure, "This is a password field.") }
     if dragging { return }
-    guard act.at != nil else { guard same(focus, judged.focus) else { throw changed }; return }
+    guard act.at != nil || start != nil else { guard same(focus, judged.focus) else { throw changed }; return }
     // The same element can get another name or place, as a button that turns from "Cancel" into "Delete".
     guard let was = judged.e, let e = Element(was.el), near(e.frame ?? .zero, was.frame ?? .zero),
           [e.role, e.subrole, e.title, e.about] == [was.role, was.subrole, was.title, was.about] else { throw changed }
+    if let start {
+      // Not only a part of the canvas, as for a click: a toolbar may have come up on it with the last line.
+      let below = self.under(snap, front)
+      guard below.blocker(try below.hit(start), on: was.el) == nil else { throw changed }
+      return
+    }
     try noneOver(judged.point, snap)
     let under = try hit(judged.point)
     guard same(under, judged.hit) || ancestors(under).contains(where: { CFEqual($0, was.el) }) else { throw changed }
@@ -236,8 +264,8 @@ class Eyes {
     return hit
   }
   /// No window that agents may not touch lies over this point of the target's window.
-  private func noneOver(_ p: CGPoint, _ snap: Kept) throws {
-    for w in windows() { // front to back
+  private func noneOver(_ p: CGPoint, _ snap: Kept, _ all: [Win] = windows()) throws {
+    for w in all { // front to back
       if w.frame.contains(p) && isNever(pid: w.pid, owner: w.owner, title: w.title) { throw Refused(.never, "Agents may not touch this window.") }
       if w.id == snap.windowId { break }
     }
@@ -250,9 +278,9 @@ class Eyes {
   }
 
   /// What a press here would reach; nil when that is nothing of the program in front.
-  private func top(_ p: CGPoint, _ snap: Kept, _ front: Front) throws -> AXUIElement? {
+  private func top(_ p: CGPoint, _ snap: Kept, _ front: Front, _ all: [Win] = windows()) throws -> AXUIElement? {
     guard snap.displays.contains(where: { $0.frame.contains(p) }) else { return nil }
-    try noneOver(p, snap)
+    try noneOver(p, snap, all)
     guard let hit = try? hit(p), owner(of: hit) == front.pid else { return nil }
     return hit
   }

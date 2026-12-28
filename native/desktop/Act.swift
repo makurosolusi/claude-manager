@@ -23,10 +23,12 @@ struct Chord {
 }
 
 struct Act {
-  enum Verb: String { case click, drag, scroll, type, key, hover, fill }
+  enum Verb: String { case click, drag, scroll, type, key, hover, fill, draw }
   let verb: Verb, snap: String, raw: Json
   /// `hold`: on the mouse events only. No key goes down, so none can stay down.
   var at: Place?, to: Place?, right = false, count = 1, hold: CGEventFlags = [], dx = 0.0, dy = 0.0, text = "", chord: Chord?
+  /// Of a `draw`, as sent: points from the top left corner of `at`, or pixels of the picture.
+  var lines: [[CGPoint]] = []
 
   init(_ v: Any?) throws {
     guard let v = v as? Json, let verb = (v["verb"] as? String).flatMap(Verb.init) else { throw bad("The action is missing or unknown.") }
@@ -43,6 +45,9 @@ struct Act {
       at = try place(v["at"])
       switch v["button"] as? String { case "right": right = true; case "left": break; default: if v["button"] != nil { throw bad("The button is left or right.") } }
       if v["count"] != nil { guard let n = integer(v["count"]), n == 1 || n == 2 else { throw bad("The click count is 1 or 2.") }; count = n }
+    case .draw:
+      if v["at"] != nil { at = try place(v["at"]) }
+      lines = try strokes(v["strokes"])
     case .drag: at = try place(v["at"]); to = try place(v["to"])
     case .scroll:
       at = try place(v["at"])

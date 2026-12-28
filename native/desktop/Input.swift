@@ -9,7 +9,10 @@ func stamp(_ e: CGEvent?, flags: CGEventFlags = []) -> CGEvent? {
 }
 func mouseEvent(_ type: CGEventType, _ p: CGPoint, right: Bool = false, clicks: Int = 1, flags: CGEventFlags = [], source: CGEventSource?) -> CGEvent? {
   let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: right ? .right : .left)
-  if type != .mouseMoved { e?.setIntegerValueField(.mouseEventClickState, value: Int64(clicks)) }
+  if type != .mouseMoved {
+    e?.setIntegerValueField(.mouseEventClickState, value: Int64(clicks))
+    e?.setDoubleValueField(.mouseEventPressure, value: type == .leftMouseUp || type == .rightMouseUp ? 0 : 1) // as a real mouse does
+  }
   return stamp(e, flags: flags)
 }
 
@@ -19,6 +22,13 @@ struct Field {
   let ready: () throws -> Bool
   /// Whether it shows the text; nil when that cannot be told.
   let shows: () throws -> Bool?
+}
+
+/// The lines of a `draw`, in global points.
+struct Pen {
+  let lines: [[CGPoint]], gapMs: Int
+  /// The look right before a press there: throws when a line may not start at this point.
+  let start: (CGPoint) throws -> Void
 }
 
 /// What one or more key events carry: text, or a real key where text would not do.
@@ -75,7 +85,7 @@ final class Hands {
 
   /// Does the action. `again` looks at the whole target once more, which is slow; `still` is the quick look right before a press or
   /// a key, and with true while a drag is under way. Both throw when something changed.
-  func perform(_ act: Act, at: CGPoint?, to: CGPoint?, run: Run, again: () throws -> Void, still: (_ dragging: Bool) throws -> Void, field: Field? = nil) throws {
+  func perform(_ act: Act, at: CGPoint?, to: CGPoint?, run: Run, again: () throws -> Void, still: (_ dragging: Bool) throws -> Void, field: Field? = nil, pen: Pen? = nil) throws {
     typed = 0; began = false; same = nil
     defer { release() }
     switch act.verb {
@@ -98,6 +108,16 @@ final class Hands {
         try mouse(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t), flags: act.hold, run)
       }
       try pause(20, run); try still(true); try lift(b, clicks: 1, run)
+    case .draw:
+      guard let pen else { throw Refused(.helper, "The drawing has no pen.") }
+      for (n, line) in pen.lines.enumerated() {
+        try prove(line[0], run)
+        if n == 0 { try again() }
+        try pen.start(line[0])
+        try press(line[0], right: false, clicks: 1, flags: [], run); try pause(45, run)
+        try draw(sentPoints(line), gapMs: pen.gapMs, still, run)
+        try pause(35, run); try lift(line[line.count - 1], clicks: 1, run)
+      }
     case .scroll:
       guard let p = at else { throw Refused(.changed, "The target has no place on the screen.") }
       try prove(p, run); try again(); try still(false)
@@ -126,6 +146,32 @@ final class Hands {
   private func proveInPlace(_ run: Run) throws {
     guard let p = CGEvent(source: nil)?.location else { throw Refused(.helper, "macOS did not say where the pointer is.") }
     try prove(p, run)
+  }
+
+  /// One line with the button down. Every point has its own time from the start of the line, so a slow one is caught up with.
+  private func draw(_ points: [CGPoint], gapMs: Int, _ still: (Bool) throws -> Void, _ run: Run) throws {
+    let from = nowNs()
+    var looked: UInt64 = 0, sent = (x: 0, y: 0)
+    for (i, p) in points.enumerated() {
+      let due = from + UInt64((i + 1) * gapMs) * 1_000_000
+      while true {
+        try brake.check(run)
+        let now = nowNs()
+        if now >= due { break }
+        usleep(UInt32(min(2_000_000, due - now) / 1000) + 1)
+      }
+      if nowNs() - looked > 40_000_000 { try still(true); looked = nowNs() }
+      // Whole pixels, as a mouse reports them; what is left over goes into the next one.
+      let whole = (x: Int((p.x - points[0].x).rounded()), y: Int((p.y - points[0].y).rounded()))
+      lock.lock(); defer { lock.unlock() }
+      try send(run) {
+        let e = mouseEvent(.leftMouseDragged, p, source: source)
+        e?.setIntegerValueField(.mouseEventDeltaX, value: Int64(whole.x - sent.x)); e?.setIntegerValueField(.mouseEventDeltaY, value: Int64(whole.y - sent.y))
+        return e
+      }
+      pressed?.at = p // a stop lets go here
+      sent = whole
+    }
   }
 
   /// After the click: the field must have the keyboard before each key, and is asked again after every wait.

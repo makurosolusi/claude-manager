@@ -96,6 +96,9 @@ func ancestors(_ el: AXUIElement, max: Int = 40) -> [AXUIElement] {
   return out
 }
 
+/// The same with the role of each.
+func rolesUp(_ el: AXUIElement) -> [(el: AXUIElement, role: String)] { ancestors(el).map { ($0, axValue($0, kAXRoleAttribute) as? String ?? "") } }
+
 // MARK: windows and displays
 
 struct Win {

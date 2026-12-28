@@ -29,7 +29,8 @@ private func trialServe(path: String, peer: String) -> Never {
   } }
   var brake: Brake?
   let field = FakeField(flag)
-  world.post = { record.add($0); field.take($0); if !flag("blind") { brake?.handle($0.type, $0) } } // as the tap would see it
+  // `slow`: an event takes 4 ms. A sleep would take longer than asked on a busy Mac.
+  world.post = { if flag("slow") { let end = nowNs() + 4_000_000; while nowNs() < end {} }; record.add($0); field.take($0); if !flag("blind") { brake?.handle($0.type, $0) } } // as the tap would see it
   world.secureInput = { false }
   world.locked = { flag("locked") }
   world.brakeReady = { _, _ in !flag("no-tap") }
@@ -76,7 +77,10 @@ private final class Recorder {
   init(file: URL? = nil) { self.file = file }
   func add(_ e: CGEvent) {
     var v: Json = ["type": Int(e.type.rawValue), "x": Double(e.location.x), "y": Double(e.location.y), "mark": e.getIntegerValueField(.eventSourceUserData) == ourMark,
-                   "clicks": Int(e.getIntegerValueField(.mouseEventClickState)), "flags": Int(e.flags.rawValue)]
+                   "clicks": Int(e.getIntegerValueField(.mouseEventClickState)), "flags": Int(e.flags.rawValue), "ms": Double(nowNs()) / 1e6]
+    if e.type != .keyDown && e.type != .keyUp {
+      v["by"] = [Int(e.getIntegerValueField(.mouseEventDeltaX)), Int(e.getIntegerValueField(.mouseEventDeltaY))]; v["pressure"] = e.getDoubleValueField(.mouseEventPressure)
+    }
     if e.type == .keyDown || e.type == .keyUp {
       var n = 0, units = [UniChar](repeating: 0, count: 64)
       e.keyboardGetUnicodeString(maxStringLength: 64, actualStringLength: &n, unicodeString: &units)
@@ -124,9 +128,19 @@ private final class FakeEyes: Eyes {
     if case let .px(x, y)? = act.at { _ = try pixelPoint(x, y, picture: CGSize(width: 100, height: 100), of: CGRect(x: 0, y: 0, width: 100, height: 100)) }
     if flag("never") { throw Refused(.never, "Agents may not touch this window.") }
     let turned = flag("turns") && flag("posted.jsonl") // the button gets another name while the pointer is on its way
+    if act.verb == .draw {
+      let lines = try onScreen(act.lines, act.at == nil ? nil : FakeCanvas.frame, picture: (CGSize(width: 500, height: 400), FakeCanvas.window))
+      _ = try ground(lines, window: FakeCanvas.window, bundleId: flag("finder") ? "com.apple.finder" : "com.example.trial", given: act.at == nil ? nil : FakeCanvas.canvas, FakeCanvas.under(flag))
+      return Look(hash: flag("changed") ? "h2" : "h1", json: ["hash": "h1"], secure: flag("secure"), at: lines[0][0], to: nil, lines: lines)
+    }
     return Look(hash: flag("changed") || flag("turned") || turned ? "h2" : "h1", json: ["hash": "h1"].merging(crop ? ["crop": "AAAA"] : [:]) { $1 }, secure: flag("secure"), at: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 200))
   }
-  override func still(_ act: Act, dragging: Bool) throws { if flag("changed") { throw Refused(.changed, "The screen changed.") } }
+  /// `moved`: the window got elsewhere.
+  override func still(_ act: Act, dragging: Bool, at start: CGPoint? = nil) throws {
+    let under = FakeCanvas.under(flag), moved = !near(FakeCanvas.window, FakeCanvas.window.offsetBy(dx: flag("moved") ? 30 : 0, dy: 0))
+    let blocked = try start.map { under.blocker(try under.hit($0), on: FakeCanvas.canvas) != nil } ?? false
+    if flag("changed") || moved || blocked { throw Refused(.changed, "The screen changed.") }
+  }
 }
 
 // MARK: single parts
@@ -204,6 +218,32 @@ private func selfTest() -> Never {
     let c = code { try h.perform(try Act(["verb": "drag", "snap": "s", "at": ["ref": 0], "to": ["ref": 1]]), at: p, to: q, run: b.run(ms: 5000), again: {}, still: { _ in asked += 1; if asked == 3 { b.handle(.mouseMoved, moved()) } }) }
     let end = r.all.suffix(2).map { [$0["type"] as! Int, Int($0["x"] as! Double), Int($0["y"] as! Double)] }
     out["the owner moves during a drag: back to its start"] = c == "paused" && end == [[6, 10, 20], [2, 10, 20]] && r.all.filter { $0["type"] as? Int == 2 }.count == 1 && r.all.contains { $0["x"] as! Double > 11 }
+  }
+  do {
+    // The last look of a drag is the sixth one with true; what ends it there has already let go.
+    let (b, r, h) = setup(); var asked = 0
+    let c = code { try h.perform(try Act(["verb": "drag", "snap": "s", "at": ["ref": 0], "to": ["ref": 1]]), at: p, to: q, run: b.run(ms: 5000), again: {}, still: { if $0 { asked += 1; if asked == 6 { b.newEpoch(); h.release() } } }) }
+    out["ended right before its release: a drag is not done"] = c == "helper" && asked == 6 && h.began && r.all.last?["type"] as? Int == 2 && r.all.last?["x"] as? Double == 10
+  }
+  do {
+    func points(_ all: [[Double]]) -> [CGPoint] { all.map { CGPoint(x: $0[0], y: $0[1]) } }
+    func times(_ all: [[Double]]) -> [Int] { let sent = sentPoints(points(all)); return points(all).map { p in sent.filter { $0 == p }.count } }
+    out["starts, ends and corners go out three times"] = times([[0, 0], [10, 0], [20, 0], [20, 10], [20, 20]]) == [3, 1, 3, 1, 3] && times([[0, 0], [10, 0], [20, 3], [30, 6]]) == [3, 1, 1, 3]
+      && sentPoints(points([[0, 0], [10, 0], [10, 0], [10, 10]])).filter { $0 == CGPoint(x: 10, y: 0) }.count >= 3 && sentPoints(points([[0, 0], [10, 0], [0, 0.5], [9, 9]])).count == 12
+    let ready = points([[0, 0], [0, 0], [0, 0], [10, 0], [10, 9], [10, 9], [10, 9]])
+    out["what comes with its repeats stays so"] = sentPoints(ready) == ready
+    let long = (0..<20_000).map { _ in CGPoint.zero } + [CGPoint(x: 1, y: 1)], from = nowNs()
+    out["many equal points are no work"] = sentPoints(Array(long.dropFirst(19_998)) + long).count > 20_000 && nowNs() - from < 1_000_000_000
+    func draw(_ v: Any) -> String { parsed(["verb": "draw", "snap": "s", "strokes": v]) }
+    let two = [[1, 2.5], [3, 4]]
+    out["drawings"] = draw([two]) == "ok" && draw(Array(repeating: two, count: 400)) == "ok" && draw([Array(repeating: [1, 1], count: 20_000)]) == "ok"
+    out["bad drawings"] = [Array(repeating: two, count: 401), [Array(repeating: [1, 1], count: 20_001)], [[[1, 1]]], [], [[]], [two, [[1, Double.nan], [1, 1]]], [[[1, Double.infinity], [1, 1]]], [[[1, 1, 1], [1, 1]]], [[["a", 1], [1, 1]]], "x"].allSatisfy { draw($0) == "bad-input" }
+      && parsed(["verb": "draw", "snap": "s"]) == "bad-input" && parsed(["verb": "draw", "snap": "s", "at": ["ref": -1], "strokes": [two]]) == "bad-input"
+    out["the gap"] = (try? gapMs(nil)) == 6 && (try? gapMs(20)) == 20 && [0, 21, 1.5, "6", NSNull()].allSatisfy { v in code { _ = try gapMs(v) } == "bad-input" }
+    func ms(_ strokes: Any, _ gap: Any = 6) -> UInt64? { drawingMs(["m": "act", "gapMs": gap, "act": ["verb": "draw", "strokes": strokes] as Json]) }
+    out["its time"] = ms([Array(repeating: [1, 1], count: 600)]) == 6_700 && ms([two, two], 10) == 3_240 && ms([Array(repeating: [1, 1], count: 20_000)]) == 60_000 && ms("x") == 3_000 && drawingMs(["m": "act", "act": act]) == nil && drawingMs(["m": "probe"]) == nil
+    let placed = try? onScreen([points([[0, 0], [250.5, 400]])], nil, picture: (CGSize(width: 500, height: 400), CGRect(x: 10, y: 20, width: 1000, height: 800)))
+    out["pixels of the picture"] = placed == [points([[10, 20], [511, 820]])] && code { _ = try onScreen([], nil, picture: nil) } == "bad-input"
   }
   do {
     let (b, r, h) = setup(); let run = b.run(ms: 5000)

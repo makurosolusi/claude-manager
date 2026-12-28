@@ -694,6 +694,115 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     }, 15_000);
   });
 
+  describe("draw", () => {
+    type Line = [number, number][];
+    const ACT_MS = 70_000;
+    /** On the trial's canvas, whose corner is at 100,50. */
+    const draw = (...strokes: Line[]) => ({ act: { verb: "draw", snap: "s1", at: { ref: 0 }, strokes }, expect: "h1" });
+    const row = (n: number, y: number, step = 1): Line => Array.from({ length: n }, (_, i) => [10 + i * step, y]);
+    const types = () => posted().map((e) => e.type);
+    const pressed = () => until("a line", () => types().filter((t) => t === 6).length > 5);
+    async function open() {
+      const { pid } = await start(), h = await dial();
+      return { ...h, pid, draw: (ask: object) => h.call<any>("act", { ...ask } as Record<string, unknown>, ACT_MS).then((v) => ({ code: "ok", began: undefined, v }), (e: HelperError) => ({ code: e.code as string, began: e.began, v: undefined })) };
+    }
+
+    test("two lines: two presses, every point in order, and nothing held between them", async () => {
+      const h = await open(), one: Line = [[10, 10], [20.4, 10], [30.8, 10.6]], two: Line = [[50, 50], [50, 60.5], [70, 60.5]];
+      expect((await h.draw(draw(one, two))).v).toEqual({});
+      const at = ([x, y]: [number, number]) => [100 + x, 50 + y], thrice = (p: [number, number]) => [p, p, p];
+      const want = [[5, one[0]], [1, one[0]], ...[...thrice(one[0]!), one[1]!, ...thrice(one[2]!)].map((p) => [6, p]), [2, one[2]],
+        [5, two[0]], [1, two[0]], ...[...thrice(two[0]!), ...thrice(two[1]!), ...thrice(two[2]!)].map((p) => [6, p]), [2, two[2]]] as [number, [number, number]][];
+      const got = posted();
+      expect(got.map((e) => e.type)).toEqual(want.map(([t]) => t));
+      got.forEach((e, i) => {
+        const [x, y] = at(want[i]![1]) as [number, number];
+        expect(Math.hypot(e.x - x, e.y - y)).toBeLessThanOrEqual(0.5);
+        if (e.type !== 5) expect(e.pressure).toBe(e.type === 2 ? 0 : 1);
+      });
+      const sum = (part: any[]) => part.filter((e) => e.type === 6).reduce((s, e) => [s[0] + e.by[0], s[1] + e.by[1]], [0, 0]);
+      const lift = got.findIndex((e) => e.type === 2);
+      expect([sum(got.slice(0, lift)), sum(got.slice(lift))]).toEqual([[21, 1], [20, 11]]); // whole pixels, nothing lost
+      const down = got.find((e) => e.type === 1), first = got.find((e) => e.type === 6), last = got[lift - 1];
+      expect(first.ms - down.ms).toBeGreaterThanOrEqual(45);
+      expect(got[lift].ms - last.ms).toBeGreaterThanOrEqual(35);
+      expect(held()).toBe(false);
+    });
+
+    for (const how of ["", "slow"]) test(`600 points take 3.6 s${how && ", also when each event is slow"}`, async () => {
+      const h = await open();
+      if (how) flag(how);
+      expect((await h.draw({ ...draw(row(600, 10)), gapMs: 6 })).code).toBe("ok");
+      const all = posted().filter((e) => e.type === 6), took = all.at(-1).ms - all[0].ms;
+      console.log(`600 points${how && ", slow events"}: ${Math.round(took)} ms`);
+      expect(all).toHaveLength(604);
+      expect(Math.abs(took - 3600)).toBeLessThan(200);
+    }, 15_000);
+
+    test("a button that came up under the second line is not pressed", async () => {
+      const h = await open(), drawing = h.draw(draw(row(40, 10), [[610, 60], [600, 90]]));
+      await pressed();
+      flag("popup");
+      expect(await drawing).toMatchObject({ code: "changed", began: true });
+      expect(types().filter((t) => t === 1 || t === 2)).toEqual([1, 2]);
+      expect(posted().at(-1).type).toBe(5); // the pointer went there, that is all
+    });
+
+    test("a line may start on what was drawn before", async () => {
+      const h = await open();
+      flag("shape");
+      expect((await h.draw(draw([[210, 260], [230, 265]]))).code).toBe("ok");
+    });
+
+    test("Esc, the owner's hand, cancel and a moved window let go where the pen is", async () => {
+      const h = await open();
+      const ends: [() => unknown, string][] = [[() => h.call("cancel"), "helper"], [() => flag("moved"), "changed"], [() => process.kill(h.pid, 31), "stopped"]];
+      for (const [end, code] of ends) {
+        rmSync(join(dir, "posted.jsonl"), { force: true });
+        const drawing = h.draw(draw(row(600, 10)));
+        await pressed();
+        expect(JSON.parse(readFileSync(join(dir, "held.json"), "utf8")).drag).toBe(false);
+        const from = posted().at(-1).ms;
+        end();
+        expect(await drawing).toMatchObject({ code, began: true });
+        const [before, last] = posted().slice(-2);
+        expect(last.ms - from).toBeLessThan(60); // on the helper's own clock
+        expect([before.type, last.type, last.x, last.y]).toEqual([6, 2, before.x, before.y]);
+        expect(last.x).toBeGreaterThan(110);
+        expect(held()).toBe(false);
+        rmSync(join(dir, "moved"), { force: true });
+      }
+    }, 15_000);
+
+    test("cancel between two lines ends it, and the next act works", async () => {
+      const h = await open(), drawing = h.draw(draw(...Array.from({ length: 30 }, (_, i) => row(3, 10 + i))));
+      await until("the first line", () => types().includes(2));
+      expect(await h.call<any>("cancel")).toEqual({});
+      expect((await drawing).code).toBe("helper");
+      expect(types().filter((t) => t === 1).length).toBe(types().filter((t) => t === 2).length);
+      expect(held()).toBe(false);
+      expect(await h.code("act", click)).toBe("ok");
+    });
+
+    test("refuses what a drawing may not touch, before any press", async () => {
+      const h = await open();
+      const wrong: Record<string, object> = {
+        "starts on a button": draw([[810, 655], [10, 10]]), "ends on a button": draw([[10, 10], [810, 655]]), "outside the window": draw([[10, 10], [950, 10], [20, 20]]),
+        "off the canvas": draw([[10, 10], [-50, 10]]), "one point": draw([[10, 10]]), "401 lines": draw(...Array.from({ length: 401 }, () => row(2, 10))), "20,001 points": draw(row(20_001, 10, 0)),
+        "no number": draw([[10, 10], [NaN, 10]]), "a wrong gap": { ...draw(row(2, 10)), gapMs: 0 },
+      };
+      const codes = async () => Object.fromEntries(await Promise.all(Object.entries(wrong).map(async ([name, ask]) => [name, (await h.draw(ask)).code])));
+      expect(await codes()).toEqual(Object.fromEntries(Object.keys(wrong).map((name) => [name, "bad-input"])));
+      flag("finder");
+      expect((await h.draw(draw(row(2, 10)))).code).toBe("bad-input");
+      expect(await h.code("probe", { act: draw(row(2, 10)).act })).toBe("bad-input");
+      rmSync(join(dir, "finder"));
+      flag("popup");
+      expect((await h.draw(draw([[610, 60], [10, 10]]))).code).toBe("bad-input");
+      expect(posted()).toEqual([]);
+    });
+  });
+
   test("the newest connection counts, and SIGTERM lets go first", async () => {
     const p = await start(), old = await dial(), h = await dial();
     await until("the old one to end", () => old.events.some((e) => e.ev === "gone"));
