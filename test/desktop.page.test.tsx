@@ -15,7 +15,7 @@ import { useTempHome } from "./test.home.ts";
 
 useTempHome();
 const TOKEN = "qa-token";
-const off: DesktopView = { state: "off", grants: { ax: false, screen: false }, lost: null, hint: null, user: null, since: null, queue: [], action: null, ask: null, notDone: null, seen: null, halted: null };
+const off: DesktopView = { state: "off", grants: { ax: false, screen: false }, lost: null, hint: null, user: null, since: null, queue: [], action: null, ask: null, notDone: null, seen: null, halted: null, behind: null };
 const saved = { fetch: globalThis.fetch, warn: console.warn, broker: desktopApiDeps.broker };
 
 afterEach(() => {
@@ -282,6 +282,19 @@ for (const lang of ["en", "id"] as const) {
     for (const state of ["ready", "stopped"] as const) expect(drawn({ state, canWatch: true })).toContain(lang === "en" ? "The Mac&#x27;s screen, live</figcaption>" : "Layar Mac, langsung</figcaption>");
   });
 }
+
+test("working behind his windows says so, in both languages; only the working state does", () => {
+  const user = { id: "a", name: "Amel" };
+  const said = { en: "Amel is working in Safari, behind your windows. You can keep using the Mac.", id: "Amel sedang bekerja di Safari, di belakang jendela Anda. Mac tetap bisa Anda pakai." };
+  for (const lang of ["en", "id"] as const) {
+    setCurrentLang(lang);
+    expect(drawn({ state: "working", user, behind: "Safari" })).toContain(said[lang]);
+    for (const behind of [null, ""]) expect(drawn({ state: "working", user, behind })).toContain(SAY().working("Amel"));
+    const paused = drawn({ state: "paused", user, behind: "Safari" });
+    expect(paused).toContain(SAY().paused);
+    expect(paused).not.toContain(said[lang]);
+  }
+});
 
 test("the page's icon is the mouse pointer, not the theme button's monitor", () => {
   const html = drawn({ state: "ready" });

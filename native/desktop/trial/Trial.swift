@@ -10,6 +10,7 @@ func trialMain() -> Never {
   let args = CommandLine.arguments
   switch args.dropFirst().first {
   case "\(trialMarker)-self": selfTest()
+  case "\(trialMarker)-engine": engineTest()
   case "\(trialMarker)-card" where args.count == 3: drawCards(URL(fileURLWithPath: args[2]))
   case "\(trialMarker)-serve" where args.count == 4: trialServe(path: args[2], peer: args[3])
   default: log("unknown trial"); exit(64)
@@ -42,6 +43,19 @@ private func trialServe(path: String, peer: String) -> Never {
   world.ask = { _ in FileManager.default.createFile(atPath: folder.appendingPathComponent("asked").path, contents: nil) }
   world.eyes = { FakeEyes($0, folder, flag, field) }
   world.lingerSeconds = 1
+  // Another program than the one worked in, unless `in-front`. `front-unknown`: macOS does not say.
+  world.front = {
+    FileManager.default.createFile(atPath: folder.appendingPathComponent("asked-front").path, contents: nil)
+    return flag("front-unknown") ? nil : flag("in-front") ? 4242 : 4243
+  }
+  world.engine = { FakeBackground(folder, flag, field) }
+  // `chrome`: the program worked in is like Chrome. What it is asked for is noted, one line each.
+  var tree = ""
+  world.whole = WholeTree(calls: WholeTreeCalls(started: { _ in 1 }, chromeLike: { _ in flag("chrome") }, isOn: { _, _ in false }, set: {
+    tree += "\($0) \($1) \($2)\n"
+    FileManager.default.createFile(atPath: folder.appendingPathComponent("tree").path, contents: Data(tree.utf8))
+    return .success
+  }))
 
   // The owner's hand: SIGUSR1 moves the mouse, SIGUSR2 presses Esc.
   let hands = [SIGUSR1, SIGUSR2].map { s -> DispatchSourceSignal in
@@ -96,6 +110,80 @@ private final class Recorder {
   }
 }
 
+/// What a step needs, one line each in `order`, as it was asked for.
+private func inOrder(_ folder: URL, _ what: String) {
+  let file = folder.appendingPathComponent("order")
+  try! (((try? Data(contentsOf: file)) ?? Data()) + Data("\(what)\n".utf8)).write(to: file)
+}
+
+/// Notes each step in `engine.jsonl` as it goes out, and that it was cancelled. It keeps the promises of BehindEngine that EngineTrial.swift checks, and no others:
+/// a cancel is final, nothing goes out once it has returned, `still` is asked before a step, before the second part of one and every 40 ms of typing, and `may` before
+/// every single thing.
+/// `moved-by-it` is there from the first part on: a scroll both ways or the fill of a program's own field moves what was judged.
+/// `engine-refuses`: the element has no press. `renamed`: the target changes while it reads, and only our own look sees it. `engine-reads`: it reads until it is
+/// cancelled or the flag goes, and then goes on. `engine-looks`: `looking` is there until the test takes it away, and our own look waits for that.
+/// `engine-types`: a letter in `letters` every millisecond, without an end; with `engine-ends` as many as the text has. `unconfirmed`: the program says nothing.
+private final class FakeBackground: Background {
+  private let folder: URL, flag: (String) -> Bool, field: FakeField, lock = NSLock()
+  private var stopped = false
+  init(_ folder: URL, _ flag: @escaping (String) -> Bool, _ field: FakeField) { self.folder = folder; self.flag = flag; self.field = field; note(["made": true]); inOrder(folder, "engine") }
+  func cancel() { lock.withLock { stopped = true; note(["cancelled": true]) } }
+  private func note(_ v: Json) {
+    let file = folder.appendingPathComponent("engine.jsonl"), line = try! JSONSerialization.data(withJSONObject: v, options: .sortedKeys)
+    try! (((try? Data(contentsOf: file)) ?? Data()) + line + Data([10])).write(to: file)
+  }
+  private func out(_ may: () throws -> Void, _ go: () -> Void) throws {
+    try may()
+    try lock.withLock {
+      guard !stopped else { throw Refused(.stopped, "The engine was stopped.") }
+      go()
+    }
+  }
+  func send(_ deed: Deed, to aim: Aim, still: () throws -> Void, may: @escaping () throws -> Void, deadlineNs: UInt64) throws -> Bool {
+    if flag("engine-refuses") { throw Refused(.notFound, "The element cannot be pressed.") }
+    if flag("renamed") { FileManager.default.createFile(atPath: folder.appendingPathComponent("changed").path, contents: nil) }
+    if flag("engine-reads") {
+      lock.withLock { note(["reads": true]) }
+      while !lock.withLock({ stopped }) && flag("engine-reads") { usleep(5_000) }
+    }
+    if flag("engine-looks") { FileManager.default.createFile(atPath: folder.appendingPathComponent("looking").path, contents: nil) }
+    inOrder(folder, "send")
+    try still()
+    var name = "\(deed)"
+    if case let .key(c) = deed { name = "key(\(c.key), \(c.flags.rawValue))" }
+    try out(may) { note(["deed": name, "pid": Int(aim.pid), "window": Int(aim.window), "role": aim.role]) }
+    if flag("engine-types") {
+      var count = Int.max
+      if case let .type(text) = deed, flag("engine-ends") { count = text.count }
+      try type(count, still, may)
+    }
+    var parts = false
+    if case .fill = deed, !aim.web { parts = true; field.enter() }
+    if case let .scroll(dx, dy) = deed { parts = dx != 0 && dy != 0 }
+    if parts {
+      let moved = folder.appendingPathComponent("moved-by-it")
+      FileManager.default.createFile(atPath: moved.path, contents: nil)
+      defer { try? FileManager.default.removeItem(at: moved) }
+      do { try still() } catch var e as Refused { e.began = true; throw e }
+      try out(may) { note(["rest": true]) }
+    }
+    if case let .fill(text) = deed { field.set(text) }
+    return !flag("unconfirmed")
+  }
+  private func type(_ count: Int, _ still: () throws -> Void, _ may: () throws -> Void) throws {
+    let letters = folder.appendingPathComponent("letters").path
+    var typed = 0, looked = nowNs()
+    defer { lock.withLock { note(["typed": typed]) } }
+    do {
+      while typed < count {
+        if nowNs() - looked > 40_000_000 { try still(); looked = nowNs() }
+        try out(may) { typed += 1; FileManager.default.createFile(atPath: letters, contents: Data(count: typed)) }
+        usleep(1_000)
+      }
+    } catch var e as Refused { e.began = true; e.typed = typed; throw e }
+  }
+}
+
 private final class FakeEyes: Eyes {
   private let folder: URL, flag: (String) -> Bool, field: FakeField
   init(_ camera: Camera, _ folder: URL, _ flag: @escaping (String) -> Bool, _ field: FakeField) { self.folder = folder; self.flag = flag; self.field = field; super.init(camera) }
@@ -116,7 +204,14 @@ private final class FakeEyes: Eyes {
     pictures[id] = (CGSize(width: size.w, height: size.h), part)
     return ["id": id, "nodes": [Json](), "view": ["frame": rect(part), "px": [size.w, size.h]] as Json]
   }
-  override func front() throws -> Json { ["pid": 4242, "app": "Trial", "bundleId": "com.example.trial", "title": "Trial", "windowId": 7] }
+  override func front() throws -> Json {
+    try world.whole.ask(4242, may: may)
+    return ["pid": 4242, "app": "Trial", "bundleId": "com.example.trial", "title": "Trial", "windowId": 7]
+  }
+  /// Only "Trial" is a made-up program; any other name is really looked for.
+  override func window(of name: String) throws -> Pin { name == "Trial" ? Pin(pid: 4242, windowId: 7) : try super.window(of: name) }
+  /// `native-field`: it does not lie in a web page.
+  override func aim(_ before: Aim?) throws -> Aim { inOrder(folder, "aim"); return Aim(pid: pin!.pid, window: pin!.windowId, role: "AXButton", web: !flag("native-field"), el: AXUIElementCreateApplication(pin!.pid)) }
   override func sight() -> Sight { FakeSight(folder: folder) }
   override func knows(_ id: String) -> Bool { pictures[id] != nil || super.knows(id) }
   /// Another title each time while `restless` is there.
@@ -132,6 +227,7 @@ private final class FakeEyes: Eyes {
   /// Each one is a letter in `looks`. `turned`: the button has another name now, which only this look sees. `around`: the texts around it do.
   override func look(_ act: Act, crop: Bool = false) throws -> Look {
     looks += "x"
+    inOrder(folder, "look")
     FileManager.default.createFile(atPath: folder.appendingPathComponent("looks").path, contents: Data(looks.utf8))
     guard knows(act.snap) else { throw Refused(.seeFirst, "This picture is not the newest one.") }
     // `turns-around`: only once the pointer is on its way.
@@ -158,9 +254,10 @@ private final class FakeEyes: Eyes {
       usleep(200_000)
       FileManager.default.createFile(atPath: folder.appendingPathComponent("answered").path, contents: Data("\(Double(nowNs()) / 1e6)".utf8))
     }
+    while flag("looking") { usleep(5_000) }
     let under = FakeCanvas.under(flag), moved = !near(FakeCanvas.window, FakeCanvas.window.offsetBy(dx: flag("moved") ? 30 : 0, dy: 0))
     let blocked = try start.map { under.blocker(try under.hit($0), on: FakeCanvas.canvas) != nil } ?? false
-    if flag("changed") || moved || blocked { throw Refused(.changed, "The screen changed.") }
+    if flag("changed") || moved || blocked || (flag("moved-by-it") && !dragging) { throw Refused(.changed, "The screen changed.") }
   }
 }
 
@@ -168,6 +265,75 @@ private final class FakeEyes: Eyes {
 
 private func code(_ f: () throws -> Void) -> String { do { try f(); return "ok" } catch let e as Refused { return e.code.rawValue } catch { return "error" } }
 private func parsed(_ v: Json) -> String { code { _ = try Act(v) } }
+
+/// What works behind and the owner's hand. The program worked in is 4242.
+private func brakeTest(_ out: inout Json) {
+  final class Mac { var front: pid_t? = 1, asked = 0 }
+  func setup() -> (Brake, Mac) { let b = Brake(), mac = Mac(); b.front = { mac.asked += 1; return mac.front }; return (b, mac) }
+  func hand(_ b: Brake) { b.handle(.mouseMoved, moved()) }
+  func may(_ b: Brake, _ run: Run) -> String { code { try b.check(run) } }
+  func later() { usleep(50_000) } // the last answer is too old now
+
+  do {
+    let (b, mac) = setup(), run = b.run(ms: 5000, behind: 4242)
+    mac.front = 4242
+    out["behind: without his hand nobody asks what is in front"] = may(b, run) == "ok" && mac.asked == 0
+    mac.front = 1; hand(b)
+    out["behind: his hand in another program"] = may(b, run) == "ok" && may(b, run) == "ok" && mac.asked == 1
+    later()
+    out["behind: an answer lasts 40 ms"] = may(b, run) == "ok" && mac.asked == 2
+    mac.front = 4242; later()
+    let there = may(b, run)
+    mac.front = 1; later()
+    out["behind: refused once is refused for good"] = there == "paused" && may(b, run) == "paused" && may(b, b.run(ms: 5000, behind: 4242)) == "ok"
+    mac.front = nil; later()
+    out["behind: not known what is in front"] = may(b, b.run(ms: 5000, behind: 4242)) == "paused"
+  }
+  for (name, end, why) in [("Stop", { $0.set(stopped: true) }, "stopped"), ("a lock", { $0.set(locked: true) }, "locked"), ("a lost connection", { $0.newEpoch() }, "helper"),
+                           ("Esc", { $0.handle(.keyDown, CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(escKey), keyDown: true)!) }, "stopped")] as [(String, (Brake) -> Void, String)] {
+    let (b, _) = setup(), run = b.run(ms: 5000, behind: 4242)
+    hand(b)
+    let before = may(b, run)
+    end(b)
+    let ended = may(b, run)
+    b.set(stopped: false); b.set(locked: false)
+    out["behind: \(name) ends it"] = before == "ok" && ended == why && may(b, run) == "helper"
+    let (c, _) = setup(), asking = c.run(ms: 5000, behind: 4242)
+    hand(c)
+    c.front = { end(c); return 1 }
+    out["behind: \(name) while macOS is asked ends it"] = may(c, asking) == why
+  }
+  do {
+    let (b, _) = setup(), run = b.run(ms: 5000, behind: 4242), seen = DispatchSemaphore(value: 0)
+    var free = false
+    hand(b)
+    b.front = { DispatchQueue.global(qos: .userInteractive).async { hand(b); seen.signal() }; free = seen.wait(timeout: .now() + 1) == .success; return 1 }
+    out["the tap goes on while macOS is asked"] = may(b, run) == "ok" && free
+  }
+  do {
+    // This thread is the main one, and busy: so macOS cannot answer.
+    let answered = DispatchSemaphore(value: 0), from = nowNs()
+    var front: pid_t? = 1, took: UInt64 = 0
+    DispatchQueue.global(qos: .userInteractive).async { front = World().front(); took = nowNs() - from; answered.signal() }
+    out["no answer in 100 ms is none"] = answered.wait(timeout: .now() + 2) == .success && front == nil && took >= 90_000_000 && took < 300_000_000
+  }
+  do {
+    let (b, mac) = setup(), begun = b.run(ms: 20_000, behind: 4242), infront = b.run(ms: 20_000)
+    hand(b)
+    let refused = b.run(ms: 20_000, behind: 4242)
+    mac.front = 4242
+    let first = may(b, refused), front = may(b, infront), soon = b.sawHand
+    mac.front = 1
+    usleep(5_100_000)
+    let asked = mac.asked
+    out["behind: refused stays refused when his pause is over"] = first == "paused" && may(b, refused) == "paused"
+    out["in front: his hand ends it for good"] = front == "paused" && may(b, infront) == "helper"
+    out["behind: a hand long ago is no matter to a new step"] = may(b, b.run(ms: 5000, behind: 4242)) == "ok" && mac.asked == asked
+    mac.front = 4242
+    out["behind: a hand since it began matters"] = may(b, begun) == "paused" && mac.asked == asked + 1
+    out["the hand is a sign of life for a second"] = soon && !b.sawHand && !Brake().sawHand
+  }
+}
 
 private func selfTest() -> Never {
   var out: Json = [:]
@@ -294,9 +460,10 @@ private func selfTest() -> Never {
     out["stopped"] = code { try b.check(run) } == "stopped"
     b.set(stopped: false)
     out["allowed again does not revive an old action"] = code { try b.check(run) } == "helper" && code { try b.check(b.run(ms: 5000)) } == "ok"
-    out["too late"] = code { try b.check(Run(epoch: b.run(ms: 0).epoch, deadlineNs: 1)) } == "helper"
+    out["too late"] = [nil, 4242].allSatisfy { (behind: pid_t?) in let late = b.run(ms: 0, behind: behind); usleep(1_000); return code { try b.check(late) } == "helper" }
     b.set(locked: true); out["locked"] = code { try b.check(b.run(ms: 5000)) } == "locked"
   }
+  brakeTest(&out)
 
   do {
     let (b, r, h) = setup()
@@ -332,6 +499,27 @@ private func selfTest() -> Never {
     out["macOS's own move of nothing after ours"] = code { try b.check(run) } == "ok"
     b.handle(.mouseMoved, moved(dx: 2, to: at(102, 100)))
     out["the way goes on from our own move"] = b.lastJump(by: { $0 == 0 }) == 0 && code { try b.check(run) } == "paused"
+  }
+  do {
+    let b = Brake(); b.seed(at: at(500, 400), screens: [])
+    let run = b.run(ms: 5000), own = moved(dx: 0, to: at(100, 100), pid: Int64(getpid()), marked: true)
+    own.setIntegerValueField(.eventTargetUnixProcessID, value: 4242) // macOS fills it on a normal move too
+    b.handle(.mouseMoved, own)
+    out["our own move counts, whatever program macOS says it is for"] = b.seenMoves == (1, at(100, 100)) && code { try b.check(run) } == "ok" && b.lastJump(by: { $0 == 0 }) == 0
+  }
+  do {
+    // This program sends nothing without one of its marks, so an event that has none is not taken for ours.
+    let b = Brake(), run = b.run(ms: 5000)
+    b.handle(.mouseMoved, moved(pid: Int64(getpid())))
+    out["our pid without our mark counts"] = code { try b.check(run) } == "paused"
+  }
+  out["steps behind other windows are always there"] = world.engine() is BehindEngine
+  do {
+    func deed(_ v: Json) -> String { (try? Deed(try Act(v))).map { "\($0)" } ?? "no" }
+    out["what goes behind"] = deed(act) == "press" && deed(with(["button": "right"])) == "menu" && deed(with(["verb": "fill", "text": "a"])) == "fill(\"a\")" && deed(["verb": "type", "snap": "s", "text": "a"]) == "type(\"a\")"
+      && deed(with(["verb": "scroll", "dx": 0, "dy": -50])) == "scroll(dx: 0.0, dy: -50.0)" && deed(with(["verb": "scroll", "dx": 3, "dy": 0])) == "scroll(dx: 3.0, dy: 0.0)"
+    out["what does not go behind"] = [with(["count": 2]), with(["hold": ["shift"]]), with(["at": ["px": [1, 2]]]), with(["verb": "hover"]), with(["verb": "drag", "to": ["ref": 1]]), ["verb": "draw", "snap": "s", "strokes": [[[1, 1], [2, 2]]]]]
+      .allSatisfy { v in parsed(v) == "ok" && code { _ = try Deed(try Act(v)) } == "bad-input" }
   }
   for (name, type, pid) in [("move", CGEventType.mouseMoved, Int64(1)), ("press", .rightMouseDown, 1), ("move without a sender", .mouseMoved, 0)] {
     let b = Brake(); b.seed(at: at(500, 400), screens: []); let run = b.run(ms: 5000), from = nowNs()
@@ -472,12 +660,110 @@ private func selfTest() -> Never {
   out["the field for a fill"] = (try? fieldAt(["AXStaticText", "AXTextField", "AXLink"])) == 1 && (try? fieldAt(["AXTextField"])) == 0 && (try! fieldAt(["AXButton", "AXWindow"])) == nil
     && [["AXButton", "AXTextField"], ["AXImage", "AXButton", "AXTextField"], ["AXButton", "AXComboBox"]].allSatisfy { roles in code { _ = try fieldAt(roles) } == "bad-input" }
 
+  // The menu item of a shortcut, by its place in the menus.
+  func item(_ char: String, _ modifiers: Int?, on: Bool = true, code: Int? = nil) -> MenuKeys { MenuKeys(char: char, code: code, modifiers: modifiers, enabled: on) }
+  func chosen(_ keys: String, _ items: MenuKeys...) -> Int? {
+    items.indices.reduce(nil) { found, i in items[i].counts(for: parseChord(keys)!, after: found.map { items[$0] }) ? i : found }
+  }
+  func said(_ e: AXError) -> Int? { var e = e; return MenuKeys.modifiers(AXValueCreate(.axError, &e)!) }
+  out["a shortcut's item: no modifiers named is none"] = chosen("cmd+s", item("S", MenuKeys.modifiers(0 as NSNumber))) == 0 && [AXError.noValue, .attributeUnsupported].allSatisfy { chosen("cmd+s", item("S", said($0))) == 0 }
+  out["a shortcut's item: other modifiers, or not read"] = [1, 8, 16, said(.cannotComplete), said(.failure)].allSatisfy { chosen("cmd+s", item("S", $0)) == nil }
+  out["a shortcut's item: one that is on goes first"] = chosen("cmd+w", item("W", 0, on: false), item("W", 0), item("W", 0)) == 1 && chosen("cmd+w", item("W", 0), item("W", 0, on: false)) == 0
+  out["a shortcut's item: switched off when there is no other"] = chosen("cmd+w", item("N", 0), item("W", 0, on: false), item("W", 0, on: false)) == 1
+  out["a shortcut's item: a sign that needs Shift"] = chosen("cmd++", item("+", 0)) == 0 && chosen("cmd++", item("+", 1)) == 0 && chosen("cmd++", item("+", 2)) == nil
+  out["a shortcut's item: a letter with Shift"] = chosen("cmd+shift+s", item("S", 0), item("s", 1)) == 1 && chosen("cmd+shift+s", item("S", 0)) == nil
+  out["a shortcut's item: by its key alone"] = chosen("ctrl+cmd+f", item("", 4, code: 3)) == 0 && chosen("ctrl+cmd+f", item("", 0, code: 3)) == nil && chosen("cmd++", item("=", 0, code: Int(parseChord("+")!.code))) == nil
+  out["a shortcut's item: without Command"] = chosen("ctrl+s", item("S", 4), item("S", 12)) == 1
+
   // An attribute that did not come in time; one that is not there, or a place, says nothing.
   func late(_ e: AXError) -> Int { var e = e; let n = Late.count; Late.note(AXValueCreate(.axError, &e)! as AnyObject); return Late.count - n }
   var spot = CGPoint.zero
   let counted = Late.count
   Late.note(AXValueCreate(.cgPoint, &spot)! as AnyObject); Late.note("text" as AnyObject); Late.note(AXError.success)
   out["what did not come in time is counted"] = Late.count == counted && late(.cannotComplete) == 1 && late(.noValue) == 0 && late(.attributeUnsupported) == 0
+
+  out["one that did not answer may be the right one"] = code { _ = try answered { Late.note(.cannotComplete); return 1 } } == "helper" && (try? answered { Late.note(.noValue); return 1 }) == 1
+  out["either title is enough for our page"] = isNever(pid: 1, owner: "Safari", titles: ["claude-manager: Mouse & keyboard", ""]) && isNever(pid: 1, owner: "Safari", titles: ["", "claude-manager: Mouse & keyboard"]) && !isNever(pid: 1, owner: "Safari", titles: ["", "Inbox"])
+
+  // Who gets the keys of a program, and what is asked for that, in order. Every answer after the last is the same.
+  let ours = handle(100), another = handle(101), urlBar = handle(102)
+  func gets(_ answers: [(AXError, AXUIElement?)], active: AXUIElement? = ours, in up: [AXUIElement] = [ours]) -> [String] {
+    var asked: [String] = [], n = -1
+    let keys = whoGetsKeys(in: ours, named: { asked.append("named"); n += 1; let a = answers[min(n, answers.count - 1)]; Late.note(a.0); return a }, active: { asked.append("window"); return active }, around: { asked.append("around"); return [$0] + up })
+    switch keys {
+    case let .element(e): return asked + [CFEqual(e, urlBar) ? "address bar" : "?"]
+    case .page: return asked + ["page"]
+    case .nobody: return asked + ["nobody"]
+    }
+  }
+  out["keys: WebKit names nothing, so the page has them"] = gets([(.noValue, nil)]) == ["named", "window", "named", "page"]
+  out["keys: the address bar is named"] = gets([(.success, urlBar)]) == ["named", "around", "named", "address bar"]
+  out["keys: a time-out is never the page"] = [[(.cannotComplete, nil)], [(.noValue, nil), (.cannotComplete, nil)], [(.failure, nil)], [(.attributeUnsupported, nil)]].allSatisfy { gets($0).last == "nobody" } && gets([(.noValue, nil)], active: nil).last == "nobody"
+  out["keys: another window of the program has them"] = gets([(.noValue, nil)], active: another).last == "nobody" && gets([(.success, urlBar)], in: [another]).last == "nobody"
+  out["keys: they moved on meanwhile"] = [[(.success, urlBar), (.success, another)], [(.noValue, nil), (.success, urlBar)], [(.success, urlBar), (.noValue, nil)]].allSatisfy { gets($0).last == "nobody" }
+
+  // A window with an address bar (2), and a page (3) that holds a group (4) with two fields (5, 6) and another one (7) with a third (8).
+  let holds = [0: [1, 3], 1: [2], 3: [4, 7], 4: [5, 6], 7: [8]]
+  func inPage(_ focused: Set<Int>, limit: Int = 4000, ms: UInt64 = 400, late: Int? = nil) -> (hit: Int?, read: [Int]) {
+    var read: [Int] = []
+    let hit = focusedInPage(handle(110), limit: limit, ms: ms) { el in
+      let i = (0...8).first { CFEqual(handle(110 + $0), el) }!
+      read.append(i)
+      if i == late { Late.note(.cannotComplete); return nil }
+      return (i == 3 ? "AXWebArea" : "AXGroup", focused.contains(i), (holds[i] ?? []).map { handle(110 + $0) })
+    }
+    return (hit.map { h in (0...8).first { CFEqual(handle(110 + $0), h) }! }, read)
+  }
+  out["page: its field, also a later one"] = inPage([5]) == (5, Array(0...8)) && inPage([8]).hit == 8
+  out["page: the innermost of several"] = inPage([4, 6]).hit == 6 && inPage([3, 4, 5]).hit == 5 && inPage([3]).hit == 3
+  out["page: what lies outside of it does not count"] = inPage([2]).hit == nil && inPage([0, 1, 2, 5]).hit == 5 && inPage([]).hit == nil
+  out["page: two apart, or no answer: nobody"] = inPage([5, 8]).hit == nil && inPage([5, 6]).hit == nil && inPage([5], late: 8).hit == nil && inPage([5], late: 2).hit == nil
+  out["page: it ends at its limits"] = inPage([4], limit: 5) == (nil, [0, 1, 2, 3, 4]) && inPage([4], limit: 7).hit == 4 && inPage([8], limit: 8).hit == nil && inPage([5], ms: 0) == (nil, [])
+
+  // Which element that is: every question about it is noted.
+  func judgedBy(_ keys: Keys, entered: AXUIElement?, says: Bool, finds: AXUIElement?) -> (keyed: Keyed?, asked: [String]) {
+    var asked: [String] = []
+    let keyed = Keyed(keys, entered: entered, says: { _ in asked.append("says"); return says }) { asked.append("search"); return finds }
+    return (keyed, asked)
+  }
+  func isIt(_ x: (keyed: Keyed?, asked: [String]), _ el: AXUIElement?, _ asked: [String]) -> Bool { x.asked == asked && (el.map { e in x.keyed.map { CFEqual($0.el, e) } == true } ?? (x.keyed == nil)) }
+  let field5 = handle(115), field8 = handle(118)
+  out["the field entered last, without a search"] = isIt(judgedBy(.page, entered: field5, says: true, finds: field8), field5, ["says"])
+  out["another one since, or none entered: a search"] = isIt(judgedBy(.page, entered: field5, says: false, finds: field8), field8, ["says", "search"]) && isIt(judgedBy(.page, entered: nil, says: true, finds: field8), field8, ["search"]) && isIt(judgedBy(.page, entered: nil, says: true, finds: nil), nil, ["search"])
+  out["a named one: nothing is asked or searched"] = isIt(judgedBy(.element(urlBar), entered: field5, says: true, finds: field8), urlBar, []) && isIt(judgedBy(.nobody, entered: field5, says: true, finds: field8), nil, [])
+  do {
+    let paged = judgedBy(.page, entered: field5, says: true, finds: nil).keyed!, named = judgedBy(.element(urlBar), entered: nil, says: true, finds: nil).keyed!
+    out["the quick look: still the same one"] = paged.stands(.page) { CFEqual($0, field5) } && named.stands(.element(urlBar)) { _ in false }
+    out["the quick look: the keys go elsewhere"] = !paged.stands(.page) { _ in false } && !paged.stands(.element(urlBar)) { _ in true } && !paged.stands(.nobody) { _ in true } && !named.stands(.element(field5)) { _ in true } && !named.stands(.page) { _ in true } && !named.stands(.nobody) { _ in true }
+  }
+
+  // All of a Chrome-like program's tree: asked for once, and switched off again only by who switched it on.
+  let manual = "AXManualAccessibility", enhanced = "AXEnhancedUserInterface"
+  /// What was set on program 7 while `f` ran, which can also start that program anew or end it (nil).
+  func tree(chrome: Bool = true, on: String? = nil, _ answers: [String: AXError] = [:], _ f: (WholeTree, _ start: (UInt64?) -> Void) -> Void) -> [String] {
+    var set: [String] = [], started: UInt64? = 1
+    f(WholeTree(calls: WholeTreeCalls(started: { _ in started }, chromeLike: { _ in chrome }, isOn: { $1 == on }, set: { set.append("\($1) \($2)"); return answers[$1] ?? .success })), { started = $0 })
+    return set
+  }
+  func ask(_ w: WholeTree, _ stopped: Bool = false) -> String { code { try w.ask(7) { if stopped { throw Refused(.stopped, "") } } } }
+  out["another program is not asked"] = tree(chrome: false) { w, _ in _ = ask(w, true); out["it does not count as Chrome-like"] = ask(w, true) == "ok" && !w.isChromeLike(7) && w.asked(7) == nil; w.letGo() } == []
+  out["asked once, and switched off once"] = tree { w, _ in
+    let from = nowNs()
+    _ = ask(w); let at = w.asked(7); usleep(2_000)
+    out["asking again starts no new wait"] = ask(w, true) == "ok" && w.isChromeLike(7) && at.map { $0 >= from } == true && w.asked(7) == at
+    w.letGo(); w.letGo()
+  } == ["\(manual) true", "\(manual) false"]
+  out["after a release it is asked anew"] = tree { w, _ in _ = ask(w); w.letGo(); _ = ask(w) } == ["\(manual) true", "\(manual) false", "\(manual) true"]
+  out["one that is on already is left on"] = [manual, enhanced].allSatisfy { flag in tree(on: flag) { w, _ in _ = ask(w, true); out["on already: \(flag) counts as asked"] = w.asked(7) != nil; w.letGo() } == [] }
+  out["Chrome's own flag when it does not know the first"] = tree([manual: .attributeUnsupported, enhanced: .notImplemented]) { w, _ in _ = ask(w); w.letGo() } == ["\(manual) true", "\(enhanced) true", "\(enhanced) false"]
+  out["neither known: nothing to wait for or switch off"] = tree([manual: .attributeUnsupported, enhanced: .attributeUnsupported]) { w, _ in
+    _ = ask(w); _ = ask(w); out["neither known: not asked"] = w.asked(7) == nil && w.isChromeLike(7); w.letGo()
+  } == ["\(manual) true", "\(enhanced) true"]
+  out["the same number for a new program is asked anew"] = tree { w, start in _ = ask(w); start(2); _ = ask(w); w.letGo() } == ["\(manual) true", "\(manual) true", "\(manual) false"]
+  out["a program that is gone is not touched"] = tree { w, start in _ = ask(w); start(nil); w.letGo(); _ = ask(w) } == ["\(manual) true"]
+  out["one whose number another has now is not touched"] = tree { w, start in _ = ask(w); start(2); w.letGo() } == ["\(manual) true"]
+  out["a brake before the flag: not set, and asked later"] = tree { w, _ in out["the brake's refusal comes through"] = ask(w, true) == "stopped" && w.asked(7) == nil; _ = ask(w) } == ["\(manual) true"]
+  out["nothing is switched on after the last switching off"] = tree { w, _ in _ = ask(w); w.letGo(forGood: true); _ = ask(w) } == ["\(manual) true", "\(manual) false"]
 
   // Names as `find` compares them, kinds and reading order.
   out["plain names"] = ["nama", " Nama: ", "NAMA *", "Nama…", "na\u{6D}a :"].allSatisfy { plainName($0) == "nama" } && plainName("Save  \u{A0} as") == "save as" && plainName("*") == "*" && plainName("Don't Save") != plainName("Save")

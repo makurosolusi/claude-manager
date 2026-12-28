@@ -4,6 +4,9 @@ import AppKit
 
 /// How long an action may use the look of its own probe.
 private let probeLastsNs: UInt64 = 300_000_000
+/// How long a field it filled may take to show its text.
+private let showsNs: UInt64 = 300_000_000
+private let memoryMaxMb = 150.0
 
 final class Helper {
   let brake = Brake(), hands: Hands, camera = Camera(), held: Held
@@ -13,7 +16,7 @@ final class Helper {
   /// What the dashboard is told waits for the dashboard; what lets go of a button waits for nobody.
   private let events = DispatchQueue(label: "events", qos: .userInteractive), telling = DispatchQueue(label: "telling", qos: .userInteractive)
   private let state = NSLock()
-  private var conn: Conn?, ending: DispatchWorkItem?, known: Grants?, cardOpen = false, watch: Watch?
+  private var conn: Conn?, ending: DispatchWorkItem?, known: Grants?, cardOpen = false, watch: Watch?, engine: Background?
   /// How often Esc was pressed, and up to which one the dashboard knows it.
   private var escs = 0, heard = 0
   private var card: Card!
@@ -25,7 +28,9 @@ final class Helper {
     held.releaseLeftover(post: world.post) // before anything else
     tap = Tap(brake); hands = Hands(brake: brake, held: held, renew: { [tap] in world.brakeAnew(tap, actionSeconds) }, post: world.post); eyes = world.eyes(camera)
     card = Card(brake: brake, opened: { [weak self] v in self?.sync { self?.cardOpen = v } }) { [weak self] ask, yes in self?.tell(["ev": "card", "ask": ask, "yes": yes]) }
-    brake.onOwner = { [weak self] first in self?.events.async { self?.hands.release(); self?.eyes.forget(); if first { self?.tell(["ev": "owner"]) } } }
+    brake.front = world.front
+    // What works behind goes on, or is ended by the brake.
+    brake.onOwner = { [weak self] first in self?.events.async { self?.hands.release(); self?.eyes.forgetFront(); if first { self?.tell(["ev": "owner"]) } } }
     brake.onEsc = { [weak self] in
       guard let self else { return }
       sync { self.escs += 1 }
@@ -34,7 +39,7 @@ final class Helper {
     brake.set(locked: world.locked())
     watch = Watch(locked: { [weak self] v in
       self?.brake.set(locked: v)
-      if v { self?.hands.release() }
+      if v { self?.endEngine(); self?.hands.release() }
       self?.tell(["ev": "screen", "locked": v])
     }, grants: { [weak self] in _ = self?.grants() })
     leaveSoon()
@@ -47,7 +52,7 @@ final class Helper {
   }
   private func told(_ n: Int) { sync { heard = max(heard, n) } }
   /// Everything ends now: button up, no more letters, question gone.
-  private func halt() { hands.release(); eyes.forget(); closeCard(nil) }
+  private func halt() { endEngine(); hands.release(); eyes.forget(); closeCard(nil); work.async { world.whole.letGo() } }
   private func closeCard(_ ask: String?) { DispatchQueue.main.async { self.card.close(ask) } }
 
   // MARK: connection
@@ -70,7 +75,7 @@ final class Helper {
     DispatchQueue.global().asyncAfter(deadline: .now() + world.lingerSeconds, execute: w)
   }
   /// Lets go of everything first. launchd starts us again with the next connection.
-  func leave() { brake.set(stopped: true); hands.release(); exit(0) }
+  func leave() { brake.set(stopped: true); endEngine(); hands.release(); world.whole.letGo(forGood: true); exit(0) }
 
   // MARK: messages
 
@@ -78,11 +83,12 @@ final class Helper {
     let id = v["id"]
     guard id is String || integer(id) != nil, let id else { c.send(["id": NSNull(), "ok": false, "code": Reason.badInput.rawValue, "message": "The request has no id."]); return }
     let search = v["m"] as? String == "find" ? Result { try Wish(v) } : nil
+    let pin = Result { try self.pin(v) }, named = v["m"] as? String == "front" && v["behind"] is String
     // A search has its wait and a last round.
-    let run = brake.run(ms: search == nil ? drawingMs(v) ?? 8_000 : min(4_000, UInt64((try? search?.get())?.wait ?? 0) + 1_500)) // the dashboard gives up after 9 seconds; nothing may happen after that
+    let run = brake.run(ms: search == nil ? drawingMs(v) ?? 8_000 : min(4_000, UInt64((try? search?.get())?.wait ?? 0) + 1_500), behind: named ? 0 : (try? pin.get())?.pid) // the dashboard gives up after 9 seconds; nothing may happen after that
     func on(_ q: DispatchQueue?, sent: @escaping () -> Void = {}, _ f: @escaping () throws -> Json) {
       let job = {
-        do { if c.send(try f().merging(["id": id, "ok": true]) { $1 }) { sent() } } catch let e as Refused {
+        do { if q === self.work { self.eyes.may = { [brake = self.brake] in try brake.check(run) }; self.eyes.pin = try pin.get() }; if c.send(try f().merging(["id": id, "ok": true]) { $1 }) { sent() } } catch let e as Refused {
           var out: Json = ["id": id, "ok": false, "code": e.code.rawValue, "message": e.message]
           if let n = e.typed { out["typed"] = n }
           if let near = e.near { out["near"] = near }
@@ -114,7 +120,16 @@ final class Helper {
       defer { self.leaveIfLarge() }
       return ["snap": try self.eyes.see(image: image, zoom: zoom)]
     }
-    case "front": on(work) { try self.ready(run); return ["front": try self.eyes.front()] }
+    case "front": on(work) {
+      try self.ready(run)
+      if let name = v["behind"] as? String {
+        let window = try self.eyes.window(of: name)
+        self.eyes.pin = window
+        run.behind = window.pid
+        try self.brake.check(run)
+      }
+      return ["front": try self.eyes.front()]
+    }
     case "find": on(work) {
       guard let wish = try search?.get() else { throw bad("There is nothing to look for.") }
       try self.ready(run)
@@ -136,8 +151,10 @@ final class Helper {
       try settled(ms: max, self.eyes.calm()) { try self.brake.check(run) }
       return [:]
     }
+    // The agent is done with this Mac: no program stays slower because of it.
+    case "release": on(work) { world.whole.letGo(); return [:] }
     // Not a Stop: what was asked for until now ends as after a lost connection, and the next request works.
-    case "cancel": brake.newEpoch(); hands.release(); on(nil) { [:] }
+    case "cancel": brake.newEpoch(); endEngine(); hands.release(); on(nil) { [:] }
     case "frame": on(pictures) {
       guard !world.locked() else { throw Refused(.locked, "The Mac is locked.") }
       guard world.ax() else { throw self.lost("Accessibility is off, so password fields could not be found.") }
@@ -163,6 +180,64 @@ final class Helper {
     }
   }
 
+  // MARK: behind other windows
+
+  /// The window a request is about when it need not be in front. `front` may name its program instead.
+  private func pin(_ v: Json) throws -> Pin? {
+    guard let behind = v["behind"] else { return nil }
+    if v["m"] as? String == "front" && behind is String { return nil }
+    guard let b = behind as? Json, let pid = integer(b["pid"]).flatMap(pid_t.init(exactly:)), let id = integer(b["windowId"]).flatMap(CGWindowID.init(exactly:)) else { throw bad("behind needs a pid and a windowId.") }
+    return Pin(pid: pid, windowId: id)
+  }
+
+  /// Made for the first step that needs it, and kept until something stops it.
+  private func startedEngine() -> Background {
+    if let engine = sync({ engine }) { return engine }
+    let made = world.engine() // outside the lock, which Stop needs: this takes a while
+    sync { engine = made }
+    return made
+  }
+
+  /// It sends nothing once this has returned, and the next step gets a new one. What ends a step tells the brake first: a step
+  /// that is only now about to get its engine is refused there.
+  private func endEngine() { sync { () -> Background? in defer { engine = nil }; return engine }?.cancel() }
+
+  /// One judged step. What the engine refuses is the answer: nothing is sent twice, and our own hands never take over.
+  private func behind(_ deed: Deed, _ act: Act, to aim: Aim, _ run: Run, still: (_ moving: Bool) throws -> Void, inField: () throws -> Bool) throws -> Json {
+    let engine = startedEngine()
+    var began = false, asked = false
+    /// A step in parts moves what was judged: a page scrolls, a field grows. From the second part on, its place says nothing any more.
+    func fits() throws {
+      if asked && act.verb == .fill && !aim.web {
+        guard try inField() else { throw Refused(.changed, "The keyboard went elsewhere, so the rest was not typed.") }
+      } else { try still(asked && act.verb == .scroll) }
+      asked = true
+      try brake.check(run)
+    }
+    func shows() throws -> Bool? { _ = try inField(); return sameText(eyes.shown(), act.text) }
+    do {
+      let confirmed = try engine.send(deed, to: aim, still: fits, may: { [brake] in try brake.check(run) }, deadlineNs: run.deadlineNs)
+      began = true
+      if fieldRoles.contains(aim.role), act.verb == .fill || (act.verb == .click && !act.right && confirmed) { eyes.went(into: aim) }
+      var out: Json = act.verb == .type || act.verb == .fill ? ["typed": act.text.unicodeScalars.count] : [:]
+      if act.verb != .fill { out["confirmed"] = confirmed; return out }
+      var same = try shows()
+      let end = nowNs() + showsNs
+      while same != true && nowNs() < end { usleep(20_000); try brake.check(run); same = try shows() }
+      out["same"] = same ?? NSNull()
+      return out
+    } catch let e as Refused {
+      var why = e
+      // It says so for all that ends it. Only the brake knows whether that was the owner.
+      if e.code == .stopped {
+        do { try brake.check(run); why = Refused(.helper, "The action was ended.") } catch let of as Refused { why = of }
+      }
+      why.began = e.began || began
+      why.typed = e.typed
+      throw why
+    }
+  }
+
   // MARK: the work
 
   /// What every look and action needs. In this order: a locked Mac says so before a missing permission does.
@@ -185,7 +260,7 @@ final class Helper {
     let around = v["around"] as? String
     guard v["around"] == nil || around?.isEmpty == false else { throw bad("What is around the target cannot be empty.") }
     func fits(_ look: Look) -> Bool { look.hash == expect && (around == nil || look.around == around) }
-    let gap = try gapMs(v["gapMs"])
+    let gap = try gapMs(v["gapMs"]), deed = eyes.pin == nil ? nil : try Deed(act)
     try ready(run)
     func same() throws -> Look {
       try noQuestion()
@@ -211,7 +286,23 @@ final class Helper {
       try noQuestion()
       return p.look
     }
-    let types = act.verb == .type || act.verb == .fill, look = try first()
+    let types = act.verb == .type || act.verb == .fill
+    if let deed {
+      // A probe or a quick look does not see that a list has put another row on the same button, so the full look comes after the proof.
+      // His own hand is as good a proof, and a move of ours would tug at his pointer.
+      if !brake.sawHand { try hands.proveInPlace(run) }
+      // Nothing slow may lie between that look and the step, so what the step needs is made ready before it, by what the probe judged.
+      _ = startedEngine()
+      var aim = try? eyes.aim(nil)
+      for _ in 0..<2 {
+        _ = try same()
+        let judged = try eyes.aim(aim)
+        if let aim, CFEqual(aim.el, judged.el) { return try behind(deed, act, to: judged, run, still: { try still(dragging: $0) }, inField: inField) }
+        aim = judged
+      }
+      throw Refused(.changed, "The screen changed.")
+    }
+    let look = try first()
     do {
       try hands.perform(act, at: look.at, to: look.to, run: run, again: { _ = try same() }, still: { try still(dragging: $0) }, field: Field(ready: inField, shows: { [eyes] in
         guard try inField() else { throw Refused(.changed, "The keyboard went elsewhere, so the field was not read back.") }
@@ -237,11 +328,11 @@ final class Helper {
   }
   private func lost(_ message: String) -> Refused { asking.async { self.grants() }; return Refused(.permission, message) }
 
-  /// Above 150 MB we start afresh, after the answer went out. Never during an action, which holds the work queue, under an open question or with an Esc nobody heard.
+  /// Above `memoryMaxMb` we start afresh, after the answer went out. Never during an action, which holds the work queue, under an open question or with an Esc nobody heard.
   private func leaveIfLarge() {
     let needed = { [self] in sync { cardOpen || escs > heard } }
-    guard memoryMb() > 150, !needed() else { return }
-    asking.asyncAfter(deadline: .now() + 0.2) { self.work.async { if !needed() { log("over 150 MB, starting afresh"); self.leave() } } }
+    guard memoryMb() > memoryMaxMb, !needed() else { return }
+    asking.asyncAfter(deadline: .now() + 0.2) { self.work.async { if !needed() { log("over \(Int(memoryMaxMb)) MB, starting afresh"); self.leave() } } }
   }
 }
 

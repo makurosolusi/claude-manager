@@ -1,6 +1,15 @@
-import { describe, expect, test } from "bun:test";
-import { createElement } from "react";
+import { describe, expect, jest, test } from "bun:test";
+import { createElement, Fragment } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { NavGroups } from "../src/web/components/shell.sidebar.tsx";
+import { resetStore } from "../src/web/lib/api.store.ts";
+import { resetSession } from "../src/web/lib/api.write.ts";
+import { resetManagerRows } from "../src/web/lib/managers.list.store.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
+import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import { NavLiveBadge } from "../src/web/components/nav.live.badge.tsx";
@@ -87,6 +96,109 @@ describe("working menu", () => {
     expect(isWorkingShortcut({ ...e, shiftKey: false })).toBe(false);
     expect(workingShortcutLabel(true)).toBe("⌥⇧W");
     expect(workingShortcutLabel(false)).toBe("Alt+Shift+W");
+  });
+});
+
+describe("an agent using the Mac, in the side menu", () => {
+  interface Using { status?: number; body?: unknown }
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+
+  /** Draws the side menu `copies` times over a fake server and a fake clock. */
+  async function menu(answer: Using, managers: ManagerRow[], run: (m: { using: Using; asked: () => number; entry: () => string; pass: (ms: number) => Promise<void>; tick: (n: number) => Promise<void> }) => Promise<void>, copies = 1): Promise<number> {
+    const restore = installTinyDom(), realFetch = globalThis.fetch;
+    Object.assign(globalThis, { ResizeObserver: undefined });
+    jest.useFakeTimers();
+    const using = { ...answer };
+    let asked = 0;
+    globalThis.fetch = (async (url: string) => {
+      const path = String(url).split("?")[0];
+      if (path === "/api/session") return Response.json({ token: "test-only", readOnly: false });
+      if (path === "/api/managers") return Response.json({ managers, others: [], max: 5 });
+      if (path === "/api/nodes") return Response.json({ nodes: [] });
+      if (path === "/api/feedback") return Response.json({ reader: { via: null } });
+      if (path !== "/api/desktop/using") return Response.json({ items: [], requests: [] });
+      asked++;
+      return Response.json(using.body ?? {}, { status: using.status ?? 200 });
+    }) as unknown as typeof fetch;
+    resetStore();
+    resetManagerRows();
+    const box = tinyBox(), root = createRoot(box);
+    const tick = async (n: number) => {
+      flushSync(() => root.render(createElement(Fragment, null, ...Array.from({ length: copies }, (_, key) => createElement(NavGroups, { key, path: "/usage", range: "30d", tick: n })))));
+      await settle();
+    };
+    const pass = async (ms: number) => { for (let t = 0; t < ms; t += 1_000) { jest.advanceTimersByTime(1_000); await settle(); } };
+    // What the Mouse & keyboard link reads as: its label, the words read out, and the shown count.
+    const find = (n: Node): Node | undefined => (n.nodeName === "A" && (n as Element).getAttribute("href")!.startsWith("#/desktop") ? n : [...n.childNodes].map(find).find(Boolean));
+    const entry = () => find(box)!.textContent!;
+    try {
+      await tick(1);
+      await run({ using, asked: () => asked, entry, pass, tick });
+    } finally {
+      root.unmount();
+      await pass(1_000);
+      const before = asked;
+      await pass(20_000);
+      expect(asked).toBe(before); // no timer outlives the menu
+      jest.useRealTimers();
+      closeManagersSocket(); restore(); globalThis.fetch = realFetch; resetSession(); resetStore(); resetManagerRows();
+    }
+    return asked;
+  }
+  const busy = () => [rec("a", { status: "working", lastEventAt: new Date().toISOString() })];
+
+  test("working says so on its entry, in both languages; not working says nothing", async () => {
+    for (const [lang, said] of [["en", ", 1 working"], ["id", ", 1 bekerja"]] as const) {
+      setCurrentLang(lang);
+      try {
+        await menu({ body: { working: true } }, [], async (m) => expect(m.entry()).toContain(said));
+        await menu({ body: { working: false } }, [], async (m) => expect(m.entry()).not.toContain(", 1"));
+      } finally {
+        setCurrentLang("en");
+      }
+    }
+  });
+
+  test("an answer that failed or has another shape counts as not working", async () => {
+    for (const answer of [{ status: 404 }, { status: 403 }, { body: {} }, { body: { working: "yes" } }]) {
+      await menu(answer, [], async (m) => {
+        expect(m.asked()).toBe(1);
+        expect(m.entry()).toBe("Mouse & keyboard");
+      });
+    }
+  });
+
+  test("a running manager: asked again every 5 s, by one timer for two menus", async () => {
+    await menu({ body: { working: false } }, busy(), async (m) => {
+      const first = m.asked();
+      await m.pass(5_000);
+      expect(m.asked()).toBe(first + 1);
+      await m.pass(5_000);
+      expect(m.asked()).toBe(first + 2);
+    }, 2);
+  });
+
+  test("nothing running: no 5 s reads, one on the next tick", async () => {
+    await menu({ body: { working: false } }, [], async (m) => {
+      await m.pass(10_000);
+      expect(m.asked()).toBe(1);
+      await m.tick(2);
+      expect(m.asked()).toBe(2);
+    });
+  });
+
+  test("still working after every manager stopped: asked every 5 s until it ends, then the badge goes", async () => {
+    await menu({ body: { working: true } }, [], async (m) => {
+      await m.pass(5_000);
+      expect(m.asked()).toBe(2);
+      expect(m.entry()).toContain(", 1 working");
+      m.using.body = { working: false };
+      await m.pass(5_000);
+      expect(m.asked()).toBe(3);
+      expect(m.entry()).toBe("Mouse & keyboard");
+      await m.pass(10_000);
+      expect(m.asked()).toBe(3);
+    });
   });
 });
 

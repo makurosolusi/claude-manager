@@ -1,1 +1,1 @@
-**Mouse & keyboard.** Agents can use the mouse and keyboard of your Mac while you watch, with a Stop button and a question before anything risky. [Open Mouse & keyboard](#/desktop)
+**Mouse & keyboard.** Agents can use the mouse and keyboard of your Mac while you watch: fill a form in seconds, click small buttons exactly and draw along a path. They can also work in a window behind yours while you go on with your own mouse. There is a Stop button and a question before anything risky. [Open Mouse & keyboard](#/desktop)

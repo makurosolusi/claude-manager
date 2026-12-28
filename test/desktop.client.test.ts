@@ -144,7 +144,7 @@ posix.test("a find without an answer fails at its limit and sends cancel once; a
   const { helper } = await start((req) => void seen.push(req.m), { cancel: 20 });
   const found = await helper.call("find", {}, 30).catch((e) => e);
   expect(found).toMatchObject({ code: "helper", message: "the Mouse & keyboard helper did not answer find within 30 ms" });
-  expect(found.began).toBeUndefined();
+  expect([found.began, found.answered]).toEqual([undefined, undefined]);
   await Bun.sleep(60); // cancel reaches its own limit too, and sends none
   expect(seen).toEqual(["find", "cancel"]);
   await expect(helper.call("act", {}, 30)).rejects.toMatchObject({ code: "helper", began: true });
@@ -160,9 +160,9 @@ posix.test("a refusal carries near (at most 8) and began; wrong shapes are dropp
   ];
   const { helper } = await start((req, socket) => void socket.write(frame({ id: req.id, ok: false, code: "ambiguous", message: "two", ...replies.shift() })));
   const first = await helper.call("find").catch((e) => e);
-  expect(first).toMatchObject({ code: "ambiguous", near: Array(8).fill(good), began: true });
+  expect(first).toMatchObject({ code: "ambiguous", near: Array(8).fill(good), began: true, answered: true });
   const second = await helper.call("find").catch((e) => e);
-  expect([second.near, second.began]).toEqual([undefined, undefined]);
+  expect([second.near, second.began, second.answered]).toEqual([undefined, undefined, true]);
 });
 
 const oversized = Buffer.alloc(4);

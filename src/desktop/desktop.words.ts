@@ -71,7 +71,7 @@ export function riskOf(texts: readonly string[], order: readonly WordRisk[] = RI
 }
 
 /** True when a text is a bare confirm, or one of RISKY_RE's words that no list above named. */
-export const isOtherRisk =(s: string): boolean => CONFIRM_RE.test(tidy(s)) || RISKY_RE.test(tidy(s));
+export const isOtherRisk = (s: string): boolean => CONFIRM_RE.test(tidy(s)) || RISKY_RE.test(tidy(s));
 
 /** `<name>`, `<n>` and `<typed>` are filled by `refusalText`, which also adds the names near the one looked for; `<what>` is what is wrong with the input. */
 export const REFUSAL_TEXT: Record<Reason, string> = {
@@ -80,7 +80,7 @@ export const REFUSAL_TEXT: Record<Reason, string> = {
   permission: "macOS turned off a permission. Only the owner can fix it. Do not try another way.",
   locked: "The Mac is locked. Wait; do not wake it.",
   busy: "<name> is using the Mac. You are number <n>.",
-  paused: "The owner has the mouse. <typed> characters were typed. Run `desktop wait`, then `see`.",
+  paused: "The owner has the mouse. <typed> characters were typed. Run `desktop wait`, then `desktop see`.",
   asking: "A question is open. Run `desktop wait`.",
   stopped: "The owner pressed Stop. Do nothing more on the Mac and report.",
   "see-first": "The screen changed. Run `desktop see` and choose again.",

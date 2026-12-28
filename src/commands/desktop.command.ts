@@ -33,21 +33,21 @@ const USAGE = `Usage: claude-manager desktop <verb> [args]
 
 Use the mouse and keyboard of this Mac. The owner turns it on, watches, and is asked before anything risky.
 
-  desktop see [--no-image] [--json]       The front window: its elements by number and name, and its picture's path
+  desktop see [--behind "<app>"] [--no-image] [--json]   A window: its elements by number and name, and its picture's path
   desktop see --zoom 10,20,300,200 --snap <id>
                                           That part of the picture (x,y,w,h) again, at full resolution
-  desktop do 'click "Save"' [--snap <id>] [--json]
+  desktop do 'click "Save"' [--behind "<app>"] [--snap <id>] [--json]
                                           A whole list of steps in one call, the fast way: one step per argument, or
                                           one per line on stdin, at most 50. The first that does not go ends it
   desktop do --rest                       Go on with the step that stopped the last list
   desktop picture                         The last look's picture as one data: address
 
   claude-manager desktop do <<'EOF'
-  app "Safari"
-  fill "Name" "Rina"
-  check "Show pictures"
-  click button "Save"
-  wait "Saved"
+  app "Contacts"
+  click "Add"
+  fill "First name" "Rina"
+  click button "Done"
+  wait "Rina"
   EOF
 
 Steps: app, click, double, right, hover, fill, type, key, check, uncheck, scroll "List" 0,300, drag "Item" to "Folder",
@@ -55,7 +55,12 @@ draw "<svg path>" in "Canvas", draw @file.svg in "Canvas", wait "Name" --for 30s
 A target is the whole name see shows, also with its kind (button "Save"), as the second one ("Save" #2) or by its
 beginning ("Invoice…"). An element number (12) or a pixel (300,200) needs --snap.
 
-One action per call:
+--behind "<app>" works in the window of a running app without bringing it to the front, so the owner keeps his mouse
+and his windows. Use it whenever you can; only app, drag, draw, hover, double, --hold and pixels need the window in
+front.
+Web pages: use \`claude-manager browser\`; it is faster and leaves the owner's screen alone.
+
+One action per call, in the window in front:
   desktop click <n> --snap <id> [--right] [--double]
   desktop drag <n> --to <n> --snap <id>
   desktop scroll <n> --by 0,300 --snap <id>
@@ -130,6 +135,7 @@ const OPTIONS = {
   "no-image": { type: "boolean" }, snap: { type: "string" }, px: { type: "string" }, to: { type: "string" }, by: { type: "string" },
   right: { type: "boolean" }, double: { type: "boolean" }, timeout: { type: "string" },
   json: { type: "boolean" }, zoom: { type: "string" }, rest: { type: "boolean" },
+  behind: { type: "string" },
 } as const;
 
 function parse(args: string[]) {
@@ -236,7 +242,7 @@ async function wait(agent: Agent, timeout: string, io: DesktopIo): Promise<numbe
   for (;;) {
     const r = await send(api, { agent, do: "wait" });
     if (r.ok) {
-      io.out("Ready. Run `desktop see`, or the same command again.");
+      io.out("Ready. Run the same command again, or look first with `desktop see` (add --behind for a window behind others).");
       return 0;
     }
     if (("refused" in r && !WAITABLE.has(r.refused)) || io.now() >= end) return printRefusal(r, io);
@@ -277,14 +283,15 @@ async function doSteps(agent: Agent, { values, positionals }: Parsed, io: Deskto
   let call: AgentCall = { agent, do: "rest" };
   if (values.rest) {
     if (words.length) throw usageError("desktop", "do --rest goes on with the last list and takes no steps", USAGE);
+    if (values.behind !== undefined) throw usageError("desktop", "do --rest goes on in the window of the last list and takes no --behind", USAGE);
   } else {
-    const read = parseSteps(words.length ? words.join("\n") : await io.stdin(), { snap: values.snap, readSvg: io.readSvg });
+    const read = parseSteps(words.length ? words.join("\n") : await io.stdin(), { snap: values.snap, behind: values.behind, readSvg: io.readSvg });
     if (!read.ok) {
       io.err(`${read.line ? `Line ${read.line}: ` : ""}${read.error}${/[.!?]$/.test(read.error) ? "" : "."} Nothing was done.`);
       return 1;
     }
     for (const s of read.steps) lines.set(s.line, s.text);
-    call = { agent, do: "run", steps: read.steps, ...(values.snap !== undefined && { snap: values.snap }) };
+    call = { agent, do: "run", steps: read.steps, ...(values.snap !== undefined && { snap: values.snap }), ...(values.behind !== undefined && { behind: values.behind }) };
   }
   const answer = await follow(agent, call, io);
   if ("refused" in answer) return printRefusal(answer.refused, io);
@@ -322,11 +329,12 @@ export async function runDesktop(args: string[], io: DesktopIo): Promise<number>
   const parsed = parse(args);
   const verb = parsed.positionals[0];
   const agent = agentOf(io.caller);
+  if (parsed.values.behind !== undefined && verb !== "do" && verb !== "see") throw usageError("desktop", "--behind works with see and do only", USAGE);
   if (verb === "wait") return wait(agent, parsed.values.timeout ?? WAIT_DEFAULT, io);
   if (verb === "do") return doSteps(agent, parsed, io);
   if (verb === "picture") return picture(agent, io);
   let call: AgentCall;
-  if (verb === "see") call = { agent, do: "see", image: !parsed.values["no-image"], ...areaOf(parsed.values) };
+  if (verb === "see") call = { agent, do: "see", image: !parsed.values["no-image"], ...areaOf(parsed.values), ...(parsed.values.behind !== undefined && { behind: parsed.values.behind }) };
   else if (verb === "release") call = { agent, do: "release" };
   else if (verb === "click" || verb === "drag" || verb === "scroll" || verb === "type" || verb === "key") call = { agent, do: "act", act: actOf(verb, parsed) };
   else throw usageError("desktop", verb ? `unknown verb ${JSON.stringify(verb.slice(0, 40))}` : "which verb?", USAGE);

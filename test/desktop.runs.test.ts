@@ -4,7 +4,7 @@ import { badSteps } from "../src/desktop/desktop.gate.ts";
 import type { ActResult, Agent, Ask, Named, Probe, Reason, RunView, Step, StepAct } from "../src/desktop/desktop.types.ts";
 import { runText } from "../src/desktop/desktop.look.ts";
 import { REFUSAL_TEXT } from "../src/desktop/desktop.words.ts";
-import { halfDone, inList, refusal } from "../src/server/desktop.say.ts";
+import { halfDone, inList, lookBehind as toldBehind, refusal } from "../src/server/desktop.say.ts";
 import { A, B, makeRig, moving, NEVER, probeOf, type Rig, see, settle, target, wait, why } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -46,9 +46,9 @@ function onScreen(r: Rig, over: Record<string, Partial<Probe>> = {}) {
   return over;
 }
 
-const run = (r: Rig, steps: Step[], o: { agent?: Agent; snap?: string; signal?: AbortSignal } = {}) => {
-  expect(badSteps(steps, o.snap)).toBeNull();
-  return r.broker.agent({ agent: o.agent ?? A, do: "run", steps, ...(o.snap ? { snap: o.snap } : {}) }, o.signal);
+const run = (r: Rig, steps: Step[], o: { agent?: Agent; snap?: string; behind?: string; signal?: AbortSignal } = {}) => {
+  expect(badSteps(steps, o.snap, o.behind)).toBeNull();
+  return r.broker.agent({ agent: o.agent ?? A, do: "run", steps, ...(o.snap ? { snap: o.snap } : {}), ...(o.behind ? { behind: o.behind } : {}) }, o.signal);
 };
 const goOn = (r: Rig, agent = A) => r.broker.agent({ agent, do: "rest" });
 const more = (r: Rig, id: string, after = 0, signal?: AbortSignal) => r.broker.agent({ agent: A, do: "more", run: id, after }, signal);
@@ -177,10 +177,9 @@ test("case 9: a named button moved by a layout shift is found again and pressed 
 });
 
 /** One step on a thing found by name while the screen turns into `turns`. */
-async function during(first: Probe, turns: Probe[], s: Step) {
-  const r = makeRig();
+async function during(first: Probe, turns: Probe[], s: Step, r = makeRig(), behind?: string) {
   const got = moving(r, first, turns);
-  const going = run(r, [s]);
+  const going = run(r, [s], { behind });
   await r.rig.advance(6_000);
   const list = listOf(await going);
   return { came: reason(list) ?? "ok", note: list.done[0]?.note, pressed: got.length, finds: r.rig.count("find") };
@@ -753,6 +752,533 @@ test("a field that shows something else ends the list as begun",async () => {
   const got = listOf(await run(r, [doing({ verb: "fill", at: { name: "Name" }, text: "Rina" }), press("Reload")]));
   expect(got.stop!.why).toMatchObject({ refused: "not-as-typed", typed: 4, began: true });
   expect(why(await goOn(r))).toBe("see-first");
+});
+
+/** A rig whose program behind is Mail, while Safari is in front. As the helper: only a request that names the window gets there. */
+function behindRig(over: Parameters<typeof onScreen>[1] = {}) {
+  const r = makeRig(), mail = { ...r.rig.front, windowId: 7 };
+  onScreen(r, over);
+  r.rig.front = { pid: 9, app: "Safari", bundleId: "com.apple.safari", title: "Start", windowId: 3 };
+  r.rig.on.front = ({ behind }) => ({ front: behind ? mail : r.rig.front });
+  r.rig.on.see = ({ behind }) => {
+    const { app, bundleId, windowId, title } = behind ? mail : r.rig.front;
+    return { snap: { id: `snap-${r.rig.count("see")}`, app, bundleId, windowId, title, display: {}, nodes: [], view: { frame: { x: 0, y: 0, w: 1200, h: 800 }, px: [600, 400] }, image: "cGlj" } };
+  };
+  return { r, mail, about: () => r.rig.calls.filter((c) => ["front", "find", "settle", "probe", "act", "see"].includes(c.m)) };
+}
+const PINNED = { pid: 1, windowId: 7 };
+
+test("behind: the program is named once, and every request after that names its window", async () => {
+  const { r, about } = behindRig();
+  r.rig.probe = probeOf("Reload", { target: target("Reload", { role: "AXTextField" }) });
+  const got = listOf(await run(r, [press("Name"), doing({ verb: "type", text: "Rina" }), waitFor("Saved", 1_000), press("Reload")], { behind: "Mail" }));
+  expect(got.stop).toBeUndefined();
+  expect(got.snap).toBeDefined();
+  const [first, ...others] = about();
+  expect(first).toMatchObject({ m: "front", fields: { behind: "Mail" } });
+  expect(new Set(others.map((c) => c.m))).toEqual(new Set(["front", "find", "settle", "probe", "act", "see"]));
+  for (const c of others) expect([c.m, c.fields.behind]).toEqual([c.m, PINNED]);
+  // Never an action without its probe: each act expects what the probe before it saw.
+  const order = others.filter((c) => c.m === "probe" || c.m === "act").map((c) => c.m);
+  expect(order).toEqual(["probe", "act", "probe", "act", "probe", "act"]);
+  expect(r.rig.opened).toEqual([]);
+});
+
+test("case 11: a list without it sends no such field", async () => {
+  const r = makeRig();
+  onScreen(r);
+  await run(r, [press("Name"), press("Reload")]);
+  expect(r.rig.calls.filter((c) => "behind" in c.fields)).toEqual([]);
+  expect(r.rig.calls.find((c) => c.m === "front")!.fields).toEqual({});
+  expect(Object.keys(r.rig.last("act")!)).toEqual(["act", "expect"]);
+});
+
+test("case 3: a risky name behind is asked with its program's name; No presses nothing, after Yes the rest stays in that window", async () => {
+  for (const answer of [true, false]) {
+    const { r, about } = behindRig();
+    const got = listOf(await run(r, [press("Name"), press("Delete"), press("Close")], { behind: "Mail" }));
+    expect(got.stop).toMatchObject({ why: { held: { name: "Delete", app: "Mail", risk: "delete" } } });
+    const left = lines(got.left);
+    expect(left).toHaveLength(2);
+    r.broker.answer(r.broker.view().ask!.id, answer);
+    await wait(r);
+    const before = about().length, then = listOf(await goOn(r));
+    expect([lines(then.done), reason(then)]).toEqual(answer ? [left, null] : [[], "denied"]);
+    expect(pressed(r)).toBe(answer ? 3 : 1);
+    for (const c of about().slice(before)) expect([c.m, c.fields.behind]).toEqual([c.m, PINNED]);
+  }
+});
+
+test("case 4: a protected program behind is asked for every action, one agents may not touch is refused", async () => {
+  const over = { app: "Terminal", bundleId: "com.apple.Terminal" };
+  const terminal = behindRig({ Reload: over });
+  expect(listOf(await run(terminal.r, [press("Reload")], { behind: "Terminal" })).stop).toMatchObject({ why: { held: { app: "Terminal", risk: "protected-app" } } });
+  const never = behindRig({ OK: { app: "SecurityAgent", bundleId: "com.apple.SecurityAgent" } });
+  expect(reason(listOf(await run(never.r, [press("OK")], { behind: "SecurityAgent" })))).toBe("never");
+  expect([pressed(terminal.r), pressed(never.r)]).toEqual([0, 0]);
+});
+
+test("case 1 and 10: a program that is not there: the helper's sentence, and nothing else is asked for", async () => {
+  for (const said of ['"Mail" is not running.', '"Mail" has no window on the screen.']) {
+    const { r, about } = behindRig();
+    r.rig.on.front = () => Promise.reject(new HelperError("bad-input", said));
+    const got = listOf(await run(r, [press("Name")], { behind: "Mail" }));
+    expect(got.stop?.why).toEqual({ ok: false, refused: "bad-input", message: said });
+    expect(about().map((c) => c.m)).toEqual(["front"]);
+    expect(r.rig.opened).toEqual([]);
+  }
+});
+
+test("case 5: a target behind that became another one is searched once more by name, never asked about and never pressed", async () => {
+  const { r } = behindRig();
+  const other = probeOf("Name", { target: target("Delete") });
+  expect(await during(probeOf("Name"), [other], press("Name"), r, "Mail")).toMatchObject({ came: "changed", pressed: 0, finds: 2 });
+  expect(r.broker.view().ask).toBeNull();
+  expect(r.rig.count("card")).toBe(0);
+  expect(r.rig.count("act")).toBe(1); // the one the helper refused
+});
+
+test("case 5: the same target behind with another text in its row is judged again in its window and pressed once", async () => {
+  const { r } = behindRig();
+  const name = (row: string) => probeOf("Name", { target: target("Name", { row: [row] }) });
+  expect(await during(name("1 word"), [name("2 words")], press("Name"), r, "Mail")).toEqual({ came: "ok", note: undefined, pressed: 1, finds: 1 });
+  const sent = r.rig.calls.filter((c) => c.m === "probe" || c.m === "act");
+  expect(sent.map((c) => [c.m, c.fields.behind])).toEqual([["probe", PINNED], ["act", PINNED], ["probe", PINNED], ["act", PINNED]]);
+  expect(sent[3]!.fields.expect).not.toBe(sent[1]!.fields.expect); // the press is for what the second look saw
+});
+
+test("behind: what the program did not confirm is done with a note, a field that shows something else is not", async () => {
+  const { r } = behindRig({ Name: { target: target("Name", { role: "AXTextField" }) } });
+  const fill = () => doing({ verb: "fill", at: { name: "Name" }, text: "Rina" });
+  const note = "sent; the program did not confirm it";
+  for (const [answer, step, expected] of [
+    [{ confirmed: false }, () => press("Reload"), { note }], [{ confirmed: true }, () => press("Reload"), {}],
+    [{ typed: 4, same: true }, fill, {}], [{ typed: 4, same: null }, fill, { note }],
+  ] as const) {
+    r.rig.on.act = () => ({ ...answer });
+    const s = step();
+    expect(listOf(await run(r, [s], { behind: "Mail" })).done).toEqual([{ line: s.line, ...expected }]);
+  }
+  r.rig.on.act = () => ({ typed: 4, same: false });
+  expect(reason(listOf(await run(r, [fill()], { behind: "Mail" })))).toBe("not-as-typed");
+});
+
+test("behind: nothing in the window has the keyboard, or the engine finds no way: its own words", async () => {
+  const { r } = behindRig();
+  r.rig.on.probe = () => Promise.reject(new HelperError("not-found", "Nothing in this window has the keyboard."));
+  const got = listOf(await run(r, [doing({ verb: "key", keys: "tab" })], { behind: "Mail" }));
+  expect(got.stop!.why).toMatchObject({ refused: "not-found", message: "Nothing in this window has the keyboard." });
+  expect(pressed(r)).toBe(0);
+});
+
+test("case 9: the window is gone between two steps: changed, and nothing is sent", async () => {
+  const { r } = behindRig();
+  const find = r.rig.on.find!;
+  r.rig.on.find = (f) => (pressed(r) ? Promise.reject(new HelperError("changed", "The screen changed.")) : find(f));
+  const got = listOf(await run(r, [press("Name"), press("Close")], { behind: "Mail" }));
+  expect([reason(got), lines(got.done), pressed(r)]).toEqual(["changed", [1], 1]);
+});
+
+test("case 7 and 8: a Stop or the owner's mouse during a step behind ends the list, and nothing more is sent", async () => {
+  for (const ev of ["stop", "owner"] as const) {
+    const { r } = behindRig();
+    r.rig.on.act = () => (r.rig.emit({ ev }), Promise.reject(new HelperError(ev === "stop" ? "stopped" : "paused", "ended", undefined, { began: true })));
+    const got = listOf(await run(r, [press("Name"), press("Close")], { behind: "Mail" }));
+    expect([reason(got), pressed(r)]).toEqual([ev === "stop" ? "stopped" : "paused", 1]);
+  }
+});
+
+// ---- the owner's hand while a list works behind (task #350, its cases by number) ----
+
+const hand = (r: Rig) => r.rig.emit({ ev: "owner" });
+/** Time passes while he keeps moving the mouse, as the helper tells it. */
+async function moves(r: Rig, ms: number) {
+  for (let left = ms; left > 0; left -= 250) {
+    hand(r);
+    await r.rig.advance(Math.min(250, left), 50);
+  }
+}
+/** When each press went out, from now on. */
+function pressTimes(r: Rig): number[] {
+  const at: number[] = [], start = r.rig.now();
+  r.rig.on.act = () => (at.push(r.rig.now() - start), {});
+  return at;
+}
+const helperPaused = () => Promise.reject(new HelperError("paused", "The owner has the mouse."));
+
+test("hand 1 and 10: he moves all the time while a list works behind: every step goes out, a wait keeps its length, the state is working", async () => {
+  const { r } = behindRig();
+  const at = pressTimes(r);
+  const going = run(r, [press("Name"), rest(800), press("Close"), rest(5_000), press("Reload")], { behind: "mail" });
+  await moves(r, 400);
+  expect(r.broker.view()).toMatchObject({ state: "working", behind: "Mail", user: A }); // the program's own name
+  await moves(r, 7_000);
+  const got = listOf(await going);
+  expect([got.stop, lines(got.done), at]).toEqual([undefined, [1, 2, 3, 4, 5], [0, 800, 5_800]]);
+  expect(got.snap).toBeDefined();
+  expect(r.broker.view()).toMatchObject({ state: "working", behind: "Mail" }); // its next call may come at once
+  await r.broker.agent({ agent: A, do: "release" });
+  expect(r.broker.view()).toMatchObject({ state: "ready", behind: null });
+});
+
+test("hand 1: he moves while a step behind waits on the helper: that step goes out", async () => {
+  for (const m of ["front", "find", "probe", "act"] as const) {
+    const { r } = behindRig();
+    const own = r.rig.on[m] ?? (() => ({}));
+    r.rig.on[m] = (f) => (hand(r), own(f));
+    expect([m, listOf(await run(r, [press("Name"), press("Close")], { behind: "Mail" })).stop, pressed(r)]).toEqual([m, undefined, 2]);
+  }
+});
+
+test("hand 2: a list in front ends at once with paused, and the page shows no program behind", async () => {
+  const r = makeRig();
+  onScreen(r);
+  const going = run(r, [press("Name"), rest(3_000), press("Close")]);
+  await settle();
+  hand(r);
+  expect(r.broker.view()).toMatchObject({ state: "paused", behind: null });
+  const got = listOf(await going); // the clock stands still
+  expect([reason(got), lines(got.left), pressed(r)]).toEqual(["paused", [2, 3], 1]);
+});
+
+test("hand 3: what was asked for in front before his hand is paused, although a list behind ran for longer than his quiet time", async () => {
+  const { r } = behindRig();
+  const snap = await see(r);
+  const behind = run(r, [press("Name"), rest(3_500), rest(3_500)], { behind: "Mail" });
+  const list = run(r, [press("Close")]);
+  const single = r.broker.agent({ agent: A, do: "act", act: { verb: "click", snap, at: { ref: 1 } } });
+  const look = r.broker.agent({ agent: A, do: "see", image: false });
+  await r.rig.advance(1_000);
+  hand(r);
+  await r.rig.advance(5_500);
+  const looks = r.rig.count("see");
+  await r.rig.advance(1_000);
+  expect(listOf(await behind).stop).toBeUndefined();
+  expect(reason(listOf(await list))).toBe("paused");
+  expect([why(await single), why(await look)]).toEqual(["paused", "paused"]);
+  expect([pressed(r), r.rig.count("see") - looks]).toEqual([1, 1]); // the look at the end of the list behind
+  expect(why(await r.broker.agent({ agent: A, do: "see", image: false }))).toBe("ok"); // asked for after it
+});
+
+test("hand 4: 1 s after his hand a new list behind starts at once, one in front is paused", async () => {
+  const { r } = behindRig();
+  await see(r);
+  hand(r);
+  await r.rig.advance(1_000);
+  expect(why(await run(r, [press("Name")]))).toBe("paused");
+  expect(why(await wait(r))).toBe("paused"); // its last call was in front
+  expect(r.broker.view()).toMatchObject({ state: "paused", behind: null });
+  expect(listOf(await run(r, [press("Name")], { behind: "Mail" })).stop).toBeUndefined();
+  expect(await wait(r)).toEqual({ ok: true });
+  expect(why(await r.broker.agent({ agent: A, do: "see", image: false }))).toBe("paused"); // nothing opened the way for the front
+  expect(why(await wait(r))).toBe("paused");
+});
+
+test("hand 5: the helper refuses a step behind because he is in that program: everything waits 5 s, then the rest goes on", async () => {
+  const { r } = behindRig();
+  r.rig.on.act = () => (pressed(r) === 2 ? helperPaused() : {});
+  const got = listOf(await run(r, [press("Name"), press("Close"), press("Reload")], { behind: "Mail" }));
+  expect([reason(got), lines(got.left)]).toEqual(["paused", [2, 3]]);
+  expect(r.broker.view()).toMatchObject({ state: "paused", behind: "Mail" });
+  await r.rig.advance(4_000);
+  expect([why(await goOn(r)), why(await wait(r))]).toEqual(["paused", "paused"]);
+  await r.rig.advance(1_000);
+  expect(await wait(r)).toEqual({ ok: true });
+  const then = listOf(await goOn(r));
+  expect([then.stop, lines(then.done)]).toEqual([undefined, [2, 3]]);
+  // A call in front waits for it too.
+  r.rig.on.act = helperPaused;
+  await run(r, [press("Name")], { behind: "Mail" });
+  expect(why(await r.broker.agent({ agent: A, do: "see", image: false }))).toBe("paused");
+});
+
+test("hand 7: a look made behind stays good behind after his hand, and is never good in front", async () => {
+  const { r } = behindRig();
+  const one = () => doing({ verb: "click", at: { ref: 1 } });
+  const { snap } = listOf(await run(r, [press("Name")], { behind: "Mail" }));
+  hand(r);
+  expect(listOf(await run(r, [one()], { behind: "Mail", snap: snap!.id })).stop).toBeUndefined();
+  const next = listOf(await run(r, [press("Name")], { behind: "Mail" })).snap!;
+  await r.rig.advance(6_000);
+  const before = r.rig.calls.length;
+  const single = { verb: "click", snap: next.id, at: { ref: 1 } } as const;
+  const told = (to: string) => ({ ok: false, refused: "bad-input", message: expect.stringContaining(`That look was made behind other windows. Add --behind "Mail"${to}. `) });
+  expect(await r.broker.agent({ agent: A, do: "act", act: single })).toEqual(told(" to desktop do") as never);
+  expect(why(await r.broker.agent({ agent: A, do: "act", act: { ...single, snap: `find-${r.rig.count("find")}` } }))).toBe("see-first"); // its last search
+  expect(await r.broker.agent({ agent: A, do: "see", image: false, area: { snap: next.id, px: [0, 0, 9, 9] } })).toEqual(told("") as never);
+  expect(await run(r, [one()], { snap: next.id })).toEqual(told(" to desktop do") as never);
+  expect(r.rig.calls).toHaveLength(before);
+});
+
+// ---- a look behind, then its numbers (task #352, its cases by number) ----
+
+const seeBehind = (r: Rig, o: { behind?: string; area?: { snap: string; px: [number, number, number, number] } } = {}) => r.broker.agent({ agent: A, do: "see", image: true, behind: "Mail", ...o });
+const clickRef = (): Step => doing({ verb: "click", at: { ref: 12 } });
+async function lookBehind(r: Rig, behind = "Mail") {
+  const got = await seeBehind(r, { behind });
+  if (!got.ok || !got.snap) throw new Error(`no look: ${JSON.stringify(got)}`);
+  return got.snap;
+}
+
+test("look 1 and 3: a look behind asks only for that window, his mouse does not end it, and its number is pressed there once", async () => {
+  const { r, mail, about } = behindRig();
+  const own = r.rig.on.see!;
+  r.rig.on.front = () => (hand(r), { front: mail });
+  r.rig.on.see = (f) => (hand(r), own(f));
+  const first = await lookBehind(r, "mail");
+  expect(first).toMatchObject({ app: "Mail", windowId: 7, image: "cGlj" });
+  expect(about().map((c) => [c.m, c.fields])).toEqual([["front", { behind: "mail" }], ["see", { image: true, behind: PINNED }]]);
+  expect(r.broker.view()).toMatchObject({ state: "working", behind: "Mail", seen: { app: "Mail" } });
+  expect(await wait(r)).toEqual({ ok: true });
+
+  const area = { snap: first.id, px: [0, 0, 9, 9] as [number, number, number, number] };
+  expect(why(await seeBehind(r, { area }))).toBe("ok");
+  expect(r.rig.last("see")).toEqual({ image: true, area, behind: PINNED });
+  const { id } = await lookBehind(r);
+  expect(listOf(await run(r, [clickRef()], { behind: "Mail", snap: id })).stop).toBeUndefined();
+  expect(pressed(r)).toBe(1);
+  expect(r.rig.last("act")).toMatchObject({ act: { snap: id, at: { ref: 12 } }, behind: PINNED });
+});
+
+test("look 2 and 9: no such program or window, or one agents may never use: said, and nothing else is asked for", async () => {
+  for (const said of ['"Mail" is not running.', '"Mail" has no window on the screen.']) {
+    const { r, about } = behindRig();
+    r.rig.on.front = () => Promise.reject(new HelperError("bad-input", said));
+    expect(await seeBehind(r)).toMatchObject({ ok: false, refused: "bad-input", message: expect.stringContaining(said) });
+    expect(about().map((c) => c.m)).toEqual(["front"]);
+  }
+  for (const byHelper of [true, false]) {
+    const { r, mail, about } = behindRig();
+    r.rig.on.front = () => (byHelper ? Promise.reject(new HelperError("never", "never")) : { front: { ...mail, app: "SecurityAgent", bundleId: "com.apple.SecurityAgent" } });
+    expect(why(await seeBehind(r, { behind: "SecurityAgent" }))).toBe("never");
+    expect(about().map((c) => c.m)).toEqual(["front"]);
+  }
+});
+
+test("look 4 and 6: a number counts only in the window it was read in, whether the look was made in front or behind", async () => {
+  for (const front of [false, true]) {
+    for (const moved of [false, true]) {
+      const { r, mail } = behindRig(), safari = r.rig.front;
+      if (front) r.rig.front = mail;
+      const snap = front ? await see(r) : (await lookBehind(r)).id;
+      r.rig.front = safari;
+      if (moved) mail.windowId = 8;
+      const got = listOf(await run(r, [clickRef()], { behind: "Mail", snap }));
+      const probes = r.rig.count("probe"), end = reason(got);
+      expect({ front, moved, end, probes, pressed: pressed(r) }).toEqual({ front, moved, end: moved ? "see-first" : null, probes: moved ? 0 : 1, pressed: moved ? 0 : 1 });
+    }
+  }
+  const { r, mail } = behindRig();
+  const { id } = await lookBehind(r);
+  mail.windowId = 8;
+  expect(why(await seeBehind(r, { area: { snap: id, px: [0, 0, 9, 9] } }))).toBe("see-first");
+  expect(r.rig.count("see")).toBe(1);
+});
+
+test("look 5: a forgotten --behind is told at once, also while his hand holds the front, and costs nothing that was kept", async () => {
+  const { r } = behindRig();
+  expect(reason(listOf(await run(r, [press("Name"), press("Send")], { behind: "Mail" })))).toBe("held");
+  yes(r);
+  const { id: snap } = await lookBehind(r), before = r.rig.calls.length;
+  hand(r);
+  expect(why(await run(r, [clickRef()], { snap }))).toBe("bad-input");
+  expect(why(await r.broker.agent({ agent: A, do: "act", act: { verb: "click", snap, at: { ref: 12 } } }))).toBe("bad-input");
+  expect([r.rig.calls.length, pressed(r)]).toEqual([before, 1]);
+  expect(lines(listOf(await goOn(r)).done)).toHaveLength(1);
+});
+
+test("look 7: a pixel stays with the window in front", () => {
+  const pixel = doing({ verb: "click", at: { px: [300, 200] } });
+  expect(badSteps([clickRef(), pixel], "snap-1", "Mail")).toEqual({ line: pixel.line, what: "This works only in the window in front. Leave out --behind." });
+});
+
+test("look 10: a Stop during a look behind ends it at once, and the look before it is void", async () => {
+  for (const m of ["front", "see"] as const) {
+    const { r } = behindRig();
+    const { id: snap } = await lookBehind(r), own = r.rig.on[m]!;
+    r.rig.on[m] = () => new Promise(() => {});
+    const going = seeBehind(r);
+    await settle();
+    r.broker.stop();
+    expect(why(await going)).toBe("stopped"); // the clock stands still
+    r.rig.on[m] = own;
+    await r.broker.allow(true);
+    expect(reason(listOf(await run(r, [clickRef()], { snap, behind: "Mail" })))).toBe("see-first");
+    expect(pressed(r)).toBe(0);
+  }
+});
+
+test("look 11: a look without it asks for what it always did", async () => {
+  const { r, about } = behindRig();
+  await see(r);
+  expect(about().map((c) => [c.m, c.fields])).toEqual([["see", { image: true }]]);
+});
+
+test("hand 7: a key in front never leans on a look made behind, but takes its own", async () => {
+  const { r } = behindRig();
+  await run(r, [press("Name")], { behind: "Mail" });
+  r.rig.on.front = () => ({ front: r.rig.front });
+  r.rig.probe = probeOf("Search", { pid: 9, app: "Safari", bundleId: "com.apple.safari" });
+  expect(r.rig.count("see")).toBe(1); // snap-1, made behind
+  expect(listOf(await run(r, [doing({ verb: "key", keys: "tab" })])).stop).toBeUndefined();
+  expect(r.rig.last("act")).toMatchObject({ act: { snap: "snap-2" } });
+});
+
+for (const [name, how, want] of [
+  ["Stop", (r: Rig) => r.broker.stop(), "stopped"],
+  ["Esc", (r: Rig) => r.rig.emit({ ev: "stop" }), "stopped"],
+  ["a locked screen", (r: Rig) => r.rig.emit({ ev: "screen", locked: true }), "locked"],
+  ["a lost connection", (r: Rig) => r.rig.die(), "helper"],
+  ["a release", (r: Rig) => r.broker.agent({ agent: A, do: "release" }), "see-first"],
+] as const) {
+  test(`hand 8: ${name} during a list behind ends it at once, also when he moved just before and after it`, async () => {
+    for (const moved of [false, true]) {
+      const { r } = behindRig();
+      const going = run(r, [press("Name"), rest(3_000), press("Close")], { behind: "Mail" });
+      await settle();
+      if (moved) hand(r);
+      void how(r);
+      if (moved) hand(r);
+      expect(reason(listOf(await going))).toBe(want); // the clock stands still
+      await r.rig.advance(4_000);
+      expect(pressed(r)).toBe(1);
+      expect(r.broker.view().behind).toBe(want === "locked" || want === "helper" ? "Mail" : null); // these two keep the Mac for it
+    }
+  });
+}
+
+test("hand 9: his click on Yes also moves the mouse: the step behind goes out without waiting", async () => {
+  const { r } = behindRig();
+  const got = listOf(await run(r, [press("Name"), press("Send")], { behind: "Mail" }));
+  expect(reason(got)).toBe("held");
+  const { id } = r.broker.view().ask!;
+  hand(r);
+  r.rig.emit({ ev: "card", ask: id, yes: true });
+  hand(r);
+  expect(await wait(r)).toEqual({ ok: true });
+  const then = listOf(await goOn(r));
+  expect([then.stop, lines(then.done), pressed(r)]).toEqual([undefined, [2], 2]);
+});
+
+test("the next in line that wants to work behind gets the Mac while he goes on moving", async () => {
+  const { r } = behindRig();
+  await see(r);
+  expect(why(await run(r, [press("Name")], { agent: B, behind: "Mail" }))).toBe("busy");
+  await r.broker.agent({ agent: A, do: "release" });
+  hand(r);
+  expect(await wait(r, B)).toEqual({ ok: true });
+  expect(r.broker.view()).toMatchObject({ state: "working", user: B, behind: null }); // no window of its own found yet
+  await run(r, [press("Name")], { agent: B, behind: "Mail" });
+  expect(r.broker.view().behind).toBe("Mail");
+});
+
+// ---- what the page and the agent read about work behind (task #354, its cases by number) ----
+
+/** Safari behind; any other name is a program that is not running. */
+function safariRig() {
+  const { r } = behindRig();
+  const safari = { pid: 1, app: "Safari", bundleId: "com.apple.Safari", title: "Start", windowId: 7 };
+  r.rig.on.front = ({ behind }) => {
+    if (typeof behind === "string" && behind.toLowerCase() !== "safari") return Promise.reject(new HelperError("other-app", "not running"));
+    return { front: behind ? safari : r.rig.front };
+  };
+  return r;
+}
+const lookAt = (r: Rig, behind?: string, area?: { snap: string; px: [number, number, number, number] }) => r.broker.agent({ agent: A, do: "see", image: true, ...(behind === undefined ? {} : { behind }), ...(area ? { area } : {}) });
+const textOf = (got: ActResult) => (got.ok || "held" in got ? "" : got.message);
+const AGAIN = (name: string) => `Run \`desktop see --behind "${name}"\``;
+
+test("#354 case 1 and 2: the page names a program only once its window was found, and by its own name", async () => {
+  const r = safariRig();
+  const foo = await lookAt(r, "Foo");
+  expect([why(foo), textOf(foo).includes(AGAIN("Foo")), r.broker.view().behind]).toEqual(["other-app", true, null]);
+  const front = r.rig.on.front!;
+  let answer = () => {};
+  r.rig.on.front = (fields) => new Promise((done) => (answer = () => done(front(fields) as Record<string, unknown>)));
+  const going = lookAt(r, "safari");
+  await settle();
+  expect(r.broker.view().behind).toBeNull(); // asked for, not found yet
+  answer();
+  expect((await going).ok).toBe(true);
+  expect(r.broker.view().behind).toBe("Safari");
+});
+
+test("#354 case 3 and 10: a refused look keeps the program before it, never the agent's words; nothing is left after it ends", async () => {
+  for (const end of [(r: Rig) => r.broker.agent({ agent: A, do: "release" }), (r: Rig) => r.broker.stop()]) {
+    const r = safariRig();
+    await lookAt(r, "Safari");
+    expect(why(await lookAt(r, "Foo"))).toBe("other-app");
+    expect(r.broker.view().behind).toBe("Safari");
+    await end(r);
+    expect(r.broker.view().behind).toBeNull();
+  }
+});
+
+test("#354 case 4 and 5: an old look behind sends the agent to the look behind, in front the text is as before", async () => {
+  const list = async (behind?: string) => listOf(await run(safariRig(), [doing({ verb: "click", at: { ref: 3 } })], { snap: "old", behind }));
+  const behind = await list("safari");
+  expect(behind.behind).toBe("Safari");
+  expect(behind.stop!.why).toMatchObject({ refused: "see-first", message: `The screen changed. ${AGAIN("Safari")} and choose again.` });
+  expect(runText(behind, new Map(), false)).toContain('desktop see --behind "Safari"');
+  const front = await list();
+  expect(front.stop!.why).toMatchObject({ refused: "see-first", message: "The screen changed." });
+  expect(front).not.toHaveProperty("behind");
+  const r = safariRig(), area = { snap: "old", px: [0, 0, 1, 1] as [number, number, number, number] };
+  expect(textOf(await lookAt(r, "Safari", area))).toBe(`The screen changed. ${AGAIN("Safari")} and choose again.`);
+  expect(textOf(await lookAt(r, undefined, area))).toBe(refusal("see-first").message);
+});
+
+test("#354 case 6: the next line after a silent helper names the look behind", async () => {
+  const r = safariRig();
+  r.rig.on.probe = () => Promise.reject(new HelperError("helper", "silent"));
+  const got = listOf(await run(r, [press("Name")], { behind: "safari" }));
+  const text = runText(got, new Map(), false);
+  expect(text).toContain('Next: look with claude-manager desktop see --behind "Safari", then send what is still needed as a new list.');
+  expect(text.match(/desktop see/g)).toHaveLength(1);
+});
+
+test("#354 case 7: any words for a program stay one cut name between two quotes", async () => {
+  const got = textOf(await lookAt(safariRig(), `a"b\u0007c\n\`d\`$(e)\\ ${"x".repeat(300)}`));
+  const name = /`desktop see --behind "([^"`]*)"`/.exec(got)?.[1];
+  expect(name).toStartWith("a b c d (e) xxx");
+  expect(Array.from(name!)).toHaveLength(100);
+  expect(toldBehind(refusal("see-first"), '"\n')).toMatchObject({ message: `The screen changed. ${AGAIN("<app>")} and choose again.` });
+});
+
+test("#354 case 8 and 9: wait is about the kept rest, whatever was looked at since", async () => {
+  for (const [behind, expected] of [["Safari", "ok"], [undefined, "paused"]] as const) {
+    const r = behind ? safariRig() : makeRig();
+    if (!behind) onScreen(r);
+    expect(reason(listOf(await run(r, [press("Send")], { behind })))).toBe("held");
+    yes(r);
+    await lookAt(r, behind === undefined ? "Safari" : undefined);
+    hand(r);
+    expect([behind, why(await wait(r))]).toEqual([behind, expected]);
+  }
+});
+
+test("#354 paused: the look it asks for after the wait is the one behind, in front the plain one", async () => {
+  const r = safariRig();
+  r.rig.on.act = helperPaused;
+  const text = 'The owner has the mouse. 0 characters were typed. Run `desktop wait`, then `desktop see --behind "Safari"`.';
+  expect(listOf(await run(r, [press("Name")], { behind: "safari" })).stop!.why).toMatchObject({ refused: "paused", message: text });
+  expect(textOf(await lookAt(r, "Safari"))).toBe(text);
+  expect(textOf(await lookAt(r))).toBe("The owner has the mouse. 0 characters were typed. Run `desktop wait`, then `desktop see`.");
+});
+
+test("#354 no rest, an unknown list, no picture: the look named is the one behind after a call behind", async () => {
+  const texts = async (r: Rig) => [textOf(await goOn(r)), textOf(await goOn(r)), textOf(await more(r, "nope")), textOf(await r.broker.agent({ agent: A, do: "picture" }))];
+  const expected = (see: string) => {
+    const rest = `There is no rest of a list to go on with. Run \`claude-manager ${see}\` and send the steps that are left.`;
+    return [rest, rest, `This list is no longer running. Run \`claude-manager ${see}\`.`, `You have no look to show the picture of. Run \`${see}\`.`];
+  };
+  for (const [behind, see] of [["safari", 'desktop see --behind "Safari"'], [undefined, "desktop see"], ["Foo", "desktop see"]] as const) {
+    const r = safariRig();
+    await lookAt(r, behind);
+    r.rig.emit({ ev: "screen", locked: true }); // the look is void, the Mac stays the agent's
+    r.rig.emit({ ev: "screen", locked: false });
+    expect([behind, await texts(r)]).toEqual([behind, expected(see)]);
+  }
 });
 
 test("the rest is gone after 10 minutes, a new list, a locked screen or a lost connection", async () => {

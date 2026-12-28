@@ -9,40 +9,71 @@ let quietNs: UInt64 = 5_000_000_000
 
 func nowNs() -> UInt64 { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) }
 
-/// One action's right to send input. It ends with the connection it came from, and at its deadline.
-struct Run { let epoch: Int, deadlineNs: UInt64 }
+/// How old the answer may be which program is in front, once the owner's hand makes it matter.
+private let frontNs: UInt64 = 40_000_000
+
+/// One action's right to send input. It ends with the connection it came from, and at its deadline. Belongs to the work queue.
+final class Run {
+  let epoch: Int, hand: Int, deadlineNs: UInt64
+  /// The program it works in when that need not be in front. 0: not known yet, only its name.
+  var behind: pid_t?
+  /// Refused for the owner's hand: it never goes on, also when he is in another program a moment later.
+  fileprivate var refused = false
+  fileprivate init(epoch: Int, hand: Int, deadlineNs: UInt64, behind: pid_t?) { self.epoch = epoch; self.hand = hand; self.deadlineNs = deadlineNs; self.behind = behind }
+}
 
 final class Brake {
   /// A press as the tap saw it; the card asks for these, because only the tap reliably knows which program sent an event.
   struct Press { let type: CGEventType, at: CGPoint, ns: UInt64, pid: Int64, ours: Bool }
 
   private let lock = NSLock()
-  private var stopped = false, locked = false, epoch = 0, lastOwner: UInt64 = 0, told: UInt64 = 0, presses: [Press] = []
+  /// `epoch` counts what ends every action, `hand` the owner's own moves, presses and keys.
+  private var stopped = false, locked = false, epoch = 0, hand = 0, lastOwner: UInt64 = 0, told: UInt64 = 0, presses: [Press] = []
   private var place: CGPoint?, screens: [CGRect] = [], jumpNs: UInt64 = 0, movers: [Int64: UInt64] = [:], ownMoves: (count: Int, at: CGPoint) = (0, .zero)
   /// Called on the tap's thread, so both must return at once.
   var onOwner: (_ tell: Bool) -> Void = { _ in }, onEsc: () -> Void = {}
   var reenable: () -> Void = {}
+  /// Asks macOS which program is in front; nil when it does not say in time. It and its last answer belong to the work queue.
+  var front: () -> pid_t? = { nil }
+  private var inFront: (pid: pid_t?, ns: UInt64)?
 
   private func sync<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
 
   var isStopped: Bool { sync { stopped } }
   func set(stopped v: Bool) { sync { stopped = v; if v { epoch += 1 } } }
   func set(locked v: Bool) { sync { locked = v; if v { epoch += 1 } } }
-  /// Every action asked for until now ends, even when what ended it is over before the action looks: also done by Stop, a lock and the owner's hand.
+  /// Every action asked for until now ends, even when what ended it is over before the action looks: also done by Stop, Esc and a lock.
   func newEpoch() { sync { epoch += 1 } }
-  func run(ms: UInt64) -> Run { sync { Run(epoch: epoch, deadlineNs: nowNs() + ms * 1_000_000) } }
+  func run(ms: UInt64, behind: pid_t? = nil) -> Run { sync { Run(epoch: epoch, hand: hand, deadlineNs: nowNs() + ms * 1_000_000, behind: behind) } }
 
+  private func handWithin(_ ns: UInt64, _ now: UInt64) -> Bool { lastOwner != 0 && now - min(now, lastOwner) < ns }
+  /// The tap saw the owner's hand a moment ago: so it works.
+  var sawHand: Bool { sync { handWithin(1_000_000_000, nowNs()) } }
+
+  /// Throws when nothing may go out. The owner's hand always ends what works in front. What works behind goes on while he is in another program.
   func check(_ run: Run) throws {
-    let now = nowNs()
-    let why: Refused? = sync {
-      if stopped { return Refused(.stopped, "The owner pressed Stop.") }
-      if locked { return Refused(.locked, "The Mac is locked.") }
-      if lastOwner != 0 && now - min(now, lastOwner) < quietNs { return Refused(.paused, "The owner has the mouse.") }
-      if epoch != run.epoch { return Refused(.helper, "The action was ended.") }
-      if now > run.deadlineNs { return Refused(.helper, "The action took too long and was ended.") }
-      return nil
+    let paused = Refused(.paused, "The owner has the mouse.")
+    /// Whether his hand was there within the quiet time or since the run began.
+    func hands() throws -> Bool {
+      let now = nowNs()
+      return try sync { () -> Result<Bool, Refused> in
+        let quiet = handWithin(quietNs, now), moved = hand != run.hand
+        if stopped { return .failure(Refused(.stopped, "The owner pressed Stop.")) }
+        if locked { return .failure(Refused(.locked, "The Mac is locked.")) }
+        if run.behind == nil && quiet { return .failure(paused) }
+        if epoch != run.epoch || run.behind == nil && moved { return .failure(Refused(.helper, "The action was ended.")) }
+        if now > run.deadlineNs { return .failure(Refused(.helper, "The action took too long and was ended.")) }
+        return .success(quiet || moved)
+      }.get()
     }
-    if let why { throw why }
+    guard try hands() || run.refused, let program = run.behind else { return }
+    if !run.refused {
+      // Not under the lock: the tap's thread waits for it.
+      if inFront.map({ nowNs() - $0.ns > frontNs }) ?? true { inFront = (front(), nowNs()) }
+      run.refused = inFront?.pid == nil || inFront?.pid == program
+      _ = try hands() // that may have taken a while
+    }
+    if run.refused { throw paused }
   }
 
   /// Every event the tap sees comes through here.
@@ -61,11 +92,11 @@ final class Brake {
     if type == .mouseMoved && event.getIntegerValueField(.mouseEventDeltaX) == 0 && event.getIntegerValueField(.mouseEventDeltaY) == 0
       && last.map({ hypot(event.location.x - $0.x, event.location.y - $0.y) <= 1 }) ?? true { return }
     if type == .keyDown && event.getIntegerValueField(.keyboardEventKeycode) == escKey {
-      sync { stopped = true; lastOwner = now; epoch += 1 }
+      sync { stopped = true; lastOwner = now; epoch += 1; hand += 1 }
       return onEsc()
     }
     let tell = sync { () -> Bool in
-      lastOwner = now; epoch += 1
+      lastOwner = now; hand += 1
       if told != 0 && now - told < 250_000_000 { return false }
       told = now
       return true

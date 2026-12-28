@@ -150,7 +150,8 @@ final class Hands {
     }
     throw Refused(.permission, "The brake does not see our events, so nothing may act.")
   }
-  private func proveInPlace(_ run: Run) throws {
+  /// The same without going anywhere: for keys, and for steps behind other windows.
+  func proveInPlace(_ run: Run) throws {
     guard let p = CGEvent(source: nil)?.location else { throw Refused(.helper, "macOS did not say where the pointer is.") }
     try prove(p, run)
   }

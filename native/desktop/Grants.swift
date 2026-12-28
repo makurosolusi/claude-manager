@@ -43,10 +43,14 @@ struct World {
   var locked: () -> Bool = screenLocked
   var brakeReady: (Tap, Double) -> Bool = { $0.keep(seconds: $1) }
   var brakeAnew: (Tap, Double) -> Bool = { $0.renew(seconds: $1) }
+  /// For the brake, right before something goes out behind.
+  var front: () -> pid_t? = { frontApp(within: 0.1)?.processIdentifier }
   var ax: () -> Bool = accessibilityWorks
   var screen: (Camera) -> Bool = { CGPreflightScreenCaptureAccess() && $0.works() }
   var ask: (String) -> Void = askGrant
   var eyes: (Camera) -> Eyes = { Eyes($0) }
+  var engine: () -> Background = { BehindEngine() }
+  var whole = WholeTree()
   var lingerSeconds = 10.0
 }
 var world = World()

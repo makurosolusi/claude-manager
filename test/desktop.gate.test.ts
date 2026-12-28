@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { askKey, badInput, badSteps, detailOf, differing, judge, leansOnAround, nameOf,neverApp, parseKeys, protectedApp } from "../src/desktop/desktop.gate.ts";
+import { askKey, badInput, badSteps, CLIPBOARD_BEHIND, detailOf, differing, judge, leansOnAround, nameOf,neverApp, parseKeys, protectedApp } from "../src/desktop/desktop.gate.ts";
 import type { Act, Agent, Probe, Step, Target } from "../src/desktop/desktop.types.ts";
 
 const A: Agent = { id: "a-1", name: "Ana" };
@@ -556,6 +556,16 @@ describe("badSteps", () => {
       expect(badSteps([s], "s1")).toBeNull();
       expect(badSteps([s])).toMatchObject({ line: 1, what: expect.stringContaining("--snap") });
     }
+  });
+
+  test("behind other windows the clipboard is left alone; in front it is used as before", () => {
+    const list = (keys: string) => [step({ do: "pause", ms: 1 }), act({ verb: "key", keys }, { line: 2 })];
+    for (const keys of ["cmd+c", "cmd+x", "cmd+v", "Command+C", "cmd+shift+v", "opt+cmd+c", "ctrl+cmd+x", "cmd+opt+shift+v"]) {
+      expect(badSteps(list(keys), undefined, "Notes")).toEqual({ line: 2, what: CLIPBOARD_BEHIND });
+      expect(badSteps(list(keys))).toBeNull();
+    }
+    for (const keys of ["cmd+a", "cmd+b", "cmd+shift+b", "ctrl+c", "shift+v", "c"]) expect(badSteps(list(keys), undefined, "Notes")).toBeNull();
+    expect(badSteps(list("hyper+c"), undefined, "Notes")).toMatchObject({ line: 2, what: expect.stringContaining("Unknown key") });
   });
 
   test("the size of the list, and the line of a bad step", () => {

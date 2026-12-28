@@ -1,5 +1,5 @@
 // The lines of `claude-manager desktop do` as checked steps, or the first bad line. Pure.
-import { badSteps } from "./desktop.gate.ts";
+import { badSteps, BEHIND_ONLY } from "./desktop.gate.ts";
 import { pathToStrokes, svgToPath } from "./desktop.path.ts";
 import type { Box, Hold, Kind, Named, Spot, Step, StepAct } from "./desktop.types.ts";
 
@@ -11,6 +11,8 @@ const FORMS = {
   scroll: `scroll "List" 0,300`, drag: `drag "Item" to "Folder"`, draw: `draw "M0 0L10 10" in "Canvas"`, wait: `wait "Done"`,
 };
 type Verb = keyof typeof FORMS;
+/** They need the pointer or the front. */
+const FRONT_VERBS = new Set<string>(["app", "double", "hover", "drag", "draw"] satisfies Verb[]);
 const KINDS = new Set<string>(["button", "link", "field", "checkbox", "radio", "menu", "tab", "row", "image", "text"] satisfies Kind[]);
 const HOLDS = new Set<string>(["shift", "alt", "cmd"] satisfies Hold[]);
 const TIME = /^(\d+(?:\.\d+)?)(ms|s)$/;
@@ -19,7 +21,7 @@ const TWO_NUMBERS = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+),[+-]?(?:\d+(?:\.\d*)?|\.\d+)$
 
 /** at: the word begins with an @ outside quotes. */
 type Word = { v: string; quoted: boolean; at: boolean };
-type Options = { snap?: string; readSvg: (path: string) => string };
+type Options = { snap?: string; behind?: string; readSvg: (path: string) => string };
 type Parsed = Step extends infer S ? S extends Step ? Omit<S, "line" | "text"> : never : never;
 
 const WORD = /[ \t]*(?:((?:"(?:\\.|[^"\\])*"|'[^']*'|[^ \t"'])+)|(["']))/y;
@@ -81,7 +83,7 @@ function reader(all: Word[], o: Options) {
     const where = verb === "type" ? ": type takes one text" : verb === "fill" ? ": fill takes one target and one text" : ` after "${all[all.indexOf(peek()!) - 1]!.v}"`;
     throw new Error(`Too much on this line${where}. Put a text with spaces in quotes.`);
   };
-  return { verb, form, snap: o.snap, readSvg: o.readSvg, peek, next, bare, flag, end };
+  return { verb, form, snap: o.snap, behind: o.behind, readSvg: o.readSvg, peek, next, bare, flag, end };
 }
 type Reader = ReturnType<typeof reader>;
 
@@ -104,6 +106,7 @@ function target(r: Reader, missing = r.form): Spot {
   const nth = count && !count.quoted && /^#\d+$/.test(count.v) ? Number(r.next().v.slice(1)) : undefined;
   if (nth === 0) throw new Error("#n counts from 1.");
   if (!word.quoted && /^\d+(,\d+)?$/.test(word.v)) {
+    if (r.behind !== undefined && word.v.includes(",")) throw new Error(BEHIND_ONLY);
     // After fill the word may be its text, sent without a target.
     const [it, named] = r.verb === "fill" ? ["The target", "something named so, put it in quotes"] : [word.v, `something named ${word.v} write "${word.v}"`];
     if (kind || nth) throw new Error(`A kind or #n does not go with ${it}; for ${named}.`);
@@ -234,6 +237,7 @@ function parseLine(line: string, o: Options): Parsed {
     const plain = !all[0]!.quoted && /^[a-z]{1,12}$/i.test(verb) && !/^(type|fill)./i.test(verb);
     throw new Error(`Unknown step${plain ? ` "${verb}"` : ""}. Steps are: ${Object.keys(FORMS).join(", ")}.`);
   }
+  if (o.behind !== undefined && FRONT_VERBS.has(verb)) throw new Error(BEHIND_ONLY);
   const r = reader(all, o);
   const parsed = step(r);
   r.end();
@@ -255,6 +259,6 @@ export function parseSteps(input: string, o: Options): { ok: true; steps: Step[]
     }
   }
   if (!steps.length) return { ok: false, line: 0, error: "There is no step." };
-  const bad = badSteps(steps, o.snap);
+  const bad = badSteps(steps, o.snap, o.behind);
   return bad ? { ok: false, line: bad.line, error: bad.what } : { ok: true, steps };
 }

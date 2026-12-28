@@ -21,6 +21,13 @@ func axValue(_ el: AXUIElement, _ name: String) -> AnyObject? {
   Late.note(e)
   return e == .success ? v : nil
 }
+let noAnswer = Refused(.helper, "The program did not answer in time.")
+/// What a comparison found, when all of it was answered: what did not answer may have been the right one.
+func answered<T>(_ compare: () throws -> T) throws -> T {
+  let late = Late.count, out = try compare()
+  guard Late.count == late else { throw noAnswer }
+  return out
+}
 func axElement(_ v: AnyObject?) -> AXUIElement? { v.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil } }
 func axPid(_ el: AXUIElement) -> pid_t { var p: pid_t = 0; return AXUIElementGetPid(el, &p) == .success ? p : 0 }
 func axElements(_ v: AnyObject?) -> [AXUIElement] { (v as? [AnyObject])?.compactMap { axElement($0) } ?? [] }
@@ -148,6 +155,8 @@ func isNever(pid: pid_t, owner: String, title: String) -> Bool {
   if id == "com.makuro.claude-manager.desktop" { return true }
   return ["mouse", "keyboard", "claude-manager"].allSatisfy(t.contains) && !titleMeansNothing.contains(id)
 }
+/// The title macOS draws and the one the program tells can differ: either is enough.
+func isNever(pid: pid_t, owner: String, titles: [String]) -> Bool { titles.contains { isNever(pid: pid, owner: owner, title: $0) } }
 
 struct Display: Equatable {
   let id: CGDirectDisplayID, frame: CGRect, pxW: Int, pxH: Int
@@ -169,42 +178,144 @@ struct Display: Equatable {
 func rect(_ r: CGRect) -> Json { ["x": r.minX, "y": r.minY, "w": r.width, "h": r.height] }
 func near(_ a: CGRect, _ b: CGRect) -> Bool { [a.minX - b.minX, a.minY - b.minY, a.width - b.width, a.height - b.height].allSatisfy { abs($0) <= 1 } }
 
-/// The program in front now; nil when macOS names none, or not in time. The only place that asks for it, and never on the main thread.
+let neverTouch = Refused(.never, "Agents may not touch this window.")
+
 /// AppKit keeps its last answer until the main run loop goes round once more, and asking does not wake that loop: ours sleeps most of the
 /// time, so an answer could be minutes old. We let it go round first; an observer with the last place in the row sees when that is done.
-func frontApp() -> NSRunningApplication? {
+/// Never on the main thread. False when it did not go round in time: an old answer is worse than none.
+private func mainLoopWentRound(within seconds: Double = 0.5) -> Bool {
   let main = CFRunLoopGetMain(), round = DispatchSemaphore(value: 0)
   let last = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeTimers.rawValue, false, .max) { _, _ in round.signal() }
   CFRunLoopAddObserver(main, last, .commonModes)
   CFRunLoopWakeUp(main)
-  guard round.wait(timeout: .now() + 0.5) == .success else { CFRunLoopObserverInvalidate(last); return nil } // an old answer is worse than none
-  return NSWorkspace.shared.frontmostApplication
+  guard round.wait(timeout: .now() + seconds) == .success else { CFRunLoopObserverInvalidate(last); return false }
+  return true
 }
+/// The program in front now; nil when macOS names none, or not in time. The only place that asks for it.
+func frontApp(within seconds: Double = 0.5) -> NSRunningApplication? { mainLoopWentRound(within: seconds) ? NSWorkspace.shared.frontmostApplication : nil }
+/// The programs that run now; none when macOS did not say it in time.
+func runningApps() -> [NSRunningApplication] { mainLoopWentRound() ? NSWorkspace.shared.runningApplications : [] }
 
-/// The window that gets the keyboard now.
+/// The window that gets the keyboard now, or the pinned one wherever it lies.
 struct Front {
   let pid: pid_t, app: String, bundleId: String, root: AXUIElement, window: AXUIElement, title: String, id: CGWindowID, frame: CGRect
 
-  init() throws {
-    guard let a = frontApp() else { throw Refused(.changed, "No app is in front.") }
+  init(_ pin: Pin? = nil) throws {
+    guard let a = pin.map({ NSRunningApplication(processIdentifier: $0.pid) }) ?? frontApp() else { throw Refused(.changed, pin == nil ? "No app is in front." : "The program is not running any more.") }
     pid = a.processIdentifier; app = a.localizedName ?? ""; bundleId = a.bundleIdentifier ?? ""
-    root = AXUIElementCreateApplication(pid)
-    guard !isNever(pid: pid, owner: app, title: "") else { throw Refused(.never, "Agents may not touch this window.") }
-    guard let w = axElement(axValue(root, kAXFocusedWindowAttribute)) ?? axElement(axValue(root, kAXMainWindowAttribute)), let f = axFrame(w) else {
-      throw Refused(.changed, "The app in front has no open window.")
+    let program = AXUIElementCreateApplication(pid)
+    root = program
+    guard !isNever(pid: pid, owner: app, title: "") else { throw neverTouch }
+    var titles: [String] = []
+    if let pin {
+      guard let (w, f, drawn) = try answered({ Self.find(pin, program) }) else { throw Refused(.changed, "The window is not on the screen any more.") }
+      window = w; frame = f; id = pin.windowId; titles = [drawn]
+    } else {
+      guard let w = axElement(axValue(root, kAXFocusedWindowAttribute)) ?? axElement(axValue(root, kAXMainWindowAttribute)), let f = axFrame(w) else {
+        throw Refused(.changed, "The app in front has no open window.")
+      }
+      let owner = pid
+      window = w; frame = f; id = windows().first { $0.pid == owner && near($0.frame, f) }?.id ?? kCGNullWindowID
     }
-    window = w; frame = f; title = clean(axValue(w, kAXTitleAttribute) as? String ?? "")
-    guard !isNever(pid: pid, owner: app, title: axValue(w, kAXTitleAttribute) as? String ?? "") else { throw Refused(.never, "Agents may not touch this window.") }
-    let owner = pid
-    guard let shown = windows().first(where: { $0.pid == owner && near($0.frame, f) }) else { throw Refused(.changed, "The window in front is not on the screen.") }
-    id = shown.id
+    title = clean(axValue(window, kAXTitleAttribute) as? String ?? "")
+    titles.append(axValue(window, kAXTitleAttribute) as? String ?? "")
+    guard !isNever(pid: pid, owner: app, titles: titles) else { throw neverTouch }
+    guard id != kCGNullWindowID else { throw Refused(.changed, "The window in front is not on the screen.") }
+  }
+
+  /// The pinned window as Accessibility has it, while macOS draws it. Two can lie on the same place: then the title tells, and else nothing does.
+  private static func find(_ pin: Pin, _ root: AXUIElement) -> (AXUIElement, CGRect, drawn: String)? {
+    guard let drawn = windows().first(where: { $0.id == pin.windowId && $0.pid == pin.pid }) else { return nil }
+    let there = axElements(axValue(root, kAXWindowsAttribute)).compactMap { w in axFrame(w).map { (w, $0) } }.filter { near($0.1, drawn.frame) }
+    return (there.count < 2 ? there.first : only(there) { axValue($0.0, kAXTitleAttribute) as? String == drawn.title }).map { ($0.0, $0.1, drawn.title) }
   }
 }
 
-// MARK: password fields
+/// The only one that fits; nil when none or several do.
+func only<T>(_ all: [T], where fits: (T) -> Bool) -> T? { let hits = all.filter(fits); return hits.count == 1 ? hits[0] : nil }
 
-/// The element that gets the keyboard, whichever program it belongs to.
-func focused() -> AXUIElement? { axElement(axValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute)) }
+// MARK: the keyboard
+
+/// The element that gets the keyboard, whichever program it belongs to; with `pid` the one of that program, also behind others.
+func focused(_ pid: pid_t? = nil) -> AXUIElement? { axElement(axValue(pid.map(AXUIElementCreateApplication) ?? AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute)) }
+
+/// Who gets the keys of a program. `page`: something in the window's web page; WebKit does not name it.
+enum Keys { case element(AXUIElement), page, nobody }
+
+/// Who gets the keys of this program, for this window. `nobody` also when that is not known, or when it is in another window.
+func whoGetsKeys(of pid: pid_t, in window: AXUIElement) -> Keys {
+  let app = AXUIElementCreateApplication(pid)
+  return whoGetsKeys(in: window, named: {
+    var v: CFTypeRef?
+    let e = AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &v)
+    Late.note(e)
+    return (e, axElement(v))
+  }, active: { axElement(axValue(app, kAXFocusedWindowAttribute)) }, around: { ancestors($0, max: 200) })
+}
+/// `named`: what the program says has the keyboard. Asked twice: what lies between can be slow, and the keyboard may have moved on meanwhile.
+func whoGetsKeys(in window: AXUIElement, named: () -> (AXError, AXUIElement?), active: () -> AXUIElement?, around: (AXUIElement) -> [AXUIElement]) -> Keys {
+  let (e, el) = named()
+  if e == .noValue { return active().map { CFEqual($0, window) } == true && named().0 == .noValue ? .page : .nobody }
+  guard let el, around(el).contains(where: { CFEqual($0, window) }), let again = named().1, CFEqual(again, el) else { return .nobody }
+  return .element(el)
+}
+
+/// The element that was judged to get the keys. `inPage`: the program did not name it.
+struct Keyed {
+  let el: AXUIElement, inPage: Bool
+  /// `entered`: the field our engine went into last. `says`: whether an element itself says that it has the keyboard; alone that proves nothing.
+  init?(_ keys: Keys, entered: AXUIElement?, says: (AXUIElement) -> Bool, search: () -> AXUIElement?) {
+    switch keys {
+    case let .element(el): self.el = el; inPage = false
+    case .page:
+      guard let el = entered.flatMap({ says($0) ? $0 : nil }) ?? search() else { return nil }
+      self.el = el; inPage = true
+    case .nobody: return nil
+    }
+  }
+  /// Without a search.
+  func stands(_ now: Keys, says: (AXUIElement) -> Bool) -> Bool {
+    switch now {
+    case let .element(e): return !inPage && CFEqual(e, el)
+    case .page: return inPage && says(el)
+    case .nobody: return false
+    }
+  }
+}
+func saysFocused(_ el: AXUIElement) -> Bool { boolean(axValue(el, kAXFocusedAttribute)) == true }
+
+typealias PagePart = (role: String, focused: Bool, kids: [AXUIElement])
+/// The innermost element of the window's web page that says it has the keyboard. Nil when there is none, when two are not one inside the other,
+/// when something did not answer, and when the time was over before all in it was seen.
+func focusedInPage(_ window: AXUIElement, limit: Int = 4000, ms: UInt64 = 400, read: (AXUIElement) -> PagePart? = pagePart) -> AXUIElement? {
+  let end = nowNs() + ms * 1_000_000, late = Late.count
+  var left = [(el: window, inPage: false, inHit: false)], hit: AXUIElement?, seen = 0
+  while let next = left.popLast() { // what lies in an element comes before what follows it
+    guard seen < limit, nowNs() < end else { return next.inHit ? nil : hit }
+    seen += 1
+    let part = read(next.el)
+    guard Late.count == late else { return nil }
+    guard let part else { continue }
+    let inPage = next.inPage || part.role == "AXWebArea", hits = inPage && part.focused
+    if hits {
+      guard hit == nil || next.inHit else { return nil }
+      hit = next.el
+      for i in left.indices { left[i].inHit = false }
+    }
+    left += part.kids.reversed().map { ($0, inPage, hits || next.inHit) }
+  }
+  return hit
+}
+func pagePart(_ el: AXUIElement) -> PagePart? {
+  var out: CFArray?
+  let e = AXUIElementCopyMultipleAttributeValues(el, [kAXRoleAttribute, kAXFocusedAttribute, kAXChildrenAttribute] as CFArray, [], &out)
+  Late.note(e)
+  guard e == .success, let v = out as? [AnyObject], v.count == 3 else { return nil }
+  v.forEach(Late.note)
+  return (v[0] as? String ?? "", boolean(v[1]) == true, axElements(v[2]))
+}
+
+// MARK: password fields
 
 /// The password fields on the screen. The search is slow, so for the same programs and no larger an area it runs at most once a second;
 /// where the fields are is read anew each time.
@@ -222,8 +333,9 @@ final class SecureFields {
     fields = found; of = pids; over = within; at = nowNs()
   }
   /// Where they are now. Nil: a password is being typed somewhere we cannot find, so the whole picture must be black.
-  func frames(secureInput: Bool) -> [CGRect]? {
-    let focus = focused().flatMap(Element.init), out = fields.compactMap { axFrame($0) }
+  /// `pid`: the program looked at when it need not be in front.
+  func frames(secureInput: Bool, of pid: pid_t? = nil) -> [CGRect]? {
+    let focus = focused(pid).flatMap(Element.init), out = fields.compactMap { axFrame($0) }
     guard secureInput || focus?.secure == true else { return out }
     guard let f = focus?.frame, f.width > 0, f.height > 0 else { return nil }
     return out + [f]

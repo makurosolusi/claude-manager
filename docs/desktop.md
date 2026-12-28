@@ -15,6 +15,8 @@ macOS may later turn a permission off, or ask about Screen Recording again. The 
 
 - Who is using the Mac, what it is doing now (in a list of steps also which one, such as "Step 3 of 8"), and who is next.
   One agent at a time.
+- When an agent works in a window behind yours: which app that is, on the page and as a mark next to
+  **Mouse & keyboard** in the menu.
 - On this Mac: the last window picture an agent got, never a live view.
 - On a paired device elsewhere (your phone, for example): a live picture of the screen. Password fields are blacked out.
 
@@ -38,7 +40,21 @@ You always type passwords yourself.
   (on this Mac you confirm that on the card). The page says who was stopped, when, and which step was not done.
   If the page loses its connection while an agent holds the Mac, use **Esc**.
 - Move the mouse or type, and the agent pauses. After 5 quiet seconds it may go on, after looking at the screen again.
+- An agent that works in a window behind yours goes on while you use another app. It pauses only when you use the app it
+  works in.
+- **Esc** always means stop, also when you press it in your own app while an agent works behind it.
 - A locked Mac: the agent waits. It does not wake or unlock it.
+
+## Working behind your windows
+
+An agent can press, fill, choose, type and scroll in an app whose window is behind yours. Your window stays in front and
+the pointer stays where you left it. The questions, Stop and Esc are the same as in front. Drawing, dragging, hovering,
+double clicks and clicks with a held key need the window in front. When an app does not take a step from behind, the
+agent hears that it was not done. When an app took it but does not say whether it worked, the agent hears that too and
+looks for itself. Scrolling works where the app shows its own scroll bar.
+
+In a web page behind, an agent can press, fill, type and use keys. For scrolling and the rest of a web page agents use
+their own browser (`claude-manager browser`), so yours stays free.
 
 ## Over Screen Sharing
 
@@ -61,24 +77,28 @@ An agent looks once with `see`, then sends its whole list of steps to one `do`: 
 most 50. For example:
 
 ```text
-app "Safari"
-fill "Name" "Rina"
-check "Show pictures"
-click button "Save"
-wait "Saved"
+app "Contacts"
+click "Add"
+fill "First name" "Rina"
+click button "Done"
+wait "Rina"
 ```
 
 The steps are `app`, `click`, `double`, `right`, `hover`, `fill`, `type`, `key`, `check`, `uncheck`, `scroll`, `drag`,
 `draw` and `wait`. A step names its button or field as `see` shows it. `draw "<svg path>" in "Canvas"` or
 `draw @file.svg in "Canvas"` draws with the mouse. Lines that touch are drawn in an order in which none begins on
-another, because some apps would move the line instead. The rules above hold for each step; the first step that cannot
+another, because some apps would move the line instead. Use a paint program for exact lines: Preview's Sketch tool
+redraws the shapes it recognises. With `--behind "<app>"`, `see` and `do` work in that app while its window stays behind
+the others. The rules above hold for each step; the first step that cannot
 be done ends the list, and the command says which one it was.
 
 | Command | What it does |
 |---|---|
 | `claude-manager desktop see` | Lists the front window and saves its picture |
 | `claude-manager desktop see --zoom 10,20,300,200 --snap <id>` | Shows that part of the picture (x,y,w,h) at full resolution |
+| `claude-manager desktop see --behind "TextEdit"` | The same for the window of an app behind the others |
 | `claude-manager desktop do` | Does a list of steps |
+| `claude-manager desktop do --behind "TextEdit"` | Does them in the window of an app behind the others |
 | `claude-manager desktop do --rest` | Goes on with the step that stopped the last list |
 | `claude-manager desktop picture` | Gives the agent the picture of the last look |
 | `claude-manager desktop click <n> --snap <id>` | Clicks (also `--right`, `--double`) |

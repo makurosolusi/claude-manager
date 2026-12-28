@@ -158,7 +158,7 @@ claude-manager desktop see [--no-image]
 | permission | 75 | macOS turned off a permission. Only the owner can fix it. Do not try another way. |
 | locked | 75 | The Mac is locked. Wait; do not wake it. |
 | busy | 75 | <name> is using the Mac. You are number <n>. |
-| paused | 75 | The owner has the mouse. <typed> characters were typed. Run `desktop wait`, then `see`. |
+| paused | 75 | The owner has the mouse. <typed> characters were typed. Run `desktop wait`, then `desktop see`. |
 | asking | 75 | A question is open. Run `desktop wait`. |
 | stopped | 1 | The owner pressed Stop. Do nothing more on the Mac and report. |
 | see-first / changed | 1 | The screen changed. Run `desktop see` and choose again. |
@@ -356,6 +356,37 @@ These rules overrule the sections above where they differ.
 5. Each part of a drawing is judged before it goes out, never with a new question. After a Yes the window's title must still be the one he saw; the texts around may change, since the drawing changes them.
 6. `askKey` also holds what is around the end of a drag.
 7. Accepted: an app that adds "Edited" to its title ends a drawing he said Yes to after its first part (told as begun, the rest can go on with a new question). A name only one thing has is not held to its row.
+
+## 15. The owner keeps his mouse while an agent works behind (T-2172)
+Before: any move of his ended every step for 5 s, so work in a window behind only went on while he sat still. That made "behind" worthless.
+
+**What ends a step**
+| What happens | Step in front | Step behind |
+|---|---|---|
+| Stop, Esc, a lock, a lost connection, turned off, taken back by the caller | ends | ends, as before |
+| His hand, while he uses another program | ends, 5 s quiet | goes on |
+| His hand, while the program in front is the one worked in | ends, 5 s quiet | ends, 5 s quiet |
+| His hand, and macOS does not say in time which program is in front | ends | ends |
+| He types a password anywhere (secure input) | keys refused | keys refused, as before |
+
+Esc keeps stopping everything, also when he meant it for his own program. Only he may weaken that.
+
+**Helper**
+1. The brake counts two things apart: `epoch` (Stop, Esc, lock, connection, taken back) and `hand` (his moves, presses, keys). A run in front carries both; a run behind carries `epoch` and the pid it works in.
+2. A run behind asks for the program in front only while his hand was there within the quiet 5 s, in `ready`, before every single thing that goes out, and at most every 40 ms while text goes out.
+3. His hand no longer cancels the engine and no longer throws away a look that a running step behind needs. A look made before his hand is still never good for a later step in front.
+4. The proof that the brake is awake (one move of nothing) is skipped for a step behind when the tap saw his hand within the last second: that is the proof, and a move of ours would tug at his pointer.
+5. The helper still tells the dashboard `owner` for every hand (at most every 250 ms).
+
+**Dashboard server**
+1. `owner` pauses calls in front only. A running turn behind is not interrupted.
+2. A call behind (`run`, its `rest`, `wait` while the kept rest is behind) is refused with `paused` only for 5 s after the helper itself refused a step behind with `paused`.
+3. The state is `working`, not `paused`, while a turn behind runs.
+4. One agent at a time, as before.
+
+**Page:** the side menu shows on "Mouse & keyboard" that an agent is working, with the mark other entries have, on every page. It reads the server's state only, and never wakes the helper for it.
+
+**Known limits:** two windows of one program (his Chrome window in front, the agent's behind) count as one program, so the agent waits; keys sent to a program go to the window that has its keyboard focus.
 
 ## Work split
 C writes `desktop.types.ts` first. A, B, C and E run in parallel, D starts when B and C are done; E is given in two briefs, first the page, then the menu, Needs you and the documents; no file has two owners. All work in the one checkout; the manager commits each part by path.

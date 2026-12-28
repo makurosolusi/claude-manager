@@ -10,7 +10,7 @@ import type { Reason } from "./desktop.types.ts";
 export const FRAME_MAX = 8 * 1024 * 1024;
 export const CALL_TIMEOUT_MS = {
   hello: 3000, grants: 3000, "ask-grant": 3000, see: 5000, probe: 2000, act: 9000, frame: 3000, card: 2000, "card-close": 2000, stop: 1000, resume: 1000, quit: 1000,
-  front: 3000, find: 5000, settle: 2000, cancel: 1000,
+  front: 3000, find: 5000, settle: 2000, cancel: 1000, release: 1000,
 } as const;
 export type HelperMethod = keyof typeof CALL_TIMEOUT_MS;
 
@@ -31,11 +31,14 @@ export class HelperError extends Error {
   readonly near?: Near[];
   /** A button or key went out, or may have. */
   readonly began?: true;
-  constructor(public code: Reason, message: string, public typed?: number, more: { near?: Near[]; began?: true } = {}) {
+  /** The helper itself said so; without it no answer came. */
+  readonly answered?: true;
+  constructor(public code: Reason, message: string, public typed?: number, more: { near?: Near[]; began?: true; answered?: true } = {}) {
     super(message);
     this.name = "HelperError";
     if (more.near) this.near = more.near;
     if (more.began) this.began = true;
+    if (more.answered) this.answered = true;
   }
 }
 
@@ -196,7 +199,7 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
     pending.delete(id);
     const { id: _id, ok, ...reply } = msg;
     if (ok === true) call.resolve(reply);
-    else call.reject(new HelperError(reply.code ?? "helper", reply.message ?? "the Mouse & keyboard helper refused", reply.typed, moreOf(reply)));
+    else call.reject(new HelperError(reply.code ?? "helper", reply.message ?? "the Mouse & keyboard helper refused", reply.typed, { ...moreOf(reply), answered: true }));
   };
 
   socket.on("data", (chunk: Buffer) => {

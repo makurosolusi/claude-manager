@@ -1,5 +1,6 @@
+import { cut, NAME_CUT } from "../desktop/desktop.look.ts";
 import type { Act, ActResult, Ask, AskDetail, Reason } from "../desktop/desktop.types.ts";
-import { refusalText, type RefusalValues } from "../desktop/desktop.words.ts";
+import { refusalText, type RefusalValues, tidy } from "../desktop/desktop.words.ts";
 import { type Lang, words } from "../lang/lang.ts";
 
 // What the Desktop broker says: the card's sentence to the owner, and to the agent why it was refused and what to do next.
@@ -52,9 +53,10 @@ const NEXT: Partial<Record<Reason, string>> = {
 
 export type Refusal = Extract<ActResult, { refused: Reason }>;
 
-/** `near` is told in the message. */
-export function refusal(reason: Reason, values: RefusalValues & { began?: true } = {}): Refusal {
-  const message = [refusalText(reason, values), NEXT[reason]].filter(Boolean).join(" ");
+/** `near` is told in the message. `own`: the helper's sentence, which says more than the shared one. After a helper's failure with something begun nobody is told to try again. */
+export function refusal(reason: Reason, values: RefusalValues & { began?: true; own?: string } = {}): Refusal {
+  const next = reason === "helper" && (values.began || values.typed) ? undefined : NEXT[reason];
+  const message = [values.own ?? refusalText(reason, values), next].filter(Boolean).join(" ");
   return { ok: false, refused: reason, message, ...(values.typed === undefined ? {} : { typed: values.typed }), ...(values.began ? { began: true } : {}) };
 }
 
@@ -69,7 +71,23 @@ export const halfDone = (typed?: number): Refusal => ({
 /** Sentences that send the agent to a command. */
 const COMMANDS = / ?(?:Run `(?:claude-manager )?desktop [^.]*|Correct it and run the command again)\./g;
 
-/** Why a list stopped, without those: a list ends with its own look and its own next line. test/desktop.runs.test.ts tries every text. */
-export function inList(why: Exclude<ActResult, { ok: true }>): Exclude<ActResult, { ok: true }> {
-  return "held" in why ? why : { ...why, message: why.message.replace(COMMANDS, "").trim() };
+/** A program's name, or the agent's words for it, fit to stand between quotes in a command. */
+export const behindName = (name: string): string => cut(tidy(name.replace(/[\p{Cc}"`$\\]/gu, " ")), NAME_CUT) || "<app>";
+
+type NotDone = Exclude<ActResult, { ok: true }>;
+
+/** The text of a refusal of a turn behind: the look it asks for is the one behind. */
+export function lookBehind<T extends NotDone>(why: T, name: string): T {
+  return "held" in why ? why : { ...why, message: (why as Refusal).message.replace(/desktop see(?=`)/g, () => `desktop see --behind "${behindName(name)}"`) };
+}
+
+/**
+ * Why a list stopped, without those: a list ends with its own look and its own next line. test/desktop.runs.test.ts tries every text.
+ * `behind`: the program of a list behind. Its sentence about the look stays, unless the next line names it (a silent helper).
+ */
+export function inList(why: NotDone, behind?: string): NotDone {
+  if ("held" in why) return why;
+  const keep = behind !== undefined && !(why.refused === "helper" && !why.began);
+  const short = { ...why, message: why.message.replace(COMMANDS, (s) => (keep && s.includes("desktop see`") ? s : "")).trim() };
+  return behind === undefined ? short : lookBehind(short, behind);
 }

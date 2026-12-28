@@ -132,25 +132,27 @@ func gather(_ roots: [Root], _ named: [Named], limit: Int = findLimit, ms: UInt6
 }
 
 /// The context menu that is open: not part of the window, but it has the focus.
-func openMenu() -> AXUIElement? { focused().map { ancestors($0, max: 8) }?.last { axValue($0, kAXRoleAttribute) as? String == kAXMenuRole } }
+func openMenu(_ pid: pid_t? = nil) -> AXUIElement? { focused(pid).map { ancestors($0, max: 8) }?.last { axValue($0, kAXRoleAttribute) as? String == kAXMenuRole } }
 
 struct ScreenSight: Sight {
-  let reach: (Seen, Whereabouts) -> Bool
+  let pin: Pin?, prepare: (Front) throws -> Void, reach: (Seen, Whereabouts) -> Bool
 
   func round(_ named: [Named], whole: Bool, check: () throws -> Void) throws -> Round {
-    let front = try Front(), bar = axElement(axValue(front.root, kAXMenuBarAttribute))
+    let front = try Front(pin)
+    try prepare(front)
+    let bar = axElement(axValue(front.root, kAXMenuBarAttribute))
     guard let display = Display.of(front.frame, in: Display.all()) else { throw Refused(.locked, "No display is on.") }
     let area = whole ? .infinite : Scene(front.id, frame: front.frame, display: display.frame, all: windows()).area
     let pulled = bar.map { axElements(axValue($0, kAXSelectedChildrenAttribute)).flatMap { axElements(axValue($0, kAXChildrenAttribute)) } } ?? []
     let top = named.contains { $0.kind == .menu } ? bar.map { axElements(axValue($0, kAXChildrenAttribute)) } ?? [] : []
-    let roots = ([openMenu()].compactMap { $0 } + pulled).map { Root(el: $0, clip: .infinite, first: true) }
+    let roots = ([openMenu(pin?.pid)].compactMap { $0 } + pulled).map { Root(el: $0, clip: .infinite, first: true) }
       + [Root(el: front.window, clip: area, first: false)] + top.map { Root(el: $0, clip: .infinite, first: false) }
     let (seen, complete) = try gather(roots, named, read: Element.init, check: check)
     return Round(place: Whereabouts(pid: front.pid, windowId: front.id, frame: front.frame, bundleId: front.bundleId), seen: seen, complete: complete)
   }
   func reaches(_ s: Seen, _ place: Whereabouts) -> Bool { reach(s, place) }
   func same(_ s: Seen, _ place: Whereabouts) -> Bool {
-    guard let front = try? Front(), front.id == place.windowId, near(front.frame, place.frame), let e = Element(s.el), let f = e.frame else { return false }
+    guard let front = try? Front(pin), front.id == place.windowId, near(front.frame, place.frame), let e = Element(s.el), let f = e.frame else { return false }
     return e.role == s.role && e.name() == s.name && e.enabled == s.enabled && near(f, s.frame)
   }
   func bring(_ s: Seen) { AXUIElementPerformAction(s.el, "AXScrollToVisible" as CFString) } // whether it worked shows in the next round

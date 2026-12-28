@@ -24,6 +24,10 @@ final class FakeField {
     if all { text = ""; all = false }
     if e.getIntegerValueField(.keyboardEventKeycode) != 51 { text += String(decoding: units[0..<n], as: UTF16.self) }
   }
+  /// As the engine for other windows enters a program's own field.
+  func enter() { lock.lock(); defer { lock.unlock() }; focus = true; secret = flag("turns-secret") }
+  /// As that engine fills it: without keys.
+  func set(_ new: String) { lock.lock(); defer { lock.unlock() }; text = new; secret = flag("turns-secret") }
   func ready() throws -> Bool {
     lock.lock(); defer { lock.unlock() }
     if secret { throw Refused(.secure, "This is a password field.") }

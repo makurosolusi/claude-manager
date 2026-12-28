@@ -9,9 +9,9 @@ import { createAsks } from "./desktop.asks.ts";
 import { type BrokerDeps, errorText, realBrokerDeps } from "./desktop.deps.ts";
 import { createLink } from "./desktop.link.ts";
 import { ANSWER_MS, createRuns } from "./desktop.runs.ts";
-import { allowTitle, askTitle, detailLine, halfDone, refusal, type Refusal } from "./desktop.say.ts";
+import { allowTitle, askTitle, detailLine, halfDone, lookBehind, refusal, type Refusal } from "./desktop.say.ts";
 import { createSetup } from "./desktop.setup.ts";
-import type { Acted, ActOptions, Mark, Turn } from "./desktop.step.ts";
+import { type Acted, type ActOptions, type Mark, pinned, type Turn } from "./desktop.step.ts";
 
 // Decides whether an agent may use this Mac's mouse and keyboard right now (docs/plans/desktop-build-t2081.md, section 10).
 // Everything is in memory except the Stop. A doubt refuses: nothing here ever lets an action go because a check failed.
@@ -48,15 +48,20 @@ export function createDesktopBroker(deps: BrokerDeps) {
   /** Turned on after it was off, and no proven helper has answered since. */
   let justEnabled = false;
   let freedAt = 0;
-  /** The holder's last look (`see`). */
-  let look: { agent: string; snap: Snap } | null = null;
+  /** The holder's last look (`see`). One made behind is never good for a call in front. */
+  let look: { agent: string; snap: Snap; behind: boolean } | null = null;
   /** The last look of a list's search by name. */
-  let found: string | null = null;
+  let found: { id: string; behind: boolean } | null = null;
   let seen: { image: string; app: string; at: number } | null = null;
   let action: DesktopStatus["action"] = null;
   /** The open question of [Allow again]; `drawn` is its card on the connection `on`. */
   let allowCard: { id: string; until: number; on?: Helper; drawn?: Promise<unknown> } | null = null;
-  let pausedUntil = 0;
+  /** Until when his hand pauses calls in front, and calls behind: those only after the helper refused one. */
+  let pausedUntil = 0, pausedBehind = 0;
+  /** The agents whose last call was for behind. */
+  const askedBehind = new Set<string>();
+  /** The program each of them really worked in behind, by the program's own name. */
+  const workers = new Map<string, string>();
   let lockedHeard = false;
   let stoppedHere = false;
   let halted: DesktopStatus["halted"] = null;
@@ -77,13 +82,17 @@ export function createDesktopBroker(deps: BrokerDeps) {
   let tail: Promise<unknown> = Promise.resolve();
   /** Work on the Mac that runs right now. */
   let busy = 0;
+  /** Whose turn it is. */
+  let running: Turn | null = null;
   /** Whose `act` the helper has not answered yet. */
   let acting: Turn | null = null;
   /** Counts every Stop: work begun before one never goes on after it. */
   let epoch = 0;
-  /** Counts whatever else ends work: the owner's hand, a locked screen, a lost connection, a change of hands. */
+  /** Counts whatever else ends all work: a locked screen, a lost connection, another holder, a step behind refused for the owner's hand. */
   let breaks = 0;
   let broken: Reason = "see-first";
+  /** Counts the moves of the owner's hand: they end work in front only. */
+  let hands = 0;
   const cuts = new Set<(err: Error) => void>();
   /** Each wakes an action that waits for its next try. */
   const naps = new Set<() => void>();
@@ -109,7 +118,25 @@ export function createDesktopBroker(deps: BrokerDeps) {
   const on = () => deps.supported() && !disabling && settings().enabled;
   const isStopped = () => stoppedHere || deps.stopped.read();
   const isLocked = () => lockedHeard && link.live() !== null;
-  const isPaused = () => deps.now() < pausedUntil;
+  const isPaused = (behind: boolean) => deps.now() < (behind ? pausedBehind : pausedUntil);
+  const isBehind = (turn: Turn) => turn.behind !== undefined;
+  function holderBehind(): boolean {
+    const holder = lock.holder();
+    if (!holder) return false;
+    return running?.agent.id === holder.id ? isBehind(running) : askedBehind.has(holder.id);
+  }
+  /** The program the holder works in behind; null for a holder in front, none, or one whose window was never found. */
+  function worksBehind(): string | null {
+    const holder = lock.holder();
+    if (!holder || !holderBehind()) return null;
+    if (running?.agent.id === holder.id && typeof running.behind === "object") return running.app ?? null;
+    return workers.get(holder.id) ?? null;
+  }
+  /** `workers` only has names of agents whose last call was for behind. */
+  function hinted(agentId: string, no: Refusal): Refusal {
+    const name = workers.get(agentId);
+    return name === undefined ? no : lookBehind(no, name);
+  }
   const wanted = () => lock.holder() !== null || viewers > 0 || asks.open() !== null || allowCard !== null || setup.active() || runs.waits();
 
   const link = createLink(deps, {
@@ -179,7 +206,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     return helper ? cuttable(helper.call<T>(m, fields, timeoutMs)) : Promise.reject(new HelperError("helper", `${m}: the connection to the Mouse & keyboard helper is closed`));
   }
 
-  const mark = (): Mark => ({ epoch, breaks });
+  const mark = (): Mark => ({ epoch, breaks, hands });
   /** What runs now ends before its next step; a sleeping list wakes for it. */
   function interrupt(reason: Reason) {
     breaks++;
@@ -234,6 +261,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
     }
     if (deps.now() - lastNeed < IDLE_MS) return;
     runs.clear();
+    askedBehind.clear();
+    workers.clear();
     link.close();
     untick?.();
     untick = null;
@@ -253,7 +282,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (q && deps.now() >= q.until) settle("timeout", false);
     if (allowCard && deps.now() >= allowCard.until) allowCard = null;
     const holder = lock.holder();
-    if (holder && (asks.open() || isLocked() || isPaused())) lock.touch(holder);
+    if (holder && (asks.open() || isLocked() || isPaused(holderBehind()))) lock.touch(holder);
     holderChanged();
     if (seen && !holder && deps.now() - freedAt >= IDLE_MS) seen = null;
     syncNote();
@@ -269,6 +298,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
     since = id === null ? null : deps.now();
     if (id === null) {
       freedAt = deps.now();
+      // Nobody works here now: the helper takes back what it switched on in programs. It does that too when the connection ends, so a failure changes nothing.
+      void link.live()?.call("release").catch(() => {});
       return;
     }
     if (id !== lastAgent) {
@@ -305,16 +336,18 @@ export function createDesktopBroker(deps: BrokerDeps) {
     asks.clear();
     allowCard = drawnOn = null;
     lock = createLock(deps.now);
-    lastHolder = since = null;
     seen = action = null;
     forget();
     runs.clear();
-    pausedUntil = 0;
+    askedBehind.clear();
+    workers.clear();
+    pausedUntil = pausedBehind = 0;
     resumeDue = false;
     const helper = link.live();
     if (helper) stopSent = tell(helper, "stop"); // it closes its card too
     for (const cut of [...cuts]) cut(CUT);
     cuts.clear();
+    holderChanged();
     nudge();
     syncNote();
     try {
@@ -478,11 +511,19 @@ export function createDesktopBroker(deps: BrokerDeps) {
 
   // ---- one agent call ----
 
-  function pause() {
+  /** The owner's hand. `there`: the helper refused a step behind for it, so he is in that very program and everything ends. */
+  function pause(there = false) {
     if (!lock.holder()) return;
+    hands++;
     pausedUntil = deps.now() + QUIET_MS;
-    forget();
-    interrupt("paused");
+    if (there) {
+      pausedBehind = pausedUntil;
+      forget();
+      return interrupt("paused");
+    }
+    if (!look?.behind) look = null;
+    if (!found?.behind) found = null;
+    if (!running || !isBehind(running)) nudge();
   }
 
   function blocked(): Reason | null {
@@ -495,18 +536,19 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   /** Every check, in the plan's order; the first that hits wins. Takes the lock, or a place in the queue. */
-  function check(agent: Agent): Refusal | null {
+  function check(agent: Agent, behind: boolean): Refusal | null {
     sync();
     const why = blocked();
     if (why) return refusal(why);
     const n = lock.take(agent);
     holderChanged();
     if (n > 0) return refusal("busy", { name: lock.holder()?.name, n });
-    return asks.open() ? refusal("asking") : isPaused() ? refusal("paused") : null;
+    return asks.open() ? refusal("asking") : isPaused(behind) ? refusal("paused") : null;
   }
 
   /** The same checks after a wait on the helper. The lock is not taken anew: whoever lost it must look again. */
-  function recheck({ agent, was }: Turn): Refusal | null {
+  function recheck(turn: Turn): Refusal | null {
+    const { agent, was } = turn;
     sync();
     const why = blocked();
     if (why) return refusal(why);
@@ -514,29 +556,32 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (epoch !== was.epoch || !holder) return refusal("see-first");
     if (holder.id !== agent.id) return refusal("busy", { name: holder.name, n: lock.queue().findIndex((a) => a.id === agent.id) + 1 || lock.queue().length + 1 });
     if (asks.open()) return refusal("asking");
-    if (isPaused()) return refusal("paused");
-    return breaks === was.breaks ? null : refusal(broken);
+    if (isPaused(isBehind(turn))) return refusal("paused");
+    if (breaks !== was.breaks) return refusal(broken);
+    return isBehind(turn) || hands === was.hands ? null : refusal("paused"); // his quiet time may be over while it waited for its turn
   }
 
   /** What a failed call means for everybody, and what this agent reads. */
-  function failed(m: HelperMethod, err: unknown, was: Mark): Refusal {
+  function failed(m: HelperMethod, err: unknown, turn: Turn): Refusal {
     sync();
-    if (epoch !== was.epoch) return refusal(blocked() ?? "see-first");
+    if (epoch !== turn.was.epoch) return refusal(blocked() ?? "see-first");
     const code = err instanceof HelperError ? err.code : "helper";
-    const { typed, near, began } = err instanceof HelperError ? err : ({} as Partial<HelperError>);
+    const { typed, near, began, answered } = err instanceof HelperError ? err : ({} as Partial<HelperError>);
     if (code === "helper") console.error(`desktop: ${m}: ${errorText(err)}`);
-    if (code === "paused") pause();
+    if (code === "paused") pause(isBehind(turn));
     if (code === "see-first" || (code === "changed" && m !== "act" && m !== "probe")) forget(); // our own `act` tries again first
     if (code === "locked") screenLocked(true);
     if (code === "permission") void setup.poll().then(syncNote);
     if (code === "stopped") stop();
-    return refusal(code, { typed, near, began, ...(code === "bad-input" ? { what: errorText(err) } : {}) });
+    // Only a search looks for a name: here the helper alone knows what is missing, as it does what went wrong when it answers.
+    const own = code === "not-found" ? m === "probe" || m === "act" : code === "helper" && answered;
+    return refusal(code, { typed, near, began, ...(code === "bad-input" ? { what: errorText(err) } : {}), ...(own ? { own: errorText(err) } : {}) });
   }
 
-  async function admit(agent: Agent): Promise<Refusal | null> {
+  async function admit(agent: Agent, behind: boolean): Promise<Refusal | null> {
     sync();
     if (blocked() === "permission") await cuttable(setup.poll()).catch(() => {}); // cut by Stop: the check below says so
-    const refused = check(agent);
+    const refused = check(agent, behind);
     if (refused || link.live()) return refused;
     try {
       await cuttable(link.ensure());
@@ -544,20 +589,20 @@ export function createDesktopBroker(deps: BrokerDeps) {
       sync();
       return refusal(blocked() ?? "helper"); // logged by the link
     }
-    return check(agent);
+    return check(agent, behind);
   }
 
   /** A new look, with its picture: the owner's page shows it, and `picture` hands it over later. */
   async function take(turn: Turn, area?: { snap: string; px: Box }): Promise<{ snap: Snap } | { no: Refusal }> {
     let got: Snap;
     try {
-      got = (await request<{ snap: Snap }>("see", { image: true, ...(area ? { area } : {}) })).snap;
+      got = (await request<{ snap: Snap }>("see", { image: true, ...(area ? { area } : {}), ...pinned(turn) })).snap;
     } catch (err) {
-      return { no: failed("see", err, turn.was) };
+      return { no: failed("see", err, turn) };
     }
     const no = recheck(turn);
     if (no) return { no };
-    look = { agent: turn.agent.id, snap: got };
+    look = { agent: turn.agent.id, snap: got, behind: isBehind(turn) };
     if (got.image) seen = { image: got.image, app: got.app, at: deps.now() };
     return { snap: got };
   }
@@ -569,12 +614,23 @@ export function createDesktopBroker(deps: BrokerDeps) {
     return { ok: true, snap: withImage ? snap : rest };
   }
 
-  const lookOf = (agent: Agent, id: string | undefined): Snap | null => (look?.agent === agent.id && look.snap.id === id ? look.snap : null);
+  const goodFor = (turn: Turn, made: { behind: boolean }) => !made.behind || isBehind(turn);
+  /** Behind, only a look of the very window the turn works in. */
+  const sameWindow = ({ behind }: Turn, snap: Snap) => behind === undefined || (typeof behind === "object" && behind.windowId === snap.windowId);
+  const lookOf = (turn: Turn, id: string | undefined): Snap | null => (look?.agent === turn.agent.id && look.snap.id === id && goodFor(turn, look) && sameWindow(turn, look.snap) ? look.snap : null);
+  const foundFor = (turn: Turn): string | null => (found && goodFor(turn, found) ? found.id : null);
 
   async function see(turn: Turn, withImage: boolean, area?: { snap: string; px: Box }): Promise<ActResult> {
-    if (area && !lookOf(turn.agent, area.snap)?.view) return refusal("see-first");
+    if (area && !lookOf(turn, area.snap)?.view) return refusal("see-first");
     const got = await take(turn, area);
     return "no" in got ? got.no : shown(turn.agent, got.snap, withImage);
+  }
+
+  /** A call in front that names a look made behind: its numbers and pixels belong to another window. */
+  function misplaced(agent: Agent, call: AgentCall): Refusal | null {
+    const id = call.do === "act" ? call.act.snap : call.do === "run" ? call.snap : call.do === "see" ? call.area?.snap : undefined;
+    if (!look?.behind || look.agent !== agent.id || look.snap.id !== id) return null;
+    return refusal("bad-input", { what: `That look was made behind other windows. Add --behind "${look.snap.app}"${call.do === "see" ? "" : " to desktop do"}.` });
   }
 
   /** The agent's last look and its picture. Never a new one: that has other numbers than those the agent has read. */
@@ -582,20 +638,20 @@ export function createDesktopBroker(deps: BrokerDeps) {
     sync();
     const why = blocked();
     if (why) return refusal(why);
-    if (look?.agent !== agent.id || !look.snap.image) return { ...refusal("see-first"), message: NO_LOOK };
+    if (look?.agent !== agent.id || !look.snap.image) return hinted(agent.id, { ...refusal("see-first"), message: NO_LOOK });
     lock.touch(agent); // a look is only kept while its agent holds the Mac
     return shown(agent, look.snap, true);
   }
 
   /** What lies at the action's place now, for this turn only. */
   async function probed(turn: Turn, a: Act, crop = false): Promise<{ probe: Probe } | { no: Refusal }> {
-    const stale = () => a.snap !== found && !lookOf(turn.agent, a.snap);
+    const stale = () => a.snap !== foundFor(turn) && !lookOf(turn, a.snap);
     if (stale()) return { no: refusal("see-first") };
     let probe: Probe;
     try {
-      probe = (await request<{ probe: Probe }>("probe", { act: a, ...(crop ? { crop } : {}) }, crop ? CROP_TIMEOUT_MS : undefined)).probe;
+      probe = (await request<{ probe: Probe }>("probe", { act: a, ...(crop ? { crop } : {}), ...pinned(turn) }, crop ? CROP_TIMEOUT_MS : undefined)).probe;
     } catch (err) {
-      return { no: failed("probe", err, turn.was) };
+      return { no: failed("probe", err, turn) };
     }
     const no = recheck(turn) ?? (stale() ? refusal("see-first") : turn.gone() ? nobodyWaits() : null);
     if (no) return { no };
@@ -691,6 +747,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     asks.voidYes(); // this one is spent, any other was for the screen before it
     const log = (typed?: number, note?: Reason) => deps.audit({ verb: whole.verb, decision: "allow", agent, app: probe.app, ...(typed === undefined ? {} : { typed }), ...(note ? { note } : {}) });
     let typed: number | undefined;
+    let unconfirmed = false;
     for (let i = 0; i < (send?.parts.length ?? 1); i++) {
       /** Nothing of this part went out, but the parts before it did. */
       const over = (r: Refusal): Refusal => {
@@ -719,19 +776,21 @@ export function createDesktopBroker(deps: BrokerDeps) {
           show(turn, whole.verb, nameOf(probe.target) || (whole.verb === "key" ? whole.keys : ""), probe.app);
           acting = turn;
           try {
-            const fields = { act: part(i), expect: probe.hash, ...(goes.lean ? { around: probe.around ?? "" } : {}), ...(send ? { gapMs: send.gapMs } : {}) };
-            ({ typed, same } = await request<{ typed?: number; same?: boolean | null }>("act", fields, send?.parts[i]!.timeoutMs));
+            const fields = { act: part(i), expect: probe.hash, ...(goes.lean ? { around: probe.around ?? "" } : {}), ...(send ? { gapMs: send.gapMs } : {}), ...pinned(turn) };
+            const sent = await request<{ typed?: number; same?: boolean | null; confirmed?: boolean }>("act", fields, send?.parts[i]!.timeoutMs);
+            ({ typed, same } = sent);
+            unconfirmed = sent.confirmed === false || (isBehind(turn) && same === null); // a field that cannot be read back
             break;
           } catch (err) {
-            const r = failed("act", err, was);
+            const r = failed("act", err, turn);
             // After a Stop `r` no longer says it: only an answer of the helper itself can say that nothing had begun.
-            const silent = err === CUT || !(err instanceof HelperError) || err.code === "helper";
+            const silent = err === CUT || !(err instanceof HelperError) || (err.code === "helper" && !err.answered);
             const sent = silent || err.began || !!r.typed;
             if (sent || r.refused !== "changed") {
               log(r.typed, r.refused);
               if (r.refused === "helper") {
                 forget();
-                return { ...halfDone(r.typed), began: true };
+                if (silent) return { ...halfDone(r.typed), began: true };
               }
               return sent || i > 0 ? begun(r) : r;
             }
@@ -768,7 +827,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     }
     log(typed);
     asks.tellOnce(agent.id); // it went on: an older No is no news any more
-    return { ok: true, ...(typed === undefined ? {} : { typed }) };
+    return { ok: true, ...(typed === undefined ? {} : { typed }), ...(unconfirmed ? { unconfirmed: true } : {}) };
   }
 
   /** Ends what the helper does for this turn right now and lets go of the button. Not a Stop: the next request works. */
@@ -800,7 +859,9 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (blocked() === "permission") await cuttable(setup.poll()).catch(() => {}); // as in admit
     sync();
     if (!blocked() && asks.tellOnce(agent.id)) return refusal("denied");
-    return check(agent) ?? { ok: true };
+    // A kept rest is what goes on after the wait, whatever was looked at since.
+    const behind = runs.rests(agent.id) ? runs.behind(agent.id) !== undefined : askedBehind.has(agent.id);
+    return check(agent, behind) ?? { ok: true };
   }
 
   function release(agent: Agent): ActResult {
@@ -813,6 +874,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
     }
     if (acting?.agent.id === agent.id) cancel(acting);
     runs.drop(agent.id);
+    askedBehind.delete(agent.id);
+    workers.delete(agent.id);
     lock.release(agent);
     holderChanged();
     syncNote();
@@ -846,16 +909,30 @@ export function createDesktopBroker(deps: BrokerDeps) {
       return runs.more(agent, call.run, call.after, by, signal);
     }
     if (call.do === "picture") return (await runs.settled(agent, by, signal)) ?? picture(agent);
-    const refused = await admit(agent);
-    if (refused) return refused;
-    if (call.do === "run") return runs.start(agent, call.steps, call.snap, by, signal);
+    const behind = call.do === "run" || call.do === "see" ? call.behind : call.do === "rest" ? runs.behind(agent.id) : undefined;
+    sync();
+    const wrong = behind === undefined ? misplaced(agent, call) : null;
+    if (wrong) return wrong;
+    if (behind !== undefined) askedBehind.add(agent.id);
+    else if (call.do !== "rest" || runs.rests(agent.id)) { // a `--rest` with nothing kept says nothing about front or behind
+      askedBehind.delete(agent.id);
+      workers.delete(agent.id);
+    }
+    const turn: Turn = { agent, was: mark(), gone: () => signal?.aborted === true, behind, app: behind };
+    /** A refusal behind sends the agent to the look behind, never to the window in front. */
+    const told = (r: ActResult): ActResult => (r.ok || turn.behind === undefined ? r : lookBehind(r, turn.app!));
+    const refused = await admit(agent, behind !== undefined);
+    if (refused) return told(refused);
+    if (call.do === "run") return runs.start(agent, call, by, signal);
     if (call.do === "rest") return runs.rest(agent, by, signal);
-    return inTurn(async () => {
+    return told(await inTurn(turn, async () => {
       if (signal?.aborted) return nobodyWaits();
-      const no = check(agent);
+      const no = check(agent, isBehind(turn));
       if (no) return no;
-      const turn: Turn = { agent, was: mark(), gone: () => signal?.aborted === true };
-      if (call.do === "see") return see(turn, call.image, call.area);
+      turn.was = { ...mark(), hands: turn.was.hands }; // his hand since it was asked for ends it, also when a list behind ran for longer than his quiet time
+      const late = recheck(turn);
+      if (late) return late;
+      if (call.do === "see") return (isBehind(turn) ? await runs.bind(turn) : null) ?? see(turn, call.image, call.area);
       const left = () => cancel(turn);
       signal?.addEventListener("abort", left);
       try {
@@ -863,17 +940,21 @@ export function createDesktopBroker(deps: BrokerDeps) {
       } finally {
         signal?.removeEventListener("abort", left);
       }
-    });
+    }));
   }
 
   /** One after the other. A Stop ends the wait of the running one, so the others are answered at once too. */
-  function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  function inTurn<T>(turn: Turn, work: () => Promise<T>): Promise<T> {
     const mine = tail.then(async () => {
       busy++;
+      running = turn;
       try {
         return await work();
       } finally {
         busy--;
+        running = null;
+        // An object: its window was found, so `app` is the program's own name and no longer the agent's words.
+        if (typeof turn.behind === "object" && turn.app && askedBehind.has(turn.agent.id)) workers.set(turn.agent.id, turn.app);
       }
     });
     tail = mine.catch(() => {}); // its own caller gets the error
@@ -882,9 +963,9 @@ export function createDesktopBroker(deps: BrokerDeps) {
 
   const runs = createRuns({
     deps, mark, recheck, inTurn, request, cuttable, failed, act, cancel, take, lookOf, show, blocked,
-    newest: (agent) => found ?? (look?.agent === agent.id ? look.snap.id : null),
-    found: (id) => void (found = id),
-    touch: (agent) => lock.touch(agent),
+    newest: (turn) => foundFor(turn) ?? lookOf(turn, look?.snap.id)?.id ?? null,
+    found: (turn, id) => void (found = { id, behind: isBehind(turn) }),
+    touch: (agent) => lock.touch(agent), hinted,
   });
 
   // ---- on and off ----
@@ -939,8 +1020,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (isLocked()) return "locked";
     if (isStopped()) return "stopped";
     if (asks.open()) return "asking";
-    if (isPaused()) return "paused";
-    return lock.holder() ? "working" : "ready";
+    if (!lock.holder()) return "ready";
+    return isPaused(holderBehind()) ? "paused" : "working";
   }
 
   function hint(): DesktopStatus["hint"] {
@@ -955,7 +1036,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     return {
       state: state(), grants: setup.grants() ?? { ax: false, screen: false }, lost: setup.lost(), hint: hint(),
       user: lock.holder(), since, queue: lock.queue(), action, ask: asks.open(), notDone: asks.notDone(),
-      seen: seen && { at: seen.at, app: seen.app }, halted,
+      seen: seen && { at: seen.at, app: seen.app }, halted, behind: worksBehind(),
     };
   }
 

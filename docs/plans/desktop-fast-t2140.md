@@ -25,15 +25,17 @@ a tested way to draw an exact path; that part is our own.
 
 Each is measured by the same test pages before and after, and the page shows the number itself.
 
-| | Now | Target |
-|---|---|---|
-| The 9-step form, clock on the page | 17.1 s | at most 3 s |
-| The same with thinking, first look to end | 35 s | at most 12 s |
-| One step inside a list (find, check, press) | about 0.6 s | median at most 0.2 s |
-| 100 targets of 8 to 40 points | not measured | 100 hit, 0 missed |
-| Drawing a path | not possible, straight drags only | 99 % of points within 1 px, none over 2 px |
-| Risky step without a question | 0 | 0 |
-| Esc or the owner's mouse stops a list or a drawing | at once | at once: nothing sent after it |
+| | Before | Target | Measured on the office Mac, 28 Dec 2026, evening |
+|---|---|---|---|
+| The 9-step form, clock on the page | 17.1 s | at most 3 s | 2.1 to 2.3 s, three of three without a mistake |
+| 100 targets of 8 to 40 points | not measured | 100 hit, 0 missed | 100 hit, 0 missed, about 0.2 s each |
+| Drawing a path: a boat of 30 lines on a test page | not possible, straight drags only | 99 % of points within 1 px, none over 2 px | 30 of 30 lines in 21 s; middle 0.32 px, 99 % within 1.08 px |
+| The same boat in a paint program (jspaint.app) | not possible | as above | 15 s; 99 % within 0.8 of a canvas pixel, farthest 1.8 |
+| Risky step without a question | 0 | 0 | 0 seen |
+| A Stop in the middle of typing | at once | nothing sent after it | six of six; Safari still showed letters sent before it, up to 0.2 s later |
+
+Not measured: the same form with the model's thinking time (target 12 s), and the owner's own hand and Esc (tested together with him).
+Preview's Sketch tool redraws a shape it recognises (a sail became straight, a corner round), so exact lines need a paint program.
 
 ## 3. `desktop do`: a list of steps in one call
 

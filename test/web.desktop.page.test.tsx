@@ -15,7 +15,7 @@ const NOW = 1_000_000;
 const LONG = "A very long agent name that goes on and on for sixty chars!!";
 const ask = { id: "q1", key: "k", agent: { id: "a", name: "Theo" }, verb: "click" as const, risk: "send" as const, name: "Send", app: "Mail", crop: "AAAA", at: NOW, until: NOW + 1 };
 const status = (over: Partial<DesktopStatus> = {}): DesktopStatus => ({
-  state: "ready", grants: { ax: true, screen: true }, lost: null, hint: null, user: null, since: null, queue: [], action: null, ask: null, notDone: null, canAnswer: false, canWatch: false, seen: null, halted: null, ...over,
+  state: "ready", grants: { ax: true, screen: true }, lost: null, hint: null, user: null, since: null, queue: [], action: null, ask: null, notDone: null, canAnswer: false, canWatch: false, seen: null, halted: null, behind: null, ...over,
 });
 const held = { user: { id: "a", name: LONG }, action: { verb: "click" as const, name: "Send", app: "Mail" } };
 const view = (s: DesktopStatus | null, over: Partial<DesktopView> = {}): DesktopView => ({ status: s, stale: false, old: false, pending: new Set(), opened: null, note: null, setupError: null, ...over });

@@ -1,8 +1,10 @@
 // What an agent reads of a look at the screen and of a list of steps. Pure.
+import { BROWSER_IDS } from "./desktop.gate.ts";
 import type { ActResult, Kind, Node, Reason, Rect, RunView, Snap } from "./desktop.types.ts";
 import { refusalText, SCREEN_DATA_NOTE, tidy } from "./desktop.words.ts";
 
-const NAME_CUT = 100, LINE_CUT = 60, LEFT_SHOWN = 10;
+export const NAME_CUT = 100;
+const LINE_CUT = 60, LEFT_SHOWN = 10;
 
 const KIND: Record<string, Kind> = {
   AXButton: "button", AXDisclosureTriangle: "button", AXColorWell: "button", AXLink: "link", AXTextField: "field", AXTextArea: "field", AXComboBox: "field",
@@ -10,7 +12,7 @@ const KIND: Record<string, Kind> = {
   AXTab: "tab", AXRow: "row", AXCell: "row", AXImage: "image", AXStaticText: "text", AXHeading: "text",
 };
 
-function cut(s: string, max: number): string {
+export function cut(s: string, max: number): string {
   const chars = Array.from(s);
   return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : s;
 }
@@ -41,23 +43,27 @@ function nodeLine(n: Node, view: View | undefined): string {
   return [n.ref, kindOf(n), quoted(n.name), state, n.enabled === false && "disabled", n.secure && "password", view && place(n.frame, view)].filter((p) => p !== "" && p !== false && p !== undefined).join(" ");
 }
 
+const BROWSER_NOTE = "This is a web browser. For a web page, claude-manager browser is faster and leaves the owner's screen alone; go on here only for what needs this very window.";
+
 /** The window, one line per element. `picture`: the path it was saved to, null without one. An older helper sends no `view`: then no places. */
 export function lookText(snap: Snap, picture: string | null): string {
   const shown = [snap.view?.px.join("x"), picture].filter(Boolean).join(" ");
   const head = `snap ${snap.id}  ${cut(sentence(snap.app), NAME_CUT)} ${quoted(snap.title)}${shown && `  picture ${shown}`}`;
-  return [SCREEN_DATA_NOTE, snap.view ? `${head} · places are the middle of each element, in pixels of the picture` : head,...snap.nodes.map((n) => nodeLine(n, snap.view))].join("\n");
+  const lines = [SCREEN_DATA_NOTE, snap.view ? `${head} · places are the middle of each element, in pixels of the picture` : head, ...snap.nodes.map((n) => nodeLine(n, snap.view))];
+  if (BROWSER_IDS.has(snap.bundleId?.toLowerCase())) lines.unshift(BROWSER_NOTE);
+  return lines.join("\n");
 }
 
 type NotDone = Exclude<ActResult, { ok: true }>;
 /** After these the agent does nothing more on the Mac by itself. */
 const NO_NEXT: ReadonlySet<Reason> = new Set(["stopped", "denied", "never", "off", "secure"]);
 
-function nextLine(why: NotDone, later: boolean): string[] {
+function nextLine(why: NotDone, later: boolean, behind: string | undefined): string[] {
   if ("refused" in why && NO_NEXT.has(why.refused)) return [];
   if ("refused" in why && why.began) return ["Next: that step had begun, so it is not repeated. Check the look, then send what is still needed as a new list."];
   // The dashboard keeps no rest after these two.
   if ("refused" in why && why.refused === "locked") return ["Next: claude-manager desktop wait, then see and send what is still needed as a new list."];
-  if ("refused" in why && why.refused === "helper") return ["Next: look with claude-manager desktop see, then send what is still needed as a new list."];
+  if ("refused" in why && why.refused === "helper") return [`Next: look with claude-manager desktop see${behind === undefined ? "" : ` --behind "${behind}"`}, then send what is still needed as a new list.`];
   if (later) return ["Next: claude-manager desktop wait && claude-manager desktop do --rest"];
   return ["Next: correct that step and send the rest as a new list, or try it once more with claude-manager desktop do --rest"];
 }
@@ -91,5 +97,5 @@ export function runText(run: RunView, lines: ReadonlyMap<number, string>, later:
     if (open.length > LEFT_SHOWN) shown.push(`and ${open.length - LEFT_SHOWN} more`);
     text.push(`Not done: ${shown.join(" · ")}`);
   }
-  return [...text, ...notes, ...nextLine(why, later)].join("\n");
+  return [...text, ...notes, ...nextLine(why, later, run.behind)].join("\n");
 }

@@ -144,12 +144,33 @@ function badStepDraw(step: Record<string, unknown>, hasSnap: boolean): string | 
   return hasSnap ? null : NEEDS_SNAP; // the box, or without one the path itself, counts in pixels of the picture
 }
 
+export const badAppName = (name: unknown): string | null =>
+  isFilled(name) && name.length <= APP_NAME_MAX && !name.includes("/") && !name.trim().startsWith("-") ? null
+    : `An app is given by its name: 1 to ${APP_NAME_MAX} characters, no / and no - in front.`;
+
+export const BEHIND_ONLY = "This works only in the window in front. Leave out --behind.";
+/** The helper refuses the same with the same words (`clipboardOnly` in native/desktop/Behind.swift). */
+export const CLIPBOARD_BEHIND = "The clipboard is the owner's. From behind, put text in with fill or type, and read with see.";
+
+function usesClipboard({ do: does, act }: Record<string, unknown>): boolean {
+  if (does !== "act" || !isRecord(act) || act.verb !== "key" || typeof act.keys !== "string") return false;
+  const combo = parseKeys(act.keys);
+  return !!combo?.mods.includes("cmd") && ["c", "x", "v"].includes(combo.key);
+}
+
+/** A step that needs the pointer, the front or a pixel of the picture. What is malformed in it is said by `badStep`. */
+function needsFront({ do: does, act }: Record<string, unknown>): boolean {
+  if (does === "app" || does === "draw") return true;
+  if (does !== "act" || !isRecord(act)) return false;
+  const pixel = isRecord(act.at) && "px" in act.at;
+  return act.verb === "hover" || act.verb === "drag" || act.verb === "draw" || act.count === 2 || (Array.isArray(act.hold) && act.hold.length > 0) || pixel;
+}
+
 function badStep(step: Record<string, unknown>, hasSnap: boolean): string | null {
   if (typeof step.text !== "string") return "The step has no text.";
   switch (step.do) {
     case "app":
-      return isFilled(step.name) && step.name.length <= APP_NAME_MAX && !step.name.includes("/") && !step.name.trim().startsWith("-") ? null
-        : `An app is given by its name: 1 to ${APP_NAME_MAX} characters, no / and no - in front.`;
+      return badAppName(step.name);
     case "act": return badStepAct(step, hasSnap);
     case "draw": return badStepDraw(step, hasSnap);
     case "wait":
@@ -160,13 +181,16 @@ function badStep(step: Record<string, unknown>, hasSnap: boolean): string | null
   }
 }
 
-/** The first thing wrong in a list of steps, with its line (0: the list itself); never quotes a step. `snap`: the look its numbers and pixels belong to. */
-export function badSteps(steps: unknown, snap?: unknown): { line: number; what: string } | null {
+/** The first thing wrong in a list of steps, with its line (0: the list itself); never quotes a step. `snap`: the look its numbers and pixels belong to; `behind`: the program whose window need not be in front. */
+export function badSteps(steps: unknown, snap?: unknown, behind?: unknown): { line: number; what: string } | null {
   if (!Array.isArray(steps) || !steps.length || steps.length > STEPS_MAX) return { line: 0, what: `A list has 1 to ${STEPS_MAX} steps.` };
   if (snap !== undefined && !isFilled(snap)) return { line: 0, what: "--snap is empty: run `desktop see` and use its id." };
+  const app = behind === undefined ? null : badAppName(behind);
+  if (app) return { line: 0, what: app };
   for (const step of steps) {
     if (!isRecord(step) || !within(step.line, 1, Number.MAX_SAFE_INTEGER)) return { line: 0, what: "A step has no line number." };
-    const what = badStep(step, snap !== undefined);
+    const notBehind = behind === undefined ? null : needsFront(step) ? BEHIND_ONLY : usesClipboard(step) ? CLIPBOARD_BEHIND : null;
+    const what = notBehind ?? badStep(step, snap !== undefined);
     if (what) return { line: step.line as number, what };
   }
   return null;
@@ -264,7 +288,7 @@ const DELETE_KEYS = new Set(["backspace", "delete"]);
 const EDIT_KEYS = new Set(["c", "v", "x", "a", "z", "f"]);
 const TEXT_APPS = new Set(["com.apple.textedit", "com.apple.notes", "com.apple.iwork.pages", "com.apple.pages"]);
 
-const BROWSER_IDS = new Set([
+export const BROWSER_IDS: ReadonlySet<string> = new Set([
   "com.apple.safari", "com.apple.safaritechnologypreview", "com.google.chrome", "com.google.chrome.beta", "com.google.chrome.dev", "com.google.chrome.canary",
   "org.chromium.chromium", "com.microsoft.edgemac", "com.brave.browser", "org.mozilla.firefox", "company.thebrowser.browser", "com.vivaldi.vivaldi", "com.operasoftware.opera",
 ]);

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compileHelper, DESKTOP_BIN, DESKTOP_TRIAL, helperVersion, SWIFT_FLAGS, swiftFiles } from "../scripts/build.desktop.ts";
 import { connectHelper, type HelperError, type HelperEvent } from "../src/desktop/desktop.client.ts";
+import { CLIPBOARD_BEHIND } from "../src/desktop/desktop.gate.ts";
 
 const MARKER = "CM_TRIAL_BUILD_NEVER_SHIPPED"; // only in native/desktop/trial/Trial.swift
 
@@ -112,7 +113,14 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
     expect(Object.keys(out).length).toBeGreaterThanOrEqual(60);
     expect(readFileSync(trial).includes(MARKER)).toBe(true); // so its absence in the shipped one means something
-  });
+  }, 25_000);
+
+  test("the engine for windows behind others keeps its promises, first of all that nothing goes out after a cancel", () => {
+    const p = Bun.spawnSync([trial, `${MARKER}-engine`], { timeout: 45_000 }), out = p.stdout.toString();
+    if (p.exitCode !== 0) console.log(out, p.stderr.toString());
+    expect(p.exitCode).toBe(0);
+    expect(out.match(/^ok /gm)).toHaveLength(45);
+  }, 50_000);
 
   test("a caller that is not the dashboard gets nothing, and does not keep the helper alive", async () => {
     const p = await start("real"); // the shipped peer check
@@ -956,6 +964,441 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       flag("popup");
       expect((await h.draw(draw([[610, 60], [10, 10]]))).code).toBe("bad-input");
       expect(posted()).toEqual([]);
+    });
+  });
+
+  describe("behind other windows", () => {
+    const behind = { pid: 4242, windowId: 7 }, engine = (): any[] => (existsSync(join(dir, "engine.jsonl")) ? readFileSync(join(dir, "engine.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+    const deeds = () => engine().filter((e) => e.deed).map((e) => e.deed);
+    const open = async () => {
+      const p = await start(), h = await dial();
+      const run = (fields: object) => h.call<any>("act", { ...fields, behind }).then((r) => r, (e: HelperError) => ({ code: e.code, message: e.message, began: e.began, typed: e.typed }));
+      return { ...h, p, run };
+    };
+    const act = (verb: string, more: object = {}) => ({ act: { verb, snap: "s1", at: { ref: 0 }, ...more }, expect: "h1" });
+    const letters = () => (existsSync(join(dir, "letters")) ? statSync(join(dir, "letters")).size : 0);
+    const cancelled = () => engine().filter((e) => e.cancelled).length;
+    // Our own hands only prove the brake, with moves that go nowhere, whatever happens.
+    afterEach(() => expect(posted().filter((e) => e.type !== 5 || !e.mark || (e.x === 100 && e.y === 100))).toEqual([]));
+
+    test("a brake that does not see our events lets nothing go out behind either", async () => {
+      const { run, call } = await open(), steps = [click, type("ab"), act("fill", { text: "Rina" })];
+      flag("blind");
+      for (const step of steps) expect(await run(step)).toEqual({ code: "permission", message: "The brake does not see our events, so nothing may act.", began: undefined, typed: undefined });
+      expect(engine()).toEqual([]);
+      expect(posted()).toHaveLength(6); // each tried once more with a new tap
+      rmSync(join(dir, "blind"));
+      rmSync(join(dir, "posted.jsonl"));
+      for (const step of steps) expect(await run(step)).not.toHaveProperty("code");
+      expect(deeds()).toEqual(["press", 'type("ab")', 'fill("Rina")']);
+      const moves = posted();
+      expect(moves).toHaveLength(3);
+      // Where the pointer really is, the same move before a key in front tells.
+      await call("act", { act: { verb: "key", snap: "s1", keys: "enter" }, expect: "h1" });
+      const now = posted()[3];
+      expect(moves.map((e) => [e.x, e.y])).toEqual(moves.map(() => [now.x, now.y]));
+      rmSync(join(dir, "posted.jsonl")); // that key was meant to go out
+    });
+
+    test("each step goes to the one element that was judged, once, and one engine serves them all", async () => {
+      const { run } = await open();
+      expect(engine()).toEqual([]);
+      expect(await run(click)).toEqual({ confirmed: true });
+      expect(await run(act("click", { button: "right" }))).toEqual({ confirmed: true });
+      expect(await run(type("ab"))).toEqual({ typed: 2, confirmed: true });
+      expect(await run({ act: { verb: "key", snap: "s1", keys: "cmd+s" }, expect: "h1" })).toEqual({ confirmed: true });
+      expect(await run(act("scroll", { dx: 0, dy: 50 }))).toEqual({ confirmed: true });
+      const to = { pid: 4242, window: 7, role: "AXButton" };
+      expect(engine()).toEqual([{ made: true }, ...["press", "menu", 'type("ab")', `key(s, ${0x100000})`,"scroll(dx: 0.0, dy: 50.0)"].map((deed) => ({ deed, ...to }))]);
+    });
+
+    test("what is sent without a sign that it arrived is told, and a fill only counts as our own look says", async () => {
+      const { run } = await open();
+      flag("unconfirmed");
+      expect(await run(click)).toEqual({ confirmed: false });
+      expect(await run(act("fill", { text: "Rina" }))).toEqual({ typed: 4, same: true });
+      flag("shows-other");
+      expect(await run(act("fill", { text: "Rina" }))).toEqual({ typed: 4, same: false });
+      rmSync(join(dir, "shows-other"));
+      flag("no-value");
+      expect(await run(act("fill", { text: "Rina" }))).toEqual({ typed: 4, same: null });
+    });
+
+    test("another name by the time it would go out, or a refusal of the engine: nothing is sent, and never by our own mouse", async () => {
+      const { run } = await open();
+      flag("engine-refuses");
+      expect(await run(click)).toMatchObject({ code: "not-found", message: "The element cannot be pressed.", began: undefined });
+      rmSync(join(dir, "engine-refuses"));
+      flag("renamed");
+      expect(await run(click)).toMatchObject({ code: "changed", began: undefined });
+      expect(engine()).toEqual([{ made: true }]);
+    });
+
+    test("a step behind is judged by a full look of its own, however fresh the probe is", async () => {
+      const { run, call } = await open(), looks = () => readFileSync(join(dir, "looks"), "utf8").length;
+      await call("probe", { ...click, behind });
+      const before = looks();
+      expect(await run(click)).toEqual({ confirmed: true });
+      expect([looks() - before, deeds()]).toEqual([1, ["press"]]);
+    });
+
+    test("the full look is the last thing before the step: engine and target are ready before it", async () => {
+      const { run, call } = await open(), order = () => readFileSync(join(dir, "order"), "utf8").trim().split("\n");
+      await call("probe", { ...click, behind });
+      rmSync(join(dir, "order"));
+      await run(click);
+      expect(order()).toEqual(["engine", "aim", "look", "aim", "send"]);
+      rmSync(join(dir, "order"));
+      await run(type("ab")); // the engine is there already
+      expect(order()).toEqual(["aim", "look", "aim", "send"]);
+    });
+
+    test("the clipboard is left alone, with the words the dashboard uses", async () => {
+      const { run } = await open(), key = (keys: string) => run({ act: { verb: "key", snap: "s1", keys }, expect: "h1" });
+      for (const keys of ["cmd+c", "cmd+x", "cmd+v", "cmd+shift+v", "cmd+opt+c"]) expect(await key(keys)).toMatchObject({ code: "bad-input", message: CLIPBOARD_BEHIND, began: undefined });
+      expect(engine()).toEqual([]);
+      for (const keys of ["cmd+b", "shift+v"]) expect(await key(keys)).toEqual({ confirmed: true });
+    });
+
+    test("a button that turns into another is never pressed behind, probed just before", async () => {
+      const { run, call } = await open();
+      await call("probe", { ...click, behind });
+      flag("turned");
+      expect(await run(click)).toMatchObject({ code: "changed", began: undefined });
+      expect(deeds()).toEqual([]);
+    });
+
+    test("a button that turned into another is not pressed behind without a probe either", async () => {
+      const { run } = await open();
+      flag("turned");
+      expect(await run(click)).toMatchObject({ code: "changed", began: undefined });
+      expect(deeds()).toEqual([]);
+    });
+
+    test("every check of ours comes first", async () => {
+      const { run } = await open();
+      for (const [name, code] of [["locked", "locked"], ["no-tap", "permission"], ["secure", "secure"], ["never", "never"], ["changed", "changed"], ["moved", "changed"]] as const) {
+        flag(name);
+        expect([name, (await run(click)).code]).toEqual([name, code]);
+        rmSync(join(dir, name));
+      }
+      expect(await run({ ...click, expect: "h0" })).toMatchObject({ code: "changed" });
+      for (const fields of [drag, act("hover"), act("click", { count: 2 }), act("click", { hold: ["shift"] }), act("click", { at: { px: [1, 1] } })])
+        expect(await run(fields)).toMatchObject({ code: "bad-input", message: "This works only in the window in front. Leave out --behind." });
+      expect(deeds()).toEqual([]);
+    });
+
+    test("a field that turns into a password field is not read back", async () => {
+      const { run } = await open();
+      flag("turns-secret");
+      const end = await run(act("fill", { text: "Rina" }));
+      expect(end).toMatchObject({ code: "secure", began: true });
+      expect(end.message).not.toContain("Rina");
+    });
+
+    for (const [who, end, code] of [["Stop", "stop", "stopped"], ["cancel", "cancel", "helper"], ["the owner's hand in that program", 30, "paused"], ["Esc", 31, "stopped"]] as const) {
+      const news = (h: { events: HelperEvent[] }) => until("the news", () => h.events.some((e) => e.ev === (code === "paused" ? "owner" : "stop")));
+      // After the hand and Esc nothing may act for 5 s in the program in front.
+      const again = async ({ p, code: ask, run }: Awaited<ReturnType<typeof open>>) => {
+        expect(p.exitCode).toBeNull();
+        if (code === "stopped") expect([await run(click), await ask("resume")]).toEqual([expect.objectContaining({ code }), "ok"]);
+        if (typeof end === "number") {
+          expect(await run(click)).toMatchObject({ code: "paused" });
+          await Bun.sleep(5100);
+        }
+        const before = deeds().length;
+        expect(await run(click)).toEqual({ confirmed: true });
+        expect(deeds().slice(before)).toEqual(["press"]);
+        // A cancelled one is never used again. His hand cancels none: the brake refuses.
+        expect([engine().filter((e) => e.made).length, cancelled()]).toEqual(code === "paused" ? [1, 0] : [2, 1]);
+      };
+
+      test(`${who} while the engine still reads: nothing goes out, and the next step works`, async () => {
+        const h = await open();
+        flag("in-front");
+        flag("engine-reads");
+        const pressing = h.run(click);
+        await until("the search", () => engine().some((e) => e.reads));
+        if (typeof end === "number") {
+          h.p.kill(end);
+          await news(h);
+        } else expect(await h.code(end)).toBe("ok");
+        if (code === "paused") rmSync(join(dir, "engine-reads"));
+        expect(await pressing).toMatchObject({ code, began: undefined });
+        expect(deeds()).toEqual([]);
+        rmSync(join(dir, "engine-reads"), { force: true });
+        await again(h);
+      }, 15_000);
+
+      test(`${who} while a step types: not one more letter, the refusal arrives, and the next step works`, async () => {
+        const h = await open();
+        flag("in-front");
+        flag("engine-types");
+        const typing = h.run(type("Rina"));
+        await until("letters", () => letters() > 3);
+        const from = performance.now();
+        if (typeof end === "number") {
+          h.p.kill(end);
+          await news(h);
+        } else expect(await h.code(end)).toBe("ok");
+        const last = letters(); // the answer and the news come after its end
+        expect(await typing).toMatchObject({ code, began: true, typed: last });
+        expect(performance.now() - from).toBeLessThan(200);
+        await Bun.sleep(30);
+        expect(letters()).toBe(last);
+        rmSync(join(dir, "engine-types"));
+        await again(h);
+      }, 15_000);
+    }
+
+    /** His hand in another program, seen by the helper. */
+    const hand = async (h: Awaited<ReturnType<typeof open>>) => {
+      const before = h.events.filter((e) => e.ev === "owner").length;
+      h.p.kill(30);
+      await until("the owner event", () => h.events.filter((e) => e.ev === "owner").length > before);
+    };
+
+    test("the owner's hand in another program: the step is done, without a move of ours just after it, and a step in front waits", async () => {
+      const h = await open();
+      await hand(h);
+      expect(await h.run(click)).toEqual({ confirmed: true });
+      expect(await h.call<any>("front", { behind: "Trial" })).toHaveProperty("front");
+      expect(await h.code("act", click)).toBe("paused");
+      expect(posted()).toEqual([]);
+      flag("blind"); // and what the hand proved does not last
+      await Bun.sleep(1100);
+      expect(await h.run(click)).toMatchObject({ code: "permission", began: undefined });
+      rmSync(join(dir, "blind"));
+      rmSync(join(dir, "posted.jsonl"));
+      await Bun.sleep(1900);
+      expect(await h.run(click)).toEqual({ confirmed: true });
+      expect(posted()).toHaveLength(1);
+      expect(deeds()).toEqual(["press", "press"]);
+      expect(h.events.filter((e) => e.ev === "owner")).toHaveLength(1);
+    }, 15_000);
+
+    test("the owner's hand all the while a step types: the whole text goes out, once", async () => {
+      const h = await open(), text = "Rina ".repeat(120);
+      flag("engine-types");
+      flag("engine-ends");
+      const typing = h.run(type(text));
+      await until("letters", () => letters() > 3);
+      let done = false, moves = 0;
+      void typing.then(() => { done = true; });
+      while (!done) { h.p.kill(30); moves++; await Bun.sleep(20); }
+      expect(await typing).toEqual({ typed: text.length, confirmed: true });
+      expect(moves).toBeGreaterThan(5);
+      expect(letters()).toBe(text.length);
+      expect(engine().slice(1)).toEqual([expect.objectContaining({ deed: `type("${text}")` }), { typed: text.length }]);
+    }, 15_000);
+
+    test("the owner moves and the program comes to the front while a step types: it ends, and does not go on when he leaves", async () => {
+      const h = await open();
+      flag("engine-types");
+      const typing = h.run(type("Rina"));
+      await until("letters", () => letters() > 3);
+      await hand(h);
+      const before = letters();
+      await until("more letters", () => letters() > before + 50);
+      flag("in-front");
+      const end = await typing;
+      expect(end).toMatchObject({ code: "paused", began: true, typed: letters() });
+      for (const name of ["in-front", "engine-types"]) rmSync(join(dir, name));
+      await Bun.sleep(60);
+      expect(letters()).toBe(end.typed!);
+      expect(await h.run(click)).toEqual({ confirmed: true });
+    });
+
+    test("the owner's hand while nobody knows which program is in front: nothing goes out", async () => {
+      const h = await open();
+      await hand(h);
+      flag("front-unknown");
+      expect(await h.run(click)).toMatchObject({ code: "paused", began: undefined });
+      expect(await h.code("front", { behind: "Trial" })).toBe("paused");
+      expect(engine()).toEqual([]);
+    });
+
+    test("without the owner's hand it does not matter that the program is in front, and nobody asks", async () => {
+      const h = await open();
+      flag("in-front");
+      expect(await h.run(click)).toEqual({ confirmed: true });
+      expect(await h.run(type("ab"))).toMatchObject({ typed: 2 });
+      expect(existsSync(join(dir, "asked-front"))).toBe(false);
+    });
+
+    for (const [who, end, code] of [["Stop", (h) => h.code("stop"), "stopped"], ["cancel", (h) => h.code("cancel"), "helper"], ["Esc", (h) => h.p.kill(31), "stopped"], ["a locked screen", () => flag("locked"), "locked"],
+      ["a lost connection", (h) => h.close(), null]] as [string, (h: Awaited<ReturnType<typeof open>>) => unknown, string | null][])
+      test(`${who} ends a step that goes on beside the owner's hand`, async () => {
+        const h = await open();
+        flag("engine-types");
+        const typing = h.run(type("Rina"));
+        await until("letters", () => letters() > 3);
+        await hand(h);
+        const before = letters();
+        await until("more letters", () => letters() > before + 20);
+        h.p.kill(30);
+        await end(h);
+        await until("its end", () => engine().some((e) => e.typed));
+        const last = letters();
+        if (code) expect(await typing).toMatchObject({ code, began: true, typed: last });
+        await Bun.sleep(30);
+        expect([letters(), engine().at(-1)]).toEqual([last, expect.objectContaining({ typed: last })]);
+      });
+
+    test("a look behind lasts when the owner moves, and is never good for a step in front; one made in front is gone", async () => {
+      writeFileSync(join(dir, "window.json"), JSON.stringify({ nodes: [{ name: "Save" }] }));
+      const h = await open(), on = (snap: string) => ({ ...click, act: { ...click.act, snap } });
+      const look = async (fields: object) => (await h.call<any>("find", { named: { name: "Save" }, wait: 0, scroll: false, ...fields })).snap.id as string;
+      const front = await look({});
+      expect(await h.run(on(front))).toEqual({ confirmed: true });
+      await hand(h);
+      expect(await h.run(on(front))).toMatchObject({ code: "see-first" });
+      const back = await look({ behind });
+      await Bun.sleep(300); // the next move is told again
+      await hand(h);
+      expect(await h.run(on(back))).toEqual({ confirmed: true });
+      await Bun.sleep(5100);
+      expect([await h.code("probe", on(back)), await h.code("act", on(back))]).toEqual(["see-first", "see-first"]);
+      expect(await h.run(on(back))).toEqual({ confirmed: true });
+    }, 15_000);
+
+    test("steps sent right behind a cancel begin when the cancelled one is over, behind and in front", async () => {
+      const { call, code, run } = await open();
+      flag("engine-types");
+      const typing = run(type("Rina"));
+      await until("a letter", () => letters() > 0);
+      rmSync(join(dir, "engine-types")); // for the next one
+      const [ended, behindNext, frontNext] = await Promise.all([code("cancel"), run(click), call<any>("act", click)]);
+      expect([ended, behindNext, frontNext]).toEqual(["ok", { confirmed: true }, {}]);
+      const typed = letters();
+      expect(await typing).toMatchObject({ code: "helper", began: true, typed });
+      expect(engine().filter((e) => !e.cancelled).map((e) => e.deed ?? e)).toEqual([{ made: true }, 'type("Rina")', { typed }, { made: true }, "press"]);
+      rmSync(join(dir, "posted.jsonl")); // the click in front was meant to go out
+    });
+
+    test("a cancel right after a step was done: the next step works", async () => {
+      const { code, run } = await open();
+      expect(await run(click)).toEqual({ confirmed: true });
+      expect(await code("cancel")).toBe("ok");
+      expect(cancelled()).toBe(1);
+      expect(await run(click)).toEqual({ confirmed: true });
+      expect(engine().filter((e) => e.made)).toHaveLength(2);
+    });
+
+    test("the screen locks while a step types: it ends, and the next one works once it is open", async () => {
+      const { run } = await open();
+      flag("engine-types");
+      const typing = run(type("Rina"));
+      await until("letters", () => letters() > 3);
+      flag("locked");
+      const end = await typing;
+      expect(end).toMatchObject({ code: "locked", began: true, typed: letters() });
+      expect(await run(click)).toMatchObject({ code: "locked", began: undefined });
+      for (const name of ["locked", "engine-types"]) rmSync(join(dir, name));
+      expect(await run(click)).toEqual({ confirmed: true });
+    });
+
+    test("a Stop during our last look: the step does not go out", async () => {
+      const { code, run } = await open();
+      flag("engine-looks");
+      const pressing = run(click);
+      await until("the look", () => existsSync(join(dir, "looking")));
+      expect(await code("stop")).toBe("ok");
+      rmSync(join(dir, "looking"));
+      expect(await pressing).toMatchObject({ code: "stopped", began: undefined });
+      expect(deeds()).toEqual([]);
+    });
+
+    test("a program's own field is filled too, though it grows, and counts only as our own look says", async () => {
+      const { call, run } = await open(), fill = act("fill", { text: "Rina" });
+      flag("native-field");
+      await call("probe", { ...fill, behind });
+      expect(await run(fill)).toEqual({ typed: 4, same: true });
+      expect(await run(act("fill", { text: "" }))).toEqual({ typed: 0, same: true });
+      flag("shows-other");
+      expect(await run(fill)).toEqual({ typed: 4, same: false });
+      rmSync(join(dir, "shows-other"));
+      flag("no-value");
+      expect(await run(fill)).toEqual({ typed: 4, same: null });
+    });
+
+    test("a program's own field that becomes a password field or loses the keyboard gets nothing more", async () => {
+      const { run } = await open(), fill = act("fill", { text: "Rina" });
+      flag("native-field");
+      flag("turns-secret");
+      expect(await run(fill)).toMatchObject({ code: "secure", began: true });
+      rmSync(join(dir, "turns-secret"));
+      flag("moves-focus");
+      expect(await run(fill)).toMatchObject({ code: "changed", message: "The keyboard went elsewhere, so the rest was not typed.", began: true });
+      expect(engine().filter((e) => e.rest)).toEqual([]);
+      expect(existsSync(join(dir, "read"))).toBe(false);
+    });
+
+    test("a scroll both ways goes on although its first part moved the element; a change before it lets nothing go out", async () => {
+      const { run } = await open(), both = act("scroll", { dx: 30, dy: 50 });
+      expect(await run(both)).toEqual({ confirmed: true });
+      expect(engine().slice(1)).toEqual([expect.objectContaining({ deed: "scroll(dx: 30.0, dy: 50.0)" }), { rest: true }]);
+      flag("renamed");
+      expect(await run(both)).toMatchObject({ code: "changed", began: undefined });
+      expect(engine().filter((e) => e.rest)).toHaveLength(1);
+    });
+
+    for (const [doing, name, fields, begun] of [["reads", "engine-reads", click, () => engine().some((e) => e.reads)], ["types", "engine-types", type("Rina"), () => letters() > 3]] as const)
+      test(`a lost connection while the engine ${doing} ends it too, and the next connection works`, async () => {
+        const { p, close, run } = await open();
+        flag(name);
+        void run(fields);
+        await until("its begin", begun);
+        close();
+        await until("its end", () => cancelled() === 1);
+        const last = letters();
+        rmSync(join(dir, name));
+        expect(await (await dial()).call<any>("act", { ...click, behind })).toEqual({ confirmed: true });
+        expect(letters()).toBe(last);
+        expect(deeds()).toEqual(doing === "reads" ? ["press"] : ['type("Rina")', "press"]);
+        expect(p.exitCode).toBeNull();
+      });
+
+    // What a Chrome-like program was asked for: all of its tree, and later not any more.
+    const tree = () => (existsSync(join(dir, "tree")) ? readFileSync(join(dir, "tree"), "utf8").trim().split("\n") : []);
+    const on = "4242 AXManualAccessibility true", off = "4242 AXManualAccessibility false";
+    for (const [who, end] of [["a release", (h) => h.call("release")], ["Stop", (h) => h.call("stop")], ["Esc", (h) => h.p.kill(31)], ["a lost connection", (h) => h.close()],
+      ["the end of the helper", (h) => h.p.kill("SIGTERM")]] as [string, (h: Awaited<ReturnType<typeof open>>) => unknown][])
+      test(`${who} switches off once what was switched on in a Chrome-like program`, async () => {
+        flag("chrome");
+        const h = await open();
+        await h.call("front", { behind });
+        await h.call("front", { behind });
+        expect(tree()).toEqual([on]);
+        await end(h);
+        await until("the switching off", () => tree().length > 1);
+        h.p.kill("SIGTERM");
+        await h.p.exited;
+        expect(tree()).toEqual([on, off]);
+      });
+
+    test("a cancel leaves the tree on for the next step, and the brake keeps it off", async () => {
+      flag("chrome");
+      const h = await open();
+      await h.call("stop");
+      expect(await h.code("front", { behind })).toBe("stopped");
+      expect(tree()).toEqual([]);
+      await h.call("resume");
+      await h.call("front", { behind });
+      await h.call("cancel");
+      await h.call("front", { behind });
+      expect(tree()).toEqual([on]);
+      await h.call("release");
+      await h.call("front", { behind });
+      expect(tree()).toEqual([on, off, on]);
+    });
+
+    test("a program is found by its name, and one that does not run is not started", async () => {
+      const { call } = await open();
+      const front = (name: string) => call<any>("front", { behind: name }).then((r) => r, (e: HelperError) => [e.code, e.message]);
+      expect(await front("Trial")).toHaveProperty("front");
+      expect(await front("No Such Program 343")).toEqual(["bad-input", '"No Such Program 343" is not running.']);
+      expect(await call("front", { behind: { pid: "x" } }).then(() => null, (e: HelperError) => e.code)).toBe("bad-input");
     });
   });
 

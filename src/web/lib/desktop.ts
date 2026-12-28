@@ -68,6 +68,7 @@ export const SAY = words(
     oldRow: "macOS shows two rows named claude-manager. Turn on the one with this icon, and turn off the other.",
     dead: (what: string) => `macOS did not accept the switch for ${what}. Press Put it right, then turn the switch on once more.`,
     ready: "Ready. No agent is using it.", working: (agent: string) => `${agent} is using the Mac.`,
+    workingBehind: (agent: string, app: string) => `${agent} is working in ${app}, behind your windows. You can keep using the Mac.`,
     paused: "You have the mouse. The agent is waiting.", stopped: "Stopped. No agent can use the Mac.",
     locked: "The Mac is locked. The agent waits until you unlock it.",
     question: (verb: string, name: string, app: string) => `${verb} "${name}" in ${app}?`,
@@ -118,6 +119,7 @@ export const SAY = words(
     oldRow: "macOS menampilkan dua baris bernama claude-manager. Nyalakan yang berikon ini, dan matikan yang satunya.",
     dead: (what) => `macOS belum menerima sakelar ${what}. Tekan Bereskan, lalu nyalakan sakelarnya sekali lagi.`,
     ready: "Siap. Belum ada agent yang memakainya.", working: (agent) => `${agent} sedang memakai Mac.`,
+    workingBehind: (agent, app) => `${agent} sedang bekerja di ${app}, di belakang jendela Anda. Mac tetap bisa Anda pakai.`,
     paused: "Mouse sedang Anda pakai. Agent menunggu.", stopped: "Dihentikan. Tidak ada agent yang bisa memakai Mac.",
     locked: "Mac terkunci. Agent menunggu sampai Anda membukanya.",
     question: (verb, name, app) => `${verb} "${name}" di ${app}?`,
@@ -191,7 +193,10 @@ export function sentence(s: DesktopStatus, opened: Which | null): string {
       return missing.length === 1 ? t.oneSwitch(t.permission[missing[0]!]) : t.needsGrant;
     }
     case "ready": return t.ready;
-    case "working": return t.working(s.user?.name ?? "Agent");
+    case "working": {
+      const agent = s.user?.name ?? "Agent";
+      return s.behind ? t.workingBehind(agent, s.behind) : t.working(agent);
+    }
     case "paused": return t.paused;
     case "asking": return s.ask ? t.waiting : t.askHidden;
     case "stopped": return t.stopped;

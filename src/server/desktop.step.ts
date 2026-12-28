@@ -10,8 +10,8 @@ import { refusal, type Refusal } from "./desktop.say.ts";
 // Does one step of a list (docs/plans/desktop-fast-t2140.md, sections 3, 5 and 6). What touches the Mac's mouse goes through
 // `act` of the broker, as a single command does; here a name becomes a place, and an app comes to the front.
 
-/** The moment work began: how many Stops and other breaks there had been. */
-export interface Mark { epoch: number; breaks: number }
+/** The moment work began: how many Stops, other breaks and moves of the owner's hand there had been. The hand ends a turn in front only. */
+export interface Mark { epoch: number; breaks: number; hands: number }
 /** One agent's work on the Mac: a single command or a step of a list. */
 export interface Turn {
   agent: Agent;
@@ -21,7 +21,13 @@ export interface Turn {
   step?: { n: number; of: number };
   /** The program it may act in; any when it is not set. */
   pid?: number;
+  /** A window that need not be in front: its program's name until it is found, then the window itself. */
+  behind?: string | { pid: number; windowId: number };
+  /** The name of the program it works in; of one behind from the start, as the agent wrote it until it is found. */
+  app?: string;
 }
+/** What every request about the window says besides; nothing for the window in front. */
+export const pinned = ({ behind }: Turn): { behind?: Turn["behind"] } => (behind === undefined ? {} : { behind });
 export interface ActOptions {
   /** Press only when the checkbox is not already so. */
   set?: boolean;
@@ -35,7 +41,8 @@ export interface ActOptions {
   send?: { gapMs: number; parts: { strokes: Strokes; timeoutMs: number }[] };
 }
 export type NotDone = Exclude<ActResult, { ok: true }>;
-export type Acted = { ok: true; typed?: number; note?: string } | NotDone;
+/** note: it was not needed. unconfirmed: it went out, but nothing says that the program took it. */
+export type Acted = { ok: true; typed?: number; note?: string; unconfirmed?: true } | NotDone;
 type Strokes = [number, number][][];
 export type Near = NonNullable<HelperError["near"]>;
 export interface Front { pid: number; app: string; bundleId: string; title: string; windowId: number }
@@ -47,13 +54,13 @@ export interface StepHost {
   request<T>(m: HelperMethod, fields: Record<string, unknown>, timeoutMs?: number): Promise<T>;
   /** A wait that Stop ends at once. */
   cuttable<T>(work: Promise<T>): Promise<T>;
-  failed(m: HelperMethod, err: unknown, was: Mark): Refusal;
+  failed(m: HelperMethod, err: unknown, turn: Turn): Refusal;
   act(turn: Turn, act: Act, options?: ActOptions): Promise<Acted>;
-  /** The agent's own look with this id, while it is the last one. */
-  lookOf(agent: Agent, id: string | undefined): Snap | null;
-  /** The id of the newest look an action may be based on. */
-  newest(agent: Agent): string | null;
-  found(id: string): void;
+  /** The agent's own look with this id, while it is the last one and good for this turn. */
+  lookOf(turn: Turn, id: string | undefined): Snap | null;
+  /** The id of the newest look an action of this turn may be based on. */
+  newest(turn: Turn): string | null;
+  found(turn: Turn, id: string): void;
   touch(agent: Agent): void;
   show(turn: Turn, verb: NonNullable<DesktopStatus["action"]>["verb"], name: string, app: string): void;
 }
@@ -90,6 +97,7 @@ const LINE_MAX_MS = 57_000;
 const ACT_MS = 9_000, HELPER_EXTRA_MS = 1_000;
 const MIXED_DRAG = "Give both ends of a drag by name, or both by number or pixel.";
 const DRAW_IN_PIXEL = "Draw in a name or an element number, or use at x,y,w,h.";
+const UNCONFIRMED = "sent; the program did not confirm it";
 const TOO_LONG = `The list took more than ${RUN_MAX_MS / 1000} s.`;
 
 /** A later look may still find it. */
@@ -122,26 +130,41 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     return deps.now() >= until ? { ...refusal("see-first"), message: TOO_LONG } : null;
   }
 
-  async function front({ was }: Turn): Promise<{ front: Front } | { no: Refusal }> {
+  async function front(turn: Turn): Promise<{ front: Front } | { no: Refusal }> {
     try {
-      return { front: (await host.request<{ front: Front }>("front", {})).front };
+      return { front: (await host.request<{ front: Front }>("front", pinned(turn))).front };
     } catch (err) {
-      return { no: host.failed("front", err, was) };
+      return { no: host.failed("front", err, turn) };
     }
+  }
+
+  function pin(turn: Turn, to: Front) {
+    turn.pid = to.pid;
+    turn.app = to.app;
+    if (turn.behind !== undefined) turn.behind = { pid: to.pid, windowId: to.windowId };
   }
 
   function bindTo(job: Job, to: Front) {
     job.bound = to;
-    job.turn.pid = to.pid;
+    pin(job.turn, to);
+  }
+
+  /** Finds the window behind that a single look is about. */
+  async function bind(turn: Turn): Promise<Refusal | null> {
+    const got = await front(turn);
+    if ("no" in got) return got.no;
+    if (neverApp(got.front.bundleId, got.front.app)) return refusal("never");
+    pin(turn, got.front);
+    return host.recheck(turn);
   }
 
   /** Waits until the window is still, when something sent before may still move it. */
   async function settle(job: Job): Promise<Refusal | null> {
     if (!job.stirred) return null;
     try {
-      await host.request("settle", { max: SETTLE_MS });
+      await host.request("settle", { max: SETTLE_MS, ...pinned(job.turn) });
     } catch (err) {
-      return host.failed("settle", err, job.turn.was);
+      return host.failed("settle", err, job.turn);
     }
     job.stirred = false;
     return ended(job);
@@ -161,13 +184,13 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
       left -= wait;
       let last: Stopped;
       try {
-        const { snap } = await host.request<{ snap: Snap }>("find", { named, ...more, wait, scroll, pid: job.turn.pid });
+        const { snap } = await host.request<{ snap: Snap }>("find", { named, ...more, wait, scroll, pid: job.turn.pid, ...pinned(job.turn) });
         const no = ended(job);
         if (no) return { why: no };
-        host.found(snap.id);
+        host.found(job.turn, snap.id);
         return snap;
       } catch (err) {
-        const why = host.failed("find", err, job.turn.was);
+        const why = host.failed("find", err, job.turn);
         last = { why, ...(err instanceof HelperError && err.near ? { near: err.near } : {}) };
         if (!MAY_COME.has(why.refused)) return last;
       }
@@ -183,12 +206,12 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     if (!r.ok) return { why: r };
     if (r.note) return { note: r.note };
     if (a.verb !== "hover") job.stirred = true;
-    return {};
+    return r.unconfirmed ? { note: UNCONFIRMED } : {};
   }
 
   async function acting(job: Job, { act: a, set }: Extract<Step, { do: "act" }>, again: ActOptions): Promise<Stepped> {
     const at = "at" in a ? a.at : undefined, to = "to" in a ? a.to : undefined;
-    if (at === undefined) return act(job, { ...a, snap: host.newest(job.turn.agent) ?? "" } as Act, { relook: true });
+    if (at === undefined) return act(job, { ...a, snap: host.newest(job.turn) ?? "" } as Act, { relook: true });
     if (to !== undefined && isNamed(at) !== isNamed(to)) return bad(MIXED_DRAG);
     if (!isNamed(at)) {
       const no = await settle(job);
@@ -211,7 +234,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     if (at && "px" in at) return bad(DRAW_IN_PIXEL);
     const no = await settle(job);
     if (no) return { why: no };
-    const snap = host.lookOf(job.turn.agent, job.snap);
+    const snap = host.lookOf(job.turn, job.snap);
     if (!snap) return { why: refusal("see-first") };
     if (!at) return { snap };
     const node = snap.nodes.find((n) => n.ref === at.ref);
@@ -353,7 +376,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     return "front" in got && got.front.pid !== job.turn.pid ? { why: refusal("other-app") } : r;
   }
 
-  return { step, front, bindTo, settle, ended };
+  return { step, front, bind, bindTo, settle, ended };
 }
 
 const costOf = (strokes: Strokes) => strokes.reduce((ms, s) => ms + s.length * POINT_MS + STROKE_MS, 0);

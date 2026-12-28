@@ -309,6 +309,26 @@ test("the owner moves the mouse between probe and act: not sent, paused, then th
   expect(why(await act(r, click(snap)))).toBe("see-first");
 });
 
+test("hand 6: a look in front is void after his hand, also once his quiet time is over", async () => {
+  const r = makeRig();
+  const snap = await see(r);
+  r.rig.emit({ ev: "owner" });
+  expect(why(await act(r, click(snap)))).toBe("paused");
+  await r.rig.advance(6_000);
+  expect(why(await act(r, click(snap)))).toBe("see-first");
+  expect([r.rig.count("probe"), r.rig.count("act")]).toEqual([0, 0]);
+});
+
+test("nobody holds the Mac: ready and nothing behind, also when he moved just before the release", async () => {
+  const r = makeRig();
+  expect(r.broker.view().behind).toBeNull();
+  await see(r);
+  r.rig.emit({ ev: "owner" });
+  expect(r.broker.view()).toMatchObject({ state: "paused", behind: null });
+  await r.broker.agent({ agent: A, do: "release" });
+  expect(r.broker.view()).toMatchObject({ state: "ready", user: null, behind: null });
+});
+
 test("typing cut off by the owner says how much was typed, and is not repeated", async () => {
   const r = makeRig();
   r.rig.probe = probeOf("Subject", { target: target("Subject", { role: "AXTextField" }) });
@@ -359,6 +379,48 @@ test("a question of 9 minutes does not cost the holder its lock; an idle holder 
   r.broker.answer(held.id, true);
   await r.rig.advance(2 * MIN);
   expect(r.broker.view().user).toEqual(B);
+});
+
+test("the last agent that releases has the helper take back what it switched on, once", async () => {
+  const r = makeRig();
+  await see(r);
+  await wait(r, B);
+  await r.broker.agent({ agent: A, do: "release" });
+  expect([r.broker.view().user, r.rig.count("release")]).toEqual([B, 0]); // the next one took over at once
+  r.rig.on.release = () => { throw new HelperError("helper", "closed"); };
+  expect(await r.broker.agent({ agent: B, do: "release" })).toEqual({ ok: true });
+  expect([r.broker.view().user, r.rig.count("release"), r.rig.last("release")]).toEqual([null, 1, {}]);
+  expect(await wait(r)).toEqual({ ok: true }); // nothing is left broken for the next one
+  expect(r.rig.connects).toBe(1);
+});
+
+test("a holder that ran out of time, or that Stop ended, is a release too, once", async () => {
+  const r = makeRig();
+  await see(r);
+  await r.rig.advance(3 * MIN);
+  expect([r.broker.view().user, r.rig.count("release")]).toEqual([null, 1]);
+  await r.broker.agent({ agent: A, do: "release" }); // it holds nothing any more
+  expect(r.rig.count("release")).toBe(1);
+
+  const next = makeRig();
+  await see(next);
+  await wait(next, B); // in line, so it takes over when the time is up
+  await next.rig.advance(2 * MIN);
+  expect([next.broker.view().user, next.rig.count("release")]).toEqual([B, 0]);
+  next.broker.stop();
+  expect([next.rig.count("stop"), next.rig.count("release")]).toEqual([1, 1]);
+  await next.rig.advance(MIN);
+  expect(next.rig.count("release")).toBe(1);
+
+  const idle = makeRig();
+  idle.broker.stop();
+  expect(idle.rig.count("release")).toBe(0);
+});
+
+test("a release does not wake the helper", async () => {
+  const r = makeRig();
+  expect(await r.broker.agent({ agent: A, do: "release" })).toEqual({ ok: true });
+  expect([r.rig.connects, r.rig.count("release")]).toEqual([0, 0]);
 });
 
 test("release takes its open question along", async () => {
@@ -439,6 +501,30 @@ test("the connection ends during an action: refused as helper, never sent again,
   expect(r.rig.connects).toBe(2);
   expect(why(await act(r, click(snap)))).toBe("see-first");
   expect(why(await act(r, click(await see(r))))).toBe("held");
+});
+
+test("a failure the helper answered is told in its own words; silence is not", async () => {
+  const own = "The program did not answer in time.";
+  const told = async (more: { began?: true; answered?: true }, typed?: number, m: "act" | "probe" = "act") => {
+    const r = makeRig();
+    r.rig.probe = probeOf("List");
+    const snap = await see(r);
+    r.rig.on[m] = () => Promise.reject(new HelperError("helper", own, typed, more));
+    const got = (await act(r, { verb: "scroll", snap, at: { ref: 0 }, dx: 0, dy: 300 })) as { refused: Reason; message: string; began?: true };
+    return { ...got, act: r.rig.count("act") };
+  };
+  for (const m of ["act", "probe"] as const) {
+    const nothing = await told({ answered: true }, undefined, m);
+    expect(nothing).toEqual({ ok: false, refused: "helper", message: `${own} Run \`desktop see\` to try once more; if that fails too, report it.`, act: m === "act" ? 1 : 0 } as never);
+  }
+  for (const typed of [undefined, 3]) {
+    const some = await told({ answered: true, began: true }, typed);
+    expect(some).toMatchObject({ refused: "helper", began: true, message: `${own} Part of this step may already have happened: check before you do it again.`, act: 1 });
+  }
+  const silent = await told({ began: true });
+  expect(silent.message).toContain("stopped answering during the action, so part of it may be done");
+  expect(silent.message).not.toContain(own);
+  expect(silent).toMatchObject({ refused: "helper", began: true });
 });
 
 test("the connection ends during a question: the same card is drawn again", async () => {

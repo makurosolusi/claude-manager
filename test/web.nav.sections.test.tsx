@@ -65,6 +65,14 @@ describe("section strip", () => {
     expect(await read("lib/use.nav.live.ts")).not.toMatch(/feedback/i);
   });
 
+  test("Mouse & keyboard counts one while an agent uses the Mac, and changes no other entry", () => {
+    const base = { managers: [], now: 0, browser: 2 };
+    const { "/desktop": desktop, ...others } = navLive({ ...base, desktop: true });
+    expect(desktop).toEqual({ count: 1, word: "working", pulse: true });
+    expect(others).toEqual(navLive(base));
+    expect(navLive({ ...base, desktop: false })).not.toHaveProperty("/desktop");
+  });
+
   test("Live sessions and Work overview are tabs of their own; /roles stays on Agents", () => {
     expect(strip("/live")).toMatch(/aria-current="page"[^>]*>Live sessions/);
     expect(strip("/managers/work")).toMatch(/aria-current="page"[^>]*>Work overview/);

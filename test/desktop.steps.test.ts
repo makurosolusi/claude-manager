@@ -175,6 +175,19 @@ describe("parseSteps", () => {
     expect(fault("# only\n\n")).toMatchObject({ line: 0 });
   });
 
+  test("behind other windows: names and numbers but no pixel, whatever else is wrong with the line", () => {
+    const only = "This works only in the window in front. Leave out --behind.";
+    const behind = (text: string, snap?: string) => parseSteps(text, { behind: "Safari", snap, readSvg: noFile });
+    const good = `click "A"\nright "A"\ncheck "A"\nuncheck "A"\nfill "A" "b"\ntype "b"\nkey cmd+s\nscroll "A" 0,30\nwait "A"\nwait gone "A"\nwait 1s`;
+    expect(behind(good)).toEqual({ ok: true, steps: steps(good) });
+    for (const line of [`app "Mail"`, `double "A"`, `hover "A"`, `drag "A" to "B"`, `draw "M0 0L9 9" in "A"`, `draw "M0 0L9 9"`, "draw @no.svg", "drag", `click "A" --hold shift`, "click 3,4", "fill 3,4 x", "scroll 3,4 0,30"])
+      for (const snap of [undefined, "s1"]) expect([line, behind(`click "A"\n${line}`, snap)]).toEqual([line, { ok: false, line: 2, error: only }]);
+    const numbers = "click 12\nfill 12 x\nscroll 12 0,30";
+    expect(behind(numbers, "s1")).toEqual(parseSteps(numbers, { snap: "s1", readSvg: noFile }));
+    expect(behind(numbers, "s1").ok).toBe(true);
+    expect(behind(numbers)).toMatchObject({ ok: false, line: 1, error: expect.stringContaining("needs --snap") });
+  });
+
   test("CRLF and a long line", () => {
     expect(steps("click \"A\"\r\nkey enter\r\n")).toHaveLength(2);
     const long = steps(`type "${"x".repeat(300)}"`)[0]!.text;

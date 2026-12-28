@@ -1,4 +1,4 @@
-import { badInput, badSteps } from "../desktop/desktop.gate.ts";
+import { badAppName, badInput, badSteps } from "../desktop/desktop.gate.ts";
 import type { Act, Agent, AgentCall, Box, DesktopStatus, Step, Which } from "../desktop/desktop.types.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
@@ -14,6 +14,7 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 
 // The Desktop routes (docs/plans/desktop-build-t2081.md, sections 6 and 10); every decision is made in desktop.broker.ts.
 //   GET  /api/desktop         -> DesktopStatus
+//   GET  /api/desktop/using   -> { working }: an agent uses the Mac; never connects to the helper or keeps it alive. For every page's menu, so without a token
 //   GET  /api/desktop/seen    -> the last window picture an agent got (JPEG); let in like a note's picture
 //   POST /api/desktop/enable, /disable, /stop                       -> DesktopStatus
 //   POST /api/desktop/open, /repair { which: "ax"|"screen" }        -> DesktopStatus
@@ -24,6 +25,7 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 
 const BASE = "/api/desktop";
 const SEEN = `${BASE}/seen`;
+const USING = `${BASE}/using`;
 const ACTIONS = ["enable", "disable", "stop", "open", "repair", "answer", "allow", "agent"] as const;
 type Action = (typeof ACTIONS)[number];
 /** Open to every caller. "answer" is judged by what it says. */
@@ -56,6 +58,8 @@ function statusFor(req: Request, v: DesktopView): DesktopStatus {
   return { ...status, ask: status.ask && { ...status.ask, name: "" }, action: status.action && { ...status.action, name: "" }, notDone: null, halted: null };
 }
 
+const isUsing = ({ state, user }: DesktopView): boolean => state === "working" || state === "asking" || (state === "paused" && user !== null);
+
 /** The part of a look to take again, in pixels of its picture. */
 function isArea(v: unknown): v is { snap: string; px: Box } {
   if (!isRecord(v) || !isShort(v.snap) || !Array.isArray(v.px) || v.px.length !== 4) return false;
@@ -69,16 +73,20 @@ function agentCallOf(body: unknown): AgentCall | string {
   if (!isRecord(a) || !isShort(a.id) || !isShort(a.name)) return `agent: expected an id and a name of 1 to ${AGENT_TEXT_MAX} characters.`;
   const agent: Agent = { id: a.id, name: a.name };
   switch (body.do) {
-    case "see":
+    case "see": {
       if (typeof body.image !== "boolean") return "image: expected true or false.";
-      if (body.area === undefined) return { agent, do: "see", image: body.image };
-      return isArea(body.area) ? { agent, do: "see", image: body.image, area: { snap: body.area.snap, px: body.area.px } } : "area: expected the id of the last look and x,y,w,h in pixels of its picture.";
+      const bad = body.behind === undefined ? null : badAppName(body.behind);
+      if (bad) return bad;
+      const see = { agent, do: "see" as const, image: body.image, ...(body.behind === undefined ? {} : { behind: body.behind as string }) };
+      if (body.area === undefined) return see;
+      return isArea(body.area) ? { ...see, area: { snap: body.area.snap, px: body.area.px } } : "area: expected the id of the last look and x,y,w,h in pixels of its picture.";
+    }
     case "act":
       return badInput(body.act) ?? { agent, do: "act", act: body.act as Act };
     case "run": {
-      const bad = badSteps(body.steps, body.snap);
+      const bad = badSteps(body.steps, body.snap, body.behind);
       if (bad) return bad.line ? `Line ${bad.line}: ${bad.what}` : bad.what;
-      return { agent, do: "run", steps: body.steps as Step[], ...(body.snap === undefined ? {} : { snap: body.snap as string }) };
+      return { agent, do: "run", steps: body.steps as Step[], ...(body.snap === undefined ? {} : { snap: body.snap as string }), ...(body.behind === undefined ? {} : { behind: body.behind as string }) };
     }
     case "more":
       if (!isShort(body.run)) return "run: expected the id of a list.";
@@ -155,13 +163,14 @@ export const desktopModule: ApiModule = {
   async read(_db, url, req, session) {
     const path = trim(url.pathname);
     if (path === SEEN) return checkAsset(req, session) ?? seenResponse();
-    if (path !== BASE) return fail(STATUS.notFound, "not found");
-    const denied = checkRead(req, session);
+    if (path !== BASE && path !== USING) return fail(STATUS.notFound, "not found");
+    const denied = path === USING ? undefined : checkRead(req, session);
     if (denied) return denied;
     try {
+      if (path === USING) return Response.json({ working: isUsing(desktopApiDeps.broker.view()) });
       return Response.json(statusFor(req!, await desktopApiDeps.broker.status()));
     } catch (err) {
-      return hostErrorResponse(err, "GET /api/desktop");
+      return hostErrorResponse(err, `GET ${path}`);
     }
   },
   async write(req, _db, pathname, session, port) {

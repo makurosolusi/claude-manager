@@ -23,6 +23,7 @@ const AGENT = { id: "agent-a", name: "Alpha" };
 const PROBE: Probe = { hash: "h", spot: "s", pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", crop: "Y3JvcA==", target: { role: "AXButton", subrole: "", name: "Send", help: "", context: [], secure: false, trash: false } };
 
 let calls: HelperMethod[];
+let connects: number;
 let resets: string[];
 let pictures: boolean;
 /** The helper's answer to each method; a function makes it when it is asked. */
@@ -38,6 +39,7 @@ const savedError = console.error;
 
 beforeEach(() => {
   calls = [];
+  connects = 0;
   resets = [];
   enabled = supported = pictures = true;
   enableResult = { ok: true };
@@ -50,6 +52,7 @@ beforeEach(() => {
   const deps: BrokerDeps = {
     now: () => 1_000_000, every: () => () => {}, after: () => () => {}, findApp: async () => ({ similar: [] }), openApp: async () => {}, supported: () => supported, supervised: () => true, nameOf: (agent) => agent.name, config: () => ({ enabled, lang: "en" }), version: () => "1",
     async connect(onEvent) {
+      connects++;
       emit = onEvent;
       return { call: async <T>(m: HelperMethod) => (calls.push(m), (typeof replies[m] === "function" ? replies[m]() : (replies[m] ?? {})) as T), close() {} };
     },
@@ -270,6 +273,43 @@ test("the status needs the token; the question's picture is only for the owner's
   expect((await get("/api/desktop/other")).status).toBe(404);
 });
 
+test("hand 11: `using` says whether an agent uses the Mac, and never reaches the helper", async () => {
+  const using = async (from?: From) => (await get("/api/desktop/using", from)).json();
+  enabled = false;
+  expect(await using()).toEqual({ working: false });
+  enabled = true;
+  supported = false;
+  expect(await using()).toEqual({ working: false });
+  supported = true;
+  expect(await using()).toEqual({ working: false });
+  expect([connects, calls]).toEqual([0, []]);
+  await agent({ do: "see", image: false });
+  const before = [...calls];
+  expect(await using()).toEqual({ working: true });
+  emit({ ev: "owner" });
+  expect(await using()).toEqual({ working: true }); // paused, and the agent still has the Mac
+  expect(calls).toEqual(before);
+  await agent({ do: "release" });
+  expect(calls).toEqual([...before, "release"]);
+  expect(await using()).toEqual({ working: false });
+  expect([connects, calls]).toEqual([1, [...before, "release"]]);
+});
+
+test("`using` is a plain GET for the side menu: without a token it says one true or false, the others say nothing", async () => {
+  await openQuestion();
+  const plain = async (path: string) => (await desktopModule.read(undefined as never, new URL(path, BASE), new Request(`${BASE}${path}`), SESSION))!;
+  const using = await plain("/api/desktop/using");
+  expect([using.status, await using.json()]).toEqual([200, { working: true }]);
+  expect((await plain("/api/desktop")).status).toBe(403);
+});
+
+test("`using` is true while a question is open, false after a Stop", async () => {
+  await openQuestion();
+  expect(await (await get("/api/desktop/using")).json()).toEqual({ working: true });
+  await post("stop");
+  expect(await (await get("/api/desktop/using")).json()).toEqual({ working: false });
+});
+
 test("the text to be typed is only for the owner's page", async () => {
   replies.probe = { probe: { ...PROBE, target: { ...PROBE.target, role: "AXGroup", name: "Canvas" } } };
   await agent({ do: "see", image: false });
@@ -287,11 +327,15 @@ test("malformed agent calls are 200 with bad-input, and never reach the helper",
     [], "x", null, {}, { agent: AGENT }, { agent: AGENT, do: "fly" }, { agent: { id: "a" }, do: "wait" }, { agent: { id: "", name: "x" }, do: "wait" },
     { agent: { id: "a".repeat(101), name: "x" }, do: "wait" }, { agent: { id: "a", name: 5 }, do: "wait" }, { agent: AGENT, do: "see" }, { agent: AGENT, do: "act" },
     { agent: AGENT, do: "act", act: { verb: "click", at: { ref: 1 } } }, { agent: AGENT, do: "act", act: { verb: "type", snap: "s", text: "x".repeat(2_001) } },
+    ...["", 5, "a/b", "a".repeat(101)].map((behind) => ({ agent: AGENT, do: "run", behind, steps: [{ line: 1, text: "wait 1s", do: "pause", ms: 1_000 }] })),
+    ...["", "/x", "-x", 5, null].map((behind) => ({ agent: AGENT, do: "see", image: true, behind })),
+    { agent: AGENT, do: "run", behind: "Mail", steps: [{ line: 1, text: "app", do: "app", name: "Mail" }] },
   ];
   for (const body of bad) {
     const r = await post("agent", body);
     expect([r.status, r.body.ok, r.body.refused]).toEqual([200, false, "bad-input"]);
     expect(r.body.message).toContain("Correct it and run the command again.");
   }
+  expect((await agent({ do: "see", image: true, behind: "/x" })).body.message).toContain("An app is given by its name: 1 to 100 characters, no / and no - in front.");
   expect(calls).toEqual([]);
 });

@@ -52,7 +52,9 @@ export type Reason = "off" | "unsupported" | "permission" | "locked" | "busy" | 
   | "not-found" | "ambiguous" | "covered" | "disabled" | "not-as-typed" | "other-app";
 /** A list of steps, running or ended. more: still running, ask again. left: the steps not done. */
 export interface RunView { id: string; of: number; done: { line: number; note?: string }[]; ms: number; more: boolean;
-  stop?: { line: number; why: Exclude<ActResult, { ok: true }>; near?: { kind: string; name: string }[] }; left: { line: number; text: string }[]; snap?: Snap }
+  stop?: { line: number; why: Exclude<ActResult, { ok: true }>; near?: { kind: string; name: string }[] }; left: { line: number; text: string }[]; snap?: Snap;
+  /** Of a list behind: its program's name, or the agent's words for it while it was not found. */
+  behind?: string }
 /** began: a button or key went out. A list that started always answers ok, also when it stopped. */
 export type ActResult = { ok: true; snap?: Snap; typed?: number; run?: RunView } | { ok: false; held: Ask } | { ok: false; refused: Reason; message: string; typed?: number; began?: true };
 export type Verdict = { go: true } | { ask: Risk; name: string } | { refuse: Reason; what?: string };
@@ -63,10 +65,13 @@ export interface DesktopStatus {
   seen: { at: number; app: string } | null; // the last window picture an agent got: GET /api/desktop/seen
   /** Who the last Stop stopped. `undone`: the name in the question it closed ("" without a name), null without a question. */
   halted: { name: string; at: number; undone: string | null } | null;
+  /** The program the holder works in while its window need not be in front, so the owner may go on using the Mac; else null. */
+  behind: string | null;
 }
-export type AgentCall = { agent: Agent; do: "see"; image: boolean; area?: { snap: string; px: Box } } | { agent: Agent; do: "picture" }
+export type AgentCall = { agent: Agent; do: "see"; image: boolean; area?: { snap: string; px: Box }; behind?: string } | { agent: Agent; do: "picture" }
   | { agent: Agent; do: "act"; act: Act } | { agent: Agent; do: "wait" | "release" }
   // after: how many done entries the command already has.
-  | { agent: Agent; do: "run"; steps: Step[]; snap?: string } | { agent: Agent; do: "rest" } | { agent: Agent; do: "more"; run: string; after: number };
+  // behind: the running program that is looked at, or that the whole list works in, whatever is in front.
+  | { agent: Agent; do: "run"; steps: Step[]; snap?: string; behind?: string } | { agent: Agent; do: "rest" } | { agent: Agent; do: "more"; run: string; after: number };
 /** ~/.claude-manager/desktop/note.json, 0600: display only, never an answer. */
 export interface DesktopNote { kind: "ask" | "grant"; id: string; agent: Agent | null; verb: Act["verb"] | null; name: string; app: string; at: number }
