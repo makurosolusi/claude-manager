@@ -145,6 +145,18 @@ describe("the preview after editing", () => {
     await expectGiven(CROPPED);
   });
 
+  test("the name can be cut, the words after it cannot, and an edited picture gives the line a phone row", async () => {
+    view(pictures(2));
+    const line = () => nodes().find((n) => n.nodeName === "P" && n.textContent.startsWith("shot"))!;
+    expect(props(line()).className).not.toContain("max-sm:basis-full");
+    await cropAndLeave();
+    const [name, rest] = line().childNodes as [Node, Node];
+    expect([name.textContent, props(name).className]).toEqual(["shot.png", "min-w-0 truncate"]);
+    expect(rest.textContent).toMatch(/^ · Edited · \d+ B · 1 of 2$/);
+    expect(props(rest).className).toContain("shrink-0");
+    expect(props(line()).className).toContain("max-sm:basis-full");
+  });
+
   test("each picture of a list has its own result", async () => {
     view(pictures(2));
     await cropAndLeave();

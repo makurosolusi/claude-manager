@@ -263,9 +263,15 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
 
   const layer = (
     <div {...FULL_PICTURE} {...(embedded ? { role: "region", onKeyDown: onLayerKey, className: `flex min-h-0 flex-1 flex-col rounded-lg bg-black/90 text-white${hidden}` } : { role: "dialog", "aria-modal": true, onKeyDown: inside ? onLayerKey : undefined, className: `fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white${hidden}` })} aria-label={t.viewer(image.label)}>
-      <div className="flex flex-wrap items-center gap-1 p-2">
-        {/* On a phone the name goes under the buttons, so all of them, Close last, fit one row; a worded button may stand beside it there. */}
-        <p className="min-w-0 flex-1 truncate px-2 text-sm max-sm:order-last max-sm:basis-1/4" aria-live="polite">{image.label}{edited && ` · ${t.edited}`}{size !== undefined && ` · ${fmtBytes(size)}`}{many && t.of(index + 1, images.length)}</p>
+      {/* On a phone the icon buttons (all but the `order-last` ones, callers' too) share the first row, Close last. */}
+      <div className="flex flex-wrap items-center gap-1 p-2 max-sm:[&>:not([class*=order-last])]:w-auto max-sm:[&>:not([class*=order-last])]:min-w-6 max-sm:[&>:not([class*=order-last])]:flex-1">
+        {/* Ends the phone's first row, so nothing worded slips in after Close. */}
+        <span aria-hidden className="-mt-1 basis-full max-sm:order-last sm:hidden" />
+        {/* The name gives way first; what follows it stays whole. With an edited picture the line has a row to itself on a phone. */}
+        <p className={`flex min-w-0 flex-1 overflow-hidden px-2 text-sm max-sm:order-last ${result ? "max-sm:basis-full" : "max-sm:basis-1/2"}`} aria-live="polite">
+          <span className="min-w-0 truncate">{image.label}</span>
+          <span className="shrink-0 whitespace-pre">{edited && ` · ${t.edited}`}{size !== undefined && ` · ${fmtBytes(size)}`}{many && t.of(index + 1, images.length)}</span>
+        </p>
         {actions?.(image, index)}
         {edit && !failed && <button ref={editRef} type="button" className={`${BTN} w-auto gap-1.5 px-2.5 text-sm max-sm:order-last max-sm:w-auto`} onClick={openEditor}><Pencil aria-hidden className="size-4" />{drawingOf(id) ? t.resume : t.edit}</button>}
         {result && <button type="button" className={`${BTN} w-auto px-2.5 text-sm max-sm:order-last max-sm:w-auto`} onClick={() => { refit(); setOriginal(!original); }}>{original ? t.showEdited : t.showOriginal}</button>}
