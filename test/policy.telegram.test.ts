@@ -5,6 +5,7 @@ import { appDir } from "../src/app.paths.ts";
 import { shellCalls } from "../src/policy/policy.shell.ts";
 import { changesProtection } from "../src/policy/policy.three.ts";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
+import { usesOwnerChannel } from "../src/policy/policy.telegram.ts";
 import type { HookInput, PolicySnapshot } from "../src/policy/policy.types.ts";
 import { snapshotFor } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -279,6 +280,18 @@ describe("the owner channel is denied to agents", () => {
   });
 });
 
+test("the desktop command is free with protection on; a write to its API by hand asks", () => {
+  const decision = (command: string, input: HookInput) => [command, hook({ tool_name: "Bash", tool_input: { command }, ...input }, snapshotFor("ask")).decision];
+  for (const input of [MAIN, WORKER]) {
+    for (const verb of ["see --json", "click e12", "do 'click e1' 'type hi'", "wait", "release"]) {
+      const command = `claude-manager desktop ${verb}`;
+      expect(["default", "allow"]).toContain(decision(command, input)[1]!);
+    }
+  }
+  const write = "curl -X POST http://127.0.0.1:5757/api/desktop/agent -d '{}'";
+  expect(decision(write, MAIN)).toEqual([write, "ask"]);
+});
+
 describe("the telegram state folder (~/.claude-manager/telegram) is closed to agents", () => {
   const SHELL = [
     "sqlite3 ~/.claude-manager/telegram/telegram.db 'select * from tg_state'",
@@ -301,6 +314,20 @@ describe("the telegram state folder (~/.claude-manager/telegram) is closed to ag
       }
     });
   }
+
+  test("a doc comment in a heredoc is not a path to it; a glob or a target that names it still is", () => {
+    const heredoc = (target: string, body: string) => `cat > ${target} <<'EOF'\n${body}\nEOF`;
+    const doc = "/** Adds one. */\nexport const a = (n: number) => n + 1;\n/**\n * Two lines.\n **/\n/***/";
+    // The guard itself, for every session: a worker's heredoc write may meet its own rule (`worker:shell-write`) first.
+    const refused = (command: string) => [command, usesOwnerChannel({ tool_name: "Bash", tool_input: { command }, cwd: home.home })];
+    expect(refused(heredoc("src/a.ts", doc))).toEqual([heredoc("src/a.ts", doc), false]);
+    for (const command of [
+      heredoc("~/.claude-manager/telegram/telegram.db", doc), heredoc("src/a.ts", `${doc}\n${join(home.home, "..")}/*/.claude-manager/**`), heredoc("src/a.ts", `${doc}\n${appDir()}/**`), heredoc("src/a.ts", `${appDir()}/tele*/dashboard.key`),
+      "bash <<'EOF'\ncat /**\nEOF", "cat > src/a.ts <<EOF\n$(cat /**)\nEOF", // the shell runs these heredocs' words
+      "cat /**", "tar cf x.tar /**", "rg token /**", // a command's own word: read as a path, as before
+    ]) expect(refused(command)).toEqual([command, true]);
+    for (const command of ["ls /*", "cp -r /* /tmp/x"]) expect(refused(command)).toEqual([command, false]); // as before: one level reaches no owner-only folder
+  });
 
   test("Read, Edit, Write, Grep and Glob on it are denied, by absolute path and relative to a cwd inside it", () => {
     const db = join(appDir(), "telegram", "telegram.db");

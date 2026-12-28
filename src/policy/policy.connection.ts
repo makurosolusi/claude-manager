@@ -54,6 +54,16 @@ function realOf(fs: PolicyFs, p: string): string | null {
 }
 
 /**
+ * The inside of a glob's `[…]` as the inside of a regex class: `\` and `]` stay plain characters (`[]|x]` would end the class early and
+ * leave a live `|` that matches any path), and a backwards range (`z-a`), which a regex refuses, is its three characters.
+ */
+const classBody = (inner: string) => {
+  const plain = (s: string) => s.replace(/[\\\]]/g, "\\$&");
+  return inner.replace(/^!/, "^").replace(/([^])-([^])|[\\\]]/g, (m, from?: string, to?: string) =>
+    from === undefined || to === undefined ? plain(m) : `${plain(from)}${from > to ? "\\-" : "-"}${plain(to)}`);
+};
+
+/**
  * A glob as a whole-path regex (case-insensitive: macOS and Windows disks ignore case). With `shell`, `*`, `?` and `**`
  * don't match a leading `.` in a name unless the pattern spells it, as in sh (`~/*` skips `~/.claude-manager`).
  */
@@ -72,9 +82,9 @@ function globRegex(pattern: string, shell: boolean): RegExp {
     } else if (c === "*") re += `${noDot}[^/]*`;
     else if (c === "?") re += `${noDot}[^/]`;
     else if (c === "[") {
-      const end = pattern.indexOf("]", i + 2);
+      const end = pattern.indexOf("]", i + (/[!^]/.test(pattern[i + 1] ?? "") ? 3 : 2)); // a `]` that comes first is a plain character
       if (end < 0) re += "\\[";
-      else (re += `${noDot}[${pattern.slice(i + 1, end).replace(/^!/, "^").replace(/\\/g, "\\\\")}]`), (i = end);
+      else (re += `${noDot}[${classBody(pattern.slice(i + 1, end))}]`), (i = end);
     } else re += c.replace(/[.+^${}()|\\]/g, "\\$&");
   }
   return new RegExp(`^${re}$`, "i");

@@ -4,7 +4,7 @@ import { appDir } from "../app.paths.ts";
 import { HOST_ONLY_SECRETS } from "../secrets/secrets.names.ts";
 import type { HookInput, PolicyResult } from "./policy.types.ts";
 import { callRunsSecret, lineRunsSecret, RUNTIMES } from "./policy.runs.secret.ts";
-import { baseName, type Call, shellCalls } from "./policy.shell.ts";
+import { baseName, type Call, shellCalls, withScripts } from "./policy.shell.ts";
 import { cliTails, cliWords, RUNNERS, touchesSecret } from "./policy.three.ts";
 import { isOwnerSendCli, isOwnerSendTool } from "./policy.telegram.photo.ts";
 
@@ -192,7 +192,9 @@ function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | und
   }
   if (callsOnly) return false;
   const text = normalisePaths(command.replace(/(?<![\w.-])(?:~|\$HOME|\$\{HOME\})(?=[\\/])/g, home));
-  if (NAMED_RE.test(text) || text.split(/[\s'"`=(),;]+/).some((w) => w.length > 1 && isAbsolute(w) && inTelegramState(w, undefined, home))) return true;
+  // Only slashes and stars (`/**` opening a doc comment in a heredoc) is no path in text; as a word of a command, one in a shell's heredoc too, it is.
+  if (NAMED_RE.test(text) || text.split(/[\s'"`=(),;]+/).some((w) => w.length > 1 && isAbsolute(w) && !/^[/*]+$/.test(w) && inTelegramState(w, undefined, home))) return true;
+  if (withScripts(calls).some((c) => [...c.raw, ...c.ins, ...c.outs].some((w) => inTelegramState(w, undefined, home)))) return true;
   if (API_RE.test(text) && NET_RE.test(text)) return true; // curl, a function or alias wrapping it, a heredoc to a runtime
   if (VERB_RE.test(text) && calls.some((c) => RUNTIMES.test(baseName(c.argv[0] ?? "")))) return true;
   return lineRunsSecret(command, text, calls, dialect);
