@@ -4,7 +4,7 @@ import { appDir } from "../app.paths.ts";
 import { HOST_ONLY_SECRETS } from "../secrets/secrets.names.ts";
 import type { HookInput, PolicyResult } from "./policy.types.ts";
 import { callRunsSecret, lineRunsSecret, RUNTIMES } from "./policy.runs.secret.ts";
-import { baseName, type Call, shellCalls, withScripts } from "./policy.shell.ts";
+import { baseName, type Call, scripted, type ScriptedCall, shellCalls, withScripts } from "./policy.shell.ts";
 import { cliTails, cliWords, RUNNERS, touchesSecret } from "./policy.three.ts";
 import { isVaultPath } from "./policy.vault.ts";
 import { isOwnerSendCli, isOwnerSendTool } from "./policy.telegram.photo.ts";
@@ -224,15 +224,23 @@ function outsideBodies(command: string, calls: Call[]): string {
   return bodies.reduce((t, b) => t.replace(b.text, () => "\n"), command);
 }
 
-/** A shell command that reaches the channel: per call (following `cd`/`pushd`/`popd`), then over its whole text. */
+/** A call reaches the channel, or one in a script it hands to a shell, following `cd`/`pushd`/`popd` from `cwd`. */
+function callsReach(calls: ScriptedCall[], cwd: string | undefined, net: boolean, photo: boolean, home: string): boolean {
+  let n = 0;
+  for (const [c, at] of callsAt(calls.map((s) => s.call), cwd, home)) {
+    if (channelCall(c, at, net, photo)) return true;
+    if (callRunsSecret(c, at)) return true; // a script or preload file that is, or imports, what reads the vault
+    if (calls[n++]!.scripts.some((s) => callsReach(s, at, net, photo, home))) return true;
+  }
+  return false;
+}
+
+/** A shell command that reaches the channel: per call, scripts it hands to a shell included, then over its whole text. */
 function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | undefined, photo: boolean, callsOnly = false): boolean {
   const calls = shellCalls(command, dialect);
   const home = process.env.HOME || homedir();
   const net = NET_RE.test(command);
-  for (const [c, at] of callsAt(calls, cwd, home)) {
-    if (channelCall(c, at, net, photo)) return true;
-    if (callRunsSecret(c, at)) return true; // a script or preload file that is, or imports, what reads the vault
-  }
+  if (callsReach(scripted(calls), cwd, net, photo, home)) return true;
   if (callsOnly) return false;
   const text = normalisePaths(command.replace(/(?<![\w.-])(?:~|\$HOME|\$\{HOME\})(?=[\\/])/g, home));
   const reaches = (t: string, stars: boolean) => t.split(/[\s'"`=(),;]+/).some((w) => w.length > 1 && isAbsolute(w) && (stars || !/^[/*]+$/.test(w)) && inTelegramState(w, undefined, home));

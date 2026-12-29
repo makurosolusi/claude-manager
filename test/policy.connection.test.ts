@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../src/app.paths.ts";
-import { CONNECTION_GUARD_MESSAGE, touchesConnection } from "../src/policy/policy.connection.ts";
+import { CONNECTION_GUARD_MESSAGE, connectionGuard, touchesConnection } from "../src/policy/policy.connection.ts";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
 import type { HookInput } from "../src/policy/policy.types.ts";
 import { snapshotFor, useProject } from "./policy.eval.fixture.ts";
@@ -159,6 +159,56 @@ describe("connection guard", () => {
       "cat ~/.claude-manager/claude-connectio[!]x].json", "cat ~/.claude-manager/claude-connectio[^]x].json",
       "cat ~/.claude-manager/claude-connectio[]n].json","cat ~/.claude-manager/claude-connectio[z-an].json",
     ]) expect([command, workerCall("Bash", { command }).decision]).toEqual([command, "deny"]);
+  });
+
+  describe("a script the command hands to a shell", () => {
+    const guarded = (command: string, cwd = ctx.project) =>
+      [command, connectionGuard({ tool_name: "Bash", tool_input: { command }, cwd }, "worker", false, nodePolicyFs, { HOME: process.env.HOME! })?.decision ?? "free"];
+    const refused = (commands: string[], cwd?: string) => { for (const c of commands) expect(guarded(c, cwd)).toEqual([c, "deny"]); };
+    const free = (commands: string[], cwd?: string) => { for (const c of commands) expect(guarded(c, cwd)).toEqual([c, "free"]); };
+    const fed = (shell: string, body: string, after = "") => `${shell} <<'E'\n${body}\nE${after}`;
+
+    test("a heredoc or here-string is read as the shell reads it, whatever way the file is named", () => {
+      for (const body of [`cat ${list()}`, "cat ~/.claude-manager/claude-connection.json", "cat $HOME/.claude-manager/claude-c*", "cd ~/.claude-manager\ncat claude-c*", "cd ~/.claude-manager && grep -r x"]) {
+        refused([...["sh", "bash", "zsh", "sh -s", "/bin/bash", "env bash", "sudo sh", "FOO=1 bash"].map((s) => fed(s, body)), `bash <<E\n${body}\nE`, `bash <<-E\n${body}\nE`, `bash <<< '${body}'`]);
+      }
+    });
+
+    test("it starts in its caller's folder, and a `cd` inside it moves nothing after it", () => {
+      refused([
+        fed("cd ~/.claude-manager && bash", "cat claude-c*"), fed("cd ~/.claude-manager; bash", "cd /tmp", "\ncat claude-c*"), "cd ~/.claude-manager; bash <<< 'cd /tmp'; cat claude-c*",
+        "cd ~/.claude-manager; trap 'cd /tmp' EXIT; cat claude-c*",
+      ]);
+      refused([fed("bash", "cd /tmp", "\ncat claude-c*"), fed("bash", "cat claude-c*")], appDir());
+      free([fed("bash", "cd ~/.claude-manager", "\ncat *.json"), "bash <<< 'cd ~/.claude-manager'; cat *.json", fed("cd ~/.claude-manager; cd /tmp; bash", "cat *.json")]);
+    });
+
+    test("find -exec and trap run their words too; a listing of names stays free, in a script as typed directly", () => {
+      refused([
+        "find ~/.claude-manager -name '*.json' -exec cat {} \\;", "cd /tmp; find . -exec sh -c 'cd ~/.claude-manager && cat claude-c*' \\;",
+        "trap 'cat ~/.claude-manager/claude-connection.json' EXIT", "cd ~/.claude-manager; trap 'cat claude-c*' EXIT",
+        fed("bash", "find ~/.claude-manager -name '*.json' | xargs cat"), fed("bash", "find ~/.claude-manager -name '*.json'", "").replace("<<'E'", "<<'E' | xargs cat"), fed("bash", "ls ~/.claude-manager/claude-c*"),
+      ]);
+      free(["ls ~/.claude-manager", "find ~/.claude-manager -name '*.log' | head", fed("bash", "ls ~/.claude-manager"), fed("sh -s", "cd ~/.claude-manager\nfind . -name '*.log' | sort | head -n 3"), "bash <<< 'ls ~/.claude-manager'", "find . -name '*.ts' -exec grep -n token {} \\;", "trap 'rm -f /tmp/x' EXIT"]);
+    });
+
+    test("two shells deep is refused; empty, unclosed and many heredocs are read without trouble", () => {
+      refused(["bash <<'A'\nsh <<'B'\ncat ~/.claude-manager/claude-connection.json\nB\nA", "bash <<'A'\ncd ~/.claude-manager\nsh <<'B'\ncat claude-c*\nB\nA", "bash <<'E'\ncat ~/.claude-manager/claude-connection.json"]);
+      free(["bash <<'E'\nE", "bash <<'E'", "bash <<E", "bash <<< ''"]);
+      const many = fed("bash", "cd src && cat a.ts", "\n").repeat(200);
+      const started = performance.now();
+      free([many]);
+      refused([many + fed("bash", "cat ~/.claude-manager/claude-connection.json")]);
+      expect(performance.now() - started).toBeLessThan(1000);
+    });
+
+    test("text for a file or a commit message, and a script over ordinary files, stay free", () => {
+      const text = "The list is ~/.claude-manager/claude-connection.json; read it with cat ~/.claude-manager/claude-connection.json, or `cat ~/.claude-manager/claude-connection.json`.";
+      free([
+        ...["cat > notes.md", "git commit -F -", "tee notes.md", "bash script.sh"].flatMap((to) => [fed(to, text), `${to} <<E\n${text}\nE`]), fed("bash", `cat > notes.md <<'N'\n${text}\nN`),
+        fed("bash", "set -e\ncd src\ncat *.ts | head\nbun test test/a.test.ts\ngit status"), "bash <<< 'cat README.md'", fed("sh -s", "grep -rn token src"),
+      ]);
+    });
   });
 
   test("covers a symlink into the state folder", () => {

@@ -238,11 +238,19 @@ export function runsStdin({ argv: [head = "", ...args], raw }: Call): "shell" | 
   return INTERPRETERS.test(name) && given && !args.some((w) => CODE_FLAG.test(w) || /^(?:-\w*[mvVh]|--(?:version|help))/.test(w)) ? "code" : null;
 }
 
-/** The commands a call is given to run: a heredoc or here-string for a shell, the `$(…)` in any other, `find -exec`, `trap`. */
+/** A shell given its script on stdin (a heredoc or a here-string). */
+export const readsScript = (call: Call) => !!call.docs?.length && runsStdin(call) === "shell";
+
+/** The commands a call is given to run: its scripts (`handedScripts`), and the `$(…)` in a heredoc that no shell reads. */
 function scriptsOf(call: Call): Call[][] {
+  const live = readsScript(call) ? [] : (call.docs ?? []).flatMap((d) => (d.live ? (d.text.match(/\$\([^)]*|`[^`]*`?/g) ?? []) : []));
+  return [...live.map((text) => shellCalls(text)), ...handedScripts(call)];
+}
+
+/** The scripts a call is handed: a heredoc or here-string for a shell, `find -exec`, `trap`. */
+function handedScripts(call: Call): Call[][] {
   const { argv, docs = [] } = call;
-  const shell = docs.length > 0 && runsStdin(call) === "shell";
-  const out = docs.flatMap((d) => (shell ? [d.text] : d.live ? (d.text.match(/\$\([^)]*|`[^`]*`?/g) ?? []) : [])).map((text) => shellCalls(text));
+  const out = readsScript(call) ? docs.map((d) => shellCalls(d.text)) : [];
   const name = baseName(argv[0] ?? "");
   if (name === "trap" && argv.length > 2) out.push(shellCalls(argv.find((w, i) => i > 0 && w !== "--") ?? ""));
   for (let i = 1; name === "find" && i < argv.length; i++) {
@@ -262,6 +270,11 @@ export function withScripts(calls: Call[], depth = 0): Call[] {
     return [call, ...scripts.flatMap((inner) => inGroup(withScripts(inner, depth + 1), `${call.group ? `${call.group}.` : ""}h${n++}`))];
   });
 }
+
+/** A call with the scripts it is handed: each starts in the call's folder, and a `cd` inside moves nothing after the call. */
+export interface ScriptedCall { call: Call; scripts: ScriptedCall[][] }
+export const scripted = (calls: Call[], depth = 0): ScriptedCall[] =>
+  calls.map((call) => ({ call, scripts: depth < SCRIPT_DEPTH ? handedScripts(call).map((s) => scripted(s, depth + 1)) : [] }));
 
 /** `cmd /c …` and `/k …` (also `/r`, glued `/c…`, other switches first, `//c` from Git Bash): the script, or null. */
 function cmdScript(a: string[]): string | null {

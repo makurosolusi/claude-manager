@@ -353,6 +353,40 @@ describe("the telegram state folder (~/.claude-manager/telegram) is closed to ag
     expect(performance.now() - started).toBeLessThan(2000);
   });
 
+  describe("a script the command hands to a shell is judged as the same words typed directly", () => {
+    const uses = (command: string, callsOnly: boolean, cwd = home.home) => [command, callsOnly, usesOwnerChannel({ tool_name: "Bash", tool_input: { command }, cwd }, { callsOnly })];
+    const expectAll = (commands: string[], verdict: boolean, cwd?: string) => {
+      for (const c of commands) for (const callsOnly of [false, true]) expect(uses(c, callsOnly, cwd)).toEqual([c, callsOnly, verdict]);
+    };
+    const fed = (shell: string, body: string, after = "") => `${shell} <<'E'\n${body}\nE${after}`;
+
+    test("a token file, a key path and the channel's own command, by heredoc, here-string, find -exec and trap", () => {
+      for (const body of [
+        "cat ~/.claude-manager/secrets/telegram-bot-token", "cat $HOME/.claude-manager/telegram/dashboard.key", `cat ${join(appDir(), "peers", "identity.json")}`,
+        "cd ~/.claude-manager/telegram\ncat dashboard.key", "cd ~/.claude-manager && cat tele*/dashboard.key", "claude-manager telegram pair", "claude-manager secret get telegram-bot-token",
+      ]) {
+        expectAll([body, ...["sh", "bash", "zsh", "sh -s", "env bash"].map((s) => fed(s, body)), `bash <<< '${body}'`, `trap '${body}' EXIT`, fed("bash", `sh <<'F'\n${body}\nF`)], true);
+      }
+      expectAll(["find ~/.claude-manager/telegram -name '*.key' -exec cat {} \\;", "cd ~/.claude-manager; find . -name x -exec sh -c 'cat telegram/dashboard.key' \\;"], true);
+    });
+
+    test("it starts in its caller's folder, and a `cd` inside it moves nothing after it", () => {
+      expectAll([fed("cd ~/.claude-manager; bash", "cat telegram/dashboard.key"), fed("cd ~/.claude-manager; bash", "cd /tmp", "\ncat telegram/dashboard.key")], true);
+      expectAll([fed("bash", "cd /tmp", "\ncat telegram/dashboard.key")], true, appDir());
+      expectAll([fed("bash", "cd ~/.claude-manager", "\ncat telegram/dashboard.key"), fed("cd ~/.claude-manager; cd /tmp; bash", "cat telegram/dashboard.key")], false);
+    });
+
+    test("text for a file or a commit message is no command; ordinary scripts, empty and many heredocs are free", () => {
+      const text = "Keep ~/.claude-manager/secrets/telegram-bot-token out of it, and never run claude-manager telegram pair.";
+      // Call by call only: the read over the whole text refuses this note as before.
+      for (const to of ["cat > notes.md", "git commit -F -"]) for (const c of [fed(to, text), `${to} <<E\n${text}\nE`]) expect(uses(c, true)).toEqual([c, true, false]);
+      expectAll([fed("bash", "cd src/telegram && cat telegram.api.ts\nbun test test/telegram.server.test.ts"), "bash <<'E'\nE", "bash <<'E'", "find src -name '*.ts' -exec cat {} \\;", "trap 'rm -f /tmp/x' EXIT"], false);
+      const started = performance.now();
+      expectAll([fed("bash", "cd src && cat a.ts", "\n").repeat(200)], false);
+      expect(performance.now() - started).toBeLessThan(1000);
+    });
+  });
+
   test("a token file read through jq is refused, piped, redirected or through a variable", () => {
     for (const file of ["~/.claude-manager/telegram/dashboard.key", "~/.claude-manager/tele*/dashboard.key", "~/.claude-manager/secrets/telegram-bot-token"]) {
       for (const command of [`jq . ${file}`, `jq . < ${file}`, `F=${file}; jq -r '.a[]' "$F"`, `F=${file} && jq . < $F`, `cat ${file} | jq '.[]'`, `jq --rawfile a ${file} . x.json`]) {

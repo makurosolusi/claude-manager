@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { fileOperands } from "./policy.three.ts";
 import { CONNECTION_GUARD_MESSAGE } from "./policy.denial.ts";
-import { baseName, shellCalls, type Call } from "./policy.shell.ts";
+import { baseName, readsScript, scripted, shellCalls, type Call, type ScriptedCall } from "./policy.shell.ts";
 import type { HookInput, PolicyEnv, PolicyFs, PolicyResult } from "./policy.types.ts";
 
 // The owner's Claude connection files (the token list, its health state, failover history and backups) are off limits to
@@ -219,13 +219,15 @@ function listsNames(c: Call): boolean {
 /**
  * Whether the listed names can reach nothing that reads content: no substitution, no `xargs`/`parallel`, and every other call of the
  * command is a `cd`, a lister, a program that reads no file, or a stdin-only filter (`| head`, `| sort`, `| grep x`, `| wc -l` pass;
- * `| xargs cat`, `| sort --files0-from=-`, `| while read f; do cat $f` and `| sh` do not).
+ * `| xargs cat`, `| sort --files0-from=-`, `| while read f; do cat $f` and `| sh` do not). A shell given its script counts by the script's calls.
  */
-function namesStayNames(command: string, calls: Call[]): boolean {
-  return !SUBSTITUTION_RE.test(command) && calls.every((c) => {
+function namesStayNames(command: string, calls: ScriptedCall[]): boolean {
+  const stays = ({ call: c, scripts }: ScriptedCall): boolean => {
     const name = baseName(c.argv[0] ?? "");
-    return (CD.has(name) || NO_READ.has(name) || stdinFilter(c) || readsOwnFiles(c)) &&!c.raw.some((w) => /^(?:xargs|parallel)$/.test(baseName(w)));
-  });
+    const reads = readsScript(c) ? scripts.length > 0 && scripts.every((s) => s.every(stays)) : CD.has(name) || NO_READ.has(name) || stdinFilter(c) || readsOwnFiles(c);
+    return reads && !c.raw.some((w) => /^(?:xargs|parallel)$/.test(baseName(w)));
+  };
+  return !SUBSTITUTION_RE.test(command) && calls.every(stays);
 }
 
 /** A names-only call touches a connection file: a word that is not a listed folder, or a listed folder that is (or globs to) a connection file. */
@@ -243,12 +245,16 @@ function wordsOf(c: Call): string[] {
   return [...new Set([...fileOperands(c), ...words, ...values, ...pieces, ...c.ins, ...c.outs])].filter(Boolean);
 }
 
-/** A shell command touches the files: each call's words, with `cd` followed inside the command. */
+/** A shell command touches the files: each call's words and the scripts it hands to a shell, with `cd` followed inside the command. */
 function shellTouches(command: string, dialect: "sh" | "ps", cwd: string | undefined, fs: PolicyFs, home: string): boolean {
+  const calls = scripted(shellCalls(command, dialect));
+  return callsTouch(calls, dialect === "sh" && namesStayNames(command, calls), cwd, fs, home);
+}
+
+function callsTouch(calls: ScriptedCall[], namesOnly: boolean, cwd: string | undefined, fs: PolicyFs, home: string): boolean {
   let at = cwd;
-  const calls = shellCalls(command, dialect);
-  const namesOnly = dialect === "sh" && namesStayNames(command, calls);
-  for (const c of calls) {
+  for (const { call: c, scripts } of calls) {
+    if (scripts.some((s) => callsTouch(s, namesOnly, at, fs, home))) return true;
     const name = baseName(c.argv[0] ?? "");
     if (CD.has(name)) {
       const to = c.argv.slice(1).find((w) => !w.startsWith("-")) ?? home;
