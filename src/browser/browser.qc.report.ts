@@ -19,7 +19,7 @@ export interface Finding {
 export interface Sheet { path: string; tokens: number }
 
 const MAX_LINES = 12;
-/** So many elements with the same fault in the same views are named; more become one line. */
+/** So many elements with the same fault in the same views may have lines of their own; more become one. */
 const MAX_NAMED = 3;
 /** Page text is never quoted longer than this. */
 const TEXT_MAX = 30;
@@ -81,20 +81,48 @@ function whereOf(f: Finding, run: QcRun): string {
 /** What a person sees first, then what the code calls it. */
 const whatOf = (f: Named) => `${f.text ? `"${cut(f.text, TEXT_MAX)}" ` : ""}(${f.name})`;
 
+/** Elements told in one line: `f` is the first of them, with the views of all; `stands` is how many they are. */
+interface Look { f: Finding; stands: number }
+
+/** What is on the first screen comes before what is further down, and then the lowest contrast. */
+const inOrder = ({ f: a }: Look, { f: b }: Look) =>
+  ALL_KINDS.indexOf(a.kind) - ALL_KINDS.indexOf(b.kind) || Number(!!a.below) - Number(!!b.below) || (a.kind === "contrast" ? ratio(a) - ratio(b) : 0);
+
+/** An error of the console has no element: its words are what tells it from another. */
+const lookOf = (f: Finding) => [f.kind, f.name, f.detail, f.kind === "console" ? f.text : ""].join("\n");
+const isPicture = (f: Finding) => /^img\b/.test(f.name);
+
+/** All of one look as one, seen wherever any of them is; no size or theme is told when one of them tells none. */
+function lookFrom(all: Finding[], { views }: QcRun): Look {
+  const every = <T>(of: (f: Finding) => T[], known: T[]) => (all.some((f) => !of(f).length) ? [] : [...new Set(known)].filter((v) => all.some((f) => of(f).includes(v))));
+  const [f, sizes] = [all[0]!, every((one) => one.sizes, views.map((v) => v.size as string))];
+  const isWhole = isJudgedOnce(f.kind) && views.every((v) => sizes.includes(v.size));
+  return { stands: all.length, f: { ...f, sizes: isWhole ? [] : sizes, themes: every((one) => one.themes, views.map((v) => v.theme)), below: all.every((one) => one.below) } };
+}
+
+/** The lines there is room for, in their order: the first of every kind, then the others from the top. */
+function keptOf(lines: Look[]): Look[] {
+  if (lines.length <= MAX_LINES) return lines;
+  const firsts = new Set(Map.groupBy(lines, (l) => l.f.kind).values().map((all) => all[0]!));
+  const kept = new Set([...firsts, ...lines.filter((l) => !firsts.has(l))].slice(0, MAX_LINES - 1)); // one is for the rest
+  return lines.filter((l) => kept.has(l));
+}
+
 function faultLines(findings: Finding[], run: QcRun): string[] {
-  const groups = Map.groupBy(findings, (f) => `${f.kind}: ${whereOf(f, run)}`);
+  const sorted = findings.map((f) => ({ f, stands: 1 })).sort(inOrder).map((l) => l.f);
+  const looks = [...Map.groupBy(sorted, lookOf).values()].map((all) => lookFrom(all, run)).sort(inOrder);
+  const groups = Map.groupBy(looks, ({ f }) => `${f.kind}: ${whereOf(f, run)}${f.kind === "name" && isPicture(f) ? " picture" : ""}`);
   const lines = [...groups.values()].flatMap((all) => {
-    const named = all.length > MAX_NAMED ? all.slice(0, 1) : all;
-    const more = all.length - named.length;
-    return named.map((f) => {
-      const where = whereOf(f, run);
-      const below = (more ? all : [f]).every((one) => one.below) ? ", further down the page" : "";
-      return { stands: 1 + more, line: `${where ? `${where}: ` : ""}${KINDS[f.kind].say(f, whatOf(f))}${more ? ` (and ${more} more like it)` : ""}${below}` };
-    });
+    const stands = all.reduce((sum, l) => sum + l.stands, 0);
+    return stands > MAX_NAMED ? [{ stands, f: { ...all[0]!.f, below: all.every((l) => l.f.below) } }] : all;
+  }).sort(inOrder);
+  const kept = keptOf(lines);
+  const rest = findings.length - kept.reduce((sum, l) => sum + l.stands, 0);
+  const told = kept.map(({ f, stands }, i) => {
+    const where = whereOf(f, run);
+    return `${i + 1}. ${where ? `${where}: ` : ""}${KINDS[f.kind].say(f, whatOf(f))}${stands > 1 ? ` (and ${stands - 1} more like it)` : ""}${f.below ? ", further down the page" : ""}`;
   });
-  const kept = lines.length > MAX_LINES ? lines.slice(0, MAX_LINES - 1) : lines;
-  const rest = lines.slice(kept.length).reduce((sum, l) => sum + l.stands, 0);
-  return [...kept.map((l, i) => `${i + 1}. ${l.line}`), ...(rest ? [`And ${rest} more; --json has them all.`] : [])];
+  return [...told, ...(rest ? [`And ${rest} more; --json has them all.`] : [])];
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;

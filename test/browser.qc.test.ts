@@ -9,7 +9,7 @@ import { rememberSecrets } from "../src/browser/browser.mask.ts";
 import { openAsked } from "../src/browser/browser.qc.arrive.ts";
 import { nameOf, readAxe, readConsole, readRequests, type Fault } from "../src/browser/browser.qc.faults.ts";
 import { around, judgeOnPicture, type PictureText } from "../src/browser/browser.qc.pixels.ts";
-import { addressOf, mergeFaults, reportLines } from "../src/browser/browser.qc.report.ts";
+import { addressOf, ALL_KINDS, mergeFaults, reportLines } from "../src/browser/browser.qc.report.ts";
 import { sheetLayout } from "../src/browser/browser.qc.sheet.ts";
 import type { QcRun } from "../src/browser/browser.qc.types.ts";
 import { readSessions, updateSession } from "../src/browser/browser.registry.ts";
@@ -238,6 +238,8 @@ const runOf = (faults: Fault[], over: Partial<QcRun> = {}): QcRun => ({
   views: (["light", "dark"] as const).flatMap((theme) => (["phone", "tablet", "desktop"] as const).map((size) => ({ theme, size }))), ...over,
 });
 const say = (run: QcRun) => reportLines(run, mergeFaults(run.faults), 1, null).split("\n");
+/** Only the lines of the faults. */
+const told = (run: QcRun) => say(run).filter((l) => /^\d+\. /.test(l));
 
 describe("browser qc: what is said", () => {
   test("the same fault in three sizes and two themes is one line, with the worst contrast", () => {
@@ -249,16 +251,54 @@ describe("browser qc: what is said", () => {
   });
 
   test("more than three alike become one line, more than twelve lines a number", () => {
-    const alike = (n: number) => Array.from({ length: n }, (_, i) => fault({ id: String(i), text: `B${i}` }));
-    expect(say(runOf(alike(3))).filter((l) => /^\d/.test(l))).toHaveLength(3);
-    expect(say(runOf(alike(4)))[1]).toBe('1. phone, light only: too small to tap, 18x18 where 24x24 is needed: "B0" (button) (and 3 more like it)');
+    const unlike = (n: number) => Array.from({ length: n }, (_, i) => fault({ id: String(i), text: `B${i}`, name: `button.b${i}` }));
+    expect(told(runOf(unlike(3)))).toHaveLength(3);
+    expect(say(runOf(unlike(4)))[1]).toBe('1. phone, light only: too small to tap, 18x18 where 24x24 is needed: "B0" (button.b0) (and 3 more like it)');
     const kinds = ["sideways", "covered", "cut", "small", "picture"] as const;
-    const many = kinds.flatMap((kind) => [1, 2, 3].map((n) => fault({ kind, id: String(n), text: "word ".repeat(40) })));
+    const many = kinds.flatMap((kind) => [1, 2, 3].map((n) => fault({ kind, id: String(n), name: `p.n${n}`, text: "word ".repeat(40) })));
     const lines = say(runOf(many));
     expect(lines.filter((l) => /^\d+\. /.test(l))).toHaveLength(11);
     expect(lines).toContain("And 4 more; --json has them all.");
     expect(lines.join("\n").length).toBeLessThan(1700); // about 400 tokens
     expect(lines[1]).toContain(`"${"word ".repeat(6).slice(0, 29)}…"`);
+  });
+
+  const pale = (over: Partial<Fault>) => fault({ kind: "contrast", name: "div.date", detail: "3.54 where 4.5 is needed", size: null, ...over });
+
+  test("elements of one look are one line, seen wherever any of them is; another ratio is another look", () => {
+    expect(told(runOf([pale({ text: "20 min" })]))).toEqual(['1. light only: hard to read, contrast 3.54 where 4.5 is needed: "20 min" (div.date)']);
+    const two = [pale({ id: "1", text: "20 min", size: "phone", below: true }), pale({ id: "2", text: "26 min", size: "tablet", theme: "dark" })];
+    expect(told(runOf(two))).toEqual(['1. phone and tablet, light and dark: hard to read, contrast 3.54 where 4.5 is needed: "26 min" (div.date) (and 1 more like it)']);
+    // Together they are at every size: then none is told, as for one element that is.
+    expect(told(runOf([...two, pale({ id: "3", size: "desktop" })]))[0]).toStartWith("1. light and dark: hard to read");
+    expect(told(runOf([pale({ id: "1", size: "phone" }), pale({ id: "2" })]))[0]).toStartWith("1. light only: hard to read");
+    expect(told(runOf([pale({ id: "1" }), pale({ id: "2", detail: "2.1 where 4.5 is needed" })])).map((l) => l.match(/contrast ([\d.]+)/)![1])).toEqual(["2.1", "3.54"]);
+    const errors = ["Boom", "Bang"].map((text) => fault({ kind: "console", id: text, name: "", detail: "", text, theme: null, size: null }));
+    expect(told(runOf(errors))).toEqual(['1. error in the console: "Boom"', '2. error in the console: "Bang"']);
+  });
+
+  test("the first screen comes before what is further down, then the lowest contrast", () => {
+    const of = (name: string, ratio: number, below: boolean) => pale({ id: name, name, detail: `${ratio} where 4.5 is needed`, below });
+    expect(told(runOf([of("p.a", 2, true), of("p.b", 4, false), of("p.c", 3, false)])).map((l) => l.match(/\((p\.\w)\)/)![1])).toEqual(["p.c", "p.b", "p.a"]);
+  });
+
+  test("a page with many faults: every kind keeps a line, pictures and links have their own, and the count adds up", () => {
+    const views = (["phone", "tablet", "desktop"] as const).flatMap((size) => (["light", "dark"] as const).map((theme) => ({ size, theme })));
+    const contrast = views.flatMap((v, i) => [1, 2, 3].map((n) => pale({ id: `${i}-${n}`, name: `p.x${i}${n}`, detail: `${n + 0.5} where 4.5 is needed`, ...v })));
+    const nameless = ["a", "img"].flatMap((name) => Array.from({ length: 10 }, (_, i) => fault({ kind: "name", id: name + i, name, detail: "", theme: null, size: null })));
+    const errors = Array.from({ length: 6 }, (_, i) => fault({ kind: "console", id: String(i), name: "", detail: "", text: `Error ${i}`, theme: null, size: null }));
+    const kindsOf = (lines: string[]) => ["scrolls sideways", "hard to read", "no name", "error in the console"].map((w) => lines.filter((l) => l.includes(w)).length);
+    const sum = (run: QcRun) => told(run).reduce((n, l) => n + 1 + Number(l.match(/\(and (\d+) more like it\)/)?.[1] ?? 0), Number(say(run).join("\n").match(/^And (\d+) more;/m)?.[1] ?? 0));
+    const full = runOf([fault({ kind: "sideways" }), ...contrast, ...nameless, ...errors]);
+    expect(kindsOf(told(full))).toEqual([1, 8, 1, 1]);
+    expect(sum(full)).toBe(1 + 18 + 20 + 6);
+    const roomy = runOf([fault({ kind: "sideways" }), ...contrast.slice(0, 3), ...nameless, ...errors]);
+    expect(told(roomy).filter((l) => l.includes("no name"))).toEqual(["a", "img"].map((n, i) => `${i + 5}. has no name for a screen reader: (${n}) (and 9 more like it)`));
+    expect(sum(roomy)).toBe(1 + 3 + 20 + 6);
+    const each = runOf(ALL_KINDS.flatMap((kind) => [1, 2, 3].map((n) => fault({ kind, id: String(n), name: `p.n${n}`, detail: `${n} of 4`, text: `t${n}` }))));
+    expect(told(each)).toHaveLength(11);
+    expect(new Set(told(each).map((l) => l.replace(/[\d.]+/g, "").replace(/t|\(pn\)/g, "")))).toHaveProperty("size", ALL_KINDS.length);
+    expect(sum(each)).toBe(3 * ALL_KINDS.length);
   });
 
   test("what was not checked is never called fine", () => {
