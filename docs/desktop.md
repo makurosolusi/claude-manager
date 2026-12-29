@@ -21,7 +21,9 @@ macOS may later turn a permission off, or ask about Screen Recording again. The 
   picture the agent got.
 - On a paired device elsewhere (your phone, for example): a live picture of the screen, or of the window an agent works in
   behind yours.
-- Password fields are blacked out, and privacy mode hides the picture.
+- Password fields are blacked out. Privacy mode hides the picture on this Mac's page; a live picture you open on a paired
+  device stays, as with the agents' browsers.
+- Pictures are deleted two minutes after the last agent is done.
 
 ## When it asks
 
