@@ -4,6 +4,12 @@ import AppKit
 /// What is compared. `picture` is nil when macOS gives us none, then the other three decide.
 struct Calm: Equatable {
   let windowId: CGWindowID, title: String, focus: AXUIElement?, picture: Tiles?
+
+  static func == (a: Calm, b: Calm) -> Bool {
+    guard a.windowId == b.windowId, a.title == b.title, a.focus == b.focus else { return false }
+    guard let one = a.picture, let other = b.picture else { return a.picture == nil && b.picture == nil }
+    return one.same(as: other)
+  }
 }
 
 /// Milliseconds between two looks, from the start of one to the start of the next.

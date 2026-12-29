@@ -121,11 +121,11 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
   }, 25_000);
 
   test("the engine for windows behind others keeps its promises, first of all that nothing goes out after a cancel", () => {
-    const p = Bun.spawnSync([trial, `${MARKER}-engine`], { timeout: 45_000 }), out = p.stdout.toString();
+    const p = Bun.spawnSync([trial, `${MARKER}-engine`], { timeout: 60_000 }), out = p.stdout.toString();
     if (p.exitCode !== 0) console.log(out, p.stderr.toString());
     expect(p.exitCode).toBe(0);
-    expect(out.match(/^ok /gm)).toHaveLength(61);
-  }, 50_000);
+    expect(out.match(/^ok /gm)).toHaveLength(64);
+  }, 65_000);
 
   test("a caller that is not the dashboard gets nothing, and does not keep the helper alive", async () => {
     const p = await start("real"); // the shipped peer check

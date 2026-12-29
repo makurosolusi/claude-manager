@@ -2,7 +2,7 @@
 import CoreGraphics
 import Foundation
 
-/// It asks only macOS itself, never the program, and keeps nothing but hashes and what `Witness` has of the window. `begin` and `end` wait for nothing.
+/// It asks only macOS itself, never the program, and keeps, in memory only, what `Witness` has of the window. `begin` and `end` wait for nothing.
 final class Looker {
   private let windows: () -> [Win], tiles: (CGWindowID, Double) throws -> Tiles
   /// Serial: a new round waits for the last picture of the one before, so there are never two at once.

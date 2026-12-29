@@ -161,7 +161,7 @@ final class Watched {
 
   private var wantsPicture: Bool {
     switch want {
-    case .press: return !before.stateful
+    case .press: return !before.stateful && !before.asksKeys
     case .key, .hover, .drag, .draw: return true
     case .scroll: return of.web && !of.behind
     case .menu, .copy, .fill, .type: return false
@@ -225,6 +225,7 @@ final class Watched {
     guard answer == .success, let role else { return }
     w.targetThere = true
     w.stateful = statefulRoles.contains(role)
+    w.asksKeys = of.behind && fieldRoles.contains(role)
     w.target = ask { calls.frame(el) }
     // Asked each time: a field can turn into one for passwords.
     let secret = read(el, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole || silent

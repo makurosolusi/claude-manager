@@ -250,20 +250,23 @@ enum Keys { case element(AXUIElement), page, nobody, unknown }
 /// `go`: asked between the reads; once it says no, nothing more is read.
 func whoGetsKeys(of pid: pid_t, in window: AXUIElement, while go: () -> Bool = { true }) -> Keys {
   let app = AXUIElementCreateApplication(pid)
-  return whoGetsKeys(in: window, of: app, named: {
+  func ask(_ attribute: String) -> (AXError, AXUIElement?) {
     guard go() else { return (.cannotComplete, nil) }
     var v: CFTypeRef?
-    let e = AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &v)
+    let e = AXUIElementCopyAttributeValue(app, attribute as CFString, &v)
     Late.note(e)
     return (e, axElement(v))
-  }, active: { axElement(axValue(app, kAXFocusedWindowAttribute)) }, around: { ancestors($0, max: 200, while: go) })
+  }
+  return whoGetsKeys(in: window, of: app, named: { ask(kAXFocusedUIElementAttribute) }, active: { ask(kAXFocusedWindowAttribute) }, around: { ancestors($0, max: 200, while: go) })
 }
 /// `named`: what the program says has the keyboard. Asked twice: what lies between can be slow, and the keyboard may have moved on meanwhile.
 /// `around` goes up to the program itself; one that breaks off before says nothing.
-func whoGetsKeys(in window: AXUIElement, of app: AXUIElement, named: () -> (AXError, AXUIElement?), active: () -> AXUIElement?, around: (AXUIElement) -> [AXUIElement]) -> Keys {
+func whoGetsKeys(in window: AXUIElement, of app: AXUIElement, named: () -> (AXError, AXUIElement?), active: () -> (AXError, AXUIElement?), around: (AXUIElement) -> [AXUIElement]) -> Keys {
   let (e, el) = named()
   if e == .noValue {
-    guard active().map({ CFEqual($0, window) }) == true else { return .nobody }
+    let (told, front) = active()
+    guard let front else { return told == .noValue ? .nobody : .unknown }
+    guard CFEqual(front, window) else { return .nobody }
     return named().0 == .noValue ? .page : .unknown
   }
   guard let el else { return .unknown }

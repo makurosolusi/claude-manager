@@ -466,7 +466,9 @@ private func brakeCases() throws {
       for (i, out) in asked.enumerated() {
         var n = 0
         let end = go { _ in n += 1; if n > i { throw paused } }
-        parts.append(("\(deed) \(web): refused at \(i)", end.r?.code == .paused && end.r?.began == (i > 0) && end.mac.sent == Array(whole.prefix(out))))
+        // A press on a field is out with the focus: a caret that may not follow takes nothing back.
+        let pressed = { if case .press = deed { return !web && i == 1 } else { return false } }()
+        parts.append(("\(deed) \(web): refused at \(i)", (pressed ? end.r == nil : end.r?.code == .paused && end.r?.began == (i > 0)) && end.mac.sent == Array(whole.prefix(out))))
       }
     }
   }
@@ -622,14 +624,14 @@ private func wordCases() {
     ("other steps: none", plain == nil && mac.searches == 0), ("whose titles are the words", item("C", 0) == "c" && item("x", 0) == "x" && item("V", 0) == "v" && [item("V", 3), item("C", 8), item("S", 0), item("C", nil)].allSatisfy { $0 == nil })])
 }
 
-/// The pretended Mac as the reader of the result sees it: a window of 832 x 640 points with 13 x 10 tiles, and the element at its upper left.
+/// The pretended Mac as the reader of the result sees it: a window of 832 x 640 points with 13 x 10 squares, and the element at its upper left.
 private final class SeenMac {
   static let clockTile = 120, farTile = 100
   let mac = FakeMac()
   /// `readMs`: how long each answer takes, which is not too late yet.
   var ledgers = Ledgers(), web = true, readMs: UInt32 = 0
   var windows: [Int] = [7], gone = false, hangs = false, role = kAXButtonRole, secret = false, shows: (String) -> String? = { $0 }, clip = 1, pointer = CGPoint(x: 1, y: 1), active: pid_t = 1
-  var focus: (() -> Keys)?, tiles = [UInt64](repeating: 0, count: 130), clock = false, noScreen = false, lasting = 5.0
+  var focus: (() -> Keys)?, tiles = [Int](repeating: 0, count: 130), shade = 0, clock = false, noScreen = false, lasting = 5.0
   /// How often it was asked: for the window list, for pictures, through Accessibility after it began to hang, and for which attributes of the element.
   private(set) var looks = 0, pictures = 0, late = 0, asked: Set<String> = []
   private let lock = NSLock()
@@ -643,9 +645,12 @@ private final class SeenMac {
   func list(_ id: Int) -> Win? { Win([kCGWindowNumber as String: id, kCGWindowOwnerPID as String: 4242, kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 832, height: 640).dictionaryRepresentation] as Json) }
   func picture(_ ns: UInt64) -> Tiles {
     var now = tiles
-    if clock { now[SeenMac.clockTile] = ns / 100_000_000 }
-    return Tiles(width: 104, height: 80, hashes: now)
+    if clock { now[SeenMac.clockTile] = Int(ns / 100_000_000) }
+    return SeenMac.painted(now, shade: shade)
   }
+  /// Two numbers in a row are two colours far apart. Made once, since that is slow in this build.
+  private static let parts = (0...255).map { Tiles.Part(repeating: UInt8($0)) }
+  static func painted(_ colours: [Int], shade: Int = 0) -> Tiles { Tiles(width: 52, height: 40, parts: colours.map { parts[($0 &* 40 + shade) & 255] }) }
   /// As `see` and `settle` feed the ledger, for the last 3 seconds.
   func stood() { for ago in stride(from: UInt64(3_000), to: 0, by: -200) { let ns = nowNs() - ago * 1_000_000; ledgers.saw([list(7)!], 7, 4242, picture(ns), at: ns) } }
 
@@ -781,9 +786,9 @@ private func ruleCases() {
   check("63 Stop ends the look after a step", parts + [("between two answers of a slow program, not \(held)", held.r?.code == .stopped && held.began && held.took < 150 * ms)])
 
   let books = Ledgers(), then = nowNs() - 10_000 * ms, one = Weak.tile(SeenMac.farTile)
-  func see(_ id: Int, _ hash: UInt64, _ after: UInt64) { books.saw([fresh().list(id)!], CGWindowID(id), 4242, Tiles(width: 104, height: 80, hashes: [UInt64](repeating: hash, count: 130)), at: then + after * ms) }
+  func see(_ id: Int, _ colour: UInt64, _ after: UInt64) { books.saw([fresh().list(id)!], CGWindowID(id), 4242, SeenMac.painted([Int](repeating: Int(colour), count: 130)), at: then + after * ms) }
   func knows(_ id: Int, _ pid: pid_t = 4242) -> Bool { books.use(CGWindowID(id), pid) { $0.proven(one, at: nowNs()) } }
-  for t in stride(from: UInt64(0), to: 1_600, by: 200) { see(1, 5, t); see(2, t, t) }
+  for t in stride(from: UInt64(0), to: 1_600, by: 200) { see(1, 5, t); see(2, t / 200, t) }
   let own = knows(1) && !knows(2)
   for id in 3...4 { see(id, 0, 0) }
   let four = knows(1)
@@ -807,6 +812,35 @@ private func ruleCases() {
       ("the keys are elsewhere, web \(web)", elsewhere.verdict == .sent && elsewhere.r == nil && elsewhere.began)]
   }
   check("66 a press on a field is judged by who has the keys then, whatever the program answered", parts)
+
+  /// The keys go from one to the other with the press, and something else in the window changes too.
+  func pressed(_ from: AXUIElement, _ to: AXUIElement, _ change: @escaping (SeenMac) -> Void = { _ in }) -> Verdict? {
+    let s = fresh(kAXTextFieldRole) { $0.web = false }
+    s.stood()
+    s.focus = { .element(s.mac.sent.isEmpty ? from : to) }
+    return s.step(click, away: { far(s); change(s) }).verdict
+  }
+  check("71 a press on a field behind is done only when it has the keys", [("another field gets them", pressed(page, other) == .sent), ("another field had them", pressed(other, other) == .sent), ("it gets them", pressed(other, el) == .done(.keys)), ("it had them", pressed(el, el) == .done(.keys)),
+    ("a new window", pressed(other, other) { $0.windows.append(8) } == .done(.newWindow)), ("the field is gone", pressed(other, other) { $0.gone = true } == .done(.targetGone))])
+
+  parts = []
+  for (name, end) in [("his hand", Refused(.paused, "")), ("Stop", Refused(.stopped, "")), ("the deadline", nil)] {
+    let (mac, engine) = started()
+    mac.canSet.insert(kAXSelectedTextRangeAttribute)
+    var asked = 0
+    let due = soon(end == nil ? 0.05 : 5), r = refusal {
+      guard try engine.send(.press, to: aim(web: false), still: {}, may: { asked += 1; if asked == 2 { if let end { throw end }; usleep(60_000) } }, deadlineNs: due) else { throw noAnswer }
+      return 0
+    }
+    parts.append(("\(name), not \(r as Any) \(mac.sent)", r == nil && engine.began && mac.sent == ["AXFocused=true"]))
+  }
+  check("72 what comes between the focus and the caret leaves a press on a field sent", parts)
+
+  let tinted = fresh()
+  tinted.stood()
+  let tint = tinted.step(click, away: { tinted.shade = 1 })
+  let label = fresh(), shaded = label.step(click, away: { far(label); DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.7) { label.shade = 1 } })
+  check("73 a shade over the whole window that no eye sees", [("a dead press, not \(tint)", tint.verdict == .sent), ("a changed label, not \(shaded)", shaded.verdict == .done(.picture) && (1_000 * ms..<1_400 * ms).contains(shaded.took))])
 
   func from(_ keys: Keys, to: Keys? = nil, _ change: @escaping (SeenMac) -> Void = { _ in }) -> Verdict? {
     let s = fresh { $0.focus = { keys } }

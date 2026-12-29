@@ -33,7 +33,7 @@ func judge(_ want: Want, _ before: Witness, _ after: Witness, left: Bool, proven
 | who has the keys, and whether that is a field | `keys(front)` | `still` (`N/Eyes.swift:332`) |
 | place of the scroll bar | `bar`, `place` | `N/BehindEngine.swift:295,323` |
 | number of the clipboard's changes, never its content; only for `copy` | `NSPasteboard.general.changeCount` | new |
-| picture: a hash for every tile of 8×8 px of the small picture; only for press, key, hover, drag and a web page scrolled in front | `glance` (`N/Capture.swift:98`) | `settle` |
+| picture: the small picture (window width / 4 px wide, 160 to 400) in squares of 4×4 px, kept as pixels in memory only; for press (not on a field behind), key, hover, drag, draw and a web page scrolled in front | `glance` (`N/Capture.swift:98`) | `settle` |
 
 Texts are compared in memory only; nothing but the name of the proof leaves the helper. The check for password fields stays where it is. The picture is taken beside the other reads, so
 that the step does not wait for it.
@@ -43,6 +43,7 @@ that the step does not wait for it.
 | Step | Strong: enough alone | Weak counts |
 |---|---|---|
 | press, menu item, double | window gone; target gone; new window of the program; its state changed; the keys arrived in a field | yes, but not on a check box or radio button, whose state can be read |
+| press on a field in a window behind | window gone; target gone; new window of the program; the field itself has the keys, also when it had them before | no: another field with the keys or a redraw does not tell that this one got them |
 | right click, menu | new window of the program | no |
 | fill | the field shows the text; another text is `other` | no |
 | type | the text changed and holds what was typed, or its length grew by as much | no |
@@ -58,14 +59,16 @@ Typed text that holds a Tab or a line break ends as a key does, so it is judged 
 **Weak** = the picture, the title, the size, the target's own name. They count only where that part of the window was *proven still*, because a clock beside a button is no proof:
 
 - A small ledger per window keeps the looks that happen anyway (`see`, `front`, `settle`, before and after a step): tiles, title, size, name.
+- What no eye sees is no change: a square differs only when a pixel in it is off by more than 4 of 255 in a colour, since macOS tints whole windows by 1 by itself. It is compared with the first look since
+  which it stands, not with the look before, so a slow fade adds up. `settle` and the looking on compare the same way.
 - Proven still = watched for 1.1 s without a change: the looks are at most 0.45 s apart. Two equal looks with a longer gap between them say nothing, since a dot that blinks once a second is caught twice
-  in the same state every other time (found in the review of 29 Dec). Steps in between do not matter. Once proven it stays so, however long nobody looks, until a change comes by itself.
+  in the same state every other time (found in the review of 29 Dec). A longer gap takes nothing back: the 1.1 s begin again with the look after it. Steps in between do not matter. Once proven it stays so, however long nobody looks, until a change comes by itself.
 - So that nobody waits for that, the helper goes on looking by itself after every `see` and after every step: the small picture and the window list every 150 ms, beside its work, until nothing has changed
   for 1.2 s or 3 s are over, and at once no more when the next work comes, on Stop, and when it is switched off. A model thinks for seconds in between, so the proof is nearly always there already.
 - A step does not take the proof away. The first change of a part after a step, seen while that step is being looked at (0.4 s), is taken as its effect, and the part stays proven. Every other change came
   by itself and takes the proof away. So a list that writes into the same place with each step (a calculator) does not wait 1.1 s each time.
 - Not proven yet (a list that starts without a look): only then, and only when a weak change is all there is, the step goes on looking. A part that changed within the 0.4 s, however often (a fade), and then stands for 1.1 s is done.
-- Tiles over the target and over the field with the keys never count: press flash, focus ring, caret. The target's own name uses the proof of the tiles under it.
+- Squares over the target and over the field with the keys never count: press flash, focus ring, caret. The target's own name uses the proof of the tiles under it.
 - If the pointer of the owner moved inside that window, or the active program changed, the picture counts as unread.
 
 **The look after**: at once, then every 40 ms for at most 400 ms, and it ends with the first proof. After the first late answer of the program it reads only what macOS itself answers. A press that hangs

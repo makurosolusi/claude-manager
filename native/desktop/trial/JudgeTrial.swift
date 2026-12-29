@@ -1,13 +1,15 @@
 // Checks the rule for the result of a step with made-up witnesses and a clock of its own. One line per check; exit 1 when one fails.
 import CoreGraphics
+import CoreText
 import Foundation
 
-/// 20 × 13 tiles of 64 points each. The button lies in tile 42, the field in 102 to 104.
+/// 40 × 25 squares of 32 points each. The button lies in square 164 and the one beside it, the field in 404 to 409.
 private let window = CGRect(x: 100, y: 50, width: 1280, height: 800), button = CGRect(x: 240, y: 190, width: 40, height: 20), field = CGRect(x: 240, y: 382, width: 160, height: 20)
-private let onButton = 42, onField = 103, clock = 5, count = 44, other = 200
+private let onButton = 164, onField = 406, clock = 5, count = 44, other = 200
 
-private func tiles(_ changed: [Int: Int] = [:], height: Int = 100) -> Tiles {
-  Tiles(width: 160, height: height, hashes: (0..<20 * ((height + 7) / 8)).map { UInt64(changed[$0] ?? 0) })
+/// Two numbers in a row are two colours far apart. `shade`: how far every pixel is off.
+private func tiles(_ changed: [Int: Int] = [:], height: Int = 100, shade: Int = 0) -> Tiles {
+  Tiles(width: 160, height: height, parts: (0..<40 * Tiles.count(height)).map { Tiles.Part(repeating: UInt8(truncatingIfNeeded: 100 + shade + 40 * (changed[$0] ?? 0))) })
 }
 private func witness(_ change: (inout Witness) -> Void = { _ in }) -> Witness {
   var w = Witness(windowThere: true, window: window, title: "Trial", windows: [7], targetThere: true, target: button, name: "Save", keys: "page", keysInField: false, tiles: tiles())
@@ -28,14 +30,14 @@ private func ns(_ ms: Int) -> UInt64 { UInt64(ms) * 1_000_000 }
 private struct Row {
   var ledger = Stillness(), ms = 1_000_000
   mutating func look(_ w: Witness) { ledger.see(at: ns(ms), w) }
-  /// `world`: what is to be seen so many ms after this step, or before it.
-  mutating func step(_ want: Want = .press, left: Bool = true, _ world: (Int) -> Witness) -> Told {
+  /// `world`: what is to be seen so many ms after this step, or before it. `takes`: how long the look begun then lasts.
+  mutating func step(_ want: Want = .press, left: Bool = true, takes: (Int) -> Int = { _ in 0 }, _ world: (Int) -> Witness) -> Told {
     let zero = ms, before = world(-1)
     var now = ns(zero), slept = 0
     ledger.see(at: ns(zero - 1), before)
     ledger.step(at: now)
     func since() -> Int { Int(now / 1_000_000) - zero }
-    let verdict = watched(want, before, left: left, &ledger, now: { now }, sleep: { now += $0; slept += 1 }, look: { world(since()) })
+    let verdict = watched(want, before, left: left, &ledger, now: { now }, sleep: { now += $0; slept += 1 }, look: { let ms = since(); now += ns(takes(ms)); return world(ms) })
     ms = zero + since()
     return (verdict, slept, since())
   }
@@ -126,7 +128,7 @@ private func pictureCases() {
 
   let typing: (inout Witness) -> Void = { $0.keys = "field"; $0.keysInField = true; $0.keysFrame = field }
   check("15 what lies over the target and the field with the keys", [("both", said(.press, from: typing) { $0.tiles = tiles([onButton: 1, onField: 1]) } == .sent), ("beside them", said(.press, from: typing) { $0.tiles = tiles([onButton: 1, count: 1]) } == .done(.picture)),
-    ("the keys were elsewhere", said(.press) { $0.tiles = tiles([onField: 1]) } == .done(.picture)), ("a ring that reaches out", said(.press, from: { $0.target = CGRect(x: 230, y: 190, width: 60, height: 20) }) { $0.tiles = tiles([41: 1, 43: 1]) } == .sent),
+    ("the keys were elsewhere", said(.press) { $0.tiles = tiles([onField: 1]) } == .done(.picture)), ("a ring that reaches out", said(.press, from: { $0.target = CGRect(x: 230, y: 190, width: 60, height: 20) }) { $0.tiles = tiles([163: 1, 166: 1]) } == .sent),
     ("no place of the target", said(.press, from: { $0.target = nil }) { $0.tiles = tiles([count: 1]) } == .sent), ("no place of the field", said(.key, from: { typing(&$0); $0.keysFrame = nil }) { $0.tiles = tiles([count: 1]) } == .sent),
     ("nobody could say who has the keys", said(.press) { $0.keysInField = nil; $0.tiles = tiles([count: 1]) } == .sent), ("a target out of sight", said(.press, from: { $0.target = CGRect(x: -900, y: 0, width: 9, height: 9) }) { $0.tiles = tiles([count: 1]) } == .done(.picture))])
 
@@ -232,7 +234,131 @@ private func rowCases() {
     ("over the field with the keys", said(.draw, from: { canvas(&$0); $0.keysInField = true; $0.keysFrame = field }) { $0.tiles = tiles([onField: 1]) } == .sent), ("beside a clock", step(.draw, seen: 2_000) { ms in witness { canvas(&$0); $0.tiles = tiles([clock: (ms + 100_000) / 200]) } }.verdict == .sent)])
 }
 
+/// What no eye sees is no change, in either direction.
+private func shadeCases() {
+  func shaded(_ by: Int, _ changed: [Int: Int] = [:]) -> Witness { witness { $0.tiles = tiles(changed, shade: by) } }
+  func quiet(_ by: Int) -> Bool {
+    var pace = LookingOn(), ms = 0
+    while let next = pace.next(after: shaded(ms < 600 ? 0 : by), begun: ns(ms)) { ms = Int(next / 1_000_000) }
+    return ms == 1_200
+  }
+  check("28 every pixel shifts by a shade", [1, 4, -4].flatMap { by -> [(String, Bool)] in
+    var row = Row.proven()
+    row.look(shaded(by))
+    return [("\(by): no part changed", weakChanges(.press, witness(), shaded(by)).isEmpty), ("\(by): still proven", row.ledger.proven(.tile(count), at: .max) && row.ledger.proven(.tile(onButton), at: .max)), ("\(by): it is quiet", quiet(by))]
+  } + [("5 is a change", weakChanges(.press, witness(), shaded(5)).count > 900 && !quiet(5))])
+
+  var dead = Row.proven(), across = Row.proven()
+  let shift = dead.step { shaded($0 < 300 ? 0 : 1) }, both = across.step { shaded($0 < 0 ? -3 : 2) }
+  check("29 a shade after a dead press in a window that stood still", [("sent, not \(shift)", shift.verdict == .sent && shift.ms == 400), ("a shade off before it, and the other way after it, not \(both)", both.verdict == .sent)])
+
+  let label = step { shaded($0 < 1_000 ? 0 : 1, [count: $0 < 60 ? 0 : 1]) }
+  check("30 a label changes and the window shifts by a shade while it stands", [("done after 1.1 s, not \(label)", label.verdict == .done(.picture) && (1_160...1_240).contains(label.ms))])
+
+  func drifted(until end: Int) -> Bool {
+    var ledger = Stillness()
+    for ms in stride(from: 0, through: end, by: 100) { ledger.see(at: ns(ms), shaded(ms / 500)) }
+    return !ledger.proven(.tile(count), at: .max)
+  }
+  check("31 a slow drift adds up", [("by 4 it is none", !drifted(until: 2_400)), ("by 5 it is one", drifted(until: 2_500))])
+}
+
+/// A window as macOS would give its small picture: drawn as on a display with 2 pixels for a point, then made smaller. `at`: the upper left of a text of 12 points.
+private func shot(_ size: CGSize, _ texts: [(text: String, at: CGPoint)] = [], boxes: [CGRect] = []) -> Tiles {
+  func canvas(_ w: Int, _ h: Int) -> CGContext {
+    CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+  }
+  let full = canvas(Int(size.width) * 2, Int(size.height) * 2), font = CTFontCreateUIFontForLanguage(.system, 12, nil)!
+  full.scaleBy(x: 2, y: 2)
+  full.setFillColor(CGColor(gray: 0.16, alpha: 1)); full.fill(CGRect(origin: .zero, size: size))
+  full.setFillColor(CGColor(gray: 0.9, alpha: 1))
+  for box in boxes { full.fill(CGRect(x: box.minX, y: size.height - box.maxY, width: box.width, height: box.height)) }
+  for (text, at) in texts {
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.init(kCTFontAttributeName as String): font, .init(kCTForegroundColorAttributeName as String): CGColor(gray: 0.9, alpha: 1)]))
+    full.textPosition = CGPoint(x: at.x, y: size.height - at.y - CTFontGetAscent(font))
+    CTLineDraw(line, full)
+  }
+  let small = pictureSize(size, scale: 2, maxWidth: Tiles.wide(size.width)), out = canvas(small.w, small.h)
+  out.interpolationQuality = .high
+  out.draw(full.makeImage()!, in: CGRect(x: 0, y: 0, width: small.w, height: small.h))
+  return try! tiled(out.makeImage()!)
+}
+/// How far the farthest colour of two pictures is off.
+private func farthest(_ a: Tiles, _ b: Tiles) -> Int {
+  zip(a.parts, b.parts).map { Int((pointwiseMax($0, $1) &- pointwiseMin($0, $1)).max()) }.max() ?? 0
+}
+
+private func drawnCases() {
+  let size = CGSize(width: 640, height: 400), button = CGRect(x: 40, y: 300, width: 80, height: 24), edit = CGRect(x: 300, y: 300, width: 200, height: 24)
+  /// A label, a clock of seconds one line of text below it, a dot that blinks and a caret in the field with the keys.
+  var seen: [String: Tiles] = [:]
+  func screen(_ ms: Int, label: String = "Ready", clock: Bool = false, dot: Bool = false, caret: Bool = false) -> Witness {
+    let time = clock ? "12:00:\(10 + (ms + 5_300) / 1_000)" : "12:00:00", on = (ms + 5_200) / 500 % 2 == 0, key = "\(label) \(time) \(dot && on) \(caret && on)"
+    if seen[key] == nil {
+      seen[key] = shot(size, [(label, CGPoint(x: 40, y: 40)), (time, CGPoint(x: 40, y: 56)), ("Save", CGPoint(x: 64, y: 305))], boxes: (dot && on ? [CGRect(x: 500, y: 60, width: 8, height: 8)] : []) + (caret && on ? [CGRect(x: 304, y: 303, width: 1, height: 18)] : []))
+    }
+    return witness { $0.window = CGRect(origin: .zero, size: size); $0.target = button; $0.tiles = seen[key]; if caret { $0.keysInField = true; $0.keys = "field"; $0.keysFrame = edit } }
+  }
+  // The label lies right above the digits that run, at every height within a square.
+  let hidden = (0..<16).filter { y in
+    func look(_ ms: Int) -> Witness {
+      witness { $0.window = CGRect(origin: .zero, size: size); $0.target = button; $0.tiles = shot(size, [(ms < 60 ? "A" : "B", CGPoint(x: 82, y: 40 + y)), ("12:00:\(10 + (ms + 5_300) / 1_000)", CGPoint(x: 40, y: 56 + y))]) }
+    }
+    return step { look($0) }.verdict != .done(.picture)
+  }
+  let fresh = step { screen($0, label: $0 < 60 ? "Ready" : "Pressed", clock: true) }, known = step(seen: 2_000) { screen($0, label: $0 < 60 ? "Ready" : "Pressed", clock: true) }
+  check("32 a clock one line of text below a label, in a window of 640 points", [("the label, seen for the first time, not \(fresh)", fresh.verdict == .done(.picture)), ("right above the seconds, hidden at \(hidden)", hidden.isEmpty), ("in a window that is known, not \(known)", known.verdict == .done(.picture)),
+    ("the clock alone", step { screen($0, clock: true) }.verdict == .sent && step(seen: 2_000) { screen($0, clock: true) }.verdict == .sent)])
+  check("33 a dead button", [0, 2_000].flatMap { seen in [("a clock, seen \(seen) ms", step(seen: seen) { screen($0, clock: true) }.verdict == .sent), ("a dot that blinks, seen \(seen) ms", step(seen: seen) { screen($0, dot: true) }.verdict == .sent),
+    ("a caret, seen \(seen) ms", step(seen: seen) { screen($0, caret: true) }.verdict == .sent), ("all three, seen \(seen) ms", step(seen: seen) { screen($0, clock: true, dot: true, caret: true) }.verdict == .sent)] })
+
+  var parts: [(String, Bool)] = [], digits: [Int] = []
+  for wide in [300, 640, 1_600, 2_560] {
+    let size = CGSize(width: wide, height: wide * 5 / 8 + 3), whole = CGRect(origin: .zero, size: size), now = shot(size, [("Total 41", CGPoint(x: 40, y: 40))])
+    let corner = shot(size, [("Total 41", CGPoint(x: 40, y: 40))], boxes: [CGRect(x: size.width - 8, y: size.height - 8, width: 8, height: 8)]), changed = now.parts.indices.filter { !Tiles.same(now.parts[$0], corner.parts[$0]) }
+    digits.append(farthest(now, shot(size, [("Total 42", CGPoint(x: 40, y: 40))])))
+    parts += [("\(wide): \(now.width) px", (160...400).contains(now.width)), ("\(wide): every pixel has its square", now.parts.count == Tiles.count(now.width) * Tiles.count(now.height) && now.under(whole, in: whole)?.all == Array(now.parts.indices)), ("\(wide): the last corner, not \(changed)", changed.contains(now.parts.count - 1) && changed.allSatisfy { $0 % Tiles.count(now.width) >= Tiles.count(now.width) - 2 })]
+  }
+  check("34 windows of 300, 640, 1600 and 2560 points; one digit changes a colour by \(digits)", parts + [("a digit", digits[0] >= 20 && digits[1] >= 20 && digits[2] >= 20 && digits[3] > Int(Tiles.shade))])
+
+  // As wide in pixels as before, so only the size tells that a square now shows another place.
+  func sized(_ wide: Int) -> Witness { let size = CGSize(width: wide, height: 400); return witness { $0.window = CGRect(origin: .zero, size: size); $0.target = button; $0.tiles = shot(size, [("Total 41", CGPoint(x: wide / 2, y: 40))]) } }
+  let old = sized(300), new = sized(301)
+  var ledger = Stillness()
+  for ms in stride(from: 0, through: 2_000, by: 200) { ledger.see(at: ns(ms), old) }
+  ledger.step(at: ns(2_100)); ledger.see(at: ns(2_100), new)
+  check("35 a window changes its size", [("no square is compared", weakChanges(.press, old, new) == [.size] && weakChanges(.press, old, sized(900)) == [.size]), ("nor is one known", old.tiles!.fits(new.tiles!) && old.tiles!.parts.indices.allSatisfy { !ledger.proven(.tile($0), at: .max) })])
+}
+
+private func slowCases() {
+  let slow = { (from: Int) in { (ms: Int) in (from..<from + 100).contains(ms) ? 600 : 0 } }, changes: (Int) -> Witness = { picture([count: $0 < 60 ? 0 : 1]) }
+  var row = Row(), short = Row(), blinks = Row()
+  let late = row.step(takes: slow(500), changes), quick = short.step(takes: { (500..<600).contains($0) ? 300 : 0 }, changes)
+  let dot = blinks.step(takes: slow(500)) { picture([clock: ($0 + 100_200) / 500 % 2]) }
+  check("36 one look takes 0.6 s while a change stands", [("done, 1.1 s after the look that came next, not \(late)", late.verdict == .done(.picture) && (2_150...2_350).contains(late.ms)), ("0.3 s is no gap, not \(quick)", quick.verdict == .done(.picture) && quick.ms < 1_300), ("a dot that blinks, not \(dot)", dot.verdict == .sent)])
+
+  // Every square of the largest picture, all of them changed in every second look.
+  let size = CGSize(width: 1_600, height: 1_000), space = CGColorSpace(name: CGColorSpace.sRGB)!
+  let images = [0.2, 0.8].map { gray -> CGImage in
+    let c = CGContext(data: nil, width: 400, height: 250, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+    c.setFillColor(CGColor(gray: gray, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 400, height: 250))
+    return c.makeImage()!
+  }
+  var ledger = Stillness(), pace = LookingOn(), times: [Double] = [], was = witness()
+  for i in 0..<61 {
+    let began = DispatchTime.now().uptimeNanoseconds
+    let now = witness { $0.window = CGRect(origin: .zero, size: size); $0.target = button; $0.tiles = try! tiled(images[i % 2]) }
+    ledger.see(at: ns(i * 50), now)
+    _ = judge(.press, was, now, left: true, changed: ledger.changed) { ledger.proven($0, at: .max) }
+    _ = pace.next(after: now, begun: ns(i * 50))
+    times.append(Double(DispatchTime.now().uptimeNanoseconds - began) / 1_000_000)
+    was = now
+  }
+  let ms = times.sorted()[times.count / 2]
+  check("37 the books of one look at 400 x 250 px take \(String(format: "%.2f", ms)) ms", [("under 2 ms", ms < 2)])
+}
+
 func judgeTest() -> Never {
-  strongCases(); pictureCases(); ledgerCases(); lookingOnCases(); rowCases()
+  strongCases(); pictureCases(); ledgerCases(); lookingOnCases(); rowCases(); shadeCases(); drawnCases(); slowCases()
   exit(failed ? 1 : 0)
 }

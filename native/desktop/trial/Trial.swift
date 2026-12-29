@@ -816,9 +816,9 @@ private func selfTest() -> Never {
 
   // Who gets the keys of a program, and what is asked for that, in order. Every answer after the last is the same.
   let ours = handle(100), another = handle(101), urlBar = handle(102), itself = handle(103)
-  func gets(_ answers: [(AXError, AXUIElement?)], active: AXUIElement? = ours, in up: [AXUIElement] = [ours, itself]) -> [String] {
+  func gets(_ answers: [(AXError, AXUIElement?)], active: AXUIElement? = ours, _ told: AXError = .success, in up: [AXUIElement] = [ours, itself]) -> [String] {
     var asked: [String] = [], n = -1
-    let keys = whoGetsKeys(in: ours, of: itself, named: { asked.append("named"); n += 1; let a = answers[min(n, answers.count - 1)]; Late.note(a.0); return a }, active: { asked.append("window"); return active }, around: { asked.append("around"); return [$0] + up })
+    let keys = whoGetsKeys(in: ours, of: itself, named: { asked.append("named"); n += 1; let a = answers[min(n, answers.count - 1)]; Late.note(a.0); return a }, active: { asked.append("window"); return (told, active) }, around: { asked.append("around"); return [$0] + up })
     switch keys {
     case let .element(e): return asked + [CFEqual(e, urlBar) ? "address bar" : "?"]
     case .page: return asked + ["page"]
@@ -829,7 +829,8 @@ private func selfTest() -> Never {
   out["keys: WebKit names nothing, so the page has them"] = gets([(.noValue, nil)]) == ["named", "window", "named", "page"]
   out["keys: the address bar is named"] = gets([(.success, urlBar)]) == ["named", "around", "named", "address bar"]
   out["keys: a time-out or an error is neither the page nor nobody"] = [[(.cannotComplete, nil)], [(.noValue, nil), (.cannotComplete, nil)], [(.failure, nil)], [(.attributeUnsupported, nil)]].allSatisfy { gets($0).last == "unknown" }
-  out["keys: the program has none"] = gets([(.noValue, nil)], active: nil).last == "nobody"
+  out["keys: the program has none"] = gets([(.noValue, nil)], active: nil, .noValue).last == "nobody"
+  out["keys: its window cannot be read"] = [AXError.cannotComplete, .failure, .attributeUnsupported, .success].allSatisfy { gets([(.noValue, nil)], active: nil, $0).last == "unknown" }
   out["keys: another window of the program has them"] = gets([(.noValue, nil)], active: another).last == "nobody" && gets([(.success, urlBar)], in: [another, itself]).last == "nobody"
   out["keys: the way up to the window broke off"] = gets([(.success, urlBar)], in: []).last == "unknown" && gets([(.success, urlBar)], in: [another]).last == "unknown"
   out["keys: they moved on meanwhile"] = [[(.success, urlBar), (.success, another)], [(.noValue, nil), (.success, urlBar)], [(.success, urlBar), (.noValue, nil)]].allSatisfy { gets($0).last == "unknown" }
@@ -950,11 +951,12 @@ private func selfTest() -> Never {
 
   // Still or not: the same twice, never two rounds that saw nothing.
   func rounds(_ ms: Int, _ all: [Calm?]) -> Int { var n = 0; try? settled(ms: ms, { _ in n += 1; return all[min(n, all.count) - 1] }, check: {}); return n }
-  func calm(_ title: String, _ picture: String? = nil, _ window: CGWindowID = 1, focus: pid_t? = nil) -> Calm { Calm(windowId: window, title: title, focus: focus.map(AXUIElementCreateApplication), picture: picture.map { Tiles(width: 8, height: 8, hashes: [UInt64($0)!]) }) }
+  func calm(_ title: String, _ picture: String? = nil, _ window: CGWindowID = 1, focus: pid_t? = nil) -> Calm { Calm(windowId: window, title: title, focus: focus.map(AXUIElementCreateApplication), picture: picture.map { Tiles(width: 4, height: 4, parts: [Tiles.Part(repeating: UInt8($0)!)]) }) }
   out["still when twice the same"] = rounds(5_000, [calm("a", "1")]) == 2
-  out["any of the four differs: not still"] = calm("a", "1") != calm("a", "2") && calm("a", "1") != calm("b", "1") && calm("a", "1") != calm("a", "1", 2) && calm("a") != calm("a", focus: 9_000_001)
+  out["any of the four differs: not still"] = calm("a", "1") != calm("a", "6") && calm("a", "1") != calm("a") && calm("a", "1") != calm("b", "1") && calm("a", "1") != calm("a", "1", 2) && calm("a") != calm("a", focus: 9_000_001)
   out["the same focus is the same"] = calm("a", focus: 9_000_001) == calm("a", focus: 9_000_001) && calm("a", focus: 9_000_002) != calm("a", focus: 9_000_001)
-  out["still only after the last change"] = rounds(5_000, [calm("a", "1"), calm("a", "2"), calm("b", "2"), calm("b", "2")]) == 4
+  out["still only after the last change"] = rounds(5_000, [calm("a", "1"), calm("a", "6"), calm("b", "6"), calm("b", "6")]) == 4
+  out["a shade that no eye sees is still"] = rounds(5_000, [calm("a", "1"), calm("a", "5")]) == 2
   out["nothing seen is not still"] = (2...4).contains(rounds(200, [nil])) && code { try settled(ms: 900, { _ in nil }) { throw Refused(.paused, "") } } == "paused"
 
   // Which field gets an Enter.

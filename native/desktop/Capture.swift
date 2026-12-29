@@ -93,8 +93,8 @@ class Camera {
     }
   }
 
-  /// A picture of one window, 160 px wide, as one hash for each tile, in so many seconds: only to see what changed. The picture
-  /// itself goes nowhere, so nothing in it is painted black. Finding the window is the slow part, so that is done once for each size.
+  /// A small picture of one window in so many seconds: only to see what changed. It is compared in memory and
+  /// goes nowhere, so nothing in it is painted black. Finding the window is the slow part, so that is done once for each size.
   /// It waits neither for the agent's own pictures nor for those of another `glance()`, only for its own last one.
   func glance() -> (CGWindowID, Double) throws -> Tiles {
     let glancing = DispatchSemaphore(value: 1)
@@ -109,7 +109,7 @@ class Camera {
           guard let w = try content(within: left()).windows.first(where: { $0.windowID == id }) else { throw gone }
           found = (id, size, SCContentFilter(desktopIndependentWindow: w))
         }
-        return try tiled(try shoot(found!.filter, maxWidth: 160, cursor: false, within: left()))
+        return try tiled(try shoot(found!.filter, maxWidth: Tiles.wide(size.width), cursor: false, within: left()))
       }
     }
   }
@@ -157,20 +157,22 @@ class Camera {
   }
 }
 
-/// One hash (FNV-1a) for each tile. What fills up the end of a row means nothing and is left out.
+/// Cut into its squares. What fills up the end of a row means nothing and is left out.
 func tiled(_ image: CGImage) throws -> Tiles {
-  guard let pixels = image.dataProvider?.data as Data?, pixels.count >= image.bytesPerRow * (image.height - 1) + image.width * image.bitsPerPixel / 8 else { throw Refused(.helper, "macOS gave no picture.") }
-  let across = (image.width + Tiles.side - 1) / Tiles.side, down = (image.height + Tiles.side - 1) / Tiles.side, bytes = image.bitsPerPixel / 8
-  var hashes = [UInt64](repeating: 0xcbf2_9ce4_8422_2325, count: across * down)
-  pixels.withUnsafeBytes { all in
-    for y in 0..<image.height {
-      for x in 0..<image.width * bytes {
-        let tile = y / Tiles.side * across + x / bytes / Tiles.side
-        hashes[tile] = (hashes[tile] ^ UInt64(all[y * image.bytesPerRow + x])) &* 0x100_0000_01b3
+  let bytes = 4, side = Tiles.side, width = image.width * bytes, height = image.height, step = image.bytesPerRow, across = Tiles.count(image.width)
+  guard image.bitsPerPixel == bytes * 8, let pixels = image.dataProvider?.data as Data?, pixels.count >= step * (height - 1) + width else { throw Refused(.helper, "macOS gave no picture.") }
+  var parts = [Tiles.Part](repeating: .zero, count: across * Tiles.count(height))
+  parts.withUnsafeMutableBytes { to in
+    pixels.withUnsafeBytes { from in
+      for y in 0..<height {
+        for column in 0..<across {
+          let x = column * side * bytes, at = ((y / side * across + column) * side + y % side) * side * bytes
+          to.baseAddress!.advanced(by: at).copyMemory(from: from.baseAddress!.advanced(by: y * step + x), byteCount: min(side * bytes, width - x))
+        }
       }
     }
   }
-  return Tiles(width: image.width, height: image.height, hashes: hashes)
+  return Tiles(width: image.width, height: height, parts: parts)
 }
 
 /// The secret places of a window behind others. A covered page that has just become a login form tells of its password field only after a

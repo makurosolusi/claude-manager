@@ -176,7 +176,8 @@ final class BehindEngine: Background {
     try still()
     if aim.web { return try left(deadlineNs, caret) }
     guard try left(deadlineNs, { calls.set(aim.el, kAXFocusedAttribute, kCFBooleanTrue) }) else { return false }
-    if calls.settable(aim.el, kAXSelectedTextRangeAttribute) == true { _ = try out(deadlineNs, caret) }
+    // The press is out with the focus. What keeps the caret from following ends the look after it too, so it is told there.
+    if calls.settable(aim.el, kAXSelectedTextRangeAttribute) == true { _ = try? out(deadlineNs, caret) }
     return true
   }
 
