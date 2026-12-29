@@ -480,6 +480,10 @@ Measured: Safari's "close tab" answered -25205 twice and success once, and the t
 3. Every other answer is refused at once, with the number macOS gave, so the log says what happened. That holds for -25202 too: the button was gone before the press reached it, as on a page that redraws itself, and nothing was pressed.
 4. Values that are written (fill, scroll) keep refusing at once: a field that is gone was not filled in.
 
+Tried with the finished version (29 Dec, 09:36 to 09:46): the tab closed in every round and no round ended as failed; three of them carried the note.
+
+This is one more exception for one number, not the cure. The cause of the whole group and the way out: `desktop-root-cause-t2081.md`.
+
 ## Work split
 C writes `desktop.types.ts` first. A, B, C and E run in parallel, D starts when B and C are done; E is given in two briefs, first the page, then the menu, Needs you and the documents; no file has two owners. All work in the one checkout; the manager commits each part by path.
 
