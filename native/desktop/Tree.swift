@@ -221,7 +221,7 @@ private let neverNames: Set<String> = [
 private let titleMeansNothing = [
   "com.apple.terminal", "com.googlecode.iterm2", "dev.warp.warp-stable", "net.kovidgoyal.kitty", "com.mitchellh.ghostty",
   "org.alacritty", "io.alacritty", "com.github.wez.wezterm", "co.zeit.hyper", "org.tabby",
-  "com.microsoft.vscode", "com.vscodium", "com.todesktop.230313mzl4w4u92", "com.exafunction.windsurf", "dev.zed.zed", "com.sublimetext", "com.apple.dt.xcode", "com.jetbrains", "com.google.android.studio",
+  "com.microsoft.vscode", "com.microsoft.vscodeinsiders", "com.vscodium", "com.todesktop.230313mzl4w4u92", "com.exafunction.windsurf", "dev.zed.zed", "dev.zed.zed-preview", "com.sublimetext", "com.apple.dt.xcode", "com.jetbrains", "com.google.android.studio",
 ]
 
 /// Rule 1: our own windows, macOS's permission windows, password managers and the page "Mouse & keyboard" (Indonesian "Mouse dan keyboard"). No agent may touch them, in no picture are they shown.
