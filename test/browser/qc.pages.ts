@@ -6,7 +6,7 @@ button{min-height:36px;padding:0 14px;font:inherit;color:var(--fg);background:va
 .icon{width:18px;height:18px;min-height:0;padding:0}
 ${style}</style></head><body>`;
 const repeat = (n: number, one: (i: number) => string) => Array.from({ length: n }, (_, i) => one(i)).join("");
-const toolbar = `<div class="toolbar" style="display:flex;width:412px">${repeat(4, (i) => `<button style="flex:0 0 103px">Tool ${i}</button>`)}</div>`;
+const toolbar = `<div class="toolbar" style="display:flex;width:440px">${repeat(4, (i) => `<button style="flex:0 0 110px">Tool ${i}</button>`)}</div>`;
 const wideTable = `<div style="overflow-x:auto"><table><tr>${repeat(14, (i) => `<td style="min-width:120px">Column ${i}</td>`)}</tr></table></div>`;
 const bar = (height: number) => `<div class="bar" style="position:fixed;left:0;right:0;bottom:0;height:${height}px;background:#246;color:#fff">Fixed bar</div>`;
 const rows = `<main>${repeat(40, (i) => `<p><button>Row ${i}</button></p>`)}</main>`;
@@ -38,7 +38,11 @@ const dialogText = `<p style="color:#ccc">Pale words in front</p><button>Accept 
 /** Sends itself on by script once it is there. */
 const leaves = (to: string) => `${head()}<p>Going</p><script>addEventListener("load",()=>setTimeout(()=>{location.href=${to}},150))</script>`;
 
-const BLOCK = "const block=(ms)=>{for(const end=performance.now()+ms;performance.now()<end;);};";
+/** What a site with a page of its own for phones sends each of them; only the computer's is wider than its screen. */
+const FOR_COMPUTERS = `${head()}<div class="head" style="width:1100px">Computer page</div><main><p>Words</p></main>`;
+const FOR_PHONES = `${head()}<main><p style="color:#ccc;background:#fff">Phone page</p><p><button class="icon" aria-label="Up">+</button><button class="icon" aria-label="Down">-</button></p></main>`;
+
+const BLOCK ="const block=(ms)=>{for(const end=performance.now()+ms;performance.now()<end;);};";
 
 const PAGES: Record<string, string> = {
   "/photo-light": hero(LIGHT_PHOTO),
@@ -56,6 +60,11 @@ const PAGES: Record<string, string> = {
   "/restless": leaves(`"/restless?"+Date.now()`),
   "/faults": FAULTS,
   "/clean": CLEAN,
+  "/sideways": `${head()}${toolbar}<main><p>Words</p></main>`,
+  "/faraway": `${head()}<div style="height:2500px"></div>${toolbar}`,
+  "/noviewport": `<!doctype html><html lang="en"><head><title>Old page</title><link rel="icon" href="data:,"></head><body style="background:#fff;color:#111"><div style="width:600px">Wide words</div><p><button style="width:18px;height:18px;padding:0">a</button><button style="width:18px;height:18px;padding:0">b</button></p></body></html>`,
+  // its script opens a dialog of the browser, as some sites do on arrival
+  "/alert": `${head()}${toolbar}<main><p>Words</p></main><script>alert("Hello")</script>`,
   "/light": `<!doctype html><html lang="en"><head><title>Only light</title></head><body style="background:#fff;color:#111"><p>Words</p></body></html>`,
   "/attr": themed(`document.documentElement.setAttribute("data-theme","light")`),
   "/mantine": themed(`document.documentElement.setAttribute("data-mantine-color-scheme","light")`),
@@ -70,7 +79,9 @@ const PAGES: Record<string, string> = {
   "/latelist": `${head()}<main><p>Words</p></main><script>${BLOCK}addEventListener("load",()=>setTimeout(()=>{block(300);setTimeout(()=>document.querySelector("main").insertAdjacentHTML("beforeend",'<p style="color:#ccc;background:#fff">Late list</p>'),0)},100))</script>`,
 };
 
-export function startQcPages(): { url: string; stop(): Promise<void> } {
+/** `agents` holds the user agent of every request for `/two`. */
+export function startQcPages(): { url: string; agents: string[]; stop(): Promise<void> } {
+  const agents: string[] = [];
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -82,9 +93,14 @@ export function startQcPages(): { url: string; stop(): Promise<void> } {
         return new Response(`${head()}<main><p>Late words</p></main>`, { headers: { "content-type": "text/html" } });
       }
       if (pathname === "/file.pdf") return new Response("%PDF-1.4\n%%EOF", { headers: { "content-type": "application/pdf" } });
+      if (pathname === "/two") {
+        const agent = req.headers.get("user-agent") ?? "";
+        agents.push(agent);
+        return new Response(agent.includes("Mobile") ? FOR_PHONES : FOR_COMPUTERS, { headers: { "content-type": "text/html" } });
+      }
       const page = PAGES[pathname];
       return page === undefined ? new Response("none", { status: 404 }) : new Response(page, { headers: { "content-type": "text/html" } });
     },
   });
-  return { url: `http://127.0.0.1:${server.port}`, stop: () => server.stop(true) };
+  return { url: `http://127.0.0.1:${server.port}`, agents, stop: () => server.stop(true) };
 }

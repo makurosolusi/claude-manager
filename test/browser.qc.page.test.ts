@@ -97,7 +97,7 @@ describe.skipIf(!chrome)("browser qc (real Chrome)", () => {
       ["picture", "img", both, all],
       ["console", "", [], []],
     ]);
-    expect(a.findings[0]!.detail).toBe("412 px on a 390 px screen");
+    expect(a.findings[0]!.detail).toMatch(/^44[01] px on a 412 px screen$/); // Chrome rounds up at a phone's scale of 2.625
     expect(a.findings[1]!.detail).toBe("by div.veil");
     expect(a.findings[3]!.detail).toMatch(/^2\.\d+ where 4\.5 is needed$/);
     expect(a.findings.slice(4, 6).map((f) => [f.text, f.detail])).toEqual([["Up", "18x18"], ["Down", "18x18"]]);
@@ -185,7 +185,7 @@ describe.skipIf(!chrome)("browser qc (real Chrome)", () => {
   test("text over a picture is judged from the view's picture: a fault, fine, or named as not judged", async () => {
     for (const path of ["/photo-light", "/photo-under"]) {
       const lines = await told(path);
-      expect(lines[0]).toMatch(/^1\. hard to read, contrast 1\.[12]\d* where 3 is needed, over a picture: h1 "Cheap holidays together"$/);
+      expect(lines[0]).toMatch(/^1\. hard to read, contrast 1\.[12]\d* where 3 is needed, over a picture: "Cheap holidays together" \(h1\)$/);
       expect(lines.join("\n")).not.toContain(EASY);
     }
     const dark = await told("/photo-dark");
@@ -195,7 +195,7 @@ describe.skipIf(!chrome)("browser qc (real Chrome)", () => {
       const lines = await told(path);
       expect(lines[0]).toStartWith("Fine: ");
       expect(lines[0]).not.toContain(EASY);
-      expect(lines[1]).toBe(`Not judged: contrast of 1 text over pictures, first h1${path === "/photo-below" ? ".low" : ""} "Cheap holidays together".`);
+      expect(lines[1]).toBe(`Not judged: contrast of 1 text over pictures, first "Cheap holidays together" (h1${path === "/photo-below" ? ".low" : ""}).`);
     }
     expect((await told("/photo-light", "--no-picture"))[1]).toStartWith("Not judged: contrast of 1 text over pictures");
   }, SLOW_MS);
@@ -204,7 +204,7 @@ describe.skipIf(!chrome)("browser qc (real Chrome)", () => {
     for (const [path, what] of [["/cookie", 'A dialog ("Cookies")'], ["/layer", 'A layer ("div.wall")']] as const) {
       const lines = await told(path);
       expect(lines[0]).toStartWith(`${what} lies over the page; what is behind it was not judged.`);
-      expect(lines[1]).toContain('p "Pale words in front"');
+      expect(lines[1]).toContain('"Pale words in front" (p)');
       expect(lines.join("\n")).not.toContain("behind\"");
       expect(lines[2]).toStartWith("Fine: ");
       expect(lines[2]).not.toContain("nothing covered");

@@ -1,35 +1,12 @@
 // What `browser qc` measures in one view of a page. `qcChecks` is sent to the page as source text (browser.qc.page.ts), so
 // it uses nothing from outside itself. A finding must be certain: whatever the page cannot tell is left out or only counted.
 import type { PageOver } from "./browser.qc.dialog.ts";
-
-export type HitKind = "sideways" | "cut" | "covered" | "small" | "picture";
-
-/** One fault on one element. `id` is the same for the same element in every view of a run. */
-export interface Hit {
-  kind: HitKind;
-  id: number;
-  /** Tag with its id or first class. */
-  name: string;
-  text: string;
-  detail: string;
-  /** The address of a picture that did not load, so its failed request is not told twice. */
-  src?: string;
-}
-
-export interface ViewFacts {
-  hits: Hit[];
-  /** Texts cut on purpose: an ellipsis, a line clamp, a fade or a "show more". */
-  ellipsis: number;
-  /** The time for one view ran out on a very long page: only its first part was looked at. */
-  partial: boolean;
-  /** More was under something than could be tried to be scrolled free. */
-  untried: boolean;
-  /** A dialog or a layer open over the whole page: nothing behind it was looked at for "covered". */
-  over: { kind: PageOver["kind"]; label: string } | null;
-}
+import type { Hit, HitKind, ViewFacts } from "./browser.qc.types.ts";
 
 export interface QcChecks {
   run(phone: boolean): Promise<ViewFacts>;
+  /** Whether it was on the first screen in one of the views so far; null when not every element was looked at. */
+  onTop(el: Element): boolean | null;
 }
 
 export function qcChecks(findOver: () => PageOver | null): QcChecks {
@@ -43,6 +20,7 @@ export function qcChecks(findOver: () => PageOver | null): QcChecks {
   const ids = new WeakMap<Element, number>();
   let last = 0;
   let deadline = 0;
+  let onTop: WeakSet<Element> | null = new WeakSet();
   const late = () => performance.now() > deadline;
   const frame = () => new Promise<void>((done) => (requestAnimationFrame(() => done()), setTimeout(done, 100)));
 
@@ -55,7 +33,7 @@ export function qcChecks(findOver: () => PageOver | null): QcChecks {
     const cls = [...el.classList].find((c) => plain.test(c));
     const name = el.tagName.toLowerCase() + (plain.test(el.id) ? `#${el.id}` : cls ? `.${cls}` : "");
     const said = isPassword(el) ? "" : el.getAttribute("aria-label") || (el as HTMLElement).innerText || el.getAttribute("alt") || el.getAttribute("placeholder") || el.getAttribute("title") || "";
-    return { kind, id: ids.get(el)!, name, text: said.replace(/\s+/g, " ").trim().slice(0, TEXT_MAX), detail, src };
+    return { kind, id: ids.get(el)!, name, text: said.replace(/\s+/g, " ").trim().slice(0, TEXT_MAX), detail, src, below: el.getBoundingClientRect().top >= visualViewport!.height };
   };
 
   /** The part of the element its clipping ancestors leave; null when a person cannot see it at all. */
@@ -278,28 +256,37 @@ export function qcChecks(findOver: () => PageOver | null): QcChecks {
     return dead.filter((_, n) => failed[n]).map((i) => hit("picture", i, "", i.currentSrc));
   }
 
+  /** Without this setting a phone lays the page out about 980 px wide and shows all of it, small. */
+  const zoomed = () => !document.querySelector<HTMLMetaElement>("meta[name=viewport i]")?.content.trim();
+
   return {
+    onTop: (el) => onTop && onTop.has(el),
     async run(phone) {
       scrollTo({ left: 0, top: 0, behavior: "instant" });
       deadline = performance.now() + BUDGET_MS;
       const [boxes, pinned, texts]: Element[][] = [[], [], []];
       let n = 0;
       for (const el of document.body.querySelectorAll("*")) {
-        if (++n % 500 === 0 && late()) break;
-        const s = css(el);
+        if (++n % 500 === 0 && late()) {
+          onTop = null;
+          break;
+        }
+        const [s, r] = [css(el), el.getBoundingClientRect()];
+        if (r.width && r.bottom > 0 && r.top < visualViewport!.height) onTop?.add(el);
         if (s.position === "fixed" || s.position === "sticky") pinned!.push(el);
         if ((clips(s.overflowX) && el.scrollWidth > el.clientWidth + 1) || (clips(s.overflowY) && el.scrollHeight > el.clientHeight + 1)) boxes!.push(el);
-        if (texts!.length < 200 && [...el.childNodes].some((c) => c.nodeType === Node.TEXT_NODE && c.nodeValue?.trim()) && onScreen(el.getBoundingClientRect())) texts!.push(el);
+        if (texts!.length < 200 && [...el.childNodes].some((c) => c.nodeType === Node.TEXT_NODE && c.nodeValue?.trim()) && onScreen(r)) texts!.push(el);
       }
       const controls = [...document.querySelectorAll(CONTROLS)];
       const cut = cutText(boxes!);
       const over = findOver();
       const infront = (els: Element[]) => (over ? els.filter((el) => over.panel?.contains(el)) : els);
       const under = covered(infront(controls), infront(texts!), pinned!);
-      const hits = [...cut.hits, ...under.hits, ...(phone ? tooSmall(controls) : [])];
+      const tiny = phone && zoomed(); // then nothing has the size or width it was made for
+      const hits = [...cut.hits, ...under.hits, ...(phone && !tiny ? tooSmall(controls) : [])];
       const partial = late();
-      let wide = sideways();
-      for (const until = performance.now() + LATE_RESIZE_MS; wide.length && performance.now() < until; wide = sideways()) await frame();
+      let wide: Hit[] = tiny ? [{ kind: "zoomed", id: 0, name: "", text: "", detail: "it has no viewport setting" }] : sideways();
+      if (!tiny) for (const until = performance.now() + LATE_RESIZE_MS; wide.length && performance.now() < until; wide = sideways()) await frame();
       return { hits: [...wide, ...hits, ...(await pictures())], ellipsis: cut.ellipsis, partial, untried: under.untried, over: over && { kind: over.kind, label: over.label } };
     },
   };

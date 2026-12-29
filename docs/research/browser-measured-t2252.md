@@ -20,6 +20,10 @@ the resident size, which counts shared pages several times.
 `list` shows that about 150 ms of every command is our own program starting. A check that needs 20 commands pays 3 s for that alone, and
 the agent's own turn between two commands (seconds each) costs far more. Fewer, larger commands save more than a faster browser.
 
+How long a step takes an agent in practice, from one browser command to its next (53 helpers of one chat, 1,057 steps, pauses over a
+minute left out): the command itself 2.1 s, with the agent's own turn 6.8 s (median; a quarter under 3.7 s, a quarter over 13.7 s). A
+round of 24 commands was therefore about 2.7 minutes. This is reckoned from the median, not timed as one round.
+
 ## Chrome's settings (Wikipedia "Bali", own Chrome with an empty profile, three rounds each, medians)
 
 "After UI checks" = three sizes in light and dark: a text check and a picture each.

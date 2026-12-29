@@ -14,6 +14,8 @@ export interface Suspects {
   onPicture: PictureText[];
   /** Width of the screen they were seen on. */
   width: number;
+  /** Those of `texts` and `names` that were on the first screen of a view, with the start of their words; null when nobody knows. */
+  top: { name: string; text: string }[] | null;
   /** Texts over a picture that are not on the screen, or that the picture cannot tell either. */
   offPicture: number;
   /** Other texts nobody is asked about: more than there is time for. */
@@ -25,7 +27,12 @@ export interface Suspects {
 }
 
 /** `over`: what lies over the whole page; the contrast of a text behind it is not looked at. */
-export function qcSuspects(names: boolean, over: PageOver | null): Suspects {
+export function qcSuspects(names: boolean, over: PageOver | null, onTop: (el: Element) => boolean | null): Suspects {
+  /** The window's size counts a scroll bar too, and on a phone all of a page that is wider than the screen: then far more than is seen. */
+  const BAR_MAX = 20;
+  const seenOf = (inner: number, visual: number) => (inner - visual > BAR_MAX ? Math.round(visual) : inner);
+  const [wide, high] = [seenOf(innerWidth, visualViewport!.width), seenOf(innerHeight, visualViewport!.height)];
+  const TOP_TEXT_MAX = 60;
   const TEXTS_MAX = 400;
   const PICTURE_TEXTS_MAX = 40;
   const TEXT_MAX = 300;
@@ -102,7 +109,7 @@ export function qcSuspects(names: boolean, over: PageOver | null): Suspects {
     if (!node) return null;
     const range = document.createRange();
     range.selectNodeContents(node);
-    const line = [...range.getClientRects()].filter((r) => r.width > 4 && r.height > 4 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight).sort((a, b) => b.width * b.height - a.width * a.height)[0];
+    const line = [...range.getClientRects()].filter((r) => r.width > 4 && r.height > 4 && r.left >= 0 && r.top >= 0 && r.right <= wide && r.bottom <= high).sort((a, b) => b.width * b.height - a.width * a.height)[0];
     const at = line && document.elementFromPoint(line.left + line.width / 2, line.top + line.height / 2);
     return at && (el.contains(at) || at.contains(el)) ? line : null;
   };
@@ -181,11 +188,13 @@ export function qcSuspects(names: boolean, over: PageOver | null): Suspects {
     if (names && el.matches("a[href],button,[role=button],[role=link],input:not([type=hidden]),select,textarea,img") && seen(el) && nameless(el)) unnamed.add(ask);
   }
   const texts = [...new Set([...bad, ...unsure])];
+  const suspects = [...new Set([...texts, ...unnamed])];
   return {
     texts: texts.slice(0, TEXTS_MAX).map(pathOf),
     names: [...unnamed].slice(0, NAMES_MAX).map(pathOf),
     onPicture,
-    width: innerWidth,
+    width: wide,
+    top: suspects.some((el) => onTop(el) === null) ? null : suspects.filter(onTop).map((el) => ({ name: named(el).name, text: (el.textContent ?? "").replace(/\s+/g, "").slice(0, TOP_TEXT_MAX) })),
     offPicture,
     unasked: unasked + Math.max(0, texts.length - TEXTS_MAX),
     first: first ?? (texts.length > TEXTS_MAX ? named(texts[TEXTS_MAX]!) : null),

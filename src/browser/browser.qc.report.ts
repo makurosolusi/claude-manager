@@ -1,6 +1,6 @@
 import type { Fault, FaultKind, Gap, Named } from "./browser.qc.faults.ts";
 import type { Theme } from "./browser.qc.page.ts";
-import type { QcRun } from "./browser.qc.ts";
+import type { QcRun } from "./browser.qc.types.ts";
 
 // What `browser qc` says: the faults of all views put together, one line for each, short enough to read at every change.
 
@@ -12,6 +12,8 @@ export interface Finding {
   detail: string;
   themes: Theme[];
   sizes: string[];
+  /** It begins below the first screen in all of those views; left out when that is not so or not known. */
+  below?: boolean;
 }
 
 export interface Sheet { path: string; tokens: number }
@@ -26,7 +28,8 @@ const ADDRESS_MAX = 60;
 const REASONS_MAX = 3;
 
 /** In this order: what breaks the page first. `fine` is said when there is none of it. */
-const KINDS: Record<FaultKind, { say(f: Finding, what: string): string; fine: string }> = {
+const KINDS: Record<FaultKind, { say(f: Finding, what: string): string; fine?: string }> = {
+  zoomed: { say: (f) => `a phone shows the page zoomed out, ${f.detail}` },
   sideways: { say: (f, what) => `the page scrolls sideways, ${f.detail}: ${what}`, fine: "nothing scrolls sideways" },
   covered: { say: (f, what) => `covered ${f.detail}: ${what}`, fine: "nothing covered" },
   cut: { say: (f, what) => `text is cut off ${f.detail}: ${what}`, fine: "no cut text" },
@@ -37,7 +40,7 @@ const KINDS: Record<FaultKind, { say(f: Finding, what: string): string; fine: st
   request: { say: (f) => `request failed (${f.detail}): ${cut(f.name, ADDRESS_MAX)}`, fine: "no failed requests to its own server" },
   console: { say: (f) => `error in the console: "${cut(f.text, LOG_MAX)}"`, fine: "no errors in the console" },
 };
-const ORDER = Object.keys(KINDS) as FaultKind[];
+export const ALL_KINDS = Object.keys(KINDS) as FaultKind[];
 
 const cut = (text: string, max: number) => {
   const all = [...text];
@@ -50,13 +53,14 @@ export function mergeFaults(faults: Fault[]): Finding[] {
   const found = new Map<string, Finding>();
   for (const f of faults) {
     const key = `${f.kind} ${f.id}`;
-    const one: Finding = found.get(key) ?? { kind: f.kind, name: f.name, text: f.text, detail: f.detail, themes: [], sizes: [] };
+    const one: Finding = found.get(key) ?? { kind: f.kind, name: f.name, text: f.text, detail: f.detail, themes: [], sizes: [], below: true };
+    if (!f.below) delete one.below;
     if (f.kind === "contrast" && ratio(f) < ratio(one)) one.detail = f.detail;
     if (f.theme && !one.themes.includes(f.theme)) one.themes.push(f.theme);
     if (f.size && !one.sizes.includes(f.size)) one.sizes.push(f.size);
     found.set(key, one);
   }
-  return [...found.values()].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || (a.kind === "contrast" ? ratio(a) - ratio(b) : 0));
+  return [...found.values()].sort((a, b) => ALL_KINDS.indexOf(a.kind) - ALL_KINDS.indexOf(b.kind) || (a.kind === "contrast" ? ratio(a) - ratio(b) : 0));
 }
 
 /** "phone and tablet, dark only", left out where every view (or the only one) has the fault. */
@@ -67,7 +71,8 @@ function whereOf(f: Finding, run: QcRun): string {
   return [size, theme].filter(Boolean).join(", ");
 }
 
-const whatOf = (f: Named) => `${f.name}${f.text ? ` "${cut(f.text, TEXT_MAX)}"` : ""}`;
+/** What a person sees first, then what the code calls it. */
+const whatOf = (f: Named) => `${f.text ? `"${cut(f.text, TEXT_MAX)}" ` : ""}(${f.name})`;
 
 function faultLines(findings: Finding[], run: QcRun): string[] {
   const groups = Map.groupBy(findings, (f) => `${f.kind}: ${whereOf(f, run)}`);
@@ -76,7 +81,8 @@ function faultLines(findings: Finding[], run: QcRun): string[] {
     const more = all.length - named.length;
     return named.map((f) => {
       const where = whereOf(f, run);
-      return { stands: 1 + more, line: `${where ? `${where}: ` : ""}${KINDS[f.kind].say(f, whatOf(f))}${more ? ` (and ${more} more like it)` : ""}` };
+      const below = (more ? all : [f]).every((one) => one.below) ? ", further down the page" : "";
+      return { stands: 1 + more, line: `${where ? `${where}: ` : ""}${KINDS[f.kind].say(f, whatOf(f))}${more ? ` (and ${more} more like it)` : ""}${below}` };
     });
   });
   const kept = lines.length > MAX_LINES ? lines.slice(0, MAX_LINES - 1) : lines;
@@ -91,10 +97,11 @@ export function gapsOf(run: QcRun): Gap[] {
   const { unsure, onPictures, first } = run.counted;
   const { page, over } = run;
   return [
-    ...(page.empty || page.loading ? [{ kinds: ORDER, why: "" }] : []), // each has a line of its own
+    ...(page.empty || page.loading ? [{ kinds: ALL_KINDS, why: "" }] : []), // each has a line of its own
     ...(over ? [{ kinds: ["covered", "contrast"] as FaultKind[], why: "" }] : []),
     ...(unsure ? [{ kinds: ["contrast"] as FaultKind[], why: `contrast of ${plural(unsure, "text")}${onPictures === unsure ? " over pictures" : ""}${first ? `, first ${whatOf(first)}` : ""}` }] : []),
     ...(run.views.some((v) => v.size === "phone") ? [] : [{ kinds: ["small"] as FaultKind[], why: "" }]), // asked for without a phone
+    ...(run.faults.some((f) => f.kind === "zoomed") ? [{ kinds: ["sideways", "small"] as FaultKind[], why: "" }] : []), // that fault says why
     ...run.unchecked,
   ];
 }
@@ -102,7 +109,7 @@ export function gapsOf(run: QcRun): Gap[] {
 /** The kinds that were judged to the end and had no fault. */
 function fineLine(findings: Finding[], gaps: Gap[]): string[] {
   const open = new Set(gaps.flatMap((g) => g.kinds));
-  const fine = ORDER.filter((k) => !open.has(k) && !findings.some((f) => f.kind === k)).map((k) => KINDS[k].fine);
+  const fine = ALL_KINDS.filter((k) => !open.has(k) && !findings.some((f) => f.kind === k)).flatMap((k) => KINDS[k].fine ?? []);
   return fine.length ? [`Fine: ${fine.join(", ")}.`] : [];
 }
 
@@ -116,7 +123,7 @@ export function reportLines(run: QcRun, findings: Finding[], seconds: number, sh
   const sizes = [...new Set(run.views.map((v) => v.size))];
   const themes = [...new Set(run.views.map((v) => v.theme))];
   const { page, counted, marks, over } = run;
-  const seen = `${sizes.length > 1 ? plural(sizes.length, "size") : sizes[0]}, ${themes.join(" and ")}`;
+  const seen = sizes.length ? `${sizes.length > 1 ? plural(sizes.length, "size") : sizes[0]}, ${themes.join(" and ")}` : "";
   const gaps = gapsOf(run);
   const whys = gaps.map((g) => g.why).filter(Boolean);
   const reasons = whys.slice(0, REASONS_MAX).join("; ") + (whys.length > REASONS_MAX ? `; and ${whys.length - REASONS_MAX} more` : "");

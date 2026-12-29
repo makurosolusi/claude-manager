@@ -11,7 +11,7 @@ import { nameOf, readAxe, readConsole, readRequests, type Fault } from "../src/b
 import { around, judgeOnPicture, type PictureText } from "../src/browser/browser.qc.pixels.ts";
 import { addressOf, mergeFaults, reportLines } from "../src/browser/browser.qc.report.ts";
 import { sheetLayout } from "../src/browser/browser.qc.sheet.ts";
-import type { QcRun } from "../src/browser/browser.qc.ts";
+import type { QcRun } from "../src/browser/browser.qc.types.ts";
 import { readSessions, updateSession } from "../src/browser/browser.registry.ts";
 import { attentionDeps } from "../src/commands/browser.command.attention.ts";
 import { commands } from "../src/commands/commands.registry.ts";
@@ -113,7 +113,7 @@ describe("browser qc: control, masking, failure", () => {
     updateSession(ID, (s) => rememberSecrets(s, [secret]));
     hits = [{ kind: "cut", id: 1, name: "p.note", text: secret, detail: "to the side" }];
     expect(await t.run(["qc", "--no-picture"])).toBe(0);
-    expect(t.said.join("\n")).toContain('all sizes, light and dark: text is cut off to the side: p.note "***"');
+    expect(t.said.join("\n")).toContain('all sizes, light and dark: text is cut off to the side: "***" (p.note)');
     expect(t.said.join("\n")).not.toContain("hunter2");
   });
 
@@ -260,7 +260,7 @@ describe("browser qc: what is said", () => {
   test("the same fault in three sizes and two themes is one line, with the worst contrast", () => {
     const run = runOf([]);
     const lines = say({ ...run, faults: run.views.map((v) => fault({ kind: "cut", name: "p.x", detail: "at the bottom", ...v })) });
-    expect(lines.filter((l) => /^\d+\./.test(l))).toEqual(["1. all sizes, light and dark: text is cut off at the bottom: p.x"]);
+    expect(lines.filter((l) => /^\d+\./.test(l))).toEqual(["1. all sizes, light and dark: text is cut off at the bottom: (p.x)"]);
     const two = mergeFaults([fault({ kind: "contrast", detail: "4.1 where 4.5 is needed", size: null }), fault({ kind: "contrast", detail: "2.9 where 4.5 is needed", theme: "dark", size: null })]);
     expect(two.map((f) => f.detail)).toEqual(["2.9 where 4.5 is needed"]);
   });
@@ -268,7 +268,7 @@ describe("browser qc: what is said", () => {
   test("more than three alike become one line, more than twelve lines a number", () => {
     const alike = (n: number) => Array.from({ length: n }, (_, i) => fault({ id: String(i), text: `B${i}` }));
     expect(say(runOf(alike(3))).filter((l) => /^\d/.test(l))).toHaveLength(3);
-    expect(say(runOf(alike(4)))[1]).toBe('1. phone, light only: too small to tap, 18x18 where 24x24 is needed: button "B0" (and 3 more like it)');
+    expect(say(runOf(alike(4)))[1]).toBe('1. phone, light only: too small to tap, 18x18 where 24x24 is needed: "B0" (button) (and 3 more like it)');
     const kinds = ["sideways", "covered", "cut", "small", "picture"] as const;
     const many = kinds.flatMap((kind) => [1, 2, 3].map((n) => fault({ kind, id: String(n), text: "word ".repeat(40) })));
     const lines = say(runOf(many));
@@ -288,8 +288,8 @@ describe("browser qc: what is said", () => {
   test("one text that nobody could judge takes its word away and is named", () => {
     const first = { name: "h1", text: "Cheap holidays together" };
     const said = (counted: QcRun["counted"]) => say(runOf([], { counted })).slice(1);
-    expect(said({ ellipsis: 0, unsure: 2, onPictures: 2, first })).toEqual([expect.not.stringContaining("easy to read"), 'Not judged: contrast of 2 texts over pictures, first h1 "Cheap holidays together".']);
-    expect(said({ ellipsis: 0, unsure: 3, onPictures: 1, first })[1]).toStartWith("Not judged: contrast of 3 texts, first h1");
+    expect(said({ ellipsis: 0, unsure: 2, onPictures: 2, first })).toEqual([expect.not.stringContaining("easy to read"), 'Not judged: contrast of 2 texts over pictures, first "Cheap holidays together" (h1).']);
+    expect(said({ ellipsis: 0, unsure: 3, onPictures: 1, first })[1]).toStartWith("Not judged: contrast of 3 texts, first \"Cheap holidays together\" (h1)");
     expect(said({ ellipsis: 0, unsure: 0 })).toEqual([expect.stringContaining("easy to read")]);
   });
 

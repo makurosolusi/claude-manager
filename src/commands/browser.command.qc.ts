@@ -3,10 +3,11 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { shotsDir } from "../browser/browser.paths.ts";
 import { readSession, readSessions } from "../browser/browser.registry.ts";
-import { runQc, SIZES, type QcRun, type SizeName } from "../browser/browser.qc.ts";
+import { runQc } from "../browser/browser.qc.ts";
 import type { Theme } from "../browser/browser.qc.page.ts";
 import { addressOf, gapsOf, mergeFaults, reportLines, type Sheet } from "../browser/browser.qc.report.ts";
 import { writeSheet } from "../browser/browser.qc.sheet.ts";
+import { SIZES, type QcRun, type SizeName } from "../browser/browser.qc.types.ts";
 import { checkUrl, closeById, openSession } from "../browser/browser.session.ts";
 import { CliError } from "../cli.error.ts";
 import { projectKeyOf } from "../host/pins.ts";
@@ -33,8 +34,8 @@ function readArgs(args: string[]) {
   return { url: positionals[0], session: values.session, sizes: ALL_SIZES.filter((s) => asked.includes(s)), themes, pictures: !values["no-picture"], json: !!values.json };
 }
 
-/** Where to check: the session, the address still to be opened there, and whether it is only for this check. */
-interface Target { id: string; open?: string; temporary?: boolean }
+/** Where to check: the session, whether it shows the address already, and whether it is only for this check. */
+interface Target { id: string; opened?: boolean; temporary?: boolean }
 
 /**
  * A manager and its workers share one list of browsers, so without `--session` an address is only checked in a browser
@@ -43,13 +44,13 @@ interface Target { id: string; open?: string; temporary?: boolean }
 async function sessionFor(url: string | undefined, named: string | undefined, io: BrowserIo): Promise<Target> {
   if (url !== undefined) guardVerb(["open", url], io.caller);
   const host = url === undefined ? undefined : checkUrl(url).host.toLowerCase();
-  if (url === undefined || named !== undefined) return { id: sessionIdArg(named ?? defaultSession(io.caller), io.caller, "qc"), open: url };
+  if (url === undefined || named !== undefined) return { id: sessionIdArg(named ?? defaultSession(io.caller), io.caller, "qc") };
   const own = readSessions().filter((s) => (s.owner.callerId ?? null) === io.caller.id).sort((a, b) => b.createdAt - a.createdAt);
   // A session keeps its page as host and path, without the scheme.
   const here = own.find((s) => s.control !== "owner" && s.url.split("/")[0]!.toLowerCase() === host);
-  if (here) return { id: sessionIdArg(here.id, io.caller, "qc"), open: url };
-  if (own.length === 0) return { id: (await openSession({ url }, io.caller, io.deps)).id };
-  return { id: await openForCheck(url, io), temporary: true };
+  if (here) return { id: sessionIdArg(here.id, io.caller, "qc") };
+  if (own.length === 0) return { id: (await openSession({ url }, io.caller, io.deps)).id, opened: true };
+  return { id: await openForCheck(url, io), opened: true, temporary: true };
 }
 
 /** A browser of the check's own; when no more may be opened, the error also says how to use an open one. */
@@ -91,12 +92,12 @@ export async function runQcCommand(args: string[], io: BrowserIo): Promise<numbe
 }
 
 /** Runs the check in the target session and says what it found. */
-async function checkIn({ id, open }: Target, o: ReturnType<typeof readArgs>, start: number, io: BrowserIo): Promise<number> {
+async function checkIn({ id, opened }: Target, o: ReturnType<typeof readArgs>, start: number, io: BrowserIo): Promise<number> {
   mkdirSync(shotsDir(), { recursive: true });
   // The name starts with "qc", so `browser shot` never takes one of these for the shot before.
   const base = join(shotsDir(), `qc-${id}-${new Date(io.deps.now()).toISOString().replace(/[:.]/g, "-")}`);
   const fileOf = (theme: Theme, size: SizeName) => `${base}-${theme}-${size}.png`;
-  const r = await runQc(id, { url: open, sizes: o.sizes, themes: o.themes, picture: o.pictures ? fileOf : null }, io.caller, io.deps);
+  const r = await runQc(id, { url: o.url, opened, sizes: o.sizes, themes: o.themes, picture: o.pictures ? fileOf : null }, io.caller, io.deps);
   const run = r.run;
   const isSeen = (theme: Theme, size: SizeName) => !!run?.views.some((v) => v.theme === theme && v.size === size);
   for (const theme of o.themes) for (const size of o.sizes) if (!isSeen(theme, size)) rmSync(fileOf(theme, size), { force: true });
@@ -119,9 +120,9 @@ async function checkIn({ id, open }: Target, o: ReturnType<typeof readArgs>, sta
 async function keepPictures(run: QcRun, fileOf: (theme: Theme, size: SizeName) => string, base: string, io: BrowserIo): Promise<Sheet | null> {
   try {
     const project = projectKeyOf(process.cwd());
-    for (const { theme, size } of run.views) writeShotNote(fileOf(theme, size), JSON.stringify({ href: run.page.href, scheme: theme }), SIZES[size].join("x"), io.deps.now(), project);
+    for (const { theme, size, screen } of run.views) writeShotNote(fileOf(theme, size), JSON.stringify({ href: run.page.href, scheme: theme }), screen ?? SIZES[size].join("x"), io.deps.now(), project);
     const rows = [...Map.groupBy(run.views, (v) => v.theme).values()].map((row) => row.map((v) => fileOf(v.theme, v.size)));
-    if (rows.some((row) => row.length !== rows[0]!.length || row.some((file) => !existsSync(file)))) return null; // the run says which picture failed
+    if (!rows.length || rows.some((row) => row.length !== rows[0]!.length || row.some((file) => !existsSync(file)))) return null; // the run says which picture failed
     return await writeSheet(rows, `${base}-sheet.jpg`);
   } catch (e) {
     io.err(`qc: the pictures could not be put on one sheet, the check itself is fine: ${(e as Error).message}`);

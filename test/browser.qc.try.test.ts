@@ -13,7 +13,7 @@ import { agentBrowserPath, binDir } from "../src/browser/browser.paths.ts";
 import { AGENT_BROWSER_PIN } from "../src/browser/browser.pin.ts";
 import { setHolderCheck } from "../src/browser/browser.profiles.ts";
 import { reportLines } from "../src/browser/browser.qc.report.ts";
-import type { QcRun } from "../src/browser/browser.qc.ts";
+import type { QcRun } from "../src/browser/browser.qc.types.ts";
 import { readSessions } from "../src/browser/browser.registry.ts";
 import { closeById, openSession } from "../src/browser/browser.session.ts";
 import { runBrowser } from "../src/commands/browser.command.ts";

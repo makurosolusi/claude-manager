@@ -1,6 +1,7 @@
-import { qcChecks, type QcChecks, type ViewFacts } from "./browser.qc.checks.ts";
+import { qcChecks, type QcChecks } from "./browser.qc.checks.ts";
 import { qcDialog } from "./browser.qc.dialog.ts";
 import { qcSuspects } from "./browser.qc.suspects.ts";
+import type { ViewFacts } from "./browser.qc.types.ts";
 
 // The side of `browser qc` that runs in the page: it remembers how the page stood, switches the page's own theme mark when
 // it does not follow the system setting, waits until a view stands still, and puts everything back. It lives under one hidden
@@ -41,6 +42,7 @@ interface QcPage {
   /** Run once in light and once in dark before any view: finds out whether there are two themes and how to switch them. */
   look(theme: Theme): Promise<PageLook>;
   view(theme: Theme, phone: boolean): Promise<ViewFacts>;
+  onTop: QcChecks["onTop"];
   end(): Promise<PageEnd>;
 }
 
@@ -187,6 +189,7 @@ function qcPage(key: symbol, checks: QcChecks): QcPage {
   }
 
   return {
+    onTop: checks.onTop,
     async begin() {
       const still = await quiet();
       await settle();
@@ -234,7 +237,7 @@ const onPage = (call: string): string => `(async()=>{if(!window[${KEY}])throw ne
 export const lookScript = (theme: Theme): string => onPage(`window[${KEY}].look("${theme}")`);
 export const viewScript = (theme: Theme, phone: boolean): string => onPage(`window[${KEY}].view("${theme}",${phone})`);
 /** What axe should look at in the theme shown now; `names`: also controls and pictures that may have none. */
-export const suspectsScript = (names: boolean): string => onPage(`(${qcSuspects.toString()})(${names},(${qcDialog.toString()})())`);
+export const suspectsScript = (names: boolean): string => onPage(`(${qcSuspects.toString()})(${names},(${qcDialog.toString()})(),window[${KEY}].onTop)`);
 /** Harmless when there is nothing to put back. */
 export const endScript = (): string => `(async()=>JSON.stringify(window[${KEY}]?await window[${KEY}].end():{marks:[],moved:true}))()`;
 /** How the window stands, asked before anything is changed. */

@@ -32,14 +32,16 @@ A window the owner opens (`browser login`) keeps everything: it is his.
 
 `claude-manager browser qc [<url>] [--session id] [--sizes phone,tablet,desktop] [--theme light|dark|both] [--no-picture] [--json]`
 
-One call, one `batch` to agent-browser. With an address and no session it opens one (as `open` does) and leaves it open; without an
-address it checks the page that is open. It answers in text first:
+One call, one `batch` to agent-browser. With an address and no session it uses the caller's browser that already shows that address,
+else one of its own that it closes again (changed 29 Dec: it took over the browser another helper was using); without an address it
+checks the page that is open. When several browsers are open and none is named, every command refuses and names them. It answers in
+text first:
 
 ```
 http://localhost:3000/settings · Settings · 3 sizes, light and dark · 2.6 s
-1. phone, light and dark: the page scrolls sideways, 412 px on a 390 px screen: div.toolbar "Save Cancel Rese…"
-2. all, dark: hard to read, contrast 2.9 where 4.5 is needed: span.hint "Last saved 3 minutes ago" (and 4 more like it)
-3. phone: too small to tap, 18x18 where 24x24 is needed: button "Close"
+1. phone, light and dark: the page scrolls sideways, 412 px on a 390 px screen: "Save Cancel Rese…" (div.toolbar)
+2. all, dark: hard to read, contrast 2.9 where 4.5 is needed: "Last saved 3 minutes ago" (span.hint), further down the page (and 4 more like it)
+3. phone: too small to tap, 18x18 where 24x24 is needed: "Close" (button)
 Fine: no cut text, nothing covered, every control has a name, no broken pictures, no errors in the console.
 Picture of all six (1,540 tokens): /…/shots/b-1-2026-…-sheet.jpg
 ```
@@ -62,6 +64,11 @@ Picture of all six (1,540 tokens): /…/shots/b-1-2026-…-sheet.jpg
   does not follow gets that mark set for the check and put back afterwards. A page that shows no difference at all: one line says so and only
   one theme is checked.
 - **Waiting.** After each change of size or theme: fonts loaded and two frames drawn, at most 1 s. No fixed sleep.
+- **A phone is a phone** (added 29 Dec). A narrow window of a computer gets the computer's page from many sites (Kompas, for one), so
+  its faults were not those of a phone. When the narrow view shows a fault of layout and an address was given, that address is opened
+  once more in a tab of its own as a Pixel 9 (screen, touch, name of the browser), and that tab replaces the narrow view. The browser
+  tool's own `set device` is not used: it leaks to every later tab of the session. Known limit: a site whose computer page looks
+  right when narrow is not opened as a phone, so a fault only its phone page has is missed.
 - **Afterwards** the page has its size, theme, scroll place and focus back, also when a step failed.
 - **The picture** is one sheet: a row for each theme, the sizes side by side, scaled so that the whole sheet costs at most about
   1,600 tokens (`ceil(w/28) * ceil(h/28)`); each picture is the first screen. `--no-picture` leaves it out. The full-size pictures are

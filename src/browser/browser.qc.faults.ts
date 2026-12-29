@@ -1,6 +1,6 @@
 import { isAdHost } from "./browser.adblock.ts";
-import type { HitKind } from "./browser.qc.checks.ts";
 import type { PageStart, Theme } from "./browser.qc.page.ts";
+import type { HitKind } from "./browser.qc.types.ts";
 
 // Faults of `browser qc` that agent-browser itself knows: contrast and names from its axe-core, errors in the console, failed
 // requests. Each becomes the same shape as a fault the page measured.
@@ -14,7 +14,12 @@ export interface Named {
 }
 
 /** What was not judged to the end, and which kinds of fault therefore cannot be called absent. */
-export interface Gap { kinds: FaultKind[]; why: string }
+export interface Gap {
+  kinds: FaultKind[];
+  why: string;
+  /** Set when it is about the view of this size alone. */
+  size?: string;
+}
 
 export interface Fault extends Named {
   kind: FaultKind;
@@ -25,6 +30,8 @@ export interface Fault extends Named {
   theme: Theme | null;
   size: string | null;
   src?: string;
+  /** It begins below the first screen; left out when that is not known. */
+  below?: boolean;
 }
 
 interface AxeNode { html?: string; target?: unknown[]; failureSummary?: string }

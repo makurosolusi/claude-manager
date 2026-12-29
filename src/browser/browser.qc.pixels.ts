@@ -76,15 +76,15 @@ export function around(rgb: Uint8Array, width: number, t: Pick<PictureText, "ink
   return { ratio: ratios[ratios.length >> 1]!, weak: ratios.filter((r) => r < t.need).length / ratios.length };
 }
 
-/** Judges the texts on the picture `file` of a view that is `viewWidth` px wide. */
-export async function judgeOnPicture(file: string, viewWidth: number, texts: PictureText[]): Promise<PictureVerdicts> {
+/** Judges the texts on the picture `file` of a view that is `viewWidth` px wide; the picture is `pictureWidth` wide, more on a sharp screen. */
+export async function judgeOnPicture(file: string, viewWidth: number, texts: PictureText[], pictureWidth = viewWidth): Promise<PictureVerdicts> {
   if (!texts.length) return { weak: [], unsure: [] };
   const png = Buffer.from(await Bun.file(file).arrayBuffer());
   const bpp = pixelBytes(png);
   const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
-  if ((bpp !== 3 && bpp !== 4) || png[24] !== 8 || width !== viewWidth) return { weak: [], unsure: texts };
+  if ((bpp !== 3 && bpp !== 4) || png[24] !== 8 || Math.abs(width - pictureWidth) >= 1) return { weak: [], unsure: texts };
   const parts = texts.map((text) => {
-    const [x, y, w, h] = text.box;
+    const [x, y, w, h] = text.box.map((v) => (v * width) / viewWidth) as PictureText["box"];
     const [left, top] = [Math.max(0, Math.floor(x) - MARGIN), Math.max(0, Math.floor(y) - MARGIN)];
     const [right, bottom] = [Math.min(width, Math.ceil(x + w) + MARGIN), Math.min(height, Math.ceil(y + h) + MARGIN)];
     return { text, left, top, right, bottom, rgb: new Uint8Array(Math.max(0, right - left) * Math.max(0, bottom - top) * 3) };
