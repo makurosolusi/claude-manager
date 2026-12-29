@@ -86,7 +86,8 @@ export function startSpeechServer(o: SpeechServerOptions): SpeechServer {
       } catch (err) {
         if (req.signal.aborted) return new Response(null, { status: HUNG_UP }); // nobody reads it
         if (err instanceof EngineError) return fail(err.status, err.message);
-        return fail(500, `The recording could not be written down (${(err as Error).name}).`); // a message could hold words
+        const what = pathname === "/v1/audio/speech" ? "This could not be said" : "The recording could not be written down";
+        return fail(500, `${what} (${(err as Error).name}).`); // a message could hold words
       }
     },
   });

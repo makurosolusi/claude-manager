@@ -86,6 +86,34 @@ test("what cannot be written down has its own status; silence is an empty text",
   expect(text).not.toContain("owner");
 });
 
+const speakerOf = (speak: Speaker["speak"]): Speaker => ({ speak, close() {} });
+const SPEAK = "/v1/audio/speech";
+
+test("a voice that fails names the kind of failure, never the text", async () => {
+  const { call } = serve(async () => "", speakerOf(async (req) => Promise.reject(new TypeError(await req.text()))));
+  const res = await call(SPEAK, { method: "POST", body: "words of the owner" });
+  expect([res.status, await res.json()]).toEqual([500, { error: { message: "This could not be said (TypeError)." } }]);
+});
+
+test("the voice's answer is passed on unchanged", async () => {
+  const sound = Uint8Array.of(82, 73, 70, 70, 0, 255);
+  const { call } = serve(async () => "", speakerOf(async () => new Response(sound, { status: 201, headers: { "content-type": "audio/wav", "x-own": "1" } })));
+  const res = await call(SPEAK, { method: "POST", body: "{}" });
+  expect([res.status, res.headers.get("content-type"), res.headers.get("x-own")]).toEqual([201, "audio/wav", "1"]);
+  expect(new Uint8Array(await res.arrayBuffer())).toEqual(sound);
+});
+
+test("speech is answered while a long recording is still being written down", async () => {
+  const words = Promise.withResolvers<string>();
+  let asked = false;
+  const { call } = serve(() => ((asked = true), words.promise), speakerOf(async () => new Response("sound")));
+  const written = call(WRITE, form(SOUND));
+  await until(() => asked);
+  expect(await (await call(SPEAK, { method: "POST", body: "{}" })).text()).toBe("sound");
+  words.resolve("late");
+  expect(await (await written).json()).toEqual({ text: "late" });
+});
+
 test("a caller who hangs up is noticed, and the server is busy exactly as long as he is there", async () => {
   let signal: AbortSignal | undefined;
   const { server, call } = serve((_, s) => new Promise((_, no) => ((signal = s), s.addEventListener("abort", () => no(s.reason)))));

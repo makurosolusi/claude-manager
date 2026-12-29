@@ -1,12 +1,14 @@
 // bun scripts/speech.local.check.ts <folder> [language]
 // Runs the real speech engine over a folder of recordings and prints words wrong, speed and memory. Each recording has
-// its text beside it: 01.wav and 01.txt. The models are fetched into CLAUDE_MANAGER_HOME when they are not there.
+// its text beside it: 01.wav and 01.txt. Then the engine says two sentences and writes down its own voice. The models are
+// fetched into CLAUDE_MANAGER_HOME when they are not there.
 // By hand only, never part of the tests.
 import { readdirSync } from "node:fs";
 import { join, parse } from "node:path";
 import { engineState, LOCAL_BASE, speechFetch } from "../src/speech/local/local.run.ts";
 
 const WORST_SHOWN = 3;
+const SENTENCES = ["Sudah selesai, semua pengujian lolos.", "Sekarang saya sedang memeriksa tampilan di layar yang sempit."];
 const [folder, language = "id"] = Bun.argv.slice(2);
 if (!folder) throw new Error("usage: bun scripts/speech.local.check.ts <folder with clips and texts> [language]");
 
@@ -60,3 +62,26 @@ console.log(`${clips.length} clips, ${said} words, ${((100 * wrong) / said).toFi
 console.log(`${seconds.toFixed(0)} s of sound in ${(ms / 1000).toFixed(1)} s, ${((seconds * 1000) / ms).toFixed(1)} times real time (without the first)`);
 console.log(`engine memory at most ${memory.toFixed(0)} MB`);
 for (const r of rows.toSorted((a, b) => b.rate - a.rate).slice(0, WORST_SHOWN)) console.log(r.line);
+
+/** The answer of the engine and how long it took, the whole body included. */
+async function timed(path: string, body: BodyInit): Promise<{ bytes: Uint8Array<ArrayBuffer>; ms: number }> {
+  const began = performance.now();
+  const res = await speechFetch(`${LOCAL_BASE}${path}`, { method: "POST", body });
+  if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  return { bytes, ms: performance.now() - began };
+}
+
+for (const [i, sentence] of SENTENCES.entries()) {
+  const spoken = await timed("/audio/speech", JSON.stringify({ input: sentence, voice: "F1", lang: "id" }));
+  const form = new FormData();
+  form.append("file", new Blob([spoken.bytes], { type: "audio/wav" }), "said.wav");
+  form.append("language", "id");
+  const heard = await timed("/audio/transcriptions", form);
+  const { text } = JSON.parse(new TextDecoder().decode(heard.bytes)) as { text: string };
+  const length = (await decodeSound(spoken.bytes)).length / 16_000;
+  console.log(`sentence ${i + 1}: ${length.toFixed(2)} s of sound said in ${spoken.ms.toFixed(0)} ms, written down in ${heard.ms.toFixed(0)} ms`);
+  console.log(`  said  ${sentence}\n  heard ${text}`);
+}
+const after = await engineState();
+if (after.running && process.platform !== "win32") console.log(`engine memory after speaking ${memoryMb(after.pid).toFixed(0)} MB`);

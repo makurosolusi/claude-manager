@@ -22,6 +22,7 @@ const ENGINE = `
       close() {},
       async transcribe({ language, bytes }, signal) {
         if (language === "slow") await Bun.sleep(1000);
+        if (language === "crash") process.kill(process.pid, "SIGKILL"); // as a broken native library would
         return [process.pid, language, bytes.length].join(" ");
       },
     },
@@ -111,6 +112,14 @@ test("an engine that was killed, before or during a call, is replaced and the ca
   const third = await running;
   expect(third.said).toBe("slow 7");
   expect(await starts()).toEqual([first.pid, second.pid, third.pid]);
+});
+
+test("a call that crashes the engine fails after a second try, and the next one gets a new engine", async () => {
+  const { ask } = client();
+  expect(await ask("crash").then(() => "answered", () => "failed")).toBe("failed");
+  expect(await starts()).toHaveLength(2);
+  expect((await ask()).said).toBe("id 7");
+  expect(await starts()).toHaveLength(3);
 });
 
 test("a state file of a dead process, of another program or that makes no sense is replaced", async () => {
