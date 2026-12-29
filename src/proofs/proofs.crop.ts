@@ -46,24 +46,26 @@ function chunk(type: string, data: Uint8Array): Buffer {
   return out;
 }
 
-/** The part `area` (already clamped) of a non-interlaced 8 or 16 bit PNG, as a PNG. */
-export function cropPng(png: Uint8Array, area: ProofArea): Uint8Array<ArrayBuffer> {
+/** Bytes per pixel of a non-interlaced 8 or 16 bit PNG; null for any other. */
+export function pixelBytes(file: Buffer): number | null {
+  const [depth, color, interlace] = [file[24]!, file[25]!, file[28]!];
+  const channels = CHANNELS[color];
+  return !channels || depth < 8 || interlace ? null : (channels * depth) / 8;
+}
+
+/** The first `count` rows of a PNG with `bpp` bytes per pixel, without their filters. A row is only good until the next one. */
+export function* pngRows(png: Uint8Array, bpp: number, count: number): Generator<Uint8Array> {
   const file = Buffer.from(png.buffer, png.byteOffset, png.length);
   const data: Buffer[] = [];
   for (let at = SIGNATURE; at < file.length; at += file.readUInt32BE(at) + 12) {
     if (file.toString("latin1", at + 4, at + 8) === "IDAT") data.push(file.subarray(at + 8, at + 8 + file.readUInt32BE(at)));
   }
-  const [width, depth, color, interlace] = [file.readUInt32BE(16), file[24]!, file[25]!, file[28]!];
-  const channels = CHANNELS[color];
-  if (!channels || depth < 8 || interlace) throw new CliError(`this picture cannot be cropped (PNG type ${color}, ${depth} bit). Share it without \`area\`. Nothing was shared.`);
-  const bpp = (channels * depth) / 8;
-  const stride = width * bpp;
+  const stride = file.readUInt32BE(16) * bpp;
   const raw = inflateSync(Buffer.concat(data));
-  const out = Buffer.alloc((area.width * bpp + 1) * area.height); // each row starts with filter 0
   let prev = new Uint8Array(stride);
   let line = new Uint8Array(stride);
   // A row may be filtered against the one above, so every row down to the last wanted one is read.
-  for (let y = 0; y < area.y + area.height; y++) {
+  for (let y = 0; y < count; y++) {
     const start = y * (stride + 1);
     const filter = raw[start]!;
     for (let i = 0; i < stride; i++) {
@@ -72,11 +74,29 @@ export function cropPng(png: Uint8Array, area: ProofArea): Uint8Array<ArrayBuffe
       const predicted = filter === 0 ? 0 : filter === 1 ? left : filter === 2 ? up : filter === 3 ? (left + up) >> 1 : paeth(left, up, i >= bpp ? prev[i - bpp]! : 0);
       line[i] = raw[start + 1 + i]! + predicted;
     }
-    if (y >= area.y) out.set(line.subarray(area.x * bpp, (area.x + area.width) * bpp), (y - area.y) * (area.width * bpp + 1) + 1);
+    yield line;
     [prev, line] = [line, prev];
   }
-  const head = Buffer.from(file.subarray(16, 29));
-  head.writeUInt32BE(area.width, 0);
-  head.writeUInt32BE(area.height, 4);
-  return new Uint8Array(Buffer.concat([file.subarray(0, SIGNATURE), chunk("IHDR", head), chunk("IDAT", deflateSync(out)), chunk("IEND", new Uint8Array())]));
+}
+
+/** A PNG of `rows` (each with its filter byte in front) that keeps the pixel format of the PNG `like`. */
+export function pngOf(like: Uint8Array, width: number, height: number, rows: Uint8Array): Uint8Array<ArrayBuffer> {
+  const head = Buffer.from(like.subarray(16, 29));
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  return new Uint8Array(Buffer.concat([like.subarray(0, SIGNATURE), chunk("IHDR", head), chunk("IDAT", deflateSync(rows)), chunk("IEND", new Uint8Array())]));
+}
+
+/** The part `area` (already clamped) of a non-interlaced 8 or 16 bit PNG, as a PNG. */
+export function cropPng(png: Uint8Array, area: ProofArea): Uint8Array<ArrayBuffer> {
+  const file = Buffer.from(png.buffer, png.byteOffset, png.length);
+  const bpp = pixelBytes(file);
+  if (!bpp) throw new CliError(`this picture cannot be cropped (PNG type ${file[25]}, ${file[24]} bit). Share it without \`area\`. Nothing was shared.`);
+  const out = Buffer.alloc((area.width * bpp + 1) * area.height); // each row starts with filter 0
+  let y = 0;
+  for (const line of pngRows(png, bpp, area.y + area.height)) {
+    if (y >= area.y) out.set(line.subarray(area.x * bpp, (area.x + area.width) * bpp), (y - area.y) * (area.width * bpp + 1) + 1);
+    y++;
+  }
+  return pngOf(file, area.width, area.height, out);
 }
