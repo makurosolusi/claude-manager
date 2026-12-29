@@ -143,7 +143,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-panel`], { timeout: 60_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
     expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
-    for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
+    for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
     expect(p.stderr.toString()).not.toContain("hidden-name");
   }, 65_000);
 
@@ -151,7 +151,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-page`], { timeout: 60_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
     expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
-    for (const i of [1, 3, 4, 6, 7, 8, 9, 10]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
+    for (const i of [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
   }, 65_000);
 
   test("a real page of WebKit hears of a date and a time, and its lists go to their ends, in an invisible window", () => {
@@ -221,7 +221,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-engine`], { timeout: 60_000 }), out = p.stdout.toString();
     if (p.exitCode !== 0) console.log(out, p.stderr.toString());
     expect(p.exitCode).toBe(0);
-    expect(out.match(/^ok /gm)).toHaveLength(94);
+    expect(out.match(/^ok /gm)).toHaveLength(95);
   }, 65_000);
 
   test("a caller that is not the dashboard gets nothing, and does not keep the helper alive", async () => {
@@ -1351,12 +1351,12 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       expect(existsSync(join(dir, "read"))).toBe(false);
     });
 
-    test("an element that is gone at the step itself: said as such, and whether a part of it went out before", async () => {
+    test("an element that is gone at the step itself: said as such, but never of a step of which a part went out before", async () => {
       const { run } = await open(), gone = { code: "helper", message: "The program did not do the step (error -25202)." };
       flag("no-element");
       expect(await run(click)).toMatchObject({ ...gone, began: undefined });
       flag("native-field");
-      expect(await run(act("fill", { text: "Rina" }))).toMatchObject({ ...gone, began: true });
+      expect(await run(act("fill", { text: "Rina" }))).toMatchObject({ outcome: "done", same: true });
       expect(deeds()).toEqual(["press", 'fill("Rina")']);
     });
 
@@ -1740,7 +1740,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     test("a repeated key that is broken off names the presses that went out, never none and never all", async () => {
       const { run } = await open(), tabs = { act: { verb: "key", snap: "s1", keys: "tab", times: 3 }, expect: "h1" };
       flag("no-element"); // the engine ends it without an error
-      expect(await run(tabs)).toMatchObject({ code: "helper", began: true, typed: 1 });
+      expect(await run(tabs)).toMatchObject({ code: "helper", message: "Only 1 of 3 presses went out.", began: true, typed: 1 });
       rmSync(join(dir, "no-element"));
       flag("breaks-off");
       expect(await run(tabs)).toMatchObject({ code: "changed", began: true, typed: 1 });

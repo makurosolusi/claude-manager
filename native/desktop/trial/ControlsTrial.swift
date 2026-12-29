@@ -10,7 +10,8 @@ final class Program {
   var focused: AXUIElement?, sent: [String] = [], reads = 0, hands: [String] = []
   var onSet: ((AXUIElement, String, AnyObject) -> Void)?, onAct: (AXUIElement, String) -> Void = { _, _ in }, onKey: (String, CGKeyCode) -> Void = { _, _ in }
   var onHand: ((Hand) -> Void)?, onRead: () -> Void = {}
-  var noFocus: Set<AXUIElement> = []
+  /// `gone`: made anew meanwhile, so nothing can be written to it.
+  var noFocus: Set<AXUIElement> = [], gone: Set<AXUIElement> = []
   var menus: () -> [AXUIElement] = { [] }
   var hit: (CGPoint) -> AXUIElement? = { _ in nil }
 
@@ -32,6 +33,7 @@ final class Program {
       settable: { el, name in self.can[el]?.contains(name) == true },
       set: { el, name, value in
         self.sent.append("\(name)=")
+        if self.gone.contains(el) { return .invalidUIElement }
         if name == kAXFocusedAttribute, self.noFocus.contains(el) { return .failure }
         if name == kAXFocusedAttribute { self.focused = boolean(value) == false ? nil : el } else if let onSet = self.onSet { onSet(el, name, value) } else { self.show(el, name, value) }
         return .success // also when it did nothing
@@ -73,9 +75,8 @@ final class Program {
       let act = try asSent(asked, to: aim, read: calls.read)
       let watch = try Watched(Want(act), of: Subject(pid: Self.pid, window: 7, el: act.verb == .choose ? nil : el, web: web, behind: aim.hand == nil), calls: witness, ledgers: Ledgers()) {}
       let left = try engine.send(Deed(act, front: aim.hand != nil), to: aim, still: {}, may: { try may(engine) }, deadlineNs: nowNs() + UInt64(seconds * 1e9))
-      watch.step = engine.step; watch.row = engine.row; watch.found = engine.found
       if act.verb == .choose { return (left ? .sent : .failed, nil) } // what a menu item does shows elsewhere
-      return (try watch.verdict(left: left), nil)
+      return (try watch.verdict(of: engine, left: left), nil)
     } catch let e as Refused { messages.append(e.message); return (nil, e) } catch { return (nil, Refused(.helper, "\(error)")) }
   }
 }
@@ -261,6 +262,19 @@ private func rowCases() {
   let clicked = try? BehindEngine(calls: one.mac.calls).send(.press, to: press, still: {}, may: {}, deadlineNs: nowNs() + 5_000_000_000)
   check("C9 exactly the rows that were asked for", ways + [("it says yes and does nothing", deaf.mac.run(pick("Cid"), on: deaf.el).verdict == .sent), ("others stay selected", keeps.mac.run(pick("Cid"), on: keeps.el).verdict == .sent), ("two of one name", both.r?.code == .ambiguous && twice.mac.quiet),
     ("in front: clicks", by.verdict == reached && front.mac.hands == ["clicks 2"]), ("already so", already.mac.run(pick("Cid"), on: already.el).verdict == reached && already.mac.quiet), ("a click on a row from behind", clicked == true && one.chosen() == [1])])
+
+  /// Its rows are made anew after the first of several writes; `then`: what it shows as chosen.
+  func anew(_ then: [Int]) -> (verdict: Verdict?, r: Refused?, writes: Int) {
+    let l = list(four, chosen: [0, 1], by: nil), take = l.mac.onSet!
+    l.mac.onSet = { take($0, $1, $2); l.mac.gone = Set(l.rows); l.mac.show(l.el, kAXSelectedRowsAttribute, then.map { l.rows[$0] }) }
+    let end = l.mac.run(pick("Cid", "Dee"), on: l.el)
+    return (end.verdict, end.r, l.mac.sent.count)
+  }
+  let half = anew([2]), full = anew([2, 3]), never = list(four, chosen: [0, 1], by: nil)
+  never.mac.gone = Set(never.rows)
+  let nothing = never.mac.run(pick("Cid", "Dee"), on: never.el)
+  check("C25 a list that is made anew between two writes", [("a part went out, so it is not told as not done: \(half)", half.r == nil && [.sent, .other].contains(half.verdict) && half.writes == 2), ("it shows the rows all the same: \(full)", full.verdict == reached),
+    ("before the first: not done: \(nothing)", nothing.verdict == .failed)])
 
   let many = (0..<3_000).map { "Row \($0)" }, long = list(many, chosen: [1], seen: 0..<30), far = long.mac.run(pick("Row 2900"), on: long.el), reads = long.mac.reads
   let gone = list(many, chosen: [1], seen: 0..<30), missing = gone.mac.run(pick("Row 29000"), on: gone.el)

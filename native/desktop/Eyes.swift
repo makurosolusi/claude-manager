@@ -726,7 +726,7 @@ class Eyes {
       var hit: AXUIElement? // as `refresh`, but a program that hangs is noticed
       Late.note(AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(front.pid), Float(window.midX), Float(window.midY), &hit))
     }, tiles: glance)
-    let web = act.verb == .scroll && !behind && target.map { rolesUp($0).contains { $0.role == "AXWebArea" } } == true
+    let web = act.verb == .scroll && target.map { rolesUp($0).contains { $0.role == "AXWebArea" } } == true
     var crossing: CrossingWatch?
     if act.verb == .drag, let far = judged.far, far.across, let drop = judged.drop, let start = target {
       crossing = try CrossingWatch(start: start, in: front.id, end: far.front, drop: drop, at: far.point ?? .zero, calls: calls, check: check)

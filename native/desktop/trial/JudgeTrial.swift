@@ -84,6 +84,9 @@ private func strongCases() {
   check("10 type", [("there already", said(.type("Rina"), from: { $0.text = "Rina" }) { _ in } == .sent), ("changed and holds it", said(.type("Rina"), from: { $0.text = "abc" }) { $0.text = "Rina" } == .done(.text)),
     ("only the number, as many more", said(.type("Rina"), from: { $0.count = 3 }) { $0.count = 7 } == .done(.text)), ("another number", said(.type("Rina"), from: { $0.count = 3 }) { $0.count = 6 } == .sent),
     ("a number as macOS counts", said(.type("é😀"), from: { $0.count = 0 }) { $0.count = 3 } == .done(.text)), ("another text", said(.type("Rina"), from: { $0.text = "abc" }) { $0.text = "ab" } == .sent), ("only the picture", said(.type("Rina")) { $0.tiles = tiles([other: 1]) } == .sent)])
+  func typed(_ text: String, _ old: String, _ new: String) -> Verdict { said(.type(text), from: { $0.text = old; $0.count = old.utf16.count }) { $0.text = new; $0.count = new.utf16.count } }
+  check("51 what the field held before does not prove a text typed", [("held already, something else came", typed("an", "banana", "banana!!!") == .sent), ("once more", typed("an", "banana", "bananaan") == .done(.text)), ("over all of it", typed("an", "banana", "an") == .done(.text)),
+    ("beside what was there", typed("a", "a", "aa") == .done(.text)), ("something else went", typed("an", "banana split", "banana") == .sent)])
   let box: (inout Witness) -> Void = { $0.stateful = true; $0.on = 0 }
   check("11 a check box", [("on", said(.press, from: box) { $0.on = 1 } == .done(.state)), ("only the picture", said(.press, from: box) { $0.tiles = tiles([count: 1]) } == .sent), ("its state cannot be read", said(.press, from: { $0.stateful = true }) { $0.tiles = tiles([count: 1]) } == .sent),
     ("a tab is selected", said(.press, from: { $0.selected = false }) { $0.selected = true } == .done(.state)), ("a triangle opens", said(.press, from: { $0.open = false }) { $0.open = true } == .done(.state))])

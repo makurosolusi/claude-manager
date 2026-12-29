@@ -264,7 +264,9 @@ private extension Want {
     switch self {
     case let .fill(text): return sameText(new.text, text) == true
     case let .type(text):
-      if differs(old.text, new.text), new.text?.contains(text) == true { return true }
+      // What the field held before proves nothing: it has to hold it once more than then, or nothing else.
+      func times(_ s: String?) -> Int { text.isEmpty ? 0 : (s?.components(separatedBy: text).count ?? 1) - 1 }
+      if differs(old.text, new.text), times(new.text) > times(old.text) || new.text == text { return true }
       guard !text.isEmpty, let was = old.length, let now = new.length else { return false }
       return now - was == text.utf16.count
     default: return differs(old.text, new.text) || differs(old.count, new.count)

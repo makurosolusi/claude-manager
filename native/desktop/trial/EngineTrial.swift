@@ -701,7 +701,7 @@ private final class SeenMac {
     let r = refusal {
       let act = try Act(v.merging(["snap": "s"]) { $1 }), check = { try b.check(run) }
       func watch() throws -> Watched { try Watched(Want(act), of: Subject(pid: 4242, window: 7, el: el, behind: !front), calls: calls, ledgers: ledgers, check: check) }
-      var before: Watched?, left = true
+      var before: Watched?, left: Bool?
       if front {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cm-desktop-engine-\(getpid())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -725,7 +725,7 @@ private final class SeenMac {
       if let stopAfter { TrialClock.after(stopAfter) { went = nowNs(); b.set(stopped: true) } }
       away?()
       went = nowNs()
-      verdict = try before!.verdict(left: left)
+      verdict = try left.map { try before!.verdict(of: engine, left: $0) } ?? before!.verdict(left: true)
       return 0
     }
     return (verdict, r, out, began, nowNs() - went)
@@ -748,7 +748,7 @@ private func ruleCases() {
   check("55 one press, one judgement, whatever the program answered", parts + [("in front, gone", front.verdict == .done(.targetGone) && front.sent == 1), ("in front, nothing changed, not \(sameFront)", sameFront.verdict == .sent && sameFront.r == nil && sameFront.sent == 1)])
 
   let refused = fresh().step(click, answers: [kAXPressAction: .invalidUIElement]) , web = fresh(kAXTextFieldRole).step(text("fill", "x"), answers: [kAXValueAttribute: .invalidUIElement])
-  check("56 only -25202 means that it never went out", [("press", refused.verdict == .failed && !refused.began && refused.sent == 1), ("after the focus of a fill", web.verdict == .failed && web.began)])
+  check("56 only -25202 means that it never went out", [("press", refused.verdict == .failed && !refused.began && refused.sent == 1), ("after the focus of a fill it did, and is told by what the field shows: \(web)", web.verdict == .other && web.began)])
 
   let hung = fresh(), hang = hung.step(click, answers: [kAXPressAction: .cannotComplete]) { hung.hangs = true; usleep(500_000) }
   let closing = fresh(), closed = closing.step(click, answers: [kAXPressAction: .cannotComplete]) { closing.hangs = true; closing.windows = []; usleep(500_000) }

@@ -1,5 +1,5 @@
 // Answers an Open or Save window with a file: its folder sheet, the name, and its default button once. The path is in no error and no log line,
-// and nobody looks on the disk whether the file is there.
+// and nobody looks on the disk whether the file is there. Only when the window names another path or name for it is the disk asked whether both are one.
 import AppKit
 
 private let pathMax = 1_024 // FILE_PATH_MAX in src/desktop/desktop.gate.ts: Unicode code points
@@ -111,6 +111,9 @@ private let dimAlpha: CGFloat = 0.4
 /// The files of a folder come in after the sheet has gone, so the button must have stood as it is for this long.
 private let standsNs: UInt64 = 300_000_000
 
+/// What macOS calls a file on the screen; a trial has names of its own.
+var shownName: (_ path: String) -> String = { FileManager.default.displayName(atPath: $0) }
+
 final class PanelStep {
   /// Sends keys (`verb` is key or type) to the program in front. The last one looks right before each of them.
   typealias Send = (_ verb: String, _ what: String, _ still: @escaping () throws -> Void) throws -> Void
@@ -129,8 +132,19 @@ final class PanelStep {
     let (folder, name) = folderAndName(path), saves = panel.kind == .save
     // A file that is saved need not be there yet, so only its folder is gone to.
     try go(to: saves ? folder : path)
-    if saves { try put(name, in: try nameField(), until: isOn) }
-    guard try stands(isOn), saves || !isDimmed() else { throw cannot }
+    if saves {
+      let field = try nameField()
+      // A button that was on already says nothing about whether the window heard of the name: keys it hears.
+      try put(name, in: field, byKeys: isOn(), until: isOn)
+    }
+    guard try stands(isOn) else { throw cannot }
+    if !saves {
+      var items = chosen()
+      if isAnother(items, than: path) {
+        guard try comes(turnsOnNs, { items = chosen(); return !isAnother(items, than: path) }), try stands(isOn) else { throw cannot }
+      }
+      if isDimmed(items) { throw cannot }
+    }
     return try press()
   }
   private var cannot: Refused { Refused(.helper, panel.kind == .open ? "This file cannot be chosen here." : "This file cannot be saved here.") }
@@ -180,10 +194,12 @@ final class PanelStep {
   // MARK: text
 
   /// `until`: what the panel must have made of it too. A field that is written may not tell its panel; one that is typed into does.
-  private func put(_ text: String, in field: AXUIElement, until: () -> Bool = { true }) throws {
-    try check(); began = true
-    _ = calls.set(field, kAXValueAttribute, text as CFString)
-    if try comes(readsNs, { reads(field, text) && until() }) { return }
+  private func put(_ text: String, in field: AXUIElement, byKeys: Bool = false, until: () -> Bool = { true }) throws {
+    if !byKeys {
+      try check(); began = true
+      _ = calls.set(field, kAXValueAttribute, text as CFString)
+      if try comes(readsNs, { reads(field, text) && until() }) { return }
+    }
     if !hasKeys(field) { try check(); _ = calls.set(field, kAXFocusedAttribute, kCFBooleanTrue) }
     guard try comes(readsNs, { hasKeys(field) }) else { throw changed }
     let still = { [self] in guard hasKeys(field) else { throw changed } }
@@ -221,14 +237,49 @@ final class PanelStep {
 
   private func isOn() -> Bool { panel.button(calls).map { boolean(calls.value($0, kAXEnabledAttribute)) == true } == true }
 
-  /// The folder sheet also chooses a file that the panel is not there for, and turns its button on. Only how it is drawn tells it.
-  private func isDimmed() -> Bool {
-    var chosen: [AXUIElement] = []
+  /// What is chosen, with the role of its list: one in each column, and one in the sidebar.
+  private func chosen() -> [(item: AXUIElement, list: String)] {
+    var all: [(item: AXUIElement, list: String)] = []
     walk([panel.el], limit: 1_000, ms: 800, listing: Listing(.inView, calls.tree)) { e in
-      if [kAXListRole, kAXOutlineRole, kAXTableRole].contains(e.role) { chosen += [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute].lazy.map { [calls] in axElements(calls.value(e.el, $0)) }.first { !$0.isEmpty } ?? [] }
+      if [kAXListRole, kAXOutlineRole, kAXTableRole].contains(e.role) { all += ([kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute].lazy.map { [calls] in axElements(calls.value(e.el, $0)) }.first { !$0.isEmpty } ?? []).map { ($0, e.role) } }
       return true
     }
-    return chosen.contains { item in
+    return all
+  }
+  /// Whether these are other things than the one that was asked: the panel can still have its old one. By their files, where any is told, else by their
+  /// names. A row of an outline without a file can be of the sidebar, so its name speaks only for the asked one.
+  private func isAnother(_ items: [(item: AXUIElement, list: String)], than path: String) -> Bool {
+    let urls = items.compactMap { itemURL($0.item, calls) }
+    if !urls.isEmpty { return !urls.contains { isFile($0, path) } }
+    let names = items.compactMap { item in name(of: item.item).map { (name: $0, list: item.list) } }
+    return names.contains { $0.list == kAXListRole } && !names.contains { isName($0.name, of: path) }
+  }
+  private func isFile(_ url: URL, _ path: String) -> Bool {
+    func plain(_ u: URL) -> String { folded(u.standardizedFileURL.path) }
+    let told = (url as NSURL).filePathURL ?? url, asked = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+    if plain(told) == plain(asked) { return true }
+    // The folder may have been given by way of a link.
+    return folded(told.lastPathComponent) == folded(asked.lastPathComponent) && plain(told.resolvingSymlinksInPath()) == plain(asked.resolvingSymlinksInPath())
+  }
+  /// The panel can leave out the ending, and shows some folders and files in the language of the Mac.
+  private func isName(_ name: String, of path: String) -> Bool {
+    func fits(_ whole: String) -> Bool { [whole, (whole as NSString).deletingPathExtension].contains { folded($0) == folded(name) } }
+    return fits(folderAndName(path).name.replacingOccurrences(of: ":", with: "/")) || fits(shownName((path as NSString).expandingTildeInPath))
+  }
+  private func folded(_ s: String) -> String { s.precomposedStringWithCanonicalMapping.lowercased() }
+  private func name(of item: AXUIElement) -> String? {
+    var name: String?
+    walk([item], limit: 20, ms: 200, listing: Listing(.inView, calls.tree)) { e in
+      guard e.isText || e.role == kAXTextFieldRole else { return true }
+      name = [kAXValueAttribute, kAXTitleAttribute].lazy.compactMap { [calls] in calls.value(e.el, $0) as? String }.first { !$0.isEmpty }
+      return name == nil
+    }
+    return name
+  }
+
+  /// The folder sheet also chooses a file that the panel is not there for, and turns its button on. Only how it is drawn tells it.
+  private func isDimmed(_ chosen: [(item: AXUIElement, list: String)]) -> Bool {
+    chosen.contains { item, _ in
       // Among icons the file itself is off; in columns and lists only the color of its name differs.
       if [kAXGroupRole, kAXImageRole].contains(calls.value(item, kAXRoleAttribute) as? String ?? ""), boolean(calls.value(item, kAXEnabledAttribute)) == false { return true }
       var dimmed = false

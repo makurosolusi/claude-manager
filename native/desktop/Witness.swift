@@ -102,6 +102,9 @@ struct WitnessCalls {
   var windows: () -> [Win] = drawn
   /// `.invalidUIElement` once the element is gone.
   var role: (AXUIElement) -> (AXError, String?) = {
+    #if CM_TRIAL
+    if let madeUp { let role = madeUp.value($0, kAXRoleAttribute) as? String; return (role == nil ? .invalidUIElement : .success, role) }
+    #endif
     var v: CFTypeRef?
     let e = AXUIElementCopyAttributeValue($0, kAXRoleAttribute as CFString, &v)
     Late.note(e)
@@ -112,6 +115,9 @@ struct WitnessCalls {
   var actions: (AXUIElement) -> [String]? = BehindCalls.macOS.actions
   var frame: (AXUIElement) -> CGRect? = axFrame
   var settable: (AXUIElement, _ attribute: String) -> Bool = { el, name in
+    #if CM_TRIAL
+    if let madeUp { return madeUp.value(el, name) != nil }
+    #endif
     var yes: DarwinBoolean = false
     let e = AXUIElementIsAttributeSettable(el, name as CFString, &yes)
     Late.note(e)
@@ -167,6 +173,15 @@ final class Watched {
     before = try look(first: true)
   }
 
+  /// Of a step from behind, whose engine also tells where to look. `left`: false when its last part never went out. What began is never told as not done;
+  /// but after a part of it only what was asked for proves it, not that something changed.
+  func verdict(of engine: Background, left: Bool) throws -> Verdict {
+    step = engine.step; found = engine.found; row = engine.row
+    let verdict = try verdict(left: left || engine.began)
+    guard !left, case let .done(proof) = verdict else { return verdict }
+    if case .key = want { return .sent }
+    return [.goal, .text].contains(proof) ? verdict : .sent
+  }
   /// `left`: false when the step provably never went out.
   func verdict(left: Bool) throws -> Verdict {
     guard left else { return .failed }
@@ -245,8 +260,8 @@ final class Watched {
       // In a web page the bar may be that of the page and not of the list inside it: there it proves something only when it moved to the end.
       w.shown = (barX ?? barY).flatMap(place).map { .number($0, min: 0, max: 1) }
       if of.web, !first, w.shown == before.shown || goal.stands(in: w.shown, before: nil, step: nil) != true { w.shown = nil }
-      // From behind the engine names the last thing at that end, and it lies in view or not.
-      if of.web, of.behind, !first { w.shown = found.flatMap { el in of.el.flatMap { outer in ask { endShows(el, of: outer, at: edge, value: calls.read, frame: calls.frame) } } } == true ? .number(edge.place, min: 0, max: 1) : nil }
+      // From behind the engine names the last thing at that end, and it lies in view or not. Before the step nobody has looked for it.
+      if of.web, of.behind { w.shown = first ? nil : found.flatMap { el in of.el.flatMap { outer in ask { endShows(el, of: outer, at: edge, value: calls.read, frame: calls.frame) } } } == true ? .number(edge.place, min: 0, max: 1) : nil }
     } else if case .goal(.inView) = want {
       w.shown = found.flatMap { el in ask { liesInView(el, value: calls.read, frame: calls.frame) } }.map(Shown.inView)
     } else if case .row = want {

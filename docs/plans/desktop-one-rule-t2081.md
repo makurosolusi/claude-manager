@@ -18,7 +18,8 @@ func judge(_ want: Want, _ before: Witness, _ after: Witness, left: Bool, proven
 - **sent**: it went out, and nothing of that kind was seen. In words: `sent; nothing changed that can be seen`. Never "failed", and never sent again.
 - **other**: the field shows another text than the one that was to be written.
 - **failed**: it provably never left. After the call that is only `left == false`, and `left` is false only for `.invalidUIElement` (-25202: the target was gone before). No other error number
-  reaches the rule. Refusals before the call (switched off, covered, action not offered, no permission) stay as they are.
+  reaches the rule. A step from behind of which a part went out before that is not `failed`: what was asked for proves it, anything else is `sent` or `other`.
+  Only a key pressed several times is refused then, with the number of presses that went out. Refusals before the call (switched off, covered, action not offered, no permission) stay as they are.
 - A field of a witness that could not be read is nil, and nil is never a change. That also goes for who has the keys: "nobody" is only what the program says, not what it failed to say.
 - What ends the look after a step does not undo the step: his hand on the mouse, or the end of the step's time, give `sent`. Only Stop stays a refusal, and says that the step may have happened.
 
@@ -46,7 +47,7 @@ that the step does not wait for it.
 | press on a field in a window behind | window gone; target gone; new window of the program; the field itself has the keys, also when it had them before | no: another field with the keys or a redraw does not tell that this one got them |
 | right click, menu | new window of the program | no |
 | fill | the field shows the text; another text is `other` | no |
-| type | the text changed and holds what was typed, or its length grew by as much | no |
+| type | the text changed and holds what was typed once more than before, or nothing else, or its length grew by as much | no |
 | key | as press; or the text or the caret of the field with the keys changed; or the keys moved to another element | yes |
 | copy, cut | the clipboard's number changed | no |
 | scroll | every bar that was asked to move has moved | only the picture of a web page in front |

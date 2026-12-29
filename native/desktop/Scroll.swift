@@ -43,6 +43,7 @@ extension BehindEngine {
   }
 
   /// In a page from behind the last thing at that end is brought into view, and looked for again: a list may load more then. The judge looks at `found`.
+  /// Until it moves, a slow page is waited for as long as the judge would; only one that stands still then takes no scroll.
   private func scrollPage(to edge: Edge, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
     guard aim.role != kAXWindowRole else { throw cannotScrollPage } // the browser's own parts lie around the page
     let view = try answered { climb(aim.el).reduce(calls.frame(aim.el)) { seen, at in
@@ -50,9 +51,11 @@ extension BehindEngine {
       return seen?.intersection(f)
     } }
     guard let view, !view.isEmpty else { throw cannotScrollPage }
-    func last() throws -> AXUIElement? { try answered { outermost(in: aim.el, at: edge, view: view, value: calls.read, frame: calls.frame) } }
+    func side(_ f: CGRect) -> (from: Double, to: Double) { edge.isVertical ? (f.minX, f.maxX) : (f.minY, f.maxY) }
+    var across: ClosedRange<Double> = -.infinity ... .infinity
+    func last() throws -> AXUIElement? { try answered { outermost(in: aim.el, at: edge, view: view, across: across, value: calls.read, frame: calls.frame) } }
     func isThere(_ el: AXUIElement) -> Bool { endShows(el, of: aim.el, at: edge, value: calls.read, frame: calls.frame) == true }
-    var brought = 0
+    var brought = 0, scrolls = false
     while let el = try last() {
       found = el
       if isThere(el) {
@@ -65,12 +68,24 @@ extension BehindEngine {
       let answer = try out(deadlineNs) { calls.act(el, "AXScrollToVisible") }
       brought += 1
       if answer == .invalidUIElement { continue } // made anew meanwhile
-      guard answer == .success, try comes(deadlineNs, { calls.frame(el) != was }) else {
-        if brought > 1 { return true }
+      if answer == .actionUnsupported { if brought > 1 { return true }; throw cannotScrollPage }
+      func moves() -> Bool { calls.frame(el) != was }
+      let seen = side(view), beside = was.map(side).map { $0.to <= seen.from || $0.from >= seen.to } == true
+      let now = nowNs(), rest = deadlineNs - min(deadlineNs, now + spareNs), moved = try scrolls || beside ? comes(deadlineNs, moves) : comes(deadlineNs, within: min(reachMostNs, rest), moves)
+      if moved {
+        scrolls = true
+        _ = try comes(deadlineNs) { isThere(el) }
+        try pause(settlesMs, deadlineNs)
+      }
+      // What still lies beside the view just as far, as a link that only the keyboard brings up, is no end of the page.
+      if beside, let was = was.map(side), let at = calls.frame(el).map(side), at == was {
+        if at.to <= seen.from, at.to > across.lowerBound { across = at.to...across.upperBound; continue }
+        if at.from >= seen.to, at.from < across.upperBound { across = across.lowerBound...at.from; continue }
+      }
+      guard moved else {
+        if scrolls { return true }
         throw cannotScrollPage
       }
-      _ = try comes(deadlineNs) { isThere(el) }
-      try pause(settlesMs, deadlineNs)
     }
     if brought > 0 { return true }
     throw cannotScrollPage

@@ -70,7 +70,8 @@ func endShows(_ el: AXUIElement, of outer: AXUIElement, at edge: Edge, value: (A
 
 /// What lies farthest towards that edge in `el`. Something longer than the view would come into view with its middle, so there it is what lies farthest in
 /// it, and so it is where that sticks out, as from a list in a frame. Nil: there is nothing in it, or only something too long. Of very many only both ends are read.
-func outermost(in el: AXUIElement, at edge: Edge, view: CGRect, value: (AXUIElement, _ attribute: String) -> AnyObject?, frame: (AXUIElement) -> CGRect?) -> AXUIElement? {
+/// `across`: what lies wholly beside this, the other way, is left out.
+func outermost(in el: AXUIElement, at edge: Edge, view: CGRect, across: ClosedRange<Double> = -.infinity ... .infinity, value: (AXUIElement, _ attribute: String) -> AnyObject?, frame: (AXUIElement) -> CGRect?) -> AXUIElement? {
   let seen = along(view, vertical: edge.isVertical)
   func beyond(_ a: Span, _ b: Span, by: Double = 0) -> Bool { edge.place == 1 ? a.to > b.to + by : a.from < b.from - by }
   var best: (el: AXUIElement, span: Span)?
@@ -80,7 +81,8 @@ func outermost(in el: AXUIElement, at edge: Edge, view: CGRect, value: (AXUIElem
     for kid in ends {
       // The columns of a table hold its cells once more, and nothing scrolls to them.
       guard let f = frame(kid), !f.isEmpty, value(kid, kAXRoleAttribute) as? String != kAXColumnRole else { continue }
-      let span = along(f, vertical: edge.isVertical)
+      let span = along(f, vertical: edge.isVertical), side = along(f, vertical: !edge.isVertical)
+      if side.to <= across.lowerBound || side.from >= across.upperBound { continue }
       if far.map({ beyond(span, $0.span) }) != false { far = (kid, span) }
     }
     if let best, best.span.to - best.span.from <= seen.to - seen.from, far.map({ beyond($0.span, best.span, by: 1) }) != true { return best.el }

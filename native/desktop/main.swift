@@ -261,8 +261,8 @@ final class Helper {
       began = left || engine.began
       if left, act.verb == .type || act.verb == .fill { typed = act.text.unicodeScalars.count }
       if act.verb == .key, act.times > 1 { typed = left ? act.times : engine.typed } // what its keys press can be gone after some of them
-      watch.step = engine.step; watch.found = engine.found; watch.row = engine.row
-      let verdict = try judged(watch, left: left, run)
+      if !left, let typed, typed > 0 { throw Refused(.helper, "Only \(typed) of \(act.times) presses went out.") }
+      let verdict = try judged(run) { try watch.verdict(of: engine, left: left) }
       var done = false
       if case .done = verdict { done = true }
       if fieldRoles.contains(aim.role), act.verb == .fill || act.verb == .select || (act.verb == .click && act.button != .right && done) { eyes.went(into: aim) }
@@ -282,8 +282,8 @@ final class Helper {
   }
 
   /// What came of a step that went out. The owner's hand or the end of its time ends only the looking: they refuse the next step, not this one.
-  private func judged(_ watch: Watched, left: Bool, _ run: Run) throws -> Verdict {
-    do { return try watch.verdict(left: left) } catch is Refused where !brake.isEnded(run) { return .sent }
+  private func judged(_ run: Run, _ look: () throws -> Verdict) throws -> Verdict {
+    do { return try look() } catch is Refused where !brake.isEnded(run) { return .sent }
   }
 
   /// What the dashboard is told of a step that was judged by what is different after it; `why` only when that did not prove it.
@@ -452,7 +452,7 @@ final class Helper {
                         pen: Pen(lines: look.lines, gapMs: gap, start: { try still(dragging: false, at: $0) }), comes: (start, end))
       over = true
       guard let before else { throw Refused(.helper, "The step was sent, but nothing was read before it.") }
-      return try answer(try judged(before, left: true, run), act, typed: types ? hands.typed : nil, why: before.why)
+      return try answer(try judged(run) { try before.verdict(left: true) }, act, typed: types ? hands.typed : nil, why: before.why)
     } catch var e as Refused {
       if types { e.typed = hands.typed }
       e.began = hands.began || over

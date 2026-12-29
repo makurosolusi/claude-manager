@@ -28,8 +28,9 @@ func pageTest() -> Never {
   TrialClock.start()
   var out: [String: Bool] = [:]
 
-  /// A date in a page, whose parts note whether they had the focus with each step. `takes`: whether a part takes it.
-  func date(_ start: [Double] = [2, 1, 2026], takes: Bool = true, stopAfter: Int = .max, focused at: Int? = nil, other: Bool = false) -> (verdict: Verdict?, r: Refused?, sent: [String], held: [Bool], focus: String) {
+  /// A date in a page, whose parts note whether they had the focus with each step. `takes`: whether a part takes it, `steals`: whether the page moves it
+  /// to another field after so many steps.
+  func date(_ start: [Double] = [2, 1, 2026], takes: Bool = true, stopAfter: Int = .max, focused at: Int? = nil, other: Bool = false, steals: @escaping (Int) -> Bool = { _ in false }) -> (verdict: Verdict?, r: Refused?, sent: [String], held: [Bool], focus: String) {
     let mac = Program(), parts = start.map { mac.add(kAXIncrementorRole, [kAXValueAttribute: $0, kAXMinValueAttribute: -3.4e38, kAXMaxValueAttribute: 3.4e38], offers: [kAXIncrementAction, kAXDecrementAction]) }
     let el = mac.add("AXDateTimeArea", kids: parts), field = mac.add(kAXTextFieldRole), page = mac.add("AXWebArea", kids: [el, field])
     _ = mac.add(kAXWindowRole, kids: [page])
@@ -41,6 +42,7 @@ func pageTest() -> Never {
     mac.onAct = { part, name in
       held.append(mac.focused == part)
       mac.show(part, kAXValueAttribute, mac.number(part) + (name == kAXIncrementAction ? 1 : -1)); now()
+      if steals(held.count) { mac.focused = field }
     }
     if !takes { mac.noFocus = Set(parts) }
     let got = mac.run(set("2026-02-04"), on: el, web: true) { _ in if held.count >= stopAfter { throw Refused(.paused, "The owner has the mouse.") } }
@@ -54,19 +56,32 @@ func pageTest() -> Never {
   out["4 right already: nothing is written: \(same)"] = same.verdict == reached && same.sent.isEmpty
   out["the brake is asked for the focus too: \(stopped)"] = stopped.r?.code == .paused && stopped.sent == [focus, up]
 
-  /// A list in a page; `more`: rows that come each time its last one is in view, `sticks`: scrolling does nothing.
-  func list(_ rows: Int, more: Int = 0, sticks: Bool = false, frame: Bool = false) -> (mac: Program, el: AXUIElement, top: () -> Double) {
+  // The page hears of a step only while the part has the focus.
+  let stolen = date([1, 1, 2026], steals: { $0 == 1 }), always = date([1, 1, 2026], steals: { _ in true }), short = date(steals: { _ in true })
+  out["11 the page moves the focus once: it is given once more: \(stolen)"] = stolen.verdict == reached && stolen.held == [true, true, true, true]
+  out["11 it moves it after every step: no step goes unheard, and it is not told as done: \(always)"] = always.r == nil && [.sent, .other].contains(always.verdict) && always.held == [true, true]
+  out["11 so does a date that needs no more: \(short)"] = short.verdict == reached && short.held == [true, true, true]
+
+  /// A list in a page; `more`: rows that come each time its last one is in view, `sticks`: scrolling does nothing, `late`: seconds until it shows,
+  /// `skip`: a link far beside it, above all, that `scrolls` or not.
+  func list(_ rows: Int, more: Int = 0, sticks: Bool = false, frame: Bool = false, late: Double = 0, skip: Bool = false, scrolls: Bool = true) -> (mac: Program, el: AXUIElement, top: () -> Double) {
     let mac = Program(), el = mac.add(kAXListRole), group = mac.add(kAXGroupRole, kids: [el]), page = mac.add("AXWebArea", kids: [group]), window = mac.add(kAXWindowRole, kids: [page])
     let view = CGRect(x: 0, y: 40, width: 300, height: 100)
     var all: [AXUIElement] = [], top = 0.0
-    func lay() { for (i, r) in all.enumerated() { mac.frames[r] = CGRect(x: 0, y: view.minY - top + Double(i) * 20, width: 300, height: 20) } }
-    func grow(_ n: Int) { for _ in 0..<n { let r = mac.add(kAXGroupRole, [kAXParentAttribute: el]); all.append(r) }; mac.show(el, kAXChildrenAttribute, all); lay() }
+    let link = mac.add("AXLink", [kAXParentAttribute: el])
+    func lay() {
+      for (i, r) in all.enumerated() { mac.frames[r] = CGRect(x: 0, y: view.minY - top + Double(i) * 20, width: 300, height: 20) }
+      mac.frames[link] = CGRect(x: -9999, y: view.minY - top - 20, width: 100, height: 20)
+    }
+    func grow(_ n: Int) { for _ in 0..<n { let r = mac.add(kAXGroupRole, [kAXParentAttribute: el]); all.append(r) }; mac.show(el, kAXChildrenAttribute, (skip ? [link] : []) + all); lay() }
     mac.frames[el] = view; mac.frames[group] = view
     mac.frames[page] = CGRect(x: 0, y: 0, width: 800, height: 600); mac.frames[window] = mac.frames[page]
     grow(rows)
     mac.onAct = { row, name in
-      guard name == "AXScrollToVisible", !sticks, let i = all.firstIndex(of: row) else { return }
-      top = min(max(top, Double(i + 1) * 20 - view.height), Double(i) * 20); lay()
+      guard name == "AXScrollToVisible", !sticks, row != link || scrolls else { return }
+      let i = all.firstIndex(of: row) ?? 0
+      func go() { top = min(max(top, Double(i + 1) * 20 - view.height), Double(i) * 20); lay() }
+      if late > 0 { TrialClock.after(late, go) } else { go() }
       if more > 0, i == all.count - 1 { TrialClock.after(0.03) { grow(more) } }
     }
     return (mac, frame ? group : el, { top })
@@ -82,6 +97,21 @@ func pageTest() -> Never {
   out["8 a list without an end: ten times, not done: \(on)"] = on.verdict == .sent && endless.mac.sent.count == 10
   let still = list(50, sticks: true), empty = list(0), amount = list(50)
   out["what takes nothing is refused as before"] = [still.mac.run(to("bottom"), on: still.el, web: true), empty.mac.run(to("bottom"), on: empty.el, web: true), amount.mac.run(["verb": "scroll", "dx": 0, "dy": 100], on: amount.el, web: true)].allSatisfy { $0.r?.message == cannotScrollPage.message }
+
+  func timed(_ l: (mac: Program, el: AXUIElement, top: () -> Double), _ edge: String) -> (end: (verdict: Verdict?, r: Refused?), ms: UInt64) {
+    let from = nowNs(), end = l.mac.run(to(edge), on: l.el, web: true)
+    return (end, (nowNs() - from) / 1_000_000)
+  }
+  for late in [0.6, 1.5] {
+    let slow = list(50, late: late), end = timed(slow, "bottom")
+    out["12 a page that answers after \(late) s is judged by what it shows: \(end)"] = end.end.verdict == reached && slow.top() == 900
+  }
+  let stands = timed(list(50, sticks: true), "bottom")
+  out["12 one that stands still is refused after \(stands.ms) ms"] = stands.end.r?.message == cannotScrollPage.message && stands.ms < 2_500
+  for scrolls in [true, false] {
+    let l = list(50, skip: true, scrolls: scrolls), down = timed(l, "bottom"), low = l.top(), up = timed(l, "top")
+    out["13 a link beside the page, which \(scrolls ? "scrolls it" : "does nothing"), is no end of it: \(down) \(up)"] = down.end.verdict == reached && low == 900 && up.end.verdict == reached && l.top() == 0
+  }
 
   /// A window with one or two of a name before 3000 other things, so that never all of it is read.
   func cut(_ same: Int) -> (mac: Program, window: AXUIElement, list: AXUIElement) {
@@ -108,7 +138,62 @@ func pageTest() -> Never {
     desk.add("OKButton", in: desk.page)
     out["10 a window of a program without a default button, sheet \(asSheet)"] = enter(desk.page.el) == nil
   }
+  seenCases(&out)
   tell(out)
+}
+
+/// Pages on a made-up screen that the real eyes find and watch, so that they and not the trial say what the judge is told of them.
+private func seenCases(_ out: inout [String: Bool]) {
+  typealias M = MadeUpZones
+  TrialClock.start()
+  defer { TrialClock.stop() }
+  world.whole = WholeTree(calls: WholeTreeCalls(started: { _ in nil }, chromeLike: { _ in false }, isOn: { _, _ in false }, set: { _, _, _ in .success }))
+  world.secureInput = { false }
+  /// A list of 50 rows in a page, scrolled down from behind. `bar`: where the bar of the page stands before and after, nil when there is none.
+  /// `endless`: ten more rows come with each last one.
+  func down(bar: (from: Double, to: Double)?, endless: Bool = false) -> (verdict: Verdict?, r: Refused?, atEnd: Bool) {
+    let mac = M(), eyes = Eyes(Camera()), whole = CGRect(x: 100, y: 100, width: 700, height: 500), view = CGRect(x: 120, y: 200, width: 300, height: 100)
+    madeUp = mac.screen; world.places = mac.calls
+    let window = mac.add(kAXWindowRole, "Letter", whole, in: mac.app(M.letter)), area = mac.add(kAXScrollAreaRole, "", whole, in: window)
+    mac.app(M.letter).more = [kAXFocusedWindowAttribute: window.el, kAXWindowsAttribute: [window.el] as CFArray]
+    mac.windows = [mac.window(10, M.letter, "Letter", whole)]
+    let el = mac.add(kAXListRole, "Rows", view, in: mac.add("AXWebArea", "", whole, in: area))
+    var scroller: M.Node?
+    if let bar {
+      scroller = mac.add(kAXScrollBarRole, "", CGRect(x: 790, y: 100, width: 10, height: 500), in: area, [kAXValueAttribute: bar.from as CFNumber])
+      area.more[kAXVerticalScrollBarAttribute] = scroller!.el
+    }
+    var top = 0.0
+    func lay() { for (i, row) in el.kids.enumerated() { row.frame = CGRect(x: 120, y: view.minY - top + Double(i) * 20, width: 300, height: 20) } }
+    func grow(_ n: Int) { for _ in 0..<n { _ = mac.add(kAXGroupRole, "", in: el) }; lay() }
+    grow(50)
+    var calls = BehindCalls.macOS
+    calls.actions = { _ in [] }; calls.settable = { _, _ in false }; calls.set = { _, _, _ in .failure }
+    calls.act = { at, name in
+      guard name == "AXScrollToVisible", let i = el.kids.firstIndex(where: { CFEqual($0.el, at) }) else { return .actionUnsupported }
+      top = min(max(top, Double(i + 1) * 20 - view.height), Double(i) * 20); lay()
+      scroller?.more[kAXValueAttribute] = bar!.to as CFNumber
+      if endless, i == el.kids.count - 1 { TrialClock.after(0.03) { grow(10) } }
+      return .success
+    }
+    func atEnd() -> Bool { el.kids.last!.frame!.maxY <= view.maxY }
+    do {
+      eyes.pin = Pin(pid: M.letter, windowId: 10)
+      let v = try eyes.find(Wish(["named": ["name": "Rows"] as Json, "for": "scroll", "wait": 0, "scroll": false])) {}
+      let act = try Act(["snap": (v["snap"] as? Json ?? v)["id"] as? String ?? "", "at": ["ref": 0]].merging(to("bottom")) { $1 })
+      _ = try eyes.look(act)
+      let aim = try eyes.aim(nil), watch = try eyes.watch(act) {}, engine = BehindEngine(calls: calls)
+      let left = try engine.send(Deed(act, front: false), to: aim, still: {}, may: {}, deadlineNs: nowNs() + 8_000_000_000)
+      return (try watch.verdict(of: engine, left: left), nil, atEnd())
+    } catch { return (nil, error as? Refused, atEnd()) }
+  }
+  let short = down(bar: (0, 0.97)), inner = down(bar: (1, 1), endless: true), none = down(bar: nil), never = down(bar: nil, endless: true)
+  out["14 the bar of the page stays short of its end, the last thing is in view: \(short)"] = short.verdict == reached && short.atEnd
+  out["15 the page is at its end all along, the list in it is not: \(inner)"] = inner.verdict == .sent && !inner.atEnd
+  let along = down(bar: (0.9, 1), endless: true)
+  out["15 the page goes to its end with it, the list in it does not: \(along)"] = along.verdict == .sent && !along.atEnd
+  out["16 no bar to read, the last thing is in view: \(none)"] = none.verdict == reached && none.atEnd
+  out["16 no bar to read and no end: \(never)"] = never.verdict == .sent && !never.atEnd
 }
 
 // MARK: a page of WebKit
@@ -181,8 +266,7 @@ private func askPage(_ view: WKWebView) -> [String: Bool] {
       let act = try Act(v.merging(["snap": "s", "at": ["ref": 0]]) { $1 }), engine = BehindEngine(), aim = Aim(pid: getpid(), window: 7, role: axValue(el, kAXRoleAttribute) as? String ?? "", web: true, el: el)
       let watch = try Watched(Want(act), of: Subject(pid: getpid(), window: 7, el: el, web: true, behind: true), calls: witness, ledgers: Ledgers()) {}
       let left = try engine.send(Deed(act, front: false), to: aim, still: {}, may: {}, deadlineNs: nowNs() + 9_000_000_000)
-      watch.step = engine.step; watch.row = engine.row; watch.found = engine.found
-      return (try watch.verdict(left: left), nil)
+      return (try watch.verdict(of: engine, left: left), nil)
     } catch { return (nil, error as? Refused) }
   }
   /// A field is set while `focus` has the focus: the events, and who has the focus then.
