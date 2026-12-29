@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Act, AskDetail, DesktopStatus, Which } from "../../desktop/desktop.types.ts";
 import { words } from "../../lang/lang.ts";
 import type { LightboxImage } from "@/components/chat.lightbox.tsx";
+import { writeRequest } from "./api.write.ts";
 import { fmtClock } from "./format.ts";
 import { call, ManagersApiError } from "./managers.client.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
@@ -44,13 +45,36 @@ async function installService(): Promise<void> {
   if (!settled.install(s)) throw new Error(SERVICE_SAY().late(SERVICE_SAY().install));
 }
 
-/** `call` sends no page token on a GET, and the status route wants one. */
-const pageRequest: typeof call = async <T,>(method: Parameters<typeof call>[0], path: string, body?: unknown): Promise<T> => {
-  if (method !== "GET") return call<T>(method, path, body);
-  const res = await withToken((token) => fetch(path, { cache: "no-store", headers: token ? { "X-CM-Token": token } : {} }));
+/** `call` sends no page token on a GET, and the status route wants one. It also holds a write until the page's data is read again; a Stop goes at once. */
+const pageRequest: typeof call = async <T,>(method: Parameters<typeof call>[0], path: string, body?: unknown, signal?: AbortSignal): Promise<T> => {
+  if (method !== "GET" && path !== `${BASE}/stop`) return call<T>(method, path, body, signal);
+  const send = () => withToken((token) => fetch(path, {
+    method,
+    signal,
+    ...(method === "GET" && { cache: "no-store" as const }),
+    headers: { ...(token && { "X-CM-Token": token }), ...(body !== undefined && { "Content-Type": "application/json" }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }));
+  const res = await (method === "GET" ? send() : writeRequest(send));
   if (!res.ok) throw new ManagersApiError(method, path, res.status, await res.text());
   return (await res.json()) as T;
 };
+
+/** After this long without an answer a Stop is given up, so he can press it again. */
+export const STOP_WAIT_MS = 5_000;
+
+/** `go`, rejected and aborted after `ms`; an answer that comes later goes nowhere. */
+function within<T>(ms: number, go: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const ctrl = new AbortController();
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      ctrl.abort();
+      reject(new Error(`no answer in ${ms} ms`));
+    }, ms);
+  });
+  return Promise.race([go(ctrl.signal), late]).finally(() => clearTimeout(timer));
+}
 
 export const SAY = words(
   {
@@ -69,7 +93,7 @@ export const SAY = words(
     dead: (what: string) => `macOS did not accept the switch for ${what}. Press Put it right, then turn the switch on once more.`,
     ready: "Ready. No agent is using it.", working: (agent: string) => `${agent} is using the Mac.`,
     workingBehind: (agent: string, app: string) => `${agent} is working in ${app}, behind your windows. You can keep using the Mac.`,
-    paused: "You have the mouse. The agent is waiting.", stopped: "Stopped. No agent can use the Mac.",
+    paused: "You have the mouse. The agent is waiting.", stopped: "Stopped. No agent can use the Mac.", stopping: "Stopping…",
     away: (app: string) => `The ${app} window is minimised, hidden or on another desktop. The agent is waiting for it.`,
     locked: "The Mac is locked. The agent waits until you unlock it.",
     question: (verb: string, name: string, app: string) => `${verb} "${name}" in ${app}?`,
@@ -126,7 +150,7 @@ export const SAY = words(
     dead: (what) => `macOS belum menerima sakelar ${what}. Tekan Bereskan, lalu nyalakan sakelarnya sekali lagi.`,
     ready: "Siap. Belum ada agent yang memakainya.", working: (agent) => `${agent} sedang memakai Mac.`,
     workingBehind: (agent, app) => `${agent} sedang bekerja di ${app}, di belakang jendela Anda. Mac tetap bisa Anda pakai.`,
-    paused: "Mouse sedang Anda pakai. Agent menunggu.", stopped: "Dihentikan. Tidak ada agent yang bisa memakai Mac.",
+    paused: "Mouse sedang Anda pakai. Agent menunggu.", stopped: "Dihentikan. Tidak ada agent yang bisa memakai Mac.", stopping: "Menghentikan…",
     away: (app) => `Jendela ${app} sedang diciutkan, disembunyikan, atau ada di layar lain. Agent menunggunya.`,
     locked: "Mac terkunci. Agent menunggu sampai Anda membukanya.",
     question: (verb, name, app) => `${verb} "${name}" di ${app}?`,
@@ -262,7 +286,7 @@ export const pollMs = (s: DesktopStatus | null): number =>
   s && (s.state === "needs-grant" || s.state === "working" || s.state === "asking" || s.state === "paused") ? FAST_MS : SLOW_MS;
 
 /** The page's state outside React: one read at a time, one request per action, and no old read over a newer answer. */
-export function createDesktopStore(request: typeof call = pageRequest, install: () => Promise<void> = installService) {
+export function createDesktopStore(request: typeof call = pageRequest, install: () => Promise<void> = installService, stopWaitMs = STOP_WAIT_MS) {
   let view: DesktopView = { status: null, stale: false, old: false, pending: new Set(), opened: null, note: null, setupError: null };
   const listeners = new Set<() => void>();
   let epoch = 0;
@@ -312,19 +336,17 @@ export function createDesktopStore(request: typeof call = pageRequest, install: 
     if (view.pending.has(action)) return;
     if (action === "setup") return setUp();
     epoch++;
-    const s = view.status;
     set({
       pending: new Set(view.pending).add(action),
       note: null,
       setupError: null,
       ...(body && "which" in body && { opened: body.which }),
-      // Stop shows at once; the answer, or the next read, says what is true.
-      ...(action === "stop" && s && { status: { ...s, state: "stopped", user: null, since: null, queue: [], action: null, ask: null, halted: null } }),
     });
     let note: DesktopView["note"] = null;
     let answer: Partial<DesktopStatus> | null = null;
+    const send = (signal?: AbortSignal) => request<Partial<DesktopStatus>>("POST", `${BASE}/${action}`, body ?? {}, signal);
     try {
-      answer = await request<Partial<DesktopStatus>>("POST", `${BASE}/${action}`, body ?? {});
+      answer = await (action === "stop" ? within(stopWaitMs, send) : send());
     } catch (e) {
       const conflict = e instanceof ManagersApiError && e.status === HTTP_CONFLICT;
       console.warn(`desktop ${action} failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -334,8 +356,9 @@ export function createDesktopStore(request: typeof call = pageRequest, install: 
     epoch++;
     const pending = new Set(view.pending);
     pending.delete(action);
-    // A Stop that did not arrive: show what was there, not "Stopped".
-    set({ pending, ...(note === "stop-failed" && { status: s }) });
+    // A Stop without an answer says so before the read, which may hang like it did.
+    set({ pending, ...(note === "stop-failed" && { note }) });
+    if (note === "stop-failed") return refresh();
     if (answer?.state) take(answer as DesktopStatus);
     else {
       // `allow` on this Mac answers `{card:true}`, not a status.

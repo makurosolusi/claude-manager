@@ -49,10 +49,13 @@ export function DesktopScreen({ view, run, now, lineLost = false, privacy }: { v
   // With a permission missing no agent can work; only a live view still shows something without Accessibility.
   const blind = !!s?.lost && !(s.canWatch && s.lost === "ax" && s.grants.screen);
   const escOnly = lineLost && !!s && HELD.has(s.state);
+  // "Stopped" is the server's word alone; until then the question takes no answer either.
+  const stopping = view.pending.has("stop");
+  const askView = stopping ? { ...view, pending: new Set(view.pending).add("answer") } : view;
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={t.title} icon={NAV_ICON.desktop}
-        description={s && <span className="break-words">{sentence(s, view.opened)}</span>}
+        description={s && <span className="break-words">{stopping ? t.stopping : sentence(s, view.opened)}</span>}
         actions={s && <MainButton view={view} run={run} onTurnOff={() => setAskOff(true)} />} />
       {view.old && <NoticeBar tone="warning">{t.old}</NoticeBar>}
       {escOnly && <NoticeBar tone="warning">{t.lineLost}</NoticeBar>}
@@ -69,7 +72,7 @@ export function DesktopScreen({ view, run, now, lineLost = false, privacy }: { v
             {s.state === "off" && <ButtonRow label={t.turnOn} text={t.offNext} busy={view.pending.has("enable")} onClick={() => run("enable")} />}
             {s.state === "unsupported" && <p className="text-sm">{t.unsupportedNext}</p>}
             <DesktopWho status={s} view={view} run={run} />
-            {s.state === "asking" && s.ask && <DesktopAsk ask={s.ask} canAnswer={s.canAnswer} view={view} run={run} />}
+            {s.state === "asking" && s.ask && <DesktopAsk ask={s.ask} canAnswer={s.canAnswer} view={askView} run={run} />}
             {setupRows(s).length > 0 && <DesktopSetup status={s} view={view} run={run} />}
             {!idle && !blind && s.state !== "needs-grant" && <DesktopPicture status={s} now={now} privacy={privacy} />}
           </CardContent>

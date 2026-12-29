@@ -10,7 +10,8 @@ import { detailLine } from "../src/server/desktop.say.ts";
 import { BrowserCanvas } from "../src/web/components/browser.canvas.lazy.tsx";
 import { DesktopPicture } from "../src/web/components/desktop.stage.tsx";
 import { DesktopScreen } from "../src/web/pages/desktop.page.tsx";
-import { loadSession } from "../src/web/lib/api.write.ts";
+import { awaitRead } from "../src/web/lib/api.store.ts";
+import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
 import { createDesktopStore, SAY } from "../src/web/lib/desktop.ts";
 import { fmtClock } from "../src/web/lib/format.ts";
 import type { SocketLike } from "../src/web/lib/managers.socket.ts";
@@ -102,6 +103,55 @@ test("403 twice shows the note and asks no third time", async () => {
 
   expect(reads.map((r) => r.status)).toEqual([403, 403]);
   expect(store.get().stale).toBe(true);
+});
+
+/** A page whose token is out of date; `post` answers each Stop that carries the new one. */
+async function stopPage(post: () => Promise<Response>, session: () => Promise<Response>) {
+  const sent: { url: string; token: string | undefined }[] = [];
+  let token = "old-token";
+  console.warn = () => {};
+  globalThis.fetch = (async (input: string, init?: RequestInit) => {
+    if (input === "/api/session") return token === "old-token" ? Response.json({ token, readOnly: false }) : session();
+    if (init?.method !== "POST") return Response.json(off);
+    const given = (init.headers as Record<string, string>)["X-CM-Token"];
+    sent.push({ url: input, token: given });
+    if (given === "new-token") return post();
+    token = "new-token";
+    return Response.json({ error: "invalid token" }, { status: 403 });
+  }) as typeof fetch;
+  resetSession();
+  await loadSession();
+  return sent;
+}
+const newSession = async () => Response.json({ token: "new-token", readOnly: false });
+
+test("Stop goes at once, without waiting for reads, and once more with a new token", async () => {
+  const sent = await stopPage(async () => Response.json({ ...off, state: "stopped" }), newSession);
+  const release = awaitRead();
+  try {
+    const store = createDesktopStore();
+    const before = Date.now();
+    await store.run("stop");
+    expect(Date.now() - before).toBeLessThan(1_000);
+    expect(sent).toEqual([{ url: "/api/desktop/stop", token: "old-token" }, { url: "/api/desktop/stop", token: "new-token" }]);
+    expect(store.get().status?.state).toBe("stopped");
+    expect(store.get().note).toBeNull();
+  } finally {
+    release();
+  }
+});
+
+test("the time limit covers reading the token again, and nothing is sent after it", async () => {
+  let give!: (r: Response) => void;
+  const sent = await stopPage(async () => Response.json({ ...off, state: "stopped" }), () => new Promise((r) => (give = r)));
+  const store = createDesktopStore(undefined, undefined, 30);
+  await store.refresh();
+  await store.run("stop");
+  expect(store.get().note).toBe("stop-failed");
+  give(await newSession());
+  await Bun.sleep(10);
+  expect(store.get().status?.state).not.toBe("stopped");
+  expect(store.get().pending.size).toBe(0);
 });
 
 test("the last picture is let in as the page's <img> asks for it, without a token in the address", async () => {

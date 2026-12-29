@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { DesktopStatus, State } from "../src/desktop/desktop.types.ts";
 import { setCurrentLang, type Lang } from "../src/lang/lang.ts";
 import { preloadAt, renderPage } from "../src/web/app.routes.tsx";
-import { createDesktopStore, pollMs, type DesktopView } from "../src/web/lib/desktop.ts";
+import { createDesktopStore, pollMs, STOP_WAIT_MS, type DesktopView } from "../src/web/lib/desktop.ts";
 import { fmtClock } from "../src/web/lib/format.ts";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
 import { DesktopScreen } from "../src/web/pages/desktop.page.tsx";
@@ -271,11 +271,14 @@ describe("failures", () => {
 
 /** A fake server: each call waits until the test settles it. */
 function fake() {
-  const calls: { method: string; path: string; body: unknown; ok: (v: unknown) => void; fail: (status: number) => void }[] = [];
-  const request = (method: string, path: string, body?: unknown) =>
-    new Promise((ok, reject) => calls.push({ method, path, body, ok, fail: (s) => reject(new ManagersApiError("POST", path, s, "x")) }));
-  return { calls, store: createDesktopStore(request as Parameters<typeof createDesktopStore>[0]) };
+  const calls: { method: string; path: string; body: unknown; signal?: AbortSignal; ok: (v: unknown) => void; fail: (status: number) => void }[] = [];
+  const request = (method: string, path: string, body?: unknown, signal?: AbortSignal) =>
+    new Promise((ok, reject) => calls.push({ method, path, body, signal, ok, fail: (s) => reject(new ManagersApiError("POST", path, s, "x")) }));
+  return { calls, store: createDesktopStore(request as Parameters<typeof createDesktopStore>[0], undefined, STOP_LIMIT) };
 }
+/** The store's time limit for a Stop in these tests. */
+const STOP_LIMIT = 30;
+const overLimit = () => new Promise((r) => setTimeout(r, STOP_LIMIT * 2));
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const loaded = async (s: DesktopStatus) => {
   const f = fake();
@@ -286,30 +289,113 @@ const loaded = async (s: DesktopStatus) => {
 };
 
 describe("store", () => {
-  test("Stop twice sends one request, shows Stopped at once, and an older read cannot undo it", async () => {
+  const STOPPED = { en: "Stopped. No agent can use the Mac.", id: "Dihentikan. Tidak ada agent yang bisa memakai Mac." };
+  const STOPPING = { en: "Stopping…", id: "Menghentikan…" };
+  const STOP_BUTTON = /<button[^>]*aria-busy="true"[^>]*>(?:(?!<\/button>).)*(?:Stop|Hentikan)<\/button>/;
+
+  for (const lang of ["en", "id"] as const) {
+    test(`Stop in ${lang}: Stopping until the answer, one request, and an older read changes nothing`, async () => {
+      setCurrentLang(lang);
+      const { calls, store } = await loaded(status({ state: "working", ...held }));
+      void store.refresh();
+      void store.run("stop");
+      void store.run("stop");
+      expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["GET /api/desktop", "GET /api/desktop", "POST /api/desktop/stop"]);
+      const stopping = () => {
+        const html = draw(store.get());
+        expect(html).toContain(STOPPING[lang]);
+        expect(html).not.toContain(STOPPED[lang]);
+        expect(html).toMatch(STOP_BUTTON);
+        expect(store.get().status!.state).toBe("working");
+      };
+      stopping();
+      calls[1]!.ok(status({ state: "working", ...held }));
+      await settle();
+      stopping();
+      calls[2]!.ok(status({ state: "stopped" }));
+      await settle();
+      expect(store.get().pending.size).toBe(0);
+      expect(draw(store.get())).toContain(STOPPED[lang]);
+      expect(draw(store.get())).not.toContain(STOPPING[lang]);
+      setCurrentLang("en");
+    });
+  }
+  test("a Stop with no answer is given up: the note, the old status, and a button that works", async () => {
+    setCurrentLang("en");
     const { calls, store } = await loaded(status({ state: "working", ...held }));
-    void store.refresh();
     void store.run("stop");
-    void store.run("stop");
-    expect(store.get().status!.state).toBe("stopped");
-    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["GET /api/desktop", "GET /api/desktop", "POST /api/desktop/stop"]);
-    calls[1]!.ok(status({ state: "working", ...held }));
-    await settle();
-    expect(store.get().status!.state).toBe("stopped");
-    calls[2]!.ok(status({ state: "stopped" }));
-    await settle();
+    await overLimit();
+    // The read after it hangs like the Stop did; the note does not wait for it.
+    expect(store.get()).toMatchObject({ status: { state: "working" }, note: "stop-failed" });
     expect(store.get().pending.size).toBe(0);
+    expect(calls[1]!.signal!.aborted).toBe(true);
+    const html = draw(store.get());
+    expect(html).toContain("Stop did not work. Press Stop again, or press Esc on the Mac.");
+    expect(html).toContain("is using the Mac.");
+    expect(html).not.toContain("Stopped.");
+    expect(html).not.toContain('aria-busy="true"');
+    calls[1]!.ok(status({ state: "stopped" })); // late: changes nothing
+    await settle();
+    expect(store.get()).toMatchObject({ status: { state: "working" }, note: "stop-failed" });
+    void store.run("stop");
+    const again = calls.at(-1)!;
+    expect(`${again.method} ${again.path}`).toBe("POST /api/desktop/stop");
+    again.ok(status({ state: "stopped" }));
+    await settle();
+    expect(store.get().note).toBeNull();
+    expect(draw(store.get())).toContain(STOPPED.en);
+    expect(draw(store.get())).not.toContain("Stop did not work");
   });
-  test("a Stop that fails shows what is true and what to do", async () => {
+  test("a late answer of a given-up Stop does not settle the next one", async () => {
+    const { calls, store } = await loaded(status({ state: "working", ...held }));
+    void store.run("stop");
+    await overLimit();
+    void store.run("stop");
+    calls[1]!.ok(status({ state: "stopped" }));
+    await settle();
+    expect(store.get().status!.state).toBe("working");
+    expect(store.get().pending.has("stop")).toBe(true);
+    calls.at(-1)!.ok(status({ state: "stopped" }));
+    await settle();
+  });
+  test("only Stop has the time limit", async () => {
+    const { calls, store } = await loaded(status({ state: "stopped" }));
+    void store.run("allow");
+    await overLimit();
+    expect(store.get().pending.has("allow")).toBe(true);
+    expect(calls[1]!.signal).toBeUndefined();
+    expect(STOP_WAIT_MS).toBe(5_000);
+  });
+  test("a Stop that fails at once says so at once, and the note goes when a read shows it did stop", async () => {
+    setCurrentLang("en");
     const { calls, store } = await loaded(status({ state: "working", ...held }));
     void store.run("stop");
     calls[1]!.fail(500);
     await settle();
-    expect(store.get().status!.state).toBe("working");
-    calls[2]!.ok(status({ state: "working", ...held }));
-    await settle();
     expect(store.get()).toMatchObject({ status: { state: "working" }, note: "stop-failed" });
     expect(draw(store.get())).toContain("press Esc on the Mac");
+    calls[2]!.ok(status({ state: "stopped" }));
+    await settle();
+    expect(store.get()).toMatchObject({ status: { state: "stopped" }, note: null });
+  });
+  test("while Stop is on its way the question cannot be answered, and a lost line still says Esc", async () => {
+    setCurrentLang("en");
+    const { store } = await loaded(status({ state: "asking", ask, canAnswer: true, ...held }));
+    void store.run("stop");
+    const html = renderToStaticMarkup(<DesktopScreen view={store.get()} run={() => {}} now={NOW} lineLost />);
+    for (const label of ["Yes, this once", "No"]) expect(html).toMatch(new RegExp(`<button[^>]* disabled=""[^>]*>${label}</button>`));
+    expect(html).toContain("Stopping…");
+    expect(html).toContain("To stop the agent, press Esc on the Mac.");
+    await overLimit();
+    expect(draw(store.get())).not.toMatch(/<button[^>]* disabled=""[^>]*>No<\/button>/);
+  });
+  test("Stop before the first status is no error", async () => {
+    const { calls, store } = fake();
+    const done = store.run("stop");
+    expect(draw(store.get())).not.toContain("Stopped");
+    calls[0]!.ok(status({ state: "stopped" }));
+    await done;
+    expect(store.get().status!.state).toBe("stopped");
   });
   test("a failed read keeps the last state; a 404 marks an old server", async () => {
     const { calls, store } = await loaded(status());
