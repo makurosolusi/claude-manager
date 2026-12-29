@@ -224,6 +224,58 @@ and a plain Open/Save panel.
 chat ask. "Replace?" always asks. Proof when saving: the file exists with a new time. A panel shown as a list without a readable name → unsure.
 **Scenes:** drag-across A, **drag-across-dead** A, panel-open A, panel-save A, read-long ASW.
 
+### Decided for piece 4 (29 Dec)
+
+Where this differs from the text above, this counts.
+
+**Grammar.**
+
+| Step | Meaning |
+|---|---|
+| `drag "foto.png" in desktop to "Notes" in "Letter.rtf"` | each end with its own place; both are said or neither. `drag "a" to "b" in "X"` stays: both in X. A place after the start only → refused: "Say where the drag ends too: … to "b" in "Letter"." |
+| `drag "foto.png" in desktop to window "Letter.rtf"`, `… to desktop` | into the middle of that window's content, as a person drops a file "into the window" |
+| `file "/Users/x/foto.png"` | answers the Open or Save window in front: chooses this file, or saves under this name in this folder. Absolute, or from `~/` |
+| `read`, `read "Notes"`, `read 12`, with `--from 20000` and `in "Title"` | the whole text of the document, page, table or list at work, or of that element, also what is not in view. In front and behind |
+
+`see --all` is dropped: `read` tells what a list or a page holds, and a step finds a button out of view by its name anyway.
+
+**Wire, server → helper.**
+
+```ts
+find   += toOn?: On; to?: Named | { middle: true }     // the second node lies in that window; a window too, not only a zone
+Probe  += end?: Front                                    // the program and window the drag ends in; missing: the same window
+Act    += { verb: "file"; snap; path: string }           // done whole by the helper, as `pick` on a pop-up is
+Probe  += panel?: { kind: "open" | "save"; button: string }   // only for `file`; missing: there is no such window
+Probe  += category?: string                              // LSApplicationCategoryType, for `file` (the program at work) and a drag across (the end)
+read   { named?: Named; at?: { ref }; snap?; from?: number; on?; behind? } → { text: string; more?: number }   // more: characters left
+act answer of `file` += asks? as after `close`           // "already exists, replace it?": read out, not answered
+```
+
+**The end is raised first, then the start**, so that both can be seen; the desktop and the Dock are never raised. A drag across is front only. Another end window under the point than the one that was judged, or one that moved → back to the
+start, then let go: `changed`.
+
+**One rule for what leaves a program** (`file` with an Open window, and a drag into another program):
+
+| Where it goes | Verdict |
+|---|---|
+| never-program, password field | refused, at both ends |
+| protected program | asks, at either end |
+| Trash | asks |
+| browser, mail, chat: known ids, or category `social-networking` | asks `send`: "foto.png" to Google Chrome |
+| no category, and not from Apple | asks the same |
+| everything else: Finder, text programs, pictures, tables … | goes |
+| `file` with a Save window | goes; what it asks afterwards is not answered |
+
+The question names both ends, or the whole path of the file. Each of these is part of the yes key.
+
+**How `file` is done:** the panel is found by its identifier (`open-panel`, `save-panel`), as macOS's own tests find it. cmd+shift+g, wait ≤ 3 s for the one new field, write the path, read it back, Enter, wait until that sheet is gone. Open: its default
+button must be enabled, else "This file cannot be chosen here."; Save: the name goes into the name field and is read back. Then the default button. Proof: the panel is gone (`windowGone`); a new question instead → `asks`. No check of the file on the
+disk by the helper: reading his folders could bring up a question of macOS.
+
+**How `read` is done:** a text field by `AXStringForRange` in parts; a page by its text markers, the way a screen reader does it, and only without them element by element; a table or list row by row, cells with a tab between them; anything else the texts
+in reading order. Without a name: the document or page of the window, else the text or list that has the keyboard, else everything in the window. At most 20,000 characters in one answer and 5 s. Password fields are left out and said so. The text goes to
+the agent only: never to a log, the audit, the page or a note.
+
 ## Piece 5: everyday tasks
 
 docs/plans/desktop-everyday-tasks-t2081.md; being built beside piece 1, since it shares no file with it.
