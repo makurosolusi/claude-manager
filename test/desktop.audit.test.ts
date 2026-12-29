@@ -23,6 +23,8 @@ test("one line per action in the policy audit; typed text only as its length", (
   expect(auditDesktop({ verb: "type", decision: "allow", agent: { id: "a-1", name: "Ana" }, app: "Mail", typed: 12 })).toBeNull();
   expect(auditDesktop({ verb: "click", decision: "ask", agent: null, app: "Mail", note: "send" })).toBeNull();
   expect(auditDesktop({ verb: "app", decision: "allow", agent: null, app: "Notes" })).toBeNull();
+  expect(auditDesktop({ verb: "click", decision: "allow", agent: null, app: "Dock", place: "dock" })).toBeNull();
+  expect(rows()[3].detail.command).toBe("click in dock");
   expect(rows()[2]).toMatchObject({ decision: "allow", rule: "desktop:app", detail: { target: "Notes", command: "app" } });
   expect(rows()[0]).toMatchObject({ role: "desktop", cap: "desktop", decision: "allow", rule: "desktop:type", session_id: "a-1", detail: { agent: "Ana", target: "Mail", command: "type typed 12 characters" } });
   expect(rows()[1]).toMatchObject({ decision: "ask", session_id: null, detail: { target: "Mail", command: "click send" } });

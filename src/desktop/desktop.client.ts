@@ -1,7 +1,7 @@
 import { connect, type Socket } from "node:net";
 import { type Ran, runTool } from "../secrets/secrets.run.ts";
 import { DESKTOP_BUNDLE_ID, desktopSocketPath } from "./desktop.install.ts";
-import type { Reason } from "./desktop.types.ts";
+import type { NearBy, Reason } from "./desktop.types.ts";
 
 // The dashboard's side of the helper socket (docs/plans/desktop-build-t2081.md, sections 3 and 11): each frame is a 4-byte
 // big-endian length plus UTF-8 JSON. Connecting starts the helper (launchd socket activation). A call is never retried.
@@ -10,7 +10,7 @@ import type { Reason } from "./desktop.types.ts";
 export const FRAME_MAX = 8 * 1024 * 1024;
 export const CALL_TIMEOUT_MS = {
   hello: 3000, grants: 3000, "ask-grant": 3000, see: 5000, probe: 2000, act: 9000, frame: 3000, card: 2000, "card-close": 2000, stop: 1000, resume: 1000, quit: 1000,
-  front: 3000, find: 5000, settle: 2000, cancel: 1000, release: 1000,
+  front: 3000, find: 5000, settle: 2000, cancel: 1000, release: 1000, place: 5000, screen: 9000,
 } as const;
 export type HelperMethod = keyof typeof CALL_TIMEOUT_MS;
 
@@ -22,13 +22,11 @@ export type HelperEvent =
   | { ev: "card"; ask: string; yes: boolean }
   | { ev: "gone" };
 
-/** An element that nearly fits a name. */
-type Near = { kind: string; name: string };
 const NEAR_MAX = 8;
 
 /** A refused or failed call; `typed` is how many characters were typed before it stopped. */
 export class HelperError extends Error {
-  readonly near?: Near[];
+  readonly near?: NearBy[];
   /** A button or key went out, or may have. */
   readonly began?: true;
   /** The helper itself said so; without it no answer came. */
@@ -37,7 +35,7 @@ export class HelperError extends Error {
   readonly app?: string;
   /** Of `ambiguous`: the window was too large to be read whole. */
   readonly partly?: true;
-  constructor(public code: Reason, message: string, public typed?: number, more: { near?: Near[]; began?: true; answered?: true; app?: string; partly?: true } = {}) {
+  constructor(public code: Reason, message: string, public typed?: number, more: { near?: NearBy[]; began?: true; answered?: true; app?: string; partly?: true } = {}) {
     super(message);
     this.name = "HelperError";
     if (more.partly) this.partly = true;
@@ -49,11 +47,14 @@ export class HelperError extends Error {
 }
 
 /** `near`, `began`, `partly` and `app` of a refusal; anything of another shape is left out. */
-function moreOf(reply: Record<string, unknown>): { near?: Near[]; began?: true; partly?: true; app?: string } {
+function moreOf(reply: Record<string, unknown>): { near?: NearBy[]; began?: true; partly?: true; app?: string } {
   const near = (Array.isArray(reply.near) ? reply.near : [])
-    .filter((n): n is Near => typeof n?.kind === "string" && typeof n.name === "string")
+    .filter((n) => typeof n?.kind === "string" && typeof n.name === "string")
     .slice(0, NEAR_MAX)
-    .map(({ kind, name }) => ({ kind, name }));
+    .map((n): NearBy => {
+      const texts = (["app", "bundleId", "at", "size"] as const).filter((k) => typeof n[k] === "string").map((k) => [k, n[k]]);
+      return { kind: n.kind, name: n.name, ...Object.fromEntries(texts), ...(Number.isInteger(n.nth) ? { nth: n.nth } : {}) };
+    });
   return { ...(near.length ? { near } : {}), ...(reply.began === true ? { began: true } : {}), ...(reply.partly === true ? { partly: true } : {}), ...(typeof reply.app === "string" ? { app: reply.app } : {}) };
 }
 

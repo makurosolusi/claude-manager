@@ -74,15 +74,17 @@ export const SAY = words(
     locked: "The Mac is locked. The agent waits until you unlock it.",
     question: (verb: string, name: string, app: string) => `${verb} "${name}" in ${app}?`,
     doing: (verb: string, name: string, app: string) => (name ? `${verb} "${name}" in ${app}` : `${verb} in ${app}`),
-    bare: { type: "Type", fill: "Type", hover: "Point", draw: "Draw", set: "Set a control", select: "Select text", pick: "Choose" } as Partial<Record<Act["verb"], string>>,
-    looking: (app: string) => `Looking at ${app}`, opening: (app: string) => `Opening ${app}`,
+    bare: { type: "Type", fill: "Type", hover: "Point", draw: "Draw", set: "Set a control", select: "Select text", pick: "Choose", window: "Arrange a window" } as Partial<Record<Act["verb"], string>>,
+    looking: (app: string) => (app ? `Looking at ${app}` : "Looking at the whole screen"), opening: (app: string) => `Opening ${app}`,
     waitingFor: (name: string, app: string) => (name ? `Waiting for "${name}" in ${app}` : `Waiting in ${app}`),
     step: (n: number, of: number) => `Step ${n} of ${of}`,
     waiting: "An agent is waiting for your answer.",
     askHidden: "The agent is asking you. Answer on the card on this Mac.",
     onCard: "Answer on the card on this Mac.",
     detailLine: ({ kind, text }: AskDetail) => kind === "text" ? `Text: “${text}”` : kind === "keys" ? `How: ${text}` : kind === "value" ? `Choice: ${text}` : `To: ${text}`,
-    verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in", set: "Set", select: "Select text in", pick: "Choose in", choose: "Choose" } satisfies Record<Act["verb"], string>,
+    verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in", set: "Set", select: "Select text in", pick: "Choose in", choose: "Choose", window: "Close the window" } satisfies Record<Act["verb"], string>,
+    /** Only closing a window is ever asked; what goes on without a question is any arranging (`bare`). */
+    closes: "Close a window",
     turnOn: "Turn on", turnOff: "Turn off", tryAgain: "Try again", stop: "Stop", allowAgain: "Allow again", yes: "Yes, this once", no: "No",
     open: "Open settings", openFor: (what: string) => `Open settings for ${what}`, repair: "Put it right", repairFor: (what: string) => `Put ${what} right`,
     permission: { ax: "Accessibility", screen: "Screen Recording" } satisfies Record<Which, string>,
@@ -128,15 +130,16 @@ export const SAY = words(
     locked: "Mac terkunci. Agent menunggu sampai Anda membukanya.",
     question: (verb, name, app) => `${verb} "${name}" di ${app}?`,
     doing: (verb, name, app) => (name ? `${verb} "${name}" di ${app}` : `${verb} di ${app}`),
-    bare: { type: "Ketik", fill: "Ketik", hover: "Arahkan", draw: "Gambar", set: "Atur kontrol", select: "Pilih teks", pick: "Pilih" },
-    looking: (app) => `Melihat ${app}`, opening: (app) => `Membuka ${app}`,
+    bare: { type: "Ketik", fill: "Ketik", hover: "Arahkan", draw: "Gambar", set: "Atur kontrol", select: "Pilih teks", pick: "Pilih", window: "Atur jendela" },
+    looking: (app) => (app ? `Melihat ${app}` : "Melihat seluruh layar"), opening: (app) => `Membuka ${app}`,
     waitingFor: (name, app) => (name ? `Menunggu "${name}" di ${app}` : `Menunggu di ${app}`),
     step: (n, of) => `Langkah ${n} dari ${of}`,
     waiting: "Agent menunggu jawaban Anda.",
     askHidden: "Agent bertanya kepada Anda. Jawab di kartu yang muncul di layar Mac ini.",
     onCard: "Jawab di kartu yang muncul di layar Mac ini.",
     detailLine: ({ kind, text }) => kind === "text" ? `Teks: “${text}”` : kind === "keys" ? `Cara: ${text}` : kind === "value" ? `Pilihan: ${text}` : `Ke: ${text}`,
-    verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di", set: "Atur", select: "Pilih teks di", pick: "Pilih di", choose: "Pilih" },
+    verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di", set: "Atur", select: "Pilih teks di", pick: "Pilih di", choose: "Pilih", window: "Tutup jendela" },
+    closes: "Tutup jendela",
     turnOn: "Nyalakan", turnOff: "Matikan", tryAgain: "Coba lagi", stop: "Hentikan", allowAgain: "Izinkan lagi", yes: "Ya, sekali ini", no: "Tidak",
     open: "Buka pengaturan", openFor: (what) => `Buka pengaturan ${what}`, repair: "Bereskan", repairFor: (what) => `Bereskan ${what}`,
     permission: { ax: "Aksesibilitas", screen: "Perekaman Layar" },
@@ -223,7 +226,8 @@ function doingLine(verb: Act["verb"], name: string, app: string): string {
 export function askLine(verb: Act["verb"], name: string, app: string): string {
   const t = SAY();
   const shown = ownName(name, app);
-  return shown ? t.question(t.verb[verb], shown, app) : `${doingLine(verb, "", app)}?`;
+  if (shown) return t.question(t.verb[verb], shown, app);
+  return `${verb === "window" ? t.doing(t.closes, "", app) : doingLine(verb, "", app)}?`;
 }
 
 /** What the agent is doing now, after its place in the list it sent. */

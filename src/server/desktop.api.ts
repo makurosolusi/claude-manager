@@ -1,6 +1,6 @@
 import { OLD_DASHBOARD } from "../desktop/desktop.controls.ts";
-import { badAppName, badInput, badSteps } from "../desktop/desktop.gate.ts";
-import type { Act, Agent, AgentCall, Box, DesktopStatus, Needs, Step, Which } from "../desktop/desktop.types.ts";
+import { badAppName, badInput, badPlace, badSteps, BEHIND_ONLY } from "../desktop/desktop.gate.ts";
+import type { Act, Agent, AgentCall, Box, DesktopStatus, Needs, Place, Step, Which } from "../desktop/desktop.types.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { desktop, type DesktopBroker, type DesktopView } from "./desktop.broker.ts";
@@ -88,6 +88,15 @@ function agentCallOf(body: unknown): AgentCall | string {
       if (body.area === undefined) return see;
       return isArea(body.area) ? { ...see, area: { snap: body.area.snap, px: body.area.px } } : "area: expected the id of the last look and x,y,w,h in pixels of its picture.";
     }
+    case "look": {
+      const { what, image, behind } = body;
+      if (what === "screen") return behind === undefined ? { agent, do: "look", what } : "The whole screen is not behind anything. Leave out --behind.";
+      const bad = badPlace(what) ?? (typeof image !== "boolean" ? "image: expected true or false." : behind === undefined ? null : badAppName(behind));
+      if (bad) return bad;
+      const place = what as Place;
+      if (behind !== undefined && place.at !== "window") return BEHIND_ONLY;
+      return { agent, do: "look", what: place, image: image as boolean, ...(behind === undefined ? {} : { behind: behind as string }) };
+    }
     case "act":
       return badInput(body.act) ?? { agent, do: "act", act: body.act as Act };
     case "run": {
@@ -104,7 +113,7 @@ function agentCallOf(body: unknown): AgentCall | string {
     case "rest":
       return { agent, do: body.do };
     default:
-      return "do: expected see, picture, act, run, rest, more, wait or release.";
+      return "do: expected see, look, picture, act, run, rest, more, wait or release.";
   }
 }
 

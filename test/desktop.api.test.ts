@@ -345,6 +345,15 @@ test("the text to be typed is only for the owner's page", async () => {
   expect(await (await get("/api/desktop")).text()).not.toContain("halo");
 });
 
+test("a look at the whole screen or at the Dock reaches the helper", async () => {
+  replies.hello = { version: "1", grants: { ax: true, screen: true }, speaks: 2 };
+  replies.screen = { displays: [], windows: [], leftOut: 2 };
+  replies.place = { on: { at: "dock", pid: 5, windowId: 0 }, front: { pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", windowId: 1 } };
+  expect((await agent({ do: "look", what: "screen" })).body).toEqual({ ok: true, screen: replies.screen });
+  expect((await agent({ do: "look", what: { at: "dock" }, image: false })).body).toEqual({ ok: true, snap: { id: "snap-1", app: "Mail", nodes: [] } });
+  expect(calls.filter((c) => ["screen", "place", "see"].includes(c))).toEqual(["screen", "place", "see"]);
+});
+
 test("malformed agent calls are 200 with bad-input, and never reach the helper", async () => {
   const bad: unknown[] = [
     [], "x", null, {}, { agent: AGENT }, { agent: AGENT, do: "fly" }, { agent: { id: "a" }, do: "wait" }, { agent: { id: "", name: "x" }, do: "wait" },
@@ -353,12 +362,15 @@ test("malformed agent calls are 200 with bad-input, and never reach the helper",
     ...["", 5, "a/b", "a".repeat(101)].map((behind) => ({ agent: AGENT, do: "run", behind, steps: [{ line: 1, text: "wait 1s", do: "pause", ms: 1_000 }] })),
     ...["", "/x", "-x", 5, null].map((behind) => ({ agent: AGENT, do: "see", image: true, behind })),
     { agent: AGENT, do: "run", behind: "Mail", steps: [{ line: 1, text: "app", do: "app", name: "Mail" }] },
+    { agent: AGENT, do: "look", what: "screen", behind: "Mail" }, { agent: AGENT, do: "look", what: { at: "dock" }, image: true, behind: "Mail" }, { agent: AGENT, do: "look", what: { at: "dock" } },
+    ...["dock", null, { at: "sky" }, { at: "window" }, { at: "window", title: "" }].map((what) => ({ agent: AGENT, do: "look", what, image: true })),
   ];
   for (const body of bad) {
     const r = await post("agent", body);
     expect([r.status, r.body.ok, r.body.refused]).toEqual([200, false, "bad-input"]);
     expect(r.body.message).toContain("Correct it and run the command again.");
   }
+  expect((await agent({ do: "fly" })).body.message).toStartWith("do: expected "); // by this the command knows a dashboard older than itself
   expect((await agent({ do: "see", image: true, behind: "/x" })).body.message).toContain("An app is given by its name: 1 to 100 characters, no / and no - in front.");
   expect(calls).toEqual([]);
 });

@@ -1,6 +1,6 @@
 // What an agent reads of a look at the screen and of a list of steps. Pure.
 import { BROWSER_IDS } from "./desktop.gate.ts";
-import type { ActResult, Kind, Node, Reason, Rect, RunView, Snap } from "./desktop.types.ts";
+import type { ActResult, Kind, Node, Reason, Rect, RunView, ScreenView, Snap } from "./desktop.types.ts";
 import { refusalText, SCREEN_DATA_NOTE, tidy } from "./desktop.words.ts";
 
 export const NAME_CUT = 100;
@@ -52,6 +52,20 @@ export function lookText(snap: Snap, picture: string | null): string {
   const lines = [SCREEN_DATA_NOTE, snap.view ? `${head} · places are the middle of each element, in pixels of the picture` : head, ...snap.nodes.map((n) => nodeLine(n, snap.view))];
   if (BROWSER_IDS.has(snap.bundleId?.toLowerCase())) lines.unshift(BROWSER_NOTE);
   return lines.join("\n");
+}
+
+const rect = ({ x, y, w, h }: Rect) => `${Math.round(x)},${Math.round(y)} ${Math.round(w)}x${Math.round(h)}`;
+
+/** The whole screen: each display, with the path of its picture as `image`, then one line per window. */
+export function screenText({ displays, windows, leftOut }: ScreenView): string {
+  const seen = (id: number) => displays.findIndex((d) => d.id === id) + 1;
+  return [
+    SCREEN_DATA_NOTE,
+    "Places are the top left corner and the size, in points of the whole screen, as in: window \"Title\" move x,y",
+    ...displays.map((d, i) => `display ${i + 1} ${rect(d.frame)}${d.image ? `  picture ${d.image}` : ""}`),
+    ...windows.map((w) => [`window ${quoted(w.title)} ${cut(sentence(w.app), NAME_CUT)} ${rect(w.frame)}`, seen(w.display) && `display ${seen(w.display)}`, w.away && "minimised, hidden or on another desktop"].filter(Boolean).join(" · ")),
+    leftOut === 1 ? "1 window was left out because agents may not see it." : `${leftOut} windows were left out because agents may not see them.`,
+  ].join("\n");
 }
 
 type NotDone = Exclude<ActResult, { ok: true }>;

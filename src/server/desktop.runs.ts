@@ -57,8 +57,8 @@ interface Run {
   finished: Promise<void>;
 }
 
-/** What a list begins with; `from` and `before` as in Run, `behind` and `app` as in Turn. */
-type Start = Pick<Run, "steps" | "before" | "from"> & Pick<Turn, "behind" | "app"> & { snap?: string };
+/** What a list begins with; `from` and `before` as in Run, `behind` and `app` as in Turn, `back` as in Job. */
+type Start = Pick<Run, "steps" | "before" | "from"> & Pick<Turn, "behind" | "app"> & Pick<Job, "back"> & { snap?: string };
 interface Rest extends Start { agent: string; until: number }
 
 export function createRuns(host: RunHost) {
@@ -124,10 +124,10 @@ export function createRuns(host: RunHost) {
 
   // ---- at work ----
 
-  function begin(agent: Agent, { steps: list, before, from, snap, behind, app }: Start, by: number, signal?: AbortSignal): Promise<ActResult> {
+  function begin(agent: Agent, { steps: list, before, from, snap, behind, app, back }: Start, by: number, signal?: AbortSignal): Promise<ActResult> {
     const now = deps.now();
     const gone = () => run.left || (run.waiting === 0 && deps.now() - run.quietSince >= ASK_AGAIN_MS);
-    const job: Job = { turn: { agent, was: host.mark(), gone, behind, app }, snap, bound: null, stirred: false, until: now + RUN_MAX_MS };
+    const job: Job = { turn: { agent, was: host.mark(), gone, behind, app }, snap, bound: null, ...(back ? { back } : {}), stirred: false, until: now + RUN_MAX_MS };
     const run: Run = { id: randomUUID(), job, steps: list, before, from, done: [], drops, started: now, over: null, waiting: 0, quietSince: now, left: false, finished: Promise.resolve() };
     runs.set(run.id, run);
     run.finished = host.inTurn(job.turn, () => work(run));
@@ -142,7 +142,7 @@ export function createRuns(host: RunHost) {
     try {
       stop = await stepAll(run);
       if (stop) run.stop = { line: run.steps[run.done.length]!.line, ...stop };
-      if (stop && "refused" in stop.why && stop.why.refused === "away") host.putAway(run.job.turn);
+      if (stop && isAway(stop)) host.putAway(run.job.turn);
       if (stop && "refused" in stop.why && stop.why.refused === "asking" && !run.done.length && kept()) run.stop!.why = { ...stop.why, message: NOT_BEGUN };
       else if (stop) await keepRest(run, stop.why);
       if (!stop || !noLook(stop)) run.snap = await lastLook(run);
@@ -159,7 +159,7 @@ export function createRuns(host: RunHost) {
   async function stepAll(run: Run): Promise<Stopped | null> {
     const { job, steps: list } = run;
     const { turn } = job;
-    if (run.from && list[0]!.do !== "app") {
+    if (run.from && !opensOwn(list[0]!, turn)) {
       const no = await sameWindow(run, run.from);
       if (no) return { why: no };
     }
@@ -185,6 +185,7 @@ export function createRuns(host: RunHost) {
   async function sameWindow({ job }: Run, from: Front): Promise<Refusal | null> {
     const no = steps.ended(job);
     if (no) return no;
+    if (await steps.goBack(job)) return steps.ended(job); // the window it stopped in has closed; it goes on in the one before
     const got = await steps.front(job.turn);
     if ("no" in got) return got.no;
     if (got.front.pid !== from.pid || got.front.windowId !== from.windowId) return refusal("see-first");
@@ -192,26 +193,33 @@ export function createRuns(host: RunHost) {
     return steps.ended(job);
   }
 
+  /** These name the program or window to work in, so it does not matter what is in front now. */
+  const opensOwn = (step: Step, turn: Turn) => step.do === "app" || (turn.behind === undefined && (step.do === "front" || step.place?.at === "window"));
+
+  /** The window at work is put away. One that only a step named is not waited for. */
+  const isAway = ({ why }: Stopped) => "refused" in why && why.refused === "away" && !why.elsewhere;
   /** A silent helper shows nothing, and neither does a window that is put away. */
-  const noLook = ({ why }: Stopped) => "refused" in why && (why.refused === "helper" || why.refused === "away");
+  const noLook = (stop: Stopped) => isAway(stop) || ("refused" in stop.why && stop.why.refused === "helper");
 
   async function keepRest(run: Run, why: Stopped["why"]): Promise<void> {
     if ("refused" in why && (why.began || NO_REST_AFTER.has(why.refused))) return;
     const { turn } = run.job;
-    let from = run.job.bound ?? run.from;
+    // Not bound after steps that were done: they left it open what is in front, and the rest finds out.
+    let from = run.job.bound ?? (run.done.length ? null : run.from);
     // The steps before may have opened another window of the same program.
     if (run.job.bound && !turn.gone() && ("held" in why || !host.recheck(turn))) {
       const got = await steps.front(turn);
       if ("front" in got && got.front.pid === run.job.bound.pid) from = got.front;
     }
     if (run.drops !== drops) return;
-    rest = { agent: turn.agent.id, steps: run.steps.slice(run.done.length), before: run.before + run.done.length, from, snap: run.job.snap, behind: turn.behind, app: turn.app, until: deps.now() + KEEP_MS };
+    rest = { agent: turn.agent.id, steps: run.steps.slice(run.done.length), before: run.before + run.done.length, from, snap: run.job.snap, behind: turn.behind, app: turn.app, ...(run.job.back?.length ? { back: run.job.back } : {}), until: deps.now() + KEEP_MS };
   }
 
   /** How the window looks at the end; undefined when it may not be looked at now. */
   async function lastLook({ job }: Run): Promise<Snap | undefined> {
     const { turn } = job;
     if (host.recheck(turn) || turn.gone() || typeof turn.behind === "string") return; // a name: that window was never found
+    await steps.goBack(job);
     await steps.settle(job); // when it stays restless, the look is as good as it gets
     if (host.recheck(turn) || turn.gone()) return;
     const got = await host.take(turn);
@@ -266,6 +274,7 @@ export function createRuns(host: RunHost) {
       return run.over === null ? view(run, run.done.length) : null;
     },
     bind: steps.bind,
+    openPlace: steps.openPlace,
     /** A list works, or its rest waits. */
     waits: () => kept() !== null || working() !== undefined,
     /** Ends every sleep, so that a list sees at once what happened. */

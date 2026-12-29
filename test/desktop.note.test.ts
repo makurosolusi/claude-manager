@@ -113,6 +113,7 @@ describe("Needs you", () => {
       ["fill", "", "Mail", "Type in Mail?"],
       ["hover", "", "Mail", "Point in Mail?"],
       ["draw", "", "Mail", "Draw in Mail?"],
+      ["window", "Terminal", "Terminal", "Close a window in Terminal?"],
       ["click", "Send", "Mail", 'Click "Send" in Mail?'],
     ] as const;
     for (const [verb, name, app, detail] of cases) {
@@ -120,6 +121,7 @@ describe("Needs you", () => {
       const [item] = await r.list();
       expect(item!.detail).toBe(detail);
       expect(NEED_SAY("en")["desktop-click"]!(item!.say!.facts as never)).toEqual({ title: item!.title, detail });
+      if (verb) expect(NEED_SAY("id")["desktop-click"]!(item!.say!.facts as never)).toMatchObject({ detail: askTitle({ verb, name, app }, "id") });
     }
   });
 

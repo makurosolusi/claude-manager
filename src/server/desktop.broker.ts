@@ -1,16 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { type Helper, HelperError, type HelperMethod } from "../desktop/desktop.client.ts";
 import { isNewAct, needsNew, OLD_HELPER, withoutNeeds } from "../desktop/desktop.controls.ts";
-import { aboutOf, askKey, detailOf, differing, judge, leansOnAround, nameOf } from "../desktop/desktop.gate.ts";
+import { askKey, detailOf, differing, judge, leansOnAround, nameOf } from "../desktop/desktop.gate.ts";
 import type { DisableResult, EnableResult } from "../desktop/desktop.install.ts";
 import { createLock } from "../desktop/desktop.lock.ts";
-import { type Act, type ActResult, type Agent, type AgentCall, ASK_MS, type Ask, type Box, type DesktopStatus, IDLE_MS, type Probe, QUIET_MS, type Reason, type Risk, type Snap, SPEAKS, type State, type Target, type Verdict, type Which } from "../desktop/desktop.types.ts";
+import { type Act, type ActResult, type Agent, type AgentCall, ASK_MS, type Ask, type Box, type DesktopStatus, IDLE_MS, type On, type Probe, QUIET_MS, type Reason, type Risk, type ScreenView, type Snap, SPEAKS, type State, type Target, type Verdict, type Which } from "../desktop/desktop.types.ts";
 import { isVague } from "../desktop/desktop.words.ts";
 import { createAsks } from "./desktop.asks.ts";
 import { createAway, ended } from "./desktop.away.ts";
 import { type BrokerDeps, errorText, realBrokerDeps } from "./desktop.deps.ts";
 import { createLink } from "./desktop.link.ts";
 import { createLive, type Works } from "./desktop.live.ts";
+import { actedIn, askedText, comesAfter, located, shownName, visible } from "./desktop.place.ts";
 import { ANSWER_MS, createRuns } from "./desktop.runs.ts";
 import { allowTitle, askTitle, detailLine, halfDone, lookBehind, refusal, type Refusal, tooOld } from "./desktop.say.ts";
 import { createSetup } from "./desktop.setup.ts";
@@ -51,10 +52,10 @@ export function createDesktopBroker(deps: BrokerDeps) {
   /** Turned on after it was off, and no proven helper has answered since. */
   let justEnabled = false;
   let freedAt = 0;
-  /** The holder's last look (`see`). One made behind is never good for a call in front. */
-  let look: { agent: string; snap: Snap; behind: boolean } | null = null;
+  /** The holder's last look (`see`). One made behind is never good for a call in front, nor one `on` a place of macOS for a window. */
+  let look: { agent: string; snap: Snap; behind: boolean; on?: On } | null = null;
   /** The last look of a list's search by name. */
-  let found: { id: string; behind: boolean } | null = null;
+  let found: { id: string; behind: boolean; on?: On } | null = null;
   let seen: { image: string; app: string; at: number } | null = null;
   let action: DesktopStatus["action"] = null;
   /** The open question of [Allow again]; `drawn` is its card on the connection `on`. */
@@ -624,19 +625,39 @@ export function createDesktopBroker(deps: BrokerDeps) {
     }
     const no = recheck(turn);
     if (no) return { no };
-    look = { agent: turn.agent.id, snap: got, behind: isBehind(turn) };
+    look = { agent: turn.agent.id, snap: got, behind: isBehind(turn), on: turn.on };
     if (got.image) seen = { image: got.image, app: got.app, at: deps.now() };
     return { snap: got };
   }
 
-  function shown(agent: Agent, snap: Snap, withImage: boolean): ActResult {
+  function shown(agent: Agent, snap: Snap, withImage: boolean, on: On | undefined): ActResult {
     action = { verb: "see", name: "", app: snap.app };
-    deps.audit({ verb: "see", decision: "allow", agent, app: snap.app });
+    deps.audit({ verb: "see", decision: "allow", agent, app: snap.app, ...(on ? { place: on.at } : {}) });
     const { image: _image, ...rest } = snap;
     return { ok: true, snap: withImage ? snap : rest };
   }
 
-  const goodFor = (turn: Turn, made: { behind: boolean }) => !made.behind || isBehind(turn);
+  /** The whole screen: only to look at, so no number or pixel of it is good for an action. */
+  async function screen(turn: Turn): Promise<ActResult> {
+    let got: ScreenView | null;
+    try {
+      got = visible(await request<ScreenView>("screen", {}));
+    } catch (err) {
+      return failed("screen", err, turn);
+    }
+    const no = recheck(turn);
+    if (no) return no;
+    if (!got) {
+      console.error("desktop: screen: the helper's answer could not be read");
+      return refusal("helper");
+    }
+    action = { verb: "see", name: "", app: "" };
+    deps.audit({ verb: "see", decision: "allow", agent: turn.agent, place: "screen" });
+    return { ok: true, screen: got };
+  }
+
+  const goodFor = (turn: Turn, made: { behind: boolean; on?: On }) => (!made.behind || isBehind(turn)) && made.on?.at === turn.on?.at;
+  const lookedOn = (turn: Turn, id: string | undefined): On | undefined => (!isBehind(turn) && look?.agent === turn.agent.id && look.snap.id === id ? look.on : undefined);
   /** Behind, only a look of the very window the turn works in. */
   const sameWindow = ({ behind }: Turn, snap: Snap) => behind === undefined || (typeof behind === "object" && behind.windowId === snap.windowId);
   const lookOf = (turn: Turn, id: string | undefined): Snap | null => (look?.agent === turn.agent.id && look.snap.id === id && goodFor(turn, look) && sameWindow(turn, look.snap) ? look.snap : null);
@@ -645,7 +666,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   async function see(turn: Turn, withImage: boolean, area?: { snap: string; px: Box }): Promise<ActResult> {
     if (area && !lookOf(turn, area.snap)?.view) return refusal("see-first");
     const got = await take(turn, area);
-    return "no" in got ? got.no : shown(turn.agent, got.snap, withImage);
+    return "no" in got ? got.no : shown(turn.agent, got.snap, withImage, turn.on);
   }
 
   /** A call in front that names a look made behind: its numbers and pixels belong to another window. */
@@ -662,7 +683,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (why) return refusal(why);
     if (look?.agent !== agent.id || !look.snap.image) return hinted(agent.id, { ...refusal("see-first"), message: NO_LOOK });
     lock.touch(agent); // a look is only kept while its agent holds the Mac
-    return shown(agent, look.snap, true);
+    return shown(agent, look.snap, true, look.on);
   }
 
   /** What lies at the action's place now, for this turn only. */
@@ -671,7 +692,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (stale()) return { no: refusal("see-first") };
     let probe: Probe;
     try {
-      probe = (await request<{ probe: Probe }>("probe", { act: a, ...(crop ? { crop } : {}), ...pinned(turn) }, crop ? CROP_TIMEOUT_MS : undefined)).probe;
+      probe = located(turn, (await request<{ probe: Probe }>("probe", { act: a, ...(crop ? { crop } : {}), ...pinned(turn) }, crop ? CROP_TIMEOUT_MS : undefined)).probe);
     } catch (err) {
       return { no: failed("probe", err, turn) };
     }
@@ -708,16 +729,17 @@ export function createDesktopBroker(deps: BrokerDeps) {
     /** The newest one: only this is judged, shown to the owner and pressed. */
     let probe = aim;
     const good = asks.yes(); // his Yes serves every try of this one action
+    const place = turn.on ? { place: turn.on.at } : {};
     const no = (reason: Reason, what?: string) => {
-      deps.audit({ verb: whole.verb, decision: "deny", agent, app: probe?.app, note: reason });
+      deps.audit({ verb: whole.verb, decision: "deny", agent, app: actedIn(probe), ...place, note: reason });
       return refusal(reason, { what });
     };
     /** What makes it the thing the agent meant, besides its place: never the address in a field, and the texts around it only for a vague name. */
     const traits = (p: Probe): string => {
-      const placed = whole.verb !== "key" && whole.verb !== "type" && whole.verb !== "choose";
+      const placed = whole.verb !== "key" && whole.verb !== "type" && whole.verb !== "choose" && whole.verb !== "window";
       const vague = [nameOf(p.target), p.to ? nameOf(p.to) : "", p.effect ?? ""].some(isVague); // "OK" is another one in another dialog
-      const thing = (t?: Target) => t && [t.role, t.subrole, nameOf(t), t.help, t.trash, unique ? null : (t.row ?? (placed ? t.context : null)), vague ? t.context : null];
-      return JSON.stringify([p.pid, thing(p.target), thing(p.to), p.effect ?? null, set === undefined ? (p.on ?? null) : null]);
+      const thing = (t?: Target) => t && [t.role, t.subrole, nameOf(t), t.help, t.trash, t.id ?? null, unique ? null : (t.row ?? (placed ? t.context : null)), vague ? t.context : null];
+      return JSON.stringify([p.pid, p.owner?.bundleId ?? null, p.opens ?? null, thing(p.target), thing(p.to), p.effect ?? null, set === undefined ? (p.on ?? null) : null]);
     };
     /** Still what the agent meant: the only thing that is asked about or pressed. */
     const aimed = () => (seen.meant ??= traits(probe)) === traits(probe) && probe.spot === aim.spot;
@@ -758,7 +780,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
         const before = probe;
         probe = again.probe;
         verdict = weigh();
-        if ("ask" in verdict && probe.hash === before.hash) return { end: { ok: false, held: openQuestion(agent, whole, verdict.key, verdict.ask, verdict.name, probe) } };
+        if ("ask" in verdict && probe.hash === before.hash) return { end: { ok: false, held: openQuestion(turn, whole, verdict.key, verdict.ask, verdict.name, probe) } };
         differ(before);
       }
       return verdict;
@@ -767,11 +789,13 @@ export function createDesktopBroker(deps: BrokerDeps) {
     let goes = await decide();
     if ("end" in goes) return goes.end;
     asks.voidYes(); // this one is spent, any other was for the screen before it
-    const log = (typed?: number, note?: Reason) => deps.audit({ verb: whole.verb, decision: "allow", agent, app: probe.app, ...(typed === undefined ? {} : { typed }), ...(note ? { note } : {}) });
+    const log = (typed?: number, note?: Reason) => deps.audit({ verb: whole.verb, decision: "allow", agent, app: actedIn(probe), ...place, ...(typed === undefined ? {} : { typed }), ...(note ? { note } : {}) });
     let typed: number | undefined;
     /** `unseen`: of any part that went out. The rest is of the last one; `other` ends the action at once. */
     let unconfirmed = false, unseen = false, other = false;
     let proof: string | undefined;
+    /** What a closing window asks: it goes back to the agent, and nowhere else. */
+    let asked: string | undefined;
     for (let i = 0; i < (send?.parts.length ?? 1); i++) {
       /** Nothing of this part went out, but the parts before it did. */
       const over = (r: Refusal): Refusal => {
@@ -796,12 +820,13 @@ export function createDesktopBroker(deps: BrokerDeps) {
       const until = deps.now() + AGAIN_MS;
       for (let tries = 0; ; ) {
         if (!("lost" in goes)) {
-          show(turn, whole.verb, aboutOf(whole, probe.target) || (whole.verb === "key" ? whole.keys : ""), probe.app);
+          show(turn, whole.verb, shownName(whole, probe), actedIn(probe));
           acting = turn;
           try {
             const fields = { act: part(i), expect: probe.hash, ...(goes.lean ? { around: probe.around ?? "" } : {}), ...(send ? { gapMs: send.gapMs } : {}), ...pinned(turn) };
-            const sent = await request<{ typed?: number; outcome?: string; proof?: string; same?: boolean | null; confirmed?: boolean }>("act", fields, send?.parts[i]!.timeoutMs);
+            const sent = await request<{ typed?: number; outcome?: string; proof?: string; same?: boolean | null; confirmed?: boolean; asks?: unknown }>("act", fields, send?.parts[i]!.timeoutMs);
             ({ typed, proof } = sent);
+            asked = askedText(sent.asks);
             const { outcome, same } = sent;
             if (outcome !== undefined) { // the helper has judged the step itself; a word not known here is no proof
               other = outcome === "other";
@@ -857,7 +882,11 @@ export function createDesktopBroker(deps: BrokerDeps) {
     }
     log(typed);
     asks.tellOnce(agent.id); // it went on: an older No is no news any more
-    return { ok: true, ...(typed === undefined ? {} : { typed }), ...(unconfirmed ? { unconfirmed: true } : {}), ...(unseen ? { unseen: true } : proof === undefined ? {} : { proof }) };
+    const comes = comesAfter(whole, probe);
+    return {
+      ok: true, ...(typed === undefined ? {} : { typed }), ...(unconfirmed ? { unconfirmed: true } : {}), ...(unseen ? { unseen: true } : proof === undefined ? {} : { proof }),
+      ...(comes ? { comes } : {}), ...(asked === undefined ? {} : { asks: asked }),
+    };
   }
 
   /** Ends what the helper does for this turn right now and lets go of the button. Not a Stop: the next request works. */
@@ -874,11 +903,12 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   /** Asks the owner; what the agent gets back has no picture and no detail. */
-  function openQuestion(agent: Agent, a: Act, key: string, risk: Risk, name: string, probe: Probe): Ask {
+  function openQuestion({ agent, on: place }: Turn, a: Act, key: string, risk: Risk, name: string, probe: Probe): Ask {
     const told = detailOf(a, probe);
-    const { crop, detail, ...held } = asks.ask({ key, agent, verb: a.verb, risk, name, app: probe.app, ...(told ? { detail: told } : {}), ...(probe.crop ? { crop: probe.crop } : {}) });
+    const app = actedIn(probe);
+    const { crop, detail, ...held } = asks.ask({ key, agent, verb: a.verb, risk, name, app, ...(told ? { detail: told } : {}), ...(probe.crop ? { crop: probe.crop } : {}) });
     drawnOn = null;
-    deps.audit({ verb: a.verb, decision: "ask", agent, app: probe.app, note: risk });
+    deps.audit({ verb: a.verb, decision: "ask", agent, app, ...(place ? { place: place.at } : {}), note: risk });
     syncNote();
     drawCard();
     return held;
@@ -956,12 +986,13 @@ export function createDesktopBroker(deps: BrokerDeps) {
       return runs.more(agent, call.run, call.after, by, signal);
     }
     if (call.do === "picture") return (await runs.settled(agent, by, signal)) ?? picture(agent);
-    const behind = call.do === "run" || call.do === "see" ? call.behind : call.do === "rest" ? runs.behind(agent.id) : undefined;
+    const wholeScreen = call.do === "look" && call.what === "screen";
+    const behind = call.do === "run" || call.do === "see" || (call.do === "look" && call.what !== "screen") ? call.behind : call.do === "rest" ? runs.behind(agent.id) : undefined;
     sync();
     const wrong = behind === undefined ? misplaced(agent, call) : null;
     if (wrong) return wrong;
     if (behind !== undefined) askedBehind.add(agent.id);
-    else if (call.do !== "rest" || runs.rests(agent.id)) { // a `--rest` with nothing kept says nothing about front or behind
+    else if (!wholeScreen && (call.do !== "rest" || runs.rests(agent.id))) { // a `--rest` with nothing kept says nothing about front or behind, nor does a look at everything
       askedBehind.delete(agent.id);
       workers.delete(agent.id);
     }
@@ -970,7 +1001,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const told = (r: ActResult): ActResult => (r.ok || turn.behind === undefined ? r : lookBehind(r, turn.app!));
     const refused = await admit(agent, behind !== undefined);
     if (refused) return told(refused);
-    const isNew = call.do === "run" ? needsNew(call.steps) : call.do === "act" && isNewAct(call.act);
+    const isNew = call.do === "look" || (call.do === "run" ? needsNew(call.steps) : call.do === "act" && isNewAct(call.act));
     if (isNew && link.speaks() < SPEAKS) return tooOld("helper", OLD_HELPER);
     if (call.do === "run") return runs.start(agent, { ...call, steps: withoutNeeds(call.steps) }, by, signal);
     if (call.do === "rest") return runs.rest(agent, by, signal);
@@ -982,17 +1013,23 @@ export function createDesktopBroker(deps: BrokerDeps) {
       const late = recheck(turn);
       if (late) return late;
       if (call.do === "see") return (isBehind(turn) ? await runs.bind(turn) : null) ?? see(turn, call.image, call.area);
+      if (call.do === "look") return call.what === "screen" ? screen(turn) : (await runs.openPlace(turn, call.what, by)) ?? see(turn, call.image);
       const left = () => cancel(turn);
       signal?.addEventListener("abort", left);
+      const { act: only } = call as Extract<AgentCall, { do: "act" }>; // the only one left; TypeScript cannot rule out "release" | "wait"
+      turn.on = lookedOn(turn, only.snap);
       try {
-        return await act(turn, (call as Extract<AgentCall, { do: "act" }>).act); // the only one left; TypeScript cannot rule out "release" | "wait"
+        const r = await act(turn, only);
+        if (!r.ok) return r;
+        const { comes: _comes, asks: _asks, ...rest } = r; // for a list only
+        return rest;
       } finally {
         signal?.removeEventListener("abort", left);
       }
     };
     return told(await inTurn(turn, async () => {
       const got = await work();
-      if ("refused" in got && got.refused === "away") putAway(turn); // in its own turn: the next one of this agent finds out anew
+      if ("refused" in got && got.refused === "away" && !got.elsewhere) putAway(turn); // in its own turn: the next one of this agent finds out anew
       return got;
     }));
   }
@@ -1019,7 +1056,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   const runs = createRuns({
     deps, mark, recheck, inTurn, request, cuttable, failed, act, cancel, take, lookOf, show, blocked, putAway,
     newest: (turn) => foundFor(turn) ?? lookOf(turn, look?.snap.id)?.id ?? null,
-    found: (turn, id) => void (found = { id, behind: isBehind(turn) }),
+    found: (turn, id) => void (found = { id, behind: isBehind(turn), on: turn.on }), lookedOn,
     touch: (agent) => lock.touch(agent), hinted,
   });
 

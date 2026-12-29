@@ -1,0 +1,82 @@
+import { aboutOf, isMenuClick, isPlainClick, NEWLINE_RE, parseKeys } from "./desktop.gate.ts";
+import type { Act, Opens, Probe, Target, Verdict } from "./desktop.types.ts";
+
+// The rules for macOS's own places: Spotlight, Control Centre, the Dock, the menu bar and notifications. Pure, as desktop.gate.ts.
+
+const kind = (s: string) => s.toLowerCase().replace(/^ax/, "");
+const lower = (s: string | undefined) => (s ?? "").toLowerCase();
+export const DOCK_ID = "com.apple.dock", FINDER_ID = "com.apple.finder", SPOTLIGHT_ID = "com.apple.spotlight";
+const CONTROL_CENTRE_ID = "com.apple.controlcenter";
+
+/** The program that gets the keys: the panel over the one in front, when there is one. */
+export const keysIn = (p: Probe): string => lower(p.owner?.bundleId ?? p.bundleId);
+export const inSpotlight = (p: Probe): boolean => keysIn(p) === SPOTLIGHT_ID;
+export const isDockIcon = (t: Target): boolean => kind(t.role) === "dockitem" || kind(t.subrole).endsWith("dockitem");
+export const isMenuBarIcon = (t: Target): boolean => kind(t.role) === "menubaritem" || kind(t.subrole) === "menuextra";
+
+const ARROWS = new Set(["up", "down", "left", "right"]);
+/** The keys that only show another program, window, desktop or Spotlight, or move the keys there. */
+export function isSwitchKey(act: Act): boolean {
+  const keys = act.verb === "key" ? parseKeys(act.keys) : null;
+  if (!keys) return false;
+  const { mods, key } = keys, held = mods.filter((m) => m !== "shift").join();
+  if (held === "cmd") return key === "tab" || key === "`" || (key === "space" && mods.length === 1);
+  return (mods.join() === "ctrl" && ARROWS.has(key)) || (mods.join() === "fn" && key === "f11");
+}
+
+/** A program or folder that is known by name: what it opens can be judged. */
+const opensKnown = (o: Opens | undefined): boolean => o?.kind === "folder" || (o?.kind === "program" && !!(o.app || o.bundleId));
+
+/** What a click or Enter in Spotlight opens; null: it opens nothing, the general rules decide. */
+function spotlightRule(act: Act, p: Probe): Verdict | null {
+  const ask: Verdict = { ask: "enter", name: act.verb === "click" ? aboutOf(act, p.target) || "Enter" : "Enter" };
+  if (act.verb === "key") {
+    const { mods, key } = parseKeys(act.keys)!;
+    if (key !== "enter") return null;
+    return !mods.length && act.times === undefined && act.ms === undefined && opensKnown(p.opens) ? { go: true } : ask;
+  }
+  if (act.verb === "type" || act.verb === "fill") return NEWLINE_RE.test(act.text) ? ask : null; // the row it would open is not there yet
+  if (act.verb !== "click" || !p.opens) return null;
+  return isPlainClick(act) && !act.hold?.length && opensKnown(p.opens) ? { go: true } : ask;
+}
+
+/** The parts of Control Centre that change nothing but what the owner hears and sees at once. */
+const HARMLESS_IDS = new Set(["sound", "volume", "brightness", "playing", "nowplaying"]);
+const isHarmlessId = (id: string | undefined): boolean => HARMLESS_IDS.has(lower(id).split(/[^\p{L}]+/u).filter(Boolean).at(-1) ?? "");
+
+/** By id, as the names are in the language of the Mac. */
+function controlCentreRule(act: Act, p: Probe): Verdict | null {
+  if (act.verb === "key" && parseKeys(act.keys)?.key === "esc") return { go: true };
+  const turns = (act.verb === "click" && isPlainClick(act) && !act.hold?.length) || act.verb === "set" || act.verb === "pick" || act.verb === "scroll";
+  return turns && isHarmlessId(p.target.id) ? null : { ask: "protected-app", name: aboutOf(act, p.target) || p.app };
+}
+
+function dockIconRule(act: Act, p: Probe): Verdict | null {
+  const name = aboutOf(act, p.target) || p.app;
+  if (act.verb === "scroll") return null;
+  if (act.verb === "click" && isMenuClick(act)) return { go: true };
+  if (p.target.trash) return { ask: "delete", name };
+  const plain = act.verb === "click" && isPlainClick(act) && !act.hold?.length;
+  return plain && (opensKnown(p.opens) || p.opens?.kind === "other") ? { go: true } : { ask: "protected-app", name };
+}
+
+/** What ends a program or the owner's session, in a menu of the Dock or the menu bar. */
+const ENDS_RE = /^(?:force quit|quit|keluar|paksa keluar|berhenti|paksa berhenti|hentikan|restart|mulai ulang|shut down|matikan|sleep|tidurkan|tidur|log ?out|lock screen|kunci layar)(?!\p{L})/iu;
+
+/** The verdict of the place itself; null: the general rules decide. The caller has checked programs, passwords and yes keys. */
+export function zoneRule(act: Act, p: Probe): Verdict | null {
+  const t = p.target, bundle = lower(p.bundleId);
+  if (inSpotlight(p)) return spotlightRule(act, p);
+  if ((keysIn(p) === CONTROL_CENTRE_ID || bundle === CONTROL_CENTRE_ID) && !isMenuBarIcon(t)) return controlCentreRule(act, p);
+  if (bundle === DOCK_ID && isDockIcon(t)) return dockIconRule(act, p);
+  if (p.where !== "dock" && p.where !== "menubar") return null;
+  const name = aboutOf(act, t);
+  if (act.verb !== "scroll" && ENDS_RE.test(name)) return { ask: "protected-app", name };
+  return p.where === "menubar" && isMenuBarIcon(t) && name === "Apple" ? { ask: "protected-app", name } : null;
+}
+
+/** What stands in a name's place where the name is a notification's text or a window's title: neither is shown or kept anywhere. */
+export function unsaid({ where, target }: Probe): string | undefined {
+  if (where === "notifications" && kind(target.role) !== "button") return "a notification";
+  return where === "dock" && kind(target.subrole) === "minimizedwindowdockitem" ? "a window" : undefined;
+}

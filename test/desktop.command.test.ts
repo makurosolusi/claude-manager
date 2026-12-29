@@ -98,12 +98,75 @@ describe("what is sent", () => {
   });
 });
 
+describe("looking elsewhere", () => {
+  test.each<[string, object]>([
+    ["dock", { at: "dock" }], ["Letter", { at: "window", title: "Letter" }], ["Budget…", { at: "window", title: "Budget", starts: true }], ["My Letter #2", { at: "window", title: "My Letter", nth: 2 }],
+    ['"dock"', { at: "window", title: "dock" }],
+  ])("see --in %s", async (where, what) => {
+    const f = fake([{ ok: true, snap: { ...snap, image } }]);
+    expect(await runDesktop(["see", "--in", where, "--no-image"], f.io)).toBe(0);
+    expect(f.sent).toEqual([{ agent: who, do: "look", what, image: false } as AgentCall]);
+    expect(f.out[0]).toContain("snap s1  Mail");
+  });
+
+  const frame = { x: 0, y: 0, w: 1440, h: 900 };
+  const windows = [{ app: "Mail", bundleId: "com.apple.mail", title: "Inbox", frame: { x: 10, y: 40, w: 700, h: 500 }, display: 7 }, { app: "Notes", bundleId: "com.apple.Notes", title: "", frame, display: 9, away: true }];
+  test("see --screen saves a picture per display and lists the windows; what was left out is said, also when it is none", async () => {
+    const view = { displays: [{ id: 7, frame, image }, { id: 8, frame: { ...frame, x: 1440 }, image }], windows, leftOut: 0 };
+    const f = fake([{ ok: true, screen: view }, { ok: true, screen: { ...view, displays: view.displays.slice(0, 1), leftOut: 3 } }]);
+    expect(await runDesktop(["see", "--screen"], f.io)).toBe(0);
+    expect(f.sent).toEqual([{ agent: who, do: "look", what: "screen" }]);
+    const dir = join(home, "desktop", "seen");
+    expect(readdirSync(dir).sort()).toEqual([`${agent.id}.screen-1.jpg`, `${agent.id}.screen-2.jpg`]);
+    expect(statSync(join(dir, `${agent.id}.screen-1.jpg`)).mode & 0o777).toBe(0o600);
+    const lines = f.out[0]!.split("\n");
+    expect(lines).toHaveLength(7);
+    expect(lines[2]).toBe(`display 1 0,0 1440x900  picture ${join(dir, `${agent.id}.screen-1.jpg`)}`);
+    expect(lines[4]).toBe('window "Inbox" Mail 10,40 700x500 · display 1');
+    expect(lines[5]).toEndWith("minimised, hidden or on another desktop");
+    expect(lines[6]).toBe("0 windows were left out because agents may not see them.");
+    // The picture of a display that is gone does not stay.
+    expect(await runDesktop(["see", "--screen"], f.io)).toBe(0);
+    expect(readdirSync(dir)).toEqual([`${agent.id}.screen-1.jpg`]);
+    expect(f.out[1]).toEndWith("3 windows were left out because agents may not see them.");
+  });
+
+  test("an older dashboard is told as that; any other refusal of a look stays as it is", async () => {
+    const old = { ok: false, refused: "bad-input", message: "do: expected see, picture, act, run, rest, more, wait or release." } as const;
+    for (const args of [["--screen"], ["--in", "dock"]]) {
+      const f = fake([old]);
+      expect(await runDesktop(["see", ...args], f.io)).toBe(1);
+      expect(f.err).toEqual(["The dashboard is older than this command. Update claude-manager. Nothing was done."]);
+    }
+    const f = fake([{ ok: false, refused: "not-found", message: "There is no window." }]);
+    expect(await runDesktop(["see", "--in", "Letter"], f.io)).toBe(1);
+    expect(f.err.join()).toContain("There is no window.");
+  });
+
+  test("a window that only a step named does not come back by waiting: exit 1, not 75", async () => {
+    const away = { ok: false, refused: "away", message: "It is minimised." } as const;
+    expect(await runDesktop(["see", "--in", "Letter"], fake([{ ...away, elsewhere: true }]).io)).toBe(1);
+    expect(await runDesktop(["see"], fake([away]).io)).toBe(75);
+  });
+});
+
+test("a wrong window step or place is told with its line, and nothing is sent", async () => {
+  for (const [args, said] of [[["window size 5x5"], "100 to 10000"], [["window spin"], "window takes front"], [["window full", "--behind", "Mail"], "only in the window in front"], [['click "Save" in Letter'], "in quotes"]] as const) {
+    const f = fake([{ ok: true }]);
+    expect(await runDesktop(["do", ...args], f.io)).toBe(1);
+    expect(f.err.join()).toContain(said);
+    expect(f.sent).toEqual([]);
+  }
+});
+
 describe("bad input is said and not sent", () => {
   test.each([
     [["click", "--snap", "s1"], "target is missing"], [["click", "1"], "--snap is missing"], [["click", "--px", "a,1", "--snap", "s"], "two numbers"],
     [["click", "--px", "1,", "--snap", "s"], "two numbers"], [["drag", "1", "--snap", "s"], "--to"], [["type", "", "--snap", "s"], "empty"],
     [["type", "a".repeat(2001), "--snap", "s"], "2000"], [["type", "two", "words", "--snap", "s"], "quote"], [["key", "cmd+wat", "--snap", "s"], "Unknown key"],
     [["jump"], "unknown verb"], [["click", "1", "--nope"], "--nope"], [["wait", "--timeout", "soon"], "duration"],
+    [["see", "--screen", "--behind", "Mail"], "takes no --in, --behind"], [["see", "--screen", "--in", "dock"], "takes no --in"], [["see", "--in", "dock", "--behind", "Mail"], "Nothing was sent."],
+    [["see", "--in", "dock", "--zoom", "1,2,3,4", "--snap", "s"], "takes no --zoom"], [["see", "--in", " "], "--in:"], [["see", "--in", "Letter #0"], "counts from 1"], [["click", "1", "--snap", "s", "--in", "dock"], "work with see only"], [["do", "--screen", "key enter"], "work with see only"],
     [["see", "--zoom", "1,2,3,4"], "needs --snap"], [["see", "--zoom", "1,2,3", "--snap", "s"], "x,y,w,h"], [["see", "--zoom", "1,2,0,4", "--snap", "s"], "x,y,w,h"],
     [["do", "--rest", "key enter"], "takes no steps"], [["do", "--rest", "--behind", "Mail"], "takes no --behind"], [["click", "1", "--snap", "s", "--behind", "Mail"], "with see and do only"],
   ])("%j", async (args, said) => {

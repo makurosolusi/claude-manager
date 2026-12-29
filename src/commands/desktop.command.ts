@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { appDir } from "../app.paths.ts";
@@ -7,10 +7,10 @@ import { callerOf, type Caller } from "../control/control.caller.ts";
 import { liveApi } from "../control/control.call.ts";
 import type { Api } from "../control/control.types.ts";
 import { OLD_DASHBOARD, withNeeds } from "../desktop/desktop.controls.ts";
-import { badInput } from "../desktop/desktop.gate.ts";
-import { lookText, runText } from "../desktop/desktop.look.ts";
-import { parseSteps } from "../desktop/desktop.steps.ts";
-import type { Act, ActResult, Agent, AgentCall, Box, Point, Reason, RunView, Snap } from "../desktop/desktop.types.ts";
+import { badInput, BEHIND_ONLY } from "../desktop/desktop.gate.ts";
+import { lookText, runText, screenText } from "../desktop/desktop.look.ts";
+import { parseSteps, readPlace } from "../desktop/desktop.steps.ts";
+import type { Act, ActResult, Agent, AgentCall, Box, Place, Point, Reason, RunView, ScreenView, Snap } from "../desktop/desktop.types.ts";
 import { heldText, refusalText, SCREEN_DATA_NOTE, unsureText } from "../desktop/desktop.words.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
@@ -36,9 +36,10 @@ Use the mouse and keyboard of this Mac. The owner turns it on, watches, and is a
 
   desktop see [--behind "<app>"] [--no-image] [--json]   A window: its elements by number and name, and its picture's path
   desktop see --zoom 10,20,300,200 --snap <id>   That part of the picture (x,y,w,h) again, at full resolution
+  desktop see --in "Settings"             The same of the window with that title, or of menubar, dock, desktop or notifications
+  desktop see --screen                    The whole screen: a picture of each display and the list of windows
   desktop do 'click "Save"' [--behind "<app>"] [--snap <id>] [--json]
-                                          A whole list of steps in one call, the fast way: one step per argument, or
-                                          one per line on stdin, at most 50. The first that does not go ends it
+                                          A list of steps in one call, the fast way: one per argument or line on stdin, at most 50
   desktop do --rest                       Go on with the step that stopped the last list
   desktop picture                         The last look's picture as one data: address
 
@@ -53,14 +54,15 @@ Use the mouse and keyboard of this Mac. The owner turns it on, watches, and is a
 Steps: app, click, double, triple, right, middle, hover, fill, type, key (x5 or --for 2s), check, uncheck, click "Mic" --for 2s,
 scroll "List" 0,300 (or to bottom, to "Name"), drag "Item" to "Folder" (--pause 1s), draw "<svg path>" in "Canvas",
 draw @file.svg in "Canvas", wait "Name" --for 30s, wait gone "Name", wait 500ms, select "Notes" "Monday" (or "Dear" to "Regards"),
-caret "Notes" before "Monday" (or after), pick "Files" "a.txt" "c.txt", set "Volume" 40% (or 7, 2026-12-31, 14:30), menu "File > Export > PDF…".
+caret "Notes" before "Monday" (or after), pick "Files" "a.txt" "c.txt", set "Volume" 40% (or 7, 2026-12-31, 14:30), menu "File > Export > PDF…",
+window "Title" front (or move 0,40, size 900x700, fill, left, right, min, full, close; without a title the window at work).
+A step may end with its place: click "Save" in "Settings" (later steps stay there), or for this step only in menubar, dock, desktop or notifications.
 A target is the whole name see shows, also with its kind (button "Save"), as the second one ("Save" #2) or by its
 beginning ("Invoice…"; wait also without the …). An element number (12) or a pixel (300,200) needs --snap.
-A step noted "sent; nothing changed that can be seen" went out, but no effect was seen: do not send it again; look with
-see or wait for a text first. No note: the effect was seen.
-
+A step noted "sent; nothing changed that can be seen" went out, but no effect was seen: do not send it again; look with see first.
 --behind "<app>" works in the window of a running app without bringing it to the front: the owner keeps his mouse.
-Use it whenever you can; only app, drag, draw, hover, double, triple, middle, --hold, --for (held) and pixels need the front.
+Use it whenever you can; only app, drag, draw, hover, double, triple, middle, --hold, --for (held), pixels, menubar, dock,
+desktop, notifications, window front and window full need the front.
 Web pages: use \`claude-manager browser\`; it is faster and leaves the owner's screen alone.
 
 One action per call, in the window in front:
@@ -69,10 +71,8 @@ One action per call, in the window in front:
   desktop scroll <n> --by 0,300 --snap <id>
   desktop type "<text>" --snap <id>
   desktop key cmd+s --snap <id>   Press keys, such as enter, tab or cmd+s
-  desktop wait [--timeout 90s]    Wait (10m unless you say) while the owner is asked or has the mouse, another agent
-                                  works, or the window behind is minimised, hidden or on another desktop
+  desktop wait [--timeout 90s]    Wait (10m unless you say) until the owner, another agent or a put-away window lets you go on
   desktop release                 Give the Mac to the next agent
-
 <n> is an element of see, or --px x,y a pixel of the picture (also as --to x,y). --snap is the id that see printed.
 Exit codes: 0 done or sent, 75 try later, 1 refused.`;
 
@@ -138,7 +138,7 @@ const OPTIONS = {
   "no-image": { type: "boolean" }, snap: { type: "string" }, px: { type: "string" }, to: { type: "string" }, by: { type: "string" },
   right: { type: "boolean" }, double: { type: "boolean" }, timeout: { type: "string" },
   json: { type: "boolean" }, zoom: { type: "string" }, rest: { type: "boolean" },
-  behind: { type: "string" },
+  behind: { type: "string" }, in: { type: "string" }, screen: { type: "boolean" },
 } as const;
 
 function parse(args: string[]) {
@@ -197,11 +197,33 @@ function areaOf({ zoom, snap }: Parsed["values"]): { area?: { snap: string; px: 
   return { area: { snap, px: px as Box } };
 }
 
-/** The picture as a file only this user reads, one per agent so they don't pile up. */
-function savePicture(agent: Agent, image: string): string {
-  const dir = join(appDir(), "desktop", "seen");
-  const path = join(dir, `${agent.id}.jpg`);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+/** What `see` asks for: the window at work, a part of its picture, another place or the whole screen. */
+function lookCall(agent: Agent, { values }: Parsed): AgentCall {
+  const { in: where, screen, behind, zoom, snap } = values;
+  const image = !values["no-image"];
+  if (screen) {
+    if (where !== undefined || behind !== undefined || zoom !== undefined || snap !== undefined) throw bad("see --screen shows the whole screen and takes no --in, --behind, --zoom or --snap. Nothing was sent.");
+    return { agent, do: "look", what: "screen" };
+  }
+  const window = behind === undefined ? {} : { behind };
+  if (where === undefined) return { agent, do: "see", image, ...areaOf(values), ...window };
+  if (zoom !== undefined || snap !== undefined) throw bad("see --in makes a new look and takes no --zoom or --snap; for a part of it, use see --zoom with the id it prints. Nothing was sent.");
+  let what: Place;
+  try {
+    what = readPlace(where);
+  } catch (err) {
+    throw bad(`--in: ${(err as Error).message} Nothing was sent.`);
+  }
+  if (behind !== undefined && what.at !== "window") throw bad(`${BEHIND_ONLY} Nothing was sent.`);
+  return { agent, do: "look", what, image, ...window };
+}
+
+const seenDir = () => join(appDir(), "desktop", "seen");
+
+/** The picture as a file only this user reads, one per agent and display so they don't pile up. */
+function savePicture(agent: Agent, image: string, display?: number): string {
+  const path = join(seenDir(), `${agent.id}${display === undefined ? "" : `.screen-${display}`}.jpg`);
+  mkdirSync(seenDir(), { recursive: true, mode: 0o700 });
   rmSync(path, { force: true });
   writeFileSync(path, Buffer.from(image, "base64"), { mode: 0o600 });
   chmodSync(path, 0o600);
@@ -210,6 +232,12 @@ function savePicture(agent: Agent, image: string): string {
 
 /** The look with the path of its picture in place of the picture. */
 const saved = (snap: Snap, agent: Agent): Snap => (snap.image ? { ...snap, image: savePicture(agent, snap.image) } : snap);
+
+/** The same for the whole screen. Pictures of an older look go, also of a display that is gone. */
+function savedScreen(screen: ScreenView, agent: Agent, withImage: boolean): ScreenView {
+  if (existsSync(seenDir())) for (const f of readdirSync(seenDir())) if (f.startsWith(`${agent.id}.screen-`)) rmSync(join(seenDir(), f), { force: true });
+  return { ...screen, displays: screen.displays.map(({ image, ...d }, i) => (image && withImage ? { ...d, image: savePicture(agent, image, i + 1) } : d)) };
+}
 
 function printJson(value: unknown, io: DesktopIo): void {
   io.out(SCREEN_DATA_NOTE);
@@ -228,7 +256,8 @@ async function send(api: Api, call: AgentCall): Promise<ActResult> {
 }
 
 type NotDone = Exclude<ActResult, { ok: true }>;
-const isLater = (r: NotDone) => "held" in r || LATER.has(r.refused);
+/** A window that only a step named does not come back by waiting. */
+const isLater = (r: NotDone) => "held" in r || (LATER.has(r.refused) && !r.elsewhere);
 
 /** Prints why it did not go and returns the exit code. */
 function printRefusal(r: NotDone, io: DesktopIo): number {
@@ -286,8 +315,12 @@ async function follow(agent: Agent, first: AgentCall, io: DesktopIo): Promise<{ 
 }
 
 /** An older dashboard stumbles over `needs`, or counts it as step 51; the steps themselves were checked before they were sent. */
-const tooOldFor = (call: AgentCall, r: NotDone): boolean =>
-  call.do === "run" && call.steps[0]!.do === "needs" && "refused" in r && r.refused === "bad-input" && /^(?:Line 1: Unknown step\.|A list has 1 to \d+ steps\.)/.test(r.message);
+const tooOldFor = (call: AgentCall, r: NotDone): boolean => {
+  if (!("refused" in r) || r.refused !== "bad-input") return false;
+  if (call.do === "look") return r.message.startsWith("do: expected ");
+  return call.do === "run" && call.steps[0]!.do === "needs" && /^(?:Line 1: Unknown step\.|A list has 1 to \d+ steps\.)/.test(r.message);
+};
+const ofAge = (call: AgentCall, r: NotDone): NotDone => (tooOldFor(call, r) ? { ok: false, refused: "bad-input", message: OLD_DASHBOARD } : r);
 
 async function doSteps(agent: Agent, { values, positionals }: Parsed, io: DesktopIo): Promise<number> {
   const words = positionals.slice(1);
@@ -307,7 +340,7 @@ async function doSteps(agent: Agent, { values, positionals }: Parsed, io: Deskto
     call = { agent, do: "run", steps: withNeeds(read.steps), ...(values.snap !== undefined && { snap: values.snap }), ...(values.behind !== undefined && { behind: values.behind }) };
   }
   const answer = await follow(agent, call, io);
-  if ("refused" in answer) return printRefusal(tooOldFor(call, answer.refused) ? { ok: false, refused: "bad-input", message: OLD_DASHBOARD } : answer.refused, io);
+  if ("refused" in answer) return printRefusal(ofAge(call, answer.refused), io);
   const { run } = answer;
   const snap = run.snap && saved(run.snap, agent);
   for (const l of run.left) lines.set(l.line, l.text);
@@ -343,16 +376,23 @@ export async function runDesktop(args: string[], io: DesktopIo): Promise<number>
   const verb = parsed.positionals[0];
   const agent = agentOf(io.caller);
   if (parsed.values.behind !== undefined && verb !== "do" && verb !== "see") throw usageError("desktop", "--behind works with see and do only", USAGE);
+  if ((parsed.values.in !== undefined || parsed.values.screen) && verb !== "see") throw usageError("desktop", "--in and --screen work with see only; a step names its place itself, as in 'click \"Save\" in \"Settings\"'", USAGE);
   if (verb === "wait") return wait(agent, parsed.values.timeout ?? WAIT_DEFAULT, io);
   if (verb === "do") return doSteps(agent, parsed, io);
   if (verb === "picture") return picture(agent, io);
   let call: AgentCall;
-  if (verb === "see") call = { agent, do: "see", image: !parsed.values["no-image"], ...areaOf(parsed.values), ...(parsed.values.behind !== undefined && { behind: parsed.values.behind }) };
+  if (verb === "see") call = lookCall(agent, parsed);
   else if (verb === "release") call = { agent, do: "release" };
   else if (verb === "click" || verb === "drag" || verb === "scroll" || verb === "type" || verb === "key") call = { agent, do: "act", act: actOf(verb, parsed) };
   else throw usageError("desktop", verb ? `unknown verb ${JSON.stringify(verb.slice(0, 40))}` : "which verb?", USAGE);
   const r = await send(io.api(), call);
-  if (!r.ok) return printRefusal(r, io);
+  if (!r.ok) return printRefusal(ofAge(call, r), io);
+  if (r.screen) {
+    const screen = savedScreen(r.screen, agent, !parsed.values["no-image"]);
+    if (parsed.values.json) printJson(screen, io);
+    else io.out(screenText(screen));
+    return 0;
+  }
   const { snap, typed, unseen, unconfirmed } = r;
   const unsure = unsureText(r);
   const typing = typed === undefined ? "" : `: ${typed} characters typed`;

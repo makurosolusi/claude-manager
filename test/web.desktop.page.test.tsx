@@ -152,6 +152,7 @@ describe("rough data and picture", () => {
       [{ verb: "hover", name: "" }, "Point in Safari", "Arahkan di Safari"],
       [{ verb: "draw", name: "Kanvas" }, "Draw in &quot;Kanvas&quot; in Safari", "Gambar di &quot;Kanvas&quot; di Safari"],
       [{ verb: "draw", name: "" }, "Draw in Safari", "Gambar di Safari"],
+      [{ verb: "window", name: "" }, "Arrange a window in Safari", "Atur jendela di Safari"],
       [{ verb: "app", name: "Safari" }, "Opening Safari", "Membuka Safari"],
       [{ verb: "wait", name: "Saved", step: { n: 8, of: 8 } }, "Step 8 of 8 · Waiting for &quot;Saved&quot; in Safari", "Langkah 8 dari 8 · Menunggu &quot;Saved&quot; di Safari"],
       [{ verb: "wait", name: "" }, "Waiting in Safari", "Menunggu di Safari"],

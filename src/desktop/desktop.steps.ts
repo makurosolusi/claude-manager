@@ -1,8 +1,8 @@
 // The lines of `claude-manager desktop do` as checked steps, or the first bad line. Pure.
 import { EDGES, menuPath } from "./desktop.controls.ts";
-import { badSteps, BEHIND_ONLY } from "./desktop.gate.ts";
+import { badSteps, BEHIND_ONLY, PLACELESS } from "./desktop.gate.ts";
 import { pathToStrokes, svgToPath } from "./desktop.path.ts";
-import type { Box, Edge, Hold, Kind, Named, Spot, Step, StepAct } from "./desktop.types.ts";
+import type { Box, Edge, Hold, Kind, Named, Place, Spot, Step, StepAct, WindowOp, Zone } from "./desktop.types.ts";
 
 const TEXT_CUT = 160;
 const WAIT_MS = 10_000, WAIT_MAX_MS = 60_000, PAUSE_MAX_MS = 5_000, HELD_MAX_MS = 10_000;
@@ -11,6 +11,7 @@ const FORMS = {
   fill: `fill "Name" "text"`, type: `type "text"`, key: `key cmd+s`, check: `check "Show pictures"`, uncheck: `uncheck "Show pictures"`,
   select: `select "Notes" "Monday"`, caret: `caret "Notes" before "Monday"`, set: `set "Volume" 40%`, pick: `pick "Colour" "Red"`, menu: `menu "File > Save"`,
   scroll: `scroll "List" 0,300, or scroll "List" to bottom`, drag: `drag "Item" to "Folder"`, draw: `draw "M0 0L10 10" in "Canvas"`, wait: `wait "Done"`,
+  window: `window "Letter" left`,
 };
 type Verb = keyof typeof FORMS;
 /** What follows these may be the owner's text or a secret: no message quotes it. */
@@ -22,6 +23,12 @@ const TAKES: Partial<Record<Verb, string>> = {
 const FRONT_VERBS = new Set<string>(["app", "double", "triple", "middle", "hover", "drag", "draw"] satisfies Verb[]);
 const KINDS = new Set<string>(["button", "link", "field", "checkbox", "radio", "menu", "tab", "row", "image", "text"] satisfies Kind[]);
 const HOLDS = new Set<string>(["shift", "alt", "cmd", "ctrl"] satisfies Hold[]);
+const ZONES = new Set<string>(["menubar", "dock", "desktop", "notifications"] satisfies Zone[]);
+/** What `window` does without numbers; `front` is no act but a place to go to. */
+const PLAIN_OPS = new Set<string>(["fill", "left", "right", "min", "full", "close"] satisfies WindowOp[]);
+const WINDOW_WORDS = new Set([...PLAIN_OPS, "front", "move", "size"]);
+const WINDOW_FORM = `window takes front, move 0,40, size 900x700, fill, left, right, min, full or close. Another window than the one at work goes first, in quotes: ${FORMS.window}`;
+const PLACE_FORM = `After in comes a window's title in quotes, menubar, dock, desktop or notifications: click "Save" in "Letter"`;
 const FLAGS: Record<string, string> = { "--hold": "--hold shift", "--for": "--for 30s", "--pause": "--pause 1s" };
 const TIME = /^(\d+(?:\.\d+)?)(ms|s)$/;
 // The dot and what follows it are one group: two runs of digits side by side take quadratic time on a long word.
@@ -107,6 +114,34 @@ function numbered(r: Reader): number | undefined {
   const nth = count && !count.quoted && /^#\d+$/.test(count.v) ? Number(r.next().v.slice(1)) : undefined;
   if (nth === 0) throw new Error("#n counts from 1.");
   return nth;
+}
+
+const windowOf = (title: string, nth?: number): Place => {
+  const { name, starts } = named(title);
+  return { at: "window", title: name, ...(starts && { starts }), ...(nth && { nth }) };
+};
+
+/** What comes after `in`. A title needs its quotes: without them the rest of a text would be taken for one. */
+function placeAfter(r: Reader): Place {
+  const word = r.next(PLACE_FORM);
+  if (word.quoted) return windowOf(word.v, numbered(r));
+  if (!ZONES.has(word.v)) throw new Error(PLACE_FORM);
+  return { at: word.v as Zone };
+}
+
+/** The place of `see --in`, where the shell has taken the quotes: dock, Letter, Letter #2, Budget…, or once more in quotes. */
+export function readPlace(text: string): Place {
+  const written = text.trim();
+  if (ZONES.has(written)) return { at: written as Zone };
+  if (/^["']/.test(written)) {
+    const r = reader(words(`in ${written}`), { readSvg: () => "" });
+    const place = placeAfter(r);
+    r.end();
+    return place;
+  }
+  const [, title, nth] = /^(.*?)(?: #(\d+))?$/s.exec(written)!;
+  if (nth !== undefined && Number(nth) === 0) throw new Error("#n counts from 1.");
+  return windowOf(title!, nth === undefined ? undefined : Number(nth));
 }
 
 function target(r: Reader, missing = r.form): Spot {
@@ -223,8 +258,11 @@ function caret(r: Reader): Parsed {
 }
 
 function pick(r: Reader): Parsed {
-  const at = target(r), rows = [text(r)];
-  while (r.peek()) rows.push(text(r));
+  const atPlace = () => r.peek()?.v === "in" && !r.peek()!.quoted;
+  const at = target(r);
+  if (atPlace()) throw new Error(r.form);
+  const rows = [text(r)];
+  while (r.peek() && !atPlace()) rows.push(text(r));
   return act({ verb: "pick", at, rows });
 }
 
@@ -253,6 +291,19 @@ function scroll(r: Reader): Parsed {
   if (!word.quoted && EDGES.has(word.v)) return act({ verb: "scroll", at, edge: r.next().v as Edge, ...held });
   if (!word.quoted && /^[\d.,+-]+$/.test(word.v)) throw new Error("After to comes top, bottom, left, right or a name; put a number as a name in quotes.");
   return act({ verb: "scroll", at, until: target(r) as Named, ...held });
+}
+
+function window(r: Reader): Parsed {
+  const first = r.next(WINDOW_FORM);
+  const place = first.quoted ? { place: windowOf(first.v, numbered(r)) } : {};
+  const word = first.quoted ? r.next(WINDOW_FORM) : first;
+  if (word.quoted || !WINDOW_WORDS.has(word.v)) throw new Error(WINDOW_FORM);
+  if (word.v === "front") return { do: "front", ...place };
+  if (PLAIN_OPS.has(word.v)) return { ...act({ verb: "window", op: word.v as WindowOp }), ...place };
+  const isMove = word.v === "move";
+  const [, a, b] = (isMove ? /^(-?\d+),(-?\d+)$/ : /^(\d+)x(\d+)$/).exec(r.next(WINDOW_FORM).v) ?? [];
+  if (a === undefined) throw new Error(isMove ? "move takes the place of the top left corner as x,y: window move 0,40" : "size takes width and height as WxH: window size 900x700");
+  return { ...act(isMove ? { verb: "window", op: "move", x: Number(a), y: Number(b) } : { verb: "window", op: "size", w: Number(a), h: Number(b) }), ...place };
 }
 
 function step(r: Reader): Parsed {
@@ -287,6 +338,7 @@ function step(r: Reader): Parsed {
     }
     case "draw": return draw(r);
     case "wait": return wait(r);
+    case "window": return window(r);
   }
 }
 
@@ -301,8 +353,11 @@ function parseLine(line: string, o: Options): Parsed {
   if (o.behind !== undefined && FRONT_VERBS.has(verb)) throw new Error(BEHIND_ONLY);
   const r = reader(all, o);
   const parsed = step(r);
+  const place = r.bare("in") ? placeAfter(r) : undefined;
   r.end();
-  return parsed;
+  if (!place) return parsed;
+  if (parsed.do === "app" || parsed.do === "pause" || verb === "menu" || verb === "window") throw new Error(PLACELESS);
+  return { ...parsed, place };
 }
 
 export function parseSteps(input: string, o: Options): { ok: true; steps: Step[] } | { ok: false; line: number; error: string } {

@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { appendAudit, safe } from "../commands/hook.audit.ts";
 import { policyAuditFilePath } from "../policy/policy.paths.ts";
-import type { Act, Agent, Reason, Risk } from "./desktop.types.ts";
+import type { Act, Agent, Place, Reason, Risk } from "./desktop.types.ts";
 
 // The audit line of every desktop action, refusal and answer, in the policy audit (as browser.audit.ts).
 
@@ -18,6 +18,8 @@ export interface DesktopAudit {
   note?: Risk | Reason;
   /** Characters typed; the text itself is never passed in. */
   typed?: number;
+  /** Where, when it was not the window in front; of a window named by its title only this word. */
+  place?: Place["at"] | "screen";
 }
 
 /** Longest app name kept. */
@@ -30,7 +32,7 @@ export function auditDesktop(a: DesktopAudit, now = new Date()): string | null {
   } catch (err) {
     return `desktop ${a.verb}: audit append failed (${(err as NodeJS.ErrnoException).code ?? (err as Error).name})`;
   }
-  const command = [a.verb, a.note, a.typed === undefined ? "" : `typed ${a.typed} characters`].filter(Boolean).join(" ");
+  const command = [a.verb, a.place && `in ${a.place}`, a.note, a.typed === undefined ? "" : `typed ${a.typed} characters`].filter(Boolean).join(" ");
   return appendAudit({
     ts: now.toISOString(), session_id: safe(a.agent?.id), agent_id: null, role: "desktop", tool: "claude-manager", cap: "desktop",
     decision: a.decision, rule: `desktop:${a.verb}`, mode: null,

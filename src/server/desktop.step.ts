@@ -1,12 +1,14 @@
 import { HelperError, type HelperMethod } from "../desktop/desktop.client.ts";
-import { judge, neverApp } from "../desktop/desktop.gate.ts";
+import { isZone, judge, neverApp } from "../desktop/desktop.gate.ts";
 import { cut, kindOf } from "../desktop/desktop.look.ts";
 import { orderStrokes } from "../desktop/desktop.order.ts";
 import { pathToStrokes } from "../desktop/desktop.path.ts";
-import type { Act, ActResult, Agent, DesktopStatus, Kind, Named, Node, Point, Reason, Rect, Snap, Spot, Step } from "../desktop/desktop.types.ts";
+import type { Act, ActResult, Agent, DesktopStatus, Kind, Named, NearBy, Node, On, Opens, Owner, Place, Point, Reason, Rect, Snap, Spot, Step, Zone } from "../desktop/desktop.types.ts";
 import { STAYED_TEXT, tidy, unsureText } from "../desktop/desktop.words.ts";
+import { FINDER_ID, SPOTLIGHT_ID } from "../desktop/desktop.zones.ts";
 import { type FoundApp, plainName } from "./desktop.apps.ts";
 import { type BrokerDeps, errorText } from "./desktop.deps.ts";
+import { askPlace, type Comes, type Found, isIt, missingIn, ZONE_NAME, zoneOf } from "./desktop.place.ts";
 import { refusal, type Refusal } from "./desktop.say.ts";
 
 // Does one step of a list (docs/plans/desktop-fast-t2140.md, sections 3, 5 and 6). What touches the Mac's mouse goes through
@@ -25,11 +27,13 @@ export interface Turn {
   pid?: number;
   /** A window that need not be in front: its program's name until it is found, then the window itself. */
   behind?: string | { pid: number; windowId: number };
+  /** The place of macOS itself that this step or look is about; never with `behind`. */
+  on?: On;
   /** The name of the program it works in; of one behind from the start, as the agent wrote it until it is found. */
   app?: string;
 }
-/** What every request about the window says besides; nothing for the window in front. */
-export const pinned = ({ behind }: Turn): { behind?: Turn["behind"] } => (behind === undefined ? {} : { behind });
+/** What every request says besides about the window or place; nothing for the window in front. */
+export const pinned = ({ behind, on }: Turn): { behind?: Turn["behind"]; on?: On } => ({ ...(behind === undefined ? {} : { behind }), ...(on ? { on } : {}) });
 export interface ActOptions {
   /** Press only when the checkbox is not already so. */
   set?: boolean;
@@ -43,11 +47,14 @@ export interface ActOptions {
   send?: { gapMs: number; parts: { strokes: Strokes; timeoutMs: number }[] };
 }
 export type NotDone = Exclude<ActResult, { ok: true }>;
-/** note: it was not needed. unseen: it went out, and the helper saw nothing change. unconfirmed: it went out, and an older helper, which does not look, had no yes of the program. */
-export type Acted = { ok: true; typed?: number; note?: string; unseen?: true; unconfirmed?: true; proof?: string } | NotDone;
+/**
+ * note: it was not needed. unseen: it went out, and the helper saw nothing change. unconfirmed: it went out, and an older helper, which does not look, had no yes of the program.
+ * comes: it may bring another program to the front. asks: the question a closing window asks, for the agent only.
+ */
+export type Acted = { ok: true; typed?: number; note?: string; unseen?: true; unconfirmed?: true; proof?: string; comes?: Comes; asks?: string } | NotDone;
 type Strokes = [number, number][][];
-export type Near = NonNullable<HelperError["near"]>;
-export interface Front { pid: number; app: string; bundleId: string; title: string; windowId: number }
+export type Near = NearBy[];
+export interface Front { pid: number; app: string; bundleId: string; title: string; windowId: number; owner?: Owner }
 
 /** What a step needs of the broker. */
 export interface StepHost {
@@ -60,6 +67,8 @@ export interface StepHost {
   act(turn: Turn, act: Act, options?: ActOptions): Promise<Acted>;
   /** The agent's own look with this id, while it is the last one and good for this turn. */
   lookOf(turn: Turn, id: string | undefined): Snap | null;
+  /** The place of macOS itself that look was made of. */
+  lookedOn(turn: Turn, id: string | undefined): On | undefined;
   /** The id of the newest look an action of this turn may be based on. */
   newest(turn: Turn): string | null;
   found(turn: Turn, id: string): void;
@@ -72,21 +81,25 @@ export interface Job {
   turn: Turn;
   /** The look its element numbers and pixels belong to. */
   snap?: string;
-  /** The program it works in, from its first step on. */
+  /** The program it works in, from its first step on; null again once something else may have come to the front. */
   bound: Front | null;
+  /** Behind: the windows it worked in before a step named another one, the last at the end. */
+  back?: Front[];
   /** Something was sent that may still move the screen. */
   stirred: boolean;
   /** When its time is over. */
   until: number;
 }
 export type Stopped = { why: NotDone; near?: Near };
-export type Stepped = { note?: string; proof?: string } | Stopped;
+export type Stepped = { note?: string; proof?: string; comes?: Comes } | Stopped;
 
 export const RUN_MAX_MS = 120_000;
 const FIND_MS = 2_500, SETTLE_MS = 1_000;
 /** Characters of a found name in a step's note. */
 const FOUND_CUT = 120;
 const APP_WAIT_MS = 5_000, APP_POLL_MS = 100;
+/** A window that comes back to the screen may look closed for a moment. */
+const CLOSED_AGAIN_MS = 200;
 /** Points of a drawing: furthest off the curve, longest step, and the part of the place left free on each side. */
 const DRAW_FLAT = 0.1, DRAW_GAP = 4, DRAW_MARGIN = 0.04;
 const DRAW_GAP_MS = 6;
@@ -187,7 +200,8 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
       const got = await front(job.turn);
       const no = "no" in got ? got.no : ended(job);
       if (no) return { why: no };
-      scroll = "front" in got && mayScroll(job.turn.agent, got.front);
+      // In the menu bar and the Dock a scroll is no way to find anything: it turns a volume or switches a window.
+      scroll = "front" in got && (!job.turn.on || job.turn.on.at === "notifications") && mayScroll(job.turn.agent, got.front);
     }
     for (let left = Math.min(ms, job.until - deps.now()); ; ) {
       const wait = Math.min(FIND_MS, left);
@@ -221,8 +235,8 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     if (!r.ok) return { why: r };
     if (r.note) return { note: r.note };
     if (a.verb !== "hover") job.stirred = true;
-    const unsure = unsureText(r);
-    return { ...(unsure ? { note: `sent; ${unsure}` } : {}), ...(r.proof === undefined ? {} : { proof: r.proof }) };
+    const more = r.asks ?? unsureText(r);
+    return { ...(more ? { note: `sent; ${more}` } : {}), ...(r.proof === undefined ? {} : { proof: r.proof }), ...(r.comes ? { comes: r.comes } : {}) };
   }
 
   async function acting(job: Job, { act: a, set }: Extract<Step, { do: "act" }>, again: ActOptions): Promise<Stepped> {
@@ -363,13 +377,134 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     return unique && untouched(r) && !ended(job) ? go(again) : r;
   }
 
-  async function doStep(job: Job, step: Exclude<Step, { do: "app" }>): Promise<Stepped> {
+  // ---- places ----
+
+  const place = (job: Job, wanted: Place, raise: boolean, back?: true): Promise<Found | Stopped> => askPlace(host, job.turn, wanted, { raise, ...(back ? { back } : {}), ended: () => ended(job), sleep });
+
+  /** The pinned window is gone from its program, and not only for a moment. */
+  async function hasClosed(turn: Turn): Promise<boolean> {
+    for (let again = false; ; again = true) {
+      try {
+        await host.request("front", pinned(turn));
+        return false;
+      } catch (err) {
+        if (!(err instanceof HelperError) || err.code !== "changed") return false; // the step itself finds out what is wrong
+      }
+      if (again) return true;
+      await sleep(CLOSED_AGAIN_MS);
+    }
+  }
+
+  /** Behind: when the window a step named has closed, the list works in the one before it again. */
+  async function goBack(job: Job): Promise<boolean> {
+    let went = false;
+    while (job.back?.length && (await hasClosed(job.turn))) {
+      bindTo(job, job.back.pop()!);
+      went = true;
+    }
+    return went;
+  }
+
+  /** Binds to the window in front, or the one the list was given; after something sent it is waited for until it is still. */
+  async function bindNow(job: Job): Promise<Refusal | null> {
+    const late = job.stirred;
+    const moving = await settle(job);
+    if (moving && moving.refused !== "changed") return moving; // the window from before may be gone, which is no fault here
+    const got = await front(job.turn);
+    if ("no" in got) return got.no;
+    const no = ended(job) ?? (late && neverApp(got.front.bundleId, got.front.app) ? refusal("never") : null);
+    if (!no) bindTo(job, got.front);
+    return no;
+  }
+
+  /** From here on the list works in this window. In front it comes to the front, behind only the pin changes. */
+  async function toWindow(job: Job, wanted: Place, back?: true): Promise<Stopped | null> {
+    const { turn, bound } = job;
+    const moving = await settle(job);
+    if (moving && moving.refused !== "changed") return { why: moving };
+    const got = await place(job, wanted, turn.behind === undefined, back);
+    if ("why" in got) return got;
+    const to = got.front;
+    const other = bound?.pid !== to.pid || bound.windowId !== to.windowId;
+    if (other && turn.behind !== undefined && bound) (job.back ??= []).push(bound);
+    if (other && turn.behind === undefined) {
+      host.show(turn, "app", to.app, to.app);
+      deps.audit({ verb: "app", decision: "allow", agent: turn.agent, app: to.app, place: "window" });
+      job.stirred = true;
+    }
+    bindTo(job, to);
+    return null;
+  }
+
+  /** `window front`: the window at work, also when it is minimised or another program came over it. */
+  async function toFront(job: Job, back: Front): Promise<Stepped> {
+    const got = await front(job.turn);
+    if ("no" in got && NO_APP_NOW.has(got.no.refused)) return { why: got.no };
+    if ("front" in got && got.front.pid === back.pid && got.front.windowId === back.windowId) return { note: "already in front" };
+    if (!tidy(back.title)) return bad("The window at work has no title. Bring its program to the front with app.");
+    return (await toWindow(job, { at: "window", title: back.title }, true)) ?? {};
+  }
+
+  /** One step in a place of macOS itself. The window at work stays the one at work. */
+  async function inZone(job: Job, step: Exclude<Step, { do: "app" | "front" }>, zone: Zone): Promise<Stepped> {
+    const { turn } = job;
+    const got = await place(job, { at: zone }, false);
+    if ("why" in got) return got;
+    const { pid, app: name } = turn;
+    turn.on = got.on;
+    turn.pid = zone === "menubar" ? undefined : got.on.pid; // each icon there belongs to a program of its own
+    turn.app = ZONE_NAME[zone];
+    try {
+      const r = await doStep(job, step);
+      const missing = "why" in r && "refused" in r.why && r.why.refused === "not-found";
+      return missing ? { ...r, why: { ...refusal("not-found"), message: missingIn(zone) } } : r;
+    } finally {
+      delete turn.on;
+      turn.pid = pid;
+      turn.app = name;
+    }
+  }
+
+  async function inWindow(job: Job, step: Exclude<Step, { do: "app" }>): Promise<Stepped> {
+    const named = step.place && !isZone(step.place.at) ? step.place : undefined;
+    await goBack(job);
+    if (!job.bound && !(named && job.turn.behind === undefined)) {
+      const no = await bindNow(job);
+      if (no) return { why: no };
+    }
+    const no = named ? await toWindow(job, named, step.do === "front" ? true : undefined) : null;
+    if (no) return no;
+    if (step.do === "front") return named ? {} : toFront(job, job.bound!);
+    const r = await doStep(job, step);
+    if (!untouched(r) || ended(job)) return r;
+    // Another program in front is told as that: the way on is another one.
+    const got = await front(job.turn);
+    if ("no" in got) return got.no.refused === "away" ? { why: got.no } : r;
+    return got.front.pid !== job.turn.pid ? { why: refusal("other-app") } : r;
+  }
+
+  /** Waits for the program that a click in the Dock or Enter in Spotlight opens, and works there from then on. The step itself is done. */
+  async function arrive(job: Job, { kind, app: name, bundleId }: Opens): Promise<string | undefined> {
+    const id = kind === "folder" ? FINDER_ID : bundleId;
+    for (const end = deps.now() + APP_WAIT_MS; !ended(job); ) {
+      const got = await front(job.turn);
+      if ("no" in got && NO_APP_NOW.has(got.no.refused)) return;
+      if ("front" in got && isIt(got.front, id, name) && got.front.owner?.bundleId.toLowerCase() !== SPOTLIGHT_ID) {
+        if (!ended(job) && !neverApp(got.front.bundleId, got.front.app)) bindTo(job, got.front);
+        return;
+      }
+      if (deps.now() >= end) return `sent; ${kind === "folder" ? "Finder" : (name ?? "the program")} did not come to the front within ${APP_WAIT_MS / 1000} s`;
+      await sleep(APP_POLL_MS);
+    }
+  }
+
+  async function doStep(job: Job, step: Exclude<Step, { do: "app" | "front" }>): Promise<Stepped> {
     switch (step.do) {
       case "act": return twice(job, "at" in step.act && isUnique(step.act.at, ...("to" in step.act ? [step.act.to] : [])), (again) => acting(job, step, again));
       case "draw": return twice(job, isUnique(step.in), (again) => drawing(job, step, again));
       case "pause": return pause(job, step.ms);
       case "wait": {
-        host.show(job.turn, "wait", step.for.name, job.bound!.app);
+        host.show(job.turn, "wait", job.turn.on?.at === "notifications" ? "" : step.for.name, job.turn.app ?? "");
         const got = await find(job, step.for, { ms: step.ms, still: true, ...(step.gone ? { gone: true } : { any: true }) });
         if ("why" in got) return got;
         const seen = got.nodes[0];
@@ -381,21 +516,35 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
   /** One step. Its place, the rules and the Mac's state are looked at anew, whatever the step before it found. */
   async function step(job: Job, s: Step): Promise<Stepped> {
     if (s.do === "app") return app(job, s.name);
-    if (!job.bound) {
-      const got = await front(job.turn);
-      const no = "no" in got ? got.no : ended(job);
-      if (no) return { why: no };
-      if ("front" in got) bindTo(job, got.front);
+    const zone = zoneOf(s, host.lookedOn(job.turn, job.snap));
+    const r = zone && s.do !== "front" ? await inZone(job, s, zone) : await inWindow(job, s);
+    if ("why" in r || !r.comes) return r;
+    if (r.comes !== "any") {
+      const note = await arrive(job, r.comes.opens);
+      return note ? { ...r, note } : r;
     }
-    const r = await doStep(job, s);
-    if (!untouched(r) || ended(job)) return r;
-    // Another program in front is told as that: the way on is another one.
-    const got = await front(job.turn);
-    if ("no" in got) return got.no.refused === "away" ? { why: got.no } : r;
-    return got.front.pid !== job.turn.pid ? { why: refusal("other-app") } : r;
+    // Whatever is in front now, the next step finds out and is judged there.
+    job.bound = null;
+    job.turn.pid = job.turn.app = undefined;
+    return r;
   }
 
-  return { step, front, bind, bindTo, settle, ended };
+  /** For a single look: from here on the turn is about this place. */
+  async function openPlace(turn: Turn, wanted: Place, until: number): Promise<Refusal | null> {
+    const no = turn.behind === undefined ? null : await bind(turn);
+    if (no) return no;
+    const job: Job = { turn, bound: null, stirred: false, until };
+    if (!isZone(wanted.at)) {
+      const stopped = await toWindow(job, wanted);
+      return stopped && "refused" in stopped.why ? stopped.why : null;
+    }
+    const got = await place(job, wanted, false);
+    if ("why" in got) return got.why as Refusal; // a place is never held for a question
+    turn.on = got.on;
+    return null;
+  }
+
+  return { step, front, bind, bindTo, settle, ended, goBack, openPlace };
 }
 
 const costOf = (strokes: Strokes) => strokes.reduce((ms, s) => ms + s.length * POINT_MS + STROKE_MS, 0);

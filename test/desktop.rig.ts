@@ -117,6 +117,8 @@ export function makeRig(over: Partial<BrokerDeps> = {}) {
   const defaults: Record<HelperMethod, (fields: Record<string, any>) => Reply> = {
     front: () => ({ front: { ...rig.front } }),
     find: () => ({ snap: { id: `find-${++snaps}`, nodes: [node(7), node(8)] }, bundleId: rig.front.bundleId }),
+    place: () => Promise.reject(new HelperError("not-found", "No such place.")),
+    screen: () => ({ displays: [], windows: [], leftOut: 0 }),
     settle: () => ({}), cancel: () => ({}),
     release: () => ({}),
     hello: () => ({ version: rig.helperVersion, grants: { ...rig.grants } }),

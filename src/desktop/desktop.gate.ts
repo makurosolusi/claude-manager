@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { badControl, EDGES, goalOf, isAppleMenu, isControl, OLD_DASHBOARD } from "./desktop.controls.ts";
 import { POINTS_MAX, STROKES_MAX } from "./desktop.path.ts";
-import { SPEAKS, TEXT_MAX, type Act, type Agent, type AskDetail, type Hold, type Kind, type Point, type Probe, type Target, type Verdict } from "./desktop.types.ts";
+import { SPEAKS, TEXT_MAX, type Act, type Agent, type AskDetail, type Hold, type Kind, type Opens, type Place, type Point, type Probe, type Target, type Verdict, type WindowOp, type Zone } from "./desktop.types.ts";
 import { isOtherRisk, isVague, riskOf, tidy } from "./desktop.words.ts";
+import { inSpotlight, isSwitchKey, keysIn, unsaid, zoneRule } from "./desktop.zones.ts";
 
 // The rules that decide whether an agent's action goes, is asked or is refused (docs/plans/desktop-build-t2081.md §7).
 // Pure. A rule that cannot decide never lets the action go.
@@ -10,7 +11,7 @@ import { isOtherRisk, isVague, riskOf, tidy } from "./desktop.words.ts";
 /** Longest name shown in a question. */
 const NAME_MAX = 160;
 /** Enter in typed text, also the Unicode line and paragraph separators. */
-const NEWLINE_RE = /[\r\n\p{Zl}\p{Zp}]/u;
+export const NEWLINE_RE = /[\r\n\p{Zl}\p{Zp}]/u;
 
 // ---- input ----
 
@@ -42,9 +43,9 @@ function badPoint(at: unknown, what: string): string | null {
   return ok ? null : `${what}: a pixel is two numbers of 0 or more, as x,y.`;
 }
 
-const VERBS: Record<Act["verb"], true> = { click: true, drag: true, scroll: true, type: true, key: true, fill: true, hover: true, draw: true, set: true, select: true, pick: true, choose: true };
+const VERBS: Record<Act["verb"], true> = { click: true, drag: true, scroll: true, type: true, key: true, fill: true, hover: true, draw: true, set: true, select: true, pick: true, choose: true, window: true };
 const isVerb = (v: unknown) => typeof v === "string" && Object.hasOwn(VERBS, v);
-const UNKNOWN_ACTION = "Unknown action: use click, drag, scroll, type, key, fill, hover, draw, set, select, pick or choose.";
+const UNKNOWN_ACTION = "Unknown action: use click, drag, scroll, type, key, fill, hover, draw, set, select, pick, choose or window.";
 const isFilled = (v: unknown): v is string => typeof v === "string" && !!v.trim();
 const areNumbers = (v: unknown, n: number): v is number[] => Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x));
 
@@ -55,7 +56,7 @@ const HOLDS: Record<Hold, true> = { shift: true, alt: true, cmd: true, ctrl: tru
 const TIMES_MIN = 2, TIMES_MAX = 50, HELD_MIN_MS = 100, HELD_MAX_MS = 10_000;
 
 /** A left click, once, not held: what ctrl, check and uncheck go with. */
-const isPlainClick = (act: Record<string, unknown>) => act.verb === "click" && (act.button ?? "left") === "left" && (act.count ?? 1) === 1 && act.ms === undefined;
+export const isPlainClick = (act: Record<string, unknown>) => act.verb === "click" && (act.button ?? "left") === "left" && (act.count ?? 1) === 1 && act.ms === undefined;
 
 function badHold(act: Record<string, unknown>): string | null {
   const { hold, button } = act;
@@ -96,6 +97,19 @@ function badStrokes(strokes: unknown): string | null {
   return null;
 }
 
+const WINDOW_OPS: Record<WindowOp, true> = { move: true, size: true, fill: true, left: true, right: true, min: true, full: true, close: true };
+/** Points of the whole screen: the main display's top left corner is 0,0. */
+const MOVE_MAX = 20_000, SIZE_MIN = 100, SIZE_MAX = 10_000;
+
+/** Each op with its own numbers only. */
+function badWindow({ op, x, y, w, h }: Record<string, unknown>): string | null {
+  if (typeof op !== "string" || !Object.hasOwn(WINDOW_OPS, op)) return "A window takes move, size, fill, left, right, min, full or close.";
+  const move = op === "move", size = op === "size";
+  if ((!move && [x, y].some((n) => n !== undefined)) || (!size && [w, h].some((n) => n !== undefined))) return "Only move takes x,y and only size a width and height.";
+  if (move && ![x, y].every((n) => within(n, -MOVE_MAX, MOVE_MAX))) return `A window is moved to x,y from ${-MOVE_MAX} to ${MOVE_MAX}: window move 0,40`;
+  return size && ![w, h].every((n) => within(n, SIZE_MIN, SIZE_MAX)) ? `A window is ${SIZE_MIN} to ${SIZE_MAX} points wide and high: window size 900x700` : null;
+}
+
 /** What is wrong with an action, in words for the agent (typed text is never quoted); null when nothing is. */
 export function badInput(act: unknown): string | null {
   if (!isRecord(act) || !isVerb(act.verb)) return UNKNOWN_ACTION;
@@ -110,6 +124,7 @@ export function badInput(act: unknown): string | null {
   }
   if (act.verb === "key") return typeof act.keys === "string" && parseKeys(act.keys) ? null : "Unknown key: use names such as enter, tab, esc or cmd+s.";
   if (act.verb === "draw") return (act.at === undefined ? null : badPoint(act.at, "The target")) ?? badStrokes(act.strokes);
+  if (act.verb === "window") return badWindow(act);
   if (act.verb === "choose" && isControl(act)) return badControl(act); // the menu bar is its place
   const at = badPoint(act.at, "The target");
   if (at || act.verb === "hover") return at;
@@ -138,6 +153,27 @@ function badNamed(v: unknown): string | null {
   return v.starts === undefined || v.starts === true ? null : "A name's beginning is marked with … at its end.";
 }
 
+const ZONES: Record<Zone, true> = { menubar: true, dock: true, desktop: true, notifications: true };
+/** One of the places of macOS itself, not a window. */
+export const isZone = (at: unknown): at is Zone => typeof at === "string" && Object.hasOwn(ZONES, at);
+export const PLACELESS = "app, menu, window and a plain wait take no in. The window that a step before it names stays the one at work.";
+
+/** What is wrong with a place; null when nothing is. */
+export function badPlace(place: unknown): string | null {
+  if (isRecord(place) && isZone(place.at)) return null;
+  if (!isRecord(place) || place.at !== "window") return "A place is a window's title, menubar, dock, desktop or notifications.";
+  return badNamed({ name: place.title, nth: place.nth, starts: place.starts });
+}
+
+function badStepPlace({ do: does, place, act }: Record<string, unknown>): string | null {
+  if (place === undefined) return null;
+  const bad = badPlace(place);
+  if (bad) return bad;
+  const windowOnly = does === "front" || (isRecord(act) && act.verb === "window");
+  const none = does === "app" || does === "pause" || (isRecord(act) && act.verb === "choose") || (windowOnly && isZone((place as Place).at));
+  return none ? PLACELESS : null;
+}
+
 const NEEDS_SNAP = "An element number or a pixel needs --snap: run `desktop see` and use its id.";
 
 /** A place in a step: a name, or an element number or pixel of the look `snap`. */
@@ -150,7 +186,7 @@ function badSpot(at: unknown, what: string, hasSnap: boolean): string | null {
 
 function badStepAct({ act, set }: Record<string, unknown>, hasSnap: boolean): string | null {
   if (!isRecord(act) || !isVerb(act.verb) || act.verb === "draw") return UNKNOWN_ACTION;
-  const placed = act.verb !== "type" && act.verb !== "key" && act.verb !== "choose";
+  const placed = act.verb !== "type" && act.verb !== "key" && act.verb !== "choose" && act.verb !== "window";
   const spot = (placed ? badSpot(act.at, "The target", hasSnap) : null) ?? (act.verb === "drag" ? badSpot(act.to, "The end of the drag", hasSnap) : null);
   if (spot) return spot;
   // The places are checked; the rest is judged by the rules of a single command.
@@ -184,9 +220,10 @@ function usesClipboard({ do: does, act }: Record<string, unknown>): boolean {
 }
 
 /** A step that needs the pointer, the front or a pixel of the picture. What is malformed in it is said by `badStep`. */
-function needsFront({ do: does, act }: Record<string, unknown>): boolean {
-  if (does === "app" || does === "draw") return true;
+function needsFront({ do: does, act, place }: Record<string, unknown>): boolean {
+  if (does === "app" || does === "draw" || does === "front" || (isRecord(place) && isZone(place.at))) return true;
   if (does !== "act" || !isRecord(act)) return false;
+  if (act.verb === "window") return act.op === "full"; // a full screen is a desktop of its own, which comes to the front
   const pixel = isRecord(act.at) && "px" in act.at;
   const pointer = act.count === 2 || act.count === 3 || act.button === "middle" || act.ms !== undefined; // ms: a held button or key
   return act.verb === "hover" || act.verb === "drag" || act.verb === "draw" || pointer || (Array.isArray(act.hold) && act.hold.length > 0) || pixel;
@@ -194,7 +231,10 @@ function needsFront({ do: does, act }: Record<string, unknown>): boolean {
 
 function badStep(step: Record<string, unknown>, hasSnap: boolean): string | null {
   if (typeof step.text !== "string") return "The step has no text.";
+  const place = badStepPlace(step);
+  if (place) return place;
   switch (step.do) {
+    case "front": return null;
     case "app":
       return badAppName(step.name);
     case "act": return badStepAct(step, hasSnap);
@@ -246,10 +286,19 @@ export const nameOf = (t: Target): string => tidy(t.name) || (WINDOW_BUTTONS[kin
 const isText = (v: unknown): v is string => typeof v === "string";
 /** A probe the rules cannot read is an error, never a pass. */
 function assertTarget(t: Target): void {
-  if (![t.role, t.subrole, t.name, t.help].every(isText) || !t.context.every(isText) || !(t.row ?? []).every(isText) || typeof t.secure !== "boolean" || typeof t.trash !== "boolean") throw new Error("desktop probe: unreadable target");
+  if (![t.role, t.subrole, t.name, t.help].every(isText) || !t.context.every(isText) || !(t.row ?? []).every(isText) || typeof t.secure !== "boolean" || typeof t.trash !== "boolean" || (t.id !== undefined && !isText(t.id))) throw new Error("desktop probe: unreadable target");
+}
+
+const OPENS: Record<Opens["kind"], true> = { program: true, folder: true, file: true, other: true };
+function assertPrograms({ owner, opens }: { owner?: unknown; opens?: unknown }): void {
+  if (owner !== undefined && !(isRecord(owner) && count(owner.pid) && isText(owner.app) && isText(owner.bundleId))) throw new Error("desktop probe: unreadable owner of the keys");
+  if (opens !== undefined && !(isRecord(opens) && isText(opens.kind) && Object.hasOwn(OPENS, opens.kind) && [opens.app, opens.bundleId].every((v) => v === undefined || isText(v)))) throw new Error("desktop probe: unreadable program to open");
 }
 
 const sha256 = (v: unknown): string => createHash("sha256").update(JSON.stringify(v)).digest("hex");
+
+/** "move 0,40", "size 900x700", "left". */
+const windowText = (act: Extract<Act, { verb: "window" }>): string => act.op + (act.op === "move" ? ` ${act.x},${act.y}` : act.op === "size" ? ` ${act.w}x${act.h}` : "");
 
 /** What a yes covers: this agent, app, element and input. Anything else asks again. */
 export function askKey(agent: Agent, act: Act, probe: Probe): string {
@@ -264,8 +313,12 @@ export function askKey(agent: Agent, act: Act, probe: Probe): string {
   const drawing = act.verb === "draw" ? sha256([!!act.at, act.strokes]) : null;
   const goal = isControl(act) ? goalOf(act) : null;
   const to = probe.to ? [probe.to.role, nameOf(probe.to), probe.to.trash, probe.to.context] : null;
+  // The same name stands for something else in another place, under another panel, or once it opens another program.
+  const { owner, opens, where } = probe;
+  const place = [where === "behind" ? null : (where ?? null), owner?.bundleId ?? null, opens ? [opens.kind, opens.app ?? null, opens.bundleId ?? null] : null, t.id ?? null];
+  const win = act.verb === "window" ? windowText(act) : null;
   // Two elements can look alike: the spot tells them apart, and stays the same in a new look.
-  const parts = [agent.id, probe.bundleId, act.verb, t.role, t.subrole, name, t.help, t.context, probe.effect ?? null, input, click, to, probe.spot, hold, probe.on ?? null, drawing, goal, times ?? null, ms ?? null, pauseMs ?? null, edge ?? null, until ?? null];
+  const parts = [place, win, agent.id, probe.bundleId, act.verb, t.role, t.subrole, name, t.help, t.context, probe.effect ?? null, input, click, to, probe.spot, hold, probe.on ?? null, drawing, goal, times ?? null, ms ?? null, pauseMs ?? null, edge ?? null, until ?? null];
   return sha256(parts);
 }
 
@@ -287,16 +340,20 @@ export const neverApp = (bundleId: string, name: string): boolean => NEVER_IDS.h
 /** An app in which every action is asked. */
 export const protectedApp = (bundleId: string, name: string): boolean => PROTECTED_IDS.has(bundleId.toLowerCase()) || PROTECTED_APPS.has(name.toLowerCase());
 
-const isProtected = (p: Probe) => protectedApp(p.bundleId, p.app);
+/** The program in front and the one whose panel has the keys: the stricter rule holds. */
+const programsOf = (p: Probe): { bundleId: string; app: string }[] => (p.owner ? [p, p.owner] : [p]);
+const isProtected = (p: Probe) => programsOf(p).some((q) => protectedApp(q.bundleId, q.app));
 
-function isNever(p: Probe): boolean {
-  if (neverApp(p.bundleId, p.app)) return true;
-  // The "Mouse & keyboard" page, in any browser (also one we do not know). An editor or terminal with such a title is asked below.
-  const title = tidy(p.title).toLowerCase();
-  return !isProtected(p) && ["mouse", "keyboard", "claude-manager"].every((w) => title.includes(w));
+/** The "Mouse & keyboard" page, in any browser (also one we do not know). An editor or terminal with such a title is asked. */
+export function isOwnPage({ bundleId, app, title }: { bundleId: string; app: string; title: string }): boolean {
+  const words = tidy(title).toLowerCase();
+  return !protectedApp(bundleId, app) && ["mouse", "keyboard", "claude-manager"].every((w) => words.includes(w));
 }
 
-const isOurWindow = (p: Probe) => p.bundleId.toLowerCase().startsWith("com.makuro.claude-manager") || /claude-manager/i.test(`${p.app} ${p.title}`);
+const isNever = (p: Probe): boolean =>
+  programsOf(p).some((q) => neverApp(q.bundleId, q.app)) || neverApp(p.opens?.bundleId ?? "", p.opens?.app ?? "") || isOwnPage(p);
+
+const isOurWindow = (p: Probe) => /claude-manager/i.test(p.title) || programsOf(p).some((q) => q.bundleId.toLowerCase().startsWith("com.makuro.claude-manager") || /claude-manager/i.test(q.app));
 
 /** Where the names inside are only selected; in a pop-up, menu button or combo box choosing one acts. */
 const LISTS = new Set(["list", "table", "outline"]);
@@ -359,7 +416,7 @@ function isAddress(text: string): boolean {
 /** The focused field when it is a browser's own, not a web page's; null otherwise. */
 function browserField(p: Probe): Record<string, unknown> | null {
   const field: unknown = p.enterIn;
-  return BROWSER_IDS.has(p.bundleId.toLowerCase()) && isRecord(field) && field.web === false ? field : null;
+  return BROWSER_IDS.has(keysIn(p)) && isRecord(field) && field.web === false ? field : null;
 }
 
 /** What Enter would open from such a field is an address or search words. */
@@ -375,7 +432,7 @@ function enterIsHarmless(p: Probe, typed: string): boolean {
   const own = browserField(p);
   // A browser's own search field also takes addresses, so what it opens is checked whatever its name.
   if (kind(subrole) === "searchfield" || kind(role) === "searchfield") return !own || opensAddress(own, typed);
-  if (TEXT_APPS.has(p.bundleId.toLowerCase()) && kind(role) === "textarea") return true;
+  if (TEXT_APPS.has(keysIn(p)) && kind(role) === "textarea") return true;
   return !!own && isTextField(p.target) && ADDRESS_NAME_RE.test(nameOf(p.target)) && opensAddress(own, typed);
 }
 
@@ -391,7 +448,7 @@ const CALCULATOR_KEYS = new Set(["enter", "esc", "backspace", "delete"]);
 
 /** Calculating changes nothing on the Mac. */
 function isCalculating(act: Act, p: Probe): boolean {
-  if (p.bundleId.toLowerCase() !== CALCULATOR_ID) return false;
+  if (keysIn(p) !== CALCULATOR_ID) return false;
   if (typing(act)) return CALCULATOR_TEXT_RE.test(act.text);
   if (act.verb !== "key") return false;
   const { mods, key } = parseKeys(act.keys)!;
@@ -412,7 +469,7 @@ const isQuestion = (context: string[]): boolean =>
 
 function isClearingCalculator(act: Act, p: Probe, lean: Lean): boolean {
   const t = p.target, effect = tidy(p.effect ?? "");
-  if (p.bundleId.toLowerCase() !== CALCULATOR_ID || act.verb !== "click" || isMenuClick(act) || act.hold?.length || p.to) return false;
+  if (keysIn(p) !== CALCULATOR_ID || act.verb !== "click" || isMenuClick(act) || act.hold?.length || p.to) return false;
   if (kind(t.role) !== "button" || !CALCULATOR_CLEARS.has(nameOf(t).toLowerCase()) || riskOf([effect]) || isOtherRisk(effect)) return false;
   if (t.row?.length) return false; // an entry of the history, which it would delete
   lean.around = true;
@@ -430,7 +487,7 @@ function unnamed(act: Act, probe: Probe): Verdict {
 }
 
 /** A right click, also as ctrl-click: it opens the element's menu. */
-const isMenuClick = (act: Extract<Act, { verb: "click" }>): boolean => act.button === "right" || !!act.hold?.includes("ctrl");
+export const isMenuClick = (act: Extract<Act, { verb: "click" }>): boolean => act.button === "right" || !!act.hold?.includes("ctrl");
 
 /** False where the action does nothing by itself, so the element's own words say nothing about it. */
 function namesCount(act: Act, t: Target): boolean {
@@ -461,7 +518,7 @@ function badFill(text: string, t: Target): string | null {
 /** A Tab or line break before the last character moves on, and the rest of the text would reach something nobody judged. */
 function leavesField(text: string, p: Probe): string | null {
   const area = kind(p.target.role) === "textarea";
-  if (area && TEXT_APPS.has(p.bundleId.toLowerCase())) return null;
+  if (area && TEXT_APPS.has(keysIn(p))) return null;
   for (const c of text.replace(/(?:\r\n|.)$/su, "")) {
     if (c === "\t") return TAB_LEAVES;
     if (!area && NEWLINE_RE.test(c)) return ENTER_LEAVES;
@@ -484,7 +541,10 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
   if (![probe.app, probe.bundleId, probe.title, probe.hash, probe.spot].every(isText)) throw new Error("desktop probe: unreadable window");
   if (![undefined, null, true, false].includes(probe.on) || ![undefined, true, false].includes(probe.enabled)) throw new Error("desktop probe: unreadable state");
   if (act.verb === "drag" && !probe.to) throw new Error("desktop probe: no drop target");
+  assertPrograms(probe);
   if (isNever(probe)) return { refuse: "never" };
+  // Moves nothing but the window; what a close asks is the program's own question, read out and not answered. A terminal may ask nothing and end what runs in it.
+  if (act.verb === "window" && !(act.op === "close" && (isProtected(probe) || isOurWindow(probe)))) return { go: true };
   if (probe.target.secure || probe.to?.secure) return { refuse: "secure" };
   if (act.verb === "hover") return { go: true }; // presses nothing
   if (probe.enabled === false) return { refuse: "disabled" };
@@ -497,15 +557,21 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
     lean.around = true;
     return { go: true };
   }
+  if (act.verb === "window") return { ask: "protected-app", name: probe.app }; // never its title
   if (isProtected(probe) || isOurWindow(probe)) return { ask: "protected-app", name: aboutOf(act, probe.target) || probe.app };
   if (act.verb === "choose" && isAppleMenu(act.path)) return { ask: "protected-app", name: aboutOf(act, probe.target) };
   if (act.verb === "select") return { go: true }; // changes nothing, whatever the field is called
   // A drawing is a drag that ends on the element it began on.
   if (((act.verb === "drag" || act.verb === "draw") && probe.to?.trash) || (act.verb === "draw" && probe.target.trash)) return { ask: "delete", name: nameOf(probe.target) || "an item" };
   if (isClearingCalculator(act, probe, lean)) return { go: true };
-  const names = namesCount(act, probe.target);
+  const there = zoneRule(act, probe);
+  if (there) return there;
+  const switches = probe.where !== "behind" && isSwitchKey(act);
+  const names = !switches && namesCount(act, probe.target);
   const word = risky(act, probe, names, lean);
   if (word) return word;
+  if (switches) return { go: true };
+  if (inSpotlight(probe) && typing(act)) return { go: true }; // it only searches; what Enter opens is judged by the place
   if (isPickInList(act, probe.target)) return { go: true };
   // Typing into a field sends nothing by itself, but a login is the owner's to start.
   if (typing(act) && !names && riskOf([nameOf(probe.target), probe.target.help], ["login"])) return { ask: "login", name: nameOf(probe.target) || probe.app };
@@ -551,10 +617,12 @@ export function detailOf(act: Act, probe: Probe): AskDetail | undefined {
   if (probe.target.secure || probe.to?.secure) return undefined;
   if (typing(act)) return { kind: "text", text: shownText(act.text) };
   if (act.verb === "select") return { kind: "text", text: shownText([act.text, act.end].filter(isText).join(" … ")) };
+  if (act.verb === "window") return act.op === "close" ? undefined : { kind: "value", text: windowText(act) }; // the question itself says that it closes
   if (act.verb === "set") return { kind: "value", text: act.value };
   if (act.verb === "pick") return { kind: "value", text: act.rows.map((r) => (act.rows.length > 1 ? `“${shownText(r)}”` : shownText(r))).join(", ") };
   if (act.verb === "choose") return { kind: "value", text: act.path.map(shownText).join(" > ") };
   if (act.verb === "key") {
+    if (probe.opens?.app && parseKeys(act.keys)?.key === "enter") return { kind: "to", text: cutName(probe.opens.app) };
     if (act.times !== undefined || act.ms !== undefined) return { kind: "keys", text: `${act.keys}${act.times === undefined ? heldTime(act.ms) : ` ×${act.times}`}` };
     // Left out when the question's name already is this shortcut.
     const asked = judge(act, probe, new Set(), { id: "", name: "" });
@@ -582,7 +650,7 @@ export function judge(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent
     if ((typing(act) || isControl(act)) && Array.from(detailOf(act, probe)?.text ?? "").length > SHOWN_MAX) {
       return { refuse: "bad-input", what: `The owner must be able to read what he allows. ${typing(act) ? "Type" : "Give"} at most ${SHOWN_MAX} characters at a time here.` };
     }
-    return { ask: verdict.ask, name: cutName(verdict.name) };
+    return { ask: verdict.ask, name: unsaid(probe) ?? cutName(verdict.name) };
   } catch {
     return { refuse: "helper" }; // the reason is in the verdict; the input is not logged, it may hold typed text
   }

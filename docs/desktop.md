@@ -27,7 +27,9 @@ macOS may later turn a permission off, or ask about Screen Recording again. The 
 
 An agent asks before it pays, sends, publishes, deletes, logs in, installs or signs something; before it acts in
 System Settings, a terminal, a code editor or claude-manager itself; and when it cannot tell what a button, Enter or a
-shortcut will do. Opening an address in a browser and calculating in Calculator need no answer. A question shows the whole text to be typed, so such a step takes at most 500 characters at a time.
+shortcut will do. In Control Centre only sound, brightness and what is playing go without a question; the Trash, a file in
+the Dock and quitting a program there are asked. Moving, sizing or closing a window needs no answer, except closing one of
+System Settings, a terminal, a code editor or claude-manager; when a closing window asks whether to keep your changes, that is a step of its own. Opening an address in a browser and calculating in Calculator need no answer. A question shows the whole text to be typed, so such a step takes at most 500 characters at a time.
 The question shows the part of the window around the button; click or tap the picture to see the whole window.
 **Yes, this once** covers that one step. After **No**, the same step is refused for 10 minutes. With no
 answer in 10 minutes the step is not done, and you can ask the agent for it again at once.
@@ -53,7 +55,8 @@ You always type passwords yourself.
 
 An agent can press, fill, choose, set, select, type and scroll in an app whose window is behind yours. Your window
 stays in front and the pointer stays where you left it. The questions, Stop and Esc are the same as in front. Drawing, dragging, hovering,
-double, triple and middle clicks, a held button or key and a held shift, alt, cmd or ctrl need the window in front. When an app does not take a step from behind, the
+double, triple and middle clicks, a held button or key and a held shift, alt, cmd or ctrl need the window in front, and so do
+the menu bar, the Dock, the desktop, notifications and making a window full screen. When an app does not take a step from behind, the
 agent hears that it was not done. When an app took it but does not say whether it worked, the agent hears that too and
 looks for itself. Scrolling works where the app shows its own scroll bar.
 
@@ -89,7 +92,7 @@ wait "Rina"
 ```
 
 The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `fill`, `type`, `key`, `check`, `uncheck`,
-`select`, `caret`, `set`, `pick`, `menu`, `scroll`, `drag`, `draw` and `wait`. A step names its button or field as `see` shows it.
+`select`, `caret`, `set`, `pick`, `menu`, `scroll`, `drag`, `draw`, `wait` and `window`. A step names its button or field as `see` shows it.
 
 - `select "Notes" "Monday"` marks a text, `select "Notes" "Dear" to "Regards"` all between two; `#2` takes the second one.
 - `caret "Notes" before "Monday"` (or `after`) puts the caret there.
@@ -101,6 +104,14 @@ The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `f
 - `scroll "List" 0,300` scrolls by so much, `to bottom` (or `top`, `left`, `right`) to that edge, `to "Name"` until it is
   in view; `--hold cmd` holds a key meanwhile. Pinch, rotate and force click are not possible: use cmd+plus, cmd+minus or
   `--hold cmd` with scroll.
+- `click "Save" in "Settings"` works in the window with that title, or in the only window of a program with that name. It
+  comes to the front, and the steps after it stay there. `"Budget…"` is the beginning of a title, `"Letter" #2` the second
+  window called Letter. With `--behind` it stays behind; once it closes, the steps go back to the window before.
+- `click "Notes" in dock`, `in menubar`, `in desktop` and `in notifications` count for that one step. After a program is
+  opened from the Dock or from Spotlight (`key cmd+space`, `type "Notes"`, `key enter`), the list goes on in it.
+- `window "Letter" left` arranges a window: `front`, `move 0,40`, `size 900x700`, `fill`, `left`, `right`, `min`, `full` or
+  `close`; without a title it is the window at work. When a closing window asks something, the agent reads the question
+  and answers it in a step of its own.
 
 `draw "<svg path>" in "Canvas"` or
 `draw @file.svg in "Canvas"` draws with the mouse. Lines that touch are drawn in an order in which none begins on
@@ -114,6 +125,8 @@ be done ends the list, and the command says which one it was.
 | `claude-manager desktop see` | Lists the front window and saves its picture |
 | `claude-manager desktop see --zoom 10,20,300,200 --snap <id>` | Shows that part of the picture (x,y,w,h) at full resolution |
 | `claude-manager desktop see --behind "TextEdit"` | The same for the window of an app behind the others |
+| `claude-manager desktop see --in "Settings"` | The same for another window, or for `menubar`, `dock`, `desktop` or `notifications` |
+| `claude-manager desktop see --screen` | The whole screen: a picture of each display and the list of windows; it also says how many windows agents may not see |
 | `claude-manager desktop do` | Does a list of steps |
 | `claude-manager desktop do --behind "TextEdit"` | Does them in the window of an app behind the others |
 | `claude-manager desktop do --rest` | Goes on with the step that stopped the last list |

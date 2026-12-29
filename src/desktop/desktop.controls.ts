@@ -14,7 +14,7 @@ export const EDGES: ReadonlySet<string> = new Set<string>(["top", "bottom", "lef
 
 /** Whether a helper or server that speaks only 1 does not know this act, or one of its fields or values. */
 export function isNewAct(act: { verb?: unknown; [field: string]: unknown }): boolean {
-  if (isControl(act)) return true;
+  if (isControl(act) || act.verb === "window") return true;
   const { verb, button, count, ms, hold, pauseMs, times, edge, until } = act;
   const given = (...fields: unknown[]) => fields.some((f) => f !== undefined);
   const ctrl = Array.isArray(hold) && hold.includes("ctrl");
@@ -23,7 +23,7 @@ export function isNewAct(act: { verb?: unknown; [field: string]: unknown }): boo
   if (verb === "scroll") return given(edge, until, hold);
   return verb === "key" && given(times, ms);
 }
-const isNew = (step: Step | Needs): boolean => step.do === "needs" || (step.do === "act" && isNewAct(step.act));
+const isNew = (step: Step | Needs): boolean => step.do === "needs" || step.do === "front" || step.place !== undefined || (step.do === "act" && isNewAct(step.act));
 /** Whether a helper that speaks only 1 cannot do this list. Read from the steps too: what a caller says about them is not trusted. */
 export const needsNew = (steps: (Step | Needs)[]): boolean => steps.some(isNew);
 /** The list as it is sent: with `needs` first only when it uses something an older server does not know. */

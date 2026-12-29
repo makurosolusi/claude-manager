@@ -15,6 +15,17 @@ export interface Named { name: string; kind?: Kind; nth?: number; starts?: true 
 export type Hold = "shift" | "alt" | "cmd" | "ctrl";
 export type Box = [x: number, y: number, w: number, h: number];
 export type Edge = "top" | "bottom" | "left" | "right";
+/** The places of macOS itself, which belong to no window. */
+export type Zone = "menubar" | "dock" | "desktop" | "notifications";
+/** Where a step works. A window by its title, starts and nth as in Named, or by the program that has only this one. */
+export type Place = { at: "window"; title: string; starts?: true; nth?: number } | { at: Zone };
+/** A place the helper has found. */
+export interface On { at: Place["at"]; pid: number; windowId: number }
+export type WindowOp = "move" | "size" | "fill" | "left" | "right" | "min" | "full" | "close";
+/** The program whose panel has the keys, such as Spotlight, over the one in front. */
+export interface Owner { pid: number; app: string; bundleId: string }
+/** What a Dock icon or the chosen row of Spotlight opens; a folder opens in Finder. */
+export interface Opens { kind: "program" | "folder" | "file" | "other"; app?: string; bundleId?: string }
 export type Act =
   // ms: the button is held that long.
   | { verb: "click"; snap: string; at: Point; button?: "left" | "right" | "middle"; count?: 1 | 2 | 3; ms?: number; hold?: Hold[] }
@@ -31,14 +42,17 @@ export type Act =
   | { verb: "select"; snap: string; at: Point; text: string; end?: string; nth?: number; mode: "mark" | "before" | "after" }
   | { verb: "pick"; snap: string; at: Point; rows: string[] } // exactly these rows, or the one value of a pop-up
   | { verb: "choose"; snap: string; path: string[] } // menus from the menu bar down; a part that ends with "…" may go on after it
+  // The window at work. x, y: its top left corner in points of the whole screen, for move; w, h: for size.
+  | { verb: "window"; snap: string; op: WindowOp; x?: number; y?: number; w?: number; h?: number }
   // With at: points (as Rect) from the top left corner of that element; without: pixels of the snap's picture. Fractions allowed.
   | { verb: "draw"; snap: string; at?: Point; strokes: [number, number][][] };
 /** An act whose places may be given by name; the broker looks each up just before the step. */
 export type Spot = Point | Named;
 export type StepAct = Exclude<Act, { verb: "draw" }> extends infer A ? A extends Act ? { [K in keyof A as K extends "snap" ? never : K]: A[K] extends Point ? Spot : A[K] } : never : never;
 /** text: the line as written. It may hold typed text: it goes back to the agent only, never to a log, the audit or the page. */
-export type Step = { line: number; text: string } & (
+export type Step = { line: number; text: string; place?: Place } & (
   | { do: "app"; name: string }
+  | { do: "front" } // brings the window `place`, or the one at work, to the front, also one that is minimised
   | { do: "act"; act: StepAct; set?: boolean } // set: check (true) and uncheck (false), sent as a click
   | { do: "draw"; path: string; viewBox?: Box; in?: Spot; box?: Box } // path data; the broker fits it once it knows the place
   | { do: "wait"; for: Named; gone: boolean; ms: number }
@@ -47,15 +61,18 @@ export type Step = { line: number; text: string } & (
 export const SPEAKS = 2;
 /** First in a list that uses one of these acts, so that an older server refuses all of it. It is no step: the server takes it away before it counts. */
 export type Needs = { line: number; text: string; do: "needs"; v: number };
-/** row: the texts of its own row or list entry, also the first of `context`; an older helper does not send it. */
-export interface Target { role: string; subrole: string; name: string; help: string; row?: string[]; context: string[]; secure: boolean; trash: boolean }
+/** row: the texts of its own row or list entry, also the first of `context`; an older helper does not send it. id: only in macOS's own places, where names are in the language of the Mac. */
+export interface Target { role: string; subrole: string; name: string; help: string; row?: string[]; context: string[]; secure: boolean; trash: boolean; id?: string }
 /** key: menu command of a shortcut, or default button for Enter; null = not found. */
 // hash: the target itself, with its row. around: the window's title and the texts around it. spot: the same element in a new look has the same spot
 export interface Probe { hash: string; around?: string; spot: string; pid: number; app: string; bundleId: string; title: string; target: Target; to?: Target; effect?: string | null; crop?: string;
   // The focused text field Enter goes to (text "" in a web page). May hold what the owner typed: never log, store or show it.
   enterIn?: { web: boolean; text: string };
   // on: a checkbox, switch or radio button; null: mixed. Both are part of the hash.
-  on?: boolean | null; enabled?: boolean }
+  on?: boolean | null; enabled?: boolean;
+  owner?: Owner; opens?: Opens;
+  /** Set by the server, never by the helper: the place it was looked at in. Missing: the window in front. */
+  where?: Zone | "behind" }
 export type Risk = "pay" | "send" | "publish" | "delete" | "login" | "install" | "sign" | "protected-app" | "unnamed" | "enter" | "shortcut";
 export interface Agent { id: string; name: string }
 /** What the owner is told besides the name: the typed text, the key pressed, where a drag ends, or the value, rows or menu path chosen. */
@@ -63,13 +80,21 @@ export interface AskDetail { kind: "text" | "keys" | "to" | "value"; text: strin
 export interface Ask { id: string; key: string; agent: Agent; verb: Act["verb"]; risk: Risk; name: string; app: string; detail?: AskDetail; crop?: string; at: number; until: number }
 export type Reason = "off" | "unsupported" | "permission" | "locked" | "busy" | "paused" | "asking" | "stopped" | "see-first" | "changed" | "secure" | "never" | "denied" | "helper" | "bad-input"
   | "not-found" | "ambiguous" | "covered" | "disabled" | "not-as-typed" | "other-app" | "away";
+/** Something that nearly fits a name. A window also says its program, its number, where it lies ("left top") and its size ("700x500"). */
+export interface NearBy { kind: string; name: string; app?: string; bundleId?: string; nth?: number; at?: string; size?: string }
+/** The whole screen: a picture of each display, and every window agents may see. leftOut: how many they may not. */
+export interface ScreenView {
+  displays: { id: number; frame: Rect; image?: string }[];
+  windows: { app: string; bundleId: string; title: string; frame: Rect; display: number; away?: boolean }[];
+  leftOut: number;
+}
 /** A list of steps, running or ended. more: still running, ask again. left: the steps not done. proof: the name of what the helper saw change ("goal": it shows what was asked), never a text of the screen. */
 export interface RunView { id: string; of: number; done: { line: number; note?: string; proof?: string }[]; ms: number; more: boolean;
-  stop?: { line: number; why: Exclude<ActResult, { ok: true }>; near?: { kind: string; name: string }[] }; left: { line: number; text: string }[]; snap?: Snap;
+  stop?: { line: number; why: Exclude<ActResult, { ok: true }>; near?: NearBy[] }; left: { line: number; text: string }[]; snap?: Snap;
   /** Of a list behind: its program's name, or the agent's words for it while it was not found. */
   behind?: string }
-/** began: a button or key went out. A list that started always answers ok, also when it stopped. unseen, unconfirmed: sent, but nothing proves that it worked (`unsureText`). */
-export type ActResult = { ok: true; snap?: Snap; typed?: number; unseen?: true; unconfirmed?: true; proof?: string; run?: RunView } | { ok: false; held: Ask } | { ok: false; refused: Reason; message: string; typed?: number; began?: true };
+/** began: a button or key went out. A list that started always answers ok, also when it stopped. unseen, unconfirmed: sent, but nothing proves that it worked (`unsureText`). elsewhere: what is `away` is a window the step named, not the one at work: waiting does not bring it. */
+export type ActResult = { ok: true; snap?: Snap; screen?: ScreenView; typed?: number; unseen?: true; unconfirmed?: true; proof?: string; run?: RunView } | { ok: false; held: Ask } | { ok: false; refused: Reason; message: string; typed?: number; began?: true; elsewhere?: true };
 export type Verdict = { go: true } | { ask: Risk; name: string } | { refuse: Reason; what?: string };
 export type State = "unsupported" | "off" | "needs-grant" | "ready" | "working" | "paused" | "asking" | "stopped" | "locked";
 export interface DesktopStatus {
@@ -84,6 +109,8 @@ export interface DesktopStatus {
   away: string | null;
 }
 export type AgentCall = { agent: Agent; do: "see"; image: boolean; area?: { snap: string; px: Box }; behind?: string } | { agent: Agent; do: "picture" }
+  // Its own call, so that an older server refuses it whole. A place that is a window comes to the front unless `behind` is given.
+  | { agent: Agent; do: "look"; what: "screen" } | { agent: Agent; do: "look"; what: Place; image: boolean; behind?: string }
   | { agent: Agent; do: "act"; act: Act } | { agent: Agent; do: "wait" | "release" }
   // after: how many done entries the command already has.
   // behind: the running program that is looked at, or that the whole list works in, whatever is in front.
