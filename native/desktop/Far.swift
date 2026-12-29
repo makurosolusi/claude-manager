@@ -12,13 +12,19 @@ extension FarCalls {
   static let macOS = FarCalls(value: axValue, frame: axFrame, act: { AXUIElementPerformAction($0, $1 as CFString) }, set: { AXUIElementSetAttributeValue($0, $1 as CFString, $2) })
 }
 
-private let movesMax = 10, showsUs: UInt32 = 20_000
+private let movesMax = 10, showsUs: UInt32 = 20_000, looksMax = 11
 
-/// macOS's own "scroll to visible" first; the elements of AppKit and SwiftUI do not offer it, so there the scroll bars are moved. A long list
+/// macOS's own "scroll to visible" first; the elements of AppKit and SwiftUI do not follow it, so there the scroll bars are moved. A long list
 /// guesses its length, so each move is checked. `may` is the brake, asked before each thing that is done.
 func bringIntoView(_ el: AXUIElement, _ calls: FarCalls = .macOS, may: () throws -> Void) throws {
   try may()
-  if calls.act(el, "AXScrollToVisible") == .success { return }
+  if calls.act(el, "AXScrollToVisible") == .success {
+    // SwiftUI says so too, and does nothing.
+    for look in 0..<looksMax {
+      if look > 0 { usleep(showsUs) }
+      if liesInView(el, value: calls.value, frame: calls.frame) != false { return }
+    }
+  }
   var moves = 0, at = axElement(calls.value(el, kAXParentAttribute)), steps = 0
   while let area = at, steps < 200 {
     steps += 1
@@ -40,12 +46,15 @@ private func shows(_ e: Span, in seen: Span) -> Bool {
 /// Whether it lies in view in everything around it that can be scrolled, and in its window. Nil: it has no place, or the program did not say.
 func liesInView(_ el: AXUIElement, value: (AXUIElement, _ attribute: String) -> AnyObject?, frame: (AXUIElement) -> CGRect?) -> Bool? {
   let late = Late.count
-  guard let own = frame(el), !own.isEmpty else { return nil }
+  guard var own = frame(el), !own.isEmpty else { return nil }
   var next = axElement(value(el, kAXParentAttribute)), isIn = true, steps = 0
   while let at = next, isIn, steps < 200 {
     steps += 1
     let role = value(at, kAXRoleAttribute) as? String
-    if [kAXScrollAreaRole, "AXWebArea", kAXWindowRole].contains(role), let view = frame(at) { isIn = [true, false].allSatisfy { shows(along(own, vertical: $0), in: along(view.insetBy(dx: -1, dy: -1), vertical: $0)) } }
+    if [kAXScrollAreaRole, "AXWebArea", kAXWindowRole].contains(role), let view = frame(at)?.insetBy(dx: -1, dy: -1) {
+      isIn = [true, false].allSatisfy { shows(along(own, vertical: $0), in: along(view, vertical: $0)) }
+      own = own.intersection(view) // a row wider than its list sticks out of the window, but only the part in the list is drawn
+    }
     if role == kAXWindowRole { break }
     next = axElement(value(at, kAXParentAttribute))
   }

@@ -2,8 +2,8 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// A program made of attributes. By default it takes each write it allows and does nothing for an action.
-private final class Program {
+/// A program made of attributes, also for StandsTrial.swift. By default it takes each write it allows and does nothing for an action.
+final class Program {
   private static var last: pid_t = 5_000_000 // above every real one: these elements are only names
   static let pid: pid_t = 4242
   var has: [AXUIElement: [String: Any]] = [:], can: [AXUIElement: Set<String>] = [:], offers: [AXUIElement: [String]] = [:], frames: [AXUIElement: CGRect] = [:]
@@ -11,6 +11,7 @@ private final class Program {
   var onSet: ((AXUIElement, String, AnyObject) -> Void)?, onAct: (AXUIElement, String) -> Void = { _, _ in }, onKey: (String, CGKeyCode) -> Void = { _, _ in }
   var onHand: ((Hand) -> Void)?, onRead: () -> Void = {}
   var menus: () -> [AXUIElement] = { [] }
+  var hit: (CGPoint) -> AXUIElement? = { _ in nil }
 
   func add(_ role: String, _ more: [String: Any] = [:], kids: [AXUIElement] = [], can: Set<String> = [], offers: [String] = []) -> AXUIElement {
     Self.last += 1
@@ -42,7 +43,7 @@ private final class Program {
         self.sent.append("key"); self.onKey(String(decoding: units[0..<n], as: UTF16.self), CGKeyCode(e.getIntegerValueField(.keyboardEventKeycode)))
       },
       asked: { _ in nil }, fresh: { _, _ in }, keys: { _, _ in self.focused.map(Keys.element) ?? .nobody }, words: { _ in [] },
-      bounds: { _, range in CGRect(x: 100 + 10 * range.location, y: 100, width: 10 * range.length, height: 20) })
+      bounds: { _, range in CGRect(x: 100 + 10 * range.location, y: 100, width: 10 * range.length, height: 20) }, listing: listing, hit: { _, at in self.hit(at) })
   }
   var witness: WitnessCalls {
     WitnessCalls(windows: { [Win([kCGWindowNumber as String: 7, kCGWindowOwnerPID as String: Self.pid, kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 1000, height: 800).dictionaryRepresentation] as Json)].compactMap { $0 } },
@@ -70,7 +71,7 @@ private final class Program {
       let act = try asSent(asked, to: aim, read: calls.read)
       let watch = try Watched(Want(act), of: Subject(pid: Self.pid, window: 7, el: act.verb == .choose ? nil : el, behind: aim.hand == nil), calls: witness, ledgers: Ledgers()) {}
       let left = try engine.send(Deed(act, front: aim.hand != nil), to: aim, still: {}, may: { try may(engine) }, deadlineNs: nowNs() + UInt64(seconds * 1e9))
-      watch.step = engine.step; watch.row = engine.row
+      watch.step = engine.step; watch.row = engine.row; watch.found = engine.found
       if act.verb == .choose { return (left ? .sent : .failed, nil) } // what a menu item does shows elsewhere
       return (try watch.verdict(left: left), nil)
     } catch let e as Refused { messages.append(e.message); return (nil, e) } catch { return (nil, Refused(.helper, "\(error)")) }
@@ -123,7 +124,7 @@ private func textCases() {
   caret.mac.onHand = { _ in }
   _ = caret.mac.run(select("Rina", ["mode": "after"]), on: caret.el)
   check("C4 a field that says yes and keeps its mark", [("behind: refused", refused.r?.message == "The program does not let text be marked from behind. Run it without --behind."), ("in front: by the pointer", helped.verdict == reached && front.mac.hands == ["mark 150-190"]),
-    ("not even the pointer helps", dead.mac.run(select("Rina"), on: dead.el).verdict == .other), ("a caret is one place", caret.mac.hands == ["mark 190-190"])])
+    ("not even the pointer helps", dead.mac.run(select("Rina"), on: dead.el).verdict == .sent), ("a caret is one place", caret.mac.hands == ["mark 190-190"])])
 
   let mute = text("Dear Rina", readable: false)
   check("C5 a mark that cannot be read back", [("sent, not done", mute.mac.run(select("Rina"), on: mute.el).verdict == .sent)])
@@ -159,7 +160,7 @@ private func numberCases() {
   front.mac.onHand = { _ in front.mac.show(front.el, kAXValueAttribute, 40.4) }
   let dragged = front.mac.run(set("40"), on: front.el), lost = slider(0, 0, 100, writes: { _ in nil })
   lost.mac.onHand = { _ in }
-  check("C7 a slider that says yes and does not move", [("not done", stuck.verdict == .other), ("actions tried once", liar.mac.sent.filter { $0 == kAXIncrementAction }.count == 1), ("in front: the knob is drawn", dragged.verdict == reached && front.mac.hands == ["drag 100-188"]), ("which also fails", lost.mac.run(set("40"), on: lost.el).verdict == .other)])
+  check("C7 a slider that says yes and does not move", [("not done", stuck.verdict == .sent), ("actions tried once", liar.mac.sent.filter { $0 == kAXIncrementAction }.count == 1), ("in front: the knob is drawn", dragged.verdict == reached && front.mac.hands == ["drag 100-188"]), ("which also fails", lost.mac.run(set("40"), on: lost.el).verdict == .sent)])
 }
 
 /// A field at "3", on a page or a program's own. It takes text and nothing else; `becomes`: what it makes of that.
@@ -223,7 +224,7 @@ private func dateCases() {
   let behind = dateField([.day, .month, .year])
   check("C8 a date", [("day first: \(day.now())", a.verdict == reached && day.now() == [31, 12, 2026]), ("month first: \(month.now())", b.verdict == reached && month.now() == [12, 31, 2026]), ("with an afternoon: \(time.now())", c.verdict == reached && time.now() == [12, 31, 2026, 2, 30, 1]),
     ("midnight: \(night.now())", d.verdict == reached && night.now() == [0, 5]), ("of a page", e.verdict == reached && page.has[field]?[kAXValueAttribute] as? String == "2026-12-31"),
-    ("a date of macOS keeps its time", f.verdict == reached && kept.map { Calendar(identifier: .gregorian).dateComponents([.hour, .minute], from: $0) } == DateComponents(hour: 7, minute: 15)), ("a page that ignores it", deaf.run(set("2026-12-31"), on: dead, web: true).verdict == .other),
+    ("a date of macOS keeps its time", f.verdict == reached && kept.map { Calendar(identifier: .gregorian).dateComponents([.hour, .minute], from: $0) } == DateComponents(hour: 7, minute: 15)), ("a page that ignores it", deaf.run(set("2026-12-31"), on: dead, web: true).verdict == .sent),
     ("no time in it", day.mac.run(set("14:30"), on: day.el).r?.code == .badInput), ("parts of a page from behind", behind.mac.run(set("2026-12-31"), on: behind.el, web: true).r?.code == .notFound && behind.mac.quiet)])
 }
 
@@ -256,7 +257,7 @@ private func rowCases() {
   let both = twice.mac.run(pick("Ada"), on: twice.el), by = front.mac.run(pick("Cid", "Dee"), on: front.el), already = list(four, chosen: [2]), one = list(four, chosen: [0])
   let press = Aim(pid: Program.pid, window: 7, role: kAXStaticTextRole, web: false, el: axElements(one.mac.has[axElements(one.mac.has[one.rows[1]]?[kAXChildrenAttribute] as AnyObject?)[0]]?[kAXChildrenAttribute] as AnyObject?)[0])
   let clicked = try? BehindEngine(calls: one.mac.calls).send(.press, to: press, still: {}, may: {}, deadlineNs: nowNs() + 5_000_000_000)
-  check("C9 exactly the rows that were asked for", ways + [("it says yes and does nothing", deaf.mac.run(pick("Cid"), on: deaf.el).verdict == .other), ("others stay selected", keeps.mac.run(pick("Cid"), on: keeps.el).verdict == .other), ("two of one name", both.r?.code == .ambiguous && twice.mac.quiet),
+  check("C9 exactly the rows that were asked for", ways + [("it says yes and does nothing", deaf.mac.run(pick("Cid"), on: deaf.el).verdict == .sent), ("others stay selected", keeps.mac.run(pick("Cid"), on: keeps.el).verdict == .sent), ("two of one name", both.r?.code == .ambiguous && twice.mac.quiet),
     ("in front: clicks", by.verdict == reached && front.mac.hands == ["clicks 2"]), ("already so", already.mac.run(pick("Cid"), on: already.el).verdict == reached && already.mac.quiet), ("a click on a row from behind", clicked == true && one.chosen() == [1])])
 
   let many = (0..<3_000).map { "Row \($0)" }, long = list(many, chosen: [1], seen: 0..<30), far = long.mac.run(pick("Row 2900"), on: long.el), reads = long.mac.reads
@@ -286,8 +287,8 @@ private func clickedRowCases() {
     forgets.mac.onRead = { if forgets.mac.reads > from + 2 { forgets.mac.show(forgets.el, name, [forgets.rows[0]]) } }
   }
   other.mac.onSet = { _, name, _ in other.mac.show(other.el, name, [other.rows[6], other.rows[7]]) }
-  check("C19 a click from behind on a row that takes no press chooses it alone", ways + [("again: nothing goes out", chosen.verdict == reached && again.mac.quiet), ("the list ignores it", deaf.mac.run(click, on: deaf.rows[6]).verdict == .other),
-    ("it takes it and forgets it: \(forgets.mac.run(click, on: forgets.rows[6]))", forgets.chosen() == [0] && forgets.mac.run(click, on: forgets.rows[6]).verdict == .other), ("another row too", other.mac.run(click, on: other.rows[6]).verdict == .other)])
+  check("C19 a click from behind on a row that takes no press chooses it alone", ways + [("again: nothing goes out", chosen.verdict == reached && again.mac.quiet), ("the list ignores it", deaf.mac.run(click, on: deaf.rows[6]).verdict == .sent),
+    ("it takes it and forgets it: \(forgets.mac.run(click, on: forgets.rows[6]))", forgets.chosen() == [0] && forgets.mac.run(click, on: forgets.rows[6]).verdict == .sent), ("another row too", other.mac.run(click, on: other.rows[6]).verdict == .sent)])
 
   let l = list(["Ada", "Ben"], chosen: [0]), button = l.mac.add(kAXButtonRole, offers: [kAXPressAction]), dead = l.mac.add(kAXButtonRole), text = inside(l.mac, l.rows[1], 2)
   for el in [button, dead] { l.mac.show(el, kAXParentAttribute, l.rows[1]) }
@@ -368,7 +369,7 @@ private func popUpCases() {
   let same = popUp(), other = popUp(), none = popUp(), off = popUp(), liar = popUp(takes: false)
   let a = same.mac.run(pick("Red"), on: same.el), b = other.mac.run(pick("Green"), on: other.el), c = none.mac.run(pick("Gree"), on: none.el), d = off.mac.run(pick("Blue"), on: off.el)
   check("C11 a pop-up", [("already chosen: not opened", a.verdict == reached && same.mac.quiet), ("another value", b.verdict == reached && other.mac.sent == [kAXPressAction, kAXPressAction]), ("missing: closed again", c.r?.code == .notFound && names(c.r).first == "Green" && !none.isOpen() && none.mac.sent.last == kAXCancelAction),
-    ("switched off: closed again", d.r?.code == .disabled && !off.isOpen()), ("it says yes and keeps its value", liar.mac.run(pick("Green"), on: liar.el).verdict == .other)])
+    ("switched off: closed again", d.r?.code == .disabled && !off.isOpen()), ("it says yes and keeps its value", liar.mac.run(pick("Green"), on: liar.el).verdict == .sent)])
 
   let page = popUp(apart: true), lacks = popUp(apart: true), dead = popUp(opens: false, apart: true)
   let e = page.mac.run(pick("Green"), on: page.el, web: true), f = lacks.mac.run(pick("Gree"), on: lacks.el, web: true), g = dead.mac.run(pick("Green"), on: dead.el, web: true)

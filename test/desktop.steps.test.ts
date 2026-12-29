@@ -27,13 +27,13 @@ const act = (text: string, snap?: string) => {
 };
 const at = (text: string, snap?: string) => (act(text, snap) as { at: unknown }).at;
 
-test("the helper is told what a step does with what it names; a drag, draw, scroll and wait say nothing", async () => {
+test("the helper is told what a step does with what it names; a drag, draw and wait say nothing", async () => {
   const r = makeRig();
   r.rig.on.hello = () => ({ version: "1", grants: { ax: true, screen: true }, speaks: 2 });
   r.rig.on.front = async () => ({ front: { pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", windowId: 1 } });
   r.rig.on.find = async () => { throw new HelperError("not-found", "none"); };
   const lines = { 'click "A"': "press", 'right "A"': "press", 'check "A"': "press", 'hover "A"': "press", 'fill "A" "b"': "fill", 'set "A" 7': "set", 'pick "A" "b"': "pick", 'select "A" "b"': "text", 'caret "A" before "b"': "text",
-    'drag "A" to "B"': undefined, 'draw "M0 0L9 9" in "A"': undefined, 'scroll "A" 0,30': undefined, 'wait "A"': undefined };
+    'drag "A" to "B"': undefined, 'draw "M0 0L9 9" in "A"': undefined, 'scroll "A" 0,30': "scroll", 'scroll "A" to bottom': "scroll", 'wait "A"': undefined };
   for (const [line, use] of Object.entries(lines)) {
     const before = r.rig.calls.length, going = r.broker.agent({ agent: A, do: "run", steps: withNeeds(steps(line)) });
     await r.rig.advance(12_000);

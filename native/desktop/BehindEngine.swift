@@ -5,6 +5,9 @@ import Carbon.HIToolbox
 
 /// How long a program may take to show that a field has the keys or a text is selected.
 private let showsNs: UInt64 = 300_000_000
+/// Of how many things beside a control the program is asked whether it can tell them apart.
+private let besideMax = 12
+private let titleButtons: Set<String> = [kAXCloseButtonSubrole, kAXMinimizeButtonSubrole, kAXZoomButtonSubrole, "AXFullScreenButton"]
 let cannotScroll = Refused(.notFound, "This can't be scrolled from behind. Leave out --behind.")
 let cannotScrollPage = Refused(.notFound, "A web page can't be scrolled from behind. Use `claude-manager browser` for the page, or leave out --behind in this window.")
 
@@ -32,6 +35,8 @@ struct BehindCalls {
   var bounds: (AXUIElement, CFRange) -> CGRect? = textBounds
   /// How a name is looked for.
   var listing = ListingCalls.macOS
+  /// What the program itself says lies at a point, whatever other programs show there. Nil: not asked, or no answer.
+  var hit: (pid_t, CGPoint) -> AXUIElement? = { _, _ in nil }
 }
 private func textBounds(_ el: AXUIElement, _ range: CFRange) -> CGRect? {
   var range = range, box = CGRect.zero, v: CFTypeRef?
@@ -156,18 +161,45 @@ final class BehindEngine: Background {
       if action == kAXPressAction, let done = try unfold(aim, still, deadlineNs) { return done }
       throw Refused(.notFound, missing)
     }
+    // A page is asked before this what lies there.
+    if action == kAXPressAction, aim.hand == nil, !aim.web, try liesUnder(aim) { throw covered }
     try still()
     return try left(deadlineNs) { calls.act(aim.el, action) }
+  }
+
+  /// Whether something of its own window covers the middle of a control: a press through Accessibility goes in all the same, one of the owner would not.
+  /// Only what the program says for sure counts.
+  private func liesUnder(_ aim: Aim) throws -> Bool {
+    guard pressable.contains(aim.role), ![kAXMenuItemRole, kAXMenuBarItemRole].contains(aim.role) else { return false }
+    return try answered {
+      func middle(_ el: AXUIElement) -> AXUIElement? { calls.frame(el).flatMap { $0.isEmpty ? nil : calls.hit(aim.pid, CGPoint(x: $0.midX, y: $0.midY)) } }
+      guard let hit = middle(aim.el),!lies(hit, in: aim.el), liesInView(aim.el, value: calls.read, frame: calls.frame) == true else { return false }
+      let up = climb(aim.el)
+      // Another window of the program, such as an open menu, is not what it lies under.
+      guard let window = up.last, window.role == kAXWindowRole, let top = climb(hit).last, CFEqual(top.el, window.el) else { return false }
+      guard CFEqual(hit, window.el) else { return !up.contains { CFEqual($0.el, hit) } }
+      // A view without a name of its own answers as the window. So does everything in a program that knows no better: then it says nothing.
+      let title = axElement(calls.read(window.el, kAXTitleUIElementAttribute)), beside = axElements(calls.read(up[1].el, kAXChildrenAttribute))
+      return beside.prefix(besideMax).contains { el in
+        guard !CFEqual(el, aim.el), title.map({ CFEqual($0, el) }) != true, !titleButtons.contains(calls.read(el, kAXSubroleAttribute) as? String ?? "") else { return false }
+        return middle(el).map { lies($0, in: el) } == true
+      }
+    }
   }
 
   /// What opens and closes a part of a page or list, as the first line of its details, need not take a press: its state is written then. Nil: it is no
   /// such thing, or its state cannot be written.
   private func unfold(_ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool? {
     guard [kAXDisclosureTriangleRole, kAXButtonRole].contains(aim.role), let open = try answered({ boolean(calls.read(aim.el, kAXExpandedAttribute)) }) else { return nil }
-    guard let settable = calls.settable(aim.el, kAXExpandedAttribute) else { throw noAnswer }
-    guard settable else { return nil }
-    try still()
-    return try left(deadlineNs) { calls.set(aim.el, kAXExpandedAttribute, open ? kCFBooleanFalse : kCFBooleanTrue) }
+    // In WebKit the state of that line is written on the details around it.
+    let around = try answered { axElement(calls.read(aim.el, kAXParentAttribute)).flatMap { calls.read($0, kAXSubroleAttribute) as? String == "AXDetails" ? $0 : nil } }
+    for el in [aim.el, around].compactMap({ $0 }) {
+      guard let settable = calls.settable(el, kAXExpandedAttribute) else { throw noAnswer }
+      guard settable else { continue }
+      try still()
+      return try left(deadlineNs) { calls.set(el, kAXExpandedAttribute, open ? kCFBooleanFalse : kCFBooleanTrue) }
+    }
+    return nil
   }
 
   private func fill(_ text: String, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
@@ -455,5 +487,9 @@ extension BehindCalls {
       refresh(pid, window: frame)
     },
     keys: { pid, el in axElement(axValue(el, kAXWindowAttribute)).map { whoGetsKeys(of: pid, in: $0) } ?? .unknown },
-    words: clipboardWords)
+    words: clipboardWords,
+    hit: { pid, at in
+      var el: AXUIElement?
+      return AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(pid), Float(at.x), Float(at.y), &el) == .success ? el : nil
+    })
 }

@@ -16,14 +16,19 @@ private let controlRoles = pressable.union(fieldRoles).union(dateRoles)
 func isControl(_ role: String) -> Bool { controlRoles.contains(role) }
 
 /// What the step does with the thing it names: `For` in src/desktop/desktop.types.ts.
-enum Use: String, CaseIterable { case press, fill, set, pick, text }
-/// What can take it, the best first.
+enum Use: String, CaseIterable { case press, fill, set, pick, text, scroll }
+/// Pages name a part that scrolls as a mere group.
+private let scrolls = listRoles.union([kAXScrollAreaRole, "AXWebArea"]), scrollGroups: Set<String> = [kAXGroupRole]
+/// What can take it, the best first. A scroll goes by anything, a group last.
 private let takers: [Use: [Set<String>]] = [
   .press: [controlRoles.union(kindRoles[.row]!), kindRoles[.text]!], .fill: [fieldRoles], .set: [fieldRoles.union(dateRoles).union(numberRoles).union(tickRoles)],
   .pick: [listRoles.union(popUpRoles).union([kAXComboBoxRole])], .text: [fieldRoles.union(kindRoles[.text]!), listRoles],
+  .scroll: [scrolls, kindRoles.values.reduce(controlRoles) { $0.union($1) }, scrollGroups],
 ]
 extension Use {
-  func takes(_ role: String) -> Bool { takers[self]!.contains { $0.contains(role) } }
+  func takes(_ role: String) -> Bool { self == .scroll || takers[self]!.contains { $0.contains(role) } }
+  /// Whether a thing without a kind of its own can be named for it.
+  fileprivate func names(_ role: String) -> Bool { self == .scroll ? scrolls.contains(role) || scrollGroups.contains(role) : listRoles.contains(role) && takes(role) }
 }
 
 /// How names are compared: without regard to case, outer spaces, runs of spaces and a closing `:`, `*` or `…`.
@@ -50,9 +55,9 @@ struct Named {
     starts = boolean(v["starts"]) ?? false
     if v["starts"] != nil && boolean(v["starts"]) == nil { throw bad("starts is true or false.") }
   }
-  /// A list only for a step that can take one.
+  /// A list only for a step that can take one, a scroll area or group only for a scroll.
   func fits(_ role: String, _ subrole: String) -> Bool {
-    kind?.fits(role, subrole) ?? (isControl(role) || [.row, .image, .text].contains { (k: Kind) in k.fits(role, subrole) } || (listRoles.contains(role) && use?.takes(role) == true))
+    kind?.fits(role, subrole) ?? (isControl(role) || [.row, .image, .text].contains { (k: Kind) in k.fits(role, subrole) } || use?.names(role) == true)
   }
 }
 

@@ -139,8 +139,8 @@ export function actLimitMs(act: Act): number {
 }
 const NO_END = "One of the two ends of the drag is not there. Look at both places with `desktop see --in`.";
 const MIXED_DRAG = "Give both ends of a drag by name, or both by number or pixel.";
-/** What the thing a step names has to take; a drag and a scroll go anywhere. */
-const FOR: Partial<Record<Act["verb"], For>> = { click: "press", hover: "press", fill: "fill", set: "set", pick: "pick", select: "text" };
+/** What the thing a step names has to take; a drag goes anywhere. */
+const FOR: Partial<Record<Act["verb"], For>> = { click: "press", hover: "press", fill: "fill", set: "set", pick: "pick", select: "text", scroll: "scroll" };
 const DRAW_IN_PIXEL = "Draw in a name or an element number, or use at x,y,w,h.";
 const TOO_LONG = `The list took more than ${RUN_MAX_MS / 1000} s.`;
 

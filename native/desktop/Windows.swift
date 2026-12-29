@@ -31,7 +31,7 @@ struct WindowResult { let verdict: Verdict; var holds: CGRect?, asks: Json? }
 
 /// Programs round a frame, so two points off are the same. The rule asks for less than this.
 private let offBy = 2.01
-private let standsNs: UInt64 = 200_000_000, moveNs: UInt64 = 2_000_000_000, closeNs: UInt64 = 3_000_000_000
+private let closeNs: UInt64 = 3_000_000_000
 private let askWords = 500, askButtons = 8
 
 final class WindowStep {
@@ -51,14 +51,9 @@ final class WindowStep {
     }
   }
 
-  /// The one rule for a number that a window is to hold.
-  private func judged(_ pairs: [(want: Double, held: Double?)], within: Double? = nil) -> Verdict {
-    let all = pairs.map { want, held in
-      var now = Witness()
-      now.shown = held.map { .number($0, min: nil, max: nil) }; now.step = within
-      return judge(.goal(.value(.number(want))), Witness(), now, left: true, proven: { _ in false })
-    }
-    return all.first { $0 == .other } ?? all.first { $0 == .sent } ?? .done(.goal)
+  /// The one rule for the numbers that a window is to hold. `old`: before anything went out.
+  private func judged(_ want: [Double], from old: [Double], within: Double = offBy, _ held: () -> [Double]?) throws -> Verdict {
+    try settled(from: old, now: nowNs, sleep: { try pause(30, check) }, wanted: { zip(want, $0).allSatisfy { abs($0 - $1) < within } }, look: held).verdict
   }
 
   private func place(_ op: WindowOp) throws -> WindowResult {
@@ -81,11 +76,17 @@ final class WindowStep {
       try write(kAXSizeAttribute, sized)
       if case .size = op {} else { try write(kAXPositionAttribute, placed) }
     }
-    let now = try stillFrame()
-    var pairs: [(want: Double, held: Double?)] = []
-    if case .size = op {} else { pairs += [(to.minX, now.map { $0.minX }), (to.minY, now.map { $0.minY })] }
-    if case .move = op {} else { pairs += [(to.width, now.map { $0.width }), (to.height, now.map { $0.height })] }
-    return WindowResult(verdict: judged(pairs, within: offBy), holds: now)
+    /// Only what was asked for: a program may move a window that it makes larger.
+    func asked(_ f: CGRect) -> [Double] {
+      switch op {
+      case .move: return [f.minX, f.minY]
+      case .size: return [f.width, f.height]
+      default: return [f.minX, f.minY, f.width, f.height]
+      }
+    }
+    var now: CGRect?
+    let verdict = try judged(asked(to), from: asked(old)) { now = calls.frame(window); return now.map(asked) }
+    return WindowResult(verdict: verdict, holds: now)
   }
 
   /// What it did is read afterwards, whatever the program answers.
@@ -95,25 +96,11 @@ final class WindowStep {
     _ = calls.set(window, name, v)
   }
 
-  /// Its frame once it does not change any more; nil when it cannot be read, or never stands.
-  private func stillFrame() throws -> CGRect? {
-    let end = nowNs() + moveNs
-    var last = calls.frame(window), since = nowNs()
-    while nowNs() < end {
-      try pause(30, check)
-      let now = calls.frame(window)
-      if now != last { last = now; since = nowNs() } else if nowNs() - since >= standsNs { return now }
-    }
-    return nil
-  }
-
   private func turn(_ name: String, _ cannot: String) throws -> WindowResult {
-    func isOn() -> Bool? { boolean(calls.value(window, name)) }
+    func isOn() -> Double? { boolean(calls.value(window, name)).map { $0 ? 1 : 0 } }
     guard let was = isOn() else { throw Refused(.disabled, cannot) }
-    if !was { try write(name, kCFBooleanTrue) }
-    let end = nowNs() + moveNs
-    while isOn() != true, nowNs() < end { try pause(30, check) }
-    return WindowResult(verdict: judged([(1, isOn().map { $0 ? 1 : 0 })]))
+    if was == 0 { try write(name, kCFBooleanTrue) }
+    return WindowResult(verdict: try judged([1], from: [was], within: 0.5) { isOn().map { [$0] } })
   }
 
   // MARK: close

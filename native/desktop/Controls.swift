@@ -22,11 +22,15 @@ func controlAt(_ roles: [String], for goal: Goal) -> Int? {
 }
 
 /// How long a search for rows may take, and how long it still looks for a second one of the same name.
-private let searchNs: UInt64 = 1_900_000_000, secondNs: UInt64 = 300_000_000
+private let searchNs: UInt64 = 6_000_000_000, secondNs: UInt64 = 300_000_000
+/// From how many rows on a name is first looked for where the order of the names puts it.
+private let longList = 200
 /// How long a menu may take to come up.
 private let opensNs: UInt64 = 1_000_000_000
 /// How often a control is moved on by one step.
 private let stepsMax = 100
+/// How many years a date on a page may be moved, and how often a part of it is brought closer.
+private let dateStepsMax = 1_000, roundsMax = 3
 /// Of more selected rows the names are not read: nobody can ask for that many.
 private let shownRowsMax = 60
 
@@ -55,9 +59,48 @@ func dateParts(_ ranges: [(min: Double, max: Double)]) -> [DatePart]? {
 /// Dates are written as in "2026-12-31", whatever calendar the owner uses.
 private let calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = .current; return c }()
 
+/// The parts of a date in WebKit say that they go from about -3.4e38 to 3.4e38.
+private let noRange = 1e30
+private extension DatePart {
+  var range: (min: Double, max: Double) {
+    switch self {
+    case .year: return (1, 9_999)
+    case .month, .hourOf12: return (1, 12)
+    case .day: return (1, 31)
+    case .hour: return (0, 23)
+    case .minute, .second: return (0, 59)
+    case .half: return (0, 1)
+    }
+  }
+}
+/// Which part of a date or time in WebKit is which, where no range tells: by the date the whole field gives, else by the order this Mac writes dates in.
+/// `says`: each part in words; only the half of a day is no number there. An empty part is 0, an empty half -1.
+func pageParts(_ now: [Double?], says: [String], date: Date?, locale: Locale = .current) -> [DatePart]? {
+  func time(_ at: Range<Int>) -> [DatePart]? {
+    guard let last = at.last, (2...4).contains(at.count) else { return nil }
+    let half = now[last] == -1 || !says[last].isEmpty && Double(says[last]) == nil && now[last].map { (0...1).contains($0) } == true
+    let all: [DatePart] = [half ? .hourOf12 : .hour, .minute, .second].prefix(at.count - (half ? 1 : 0)) + (half ? [.half] : [])
+    return all.count == at.count ? all : nil
+  }
+  func day() -> [DatePart] {
+    let order = (DateFormatter.dateFormat(fromTemplate: "yMd", options: 0, locale: locale) ?? "").compactMap { ["y": DatePart.year, "M": .month, "d": .day][$0] }.reduce(into: [DatePart]()) { if !$0.contains($1) { $0.append($1) } }
+    let usual: [DatePart] = order.count == 3 ? order : [.year, .month, .day]
+    guard let date else { return usual }
+    let c = calendar.dateComponents([.year, .month, .day], from: date), have: [DatePart: Int?] = [.year: c.year, .month: c.month, .day: c.day]
+    let orders: [[DatePart]] = [usual, [.day, .month, .year], [.month, .day, .year], [.year, .month, .day]]
+    return orders.first { zip($0, now).allSatisfy { kind, n in have[kind]!.map(Double.init) == n } } ?? usual
+  }
+  guard now.count > 2 else { return time(now.indices) }
+  if now.count > 4 { return time(3..<now.count).map { day() + $0 } }
+  // A time alone lies on the first day there is.
+  let isTime = now.count == 4 || time(now.indices)?.last == .half || date.map { calendar.dateComponents([.year], from: $0).year == 1970 } == true && !now.contains(1970)
+  return isTime ? time(now.indices) : day()
+}
+
 /// One control as it can be read now. The engine and the judge read it the same way.
 struct Control {
-  typealias Part = (kind: DatePart, el: AXUIElement, now: Double?, min: Double, max: Double)
+  /// `bySteps`: of a page of WebKit, where a part only goes up and down by one.
+  typealias Part = (kind: DatePart, el: AXUIElement, now: Double?, min: Double, max: Double, bySteps: Bool)
   let el: AXUIElement, read: (AXUIElement, _ attribute: String) -> AnyObject?
 
   func shown(for goal: Goal) -> Shown? {
@@ -96,12 +139,17 @@ struct Control {
 
   func moment() -> Moment? {
     let v = read(el, kAXValueAttribute)
+    var ofPage: [Part]?
     if let date = v as? Date {
-      let c = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
-      return Moment(year: c.year, month: c.month, day: c.day, hour: c.hour, minute: c.minute)
+      ofPage = parts().flatMap { $0.contains(where: \.bySteps) ? $0 : nil }
+      if ofPage == nil {
+        let c = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        return Moment(year: c.year, month: c.month, day: c.day, hour: c.hour, minute: c.minute)
+      }
     }
     if let s = v as? String, case let .moment(m)? = Setting(s.prefix(16).replacingOccurrences(of: "T", with: " ")) { return m } // as a page keeps it
-    guard let parts = parts() else { return nil }
+    // WebKit gives today for a date that is still empty; its parts do not.
+    guard let parts = ofPage ?? parts() else { return nil }
     func now(_ kind: DatePart) -> Int? { parts.first { $0.kind == kind }?.now.flatMap { Int(exactly: $0) } }
     var out = Moment(year: now(.year), month: now(.month), day: now(.day), hour: now(.hour), minute: now(.minute))
     if let hour = now(.hourOf12), let half = parts.first(where: { $0.kind == .half }), let side = half.now { out.hour = hour % 12 + (side == half.max ? 12 : 0) }
@@ -116,7 +164,14 @@ struct Control {
         found.append((next, double(next, kAXValueAttribute).flatMap { (min...max).contains($0) ? $0 : nil }, min, max))
       } else { left += kids(next).reversed() }
     }
-    return dateParts(found.map { ($0.min, $0.max) }).map { zip($0, found).map { ($0, $1.el, $1.now, $1.min, $1.max) } }
+    if !found.isEmpty, found.allSatisfy({ $0.min < -noRange && $0.max > noRange }) {
+      let kinds = pageParts(found.map(\.now), says: found.map { string($0.el, kAXValueDescriptionAttribute) }, date: read(el, kAXValueAttribute) as? Date)
+      return kinds.map { zip($0, found).map { kind, part in
+        let (min, max) = kind.range
+        return (kind, part.el, part.now.flatMap { (min...max).contains($0) ? $0 : nil }, min, max, true)
+      } }
+    }
+    return dateParts(found.map { ($0.min, $0.max) }).map { zip($0, found).map { ($0, $1.el, $1.now, $1.min, $1.max, false) } }
   }
 
   // Rows
@@ -217,6 +272,7 @@ func menuItem(_ path: [String], in bar: AXUIElement, read: @escaping (AXUIElemen
 // MARK: acting
 
 private let isOff = Refused(.disabled, "This menu item is switched off now.")
+private let noDateBehind = Refused(.notFound, "A date on a web page cannot be set from behind. Leave out --behind.")
 
 extension BehindEngine {
   func reach(_ goal: Goal, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
@@ -367,7 +423,15 @@ extension BehindEngine {
     }
     let kinds = Set(parts.map(\.kind)), hours = kinds.contains(.hour) || kinds.contains(.hourOf12)
     guard want.year == nil || kinds.isSuperset(of: [.year, .month, .day]), want.hour == nil || (hours && kinds.contains(.minute)) else { throw bad("This field does not have all parts of that date or time.") }
-    guard aim.hand != nil || !aim.web else { throw Refused(.notFound, "A date on a web page cannot be set from behind. Leave out --behind.") }
+    if parts.contains(where: \.bySteps) {
+      // Day and month may have changed places in the first round: what the field gives tells them apart then.
+      for round in 0..<2 where try round == 0 || !comes(deadlineNs, stands) {
+        for part in round == 0 ? parts : control.parts() ?? parts { try move(want, part, aim, still, deadlineNs) }
+      }
+      _ = try comes(deadlineNs, stands)
+      return true
+    }
+    guard aim.hand != nil || !aim.web else { throw noDateBehind }
     for part in parts { try type(want, into: part, aim, still, deadlineNs) }
     _ = try comes(deadlineNs, stands)
     return true
@@ -385,19 +449,37 @@ extension BehindEngine {
     let day = want.year.map { String(format: "%04d-%02d-%02d", $0, want.month ?? 1, want.day ?? 1) }, time = want.hour.map { String(format: "%02d:%02d", $0, want.minute ?? 0) }
     return [day, time].compactMap { $0 }.joined(separator: "T") as CFString
   }
-  private func type(_ want: Moment, into part: Control.Part, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws {
-    let to: Int?
+  /// What a part has to show.
+  private func shows(_ want: Moment, _ part: Control.Part) -> Int? {
     switch part.kind {
-    case .year: to = want.year
-    case .month: to = want.month.map { $0 - (part.min == 0 ? 1 : 0) }
-    case .day: to = want.day
-    case .hour: to = want.hour.map { $0 == 0 && part.min == 1 ? 24 : $0 }
-    case .hourOf12: to = want.hour.map { $0 % 12 == 0 && part.min == 1 ? 12 : $0 % 12 }
-    case .minute: to = want.minute
-    case .half: to = want.hour.map { Int($0 < 12 ? part.min : part.max) }
-    case .second: to = nil
+    case .year: return want.year
+    case .month: return want.month.map { $0 - (part.min == 0 ? 1 : 0) }
+    case .day: return want.day
+    case .hour: return want.hour.map { $0 == 0 && part.min == 1 ? 24 : $0 }
+    case .hourOf12: return want.hour.map { $0 % 12 == 0 && part.min == 1 ? 12 : $0 % 12 }
+    case .minute: return want.minute
+    case .half: return want.hour.map { Int($0 < 12 ? part.min : part.max) }
+    case .second: return nil
     }
-    guard let to, part.now != Double(to) else { return }
+  }
+  /// One by one up or down, which needs no keyboard. The first step fills an empty part with a value of the page's own.
+  private func move(_ want: Moment, _ part: Control.Part, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws {
+    guard let to = shows(want, part) else { return }
+    let control = Control(el: part.el, read: calls.read)
+    func now() -> Int? { control.amount().flatMap { Double(part.min)...Double(part.max) ~= $0.now ? Int($0.now) : nil } }
+    guard let offered = calls.actions(part.el) else { throw noAnswer }
+    guard offered.contains(kAXIncrementAction), offered.contains(kAXDecrementAction) else { throw aim.hand == nil ? noDateBehind : Refused(.notFound, "This is no date or time that can be set.") }
+    for _ in 0..<roundsMax {
+      let old = now(), way = old.map { to - $0 } ?? 1
+      guard way != 0 else { return }
+      guard abs(way) <= dateStepsMax else { throw bad("This date is too far from the one that is there. Click it and type it.") }
+      try still()
+      for _ in 0..<abs(way) { _ = try out(deadlineNs) { calls.act(part.el, way > 0 ? kAXIncrementAction : kAXDecrementAction) } }
+      guard try comes(deadlineNs, { let n = now(); return n != nil && (n == to || old == nil) }) else { return } // the judge says what it shows
+    }
+  }
+  private func type(_ want: Moment, into part: Control.Part, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws {
+    guard let to = shows(want, part), part.now != Double(to) else { return }
     let control = Control(el: part.el, read: calls.read)
     try still()
     _ = try out(deadlineNs) { calls.set(part.el, kAXFocusedAttribute, kCFBooleanTrue) }
@@ -433,8 +515,23 @@ extension BehindEngine {
       way = list.firstWords(row)
       return way?.text ?? ""
     }
-    for part in [[kAXVisibleRowsAttribute, kAXVisibleChildrenAttribute], [kAXRowsAttribute, kAXChildrenAttribute]] {
-      for row in list.rows(part) where seen.insert(row).inserted {
+    /// Where a name lies in a list in the order of its names, or near that. Many a program makes a row anew for each look, 3 ms apiece: 3000 take 9 s.
+    func near(_ want: String, _ rows: [AXUIElement]) throws -> ArraySlice<AXUIElement> {
+      func order(_ a: String, _ b: String) -> ComparisonResult { a.compare(b, options: [.numeric, .caseInsensitive]) }
+      guard let last = rows.last, order(name(rows[0]), name(last)) != .orderedSame else { return [] }
+      let way = order(name(rows[0]), name(last))
+      var low = 0, high = rows.count
+      while low < high {
+        try goesOn(deadlineNs)
+        let mid = (low + high) / 2
+        if order(name(rows[mid]), want) == way { low = mid + 1 } else { high = mid }
+      }
+      return rows[max(0, low - 1)..<min(rows.count, low + 2)]
+    }
+    for part in [0, 1, 2] {
+      var rows = list.rows(part == 0 ? [kAXVisibleRowsAttribute, kAXVisibleChildrenAttribute] : [kAXRowsAttribute, kAXChildrenAttribute])
+      if part == 1 { rows = rows.count < longList ? [] : try names.indices.filter { found[$0] == nil }.flatMap { try near(names[$0], rows) } }
+      for row in rows where seen.insert(row).inserted {
         try goesOn(deadlineNs)
         let first = name(row)
         guard Late.count == late else { throw noAnswer }
@@ -512,6 +609,8 @@ extension BehindEngine {
       guard boolean(calls.read(item, kAXEnabledAttribute)) != false else { throw isOff }
       _ = try out(deadlineNs) { calls.act(item, kAXPressAction) }
     }
+    // While it closes the button can show the wanted value and lose it again: what counts is what stands after that.
+    _ = try comes(deadlineNs, within: opensNs) { menu() == nil }
     _ = try comes(deadlineNs) { popUp.value() == want }
     return true
   }

@@ -480,21 +480,86 @@ struct Why {
   }
 }
 
-/// Looks at once and then again until the first proof, for `effectNs` at most; longer only while a change that is not proven may still come to stand.
-/// A look without a picture ends no such wait. When none of them had one, there is one more look. The ledger must have seen `before` and been told of the step.
+// MARK: what has to be reached
+
+/// The one rule for whatever a step has to reach. A program can show the wanted state for a moment and put the old one back, or take it late: so the wanted
+/// one counts once it is seen on two looks this far apart and nothing else between them, and the old one never counts as another.
+struct Reach<State: Equatable> {
+  private let old: State?, already: Bool
+  private var last: State?, wanted = false, since: UInt64 = 0
+  /// `old`: before the step; nil when that was not read, and then no other state can be told from it. `already`: it was right before the step.
+  init(from old: State?, already: Bool) { self.old = old; self.already = already }
+
+  /// Until when to look on, since what was seen last may be the answer then. Nil: it is not.
+  var dueNs: UInt64? { last != nil && (wanted || old != nil && last != old) ? since + reachNs : nil }
+  /// One look, and whether it shows what is wanted. Nil: no answer yet. What could not be read says nothing.
+  mutating func saw(_ now: State?, wanted isIt: Bool?, from began: UInt64, to over: UInt64) -> Verdict? {
+    guard let now, let isIt else { return nil }
+    if isIt, already { return .done(.goal) }
+    if last == nil || isIt != wanted || !isIt && now != last { since = over }
+    last = now; wanted = isIt
+    return dueNs.map { began >= $0 } == true ? isIt ? .done(.goal) : .other : nil
+  }
+}
+private let reachNs: UInt64 = 250_000_000
+/// How long an unchanged state is waited for: there are programs that move their window only after 700 ms.
+let reachMostNs: UInt64 = 2_000_000_000
+
+/// Looks until the state is reached or another one stands; an unchanged one is `sent` in the end. `last`: as it was seen then.
+func settled<State: Equatable>(from old: State?, now: () -> UInt64, sleep: () throws -> Void, wanted: (State) -> Bool, look: () -> State?) rethrows -> (verdict: Verdict, last: State?) {
+  var rule = Reach(from: old, already: old.map(wanted) == true)
+  let end = now() + reachMostNs
+  while true {
+    let began = now(), seen = look()
+    if let verdict = rule.saw(seen, wanted: seen.map(wanted), from: began, to: now()) { return (verdict, seen) }
+    guard began < max(end, rule.dueNs ?? 0) else { return (.sent, seen) }
+    try sleep()
+  }
+}
+
+/// What of a look the rule above is about.
+private enum StateSeen: Equatable { case shown(Shown), alone(Bool), marks(on: Int?, selected: Bool?, open: Bool?, alone: Bool?) }
+private extension Want {
+  /// Nil: nothing was read of it, or the step has nothing to reach. A scroll is over when it is there, and a fill once its field gives the text back.
+  func held(_ look: Witness) -> StateSeen? {
+    switch self {
+    case .goal(.edge), .goal(.inView): return nil
+    case .goal: return look.shown.map(StateSeen.shown)
+    case .row: return look.alone.map(StateSeen.alone)
+    case .press, .key: return .marks(on: look.on, selected: look.selected, open: look.open, alone: look.alone)
+    default: return nil
+    }
+  }
+  /// Whether the step names the state itself; a press only wants another one than before.
+  var namesState: Bool { switch self { case .goal, .row: return true; default: return false } }
+}
+
+/// Looks at once and then again until the first proof, for `effectNs` at most; longer only while a change that is not proven may still come to stand, or
+/// what has to be reached is not. A look without a picture ends no such wait. When none of them had one, there is one more look. The ledger must have seen
+/// `before` and been told of the step.
 func watched(_ want: Want, _ before: Witness, left: Bool, _ ledger: inout Stillness, _ why: inout Why, now: () -> UInt64, sleep: (UInt64) throws -> Void, look: () throws -> Witness) rethrows -> Verdict {
   guard left else { return .failed }
   let end = now() + Stillness.effectNs
   /// The changed tiles of the last picture that could be compared. Nil: there was none yet.
   var seen: [Weak]?, extra = false
+  var rule = Reach(from: want.namesState ? want.held(before) : nil, already: want.namesState && want.reached(before, before) == true)
   why.before = before.tiles != nil
   while true {
     let began = now(), after = try look()
     ledger.see(at: began, after)
-    let verdict = judge(want, before, after, left: left, changed: ledger.changed) { ledger.proven($0, at: ledger.steppedNs) || ledger.standing($0, last: end) == .stood }
+    var verdict = judge(want, before, after, left: left, changed: ledger.changed) { ledger.proven($0, at: ledger.steppedNs) || ledger.standing($0, last: end) == .stood }
     let over = now()
     why.looked(from: began, to: over, picture: after.tiles != nil)
+    let held = want.held(after)
+    if let held {
+      let there = verdict == .done(.state) || verdict == .done(.goal)
+      let told = rule.saw(held, wanted: want.namesState ? want.reached(before, after) : there, from: began, to: over)
+      if there || verdict == .other { verdict = told == nil ? .sent : told == .other ? .other : verdict }
+      if verdict == .other, over >= end { return .other }
+    }
     if case .done = verdict { return verdict }
+    /// The next look may be the one that tells.
+    let due = held == nil ? 0 : rule.dueNs ?? 0
     let weak = weakChanges(want, before, after)
     if let tiles = tilesChanged(want, before, after) {
       seen = weak.filter { $0.proof == .picture }
@@ -503,12 +568,13 @@ func watched(_ want: Want, _ before: Witness, left: Bool, _ ledger: inout Stilln
     func notYet(_ part: Weak) -> Bool { ledger.standing(part, last: end) == .notYet }
     why.standing = seen?.filter(notYet).count ?? 0
     let waits = why.standing > 0 || weak.contains(where: notYet)
-    guard over < (waits ? end + waitMostNs : end) else {
+    let most = want.namesState && held != nil && want.reached(before, after) != nil ? end - Stillness.effectNs + reachMostNs : waits ? end + waitMostNs : end
+    guard over < most || began < min(due, most + reachNs) else {
       if !extra, why.before, why.blind == why.looks { extra = true; continue }
       why.ended = why.pictured && seen == nil ? .picture : weak.isEmpty && seen?.isEmpty != false ? .time : .proof
       return verdict
     }
-    let next = waits ? began + betweenNs : min(end, began + betweenNs)
+    let next = waits || over >= end ? began + betweenNs : min(end, began + betweenNs)
     if next > over { try sleep(next - over) }
   }
 }
