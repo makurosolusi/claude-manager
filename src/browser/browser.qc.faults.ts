@@ -7,13 +7,19 @@ import type { PageStart, Theme } from "./browser.qc.page.ts";
 
 export type FaultKind = HitKind | "contrast" | "name" | "console" | "request";
 
-export interface Fault {
-  kind: FaultKind;
-  /** The same for one element in every view. */
-  id: string;
+export interface Named {
   name: string;
   /** Text of the page, not yet cut: it is masked first. */
   text: string;
+}
+
+/** What was not judged to the end, and which kinds of fault therefore cannot be called absent. */
+export interface Gap { kinds: FaultKind[]; why: string }
+
+export interface Fault extends Named {
+  kind: FaultKind;
+  /** The same for one element in every view. */
+  id: string;
   detail: string;
   /** Null when the fault belongs to the page, not to a theme or size. */
   theme: Theme | null;
@@ -40,7 +46,7 @@ const SLACK_MS = 50;
 const decode = (s: string) => s.replace(/&(#39|\w+);/g, (all, name: string) => ENTITIES[name] ?? all);
 
 /** Tag with id or first class, and the text, from the piece of HTML axe quotes. */
-export function nameOf(html: string): { name: string; text: string } {
+export function nameOf(html: string): Named {
   const open = /^<([\w-]+)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)/.exec(html.trim());
   if (!open) return { name: "element", text: "" };
   const attr = (n: string) => decode(new RegExp(`\\s${n}\\s*=\\s*"([^"]*)"`).exec(open[2]!)?.[1] ?? "");
@@ -52,7 +58,7 @@ export function nameOf(html: string): { name: string; text: string } {
 }
 
 /** Contrast and missing names. What axe cannot tell is only counted; a frame inside the page is not the page's own. */
-export function readAxe(axe: AxeAnswer, theme: Theme): { faults: Fault[]; unsure: number } {
+export function readAxe(axe: AxeAnswer, theme: Theme): { faults: Fault[]; unsure: number; first: Named | null } {
   const faults: Fault[] = [];
   for (const rule of axe.violations ?? []) {
     const kind = rule.id === "color-contrast" ? "contrast" : NAME_RULES.has(rule.id) ? "name" : null;
@@ -64,7 +70,8 @@ export function readAxe(axe: AxeAnswer, theme: Theme): { faults: Fault[]; unsure
       faults.push({ kind, id: JSON.stringify(node.target ?? node.html), ...nameOf(node.html ?? ""), detail: ratio ? `${ratio[1]} where ${ratio[2]} is needed` : "", theme: kind === "contrast" ? theme : null, size: null });
     }
   }
-  return { faults, unsure: axe.incomplete?.find((r) => r.id === "color-contrast")?.nodeCount ?? 0 };
+  const unsure = axe.incomplete?.find((r) => r.id === "color-contrast");
+  return { faults, unsure: unsure?.nodeCount ?? 0, first: unsure?.nodes?.[0] ? nameOf(unsure.nodes[0].html ?? "") : null };
 }
 
 const isWeb = (u: string) => /^https?:/.test(u);

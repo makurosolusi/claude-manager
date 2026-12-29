@@ -104,7 +104,7 @@ export function buildLaunchArgs(o: LaunchOpts & { startedBy?: StartedBy; video?:
   const chromeArgs = [AUTOMATION_FLAG];
   if (!o.headed && o.chrome) chromeArgs.push(`--user-agent=${chromeUserAgent(o.chrome, o.platform)}`, HEADLESS_WINDOW, HEADLESS_SCREEN);
   if (!o.headed) chromeArgs.push(...LEAN_FLAGS);
-  if (o.video)chromeArgs.push(AUTOPLAY_FLAG);
+  if (o.video) chromeArgs.push(AUTOPLAY_FLAG);
   if (o.video || (!o.headed && o.startedBy !== "owner")) chromeArgs.push("--mute-audio");
   if (o.blockAds) chromeArgs.push(adBlockArg());
   const argv = ["--config", agentBrowserConfigPath()];

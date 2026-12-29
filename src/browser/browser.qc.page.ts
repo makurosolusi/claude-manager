@@ -1,4 +1,5 @@
 import { qcChecks, type QcChecks, type ViewFacts } from "./browser.qc.checks.ts";
+import { qcDialog } from "./browser.qc.dialog.ts";
 import { qcSuspects } from "./browser.qc.suspects.ts";
 
 // The side of `browser qc` that runs in the page: it remembers how the page stood, switches the page's own theme mark when
@@ -19,6 +20,8 @@ export interface PageStart {
   empty: boolean;
   /** It was still changing when the wait ended. */
   restless: boolean;
+  /** Seconds since it began when it had still not finished loading after the wait; 0 for a page that had. */
+  loading: number;
 }
 
 export interface PageLook {
@@ -29,6 +32,8 @@ export interface PageLook {
 export interface PageEnd {
   /** The theme marks that had to be switched, as the page does not follow the system by itself. */
   marks: string[];
+  /** This is not the page the check began on: it went elsewhere meanwhile. */
+  moved?: boolean;
 }
 
 interface QcPage {
@@ -178,7 +183,7 @@ function qcPage(key: symbol, checks: QcChecks): QcPage {
     async begin() {
       const still = await quiet();
       await settle();
-      return { href: location.href, title: document.title, type: document.contentType, began: performance.timeOrigin, empty: isEmpty(), restless: !still };
+      return { href: location.href, title: document.title, type: document.contentType, began: performance.timeOrigin, empty: isEmpty(), restless: !still, loading: document.readyState === "complete" ? 0 : performance.now() / 1000 };
     },
     async look(theme) {
       await dress(theme);
@@ -203,6 +208,8 @@ function qcPage(key: symbol, checks: QcChecks): QcPage {
 }
 
 const KEY = `Symbol.for("claude-manager.qc")`;
+/** In the error of every step that found another page in place of the one the check began on. */
+export const MOVED = "the page went elsewhere";
 
 /** A page still being read gets this long; `open` has waited for it before. */
 const PARSE_MS = 5000;
@@ -213,13 +220,15 @@ const PARSE_MS = 5000;
  */
 export const beginScript = (): string =>
   `(async()=>{const k=${KEY},t=Date.now();while(document.readyState==="loading"&&Date.now()-t<${PARSE_MS})await new Promise(r=>setTimeout(r,20));` +
-  `if(!/html/.test(document.contentType)||!document.body)return JSON.stringify({href:location.href,title:document.title,type:document.contentType,began:performance.timeOrigin,empty:false,restless:false});` +
-  `if(window[k])await window[k].end();const page=(${qcPage.toString()})(k,(${qcChecks.toString()})());Object.defineProperty(window,k,{value:page,configurable:true});return JSON.stringify(await page.begin())})()`;
-export const lookScript = (theme: Theme): string => `window[${KEY}].look("${theme}").then(v=>JSON.stringify(v))`;
-export const viewScript = (theme: Theme, phone: boolean): string => `window[${KEY}].view("${theme}",${phone}).then(v=>JSON.stringify(v))`;
+  `if(!/html/.test(document.contentType)||!document.body)return JSON.stringify({href:location.href,title:document.title,type:document.contentType,began:performance.timeOrigin,empty:false,restless:false,loading:0});` +
+  `if(window[k])await window[k].end();const page=(${qcPage.toString()})(k,(${qcChecks.toString()})(${qcDialog.toString()}));Object.defineProperty(window,k,{value:page,configurable:true});return JSON.stringify(await page.begin())})()`;
+/** Runs only on the page the check began on; one that came in its place has no page side. */
+const onPage = (call: string): string => `(async()=>{if(!window[${KEY}])throw new Error("${MOVED}");return JSON.stringify(await ${call})})()`;
+export const lookScript = (theme: Theme): string => onPage(`window[${KEY}].look("${theme}")`);
+export const viewScript = (theme: Theme, phone: boolean): string => onPage(`window[${KEY}].view("${theme}",${phone})`);
 /** What axe should look at in the theme shown now; `names`: also controls and pictures that may have none. */
-export const suspectsScript = (names: boolean): string => `JSON.stringify((${qcSuspects.toString()})(${names}))`;
+export const suspectsScript = (names: boolean): string => onPage(`(${qcSuspects.toString()})(${names},(${qcDialog.toString()})())`);
 /** Harmless when there is nothing to put back. */
-export const endScript = (): string => `(async()=>JSON.stringify(window[${KEY}]?await window[${KEY}].end():{marks:[]}))()`;
+export const endScript = (): string => `(async()=>JSON.stringify(window[${KEY}]?await window[${KEY}].end():{marks:[],moved:true}))()`;
 /** How the window stands, asked before anything is changed. */
-export const STANCE_SCRIPT = `JSON.stringify({width:innerWidth,height:innerHeight,scale:devicePixelRatio,dark:matchMedia("(prefers-color-scheme: dark)").matches,calm:matchMedia("(prefers-reduced-motion: reduce)").matches})`;
+export const STANCE_SCRIPT = `JSON.stringify({began:performance.timeOrigin,width:innerWidth,height:innerHeight,scale:devicePixelRatio,dark:matchMedia("(prefers-color-scheme: dark)").matches,calm:matchMedia("(prefers-reduced-motion: reduce)").matches})`;

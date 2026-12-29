@@ -1,4 +1,4 @@
-import type { Fault, FaultKind } from "./browser.qc.faults.ts";
+import type { Fault, FaultKind, Gap, Named } from "./browser.qc.faults.ts";
 import type { Theme } from "./browser.qc.page.ts";
 import type { QcRun } from "./browser.qc.ts";
 
@@ -34,7 +34,7 @@ const KINDS: Record<FaultKind, { say(f: Finding, what: string): string; fine: st
   small: { say: (f, what) => `too small to tap, ${f.detail} where 24x24 is needed: ${what}`, fine: "controls are big enough to tap" },
   name: { say: (_, what) => `has no name for a screen reader: ${what}`, fine: "every control has a name" },
   picture: { say: (_, what) => `the picture does not load: ${what}`, fine: "no broken pictures" },
-  request: { say: (f) => `request failed (${f.detail}): ${cut(f.name, ADDRESS_MAX)}`, fine: "no failed requests" },
+  request: { say: (f) => `request failed (${f.detail}): ${cut(f.name, ADDRESS_MAX)}`, fine: "no failed requests to its own server" },
   console: { say: (f) => `error in the console: "${cut(f.text, LOG_MAX)}"`, fine: "no errors in the console" },
 };
 const ORDER = Object.keys(KINDS) as FaultKind[];
@@ -67,7 +67,7 @@ function whereOf(f: Finding, run: QcRun): string {
   return [size, theme].filter(Boolean).join(", ");
 }
 
-const whatOf = (f: Finding) => `${f.name}${f.text ? ` "${cut(f.text, TEXT_MAX)}"` : ""}`;
+const whatOf = (f: Named) => `${f.name}${f.text ? ` "${cut(f.text, TEXT_MAX)}"` : ""}`;
 
 function faultLines(findings: Finding[], run: QcRun): string[] {
   const groups = Map.groupBy(findings, (f) => `${f.kind}: ${whereOf(f, run)}`);
@@ -84,39 +84,54 @@ function faultLines(findings: Finding[], run: QcRun): string[] {
   return [...kept.map((l, i) => `${i + 1}. ${l.line}`), ...(rest ? [`And ${rest} more; --json has them all.`] : [])];
 }
 
-/** The kinds that were checked and had no fault. */
-function fineLine(findings: Finding[], run: QcRun): string[] {
-  const missed = (word: string) => run.unchecked.some((u) => u.startsWith(word));
-  const skipped = new Set<FaultKind>([...(run.views.some((v) => v.size === "phone") ? [] : ["small" as const]), ...(missed("the console") ? ["console" as const] : []), ...(missed("contrast in") ? ["contrast" as const] : []), ...(missed("names (") || missed("the names of") ? ["name" as const] : [])]);
-  const fine = ORDER.filter((k) => !skipped.has(k) && !findings.some((f) => f.kind === k)).map((k) => KINDS[k].fine);
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** Everything that was not judged to the end, each with the kinds it leaves open: the one place "Fine" and "Not judged" go by. */
+export function gapsOf(run: QcRun): Gap[] {
+  const { unsure, onPictures, first } = run.counted;
+  const { page, over } = run;
+  return [
+    ...(page.empty || page.loading ? [{ kinds: ORDER, why: "" }] : []), // each has a line of its own
+    ...(over ? [{ kinds: ["covered", "contrast"] as FaultKind[], why: "" }] : []),
+    ...(unsure ? [{ kinds: ["contrast"] as FaultKind[], why: `contrast of ${plural(unsure, "text")}${onPictures === unsure ? " over pictures" : ""}${first ? `, first ${whatOf(first)}` : ""}` }] : []),
+    ...(run.views.some((v) => v.size === "phone") ? [] : [{ kinds: ["small"] as FaultKind[], why: "" }]), // asked for without a phone
+    ...run.unchecked,
+  ];
+}
+
+/** The kinds that were judged to the end and had no fault. */
+function fineLine(findings: Finding[], gaps: Gap[]): string[] {
+  const open = new Set(gaps.flatMap((g) => g.kinds));
+  const fine = ORDER.filter((k) => !open.has(k) && !findings.some((f) => f.kind === k)).map((k) => KINDS[k].fine);
   return fine.length ? [`Fine: ${fine.join(", ")}.`] : [];
 }
 
-/** The page's address without its query, which may hold a key. */
+/** The page's address without its query, which may hold a key. Of the part after "#" only a route of the app stays. */
 export const addressOf = (href: string) => {
   const u = new URL(href);
-  return `${u.origin}${u.pathname}`;
+  return `${u.origin}${u.pathname}${/^#!?\//.test(u.hash) ? u.hash.split("?")[0] : ""}`;
 };
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export function reportLines(run: QcRun, findings: Finding[], seconds: number, sheet: Sheet | null): string {
   const sizes = [...new Set(run.views.map((v) => v.size))];
   const themes = [...new Set(run.views.map((v) => v.theme))];
-  const { page, counted, unchecked, marks } = run;
+  const { page, counted, marks, over } = run;
   const seen = `${sizes.length > 1 ? plural(sizes.length, "size") : sizes[0]}, ${themes.join(" and ")}`;
-  const count = [counted.ellipsis ? `${plural(counted.ellipsis, "text")} shortened on purpose` : "", counted.unsure ? `${plural(counted.unsure, "text")} whose contrast cannot be told` : ""].filter(Boolean);
-  const reasons = unchecked.slice(0, REASONS_MAX).join("; ") + (unchecked.length > REASONS_MAX ? `; and ${unchecked.length - REASONS_MAX} more` : "");
+  const gaps = gapsOf(run);
+  const whys = gaps.map((g) => g.why).filter(Boolean);
+  const reasons = whys.slice(0, REASONS_MAX).join("; ") + (whys.length > REASONS_MAX ? `; and ${whys.length - REASONS_MAX} more` : "");
   return [
     [cut(addressOf(page.href), ADDRESS_MAX * 2), cut(page.title, ADDRESS_MAX), seen, `${seconds.toFixed(1)} s`].filter(Boolean).join(" · "),
     ...(page.empty ? ["The page is empty: it shows no text, picture or control."] : []),
+    ...(page.loading ? [`The page was still loading after ${Math.round(page.loading)} s; it was checked as it stood.`] : []),
+    ...(over ? [`A ${over.kind} ("${cut(over.label, ADDRESS_MAX)}") lies over the page; what is behind it was not judged. ${over.kind === "dialog" ? "Answer" : "Close"} it and run qc again.`] : []),
     ...faultLines(findings, run),
-    ...(page.empty ? [] : fineLine(findings, run)),
-    ...(count.length ? [`Not counted as faults: ${count.join(", ")}.`] : []),
+    ...fineLine(findings, gaps),
+    ...(reasons ? [`Not judged: ${reasons}.`] : []),
+    ...(counted.ellipsis ? [`Not counted as faults: ${plural(counted.ellipsis, "text")} shortened on purpose.`] : []),
     ...(run.same ? ["No second theme: the page looks the same in light and dark, so it was checked once."] : []),
     ...(marks.length ? [`The page does not follow the system's theme: its own mark (${marks.join(", ")}) was switched and put back.`] : []),
     ...(page.restless ? ["The page never stopped changing; it was checked as it stood after the wait."] : []),
-    ...(reasons ? [`Not checked: ${reasons}.`] : []),
-    ...(sheet ? [`Picture of ${run.views.length > 1 ? `all ${run.views.length}` : "it"} (${sheet.tokens.toLocaleString("en-US")} tokens): ${sheet.path}`, `One view in full size: the same path with -${run.views[0]!.theme}-${run.views[0]!.size}.png in place of -sheet.jpg.`] : []),
+    ...(sheet ? [`Picture of the first screen${run.views.length > 1 ? ` of all ${run.views.length} views` : ""} (${sheet.tokens.toLocaleString("en-US")} tokens): ${sheet.path}`, `One view in full size: the same path with -${run.views[0]!.theme}-${run.views[0]!.size}.png in place of -sheet.jpg.`] : []),
   ].join("\n");
 }

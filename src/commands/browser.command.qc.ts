@@ -5,7 +5,7 @@ import { shotsDir } from "../browser/browser.paths.ts";
 import { readSessions } from "../browser/browser.registry.ts";
 import { runQc, SIZES, type QcRun, type SizeName } from "../browser/browser.qc.ts";
 import type { Theme } from "../browser/browser.qc.page.ts";
-import { addressOf, mergeFaults, reportLines, type Sheet } from "../browser/browser.qc.report.ts";
+import { addressOf, gapsOf, mergeFaults, reportLines, type Sheet } from "../browser/browser.qc.report.ts";
 import { writeSheet } from "../browser/browser.qc.sheet.ts";
 import { checkUrl, openSession } from "../browser/browser.session.ts";
 import { projectKeyOf } from "../host/pins.ts";
@@ -13,12 +13,15 @@ import { writeShotNote } from "../proofs/proofs.shot.note.ts";
 import { checkPage } from "./browser.command.attention.ts";
 import { guardVerb } from "./browser.command.guard.ts";
 import { defaultSession, printFail, sessionIdArg, type BrowserIo } from "./browser.command.io.ts";
+import { usageError } from "./command.usage.ts";
 
 const ALL_SIZES = Object.keys(SIZES) as SizeName[];
 const THEMES: Record<string, Theme[]> = { light: ["light"], dark: ["dark"], both: ["light", "dark"] };
-type Usage = (problem: string) => Error;
+/** The line of qc in the help of `browser`: a wrong value needs no more than this. */
+const USAGE = "Usage: browser qc [<url>] [--sizes phone,tablet,desktop] [--theme light|dark|both] [--no-picture] [--json] [--session id]";
+const usage = (problem: string) => usageError("browser", problem, USAGE);
 
-function readArgs(args: string[], usage: Usage) {
+function readArgs(args: string[]) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { session: { type: "string" }, sizes: { type: "string" }, theme: { type: "string" }, "no-picture": { type: "boolean" }, json: { type: "boolean" } } });
   if (positionals.length > 1) throw usage(`qc: unexpected "${positionals[1]}"`);
   const asked = values.sizes === undefined ? ALL_SIZES : values.sizes.split(",").map((s) => s.trim());
@@ -40,9 +43,9 @@ async function sessionFor(url: string | undefined, named: string | undefined, io
   return { id: sessionIdArg(named ?? defaultSession(io.caller, url === undefined), io.caller, "qc"), open: url };
 }
 
-/** `browser qc`: checks a page at every size in light and dark, names what is wrong and leaves one picture of it all. */
-export async function runQcCommand(args: string[], io: BrowserIo, usage: Usage): Promise<number> {
-  const o = readArgs(args, usage);
+/** `browser qc`: checks a page at every size in light and dark, names what is wrong and leaves one picture of it all. The third argument is the error with the whole help of `browser`, which is too long here. */
+export async function runQcCommand(args: string[], io: BrowserIo, _wholeHelp?: unknown): Promise<number> {
+  const o = readArgs(args);
   const start = performance.now();
   const { id, open } = await sessionFor(o.url, o.session, io);
   mkdirSync(shotsDir(), { recursive: true });
@@ -60,8 +63,9 @@ export async function runQcCommand(args: string[], io: BrowserIo, usage: Usage):
   if (r.note) io[o.json ? "err" : "out"](r.note);
   if (o.json) {
     const views = run.views.map((v) => ({ ...v, picture: o.pictures ? fileOf(v.theme, v.size) : null }));
-    const { title, empty, restless } = run.page;
-    io.out(JSON.stringify({ url: addressOf(run.page.href), title, seconds, empty, restless, sameInBothThemes: run.same, themeMarks: run.marks, views, findings, counted: run.counted, notChecked: run.unchecked, sheet }));
+    const { title, empty, restless, loading } = run.page;
+    const notChecked = gapsOf(run).map((g) => g.why).filter(Boolean);
+    io.out(JSON.stringify({ url: addressOf(run.page.href), title, seconds, empty, restless, loading, over: run.over ?? null, sameInBothThemes: run.same, themeMarks: run.marks, views, findings, counted: run.counted, notChecked, sheet }));
   } else io.out(reportLines(run, findings, seconds, sheet));
   if (o.url) await checkPage(id, io, run.page.title);
   return 0;

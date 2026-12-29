@@ -1,5 +1,6 @@
 // What `browser qc` measures in one view of a page. `qcChecks` is sent to the page as source text (browser.qc.page.ts), so
 // it uses nothing from outside itself. A finding must be certain: whatever the page cannot tell is left out or only counted.
+import type { PageOver } from "./browser.qc.dialog.ts";
 
 export type HitKind = "sideways" | "cut" | "covered" | "small" | "picture";
 
@@ -21,19 +22,24 @@ export interface ViewFacts {
   ellipsis: number;
   /** The time for one view ran out on a very long page: only its first part was looked at. */
   partial: boolean;
+  /** More was under something than could be tried to be scrolled free. */
+  untried: boolean;
+  /** A dialog or a layer open over the whole page: nothing behind it was looked at for "covered". */
+  over: { kind: PageOver["kind"]; label: string } | null;
 }
 
 export interface QcChecks {
   run(phone: boolean): Promise<ViewFacts>;
 }
 
-export function qcChecks(): QcChecks {
+export function qcChecks(findOver: () => PageOver | null): QcChecks {
   const CONTROLS = "a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem]";
   const BUDGET_MS = 500;
   /** A chart that follows the window with a delay gets this long before "sideways" is believed. */
   const LATE_RESIZE_MS = 250;
   const TEXT_MAX = 300;
   const TAP = 24;
+  const TRIES_MAX = 12;
   const ids = new WeakMap<Element, number>();
   let last = 0;
   let deadline = 0;
@@ -194,19 +200,20 @@ export function qcChecks(): QcChecks {
     scrollTo({ left: x, top: y, behavior: "instant" });
     return !free;
   }
-  function covered(controls: Element[], texts: Element[], pinned: Element[]): Hit[] {
+  function covered(controls: Element[], texts: Element[], pinned: Element[]): { hits: Hit[]; untried: boolean } {
     const hits: Hit[] = [];
+    let untried = false;
     const bars = pinned.filter((p) => shown(p)).map((el) => ({ el, r: el.getBoundingClientRect() }));
     const toEnd = document.documentElement.scrollHeight - innerHeight - scrollY;
     let tries = 0;
     const look = (el: Element, box: () => DOMRect, control: boolean) => {
-      if (late() || tries >= 12 || inert(el) || !shown(el)) return;
+      if (late() || inert(el) || !shown(el)) return;
       const r = box();
       const y = r.top + r.height / 2 - toEnd;
       // Off the first screen only the end of the page matters: there a bar at the bottom can stay on top for good.
       const underBar = !onScreen(r) && r.top > innerHeight / 2 && bars.some((b) => !b.el.contains(el) && y >= b.r.top && y < b.r.bottom);
       if (!underBar && !(onScreen(r) && coverOf(el, r, control))) return;
-      tries++;
+      if (++tries > TRIES_MAX) return void (untried = true);
       if (!neverFree(el, box, control)) return;
       const over = underBar ? bars.find((b) => y >= b.r.top && y < b.r.bottom)!.el : coverOf(el, r, control)!;
       hits.push(hit("covered", el, `by ${hit("covered", over).name}`));
@@ -221,7 +228,7 @@ export function qcChecks(): QcChecks {
         return range.getClientRects()[0] ?? el.getBoundingClientRect();
       }, false);
     }
-    return hits;
+    return { hits, untried };
   }
 
   // ---- too small to tap: WCAG 2.5.8, with its exceptions ----
@@ -286,11 +293,14 @@ export function qcChecks(): QcChecks {
       }
       const controls = [...document.querySelectorAll(CONTROLS)];
       const cut = cutText(boxes!);
-      const hits = [...cut.hits, ...covered(controls, texts!, pinned!), ...(phone ? tooSmall(controls) : [])];
+      const over = findOver();
+      const infront = (els: Element[]) => (over ? els.filter((el) => over.panel?.contains(el)) : els);
+      const under = covered(infront(controls), infront(texts!), pinned!);
+      const hits = [...cut.hits, ...under.hits, ...(phone ? tooSmall(controls) : [])];
       const partial = late();
       let wide = sideways();
       for (const until = performance.now() + LATE_RESIZE_MS; wide.length && performance.now() < until; wide = sideways()) await frame();
-      return { hits: [...wide, ...hits, ...(await pictures())], ellipsis: cut.ellipsis, partial };
+      return { hits: [...wide, ...hits, ...(await pictures())], ellipsis: cut.ellipsis, partial, untried: under.untried, over: over && { kind: over.kind, label: over.label } };
     },
   };
 }

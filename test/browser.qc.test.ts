@@ -1,13 +1,20 @@
 // `browser qc` with a stand-in for agent-browser's batch: arguments, control, masking, what is run and what is said.
 import { beforeEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { deflateSync } from "node:zlib";
 import { setControl } from "../src/browser/browser.control.ts";
+import type { BrowserDeps } from "../src/browser/browser.deps.ts";
 import { rememberSecrets } from "../src/browser/browser.mask.ts";
+import { openAsked } from "../src/browser/browser.qc.arrive.ts";
 import { nameOf, readAxe, readConsole, readRequests, type Fault } from "../src/browser/browser.qc.faults.ts";
-import { mergeFaults, reportLines } from "../src/browser/browser.qc.report.ts";
+import { around, judgeOnPicture, type PictureText } from "../src/browser/browser.qc.pixels.ts";
+import { addressOf, mergeFaults, reportLines } from "../src/browser/browser.qc.report.ts";
 import { sheetLayout } from "../src/browser/browser.qc.sheet.ts";
 import type { QcRun } from "../src/browser/browser.qc.ts";
 import { readSessions, updateSession } from "../src/browser/browser.registry.ts";
+import { commands } from "../src/commands/commands.registry.ts";
+import { BROWSER_RULES } from "../src/guide/guide.browser.ts";
 import { useCommandRig } from "./browser/command.rig";
 
 const ID = "b-abcdef12-1";
@@ -24,12 +31,12 @@ function answer([verb, arg]: string[]): object {
   if (verb === "network") return { success: true, result: { requests: [] } };
   if (verb === "a11y") return { success: true, result: { violations: [], incomplete: [] } };
   if (verb !== "eval") return { success: true, result: { ok: true } };
-  if (arg!.includes("devicePixelRatio,")) return ok({ width: 1000, height: 700, scale: 2, dark: true, calm: false });
+  if (arg!.includes("devicePixelRatio,")) return ok({ began: 1, width: 1000, height: 700, scale: 2, dark: true, calm: false });
   if (arg!.includes(".look(")) return ok({ same: false });
-  if (arg!.includes(".view(")) return ok({ hits, ellipsis: 0, partial: false });
-  if (arg!.includes("qcPage") || arg!.includes("page.begin()")) return ok({ href, title: "Settings", type: "text/html", began: 1, empty: false, restless: false });
+  if (arg!.includes(".view(")) return ok({ hits, ellipsis: 0, partial: false, untried: false, over: null });
+  if (arg!.includes("qcPage") || arg!.includes("page.begin()")) return ok({ href, title: "Settings", type: "text/html", began: 1, empty: false, restless: false, loading: 0 });
   if (arg!.includes(".end()")) return ok({ marks: [] });
-  return ok({ texts: ["#a"], names: [], unasked: 0, unnamed: 0 });
+  return ok({ texts: ["#a"], names: [], onPicture: [], width: 1000, offPicture: 0, unasked: 0, first: null, unnamed: 0 });
 }
 
 beforeEach(async () => {
@@ -53,7 +60,13 @@ describe("browser qc: arguments", () => {
     [["--theme", "blue"], 'no theme "blue"; --theme takes light, dark, both'],
     [["http://a.test", "http://b.test"], 'unexpected "http://b.test"'],
   ])("%j is a usage error and runs nothing", async (args, text) => {
-    await expect(t.run(["qc", ...args])).rejects.toThrow(text);
+    const e = await t.run(["qc", ...args]).then(() => null, (e: Error) => e);
+    expect(e!.message).toContain(text);
+    // with the one usage line of qc, as the help of `browser` has it, not that whole help
+    const usages = e!.message.split("\n").filter((l) => l.includes("browser qc "));
+    expect(usages).toHaveLength(1);
+    expect(commands.find((c) => c.name === "browser")!.usage).toContain(usages[0]!.slice(usages[0]!.indexOf("browser qc ")));
+    expect(e!.message.length).toBeLessThan(400);
     expect(ran).toEqual([]);
   });
 
@@ -125,7 +138,7 @@ describe("browser qc: control, masking, failure", () => {
 
 const fault = (over: Partial<Fault>): Fault => ({ kind: "small", id: "1", name: "button", text: "", detail: "18x18", theme: "light", size: "phone", ...over });
 const runOf = (faults: Fault[], over: Partial<QcRun> = {}): QcRun => ({
-  page: { href: "http://a.test/", title: "T", type: "text/html", empty: false, restless: false }, same: false, marks: [], faults, counted: { ellipsis: 0, unsure: 0 }, unchecked: [],
+  page: { href: "http://a.test/", title: "T", type: "text/html", empty: false, restless: false, loading: 0 }, same: false, marks: [], faults, counted: { ellipsis: 0, unsure: 0 }, unchecked: [],
   views: (["light", "dark"] as const).flatMap((theme) => (["phone", "tablet", "desktop"] as const).map((size) => ({ theme, size }))), ...over,
 });
 const say = (run: QcRun) => reportLines(run, mergeFaults(run.faults), 1, null).split("\n");
@@ -153,15 +166,132 @@ describe("browser qc: what is said", () => {
   });
 
   test("what was not checked is never called fine", () => {
-    const text = say(runOf([], { unchecked: ["contrast in light (time out)", "names (time out)"], views: [{ theme: "light", size: "desktop" }] })).join("\n");
-    expect(text).toContain("Not checked: contrast in light (time out); names (time out).");
+    const text = say(runOf([], { unchecked: [{ kinds: ["contrast"], why: "contrast in light (time out)" }, { kinds: ["name"], why: "names (time out)" }], views: [{ theme: "light", size: "desktop" }] })).join("\n");
+    expect(text).toContain("Not judged: contrast in light (time out); names (time out).");
     for (const word of ["easy to read", "has a name", "enough to tap"]) expect(text).not.toContain(word);
-    expect(say(runOf([], { page: { href: "http://a.test/", title: "", type: "text/html", empty: true, restless: false } })).join("\n")).not.toContain("Fine");
+    expect(text).toContain("Fine: nothing scrolls sideways, nothing covered, no cut text, no broken pictures");
+  });
+
+  test("one text that nobody could judge takes its word away and is named", () => {
+    const first = { name: "h1", text: "Cheap holidays together" };
+    const said = (counted: QcRun["counted"]) => say(runOf([], { counted })).slice(1);
+    expect(said({ ellipsis: 0, unsure: 2, onPictures: 2, first })).toEqual([expect.not.stringContaining("easy to read"), 'Not judged: contrast of 2 texts over pictures, first h1 "Cheap holidays together".']);
+    expect(said({ ellipsis: 0, unsure: 3, onPictures: 1, first })[1]).toStartWith("Not judged: contrast of 3 texts, first h1");
+    expect(said({ ellipsis: 0, unsure: 0 })).toEqual([expect.stringContaining("easy to read")]);
+  });
+
+  test("a page that is empty or still loading has no fine word, but its faults are told", () => {
+    const { page } = runOf([]);
+    const slow = say(runOf([fault({})], { page: { ...page, loading: 12.2 } })).join("\n");
+    expect(slow).toContain("The page was still loading after 12 s; it was checked as it stood.\n1. ");
+    expect(slow).not.toContain("Fine");
+    expect(say(runOf([], { page: { ...page, empty: true } })).join("\n")).not.toContain("Fine");
+  });
+
+  test("behind an open dialog nothing is called free or easy to read", () => {
+    const lines = say(runOf([], { over: { kind: "dialog", label: "Cookies" } }));
+    expect(lines[1]).toBe('A dialog ("Cookies") lies over the page; what is behind it was not judged. Answer it and run qc again.');
+    expect(lines[2]).toMatch(/^Fine: nothing scrolls sideways, no cut text, controls are/);
+    expect(lines[2]).not.toContain("easy to read");
+  });
+
+  test("the heading keeps the route of an app, never another hash or a query", () => {
+    expect(["#/users/7?token=abc", "#!/home", "#access_token=abc", "?key=1#top", ""].map((end) => addressOf(`http://a.test/app${end}`)))
+      .toEqual(["http://a.test/app#/users/7", "http://a.test/app#!/home", "http://a.test/app", "http://a.test/app", "http://a.test/app"]);
+  });
+
+  test("the picture is said to show the first screen, in the answer and in the guide", () => {
+    const run = runOf([]);
+    const sheet = { path: "/x/qc-sheet.jpg", tokens: 1500 };
+    expect(reportLines(run, [], 1, sheet)).toContain("Picture of the first screen of all 6 views (1,500 tokens): /x/qc-sheet.jpg");
+    expect(BROWSER_RULES.join("\n")).toContain("layout is judged on the whole page, the picture shows only the first screen, and the browser stays open");
+  });
+});
+
+describe("browser qc: letters on a picture", () => {
+  const WHITE = [255, 255, 255] as const;
+  const [W, H] = [80, 24];
+  /** Strokes of 2 px in the text's colour, 8 px apart, on the ground `at` gives. */
+  const line = (at: (x: number, y: number) => readonly number[], letters = true) =>
+    Uint8Array.from(Array.from({ length: W * H }, (_, i) => (letters && i % W % 8 < 2 && i / W >= 4 && i / W < 20 ? WHITE : at(i % W, Math.floor(i / W)))).flat());
+  const see = (rgb: Uint8Array) => around(rgb, W, { ink: [...WHITE], need: 4.5 });
+
+  test("pale around them is weak, dark is not, and both at once is neither", () => {
+    expect(see(line(() => [200, 210, 210]))).toMatchObject({ weak: 1, ratio: expect.closeTo(1.54, 1) });
+    expect(see(line(() => [235, 235, 235]))!.weak).toBe(1); // too near to tell the letters from it
+    expect(see(line(() => [30, 40, 60]))!.weak).toBe(0);
+    const half = see(line((x) => (x < W / 2 ? [30, 40, 60] : [200, 210, 210])))!.weak;
+    expect(half).toBeGreaterThan(0.25);
+    expect(half).toBeLessThan(0.75);
+  });
+
+  test("a part of the picture in the text's own colour, or no letters at all, cannot be told", () => {
+    expect(see(line((x) => (x < W / 2 ? [30, 40, 60] : WHITE)))).toBeNull();
+    expect(see(line(() => [30, 40, 60], false))).toBeNull();
+  });
+
+  test("a view's picture that is missing its size leaves every text unjudged; forty texts take a moment", async () => {
+    const [w, h] = [1440, 900];
+    const file = join(process.env.CLAUDE_MANAGER_HOME!, "view.png");
+    await Bun.write(file, pngOf(w, h));
+    const texts = Array.from({ length: 40 }, (_, i): PictureText => ({ id: String(i), name: "p", text: "", box: [10, 10 + i * 20, 1200, 18], ink: [...WHITE], need: 4.5, shadow: i === 0 }));
+    const start = performance.now();
+    const { weak, unsure } = await judgeOnPicture(file, w, texts);
+    expect(performance.now() - start).toBeLessThan(600); // about 100 ms on a quiet machine
+    expect([weak.length, unsure.length]).toEqual([39, 1]); // a shadow may save weak letters
+    expect((await judgeOnPicture(file, w * 2, texts)).unsure).toHaveLength(40);
+  });
+});
+
+/** An opaque picture of pale grey stripes. */
+function pngOf(w: number, h: number): Uint8Array {
+  const chunk = (type: string, data: Uint8Array) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const [size, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+    size.writeUInt32BE(data.length);
+    sum.writeUInt32BE(Bun.hash.crc32(body));
+    return Buffer.concat([size, body, sum]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(w, 0);
+  head.writeUInt32BE(h, 4);
+  head.set([8, 2, 0, 0, 0], 8);
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) for (let i = 0; i < w * 3; i++) raw[y * (w * 3 + 1) + 1 + i] = 230 + (y % 5);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", head), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+describe("browser qc: an address that does not answer", () => {
+  /** agent-browser while `document` is what the list of requests holds of the asked page. */
+  const tab = (document: object[], began: number) => {
+    const steps: string[][] = [];
+    const run: BrowserDeps["run"] = async (_, stdin) => {
+      const [step] = JSON.parse(stdin!) as [string[]];
+      steps.push(step);
+      const [verb, arg] = step;
+      const answer = verb === "network" ? { success: true, result: { requests: document } } : verb === "eval" ? ok(began) : arg === "about:blank" ? { success: true, result: {} } : { success: false, error: "Timeout waiting for load state 'load'" };
+      return { code: 0, out: JSON.stringify([answer]), err: "" };
+    };
+    return { run, steps };
+  };
+  const request = (over: object) => [{ url: "http://a.test/x", resourceType: "Document", timestamp: Date.now() + 1000, ...over }];
+
+  test("the page is not touched while it is silent; then it is left, and the address is named without its query", async () => {
+    const { run, steps } = tab(request({}), 1);
+    expect(await openAsked(run, ID, "http://a.test/x?key=1", 1, 1)).toBe("http://a.test/x did not answer within 0 s");
+    expect(steps.some((s) => s[0] === "eval")).toBe(false);
+    expect(steps.at(-1)).toEqual(["open", "about:blank"]);
+  });
+
+  test("whether it is there is told by the page itself: a new one is checked, the old one is not", async () => {
+    expect(await openAsked(tab(request({ status: 200 }), 2).run, ID, "http://a.test/x", 1, 1)).toBeNull();
+    expect(await openAsked(tab(request({ status: 200 }), 1).run, ID, "http://a.test/x", 1, 1)).toContain("did not answer");
+    expect(await openAsked(tab(request({ status: 302 }), 2).run, ID, "http://a.test/x", 1, 1)).toContain("did not answer");
   });
 });
 
 describe("browser qc: what axe, the console and the network say", () => {
-  const page = { href: "http://a.test/x", title: "", type: "text/html", began: 1000, empty: false, restless: false };
+  const page = { href: "http://a.test/x", title: "", type: "text/html", began: 1000, empty: false, restless: false, loading: 0 };
 
   test("an element is named by tag, id or class and text; a password field shows no text", () => {
     expect(nameOf('<span class="hint small" data-x="a>b">Tom &amp; Jerry</span>')).toEqual({ name: "span.hint", text: "Tom & Jerry" });
@@ -176,7 +306,7 @@ describe("browser qc: what axe, the console and the network say", () => {
     const r = readAxe({ violations: [{ id: "color-contrast", nodes: [{ html: "<p>a</p>", target: ["p"], failureSummary }, { html: "<p>b</p>", target: ["iframe", "p"], failureSummary }] }, { id: "html-has-lang", nodes: [{ html: "<html>" }] }], incomplete: [{ id: "color-contrast", nodeCount: 7 }] }, "dark");
     expect(r.unsure).toBe(7);
     expect(r.faults.map((f) => [f.kind, f.detail, f.theme])).toEqual([["contrast", "2.9 where 4.5 is needed", "dark"]]);
-    expect(readAxe({}, "light")).toEqual({ faults: [], unsure: 0 });
+    expect(readAxe({}, "light")).toEqual({ faults: [], unsure: 0, first: null });
   });
 
   test("only this page's own failed requests count, each address once", () => {

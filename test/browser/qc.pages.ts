@@ -27,7 +27,31 @@ const CLEAN = `${head()}<main><p>Some text with <a href="#x">a small link</a> in
 <p style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${"A very long line that is cut on purpose. ".repeat(8)}</p>
 ${wideTable}<p style="padding:30px"><button class="icon" aria-label="Close">x</button></p><p><label>Name <input></label></p></main>`;
 
+/** A tile of two colours, as uneven as a photo. */
+const tile = (a: string, b: string) => `url(data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="${a}"/><circle cx="8" cy="8" r="5" fill="${b}"/></svg>`)})`;
+const hero = (background: string, style = "") => `${head()}<div style="padding:60px 16px;background-image:${background}"><h1 style="margin:0;color:#fff;${style}">Cheap holidays together</h1></div><main><p>Words</p></main>`;
+const LIGHT_PHOTO = tile("#dfe8e8", "#e8f0f0");
+const DARK_PHOTO = tile("#203040", "#304050");
+const behind = `<main><p style="color:#ccc;background:#fff">Pale words behind</p>${repeat(8, (i) => `<p><button>Buy ${i}</button></p>`)}</main>`;
+const dialogBox = "position:fixed;left:20px;right:20px;top:30%;background:#fff;color:#111;padding:20px";
+const dialogText = `<p style="color:#ccc">Pale words in front</p><button>Accept all</button>`;
+/** Sends itself on by script once it is there. */
+const leaves = (to: string) => `${head()}<p>Going</p><script>addEventListener("load",()=>setTimeout(()=>{location.href=${to}},150))</script>`;
+
 const PAGES: Record<string, string> = {
+  "/photo-light": hero(LIGHT_PHOTO),
+  "/photo-dark": hero(DARK_PHOTO),
+  "/photo-half": hero("linear-gradient(90deg,#111 0 150px,#fff 150px)"),
+  "/photo-shadow": hero(LIGHT_PHOTO, "text-shadow:0 0 3px #000"),
+  "/photo-under": `${head()}<div style="position:relative;height:200px"><img alt="" src="data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9" fill="#e4ecec"/></svg>`)}" style="position:absolute;width:100%;height:100%"><h1 style="position:absolute;top:40px;left:16px;margin:0;color:#fff">Cheap holidays together</h1></div>`,
+  "/photo-below": `${head()}<div style="height:1500px"></div><div style="padding:60px 16px;background-image:${LIGHT_PHOTO}"><h1 class="low" style="margin:0;color:#fff">Cheap holidays together</h1></div>`,
+  "/cookie": `${head()}${behind}<div style="position:fixed;inset:0;background:rgba(0,0,0,.6)"></div><div role="dialog" aria-label="Cookies" style="${dialogBox}">${dialogText}</div>`,
+  "/modal": `${head()}${behind}<dialog><h2>Sign in first</h2><button>Go on</button></dialog><script>document.querySelector("dialog").showModal()</script>`,
+  "/layer": `${head()}${behind}<div class="wall" style="position:fixed;inset:0;background:rgba(0,0,0,.6)"><div style="${dialogBox}">${dialogText}</div></div>`,
+  "/cookiebar": `${head()}<main>${repeat(8, (i) => `<p><button>Buy ${i}</button></p>`)}</main><div role="dialog" aria-label="Cookies" style="position:fixed;left:0;right:0;bottom:0;background:#fff;color:#111;padding:8px"><button>Accept all</button></div>`,
+  "/shell": `${head()}<div style="position:fixed;inset:0;overflow:auto;background:var(--bg)">${behind.replace("#ccc", "#111")}</div>`,
+  "/away": leaves(`"/clean"`),
+  "/restless": leaves(`"/restless?"+Date.now()`),
   "/faults": FAULTS,
   "/clean": CLEAN,
   "/light": `<!doctype html><html lang="en"><head><title>Only light</title></head><body style="background:#fff;color:#111"><p>Words</p></body></html>`,
@@ -45,8 +69,13 @@ export function startQcPages(): { url: string; stop(): Promise<void> } {
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
-    fetch(req) {
+    idleTimeout: 0,
+    async fetch(req) {
       const { pathname } = new URL(req.url);
+      if (pathname === "/slow") { // answers after `open` has given up waiting
+        await Bun.sleep(6000);
+        return new Response(`${head()}<main><p>Late words</p></main>`, { headers: { "content-type": "text/html" } });
+      }
       if (pathname === "/file.pdf") return new Response("%PDF-1.4\n%%EOF", { headers: { "content-type": "application/pdf" } });
       const page = PAGES[pathname];
       return page === undefined ? new Response("none", { status: 404 }) : new Response(page, { headers: { "content-type": "text/html" } });

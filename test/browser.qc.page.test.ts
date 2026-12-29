@@ -166,6 +166,65 @@ describe.skipIf(!chrome)("browser qc (real Chrome)", () => {
     expect(refused.err).toContain("REFUSED");
   }, SLOW_MS);
 
+  /** What is said on one screen with its picture, line by line, without the picture's own two lines. */
+  const told = async (path: string, ...args: string[]) => {
+    const r = await qc([`${site.url}${path}`, "--sizes", "phone", "--theme", "light", ...args]);
+    expect(r.err).toBe("");
+    return r.out.split("\n").slice(1).filter((l) => !/^(Picture of|One view)/.test(l));
+  };
+  const EASY = "text is easy to read";
+
+  test("text over a picture is judged from the view's picture: a fault, fine, or named as not judged", async () => {
+    for (const path of ["/photo-light", "/photo-under"]) {
+      const lines = await told(path);
+      expect(lines[0]).toMatch(/^1\. hard to read, contrast 1\.[12]\d* where 3 is needed, over a picture: h1 "Cheap holidays together"$/);
+      expect(lines.join("\n")).not.toContain(EASY);
+    }
+    const dark = await told("/photo-dark");
+    expect(dark).toHaveLength(1);
+    expect(dark[0]).toContain(EASY);
+    for (const path of ["/photo-half", "/photo-shadow", "/photo-below"]) {
+      const lines = await told(path);
+      expect(lines[0]).toStartWith("Fine: ");
+      expect(lines[0]).not.toContain(EASY);
+      expect(lines[1]).toBe(`Not judged: contrast of 1 text over pictures, first h1${path === "/photo-below" ? ".low" : ""} "Cheap holidays together".`);
+    }
+    expect((await told("/photo-light", "--no-picture"))[1]).toStartWith("Not judged: contrast of 1 text over pictures");
+  }, SLOW_MS);
+
+  test("a dialog or layer over the page: what is behind it is not judged, what is in it is", async () => {
+    for (const [path, what] of [["/cookie", 'A dialog ("Cookies")'], ["/layer", 'A layer ("div.wall")']] as const) {
+      const lines = await told(path);
+      expect(lines[0]).toStartWith(`${what} lies over the page; what is behind it was not judged.`);
+      expect(lines[1]).toContain('p "Pale words in front"');
+      expect(lines.join("\n")).not.toContain("behind\"");
+      expect(lines[2]).toStartWith("Fine: ");
+      expect(lines[2]).not.toContain("nothing covered");
+    }
+    const modal = await told("/modal");
+    expect(modal[0]).toBe('A dialog ("Sign in first") lies over the page; what is behind it was not judged. Answer it and run qc again.');
+    expect(modal[1]).not.toMatch(/covered|easy to read/);
+    for (const path of ["/cookiebar", "/shell"]) {
+      const lines = await told(path);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain(`nothing covered, no cut text, ${EASY}`);
+    }
+  }, SLOW_MS);
+
+  test("a page that sends itself on is checked where it ends; one that never stands still gets one sentence", async () => {
+    const a = await check("/away", "--sizes", "phone");
+    expect(a.url).toBe(`${site.url}/clean`);
+    expect(a.findings).toEqual([]);
+    const r = await qc([`${site.url}/restless`, "--no-picture"]);
+    expect(r.code).toBe(1);
+    expect(r.err.split("\n")[0]).toBe("qc: the page sent itself to another address twice while it was checked; open the address it ends at and check that one");
+  }, SLOW_MS);
+
+  test("a page that answers late is waited for, and it is the one checked", async () => {
+    await check("/clean", "--sizes", "phone");
+    expect((await check("/slow", "--sizes", "phone")).url).toBe(`${site.url}/slow`);
+  }, SLOW_MS);
+
   test("pictures: one view with --sizes and --theme, a sheet of all six within the token limit", async () => {
     const one = await qc([`${site.url}/clean`, "--sizes", "phone", "--theme", "dark", "--json"]);
     const { views } = JSON.parse(one.out) as Answer;

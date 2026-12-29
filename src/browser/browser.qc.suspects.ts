@@ -2,19 +2,33 @@
 // of that goes to texts anyone can see are fine. `qcSuspects` finds the ones that may not be, in the page itself (it is sent
 // there as source text, so it uses nothing from outside); axe alone says what is a fault.
 
+import type { PageOver } from "./browser.qc.dialog.ts";
+import type { PictureText } from "./browser.qc.pixels.ts";
+
 export interface Suspects {
   /** A selector for each text whose contrast to ask axe about. */
   texts: string[];
   /** A selector for each control or picture whose name to ask axe about. */
   names: string[];
-  /** Texts nobody was asked about: on a picture, where axe cannot tell either, or more than there is time for. */
+  /** Texts over a picture or gradient on the screen as it stands: axe cannot tell, the view's picture can. */
+  onPicture: PictureText[];
+  /** Width of the screen they were seen on. */
+  width: number;
+  /** Texts over a picture that are not on the screen, or that the picture cannot tell either. */
+  offPicture: number;
+  /** Other texts nobody is asked about: more than there is time for. */
   unasked: number;
+  /** The first of those two. */
+  first: { name: string; text: string } | null;
   /** Controls and pictures that may have no name, beyond the ones asked about. */
   unnamed: number;
 }
 
-export function qcSuspects(names: boolean): Suspects {
+/** `over`: what lies over the whole page; the contrast of a text behind it is not looked at. */
+export function qcSuspects(names: boolean, over: PageOver | null): Suspects {
   const TEXTS_MAX = 400;
+  const PICTURE_TEXTS_MAX = 40;
+  const TEXT_MAX = 300;
   const NAMES_MAX = 200;
   /** Rounded colours may differ a little from axe's. */
   const SLACK = 0.01;
@@ -37,7 +51,7 @@ export function qcSuspects(names: boolean): Suspects {
     return 0.2126 * x! + 0.7152 * y! + 0.0722 * z!;
   };
 
-  const over = (top: Rgba, under: Rgba): Rgba => {
+  const mixed = (top: Rgba, under: Rgba): Rgba => {
     const mix = (i: 0 | 1 | 2) => top[i] * top[3] + under[i] * (1 - top[3]);
     return [mix(0), mix(1), mix(2), 1];
   };
@@ -64,20 +78,58 @@ export function qcSuspects(names: boolean): Suspects {
     else if (own[3] === 1) back = own;
     else {
       const under = s.position === "absolute" || s.position === "fixed" ? "ask" : backOf(parentOf(el!));
-      back = typeof under === "string" ? under : over(own, under);
+      back = typeof under === "string" ? under : mixed(own, under);
     }
     behind.set(el, back);
     return back;
   };
+  const needOf = (s: CSSStyleDeclaration) => {
+    const size = Number.parseFloat(s.fontSize);
+    return size >= 24 || (size >= 18.66 && Number(s.fontWeight) >= 700) ? 3 : 4.5;
+  };
   const judge = (el: Element): "fine" | "bad" | "ask" | "picture" => {
     const s = getComputedStyle(el);
     const back = backOf(el);
-    if (typeof back === "string") return back;
+    if (back === "picture") return isOff(el) ? "fine" : back;
+    if (back === "ask") return liesOnPicture(el) && !isOff(el) ? "picture" : back;
     if (s.textShadow !== "none") return "ask";
-    const [a, b] = [light(over(rgba(s.color), back)), light(back)];
-    const size = Number.parseFloat(s.fontSize);
-    const need = size >= 24 || (size >= 18.66 && Number(s.fontWeight) >= 700) ? 3 : 4.5;
-    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) < need + SLACK && !isOff(el) ? "bad" : "fine";
+    const [a, b] = [light(mixed(rgba(s.color), back)), light(back)];
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) < needOf(s) + SLACK && !isOff(el) ? "bad" : "fine";
+  };
+  /** The biggest line of its text that is wholly on the screen, with nothing in front of its middle. */
+  const lineOf = (el: Element): DOMRect | null => {
+    const node = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue?.trim());
+    if (!node) return null;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const line = [...range.getClientRects()].filter((r) => r.width > 4 && r.height > 4 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight).sort((a, b) => b.width * b.height - a.width * a.height)[0];
+    const at = line && document.elementFromPoint(line.left + line.width / 2, line.top + line.height / 2);
+    return at && (el.contains(at) || at.contains(el)) ? line : null;
+  };
+  /** Placed over a picture that is not one of its parents: the first thing behind it that is not see-through is one. */
+  const liesOnPicture = (el: Element): boolean => {
+    const line = lineOf(el);
+    if (!line) return false;
+    for (const b of document.elementsFromPoint(line.left + line.width / 2, line.top + line.height / 2)) {
+      if (el.contains(b)) continue;
+      const s = getComputedStyle(b);
+      if (b.matches("img,video,canvas") || s.backgroundImage !== "none") return true;
+      if (rgba(s.backgroundColor)[3] === 1) return false;
+    }
+    return false;
+  };
+  const named = (el: Element) => {
+    const plain = /^[A-Za-z][\w-]*$/;
+    const cls = [...el.classList].find((c) => plain.test(c));
+    const text = el.matches("input,textarea,select") ? (el.getAttribute("aria-label") ?? el.getAttribute("placeholder") ?? "") : (el as HTMLElement).innerText || "";
+    return { name: el.tagName.toLowerCase() + (plain.test(el.id) ? `#${el.id}` : cls ? `.${cls}` : ""), text: text.replace(/\s+/g, " ").trim().slice(0, TEXT_MAX) };
+  };
+  /** What the view's picture needs to tell its contrast; null when the letters do not stand there in one plain colour. */
+  const forPicture = (el: Element): PictureText | null => {
+    const s = getComputedStyle(el);
+    const [r, g, b, a] = rgba(s.webkitTextFillColor);
+    const line = a === 1 && Number.parseFloat(s.webkitTextStrokeWidth) === 0 ? lineOf(el) : null;
+    return line && { id: pathOf(el), ...named(el), box: [line.x, line.y, line.width, line.height], ink: [r, g, b], need: needOf(s), shadow: s.textShadow !== "none" };
   };
   /** Part of a control that is switched off: its text may be pale. */
   const isOff = (el: Element | null): boolean => !!el && (el.matches(":disabled,[aria-disabled=true]") || isOff(parentOf(el)));
@@ -111,15 +163,20 @@ export function qcSuspects(names: boolean): Suspects {
   const showsText = (el: Element) => {
     if (el.shadowRoot || el.matches("script,style,noscript,template,option")) return false;
     const parts = el instanceof HTMLSlotElement ? el.assignedNodes() : [...el.childNodes];
-    return (el.matches("input,textarea,select") || parts.some((c) => c.nodeType === Node.TEXT_NODE && c.nodeValue?.trim())) && seen(el instanceof HTMLSlotElement ? (parentOf(el) ?? el) : el);
+    const field = el.matches("select") || (el.matches("input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=image]),textarea") && !!((el as HTMLInputElement).value || (el as HTMLInputElement).placeholder));
+    return (field || parts.some((c) => c.nodeType === Node.TEXT_NODE && c.nodeValue?.trim())) && seen(el instanceof HTMLSlotElement ? (parentOf(el) ?? el) : el);
   };
 
   const [bad, unsure, unnamed] = [new Set<Element>(), new Set<Element>(), new Set<Element>()];
-  let unasked = 0;
+  const onPicture: PictureText[] = [];
+  let [offPicture, unasked, first] = [0, 0, null as Suspects["first"]];
   for (const [el, ask] of everything(document.body, null)) {
-    const verdict = showsText(el) ? judge(el) : "fine";
-    if (verdict === "bad") bad.add(ask);
-    else if (verdict === "picture" || (verdict === "ask" && ask !== el)) unasked++; // for one text in a shadow root axe would go through all of it
+    const verdict = showsText(el) && (!over || over.panel?.contains(ask)) ? judge(el) : "fine";
+    const seenOn = verdict === "picture" && ask === el && onPicture.length < PICTURE_TEXTS_MAX ? forPicture(el) : null;
+    if (seenOn) onPicture.push(seenOn);
+    else if (verdict === "picture") (offPicture++, (first ??= named(el)));
+    else if (verdict === "ask" && ask !== el) (unasked++, (first ??= named(el))); // for one text in a shadow root axe would go through all of it
+    else if (verdict === "bad") bad.add(ask);
     else if (verdict === "ask") unsure.add(ask);
     if (names && el.matches("a[href],button,[role=button],[role=link],input:not([type=hidden]),select,textarea,img") && seen(el) && nameless(el)) unnamed.add(ask);
   }
@@ -127,7 +184,11 @@ export function qcSuspects(names: boolean): Suspects {
   return {
     texts: texts.slice(0, TEXTS_MAX).map(pathOf),
     names: [...unnamed].slice(0, NAMES_MAX).map(pathOf),
+    onPicture,
+    width: innerWidth,
+    offPicture,
     unasked: unasked + Math.max(0, texts.length - TEXTS_MAX),
+    first: first ?? (texts.length > TEXTS_MAX ? named(texts[TEXTS_MAX]!) : null),
     unnamed: Math.max(0, unnamed.size - NAMES_MAX),
   };
 }
