@@ -203,6 +203,27 @@ In every piece also: `docs/desktop.md`, `src/guide/guide.desktop.ts`, USAGE in `
 | 8 | Date pickers | set-date first; a failing kind is an honest refusal |
 | 9 | Frame read during an animation | win-frame in ten rounds |
 
+### Tried on 29 Dec (macOS 15.6.1, read only)
+
+- **Risk 1, panels: gone on macOS 15.** With TextEdit's Open panel up, its window, its list and its focus all belong to TextEdit itself. No second owner is needed there.
+- **New, and the most common wall so far: a crowded window.** In that panel `click "Cancel"` was refused after 6 s with "More than one thing has that name", though there is one, and `see` showed none of the files. Cause,
+  measured: a folder with 948 files stood in one column. The engine reads every child to learn whether it is in view: 3,675 elements at about 4 ms each are 14.8 s, and it stops after 1.2 s. It then cannot know that there
+  is no second "Cancel". A person sees 21 rows. macOS says which: `AXVisibleChildren` of that list answers with 21 in under 1 ms, `AXVisibleRows` does the same for tables and outlines. **Rule (piece 1, E):** in a list,
+  table, outline or browser with more than 40 children, a look at what is in view reads the visible ones only; a list that says "none" though it lies in view is read as today. Asking for something far away (`pick`,
+  `scroll to`) reads the names of the rows, not what is inside them. "Not all could be read" becomes its own sentence instead of "more than one". Scenes crowd-button, crowd-row, crowd-far.
+- **The system-wide focus is no use.** `AXFocusedApplication` and `AXFocusedUIElement` of the system-wide element answer nothing, also with TextEdit in front; the program's own `AXFocusedUIElement` answers. The rule for
+  Spotlight must therefore start from the windows: the topmost on-screen window of another program that itself names a focused element.
+- **Risk 3: works on macOS 15.** `AXExtrasMenuBar` answers for Control Center (clock, control centre and Wi-Fi, each with an identifier), Spotlight, Screen Sharing and two foreign programs. Icons of foreign programs
+  often have no name at all: they are named by their program, and by `#n` when there are several.
+- **New: a Chrome page tells its states two seconds late.** `check` on a checkbox of a page was refused as "This is no checkbox". Measured: right after we ask Chrome for its whole tree (`AXEnhancedUserInterface`) a
+  checkbox has an empty value and no `AXPress`, a date part has the range 0 to 0; two seconds later the same elements say 0, `AXPress` and 1 to 31. Chrome waits those two seconds itself, on purpose, before it switches.
+  Today only `act` from behind waits for that. **Rule (piece 1, E), in one place:** a refusal or "not found" about a page of such a program, given before anything was pressed or typed, is not final while its tree is still
+  coming (`asked` + 2.6 s): wait until it is there and judge the step anew. A look (`see`) that finds a checkbox, radio, switch, slider or date part of a page without a state waits the same way, so the agent never reads a
+  list without "on" and "off". It costs two seconds once for each program and work, and nothing afterwards; the old loop in `act` goes. Cases: the first step after `release` is `check` → done, not refused; the second step →
+  no wait; a page with a name that is not there → "not found" after the wait, once.
+- **Two words of the everyday form ask the owner, rightly:** "Bayar …" (paying) and "Saya setuju" (agreeing). The rules stay; the test page gets other words.
+- **Risk 6: the desktop** is a child of Finder's application element, an `AXScrollArea` described as "desktop" with one `AXGroup` that holds the icons.
+
 ## Undo
 
 Each track is its own commit; put back the three of a piece. No stored data changes. An older helper that finds the new note of a held **key** lifts only the mouse buttons, so before piece 2 is put back, look that no such
