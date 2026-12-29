@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { badControl, EDGES, goalOf, isAppleMenu, isControl, OLD_DASHBOARD } from "./desktop.controls.ts";
 import { fileMayLeave, mayLeave } from "./desktop.leaves.ts";
 import { POINTS_MAX, STROKES_MAX } from "./desktop.path.ts";
-import { SPEAKS, TEXT_MAX, type Act, type Agent, type AskDetail, type Hold, type Kind, type Opens, type Place, type Point, type Probe, type Target, type Verdict, type WindowOp, type Zone } from "./desktop.types.ts";
+import { READ_FROM_MAX, SPEAKS, TEXT_MAX, type Act, type Agent, type AskDetail, type Hold, type Kind, type Opens, type Place, type Point, type Probe, type Target, type Verdict, type WindowOp, type Zone } from "./desktop.types.ts";
 import { isOtherRisk, isVague, riskOf, tidy } from "./desktop.words.ts";
 import { inSpotlight, isSwitchKey, isUnsaidEnd, keysIn, unsaid, zoneRule } from "./desktop.zones.ts";
 
@@ -248,6 +248,16 @@ function needsFront({ do: does, act, place }: Record<string, unknown>): boolean 
   return act.verb === "file" || act.verb === "hover" || act.verb === "drag" || act.verb === "draw" || pointer || (Array.isArray(act.hold) && act.hold.length > 0) || pixel;
 }
 
+export const BAD_FROM = `--from takes a whole number from 0 to ${READ_FROM_MAX.toLocaleString("en-US")}: --from 20000`;
+export const READ_PIXEL = "read takes a name or an element number, not a pixel.";
+
+function badStepRead({ at, from }: Record<string, unknown>, hasSnap: boolean): string | null {
+  if (from !== undefined && !within(from, 0, READ_FROM_MAX)) return BAD_FROM;
+  if (at === undefined) return null;
+  if (isRecord(at) && "px" in at) return READ_PIXEL;
+  return badSpot(at, "The target", hasSnap);
+}
+
 function badStep(step: Record<string, unknown>, hasSnap: boolean): string | null {
   if (typeof step.text !== "string") return "The step has no text.";
   const place = badStepPlace(step) ?? badStepEnd(step);
@@ -258,6 +268,7 @@ function badStep(step: Record<string, unknown>, hasSnap: boolean): string | null
       return badAppName(step.name);
     case "act": return badStepAct(step, hasSnap);
     case "draw": return badStepDraw(step, hasSnap);
+    case "read": return badStepRead(step, hasSnap);
     case "wait":
       if (typeof step.gone !== "boolean") return "Unknown wait: use wait or wait gone.";
       return badNamed(step.for) ?? (within(step.ms, WAIT_MIN_MS, WAIT_MAX_MS) ? null : `A wait lasts ${WAIT_MIN_MS} ms to ${WAIT_MAX_MS / 1000} s.`);

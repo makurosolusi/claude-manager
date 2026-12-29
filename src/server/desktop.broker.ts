@@ -582,7 +582,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const code = err instanceof HelperError ? err.code : "helper";
     const { typed, near, partly, began, answered } = err instanceof HelperError ? err : ({} as Partial<HelperError>);
     const path = act?.verb === "file" ? act.path : undefined;
-    if (code === "helper") console.error(`desktop: ${m}: ${path === undefined ? errorText(err) : code}`);
+    // What the helper says of a `read` may quote the text it was reading.
+    if (code === "helper") console.error(`desktop: ${m}: ${path === undefined && m !== "read" ? errorText(err) : code}`);
     const what = path !== undefined && mayQuote(errorText(err), path) ? undefined : errorText(err);
     if (code === "paused") pause(isBehind(turn));
     if (code === "see-first" || (code === "changed" && m !== "act" && m !== "probe")) forget(); // our own `act` tries again first

@@ -76,6 +76,7 @@ export const SAY = words(
     doing: (verb: string, name: string, app: string) => (name ? `${verb} "${name}" in ${app}` : `${verb} in ${app}`),
     bare: { type: "Type", fill: "Type", hover: "Point", draw: "Draw", set: "Set a control", select: "Select text", pick: "Choose", window: "Arrange a window", file: "Use a file" } as Partial<Record<Act["verb"], string>>,
     looking: (app: string) => (app ? `Looking at ${app}` : "Looking at the whole screen"), opening: (app: string) => `Opening ${app}`,
+    reading: (name: string, app: string) => (name ? `Reading "${name}" in ${app}` : `Reading in ${app}`),
     waitingFor: (name: string, app: string) => (name ? `Waiting for "${name}" in ${app}` : `Waiting in ${app}`),
     step: (n: number, of: number) => `Step ${n} of ${of}`,
     waiting: "An agent is waiting for your answer.",
@@ -132,6 +133,7 @@ export const SAY = words(
     doing: (verb, name, app) => (name ? `${verb} "${name}" di ${app}` : `${verb} di ${app}`),
     bare: { type: "Ketik", fill: "Ketik", hover: "Arahkan", draw: "Gambar", set: "Atur kontrol", select: "Pilih teks", pick: "Pilih", window: "Atur jendela", file: "Pakai file" },
     looking: (app) => (app ? `Melihat ${app}` : "Melihat seluruh layar"), opening: (app) => `Membuka ${app}`,
+    reading: (name, app) => (name ? `Membaca "${name}" di ${app}` : `Membaca di ${app}`),
     waitingFor: (name, app) => (name ? `Menunggu "${name}" di ${app}` : `Menunggu di ${app}`),
     step: (n, of) => `Langkah ${n} dari ${of}`,
     waiting: "Agent menunggu jawaban Anda.",
@@ -240,6 +242,7 @@ function actionWords({ verb, name, app }: Omit<NonNullable<DesktopStatus["action
   switch (verb) {
     case "see": return t.looking(app);
     case "app": return t.opening(app);
+    case "read": return t.reading(ownName(name, app), app);
     case "wait": return t.waitingFor(ownName(name, app), app);
     // Scrolling moves a window, not the element it was aimed at.
     case "scroll": return doingLine(verb, "", app);

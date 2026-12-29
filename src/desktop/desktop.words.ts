@@ -59,6 +59,9 @@ const WHOLE_NAME: Partial<Record<string, WordRisk>> = { ganti: "delete", keluar:
 /** One line of plain words: no invisible characters, one kind of space. */
 export const tidy = (s: string): string => s.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
 
+/** A long text of the screen as it may be printed: lines and tabs stay, what moves the cursor or colours a terminal goes. */
+export const plainText = (s: string): string => s.replace(/\r\n?/g, "\n").replace(/\x1b\[[0-?]*[ -/]*[@-~]|[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
+
 /** A button's whole name without its dots or question mark. */
 const bare = (s: string) => tidy(s).toLowerCase().replace(/[^\p{L}]+$/u, "");
 

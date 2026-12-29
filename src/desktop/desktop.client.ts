@@ -10,7 +10,7 @@ import type { NearBy, Reason } from "./desktop.types.ts";
 export const FRAME_MAX = 8 * 1024 * 1024;
 export const CALL_TIMEOUT_MS = {
   hello: 3000, grants: 3000, "ask-grant": 3000, see: 5000, probe: 2000, act: 9000, frame: 3000, card: 2000, "card-close": 2000, stop: 1000, resume: 1000, quit: 1000,
-  front: 3000, find: 5000, settle: 2000, cancel: 1000, release: 1000, place: 5000, screen: 9000,
+  front: 3000, find: 5000, settle: 2000, cancel: 1000, release: 1000, place: 5000, screen: 9000, read: 9000,
 } as const;
 export type HelperMethod = keyof typeof CALL_TIMEOUT_MS;
 

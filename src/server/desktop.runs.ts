@@ -85,11 +85,20 @@ export function createRuns(host: RunHost) {
   const kept = (): Rest | null => (rest && deps.now() >= rest.until ? (rest = null) : rest);
   const working = (agentId?: string) => [...runs.values()].find((r) => r.over === null && (agentId === undefined || r.job.turn.agent.id === agentId));
 
+  /** A read text is kept until it has been given out, or nobody is left to give it to. */
+  function forgetTexts(run: Run, from = 0) {
+    run.done.forEach(({ text, more: _more, again: _again, ...rest }, i) => {
+      if (i >= from && text !== undefined) run.done[i] = rest;
+    });
+  }
+
   function view(run: Run, after: number): ActResult {
     const { id, stop, snap } = run;
+    const done = run.done.slice(after);
+    forgetTexts(run, after);
     const left = run.steps.slice(run.done.length).map(({ line, text }) => ({ line, text }));
     const { behind, app } = run.job.turn;
-    return { ok: true, run: { ...(behind === undefined ? {} : { behind: behindName(app!) }), id, of: run.before + run.steps.length, done: run.done.slice(after), ms: (run.over ?? deps.now()) - run.started, more: run.over === null, ...(stop ? { stop } : {}), left, ...(snap ? { snap } : {}) } };
+    return { ok: true, run: { ...(behind === undefined ? {} : { behind: behindName(app!) }), id, of: run.before + run.steps.length, done, ms: (run.over ?? deps.now()) - run.started, more: run.over === null, ...(stop ? { stop } : {}), left, ...(snap ? { snap } : {}) } };
   }
 
   /** Until the list has ended, `by` has come or the caller is gone. */
@@ -176,7 +185,8 @@ export function createRuns(host: RunHost) {
         return { why: cut.why };
       }
       if ("why" in r && !cut) return r;
-      run.done.push({ line: s.line, ...("note" in r && r.note ? { note: r.note } : {}), ...("proof" in r && r.proof ? { proof: r.proof } : {}) });
+      const read = "text" in r && r.text !== undefined ? { text: r.text, ...(r.more ? { more: r.more, again: r.again } : {}) } : {};
+      run.done.push({ line: s.line, ...("note" in r && r.note ? { note: r.note } : {}), ...("proof" in r && r.proof ? { proof: r.proof } : {}), ...read });
     }
     return null;
   }
@@ -289,6 +299,7 @@ export function createRuns(host: RunHost) {
     tick() {
       for (const [id, run] of runs) {
         if (run.over === null && run.job.turn.gone()) host.cancel(run.job.turn); // its command ended between two calls
+        else if (run.over !== null && run.job.turn.gone()) forgetTexts(run);
         if (run.over !== null && deps.now() - run.over >= KEEP_MS) runs.delete(id);
       }
     },

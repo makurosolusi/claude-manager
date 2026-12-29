@@ -23,7 +23,7 @@ export function isNewAct(act: { verb?: unknown; [field: string]: unknown }): boo
   if (verb === "scroll") return given(edge, until, hold);
   return verb === "key" && given(times, ms);
 }
-const isNew = (step: Step | Needs): boolean => step.do === "needs" || step.do === "front" || step.place !== undefined || (step.do === "act" && isNewAct(step.act));
+const isNew = (step: Step | Needs): boolean => step.do === "needs" || step.do === "front" || step.do === "read" || step.place !== undefined || (step.do === "act" && isNewAct(step.act));
 /** Whether a helper that speaks only 1 cannot do this list. Read from the steps too: what a caller says about them is not trusted. */
 export const needsNew = (steps: (Step | Needs)[]): boolean => steps.some(isNew);
 /** The list as it is sent: with `needs` first only when it uses something an older server does not know. */

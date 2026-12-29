@@ -120,6 +120,7 @@ export function makeRig(over: Partial<BrokerDeps> = {}) {
     place: () => Promise.reject(new HelperError("not-found", "No such place.")),
     screen: () => ({ displays: [], windows: [], leftOut: 0 }),
     settle: () => ({}), cancel: () => ({}),
+    read: () => ({ text: "" }),
     release: () => ({}),
     hello: () => ({ version: rig.helperVersion, grants: { ...rig.grants } }),
     grants: () => ({ ...rig.grants }),

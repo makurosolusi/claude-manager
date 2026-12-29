@@ -3,12 +3,13 @@ import { isZone, judge, neverApp } from "../desktop/desktop.gate.ts";
 import { cut, kindOf } from "../desktop/desktop.look.ts";
 import { orderStrokes } from "../desktop/desktop.order.ts";
 import { pathToStrokes } from "../desktop/desktop.path.ts";
-import type { Act, ActResult, Agent, DesktopStatus, Front, Kind, Middle, Named, NearBy, Node, On, Opens, Place, Point, Reason, Rect, Snap, Spot, Step, Zone } from "../desktop/desktop.types.ts";
-import { STAYED_TEXT, tidy, unsureText } from "../desktop/desktop.words.ts";
+import { writeRead } from "../desktop/desktop.steps.ts";
+import type { Act, ActResult, Agent, DesktopStatus, DoneStep, Front, Kind, Middle, Named, NearBy, Node, On, Opens, Place, Point, ReadAnswer, Reason, Rect, Snap, Spot, Step, Zone } from "../desktop/desktop.types.ts";
+import { plainText, STAYED_TEXT, tidy, unsureText } from "../desktop/desktop.words.ts";
 import { FINDER_ID, SPOTLIGHT_ID } from "../desktop/desktop.zones.ts";
 import { type FoundApp, plainName } from "./desktop.apps.ts";
 import { type BrokerDeps, errorText } from "./desktop.deps.ts";
-import { askPlace, type Comes, type Found, isIt, missingIn, ZONE_NAME, zoneOf } from "./desktop.place.ts";
+import { askPlace, type Comes, type Found, isIt, isNeverWindow, missingIn, ZONE_NAME, zoneOf } from "./desktop.place.ts";
 import { refusal, type Refusal } from "./desktop.say.ts";
 
 // Does one step of a list (docs/plans/desktop-fast-t2140.md, sections 3, 5 and 6). What touches the Mac's mouse goes through
@@ -91,15 +92,22 @@ export interface Job {
   end?: On;
   /** The window at work, which the window a drag began in still covers: the next step there brings it to the front. */
   due?: Place;
+  /** Characters this list has read so far. */
+  read?: number;
   /** Something was sent that may still move the screen. */
   stirred: boolean;
   /** When its time is over. */
   until: number;
 }
 export type Stopped = { why: NotDone; near?: Near };
-export type Stepped = { note?: string; proof?: string; comes?: Comes } | Stopped;
+export type Stepped = ({ note?: string; proof?: string; comes?: Comes } & Pick<DoneStep, "text" | "more" | "again">) | Stopped;
 
 export const RUN_MAX_MS = 120_000;
+/** Characters of one `read`, and of all reads of one list (UTF-16 units). */
+const READ_MAX = 20_000, READ_LIST_MAX = 60_000;
+const READ_FULL = `A list reads at most ${READ_LIST_MAX.toLocaleString("en-US")} characters. Start another list.`;
+/** At most so many units, without half of a character at the end. */
+const cutUnits = (s: string, max: number) => s.slice(0, s.length > max && /[\ud800-\udbff]/.test(s[max - 1]!) ? max - 1 : max);
 const FIND_MS = 2_500, SETTLE_MS = 1_000;
 /** Characters of a found name in a step's note. */
 const FOUND_CUT = 120;
@@ -540,8 +548,63 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     }
   }
 
+  /** The whole text of an element, or of what is at work. No act and no question; the text is only handed on. */
+  async function reading(job: Job, step: Extract<Step, { do: "read" }>): Promise<Stepped> {
+    const { turn } = job;
+    const { at, from } = step;
+    const room = Math.min(READ_MAX, READ_LIST_MAX - (job.read ?? 0));
+    if (room <= 0) return { why: { ...refusal("bad-input"), message: READ_FULL } };
+    const no = await settle(job);
+    if (no) return { why: no };
+    const log = (decision: "allow" | "deny", note?: Reason) =>
+      deps.audit({ verb: "read", decision, agent: turn.agent, app: turn.app, ...(turn.on && isZone(turn.on.at) ? { place: turn.on.at } : {}), ...(note ? { note } : {}) });
+    const deny = (why: Refusal): Stopped => {
+      if (why.refused === "never" || why.refused === "secure") log("deny", why.refused);
+      return { why };
+    };
+    // A place of macOS is the helper's to judge. A window is asked for anew: another program may have come to the front.
+    if (!turn.on || !isZone(turn.on.at)) {
+      const got = await front(turn);
+      if ("no" in got) return { why: got.no };
+      const { front: now } = got;
+      if (isNeverWindow(now) || (now.owner && neverApp(now.owner.bundleId, now.owner.app))) return deny(refusal("never"));
+      if (turn.pid !== undefined && now.pid !== turn.pid) return { why: refusal("other-app") };
+    }
+    let spot: { named?: Named; at?: Point; snap?: string } = {};
+    if (isNamed(at)) spot = { named: at };
+    else if (at && "ref" in at) {
+      const snap = host.lookOf(turn, job.snap);
+      if (!snap) return { why: refusal("see-first") };
+      const node = snap.nodes.find((n) => n.ref === at.ref);
+      if (!node) return bad(`There is no element ${at.ref} in that look.`);
+      if (node.secure) return deny(refusal("secure"));
+      spot = { at, snap: snap.id };
+    }
+    const gone = ended(job);
+    if (gone) return { why: gone };
+    host.show(turn, "read", isNamed(at) && turn.on?.at !== "notifications" ? at.name : "", turn.app ?? "");
+    let got: ReadAnswer;
+    try {
+      got = await host.request<ReadAnswer>("read", { ...spot, ...(from === undefined ? {} : { from }), ...pinned(turn) });
+    } catch (err) {
+      return deny(host.failed("read", err, turn));
+    }
+    const over = ended(job);
+    if (over) return { why: over };
+    if (typeof got?.text !== "string") {
+      console.error("desktop: read: the helper's answer could not be read");
+      return { why: refusal("helper") };
+    }
+    const raw = cutUnits(got.text, room);
+    const more = (Number.isSafeInteger(got.more) && got.more! > 0 ? got.more! : 0) + got.text.length - raw.length;
+    job.read = (job.read ?? 0) + raw.length;
+    log("allow");
+    return { text: plainText(raw), ...(more ? { more, again: writeRead(step, (from ?? 0) + raw.length) } : {}) };
+  }
+
   async function doStep(job: Job, step: Exclude<Step, { do: "app" | "front" }>): Promise<Stepped> {
     switch (step.do) {
+      case "read": return reading(job, step);
       case "act": return twice(job, "at" in step.act && isUnique(step.act.at, ...("to" in step.act ? [step.act.to] : [])), (again) => acting(job, step, again));
       case "draw": return twice(job, isUnique(step.in), (again) => drawing(job, step, again));
       case "pause": return pause(job, step.ms);

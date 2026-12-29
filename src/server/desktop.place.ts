@@ -88,8 +88,8 @@ export async function askPlace(host: StepHost, turn: Turn, place: Place, { raise
 /** The zone a step without a place works in: its number or pixel belongs to a look at one. */
 export function zoneOf(step: Step, on: On | undefined): Zone | null {
   if (step.place) return isZone(step.place.at) ? step.place.at : null;
-  if (!on || !isZone(on.at) || step.do !== "act" || !("at" in step.act)) return null;
-  return "name" in step.act.at ? null : on.at;
+  const at = step.do === "read" ? step.at : step.do === "act" && "at" in step.act ? step.act.at : undefined;
+  return !on || !isZone(on.at) || !at || "name" in at ? null : on.at;
 }
 
 /** A name that is not in such a place, in words that say where to look. */

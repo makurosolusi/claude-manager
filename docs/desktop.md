@@ -92,7 +92,9 @@ wait "Rina"
 ```
 
 The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `fill`, `type`, `key`, `check`, `uncheck`,
-`select`, `caret`, `set`, `pick`, `menu`, `scroll`, `drag`, `draw`, `wait`, `window` and `file`. A step names its button or field as `see` shows it.
+`select`, `caret`, `set`, `pick`, `menu`, `scroll`, `drag`, `draw`, `wait`, `window`, `file` and `read`. A step names its button or field as `see` shows it.
+
+- `read "Notes"` gives the agent the whole text of that element, also what is not in view; `read` alone that of the document, page, table or list at work. One answer holds 20,000 characters (`--from 20000` goes on), one list 60,000. The text is not kept in the audit, on the page or anywhere else.
 
 - `select "Notes" "Monday"` marks a text, `select "Notes" "Dear" to "Regards"` all between two; `#2` takes the second one.
 - `caret "Notes" before "Monday"` (or `after`) puts the caret there.

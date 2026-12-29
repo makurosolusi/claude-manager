@@ -8,7 +8,7 @@ import type { Act, Agent, Place, Reason, Risk } from "./desktop.types.ts";
 
 export interface DesktopAudit {
   /** What happened: an action's verb, "see", "app" (a program brought to the front), or the owner's "answer" or "stop". */
-  verb: Act["verb"] | "see" | "app" | "answer" | "stop";
+  verb: Act["verb"] | "see" | "app" | "read" | "answer" | "stop";
   /** allow: ran, or the owner said yes. ask: the owner is asked. deny: refused, or the owner said no. */
   decision: "allow" | "ask" | "deny";
   agent: Agent | null;

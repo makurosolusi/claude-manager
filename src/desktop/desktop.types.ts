@@ -63,7 +63,15 @@ export type Step = { line: number; text: string; place?: Place } & (
   | { do: "act"; act: StepAct; set?: boolean; end?: Place }
   | { do: "draw"; path: string; viewBox?: Box; in?: Spot; box?: Box } // path data; the broker fits it once it knows the place
   | { do: "wait"; for: Named; gone: boolean; ms: number }
-  | { do: "pause"; ms: number });
+  | { do: "pause"; ms: number }
+  // The whole text of `at`, or without it of what is at work. Its own request to the helper, never an act, and never asked.
+  | { do: "read"; at?: Spot; from?: number });
+export const READ_FROM_MAX = 10_000_000;
+/**
+ * The helper's answer to `read {named? | at?+snap?, from?, on?, behind?}`. `from` and `more` (characters left after `text`)
+ * count UTF-16 units, as NSString does. The text is for the agent only: never log, store or show it.
+ */
+export interface ReadAnswer { text: string; more?: number }
 /** What the helper and the server must understand for set, select, pick, choose and the newer pointer and key fields. The helper's hello says `speaks`; missing means 1. */
 export const SPEAKS = 2;
 /** First in a list that uses one of these acts, so that an older server refuses all of it. It is no step: the server takes it away before it counts. */
@@ -99,8 +107,10 @@ export interface ScreenView {
   windows: { app: string; bundleId: string; title: string; frame: Rect; display: number; away?: boolean }[];
   leftOut: number;
 }
+/** text, more: of a `read`, given out once and then forgotten. again: the step that reads the rest. */
+export interface DoneStep { line: number; note?: string; proof?: string; text?: string; more?: number; again?: string }
 /** A list of steps, running or ended. more: still running, ask again. left: the steps not done. proof: the name of what the helper saw change ("goal": it shows what was asked), never a text of the screen. */
-export interface RunView { id: string; of: number; done: { line: number; note?: string; proof?: string }[]; ms: number; more: boolean;
+export interface RunView { id: string; of: number; done: DoneStep[]; ms: number; more: boolean;
   stop?: { line: number; why: Exclude<ActResult, { ok: true }>; near?: NearBy[] }; left: { line: number; text: string }[]; snap?: Snap;
   /** Of a list behind: its program's name, or the agent's words for it while it was not found. */
   behind?: string }
@@ -110,7 +120,7 @@ export type Verdict = { go: true } | { ask: Risk; name: string } | { refuse: Rea
 export type State = "unsupported" | "off" | "needs-grant" | "ready" | "working" | "paused" | "asking" | "stopped" | "locked";
 export interface DesktopStatus {
   state: State; grants: Grants; lost: Which | null; hint: "old-row" | "dead" | "no-service" | "reset-failed" | null;
-  user: Agent | null; since: number | null /* when the holder took the Mac, epoch ms */; queue: Agent[]; action: { verb: Act["verb"] | "see" | "app" | "wait"; name: string; app: string; step?: { n: number; of: number } } | null; ask: Ask | null; notDone: { name: string; again: number | null } | null; canAnswer: boolean; canWatch: boolean;
+  user: Agent | null; since: number | null /* when the holder took the Mac, epoch ms */; queue: Agent[]; action: { verb: Act["verb"] | "see" | "app" | "wait" | "read"; name: string; app: string; step?: { n: number; of: number } } | null; ask: Ask | null; notDone: { name: string; again: number | null } | null; canAnswer: boolean; canWatch: boolean;
   seen: { at: number; app: string } | null; // the newest picture of a window agents work in, their own look or one for the page: GET /api/desktop/seen
   /** Who the last Stop stopped. `undone`: the name in the question it closed ("" without a name), null without a question. */
   halted: { name: string; at: number; undone: string | null } | null;

@@ -88,6 +88,15 @@ function whyText(why: NotDone): string {
   return sentence(why.message || refusalText(why.refused, { typed: why.typed }));
 }
 
+const count = (n: number) => n.toLocaleString("en-US");
+
+/** What the reads of a list got, each under its line, the text as it is. */
+const readTexts = (run: RunView): string[] => run.done.flatMap(({ line, text, more, again }) => {
+  if (text === undefined) return [];
+  const head = `Text of line ${line} (${count(text.length)} character${text.length === 1 ? "" : "s"})${text ? ":" : "."}`;
+  return [head, ...(text ? [text] : []), ...(more ? [`… ${count(more)} more: ${again}`] : [])];
+});
+
 /** How a list ended, without the look. `lines`: the steps as written, by line; `later`: the reason it stopped for passes by itself. */
 export function runText(run: RunView, lines: ReadonlyMap<number, string>, later: boolean): string {
   const { stop, left, done, of } = run;
@@ -98,7 +107,7 @@ export function runText(run: RunView, lines: ReadonlyMap<number, string>, later:
   const firstDone = Math.max(0, before - (stop && at < 0 ? 1 : 0) - done.length);
   const notes = done.flatMap((d, i) => (d.note ? [`Step ${firstDone + i + 1}: ${sentence(d.note)}`] : []));
   // After `do --rest` the count is of the whole list, `done` only what the rest did.
-  if (!stop) return [`Done: ${done.length < of ? "the last " : ""}${done.length} of ${of} in ${seconds}.`, ...notes].join("\n");
+  if (!stop) return [`Done: ${done.length < of ? "the last " : ""}${done.length} of ${of} in ${seconds}.`, ...notes, ...readTexts(run)].join("\n");
 
   const { why, near = [] } = stop;
   const text = [`Stopped at step ${at < 0 ? before : before + at + 1} of ${of} after ${seconds}: ${lines.get(stop.line) ?? `line ${stop.line} of the list`}`, whyText(why)];
@@ -111,5 +120,5 @@ export function runText(run: RunView, lines: ReadonlyMap<number, string>, later:
     if (open.length > LEFT_SHOWN) shown.push(`and ${open.length - LEFT_SHOWN} more`);
     text.push(`Not done: ${shown.join(" · ")}`);
   }
-  return [...text, ...notes, ...nextLine(why, later, run.behind)].join("\n");
+  return [...text, ...notes, ...nextLine(why, later, run.behind), ...readTexts(run)].join("\n");
 }

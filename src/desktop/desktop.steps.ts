@@ -1,8 +1,8 @@
 // The lines of `claude-manager desktop do` as checked steps, or the first bad line. Pure.
 import { EDGES, menuPath } from "./desktop.controls.ts";
-import { badSteps, BEHIND_ONLY, PLACELESS } from "./desktop.gate.ts";
+import { BAD_FROM, badSteps, BEHIND_ONLY, PLACELESS, READ_PIXEL } from "./desktop.gate.ts";
 import { pathToStrokes, svgToPath } from "./desktop.path.ts";
-import type { Box, Edge, Hold, Kind, Middle, Named, Place, Spot, Step, StepAct, WindowOp, Zone } from "./desktop.types.ts";
+import { READ_FROM_MAX, type Box, type Edge, type Hold, type Kind, type Middle, type Named, type Place, type Spot, type Step, type StepAct, type WindowOp, type Zone } from "./desktop.types.ts";
 
 const TEXT_CUT = 160;
 const WAIT_MS = 10_000, WAIT_MAX_MS = 60_000, PAUSE_MAX_MS = 5_000, HELD_MAX_MS = 10_000;
@@ -11,7 +11,7 @@ const FORMS = {
   fill: `fill "Name" "text"`, type: `type "text"`, key: `key cmd+s`, check: `check "Show pictures"`, uncheck: `uncheck "Show pictures"`,
   select: `select "Notes" "Monday"`, caret: `caret "Notes" before "Monday"`, set: `set "Volume" 40%`, pick: `pick "Colour" "Red"`, menu: `menu "File > Save"`,
   scroll: `scroll "List" 0,300, or scroll "List" to bottom`, drag: `drag "Item" to "Folder"`, draw: `draw "M0 0L10 10" in "Canvas"`, wait: `wait "Done"`,
-  window: `window "Letter" left`, file: `file "~/Pictures/a.png"`,
+  window: `window "Letter" left`, file: `file "~/Pictures/a.png"`, read: `read "Notes"`,
 };
 type Verb = keyof typeof FORMS;
 /** What follows these may be the owner's text or a secret: no message quotes it. */
@@ -30,7 +30,7 @@ const WINDOW_WORDS = new Set([...PLAIN_OPS, "front", "move", "size"]);
 const WINDOW_FORM = `window takes front, move 0,40, size 900x700, fill, left, right, min, full or close. Another window than the one at work goes first, in quotes: ${FORMS.window}`;
 const PLACE_FORM = `After in comes a window's title in quotes, menubar, dock, desktop or notifications: click "Save" in "Letter"`;
 const DROP_FORM = `To drop in the middle of a window, give its title in quotes: drag "a" in "Plans" to window "Letter"`;
-const FLAGS: Record<string, string> = { "--hold": "--hold shift", "--for": "--for 30s", "--pause": "--pause 1s" };
+const FLAGS: Record<string, string> = { "--hold": "--hold shift", "--for": "--for 30s", "--pause": "--pause 1s", "--from": "--from 20000" };
 const TIME = /^(\d+(?:\.\d+)?)(ms|s)$/;
 // The dot and what follows it are one group: two runs of digits side by side take quadratic time on a long word.
 const TWO_NUMBERS = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+),[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
@@ -65,7 +65,8 @@ function reader(all: Word[], o: Options) {
   const rest: Word[] = [];
   for (let i = 1; i < all.length; i++) {
     const word = all[i]!;
-    if (word.quoted || !Object.hasOwn(FLAGS, word.v)) { rest.push(word); continue; }
+    // --from is a flag of read only: elsewhere it stays the word it was.
+    if (word.quoted || !Object.hasOwn(FLAGS, word.v) || (word.v === "--from" && all[0]!.v !== "read")) { rest.push(word); continue; }
     const value = all[++i];
     if (!value) throw new Error(`${word.v} needs a value: ${FLAGS[word.v]}`);
     if (flags.has(word.v)) throw new Error(`${word.v} is there twice.`);
@@ -128,6 +129,15 @@ function placeAfter(r: Reader): Place {
   if (word.quoted) return windowOf(word.v, numbered(r));
   if (!ZONES.has(word.v)) throw new Error(PLACE_FORM);
   return { at: word.v as Zone };
+}
+
+const writeName = ({ name, kind, nth, starts }: Named) => [kind, JSON.stringify(starts ? `${name}…` : name), nth && `#${nth}`].filter(Boolean).join(" ");
+
+/** A `read` step as a line again, to go on at `from`: with the same target and place. */
+export function writeRead({ at, place }: Extract<Step, { do: "read" }>, from: number): string {
+  const target = !at || "px" in at ? "" : ` ${"name" in at ? writeName(at) : at.ref}`;
+  const where = !place ? "" : place.at === "window" ? ` in ${writeName({ name: place.title, nth: place.nth, starts: place.starts })}` : ` in ${place.at}`;
+  return `read${target} --from ${from}${where}`;
 }
 
 /** The place of `see --in`, where the shell has taken the quotes: dock, Letter, Letter #2, Budget…, or once more in quotes. */
@@ -336,6 +346,16 @@ function titleOf(r: Reader): string {
   return word.v;
 }
 
+function read(r: Reader): Parsed {
+  const word = r.peek();
+  const at = word && !(word.v === "in" && !word.quoted) ? target(r) : undefined;
+  if (at && "px" in at) throw new Error(READ_PIXEL);
+  const written = r.flag("--from");
+  const from = written === undefined ? undefined : Number(written);
+  if (written !== undefined && !(/^\d+$/.test(written) && from! <= READ_FROM_MAX)) throw new Error(BAD_FROM);
+  return { do: "read", ...(at && { at }), ...(from !== undefined && { from }) };
+}
+
 function step(r: Reader): Parsed {
   const click = (button: "left" | "right" | "middle", count: 1 | 2 | 3, set?: boolean, held?: string, ms?: { ms?: number }) =>
     act({ verb: "click", at: target(r), button, count, ...ms, ...hold(held) }, set);
@@ -363,6 +383,7 @@ function step(r: Reader): Parsed {
     case "wait": return wait(r);
     case "window": return window(r);
     case "file": return act({ verb: "file", path: text(r) });
+    case "read": return read(r);
   }
 }
 
