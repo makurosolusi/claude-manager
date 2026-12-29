@@ -1,0 +1,102 @@
+import type { Database, SQLQueryBindings } from "bun:sqlite";
+import { withoutMarks } from "../attachments/picture.marks.ts";
+import { redactSecrets } from "../policy/secret.redact.ts";
+import { stripPointing } from "../tasks/pointing.line.ts";
+import { stripReply } from "../tasks/reply.line.ts";
+import { readTrack } from "../verify/verify.track.ts";
+import type { TrackLine } from "../verify/verify.types.ts";
+import { goalOf, STUCK_WINDOW_MS } from "./rethink.rule.ts";
+import type { Facts, Round, Words } from "./rethink.types.ts";
+
+// Reads what the rule looks at from tasks.db and the track record. A database of an older version has no signal, it never throws.
+
+/** Rounds of these roles are tries. */
+const WORK_ROLES = "('coder','debugger')";
+/** Track sources that say the work itself failed; an inaccurate claim in a report (`claims`, `check`) does not. */
+const FAILED_BY = ["status", "review", "revert"];
+/** A message the app wrote (a Drive reminder, a note of the command line) or an agent block, not his words. */
+const NOT_HIS = /^\s*(?:<|\[claude-manager\])/;
+const IN_WORKTREE = /^(.*?)\/\.claude\/worktrees\/[^/]+\//;
+
+export const NO_FACTS: Facts = { request: null, words: [], rounds: [], openedAt: 0 };
+
+/** The rows of a query; none when a table or column is not there yet. */
+export function rowsOf<T>(db: Database, sql: string, ...binds: SQLQueryBindings[]): T[] {
+  try {
+    return db.query<T, SQLQueryBindings[]>(sql).all(...binds);
+  } catch (err) {
+    if (/no such (?:table|column)/.test((err as Error).message)) return [];
+    throw new Error(`rethink: reading tasks.db: ${(err as Error).message}`, { cause: err });
+  }
+}
+
+/** The top of a task's parent chain; null for an unknown task. */
+export function rootOf(db: Database, id: number): { id: number; title: string; project: string } | null {
+  return rowsOf<{ id: number; title: string; project: string }>(db, `WITH RECURSIVE up(id, n) AS (SELECT id, 0 FROM tasks WHERE id = ?
+      UNION SELECT t.parent_id, n + 1 FROM tasks t JOIN up ON t.id = up.id WHERE t.parent_id IS NOT NULL AND n < 50)
+    SELECT t.id, t.title, t.project FROM up JOIN tasks t ON t.id = up.id ORDER BY n DESC LIMIT 1`, id)[0] ?? null;
+}
+
+const TREE = "WITH RECURSIVE tree(id) AS (SELECT ?1 UNION SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)";
+
+/** His own words, a reply's quote, pointing line and picture marks taken out; an answer to a question of ours is left out. */
+function wordsOn(db: Database, root: number): Words[] {
+  const answers = new Set(rowsOf<{ uuid: string }>(db, "SELECT delivery_uuid AS uuid FROM owner_questions WHERE delivery_uuid IS NOT NULL").map((r) => r.uuid));
+  return rowsOf<{ uuid: string; text: string; at: number }>(db, `${TREE} SELECT msg_uuid AS uuid, text, at FROM task_inbox WHERE task_id IN (SELECT id FROM tree) ORDER BY at, id`, root)
+    .filter((r) => !answers.has(r.uuid) && !NOT_HIS.test(r.text))
+    .map((r) => ({ at: r.at, text: redactSecrets(withoutMarks(stripPointing(stripReply(r.text))).trim()) }))
+    .filter((w) => w.text !== "");
+}
+
+/** `evidence` of a run; broken JSON says nothing. */
+function evidenceOf(json: string | null): { files: string[]; status: unknown } {
+  try {
+    const e = JSON.parse(json ?? "null") as { files?: unknown; status?: unknown } | null;
+    return { files: Array.isArray(e?.files) ? e.files.filter((f): f is string => typeof f === "string") : [], status: e?.status };
+  } catch {
+    return { files: [], status: undefined };
+  }
+}
+
+interface RunRow { taskId: number; inTree: number; title: string; role: string; model: string | null; rid: string | null; evidence: string | null; at: number; endedAt: number | null; outcome: string | null; cwd: string }
+
+/** The file as the project knows it: out of a worktree, and relative to the project. */
+const plainPath = (cwd: string, file: string): string => {
+  const f = file.replace(IN_WORKTREE, "$1/");
+  const root = `${cwd}/`.replace(IN_WORKTREE, "$1/");
+  return f.toLowerCase().startsWith(root.toLowerCase()) ? f.slice(root.length) : f; // a project may be typed in another case
+};
+
+function roundOf(r: RunRow, lines: readonly TrackLine[]): Round {
+  const e = evidenceOf(r.evidence);
+  const brief = lines.find((l) => l.brief)?.brief ?? "";
+  // A round that was BLOCKED waited for something; it is not a try that failed.
+  const failing = lines.filter((l) => l.outcome === "wrong" && FAILED_BY.includes(l.source) && !(l.source === "status" && e.status === "BLOCKED")).map((l) => Date.parse(l.at)).filter(Number.isFinite);
+  if (r.outcome === "failed" && e.status !== "BLOCKED" && r.endedAt !== null) failing.push(r.endedAt);
+  return {
+    taskId: r.taskId, onRequest: r.inTree === 1, role: r.role, model: r.model, goal: goalOf(brief) || r.title, brief,
+    files: [...new Set([...e.files, ...lines.flatMap((l) => l.files ?? [])].map((f) => plainPath(r.cwd, f)))],
+    at: r.at, endedAt: r.endedAt, outcome: r.outcome, failedAt: failing.length ? Math.min(...failing) : null,
+  };
+}
+
+function roundsOn(db: Database, root: { id: number; project: string }, at: number, track: readonly TrackLine[]): Round[] {
+  const rows = rowsOf<RunRow>(db, `${TREE} SELECT r.task_id AS taskId, r.task_id IN (SELECT id FROM tree) AS inTree, t.title, r.role, r.model, r.rid, r.evidence,
+      r.started_at AS at, r.ended_at AS endedAt, r.outcome, t.cwd FROM task_runs r JOIN tasks t ON t.id = r.task_id
+    WHERE r.role IN ${WORK_ROLES} AND (r.task_id IN (SELECT id FROM tree) OR (t.project = ?2 AND r.ended_at > ?3)) ORDER BY r.started_at, r.run_key`, root.id, root.project, at - STUCK_WINDOW_MS);
+  const wanted = new Set(rows.map((r) => r.rid));
+  const byRid = Map.groupBy(track.filter((l) => wanted.has(l.rid)), (l) => l.rid);
+  return rows.map((r) => roundOf(r, (r.rid && byRid.get(r.rid)) || []));
+}
+
+/** When the request was last thought about: a note, a skip, or a way put on trial. */
+const openedAt = (db: Database, root: number): number =>
+  Math.max(0, ...rowsOf<{ at: number | null }>(db, "SELECT MAX(at) AS at FROM rethink_notes WHERE task_id = ?", root).map((r) => r.at ?? 0),
+    ...rowsOf<{ at: number | null }>(db, "SELECT MAX(w.started_at) AS at FROM rethink_ways w JOIN rethink_notes n ON n.id = w.note_id WHERE n.task_id = ?", root).map((r) => r.at ?? 0));
+
+/** What is known about the request of `taskId` at the time `at`. */
+export function factsOf(db: Database, taskId: number, at: number, track: () => readonly TrackLine[] = readTrack): Facts {
+  const root = rootOf(db, taskId);
+  if (!root) return NO_FACTS;
+  return { request: { id: root.id, title: redactSecrets(root.title) }, words: wordsOn(db, root.id), rounds: roundsOn(db, root, at, track()), openedAt: openedAt(db, root.id) };
+}

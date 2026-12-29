@@ -1,0 +1,110 @@
+import { Database } from "bun:sqlite";
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { factsOf, NO_FACTS } from "../src/rethink/rethink.facts.ts";
+import { stuckOn } from "../src/rethink/rethink.rule.ts";
+import { openTasksDb } from "../src/tasks/tasks.db.ts";
+import { capture } from "../src/tasks/tasks.inbox.ts";
+import { upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
+import type { TrackLine } from "../src/verify/verify.types.ts";
+
+const dirs: string[] = [];
+afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+const H = 3600_000;
+const T0 = Date.UTC(2026, 11, 28, 1);
+const NOW = T0 + 60 * H;
+
+function setup() {
+  const dir = mkdtempSync(join(tmpdir(), "rethink-facts-"));
+  dirs.push(dir);
+  const db = openTasksDb(join(dir, "tasks.db"));
+  const lines: TrackLine[] = [];
+  const add = (parentId?: number, project = "-p") => upsertTask(db, { project, cwd: "/Users/a/Proj", title: "Web page", source: "owner", ...(parentId ? { parentId } : {}) }, "manager:m1", T0).task.id;
+  const say = (taskId: number, h: number, text: string, uuid: string = crypto.randomUUID()) => {
+    const id = capture(db, { managerId: "m1", project: "-p", cwd: "/p", uuid, text, channel: "web" }, T0 + h * H).id!;
+    db.run("UPDATE task_inbox SET state = 'filed', task_id = ? WHERE id = ?", [taskId, id]);
+    return uuid;
+  };
+  const run = (taskId: number, h: number, o: { role?: string; outcome?: string; evidence?: string; track?: Partial<TrackLine>[] } = {}) => {
+    const rid = crypto.randomUUID();
+    upsertRun(db, { managerId: "m1", runKey: rid, taskId, agentId: null, name: null, role: o.role ?? "coder", model: "opus", wstatus: "done", link: "explicit", rid, startedAt: T0 + (h - 1) * H });
+    db.run("UPDATE task_runs SET ended_at = ?, outcome = ?, evidence = ? WHERE run_key = ?", [T0 + h * H, o.outcome ?? "verified", o.evidence ?? null, rid]);
+    for (const t of o.track ?? []) lines.push({ at: new Date(T0 + h * H).toISOString(), role: "coder", model: "opus", rid, briefHash: "", outcome: "wrong", source: "status", ...t });
+  };
+  const facts = (taskId: number, at = NOW) => factsOf(db, taskId, at, () => lines);
+  const stuck = (taskId: number, brief = "Goal: show the page") => stuckOn(facts(taskId), { taskId, role: "coder", brief, at: NOW }, NOW);
+  return { db, add, say, run, facts, stuck };
+}
+
+test("words on the request and its steps count for a launch on another step", () => {
+  const s = setup();
+  const top = s.add();
+  const [one, two] = [s.add(top), s.add(top)];
+  s.run(one, 1);
+  s.say(top, 2, "masih belum bisa");
+  s.run(two, 3);
+  s.say(one, 4, "tetap tidak muncul");
+  expect(s.facts(two).request).toEqual({ id: top, title: "Web page" });
+  expect(s.stuck(two)?.words.map((w) => w.text)).toEqual(["masih belum bisa", "tetap tidak muncul"]);
+});
+
+test("only his own words: no answer to a question, no app note, no quote of a reply, no secret", () => {
+  const s = setup();
+  const id = s.add();
+  s.run(id, 1);
+  const answer = s.say(id, 2, "Which one is still broken? , the second");
+  s.db.run("INSERT INTO owner_questions (manager_id, project, text, asked_at, state, delivery_uuid) VALUES ('m1', '-p', 'Which?', 1, 'answered', ?)", [answer]);
+  s.db.run("INSERT INTO task_inbox (manager_id, project, cwd, channel, msg_uuid, text, at, state, task_id) VALUES ('m1','-p','/p','web','app','[claude-manager] upload still failing',?,'filed',?)", [T0 + 3 * H, id]);
+  s.say(id, 4, "masih gagal token=ghp_abcdefghijklmnopqrstuvwxyz0123456789");
+  const { words } = s.facts(id);
+  expect(words).toHaveLength(1);
+  expect(words[0]!.text).toStartWith("masih gagal");
+  expect(words[0]!.text).not.toContain("ghp_abc");
+});
+
+test("a FAILED or reverted round failed; an inaccurate claim or a BLOCKED report did not", () => {
+  const s = setup();
+  const id = s.add();
+  const brief = "Goal: read the window behind without raising it";
+  s.run(id, 1, { outcome: "failed", track: [{ brief }] });
+  s.run(id, 2, { track: [{ brief, source: "claims" }] });
+  s.run(id, 3, { outcome: "failed", evidence: JSON.stringify({ status: "BLOCKED", files: [] }), track: [{ brief }] });
+  expect(s.facts(id).rounds.map((r) => r.failedAt !== null)).toEqual([true, false, false]);
+  expect(s.stuck(id, brief)).toBeNull();
+  s.run(id, 4, { track: [{ brief, source: "revert" }] });
+  expect(s.stuck(id, brief)?.why).toEqual(["failed"]);
+});
+
+test("repairs of one file count over all requests of the project, also from a worktree and with another case of the folder", () => {
+  const s = setup();
+  const file = (path: string) => ({ evidence: JSON.stringify({ files: [path] }), track: [{ brief: "Goal: fix the lost row", outcome: "ok" as const, source: "claims" as const }] });
+  s.run(s.add(), 1, file("/Users/a/proj/src/rows.ts"));
+  s.run(s.add(), 2, file("/Users/a/Proj/.claude/worktrees/x/src/rows.ts"));
+  s.run(s.add(undefined, "-other"), 3, file("/Users/a/Proj/src/rows.ts"));
+  const id = s.add();
+  const brief = "Goal: fix the doubled row\nOwn: src/rows.ts";
+  expect(s.stuck(id, brief)).toBeNull();
+  s.run(s.add(), 4, file("src/rows.ts"));
+  expect(s.stuck(id, brief)).toMatchObject({ why: ["repaired"], file: { path: "src/rows.ts", times: 3 } });
+});
+
+test("a broken evidence, no runs, no messages, an unknown task: no signal", () => {
+  const s = setup();
+  const id = s.add();
+  expect(s.facts(id)).toMatchObject({ words: [], rounds: [], openedAt: 0 });
+  s.run(id, 1, { evidence: "{oops" });
+  expect(s.facts(id).rounds[0]!.files).toEqual([]);
+  expect(s.stuck(id)).toBeNull();
+  expect(s.facts(999_999)).toEqual(NO_FACTS);
+  expect(s.stuck(999_999)).toBeNull();
+});
+
+test("a database of an older version has no signal and does not throw", () => {
+  const empty = new Database(":memory:");
+  expect(factsOf(empty, 1, NOW, () => [])).toEqual(NO_FACTS);
+  empty.run("CREATE TABLE tasks (id INTEGER PRIMARY KEY, parent_id INTEGER, project TEXT, title TEXT, cwd TEXT)");
+  empty.run("INSERT INTO tasks VALUES (1, NULL, '-p', 'Old', '/p')");
+  expect(factsOf(empty, 1, NOW, () => [])).toEqual({ request: { id: 1, title: "Old" }, words: [], rounds: [], openedAt: 0 });
+});

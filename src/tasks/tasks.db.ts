@@ -148,6 +148,22 @@ function addTaskHolds(db: Database): void {
 }
 
 /**
+ * A request thought about again (src/rethink/rethink.store.ts): its notes and skips, and the ways of a note with how each went.
+ * Made on every open like addRequestsAndDocs, without a version bump: an older binary ignores them.
+ */
+function addRethinkTables(db: Database): void {
+  db.run(`CREATE TABLE IF NOT EXISTS rethink_notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL, at INTEGER NOT NULL, by TEXT NOT NULL, kind TEXT NOT NULL, why TEXT NOT NULL,
+    root_cause TEXT, sources TEXT, first_way INTEGER, works_when TEXT, stop_when TEXT, links_unchecked INTEGER NOT NULL DEFAULT 0
+  )`);
+  db.run("CREATE INDEX IF NOT EXISTS rethink_notes_task ON rethink_notes(task_id, id)");
+  db.run(`CREATE TABLE IF NOT EXISTS rethink_ways (
+    note_id INTEGER NOT NULL, n INTEGER NOT NULL, name TEXT NOT NULL, chance REAL NOT NULL, cost TEXT NOT NULL, proof TEXT NOT NULL, unusual INTEGER NOT NULL,
+    state TEXT NOT NULL DEFAULT 'open', learned TEXT, started_at INTEGER, ended_at INTEGER, PRIMARY KEY (note_id, n)
+  ) WITHOUT ROWID`);
+}
+
+/**
  * Which task waits for which (TaskUpdate's addBlockedBy/addBlocks). Made on every open like addRequestsAndDocs, without a
  * version bump and without foreign keys: an older binary never reads or writes it.
  */
@@ -242,6 +258,7 @@ export function openTasksDb(path = join(tasksDir(), "tasks.db")): Database {
       addCentralNews(db);
       addProofsTable(db); // made on every open, like addRequestsAndDocs: an older binary ignores it
       addTaskHolds(db);
+      addRethinkTables(db);
       addTaskLinks(db);
       addReopened(db);
       addResumedColumn(db);

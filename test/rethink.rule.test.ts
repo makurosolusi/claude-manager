@@ -1,0 +1,108 @@
+import { describe, expect, test } from "bun:test";
+import { complaintAfter, goalOf, isComplaint, isRepair, STUCK_WINDOW_MS, stuckOn, triedBefore } from "../src/rethink/rethink.rule.ts";
+import type { Facts, Launch, Round } from "../src/rethink/rethink.types.ts";
+
+const H = 3600_000;
+const T0 = Date.UTC(2026, 11, 28, 1);
+const NOW = T0 + 100 * H;
+
+let n = 0;
+const round = (o: Partial<Round> = {}): Round => ({ taskId: ++n, onRequest: true, role: "coder", model: "opus", goal: "Show the page", brief: "", files: [], at: T0, endedAt: T0 + H, outcome: "verified", failedAt: null, ...o });
+const facts = (o: Partial<Facts> = {}): Facts => ({ request: { id: 1, title: "Web page in the window" }, words: [], rounds: [], openedAt: 0, ...o });
+const launch = (o: Partial<Launch> = {}): Launch => ({ taskId: 1, role: "coder", brief: "Goal: show the page\nOwn: src/page.ts", at: NOW, ...o });
+const said = (h: number, text = "masih belum bisa") => ({ at: T0 + h * H, text });
+const ended = (h: number, o: Partial<Round> = {}) => round({ at: T0 + (h - 1) * H, endedAt: T0 + h * H, ...o });
+
+describe("still wrong, in his words", () => {
+  test.each(["masih belum bisa", "kok error lagi", "tombolnya tidak bisa di klik", "kamu hanya menambal", "gambarnya nggak muncul", "it is still broken", "that doesn't work", "tidak ada bug katamu, tapi masih gagal",
+    "apa kamu membuat fitur yang merepotkanku ?", "ini lebih seperti manual dan tidak cerdas"])("%p is a complaint", (t) => expect(isComplaint(t)).toBe(true));
+  test.each(["tidak ada bug", "boleh release jika tidak ada bug", "error nya sudah hilang, terima kasih", "gak masalah", "salah satu saja", "kalau masih error kabari aku", "no errors, release it", "bagus, lanjutkan", ""])("%p is not", (t) => expect(isComplaint(t)).toBe(false));
+});
+
+describe("said twice", () => {
+  test("two complaints, each after work had ended, hold a coder and quote both", () => {
+    const f = facts({ words: [said(2), said(4, "tetap tidak muncul")], rounds: [ended(1), ended(3)] });
+    expect(stuckOn(f, launch(), NOW)).toEqual({ why: ["owner"], words: [said(2), said(4, "tetap tidak muncul")], failed: [], newestAt: T0 + 4 * H });
+  });
+  test("two complaints about the same work count once", () => {
+    expect(stuckOn(facts({ words: [said(2), said(4)], rounds: [ended(1)] }), launch(), NOW)).toBeNull();
+  });
+  test("nothing had ended yet: not a complaint about work", () => {
+    expect(stuckOn(facts({ words: [said(0.5), said(4)], rounds: [ended(1)] }), launch(), NOW)).toBeNull();
+  });
+  test("work of another request of the project does not count", () => {
+    expect(stuckOn(facts({ words: [said(2), said(4)], rounds: [ended(1), ended(3, { onRequest: false })] }), launch(), NOW)).toBeNull();
+  });
+  test("he names the loop himself: once is enough", () => {
+    expect(stuckOn(facts({ words: [said(2, "aku menduga kamu hanya menambal")], rounds: [ended(1)] }), launch(), NOW)?.why).toEqual(["owner"]);
+    expect(stuckOn(facts({ words: [said(2, "tambahkan kemampuan tidak terus menerus menambal")], rounds: [ended(1)] }), launch(), NOW)).toBeNull();
+  });
+  test.each(["researcher", "architect", "debugger", "reviewer", "tester"])("a %s is never held", (role) => {
+    expect(stuckOn(facts({ words: [said(2), said(4)], rounds: [ended(1), ended(3)] }), launch({ role }), NOW)).toBeNull();
+  });
+  test("after a note only a complaint about newer work counts, and only that one is shown", () => {
+    const base = { words: [said(2), said(4)], rounds: [ended(1), ended(3)], openedAt: T0 + 5 * H };
+    expect(stuckOn(facts(base), launch(), NOW)).toBeNull();
+    expect(stuckOn(facts({ ...base, words: [...base.words, said(6)] }), launch(), NOW)).toBeNull(); // nothing ended since the note
+    expect(stuckOn(facts({ ...base, words: [...base.words, said(8)], rounds: [...base.rounds, ended(7)] }), launch(), NOW)?.words).toEqual([said(8)]);
+  });
+});
+
+describe("failed rounds", () => {
+  const brief = "Goal: read the window behind through the accessibility tree without raising it";
+  const failed = (hoursAgo: number, o: Partial<Round> = {}) => round({ brief, failedAt: NOW - hoursAgo * H, endedAt: NOW - hoursAgo * H, outcome: "failed", ...o });
+  test("two on the same matter within three days", () => {
+    const s = stuckOn(facts({ rounds: [failed(20), failed(5)] }), launch({ brief }), NOW);
+    expect(s?.why).toEqual(["failed"]);
+    expect(s?.failed).toHaveLength(2);
+    expect(s?.newestAt).toBe(NOW - 5 * H);
+  });
+  test("the same source file on the request is the same matter too", () => {
+    expect(stuckOn(facts({ rounds: [failed(20, { brief: "", files: ["src/page.ts"] }), failed(5, { brief: "", files: ["src/page.ts"] })] }), launch(), NOW)?.why).toEqual(["failed"]);
+  });
+  test("one of them older than three days, one that did not fail, or another matter: not stuck", () => {
+    expect(stuckOn(facts({ rounds: [failed(80), failed(5)] }), launch({ brief }), NOW)).toBeNull();
+    expect(stuckOn(facts({ rounds: [failed(20, { failedAt: null }), failed(5)] }), launch({ brief }), NOW)).toBeNull();
+    expect(stuckOn(facts({ rounds: [failed(20), failed(5)] }), launch({ brief: "Goal: a dark theme for the settings page" }), NOW)).toBeNull();
+  });
+});
+
+describe("one file repaired again and again", () => {
+  const repairs = (file: string, count = 3, o: Partial<Round> = {}) => Array.from({ length: count }, (_, i) => round({ onRequest: false, goal: "fix the crash on opening", files: [file], endedAt: NOW - (i + 1) * H, ...o }));
+  const fix = (file: string) => launch({ brief: `Goal: fix the lost row\nOwn: ${file}` });
+  test("a fourth repair within three days names the file", () => {
+    expect(stuckOn(facts({ rounds: repairs("src/tasks/tasks.db.ts") }), fix("src/tasks/tasks.db.ts"), NOW)).toMatchObject({ why: ["repaired"], file: { path: "src/tasks/tasks.db.ts", times: 3 }, newestAt: NOW - H });
+  });
+  test.each(["test/tasks.db.test.ts", "docs/plan.md", "src/index.ts", "changes/a.fixed.md"])("%s never counts", (f) => expect(stuckOn(facts({ rounds: repairs(f) }), fix(f), NOW)).toBeNull());
+  test("a new feature, two repairs, old repairs, or a file it must leave alone: not stuck", () => {
+    const f = "src/tasks/tasks.db.ts";
+    expect(stuckOn(facts({ rounds: repairs(f) }), launch({ brief: `Goal: add a column for the color\nOwn: ${f}` }), NOW)).toBeNull();
+    expect(stuckOn(facts({ rounds: repairs(f, 2) }), fix(f), NOW)).toBeNull();
+    expect(stuckOn(facts({ rounds: repairs(f, 3, { endedAt: NOW - STUCK_WINDOW_MS - H }) }), fix(f), NOW)).toBeNull();
+    expect(stuckOn(facts({ rounds: repairs(f) }), launch({ brief: `Goal: fix the lost row\nOwn: src/list.ts\nDon't touch: ${f}` }), NOW)).toBeNull();
+  });
+  test("many building steps on one file are not repairs", () => {
+    expect(stuckOn(facts({ rounds: repairs("src/desk.ts", 9, { goal: "work in the Dock without raising anything", onRequest: true }) }), fix("src/desk.ts"), NOW)).toBeNull();
+  });
+});
+
+test("no request, no facts: nothing is held", () => {
+  expect(stuckOn(facts({ request: null, words: [said(2), said(4)], rounds: [ended(1), ended(3)] }), launch(), NOW)).toBeNull();
+  expect(stuckOn(facts(), launch({ brief: "" }), NOW)).toBeNull();
+});
+
+test("the goal line and the words of a repair", () => {
+  expect(goalOf("Task: #4\n**Goal**: fix the row\nOwn: a.ts")).toBe("fix the row");
+  expect(goalOf("Perbaiki tombol")).toBe("Perbaiki tombol");
+  expect(isRepair("perbaiki tombol yang rusak")).toBe(true);
+  expect(isRepair("agents never raise a window and it still works")).toBe(false);
+});
+
+test("what was tried: rounds that failed or that he was not content with", () => {
+  const [a, b, c] = [ended(1), ended(3), ended(6)];
+  const f = facts({ words: [said(2), said(4)], rounds: [a, b, c] });
+  expect(triedBefore(f)).toEqual([a, b]);
+  expect(triedBefore(facts({ rounds: [a, b] }))).toEqual([a, b]);
+  expect(complaintAfter(f, a)).toEqual(said(2));
+  expect(complaintAfter(f, c)).toBeNull();
+});
