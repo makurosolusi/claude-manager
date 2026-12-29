@@ -3,8 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { endedOnPurpose, forgetOn, rememberOn, RESUME_MS, resumeKey, resumeLeft } from "../src/web/lib/conversation.resume.ts";
 import { CONV_SAY } from "../src/web/lib/conversation.vad.ts";
-import { SELECTED } from "../src/web/lib/selected.style.ts";
-import { CONV_BUTTON_SAY } from "../src/web/components/conversation.button.tsx";
+import { CONV_BUTTON_SAY, RESUME_CHIP } from "../src/web/components/conversation.button.tsx";
 import { VoiceButton } from "../src/web/components/voice.button.tsx";
 
 // T-823: a reload within RESUME_MS of the conversation being on offers one click to resume it; a deliberate end forgets it.
@@ -53,7 +52,7 @@ describe("the resume prompt", () => {
   afterEach(() => { if (had) Object.defineProperty(globalThis, "sessionStorage", had); else delete g.sessionStorage; });
   const render = () => renderToStaticMarkup(createElement(VoiceButton, { managerId: "m-1", canConverse: true, canSwitch: true, working: false, send: () => undefined, onText: () => undefined }));
 
-  test("shows tinted beside the button after a reload within the window, not otherwise", () => {
+  test("shows as a quiet chip beside the button after a reload within the window, not otherwise", () => {
     const s = memory();
     Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: s });
     const label = CONV_BUTTON_SAY("en").resume;
@@ -61,7 +60,7 @@ describe("the resume prompt", () => {
     rememberOn("m-1", Date.now() - 60_000, s);
     const html = render();
     expect(html).toContain(label);
-    expect(html).toContain(SELECTED);
+    expect(html).toContain(RESUME_CHIP);
     rememberOn("m-1", Date.now() - RESUME_MS - 1, s);
     expect(render()).not.toContain(label);
   });

@@ -40,7 +40,6 @@ const KEPT: Record<string, string> = {
   "components/column.menu.tsx": "the button that opens the column menu",
   "components/companion.layer.tsx": "the talk button",
   "components/companion.menu.tsx": "a floating status bubble",
-  "components/conversation.button.tsx": "the listen button",
   "components/division.look.tsx": "a colour swatch: a data mark",
   "components/drive.layer.tsx": "the driver's name tag, floating over any content",
   "components/drive.pointer.tsx": "the driver's name tag beside the pointer, floating over any content",
