@@ -19,11 +19,11 @@ Counted by the app from its own data, on the **root request** (the top of the pa
 
 | Signal | Stuck when |
 |---|---|
-| **owner** | he said twice or more that it is still wrong, each time after work on it had ended. Only a phrase that says something does not work or is unchanged counts ("masih error", "belum bisa", "still not"); "belum", "error" or "why" alone may be a new wish |
+| **owner** | he said twice or more that it is still wrong, each time after work on it had ended. The manager says so when it files the message (`request_file`, `stillWrong`; asked for when work on the request had ended). Only for a message nobody said it of do the words decide: a phrase that says something does not work or is unchanged ("masih error", "belum bisa", "still not"); "belum", "error" or "why" alone may be a new wish. "Not right yet" and "kamu hanya menambal" always count |
 | **failed** | two or more rounds on the same matter ended FAILED, were judged FAIL by a review, or were reverted, within 72 h, on any model |
 | **repaired** | this brief is a repair, and the same source file was already repaired three times or more on this request within 72 h |
 
-Replayed with the finished rule on what really happened (25 to 29 Dec, 616 launches, `scripts/rethink.replay.ts`): it would have asked **3 times, 0.5 %**: twice for the web page in a window behind (28 Dec 17:36, five hours before that way was given up by hand, and 22:51) and once for mouse and keyboard (29 Dec 10:00). An independent review took two false reasons away before the release: repairs of a file on *other* requests, and new wishes that only sound like a complaint.
+Replayed with the finished rule on what really happened (25 to 29 Dec, 619 launches, `scripts/rethink.replay.ts`): it would have asked **3 times, 0.5 %**: twice for the web page in a window behind (28 Dec 17:36, five hours before that way was given up by hand, and 22:51) and once for mouse and keyboard (29 Dec 10:00). Independent reviews took three false reasons away before the release: repairs of a file on *other* requests, new wishes that only sound like a complaint, and a round that had paused as BLOCKED and then ended DONE.
 
 Its first real hold (29 Dec 21:15, mouse and keyboard, the Open and Save window) led to two projects that had met the same fault that month and to a file that must be refused although Open is enabled.
 
