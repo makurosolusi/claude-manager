@@ -14,11 +14,11 @@ private let statefulRoles: Set<String> = [kAXCheckBoxRole, "AXSwitch", kAXRadioB
 extension Want {
   init(_ act: Act) {
     switch act.verb {
-    case .click: self = act.right ? .menu : .press
+    case .click: self = act.button == .right || act.hold.contains(.maskControl) ? .menu : .press
     case .hover: self = .hover
     case .drag: self = .drag
     case .draw: self = .draw
-    case .scroll: self = .scroll(x: act.dx != 0, y: act.dy != 0)
+    case .scroll: self = act.goal.map(Want.goal) ?? .scroll(x: act.dx != 0, y: act.dy != 0)
     case .fill: self = .fill(act.text)
     // A Tab or Enter leaves the field, so the text need not be in it afterwards.
     case .type: self = pieces(act.text).contains { if case .key = $0 { return true } else { return false } } ? .key : .type(act.text)
@@ -133,6 +133,8 @@ final class Watched {
   private var ended: Error?
   /// How far the control was seen to go at once, as the engine tells after the step.
   var step: Double?
+  /// What a scroll to a name found, told the same way.
+  var found: AXUIElement?
   /// Found once: the scroll bars that would move, and what says whether the target is selected.
   private var barX: AXUIElement?, barY: AXUIElement?, chosen: AXUIElement?
 
@@ -144,6 +146,8 @@ final class Watched {
     if case let .scroll(x, y) = want, let el = of.el {
       if x { barX = bar(kAXHorizontalScrollBarAttribute, el) }
       if y { barY = bar(kAXVerticalScrollBarAttribute, el) }
+    } else if case let .goal(.edge(edge)) = want, let el = of.el {
+      barX = edge.isVertical ? nil : bar(kAXHorizontalScrollBarAttribute, el); barY = edge.isVertical ? bar(kAXVerticalScrollBarAttribute, el) : nil
     }
     before = try look(first: true)
   }
@@ -219,6 +223,12 @@ final class Watched {
     if !first, of.behind, let window = w.window { _ = ask { calls.newest(window) } }
     if case .scroll = want {
       w.barX = barX.flatMap(place); w.barY = barY.flatMap(place)
+    } else if case let .goal(goal) = want, case .edge = goal {
+      // In a web page the bar may be that of the page and not of the list inside it: there it proves something only when it moved to the end.
+      w.shown = (barX ?? barY).flatMap(place).map { .number($0, min: 0, max: 1) }
+      if of.web, !first, w.shown == before.shown || goal.stands(in: w.shown, before: nil, step: nil) != true { w.shown = nil }
+    } else if case .goal(.inView) = want {
+      w.shown = found.flatMap { el in ask { liesInView(el, value: calls.read, frame: calls.frame) } }.map(Shown.inView)
     } else if let el = of.el { readTarget(el, &w, first: first) }
     if case .press = want { readKeys(&w) } else if wantsPicture { readKeys(&w) }
   }

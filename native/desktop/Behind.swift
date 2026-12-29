@@ -22,22 +22,22 @@ struct Aim {
   var hand: ((Hand) throws -> Void)?
 }
 
-/// `scroll` is in points; down and right are positive. The last two are the same for a window in front.
+/// `scroll` is in points; down and right are positive. The last three are the same for a window in front.
 enum Deed {
-  case press, menu, fill(String), type(String), key(Chord), scroll(dx: Double, dy: Double), goal(Goal), choose([String])
+  case press, menu, fill(String), type(String), key(Chord, times: Int), scroll(dx: Double, dy: Double), goal(Goal), until(Named), choose([String])
 
   init(_ act: Act, front: Bool = false) throws {
     if case .px? = act.at, !front { throw frontOnly }
-    guard act.count == 1, act.hold.isEmpty else { throw frontOnly }
+    guard act.count == 1, act.ms == nil, act.button != .middle, act.hold.isEmpty || front else { throw frontOnly }
     switch act.verb {
-    case .click: self = act.right ? .menu : .press
+    case .click: self = act.button == .right ? .menu : .press
     case .fill: self = .fill(act.text)
     case .type: self = .type(act.text)
     case .key:
       guard let c = act.chord else { throw bad("Unknown key.") }
       if clipboardKeys.contains(c.key), c.flags.contains(.maskCommand) { throw clipboardOnly }
-      self = .key(c)
-    case .scroll: self = .scroll(dx: act.dx, dy: act.dy)
+      self = .key(c, times: act.times)
+    case .scroll: self = act.until.map(Deed.until) ?? act.goal.map(Deed.goal) ?? .scroll(dx: act.dx, dy: act.dy)
     case .set, .select, .pick:
       guard let goal = act.goal else { throw bad("The action has no goal.") }
       self = .goal(goal)
@@ -59,6 +59,8 @@ protocol Background: AnyObject {
   var began: Bool { get }
   /// How far the last control was seen to go at once.
   var step: Double? { get }
+  /// What the last scroll to a name found.
+  var found: AXUIElement? { get }
 }
 
 private func appsNamed(_ name: String) -> [NSRunningApplication] {

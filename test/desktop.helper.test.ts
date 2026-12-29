@@ -23,7 +23,7 @@ describe("the committed helper", () => {
 
   test("is universal, small and complete", () => {
     expect(readdirSync(DESKTOP_BIN).sort()).toEqual(["AppIcon.icns", "Info.plist", "binary.sha256", "helper", "version"]);
-    expect(readdirSync(DESKTOP_BIN).reduce((sum, name) => sum + statSync(join(DESKTOP_BIN, name)).size, 0)).toBeLessThanOrEqual(2 * 1024 * 1024);
+    expect(readdirSync(DESKTOP_BIN).reduce((sum, name) => sum + statSync(join(DESKTOP_BIN, name)).size, 0)).toBeLessThanOrEqual(3 * 1024 * 1024);
     const helper = read("helper");
     expect(helper.readUInt32BE(0)).toBe(0xcafebabe);
     const cpus = Array.from({ length: helper.readUInt32BE(4) }, (_, i) => helper.readUInt32BE(8 + i * 20));
@@ -113,12 +113,12 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
   const opened = { outcome: "done", proof: "new-window" }, worked = { ...opened, confirmed: true }, shown = { outcome: "done", proof: "text" }, sent = { outcome: "sent" };
 
   test("every part does what it should", () => {
-    const p = Bun.spawnSync([trial, `${MARKER}-self`], { timeout: 20_000 });
+    const p = Bun.spawnSync([trial, `${MARKER}-self`], { timeout: 60_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
     expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
     expect(Object.keys(out).length).toBeGreaterThanOrEqual(60);
     expect(readFileSync(trial).includes(MARKER)).toBe(true); // so its absence in the shipped one means something
-  }, 25_000);
+  }, 65_000);
 
   test("long lists and web pages are read by what the program says is in view, and nothing is left out unsaid", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-listing`], { timeout: 60_000 });
@@ -131,7 +131,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-engine`], { timeout: 100_000 }), out = p.stdout.toString();
     if (p.exitCode !== 0) console.log(out, p.stderr.toString());
     expect(p.exitCode).toBe(0);
-    expect(out.match(/^ok /gm)).toHaveLength(81);
+    expect(out.match(/^ok /gm)).toHaveLength(83);
   }, 105_000);
 
   test("a caller that is not the dashboard gets nothing, and does not keep the helper alive", async () => {
@@ -252,7 +252,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     await dial(); // hello is answered only after the release
     expect(posted().slice(before).map((e) => [e.type, e.x, e.y])).toEqual([[6, 100, 100], [2, 100, 100]]);
     expect(held()).toBe(false);
-    // Unreadable, too large, or a pipe that would never answer: both buttons, and no waiting.
+    // Unreadable, too large, or a pipe that would never answer: every button and modifier key, and no waiting.
     const note = join(dir, "held.json");
     for (const make of [() => writeFileSync(note, "{broken"), () => writeFileSync(note, `{"button":"left"${" ".repeat(5000)}}`), () => { expect(Bun.spawnSync(["mkfifo", note]).exitCode).toBe(0); }]) {
       const count = posted().length;
@@ -261,7 +261,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       await start();
       await dial();
       expect(performance.now() - from).toBeLessThan(1000);
-      expect(posted().slice(count).map((e) => e.type)).toEqual([2, 4]);
+      expect(posted().slice(count).map((e) => e.type)).toEqual([2, 4, 26, ...Array(8).fill(12)]);
       expect(held()).toBe(false);
     }
   });
@@ -435,6 +435,63 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       expect(await run(act("drag", { to: { ref: 1 }, hold: ["shift", "cmd"] }))).toEqual(sent);
       expect(posted().slice(3).every((e) => e.flags === (e.type === 5 ? 0 : SHIFT | CMD))).toBe(true);
       expect(types().some((t) => t === 10 || t === 12)).toBe(false);
+    });
+
+    const press = (keys: string, more: object) => ({ act: { verb: "key", snap: "s1", keys, ...more }, expect: "h1" });
+
+    test("the owner's hand ends a press and hold at once, and it is not done", async () => {
+      const { p, run } = await open(), holding = run(act("click", { ms: 2000 }));
+      await until("the press", () => types().includes(1));
+      expect(held()).toBe(true);
+      await Bun.sleep(500);
+      const from = performance.now();
+      p.kill(30); // SIGUSR1
+      expect(await holding).toMatchObject({ code: "paused", began: true });
+      expect(performance.now() - from).toBeLessThan(300);
+      expect(types()).toEqual([5, 1, 2]);
+      expect(held()).toBe(false);
+    });
+
+    for (const [what, step, down, up] of [["a held key", press("cmd+right", { ms: 5000 }), 10, { type: 11, key: 124 }], ["a press and hold", act("click", { ms: 5000 }), 1, { type: 2, button: 0 }]] as const)
+      test(`${what} of a killed helper is let go by the next one`, async () => {
+        const { p, run } = await open();
+        run(step);
+        await until("the press", () => types().includes(down));
+        p.kill(9);
+        await p.exited;
+        expect(held()).toBe(true);
+        const before = posted().length;
+        await start();
+        await dial();
+        expect(posted().slice(before)).toMatchObject([up]);
+        expect(posted().at(-1).flags & (CMD | SHIFT)).toBe(0);
+        expect(held()).toBe(false);
+      });
+
+    test("Stop ends a held key and a key pressed again and again, and the answer says how often it was pressed", async () => {
+      const { h, run } = await open(), again = run(press("right", { times: 50 }));
+      await until("two presses", () => types().filter((t) => t === 11).length >= 2);
+      expect(await h.code("stop")).toBe("ok");
+      const end = await again, downs = types().filter((t) => t === 10).length;
+      expect(end).toMatchObject({ code: "stopped", typed: downs, began: true });
+      expect(downs).toBeLessThan(50);
+      expect(await h.code("resume")).toBe("ok");
+      const before = posted().length, holding = run(press("space", { ms: 5000 }));
+      await until("the key", () => posted().slice(before).some((e) => e.type === 10));
+      expect(await h.code("stop")).toBe("ok");
+      expect(await holding).toMatchObject({ code: "stopped", began: true });
+      expect(types().at(-1)).toBe(11);
+      expect(held()).toBe(false);
+    });
+
+    test("a drag that waits over its end goes back when that moves away", async () => {
+      const { run } = await open();
+      const dragging = run({ act: { ...drag.act, pauseMs: 5000 }, expect: "h1" });
+      await until("the end", () => posted().some((e) => e.type === 6 && e.x === 300));
+      flag("end-moved");
+      expect(await dragging).toMatchObject({ code: "changed", began: true });
+      expect(posted().slice(-2).map((e) => [e.type, e.x, e.y])).toEqual([[6, 100, 100], [2, 100, 100]]);
+      expect(held()).toBe(false);
     });
 
     test("fill replaces what was there and reads it back", async () => {

@@ -110,7 +110,7 @@ private func started() -> (FakeMac, BehindEngine) { let mac = FakeMac(); return 
 private func refusal(_ f: () throws -> Any) -> Refused? { do { _ = try f(); return nil } catch { return error as? Refused } }
 /// From what the dashboard sends.
 private func keyDeed(_ keys: String) throws -> Deed { try Deed(Act(["verb": "key", "snap": "s", "keys": keys] as Json)) }
-private let selectAll = Deed.key(parseChord("cmd+a")!)
+private let selectAll = Deed.key(parseChord("cmd+a")!, times: 1)
 private let six: [Deed] = [.press, .menu, .fill("a"), .type("a"), selectAll, .scroll(dx: 0, dy: 3)]
 /// Web page or not. A scroll on a web page is refused before anything else; check 19 has that.
 private func places(_ deed: Deed) -> [Bool] { if case .scroll = deed { return [false] }; return [true, false] }
@@ -278,7 +278,7 @@ private func answerCases() throws {
   let save7 = Command(el: save, title: "Save", enabled: true, ofMacOS: false)
   var parts: [(String, Bool)] = []
   // `more`: what had to go out before it.
-  for (name, deed, web, more) in [("press", Deed.press, false, 0), ("menu", .menu, false, 0), ("menu command", .key(parseChord("cmd+s")!), false, 0), ("fill", .fill("a"), true, 1), ("scroll", .scroll(dx: 0, dy: 300), false, 0)] {
+  for (name, deed, web, more) in [("press", Deed.press, false, 0), ("menu", .menu, false, 0), ("menu command", .key(parseChord("cmd+s")!, times: 1), false, 0), ("fill", .fill("a"), true, 1), ("scroll", .scroll(dx: 0, dy: 300), false, 0)] {
     for answer in [AXError.success, .failure, .attributeUnsupported, .cannotComplete, .invalidUIElement] {
       let (mac, engine) = started(), gone = answer == .invalidUIElement
       mac.answers = [kAXPressAction: answer, kAXShowMenuAction: answer, kAXValueAttribute: answer]
@@ -857,6 +857,26 @@ private func ruleCases() {
          ("a field's caret, front \(front)", pressed(kAXTextFieldRole, small, flash) == .sent)]
   })
 
+  // The 0.4 s in which a change counts begin once the key is let go for the last time; what changed before that counts too.
+  parts = [["ms": 600], ["times": 5]].flatMap { (more: Json) -> [(String, Bool)] in
+    let early = fresh(), late = fresh(), tooLate = fresh()
+    late.stood(); tooLate.stood()
+    let press = key("space").merging(more) { $1 }
+    func later(_ s: SeenMac, _ after: Double) -> () -> Void { { DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + after) { far(s) } } }
+    let meanwhile = early.step(press, front: true) { early.gone = true }, afterwards = late.step(press, front: true, away: later(late, 0.25)), never = tooLate.step(press, front: true, away: later(tooLate, 1.5))
+    return [("\(more): while it is held, not \(meanwhile)", meanwhile.verdict == .done(.targetGone)), ("\(more): 0.25 s after, not \(afterwards)", afterwards.verdict == .done(.picture)), ("\(more): much later, not \(never)", never.verdict == .sent)]
+  }
+  check("75 a held key, and one pressed again and again, are judged from the last lift", parts)
+
+  let steps = try? Deed(Act(["verb": "key", "snap": "s", "keys": "right", "times": 5] as Json))
+  let (mac, engine) = started(), pressedAll = refusal { try engine.send(steps!, to: aim(), still: {}, deadlineNs: soon()) }
+  let (cutMac, cutEngine) = started()
+  let cut = refusal { try cutEngine.send(steps!, to: aim(), still: { if cutMac.keys.count == 4 { throw Refused(.stopped, "") } }, deadlineNs: soon()) }
+  let (windowMac, windowEngine) = started()
+  let toWindow = refusal { try windowEngine.send(keyDeed("cmd+k"), to: Aim(pid: 4242, window: 7, role: kAXWindowRole, web: true, el: window), still: {}, deadlineNs: soon()) }
+  check("76 a key five times from behind, and a shortcut to the window itself", [("five pairs", pressedAll == nil && mac.keys.map(\.code) == [Int64](repeating: 124, count: 10) && mac.keys.map(\.down) == (0..<10).map { $0 % 2 == 0 }),("Stop after two: two are named", cut?.code == .stopped && cut?.typed == 2 && cut?.began == true && cutMac.keys.count == 4),
+    ("the keys go to the program, not \(toWindow as Any) \(windowMac.sent)", toWindow == nil && windowMac.sent == ["key 4242", "key 4242"] && windowMac.keys.first?.flags.contains(.maskCommand) == true)])
+
   func from(_ keys: Keys, to: Keys? = nil, _ change: @escaping (SeenMac) -> Void = { _ in }) -> Verdict? {
     let s = fresh { $0.focus = { keys } }
     s.stood()
@@ -935,7 +955,7 @@ private func lookCases() {
   let late: () -> AnyObject? = { Late.note(.cannotComplete); return nil }, secret: () -> AnyObject? = { kAXSecureTextFieldSubrole as CFString }, text = Deed.type("ab\ncd")
   func halted(_ x: (mac: FakeMac, r: Refused?, looks: Int, refreshed: Int), _ code: Reason) -> Bool { x.r?.code == code && x.r?.began == true && x.r?.typed == 3 && x.mac.letters == "ab" && x.mac.keys.count == 6 }
 
-  let key = send(.key(parseChord("down")!), after: 0, subrole: late), first = send(text, after: 0, subrole: late), later = send(text, subrole: late)
+  let key = send(.key(parseChord("down")!, times: 1), after: 0, subrole: late), first = send(text, after: 0, subrole: late), later = send(text, subrole: late)
   check("51 a field that does not say in time what it is gets nothing", [("a key", unanswered(key.r) && key.mac.sent.isEmpty), ("the first letter", unanswered(first.r) && first.mac.sent.isEmpty), ("the next letter", halted(later, .helper) && later.r?.message == noAnswer.message),
     ("during a fill", unanswered(refusal { try isSecret([nil, el], subrole: { _ in late() }) })), ("a fill: either of both", (try? isSecret([address, el], subrole: { $0 == el ? secret() : nil })) == true), ("another field, or none", (try? isSecret([el], subrole: { _ in kAXSearchFieldSubrole as CFString })) == false && (try? isSecret([nil], subrole: { _ in late() })) == false)])
   check("52 a password field between two letters: the rest is not typed", [("refused", halted(send(text, subrole: secret), .secure))])

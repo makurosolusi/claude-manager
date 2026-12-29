@@ -7,12 +7,24 @@ func stamp(_ e: CGEvent?, flags: CGEventFlags = []) -> CGEvent? {
   e?.flags = flags
   return e
 }
-func mouseEvent(_ type: CGEventType, _ p: CGPoint, right: Bool = false, clicks: Int = 1, flags: CGEventFlags = [], source: CGEventSource?) -> CGEvent? {
-  let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: right ? .right : .left)
+func mouseEvent(_ type: CGEventType, _ p: CGPoint, _ button: MouseButton = .left, clicks: Int = 1, flags: CGEventFlags = [], source: CGEventSource?) -> CGEvent? {
+  let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: button.number)
   if type != .mouseMoved {
     e?.setIntegerValueField(.mouseEventClickState, value: Int64(clicks))
-    e?.setDoubleValueField(.mouseEventPressure, value: type == .leftMouseUp || type == .rightMouseUp ? 0 : 1) // as a real mouse does
+    e?.setDoubleValueField(.mouseEventPressure, value: type == button.up ? 0 : 1) // as a real mouse does
   }
+  return stamp(e, flags: flags)
+}
+/// `by`: how far it goes. Some programs read that instead of the place.
+func dragEvent(_ p: CGPoint, by: (x: Int, y: Int), flags: CGEventFlags = [], source: CGEventSource?) -> CGEvent? {
+  let e = mouseEvent(.leftMouseDragged, p, flags: flags, source: source)
+  e?.setIntegerValueField(.mouseEventDeltaX, value: Int64(by.x)); e?.setIntegerValueField(.mouseEventDeltaY, value: Int64(by.y))
+  return e
+}
+/// `again`: a repeat, as a held key makes them.
+func keyEvent(_ code: CGKeyCode, down: Bool, again: Bool = false, flags: CGEventFlags = [], source: CGEventSource?) -> CGEvent? {
+  let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
+  e?.setIntegerValueField(.keyboardEventAutorepeat, value: again ? 1 : 0)
   return stamp(e, flags: flags)
 }
 
@@ -57,12 +69,17 @@ func pieces(_ s: String, limit: Int = 20) -> [Piece] {
   return out
 }
 
+/// Between two presses of the same key.
+let timesGapMs = 30
+
 final class Hands {
   private let brake: Brake, held: Held, renew: () -> Bool, post: (CGEvent) -> Void
   /// Held while an event goes out, so a release from the tap can never fall between a check and the press after it.
   private let lock = NSRecursiveLock()
-  private var pressed: (at: CGPoint, right: Bool, drag: Bool, flags: CGEventFlags)?
-  /// Of the last action: how much text went out, and whether a button or key did.
+  private var pressed: Down?
+  /// Of the held button: where it is now, and how far that is from its start in whole pixels, as a mouse reports them.
+  private var lies = CGPoint.zero, moved = (x: 0, y: 0)
+  /// Of the last action: how much text or how many presses of a key went out, and whether a button or key did.
   private(set) var typed = 0, began = false
   private let source: CGEventSource? = {
     let s = CGEventSource(stateID: .combinedSessionState)
@@ -77,20 +94,35 @@ final class Hands {
   /// `renew` makes the event tap anew; false when macOS gives none.
   init(brake: Brake, held: Held, renew: @escaping () -> Bool, post: @escaping (CGEvent) -> Void) { self.brake = brake; self.held = held; self.renew = renew; self.post = post }
 
-  /// Lets go of a held button: always allowed, from any thread. A drag goes back first, so nothing is dropped on what lies on its way.
+  /// Lets go of what is held: always allowed, from any thread. A drag goes back first, so nothing is dropped on what lies on its way.
   func release() {
     lock.lock(); defer { lock.unlock() }
-    guard let p = pressed else { return }
-    if p.drag, let e = mouseEvent(.leftMouseDragged, p.at, source: source) { post(e) }
-    // Without the held keys after a drag: with Alt, a file dropped at its own place would become a copy.
-    if let e = mouseEvent(p.right ? .rightMouseUp : .leftMouseUp, p.at, right: p.right, flags: p.drag ? [] : p.flags, source: source) { post(e) }
+    guard let down = pressed else { return }
+    if case let .button(button, start, drag, _) = down, drag {
+      if let e = dragged(to: start, flags: []) { post(e) }
+      // Without the held keys: with Alt, a file dropped at its own place would become a copy.
+      if let e = mouseEvent(button.up, start, button, source: source) { post(e) }
+    } else if let e = up(down) { post(e) }
     pressed = nil
     held.clear()
   }
+  private func up(_ down: Down, clicks: Int = 1) -> CGEvent? {
+    switch down {
+    case let .button(button, _, _, flags): return mouseEvent(button.up, lies, button, clicks: clicks, flags: flags, source: source)
+    case let .key(code, flags): return keyEvent(code, down: false, flags: flags, source: source)
+    }
+  }
+  /// The held button goes on to `p`. What is left over from whole pixels goes into the next event. Under the lock.
+  private func dragged(to p: CGPoint, flags: CGEventFlags) -> CGEvent? {
+    guard case let .button(_, start, _, _)? = pressed else { return nil }
+    let whole = (x: Int((p.x - start.x).rounded()), y: Int((p.y - start.y).rounded())), by = (x: whole.x - moved.x, y: whole.y - moved.y)
+    lies = p; moved = whole
+    return dragEvent(p, by: by, flags: flags, source: source)
+  }
 
   /// Does the action. `again` looks at the whole target once more, which is slow; `still` is the quick look right before a press or
-  /// a key, and with true while a drag is under way. Both throw when something changed.
-  func perform(_ act: Act, at: CGPoint?, to: CGPoint?, run: Run, again: () throws -> Void, still: (_ dragging: Bool) throws -> Void, field: Field? = nil, pen: Pen? = nil) throws {
+  /// a key, and with true while a drag is under way; `waits` looks at the end of a drag that pauses over it. All throw when something changed.
+  func perform(_ act: Act, at: CGPoint?, to: CGPoint?, run: Run, again: () throws -> Void, still: (_ dragging: Bool) throws -> Void, waits: () throws -> Void = {}, field: Field? = nil, pen: Pen? = nil) throws {
     typed = 0; began = false
     defer { release() }
     switch act.verb {
@@ -100,37 +132,51 @@ final class Hands {
     case .click, .fill:
       guard let p = at else { throw Refused(.changed, "The target has no place on the screen.") }
       try prove(p, run); try again()
-      for n in 1...act.count { try still(false); try press(p, right: act.right, clicks: n, flags: act.hold, run); try pause(20, run); try lift(p, clicks: n, run); if n < act.count { try pause(40, run) } }
+      for n in 1...act.count {
+        try still(false); try press(.button(act.button, at: p, drag: false, flags: act.hold), clicks: n, run)
+        try pause(act.ms ?? 20, run); try lift(clicks: n, run)
+        if n < act.count { try pause(40, run) }
+      }
       if act.verb == .fill, let field { try fill(act.text, field, run) }
     case .drag:
       guard let a = at, let b = to else { throw Refused(.changed, "The target has no place on the screen.") }
-      try prove(a, run); try again(); try still(false); try press(a, right: false, clicks: 1, drag: true, flags: act.hold, run)
+      try prove(a, run); try again(); try still(false); try press(.button(.left, at: a, drag: true, flags: act.hold), run)
       let steps = 25
       for i in 1...steps {
         let t = CGFloat(i) / CGFloat(steps)
         try pause(8, run)
         if i % 5 == 0 { try still(true) }
-        try mouse(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t), flags: act.hold, run)
+        try send(run) { dragged(to: CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t), flags: act.hold) }
       }
-      try pause(20, run); try still(true); try lift(b, clicks: 1, run)
+      if let ms = act.pauseMs {
+        let over = nowNs() + UInt64(ms) * 1_000_000
+        while nowNs() < over { try still(true); try waits(); try pause(min(40, ms), run) }
+        try waits()
+      }
+      try pause(20, run); try still(true); try lift(run)
     case .draw:
       guard let pen else { throw Refused(.helper, "The drawing has no pen.") }
       for (n, line) in pen.lines.enumerated() {
         try prove(line[0], run)
         if n == 0 { try again() }
         try pen.start(line[0])
-        try press(line[0], right: false, clicks: 1, flags: [], run); try pause(45, run)
+        try press(.button(.left, at: line[0], drag: false, flags: []), run); try pause(45, run)
         try draw(sentPoints(line), gapMs: pen.gapMs, still, run)
-        try pause(35, run); try lift(line[line.count - 1], clicks: 1, run)
+        try pause(35, run); try lift(run)
       }
     case .scroll:
       guard let p = at else { throw Refused(.changed, "The target has no place on the screen.") }
       try prove(p, run); try again(); try still(false)
       // Positive numbers go down and right, as on a web page; macOS counts the other way.
-      try send(run) { stamp(CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: Int32(-act.dy), wheel2: Int32(-act.dx), wheel3: 0)) }
+      try send(run) { stamp(CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: Int32(-act.dy), wheel2: Int32(-act.dx), wheel3: 0), flags: act.hold) }
     case .key:
       guard let c = act.chord else { throw bad("Unknown key.") }
-      try proveInPlace(run); try still(false); try key(c.code, c.flags, run)
+      try proveInPlace(run)
+      if let ms = act.ms { try still(false); try hold(c, ms, run); return }
+      for n in 0..<act.times {
+        if n > 0 { try pause(timesGapMs, run) }
+        try still(false); try key(c.code, c.flags, run); typed += 1
+      }
     case .type: try proveInPlace(run); try type(act.text, run, still)
     case .set, .select, .pick, .choose: throw Refused(.helper, "The engine does this, not the pointer.")
     }
@@ -140,7 +186,7 @@ final class Hands {
   private func prove(_ p: CGPoint, _ run: Run) throws {
     for first in [true, false] where first || renew() {
       let before = brake.seenMoves.count, end = nowNs() + 100_000_000
-      try mouse(.mouseMoved, p, run)
+      try send(run) { mouseEvent(.mouseMoved, p, source: source) }
       repeat {
         let seen = brake.seenMoves
         if seen.count > before && hypot(seen.at.x - p.x, seen.at.y - p.y) <= 2 { return }
@@ -161,7 +207,7 @@ final class Hands {
   /// is free again, so a busy one cannot merge the corner away.
   private func draw(_ points: [CGPoint], gapMs: Int, _ still: (Bool) throws -> Void, _ run: Run) throws {
     let gap = UInt64(gapMs) * 1_000_000, nap = Nap()
-    var last = nowNs(), looked: UInt64 = 0, sent = (x: 0, y: 0)
+    var last = nowNs(), looked: UInt64 = 0
     for (i, p) in points.enumerated() {
       while true {
         try brake.check(run)
@@ -172,17 +218,8 @@ final class Hands {
       let corner = i >= 2 && points[i - 1] == points[i - 2] && points[i - 1] != p
       // Every 40 ms; the next chance comes only a gap later.
       if corner || nowNs() - looked > 40_000_000 - gap { try still(true); looked = nowNs() }
-      // Whole pixels, as a mouse reports them; what is left over goes into the next one.
-      let whole = (x: Int((p.x - points[0].x).rounded()), y: Int((p.y - points[0].y).rounded()))
-      lock.lock(); defer { lock.unlock() }
-      try send(run) {
-        let e = mouseEvent(.leftMouseDragged, p, source: source)
-        e?.setIntegerValueField(.mouseEventDeltaX, value: Int64(whole.x - sent.x)); e?.setIntegerValueField(.mouseEventDeltaY, value: Int64(whole.y - sent.y))
-        return e
-      }
+      try send(run) { dragged(to: p, flags: []) } // a stop lets go here
       last = nowNs()
-      pressed?.at = p // a stop lets go here
-      sent = whole
     }
   }
 
@@ -223,31 +260,50 @@ final class Hands {
     guard let e = make() else { throw Refused(.helper, "macOS made no input event.") }
     post(e)
   }
-  private func mouse(_ type: CGEventType, _ p: CGPoint, flags: CGEventFlags = [], _ run: Run) throws { try send(run) { mouseEvent(type, p, flags: flags, source: source) } }
-  private func press(_ p: CGPoint, right: Bool, clicks: Int, drag: Bool = false, flags: CGEventFlags, _ run: Run) throws {
+  private func press(_ down: Down, clicks: Int = 1, _ run: Run) throws {
     lock.lock(); defer { lock.unlock() }
     try brake.check(run)
-    // No note, no press: a button nobody would release is worse than a click that did not happen.
-    do { try held.write(right: right, at: p, drag: drag) } catch { throw Refused(.helper, "held.json could not be written: \(error.localizedDescription)") }
-    pressed = (p, right, drag, flags)
+    // No note, no press: what nobody would let go of is worse than a step that did not happen.
+    do { try held.write(down) } catch { throw Refused(.helper, "held.json could not be written: \(error.localizedDescription)") }
+    pressed = down
     // No down went out (a stop landed while the note was written): forget it, or `release` would send an up for nothing.
-    do { try send(run) { mouseEvent(right ? .rightMouseDown : .leftMouseDown, p, right: right, clicks: clicks, flags: flags, source: source) } }
-    catch { pressed = nil; held.clear(); throw error }
+    do {
+      switch down {
+      case let .button(button, p, _, flags):
+        lies = p; moved = (0, 0)
+        try send(run) { mouseEvent(button.down, p, button, clicks: clicks, flags: flags, source: source) }
+      case let .key(code, flags): try send(run) { keyEvent(code, down: true, flags: flags, source: source) }
+      }
+    } catch { pressed = nil; held.clear(); throw error }
     began = true
   }
-  private func lift(_ p: CGPoint, clicks: Int, _ run: Run) throws {
+  private func lift(clicks: Int = 1, _ run: Run) throws {
     lock.lock(); defer { lock.unlock() }
     try brake.check(run) // let go by `release` a moment ago: a drag is back at its start, not done
-    guard let right = pressed?.right, let flags = pressed?.flags else { return }
-    try send(run) { mouseEvent(right ? .rightMouseUp : .leftMouseUp, p, right: right, clicks: clicks, flags: flags, source: source) }
+    guard let down = pressed else { return }
+    try send(run) { up(down, clicks: clicks) }
     pressed = nil
     held.clear()
+  }
+  /// As a finger does it: one press, then the repeats of a keyboard, at the pace the owner has set.
+  private func hold(_ c: Chord, _ ms: Int, _ run: Run) throws {
+    func ns(_ seconds: TimeInterval) -> UInt64 { UInt64(min(max(seconds, 0.01), 60) * 1e9) } // with repeats switched off it is a very long time
+    let end = nowNs() + UInt64(ms) * 1_000_000
+    try press(.key(c.code, flags: c.flags), run)
+    var next = nowNs() + ns(NSEvent.keyRepeatDelay)
+    while nowNs() < end {
+      try pause(1, run)
+      guard nowNs() >= next, nowNs() < end else { continue }
+      try send(run) { keyEvent(c.code, down: true, again: true, flags: c.flags, source: source) }
+      next = nowNs() + ns(NSEvent.keyRepeatInterval)
+    }
+    try lift(run)
   }
   /// Down and up belong together: nothing can stop us between them, so no key stays down.
   private func key(_ code: CGKeyCode, _ flags: CGEventFlags, _ run: Run, text: [UInt16]? = nil) throws {
     lock.lock(); defer { lock.unlock() }
     try brake.check(run)
-    let both = [true, false].compactMap { stamp(CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: $0), flags: flags) }
+    let both = [true, false].compactMap { keyEvent(code, down: $0, flags: flags, source: source) }
     guard both.count == 2 else { throw Refused(.helper, "macOS made no key event.") }
     began = true
     for e in both {

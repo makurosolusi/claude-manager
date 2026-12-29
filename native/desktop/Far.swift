@@ -29,29 +29,54 @@ func bringIntoView(_ el: AXUIElement, _ calls: FarCalls = .macOS, may: () throws
   }
 }
 
+private typealias Span = (from: Double, to: Double)
+private func along(_ f: CGRect, vertical: Bool) -> Span { vertical ? (f.minY, f.maxY) : (f.minX, f.maxX) }
+/// One that is larger than the view is there with its middle.
+private func shows(_ e: Span, in seen: Span) -> Bool {
+  let middle = (e.from + e.to) / 2
+  return e.from >= seen.from && e.to <= seen.to || (e.to - e.from > seen.to - seen.from && middle > seen.from && middle < seen.to)
+}
+
+/// Whether it lies in view in everything around it that can be scrolled, and in its window. Nil: it has no place, or the program did not say.
+func liesInView(_ el: AXUIElement, value: (AXUIElement, _ attribute: String) -> AnyObject?, frame: (AXUIElement) -> CGRect?) -> Bool? {
+  let late = Late.count
+  guard let own = frame(el), !own.isEmpty else { return nil }
+  var next = axElement(value(el, kAXParentAttribute)), isIn = true, steps = 0
+  while let at = next, isIn, steps < 200 {
+    steps += 1
+    let role = value(at, kAXRoleAttribute) as? String
+    if [kAXScrollAreaRole, "AXWebArea", kAXWindowRole].contains(role), let view = frame(at) { isIn = [true, false].allSatisfy { shows(along(own, vertical: $0), in: along(view.insetBy(dx: -1, dy: -1), vertical: $0)) } }
+    if role == kAXWindowRole { break }
+    next = axElement(value(at, kAXParentAttribute))
+  }
+  return Late.count == late ? isIn : nil
+}
+
 private let endsRead = 100
 
 /// How long what lies in a scroll area is, from the first edge to the last. A content view without a role of its own (stack views of AppKit and
-/// SwiftUI) is not there: its lines are the children then. Of very many only both ends are read.
+/// SwiftUI) is not there: its lines are the children then. Of very many only both ends are read. Lines that all touch the view may be only the ones
+/// that are drawn: they count as no longer than the view, or the last half line would pass for all that is left.
 func contentLength(of area: AXUIElement, vertical: Bool, value: (AXUIElement, _ attribute: String) -> AnyObject?, frame: (AXUIElement) -> CGRect?) -> Double? {
   func length(_ attribute: String) -> Double? {
     let all = axElements(value(area, attribute)), ends = all.count > 2 * endsRead ? Array(all.prefix(endsRead) + all.suffix(endsRead)) : all
     let frames = ends.filter { value($0, kAXRoleAttribute) as? String != kAXScrollBarRole }.compactMap(frame).filter { !$0.isEmpty }
     guard let first = frames.first else { return nil }
-    let whole = frames.reduce(first) { $0.union($1) }
-    return vertical ? whole.height : whole.width
+    let whole = along(frames.reduce(first) { $0.union($1) }, vertical: vertical), long = whole.to - whole.from
+    guard attribute == kAXChildrenAttribute, let view = frame(area).map({ along($0, vertical: vertical) }) else { return long }
+    let onlyDrawn = frames.map { along($0, vertical: vertical) }.allSatisfy { $0.to > view.from && $0.from < view.to && $0.to - $0.from < view.to - view.from }
+    return onlyDrawn ? min(long, view.to - view.from) : long
   }
   return length(kAXContentsAttribute) ?? length(kAXChildrenAttribute)
 }
 
 private func move(_ el: AXUIElement, in area: AXUIElement, vertical: Bool, _ moves: inout Int, _ calls: FarCalls, _ may: () throws -> Void) throws {
-  func span(_ of: AXUIElement) -> (from: Double, to: Double)? { calls.frame(of).map { vertical ? ($0.minY, $0.maxY) : ($0.minX, $0.maxX) } }
+  func span(_ of: AXUIElement) -> Span? { calls.frame(of).map { along($0, vertical: vertical) } }
   var last: (value: Double, middle: Double)?
   guard let bar = axElement(calls.value(area, vertical ? kAXVerticalScrollBarAttribute : kAXHorizontalScrollBarAttribute)) else { return }
   while moves < movesMax, let e = span(el), let seen = span(area) {
     let middle = (e.from + e.to) / 2
-    // One that is larger than the view is there with its middle.
-    if e.from >= seen.from && e.to <= seen.to || (e.to - e.from > seen.to - seen.from && middle > seen.from && middle < seen.to) { return }
+    if shows(e, in: seen) { return }
     guard let old = calls.value(bar, kAXValueAttribute) as? Double else { return }
     let way = middle - (seen.from + seen.to) / 2
     var hidden = (contentLength(of: area, vertical: vertical, value: calls.value, frame: calls.frame) ?? 0) - (seen.to - seen.from)

@@ -6,8 +6,16 @@ import Foundation
 /// `scroll`: which ways were asked for.
 enum Want { case press, menu, drag, hover, key, copy, fill(String), type(String), scroll(x: Bool, y: Bool), draw, goal(Goal) }
 
-/// What a control is to show in the end, by the request alone.
-enum Goal { case value(Setting), marked(Mark), rows([String]) }
+/// What a control is to show in the end, by the request alone. `inView`: what a scroll was to find.
+enum Goal { case value(Setting), marked(Mark), rows([String]), edge(Edge), inView }
+
+/// Where a scroll is to end.
+enum Edge: String {
+  case top, bottom, left, right
+  var isVertical: Bool { self == .top || self == .bottom }
+  /// What its scroll bar shows there.
+  var place: Double { self == .bottom || self == .right ? 1 : 0 }
+}
 
 /// A date, a time, or both; nil is what was not asked for or is not shown.
 struct Moment: Equatable {
@@ -88,7 +96,7 @@ struct Mark {
 }
 
 /// What a control shows, as far as it can be read. Of each chosen row all that it may be called, as `tidy` writes it.
-enum Shown: Equatable { case number(Double, min: Double?, max: Double?), moment(Moment), marked(text: String, NSRange), rows([[String]]) }
+enum Shown: Equatable { case number(Double, min: Double?, max: Double?), moment(Moment), marked(text: String, NSRange), rows([[String]]), inView(Bool) }
 
 extension Goal {
   /// Nil: what is shown does not tell. `step`: how far the control was seen to go at once; nearer than that it cannot get.
@@ -104,6 +112,8 @@ extension Goal {
     case let (.rows(want), .rows(now)?):
       let want = want.map(tidy)
       return want.count == now.count && now.allSatisfy { $0.contains(where: want.contains) } && want.allSatisfy { name in now.contains { $0.contains(name) } }
+    case let (.edge(edge), .number(now, _, _)?): return sameNumber(now, edge.place)
+    case let (.inView, .inView(isThere)?): return isThere
     default: return nil
     }
   }

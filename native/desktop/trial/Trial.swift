@@ -90,7 +90,7 @@ private func trialServe(path: String, peer: String) -> Never {
 }
 
 /// Pid 0 is the hardware. An event made by a program carries that program's pid by itself, so our own ones need no help here.
-private func moved(dx: Int64 = 3, dy: Int64 = 0, to p: CGPoint = CGPoint(x: 5, y: 5), pid: Int64 = 0, marked: Bool = false, _ type: CGEventType = .mouseMoved) -> CGEvent {
+func moved(dx: Int64 = 3, dy: Int64 = 0, to p: CGPoint = CGPoint(x: 5, y: 5), pid: Int64 = 0, marked: Bool = false, _ type: CGEventType = .mouseMoved) -> CGEvent {
   let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: .left)!
   e.setIntegerValueField(.eventSourceUnixProcessID, value: pid)
   if marked { e.setIntegerValueField(.eventSourceUserData, value: ourMark) }
@@ -99,17 +99,20 @@ private func moved(dx: Int64 = 3, dy: Int64 = 0, to p: CGPoint = CGPoint(x: 5, y
 }
 
 /// Writes down what would have been sent.
-private final class Recorder {
+final class Recorder {
   private(set) var all: [Json] = []
   private let file: URL?, lock = NSLock()
   init(file: URL? = nil) { self.file = file }
   func add(_ e: CGEvent) {
     var v: Json = ["type": Int(e.type.rawValue), "x": Double(e.location.x), "y": Double(e.location.y), "mark": e.getIntegerValueField(.eventSourceUserData) == ourMark,
                    "clicks": Int(e.getIntegerValueField(.mouseEventClickState)), "flags": Int(e.flags.rawValue), "ms": Double(nowNs()) / 1e6]
-    if e.type != .keyDown && e.type != .keyUp {
+    let isKey = [.keyDown, .keyUp, .flagsChanged].contains(e.type)
+    if !isKey {
+      v["button"] = Int(e.getIntegerValueField(.mouseEventButtonNumber))
       v["by"] = [Int(e.getIntegerValueField(.mouseEventDeltaX)), Int(e.getIntegerValueField(.mouseEventDeltaY))]; v["pressure"] = e.getDoubleValueField(.mouseEventPressure)
     }
-    if e.type == .keyDown || e.type == .keyUp {
+    if isKey {
+      v["again"] = Int(e.getIntegerValueField(.keyboardEventAutorepeat))
       var n = 0, units = [UniChar](repeating: 0, count: 64)
       e.keyboardGetUnicodeString(maxStringLength: 64, actualStringLength: &n, unicodeString: &units)
       v["key"] = Int(e.getIntegerValueField(.keyboardEventKeycode)); v["text"] = String(decoding: units[0..<n], as: UTF16.self)
@@ -142,7 +145,7 @@ private final class FakeBackground: Background {
   private let folder: URL, flag: (String) -> Bool, field: FakeField, lock = NSLock()
   private var stopped = false
   private(set) var began = false
-  let step: Double? = nil
+  let step: Double? = nil, found: AXUIElement? = nil
   init(_ folder: URL, _ flag: @escaping (String) -> Bool, _ field: FakeField) { self.folder = folder; self.flag = flag; self.field = field; note(["made": true]); inOrder(folder, "engine") }
   func cancel() { lock.withLock { stopped = true; note(["cancelled": true]) } }
   private func note(_ v: Json) {
@@ -167,7 +170,7 @@ private final class FakeBackground: Background {
     inOrder(folder, "send")
     try still()
     var name = "\(deed)"
-    if case let .key(c) = deed { name = "key(\(c.key), \(c.flags.rawValue))" }
+    if case let .key(c, times) = deed { name = "key(\(c.key), \(c.flags.rawValue))" + (times > 1 ? " x\(times)" : "") }
     try out(may) { note(["deed": name, "pid": Int(aim.pid), "window": Int(aim.window), "role": aim.role]) }
     if flag("engine-types") {
       var count = Int.max
@@ -193,7 +196,7 @@ private final class FakeBackground: Background {
     case .press, .menu, .key: field.pressed()
     case let .type(text): field.add(text)
     case .scroll: field.scrolled()
-    case .fill, .goal, .choose: break
+    case .fill, .goal, .until, .choose: break
     }
     return true
   }
@@ -327,11 +330,13 @@ private final class FakeEyes: Eyes {
     let blocked = try start.map { under.blocker(try under.hit($0), on: FakeCanvas.canvas) != nil } ?? false
     if flag("changed") || moved || blocked || (flag("moved-by-it") && !dragging) { throw Refused(.changed, "The screen changed.") }
   }
+  /// `end-moved`: what a drag waits over got elsewhere.
+  override func waits() throws { if flag("end-moved") { throw Refused(.changed, "The screen changed.") } }
 }
 
 // MARK: single parts
 
-private func code(_ f: () throws -> Void) -> String { do { try f(); return "ok" } catch let e as Refused { return e.code.rawValue } catch { return "error" } }
+func code(_ f: () throws -> Void) -> String { do { try f(); return "ok" } catch let e as Refused { return e.code.rawValue } catch { return "error" } }
 private func parsed(_ v: Json) -> String { code { _ = try Act(v) } }
 
 /// What works behind and the owner's hand. The program worked in is 4242.
@@ -424,12 +429,12 @@ private func selfTest() -> Never {
   out["good acts"] = [act, with(["button": "right", "count": 2]), with(["at": ["px": [1, 2.5]]]), with(["verb": "drag", "to": ["ref": 1]]), with(["verb": "scroll", "dx": 0, "dy": -50]),
                       ["verb": "type", "snap": "s", "text": String(repeating: "👍", count: 2000)], ["verb": "key", "snap": "s", "keys": "cmd+shift+s"]].allSatisfy { parsed($0) == "ok" }
   out["good holds, hovers and fills"] = [with(["hold": ["shift", "cmd"]]), with(["verb": "drag", "to": ["ref": 1], "hold": ["alt"]]), with(["verb": "hover"]), with(["verb": "fill", "text": ""]), with(["verb": "fill", "text": "a\nb"])].allSatisfy { parsed($0) == "ok" }
-  out["bad holds, hovers and fills"] = [with(["hold": ["ctrl"]]), with(["hold": "shift"]), with(["hold": [1]]), with(["verb": "hover", "hold": ["shift"]]), ["verb": "hover", "snap": "s"], with(["verb": "fill"]), with(["verb": "fill", "text": "a\tb"]),
+  out["bad holds, hovers and fills"] = [with(["hold": ["ctrl"], "count": 2]), with(["hold": "shift"]), with(["hold": [1]]), with(["verb": "hover", "hold": ["shift"]]), ["verb": "hover", "snap": "s"], with(["verb": "fill"]), with(["verb": "fill", "text": "a\tb"]),
                                         ["verb": "fill", "snap": "s", "text": "a"], with(["verb": "fill", "text": String(repeating: "x", count: 2001)])].allSatisfy { parsed($0) == "bad-input" }
   out["what a field shows"] = sameText(" Rina \n Sari", "Rina  Sari") == true && sameText("", "") == true && sameText(nil, "a") == nil && sameText("0812-34", "0812 34") == .some(nil) && sameText("RINA", "rina") == .some(nil)
     && sameText("Rina 2", "Rina") == false && sameText("Rina", "") == false && sameText("", "Rina") == false && sameText("0812-35", "0812 34") == false
-  out["bad acts"] = [[:], with(["verb": "press"]), with(["snap": 1]), with(["at": ["ref": -1]]), with(["at": ["ref": true]]), with(["at": ["px": [1]]]), with(["at": ["px": ["a", "b"]]]), with(["count": 3]),
-                     with(["button": "middle"]), with(["verb": "drag"]), with(["verb": "scroll", "dx": 1]), with(["verb": "scroll", "dx": 0, "dy": 1e9]),
+  out["bad acts"] = [[:], with(["verb": "press"]), with(["snap": 1]), with(["at": ["ref": -1]]), with(["at": ["ref": true]]), with(["at": ["px": [1]]]), with(["at": ["px": ["a", "b"]]]), with(["count": 4]),
+                     with(["button": "middle", "count": 2]), with(["verb": "drag"]), with(["verb": "scroll", "dx": 1]), with(["verb": "scroll", "dx": 0, "dy": 1e9]),
                      ["verb": "type", "snap": "s", "text": ""], ["verb": "type", "snap": "s", "text": String(repeating: "x", count: 2001)], ["verb": "type", "snap": "s", "text": "a\u{1B}b"],
                      ["verb": "type", "snap": "s", "text": "\u{F700}"], ["verb": "key", "snap": "s", "keys": ""], ["verb": "key", "snap": "s", "keys": "cmd+"], ["verb": "key", "snap": "s", "keys": "foo+a"]].allSatisfy { parsed($0) == "bad-input" }
   out["keys"] = parseChord("return")?.code == 36 && parseChord("Escape")?.code == 53 && parseChord("cmd+q")?.flags == .maskCommand && parseChord("arrowdown")?.code == 125
@@ -532,6 +537,7 @@ private func selfTest() -> Never {
     b.set(locked: true); out["locked"] = code { try b.check(b.run(ms: 5000)) } == "locked"
   }
   brakeTest(&out)
+  handsTest(&out, folder)
 
   do {
     let (b, r, h) = setup()
@@ -586,7 +592,8 @@ private func selfTest() -> Never {
     func deed(_ v: Json) -> String { (try? Deed(try Act(v))).map { "\($0)" } ?? "no" }
     out["what goes behind"] = deed(act) == "press" && deed(with(["button": "right"])) == "menu" && deed(with(["verb": "fill", "text": "a"])) == "fill(\"a\")" && deed(["verb": "type", "snap": "s", "text": "a"]) == "type(\"a\")"
       && deed(with(["verb": "scroll", "dx": 0, "dy": -50])) == "scroll(dx: 0.0, dy: -50.0)" && deed(with(["verb": "scroll", "dx": 3, "dy": 0])) == "scroll(dx: 3.0, dy: 0.0)"
-    out["what does not go behind"] = [with(["count": 2]), with(["hold": ["shift"]]), with(["at": ["px": [1, 2]]]), with(["verb": "hover"]), with(["verb": "drag", "to": ["ref": 1]]), ["verb": "draw", "snap": "s", "strokes": [[[1, 1], [2, 2]]]]]
+      && deed(["verb": "key", "snap": "s", "keys": "right", "times": 5]).hasSuffix("times: 5)") && deed(with(["verb": "scroll", "edge": "top"])).hasPrefix("goal(") && deed(with(["verb": "scroll", "until": ["name": "a"]])).hasPrefix("until(")
+    out["what does not go behind"] = [with(["count": 2]), with(["count": 3]), with(["button": "middle"]), with(["ms": 500]), ["verb": "key", "snap": "s", "keys": "a", "ms": 500], with(["hold": ["ctrl"]]), with(["verb": "scroll", "dx": 0, "dy": 5, "hold": ["cmd"]]), with(["hold": ["shift"]]), with(["at": ["px": [1, 2]]]), with(["verb": "hover"]), with(["verb": "drag", "to": ["ref": 1]]), ["verb": "draw", "snap": "s", "strokes": [[[1, 1], [2, 2]]]]]
       .allSatisfy { v in parsed(v) == "ok" && code { _ = try Deed(try Act(v)) } == "bad-input" }
   }
   for (name, type, pid) in [("move", CGEventType.mouseMoved, Int64(1)), ("press", .rightMouseDown, 1), ("move without a sender", .mouseMoved, 0)] {

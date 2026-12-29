@@ -85,7 +85,7 @@ final class Helper {
     let search = v["m"] as? String == "find" ? Result { try Wish(v) } : nil
     let pin = Result { try self.pin(v) }, named = v["m"] as? String == "front" && v["behind"] is String
     // A search has its wait and a last round.
-    let run = brake.run(ms: search == nil ? drawingMs(v) ?? 8_000 : min(4_000, UInt64((try? search?.get())?.wait ?? 0) + 1_500), behind: named ? 0 : (try? pin.get())?.pid) // the dashboard gives up after 9 seconds; nothing may happen after that
+    let run = brake.run(ms: search == nil ? drawingMs(v) ?? 8_000 + holdingMs(v) : min(4_000, UInt64((try? search?.get())?.wait ?? 0) + 1_500), behind: named ? 0 : (try? pin.get())?.pid) // the dashboard gives up after 9 seconds; nothing may happen after that
     func on(_ q: DispatchQueue?, sent: @escaping () -> Void = {}, _ f: @escaping () throws -> Json) {
       let job = {
         do { if q === self.work { self.eyes.may = { [brake = self.brake] in try brake.check(run) }; self.eyes.pin = try pin.get() }; if c.send(try f().merging(["id": id, "ok": true]) { $1 }) { sent() } } catch let first as Refused {
@@ -96,6 +96,7 @@ final class Helper {
           if let near = e.near { out["near"] = near }
           if e.second { out["end"] = "to" }
           if e.began { out["began"] = true }
+          if e.partly { out["partly"] = true }
           if let app = e.app { out["app"] = app }
           c.send(out)
         } catch { c.send(["id": id, "ok": false, "code": Reason.helper.rawValue, "message": error.localizedDescription]) }
@@ -232,11 +233,12 @@ final class Helper {
       let left = try engine.send(deed, to: aim, still: fits, may: { [brake] in try brake.check(run) }, deadlineNs: run.deadlineNs)
       began = left || engine.began
       if left, act.verb == .type || act.verb == .fill { typed = act.text.unicodeScalars.count }
-      watch.step = engine.step
+      if left, act.verb == .key, act.times > 1 { typed = act.times }
+      watch.step = engine.step; watch.found = engine.found
       let verdict = try judged(watch, left: left, run)
       var done = false
       if case .done = verdict { done = true }
-      if fieldRoles.contains(aim.role), act.verb == .fill || act.verb == .select || (act.verb == .click && !act.right && done) { eyes.went(into: aim) }
+      if fieldRoles.contains(aim.role), act.verb == .fill || act.verb == .select || (act.verb == .click && act.button != .right && done) { eyes.went(into: aim) }
       var out = try answer(verdict, act, typed: typed)
       if act.verb != .fill { out["confirmed"] = done } // for a dashboard that does not know `outcome` yet
       return out
@@ -294,12 +296,14 @@ final class Helper {
     guard v["around"] == nil || around?.isEmpty == false else { throw bad("What is around the target cannot be empty.") }
     func fits(_ look: Look) -> Bool { look.hash == expect && (around == nil || look.around == around) }
     let gap = try gapMs(v["gapMs"]), front = eyes.pin == nil, deed = front && !act.isControl ? nil : try Deed(act, front: front)
+    var judgedAt: CGPoint?
     try ready(run)
     func same() throws -> Look {
       try noQuestion()
       let look = try eyes.look(act)
       if look.secure { throw Refused(.secure, "This is a password field.") }
       guard fits(look) else { throw Refused(.changed, "The screen changed.") }
+      judgedAt = look.at
       return look
     }
     func still(dragging: Bool, at start: CGPoint? = nil) throws {
@@ -333,10 +337,13 @@ final class Helper {
           if to != from { try go("click", to, hold: ["shift"]) }
         case let .drag(from, to): try go("drag", from, to: to)
         case let .clicks(points): for (i, p) in points.enumerated() { try go("click", p, hold: i == 0 ? [] : ["cmd"]); began = true }
+        case let .wheel(dx, dy):
+          let one = try Act(["verb": "scroll", "snap": act.snap, "at": ["ref": 0], "dx": dx, "dy": dy, "hold": act.raw["hold"] ?? [String]()] as Json)
+          try hands.perform(one, at: judgedAt, to: nil, run: run, again: {}, still: { _ in try still(dragging: true, at: judgedAt) })
         }
       } catch var e as Refused { e.began = began || hands.began; throw e }
     }
-    let types = act.verb == .type || act.verb == .fill, changed = Refused(.changed, "The screen changed.")
+    let types = act.verb == .type || act.verb == .fill || (act.verb == .key && act.times > 1), changed = Refused(.changed, "The screen changed.")
     func watch() throws -> Watched { try eyes.watch(act) { [brake] in try brake.check(run) } }
     if let deed {
       // A probe or a quick look does not see that a list has put another row on the same button, so the full look comes after the proof.
@@ -369,7 +376,7 @@ final class Helper {
     }
     var over = false
     do {
-      try hands.perform(act, at: look.at, to: look.to, run: run, again: again, still: { if before == nil { before = try watch() }; try still(dragging: $0) }, field: Field(ready: inField),
+      try hands.perform(act, at: look.at, to: look.to, run: run, again: again, still: { if before == nil { before = try watch() }; try still(dragging: $0) }, waits: { try eyes.waits() }, field: Field(ready: inField),
                         pen: Pen(lines: look.lines, gapMs: gap, start: { try still(dragging: false, at: $0) }))
       over = true
       guard let before else { throw Refused(.helper, "The step was sent, but nothing was read before it.") }

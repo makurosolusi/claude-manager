@@ -371,6 +371,11 @@ private func goalCases() {
 
   let rows = Goal.rows(["Ada", "Ben  B"])
   check("40 rows that were to be picked", [("both, in any order", shows(rows, .rows([["Ben", "Ben B"], ["Ada", "Ada A"]])) == .done(.goal)), ("one more", shows(rows, .rows([["Ada"], ["Ben B"], ["Cid"]])) == .other), ("one less", shows(rows, .rows([["Ada"]])) == .other), ("one of them twice", shows(rows, .rows([["Ada"], ["Ada"]])) == .other), ("none", shows(rows, .rows([])) == .other), ("not readable", shows(rows, nil) == .sent)])
+
+  func bar(_ n: Double) -> Shown { .number(n, min: 0, max: 1) }
+  let bottom = Goal.edge(.bottom), top = Goal.edge(.top)
+  check("41 a scroll to an edge or to a name", [("at the bottom", shows(bottom, bar(1), before: bar(0)) == .done(.goal)), ("at the top", shows(top, bar(0), before: bar(1)) == .done(.goal)), ("half way", shows(bottom, bar(0.5), before: bar(0)) == .other), ("the other end", shows(top, bar(1), before: bar(1)) == .other), ("no bar to read", shows(bottom, nil) == .sent),
+    ("in view", shows(.inView, .inView(true)) == .done(.goal)), ("not in view", shows(.inView, .inView(false)) == .other), ("nobody says", shows(.inView, nil) == .sent)])
 }
 
 func judgeTest() -> Never {

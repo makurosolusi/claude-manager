@@ -60,6 +60,7 @@ private final class Program {
           case let .mark(a, b): self.hands.append("mark \(Int(a.x))-\(Int(b.x))")
           case let .drag(a, b): self.hands.append("drag \(Int(a.x))-\(Int(b.x))")
           case let .clicks(all): self.hands.append("clicks \(all.count)")
+          case let .wheel(dx, dy): self.hands.append("wheel \(Int(dx)),\(Int(dy))")
           }
           onHand(move)
         }

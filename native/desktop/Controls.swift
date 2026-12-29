@@ -3,8 +3,8 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// The pointer, for a control in front.
-enum Hand { case mark(from: CGPoint, to: CGPoint), drag(from: CGPoint, to: CGPoint), clicks([CGPoint]) }
+/// The pointer, for a control in front. `wheel`: over the place that was judged, in points.
+enum Hand { case mark(from: CGPoint, to: CGPoint), drag(from: CGPoint, to: CGPoint), clicks([CGPoint]), wheel(dx: Double, dy: Double) }
 
 private let listRoles: Set<String> = [kAXTableRole, kAXOutlineRole, kAXListRole]
 private let popUpRoles: Set<String> = [kAXPopUpButtonRole, kAXMenuButtonRole]
@@ -17,7 +17,7 @@ func controlAt(_ roles: [String], for goal: Goal) -> Int? {
   case .value(.moment): return roles.firstIndex(where: dateRoles.contains)
   case .value: return roles.firstIndex(where: numberRoles.contains)
   case .rows: return roles.firstIndex { listRoles.contains($0) || popUpRoles.contains($0) }
-  case .marked: return nil
+  case .marked, .edge, .inView: return nil
   }
 }
 
@@ -72,6 +72,7 @@ struct Control {
       if popUpRoles.contains(role(el)) { return value().map { .rows([[$0]]) } }
       guard let rows = chosen() else { return nil }
       return .rows(rows.count > shownRowsMax ? rows.map { _ in [] } : rows.map(names))
+    case .edge, .inView: return nil // no control shows it: Witness.swift reads the scroll bar and what was found
     }
   }
 
@@ -200,12 +201,13 @@ extension BehindEngine {
     case let .value(.moment(want)): return try set(want, aim, still, deadlineNs)
     case let .value(to): return try set(to, aim, still, deadlineNs)
     case let .rows(names): return try popUpRoles.contains(aim.role) ? pickValue(names, aim, still, deadlineNs) : pick(names, aim, still, deadlineNs)
+    case .edge, .inView: throw Refused(.helper, "This is a scroll, not a control.")
     }
   }
 
   private func control(_ aim: Aim) -> Control { Control(el: aim.el, read: calls.read) }
   /// Whether the pointer may try: only in front, where `aim` has a hand.
-  private func byHand(_ move: Hand, _ aim: Aim) throws {
+  func byHand(_ move: Hand, _ aim: Aim) throws {
     guard let hand = aim.hand else { return }
     do { try hand(move); began = true } catch let e as Refused { began = began || e.began; throw e }
   }

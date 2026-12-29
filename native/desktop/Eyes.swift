@@ -132,8 +132,9 @@ class Eyes {
     /// Made of a pinned window: good only for steps behind.
     let behind: Bool
   }
-  /// What the last full look judged. `hit` is what macOS named at the point, `e` what gets pressed; for keys only `keyed` and `command` count.
-  private struct Judged { var hit: AXUIElement?, e: Element?, point = CGPoint.zero, keyed: Keyed?, command: Command? }
+  /// What the last full look judged. `hit` is what macOS named at the point, `e` what gets pressed, `drop` the end of a drag; for keys only
+  /// `keyed` and `command` count, and `e` is the window when a shortcut goes to it because nothing in it has the keyboard.
+  private struct Judged { var hit: AXUIElement?, e: Element?, point = CGPoint.zero, keyed: Keyed?, command: Command?, drop: Element? }
   private let camera: Camera, fields = SecureFields(), lock = NSLock()
   /// The agent's own look and the last one of `find`, each with its own id. What forgets one forgets both.
   private var kept: Kept?, found: Kept?, judged = Judged(), judgedIn: Front? // the last two belong to the work queue
@@ -302,7 +303,7 @@ class Eyes {
       json["target"] = target(hit.e, front, secure: secure); places.append(rect(hit.e.frame ?? .zero))
       if let q = act.to {
         let drop = try find(q, snap, front)
-        to = drop.point; secure = secure || drop.secure
+        judged.drop = drop.e; to = drop.point; secure = secure || drop.secure
         json["to"] = target(drop.e, front, secure: drop.secure); places.append(rect(drop.e.frame ?? .zero))
       }
       if crop, let crop = snap.whole.flatMap({ cropped($0.image, around: (hit.e.frame ?? .zero).intersection($0.scene.area), point: hit.point, area: $0.scene.area) }) { json["crop"] = crop }
@@ -311,7 +312,10 @@ class Eyes {
     } else {
       // Keys go to the focused element, which must belong to the window in front (Spotlight, for one, takes them away from it).
       if let f = focus { guard owner(of: f.el) == front.pid else { throw changed } }
-      if pin != nil && focus == nil { throw Refused(.notFound, "Nothing in this window has the keyboard.") }
+      if pin != nil && focus == nil {
+        guard act.chord?.isForWindow == true, isKeyWindow(front) else { throw Refused(.notFound, "Nothing in this window has the keyboard.") }
+        judged.e = Element(front.window)
+      }
       json["target"] = focus.map { target($0, front, secure: secure) }
         ?? ["role": "", "subrole": "", "name": "", "help": "", "row": [], "context": [front.title], "secure": secure, "trash": false]
       places.append(rect(focus?.frame ?? .zero))
@@ -354,13 +358,16 @@ class Eyes {
     let gets = newestKeys(behind: pin != nil, chromeLike: { world.whole.isChromeLike(front.pid) }, refresh: { refresh(front.pid, window: front.frame) }) { keys(front) }
     let focus = element(gets)
     do { if try secureInputOn() || isSecret([focus ?? judged.keyed?.el]) { throw passwordField } } catch let e as Refused where dragging && e.code == .helper {} // no key goes out
-    if dragging { return }
+    if dragging {
+      if act.verb == .scroll, let start { try noneOver(start, snap) } // what is scrolled moves, the pointer does not
+      return
+    }
     if act.verb == .choose {
       guard let was = judged.command, let e = Element(was.el), e.title == clean(was.title), e.enabled == was.enabled else { throw changed }
       return
     }
     guard act.at != nil || start != nil else {
-      guard judged.keyed.map({ $0.stands(gets, says: saysFocused) }) ?? (focus == nil) else { throw changed }
+      guard judged.keyed.map({ $0.stands(gets, says: saysFocused) }) ?? (focus == nil && (pin == nil || isKeyWindow(front))) else { throw changed }
       // The same menu item can turn into another command, as "Undo Typing" into "Undo Delete". In front, the keys themselves go out.
       if pin != nil, let was = judged.command { guard let e = Element(was.el), e.title == was.title, e.enabled == was.enabled else { throw changed } }
       return
@@ -383,6 +390,11 @@ class Eyes {
     try noneOver(judged.point, snap)
     let under = try hit(judged.point)
     guard same(under, judged.hit) || reached(was.el, by: under, around: []) == .itself else { throw changed }
+  }
+
+  /// Whether the end of a drag is still where it was judged, while the drag waits over it.
+  func waits() throws {
+    guard let was = judged.drop, let e = Element(was.el), near(e.frame ?? .zero, was.frame ?? .zero) else { throw changed }
   }
 
   /// Reads anew each time what `settle` compares, in so many seconds; nil while there is no window in front. The trial gives a made-up one.
@@ -444,7 +456,13 @@ class Eyes {
     if var before, before.window == front.id, CFEqual(before.el, el) { before.command = judged.command; return before }
     let role = roleOf(el)
     guard axFrame(el) != nil || role == kAXMenuItemRole else { throw changed } // an item of a closed menu has no place
-    return Aim(pid: front.pid, window: front.id, role: role, web: rolesUp(el).contains { $0.role == "AXWebArea" }, el: el, command: judged.command)
+    return Aim(pid: front.pid, window: front.id, role: role, web: CFEqual(el, front.window) ? hasPage(el) : rolesUp(el).contains { $0.role == "AXWebArea" }, el: el, command: judged.command)
+  }
+  /// Whether a window shows a web page, which may use a shortcut itself.
+  private func hasPage(_ window: AXUIElement) -> Bool {
+    var hit = false
+    walk([window], limit: 400, ms: 150) { hit = $0.role == "AXWebArea"; return !hit }
+    return hit
   }
   /// The engine gave this field the keyboard.
   func went(into field: Aim) { entered = field }
@@ -453,6 +471,8 @@ class Eyes {
 
   /// Who gets the keys: in front whatever macOS names.
   private func keys(_ front: Front) -> Keys { pin.map { whoGetsKeys(of: $0.pid, in: front.window) } ?? focused().map(Keys.element) ?? .nobody }
+  /// Whether the program sends its keys to this window.
+  private func isKeyWindow(_ front: Front) -> Bool { axElement(axValue(front.root, kAXFocusedWindowAttribute)).map { CFEqual($0, front.window) } == true }
   private func element(_ keys: Keys) -> AXUIElement? { if case let .element(el) = keys { return el }; return nil }
   private func same(_ a: AXUIElement?, _ b: AXUIElement?) -> Bool { if let a, let b { return CFEqual(a, b) }; return a == nil && b == nil }
   private func hit(_ p: CGPoint) throws -> AXUIElement {

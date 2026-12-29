@@ -5,8 +5,8 @@ import Carbon.HIToolbox
 
 /// How long a program may take to show that a field has the keys or a text is selected.
 private let showsNs: UInt64 = 300_000_000
-private let cannotScroll = Refused(.notFound, "This can't be scrolled from behind. Leave out --behind.")
-private let cannotScrollPage = Refused(.notFound, "A web page can't be scrolled from behind. Use `claude-manager browser` for the page, or leave out --behind in this window.")
+let cannotScroll = Refused(.notFound, "This can't be scrolled from behind. Leave out --behind.")
+let cannotScrollPage = Refused(.notFound, "A web page can't be scrolled from behind. Use `claude-manager browser` for the page, or leave out --behind in this window.")
 
 /// The macOS calls the engine needs, so that a test can stand in for them.
 struct BehindCalls {
@@ -30,6 +30,8 @@ struct BehindCalls {
   var words: (pid_t) throws -> Set<String>
   /// Where a part of a field's text is drawn.
   var bounds: (AXUIElement, CFRange) -> CGRect? = textBounds
+  /// How a name is looked for.
+  var listing = ListingCalls.macOS
 }
 private func textBounds(_ el: AXUIElement, _ range: CFRange) -> CGRect? {
   var range = range, box = CGRect.zero, v: CFTypeRef?
@@ -47,8 +49,8 @@ final class BehindEngine: Background {
   /// Of the last step, and only for the work queue: whether anything went out, and how much text surely did.
   var began = false
   private var typed = 0
-  /// How far a control went at once in the last step.
-  var step: Double?
+  /// How far a control went at once in the last step, and what a scroll found.
+  var step: Double?, found: AXUIElement?
   /// The clipboard words of the program, kept while the same window is worked in. Only for the work queue.
   private var known: (pid: pid_t, window: CGWindowID, words: Set<String>)?
   /// Its brake. Never asked under the lock, which `cancel` takes: it may have to wait for macOS.
@@ -73,7 +75,7 @@ final class BehindEngine: Background {
   }
 
   func send(_ deed: Deed, to aim: Aim, still: () throws -> Void, may: @escaping () throws -> Void, deadlineNs: UInt64) throws -> Bool {
-    began = false; typed = 0; step = nil; self.may = may
+    began = false; typed = 0; step = nil; found = nil; self.may = may
     do {
       switch deed {
       case .press:
@@ -83,37 +85,49 @@ final class BehindEngine: Background {
       case .menu: return try act(kAXShowMenuAction, "The element has no menu.", aim, still, deadlineNs)
       case let .fill(text): return try fill(text, aim, still, deadlineNs)
       case let .type(text): return try type(text, aim, still, deadlineNs)
-      case let .key(c):
-        // Select All in the menu is switched off while the program is not in front.
-        if c.key == "a", c.flags == .maskCommand, fieldRoles.contains(aim.role), calls.settable(aim.el, kAXSelectedTextRangeAttribute) == true, let text = value(aim.el) {
-          let whole = try axRange(CFRange(location: 0, length: text.utf16.count))
-          try still()
-          return try left(deadlineNs) { calls.set(aim.el, kAXSelectedTextRangeAttribute, whole) }
+      case let .key(c, times):
+        for _ in 1..<times {
+          guard try press(c, aim, still, deadlineNs) else { return false }
+          typed += 1
+          try pause(timesGapMs, deadlineNs)
         }
-        // Keys sent to a program behind do not reach its menus, so the judged item itself is pressed. A web page may use the keys itself.
-        if let item = aim.command, !aim.web, c.key.count == 1, c.flags.contains(.maskCommand), !c.flags.contains(.maskSecondaryFn) {
-          guard !item.ofMacOS else { throw bad("This command belongs to macOS, not to the program. Leave out --behind.") }
-          guard item.enabled else { throw Refused(.disabled, "This menu command is switched off now. Try it in front, without --behind.") }
-          try noClipboard(item.el, aim)
-          try still()
-          return try left(deadlineNs) { calls.act(item.el, kAXPressAction) }
-        }
-        try still()
-        try key(c.code, c.flags, aim.pid, deadlineNs)
+        return try press(c, aim, still, deadlineNs)
       case let .scroll(dx, dy): return try scroll(dx, dy, aim, still, deadlineNs)
+      case let .goal(.edge(edge)): return try scroll(to: edge, aim, still, deadlineNs)
       case let .goal(goal): return try reach(goal, aim, still, deadlineNs)
+      case let .until(name): return try scroll(until: name, aim, still, deadlineNs)
       case let .choose(path): return try choose(path, aim, still, deadlineNs)
       }
-      return true
     } catch var e as Refused {
       e.began = began
       switch deed {
       case .type: e.typed = typed
       case .fill where !aim.web: e.typed = typed
+      case let .key(_, times) where times > 1: e.typed = typed
       default: break
       }
       throw e
     }
+  }
+
+  private func press(_ c: Chord, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+    // Select All in the menu is switched off while the program is not in front.
+    if c.key == "a", c.flags == .maskCommand, fieldRoles.contains(aim.role), calls.settable(aim.el, kAXSelectedTextRangeAttribute) == true, let text = value(aim.el) {
+      let whole = try axRange(CFRange(location: 0, length: text.utf16.count))
+      try still()
+      return try left(deadlineNs) { calls.set(aim.el, kAXSelectedTextRangeAttribute, whole) }
+    }
+    // Keys sent to a program behind do not reach its menus, so the judged item itself is pressed. A web page may use the keys itself.
+    if let item = aim.command, !aim.web, c.key.count == 1, c.flags.contains(.maskCommand), !c.flags.contains(.maskSecondaryFn) {
+      guard !item.ofMacOS else { throw bad("This command belongs to macOS, not to the program. Leave out --behind.") }
+      guard item.enabled else { throw Refused(.disabled, "This menu command is switched off now. Try it in front, without --behind.") }
+      try noClipboard(item.el, aim)
+      try still()
+      return try left(deadlineNs) { calls.act(item.el, kAXPressAction) }
+    }
+    try still()
+    try key(c.code, c.flags, aim.pid, deadlineNs)
+    return true
   }
 
   // MARK: through Accessibility
@@ -285,16 +299,18 @@ final class BehindEngine: Background {
 
   // MARK: scrolling
 
-  private typealias Bar = (el: AXUIElement, new: Double)
+  /// A scroll bar that can be set: where it stands (0 to 1), and how many points of its area are out of view and in view. `isGuess`: nobody tells how many are out of view.
+  typealias Bar = (el: AXUIElement, now: Double, hidden: Double, seen: Double, isGuess: Bool)
 
   /// Moves the scroll bars themselves: a wheel event does nothing in a window behind. Every bar is found before the first one moves.
   private func scroll(_ dx: Double, _ dy: Double, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
     guard dx != 0 || dy != 0 else { throw bad("There is nothing to scroll.") }
     guard !aim.web else { throw cannotScrollPage } // the bar found there may be the page's, not that of a list inside it
-    var bars: [Bar] = []
-    for (points, way, vertical) in [(dy, dy > 0 ? "down" : "up", true), (dx, dx > 0 ? "right" : "left", false)] where points != 0 {
-      guard let found = try bar(points, way, vertical: vertical, from: aim.el) else { throw cannotScroll }
-      bars.append(found)
+    var bars: [(el: AXUIElement, new: Double)] = []
+    for (points, edge) in [(dy, dy > 0 ? Edge.bottom : .top), (dx, dx > 0 ? .right : .left)] where points != 0 {
+      guard let bar = try bar(vertical: edge.isVertical, from: aim.el) else { throw cannotScroll }
+      guard abs(edge.place - bar.now) * bar.hidden >= 0.5 else { throw isAtEnd(edge) }
+      bars.append((bar.el, min(1, max(0, bar.now + points / bar.hidden))))
     }
     for bar in bars {
       try still()
@@ -303,26 +319,25 @@ final class BehindEngine: Background {
     return true
   }
 
-  /// The bar that moves what the element lies in and where it is to go (0 to 1); nil when there is none.
-  private func bar(_ points: Double, _ way: String, vertical: Bool, from el: AXUIElement) throws -> Bar? {
-    let late = Late.count, name = vertical ? kAXVerticalScrollBarAttribute : kAXHorizontalScrollBarAttribute
-    func role(_ el: AXUIElement) -> String? { calls.read(el, kAXRoleAttribute) as? String }
-    func length(_ el: AXUIElement) -> Double? { calls.frame(el).map { vertical ? $0.height : $0.width } }
-    func longest(_ of: AXUIElement, _ attribute: String) -> Double? { axElements(calls.read(of, attribute)).filter { role($0) != kAXScrollBarRole }.compactMap(length).max() }
+  func isAtEnd(_ edge: Edge) -> Refused { Refused(.notFound, "This is already scrolled all the way \([.top: "up", .bottom: "down", .left: "left", .right: "right"][edge]!).") }
 
+  /// The bar that moves what the element lies in; nil when there is none that can be set.
+  func bar(vertical: Bool, from el: AXUIElement) throws -> Bar? {
+    let late = Late.count, name = vertical ? kAXVerticalScrollBarAttribute : kAXHorizontalScrollBarAttribute
     var next: AXUIElement? = el
     for _ in 0..<200 { // as `rolesUp`: a web page can be very deep
       guard let area = next else { break }
-      if role(area) == kAXScrollAreaRole, let bar = axElement(calls.read(area, name)) {
+      if calls.read(area, kAXRoleAttribute) as? String == kAXScrollAreaRole, let bar = axElement(calls.read(area, name)) {
         guard let settable = calls.settable(bar, kAXValueAttribute) else { throw noAnswer }
         if settable {
-          let old = place(bar), seen = length(area), whole = longest(area, kAXContentsAttribute) ?? longest(area, kAXChildrenAttribute)
+          let now = place(bar), seen = calls.frame(area).map { Double(vertical ? $0.height : $0.width) }, whole = contentLength(of: area, vertical: vertical, value: calls.read, frame: calls.frame)
+          // The lines of a list need not tell how long it is. A bar that is on does tell that there is more: then one view of it is taken for the rest.
+          let isOn = boolean(calls.read(bar, kAXEnabledAttribute)) == true
           guard Late.count == late else { throw noAnswer }
-          guard let old, let seen, let whole else { throw cannotScroll }
-          let hidden = whole - seen
-          guard hidden >= 1 else { throw Refused(.notFound, "There is nothing to scroll there: all of it is in view.") }
-          guard (points > 0 ? 1 - old : old) * hidden >= 0.5 else { throw Refused(.notFound, "This is already scrolled all the way \(way).") }
-          return (bar, min(1, max(0, old + points / hidden)))
+          guard let now, let seen, whole != nil || isOn else { throw cannotScroll }
+          let hidden = (whole ?? 0) - seen
+          guard hidden >= 1 || isOn else { throw Refused(.notFound, "There is nothing to scroll there: all of it is in view.") }
+          return (bar, now, hidden >= 1 ? hidden : seen, seen, hidden < 1)
         }
       }
       // One that did not answer may have been the right one; the next would move something else.
@@ -332,7 +347,7 @@ final class BehindEngine: Background {
     guard Late.count == late else { throw noAnswer }
     return nil
   }
-  private func place(_ bar: AXUIElement) -> Double? { (calls.read(bar, kAXValueAttribute) as? Double).flatMap { (0...1).contains($0) ? $0 : nil } }
+  func place(_ bar: AXUIElement) -> Double? { (calls.read(bar, kAXValueAttribute) as? Double).flatMap { (0...1).contains($0) ? $0 : nil } }
 
   // MARK: typing
 

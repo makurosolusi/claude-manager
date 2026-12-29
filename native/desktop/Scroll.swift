@@ -1,0 +1,119 @@
+// Scrolls to an edge, or until a name lies in view. The scroll bar is set where there is one; in front the wheel does it elsewhere.
+import AppKit
+
+private let setsMax = 10, wheelsMax = 30, viewsMax = 40
+/// What a program needs to draw after a scroll. A list that loads more does it then.
+private let settlesMs = 100
+/// The last part of the time stays for the answer: whoever searches longer would get none.
+private let spareNs: UInt64 = 1_700_000_000
+/// How many elements are looked at to see whether anything moved.
+private let marksMax = 40
+
+extension BehindEngine {
+  // MARK: to an edge
+
+  func scroll(to edge: Edge, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+    // The bar found from a web page may be the page's, not that of a list inside it.
+    if aim.web, aim.hand == nil { throw cannotScrollPage }
+    if !aim.web, let bar = try bar(vertical: edge.isVertical, from: aim.el) {
+      func isThere() -> Bool { place(bar.el).map { sameNumber($0, edge.place) } == true }
+      if isThere() { throw isAtEnd(edge) }
+      for _ in 0..<setsMax {
+        try still()
+        guard try left(deadlineNs, { calls.set(bar.el, kAXValueAttribute, edge.place as CFNumber) }) else { return false }
+        guard try comes(deadlineNs, isThere) else {
+          if place(bar.el) == bar.now { break } // it takes no value
+          continue
+        }
+        try pause(settlesMs, deadlineNs)
+        if isThere() { return true }
+      }
+    }
+    guard aim.hand != nil else {
+      if began { return true } // the judge reads where it stands
+      throw cannotScroll
+    }
+    let far = edge.place == 1 ? scrollMax : -scrollMax
+    var quiet = 0, wheels = 0
+    while quiet < 2, wheels < wheelsMax, nowNs() + spareNs < deadlineNs {
+      wheels += 1
+      quiet = try wheel(edge.isVertical ? .wheel(dx: 0, dy: far) : .wheel(dx: far, dy: 0), aim, still, deadlineNs) ? 0 : quiet + 1
+    }
+    return true
+  }
+
+  /// Whether anything moved.
+  private func wheel(_ move: Hand, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+    let old = marks(aim.el)
+    try still()
+    try byHand(move, aim)
+    try pause(settlesMs, deadlineNs)
+    return marks(aim.el) != old
+  }
+  /// Where the element and the first things in it lie.
+  private func marks(_ el: AXUIElement) -> [CGRect] {
+    var all = [el], at = 0
+    while at < all.count, all.count < marksMax { all += axElements(calls.read(all[at], kAXChildrenAttribute)); at += 1 }
+    return all.prefix(marksMax).compactMap(calls.frame)
+  }
+
+  // MARK: until a name
+
+  /// Looks in what the element is scrolled in, or in the whole window. What is there already only comes into view; a list that makes its rows as
+  /// they come near goes down one view at a time.
+  func scroll(until name: Named, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+    let up = try answered { climb(aim.el) }
+    guard let area = (up.first { $0.role == kAXScrollAreaRole } ?? up.last)?.el, let view = calls.frame(area) else { throw cannotScroll }
+    var seen: [Seen] = [], wasCut = false, quiet = 0
+    /// `whole`: also what is scrolled away.
+    func look(whole: Bool) throws -> AXUIElement? {
+      let got = try gathered([Root(el: area, clip: whole ? .infinite : view, first: false)], [name], whole: whole, calls.listing) { try goesOn(deadlineNs) }
+      let hits = matches(name, got.seen)
+      seen = got.seen; wasCut = wasCut || !got.complete
+      guard name.nth != nil || hits.count < 2 else { throw Refused(.ambiguous, "More than one has this name.", near: hits.prefix(8).map(\.near)) }
+      guard hits.count >= name.nth ?? 1 else { return nil }
+      // There may be a second one in the part nobody saw.
+      guard got.complete else { throw Refused.partly(hits) }
+      return hits[(name.nth ?? 1) - 1].el
+    }
+    /// One view further. False: nothing moved.
+    func down() throws -> Bool {
+      if !aim.web, let bar = try? bar(vertical: true, from: aim.el) {
+        guard (1 - bar.now) * bar.hidden >= 0.5 else { return false }
+        try still()
+        // Of a list that does not tell its length the views share the whole way, so that no part is jumped over that could have been read.
+        let new = min(1, bar.now + (bar.isGuess ? 1 / Double(viewsMax) : bar.seen * 0.9 / bar.hidden))
+        _ = try left(deadlineNs) { calls.set(bar.el, kAXValueAttribute, new as CFNumber) }
+        guard try comes(deadlineNs, { place(bar.el) != bar.now }) else { return false }
+        try pause(settlesMs, deadlineNs)
+        return true
+      }
+      guard aim.hand != nil else { return false }
+      return try wheel(.wheel(dx: 0, dy: view.height * 0.9), aim, still, deadlineNs)
+    }
+
+    var hit = try look(whole: true), views = 0
+    while hit == nil, quiet < 2, views < viewsMax, nowNs() + spareNs < deadlineNs {
+      views += 1
+      quiet = try down() ? 0 : quiet + 1
+      if quiet == 0 { hit = try look(whole: name.nth != nil) }
+    }
+    guard let hit else {
+      let end = began ? " The list stays where the search ended." : "", cut = wasCut || quiet < 2 ? " Not all of it could be read." : ""
+      throw Refused(.notFound, "Nothing there has this name.\(cut)\(end)", near: nearby(name, seen))
+    }
+    found = hit
+    func isThere() -> Bool { liesInView(hit, value: calls.read, frame: calls.frame) == true }
+    if isThere() { return true }
+    try bringIntoView(hit, FarCalls(value: calls.read, frame: calls.frame, act: { [self] el, action in noting(calls.act(el, action)) }, set: { [self] el, name, value in noting(calls.set(el, name, value)) })) {
+      try still()
+      try goesOn(deadlineNs)
+    }
+    _ = try comes(deadlineNs, isThere)
+    return true
+  }
+  private func noting(_ answer: AXError) -> AXError {
+    if answer == .success { began = true }
+    return answer
+  }
+}
