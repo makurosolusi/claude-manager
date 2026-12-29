@@ -2,7 +2,7 @@ import { PAGE_LOAD_MS } from "./browser.goto.ts";
 import { runPlan, said, type Plan } from "./browser.qc.batch.ts";
 import { ThemeContrast } from "./browser.qc.contrast.ts";
 import { PHONE, type Phone } from "./browser.qc.device.ts";
-import { readConsole, readRequests, type ConsoleEntry, type Fault, type Gap, type PageRequest } from "./browser.qc.faults.ts";
+import { readConsole, readRequests, unanswered, type ConsoleEntry, type Fault, type Gap, type PageRequest } from "./browser.qc.faults.ts";
 import { QcStop, type QcRig } from "./browser.qc.guard.ts";
 import { beginScript, endScript, lookScript, MOVED, suspectsScript, viewScript, type PageEnd, type PageLook, type PageStart, type Theme } from "./browser.qc.page.ts";
 import { judgeOnPicture } from "./browser.qc.pixels.ts";
@@ -50,8 +50,10 @@ export async function judge(rig: QcRig, o: QcOpts, stance: Stance, before: numbe
     );
   }
 
+  const waits: (NonNullable<ViewFacts["waits"]>[number] & { theme: Theme; size: SizeName })[] = [];
   const takeView = (facts: ViewFacts, theme: Theme, size: SizeName) => {
     views.push({ theme, size, screen: screenOf(size) });
+    waits.push(...(facts.waits ?? []).map((w) => ({ ...w, theme, size })));
     found.ellipsis = Math.max(found.ellipsis, facts.ellipsis);
     found.over ??= facts.over;
     if (facts.partial) unchecked.push({ kinds: ["covered", "cut", ...(size === "phone" ? ["small" as const] : [])], why: `the end of a very long page (${size} in ${theme})`, size });
@@ -148,7 +150,10 @@ export async function judge(rig: QcRig, o: QcOpts, stance: Stance, before: numbe
   if (!page) return found.lost || NO_PAGE;
   if (!views.length) return `${found.unset ? "no view could be judged" : NO_PAGE}: ${unchecked.find((g) => g.kinds.length)?.why ?? "no view answered"}`;
 
-  const counted: QcRun["counted"] = { ellipsis: found.ellipsis, unsure: 0 };
+  const { loading, broken: dead } = found.end.pictures ?? { loading: 0, broken: [] };
+  // A picture that failed after a view had looked is a fault of that view too.
+  for (const hit of dead) faults.push(...waits.filter((w) => w.id === hit.id).map(({ below, theme, size }) => ({ ...hit, id: String(hit.id), below, theme, size })));
+  const counted: QcRun["counted"] = { ellipsis: found.ellipsis, unsure: 0, pictures: loading, requests: unanswered(logs.requests, page) };
   for (const [theme, seen] of contrast) {
     const got = await seen.result(views.filter((v) => v.theme === theme).map((v) => v.size));
     faults.push(...got.faults);

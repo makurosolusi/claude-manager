@@ -7,7 +7,12 @@ export interface QcChecks {
   run(phone: boolean): Promise<ViewFacts>;
   /** Whether it was on the first screen in one of the views so far; null when not every element was looked at. */
   onTop(el: Element): boolean | null;
+  /** How the pictures stand at the end of the check. */
+  pictures(): Promise<PicturesEnd>;
 }
+
+/** `loading`: how many are still on their way; `broken`: those that some view was still waiting for. */
+export interface PicturesEnd { loading: number; broken: Hit[] }
 
 export function qcChecks(findOver: () => PageOver | null): QcChecks {
   const CONTROLS = "a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem]";
@@ -27,13 +32,17 @@ export function qcChecks(findOver: () => PageOver | null): QcChecks {
   const css = (el: Element) => getComputedStyle(el);
   const clips = (v: string) => v === "hidden" || v === "clip";
   const isPassword = (el: Element) => el instanceof HTMLInputElement && el.type === "password";
-  const hit = (kind: HitKind, el: Element, detail = "", src?: string): Hit => {
+  const idOf = (el: Element) => {
     if (!ids.has(el)) ids.set(el, ++last);
+    return ids.get(el)!;
+  };
+  const isBelow = (el: Element) => el.getBoundingClientRect().top >= visualViewport!.height;
+  const hit = (kind: HitKind, el: Element, detail = "", src?: string): Hit => {
     const plain = /^[A-Za-z][\w-]*$/;
     const cls = [...el.classList].find((c) => plain.test(c));
     const name = el.tagName.toLowerCase() + (plain.test(el.id) ? `#${el.id}` : cls ? `.${cls}` : "");
     const said = isPassword(el) ? "" : el.getAttribute("aria-label") || (el as HTMLElement).innerText || el.getAttribute("alt") || el.getAttribute("placeholder") || el.getAttribute("title") || "";
-    return { kind, id: ids.get(el)!, name, text: said.replace(/\s+/g, " ").trim().slice(0, TEXT_MAX), detail, src, below: el.getBoundingClientRect().top >= visualViewport!.height };
+    return { kind, id: idOf(el), name, text: said.replace(/\s+/g, " ").trim().slice(0, TEXT_MAX), detail, src, below: isBelow(el) };
   };
 
   /** The part of the element its clipping ancestors leave; null when a person cannot see it at all. */
@@ -250,8 +259,27 @@ export function qcChecks(findOver: () => PageOver | null): QcChecks {
     }).map((a) => hit("small", a.el, `${Math.round(a.r - a.l)}x${Math.round(a.b - a.t)}`));
   }
 
-  async function pictures(): Promise<Hit[]> {
-    const dead = [...document.images].filter((i) => i.complete && i.currentSrc && !i.naturalWidth && shown(i));
+  /** Pictures that some view saw while they were still loading. */
+  const waited = new Set<HTMLImageElement>();
+  /** Not a lazy one nobody scrolled to, nor a dot that counts visitors. */
+  const isWaiting = (i: HTMLImageElement) => {
+    const isDot = [i.getAttribute("width"), i.getAttribute("height")].some((n) => n !== null && Number.parseInt(n) <= 1);
+    return !i.complete && i.loading !== "lazy" && !isDot && i.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  };
+  function waits(): Pick<Hit, "id" | "below">[] {
+    const all = [...document.images].filter(isWaiting);
+    for (const i of all) waited.add(i);
+    return all.map((i) => ({ id: idOf(i), below: isBelow(i) }));
+  }
+  /** The window has its own size again, so one that a view saw may be hidden by now. */
+  async function picturesEnd(): Promise<PicturesEnd> {
+    const loading = [...document.images].filter((i) => isWaiting(i) || (waited.has(i) && !i.complete)).length;
+    return { loading, broken: await broken([...waited].filter((i) => i.isConnected && (!i.checkVisibility() || shown(i)))) };
+  }
+  const pictures = () => broken([...document.images].filter((i) => shown(i)));
+
+  async function broken(among: HTMLImageElement[]): Promise<Hit[]> {
+    const dead = among.filter((i) => i.complete && i.currentSrc && !i.naturalWidth);
     const failed = await Promise.all(dead.slice(0, 50).map((i) => i.decode().then(() => false, () => true)));
     return dead.filter((_, n) => failed[n]).map((i) => hit("picture", i, "", i.currentSrc));
   }
@@ -261,6 +289,7 @@ export function qcChecks(findOver: () => PageOver | null): QcChecks {
 
   return {
     onTop: (el) => onTop && onTop.has(el),
+    pictures: picturesEnd,
     async run(phone) {
       scrollTo({ left: 0, top: 0, behavior: "instant" });
       deadline = performance.now() + BUDGET_MS;
@@ -287,7 +316,8 @@ export function qcChecks(findOver: () => PageOver | null): QcChecks {
       const partial = late();
       let wide: Hit[] = tiny ? [{ kind: "zoomed", id: 0, name: "", text: "", detail: "it has no viewport setting" }] : sideways();
       if (!tiny) for (const until = performance.now() + LATE_RESIZE_MS; wide.length && performance.now() < until; wide = sideways()) await frame();
-      return { hits: [...wide, ...hits, ...(await pictures())], ellipsis: cut.ellipsis, partial, untried: under.untried, over: over && { kind: over.kind, label: over.label } };
+      const waiting = waits(); // first: one that fails from here on is told at the end
+      return { hits: [...wide, ...hits, ...(await pictures())], waits: waiting, ellipsis: cut.ellipsis, partial, untried: under.untried, over: over && { kind: over.kind, label: over.label } };
     },
   };
 }

@@ -129,11 +129,13 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** Everything that was not judged to the end, each with the kinds it leaves open: the one place "Fine" and "Not judged" go by. */
 export function gapsOf(run: QcRun): Gap[] {
-  const { unsure, onPictures, first } = run.counted;
+  const { unsure, onPictures, first, pictures, requests } = run.counted;
   const { page, over } = run;
   return [
     ...(page.empty || page.loading ? [{ kinds: ALL_KINDS, why: "" }] : []), // each has a line of its own
     ...(over ? [{ kinds: ["covered", "contrast"] as FaultKind[], why: "" }] : []),
+    ...(pictures ? [{ kinds: ["picture"] as FaultKind[], why: `${plural(pictures, "picture")} still loading` }] : []),
+    ...(requests ? [{ kinds: ["request"] as FaultKind[], why: `${plural(requests, "request")} to its own server without an answer yet` }] : []),
     ...(unsure ? [{ kinds: ["contrast"] as FaultKind[], why: `contrast of ${plural(unsure, "text")}${onPictures === unsure ? " over pictures" : ""}${first ? `, first ${whatOf(first)}` : ""}` }] : []),
     ...(run.views.some((v) => v.size === "phone") ? [] : [{ kinds: ["small"] as FaultKind[], why: "" }]), // asked for without a phone
     ...(run.faults.some((f) => f.kind === "zoomed") ? [{ kinds: ["sideways", "small"] as FaultKind[], why: "" }] : []), // that fault says why

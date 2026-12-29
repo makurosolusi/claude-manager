@@ -28,6 +28,8 @@ export interface ViewFacts {
   partial: boolean;
   /** More was under something than could be tried to be scrolled free. */
   untried: boolean;
+  /** Pictures of this view that were still loading; `end` tells which of them turned out broken. */
+  waits?: Pick<Hit, "id" | "below">[];
   /** A dialog or a layer open over the whole page: nothing behind it was looked at for "covered". */
   over: { kind: PageOver["kind"]; label: string } | null;
 }
@@ -60,7 +62,11 @@ export interface QcRun {
   views: QcView[];
   faults: Fault[];
   /** Seen but no fault: texts with an ellipsis; texts whose contrast nobody could tell, how many of them over pictures, and the first. */
-  counted: { ellipsis: number; unsure: number; onPictures?: number; first?: Named | null };
+  counted: {
+    ellipsis: number; unsure: number; onPictures?: number; first?: Named | null;
+    /** At the end of the check: pictures still loading, and requests to the page's own server without an answer. */
+    pictures?: number; requests?: number;
+  };
   /** What lies over the whole page, so that nothing behind it could be judged. */
   over?: ViewFacts["over"];
   /** What was not judged to the end; the report calls none of those kinds fine. */

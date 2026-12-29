@@ -60,10 +60,14 @@ Object.assign(PAGES, {
   "/style": `<link rel="stylesheet" href="/late.css"><p class="faint">Styled late</p>${FRAME}`,
   "/ticker": `<p id="t">0</p><script>setInterval(()=>{t.textContent=String(Date.now())},50)</script>${FRAME}`,
   "/below": `<p>Words</p><div style="height:4000px"></div><p id="t">0</p><script>setInterval(()=>{t.textContent=String(Date.now())},50)</script>${FRAME}`,
+  "/further": `<p>Words</p><div style="height:4000px"></div><img src="/later.none" width="200" height="100" alt="The gone one"><img src="/never" width="200" height="100" alt="The slow one"><img src="/never?lazy" loading="lazy" width="200" height="100" alt="The lazy one" style="margin-top:9000px">`,
+  "/arrives": `<p>Words</p><div style="height:4000px"></div><img src="/later.svg" width="200" height="100" alt="The shop">`,
 });
-const LATE: Record<string, [number, string, string, number]> = {
+const LATE:Record<string, [number, string, string, number]> = {
   "/late.svg": [2000, `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100"/></svg>`, "image/svg+xml", 200],
   "/late.none": [2000, "none", "text/plain", 404],
+  "/later.svg": [700, `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100"/></svg>`, "image/svg+xml", 200],
+  "/later.none": [700, "none", "text/plain", 404],
   "/late.css": [1500, `.faint{${FAINT}}`, "text/css", 200],
 };
 
@@ -166,6 +170,20 @@ describe.skipIf(!chrome)("browser qc on pages that are not ready to be judged (r
       expect(r.out).toContain(`"${words}"`);
       expect(r.out).not.toContain(STILL_LOADING);
     }
+  }, SLOW_MS);
+
+  test("a picture further down is judged by how it stands at the end; one still loading then is not called fine", async () => {
+    const r = await twice("/further");
+    expect(r.out).toContain(`the picture does not load: "The gone one"`);
+    expect(r.out).toContain("Not judged: 1 picture still loading; 1 request to its own server without an answer yet");
+    expect(r.out).not.toMatch(/no broken pictures|no failed requests|The slow one|The lazy one/);
+    expect(r.out).not.toContain(STILL_LOADING + " after");
+    for (const path of ["/arrives", "/ok"]) {
+      const { out } = await twice(path);
+      expect(out).toContain("no broken pictures, no failed requests to its own server");
+      expect(out).not.toContain("Not judged");
+    }
+    expect(JSON.parse((await qc("/further", ["--session", id, "--json"])).out).counted).toMatchObject({ pictures: 1, requests: 1 });
   }, SLOW_MS);
 
   test("a first screen that never stands still is judged after a while and told; further down it does not count", async () => {

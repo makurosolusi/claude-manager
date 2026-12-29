@@ -93,6 +93,10 @@ export function readRequests(all: PageRequest[], page: PageStart, told: Set<stri
   return [...once].map(([name, r]) => ({ kind: "request" as const, id: name, name, text: "", detail: r.status ? String(r.status) : (r.error ?? ""), theme: null, size: null }));
 }
 
+/** How many requests to the page's own server have neither an answer nor an error; one that only reports does not count. */
+export const unanswered = (all: PageRequest[], page: PageStart): number =>
+  all.filter((r) => isWeb(r.url) && since(r, page) && !r.status && !r.error && r.resourceType !== "Ping" && new URL(r.url).origin === new URL(page.href).origin).length;
+
 /** Errors of this page in the console; null when an earlier page's may be among them. A blocked advert is no error of the page. */
 export function readConsole(logs: { before: number[]; console: ConsoleEntry[]; errors: ConsoleEntry[]; requests: PageRequest[] }, page: PageStart, fresh: boolean): Fault[] | null {
   const isOwn = (text: string) => !(text.match(/https?:\/\/[^\s/"')]+/g) ?? []).some((u) => isAdHost(u.replace(/^https?:\/\//, "")));

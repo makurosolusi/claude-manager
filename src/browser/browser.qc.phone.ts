@@ -114,13 +114,14 @@ export async function together(all: QcRun, { run: seen, lost, left }: PhoneSeen,
   const differ = main.same !== seen.same && o.themes.length > 1;
   const [rest, phone] = await Promise.all([main, seen].map((part) => (differ && part.same ? inBoth(part, o.themes, o.picture) : part))) as [QcRun, QcRun];
   const [most, other] = phone.counted.unsure > rest.counted.unsure ? [phone, rest] : [rest, phone];
+  const larger = (what: "ellipsis" | "pictures" | "requests") => Math.max(phone.counted[what] ?? 0, rest.counted[what] ?? 0);
   return {
     page: { ...rest.page, restless: rest.page.restless || phone.page.restless, loading: Math.max(rest.page.loading, phone.page.loading) },
     same: rest.same && phone.same,
     marks: [...new Set([...rest.marks, ...phone.marks])],
     views: o.themes.flatMap((theme) => [...phone.views, ...rest.views].filter((v) => v.theme === theme)),
     faults: [...likeThere(phone.faults, rest.faults), ...rest.faults],
-    counted: { ...most.counted, ellipsis: Math.max(most.counted.ellipsis, other.counted.ellipsis) },
+    counted: { ...most.counted, ellipsis: larger("ellipsis"), pictures: larger("pictures"), requests: larger("requests") },
     over: rest.over ?? phone.over,
     unchecked: [...gaps, ...phone.unchecked, ...rest.unchecked],
   };

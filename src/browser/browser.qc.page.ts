@@ -1,4 +1,4 @@
-import { qcChecks, type QcChecks } from "./browser.qc.checks.ts";
+import { qcChecks, type PicturesEnd, type QcChecks } from "./browser.qc.checks.ts";
 import { qcDialog } from "./browser.qc.dialog.ts";
 import { qcSuspects } from "./browser.qc.suspects.ts";
 import type { ViewFacts } from "./browser.qc.types.ts";
@@ -33,6 +33,7 @@ export interface PageLook {
 export interface PageEnd {
   /** The theme marks that had to be switched, as the page does not follow the system by itself. */
   marks: string[];
+  pictures?: PicturesEnd;
   /** This is not the page the check began on: it went elsewhere meanwhile. */
   moved?: boolean;
 }
@@ -284,7 +285,7 @@ function qcPage(key: symbol, checks: QcChecks): QcPage {
       scrollTo({ left: x, top: y, behavior: "instant" });
       if (focused instanceof HTMLElement && focused !== document.body && document.activeElement !== focused) focused.focus({ preventScroll: true });
       delete (window as unknown as Record<symbol, unknown>)[key];
-      return { marks: [...marks] };
+      return { marks: [...marks], pictures: await checks.pictures() };
     },
   };
 }
