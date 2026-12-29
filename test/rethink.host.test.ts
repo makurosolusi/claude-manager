@@ -1,0 +1,172 @@
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { WorkerView } from "../src/host/workers.types.ts";
+import { rethinkHandlers } from "../src/rethink/rethink.host.ts";
+import { startTasks } from "../src/tasks/tasks.host.ts";
+import { upsertTask } from "../src/tasks/tasks.store.ts";
+import { loopedRequest, noteText } from "./rethink.fixture.ts";
+import { callLine, fakeReg, MID, resultLine, worker } from "./tasks.fixture.ts";
+
+const dirs: string[] = [];
+const stops: (() => void)[] = [];
+const savedHome = process.env.CLAUDE_MANAGER_HOME;
+beforeAll(() => { process.env.CLAUDE_MANAGER_HOME = temp(); }); // the track record is read from here: there is none
+afterEach(() => stops.splice(0).forEach((s) => s()));
+afterAll(() => {
+  dirs.forEach((d) => rmSync(d, { recursive: true, force: true }));
+  if (savedHome === undefined) delete process.env.CLAUDE_MANAGER_HOME;
+  else process.env.CLAUDE_MANAGER_HOME = savedHome;
+});
+const temp = () => { const d = mkdtempSync(join(tmpdir(), "rethink-host-")); dirs.push(d); return d; };
+const BY = "manager:m1";
+
+function setup() {
+  const dir = temp();
+  const transcript = join(dir, "t.jsonl");
+  writeFileSync(transcript, "");
+  const reg = fakeReg([{ id: MID, cwd: "/tmp/proj", projectKey: "-tmp-proj", brainKey: "-tmp-proj", transcriptPath: transcript }]);
+  const logs: string[] = [];
+  const log = (l: string) => void logs.push(l);
+  const t = startTasks({ reg, log, budgetPaused: () => false, dbPath: join(dir, "tasks.db"), everyMs: 3_600_000 });
+  stops.push(t.dispose);
+  const h = rethinkHandlers({ db: t.db, mirror: t.mirror, workers: (id) => reg.workerList(id), log });
+  const ids = loopedRequest(t.db!, Date.now());
+  const launch = (role: string, brief: string, description = "draw it") => h["rethink.check"]({ managerId: MID, role, brief, description });
+  const message = (to: string, text = "go on") => h["rethink.check"]({ managerId: MID, to, message: text });
+  const create = (n: number, subject: string, description: string) =>
+    appendFileSync(transcript, `${callLine(`tc-${n}`, "TaskCreate", { subject, description })}\n${resultLine(`tc-${n}`, `Task #${n} created successfully: ${subject}`)}\n`);
+  const save = () => h["rethink.save"]({ taskId: ids.step, text: noteText(Date.now()), linksUnchecked: false, by: BY });
+  return { ...t, db: t.db!, reg, h, logs, launch, message, create, save, ...ids };
+}
+
+describe("a launch", () => {
+  test("of a coder on a stuck request is held; every other role starts", async () => {
+    const s = setup();
+    const held = (await s.launch("coder", `Task: T-${s.step}\nGoal: draw the page`)).held!;
+    expect(held).toContain(`Not started: T-${s.top} is going round in circles.`);
+    expect(held).toContain("tetap tidak muncul juga");
+    expect(held).toContain(`claude-manager rethink new --task T-${s.top}`);
+    expect(held).not.toMatch(/opus/i);
+    for (const role of ["researcher", "architect", "debugger", "reviewer"]) expect(await s.launch(role, `Task: T-${s.step}\nGoal: look`)).toEqual({});
+  });
+
+  test("with the number of a step made a moment ago, before any tick, is held too", async () => {
+    const s = setup();
+    s.create(7, "Draw it again", `parent: T-${s.top}`);
+    expect((await s.launch("coder", "Task: #7\nGoal: draw it")).held).toContain(`T-${s.top}`);
+  });
+
+  test("a check and a tick at the same moment read the transcript once", async () => {
+    const s = setup();
+    s.create(1, "Draw it again", `parent: T-${s.top}`);
+    const [, a, b] = await Promise.all([s.tick(), s.launch("coder", "Task: #1\nGoal: draw it"), s.launch("coder", "Task: #1\nGoal: draw it")]);
+    expect([!!a.held, !!b.held]).toEqual([true, true]);
+    expect(s.db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM tasks WHERE title = 'Draw it again'").get()!.n).toBe(1);
+  });
+
+  test("without a known task, or of another project or manager, is not held", async () => {
+    const s = setup();
+    const other = upsertTask(s.db, { project: "-other", cwd: "/o", title: "x", source: "owner" }, BY, Date.now()).task.id;
+    for (const brief of ["Goal: draw", "Task: T-99999", "Task: #42", `Task: T-${other}`, ""]) expect(await s.launch("coder", brief)).toEqual({});
+    expect(await s.h["rethink.check"]({ managerId: "nobody", role: "coder", brief: `Task: T-${s.step}`, description: "" })).toEqual({});
+  });
+
+  test("odd input and a failure inside answer {} and log no words", async () => {
+    const s = setup();
+    for (const a of [null, 1, {}, { managerId: 5 }, { managerId: MID }, { managerId: MID, to: 3, message: 4 }, { managerId: MID, role: 1, brief: {}, description: [] }]) expect(await s.h["rethink.check"](a as never)).toEqual({});
+    const broken = rethinkHandlers({ db: s.db, mirror: async () => { throw new TypeError("masih rusak"); }, workers: () => [], log: (l) => void s.logs.push(l) });
+    expect(await broken["rethink.check"]({ managerId: MID, role: "coder", brief: `Task: T-${s.step}`, description: "" })).toEqual({});
+    expect(s.logs).toEqual(["rethink: a check was skipped (TypeError)"]);
+  });
+
+  test("a very long brief is still judged", async () => {
+    const s = setup();
+    expect((await s.launch("coder", `Task: T-${s.step}\nGoal: draw\n${"more words ".repeat(9_000)}`)).held).toBeDefined();
+  });
+});
+
+describe("a message", () => {
+  const run = async (s: ReturnType<typeof setup>, status: WorkerView["status"], type = "coder") => {
+    const w = worker({ taskId: "w1", name: "wkr-coder-01", type, description: `task: T-${s.step}`, startedAt: new Date().toISOString() });
+    s.reg.briefs.set("w1", `Task: T-${s.step}\nGoal: draw`);
+    s.reg.workers.set(MID, [w]);
+    await s.tick();
+    s.reg.workers.set(MID, [{ ...w, status }]);
+    await s.tick();
+    return w;
+  };
+  test("to an ended coder is held, by its id and by its name", async () => {
+    const s = setup();
+    const w = await run(s, "completed");
+    expect((await s.message(w.agentId!)).held).toContain(`T-${s.top}`);
+    expect((await s.message("wkr-coder-01")).held).toContain(`T-${s.top}`);
+    s.reg.workers.set(MID, []); // the host restarted: only the run is known
+    expect((await s.message("wkr-coder-01")).held).toContain(`T-${s.top}`);
+    expect(await s.message("nobody", `Task: T-${s.step}`)).toEqual({});
+  });
+  test("to a running coder, or to an ended reviewer, goes through", async () => {
+    const s = setup();
+    const w = await run(s, "running");
+    expect(await s.message(w.agentId!)).toEqual({});
+    const t = setup();
+    const r = await run(t, "completed", "reviewer");
+    expect(await t.message(r.agentId!)).toEqual({});
+  });
+  test("that names another task is judged on that one", async () => {
+    const s = setup();
+    const w = await run(s, "completed");
+    const fresh = upsertTask(s.db, { project: "-tmp-proj", cwd: "/tmp/proj", managerId: MID, title: "New", source: "owner" }, BY, Date.now()).task.id;
+    expect(await s.message(w.agentId!, `Task: T-${fresh}\ndo this`)).toEqual({});
+    s.save();
+    expect(await s.message(w.agentId!)).toEqual({}); // never a "tell": it is no start
+  });
+});
+
+describe("a note", () => {
+  test("lets the next coder start and gives it the way; after a failed way the next one", async () => {
+    const s = setup();
+    const brief = `Task: T-${s.step}\nGoal: draw`;
+    expect(s.save().ref).toBe(`T-${s.top}`);
+    const first = await s.launch("coder", brief);
+    expect(first.held).toBeUndefined();
+    for (const part of ["The way on trial: Use the agent's own browser", "Works when: a hidden page", "Stop when: 2 tries", "Tried before, did not cure it:"]) expect(first.tell).toContain(part);
+    expect((await s.launch("debugger", brief)).tell).toBe(first.tell);
+    expect(await s.launch("reviewer", brief)).toEqual({});
+
+    s.h["rethink.result"]({ taskId: s.step, way: 1, outcome: "failed", learned: "the page stays white there too", by: BY });
+    expect(await s.launch("coder", brief)).toEqual({}); // no way is on trial
+    s.h["rethink.try"]({ taskId: s.step, way: 2, by: BY });
+    const second = (await s.launch("coder", brief)).tell!;
+    expect(second).toContain("The way on trial: Keep the window awake");
+    expect(second).toContain("- Use the agent's own browser: the page stays white there too");
+    s.h["rethink.result"]({ taskId: s.step, way: 2, outcome: "failed", learned: "the flag does nothing here", by: BY });
+    expect(() => s.h["rethink.try"]({ taskId: s.step, way: 3, by: BY })).toThrow(/two ways failed.*rethink new --task T-/);
+    expect(s.h["rethink.new"]({ taskId: s.step })).toMatchObject({ text: expect.stringContaining("Keep the window awake") });
+  });
+
+  test("a skip lets it start once until the next note", async () => {
+    const s = setup();
+    const skip = () => s.h["rethink.skip"]({ taskId: s.step, why: "a new wish on an old request", by: BY });
+    expect(skip()).toEqual({ ref: `T-${s.top}` });
+    expect(await s.launch("coder", `Task: T-${s.step}`)).toEqual({});
+    expect(skip).toThrow(/skipped already/);
+  });
+
+  test("a bad note is refused with every problem and nothing is saved", async () => {
+    const s = setup();
+    expect(() => s.h["rethink.save"]({ taskId: s.step, text: noteText(Date.now(), 2), linksUnchecked: false, by: BY })).toThrow(/way/i);
+    expect(() => s.h["rethink.save"]({ taskId: s.step, text: noteText(Date.now()), linksUnchecked: false, by: "coder" })).toThrow(/by must be/);
+    expect(await s.h["rethink.list"]({})).toEqual({ items: [], record: { n: 0, worked: 0, said: 0 } });
+    s.save();
+    expect(await s.h["rethink.list"]({})).toMatchObject({ items: [{ taskId: s.top, title: "Web page in the window", notes: [{ ways: [{ state: "trying" }, {}, {}] }], skips: [] }] });
+    expect(() => s.h["rethink.list"]({ taskId: 9999 })).toThrow("T-9999 not found");
+  });
+
+  test("with tasks off a check holds nothing and the other verbs say so", async () => {
+    const h = rethinkHandlers({ db: null, mirror: async () => null, workers: () => [], log: () => undefined });
+    expect(await h["rethink.check"]({ managerId: MID, role: "coder", brief: "Task: T-1", description: "" })).toEqual({});
+    expect(() => h["rethink.new"]({ taskId: 1 })).toThrow("the task system is off");
+  });
+});

@@ -50,6 +50,14 @@ describe("lessons add and rm are a worker's no, the manager's yes", () => {
   test("a worker may still list", () => expect(changes("claude-manager lessons list", true)).toBe(false));
 });
 
+describe("a second look (rethink) is the manager's; a worker may only read it", () => {
+  const changes = (command: string, worker: boolean) => shellCalls(command, "sh").some((c) => changesProtection(c, worker, undefined));
+  const writes = ["new --task T-1", "save --task T-1 --file -", "try --task T-1 --way 2", "result --task T-1 --way 1 --outcome failed", "skip --task T-1 --why x"].map((a) => `claude-manager rethink ${a}`);
+  test.each(writes)("worker: %s", (command) => expect(changes(command, true)).toBe(true));
+  test.each([...writes, "claude-manager rethink list"])("manager: %s is free", (command) => expect(changes(command, false)).toBe(false));
+  test("a worker may still list", () => expect(changes("claude-manager rethink list --task T-1", true)).toBe(false));
+});
+
 describe("secret set and rm from an agent session need the owner", () => {
   const changes = (command: string) => shellCalls(command, "sh").some((c) => changesProtection(c, false, undefined));
   test.each(["claude-manager secret set tok", "claude-manager secret rm tok"])("%s", (command) => expect(changes(command)).toBe(true));

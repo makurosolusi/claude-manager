@@ -3,11 +3,13 @@ import { CLAUDE_UPDATE_TIMEOUT_MS, VERSION_TIMEOUT_MS } from "./claude.update.ts
 import { SET_MODEL_ACK_MS, STOP_TASK_ACK_MS } from "./chat.process.ts";
 import { driveHostWaitMs, type DriveArgs } from "./drive.types.ts";
 import { hostSockPath } from "./host.paths.ts";
-import { hostKeyPath, IDENTITY_FAILED, readHostKey } from "./host.key.ts";
-import { connectPipe, type HostSock, type HostSockHandlers } from "./host.pipe.ts";
+import { connectFailed, connectHost, HostCallError, hostCallOnce, HostDownError, parseWire, wasRefused } from "./host.once.ts";
+import type { HostSock } from "./host.pipe.ts";
 import { lineReader, socketWriter } from "./host.socket.io.ts";
 import { restartingNow } from "./host.restart.files.ts";
 import type { HostCall, HostEvent, HostVerb, HostWireMessage, PingResult } from "./host.types.ts";
+
+export { HostCallError, HostDownError };
 
 export const HOST_CALL_TIMEOUT_MS = 5000;
 
@@ -79,19 +81,6 @@ export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
   // grants.* stay on the plain default: config read + DB write, no child round trip.
 };
 
-/** The host can't be reached: no socket (ENOENT), nobody listening (ECONNREFUSED), timeout, or a start that failed. `cause` holds the original error. */
-export class HostDownError extends Error {
-  override name = "HostDownError";
-}
-
-/** The host answered with an error reply; `status` is HTTP-like (400, 404, 409, 413, 500, 501). */
-export class HostCallError extends Error {
-  override name = "HostCallError";
-  constructor(message: string, readonly status: number, readonly code?: string) {
-    super(message);
-  }
-}
-
 export interface CallOptions {
   timeoutMs?: number;
   /** Defaults to `hostSockPath()`. */
@@ -102,32 +91,6 @@ export interface CallOptions {
 
 /** Pause between connection attempts during a restart gap. */
 const GAP_RETRY_POLL_MS = 250;
-/** Connection failures: the request never reached a host, so retrying it can't run it twice. */
-const refused = new WeakSet<Error>();
-
-/** A connection to the host: the unix socket, or on Windows the named pipe, after the key check (host.pipe.ts). */
-async function connectHost(path: string, socket: HostSockHandlers<undefined>): Promise<unknown> {
-  if (process.platform !== "win32") return Bun.connect({ unix: path, socket });
-  const key = readHostKey(hostKeyPath(path));
-  // No key: no host has started for this state dir. ENOENT, like a missing socket file, reads as "not running".
-  if (!key) throw Object.assign(new Error(`no host key at ${hostKeyPath(path)}`), { code: "ENOENT" });
-  return connectPipe(path, socket, key);
-}
-
-const connectFailed = (path: string, err: unknown) => {
-  if ((err as Error)?.message?.startsWith(IDENTITY_FAILED)) return new HostDownError(`claude-manager ${(err as Error).message} (${path})`, { cause: err }); // a pipe whose owner can't prove the key: not ours, so not "not running"
-  const down = new HostDownError(`claude-manager host is not running (${path}): ${(err as NodeJS.ErrnoException)?.code ?? (err as Error)?.message}`, { cause: err });
-  refused.add(down);
-  return down;
-};
-
-function parse(line: string): HostWireMessage {
-  try {
-    return JSON.parse(line) as HostWireMessage;
-  } catch (err) {
-    throw new Error(`host sent malformed JSON: ${(err as Error).message}`, { cause: err });
-  }
-}
 
 /**
  * One request/reply over a fresh connection. Typed results: `hostCall<HostResult<"ping">>({ verb: "ping", args: {} })`.
@@ -137,9 +100,9 @@ function parse(line: string): HostWireMessage {
 export async function hostCall<T = unknown>(req: HostCall, opts: CallOptions = {}): Promise<T> {
   for (;;) {
     try {
-      return await hostCallOnce<T>(req, opts);
+      return await hostCallOnce<T>(req, { timeoutMs: opts.timeoutMs ?? callTimeoutMs(req), path: opts.path });
     } catch (err) {
-      if (opts.gapRetry === false || !refused.has(err as Error) || !restartingNow()) throw err;
+      if (opts.gapRetry === false || !wasRefused(err) || !restartingNow()) throw err;
     }
     await Bun.sleep(GAP_RETRY_POLL_MS);
   }
@@ -149,54 +112,6 @@ export async function hostCall<T = unknown>(req: HostCall, opts: CallOptions = {
 export function callTimeoutMs(req: HostCall): number {
   if (req.verb === "ui.drive") return driveHostWaitMs(req.args as DriveArgs);
   return HOST_VERB_TIMEOUT_MS[req.verb] ?? HOST_CALL_TIMEOUT_MS;
-}
-
-function hostCallOnce<T>(req: HostCall, opts: CallOptions): Promise<T> {
-  const path = opts.path ?? hostSockPath();
-  const timeoutMs = opts.timeoutMs ?? callTimeoutMs(req);
-  const id = crypto.randomUUID();
-  return new Promise<T>((resolve, reject) => {
-    let settled = false;
-    let sock: HostSock<undefined> | undefined;
-    const done = (fn: () => void) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      sock?.end();
-      fn();
-    };
-    const timer = setTimeout(
-      () => done(() => reject(new HostDownError(`claude-manager host did not answer "${req.verb}" within ${timeoutMs} ms (${path})`))),
-      timeoutMs,
-    );
-    let writer: ReturnType<typeof socketWriter> | undefined;
-    const read = lineReader((line) => {
-      let msg: HostWireMessage;
-      try {
-        msg = parse(line);
-      } catch (err) {
-        return done(() => reject(err));
-      }
-      if (msg.type !== "reply" || (msg.id !== id && msg.id !== null)) return;
-      done(() => (msg.ok ? resolve(msg.result as T) : reject(new HostCallError(msg.error, msg.status, msg.code))));
-    });
-    connectHost(path, {
-      open(s) {
-        sock = s;
-        writer = socketWriter(s);
-        writer.send({ id, verb: req.verb, args: req.args });
-      },
-      data(_s, chunk) {
-        if (!read(chunk)) done(() => reject(new Error(`host reply to "${req.verb}" is over the line limit`)));
-      },
-      drain() {
-        writer?.flush();
-      },
-      close() {
-        done(() => reject(new HostDownError(`claude-manager host closed the connection before answering "${req.verb}"`)));
-      },
-    }).catch((err: unknown) => done(() => reject(connectFailed(path, err))));
-  });
 }
 
 /** `ping`, or null when the host is down. Any other failure throws. */
@@ -239,7 +154,7 @@ export function hostStream(req: HostCall, opts: StreamOptions): () => void {
   const read = lineReader((line) => {
     let msg: HostWireMessage;
     try {
-      msg = parse(line);
+      msg = parseWire(line);
     } catch (err) {
       return onError(err as Error);
     }

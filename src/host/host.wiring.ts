@@ -75,6 +75,7 @@ import { soundVerbs } from "../sounds/sounds.frame.ts";
 import type { SoundEvent } from "../sounds/sounds.types.ts";
 import { createBurst, type Ring } from "../sounds/sounds.ring.ts";
 import { startTasks } from "../tasks/tasks.host.ts";
+import { rethinkHandlers } from "../rethink/rethink.host.ts";
 import { reportProofs } from "../proofs/proofs.report.ts";
 import { uncapture } from "../tasks/tasks.inbox.ts";
 import { reopenAnsweredBy } from "../tasks/questions.store.ts";
@@ -458,7 +459,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   needsTick();
   const toolbox = toolboxHost({ log, dashboardKey });
   return {
-    handlers: { ...toolbox.handlers, ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...asked.handlers, ...list.handlers, ...itemAsks.handlers, ...away.handlers, ...startHabits({ db: tasks.db, managers: () => reg.list() }).handlers,...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...away.hear(tabs.verb(voice?.handlers)), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, "claude.plugins.reload": () => reg.reloadPlugins(), ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
+    handlers: { ...toolbox.handlers, ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...rethinkHandlers({ db: tasks.db, mirror: tasks.mirror, workers: (id) => reg.workerList(id), log }), ...asked.handlers, ...list.handlers, ...itemAsks.handlers, ...away.handlers, ...startHabits({ db: tasks.db, managers: () => reg.list() }).handlers,...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...away.hear(tabs.verb(voice?.handlers)), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, "claude.plugins.reload": () => reg.reloadPlugins(), ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
       "browser.needsYou": needsYou.verb, ...sleepVerbs({ emit: onSleepEvent, log }), ...soundVerbs({ soundOn, emit: (e) => subscribers.emit(e), port: DASHBOARD_PORT }) },
     managers: () => reg.list(),
     health: () => (needsYou.sweep(), hostWarnings),

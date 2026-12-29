@@ -160,6 +160,15 @@ export const TOPICS: Record<string, Topic> = {
     commands: ["lessons add", "lessons list", "lessons rm"],
     aliases: ["lesson", "pelajaran"],
   },
+  rethink: {
+    summary: "A second look at a request that goes round in circles, before the next patch",
+    text: [
+      "When the owner said twice that finished work is still wrong, or rounds on it keep failing, no new coder starts for that request. `rethink new` prints a note with what is known filled in: say why the tries did not cure it, where it really starts, what is new on the internet, and which ways are left, one of them unusual.",
+      "After `rethink save` a new coder may start; it is told the way on trial, when to stop, and what failed. Close the trial with `rethink result`; after a failed way `rethink try` starts the next one. No loop, a new wish for instance: `rethink skip`. It counts once until the next note.",
+    ],
+    commands: ["rethink new", "rethink save", "rethink try", "rethink result", "rethink skip", "rethink list"],
+    aliases: ["loop", "stuck", "second look", "pikir ulang", "buntu"],
+  },
   tasks: {
     summary: "Read a board task by its number, close your project's finished ones",
     text: [

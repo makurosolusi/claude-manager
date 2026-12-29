@@ -102,8 +102,19 @@ async function applyOp(s: SyncCtx, m: Mgr, op: MirrorOp): Promise<boolean> {
   return true;
 }
 
+/** The last pass over each manager's transcript, per task system: a second one waits, since both would read the same lines from the same cursor. */
+const passes = new WeakMap<SyncCtx, Map<string, Promise<string>>>();
+function syncMirror(s: SyncCtx, m: Mgr): Promise<string> {
+  const mine = passes.get(s) ?? new Map<string, Promise<string>>();
+  passes.set(s, mine);
+  const next = () => foldMirror(s, m);
+  const pass = (mine.get(m.id) ?? Promise.resolve("")).then(next, next); // its own caller heard of a failed one
+  mine.set(m.id, pass);
+  return pass;
+}
+
 /** Folds the manager transcript's new TaskCreate/TaskUpdate calls (cursor in task_cursors); returns the current mirror scope. */
-async function syncMirror(s: SyncCtx, m: Mgr): Promise<string> {
+async function foldMirror(s: SyncCtx, m: Mgr): Promise<string> {
   const c = s.db.query<Cursor, [string]>("SELECT transcript, epoch, offset, seq, created_n AS createdN, pending FROM task_cursors WHERE manager_id = ?").get(m.id);
   if (!m.transcriptPath) return scopeOf(m.id, c?.epoch ?? 0);
   let state: MirrorState = { managerId: m.id, epoch: c?.epoch ?? 0, createdN: c?.createdN ?? 0, pending: c ? JSON.parse(c.pending) : {} };
@@ -212,9 +223,9 @@ const boardHost = (db: Database, reg: TasksHost): TasksHost => ({
  * Folds each folder onto one project, starts the ticker (re-entry guarded) and returns the `tasks.*` handlers, `dispose` (stops the
  * ticker) and the DB (null when it could not be opened or migrated: the host still starts, one log line and one owner notice say why,
  * and every verb is 503). `finish` is what the "Needs you" list shows of finished requests; `adopt` gives open work of removed chats
- * a living one, false when that failed.
+ * a living one, false when that failed. `mirror` reads what a manager wrote since the last tick; null for an unknown one.
  */
-export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): void; db: Database | null; tick(): Promise<void>; finish: Pick<Finish, "asks" | "closed">; turnEnded(managerId: string): void; adopt(): boolean } {
+export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): void; db: Database | null; tick(): Promise<void>; finish: Pick<Finish, "asks" | "closed">; turnEnded(managerId: string): void; adopt(): boolean; mirror(managerId: string): Promise<{ scope: string; project: string } | null> } {
   let db: Database;
   try {
     db = openTasksDb(d.dbPath);
@@ -223,7 +234,7 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     d.log(`tasks: the task system is off, the host runs without it (${why})`);
     d.notify?.(`Tasks are off: ${(err as Error).message}`);
     const down = () => { throw new CliError(why, UNAVAILABLE, "server"); };
-    return { handlers: Object.fromEntries([...TASK_VERBS, "tasks.finish"].map((v) => [v, down])) as HostHandlers, dispose: () => undefined, db: null, tick: async () => undefined, finish: NO_FINISH, turnEnded: () => undefined, adopt: () => true };
+    return { handlers: Object.fromEntries([...TASK_VERBS, "tasks.finish"].map((v) => [v, down])) as HostHandlers, dispose: () => undefined, db: null, tick: async () => undefined, finish: NO_FINISH, turnEnded: () => undefined, adopt: () => true, mirror: async () => null };
   }
   const now = d.now ?? Date.now;
   const logged = new Set<string>();
@@ -370,5 +381,9 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     clearInterval(timer);
     clearInterval(snapshotTimer);
   };
-  return { handlers, dispose, db, tick, finish, adopt, turnEnded: (id) => guarded(`noting the end of a turn of manager ${id}`, () => turnEnded(db, id, now())) };
+  const mirror = async (managerId: string) => {
+    const m = host.list().find((x) => x.id === managerId);
+    return m ? { scope: await syncMirror(s, m), project: m.projectKey } : null;
+  };
+  return { handlers, dispose, db, tick, finish, adopt, mirror, turnEnded: (id) => guarded(`noting the end of a turn of manager ${id}`, () => turnEnded(db, id, now())) };
 }
