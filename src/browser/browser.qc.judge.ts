@@ -1,8 +1,8 @@
-import type { BrowserDeps } from "./browser.deps.ts";
 import { PAGE_LOAD_MS } from "./browser.goto.ts";
 import { runPlan, said, type Plan } from "./browser.qc.batch.ts";
 import { PHONE, type Phone } from "./browser.qc.device.ts";
 import { readAxe, readConsole, readRequests, type AxeAnswer, type ConsoleEntry, type Fault, type Gap, type Named, type PageRequest } from "./browser.qc.faults.ts";
+import type { QcRig } from "./browser.qc.guard.ts";
 import { beginScript, endScript, lookScript, MOVED, suspectsScript, viewScript, type PageEnd, type PageLook, type PageStart, type Theme } from "./browser.qc.page.ts";
 import { judgeOnPicture, type PictureVerdicts } from "./browser.qc.pixels.ts";
 import type { Suspects } from "./browser.qc.suspects.ts";
@@ -23,7 +23,8 @@ export const mediaStep = (theme: Theme, { calm }: Stance): Plan => ({ command: [
  * Null when the page went elsewhere meanwhile, a text when it could not be judged. `before`: how full the logs were before it
  * was opened, null when it was open already. `phone`: the tab is a phone, which has one size only and takes its own pictures.
  */
-export async function judge(run: BrowserDeps["run"], id: string, o: QcOpts, stance: Stance, before: number[] | null, phone?: Phone): Promise<QcRun | string | null> {
+export async function judge(rig: QcRig, o: QcOpts, stance: Stance, before: number[] | null, phone?: Phone): Promise<QcRun | string | null> {
+  const { id, run } = rig;
   const { width, height, scale, dark } = stance;
   const media = (t: Theme) => mediaStep(t, stance);
   const found = { page: null as PageStart | null, same: false, end: null as PageEnd | null, lost: "", ellipsis: 0, over: null as ViewFacts["over"], moved: false };

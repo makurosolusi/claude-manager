@@ -116,6 +116,7 @@ function fineLine(findings: Finding[], gaps: Gap[]): string[] {
 /** The page's address without its query, which may hold a key. Of the part after "#" only a route of the app stays. */
 export const addressOf = (href: string) => {
   const u = new URL(href);
+  if (u.origin === "null") return href.split(/[?#,]/)[0]!; // about:blank, data:
   return `${u.origin}${u.pathname}${/^#!?\//.test(u.hash) ? u.hash.split("?")[0] : ""}`;
 };
 

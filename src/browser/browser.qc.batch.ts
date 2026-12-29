@@ -1,4 +1,5 @@
 import type { BrowserDeps } from "./browser.deps.ts";
+import { PAGE_TEXT_MAX } from "./browser.qc.text.ts";
 
 // Several agent-browser commands in one process: each step of a plan says what to do with its own answer.
 
@@ -6,7 +7,8 @@ interface Step { success?: boolean; error?: string | null; result?: Record<strin
 type Take = (result: Record<string, unknown>) => void;
 export interface Plan { command: string[]; take?: Take; failed?: (why: string) => void }
 
-const firstLine = (text: string) => text.trim().split("\n")[0]!.slice(0, 200);
+/** Not cut short here: that is done once the secrets are masked (browser.qc.text.ts). */
+const firstLine = (text: string) => text.trim().split("\n")[0]!.slice(0, PAGE_TEXT_MAX);
 /** The page's answer of an `eval` step. */
 export const said = <T>(result: Record<string, unknown>) => JSON.parse(String(result.result)) as T;
 

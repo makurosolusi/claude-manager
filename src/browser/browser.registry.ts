@@ -18,6 +18,8 @@ export type StoredSession = SessionRec & {
   handBackMs?: number | null;
   /** When a non-read-only verb started; set while it runs, so a takeover waits for it. */
   acting?: number | null;
+  /** The `browser qc` that runs in it (browser.qc.guard.ts): its process and when it began. A process that is gone counts as none. */
+  checking?: { pid: number; since: number } | null;
   /** Note from the profile store, e.g. that a clone may miss recent logins; shown to the agent on open. */
   warning?: string | null;
   /** When `attention` (the agent needs the owner) was set; one owner notification per value. Null once cleared. */

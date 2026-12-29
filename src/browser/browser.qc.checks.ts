@@ -14,7 +14,7 @@ export function qcChecks(findOver: () => PageOver | null): QcChecks {
   const BUDGET_MS = 500;
   /** A chart that follows the window with a delay gets this long before "sideways" is believed. */
   const LATE_RESIZE_MS = 250;
-  const TEXT_MAX = 300;
+  const TEXT_MAX = 2000; // PAGE_TEXT_MAX of browser.qc.text.ts
   const TAP = 24;
   const TRIES_MAX = 12;
   const ids = new WeakMap<Element, number>();

@@ -35,7 +35,7 @@ export function qcSuspects(names: boolean, over: PageOver | null, onTop: (el: El
   const TOP_TEXT_MAX = 60;
   const TEXTS_MAX = 400;
   const PICTURE_TEXTS_MAX = 40;
-  const TEXT_MAX = 300;
+  const TEXT_MAX = 2000; // PAGE_TEXT_MAX of browser.qc.text.ts
   const NAMES_MAX = 200;
   /** Rounded colours may differ a little from axe's. */
   const SLACK = 0.01;

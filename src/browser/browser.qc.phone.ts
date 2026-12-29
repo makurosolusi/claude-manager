@@ -1,10 +1,10 @@
 import { existsSync, rmSync } from "node:fs";
 import { cdpUrlOf } from "../server/browser.tabs.ts";
-import type { BrowserDeps } from "./browser.deps.ts";
 import { openAsked } from "./browser.qc.arrive.ts";
 import { runPlan } from "./browser.qc.batch.ts";
 import { bePhone, type Phone } from "./browser.qc.device.ts";
 import type { Fault, FaultKind, Gap } from "./browser.qc.faults.ts";
+import { QcStop, type QcRig } from "./browser.qc.guard.ts";
 import { judge, mediaStep } from "./browser.qc.judge.ts";
 import type { Theme } from "./browser.qc.page.ts";
 import { ALL_KINDS } from "./browser.qc.report.ts";
@@ -28,7 +28,8 @@ const RESTLESS = "the page sent itself to another address twice";
 export interface PhoneSeen { run?: QcRun; lost: string; left?: string }
 
 /** Judges the address in a tab of its own as a phone; the tab that was active is so again afterwards, untouched. */
-export async function seeOnPhone(run: BrowserDeps["run"], id: string, url: string, o: QcOpts, stance: Stance): Promise<PhoneSeen> {
+export async function seeOnPhone(rig: QcRig, url: string, o: QcOpts, stance: Stance): Promise<PhoneSeen> {
+  const { id, run } = rig;
   const tab = { before: "", own: "", target: "" };
   const logs = [0, 0];
   const seen: PhoneSeen = { lost: "" };
@@ -47,22 +48,23 @@ export async function seeOnPhone(run: BrowserDeps["run"], id: string, url: strin
     const lost = await openAsked(run, id, url, 0, ANSWER_MS);
     if (lost) return Object.assign(seen, { lost });
     const alone: QcOpts = { ...o, sizes: ["phone"] };
-    const got = (await judge(run, id, alone, stance, logs, phone)) ?? (await judge(run, id, alone, stance, logs, phone)) ?? RESTLESS;
+    const got = (await judge(rig, alone, stance, logs, phone)) ?? (await judge(rig, alone, stance, logs, phone)) ?? RESTLESS;
     return Object.assign(seen, typeof got === "string" ? { lost: got } : { run: got });
   } catch (e) {
+    if (e instanceof QcStop) throw e.at ? new QcStop(e.result, e.note) : e; // its tab goes, so the browser is not on that page
     return Object.assign(seen, { lost: (e as Error).message });
   } finally {
-    if (tab.own) seen.left = await closeTab(run, id, tab, stance);
+    if (tab.own) seen.left = await closeTab(rig, tab, stance);
     phone?.release();
   }
 }
 
 /** Closes the phone's tab, tried twice; says why when it is still there. The theme goes last, as it holds for the whole session. */
-async function closeTab(run: BrowserDeps["run"], id: string, tab: { before: string; own: string }, stance: Stance): Promise<string | undefined> {
+async function closeTab({ id, putBack }: QcRig, tab: { before: string; own: string }, stance: Stance): Promise<string | undefined> {
   let why: string | null = null;
   for (let n = 0; n < 2; n++) {
     let failed = "";
-    why = await runPlan(run, id, [
+    why = await runPlan(putBack, id, [
       ...(tab.before ? [{ command: ["tab", tab.before] }] : []),
       { command: ["tab", "close", tab.own], failed: (w) => void (failed = w) },
       mediaStep(stance.dark ? "dark" : "light", stance),

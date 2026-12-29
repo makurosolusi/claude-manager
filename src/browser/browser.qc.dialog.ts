@@ -16,7 +16,7 @@ export function qcDialog(): PageOver | null {
   const MOST = 0.8;
   const GRID = 5;
   const THINGS_MAX = 60;
-  const LABEL_MAX = 300;
+  const LABEL_MAX = 2000; // PAGE_TEXT_MAX of browser.qc.text.ts
   const [w, h] = [document.documentElement.clientWidth, innerHeight];
   const words = (el: Element | null | undefined) => ((el as HTMLElement | null)?.innerText ?? "").replace(/\s+/g, " ").trim();
   const top = (x: number, y: number): Element | null => {
