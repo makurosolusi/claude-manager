@@ -12,7 +12,7 @@ const CSS = SHEET.replace(/\/\*[\s\S]*?\*\//g, "");
 /** Among the hundred most used, these have no part that could move by itself: they pop, as everything not named. */
 const POPS = ["BookOpen", "CircleStop", "File", "Laptop", "Shield", "Square"];
 
-type Drawing ={ name: string; classes: string[]; parts: { tag: string; attrs: Record<string, string> }[] };
+type Drawing = { name: string; classes: string[]; parts: { tag: string; attrs: Record<string, string> }[] };
 
 /** Every icon of the installed package as it is put on the page: its classes and its parts, in order. */
 const drawings: Drawing[] = [];
@@ -25,11 +25,14 @@ for (const [name, Icon] of Object.entries(lucide.icons as Record<string, Compone
 
 type Rule = { selector: string; vars: Record<string, string> };
 
-/** The sheet's plain rules in order, one per selector: a comma inside brackets does not split. */
+/** The sheet's plain rules in order, one per selector: a comma inside brackets does not split, ":is(.lucide-a, .lucide-b) > x" becomes one rule for each. */
 function rulesOf(css: string): Rule[] {
   return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, selectors, body]) => {
     const vars = Object.fromEntries(body!.split(";").map((d) => d.trim()).filter(Boolean).map((d) => [d.slice(0, d.indexOf(":")).trim(), d.slice(d.indexOf(":") + 1).trim()]));
-    return selectors!.split(/,(?![^(]*\))/).map((s) => ({ selector: s.trim(), vars }));
+    return selectors!.split(/,(?![^(]*\))/).map((s) => s.trim()).flatMap((selector) => {
+      const shared = /^:is\((\.lucide[^()]*)\)(.*)$/s.exec(selector);
+      return shared ? shared[1]!.split(",").map((icon) => ({ selector: icon.trim() + shared[2]!, vars })) : [{ selector, vars }];
+    });
   });
 }
 
@@ -145,7 +148,7 @@ describe("icons that move", () => {
     let drawn = 0;
     for (const { where, part, v } of said) {
       const dash = v["stroke-dasharray"];
-      if ((dash ?? "0") !== v["--len"]) wrong.push(`${where}: --len ${v["--len"]}, dash ${dash}`);
+      if (Number(dash ?? 0) !== Math.abs(num(v, "--len"))) wrong.push(`${where}: --len ${v["--len"]}, dash ${dash}`);
       if (!dash) continue;
       drawn++;
       const length = lineLength(part);
@@ -179,9 +182,16 @@ describe("icons that move", () => {
   test("each control answers for itself, at rest and touched, and a disabled one keeps still", () => {
     const controls = ["button", "a[href]", "label", "summary", ...["button", "link", "menuitem", "menuitemradio", "menuitemcheckbox", "tab", "option", "switch", "checkbox", "radio", "treeitem"].map((r) => `[role="${r}"]`)];
     const lists = [...CSS.matchAll(/:is\((button, a\[href\][^)]*)\)([^{]*)/g)];
-    expect(lists).toHaveLength(2);
-    for (const [, list] of lists) expect(list!.split(/,\s*/)).toEqual(controls);
-    expect(lists[1]![2]).toContain(':is(:hover, :focus-visible, :active):not(:disabled, [aria-disabled="true"]');
+    expect(lists).toHaveLength(1);
+    expect(lists[0]![1]!.split(/,\s*/)).toEqual(controls);
+    const block = CSS.slice(lists[0]!.index).replace(/\s+/g, " ");
+    expect(block).toMatch(/^[^{]*\{ --icon-on: 0; &:not\(:disabled, \[aria-disabled="true"\], label:has\(:disabled\)\) \{ &:is\(:active, :focus-visible\) \{ --icon-on: 1; \}/);
+  });
+
+  test("on a touch screen :hover, which stays after a tap, moves nothing", () => {
+    expect(CSS.match(/:hover/g)).toHaveLength(2);
+    expect(CSS.match(/@media \(hover: hover\) \{ &:hover \{ --icon-on: 1; \} \}/g)).toHaveLength(2);
+    expect(CSS).toContain("@media (hover: none) {");
   });
 
   test("the icons used most have a movement of their own", async () => {
