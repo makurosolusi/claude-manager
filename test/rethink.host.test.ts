@@ -32,7 +32,8 @@ function setup() {
   const log = (l: string) => void logs.push(l);
   const t = startTasks({ reg, log, budgetPaused: () => false, dbPath: join(dir, "tasks.db"), everyMs: 3_600_000 });
   stops.push(t.dispose);
-  const h = rethinkHandlers({ db: t.db, mirror: t.mirror, workers: (id) => reg.workerList(id), log });
+  let tick = 0; // never the same moment twice: a skip has to come after the note
+  const h = rethinkHandlers({ db: t.db, mirror: t.mirror, workers: (id) => reg.workerList(id), log, now: () => (tick = Math.max(Date.now(), tick + 1)) });
   const ids = loopedRequest(t.db!, Date.now());
   const launch = (role: string, brief: string, description = "draw it") => h["rethink.check"]({ managerId: MID, role, brief, description });
   const message = (to: string, text = "go on") => h["rethink.check"]({ managerId: MID, to, message: text });
@@ -152,7 +153,12 @@ describe("a note", () => {
     expect(await s.launch("reviewer", brief)).toEqual({});
 
     s.h["rethink.result"]({ taskId: s.step, way: 1, outcome: "failed", learned: "the page stays white there too", by: BY });
-    expect(await s.launch("coder", brief)).toEqual({}); // no way is on trial
+    const next = (await s.launch("coder", brief)).held!;
+    expect(next).toContain(`Not started: T-${s.top} has no way on trial.`);
+    expect(next).toContain("Did not work: Use the agent's own browser (the page stays white there too).");
+    expect(next).toContain(`claude-manager rethink try --task T-${s.top} --way 2  (Keep the window awake, chance 30 %)`);
+    expect(next).toContain(`claude-manager rethink try --task T-${s.top} --way 3  (Send the page as text, chance 20 %)`);
+    for (const role of ["researcher", "architect", "reviewer", "debugger"]) expect(await s.launch(role, brief)).toEqual({});
     s.h["rethink.try"]({ taskId: s.step, way: 2, by: BY });
     const second = (await s.launch("coder", brief)).tell!;
     expect(second).toContain("The way on trial: Keep the window awake");
@@ -160,6 +166,59 @@ describe("a note", () => {
     s.h["rethink.result"]({ taskId: s.step, way: 2, outcome: "failed", learned: "the flag does nothing here", by: BY });
     expect(() => s.h["rethink.try"]({ taskId: s.step, way: 3, by: BY })).toThrow(/two ways failed.*rethink new --task T-/);
     expect(s.h["rethink.new"]({ taskId: s.step })).toMatchObject({ text: expect.stringContaining("Keep the window awake") });
+    const anew = (await s.launch("coder", brief)).held!;
+    expect(anew).toContain(`Not started: 2 ways of the note of T-${s.top} did not work.`);
+    expect(anew).toContain("Did not work: Keep the window awake (the flag does nothing here).");
+    expect(anew).toContain(`claude-manager rethink new --task T-${s.top}`);
+    expect(anew).not.toContain("rethink try");
+    for (const role of ["researcher", "architect", "reviewer", "debugger"]) expect(await s.launch(role, brief)).toEqual({});
+    s.save();
+    expect((await s.launch("coder", brief)).tell).toContain("The way on trial: Use the agent's own browser");
+  });
+
+  const end = (s: ReturnType<typeof setup>, outcome: "worked" | "failed") => {
+    s.save();
+    s.h["rethink.result"]({ taskId: s.step, way: 1, outcome, learned: "the page stays white there too", by: BY });
+  };
+
+  test("a way that worked holds nothing", async () => {
+    const s = setup();
+    end(s, "worked");
+    expect(await s.launch("coder", `Task: T-${s.step}`)).toEqual({});
+  });
+
+  test("a skip after a failed way lets the coder start", async () => {
+    const s = setup();
+    end(s, "failed");
+    expect((await s.launch("coder", `Task: T-${s.step}`)).held).toContain("has no way on trial");
+    s.h["rethink.skip"]({ taskId: s.step, why: "a new wish on an old request", by: BY });
+    expect(await s.launch("coder", `Task: T-${s.step}`)).toEqual({});
+  });
+
+  test("after a failed way a message to an ended coder is held, to a running one it goes through", async () => {
+    const s = setup();
+    const w = worker({ taskId: "w1", name: "wkr-coder-01", type: "coder", description: `task: T-${s.step}`, startedAt: new Date().toISOString() });
+    s.reg.briefs.set("w1", `Task: T-${s.step}\nGoal: draw`);
+    s.reg.workers.set(MID, [w]);
+    await s.tick();
+    end(s, "failed");
+    expect(await s.message(w.agentId!)).toEqual({});
+    s.reg.workers.set(MID, [{ ...w, status: "completed" }]);
+    await s.tick();
+    expect((await s.message(w.agentId!)).held).toContain(`rethink try --task T-${s.top} --way 2`);
+  });
+
+  test("a request stuck again after the note gets the text of going round in circles", async () => {
+    const s = setup();
+    end(s, "failed");
+    const brief = `Task: T-${s.step}\nGoal: build the parser for the long table format`;
+    for (const rid of ["spent-r1", "spent-r2"]) { // the track record is shared by these tests
+      const at = Date.now() + 1000;
+      upsertRun(s.db, { managerId: MID, runKey: rid, taskId: s.step, agentId: null, name: null, role: "coder", model: "opus", wstatus: "done", link: "explicit", rid, startedAt: at });
+      appendTrack({ at: new Date(at).toISOString(), role: "coder", model: "opus", rid, briefHash: "h", outcome: "wrong", source: "review", key: MID, brief });
+    }
+    const later = rethinkHandlers({ db: s.db, mirror: s.mirror, workers: () => [], log: () => undefined, now: () => Date.now() + 2000 });
+    expect((await later["rethink.check"]({ managerId: MID, role: "coder", brief, description: "" })).held).toContain("is going round in circles");
   });
 
   test("a skip lets it start once until the next note", async () => {

@@ -23,7 +23,7 @@ Counted by the app from its own data, on the **root request** (the top of the pa
 | **failed** | two or more rounds on the same matter ended FAILED, were judged FAIL by a review, or were reverted, within 72 h, on any model |
 | **repaired** | this brief is a repair, and the same source file was already repaired three times or more within 72 h |
 
-Replayed on what really happened (25 to 29 Dec, 615 launches): it would have asked **6 times, 1 %**, and each time at a real loop: twice the task database, the web page in a window behind (25 minutes before that way was given up by hand), and mouse and keyboard.
+Replayed with the finished rule on what really happened (25 to 29 Dec, 598 launches, `scripts/rethink.replay.ts`): it would have asked **5 times, 0.8 %**, among them the web page in a window behind (28 Dec 17:36, five hours before that way was given up by hand) and mouse and keyboard (29 Dec 10:00).
 
 A note (below) opens the way again. After it, only what is newer than the note counts: another "still wrong" after more work ended, two more failures, or three more repairs of the file.
 
@@ -61,7 +61,7 @@ Checked on saving; every problem is named in one answer, not one at a time:
 - three ways or more, each with a chance (0 to 100), a cost and a cheapest proof; one or more marked `unusual`;
 - the first trial names a way of the list, "Works when" and "Stop when".
 
-`claude-manager rethink result --task T-n --way 1 --outcome worked|failed --learned "<one sentence>"` closes a trial. After "failed", the next way may be tried without a new note: `rethink try --task T-n --way 2`. When two ways have failed, or none is left, a new note is needed, and the template asks for a different frame: "Two ways failed. Which belief do they share?"
+`claude-manager rethink result --task T-n --way 1 --outcome worked|failed --learned "<one sentence>"` closes a trial. After "failed", the next way may be tried without a new note: `rethink try --task T-n --way 2`. When two ways have failed, or none is left, a new note is needed, and the template asks for a different frame: "Two ways failed. Which belief do they share?" Until one of the two is done, a coder on that request does not start (found by the trial on a running host, 29 Dec: at first only the command `try` refused, and the patching could go on without any way).
 
 `claude-manager rethink skip --task T-n --why "<sentence>"` says "this is not a loop" (a new wish on an old request, for instance). It counts once until the next note, and the owner sees it on the request.
 

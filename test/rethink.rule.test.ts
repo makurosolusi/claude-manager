@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { complaintAfter, goalOf, isComplaint, isRepair, STUCK_WINDOW_MS, stuckOn, triedBefore } from "../src/rethink/rethink.rule.ts";
-import type { Facts, Launch, Round } from "../src/rethink/rethink.types.ts";
+import { complaintAfter, goalOf, isComplaint, isRepair, spentWays, STUCK_WINDOW_MS, stuckOn, triedBefore } from "../src/rethink/rethink.rule.ts";
+import type { Facts, Launch, Round, WayState } from "../src/rethink/rethink.types.ts";
 
 const H = 3600_000;
 const T0 = Date.UTC(2026, 11, 28, 1);
@@ -17,6 +17,19 @@ describe("still wrong, in his words", () => {
   test.each(["masih belum bisa", "kok error lagi", "tombolnya tidak bisa di klik", "kamu hanya menambal", "gambarnya nggak muncul", "it is still broken", "that doesn't work", "tidak ada bug katamu, tapi masih gagal",
     "apa kamu membuat fitur yang merepotkanku ?", "ini lebih seperti manual dan tidak cerdas"])("%p is a complaint", (t) => expect(isComplaint(t)).toBe(true));
   test.each(["tidak ada bug", "boleh release jika tidak ada bug", "error nya sudah hilang, terima kasih", "gak masalah", "salah satu saja", "kalau masih error kabari aku", "no errors, release it", "bagus, lanjutkan", ""])("%p is not", (t) => expect(isComplaint(t)).toBe(false));
+});
+
+describe("ways used up", () => {
+  const note = (...states: WayState[]) => ({ at: T0, ways: states.map((state, i) => ({ n: i + 1, name: "w", chance: 50, cost: "1 h", proof: "p", unusual: false, state })) });
+  test.each([
+    [["failed", "open", "open"], "next"], [["failed", "failed", "open"], "new"], [["failed"], "new"],
+    [["open", "open"], null], [["failed", "trying"], null], [["failed", "worked"], null],
+  ] as const)("%p asks for %p", (states, which) => expect(spentWays(note(...states), 0)).toBe(which));
+  test("no note, or a skip after it, asks for nothing; a skip before it changes nothing", () => {
+    expect(spentWays(null, 0)).toBeNull();
+    expect(spentWays(note("failed", "open"), T0 + 1)).toBeNull();
+    expect(spentWays(note("failed", "open"), T0 - 1)).toBe("next");
+  });
 });
 
 describe("said twice", () => {

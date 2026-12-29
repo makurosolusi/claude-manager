@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { checkNote, deadLinks, type FetchLink } from "../src/rethink/rethink.links.ts";
-import { forHelper, HELD_MAX, heldText, HELPER_MAX, linksIn, parseNote, recordLine, template } from "../src/rethink/rethink.note.ts";
-import type { Facts, Note, Round } from "../src/rethink/rethink.types.ts";
+import { forHelper, HELD_MAX, heldText, HELPER_MAX, linksIn, parseNote, recordLine, spentText, template } from "../src/rethink/rethink.note.ts";
+import type { Facts, Note, Round, WayState } from "../src/rethink/rethink.types.ts";
 
 const NOW = Date.UTC(2026, 11, 29, 10);
 const MIN = 60_000;
@@ -25,6 +25,26 @@ const failing = (code: string) => Object.assign(new TypeError("fetch failed"), {
 
 const round = (o: Partial<Round> = {}): Round => ({ taskId: 1, onRequest: true, role: "coder", model: "opus", goal: "fix the scroll", brief: "", files: [], at: NOW - 90 * MIN, endedAt: NOW - 60 * MIN, outcome: "verified", failedAt: null, ...o });
 const facts = (o: Partial<Facts> = {}): Facts => ({ request: { id: 1, title: "Web page" }, words: [], rounds: [], openedAt: 0, ...o });
+
+describe("spentText", () => {
+  const ways = (...states: WayState[]) => states.map((state, i) => ({ n: i + 1, name: `${i + 1} ${"long name ".repeat(16)}`.slice(0, 160), chance: 50, cost: "1 h", proof: "p", unusual: false, state, ...(state === "failed" ? { learned: "lesson ".repeat(72).slice(0, 500) } : {}) }));
+
+  test("twelve long ways fit, and every command is whole", () => {
+    const next = spentText({ ways: ways("failed", ...Array<WayState>(11).fill("open")) }, "next", "T-7");
+    expect(next.length).toBeLessThanOrEqual(HELD_MAX);
+    expect(next.match(/claude-manager rethink try --task T-7 --way \d+ {2}\([^\n]*, chance 50 %\)$/gm)).toHaveLength(3);
+    const anew = spentText({ ways: ways("failed", "failed", ...Array<WayState>(10).fill("open")) }, "new", "T-7");
+    expect(anew.length).toBeLessThanOrEqual(HELD_MAX);
+    expect(anew).toContain("claude-manager rethink new --task T-7  (prints a note to fill in and save; then start a new coder)");
+    for (const text of [next, anew]) expect(text).toEndWith('claude-manager rethink skip --task T-7 --why "…"');
+  });
+
+  test("one failed way with none left says so, without a lesson when there is none", () => {
+    const [way] = ways("failed");
+    const text = spentText({ ways: [{ ...way!, name: "Keep it awake", learned: undefined }] }, "new", "T-7");
+    expect(text).toStartWith("Not started: the only way left of the note of T-7 did not work.\nDid not work: Keep it awake.\n");
+  });
+});
 
 describe("parseNote", () => {
   test("reads every part", () => {

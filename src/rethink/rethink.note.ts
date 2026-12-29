@@ -17,6 +17,8 @@ const LINKS_MAX = 20;
 const SITES_MIN = 2;
 const WAYS_MIN = 3;
 const WAYS_MAX = 12;
+/** Open ways a held text gives the command for. */
+const OFFERED_MAX = 3;
 /** Results needed before the record says anything. */
 const RECORD_MIN = 3;
 /** Messages and tries the template shows; older ones are only counted. */
@@ -298,6 +300,26 @@ export function heldText(stuck: Stuck, ref: string): string {
       `Not a loop, a new wish for instance? claude-manager rethink skip --task ${ref} --why "…"`,
     ].join("\n");
   };
+  return [QUOTE_MAX, 140, 100, 60].map(text).find((t) => t.length <= HELD_MAX) ?? text(30); // the commands are never cut
+}
+
+/** What the manager reads when a way failed and none is on trial: what did not work, and the command that lets a coder start again. */
+export function spentText(note: { ways: readonly (Way & { state: WayState; learned?: string })[] }, which: "next" | "new", ref: string): string {
+  const failed = note.ways.filter((w) => w.state === "failed");
+  const text = (size: number): string => [
+    which === "next" ? `Not started: ${ref} has no way on trial.`
+      : `Not started: ${failed.length > 1 ? `${failed.length} ways` : "the only way left"} of the note of ${ref} did not work.`,
+    ...failed.map((w) => `Did not work: ${cut(w.name, size)}${w.learned ? ` (${cut(w.learned, size)})` : ""}.`),
+    ...(which === "next" ? [
+      "Put another way of its note on trial, then start a new coder; it is told the way and what failed:",
+      ...note.ways.filter((w) => w.state === "open").slice(0, OFFERED_MAX).map((w) => `claude-manager rethink try --task ${ref} --way ${w.n}  (${cut(w.name, size)}, chance ${w.chance} %)`),
+    ] : [
+      "Think again before the next patch, from another side and with what is new on the internet:",
+      `claude-manager rethink new --task ${ref}  (prints a note to fill in and save; then start a new coder)`,
+    ]),
+    "Without one you can still start a researcher, architect, debugger or reviewer.",
+    `Other work on this request? claude-manager rethink skip --task ${ref} --why "…"`,
+  ].join("\n");
   return [QUOTE_MAX, 140, 100, 60].map(text).find((t) => t.length <= HELD_MAX) ?? text(30); // the commands are never cut
 }
 

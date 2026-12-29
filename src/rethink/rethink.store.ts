@@ -5,13 +5,12 @@ import { addHistory } from "../tasks/tasks.store.ts";
 import { taskRef } from "../tasks/tasks.types.ts";
 import { factsOf, rootOf, rowsOf } from "./rethink.facts.ts";
 import { template } from "./rethink.note.ts";
+import { FAILED_WAYS_MAX } from "./rethink.rule.ts";
 import type { Estimates, Note, NoteView, RethinkView, Source, WayState } from "./rethink.types.ts";
 
 // Notes, skips and trials of a request (tables: addRethinkTables in tasks.db.ts). Every step of any task of the request leads to
 // the request itself, and every change is a line in its history.
 
-/** After this many ways of one note failed, the next one needs a new note. */
-const FAILED_WAYS_MAX = 2;
 const SENTENCE_MIN = 10;
 const SENTENCE_MAX = 500;
 

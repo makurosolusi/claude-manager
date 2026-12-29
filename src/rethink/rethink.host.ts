@@ -9,8 +9,8 @@ import { taskRef } from "../tasks/tasks.types.ts";
 import { readTrack, trackPath } from "../verify/verify.track.ts";
 import type { TrackLine } from "../verify/verify.types.ts";
 import { factsOf, rootOf, rowsOf } from "./rethink.facts.ts";
-import { forHelper, heldText, parseNote } from "./rethink.note.ts";
-import { stuckOn } from "./rethink.rule.ts";
+import { forHelper, heldText, parseNote, spentText } from "./rethink.note.ts";
+import { isHeldRole, spentWays, stuckOn } from "./rethink.rule.ts";
 import { currentNote, endTrial, newNote, recordOf, saveNote, skipNote, tryWay, viewOf } from "./rethink.store.ts";
 import type { RethinkAnswer, RethinkVerbs } from "./rethink.verbs.ts";
 
@@ -95,8 +95,11 @@ async function check(d: RethinkDeps, db: Database, raw: unknown, at: number, tra
   if (!facts.request) return {};
   const stuck = stuckOn(facts, { taskId: asked.taskId, role: asked.role, brief: asked.brief, at }, at);
   if (stuck) return { held: heldText(stuck, taskRef(facts.request.id)) };
-  if (!asked.launch || !TOLD_ROLES.includes(asked.role)) return {};
   const note = currentNote(db, asked.taskId);
+  // Not `facts.openedAt`: a way put on trial moves that too, and only a skip excuses the ways that failed.
+  const spent = isHeldRole(asked.role) ? spentWays(note, viewOf(db, asked.taskId).skips[0]?.at ?? 0) : null;
+  if (note && spent) return { held: spentText(note, spent, taskRef(facts.request.id)) };
+  if (!asked.launch || !TOLD_ROLES.includes(asked.role)) return {};
   return note?.ways.some((w) => w.state === "trying") ? { tell: forHelper(note, facts) } : {};
 }
 
