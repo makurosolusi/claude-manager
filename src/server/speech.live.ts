@@ -12,6 +12,7 @@ import { capWhy, type LiveLimits, liveUrl, type LiveSession, openLiveSession } f
 import { createLiveMeter, LIVE_BYTES_PER_S, liveUse } from "../speech/speech.live.meter.ts";
 import { localListener } from "../speech/speech.local.ts";
 import { accessOf, listModels, type ModelsDeps } from "../speech/speech.models.fetch.ts";
+import { liveChosen } from "../speech/speech.live.config.ts";
 import { liveModel, livePrice } from "../speech/speech.openai.ts";
 import { ownLang } from "../speech/speech.own.lang.ts";
 import type { LiveClientFrame, LiveEndCode, LiveServerFrame, UsageRow } from "../speech/speech.types.ts";
@@ -25,11 +26,14 @@ import { isTunnelOrigin, isTunnelRequest, LOCAL_HOSTS, type WriteSession } from 
 // this host, so the key goes only to that provider's saved address and every second is metered (Custom's at OpenAI's price). The frames are LiveClientFrame, LiveServerFrame and binary audio (speech.types.ts):
 //   page: { hello, token }  -> ready | end      then audio frames while the owner speaks -> delta... or words...      { commit } -> final
 // Owner only, from this computer or his own ssh tunnel, with this dashboard's session token. One session at a time: a new one
-// replaces the old. Nothing is sent to a provider unless speech.live names it and the month's cap is not reached.
+// replaces the old. Nothing is sent to a provider unless speech.live names it and the month's cap is not reached, and a session at a provider
+// ends once this computer is chosen.
 
 export const SPEECH_LIVE_PATH = "/api/speech/live";
 /** The page must say hello within this. */
 export const LIVE_HELLO_MS = 5_000;
+/** How often a session at a provider looks whether this computer was chosen meanwhile. */
+const LIVE_WATCH_MS = 1_000;
 /** The biggest audio frame: one second. */
 export const LIVE_FRAME_MAX = LIVE_BYTES_PER_S;
 const TEXT_FRAME_MAX = 1_024;
@@ -38,6 +42,7 @@ const PAGE_BUFFER_MAX = 256 * 1_024;
 const HTTP = { badRequest: 400, forbidden: 403, conflict: 409 } as const;
 const CLOSE_NORMAL = 1000;
 
+/** `timer`: the wait for hello, then the next look at the settings. */
 export interface LiveData { live: { hello: boolean; closed: boolean; session: LiveSession | null; timer: ReturnType<typeof setTimeout> | null } }
 type Ws = ServerWebSocket<LiveData>;
 export interface LiveDeps {
@@ -53,6 +58,7 @@ export interface LiveDeps {
   base?: string;
   limits?: Partial<LiveLimits>;
   helloMs?: number;
+  watchMs?: number;
   now: () => number;
 }
 const DEPS: LiveDeps = {
@@ -96,6 +102,7 @@ export function createLiveSocket(session: WriteSession, port: number, over: Part
     ws.send(JSON.stringify(f));
     if (f.type === "end") {
       live.closed = true;
+      if (live.timer) clearTimeout(live.timer);
       ws.close(CLOSE_NORMAL, f.code);
     } else if (ws.getBufferedAmount() > PAGE_BUFFER_MAX) void stop(ws, "slow", "the page does not keep up");
   }
@@ -104,6 +111,23 @@ export function createLiveSocket(session: WriteSession, port: number, over: Part
     const s = ws.data.live.session;
     if (s) await s.end(code, why);
     else tell(ws, { type: "end", code, why });
+  }
+
+  /** Ends a provider's session once this computer is chosen, also from another tab: the owner's voice goes nowhere else from then on. */
+  function watch(ws: Ws): void {
+    const live = ws.data.live;
+    let logged = false;
+    const look = async () => {
+      try {
+        const c = await d.config();
+        if (!live.closed && liveChosen(c) === "local") return void stop(ws, "off", "this computer writes your words now");
+      } catch (err) {
+        if (!logged) console.error(`speech: the settings could not be read during a live session, looking again: ${(err as Error).message}`);
+        logged = true;
+      }
+      if (!live.closed) live.timer = setTimeout(look, d.watchMs ?? LIVE_WATCH_MS);
+    };
+    live.timer = setTimeout(look, 0); // at once: the choice may have changed while the session was starting
   }
 
   /** A session at this computer's own engine: nothing leaves it, no key, no cost, no limit; its seconds are still written down. */
@@ -146,6 +170,7 @@ export function createLiveSocket(session: WriteSession, port: number, over: Part
         provider: id, url: liveUrl(base), key, model: model.id, lang: listenLang(managersSettings(c).settings.ownerLanguage), capUsd: use.capUsd, limits: d.limits, sink: (f) => tell(ws, f),
         meter: createLiveMeter({ id, model: model.id, usdPerHour: price.usd, usedUsd: use.usedUsd, capUsd: use.capUsd, write: d.usage, now: d.now }),
       });
+      watch(ws);
     } catch (err) {
       console.error(`speech: a live session could not start: ${(err as Error).message}`);
       tell(ws, { type: "end", code: "provider", why: "it could not start" });

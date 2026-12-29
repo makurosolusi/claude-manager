@@ -338,6 +338,109 @@ describe("the owner's own server (Custom)", () => {
   });
 });
 
+describe("this computer chosen while a session at a service runs", () => {
+  const OFF = { type: "end", code: "off", why: "this computer writes your words now" } as const;
+  const HERE = { speech: { live: "openai", primary: { listen: "local" } }, ownerLanguage: "id" } as unknown as Config;
+  let looks: number;
+  const watched = (over: Partial<LiveDeps> = {}) => serve({ watchMs: 5, config: async () => { looks++; return cfg; }, ...over });
+  beforeEach(() => { looks = 0; });
+  /** Several looks' worth of time without one. */
+  const noMoreLooks = async () => {
+    await Bun.sleep(10); // a look already under way
+    const seen = looks;
+    await Bun.sleep(40);
+    expect(looks).toBe(seen);
+  };
+
+  for (const by of ["openai", "server"] as const) {
+    test(`a session to ${by} ends, its line closes, its cost is written and no later audio is sent`, async () => {
+      fake.models = ["gpt-live-transcribe"];
+      cfg = { speech: { live: by }, voice: { baseUrl: fake.base }, ownerLanguage: "id" } as unknown as Config;
+      watched(by === "server" ? { base: undefined } : {});
+      const p = await readyPage(by);
+      p.ws.send(S1);
+      await until(() => fake.audio.length === 1, "audio at the provider");
+      cfg = { ...cfg, speech: HERE.speech } as Config;
+      expect(await ended(p)).toEqual(OFF);
+      p.ws.send(S1);
+      await until(() => fake.open() === 0 && rows.length === 1, "the provider's line closed and the cost written");
+      expect(rows[0]).toMatchObject({ id: by, seconds: 1 });
+      await noMoreLooks();
+      expect(fake.audio).toHaveLength(1);
+    });
+  }
+
+  test("another new choice leaves the running session alone", async () => {
+    watched();
+    const p = await readyPage();
+    cfg = { speech: { live: "browser" }, ownerLanguage: "id" } as unknown as Config;
+    const seen = looks;
+    await until(() => looks > seen + 2, "looks at the new choice");
+    p.ws.send(S1);
+    await until(() => fake.audio.length === 1, "audio still sent on");
+    expect(p.end()).toBeUndefined();
+    p.ws.close();
+  });
+
+  test("settings that can't be read change nothing, are logged once, and the next look decides", async () => {
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    let broken = 0;
+    watched({ config: async () => {
+      if (++looks > 2 && broken < 2) { broken++; throw new Error("half written"); } // 1: the start, 2: the first look
+      return broken === 2 ? HERE : cfg;
+    } });
+    const p = await readyPage();
+    expect(await ended(p)).toEqual(OFF);
+    expect(broken).toBe(2);
+    expect(log.mock.calls).toEqual([["speech: the settings could not be read during a live session, looking again: half written"]]);
+    log.mockRestore();
+  });
+
+  test("once the session is over, however it ended, nobody looks at the settings", async () => {
+    watched();
+    (await readyPage()).ws.close(); // the page leaves
+    await until(() => fake.open() === 0, "closed");
+    await noMoreLooks();
+
+    const a = await readyPage(); // another tab takes over, and is refused itself
+    cfg = { speech: { live: "browser" } } as unknown as Config;
+    await ended(page());
+    expect((await ended(a)).code).toBe("replaced");
+    await noMoreLooks();
+
+    cfg = { speech: { live: "openai" }, ownerLanguage: "id" } as unknown as Config;
+    for (const [limits, mode, code] of [[{ idleMs: 40 }, {}, "idle"], [{ maxMs: 40 }, {}, "max"], [{}, { dropAt: 1 }, "provider"], [{}, {}, "protocol"]] as const) {
+      dash.stop(true);
+      fake.mode = mode;
+      watched({ limits });
+      const p = await readyPage();
+      if (code === "provider") p.ws.send(S1);
+      if (code === "protocol") p.ws.send("{"); // ended by the relay itself
+      expect((await ended(p)).code).toBe(code);
+      await noMoreLooks();
+    }
+  });
+
+  test("a session of this computer reads the settings only at its start", async () => {
+    cfg = HERE;
+    watched({ files: { here: () => true } as unknown as LiveDeps["files"], engine: async () => ({ base: fake.base, key: "k" }) });
+    const p = page();
+    await until(() => p.frames.length > 0, "an answer to hello");
+    expect(p.frames[0]).toMatchObject({ type: "ready", by: "local" });
+    await Bun.sleep(40);
+    expect(looks).toBe(1);
+    p.ws.close();
+  });
+
+  test("chosen while the session was starting: it ends right after it opened, with no audio sent", async () => {
+    watched({ config: async () => (++looks === 1 ? cfg : HERE) });
+    expect(await ended(page())).toEqual(OFF);
+    await until(() => fake.open() === 0, "closed");
+    expect(fake.audio).toHaveLength(0);
+    expect(rows).toHaveLength(0);
+  });
+});
+
 describe("every failure ends it with a plain reason", () => {
   const cases: [string, () => void, string, RegExp][] = [
     ["not switched on", () => { cfg = {} as Config; }, "off", /is off/],
