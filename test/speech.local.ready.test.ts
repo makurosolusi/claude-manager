@@ -58,6 +58,21 @@ test("a failed fetch throws nothing, is logged, and is tried again after ten min
   expect(files.here("listen", "id")).toBe(true);
 });
 
+test("the owner's own ask doesn't wait those ten minutes, and it reads as fetching from the first moment", async () => {
+  const { r, files } = rig();
+  expect(files.state("listen", "id").state).toBe("missing");
+  r.answer = async () => { throw new Error("no internet"); };
+  files.fetch("listen", "id");
+  await Bun.sleep(1);
+  r.answer = async () => {};
+  files.fetch("listen", "id", undefined, true);
+  files.fetch("listen", "id", undefined, true);
+  expect(r.asked).toEqual(["listen", "listen"]);
+  expect([files.state("listen", "id"), files.state("speak", "id").state]).toEqual([{ state: "fetching", done: 0, total: 1 }, "missing"]);
+  await Bun.sleep(1);
+  expect(files.state("listen", "id").state).toBe("ready");
+});
+
 test("the process's own one refuses to download under bun test", async () => {
   const logs: string[] = [];
   localFiles.fetch("speak", "id", (l) => logs.push(l));

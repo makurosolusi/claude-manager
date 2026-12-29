@@ -69,7 +69,8 @@ beforeEach(() => {
   state = COMING;
   files = createLocalFiles({
     readyFiles: (set) => (disk.has(set) ? {} : null),
-    ensureFiles: (set) => (started.push(set), new Promise(() => {})), // on its way until the test puts it on the disk
+    // on its way until the test puts it on the disk; a failed one is over
+    ensureFiles: (set) => (started.push(set), state.state === "failed" ? Promise.reject(new Error(state.why)) : new Promise(() => {})),
     fetchState: () => state,
   });
   calls = [];

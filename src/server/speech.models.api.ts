@@ -33,7 +33,7 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //   GET  /api/speech/models?provider=<id>&use=listen|speak|live|realtime|other|unknown[&refresh=1]  -> ProviderModelsAnswer
 //        exactly that provider's models; `primary` is the owner's chosen provider for the role (SpeechChoice.primary)
 //   PUT  /api/speech/choice  { role, primary?: id|null, id?, model?, voice? } -> SpeechView
-//        model and voice apply to `id` (default: primary); "auto" lets the list decide. Custom speaking writes voice.model/voice.voice;
+//        primary "local" also fetches its files for `role`; model and voice apply to `id` (default: primary); "auto" lets the list decide. Custom speaking writes voice.model/voice.voice;
 //        this computer ("local") writes only voice.voice, as its model follows the language.
 //   PUT  /api/speech/custom  { open } -> SpeechView               (speech.customOpen; the address stays PUT /api/voice/settings)
 //   POST /api/speech/try/listen?id=&model=  raw audio/* (≤ TRY_AUDIO_MAX_BYTES, optional x-audio-seconds ≤ TRY_MAX_SECONDS)
@@ -165,6 +165,7 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
     const here = who === "local"; // its model follows the language, its voice is the one of voice.voice
     if (here && typeof voice === "string" && voice !== AUTO && localVoice(voice) !== voice) return fail(STATUS.badRequest, `${nameOf(who)} has no voice ${voice}`);
     if (primary !== undefined) await d.write(`speech.primary.${role}`, primary, db);
+    if (primary === "local") (d.files ?? localFiles).fetch(role, ownLang(await d.config()), undefined, true);
     if (here) {
       if (typeof voice === "string") await d.write("voice.voice", voice === AUTO ? null : voice, db);
       return speechViewResponse(d);

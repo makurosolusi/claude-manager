@@ -13,9 +13,9 @@ type Log = (line: string) => void;
 export interface LocalFiles {
   /** True when everything `role` needs in `lang` is on the disk. */
   here(role: SpeechRole, lang: string): boolean;
-  /** Starts fetching what is missing, once per set, and returns at once. Never throws. */
-  fetch(role: SpeechRole, lang: string, log?: Log): void;
-  /** Read from the disk only; a language this computer can't do reads as the default listening files. */
+  /** Starts fetching what is missing, once per set, and returns at once. Never throws. `now`: the owner asked, so a failure a moment ago doesn't hold it back. */
+  fetch(role: SpeechRole, lang: string, log?: Log, now?: boolean): void;
+  /** Read from the disk, and fetching from the moment `fetch` starts; a language this computer can't do reads as the default listening files. */
   state(role: SpeechRole, lang: string): FetchState;
 }
 
@@ -60,13 +60,17 @@ export function createLocalFiles(deps: Partial<LocalFilesDeps> = {}): LocalFiles
       const set = setOf(role, lang);
       return set !== null && d.readyFiles(set) !== null;
     },
-    fetch(role, lang, log) {
+    fetch(role, lang, log, now = false) {
       const set = setOf(role, lang);
-      if (!set || running.has(set) || d.now() - (failedAt.get(set) ?? -Infinity) < RETRY_MS || d.readyFiles(set)) return;
+      if (!set || running.has(set) || (!now && d.now() - (failedAt.get(set) ?? -Infinity) < RETRY_MS) || d.readyFiles(set)) return;
       running.add(set);
       void run(set, log);
     },
-    state: (role, lang) => d.fetchState(setOf(role, lang) ?? "listen"),
+    state(role, lang) {
+      const set = setOf(role, lang) ?? "listen";
+      const s = d.fetchState(set);
+      return running.has(set) && s.state !== "ready" ? { state: "fetching", done: s.done, total: s.total } : s; // the disk says so a moment later
+    },
   };
 }
 

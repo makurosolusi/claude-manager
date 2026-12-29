@@ -4,10 +4,10 @@ import { type Config, loadConfig } from "../config/config.store.ts";
 import { isTokenShape } from "../feedback/feedback.tokens.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
 import { removeSecret, storeSecret } from "../secrets/secrets.store.ts";
-import type { LocalFiles } from "../speech/local/local.ready.ts";
+import { type LocalFiles, localFiles } from "../speech/local/local.ready.ts";
 import { accessPrint, addressKey, basesOf, baseUrlRefusal } from "../speech/speech.address.ts";
 import { canDo, isProviderId, NO_KEY, providerBase, providerIds, RETIRED_PROVIDER, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
-import { customOpen, namesRetired, RETIRED_NOTICE, speechSettings } from "../speech/speech.config.ts";
+import { customOpen, namesRetired, ownLang, RETIRED_NOTICE, speechSettings } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
 import { SpeechCallError, speechCall } from "../speech/speech.http.ts";
 import { providerKey } from "../speech/speech.keys.ts";
@@ -40,6 +40,7 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //          This computer says a short sentence instead.)
 //   PUT    /api/speech/order           { role, ids } -> SpeechView        (speech.listen or speech.speak, and speech.auto=false)
 //   PUT    /api/speech/auto            { auto } -> SpeechView                              (speech.auto: automatic order or My order)
+//   POST   /api/speech/files           { role } -> SpeechView        (fetches what this computer needs for `role` in the owner's language, now)
 //   POST   /api/speech/check           -> { results: CheckResult[] }   (each provider with a key, in parallel, KEY_CHECK_MS each;
 //          one run at a time; no usage rows; a refused key is marked in health. The speech server is asked GET /models,
 //          which proves it is reachable, not that it takes the key. This computer is left out: a check would start its engine.)
@@ -51,6 +52,7 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 export const SPEECH_PATH = "/api/speech";
 const ORDER_PATH = "/api/speech/order";
 const AUTO_PATH = "/api/speech/auto";
+const FILES_PATH = "/api/speech/files";
 const CHECK_PATH = "/api/speech/check";
 /** What POST /api/speech/check asks the speech server (it has no key check of its own). */
 const SERVER_CHECK_PATH = "/models";
@@ -129,7 +131,9 @@ export async function speechViewResponse(d: SpeechApiDeps): Promise<Response> {
   const open = customOpen(c); // Custom with "No key needed" works without a saved key, and never gets one
   // A key the save check found refused (kept in health, not the usage ledger) reads Refused, not Ready.
   const refused = (id: SpeechProviderId) => d.health.view(id, id === "server" && open ? printFor(d, id, c, NO_KEY) : print(id)).status === "refused";
-  const providers = v.providers.map((p) => (unset(p.id, c) ? { ...p, status: "needs-key" as const, until: null }
+  // This computer hears a few languages only: where the owner's is none of them, it can't listen for him.
+  const deaf = (id: SpeechProviderId) => id === "local" && !hasLang(c, id, "listen", "");
+  const providers = v.providers.map((p) => (deaf(p.id) ? { ...p, can: p.can.filter((r) => r !== "listen"), listen: null } : unset(p.id, c) ? { ...p, status: "needs-key" as const, until: null }
     : p.status === "ready" && refused(p.id) ? { ...p, status: "refused" as const } : p));
   const ready = (role: SpeechRole) => providers.some((p) => p[role] !== null && !unset(p.id, c) && (p.keySaved || (p.id === "server" && open)) && p.status !== "refused" && hasLang(c, p.id, role, role === "speak" ? lang : ""));
   const lang = pickLang(managersSettings(c).settings.ownerLanguage, ""); // as the host speaks (host.voice.ts)
@@ -139,7 +143,7 @@ export async function speechViewResponse(d: SpeechApiDeps): Promise<Response> {
 }
 
 type ProviderRoute = "PUT key" | "DELETE key" | "PUT address" | "POST test";
-type Route = ProviderRoute | "PUT order" | "PUT auto" | "POST check" | "POST transcribe";
+type Route = ProviderRoute | "PUT order" | "PUT auto" | "POST files" | "POST check" | "POST transcribe";
 const PROVIDER_ROUTES: ReadonlySet<Route | undefined> = new Set<Route>(["PUT key", "DELETE key", "PUT address", "POST test"]);
 function routeOf(method: string, path: string): Route | undefined {
   const p = trim(path);
@@ -147,6 +151,7 @@ function routeOf(method: string, path: string): Route | undefined {
   if (what) return PROVIDER_METHODS[what]!.includes(method) ? (`${method} ${what}` as ProviderRoute) : undefined;
   if (p === ORDER_PATH && method === "PUT") return "PUT order";
   if (p === AUTO_PATH && method === "PUT") return "PUT auto";
+  if (p === FILES_PATH && method === "POST") return "POST files";
   if (p === CHECK_PATH && method === "POST") return "POST check";
   if (p === TRANSCRIBE_PATH && method === "POST") return "POST transcribe";
   return undefined;
@@ -226,6 +231,13 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
     return view();
   }
 
+  async function postFiles(body: Record<string, unknown>): Promise<Response> {
+    const { role } = body;
+    if (!isRole(role)) return fail(STATUS.badRequest, "role: expected listen or speak");
+    if (canDo("local", role)) (d.files ?? localFiles).fetch(role, ownLang(await d.config()), undefined, true);
+    return view();
+  }
+
   /** Checks every provider with a saved key, in parallel; no usage rows. A refused key is marked in health, as a save does. */
   async function checkAll(): Promise<CheckResult[]> {
     const c = await d.config();
@@ -260,7 +272,7 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
   }
 
   return {
-    matches: (p) => [SPEECH_PATH, ORDER_PATH, AUTO_PATH, CHECK_PATH, TRANSCRIBE_PATH].includes(trim(p)) || PER_PROVIDER.test(trim(p)),
+    matches: (p) => [SPEECH_PATH, ORDER_PATH, AUTO_PATH, FILES_PATH, CHECK_PATH, TRANSCRIBE_PATH].includes(trim(p)) || PER_PROVIDER.test(trim(p)),
     isWrite: (method, p) => routeOf(method, p) !== undefined,
     async read(_db, url, req, session, port) {
       if (trim(url.pathname) !== SPEECH_PATH) return fail(STATUS.notFound, `unknown endpoint ${trim(url.pathname)}`);
@@ -302,6 +314,7 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
         if (route === "PUT key") return await putKey(who, keyName!, body);
         if (route === "PUT address") return await putAddress(who, db, body);
         if (route === "POST test") return await testProvider(who, body);
+        if (route === "POST files") return await postFiles(body);
         if (route === "PUT auto") return await putAuto(db, body);
         return await putOrder(db, body);
       } catch (err) {
