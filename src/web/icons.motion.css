@@ -1,0 +1,296 @@
+/* Icons that move (docs/plans/animated-icons-t2346.md): when the control that holds a lucide icon is touched, the icon moves once and is at rest again.
+
+   How: --icon-on (inherited) says whether the nearest control is touched. Each part of a drawing then runs --icon-t from 0 to 1 and draws its place from it;
+   --icon-a is how much of that shows. When the pointer leaves halfway --icon-t stands still and --icon-a fades, so the part glides home. A CSS animation
+   can't do that: Safari's engine drops it at once. A browser without @property goes from 0 to 1 in one step, and both ends are the drawing at rest.
+
+   An icon says only what is special about it, on the svg (.lucide-bell: all parts) or on one part (> :nth-child(2)), in units of the 24-unit drawing:
+     --x --y      how far it goes            --turn   degrees, around --pivot       --swell  0.1 = 10 % bigger
+     --blink      closes top to bottom       --slim   closes side to side           --dim    1 = gone, then comes back
+     --len        a line that draws itself   --wave   180deg out and back, 360deg to both sides, 540deg to and fro
+     --time and --wait: 600ms at most together. Not more than 3 units, 60deg or 12 %. test/icons.motion.test.ts checks all of it against lucide-react.
+
+   The movements follow lucide-animated (https://github.com/pqoqubbw/icons), made shorter and smaller:
+   MIT License. Copyright (c) 2024-2026 pqoqubbw
+   Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+   of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this
+   permission notice shall be included in all copies or substantial portions of the Software.
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+   FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+   IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+
+@property --icon-t { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --icon-a { syntax: "<number>"; inherits: false; initial-value: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The nearest control decides: a button in a touched row says "no" to its own icons. */
+  :root,
+  :is(button, a[href], label, summary, [role="button"], [role="link"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="tab"],
+    [role="option"], [role="switch"], [role="checkbox"], [role="radio"], [role="treeitem"]) { --icon-on: 0; }
+  :is(button, a[href], label, summary, [role="button"], [role="link"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="tab"],
+    [role="option"], [role="switch"], [role="checkbox"], [role="radio"], [role="treeitem"]):is(:hover, :focus-visible, :active):not(:disabled, [aria-disabled="true"], label:has(:disabled)),
+  svg.lucide:hover:not(:is(:disabled, [aria-disabled="true"], label:has(:disabled)) *) { --icon-on: 1; }
+
+  /* The box of an svg cuts what leaves it; an arrow may look out for a moment. */
+  svg.lucide { overflow: visible; }
+  /* What nobody describes pops. */
+  .lucide {
+    --x: 0; --y: 0; --turn: 0; --pivot: 12px 12px; --swell: 0.1; --blink: 0; --slim: 0; --dim: 0; --len: 0;
+    --wave: 180deg; --time: 500ms; --wait: 0ms;
+  }
+  svg.lucide > * {
+    --icon-t: var(--icon-on);
+    --icon-a: var(--icon-on);
+    --go: var(--icon-a) * sin(var(--icon-t) * var(--wave));
+    --left: var(--icon-a) * (1 - var(--icon-t));
+    transform-box: view-box;
+    transform-origin: var(--pivot);
+    transform: translate(calc(var(--x) * var(--go) * 1px), calc(var(--y) * var(--go) * 1px)) rotate(calc(var(--turn) * var(--go) * 1deg))
+      scale(calc(1 + (var(--swell) - var(--slim)) * var(--go)), calc(1 + (var(--swell) - var(--blink)) * var(--go)));
+    opacity: calc(1 - var(--dim) * var(--left));
+    stroke-dashoffset: calc(var(--len) * var(--left) * 1px);
+    transition:
+      --icon-t calc(var(--icon-on) * var(--time)) cubic-bezier(0.35, 0.1, 0.4, 1) calc(var(--icon-on) * var(--wait) + (1 - var(--icon-on)) * 170ms),
+      --icon-a calc(160ms - var(--icon-on) * 110ms) ease-out;
+  }
+  /* An icon that takes another's place under the pointer (Copy, then Check) moves too. */
+  @starting-style { svg.lucide > * { --icon-t: 0; --icon-a: 0; } }
+  /* Work that is going on keeps its own turning picture. */
+  svg.lucide[class*="animate-spin"] > *, .lucide-loader > *, .lucide-loader-circle > * { --icon-on: 0; }
+
+  /* Only a part of these moves (below); the rest of the drawing keeps still. */
+  .lucide-external-link, .lucide-square-arrow-out-up-right, .lucide-message-square-share, .lucide-scaling, .lucide-log-in, .lucide-log-out, .lucide-circle-arrow-up,
+  .lucide-arrow-down-up, .lucide-arrow-up-down, .lucide-arrow-right-left, .lucide-arrow-left-right, .lucide-shuffle, .lucide-repeat, .lucide-panel-left,
+  .lucide-panel-right, .lucide-panel-left-close, .lucide-panel-left-open, .lucide-panel-right-open, .lucide-folder-input, .lucide-git-pull-request-arrow,
+  .lucide-git-compare-arrows, .lucide-clipboard-paste, .lucide-list-collapse, .lucide-video, .lucide-file-video, .lucide-text-cursor-input,
+  .lucide-download, .lucide-upload, .lucide-arrow-down-to-line, .lucide-file-down, .lucide-file-up, .lucide-archive-restore, .lucide-clock-arrow-down, .lucide-sunrise,
+  .lucide-history, .lucide-folder-plus, .lucide-file-plus, .lucide-file-plus-2, .lucide-image-plus, .lucide-list-plus, .lucide-message-square-plus, .lucide-user-plus,
+  .lucide-zoom-in, .lucide-copy-plus, .lucide-file-diff, .lucide-compass, .lucide-settings-2, .lucide-sliders-horizontal, .lucide-file-cog, .lucide-user-cog, .lucide-sun, .lucide-crosshair,
+  .lucide-locate-fixed, .lucide-check, .lucide-x, .lucide-circle-check, .lucide-circle-check-big, .lucide-shield-check, .lucide-badge-check, .lucide-square-check,
+  .lucide-search-check, .lucide-package-check, .lucide-clipboard-check, .lucide-file-check-2, .lucide-check-check, .lucide-list-checks, .lucide-list-todo, .lucide-circle-x,
+  .lucide-octagon-x, .lucide-monitor-x, .lucide-folder-x, .lucide-search-x, .lucide-funnel-x, .lucide-volume-x, .lucide-ban, .lucide-shield-ban, .lucide-circle-slash,
+  .lucide-square-slash, .lucide-minus, .lucide-circle-minus, .lucide-eye-off, .lucide-wifi-off, .lucide-image-off, .lucide-server-off, .lucide-power-off, .lucide-pin-off,
+  .lucide-bell-off, .lucide-mic-off, .lucide-phone-off, .lucide-strikethrough, .lucide-activity, .lucide-trending-up, .lucide-triangle-alert, .lucide-circle-alert,
+  .lucide-octagon-alert, .lucide-shield-alert, .lucide-message-square-warning, .lucide-message-circle-warning, .lucide-clock-alert, .lucide-info, .lucide-circle-help,
+  .lucide-message-circle-question, .lucide-shield-question, .lucide-file-question, .lucide-bell-ring, .lucide-trash, .lucide-archive, .lucide-lock, .lucide-file-lock,
+  .lucide-inbox, .lucide-gift, .lucide-folders, .lucide-package-open, .lucide-mail, .lucide-mail-open, .lucide-graduation-cap, .lucide-store, .lucide-clapperboard,
+  .lucide-coins, .lucide-coffee, .lucide-power, .lucide-user, .lucide-user-round, .lucide-users, .lucide-image, .lucide-images, .lucide-file-image, .lucide-map-pin, .lucide-database,
+  .lucide-database-zap, .lucide-paint-bucket, .lucide-book-key, .lucide-copy, .lucide-maximize, .lucide-maximize-2, .lucide-minimize, .lucide-minimize-2, .lucide-shrink,
+  .lucide-chevrons-up-down, .lucide-chevrons-down-up, .lucide-code, .lucide-code-2, .lucide-file-code, .lucide-file-code-2, .lucide-file-braces, .lucide-columns-2,
+  .lucide-columns-3, .lucide-rows-2, .lucide-rows-3, .lucide-rows-4, .lucide-layout-grid, .lucide-layout-dashboard, .lucide-boxes, .lucide-layers, .lucide-server, .lucide-group,
+  .lucide-messages-square, .lucide-picture-in-picture-2, .lucide-monitor-smartphone, .lucide-link, .lucide-link-2, .lucide-unlink, .lucide-unplug, .lucide-plug-zap, .lucide-scissors,
+  .lucide-pause, .lucide-circle-pause, .lucide-eye, .lucide-bot, .lucide-smile, .lucide-globe, .lucide-clock, .lucide-clock-3, .lucide-timer, .lucide-calendar-clock,
+  .lucide-gauge, .lucide-mic, .lucide-volume-2, .lucide-speech, .lucide-radio, .lucide-wifi, .lucide-audio-lines, .lucide-cpu, .lucide-memory-stick, .lucide-keyboard, .lucide-pen-line,
+  .lucide-notebook-pen, .lucide-square-pen, .lucide-file-pen, .lucide-wand-sparkles, .lucide-list, .lucide-list-tree, .lucide-list-ordered, .lucide-list-filter,
+  .lucide-list-music, .lucide-text-search, .lucide-text-select, .lucide-layout-list, .lucide-menu, .lucide-file-text, .lucide-file-spreadsheet, .lucide-scroll-text, .lucide-message-square-text,
+  .lucide-notebook-text, .lucide-clipboard-list, .lucide-chart-gantt, .lucide-chart-column, .lucide-square-kanban, .lucide-terminal, .lucide-square-terminal, .lucide-file-terminal,
+  .lucide-ellipsis, .lucide-ellipsis-vertical, .lucide-grip-vertical, .lucide-hard-drive, .lucide-quote, .lucide-shapes, .lucide-workflow, .lucide-network, .lucide-route, .lucide-webhook,
+  .lucide-share-2, .lucide-git-branch, .lucide-git-merge, .lucide-git-compare, .lucide-folder-git-2, .lucide-folder-tree, .lucide-folder-search, .lucide-file-search,
+  .lucide-scan-search, .lucide-languages, .lucide-mouse-pointer-click, .lucide-telescope, .lucide-scale, .lucide-moon-star { --swell: 0; }
+
+  /* nudge: a step the way it points */
+  .lucide-arrow-right, .lucide-chevron-right, .lucide-chevrons-right, .lucide-corner-up-right, .lucide-redo-2, .lucide-play, .lucide-send-horizontal, .lucide-skip-forward, .lucide-italic { --swell: 0; --x: 2; }
+  .lucide-arrow-left, .lucide-chevron-left, .lucide-chevrons-left, .lucide-corner-down-left, .lucide-undo-2, .lucide-reply { --swell: 0; --x: -2; }
+  .lucide-arrow-down, .lucide-chevron-down { --swell: 0; --y: 2; }
+  .lucide-arrow-up, .lucide-chevron-up { --swell: 0; --y: -2; }
+  .lucide-arrow-up-right { --swell: 0; --x: 1.5; --y: -1.5; }
+  .lucide-send, .lucide-rocket { --swell: 0; --x: 2.2; --y: -2.2; }
+  .lucide-mouse-pointer-2, .lucide-mouse-pointer-click > :nth-child(5) { --swell: 0; --x: -1.5; --y: -1.5; }
+  .lucide-external-link > :nth-child(-n+2), .lucide-square-arrow-out-up-right > :nth-child(n+2), .lucide-message-square-share > :nth-child(n+2), .lucide-scaling > :nth-child(n+3) { --x: 1.5; --y: -1.5; }
+  .lucide-log-in > :nth-child(-n+2), .lucide-log-out > :nth-child(-n+2), .lucide-arrow-right-left > :nth-child(-n+2), .lucide-arrow-left-right > :nth-child(n+3), .lucide-clipboard-paste > :nth-child(odd):nth-child(-n+3),
+  .lucide-folder-input > :nth-child(odd) { --x: 2; }
+  .lucide-arrow-right-left > :nth-child(n+3), .lucide-arrow-left-right > :nth-child(-n+2) { --x: -2; }
+  .lucide-shuffle > :nth-child(-n+2), .lucide-repeat > :nth-child(-n+2), .lucide-panel-left-open > :nth-child(3), .lucide-git-compare-arrows > :nth-child(6), .lucide-list-collapse > :nth-child(n+4),
+  .lucide-video > :nth-child(1), .lucide-file-video > :nth-child(3), .lucide-panel-left > :nth-child(2), .lucide-terminal > :nth-child(2), .lucide-square-terminal > :nth-child(1), .lucide-file-terminal > :nth-child(3) { --x: 1.5; }
+  .lucide-repeat > :nth-child(n+3), .lucide-panel-left-close > :nth-child(3), .lucide-panel-right-open > :nth-child(3), .lucide-panel-right > :nth-child(2), .lucide-git-compare-arrows > :nth-child(3),
+  .lucide-git-pull-request-arrow > :nth-child(4) { --x: -1.5; }
+
+  /* drop: the arrow goes, the tray keeps still */
+  .lucide-download > :nth-child(odd), .lucide-arrow-down-up > :nth-child(-n+2), .lucide-arrow-up-down > :nth-child(-n+2) { --y: 2; }
+  .lucide-upload > :nth-child(-n+2), .lucide-arrow-down-up > :nth-child(n+3), .lucide-arrow-up-down > :nth-child(n+3), .lucide-circle-arrow-up > :nth-child(n+2) { --y: -2; }
+  .lucide-arrow-down-to-line > :nth-child(-n+2), .lucide-file-down > :nth-child(n+3), .lucide-clock-arrow-down > :nth-child(2), .lucide-clock-arrow-down > :nth-child(3), .lucide-paint-bucket > :nth-child(3) { --y: 1.5; }
+  .lucide-file-up > :nth-child(n+3), .lucide-archive-restore > :nth-child(1), .lucide-archive-restore > :nth-child(4), .lucide-sunrise > :nth-child(1), .lucide-sunrise > :nth-child(8) { --y: -1.5; }
+  .lucide-save { --swell: 0; --y: 1.5; }
+
+  /* turn */
+  .lucide-refresh-cw, .lucide-rotate-cw, .lucide-settings, .lucide-plus { --swell: 0; --turn: 60; }
+  .lucide-rotate-ccw { --swell: 0; --turn: -60; }
+  .lucide-circle-dashed, .lucide-sun > :nth-child(n+2), .lucide-crosshair > :nth-child(n+2), .lucide-locate-fixed > :nth-child(-n+4) { --swell: 0; --turn: 45; }
+  .lucide-history > :nth-child(3) { --turn: -60; }
+  .lucide-history > :nth-child(-n+2) { --turn: -20; }
+  .lucide-folder-plus > :nth-child(-n+2) { --turn: 60; --pivot: 12px 13px; }
+  .lucide-file-plus > :nth-child(n+3) { --turn: 60; --pivot: 12px 15px; }
+  .lucide-file-plus-2 > :nth-child(n+3) { --turn: 60; --pivot: 17px 19px; }
+  .lucide-image-plus > :nth-child(-n+2) { --turn: 60; --pivot: 19px 5px; }
+  .lucide-list-plus > :nth-child(n+4) { --turn: 60; --pivot: 18px 12px; }
+  .lucide-message-square-plus > :nth-child(n+2), .lucide-zoom-in > :nth-child(n+3) { --turn: 60; --pivot: 12px 11px; }
+  .lucide-zoom-in > :nth-child(n+3) { --pivot: 11px 11px; }
+  .lucide-user-plus > :nth-child(n+3) { --turn: 60; --pivot: 19px 11px; }
+  .lucide-copy-plus > :nth-child(-n+2) { --turn: 60; --pivot: 15px 15px; }
+  .lucide-file-diff > :nth-child(2), .lucide-file-diff > :nth-child(3) { --turn: 60; --pivot: 12px 10px; }
+  .lucide-file-cog { --pivot: 7px 18px; }
+  .lucide-file-cog > :nth-child(3), .lucide-file-cog > :nth-child(n+5) { --turn: 45; }
+  .lucide-user-cog > :nth-child(n+2):nth-child(-n+9) { --turn: 45; --pivot: 18px 15px; }
+  .lucide-compass > :nth-child(2) { --turn: 25; --wave: 540deg; --time: 600ms; }
+  .lucide-sliders-horizontal > :nth-child(3), .lucide-sliders-horizontal > :nth-child(4), .lucide-settings-2 > :nth-child(3) { --x: -1.5; }
+  .lucide-sliders-horizontal > :nth-child(8), .lucide-settings-2 > :nth-child(4) { --x: 1.5; }
+
+  /* draw: --len is a little more than the line, so at rest the whole line is there */
+  .lucide-shield-check > :nth-child(2), .lucide-clipboard-check > :nth-child(3), .lucide-list-checks > :nth-child(n+4), .lucide-list-todo > :nth-child(4), .lucide-search-check > :nth-child(1), .lucide-package-check > :nth-child(2),
+  .lucide-file-check-2 > :nth-child(3), .lucide-circle-x > :nth-child(n+2), .lucide-octagon-x > :nth-child(odd), .lucide-monitor-x > :nth-child(-n+2), .lucide-folder-x > :nth-child(n+2), .lucide-search-x > :nth-child(-n+2),
+  .lucide-funnel-x > :nth-child(n+2), .lucide-volume-x > :nth-child(n+2), .lucide-circle-slash > :nth-child(2), .lucide-square-slash > :nth-child(2), .lucide-circle-minus > :nth-child(2) { --len: 9; stroke-dasharray: 9; }
+  .lucide-circle-check > :nth-child(2), .lucide-badge-check > :nth-child(2), .lucide-square-check > :nth-child(2) { --len: 12; stroke-dasharray: 12; }
+  .lucide-check-check > :nth-child(2), .lucide-minus > *, .lucide-x > *, .lucide-strikethrough > :nth-child(3) { --len: 17; stroke-dasharray: 17; }
+  .lucide-circle-check-big > :nth-child(2), .lucide-ban > :nth-child(2), .lucide-shield-ban > :nth-child(2) { --len: 21; stroke-dasharray: 21; }
+  .lucide-check > *, .lucide-check-check > :nth-child(1) { --len: 23; stroke-dasharray: 23; }
+  .lucide-trending-up > :nth-child(2), .lucide-eye-off > :nth-child(4), .lucide-wifi-off > :nth-child(7), .lucide-image-off > :nth-child(1), .lucide-server-off > :nth-child(6), .lucide-power-off > :nth-child(4), .lucide-pin-off > :nth-child(3),
+  .lucide-bell-off > :nth-child(3), .lucide-mic-off > :nth-child(5), .lucide-phone-off > :nth-child(2) { --len: 29; stroke-dasharray: 29; }
+  .lucide-activity > * { --len: 52; stroke-dasharray: 52; --time: 600ms; }
+  .lucide-trending-up > :nth-child(1) { --dim: 1; --wait: 240ms; --time: 200ms; }
+
+  /* ring: a bell swings from its top, a mark hops, a question nods */
+  .lucide-bell { --swell: 0; --turn: 12; --pivot: 12px 3px; --wave: 540deg; }
+  .lucide-bell-ring > :nth-child(odd) { --turn: 12; --pivot: 12px 3px; --wave: 540deg; }
+  .lucide-bell-ring > :nth-child(even) { --dim: 1; --time: 300ms; --wait: 120ms; }
+  .lucide-alarm-clock { --swell: 0; --turn: 9; --pivot: 12px 13px; --wave: 540deg; }
+  .lucide-triangle-alert > :nth-child(n+2), .lucide-circle-alert > :nth-child(n+2), .lucide-octagon-alert > :nth-child(-n+2), .lucide-shield-alert > :nth-child(n+2), .lucide-message-square-warning > :nth-child(n+2),
+  .lucide-message-circle-warning > :nth-child(n+2), .lucide-clock-alert > :nth-child(2), .lucide-clock-alert > :nth-child(3), .lucide-info > :nth-child(n+2) { --y: -1.8; }
+  .lucide-circle-help > :nth-child(n+2), .lucide-message-circle-question > :nth-child(n+2), .lucide-shield-question > :nth-child(n+2), .lucide-file-question > :nth-child(n+2) { --turn: 14; --wave: 540deg; }
+
+  /* lift: one part goes up */
+  .lucide-trash > :nth-child(n+4) { --y: -1; --turn: -10; --pivot: 4px 6px; }
+  .lucide-archive > :nth-child(1), .lucide-lock > :nth-child(2), .lucide-file-lock > :nth-child(3), .lucide-mail-open > :nth-child(2), .lucide-user > :nth-child(2), .lucide-user-round > :nth-child(1), .lucide-database > :nth-child(1),
+  .lucide-folders > :nth-child(1), .lucide-package-open > :nth-child(2), .lucide-package-open > :nth-child(4), .lucide-image > :nth-child(2), .lucide-file-image > :nth-child(3), .lucide-power > :nth-child(1),
+  .lucide-calendar-clock > :nth-child(1), .lucide-calendar-clock > :nth-child(5), .lucide-graduation-cap > :nth-child(1) { --y: -1.5; }
+  .lucide-inbox > :nth-child(1), .lucide-mail > :nth-child(1), .lucide-timer > :nth-child(1) { --y: 1.5; }
+  .lucide-store > :nth-child(2), .lucide-bot > :nth-child(1) { --y: -1; }
+  .lucide-gift > :nth-child(n+3), .lucide-coins > :nth-child(2), .lucide-coins > :nth-child(4) { --y: -2; }
+  .lucide-pin, .lucide-house, .lucide-plug, .lucide-crown { --swell: 0; --y: -2; }
+  .lucide-wallet { --swell: 0; --y: -2; --turn: -4; }
+  .lucide-map-pin > * { --y: -2.5; }
+  .lucide-folder, .lucide-folder-open { --swell: 0; --turn: -6; --wave: 540deg; }
+  .lucide-graduation-cap > :nth-child(2) { --turn: 15; --pivot: 22px 10px; --wave: 540deg; }
+  .lucide-clapperboard > :not(:nth-child(3)) { --turn: -12; --pivot: 3px 11px; }
+  .lucide-book-key > :nth-child(2), .lucide-book-key > :nth-child(3), .lucide-book-key > :nth-child(5) { --turn: 20; --pivot: 17px 10px; --wave: 360deg; }
+
+  /* part: pieces go apart, or together */
+  .lucide-copy > :nth-child(1), .lucide-messages-square > :nth-child(2), .lucide-group > :nth-child(6), .lucide-layout-grid > :nth-child(3), .lucide-layout-dashboard > :nth-child(3) { --x: 1.3; --y: 1.3; }
+  .lucide-copy > :nth-child(2), .lucide-messages-square > :nth-child(1), .lucide-group > :nth-child(5), .lucide-layout-grid > :nth-child(1), .lucide-layout-dashboard > :nth-child(1), .lucide-picture-in-picture-2 > :nth-child(2) { --x: -1.3; --y: -1.3; }
+  .lucide-layout-grid > :nth-child(2), .lucide-layout-dashboard > :nth-child(2), .lucide-images > :not(:nth-child(2)), .lucide-link > :nth-child(1) { --x: 1.2; --y: -1.2; }
+  .lucide-layout-grid > :nth-child(4), .lucide-layout-dashboard > :nth-child(4), .lucide-images > :nth-child(2), .lucide-link > :nth-child(2) { --x: -1.2; --y: 1.2; }
+  .lucide-maximize-2 > :nth-child(-n+2), .lucide-minimize-2 > :nth-child(n+3), .lucide-maximize > :nth-child(2), .lucide-minimize > :nth-child(3), .lucide-shrink > :nth-child(2), .lucide-unlink > :nth-child(1),
+  .lucide-unplug > :nth-child(1), .lucide-unplug > :nth-child(6) { --x: 1.5; --y: -1.5; }
+  .lucide-maximize-2 > :nth-child(n+3), .lucide-minimize-2 > :nth-child(-n+2), .lucide-maximize > :nth-child(3), .lucide-minimize > :nth-child(2), .lucide-shrink > :nth-child(3), .lucide-unlink > :nth-child(2),
+  .lucide-unplug > :nth-child(n+2):nth-child(-n+5) { --x: -1.5; --y: 1.5; }
+  .lucide-maximize > :nth-child(1), .lucide-minimize > :nth-child(4), .lucide-shrink > :nth-child(1) { --x: -1.5; --y: -1.5; }
+  .lucide-maximize > :nth-child(4), .lucide-minimize > :nth-child(1), .lucide-shrink > :nth-child(4) { --x: 1.5; --y: 1.5; }
+  .lucide-chevrons-up-down > :nth-child(1), .lucide-chevrons-down-up > :nth-child(2), .lucide-layers > :nth-child(3), .lucide-rows-3 > :nth-child(3), .lucide-rows-2 > :nth-child(2) { --y: 1.5; }
+  .lucide-chevrons-up-down > :nth-child(2), .lucide-chevrons-down-up > :nth-child(1), .lucide-layers > :nth-child(1), .lucide-rows-3 > :nth-child(2), .lucide-boxes > :nth-child(n+9) { --y: -1.5; }
+  .lucide-rows-4 > :nth-child(2), .lucide-server > :nth-child(odd) { --y: -1; }
+  .lucide-rows-4 > :nth-child(4), .lucide-server > :nth-child(even) { --y: 1; }
+  .lucide-boxes > :nth-child(-n+4) { --x: -1.2; --y: 1.2; }
+  .lucide-boxes > :nth-child(n+5):nth-child(-n+8) { --x: 1.2; --y: 1.2; }
+  .lucide-code > :nth-child(1), .lucide-code-2 > :nth-child(1), .lucide-columns-3 > :nth-child(3), .lucide-link-2 > :nth-child(2), .lucide-users > :nth-child(2), .lucide-users > :nth-child(3), .lucide-monitor-smartphone > :nth-child(4),
+  .lucide-columns-2 > :nth-child(2) { --x: 1.5; }
+  .lucide-code > :nth-child(2), .lucide-code-2 > :nth-child(2), .lucide-columns-3 > :nth-child(2), .lucide-link-2 > :nth-child(1) { --x: -1.5; }
+  .lucide-columns-2 > :nth-child(2), .lucide-rows-2 > :nth-child(2) { --wave: 360deg; }
+  .lucide-file-code > :nth-child(4), .lucide-file-code-2 > :nth-child(4), .lucide-file-braces > :nth-child(4) { --x: 1; }
+  .lucide-file-code > :nth-child(3), .lucide-file-code-2 > :nth-child(3), .lucide-file-braces > :nth-child(3) { --x: -1; }
+  .lucide-brain { --swell: 0.08; }
+  .lucide-brain > :nth-child(4), .lucide-brain > :nth-child(5) { --x: 0.8; }
+  .lucide-brain > :nth-child(7), .lucide-brain > :nth-child(8) { --x: -0.8; }
+  .lucide-pause > *, .lucide-circle-pause > :nth-child(n+2) { --y: 2; --time: 360ms; }
+  .lucide-scissors { --wave: 540deg; }
+  .lucide-scissors > :nth-child(1), .lucide-scissors > :nth-child(2), .lucide-scissors > :nth-child(5) { --turn: -9; }
+  .lucide-scissors > :nth-child(3), .lucide-scissors > :nth-child(4) { --turn: 9; }
+
+  /* blink */
+  .lucide-eye > :nth-child(1) { --blink: 0.12; }
+  .lucide-eye > :nth-child(2) { --blink: 0.9; }
+  .lucide-bot > :nth-child(n+5) { --blink: 0.9; --pivot: 12px 14px; }
+  .lucide-smile > :nth-child(odd) { --blink: 0.9; --pivot: 12px 9.5px; }
+  .lucide-smile > :nth-child(2) { --y: 0.8; }
+  .lucide-glasses { --swell: 0; --turn: -8; --y: -1; --wave: 540deg; }
+  .lucide-globe > :nth-child(2) { --slim: 0.7; }
+  .lucide-dollar-sign { --swell: 0; --slim: 0.5; }
+
+  /* clock: the hand goes, the face keeps still */
+  .lucide-clock > :nth-child(2), .lucide-clock-3 > :nth-child(2) { --turn: 60; }
+  .lucide-clock-alert > :nth-child(1), .lucide-clock-arrow-down > :nth-child(1) { --turn: 30; }
+  .lucide-timer > :nth-child(2) { --turn: 60; --pivot: 12px 14px; }
+  .lucide-calendar-clock > :nth-child(2) { --turn: 60; --pivot: 17px 17px; }
+  .lucide-gauge > :nth-child(1) { --turn: -60; --pivot: 12px 14px; }
+  .lucide-hourglass { --swell: 0; --turn: 60; --time: 600ms; }
+
+  /* wave: one after the other, from the middle out */
+  .lucide-mic > :nth-child(3) { --y: -1.5; --wave: 360deg; }
+  .lucide-volume-2 > :nth-child(n+2), .lucide-speech > :nth-child(n+2), .lucide-radio > :nth-child(-n+4), .lucide-wifi > :nth-child(n+2), .lucide-wifi-off > :nth-child(-n+6) { --dim: 1; --time: 280ms; --wait: 60ms; }
+  .lucide-volume-2 > :nth-child(3), .lucide-speech > :nth-child(2), .lucide-radio > :nth-child(2), .lucide-radio > :nth-child(3), .lucide-wifi > :nth-child(3), .lucide-wifi-off > :nth-child(3), .lucide-wifi-off > :nth-child(4) { --wait: 180ms; }
+  .lucide-wifi > :nth-child(2), .lucide-wifi-off > :nth-child(5), .lucide-wifi-off > :nth-child(6) { --wait: 300ms; }
+  .lucide-wifi-off > :nth-child(1) { --dim: 0; }
+  .lucide-audio-lines > * { --blink: 0.3; --wave: 360deg; }
+  .lucide-audio-lines > :nth-child(even) { --blink: -0.12; }
+  .lucide-cpu > :nth-child(-n+12), .lucide-memory-stick > :nth-child(-n+10), .lucide-keyboard > :nth-child(-n+8) { --dim: 0.8; --time: 280ms; }
+  .lucide-cpu > :nth-child(even):nth-child(-n+12), .lucide-memory-stick > :nth-child(even):nth-child(-n+10), .lucide-keyboard > :nth-child(even) { --wait: 160ms; }
+
+  /* write: the pen wiggles */
+  .lucide-pencil, .lucide-brush, .lucide-eraser { --swell: 0; --x: 0.8; --turn: -7; --pivot: 3px 21px; --wave: 540deg; }
+  .lucide-pen-line > :nth-child(2), .lucide-square-pen > :nth-child(2), .lucide-notebook-pen > :nth-child(6), .lucide-file-pen > :nth-child(3) { --x: 0.8; --turn: -7; --pivot: 3px 21px; --wave: 540deg; }
+  .lucide-square-pen > :nth-child(2) { --pivot: 9px 15px; }
+  .lucide-notebook-pen > :nth-child(6) { --pivot: 12px 12px; }
+  .lucide-file-pen > :nth-child(3) { --pivot: 4px 21px; }
+  .lucide-pen-line > :nth-child(1) { --len: 9; stroke-dasharray: 9; --time: 400ms; --wait: 120ms; }
+  .lucide-wand-sparkles > :nth-child(-n+2) { --turn: -10; --pivot: 3px 21px; }
+
+  /* sway: held at one point, it swings */
+  .lucide-wrench, .lucide-moon, .lucide-bug, .lucide-key-round, .lucide-at-sign, .lucide-paperclip, .lucide-zap, .lucide-puzzle { --swell: 0; --turn: 10; --wave: 540deg; }
+  .lucide-feather, .lucide-leaf { --swell: 0; --turn: 7; --pivot: 2px 22px; --wave: 540deg; }
+  .lucide-hammer, .lucide-gavel { --swell: 0; --turn: -14; --pivot: 3px 21px; --wave: 360deg; }
+  .lucide-hand, .lucide-flask-conical, .lucide-thumbs-up { --swell: 0; --turn: 8; --pivot: 12px 22px; --wave: 540deg; }
+  .lucide-thumbs-up { --turn: -8; --pivot: 4px 22px; }
+  .lucide-thumbs-down { --swell: 0; --turn: -8; --pivot: 20px 2px; --wave: 540deg; }
+  .lucide-tag, .lucide-tags { --swell: 0; --turn: 9; --pivot: 7px 7px; --wave: 540deg; }
+  .lucide-flag { --swell: 0; --turn: 6; --pivot: 4px 22px; --wave: 540deg; }
+  .lucide-music, .lucide-message-square { --swell: 0; --turn: -7; --wave: 540deg; }
+  .lucide-telescope > :nth-child(-n+2), .lucide-telescope > :nth-child(4), .lucide-telescope > :nth-child(5) { --turn: -12; --pivot: 12px 13px; }
+  .lucide-scale > :nth-child(3) { --turn: 5; --pivot: 12px 5px; --wave: 360deg; }
+  .lucide-scale > :nth-child(2) { --y: 0.8; --wave: 360deg; }
+  .lucide-scale > :nth-child(4) { --y: -0.8; --wave: 360deg; }
+  .lucide-search, .lucide-folder-search > :nth-child(n+2), .lucide-file-search > :nth-child(n+3), .lucide-text-search > :nth-child(n+4), .lucide-scan-search > :nth-child(n+5) { --swell: 0; --x: -1.5; --y: -1.5; --turn: -8; }
+
+  /* tick over: lines, dots and pieces come one after the other */
+  .lucide-list > *, .lucide-list-tree > *, .lucide-list-ordered > *, .lucide-list-filter > *, .lucide-menu > *, .lucide-list-checks > :nth-child(-n+3), .lucide-list-todo > :nth-child(-n+3), .lucide-list-music > :nth-child(-n+3),
+  .lucide-text-search > :nth-child(-n+3), .lucide-file-text > :nth-child(n+3), .lucide-file-spreadsheet > :nth-child(n+3), .lucide-scroll-text > :nth-child(-n+2), .lucide-message-square-text > :nth-child(n+2), .lucide-notebook-text > :nth-child(n+6),
+  .lucide-clipboard-list > :nth-child(n+3), .lucide-layout-list > *, .lucide-chart-gantt > :not(:nth-child(3)), .lucide-chart-column > :nth-child(n+2), .lucide-square-kanban > :nth-child(n+2), .lucide-text-select > :nth-child(n+11):nth-child(-n+13),
+  .lucide-hard-drive > :nth-child(1), .lucide-hard-drive > :nth-child(4), .lucide-grip-vertical > *, .lucide-workflow > *, .lucide-network > *, .lucide-route > *, .lucide-webhook > *, .lucide-share-2 > *, .lucide-languages > *,
+  .lucide-git-branch > *, .lucide-git-merge > *, .lucide-git-compare > *, .lucide-folder-git-2 > :not(:nth-child(2)), .lucide-folder-tree > *, .lucide-mouse-pointer-click > :nth-child(-n+4), .lucide-coffee > :nth-child(1),
+  .lucide-coffee > :nth-child(2), .lucide-coffee > :nth-child(4), .lucide-wand-sparkles > :nth-child(n+3), .lucide-database-zap > :nth-child(4), .lucide-plug-zap > :nth-child(5), .lucide-text-cursor-input > :nth-child(5),
+  .lucide-terminal > :nth-child(1), .lucide-square-terminal > :nth-child(2), .lucide-file-terminal > :nth-child(4), .lucide-moon-star > :nth-child(-n+2) { --dim: 0.9; --time: 280ms; }
+  .lucide-list > :nth-child(3n+2), .lucide-list-tree > :nth-child(2), .lucide-list-tree > :nth-child(4), .lucide-list-ordered > :nth-child(2), .lucide-list-filter > :nth-child(2), .lucide-menu > :nth-child(2), .lucide-list-checks > :nth-child(2),
+  .lucide-list-todo > :nth-child(2), .lucide-list-music > :nth-child(2), .lucide-text-search > :nth-child(2), .lucide-file-text > :nth-child(4), .lucide-file-spreadsheet > :nth-child(4), .lucide-scroll-text > :nth-child(1),
+  .lucide-message-square-text > :nth-child(2), .lucide-notebook-text > :nth-child(7), .lucide-clipboard-list > :nth-child(n+3):nth-child(even), .lucide-layout-list > :nth-child(4), .lucide-chart-gantt > :nth-child(4), .lucide-chart-column > :nth-child(3),
+  .lucide-square-kanban > :nth-child(3), .lucide-text-select > :nth-child(11), .lucide-hard-drive > :nth-child(1), .lucide-grip-vertical > :nth-child(3n+1), .lucide-workflow > :nth-child(2), .lucide-network > :nth-child(5),
+  .lucide-route > :nth-child(1), .lucide-webhook > :nth-child(2), .lucide-share-2 > :nth-child(n+4), .lucide-languages > :nth-child(2), .lucide-git-branch > :nth-child(1), .lucide-git-merge > :nth-child(3), .lucide-git-compare > :nth-child(n+3),
+  .lucide-folder-git-2 > :nth-child(1), .lucide-folder-tree > :nth-child(3), .lucide-mouse-pointer-click > :nth-child(2), .lucide-coffee > :nth-child(1), .lucide-wand-sparkles > :nth-child(n+3):nth-child(3n+1) { --wait: 120ms; }
+  .lucide-list > :nth-child(3n), .lucide-list-tree > :nth-child(3), .lucide-list-ordered > :nth-child(3), .lucide-list-ordered > :nth-child(6), .lucide-list-filter > :nth-child(3), .lucide-menu > :nth-child(3), .lucide-list-checks > :nth-child(3),
+  .lucide-list-todo > :nth-child(3), .lucide-list-music > :nth-child(3), .lucide-text-search > :nth-child(3), .lucide-file-text > :nth-child(5), .lucide-file-spreadsheet > :nth-child(n+5), .lucide-message-square-text > :nth-child(3),
+  .lucide-notebook-text > :nth-child(8), .lucide-layout-list > :nth-child(2), .lucide-layout-list > :nth-child(5), .lucide-layout-list > :nth-child(6), .lucide-chart-gantt > :nth-child(2), .lucide-chart-column > :nth-child(2),
+  .lucide-square-kanban > :nth-child(4), .lucide-text-select > :nth-child(12), .lucide-grip-vertical > :nth-child(3n), .lucide-workflow > :nth-child(3), .lucide-network > :nth-child(-n+2), .lucide-network > :nth-child(4),
+  .lucide-route > :nth-child(2), .lucide-webhook > :nth-child(3), .lucide-share-2 > :nth-child(1), .lucide-share-2 > :nth-child(3), .lucide-languages > :nth-child(n+5), .lucide-git-branch > :nth-child(2), .lucide-git-merge > :nth-child(1),
+  .lucide-git-compare > :nth-child(1), .lucide-folder-git-2 > :nth-child(4), .lucide-folder-tree > :nth-child(-n+2), .lucide-mouse-pointer-click > :nth-child(3), .lucide-coffee > :nth-child(2), .lucide-wand-sparkles > :nth-child(n+3):nth-child(3n+2) { --wait: 240ms; }
+  .lucide-ellipsis > *, .lucide-ellipsis-vertical > *, .lucide-quote > *, .lucide-shapes > * { --y: -2; --time: 340ms; }
+  .lucide-ellipsis-vertical > * { --y: 0; --x: 2; }
+  .lucide-ellipsis > :nth-child(1), .lucide-ellipsis-vertical > :nth-child(1), .lucide-quote > :nth-child(1), .lucide-shapes > :nth-child(2), .lucide-pause > :nth-child(1), .lucide-circle-pause > :nth-child(3), .lucide-x > :nth-child(2),
+  .lucide-check-check > :nth-child(2), .lucide-list-checks > :nth-child(4), .lucide-circle-x > :nth-child(3), .lucide-octagon-x > :nth-child(3) { --wait: 110ms; --time: 440ms; }
+  .lucide-ellipsis > :nth-child(2), .lucide-ellipsis-vertical > :nth-child(3), .lucide-shapes > :nth-child(3) { --wait: 220ms; }
+
+  /* shine: the big one swells, the small ones twinkle */
+  .lucide-sparkles > :nth-child(n+2) { --dim: 1; --time: 320ms; --wait: 160ms; }
+  .lucide-sparkles > :nth-child(4) { --wait: 280ms; }
+  .lucide-star { --turn: 12; }
+  .lucide-flame { --pivot: 12px 22px; --swell: 0.08; }
+  .lucide-lightbulb > :nth-child(n+2) { --swell: 0; }
+  .lucide-palette > :nth-child(n+2) { --dim: 1; --time: 280ms; }
+  .lucide-palette > :nth-child(n+3):nth-child(odd) { --wait: 160ms; }
+}

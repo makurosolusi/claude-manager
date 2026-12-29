@@ -8,6 +8,7 @@
 @import "./ui.tokens.css";
 @import "./bots/bots.css";
 @import "./act.css";
+@import "./icons.motion.css";
 @import "./layers.css";
 @import "./sleep.theme.css";
 @import "./status.bar.css";
