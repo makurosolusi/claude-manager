@@ -61,11 +61,13 @@ function evidenceOf(json: string | null): { files: string[]; status: unknown } {
 interface RunRow { taskId: number; inTree: number; title: string; role: string; model: string | null; rid: string | null; evidence: string | null; at: number; endedAt: number | null; outcome: string | null; cwd: string }
 
 /** The file as the project knows it: out of a worktree, and relative to the project. */
-const plainPath = (cwd: string, file: string): string => {
-  const f = file.replace(IN_WORKTREE, "$1/");
-  const root = `${cwd}/`.replace(IN_WORKTREE, "$1/");
-  return f.toLowerCase().startsWith(root.toLowerCase()) ? f.slice(root.length) : f; // a project may be typed in another case
-};
+function plainPaths(cwd: string, files: readonly string[]): string[] {
+  const root = `${cwd}/`.replace(IN_WORKTREE, "$1/").toLowerCase(); // a project may be typed in another case
+  return [...new Set(files)].map((file) => {
+    const f = file.includes("/.claude/worktrees/") ? file.replace(IN_WORKTREE, "$1/") : file;
+    return f.slice(0, root.length).toLowerCase() === root ? f.slice(root.length) : f;
+  });
+}
 
 function roundOf(r: RunRow, lines: readonly TrackLine[]): Round {
   const e = evidenceOf(r.evidence);
@@ -75,7 +77,7 @@ function roundOf(r: RunRow, lines: readonly TrackLine[]): Round {
   if (r.outcome === "failed" && e.status !== "BLOCKED" && r.endedAt !== null) failing.push(r.endedAt);
   return {
     taskId: r.taskId, onRequest: r.inTree === 1, role: r.role, model: r.model, goal: goalOf(brief) || r.title, brief,
-    files: [...new Set([...e.files, ...lines.flatMap((l) => l.files ?? [])].map((f) => plainPath(r.cwd, f)))],
+    files: [...new Set(plainPaths(r.cwd, [...e.files, ...lines.flatMap((l) => l.files ?? [])]))],
     at: r.at, endedAt: r.endedAt, outcome: r.outcome, failedAt: failing.length ? Math.min(...failing) : null,
   };
 }
