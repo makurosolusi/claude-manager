@@ -1,6 +1,6 @@
 // T-337: after drawing, the preview shows the edited picture and Copy and Download give exactly that. Canvas and clipboard are stand-ins.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { createElement, useState, type ReactElement } from "react";
+import { createElement, useState, type ReactElement, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import type { Idea } from "../src/ideas/ideas.types.ts";
@@ -13,7 +13,7 @@ import { IdeasPanel } from "../src/web/components/workspace.ideas.tsx";
 import type { IdeaBox } from "../src/web/lib/ideas.use.ts";
 import { drawingOf, keepDrawing } from "../src/web/lib/picture.edit.ts";
 import { commit, emptyHistory } from "../src/web/lib/screenshot.annotate.ts";
-import { IMAGES_PER_MESSAGE, useAttachments } from "../src/web/lib/workspace.attach.ts";
+import { IMAGE_MAX_BYTES, IMAGES_PER_MESSAGE, useAttachments } from "../src/web/lib/workspace.attach.ts";
 import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
 import { installTinyDom, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -493,13 +493,17 @@ describe("a kept drawing belongs to one picture", () => {
   });
 
   let attach: ReturnType<typeof useAttachments>;
-  /** The real message box with a viewer beside it. */
-  function Chat({ images }: { images: ReturnType<typeof pictures> }) {
+  /** The real message box with something beside it. */
+  function Box({ children }: { children?: ReactNode }) {
     attach = useAttachments("/p");
-    const [open, setOpen] = useState(true);
     return createElement("div", null,
-      createElement(WorkspaceComposer, { managerId: "m1", draftKey: `chat:${images[0]!.key}`, onSend: () => {}, working: false, onStop: () => {}, onNewChat: () => {}, meta: EMPTY_META, attach, placeholder: "Reply" }),
-      open && createElement(Lightbox, { images, start: 0, onClose: () => setOpen(false) }));
+      createElement(WorkspaceComposer, { managerId: "m1", draftKey: "chat:box", onSend: () => {}, working: false, onStop: () => {}, onNewChat: () => {}, meta: EMPTY_META, attach, placeholder: "Reply" }),
+      children);
+  }
+  /** The box with a chat picture open in the viewer. */
+  function Chat({ images }: { images: ReturnType<typeof pictures> }) {
+    const [open, setOpen] = useState(true);
+    return createElement(Box, null, open && createElement(Lightbox, { images, start: 0, onClose: () => setOpen(false) }));
   }
   async function attachEdited(alreadyInBox: number) {
     const images = pictures();
@@ -525,6 +529,40 @@ describe("a kept drawing belongs to one picture", () => {
     expect(notice).toBeTruthy();
     expect(button("Continue editing")).toBeDefined();
     expect(await json(live.get(src())!)).toEqual(CROPPED);
+  });
+
+  test("a picture from the chat between people is never offered to the message box; a chat picture is", async () => {
+    const message = { mine: true, local: { url: "blob:people", progress: 1 }, file: { id: "file-private", name: "image.png", size: 3 } };
+    mount(createElement(Box, null, createElement(PeoplePicture, { message: message as never, name: "Ana", now: 0, get: (async () => new Blob()) as never, bare: false })));
+    await settle();
+    flushSync(() => props(nodes().find((n) => n.nodeName === "BUTTON" && n.childNodes.some((c) => c.nodeName === "IMG"))!).onClick({}));
+    await edit();
+    crop();
+    expect(button("Attach to chat")).toBeUndefined();
+    expect(props(button("Copy")!).className).toContain("bg-primary");
+    expect(button("Download")).toBeDefined();
+    leave();
+    await settle();
+    expect(attach.items).toHaveLength(0);
+    closeViewer();
+    mount(createElement(Chat, { images: pictures() }));
+    await settle();
+    await edit();
+    expect(button("Attach to chat")).toBeDefined();
+  });
+
+  test("a refused attach keeps the edit at its full size, not at the size made for the box", async () => {
+    const toBlob = proto.toBlob;
+    // Anything 300 px wide or more is over the box's limit, so what is made for the box is scaled down.
+    proto.toBlob = function (this: any, done: (b: Blob) => void) {
+      done(new Blob([JSON.stringify({ w: this.width, h: this.height }), " ".repeat(this.width >= 300 ? IMAGE_MAX_BYTES : 0)], { type: "image/png" }));
+    };
+    try {
+      await attachEdited(IMAGES_PER_MESSAGE);
+      expect(await json(live.get(src())!)).toEqual(CROPPED);
+    } finally {
+      proto.toBlob = toBlob;
+    }
   });
 
   test("case 7: a box with room takes the picture once, and the drawing goes", async () => {

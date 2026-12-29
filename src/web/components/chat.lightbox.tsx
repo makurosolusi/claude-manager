@@ -67,10 +67,12 @@ interface LightboxProps {
   embedded?: boolean;
   /** False where the caller has its own way to draw on the picture. */
   edit?: boolean;
+  /** False for private pictures: they are never offered to a manager's message box. */
+  share?: boolean;
 }
 
 /** Full-screen viewer: zoom (buttons, wheel, pinch, double-click, + / - / 0), pan by dragging, previous/next (arrows), download, copy, open original, edit; Esc closes. */
-export function Lightbox({ images, start, onClose, actions, embedded = false, edit = true }: LightboxProps) {
+export function Lightbox({ images, start, onClose, actions, embedded = false, edit = true, share = true }: LightboxProps) {
   const ids = images.map((i) => i.id ?? i.key);
   // The shown image is tracked by its id, so a list that grows, shrinks or reorders never moves the viewer to another image.
   const [shown, setShown] = useState(ids[start] ?? "");
@@ -261,15 +263,22 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
       (e: unknown) => { done(); say(SAY().noResult((e as Error).message), PROBLEM_MS); },
     );
   };
-  const attach = again && ((png: Blob, drawing: History) => {
+  const attach = share && again ? (png: Blob, drawing: History) => {
     if (!editing) return;
     setEditing(null);
     onClose();
     const refused = again(new File([png], editedName(editing.name), { type: "image/png" })) === false;
     // Dropped also when refused, then kept anew: one copied earlier would still leave with this viewer.
     dropDrawing(editing.id);
-    if (refused && drawing.now.length > 0) keepDrawing(editing.id, drawing).png = png;
-  });
+    if (!refused || drawing.now.length === 0) return;
+    const entry = keepDrawing(editing.id, drawing);
+    // The one made for the box shows the edit at once; it is scaled to the box's limit, so the full one takes its place.
+    entry.png = png;
+    exportPng(editing.source, drawing.now, Infinity, Infinity).then(
+      (full) => { if (keptOf(editing.id) === entry) entry.png = full; },
+      (e: unknown) => console.warn(`viewer: could not remake a kept edit at full size: ${(e as Error).message}`),
+    );
+  } : undefined;
   const hidden = editing ? " invisible" : "";
 
   const layer = (
@@ -315,7 +324,7 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
       {embedded ? layer : createPortal(layer, inside ?? document.body)}
       {editing && createPortal(
         <div className="contents" {...KEPT_INSIDE}>
-          <ScreenshotEditor source={editing.source} name={editing.name} label={t.editing} start={drawingOf(editing.id)} onCancel={closeEditor} keeps onSend={attach ?? undefined} />
+          <ScreenshotEditor source={editing.source} name={editing.name} label={t.editing} start={drawingOf(editing.id)} onCancel={closeEditor} keeps onSend={attach} />
         </div>,
         editing.host,
       )}

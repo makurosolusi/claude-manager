@@ -163,7 +163,7 @@ function PictureViewer({ id, src, name, size, onClose }: { id: string; src: stri
   useLayoutEffect(() => { const d = ref.current; d?.showModal(); return () => d?.close(); }, []);
   return (
     <dialog ref={ref} aria-label={name} data-drive="private" onCancel={(e) => { e.preventDefault(); onClose(); }} className="m-0 h-dvh max-h-none w-screen max-w-none bg-black p-0 open:flex">
-      <Lightbox embedded start={0} onClose={onClose} images={[{ key: id, mime: "", label: name, size, src }]} />
+      <Lightbox embedded share={false} start={0} onClose={onClose} images={[{ key: id, mime: "", label: name, size, src }]} />
     </dialog>
   );
 }
