@@ -11,12 +11,12 @@ const AT = Date.UTC(2026, 11, 20, 12); // test-only
 const note = (over: Partial<NoteView> = {}, states: WayState[] = ["trying", "open", "open"]): NoteView => ({
   id: 1, at: AT, rootCause: "The page is drawn by a window behind.",
   sources: [{ date: "2026-11-12", url: "https://webkit.org/blog/1", says: "a flag turns it off" }],
-  ways: states.map((state, i) => ({ n: i + 1, name: `idea-${i + 1}`, chance: 60 - i * 10, cost: "cost-hidden", proof: "proof-hidden", unusual: true, state })),
+  ways: states.map((state, i) => ({ n: i + 1, name: `idea-${i + 1}`, chance: 60 - i * 10, cost: "cost-hidden", proof: "proof-hidden", unusual: false, state })),
   firstTrial: { way: 1, worksWhen: "works-hidden", stopWhen: "stop-hidden" }, ...over,
 });
 
-const html = (view: RethinkView, hidePaths = false, size?: number) =>
-  renderToStaticMarkup(<CardPageSize value={size}><ThoughtAgain view={view} hidePaths={hidePaths} /></CardPageSize>);
+const html = (view: RethinkView, hidePaths = false, size?: number, ended = false) =>
+  renderToStaticMarkup(<CardPageSize value={size}><ThoughtAgain view={view} hidePaths={hidePaths} ended={ended} /></CardPageSize>);
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 afterEach(() => setCurrentLang("en"));
@@ -78,6 +78,63 @@ test("only an http(s) address is a link", () => {
   expect([...markup.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual(["https://ok.example/a"]);
   expect(text(markup)).toContain("Sources (4)");
   expect(text(markup)).toContain("javascript:alert(1)");
+});
+
+test("only an unusual way carries the badge, between its name and its chance", () => {
+  const n = note();
+  n.ways[1]!.unusual = true;
+  const view = { notes: [n], skips: [] };
+  expect(html(view).match(/data-slot="badge"/g)).toHaveLength(1);
+  expect(text(html(view))).toMatch(/idea-2 Unusual way chance 50%/);
+  setCurrentLang("id");
+  expect(text(html(view))).toMatch(/idea-2 Cara tak biasa peluang 50%/);
+});
+
+test("a source says when it was published, always with the year; other text stands alone", () => {
+  const year = new Date().getFullYear();
+  const sources = [
+    { date: `${year}-11-12`, url: "https://ok.example/a", says: "linked" },
+    { date: `${year}-11-12`, url: "no address", says: "plain" },
+    { date: "catatan lama", url: "old note", says: "undated" },
+  ];
+  const view = { notes: [note({ sources })], skips: [] };
+  const out = text(html(view));
+  expect(out.split(`Published Nov 12, ${year}`)).toHaveLength(3);
+  expect(out).toContain("old note · catatan lama");
+  setCurrentLang("id");
+  expect(text(html(view)).split(`Terbit 12 Nov ${year}`)).toHaveLength(3);
+});
+
+const NEXT = "Next: the manager tries another of these ways itself.";
+const NEW = "Next: the manager looks for new ways itself before anything is changed again.";
+
+test.each([
+  [["failed", "open", "open"], NEXT],
+  [["failed", "failed", "open"], NEW],
+] as [WayState[], string][])("ways %p say what comes next, once, between the ways and the sources", (states, line) => {
+  const out = text(html({ notes: [note({}, states)], skips: [{ at: AT - 1, why: "older skip" }] }));
+  expect(out.split("Next:")).toHaveLength(2);
+  expect(out.indexOf(line)).toBeGreaterThan(out.indexOf("idea-3"));
+  expect(out.indexOf(line)).toBeLessThan(out.indexOf("Sources (1)"));
+});
+
+test("no next line while a way is tried or worked, after a newer skip, for an older note, or once the request ended", () => {
+  const spent = note({}, ["failed", "failed", "open"]);
+  const none: RethinkView[] = [
+    { notes: [note({}, ["failed", "trying", "open"])], skips: [] },
+    { notes: [note({}, ["failed", "worked", "open"])], skips: [] },
+    { notes: [spent], skips: [{ at: AT + 1, why: "separate" }] },
+    { notes: [note({ id: 2, at: AT + 1 }), spent], skips: [] },
+  ];
+  for (const view of none) expect(text(html(view))).not.toContain("Next:");
+  expect(text(html({ notes: [spent], skips: [] }, false, undefined, true))).not.toContain("Next:");
+});
+
+test("the next line in Indonesian", () => {
+  setCurrentLang("id");
+  const out = (states: WayState[]) => text(html({ notes: [note({}, states)], skips: [] }));
+  expect(out(["failed", "open"])).toContain("Berikutnya: manager sendiri yang mencoba cara lain dari list ini.");
+  expect(out(["failed", "failed"])).toContain("Berikutnya: manager sendiri yang mencari cara baru, sebelum ada yang diubah lagi.");
 });
 
 test("hide paths masks the manager's text", () => {

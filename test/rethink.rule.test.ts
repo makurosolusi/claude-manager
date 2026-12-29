@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { complaintAfter, goalOf, isComplaint, isRepair, spentWays, STUCK_WINDOW_MS, stuckOn, triedBefore } from "../src/rethink/rethink.rule.ts";
+import { complaintAfter, goalOf, isComplaint, isRepair, STUCK_WINDOW_MS, stuckOn, triedBefore } from "../src/rethink/rethink.rule.ts";
+import { spentWays } from "../src/rethink/rethink.spent.ts";
 import type { Facts, Launch, Round, WayState } from "../src/rethink/rethink.types.ts";
 
 const H = 3600_000;

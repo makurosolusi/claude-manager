@@ -5,7 +5,7 @@ import { addHistory } from "../tasks/tasks.store.ts";
 import { taskRef } from "../tasks/tasks.types.ts";
 import { factsOf, rootOf, rowsOf } from "./rethink.facts.ts";
 import { template } from "./rethink.note.ts";
-import { FAILED_WAYS_MAX } from "./rethink.rule.ts";
+import { FAILED_WAYS_MAX } from "./rethink.spent.ts";
 import type { Estimates, Note, NoteView, RethinkView, Source, WayState } from "./rethink.types.ts";
 
 // Notes, skips and trials of a request (tables: addRethinkTables in tasks.db.ts). Every step of any task of the request leads to

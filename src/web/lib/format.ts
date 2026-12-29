@@ -83,12 +83,24 @@ const dateOf = (d: Date, now: number): string => {
   return d.getFullYear() === new Date(now).getFullYear() ? monthDay.format(d) : monthDayYear.format(d);
 };
 
-/** A "yyyy-mm-dd" day as a date of the app, read as a local day; any other text comes back unchanged. */
-export function fmtDay(day: string, now: number = Date.now()): string {
+/** A "yyyy-mm-dd" text as that local day; null for any other text. */
+const localDay = (day: string): Date | null => {
   const [, y, m, d] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day) ?? [];
   const date = new Date(Number(y), Number(m) - 1, Number(d));
   // A day past its month's end rolls over into the next one, so the parts are compared.
-  return date.getMonth() === Number(m) - 1 && date.getDate() === Number(d) ? dateOf(date, now) : day;
+  return date.getMonth() === Number(m) - 1 && date.getDate() === Number(d) ? date : null;
+};
+
+/** A "yyyy-mm-dd" day as a date of the app, read as a local day; any other text comes back unchanged. */
+export function fmtDay(day: string, now: number = Date.now()): string {
+  const date = localDay(day);
+  return date ? dateOf(date, now) : day;
+}
+
+/** Like `fmtDay`, but always with the year: for a date whose age matters. */
+export function fmtDayYear(day: string): string {
+  const date = localDay(day);
+  return date ? DATES[currentLang()].monthDayYear.format(date) : day;
 }
 
 /** Local date-time for an ISO timestamp or epoch ms ("Nov 27, 23:05", in Indonesian "27 Nov, 23:05"; year only when not the current one), "—" when missing or invalid. */

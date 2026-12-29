@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { fmtClock } from "../src/web/lib/detail.format.ts";
-import { cacheHitRate, fmtDelta, fmtDay, fmtDeltaPct, fmtInt, fmtTime,fmtTokens, fmtUsd, fmtUsdAxis, fmtUsdExact, fmtDuration, fmtModel, fmtPct, fmtProject, fmtRelative, plural } from "../src/web/lib/format.ts";
+import { cacheHitRate, fmtDelta, fmtDay, fmtDayYear, fmtDeltaPct, fmtInt, fmtTime,fmtTokens, fmtUsd, fmtUsdAxis, fmtUsdExact, fmtDuration, fmtModel, fmtPct, fmtProject, fmtRelative, plural } from "../src/web/lib/format.ts";
 import { modelFamily, normalizeModel, tierOf, type Tiers } from "../src/web/lib/model.tier.ts";
 import { DEFAULT_RANGE, parseRange } from "../src/web/lib/range.ts";
 import { contextLevel } from "../src/web/lib/context.level.ts";
@@ -154,6 +154,14 @@ test("fmtDay writes a day with the year only when it is another one, and keeps w
   for (const text of ["", "last week", "2026-02-31", "2026-13-01", "2026-12-02T00:00:00Z"]) expect(fmtDay(text, NOW)).toBe(text);
   setCurrentLang("id");
   expect(fmtDay("2026-12-02", NOW)).toBe("2 Des");
+  setCurrentLang("en");
+});
+
+test("fmtDayYear always writes the year and keeps what is no day", () => {
+  expect(fmtDayYear("2026-12-02")).toBe("Dec 2, 2026");
+  for (const text of ["", "catatan lama", "2026-02-31"]) expect(fmtDayYear(text)).toBe(text);
+  setCurrentLang("id");
+  expect(fmtDayYear("2026-12-02")).toBe("2 Des 2026");
   setCurrentLang("en");
 });
 

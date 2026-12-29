@@ -54,6 +54,6 @@ describe("browser guide", () => {
     expect(skill).toContain("# Browse the web");
     for (const line of browserSkillSection().filter(Boolean)) expect(skill).toContain(line);
     expect(skill.match(/^name: /gm)).toHaveLength(1);
-    expect(skill.split("\n").length).toBeLessThan(176); // +1: the speak command's line; +2: the drive intent and command lines (T-838); +1: tools; +2: the desktop command and guide topic (T-2081)
+    expect(skill.split("\n").length).toBeLessThan(178); // +1: the speak command's line; +2: the drive intent and command lines (T-838); +1: tools; +2: the desktop command and guide topic (T-2081); +2: the rethink command and guide topic (T-2256)
   });
 });

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { seedRequests } from "../scripts/seed.requests.ts";
 import { blobPath } from "../src/attachments/attachments.store.ts";
 import { requestDetail } from "../src/board/requests.host.ts";
+import { spentWays } from "../src/rethink/rethink.spent.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -31,5 +32,12 @@ test("the seeded requests come with their pictures, the deleted one too, and the
   expect(long).not.toContain("\n");
   expect(messages(ids.merged).length).toBeGreaterThanOrEqual(6);
   expect(messages(ids.path)[0]!.text).toMatch(/\/\S{150,}/);
+
+  const [first, second] = messages(ids.thought);
+  expect(first!.images).toHaveLength(1);
+  expect(second!.text).toBe(long);
+  const note = requestDetail(db, () => null, ids.thought, NOW).rethink!.notes[0]!;
+  expect(note.ways.map((w) => [w.state, w.unusual])).toEqual([["failed", false], ["failed", false], ["open", true]]);
+  expect(spentWays(note, 0)).toBe("new");
   db.close();
 });

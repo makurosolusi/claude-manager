@@ -27,7 +27,7 @@ export function SourceList({ sources, cards }: { sources: Source[]; cards?: Read
                 {icon ? <img src={icon} alt="" className="size-3.5 shrink-0 rounded-xs" /> : <Globe aria-hidden className="size-3.5 shrink-0" />}
                 <span className="truncate">{!site || site.toLowerCase() === host ? host : `${host} · ${site}`}</span>
               </span>
-              {card?.title && <span className="truncate font-medium">{card.title}</span>}
+              {card?.title && <span className="line-clamp-4 break-words font-medium">{card.title}</span>}
               {card?.description ? <span className="line-clamp-2 break-words text-muted-foreground">{card.description}</span> : <span className="truncate text-xs text-muted-foreground">{href}</span>}
             </a>
           </li>

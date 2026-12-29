@@ -1,12 +1,14 @@
 import { Check, Circle, Hourglass, Lightbulb, X, type LucideIcon } from "lucide-react";
+import { spentWays } from "../../rethink/rethink.spent.ts";
 import type { NoteView, RethinkView, Source, WayState } from "../../rethink/rethink.types.ts";
 import { Pager, useCardPager } from "@/components/pager.tsx";
 import { SourceList } from "@/components/sources.chip.tsx";
+import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
-import { fmtDay, fmtTime } from "@/lib/format.ts";
+import { fmtDayYear, fmtTime } from "@/lib/format.ts";
 import { hostOf, type LinkCard } from "@/lib/markdown.sources.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { taskText } from "@/lib/workspace.team.ts";
@@ -22,7 +24,10 @@ function Sources({ sources, hidePaths }: { sources: Source[]; hidePaths: boolean
   const t = REQUEST_WORDS();
   const linked = sources.filter((s) => isWebLink(s.url));
   const plain = sources.filter((s) => !isWebLink(s.url));
-  const day = (s: Source) => taskText(fmtDay(s.date), hidePaths);
+  const day = (s: Source) => {
+    const shown = fmtDayYear(s.date);
+    return taskText(shown === s.date ? shown : t.published(shown), hidePaths); // only a real day was "published"
+  };
   const cards = new Map<string, LinkCard>(linked.map((s) => [s.url, {
     url: s.url, site: hostOf(s.url), title: taskText(s.says, hidePaths), description: day(s), from: "page",
   }]));
@@ -56,7 +61,7 @@ function Ways({ ways, hidePaths }: { ways: NoteView["ways"]; hidePaths: boolean 
           <li key={w.n} className="flex min-w-0 items-start gap-1.5">
             <Icon aria-hidden className={cn("mt-0.5 size-3.5 shrink-0", TONE_CLASSES[tone].text)} />
             <div className="min-w-0 flex-1 break-words">
-              <p>{taskText(w.name, hidePaths)} <span className="text-xs text-muted-foreground">{t.chance(w.chance)} · {t.wayState[w.state]}</span></p>
+              <p>{taskText(w.name, hidePaths)} {w.unusual && <><Badge variant="outline">{t.unusualWay}</Badge>{" "}</>}<span className="text-xs text-muted-foreground">{t.chance(w.chance)} · {t.wayState[w.state]}</span></p>
               {w.learned && <p className="text-xs text-muted-foreground">{taskText(w.learned, hidePaths)}</p>}
             </div>
           </li>
@@ -67,13 +72,15 @@ function Ways({ ways, hidePaths }: { ways: NoteView["ways"]; hidePaths: boolean 
 }
 
 /** How the manager stopped patching and thought again, newest first: each note with its ways, and each "not a loop". */
-export function ThoughtAgain({ view, hidePaths }: { view: RethinkView; hidePaths: boolean | undefined }) {
+export function ThoughtAgain({ view, hidePaths, ended }: { view: RethinkView; hidePaths: boolean | undefined; ended: boolean }) {
   const t = REQUEST_WORDS();
   const entries = [
     ...view.notes.map((note) => ({ at: note.at, key: `note:${note.id}`, note, why: "" })),
     ...view.skips.map((s, i) => ({ at: s.at, key: `skip:${s.at}:${i}`, note: null, why: s.why })),
   ].sort((a, b) => b.at - a.at);
   const { visible, pager } = useCardPager(entries);
+  const newest = entries.find((e) => e.note)?.note ?? null;
+  const next = ended ? null : spentWays(newest, entries.find((e) => !e.note)?.at ?? 0);
   if (entries.length === 0) return null;
   return (
     <section aria-label={t.thoughtAgain} className="flex flex-col gap-1.5 px-3 pt-3">
@@ -86,6 +93,7 @@ export function ThoughtAgain({ view, hidePaths }: { view: RethinkView; hidePaths
               <>
                 <p><span className="font-medium">{t.rootCause}</span> {taskText(note.rootCause, hidePaths)}</p>
                 <Ways ways={note.ways} hidePaths={hidePaths} />
+                {next && note === newest && <p><span className="font-medium">{t.nextLabel}</span> {t.spent[next]}</p>}
                 {note.sources.length > 0 && <Sources sources={note.sources} hidePaths={hidePaths} />}
                 {note.linksUnchecked && <p className="text-xs text-muted-foreground">{t.linksUnchecked}</p>}
               </>

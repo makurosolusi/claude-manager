@@ -107,6 +107,13 @@ describe("SourceList", () => {
     expect(out).not.toContain("evil.test");
   });
 
+  test("a long title is in the page whole and wraps", () => {
+    const title = "judul ".repeat(25).trim();
+    const card = { url: HREFS[0]!, site: "Tirto", title, from: "page" as const };
+    const out = renderToStaticMarkup(<SourceList sources={sources} cards={new Map([[HREFS[0]!, card]])} />);
+    expect(out).toContain(`<span class="line-clamp-4 break-words font-medium">${title}</span>`);
+  });
+
   test("a page's own name for itself never stands without the real host, which comes first", () => {
     const href = "https://www.evil.test/a";
     const shown = (site: string) => renderToStaticMarkup(<SourceList sources={[{ label: "1", href }]} cards={new Map([[href, { url: href, site, from: "page" as const }]])} />);

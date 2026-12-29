@@ -10,7 +10,8 @@ import { readTrack, trackPath } from "../verify/verify.track.ts";
 import type { TrackLine } from "../verify/verify.types.ts";
 import { factsOf, rootOf, rowsOf } from "./rethink.facts.ts";
 import { forHelper, heldText, parseNote, spentText } from "./rethink.note.ts";
-import { isHeldRole, spentWays, stuckOn } from "./rethink.rule.ts";
+import { isHeldRole, stuckOn } from "./rethink.rule.ts";
+import { spentWays } from "./rethink.spent.ts";
 import { currentNote, endTrial, newNote, recordOf, saveNote, skipNote, tryWay, viewOf } from "./rethink.store.ts";
 import type { RethinkAnswer, RethinkVerbs } from "./rethink.verbs.ts";
 

@@ -81,7 +81,10 @@ const REQUESTS = {
     ],
   },
   path: { title: "Cek berkas ekspor yang tidak bisa dibuka", messages: [{ text: PATH_TEXT }] },
-  thought: { title: "Daftar pesanan tidak bisa digeser di ponsel", messages: [{ text: "daftar pesanannya masih ga bisa digeser, udah 3x dibilang beres" }] },
+  thought: {
+    title: "Daftar pesanan tidak bisa digeser di ponsel",
+    messages: [{ text: "[Gambar 1] daftar pesanannya masih ga bisa digeser, udah 3x dibilang beres", pictures: 1 }, { text: LONG_TEXT }],
+  },
 } satisfies Record<string, Rough>;
 
 const WAY = { cost: "1 jam", proof: "digeser di ponsel", unusual: false };
@@ -102,12 +105,12 @@ const SECOND: Note = {
   ways: [
     { n: 1, name: "Hitung ulang tinggi saat papan ketik tertutup", chance: 55, ...WAY },
     { n: 2, name: "Pakai satuan tinggi layar yang baru, lihat /home/contoh/proyek/portal-pendaftaran-pelanggan/sumber/tampilan/daftar_pesanan_versi_ponsel_revisi_ketiga_final.css", chance: 70, ...WAY },
-    { n: 3, name: "Biarkan seluruh halaman yang digeser", chance: 30, ...WAY },
+    { n: 3, name: "Biarkan seluruh halaman yang digeser", chance: 30, ...WAY, unusual: true },
   ],
   firstTrial: { way: 1, worksWhen: "daftar bergeser", stopWhen: "1 jam" },
 };
 
-/** Two notes, a skip between them, and the newer note's first way failed while its second is on trial. */
+/** Two notes, a skip between them, and two of the newer note's ways failed, its unusual one still untried. */
 function thinkAgain(db: Database, task: number, now: number): void {
   saveNote(db, task, FIRST, BY, now - 5 * HOUR);
   endTrial(db, task, 1, "failed", "Halaman terkunci, daftar tetap diam.", BY, now - 4 * HOUR);
@@ -117,6 +120,7 @@ function thinkAgain(db: Database, task: number, now: number): void {
   saveNote(db, task, SECOND, BY, now - 2 * HOUR);
   endTrial(db, task, 1, "failed", "Di ponsel lama tingginya tetap salah setelah papan ketik ditutup.", BY, now - HOUR);
   tryWay(db, task, 2, BY, now - HOUR / 2);
+  endTrial(db, task, 2, "failed", "Satuan baru tidak ikut menyusut saat papan ketik terbuka di ponsel lama.", BY, now - HOUR / 4);
 }
 
 export type RoughName = keyof typeof REQUESTS;
