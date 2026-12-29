@@ -66,9 +66,9 @@ describe("conversation and voice replies beside the microphone", () => {
     expect(off).not.toContain("bg-tone-info-bg");
   });
 
-  test("on a phone they stay in the menu; a running conversation and an unknown host show no button for them", () => {
+  test("on a phone they stay in the menu; a running conversation takes their place", () => {
     for (const b of tags(buttons(on))) expect(b).toContain("max-sm:hidden");
-    expect(buttons(null, { ...conversation, on: true })).toBe("");
+    expect(buttons(on, { ...conversation, on: true })).toBe("");
   });
 
   test("the message box has them next to the microphone", () => {

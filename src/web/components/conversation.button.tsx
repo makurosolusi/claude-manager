@@ -3,7 +3,6 @@ import type { ConvDeps } from "@/lib/conversation.loop.ts";
 import { labelOf, type ConvState } from "@/lib/conversation.vad.ts";
 import { resumeLeft } from "@/lib/conversation.resume.ts";
 import { attachChat, dismissConversationNote, resumeConversation, sendNowConversation, sendsNow, startConversation, stopConversation, useAppConversation } from "@/lib/conversation.app.ts";
-import { SELECTED } from "@/lib/selected.style.ts";
 import { PAUSE_SAY } from "@/lib/conversation.pause.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -71,11 +70,13 @@ export const VOICE_BTN = "inline-flex h-8 min-w-8 items-center justify-center ro
 /** A note over the composer: no `relative` wrapper, so it sits above the whole composer (WorkspaceComposer's positioned root), clear of its chips. */
 export const VOICE_NOTE = "absolute right-2 bottom-full mb-2 flex w-72 max-w-[calc(100%-1rem)] items-start gap-2 rounded-md border bg-popover p-2 text-xs text-popover-foreground shadow-md";
 
+/** The quiet pill beside the voice buttons. */
+export const CHIP = "rounded-full bg-foreground/[0.06] px-2 py-0.5 text-xs whitespace-nowrap text-muted-foreground";
+/** An offer to resume: neutral, because nothing runs yet and only what runs is lit. */
+export const RESUME_CHIP = `${CHIP} hover:bg-accent hover:text-accent-foreground disabled:opacity-50 max-sm:min-h-11`;
+
 /** Shown while paused ("manager jeda"): listens again, like saying "manager lanjut". */
 export function ResumeButton({ onResume }: { onResume: () => void }) {
   const t = CONV_BUTTON_SAY();
-  return (
-    <button type="button" title={t.listenTip} onClick={onResume}
-      className={`${SELECTED} rounded-full border px-2 py-0.5 text-xs whitespace-nowrap hover:opacity-90 max-sm:min-h-11`}>{t.listen}</button>
-  );
+  return <button type="button" title={t.listenTip} onClick={onResume} className={RESUME_CHIP}>{t.listen}</button>;
 }

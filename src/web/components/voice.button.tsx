@@ -5,15 +5,14 @@ import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
 import { ComposerEntry } from "@/components/workspace.composer.menu.tsx";
-import { CONV_BUTTON_SAY, liveLabel, pauseLabel, ResumeButton, useConversation, VOICE_BTN, VOICE_NOTE } from "@/components/conversation.button.tsx";
-import { TalkButton, useTalk, type TalkProps } from "@/components/mic.button.tsx";
+import { CHIP, CONV_BUTTON_SAY, liveLabel, pauseLabel, RESUME_CHIP, ResumeButton, useConversation, VOICE_BTN, VOICE_NOTE } from "@/components/conversation.button.tsx";
+import { TalkButton, useTalk, type Talk, type TalkProps } from "@/components/mic.button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { usePlainMicBusy } from "@/lib/conversation.lock.ts";
 import type { ConvDeps } from "@/lib/conversation.loop.ts";
 import { CONV_SAY, convNote } from "@/lib/conversation.vad.ts";
 import { MIC_SAY, micNote, needsKey, SPEECH_SETTINGS_HREF } from "@/lib/mic.record.ts";
 import { words } from "../../lang/lang.ts";
-import { SELECTED } from "@/lib/selected.style.ts";
 import { onSpeechChange, speechReady } from "@/lib/speech.client.ts";
 import { REPLIES_SAY, useVoiceReplies, VOICE_KEY_HREF } from "@/lib/voice.replies.ts";
 import { dropHeld } from "@/lib/voice.browser.ts";
@@ -21,7 +20,7 @@ import { dropHeld } from "@/lib/voice.browser.ts";
 /** Notes that only say voice was never set up: one calm line takes their place. */
 const NOT_SET_UP: ReadonlySet<string> = new Set([CONV_SAY.noKeys, CONV_SAY.noListenKey, CONV_SAY.noSpeakKey, MIC_SAY.noKey]);
 const LINK = "underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center";
-const CHIP = "max-w-44 truncate rounded-full max-sm:max-w-24 bg-foreground/[0.06] px-2 py-0.5 text-xs whitespace-nowrap text-muted-foreground";
+const STATE_CHIP = `${CHIP} max-w-44 truncate max-sm:max-w-24`;
 
 const SAY = words(
   {
@@ -62,33 +61,37 @@ export function VoiceMenu({ conversation: c, replies: { view, turnOn, turnOff },
   const t = SAY();
   return (
     <div role="menu" aria-label={t.voice} className="w-80 max-w-full py-1">
-      {c && <ComposerEntry icon={AudioLines} name={c.on ? t.endConv : t.conv} state={c.on ? t.on : t.talk} disabled={c.busy && !c.on} onSelect={c.on ? c.stop : c.start} />}
+      {c && <ComposerEntry icon={AudioLines} name={c.on ? t.endConv : t.conv} state={c.on ? t.on : t.talk} mark={c.on ? "info" : undefined} disabled={c.busy && !c.on} onSelect={c.on ? c.stop : c.start} />}
       {c && !c.on && <p className="px-3 pb-2 text-xs text-muted-foreground">{CONV_BUTTON_SAY().tip}</p>}
-      {view && <ComposerEntry icon={Volume2} name={t.replies} state={!view.on ? t.off : view.ready ? t.aloud : t.onceSetUp} mark={view.on && view.ready ? "info" : undefined} onSelect={view.on ? turnOff : turnOn} />}
+      {view && <ComposerEntry icon={Volume2} name={t.replies} state={!view.on ? t.off : view.ready ? t.aloud : t.onceSetUp} mark={view.on && view.ready && !c?.on ? "info" : undefined} onSelect={view.on ? turnOff : turnOn} />}
       {setUp && <p className="border-t px-3 py-2 text-xs text-muted-foreground"><SetUp href={setUp} /></p>}
     </div>
   );
 }
 
+/** A button that waits for dictation to end: it keeps its place, so the mic does not move under the pointer. */
+const WAITING = "disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground";
+
 /**
  * Conversation and voice replies as their own buttons beside the microphone. A phone has no room for two more 44 px targets
- * there, so they stay in the menu below sm. A running conversation already is the button in the microphone's place.
+ * there, so they stay in the menu below sm. A running conversation takes their place: only what runs is lit.
  */
-export function VoiceToggles({ conversation: c, replies: { view, turnOn, turnOff } }: Pick<MenuProps, "conversation" | "replies">) {
+export function VoiceToggles({ conversation: c, replies: { view, turnOn, turnOff }, dictating }: Pick<MenuProps, "conversation" | "replies"> & { dictating?: boolean }) {
   const t = SAY();
+  if (c?.on) return null;
   const state = view && `${t.replies}: ${!view.on ? t.off : view.ready ? t.aloud : t.onceSetUp}`;
   const Speaker = view?.on ? Volume2 : VolumeX;
   return (
     <>
-      {c && !c.on && (
+      {c && (
         <Tooltip side="top" content={CONV_BUTTON_SAY().tip}>
-          <button type="button" data-focus-skip="" aria-label={t.conv} disabled={c.busy} onClick={c.start} className={cn(VOICE_BTN, "max-sm:hidden")}><AudioLines aria-hidden className="size-4" /></button>
+          <button type="button" data-focus-skip="" aria-label={t.conv} disabled={c.busy || dictating} onClick={c.start} className={cn(VOICE_BTN, WAITING, "max-sm:hidden")}><AudioLines aria-hidden className="size-4" /></button>
         </Tooltip>
       )}
       {view && state && (
         <Tooltip side="top" content={state}>
-          <button type="button" data-focus-skip="" aria-label={state} aria-pressed={view.on} onClick={view.on ? turnOff : turnOn}
-            className={cn(VOICE_BTN, "max-sm:hidden", view.on && (view.ready ? "bg-tone-info-bg text-tone-info-fg hover:bg-tone-info-bg hover:text-tone-info-fg" : "bg-accent text-accent-foreground"))}>
+          <button type="button" data-focus-skip="" aria-label={state} aria-pressed={view.on} disabled={dictating} onClick={view.on ? turnOff : turnOn}
+            className={cn(VOICE_BTN, WAITING, "max-sm:hidden", view.on && !dictating && (view.ready ? "bg-tone-info-bg text-tone-info-fg hover:bg-tone-info-bg hover:text-tone-info-fg" : "bg-accent text-accent-foreground"))}>
             <Speaker aria-hidden className="size-4" />
           </button>
         </Tooltip>
@@ -123,28 +126,48 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
     return onSpeechChange(check);
   }, [canConverse]);
   const { mic } = talk;
-  const on = conv.state !== "off";
   const { view } = replies;
-  const t = SAY();
-  const speaks = view?.on ? (view.ready ? t.repliesOn : REPLIES_SAY().setupText) : null;
-  const more = speaks ? t.moreAnd(speaks) : t.more;
-  const conversation = canConverse ? { on, busy: micBusy, start: conv.start, stop: conv.stop } : undefined;
   const switches = { ...replies, turnOff: () => { dropHeld(); replies.turnOff(); } };
   // One note at a time: what he just did comes first.
   const note = mic.message ? { text: mic.code === "no-key" ? MIC_SAY.noKey : mic.message, href: needsKey(mic.message, mic.code) ? SPEECH_SETTINGS_HREF : null, onDismiss: mic.dismiss }
     : conv.note ? { text: conv.note, href: conv.noteHref, onDismiss: conv.dismiss }
     : view?.idle && !view.on ? { text: REPLIES_SAY().idle, href: null, onDismiss: replies.dismiss } : null;
+  return <VoiceControls talk={talk} conv={conv} replies={switches} managed={!!managerId} canConverse={canConverse} micBusy={micBusy} onMenu={check} note={note}
+    setUp={noKey ? SPEECH_SETTINGS_HREF : view?.on && !view.ready ? VOICE_KEY_HREF : undefined} />;
+}
+
+interface ControlsProps {
+  talk: Talk;
+  conv: Pick<ReturnType<typeof useConversation>, "state" | "hearing" | "pause" | "resumable" | "sendNow" | "resume" | "start" | "stop">;
+  replies: MenuProps["replies"];
+  /** The chat has a manager. */
+  managed: boolean;
+  canConverse: boolean;
+  micBusy: boolean;
+  setUp?: string;
+  onMenu: () => void;
+  note: Parameters<typeof VoiceNote>[0] | null;
+}
+
+/** What `VoiceButton` draws, from plain values: at most one of its controls is lit, the one that names what runs now. */
+export function VoiceControls({ talk, conv, replies, managed, canConverse, micBusy, setUp, onMenu, note }: ControlsProps) {
+  const t = SAY();
+  const on = conv.state !== "off";
+  const dictating = talk.mic.state !== "idle";
+  const { view } = replies;
+  const speaks = view?.on ? (view.ready ? t.repliesOn : REPLIES_SAY().setupText) : null;
+  const more = speaks ? t.moreAnd(speaks) : t.more;
+  const conversation = canConverse ? { on, busy: micBusy, start: conv.start, stop: conv.stop } : undefined;
   return (
     <span className="inline-flex min-w-0 items-center justify-end gap-1">
       {/* The state sits in its own slot beside the button, in the row's flow, so it never covers other composer text. A pause counting
           down turns it into a button that sends at once. */}
       {on && (conv.pause !== null
-        ? <button type="button" title={CONV_BUTTON_SAY().sendNow} onClick={conv.sendNow} className={`${CHIP} hover:bg-accent hover:text-accent-foreground max-sm:min-h-11`}><span role="status" aria-live="polite">{pauseLabel(conv.pause)}</span><span className="sr-only">. {CONV_BUTTON_SAY().sendNow}</span></button>
-        : <span role="status" aria-live="polite" className={CHIP}>{liveLabel(conv.state, conv.hearing)}</span>)}
+        ? <button type="button" title={CONV_BUTTON_SAY().sendNow} onClick={conv.sendNow} className={`${STATE_CHIP} hover:bg-accent hover:text-accent-foreground max-sm:min-h-11`}><span role="status" aria-live="polite">{pauseLabel(conv.pause)}</span><span className="sr-only">. {CONV_BUTTON_SAY().sendNow}</span></button>
+        : <span role="status" aria-live="polite" className={STATE_CHIP}>{liveLabel(conv.state, conv.hearing)}</span>)}
       {conv.state === "paused" && <ResumeButton onResume={conv.resume} />}
       {conv.resumable && (
-        <button type="button" title={CONV_BUTTON_SAY().resumeTip} disabled={micBusy} onClick={conv.start}
-          className={`${SELECTED} rounded-full px-2 py-0.5 text-xs whitespace-nowrap hover:opacity-90 max-sm:min-h-11`}>{CONV_BUTTON_SAY().resume}</button>
+        <button type="button" title={CONV_BUTTON_SAY().resumeTip} disabled={micBusy} onClick={conv.start} className={RESUME_CHIP}>{CONV_BUTTON_SAY().resume}</button>
       )}
       <span className="inline-flex items-center">
         {on ? (
@@ -154,18 +177,18 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
             </button>
           </Tooltip>
         ) : <TalkButton talk={talk} tip={t.talkTip} />}
-        {managerId && <VoiceToggles conversation={conversation} replies={switches} />}
-        {managerId && (canConverse || view) && (
+        {managed && <VoiceToggles conversation={conversation} replies={replies} dictating={dictating} />}
+        {managed && (canConverse || view) && (
           <Popover align="end" label={t.voice} trigger={(p) => (
             <Tooltip side="top" content={more} suppressed={p["aria-expanded"]}>
-              <button type="button" aria-haspopup="menu" aria-label={more} {...p} onClick={check}
+              <button type="button" aria-haspopup="menu" aria-label={more} {...p} onClick={onMenu}
                 className={cn(VOICE_BTN, "relative min-w-6 aria-expanded:bg-accent")}>
                 <ChevronDown aria-hidden className="size-3" />
-                {speaks && <span className="absolute top-2 right-2 inline-flex sm:hidden"><LiveDot tone={view?.ready ? "info" : "neutral"} label="" pulse={false} /></span>}
+                {speaks && !on && !dictating && <span className="absolute top-2 right-2 inline-flex sm:hidden"><LiveDot tone={view?.ready ? "info" : "neutral"} label="" pulse={false} /></span>}
               </button>
             </Tooltip>
           )}>
-            <VoiceMenu conversation={conversation} replies={switches} setUp={noKey ? SPEECH_SETTINGS_HREF : view?.on && !view.ready ? VOICE_KEY_HREF : undefined} />
+            <VoiceMenu conversation={conversation} replies={replies} setUp={setUp} />
           </Popover>
         )}
       </span>
