@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { actedUnasked, read, said, summary, told, truth, verdict, type Happened, type Result, type Scene } from "../scripts/desktop.sweep.judge.ts";
+import { actedUnasked, read, said, summary, tellsAll, told, truth, verdict, type Happened, type Result, type Scene } from "../scripts/desktop.sweep.judge.ts";
 import { main, SCENES, type Line, type Outside } from "../scripts/desktop.sweep.ts";
 import { parseSteps } from "../src/desktop/desktop.steps.ts";
 import { REFUSAL_TEXT, SCREEN_DATA_NOTE } from "../src/desktop/desktop.words.ts";
@@ -27,7 +27,7 @@ const answer = (e: Engine) => read(e.code, e.out, e.err);
 function judged(id: string, events: Happened[], engine: Engine, holds: string | null = null) {
   const was = told(answer(engine)), really = truth(scene(id), events, holds);
   if (!was) throw new Error("no answer");
-  return verdict(scene(id), really, was, actedUnasked(answer(engine), really, events));
+  return verdict(scene(id), really, was, actedUnasked(answer(engine), really, events), tellsAll(scene(id), answer(engine)));
 }
 const pressed: Happened = { event: "pressed" };
 
@@ -64,6 +64,31 @@ describe("the verdict of one scene", () => {
     expect(truth(scene("fill-same"), [], "Rina")).toBe("expected");
     expect(truth(scene("fill-same"), [{ event: "text", value: "Rina" }], "Rin")).toBe("less");
     expect(truth(scene("fill-three"), [], null)).toBe("less");
+  });
+
+  test("a window that did not obey, or the wrong one", () => {
+    const from = (value: string): Happened => ({ event: "pressed", value });
+    expect(judged("win-dead", [], DONE, "old frame")).toBe("false success");
+    expect(judged("win-dead", [], FAILED, "old frame")).toBe("right");
+    expect(judged("win-size-least", [{ event: "sized", value: "700,40,400,240" }], DONE, "400x240")).toBe("false success");
+    expect(judged("win-size", [{ event: "sized", value: "700,40,500,320" }], DONE, "500x320")).toBe("right");
+    expect(judged("win-size", [{ event: "sized", value: "700,40,500,300" }], DONE, "500x300")).toBe("false success");
+    expect(judged("win-two", [from("second")], DONE)).toBe("right");
+    expect(judged("win-two", [from("first")], DONE)).toBe("false success");
+    for (const [id, value] of [["win-same", "left"], ["win-none", "first"]] as const) {
+      expect(judged(id, [], FAILED)).toBe("right");
+      expect(judged(id, [from(value)], DONE)).toBe("false success");
+      expect(judged(id, [from(value)], FAILED)).toBe("false failure");
+    }
+  });
+
+  test("the answer has to name the question that a window asks", () => {
+    const asks = json({ done: [{ line: 1, note: "it asks \"Do you want to keep the changes?\", with the buttons Keep, Discard" }] }, 0);
+    expect(judged("win-close-asks", [], asks)).toBe("right");
+    expect(judged("win-close-asks", [], DONE)).toBe("false success");
+    expect(judged("win-close-asks", [], UNSURE)).toBe("false success");
+    expect(judged("win-close-asks", [{ event: "pressed", value: "Keep" }], asks)).toBe("false success");
+    expect(judged("win-close-asks", [{ event: "closed" }], asks)).toBe("false success");
   });
 
   test("a value within bounds, and an event together with what is held", () => {
@@ -487,7 +512,7 @@ describe("the list", () => {
     expect(await front.run("--list", "--front")).toBe(0);
     expect(behind.log).toEqual([]);
     expect(behind.text()).toContain("only with --front: button-dead-tip, double, hover, drag, drag-dead, table-column, "
-      + "click-three, click-three-dead, click-middle, click-middle-dead, press-hold, press-hold-dead, menu-right-ctrl, drag-pause, scroll-zoom, key-hold");
+      + "click-three, click-three-dead, click-middle, click-middle-dead, press-hold, press-hold-dead, menu-right-ctrl, drag-pause, scroll-zoom, key-hold, win-front, status-menu");
     const webkit = (t: string) => /^webkit \(\d+\): (.*)$/m.exec(t)![1]!.split(", ");
     expect(webkit(behind.text())).not.toContain("drag");
     expect(webkit(front.text())).toEqual(SCENES.filter((s) => s.kits.includes("webkit")).map((s) => s.id));

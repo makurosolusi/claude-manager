@@ -17,6 +17,7 @@ private let shownAfter: [String: (text: String, there: Bool)] = [
   "button-far-plain": ("Chosen 40", true), "crowd-button": ("Closed", true), "menu-deep": ("Exported As PDF", true),
   "click-middle": ("Opened in the background", true), "press-hold": ("Recorded", true), "drag-pause": ("Card is in", true),
   "scroll-zoom": ("Zoom 110", true), "key-repeat": ("Count 5", true), "key-hold": ("Recorded", true),
+  "win-two": ("Sent 1", true), "win-two-back": ("Sent 2", true), "win-same-nth": ("Sent 1", true), "win-front": ("Sent 1", true), "status-menu": ("Marked", true),
 ]
 /// What it shows from the start and still does afterwards.
 private let shownAlways = ["button-under": "Panel on top", "wait-never": "Nothing comes", "key-repeat-dead": "Count 0", "click-middle-dead": "Prices"]
@@ -66,6 +67,8 @@ final class Check: @unchecked Sendable {
   /// Written and read on the main thread only.
   @MainActor private var lines: [[String: Any]] = []
   @MainActor private var menu: NSMenu?
+  /// The window that a step named last; nil is the one of the scene.
+  @MainActor var atWork: NSWindow?
 
   @MainActor init(_ sweep: Sweep, _ list: URL) {
     (self.sweep, self.list) = (sweep, list)
@@ -120,7 +123,7 @@ final class Check: @unchecked Sendable {
   // MARK: one scene
 
   func open(_ id: String, _ kit: String) throws {
-    main { self.lines = []; self.menu = nil; self.sweep.take("{\"scene\":\"\(id)\",\"kit\":\"\(kit)\"}") }
+    main { self.lines = []; self.menu = nil; self.atWork = nil; self.sweep.take("{\"scene\":\"\(id)\",\"kit\":\"\(kit)\"}") }
     guard until(12, { main { self.lines.contains { $0["ready"] != nil || $0["error"] != nil } } }) else { throw Verdict.wrong("no answer") }
     if let why = main({ self.lines.compactMap { $0["error"] as? String }.first }) { throw why == "no page" ? Verdict.skipped(why) : Verdict.wrong(why) }
   }
@@ -129,6 +132,7 @@ final class Check: @unchecked Sendable {
     if id == "double", kit != "webkit" { try clicksCounted(kit) }
     if id == "hover", kit != "webkit" { try pointerAvoided(kit) }
     try handsMeasured(id, kit)
+    try windowsMeasured(id, (scene["steps"] as! [String])[0], kit)
     try open(id, kit)
     if let (text, there) = shownAfter[id], shows(text, kit) == there { throw Verdict.wrong("\"\(text)\" at the start") }
     let width = main { self.sweep.stage!.window.frame.width }
@@ -157,6 +161,7 @@ final class Check: @unchecked Sendable {
     if id == "button-grows", main({ self.sweep.stage!.window.frame.width }) != width + 80 { throw Verdict.wrong("the window did not grow by 80") }
     if id == "fill-cut", kit != "webkit", let shown = main({ self.writer("Short")?.string }), shown != "abc" { throw Verdict.wrong("the field shows \(shown)") }
     if id == "button-dead-tip", !tipped(kit) { throw Verdict.wrong("no help text \"A small tip\"") }
+    if id.hasPrefix("win-") || id == "status-menu" { try windowsGone(kit) }
   }
 
   /// Every way to click the card of `double`, each in a new scene: what is told at once and what after the wait for a second click.
@@ -266,7 +271,7 @@ final class Check: @unchecked Sendable {
 
   private func nativeStep(_ step: String, _ id: String) throws {
     let (verb, names, nth) = parts(step), name = names.first ?? "", missing = Verdict.wrong("no \"\(name)\"")
-    if try handStep(verb, names, id, "") || controlStep(step, verb, names, id) { return }
+    if try windowStep(step, verb, names, nth, id) || handStep(verb, names, id, "") || controlStep(step, verb, names, id) { return }
     switch verb {
     case "click", "click field":
       if ["button-acts-errors", "button-errors"].contains(id) { return try pressAndErr(name, acts: id == "button-acts-errors") }

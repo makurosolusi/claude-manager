@@ -59,6 +59,13 @@ typealias Maker = @MainActor (Stage) -> NSView
   var keep: [AnyObject] = []
   /// Runs once after the first layout, just before `ready`.
   var laidOut: (() -> Void)?
+  /// Other windows and the menu-bar icon of the scene; `leave` takes them away.
+  var others: [NSWindow] = []
+  var icon: NSStatusItem?
+  /// Runs once all windows of the scene are on the screen.
+  var opens: (() -> Void)?
+  /// False while something of the scene is still on its way: `ready` waits for it.
+  var stands: () -> Bool = { true }
 
   private var start: TimeInterval?
   private var over = false
@@ -120,6 +127,19 @@ typealias Maker = @MainActor (Stage) -> NSView
     timers.forEach { $0.invalidate() }
   }
 
+  /// After `end`, once no menu and no alert is open any more. A minimised window is not visible, so it is closed from here.
+  func leave() {
+    for window in others {
+      window.delegate = nil
+      window.sheets.forEach { window.endSheet($0) }
+      window.contentView = nil
+      window.close()
+    }
+    others = []
+    icon.map { NSStatusBar.system.removeStatusItem($0) }
+    icon = nil
+  }
+
   func press() { say("pressed"); count += 1 }
   func closeWindow() { say("pressed"); window.close() }
   func growWindow() {
@@ -169,6 +189,7 @@ typealias Maker = @MainActor (Stage) -> NSView
 
 @MainActor final class Sweep: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
   static let size = NSSize(width: 640, height: 520), margin: CGFloat = 40, pageLimit = 10_000, frontLimit = 3_000
+  static let standLimit: TimeInterval = 4
   static let pageKeys: Set = ["key-repeat", "key-hold"]
   let page: URL?
   private(set) var stage: Stage?
@@ -264,7 +285,10 @@ typealias Maker = @MainActor (Stage) -> NSView
   /// Ends what the old scene still has open. Menus and modal alerts have a loop of their own that must return first.
   private func clear(_ then: @escaping () -> Void) {
     stage?.end()
-    if menus.isEmpty, NSApp.modalWindow == nil { return then() }
+    if menus.isEmpty, NSApp.modalWindow == nil {
+      stage?.leave()
+      return then()
+    }
     menus.last?.cancelTrackingWithoutAnimation()
     // Sent by the loop and not from here: abortModal raises, and no Swift frame may lie in between.
     if NSApp.modalWindow != nil { NSApp.perform(#selector(NSApplication.abortModal), with: nil, afterDelay: 0, inModes: [.common]) }
@@ -297,6 +321,8 @@ typealias Maker = @MainActor (Stage) -> NSView
     for other in NSApp.windows where other !== window && other.isVisible { other.close() }
     // As every program does for a window it opens, active or not. Behind without the ordering, which would put it over other programs.
     if NSApp.isActive { window.makeKeyAndOrderFront(nil) } else { window.makeKey() }
+    stage.others.forEach { $0.order(.below, relativeTo: window.windowNumber) }
+    stage.opens?()
     drawn(stage) { [self] in
       let ready = { [self] in
         stage.laidOut?()
@@ -317,12 +343,18 @@ typealias Maker = @MainActor (Stage) -> NSView
   private func drawn(_ stage: Stage, _ then: @escaping () -> Void) {
     let alert = stage.id == "alert-button"
     var still = 0
+    let start = ProcessInfo.processInfo.systemUptime
     func look() {
-      stage.window.layoutIfNeeded()
-      stage.window.displayIfNeeded()
+      for window in [stage.window] + stage.others {
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
+      }
       CATransaction.flush()
-      still = !alert || stage.window.attachedSheet?.isVisible == true ? still + 1 : 0
-      if still > (alert ? 25 : 3) { then() } else { timer(15) { look() } }
+      still = stage.stands() && (!alert || stage.window.attachedSheet?.isVisible == true) ? still + 1 : 0
+      if still > (alert ? 25 : 3) { return then() }
+      // Said in time, or every scene after it would wait too.
+      if !stage.stands(), ProcessInfo.processInfo.systemUptime - start > Self.standLimit { return fail("scene \(stage.id) does not stand") }
+      timer(15) { look() }
     }
     look()
   }

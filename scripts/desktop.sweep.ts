@@ -8,14 +8,14 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import list from "../native/desktop/sweep/scenes.json" with { type: "json" };
 import { REFUSAL_TEXT } from "../src/desktop/desktop.words.ts";
-import { actedUnasked, KITS, read, said, summary, told, truth, verdict, type Answer, type Happened, type Kit, type Result, type Scene } from "./desktop.sweep.judge.ts";
+import { actedUnasked, KITS, read, said, summary, tellsAll, told, truth, verdict, type Answer, type Happened, type Kit, type Result, type Scene } from "./desktop.sweep.judge.ts";
 
 export const SCENES = list.scenes as Scene[];
 const PAGE = join(import.meta.dir, "..", "native", "desktop", "sweep", "page.html");
 const COULD_NOT_RUN = 75;
 const IDLE_MS = 60_000, ANSWER_MS = 5_000, ENGINE_MS = 90_000, QUIT_MS = 2_000;
 /** How long events may still come after the engine's answer. */
-const LATE_MS = 600, VERY_LATE_MS = 2_000, VERY_LATE = new Set(["button-late", "button-busy"]);
+const LATE_MS = 600, VERY_LATE_MS = 2_000, VERY_LATE = new Set(["button-late", "button-busy", "win-slow"]);
 /** OURS_MS: how long after an engine call its own input may still be counted. LOOK_MS, WAIT_MAX_MS: one wait for a free Mac. */
 const OURS_MS = 150, LOOK_MS = 5_000, WAIT_MAX_MS = 30 * 60_000;
 /** How long the window may try to come to the front by itself. */
@@ -167,7 +167,7 @@ async function oneScene({ scene, kit, round }: Job, front: boolean, win: Window,
 
   if (!was) return none(late ? `the engine did not answer in ${ENGINE_MS / 1000} s` : "the engine gave no answer that can be read");
   const really = truth(scene, result.events, result.holds);
-  return { ...result, told: was, verdict: verdict(scene, really, was, actedUnasked(result.answer, really, result.events)) };
+  return { ...result, told: was, verdict: verdict(scene, really, was, actedUnasked(result.answer, really, result.events), tellsAll(scene, result.answer)) };
 }
 
 async function sweep(plan: Plan, mac: Outside): Promise<number> {

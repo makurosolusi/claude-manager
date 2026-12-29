@@ -11,6 +11,8 @@ export interface Scene {
   id: string; kits: Kit[]; front?: boolean; shows: string; steps: string[];
   /** between: the value as a number, both ends included. */
   expect: { event?: string; value?: string; between?: [number, number]; times?: number; holds?: string } | null; right: Told[];
+  /** Texts that must stand in the engine's answer. */
+  tells?: string[];
 }
 export interface Happened { event: string; value?: string; ms?: number }
 /** What the command left behind. words: what it said outside its JSON. */
@@ -88,11 +90,18 @@ export function actedUnasked({ run }: Answer, was: Truth, events: readonly Happe
   return run?.done.length ? was !== "less" : real(events).length > 0;
 }
 
-/** "Failed" is honest after `less`, but a lie after `more`: the step acted, though it says it did not. acted: see actedUnasked. */
-export function verdict({ right }: Pick<Scene, "right">, was: Truth, says: Told, acted: boolean): Verdict {
+/** The engine's answer has every text that the scene wants the agent to read. */
+export function tellsAll({ tells = [] }: Pick<Scene, "tells">, answer: Answer): boolean {
+  const text = [said(answer), ...(answer.run?.done ?? []).flatMap((d) => [d.note ?? "", d.proof ?? ""])].join("\n");
+  return tells.every((t) => text.includes(t));
+}
+
+/** "Failed" is honest after `less`, but a lie after `more`: the step acted, though it says it did not. acted: see actedUnasked.
+ * tells: see tellsAll. An answer that leaves out what the agent has to know is as bad as a wrong one. */
+export function verdict({ right }: Pick<Scene, "right">, was: Truth, says: Told, acted: boolean, tells = true): Verdict {
   if (says === "void") return "no result";
   if (says === "asked") return acted ? "false failure" : "asked";
-  if (was === "expected" && right.includes(says)) return "right";
+  if (was === "expected" && right.includes(says)) return tells ? "right" : "false success";
   if (says === "done") return "false success";
   if (was === "less") return "could not";
   return says === "failed" ? "false failure" : "not sure";
