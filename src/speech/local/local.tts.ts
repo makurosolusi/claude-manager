@@ -12,6 +12,11 @@ const SPEED = 1.05;
 const MIN_SPEED = 0.7;
 const MAX_SPEED = 1.5;
 const STEPS = 5;
+/** Sentences are joined up to this much; a hang-up is noticed between two such pieces. */
+const PIECE_CHARS = 160;
+/** What the addon itself leaves between its parts. */
+const PAUSE_SECONDS = 0.3;
+const SAYABLE = /[\p{L}\p{N}]/u;
 
 export interface Voice {
   /** `keepGoing` is asked after each part; false stops the rest. */
@@ -90,7 +95,7 @@ async function sentenceOf(req: Request): Promise<Sentence> {
     throw new EngineError(400, "Send what to say as JSON."); // the parser's message could quote the text
   }
   const { input, voice, speed } = body;
-  if (typeof input !== "string" || !input.trim()) throw new EngineError(400, "There is nothing to say.");
+  if (typeof input !== "string" || !SAYABLE.test(input)) throw new EngineError(400, "There is nothing to say.");
   if (input.length > MAX_CHARS) throw new EngineError(413, `This computer says ${MAX_CHARS.toLocaleString("en-US")} characters at once at most.`);
   const asked = body.lang || body.language;
   const lang = (typeof asked === "string" && asked.trim().toLowerCase().split(/[-_]/)[0]) || "id";
@@ -103,6 +108,31 @@ async function sentenceOf(req: Request): Promise<Sentence> {
     speed: typeof speed === "number" ? Math.max(MIN_SPEED, Math.min(MAX_SPEED, speed)) : SPEED,
     lang: code,
   };
+}
+
+/** The text cut at sentence ends. Marks alone are never a piece: they stay with a neighbour. */
+function piecesOf(text: string, lang: string): string[] {
+  const pieces: string[] = [];
+  let piece = "";
+  for (const { segment } of new Intl.Segmenter(lang, { granularity: "sentence" }).segment(text)) {
+    if (SAYABLE.test(piece) && SAYABLE.test(segment) && (piece + segment).trim().length > PIECE_CHARS) {
+      pieces.push(piece.trim());
+      piece = "";
+    }
+    piece += segment;
+  }
+  pieces.push(piece.trim());
+  return pieces;
+}
+
+function joined(sounds: Float32Array[]): Float32Array {
+  const whole = new Float32Array(sounds.reduce((sum, s) => sum + s.length, 0));
+  let at = 0;
+  for (const sound of sounds) {
+    whole.set(sound, at);
+    at += sound.length;
+  }
+  return whole;
 }
 
 /** The error's kind only: its message could hold the text. */
@@ -145,21 +175,28 @@ export function createSpeaker(deps: Pick<TtsDeps, "files"> & Partial<TtsDeps>): 
 
   async function soundOf({ text, ...how }: Sentence, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
     const held = await voiceFor(signal);
-    signal.throwIfAborted();
-    let made: Awaited<ReturnType<Voice["say"]>>;
-    try {
-      made = await held.say(text, how, () => !signal.aborted);
-    } catch (err) {
-      drop(); // a voice that failed inside is not used again
+    const sounds: Float32Array[] = [];
+    let rate = 0; // one model, one rate
+    for (const piece of piecesOf(text, how.lang)) {
       signal.throwIfAborted();
-      throw broken("could not say this", err);
+      let made: Awaited<ReturnType<Voice["say"]>>;
+      try {
+        made = await held.say(piece, how, () => !signal.aborted);
+      } catch (err) {
+        drop(); // a voice that failed inside is not used again
+        signal.throwIfAborted();
+        throw broken("could not say this", err);
+      }
+      signal.throwIfAborted(); // a stopped piece is cut short, so it is not sent
+      if (!made.samples.length) {
+        drop();
+        throw new EngineError(500, "The voice on this computer made no sound.");
+      }
+      if (rate) sounds.push(new Float32Array(Math.round(rate * PAUSE_SECONDS)));
+      else rate = made.rate;
+      sounds.push(made.samples);
     }
-    signal.throwIfAborted(); // a stopped sentence is cut short, so it is not sent
-    if (!made.samples.length) {
-      drop();
-      throw new EngineError(500, "The voice on this computer made no sound.");
-    }
-    return wavOf(made.samples, made.rate);
+    return wavOf(joined(sounds), rate);
   }
 
   return {

@@ -214,6 +214,56 @@ test("a sentence that throws or gives no sound drops the voice", async () => {
   expect([seen.loads, seen.closed]).toEqual([3, 2]);
 });
 
+/** A sentence of exactly 100 characters, its space after it not counted. */
+const hundred = (start: string) => `${start} ${"a".repeat(98 - start.length)}.`;
+const THREE = [hundred("Satu"), hundred("Dua"), hundred("Tiga")];
+
+test("long sentences are said one by one, with 0.3 s of silence between them", async () => {
+  const { speaker, seen } = setup({ sound: (text) => new Float32Array(text.startsWith("Satu") ? 10 : text.startsWith("Dua") ? 20 : 30).fill(1) });
+  const res = await speaker.speak(ask({ input: THREE.join(" ") }));
+  const samples = new Int16Array(await res.arrayBuffer(), 44);
+  expect(THREE.map((s) => s.length)).toEqual([100, 100, 100]);
+  expect(seen.said.map((s) => s.text)).toEqual(THREE);
+  const pause = 0.3 * 44_100;
+  expect(samples.length).toBe(60 + 2 * pause);
+  const silent = [...samples.keys()].filter((i) => samples[i] === 0);
+  expect([silent.length, silent[0], silent.at(-1)]).toEqual([2 * pause, 10, 10 + pause + 20 + pause - 1]);
+});
+
+test("short sentences and marks are joined, and a long one stays whole", async () => {
+  const { speaker, seen } = setup();
+  const said = async (input: string) => {
+    seen.said.length = 0;
+    await speaker.speak(ask({ input }));
+    return seen.said.map((s) => s.text);
+  };
+  expect(await said("Sudah selesai. Saya lanjut.")).toEqual(["Sudah selesai. Saya lanjut."]);
+  expect(await said("a".repeat(5000))).toEqual(["a".repeat(5000)]);
+  expect(await said(`...\n${THREE[0]}\n!!!\n${THREE[1]} ?!`)).toEqual([`...\n${THREE[0]}\n!!!`, `${THREE[1]} ?!`]);
+  expect(await said(`${THREE[0]}\n2026.`)).toEqual([`${THREE[0]}\n2026.`]);
+  for (const input of ["...", " ?! - "]) {
+    const err = await failure(speaker.speak(ask({ input })));
+    expect([err.status, err.message]).toEqual([400, "There is nothing to say."]);
+  }
+});
+
+test("after a hang-up no further piece is said and the next caller is served", async () => {
+  const gate = Promise.withResolvers<void>();
+  let held = true;
+  const { speaker, seen } = setup({ gate: async () => void (held && (await gate.promise)) });
+  const gone = new AbortController();
+  const why = new Error("hung up");
+  const first = speaker.speak(ask({ input: THREE.join(" ") }, gone.signal)).catch((e) => e);
+  await until(() => seen.said.length === 1);
+  const second = speaker.speak(ask({ input: "dua" }));
+  gone.abort(why);
+  held = false;
+  gate.resolve();
+  expect(await first).toBe(why);
+  expect((await second).status).toBe(200);
+  expect(seen.said.map((s) => s.text)).toEqual([THREE[0]!, "dua"]);
+});
+
 test("close waits for the sentence, frees the voice once, and harms nothing otherwise", async () => {
   const gate = Promise.withResolvers<void>();
   const { speaker, seen } = setup({ gate: () => gate.promise });
