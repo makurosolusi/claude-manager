@@ -169,4 +169,4 @@ This removes what `install` wrote, not the program itself. See [docs/install.md]
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The way the dashboard's icons move follows [lucide-animated](https://github.com/pqoqubbw/icons) (MIT, © pqoqubbw).
