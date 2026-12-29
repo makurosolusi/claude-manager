@@ -19,6 +19,9 @@ function rig(over: Partial<RepliesDeps> = {}) {
     spoken: [] as { text: string; scope: VoiceScope; managerId?: string }[],
     /** Every streamed reply opened: its chunks in order and how it closed. */
     streams: [] as { chunks: string[]; closed: "end" | "cancel" | null; ownerAt?: number }[],
+    /** What the engine was told to stop, and how often to load what a reply needs. */
+    stops: [] as [why?: string, managerId?: string][],
+    prepared: 0,
     samples: [] as { scope: VoiceScope; match?: string }[],
     events: [] as VoiceModeEvent[],
     voiceSet: [] as string[],
@@ -37,7 +40,8 @@ function rig(over: Partial<RepliesDeps> = {}) {
         done: Promise.resolve({ spoken: true, where: "browser" }),
       };
     },
-    stopReply: () => false,
+    stopReply: (why, managerId) => (r.stops.push([why, managerId]), false),
+    prepare: () => void r.prepared++,
     samples: async (scope, match) => (r.samples.push({ scope, match }), { samples: [], where: "browser" }),
     voices: async () => [{ id: "F1", gender: "female" }, { id: "M2", gender: "male" }],
     test: async () => ({ ok: true, ms: 0 }),
@@ -60,10 +64,12 @@ function rig(over: Partial<RepliesDeps> = {}) {
 }
 const tick = () => new Promise((res) => setTimeout(res, 0));
 const ev = (managerId: string, e: object) => ({ type: "ev", managerId, ev: e });
-/** One finished turn of `id`: the user line (null = a turn it started itself), then its messages. */
-function turn(v: VoiceReplies, id: string, user: string | null, ...msgs: string[]) {
+let msgs = 0;
+/** One finished turn of `id`: the user line (null = a turn it started itself), then its messages, each with its own id: the same text under
+ *  the same id is the same message, which is not read again (T-2345). */
+function turn(v: VoiceReplies, id: string, user: string | null, ...texts: string[]) {
   if (user !== null) v.onEvent(ev(id, { type: "user", uuid: "u", text: user }));
-  for (const m of msgs) v.onEvent(ev(id, { type: "message", msgId: "m", text: m, toolUses: [] }));
+  for (const text of texts) v.onEvent(ev(id, { type: "message", msgId: `msg${msgs++}`, text, toolUses: [] }));
   v.onEvent(ev(id, { type: "turn_end", subtype: "success", isError: false }));
 }
 
@@ -249,16 +255,25 @@ describe("spoken replies", () => {
       delta(h.v, "Kalimat pertama yang panjang. ");
       h.v.onEvent(ev("m1", { type: "user", uuid: "u2", text: "stop dulu" }));
       expect(h.streams[0]!.closed).toBe("cancel");
-      delta(h.v, "Balasan baru yang lain. ");
+      delta(h.v, "Sisa pesan yang lama. "); // the rest of the message he stopped stays unread
+      expect(h.streams).toHaveLength(1);
+      delta(h.v, "Balasan baru yang lain. ", "m2"); // a new message, as the app numbers them
       expect(h.streams[0]!.chunks).toEqual(["Kalimat pertama yang panjang."]); // nothing more goes to the old reply
       expect(h.streams[1]!.chunks).toEqual(["Balasan baru yang lain."]);
     });
 
-    test("an interrupted turn cancels; so does turning voice replies off, and a manager's own speak", async () => {
+    // Until T-2345 any interrupt or failed end cut it, and so did a manager's own speak: now only what the owner does.
+    test("his own interrupt cancels; so does turning voice replies off; another interrupt and a manager's own speak do not", async () => {
       const a = on();
       delta(a.v, "Kalimat pertama yang panjang. ");
-      a.v.onEvent(ev("m1", { type: "turn_end", subtype: "interrupted", isError: false }));
+      a.v.onEvent(ev("m1", { type: "turn_end", subtype: "interrupted", isError: false, cut: { by: "owner" } }));
       expect(a.streams[0]!.closed).toBe("cancel");
+      expect(a.stops.at(-1)).toEqual(["he interrupted the manager", "m1"]);
+
+      const d = on();
+      delta(d.v, "Kalimat pertama yang panjang. ");
+      d.v.onEvent(ev("m1", { type: "turn_end", subtype: "interrupted", isError: false }));
+      expect(d.streams[0]!.closed).toBe("end");
 
       const b = on();
       delta(b.v, "Kalimat pertama yang panjang. ");
@@ -268,7 +283,7 @@ describe("spoken replies", () => {
       const c = on();
       delta(c.v, "Kalimat pertama yang panjang. ");
       await c.v.handlers["voice.speak"]({ managerId: "m1", text: "Sudah." });
-      expect(c.streams[0]!.closed).toBe("cancel");
+      expect(c.streams[0]!.closed).toBeNull();
     });
 
     test("a conversation that is off, or a Telegram turn, opens no stream", () => {
@@ -323,14 +338,14 @@ describe("spoken replies", () => {
   });
 
   // Until T-2345 a finished message without deltas was read only at the turn's end, so an interrupt came before it. It is read at once now;
-  // the interrupt drops what of it is still queued.
-  test("an interrupted turn stops being read", () => {
+  // his interrupt drops what of it is still to be read.
+  test("a turn he interrupts stops being read", () => {
     const h = rig();
     h.v.ownerText("m1", "bacakan", "web");
     h.v.onEvent(ev("m1", { type: "user", uuid: "u", text: "x" }));
     h.v.onEvent(ev("m1", { type: "message", msgId: "m", text: "Hal", toolUses: [] }));
     expect(h.streams.map((s) => s.closed)).toEqual([null]);
-    h.v.onEvent(ev("m1", { type: "turn_end", subtype: "interrupted", isError: false }));
+    h.v.onEvent(ev("m1", { type: "turn_end", subtype: "interrupted", isError: false, cut: { by: "owner" } }));
     expect(h.spoken.map((s) => s.text)).toEqual(["Hal"]);
     expect(h.streams.map((s) => s.closed)).toEqual(["cancel"]);
   });

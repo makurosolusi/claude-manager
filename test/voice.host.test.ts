@@ -255,21 +255,24 @@ describe("browser", () => {
 });
 
 describe("clip store", () => {
-  test("clips expire after 10 minutes and the store keeps at most CLIP_MAX (a streamed reply or a full set of samples)", async () => {
+  // Until T-2345: 32 clips and 10 minutes, which lost the next clip of a long report, or of one he had paused.
+  test("clips are kept for an hour and up to a size, however many; the oldest go when it is full", async () => {
     let t = 0;
-    const { createClips, CLIP_MAX } = await import("../src/voice/voice.clips.ts");
-    expect(CLIP_MAX).toBe(32);
-    const s = createClips(() => t);
-    const last = CLIP_MAX;
-    const ids = Array.from({ length: CLIP_MAX + 1 }, (_, i) => s.put(new Uint8Array([i])));
-    expect(s.get(ids[0]!)).toBeNull();
-    expect([...s.get(ids[1]!)!]).toEqual([1]);
-    expect([...s.get(ids[last]!)!]).toEqual([last]);
-    expect(new Set(ids).size).toBe(CLIP_MAX + 1);
-    t += 10 * 60_000 - 1;
-    expect(s.get(ids[last]!)).not.toBeNull();
+    const { createClips, CLIP_MAX_BYTES, CLIP_TTL_MS } = await import("../src/voice/voice.clips.ts");
+    expect(CLIP_TTL_MS).toBe(60 * 60_000);
+    expect(CLIP_MAX_BYTES).toBeGreaterThan((20_000 * 70 * 88_000) / 1000); // the longest message at 70 ms a character, 88 KB of WAV a second
+    const s = createClips(() => t, undefined, 100);
+    const ids = Array.from({ length: 100 }, (_, i) => s.put(new Uint8Array([i])));
+    expect(ids.every((id) => s.get(id) !== null)).toBe(true);
+    expect(new Set(ids).size).toBe(100);
+    const big = s.put(new Uint8Array(3)); // room for it is made by the three oldest
+    expect(ids.map((id) => s.get(id) !== null).indexOf(true)).toBe(3);
+    t += CLIP_TTL_MS - 1;
+    expect(s.get(big)).toHaveLength(3);
     t += 1;
-    expect(s.get(ids[last]!)).toBeNull();
+    expect(s.get(big)).toBeNull();
+    const full = Array.from({ length: 100 }, () => s.put(new Uint8Array(1))); // expired ones take no room
+    expect(s.get(full[0]!)).not.toBeNull();
   });
 });
 

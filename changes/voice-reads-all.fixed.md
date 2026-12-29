@@ -1,1 +1,1 @@
-**With voice replies on, you hear every message a manager writes to you.** Also the ones it writes in the middle of long work, once each and in order; before, many were skipped or cut off. The first words should start sooner too.
+**With voice replies on, everything a manager writes to you is read aloud to its end**, also in the middle of long work, and it stops only when you write to it, press Stop, interrupt it or turn voice replies off.

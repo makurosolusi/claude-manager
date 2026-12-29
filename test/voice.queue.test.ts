@@ -138,8 +138,20 @@ test("the lost end of a turn holds up the one waiting behind it for a moment onl
   expect(q.push(at("a1", 1, "t1"), 100 + SEQ_WAIT_MS)).toBe(false);
 });
 
-test("without `follows`, or from another manager, a new turn replaces the one read and the one waiting", () => {
-  for (const newer of [at("c0", 0, "t3"), waits(at("c0", 0, "t3", "m2"))]) {
+test("a turn of another manager that `follows` waits too, and each manager's part is over on its own", () => {
+  const q = new ClipQueue();
+  q.push(at("a0", 0, "t1"), 0);
+  q.push(endOf(1, "t1"), 0);
+  q.push(waits(at("b0", 0, "t2", "m2")), 0);
+  expect(q.next(0)).toBe("a0");
+  expect([q.over("m"), q.over("m2")]).toEqual([true, false]);
+  q.settle("m"); // the owner's next message to the first one does not drop the other's
+  expect(drain(q)).toEqual(["b0"]);
+});
+
+// Until T-2345 another manager's turn replaced them even when it said `follows`; the host decides that now (voice.floor.ts).
+test("without `follows` a new turn, of the same or another manager, replaces the one read and the one waiting", () => {
+  for (const newer of [at("c0", 0, "t3"), at("c0", 0, "t3", "m2")]) {
     const q = new ClipQueue();
     q.push(at("a0", 0, "t1"), 0);
     expect(q.next(0)).toBe("a0");

@@ -109,13 +109,11 @@ describe("conversation loop", () => {
     hearing: async () => { fx.level = LOUD; await advance(500); },
     transcribing: async () => { fx.transcribeGate = new Promise(() => {}); await speak(); },
     adding: async () => { await speak(); },
-    // part of the reply played and the manager still works: the mic stays closed until its turn ends
-    thinking: async () => { await speak(); deliver({ ...clip("c0", M), turn: "t1", seq: 0 }); await advance(0); fx.sources[0]!.onended!(); await advance(CONV.POST_PLAY_MS); },
     speaking: async () => { await speak(); deliver(clip("c1", M)); await advance(0); },
   };
   for (const [want, go] of Object.entries(drive)) {
     test(`stop while ${want} releases the mic and the audio, and nothing runs after`, async () => {
-      const h = setup(want === "thinking");
+      const h = setup();
       h.c.start();
       await advance(0);
       await go();
@@ -254,11 +252,49 @@ describe("conversation loop", () => {
       await advance(0);
       fx.sources[0]!.onended!();
       await advance(CONV.POST_PLAY_MS);
-      expect(h.state()).toBe("thinking"); // working, end not yet seen
+      expect(h.state()).toBe("adding"); // working, end not yet seen ("thinking", with the mic closed, until T-2345)
       deliver(endOf(1));
       await advance(CONV.POST_PLAY_MS);
       expect(h.state()).toBe("listening");
       expect(h.notes).not.toContain(CONV_SAY.noReply);
+    });
+
+    test("after a message in the middle of the work the mic is open: he can add to it, and the next message is read all the same (T-2345)", async () => {
+      const h = setup(true);
+      h.c.start();
+      await advance(0);
+      await speak();
+      deliver(part("c0", 0));
+      await advance(0);
+      fx.sources[0]!.onended!();
+      await advance(CONV.POST_PLAY_MS);
+      expect(openMic()).not.toBeNull();
+      deliver(part("c1", 1));
+      await advance(0);
+      expect(h.state()).toBe("speaking");
+      fx.sources[1]!.onended!();
+      await advance(CONV.POST_PLAY_MS);
+      await speak();
+      expect(h.sent).toEqual(["hello there", "hello there"]);
+      h.c.stop(CONV_SAY.stopped);
+      expect(allReleased()).toBe(true);
+    });
+
+    test("a message that came while he talks is dropped by the stop his own words cause, and never plays (T-2345)", async () => {
+      const h = setup(true);
+      h.c.start();
+      await advance(0);
+      await speak();
+      fx.level = LOUD;
+      await advance(1000);
+      expect(h.state()).toBe("hearing");
+      expect(deliver(part("c0", 0))).toBe(true);
+      deliver({ type: "voice", id: "stop", text: "", at: 1, end: true, stop: true }); // the host's answer to his message
+      fx.level = QUIET;
+      await advance(CONV.REPLY_WAIT_MS);
+      expect(h.sent).toHaveLength(2);
+      expect(fx.sources).toHaveLength(0);
+      h.c.stop(CONV_SAY.stopped);
     });
 
     test("a missing chunk is skipped after a short wait", async () => {
@@ -298,7 +334,7 @@ describe("conversation loop", () => {
       expect(deliver(part("a3", 3, "old"))).toBe(true); // a late clip of the cut turn: taken and dropped
       await advance(CONV.POST_PLAY_MS);
       expect(fx.sources).toHaveLength(2);
-      expect(h.state()).toBe("thinking"); // the new turn has not ended: the old turn's end did not open the mic
+      expect(h.state()).toBe("adding"); // the new turn has not ended: the old turn's end did not make it his turn
       deliver(endOf(1, "new"));
       await advance(CONV.POST_PLAY_MS);
       expect(h.state()).toBe("listening");

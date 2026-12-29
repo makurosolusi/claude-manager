@@ -1,7 +1,7 @@
 // The order spoken reply clips play in (docs/plans/streamed-voice-replies-t802.md, part C). The host sends one clip per sentence chunk,
 // tagged with the reply's `turn` and its `seq`, then a closing `end` frame (no audio). Clips of a turn come out in seq order; a newer turn
 // (of any manager: one voice speaks at a time, T-841) drops what is left of the older one, and an older clip already taken (fetched ahead)
-// but not played yet is `stale`. A newer turn that `follows` (T-2345) waits behind the older ones of its own manager instead. A missing seq
+// but not played yet is `stale`. A newer turn that `follows` (T-2345) waits behind the older ones instead, of any manager. A missing seq
 // (a failed chunk) is skipped after SEQ_WAIT_MS, or at once when the end frame says nothing more is coming. Clips without a turn (notices,
 // an older host) play in arrival order. Pure: the caller gives the time.
 
@@ -21,7 +21,7 @@ const isOver = (l: Lane) => l.endSeq !== null && l.held.size === 0;
 
 export class ClipQueue {
   private readonly plain: string[] = [];
-  /** The turn being read, then those waiting behind it: always of one manager ("" = none named). */
+  /** The turn being read, then those waiting behind it (managerId "" = none named). */
   private lanes: Lane[] = [];
   private readonly gone: string[] = [];
   private readonly taken = new Map<string, boolean>(); // clip id of a turn -> it was dropped since
@@ -38,7 +38,7 @@ export class ClipQueue {
     let lane = this.lanes.find((l) => l.turn === c.turn);
     if (!lane) {
       const mine = this.lanes[0]?.managerId === managerId;
-      const waits = mine && c.follows === true;
+      const waits = this.lanes.length > 0 && c.follows === true;
       // The end of a turn never heard (cancelled before its first clip) only retires it: it says nothing about the reply being waited for.
       if (c.end) { this.retire(c.turn); if (mine && !waits) this.drop(); return false; }
       if (!waits) { this.drop(); this.outdate(); }
@@ -94,12 +94,13 @@ export class ClipQueue {
 
   /** The manager's turns, also the waiting ones, all got their end frame and every clip of them has been taken. */
   over(managerId?: string): boolean {
-    return this.lanes[0]?.managerId === (managerId ?? "") && this.lanes.every(isOver);
+    const mine = this.of(managerId);
+    return mine.length > 0 && mine.every(isOver);
   }
 
   /** Forgets the manager's turns once they are over (their late frames are then dropped). */
   settle(managerId?: string): void {
-    if (this.over(managerId)) this.drop();
+    if (this.over(managerId)) this.drop(this.of(managerId));
   }
 
   clear(): void { this.plain.length = 0; this.lanes = []; }
@@ -127,10 +128,13 @@ export class ClipQueue {
     return id;
   }
 
-  /** The queued turns are not played any more. */
-  private drop(): void {
-    for (const l of this.lanes) this.retire(l.turn);
-    this.lanes = [];
+  private of(managerId = ""): Lane[] {
+    return this.lanes.filter((l) => l.managerId === managerId);
+  }
+  /** These queued turns (all of them) are not played any more. */
+  private drop(lanes = this.lanes): void {
+    for (const l of lanes) this.retire(l.turn);
+    this.lanes = this.lanes.filter((l) => !lanes.includes(l));
   }
   /** The clips taken so far belong to a dropped turn. */
   private outdate(): void {

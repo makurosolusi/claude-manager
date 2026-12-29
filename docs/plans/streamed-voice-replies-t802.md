@@ -23,12 +23,12 @@
   - The language and `cfg` are fixed once per turn.
 - **Provider streaming audio (chunked mp3/pcm): rejected.** Clips are fetched by id and decoded with `decodeAudioData`, which needs a whole file. Per-sentence clips already reach ~1–2 s, and they work the same on every provider (Groq/OpenRouter/server). Provider streaming support is not verified.
 - **End of reply**: a new `voice` frame `{id: uuid, text: "", managerId, turn, end: true}` is sent after the last chunk through `serial`, browser route only. The hub needs no change: the type stays `voice` and the uuid passes the dedupe at `managers.hub.ts:104`.
-- **Cancellation (host)**: a new `user` event for that manager, an interrupted `turn_end`, voice replies being turned off, or `voice.speak` by the manager (`spoke`) marks the turn stale. Queued `serial` calls check this before TTS. Then `end` is sent.
-- **Cancellation (tab)**: queued clips whose `turn` differs from the newest one are dropped.
-- **Caps**:
-  - `EXPLICIT_PER_HOUR` counts one hit per turn (at open), not per chunk.
-  - New `REPLY_STREAM_MAX_CHARS=1500` per turn; after it, nothing more is spoken.
-  - `CLIP_MAX` 12 → 32 (`voice.clips.ts:4`).
+- **Cancellation (host)**: only the owner stops a report (T-2345): his new message, Stop, his interrupt, voice replies off, the manager's exit. Queued `serial` calls check this before TTS, and the tabs get the `stop` frame.
+- **Cancellation (tab)**: a newer turn drops the older ones, unless it `follows`: then it waits behind them (T-2345).
+- **Caps** (since T-2345):
+  - `EXPLICIT_PER_HOUR` counts one hit per message, not per chunk.
+  - `REPLY_STREAM_MAX_CHARS=20_000` per message, a technical limit; what is left out is logged.
+  - Clips are kept for 60 minutes and up to 150 MB (`voice.clips.ts`), not by number.
 - **Telegram** is unaffected: `modeIn` is null for telegram (`voice.replies.ts:115`).
 - **Tab** (`conversation.loop.ts`):
   - The queue holds `{id, turn}`.

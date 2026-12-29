@@ -94,7 +94,9 @@ describe("our own sentences", () => {
     for (const [saved, want] of [["ja", [["Satu.", "ja"], [BRIDGE.id, "id"], ["Dua.", "ja"]]], ["id", [["Satu.", "id"], [`${BRIDGE.id} Dua.`, "id"]]]] as const) {
       got = [];
       const h = await rig(saved);
-      h.x.openReply("web", "m1").say("Satu.");
+      const a = h.x.openReply("web", "m1");
+      a.say("Satu.");
+      a.next(); // complete, in the middle of its turn: one still being made is not cut (T-2345)
       await Bun.sleep(20);
       const b = h.x.openReply("web", "m2", { bridge: true });
       b.say("Dua.");

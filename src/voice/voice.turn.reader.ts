@@ -1,21 +1,26 @@
 import { createChunker, type Chunker } from "./voice.chunks.ts";
 
-// Which words of a manager turn are read out, each once (T-2345). A message reaches the host as text deltas and then whole, or only whole:
+// Which of a manager's words are read out, each once (T-2345). A message reaches the host as text deltas and then whole, or only whole:
 // words before a tool call often come as a finished block, sometimes under the msgId of text that did stream. So a finished message is
-// compared by its text with what streamed, and only what did not stream is read from it. White space is left out of the comparison. Pure.
+// compared by its text with what streamed, and only what did not stream is read from it. White space is left out of the comparison. One
+// reader serves all turns of a manager: a message can come again after its turn is over. Pure.
 
 export interface ReaderOut {
   /** A message begins: whether it is read out. */
   begin(): boolean;
   say(chunk: string): void;
-  /** The message that was read is complete. */
-  next(): void;
+  /** The message that was read is complete, `chars` long. */
+  next(chars: number): void;
+  /** A message that `begin` refused is complete. */
+  skip(chars: number): void;
 }
 /** Streamed messages remembered until their finished message comes. */
 const PAST_MAX = 8;
+/** Messages remembered, so that one is not read again. */
+const TOLD_MAX = 64;
 
-/** A message being streamed; `text` is what of it no finished message has confirmed yet. */
-interface Live { msgId: string; text: string; read: boolean; chunker: Chunker }
+/** A message being streamed; `text` is what of it no finished message has confirmed yet, `chars` how much came. */
+interface Live { msgId: string; text: string; chars: number; read: boolean; muted: boolean; chunker: Chunker }
 
 const bare = (text: string) => text.replace(/\s+/g, "");
 /** `text` cut after its first `n` characters that are not white space. */
@@ -32,8 +37,8 @@ export class TurnReader {
   private held: string[] = [];
   /** Read from a finished message, while its last deltas are still to come. */
   private ahead = { msgId: "", text: "" };
-  /** The finished texts of one msgId: the same line again is not read again. */
-  private told = { msgId: "", texts: new Set<string>() };
+  /** The finished texts of each msgId, the latest ones: the same line again is not read again. */
+  private readonly told = new Map<string, Set<string>>();
   constructor(private readonly out: ReaderOut) {}
 
   delta(msgId: string, text: string): void {
@@ -45,20 +50,18 @@ export class TurnReader {
     }
     if (this.live && this.live.msgId !== msgId) this.leave(); // the next message of the turn (after a tool call): the last one is finished
     if (!this.live && !t) return;
-    const l = (this.live ??= { msgId, text: "", read: this.out.begin(), chunker: createChunker() });
+    const l = (this.live ??= { msgId, text: "", chars: 0, read: this.out.begin(), muted: false, chunker: createChunker() });
     l.text += t;
-    if (l.read) this.say(l.chunker.push(text));
+    this.push(l, text);
   }
 
   message(msgId: string, text: string): void {
     const t = bare(text);
-    if (this.told.msgId !== msgId) this.told = { msgId, texts: new Set() };
-    if (msgId && this.told.texts.has(t)) return;
-    this.told.texts.add(t);
+    if (msgId && this.known(msgId, t)) return;
     this.ahead.text = "";
     const l = this.live;
     if (l && t.startsWith(l.text)) {
-      if (l.read) this.say(l.chunker.push(cutAt(text, l.text.length)[1]));
+      this.push(l, cutAt(text, l.text.length)[1]);
       this.ahead = { msgId, text: t.slice(l.text.length) };
       return this.finish();
     }
@@ -79,14 +82,29 @@ export class TurnReader {
 
   /** The turn is over: what is left of it is read. */
   end(): void {
-    this.finish();
+    if (this.live?.msgId) this.leave(); // its finished message may still come
+    else this.finish();
   }
 
-  /** The rest of the message being written is not read; the next one is asked for again. */
+  /** The rest of the message being written is not read, nor what waits behind it; the next one is asked for again. */
   mute(): void {
-    if (this.live) this.live.read = false;
+    if (this.live?.read) Object.assign(this.live, { read: false, muted: true });
+    if (this.live?.msgId === "") this.live = null; // the next message could not be told from it
+    this.held = [];
   }
 
+  /** Whether this finished text of `msgId` came before; it is remembered. */
+  private known(msgId: string, t: string): boolean {
+    const texts = this.told.get(msgId) ?? new Set<string>();
+    if (texts.has(t)) return true;
+    this.told.set(msgId, texts.add(t));
+    if (this.told.size > TOLD_MAX) this.told.delete(this.told.keys().next().value!);
+    return false;
+  }
+  private push(l: Live, text: string): void {
+    l.chars += text.length;
+    if (l.read) this.say(l.chunker.push(text));
+  }
   private say(chunks: string[]): void {
     for (const c of chunks) this.out.say(c);
   }
@@ -100,14 +118,15 @@ export class TurnReader {
     this.live = null;
     if (l?.read) {
       this.say(l.chunker.flush());
-      this.out.next();
-    }
+      this.out.next(l.chars);
+    } else if (l && !l.muted) this.out.skip(l.chars);
     for (const text of this.held.splice(0)) this.whole(text);
   }
   private whole(text: string): void {
-    if (!text.trim() || !this.out.begin()) return;
+    if (!text.trim()) return;
+    if (!this.out.begin()) return this.out.skip(text.length);
     const c = createChunker();
     this.say([...c.push(text), ...c.flush()]);
-    this.out.next();
+    this.out.next(text.length);
   }
 }

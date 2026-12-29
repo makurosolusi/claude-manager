@@ -27,8 +27,17 @@ let files = 0;
 /** What the manager's app sends when a helper reports: a delivered prompt, not the owner's words. */
 const REPORT = `${APP_MARK} Task T-1 is done.`;
 
-async function rig({ tab = true } = {}) {
+/** About 100 s of speech. */
+const LONG = (i: number) => `Bagian ${i}. ${"kata ".repeat(290)}akhir ${i}.`;
+
+async function rig({ tab = true, slowSecrets = false } = {}) {
+  let unlock = () => {};
   const r = {
+    /** Times the voice was loaded ahead, and the vault was read. */
+    warmed: 0,
+    asked: 0,
+    /** The slow vault answers the first time it is asked; after that it never does. */
+    unlock: () => unlock(),
     t: 1_000_000_000,
     quiet: false,
     recording: false,
@@ -60,9 +69,13 @@ async function rig({ tab = true } = {}) {
       if (!r.page.push(c, r.t) && !c.end) r.dropped.push(c.text);
     },
     nameOf: () => "Mgr", isChat: () => true, notice: () => {}, withdraw: () => {}, log: () => {},
-    now: () => r.t, claudeBin: "claude", model: "haiku", volume: () => 0, timing: { retryMs: 0 }, fetch: fetchFake,
+    now: () => r.t, claudeBin: "claude", model: "haiku", volume: () => 0, timing: { retryMs: 0, floorStepMs: 2 }, fetch: fetchFake, warm: () => void r.warmed++,
     run: async () => ({ code: 1, stdout: "", stderr: "no model in tests" }), probe: async () => ({ hidIdleMs: 0, locked: true, mediaAwake: false }),
-    play: async () => {}, canPlay: () => false, secrets: async () => [],
+    play: async () => {}, canPlay: () => false,
+    secrets: () => {
+      r.asked++;
+      return slowSecrets ? new Promise<string[]>((res) => void (unlock = r.asked === 1 ? () => res([]) : () => {})) : Promise.resolve([]);
+    },
   });
   const openTab = () => host.handlers["voice.seen"]({ visible: true, audio: true });
   if (tab) await openTab();
@@ -87,6 +100,7 @@ async function rig({ tab = true } = {}) {
     message: (msgId: string, text: string, id = "m1") => ev(id, { type: "message", msgId, text, toolUses: [] }),
     tool: (id = "m1") => ev(id, { type: "tool_result", toolUseId: "t", isError: false, preview: "ok" }),
     end: (over: object = {}, id = "m1") => ev(id, { type: "turn_end", subtype: "success", isError: false, ...over }),
+    status: (status: string, manager: object = {}, id = "m1") => v.onEvent({ type: "status", managerId: id, status, manager }),
   };
   for (const id of ["m1", "m2"]) await v.handlers["voice.replies"]({ managerId: id, on: true, by: "owner" });
   /** The words sent so far, in order; an `end` frame shows as "END". */
@@ -179,7 +193,7 @@ describe("one turn of work", () => {
     expect(h.sent().filter((s) => s !== "END").join(" ")).toBe("Bagian yang mengalir. Bagian yang tidak mengalir. Pembuka tanpa aliran. Penutup lain.");
   });
 
-  test("case 3: ten messages of 400 characters are all read; one of 4,000 is read up to its first 1,500", async () => {
+  test("case 3: ten messages of 400 characters are all read, and one of 4,000 to its last word", async () => {
     const h = await rig();
     h.owner();
     const body = (i: number, len: number) => `Kabar ${i}. ${"kata ".repeat(len)}`.slice(0, len - 1).trimEnd() + ".";
@@ -197,12 +211,12 @@ describe("one turn of work", () => {
     h.message("long", body(99, 4000));
     await h.settle();
     const long = h.frames.slice(before).reduce((n, f) => n + f.text.length, 0);
-    expect(long).toBeGreaterThan(1300);
-    expect(long).toBeLessThanOrEqual(1500);
+    expect(long).toBeGreaterThan(3900); // 1,500 until T-2345
     h.message("after", "Kabar sesudahnya.");
     h.end();
     await h.settle();
-    expect(h.sent().slice(-2)).toEqual(["Kabar sesudahnya.", "END"]);
+    expect(h.sent().slice(-2)).toEqual(["Kabar sesudahnya.", "END"]); // the last words of a turn, however much is ahead
+    expect(h.log).toEqual([]);
   });
 
   test("case 4: a chunk the engine fails on silences the rest of that message only", async () => {
@@ -294,11 +308,66 @@ describe("what comes while something is read", () => {
       free();
       await h.settle();
       expect(h.speech.join(" ")).not.toContain("tiga");
-      expect(h.sent()).toEqual(telegram ? ["Bagian lama satu.", "END"] : ["Bagian lama satu.", "Jawaban baru.", "END"]); // the new turn retires the old one, which needs no end then
-      if (!telegram) {
-        expect(h.frames.at(-1)!.follows).toBeUndefined();
-        expect(h.heard()).toEqual(["Jawaban baru."]); // the page lets go of what it still held
-      }
+      // One stop frame, and no end frame of the old turn: the pages have let go of it.
+      expect(h.sent()).toEqual(["Bagian lama satu.", "STOP", ...(telegram ? [] : ["Jawaban baru.", "END"])]);
+      expect(h.heard()).toEqual(telegram ? [] : ["Jawaban baru."]);
+      const cut = "Bagian lama satu.Bagian lama dua.Bagian lama tiga.".length;
+      expect(h.log.filter((l) => l.includes("new message"))).toEqual([`voice replies: m1 ${cut} characters not read aloud: he wrote a new message`]);
+    }
+  });
+
+  test("clips a page already has stop the moment he writes, before any new answer; the rest of that message is not read", async () => {
+    const h = await rig();
+    h.owner();
+    h.message("a", LONG(1));
+    h.end();
+    h.auto();
+    h.message("b", "Kabar pekerja.");
+    h.delta("c", "Kalimat yang masih ");
+    await h.settle();
+    expect(h.page.pending()).toBe(true);
+    h.owner("sudah, cukup");
+    expect(h.sent().at(-1)).toBe("STOP"); // at once
+    expect(h.heard()).toEqual([]);
+    h.delta("c", "ditulis. Dan seterusnya.");
+    h.message("c", "Kalimat yang masih ditulis. Dan seterusnya.");
+    await h.settle();
+    expect(h.sent().at(-1)).toBe("STOP");
+  });
+
+  test("his interrupt, an exit, a stop by him and voice replies off end the report of an earlier turn and what waits behind it", async () => {
+    for (const how of ["interrupt", "exit", "off", "suspended by him"] as const) {
+      const h = await rig();
+      h.owner();
+      h.message("a", LONG(1));
+      h.end();
+      h.auto();
+      h.message("b", "Kabar pekerja.");
+      await h.settle();
+      if (how === "interrupt") h.end({ subtype: "interrupted", cut: { by: "owner" } });
+      if (how === "exit") h.status("exited");
+      if (how === "suspended by him") h.status("suspended", { exit: { reason: "owner" } });
+      if (how === "off") await h.v.handlers["voice.replies"]({ managerId: "m1", on: false, by: "owner" });
+      await h.settle();
+      expect([how, h.sent().at(-1), h.heard()]).toEqual([how, "STOP", []]);
+      expect(h.log.filter((l) => l.includes("not read aloud"))).not.toEqual([]);
+      expect(h.log.join()).not.toContain("Kabar");
+    }
+  });
+
+  test("nothing else ends a report: an error end, an interrupt that is not his, a suspend by the host, a report, a manager's own speak", async () => {
+    for (const how of ["error", "interrupt", "suspended", "report", "speak"] as const) {
+      const h = await rig();
+      h.owner();
+      h.message("a", LONG(1));
+      if (how === "error") h.end({ subtype: "error", isError: true });
+      if (how === "interrupt") h.end({ subtype: "interrupted", cut: { by: "worker" } });
+      if (how === "suspended") h.status("suspended", { exit: { reason: "idle" } });
+      if (how === "report") h.auto();
+      if (how === "speak") void h.v.handlers["voice.speak"]({ managerId: "m1", text: "Halo." });
+      await h.settle();
+      expect([how, h.sent().join(" ").includes("akhir 1."), h.sent().includes("STOP")]).toEqual([how, true, false]);
+      expect(h.log).toEqual([]);
     }
   });
 
@@ -342,29 +411,124 @@ describe("what comes while something is read", () => {
     expect(h.speech).toHaveLength(2); // nothing more is made either
   });
 
-  test("case 10: with more than 180 s of speech still ahead the newest message cuts in with the bridge", async () => {
+  // Until T-2345 180 s of speech ahead made the newest message cut in; now a report is read to its end and only a short note may be left out.
+  test("case 10: with more than 180 s of speech still ahead a short note in the middle is left out, with one log line; all else is read", async () => {
     const h = await rig();
     h.owner();
-    for (let i = 0; i < 2; i++) (h.message(`a${i}`, `Bagian ${i}. ${"kata ".repeat(290)}`), await h.settle());
-    h.message("mid", "Belum terlalu banyak."); // about 200 s ahead: over the limit already
-    await h.settle();
-    h.message("next", "Yang ini mengantre.");
+    for (let i = 0; i < 2; i++) (h.message(`a${i}`, LONG(i)), await h.settle());
+    h.message("note", "Catatan kecil.");
+    h.delta("note2", "Catatan ");
+    h.delta("note2", "mengalir.");
+    h.message("long", LONG(2));
+    h.message("last", "Yang terakhir.");
     h.end();
     await h.settle();
-    expect(h.heard()).toEqual([`${BRIDGE.id} Belum terlalu banyak.`, "Yang ini mengantre."]);
+    const heard = h.heard().join(" ");
+    for (const w of ["akhir 0.", "akhir 1.", "akhir 2.", "Yang terakhir."]) expect(heard).toContain(w);
+    expect(heard).not.toContain("Catatan");
+    expect(heard).not.toContain(BRIDGE.id);
+    expect(h.log).toHaveLength(2);
+    expect(h.log[0]).toStartWith("voice replies: m1 14 characters not read aloud: a short message in the middle of the work");
+    expect(h.log.join()).not.toContain("Catatan");
     expect(h.sent().filter((s) => s === "END")).toHaveLength(1);
   });
 
-  test("case 10, a later turn: the same limit", async () => {
+  test("case 10, a later turn waits behind the report, however long that is, and its short last message is read", async () => {
     const h = await rig();
     h.owner();
-    for (let i = 0; i < 2; i++) (h.message(`a${i}`, `Bagian ${i}. ${"kata ".repeat(290)}`), await h.settle());
+    for (let i = 0; i < 3; i++) (h.message(`a${i}`, LONG(i)), await h.settle());
     h.end();
     h.auto();
     h.message("b", "Kabar terbaru.");
     h.end();
     await h.settle();
-    expect(h.heard()).toEqual([`${BRIDGE.id} Kabar terbaru.`]);
+    const heard = h.heard();
+    expect(heard.join(" ")).toContain("akhir 2.");
+    expect(heard.at(-1)).toBe("Kabar terbaru.");
+    expect(h.log).toEqual([]);
+  });
+
+  test("another manager waits for the end of a report, without the bridge; Stop ends the waiting one as well", async () => {
+    for (const stop of [false, true]) {
+      const h = await rig();
+      h.owner();
+      h.message("a", LONG(1));
+      h.end();
+      await h.settle();
+      h.auto(REPORT, "m2");
+      h.message("z", "Kabar dari yang lain.", "m2");
+      h.end({}, "m2");
+      await h.settle();
+      expect(h.sent().join(" ")).not.toContain("yang lain");
+      if (stop) await h.host.handlers["voice.stop"]();
+      else expect(h.heard().join(" ")).toContain("akhir 1.");
+      await h.later(LONG(1).length * SPOKEN_MS_PER_CHAR + 1000);
+      await h.settle();
+      expect(h.heard()).toEqual(stop ? [] : ["Kabar dari yang lain."]);
+      expect(h.sent().includes("STOP")).toBe(stop);
+    }
+  });
+
+  test("a report of 20,000 characters, more than 60 pieces: after a pause of 20 minutes every piece is still there; what is over the limit is logged", async () => {
+    const h = await rig();
+    h.owner();
+    const report = Array.from({ length: 420 }, (_, i) => `Baris nomor ${i} dari laporan panjang ini, tentang hal ${i}.`).join(" ");
+    expect(report.length).toBeGreaterThan(20_000);
+    h.message("a", report);
+    h.end();
+    await h.settle();
+    const pieces = h.frames.filter((f) => !f.end);
+    expect(pieces.length).toBeGreaterThan(60);
+    const read = pieces.reduce((n, f) => n + f.text.length, 0);
+    expect(read).toBeGreaterThan(19_700);
+    expect(read).toBeLessThanOrEqual(20_000);
+    await h.later(20 * 60_000);
+    expect(h.heard()).toHaveLength(pieces.length);
+    expect(pieces.every((f) => h.host.clip(f.id) !== null)).toBe(true);
+    expect(h.log).toHaveLength(1);
+    expect(h.log[0]).toContain("it is longer than 20000 characters");
+  });
+
+  test("the same finished message coming again after its turn is over is not read again", async () => {
+    const h = await rig();
+    h.owner();
+    h.delta("a", "Sudah selesai semua.");
+    h.end();
+    h.message("a", "Sudah selesai semua."); // late, and once more
+    h.auto();
+    h.message("a", "Sudah selesai semua.");
+    h.message("b", "Kabar baru.");
+    h.end();
+    await h.settle();
+    expect(h.sent().filter((s) => s !== "END")).toEqual(["Sudah selesai semua.", "Kabar baru."]);
+  });
+});
+
+describe("before the first words", () => {
+  test("the voice and the masks are loaded when he writes and at the first text, so a slow keychain holds up no reply", async () => {
+    const h = await rig({ slowSecrets: true });
+    expect([h.warmed, h.asked]).toEqual([0, 0]);
+    h.owner();
+    expect(h.warmed).toBeGreaterThan(0);
+    expect(h.asked).toBe(1);
+    h.unlock();
+    await Bun.sleep(1);
+    await h.later(2 * 60_000); // old enough to be read anew: the reply uses the last ones meanwhile
+    const before = h.warmed;
+    h.message("a", "Kata pertama.");
+    await Bun.sleep(20);
+    expect(h.warmed).toBeGreaterThan(before);
+    expect(h.asked).toBe(2);
+    expect(h.speech).toEqual(["Kata pertama."]);
+  });
+
+  test("voice replies off: nothing is loaded", async () => {
+    const h = await rig();
+    await h.v.handlers["voice.replies"]({ managerId: "m1", on: false, by: "owner" });
+    h.owner();
+    h.message("a", "Kata pertama.");
+    await h.settle();
+    expect([h.warmed, h.asked]).toEqual([0, 0]);
   });
 });
 
@@ -388,7 +552,9 @@ describe("case 11: silent as before", () => {
     h.quiet = false;
     h.recording = true;
     h.owner();
-    await one(h);
+    h.message("b", "Kata rahasia."); // another message: the same one again would not be read anyway
+    h.end();
+    await h.settle();
     expect(h.sent()).toEqual([]);
     expect(h.log).toHaveLength(2);
     expect(h.log[0]).toContain("quiet hours");
@@ -421,7 +587,7 @@ describe("case 11: silent as before", () => {
     h.message("a", "Kalimat pertama saya. Kalimat kedua saya.");
     h.end();
     await h.settle();
-    expect(h.sent()).toEqual(["Kalimat pertama saya.", "END"]);
+    expect(h.sent()).toEqual(["Kalimat pertama saya.", "STOP"]); // also what the page has stops
   });
 });
 

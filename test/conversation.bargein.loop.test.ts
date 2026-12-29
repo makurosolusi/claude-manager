@@ -121,6 +121,15 @@ describe("talking over a reply", () => {
     expect(fx.sources).toHaveLength(1);
   });
 
+  test("the echo is known also with a long report waiting behind the clip that plays (T-2345)", async () => {
+    const h = await speaking();
+    for (let i = 2; i < 100; i++) deliver(part(`c${i}`, i, `other words of piece ${i}`));
+    fx.transcript = "the release is ready"; // the words of the first clip, 100 clips ago
+    await talkOver(h);
+    await stopTalking();
+    expect(h.sent).toEqual(["hello there"]);
+  });
+
   test("an empty transcript after a cut does not resume the reply: the loop keeps listening and his next words are marked", async () => {
     const h = await speaking();
     fx.transcript = "";

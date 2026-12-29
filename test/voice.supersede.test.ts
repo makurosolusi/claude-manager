@@ -37,7 +37,7 @@ async function rig(settings: Partial<VoiceSettings> = {}) {
     claudeBin: "claude",
     model: "haiku",
     volume: () => 0.5,
-    timing: { retryMs: 0 },
+    timing: { retryMs: 0, floorStepMs: 1 },
     fetch: fetchFake,
     run: async () => ({ code: 1, stdout: "", stderr: "no model in tests" }),
     probe: async () => ({ hidIdleMs: 0, locked: false, mediaAwake: false }),
@@ -57,49 +57,71 @@ async function rig(settings: Partial<VoiceSettings> = {}) {
 const WORDS = ["Satu.", "Dua.", "Tiga.", "Empat.", "Lima."];
 
 describe("a newer reply takes the floor (T-841)", () => {
-  test("the older reply stops: its waiting chunks are never synthesized, no stale clip and no end frame go out; the newer one leads with the bridge", async () => {
+  // Until T-2345 it cut the older one also while that was still being made. That one may be the last message of its turn, so it is not cut then.
+  test("a message in the middle of the older turn stops, with no end frame and one word on what was not heard; the newer reply leads with the bridge", async () => {
     const h = await rig();
-    const a = h.x.openReply("web", "m1");
+    const unread: [number, string][] = [];
+    const a = h.x.openReply("web", "m1", { onUnread: (n, why) => void unread.push([n, why]) });
     for (const w of WORDS) a.say(w);
+    a.next();
     await h.tick();
-    await h.settle("Satu.");
+    for (const w of WORDS) await h.settle(w);
     const oldTurn = h.frames[0]!.turn!;
-    expect(h.sent(oldTurn)).toEqual(["Satu."]);
     const b = h.x.openReply("web", "m2", { bridge: true });
     b.say("Perbaikan sudah selesai.");
     b.end();
     await h.tick();
     a.end(); // the old turn's own end comes later: still no end frame for it
     const bridged = `${BRIDGE.id} Perbaikan sudah selesai.`;
-    // Two are made at once after the first clip (three until T-2345): Empat and Lima, waiting for a slot, never reach the provider.
-    expect(h.speech).toEqual(["Satu.", "Dua.", "Tiga.", bridged]);
-    for (const w of ["Dua.", "Tiga."]) await h.settle(w); // in flight when it was cut: made, but not sent
+    expect(h.speech).toEqual([...WORDS, bridged]);
     await h.settle(bridged);
     expect((await b.done).spoken).toBe(true);
     expect(await a.done).toEqual({ spoken: true, where: "browser" });
-    expect(h.sent(oldTurn)).toEqual(["Satu."]);
+    expect(h.sent(oldTurn)).toEqual(WORDS);
     const newTurn = h.frames.at(-1)!.turn!;
     expect(h.sent(newTurn)).toEqual([bridged, "end"]);
-    expect(h.speech).toHaveLength(4);
+    expect(unread).toEqual([[WORDS.join("").length, "another manager's reply took over"]]);
   });
 
-  test("a reply to the owner's own message cuts the old one too, without the bridge", async () => {
+  test("a message still being made is not cut: the other manager's reply comes after it was heard, without the bridge", async () => {
+    const h = await rig();
+    const a = h.x.openReply("web", "m1");
+    for (const w of WORDS) a.say(w);
+    await h.tick();
+    await h.settle("Satu.");
+    h.x.openReply("web", "m2", { bridge: true }).say("Kabar lain.");
+    a.end();
+    for (const w of WORDS.slice(1)) await h.settle(w);
+    expect(h.speech).toEqual(WORDS);
+    h.t += WORDS.join("").length * SPOKEN_MS_PER_CHAR;
+    await h.tick();
+    expect(h.speech).toEqual([...WORDS, "Kabar lain."]);
+  });
+
+  // Until T-2345 the reply to his message itself cut the old one; now his message does (voice.replies.ts), so any later turn just waits.
+  test("a later turn of the same manager waits in the page behind the older one, without the bridge", async () => {
     const h = await rig();
     const a = h.x.openReply("web", "m1");
     a.say("Satu.");
+    a.end();
     await h.tick();
-    const b = h.x.openReply("web", "m1", { ownerAt: h.t, bridge: false });
-    b.say("Jawaban.");
+    await h.settle("Satu.");
+    const b = h.x.openReply("web", "m1", { bridge: true });
+    b.say("Dua.");
     b.end();
     await h.tick();
-    expect(h.speech).toEqual(["Satu.", "Jawaban."]);
+    await h.settle("Dua.");
+    await b.done;
+    expect(h.frames.map((f) => [f.end ? "end" : f.text, f.follows ?? false])).toEqual([["Satu.", false], ["end", false], ["Dua.", true], ["end", true]]);
   });
 
   test("the bridge follows the owner's language", async () => {
     const h = await rig({ lang: "en" });
     const a = h.x.openReply("web", "m1");
     a.say("One.");
+    a.next();
     await h.tick();
+    await h.settle("One.");
     h.x.openReply("web", "m2", { bridge: true }).say("The fix is done."); // another manager's: a later turn of m1 itself waits (T-2345)
     await h.tick();
     expect(h.speech).toEqual(["One.", `${BRIDGE.en} The fix is done.`]);
@@ -122,20 +144,57 @@ describe("a newer reply takes the floor (T-841)", () => {
 });
 
 describe("ReplyFloor", () => {
-  test("busy while the older turn is open or its clips are likely still playing", () => {
-    let now = 0;
-    const f = new ReplyFloor(() => now);
-    const stopped: string[] = [];
-    expect(f.take("a", () => stopped.push("a"))).toBe(false); // nothing before it
-    f.sent("a", "x".repeat(10));
-    f.done("a");
-    now = 10 * SPOKEN_MS_PER_CHAR - 1;
-    expect(f.take("b", () => stopped.push("b"))).toBe(true); // a is still being heard
-    expect(stopped).toEqual(["a"]);
-    f.done("b");
-    expect(f.take("c", () => stopped.push("c"))).toBe(false); // b sent nothing and is done
-    f.sent("b", "late"); // not the floor's turn any more: ignored
-    expect(f.take("d", () => stopped.push("d"))).toBe(true); // c is still open
-    expect(stopped).toEqual(["a", "c"]);
+  /** A floor with a clock the test moves; `enter` answers how the reply got the floor, null while it waits. */
+  function floor() {
+    const r = { t: 0, stopped: [] as [turn: string, unheard: number][] };
+    const f = new ReplyFloor(() => r.t, 1);
+    const enter = async (managerId: string, gone = () => false) => {
+      let got: { cut: boolean; follows: boolean } | null = null;
+      void f.enter({ managerId, gone, stop: () => {} }, (s) => void (got = s));
+      await Bun.sleep(5);
+      return () => got;
+    };
+    const take = (turn: string, managerId: string) => f.take(turn, (_why, unheard) => void r.stopped.push([turn, unheard]), managerId);
+    return Object.assign(r, { f, enter, take });
+  }
+
+  test("another manager waits while the end of a turn is likely still playing, then speaks without cutting it", async () => {
+    const h = floor();
+    expect((await h.enter("m1"))()).toEqual({ cut: false, follows: false });
+    h.take("a", "m1");
+    h.f.sent("a", 10);
+    h.f.rest("a", true);
+    h.t = 10 * SPOKEN_MS_PER_CHAR - 1;
+    const other = await h.enter("m2");
+    expect(other()).toBeNull();
+    h.t++;
+    await Bun.sleep(5);
+    expect(other()).toEqual({ cut: false, follows: true }); // the page may be paused: what it still has goes first
+    expect(h.stopped).toEqual([]);
+  });
+
+  test("a message in the middle of a turn is cut, and says how much was not heard; the manager's own next one waits behind it", async () => {
+    const h = floor();
+    h.take("a", "m1");
+    h.f.sent("a", 10);
+    h.f.sent("a", 5);
+    h.f.rest("a");
+    h.t = 10 * SPOKEN_MS_PER_CHAR;
+    expect((await h.enter("m1"))()).toEqual({ cut: false, follows: true });
+    expect((await h.enter("m2"))()).toEqual({ cut: true, follows: false });
+    expect(h.stopped).toEqual([["a", 5]]);
+    h.f.sent("a", 4); // not on the floor any more: ignored
+    expect(h.f.ahead("m1")).toBe(0);
+  });
+
+  test("a reply that is gone while it waits never speaks", async () => {
+    const h = floor();
+    h.take("a", "m1");
+    let gone = false;
+    const other = await h.enter("m2", () => gone);
+    gone = true;
+    h.f.rest("a", true);
+    await Bun.sleep(5);
+    expect(other()).toBeNull();
   });
 });

@@ -213,19 +213,22 @@ describe("openReply (streamed spoken replies)", () => {
     expect(h.frames.map((f) => f.end ?? false)).toEqual([true]);
   });
 
-  test("a turn is read up to 1500 characters, secrets masked, code skipped", async () => {
+  test("a message is read up to 20,000 characters (1,500 until T-2345), secrets masked, and what is left is told", async () => {
     const h = rig();
     await tab(h);
-    const s = h.x.openReply("web", "m1");
+    const unread: [number, string][] = [];
+    const s = h.x.openReply("web", "m1", { onUnread: (n, why) => void unread.push([n, why]) });
     s.say(`Tokennya ${SECRET} sudah diganti.`);
-    for (let i = 0; i < 12; i++) s.say(`${"kata ".repeat(40)}akhir${i}.`);
+    for (let i = 0; i < 110; i++) s.say(`${"kata ".repeat(40)}akhir${i}.`);
     s.end();
     await s.done;
     expect(h.speech[0]!.input).not.toContain(SECRET);
     const total = h.speech.reduce((n, x) => n + x.input.length, 0);
-    expect(total).toBeLessThanOrEqual(1500);
-    expect(total).toBeGreaterThan(1300);
-    expect(h.speech.length).toBeLessThan(13);
+    expect(total).toBeLessThanOrEqual(20_000);
+    expect(total).toBeGreaterThan(19_700);
+    expect(h.speech.length).toBeLessThan(111);
+    expect(unread).toEqual([[expect.any(Number), "it is longer than 20000 characters"]]);
+    expect(unread[0]![0]).toBeGreaterThan(1000);
   });
 
   test("a Telegram reply is not streamed, and the computer route plays without an end frame", async () => {
@@ -353,6 +356,7 @@ describe("openReply makes clips ahead (T-827)", () => {
       s.say("Halo.");
       s.end();
       await s.done;
+      h.t += 1000; // heard out: another manager's reply waits for that (T-2345)
     }
     const list = (await h.host.handlers["voice.status"]()).timing ?? [];
     expect(list).toHaveLength(20);

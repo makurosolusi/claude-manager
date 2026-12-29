@@ -15,21 +15,21 @@ test("nothing is spoken while a conversation is being recorded, not even the rep
   let recording = true;
   let deps: VoiceDeps | undefined;
   const said: string[] = [];
-  const voice = { explicit: { openReply: () => (said.push("open"), { say: () => {}, next: () => {}, end: () => {}, cancel: () => {}, done: Promise.resolve({ spoken: true }) }) } } as unknown as VoiceHost;
+  const voice = { explicit: { prepare: () => {}, stopReply: () => false, openReply: () => (said.push("open"), { say: () => {}, next: () => {}, end: () => {}, cancel: () => {}, done: Promise.resolve({ spoken: true }) }) } } as unknown as VoiceHost;
   startVoiceFor({ list: () => [], telegram: () => undefined, sleeping: () => false, recording: () => recording, claudeBin: "claude", notice: () => {}, withdraw: () => {}, toBrowser: () => {}, log: () => {}, start: (d) => ((deps = d), voice) });
   expect(deps!.quiet()).toBe(true);
   const replies = startRepliesFor({ voice: () => voice, list: () => [{ id: "m1" } as ManagerRecord], sleeping: () => false, recording: () => recording, emit: () => {}, log: () => {}, token: async () => "k", file: join(ctx.app, "voice", "replies.json") })!;
   try {
-    const turn = () => {
+    const turn = (msgId: string) => {
       replies.ownerText("m1", "bacakan", "web");
       replies.onEvent({ type: "ev", managerId: "m1", ev: { type: "user", text: "bacakan" } } as never);
-      replies.onEvent({ type: "ev", managerId: "m1", ev: { type: "delta", kind: "text", msgId: "x", text: "Hello there. " } } as never);
+      replies.onEvent({ type: "ev", managerId: "m1", ev: { type: "delta", kind: "text", msgId, text: "Hello there. " } } as never);
     };
-    turn();
+    turn("x");
     expect(said).toEqual([]);
     recording = false;
     expect(deps!.quiet()).toBe(false);
-    turn();
+    turn("y"); // the message that began during the recording stays unread
     expect(said).toEqual(["open"]);
   } finally {
     replies.dispose();

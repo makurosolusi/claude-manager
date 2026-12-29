@@ -11,6 +11,8 @@ import { createClips } from "./voice.clips.ts";
 import { createEventDedupe } from "./voice.dedupe.ts";
 import { createRedactor } from "../telegram/telegram.redact.ts";
 import { createExplicit, type DeliverOptions, type Explicit, type VoiceTestResult } from "./voice.explicit.ts";
+import { FLOOR_STEP_MS } from "./voice.floor.ts";
+import { createMasks } from "./voice.masks.ts";
 import { createPlayer } from "./voice.play.ts";
 import { BROWSER_READY_MS, probePresence, route, type PresenceFacts } from "./voice.presence.ts";
 import { spokenSummary, splitSentences } from "./voice.speech.ts";
@@ -25,7 +27,7 @@ import type { BrowserClip, VoiceItem, VoiceLang, VoiceRoute, VoiceStatus, VoiceT
 // The voice engine: collects owner notices, decides where (if anywhere) to speak them, writes a short summary, makes the
 // audio and plays it on this Mac or in a dashboard tab. It only asks Telegram (injected) whether the owner is there.
 
-export const VOICE_TIMING = { batchMs: 30_000, urgentMs: 5000, dedupeMs: 6 * 3_600_000, doneHoldMs: 10 * 60_000, staleMs: 15 * 60_000, retryMs: 2000, failPauseMs: 15 * 60_000, testGapMs: 10_000, previewGapMs: 3000, playKillMs: 60_000 };
+export const VOICE_TIMING = { batchMs: 30_000, urgentMs: 5000, dedupeMs: 6 * 3_600_000, doneHoldMs: 10 * 60_000, staleMs: 15 * 60_000, retryMs: 2000, failPauseMs: 15 * 60_000, testGapMs: 10_000, previewGapMs: 3000, playKillMs: 60_000, floorStepMs: FLOOR_STEP_MS };
 const BATCH_MAX = 5;
 const QUEUE_MAX = 20;
 const FAILS_BEFORE_PAUSE = 3;
@@ -68,6 +70,8 @@ export interface VoiceDeps {
   canPlay?: () => boolean;
   /** Vault values masked before speech on request (default: every readable vault value). */
   secrets?: () => Promise<readonly string[]>;
+  /** Has the engine load its voice before a reply needs it. Returns at once, never throws. */
+  warm?: () => void;
   /** The speaker's usage rows and files, and the machine's own voice. */
   speech?: Omit<SpeakDeps, "now" | "log">;
 }
@@ -312,12 +316,19 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     chain = p.then(() => {}, () => {}); // the caller gets the failure; the queue goes on
     return p;
   };
+  const masks = createMasks(d.secrets ?? readableVaultValues, now);
+  /** Everything being read out stops: this computer's player and every tab. */
+  function silence(): void {
+    hush++;
+    player.stop();
+    d.toBrowser({ id: crypto.randomUUID(), text: "", at: now(), end: true, stop: true });
+  }
   const explicit = createExplicit({
     speakNote: async (text) => (d.telegram.speakNote ? d.telegram.speakNote(text) : "Telegram is not running"),
     settings: d.settings, token: d.token, langOf, textLang, guarded, serial, tabReady, canPlay, probe, quiet: d.quiet, perHour, clips, now, synth: tts, timings,
     problem: () => ({ error: lastError, kind: lastKind }),
     refuse: (error) => void ((lastError = error), (lastKind = null)),
-    secrets: d.secrets ?? readableVaultValues,
+    secrets: masks.values, prepare: () => (d.warm?.(), masks.ahead()), silence, floorStepMs: T.floorStepMs,
     claudeBin: d.claudeBin, model: d.model, run: d.run, testGapMs: T.testGapMs, previewGapMs: T.previewGapMs,
   });
 
@@ -350,13 +361,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
         const audio = typeof a?.id === "string" ? clips.get(a.id) : null;
         return audio ? Buffer.from(audio).toString("base64") : null;
       },
-      "voice.stop": async () => {
-        const stopped = explicit.stopReply(); // the T-841 floor: like a newer reply, the cut one makes and sends nothing more
-        hush++;
-        player.stop();
-        d.toBrowser({ id: crypto.randomUUID(), text: "", at: now(), end: true, stop: true }); // the owner's other tabs stop too
-        return { stopped };
-      },
+      "voice.stop": async () => ({ stopped: explicit.stopReply() }),
     },
     clip: (id) => clips.get(id),
     explicit,

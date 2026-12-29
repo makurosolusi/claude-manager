@@ -15,7 +15,7 @@ test("a webOnly speak is dropped once the owner's last message came from Telegra
   const spoken: [string, VoiceScope][] = [];
   let now = 1_000_000;
   replies = createVoiceReplies({
-    explicit: () => ({ speak: async (text: string, scope: VoiceScope) => (spoken.push([text, scope]), { spoken: true, where: "browser" }) }) as unknown as Explicit,
+    explicit: () => ({ stopReply: () => false, speak: async (text: string, scope: VoiceScope) => (spoken.push([text, scope]), { spoken: true, where: "browser" }) }) as unknown as Explicit,
     token: async () => "", quiet: () => false, known: () => true, setVoice: async () => {}, emit: () => {}, log: () => {},
     file: join(home.home, "replies.json"), now: () => now,
   });

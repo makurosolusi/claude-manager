@@ -9,7 +9,7 @@ type Road = "talk" | "tab";
 const given = new Map<string, { road: Road | null; turn?: string; started: boolean }>();
 /** Done lately: when the line dropped before the server heard so, it gives them again. */
 const ended = new Set<string>();
-const GIVEN_MAX = 64;
+const GIVEN_MAX = 512; // the sentences of a long report, waiting
 let send: (f: VoiceFrame) => unknown = () => undefined;
 
 export function onClipState(fn: (f: VoiceFrame) => unknown): void { send = fn; }
@@ -25,12 +25,13 @@ export function takeClip(id: string): boolean {
   return true;
 }
 
-/** A player queued it. A newer turn drops what is left of the older ones in that player (ClipQueue), so this page is done with those. */
+/** A player queued it. A newer turn drops what is left of the older ones in that player (ClipQueue), so this page is done with those; one that
+ *  `follows` waits behind them. */
 export function clipQueued(c: QueuedClip, road: Road): void {
   const g = given.get(c.id);
   if (!g) return;
   Object.assign(g, { road, turn: c.turn });
-  if (c.turn === undefined) return;
+  if (c.turn === undefined || c.follows) return;
   for (const [id, o] of given) if (o.road === road && o.turn !== undefined && o.turn !== c.turn && !o.started) clipState(id, "end");
 }
 

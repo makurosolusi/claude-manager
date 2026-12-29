@@ -50,6 +50,7 @@ export interface BargeEnv {
   restart: (m: Mic) => void;
   listen: (sound?: "turn") => Promise<void>;
   startPreview: (my: number) => Promise<void>;
+  /** The manager's turn runs, with the mic open for more of his words. */
   think: (working: boolean) => void;
   /** The owner starts talking over the reply: his turn is already hearing, nothing is due, the live words start over. */
   hearing: (now: number) => void;
@@ -246,13 +247,14 @@ export function createBarge(e: BargeEnv) {
 
   function afterPlay(): void {
     // The reply's end frame came and its last clip played: the owner's turn starts now, even while the manager still works.
+    // Only a message in the middle of the work was read (T-2345): he may add to it, on an open mic without a tone.
     // Paused, the mic goes back to waiting for "manager lanjut" with no tone. The mic kept open for talking over it closes.
     if (e.mic()) void e.closeMic(false);
     report();
     r.det = null;
     r.vol = 1;
     r.saying = [];
-    if (!e.paused() && !e.queue.over(e.managerId) && e.working()) return e.think(true);
+    if (!e.paused() && !e.queue.over(e.managerId) && e.working()) return later(() => e.think(true), CONV.POST_PLAY_MS);
     later(() => void e.listen("turn"), CONV.POST_PLAY_MS);
   }
 

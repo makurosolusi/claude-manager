@@ -52,8 +52,8 @@ export interface ConvDeps {
 /** The note after one failed send: the turn went back to listening; the reason follows. */
 export const SEND_FAILED = "Not sent, your words are kept in the chat box.";
 
-/** Clip words remembered for the echo check. */
-const SAID_MAX = 16;
+/** Clip words remembered for the echo check: as many as can wait to be played (an hour of sentences, voice.clips.ts). */
+export const SAID_MAX = 1000;
 
 /** One conversation for one manager. `start()` must run inside the click; `stop(note)` ends it from any state; `sendNow()` ends a pause
  *  in speech; `pause()` stops sending like "manager jeda", `resume()` listens again. */
@@ -204,17 +204,16 @@ export function createConversation(d: ConvDeps) {
     sendFails = 0;
     r.interrupted = false;
     queue.settle(d.managerId); // the reply heard before is done with: only a new turn's end counts now
-    think(false, true); // listens on for more (no tone: the turn has not changed), or plays a reply that came meanwhile
+    think(false); // listens on for more (no tone: the turn has not changed), or plays a reply that came meanwhile
   }
 
-  /** The manager's turn runs; `open` keeps the mic open for the owner's additions until its reply starts playing. */
-  function think(working: boolean, open = false): void {
+  /** The manager's turn runs: the mic is open for the owner's additions until its reply, or its next message, starts playing. */
+  function think(working: boolean): void {
     thinkAt = Date.now();
     overAt = null;
     sawWorking = working;
     replyDue = true;
-    if (open) void listen();
-    else go("thinking");
+    void listen();
   }
 
   /** The manager's turn ended with nothing spoken (or never started). */
@@ -268,9 +267,10 @@ export function createConversation(d: ConvDeps) {
     void b.playNext(next);
   }
 
-  /** This conversation's part of "stop all speech", also of a paused reply and of one that waited for the end of a pause. */
+  /** This conversation's part of "stop all speech", also of a paused reply and of one that waits for the end of a pause or of his turn (his
+   *  message makes it stale, T-2345). */
   function cutReply(): boolean {
-    const waited = hushed && state !== "speaking" && queue.pending();
+    const waited = state !== "speaking" && !r.held && queue.pending();
     hushed = false;
     parked = null;
     if (!waited) return b.cutHere();
@@ -317,12 +317,12 @@ export function createConversation(d: ConvDeps) {
   function onClip(ev: VoiceEvent): boolean {
     if (!live() || (!ev.end && !isClipId(ev.id))) return false;
     if (ev.managerId !== undefined) named = true;
-    if (ev.text) { r.said.set(ev.id, ev.text); if (r.said.size > SAID_MAX) r.said.delete(r.said.keys().next().value!); }
     const waiting = state === "thinking" || state === "speaking" || state === "adding" || state === "paused"; // replies play while paused
     const mine = ev.managerId !== undefined ? ev.managerId === d.managerId : !named && waiting;
     if (!mine) return false;
     if (!queue.push(ev, Date.now())) return true; // a stale turn's frame: dropped
     clipQueued(ev, "talk");
+    if (ev.text) { r.said.set(ev.id, ev.text); if (r.said.size > SAID_MAX) r.said.delete(r.said.keys().next().value!); }
     if (r.playing) { r.ahead ??= b.load(); return true; } // fetched while the current clip plays
     if (hushed) { speechChanged(); return true; } // the owner paused the voice: it waits for Go on
     // Between clips (a held gap, or the pause before listening) the next step is decided again now; an end frame with nothing left

@@ -60,15 +60,25 @@ describe("voice.stop (T-877)", () => {
     expect(h.frames[0]).toMatchObject({ end: true, stop: true });
   });
 
-  test("the floor: stop ends the reply still being read out once; a newer reply after it is not cut and needs no bridge", () => {
-    let t = 0;
-    const f = new ReplyFloor(() => t);
+  test("the floor: stop ends the reply still being read out once; a newer reply after it is not cut and needs no bridge", async () => {
+    const f = new ReplyFloor(() => 0);
     let stopped = 0;
-    f.take("t1", () => stopped++);
-    expect(f.stop()).toBe(true);
+    f.take("t1", () => stopped++, "m1");
+    expect(f.stop("test")).toBe(true);
     expect(stopped).toBe(1);
-    expect(f.stop()).toBe(false);
-    t += 10;
-    expect(f.take("t2", () => {})).toBe(false);
+    expect(f.stop("test")).toBe(false);
+    const seats: unknown[] = [];
+    await f.enter({ managerId: "m2", gone: () => false, stop: () => {} }, (s) => void seats.push(s));
+    expect(seats).toEqual([{ cut: false, follows: false }]);
+  });
+
+  test("the floor: stop for one manager leaves the other's reply alone (T-2345)", () => {
+    const f = new ReplyFloor(() => 0);
+    const stopped: string[] = [];
+    f.take("t1", () => stopped.push("m1"), "m1");
+    f.take("t2", () => stopped.push("m2"), "m2");
+    expect(f.stop("test", "m2")).toBe(true);
+    expect(stopped).toEqual(["m2"]);
+    expect([f.has("m1"), f.has("m2")]).toEqual([true, false]);
   });
 });

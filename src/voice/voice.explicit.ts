@@ -97,6 +97,12 @@ export interface ExplicitCore {
   timings: Timings;
   /** Vault values to mask before anything is spoken. */
   secrets: () => Promise<readonly string[]>;
+  /** Has the voice and the values above ready before the next reply asks for them. Returns at once, never throws. */
+  prepare: () => void;
+  /** Stops what is playing now, on this computer and in every tab (the T-877 stop frame). */
+  silence: () => void;
+  /** How often a reply that waits for another manager's looks again. */
+  floorStepMs: number;
   now: () => number;
   claudeBin: string;
   model: string;
@@ -110,11 +116,14 @@ export interface Explicit {
   speak(text: string, scope: VoiceScope, o?: { managerId?: string }): Promise<SpeakResult>;
   /**
    * Starts a streamed reply for one turn in `managerId`'s dashboard chat; the readiness, cap and language are settled at each message's
-   * first chunk, where it also takes the floor from another manager's reply still being read out (voice.floor.ts). Called at its first text.
+   * first chunk, where it also waits for the floor, or takes it from another manager's reply (voice.floor.ts). Called at its first text.
    */
   openReply(scope: VoiceScope, managerId: string, o?: ReplyOptions): ReplyStream;
-  /** The owner cut the reply being read out short (T-877): the rest of it is not made or sent. True when one was being read out. */
-  stopReply(): boolean;
+  /** The owner stopped the voice (T-877), or what one manager still has to read is stale: nothing more of it is made or sent, and what a
+   *  tab or this computer plays stops. True when something was being read out. */
+  stopReply(why?: string, managerId?: string): boolean;
+  /** A reply is likely soon: the voice and what it needs are loaded ahead. Returns at once. */
+  prepare(): void;
   /** Plays the voices (of the gender `match` names, else all) one after another, each saying its number. */
   samples(scope: VoiceScope, match?: string): Promise<SamplesResult>;
   /** This computer's voices; none when nothing here can speak. */
@@ -176,12 +185,23 @@ export function createExplicit(c: ExplicitCore): Explicit {
     return ok ? { spoken: true, where: r.where } : { spoken: false, where: r.where, why: c.problem().error ?? "it did not play" };
   }
 
-  /** One manager's voice speaks at a time, host-wide: the one that started last has the floor. */
-  const floor = new ReplyFloor(c.now);
-  let prepared: Promise<void> = Promise.resolve();
-  const line = (fn: () => void | Promise<void>) => void (prepared = prepared.then(fn));
+  /** One manager's voice speaks at a time, host-wide. */
+  const floor = new ReplyFloor(c.now, c.floorStepMs);
+  /** What each manager's turns still have to say, in order; one that waits for the floor holds up no other manager. */
+  const lines = new Map<string, Promise<void>>();
+  function inLine(managerId: string, fn: () => void | Promise<void>): void {
+    const p = (lines.get(managerId) ?? Promise.resolve()).then(fn);
+    lines.set(managerId, p);
+    void p.finally(() => void (lines.get(managerId) === p && lines.delete(managerId)));
+  }
   const openReply = (scope: VoiceScope, managerId: string, o: ReplyOptions = {}): ReplyStream =>
-    openReplyStream({ c, ready, hit: () => void hits.push(c.now()), floor, line }, scope, managerId, o);
+    openReplyStream({ c, ready, hit: () => void hits.push(c.now()), floor, line: (fn) => inLine(managerId, fn) }, scope, managerId, o);
+  function stopReply(why = "the owner stopped the voice", managerId?: string): boolean {
+    const plays = managerId === undefined || floor.has(managerId); // another manager's voice goes on when this one has said nothing
+    const busy = floor.stop(why, managerId);
+    if (plays) c.silence();
+    return busy;
+  }
 
   const voices = async (): Promise<VoiceInfo[]> => ((await c.token()) === null ? [] : FALLBACK_VOICES.map((id) => ({ id, gender: genderFromName(id) })));
 
@@ -247,5 +267,5 @@ export function createExplicit(c: ExplicitCore): Explicit {
     }
   };
 
-  return { speak, openReply, stopReply: () => floor.stop(), samples, voices, test, preview };
+  return { speak, openReply, stopReply, prepare: c.prepare, samples, voices, test, preview };
 }
