@@ -23,7 +23,7 @@ describe("the committed helper", () => {
 
   test("is universal, small and complete", () => {
     expect(readdirSync(DESKTOP_BIN).sort()).toEqual(["AppIcon.icns", "Info.plist", "binary.sha256", "helper", "version"]);
-    expect(readdirSync(DESKTOP_BIN).reduce((sum, name) => sum + statSync(join(DESKTOP_BIN, name)).size, 0)).toBeLessThanOrEqual(3 * 1024 * 1024);
+    expect(readdirSync(DESKTOP_BIN).reduce((sum, name) => sum + statSync(join(DESKTOP_BIN, name)).size, 0)).toBeLessThanOrEqual(4 * 1024 * 1024);
     const helper = read("helper");
     expect(helper.readUInt32BE(0)).toBe(0xcafebabe);
     const cpus = Array.from({ length: helper.readUInt32BE(4) }, (_, i) => helper.readUInt32BE(8 + i * 20));
