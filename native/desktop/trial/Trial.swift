@@ -1,6 +1,6 @@
 // Only for test/desktop.helper.test.ts, compiled with -D CM_TRIAL into a folder of its own; scripts/build.desktop.ts never
 // sees this file. It must stay harmless on the owner's Mac: no event is posted, no tap made, no permission asked, no
-// picture taken and no window shown, even when the shell that runs the tests happens to have the permissions.
+// picture taken and no window shown, even when the shell that runs the tests happens to have the permissions. Only PageTrial.swift has a window: its own, invisible and behind.
 import AppKit
 
 /// The test proves that the shipped program does not contain it. Over 15 letters, since Swift hides shorter texts in the code.
@@ -20,6 +20,8 @@ func trialMain() -> Never {
   case "\(trialMarker)-screen": screenTest()
   case "\(trialMarker)-read": readTest()
   case "\(trialMarker)-panel": panelTest()
+  case "\(trialMarker)-page": pageTest()
+  case "\(trialMarker)-webkit": realPageTest()
   case "\(trialMarker)-card" where args.count == 3: drawCards(URL(fileURLWithPath: args[2]))
   case "\(trialMarker)-serve" where args.count == 4: trialServe(path: args[2], peer: args[3])
   default: log("unknown trial"); exit(64)

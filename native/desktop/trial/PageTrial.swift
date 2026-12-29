@@ -1,0 +1,225 @@
+// What a page knows of a step from behind: `realPageTest` asks a page of WebKit in an invisible window of its own, `pageTest` a made-up program.
+import AppKit
+import WebKit
+
+private let reached = Verdict.done(.goal)
+private func tell(_ out: [String: Bool]) -> Never {
+  print(String(decoding: try! JSONSerialization.data(withJSONObject: out, options: .sortedKeys), as: UTF8.self))
+  exit(0)
+}
+private func set(_ value: String) -> Json { ["verb": "set", "value": value] }
+private func to(_ edge: String) -> Json { ["verb": "scroll", "edge": edge] }
+
+// MARK: a made-up program
+
+/// Sees one window, never all of it.
+private struct CutSight: Sight {
+  let mac: Program, window: AXUIElement
+  func round(_ named: [Named], whole: Bool, check: () throws -> Void) throws -> Round {
+    let got = try gathered([Root(el: window, clip: .infinite, first: false)], named, whole: whole, mac.listing, check: check)
+    return Round(place: Whereabouts(pid: Program.pid, windowId: 7, frame: .zero, bundleId: ""), seen: got.seen, complete: false, page: false)
+  }
+  func reaches(_ s: Seen, _ place: Whereabouts, for use: Use?) -> Bool { true }
+  func same(_ s: Seen, _ place: Whereabouts) -> Bool { true }
+  func bring(_ s: Seen) {}
+}
+
+func pageTest() -> Never {
+  TrialClock.start()
+  var out: [String: Bool] = [:]
+
+  /// A date in a page, whose parts note whether they had the focus with each step. `takes`: whether a part takes it.
+  func date(_ start: [Double] = [2, 1, 2026], takes: Bool = true, stopAfter: Int = .max, focused at: Int? = nil, other: Bool = false) -> (verdict: Verdict?, r: Refused?, sent: [String], held: [Bool], focus: String) {
+    let mac = Program(), parts = start.map { mac.add(kAXIncrementorRole, [kAXValueAttribute: $0, kAXMinValueAttribute: -3.4e38, kAXMaxValueAttribute: 3.4e38], offers: [kAXIncrementAction, kAXDecrementAction]) }
+    let el = mac.add("AXDateTimeArea", kids: parts), field = mac.add(kAXTextFieldRole), page = mac.add("AXWebArea", kids: [el, field])
+    _ = mac.add(kAXWindowRole, kids: [page])
+    func now() { mac.show(el, kAXValueAttribute, Calendar(identifier: .gregorian).date(from: DateComponents(year: Int(mac.number(parts[2])), month: Int(mac.number(parts[1])), day: Int(mac.number(parts[0]))))!) }
+    now()
+    for part in parts { mac.show(part, kAXValueDescriptionAttribute, String(Int(mac.number(part)))) }
+    var held: [Bool] = []
+    mac.focused = other ? field : at.map { parts[$0] }
+    mac.onAct = { part, name in
+      held.append(mac.focused == part)
+      mac.show(part, kAXValueAttribute, mac.number(part) + (name == kAXIncrementAction ? 1 : -1)); now()
+    }
+    if !takes { mac.noFocus = Set(parts) }
+    let got = mac.run(set("2026-02-04"), on: el, web: true) { _ in if held.count >= stopAfter { throw Refused(.paused, "The owner has the mouse.") } }
+    return (got.verdict, got.r, mac.sent, held, mac.focused.map { $0 == field ? "other" : parts.firstIndex(of: $0).map(String.init) ?? "?" } ?? "none")
+  }
+  let focus = "\(kAXFocusedAttribute)=", up = kAXIncrementAction, plain = date(), own = date(focused: 1), other = date(other: true), deaf = date(takes: false), same = date([4, 2, 2026]), stopped = date(stopAfter: 1)
+  out["1 each part has the focus while it is stepped, then it is taken away: \(plain)"] = plain.verdict == reached && plain.sent == [focus, up, up, focus, up, focus] && plain.held == [true, true, true] && plain.focus == "none"
+  out["1 a field that had it keeps it: \(own)"] = own.verdict == reached && own.held == [true, true, true] && own.focus == "1"
+  out["1 a part that does not take it is stepped all the same: \(deaf)"] = deaf.verdict == reached && deaf.held == [false, false, false] && deaf.sent == [focus, up, up, focus, up]
+  out["3 another field gets it back: \(other)"] = other.verdict == reached && other.focus == "other"
+  out["4 right already: nothing is written: \(same)"] = same.verdict == reached && same.sent.isEmpty
+  out["the brake is asked for the focus too: \(stopped)"] = stopped.r?.code == .paused && stopped.sent == [focus, up]
+
+  /// A list in a page; `more`: rows that come each time its last one is in view, `sticks`: scrolling does nothing.
+  func list(_ rows: Int, more: Int = 0, sticks: Bool = false, frame: Bool = false) -> (mac: Program, el: AXUIElement, top: () -> Double) {
+    let mac = Program(), el = mac.add(kAXListRole), group = mac.add(kAXGroupRole, kids: [el]), page = mac.add("AXWebArea", kids: [group]), window = mac.add(kAXWindowRole, kids: [page])
+    let view = CGRect(x: 0, y: 40, width: 300, height: 100)
+    var all: [AXUIElement] = [], top = 0.0
+    func lay() { for (i, r) in all.enumerated() { mac.frames[r] = CGRect(x: 0, y: view.minY - top + Double(i) * 20, width: 300, height: 20) } }
+    func grow(_ n: Int) { for _ in 0..<n { let r = mac.add(kAXGroupRole, [kAXParentAttribute: el]); all.append(r) }; mac.show(el, kAXChildrenAttribute, all); lay() }
+    mac.frames[el] = view; mac.frames[group] = view
+    mac.frames[page] = CGRect(x: 0, y: 0, width: 800, height: 600); mac.frames[window] = mac.frames[page]
+    grow(rows)
+    mac.onAct = { row, name in
+      guard name == "AXScrollToVisible", !sticks, let i = all.firstIndex(of: row) else { return }
+      top = min(max(top, Double(i + 1) * 20 - view.height), Double(i) * 20); lay()
+      if more > 0, i == all.count - 1 { TrialClock.after(0.03) { grow(more) } }
+    }
+    return (mac, frame ? group : el, { top })
+  }
+  let l = list(50), down = l.mac.run(to("bottom"), on: l.el, web: true), low = l.top(), again = l.mac.run(to("bottom"), on: l.el, web: true), once = l.mac.sent.count, high = l.mac.run(to("top"), on: l.el, web: true)
+  out["6 the end comes into view, and the start: \(down) \(high)"] = down.verdict == reached && low == 900 && high.verdict == reached && l.top() == 0
+  out["7 at its end already: as in AppKit: \(again)"] = again.r?.message == "This is already scrolled all the way down." && once == 1
+  let near = list(6), around = list(50, frame: true), inFrame = around.mac.run(to("bottom"), on: around.el, web: true)
+  _ = near.mac.run(to("bottom"), on: near.el, web: true)
+  out["6 the last row right under the list is not in view yet"] = near.top() == 20
+  out["6 a frame around the list: \(inFrame)"] = inFrame.verdict == reached && around.top() == 900
+  let endless = list(50, more: 10), on = endless.mac.run(to("bottom"), on: endless.el, web: true, seconds: 8)
+  out["8 a list without an end: ten times, not done: \(on)"] = on.verdict == .sent && endless.mac.sent.count == 10
+  let still = list(50, sticks: true), empty = list(0), amount = list(50)
+  out["what takes nothing is refused as before"] = [still.mac.run(to("bottom"), on: still.el, web: true), empty.mac.run(to("bottom"), on: empty.el, web: true), amount.mac.run(["verb": "scroll", "dx": 0, "dy": 100], on: amount.el, web: true)].allSatisfy { $0.r?.message == cannotScrollPage.message }
+
+  /// A window with one or two of a name before 3000 other things, so that never all of it is read.
+  func cut(_ same: Int) -> (mac: Program, window: AXUIElement, list: AXUIElement) {
+    let mac = Program(), hits = (0..<same).map { _ in mac.add(kAXStaticTextRole, [kAXTitleAttribute: "Item 120"]) }, list = mac.add(kAXListRole, [kAXTitleAttribute: "List"], kids: hits)
+    let window = mac.add(kAXWindowRole, kids: [list, mac.add(kAXGroupRole, kids: (0..<3_000).map { _ in mac.add(kAXStaticTextRole) })])
+    mac.frames[window] = CGRect(x: 0, y: 0, width: 800, height: 600)
+    return (mac, window, list)
+  }
+  func scroll(_ same: Int) -> (verdict: Verdict?, r: Refused?) { let c = cut(same); return c.mac.run(["verb": "scroll", "until": ["name": "Item 120"]], on: c.list) }
+  func find(_ same: Int, _ use: String) -> (el: AXUIElement?, r: Refused?) {
+    let c = cut(same)
+    do { return (try search(Wish(["named": ["name": "Item 120"], "for": use, "wait": 0, "scroll": true]), CutSight(mac: c.mac, window: c.window)) {}?.hits.first?.el, nil) } catch { return (nil, error as? Refused) }
+  }
+  let one = scroll(1), two = scroll(2), looked = find(1, "scroll"), twice = find(2, "scroll"), press = find(1, "text")
+  out["9 not all read, one match: a scroll goes there: \(one)"] = one.verdict == reached && looked.el != nil
+  out["9 two stay ambiguous: \(two)"] = two.r?.code == .ambiguous && twice.r?.code == .ambiguous
+  out["9 any other step stays ambiguous: \(String(describing: press.r))"] = press.r?.partly == true
+  TrialClock.stop()
+
+  for asSheet in [false, true] {
+    let desk = PanelDesk("save-panel", asSheet: asSheet, title: "Save")
+    func enter(_ el: AXUIElement) -> String? { pressedByEnter(in: el, world.places).flatMap { world.places.value($0, kAXTitleAttribute) } as? String }
+    out["10 Enter in a Save window presses Save, sheet \(asSheet)"] = enter(desk.panel.el) == "Save"
+    desk.add("OKButton", in: desk.page)
+    out["10 a window of a program without a default button, sheet \(asSheet)"] = enter(desk.page.el) == nil
+  }
+  tell(out)
+}
+
+// MARK: a page of WebKit
+
+private let html = """
+<body style="margin:0"><input id=other aria-label=Other value=x>
+<input id=date type=date value="2026-01-02"><input id=empty type=date><input id=time type=time value="09:05"><input id=strict type=date value="2026-01-02"><input id=late type=date value="2026-01-02">
+<style>.box{height:120px;width:300px;overflow:auto;border:1px solid}</style>
+<div id=list class=box role=list aria-label=List tabindex=0></div><div id=table class=box role=group aria-label=Table></div>
+<div id=more class=box role=list aria-label=More></div><div id=endless class=box role=list aria-label=Endless></div>
+<script>
+let log = [];
+for (const t of ["input", "change"]) document.addEventListener(t, (e) => log.push(t + " " + e.target.id + " " + e.target.value));
+strict.addEventListener("input", () => { strict.value = "2026-01-02"; });
+late.addEventListener("change", () => { late.value = "2026-01-02"; });
+const fill = (box, n) => { for (let i = 0; i < n; i++) { const d = document.createElement("div"); d.setAttribute("role", "listitem"); d.textContent = "Item " + (box.children.length + 1); box.append(d); } };
+const atEnd = (box) => box.scrollTop + box.clientHeight >= box.scrollHeight - 1;
+fill(list, 200); fill(more, 50); fill(endless, 50);
+const row = (tag, n) => "<tr>" + Array.from({ length: 12 }, (_, i) => `<${tag} style="min-width:90px">${tag} ${n} ${i + 1}</${tag}>`).join("") + "</tr>";
+table.innerHTML = "<table>" + row("th", 0) + [1, 2, 3, 4, 5].map((n) => row("td", n)).join("") + "</table>";
+more.addEventListener("scroll", () => { if (atEnd(more) && more.children.length < 200) fill(more, 50); });
+endless.addEventListener("scroll", () => { if (atEnd(endless)) fill(endless, 50); });
+</script></body>
+"""
+
+/// Nothing comes to the front and no window of another program is asked. Without the permission nothing can be asked, and while the screen is locked
+/// macOS gives a program in place of its windows: then it only says so.
+func realPageTest() -> Never {
+  guard AXIsProcessTrusted(), !screenLocked() else { tell([AXIsProcessTrusted() ? "locked" : "untrusted": true]) }
+  let app = NSApplication.shared
+  app.setActivationPolicy(.accessory)
+  let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 700, height: 640)), window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+  window.contentView = view; window.alphaValue = 0; window.ignoresMouseEvents = true
+  window.orderBack(nil)
+  view.loadHTMLString(html, baseURL: nil)
+  DispatchQueue.global().async { tell(askPage(view)) }
+  withExtendedLifetime(window) { app.run() }
+  exit(1)
+}
+
+private func askPage(_ view: WKWebView) -> [String: Bool] {
+  var out: [String: Bool] = [:]
+  func js(_ code: String) -> String {
+    let done = DispatchSemaphore(value: 0)
+    var said = ""
+    DispatchQueue.main.async { view.evaluateJavaScript(code) { v, e in said = v.map { "\($0)" } ?? "\(String(describing: e))"; done.signal() } }
+    done.wait()
+    return said
+  }
+  let me = AXUIElementCreateApplication(getpid())
+  /// By the id or the label it has in the page.
+  func find(_ id: String) -> AXUIElement? {
+    var left = axElements(axValue(me, kAXWindowsAttribute)), seen: Set<AXUIElement> = [me]
+    while let el = left.popLast() {
+      guard seen.insert(el).inserted else { continue }
+      if axValue(el, "AXDOMIdentifier") as? String == id { return el }
+      left += axElements(axValue(el, kAXChildrenAttribute))
+    }
+    return nil
+  }
+  let until = nowNs() + 10_000_000_000
+  while js("document.readyState + document.querySelectorAll('.box').length") != "complete4" || find("endless") == nil { guard nowNs() < until else { return ["the page is read": false] }; usleep(50_000) }
+
+  let drawn = [Win([kCGWindowNumber as String: 7, kCGWindowOwnerPID as String: getpid(), kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 1000, height: 800).dictionaryRepresentation] as Json)].compactMap { $0 }
+  let witness = WitnessCalls(windows: { drawn }, keys: { .page }, newest: { _ in }, tiles: { _, _ in throw Refused(.permission, "") }, pointer: { nil }, active: { nil })
+  /// One step as the helper does it from behind, with the macOS calls themselves.
+  func run(_ v: Json, on id: String) -> (verdict: Verdict?, r: Refused?) {
+    guard let el = find(id) else { return (nil, nil) }
+    do {
+      let act = try Act(v.merging(["snap": "s", "at": ["ref": 0]]) { $1 }), engine = BehindEngine(), aim = Aim(pid: getpid(), window: 7, role: axValue(el, kAXRoleAttribute) as? String ?? "", web: true, el: el)
+      let watch = try Watched(Want(act), of: Subject(pid: getpid(), window: 7, el: el, web: true, behind: true), calls: witness, ledgers: Ledgers()) {}
+      let left = try engine.send(Deed(act, front: false), to: aim, still: {}, may: {}, deadlineNs: nowNs() + 9_000_000_000)
+      watch.step = engine.step; watch.row = engine.row; watch.found = engine.found
+      return (try watch.verdict(left: left), nil)
+    } catch { return (nil, error as? Refused) }
+  }
+  /// A field is set while `focus` has the focus: the events, and who has the focus then.
+  func sets(_ id: String, _ value: String, focus: String = "") -> (verdict: Verdict?, r: Refused?, log: [String], focus: String, value: String) {
+    _ = js("document.activeElement.blur(); \(focus.isEmpty ? "" : "\(focus).focus();") log = []; 0")
+    let got = run(set(value), on: id)
+    usleep(50_000)
+    let log = js("log.join('|')")
+    return (got.verdict, got.r, log.isEmpty ? [] : log.components(separatedBy: "|"), js("document.activeElement.id"), js("\(id).value"))
+  }
+  /// `input` came, the last one with this value, and one `change` after it.
+  func heard(_ log: [String], _ id: String, _ value: String) -> Bool { log.suffix(2) == ["input \(id) \(value)", "change \(id) \(value)"] && log.filter { $0.hasPrefix("change") }.count == 1 }
+
+  let date = sets("date", "2026-12-31"), time = sets("time", "14:30"), empty = sets("empty", "2026-12-31"), other = sets("date", "2025-02-28", focus: "other"), same = sets("date", "2025-02-28"), own = sets("date", "2025-02-20", focus: "date")
+  out["1 a date: \(date)"] = date.verdict == reached && heard(date.log, "date", "2026-12-31") && date.focus.isEmpty
+  out["1 an empty date: \(empty)"] = empty.verdict == reached && heard(empty.log, "empty", "2026-12-31")
+  out["1 a date that had the focus keeps it: \(own)"] = own.verdict == reached && own.log.last == "input date 2025-02-20" && own.focus == "date"
+  out["2 a time: \(time)"] = time.verdict == reached && heard(time.log, "time", "14:30")
+  out["3 another field had the focus and has it again: \(other)"] = other.verdict == reached && heard(other.log, "date", "2025-02-28") && other.focus == "other"
+  out["4 right already: \(same)"] = same.verdict == reached && same.log.isEmpty && same.focus.isEmpty
+  for id in ["strict", "late"] {
+    let refused = sets(id, "2026-12-31")
+    out["5 a page that puts the old date back, \(id): \(refused)"] = refused.r == nil && [.sent, .other].contains(refused.verdict) && refused.value == "2026-01-02"
+  }
+
+  func place(_ id: String) -> String { js("[\(id).scrollTop, \(id).scrollLeft].map(Math.round).join(' ')") }
+  let down = run(to("bottom"), on: "list"), low = js("atEnd(list)"), again = run(to("bottom"), on: "list"), up = run(to("top"), on: "list"), high = place("list"), top = run(to("top"), on: "list")
+  out["6 a list to its end: \(down)"] = down.verdict == reached && low == "1"
+  out["6 and to its start: \(up), \(high)"] = up.verdict == reached && high == "0 0"
+  out["7 at an end already: \(again) \(top)"] = again.r?.message == "This is already scrolled all the way down." && top.r?.message == "This is already scrolled all the way up."
+  let right = run(to("right"), on: "table"), wide = js("(() => { const r = table.querySelector('th:last-child').getBoundingClientRect(), b = table.getBoundingClientRect(); return r.right <= b.right && r.left >= b.left; })()"), left = run(to("left"), on: "table"), back = js("table.scrollLeft < 5")
+  out["6 a table to the right: \(right)"] = right.verdict == reached && wide == "1"
+  out["6 and to the left: \(left)"] = left.verdict == reached && back == "1"
+  let more = run(to("bottom"), on: "more"), all = js("more.children.length + ' ' + atEnd(more)")
+  out["8 a list that loads more: \(more), \(all)"] = more.verdict == reached && all == "200 true"
+  let from = nowNs(), endless = run(to("bottom"), on: "endless"), took = Double(nowNs() - from) / 1e9
+  out["8 one that never ends: \(endless) after \(took) s"] = endless.verdict == .sent && took < 9
+  out["the program never came to the front"] = DispatchQueue.main.sync { !NSApp.isActive }
+  return out
+}

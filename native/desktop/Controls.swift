@@ -424,9 +424,11 @@ extension BehindEngine {
     let kinds = Set(parts.map(\.kind)), hours = kinds.contains(.hour) || kinds.contains(.hourOf12)
     guard want.year == nil || kinds.isSuperset(of: [.year, .month, .day]), want.hour == nil || (hours && kinds.contains(.minute)) else { throw bad("This field does not have all parts of that date or time.") }
     if parts.contains(where: \.bySteps) {
-      // Day and month may have changed places in the first round: what the field gives tells them apart then.
-      for round in 0..<2 where try round == 0 || !comes(deadlineNs, stands) {
-        for part in round == 0 ? parts : control.parts() ?? parts { try move(want, part, aim, still, deadlineNs) }
+      try withFocus(aim, still, deadlineNs) { focus in
+        // Day and month may have changed places in the first round: what the field gives tells them apart then.
+        for round in 0..<2 where try round == 0 || !comes(deadlineNs, stands) {
+          for part in round == 0 ? parts : control.parts() ?? parts { try move(want, part, aim, still, deadlineNs) { try focus(part.el) } }
+        }
       }
       _ = try comes(deadlineNs, stands)
       return true
@@ -462,17 +464,53 @@ extension BehindEngine {
     case .second: return nil
     }
   }
-  /// One by one up or down, which needs no keyboard. The first step fills an empty part with a value of the page's own.
-  private func move(_ want: Moment, _ part: Control.Part, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws {
+  /// WebKit tells the page `input` only while a part of the field has the focus, and `change` once it leaves, as with a person. So each part that
+  /// `steps` changes gets it, if it takes it, and afterwards it goes back to where it was in the page. Nothing comes to the front.
+  private func withFocus(_ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64, _ steps: (_ focus: (AXUIElement) throws -> Void) throws -> Void) throws {
+    guard aim.web else { return try steps { _ in } }
+    var at: AXUIElement?, old: AXUIElement?
+    func set(_ el: AXUIElement, _ on: Bool, _ still: () throws -> Void) throws -> AXError { try still(); return try out(deadlineNs) { calls.set(el, kAXFocusedAttribute, on as CFBoolean) } }
+    func giveBack() throws {
+      guard let at else { return }
+      if let old { if CFEqual(old, aim.el) || lies(old, in: aim.el) { return }; if try set(old, true, still) == .success { return } }
+      _ = try set(at, false, still)
+    }
+    do {
+      try withoutActuallyEscaping(still) { still in
+        try steps { part in
+          if at == nil { old = focusedElsewhere(aim) }
+          if boolean(calls.read(part, kAXFocusedAttribute)) == true { at = at ?? part; return }
+          if try set(part, true, still) == .success { at = part }
+        }
+      }
+    } catch {
+      try? giveBack() // the brake is asked there too, and what ended the steps is the answer
+      throw error
+    }
+    try giveBack()
+  }
+  /// What has the focus in the page now, this field included. WebKit names it to nobody while its program is behind, so each element is asked.
+  private func focusedElsewhere(_ aim: Aim) -> AXUIElement? {
+    if case let .element(el) = calls.keys(aim.pid, aim.el) { return takesFocusBack(el) ? el : nil }
+    guard let page = climb(aim.el).last(where: { $0.role == "AXWebArea" }) else { return nil }
+    let el = focusedInPage(page.el) { (calls.read($0, kAXRoleAttribute) as? String ?? "", boolean(calls.read($0, kAXFocusedAttribute)) == true, axElements(calls.read($0, kAXChildrenAttribute))) }
+    return el.flatMap { takesFocusBack($0) ? $0 : nil }
+  }
+  /// The page itself would bring its browser to the front.
+  private func takesFocusBack(_ el: AXUIElement) -> Bool { !["AXWebArea", kAXScrollAreaRole, kAXWindowRole, kAXApplicationRole].contains(calls.read(el, kAXRoleAttribute) as? String ?? "") }
+
+  /// One by one up or down, which needs no keyboard. The first step fills an empty part with a value of the page's own. `focus`: before the first.
+  private func move(_ want: Moment, _ part: Control.Part, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64, focus: () throws -> Void) throws {
     guard let to = shows(want, part) else { return }
     let control = Control(el: part.el, read: calls.read)
     func now() -> Int? { control.amount().flatMap { Double(part.min)...Double(part.max) ~= $0.now ? Int($0.now) : nil } }
     guard let offered = calls.actions(part.el) else { throw noAnswer }
     guard offered.contains(kAXIncrementAction), offered.contains(kAXDecrementAction) else { throw aim.hand == nil ? noDateBehind : Refused(.notFound, "This is no date or time that can be set.") }
-    for _ in 0..<roundsMax {
+    for round in 0..<roundsMax {
       let old = now(), way = old.map { to - $0 } ?? 1
       guard way != 0 else { return }
       guard abs(way) <= dateStepsMax else { throw bad("This date is too far from the one that is there. Click it and type it.") }
+      if round == 0 { try focus() }
       try still()
       for _ in 0..<abs(way) { _ = try out(deadlineNs) { calls.act(part.el, way > 0 ? kAXIncrementAction : kAXDecrementAction) } }
       guard try comes(deadlineNs, { let n = now(); return n != nil && (n == to || old == nil) }) else { return } // the judge says what it shows

@@ -241,10 +241,12 @@ final class Watched {
     if !first, of.behind, let window = w.window { _ = ask { calls.newest(window) } }
     if case .scroll = want {
       w.barX = barX.flatMap(place); w.barY = barY.flatMap(place)
-    } else if case let .goal(goal) = want, case .edge = goal {
+    } else if case let .goal(goal) = want, case let .edge(edge) = goal {
       // In a web page the bar may be that of the page and not of the list inside it: there it proves something only when it moved to the end.
       w.shown = (barX ?? barY).flatMap(place).map { .number($0, min: 0, max: 1) }
       if of.web, !first, w.shown == before.shown || goal.stands(in: w.shown, before: nil, step: nil) != true { w.shown = nil }
+      // From behind the engine names the last thing at that end, and it lies in view or not.
+      if of.web, of.behind, !first { w.shown = found.flatMap { el in of.el.flatMap { outer in ask { endShows(el, of: outer, at: edge, value: calls.read, frame: calls.frame) } } } == true ? .number(edge.place, min: 0, max: 1) : nil }
     } else if case .goal(.inView) = want {
       w.shown = found.flatMap { el in ask { liesInView(el, value: calls.read, frame: calls.frame) } }.map(Shown.inView)
     } else if case .row = want {

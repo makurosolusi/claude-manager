@@ -131,7 +131,7 @@ private func listCases() {
     let t = tree(kit), found = find(t.mac, t.window, "List"), line = find(t.mac, t.window, "Item 3")
     var parts = [("the list, not its label: \(String(describing: found.r))", found.el == t.list), ("a line in it, as before", line.el == t.texts[2] || line.el == t.rows[2])]
     func go(_ more: Json) -> (verdict: Verdict?, r: Refused?) { t.mac.run((["verb": "scroll"] as Json).merging(more) { $1 }, on: found.el ?? t.window) }
-    if kit != "web", found.el != nil { // the engine refuses a page from behind, and in front a wheel turns
+    if kit != "web", found.el != nil { // a page has no scroll bars to set; PageTrial.swift scrolls one
       let down = go(["edge": "bottom"]), low = t.mac.number(t.down), up = go(["edge": "top"]), high = t.mac.number(t.down), to = go(["until": ["name": "Item 120"]]), y = t.mac.frames[t.texts[119]]!.minY, right = go(["edge": "right"]), wide = t.mac.number(t.right)
       parts += [("to bottom: \(down)", down.verdict == reached && low == 1), ("to top: \(up)", up.verdict == reached && high == 0), ("to right: \(right)", right.verdict == reached && wide == 1), ("to Item 120: \(to), at \(y)", to.verdict == reached && y >= 40 && y <= 420)]
     }

@@ -14,7 +14,7 @@ extension BehindEngine {
 
   func scroll(to edge: Edge, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
     // The bar found from a web page may be the page's, not that of a list inside it.
-    if aim.web, aim.hand == nil { throw cannotScrollPage }
+    if aim.web, aim.hand == nil { return try scrollPage(to: edge, aim, still, deadlineNs) }
     if !aim.web, let bar = try bar(vertical: edge.isVertical, from: aim.el) {
       func isThere() -> Bool { place(bar.el).map { sameNumber($0, edge.place) } == true }
       if isThere() { throw isAtEnd(edge) }
@@ -40,6 +40,40 @@ extension BehindEngine {
       quiet = try wheel(edge.isVertical ? .wheel(dx: 0, dy: far) : .wheel(dx: far, dy: 0), aim, still, deadlineNs) ? 0 : quiet + 1
     }
     return true
+  }
+
+  /// In a page from behind the last thing at that end is brought into view, and looked for again: a list may load more then. The judge looks at `found`.
+  private func scrollPage(to edge: Edge, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+    guard aim.role != kAXWindowRole else { throw cannotScrollPage } // the browser's own parts lie around the page
+    let view = try answered { climb(aim.el).reduce(calls.frame(aim.el)) { seen, at in
+      guard [kAXScrollAreaRole, kAXWindowRole].contains(at.role), let f = calls.frame(at.el) else { return seen }
+      return seen?.intersection(f)
+    } }
+    guard let view, !view.isEmpty else { throw cannotScrollPage }
+    func last() throws -> AXUIElement? { try answered { outermost(in: aim.el, at: edge, view: view, value: calls.read, frame: calls.frame) } }
+    func isThere(_ el: AXUIElement) -> Bool { endShows(el, of: aim.el, at: edge, value: calls.read, frame: calls.frame) == true }
+    var brought = 0
+    while let el = try last() {
+      found = el
+      if isThere(el) {
+        guard brought > 0 else { throw isAtEnd(edge) }
+        return true
+      }
+      guard brought < setsMax, nowNs() + spareNs < deadlineNs else { return true } // the judge sees that it is not there
+      let was = calls.frame(el)
+      try still()
+      let answer = try out(deadlineNs) { calls.act(el, "AXScrollToVisible") }
+      brought += 1
+      if answer == .invalidUIElement { continue } // made anew meanwhile
+      guard answer == .success, try comes(deadlineNs, { calls.frame(el) != was }) else {
+        if brought > 1 { return true }
+        throw cannotScrollPage
+      }
+      _ = try comes(deadlineNs) { isThere(el) }
+      try pause(settlesMs, deadlineNs)
+    }
+    if brought > 0 { return true }
+    throw cannotScrollPage
   }
 
   /// Whether anything moved.
@@ -72,8 +106,8 @@ extension BehindEngine {
       seen = got.seen; wasCut = wasCut || !got.complete
       guard name.nth != nil || hits.count < 2 else { throw Refused(.ambiguous, "More than one has this name.", near: hits.prefix(8).map(\.near)) }
       guard hits.count >= name.nth ?? 1 else { return nil }
-      // There may be a second one in the part nobody saw.
-      guard got.complete else { throw Refused.partly(hits) }
+      // There may be a second one in the part nobody saw, but a scroll changes nothing.
+      guard got.complete || isOnly(hits, name) else { throw Refused.partly(hits) }
       return hits[(name.nth ?? 1) - 1].el
     }
     /// One view further. False: nothing moved.

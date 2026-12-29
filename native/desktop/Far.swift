@@ -61,6 +61,36 @@ func liesInView(_ el: AXUIElement, value: (AXUIElement, _ attribute: String) -> 
   return Late.count == late ? isIn : nil
 }
 
+/// Whether the end of `el` is the last thing seen in `outer`, which need not be known as something that scrolls: a page names its lists so, not their view.
+func endShows(_ el: AXUIElement, of outer: AXUIElement, at edge: Edge, value: (AXUIElement, _ attribute: String) -> AnyObject?, frame: (AXUIElement) -> CGRect?) -> Bool? {
+  guard let isIn = liesInView(el, value: value, frame: frame), let own = frame(el).map({ along($0, vertical: edge.isVertical) }), let view = frame(outer)?.insetBy(dx: -1, dy: -1) else { return nil }
+  let seen = along(view, vertical: edge.isVertical), end = edge.place == 1 ? own.to : own.from
+  return isIn && end >= seen.from && end <= seen.to
+}
+
+/// What lies farthest towards that edge in `el`. Something longer than the view would come into view with its middle, so there it is what lies farthest in
+/// it, and so it is where that sticks out, as from a list in a frame. Nil: there is nothing in it, or only something too long. Of very many only both ends are read.
+func outermost(in el: AXUIElement, at edge: Edge, view: CGRect, value: (AXUIElement, _ attribute: String) -> AnyObject?, frame: (AXUIElement) -> CGRect?) -> AXUIElement? {
+  let seen = along(view, vertical: edge.isVertical)
+  func beyond(_ a: Span, _ b: Span, by: Double = 0) -> Bool { edge.place == 1 ? a.to > b.to + by : a.from < b.from - by }
+  var best: (el: AXUIElement, span: Span)?
+  for _ in 0..<deepest {
+    let all = axElements(value(best?.el ?? el, kAXChildrenAttribute)), ends = all.count > 2 * endsRead ? Array(all.prefix(endsRead) + all.suffix(endsRead)) : all
+    var far: (el: AXUIElement, span: Span)?
+    for kid in ends {
+      // The columns of a table hold its cells once more, and nothing scrolls to them.
+      guard let f = frame(kid), !f.isEmpty, value(kid, kAXRoleAttribute) as? String != kAXColumnRole else { continue }
+      let span = along(f, vertical: edge.isVertical)
+      if far.map({ beyond(span, $0.span) }) != false { far = (kid, span) }
+    }
+    if let best, best.span.to - best.span.from <= seen.to - seen.from, far.map({ beyond($0.span, best.span, by: 1) }) != true { return best.el }
+    guard let far else { return nil }
+    best = far
+  }
+  return nil
+}
+private let deepest = 50
+
 private let endsRead = 100
 
 /// How long what lies in a scroll area is, from the first edge to the last. A content view without a role of its own (stack views of AppKit and

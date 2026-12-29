@@ -298,7 +298,7 @@ final class BehindEngine: Background {
     }
     return nil
   }
-  private func lies(_ el: AXUIElement, in outer: AXUIElement) -> Bool { climb(el, to: outer).last.map { CFEqual($0.el, outer) } == true }
+  func lies(_ el: AXUIElement, in outer: AXUIElement) -> Bool { climb(el, to: outer).last.map { CFEqual($0.el, outer) } == true }
   /// The element and what it lies in, up to its window or `end`.
   func climb(_ el: AXUIElement, to end: AXUIElement? = nil) -> [(el: AXUIElement, role: String)] {
     var out: [(el: AXUIElement, role: String)] = [], next: AXUIElement? = el

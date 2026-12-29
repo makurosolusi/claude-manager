@@ -42,6 +42,12 @@ struct FilePanel {
   func json(_ calls: PlaceCalls) -> Json { ["kind": kind.rawValue, "button": clean(button(calls).flatMap { calls.value($0, kAXTitleAttribute) } as? String ?? "")] }
 }
 
+/// The default button of any window or sheet. One that hangs on it does not count.
+func pressedByEnter(in window: AXUIElement, _ calls: PlaceCalls) -> AXUIElement? {
+  if let panel = FilePanel(in: window, calls), CFEqual(panel.el, window) { return panel.button(calls) }
+  return axElement(calls.value(window, kAXDefaultButtonAttribute))
+}
+
 /// The default or cancel button of one of these windows. macOS 15.6 lists the attribute and has no value for it: the button is a child with an
 /// identifier. Never one from deeper down, where a program puts its own.
 private func ownButton(of window: AXUIElement, _ attribute: String, _ identifier: String, _ calls: PlaceCalls) -> AXUIElement? {

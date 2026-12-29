@@ -29,6 +29,10 @@ func pause(_ ms: UInt64, _ check: () throws -> Void) throws {
   repeat { try check(); usleep(2_000) } while nowNs() < end
 }
 
+/// Whether what was found counts although not all was read: there may be a second one in the part nobody saw. A scroll changes nothing, so it goes to the only one.
+private func enough(_ hits: [Seen], _ n: Named, whole: Bool) -> Bool { whole || (n.use == .scroll && isOnly(hits, n)) }
+func isOnly(_ hits: [Seen], _ n: Named) -> Bool { hits.count == 1 && n.nth ?? 1 == 1 }
+
 /// The one meant, or why there is none.
 private enum Choice { case one(Seen), no(Refused) }
 
@@ -42,8 +46,7 @@ private func choose(_ n: Named, any: Bool, _ round: Round, brought: AXUIElement?
     if let one = hits.first(where: { CFEqual($0.el, brought) }) { hits = [one]; nth = nil } else if nth != nil { hits = [] }
   }
   if hits.isEmpty { return .no(Refused(.notFound, "Nothing with this name is there.", near: nearby(n, round.seen))) }
-  // There may be a second one in the part nobody saw.
-  if !round.complete && !oneIsEnough { return .no(.partly(hits)) }
+  if !oneIsEnough && !enough(hits, n, whole: round.complete) { return .no(.partly(hits)) }
   var open: [Seen] = []
   for h in hits {
     try check()
@@ -73,7 +76,7 @@ private func away(_ n: Named, _ round: Round, _ why: Reason, _ wide: inout UInt6
   let whole = try sight.round([n], whole: true, check: check), all = matches(n, whole.seen), at = (n.nth ?? 1) - 1
   wide = nowNs(); sure = whole.complete
   if all.count > 1 && n.nth == nil { throw Refused(.ambiguous, "More than one has this name.", near: all.prefix(8).map(\.near)) }
-  if !all.isEmpty && !whole.complete { throw Refused.partly(all) }
+  if !all.isEmpty && !enough(all, n, whole: whole.complete) { throw Refused.partly(all) }
   return at < all.count ? all[at] : nil
 }
 

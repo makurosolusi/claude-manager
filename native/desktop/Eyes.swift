@@ -822,8 +822,7 @@ class Eyes {
   /// What Enter would press. Nil: we do not know, so the owner is asked.
   private func defaultButton(_ front: Front, _ focus: AXUIElement?) -> String? {
     let sheet = focus.map { ancestors($0) }?.first { axValue($0, kAXRoleAttribute) as? String == kAXSheetRole }
-    let button = (sheet.map { [$0] } ?? [front.window]).compactMap { axElement(axValue($0, kAXDefaultButtonAttribute)) }.first
-    let name = button.flatMap(Element.init)?.name() ?? ""
+    let name = pressedByEnter(in: sheet ?? front.window, world.places).flatMap(Element.init)?.name() ?? ""
     return name.isEmpty ? nil : name
   }
 

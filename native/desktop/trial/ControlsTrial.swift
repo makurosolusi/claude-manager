@@ -10,6 +10,7 @@ final class Program {
   var focused: AXUIElement?, sent: [String] = [], reads = 0, hands: [String] = []
   var onSet: ((AXUIElement, String, AnyObject) -> Void)?, onAct: (AXUIElement, String) -> Void = { _, _ in }, onKey: (String, CGKeyCode) -> Void = { _, _ in }
   var onHand: ((Hand) -> Void)?, onRead: () -> Void = {}
+  var noFocus: Set<AXUIElement> = []
   var menus: () -> [AXUIElement] = { [] }
   var hit: (CGPoint) -> AXUIElement? = { _ in nil }
 
@@ -31,7 +32,8 @@ final class Program {
       settable: { el, name in self.can[el]?.contains(name) == true },
       set: { el, name, value in
         self.sent.append("\(name)=")
-        if name == kAXFocusedAttribute { self.focused = el } else if let onSet = self.onSet { onSet(el, name, value) } else { self.show(el, name, value) }
+        if name == kAXFocusedAttribute, self.noFocus.contains(el) { return .failure }
+        if name == kAXFocusedAttribute { self.focused = boolean(value) == false ? nil : el } else if let onSet = self.onSet { onSet(el, name, value) } else { self.show(el, name, value) }
         return .success // also when it did nothing
       },
       read: { el, name in self.reads += 1; self.onRead(); return name == kAXFocusedAttribute ? (self.focused == el) as CFBoolean : self.has[el]?[name] as AnyObject? },
@@ -69,7 +71,7 @@ final class Program {
         }
       }
       let act = try asSent(asked, to: aim, read: calls.read)
-      let watch = try Watched(Want(act), of: Subject(pid: Self.pid, window: 7, el: act.verb == .choose ? nil : el, behind: aim.hand == nil), calls: witness, ledgers: Ledgers()) {}
+      let watch = try Watched(Want(act), of: Subject(pid: Self.pid, window: 7, el: act.verb == .choose ? nil : el, web: web, behind: aim.hand == nil), calls: witness, ledgers: Ledgers()) {}
       let left = try engine.send(Deed(act, front: aim.hand != nil), to: aim, still: {}, may: { try may(engine) }, deadlineNs: nowNs() + UInt64(seconds * 1e9))
       watch.step = engine.step; watch.row = engine.row; watch.found = engine.found
       if act.verb == .choose { return (left ? .sent : .failed, nil) } // what a menu item does shows elsewhere
