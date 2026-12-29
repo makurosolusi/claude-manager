@@ -50,17 +50,17 @@ Use the mouse and keyboard of this Mac. The owner turns it on, watches, and is a
   wait "Rina"
   EOF
 
-Steps: app, click, double, right, hover, fill, type, key, check, uncheck, scroll "List" 0,300, drag "Item" to "Folder",
-draw "<svg path>" in "Canvas", draw @file.svg in "Canvas", wait "Name" --for 30s, wait gone "Name", wait 500ms,
-select "Notes" "Monday" (or "Dear" to "Regards"), caret "Notes" before "Monday" (or after), pick "Files" "a.txt" "c.txt",
-set "Volume" 40% (or 7, 2026-12-31, 14:30, "2026-12-31 14:30"), menu "File > Export > PDF…".
+Steps: app, click, double, triple, right, middle, hover, fill, type, key (x5 or --for 2s), check, uncheck, click "Mic" --for 2s,
+scroll "List" 0,300 (or to bottom, to "Name"), drag "Item" to "Folder" (--pause 1s), draw "<svg path>" in "Canvas",
+draw @file.svg in "Canvas", wait "Name" --for 30s, wait gone "Name", wait 500ms, select "Notes" "Monday" (or "Dear" to "Regards"),
+caret "Notes" before "Monday" (or after), pick "Files" "a.txt" "c.txt", set "Volume" 40% (or 7, 2026-12-31, 14:30), menu "File > Export > PDF…".
 A target is the whole name see shows, also with its kind (button "Save"), as the second one ("Save" #2) or by its
 beginning ("Invoice…"; wait also without the …). An element number (12) or a pixel (300,200) needs --snap.
 A step noted "sent; nothing changed that can be seen" went out, but no effect was seen: do not send it again; look with
 see or wait for a text first. No note: the effect was seen.
 
 --behind "<app>" works in the window of a running app without bringing it to the front: the owner keeps his mouse.
-Use it whenever you can; only app, drag, draw, hover, double, --hold and pixels need the window in front.
+Use it whenever you can; only app, drag, draw, hover, double, triple, middle, --hold, --for (held) and pixels need the front.
 Web pages: use \`claude-manager browser\`; it is faster and leaves the owner's screen alone.
 
 One action per call, in the window in front:

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type Helper, HelperError, type HelperMethod } from "../desktop/desktop.client.ts";
-import { isControl, needsNew, OLD_HELPER, withoutNeeds } from "../desktop/desktop.controls.ts";
+import { isNewAct, needsNew, OLD_HELPER, withoutNeeds } from "../desktop/desktop.controls.ts";
 import { aboutOf, askKey, detailOf, differing, judge, leansOnAround, nameOf } from "../desktop/desktop.gate.ts";
 import type { DisableResult, EnableResult } from "../desktop/desktop.install.ts";
 import { createLock } from "../desktop/desktop.lock.ts";
@@ -970,7 +970,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const told = (r: ActResult): ActResult => (r.ok || turn.behind === undefined ? r : lookBehind(r, turn.app!));
     const refused = await admit(agent, behind !== undefined);
     if (refused) return told(refused);
-    const isNew = call.do === "run" ? needsNew(call.steps) : call.do === "act" && isControl(call.act);
+    const isNew = call.do === "run" ? needsNew(call.steps) : call.do === "act" && isNewAct(call.act);
     if (isNew && link.speaks() < SPEAKS) return tooOld("helper", OLD_HELPER);
     if (call.do === "run") return runs.start(agent, { ...call, steps: withoutNeeds(call.steps) }, by, signal);
     if (call.do === "rest") return runs.rest(agent, by, signal);

@@ -77,6 +77,71 @@ describe("what is around the target", () => {
   });
 });
 
+describe("what a hand does", () => {
+  const at = { verb: "click", snap: "s1", at: { ref: 1 } } as const;
+  const scroll = { verb: "scroll", snap: "s1", at: { ref: 1 } } as const;
+  const drag = { verb: "drag", snap: "s1", at: { ref: 1 }, to: { ref: 2 } } as const;
+  const field = probe({ role: "AXTextField", name: "Send" });
+
+  test("ctrl-click is judged and told like a right click", () => {
+    const ctrl: Act = { ...at, hold: ["ctrl"] }, right: Act = { ...at, button: "right" };
+    for (const p of [probe({ name: "Delete" }), probe({ role: "AXTextField", name: "Delete" })]) {
+      expect(run(ctrl, p)).toEqual(run(right, p));
+      expect(run(ctrl, p)).toEqual({ ask: "delete", name: "Delete" });
+    }
+    expect(detailOf(ctrl, probe({ name: "Delete" }))).toEqual({ kind: "keys", text: "ctrl+click" });
+    const calculator = probe({ name: "AC" }, { bundleId: "com.apple.calculator", app: "Calculator" });
+    expect(run(at, calculator)).toEqual(go);
+    expect(run(ctrl, calculator)).toEqual(run(right, calculator));
+  });
+
+  test("triple, middle and press and hold go by the element's words; in a text field middle and hold do", () => {
+    for (const act of [{ ...at, count: 3 }, { ...at, button: "middle" }, { ...at, ms: 2000 }] as Act[]) expect(run(act, probe({ name: "Send" }))).toEqual({ ask: "send", name: "Send" });
+    expect(run(at, field)).toEqual(go);
+    expect(run({ ...at, count: 3 }, field)).toEqual(go);
+    expect(run({ ...at, button: "middle" }, field)).toEqual({ ask: "send", name: "Send" });
+    expect(run({ ...at, ms: 2000 }, field)).toEqual({ ask: "send", name: "Send" });
+  });
+
+  test("the question says what kind of click, how often and how long", () => {
+    const p = probe({ name: "Send" });
+    for (const [act, text] of [
+      [{ ...at, count: 3 }, "triple click"], [{ ...at, button: "middle" }, "middle click"], [{ ...at, ms: 2000 }, "click, 2 s"],
+      [{ ...at, count: 3, hold: ["shift"] }, "shift+triple click"], [{ ...key("delete"), times: 5 }, "delete ×5"], [{ ...key("space"), ms: 2000 }, "space, 2 s"],
+      [{ ...key("cmd+s"), times: 3 }, "cmd+s ×3"],
+    ] as [Act, string][]) expect(detailOf(act, p)).toEqual({ kind: "keys", text });
+    expect(detailOf({ ...drag, pauseMs: 500 }, probe({ name: "a" }, { to: target({ name: "Work" }) }))).toEqual({ kind: "to", text: "Work" });
+  });
+
+  test("a yes for one act covers no other", () => {
+    const p = probe({ name: "Delete" });
+    const acts = [
+      key("delete"), { ...key("delete"), times: 5 }, { ...key("delete"), times: 6 }, { ...key("delete"), ms: 2000 }, { ...key("delete"), ms: 3000 },
+      at, { ...at, ms: 2000 }, { ...at, count: 3 }, { ...at, button: "middle" }, { ...at, hold: ["ctrl"] },
+      drag, { ...drag, pauseMs: 500 },
+      { ...scroll, dx: 0, dy: 1 }, { ...scroll, edge: "top" }, { ...scroll, edge: "bottom" }, { ...scroll, until: { name: "a" } }, { ...scroll, until: { name: "b" } }, { ...scroll, edge: "top", hold: ["cmd"] },
+    ] as Act[];
+    expect(new Set(acts.map((a) => askKey(A, a, p))).size).toBe(acts.length);
+    const yes = new Set([askKey(A, key("delete"), p)]);
+    expect(run(key("delete"), p, yes)).toEqual(go);
+    expect(run({ ...key("delete"), times: 5 } as Act, p, yes)).toMatchObject({ ask: "delete" });
+  });
+
+  test("scrolling goes without a question, whatever is held", () => {
+    for (const more of [{ edge: "bottom", hold: ["ctrl"] }, { until: { name: "Delete" }, hold: ["cmd"] }, { dx: 0, dy: 9, hold: ["shift", "alt"] }])
+      expect(run({ ...scroll, ...more } as Act, probe({ name: "Delete" }))).toEqual(go);
+  });
+
+  test("what a call may hold", () => {
+    for (const bad of [
+      { ...at, count: 4 }, { ...at, button: "middle", count: 2 }, { ...at, button: "right", count: 3 }, { ...at, button: "right", ms: 500 }, { ...at, count: 2, ms: 500 }, { ...at, ms: 10_001 },
+      { ...at, button: "middle", hold: ["cmd"] }, { ...drag, pauseMs: 0 }, { ...drag, pauseMs: 5001 }, { ...key("a"), times: 1 }, { ...key("a"), times: 2.5 }, { ...key("a"), ms: 99 },
+      { ...key("a"), times: 2, ms: 500 }, { ...key("a"), hold: ["cmd"] }, scroll, { ...scroll, dx: 0, dy: 1, edge: "top" }, { ...scroll, edge: "top", until: { name: "a" } },
+      { ...scroll, edge: "middle" }, { ...scroll, until: { name: "" } }, { ...scroll, until: "a" },
+    ]) expect([bad, typeof badInput(bad)]).toEqual([bad, "string"]);
+  });
+});
+
 describe("refusals and protected windows", () => {
   test("a password field", () => {
     expect(run(type("x"), probe({ role: "AXTextField", secure: true }))).toEqual({ refuse: "secure" });
@@ -622,7 +687,7 @@ describe("badSteps", () => {
     act({ verb: "draw", strokes: [[[0, 0]]] }), act({ verb: "shout" }), act({ verb: "click" }), act({ verb: "drag", at: save }), act({ verb: "click", at: { name: "Save", ref: 1 } }),
     act({ verb: "click", at: { name: "" } }), act({ verb: "click", at: { name: "x".repeat(201) } }), act({ verb: "click", at: { name: "a", nth: 0 } }), act({ verb: "click", at: { name: "a", nth: 1000 } }),
     act({ verb: "click", at: { name: "a", kind: "toString" } }), act({ verb: "click", at: { name: "a", starts: false } }),
-    act({ verb: "click", at: save, count: 3 }), act({ verb: "click", at: save, hold: ["ctrl"] }), act({ verb: "type", text: "" }), act({ verb: "fill", at: save, text: "a".repeat(2001) }), act({ verb: "key", keys: "hyper+a" }), act({ verb: "scroll", at: save, dx: 0, dy: 0 }),
+    act({ verb: "click", at: save, count: 4 }), act({ verb: "click", at: save, hold: ["fn"] }), act({ verb: "type", text: "" }), act({ verb: "fill", at: save, text: "a".repeat(2001) }), act({ verb: "key", keys: "hyper+a" }), act({ verb: "scroll", at: save, dx: 0, dy: 0 }),
     act({ verb: "click", at: save, button: "right" }, { set: true }), act({ verb: "click", at: save, count: 2 }, { set: true }), act({ verb: "click", at: save, hold: ["cmd"] }, { set: false }), act({ verb: "hover", at: save }, { set: true }), act({ verb: "click", at: save }, { set: "yes" }),
     step({ do: "wait", for: save, gone: false, ms: 99 }), step({ do: "wait", for: save, gone: false, ms: 60_001 }), step({ do: "wait", for: { ref: 1 }, gone: false, ms: 500 }), step({ do: "wait", for: save, ms: 500 }),
     step({ do: "pause", ms: 0 }), step({ do: "pause", ms: 5001 }), step({ do: "pause", ms: NaN }), step({ do: "toString" }), { ...step({ do: "pause", ms: 5 }), text: 1 },
@@ -640,8 +705,8 @@ describe("bad input and errors", () => {
   test.each([
     [{ verb: "fill", snap: "s", text: "a" }, "target"], [{ verb: "fill", snap: "s", at }, "missing"], [{ verb: "fill", snap: "s", at, text: "a".repeat(2001) }, "2000"],
     [{ verb: "hover", snap: "s" }, "target"],
-    [{ verb: "click", snap: "s", at, hold: ["ctrl"] }, "--hold"], [{ verb: "click", snap: "s", at, hold: ["cmd", "cmd"] }, "--hold"], [{ verb: "click", snap: "s", at, hold: "cmd" }, "--hold"],
-    [{ verb: "click", snap: "s", at, hold: ["cmd"], button: "right" }, "right"], [{ verb: "scroll", snap: "s", at, dx: 0, dy: 1, hold: ["cmd"] }, "--hold"],
+    [{ verb: "click", snap: "s", at, hold: ["fn"] }, "--hold"],[{ verb: "click", snap: "s", at, hold: ["cmd", "cmd"] }, "--hold"], [{ verb: "click", snap: "s", at, hold: "cmd" }, "--hold"],
+    [{ verb: "click", snap: "s", at, hold: ["cmd"], button: "right" }, "right"], [{ verb: "key", snap: "s", keys: "a", hold: ["cmd"] }, "--hold"],
     [{ verb: "draw", snap: "s", strokes: [] }, "400"], [{ verb: "draw", snap: "s", strokes: Array(401).fill([[0, 0]]) }, "400"], [{ verb: "draw", snap: "s", strokes: [[]] }, "one point"],
     [{ verb: "draw", snap: "s", strokes: [Array(20_001).fill([0, 0])] }, "20000"], [{ verb: "draw", snap: "s", strokes: [[[0, Infinity]]] }, "numbers"], [{ verb: "draw", snap: "s", at: { ref: -1 }, strokes: [[[0, 0]]] }, "element number"],
   ])("refuses a new action %#", (act, said) => {

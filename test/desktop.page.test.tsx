@@ -130,7 +130,7 @@ test("the question says what will be typed, pressed or where a drag ends", () =>
   const cases: [AskDetail, string, string][] = [
     [{ kind: "text", text: "hello↵" }, "Text: “hello↵”", "Teks: “hello↵”"],
     [{ kind: "text", text: long }, `Text: “${long}”`, `Teks: “${long}”`],
-    [{ kind: "keys", text: "cmd+return" }, "Shortcut: cmd+return", "Shortcut: cmd+return"],
+    [{ kind: "keys", text: "cmd+return" }, "How: cmd+return", "Cara: cmd+return"],
     [{ kind: "to", text: "Trash" }, "To: Trash", "Ke: Trash"],
   ];
   for (const [detail, en, id] of cases) {

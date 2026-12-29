@@ -53,7 +53,7 @@ You always type passwords yourself.
 
 An agent can press, fill, choose, set, select, type and scroll in an app whose window is behind yours. Your window
 stays in front and the pointer stays where you left it. The questions, Stop and Esc are the same as in front. Drawing, dragging, hovering,
-double clicks and clicks with a held key need the window in front. When an app does not take a step from behind, the
+double, triple and middle clicks, a held button or key and a held shift, alt, cmd or ctrl need the window in front. When an app does not take a step from behind, the
 agent hears that it was not done. When an app took it but does not say whether it worked, the agent hears that too and
 looks for itself. Scrolling works where the app shows its own scroll bar.
 
@@ -88,14 +88,19 @@ click button "Done"
 wait "Rina"
 ```
 
-The steps are `app`, `click`, `double`, `right`, `hover`, `fill`, `type`, `key`, `check`, `uncheck`, `select`,
-`caret`, `set`, `pick`, `menu`, `scroll`, `drag`, `draw` and `wait`. A step names its button or field as `see` shows it.
+The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `fill`, `type`, `key`, `check`, `uncheck`,
+`select`, `caret`, `set`, `pick`, `menu`, `scroll`, `drag`, `draw` and `wait`. A step names its button or field as `see` shows it.
 
 - `select "Notes" "Monday"` marks a text, `select "Notes" "Dear" to "Regards"` all between two; `#2` takes the second one.
 - `caret "Notes" before "Monday"` (or `after`) puts the caret there.
 - `set "Volume" 40%` sets a control: a number, a percentage, a date (`2026-12-31`), a time (`14:30`) or both in quotes.
 - `pick "Files" "a.txt" "c.txt"` selects exactly these rows, or one value of a pop-up: `pick "Colour" "Red"`.
 - `menu "File > Export > PDF…"` chooses from the menu bar.
+- `click "Mic" --for 2s` holds the button, `click "A" --hold ctrl` is a right click, `drag "a" to "b" --pause 1s` waits
+  before letting go, `key right x5` presses five times, `key space --for 2s` holds the key.
+- `scroll "List" 0,300` scrolls by so much, `to bottom` (or `top`, `left`, `right`) to that edge, `to "Name"` until it is
+  in view; `--hold cmd` holds a key meanwhile. Pinch, rotate and force click are not possible: use cmd+plus, cmd+minus or
+  `--hold cmd` with scroll.
 
 `draw "<svg path>" in "Canvas"` or
 `draw @file.svg in "Canvas"` draws with the mouse. Lines that touch are drawn in an order in which none begins on

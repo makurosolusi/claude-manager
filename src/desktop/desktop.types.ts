@@ -12,14 +12,18 @@ export type Point = { ref: number } | { px: [number, number] }; // px: pixel in 
 export type Kind = "button" | "link" | "field" | "checkbox" | "radio" | "menu" | "tab" | "row" | "image" | "text";
 /** nth counts from 1 in reading order; starts: the name may go on after this. */
 export interface Named { name: string; kind?: Kind; nth?: number; starts?: true }
-export type Hold = "shift" | "alt" | "cmd";
+export type Hold = "shift" | "alt" | "cmd" | "ctrl";
 export type Box = [x: number, y: number, w: number, h: number];
+export type Edge = "top" | "bottom" | "left" | "right";
 export type Act =
-  | { verb: "click"; snap: string; at: Point; button?: "left" | "right"; count?: 1 | 2; hold?: Hold[] }
-  | { verb: "drag"; snap: string; at: Point; to: Point; hold?: Hold[] }
-  | { verb: "scroll"; snap: string; at: Point; dx: number; dy: number }
+  // ms: the button is held that long.
+  | { verb: "click"; snap: string; at: Point; button?: "left" | "right" | "middle"; count?: 1 | 2 | 3; ms?: number; hold?: Hold[] }
+  // pauseMs: the wait at the end, before the button is let go.
+  | { verb: "drag"; snap: string; at: Point; to: Point; pauseMs?: number; hold?: Hold[] }
+  // One of three: by dx,dy, to an edge, or until the thing with that name is in view.
+  | ({ verb: "scroll"; snap: string; at: Point; hold?: Hold[] } & ({ dx: number; dy: number } | { edge: Edge } | { until: Named }))
   | { verb: "type"; snap: string; text: string }
-  | { verb: "key"; snap: string; keys: string } // "cmd+shift+s"
+  | { verb: "key"; snap: string; keys: string; times?: number; ms?: number } // "cmd+shift+s"; pressed `times` over, or held `ms`
   | { verb: "hover"; snap: string; at: Point }
   | { verb: "fill"; snap: string; at: Point; text: string } // text may be ""
   | { verb: "set"; snap: string; at: Point; value: string } // "7", "-1.5", "40%", "2026-12-31", "14:30" or "2026-12-31 14:30"
@@ -39,7 +43,7 @@ export type Step = { line: number; text: string } & (
   | { do: "draw"; path: string; viewBox?: Box; in?: Spot; box?: Box } // path data; the broker fits it once it knows the place
   | { do: "wait"; for: Named; gone: boolean; ms: number }
   | { do: "pause"; ms: number });
-/** What the helper and the server must understand for set, select, pick and choose. The helper's hello says `speaks`; missing means 1. */
+/** What the helper and the server must understand for set, select, pick, choose and the newer pointer and key fields. The helper's hello says `speaks`; missing means 1. */
 export const SPEAKS = 2;
 /** First in a list that uses one of these acts, so that an older server refuses all of it. It is no step: the server takes it away before it counts. */
 export type Needs = { line: number; text: string; do: "needs"; v: number };

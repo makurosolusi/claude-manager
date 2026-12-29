@@ -1,16 +1,16 @@
 // The lines of `claude-manager desktop do` as checked steps, or the first bad line. Pure.
-import { menuPath } from "./desktop.controls.ts";
+import { EDGES, menuPath } from "./desktop.controls.ts";
 import { badSteps, BEHIND_ONLY } from "./desktop.gate.ts";
 import { pathToStrokes, svgToPath } from "./desktop.path.ts";
-import type { Box, Hold, Kind, Named, Spot, Step, StepAct } from "./desktop.types.ts";
+import type { Box, Edge, Hold, Kind, Named, Spot, Step, StepAct } from "./desktop.types.ts";
 
 const TEXT_CUT = 160;
-const WAIT_MS = 10_000, WAIT_MAX_MS = 60_000, PAUSE_MAX_MS = 5_000;
+const WAIT_MS = 10_000, WAIT_MAX_MS = 60_000, PAUSE_MAX_MS = 5_000, HELD_MAX_MS = 10_000;
 const FORMS = {
-  app: `app "Safari"`, click: `click "Save"`, double: `double "Notes"`, right: `right "Notes"`, hover: `hover "Help"`,
+  app: `app "Safari"`, click: `click "Save"`, double: `double "Notes"`, triple: `triple "Text"`, right: `right "Notes"`, middle: `middle "Link"`, hover: `hover "Help"`,
   fill: `fill "Name" "text"`, type: `type "text"`, key: `key cmd+s`, check: `check "Show pictures"`, uncheck: `uncheck "Show pictures"`,
   select: `select "Notes" "Monday"`, caret: `caret "Notes" before "Monday"`, set: `set "Volume" 40%`, pick: `pick "Colour" "Red"`, menu: `menu "File > Save"`,
-  scroll: `scroll "List" 0,300`, drag: `drag "Item" to "Folder"`, draw: `draw "M0 0L10 10" in "Canvas"`, wait: `wait "Done"`,
+  scroll: `scroll "List" 0,300, or scroll "List" to bottom`, drag: `drag "Item" to "Folder"`, draw: `draw "M0 0L10 10" in "Canvas"`, wait: `wait "Done"`,
 };
 type Verb = keyof typeof FORMS;
 /** What follows these may be the owner's text or a secret: no message quotes it. */
@@ -19,9 +19,10 @@ const TAKES: Partial<Record<Verb, string>> = {
   set: "one target and one value", pick: "one target and its rows", menu: "one path",
 };
 /** They need the pointer or the front. */
-const FRONT_VERBS = new Set<string>(["app", "double", "hover", "drag", "draw"] satisfies Verb[]);
+const FRONT_VERBS = new Set<string>(["app", "double", "triple", "middle", "hover", "drag", "draw"] satisfies Verb[]);
 const KINDS = new Set<string>(["button", "link", "field", "checkbox", "radio", "menu", "tab", "row", "image", "text"] satisfies Kind[]);
-const HOLDS = new Set<string>(["shift", "alt", "cmd"] satisfies Hold[]);
+const HOLDS = new Set<string>(["shift", "alt", "cmd", "ctrl"] satisfies Hold[]);
+const FLAGS: Record<string, string> = { "--hold": "--hold shift", "--for": "--for 30s", "--pause": "--pause 1s" };
 const TIME = /^(\d+(?:\.\d+)?)(ms|s)$/;
 // The dot and what follows it are one group: two runs of digits side by side take quadratic time on a long word.
 const TWO_NUMBERS = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+),[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
@@ -50,15 +51,15 @@ function words(line: string): Word[] {
   return found;
 }
 
-/** The words of one line, taken from the left; --hold and --for may stand anywhere after the verb. */
+/** The words of one line, taken from the left; --hold, --for and --pause may stand anywhere after the verb. */
 function reader(all: Word[], o: Options) {
   const flags = new Map<string, string>();
   const rest: Word[] = [];
   for (let i = 1; i < all.length; i++) {
     const word = all[i]!;
-    if (word.quoted || (word.v !== "--hold" && word.v !== "--for")) { rest.push(word); continue; }
+    if (word.quoted || !Object.hasOwn(FLAGS, word.v)) { rest.push(word); continue; }
     const value = all[++i];
-    if (!value) throw new Error(`${word.v} needs a value: ${word.v === "--hold" ? "--hold shift" : "--for 30s"}`);
+    if (!value) throw new Error(`${word.v} needs a value: ${FLAGS[word.v]}`);
     if (flags.has(word.v)) throw new Error(`${word.v} is there twice.`);
     flags.set(word.v, value.v);
   }
@@ -83,8 +84,9 @@ function reader(all: Word[], o: Options) {
     return value;
   };
   const end = () => {
-    if (flags.has("--hold")) throw new Error("--hold works on click, double and drag only.");
-    if (flags.has("--for")) throw new Error("--for works on wait for a name only.");
+    if (flags.has("--hold")) throw new Error("--hold works on click, double, triple, drag and scroll only.");
+    if (flags.has("--for")) throw new Error("--for works on wait for a name, click and key only.");
+    if (flags.has("--pause")) throw new Error("--pause works on drag only.");
     if (!peek()) return;
     const where = TAKES[verb] ? `: ${verb} takes ${TAKES[verb]}` : ` after "${all[all.indexOf(peek()!) - 1]!.v}"`;
     throw new Error(`Too much on this line${where}. Put a text with spaces in quotes.`);
@@ -140,8 +142,7 @@ function place(word: string, snap: string | undefined, it: string, named: string
 function hold(value: string | undefined): { hold?: Hold[] } {
   if (value === undefined) return {};
   const keys = value.split("+");
-  if (keys.includes("ctrl")) throw new Error("Hold shift, alt or cmd; ctrl is a right click: use right.");
-  if (!keys.every((k) => HOLDS.has(k)) || new Set(keys).size !== keys.length) throw new Error("--hold takes shift, alt or cmd, each once: --hold shift+cmd");
+  if (!keys.every((k) => HOLDS.has(k)) || new Set(keys).size !== keys.length) throw new Error("--hold takes shift, alt, cmd or ctrl, each once: --hold shift+cmd");
   return { hold: keys as Hold[] };
 }
 
@@ -227,39 +228,62 @@ function pick(r: Reader): Parsed {
   return act({ verb: "pick", at, rows });
 }
 
+/** A flag that says a time, as the field it fills; nothing when it is not there. */
+function timed<F extends string>(r: Reader, name: string, field: F, max: number): Partial<Record<F, number>> {
+  const value = r.flag(name);
+  return (value === undefined ? {} : { [field]: milliseconds(value, max) }) as Partial<Record<F, number>>;
+}
+
+function key(r: Reader): Parsed {
+  const keys = text(r), word = r.peek();
+  const times = word && !word.quoted && /^x\d+$/.test(word.v) ? Number(r.next().v.slice(1)) : undefined;
+  return act({ verb: "key", keys, ...(times !== undefined && { times }), ...timed(r, "--for", "ms", HELD_MAX_MS) });
+}
+
+function scroll(r: Reader): Parsed {
+  const at = target(r), held = hold(r.flag("--hold"));
+  if (!r.bare("to")) {
+    const by = /^(-?\d+),(-?\d+)$/.exec(r.next().v);
+    const dx = Number(by?.[1]), dy = Number(by?.[2]);
+    if (!Number.isSafeInteger(dx) || !Number.isSafeInteger(dy)) throw new Error(r.form);
+    return act({ verb: "scroll", at, dx, dy, ...held });
+  }
+  const word = r.peek();
+  if (!word) throw new Error(r.form);
+  if (!word.quoted && EDGES.has(word.v)) return act({ verb: "scroll", at, edge: r.next().v as Edge, ...held });
+  if (!word.quoted && /^[\d.,+-]+$/.test(word.v)) throw new Error("After to comes top, bottom, left, right or a name; put a number as a name in quotes.");
+  return act({ verb: "scroll", at, until: target(r) as Named, ...held });
+}
+
 function step(r: Reader): Parsed {
-  const click = (button: "left" | "right", count: 1 | 2, set?: boolean, held?: string) =>
-    act({ verb: "click", at: target(r), button, count, ...hold(held) }, set);
+  const click = (button: "left" | "right" | "middle", count: 1 | 2 | 3, set?: boolean, held?: string, ms?: { ms?: number }) =>
+    act({ verb: "click", at: target(r), button, count, ...ms, ...hold(held) }, set);
   switch (r.verb) {
     case "app": return { do: "app", name: text(r) };
-    case "click": return click("left", 1, undefined, r.flag("--hold"));
+    case "click": return click("left", 1, undefined, r.flag("--hold"), timed(r, "--for", "ms", HELD_MAX_MS));
     case "double": return click("left", 2, undefined, r.flag("--hold"));
+    case "triple": return click("left", 3, undefined, r.flag("--hold"));
     case "right": return click("right", 1);
+    case "middle": return click("middle", 1);
     case "check": return click("left", 1, true);
     case "uncheck": return click("left", 1, false);
     case "hover": return act({ verb: "hover", at: target(r) });
     case "fill": return act({ verb: "fill", at: target(r), text: text(r, true) });
     case "type": return act({ verb: "type", text: text(r) });
-    case "key": return act({ verb: "key", keys: text(r) });
+    case "key": return key(r);
     case "select": return select(r);
     case "caret": return caret(r);
     case "set": return act({ verb: "set", at: target(r), value: text(r) });
     case "pick": return pick(r);
     case "menu": return act({ verb: "choose", path: menuPath(text(r)) });
-    case "scroll": {
-      const at = target(r);
-      const by = /^(-?\d+),(-?\d+)$/.exec(r.next().v);
-      const dx = Number(by?.[1]), dy = Number(by?.[2]);
-      if (!Number.isSafeInteger(dx) || !Number.isSafeInteger(dy)) throw new Error(r.form);
-      return act({ verb: "scroll", at, dx, dy });
-    }
+    case "scroll": return scroll(r);
     case "drag": {
       const two = `drag needs two targets: ${FORMS.drag}`;
       const at = target(r, two);
       if (!r.bare("to")) throw new Error(two);
       const to = target(r, two);
       if ("name" in at !== "name" in to) throw new Error("drag needs both targets by name, or both as number or pixel.");
-      return act({ verb: "drag", at, to, ...hold(r.flag("--hold")) });
+      return act({ verb: "drag", at, to, ...timed(r, "--pause", "pauseMs", PAUSE_MAX_MS), ...hold(r.flag("--hold")) });
     }
     case "draw": return draw(r);
     case "wait": return wait(r);

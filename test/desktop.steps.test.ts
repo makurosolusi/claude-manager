@@ -84,9 +84,9 @@ describe("parseSteps", () => {
     expect(act(`double "A"`)).toMatchObject({ button: "left", count: 2 });
     expect(act(`right "A"`)).toMatchObject({ button: "right" });
     expect(steps(`uncheck "A"`)[0]).toMatchObject({ set: false });
-    expect(fault(`right "A" --hold shift`).error).toBe("--hold works on click, double and drag only.");
+    expect(fault(`right "A" --hold shift`).error).toBe("--hold works on click, double, triple, drag and scroll only.");
     expect(fault(`click "A" --hold shift+shift`).error).toContain("each once");
-    expect(fault(`click "A" --hold ctrl`).error).toBe("Hold shift, alt or cmd; ctrl is a right click: use right.");
+    expect(act(`click "A" --hold ctrl`)).toMatchObject({ button: "left", hold: ["ctrl"] });
     expect(fault(`click "A" --hold`).error).toContain("needs a value");
   });
 
@@ -101,6 +101,43 @@ describe("parseSteps", () => {
     expect(fault(`scroll "L" down`).error).toContain("scroll needs more");
     expect(act(`hover "A"`)).toMatchObject({ verb: "hover" });
     expect(act("key cmd+s")).toEqual({ verb: "key", keys: "cmd+s" });
+  });
+
+  test("clicks as a hand does them", () => {
+    expect(act(`triple "Text" --hold shift`)).toEqual({ verb: "click", at: { name: "Text" }, button: "left", count: 3, hold: ["shift"] });
+    expect(act(`middle "Link"`)).toEqual({ verb: "click", at: { name: "Link" }, button: "middle", count: 1 });
+    expect(act(`click "Mic" --for 2s`)).toEqual({ verb: "click", at: { name: "Mic" }, button: "left", count: 1, ms: 2000 });
+    expect(act(`drag "a" to "b" --pause 1s`)).toEqual({ verb: "drag", at: { name: "a" }, to: { name: "b" }, pauseMs: 1000 });
+    expect(fault(`click "Mic" --for 20s`).error).toBe(`"20s" is not a time above 0 and at most 10s, such as 500ms or 2s.`);
+    expect(fault(`click "Mic" --for 50ms`).error).toBe("A button or key is held 100 ms to 10 s.");
+    expect(fault(`drag "a" to "b" --pause 6s`).error).toContain("at most 5s");
+    expect(fault(`click "a" --pause 1s`).error).toBe("--pause works on drag only.");
+    expect(fault(`double "a" --for 1s`).error).toContain("--for works on wait");
+    expect(fault(`check "a" --for 1s`).error).toContain("--for works on wait");
+    expect(fault(`middle "a" --hold cmd`).error).toContain("--hold works on");
+    for (const line of [`triple "Text" --hold ctrl`, `double "A" --hold ctrl`, `drag "a" to "b" --hold ctrl`, `click "A" --hold ctrl --for 1s`])
+      expect(fault(line).error).toBe("ctrl goes with a plain click or a scroll only: it is a right click.");
+  });
+
+  test("a key several times or held", () => {
+    expect(act("key right x5")).toEqual({ verb: "key", keys: "right", times: 5 });
+    expect(act("key x")).toEqual({ verb: "key", keys: "x" });
+    expect(act("key x x2")).toEqual({ verb: "key", keys: "x", times: 2 });
+    expect(act("key space --for 2s")).toEqual({ verb: "key", keys: "space", ms: 2000 });
+    for (const times of ["x1", "x0", "x51", `x${"9".repeat(400)}`]) expect(fault(`key right ${times}`).error).toBe("A key is pressed 2 to 50 times, such as key right x5.");
+    expect(fault("key right x5 --for 2s").error).toBe("Give a key either x5 or --for, not both.");
+    expect(fault(`key right "x5"`).error).toContain("Too much on this line");
+  });
+
+  test("scroll by, to an edge and to a name", () => {
+    expect(act(`scroll "Map" 0,300 --hold cmd`)).toEqual({ verb: "scroll", at: { name: "Map" }, dx: 0, dy: 300, hold: ["cmd"] });
+    expect(act(`scroll "Map" 0,300 --hold ctrl`)).toMatchObject({ hold: ["ctrl"] });
+    for (const edge of ["top", "bottom", "left", "right"] as const) expect(act(`scroll "List" to ${edge}`)).toEqual({ verb: "scroll", at: { name: "List" }, edge });
+    expect(act(`scroll "List" to "bottom"`)).toEqual({ verb: "scroll", at: { name: "List" }, until: { name: "bottom" } });
+    expect(act(`scroll "List" to button "Sa…" #2`)).toMatchObject({ until: { name: "Sa", starts: true, kind: "button", nth: 2 } });
+    expect(fault(`scroll "List" to`).error).toBe(`scroll needs more: scroll "List" 0,300, or scroll "List" to bottom`);
+    expect(fault(`scroll "List" to 7`, "s1").error).toContain("put a number as a name in quotes");
+    expect(fault(`scroll "List" to bottom now`).error).toContain("Too much on this line");
   });
 
   test("wait and pause", () => {
@@ -164,7 +201,7 @@ describe("parseSteps", () => {
 
   test("one bad line refuses all, with its number in the text", () => {
     const got = fault(`click "A"\nclick "B"\nclick "C"\n  # note\n\nclik "D"`);
-    expect(got).toEqual({ ok: false, line: 6, error: `Unknown step "clik". Steps are: app, click, double, right, hover, fill, type, key, check, uncheck, select, caret, set, pick, menu, scroll, drag, draw, wait.` });
+    expect(got).toEqual({ ok: false, line: 6, error: `Unknown step "clik". Steps are: app, click, double, triple, right, middle, hover, fill, type, key, check, uncheck, select, caret, set, pick, menu, scroll, drag, draw, wait.` });
     expect(fault(`click Save now`).error).toBe(`Too much on this line after "Save". Put a text with spaces in quotes.`);
     expect(fault("toString x").error).toStartWith("Unknown step");
   });
@@ -180,6 +217,10 @@ describe("parseSteps", () => {
     const behind = (text: string, snap?: string) => parseSteps(text, { behind: "Safari", snap, readSvg: noFile });
     const good = `click "A"\nright "A"\ncheck "A"\nuncheck "A"\nfill "A" "b"\ntype "b"\nkey cmd+s\nscroll "A" 0,30\nwait "A"\nwait gone "A"\nwait 1s`;
     expect(behind(good)).toEqual({ ok: true, steps: steps(good) });
+    const also = `key down x3\nscroll "A" to bottom\nscroll "A" to "B"`;
+    expect(behind(also)).toEqual({ ok: true, steps: steps(also) });
+    for (const line of [`triple "A"`, `middle "Link"`, `click "A" --hold ctrl`, `click "A" --for 1s`, "key space --for 1s", `scroll "A" 0,30 --hold cmd`])
+      expect([line, behind(line)]).toEqual([line, { ok: false, line: 1, error: only }]);
     for (const line of [`app "Mail"`, `double "A"`, `hover "A"`, `drag "A" to "B"`, `draw "M0 0L9 9" in "A"`, `draw "M0 0L9 9"`, "draw @no.svg", "drag", `click "A" --hold shift`, "click 3,4", "fill 3,4 x", "scroll 3,4 0,30"])
       for (const snap of [undefined, "s1"]) expect([line, behind(`click "A"\n${line}`, snap)]).toEqual([line, { ok: false, line: 2, error: only }]);
     const numbers = "click 12\nfill 12 x\nscroll 12 0,30";

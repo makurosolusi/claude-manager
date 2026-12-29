@@ -1,5 +1,6 @@
-// The acts on text and controls (set, select, pick, choose): what they may hold, and which helper and server know them. Pure.
-import { type Act, type Needs, SPEAKS, type Step, TEXT_MAX } from "./desktop.types.ts";
+// The acts on text and controls (set, select, pick, choose): what they may hold, and which helper and server know them and the
+// newer pointer and key fields. Pure.
+import { type Act, type Edge, type Needs, SPEAKS, type Step, TEXT_MAX } from "./desktop.types.ts";
 import { tidy } from "./desktop.words.ts";
 
 export const OLD_DASHBOARD = "The dashboard is older than this command. Update claude-manager. Nothing was done.";
@@ -9,7 +10,20 @@ const CONTROLS = ["set", "select", "pick", "choose"] as const;
 type Control = Extract<Act, { verb: (typeof CONTROLS)[number] }>;
 export const isControl = <T extends { verb?: unknown }>(act: T): act is T & { verb: Control["verb"] } => (CONTROLS as readonly unknown[]).includes(act.verb);
 
-const isNew = (step: Step | Needs): boolean => step.do === "needs" || (step.do === "act" && isControl(step.act));
+export const EDGES: ReadonlySet<string> = new Set<string>(["top", "bottom", "left", "right"] satisfies Edge[]);
+
+/** Whether a helper or server that speaks only 1 does not know this act, or one of its fields or values. */
+export function isNewAct(act: { verb?: unknown; [field: string]: unknown }): boolean {
+  if (isControl(act)) return true;
+  const { verb, button, count, ms, hold, pauseMs, times, edge, until } = act;
+  const given = (...fields: unknown[]) => fields.some((f) => f !== undefined);
+  const ctrl = Array.isArray(hold) && hold.includes("ctrl");
+  if (verb === "click") return button === "middle" || count === 3 || given(ms) || ctrl;
+  if (verb === "drag") return given(pauseMs) || ctrl;
+  if (verb === "scroll") return given(edge, until, hold);
+  return verb === "key" && given(times, ms);
+}
+const isNew = (step: Step | Needs): boolean => step.do === "needs" || (step.do === "act" && isNewAct(step.act));
 /** Whether a helper that speaks only 1 cannot do this list. Read from the steps too: what a caller says about them is not trusted. */
 export const needsNew = (steps: (Step | Needs)[]): boolean => steps.some(isNew);
 /** The list as it is sent: with `needs` first only when it uses something an older server does not know. */

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { badControl, goalOf, isAppleMenu, isControl, OLD_DASHBOARD } from "./desktop.controls.ts";
+import { badControl, EDGES, goalOf, isAppleMenu, isControl, OLD_DASHBOARD } from "./desktop.controls.ts";
 import { POINTS_MAX, STROKES_MAX } from "./desktop.path.ts";
 import { SPEAKS, TEXT_MAX, type Act, type Agent, type AskDetail, type Hold, type Kind, type Point, type Probe, type Target, type Verdict } from "./desktop.types.ts";
 import { isOtherRisk, isVague, riskOf, tidy } from "./desktop.words.ts";
@@ -51,14 +51,37 @@ const areNumbers = (v: unknown, n: number): v is number[] => Array.isArray(v) &&
 /** `fill` clicks a field and types into it: every rule about typed text holds for both. */
 const typing = <T extends { verb?: unknown }>(act: T): act is T & { verb: "type" | "fill" } => act.verb === "type" || act.verb === "fill";
 
-const HOLDS: Record<Hold, true> = { shift: true, alt: true, cmd: true };
+const HOLDS: Record<Hold, true> = { shift: true, alt: true, cmd: true, ctrl: true };
+const TIMES_MIN = 2, TIMES_MAX = 50, HELD_MIN_MS = 100, HELD_MAX_MS = 10_000;
+
+/** A left click, once, not held: what ctrl, check and uncheck go with. */
+const isPlainClick = (act: Record<string, unknown>) => act.verb === "click" && (act.button ?? "left") === "left" && (act.count ?? 1) === 1 && act.ms === undefined;
 
 function badHold(act: Record<string, unknown>): string | null {
-  const { hold } = act;
+  const { hold, button } = act;
   if (hold === undefined) return null;
-  if (act.verb !== "click" && act.verb !== "drag") return "--hold works only with click and drag.";
-  if (!Array.isArray(hold) || !hold.every((h) => typeof h === "string" && Object.hasOwn(HOLDS, h)) || new Set(hold).size !== hold.length) return "--hold takes shift, alt or cmd, each once.";
-  return hold.length && act.button === "right" ? "--hold does not work with a right click." : null;
+  if (act.verb !== "click" && act.verb !== "drag" && act.verb !== "scroll") return "--hold works only with click, drag and scroll.";
+  if (!Array.isArray(hold) || !hold.every((h) => typeof h === "string" && Object.hasOwn(HOLDS, h)) || new Set(hold).size !== hold.length) return "--hold takes shift, alt, cmd or ctrl, each once.";
+  if (hold.length && (button === "right" || button === "middle")) return "--hold does not work with a right or middle click.";
+  return hold.includes("ctrl") && act.verb !== "scroll" && !isPlainClick(act) ? "ctrl goes with a plain click or a scroll only: it is a right click." : null;
+}
+
+/** How often or how long, which only a click and a key may say. */
+function badRepeat(act: Record<string, unknown>): string | null {
+  const { verb, ms, times, pauseMs } = act;
+  if (ms !== undefined && !within(ms, HELD_MIN_MS, HELD_MAX_MS)) return `A button or key is held ${HELD_MIN_MS} ms to ${HELD_MAX_MS / 1000} s.`;
+  if (times !== undefined && !within(times, TIMES_MIN, TIMES_MAX)) return `A key is pressed ${TIMES_MIN} to ${TIMES_MAX} times, such as key right x5.`;
+  if (times !== undefined && ms !== undefined) return "Give a key either x5 or --for, not both.";
+  if (pauseMs !== undefined && !within(pauseMs, 1, PAUSE_MAX_MS)) return `A drag pauses 1 ms to ${PAUSE_MAX_MS / 1000} s.`;
+  return verb === "click" && ms !== undefined && ((act.button ?? "left") !== "left" || (act.count ?? 1) !== 1) ? "Press and hold is a single left click." : null;
+}
+
+function badScroll(act: Record<string, unknown>): string | null {
+  const { dx, dy, edge, until } = act;
+  if ([dx ?? dy, edge, until].filter((way) => way !== undefined).length > 1) return "Scroll by dx,dy, to an edge or to a name: one of them.";
+  if (edge !== undefined) return typeof edge === "string" && EDGES.has(edge) ? null : "An edge is top, bottom, left or right.";
+  if (until !== undefined) return badNamed(until);
+  return Number.isFinite(dx) && Number.isFinite(dy) && (dx !== 0 || dy !== 0) ? null : "--by needs two numbers dx,dy that are not both 0.";
 }
 
 function badStrokes(strokes: unknown): string | null {
@@ -77,7 +100,7 @@ function badStrokes(strokes: unknown): string | null {
 export function badInput(act: unknown): string | null {
   if (!isRecord(act) || !isVerb(act.verb)) return UNKNOWN_ACTION;
   if (!isFilled(act.snap)) return "--snap is missing: run `desktop see` and use its id.";
-  const hold = badHold(act);
+  const hold = badHold(act) ?? badRepeat(act);
   if (hold) return hold;
   if (typing(act)) {
     if (typeof act.text !== "string") return "The text to type is missing.";
@@ -92,12 +115,11 @@ export function badInput(act: unknown): string | null {
   if (at || act.verb === "hover") return at;
   if (isControl(act)) return badControl(act);
   if (act.verb === "drag") return badPoint(act.to, "--to");
-  if (act.verb === "scroll") {
-    const { dx, dy } = act;
-    return Number.isFinite(dx) && Number.isFinite(dy) && (dx !== 0 || dy !== 0) ? null : "--by needs two numbers dx,dy that are not both 0.";
-  }
-  if (act.button !== undefined && act.button !== "left" && act.button !== "right") return "The button is left or right.";
-  return act.count === undefined || act.count === 1 || act.count === 2 ? null : "The click count is 1 or 2.";
+  if (act.verb === "scroll") return badScroll(act);
+  const { button = "left", count: times = 1 } = act;
+  if (button !== "left" && button !== "right" && button !== "middle") return "The button is left, right or middle.";
+  if (times !== 1 && times !== 2 && times !== 3) return "The click count is 1, 2 or 3.";
+  return (button === "middle" && times !== 1) || (button === "right" && times === 3) ? "Three clicks are left clicks, and a middle click goes once." : null;
 }
 
 // ---- a list of steps ----
@@ -134,7 +156,7 @@ function badStepAct({ act, set }: Record<string, unknown>, hasSnap: boolean): st
   // The places are checked; the rest is judged by the rules of a single command.
   const bad = badInput({ ...act, snap: "checked", at: { ref: 0 }, to: { ref: 0 } });
   if (bad || set === undefined) return bad;
-  const plain = act.verb === "click" && act.button !== "right" && act.count !== 2 && !(act.hold as Hold[] | undefined)?.length;
+  const plain = isPlainClick(act) && !(act.hold as Hold[] | undefined)?.length;
   return typeof set === "boolean" && plain ? null : "check and uncheck are a plain click.";
 }
 
@@ -166,7 +188,8 @@ function needsFront({ do: does, act }: Record<string, unknown>): boolean {
   if (does === "app" || does === "draw") return true;
   if (does !== "act" || !isRecord(act)) return false;
   const pixel = isRecord(act.at) && "px" in act.at;
-  return act.verb === "hover" || act.verb === "drag" || act.verb === "draw" || act.count === 2 || (Array.isArray(act.hold) && act.hold.length > 0) || pixel;
+  const pointer = act.count === 2 || act.count === 3 || act.button === "middle" || act.ms !== undefined; // ms: a held button or key
+  return act.verb === "hover" || act.verb === "drag" || act.verb === "draw" || pointer || (Array.isArray(act.hold) && act.hold.length > 0) || pixel;
 }
 
 function badStep(step: Record<string, unknown>, hasSnap: boolean): string | null {
@@ -234,13 +257,15 @@ export function askKey(agent: Agent, act: Act, probe: Probe): string {
   const name = nameOf(t);
   const input = typing(act) ? act.text : act.verb === "key" ? act.keys : "";
   const click = act.verb === "click" ? [act.button ?? "left", act.count ?? 1] : null;
-  const hold = act.verb === "click" || act.verb === "drag" ? [...(act.hold ?? [])].sort() : [];
+  const hold = "hold" in act ? [...(act.hold ?? [])].sort() : [];
+  // How often, how long and where to: a yes for one press never covers five, nor a click a hold.
+  const { times, ms, pauseMs, edge, until } = act as { times?: number; ms?: number; pauseMs?: number; edge?: string; until?: unknown };
   // With a place the points count from its corner, without one they are pixels: the same numbers draw elsewhere.
   const drawing = act.verb === "draw" ? sha256([!!act.at, act.strokes]) : null;
   const goal = isControl(act) ? goalOf(act) : null;
   const to = probe.to ? [probe.to.role, nameOf(probe.to), probe.to.trash, probe.to.context] : null;
   // Two elements can look alike: the spot tells them apart, and stays the same in a new look.
-  const parts = [agent.id, probe.bundleId, act.verb, t.role, t.subrole, name, t.help, t.context, probe.effect ?? null, input, click, to, probe.spot, hold, probe.on ?? null, drawing, goal];
+  const parts = [agent.id, probe.bundleId, act.verb, t.role, t.subrole, name, t.help, t.context, probe.effect ?? null, input, click, to, probe.spot, hold, probe.on ?? null, drawing, goal, times ?? null, ms ?? null, pauseMs ?? null, edge ?? null, until ?? null];
   return sha256(parts);
 }
 
@@ -387,7 +412,7 @@ const isQuestion = (context: string[]): boolean =>
 
 function isClearingCalculator(act: Act, p: Probe, lean: Lean): boolean {
   const t = p.target, effect = tidy(p.effect ?? "");
-  if (p.bundleId.toLowerCase() !== CALCULATOR_ID || act.verb !== "click" || act.button === "right" || act.hold?.length || p.to) return false;
+  if (p.bundleId.toLowerCase() !== CALCULATOR_ID || act.verb !== "click" || isMenuClick(act) || act.hold?.length || p.to) return false;
   if (kind(t.role) !== "button" || !CALCULATOR_CLEARS.has(nameOf(t).toLowerCase()) || riskOf([effect]) || isOtherRisk(effect)) return false;
   if (t.row?.length) return false; // an entry of the history, which it would delete
   lean.around = true;
@@ -404,10 +429,14 @@ function unnamed(act: Act, probe: Probe): Verdict {
   return { ask: "unnamed", name: "an unnamed control" };
 }
 
+/** A right click, also as ctrl-click: it opens the element's menu. */
+const isMenuClick = (act: Extract<Act, { verb: "click" }>): boolean => act.button === "right" || !!act.hold?.includes("ctrl");
+
 /** False where the action does nothing by itself, so the element's own words say nothing about it. */
 function namesCount(act: Act, t: Target): boolean {
   if (act.verb === "scroll") return false;
-  if (act.verb === "click") return act.button === "right" || !isTextField(t);
+  // In a text field a plain, double or triple click only places the caret or marks text.
+  if (act.verb === "click") return isMenuClick(act) || act.button === "middle" || act.ms !== undefined || !isTextField(t);
   if (typing(act)) return NEWLINE_RE.test(act.text) || !isTextField(t);
   if (act.verb !== "key") return !isPickInList(act, t);
   const keys = parseKeys(act.keys)!, { mods, key } = keys;
@@ -515,7 +544,9 @@ const shownText = (text: string): string =>
 /** The held keys and what they are held for, such as "cmd+click". */
 const heldFor = (hold: readonly string[], how: string): string => [...[...hold].sort(), how].join("+");
 
-/** What a question says besides the name: the typed or selected text, the value, rows or menu path, the shortcut, the held keys or where a drag ends. */
+const heldTime = (ms: number | undefined): string => (ms === undefined ? "" : `, ${ms / 1000} s`);
+
+/** What a question says besides the name: the typed or selected text, the value, rows or menu path, the shortcut, the kind of click, the held keys, how often or how long, or where a drag ends. */
 export function detailOf(act: Act, probe: Probe): AskDetail | undefined {
   if (probe.target.secure || probe.to?.secure) return undefined;
   if (typing(act)) return { kind: "text", text: shownText(act.text) };
@@ -524,14 +555,16 @@ export function detailOf(act: Act, probe: Probe): AskDetail | undefined {
   if (act.verb === "pick") return { kind: "value", text: act.rows.map((r) => (act.rows.length > 1 ? `“${shownText(r)}”` : shownText(r))).join(", ") };
   if (act.verb === "choose") return { kind: "value", text: act.path.map(shownText).join(" > ") };
   if (act.verb === "key") {
+    if (act.times !== undefined || act.ms !== undefined) return { kind: "keys", text: `${act.keys}${act.times === undefined ? heldTime(act.ms) : ` ×${act.times}`}` };
     // Left out when the question's name already is this shortcut.
     const asked = judge(act, probe, new Set(), { id: "", name: "" });
     const named = "ask" in asked && JSON.stringify(parseKeys(asked.name)) === JSON.stringify(parseKeys(act.keys));
     return named ? undefined : { kind: "keys", text: act.keys };
   }
   if (act.verb === "click") {
-    const how = act.button === "right" ? "right click" : act.count === 2 ? "double click" : "click";
-    return act.hold?.length ? { kind: "keys", text: heldFor(act.hold, how) } : undefined;
+    const how = act.button === "right" ? "right click" : act.button === "middle" ? "middle click" : act.count === 3 ? "triple click" : act.count === 2 ? "double click" : "click";
+    const worth = act.button === "middle" || act.count === 3 || act.ms !== undefined || !!act.hold?.length;
+    return worth ? { kind: "keys", text: heldFor(act.hold ?? [], how) + heldTime(act.ms) } : undefined;
   }
   if (act.verb !== "drag" || !probe.to) return undefined;
   const end = cutName(nameOf(probe.to) || (probe.to.trash ? "Trash" : probe.to.role));

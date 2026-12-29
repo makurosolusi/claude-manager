@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { HelperError } from "../src/desktop/desktop.client.ts";
+import { OLD_HELPER, withNeeds } from "../src/desktop/desktop.controls.ts";
+import { parseSteps } from "../src/desktop/desktop.steps.ts";
 import { type DesktopDeps, desktopAppPath, disableDesktop, enableDesktop } from "../src/desktop/desktop.install.ts";
 import type { Act, AgentCall, Grants, Probe, Reason } from "../src/desktop/desktop.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
@@ -501,6 +503,44 @@ test("the connection ends during an action: refused as helper, never sent again,
   expect(r.rig.connects).toBe(2);
   expect(why(await act(r, click(snap)))).toBe("see-first");
   expect(why(await act(r, click(await see(r))))).toBe("held");
+});
+
+test("the helper dies while a drag is open: a new connection is made at once, which lets go of the button", async () => {
+  const r = makeRig();
+  r.rig.probe = { ...probeOf("Item"), to: probeOf("Folder").target };
+  const snap = await see(r);
+  r.rig.on.act = () => (r.rig.die(), NEVER);
+  expect(why(await act(r, { verb: "drag", snap, at: { ref: 1 }, to: { ref: 2 } }))).toBe("helper");
+  await settle(); // no time passes
+  expect([r.rig.count("act"), r.rig.connects]).toEqual([1, 2]);
+});
+
+test("a helper that speaks 1 gets no act with a newer field, and an older act as ever", async () => {
+  const r = makeRig();
+  const snap = await see(r);
+  for (const more of [{ count: 3 }, { button: "middle" }, { ms: 500 }, { hold: ["ctrl"] }] as const) {
+    const got = await act(r, { verb: "click", snap, at: { ref: 1 }, ...more } as Act);
+    expect(got).toEqual({ ok: false, refused: "helper", message: OLD_HELPER });
+  }
+  for (const line of [`key right x5`, `scroll "List" to bottom`, `scroll "List" to "Name"`, `scroll "List" 0,9 --hold cmd`, `drag "a" to "b" --pause 1s`, `key space --for 2s`]) {
+    const read = parseSteps(`click "Reload"\n${line}`, { readSvg: () => "" });
+    if (!read.ok) throw new Error(read.error);
+    expect(await r.broker.agent({ agent: A, do: "run", steps: withNeeds(read.steps) })).toEqual({ ok: false, refused: "helper", message: OLD_HELPER });
+  }
+  expect([r.rig.count("act"), r.rig.count("find"), r.rig.count("probe")]).toEqual([0, 0, 0]);
+  expect(await act(r, click(snap))).toEqual({ ok: true });
+});
+
+test("a list without a newer field goes out as before, without needs", () => {
+  const read = parseSteps(`click "A"\ndouble "A" --hold cmd\nkey cmd+s\nscroll "L" 0,300\ndrag "a" to "b" --hold alt`, { readSvg: () => "" });
+  if (!read.ok) throw new Error(read.error);
+  expect(JSON.stringify(withNeeds(read.steps).map((s) => (s.do === "act" ? s.act : s)))).toBe(JSON.stringify([
+    { verb: "click", at: { name: "A" }, button: "left", count: 1 },
+    { verb: "click", at: { name: "A" }, button: "left", count: 2, hold: ["cmd"] },
+    { verb: "key", keys: "cmd+s" },
+    { verb: "scroll", at: { name: "L" }, dx: 0, dy: 300 },
+    { verb: "drag", at: { name: "a" }, to: { name: "b" }, hold: ["alt"] },
+  ]));
 });
 
 test("a failure the helper answered is told in its own words; silence is not", async () => {
@@ -1308,7 +1348,7 @@ test("the card says what the page says, in both languages", () => {
   ] as const;
   for (const [verb, lang, named, nameless] of rows) expect(["X", ""].map((name) => askTitle({ verb, name, app: "Safari" }, lang))).toEqual([named, nameless]);
   expect([detailLine({ kind: "text", text: "halo" }, "en"), detailLine({ kind: "text", text: "halo" }, "id")]).toEqual(["Text: “halo”", "Teks: “halo”"]);
-  expect([detailLine({ kind: "keys", text: "cmd+s" }, "id"), detailLine({ kind: "to", text: "Trash" }, "id")]).toEqual(["Shortcut: cmd+s", "Ke: Trash"]);
+  expect([detailLine({ kind: "keys", text: "cmd+s" }, "id"), detailLine({ kind: "to", text: "Trash" }, "id")]).toEqual(["Cara: cmd+s", "Ke: Trash"]);
 });
 
 const typing = (snap: string, text: string): Act => ({ verb: "type", snap, text });

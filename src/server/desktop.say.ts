@@ -13,7 +13,7 @@ const CARD = words(
     bare: { type: "Type", fill: "Type", hover: "Point", draw: "Draw", set: "Set a control", select: "Select text", pick: "Choose" } as Partial<Record<Act["verb"], string>>,
     question: (verb: string, name: string, app: string) => `${verb} "${name}" in ${app}?`,
     nameless: (verb: string, app: string) => `${verb} in ${app}?`,
-    detail: { text: "Text", keys: "Shortcut", to: "To", value: "Choice" } satisfies Record<AskDetail["kind"], string>,
+    detail: { text: "Text", keys: "How", to: "To", value: "Choice" } satisfies Record<AskDetail["kind"], string>,
     allow: "Let agents use this Mac again?",
   },
   {
@@ -21,7 +21,7 @@ const CARD = words(
     bare: { type: "Ketik", fill: "Ketik", hover: "Arahkan", draw: "Gambar", set: "Atur kontrol", select: "Pilih teks", pick: "Pilih" },
     question: (verb, name, app) => `${verb} "${name}" di ${app}?`,
     nameless: (verb, app) => `${verb} di ${app}?`,
-    detail: { text: "Teks", keys: "Shortcut", to: "Ke", value: "Pilihan" },
+    detail: { text: "Teks", keys: "Cara", to: "Ke", value: "Pilihan" },
     allow: "Izinkan agent memakai Mac ini lagi?",
   },
 );
