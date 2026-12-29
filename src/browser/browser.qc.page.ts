@@ -57,7 +57,7 @@ function qcPage(key: symbol, checks: QcChecks): QcPage {
   const LOAD_MS = 5000;
   const QUIET_MS = 120;
   /** The first screen of a page that goes on loading must stand still for this long. */
-  const STILL_MS = 400;
+  const STILL_MS = 250;
   /** The browser's list of loaded files ends at this many. */
   const FILES_MAX = 250;
   /** Comes after every timer of the page that is due by now, also a "0 ms" one, which the browser holds back for up to 4 ms. */
@@ -171,7 +171,7 @@ function qcPage(key: symbol, checks: QcChecks): QcPage {
           await pause(TURN_MS);
           if (isCalm()) return { still: true, lacks: isOver && (lacking() || (empty && !complete)) };
         }
-        if (isOver) return { still: performance.now() - moved >= QUIET_MS, lacks: lacking() || (empty && !complete) };
+        if (isOver) return { still: false, lacks: lacking() || (empty && !complete) };
       }
     } finally {
       watch.disconnect();
