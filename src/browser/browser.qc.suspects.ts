@@ -49,6 +49,8 @@ export function qcSuspects(names: boolean, over: PageOver | null, onTop: (el: El
   const PICTURE_TEXTS_MAX = 40;
   const TEXT_MAX = 2000; // PAGE_TEXT_MAX of browser.qc.text.ts
   const NAMES_MAX = 200;
+  /** So many boxes are read, over all texts placed freely, to tell what lies under them. */
+  let boxesLeft = 20_000;
   /** Rounded colours may differ a little from axe's. */
   const SLACK = 0.01;
   type Rgba = readonly [number, number, number, number];
@@ -102,14 +104,33 @@ export function qcSuspects(names: boolean, over: PageOver | null, onTop: (el: El
     behind.set(el, back);
     return back;
   };
-  /** All that decides the colour behind it where `backOf` cannot tell; what is placed freely may lie on something else at each size. */
+  const isSolid = (s: CSSStyleDeclaration) => rgba(s.backgroundColor)[3] === 1 && s.opacity === "1";
+  /** What is painted under something placed freely, down to the solid parent that holds all of it; the width where that is too much to tell. */
+  const underOf = (el: Element): string => {
+    const at = el.getBoundingClientRect();
+    const holds = (r: DOMRect) => r.left <= at.left && r.top <= at.top && r.right >= at.right && r.bottom >= at.bottom;
+    let base = parentOf(el);
+    while (base && !(isSolid(getComputedStyle(base)) && holds(base.getBoundingClientRect()))) base = parentOf(base);
+    base ??= document.documentElement;
+    const all = [base, ...base.querySelectorAll("*")];
+    if ((boxesLeft -= all.length) < 0) return `@${innerWidth}`;
+    return all.map((e, i) => {
+      const r = e.getBoundingClientRect();
+      if (el.contains(e) || r.left >= at.right || r.top >= at.bottom || r.right <= at.left || r.bottom <= at.top) return "";
+      if (e.shadowRoot) return `@${innerWidth}`;
+      const s = getComputedStyle(e);
+      const picture = s.backgroundImage !== "none" || e.matches("img,video,canvas,svg");
+      return (picture || rgba(s.backgroundColor)[3] > 0) && seen(e) ? `${i}${picture}${s.backgroundColor}${s.opacity}${s.zIndex}` : "";
+    }).join("");
+  };
+  /** All that decides the colour behind it where `backOf` cannot tell. */
   const grounds = new Map<Element | null, string>([[null, ""]]);
   const groundOf = (el: Element | null): string => {
     let ground = grounds.get(el);
     if (ground === undefined) {
       const s = getComputedStyle(el!);
-      const free = s.position === "absolute" || s.position === "fixed" ? `@${innerWidth}` : "";
-      ground = `${s.backgroundColor}${s.opacity}${s.filter}${s.mixBlendMode}${free};${rgba(s.backgroundColor)[3] === 1 && s.opacity === "1" ? "" : groundOf(parentOf(el!))}`;
+      const free = s.position === "absolute" || s.position === "fixed" ? underOf(el!) : "";
+      ground = `${s.backgroundColor}${s.opacity}${s.filter}${s.mixBlendMode}${free};${isSolid(s) ? "" : groundOf(parentOf(el!))}`;
       grounds.set(el, ground);
     }
     return ground;

@@ -61,13 +61,15 @@ async function openForCheck(url: string, io: BrowserIo): Promise<string> {
   return (await openSession({ url, task: "page check" }, io.caller, io.deps)).id;
 }
 
-/** Closes the check's own browser when the command is ended from outside too, as by the time limit of whoever ran it. */
-function closeWhenEnded(id: string, io: BrowserIo): () => void {
-  const end = (signal: NodeJS.Signals) => void closeTemporary(id, io).finally(() => process.exit(128 + constants.signals[signal]));
-  for (const s of ENDINGS) process.once(s, end);
-  return () => {
-    for (const s of ENDINGS) process.off(s, end);
-  };
+/**
+ * Hears that the command is ended from outside, as by the time limit of whoever ran it. The step that runs is then the last,
+ * so that the page is put back and the check's own browser closed; `code` is the exit code, undefined while nothing came.
+ */
+function hearEnding(): { code(): number | undefined; off(): void } {
+  let code: number | undefined;
+  const end = (signal: NodeJS.Signals) => void (code ??= 128 + constants.signals[signal]);
+  for (const s of ENDINGS) process.on(s, end);
+  return { code: () => code, off: () => ENDINGS.forEach((s) => process.off(s, end)) };
 }
 
 /** Closes the check's own browser, unless the owner is needed there or holds it; true when it was closed. */
@@ -86,16 +88,18 @@ async function closeTemporary(id: string, io: BrowserIo): Promise<boolean> {
 export async function runQcCommand(args: string[], io: BrowserIo): Promise<number> {
   const o = readArgs(args);
   const start = performance.now();
-  const target = await sessionFor(o.url, o.session, io);
-  const settled = target.temporary ? closeWhenEnded(target.id, io) : undefined;
+  const ending = hearEnding();
+  let target: Target | undefined;
   let code: number | undefined;
   let closed = false;
   try {
-    code = await checkIn(target, o, start, io);
+    target = await sessionFor(o.url, o.session, io);
+    code = await checkIn(target, { ...o, isEnded: () => ending.code() !== undefined }, start, io);
   } finally {
-    if (target.temporary) closed = await closeTemporary(target.id, io);
-    settled?.();
+    if (target?.temporary) closed = await closeTemporary(target.id, io);
+    ending.off();
   }
+  if (ending.code() !== undefined) return ending.code()!;
   const say = io[o.json ? "err" : "out"];
   if (closed && code === 0) say(`Checked in a browser of its own, closed again. To go on there: claude-manager browser open ${addressOf(o.url!)}`);
   if (target.other) say(`To check in ${target.other}, which is on this site: add --session ${target.other}`);
@@ -103,12 +107,12 @@ export async function runQcCommand(args: string[], io: BrowserIo): Promise<numbe
 }
 
 /** Runs the check in the target session and says what it found. */
-async function checkIn({ id, temporary: opened }: Target, o: ReturnType<typeof readArgs>, start: number, io: BrowserIo): Promise<number> {
+async function checkIn({ id, temporary: opened }: Target, o: ReturnType<typeof readArgs> & { isEnded(): boolean }, start: number, io: BrowserIo): Promise<number> {
   mkdirSync(shotsDir(), { recursive: true });
   // The name starts with "qc", so `browser shot` never takes one of these for the shot before.
   const base = join(shotsDir(), `qc-${id}-${new Date(io.deps.now()).toISOString().replace(/[:.]/g, "-")}`);
   const fileOf = (theme: Theme, size: SizeName) => `${base}-${theme}-${size}.png`;
-  const r = await runQc(id, { url: o.url, opened, sizes: o.sizes, themes: o.themes, picture: o.pictures ? fileOf : null }, io.caller, io.deps);
+  const r = await runQc(id, { url: o.url, opened, sizes: o.sizes, themes: o.themes, picture: o.pictures ? fileOf : null, isEnded: o.isEnded }, io.caller, io.deps);
   const run = r.run;
   const isSeen = (theme: Theme, size: SizeName) => !!run?.views.some((v) => v.theme === theme && v.size === size);
   for (const theme of o.themes) for (const size of o.sizes) if (!isSeen(theme, size)) rmSync(fileOf(theme, size), { force: true });

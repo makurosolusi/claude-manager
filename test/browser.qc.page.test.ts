@@ -112,6 +112,12 @@ describe.skipIf(!chrome)("browser qc (real Chrome)", () => {
     expect(a.notChecked).toEqual([]);
   }, SLOW_MS);
 
+  test("a pale text and a nameless button that only a phone shows are told with the phone, also a text over another panel there", async () => {
+    const a = await check("/only-phone", "--theme", "light");
+    expect(a.notChecked).toEqual([]);
+    expect(a.findings.map((f) => [f.kind, f.name, f.sizes]).sort()).toEqual([["contrast", "p.free", ["phone"]], ["contrast", "p.hint", ["phone"]], ["name", "button.menu", ["phone"]]]);
+  }, SLOW_MS);
+
   test("a button under a fixed bar is covered only when no scroll frees it", async () => {
     expect(kinds(await check("/free", "--theme", "light"))).toEqual([]);
     const stuck = await check("/stuck", "--theme", "light");

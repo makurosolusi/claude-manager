@@ -44,6 +44,8 @@ export interface QcOpts {
   themes: Theme[];
   /** Where the picture of a view goes; null for none. */
   picture: ((theme: Theme, size: SizeName) => string) | null;
+  /** True once the command was ended from outside: then only the put-back runs, as after a takeover. */
+  isEnded?(): boolean;
 }
 
 /** `screen` is "width x height" as it was measured, "412x923" for a real phone's. */

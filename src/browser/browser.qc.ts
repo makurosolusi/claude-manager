@@ -66,8 +66,10 @@ async function runClaimed(id: string, o: QcOpts, caller: Caller, deps: BrowserDe
   let stop = null as QcStop | null;
   const run: BrowserDeps["run"] = async (argv, stdin, opts) => {
     if (argv[2] !== "qc") return deps.run(argv, stdin, opts);
+    // A takeover waits for a running verb, and this one is long: it clicks nothing and looks for him between its steps.
+    updateSession(id, (s) => void (s.acting = null));
     try {
-      return await check(guarded(id, deps.run, caller), o);
+      return await check(guarded(id, deps.run, caller, o.isEnded), o);
     } catch (e) {
       if (!(e instanceof QcStop)) throw e;
       stop = e;

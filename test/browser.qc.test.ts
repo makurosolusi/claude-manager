@@ -300,7 +300,7 @@ describe("browser qc: what is said", () => {
     const run = runOf([]);
     const sheet = { path: "/x/qc-sheet.jpg", tokens: 1500 };
     expect(reportLines(run, [], 1, sheet)).toContain("Picture of the first screen of all 6 views (1,500 tokens): /x/qc-sheet.jpg");
-    expect(BROWSER_RULES.join("\n")).toContain("layout is judged on the whole page, the picture shows only the first screen. With an address it uses your open browser only when that is on the same site");
+    expect(BROWSER_RULES.join("\n")).toContain("layout is judged on the whole page, the picture shows only the first screen. An address is checked in a browser of its own that it closes again; add `--session <id>` to check in one that is open");
   });
 });
 

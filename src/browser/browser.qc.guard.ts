@@ -25,8 +25,9 @@ export interface QcRig { id: string; run: Run; putBack: Run; check(): void }
 /** These never touch the page: while an address has not answered, any other command would hang. */
 const PAGELESS = new Set(["open", "network"]);
 
-export function guarded(id: string, run: Run, caller: Caller): QcRig {
+export function guarded(id: string, run: Run, caller: Caller, isEnded?: () => boolean): QcRig {
   const check = () => {
+    if (isEnded?.()) throw new QcStop({ code: 1, out: "", err: "qc: the check was ended from outside." }, "ended from outside");
     const rec = readSession(id);
     if (rec?.control === "owner") throw new QcStop({ code: PAUSED_EXIT, out: "", err: pausedMessage(id) }, "paused");
     // execVerb took the note of an earlier hand-back before the check began: this one is new.

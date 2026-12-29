@@ -27,6 +27,11 @@ const CLEAN = `${head()}<main><p>Some text with <a href="#x">a small link</a> in
 <p style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${"A very long line that is cut on purpose. ".repeat(8)}</p>
 ${wideTable}<p style="padding:30px"><button class="icon" aria-label="Close">x</button></p><p><label>Name <input></label></p></main>`;
 
+/** Faults on a phone only: a colour, a button, and a text placed freely over a panel that is pale there. */
+const ONLY_PHONE = `${head(".menu{display:none}.panel{position:absolute;inset:0;background:#123}.free{position:absolute;left:10px;top:10px;margin:0;color:#fff}@media(max-width:600px){.menu{display:inline-block}.hint{color:#ccc;background:#fff}.panel{background:#eee}}")}<main>
+<p class="hint">Saved for later</p><button class="menu"><svg width="16" height="16"><rect width="16" height="16"/></svg></button>
+<div style="position:relative;height:60px"><div class="panel"></div><p class="free">Free words</p></div></main>`;
+
 /** A tile of two colours, as uneven as a photo. */
 const tile = (a: string, b: string) => `url(data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="${a}"/><circle cx="8" cy="8" r="5" fill="${b}"/></svg>`)})`;
 const hero = (background: string, style = "") => `${head()}<div style="padding:60px 16px;background-image:${background}"><h1 style="margin:0;color:#fff;${style}">Cheap holidays together</h1></div><main><p>Words</p></main>`;
@@ -60,6 +65,7 @@ const PAGES: Record<string, string> = {
   "/restless": leaves(`"/restless?"+Date.now()`),
   "/faults": FAULTS,
   "/clean": CLEAN,
+  "/only-phone": ONLY_PHONE,
   "/sideways": `${head()}${toolbar}<main><p>Words</p></main>`,
   "/faraway": `${head()}<div style="height:2500px"></div>${toolbar}`,
   "/noviewport": `<!doctype html><html lang="en"><head><title>Old page</title><link rel="icon" href="data:,"></head><body style="background:#fff;color:#111"><div style="width:600px">Wide words</div><p><button style="width:18px;height:18px;padding:0">a</button><button style="width:18px;height:18px;padding:0">b</button></p></body></html>`,

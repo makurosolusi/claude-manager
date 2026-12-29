@@ -7,7 +7,7 @@ import { DASHBOARD_REFUSED } from "../src/browser/browser.dashboard.ts";
 import { rememberSecrets } from "../src/browser/browser.mask.ts";
 import { shotsDir } from "../src/browser/browser.paths.ts";
 import { addressOf } from "../src/browser/browser.qc.report.ts";
-import { readSession, updateSession } from "../src/browser/browser.registry.ts";
+import { readSession, readSessions, updateSession } from "../src/browser/browser.registry.ts";
 import { useCommandRig } from "./browser/command.rig";
 import { answerStep, ok, suspect } from "./browser/qc.answers";
 
@@ -127,8 +127,15 @@ describe("browser qc: a size or theme that cannot be set", () => {
 
 describe("browser qc: the owner's rules hold during the check", () => {
   test.each([1, 2, 3, 4])("he takes over during batch %i: only the put-back runs, exit 75 with the usual text", async (n) => {
-    onBatch = async (now) => void (now === n && updateSession(ID, (s) => void Object.assign(s, { control: "owner", ownerSince: Date.now() })));
+    let waited = Infinity;
+    onBatch = async (now) => {
+      if (now !== n) return;
+      const start = performance.now();
+      await setControl(ID, "owner", "dashboard:1"); // as the dashboard does: it waits for a verb that runs
+      waited = performance.now() - start;
+    };
     expect(await t.run(["qc"])).toBe(75);
+    expect(waited).toBeLessThan(1000);
     expect(t.errs).toEqual([pausedMessage(ID)]);
     expect(t.said).toEqual([]);
     expect(batches).toHaveLength(Math.min(n + 1, 4)); // the fourth puts the page back itself
@@ -138,10 +145,22 @@ describe("browser qc: the owner's rules hold during the check", () => {
     expect(readSession(ID)!.checking).toBeNull();
   });
 
+  test("ended from outside: the page is put back, the check's own browser is closed, and nothing else of the process is touched", async () => {
+    const before = process.listeners("SIGTERM");
+    // Only the check's own listener hears it: one of the test's helpers would end this process.
+    onBatch = (now) => now === 2 ? process.listeners("SIGTERM").filter((l) => !before.includes(l)).forEach((l) => l("SIGTERM")) : undefined;
+    expect(await t.run(["qc"])).toBe(143);
+    expect(batches).toHaveLength(3);
+    expect(isPutBack(batches.at(-1)!)).toBe(true);
+    batches = [];
+    expect(await t.run(["qc", t.page(), "--no-picture"])).toBe(143);
+    expect(readSessions().map((s) => s.id)).toEqual([ID]);
+    expect(process.listeners("SIGTERM")).toEqual(before);
+  });
+
   test("he used it and gave it back meanwhile: what was seen is not told", async () => {
     onBatch = async (now) => {
       if (now !== 2) return;
-      updateSession(ID, (s) => void (s.acting = null));
       await setControl(ID, "owner", "cli");
       await setControl(ID, "agent", "cli");
     };
