@@ -49,7 +49,7 @@ export interface FeedOptions {
   /** Drive relay timing and its host `ui.drive.done` call; injectable for tests. */
   drive?: Pick<DriveRelayDeps, "done" | "timeoutMs" | "now">;
   /** Voice relay timing; injectable for tests. */
-  voice?: Pick<VoiceRelayDeps, "graceMs" | "now">;
+  voice?: Pick<VoiceRelayDeps, "times" | "now">;
 }
 
 /** How many recent clip ids are remembered: every manager feed carries the same broadcast, a tab must get it once. */
@@ -81,7 +81,7 @@ export function createFeeds(opts: FeedOptions = {}) {
   const voiceSeen = new Set<string>();
   // A drive op goes to one owner tab out of voiceTo (so a read-only dashboard gets none).
   const drive = createDriveRelay({ ...opts.drive, send: (ws, e) => send(ws, e), tabs: () => o.voiceTo() });
-  const voice = createVoiceRelay({ ...opts.voice, send: (ws, e) => send(ws, e), tabs: () => o.voiceTo() });
+  const voice = createVoiceRelay({ ...opts.voice, send: (ws, e) => send(ws, e) });
 
   function send(ws: Ws, frame: ServerFrame | VoiceModeEvent) {
     if (ws.readyState !== OPEN) return;
@@ -209,8 +209,8 @@ export function createFeeds(opts: FeedOptions = {}) {
     if (!global) connectGlobal((global = { stop: null, retry: null, delay: o.minMs }));
   }
 
-  function unwatchVoice(ws: Ws, code: number) {
-    voice.leave(ws, code);
+  function unwatchVoice(ws: Ws) {
+    voice.leave(ws);
     if (!watchers.delete(ws) || watchers.size > 0 || !global) return;
     if (global.retry) clearTimeout(global.retry);
     global.stop?.();

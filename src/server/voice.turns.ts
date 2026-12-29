@@ -1,0 +1,125 @@
+import type { BrowserClip } from "../voice/voice.types.ts";
+import type { Ws } from "./managers.hub.ts";
+
+// What the voice relay (voice.relay.ts) knows of the pages and of the replies being read. No clock, no socket.
+
+export type VoiceEvent = { type: "voice"; base?: number } & BrowserClip;
+
+/** A turn may still be a reply of 20,000 characters: one clip per sentence. */
+const KEPT_MAX = 512;
+const TURNS_MAX = 32;
+const CLIP_ID = /^[\w-]{1,64}$/;
+
+/** A dashboard page; it outlives its socket. */
+export interface Page {
+  id: string | null;
+  ws: Ws | null;
+  order: number;
+  /** It has said on this line what it can do. */
+  told: boolean;
+  /** Of an earlier build: it speaks without asking and never says it is done. */
+  old: boolean;
+  audio: boolean; visible: boolean; talk: boolean; on: boolean; paused: boolean; reading: boolean;
+  inputAt: number;
+  /** Its unanswered question. */
+  ask: number | null;
+  /** Not heard from by then, its reply goes to another page. */
+  alive: number;
+  /** It was not heard from in time, or said goodbye: nothing goes to it until it speaks up. */
+  away: boolean;
+  /** What it was reading went elsewhere, and it has not confirmed that it dropped it. */
+  moved: boolean;
+  /** Last told whether another page speaks; null: nothing said on this line. */
+  playing: boolean | null;
+}
+
+/** A reply turn, or one notice. */
+export interface Turn {
+  key: string;
+  /** Who has it; null: it waits here. */
+  page: Page | null;
+  /** Announced and not finished by its page. */
+  kept: VoiceEvent[];
+  end: VoiceEvent | null;
+  over: boolean;
+  /** Its last clip came, or was finished, at. */
+  at: number;
+  /** For a page that gets it from the middle it is a turn of its own, counted from `base`: there is no gap to wait for. */
+  name: string | null;
+  base: number;
+  sent: boolean;
+  /** Announced as this server started: an earlier one may have given it out, and a page takes no turn again that it dropped. */
+  early?: boolean;
+  started: boolean;
+  cut: boolean;
+}
+
+export const RANK = { talks: 0, plays: 1, silent: 2, off: 3 } as const;
+/** How well a page can read, best first. */
+export const rank = (p: Page): number => (p.old ? RANK.plays : !p.on ? RANK.off : p.talk ? RANK.talks : p.audio ? RANK.plays : RANK.silent);
+
+export const newPage = (id: string | null, order: number): Page => ({ id, ws: null, order, told: id === null, old: id === null, audio: false, visible: false,
+  talk: false, on: true, paused: false, reading: false, inputAt: 0, ask: null, alive: id === null ? Infinity : 0, away: false, moved: false, playing: null });
+
+/** The page that would read a new reply: of those that ask for the voice, else of the older ones. */
+export function pick(pages: Iterable<Page>, not?: Page): Page | null {
+  const all = [...pages].filter((p) => p.ws && p.told);
+  const asking = all.filter((p) => !p.old);
+  return (asking.length ? asking : all).filter((p) => p !== not && !p.away)
+    .sort((a, b) => rank(a) - rank(b) || Number(b.visible) - Number(a.visible) || b.inputAt - a.inputAt || b.order - a.order)[0] ?? null;
+}
+
+export const newTurn = (key: string, over: boolean, at: number): Turn => ({ key, page: null, kept: [], end: null, over, at, name: null, base: 0, sent: false, started: false, cut: false });
+
+export function keep(t: Turn, ev: VoiceEvent): void {
+  t.kept.push(ev);
+  if (t.kept.length > KEPT_MAX) t.kept.shift();
+}
+
+/** `t` is now read by `p`, from its first clip that is left. */
+export function hand(t: Turn, p: Page): void {
+  const from = t.kept[0]?.seq ?? 0;
+  const middle = t.kept[0]?.turn !== undefined && (t.sent || t.early || from > 0);
+  Object.assign(t, { page: p, name: middle ? `${t.key.split("~")[0]}~${crypto.randomUUID().slice(0, 8)}` : null, base: middle ? from : 0 });
+}
+
+/** The clip as the page that has the turn knows it. */
+export function named(t: Turn, ev: VoiceEvent, again: boolean): VoiceEvent & { again?: true } {
+  const known = again || t.base > 0 ? { ...ev, again: true as const } : ev;
+  return t.name === null || ev.seq === undefined ? known : { ...known, turn: t.name, seq: ev.seq - t.base, ...(t.base ? { base: t.base } : {}) };
+}
+
+/** Clips a page says it has, as turns under their own names; not those `known` (another page has them, or they were heard). */
+export function claimed(have: unknown, known: (id: string) => boolean, at: number): Turn[] {
+  const out = new Map<string, Turn>();
+  for (const c of Array.isArray(have) ? (have.slice(0, KEPT_MAX) as (Partial<VoiceEvent> | null)[]) : []) {
+    if (typeof c?.id !== "string" || !CLIP_ID.test(c.id) || typeof c.text !== "string" || known(c.id)) continue;
+    const turn = typeof c.turn === "string" && Number.isInteger(c.seq) ? c.turn : undefined;
+    const base = Number.isInteger(c.base) ? c.base! : 0;
+    const key = turn?.split("~")[0] ?? c.id;
+    const t = out.get(turn ?? c.id) ?? { ...newTurn(key, turn === undefined, at), sent: true, started: true, name: turn === undefined || turn === key ? null : turn, base };
+    out.set(turn ?? c.id, t);
+    keep(t, { type: "voice", id: c.id, text: c.text, at: Number(c.at) || 0, ...(typeof c.managerId === "string" ? { managerId: c.managerId } : {}), ...(turn === undefined ? {} : { turn: key, seq: c.seq! + base }) });
+  }
+  return [...out.values()];
+}
+
+/** What waits in `turns` of the same reply goes to the page's turn, in order; false when some of it comes before what the page has. */
+export function join(turns: Map<string, Turn>, t: Turn): boolean {
+  const ids = new Set(t.kept.map((k) => k.id));
+  for (const o of turns.values()) if (!o.page) o.kept = o.kept.filter((k) => !ids.has(k.id));
+  const same = turns.get(t.key);
+  if (!same || same.page || same.cut) return true;
+  const last = t.kept.at(-1)?.seq ?? 0;
+  const fits = !same.kept.some((k) => (k.seq ?? 0) < last);
+  t.kept = [...t.kept, ...same.kept].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+  Object.assign(t, { end: same.end, over: same.over });
+  turns.delete(t.key);
+  return fits;
+}
+
+/** Forgets what is done with; a cut turn stays a while, so its late clips go nowhere. */
+export function tidy(turns: Map<string, Turn>, open: (t: Turn) => boolean): void {
+  for (const [key, t] of turns) if (!t.cut && t.kept.length === 0 && !open(t)) turns.delete(key);
+  while (turns.size > TURNS_MAX) turns.delete([...turns].find(([, t]) => t.kept.length === 0)?.[0] ?? turns.keys().next().value!);
+}

@@ -1,263 +1,300 @@
-import type { BrowserClip } from "../voice/voice.types.ts";
 import type { Ws } from "./managers.hub.ts";
-import { VOICE_LINE_MS, type ServerFrame } from "./managers.types.ts";
+import type { ServerFrame, VoiceFrame } from "./managers.types.ts";
+import { type Hold, heldUntil, LEASE, type LeaseTimes, mayHave, oldUntil, startUntil } from "./voice.lease.ts";
+import { comeBack } from "./voice.back.ts";
+import { hand, keep, named, newPage, newTurn, type Page, pick, RANK, rank, tidy, type Turn, type VoiceEvent } from "./voice.turns.ts";
 
-// One dashboard page reads a spoken reply aloud, however many are open. The page is picked when the first clip of a turn is announced, and
-// only its socket gets the clips; the others get them marked `elsewhere` (a toast, no sound). Each page says what it can do and what it is
-// doing (`vpage`). What the reader has not finished is kept here, so when it closes or can no longer play, another page goes on from there.
+// One dashboard page reads a spoken reply aloud, however many are open (docs/plans/one-voice-lease-t2345.md). Only the reader's socket gets
+// the clips; the others get them marked `elsewhere` (a toast, no sound). A page speaks only with a lease (voice.lease.ts), so who gets the
+// reply can be decided freely: no one hears two voices. What a page has not finished is kept here and goes on in another one when it is gone.
 
 const PAGE_ID = /^[\w-]{1,64}$/;
-/** With no page open a clip waits this long for one; a turn between two sentences still goes on this long. */
+/** A turn between two sentences still goes on this long. */
 const HOLD_MS = 10_000;
-const TURNS_MAX = 32;
-const KEPT_MAX = 64;
-const LOST_MAX = 32;
-const CLEAN_CLOSE = [1000, 1001];
-/** How well a page can read, best first. An old page (open since before an update) cannot say, so one that says it can play goes first. */
-const RANK = { talks: 0, plays: 1, old: 2, silent: 3, off: 4 } as const;
-
-type VoiceEvent = { type: "voice" } & BrowserClip;
-
-/** What a page says about itself: `on` sound is switched on, `paused` he paused it there, `reading` a player there is active. */
-interface Facts { audio: boolean; visible: boolean; talk: boolean; on: boolean; paused: boolean; reading: boolean }
-/** A hello'd owner socket; `page` is null for an old page, `told` = it was told another page speaks (null: nothing said on this line yet). */
-interface Tab extends Facts { ws: Ws; page: string | null; order: number; reported: boolean; inputAt: number; told: boolean | null }
-
-/** A reply turn, or one notice. */
-interface Turn {
-  /** Announced and not finished by the reader. */
-  kept: { ev: VoiceEvent; at: number }[];
-  end: VoiceEvent | null;
-  over: boolean;
-  /** Its last clip came, or was finished, at. */
-  at: number;
-  /** Times it moved to another reader. It is a turn of its own there, counted from `base`: the page has no gap to wait for. */
-  moves: number;
-  base: number | null;
-  /** It has been heard. */
-  started: boolean;
-  /** Cut by the owner, or left behind paused: its late clips go nowhere. */
-  cut: boolean;
-  /** It came just after this server started and no page finished a clip of it: the page that was reading it may not have said so yet. */
-  early: boolean;
-}
+/** With no page connected that has voice on, a clip waits this long. */
+const KEEP_MS = 60_000;
+const SEEN_MAX = 2048;
+const PAGES_MAX = 32;
 
 export interface VoiceRelayDeps {
   send: (ws: Ws, frame: ServerFrame) => void;
-  /** Owner sockets (a read-only dashboard passes none). */
-  tabs: () => Iterable<Ws>;
+  /** Only ever goes forward, and never faster than time. */
   now?: () => number;
-  graceMs?: number;
+  times?: Partial<LeaseTimes>;
   holdMs?: number;
+  /** Runs `fn` after `ms`; returns what cancels it. */
+  later?: (fn: () => void, ms: number) => () => void;
 }
 
 export function createVoiceRelay(d: VoiceRelayDeps) {
-  const now = d.now ?? Date.now;
-  const graceMs = d.graceMs ?? VOICE_LINE_MS.move;
+  const now = d.now ?? (() => performance.now());
+  const later = d.later ?? ((fn, ms) => { const h = setTimeout(fn, ms); return () => clearTimeout(h); });
+  const times: LeaseTimes = { ...LEASE, ...d.times };
   const holdMs = d.holdMs ?? HOLD_MS;
-  const born = now();
-  const known = new Map<Ws, Tab>();
+  const patience = times.many + times.margin;
+  const pages = new Set<Page>();
+  const lines = new Map<Ws, Page>();
   const turns = new Map<string, Turn>();
-  const lost = new Set<string>(); // pages whose reply moved on or was stopped while their line was down: they drop it once they are back
-  let reader: Tab | null = null;
-  let newest: Turn | null = null; // the latest reply turn; notices do not count
-  let grace: ReturnType<typeof setTimeout> | null = null; // the reader's line dropped a moment ago
-  let silence: ReturnType<typeof setTimeout> | null = null; // the reply is between two sentences
+  const seen = new Set<string>();
+  let voice: Hold<Page> = { by: null, until: startUntil(now(), times) };
+  let reader: Page | null = null;
+  let wake: (() => void) | null = null;
   let stopped = false;
   let order = 0;
+  let seenAt = now(); // when a page with voice on was last here
+  let stopAt = -1; // his last stop, on the host's clock
 
-  const after = (fn: () => void, ms: number) => (stopped ? null : setTimeout(fn, ms));
-  const pages = (): Tab[] => [...d.tabs()].flatMap((ws) => known.get(ws) ?? []);
-  const rank = (t: Tab) => (t.page === null ? RANK.old : !t.on ? RANK.off : t.talk ? RANK.talks : t.audio ? RANK.plays : RANK.silent);
-  /** It said that it can make sound. */
-  const can = (t: Tab) => rank(t) <= RANK.plays;
-  const open = (t: Turn | null) => t !== null && !t.cut && !t.over && now() - t.at < holdMs;
-  /** The reader has clips to finish, or is between two sentences of a turn that goes on. */
-  const goesOn = () => [...turns.values()].some((t) => t.kept.length > 0) || open(newest);
-  const busy = () => !reader?.paused && (goesOn() || !!reader?.reading);
+  const goesOn = (t: Turn) => !t.cut && !t.over && now() - t.at < holdMs;
+  const open = (t: Turn) => !t.cut && (t.kept.length > 0 || goesOn(t));
+  const of = (p: Page | null) => [...turns.values()].filter((t) => t.page === p && open(t));
+  const busy = (p: Page) => p.reading || p.paused || of(p).length > 0;
+  const live = (p: Page) => p.ws !== null && p.told;
+  const next = (not?: Page) => pick(lines.values(), not);
+  const say = (p: Page, f: ServerFrame) => { if (p.ws) d.send(p.ws, f); };
+  const see = (id: string) => { seen.add(id); if (seen.size > SEEN_MAX) seen.delete(seen.values().next().value!); };
 
-  function pick(): Tab | null {
-    const usable = pages().filter((t) => t.page === null || t.reported);
-    return usable.sort((a, b) => rank(a) - rank(b) || Number(b.visible) - Number(a.visible) || b.inputAt - a.inputAt || b.order - a.order)[0] ?? null;
+  function deliver(t: Turn, ev: VoiceEvent, again: boolean) {
+    const p = t.page!;
+    if (!live(p)) return;
+    if (p.old) return pour(t, p, again);
+    say(p, named(t, ev, again) as ServerFrame);
+    p.alive = Math.max(p.alive, now() + patience);
   }
-
-  /** Who reads a new turn. While it reads, the reader stays (a second page would be a second voice), unless he talks in another page or
-   *  this one makes no sound. An old page never says it is done, so it stays until a new one can play. A paused one stays while he is there. */
-  function choose(): Tab | null {
-    const best = pick();
-    if (!reader || !best) return reader ?? best;
-    if (!known.has(reader.ws)) return grace || !can(best) ? reader : best;
-    const old = reader.page === null;
-    if (rank(best) < rank(reader) && (best.talk || old || rank(reader) >= RANK.silent)) return best;
-    if (reader.paused) return best.inputAt > reader.inputAt ? best : reader;
-    return busy() || (old && rank(best) === RANK.old) ? reader : best;
-  }
-
-  /** Something changed: is there a page that must take over what is being read? */
-  function settle() {
-    const best = pick();
-    if (!reader || !best) return move(reader ?? best);
-    if (grace || reader.paused) return; // his pause stays where it is until a new turn
-    if (known.has(reader.ws) ? rank(reader) >= RANK.silent && rank(best) < rank(reader) : goesOn() && can(best)) move(best);
-  }
-
-  function deliver(key: string, t: Turn, ev: VoiceEvent) {
-    if (!reader) return;
-    if (t.moves === 0) return d.send(reader.ws, ev);
-    if (ev.seq === undefined) return d.send(reader.ws, { ...ev, again: true });
-    t.base ??= ev.seq;
-    d.send(reader.ws, { ...ev, turn: `${key}~${t.moves}`, seq: ev.seq - t.base, again: true });
-  }
-
-  /** The reader gets all it has not finished; once more the same when its line was down (it knows what it has). */
-  function resend() {
-    for (const [key, t] of turns) {
-      for (const k of t.kept) deliver(key, t, k.ev);
-      if (t.end) deliver(key, t, t.end);
+  /** An earlier build plays without asking, so the voice is taken until its clips must be over. It gets no more ahead than a server that
+   *  starts waits, for that one cannot know of them. */
+  function pour(t: Turn, p: Page, again: boolean) {
+    for (let ev = t.kept[0]; ev; ev = t.kept[0]) {
+      const until = oldUntil(voice, p, ev.text, now());
+      if (voice.by === p && voice.until > now() && until > startUntil(now(), times)) return;
+      voice = { by: p, until };
+      say(p, named(t, ev, again) as ServerFrame);
+      t.kept.shift();
     }
-    tidy();
+    if (t.end) say(p, named(t, t.end, again) as ServerFrame);
+    t.end = null;
+  }
+  function give(t: Turn, p: Page) {
+    const again = t.sent;
+    hand(t, p);
+    t.sent = true;
+    if (!p.old) p.alive = Math.max(p.alive, now() + patience);
+    send(t, again);
+  }
+  function send(t: Turn, again: boolean) {
+    for (const ev of [...t.kept]) deliver(t, ev, again);
+    if (t.end) deliver(t, t.end, again);
   }
 
-  /** Turns that are over are forgotten, but not before a reader whose line is down got their end. */
-  function tidy() {
-    if (!reader || !known.has(reader.ws)) return;
-    for (const [key, t] of turns) if (t.over && t.kept.length === 0) turns.delete(key);
+  /** What `p` has left waits here for the next page; `p` drops it, now or once its line is back. */
+  function takeFrom(p: Page) {
+    for (const t of of(p)) Object.assign(t, { page: null, started: false });
+    p.reading = p.paused = false;
+    p.moved = true;
+    if (live(p)) say(p, { type: "vdrop" });
+  }
+  function goTo(p: Page) {
+    if (reader === p) return;
+    if (reader && !reader.old && !reader.paused && busy(reader)) takeFrom(reader); // his pause stays where it is
+    reader = p;
   }
 
-  function endGrace() { if (grace) clearTimeout(grace); grace = null; }
-
-  /** The page drops what it reads: now, or once its line is back. */
-  function drop(t: Tab) {
-    t.reading = t.paused = false;
-    if (known.has(t.ws)) return d.send(t.ws, t.page === null ? { type: "voice", id: "moved", text: "", at: now(), end: true, stop: true } : { type: "vdrop" });
-    if (t.page === null) return;
-    lost.add(t.page);
-    if (lost.size > LOST_MAX) lost.delete(lost.values().next().value!);
-  }
-
-  /** `same`: the page was reading these very turns before this server started. */
-  function move(to: Tab | null, same = false) {
-    if (to === reader) return;
-    endGrace();
-    const from = reader;
-    if (from && (from.page === null || goesOn() || from.reading || from.paused)) drop(from);
-    reader = to;
-    for (const [key, t] of turns) {
-      if (!from) t.kept = t.kept.filter((k) => now() - k.at <= HOLD_MS); // it waited for a page
-      else if (!same) { t.moves++; t.base = null; for (const k of t.kept) k.at = now(); }
-      if (t.over && t.kept.length === 0) turns.delete(key);
+  /** Where everything stands is worked out again after each event, and when the next limit passes. */
+  function step() {
+    wake?.();
+    wake = null;
+    if (stopped) return;
+    const t0 = now();
+    if ([...lines.values()].some((p) => live(p) && rank(p) !== RANK.off)) seenAt = t0;
+    else if (t0 - seenAt > KEEP_MS) for (const t of turns.values()) if (t0 - t.at > KEEP_MS) Object.assign(t, { kept: [], cut: true });
+    for (const p of pages) {
+      if (p.alive > t0 || (live(p) && p.paused)) continue;
+      if (of(p).length === 0) { if (!p.ws) p.paused = false; continue; }
+      if (live(p) && !p.reading && of(p).every((t) => t.kept.length === 0)) continue; // it has nothing to ask for
+      const other = next(p);
+      if (!other || rank(other) === RANK.off) continue; // it may come back
+      takeFrom(p);
+      p.away = true;
+      if (reader === p) reader = other;
     }
-    resend();
+    if (reader && rank(reader) >= RANK.silent && !reader.paused && busy(reader) && !of(reader).some((t) => t.started)) {
+      const other = next(reader);
+      if (other && rank(other) < Math.max(rank(reader), RANK.silent)) goTo(other);
+    }
+    const best = next();
+    if (!reader || (!busy(reader) && (!reader.ws || (best && of(null).length > 0 && (reader.away || rank(best) < rank(reader)))))) reader = best;
+    for (const t of turns.values()) {
+      if (!t.page?.old || t.kept.length === 0) continue;
+      if (t.page === reader) pour(t, t.page, t.name !== null); else t.page = null;
+    }
+    feed(t0);
+    if (reader && reader.ask !== null && mayHave(voice, reader, t0)) allow(reader, t0);
     tellPlaying();
+    tidy(turns, open);
+    for (const p of pages) if (!p.ws && p !== voice.by && p !== reader && of(p).length === 0 && (!p.moved || pages.size > PAGES_MAX)) pages.delete(p);
+    arm(t0);
   }
 
-  function cutAll() { for (const t of turns.values()) Object.assign(t, { kept: [], end: null, cut: true }); }
-
-  /** Tells the other pages whether the reply goes on, also between two sentences; `answer` hears it in any case. */
-  function tellPlaying(answer?: Tab) {
-    const on = (!!reader?.reading && can(reader)) || [...turns.values()].some((t) => t.started && (t.kept.length > 0 || (t === newest && open(t))));
-    if (silence) clearTimeout(silence);
-    silence = on && open(newest) ? after(() => tellPlaying(), newest!.at + holdMs - now()) : null;
-    for (const t of pages()) {
-      const told = on && t !== reader;
-      if (t.page === null || t.told === told || (t.told === null && t !== answer)) continue;
-      t.told = told;
-      d.send(t.ws, { type: "vplaying", on: told });
+  /** Waiting turns go to the reader one at a time: a page would take a second one for the newer reply and drop the first. */
+  function feed(t0: number) {
+    for (const t of turns.values()) {
+      if (t.page || t.cut || t.kept.length === 0) continue;
+      if (!reader || !canTake(reader, t0) || of(reader).length > 0) return;
+      give(t, reader);
     }
+  }
+  /** Not after a server start, before the pages had time to say what they are done with. */
+  const canTake = (p: Page, t0: number) => live(p) && !p.paused && !p.away && rank(p) !== RANK.off && (mayHave(voice, p, t0) || (!p.old && voice.by !== null));
+
+  function allow(p: Page, t0: number) {
+    const ms = [...lines.values()].some((o) => o !== p && live(o) && rank(o) <= RANK.plays) ? times.many : times.alone;
+    if (voice.by?.old && voice.by !== p) say(voice.by, { type: "voice", id: "moved", text: "", at: Date.now(), end: true, stop: true });
+    voice = { by: p, until: Math.max(voice.by === p ? voice.until : 0, heldUntil(t0, ms, times)) }; // an earlier, longer one still counts
+    p.alive = Math.max(p.alive, voice.until);
+    say(p, { type: "vmay", n: p.ask!, ms });
+    p.ask = null;
+  }
+  const free = (p: Page) => { if (voice.by === p) voice = { by: null, until: now() }; };
+
+  /** Tells the other pages whether the reply goes on, also between two sentences. */
+  function tellPlaying() {
+    const on = reader !== null && of(reader).some((t) => t.started);
+    for (const p of lines.values()) {
+      const told = on && p !== reader;
+      if (p.old || !p.told || p.playing === told) continue;
+      p.playing = told;
+      say(p, { type: "vplaying", on: told });
+    }
+  }
+
+  function arm(t0: number) {
+    const at = [voice.until, ...(voice.by?.old && of(voice.by).some((t) => t.kept.length > 0) ? [t0 + times.many] : []), ...[...pages].filter(busy).map((p) => p.alive), ...[...turns.values()].filter((t) => !t.cut).map((t) => t.at + holdMs)]
+      .filter((x) => x > t0 && x < Infinity);
+    if (at.length) wake = later(step, Math.min(...at) - t0);
+  }
+
+  function onPage(p: Page, f: Extract<VoiceFrame, { type: "vpage" }>) {
+    if ([f.audio, f.visible, f.input, f.talk].some((v) => typeof v !== "boolean")) return;
+    const first = !p.told;
+    const starts = f.hand === true || (f.talk && !p.talk);
+    if (f.visible || (f.on !== false) !== p.on) p.away = false;
+    Object.assign(p, { told: true, old: f.asks !== true, audio: f.audio, visible: f.visible, talk: f.talk, on: f.on !== false, paused: f.paused === true, reading: f.reading === true });
+    if (f.input) p.inputAt = now() - (typeof f.ago === "number" && f.ago > 0 ? f.ago : 0);
+    if (p.old) { p.alive = Infinity; return step(); }
+    if (p.paused || !p.reading) free(p);
+    if (!p.on && !first && of(p).length > 0) takeFrom(p);
+    if (first) {
+      p.away = false;
+      if (f.fresh === true && voice.by === null) voice = { by: p, until: voice.until }; // of an earlier server; only one page can have it
+      comeBack(p, f, !reader || reader === p || voice.by !== reader, { turns, seen, see, of, takeFrom, goTo, send, now: now(), stopAt });
+    }
+    if (starts) goTo(p);
+    step();
+  }
+
+  function onAsk(p: Page, n: unknown) {
+    if (typeof n !== "number" || p.old || !p.told) return;
+    p.away = false;
+    if (!p.moved && (!reader || !busy(reader))) reader = p;
+    if (p === reader) p.ask = n;
+    else {
+      for (const t of of(p)) t.page = null;
+      say(p, { type: "vmay", n, ms: 0 });
+    }
+    step();
+  }
+
+  /** It is silent: the answer to a `vdrop`, or it closes, or voice was switched off there. */
+  function onBye(p: Page) {
+    free(p);
+    p.ask = null;
+    if (p.moved) p.moved = p.away = false; // it is there after all
+    else {
+      for (const t of turns.values()) if (t.page === p) Object.assign(t, { page: null, started: false });
+      p.reading = p.paused = false;
+      p.away = true;
+      p.moved = p.on; // it closes; should it live on, what it holds is no longer its own
+      if (reader === p) reader = null;
+    }
+    step();
+  }
+
+  function onClip(p: Page, id: unknown, state: unknown) {
+    if (state !== "start" && state !== "end") return;
+    for (const t of of(p)) {
+      if (!t.kept.some((k) => k.id === id)) continue;
+      if (state === "start") t.started = true;
+      else { t.kept = t.kept.filter((k) => k.id !== id); t.at = now(); }
+    }
+    step();
   }
 
   return {
     /** A socket said hello, with `page` as it sent it. The same page on a new line goes on with what it was reading. */
     join(ws: Ws, page: unknown) {
       const id = typeof page === "string" && PAGE_ID.test(page) ? page : null;
-      const before = id === null ? undefined : [...known.values(), ...(reader ? [reader] : [])].find((t) => t.page === id);
-      const nothing: Facts = { audio: false, visible: false, talk: false, on: true, paused: false, reading: false };
-      const tab: Tab = { page: id, reported: false, inputAt: 0, ...nothing, ...before, ws, order: ++order, told: null };
-      if (before) known.delete(before.ws);
-      known.set(ws, tab);
-      if (before && before === reader) {
-        reader = tab;
-        endGrace();
-        resend();
-      }
-      if (!reader) move(pick());
+      const p = [...pages].find((x) => id !== null && x.id === id) ?? newPage(id, 0);
+      if (p.ws) lines.delete(p.ws);
+      Object.assign(p, { ws, order: ++order, told: id === null, playing: null, ask: null });
+      pages.add(p);
+      lines.set(ws, p);
+      step();
     },
-    /** The socket closed: for good, or its line dropped and may come back. */
-    leave(ws: Ws, code: number) {
-      known.delete(ws);
-      if (stopped || reader?.ws !== ws) return;
-      if (reader.page === null || CLEAN_CLOSE.includes(code) || !(goesOn() || reader.reading || reader.paused)) return move(pick());
-      grace = after(() => { grace = null; settle(); }, graceMs);
+    /** The socket closed. That says nothing about the page: it may come back, and it may still speak. */
+    leave(ws: Ws) {
+      const p = lines.get(ws);
+      lines.delete(ws);
+      if (!p) return;
+      Object.assign(p, { ws: null, told: false, ask: null, reading: false });
+      if (p.old) {
+        for (const t of of(p)) t.page = null; // what it was given ends there; the rest of the turn goes on elsewhere
+        pages.delete(p);
+        if (reader === p) reader = null;
+      } else if (p.paused) p.alive = now() + patience;
+      step();
     },
-    /** `vpage`: what the page can do and is doing. A page of an earlier build does not say the last four. */
-    onPage(ws: Ws, f: { audio?: unknown; visible?: unknown; input?: unknown; talk?: unknown; ago?: unknown; on?: unknown; paused?: unknown; reading?: unknown }) {
-      const tab = known.get(ws);
-      if (!tab || tab.page === null || [f.audio, f.visible, f.input, f.talk].some((v) => typeof v !== "boolean")) return;
-      const first = tab.told === null;
-      Object.assign(tab, { reported: true, audio: f.audio, visible: f.visible, talk: f.talk, on: f.on !== false, paused: f.paused === true, reading: f.reading === true }, f.input ? { inputAt: now() - (typeof f.ago === "number" && f.ago > 0 ? f.ago : 0) } : {});
-      if (first && lost.delete(tab.page)) drop(tab);
-      else if (tab.reading && tab !== reader) {
-        if (can(tab) && (!reader || !(busy() || reader.paused))) move(tab);
-        else if (first && busy()) { // this server is new, and another page got the reply meanwhile
-          if (newest?.early && can(tab)) move(tab, true);
-          else drop(tab);
-        }
-      }
-      settle();
-      tellPlaying(tab); // after a `vdrop`: a page that paused for its line goes on at this answer
-    },
-    /** `vclip`: taken only from the reader, on a clip it was given. */
-    onClip(ws: Ws, id: unknown, state: unknown) {
-      if (reader?.ws !== ws || (state !== "start" && state !== "end")) return;
-      for (const t of turns.values()) {
-        const i = t.kept.findIndex((k) => k.ev.id === id);
-        if (i < 0) continue;
-        if (state === "start") t.started = true;
-        else { t.kept.splice(i, 1); t.early = false; t.at = now(); }
-      }
-      tidy();
-      tellPlaying();
+    /** What a page said. */
+    onFrame(ws: Ws, f: VoiceFrame) {
+      const p = lines.get(ws);
+      if (!p || p.id === null) return;
+      p.alive = Math.max(p.alive, now() + patience);
+      if (f.type === "vpage") onPage(p, f);
+      else if (f.type === "vclip") onClip(p, f.id, f.state);
+      else if (f.type === "vask") onAsk(p, f.n);
+      else onBye(p);
     },
     /** A clip, the end of a turn, or the owner's stop, as the host announced it. */
     announce(ev: VoiceEvent) {
       if (ev.stop) {
-        cutAll();
-        for (const t of pages()) { t.reading = t.paused = false; d.send(t.ws, ev); }
-        if (reader && !known.has(reader.ws)) { drop(reader); endGrace(); reader = null; move(pick()); }
-        return tellPlaying();
+        stopAt = Math.max(stopAt, ev.at);
+        for (const t of turns.values()) Object.assign(t, { kept: [], cut: true });
+        for (const p of pages) { p.reading = p.paused = false; if (p.ws) say(p, ev as ServerFrame); else p.moved = true; }
+        return step();
       }
+      if (seen.has(ev.id)) return;
+      see(ev.id);
       const key = ev.turn ?? ev.id;
       let t = turns.get(key);
-      if (!t) {
-        const to = choose();
-        if (reader?.paused && to !== reader) cutAll(); // he left it paused: it ends there
-        move(to);
-        t = { kept: [], end: null, over: ev.turn === undefined, at: 0, moves: 0, base: null, started: false, cut: false, early: now() - born < graceMs };
-        turns.set(key, t);
-        if (turns.size > TURNS_MAX) turns.delete(turns.keys().next().value!);
-        if (ev.turn !== undefined) newest = t;
-      } else if (!t.cut && !ev.end && !busy() && !reader?.paused) {
-        move(choose()); // the turn was silent for long: he may sit at another page by now
-        newest = t;
+      if (t?.cut) return;
+      if (!t || (!ev.end && of(t.page).length === 0)) { // a new turn, or one that was silent for long: he may sit at another page by now
+        const best = next();
+        if (best && (!reader || !busy(reader) || (reader.old && !best.old))) reader = best;
+        else if (best && reader?.paused && best.inputAt > reader.inputAt && rank(best) < RANK.off) reader = best;
+        if (t && t.page !== reader) t.page = null;
       }
-      // A late clip of a turn that moved while a newer one is read: its page would take it for the newest and drop the newer one.
-      if (t.cut || (t.moves > 0 && t !== newest && busy())) return;
+      const isNew = !t;
+      if (!t) turns.set(key, (t = { ...newTurn(key, ev.turn === undefined, now()), early: voice.by === null && now() < voice.until }));
       t.at = now();
-      if (ev.end) [t.end, t.over] = [ev, true];
-      else if (reader?.page !== null) { // an old reader never says what it finished
-        t.kept.push({ ev, at: now() });
-        if (t.kept.length > KEPT_MAX) t.kept.shift();
-      }
-      deliver(key, t, ev);
-      tidy();
-      tellPlaying();
-      if (!ev.end) for (const p of pages()) if (p !== reader && p.page !== null) d.send(p.ws, { ...ev, elsewhere: true });
+      if (ev.end) { t.end = ev; t.over = true; }
+      else keep(t, ev);
+      if (t.page) deliver(t, ev, t.name !== null);
+      else if (isNew && !ev.end && reader && !reader.old && canTake(reader, now()) && !of(null).some((o) => o !== t && o.kept.length > 0)) give(t, reader);
+      step();
+      if (!ev.end) for (const p of lines.values()) if (p !== t.page && !p.old && p.told) say(p, { ...ev, elsewhere: true } as ServerFrame);
     },
     stop() {
       stopped = true;
-      endGrace();
-      if (silence) clearTimeout(silence);
-      silence = null;
+      wake?.();
+      wake = null;
     },
   };
 }

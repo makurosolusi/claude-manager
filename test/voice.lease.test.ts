@@ -1,0 +1,333 @@
+import { describe, expect, test } from "bun:test";
+import { GLOBAL_FEED, Subscribers } from "../src/host/host.dispatch.ts";
+import type { HostEvent } from "../src/host/host.types.ts";
+import { VOICE_KEEP_MS, VoiceKeep } from "../src/host/voice.keep.ts";
+import { heldUntil, LEASE, leaseEnd, mayHave, silentAt, startUntil } from "../src/server/voice.lease.ts";
+import { OldTab, Tab, World } from "./voice.lease.world.ts";
+
+// One page speaks at a time and nothing is lost (docs/plans/one-voice-lease-t2345.md): the cases, then random days with every fault mixed.
+
+const START_MS = LEASE.alone + LEASE.margin;
+/** A world whose server has been up for long, with these pages open; the last one, A, was opened last and so reads the next reply. */
+async function world(...tabs: ConstructorParameters<typeof Tab>[2][]) {
+  const w = new World();
+  await w.run(START_MS + 100);
+  const made: Tab[] = [];
+  for (const [i, o] of tabs.entries()) { made.push(new Tab(w, "ABC"[tabs.length - 1 - i]!, o));await w.run(100); }
+  return { w, tabs: made };
+}
+/** Says a reply of `n` sentences of 2 s: `t0`, `t1` … */
+const reply = (w: World, turn: string, n: number, over = true) => { for (let i = 0; i < n; i++) w.say(`${turn}${i}`, turn, i); if (over) w.endTurn(turn, n); };
+const heard = (w: World, turn: string) => [...w.heard].filter((id) => id.startsWith(turn)).sort();
+const said = (w: World, name: string) => w.log.filter((l) => l.includes(` ${name} sounds `)).map((l) => l.split(" sounds ")[1]!.split(" ")[0]!);
+const when = (w: World, text: string) => Number(w.log.find((l) => l.includes(text))?.split(" ")[0] ?? NaN) * 1000;
+
+test("the arithmetic: the server always waits longer than the page may speak, also a page whose timers are late", () => {
+  const asked = 1000, answered = 1000;
+  for (const ms of [LEASE.many, LEASE.alone]) {
+    expect(leaseEnd(asked, ms)).toBeLessThan(heldUntil(answered, ms));
+    expect(silentAt(leaseEnd(asked, ms), true)).toBe(leaseEnd(asked, ms) - 1000);
+  }
+  expect(startUntil(0)).toBe(15_500);
+  const [a, b] = [{}, {}];
+  expect([mayHave({ by: a, until: 9 }, a, 1), mayHave({ by: a, until: 9 }, b, 8), mayHave({ by: a, until: 9 }, b, 9)]).toEqual([true, false, true]);
+});
+
+describe("the cases", () => {
+  test("1. two pages, one reply: one plays, the other shows it as spoken elsewhere", async () => {
+    const { w, tabs: [b, a] } = await world({}, {});
+    const shown: unknown[] = [];
+    b!.socket.on("voice", (f) => shown.push(f.elsewhere));
+    reply(w, "t", 2);
+    await w.run(6000);
+    expect([said(w, "B"), said(w, "A"), heard(w, "t"), shown, w.overlaps]).toEqual([[], ["t0", "t1"], ["t0", "t1"], [true, true], []]);
+    expect(a!.state()).toBe("idle");
+  });
+
+  test("2. the line of A dies while it speaks: it holds at the end of its lease, then B goes on from the cut sentence", async () => {
+    const { w, tabs: [, a] } = await world({}, {});
+    for (let i = 0; i < 4; i++) w.say(`t${i}`, "t", i, 6000);
+    w.endTurn("t", 4);
+    await w.run(7000);
+    expect(a!.speaking()).toBe("t1");
+    await w.act(() => a!.cut(30_000));
+    const at = w.t;
+    await w.run(30_000);
+    expect(a!.quiet[0]! - at).toBeGreaterThan(1500);
+    expect(a!.quiet[0]! - at).toBeLessThanOrEqual(LEASE.many);
+    expect(said(w, "B")[0]).toBe("t1");
+    expect(when(w, "B sounds t1")).toBeGreaterThan(a!.quiet[0]!);
+    await w.run(30_000);
+    expect([heard(w, "t"), said(w, "A"), w.overlaps]).toEqual([["t0", "t1", "t2", "t3"], ["t0", "t1"], []]);
+  });
+
+  test.each([1001, 1006])("3. A closes with code %d while B waits: B goes on", async (code) => {
+    const { w, tabs: [, a] } = await world({}, {});
+    reply(w, "t", 3);
+    await w.run(3000);
+    await w.act(() => a!.close(code === 1001 ? "closed" : "gone", code));
+    const at = w.t;
+    await w.run(20_000);
+    expect(when(w, "B sounds t1") - at).toBeLessThan(code === 1001 ? 1000 : LEASE.many + 1000);
+    expect([heard(w, "t"), w.overlaps]).toEqual([["t0", "t1", "t2"], []]);
+  });
+
+  test("4. the server restarts and B is back first: silent until A is back or 15.5 s; sentences made meanwhile are heard", async () => {
+    for (const back of [true, false]) {
+      const { w, tabs: [b, a] } = await world({}, {});
+      reply(w, "t", 3, false);
+      await w.run(1000);
+      w.kill();
+      w.say("t3", "t", 3);
+      w.endTurn("t", 4);
+      if (!back) a!.close("gone");
+      w.serve();
+      const at = w.t;
+      b!.socket.retryNow();
+      await w.run(START_MS - 1000);
+      const early = said(w, "A").length;
+      expect(b!.speaking()).toBeNull();
+      await w.run(40_000);
+      expect([w.overlaps, w.heard.has("t3")]).toEqual([[], true]);
+      if (back) expect(heard(w, "t")).toEqual(["t0", "t1", "t2", "t3"]);
+      else expect([Math.round(when(w, "B sounds") - at) >= START_MS, early]).toEqual([true, 1]);
+    }
+  });
+
+  test("5. A paused: a new reply plays in B, which he uses now; A goes on later", async () => {
+    const { w, tabs: [b, a] } = await world({}, {});
+    reply(w, "t", 2);
+    await w.run(1000);
+    await w.act(() => a!.pause());
+    await w.run(1000);
+    await w.act(() => b!.click());
+    await w.run(500);
+    reply(w, "n", 1);
+    await w.run(5000);
+    expect([heard(w, "n"), said(w, "B"), a!.state()]).toEqual([["n0"], ["n0"], "paused"]);
+    await w.run(120_000);
+    await w.act(() => a!.goOn());
+    await w.run(6000);
+    expect([heard(w, "t"), said(w, "B"), w.overlaps]).toEqual([["t0", "t1"], ["n0"], []]);
+  });
+
+  test.each([{ clicked: false }, { clicked: false, hidden: true }])("6. A dies mid-answer and B was never clicked (%o): B keeps the clip for a click", async (o) => {
+    const { w, tabs: [b, a] } = await world(o, {});
+    reply(w, "t", 3);
+    await w.run(3000);
+    await w.act(() => a!.close("gone"));
+    await w.run(60_000);
+    expect([b!.offers(), b!.speaking()]).toEqual([true, null]);
+    await w.act(() => b!.click());
+    await w.run(10_000);
+    expect([heard(w, "t"), w.overlaps]).toEqual([["t0", "t1", "t2"], []]);
+  });
+
+  test("7. voice switched off in the page that speaks: silent at once, and another page takes it", async () => {
+    const { w, tabs: [, a] } = await world({}, {});
+    reply(w, "t", 3);
+    await w.run(3000);
+    await w.act(() => a!.voice(false));
+    expect(a!.speaking()).toBeNull();
+    await w.run(10_000);
+    expect([heard(w, "t"), said(w, "B"), w.overlaps]).toEqual([["t0", "t1", "t2"], ["t1", "t2"], []]);
+  });
+
+  test("8. Go on pressed while the line is down: it goes on when the line is back", async () => {
+    const { w, tabs: [, a] } = await world({}, {});
+    reply(w, "t", 2);
+    await w.run(1000);
+    await w.act(() => a!.pause());
+    await w.run(500);
+    await w.act(() => a!.cut(0));
+    await w.act(() => a!.goOn());
+    await w.run(900);
+    expect(a!.speaking()).toBeNull();
+    await w.run(10_000);
+    expect([heard(w, "t"), said(w, "B"), w.overlaps]).toEqual([["t0", "t1"], [], []]);
+  });
+
+  test("9. a page of an earlier build beside a new one: never both", async () => {
+    const { w } = await world();
+    const old = new OldTab(w, "O");
+    await w.run(100);
+    reply(w, "t", 3);
+    await w.run(1000);
+    expect(old.speaking()).toBe("t0");
+    new Tab(w, "A");
+    await w.run(500);
+    reply(w, "n", 2);
+    await w.run(40_000);
+    expect([heard(w, "n"), said(w, "A"), w.overlaps]).toEqual([["n0", "n1"], ["n0", "n1"], []]);
+  });
+
+  test("10. one page only, line broken for 5 s: no pause is heard", async () => {
+    const { w, tabs: [a] } = await world({});
+    reply(w, "t", 6);
+    await w.run(3000);
+    await w.act(() => a!.cut(5000));
+    await w.run(20_000);
+    expect([a!.quiet, said(w, "A"), heard(w, "t")]).toEqual([[], ["t0", "t1", "t2", "t3", "t4", "t5"], ["t0", "t1", "t2", "t3", "t4", "t5"]]);
+  });
+
+  test.each([{ offset: 180_000 }, { offset: -180_000 }, { hidden: true }])("11. the clock is off, set anew while it speaks, or its timers are late (%o): never two", async (o) => {
+    const { w, tabs: [, a] } = await world({ clicked: true }, { ...o });
+    if (o.hidden) await w.act(() => a!.click());
+    for (let i = 0; i < 3; i++) w.say(`t${i}`, "t", i, 8000);
+    w.endTurn("t", 3);
+    await w.run(2000);
+    const at = w.t;
+    if (o.offset) a!.offset = 0;
+    await w.act(() => a!.cut(30_000));
+    await w.run(60_000);
+    if (!o.hidden) expect(a!.quiet[0]! - at).toBeLessThanOrEqual(LEASE.many);
+    expect([heard(w, "t"), w.overlaps]).toEqual([["t0", "t1", "t2"], []]);
+  });
+});
+
+describe("the host keeps what was said lately for a dashboard server that starts", () => {
+  const ev = (id: string, stop?: true) => ({ type: "voice", id, text: id, at: 1, ...(stop ? { stop } : {}) }) as Extract<HostEvent, { type: "voice" }>;
+  test("for a minute, and not past his stop", () => {
+    let t = 0;
+    const k = new VoiceKeep(() => t);
+    k.put(ev("a"));
+    t = VOICE_KEEP_MS;
+    k.put(ev("b"));
+    t++;
+    expect(k.lately().map((e) => e.id)).toEqual(["b"]);
+    k.put(ev("s", true));
+    k.put(ev("c"));
+    expect(k.lately().map((e) => e.id)).toEqual(["s", "c"]);
+  });
+  test("and gives it to the next one that listens to everything", () => {
+    const subs = new Subscribers();
+    const got: string[] = [];
+    subs.emit(ev("a"));
+    const off = subs.add(GLOBAL_FEED, (e) => void got.push((e as { id: string }).id));
+    subs.emit(ev("b"));
+    off();
+    subs.add(GLOBAL_FEED, (e) => void got.push((e as { id: string }).id));
+    expect(got).toEqual(["a", "b", "a", "b"]);
+  });
+});
+
+// ---- random days --------------------------------------------------------------------------------------------------------------------
+const RUNS = Number(process.env.VOICE_RUNS ?? 500);
+const FIRST = Number(process.env.VOICE_SEED ?? 1);
+const DAY_MS = 90_000;
+/** Longer than every limit there is, with lines that work. */
+const CALM_MS = 150_000;
+
+function dice(seed: number): () => number { // mulberry32
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+  };
+}
+
+/** One random day; what went wrong in it, and how much was said. */
+async function day(seed: number) {
+  const r = dice(seed);
+  const w = new World(r);
+  w.frames = RUNS === 1;
+  const upTo = (n: number) => Math.floor(r() * n);
+  const oneOf = <T,>(l: T[]) => l[upTo(l.length)]!;
+  const slow = oneOf([20, 300, 5000]);
+  w.delay = () => (r() < 0.2 ? r() * slow : r() * 30);
+  const names = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+  const open = () => new Tab(w, names.shift() ?? "Z", { clicked: r() < 0.7, hidden: r() < 0.2, offset: oneOf([0, 180_000, -180_000]) });
+  const tabs = () => w.pages.filter((p): p is Tab => p instanceof Tab && p.alive);
+  for (let i = 0, n = 2 + upTo(2); i < n; i++) open();
+  if (r() < 0.25) new OldTab(w, "old");
+  const newer = r() < 0.5; // days with one long reply and notices, and days where a newer reply replaces the older one
+  const excused = new Map<string, string>();
+  const known: string[] = [];
+  const left = () => known.filter((id) => !w.heard.has(id));
+  const excuse = (why: string, ids = left()) => { for (const id of ids) if (!excused.has(id)) excused.set(id, why); };
+  let turn = 0, seq = 0, notes = 0, downUntil = 0;
+  const speak = () => {
+    if (!tabs().some((p) => p.on)) { // it waits a minute for one that has voice on
+      const from = known.length;
+      w.after(0, () => excuse("voice off, no other page", known.slice(from, from + 1)));
+    }
+    if (r() < 0.2) { const id = `n${notes++}`; known.push(id); return w.say(id, undefined, undefined, 1000 + upTo(1500)); }
+    if (newer && seq > 0 && r() < 0.2) {
+      if (r() < 0.8) w.endTurn(`t${turn}`, seq);
+      excuse("newer reply", left().filter((id) => id.startsWith("t")));
+      turn++;
+      seq = 0;
+    }
+    const id = `t${turn}-${seq}`;
+    known.push(id);
+    w.say(id, `t${turn}`, seq++, 1000 + upTo(1500));
+  };
+  const acts: [number, () => void][] = [
+    [40, speak],
+    [10, () => oneOf(w.pages.filter((p) => p.alive)).cut(oneOf([0, 500, 5000, 30_000]) * r(), oneOf([0, 5000, 30_000]) * r())],
+    [4, () => {
+      if (!w.relay) return;
+      w.kill();
+      downUntil = w.t + upTo(6000);
+      w.after(downUntil - w.t, () => {
+        const has = new Set(tabs().flatMap((p) => p.has()));
+        excuse("server gone, no page had it, older than a minute", left().filter((id) => !has.has(id) && w.saidAt.get(id)! < w.t - VOICE_KEEP_MS));
+        w.note("server up");
+        w.serve();
+      });
+    }],
+    [10, () => oneOf(tabs()).click()],
+    [6, () => oneOf(tabs()).pause()],
+    [8, () => oneOf(tabs()).goOn()],
+    [6, () => { const p = oneOf(tabs()); p.show(p.hidden()); }],
+    [3, () => {
+      const p = oneOf(tabs());
+      if (p.on && !tabs().some((o) => o !== p && o.on && o.socket.up)) excuse("voice off, no other page");
+      p.voice(!p.on);
+    }],
+    [4, () => { if (tabs().length > 1) oneOf(tabs()).close(oneOf(["closed", "gone"]), oneOf([1001, 1006]), upTo(30_000)); }],
+    [4, () => { if (tabs().length < 3) open(); }],
+    [3, () => { oneOf(tabs()).offset += oneOf([180_000, -180_000]); }],
+    [1, () => { excuse("stopped"); w.stopAll(); turn++; seq = 0; }],
+  ];
+  const all = acts.reduce((n, [p]) => n + p, 0);
+  while (w.t < DAY_MS) {
+    await w.run(r() * oneOf([300, 2000, 5000]));
+    let x = r() * all;
+    await w.act(acts.find(([p]) => (x -= p) < 0)![1]);
+  }
+  // The day is over: the lines work, and he turns to what waits for him.
+  await w.run(Math.max(0, downUntil - w.t) + 1);
+  if (seq > 0) w.endTurn(`t${turn}`, seq);
+  w.note("calm");
+  w.delay = () => 20;
+  for (const p of tabs()) p.conn?.end(0, 0);
+  if (!tabs().some((p) => p.on)) await w.act(() => tabs()[0]!.voice(true));
+  for (const end = w.t + CALM_MS; w.t < end; ) {
+    await w.run(5000);
+    if (w.pages.some((p) => p.speaking() !== null)) continue;
+    const waits = tabs().find((p) => p.offers()) ?? tabs().find((p) => p.v.pausedByOwner());
+    if (waits) await w.act(() => (waits.v.pausedByOwner() ? waits.goOn() : waits.click()));
+  }
+  excuse("sent to an earlier build on a dead line", left().filter((id) => w.missed.has(id)));
+  return { overlaps: w.overlaps, lost: left().filter((id) => !excused.has(id)), excused: [...excused].filter(([id]) => !w.heard.has(id)), said: known.length, heard: known.length - left().length, log: w.log };
+}
+
+test(`${RUNS} random days from seed ${FIRST}: never two voices, and no sentence is lost`, async () => {
+  const bad: string[] = [];
+  const why = new Map<string, number>();
+  let said = 0, heardAll = 0;
+  for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
+    const d = await day(seed);
+    said += d.said;
+    heardAll += d.heard;
+    for (const [, reason] of d.excused) why.set(reason, (why.get(reason) ?? 0) + 1);
+    if (d.overlaps.length) bad.push(`seed ${seed}: two voices ${d.overlaps[0]}`);
+    if (d.lost.length) bad.push(`seed ${seed}: lost ${d.lost.join(" ")}`);
+    if (RUNS === 1) console.log(d.log.join("\n"));
+  }
+  console.log(`seeds ${FIRST}-${FIRST + RUNS - 1}: ${said} sentences, ${heardAll} heard, not heard for a reason: ${JSON.stringify(Object.fromEntries(why))}, bad: ${bad.length}`);
+  expect(bad).toEqual([]);
+}, 600_000);

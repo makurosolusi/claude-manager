@@ -150,11 +150,11 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
         if (session.readOnly || session.token === null) return; // a read-only dashboard is never driven
         return void (frame.type === "dactive" ? feeds.drive.onActive(ws, frame.visible) : feeds.drive.onResult(ws, frame.id, frame.result));
       }
-      if (frame.type === "vpage" || frame.type === "vclip") {
+      if (frame.type === "vpage" || frame.type === "vclip" || frame.type === "vask" || frame.type === "vbye") {
         if (session.readOnly || session.token === null) return; // a read-only dashboard is given no replies
-        return frame.type === "vpage" ? feeds.voice.onPage(ws, frame) : feeds.voice.onClip(ws, frame.id, frame.state);
+        return feeds.voice.onFrame(ws, frame);
       }
-      const feed = frame as Exclude<ClientFrame, ShellFrame | BrowserFrame | { type: "hello" | "ping" | "dactive" | "dresult" | "vpage" | "vclip" }>; // those returned above
+      const feed = frame as Exclude<ClientFrame, ShellFrame | BrowserFrame | { type: "hello" | "ping" | "dactive" | "dresult" | "vpage" | "vclip" | "vask" | "vbye" }>; // those returned above
       if (!isSafeSessionId(feed.id)) return send(ws, { type: "error", error: `${feed.type}: id must be a manager id` });
       if (feed.type === "sub" || feed.type === "subscribe") return ws.data.subs.has(feed.id) ? undefined : feeds.join(feed.id, ws);
       if (feed.type === "unsub" || feed.type === "unsubscribe") return feeds.leave(feed.id, ws);
@@ -163,10 +163,10 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     pong(ws) {
       if (ws.data.hello) windows.heard(ws.data.window);
     },
-    close(ws, code) {
+    close(ws) {
       sockets.delete(ws);
       if (ws.data.helloTimer) clearTimeout(ws.data.helloTimer);
-      feeds.unwatchVoice(ws, code);
+      feeds.unwatchVoice(ws);
       feeds.drive.leave(ws);
       for (const id of [...ws.data.subs]) feeds.leave(id, ws);
       terms.leaveAll(ws);

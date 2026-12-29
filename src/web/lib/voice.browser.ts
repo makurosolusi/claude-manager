@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { VOICE_LINE_MS } from "../../server/managers.types.ts";
-import type { ManagersSocket } from "./managers.socket.ts";
 import { getSession, loadSession } from "./api.write.ts";
 import { useManagersSocket } from "./use.managers.ts";
 import { VOICE_API } from "./voice.client.ts";
-import { clipQueued, clipState, endTalkClips, forgetClips, isQueued, onClipState, resetGiven, takeClip } from "./voice.given.ts";
+import { clipQueued, clipState, endTalkClips, resetGiven } from "./voice.given.ts";
 import { ClipQueue, SEQ_WAIT_MS, type QueuedClip } from "./voice.queue.ts";
-import { addSpeechPlayer, getSpeech, holdForLine, onSpeechChange, onSpeechKey, pausedByOwner, setSpeechElsewhere, speechChanged, stopAllSpeech } from "./voice.stop.ts";
+import { addSpeechPlayer, onSpeechKey, speechChanged, stopAllSpeech } from "./voice.stop.ts";
+import { listenVoice, tellPage } from "./voice.told.ts";
 import { clipEnded, clipStarted, noteClipText, showSubtitlesAgain } from "./subtitle.store.ts";
 import { atNextGesture, markLoaded, onTabAudioOpen, resetTabAudio, tabAudio, tabAudioOpen } from "./voice.unlock.ts";
+
+export { listenVoice, tellPage };
 
 // Manager voice in this browser: the per-browser switch, the audio unlock and the clip player. The host announces a spoken update with a live
 // event `{ type: "voice", id, text, at }` (the type is defined here; the server frame that carries it is wired later). The clip itself is fetched
@@ -38,6 +39,7 @@ const safe = <T>(fn: () => T, otherwise: T): T => { try { return fn(); } catch {
 export const browserVoiceOn = (): boolean => safe(() => localStorage.getItem(BROWSER_VOICE_KEY) !== "off", true);
 export function setBrowserVoice(on: boolean): void {
   safe(() => localStorage.setItem(BROWSER_VOICE_KEY, on ? "on" : "off"), undefined);
+  tellPage(); // first: another page may read on what this one drops
   if (!on) dropHeld();
   if (typeof window !== "undefined") window.dispatchEvent(new Event(PREF_EVENT));
 }
@@ -50,7 +52,9 @@ export function noteInput(): boolean {
 /** Sound can play here: the tab's audio element has been opened (where there is no `Audio`, a click or key is enough). */
 export const audioUnlocked = (): boolean => (typeof Audio === "function" ? tabAudioOpen() : unlocked);
 /** Sound is wanted here: the switch is on, or a conversation is taking clips. */
-const soundOn = (): boolean => browserVoiceOn() || claim !== null;
+export const soundOn = (): boolean => browserVoiceOn() || claim !== null;
+/** A conversation runs here. */
+export const talking = (): boolean => claim !== null;
 /** Sound is allowed here: it can play and is wanted. */
 export const audioReady = (): boolean => audioUnlocked() && soundOn();
 export const soundBlocked = (): boolean => blocked;
@@ -276,7 +280,7 @@ export async function fetchClip(id: string): Promise<Blob | null> {
 
 /** The tab's one clip player, on its one opened element. */
 let shared: ClipPlayer | null = null;
-const tabPlayer = (): ClipPlayer => (shared ??= new ClipPlayer({ audio: tabAudio(), fetchClip, onBlocked: () => window.dispatchEvent(new Event(PREF_EVENT)) }));
+export const tabPlayer = (): ClipPlayer => (shared ??= new ClipPlayer({ audio: tabAudio(), fetchClip, onBlocked: () => window.dispatchEvent(new Event(PREF_EVENT)) }));
 
 /** Plays one clip in this tab now (a preview or a test the owner clicked). */
 export function playClipHere(id: string): void {
@@ -293,8 +297,7 @@ function firstOfTurn(turn: string | undefined): boolean {
   return true;
 }
 
-/** What to do with one live event: the toast (once per reply turn) when the tab is visible, the sound when the switch is on and the tab is
- *  visible or unlocked. An `end` frame has no sound and no toast: it only closes its turn in the player. A `stop` frame (the owner cut
+/** What to do with one live event: the toast (once per reply turn) when the tab is visible, the sound when the switch is on. An `end` frame has no sound and no toast: it only closes its turn in the player. A `stop` frame (the owner cut
  *  the reply short, maybe in another tab) stops every player in this tab; the host already knows. A clip another page reads only shows its
  *  toast. */
 export function onVoiceEvent(ev: VoiceEvent, d: { visible: boolean; enqueue: (c: QueuedClip) => void; toast: (t: { id: string; text: string }) => void }): void {
@@ -304,59 +307,10 @@ export function onVoiceEvent(ev: VoiceEvent, d: { visible: boolean; enqueue: (c:
     noteClipText(ev); // the subtitle bar shows it once the clip plays, here or in a conversation
     if (claim?.(ev)) return;
   }
-  const sound = !ev.elsewhere && browserVoiceOn() && (d.visible || audioUnlocked());
+  const sound = !ev.elsewhere && browserVoiceOn(); // a page that cannot play yet keeps the clip for his next click
   if (ev.end) { if (sound) d.enqueue(ev); return; }
   if (!ev.again && d.visible && firstOfTurn(ev.turn)) d.toast({ id: ev.id, text: ev.text });
   if (sound) d.enqueue(ev);
-}
-
-type VoiceLine = Pick<ManagersSocket, "on" | "up" | "sendVoice">;
-let line: VoiceLine | null = null;
-let inputAt: number | null = null; // his last click or key here
-
-/** Whether he paused here and a player is active, as last told. */
-let told = { paused: false, reading: false };
-
-/** Tells the dashboard server what this page can do and is doing, so it picks the page that reads the next reply (server/voice.relay.ts). */
-export function tellPage(input = false): void {
-  if (input) inputAt = Date.now();
-  report(input);
-}
-function report(input: boolean): void {
-  told = { paused: pausedByOwner(), reading: getSpeech().state !== "idle" };
-  line?.sendVoice({ type: "vpage", audio: audioReady(), visible: document.visibilityState === "visible", input, ...(input ? { ago: Date.now() - inputAt! } : {}), talk: claim !== null, on: soundOn(), ...told });
-}
-
-/** A player started, ended or paused; pausing is his own hand on this page. */
-function speechTold(): void {
-  const paused = pausedByOwner();
-  if (paused !== told.paused || (getSpeech().state !== "idle") !== told.reading) tellPage(paused && !told.paused);
-}
-
-/** Plays the clips the dashboard server gives this page and tells it how far each is; returns what ends that. With the line down for
- *  `holdMs` this page falls silent; it goes on when the server answers its first report on the new line (`vplaying`), or drops all (`vdrop`). */
-export function listenVoice(socket: VoiceLine, toast: (t: { id: string; text: string }) => void, holdMs: number = VOICE_LINE_MS.hold): () => void {
-  line = socket;
-  onClipState((f) => socket.sendVoice(f));
-  let down: ReturnType<typeof setTimeout> | undefined;
-  const back = () => { clearTimeout(down); report(inputAt !== null); };
-  const gone = () => { setSpeechElsewhere(false); clearTimeout(down); down = setTimeout(() => holdForLine(true), holdMs); };
-  const offs = [
-    onSpeechChange(speechTold),
-    () => { clearTimeout(down); holdForLine(false); },
-    socket.on("voice", (ev: VoiceEvent) => {
-      const mine = !ev.elsewhere && !ev.end;
-      if (mine && !takeClip(ev.id)) return;
-      if (ev.stop) forgetClips();
-      onVoiceEvent(ev, { visible: document.visibilityState === "visible", enqueue: (c) => tabPlayer().enqueue(c), toast });
-      if (mine && !isQueued(ev.id)) clipState(ev.id, "end"); // switched off here, or of a reply a newer one replaced
-    }),
-    socket.on("vdrop", () => { forgetClips(); stopAllSpeech({ host: false }); }),
-    socket.on("vplaying", (f: { on: boolean }) => { setSpeechElsewhere(f.on); holdForLine(false); }),
-    socket.on("connection", (f: { up: boolean }) => (f.up ? back() : gone())),
-  ];
-  if (socket.up) back();
-  return () => { for (const off of offs) off(); line = null; };
 }
 
 /** Listens for the host's spoken updates for the whole app; returns the toast to show (null when none) and its close. */

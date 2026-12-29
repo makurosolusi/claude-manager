@@ -31,7 +31,8 @@ const players = new Set<SpeechPlayer>();
 const subs = new Set<() => void>();
 let snap: Speech = IDLE;
 let held = false; // the owner paused: every player holds back, also one with nothing to say yet
-let lineHeld = false; // the line to the dashboard server is down: another page may take the reply over (voice.browser.ts)
+let lineHeld = false; // this page has no lease on the voice: another one may speak (voice.lease.page.ts)
+let wentOn: () => void = () => undefined;
 let tell: () => Promise<unknown> = stopVoiceReply;
 
 /** Runs `fn` on every player; one that fails is logged and the others still get it. */
@@ -44,6 +45,7 @@ function each(what: string, fn: (p: SpeechPlayer) => void): void {
 /** Adds a player; the returned function takes it out. */
 export function addSpeechPlayer(p: SpeechPlayer): () => void {
   players.add(p);
+  if (held || lineHeld) p.pause();
   return () => { players.delete(p); speechChanged(); };
 }
 
@@ -52,7 +54,7 @@ export const speechActive = (): boolean => [...players].some((p) => p.active());
 
 /** A player started, ended or paused: works out the tab's state again. With nothing left to go on with, a pause is over. */
 export function speechChanged(): void {
-  if ((held || lineHeld) && !speechActive()) { held = lineHeld = false; each("go on", (p) => p.resume()); }
+  if (held && !speechActive()) { held = false; if (!lineHeld) each("go on", (p) => p.resume()); }
   const on = [...players].filter((p) => p.active());
   const now = on.find((p) => !p.paused()) ?? on[0];
   const next: Speech = now ? { state: now.paused() ? "paused" : "speaking", managerId: now.who() } : IDLE;
@@ -66,8 +68,10 @@ export const getSpeech = (): Speech => snap;
 export const onSpeechChange = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
 /** Whether this tab speaks or is paused, and whose voice it is. */
 export const useSpeech = (): Speech => useSyncExternalStore(onSpeechChange, getSpeech, getSpeech);
-/** He paused it himself (not only the lost line). */
+/** He paused it himself (it does not only wait for the lease). */
 export const pausedByOwner = (): boolean => held;
+/** `f` runs when he presses Go on. */
+export const onGoOn = (f: () => void) => { wentOn = f; return () => { wentOn = () => undefined; }; };
 
 /** Holds every voice in this tab where it is; a newer answer waits too. False when nothing spoke. */
 export function pauseSpeech(): boolean {
@@ -78,10 +82,11 @@ export function pauseSpeech(): boolean {
   return true;
 }
 
-/** Goes on from the same place (with the line down: once it is back). False when nothing was paused. */
+/** Goes on from the same place (without a lease: once it has one). False when nothing was paused. */
 export function resumeSpeech(): boolean {
   if (snap.state !== "paused") return false;
   held = false;
+  wentOn();
   if (!lineHeld) goOn();
   return true;
 }
@@ -91,9 +96,9 @@ function goOn(): void {
   speechChanged();
 }
 
-/** The line is down for long: what speaks falls silent where it is. Back: it goes on, unless he paused it himself. */
+/** No lease: what speaks falls silent where it is and nothing starts. With one it goes on, unless he paused it himself. */
 export function holdForLine(on: boolean): void {
-  if (on === lineHeld || (on && !speechActive())) return;
+  if (on === lineHeld) return;
   lineHeld = on;
   if (held) return;
   if (!on) return goOn();
@@ -135,6 +140,7 @@ export function resetSpeechStop(t: () => Promise<unknown> = async () => undefine
   players.clear();
   held = lineHeld = false;
   elsewhere = false;
+  wentOn = () => undefined;
   snap = IDLE;
   tell = t;
 }

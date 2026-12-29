@@ -29,6 +29,7 @@ import { kickPeople } from "../people/people.host.ts";
 import type { BoardSummary } from "../board/board.types.ts";
 import { titleArgs } from "../server/chat.title.ts";
 import { recordSpoken } from "../voice/voice.spoken.ts";
+import { VoiceKeep } from "./voice.keep.ts";
 import type { ModeAnchor } from "./task.mode.ts";
 
 // Socket verbs → the manager registry (PLAN/10 §12). Args are validated here; errors are CliErrors (400/404/409).
@@ -41,10 +42,12 @@ export const GLOBAL_FEED = "*";
 /** Per-manager subscriber connections; `inbox` and policy `resolved` events go to every subscriber. */
 export class Subscribers {
   private readonly by = new Map<string, Set<Push>>();
+  private readonly spoken = new VoiceKeep();
 
   add(managerId: string, push: Push): () => void {
     const set = this.by.get(managerId) ?? new Set();
     this.by.set(managerId, set.add(push));
+    if (managerId === GLOBAL_FEED) for (const e of this.spoken.lately()) push(e);
     return () => {
       set.delete(push);
       if (!set.size) this.by.delete(managerId);
@@ -60,6 +63,7 @@ export class Subscribers {
     const all = e.type === "inbox" || e.type === "budget" || e.type === "grants" || e.type === "sleep" || e.type === "voice" || e.type === "voiceMode" || e.type === "show" || e.type === "peerMessage" || e.type === "sound" || e.type === "peopleChat" || e.type === "peerDirectory" || e.type === "work" || e.type === "drive" || e.type === "remotes" || (e.type === "resolved" && e.kind === "policy");
     const targets = all ? new Set([...this.by.values()].flatMap((s) => [...s])) : (this.by.get(e.managerId) ?? []);
     for (const push of targets) push(e);
+    if (e.type === "voice") this.spoken.put(e);
   }
 }
 

@@ -126,15 +126,17 @@ export type ClientFrame =
 /**
  * Spoken replies (voice.relay.ts). `vpage`: sound can play in this page, it is on screen, the owner just used it, a conversation runs in it.
  * `on`: sound is switched on (or that conversation takes clips); `paused`: he paused it there; `reading`: a player there is active. Sent again
- * when one changes and on every new line. `ago`: ms since that input (a page on a new line tells of an earlier one). An earlier build sends none of these.
+ * when one changes and on every new line. `ago`: ms since that input (a page on a new line tells of an earlier one). `asks`: it speaks only
+ * with a lease; an earlier build does not say so. `hand`: he just pressed Go on here. Only on a new line, for a server that has just started:
+ * `fresh`, its lease still runs; `have`, the clips it is not done with; `done`, the ids of the last ones it is done with.
  * `vclip`: a clip this page was given started, or is done with (played, skipped or dropped).
+ * `vask`: may it speak? Answered by `vmay` with the same `n`. `vbye`: it is silent and gives the voice back.
  */
 export type VoiceFrame =
-  | { type: "vpage"; audio: boolean; visible: boolean; input: boolean; ago?: number; talk: boolean; on?: boolean; paused?: boolean; reading?: boolean }
-  | { type: "vclip"; id: string; state: "start" | "end" };
-
-/** A page whose line is down this long (`hold`) falls silent; the server gives its reply to another page only later (`move`): never two voices. */
-export const VOICE_LINE_MS = { hold: 4000, move: 5000 } as const;
+  | { type: "vpage"; audio: boolean; visible: boolean; input: boolean; ago?: number; talk: boolean; on?: boolean; paused?: boolean; reading?: boolean; asks?: true; hand?: true; fresh?: boolean; have?: ({ type: "voice"; base?: number } & BrowserClip)[]; done?: string[] }
+  | { type: "vclip"; id: string; state: "start" | "end" }
+  | { type: "vask"; n: number }
+  | { type: "vbye" };
 
 const MOVES = ["moveToBeginningOfLine", "moveToEndOfLine", "moveWordLeft", "moveWordRight", "moveToBeginningOfDocument", "moveToEndOfDocument"] as const;
 /** Editing commands a key event may carry (Chrome's names). Paste is not one: it goes as input_insert_text. */
@@ -175,9 +177,11 @@ export type ShellFrame = Extract<ClientFrame, { type: (typeof SHELL_FRAMES)[numb
 /** Server → client frames: every HostEvent as is, plus these. */
 export type ServerFrame =
   | HostEvent
-  /** A spoken clip for the page that reads it aloud. `elsewhere`: another page does, this one only shows it. `again`: shown before, on its way to a new reader. */
-  | ({ type: "voice"; elsewhere?: true; again?: true } & BrowserClip)
-  /** Another page speaks (or no longer does), so Space and Esc stop it from here too. Also the answer to a page's first `vpage` on a line. */
+  /** A spoken clip for the page that reads it aloud. `elsewhere`: another page does, this one only shows it. `again`: shown before, on its way to a new reader; `base` is then what its `seq` was lowered by. */
+  | ({ type: "voice"; elsewhere?: true; again?: true; base?: number } & BrowserClip)
+  /** The answer to `vask`: it may speak for `ms` from the moment it asked; 0: another page has the reply, it drops it. */
+  | { type: "vmay"; n: number; ms: number }
+  /** Another page speaks (or no longer does), so Space and Esc stop it from here too. */
   | { type: "vplaying"; on: boolean }
   /** Another page took over what this one was reading, or it was stopped while the line was down: it drops it, without telling the host. */
   | { type: "vdrop" }

@@ -42,9 +42,9 @@ describe("voice reaches a tab on any page", () => {
     push(CLIP); // the same clip id is delivered once
     const all = [...a.sent, ...b.sent];
     expect(all.map((f) => JSON.parse(f).type)).toEqual(["voice"]); // and to one page: two would read it aloud together
-    feeds.unwatchVoice(a.ws, 1001);
+    feeds.unwatchVoice(a.ws);
     expect(open).toBe(1);
-    feeds.unwatchVoice(b.ws, 1001);
+    feeds.unwatchVoice(b.ws);
     expect(open).toBe(0);
   });
 
