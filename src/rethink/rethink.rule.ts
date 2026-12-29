@@ -19,12 +19,14 @@ const CLEARED = new RegExp([
 ].join("|"), "gi");
 /** What may happen, not what did: "kalau masih error, kabari", "if it still fails". */
 const SUPPOSED = /\b(?:jika|kalau|kalo|bila|apabila|if|in case)\s+(?:\S+\s+)?(?:masih|belum|error|gagal|ada|still|it|there)\b[^,.;!?\n]*/gi;
+/** A sentence that opens with a wish verb names what he wants: "tampilkan pesan error saat upload". */
+const WISH = /(^|[.!?;\n]\s*)(?:please\s+add|tambahkan|tambah|buatkan|buat|tampilkan|add|show|create)\b[^.!?;\n]*/gi;
 /** A phrase that says something does not work or is unchanged; "still", "not yet", "why" or "error" alone say neither. */
 const COMPLAINT = new RegExp(String.raw`\b(?:${[
   String.raw`(?:masih|tetap|still)\s+(?:(?:saja|aja|juga)\s+)?(?:errors?|gagal|salah(?!\s+satu)|sama|rusak|${NOT}|not|belum|begitu|wrong|broken|failing|the same|ada\s+(?:bug|error|masalah|kesalahan)|bug|muncul|berputar\w*|membingungkan|rumit|ribet|lambat|lemot|buggy|slow|confusing)`,
   String.raw`(?:beberapa|berkali(?:[-\s]?kali)?|sering|selalu)\s+(?:kali\s+)?error`,
   String.raw`error\s+berkali[-\s]?kali`,
-  String.raw`(?:belum|${NOT})\s+(?:bisa|muncul|jalan|berfungsi|berubah|sesuai|tampil|terlihat|kelihatan|beres|selesai|benar|lancar|nyaman|rapi|jelas|cerdas)`,
+  String.raw`(?:belum|${NOT})\s+(?:juga\s+)?(?:bisa|muncul|jalan|berfungsi|berubah|sesuai|tampil|terlihat|kelihatan|beres|selesai|benar|lancar|nyaman|rapi|jelas|cerdas)`,
   String.raw`error\s+(?:lagi|terus|saat|ketika)`,
   String.raw`(?:muncul|ada|kena|(?:men)?dapat(?:kan|i)?)\s+error`,
   String.raw`gagal|salah(?!\s+satu)|rusak|(?:me)?nambal|tambal|merepotkan\w*|broken|not working|(?:doesn.?t|does not|didn.?t)\s+work|keeps? (?:failing|crashing)`,
@@ -33,11 +35,11 @@ const COMPLAINT = new RegExp(String.raw`\b(?:${[
 /** He names the loop himself ("kamu hanya menambal"): said once, it is enough. */
 const PATCHING = /\b(?:kamu|you)\s+(?:(?:hanya|cuma|terus|selalu|are|keep|just|only)\s+)+(?:me)?(?:nambal|tambal|patching)\b/i;
 
-/** He says it is still wrong. */
-export const isComplaint = (text: string): boolean => COMPLAINT.test(text.replace(CLEARED, " ").replace(SUPPOSED, " "));
+/** He says it is still wrong, guessed from the words; only for messages nobody said it of. */
+export const isComplaint = (text: string): boolean => COMPLAINT.test(text.replace(CLEARED, " ").replace(SUPPOSED, " ").replace(WISH, "$1 "));
 
-/** The button "Not right yet" says it whatever words came with it. */
-const saysWrong = (w: Words): boolean => !!w.pressed || isComplaint(w.text);
+/** The button "Not right yet" says it whatever words came with it; else what the manager said, else the guess. Naming the loop always counts. */
+const saysWrong = (w: Words): boolean => !!w.pressed || PATCHING.test(w.text) || (typeof w.stillWrong === "boolean" ? w.stillWrong : isComplaint(w.text));
 
 /** Words of a repair."never", "no longer" and "still" are not among them: goals of new features are full of them. */
 const REPAIR = /\b(?:fix|fixes|fixed|repairs?|broken|bugs?|wrong|fails|failing|regress\w*|crash\w*|flaky|cure|(?:memper|per)baiki|betulkan|rusak|gagal|salah|tidak (?:bisa|muncul|jalan|berfungsi))\b/i;

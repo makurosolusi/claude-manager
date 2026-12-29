@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { HostCallError } from "../src/host/host.client.ts";
 import type { HostCall } from "../src/host/host.types.ts";
-import { TARGET_CLOSED } from "../src/tasks/tasks.inbox.ts";
+import { STILL_WRONG_UNSAID, TARGET_CLOSED } from "../src/tasks/tasks.inbox.ts";
 import { requestTools } from "../src/tasks/tasks.mcp.ts";
 
 type Handler = (req: HostCall) => unknown;
@@ -70,6 +70,20 @@ describe("request_file", () => {
     expect(r.text).toContain('action "task"');
     expect(r.text).not.toContain("Already on the board");
     expect(r.text).not.toContain('Retry with action "merge"');
+  });
+
+  test("stillWrong goes to the host, also when false; a string is refused", async () => {
+    const { calls, run } = setup(() => ({ state: "merged", task }));
+    for (const stillWrong of [true, false]) await run("request_file", { ids: [4], action: "merge", into: 7, stillWrong });
+    expect(calls.map((c) => (c.args as { stillWrong?: boolean }).stillWrong)).toEqual([true, false]);
+    expect(await run("request_file", { ids: [4], action: "merge", into: 7, stillWrong: "yes" })).toEqual({ error: true, text: "stillWrong must be true or false. Nothing was filed." });
+    expect(calls).toHaveLength(2);
+  });
+
+  test("a merge after ended work without stillWrong is refused in one line", async () => {
+    const ask = "Say with stillWrong whether he means that finished work still fails (true) or asks for something new (false).";
+    const { run } = setup(() => { throw new HostCallError(ask, 409, STILL_WRONG_UNSAID); });
+    expect(await run("request_file", { ids: [4], action: "merge", into: 7 })).toEqual({ error: true, text: `${ask} Nothing was filed.` });
   });
 
   test("other host errors and a down host are tool errors saying nothing was filed", async () => {

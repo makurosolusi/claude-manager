@@ -35,6 +35,18 @@ describe("ways used up", () => {
   });
 });
 
+test.each(["tampilkan pesan error saat upload", "Tambah tombol, gagal simpan harus diberi tahu", "please add an error when it is not working", "bagus. buatkan halaman error ketika gagal", "show the error again"])(
+  "%p is a wish: the sentence that opens with a wish verb does not count", (t) => expect(isComplaint(t)).toBe(false));
+test.each(["belum juga muncul", "tidak juga jalan", "tambahkan tombol salin. halamannya masih kosong dan belum juga tampil"])("%p is a complaint", (t) => expect(isComplaint(t)).toBe(true));
+
+test("a stated value wins over the guess, both ways; naming the loop counts even with false", () => {
+  const rounds = [ended(1), ended(3)];
+  const both = (text: string, stillWrong: boolean) => stuckOn(facts({ words: [{ ...said(2, text), stillWrong }, { ...said(4, text), stillWrong }], rounds }), launch(), NOW);
+  expect(both("masih belum bisa", false)).toBeNull();
+  expect(both("layarnya putih", true)?.why).toEqual(["owner"]);
+  expect(both("kamu hanya menambal", false)?.why).toEqual(["owner"]);
+});
+
 describe("said twice", () => {
   test("two complaints, each after work had ended, hold a coder and quote both", () => {
     const f = facts({ words: [said(2), said(4, "tetap tidak muncul")], rounds: [ended(1), ended(3)] });

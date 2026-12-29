@@ -190,8 +190,8 @@ function addAsideColumn(db: Database): void {
 
 /**
  * What keeps a request from being forgotten: the reminder budget per manager, which task was already reminded, project key
- * aliases, a request's separate wishes and the answer column of the inbox (so call it after addRequestsAndDocs, which makes that
- * table). Made on every open like addRequestsAndDocs, without a version bump: an older binary ignores all of it.
+ * aliases, a request's separate wishes and the answer and still_wrong columns of the inbox (so call it after addRequestsAndDocs,
+ * which makes that table). Made on every open like addRequestsAndDocs, without a version bump: an older binary ignores all of it.
  */
 function addNothingForgotten(db: Database): void {
   db.run("CREATE TABLE IF NOT EXISTS drive_state (manager_id TEXT PRIMARY KEY, day TEXT NOT NULL, count INTEGER NOT NULL, no_progress INTEGER NOT NULL, sig TEXT, next_at INTEGER NOT NULL)");
@@ -202,6 +202,8 @@ function addNothingForgotten(db: Database): void {
   db.run("CREATE TABLE IF NOT EXISTS task_wishes (task_id INTEGER NOT NULL, n INTEGER NOT NULL, text TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open', note TEXT, at INTEGER, by TEXT, PRIMARY KEY (task_id, n))");
   const cols = db.query<{ name: string }, []>("PRAGMA table_info(task_inbox)").all();
   if (!cols.some((c) => c.name === "answer")) db.run("ALTER TABLE task_inbox ADD COLUMN answer TEXT");
+  // Whether the manager said the message means finished work is still wrong: 1, 0, NULL when not said.
+  if (!cols.some((c) => c.name === "still_wrong")) db.run("ALTER TABLE task_inbox ADD COLUMN still_wrong INTEGER");
 }
 
 /** What Central handed out (host/central.handoffs.ts). Made on every open like addRequestsAndDocs, without a version bump. */

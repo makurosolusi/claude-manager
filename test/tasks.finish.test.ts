@@ -269,9 +269,9 @@ describe("a wish without an answer", () => {
 
 describe("sent back by him: only a run that ended later proves it finished", () => {
   type Mark = [name: string, start: TaskStatus, act: (r: Rig, f: ReturnType<typeof finished>, at: number) => void];
-  const merged = (r: Rig, id: number, at: number) => {
+  const merged = (r: Rig, id: number, at: number, stillWrong = false) => {
     const row = r.db.query<{ id: number }, SQLQueryBindings[]>("INSERT INTO task_inbox (manager_id, project, cwd, channel, msg_uuid, text, at) VALUES (?,?,'/tmp/proj','web',?,'still broken',?) RETURNING id").get(MID, PROJECT, crypto.randomUUID(), at)!;
-    fileRows({ db: r.db, now: () => at }, { ids: [row.id], action: "merge", into: id, by: `manager:${MID}` });
+    fileRows({ db: r.db, now: () => at }, { ids: [row.id], action: "merge", into: id, by: `manager:${MID}`, stillWrong });
   };
   const marks: Mark[] = [
     ...(["in_progress", "todo", "blocked", "backlog"] as const).map((to): Mark => [`Review to ${to}`, "review", (r, f, at) => move(r.db, f.request.id, to, BY, at)]),
@@ -280,6 +280,7 @@ describe("sent back by him: only a run that ended later proves it finished", () 
     ["his comment", "in_progress", (r, f, at) => void addHistory(r.db, f.request.id, { kind: "comment", new: "still broken" }, BY, at)],
     ["his comment on a step", "in_progress", (r, f, at) => void addHistory(r.db, f.steps[1]!.id, { kind: "comment", new: "still broken" }, "telegram:42", at)],
     ["his message merged into it by the manager", "in_progress", (r, f, at) => merged(r, f.request.id, at)],
+    ["his message merged into it as still wrong", "in_progress", (r, f, at) => merged(r, f.request.id, at, true)],
     ["his message merged into a step, which the manager then closed", "in_progress", (r, f, at) => {
       move(r.db, f.steps[0]!.id, "review", "host", T0);
       merged(r, f.steps[0]!.id, at);

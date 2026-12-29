@@ -176,6 +176,7 @@ export const TOPICS: Record<string, Topic> = {
       "Merged work should not wait in Review: a finished owner request is the manager's to check and close; ask him (owner_question with its task) only for what he alone can judge. Close open tasks of your own project as done (with the merge commit or the check as evidence) or cancelled, with a reason; up to 50 at once, all or nothing.",
       "Each close shows on the card with you as the actor; the owner can reopen any task from the board. Host managers can call the tasks_close tool instead; closing an owner request there also needs result, one plain sentence saying what he got. A request with a list of wishes closes as done only with an answer to each (wishes; on the command --wishes).",
       "An owner message nobody filed is filed by the app once the chat is idle. Take it over with request_file and its inbox number: action task with a better title, or merge.",
+      "A merge after a coder or debugger finished work on the request needs stillWrong: true when he says it still fails or is not what he asked, false for a new wish or a question.",
     ],
     commands: ["tasks close"],
     aliases: ["task", "board", "close", "tugas", "papan", "tutup"],

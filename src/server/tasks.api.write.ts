@@ -56,7 +56,8 @@ function fileArgs(b: Record<string, unknown>, by: string): Plan | Response {
   if (b.force !== undefined && typeof b.force !== "boolean") return fail("force: expected true or false");
   if (b.wishes !== undefined && !(Array.isArray(b.wishes) && b.wishes.every((w) => typeof w === "string"))) return fail("wishes: expected a list of strings");
   if (b.answer !== undefined && typeof b.answer !== "string") return fail("answer: expected a string");
-  return { verb: "tasks.file", args: { ids, action: b.action, title: b.title, body: b.body, into: b.into, priority: b.priority as TaskPriority | undefined, force: b.force, wishes: b.wishes, answer: b.answer, by } };
+  if (b.stillWrong !== undefined && typeof b.stillWrong !== "boolean") return fail("stillWrong: expected true or false");
+  return { verb: "tasks.file", args: { ids, action: b.action, title: b.title, body: b.body, into: b.into, priority: b.priority as TaskPriority | undefined, force: b.force, wishes: b.wishes, answer: b.answer, stillWrong: b.stillWrong, by } };
 }
 
 const DECISIONS = ["later", "keep", "continue", "drop", "reopen", "accept", "undo"] as const;

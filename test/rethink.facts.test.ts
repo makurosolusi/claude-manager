@@ -7,7 +7,7 @@ import { factsOf, NO_FACTS } from "../src/rethink/rethink.facts.ts";
 import { stuckOn } from "../src/rethink/rethink.rule.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { decisions } from "../src/tasks/tasks.decide.ts";
-import { capture } from "../src/tasks/tasks.inbox.ts";
+import { capture, fileRows } from "../src/tasks/tasks.inbox.ts";
 import { addHistory, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
 import type { TrackLine } from "../src/verify/verify.types.ts";
 import { fakeReg } from "./tasks.fixture.ts";
@@ -123,6 +123,48 @@ test("a FAILED or reverted round failed; an inaccurate claim or a BLOCKED report
   expect(s.stuck(id, brief)).toBeNull();
   s.run(id, 4, { track: [{ brief, source: "revert" }] });
   expect(s.stuck(id, brief)?.why).toEqual(["failed"]);
+});
+
+test("a round BLOCKED, then resumed and DONE did not fail; FAILED did, and a failing review also when DONE", () => {
+  const s = setup();
+  const id = s.add();
+  const done = JSON.stringify({ status: "DONE", files: [] });
+  s.run(id, 1, { evidence: done, track: [{ source: "status" }] });
+  s.run(id, 2, { evidence: JSON.stringify({ status: "FAILED", files: [] }), track: [{ source: "status" }] });
+  s.run(id, 3, { evidence: done, track: [{ source: "review" }] });
+  expect(s.facts(id).rounds.map((r) => r.failedAt !== null)).toEqual([false, true, true]);
+});
+
+/** He writes, the manager merges it into the request at hour `h`. */
+function mergeSaid(s: ReturnType<typeof setup>, id: number, h: number, text: string, stillWrong: boolean) {
+  const row = capture(s.db, { managerId: "m1", project: "-p", cwd: "/p", uuid: crypto.randomUUID(), text, channel: "web" }, T0 + h * H).id!;
+  fileRows({ db: s.db, now: () => T0 + h * H }, { ids: [row], action: "merge", into: id, by: "manager:m1", stillWrong });
+}
+
+test("what the manager said decides: still wrong twice holds a coder, a new wish does not, whatever the words", () => {
+  const s = setup();
+  const [wrong, wish] = [s.add(), s.add()];
+  for (const h of [1, 3]) {
+    s.run(wrong, h);
+    s.run(wish, h);
+    mergeSaid(s, wrong, h + 1, "layarnya tetap putih", true);
+    mergeSaid(s, wish, h + 1, "upload masih error, tambah juga tombolnya", false);
+  }
+  expect(s.facts(wrong).words.map((w) => w.stillWrong)).toEqual([true, true]);
+  expect(s.stuck(wrong)?.why).toEqual(["owner"]);
+  expect(s.stuck(wish)).toBeNull();
+});
+
+test("a database without the still_wrong column still gives the words, and the words are guessed", () => {
+  const s = setup();
+  const id = s.add();
+  for (const h of [1, 3]) {
+    s.run(id, h);
+    s.say(id, h + 1, "masih belum bisa");
+  }
+  s.db.run("ALTER TABLE task_inbox DROP COLUMN still_wrong");
+  expect(s.facts(id).words).toEqual([{ at: T0 + 2 * H, text: "masih belum bisa" }, { at: T0 + 4 * H, text: "masih belum bisa" }]);
+  expect(s.stuck(id)?.why).toEqual(["owner"]);
 });
 
 test("repairs of one file count on this request only, also from a worktree and with another case of the folder", () => {

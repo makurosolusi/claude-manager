@@ -43,12 +43,27 @@ export function rootOf(db: Database, id: number): { id: number; title: string; p
 
 const TREE = "WITH RECURSIVE tree(id) AS (SELECT ?1 UNION SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)";
 
+/** Whether a coder or debugger round on the request of `taskId` had ended before `before`. */
+export function workedOn(db: Database, taskId: number, before: number): boolean {
+  const root = rootOf(db, taskId);
+  return !!root && rowsOf(db, `${TREE} SELECT 1 FROM task_runs WHERE task_id IN (SELECT id FROM tree) AND role IN ${WORK_ROLES} AND ended_at < ?2 LIMIT 1`, root.id, before).length > 0;
+}
+
+interface WordRow { uuid: string; text: string; at: number; stillWrong?: number | null }
+
+/** The inbox rows of a request; without `still_wrong` in a database of an older version. */
+function inboxOn(db: Database, root: number): WordRow[] {
+  const select = (more: string) => rowsOf<WordRow>(db, `${TREE} SELECT msg_uuid AS uuid, text, at${more} FROM task_inbox WHERE task_id IN (SELECT id FROM tree) ORDER BY at, id`, root);
+  const rows = select(", still_wrong AS stillWrong");
+  return rows.length ? rows : select("");
+}
+
 /** His own words, a reply's quote, pointing line and picture marks taken out; an answer to a question of ours is left out. */
 function wordsOn(db: Database, root: number): Words[] {
   const answers = new Set(rowsOf<{ uuid: string }>(db, "SELECT delivery_uuid AS uuid FROM owner_questions WHERE delivery_uuid IS NOT NULL").map((r) => r.uuid));
-  return rowsOf<{ uuid: string; text: string; at: number }>(db, `${TREE} SELECT msg_uuid AS uuid, text, at FROM task_inbox WHERE task_id IN (SELECT id FROM tree) ORDER BY at, id`, root)
+  return inboxOn(db, root)
     .filter((r) => !answers.has(r.uuid) && !NOT_HIS.test(r.text))
-    .map((r) => ({ at: r.at, text: redactSecrets(withoutMarks(stripPointing(stripReply(r.text))).trim()) }))
+    .map((r) => ({ at: r.at, text: redactSecrets(withoutMarks(stripPointing(stripReply(r.text))).trim()), ...(typeof r.stillWrong === "number" ? { stillWrong: r.stillWrong === 1 } : {}) }))
     .filter((w) => w.text !== "");
 }
 
@@ -92,8 +107,8 @@ function plainPaths(cwd: string, files: readonly string[]): string[] {
 function roundOf(r: RunRow, lines: readonly TrackLine[]): Round {
   const e = evidenceOf(r.evidence);
   const brief = lines.find((l) => l.brief)?.brief ?? "";
-  // A round that was BLOCKED waited for something; it is not a try that failed.
-  const failing = lines.filter((l) => l.outcome === "wrong" && FAILED_BY.includes(l.source) && !(l.source === "status" && e.status === "BLOCKED")).map((l) => Date.parse(l.at)).filter(Number.isFinite);
+  // A round that was BLOCKED waited for something; it is not a try that failed. Resumed and ended DONE, its BLOCKED track line stays.
+  const failing = lines.filter((l) => l.outcome === "wrong" && FAILED_BY.includes(l.source) && !(l.source === "status" && (e.status === "BLOCKED" || e.status === "DONE"))).map((l) => Date.parse(l.at)).filter(Number.isFinite);
   if (r.outcome === "failed" && e.status !== "BLOCKED" && r.endedAt !== null) failing.push(r.endedAt);
   return {
     taskId: r.taskId, onRequest: r.inTree === 1, role: r.role, model: r.model, goal: goalOf(brief) || r.title, brief,

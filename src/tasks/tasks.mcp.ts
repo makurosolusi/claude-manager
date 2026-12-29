@@ -1,4 +1,4 @@
-import { TARGET_CLOSED } from "./tasks.inbox.ts";
+import { STILL_WRONG_UNSAID, TARGET_CLOSED } from "./tasks.inbox.ts";
 import { configuredLanguage, listenLang } from "../telegram/telegram.lang.ts";
 import { ownerLangOf } from "../voice/voice.lint.ts";
 import { HostCallError } from "../host/host.client.ts";
@@ -101,6 +101,7 @@ async function otherThan(d: RequestDeps, title: string, ids: number[]): Promise<
 function failure(err: unknown): ToolResult {
   if (!(err instanceof HostCallError)) return toolError(`claude-manager host is not reachable (${err instanceof Error ? err.message : String(err)}). Nothing was filed.`);
   const existing = TASK_REF.exec(err.message)?.[1];
+  if (err.code === STILL_WRONG_UNSAID) return toolError(`${err.message} Nothing was filed.`);
   if (err.status === 409 && err.code === TARGET_CLOSED && existing) {
     return toolError(`T-${existing} is closed, so nothing can be merged into it. File it as a new task: action "task" with a title (add force: true if it looks like the closed one). Nothing was filed.`);
   }
@@ -146,15 +147,18 @@ export function requestTools(d: RequestDeps): McpTool[] {
           force: { type: "boolean", description: "For task: file it even though it looks like an open one. For question: only when his words ask for nothing." },
           wishes: { type: "array", items: { type: "string", minLength: 3, maxLength: 160 }, minItems: 1, maxItems: WISHES_MAX, description: "For task or merge: each separate thing he asks for, in his language; give it when he asks for more than one." },
           answer: { type: "string", maxLength: 300, description: "For question (required): what you told him, one line." },
+          stillWrong: { type: "boolean", description: "For merge: true when he says work you already did still fails or is not what he asked; false for a new wish or a question." },
         },
         required: ["ids", "action"],
       },
       async handler(a) {
         if (!isInts(a.ids)) return toolError(`ids must be 1-${FILE_MAX} inbox numbers.`);
         if (!ACTIONS.includes(a.action as Action)) return toolError(`action must be one of: ${ACTIONS.join(", ")}.`);
+        if (a.stillWrong !== undefined && typeof a.stillWrong !== "boolean") return toolError("stillWrong must be true or false. Nothing was filed.");
         const args = { ids: a.ids, action: a.action as Action, by, ...(str(a.title) ? { title: str(a.title)! } : {}), ...(str(a.body) ? { body: str(a.body)! } : {}), ...(str(a.label) ? { label: str(a.label)! } : {}),
           ...(Number.isInteger(a.into) ? { into: a.into as number } : {}), ...(typeof a.priority === "number" ? { priority: a.priority as 0 | 1 | 2 | 3 } : {}), ...(a.force === true ? { force: true } : {}),
-          ...(a.wishes === undefined ? {} : { wishes: a.wishes as string[] }), ...(str(a.answer) ? { answer: str(a.answer)! } : {}) };
+          ...(a.wishes === undefined ? {} : { wishes: a.wishes as string[] }), ...(str(a.answer) ? { answer: str(a.answer)! } : {}),
+          ...(typeof a.stillWrong === "boolean" ? { stillWrong: a.stillWrong } : {}) };
         try {
           const reads = args.action === "task" && args.title ? await otherThan(d, args.title, args.ids) : null;
           const r = (await d.call({ verb: "tasks.file", args })) as { state: string; task: { id: number; title: string } | null; label?: string; kept?: true };

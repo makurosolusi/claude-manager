@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { withoutMarks } from "../attachments/picture.marks.ts";
 import { CliError } from "../cli.error.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
+import { workedOn } from "../rethink/rethink.facts.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import { shortBlock } from "./matter.line.ts";
 import { stripPointing } from "./pointing.line.ts";
@@ -177,6 +178,8 @@ export interface FileArgs {
   wishes?: string[];
   /** The answer to a question, one line; a manager must give it. */
   answer?: string;
+  /** For merge: he says finished work still fails (or false: a new wish); a manager must say it after ended work. */
+  stillWrong?: boolean;
   by: string;
 }
 export interface FileDeps {
@@ -203,10 +206,24 @@ function openRows(db: Database, ids: unknown, action: FileArgs["action"]): Inbox
 }
 
 /** His words on the task they are merged into; a reply about it stands there already (`noteReply`). */
-function mergedComment(db: Database, id: number, rows: readonly InboxItem[], by: string, now: number): void {
+function mergedComment(db: Database, id: number, rows: readonly InboxItem[], a: FileArgs, now: number): void {
   const fresh = rows.filter((r) => replyOn(db, id, r.msgUuid) === null);
-  if (fresh.length) addHistory(db, id, { kind: "comment", new: fresh.map((r) => r.text).join("\n\n").slice(0, TASK_COMMENT_MAX), why: "owner request merged" }, by, now);
+  const why = a.stillWrong ? "owner request merged: still wrong" : "owner request merged";
+  if (fresh.length) addHistory(db, id, { kind: "comment", new: fresh.map((r) => r.text).join("\n\n").slice(0, TASK_COMMENT_MAX), why }, a.by, now);
 }
+
+/** `CliError.code` of the 409 for a merge after ended work that does not say `stillWrong`. */
+export const STILL_WRONG_UNSAID = "still-wrong-unsaid";
+
+/** Only the manager who reads his words knows whether they are about finished work, so it says so when there is some. */
+function askStillWrong(db: Database, a: FileArgs, rows: readonly InboxItem[], into: number): void {
+  if (a.action !== "merge" || a.stillWrong !== undefined || !isManager(a.by)) return;
+  if (!workedOn(db, into, Math.max(...rows.map((r) => r.at)))) return;
+  throw conflict("Say with stillWrong whether he means that finished work still fails (true) or asks for something new (false).", STILL_WRONG_UNSAID);
+}
+
+/** The `still_wrong` column of a filed row. */
+const stillWrongColumn = (a: FileArgs): number | null => (a.stillWrong === undefined ? null : Number(a.stillWrong));
 
 /** True when a row was sent under a "Discussing again" block naming this task: such an order may open it again. */
 export const discussedAgain = (rows: readonly { text: string }[], id: number): boolean =>
@@ -238,6 +255,7 @@ function answerOf(rows: readonly InboxItem[], a: FileArgs): string | null {
 /** `tasks.file`: files open rows as a new task (409 + the task when it repeats an open one), a merge, a question, or a drop. */
 export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: Task | null; label?: string; kept?: true } {
   if (typeof a.by !== "string" || !a.by) throw new CliError("by must be set");
+  if (a.stillWrong !== undefined && typeof a.stillWrong !== "boolean") throw new CliError("stillWrong must be true or false");
   const rows = openRows(d.db, a.ids, a.action);
   const first = rows[0]!;
   if ((a.action === "task" || a.action === "merge") && rows.some((r) => r.state === "filed" || r.state === "merged")) return refile(d, rows, a);
@@ -265,12 +283,14 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
     if (!into) throw new CliError(`no task ${typeof a.into === "number" ? taskRef(a.into) : "?"} to merge into`, 1, "not_found");
     if (into.project !== first.project) throw new CliError(`${taskRef(into.id)} belongs to another project; merge only within the request's project`);
     if (!OPEN_STATUSES.includes(into.status) && !discussedAgain(rows, into.id)) throw conflict(`${taskRef(into.id)} is ${into.status}; file a new task instead`, TARGET_CLOSED);
+    askStillWrong(d.db, a, rows, into.id);
     d.db.transaction(() => {
       mergeWishes(d.db, into, { texts: wishes, rows, old: true }, a.by, now);
-      mergedComment(d.db, into.id, rows, a.by, now);
+      mergedComment(d.db, into.id, rows, a, now);
       reopen(d.db, into.id, a.by, now);
       if (label) setLabel(d.db, into.id, label);
       close("merged", into.id);
+      for (const r of rows) d.db.run("UPDATE task_inbox SET still_wrong = ? WHERE id = ?", [stillWrongColumn(a), r.id]);
     }).immediate();
     return { state: "merged", task: getTask(d.db, into.id)! };
   }
@@ -292,6 +312,7 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
     if (label) setLabel(d.db, task.id, label);
     if (wishes) addWishes(d.db, task.id, wishes, a.by, now);
     close("filed", task.id);
+    for (const r of rows) d.db.run("UPDATE task_inbox SET still_wrong = ? WHERE id = ?", [stillWrongColumn(a), r.id]);
     return { state: "filed" as const, task };
   }).immediate();
   d.onFiled?.(first.managerId, filed.task.title);
@@ -314,15 +335,16 @@ function refile(d: FileDeps, rows: InboxItem[], a: FileArgs): { state: InboxStat
   const label = shortName(a.label);
   const wishes = a.wishes === undefined ? null : checkWishes(a.wishes);
   const now = d.now();
+  askStillWrong(d.db, a, rows, target.id);
   d.db.transaction(() => {
     const moved = rows.filter((r) => r.taskId !== target.id);
     mergeWishes(d.db, target, { texts: wishes, rows: moved, old: merge && moved.length > 0 }, a.by, now);
     if (title) renameRequest(d.db, { id: target.id, title, by: a.by }, now);
     if (label) setLabel(d.db, target.id, label);
-    mergedComment(d.db, target.id, moved, a.by, now);
+    mergedComment(d.db, target.id, moved, a, now);
     if (merge) reopen(d.db, target.id, a.by, now);
     for (const r of rows) {
-      d.db.run("UPDATE task_inbox SET state = ?, task_id = ?, filed_at = ?, filed_by = ? WHERE id = ?", [r.taskId === target.id ? "filed" : "merged", target.id, now, a.by, r.id]);
+      d.db.run("UPDATE task_inbox SET state = ?, task_id = ?, filed_at = ?, filed_by = ?, still_wrong = COALESCE(?, still_wrong) WHERE id = ?", [r.taskId === target.id ? "filed" : "merged", target.id, now, a.by, stillWrongColumn(a), r.id]);
     }
     for (const id of new Set(moved.flatMap((r) => (r.state === "filed" && r.taskId ? [r.taskId] : [])))) {
       const old = getTask(d.db, id);

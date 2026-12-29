@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { replyBlock } from "../src/tasks/reply.line.ts";
 import { matterBlock } from "../src/tasks/matter.line.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
-import { capture, checkTitle, DuplicateRequest, fileRows, INBOX_ROW_KEEP_MS, listInbox,NUDGE_BACKOFF_MS, nudgeInbox, pruneInbox, renameVerb, shortName, skipsInbox, tasksByMessage } from "../src/tasks/tasks.inbox.ts";
+import { capture, checkTitle, DuplicateRequest, fileRows, INBOX_ROW_KEEP_MS, listInbox,NUDGE_BACKOFF_MS, nudgeInbox, pruneInbox, renameVerb, shortName, skipsInbox, STILL_WRONG_UNSAID, tasksByMessage } from "../src/tasks/tasks.inbox.ts";
 import { getTask, listHistory, listTasks, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
 import { wishesOf } from "../src/tasks/tasks.wishes.ts";
 import { REQUEST_NUDGE_MS } from "../src/tasks/tasks.types.ts";
@@ -432,6 +432,101 @@ describe("refiling a title the owner typed", () => {
 
   test("the owner replaces it", () => {
     expect(renamedByOwner().refile("owner:loopback").task!.title).toBe("Dark theme for the settings");
+  });
+});
+
+describe("stillWrong: the manager says whether finished work still fails", () => {
+  const MANAGER = `manager:${MID}`;
+  /** A request with a step; `worked` gives the step a round of `role` that ended before the next message. */
+  function request(o: { worked?: boolean; role?: string; endedAt?: number } = {}) {
+    const d = db();
+    const top = upsertTask(d, { project: "-p", cwd: "/p", title: "Upload a file to the page", source: "owner" }, MANAGER, NOW - 100).task.id;
+    const step = upsertTask(d, { project: "-p", cwd: "/p", title: "Draw the upload", parentId: top, source: "owner" }, MANAGER, NOW - 100).task.id;
+    if (o.worked !== false) {
+      upsertRun(d, { managerId: MID, runKey: "run", taskId: step, agentId: null, name: null, role: o.role ?? "coder", model: "opus", wstatus: "done", link: "explicit", rid: null, startedAt: NOW - 50 });
+      d.run("UPDATE task_runs SET ended_at = ? WHERE run_key = 'run'", [o.endedAt ?? NOW - 10]);
+    }
+    const id = cap(d, "u1", "layarnya tetap putih").id!;
+    return { d, top, id };
+  }
+  const merge = (r: ReturnType<typeof request>, extra: { stillWrong?: unknown; by?: string } = {}) =>
+    fileRows({ db: r.d, now: () => NOW }, { ids: [r.id], action: "merge", into: r.top, by: MANAGER, ...extra } as Parameters<typeof fileRows>[1]);
+  const stored = (r: ReturnType<typeof request>) => r.d.query<{ state: string; w: number | null }, [number]>("SELECT state, still_wrong AS w FROM task_inbox WHERE id = ?").get(r.id)!;
+  const comment = (r: ReturnType<typeof request>) => listHistory(r.d, r.top).items.find((h) => h.kind === "comment")?.why;
+
+  test("a merge after ended work without it is refused: the row stays open, no history", () => {
+    const r = request();
+    const before = listHistory(r.d, r.top).items.length;
+    let code: string | undefined;
+    try {
+      merge(r);
+    } catch (err) {
+      code = (err as { code?: string }).code;
+    }
+    expect(code).toBe(STILL_WRONG_UNSAID);
+    expect(stored(r)).toEqual({ state: "open", w: null });
+    expect(listHistory(r.d, r.top).items).toHaveLength(before);
+  });
+
+  test.each([[true, 1, "owner request merged: still wrong"], [false, 0, "owner request merged"]] as const)("%p is stored as %p", (stillWrong, w, why) => {
+    const r = request();
+    merge(r, { stillWrong });
+    expect(stored(r)).toEqual({ state: "merged", w });
+    expect(comment(r)).toBe(why);
+  });
+
+  test("not asked when nothing had ended, work ended after the message, the round was no work, or he files himself", () => {
+    for (const r of [request({ worked: false }), request({ endedAt: NOW + 10 }), request({ role: "reviewer" })]) {
+      merge(r);
+      expect(stored(r)).toEqual({ state: "merged", w: null });
+    }
+    const own = request();
+    merge(own, { by: "owner:loopback" });
+    expect(stored(own)).toEqual({ state: "merged", w: null });
+  });
+
+  test("a task or a question does not ask", () => {
+    const r = request();
+    fileRows({ db: r.d, now: () => NOW }, { ids: [r.id], action: "task", title: "Show an error while uploading", force: true, by: MANAGER });
+    expect(stored(r)).toEqual({ state: "filed", w: null });
+    const q = request();
+    fileRows({ db: q.d, now: () => NOW }, { ids: [q.id], action: "question", answer: "Yes.", force: true, by: MANAGER });
+    expect(stored(q).state).toBe("question");
+  });
+
+  test("anything but true or false is refused", () => {
+    const r = request();
+    expect(() => merge(r, { stillWrong: "yes" })).toThrow("stillWrong must be true or false");
+    expect(stored(r).state).toBe("open");
+  });
+
+  test("a row the app filed, refiled as a merge: asked, then stored", () => {
+    const r = request();
+    r.d.run("UPDATE task_inbox SET state = 'filed', task_id = ?, filed_by = ? WHERE id = ?", [r.top, HOST_FILER, r.id]);
+    expect(() => merge(r)).toThrow("Say with stillWrong");
+    merge(r, { stillWrong: true });
+    expect(stored(r)).toEqual({ state: "filed", w: 1 });
+  });
+
+  /** Puts the row back as one the app filed, the only kind that can be filed again. */
+  const byApp = (r: ReturnType<typeof request>) => r.d.run("UPDATE task_inbox SET state = 'filed', task_id = ?, filed_by = ? WHERE id = ?", [r.top, HOST_FILER, r.id]);
+
+  test("a refile that says nothing keeps what was said before", () => {
+    const r = request();
+    merge(r, { stillWrong: true });
+    byApp(r);
+    fileRows({ db: r.d, now: () => NOW }, { ids: [r.id], action: "task", title: "Show an error while uploading", by: MANAGER });
+    expect(stored(r)).toEqual({ state: "filed", w: 1 });
+  });
+
+  test("a stated value replaces the earlier one, both ways", () => {
+    const r = request();
+    byApp(r);
+    merge(r, { stillWrong: false });
+    expect(stored(r).w).toBe(0);
+    byApp(r);
+    merge(r, { stillWrong: true });
+    expect(stored(r).w).toBe(1);
   });
 });
 

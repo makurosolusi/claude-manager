@@ -76,7 +76,7 @@ export interface TasksVerbs {
   /** What the finished requests of a project took, for the range of their kind; `costRefs` stay between host and server. Read-only. */
   "tasks.usual": { args: { project: string }; result: { samples: HostSample[] } };
   /** Files inbox rows. 409 `conflict` (the message names the T-n) when a new task repeats an open one and `force` is not set. */
-  "tasks.file": { args: { ids: number[]; action: "task" | "merge" | "question" | "drop"; title?: string; label?: string; body?: string; into?: number; priority?: TaskPriority; force?: boolean; /** For task and merge: each thing he asked for (tasks.wishes.ts). */ wishes?: string[]; /** For question: the answer in one line; a manager must give it. */ answer?: string; by: string }; result: { state: InboxState; task: Task | null; label?: string; kept?: true } };
+  "tasks.file": { args: { ids: number[]; action: "task" | "merge" | "question" | "drop"; title?: string; label?: string; body?: string; into?: number; priority?: TaskPriority; force?: boolean; /** For task and merge: each thing he asked for (tasks.wishes.ts). */ wishes?: string[]; /** For question: the answer in one line; a manager must give it. */ answer?: string; /** For merge: he says finished work still fails; a manager must say after ended work. */ stillWrong?: boolean; by: string }; result: { state: InboxState; task: Task | null; label?: string; kept?: true } };
   /** A new title (and short name) for an owner request; the old one stays in its history (tasks.inbox.ts `renameRequest`). */
   "tasks.rename": { args: { id: number; title: string; label?: string; by: string }; result: { task: Task } };
   /** Creates docs/research/<slug>.md or docs/plans/<slug>.md from its template; 409 when it exists. */

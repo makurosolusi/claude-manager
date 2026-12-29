@@ -21,6 +21,11 @@ test("tasks.file splits wishes by line and passes the answer", () => {
   expect(plan("tasks.file", { row: 4, action: "question", answer: "Yes." }).body).toEqual({ action: "question", ids: [4], answer: "Yes." });
 });
 
+test("tasks.file passes stillWrong as a yes or no", () => {
+  expect(plan("tasks.file", { row: 4, action: "merge", into: 3, stillWrong: "false" }).body).toEqual({ action: "merge", ids: [4], into: 3, stillWrong: false });
+  expect(() => checkValues(findOp("tasks.file")!, { row: 4, action: "merge", stillWrong: "maybe" })).toThrow(/stillWrong/);
+});
+
 test("the other task operations reach their routes", () => {
   expect(plan("tasks.inbox", { project: "p", limit: 5 })).toMatchObject({ method: "GET", path: "/api/tasks/inbox?project=p&limit=5" });
   expect(plan("tasks.doc-new", { cwd: "/p", kind: "plan", title: "Ship it" })).toMatchObject({ path: "/api/tasks/docs", body: { cwd: "/p", kind: "plan", title: "Ship it" } });

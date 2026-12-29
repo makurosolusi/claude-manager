@@ -311,8 +311,10 @@ describe("inbox and documents", () => {
       { ids: [1], action: "task", wishes: ["Dark mode", "Export"], by: "owner:loopback" },
       { ids: [2], action: "question", answer: "Yes.", by: "owner:loopback" },
     ] as never);
-    for (const bad of [{ wishes: "a" }, { wishes: [1] }, { answer: 5 }]) expect((await post(mod, "/api/tasks/inbox/file", { ids: [3], action: "question", ...bad })).status).toBe(400);
+    for (const bad of [{ wishes: "a" }, { wishes: [1] }, { answer: 5 }, { stillWrong: "yes" }]) expect((await post(mod, "/api/tasks/inbox/file", { ids: [3], action: "question", ...bad })).status).toBe(400);
     expect(sent).toHaveLength(2);
+    await post(mod, "/api/tasks/inbox/file", { ids: [4], action: "merge", into: 7, stillWrong: false });
+    expect(sent[2]!.args).toMatchObject({ stillWrong: false });
   });
   test("bad shapes are 400 and never reach the host", async () => {
     const { sent, mod } = fakeHost();
