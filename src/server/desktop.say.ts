@@ -8,17 +8,17 @@ import { type Lang, words } from "../lang/lang.ts";
 /** The page's own sentence (SAY in src/web/lib/desktop.ts, which needs React); test/desktop.broker.test.ts keeps them equal. */
 const CARD = words(
   {
-    verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in", set: "Set", select: "Select text in", pick: "Choose in", choose: "Choose", window: "Close the window" } satisfies Record<Act["verb"], string>, // only closing a window is ever asked
+    verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in", set: "Set", select: "Select text in", pick: "Choose in", choose: "Choose", window: "Close the window", file: "Use a file in" } satisfies Record<Act["verb"], string>, // only closing a window is ever asked
     /** Where the verb above needs a name after it. */
-    bare: { type: "Type", fill: "Type", hover: "Point", draw: "Draw", set: "Set a control", select: "Select text", pick: "Choose", window: "Close a window" } as Partial<Record<Act["verb"], string>>,
+    bare: { type: "Type", fill: "Type", hover: "Point", draw: "Draw", set: "Set a control", select: "Select text", pick: "Choose", window: "Close a window", file: "Use a file" } as Partial<Record<Act["verb"], string>>,
     question: (verb: string, name: string, app: string) => `${verb} "${name}" in ${app}?`,
     nameless: (verb: string, app: string) => `${verb} in ${app}?`,
     detail: { text: "Text", keys: "How", to: "To", value: "Choice" } satisfies Record<AskDetail["kind"], string>,
     allow: "Let agents use this Mac again?",
   },
   {
-    verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di", set: "Atur", select: "Pilih teks di", pick: "Pilih di", choose: "Pilih", window: "Tutup jendela" },
-    bare: { type: "Ketik", fill: "Ketik", hover: "Arahkan", draw: "Gambar", set: "Atur kontrol", select: "Pilih teks", pick: "Pilih", window: "Tutup jendela" },
+    verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di", set: "Atur", select: "Pilih teks di", pick: "Pilih di", choose: "Pilih", window: "Tutup jendela", file: "Pakai file di" },
+    bare: { type: "Ketik", fill: "Ketik", hover: "Arahkan", draw: "Gambar", set: "Atur kontrol", select: "Pilih teks", pick: "Pilih", window: "Tutup jendela", file: "Pakai file" },
     question: (verb, name, app) => `${verb} "${name}" di ${app}?`,
     nameless: (verb, app) => `${verb} di ${app}?`,
     detail: { text: "Teks", keys: "Cara", to: "Ke", value: "Pilihan" },

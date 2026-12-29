@@ -92,7 +92,7 @@ wait "Rina"
 ```
 
 The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `fill`, `type`, `key`, `check`, `uncheck`,
-`select`, `caret`, `set`, `pick`, `menu`, `scroll`, `drag`, `draw`, `wait` and `window`. A step names its button or field as `see` shows it.
+`select`, `caret`, `set`, `pick`, `menu`, `scroll`, `drag`, `draw`, `wait`, `window` and `file`. A step names its button or field as `see` shows it.
 
 - `select "Notes" "Monday"` marks a text, `select "Notes" "Dear" to "Regards"` all between two; `#2` takes the second one.
 - `caret "Notes" before "Monday"` (or `after`) puts the caret there.
@@ -116,6 +116,9 @@ The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `f
 - `window "Letter" left` arranges a window: `front`, `move 0,40`, `size 900x700`, `fill`, `left`, `right`, `min`, `full` or
   `close`; without a title it is the window at work. When a closing window asks something, the agent reads the question
   and answers it in a step of its own.
+- `file "~/Pictures/a.png"` answers the Open or Save window in front with that file; the path begins with `/` or `~/`. Before
+  a file goes to a browser, mail, chat or a program that does not say what it is, you are asked and see the path; one yes
+  counts for that one file in that one window.
 
 `draw "<svg path>" in "Canvas"` or
 `draw @file.svg in "Canvas"` draws with the mouse. Lines that touch are drawn in an order in which none begins on
@@ -140,6 +143,7 @@ be done ends the list, and the command says which one it was.
 | `claude-manager desktop scroll <n> --by 0,300 --snap <id>` | Scrolls |
 | `claude-manager desktop type "<text>" --snap <id>` | Types |
 | `claude-manager desktop key cmd+s --snap <id>` | Presses keys |
+| `claude-manager desktop file "~/Pictures/a.png" --snap <id>` | Answers the Open or Save window in front |
 | `claude-manager desktop wait` | Waits while you are asked, have the mouse, or another agent works |
 | `claude-manager desktop release` | Frees the Mac for the next agent |
 

@@ -1,8 +1,8 @@
 import { BROWSER_IDS } from "./desktop.gate.ts";
-import type { Front, Target } from "./desktop.types.ts";
+import type { Probe } from "./desktop.types.ts";
 import { DOCK_ID, FINDER_ID, isDockIcon, isMenuBarIcon } from "./desktop.zones.ts";
 
-// Which programs may send away what is dropped into them. Pure. A program nobody knows counts as one that does.
+// Which programs may send away what is dropped into them or chosen in their Open window. Pure. A program nobody knows counts as one that does.
 
 /** Browsers besides those of BROWSER_IDS, mail, chat and calls. In lower case. */
 const SENDERS = [
@@ -25,8 +25,13 @@ function isSender(bundleId: string, category: string | undefined): boolean {
   return isOf(id, BROWSER_IDS) || isOf(id, SENDERS) || category?.toLowerCase() === SOCIAL || (!category && !id.startsWith("com.apple."));
 }
 
-/** Whether a drop on `to` in `end` may leave this Mac. An icon in the Dock or menu bar hands it to a program nobody has looked at, and AirDrop to another device. */
-export function mayLeave(end: Front, category: string | undefined, to: Target | undefined): boolean {
+/** Whether a file chosen in the Open window of the program at work may leave this Mac. */
+export const fileMayLeave = ({ bundleId, category, owner }: Probe): boolean => isSender(bundleId, category) || (!!owner && isSender(owner.bundleId, undefined));
+
+/** Whether what a drag drops may leave this Mac: by the program whose icon it lands on, or by the place it ends in. `category` is that of `end`, never the icon's. An icon in the Dock or menu bar hands it to a program nobody has looked at, and AirDrop to another device. */
+export function mayLeave({ end, category, to, opens }: Probe): boolean {
+  if (opens?.kind === "program" && isSender(opens.bundleId ?? "", undefined)) return true;
+  if (!end) return false;
   const id = end.bundleId.toLowerCase();
   const airDrop = id === FINDER_ID && [end.title, to?.name ?? ""].some((s) => /airdrop/i.test(s));
   return airDrop || id === DOCK_ID || (!!to && (isDockIcon(to) || isMenuBarIcon(to))) || isSender(id, category);

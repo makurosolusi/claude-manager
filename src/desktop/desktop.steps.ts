@@ -11,16 +11,16 @@ const FORMS = {
   fill: `fill "Name" "text"`, type: `type "text"`, key: `key cmd+s`, check: `check "Show pictures"`, uncheck: `uncheck "Show pictures"`,
   select: `select "Notes" "Monday"`, caret: `caret "Notes" before "Monday"`, set: `set "Volume" 40%`, pick: `pick "Colour" "Red"`, menu: `menu "File > Save"`,
   scroll: `scroll "List" 0,300, or scroll "List" to bottom`, drag: `drag "Item" to "Folder"`, draw: `draw "M0 0L10 10" in "Canvas"`, wait: `wait "Done"`,
-  window: `window "Letter" left`,
+  window: `window "Letter" left`, file: `file "~/Pictures/a.png"`,
 };
 type Verb = keyof typeof FORMS;
 /** What follows these may be the owner's text or a secret: no message quotes it. */
 const TAKES: Partial<Record<Verb, string>> = {
   type: "one text", fill: "one target and one text", select: "one target and one text, or two with to between them", caret: "one target, before or after, and one text",
-  set: "one target and one value", pick: "one target and its rows", menu: "one path",
+  set: "one target and one value", pick: "one target and its rows", menu: "one path", file: "one path",
 };
 /** They need the pointer or the front. */
-const FRONT_VERBS = new Set<string>(["app", "double", "triple", "middle", "hover", "drag", "draw"] satisfies Verb[]);
+const FRONT_VERBS = new Set<string>(["app", "double", "triple", "middle", "hover", "drag", "draw", "file"] satisfies Verb[]);
 const KINDS = new Set<string>(["button", "link", "field", "checkbox", "radio", "menu", "tab", "row", "image", "text"] satisfies Kind[]);
 const HOLDS = new Set<string>(["shift", "alt", "cmd", "ctrl"] satisfies Hold[]);
 const ZONES = new Set<string>(["menubar", "dock", "desktop", "notifications"] satisfies Zone[]);
@@ -362,6 +362,7 @@ function step(r: Reader): Parsed {
     case "draw": return draw(r);
     case "wait": return wait(r);
     case "window": return window(r);
+    case "file": return act({ verb: "file", path: text(r) });
   }
 }
 

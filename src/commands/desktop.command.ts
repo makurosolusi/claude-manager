@@ -55,13 +55,13 @@ Steps: app, click, double, triple, right, middle, hover, fill, type, key (x5 or 
 scroll "List" 0,300 (or to bottom, to "Name"), drag "Item" to "Folder" (--pause 1s; or "a" in desktop to "b" in "Letter", to window "Letter"), draw "<svg path>" in "Canvas",
 draw @file.svg in "Canvas", wait "Name" --for 30s, wait gone "Name", wait 500ms, select "Notes" "Monday" (or "Dear" to "Regards"),
 caret "Notes" before "Monday" (or after), pick "Files" "a.txt" "c.txt", set "Volume" 40% (or 7, 2026-12-31, 14:30), menu "File > Export > PDF…",
-window "Title" front (or move 0,40, size 900x700, fill, left, right, min, full, close; without a title the window at work).
+window "Title" front (or move 0,40, size 900x700, fill, left, right, min, full, close; without a title the window at work), file "~/Pictures/a.png" (answers the Open or Save window in front).
 A step may end with its place: click "Save" in "Settings" (later steps stay there), or for this step only in menubar, dock, desktop or notifications.
 A target is the whole name see shows, also with its kind (button "Save"), as the second one ("Save" #2) or by its
 beginning ("Invoice…"; wait also without the …). An element number (12) or a pixel (300,200) needs --snap.
 A step noted "sent; nothing changed that can be seen" went out, but no effect was seen: do not send it again; look with see first.
 --behind "<app>" works in the window of a running app without bringing it to the front: the owner keeps his mouse.
-Use it whenever you can; only app, drag, draw, hover, double, triple, middle, --hold, --for (held), pixels, menubar, dock,
+Use it whenever you can; only app, drag, draw, file, hover, double, triple, middle, --hold, --for (held), pixels, menubar, dock,
 desktop, notifications, window front and window full need the front.
 Web pages: use \`claude-manager browser\`; it is faster and leaves the owner's screen alone.
 
@@ -69,7 +69,7 @@ One action per call, in the window in front:
   desktop click <n> --snap <id> [--right] [--double]
   desktop drag <n> --to <n> --snap <id>
   desktop scroll <n> --by 0,300 --snap <id>
-  desktop type "<text>" --snap <id>
+  desktop type "<text>" --snap <id>   (or file "<path>": answer the Open or Save window in front)
   desktop key cmd+s --snap <id>   Press keys, such as enter, tab or cmd+s
   desktop wait [--timeout 90s]    Wait (10m unless you say) until the owner, another agent or a put-away window lets you go on
   desktop release                 Give the Mac to the next agent
@@ -161,7 +161,7 @@ function parse(args: string[]) {
 type Parsed = ReturnType<typeof parse>;
 
 /** The action of an act verb, checked before it is sent. */
-function actOf(verb: "click" | "drag" | "scroll" | "type" | "key", { values, positionals }: Parsed): Act {
+function actOf(verb: "click" | "drag" | "scroll" | "type" | "key" | "file", { values, positionals }: Parsed): Act {
   const rest = positionals.slice(1);
   const snap = values.snap ?? "";
   const word = () => {
@@ -171,6 +171,7 @@ function actOf(verb: "click" | "drag" | "scroll" | "type" | "key", { values, pos
   let act: Act;
   if (verb === "type") act = { verb, snap, text: word() };
   else if (verb === "key") act = { verb, snap, keys: word() };
+  else if (verb === "file") act = { verb, snap, path: word() };
   else {
     const given = values.px ?? word();
     if (values.px !== undefined && rest.length) throw bad("Give an element number or --px x,y, not both.");
@@ -318,6 +319,7 @@ async function follow(agent: Agent, first: AgentCall, io: DesktopIo): Promise<{ 
 const tooOldFor = (call: AgentCall, r: NotDone): boolean => {
   if (!("refused" in r) || r.refused !== "bad-input") return false;
   if (call.do === "look") return r.message.startsWith("do: expected ");
+  if (call.do === "act") return r.message.startsWith("Unknown action: ");
   return call.do === "run" && call.steps[0]!.do === "needs" && /^(?:Line 1: Unknown step\.|A list has 1 to \d+ steps\.)/.test(r.message);
 };
 const ofAge = (call: AgentCall, r: NotDone): NotDone => (tooOldFor(call, r) ? { ok: false, refused: "bad-input", message: OLD_DASHBOARD } : r);
@@ -383,7 +385,7 @@ export async function runDesktop(args: string[], io: DesktopIo): Promise<number>
   let call: AgentCall;
   if (verb === "see") call = lookCall(agent, parsed);
   else if (verb === "release") call = { agent, do: "release" };
-  else if (verb === "click" || verb === "drag" || verb === "scroll" || verb === "type" || verb === "key") call = { agent, do: "act", act: actOf(verb, parsed) };
+  else if (verb === "click" || verb === "drag" || verb === "scroll" || verb === "type" || verb === "key" || verb === "file") call = { agent, do: "act", act: actOf(verb, parsed) };
   else throw usageError("desktop", verb ? `unknown verb ${JSON.stringify(verb.slice(0, 40))}` : "which verb?", USAGE);
   const r = await send(io.api(), call);
   if (!r.ok) return printRefusal(ofAge(call, r), io);
@@ -399,7 +401,8 @@ export async function runDesktop(args: string[], io: DesktopIo): Promise<number>
   if (verb === "release") io.out("Released.");
   else if (snap && parsed.values.json) printJson({ ...saved(snap, agent), ...(unseen && { unseen }), ...(unconfirmed && { unconfirmed }) }, io);
   else {
-    if (unsure) io.out(`Sent${typing}; ${unsure}.`);
+    if (r.asks) io.out(`Sent; ${r.asks}.`);
+    else if (unsure) io.out(`Sent${typing}; ${unsure}.`);
     else if (!snap) io.out(typing ? `Done${typing}.` : "Done.");
     if (snap) printSnap(saved(snap, agent), io);
   }

@@ -14,7 +14,7 @@ export const EDGES: ReadonlySet<string> = new Set<string>(["top", "bottom", "lef
 
 /** Whether a helper or server that speaks only 1 does not know this act, or one of its fields or values. */
 export function isNewAct(act: { verb?: unknown; [field: string]: unknown }): boolean {
-  if (isControl(act) || act.verb === "window") return true;
+  if (isControl(act) || act.verb === "window" || act.verb === "file") return true;
   const { verb, button, count, ms, hold, pauseMs, times, edge, until } = act;
   const given = (...fields: unknown[]) => fields.some((f) => f !== undefined);
   const ctrl = Array.isArray(hold) && hold.includes("ctrl");

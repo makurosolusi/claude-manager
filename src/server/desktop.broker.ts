@@ -11,7 +11,7 @@ import { createAway, ended } from "./desktop.away.ts";
 import { type BrokerDeps, errorText, realBrokerDeps } from "./desktop.deps.ts";
 import { createLink } from "./desktop.link.ts";
 import { createLive, type Works } from "./desktop.live.ts";
-import { actedIn, askedText, comesAfter, located, shownName, visible } from "./desktop.place.ts";
+import { actedIn, askedText, comesAfter, located, mayQuote, shownName, visible } from "./desktop.place.ts";
 import { ANSWER_MS, createRuns } from "./desktop.runs.ts";
 import { allowTitle, askTitle, detailLine, halfDone, lookBehind, refusal, type Refusal, tooOld } from "./desktop.say.ts";
 import { createSetup } from "./desktop.setup.ts";
@@ -575,13 +575,15 @@ export function createDesktopBroker(deps: BrokerDeps) {
     return isBehind(turn) || hands === was.hands ? null : refusal("paused"); // his quiet time may be over while it waited for its turn
   }
 
-  /** What a failed call means for everybody, and what this agent reads. */
-  function failed(m: HelperMethod, err: unknown, turn: Turn): Refusal {
+  /** What a failed call means for everybody, and what this agent reads. `act`: what was asked for; of a `file` no text that may hold its path is logged or told. */
+  function failed(m: HelperMethod, err: unknown, turn: Turn, act?: Act): Refusal {
     sync();
     if (epoch !== turn.was.epoch) return refusal(blocked() ?? "see-first");
     const code = err instanceof HelperError ? err.code : "helper";
     const { typed, near, partly, began, answered } = err instanceof HelperError ? err : ({} as Partial<HelperError>);
-    if (code === "helper") console.error(`desktop: ${m}: ${errorText(err)}`);
+    const path = act?.verb === "file" ? act.path : undefined;
+    if (code === "helper") console.error(`desktop: ${m}: ${path === undefined ? errorText(err) : code}`);
+    const what = path !== undefined && mayQuote(errorText(err), path) ? undefined : errorText(err);
     if (code === "paused") pause(isBehind(turn));
     if (code === "see-first" || (code === "changed" && m !== "act" && m !== "probe")) forget(); // our own `act` tries again first
     if (code === "locked") screenLocked(true);
@@ -593,7 +595,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     }
     // Only a search looks for a name: here the helper alone knows what is missing, as it does what went wrong when it answers.
     const own = code === "not-found" ? m === "probe" || m === "act" : code === "helper" && answered;
-    return refusal(code, { typed, near, partly, began, ...(code === "bad-input" ? { what: errorText(err) } : {}), ...(own ? { own: errorText(err) } : {}) });
+    return refusal(code, { typed, near: path === undefined ? near : undefined, partly, began, ...(code === "bad-input" ? { what } : {}), ...(own ? { own: what } : {}) });
   }
 
   /** From here on this agent waits for its window. Only for a step or call that was refused for it, never for a look of our own. */
@@ -694,7 +696,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     try {
       probe = located(turn, (await request<{ probe: Probe }>("probe", { act: a, ...(crop ? { crop } : {}), ...pinned(turn) }, crop ? CROP_TIMEOUT_MS : undefined)).probe);
     } catch (err) {
-      return { no: failed("probe", err, turn) };
+      return { no: failed("probe", err, turn, a) };
     }
     const no = recheck(turn) ?? (stale() ? refusal("see-first") : turn.gone() ? nobodyWaits() : null);
     if (no) return { no };
@@ -741,10 +743,10 @@ export function createDesktopBroker(deps: BrokerDeps) {
     };
     /** What makes it the thing the agent meant, besides its place: never the address in a field, and the texts around it only for a vague name. */
     const traits = (p: Probe): string => {
-      const placed = whole.verb !== "key" && whole.verb !== "type" && whole.verb !== "choose" && whole.verb !== "window";
+      const placed = whole.verb !== "key" && whole.verb !== "type" && whole.verb !== "choose" && whole.verb !== "window" && whole.verb !== "file";
       const vague = [nameOf(p.target), p.to ? nameOf(p.to) : "", p.effect ?? ""].some(isVague); // "OK" is another one in another dialog
       const thing = (t?: Target) => t && [t.role, t.subrole, nameOf(t), t.help, t.trash, t.id ?? null, unique ? null : (t.row ?? (placed ? t.context : null)), vague ? t.context : null];
-      return JSON.stringify([p.pid, p.owner?.bundleId ?? null, p.opens ?? null, thing(p.target), thing(p.to), p.end ? [p.end.pid, p.end.windowId] : null, p.effect ?? null, set === undefined ? (p.on ?? null) : null]);
+      return JSON.stringify([p.pid, p.owner?.bundleId ?? null, p.opens ?? null, thing(p.target), thing(p.to), p.end ? [p.end.pid, p.end.windowId] : null, p.panel ? [p.panel.kind, p.panel.button] : null, p.effect ?? null, set === undefined ? (p.on ?? null) : null]);
     };
     /** Still what the agent meant: the only thing that is asked about or pressed. */
     const aimed = () => (seen.meant ??= traits(probe)) === traits(probe) && probe.spot === aim.spot;
@@ -842,7 +844,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
             }
             break;
           } catch (err) {
-            const r = failed("act", err, turn);
+            const r = failed("act", err, turn, whole);
             // After a Stop `r` no longer says it: only an answer of the helper itself can say that nothing had begun.
             const silent = err === CUT || !(err instanceof HelperError) || (err.code === "helper" && !err.answered);
             const sent = silent || err.began || !!r.typed;
@@ -1026,7 +1028,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       try {
         const r = await act(turn, only);
         if (!r.ok) return r;
-        const { comes: _comes, asks: _asks, ...rest } = r; // for a list only
+        const { comes: _comes, ...rest } = r; // for a list only
         return rest;
       } finally {
         signal?.removeEventListener("abort", left);

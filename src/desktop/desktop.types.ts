@@ -46,6 +46,8 @@ export type Act =
   | { verb: "choose"; snap: string; path: string[] } // menus from the menu bar down; a part that ends with "…" may go on after it
   // The window at work. x, y: its top left corner in points of the whole screen, for move; w, h: for size.
   | { verb: "window"; snap: string; op: WindowOp; x?: number; y?: number; w?: number; h?: number }
+  // Answers the Open or Save window in front. path: whole, from / or ~/ as written; for the helper, the question and the agent only: never log, store or show it elsewhere.
+  | { verb: "file"; snap: string; path: string }
   // With at: points (as Rect) from the top left corner of that element; without: pixels of the snap's picture. Fractions allowed.
   | { verb: "draw"; snap: string; at?: Point; strokes: [number, number][][] };
 /** An act whose places may be given by name; the broker looks each up just before the step. */
@@ -76,13 +78,15 @@ export interface Probe { hash: string; around?: string; spot: string; pid: numbe
   // on: a checkbox, switch or radio button; null: mixed. Both are part of the hash.
   on?: boolean | null; enabled?: boolean;
   owner?: Owner; opens?: Opens;
-  // The program and window a drag ends in, part of the hash; missing: the window it began in. category: LSApplicationCategoryType of that program.
+  // The program and window a drag ends in, part of the hash; missing: the window it began in. category: LSApplicationCategoryType of that program; for `file`: of the program at work.
   end?: Front; category?: string;
+  // Only for `file`, part of the hash: the Open or Save window in front and its default button; missing: there is none.
+  panel?: { kind: "open" | "save"; button: string };
   /** Set by the server, never by the helper: the place it was looked at in. Missing: the window in front. */
   where?: Zone | "behind" }
 export type Risk = "pay" | "send" | "publish" | "delete" | "login" | "install" | "sign" | "protected-app" | "unnamed" | "enter" | "shortcut";
 export interface Agent { id: string; name: string }
-/** What the owner is told besides the name: the typed text, the key pressed, where a drag ends, or the value, rows or menu path chosen. */
+/** What the owner is told besides the name: the typed text or the file, the key pressed, where a drag ends, or the value, rows or menu path chosen. */
 export interface AskDetail { kind: "text" | "keys" | "to" | "value"; text: string }
 export interface Ask { id: string; key: string; agent: Agent; verb: Act["verb"]; risk: Risk; name: string; app: string; detail?: AskDetail; crop?: string; at: number; until: number }
 export type Reason = "off" | "unsupported" | "permission" | "locked" | "busy" | "paused" | "asking" | "stopped" | "see-first" | "changed" | "secure" | "never" | "denied" | "helper" | "bad-input"
@@ -100,8 +104,8 @@ export interface RunView { id: string; of: number; done: { line: number; note?: 
   stop?: { line: number; why: Exclude<ActResult, { ok: true }>; near?: NearBy[] }; left: { line: number; text: string }[]; snap?: Snap;
   /** Of a list behind: its program's name, or the agent's words for it while it was not found. */
   behind?: string }
-/** began: a button or key went out. A list that started always answers ok, also when it stopped. unseen, unconfirmed: sent, but nothing proves that it worked (`unsureText`). elsewhere: what is `away` is a window the step named, not the one at work: waiting does not bring it. */
-export type ActResult = { ok: true; snap?: Snap; screen?: ScreenView; typed?: number; unseen?: true; unconfirmed?: true; proof?: string; run?: RunView } | { ok: false; held: Ask } | { ok: false; refused: Reason; message: string; typed?: number; began?: true; elsewhere?: true };
+/** began: a button or key went out. A list that started always answers ok, also when it stopped. unseen, unconfirmed: sent, but nothing proves that it worked (`unsureText`). asks: what the window asks after a `file`, left unanswered. elsewhere: what is `away` is a window the step named, not the one at work: waiting does not bring it. */
+export type ActResult = { ok: true; snap?: Snap; screen?: ScreenView; typed?: number; unseen?: true; unconfirmed?: true; proof?: string; asks?: string; run?: RunView } | { ok: false; held: Ask } | { ok: false; refused: Reason; message: string; typed?: number; began?: true; elsewhere?: true };
 export type Verdict = { go: true } | { ask: Risk; name: string } | { refuse: Reason; what?: string };
 export type State = "unsupported" | "off" | "needs-grant" | "ready" | "working" | "paused" | "asking" | "stopped" | "locked";
 export interface DesktopStatus {

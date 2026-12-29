@@ -98,9 +98,15 @@ export const missingIn = (zone: Zone): string => `Nothing with that name is ${ZO
 /** The program that gets an action: the panel with the keys, or the one in front. */
 export const actedIn = (probe: Probe): string => (probe.owner ?? probe).app;
 
-/** What the page shows of an action: never a window's title or the text of a notification. */
+/** What the page shows of an action: never a window's title, a file's path or the text of a notification. */
 export const shownName = (act: Act, probe: Probe): string =>
-  act.verb === "window" || unsaid(probe) !== undefined ? "" : aboutOf(act, probe.target) || (act.verb === "key" ? act.keys : "");
+  act.verb === "window" || act.verb === "file" || unsaid(probe) !== undefined ? "" : aboutOf(act, probe.target) || (act.verb === "key" ? act.keys : "");
+
+/** Whether a text holds a path or a part of this one. */
+export function mayQuote(text: string, path: string): boolean {
+  const flat = (s: string) => s.normalize("NFC").toLowerCase();
+  return text.includes("/") || path.split("/").some((part) => !!part.trim() && part !== "~" && flat(text).includes(flat(part)));
+}
 
 /** What the server knows of a probe and the helper does not say: where it looked, and the program of an icon without a name. */
 export function located(turn: Turn, probe: Probe): Probe {
@@ -130,7 +136,7 @@ export function comesAfter(act: Act, probe: Probe): Comes | undefined {
 export const isIt = (front: Front, bundleId: string | undefined, app: string | undefined): boolean =>
   bundleId ? front.bundleId.toLowerCase() === bundleId.toLowerCase() : app !== undefined && plainName(front.app) === plainName(app);
 
-/** The question a window asks before it closes, for the agent alone; undefined when there is none or it cannot be read. */
+/** The question a window asks before it closes or takes a file, for the agent alone; undefined when there is none or it cannot be read. */
 export function askedText(asks: unknown): string | undefined {
   const { text, buttons } = (asks ?? {}) as { text?: unknown; buttons?: unknown };
   if (typeof text !== "string" || !Array.isArray(buttons)) return undefined;

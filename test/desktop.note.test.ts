@@ -114,6 +114,7 @@ describe("Needs you", () => {
       ["hover", "", "Mail", "Point in Mail?"],
       ["draw", "", "Mail", "Draw in Mail?"],
       ["window", "Terminal", "Terminal", "Close a window in Terminal?"],
+      ["file", "Safari", "Safari", "Use a file in Safari?"],
       ["click", "Send", "Mail", 'Click "Send" in Mail?'],
     ] as const;
     for (const [verb, name, app, detail] of cases) {

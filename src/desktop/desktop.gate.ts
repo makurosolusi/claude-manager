@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { badControl, EDGES, goalOf, isAppleMenu, isControl, OLD_DASHBOARD } from "./desktop.controls.ts";
-import { mayLeave } from "./desktop.leaves.ts";
+import { fileMayLeave, mayLeave } from "./desktop.leaves.ts";
 import { POINTS_MAX, STROKES_MAX } from "./desktop.path.ts";
 import { SPEAKS, TEXT_MAX, type Act, type Agent, type AskDetail, type Hold, type Kind, type Opens, type Place, type Point, type Probe, type Target, type Verdict, type WindowOp, type Zone } from "./desktop.types.ts";
 import { isOtherRisk, isVague, riskOf, tidy } from "./desktop.words.ts";
@@ -44,9 +44,9 @@ function badPoint(at: unknown, what: string): string | null {
   return ok ? null : `${what}: a pixel is two numbers of 0 or more, as x,y.`;
 }
 
-const VERBS: Record<Act["verb"], true> = { click: true, drag: true, scroll: true, type: true, key: true, fill: true, hover: true, draw: true, set: true, select: true, pick: true, choose: true, window: true };
+const VERBS: Record<Act["verb"], true> = { click: true, drag: true, scroll: true, type: true, key: true, fill: true, hover: true, draw: true, set: true, select: true, pick: true, choose: true, window: true, file: true };
 const isVerb = (v: unknown) => typeof v === "string" && Object.hasOwn(VERBS, v);
-const UNKNOWN_ACTION = "Unknown action: use click, drag, scroll, type, key, fill, hover, draw, set, select, pick, choose or window.";
+const UNKNOWN_ACTION = "Unknown action: use click, drag, scroll, type, key, fill, hover, draw, set, select, pick, choose, window or file.";
 const isFilled = (v: unknown): v is string => typeof v === "string" && !!v.trim();
 const areNumbers = (v: unknown, n: number): v is number[] => Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x));
 
@@ -111,7 +111,14 @@ function badWindow({ op, x, y, w, h }: Record<string, unknown>): string | null {
   return size && ![w, h].every((n) => within(n, SIZE_MIN, SIZE_MAX)) ? `A window is ${SIZE_MIN} to ${SIZE_MAX} points wide and high: window size 900x700` : null;
 }
 
-/** What is wrong with an action, in words for the agent (typed text is never quoted); null when nothing is. */
+const FILE_PATH_MAX = 1_024;
+const BAD_FILE = 'file takes a whole path, from / or ~/: file "~/Pictures/a.png"';
+const NO_FILE_WINDOW = "No Open or Save window is in front.";
+/** The path is never quoted. */
+const badFile = (path: unknown): string | null =>
+  typeof path === "string" && /^~?\/.*[^/\s]/.test(path) && Array.from(path).length <= FILE_PATH_MAX && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(path) ? null : BAD_FILE;
+
+/** What is wrong with an action, in words for the agent (typed text and paths are never quoted); null when nothing is. */
 export function badInput(act: unknown): string | null {
   if (!isRecord(act) || !isVerb(act.verb)) return UNKNOWN_ACTION;
   if (!isFilled(act.snap)) return "--snap is missing: run `desktop see` and use its id.";
@@ -126,6 +133,7 @@ export function badInput(act: unknown): string | null {
   if (act.verb === "key") return typeof act.keys === "string" && parseKeys(act.keys) ? null : "Unknown key: use names such as enter, tab, esc or cmd+s.";
   if (act.verb === "draw") return (act.at === undefined ? null : badPoint(act.at, "The target")) ?? badStrokes(act.strokes);
   if (act.verb === "window") return badWindow(act);
+  if (act.verb === "file") return badFile(act.path);
   if (act.verb === "choose" && isControl(act)) return badControl(act); // the menu bar is its place
   const at = badPoint(act.at, "The target");
   if (at || act.verb === "hover") return at;
@@ -197,7 +205,7 @@ function badSpot(at: unknown, what: string, hasSnap: boolean): string | null {
 
 function badStepAct({ act, set, end }: Record<string, unknown>, hasSnap: boolean): string | null {
   if (!isRecord(act) || !isVerb(act.verb) || act.verb === "draw") return UNKNOWN_ACTION;
-  const placed = act.verb !== "type" && act.verb !== "key" && act.verb !== "choose" && act.verb !== "window";
+  const placed = act.verb !== "type" && act.verb !== "key" && act.verb !== "choose" && act.verb !== "window" && act.verb !== "file";
   const spot = (placed ? badSpot(act.at, "The target", hasSnap) : null) ?? (act.verb === "drag" && !(end !== undefined && isMiddle(act.to)) ? badSpot(act.to, "The end of the drag", hasSnap) : null);
   if (spot) return spot;
   // The places are checked; the rest is judged by the rules of a single command.
@@ -237,7 +245,7 @@ function needsFront({ do: does, act, place }: Record<string, unknown>): boolean 
   if (act.verb === "window") return act.op === "full"; // a full screen is a desktop of its own, which comes to the front
   const pixel = isRecord(act.at) && "px" in act.at;
   const pointer = act.count === 2 || act.count === 3 || act.button === "middle" || act.ms !== undefined; // ms: a held button or key
-  return act.verb === "hover" || act.verb === "drag" || act.verb === "draw" || pointer || (Array.isArray(act.hold) && act.hold.length > 0) || pixel;
+  return act.verb === "file" || act.verb === "hover" || act.verb === "drag" || act.verb === "draw" || pointer || (Array.isArray(act.hold) && act.hold.length > 0) || pixel;
 }
 
 function badStep(step: Record<string, unknown>, hasSnap: boolean): string | null {
@@ -301,11 +309,12 @@ function assertTarget(t: Target): void {
 }
 
 const OPENS: Record<Opens["kind"], true> = { program: true, folder: true, file: true, other: true };
-function assertPrograms({ owner, opens, end, category }: { owner?: unknown; opens?: unknown; end?: unknown; category?: unknown }): void {
+function assertPrograms({ owner, opens, end, category, panel }: { owner?: unknown; opens?: unknown; end?: unknown; category?: unknown; panel?: unknown }): void {
   if (owner !== undefined && !(isRecord(owner) && count(owner.pid) && isText(owner.app) && isText(owner.bundleId))) throw new Error("desktop probe: unreadable owner of the keys");
   if (opens !== undefined && !(isRecord(opens) && isText(opens.kind) && Object.hasOwn(OPENS, opens.kind) && [opens.app, opens.bundleId].every((v) => v === undefined || isText(v)))) throw new Error("desktop probe: unreadable program to open");
   if (end !== undefined && !(isRecord(end) && count(end.pid) && count(end.windowId) && [end.app, end.bundleId, end.title].every(isText))) throw new Error("desktop probe: unreadable end of the drag");
   if (category !== undefined && !isText(category)) throw new Error("desktop probe: unreadable category");
+  if (panel !== undefined && !(isRecord(panel) && (panel.kind === "open" || panel.kind === "save") && isText(panel.button))) throw new Error("desktop probe: unreadable Open or Save window");
 }
 
 const sha256 = (v: unknown): string => createHash("sha256").update(JSON.stringify(v)).digest("hex");
@@ -335,6 +344,7 @@ export function askKey(agent: Agent, act: Act, probe: Probe): string {
   // Another program, window or element there is another drop. Without one the key is as it always was.
   const { end, to: drop } = probe;
   if (end) parts.push([end.bundleId, end.app, end.windowId, end.title, drop?.subrole ?? null, drop?.help ?? null, drop?.row ?? null, drop?.id ?? null]);
+  if (act.verb === "file") parts.push([act.path, probe.app, probe.title, probe.panel?.kind ?? null]);
   return sha256(parts);
 }
 
@@ -559,6 +569,7 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
   if (act.verb === "drag" && !probe.to) throw new Error("desktop probe: no drop target");
   assertPrograms(probe);
   if (isNever(probe)) return { refuse: "never" };
+  if (act.verb === "file" && !probe.panel) return { refuse: "bad-input", what: NO_FILE_WINDOW };
   // Moves nothing but the window; what a close asks is the program's own question, read out and not answered. A terminal may ask nothing and end what runs in it.
   if (act.verb === "window" && !(act.op === "close" && (isProtected(probe) || isOurWindow(probe)))) return { go: true };
   if (probe.target.secure || probe.to?.secure) return { refuse: "secure" };
@@ -574,12 +585,15 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
     return { go: true };
   }
   if (act.verb === "window") return { ask: "protected-app", name: probe.app }; // never its title
-  if (isProtected(probe) || isOurWindow(probe)) return { ask: "protected-app", name: aboutOf(act, probe.target) || probe.app };
+  if (isProtected(probe) || isOurWindow(probe)) return { ask: "protected-app", name: (act.verb === "file" ? "" : aboutOf(act, probe.target)) || probe.app };
+  // Saving keeps the file on this Mac; nothing in the path itself is judged.
+  if (act.verb === "file") return probe.panel!.kind === "open" && fileMayLeave(probe) ? { ask: "send", name: probe.app } : { go: true };
   if (act.verb === "choose" && isAppleMenu(act.path)) return { ask: "protected-app", name: aboutOf(act, probe.target) };
   if (act.verb === "select") return { go: true }; // changes nothing, whatever the field is called
   // A drawing is a drag that ends on the element it began on.
   if (((act.verb === "drag" || act.verb === "draw") && probe.to?.trash) || (act.verb === "draw" && probe.target.trash)) return { ask: "delete", name: nameOf(probe.target) || "an item" };
-  if (probe.end && mayLeave(probe.end, probe.category, probe.to)) return { ask: "send", name: nameOf(probe.target) || "an item" };
+  if (act.verb === "drag" && probe.opens?.kind === "program" && protectedApp(probe.opens.bundleId ?? "", probe.opens.app ?? "")) return { ask: "protected-app", name: nameOf(probe.target) || "an item" }; // it may run what is dropped on its icon
+  if (act.verb === "drag" && mayLeave(probe)) return { ask: "send", name: nameOf(probe.target) || "an item" };
   if (isClearingCalculator(act, probe, lean)) return { go: true };
   const there = zoneRule(act, probe);
   if (there) return there;
@@ -624,15 +638,23 @@ const SHOWN_MAX = 500;
 const shownText = (text: string): string =>
   text.replace(/\r\n|[\r\n\p{Zl}\p{Zp}]/gu, "↵").replace(/\t/g, "⇥").replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "");
 
+const PATH_HEAD = 199;
+/** Its middle is cut, so that the end of the file's name stays. */
+function shownPath(path: string): string {
+  const all = Array.from(shownText(path));
+  return all.length <= SHOWN_MAX ? all.join("") : [...all.slice(0, PATH_HEAD), "…", ...all.slice(PATH_HEAD + 1 - SHOWN_MAX)].join("");
+}
+
 /** The held keys and what they are held for, such as "cmd+click". */
 const heldFor = (hold: readonly string[], how: string): string => [...[...hold].sort(), how].join("+");
 
 const heldTime = (ms: number | undefined): string => (ms === undefined ? "" : `, ${ms / 1000} s`);
 
-/** What a question says besides the name: the typed or selected text, the value, rows or menu path, the shortcut, the kind of click, the held keys, how often or how long, or where a drag ends. */
+/** What a question says besides the name: the typed or selected text, the file, the value, rows or menu path, the shortcut, the kind of click, the held keys, how often or how long, or where a drag ends. */
 export function detailOf(act: Act, probe: Probe): AskDetail | undefined {
   if (probe.target.secure || probe.to?.secure) return undefined;
   if (typing(act)) return { kind: "text", text: shownText(act.text) };
+  if (act.verb === "file") return { kind: "text", text: shownPath(act.path) };
   if (act.verb === "select") return { kind: "text", text: shownText([act.text, act.end].filter(isText).join(" … ")) };
   if (act.verb === "window") return act.op === "close" ? undefined : { kind: "value", text: windowText(act) }; // the question itself says that it closes
   if (act.verb === "set") return { kind: "value", text: act.value };
