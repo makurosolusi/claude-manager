@@ -64,13 +64,15 @@ export function failText(id: string, op: string, r: ExecResult): string {
   return `${op} on ${id} failed: ${firstLine(text)}`;
 }
 
-/** The session to act on: the one named, else the caller's newest, else the only owner-started browser no agent has attached to. */
+/** The session to act on: the one named, else the caller's only one, else the only owner-started browser no agent has attached to. */
 function pickSession(given: string | undefined, caller: Caller, verb: string): string {
   if (given) return sessionIdArg(given, caller, verb);
   try {
     return sessionIdArg(defaultSession(caller), caller, verb);
   } catch (e) {
     if (!(e instanceof CliError)) throw e;
+    // Only "you have none" goes on to the owner's browsers; a tool names a session by its `session` field.
+    if (e.reason !== "not_found") throw new CliError(e.message.replace(/Name yours: .*$/, "Pass session."), e.exitCode, e.reason, e.code);
   }
   const free = readSessions().filter((s) => isOwnerStarted(s) && !s.login && !s.attached && s.profile !== VIDEO_PROFILE);
   if (free.length === 1) return sessionIdArg(free[0]!.id, caller, verb);
@@ -203,7 +205,7 @@ export function browserPageTool(d: BrowserToolDeps, seams: BrowserSeams = {}): M
       "Not for the dashboard itself (that is drive_dashboard). Ops: look (url, title, scrollY and an interactive snapshot with refs; start here); scroll {dir up|down, amount page|half|pixels, slow: true scrolls in small steps over about 2 s}; " +
       "click {ref from look, or text: the element's name}; type {text, ref (else the focused field), submit: true presses Enter after}; key {key: Enter, Tab, Escape, PageDown, PageUp or Space}. " +
       "Every result says what changed (url and scrollY before and after). While the owner holds the browser (Take over) only look works; risky clicks (log in, pay, send, delete...) are held until he says yes in the live view: tell him why, then repeat the op; password and secret fields are refused. " +
-      "session defaults to your newest browser, else the one the owner started for you.",
+      "session defaults to your one browser, else the one the owner started for you; pass it when several are open.",
     inputSchema: {
       type: "object",
       properties: {

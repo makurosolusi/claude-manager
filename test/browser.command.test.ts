@@ -5,7 +5,7 @@ import type { Caller } from "../src/control/control.caller.ts";
 import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { setControl } from "../src/browser/browser.control.ts";
 import { listProfiles } from "../src/browser/browser.profiles.ts";
-import { readSession, readSessions } from "../src/browser/browser.registry.ts";
+import { readSession, readSessions, updateSession } from "../src/browser/browser.registry.ts";
 import { runBrowser, browserCommand } from "../src/commands/browser.command.ts";
 import { agentBrowserPath } from "../src/browser/browser.paths.ts";
 import { AGENT_BROWSER_PIN } from "../src/browser/browser.pin.ts";
@@ -113,15 +113,54 @@ describe("browser command", () => {
     expect(readSessions()).toHaveLength(1);
   });
 
-  test("a verb without --session runs in the caller's newest session", async () => {
+  test("a verb without --session runs in the caller's only session", async () => {
     await run(["open", page()]);
-    await run(["open", page()]);
-    expect(readSessions().map((s) => s.id).sort()).toEqual(["b-abcdef12-1", "b-abcdef12-2"]);
     said.length = 0;
     expect(await run(["get", "url"])).toBe(0);
     const last = rig.fake.calls().filter((c) => c.argv.includes("url")).at(-1)!;
-    expect(last.argv).toContain("b-abcdef12-2");
+    expect(last.argv).toContain("b-abcdef12-1");
     expect(said.join("")).toContain("/account");
+  });
+
+  const openTimes = async (n: number) => {
+    for (let i = 0; i < n; i++) await run(["open", `${page()}?token=abc#x`]);
+    for (let i = 1; i <= n; i++) updateSession(`b-abcdef12-${i}`, (s) => void (s.createdAt = i));
+  };
+  const refusal = (args: string[]) => run(args).then(() => "", (e: Error) => e.message);
+  const where = () => `${new URL(site.url).host}/account`;
+  const several = (wayOut: string) => `Several browsers are open here, some may be another helper's: b-abcdef12-2 (${where()}), b-abcdef12-1 (${where()}). Name yours: ${wayOut}.`;
+
+  test("with several open no verb picks one: both are named and agent-browser is not called", async () => {
+    await openTimes(2);
+    const before = rig.fake.calls().length;
+    const verbs = [["snapshot"], ["click", "#go"], ["shot"], ["qc"], ["wait"], ["wait", "--text", "Saved"], ["scroll", "down", "--slow"], ["record"], ["downloads"], ["needs-you", "a CAPTCHA"]];
+    expect(await Promise.all(verbs.map(refusal))).toEqual(verbs.map(() => several("--session <id>")));
+    expect(rig.fake.calls()).toHaveLength(before);
+    expect(await run(["snapshot", "--session", "b-abcdef12-1"])).toBe(0);
+    expect(rig.fake.calls().at(-1)!.argv).toContain("b-abcdef12-1");
+  });
+
+  test("close without an id closes none of several; by id only that one", async () => {
+    await openTimes(2);
+    expect(await refusal(["close"])).toBe(several("browser close <id>"));
+    expect(readSessions()).toHaveLength(2);
+    expect(await run(["close", "b-abcdef12-1"])).toBe(0);
+    expect(readSessions().map((s) => s.id)).toEqual(["b-abcdef12-2"]);
+  });
+
+  test("an attached owner's browser makes a verb ambiguous, while close takes the caller's own", async () => {
+    await openTimes(2);
+    updateSession("b-abcdef12-2", (s) => void Object.assign(s, { owner: { ...s.owner, callerId: null }, startedBy: "owner", attached: { callerId: "abcdef123456" } }));
+    expect(await refusal(["snapshot"])).toBe(several("--session <id>"));
+    expect(await run(["close"])).toBe(0);
+    expect(readSessions().map((s) => s.id)).toEqual(["b-abcdef12-2"]);
+  });
+
+  test("of seven open, the five newest are named and the rest counted", async () => {
+    await openTimes(7);
+    const text = await refusal(["snapshot"]);
+    expect([...text.matchAll(/b-abcdef12-\d/g)].map((m) => m[0])).toEqual([7, 6, 5, 4, 3].map((n) => `b-abcdef12-${n}`));
+    expect(text).toContain(" and 2 more. Name yours: --session <id>.");
   });
 
   test("another caller's session is not the default, and no session is a plain error", async () => {
@@ -237,8 +276,8 @@ describe("browser command: who may do what", () => {
     expect(rig.fake.calls().some((c) => c.argv.includes("file:///etc/passwd") || c.argv.includes("stream") && c.argv.includes("enable"))).toBe(false);
     expect(await run(["open", `${site.url}/account`])).toBe(0);
     // The fake knows no goto verb, so only that the guard let these through (they reached it) is checked.
-    await run(["goto", "localhost:3000/x"]);
-    await run(["goto", "example.com:8080"]);
+    await run(["goto", "localhost:3000/x", "--session", "b-abcdef12-1"]);
+    await run(["goto", "example.com:8080", "--session", "b-abcdef12-1"]);
     expect(rig.fake.calls().filter((c) => c.argv.includes("goto")).map((c) => c.argv.filter((a) => a !== "--observe").at(-1))).toEqual(["localhost:3000/x", "example.com:8080"]);
   });
 });

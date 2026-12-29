@@ -206,7 +206,7 @@ interface Rig { play?: (id: string, nth: number, kit: string) => Play; usedAgo?:
   /** How the window comes to the front. */
   comes?: "alone" | "raised" | "never" }
 const FILES = "/private/tmp/sweep run/files";
-const SOMEBODY ="Somebody uses this Mac; the sweep goes on after 60 s without.";
+const SOMEBODY = "Somebody uses this Mac; the sweep goes on after 60 s without.";
 
 function rig({ play = () => ({}), usedAgo = 90_000, locked = false, signal = new AbortController().signal, comes = "alone", slept, release = { code: 0, out: "", err: "" } }: Rig = {}) {
   const waits: string[] = [], uses: number[] = [], locks: [number, number][] = locked ? [[0, Infinity]] : [];

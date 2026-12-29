@@ -80,6 +80,16 @@ describe("browser_page", () => {
     expect((await held.tool.handler({ op: "look", session: held.id })).isError).toBeUndefined(); // look still works
   });
 
+  test("with two browsers of its own and no session it names both and takes neither them nor the owner's", async () => {
+    const { id, tool, page } = setup();
+    const second = claimSession("m1", (i) => rec({ id: i, createdAt: 2 })).id;
+    claimSession("owner", (i) => rec({ id: i, owner: { callerId: null, agent: "owner", task: "" }, startedBy: "owner", attached: null }));
+    const r = await tool.handler({ op: "look" });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toBe(`Several browsers are open here, some may be another helper's: ${second} (a.test/), ${id} (a.test/). Pass session.`);
+    expect(page.calls).toEqual([]);
+  });
+
   test("a slow scroll runs several steps, each a full verb, and reports scrollY before and after", async () => {
     const { id, tool, page, waits } = setup();
     const r = await tool.handler({ op: "scroll", session: id, dir: "down", amount: "page", slow: true });

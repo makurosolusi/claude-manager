@@ -249,7 +249,7 @@ describe("browser qc: an address never takes a browser that shows another site",
   });
 });
 
-const fault = (over: Partial<Fault>): Fault =>({ kind: "small", id: "1", name: "button", text: "", detail: "18x18", theme: "light", size: "phone", ...over });
+const fault = (over: Partial<Fault>): Fault => ({ kind: "small", id: "1", name: "button", text: "", detail: "18x18", theme: "light", size: "phone", ...over });
 const runOf = (faults: Fault[], over: Partial<QcRun> = {}): QcRun => ({
   page: { href: "http://a.test/", title: "T", type: "text/html", empty: false, restless: false, loading: 0 }, same: false, marks: [], faults, counted: { ellipsis: 0, unsure: 0 }, unchecked: [],
   views: (["light", "dark"] as const).flatMap((theme) => (["phone", "tablet", "desktop"] as const).map((size) => ({ theme, size }))), ...over,
@@ -317,7 +317,7 @@ describe("browser qc: what is said", () => {
     const run = runOf([]);
     const sheet = { path: "/x/qc-sheet.jpg", tokens: 1500 };
     expect(reportLines(run, [], 1, sheet)).toContain("Picture of the first screen of all 6 views (1,500 tokens): /x/qc-sheet.jpg");
-    expect(BROWSER_RULES.join("\n")).toContain("layout is judged on the whole page, the picture shows only the first screen, and the browser stays open");
+    expect(BROWSER_RULES.join("\n")).toContain("layout is judged on the whole page, the picture shows only the first screen. With an address it uses your open browser only when that is on the same site");
   });
 });
 

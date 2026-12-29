@@ -56,16 +56,26 @@ export const realIo =(): BrowserIo => ({
   err: (t) => console.error(t.replace(/\n$/, "")),
 });
 
+/** The `code` of the refusal to guess: its text already says the way out, so no `Next:` line goes after it. */
+export const SEVERAL_BROWSERS = "several-browsers";
+/** Most browsers that refusal names. */
+const NAMED_MAX = 5;
+
 /**
- * The caller's most recent live session: one it opened, or (with `attached`, the default) an owner-started one it is
- * attached to; `close` passes false, since only the owner closes theirs. An error that says how to open one when there is none.
+ * The caller's one live session: one it opened, or (with `attached`, the default) an owner-started one it is attached
+ * to; `close` passes false, since only the owner closes theirs. A manager and its helpers share one list, so with
+ * several none is picked: the error names them. With none, it says how to open one.
  */
 export function defaultSession(caller: Caller, attached = true): string {
   const mine = readSessions()
     .filter((s) => (s.owner.callerId ?? null) === caller.id || (attached && caller.id !== null && s.attached?.callerId === caller.id))
-    .sort((a, b) => b.createdAt - a.createdAt)[0];
-  if (!mine) throw new CliError("You have no open browser. Run `browser open` with a page address first.", 1, "not_found");
-  return mine.id;
+    .sort((a, b) => b.createdAt - a.createdAt);
+  if (!mine.length) throw new CliError("You have no open browser. Run `browser open` with a page address first.", 1, "not_found");
+  if (mine.length === 1) return mine[0]!.id;
+  const named = mine.slice(0, NAMED_MAX).map((s) => `${s.id} (${s.url})`).join(", "); // a stored page has no query or fragment
+  const more = mine.length > NAMED_MAX ? ` and ${mine.length - NAMED_MAX} more` : "";
+  const wayOut = attached ? "--session <id>" : "browser close <id>";
+  throw new CliError(`Several browsers are open here, some may be another helper's: ${named}${more}. Name yours: ${wayOut}.`, 1, "conflict", SEVERAL_BROWSERS);
 }
 
 /** The id as given; a not-found error when it cannot be a session id (so nothing odd reaches a file path), forbidden when an agent targets another session. */

@@ -1,0 +1,1 @@
+**Helpers no longer use each other's browser by mistake.** With several browsers open, a command that doesn't say which one is refused and names them; before, it silently took the newest, which could be another helper's.

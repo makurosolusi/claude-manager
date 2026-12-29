@@ -9,7 +9,7 @@ import { closeById, closeMine, execVerb, openSession } from "../browser/browser.
 import { parseVerb } from "../browser/browser.verb.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
-import { defaultSession, printFail, realIo, sessionIdArg, takeSecret, type BrowserIo } from "./browser.command.io.ts";
+import { defaultSession, printFail, realIo, SEVERAL_BROWSERS, sessionIdArg, takeSecret, type BrowserIo } from "./browser.command.io.ts";
 import { runShot } from "./browser.command.shot.ts";
 import { runQcCommand } from "./browser.command.qc.ts";
 import { runSlowScroll } from "./browser.command.scroll.ts";
@@ -32,12 +32,12 @@ on the dashboard's Browser page. Anything not listed below goes to agent-browser
                                  Type a secret that is never on any command line: the value comes from env var NAME (or
                                  --secret-stdin); run it under "secret exec <name> --env NAME -- ..."
   browser snapshot [--session id]
-                                 Run any agent-browser verb in your newest session (or --session). While the owner has
-                                 control it exits 75; run "browser wait", then snapshot again
+                                 Run any agent-browser verb in your session (name it when several are open). While the
+                                 owner has control it exits 75; run "browser wait", then snapshot again
   browser scroll down --slow [--session id]
                                  Scroll a page (or the given pixels) in small steps over about 2 s; prints scrollY per step
   browser list                   Every open browser: id, profile, agent, who has control, page, task
-  browser close [id|--mine]      Close one session (default: your newest), or all of yours
+  browser close [id|--mine]      Close one session, or --mine: all of this chat, helpers' too
   browser shot [--session id]    Save a screenshot under browser/shots/; prints its path and size, open it with Read
                                  (evidence only: to see what a click changed, read what the click printed)
   browser qc [<url>] [--sizes phone,tablet,desktop] [--theme light|dark|both] [--no-picture] [--json] [--session id]
@@ -130,7 +130,7 @@ export async function runBrowser(args: string[], io?: BrowserIo): Promise<number
   try {
     return await dispatch(verb, rest, args, use);
   } catch (e) {
-    throw e instanceof CliError && !e.message.includes("Next:") ? new CliError(withNext(e.message), e.exitCode, e.reason, e.code) : e; // every error says what to do next
+    throw e instanceof CliError && e.code !== SEVERAL_BROWSERS && !e.message.includes("Next:") ? new CliError(withNext(e.message), e.exitCode, e.reason, e.code) : e; // every error says what to do next
   }
 }
 
