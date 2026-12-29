@@ -27,7 +27,10 @@ const PATCHING = /\b(?:kamu|you)\s+(?:(?:hanya|cuma|terus|selalu|are|keep|just|o
 /** He says it is still wrong. */
 export const isComplaint = (text: string): boolean => COMPLAINT.test(text.replace(CLEARED, " ").replace(SUPPOSED, " "));
 
-/** Words of a repair. "never", "no longer" and "still" are not among them: goals of new features are full of them. */
+/** The button "Not right yet" says it whatever words came with it. */
+const saysWrong = (w: Words): boolean => !!w.pressed || isComplaint(w.text);
+
+/** Words of a repair."never", "no longer" and "still" are not among them: goals of new features are full of them. */
 const REPAIR = /\b(?:fix|fixes|fixed|repairs?|broken|bugs?|wrong|fails|failing|regress\w*|crash\w*|flaky|cure|(?:memper|per)baiki|betulkan|rusak|gagal|salah|tidak (?:bisa|muncul|jalan|berfungsi))\b/i;
 const GOAL = /^[\s>*-]*(?:\*\*)?goal(?:\*\*)?\s*:\s*([^\n]*)/im;
 const GOAL_FALLBACK_CHARS = 200;
@@ -64,7 +67,7 @@ function complaints(facts: Facts, now: number): Words[] {
   for (const w of facts.words) {
     if (w.at > now) break;
     if (since < facts.openedAt && w.at > facts.openedAt) since = facts.openedAt;
-    if (!ends.some((e) => e > since && e < w.at) || !isComplaint(w.text)) continue;
+    if (!ends.some((e) => e > since && e < w.at) || !saysWrong(w)) continue;
     out.push(w);
     since = w.at;
   }
@@ -108,6 +111,6 @@ export function triedBefore(facts: Facts): Round[] {
 /** The first "still wrong" after a round, when no later round ended before it. */
 export function complaintAfter(facts: Facts, r: Round): Words | null {
   if (r.endedAt === null) return null;
-  const w = facts.words.find((x) => x.at > r.endedAt! && isComplaint(x.text));
+  const w = facts.words.find((x) => x.at > r.endedAt! && saysWrong(x));
   return w && !facts.rounds.some((o) => o.onRequest && o.endedAt !== null && o.endedAt > r.endedAt! && o.endedAt < w.at) ? w : null;
 }

@@ -1,14 +1,16 @@
 import { Database } from "bun:sqlite";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { factsOf, NO_FACTS } from "../src/rethink/rethink.facts.ts";
 import { stuckOn } from "../src/rethink/rethink.rule.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
+import { decisions } from "../src/tasks/tasks.decide.ts";
 import { capture } from "../src/tasks/tasks.inbox.ts";
-import { upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
+import { addHistory, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
 import type { TrackLine } from "../src/verify/verify.types.ts";
+import { fakeReg } from "./tasks.fixture.ts";
 
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -62,6 +64,52 @@ test("only his own words: no answer to a question, no app note, no quote of a re
   expect(words).toHaveLength(1);
   expect(words[0]!.text).toStartWith("masih gagal");
   expect(words[0]!.text).not.toContain("ghp_abc");
+});
+
+describe("he presses Not right yet", () => {
+  /** Presses the button (or takes it back) at hour `h`; the task is done before, as the page only then shows it. */
+  const press = (s: ReturnType<typeof setup>, id: number, h: number, o: { act?: "reopen" | "undo"; by?: string; why?: string } = {}) => {
+    const act = o.act ?? "reopen";
+    if (act === "reopen") s.db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [id]);
+    const reg = fakeReg([{ id: "m1", cwd: "/p", projectKey: "-p", brainKey: "-p", transcriptPath: null }]);
+    const from = act === "reopen" ? "done" : "todo";
+    decisions({ db: s.db, host: reg, log: () => undefined, now: () => T0 + h * H, budgetPaused: () => false }).decide({ id, act, from, by: o.by ?? "owner:loopback", ...(o.why ? { why: o.why } : {}) });
+  };
+
+  test("each press after finished work counts once, with his words or without", () => {
+    const s = setup();
+    const id = s.add();
+    s.run(id, 1);
+    press(s, id, 2);
+    expect(s.stuck(id)).toBeNull();
+    s.run(id, 3);
+    addHistory(s.db, id, { kind: "field", field: "decision", new: "reopen", why: "tombolnya harus di kanan" }, "telegram:12", T0 + 4 * H);
+    expect(s.stuck(id)).toMatchObject({ why: ["owner"], words: [{ text: "Not right yet" }, { text: "tombolnya harus di kanan" }] });
+  });
+
+  test("a press he took back and a manager's own reopening do not count", () => {
+    const s = setup();
+    const id = s.add();
+    s.run(id, 1);
+    press(s, id, 2, { why: "masih salah" });
+    press(s, id, 2.1, { act: "undo" });
+    expect(s.facts(id).words).toEqual([]);
+    const other = s.add();
+    s.run(other, 3);
+    press(s, other, 4, { by: "manager:m1", why: "the check still fails" });
+    expect(s.facts(other).words).toEqual([]);
+  });
+
+  test("the words of a press that were also sent as a message count once", () => {
+    const s = setup();
+    const id = s.add();
+    s.run(id, 1);
+    s.say(id, 1.99, "masih belum bisa");
+    press(s, id, 2, { why: "masih belum bisa" });
+    expect(s.facts(id).words).toHaveLength(1);
+    s.say(id, 5, "masih belum bisa"); // hours later he says it again
+    expect(s.facts(id).words).toHaveLength(2);
+  });
 });
 
 test("a FAILED or reverted round failed; an inaccurate claim or a BLOCKED report did not", () => {

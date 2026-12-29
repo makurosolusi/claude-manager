@@ -16,7 +16,11 @@ const WORK_ROLES = "('coder','debugger')";
 const FAILED_BY = ["status", "review", "revert"];
 /** A message the app wrote (a Drive reminder, a note of the command line) or an agent block, not his words. */
 const NOT_HIS = /^\s*(?:<|\[claude-manager\])/;
-const IN_WORKTREE = /^(.*?)\/\.claude\/worktrees\/[^/]+\//;
+/** What he said when he pressed the button and wrote nothing. */
+const NOT_RIGHT = "Not right yet";
+/** The words of a press and the same words as a message, this close together, are one. */
+const SAME_PRESS_MS = 10 * 60_000;
+const IN_WORKTREE =/^(.*?)\/\.claude\/worktrees\/[^/]+\//;
 
 export const NO_FACTS: Facts = { request: null, words: [], rounds: [], openedAt: 0 };
 
@@ -46,6 +50,21 @@ function wordsOn(db: Database, root: number): Words[] {
     .filter((r) => !answers.has(r.uuid) && !NOT_HIS.test(r.text))
     .map((r) => ({ at: r.at, text: redactSecrets(withoutMarks(stripPointing(stripReply(r.text))).trim()) }))
     .filter((w) => w.text !== "");
+}
+
+/** Each time he pressed "Not right yet", with his words; one he took back, or a manager's own reopening, is none. */
+function pressesOn(db: Database, root: number): Words[] {
+  const rows = rowsOf<{ taskId: number; act: string; why: string | null; by: string; at: number }>(db, `${TREE} SELECT task_id AS taskId, new AS act, why, by, at FROM task_history
+    WHERE task_id IN (SELECT id FROM tree) AND kind = 'field' AND field = 'decision' ORDER BY id`, root);
+  return rows.filter((r, i) => r.act === "reopen" && /^(?:owner|telegram):/.test(r.by) && rows.slice(i + 1).find((x) => x.taskId === r.taskId)?.act !== "undo")
+    .map((r) => ({ at: r.at, text: redactSecrets(r.why ?? "").trim() || NOT_RIGHT, pressed: true as const }));
+}
+
+/** What he wrote and what he pressed, oldest first. The words of a press that were also sent as a message count once. */
+function saidOn(db: Database, root: number): Words[] {
+  const presses = pressesOn(db, root);
+  const typed = wordsOn(db, root).filter((w) => !presses.some((p) => p.text === w.text && Math.abs(p.at - w.at) <= SAME_PRESS_MS));
+  return [...typed, ...presses].sort((a, b) => a.at - b.at);
 }
 
 /** `evidence` of a run; broken JSON says nothing. */
@@ -100,5 +119,5 @@ const openedAt = (db: Database, root: number): number =>
 export function factsOf(db: Database, taskId: number, at: number, track: () => readonly TrackLine[] = readTrack): Facts {
   const root = rootOf(db, taskId);
   if (!root) return NO_FACTS;
-  return { request: { id: root.id, title: redactSecrets(root.title) }, words: wordsOn(db, root.id), rounds: roundsOn(db, root, at, track()), openedAt: openedAt(db, root.id) };
+  return { request: { id: root.id, title: redactSecrets(root.title) }, words: saidOn(db, root.id), rounds: roundsOn(db, root, at, track()), openedAt: openedAt(db, root.id) };
 }

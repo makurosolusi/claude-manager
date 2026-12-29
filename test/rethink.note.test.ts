@@ -132,6 +132,22 @@ describe("links", () => {
     expect("problems" in r && r.problems).toEqual([expect.stringMatching(/three ways or more/), expect.stringMatching(/"Stop when:"/), "https://webkit.org/b/1 does not exist: give a page that opens."]);
   });
 
+  test("a redirect into this network is a fault, and that address is never opened", async () => {
+    const asked: string[] = [];
+    const to: Record<string, string> = { "https://a.io/1": "https://b.io/2", "https://b.io/2": "https://169.254.169.254/latest", "https://a.io/3": "http://b.io/4", "https://a.io/round": "/round" };
+    const get: FetchLink = async (url, init) => { asked.push(url); expect(init.redirect).toBe("manual"); return to[url] ? new Response(null, { status: 302, headers: { location: to[url] } }) : new Response("x"); };
+    expect(await deadLinks(["https://a.io/1", "https://a.io/3", "https://c.io/fine"], get)).toEqual({ dead: [], unchecked: false, faults: [
+      "https://a.io/1 leads elsewhere: https://169.254.169.254/latest is an address inside this network: give a page on the internet.",
+      "https://a.io/3 leads elsewhere: http://b.io/4 cannot be used: give a link that starts with https://."] });
+    expect(asked.sort()).toEqual(["https://a.io/1", "https://a.io/3", "https://b.io/2", "https://c.io/fine"]);
+    asked.length = 0;
+    expect(await deadLinks(["https://a.io/round"], get)).toEqual({ dead: [], unchecked: false });
+    expect(asked).toHaveLength(6); // the page and five hops
+    to[LINK[0]!] = "https://10.0.0.1/x";
+    const r = await checkNote(write(), NOW, get);
+    expect("problems" in r && r.problems).toEqual([expect.stringMatching(/leads elsewhere: https:\/\/10\.0\.0\.1\/x is an address inside this network/)]);
+  });
+
   test("a real server: redirects are followed", async () => {
     const seen: string[] = [];
     const server = Bun.serve({ port: 0, fetch: (req) => { const p = new URL(req.url).pathname; seen.push(p); return p === "/moved" ? Response.redirect("/gone") : new Response("", { status: p === "/gone" ? 404 : 200 }); } });

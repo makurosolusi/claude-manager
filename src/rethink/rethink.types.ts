@@ -4,8 +4,8 @@
 /** A worker about to be started for a task. */
 export interface Launch { taskId: number; role: string; brief: string; at: number }
 
-/** Something the owner wrote himself on the request. */
-export interface Words { at: number; text: string }
+/** Something the owner wrote himself on the request. `pressed`: with the button "Not right yet", so it says "still wrong" whatever the words. */
+export interface Words { at: number; text: string; pressed?: true }
 
 /** One finished or running round of a coder or debugger. */
 export interface Round {
