@@ -79,15 +79,21 @@ func freePart(of end: Front, start: CGRect?, _ calls: PlaceCalls = world.places)
   }.max { $0.width * $0.height < $1.width * $1.height }
 }
 
+/// The address a program tells, with the real path of the file. An Open or Save window gives a reference such as "/.file/id=…", which says nothing of the
+/// folder it lies in. One that leads nowhere any more is no address, though Swift makes a URL of it that is no file and has an empty path.
+func realURL(_ told: AnyObject?) -> URL? {
+  guard let url = told as? NSURL, url.isFileReferenceURL() else { return told as? URL }
+  return url.filePathURL
+}
 /// The file or folder that something in a window of Finder or on the desktop stands for. In a list its row may tell it only in a part.
 func itemURL(_ el: AXUIElement, _ calls: PlaceCalls = world.places) -> URL? {
   for e in ancestors(el, max: 5) {
     let role = calls.value(e, kAXRoleAttribute) as? String ?? ""
     if listRoles.contains(role) || [kAXScrollAreaRole, kAXWindowRole, kAXApplicationRole].contains(role) { return nil }
-    if let url = calls.value(e, kAXURLAttribute) as? URL { return url }
+    if let url = realURL(calls.value(e, kAXURLAttribute)) { return url }
     if role == kAXRowRole {
       var url: URL?
-      walk([e], limit: 20, ms: 100) { url = calls.value($0.el, kAXURLAttribute) as? URL; return url == nil }
+      walk([e], limit: 20, ms: 100) { url = realURL(calls.value($0.el, kAXURLAttribute)); return url == nil }
       return url
     }
   }

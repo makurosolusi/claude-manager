@@ -37,7 +37,7 @@ private struct Row {
     ledger.see(at: ns(zero - 1), before)
     ledger.step(at: now)
     func since() -> Int { Int(now / 1_000_000) - zero }
-    let verdict = watched(want, before, left: left, &ledger, &why, now: { now }, sleep: { now += $0; slept += 1 }, look: { let ms = since(); now += ns(takes(ms)); return world(ms) })
+    let verdict = watched(want, before, left: left, &ledger, &why, now: { now }, sleep: { now += $0; slept += 1 }, look: { let ms = since(); now += ns(takes(ms)); return world(ms) }, late: { world(since()) })
     ms = zero + since()
     return (verdict, slept, since(), why)
   }
@@ -123,7 +123,7 @@ private func pictureCases() {
   let title = step { ms in witness { $0.title = ms < 0 ? "a" : "b" } }, name = step { ms in witness { $0.name = ms < 0 ? "Play" : "Pause"; $0.tiles = tiles([onButton: ms < 0 ? 0 : 1]) } }
   let changing = step { picture([other: $0 < 390 ? 0 : 1, count: $0 < 500 ? 0 : 1, clock: $0 < 1_000 ? 0 : 1]) }, late = step { picture([count: $0 < 500 ? 0 : 1]) }
   check("6 not proven yet: it has to stand", [("done", first.verdict == .done(.picture)), ("after 1.1 s, not \(first.ms)", (1_150...1_200).contains(first.ms)), ("changed again", again.verdict == .sent && (900...940).contains(again.ms)), ("changed back", back.verdict == .sent && back.ms < 960),
-    ("a title", title.verdict == .done(.title) && title.ms >= 1_100), ("a name, its own tile alone says nothing", name.verdict == .done(.name) && name.ms >= 1_100), ("a change after the 400 ms", late.verdict == .sent && late.ms == 400), ("never longer than 1.6 s", changing.ms <= 1_600)])
+    ("a title", title.verdict == .done(.title) && title.ms >= 1_100), ("a name, its own tile alone says nothing", name.verdict == .done(.name) && name.ms >= 1_100), ("a change after the 400 ms", late.verdict == .sent && late.ms == 1_100), ("never longer than 1.6 s", changing.ms <= 1_600)])
   let fade = step { picture([count: $0 < 0 ? 0 : min($0 / 40, 3) + 1]) }, slow = step { picture([count: ($0 + 900) / 1_000]) }
   check("6a not proven yet: how often it changed does not matter, only whether it stands then", [("a fade", fade.verdict == .done(.picture)), ("1.1 s after its end, not \(fade.ms)", (1_220...1_260).contains(fade.ms)),
     ("every second", slow.verdict == .sent && (1_100...1_140).contains(slow.ms))])
@@ -143,7 +143,24 @@ private func pictureCases() {
 
 private func ledgerCases() {
   let fast = step { $0 < 0 ? witness() : witness(gone) }, never = step(seen: 2_000) { _ in witness() }
-  check("17 the looks", [("proven at once: no sleep", fast.verdict == .done(.targetGone) && fast.slept == 0 && fast.ms == 0), ("nothing ever changes", never.verdict == .sent && never.ms == 400 && never.slept == 10)])
+  check("17 the looks", [("proven at once: no sleep", fast.verdict == .done(.targetGone) && fast.slept == 0 && fast.ms == 0), ("nothing ever changes, not \(never)", never.verdict == .sent && never.ms == 1_100 && never.why.looks == 11)])
+
+  let more: (inout Witness) -> Void = { $0.windows = [7, 8] }, closed: (inout Witness) -> Void = { $0 = Witness(); $0.windowThere = false }
+  /// A window that stood still, and what is there from `ms` on.
+  func at(_ ms: Int, _ want: Want, _ change: @escaping (inout Witness) -> Void) -> Told { var row = Row.proven(); return row.step(want) { now in witness { if now >= ms { change(&$0) } } } }
+  func isDone(_ told: Told, _ proof: Proof, at ms: Int) -> Bool { told.verdict == .done(proof) && (ms...ms + 40).contains(told.ms) }
+  func isSent(_ told: Told, at ms: Int = 1_100) -> Bool { told.verdict == .sent && told.ms == ms }
+  let new = at(700, .press, more), last = at(1_100, .press, more), over = at(1_101, .press, more), key = at(900, .key, more), away = at(800, .press, closed), early = at(200, .press, more)
+  var row = Row.proven()
+  let flash = row.step { ms in witness { if ms >= 100 { $0.tiles = tiles([onButton: 1]) }; if ms >= 700 { more(&$0) } } }
+  check("52 a window that comes late", [("after 0.7 s, not \(new)", isDone(new, .newWindow, at: 700)), ("also when the button itself flashed, not \(flash)", isDone(flash, .newWindow, at: 700)), ("at the very end, not \(last)", isDone(last, .newWindow, at: 1_100)), ("a moment too late, not \(over)", isSent(over) && over.why.ended == .time),
+    ("a key, not \(key)", isDone(key, .newWindow, at: 900)), ("its own window goes, not \(away)", isDone(away, .windowGone, at: 800)), ("one after 0.2 s is told as it comes, not \(early)", isDone(early, .newWindow, at: 200) && early.why.looks == 6)])
+  let changes: [(String, (inout Witness) -> Void)] = [("a tile", { $0.tiles = tiles([count: 1]) }), ("the title", { $0.title = "x" }), ("the size", { $0.window = field }), ("the name", { $0.name = "x" }), ("the keys", { $0.keys = "field"; $0.keysInField = true; $0.keysFrame = field }),
+    ("its state", { $0.on = 1; $0.selected = true; $0.open = true }), ("the target goes", gone), ("a window less", { $0.windows = [] }), ("nothing is read", nothingRead)]
+  let ticking = step { ms in witness { if ms >= 0 { $0.tiles = tiles([clock: ms / 100 + 1]) }; if ms >= 1_000 { more(&$0) } } }
+  let slow: [(String, Want)] = [("a hover", .hover), ("a menu", .menu), ("a scroll", .scroll(x: false, y: true)), ("a drag", .drag)]
+  check("53 what else comes late proves nothing", changes.flatMap { what, change in [Want.press, .key].map { want -> (String, Bool) in let told = at(800, want, change); return ("\(what), \(want): \(told)", isSent(told)) } }
+    + slow.map { what, want -> (String, Bool) in ("\(what) is not waited for", isSent(at(700, want, more), at: 400)) } + [("where something else moved in time, no window is waited for: \(ticking)", ticking.verdict == .sent && ticking.why.ended == .proof)])
 
   var pair = Row.proven()
   let first = pair.step { picture([count: $0 < 0 ? 0 : 1]) }, second = pair.step { _ in picture([count: 1]) }
@@ -228,8 +245,8 @@ private func rowCases() {
   late.look(picture([count: 1]))
   late.ms += 60
   let next = late.step { picture([count: $0 < 0 ? 1 : 2]) }
-  check("21 what changes by itself after a step", [("the step that started it", started.verdict == .done(.picture)), ("a dead button beside it", dead.verdict == .sent), ("nothing seen in time", nothing.verdict == .sent && nothing.ms == 400),
-    ("0.7 s after a step: the next one has to wait", next.verdict == .done(.picture) && next.ms >= 1_100)])
+  check("21 what changes by itself after a step", [("the step that started it", started.verdict == .done(.picture)), ("a dead button beside it", dead.verdict == .sent), ("nothing seen in time", nothing.verdict == .sent && nothing.ms == 1_100),
+    ("1.4 s after a step: the next one has to wait", next.verdict == .done(.picture) && next.ms >= 1_100)])
 
   let canvas: (inout Witness) -> Void = { $0.target = window }, line: (inout Witness) -> Void = { $0.tiles = tiles([other: 1]) }
   check("22 a drawing", [("on the canvas", said(.draw, from: canvas, line) == .done(.picture)), ("no other step shows there", said(.press, from: canvas, line) == .sent), ("without a target", said(.draw, from: { $0.target = nil }, line) == .done(.picture)),
@@ -253,7 +270,7 @@ private func shadeCases() {
 
   var dead = Row.proven(), across = Row.proven()
   let shift = dead.step { shaded($0 < 300 ? 0 : 1) }, both = across.step { shaded($0 < 0 ? -3 : 2) }
-  check("29 a shade after a dead press in a window that stood still", [("sent, not \(shift)", shift.verdict == .sent && shift.ms == 400), ("a shade off before it, and the other way after it, not \(both)", both.verdict == .sent)])
+  check("29 a shade after a dead press in a window that stood still", [("sent, not \(shift)", shift.verdict == .sent && shift.ms == 1_100), ("a shade off before it, and the other way after it, not \(both)", both.verdict == .sent)])
 
   let label = step { shaded($0 < 1_000 ? 0 : 1, [count: $0 < 60 ? 0 : 1]) }
   check("30 a label changes and the window shifts by a shade while it stands", [("done after 1.1 s, not \(label)", label.verdict == .done(.picture) && (1_160...1_240).contains(label.ms))])
@@ -379,10 +396,10 @@ private func blindCases() {
   check("46 a late picture ends no wait that has begun", [("done, not \(one)", one.verdict == .done(.picture) && (1_600...1_800).contains(one.ms)), ("it is gone again", go(new, takes: 500, blind: { $0 == 1 }) { $0 < 200 ? [count: 1] : [:] }.verdict == .sent),
     ("no more pictures: \(all)", all.verdict == .sent && all.ms < 4_000 && all.why.standing == 1 && all.why.changed == 1 && all.why.ended == .proof), ("every second one: \(odd)", odd.verdict == .sent && odd.ms < 4_500)])
   let none = go(.proven(), takes: 500, blind: { _ in true }, list), after = go(.proven(), takes: 500, blind: { $0 == 0 }, list), late = go(new, takes: 500, blind: { $0 == 0 }, list), bare = go(.proven(), blind: { _ in false }, from: { $0.tiles = nil }, list)
-  check("47 not one picture in time", [("one more look, then sent: \(none)", none.verdict == .sent && none.why.looks == 2 && none.why.blind == 2 && none.why.ended == .picture && none.ms == 1_000), ("the extra one shows it: \(after)", after.verdict == .done(.picture)),
-    ("not where nothing is known of that place: \(late)", late.verdict == .sent && late.ms == 500 && late.why.changed == 1 && late.why.ended == .proof), ("none before the step: \(bare)", bare.verdict == .sent && bare.ms == 400 && !bare.why.before && bare.why.ended == .picture)])
+  check("47 not one picture in time", [("one more look, then sent: \(none)", none.verdict == .sent && none.why.looks == 2 && none.why.blind == 2 && none.why.ended == .picture && none.ms == 1_100), ("the extra one shows it: \(after)", after.verdict == .done(.picture)),
+    ("not where nothing is known of that place: \(late)", late.verdict == .sent && late.ms == 500 && late.why.changed == 1 && late.why.ended == .proof), ("none before the step: \(bare)", bare.verdict == .sent && bare.ms == 1_100 && !bare.why.before && bare.why.ended == .picture)])
   let calm = go(.proven(), blind: { _ in false }) { _ in [:] }, ticks = go(new, blind: { _ in false }) { [clock: $0 / 100 + 1] }, flash = go(.proven(), blind: { _ in false }) { _ in [onButton: 1] }
-  check("48 the numbers of a step that is only sent", [("nothing changed: \(calm)", calm.verdict == .sent && calm.ms == 400 && calm.why.changed == 0 && calm.why.hidden == 0 && calm.why.blind == 0 && calm.why.gapNs == ns(40) && calm.why.ended == .time),
+  check("48 the numbers of a step that is only sent", [("nothing changed: \(calm)", calm.verdict == .sent && calm.ms == 1_100 && calm.why.changed == 0 && calm.why.hidden == 0 && calm.why.blind == 0 && calm.why.gapNs == ns(40) && calm.why.ended == .time),
     ("a clock: \(ticks)", ticks.verdict == .sent && ticks.why.changed == 1 && ticks.why.ended == .proof), ("only the button: \(flash)", flash.verdict == .sent && flash.why.changed == 0 && flash.why.hidden == 1 && flash.why.ended == .time)])
   let dead = [{ $0 == 0 }, { $0 == 1 }, { $0 % 2 == 0 }, { $0 < 3 }] as [(Int) -> Bool]
   check("49 a dead button while pictures are late is never done", dead.enumerated().map { i, blind in
@@ -393,10 +410,15 @@ private func blindCases() {
   var ledger = Stillness(), why = Why(pictured: true), now = ns(1_000), n = 0, stopped = false
   ledger.see(at: now - 1, witness()); ledger.step(at: now)
   do {
-    _ = try watched(.press, witness(), left: true, &ledger, &why, now: { now }, sleep: { now += $0 }, look: { n += 1; if n == 2 { throw Stopped() }; now += ns(500); return witness { $0.tiles = nil } })
+    _ = try watched(.press, witness(), left: true, &ledger, &why, now: { now }, sleep: { now += $0 }, look: { n += 1; if n == 2 { throw Stopped() }; now += ns(500); return witness { $0.tiles = nil } }, late: { witness() })
   } catch { stopped = error is Stopped }
+  var still = Stillness(), told = Why(pictured: true), from = ns(1_000), ended = false
+  still.see(at: from - 1, witness()); still.step(at: from)
+  do {
+    _ = try watched(.press, witness(), left: true, &still, &told, now: { from }, sleep: { from += $0 }, look: { witness() }, late: { throw Stopped() })
+  } catch { ended = error is Stopped }
   let json = why.json, words = json.values.compactMap { $0 as? String }
-  check("50 the brake during the extra picture", [("it ends at once", stopped && n == 2 && now == ns(1_500)), ("the numbers say so: \(json)", json["ended"] as? String == "brake" && json["looks"] as? Int == 1 && json["blind"] as? Int == 1 && json["longestMs"] as? Int == 500),
+  check("50 the brake during the extra picture", [("it ends at once", stopped && n == 2 && now == ns(1_500)), ("while a late window is waited for", ended && from == ns(1_400) && told.ended == .brake), ("the numbers say so: \(json)", json["ended"] as? String == "brake" && json["looks"] as? Int == 1 && json["blind"] as? Int == 1 && json["longestMs"] as? Int == 500),
     ("one fixed word, the rest numbers", words == ["brake"] && Set(json.keys) == ["looks", "blind", "longestMs", "gapMs", "before", "changed", "hidden", "standing", "ended"])])
 }
 

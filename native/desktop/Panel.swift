@@ -138,7 +138,7 @@ final class PanelStep {
 
   func run(_ path: String) throws -> WindowResult {
     guard sheets(of: panel.el, calls).isEmpty else { throw Refused(.helper, "The Open or Save window is asking something. Answer that first.") }
-    let (folder, name) = folderAndName(path), saves = panel.kind == .save
+    let (folder, name) = folderAndName(path), saves = panel.kind == .save, was = !saves && isOn() ? chosen() : nil
     // A file that is saved need not be there yet, so only its folder is gone to.
     try go(to: saves ? folder : path)
     if saves {
@@ -148,9 +148,14 @@ final class PanelStep {
     }
     guard try stands(isOn) else { throw cannot }
     if !saves {
-      var items = chosen()
-      if isAnother(items, than: path) {
-        guard try comes(turnsOnNs, { items = chosen(); return !isAnother(items, than: path) }), try stands(isOn) else { throw cannot }
+      var (items, isWhole) = chosen()
+      // A button that was on before can be on for the file that was chosen then.
+      func isUnknown() -> Bool { was.map { !tells(items, path) && !(isWhole && isEntered(from: $0.items, to: items)) } == true }
+      if isAnother(items, than: path) || isUnknown() {
+        guard try comes(turnsOnNs, { (items, isWhole) = chosen(); return !isAnother(items, than: path) && !isUnknown() }) else {
+          throw isAnother(items, than: path) ? cannot : Refused(.helper, "The Open window does not show which file is chosen, so its button was not pressed.")
+        }
+        guard try stands(isOn) else { throw cannot }
       }
       if isDimmed(items) { throw cannot }
     }
@@ -246,14 +251,15 @@ final class PanelStep {
 
   private func isOn() -> Bool { panel.button(calls).map { boolean(calls.value($0, kAXEnabledAttribute)) == true } == true }
 
-  /// What is chosen, with the role of its list: one in each column, and one in the sidebar.
-  private func chosen() -> [(item: AXUIElement, list: String)] {
+  /// What is chosen, with the role of its list: one in each column, and one in the sidebar. `whole`: false when a part of the window was not read.
+  private func chosen() -> (items: [(item: AXUIElement, list: String)], whole: Bool) {
     var all: [(item: AXUIElement, list: String)] = []
-    walk([panel.el], limit: 1_000, ms: 800, listing: Listing(.inView, calls.tree)) { e in
+    let late = Late.count
+    let isWhole = walk([panel.el], limit: 1_000, ms: 800, listing: Listing(.inView, calls.tree)) { e in
       if [kAXListRole, kAXOutlineRole, kAXTableRole].contains(e.role) { all += ([kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute].lazy.map { [calls] in axElements(calls.value(e.el, $0)) }.first { !$0.isEmpty } ?? []).map { ($0, e.role) } }
       return true
     }
-    return all
+    return (all, isWhole && Late.count == late)
   }
   /// Whether these are other things than the one that was asked: the panel can still have its old one. By their files, where any is told, else by their
   /// names. A row of an outline without a file can be of the sidebar, so its name speaks only for the asked one.
@@ -263,12 +269,20 @@ final class PanelStep {
     let names = items.compactMap { item in name(of: item.item).map { (name: $0, list: item.list) } }
     return names.contains { $0.list == kAXListRole } && !names.contains { isName($0.name, of: path) }
   }
+  /// Whether one of these says that it is the asked one, by its file or its name.
+  private func tells(_ items: [(item: AXUIElement, list: String)], _ path: String) -> Bool {
+    items.contains { item, _ in itemURL(item, calls).map { isFile($0, path) } ?? name(of: item).map { isName($0, of: path) } ?? false }
+  }
+  /// A folder that was entered: what was chosen is not chosen any more, and nothing else is.
+  private func isEntered(from was: [(item: AXUIElement, list: String)], to items: [(item: AXUIElement, list: String)]) -> Bool {
+    items.isEmpty || items.count < was.count && items.allSatisfy { now in was.contains { CFEqual($0.item, now.item) } }
+  }
   private func isFile(_ url: URL, _ path: String) -> Bool {
     func plain(_ u: URL) -> String { folded(u.standardizedFileURL.path) }
-    let told = (url as NSURL).filePathURL ?? url, asked = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
-    if plain(told) == plain(asked) { return true }
+    let asked = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+    if plain(url) == plain(asked) { return true }
     // The folder may have been given by way of a link.
-    return folded(told.lastPathComponent) == folded(asked.lastPathComponent) && plain(told.resolvingSymlinksInPath()) == plain(asked.resolvingSymlinksInPath())
+    return folded(url.lastPathComponent) == folded(asked.lastPathComponent) && plain(url.resolvingSymlinksInPath()) == plain(asked.resolvingSymlinksInPath())
   }
   /// The panel can leave out the ending, and shows some folders and files in the language of the Mac.
   private func isName(_ name: String, of path: String) -> Bool {

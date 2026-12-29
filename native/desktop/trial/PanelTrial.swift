@@ -4,6 +4,14 @@ import AppKit
 
 private typealias M = MadeUpZones
 
+/// Its pictures of a window are all alike until `changed`.
+final class DeskCamera: Camera {
+  var changed = false
+  override func glance() -> (CGWindowID, Double) throws -> Tiles {
+    { [unowned self] _, _ in Tiles(width: 160, height: 100, parts: (0..<40 * Tiles.count(100)).map { Tiles.Part(repeating: $0 == 0 && changed ? 200 : 100) }) }
+  }
+}
+
 /// A program with one window, and a panel that is a sheet of it or a window of its own. As measured on macOS 15.6: each sheet is the
 /// focused window of its program from the moment it comes, with a number of its own, and its parent lists it as a child a little later.
 /// Both list a default and a cancel button and have no value for either: the buttons are children with an identifier.
@@ -12,7 +20,7 @@ final class PanelDesk {
   /// How the folder sheet gives its Cancel: as a child, as the value of its attribute, or not at all.
   enum Cancel: CaseIterable { case child, value, none }
   enum View: CaseIterable { case columns, list, icons }
-  let mac = MadeUpZones(), eyes = Eyes(Camera()), page: MadeUpZones.Node, panel: MadeUpZones.Node, button: MadeUpZones.Node, asSheet: Bool
+  let mac = MadeUpZones(), camera = DeskCamera(), eyes: Eyes, page: MadeUpZones.Node, panel: MadeUpZones.Node, button: MadeUpZones.Node, asSheet: Bool
   var pathSheet: MadeUpZones.Node?, nameField: MadeUpZones.Node?, there: Set<String>, answer = Answer.goes
   /// `deaf`: a field does not take a value that is written; `stubborn`: nor what is typed. `opens`: cmd+shift+g brings the sheet up.
   var deaf = false, stubborn = false, opens = true
@@ -32,7 +40,7 @@ final class PanelDesk {
   private var under: [(id: Int, window: AnyObject?)] = []
 
   init(_ kind: String, asSheet: Bool = false, title: String = "Open", there: Set<String> = []) {
-    self.asSheet = asSheet; self.there = there
+    self.asSheet = asSheet; self.there = there; eyes = Eyes(camera)
     let app = mac.app(M.letter), at = CGRect(x: 200, y: 150, width: 500, height: 400)
     page = mac.add(kAXWindowRole, "Letter", CGRect(x: 100, y: 100, width: 700, height: 500), in: app)
     panel = mac.add(asSheet ? kAXSheetRole : kAXWindowRole, asSheet ? "" : "Open", at, in: asSheet ? page : app, [kAXIdentifierAttribute: kind as CFString, kAXSubroleAttribute: kAXDialogSubrole as CFString])
@@ -73,6 +81,21 @@ final class PanelDesk {
     guard let i = under.firstIndex(where: { $0.id == id }) else { return }
     if i == under.count - 1 { mac.app(M.letter).more[kAXFocusedWindowAttribute] = under[i].window }
     under.remove(at: i)
+  }
+  /// The panel goes, or is not there yet.
+  func close() {
+    lower(20)
+    let app = mac.app(M.letter)
+    for parent in [page, app] { parent.kids.removeAll { $0 === panel } }
+    app.more[kAXWindowsAttribute] = [page.el] as CFArray
+  }
+  /// It comes up, drawn by its own program or by a host.
+  func open(by pid: pid_t = MadeUpZones.letter) {
+    let app = mac.app(M.letter)
+    (asSheet ? page : app).kids.append(panel)
+    if !asSheet { app.more[kAXWindowsAttribute] = [panel.el, page.el] as CFArray }
+    raise(panel, 20)
+    mac.windows[0] = mac.window(20, pid, "Open", panel.frame!)
   }
   /// It becomes one of the children only after a while, where the trial has a clock.
   private func listedLate(_ sheet: M.Node) {
@@ -143,8 +166,7 @@ final class PanelDesk {
     switch answer {
     case .goes:
       given = nameField == nil ? now : (went ?? "") + heard
-      lower(20)
-      if asSheet { page.kids.removeAll { $0 === panel } } else { mac.app(M.letter).more[kAXWindowsAttribute] = [page.el] as CFArray }
+      close()
     case .asks:
       let sheet = mac.add(kAXSheetRole, "", CGRect(x: 300, y: 250, width: 200, height: 100), in: panel)
       raise(sheet, 22)
@@ -211,6 +233,55 @@ final class PanelDesk {
   }
   var presses: Int { sent.filter { $0 == "press button" }.count }
   var isUp: Bool { asSheet ? page.kids.contains { $0 === panel } : mac.windows.contains { $0.id == 20 } }
+}
+
+/// "Choose file" is pressed in the page, and what it opens comes late: told by the watch that the real eyes build.
+private func lateWindows(_ out: inout [String: Bool], _ file: String) {
+  typealias Told = (verdict: Verdict?, ms: Int, ended: String?)
+  func desk(asSheet: Bool = false) -> PanelDesk {
+    let desk = PanelDesk("open-panel", asSheet: asSheet, there: [file])
+    desk.close()
+    let app = desk.mac.app(M.letter), screen = madeUp!
+    app.more[kAXFocusedUIElementAttribute] = desk.mac.add(kAXButtonRole, "Choose file", CGRect(x: 110, y: 560, width: 120, height: 30), in: desk.page, [kAXEnabledAttribute: true as CFBoolean]).el
+    // The watch asks the whole Mac who has the keys.
+    madeUp!.value = { el, name in CFEqual(el, AXUIElementCreateSystemWide()) ? app.more[name] : screen.value(el, name) }
+    return desk
+  }
+  func press(_ desk: PanelDesk, _ seconds: Double, _ change: @escaping (PanelDesk) -> Void) -> Told {
+    do {
+      let act = try desk.toClick("Choose file")
+      _ = try desk.eyes.look(act)
+      let watch = try desk.eyes.watch(act) {}, began = nowNs()
+      TrialClock.after(seconds) { change(desk) }
+      let verdict = try withExtendedLifetime(desk) { try watch.verdict(left: true) }
+      return (verdict, Int((nowNs() - began) / 1_000_000), watch.why?.json["ended"] as? String)
+    } catch { log("a press with a late window: \(error)"); return (nil, 0, nil) }
+  }
+  func isOpened(_ told: Told, _ ms: Int) -> Bool { told.verdict == .done(.newWindow) && (ms...ms + 60).contains(told.ms) }
+  func isSent(_ told: Told) -> Bool { told.verdict == .sent && told.ended == "time" && (1_100...1_300).contains(told.ms) }
+  /// One more window on the screen, which the program does not name as its own.
+  func draw(_ pid: pid_t, layer: Int = 0) -> (PanelDesk) -> Void { { $0.mac.windows.insert($0.mac.window(77, pid, "", $0.panel.frame!, layer: layer), at: 0) } }
+
+  for (asSheet, seconds) in [(false, 0.7), (true, 0.9)] {
+    let desk = desk(asSheet: asSheet), told = press(desk, seconds) { $0.open() }, next = desk.run(file)
+    out["20 a \(asSheet ? "sheet" : "window") after \(seconds) s proves the press: \(told)"] = isOpened(told, Int(seconds * 1_000))
+    out["20 the next step works in that \(asSheet ? "sheet" : "window")"] = next.got?.verdict == .done(.windowGone) && desk.given == file && !desk.isUp
+  }
+  let early = press(desk(), 0.2) { $0.open() }, none = press(desk(), 0.7) { _ in }
+  out["20 one after 0.2 s is told as it comes: \(early)"] = isOpened(early, 200)
+  out["20 nothing ever comes: \(none)"] = isSent(none)
+
+  let soon = press(desk(), 0.1) { $0.camera.changed = true }, tile = press(desk(), 0.8) { $0.camera.changed = true }
+  let clock = press(desk(), 0.8) { $0.page.more[kAXTitleAttribute] = "10:43" as CFString; $0.mac.app(M.letter).more[kAXFocusedUIElementAttribute] = $0.button.el }
+  out["21 a tile, a text or the keys that change after 0.8 s prove nothing: \(tile), \(clock)"] = isSent(tile) && isSent(clock)
+  out["21 that tile is seen in time: \(soon)"] = soon.verdict != nil && soon.ended != "time"
+
+  let foreign = press(desk(), 0.8, draw(M.notes)), menu = press(desk(), 0.8, draw(M.letter, layer: Int(CGWindowLevelForKey(.popUpMenuWindow))))
+  out["22 a window of another program, or a help tag, after 0.8 s proves nothing: \(foreign), \(menu)"] = isSent(foreign) && isSent(menu)
+  for asSheet in [false, true] {
+    let host = press(desk(asSheet: asSheet), 0.8) { $0.open(by: M.other) }
+    out["22 a \(asSheet ? "sheet" : "window") that the program names as its own and a host draws does: \(host)"] = isOpened(host, 800)
+  }
 }
 
 func panelTest() -> Never {
@@ -324,6 +395,14 @@ func panelTest() -> Never {
       out["17 a folder is \(enters ? "entered" : "chosen"): \(view)"] = end.got?.verdict == .done(.windowGone) && end.desk.given == folder
     }
   }
+  // Rows of an outline without an address can say that the asked file is chosen, by its name, and never that another one is.
+  let unsure = "The Open window does not show which file is chosen, so its button was not pressed."
+  let turns = open(.list, tells: false, stays(1)), old = open(.list, tells: false, stays(60)), mute = open(.list, tells: false) { stays(0)($0); $0.shows = { _ in "" } }
+  out["19 a list without addresses, another file chosen before: the right one is waited for by its name"] = turns.got?.verdict == .done(.windowGone) && turns.desk.given == file && turns.desk.presses == 1
+  out["19 the old one stays chosen: its button is not pressed, after \(old.ms) ms"] = old.no?.message == unsure && old.desk.presses == 0 && old.desk.isUp
+  out["19 nor when no row says a name"] = mute.no?.message == unsure && mute.desk.presses == 0 && mute.desk.isUp
+  lateWindows(&out, file)
+
   for hears in [true, false] {
     let save = PanelDesk("save-panel"); save.hears = hears
     let began = nowNs(), end = run(save), ms = (nowNs() - began) / 1_000_000
