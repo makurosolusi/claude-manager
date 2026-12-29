@@ -1,6 +1,6 @@
 import type { Config } from "../config/config.store.ts";
 import { accessPrint, providerAddress } from "./speech.address.ts";
-import { isProviderId, NO_KEY, RETIRED_PROVIDER, SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "./speech.catalog.ts";
+import { isProviderId, NO_KEY, providerIds, RETIRED_PROVIDER, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { voiceSettings } from "../voice/voice.config.ts";
 import { choiceOf, customOpen, namesRetired, RETIRED_NOTICE, savedOrder, speechSettings } from "./speech.config.ts";
 import { liveUse } from "./speech.live.meter.ts";
@@ -53,7 +53,7 @@ export function speechView(c: Config, printOf: (id: SpeechProviderId) => string 
   const thisMonth = monthRows(rows, now);
   const month = summariseUsage(thisMonth);
   const calls = rows.filter((r) => r.role !== "live"); // a live session is no call: it says nothing about a provider's health
-  const providers: ProviderView[] = SPEECH_PROVIDER_IDS.map((id) => {
+  const providers: ProviderView[] = providerIds().map((id) => {
     const p = SPEECH_PROVIDERS[id];
     const print = printOf(id);
     const place = (role: SpeechRole) => (p.can.includes(role) && order[role].includes(id) ? order[role].indexOf(id) : null);
@@ -63,7 +63,7 @@ export function speechView(c: Config, printOf: (id: SpeechProviderId) => string 
       lastOkAt: s.lastOkAt, lastFail: s.lastFail, p50Ms: s.p50Ms, calls7d: s.calls, okRate7d: s.calls ? s.ok / s.calls : null,
       month: { usd: m?.usd ?? 0, listenSec: m?.listen.seconds ?? 0, speakChars: m?.speak.chars ?? 0, unpriced: m?.unpriced ?? 0 },
     };
-    return { id, name: p.name, can: [...p.can], listen: place("listen"), speak: place("speak"), keySaved: print !== null, keyUrl: p.keyUrl, ...statusOf(id, inUse(id), rows, now), health, free: p.free === true, address: providerAddress(id, c) };
+    return { id, name: p.name, can: [...p.can], listen: place("listen"), speak: place("speak"), keySaved: print !== null, keyUrl: p.keyUrl, ...statusOf(id, inUse(id), rows, now), health, free: p.free === true, ...(id === "local" ? {} : { address: providerAddress(id, c) }) };
   });
   const voice = voiceSettings(c);
   const ready = (role: SpeechRole) => providers.some((v) => v[role] !== null && v.keySaved && v.status !== "refused");

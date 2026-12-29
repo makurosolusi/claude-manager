@@ -1,13 +1,13 @@
 import type { Config } from "../config/config.store.ts";
 import { accessPrint, providerAddress } from "./speech.address.ts";
-import { canDo, SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "./speech.catalog.ts";
+import { canDo, providerIds, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { SPEECH_DEFAULTS } from "./speech.config.ts";
 import { readUsage, usagePath } from "./speech.usage.ts";
 import type { SpeechFail, SpeechProviderId, SpeechRole, UsageRow } from "./speech.types.ts";
 
 // Automatic provider order (speech.auto): every provider that can do a role, best first, from the last STATS_DAYS days of
-// the usage ledger. Reliable before unreliable, free (or the owner's own server) before paid, then faster, then the default
-// order. A missing key, a cooldown or a refused key is still skipped at call time (speech.health.ts `plan`).
+// the usage ledger. Reliable before unreliable, this computer before all others, free (or the owner's own server) before paid, then
+// faster, then the default order. A missing key, a cooldown or a refused key is still skipped at call time (speech.health.ts `plan`).
 
 export interface RoleStats {
   calls: number;
@@ -53,13 +53,13 @@ export function statsOf(rows: readonly UsageRow[], id: SpeechProviderId, role: S
 }
 
 const unreliable = (s: RoleStats | undefined): number => (s && s.calls >= UNRELIABLE_MIN_CALLS && s.ok / s.calls < UNRELIABLE_OK_RATE ? 1 : 0);
-const tier = (id: SpeechProviderId): number => (SPEECH_PROVIDERS[id].free || SPEECH_PROVIDERS[id].keyUrl === null ? 0 : 1);
+const tier = (id: SpeechProviderId): number => (id === "local" ? -1 : SPEECH_PROVIDERS[id].free || SPEECH_PROVIDERS[id].keyUrl === null ? 0 : 1);
 const defaultPlace = (id: SpeechProviderId, role: SpeechRole): number => {
   const i = SPEECH_DEFAULTS[role].indexOf(id);
-  return i < 0 ? SPEECH_PROVIDER_IDS.length : i;
+  return i < 0 ? providerIds().length : i;
 };
 
-/** What a provider is ranked by, in order: unreliable (0/1), price tier (0 free or own, 1 paid), latency bucket (null = unknown), default place. */
+/** What a provider is ranked by, in order: unreliable (0/1), price tier (-1 this computer, 0 free or own, 1 paid), latency bucket (null = unknown), default place. */
 export type RankKey = readonly [number, number, number | null, number];
 
 export function rankKey(id: SpeechProviderId, role: SpeechRole, s: RoleStats | undefined): RankKey {
@@ -76,7 +76,7 @@ export function byRank(a: RankKey, b: RankKey): number {
 
 /** Every provider that can do `role`, best first. */
 export function rankOrder(role: SpeechRole, stats: (id: SpeechProviderId) => RoleStats | undefined): SpeechProviderId[] {
-  const ids = SPEECH_PROVIDER_IDS.filter((id) => canDo(id, role));
+  const ids = providerIds().filter((id) => canDo(id, role));
   const keys = new Map(ids.map((id) => [id, rankKey(id, role, stats(id))]));
   return ids.sort((a, b) => byRank(keys.get(a)!, keys.get(b)!));
 }

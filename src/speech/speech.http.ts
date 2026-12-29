@@ -1,4 +1,5 @@
 import { assertUrlUsable } from "../feedback/feedback.config.ts";
+import { isLocalBase } from "./local/local.here.ts";
 import type { SpeechFail } from "./speech.types.ts";
 
 // One OpenAI-style request to a speech provider: the key only in the Authorization header, never in an error; redirects
@@ -12,6 +13,11 @@ export const LISTEN_MS_PER_AUDIO_S = 500;
 /** How long one listening request may take for a clip of `seconds` (unknown length: the full SPEECH_TIMEOUT_MS). */
 export const listenTimeoutMs = (seconds?: number): number =>
   seconds === undefined || !Number.isFinite(seconds) ? SPEECH_TIMEOUT_MS : Math.min(SPEECH_TIMEOUT_MS, LISTEN_TIMEOUT_MIN_MS + Math.max(0, seconds) * LISTEN_MS_PER_AUDIO_S);
+/** How long a call to this computer may take: its engine may have to start first. */
+export const LOCAL_TIMEOUT_MS = 135_000;
+/** The `fetch` of a speech call: this computer's address goes to its engine, loaded only then; any other goes out unchanged. */
+export const speechFetch = async (url: string, init?: RequestInit): Promise<Response> =>
+  isLocalBase(url) ? (await import("./local/local.run.ts")).speechFetch(url, init) : fetch(url, init);
 /** A key with this value means "no key needed": no Authorization header is sent. */
 export const NO_KEY = "none";
 /** True when `key` goes in an Authorization header (not empty, not NO_KEY). */
@@ -95,7 +101,7 @@ export async function speechCall(url: string, init: RequestInit, key: string, o:
   let res: Response;
   try {
     const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? SPEECH_TIMEOUT_MS), ...(o.signal ? [o.signal] : [])]);
-    res = await (o.fetch ?? fetch)(url, { ...init, headers: { ...init.headers, ...authHeader(key) }, redirect: "manual", signal });
+    res = await (o.fetch ?? speechFetch)(url, { ...init, headers: { ...init.headers, ...authHeader(key) }, redirect: "manual", signal });
   } catch (err) {
     const name = (err as Error).name;
     if (name === "TimeoutError" || name === "AbortError") throw new SpeechCallError("timeout", "did not answer in time");

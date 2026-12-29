@@ -5,12 +5,14 @@ import { isTokenShape } from "../feedback/feedback.tokens.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
 import { removeSecret, storeSecret } from "../secrets/secrets.store.ts";
 import { accessPrint, addressKey, basesOf, baseUrlRefusal } from "../speech/speech.address.ts";
-import { canDo, isProviderId, NO_KEY, providerBase, RETIRED_PROVIDER, SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
+import { canDo, isProviderId, providerBase, providerIds, RETIRED_PROVIDER, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
 import { customOpen, namesRetired, RETIRED_NOTICE, speechSettings } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
 import { SpeechCallError, speechCall } from "../speech/speech.http.ts";
+import { providerKey } from "../speech/speech.keys.ts";
 import { type MacVoice, systemMacVoice } from "../speech/speech.mac.ts";
 import { AUDIO_MAX_BYTES, audioFileName, SAY, SETTINGS_PLACE, transcribe } from "../speech/speech.listen.ts";
+import { hasLang } from "../speech/speech.pick.ts";
 import { probeProvider } from "../speech/speech.probe.ts";
 import { noteAccess } from "../speech/speech.rank.ts";
 import { appendUsage, readUsage } from "../speech/speech.usage.ts";
@@ -27,18 +29,19 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 
 // Settings › Voice › Speech providers, and the dashboard mic. Owner only, from this computer or the owner's own ssh
 // tunnel; an agent caller gets 409 before any body is read.
-//   GET    /api/speech                 -> SpeechView
+//   GET    /api/speech                 -> SpeechView      (never starts the engine of this computer, id "local")
 //   PUT    /api/speech/key/:id         { token } -> { saved, works: boolean | null, why? }   (the key into the vault; never echoed)
 //   DELETE /api/speech/key/:id         -> { removed }
-//          id "groq" (a retired provider): only DELETE works, the key is never read for a call
+//          id "groq" (a retired provider): only DELETE works, the key is never read for a call; "local" has no key and no address: 400
 //   PUT    /api/speech/address/:id     { baseUrl: string | null } -> SpeechView   (null = back to the default; the key goes only to a saved address)
 //   POST   /api/speech/test/:id        { baseUrl? } -> ProviderTest   (the saved address and key; a baseUrl that isn't the saved one is
-//          refused, so a key never leaves for an address the owner has not saved. Lists only: costs nothing. One run per provider at a time.)
+//          refused, so a key never leaves for an address the owner has not saved. Lists only: costs nothing. One run per provider at a time.
+//          This computer says a short sentence instead.)
 //   PUT    /api/speech/order           { role, ids } -> SpeechView        (speech.listen or speech.speak, and speech.auto=false)
 //   PUT    /api/speech/auto            { auto } -> SpeechView                              (speech.auto: automatic order or My order)
 //   POST   /api/speech/check           -> { results: CheckResult[] }   (each provider with a key, in parallel, KEY_CHECK_MS each;
 //          one run at a time; no usage rows; a refused key is marked in health. The speech server is asked GET /models,
-//          which proves it is reachable, not that it takes the key.)
+//          which proves it is reachable, not that it takes the key. This computer is left out: a check would start its engine.)
 //   POST   /api/speech/transcribe      raw audio/* body, optional x-audio-seconds -> Heard | 422 { error, notice, code }
 //          code: "no-key" (no listening provider has a key), "rate" (every keyed one is at its limit), "too-long", "silence",
 //          "type" (audio kind not readable) or "failed" (anything else); `error` is the plain sentence to show.
@@ -61,6 +64,8 @@ export const KEY_CHECK_MS = 5_000;
 const UNPROCESSABLE = 422;
 const UNSUPPORTED = 415;
 const FORBIDDEN = 403;
+const HERE_NO_KEY = "This computer needs no key.";
+const HERE_NO_ADDRESS = "This computer has no address.";
 const localOnly = () => Response.json({ error: "Speech keys can only be changed on the computer running claude-manager.", code: "local-only" }, { status: FORBIDDEN });
 /** Why POST /api/speech/transcribe heard nothing, for the mic to react to. */
 export type HeardCode = "no-key" | "rate" | "too-long" | "silence" | "type" | "failed";
@@ -96,10 +101,9 @@ export const SPEECH_DEFAULT_DEPS: SpeechApiDeps = { vault, config: loadConfig, w
 export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 export const isRole = (v: unknown): v is SpeechRole => v === "listen" || v === "speak";
 
-/** The saved keys of `ids`; with `c`, Custom with speech.customOpen and no key reads NO_KEY (called with no Authorization header), and the automatic order learns which keys are in use. */
+/** The keys of `ids` (speech.keys.ts); only with `c` Custom with speech.customOpen needs none, and the automatic order learns which keys are in use. */
 export async function speechKeys(d: SpeechApiDeps, ids: readonly SpeechProviderId[], c?: Config): Promise<Map<SpeechProviderId, string | null>> {
-  const open = c ? customOpen(c) : false;
-  const keys = new Map(await Promise.all(ids.map(async (id) => [id, (await d.vault.read(SPEECH_PROVIDERS[id].keyName).catch(() => null)) || (id === "server" && open ? NO_KEY : null)] as const)));
+  const keys = new Map(await Promise.all(ids.map(async (id) => [id, await providerKey(id, c ?? {}, d.vault.read)] as const)));
   if (c) for (const [id, key] of keys) noteAccess(id, key, baseFor(d, id, c));
   return keys;
 }
@@ -116,16 +120,16 @@ const hasRetiredKey = async (d: SpeechApiDeps): Promise<boolean> => (await d.vau
 
 /** GET /api/speech's answer: the view, with a key the save check found refused reading Refused. */
 export async function speechViewResponse(d: SpeechApiDeps): Promise<Response> {
-  const [c, saved, rows, retired] = await Promise.all([d.config(), speechKeys(d, SPEECH_PROVIDER_IDS), d.rows(), hasRetiredKey(d)]);
+  const [c, saved, rows, retired] = await Promise.all([d.config(), speechKeys(d, providerIds()), d.rows(), hasRetiredKey(d)]);
   const print = (id: SpeechProviderId) => printFor(d, id, c, saved.get(id));
   const v = speechView(c, print, rows, Date.now(), retired);
   // A key the save check found refused (kept in health, not the usage ledger) reads Refused, not Ready.
   const providers = v.providers.map((p) => (unset(p.id, c) ? { ...p, status: "needs-key" as const, until: null }
     : p.status === "ready" && d.health.view(p.id, print(p.id)).status === "refused" ? { ...p, status: "refused" as const } : p));
   const open = customOpen(c); // Custom with "No key needed" works without a saved key
-  const ready = (role: SpeechRole) => providers.some((p) => p[role] !== null && !unset(p.id, c) && (p.keySaved || (p.id === "server" && open)) && p.status !== "refused");
-  const speaks = ready("speak");
+  const ready = (role: SpeechRole) => providers.some((p) => p[role] !== null && !unset(p.id, c) && (p.keySaved || (p.id === "server" && open)) && p.status !== "refused" && hasLang(c, p.id, role, role === "speak" ? lang : ""));
   const lang = pickLang(managersSettings(c).settings.ownerLanguage, ""); // as the host speaks (host.voice.ts)
+  const speaks = ready("speak");
   const builtInVoice = d.builtIn ? { only: !speaks, lacks: (await d.builtIn.lacks(lang)) ? new Intl.DisplayNames(["en"], { type: "language" }).of(lang)! : null } : undefined;
   return Response.json({ ...v, providers, listenReady: ready("listen"), speakReady: speaks || !!d.builtIn, ...(builtInVoice ? { builtInVoice } : {}) } satisfies SpeechView, { headers: { "Cache-Control": "no-store" } });
 }
@@ -164,11 +168,11 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
     }
   }
 
-  async function putKey(id: SpeechProviderId, body: Record<string, unknown>): Promise<Response> {
+  async function putKey(id: SpeechProviderId, keyName: string, body: Record<string, unknown>): Promise<Response> {
     const key = typeof body.token === "string" ? body.token.trim() : "";
     const name = SPEECH_PROVIDERS[id].name;
     if (!isTokenShape(key)) return fail(STATUS.badRequest, `That does not look like ${/^[aeiou]/i.test(name) ? "an" : "a"} ${name} key: 16 or more letters, digits or . _ ~ + / = - with no spaces.`);
-    await d.vault.put(SPEECH_PROVIDERS[id].keyName, key);
+    await d.vault.put(keyName, key);
     const c = await d.config();
     const checked = await check(id, key, c);
     if (checked.works === false) d.health.fail(id, "auth", { keyPrint: printFor(d, id, c, key)! }); // the row reads Refused and the key is not tried
@@ -190,10 +194,10 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
   async function testProvider(id: SpeechProviderId, body: Record<string, unknown>): Promise<Response> {
     const c = await d.config();
     const base = providerBase(id, c);
-    if (body.baseUrl !== undefined && (typeof body.baseUrl !== "string" || body.baseUrl.trim().replace(/\/+$/, "") !== base)) {
+    if (id !== "local" && body.baseUrl !== undefined && (typeof body.baseUrl !== "string" || body.baseUrl.trim().replace(/\/+$/, "") !== base)) {
       return fail(STATUS.conflict, "Save the address first: your key is only sent to an address you saved.");
     }
-    const key = async (x: SpeechProviderId) => (await d.vault.read(SPEECH_PROVIDERS[x].keyName).catch(() => null)) || null;
+    const key = (x: SpeechProviderId) => providerKey(x, {}, d.vault.read);
     const at = `${id}|${base}`;
     const run = testing.get(at) ?? probeProvider(id, { config: c, key, base: d.base, fetch: d.fetch }, (print) => d.health.fail(id, "auth", { keyPrint: print })).finally(() => testing.delete(at));
     testing.set(at, run);
@@ -203,7 +207,7 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
   async function putOrder(db: Database, body: Record<string, unknown>): Promise<Response> {
     const { role, ids } = body;
     if (!isRole(role)) return fail(STATUS.badRequest, "role: expected listen or speak");
-    if (!Array.isArray(ids) || ids.length === 0 || !ids.every(isProviderId)) return fail(STATUS.badRequest, `ids: send one or more of ${SPEECH_PROVIDER_IDS.join(", ")}`);
+    if (!Array.isArray(ids) || ids.length === 0 || !ids.every(isProviderId)) return fail(STATUS.badRequest, `ids: send one or more of ${providerIds().join(", ")}`);
     if (new Set(ids).size !== ids.length) return fail(STATUS.badRequest, "ids: each provider once");
     const unable = ids.find((id) => !canDo(id, role));
     if (unable) return fail(STATUS.badRequest, `${SPEECH_PROVIDERS[unable].name} can't ${role === "listen" ? "listen" : "speak"}`);
@@ -221,8 +225,8 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
   /** Checks every provider with a saved key, in parallel; no usage rows. A refused key is marked in health, as a save does. */
   async function checkAll(): Promise<CheckResult[]> {
     const c = await d.config();
-    const saved = await speechKeys(d, SPEECH_PROVIDER_IDS, c);
-    const keyed = SPEECH_PROVIDER_IDS.filter((id) => saved.get(id) && !unset(id, c));
+    const saved = await speechKeys(d, providerIds(), c);
+    const keyed = providerIds().filter((id) => id !== "local" && saved.get(id) && !unset(id, c));
     return Promise.all(keyed.map(async (id): Promise<CheckResult> => {
       const key = saved.get(id)!;
       const started = Date.now();
@@ -236,7 +240,7 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
 
   async function heard(audio: Uint8Array, mime: string, seconds: number | undefined): Promise<Response> {
     const c = await d.config();
-    const saved = await speechKeys(d, SPEECH_PROVIDER_IDS, c); // before the order, which counts only calls with these keys
+    const saved = await speechKeys(d, providerIds(), c); // before the order, which counts only calls with these keys
     const order = speechSettings(c).listen.filter((id) => !unset(id, c));
     const lang = listenLang(managersSettings(c).settings.ownerLanguage);
     const r = await transcribe(audio, mime, seconds === undefined ? {} : { seconds }, {
@@ -244,8 +248,8 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
       model: (id, key) => listenModelOf(c, id, lang, key, { base: d.base, fetch: d.fetch }),
     });
     if (!("why" in r)) return Response.json(r);
-    const keyed = order.filter((id) => saved.get(id));
-    const code: HeardCode = !keyed.length ? "no-key" : r.why === SAY.silence ? "silence" : r.why === SAY.big ? "too-long" : r.why === SAY.type ? "type"
+    const keyed = order.filter((id) => saved.get(id) && hasLang(c, id, "listen", lang));
+    const code: HeardCode = r.why === SAY.lang ? "failed" : !keyed.length ? "no-key" : r.why === SAY.silence ? "silence" : r.why === SAY.big ? "too-long" : r.why === SAY.type ? "type" // "no-key" would show the mic's own sentence
       : keyed.every((id) => d.health.view(id, printFor(d, id, c, saved.get(id))).status === "limit") ? "rate" : "failed";
     const error = code === "no-key" && (namesRetired(c) || (await hasRetiredKey(d))) ? RETIRED_NOTICE : r.why;
     return Response.json({ error, notice: r.notice && error, code }, { status: UNPROCESSABLE });
@@ -283,12 +287,15 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
         if (route === "POST check") return Response.json({ results: await checkOnce() });
         const id = PER_PROVIDER.exec(trim(pathname))?.[2];
         if (route === "DELETE key" && id === RETIRED_PROVIDER.id) return Response.json({ removed: await d.vault.remove(RETIRED_PROVIDER.keyName) });
-        if (PROVIDER_ROUTES.has(route) && !isProviderId(id)) return fail(STATUS.notFound, `unknown speech provider: use one of ${SPEECH_PROVIDER_IDS.join(", ")}`);
+        if (PROVIDER_ROUTES.has(route) && !isProviderId(id)) return fail(STATUS.notFound, `unknown speech provider: use one of ${providerIds().join(", ")}`);
         const who = id as SpeechProviderId; // checked above for the routes that use it
-        if (route === "DELETE key") return Response.json({ removed: await d.vault.remove(SPEECH_PROVIDERS[who].keyName) });
+        const keyName = PROVIDER_ROUTES.has(route) ? SPEECH_PROVIDERS[who].keyName : null;
+        if ((route === "PUT key" || route === "DELETE key") && keyName === null) return fail(STATUS.badRequest, HERE_NO_KEY);
+        if (route === "PUT address" && who === "local") return fail(STATUS.badRequest, HERE_NO_ADDRESS);
+        if (route === "DELETE key") return Response.json({ removed: await d.vault.remove(keyName!) });
         const body = checked.body ?? {};
         if (!isObject(body)) return fail(STATUS.badRequest, "body must be a JSON object");
-        if (route === "PUT key") return await putKey(who, body);
+        if (route === "PUT key") return await putKey(who, keyName!, body);
         if (route === "PUT address") return await putAddress(who, db, body);
         if (route === "POST test") return await testProvider(who, body);
         if (route === "PUT auto") return await putAuto(db, body);

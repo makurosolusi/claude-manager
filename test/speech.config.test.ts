@@ -4,7 +4,7 @@ import { type Config, loadConfig } from "../src/config/config.store.ts";
 import { findSetting } from "../src/control/config.settings.ts";
 import { HOST_ONLY_SECRETS } from "../src/secrets/secrets.names.ts";
 import { baseUrlRefusal } from "../src/speech/speech.address.ts";
-import { providerBase, SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "../src/speech/speech.catalog.ts";
+import { providerBase, providerIds, SPEECH_PROVIDERS } from "../src/speech/speech.catalog.ts";
 import { choiceOf, namesRetired, SPEECH_DEFAULTS, savedOrder, speechAuto, speechSettings } from "../src/speech/speech.config.ts";
 import { speechView } from "../src/speech/speech.view.ts";
 import { useTempHome } from "./test.home.ts";
@@ -95,7 +95,7 @@ describe("persist", () => {
 
 describe("keys", () => {
   test("every provider key is host-only, so agents can't read it", () => {
-    for (const id of SPEECH_PROVIDER_IDS) expect(HOST_ONLY_SECRETS).toContain(SPEECH_PROVIDERS[id].keyName);
+    for (const id of providerIds()) expect(HOST_ONLY_SECRETS).toContain(SPEECH_PROVIDERS[id].keyName!);
     expect(HOST_ONLY_SECRETS).toContain("speech-key-groq"); // still in the vault of an older install
   });
 });

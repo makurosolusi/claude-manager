@@ -2,10 +2,11 @@ import type { Config } from "../config/config.store.ts";
 import { voiceSettings } from "../voice/voice.config.ts";
 import { listVoiceInfo } from "../voice/voice.tts.ts";
 import { providerAddress } from "./speech.address.ts";
-import { NO_KEY, providerBase, SPEECH_PROVIDERS } from "./speech.catalog.ts";
-import { customOpen } from "./speech.config.ts";
+import { providerBase, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { keyPrint } from "./speech.health.ts";
 import { readJsonCapped, SpeechCallError, sendsKey, speechCall } from "./speech.http.ts";
+import { providerKey } from "./speech.keys.ts";
+import { LOCAL_MODELS } from "./speech.local.ts";
 import { customAll, fromCustom, fromOpenRouter, fromOpenRouterAudio, isList, listOf, saidUses } from "./speech.models.ts";
 import { fromOpenAi } from "./speech.openai.ts";
 import type { ListedModel, ProviderList, SpeechModel, SpeechProviderId, SpeechRole } from "./speech.types.ts";
@@ -118,9 +119,8 @@ async function fetchModels(id: SpeechProviderId, role: SpeechRole, base: string,
 /** Where `id` is called and with which key: "" = no usable address, "" = no key saved. */
 export async function accessOf(id: SpeechProviderId, d: ModelsDeps): Promise<{ base: string; key: string }> {
   const base = (d.base?.[id] ?? providerBase(id, d.config)).replace(/\/+$/, "");
-  const saved = await d.key(id);
-  const open = id === "server" && customOpen(d.config);
-  return { base, key: open ? NO_KEY : saved && sendsKey(saved) ? saved : "" };
+  const saved = async () => { const key = await d.key(id); return sendsKey(key) ? key : null; };
+  return { base, key: (await providerKey(id, d.config, saved)) ?? "" };
 }
 type Kind = SpeechRole | "all";
 const cacheKeyOf = (id: SpeechProviderId, kind: Kind, base: string, key: string): string => `${id}|${kind}|${base}|${sendsKey(key) ? keyPrint(key) : ""}|${key ? "" : "anon"}`;
@@ -136,7 +136,7 @@ export async function readAllModels(id: SpeechProviderId, base: string, key: str
 const isRole = (role: SpeechRole) => (m: ListedModel): m is SpeechModel => m.role === role;
 /**
  * Provider `id`'s models of `role`. Without a key OpenRouter shows its public list as `needs-key`; OpenAI and Custom list
- * nothing then (Custom unless speech.customOpen). A failure serves the last good list as `stale`.
+ * nothing then (Custom unless speech.customOpen). A failure serves the last good list as `stale`. This computer's are known, not asked.
  */
 export async function providerModels(id: SpeechProviderId, role: SpeechRole, d: ModelsDeps, o: { refresh?: boolean } = {}): Promise<ProviderModels> {
   const r = await listModels(id, role, d, o);
@@ -145,6 +145,7 @@ export async function providerModels(id: SpeechProviderId, role: SpeechRole, d: 
 
 /** As `providerModels`, for every voice model of `id` (`all`) or one role's. */
 export async function listModels(id: SpeechProviderId, role: Kind, d: ModelsDeps, o: { refresh?: boolean } = {}): Promise<{ models: ListedModel[]; list: ProviderList }> {
+  if (id === "local") return { models: LOCAL_MODELS.filter((m) => role === "all" || m.role === role), list: { id, state: "ok", fetchedAt: null } };
   const now = (d.now ?? Date.now)();
   const at = (t: number | null) => (t === null ? null : new Date(t).toISOString());
   const { base, key } = await accessOf(id, d);

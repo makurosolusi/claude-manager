@@ -1,6 +1,7 @@
 import { type Config, loadConfigSync } from "../config/config.store.ts";
 import type { Setting } from "../control/config.settings.ts";
 import { ADDRESS_PROBLEM_TEXT, addressRefusal, VOICE_DEFAULTS, voiceSettings } from "../voice/voice.config.ts";
+import { LOCAL_BASE } from "./local/local.here.ts";
 import { keyPrint } from "./speech.health.ts";
 import type { ProviderAddress, SpeechProviderId } from "./speech.types.ts";
 
@@ -9,6 +10,7 @@ import type { ProviderAddress, SpeechProviderId } from "./speech.types.ts";
 // can't be used reads as "" (no call at all), never as the default.
 
 export const SPEECH_BASE_DEFAULTS: Readonly<Record<SpeechProviderId, string>> = {
+  local: LOCAL_BASE, // no place on the network: it can't be changed and is shown nowhere
   openai: "https://api.openai.com/v1",
   openrouter: "https://openrouter.ai/api/v1",
   server: VOICE_DEFAULTS.baseUrl,
@@ -27,6 +29,7 @@ export function baseUrlRefusal(value: string): string | null {
 /** The address of `id` in use, its default, and why a saved one can't be used. */
 export function providerAddress(id: SpeechProviderId, c: Config): ProviderAddress {
   const defaultUrl = SPEECH_BASE_DEFAULTS[id];
+  if (id === "local") return { baseUrl: defaultUrl, defaultUrl, problem: null };
   if (id === "server") {
     const v = voiceSettings(c);
     return { baseUrl: v.baseUrl, defaultUrl, problem: v.addressProblem };

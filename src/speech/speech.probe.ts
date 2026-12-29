@@ -1,12 +1,17 @@
+import { voiceSettings } from "../voice/voice.config.ts";
+import { synthesize, TtsError } from "../voice/voice.tts.ts";
 import { accessPrint, providerAddress } from "./speech.address.ts";
-import { SPEECH_PROVIDERS } from "./speech.catalog.ts";
+import { NO_KEY, providerBase, SPEECH_PROVIDERS } from "./speech.catalog.ts";
+import { speakLang } from "./speech.config.ts";
 import { SpeechCallError, speechCall } from "./speech.http.ts";
+import { LOCAL_MODELS, localSpeaker, localVoice } from "./speech.local.ts";
 import { accessOf, MODELS_TIMEOUT_MS, type ModelsDeps, readAllModels } from "./speech.models.fetch.ts";
 import { LIST_CAPS } from "./speech.models.ts";
 import type { ListedModel, ProviderTest, SpeechProviderId, UseCounts, UseFilter } from "./speech.types.ts";
+import { sampleText } from "./speech.voices.known.ts";
 
 // The connection test of one provider: the saved address answers, takes the saved key, and lists its models, counted by
-// use. Only GET requests for lists and the key check, so it costs nothing.
+// use. Only GET requests for lists and the key check, so it costs nothing; this computer is asked to speak instead.
 
 /** The model list, where a key check of its own isn't needed. */
 const LIST_PATH = "/models";
@@ -49,11 +54,30 @@ async function checkKey(id: SpeechProviderId, base: string, key: string, d: Mode
   }
 }
 
+/** This computer has no address and no key to test, so it says a short sentence (which starts its engine). */
+async function trySpeaking(d: ModelsDeps): Promise<string | null> {
+  const spoken = speakLang(d.config);
+  const lang = localSpeaker(spoken) ? spoken : "en";
+  const m = localSpeaker(lang)!;
+  try {
+    await synthesize({ baseUrl: d.base?.local ?? providerBase("local", d.config), model: m.id, voice: localVoice(voiceSettings(d.config).voice), lang, token: NO_KEY, format: m.format }, sampleText(lang), { fetch: d.fetch });
+    return null;
+  } catch (err) {
+    if (!(err instanceof TtsError)) throw err;
+    d.log?.(`speech: local test failed: ${err.message}`);
+    return err.code === "timeout" ? "This computer did not answer in time. Try again in a few minutes." : "This computer could not speak just now. Try again in a few minutes.";
+  }
+}
+
 /** Tests provider `id` as saved. Never throws for a provider problem. `onRefused` gets the fingerprint (`accessPrint`) of a key that was not taken. */
 export async function probeProvider(id: SpeechProviderId, d: ModelsDeps, onRefused: (print: string) => void = () => {}): Promise<ProviderTest> {
   const now = d.now ?? Date.now;
   const started = now();
   const done = (r: Omit<ProviderTest, "counts" | "ms">, counts = useCounts([])): ProviderTest => ({ ...r, counts, ms: now() - started });
+  if (id === "local") {
+    const reason = await trySpeaking(d);
+    return reason ? done({ ok: false, reason }) : done({ ok: true }, useCounts(LOCAL_MODELS));
+  }
   const { base, key } = await accessOf(id, d);
   if (!base) return done({ ok: false, reason: providerAddress(id, d.config).problem ?? "No address is set." });
   if (!key) return done({ ok: false, reason: `No ${SPEECH_PROVIDERS[id].name} key yet. Paste one first.` });

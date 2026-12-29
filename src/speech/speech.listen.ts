@@ -1,8 +1,9 @@
 import { accessPrint, savedBase } from "./speech.address.ts";
 import { canDo, pickListenModel, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import type { SpeechHealth } from "./speech.health.ts";
-import { listenTimeoutMs, readJsonCapped, SpeechCallError, speechCall } from "./speech.http.ts";
+import { LISTEN_MS_PER_AUDIO_S, listenTimeoutMs, LOCAL_TIMEOUT_MS, readJsonCapped, SpeechCallError, speechCall } from "./speech.http.ts";
 import { cleanTranscript } from "./speech.clean.ts";
+import { localLang, localListener } from "./speech.local.ts";
 import { listenFields } from "./speech.openai.ts";
 import { priceUsd } from "./speech.pick.ts";
 import { noteAccess } from "./speech.rank.ts";
@@ -63,6 +64,8 @@ export const SAY = {
   silence: "Didn't catch any words.",
   /** Every provider tried timed out (the conversation's CONV_SAY.slow says the same, T-877). */
   slow: "Couldn't hear you: speech service slow (timeout).",
+  /** This computer has no model for the language and nobody else has a key. */
+  lang: `This computer can't listen in that language; add an OpenAI or OpenRouter key in ${SETTINGS_PLACE}.`,
 } as const;
 
 const clock = (ms: number) => {
@@ -118,17 +121,24 @@ const baseOf = (id: SpeechProviderId, d: ListenDeps) => (d.base?.[id] ?? savedBa
 /** The model `id` listens with; null = skip it (no model known). */
 async function modelOf(id: SpeechProviderId, key: string, d: ListenDeps, now: number): Promise<{ model: string; price: ModelPrice | null } | null> {
   if (d.model) return d.model(id, key);
+  if (id === "local") {
+    const m = localListener(d.lang || "en");
+    return m ? { model: m.id, price: m.price } : null;
+  }
   if (id === "openrouter") return { model: await openrouterModel(baseOf(id, d), key, d, now), price: null };
   const model = SPEECH_PROVIDERS[id].listenModel;
   return model ? { model, price: null } : null;
 }
+
+/** This computer also gets time to start its engine, and never less for a long clip; a clip of unknown length may be the longest. */
+const localTimeoutMs = (seconds = AUDIO_MAX_SECONDS): number => LOCAL_TIMEOUT_MS + Math.max(0, seconds) * LISTEN_MS_PER_AUDIO_S;
 
 async function ask(id: SpeechProviderId, key: string, model: string, audio: Uint8Array, mime: string, file: string, d: ListenDeps): Promise<Answer> {
   const base = baseOf(id, d);
   const form = new FormData();
   form.append("file", new Blob([audio as Uint8Array<ArrayBuffer>], { type: mime }), file);
   form.append("model", model);
-  for (const [name, value] of listenFields(id, model, d.lang)) form.append(name, value);
+  for (const [name, value] of listenFields(id, model, id === "local" ? localLang(model, d.lang) : d.lang)) form.append(name, value);
   form.append("temperature", "0");
   const res = await speechCall(`${base}/audio/transcriptions`, { method: "POST", body: form }, key, { fetch: d.fetch, timeoutMs: d.timeoutMs, now: d.now });
   const json = (await res.json().catch(() => null)) as { text?: unknown; duration?: unknown; usage?: { seconds?: unknown; cost?: unknown } } | null;
@@ -145,15 +155,19 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
   const file = audioFileName(mime);
   if (!file) return { why: SAY.type, notice: null };
   if (audio.length === 0 || audio.length > AUDIO_MAX_BYTES || (hint.seconds ?? 0) > AUDIO_MAX_SECONDS) return { why: audio.length === 0 ? SAY.silence : SAY.big, notice: null };
-  const order = d.order.filter((id) => canDo(id, "listen") && base[id]); // no address (none saved, or unusable): nothing is sent, no key is read
-  const keys = new Map(order.map((id) => [id, d.key(id)]));
+  const all = d.order.filter((id) => canDo(id, "listen") && base[id]); // no address (none saved, or unusable): nothing is sent, no key is read
+  const keys = new Map(all.map((id) => [id, d.key(id)]));
+  // Without a model for the language this computer is not in this call at all, so the next one is first and covers for nobody.
+  const mute = !!keys.get("local") && !(await modelOf("local", keys.get("local")!, d, now()));
+  const order = mute ? all.filter((id) => id !== "local") : all;
   const print = (id: SpeechProviderId) => (keys.get(id) ? accessPrint(id, keys.get(id)!, baseOf(id, d)) : null);
   const first = order[0];
   const withKey = order.find((id) => keys.get(id));
   if (!first || !withKey) {
+    if (mute) return { why: SAY.lang, notice: null };
     return { why: ADD_KEY, notice: d.health.firstChanged("listen", "no-key") ? ADD_KEY : null };
   }
-  for (const id of order) noteAccess(id, keys.get(id), baseOf(id, d));
+  for (const id of all) noteAccess(id, keys.get(id), baseOf(id, d));
   const record = async (row: Omit<UsageRow, "at" | "role" | "print">) => {
     try {
       await d.usage?.({ at: new Date(now()).toISOString(), role: "listen", ...row, print: print(row.id) ?? "" });
@@ -182,11 +196,11 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
         continue;
       }
       model = pick.model;
-      const a = await ask(id, keys.get(id)!, pick.model, audio, mime, file, d);
+      const a = await ask(id, keys.get(id)!, pick.model, audio, mime, file, id === "local" ? { ...d, timeoutMs: deps.timeoutMs ?? localTimeoutMs(hint.seconds) } : d);
       const ms = now() - started;
       d.health.ok(id);
       const seconds = a.duration ?? a.usageSeconds ?? hint.seconds ?? null;
-      const usd = a.cost ?? priceUsd(pick.price, { seconds });
+      const usd = id === "local" ? 0 : a.cost ?? priceUsd(pick.price, { seconds });
       await record({ id, ok: true, ...(seconds !== null ? { seconds } : {}), usd, ...(id !== first ? { fallback: true } : {}), ms, model: pick.model });
       d.log?.(`speech: listen ${id} ok, ${seconds ?? "?"} s, ${ms} ms, ${a.text.length} chars`);
       const shown = notice(id);
@@ -197,7 +211,7 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
       const e = err instanceof SpeechCallError ? err : new SpeechCallError("network", (err as Error).message);
       last = e.cls;
       const until = d.health.fail(id, e.cls, { retryAfterS: e.retryAfterS, keyPrint: print(id) ?? "" });
-      await record({ id, ok: false, cls: e.cls, usd: null, ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...(id !== first ? { fallback: true } : {}), ms: now() - started, ...(model ? { model } : {}) });
+      await record({ id, ok: false, cls: e.cls, usd: id === "local" ? 0 : null, ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...(id !== first ? { fallback: true } : {}), ms: now() - started, ...(model ? { model } : {}) });
       d.log?.(`speech: listen ${id} failed (${e.cls}): ${e.message}${until !== null ? `; paused until ${new Date(until).toISOString()}` : ""}`);
       if (e.cls === "input") tries = Math.min(tries, 1);
     }

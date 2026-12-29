@@ -6,13 +6,15 @@ import { accessPrint, savedBase } from "./speech.address.ts";
 import { canDo, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { SpeechHealth } from "./speech.health.ts";
 import { readJsonCapped } from "./speech.http.ts";
+import { providerKey } from "./speech.keys.ts";
+import { localSpeaker, localVoice } from "./speech.local.ts";
 import type { MacVoice } from "./speech.mac.ts";
 import { speakConfig } from "./speech.openai.ts";
 import { priceUsd } from "./speech.pick.ts";
 import { noteAccess } from "./speech.rank.ts";
 import type { ModelPrice, SpeechFail, SpeechProviderId, UsageRow } from "./speech.types.ts";
 
-// Speaking with automatic fallback down speech.speak: `server` with today's voice settings, then OpenRouter through the
+// Speaking with automatic fallback down speech.speak: this computer, `server` with today's voice settings, then OpenRouter through the
 // same OpenAI-style `synthesize`. OpenRouter's voice for the spoken language comes from GET /audio/speech/models (kept a
 // day); with none, OpenRouter is skipped with a plain note. Usage rows keep the character count, never the text.
 
@@ -134,6 +136,13 @@ export function speakChain(d: SpeakDeps): SpeakChain {
     return pick;
   }
 
+  /** This computer's model and voice for the call; null when it can't speak the language. */
+  async function localPick(server: TtsConfig, key: string): Promise<Pick | null> {
+    if (d.pick) return d.pick("local", server.lang, key);
+    const m = localSpeaker(server.lang || "en");
+    return m ? { model: m.id, voice: localVoice(server.voice), format: m.format, maxChars: m.maxChars, price: m.price } : null;
+  }
+
   const record = async (row: Omit<UsageRow, "at" | "role">) => {
     try {
       await d.usage?.({ at: new Date(now()).toISOString(), role: "speak", ...row });
@@ -173,10 +182,17 @@ export function speakChain(d: SpeakDeps): SpeakChain {
     },
     async speak(server, input, o = {}) {
       const { keys, bases, print } = await accessOf(server);
-      const ids = order().filter((id) => keys.has(id)); // asked again: the automatic order now knows the keys in use
-      const first = ids[0];
+      const all = order().filter((id) => keys.has(id)); // asked again: the automatic order now knows the keys in use
       let last: TtsError | null = null;
       let noVoice: SpeechProviderId | null = null;
+      // A text this computer can't speak leaves it out of this call, so the next one is first and covers for nobody.
+      const here = all.includes("local") && !!keys.get("local");
+      const own = here ? await localPick(server, keys.get("local")!) : null;
+      if (here && !own) noVoice = "local";
+      const tooLong = own?.maxChars !== undefined && input.length > own.maxChars;
+      const ids = noVoice || tooLong ? all.filter((id) => id !== "local") : all;
+      if (ids !== all) d.log?.(`speech: local can't speak this (${tooLong ? `${input.length} characters` : server.lang}); skipped`);
+      const first = ids[0];
       for (const id of health.plan(ids, print)) {
         const key = keys.get(id)!;
         const fallback = id !== first ? { fallback: true as const } : {};
@@ -185,7 +201,7 @@ export function speakChain(d: SpeakDeps): SpeakChain {
         try {
           if (id !== "server") {
             const baseUrl = bases.get(id)!;
-            const pick = d.pick ? await d.pick(id, server.lang, key) : await voiceFor(id, key, server.lang, o);
+            const pick = id === "local" ? own : d.pick ? await d.pick(id, server.lang, key) : await voiceFor(id, key, server.lang, o);
             if (!pick) {
               noVoice = id;
               d.log?.(`speech: ${id} lists no ${server.lang} voice; skipped`);
@@ -201,7 +217,7 @@ export function speakChain(d: SpeakDeps): SpeakChain {
           const started = now();
           const audio = await synthesize(cfg, input, o);
           health.ok(id);
-          const usd = priceUsd(price, { chars: input.length });
+          const usd = id === "local" ? 0 : priceUsd(price, { chars: input.length });
           const free = id === "server" && (d.customOpen?.() === true || isLoopbackUrl(bases.get(id)!));
           const counted = usd === null && !free ? { countedUsd: (input.length / 1_000_000) * COUNTED_USD_PER_MCHAR } : {};
           await record({ id, ok: true, chars: input.length, usd, ...counted, print: print(id) ?? "", ...fallback, ms: now() - started, model: cfg.model });
@@ -214,7 +230,7 @@ export function speakChain(d: SpeakDeps): SpeakChain {
           // A refused key is only marked when another provider can speak: alone, the host's pause retries it later.
           const alone = !d.builtIn && !ids.some((x) => x !== id && keys.get(x));
           const until = cls === "auth" && alone ? null : health.fail(id, cls, { retryAfterS: err.retryAfterS, keyPrint: print(id) ?? "" });
-          await record({ id, ok: false, cls, usd: null, print: print(id) ?? "", ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...fallback, model: cfg.model });
+          await record({ id, ok: false, cls, usd: id === "local" ? 0 : null, print: print(id) ?? "", ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...fallback, model: cfg.model });
           d.log?.(`speech: speak ${id} failed (${cls}): ${err.message}${until !== null ? `; paused until ${new Date(until).toISOString()}` : ""}`);
         }
       }
@@ -230,6 +246,7 @@ export function speakChain(d: SpeakDeps): SpeakChain {
       }
       const lacks = noVoice && `${nameOf(noVoice)} has no ${langName(server.lang)} voice`;
       note = lacks && `${lacks}, so it can't speak instead.`;
+      if (tooLong) last ??= new TtsError("input", `this computer speaks at most ${own.maxChars} characters at a time`);
       throw last ?? new TtsError(lacks ? "server" : "auth", lacks ? `no provider could speak: ${lacks}` : "every speaking key was refused");
     },
     async hasFallback() {
@@ -241,11 +258,11 @@ export function speakChain(d: SpeakDeps): SpeakChain {
   };
 }
 
-/** The first saved key among speech.speak's providers, null when none: speaking is possible at all. Custom's key counts only with an address. */
+/** The first key among speech.speak's providers (NO_KEY where none is needed), null when none: speaking is possible at all. Custom's key counts only with an address. */
 export async function anySpeakKey(order: readonly SpeechProviderId[], read: (name: string) => Promise<string | null>, c: Config): Promise<string | null> {
   const unset = noAddress(voiceSettings(c));
   for (const id of order) {
-    const v = canDo(id, "speak") && !(unset && id === "server") ? await read(SPEECH_PROVIDERS[id].keyName) : null;
+    const v = canDo(id, "speak") && !(unset && id === "server") ? await providerKey(id, c, read) : null;
     if (v) return v;
   }
   return null;

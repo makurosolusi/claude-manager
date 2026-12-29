@@ -1,9 +1,9 @@
 import { type Config, loadConfigSync } from "../config/config.store.ts";
 import { managersSettings } from "../config/config.managers.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
-import { NO_KEY, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
-import { customOpen, speechSettings } from "../speech/speech.config.ts";
+import { speechSettings } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
+import { providerKey } from "../speech/speech.keys.ts";
 import { AUDIO_MAX_BYTES, AUDIO_MAX_SECONDS, transcribe } from "../speech/speech.listen.ts";
 import { type ModelsDeps, providerModels } from "../speech/speech.models.fetch.ts";
 import { pickFor } from "../speech/speech.pick.ts";
@@ -74,19 +74,18 @@ export async function listenModelOf(c: Config, id: SpeechProviderId, lang: strin
   return p ? { model: p.model, price: p.price } : null;
 }
 
-/** The host's transcriber: speech.listen order and keys read fresh per note, one health record for the process, usage appended. */
-export function hostTranscriber(log: (line: string) => void): Transcribe {
+/** The host's transcriber: speech.listen order and keys read fresh per note, one health record for the process, usage appended. `fetch`: tests. */
+export function hostTranscriber(log: (line: string) => void, o: Pick<ModelsDeps, "fetch"> = {}): Transcribe {
   const health = new SpeechHealth();
   return async (audio, mime, hint) => {
     const c = loadConfigSync();
     const order = speechSettings(c).listen;
-    const open = customOpen(c);
-    const keys = new Map<SpeechProviderId, string | null>(await Promise.all(order.map(async (id) => [id, (await readVaultValue(SPEECH_PROVIDERS[id].keyName)) || (id === "server" && open ? NO_KEY : null)] as const)));
+    const keys = new Map(await Promise.all(order.map(async (id) => [id, await providerKey(id, c, readVaultValue)] as const)));
     const lang = listenLang(managersSettings(c).settings.ownerLanguage);
     const say = (line: string) => log(`telegram: ${line}`);
     return transcribe(audio, mime, hint, {
-      order, key: (id) => keys.get(id) ?? null, lang, health, usage: (row) => appendUsage(row), log: say,
-      model: (id, key) => listenModelOf(c, id, lang, key, { log: say }),
+      order, key: (id) => keys.get(id) ?? null, lang, health, fetch: o.fetch, usage: (row) => appendUsage(row), log: say,
+      model: (id, key) => listenModelOf(c, id, lang, key, { ...o, log: say }),
     });
   };
 }

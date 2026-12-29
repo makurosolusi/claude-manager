@@ -10,7 +10,7 @@ import { useTempHome } from "./test.home.ts";
 
 useTempHome();
 
-const KEYS: Record<SpeechProviderId, string> = { server: "", openai: "gsk-openai-secret-1", openrouter: "sk-or-secret-2" };
+const KEYS: Record<SpeechProviderId, string> = { local: "", server: "", openai: "gsk-openai-secret-1", openrouter: "sk-or-secret-2" };
 const SPOKEN = "tolong cek status deploy";
 type Reply = { status: number; headers?: Record<string, string>; body?: unknown; delayMs?: number };
 const reply: Record<"openai" | "or", Reply> = { openai: { status: 200 }, or: { status: 200 } };

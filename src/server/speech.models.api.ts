@@ -1,10 +1,11 @@
 import type { Database } from "bun:sqlite";
 import { managersSettings } from "../config/config.managers.ts";
 import type { Config } from "../config/config.store.ts";
-import { canDo, isProviderId, providerBase, SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
+import { canDo, isProviderId, providerBase, providerIds, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
 import { AUTO, speakLang, speechSettings } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
 import { audioFileName, SAY, SETTINGS_PLACE, transcribe } from "../speech/speech.listen.ts";
+import { localVoice } from "../speech/speech.local.ts";
 import { listModels, type ProviderModels, providerModels } from "../speech/speech.models.fetch.ts";
 import { speakConfig } from "../speech/speech.openai.ts";
 import { choiceOf, customVoice, pickFor, priceUsd, recommend } from "../speech/speech.pick.ts";
@@ -30,7 +31,8 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //   GET  /api/speech/models?provider=<id>&use=listen|speak|live|realtime|other|unknown[&refresh=1]  -> ProviderModelsAnswer
 //        exactly that provider's models; `primary` is the owner's chosen provider for the role (SpeechChoice.primary)
 //   PUT  /api/speech/choice  { role, primary?: id|null, id?, model?, voice? } -> SpeechView
-//        model and voice apply to `id` (default: primary); "auto" lets the list decide. Custom speaking writes voice.model/voice.voice.
+//        model and voice apply to `id` (default: primary); "auto" lets the list decide. Custom speaking writes voice.model/voice.voice;
+//        this computer ("local") writes only voice.voice, as its model follows the language.
 //   PUT  /api/speech/custom  { open } -> SpeechView               (speech.customOpen; the address stays PUT /api/voice/settings)
 //   POST /api/speech/try/listen?id=&model=  raw audio/* (≤ TRY_AUDIO_MAX_BYTES, optional x-audio-seconds ≤ TRY_MAX_SECONDS)
 //        -> TryHeard | 422 { error, code } | 415 before the body is read | 429 "One try at a time."
@@ -86,9 +88,9 @@ const isUse = (v: unknown): v is UseFilter => (USES as readonly unknown[]).inclu
 
 /** The language a role is judged in: what the owner speaks for listening, the spoken language for speaking. */
 const langOf = (c: Config, role: SpeechRole) => (role === "listen" ? listenLang(managersSettings(c).settings.ownerLanguage) || speakLang(c) : speakLang(c));
-/** The voice a try is spoken with: on Custom one the model has, as in every other call. */
+/** The voice a try is spoken with: on Custom and this computer one the model has, as in every other call. */
 const voiceAt = (c: Config, id: SpeechProviderId, model: string, voice: string, m: SpeechModel | undefined): string =>
-  (id === "server" ? customVoice(model, voice, langOf(c, "speak"), m ? [m] : null) : voice);
+  (id === "local" ? localVoice(voice) : id === "server" ? customVoice(model, voice, langOf(c, "speak"), m ? [m] : null) : voice);
 /** A list good enough to pick from; null (unreadable or empty) sends `pickFor` to the catalog. */
 const usable = (g: ProviderModels) => (g.list.state === "failed" || g.list.state === "no-address" || !g.models.length ? null : g.models);
 
@@ -100,7 +102,7 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
 
   async function models(role: SpeechRole, refresh: boolean): Promise<ModelsAnswer> {
     const c = await d.config();
-    const ids = SPEECH_PROVIDER_IDS.filter((id) => canDo(id, role));
+    const ids = providerIds().filter((id) => canDo(id, role));
     const keys = await speechKeys(d, ids, c);
     const got = await Promise.all(ids.map((id) => listOf(c, id, role, keys, refresh)));
     const lang = langOf(c, role);
@@ -145,9 +147,9 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
     const { role, primary, model, voice } = body;
     if (!isRole(role)) return fail(STATUS.badRequest, "role: expected listen or speak");
     const able = (v: unknown): v is SpeechProviderId => isProviderId(v) && canDo(v, role);
-    if (primary !== undefined && primary !== null && !able(primary)) return fail(STATUS.badRequest, `primary: send null (Automatic) or one of ${SPEECH_PROVIDER_IDS.join(", ")}`);
+    if (primary !== undefined && primary !== null && !able(primary)) return fail(STATUS.badRequest, `primary: send null (Automatic) or one of ${providerIds().join(", ")}`);
     const id = body.id === undefined ? primary : body.id;
-    if (body.id !== undefined && !able(body.id)) return fail(STATUS.badRequest, `id: send one of ${SPEECH_PROVIDER_IDS.join(", ")}`);
+    if (body.id !== undefined && !able(body.id)) return fail(STATUS.badRequest, `id: send one of ${providerIds().join(", ")}`);
     if ((model !== undefined || voice !== undefined) && !able(id)) return fail(STATUS.badRequest, "id: say whose model or voice this is");
     if (model !== undefined && (typeof model !== "string" || (model !== AUTO && !MODEL_RE.test(model)))) return fail(STATUS.badRequest, "model: up to 128 letters, digits or . _ : / -");
     if (voice !== undefined && (role !== "speak" || typeof voice !== "string" || (voice !== AUTO && !VOICE_RE.test(voice)))) return fail(STATUS.badRequest, "voice: a speaking voice id, up to 128 letters, digits or . _ : / @ + -");
@@ -158,7 +160,13 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
       if (m && typeof voice === "string" && voice !== AUTO && m.voices.length && !m.voices.some((v) => v.id === voice)) return fail(STATUS.badRequest, `${m.name} has no voice ${voice}`);
     }
     if (who === "server" && role === "speak" && voice === AUTO) return fail(STATUS.badRequest, "voice: Custom needs a voice name");
+    const here = who === "local"; // its model follows the language, its voice is the one of voice.voice
+    if (here && typeof voice === "string" && voice !== AUTO && localVoice(voice) !== voice) return fail(STATUS.badRequest, `${nameOf(who)} has no voice ${voice}`);
     if (primary !== undefined) await d.write(`speech.primary.${role}`, primary, db);
+    if (here) {
+      if (typeof voice === "string") await d.write("voice.voice", voice === AUTO ? null : voice, db);
+      return speechViewResponse(d);
+    }
     const custom = who === "server" && role === "speak";
     if (typeof model === "string") await d.write(custom ? "voice.model" : `speech.models.${role}.${who}`, model, db);
     if (typeof voice === "string") await d.write(custom ? "voice.voice" : `speech.voices.${who}`, voice, db);
@@ -173,7 +181,7 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
 
   /** The provider, model and key a try runs with, or the answer why not. */
   async function tryTarget(rawId: unknown, model: unknown, role: SpeechRole): Promise<Response | { c: Config; id: SpeechProviderId; model: string; key: string; base: string }> {
-    if (!isProviderId(rawId) || !canDo(rawId, role)) return fail(STATUS.badRequest, `id: send one of ${SPEECH_PROVIDER_IDS.join(", ")}`);
+    if (!isProviderId(rawId) || !canDo(rawId, role)) return fail(STATUS.badRequest, `id: send one of ${providerIds().join(", ")}`);
     if (typeof model !== "string" || !MODEL_RE.test(model)) return fail(STATUS.badRequest, "model: up to 128 letters, digits or . _ : / -");
     const c = await d.config();
     const key = (await speechKeys(d, [rawId], c)).get(rawId);
@@ -221,7 +229,7 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
   /** One paid speaking call with a usage row marked try: the audio, its price and time, or the 422 answer why not. */
   async function speakTry(t: { c: Config; id: SpeechProviderId; model: string; key: string; base: string }, m: SpeechModel | undefined, voice: string, text: string): Promise<{ audio: Uint8Array<ArrayBuffer>; usd: number | null; ms: number } | { res: Response }> {
     const started = d.now();
-    const row = (ok: Partial<UsageRow>) => d.usage({ at: new Date(d.now()).toISOString(), id: t.id, role: "speak", chars: text.length, usd: null, ms: d.now() - started, model: t.model, try: true, ok: true, ...ok });
+    const row = (ok: Partial<UsageRow>) => d.usage({ at: new Date(d.now()).toISOString(), id: t.id, role: "speak", chars: text.length, usd: t.id === "local" ? 0 : null, ms: d.now() - started, model: t.model, try: true, ok: true, ...ok });
     try {
       const audio = await synthesize(speakConfig(t.id, { baseUrl: t.base, model: t.model, voice, lang: langOf(t.c, "speak"), token: t.key, ...(m?.format ? { format: m.format } : {}) }), text, { fetch: d.fetch });
       const usd = priceUsd(m?.price ?? null, { chars: text.length });
@@ -241,7 +249,7 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
   /** A voice sample: the cached one at no cost and no lock, else one paid try (same lock and gap as try/speak) that is then stored. */
   async function previewSpeak(body: Record<string, unknown>): Promise<Response> {
     if (typeof body.voice !== "string" || !VOICE_RE.test(body.voice)) return fail(STATUS.badRequest, "voice: a speaking voice id, up to 128 letters, digits or . _ : / @ + -");
-    if (!isProviderId(body.id) || !canDo(body.id, "speak")) return fail(STATUS.badRequest, `id: send one of ${SPEECH_PROVIDER_IDS.join(", ")}`);
+    if (!isProviderId(body.id) || !canDo(body.id, "speak")) return fail(STATUS.badRequest, `id: send one of ${providerIds().join(", ")}`);
     if (typeof body.model !== "string" || !MODEL_RE.test(body.model)) return fail(STATUS.badRequest, "model: up to 128 letters, digits or . _ : / -");
     const started = d.now();
     const c = await d.config();
@@ -295,7 +303,7 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
       const provider = url.searchParams.get("provider");
       const use = url.searchParams.get("use");
       const byProvider = provider !== null || use !== null;
-      if (byProvider && !isProviderId(provider)) return fail(STATUS.badRequest, `provider: send one of ${SPEECH_PROVIDER_IDS.join(", ")}`);
+      if (byProvider && !isProviderId(provider)) return fail(STATUS.badRequest, `provider: send one of ${providerIds().join(", ")}`);
       if (byProvider && !isUse(use)) return fail(STATUS.badRequest, `use: send one of ${USES.join(", ")}`);
       if (!byProvider && !isRole(role)) return fail(STATUS.badRequest, "role: expected listen or speak");
       const refresh = url.searchParams.get("refresh") === "1";

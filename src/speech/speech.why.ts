@@ -22,7 +22,8 @@ export function pickWhy(models: readonly SpeechModel[], pick: SpeechPickRef | nu
   const why: string[] = [];
   const voice = m.voices.find((v) => v.id === pick.voice);
   if (voice?.lang === lang || m.languages?.includes(lang)) why.push(`speaks ${langName(lang)}`);
-  if (m.provider === "server") why.push("your own speech server");
+  if (m.provider === "local") why.push("free, on this computer");
+  else if (m.provider === "server") why.push("your own speech server");
   else if (SPEECH_PROVIDERS[m.provider].free === true) why.push("free tier, no charge until its limit");
   else {
     const rivals = models.filter((x) => ready.includes(x.provider) && !x.id.endsWith(":free") && fits(x, "speak", lang));

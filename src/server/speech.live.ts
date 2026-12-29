@@ -4,6 +4,7 @@ import { managersSettings } from "../config/config.managers.ts";
 import { type Config, loadConfig } from "../config/config.store.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
 import { SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
+import { providerKey } from "../speech/speech.keys.ts";
 import type { LiveProviderId } from "../speech/speech.line.ts";
 import { capWhy, type LiveLimits, liveUrl, type LiveSession, openLiveSession } from "../speech/speech.live.ts";
 import { createLiveMeter, LIVE_BYTES_PER_S, liveUse } from "../speech/speech.live.meter.ts";
@@ -46,7 +47,7 @@ export interface LiveDeps {
   helloMs?: number;
   now: () => number;
 }
-const DEPS: LiveDeps = { config: loadConfig, key: (id) => readVaultValue(SPEECH_PROVIDERS[id].keyName), rows: () => readUsage(0), usage: (row) => appendUsage(row), now: Date.now };
+const DEPS: LiveDeps = { config: loadConfig, key: (id) => providerKey(id, {}, readVaultValue), rows: () => readUsage(0), usage: (row) => appendUsage(row), now: Date.now };
 /** Why no session starts, per provider. */
 const NO: Readonly<Record<LiveProviderId, { address: string; key: string; model: string; list: string }>> = {
   openai: { address: "OpenAI's saved address can't be used", key: "there is no OpenAI key", model: "your OpenAI key has no live model", list: "OpenAI's models could not be read" },

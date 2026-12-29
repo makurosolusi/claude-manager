@@ -18,6 +18,7 @@ import { putCustomOpen, USE_HINT, USE_LABEL, USES } from "@/lib/speech.models.cl
 
 const TAP = "max-sm:min-h-11";
 export const HINT: Readonly<Record<ProviderView["id"], string>> = {
+  local: "Listens and speaks here, free and without a key.",
   openrouter: "Many listening and speaking models with one key, paid per use.",
   openai: "Listening and speaking models straight from OpenAI, paid per use.",
   server: "Your own server, or any service that works like OpenAI's.",

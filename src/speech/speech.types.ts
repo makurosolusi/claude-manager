@@ -1,7 +1,8 @@
 // Speech providers (listening and speaking): shared shapes of the core, the server routes, the dashboard and Telegram.
 
 export type SpeechRole = "listen" | "speak";
-export type SpeechProviderId = "openai" | "openrouter" | "server";
+/** `local` is "This computer", `server` the owner's Custom one. */
+export type SpeechProviderId = "local" | "openai" | "openrouter" | "server";
 /** What a voice model does: speech to text, text to speech, live transcription, speech-to-speech conversation, or any other voice work. */
 export type VoiceUse = "listen" | "speak" | "live" | "realtime" | "other";
 /** `unknown`: neither the provider nor the built-in table says what the model does. */
@@ -171,7 +172,7 @@ export interface ProviderView {
   health: ProviderHealthView;
   /** Has a free tier (catalog `free`). */
   free: boolean;
-  /** Always set by speechView; optional only so older dashboard fixtures still type-check. */
+  /** Set by speechView for every provider but this computer, which has none to show. */
   address?: ProviderAddress;
 }
 /** Where a provider is called. */

@@ -2,7 +2,7 @@ import { appendFile, chmod, mkdir, readFile, rename, stat, writeFile } from "nod
 import { dirname, join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { withFileLock } from "../storage/file.lock.ts";
-import { SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "./speech.catalog.ts";
+import { providerIds, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { noteUsage } from "./speech.rank.ts";
 import type { SpeechProviderId, SpeechRole, SpeechUsage, UsageRow } from "./speech.types.ts";
 
@@ -89,7 +89,7 @@ export const lastRow = (rows: readonly UsageRow[], id: SpeechProviderId, role: S
 /** Totals per provider; providers without rows are left out. */
 export function summariseUsage(rows: readonly UsageRow[]): SpeechUsage {
   const providers: SpeechUsage["providers"] = [];
-  for (const id of SPEECH_PROVIDER_IDS) {
+  for (const id of providerIds()) {
     const mine = rows.filter((r) => r.id === id);
     if (!mine.length) continue;
     const ok = mine.filter((r) => r.ok);

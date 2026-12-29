@@ -1,6 +1,7 @@
 import { type Config, loadConfig } from "../config/config.store.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
 import { SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
+import { providerKey } from "../speech/speech.keys.ts";
 import { isLiveProvider, type LiveProviderId } from "../speech/speech.line.ts";
 import { SETTINGS_PLACE } from "../speech/speech.listen.ts";
 import { liveUse } from "../speech/speech.live.meter.ts";
@@ -47,7 +48,7 @@ export interface SpeechRealtimeDeps {
   limits?: Partial<ReaderLimits>;
   now: () => number;
 }
-const DEPS: SpeechRealtimeDeps = { config: loadConfig, key: (id) => readVaultValue(SPEECH_PROVIDERS[id].keyName), rows: () => readUsage(0), usage: (row) => appendUsage(row), now: Date.now };
+const DEPS: SpeechRealtimeDeps = { config: loadConfig, key: (id) => providerKey(id, {}, readVaultValue), rows: () => readUsage(0), usage: (row) => appendUsage(row), now: Date.now };
 
 const resultOf = (text: string, r: Reading): TrialRead => ({ text, transcript: r.transcript, same: r.same, fault: r.fault, ms: r.ms, usd: r.usd });
 

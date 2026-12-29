@@ -1,12 +1,14 @@
 import { managersSettings } from "../config/config.managers.ts";
 import type { Config } from "../config/config.store.ts";
 import { accessPrint, basesOf } from "../speech/speech.address.ts";
-import { canDo, NO_KEY, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
-import { customOpen, speechSettings } from "../speech/speech.config.ts";
+import { canDo, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
+import { speechSettings } from "../speech/speech.config.ts";
 import type { SpeechHealth } from "../speech/speech.health.ts";
+import { providerKey } from "../speech/speech.keys.ts";
 import { SAY, transcribe } from "../speech/speech.listen.ts";
 import { liveCapUsd } from "../speech/speech.live.config.ts";
 import { capReached } from "../speech/speech.live.meter.ts";
+import { hasLang } from "../speech/speech.pick.ts";
 import type { SpeechProviderId, UsageRow } from "../speech/speech.types.ts";
 import { monthRows } from "../speech/speech.usage.ts";
 import { listenLang } from "../telegram/telegram.lang.ts";
@@ -49,12 +51,12 @@ const messageOf = (err: unknown): string => (err instanceof Error ? err.message 
 /** Providers, keys and models as they are now. No language is sent, so a mixed meeting works; the owner's only helps to pick the model. */
 async function openSpeech(d: RecTextDeps) {
   const c = d.config();
-  const listed = speechSettings(c).listen.filter((id) => canDo(id, "listen"));
+  const lang = listenLang(managersSettings(c).settings.ownerLanguage);
+  const listed = speechSettings(c).listen.filter((id) => canDo(id, "listen") && hasLang(c, id, "listen", lang));
   const base = basesOf(listed, c);
   const order = listed.filter((id) => base[id]); // without an address it can't write anything, so it is not promised
-  const keys = new Map(await Promise.all(order.map(async (id) => [id, (await d.key(id)) || (id === "server" && customOpen(c) ? NO_KEY : null)] as const)));
+  const keys = new Map(await Promise.all(order.map(async (id) => [id, await providerKey(id, c, () => d.key(id))] as const)));
   const print = (id: SpeechProviderId) => (keys.get(id) ? accessPrint(id, keys.get(id)!, base[id] ?? "") : null);
-  const lang = listenLang(managersSettings(c).settings.ownerLanguage);
   const statuses = () => order.map((id) => d.health.view(id, print(id)).status);
   return {
     order, base, keys, print,

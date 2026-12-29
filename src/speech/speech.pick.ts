@@ -1,6 +1,8 @@
 import type { Config } from "../config/config.store.ts";
+import { voiceSettings } from "../voice/voice.config.ts";
 import { SPEECH_PROVIDERS } from "./speech.catalog.ts";
-import { choiceOf, SPEECH_DEFAULTS } from "./speech.config.ts";
+import { choiceOf, ownLang, SPEECH_DEFAULTS } from "./speech.config.ts";
+import { localListener, localSpeaker, localVoice } from "./speech.local.ts";
 import { voiceOf } from "./speech.models.ts";
 import { knownVoices, openAiPreferred } from "./speech.openai.ts";
 import type { ModelPrice, SpeechModel, SpeechPickRef, SpeechProviderId, SpeechRole, SpeechVoice } from "./speech.types.ts";
@@ -93,7 +95,7 @@ const defaultPlace = (id: SpeechProviderId, role: SpeechRole): number => {
 };
 
 /**
- * The recommended model (and voice) of `role` in `lang` among the `ready` providers: Custom first (own server), then a
+ * The recommended model (and voice) of `role` in `lang` among the `ready` providers: this computer first, then Custom (own server), then a
  * provider's free tier (as the automatic order of speech.rank.ts ranks it, so the badge sits on what runs), then the
  * cheapest, then the preferred id, then the default provider order. Of OpenAI's models only its preferred one competes, also
  * when a Custom server lists nothing else (speech.openai.ts). `:free` variants are never recommended.
@@ -101,8 +103,9 @@ const defaultPlace = (id: SpeechProviderId, role: SpeechRole): number => {
 export function recommend(models: readonly SpeechModel[], role: SpeechRole, lang: string, ready: readonly SpeechProviderId[]): SpeechPickRef | null {
   const able = models.filter((m) => ready.includes(m.provider) && !isFree(m.id) && fits(m, role, lang));
   const of = (id: SpeechProviderId) => able.filter((m) => m.provider === id);
-  const ok = [...of("openrouter"), ...openAiPreferred(of("server"), role), ...openAiPreferred(of("openai"), role)];
+  const ok = [...of("local"), ...of("openrouter"), ...openAiPreferred(of("server"), role), ...openAiPreferred(of("openai"), role)];
   ok.sort((a, b) =>
+    Number(b.provider === "local") - Number(a.provider === "local") ||
     Number(b.provider === "server") - Number(a.provider === "server") ||
     Number(freeTier(b.provider)) - Number(freeTier(a.provider)) ||
     sortPrice(a) - sortPrice(b) ||
@@ -118,13 +121,23 @@ const asPick = (id: SpeechProviderId, model: string, m: SpeechModel | undefined,
   id, model, ...(voice ? { voice } : {}), price: m?.price ?? null, ...(m?.format ? { format: m.format } : {}), ...(m?.maxChars ? { maxChars: m.maxChars } : {}),
 });
 
+/** This computer's model is a matter of the language alone; its voice is the one set for Custom when it has that. */
+function localPick(c: Config, role: SpeechRole, lang: string): ModelPick | null {
+  const m = role === "listen" ? localListener(lang) : localSpeaker(lang);
+  return m ? asPick("local", m.id, m, role === "speak" ? localVoice(voiceSettings(c).voice) : undefined) : null;
+}
+
+/** False when `id` is this computer and it has no model for `role` in `lang` ("" = the owner's); of the others that is known only by asking. */
+export const hasLang = (c: Config, id: SpeechProviderId, role: SpeechRole, lang: string): boolean => id !== "local" || localPick(c, role, lang || ownLang(c)) !== null;
+
 /**
  * The model (and voice) provider `id` uses for `role` in `lang`. `list` is the provider's current models, null when it could
  * not be read. An explicit choice wins (trusted as is when the list is down); otherwise `recommend` within this provider;
  * with no list, the catalog's model. Null = this provider can't do it now (a speaker with no voice for `lang`, Custom
- * listening with no model chosen).
+ * listening with no model chosen, this computer in a language it has no model for).
  */
 export function pickFor(c: Config, id: SpeechProviderId, role: SpeechRole, lang: string, list: readonly SpeechModel[] | null): ModelPick | null {
+  if (id === "local") return localPick(c, role, lang || ownLang(c));
   const choice = choiceOf(c, role);
   const model = choice.models[id];
   const voice = role === "speak" ? choice.voices[id] : undefined;

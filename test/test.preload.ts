@@ -56,6 +56,7 @@ const inTmp = (path: string | undefined) => !!path && [tmpdir(), realpathSync(tm
 process.env.CLAUDE_MANAGER_NO_OS_NOTIFY = "1";
 // Tests never sign for real (keychain, launchctl): a spawned child inherits this; a test building a bare env must pass it on.
 process.env.CM_LOCAL_SIGN = "off";
+process.env.CM_LOCAL_SPEECH = "off"; // nor start the speech engine or its download
 process.env[TEST_REAL_HOME_ENV] ??= process.env.HOME || homedir();
 if (!inTmp(process.env.CLAUDE_MANAGER_HOME)) {
   const home = mkdtempSync(join(tmpdir(), "cm-test-"));

@@ -9,9 +9,9 @@ import type { RecSteps } from "../notes/notes.rec.host.ts";
 import { writeSummary } from "../notes/notes.rec.summary.ts";
 import { priceNow, type RecTextDeps, writeText } from "../notes/notes.rec.text.ts";
 import { inQuietHours, telegramSettings } from "../telegram/telegram.config.ts";
-import { SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
 import { customOpen, speechSettings } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
+import { providerKey } from "../speech/speech.keys.ts";
 import { type MacVoice, systemMacVoice } from "../speech/speech.mac.ts";
 import { type ModelsDeps, providerModels } from "../speech/speech.models.fetch.ts";
 import { pickFor } from "../speech/speech.pick.ts";
@@ -88,7 +88,7 @@ export async function speakPickOf(c: Config, id: SpeechProviderId, lang: string,
 /** The text, the summary and the price of a recording (notes.rec.host.ts), with the owner's config, keys, usage ledger and Claude Code. */
 export function recordingSteps(o: { claudeBin: string; log: (line: string) => void }): Required<Pick<RecSteps, "writeText" | "writeSummary" | "price">> {
   const text: RecTextDeps = {
-    config: loadConfigSync, key: (id) => readVaultValue(SPEECH_PROVIDERS[id].keyName), health: new SpeechHealth(), usage: (row) => appendUsage(row), rows: (since) => readUsage(since), log: o.log,
+    config: loadConfigSync, key: (id) => providerKey(id, {}, readVaultValue), health: new SpeechHealth(), usage: (row) => appendUsage(row), rows: (since) => readUsage(since), log: o.log,
   };
   return {
     writeText: (rec, signal) => writeText(rec, { ...text, signal }),
@@ -128,7 +128,7 @@ export function startVoiceFor(o: StartVoiceFor): VoiceHost {
       },
       volume: () => managersSettings(config()).settings.soundVolume,
       speech: {
-        order: () => speechSettings(config()).speak, key: (id) => vault(SPEECH_PROVIDERS[id].keyName), usage: (row) => appendUsage(row),
+        order: () => speechSettings(config()).speak, key: (id) => providerKey(id, config(), vault), usage: (row) => appendUsage(row),
         pick: (id, lang, key) => speakPickOf(config(), id, lang, key, (line) => o.log(`voice: ${line}`)),
         customOpen: () => customOpen(config()),
         builtIn: o.builtIn !== undefined ? o.builtIn : o.token ? null : systemMacVoice(), // a test with a fake token never runs say
