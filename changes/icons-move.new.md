@@ -1,1 +1,1 @@
-**Icons that move.** Every icon in the dashboard makes one short movement when you point at its button, tap it or reach it with the keyboard: a bell rings, a bin lifts its lid, a tick is written. If your device asks for less motion, they stay still. [Open Overview](#/)
+**Icons that move.** Every icon in the dashboard makes one short movement when you point at its button, tap it or reach it with the keyboard: a bell rings, a bin lifts its lid, a tick grows to its full length. If your device asks for less motion, they stay still. [Open Overview](#/)
