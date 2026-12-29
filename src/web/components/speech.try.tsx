@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Coins, Mic, Play, RotateCcw, Upload, Volume2 } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { useMic } from "@/lib/mic.record.ts";
+import { fmtClock, getReady, useMic, type Clip } from "@/lib/mic.record.ts";
 import { fmtMs, type SpeechProviderId } from "@/lib/speech.client.ts";
 import { HERE } from "@/lib/speech.here.ts";
 import { costWords, sampleText, tryListen, tryListenUrl, tryPriceWords, trySpeak, TRY_TEXT_MAX, type SpeechModel, type TryHeard } from "@/lib/speech.models.client.ts";
@@ -14,6 +14,8 @@ import { NOT_HEARD, secondsLeft } from "@/lib/voice.abilities.ts";
 /** How long Record records before it stops and sends by itself. */
 export const TRY_RECORD_MS = 5000;
 const TRY_SECONDS = TRY_RECORD_MS / 1000;
+/** On this computer a try is free and works like the chat's mic: talk, then press Stop. It stops by itself after this long. */
+export const TRY_HERE_MS = 30_000;
 /** Transcripts kept side by side, to compare models. */
 export const TRY_CARDS = 2;
 const ACTION = "max-sm:min-h-11 max-sm:w-full";
@@ -37,24 +39,32 @@ export function TryListen({ target, name, disabled }: { target: SpeechModel | nu
   const [cards, setCards] = useState<{ h: TryHeard; line: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const clip = useRef<{ blob: Blob; seconds: number } | null>(null);
+  const clip = useRef<(() => Promise<Clip>) | null>(null);
   const file = useRef<HTMLInputElement>(null);
+  const [asked, setAsked] = useState<SpeechModel | null>(null); // the model a recording was started for: another one may be picked meanwhile
+  const [live, setLive] = useState(""); // the words so far
+  const here = target?.provider === HERE;
+  const to = asked ?? target;
+  useEffect(() => { if (here && !disabled) getReady(); }, [here, disabled]);
   const add = (h: TryHeard, m: SpeechModel) => setCards((c) => [{ h, line: heardLine(h, name, m) }, ...c].slice(0, TRY_CARDS));
   const mic = useMic({
-    onText: noop, maxMs: TRY_RECORD_MS, url: target ? tryListenUrl(target.provider, target.id) : undefined,
+    onText: noop, onLive: setLive, here, maxMs: here ? TRY_HERE_MS : TRY_RECORD_MS, url: to ? tryListenUrl(to.provider, to.id) : undefined,
     onHeard: (h) => {
-      if (h.clip) clip.current = { blob: h.clip, seconds: TRY_SECONDS };
-      if (target) add({ text: h.text, id: h.via ?? target.provider, model: h.model ?? target.id, ms: h.ms ?? 0, seconds: TRY_SECONDS, usd: h.usd ?? null }, target);
+      clip.current = h.clip;
+      if (asked) add({ text: h.text, id: h.via ?? asked.provider, model: h.model ?? asked.id, ms: asked.provider === HERE ? h.waitedMs : h.ms ?? 0, seconds: null, usd: h.usd ?? null }, asked);
     },
   });
-  const run = (blob: Blob, m: SpeechModel, seconds: number) => {
+  const run = (get: () => Promise<Clip>, m: SpeechModel) => {
     setBusy(true); setError(null);
-    tryListen(blob, blob.type || "audio/webm", m.provider, m.id, seconds)
+    get().then(({ blob, seconds }) => tryListen(blob, blob.type || "audio/webm", m.provider, m.id, seconds))
       .then((r) => ("text" in r ? add(r, m) : setError(tryError(r.error, r.code))), (e: unknown) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setBusy(false));
   };
   const recording = mic.state !== "idle";
-  const label = mic.state === "sending" ? "Writing it down…" : recording ? `Listening… ${secondsLeft(mic.elapsed, TRY_RECORD_MS)}` : `Record ${TRY_SECONDS} seconds`;
+  const hereNow = (recording ? asked : target)?.provider === HERE;
+  const label = mic.state === "sending" ? "Writing it down…"
+    : hereNow ? (mic.state === "recording" ? `Stop · ${fmtClock(mic.elapsed)}` : `Record up to ${TRY_HERE_MS / 1000} seconds`)
+      : recording ? `Listening… ${secondsLeft(mic.elapsed, TRY_RECORD_MS)}` : `Record ${TRY_SECONDS} seconds`;
   const off = disabled || !target || busy || recording;
   const problem = error ?? (mic.message && !recording ? tryError(mic.message, mic.code) : null);
   const again = !!clip.current && !!target && cards.length > 0 && !(cards[0]!.h.id === target.provider && cards[0]!.h.model === target.id);
@@ -62,21 +72,27 @@ export function TryListen({ target, name, disabled }: { target: SpeechModel | nu
     <div className="flex flex-col gap-3">
       {target && <Price model={target} amount={TRY_SECONDS} />}
       <div className="flex flex-col gap-2 sm:flex-row">
-        <Button type="button" className={ACTION} aria-live="polite" disabled={disabled || !target || busy || mic.state === "sending" || mic.state === "asking"} onClick={() => { setError(null); mic.toggle(); }}>
+        <Button type="button" className={`${ACTION} tabular-nums`} aria-live={hereNow ? undefined : "polite"} disabled={disabled || !target || busy || mic.state === "sending" || mic.state === "asking"} onClick={() => { setError(null); if (!recording) setAsked(target); mic.toggle(); }}>
           {busy || mic.state === "sending" ? <ActMark act="hear" className="text-current" /> : recording ? <ActMark act="speak" className="text-current" /> : <Mic aria-hidden />}{busy ? "Writing it down…" : label}
         </Button>
         <Button type="button" variant="outline" className={ACTION} disabled={off} onClick={() => file.current?.click()}><Upload aria-hidden />Upload a clip</Button>
-        {again && <Button type="button" variant="outline" className={ACTION} disabled={off} onClick={() => clip.current && run(clip.current.blob, target, clip.current.seconds)}><RotateCcw aria-hidden />Same clip with this model</Button>}
+        {again && <Button type="button" variant="outline" className={ACTION} disabled={off} onClick={() => clip.current && run(clip.current, target)}><RotateCcw aria-hidden />Same clip with this model</Button>}
         <input ref={file} type="file" accept="audio/*" className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => {
           const f = e.target.files?.[0];
           e.target.value = "";
-          if (f && target) { clip.current = { blob: f, seconds: 0 }; run(f, target, 0); }
+          if (f && target) run((clip.current = async () => ({ blob: f, seconds: 0 })), target);
         }} />
       </div>
       {problem && <p role="alert" className="break-words text-sm text-tone-danger-fg">{problem}</p>}
-      {cards.length > 0 && (
-        <ul aria-label="What was heard" aria-live="polite" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {cards.map((c, i) => (
+      {(cards.length > 0 || live) && (
+        <ul aria-label="What was heard" aria-live={live ? "off" : "polite"} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {live && (
+            <li className="flex min-w-0 flex-col gap-1 rounded-md bg-foreground/[0.04] px-3 py-2">
+              <span className="text-sm [overflow-wrap:anywhere] text-foreground">“{live}”</span>
+              <span className="text-xs text-muted-foreground">{mic.state === "sending" ? "Writing it down…" : "Listening…"}</span>
+            </li>
+          )}
+          {(live ? cards.slice(0, TRY_CARDS - 1) : cards).map((c, i) => (
             <li key={`${i}-${c.line}`} className="flex min-w-0 flex-col gap-1 rounded-md bg-foreground/[0.04] px-3 py-2">
               <span className="text-sm [overflow-wrap:anywhere] text-foreground">“{c.h.text}”</span>
               <span className="text-xs [overflow-wrap:anywhere] text-muted-foreground">{c.line}</span>

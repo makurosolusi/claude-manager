@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { getSession, loadSession } from "@/lib/api.write.ts";
+import { getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 import { liveFromSettings } from "@/lib/live.options.ts";
 import { finalWords } from "@/lib/live.transcript.ts";
-import { createServerPreview, LIVE_FALLBACK, startLivePreview } from "@/lib/live.fallback.ts";
+import { createServerPreview, LIVE_FALLBACK, startLivePreview, type LivePreview } from "@/lib/live.fallback.ts";
 import { liveWordsOn, liveWordsWanted } from "@/lib/live.words.ts";
 import { listenReady, type SpeechProviderId } from "@/lib/speech.client.ts";
 import { CONV, createVad, rmsOf, speechWindows, wavOf, type Span, type Vad } from "@/lib/conversation.vad.ts";
@@ -13,6 +13,11 @@ import { words } from "../../lang/lang.ts";
 // The chat mic: record a clip in the browser, send it to POST /api/speech/transcribe, hand back the text. Audio stays in memory.
 
 export const TRANSCRIBE_PATH = "/api/speech/transcribe";
+export const WARM_PATH = "/api/speech/warm";
+/** The owner is about to speak: this computer gets ready to listen meanwhile. Nothing waits for it; without it the first text only comes later. */
+export const getReady = (): void => {
+  sendJson("POST", WARM_PATH, {}, "*").catch((err: unknown) => console.warn("[mic] this computer was not asked to get ready", err));
+};
 /** Recording stops by itself after this long (docs/plans/speech-providers-t736.md). */
 export const MIC_MAX_MS = 300_000;
 /** Clips shorter than this are dropped: a click on and off by mistake. */
@@ -95,8 +100,11 @@ export const SPEECH_SETTINGS_HREF = "#/settings/voice?focus=speech-openai";
 type Facts = { via?: SpeechProviderId; ms?: number; model?: string; usd?: number | null };
 /** A transcript, with what the server says about it. */
 export type MicResult = ({ text: string; notice: string | null } & Facts) | { error: string; notice: string | null; code?: string };
-/** What `onHeard` gets: the transcript, what is known about it, and the clip itself (kept in memory, for a compare). */
-export interface MicHeard extends Facts { text: string; clip?: Blob }
+/** A clip and its length. */
+export interface Clip { blob: Blob; seconds: number }
+/** What `onHeard` gets: the transcript, what is known about it, how long after Stop it came, and the clip itself (kept in memory,
+ *  for a compare), cut to its speech only when asked for. */
+export interface MicHeard extends Facts { text: string; waitedMs: number; clip: () => Promise<Clip> }
 
 /** Uploads one clip (same headers as `uploadFile`: the session token and the audio type) to `url` and reads the answer. */
 export async function sendAudio(clip: Blob, seconds: number, token: string, fetcher: typeof fetch = fetch, url: string = TRANSCRIBE_PATH): Promise<MicResult> {
@@ -139,7 +147,7 @@ export function cutPcm(pcm: Float32Array, wins: readonly Span[], rate: number): 
 
 /** `clip` cut to its speech windows (`wins`, speechWindows) as WAV, so no silence reaches the listening model (T-882, T-886); the clip
  *  unchanged when it can't be decoded here. Returns the audio and its length in seconds. */
-export async function trimClip(clip: Blob, wins: readonly Span[], clipMs: number): Promise<{ blob: Blob; seconds: number }> {
+export async function trimClip(clip: Blob, wins: readonly Span[], clipMs: number): Promise<Clip> {
   try {
     const ctx = new OfflineAudioContext(1, 1, TRIM_RATE);
     const audio = await ctx.decodeAudioData(await clip.arrayBuffer());
@@ -205,13 +213,14 @@ export const stopDue = (started: number, now: number, maxMs: number = MIC_MAX_MS
 
 /** A toggle recorder: `toggle()` starts (asking for the mic the first time) and stops-and-sends; `discard()` drops the clip (Esc).
  * `maxMs` stops and sends by itself sooner (Settings › Voice › Try it); `onHeard` also gets who heard it, how fast and the clip;
- * `url` sends the clip elsewhere (a try: POST /api/speech/try/listen?id=&model=). */
-export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive }: { onText: (text: string) => void; maxMs?: number; onHeard?: (h: MicHeard) => void; url?: string; onLive?: (text: string) => void }) {
+ * `url` sends the clip elsewhere (a try: POST /api/speech/try/listen?id=&model=). A try has no live words, for it hears with the model
+ * it tries, unless that is this computer (`here`): then its words come as in the chat, from this computer or not at all. */
+export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive, here = false }: { onText: (text: string) => void; maxMs?: number; onHeard?: (h: MicHeard) => void; url?: string; onLive?: (text: string) => void; here?: boolean }) {
   const [state, setState] = useState<MicState>("idle");
   const [elapsed, setElapsed] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
   const [code, setCode] = useState<string | null>(null);
-  const rec = useRef<{ r: MediaRecorder; stream: MediaStream; started: number; keep: boolean; timers: ReturnType<typeof setInterval>[]; level: ReturnType<typeof watchLevel> } | null>(null);
+  const rec = useRef<{ r: MediaRecorder; stream: MediaStream; started: number; stopped: number | null; keep: boolean; timers: ReturnType<typeof setInterval>[]; level: ReturnType<typeof watchLevel> } | null>(null);
   const cb = useRef(onText);
   cb.current = onText;
   const liveCb = useRef(onLive);
@@ -239,6 +248,7 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive }: { o
     const cur = rec.current;
     if (!cur || cur.r.state === "inactive") return;
     cur.keep = keep;
+    cur.stopped = Date.now();
     cur.r.stop();
   };
 
@@ -247,14 +257,15 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive }: { o
     setCode(null);
     if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) { setMessage(micUnavailable()); return; }
     setState("asking");
+    if (!url || here) getReady(); // before the permission question, so it is ready when he stops talking
     if (!(await listenReady())) {
       setState("idle");
       setMessage(MIC_SAY.noKey);
       setCode("no-key");
       return;
     }
-    const browserLive = liveCb.current ? await liveFromSettings() : null; // null: no preview wanted (or the owner turned it off)
-    const openAi = browserLive !== null && url === undefined && (await liveWordsWanted()); // a try hears with the model it tries
+    const browserLive = liveCb.current && (!url || here) ? await liveFromSettings() : null; // null: no preview wanted (or the owner turned it off)
+    const relayed = browserLive !== null && (await liveWordsWanted(here ? "local" : undefined));
     if (gone.current) return;
     let stream: MediaStream;
     try {
@@ -269,21 +280,23 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive }: { o
     const r = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
     const chunks: Blob[] = [];
     const started = Date.now();
-    const cur = { r, stream, started, keep: true, timers: [] as ReturnType<typeof setInterval>[], level: watchLevel(stream, started, (vad) => live?.hear(vad)) };
-    // Live words: OpenAI's when the owner chose them, else the browser's recognition, else (missing, failing or hearing nothing) the audio so far through the transcribe route.
-    const live = browserLive ? startLivePreview({
-      live: openAi && cur.level.source ? liveWordsOn(cur.level.source) : null,
-      browser: browserLive,
-      server: (cb) => createServerPreview({ ...cb, type: r.mimeType || mime || "audio/webm", send: (clip) => previewSend(clip, (Date.now() - started) / 1000) }),
+    const cur = { r, stream, started, stopped: null as number | null, keep: true, timers: [] as ReturnType<typeof setInterval>[], level: watchLevel(stream, started, (vad) => live?.hear(vad)) };
+    // Live words: through our host when the owner chose them, else the browser's recognition, else (missing, failing or hearing nothing) the audio so far through the transcribe route.
+    // A try has nobody to fall back on: when this computer can't write them, the text comes after Stop, and that is no news.
+    const words = relayed && cur.level.source ? liveWordsOn(cur.level.source) : null;
+    const live: LivePreview | null = browserLive && (here ? words : true) ? startLivePreview({
+      live: words,
+      browser: here ? null : browserLive,
+      server: here ? null : (cb) => createServerPreview({ ...cb, type: r.mimeType || mime || "audio/webm", send: (clip) => previewSend(clip, (Date.now() - started) / 1000) }),
       onText: (t) => liveCb.current?.(t),
-      onReason: (line) => setMessage(line),
+      onReason: (line) => { if (!here) setMessage(line); },
     }) : null;
     r.ondataavailable = (e) => { if (e.data.size > 0) { chunks.push(e.data); live?.add(e.data); } };
     r.onstop = () => {
       release();
       rec.current = null;
       const ms = Date.now() - started;
-      const words = live?.stop() ?? "";
+      const shown = live?.stop() ?? "";
       const speech = cur.level.speech(ms);
       const quiet = speech?.length === 0; // the mic was read and no speech was in it: never sent (T-886)
       if (!cur.keep || ms < MIC_MIN_MS || quiet) liveCb.current?.("");
@@ -292,15 +305,22 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive }: { o
       if (quiet) { setState("idle"); setMessage(MIC_SAY.quiet); return; }
       setState("sending");
       void (async () => {
-        const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
         const whole = new Blob(chunks, { type: r.mimeType || mime });
-        const { blob: clip, seconds } = speech ? await trimClip(whole, speech, ms) : { blob: whole, seconds: ms / 1000 };
-        const spoken = await live?.final(); // all of it from the live words, or null: then the clip is written down (live.words.ts)
-        const out: MicResult = spoken ? { text: spoken, notice: null, via: live?.by } : await sendAudio(clip, seconds, token, fetch, to.current);
+        let cut: Promise<Clip> | null = null;
+        const clip = () => (cut ??= speech ? trimClip(whole, speech, ms) : Promise.resolve({ blob: whole, seconds: ms / 1000 }));
+        // Asked first, so words that are here never wait for the clip to be decoded. Null: they are not all of it, and the clip is written down (live.words.ts).
+        const spoken = await live?.final();
+        let out: MicResult;
+        if (spoken && (!here || live?.by === "local")) out = { text: spoken, notice: null, via: live?.by };
+        else {
+          const { blob, seconds } = await clip();
+          out = await sendAudio(blob, seconds, (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "", fetch, to.current);
+        }
+        const waitedMs = Date.now() - (cur.stopped ?? started + ms);
         setState("idle");
         liveCb.current?.(""); // the server's text (or, failing that, the live words) takes the live words' place
-        const final = finalWords(out, words);
-        if ("text" in out) { cb.current(final ?? out.text); heard.current?.({ text: out.text, via: out.via, ms: out.ms, model: out.model, usd: out.usd, clip }); }
+        const final = finalWords(out, shown);
+        if ("text" in out) { cb.current(final ?? out.text); heard.current?.({ text: out.text, via: out.via, ms: out.ms, model: out.model, usd: out.usd, waitedMs, clip }); }
         else if (final) cb.current(final);
         setMessage("error" in out ? out.error : out.notice);
         setCode("error" in out ? out.code ?? null : null);

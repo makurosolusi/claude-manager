@@ -230,10 +230,10 @@ export function createLiveWords({ tap, writer = "openai", wire = openWire, token
 }
 
 let writer: LiveWriterId | null = null; // who the settings named last
-/** Someone other than the browser writes the live words, and they did not fail just now. */
-export async function liveWordsWanted(): Promise<boolean> {
+/** Someone other than the browser writes the live words (`only`: that one and nobody else), and they did not fail just now. */
+export async function liveWordsWanted(only?: LiveWriterId): Promise<boolean> {
   writer = await relayedLive();
-  return writer !== null && Date.now() >= restUntil;
+  return writer !== null && (!only || writer === only) && Date.now() >= restUntil;
 }
 /** Live words on the open mic's node, after `liveWordsWanted` said yes. */
 export const liveWordsOn = (source: AudioNode): LiveWords => createLiveWords({ tap: tapOf(source), writer: writer ?? undefined });

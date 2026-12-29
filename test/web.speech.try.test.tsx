@@ -22,6 +22,12 @@ describe("the try itself", () => {
     }
   });
 
+  test("this computer: up to 30 seconds, free, and the time is not read out every second", () => {
+    const here = renderToStaticMarkup(createElement(TryListen, { target: { ...TURBO, id: "here", provider: "local", price: null }, name, disabled: false }));
+    expect(here).toMatch(/<button(?![^>]*(?:disabled=""|aria-live))[^>]*class="[^"]*max-sm:min-h-11 max-sm:w-full[^"]*"[^>]*>.*?Record up to 30 seconds<\/button>/);
+    expect(here).not.toContain("Record 5 seconds");
+  });
+
   test("a transcript card says who heard it, the model, how long and the cost in words", () => {
     expect(heardLine({ text: "Halo", id: "openai", model: TURBO.id, ms: 600, seconds: 5, usd: 0.0001 }, name, TURBO)).toBe("OpenAI · Whisper Large v3 Turbo · 0.6 s · $0.0001");
     expect(heardLine({ text: "Halo", id: "openai", model: TURBO.id, ms: 600, seconds: 5, usd: null }, name, TURBO)).toBe("OpenAI · Whisper Large v3 Turbo · 0.6 s · free tier");
