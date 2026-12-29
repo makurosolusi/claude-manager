@@ -138,11 +138,14 @@ final class Watched {
   var found: AXUIElement?
   /// Found once: the scroll bars that would move, and what says whether the target is selected.
   private var barX: AXUIElement?, barY: AXUIElement?, chosen: AXUIElement?
+  /// Of a drag into another window: it is asked instead.
+  private let crossing: CrossingWatch?
 
   /// `check` throws when the watch has to end. It is asked before each read, so that a slow program cannot hold it for several.
-  init(_ want: Want, of: Subject, calls: WitnessCalls, ledgers: Ledgers, check: @escaping () throws -> Void) throws {
-    self.want = want; self.of = of; self.calls = calls; self.ledgers = ledgers; self.check = check
+  init(_ want: Want, of: Subject, calls: WitnessCalls, ledgers: Ledgers, crossing: CrossingWatch? = nil, check: @escaping () throws -> Void) throws {
+    self.crossing = crossing; self.want = want; self.of = of; self.calls = calls; self.ledgers = ledgers; self.check = check
     beforeNs = nowNs()
+    if crossing != nil { return }
     if wantsPicture { pointer = calls.pointer(); active = calls.active() }
     if case let .scroll(x, y) = want, let el = of.el {
       if x { barX = bar(kAXHorizontalScrollBarAttribute, el) }
@@ -156,6 +159,7 @@ final class Watched {
   /// `left`: false when the step provably never went out.
   func verdict(left: Bool) throws -> Verdict {
     guard left else { return .failed }
+    if let crossing { return try crossing.verdict(ledgers) }
     let verdict = try ledgers.use(of.window, of.pid) { ledger in
       ledger.see(at: beforeNs, before)
       ledger.step(at: nowNs())

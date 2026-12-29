@@ -60,20 +60,32 @@ struct Named {
 struct Wish {
   /// `any`: only whether it is there counts, so one of several is enough and a beginning will do.
   let named: [Named], wait: Int, scroll: Bool, gone: Bool, any: Bool, pid: Int?
+  /// The other end of a drag, when it lies in a place of its own. Without a name it is the middle of that window.
+  struct End { let on: On, named: Named? }
+  let end: End?
+  /// The end alone, for the time that is left.
+  init(end: Named, wait: Int, scroll: Bool) { named = [end]; self.wait = wait; self.scroll = scroll; gone = false; any = false; pid = nil; self.end = nil }
   init(_ v: Json) throws {
     var one = try Named(v["named"])
     if let given = v["for"] {
       guard let use = (given as? String).flatMap(Use.init) else { throw bad("for is \(Use.allCases.map(\.rawValue).joined(separator: ", ")).") }
       one.use = use
     }
-    named = try [one] + (v["to"] == nil ? [] : [Named(v["to"])])
+    if let on = try On(v["toOn"]) {
+      end = End(on: on, named: boolean((v["to"] as? Json)?["middle"]) == true ? nil : try Named(v["to"]))
+      named = [one]
+    } else {
+      end = nil
+      named = try [one] + (v["to"] == nil ? [] : [Named(v["to"])])
+    }
     guard let wait = integer(v["wait"]), (0...2_500).contains(wait) else { throw bad("wait is 0 to 2500 milliseconds.") }
     guard let scroll = boolean(v["scroll"]) else { throw bad("scroll is true or false.") }
     guard v["gone"] == nil || boolean(v["gone"]) != nil, v["pid"] == nil || integer(v["pid"]) != nil else { throw bad("gone is true or false, pid a number.") }
     guard v["any"] == nil || boolean(v["any"]) != nil else { throw bad("any is true or false.") }
     self.wait = wait; self.scroll = scroll; gone = boolean(v["gone"]) ?? false; any = boolean(v["any"]) ?? false; pid = integer(v["pid"])
-    if gone && named.count > 1 { throw bad("Only one element can be waited for until it is gone.") }
-    if any && (gone || scroll || named.count > 1) { throw bad("any is only for waiting until one element is there.") } // never for a step that presses
+    let both = named.count > 1 || end != nil
+    if gone && both { throw bad("Only one element can be waited for until it is gone.") }
+    if any && (gone || scroll || both) { throw bad("any is only for waiting until one element is there.") } // never for a step that presses
   }
 }
 

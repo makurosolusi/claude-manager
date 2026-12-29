@@ -378,7 +378,37 @@ private func goalCases() {
     ("in view", shows(.inView, .inView(true)) == .done(.goal)), ("not in view", shows(.inView, .inView(false)) == .other), ("nobody says", shows(.inView, nil) == .sent)])
 }
 
+/// A drag into another window. `world`: what is to be seen so many ms after it was let go.
+private func crossingCases() {
+  typealias Kind = Crossing.Kind
+  let list = [Kind(role: "AXRow", name: "Old.txt"): 1, Kind(role: "AXStaticText", name: "12:00"): 1]
+  func both(_ change: (inout Crossing) -> Void = { _ in }) -> Crossing {
+    var c = Crossing(startThere: true, start: button, holds: list, window: window, tiles: tiles())
+    change(&c)
+    return c
+  }
+  func go(_ before: Crossing = both(), marked: [CGRect] = [], _ world: (Int) -> Crossing) -> (verdict: Verdict, ms: Int) {
+    var ledger = Stillness(), now = ns(1_000_000)
+    let zero = now
+    ledger.see(at: zero - 1, Witness(window: before.window, tiles: before.tiles)); ledger.step(at: zero)
+    let verdict = crossed(before, marked: marked, &ledger, now: { now }, sleep: { now += $0 }, look: { _ in world(Int((now - zero) / 1_000_000)) })
+    return (verdict, Int((now - zero) / 1_000_000))
+  }
+  let new = Kind(role: "AXRow", name: "Report.txt"), arrived = both { $0.holds?[new] = 1 }, lit = both { $0.tiles = tiles([other: 1]) }
+  let there = go { _ in arrived }
+  check("42 what tells that a dragged thing arrived", [("a new row", there.verdict == .done(.arrived)), ("not before anything stands, but at \(there.ms)", there.ms >= 1_100), ("gone from the start", go { _ in both { $0.startThere = false } }.verdict == .done(.targetGone)),
+    ("the start is elsewhere", go { _ in both { $0.start = button.offsetBy(dx: 60, dy: 0) } }.verdict == .done(.moved)), ("a longer text", go(both { $0.count = 3 }) { _ in both { $0.count = 40 } }.verdict == .done(.text)),
+    ("a picture that stands", go { _ in lit }.verdict == .done(.picture)), ("it comes a second late", go { $0 < 1_000 ? both() : arrived }.verdict == .done(.arrived))])
+  let flies = go { $0 < 900 ? lit : both() }
+  check("43 a refused drag is never done", [("nothing changed", go { _ in both() }.verdict == .sent), ("it flies back", flies.verdict == .sent), ("it showed there and left", go { $0 < 700 ? arrived : both() }.verdict == .sent),
+    ("a message comes up", go { _ in both { $0.asks = true; $0.holds?[Kind(role: "AXButton", name: "OK")] = 1; $0.tiles = tiles([other: 1]) } }.verdict == .sent)])
+  let spot = CGRect(x: window.minX, y: window.minY, width: window.width, height: window.height)
+  check("44 what else changes there tells nothing", [("the clock as a text", go { _ in both { $0.holds?[Kind(role: "AXStaticText", name: "12:00")] = nil; $0.holds?[Kind(role: "AXStaticText", name: "12:01")] = 1 } }.verdict == .sent),
+    ("what the pointer lights up", go(marked: [spot]) { _ in lit }.verdict == .sent), ("a picture that never stands", go { ms in both { $0.tiles = tiles([clock: ms / 100]) } }.verdict == .sent),
+    ("nothing was read", go { _ in Crossing() }.verdict == .sent), ("the window has another size", go { _ in both { $0.window = window.insetBy(dx: 0, dy: 20); $0.tiles = tiles([other: 1]) } }.verdict == .sent)])
+}
+
 func judgeTest() -> Never {
-  goalCases(); strongCases(); pictureCases(); ledgerCases(); lookingOnCases(); rowCases(); shadeCases(); drawnCases(); slowCases()
+  crossingCases(); goalCases();strongCases(); pictureCases(); ledgerCases(); lookingOnCases(); rowCases(); shadeCases(); drawnCases(); slowCases()
   exit(failed ? 1 : 0)
 }

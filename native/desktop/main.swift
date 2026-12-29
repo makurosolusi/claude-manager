@@ -439,7 +439,7 @@ final class Helper {
     }
     var over = false
     do {
-      try hands.perform(act, at: look.at, to: look.to, run: run, again: again, still: { if before == nil { before = try watch(act) }; try still(dragging: $0) }, waits: { try eyes.waits() }, field: Field(ready: inField),
+      try hands.perform(act, at: look.at, to: look.to, run: run, again: again, still: { if before == nil { before = try watch(act) }; try still(dragging: $0) }, waits: { try eyes.waits() }, restMs: look.json["end"] == nil ? 0 : dropRestMs, field: Field(ready: inField),
                         pen: Pen(lines: look.lines, gapMs: gap, start: { try still(dragging: false, at: $0) }))
       over = true
       guard let before else { throw Refused(.helper, "The step was sent, but nothing was read before it.") }

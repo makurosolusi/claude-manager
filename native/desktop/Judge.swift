@@ -123,7 +123,7 @@ enum Verdict: Equatable { case done(Proof), sent, other, failed }
 /// What told that a step is done. The first in this order is named; from `picture` on they are weak.
 enum Proof: String, CaseIterable {
   case windowGone = "window-gone", targetGone = "target-gone", newWindow = "new-window"
-  case state, keys, text, caret, clipboard, bar, moved, goal, picture, title, size, name
+  case state, keys, text, caret, clipboard, bar, moved, goal, arrived, picture, title, size, name
 }
 
 /// A change that can also come by itself, as of a clock. It counts only where that part of the window is known to stand still.
@@ -244,7 +244,7 @@ private extension Want {
       return (!x || differs(old.barX, new.barX)) && (!y || differs(old.barY, new.barY))
     case .moved: return differs(old.target, new.target)
     case .goal: return reached(old, new) == true
-    case .picture, .title, .size, .name: return false
+    case .arrived, .picture, .title, .size, .name: return false
     }
   }
 
@@ -454,6 +454,55 @@ func watched(_ want: Want, _ before: Witness, left: Bool, _ ledger: inout Stilln
     let waits = weakChanges(want, before, after).contains { ledger.standing($0, last: end) == .notYet }, over = now()
     guard waits || over < end else { return verdict }
     let next = waits ? began + betweenNs : min(end, began + betweenNs)
+    if next > over { try sleep(next - over) }
+  }
+}
+
+// MARK: a drag from one window into another
+
+/// What was read of both windows. nil: not read, and that is never a change.
+struct Crossing {
+  struct Kind: Hashable { let role: String, name: String }
+  /// Of what is dragged.
+  var startThere: Bool?, start: CGRect?
+  /// How many of each the end's window holds.
+  var holds: [Kind: Int]?
+  /// It shows a question or a message of its own, which may as well say that it takes nothing.
+  var asks = false
+  /// The length of the text it was let go on.
+  var count: Int?
+  var window: CGRect?, tiles: Tiles?
+}
+
+/// The picture of the start tells nothing, since a refused thing flies back there. `marked`: where the pointer itself lights something up.
+/// `stood`: whether that square changed by the step and stands since.
+func judge(_ old: Crossing, _ new: Crossing, marked: [CGRect], stood: (Int) -> Bool) -> Verdict {
+  if old.startThere == true && new.startThere == false { return .done(.targetGone) }
+  if differs(old.start, new.start) { return .done(.moved) }
+  if new.asks { return .sent }
+  if let was = old.count, let now = new.count, now > was { return .done(.text) }
+  if let was = old.holds, let now = new.holds {
+    // A clock shows another text in the same place: only one more of its role has arrived.
+    func all(_ role: String, _ of: [Crossing.Kind: Int]) -> Int { of.reduce(0) { $0 + ($1.key.role == role ? $1.value : 0) } }
+    if now.contains(where: { $0.value > was[$0.key] ?? 0 && all($0.key.role, now) > all($0.key.role, was) }) { return .done(.arrived) }
+  }
+  guard let was = old.tiles, let now = new.tiles, was.fits(now), let window = old.window, new.window?.size == window.size else { return .sent }
+  let reach = ringPt + window.width / CGFloat(now.width), hidden = marked.compactMap { now.under($0.insetBy(dx: -reach, dy: -reach), in: window) }
+  return now.parts.indices.contains { i in !Tiles.same(was.parts[i], now.parts[i]) && !hidden.contains { $0.has(i) } && stood(i) } ? .done(.picture) : .sent
+}
+
+/// Decides only once nothing can be flying any more, by what stands then. The ledger is that of the end's window, and was told of the release.
+/// `whole`: before that only the picture is needed.
+func crossed(_ before: Crossing, marked: [CGRect], _ ledger: inout Stillness, now: () -> UInt64, sleep: (UInt64) throws -> Void, look: (_ whole: Bool) throws -> Crossing) rethrows -> Verdict {
+  let out = now(), settled = out + Stillness.stillNs, last = settled + Stillness.effectNs
+  while true {
+    let began = now(), after = try look(began >= settled)
+    ledger.see(at: began, Witness(window: after.window, tiles: after.tiles))
+    if began >= settled {
+      let verdict = judge(before, after, marked: marked) { ledger.proven(.tile($0), at: .max) || ledger.standing(.tile($0), last: out + Stillness.effectNs) == .stood }
+      if verdict != .sent || began >= last { return verdict }
+    }
+    let next = began + LookingOn.everyNs, over = now()
     if next > over { try sleep(next - over) }
   }
 }

@@ -131,10 +131,14 @@ class Eyes {
     var picture: Shot?, whole: Shot?
     /// Made of a pinned window: good only for steps behind.
     let behind: Bool
+    /// The last node is the end of a drag, in a place of its own.
+    var drop: DropEnd?
   }
+  /// That end as the last full look judged it. `over`: the windows above it that let the pointer through.
+  private struct Far { let front: Front, point: CGPoint, over: Set<CGWindowID>, across: Bool }
   /// What the last full look judged. `hit` is what macOS named at the point, `e` what gets pressed, `drop` the end of a drag; for keys only
   /// `keyed` and `command` count, and `e` is the window when a shortcut goes to it because nothing in it has the keyboard.
-  private struct Judged { var hit: AXUIElement?, e: Element?, point = CGPoint.zero, keyed: Keyed?, command: Command?, called = Called(), drop: Element? }
+  private struct Judged { var hit: AXUIElement?, e: Element?, point = CGPoint.zero, keyed: Keyed?, command: Command?, called = Called(), drop: Element?, far: Far? }
   private let camera: Camera, fields = SecureFields(), lock = NSLock()
   /// The agent's own look and the last one of `find`, each with its own id. What forgets one forgets both.
   private var kept: Kept?, found: Kept?, judged = Judged(), judgedIn: Front? // the last two belong to the work queue
@@ -163,9 +167,9 @@ class Eyes {
   func lookNoMore() { looker.end() }
 
   /// Before anything in the window is read: a Chrome-like program is asked for all of its tree, and behind others for the newest one.
-  private func prepare(_ front: Front) throws {
+  private func prepare(_ front: Front, behind: Bool = false) throws {
     try world.whole.ask(front.host, may: may)
-    if pin != nil, world.whole.isChromeLike(front.pid) { refresh(front.pid, window: front.frame) }
+    if pin != nil || behind, world.whole.isChromeLike(front.pid) { refresh(front.pid, window: front.frame) }
   }
 
   /// Something stopped us: the agent must look again.
@@ -294,9 +298,19 @@ class Eyes {
 
   /// The elements with these names, as a look of its own; `{}` when something was to be gone and is.
   func find(_ wish: Wish, check: @escaping () throws -> Void) throws -> Json {
-    guard let (place, hits) = try searchWhole(wish, sight(), asked: world.whole.asked, check: check) else { return [:] }
+    if wish.end != nil, pin != nil { throw frontOnly }
+    let began = nowNs()
+    guard var (place, hits) = try searchWhole(wish, sight(), asked: world.whole.asked, check: check) else { return [:] }
+    var drop: DropEnd?
+    if let end = wish.end {
+      let left = wish.wait - min(wish.wait, Int((nowNs() - began) / 1_000_000)), across = on?.zone != end.on.zone || place.pid != end.on.pid || place.windowId != end.on.windowId
+      do {
+        let (hit, frame) = try findEnd(end, wait: left, scroll: wish.scroll, start: across ? nil : hits[0], check: check)
+        hits.append(hit); drop = DropEnd(on: end.on, frame: frame, middle: end.named == nil, across: across)
+      } catch var e as Refused { e.second = true; throw e }
+    }
     let snap = Kept(id: UUID().uuidString.lowercased(), pid: place.pid, windowId: place.windowId, frame: place.frame, displays: Display.all(),
-                    nodes: hits.map { ($0.el, $0.role, $0.called, $0.frame) }, behind: pin != nil)
+                    nodes: hits.map { ($0.el, $0.role, $0.called, $0.frame) }, behind: pin != nil, drop: drop)
     // The brake is asked under the lock: what stops us also forgets, and it must not come between the two.
     lock.lock(); defer { lock.unlock() }
     try check()
@@ -331,6 +345,65 @@ class Eyes {
       try reader.document(in: front.window, frame: front.frame, focus: focus)
     }, lacks: { $0?.kids.isEmpty != false })
     return try reader.read([document ?? reader.writing(focus) ?? answered { tree.read(front.window) }].compactMap { $0 })
+  }
+
+  // MARK: the end of a drag in a place of its own (Across.swift)
+
+  /// `start`: what is dragged, when it lies in the same place. Also answers the frame of the end's window.
+  private func findEnd(_ end: Wish.End, wait: Int, scroll: Bool, start: Seen?, check: @escaping () throws -> Void) throws -> (Seen, CGRect) {
+    let front = try DropEnd.front(end.on)
+    guard let named = end.named else {
+      guard front.zone == nil || front.zone == .desktop else { throw bad("Name what the drag ends on.") }
+      try prepare(front, behind: true)
+      guard let (part, under) = try middle(front, start: start?.frame) else { throw covered }
+      return (Seen(el: front.window, role: kAXWindowRole, subrole: "", name: front.title, frame: part, secure: under.secure, enabled: true, on: nil, inside: nil, first: false), front.frame)
+    }
+    let sight = EndSight(of: ScreenSight(pin: front.zone == nil ? Pin(pid: front.pid, windowId: front.id) : nil, on: front.zone == nil ? nil : end.on, prepare: { [unowned self] in try prepare($0, behind: true) }, may: may) { [unowned self] seen, _, _ in
+      ((try? reach(seen.el, seen.frame) { try endTop($0, front) }) ?? nil) != nil
+    })
+    guard let (place, hits) = try searchWhole(Wish(end: named, wait: wait, scroll: scroll), sight, asked: world.whole.asked, check: check) else { throw changed }
+    if let start, CFEqual(start.el, hits[0].el) { throw bad("Both ends are the same element.") }
+    return (hits[0], place.frame)
+  }
+
+  /// The free part of a window, and what lies in the middle of it. Nil: it is covered.
+  private func middle(_ end: Front, start: CGRect?) throws -> (part: CGRect, under: Element)? {
+    guard let part = freePart(of: end, start: start), let hit = try endTop(CGPoint(x: part.midX, y: part.midY), end), !takesDrops(hit, in: end) else { return nil }
+    return Element(hit).map { (part, $0) }
+  }
+
+  /// What a thing let go here would fall on; nil when that is nothing of the end's window or place.
+  private func endTop(_ p: CGPoint, _ end: Front) throws -> AXUIElement? {
+    guard Display.all().contains(where: { $0.frame.contains(p) }) else { return nil }
+    let over = windowsOver(end).filter { $0.frame.contains(p) }
+    if over.contains(where: { isNever(pid: $0.pid, owner: $0.owner, title: $0.title) }) { throw end.zone == nil ? neverTouch : changed }
+    guard let hit = try? hit(p) else { return nil }
+    if end.zone != nil { return end.holds(hit) ? hit : nil }
+    // What floats may let the pointer through, as the clear window of the Dock: macOS names what lies under it then. A window beside this one does not.
+    guard let own = windows().first(where: { $0.id == end.id }), !over.contains(where: { $0.layer <= own.layer && $0.pid != end.pid }) else { return nil }
+    return axElement(axValue(hit, kAXWindowAttribute)).map { CFEqual($0, end.window) } == true || ancestors(hit).contains { CFEqual($0, end.window) } ? hit : nil
+  }
+
+  /// The end anew, right before the step.
+  private func find(_ place: Place, _ end: DropEnd, _ snap: Kept) throws -> (front: Front, e: Element, point: CGPoint, secure: Bool, called: Called) {
+    guard case .ref(1) = place else { throw bad("This drag ends at element 1.") }
+    let front = try end.front(), n = snap.nodes[1]
+    try prepare(front, behind: true)
+    if end.middle {
+      guard let (part, under) = try middle(front, start: end.across ? nil : snap.nodes[0].frame), near(part, n.frame), let e = Element(front.window) else { throw changed }
+      return (front, e, CGPoint(x: part.midX, y: part.midY), under.secure, Called())
+    }
+    guard let e = front.reading().read(n.el), let f = e.frame, e.role == n.role, near(f, n.frame), n.called.stands(e),
+          let point = try reach(n.el, f, top: { try endTop($0, front) }), let under = try endTop(point, front).flatMap(Element.init) else { throw changed }
+    return (front, e, point, e.secure || under.secure, n.called)
+  }
+
+  /// The quick look at the end: the same window at the same place, and nothing over it that was not there. The picture of what is dragged is.
+  private func stillEnd(_ end: DropEnd, dragging: Bool) throws {
+    guard let far = judged.far else { throw changed }
+    let front = try end.front(), picture = Int(CGWindowLevelForKey(.draggingWindow))
+    guard !windowsOver(front).contains(where: { $0.frame.contains(far.point) && !far.over.contains($0.id) && !(dragging && $0.layer == picture) }) else { throw changed }
+    if !dragging { guard try endTop(far.point, front) != nil else { throw changed } }
   }
 
   // MARK: probe
@@ -398,7 +471,20 @@ class Eyes {
       judged = Judged(hit: hit.under, e: hit.e, point: hit.point, called: hit.called); main = hit.e
       at = hit.point; secure = secure || hit.secure
       json["target"] = try target(hit.e, front, secure: secure, called: hit.called); places.append(rect(hit.e.frame ?? .zero))
-      if let q = act.to {
+      if let q = act.to, let end = snap.drop {
+        guard case .ref(0)? = act.at else { throw bad("This drag begins at element 0.") }
+        let drop = try find(q, end, snap), far = drop.front
+        judged.drop = drop.e; to = drop.point; secure = secure || drop.secure
+        judged.far = Far(front: far, point: drop.point, over: Set(windowsOver(far).filter { $0.frame.contains(drop.point) }.map(\.id)), across: end.across)
+        json["to"] = end.middle ? windowTarget(drop.e, far.title, secure: drop.secure).merging(["role": kAXWindowRole]) { $1 } : try target(drop.e, far, secure: drop.secure, called: drop.called)
+        places += [rect(drop.e.frame ?? .zero), rect(far.frame)]
+        if end.across {
+          let whose = far.zone == .menubar ? far.iconProgram(drop.e.el) : Running(pid: far.pid, app: far.app, bundleId: far.bundleId)
+          guard let whose else { throw changed }
+          json["end"] = whose.json.merging(["title": far.title, "windowId": Int(far.id)]) { $1 }
+          if let category = world.places.category(whose.pid) { json["category"] = clean(category) }
+        }
+      } else if let q = act.to {
         let drop = try find(q, snap, front)
         judged.drop = drop.e; to = drop.point; secure = secure || drop.secure
         json["to"] = try target(drop.e, front, secure: drop.secure, called: drop.called); places.append(rect(drop.e.frame ?? .zero))
@@ -429,9 +515,11 @@ class Eyes {
       }
     }
 
-    for e in [main, judged.drop].compactMap({ $0 }) where front.isForbidden(e.el, role: e.role) { throw neverTouch }
+    let ending = judged.far?.front ?? front
+    for (e, at) in [(main, front), (judged.drop, ending)] { if let e, at.isForbidden(e.el, role: e.role) { throw neverTouch } }
     // Of a drag it counts what the thing is dropped on.
-    if let e = act.verb == .drag ? judged.drop : main, front.zone == .dock, e.role == dockItemRole { json["opens"] = try iconOpens(e) }
+    if let e = act.verb == .drag ? judged.drop : main, ending.zone == .dock, e.role == dockItemRole { json["opens"] = try iconOpens(e) }
+    if snap.drop?.middle != true, let e = judged.drop, let opens = try programOpens(e.el, in: ending) { json["opens"] = opens }
     if front.zone == .menubar, let e = main {
       guard let app = front.iconProgram(e.el) else { throw changed }
       json.merge(app.json) { $1 }
@@ -442,7 +530,9 @@ class Eyes {
 
     let (hash, around) = try hashesOf(json, ["snap": snap.id, "act": act.raw, "places": places, "window": Int(front.id)])
     json["hash"] = hash; json["around"] = around
-    json["spot"] = spotOf(window: front.id, front.frame, role: main?.role ?? "", subrole: main?.subrole ?? "", frame: main?.frame)
+    var spot = spotOf(window: front.id, front.frame, role: main?.role ?? "", subrole: main?.subrole ?? "", frame: main?.frame)
+    if let far = judged.far, far.across, let e = judged.drop { spot += spotOf(window: far.front.id, far.front.frame, role: e.role, subrole: e.subrole, frame: e.frame) }
+    json["spot"] = spot
     return Look(hash: hash, around: around, json: json, secure: secure, at: at, to: to, lines: lines)
   }
 
@@ -475,6 +565,7 @@ class Eyes {
     let gets = newestKeys(behind: pin != nil, chromeLike: { world.whole.isChromeLike(front.pid) }, refresh: { refresh(front.pid, window: front.frame) }) { keys(front) }
     let focus = element(gets)
     do { if try secureInputOn() || isSecret([focus ?? judged.keyed?.el]) { throw passwordField } } catch let e as Refused where dragging && e.code == .helper {} // no key goes out
+    if let end = snap.drop, act.verb == .drag { try stillEnd(end, dragging: dragging) }
     if dragging {
       if act.verb == .scroll, let start { try noneOver(start, snap) } // what is scrolled moves, the pointer does not
       return
@@ -549,7 +640,11 @@ class Eyes {
       Late.note(AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(front.pid), Float(window.midX), Float(window.midY), &hit))
     }, tiles: glance)
     let web = act.verb == .scroll && !behind && target.map { rolesUp($0).contains { $0.role == "AXWebArea" } } == true
-    return try Watched(Want(act), of: Subject(pid: host, window: front.id, el: act.verb == .choose ? nil : target, web: web, behind: behind, entered: entered?.window == front.id ? entered?.el : nil), calls: calls, ledgers: ledgers, check: check)
+    var crossing: CrossingWatch?
+    if act.verb == .drag, let far = judged.far, far.across, let drop = judged.drop, let start = target {
+      crossing = try CrossingWatch(start: start, in: front.id, end: far.front, drop: drop, at: far.point, calls: calls, check: check)
+    }
+    return try Watched(Want(act), of: Subject(pid: host, window: front.id, el: act.verb == .choose ? nil : target, web: web, behind: behind, entered: entered?.window == front.id ? entered?.el : nil), calls: calls, ledgers: ledgers, crossing: crossing, check: check)
   }
 
   // MARK: fill
@@ -633,10 +728,13 @@ class Eyes {
 
   /// Where on the element a press reaches it; nil when something else covers it everywhere we try. `parts` as in `lies`.
   private func reach(_ el: AXUIElement, _ frame: CGRect, _ snap: Kept, _ front: Front, parts: Bool = false) throws -> CGPoint? {
+    try reach(el, frame, parts: parts) { try top($0, snap, front) }
+  }
+  private func reach(_ el: AXUIElement, _ frame: CGRect, parts: Bool = false, top: (CGPoint) throws -> AXUIElement?) throws -> CGPoint? {
     // macOS may name a part of the element we want, or the group it is in. Anything else covers it there.
     let around = ancestors(el)
     return try pressPoint(frame, role: roleOf(el)) { p in
-      guard let hit = try top(p, snap, front) else { return .other }
+      guard let hit = try top(p) else { return .other }
       return reached(el, by: hit, around: around, parts: parts)
     }
   }

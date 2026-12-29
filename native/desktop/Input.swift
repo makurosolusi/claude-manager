@@ -122,7 +122,8 @@ final class Hands {
 
   /// Does the action. `again` looks at the whole target once more, which is slow; `still` is the quick look right before a press or
   /// a key, and with true while a drag is under way; `waits` looks at the end of a drag that pauses over it. All throw when something changed.
-  func perform(_ act: Act, at: CGPoint?, to: CGPoint?, run: Run, again: () throws -> Void, still: (_ dragging: Bool) throws -> Void, waits: () throws -> Void = {}, field: Field? = nil, pen: Pen? = nil) throws {
+  /// `restMs`: how long a drag stays over its end in any case.
+  func perform(_ act: Act, at: CGPoint?, to: CGPoint?, run: Run, again: () throws -> Void, still: (_ dragging: Bool) throws -> Void, waits: () throws -> Void = {}, restMs: Int = 0, field: Field? = nil, pen: Pen? = nil) throws {
     typed = 0; began = false
     defer { release() }
     switch act.verb {
@@ -148,8 +149,8 @@ final class Hands {
         if i % 5 == 0 { try still(true) }
         try send(run) { dragged(to: CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t), flags: act.hold) }
       }
-      if let ms = act.pauseMs {
-        let over = nowNs() + UInt64(ms) * 1_000_000
+      if act.pauseMs != nil || restMs > 0 {
+        let ms = (act.pauseMs ?? 0) + restMs, over = nowNs() + UInt64(ms) * 1_000_000
         while nowNs() < over { try still(true); try waits(); try pause(min(40, ms), run) }
         try waits()
       }
