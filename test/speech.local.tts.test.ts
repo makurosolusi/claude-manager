@@ -38,6 +38,7 @@ function setup(o: Partial<TtsDeps> & { sound?: (text: string) => Float32Array; g
       await Bun.sleep(5);
       return o.load ? o.load(files) : voice;
     },
+    ...(o.freeAfterMs === undefined ? {} : { freeAfterMs: o.freeAfterMs }),
   });
   return { speaker, seen, voice };
 }
@@ -262,6 +263,28 @@ test("after a hang-up no further piece is said and the next caller is served", a
   expect(await first).toBe(why);
   expect((await second).status).toBe(200);
   expect(seen.said.map((s) => s.text)).toEqual([THREE[0]!, "dua"]);
+});
+
+test("a voice nobody used for a while leaves the memory, never under a sentence or one that waits; the next one loads it again", async () => {
+  let gate = Promise.withResolvers<void>();
+  const { speaker, seen } = setup({ freeAfterMs: 20, gate: () => gate.promise });
+  const first = speaker.speak(ask({ input: "satu" }));
+  const second = speaker.speak(ask({ input: "dua" }));
+  await until(() => seen.said.length === 1);
+  await Bun.sleep(40);
+  expect(seen.closed).toBe(0); // one is spoken, one waits
+  gate.resolve();
+  gate = Promise.withResolvers<void>();
+  await first;
+  await until(() => seen.said.length === 2);
+  await Bun.sleep(40);
+  expect([seen.closed, seen.loads]).toEqual([0, 1]);
+  gate.resolve();
+  await second;
+  expect(seen.closed).toBe(0);
+  await until(() => seen.closed === 1);
+  expect((await speaker.speak(ask({ input: "tiga" }))).status).toBe(200);
+  expect(seen.loads).toBe(2);
 });
 
 test("close waits for the sentence, frees the voice once, and harms nothing otherwise", async () => {

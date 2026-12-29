@@ -16,6 +16,7 @@ const STEPS = 5;
 const PIECE_CHARS = 160;
 /** What the addon itself leaves between its parts. */
 const PAUSE_SECONDS = 0.3;
+const FREE_AFTER_MS = 60_000;
 const SAYABLE = /[\p{L}\p{N}]/u;
 
 export interface Voice {
@@ -27,6 +28,8 @@ export interface Voice {
 export interface TtsDeps {
   files(signal: AbortSignal): Promise<Record<string, string>>;
   load(files: Record<string, string>): Promise<Voice>;
+  /** The voice leaves the memory after this long without a sentence. */
+  freeAfterMs: number;
 }
 
 // A native library is loaded once in a process, so what it gave is kept for the next voice.
@@ -139,9 +142,10 @@ function joined(sounds: Float32Array[]): Float32Array {
 const broken = (what: string, err: unknown) => new EngineError(500, `The voice on this computer ${what} (${(err as Error).name}).`);
 
 export function createSpeaker(deps: Pick<TtsDeps, "files"> & Partial<TtsDeps>): Speaker {
-  const d: TtsDeps = { load: loadVoice, ...deps };
+  const d: TtsDeps = { load: loadVoice, freeAfterMs: FREE_AFTER_MS, ...deps };
   let voice: Voice | null = null;
   let last: Promise<unknown> = Promise.resolve();
+  let rest: ReturnType<typeof setTimeout> | undefined;
 
   function drop(): void {
     const held = voice;
@@ -154,11 +158,17 @@ export function createSpeaker(deps: Pick<TtsDeps, "files"> & Partial<TtsDeps>): 
     const before = last;
     const turn = Promise.withResolvers<void>();
     last = turn.promise;
+    clearTimeout(rest);
     try {
       await untilAborted(before, signal);
       return await job();
     } finally {
-      void before.then(() => turn.resolve());
+      void before.then(() => {
+        turn.resolve();
+        if (last !== turn.promise) return; // somebody still waits for the voice
+        rest = setTimeout(drop, d.freeAfterMs);
+        rest.unref();
+      });
     }
   }
 
@@ -207,6 +217,9 @@ export function createSpeaker(deps: Pick<TtsDeps, "files"> & Partial<TtsDeps>): 
       return new Response(wav, { headers: { "content-type": "audio/wav" } });
     },
     // After whoever is speaking now: the model is not taken away under a sentence, nor kept when still loading.
-    close: () => void last.then(drop),
+    close: () => void last.then(() => {
+      clearTimeout(rest);
+      drop();
+    }),
   };
 }
