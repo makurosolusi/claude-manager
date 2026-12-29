@@ -1,4 +1,5 @@
 import { BROWSER_IDS } from "./desktop.gate.ts";
+import { isOf } from "./desktop.programs.ts";
 import type { Probe } from "./desktop.types.ts";
 import { DOCK_ID, FINDER_ID, isDockIcon, isMenuBarIcon } from "./desktop.zones.ts";
 
@@ -16,23 +17,22 @@ const SENDERS = [
 ];
 const SOCIAL = "public.app-category.social-networking";
 
-/** Also what belongs to it, such as a web page kept as a program: com.google.chrome.app.… */
-const isOf = (id: string, known: Iterable<string>): boolean => [...known].some((k) => id === k || id.startsWith(`${k}.`));
-
 /** A browser, mail or chat, or a program that does not say what it is. macOS's own say nothing and are known. */
 function isSender(bundleId: string, category: string | undefined): boolean {
   const id = bundleId.toLowerCase();
   return isOf(id, BROWSER_IDS) || isOf(id, SENDERS) || category?.toLowerCase() === SOCIAL || (!category && !id.startsWith("com.apple."));
 }
 
-/** Whether a file chosen in the Open window of the program at work may leave this Mac. */
+/** Whether a file chosen in the Open window of the program at work, or pasted into it, may leave this Mac. */
 export const fileMayLeave = ({ bundleId, category, owner }: Probe): boolean => isSender(bundleId, category) || (!!owner && isSender(owner.bundleId, undefined));
 
-/** Whether what a drag drops may leave this Mac: by the program whose icon it lands on, or by the place it ends in. `category` is that of `end`, never the icon's. An icon in the Dock or menu bar hands it to a program nobody has looked at, and AirDrop to another device. */
+/** Whether what a drag drops may leave this Mac: by the program whose icon it lands on, or by the place it ends in. `category` is that of `end`, `opens.category` the icon's. An icon in the menu bar, or one in the Dock that does not say what it is, hands it to a program nobody knows, and AirDrop to another device. */
 export function mayLeave({ end, category, to, opens }: Probe): boolean {
-  if (opens?.kind === "program" && isSender(opens.bundleId ?? "", undefined)) return true;
+  if (opens?.kind === "program" && isSender(opens.bundleId ?? "", opens.category)) return true;
   if (!end) return false;
   const id = end.bundleId.toLowerCase();
   const airDrop = id === FINDER_ID && [end.title, to?.name ?? ""].some((s) => /airdrop/i.test(s));
-  return airDrop || id === DOCK_ID || (!!to && (isDockIcon(to) || isMenuBarIcon(to))) || isSender(id, category);
+  if (airDrop || (!!to && isMenuBarIcon(to))) return true;
+  if (id === DOCK_ID || (!!to && isDockIcon(to))) return !(opens?.kind === "program" && opens.bundleId && opens.category); // a sender is told above
+  return isSender(id, category);
 }

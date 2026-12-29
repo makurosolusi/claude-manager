@@ -25,9 +25,21 @@ macOS may later turn a permission off, or ask about Screen Recording again. The 
 
 ## When it asks
 
-An agent asks before it pays, sends, publishes, deletes, logs in, installs or signs something; before it acts in
-System Settings, a terminal, a code editor or claude-manager itself; and when it cannot tell what a button, Enter or a
-shortcut will do. In Control Centre only sound, brightness and what is playing go without a question; the Trash, a file in
+An agent asks before it pays, sends, calls, publishes, deletes, logs in, installs or signs something; before it acts in
+System Settings, a terminal, a code editor, a launcher such as Raycast, Installer, Disk Utility, Activity Monitor or
+claude-manager itself; and when it cannot tell what a button, Enter or a shortcut will do. It also asks before it
+
+- opens a script, an installer or a file nobody can name, by a double click in Finder or a click in a browser's downloads;
+- pastes files into a browser, mail, chat or a program that does not say what it is;
+- saves or opens a file in a hidden folder, in your Library folder or outside your own folders. Other disks, the temporary
+  folder, iCloud Drive and other cloud folders go without a question. Only the path is read: a link is not followed;
+- puts the Mac to sleep, locks it or ends a program by force from a menu.
+
+With the mouse and keyboard agents never touch a password manager (1Password, Bitwarden, Passwords, Keychain Access and
+others) or macOS's own permission windows, and give no Open or Save window a file in the folders of Claude Code and
+claude-manager (`~/.claude`, `~/.claude-manager`). You are not asked about these: the step is refused.
+
+In Control Centre only sound, brightness and what is playing go without a question; the Trash, a file in
 the Dock and quitting a program there are asked. Moving, sizing or closing a window needs no answer, except closing one of
 System Settings, a terminal, a code editor or claude-manager; when a closing window asks whether to keep your changes, that is a step of its own. Opening an address in a browser and calculating in Calculator need no answer. A question shows the whole text to be typed, so such a step takes at most 500 characters at a time.
 The question shows the part of the window around the button; click or tap the picture to see the whole window.
@@ -113,14 +125,15 @@ The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `f
   opened from the Dock or from Spotlight (`key cmd+space`, `type "Notes"`, `key enter`), the list goes on in it.
 - `drag "foto.png" in desktop to "Notes" in "Letter"` drags from one window into another; both ends go by name.
   `to window "Letter"` drops in the middle of that window, `to desktop` on the desktop. The steps after it work in the
-  window where it ended. A drop into a browser, mail, chat, the Dock, the menu bar or a program that does not say what it
-  is asks you first, because it may leave your Mac; one yes counts for that one item and that one place.
+  window where it ended. A drop into a browser, mail, chat, the menu bar or a program that does not say what it is asks
+  you first, because it may leave your Mac; so does a drop on such a program's icon in the Dock. One yes counts for that one
+  item and that one place.
 - `window "Letter" left` arranges a window: `front`, `move 0,40`, `size 900x700`, `fill`, `left`, `right`, `min`, `full` or
   `close`; without a title it is the window at work. When a closing window asks something, the agent reads the question
   and answers it in a step of its own.
 - `file "~/Pictures/a.png"` answers the Open or Save window in front with that file; the path begins with `/` or `~/`. Before
-  a file goes to a browser, mail, chat or a program that does not say what it is, you are asked and see the path; one yes
-  counts for that one file in that one window.
+  a file goes to a browser, mail, chat or a program that does not say what it is, you are asked and see the path; the
+  same for a file in the places named under [When it asks](#when-it-asks). One yes counts for that one file in that one window.
 
 `draw "<svg path>" in "Canvas"` or
 `draw @file.svg in "Canvas"` draws with the mouse. Lines that touch are drawn in an order in which none begins on

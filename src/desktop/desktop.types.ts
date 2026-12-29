@@ -28,8 +28,12 @@ export type WindowOp = "move" | "size" | "fill" | "left" | "right" | "min" | "fu
 export interface Owner { pid: number; app: string; bundleId: string }
 /** A program and its window. */
 export interface Front { pid: number; app: string; bundleId: string; title: string; windowId: number; owner?: Owner }
-/** What a Dock icon or the chosen row of Spotlight opens; a folder opens in Finder. */
-export interface Opens { kind: "program" | "folder" | "file" | "other"; app?: string; bundleId?: string }
+/**
+ * What a Dock icon or the chosen row of Spotlight opens; a folder opens in Finder. In Finder, also on the desktop: the item clicked twice, or the
+ * selected ones for cmd+o, cmd+down and a menu item. runs: one of them is a program that cannot be named, a script, an installer or has no ending; `app`
+ * is then that item's name. category: LSApplicationCategoryType of the program. All of it is part of the hash.
+ */
+export interface Opens { kind: "program" | "folder" | "file" | "other"; app?: string; bundleId?: string; category?: string; runs?: true }
 export type Act =
   // ms: the button is held that long.
   | { verb: "click"; snap: string; at: Point; button?: "left" | "right" | "middle"; count?: 1 | 2 | 3; ms?: number; hold?: Hold[] }
@@ -88,8 +92,10 @@ export interface Probe { hash: string; around?: string; spot: string; pid: numbe
   // on: a checkbox, switch or radio button; null: mixed. Both are part of the hash.
   on?: boolean | null; enabled?: boolean;
   owner?: Owner; opens?: Opens;
-  // The program and window a drag ends in, part of the hash; missing: the window it began in. category: LSApplicationCategoryType of that program; for `file`: of the program at work.
+  // The program and window a drag ends in, part of the hash; missing: the window it began in. category: LSApplicationCategoryType of that program; for `file` and with `pastes`: of the program at work.
   end?: Front; category?: string;
+  // Only for cmd+v and a menu item Paste, part of the hash: the clipboard holds files.
+  pastes?: "files";
   // Only for `file`, part of the hash: the Open or Save window in front and its default button; missing: there is none.
   panel?: { kind: "open" | "save"; button: string };
   /** Set by the server, never by the helper: the place it was looked at in. Missing: the window in front. */

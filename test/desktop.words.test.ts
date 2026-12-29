@@ -5,14 +5,14 @@ import { askTitle, refusal } from "../src/server/desktop.say.ts";
 // Every word of the contract's table (and RISKY_RE's), in both languages.
 const WORDS: Record<(typeof RISK_ORDER)[number], string[]> = {
   pay: ["pay", "payment", "checkout", "check out", "buy", "purchase", "order now", "place order", "subscribe", "transfer", "donate",
-    "bayar", "membayar", "dibayarkan", "pembayaran", "beli", "membeli", "pembelian", "pesan sekarang", "buat pesanan", "langganan", "donasi", "withdraw", "tarik dana", "tarik tunai", "penarikan dana"],
+    "bayar", "membayar", "dibayarkan", "pembayaran", "beli", "membeli", "pembelian", "pesan sekarang", "buat pesanan", "langganan", "donasi", "withdraw", "tarik dana", "tarik tunai", "penarikan dana", "book now", "reserve now"],
   delete: ["delete", "remove", "erase", "move to trash", "empty trash", "discard", "reset", "hapus", "menghapus", "dihapus", "buang", "membuang",
     "hilangkan", "menghilangkan", "pindahkan ke tong sampah", "memindahkan ke tong sampah", "kosongkan", "mengosongkan", "atur ulang", "mengatur ulang",
     "don't save", "don’t save", "replace", "move to bin", "shut down", "restart", "jangan simpan", "timpa", "menimpa", "matikan komputer", "mulai ulang", "memulai ulang"],
   send: ["send", "submit", "reply", "forward", "share", "post", "invite", "kirim", "mengirim", "kirimkan", "ajukan", "serahkan",
-    "balas", "membalas", "teruskan", "meneruskan", "bagikan", "membagikan", "undang", "mengundang", "posting", "tweet"],
+    "balas", "membalas", "teruskan", "meneruskan", "bagikan", "membagikan", "undang", "mengundang", "posting", "tweet", "merge pull request", "confirm merge", "squash and merge", "rebase and merge"],
   publish: ["publish", "release", "deploy", "go live", "terbitkan", "menerbitkan", "publikasikan", "rilis", "merilis", "tayangkan", "menayangkan"],
-  sign: ["sign", "signature", "agree", "accept", "tanda tangan", "tandatangani", "menandatangani", "setuju", "menyetujui", "terima", "menerima"],
+  sign: ["sign", "signature", "agree", "accept", "approve", "tanda tangan", "tandatangani", "menandatangani", "setuju", "menyetujui", "terima", "menerima"],
   install: ["install", "update now", "uninstall", "pasang", "memasang", "instal", "menginstal", "perbarui", "memperbarui", "copot", "mencopot"],
   login: ["log in", "login", "sign in", "password", "passcode", "authorize", "allow", "unlock", "masuk", "kata sandi", "sandi", "izinkan", "mengizinkan", "otorisasi", "buka kunci", "log out", "sign out", "log keluar", "keluar dari akun"],
 };

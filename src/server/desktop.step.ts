@@ -224,6 +224,8 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
 
   /** Looks for it; `still`: without scrolling; `any`: for a wait only, its beginning or one of several will do. The window is asked for anew, a step before may have changed its page. */
   async function find(job: Job, named: Named, { ms = FIND_MS, still = false, ...more }: { ms?: number; still?: boolean; to?: Named | Middle; toOn?: On; for?: For; gone?: true; any?: true } = {}): Promise<Snap | Stopped> {
+    // The names in such a window are not told either, whatever the helper says.
+    if (job.bound && !(job.turn.on && isZone(job.turn.on.at)) && neverApp(job.bound.bundleId, job.bound.app)) return { why: refusal("never") };
     let scroll = false;
     if (!still) {
       const got = await front(job.turn);

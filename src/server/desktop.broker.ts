@@ -11,7 +11,7 @@ import { createAway, ended } from "./desktop.away.ts";
 import { type BrokerDeps, errorText, realBrokerDeps } from "./desktop.deps.ts";
 import { createLink } from "./desktop.link.ts";
 import { createLive, type Works } from "./desktop.live.ts";
-import { actedIn, askedText, comesAfter, located, mayQuote, shownName, visible } from "./desktop.place.ts";
+import { actedIn, askedText, comesAfter, isNeverWindow, located, mayQuote, shownName, visible } from "./desktop.place.ts";
 import { ANSWER_MS, createRuns } from "./desktop.runs.ts";
 import { allowTitle, askTitle, detailLine, counted, countOf, halfDone, lookBehind, refusal, type Refusal, tooOld } from "./desktop.say.ts";
 import { createSetup } from "./desktop.setup.ts";
@@ -629,6 +629,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     }
     const no = recheck(turn);
     if (no) return { no };
+    if (!turn.on && isNeverWindow({ bundleId: got.bundleId ?? "", app: got.app ?? "", title: got.title ?? "" })) return { no: refusal("never") }; // whatever the helper says
     look = { agent: turn.agent.id, snap: got, behind: isBehind(turn), on: turn.on };
     if (got.image) seen = { image: got.image, app: got.app, at: deps.now() };
     return { snap: got };

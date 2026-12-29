@@ -2,9 +2,14 @@ import { createHash } from "node:crypto";
 import { badControl, EDGES, goalOf, isAppleMenu, isControl, OLD_DASHBOARD } from "./desktop.controls.ts";
 import { fileMayLeave, mayLeave } from "./desktop.leaves.ts";
 import { POINTS_MAX, STROKES_MAX } from "./desktop.path.ts";
+import { neverApp, protectedApp } from "./desktop.programs.ts";
+import { pathRule } from "./desktop.saves.ts";
+import { startRule } from "./desktop.starts.ts";
 import { READ_FROM_MAX, SPEAKS, TEXT_MAX, type Act, type Agent, type AskDetail, type Hold, type Kind, type Opens, type Place, type Point, type Probe, type Target, type Verdict, type WindowOp, type Zone } from "./desktop.types.ts";
 import { isOtherRisk, isVague, riskOf, tidy } from "./desktop.words.ts";
-import { inSpotlight, isSwitchKey, isUnsaidEnd, keysIn, unsaid, zoneRule } from "./desktop.zones.ts";
+import { inSpotlight, isEndingItem, isSwitchKey, isUnsaidEnd, keysIn, unsaid, zoneRule } from "./desktop.zones.ts";
+
+export { neverApp, protectedApp };
 
 // The rules that decide whether an agent's action goes, is asked or is refused (docs/plans/desktop-build-t2081.md §7).
 // Pure. A rule that cannot decide never lets the action go.
@@ -303,7 +308,7 @@ export const pointText = (p: Point): string => ("ref" in p ? String(p.ref) : p.p
 /** "AXTextArea" and "textarea" are the same kind. */
 const kind = (s: string) => s.toLowerCase().replace(/^ax/, "");
 const TEXT_FIELDS = new Set(["textfield", "textarea", "combobox", "searchfield"]);
-const isTextField = (t: Target) => TEXT_FIELDS.has(kind(t.role)) || TEXT_FIELDS.has(kind(t.subrole));
+export const isTextField = (t: Target): boolean => TEXT_FIELDS.has(kind(t.role)) || TEXT_FIELDS.has(kind(t.subrole));
 /** They take digits as a text field does, such as the day, month and year of a date in a web page. */
 const DIGIT_FIELDS = new Set(["incrementor", "datefield", "timefield", "slider"]);
 const DIGITS_RE = /^\d+(?:[-./:]\d+)*$/;
@@ -320,11 +325,12 @@ function assertTarget(t: Target): void {
 }
 
 const OPENS: Record<Opens["kind"], true> = { program: true, folder: true, file: true, other: true };
-function assertPrograms({ owner, opens, end, category, panel }: { owner?: unknown; opens?: unknown; end?: unknown; category?: unknown; panel?: unknown }): void {
+function assertPrograms({ owner, opens, end, category, panel, pastes }: { owner?: unknown; opens?: unknown; end?: unknown; category?: unknown; panel?: unknown; pastes?: unknown }): void {
   if (owner !== undefined && !(isRecord(owner) && count(owner.pid) && isText(owner.app) && isText(owner.bundleId))) throw new Error("desktop probe: unreadable owner of the keys");
-  if (opens !== undefined && !(isRecord(opens) && isText(opens.kind) && Object.hasOwn(OPENS, opens.kind) && [opens.app, opens.bundleId].every((v) => v === undefined || isText(v)))) throw new Error("desktop probe: unreadable program to open");
+  if (opens !== undefined && !(isRecord(opens) && isText(opens.kind) && Object.hasOwn(OPENS, opens.kind) && [opens.app, opens.bundleId, opens.category].every((v) => v === undefined || isText(v)) && [undefined, true, false].includes(opens.runs as boolean | undefined))) throw new Error("desktop probe: unreadable program to open");
   if (end !== undefined && !(isRecord(end) && count(end.pid) && count(end.windowId) && [end.app, end.bundleId, end.title].every(isText))) throw new Error("desktop probe: unreadable end of the drag");
   if (category !== undefined && !isText(category)) throw new Error("desktop probe: unreadable category");
+  if (pastes !== undefined && pastes !== "files") throw new Error("desktop probe: unreadable clipboard");
   if (panel !== undefined && !(isRecord(panel) && (panel.kind === "open" || panel.kind === "save") && isText(panel.button))) throw new Error("desktop probe: unreadable Open or Save window");
 }
 
@@ -347,35 +353,20 @@ export function askKey(agent: Agent, act: Act, probe: Probe): string {
   const goal = isControl(act) ? goalOf(act) : null;
   const to = probe.to ? [probe.to.role, nameOf(probe.to), probe.to.trash, probe.to.context] : null;
   // The same name stands for something else in another place, under another panel, or once it opens another program.
-  const { owner, opens, where } = probe;
-  const place = [where === "behind" ? null : (where ?? null), owner?.bundleId ?? null, opens ? [opens.kind, opens.app ?? null, opens.bundleId ?? null] : null, t.id ?? null];
+  const { owner, opens, where, pastes } = probe;
+  const opened = opens ? [opens.kind, opens.app ?? null, opens.bundleId ?? null, opens.category ?? null, !!opens.runs] : null;
+  const place = [where === "behind" ? null : (where ?? null), owner?.bundleId ?? null, opened, t.id ?? null, pastes ?? null];
   const win = act.verb === "window" ? windowText(act) : null;
   // Two elements can look alike: the spot tells them apart, and stays the same in a new look.
   const parts = [place, win, agent.id, probe.bundleId, act.verb, t.role, t.subrole, name, t.help, t.context, probe.effect ?? null, input, click, to, probe.spot, hold, probe.on ?? null, drawing, goal, times ?? null, ms ?? null, pauseMs ?? null, edge ?? null, until ?? null];
   // Another program, window or element there is another drop. Without one the key is as it always was.
   const { end, to: drop } = probe;
   if (end) parts.push([end.bundleId, end.app, end.windowId, end.title, drop?.subrole ?? null, drop?.help ?? null, drop?.row ?? null, drop?.id ?? null]);
-  if (act.verb === "file") parts.push([act.path, probe.app, probe.title, probe.panel?.kind ?? null]);
+  if (act.verb === "file") parts.push([act.path, pathRule(act.path), probe.app, probe.title, probe.panel?.kind ?? null]);
   return sha256(parts);
 }
 
 // ---- rules ----
-
-/** macOS's own permission windows and our helper's card. */
-const NEVER_IDS = new Set(["com.makuro.claude-manager.desktop", "com.apple.usernotificationcenter", "com.apple.accessibility.universalaccessauthwarn", "com.apple.securityagent", "com.apple.coreservices.uiagent"]);
-const NEVER_APPS = new Set(["usernotificationcenter", "universalaccessauthwarn", "securityagent", "coreservicesuiagent"]);
-/** Apps that can run commands or change the Mac: every action is asked. */
-const PROTECTED_IDS = new Set([
-  "com.apple.systempreferences", "com.apple.terminal", "com.googlecode.iterm2", "dev.warp.warp-stable", "net.kovidgoyal.kitty", "com.mitchellh.ghostty",
-  "org.alacritty", "io.alacritty", "com.github.wez.wezterm", "com.microsoft.vscode", "com.todesktop.230313mzl4w4u92", "dev.zed.zed",
-  "com.apple.scripteditor2", "com.apple.automator", "com.apple.shortcuts",
-]);
-const PROTECTED_APPS = new Set(["system settings", "system preferences", "terminal", "iterm2", "warp", "kitty", "ghostty", "alacritty", "wezterm", "code", "visual studio code", "cursor", "zed", "script editor", "automator", "shortcuts"]);
-
-/** An app agents may not touch at all. */
-export const neverApp = (bundleId: string, name: string): boolean => NEVER_IDS.has(bundleId.toLowerCase()) || NEVER_APPS.has(name.toLowerCase());
-/** An app in which every action is asked. */
-export const protectedApp = (bundleId: string, name: string): boolean => PROTECTED_IDS.has(bundleId.toLowerCase()) || PROTECTED_APPS.has(name.toLowerCase());
 
 /** The program in front, the one whose panel has the keys and the one a drag ends in: the strictest rule holds. */
 const programsOf = (p: Probe): { bundleId: string; app: string }[] => [p, p.owner, p.end].filter((q) => q !== undefined);
@@ -387,8 +378,10 @@ export function isOwnPage({ bundleId, app, title }: { bundleId: string; app: str
   return !protectedApp(bundleId, app) && ["mouse", "keyboard", "claude-manager"].every((w) => words.includes(w));
 }
 
+/** A folder or document only has its own name, which may be "Passwords". */
+const opensNever = ({ kind, app, bundleId }: Opens): boolean => neverApp(bundleId ?? "", kind === "folder" || kind === "file" ? "" : (app ?? ""));
 const isNever = (p: Probe): boolean =>
-  programsOf(p).some((q) => neverApp(q.bundleId, q.app)) || neverApp(p.opens?.bundleId ?? "", p.opens?.app ?? "") || isOwnPage(p) || (!!p.end && isOwnPage(p.end));
+  programsOf(p).some((q) => neverApp(q.bundleId, q.app)) || (!!p.opens && opensNever(p.opens)) || isOwnPage(p) || (!!p.end && isOwnPage(p.end));
 
 const isOurWindow = (p: Probe) => /claude-manager/i.test(`${p.title}\n${p.end?.title ?? ""}`) || programsOf(p).some((q) => q.bundleId.toLowerCase().startsWith("com.makuro.claude-manager") || /claude-manager/i.test(q.app));
 
@@ -446,8 +439,8 @@ function isAddress(text: string): boolean {
   const s = text.replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").normalize("NFKC").trimStart();
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(s)?.[1]?.toLowerCase();
   if (!scheme || scheme === "http" || scheme === "https") return true;
-  // A host with its port, such as localhost:3000. "javascript:1/alert(1)" looks alike and is a script.
-  return scheme !== "javascript" && /^[^:]+:\d+(?:\/|$)/.test(s);
+  // A host with its port, such as localhost:3000 (one in digits or [IPv6] is no scheme). "tel:112" looks alike and calls.
+  return /^(?:localhost|[^:/?#@\s]*\.[^:/?#@\s]*):\d{1,5}(?:[/?#]|$)/i.test(s);
 }
 
 /** The focused field when it is a browser's own, not a web page's; null otherwise. */
@@ -580,6 +573,7 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
   if (act.verb === "drag" && !probe.to) throw new Error("desktop probe: no drop target");
   assertPrograms(probe);
   if (isNever(probe)) return { refuse: "never" };
+  if (act.verb === "file" && pathRule(act.path) === "never") return { refuse: "never" };
   if (act.verb === "file" && !probe.panel) return { refuse: "bad-input", what: NO_FILE_WINDOW };
   // Moves nothing but the window; what a close asks is the program's own question, read out and not answered. A terminal may ask nothing and end what runs in it.
   if (act.verb === "window" && !(act.op === "close" && (isProtected(probe) || isOurWindow(probe)))) return { go: true };
@@ -597,16 +591,20 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
   }
   if (act.verb === "window") return { ask: "protected-app", name: probe.app }; // never its title
   if (isProtected(probe) || isOurWindow(probe)) return { ask: "protected-app", name: (act.verb === "file" ? "" : aboutOf(act, probe.target)) || probe.app };
-  // Saving keeps the file on this Mac; nothing in the path itself is judged.
-  if (act.verb === "file") return probe.panel!.kind === "open" && fileMayLeave(probe) ? { ask: "send", name: probe.app } : { go: true };
-  if (act.verb === "choose" && isAppleMenu(act.path)) return { ask: "protected-app", name: aboutOf(act, probe.target) };
+  if (act.verb === "file") {
+    // Saving keeps the file on this Mac.
+    if (probe.panel!.kind === "open" && fileMayLeave(probe)) return { ask: "send", name: probe.app };
+    return pathRule(act.path) === "go" ? { go: true } : { ask: "protected-app", name: probe.app };
+  }
+  if ((act.verb === "choose" && isAppleMenu(act.path)) || isEndingItem(act, probe.target)) return { ask: "protected-app", name: aboutOf(act, probe.target) };
   if (act.verb === "select") return { go: true }; // changes nothing, whatever the field is called
   // A drawing is a drag that ends on the element it began on.
   if (((act.verb === "drag" || act.verb === "draw") && probe.to?.trash) || (act.verb === "draw" && probe.target.trash)) return { ask: "delete", name: nameOf(probe.target) || "an item" };
   if (act.verb === "drag" && probe.opens?.kind === "program" && protectedApp(probe.opens.bundleId ?? "", probe.opens.app ?? "")) return { ask: "protected-app", name: nameOf(probe.target) || "an item" }; // it may run what is dropped on its icon
   if (act.verb === "drag" && mayLeave(probe)) return { ask: "send", name: nameOf(probe.target) || "an item" };
+  if (probe.pastes && fileMayLeave(probe)) return { ask: "send", name: probe.app };
   if (isClearingCalculator(act, probe, lean)) return { go: true };
-  const there = zoneRule(act, probe);
+  const there = zoneRule(act, probe) ?? startRule(act, probe);
   if (there) return there;
   const switches = probe.where !== "behind" && isSwitchKey(act);
   const names = !switches && namesCount(act, probe.target);

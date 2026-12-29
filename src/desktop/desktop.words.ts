@@ -13,7 +13,7 @@ const whole = (words: string[]) => new RegExp(`\\b(?:${words.join("|")})\\b`, "i
 /** Each list also holds RISKY_RE's own words, so that a match there gets its risk. */
 const RISK_RE: Record<WordRisk, RegExp> = {
   pay: whole([
-    "pay|payment|checkout|check out|buy|purchase|order now|place order|subscribe|transfer|donate|withdraw",
+    "pay|payment|checkout|check out|buy|purchase|order now|place order|subscribe|transfer|donate|withdraw|book now|reserve now",
     "(?:di)?tarik (?:dana|tunai)|(?:menarik|penarikan) (?:dana|tunai)",
     "(?:mem|di)?bayar(?:kan)?|pembayaran|(?:mem|di)?beli(?:kan)?|pembelian|pesan sekarang|buat pesanan",
     "(?:ber)?langganan|(?:men|di)?transfer(?:kan)?|donasi",
@@ -29,6 +29,7 @@ const RISK_RE: Record<WordRisk, RegExp> = {
     "send|submit|reply|forward|share|post|invite|posting|(?:mem|di)posting|tweet",
     "(?:di)?kirim(?:kan)?|mengirim(?:kan)?|(?:meng|di)?ajukan|serahkan",
     "(?:mem|di)?balas|(?:di)?teruskan|meneruskan|(?:mem|di)?bagikan|(?:meng|di)?undang",
+    "merge pull request|confirm merge|squash and merge|rebase and merge",
   ]),
   publish: whole([
     "publish|release|deploy|go live",
@@ -36,7 +37,7 @@ const RISK_RE: Record<WordRisk, RegExp> = {
   ]),
   // "Sign in" and "sign out" are logging in and out, not signing.
   sign: whole([
-    "sign(?![ -]?(?:in|out)\\b)|signature|agree|accept",
+    "sign(?![ -]?(?:in|out)\\b)|signature|agree|accept|approve",
     "tanda tangan|(?:di)?tandatangani|menandatangani|(?:di)?setuju(?:i)?|menyetujui|(?:di)?terima|menerima",
   ]),
   install: whole([
@@ -53,8 +54,11 @@ const RISK_RE: Record<WordRisk, RegExp> = {
 const CONFIRM_RE = whole(["confirm", "(?:di)?konfirmasi(?:kan)?|mengonfirmasi(?:kan)?"]);
 /** Button names that say nothing either: the dialog's text counts too. */
 const VAGUE = new Set(["ok", "okay", "yes", "continue", "proceed", "ya", "lanjut", "lanjutkan"]);
-/** Words that are risky only as the whole name: "Ganti nama" and "Keluar dari layar penuh" are not. */
-const WHOLE_NAME: Partial<Record<string, WordRisk>> = { ganti: "delete", keluar: "login" };
+/** Words that are risky only as the whole name: "Ganti nama", "Keluar dari layar penuh", "Call log" and "Address book" are not. */
+const WHOLE_NAME: Partial<Record<string, WordRisk>> = {
+  ganti: "delete", keluar: "login", book: "pay",
+  comment: "send", "add comment": "send", komentar: "send", call: "send", "call now": "send", "video call": "send", "audio call": "send", "voice call": "send", panggil: "send", telepon: "send",
+};
 
 /** One line of plain words: no invisible characters, one kind of space. */
 export const tidy = (s: string): string => s.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();

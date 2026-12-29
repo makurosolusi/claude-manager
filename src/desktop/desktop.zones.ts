@@ -15,6 +15,12 @@ export const inSpotlight = (p: Probe): boolean => keysIn(p) === SPOTLIGHT_ID;
 export const isDockIcon = (t: Target): boolean => kind(t.role) === "dockitem" || kind(t.subrole).endsWith("dockitem");
 export const isMenuBarIcon = (t: Target): boolean => kind(t.role) === "menubaritem" || kind(t.subrole) === "menuextra";
 
+export const isMenuItem = (t: Target): boolean => kind(t.role) === "menuitem";
+
+/** These put the Mac to sleep, lock it or end a program by force, in any program's menu. "Quit Safari" is that program's own. */
+const ENDING_RE = /^(?:sleep|lock screen|force quit|tidur(?:kan)?|kunci layar|paksa keluar)[ .]*$/i;
+export const isEndingItem = (act: Act, t: Target): boolean => (act.verb === "choose" || (act.verb === "click" && isMenuItem(t))) && ENDING_RE.test(aboutOf(act, t));
+
 const ARROWS = new Set(["up", "down", "left", "right"]);
 /** The keys that only show another program, window, desktop or Spotlight, or move the keys there. */
 export function isSwitchKey(act: Act): boolean {
