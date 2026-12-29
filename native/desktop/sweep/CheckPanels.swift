@@ -95,10 +95,11 @@ extension Check {
     reaches.flatMap { [$0] + $0.inside.filter { $0.role == kAXSheetRole } }.first { ["open-panel", "save-panel"].contains($0.read(kAXIdentifierAttribute) as? String) }
   }
 
-  /// Its default button, as a program outside presses it. False when the button stays off.
+  /// Its default button, as a program outside presses it. False when the button stays off. macOS draws these windows in another
+  /// program, and what Accessibility tells this one of them is not what it tells others: without the button nothing is proven here.
   private func press() throws -> Bool {
     var button: Reach?
-    guard until(3, { button = main { self.panelReach?.read(kAXDefaultButtonAttribute).map { Reach(el: $0 as! AXUIElement) } }; return button != nil }), let button else { throw unseen("no button in the panel for Accessibility") }
+    guard until(3, { button = main { self.panelReach?.read(kAXDefaultButtonAttribute).map { Reach(el: $0 as! AXUIElement) } }; return button != nil }), let button else { throw Verdict.skipped("the program does not see the button of its own Open or Save window; only the sweep presses it") }
     guard until(2, { main { button.read(kAXEnabledAttribute) as? Bool == true } }) else { return false }
     // Not on the main thread: the button lives in the program that draws the panel, which may ask this one something first.
     let answer = AXUIElementPerformAction(main { button.el }, kAXPressAction as CFString)

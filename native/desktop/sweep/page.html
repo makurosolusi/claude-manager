@@ -289,9 +289,9 @@
     kept.clear(); // `state` must not tell the password either
     return [name, secret];
   }
-  /** Tells the name of the file only once the page has read it. */
+  /** Tells the name of the file only once the page has read it. As on most sites a button of the page stands in for the browser's own, which WebKit names "no file selected". */
   function choosingFile() {
-    const line = blank(), it = el("input", { type: "file", accept: "text/plain", "aria-label": "Choose file" });
+    const line = blank(), it = el("input", { type: "file", accept: "text/plain", hidden: true });
     it.addEventListener("change", async () => {
       const file = it.files[0];
       if (!file) return;
@@ -299,7 +299,7 @@
       happened("chosen", file.name);
       line.textContent = `Has ${file.name}`;
     });
-    return [it, line];
+    return [button("Choose file", () => it.click()), it, line];
   }
 
   const scenes = {
