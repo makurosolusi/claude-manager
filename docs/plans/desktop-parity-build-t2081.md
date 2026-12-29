@@ -1,0 +1,209 @@
+# Build plan: a person's mouse and keyboard (T-2081)
+
+Turns the matrix of docs/plans/desktop-human-parity-t2081.md into code. Design only; what is not tried yet stands under Risks. `N/` = `native/desktop/`.
+
+**One path stays** (find, probe, judge, act, witness). Two ideas are added: a **place**, which `Front` is built from, and a **goal**, which is "read it back and compare", as `fill` does today. Pieces run
+1→2→3→4→5, because 1 to 4 share `Input`, `Eyes`, `Judge`, `Witness`, `main.swift`, `desktop.gate.ts` and `desktop.steps.ts`. Inside a piece three tracks run at the same time:
+
+| Track | Owns |
+|---|---|
+| E | `N/*.swift`, `N/trial/**`, `test/desktop.{helper,judge}.test.ts` |
+| S | `src/**`, `docs/desktop.md`, `changes/desktop.new.md`, all other `test/desktop.*` but sweep and everyday |
+| W | `N/sweep/**`, `scripts/desktop.sweep*.ts`, `test/desktop.sweep.test.ts` |
+
+S writes the wire of the piece in `src/desktop/desktop.types.ts` first; E and W start from it. The sweep runs once all three are in.
+
+## Grammar
+
+Target first, value after it, as in `fill`. A last `in …` names only a place.
+
+| In the matrix | Clash | Used |
+|---|---|---|
+| `select/caret … in "Notes"`, `pick … in "List"` | `in` would mean two things | `select "Notes" "words"`, `caret "Notes" after "Regards,"`, `pick "List" "a" "c"` (no comma) |
+| a new verb for press and hold; `key space for 2s` | `--for` exists | `click "Mic" --for 2s`, `key space --for 2s` |
+| `draw … in "Canvas"` | exists | stays; its place is a second `in` |
+
+## Wire
+
+```ts
+type Place = { at:"window"; title:string; starts?:true; nth?:number } | { at:"menubar"|"dock"|"desktop"|"notifications" }
+type On = { at:Place["at"]; pid:number; windowId:number }          // bound place, server→helper
+Hold += "ctrl"
+Act: click  count 1|2|3, button += "middle", ms? ≤10000
+     drag   pauseMs? ≤5000, toOn?: On
+     scroll hold?, edge?:"top"|"end", until?: Named   (one of dx/dy, edge, until)
+     key    times? 1..50, ms? ≤10000                  (never both)
+     set    {at, value}      select {at, text, mode:"mark"|"before"|"after"}
+     pick   {at, rows:string[]}   choose {path:string[]}
+     window {op:"front"|"move"|"size"|"fill"|"left"|"right"|"min"|"full"|"close", x?,y?,w?,h?}
+Step: place?: Place; drag also toPlace?: Place;  {do:"needs", v:2}
+Probe += owner?: {pid,app,bundleId}; choice?: {name, opens?:"program"|"folder"}
+AgentCall += {do:"look", what:"screen"|"all"|Place}
+HelperMethod += "place" {place, front} → {on, app, bundleId, title} | {no:"ambiguous", near[]}; "screen" {}
+hello += speaks: 2
+Proof += "goal"
+```
+
+Every new field goes into `badInput`, `askKey`, `detailOf` and the broker's `traits`; otherwise one yes could cover a different act. No database, no migration.
+
+**Old versions.** The command puts `needs` first in any list that uses something new.
+- *Old server:* its `badSteps` refuses the whole list ("Unknown step."). The command says: "The dashboard is older than this command. Update claude-manager. Nothing was done." It would silently drop an unknown
+  flag of `see`, so `see --screen` has its own call `look`, which meets the default refusal of `desktop.api.ts`.
+- *Old helper:* the server compares `speaks` before the first step: "The Mouse & keyboard helper is older. Update it in Settings. Nothing was done."
+- Lists without anything new carry no `needs` and run as today.
+
+## Piece 1: controls and text of one window
+
+1. S: wire, `needs`/`speaks` guard (`desktop.steps.ts`, `desktop.gate.ts`, `desktop.client.ts`, `src/server/desktop.step.ts`), verbs and rules.
+2. E: `Judge.swift` gets `Want.goal(Goal)`, `Goal = value | marked | rows | frame | front | edge`. Equal to what was asked → `done(.goal)`; readable but different → `.other`; unreadable → `.sent`. `Witness.swift`
+   reads it. S rewords `not-as-typed` to "shows something else than was asked".
+3. E: new `Controls.swift` with `set`, `select`, `pick`, `choose` over `BehindCalls`. In front the same functions run, with an `Aim` built from the judged element; the pointer is only the fallback there. `Deed` in
+   `Behind.swift` gets the four cases.
+4. W: scenes, and the new verbs in `Check.swift` (`nativeStep`, `pageStep`).
+
+| Row | Verb → act | Engine | Gate | Proof | Scene (A appkit, S swiftui, W webkit) |
+|---|---|---|---|---|---|
+| Select text | `select "Notes" "w"` → select/mark | one `AXSelectedTextRange` write; exactly one match, else `ambiguous`/`not-found`; read back ≤300 ms | goes; password field refused | goal marked, text unchanged | text-select ASW; **text-select-dead** A |
+| Caret | `caret` → before/after | same, length 0 | goes | goal marked | text-caret ASW |
+| Replace, format | `select` then `type` / `key cmd+b` | existing | as `type`, `key` | text; replacing a marked range is a new trial case | text-replace ASW |
+| Arrows with alt/cmd/shift, home, end | `key alt+left` | existing | add to `PLAIN_KEYS` only while a text element has the keys | caret or marked | key-caret ASW |
+| Emoji | `type` | existing | as today | text | type-unicode ASW |
+| Pop-up | `pick "Colour" "Red"` | server composes click + click menu item | word: name + value | goal value | pick AS |
+| Slider, stepper | `set "Volume" 40%` | write `AXValue` = min+(max−min)·p; else `AXIncrement`/`AXDecrement` ≤100, checked each time; else drag in front | word | goal value, within one step of the control | set-slider ASW, set-stepper AS; **set-slider-dead** ASW |
+| Date | `set "Date" 2026-12-31` | write as date; else each part by keys | word | goal value | set-date ASW |
+| Several rows | `pick "List" "a" "c"` | the container write decided for single rows, with all rows | goes | goal rows | rows-many AS |
+| Menu, any depth | `menu "File > Export > PDF…"` → choose | walk `AXMenuBar` by title unopened, `AXPress` the last; empty submenu → open level by level | word of the last item | as press | menu-deep A |
+| Column sort, reorder, tabs | `click`, `drag` | existing | as today | state / moved | table-head A |
+| Far things | none | `Sight.bring`: `AXScrollToVisible`, else `bar()` ≤10 times, checked each time | none | as the act | button-far (exists), a list without the action A |
+
+**A program that ignores the write.** The read-back shows the old range. In front: click before the text, shift-click after it, points from `AXBoundsForRange`, read back again. Behind, or without bounds: readable and
+unchanged → failed, "The program does not let text be marked from behind. Run it without --behind."; unreadable → unsure ("sent").
+
+## Piece 2: hands
+
+1. E: `Held.swift` holds one "down" thing: `{button, x, y, drag}` (old shape still read) or `{key, flags}`. Hold keys are part of it. `Hands.pressed` likewise; `release()` lifts whatever is down. Unreadable note → all
+   three buttons and all modifiers up. S: after an unexpected disconnect with an act open, `desktop.broker.ts` reconnects at once, which starts the helper and so `releaseLeftover`: launchd starts it only when
+   something connects.
+2. E: `Input.swift` sets flags explicitly on every event, sets `mouseDelta` on every drag event, and adds middle, count 3, `ms`, `pauseMs`, `times`.
+3. S: verbs, `Hold` ctrl, rules. W: scenes.
+
+| Row | Verb | Engine | Gate | Proof | Scene |
+|---|---|---|---|---|---|
+| Three clicks | `triple "Text"` | `perform`, clickState 1..3 | word | marked text changed | click-three ASW |
+| Middle | `middle "Link"` | `mouseEvent` other button | word | new tab/window, or target gone | click-middle W |
+| Press and hold | `click "Mic" --for 2s` | `press`, `pause`, `lift` | word | as press | press-hold ASW |
+| ctrl | `click … --hold ctrl` | flags | right-click rule (`namesCount`) | as right click | menu-right with ctrl AS |
+| Drag, pause | `drag … --pause 1s` | pause before `lift` | as drag | as drag | drag-pause AW |
+| Scroll to edge | `scroll "List" to top` | `bar()` | goes | goal edge on every asked bar | scroll-bottom ASW |
+| Scroll to a name | `scroll "List" to "Name"` | `bring` | goes | the name lies in view | scroll-to ASW |
+| Zoom by wheel | `scroll … --hold cmd` | flags on wheel | goes | picture | scroll-zoom W |
+| Key again / held | `key right x5`, `key space --for 2s` | `key` in one loop, brake between | as that key; `times` in the question | as key | key-repeat, key-hold ASW |
+| Pinch, rotate, force | none | none | help says impossible | none | none |
+
+All are front only: `Deed.init` already throws for holds and counts; add ctrl, middle, `ms` and wheel holds.
+
+| Something is held when | Who lets go |
+|---|---|
+| the helper is killed | note written before the press; server reconnects; `releaseLeftover` |
+| Stop | `halt()` → `hands.release` |
+| the owner's hand comes | brake → `release`; a drag goes back to its start first |
+| time limit, run ends, server gone | `defer release` in `perform`; the connection's end calls `release` |
+
+Trial: `EngineTrial.swift`, each row × (left, middle, key, ctrl).
+
+## Piece 3: the place, windows, the screen
+
+1. E: new `Place.swift` with `resolve(Place)`, `raise(On)` (`AXRaise` + activate, read back) and `window(op)`. `Front` gets an init from `On`; `Eyes.reach`, `probe` and `find` use it unchanged. `Eyes.top` compares with
+   the place's window id instead of `front.pid`, since macOS 26/27 may host icons in another process.
+2. S: `desktop.step.ts` calls `place` before the step, sets `Turn.place`, rebinds `job.bound` as `app()` does, and `pinned(turn)` sends `on`. If another window is in front at the act → existing `other-app`.
+3. E: `Camera.allowed()`. S: `look`, `see --screen`, `see in dock`. W: scenes, second window.
+
+| Place | Root |
+|---|---|
+| `"Title"`, `"Budget…"`, `#2` | `windows()`, after never-list; in front it is raised, then everything is as today; under `--behind` only that step's `Pin` changes |
+| menubar | `AXExtrasMenuBar` of every running program; bound to the pid hit, plus its new window |
+| dock | the Dock's list; icon by `AXURL` |
+| desktop | the desktop's icon area; needs `listed()` without `.excludeDesktopElements` |
+| notifications | that process's windows; unreadable → "cannot be read", never "empty" |
+
+All but windows are front only (`BEHIND_ONLY`). A window that was put away → `away`; only `window "X" front` brings it back. Never-windows are not candidates: the answer is `not-found`, not their name.
+
+**Two windows with one title** → `ambiguous`, nothing raised: `1. "Letter", TextEdit, left top, 700x500; 2. …. Say in "Letter" #2, or move one with window "Letter" #2 right.` The order is `readingOrder`.
+
+**Nothing said, a panel in front.** One rule: if the keyboard's element (system-wide) lies in a window of another process than the frontmost program, `Front()` takes that window. Host = frontmost program, sent as
+`app`/`bundleId`; the true one goes in `owner`. Never-list, protected and password rules apply to **both**; the stricter wins. `click "OK"` thus finds the panel's button and asks in the host's name. The same rule
+covers Spotlight.
+
+| Row | Verb | Engine | Gate | Proof | Scene |
+|---|---|---|---|---|---|
+| Window front | `window "B" front`, any `in "B"` | `raise` | goes | goal front | win-two AS (also same title → failed) |
+| Move, size, fill, half | `window "B" move 0,40` / `size 900x700` / `fill` / `left` / `right` | `AXPosition`, `AXSize`, `AXPosition`; read until still | goes | goal frame, ±2 pt | win-frame AS; **win-frame-dead** A |
+| Small, full | `min`, `full` | `AXMinimized`, `AXFullScreen`; not settable → refusal | goes | goal state | win-small AS |
+| Hide | `key cmd+h` | existing | goes | windows gone | by hand |
+| Close | `close` | press `AXCloseButton` | goes; an unsaved question is read out, not answered | window gone, or new sheet | win-close A |
+| Quit | `key cmd+q` | existing | asks | existing | none |
+| Spaces, Mission Control, desktop | `key ctrl+left`, `ctrl+up`, `fn+f11` | existing | goes | front window or picture, else unsure | by hand |
+| Second display | any place | global points | as the act | as the act | by hand |
+| Menu-bar icon | `click "X" in menubar` | as press | word | new window of the bound pid | status-menu A |
+| Control Centre | `set "Sound" 40% in menubar` | `set` | sound, light, play go; Wi-Fi, Bluetooth, AirDrop, focus, sharing ask; unknown asks | goal value | by hand |
+| Dock | `click "X" in dock` | press | goes; "Quit" and Trash ask; a file onto a program = "opens a file" | new or front window | by hand |
+| Desktop icons | `double "a.png" in desktop` | pointer | as Finder | as Finder | by hand |
+| Notifications | `click "Reply" in notifications` | press | word; macOS permission questions refused | gone | by hand |
+| Spotlight | `key cmd+space`, `type` | the panel's rule | typing goes; Enter goes only if the chosen row's `AXURL` is a program or folder, else asks | window gone | by hand |
+
+**`see --screen`.** One `SCContentFilter(display:including:)` per display, holding only allowed windows, so a never-window is absent, not blackened. Password fields are black. A program whose `SecureFields.search`
+did not finish is left out too. Answer: picture, windows (app, title, frame, display), `leftOut: n`. The text says "2 windows were left out because agents may not see them", never which; it counts at 0 as well.
+
+## Piece 4: between programs
+
+**Wire:** `file {path}` (step), `read {at}` → text, `look what:"all"`.
+**Files:** E `Place.swift`, `Input.swift`, `Witness.swift`, `Tree.swift` (whole text by `AXStringForRange` in parts); S new `src/server/desktop.file.ts` (composes ordinary steps), plus gate and steps; W two-window scenes
+and a plain Open/Save panel.
+
+`drag "foto.png" in desktop to "Letter" in "Letter.rtf"`:
+1. *Front:* resolve both. Raise the end window, then the start window (the desktop is never raised).
+2. *Probe:* each end with its own `Front` and `reach` (7 press points). End covered → raise in the other order, probe again. Still covered → `covered`, with the hint `window "Letter.rtf" right`. We never move a window
+   unasked.
+3. *Judge before:* never and password at both ends; Trash asks; Finder → Finder goes; into `TEXT_APPS` goes; everything else asks. The question names both ends.
+4. *Held:* left button plus asked keys; the note holds the start point. Every fifth move: brake, never/password under the pointer, end window still there with the same frame. Before letting go: ≥150 ms or `--pause`, and
+   the topmost normal window at the point is the end window. Otherwise back to the start, then let go.
+5. *Proof:* piece gone or moved at the start, or a new element, text or count at the end (second `Subject` in `Watched`). Only the picture changed → unsure.
+
+**Panels.** `file "/path"`: needs an Open or Save panel in front. cmd+shift+g, wait ≤3 s for exactly one new field, fill, enter, check the chosen name, press the panel's default button. Local program goes; browser, mail,
+chat ask. "Replace?" always asks. Proof when saving: the file exists with a new time. A panel shown as a list without a readable name → unsure.
+**Scenes:** drag-across A, **drag-across-dead** A, panel-open A, panel-save A, read-long ASW.
+
+## Piece 5: everyday tasks
+
+docs/plans/desktop-everyday-tasks-t2081.md; being built beside piece 1, since it shares no file with it.
+
+## Tests
+
+| What | Command |
+|---|---|
+| S | `bun test` with the named files `test/desktop.{steps,gate,broker,api,client,command,words}.test.ts`; `bun x tsc --noEmit` |
+| E | `bun test test/desktop.helper.test.ts test/desktop.judge.test.ts`; `bun run build:desktop` |
+| W | `bun test test/desktop.sweep.test.ts`; `bun scripts/desktop.sweep.ts --list` |
+| End of a piece | `bun scripts/desktop.sweep.ts --only <new ids>`, then with `--front`; before the release three whole rounds without a false report |
+| Must exist | `needs` against today's `badSteps`; `speaks` missing → no `act` sent; `askKey` differs for every new field; a never-owner behind a harmless host is refused |
+
+In every piece also: `docs/desktop.md`, `src/guide/guide.desktop.ts`, USAGE in `src/commands/desktop.command.ts`, `changes/desktop.new.md`.
+
+## Risks, worst first
+
+| # | What could fail | Cheap trial, before its piece |
+|---|---|---|
+| 1 | The system-wide keyboard element does not name the panel's or Spotlight's process | sweep window opens a panel; print the owner of focus and the window at the button. Fallback: topmost window over the host at the point, still both owners judged |
+| 2 | A real drag across programs is not taken, or its own image is the "topmost window" | two sweep windows, one drag, with/without `mouseDelta`, pause 0/150/500 ms |
+| 3 | `AXExtrasMenuBar` empty, or icons hosted by `MenuBarAgent` (26/27) | read-only list on 15; on 26/27 "cannot be read" until tried |
+| 4 | Raising is refused or slow | 20 raises between two sweep windows, read back |
+| 5 | Range or rows written and ignored | the dead twins |
+| 6 | Desktop icons not hit | one read-only hit test on an icon |
+| 7 | `see --screen` slow with many programs | time it with 20 windows; the cap leaves out, never lets through |
+| 8 | Date pickers | set-date first; a failing kind is an honest refusal |
+| 9 | Frame read during an animation | win-frame in ten rounds |
+
+## Undo
+
+Each track is its own commit; put back the three of a piece. No stored data changes. An older helper that finds the new note of a held **key** lifts only the mouse buttons, so before piece 2 is put back, look that no such
+note is left.

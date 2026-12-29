@@ -1,0 +1,126 @@
+// All that touches this Mac, so that a test can stand in for it.
+export interface Ran { code: number; out: string; err: string }
+export interface Mac {
+  run(argv: string[], stdin?: string): Promise<Ran>;
+  /** Starts a process that outlives this one; returns its id. */
+  spawn(argv: string[]): number;
+  kill(pid: number): void;
+  alive(pid: number): boolean;
+  idleMs(): Promise<number>;
+  locked(): Promise<boolean>;
+  sleep(ms: number): Promise<void>;
+  say(text: string): void;
+}
+
+/** It could not be judged or prepared; the message is the reason. */
+export class Unjudged extends Error {}
+
+export async function must(mac: Mac, argv: string[], stdin?: string): Promise<string> {
+  const { code, out, err } = await mac.run(argv, stdin);
+  if (code !== 0) throw new Unjudged(`${argv[0]!.split("/").pop()} ended with ${code}: ${err.trim()}`);
+  return out;
+}
+
+export interface Process { pid: number; command: string }
+/** column: "comm" is the program's path alone, "command" has its arguments too. */
+export async function processes(mac: Mac, column: "comm" | "command"): Promise<Process[]> {
+  const out = await must(mac, ["/bin/ps", "-axww", "-o", `pid=,${column}=`]);
+  return out.split("\n").flatMap((line) => {
+    const found = /^\s*(\d+)\s+(.*)$/.exec(line);
+    return found ? [{ pid: Number(found[1]), command: found[2]! }] : [];
+  });
+}
+
+export async function pidsOf(mac: Mac, program: string): Promise<number[]> {
+  return (await processes(mac, "comm")).filter((p) => p.command.includes(`/${program}.app/Contents/MacOS/`)).map((p) => p.pid);
+}
+
+/** The main process of the Chrome that was started with this profile, never his own. */
+export async function chromePids(mac: Mac, profile: string): Promise<number[]> {
+  const flag = `--user-data-dir=${profile} `;
+  return (await processes(mac, "command")).filter((p) => `${p.command} `.includes(flag) && !p.command.includes("--type=") && p.command.includes("/Contents/MacOS/Google Chrome ")).map((p) => p.pid);
+}
+
+const jxa = (mac: Mac, script: string) => must(mac, ["/usr/bin/osascript", "-l", "JavaScript", "-e", script]);
+const ADDITIONS = "var app = Application.currentApplication(); app.includeStandardAdditions = true;";
+
+export async function loudness(mac: Mac): Promise<number> {
+  const out = (await jxa(mac, `${ADDITIONS} app.getVolumeSettings().outputVolume`)).trim();
+  if (!/^\d+$/.test(out)) throw new Unjudged("macOS tells no loudness for the sound output");
+  return Number(out);
+}
+
+export async function setLoudness(mac: Mac, value: number): Promise<void> {
+  await jxa(mac, `${ADDITIONS} app.setVolume(null, { outputVolume: ${value} })`);
+}
+
+export interface Rect { x: number; y: number; w: number; h: number }
+export interface Screen { windows: (Rect & { pid: number })[]; screens: Rect[] }
+// Screens are given as their usable part, counted from the top left like the windows.
+const WINDOWS = `ObjC.import("AppKit"); ObjC.import("CoreGraphics");
+var list = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0)));
+var all = $.NSScreen.screens.js, top = all[0].frame.size.height;
+JSON.stringify({
+  windows: list.filter(function (w) { return w.kCGWindowLayer === 0; }).map(function (w) { var b = w.kCGWindowBounds; return { pid: w.kCGWindowOwnerPID, x: b.X, y: b.Y, w: b.Width, h: b.Height }; }),
+  screens: all.map(function (s) { var v = s.visibleFrame; return { x: v.origin.x, y: top - v.origin.y - v.size.height, w: v.size.width, h: v.size.height }; }),
+})`;
+
+export async function screen(mac: Mac): Promise<Screen> {
+  const seen = JSON.parse(await jxa(mac, WINDOWS)) as Screen;
+  return { ...seen, windows: seen.windows.filter((w) => w.w > 100 && w.h > 100) };
+}
+
+export async function frontApp(mac: Mac): Promise<string> {
+  const asn = (await must(mac, ["/usr/bin/lsappinfo", "front"])).trim();
+  const id = /="([^"]+)"/.exec(await must(mac, ["/usr/bin/lsappinfo", "info", "-only", "bundleid", asn]))?.[1];
+  if (!id) throw new Unjudged("lsappinfo does not say which program is in front");
+  return id;
+}
+
+/** The first program of the Dock's own list: the one right after Finder. */
+export async function dockFirst(mac: Mac): Promise<{ bundleId: string; program: string }> {
+  const plist = await must(mac, ["/usr/bin/defaults", "export", "com.apple.dock", "-"]);
+  const tile = async (key: string) => (await must(mac, ["/usr/bin/plutil", "-extract", `persistent-apps.0.tile-data.${key}`, "raw", "-o", "-", "-"], plist)).trim();
+  const url = await tile("file-data._CFURLString");
+  return { bundleId: await tile("bundle-identifier"), program: decodeURIComponent(url.replace(/\/$/, "").split("/").pop()!).replace(/\.app$/, "") };
+}
+
+/** The real Mac. idleMs and locked are copied from scripts/desktop.sweep.ts, which does not export them. */
+export const thisMac: Mac = {
+  async run(argv, stdin) {
+    const p = Bun.spawn(argv, { stdin: stdin === undefined ? "ignore" : new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
+    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+    return { code, out, err };
+  },
+  spawn(argv) {
+    const p = Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore", detached: true });
+    p.unref();
+    return p.pid;
+  },
+  kill(pid) {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ESRCH") throw new Error(`process ${pid} could not be ended: ${(e as Error).message}`);
+    }
+  },
+  alive(pid) {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (e) {
+      return (e as NodeJS.ErrnoException).code === "EPERM";
+    }
+  },
+  async idleMs() {
+    const ns = /"HIDIdleTime" = (\d+)/.exec(await Bun.$`ioreg -c IOHIDSystem -d 4`.text())?.[1];
+    if (!ns) throw new Error("ioreg does not say when this Mac was last used (HIDIdleTime)");
+    return Number(ns) / 1e6;
+  },
+  async locked() {
+    const users = JSON.parse(await Bun.$`ioreg -n Root -d1 -a | plutil -extract IOConsoleUsers json -o - -`.text()) as { CGSSessionScreenIsLocked?: boolean }[];
+    return users.some((u) => u.CGSSessionScreenIsLocked === true);
+  },
+  sleep: Bun.sleep,
+  say: (text) => console.log(text),
+};
