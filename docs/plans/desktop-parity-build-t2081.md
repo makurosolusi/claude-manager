@@ -154,6 +154,57 @@ covers Spotlight.
 **`see --screen`.** One `SCContentFilter(display:including:)` per display, holding only allowed windows, so a never-window is absent, not blackened. Password fields are black. A program whose `SecureFields.search`
 did not finish is left out too. Answer: picture, windows (app, title, frame, display), `leftOut: n`. The text says "2 windows were left out because agents may not see them", never which; it counts at 0 as well.
 
+### Decided for piece 3 (29 Dec)
+
+Where this differs from the text above, this counts.
+
+**Grammar.** `in <place>` may end every step but `app`, a plain pause and `menu`: `"Title"`, `"Budget…"`, `"Letter" #2`, `menubar`, `dock`, `desktop`, `notifications`. `draw … in "Canvas" in "Title"`: the second `in` is the place.
+`type "x" in "B"` and `key cmd+s in "B"` bring B to the front first. `window ["Title"] front|move 0,40|size 900x700|fill|left|right|min|full|close`; without a title it is the window at work. `see --in <place>`, `see --screen`.
+
+**A window that was named stays the one at work**, as after `app`, in front and behind alike. Behind, when it has closed, the list goes back to the window it worked in before. The other four places count for that one step only.
+
+**What a name means.** The title first (whole, or its beginning with `…`), a window of the program at work before others; else the name of a running program with exactly one window. Several → `ambiguous` with `near`: number, title, program,
+place, size. Minimised, hidden or on another desktop → `away`, with the hint `window "B" front`. A never-window is `not-found`.
+
+**Wire, server → helper.**
+
+```ts
+place  { place: Place; raise: boolean; behind?: { pid } } → { on: On; front: Front }  // raise: to the front, read back; never with behind
+front, find, probe, act, see, settle:  on?: On      // only for menubar, dock, desktop, notifications; a window needs none: it is in front, or pinned by `behind`
+screen {} → { displays: { id; frame; image }[]; windows: { app; bundleId; title; frame; display; away? }[]; leftOut: number }
+Front += owner?: { pid; app; bundleId }              // a panel of another program has the keys (Spotlight); pid, app, bundleId stay those of the program in front
+Probe += owner? (same); opens?: { kind: "program" | "folder" | "file" | "other"; app?; bundleId? }   // a Dock icon, or the chosen row of Spotlight
+Target += id?: string                                // AXIdentifier, only in macOS's own places: names there are in the language of the Mac
+Act += { verb: "window"; snap; op: "move" | "size" | "fill" | "left" | "right" | "min" | "full" | "close"; x?; y?; w?; h? }   // no `at`: the window at work; `front` is `place`
+act answer += asks?: { text: string; buttons: string[] }  // after `close`: what it asks now; to the agent only, never logged
+AgentCall += { do: "look"; what: "screen" } | { do: "look"; what: Place; image; behind? }
+```
+
+`speaks` stays 2: pieces 1 to 4 come out in one release. Numbers: move −20000 to 20000 (points of the whole screen, the main display's corner is 0,0), size 100 to 10000. `fill` is the display without the menu bar and the Dock, `left` and `right` half of it.
+
+**Gate.**
+
+| What | Verdict |
+|---|---|
+| owner and host both known | never, protected and password for **both**, the stricter wins |
+| window ops | go; in a protected program too, for they press nothing in it; never-program → never |
+| `close` | goes; the question it brings is read out and not answered |
+| Dock icon, plain click | goes; `opens` a never-program → never; Trash and `kind: "file"` ask. Its menu: by the word, quitting asks |
+| `right` on a Dock icon | goes, it opens a menu |
+| menu-bar icon | by the word; it is named after its program when it has no name |
+| inside Control Centre | by `id`: sound, brightness, playing go; everything else, also without an `id`, asks |
+| desktop icons | as Finder today |
+| notifications | by the word |
+| cmd+space, cmd+tab, cmd+`, ctrl+arrows, fn+f11 | go |
+| Spotlight | typing and arrows go; Enter goes only when `opens` is a program or folder, else it asks; a never-program → never |
+
+**After something that may bring another program to the front.** `opens` a program (or a folder: Finder) → wait for it up to 5 s, as `app` does, then the list is bound to it. A key that switches, a menu-bar icon, a notification, an icon
+of the desktop → the binding is taken away; the next step settles and binds to what is in front then. Every step is judged on what is really there, so nothing is let through by it.
+
+**Behind** the four places, `window … front` and `window … full` are refused with `BEHIND_ONLY`; the other window ops work there.
+
+**Never written down:** titles of windows, the question after `close`, what stands in a notification. The audit has the verb, the place's kind and the program.
+
 ## Piece 4: between programs
 
 **Wire:** `file {path}` (step), `read {at}` → text, `look what:"all"`.
