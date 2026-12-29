@@ -49,6 +49,24 @@ const PAGES: Record<string, string> = {
   "/cookie": `<p><button>Buy</button></p><p><button>Sell</button></p><div style="position:fixed;inset:0;background:rgba(0,0,0,.6)"></div><div role="dialog" aria-modal="true" aria-label="Cookies" style="position:fixed;left:20px;right:20px;top:30%;background:#fff;padding:20px"><button>Accept all</button></div>`,
 };
 
+/** Hard to read on white, so a check that saw it names it. */
+const FAINT = "color:#bbb";
+const FRAME = `<iframe src="/never" width="300" height="100" title="Advert"></iframe>`;
+Object.assign(PAGES, {
+  "/advert": `<p style="${FAINT}">Faint words</p>${FRAME}`,
+  "/picture": `<p>Words</p><img src="/late.svg" width="200" height="100" alt="The shop">`,
+  "/nopicture": `<p>Words</p><img src="/late.none" width="200" height="100" alt="The shop">${FRAME}`,
+  "/shell": `<div id="app"></div><script>setTimeout(()=>{app.innerHTML='<p style="${FAINT}">Drawn late</p>'},1500)</script>`,
+  "/style": `<link rel="stylesheet" href="/late.css"><p class="faint">Styled late</p>${FRAME}`,
+  "/ticker": `<p id="t">0</p><script>setInterval(()=>{t.textContent=String(Date.now())},50)</script>${FRAME}`,
+  "/below": `<p>Words</p><div style="height:4000px"></div><p id="t">0</p><script>setInterval(()=>{t.textContent=String(Date.now())},50)</script>${FRAME}`,
+});
+const LATE: Record<string, [number, string, string, number]> = {
+  "/late.svg": [2000, `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100"/></svg>`, "image/svg+xml", 200],
+  "/late.none": [2000, "none", "text/plain", 404],
+  "/late.css": [1500, `.faint{${FAINT}}`, "text/css", 200],
+};
+
 const savedHome = process.env.CLAUDE_MANAGER_HOME;
 let home = "";
 let site: ReturnType<typeof Bun.serve>;
@@ -56,9 +74,26 @@ let url = "";
 let deps: BrowserDeps;
 let id = "";
 
-async function qc(path: string) {
+/** Longest a small page may take that is judged without waiting for what never comes; `open` alone waited 5 s for that. */
+const AT_ONCE_MS = 4500;
+const STILL_LOADING = "still loading";
+
+/** Two checks of one page: what they said, which must be the same, and how long the faster one took. */
+async function twice(path: string): Promise<{ out: string; ms: number }> {
+  const runs: { out: string; ms: number }[] = [];
+  for (let i = 0; i < 2; i++) {
+    const start = performance.now();
+    const r = await qc(path);
+    expect(r.err).toBe("");
+    runs.push({ out: r.out.replace(/\d+(\.\d+)? s\b/g, "N s"), ms: performance.now() - start });
+  }
+  expect(runs[1]!.out).toBe(runs[0]!.out);
+  return { out: runs[0]!.out, ms: Math.min(...runs.map((r) => r.ms)) };
+}
+
+async function qc(path: string, own = ["--session", id]) {
   const [said, errs]: string[][] = [[], []];
-  const code = await runBrowser(["qc", `${url}${path}`, "--no-picture", "--sizes", "phone", "--theme", "light", "--session", id], { deps, caller: CALLER, out: (t) => void said!.push(t), err: (t) => void errs!.push(t) });
+  const code = await runBrowser(["qc", path.startsWith("/") ? `${url}${path}` : path, "--no-picture", "--sizes", "phone", "--theme", "light", ...own], { deps, caller: CALLER, out: (t) => void said!.push(t), err: (t) => void errs!.push(t) });
   return { code, out: said!.join("\n"), err: errs!.join("\n") };
 }
 
@@ -75,8 +110,14 @@ describe.skipIf(!chrome)("browser qc on pages that are not ready to be judged (r
     await ensureAgentBrowser();
     site = Bun.serve({
       port: 0, hostname: "127.0.0.1", idleTimeout: 0,
-      fetch(req) {
+      async fetch(req) {
         const { pathname } = new URL(req.url);
+        const late = LATE[pathname];
+        if (late) {
+          const [ms, body, type, status] = late;
+          await Bun.sleep(ms);
+          return new Response(body, { status, headers: { "content-type": type, "cache-control": "no-store" } });
+        }
         if (pathname === "/never" || pathname === "/hang") return new Promise<Response>(() => {});
         return html(PAGES[pathname] ?? "none");
       },
@@ -105,6 +146,43 @@ describe.skipIf(!chrome)("browser qc on pages that are not ready to be judged (r
     const r = await qc("/loading");
     expect(r.out + r.err).toMatch(/still loading|not (fully )?loaded/i);
     expect(r.out).not.toContain("Fine:");
+  }, SLOW_MS);
+
+  test("an advert that never comes holds nothing up", async () => {
+    const r = await twice("/advert");
+    expect(r.out).toContain(`"Faint words"`);
+    expect(r.out).not.toContain(STILL_LOADING);
+    expect(r.ms).toBeLessThan(AT_ONCE_MS);
+  }, SLOW_MS);
+
+  test("what the first screen shows is waited for: a picture, a style sheet, a page that draws itself", async () => {
+    const picture = await twice("/picture");
+    expect(picture.ms).toBeGreaterThan(2000);
+    expect(picture.out).toContain("no broken pictures");
+    expect(picture.out).not.toContain(STILL_LOADING);
+    expect((await twice("/nopicture")).out).toContain(`the picture does not load: "The shop"`);
+    for (const [path, words] of [["/style", "Styled late"], ["/shell", "Drawn late"]] as const) {
+      const r = await twice(path);
+      expect(r.out).toContain(`"${words}"`);
+      expect(r.out).not.toContain(STILL_LOADING);
+    }
+  }, SLOW_MS);
+
+  test("a first screen that never stands still is judged after a while and told; further down it does not count", async () => {
+    const RESTLESS = "never stopped changing";
+    const r = await twice("/ticker");
+    expect(r.out).toContain(RESTLESS);
+    expect(r.out).not.toContain(STILL_LOADING);
+    expect((await twice("/below")).out).not.toContain(RESTLESS);
+  }, SLOW_MS);
+
+  test("in a browser of its own: no wait for the advert, and a refused or silent address fails as ever", async () => {
+    expect((await qc("/advert", [])).out).toContain(`"Faint words"`);
+    await expect(qc("http://127.0.0.1:9/", [])).rejects.toThrow("Navigation failed: net::ERR_UNSAFE_PORT");
+    const start = performance.now();
+    await expect(qc("/hang", [])).rejects.toThrow(/hang: ✗ Wait timed out after 20000ms/);
+    expect(performance.now() - start).toBeLessThan(40_000);
+    expect(readSessions().map((s) => s.id)).toEqual([id]);
   }, SLOW_MS);
 
   test("a page behind a modal dialog is said to be so", async () => {

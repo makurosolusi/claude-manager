@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { shotsDir } from "../browser/browser.paths.ts";
 import { readSession, readSessions } from "../browser/browser.registry.ts";
 import { runQc } from "../browser/browser.qc.ts";
+import { openingEarly } from "../browser/browser.qc.arrive.ts";
 import type { Theme } from "../browser/browser.qc.page.ts";
 import { addressOf, gapsOf, mergeFaults, reportLines, type Sheet } from "../browser/browser.qc.report.ts";
 import { writeSheet } from "../browser/browser.qc.sheet.ts";
@@ -58,7 +59,7 @@ async function openForCheck(url: string, io: BrowserIo): Promise<string> {
   const cap = sessionCap(io.deps.totalMem());
   const open = [...readSessions(), ...freshSeen(io.deps.now())].map((s) => s.id);
   if (open.length >= cap) throw new CliError(`At most ${cap} browsers at once: ${open.join(", ")}. Close one with \`claude-manager browser close <id>\`. Or check in one that is open: --session <id>.`, 1, "conflict");
-  return (await openSession({ url, task: "page check" }, io.caller, io.deps)).id;
+  return (await openSession({ url, task: "page check" }, io.caller, { ...io.deps, run: openingEarly(io.deps.run) })).id;
 }
 
 /**

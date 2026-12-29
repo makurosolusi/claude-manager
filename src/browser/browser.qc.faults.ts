@@ -38,7 +38,7 @@ interface AxeNode { html?: string; target?: unknown[]; failureSummary?: string }
 interface AxeRule { id: string; nodeCount?: number; nodes?: AxeNode[] }
 export interface AxeAnswer { violations?: AxeRule[]; incomplete?: AxeRule[] }
 export interface ConsoleEntry { type?: string; text?: string }
-export interface PageRequest { url: string; method?: string; status?: number; error?: string; resourceType?: string; timestamp: number }
+export interface PageRequest { url: string; method?: string; status?: number; error?: string; resourceType?: string; requestId?: string; timestamp: number }
 
 const NAME_RULES = new Set(["button-name", "input-button-name", "link-name", "label", "select-name", "image-alt"]);
 const RATIO_RE = /contrast of ([\d.]+)[\s\S]*?ratio of ([\d.]+):1/;

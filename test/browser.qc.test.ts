@@ -424,6 +424,15 @@ describe("browser qc: an address that does not answer", () => {
     expect(await openAsked(tab(request({ status: 200 }), 1).run, ID, "http://a.test/x", 1, 1)).toContain("did not answer");
     expect(await openAsked(tab(request({ status: 302 }), 2).run, ID, "http://a.test/x", 1, 1)).toContain("did not answer");
   });
+
+  test("a frame that never answers is not taken for the page, and a redirect is followed to its end", async () => {
+    const page = (over: object) => request({ requestId: "1", ...over });
+    const frame = request({ requestId: "2", url: "http://ads.test/" });
+    const moved = request({ requestId: "1", url: "http://a.test/new", status: 200 });
+    expect(await openAsked(tab([...page({ status: 200 }), ...frame], 2).run, ID, "http://a.test/x#part", 1, 1)).toBeNull();
+    expect(await openAsked(tab([...page({ status: 302 }), ...moved, ...frame], 2).run, ID, "http://a.test/x", 1, 1)).toBeNull();
+    expect(await openAsked(tab(page({ error: "net::ERR_CONNECTION_REFUSED" }), 1).run, ID, "http://a.test/x", 1, 1)).toBe("Navigation failed: net::ERR_CONNECTION_REFUSED");
+  });
 });
 
 describe("browser qc: what axe, the console and the network say", () => {

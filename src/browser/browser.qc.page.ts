@@ -21,7 +21,7 @@ export interface PageStart {
   empty: boolean;
   /** It was still changing when the wait ended. */
   restless: boolean;
-  /** Seconds since it began when it had still not finished loading after the wait; 0 for a page that had. */
+  /** Seconds since it began when something to be seen was still missing after the wait; 0 when nothing was. */
   loading: number;
 }
 
@@ -53,7 +53,13 @@ function qcPage(key: symbol, checks: QcChecks): QcPage {
   /** An empty page may still be about to draw itself. */
   const EMPTY_MS = 2000;
   const SETTLE_MS = 1000;
+  /** A page that goes on loading gets this long from its start, and SETTLE_MS more. */
+  const LOAD_MS = 5000;
   const QUIET_MS = 120;
+  /** The first screen of a page that goes on loading must stand still for this long. */
+  const STILL_MS = 400;
+  /** The browser's list of loaded files ends at this many. */
+  const FILES_MAX = 250;
   /** Comes after every timer of the page that is due by now, also a "0 ms" one, which the browser holds back for up to 4 ms. */
   const TURN_MS = 5;
   /** Less than this share of changed colours is an advert or a counter, not a theme. */
@@ -76,9 +82,10 @@ function qcPage(key: symbol, checks: QcChecks): QcPage {
   /** Waits for fonts, two frames and running transitions, 1 s at most. A transition is ended at once: its colours are not the page's. */
   async function settle(): Promise<void> {
     const end = performance.now() + SETTLE_MS;
-    await Promise.race([document.fonts.ready, pause(SETTLE_MS)]);
     for (;;) {
       await frames();
+      // Not `fonts.ready`: that one waits for the load event, so for every advert too.
+      if (document.fonts.status === "loading" && performance.now() < end) continue;
       const running = document.getAnimations().filter((a) => a.playState === "running" && Number.isFinite(Number(a.effect?.getComputedTiming().endTime)));
       if (!running.length || performance.now() > end) return;
       for (const a of running) if (a instanceof CSSTransition) a.finish();
@@ -87,27 +94,88 @@ function qcPage(key: symbol, checks: QcChecks): QcPage {
     }
   }
   const isEmpty = () => !document.body?.innerText.trim() && !document.querySelector("img,svg,canvas,video,iframe,object,embed,input,button,select,textarea");
-  /** Resolves true when the page stopped changing, false when the time is over. */
-  async function quiet(): Promise<boolean> {
-    let changed = performance.now();
-    const watch = new MutationObserver(() => void (changed = performance.now()));
-    watch.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+
+  const onScreen = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return r.bottom >= 0 && r.top < innerHeight && r.right >= 0 && r.left < innerWidth && el.checkVisibility();
+  };
+  /** The browser notes each file once it is through, also a failed one; a full list says nothing about the later ones. */
+  const isIn = (url: string) => performance.getEntriesByName(url.split("#")[0]!, "resource").length > 0 || performance.getEntriesByType("resource").length >= FILES_MAX;
+  /** Backgrounds of the first screen that were not in at the last look over all elements. */
+  let backgrounds: string[] = [];
+  function backgroundMissing(): boolean {
+    if (backgrounds.some((url) => !isIn(url))) return true;
+    const urls = [...document.querySelectorAll("body,body *")].filter(onScreen).flatMap((el) => [...getComputedStyle(el).backgroundImage.matchAll(/url\("(https?:[^"]+)"\)/g)].map((m) => m[1]!));
+    backgrounds = [...new Set(urls)].filter((url) => !isIn(url));
+    return backgrounds.length > 0;
+  }
+  /** A style sheet, font or picture that the first screen shows is still on its way. */
+  function lacking(): boolean {
+    if (document.readyState === "loading" || document.fonts.status === "loading") return true;
+    // One that is put to use by its own `onload` is for this screen too, whatever it says until then.
+    const sheets = [...document.querySelectorAll<HTMLLinkElement>("link[rel~=stylesheet i],link[as=style][onload]")];
+    if (sheets.some((l) => l.href && !l.disabled && !l.sheet && (l.hasAttribute("onload") || matchMedia(l.media).matches) && !isIn(l.href))) return true;
+    const isDot = (i: HTMLImageElement) => [i.getAttribute("width"), i.getAttribute("height")].some((n) => n !== null && Number.parseInt(n) <= 1); // counts visitors
+    if ([...document.images].some((i) => !i.complete && !isDot(i) && onScreen(i))) return true;
+    return document.readyState !== "complete" && backgroundMissing();
+  }
+  /** A script of the page's own site may be what draws it; those of others are adverts and counters. */
+  function drawing(): boolean {
+    const site = (host: string) => host.split(".").slice(-2).join(".");
+    const isParsed = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.domContentLoadedEventEnd !== 0;
+    return !isParsed || [...document.scripts].some((s) => /^http/.test(s.src) && site(new URL(s.src).hostname) === site(location.hostname) && !isIn(s.src));
+  }
+  /** Whether a change is one of the first screen. */
+  function isSeen(m: MutationRecord): boolean {
+    const shows = (n: Node) => {
+      const el = n instanceof Element ? n : n.parentElement;
+      return !!el && (el.matches("style,link[rel~=stylesheet i]") || onScreen(el));
+    };
+    if (m.type !== "childList") return shows(m.target);
+    const isDrawn = (n: Node) => !/^(?:SCRIPT|META|TITLE|LINK|#comment)$/i.test(n.nodeName);
+    return [...m.addedNodes].some(shows) || ([...m.removedNodes].some(isDrawn) && shows(m.target));
+  }
+
+  /**
+   * Waits until what a person sees is there and stands still. When all of the page is loaded a moment is enough; else what
+   * goes on loading must be none of the first screen, and that has to stand still for longer. `still`: it did in the end;
+   * `lacks`: something to be seen was missing in the end.
+   */
+  async function arrive(): Promise<{ still: boolean; lacks: boolean }> {
     const start = performance.now();
-    const calm = () => performance.now() - changed >= QUIET_MS;
+    let [changed, moved] = [start, start];
+    let [loaded, filled] = [Infinity, start];
+    let wasEmpty = false;
+    const watch = new MutationObserver((all) => {
+      changed = performance.now();
+      if (all.some(isSeen)) moved = changed;
+    });
+    watch.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+    const shifts = new PerformanceObserver(() => void (moved = performance.now()));
+    shifts.observe({ type: "layout-shift" });
+    const isCalm = () => {
+      const now = performance.now();
+      return now - moved >= STILL_MS || (document.readyState === "complete" && now - changed >= QUIET_MS);
+    };
     try {
       for (;;) {
         await pause(20);
-        const over = performance.now() - start >= (isEmpty() ? EMPTY_MS : SETTLE_MS);
-        const pictures = [...document.images].every((i) => i.complete || i.loading === "lazy");
-        if (calm() && (over || (document.readyState === "complete" && pictures && !isEmpty()))) {
+        const [now, empty, complete] = [performance.now(), isEmpty(), document.readyState === "complete"];
+        if (complete) loaded = Math.min(loaded, now);
+        if (wasEmpty && !empty) filled = now; // what was just drawn gets its own time to settle
+        wasEmpty = empty;
+        const isOver = now - Math.max(start, filled, Math.min(loaded, LOAD_MS)) >= (empty ? EMPTY_MS : SETTLE_MS);
+        const pictures = () => [...document.images].every((i) => i.complete || i.loading === "lazy");
+        if (isCalm() && (isOver || (!empty && (complete ? pictures() : !drawing()) && !lacking()))) {
           // While the thread is blocked the time passes too, and this look may run before what the page has waiting.
           await pause(TURN_MS);
-          if (calm()) return true;
+          if (isCalm()) return { still: true, lacks: isOver && (lacking() || (empty && !complete)) };
         }
-        if (over) return false;
+        if (isOver) return { still: performance.now() - moved >= QUIET_MS, lacks: lacking() || (empty && !complete) };
       }
     } finally {
       watch.disconnect();
+      shifts.disconnect();
     }
   }
 
@@ -194,9 +262,10 @@ function qcPage(key: symbol, checks: QcChecks): QcPage {
     onTop: checks.onTop,
     still: settle,
     async begin() {
-      const still = await quiet();
+      const { still, lacks } = await arrive();
       await settle();
-      return { href: location.href, title: document.title, type: document.contentType, began: performance.timeOrigin, empty: isEmpty(), restless: !still, loading: document.readyState === "complete" ? 0 : performance.now() / 1000 };
+      const loading = lacks && (lacking() || isEmpty()) ? performance.now() / 1000 : 0;
+      return { href: location.href, title: document.title, type: document.contentType, began: performance.timeOrigin, empty: isEmpty(), restless: !still, loading };
     },
     async look(theme) {
       await dress(theme);
@@ -224,15 +293,15 @@ const KEY = `Symbol.for("claude-manager.qc")`;
 /** In the error of every step that found another page in place of the one the check began on. */
 export const MOVED = "the page went elsewhere";
 
-/** A page still being read gets this long; `open` has waited for it before. */
-const PARSE_MS = 5000;
+/** A page still being read gets this long from its start. */
+const PARSE_MS = 10_000;
 
 /**
  * Puts the page side in place and says what the page is. An older one that a stopped run left is closed first. A PDF or a
  * picture gets none: only what it is.
  */
 export const beginScript = (): string =>
-  `(async()=>{const k=${KEY},t=Date.now();while(document.readyState==="loading"&&Date.now()-t<${PARSE_MS})await new Promise(r=>setTimeout(r,20));` +
+  `(async()=>{const k=${KEY};while(document.readyState==="loading"&&performance.now()<${PARSE_MS})await new Promise(r=>setTimeout(r,20));` +
   `if(!/html/.test(document.contentType)||!document.body)return JSON.stringify({href:location.href,title:document.title,type:document.contentType,began:performance.timeOrigin,empty:false,restless:false,loading:0});` +
   `if(window[k])await window[k].end();const page=(${qcPage.toString()})(k,(${qcChecks.toString()})(${qcDialog.toString()}));Object.defineProperty(window,k,{value:page,configurable:true});return JSON.stringify(await page.begin())})()`;
 /** Runs only on the page the check began on; one that came in its place has no page side. */
