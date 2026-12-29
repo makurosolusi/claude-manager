@@ -61,6 +61,7 @@ export function TryView({ view, write, pick, onPick, state, onRetry, onChoice }:
   });
   const { provider, use } = pick;
   const who = nameOf(view, provider);
+  const inside = provider === HERE ? "this computer" : who; // its name inside a sentence
   const role = isRole(use) ? use : null;
   const a = state.data;
   const { models, model, voice } = tryTarget(a, pick);
@@ -86,9 +87,9 @@ export function TryView({ view, write, pick, onPick, state, onRetry, onChoice }:
   const own = provider === "server" ? realtimeModel(a?.models ?? []) : undefined;
   const getting = (
     <>
-      {!a && !state.error && <p role="status" className="text-sm text-muted-foreground">Getting {who}'s models…</p>}
+      {!a && !state.error && <p role="status" className="text-sm text-muted-foreground">Getting {inside}'s models…</p>}
       {(state.error || list === "failed") && (
-        <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">Couldn't get {who}'s models right now.
+        <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">Couldn't get {inside}'s models right now.
           <Button type="button" variant="outline" size="sm" className={jump} onClick={onRetry}>Try again</Button></p>
       )}
     </>
@@ -109,7 +110,7 @@ export function TryView({ view, write, pick, onPick, state, onRetry, onChoice }:
       )}
       {usable && list === "no-address" && <p className="text-sm text-muted-foreground">Set {who}'s address in step 1 to list its models.</p>}
       {role && usable && provider === HERE && !hereCan(view, role) && <p className="text-sm text-muted-foreground">{who} hears {heardLanguages()}, not your language.</p>}
-      {role && list === "ok" && !models.length && provider !== "server" && (provider !== HERE || hereCan(view, role)) &&<p className="text-sm text-muted-foreground">{who} offers no {role === "listen" ? "speech to text" : "text to speech"} models right now.</p>}
+      {role && list === "ok" && !models.length && provider !== "server" && (provider !== HERE || hereCan(view, role)) && <p className="text-sm text-muted-foreground">{who} offers no {role === "listen" ? "speech to text" : "text to speech"} models right now.</p>}
       {!role && a && provider !== HERE && <p className="text-sm text-muted-foreground">{a.models.length ? `${who} lists ${a.models.length} of these: ${a.models.map((m) => m.name).join(", ")}.` : `${who} lists none of these.`}</p>}
       {use === "live" && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Live words show while you talk in a chat, so there is no try here. You choose who writes them in step 3.
@@ -134,8 +135,8 @@ export function TryView({ view, write, pick, onPick, state, onRetry, onChoice }:
             </Select>
           </Field>
           {role && models.length > 0 && model && (
-            <Field label={`Model from ${who}`} htmlFor={`${id}-model`} className={role === "listen" || !model.voices.length ? "sm:col-span-2" : undefined}>
-              <Select id={`${id}-model`} label={`Model from ${who}`} className="w-full" value={model.id} onChange={(e) => change({ model: e.target.value })}><ModelOptions models={models} role={role} lang={lang.current} /></Select>
+            <Field label={`Model from ${inside}`} htmlFor={`${id}-model`} className={role === "listen" || !model.voices.length ? "sm:col-span-2" : undefined}>
+              <Select id={`${id}-model`} label={`Model from ${inside}`} className="w-full" value={model.id} onChange={(e) => change({ model: e.target.value })}><ModelOptions models={models} role={role} lang={lang.current} /></Select>
             </Field>
           )}
           {typing && <Field label="Model name" htmlFor={`${id}-model`}><Input id={`${id}-model`} value={pick.model ?? ""} placeholder="The name your server uses" autoComplete="off" spellCheck={false} className="max-sm:min-h-11" onChange={(e) => change({ model: e.target.value || null })} /></Field>}
@@ -154,7 +155,7 @@ export function TryView({ view, write, pick, onPick, state, onRetry, onChoice }:
       </div>
       {role && model && usable && (
         <div className="flex flex-col gap-2 bg-muted/20 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-          <p className="min-w-0 text-sm [overflow-wrap:anywhere] text-muted-foreground">{inUse ? `This is your choice for ${role === "listen" ? "listening" : "speaking"}.` : `Like it? Make ${who} · ${model.name} your choice for ${role === "listen" ? "listening" : "speaking"}.`}</p>
+          <p className="min-w-0 text-sm [overflow-wrap:anywhere] text-muted-foreground">{inUse ? `This is your choice for ${role === "listen" ? "listening" : "speaking"}.` : `Like it? Make ${inside} · ${model.name} your choice for ${role === "listen" ? "listening" : "speaking"}.`}</p>
           {inUse ? <ToneBadge tone="info" icon={Check}>Chosen</ToneBadge>
             : <Button type="button" variant="outline" className="max-sm:min-h-11 shrink-0" busy={saving && "write"} disabled={!write || saving || (role === "speak" && !voice)} onClick={useThis}>{saving ? "Saving…" : "Use this"}</Button>}
         </div>

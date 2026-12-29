@@ -30,7 +30,7 @@ export function tabWords(p: ProviderView, now: number, checking: boolean, /** A 
     }
   }
   // Custom has no built-in address: a saved key is not the thing that is missing.
-  if (p.id === "server" && p.address && !p.address.baseUrl && !p.address.problem) return { tone: "neutral", text: extra ? "Optional" : "Not set up" };
+  if (p.id === "server" && p.address && !p.address.baseUrl && !p.address.problem) return { tone: "neutral", text: extra && p.status === "needs-key" ? "Optional" : "Not set up" };
   if (p.address?.problem && p.status !== "needs-key") return { tone: "warning", text: "Fix address" };
   return { tone: w.tone, text: p.status === "needs-key" ? (extra ? "Optional" : "No key") : p.status === "limit" ? "At its limit" : w.badge };
 }
