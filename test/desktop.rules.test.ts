@@ -120,6 +120,18 @@ describe("files that run", () => {
     for (const name of ["photo.png", "Letter.pdf", "pkg", "run.command history"]) expect([name, said(click(), on(PROGRAMS.Chrome, name, {}, pkg))]).toEqual([name, "go"]);
   });
 
+  test("a link to a script is a page, one to an installer is a download", () => {
+    const link = { role: "AXLink" };
+    for (const count of [1, 2, 3] as const) {
+      for (const name of ["main.py", "setup.sh", "allegro.pl", "tool.rb"]) {
+        expect([name, count, verdict(click(count), on(PROGRAMS.Chrome, name, {}, { ...link, row: [name, "2 days ago"] }))]).toEqual([name, count, GO]);
+        for (const role of ["AXRow", "AXCell", "AXButton", "AXImage"]) expect([name, role, verdict(click(count), on(PROGRAMS.Chrome, name, {}, { role }))]).toEqual([name, role, { ask: "install", name }]);
+      }
+      for (const name of ["setup.pkg", "run.command", "x.terminal", "a.workflow", "b.scpt", "c.mobileconfig", "d.fileloc"]) expect([name, verdict(click(count), on(PROGRAMS.Chrome, name, {}, link))]).toEqual([name, { ask: "install", name }]);
+    }
+    for (const role of ["AXLink", "AXImage"]) expect(verdict(click(2), on(PROGRAMS.Finder, "main.py", { opens: opens({ app: "main.py" }) }, { role }))).toEqual({ ask: "install", name: "main.py" });
+  });
+
   test("a text field and picking a row stay as they were", () => {
     for (const count of [1, 2, 3] as const) expect(said(click(count), on(PROGRAMS.TextEdit, "run.command", {}, { role: "AXTextArea" }))).toBe("go");
     expect(said({ verb: "pick", snap: "s", at: { ref: 1 }, rows: ["run.command"] }, inFinder("Files", { opens: opens() }, { role: "AXOutline" }))).toBe("go");

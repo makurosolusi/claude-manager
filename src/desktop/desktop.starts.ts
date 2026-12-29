@@ -5,8 +5,10 @@ import { FINDER_ID, isMenuItem, keysIn } from "./desktop.zones.ts";
 
 // Opening a file that runs or installs something: a script, an installer, or one nobody can name. Pure, as desktop.gate.ts.
 
-/** Programs of the shell and other scripts, installers, settings files, and links to a file or a server. */
-const RUNS_RE = /\.(?:pkg|mpkg|command|tool|terminal|workflow|scpt|scptd|applescript|jar|mobileconfig|prefpane|fileloc|inetloc|sh|zsh|bash|csh|ksh|tcsh|py|rb|pl)$/i;
+/** What macOS runs or installs once it is opened, and links to a file or a server. */
+const RUNS_RE = /\.(?:pkg|mpkg|command|tool|terminal|workflow|scpt|scptd|applescript|jar|mobileconfig|prefpane|fileloc|inetloc)$/i;
+/** Scripts only a shell runs. As a link it is a page or a download: "main.py" on GitHub, "allegro.pl". */
+const SCRIPT_RE = /\.(?:sh|zsh|bash|csh|ksh|tcsh|py|rb|pl)$/i;
 const OPEN_RE = /^(?:open|buka)(?!\p{L})/iu;
 
 /** Whether this opens what is selected in Finder, or what it clicks on twice. */
@@ -27,6 +29,7 @@ export function startRule(act: Act, p: Probe): Verdict | null {
   // By its name, also while the helper does not say what it opens. Outside Finder one click opens: a browser's list of downloads.
   if (act.verb !== "click" || isMenuClick(act) || isTextField(t) || opens?.kind === "folder" || opens?.kind === "program") return null;
   if ((act.count ?? 1) < 2 && keysIn(p) === FINDER_ID) return null;
-  const name = [nameOf(t), ...(t.row ?? []).map(tidy)].find((s) => RUNS_RE.test(s));
+  const isLink = /^(?:ax)?link$/i.test(t.role);
+  const name = [nameOf(t), ...(t.row ?? []).map(tidy)].find((s) => RUNS_RE.test(s) || (!isLink && SCRIPT_RE.test(s)));
   return name ? { ask: "install", name } : null;
 }
