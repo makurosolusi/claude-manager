@@ -11,7 +11,10 @@ protocol Sight {
   func same(_ s: Seen, _ place: Whereabouts) -> Bool
   /// Scrolls it into view; whether that worked shows in the next round.
   func bring(_ s: Seen)
+  /// The entries of the program's menu bar, never what is in their closed menus. Nil: there is no such bar.
+  func bar(_ named: Named, check: () throws -> Void) throws -> Round?
 }
+extension Sight { func bar(_ named: Named, check: () throws -> Void) throws -> Round? { nil } }
 
 extension Refused {
   private static let notAllRead = "Not all of the window could be read, so there may be another one."
@@ -60,20 +63,29 @@ private func choose(_ n: Named, any: Bool, _ round: Round, brought: AXUIElement?
   return usable.isEmpty ? no(.disabled, "It cannot be used now.", open) : no(.ambiguous, "More than one has this name.", open)
 }
 
-/// The one that has to be scrolled into view first. What is scrolled away inside a page looks covered.
-private func away(_ n: Named, _ round: Round, _ why: Reason, _ wide: inout UInt64, _ end: UInt64, _ sight: Sight, _ check: () throws -> Void) throws -> Seen? {
+/// The one that has to be scrolled into view first. What is scrolled away inside a page looks covered. `sure`: all of the window was read.
+private func away(_ n: Named, _ round: Round, _ why: Reason, _ wide: inout UInt64, _ sure: inout Bool, _ end: UInt64, _ sight: Sight, _ check: () throws -> Void) throws -> Seen? {
   let here = matches(n, round.seen)
   if why == .covered { return here.count == 1 ? here[0] : nil }
   // All of the window is much to read: only when nothing is in view, and not in every round.
   guard why == .notFound, here.isEmpty, wide == 0 || (nowNs() < end && nowNs() - wide > 500_000_000) else { return nil }
   let whole = try sight.round([n], whole: true, check: check), all = matches(n, whole.seen), at = (n.nth ?? 1) - 1
-  wide = nowNs()
+  wide = nowNs(); sure = whole.complete
   if all.count > 1 && n.nth == nil { throw Refused(.ambiguous, "More than one has this name.", near: all.prefix(8).map(\.near)) }
   if !all.isEmpty && !whole.complete { throw Refused.partly(all) }
   return at < all.count ? all[at] : nil
 }
 
 typealias Found = (place: Whereabouts, hits: [Seen])
+/// An entry of the menu bar is meant when the window has nothing of that name. Only once its time is over: a button may still come. The bar is always
+/// there, so it tells nothing to a wait.
+private func inBar(_ wish: Wish, _ sight: Sight, _ check: () throws -> Void) throws -> Found? {
+  let n = wish.named[0]
+  guard wish.named.count == 1, !wish.gone, !wish.any, n.use?.takes(kAXMenuBarItemRole) != false else { return nil }
+  guard let round = try sight.bar(n, check: check), case let .one(s) = try choose(n, any: false, round, brought: nil, sight, check) else { return nil }
+  try pause(40, check)
+  return sight.same(s, round.place) ? (round.place, [s]) : nil
+}
 /// The same, and once more when a page may only not have told all of itself yet. Nothing is pressed here, so nothing was before.
 func searchWhole(_ wish: Wish, _ sight: Sight, asked: (pid_t) -> UInt64?, check: () throws -> Void) throws -> Found? {
   var page: pid_t?, wait = wish.wait
@@ -92,12 +104,13 @@ func searchWhole(_ wish: Wish, _ sight: Sight, asked: (pid_t) -> UInt64?, check:
 /// Looks again and again until each name means exactly one element; nil when something was to be gone and is.
 func search(_ wish: Wish, _ sight: Sight, wait: Int? = nil, saw: (Round) -> Void = { _ in }, check: () throws -> Void) throws -> Found? {
   var end = nowNs() + UInt64(wait ?? wish.wait) * 1_000_000, wide: UInt64 = 0, brought = [AXUIElement?](repeating: nil, count: wish.named.count), missing = 0
+  var complete = false, page = false, sure = true
   while true {
     var why = Refused(.changed, "It is still there.") // these words are STILL_THERE in src/server/desktop.step.ts
     try check()
     do {
       let round = try sight.round(wish.named, whole: false, check: check)
-      saw(round)
+      saw(round); complete = round.complete; page = round.page
       if let pid = wish.pid, pid != Int(round.place.pid) { throw Refused(.otherApp, "Another app is in front.", near: []) }
       if wish.gone {
         missing = round.complete && matches(wish.named[0], round.seen).count < wish.named[0].nth ?? 1 ? missing + 1 : 0
@@ -109,7 +122,7 @@ func search(_ wish: Wish, _ sight: Sight, wait: Int? = nil, saw: (Round) -> Void
           var choice = try choose(n, any: wish.any, round, brought: brought[i], sight, check)
           if case let .no(refused) = choice, wish.scroll, brought[i] == nil {
             do {
-              if let far = try away(n, round, refused.code, &wide, end, sight, check) {
+              if let far = try away(n, round, refused.code, &wide, &sure, end, sight, check) {
                 try check() // the owner's hand may be on it by now
                 sight.bring(far); brought[i] = far.el
                 end = max(end, nowNs() + 400_000_000) // time to see it come
@@ -127,7 +140,13 @@ func search(_ wish: Wish, _ sight: Sight, wait: Int? = nil, saw: (Round) -> Void
         why = Refused(.changed, "It keeps moving.")
       }
     } catch let e as Refused where [.notFound, .ambiguous, .covered, .disabled, .changed].contains(e.code) { why = e } // may be otherwise in the next round
-    if nowNs() >= end { throw why }
+    if nowNs() >= end {
+      if why.code == .notFound, complete, sure, brought.allSatisfy({ $0 == nil }), var found = try inBar(wish, sight, check) {
+        found.hits[0].lacks = page // `searchWhole` asks once more when the page may not have told all of itself
+        return found
+      }
+      throw why
+    }
     try pause(60, check)
   }
 }
@@ -209,6 +228,13 @@ struct ScreenSight: Sight {
       + [Root(el: front.window, clip: area, first: false, rank: menus.count)] + top.map { Root(el: $0, clip: .infinite, first: false, rank: menus.count) }
     let got = try gathered(roots, named, whole: whole, check: check)
     return Round(place: Whereabouts(pid: front.pid, windowId: front.id, frame: front.frame, bundleId: front.bundleId), seen: got.seen, complete: got.complete, page: got.page)
+  }
+  func bar(_ named: Named, check: () throws -> Void) throws -> Round? {
+    let front = try Front(pin, on)
+    guard front.zone == nil, let bar = axElement(axValue(front.root, kAXMenuBarAttribute)) else { return nil }
+    let got = try gathered(axElements(axValue(bar, kAXChildrenAttribute)).map { Root(el: $0, clip: .infinite, first: false) }, [named], whole: false, check: check)
+    if pin != nil, !matches(named, got.seen).isEmpty { throw frontOnly }
+    return Round(place: Whereabouts(pid: front.pid, windowId: front.id, frame: front.frame, bundleId: front.bundleId), seen: got.seen, complete: got.complete)
   }
   func reaches(_ s: Seen, _ place: Whereabouts) -> Bool { reach(s, place) }
   func same(_ s: Seen, _ place: Whereabouts) -> Bool {

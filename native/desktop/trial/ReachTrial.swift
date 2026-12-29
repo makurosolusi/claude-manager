@@ -70,6 +70,26 @@ func reachTest() -> Never {
   _ = try? find("Copy")
   out["4 without an open menu a round asks no more than before"] = hits.count == quiet.0 && lists == quiet.1 && hits.allSatisfy(copy.frame!.contains)
 
+  // The menu bar of the program: its entries count when the window has nothing of that name.
+  let bar = mac.add(kAXMenuBarRole, "", CGRect(x: 0, y: 0, width: 600, height: 24), in: app)
+  app.kids.removeAll { $0 === bar }
+  app.more[kAXMenuBarAttribute] = bar.el
+  let tools = mac.add(kAXMenuBarItemRole, "Tools", CGRect(x: 200, y: 0, width: 60, height: 24), in: bar)
+  _ = mac.add(kAXMenuItemRole, "Compare", CGRect(x: 200, y: 0, width: 0, height: 0), in: mac.add(kAXMenuRole, "", .zero, in: tools))
+  let entry = try? aim("click", "Tools", use: "press")
+  out["6 nothing else has the name: the entry of the menu bar"] = entry?.el == tools.el && entry?.at == CGPoint(x: 230, y: 12)
+  out["6 an item of a closed menu is not found"] = refusal { _ = try find("Compare", use: "press") }?.code == .notFound
+  out["6 neither a field nor a wait means the menu bar"] = [refusal { _ = try find("Tools", use: "fill") }, refusal { _ = try find("Tools", any: true) }].allSatisfy { $0?.code == .notFound }
+  out["6 waited for until it is gone, the menu bar does not count"] = (try? find("Tools", wait: 300, gone: true))?.isEmpty == true
+  eyes.pin = Pin(pid: M.letter, windowId: 10)
+  out["6 from behind it is refused in the words for the window in front"] = refusal { _ = try find("Tools", use: "press") }?.message == frontOnly.message && refusal { _ = try find("Compare", use: "press") }?.code == .notFound
+  eyes.pin = nil
+  let button = mac.add(kAXButtonRole, "Tools", CGRect(x: 220, y: 120, width: 80, height: 30), in: page)
+  out["6 a button of that name in the window is the one meant"] = (try? aim("click", "Tools", use: "press"))?.el == button.el
+  mac.above = mac.add(kAXGroupRole, "", button.frame!, in: page)
+  out["6 a covered button is not the menu bar"] = refusal { _ = try find("Tools", use: "press") }?.code == .covered
+  mac.above!.frame = nil; mac.above = nil
+
   print(String(decoding: try! JSONSerialization.data(withJSONObject: out, options: .sortedKeys), as: UTF8.self))
   exit(0)
 }

@@ -138,7 +138,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-reach`], { timeout: 60_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
     expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
-    for (const i of [4, 5]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // cases 2 and 3 are C18 and C17 of the engine
+    for (const i of [4, 5, 6]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // cases 2 and 3 are C18 and C17 of the engine
   }, 65_000);
 
   test("the whole screen shows only windows that were judged, hides passwords, and names nothing it leaves out", () => {
