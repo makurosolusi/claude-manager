@@ -2,7 +2,7 @@ import type { LiveWriterId } from "../../speech/speech.line.ts";
 import { getJson } from "@/lib/api.client.ts";
 import type { Live } from "@/lib/live.transcript.ts";
 import { CONFIG_PATH, type ConfigView } from "@/lib/settings.client.ts";
-import { getSpeech } from "@/lib/speech.client.ts";
+import { forgetSpeech, sharedSpeech } from "@/lib/speech.client.ts";
 
 // The live words' switch (speech.livePreview, from GET /api/config) and whether this computer can write them now (GET /api/speech), kept a
 // short while. Only this computer writes them: the browser's own recogniser may send the sound away, so it is never made.
@@ -15,7 +15,7 @@ const NO_BROWSER: Live = { start: (_onText, onFail) => onFail?.("this computer c
 let cached: ({ at: number } & LiveOptions) | null = null;
 
 /** Forget the answer (a test starts, or the switch was just changed). */
-export const resetLiveOptions = (): void => { cached = null; };
+export const resetLiveOptions = (): void => { cached = null; forgetSpeech(); };
 
 async function options(now: number): Promise<LiveOptions> {
   if (cached && now - cached.at < TTL_MS) return cached;
@@ -24,7 +24,7 @@ async function options(now: number): Promise<LiveOptions> {
   try {
     const rows = (await getJson<ConfigView>(CONFIG_PATH)).settings;
     o.on = rows.find((r) => r.key === "speech.livePreview")?.value !== false;
-    if (o.on) o.ready = (await getSpeech()).live?.onlyHere === "ready";
+    if (o.on) o.ready = (await sharedSpeech(now)).live?.onlyHere === "ready";
   } catch (err) {
     console.warn(`live transcript: settings could not be read, no live words until they can: ${err instanceof Error ? err.message : String(err)}`);
     at = now - TTL_MS + 1000; // asked again in a second

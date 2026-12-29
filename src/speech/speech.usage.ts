@@ -13,6 +13,19 @@ export const USAGE_KEEP_DAYS = 90;
 const FILE_MODE = 0o600;
 const DAY_MS = 86_400_000;
 
+/** Why a dictation was written down from its clip and not taken from the live words: the line was not ready at Stop, speech came before
+ *  the microphone's audio was read, the browser held that audio, there was no live line (or it had no text), or its text took too long. */
+export const LIVE_MISSES = ["not-ready", "missed-start", "held", "none", "timeout"] as const;
+export type LiveMiss = (typeof LIVE_MISSES)[number];
+/** A clip's row: `why` the live words were not used, and how long after Stop the clip was sent. */
+export type ClipRow = UsageRow & { why?: LiveMiss; afterMs?: number };
+/** The two from the page's headers; anything else is left out, so nothing but these words and a number reaches the ledger. */
+export function clipFacts(why: string | null, afterMs: string | null): Pick<ClipRow, "why" | "afterMs"> {
+  const known = LIVE_MISSES.find((w) => w === why);
+  if (!known) return {};
+  return afterMs && /^\d{1,7}$/.test(afterMs) ? { why: known, afterMs: Number(afterMs) } : { why: known };
+}
+
 export const usagePath = (): string => join(appDir(), "speech", "usage.jsonl");
 const lockOf = (path: string) => `${path}.lock`;
 

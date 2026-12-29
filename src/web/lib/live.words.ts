@@ -1,9 +1,10 @@
 import type { LiveWriterId } from "../../speech/speech.line.ts";
 import type { LiveServerFrame } from "../../speech/speech.types.ts";
+import type { LiveMiss } from "../../speech/speech.usage.ts";
 import { getSession, loadSession } from "@/lib/api.write.ts";
 import type { Vad } from "@/lib/conversation.vad.ts";
 import { relayedLive } from "@/lib/live.options.ts";
-import { PCM_RATE, tapOf, type Tap } from "@/lib/live.words.tap.ts";
+import { EARLY_KEEP_MS, PCM_RATE, tapOf, type Tap } from "@/lib/live.words.tap.ts";
 
 // The owner's words while he speaks, written through our own host (src/server/speech.live.ts) by this computer, or by OpenAI's live
 // transcription or his own server's (Custom) when he chose it (speech.live). Only speech is sent: the voice detector opens and closes the gate, with a moment of the audio before
@@ -13,6 +14,7 @@ import { PCM_RATE, tapOf, type Tap } from "@/lib/live.words.tap.ts";
 // The final text: either the live words are the whole message or they are not used at all, never a mix. They are used only when
 // every second of speech sent in this recording came back in a final text (the host says how many bytes each one covers) and no
 // speech was missed. Otherwise the recording goes to the listening provider as always, so nothing is lost and nothing comes twice.
+// In a dictation the connection opens with the microphone instead, and the two race at Stop (dictationWords, firstWhole).
 
 export const LIVE_WORDS_PATH = "/api/speech/live";
 export const LIVE_WORDS = {
@@ -26,6 +28,8 @@ export const LIVE_WORDS = {
   openMs: 10_000,
   /** The wait for the last final text once the recording is over. */
   finalMs: 4_000,
+  /** Dictation: after this much of that wait the clip is sent too, and the first whole answer is the text (firstWhole). */
+  headStartMs: 400,
   /** After a failure the usual way is taken straight away for this long. */
   restMs: 60_000,
 } as const;
@@ -43,6 +47,10 @@ export interface LiveWords {
   stop(): string;
   /** After `stop`: the whole final text, or null when the recording must be written down the usual way. */
   final(): Promise<string | null>;
+  /** After `stop`: why no whole final text can come any more, or null while one may. */
+  miss(): LiveMiss | null;
+  /** The final text is not wanted any more: the line closes. */
+  cancel(): void;
   /** Who writes the words: as the settings say, then as the host says once it is ready. */
   readonly by: LiveWriterId;
 }
@@ -72,7 +80,10 @@ const openWire = (): LiveWire => new WebSocket(`${location.protocol === "https:"
 const pageToken = async (): Promise<string> => (getSession() ?? (await loadSession()))?.token ?? "";
 const join = (parts: readonly string[]): string => parts.map((p) => p.trim()).filter(Boolean).join(" ");
 
-export function createLiveWords({ tap, writer = "openai", wire = openWire, token = pageToken }: { tap: Tap; writer?: LiveWriterId; wire?: () => LiveWire; token?: () => Promise<string> }): LiveWords {
+/** With `atOnce` (dictation) the line opens at `start`, and all speech since the tap opened counts, also what came before `start`. */
+export function createLiveWords({ tap, writer = "openai", wire = openWire, token = pageToken, atOnce = false }: { tap: Tap; writer?: LiveWriterId; wire?: () => LiveWire; token?: () => Promise<string>; atOnce?: boolean }): LiveWords {
+  const keepMs = atOnce ? EARLY_KEEP_MS : LIVE_WORDS.keepMs;
+  let begun = !atOnce; // the first speech was taken from its start
   let onText: (text: string) => void = () => {};
   let onFail: (why: string) => void = () => {};
   let mic: { close(): void } | null = null;
@@ -87,6 +98,7 @@ export function createLiveWords({ tap, writer = "openai", wire = openWire, token
   let sent = 0, covered = 0; // bytes of speech: given to the connection, and written down in a final text
   let missed = false; // speech this module did not get
   let stopped = false, failed = false;
+  let late = false; // stopped before the line was ready
   let opening: ReturnType<typeof setTimeout> | null = null;
   const finals: string[] = [];
   let part = ""; // the words since the last final text
@@ -166,11 +178,19 @@ export function createLiveWords({ tap, writer = "openai", wire = openWire, token
     w.onclose = () => fail("the connection to the dashboard dropped");
   }
 
+  function connected(): boolean {
+    try {
+      if (!ws) connect();
+      return true;
+    } catch (err) {
+      fail(`the connection could not open (${err instanceof Error ? err.message : String(err)})`);
+      return false;
+    }
+  }
+
   function send(pcm: Uint8Array<ArrayBuffer>): void {
     sent += pcm.byteLength;
-    if (!ws) {
-      try { connect(); } catch (err) { return fail(`the connection could not open (${err instanceof Error ? err.message : String(err)})`); }
-    }
+    if (!connected()) return;
     if (ready) {
       ws!.send(pcm);
       if (ws!.bufferedAmount > WAIT_MAX_BYTES) fail("the connection to the dashboard is too slow");
@@ -185,14 +205,15 @@ export function createLiveWords({ tap, writer = "openai", wire = openWire, token
     start(text, failure) {
       onText = text;
       onFail = failure;
-      tap((pcm) => {
+      if (atOnce && !connected()) return;
+      tap((pcm, at) => {
         if (failed) return;
         if (open) return send(pcm);
-        const now = Date.now();
+        const now = at ?? Date.now();
         kept.push({ at: now, pcm });
-        while (kept[0] && kept[0].at < now - LIVE_WORDS.keepMs) kept.shift();
+        while (kept[0] && kept[0].at < now - keepMs) kept.shift();
       }).then(
-        (m) => { if (stopped || failed) m.close(); else { mic = m; since = Date.now(); } },
+        (m) => { if (stopped || failed) m.close(); else { mic = m; since = m.since ?? Date.now(); } },
         (err: unknown) => fail(err instanceof Error ? err.message : String(err)),
       );
     },
@@ -201,12 +222,17 @@ export function createLiveWords({ tap, writer = "openai", wire = openWire, token
       const now = Date.now();
       const quiet = vad.quiet(now);
       const speaking = quiet !== null && quiet < LIVE_WORDS.hangMs;
-      if (speaking === open) return;
+      if (!begun && since === Infinity) return; // the tap is still opening
+      // Dictation: the first speech is taken from its start, also when it is over already (a short word while the line was being asked for).
+      const first = begun ? undefined : vad.segments()[0];
+      if (speaking === open && !first) return;
       open = speaking;
-      if (!speaking) return;
-      const from = (vad.segments().at(-1)?.from ?? now) - LIVE_WORDS.preRollMs;
+      if (first) begun = true;
+      else if (!speaking) return;
+      const spoke = first?.from ?? vad.segments().at(-1)?.from ?? now;
+      const from = spoke - LIVE_WORDS.preRollMs;
       // Speech older than what is kept (the owner talked before the mic was tapped, or was noticed too late) can't be sent any more.
-      if (from < since || from < now - LIVE_WORDS.keepMs) missed = true;
+      if ((first ? spoke : from) < since || from < now - keepMs) missed = true;
       const late = kept.filter((k) => k.at > from);
       kept = [];
       for (const k of late) { if (failed) return; send(k.pcm); }
@@ -217,6 +243,11 @@ export function createLiveWords({ tap, writer = "openai", wire = openWire, token
       mic = null;
       stopped = true;
       if (failed) return words();
+      if (atOnce && !ready && (!sent || covered < sent)) { // the clip is written down sooner than this line would be
+        late = true;
+        done(null);
+        return words();
+      }
       if (sent === 0) missed = true; // nothing was heard here
       if (!missed && ready && covered < sent) ws?.send(JSON.stringify({ type: "commit" }));
       const wait = setTimeout(() => fail("the final text took too long"), LIVE_WORDS.finalMs);
@@ -225,6 +256,8 @@ export function createLiveWords({ tap, writer = "openai", wire = openWire, token
       return words();
     },
     final: () => result,
+    miss: () => (failed ? "none" : late ? "not-ready" : missed ? "missed-start" : null),
+    cancel: () => done(null),
     get by() { return by; },
   };
 }
@@ -237,3 +270,29 @@ export async function liveWordsWanted(only?: LiveWriterId): Promise<boolean> {
 }
 /** Live words on the open mic's node, after `liveWordsWanted` said yes. */
 export const liveWordsOn = (source: AudioNode): LiveWords => createLiveWords({ tap: tapOf(source), writer: writer ?? undefined });
+/** The same for a dictation, on a tap that opened with the microphone: the line opens now, not at the first word. */
+export const dictationWords = (tap: Tap): LiveWords => createLiveWords({ tap, writer: writer ?? undefined, atOnce: true });
+
+/** A dictation's text after Stop: the live words' final text, or what `upload` makes of the clip. The clip goes at once when no final text
+ *  can come (`miss` says why), else after a head start; then the first whole answer wins and the other is stopped. */
+export async function firstWhole<T>({ words, miss, upload, whole, headStartMs = LIVE_WORDS.headStartMs }: {
+  words: Pick<LiveWords, "final" | "cancel"> | null; miss: LiveMiss | null;
+  upload: (why: LiveMiss, signal: AbortSignal) => Promise<T>; whole: (answer: T) => boolean; headStartMs?: number;
+}): Promise<{ text: string } | { clip: T }> {
+  const clip = new AbortController();
+  if (!words || miss) {
+    words?.cancel();
+    return { clip: await upload(miss ?? "none", clip.signal) };
+  }
+  const final = words.final();
+  const early = await Promise.race([final, new Promise<undefined>((r) => setTimeout(r, headStartMs))]);
+  if (early) return { text: early };
+  if (early === null) return { clip: await upload("none", clip.signal) };
+  const sent = upload("timeout", clip.signal);
+  const first = await Promise.race([final, sent.then((a) => (whole(a) ? { clip: a } : null))]);
+  if (first && typeof first !== "string") { words.cancel(); return first; }
+  const text = first ?? (await final); // one of the two had nothing: the other decides
+  if (!text) return { clip: await sent };
+  clip.abort();
+  return { text };
+}

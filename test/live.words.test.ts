@@ -38,13 +38,13 @@ class Wire implements LiveWire {
 }
 
 /** A recording the test drives: `run(ms, speaking)` gives a frame every 40 ms and a detector reading after each. */
-async function recording({ tapFails = false, start = true, writer }: { tapFails?: boolean; start?: boolean; writer?: "local" } = {}) {
+async function recording({ tapFails = false, start = true, writer, atOnce }: { tapFails?: boolean; start?: boolean; writer?: "local"; atOnce?: boolean } = {}) {
   Wire.all = [];
   let give: ((pcm: Uint8Array<ArrayBuffer>) => void) | null = null;
   let n = 0;
   const segments: { from: number; to: number }[] = [];
   const vad = { quiet: (t: number) => (segments.length ? t - segments.at(-1)!.to : null), segments: () => segments };
-  const words = createLiveWords({ writer,
+  const words = createLiveWords({ writer, atOnce,
     tap: async (on) => { if (tapFails) throw new Error("no worklet"); give = on; return { close() { give = null; } }; }, wire: () => new Wire(), token: async () => "tok",
   });
   const seen: string[] = [];
@@ -184,6 +184,42 @@ describe("the final text", () => {
     await r.wire().ready();
     r.words.stop();
     expect(await r.words.final()).toBeNull();
+  });
+});
+
+describe("a dictation", () => {
+  test("a minute of it, the first word at once: the line is open before it, every frame of speech goes once, and all texts are there once", async () => {
+    const r = await recording({ writer: "local", atOnce: true });
+    expect(Wire.all).toHaveLength(1);
+    const w = r.wire();
+    await w.ready();
+    const said: string[] = [];
+    for (let i = 1, before = 0; i <= 20; i++, before = w.bytes) {
+      r.run(2_000, true);
+      r.run(1_000, false);
+      said.push(`Kalimat ${i}.`);
+      if (i === 20) {
+        r.words.stop();
+        expect(r.words.miss()).toBeNull();
+      }
+      w.say({ type: "final", text: said.at(-1)!, bytes: w.bytes - before });
+    }
+    expect(await r.words.final()).toBe(said.join(" "));
+    expect(w.frames[0]).toBe(1);
+    expect(w.frames).toEqual([...new Set(w.frames)].sort((a, b) => a - b));
+    for (let i = 0; i < 20; i++) expect(w.frames).toContain(i * 75 + 1); // the first frame of each sentence (2 s and 1 s of 40 ms)
+  });
+
+  test("Stop says why no text can come: the line was not ready, or speech came before the audio was read", async () => {
+    const slow = await recording({ writer: "local", atOnce: true });
+    slow.run(1_000, true);
+    slow.words.stop();
+    expect([slow.words.miss(), await slow.words.final(), slow.wire().closed]).toEqual(["not-ready", null, true]);
+    const unheard = await recording({ writer: "local", atOnce: true });
+    await unheard.wire().ready();
+    unheard.words.hear({ quiet: () => 0, segments: () => [{ from: now - 100, to: now }] });
+    unheard.words.stop();
+    expect([unheard.words.miss(), await unheard.words.final()]).toEqual(["missed-start", null]);
   });
 });
 

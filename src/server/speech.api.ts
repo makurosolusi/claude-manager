@@ -9,7 +9,7 @@ import { SpeechHealth } from "../speech/speech.health.ts";
 import { AUDIO_MAX_BYTES, audioFileName, SAY, transcribe } from "../speech/speech.listen.ts";
 import { type MacVoice, systemMacVoice } from "../speech/speech.mac.ts";
 import type { OldKey, SpeechProviderId, SpeechRole, SpeechView, UsageRow } from "../speech/speech.types.ts";
-import { appendUsage, readUsage } from "../speech/speech.usage.ts";
+import { appendUsage, clipFacts, type ClipRow, readUsage } from "../speech/speech.usage.ts";
 import { cantHere, speechView } from "../speech/speech.view.ts";
 import { pickLang } from "../telegram/telegram.lang.ts";
 import { callerOfRequest } from "./access.guard.ts";
@@ -25,6 +25,7 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //          only its name was ever shown, its value is used by nothing)
 //   POST   /api/speech/files           { role } -> SpeechView        (fetches what this computer needs for `role` in the owner's language, now)
 //   POST   /api/speech/transcribe      raw audio/* body, optional x-audio-seconds -> Heard | 422 { error, notice, code }
+//          x-live (LIVE_MISSES) and x-live-ms: why the live words were not used, and how long after Stop this was sent; kept in the usage row.
 //          code: "too-long", "silence", "type" (audio kind not readable) or "failed" (anything else); `error` is the plain sentence to
 //          show. An unreadable Content-Type is refused before the body is read: 415 { error, code: "type" }.
 
@@ -49,7 +50,7 @@ export interface SpeechApiDeps {
   vault: SpeechVault;
   config: () => Promise<Config>;
   rows: () => Promise<UsageRow[]>;
-  usage: (row: UsageRow) => Promise<void>;
+  usage: (row: ClipRow) => Promise<void>;
   health: SpeechHealth;
   /** Instead of the engine of this computer (tests). */
   fetch?: typeof fetch;
@@ -105,8 +106,9 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
     return speechViewResponse(d);
   }
 
-  async function heard(audio: Uint8Array, mime: string, seconds: number | undefined): Promise<Response> {
-    const r = await transcribe(audio, mime, seconds === undefined ? {} : { seconds }, { lang: ownLang(await d.config()), health: d.health, fetch: d.fetch, usage: d.usage, files: d.files });
+  async function heard(audio: Uint8Array, mime: string, seconds: number | undefined, facts: ReturnType<typeof clipFacts>): Promise<Response> {
+    const usage = (row: UsageRow) => d.usage({ ...row, ...facts });
+    const r = await transcribe(audio, mime, seconds === undefined ? {} : { seconds }, { lang: ownLang(await d.config()), health: d.health, fetch: d.fetch, usage, files: d.files });
     if (!("why" in r)) return Response.json(r);
     const code: HeardCode = r.why === SAY.silence ? "silence" : r.why === SAY.big ? "too-long" : r.why === SAY.type ? "type" : "failed";
     return Response.json({ error: r.why, notice: r.notice, code }, { status: UNPROCESSABLE });
@@ -140,7 +142,7 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
       try {
         if (listen) {
           const raw = Number(req.headers.get("x-audio-seconds"));
-          return await heard(checked.body as Uint8Array, mime, Number.isFinite(raw) && raw > 0 ? raw : undefined);
+          return await heard(checked.body as Uint8Array, mime, Number.isFinite(raw) && raw > 0 ? raw : undefined, clipFacts(req.headers.get("x-live"), req.headers.get("x-live-ms")));
         }
         return route === "DELETE key" ? await removeKey(KEY_ROUTE.exec(trim(pathname))?.[1]) : await postFiles(checked.body);
       } catch (err) {

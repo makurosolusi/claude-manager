@@ -29,6 +29,20 @@ export async function getSpeech(signal?: AbortSignal): Promise<SpeechView> {
   return (await res.json()) as SpeechView;
 }
 
+/** One press of the mic asks several things of GET /api/speech: within this long they share one answer. */
+const SHARE_MS = 2_000;
+let shared: { at: number; view: Promise<SpeechView> } | null = null;
+/** getSpeech, or the same request when one was made just now. A failed one is not shared again. */
+export function sharedSpeech(now: number = Date.now()): Promise<SpeechView> {
+  if (shared && now >= shared.at && now - shared.at < SHARE_MS) return shared.view;
+  const mine = { at: now, view: getSpeech() };
+  shared = mine;
+  mine.view.catch(() => { if (shared === mine) shared = null; }); // the callers tell why
+  return mine.view;
+}
+/** The next sharedSpeech asks anew. */
+export const forgetSpeech = (): void => { shared = null; };
+
 /** How long "this computer can listen / speak" is trusted before GET /api/speech is asked again. */
 export const LISTEN_CHECK_TTL_MS = 30_000;
 /** Which roles can be used. */
@@ -41,10 +55,10 @@ const readySubs = new Set<() => void>();
 /** `f` runs whenever this tab may have changed what voice can do (see resetListenCheck). */
 export const onSpeechChange = (f: () => void): (() => void) => { readySubs.add(f); return () => { readySubs.delete(f); }; };
 /** Forget the cached answer (the files just came, or a test starts). */
-export const resetListenCheck = (): void => { readyCache = null; readySubs.forEach((f) => f()); };
+export const resetListenCheck = (): void => { readyCache = null; forgetSpeech(); readySubs.forEach((f) => f()); };
 
 /** Whether voice can listen and speak, cached for LISTEN_CHECK_TTL_MS. When it cannot be checked both say true: the server is the backstop. */
-export async function speechReady(load: () => Promise<ReadyView> = getSpeech, now: () => number = Date.now): Promise<SpeechReady> {
+export async function speechReady(load: () => Promise<ReadyView> = sharedSpeech, now: () => number = Date.now): Promise<SpeechReady> {
   if (readyCache && now() - readyCache.at < LISTEN_CHECK_TTL_MS) return readyCache.ready;
   try {
     const v = await load();

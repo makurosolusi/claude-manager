@@ -6,7 +6,7 @@ import { TryListen } from "../src/web/components/speech.try.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { resetLiveOptions } from "../src/web/lib/live.options.ts";
 import { resetLiveWords } from "../src/web/lib/live.words.ts";
-import { MIC_SAY, type MicHeard, TRANSCRIBE_PATH, useMic, WARM_EVERY_MS, WARM_PATH } from "../src/web/lib/mic.record.ts";
+import { MIC_SAY, micError, type MicHeard, TRANSCRIBE_PATH, useMic, WARM_EVERY_MS, WARM_PATH } from "../src/web/lib/mic.record.ts";
 import { resetListenCheck } from "../src/web/lib/speech.client.ts";
 import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -18,6 +18,13 @@ let log: string[] = [];
 let settings: { key: string; value: unknown }[];
 let warm: () => Response;
 let writes: boolean; // the host writes the live words
+let readyMs: number, finalMs: number, uploadMs: number; // how late the line is ready, its final text comes, and the clip is written down
+let config: Promise<void>, question: Promise<void>; // the settings answer, and so does the owner to the permission question
+let refused: Error | null; // he said no
+let listens: boolean; // the files for listening are here
+let clipAnswer: () => Response;
+let uploads: { why: string | null; ms: number; aborted: boolean }[] = [];
+let contexts = { made: 0, closed: 0 };
 let sockets: Socket[] = [];
 let taps: { port: { onmessage: ((e: { data: Float32Array }) => void) | null } }[] = [];
 let level = 0;
@@ -40,8 +47,8 @@ class Socket {
   send(d: string | Uint8Array) {
     if (typeof d !== "string") { this.bytes += d.byteLength; this.say({ type: "words", text: "halo" }); return; }
     const type = (JSON.parse(d) as { type: string }).type;
-    if (type === "hello") setTimeout(() => this.say({ type: "ready", model: "m", by: "local" }), 0);
-    if (type === "commit") { log.push("live"); setTimeout(() => this.say({ type: "final", text: "halo dunia", bytes: this.bytes }), 5); }
+    if (type === "hello") setTimeout(() => this.say({ type: "ready", model: "m", by: "local" }), readyMs);
+    if (type === "commit") { log.push("live"); setTimeout(() => this.say({ type: "final", text: "halo dunia", bytes: this.bytes }), finalMs); }
   }
   close() { this.closed = true; }
 }
@@ -56,9 +63,10 @@ class Recorder {
 class Context {
   state = "running"; sampleRate = 48_000; destination = {};
   audioWorklet = { addModule: async () => {} };
+  constructor() { contexts.made++; }
   createAnalyser() { return { fftSize: 1024, getFloatTimeDomainData: (b: Float32Array) => b.fill(level) }; }
   createMediaStreamSource() { return { context: this, connect() {} }; }
-  async close() {}
+  async close() { contexts.closed++; }
 }
 
 beforeAll(() => {
@@ -70,17 +78,28 @@ beforeAll(() => {
     fetch: (async (input: string, init?: RequestInit) => {
       const path = String(input).split("?")[0]!;
       if (path === "/api/session") return Response.json({ write: true, token: "t" }); // test-only token
-      if (path === "/api/config") return Response.json({ settings });
-      if (path === "/api/speech") return Response.json({ listenReady: true, speakReady: true, live: { source: "local", onlyHere: "ready" } });
+      if (path === "/api/config") return config.then(() => Response.json({ settings }));
+      if (path === "/api/speech") return Response.json({ listenReady: listens, speakReady: true, live: { source: "local", onlyHere: "ready" } });
       if (init?.method !== "POST") throw new Error(`not in this test: ${path}`);
       log.push(path);
-      return path === WARM_PATH ? warm() : Response.json({ text: "from the clip", via: "local", ms: 7, notice: null });
+      if (path === WARM_PATH) return warm();
+      const head = new Headers(init.headers);
+      const up = { why: head.get("x-live"), ms: Number(head.get("x-live-ms")), aborted: false };
+      uploads.push(up);
+      await new Promise<void>((done, stop) => {
+        setTimeout(done, uploadMs);
+        init.signal?.addEventListener("abort", () => { up.aborted = true; stop(new Error("aborted")); });
+      });
+      return clipAnswer();
     }) as unknown as typeof fetch,
   });
-  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: async () => { log.push("ask"); return { getTracks: () => [{ stop: () => stoppedTracks++ }] }; } } });
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: async () => { log.push("ask"); await question; if (refused) throw refused; return { getTracks: () => [{ stop: () => stoppedTracks++ }] }; } } });
 });
 beforeEach(() => {
   [log, sockets, taps, level, stoppedTracks, writes] = [[], [], [], 0, 0, true];
+  [readyMs, finalMs, uploadMs, refused, listens, uploads, contexts] = [0, 5, 0, null, true, [], { made: 0, closed: 0 }];
+  [config, question] = [Promise.resolve(), Promise.resolve()];
+  clipAnswer = () => Response.json({ text: "from the clip", via: "local", ms: 7, notice: null });
   settings = [{ key: "ownerLanguage", value: "Indonesian" },{ key: "speech.livePreview", value: true }];
   warm = () => Response.json({ state: "warming" });
   resetSession(); resetLiveOptions(); resetLiveWords(); resetListenCheck();
@@ -101,9 +120,9 @@ const draw = (what: ReturnType<typeof createElement>): HTMLElement => {
   flushSync(() => root.render(what));
   return box;
 };
-/** 1.3 seconds of the microphone: the first 400 ms quiet (a person speaks once he sees that it records), then speech. */
-async function talk(): Promise<void> {
-  for (let t = 0; t < 1_300; t += 20) { level = t < 400 ? 0 : 0.3; await Bun.sleep(20); for (const n of taps) n.port.onmessage?.({ data: new Float32Array(1024).fill(0.3) }); }
+/** The microphone for `ms`: speech, but quiet for the first `quietMs` (a person speaks once he sees that it records). */
+async function talk(ms = 1_300, quietMs = 400): Promise<void> {
+  for (let t = 0; t < ms; t += 20) { level = t < quietMs ? 0 : 0.3; await Bun.sleep(20); for (const n of taps) n.port.onmessage?.({ data: new Float32Array(1024).fill(0.3) }); }
 }
 /** Waits until `ok`, two seconds at most. */
 async function until(ok: () => boolean, what: string): Promise<void> {
@@ -126,19 +145,21 @@ async function record(): Promise<void> {
 /** Presses the button whose words look like `label` now. */
 const pressNow = (box: HTMLElement, label: RegExp) => press(box, label.exec(box.textContent!)![0]);
 
-test("the press asks this computer to get ready before the permission question; live words are the text and the clip is never decoded", async () => {
+test("the click itself opens the microphone and its reader, this computer gets ready beside it; live words are the text and the clip is never decoded", async () => {
   chat();
-  await record();
-  expect(log.indexOf(WARM_PATH)).toBeLessThan(log.indexOf("ask"));
+  mic.toggle();
+  expect([log, contexts.made]).toEqual([["ask"], 1]); // before the click is over
+  await until(() => mic.state === "recording", "the recording");
+  await talk();
   expect(words).toContain("halo");
   mic.toggle();
   await until(() => texts.length > 0, "the text");
   expect(texts).toEqual(["halo dunia"]);
   expect(heard[0]).toMatchObject({ text: "halo dunia", via: "local" });
-  expect(log).toEqual([WARM_PATH, "ask", "live"]);
+  expect(log).toEqual(["ask", WARM_PATH, "live"]);
   expect((await heard[0]!.clip()).blob.type).toBe("audio/wav"); // cut only now that it is wanted, and once
   await heard[0]!.clip();
-  expect(log).toEqual([WARM_PATH, "ask", "live", "decode"]);
+  expect(log).toEqual(["ask", WARM_PATH, "live", "decode"]);
 });
 
 test("without live words the clip is cut and sent, and a warm-up that is refused stops nothing", async () => {
@@ -149,17 +170,18 @@ test("without live words the clip is cut and sent, and a warm-up that is refused
   mic.toggle();
   await until(() => texts.length > 0, "the text");
   expect(texts).toEqual(["from the clip"]);
-  expect(log.filter((l) => l !== "live")).toEqual([WARM_PATH, "ask", "decode", TRANSCRIBE_PATH]);
+  expect(log.filter((l) => l !== "live")).toEqual(["ask", WARM_PATH, "decode", TRANSCRIBE_PATH]);
   expect(mic.message).toBeNull();
 });
 
 test("left while recording: the mic and the line close and nothing is sent or decoded; silence is not sent either", async () => {
+  finalMs = 60_000; // the line closes without waiting for its text
   chat();
   await record();
   flushSync(() => { for (const r of roots.splice(0)) r.unmount(); });
   await until(() => sockets.every((s) => s.closed), "the line closed");
   expect([stoppedTracks > 0, texts]).toEqual([true, []]);
-  expect(log.filter((l) => l !== "live")).toEqual([WARM_PATH, "ask"]);
+  expect(log.filter((l) => l !== "live")).toEqual(["ask", WARM_PATH]);
 
   level = 0;
   log = [];
@@ -169,7 +191,96 @@ test("left while recording: the mic and the line close and nothing is sent or de
   await Bun.sleep(800);
   mic.toggle();
   await until(() => mic.message !== null, "a sentence");
-  expect([mic.message, texts, log]).toEqual([MIC_SAY.quiet, [], [WARM_PATH, "ask"]]);
+  expect([mic.message, texts, log]).toEqual([MIC_SAY.quiet, [], ["ask", WARM_PATH]]);
+});
+
+test("a word said at the click, over before the settings answer, is whole in the live text", async () => {
+  const answer = Promise.withResolvers<void>();
+  config = answer.promise;
+  chat();
+  mic.toggle();
+  await until(() => mic.state === "recording", "the recording");
+  await talk(500, 0);
+  await talk(700, 700); // quiet again
+  expect(sockets).toHaveLength(0);
+  answer.resolve();
+  await until(() => (sockets[0]?.bytes ?? 0) > 0, "the audio from before the line");
+  expect(sockets[0]!.bytes).toBeGreaterThanOrEqual(25 * 1_024 - 1_920); // its 25 readings at 24 kHz, but for a frame still filling
+  mic.toggle();
+  await until(() => texts.length > 0, "the text");
+  expect([texts, uploads]).toEqual([["halo dunia"], []]);
+});
+
+test("Stop before the line is ready: the clip goes at once and says why; the line closes", async () => {
+  readyMs = 60_000;
+  chat();
+  await record();
+  mic.toggle();
+  await until(() => texts.length > 0, "the text");
+  expect(texts).toEqual(["from the clip"]);
+  expect(uploads).toMatchObject([{ why: "not-ready", aborted: false }]);
+  expect(uploads[0]!.ms).toBeLessThan(200);
+  expect(sockets.map((s) => s.closed)).toEqual([true]);
+});
+
+test("a late final text: the clip is sent too, and the first whole answer is the text, once", async () => {
+  finalMs = 900;
+  chat();
+  await record();
+  mic.toggle();
+  await until(() => texts.length > 0, "the clip's text");
+  expect(uploads).toMatchObject([{ why: "timeout", aborted: false }]);
+  expect(uploads[0]!.ms).toBeGreaterThanOrEqual(395);
+  expect(sockets[0]!.closed).toBe(true);
+  await Bun.sleep(700); // the final text would have come
+  expect(texts).toEqual(["from the clip"]);
+
+  [finalMs, uploadMs, uploads] = [600, 1_500, []];
+  chat();
+  await record();
+  mic.toggle();
+  await until(() => texts.length > 0, "the live text");
+  expect([texts, uploads.map((u) => u.aborted)]).toEqual([["halo dunia"], [true]]);
+
+  [uploadMs, uploads, clipAnswer] = [0, [], () => Response.json({ error: "no", code: "failed" }, { status: 422 })];
+  chat();
+  await record();
+  mic.toggle();
+  await until(() => texts.length > 0, "the live text after the clip failed");
+  expect([texts, uploads.length, mic.message]).toEqual([["halo dunia"], 1, null]);
+}, 15_000);
+
+test("pressed twice while the microphone still opens: it goes off, nothing is sent, and the next press works", async () => {
+  const answer = Promise.withResolvers<void>();
+  question = answer.promise;
+  chat();
+  mic.toggle();
+  mic.toggle();
+  answer.resolve();
+  await until(() => stoppedTracks > 0, "the microphone off");
+  await Bun.sleep(50);
+  expect([mic.state, mic.message, texts, uploads, sockets, contexts.closed]).toEqual(["idle", null, [], [], [], 1]);
+  await record();
+  mic.toggle();
+  await until(() => texts.length > 0, "the text");
+  expect(texts).toEqual(["halo dunia"]);
+});
+
+test("no files to listen with, or the microphone refused: the sentence for it, everything off and nothing sent", async () => {
+  listens = false;
+  chat();
+  mic.toggle();
+  await until(() => mic.message !== null && mic.state === "idle", "the sentence");
+  await until(() => stoppedTracks > 0 && contexts.closed > 0, "the microphone off");
+  expect([mic.message, mic.code, texts, uploads]).toEqual([MIC_SAY.noKey, "no-key", [], []]);
+
+  [listens, contexts] = [true, { made: 0, closed: 0 }];
+  resetListenCheck();
+  refused = Object.assign(new Error("no"), { name: "NotAllowedError" });
+  chat();
+  mic.toggle();
+  await until(() => mic.message !== null, "the sentence");
+  expect([mic.message, mic.state, contexts, texts, uploads]).toEqual([micError(refused), "idle", { made: 1, closed: 1 }, [], []]);
 });
 
 /** Runs `during` with the 45 s timers in the test's hands; returns them as {run, stopped}. */
@@ -226,7 +337,7 @@ test("Try it: ready from the start, words in the card while he talks, Stop with 
   pressNow(box, /Stop · 0:01/);
   await until(() => box.textContent!.includes("“halo dunia”"), "the text");
   expect(box.textContent).toMatch(/“halo dunia”This computer · 0(?:\.\d)? s$/);
-  expect(log).toEqual([WARM_PATH, WARM_PATH, "ask", "live"]);
+  expect(log).toEqual([WARM_PATH, "ask", WARM_PATH, "live"]);
 });
 
 test("Try it with live words off: the clip goes to this computer, with no word about it", async () => {

@@ -1,5 +1,5 @@
 // Writes down recordings, one after another, and beside them what is being spoken (local.live.ts): waits for the files,
-// decodes, picks the model of the language, frees it later.
+// decodes, picks the model of the language and keeps it.
 import { decodeSound, UnreadableSound } from "./local.decode.ts";
 import { createRepair, readyFiles, type Repair } from "./local.files.ts";
 import { createLive } from "./local.live.ts";
@@ -13,7 +13,6 @@ const RATE = 16_000;
 const PART = RATE;
 const MAX_SECONDS = 2 * 60 * 60;
 const CONTEXT_WORDS = 60;
-const FREE_AFTER_MS = 60_000;
 /** "Holds speech": this many frames of 20 ms louder than about -40 dB. Too low costs one more try, too high an answer. */
 const FRAME = RATE / 50;
 const LOUD_RMS = 0.01;
@@ -27,11 +26,12 @@ interface OwnDeps {
   load(files: Record<string, string>): Promise<Model>;
   /** The files fetched again when one was wrong, else null (local.files.ts). */
   repair: Repair;
-  freeAfterMs: number;
+  /** Rest after which an unused model is freed. Absent: it stays as long as the engine lives (which ends by itself when unused, local.engine.ts), so the next word never waits for it. */
+  freeAfterMs?: number;
 }
 export type AsrDeps = OwnDeps & FilesWaiterDeps;
 
-const REAL: Omit<OwnDeps, "repair"> = { readyFiles, decode: decodeSound, load: loadTinyasr, freeAfterMs: FREE_AFTER_MS };
+const REAL: Omit<OwnDeps, "repair"> = { readyFiles, decode: decodeSound, load: loadTinyasr };
 
 /** The model a language needs; an unknown one is refused with the names of those we have. */
 function placeOf(language: string | undefined): { set: "listen" | "listen-en"; code: string } {
@@ -106,7 +106,7 @@ export function createRecognizer(deps: Partial<AsrDeps> = {}): Recognizer {
         if (current()) free(set);
       },
       release() {
-        if (--mine.users || !current()) return;
+        if (--mine.users || !current() || d.freeAfterMs === undefined) return;
         mine.rest = setTimeout(() => free(set), d.freeAfterMs);
         mine.rest.unref();
       },

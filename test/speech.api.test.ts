@@ -5,6 +5,7 @@ import { openDb } from "../src/db/db.schema.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { makeSpeechModule } from "../src/server/speech.api.ts";
 import { makeSpeechUsageModule } from "../src/server/speech.usage.api.ts";
+import type { ClipRow } from "../src/speech/speech.usage.ts";
 import { LOCAL_BASE } from "../src/speech/local/local.here.ts";
 import { SpeechHealth } from "../src/speech/speech.health.ts";
 import { AUDIO_MAX_BYTES, SAY } from "../src/speech/speech.listen.ts";
@@ -116,6 +117,14 @@ describe("POST /api/speech/transcribe", () => {
     expect(r).toMatchObject({ status: 200, body: { text: "halo dunia", via: "local", seconds: 4 } });
     expect(rows).toMatchObject([{ id: "local", role: "listen", ok: true, usd: 0 }]);
     expect(JSON.stringify(rows)).not.toContain("halo");
+  });
+
+  test("the row keeps why the live words were not used and how long after Stop, as known words and a number only", async () => {
+    await hear({ "x-live": "timeout", "x-live-ms": "412" });
+    await hear({ "x-live": "not-ready", "x-live-ms": "soon" });
+    await hear({ "x-live": "halo dunia", "x-live-ms": "3" });
+    expect(rows.map((r) => [(r as ClipRow).why, (r as ClipRow).afterMs])).toEqual([["timeout", 412], ["not-ready", undefined], [undefined, undefined]]);
+    expect(JSON.stringify(rows)).not.toMatch(/halo|soon/);
   });
 
   test.each([["Indonesian", "id"], ["Spanish", "es"]])("owner language %s: the engine is asked for %s", async (ownerLanguage, lang) => {

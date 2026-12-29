@@ -1,5 +1,5 @@
 // The recogniser around a stand-in model: languages, the line, hanging up, freeing, missing files, and its thread.
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { createRecognizer, LANGUAGES_SENTENCE, type AsrDeps } from "../src/speech/local/local.asr.ts";
 import { threadRecognizer } from "../src/speech/local/local.asr.thread.ts";
 import { UnreadableSound } from "../src/speech/local/local.decode.ts";
@@ -130,7 +130,19 @@ test("one clip at a time, in order; who hangs up leaves the line, and a running 
   expect(seen.freed).toBe(2);
 });
 
-test("a model is kept between clips and freed when unused; one that failed inside is loaded anew", async () => {
+test("unless told when, no model is ever put away: no timer waits to free it", async () => {
+  const { ask, recognizer, seen } = standIn();
+  const timer = spyOn(globalThis, "setTimeout");
+  try {
+    await ask(clip());
+    await recognizer.warm({});
+    await ask(clip());
+    expect(timer.mock.calls.map(([, ms]) => ms ?? 0).filter((ms) => ms > 0)).toEqual([]);
+  } finally { timer.mockRestore(); }
+  expect(seen.loads).toEqual(["listen"]);
+});
+
+test("a model is kept between clips and freed after the rest it is given; one that failed inside is loaded anew", async () => {
   const { ask, seen } = standIn({ freeAfterMs: 40 });
   await ask(clip());
   await ask(clip());
