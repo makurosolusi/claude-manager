@@ -23,6 +23,24 @@ computer, also without internet. A key somebody already chose stays in charge un
 | Speaking from inside a `bun build --compile` program | works: `process.dlopen` of the npm addon, libraries beside it |
 | Decoding what a browser or Telegram records | WebM and Ogg (Opus) in 10 to 40 ms with two small packages, no ffmpeg |
 
+Dictation before and after step #471, in seconds from the last sound to the text. Old and new code in turns on this Mac, on
+2026-12-30, while other work ran on it, so single numbers swing a lot. "Cold": no engine ran when the mic was pressed.
+
+| Clip | Load | Code | Sent, cold | Sent, warm | Live words, cold | Live words, warm |
+|---|---|---|---|---|---|---|
+| 4.9 s, good files without a note, 1 run | 9 | before | 9.60 | 0.70 | 0.60 | 0.75 |
+| 4.9 s, middle of 3 runs | 9 to 11 | before | 1.31 | 0.77 | 0.76 | 0.74 |
+| 4.9 s, middle of 3 runs | 9 to 11 | after | 1.20 | 0.88 | 0.75 | 0.75 |
+| 4.9 s, middle of 3 runs | 3 to 7 | before | 0.64 | 0.38 | 0.40 | 0.35 |
+| 4.9 s, middle of 3 runs | 3 to 7 | after | 0.70 | 0.38 | 0.36 | 0.35 |
+| 20 s, 1 run | 9 to 11 | before | 2.74 | 3.71 | 2.21 | 3.21 |
+| 20 s, 1 run | 9 to 11 | after | 2.00 | 2.13 | 4.18 | 0.85 |
+| 20 s, 1 run | 3 to 7 | before | 1.92 | 5.63 | 0.88 | 0.75 |
+| 20 s, 1 run | 3 to 7 | after | 1.51 | 1.99 | 0.74 | 0.76 |
+
+The large gain is the first row: all "after" runs had files without notes too, and nothing was fetched. Otherwise the engine is as quick as before; what changed is
+that live words are asked first. `scripts/speech.local.live.ts --table` measures the code it stands in.
+
 ## Shape
 
 One new provider, `local`, shown as **This computer**. Everything that listens or speaks today already talks to a provider
@@ -40,6 +58,7 @@ engine process (this same program, `claude-manager speech-engine`)   127.0.0.1, 
    /v1/audio/speech           Supertonic 3 (sherpa-onnx addon)
    /v1/models, /v1/audio/speech/models
    /v1/realtime               live words, OpenAI's messages
+   /v1/warm                   loads a language's model ahead
 ```
 
 Why its own process: a fault or the memory of a native library never touches the host; it is gone when nobody speaks.
@@ -57,8 +76,10 @@ Why its own process: a fault or the memory of a native library never touches the
 3. **Files.** `<appDir>/speech/local/files/<sha256 first 16>-<name>`, from pinned addresses with a pinned size and sha256
    (table below). A download goes to a temp file beside it, resumes with a range request, is checked, unpacked when it is
    `.gz`/`.tgz`, then renamed. A wrong sum is thrown away and fetched once more. Old pins are removed after a new set is complete.
+   A file that is here is known by its pin alone: a `.gz` is pinned as it comes and as it is unpacked. There are no notes beside the
+   files; one that is missing once made the engine throw away 33 MB of good files and fetch them again while the owner waited (T-2258).
    Fewer than 1 GB free on the disk: nothing is fetched and the page says so.
-4. **When it downloads.** Never at install. Listening files at the first use of a microphone or a voice note, speaking files at
+4. **When it downloads.** Never at install. Listening files the moment a microphone is pressed or at the first voice note, speaking files at
    the first spoken answer or when the owner opens the voices of "This computer"; and once in the background after an update when
    voice was used in the last 30 days (the usage ledger knows). While it downloads, a provider with a key does the work. When
    nobody else can, the request waits for the files as long as they move, up to 120 s, and the page shows the progress instead of a spinner.
@@ -77,6 +98,16 @@ Why its own process: a fault or the memory of a native library never touches the
 11. **Live words.** `speech.live` gets the value `local`. Unset, it means `local` once the listening files are there, else the browser as today. No cost, so no cap.
 12. **Costs and records.** Usage rows are written with `usd: 0`. Text and sound never go to a log; the engine writes no files.
 13. **Machines it can't run on** (Linux with musl, an old CPU, 32 bit): `local` is not offered, everything stays as it is today.
+14. **Ready when he stops talking.** The page calls `POST /api/speech/warm` when a microphone is pressed, before the permission
+    question, and when Try it opens on listening with this computer. Owner only, empty JSON body, answers at once with `{ state }`:
+    `warming` (the engine starts and loads the owner's language), `fetching` (the files come first, in the background) or `off`
+    (this computer doesn't hear his language). A failure is a line in the log, never one on the page. Behind it the engine has
+    `POST /v1/warm` `{ language }`: it answers when the model is loaded, keeps it as a finished recording does (60 s without use),
+    shares it with a recording under way, and fetches nothing (503 when files are missing).
+15. **After Stop** the page asks for the live words first. The clip is decoded and cut only when it must be sent, or when somebody
+    wants to hear it with another model.
+16. **Try it on this computer** takes the same road as the chat's mic: up to 30 s, Stop with the time, the words in the card as they
+    come, and the time from Stop to the text. When this computer doesn't write the live words, the clip is sent after Stop.
 
 ### Files that are fetched
 
@@ -88,6 +119,9 @@ Listening, from `https://raw.githubusercontent.com/dkaraush/tinyasr/8bdecc4d2bdd
 | models/id-ms.tzf.gz | 31,307,751 | 6182c427226c7ac59e92690fb86cde8414eba8ecb41af1d048bfb19d0e552756 |
 | models/en-es-it-pt.tzf.gz | 32,201,841 | 7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20 |
 | models/silero_vad.onnx.gz | 1,936,861 | 4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13 |
+
+The three `.gz` files unpacked (computed from the pinned downloads; the full sums are in `local.pins.ts`): id-ms.tzf 37,020,915 `6cf71c6d…`,
+en-es-it-pt.tzf 36,923,569 `93d31b58…`, silero_vad.onnx 2,204,103 `f6f4407b…`.
 
 Speaking, from `https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4/`:
 

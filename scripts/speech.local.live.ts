@@ -1,13 +1,16 @@
-// bun scripts/speech.local.live.ts [--busy=<recording>] <sound> [<sound> ...]
+// bun scripts/speech.local.live.ts [--busy=<recording>] [--table [--no-warm]] <sound> [<sound> ...]
 // Speaks each sound to this computer's own live words at the speed of speech, through the dashboard's relay and the real engine, and
 // prints when the first words came, how often they were corrected and when the final text came. A sound is a recording or raw 16 kHz
 // mono floats (.f32), in Indonesian. With --busy a recording is written down meanwhile. The listening files must be in CLAUDE_MANAGER_HOME.
+// With --table each sound is timed from its end to its text, by sending and by live words, with no engine running and again right after.
+// The engine is warmed when the sound begins, as the page does when the mic is pressed (--no-warm: it is not). This ends the engine
+// of CLAUDE_MANAGER_HOME.
 // By hand only, never part of the tests.
 import { basename } from "node:path";
 import type { Config } from "../src/config/config.store.ts";
 import { createLiveSocket, SPEECH_LIVE_PATH } from "../src/server/speech.live.ts";
 import { decodeSound } from "../src/speech/local/local.decode.ts";
-import { LOCAL_BASE, speechFetch } from "../src/speech/local/local.run.ts";
+import { engineState, LOCAL_BASE, speechFetch } from "../src/speech/local/local.run.ts";
 import { LIVE_BYTES_PER_S, LIVE_RATE } from "../src/speech/speech.live.meter.ts";
 import type { LiveServerFrame } from "../src/speech/speech.types.ts";
 
@@ -102,7 +105,50 @@ async function writeDown(path: string): Promise<number> {
   return performance.now() - began;
 }
 
+/** The engine ended, so that the next call starts one. */
+async function stopEngine(): Promise<void> {
+  const state = await engineState();
+  if (!state.running) return;
+  process.kill(state.pid, "SIGTERM");
+  while ((await engineState()).running) await Bun.sleep(20);
+}
+
+/** What the page does when the mic is pressed; nobody waits for it. */
+function press(): void {
+  if (args.includes("--no-warm")) return;
+  speechFetch(`${LOCAL_BASE}/warm`, { method: "POST", body: JSON.stringify({ language: "id" }) })
+    .then((res) => { if (!res.ok) console.error(`warm: ${res.status}`); }, (err: Error) => console.error(`warm: ${err.message}`));
+}
+
+async function table(): Promise<void> {
+  const sending = async (path: string, seconds: number) => {
+    press();
+    await Bun.sleep(seconds * 1000); // spoken first, sent after
+    return writeDown(path);
+  };
+  const living = async (path: string) => {
+    press();
+    return (await speak(path)).final;
+  };
+  console.log("last sound to text | sent, cold | sent, warm | live, cold | live, warm");
+  for (const path of sounds) {
+    const seconds = (await samplesOf(path)).length / ENGINE_RATE;
+    const times: string[] = [];
+    for (const way of [sending, living]) {
+      await stopEngine();
+      times.push(s(await way(path, seconds)), s(await way(path, seconds)));
+    }
+    console.log(`${basename(path)}, ${seconds.toFixed(1)} s | ${times.join(" | ")}`);
+  }
+  await stopEngine();
+}
+
 const s = (ms: number) => `${(ms / 1000).toFixed(2)} s`;
+if (args.includes("--table")) {
+  await table();
+  await server.stop(true);
+  process.exit(0);
+}
 const alone = busy ? await writeDown(busy) : 0;
 const beside = busy ? writeDown(busy) : null;
 const results: Result[] = [];
