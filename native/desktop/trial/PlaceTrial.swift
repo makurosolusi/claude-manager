@@ -16,6 +16,8 @@ final class MadeUpMac {
   var windows: [Window], front = MadeUpMac.letter, hidden: Set<pid_t> = [], done: [String] = [], refusesRaise = false
   /// The window each program works in, and the one its keyboard is in.
   var focused: [pid_t: Int] = [:], keys: [pid_t: Int] = [:]
+  /// Programs with a panel that has the keys: they say they are frontmost, beside the one in front.
+  var frontmost: Set<pid_t> = []
   var disk: [String: OnDisk] = [:]
   /// How the windows take being changed. `asking`: the sheet with the question is there.
   enum Closes { case atOnce, asks, ignores, never }
@@ -57,6 +59,7 @@ final class MadeUpMac {
         case kAXWindowsAttribute: return windows.filter { $0.pid == pid && !$0.elsewhere }.map { Self.el($0.id) } as CFArray
         case kAXFocusedWindowAttribute: return focused[pid].map(Self.el)
         case kAXFocusedUIElementAttribute: return keys[pid].map { AXUIElementCreateApplication(Self.focusBase + pid_t($0)) }
+        case kAXFrontmostAttribute: return (pid == front || frontmost.contains(pid)) as CFBoolean
         case kAXHiddenAttribute: return hidden.contains(pid) as CFBoolean
         default: return nil
         }
@@ -163,7 +166,7 @@ func placeTest() -> Never {
     out["3 a forbidden \(what) is only counted"] = open?.hidden == 1 && open?.windows.map(\.title) == ["Letter"]
   }
   let covered = MadeUpMac([W(id: 21, pid: MadeUpMac.never, title: "", frame: right, layer: 25), W(id: 10, pid: MadeUpMac.letter, title: "Letter", frame: left)])
-  covered.focused = [MadeUpMac.letter: 10]; covered.keys = [MadeUpMac.never: 21]; world.places = covered.calls
+  covered.focused = [MadeUpMac.letter: 10]; covered.keys = [MadeUpMac.never: 21]; covered.frontmost = [MadeUpMac.never]; world.places = covered.calls
   out["3 a forbidden panel that has the keys ends the step"] = refusal { _ = try Front() }?.code == .never
 
   // 4: put away
@@ -181,6 +184,10 @@ func placeTest() -> Never {
   mac.focused = [MadeUpMac.letter: 10]; mac.keys = [MadeUpMac.icons: 33]; world.places = mac.calls
   out["11 what only floats above does not take the keys"] = (try? Front()).map { $0.id == 10 && $0.owner == nil } == true
   mac.keys[MadeUpMac.spotlight] = 30
+  let floats = try? eyes.front()
+  out["11 a window kept on top with a field in it is not the one at work while its program is not frontmost"] = (try? Front()).map { $0.id == 10 && $0.host == MadeUpMac.letter && $0.keysOf == nil } == true
+    && floats?["title"] as? String == "Letter" && floats?["owner"] == nil
+  mac.frontmost = [MadeUpMac.spotlight]
   let f = try? Front(), told = try? eyes.front()
   out["11 Spotlight is the window at work, and the program in front stays the one under it"] = f?.id == 30 && f?.pid == MadeUpMac.letter && f?.host == MadeUpMac.spotlight && f?.keysOf == MadeUpMac.spotlight
     && told?["app"] as? String == "TextEdit" && (told?["owner"] as? Json)?["bundleId"] as? String == spotlightId && (told?["owner"] as? Json)?["app"] as? String == "Spotlight"

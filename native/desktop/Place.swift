@@ -192,7 +192,9 @@ func panel(over own: CGWindowID?, of front: pid_t, _ drawn: [Win], _ calls: Plac
   let above = drawn.prefix { $0.id != own }.filter { $0.layer > 0 && $0.pid != front && $0.pid != getpid() && min($0.frame.width, $0.frame.height) >= panelMin }
   var asked: [pid_t: (el: AXUIElement, frame: CGRect)?] = [:]
   for w in above {
-    let at = asked[w.pid] ?? axElement(calls.value(AXUIElementCreateApplication(w.pid), kAXFocusedUIElementAttribute)).flatMap { focus in
+    let program = AXUIElementCreateApplication(w.pid)
+    // A window that is only kept on top names a focused element too; its program is not frontmost then.
+    let at = asked[w.pid] ?? (boolean(calls.value(program, kAXFrontmostAttribute)) == true ? axElement(calls.value(program, kAXFocusedUIElementAttribute)) : nil).flatMap { focus in
       axElement(calls.value(focus, kAXWindowAttribute) ?? calls.value(focus, kAXTopLevelUIElementAttribute)).flatMap { el in calls.frame(el).map { (el, $0) } }
     }
     asked[w.pid] = .some(at)
