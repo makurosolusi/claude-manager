@@ -27,6 +27,15 @@ describe("speechSettings", () => {
     expect(speechSettings(cfg({ speak: ["server"] }), none).speak).toEqual(["server", "openrouter", "openai"]);
     expect(savedOrder(cfg({ speak: ["server"] })).speak).toEqual(["server"]);
   });
+  test("this computer is last in the built-in order; a list the owner saved stays as saved", () => {
+    process.env.CM_LOCAL_SPEECH = "on";
+    try {
+      expect(speechSettings(cfg({ auto: false, speak: ["openrouter"] })).listen).toEqual(["openrouter", "openai", "local"]);
+      expect(speechSettings(cfg({ auto: false, speak: ["openrouter"] })).speak).toEqual(["openrouter"]);
+      expect(savedOrder(cfg(undefined)).speak).toEqual(["server", "openrouter", "openai", "local"]);
+      expect(speechSettings(cfg({ auto: false, listen: ["local", "openrouter"] })).listen).toEqual(["local", "openrouter"]);
+    } finally { process.env.CM_LOCAL_SPEECH = "off"; }
+  });
   test("auto=false uses the saved lists; drops ids that can't do the role and duplicates", () => {
     expect(speechSettings(cfg({ auto: false, listen: ["openrouter", "server", "openai", "openrouter"], speak: ["openrouter"] }))).toEqual({ listen: ["openrouter", "openai"], speak: ["openrouter"], auto: false });
   });

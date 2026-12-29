@@ -95,7 +95,7 @@ export function VoiceBody({ write, config, Anchor, speech, voice, tick, now, che
     <div className="flex flex-col gap-8">
       <Anchor id="voice-status"><StatusLine view={view} error={speech.error} disabled={!write} onRetry={onReload} /></Anchor>
       <Anchor id="speech-providers">
-        {view ? <ConnectStep view={view} write={write} checking={checking} now={now} onView={onView} onConfig={onConfig} onReload={onReload} />
+        {view ? <ConnectStep view={view} write={write} checking={checking} now={now} onView={onView} onReload={onReload} />
           : <Step n={1} title="Who listens and speaks" hint="What turns your voice into text and reads answers aloud.">{loading}</Step>}
       </Anchor>
       <Anchor id="voice-try">

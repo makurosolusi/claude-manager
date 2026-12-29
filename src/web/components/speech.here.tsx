@@ -8,8 +8,6 @@ import { Button } from "@/components/ui/button.tsx";
 import { focusSpot } from "@/components/voice.abilities.tsx";
 import { resetLiveOptions } from "@/lib/live.options.ts";
 import { resetLiveWords } from "@/lib/live.words.ts";
-import { getJson } from "@/lib/api.client.ts";
-import { CONFIG_PATH, putSetting, type ConfigView } from "@/lib/settings.client.ts";
 import { healthWords, ROLE_ING, speechError, testProvider, type ProviderTest, type ProviderView, type SpeechProviderId, type SpeechRole, type SpeechView } from "@/lib/speech.client.ts";
 import { filesLine, firstOf, heardLanguages, HERE, mb, notYet, postSpeechFiles } from "@/lib/speech.here.ts";
 import { putChoice } from "@/lib/speech.models.client.ts";
@@ -20,9 +18,6 @@ import { LISTEN_KEY_SPOT } from "@/lib/voice.abilities.ts";
 
 const TAP = "max-sm:min-h-11";
 const ROWS: readonly { role: SpeechRole; title: string; model: string }[] = [{ role: "listen", title: "Listening", model: "TinyASR" }, { role: "speak", title: "Speaking", model: "Supertonic 3" }];
-/** Who writes the words while the owner speaks, and whether they are on at all. */
-const LIVE_SOURCE = "speech.live";
-const LIVE_ON = "speech.livePreview";
 /** The licence texts of the code that ships with the page, in a tab of their own. */
 const openLicences = (): void => { window.open(URL.createObjectURL(new Blob([licences], { type: "text/plain;charset=utf-8" })), "_blank"); };
 
@@ -34,15 +29,10 @@ const ABOUT: readonly { name: string; href: string; terms: string }[] = [
   { name: "opus-decoder", href: "https://github.com/eshaz/wasm-audio-decoders/tree/main/src/opus-decoder", terms: "reads recordings. MIT." },
 ];
 
-/** What stands before "Use this computer": the first choice of each role (null = Automatic), and who writes the live words when that changes too. */
-export interface Before { primary: Partial<Record<SpeechRole, SpeechProviderId | null>>; live?: unknown }
-export function beforeHere(p: ProviderView, view: SpeechView, config: ConfigView): Before {
-  const setting = (key: string) => config.settings.find((r) => r.key === key)?.value;
-  const live = setting(LIVE_SOURCE);
-  return {
-    primary: Object.fromEntries(p.can.map((r) => [r, view.choice?.[r].primary ?? null])),
-    ...(setting(LIVE_ON) !== false && live !== HERE && p.can.includes("listen") ? { live } : {}),
-  };
+/** What stands before "Use this computer": the first choice of each role (null = Automatic). Who writes the live words follows from it. */
+export interface Before { primary: Partial<Record<SpeechRole, SpeechProviderId | null>> }
+export function beforeHere(p: ProviderView, view: SpeechView): Before {
+  return { primary: Object.fromEntries(p.can.map((r) => [r, view.choice?.[r].primary ?? null])) };
 }
 
 const ings = (roles: readonly SpeechRole[]) => roles.map((r) => ROLE_ING[r]).join(" and ");
@@ -111,9 +101,9 @@ function FilesRow({ row, p, disabled, onView }: { row: (typeof ROWS)[number]; p:
 
 export interface HerePanelProps {
   p: ProviderView; view: SpeechView; now: number; disabled: boolean; checking: boolean;
-  onView: (v: SpeechView) => void; /** The settings after a write. */ onConfig: (c: ConfigView) => void; onReload: () => void;
+  onView: (v: SpeechView) => void; onReload: () => void;
 }
-export function HerePanel({ p, view, now, disabled, checking, onView, onConfig, onReload }: HerePanelProps) {
+export function HerePanel({ p, view, now, disabled, checking, onView, onReload }: HerePanelProps) {
   const [busy, setBusy] = useState<"use" | "undo" | "test" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ProviderTest | null>(null);
@@ -129,20 +119,14 @@ export function HerePanel({ p, view, now, disabled, checking, onView, onConfig, 
   const chosen = first.filter((r) => notYet(view, r) !== "");
   const off = disabled || busy !== null;
 
-  /** Writes who goes first and who writes the live words, then shows the outcome once, also when a write in the middle failed. */
+  /** Writes who goes first, then shows the outcome once, also when a write in the middle failed. */
   const write = async (what: "use" | "undo") => {
     setBusy(what); setError(null); setResult(null); setSwitched(false);
     let seen: SpeechView | null = null;
     try {
-      const config = await getJson<ConfigView>(CONFIG_PATH); // read now: a choice saved on this page changes its etag too
-      const was = beforeHere(p, view, config);
+      const was = beforeHere(p, view);
       if (what === "use" && (switched || !before.current)) before.current = was; // an older, finished switch is no longer what to go back to
       const back = before.current ?? was;
-      const live = what === "undo" ? back.live : HERE;
-      if ("live" in (what === "undo" ? back : was)) {
-        onConfig(await putSetting(LIVE_SOURCE, { value: live }, config.etag));
-        resetLiveOptions(); resetLiveWords();
-      }
       for (const role of p.can) {
         const primary = what === "undo" ? back.primary[role] ?? null : HERE;
         if (primary !== was.primary[role]) seen = await putChoice({ role, primary });
@@ -151,6 +135,7 @@ export function HerePanel({ p, view, now, disabled, checking, onView, onConfig, 
     } catch (e) {
       setError(`Couldn't switch everything. ${speechError(e)}`);
     } finally {
+      resetLiveOptions(); resetLiveWords(); // who writes the live words changes with who listens, also after half a switch
       if (seen) onView(seen); else onReload();
       setBusy(null);
     }

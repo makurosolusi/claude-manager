@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { beforeHere } from "../src/web/components/speech.here.tsx";
 import { firstTab, tabWords } from "../src/web/components/voice.step.connect.tsx";
-import type { ConfigView } from "../src/web/lib/settings.client.ts";
 import type { ProviderView, SpeechView } from "../src/web/lib/speech.client.ts";
 import { filesComing, filesLine, watchFiles, type FilesWatch } from "../src/web/lib/speech.here.ts";
 import { abilitiesOf, heroFix, heroLine, keyFixes, LISTEN_KEY_SPOT } from "../src/web/lib/voice.abilities.ts";
@@ -101,12 +100,9 @@ describe("which tab opens, and what Undo goes back to", () => {
     expect(firstTab(patched("openai", { status: "refused" }, v))).toBe("openai");
     expect(firstTab(VIEW)).toBe("openrouter"); // where it can't run
   });
-  test("the first choices and the live writer are kept as they were", () => {
+  test("only the first choices are kept as they were", () => {
     const v = hereView(ready(LISTEN_BYTES), ready(SPEAK_BYTES), VIEW, "openrouter");
-    const config = (live: unknown, on: boolean) => ({ settings: [{ key: "speech.live", value: live }, { key: "speech.livePreview", value: on }] }) as unknown as ConfigView;
-    expect(beforeHere(here(v), v, config("browser", true))).toEqual({ primary: { listen: "openrouter", speak: "openrouter" }, live: "browser" });
-    expect(beforeHere(here(v), v, config("openai", false))).toEqual({ primary: { listen: "openrouter", speak: "openrouter" } }); // live words are off: not touched
-    expect(beforeHere(here(v), v, config("local", true))).not.toHaveProperty("live");
+    expect(beforeHere(here(v), v)).toEqual({ primary: { listen: "openrouter", speak: "openrouter" } });
   });
 });
 

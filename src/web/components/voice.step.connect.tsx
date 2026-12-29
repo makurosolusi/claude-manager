@@ -9,7 +9,6 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { SELECTED_FILL } from "@/lib/selected.style.ts";
 import { healthWords, inOrder, removeSpeechKey, speechError, type ProviderView, type SpeechProviderId, type SpeechView } from "@/lib/speech.client.ts";
-import type { ConfigView } from "@/lib/settings.client.ts";
 import { usableIn } from "@/lib/speech.gallery.ts";
 import { filesOf, gotWords, HERE, hereDoes, hereOf } from "@/lib/speech.here.ts";
 import { START_PROVIDER } from "@/lib/voice.abilities.ts";
@@ -58,9 +57,9 @@ function RetiredKey({ retired, disabled, onReload }: { retired: NonNullable<Spee
   );
 }
 
-export function ConnectStep({ view, write, checking, now, onView, onConfig, onReload }: {
+export function ConnectStep({ view, write, checking, now, onView, onReload }: {
   view: SpeechView; write: boolean; checking: boolean; now: number;
-  onView: (v: SpeechView) => void; onConfig: (c: ConfigView) => void; onReload: () => void;
+  onView: (v: SpeechView) => void; onReload: () => void;
 }) {
   const base = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -105,7 +104,7 @@ export function ConnectStep({ view, write, checking, now, onView, onConfig, onRe
         </div>
         {list.map((p) => (
           <div key={p.id} id={`${base}-panel-${p.id}`} role="tabpanel" aria-labelledby={`${base}-tab-${p.id}`} hidden={p.id !== tab} data-provider={p.id} data-spot={`speech-${p.id}`}>
-            {p.id === HERE ? <HerePanel p={p} view={view} now={now} disabled={!write} checking={checking} onView={onView} onConfig={onConfig} onReload={onReload} />
+            {p.id === HERE ? <HerePanel p={p} view={view} now={now} disabled={!write} checking={checking} onView={onView} onReload={onReload} />
               : <ProviderPanel p={p} view={view} now={now} disabled={!write} checking={checking} onView={onView} onReload={onReload} />}
           </div>
         ))}

@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { LiveWordsRow } from "../src/web/components/live.preview.row.tsx";
+import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
+import { LiveWordsRow, liveWrites } from "../src/web/components/live.preview.row.tsx";
 import { VoiceBody } from "../src/web/components/voice.page.tsx";
+import type { ConfigView } from "../src/web/lib/settings.client.ts";
 import type { SpeechView } from "../src/web/lib/speech.client.ts";
 import { deafView, failed, fetching, hereView, KEYLESS, LISTEN_BYTES, missing, NO_SPACE, ready, SPEAK_BYTES } from "./fixtures/speech/here.fixture.ts";
 import { patched, VIEW } from "./fixtures/speech/voice.page.fixture.ts";
@@ -184,6 +188,67 @@ describe("Live words with this computer", () => {
     expect(html).toContain("Your browser writes them until this computer is ready (12 of 34 MB).");
     expect(live(hereView(ready(LISTEN_BYTES), ready(SPEAK_BYTES)))).toContain("This computer writes them, free");
   });
+  const chosenHere = (v: SpeechView, onlyHere: "ready" | "waiting"): SpeechView => ({ ...v, choice: { ...v.choice!, listen: { ...v.choice!.listen, primary: "local" } },
+    live: { source: "local", chosen: "local", onlyHere, usedUsd: 0, capUsd: 10, reached: false, seconds: 0 } });
+  const disabled = (html: string) => [...html.matchAll(/<input type="radio"[^>]*disabled=""[^>]*\/>([^<]+)</g)].map((m) => m[1]);
+  const NOTE = "This computer listens for you, so it also writes these words. To let another service write them, pick another one under Speech to text (listens to you).";
+
+  test("chosen for listening: it is selected whatever is saved, the others stay but can't be picked, Nobody can", () => {
+    const html = live(chosenHere(hereView(ready(LISTEN_BYTES), ready(SPEAK_BYTES)), "ready"), { "speech.live": "browser" });
+    expect(checked(html)).toBe("This computer (free)");
+    expect(disabled(html)).toEqual(["This browser (free)", "OpenAI (paid, about $0.017 a minute of speech)"]);
+    expect(text(html)).toContain(NOTE);
+    const off = live(chosenHere(hereView(ready(LISTEN_BYTES), ready(SPEAK_BYTES)), "ready"), { "speech.live": "local", "speech.livePreview": false });
+    expect(checked(off)).toBe("Nobody");
+    expect(text(off)).toContain("No words show while you talk.");
+    expect(liveWrites("local", "off", true)).toEqual([["speech.livePreview", true]]);
+    expect(liveWrites("off", "local", true)).toEqual([["speech.livePreview", false]]);
+  });
+  test("this computer becomes the listener: the settings are read again once, and the row follows", async () => {
+    const restore = installTinyDom();
+    const realFetch = globalThis.fetch;
+    const asked: string[] = [];
+    globalThis.fetch = (async (input: unknown) => {
+      asked.push(String(input));
+      return Response.json({ etag: "2", local: true, settings: [{ key: "speech.live", value: "local" }, { key: "speech.livePreview", value: true }] });
+    }) as typeof fetch;
+    const box = tinyBox();
+    const root = createRoot(box);
+    function Row({ view }: { view: SpeechView }) {
+      const [at, setAt] = useState<ConfigView>(config({ "speech.live": "browser" }));
+      return <LiveWordsRow config={at} view={view} disabled={false} onConfig={setAt} onView={noop} onSaved={noop} />;
+    }
+    type Node = { nodeName: string; textContent: string; childNodes: Node[]; checked?: boolean; getAttribute?: (k: string) => string | null };
+    const radios = (n: Node): { label: string; checked: boolean; disabled: boolean }[] => n.childNodes.flatMap((c) => (c.nodeName === "INPUT"
+      ? [{ label: n.textContent, checked: !!c.checked, disabled: c.getAttribute!("disabled") !== null }] : radios(c)));
+    try {
+      const view = hereView(ready(LISTEN_BYTES), ready(SPEAK_BYTES));
+      flushSync(() => root.render(<Row view={{ ...view, choice: { ...view.choice!, listen: { ...view.choice!.listen, primary: "openrouter" } } }} />));
+      await Bun.sleep(20);
+      expect(asked).toEqual([]);
+      flushSync(() => root.render(<Row view={chosenHere(view, "ready")} />));
+      await Bun.sleep(20);
+      expect(asked).toEqual(["/api/config"]);
+      const now = radios(box as unknown as Node);
+      expect(now.filter((r) => r.checked).map((r) => r.label)).toEqual(["This computer (free)"]);
+      expect(now.filter((r) => !r.disabled).map((r) => r.label)).toEqual(["This computer (free)", "Nobody"]);
+    } finally {
+      flushSync(() => root.unmount());
+      await Bun.sleep(20);
+      globalThis.fetch = realFetch;
+      restore();
+    }
+  });
+  test("chosen while it can't write yet: no words, and nothing says the browser writes", () => {
+    const coming = live(chosenHere(hereView(fetching(12_000_000, LISTEN_BYTES), ready(SPEAK_BYTES)), "waiting"));
+    expect(text(coming)).toContain("No words show until this computer is ready (12 of 34 MB).");
+    expect(coming).not.toContain("Your browser writes them");
+    const deaf = live(chosenHere(deafView(), "waiting"));
+    expect(checked(deaf)).toBe("This computer (free)");
+    expect(text(deaf)).toContain("No words show: this computer can't hear your language.");
+    expect(deaf).not.toContain("This browser writes them");
+  });
+
   test("where it can't hear, it is no choice and the browser writes", () => {
     for (const v of [deafView(), VIEW]) {
       const html = live(v);

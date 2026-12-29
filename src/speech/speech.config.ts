@@ -26,7 +26,7 @@ export interface SpeechSettings extends SpeechOrder {
   auto: boolean;
 }
 
-const BUILT_IN_ORDER: Readonly<SpeechOrder> = { listen: ["local", "openrouter", "openai"], speak: ["local", "server", "openrouter", "openai"] };
+const BUILT_IN_ORDER: Readonly<SpeechOrder> = { listen: ["openrouter", "openai", "local"], speak: ["server", "openrouter", "openai", "local"] };
 export const SPEECH_DEFAULTS: Readonly<SpeechOrder> = {
   get listen() { return BUILT_IN_ORDER.listen.filter(isProviderId); },
   get speak() { return BUILT_IN_ORDER.speak.filter(isProviderId); },

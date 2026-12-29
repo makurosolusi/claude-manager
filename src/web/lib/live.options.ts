@@ -13,7 +13,7 @@ interface LiveOptions {
   lang: string;
   /** speech.live as it works now: who writes the words through our host, null = the browser. */
   relayed: LiveWriterId | null;
-  /** This computer was chosen for listening: the browser's recogniser is never used, it may send the sound away. */
+  /** This computer was chosen for listening (or the settings are unread): the browser's recogniser is never used, it may send the sound away. */
   here?: "ready" | "waiting";
 }
 
@@ -48,14 +48,15 @@ async function options(now: number): Promise<LiveOptions> {
       if (live?.source === "local" && o.here !== "waiting") o.relayed = "local";
     }
   } catch (err) {
-    console.warn(`live transcript: settings could not be read, using the defaults: ${err instanceof Error ? err.message : String(err)}`);
+    console.warn(`live transcript: settings could not be read, no live words until they can: ${err instanceof Error ? err.message : String(err)}`);
+    o.here = "waiting"; // this computer may be the chosen one: the browser's recogniser is used only after the settings say so
     at = now - TTL_MS + 1000; // asked again in a second
   }
   cached = { at, ...o };
   return cached;
 }
 
-/** A live preview made from the saved settings; null when the owner turned it off, or while this computer alone may write and cannot yet. */
+/** A live preview made from the saved settings; null when the owner turned it off, while this computer alone may write and cannot yet, or while the settings are unread. */
 export async function liveFromSettings(now: number = Date.now()): Promise<Live | null> {
   const o = await options(now);
   if (!o.on || o.here === "waiting") return null;

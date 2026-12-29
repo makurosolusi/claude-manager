@@ -1,15 +1,16 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { focusSpot } from "@/components/voice.abilities.tsx";
 import { UseRow } from "@/components/voice.step.tsx";
+import { getJson } from "@/lib/api.client.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import { resetLiveOptions } from "@/lib/live.options.ts";
 import { resetLiveWords } from "@/lib/live.words.ts";
-import { putSetting, type ConfigView } from "@/lib/settings.client.ts";
+import { CONFIG_PATH, putSetting, type ConfigView } from "@/lib/settings.client.ts";
 import { addressOf, nameOf, type SpeechView } from "@/lib/speech.client.ts";
 import { firstOf, gotWords, HERE, hereCan, hereOf, postSpeechFiles } from "@/lib/speech.here.ts";
-import type { ProviderModelsState } from "@/lib/speech.models.client.ts";
+import { titleOfUse, type ProviderModelsState } from "@/lib/speech.models.client.ts";
 import { liveModel } from "../../speech/speech.openai.ts";
 
 // Settings › Voice › step 3 › Live words: who writes the chat box's words while the owner speaks (this computer, nobody, the
@@ -32,6 +33,8 @@ const LINE: Readonly<Record<LiveChoice, string>> = { off: "Off", local: "This co
 export const LIVE_NOTE = "Where your browser can't do it (some Chromium browsers, Firefox), the chat mic sends the audio so far to your listening provider every 3 seconds instead: a small extra cost. The final text comes from your listening provider.";
 const sentTo = (where: string, who: string): string =>
   `Your speech goes to ${where} while you talk, and nothing while it is quiet. When ${who} caught everything you said, that is your message; if not, your listening provider writes it down.`;
+/** Why the other writers can't be picked while the owner chose this computer for listening. */
+const HERE_NOTE = `This computer listens for you, so it also writes these words. To let another service write them, pick another one under ${titleOfUse("listen")}.`;
 /** The browser's note while this computer listens first: what stands in for the browser costs nothing. */
 const LIVE_NOTE_HERE = "Where your browser can't do it (some Chromium browsers, Firefox), this computer listens along instead. The final text comes from this computer.";
 const noteOf = (choice: LiveChoice, address: string, hears: string | undefined): string => ({
@@ -52,19 +55,29 @@ export function ownProblem(own: ProviderModelsState | undefined): string | null 
 }
 
 const valueOf = (view: ConfigView | undefined, key: string) => view?.settings.find((r) => r.key === key)?.value;
-/** The one choice behind the two settings. `here`: this computer hears the owner's language; the browser writes when it doesn't. */
-export function liveChoiceOf(view: ConfigView | undefined, here: boolean): LiveChoice {
+/**
+ * The one choice over the two settings. `here`: this computer hears the owner's language; the browser writes when it doesn't.
+ * `mine`: this computer is chosen for listening, so it alone writes, whatever speech.live says.
+ */
+export function liveChoiceOf(view: ConfigView | undefined, here: boolean, mine = false): LiveChoice {
   const source = valueOf(view, SOURCE_KEY);
-  return valueOf(view, LIVE_KEY) === false ? "off" : source === "openai" || source === "server" || (source === "local" && here) ? source : "browser";
+  if (valueOf(view, LIVE_KEY) === false) return "off";
+  return mine ? "local" : source === "openai" || source === "server" || (source === "local" && here) ? source : "browser";
 }
-/** This computer is chosen, but the browser writes until its files are here; null = it writes. */
+/** What the line says instead of "This computer writes them" while it can't yet; null = it writes. */
 export function untilHere(view: SpeechView): string | null {
   const files = hereOf(view)?.files?.listen;
-  return files && files.state !== "ready" ? `Your browser writes them until this computer is ready (${gotWords(files)}).` : null;
+  const coming = files && files.state !== "ready" ? files : null;
+  if (view.live?.onlyHere !== "waiting") return coming && `Your browser writes them until this computer is ready (${gotWords(coming)}).`;
+  if (!hereCan(view, "listen")) return "No words show: this computer can't hear your language.";
+  return `No words show until this computer is ready${coming ? ` (${gotWords(coming)})` : ""}.`;
 }
-/** The settings a choice writes, in order; off keeps who wrote them before. */
-export const liveWrites = (to: LiveChoice, now: LiveChoice): [key: string, value: unknown][] =>
-  (to === "off" ? [[LIVE_KEY, false]] : [[SOURCE_KEY, to], ...(now === "off" ? [[LIVE_KEY, true] as [string, unknown]] : [])]);
+/** The settings a choice writes, in order; off keeps who wrote them before. With `mine`, speech.live is never written. */
+export const liveWrites = (to: LiveChoice, now: LiveChoice, mine = false): [key: string, value: unknown][] => {
+  if (to === "off") return [[LIVE_KEY, false]];
+  const on: [string, unknown][] = now === "off" ? [[LIVE_KEY, true]] : [];
+  return mine ? on : [[SOURCE_KEY, to], ...on];
+};
 
 /** The monthly limit: what is used and what it is. That it is reached stands on the row's own line. */
 function MonthlyLimit({ live, cap, disabled, onSave }: { live: NonNullable<SpeechView["live"]>; cap: number; disabled: boolean; onSave: (usd: number) => void }) {
@@ -101,7 +114,16 @@ export function LiveWordsRow({ config, view, disabled, onConfig, onView, onSaved
   const [error, setError] = useState<string | null>(null);
   const [asked, setAsked] = useState(false); // OpenAI was picked without its key
   const here = hereCan(view, "listen");
-  const choice = liveChoiceOf(config, here);
+  const primary = view.choice?.listen.primary;
+  const mine = primary === HERE;
+  const choice = liveChoiceOf(config, here, mine);
+  const listened = useRef(primary);
+  useEffect(() => { // who listens changed on this page: speech.live reads differently and the settings' etag is new
+    if (listened.current === primary) return;
+    listened.current = primary;
+    resetLiveOptions(); resetLiveWords();
+    getJson<ConfigView>(CONFIG_PATH).then(onConfig, (e: unknown) => setError(`The settings could not be read again: ${e instanceof Error ? e.message : String(e)}`));
+  }, [primary]); // eslint-disable-line react-hooks/exhaustive-deps -- only a change of who listens
   const keyed = view.providers.some((p) => p.id === "openai" && p.keySaved);
   const live = view.live;
   const cap = savedCap ?? live?.capUsd ?? 0;
@@ -116,13 +138,14 @@ export function LiveWordsRow({ config, view, disabled, onConfig, onView, onSaved
         if (key === CAP_KEY) setSavedCap(value as number);
       }
       resetLiveOptions(); resetLiveWords();
-      if (writes.some(([, value]) => value === HERE) && untilHere(view)) onView(await postSpeechFiles("listen")); // chosen: its files come now
+      const picked = writes.some(([key, value]) => value === HERE || (mine && key === LIVE_KEY && value === true));
+      if (picked && here && untilHere(view)) onView(await postSpeechFiles("listen")); // chosen: its files come now
       else onSaved();
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   };
   const pick = (to: LiveChoice) => {
     setAsked(to === "openai" && !keyed);
-    if (to !== "openai" || keyed) void save(liveWrites(to, choice));
+    if (to !== "openai" || keyed) void save(liveWrites(to, choice, mine));
   };
   const off = disabled || busy || !config;
   const needsKey = !keyed && (asked || choice === "openai");
@@ -136,9 +159,9 @@ export function LiveWordsRow({ config, view, disabled, onConfig, onView, onSaved
       <div className="flex flex-col gap-2 px-4 py-3" data-spot="speech-live">
         <span id={name} className="text-sm font-medium text-foreground">Who writes your words while you speak</span>
         <div role="radiogroup" aria-labelledby={name} className="flex flex-col">
-          {liveChoices(liveModel(own?.data?.models ?? [])?.id, choice, here).map((o) => (
-            <label key={o.id} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm [overflow-wrap:anywhere] text-foreground sm:min-h-9">
-              <input type="radio" name={name} className="size-4 shrink-0" checked={choice === o.id} disabled={off} onChange={() => pick(o.id)} />{o.label}
+          {liveChoices(liveModel(own?.data?.models ?? [])?.id, choice, here || mine).map((o) => (
+            <label key={o.id} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm [overflow-wrap:anywhere] text-foreground has-[:disabled]:cursor-default has-[:disabled]:text-muted-foreground sm:min-h-9">
+              <input type="radio" name={name} className="size-4 shrink-0" checked={choice === o.id} disabled={off || (mine && o.id !== "local" && o.id !== "off")} onChange={() => pick(o.id)} />{o.label}
             </label>
           ))}
         </div>
@@ -146,7 +169,8 @@ export function LiveWordsRow({ config, view, disabled, onConfig, onView, onSaved
           <p role="status" className="flex flex-wrap items-center gap-2 text-sm text-tone-warning-fg">OpenAI needs its key first: add one in step 1, then choose it here.
             <Button type="button" variant="outline" size="sm" className={TAP} onClick={() => void focusSpot("speech-openai")}>Add key</Button></p>
         )}
-        <p className="text-sm [overflow-wrap:anywhere] text-muted-foreground">{noteOf(choice, addressOf(view, "server"), hears)}</p>
+        {!(mine && choice === "local") && <p className="text-sm [overflow-wrap:anywhere] text-muted-foreground">{noteOf(choice, addressOf(view, "server"), hears)}</p>}
+        {mine && <p className="text-sm [overflow-wrap:anywhere] text-muted-foreground">{HERE_NOTE}</p>}
         {error && <p role="alert" className="text-sm text-tone-danger-fg">Couldn't save. {error}</p>}
       </div>
       {limit && <div data-spot="speech-live-cap"><MonthlyLimit live={live} cap={cap} disabled={off} onSave={(usd) => void save([[CAP_KEY, usd]])} /></div>}

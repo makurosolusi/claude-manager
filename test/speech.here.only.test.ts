@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { Config } from "../src/config/config.store.ts";
+import { runConfig } from "../src/commands/config.command.ts";
+import { type Config, loadConfig } from "../src/config/config.store.ts";
+import { findSetting } from "../src/control/config.settings.ts";
 import { LOCAL_BASE } from "../src/speech/local/local.here.ts";
 import type { LocalFiles } from "../src/speech/local/local.ready.ts";
 import { hereFirst, speechSettings } from "../src/speech/speech.config.ts";
 import { SpeechHealth } from "../src/speech/speech.health.ts";
 import { providerKey } from "../src/speech/speech.keys.ts";
 import { SAY, transcribe } from "../src/speech/speech.listen.ts";
-import { liveSource, onlyHere } from "../src/speech/speech.live.config.ts";
+import { liveChosen, liveSource, onlyHere } from "../src/speech/speech.live.config.ts";
 import { speakChain } from "../src/speech/speech.speak.ts";
 import type { SpeechProviderId, UsageRow } from "../src/speech/speech.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -120,13 +122,40 @@ describe("this computer chosen where it cannot do it", () => {
     expect(outside).toEqual([]);
   });
 
-  test("live words come only from this computer, never from the browser; a saved browser stays", () => {
+  test("live words come only from this computer, never from the browser", () => {
     expect([liveSource(chosen(true), missing), onlyHere(chosen(true), missing)]).toEqual(["local", "waiting"]);
     expect([liveSource(chosen(true), there), onlyHere(chosen(true), there)]).toEqual(["local", "ready"]);
-    const browser = saved({ primary: { listen: "local" }, live: "browser" });
-    expect([liveSource(browser, there), onlyHere(browser, there)]).toEqual(["browser", undefined]);
     // Nothing chosen and a service first: the words stay with the browser.
     expect(liveSource(saved(), there, false)).toBe("browser");
+  });
+});
+
+describe("this computer chosen with another live writer saved", () => {
+  for (const live of ["browser", "openai", "server"] as const) {
+    test(`${live}: this computer writes while it listens, or nobody until it can`, () => {
+      const c = saved({ primary: { listen: "local" }, live });
+      expect([liveChosen(c), liveSource(c, there), onlyHere(c, there)]).toEqual(["local", "local", "ready"]);
+      expect([liveSource(c, missing), onlyHere(c, missing)]).toEqual(["local", "waiting"]);
+    });
+
+    test(`${live}: counts again once another service listens, or with nothing chosen`, () => {
+      for (const primary of [{ listen: "openrouter" }, {}]) {
+        const c = saved({ primary, live });
+        expect([liveChosen(c), liveSource(c, there), onlyHere(c, there)]).toEqual([live, live, undefined]);
+      }
+    });
+  }
+
+  test("choosing it by `config set`, then another service: speech.live in the file is never changed", async () => {
+    const set = (key: string, value: string) => runConfig(["set", key, value], { out: () => {}, env: {} });
+    expect(await set("speech.live", "openai")).toBe(0);
+    expect(await set("speech.primary.listen", "local")).toBe(0);
+    let c = await loadConfig();
+    expect([liveSource(c, there), findSetting("speech.live")!.get(c)]).toEqual(["local", "local"]);
+    expect((c.speech as { live?: string }).live).toBe("openai");
+    expect(await set("speech.primary.listen", "openrouter")).toBe(0);
+    c = await loadConfig();
+    expect([liveSource(c, there), findSetting("speech.live")!.get(c)]).toEqual(["openai", "openai"]);
   });
 });
 

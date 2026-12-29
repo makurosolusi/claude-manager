@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import type { Config } from "../src/config/config.store.ts";
+import type { LocalFiles } from "../src/speech/local/local.ready.ts";
+import { LIVE_SETTINGS } from "../src/speech/speech.live.config.ts";
+import { liveUse } from "../src/speech/speech.live.meter.ts";
 import { liveFromSettings, relayedLive, resetLiveOptions } from "../src/web/lib/live.options.ts";
 
 // Who writes the live words, as the page reads it: the chosen source from GET /api/config, and for this computer whether it can from GET /api/speech.
@@ -61,7 +65,7 @@ describe("who writes the live words", () => {
     });
   }
 
-  test("GET /api/speech fails: the browser, told in the console and asked again after a second", async () => {
+  test("GET /api/speech fails: no live words, told in the console and asked again after a second", async () => {
     choose("local");
     source = "local";
     speechDown = true;
@@ -86,6 +90,42 @@ describe("who writes the live words", () => {
     (await liveFromSettings(T))!.start(() => {}, (why) => failed.push(why));
     expect(failed).toEqual(["this computer could not write them"]);
   });
+
+  test("GET /api/config fails once: no browser recogniser in between, this computer writes after the retry", async () => {
+    let down = true;
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: unknown) => {
+      if (String(input) === "/api/config" && down) return Response.json({ error: "down" }, { status: 500 });
+      return String(input) === "/api/speech" ? Response.json({ live: { source: "local", onlyHere: "ready" } }) : real(input as string);
+    }) as typeof fetch;
+    choose("local");
+    expect([await relayedLive(T), await liveFromSettings(T)]).toEqual([null, null]);
+    down = false;
+    expect(await relayedLive(T + 1_000)).toBe("local");
+  });
+
+  for (const saved of ["browser", "openai", "server"] as const) {
+    test(`this computer chosen by the config route with ${saved} saved: the page never makes a browser recogniser`, async () => {
+      process.env.CM_LOCAL_SPEECH = "on";
+      let here = false;
+      const files: LocalFiles = { here: () => here, fetch: () => undefined, state: () => ({ state: "missing", done: 0, total: 1 }) };
+      const config = { speech: { live: saved, primary: { listen: "local" } } } as unknown as Config;
+      const real = globalThis.fetch;
+      globalThis.fetch = (async (input: unknown) => {
+        if (String(input) === "/api/config") return Response.json({ settings: LIVE_SETTINGS.map((s) => ({ key: s.key, value: s.get!(config) })) });
+        return String(input) === "/api/speech" ? Response.json({ live: liveUse([], config, T, files) }) : real(input as string);
+      }) as typeof fetch;
+      try {
+        expect([await relayedLive(T), await liveFromSettings(T)]).toEqual([null, null]);
+        here = true;
+        resetLiveOptions();
+        expect(await relayedLive(T)).toBe("local");
+        const failed: string[] = [];
+        (await liveFromSettings(T))!.start(() => {}, (why) => failed.push(why));
+        expect(failed).toEqual(["this computer could not write them"]);
+      } finally { process.env.CM_LOCAL_SPEECH = "off"; }
+    });
+  }
 
   test("GET /api/speech fails while live words are off: they stay off", async () => {
     choose("local", false);
