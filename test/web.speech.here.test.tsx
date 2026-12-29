@@ -1,0 +1,117 @@
+import { describe, expect, test } from "bun:test";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { LiveWordsRow } from "../src/web/components/live.preview.row.tsx";
+import { VoiceBody } from "../src/web/components/voice.page.tsx";
+import type { SpeechView } from "../src/web/lib/speech.client.ts";
+import { deafView, failed, fetching, hereView, KEYLESS, LISTEN_BYTES, missing, NO_SPACE, ready, SPEAK_BYTES } from "./fixtures/speech/here.fixture.ts";
+import { patched, VIEW } from "./fixtures/speech/voice.page.fixture.ts";
+
+const noop = () => {};
+const Anchor = ({ id, children }: { id: string; children: ReactNode }) => <div id={`setting-${id}`}>{children}</div>;
+const config = (settings: Record<string, unknown>) => ({ etag: "1", local: true, settings: Object.entries(settings).map(([key, value]) => ({ key, value })) }) as never;
+const LIVE_LOCAL = config({ "speech.live": "local", "speech.livePreview": true });
+const page = (view: SpeechView) => renderToStaticMarkup(
+  <VoiceBody write config={LIVE_LOCAL} Anchor={Anchor} speech={{ view, error: undefined }} voice={{ view: undefined, error: undefined }} tick={0} now={0} checking={false} lines={[]} message={null}
+    telegram={{ on: true, setUp: true }} repliesOn={0} browser={{ on: false, blocked: false, set: noop }} onTest={noop} onReload={noop} onView={noop} onConfig={noop} onChoice={async () => {}} onSet={noop} />);
+const text = (html: string) => html.replace(/<[^>]+>/g, " ").replaceAll("&#x27;", "'").replace(/\s+/g, " ");
+const panel = (html: string) => html.slice(html.indexOf('data-spot="speech-local"'), html.indexOf('data-spot="speech-openrouter"'));
+const row = (html: string, role: string) => { const at = html.indexOf(`data-files="${role}"`); return html.slice(at, role === "listen" ? html.indexOf('data-files="speak"') : html.indexOf('aria-live="polite"', at)); };
+/** Every sentence that makes a key a condition. */
+const DEMANDS = /needs? a key|no keys? yet|add a key in step 1|add an? \w+( or \w+)? key|needs a voice-to-text key|needs an \w+ key/i;
+/** The page without the tabs of the services, where a key is naturally asked for its own service. */
+const outsideServices = (html: string) => text(html.slice(0, html.indexOf('data-spot="speech-openrouter"')) + html.slice(html.indexOf('id="setting-voice-try"')));
+
+describe("Settings › Voice with this computer", () => {
+  test("no keys, files ready or not: no sentence makes a key a condition", () => {
+    const states = [[ready(LISTEN_BYTES), ready(SPEAK_BYTES)], [missing(LISTEN_BYTES), missing(SPEAK_BYTES)], [fetching(12_000_000, LISTEN_BYTES), missing(SPEAK_BYTES)], [failed(LISTEN_BYTES), missing(SPEAK_BYTES)]] as const;
+    for (const [l, s] of states) expect(DEMANDS.exec(outsideServices(page(hereView(l, s))))?.[0]).toBeUndefined();
+    expect(outsideServices(page(KEYLESS))).toMatch(DEMANDS); // the pattern does catch today's page
+  });
+
+  test("step 1: its title and hint, four tabs with this computer first and open, two in a row on a phone", () => {
+    const html = page(hereView(ready(LISTEN_BYTES), ready(SPEAK_BYTES)));
+    expect(html).toContain("Who listens and speaks</h2>");
+    expect(html).toContain("This computer does both, free and without a key. A service is optional.");
+    expect([...html.matchAll(/role="tab"[^>]*>\s*<span[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual(["This computer", "OpenRouter", "OpenAI", "Custom"]);
+    expect(html).toMatch(/role="tab" aria-selected="true"[^>]*><span[^>]*>This computer</);
+    expect(html).toMatch(/role="tablist"[^>]*grid-cols-2 sm:grid-cols-4/);
+    expect(panel(html)).not.toMatch(/type="password"|go only to this address/);
+    expect(panel(html)).toContain("In use for listening and speaking.");
+    expect(panel(html)).not.toContain("Use this computer</button>");
+  });
+
+  test("each role has its own state, progress and button", () => {
+    const html = panel(page(hereView(ready(LISTEN_BYTES), fetching(60_000_000, SPEAK_BYTES))));
+    expect(row(html, "listen")).toContain("Ready · 34 MB");
+    expect(row(html, "listen")).not.toContain("progressbar");
+    expect(row(html, "speak")).toContain("Getting its files · 60 of 156 MB");
+    expect(row(html, "speak")).toMatch(/role="progressbar" aria-valuemin="0" aria-valuemax="156" aria-valuenow="60" aria-label="Speaking files"/);
+    const none = panel(page(hereView(missing(LISTEN_BYTES), failed(SPEAK_BYTES))));
+    expect(row(none, "listen")).toContain("Get it now</button>");
+    expect(row(none, "speak")).toContain(NO_SPACE);
+    expect(row(none, "speak")).toContain("Try again</button>");
+  });
+
+  test("its voices' terms are one closed fold, each with its project", () => {
+    const html = panel(page(hereView(ready(LISTEN_BYTES), ready(SPEAK_BYTES))));
+    expect(html).toMatch(/<details class="group\/about"><summary/);
+    expect(html).toContain("Nothing you say leaves this computer.");
+    for (const [name, terms] of [["TinyASR", "GPL-3.0-or-later"], ["Supertonic 3", "OpenRAIL-M"], ["sherpa-onnx", "Apache-2.0"], ["mediabunny", "MPL-2.0"], ["opus-decoder", "MIT"]]) {
+      expect(html).toMatch(new RegExp(`<a href="https://[^"]+"[^>]*>${name}</a>[^<]*${terms}`));
+    }
+  });
+
+  test("a service that goes first is said to be used, and one press is offered", () => {
+    const v = hereView(ready(LISTEN_BYTES), ready(SPEAK_BYTES), VIEW, "openrouter");
+    const html = page(v);
+    expect(panel(html)).toContain("Use this computer</button>");
+    expect(panel(html)).not.toContain("In use for");
+    expect(text(html.slice(html.indexOf('id="setting-voice-use"')))).toContain("OpenRouter");
+    expect(text(html)).toContain("Voice is ready. You can talk and your managers can talk back.");
+  });
+
+  test("a language it can't hear: listening is not claimed, and a key is offered there", () => {
+    const html = page(deafView());
+    expect(row(panel(html), "listen")).toContain("Not in your language. It hears Indonesian, Malay, English, Spanish, Italian and Portuguese.");
+    expect(row(panel(html), "listen")).toContain("Add a key that listens</button>");
+    expect(row(panel(html), "listen")).not.toContain("Get it now");
+    expect(panel(html)).toContain("In use for speaking.");
+    expect(html).not.toContain("This computer does both");
+  });
+
+  test("where it can't run, step 1 reads as before", () => {
+    const html = page(VIEW);
+    expect(html).toContain("Connect a provider</h2>");
+    expect(html).toContain("One is enough to start.");
+    expect(html).toMatch(/role="tablist"[^>]*grid-cols-3/);
+    expect(html).not.toContain("This computer");
+  });
+
+  test("a refused key opens its own tab", () => {
+    const html = page(patched("openai", { status: "refused" }, hereView(ready(LISTEN_BYTES), ready(SPEAK_BYTES), VIEW)));
+    expect(html).toMatch(/role="tab" aria-selected="true"[^>]*><span[^>]*>OpenAI</);
+  });
+});
+
+describe("Live words with this computer", () => {
+  const live = (view: SpeechView, settings: Record<string, unknown> = { "speech.live": "local" }) => renderToStaticMarkup(
+    <LiveWordsRow config={config(settings)} view={view} disabled={false} onConfig={noop} onView={noop} onSaved={noop} />);
+  const labels = (html: string) => [...html.matchAll(/type="radio"[^>]*\/>([^<]+)</g)].map((m) => m[1]);
+  const checked = (html: string) => /checked=""\/>([^<]+)</.exec(html)?.[1];
+
+  test("it is the first choice, and the line names who writes until its files are here", () => {
+    const html = live(hereView(fetching(12_000_000, LISTEN_BYTES), ready(SPEAK_BYTES)));
+    expect(labels(html)[0]).toBe("This computer (free)");
+    expect(checked(html)).toBe("This computer (free)");
+    expect(html).toContain("Your browser writes them until this computer is ready (12 of 34 MB).");
+    expect(live(hereView(ready(LISTEN_BYTES), ready(SPEAK_BYTES)))).toContain("This computer writes them, free");
+  });
+  test("where it can't hear, it is no choice and the browser writes", () => {
+    for (const v of [deafView(), VIEW]) {
+      const html = live(v);
+      expect(html).not.toContain("This computer (free)");
+      expect(checked(html)).toBe("This browser (free)");
+    }
+  });
+});

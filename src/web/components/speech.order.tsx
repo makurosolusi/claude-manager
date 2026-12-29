@@ -8,6 +8,7 @@ import {
   moved, orderLine, orderOf, ROLE_ING, ROLE_WORDS, savedDiffers, seedOrder,
   type SpeechProviderId, type SpeechRole, type SpeechView,
 } from "@/lib/speech.client.ts";
+import { AUTO_HERE, hereDoes } from "@/lib/speech.here.ts";
 
 // Settings › Voice › Speech providers: Automatic | My order, the order in use, and (My order) the hand-made lists.
 
@@ -54,7 +55,7 @@ export function OrderMode({ view, disabled, onAuto, onOrder }: { view: SpeechVie
           {option(false, "My order", 1)}
         </div>
       </div>
-      <p className="text-sm text-muted-foreground">{view.auto ? AUTO_WORDS : MINE_WORDS}</p>
+      <p className="text-sm text-muted-foreground">{!view.auto ? MINE_WORDS : hereDoes(view) ? AUTO_HERE : AUTO_WORDS}</p>
       {view.auto && (
         <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
           {ROLES.map((r) => <div key={r} className="contents"><dt className="text-xs text-muted-foreground sm:text-sm">{ROLE_TITLE[r]}</dt><dd className="min-w-0 break-words max-sm:mb-1">{line[r]}</dd></div>)}

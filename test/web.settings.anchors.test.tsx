@@ -52,7 +52,7 @@ describe("every settings entry has an anchor", () => {
     const none = () => {};
     const html = renderToStaticMarkup(<VoiceBody write config={view} Anchor={({ id, children }) => <div id={`setting-${id}`}>{children}</div>}
       speech={{ view: speech, error: undefined }} voice={{ view: { settings: { lang: null }, status: null } as unknown as VoiceView, error: undefined }} tick={0} now={0} checking={false} lines={[]} message={null}
-      telegram={{ on: false }} repliesOn={null} browser={{ on: false, blocked: false, set: none }} onTest={none} onReload={none} onView={none} onChoice={async () => {}} onSet={none} />);
+      telegram={{ on: false }} repliesOn={null} browser={{ on: false, blocked: false, set: none }} onTest={none} onReload={none} onView={none} onConfig={none} onChoice={async () => {}} onSet={none} />);
     const ids = ENTRIES.filter((e) => VOICE_STEPS.includes(e.id)).flatMap((e) => [e.id, ...(e.spots ?? []).map((s) => s.id)]);
     expect(ids.length).toBeGreaterThan(VOICE_STEPS.length);
     expect(ids.filter((id) => !anchored(html, id))).toEqual([]);

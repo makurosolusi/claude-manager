@@ -186,7 +186,7 @@ describe("step 2 Try", () => {
 describe("step 3 Live words", () => {
   const config = (settings: Record<string, unknown>) => ({ etag: "1", local: true, settings: Object.entries(settings).map(([key, value]) => ({ key, value })) }) as never;
   const row = (settings: Record<string, unknown>, live: Partial<NonNullable<SpeechView["live"]>> = {}, view: SpeechView = VIEW) => renderToStaticMarkup(
-    <LiveWordsRow config={config(settings)} view={{ ...view, live: { source: "browser", chosen: "local", usedUsd: 0, capUsd: 10, reached: false, seconds: 0, ...live } }} disabled={false} onSaved={noop} />);
+    <LiveWordsRow config={config(settings)} view={{ ...view, live: { source: "browser", chosen: "local", usedUsd: 0, capUsd: 10, reached: false, seconds: 0, ...live } }} disabled={false} onConfig={noop} onView={noop} onSaved={noop} />);
   const checked = (html: string) => /checked=""\/>([^<]+)</.exec(html)?.[1];
 
   test("one choice over the two settings, so they never contradict each other", () => {
@@ -211,7 +211,7 @@ describe("step 3 Live words", () => {
     const own = (state: ProviderModelsAnswer["list"]["state"], ...ids: string[]) => ready<ProviderModelsAnswer>({ provider: "server", use: "live", lang: "id", list: { id: "server", state, fetchedAt: null }, pick: null, primary: null,
       models: ids.map((id) => ({ ...OPENAI_STT, id, name: id, provider: "server" as const, role: null, price: null, countedAt: { usd: 1.02, unit: "audio-hour" as const }, uses: ["live" as const] })) });
     const show = (settings: Record<string, unknown>, o: ReturnType<typeof own>, live: Partial<NonNullable<SpeechView["live"]>> = {}) => renderToStaticMarkup(
-      <LiveWordsRow config={config(settings)} view={{ ...VIEW, live: { source: "browser", chosen: "local", usedUsd: 0, capUsd: 10, reached: false, seconds: 0, ...live } }} disabled={false} onSaved={noop} own={o} />);
+      <LiveWordsRow config={config(settings)} view={{ ...VIEW, live: { source: "browser", chosen: "local", usedUsd: 0, capUsd: 10, reached: false, seconds: 0, ...live } }} disabled={false} onConfig={noop} onView={noop} onSaved={noop} own={o} />);
     const label = "Your server, gpt-live-transcribe (counted at OpenAI&#x27;s price, about $0.017 a minute of speech)";
     const offered = show({}, own("ok", "gpt-transcribe", "gpt-live-transcribe"));
     expect(offered).toContain(label);
@@ -255,7 +255,7 @@ describe("the page", () => {
   const voice = { settings: { enabled: true, where: "auto", awayMin: 5, maxPerHour: 6, whenPresent: false, baseUrl: "", model: "m", voice: "F1", lang: null }, status: { running: true, timing: [{ ownerAt: 1, firstDeltaAt: 500, firstClipSentAt: 900 }] } } as never;
   const page = (view: SpeechView | undefined, over: { write?: boolean; error?: Error } = {}) => renderToStaticMarkup(
     <VoiceBody write={over.write ?? true} config={undefined} Anchor={Anchor} speech={{ view, error: over.error }} voice={{ view: voice, error: undefined }} tick={0} now={0} checking={false} lines={[]} message={null}
-      telegram={{ on: true, setUp: true }} repliesOn={0} browser={{ on: false, blocked: false, set: noop }} onTest={noop} onReload={noop} onView={noop} onChoice={run} onSet={noop} />);
+      telegram={{ on: true, setUp: true }} repliesOn={0} browser={{ on: false, blocked: false, set: noop }} onTest={noop} onReload={noop} onView={noop} onConfig={noop} onChoice={run} onSet={noop} />);
   const at = (html: string, id: string) => Math.max(html.indexOf(`data-spot="${id}"`), html.indexOf(`id="setting-${id}"`));
 
   test("status, 1 Connect, 2 Try, 3 Use, then one closed fold with everything else of the old page", () => {

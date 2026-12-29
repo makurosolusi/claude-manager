@@ -1,5 +1,7 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { Download, type LucideIcon } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
+import { HerePanel } from "@/components/speech.here.tsx";
 import { ProviderPanel, TONE_ICON } from "@/components/speech.providers.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Step, useReveal } from "@/components/voice.step.tsx";
@@ -7,19 +9,30 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { SELECTED_FILL } from "@/lib/selected.style.ts";
 import { healthWords, inOrder, removeSpeechKey, speechError, type ProviderView, type SpeechProviderId, type SpeechView } from "@/lib/speech.client.ts";
+import type { ConfigView } from "@/lib/settings.client.ts";
 import { usableIn } from "@/lib/speech.gallery.ts";
+import { filesOf, gotWords, HERE, hereDoes, hereOf } from "@/lib/speech.here.ts";
 import { START_PROVIDER } from "@/lib/voice.abilities.ts";
 
-// Settings › Voice › step 1 Connect: a tab per provider with its state. Every panel stays in the page (hidden), so a link to a
+// Settings › Voice › step 1: this computer first, then a tab per provider with its state. Every panel stays in the page (hidden), so a link to a
 // key or an address inside one opens its tab.
 
 /** A provider's state in the few words a tab has room for. */
-export function tabWords(p: ProviderView, now: number, checking: boolean): { tone: ReturnType<typeof healthWords>["tone"]; text: string } {
+export function tabWords(p: ProviderView, now: number, checking: boolean, /** A key is only an extra. */ extra = false): { tone: ReturnType<typeof healthWords>["tone"]; text: string; icon?: LucideIcon } {
   const w = healthWords(p, now, checking);
+  const files = p.id === HERE && p.status === "ready" ? filesOf(p) : null;
+  if (files) {
+    switch (files.state) {
+      case "ready": return { tone: "success", text: "Ready" };
+      case "fetching": return { tone: "info", text: gotWords(files) };
+      case "missing": return { tone: "neutral", text: "Comes by itself", icon: Download };
+      case "failed": return { tone: "warning", text: "Not here yet" };
+    }
+  }
   // Custom has no built-in address: a saved key is not the thing that is missing.
-  if (p.id === "server" && p.address && !p.address.baseUrl && !p.address.problem) return { tone: "neutral", text: "Not set up" };
+  if (p.id === "server" && p.address && !p.address.baseUrl && !p.address.problem) return { tone: "neutral", text: extra ? "Optional" : "Not set up" };
   if (p.address?.problem && p.status !== "needs-key") return { tone: "warning", text: "Fix address" };
-  return { tone: w.tone, text: p.status === "needs-key" ? "No key" : p.status === "limit" ? "At its limit" : w.badge };
+  return { tone: w.tone, text: p.status === "needs-key" ? (extra ? "Optional" : "No key") : p.status === "limit" ? "At its limit" : w.badge };
 }
 
 /** The tab open at first: the first provider that needs a look, else the first one with a key, else the one to start with. */
@@ -45,8 +58,9 @@ function RetiredKey({ retired, disabled, onReload }: { retired: NonNullable<Spee
   );
 }
 
-export function ConnectStep({ view, write, checking, now, onView, onReload }: {
-  view: SpeechView; write: boolean; checking: boolean; now: number; onView: (v: SpeechView) => void; onReload: () => void;
+export function ConnectStep({ view, write, checking, now, onView, onConfig, onReload }: {
+  view: SpeechView; write: boolean; checking: boolean; now: number;
+  onView: (v: SpeechView) => void; onConfig: (c: ConfigView) => void; onReload: () => void;
 }) {
   const base = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -65,13 +79,17 @@ export function ConnectStep({ view, write, checking, now, onView, onReload }: {
     setTab(next.id);
     document.getElementById(`${base}-tab-${next.id}`)?.focus();
   };
+  const here = !!hereOf(view);
+  const extra = hereDoes(view);
   return (
-    <Step n={1} title="Connect a provider" hint="A provider is the service that turns your voice into text and reads answers aloud. One is enough to start.">
+    <Step n={1} title={here ? "Who listens and speaks" : "Connect a provider"}
+      hint={here ? (extra ? "This computer does both, free and without a key. A service is optional." : "This computer speaks, free and without a key. For listening in your language, add a service.")
+        : "A provider is the service that turns your voice into text and reads answers aloud. One is enough to start."}>
       <div ref={box} className="flex flex-col">
-        <div role="tablist" aria-label="Providers" className="grid grid-cols-3 border-b" onKeyDown={onKey}>
+        <div role="tablist" aria-label="Providers" className={cn("grid border-b", here ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")} onKeyDown={onKey}>
           {list.map((p) => {
-            const w = tabWords(p, now, checking);
-            const Icon = TONE_ICON[w.tone];
+            const w = tabWords(p, now, checking, extra);
+            const Icon = w.icon ?? TONE_ICON[w.tone];
             const on = p.id === tab;
             return (
               <button key={p.id} id={`${base}-tab-${p.id}`} type="button" role="tab" aria-selected={on} aria-controls={`${base}-panel-${p.id}`} tabIndex={on ? 0 : -1} onClick={() => setTab(p.id)}
@@ -87,11 +105,12 @@ export function ConnectStep({ view, write, checking, now, onView, onReload }: {
         </div>
         {list.map((p) => (
           <div key={p.id} id={`${base}-panel-${p.id}`} role="tabpanel" aria-labelledby={`${base}-tab-${p.id}`} hidden={p.id !== tab} data-provider={p.id} data-spot={`speech-${p.id}`}>
-            <ProviderPanel p={p} view={view} now={now} disabled={!write} checking={checking} onView={onView} onReload={onReload} />
+            {p.id === HERE ? <HerePanel p={p} view={view} now={now} disabled={!write} checking={checking} onView={onView} onConfig={onConfig} onReload={onReload} />
+              : <ProviderPanel p={p} view={view} now={now} disabled={!write} checking={checking} onView={onView} onReload={onReload} />}
           </div>
         ))}
       </div>
-      {view.retired && <RetiredKey retired={view.retired}disabled={!write} onReload={onReload} />}
+      {view.retired && <RetiredKey retired={view.retired} disabled={!write} onReload={onReload} />}
     </Step>
   );
 }

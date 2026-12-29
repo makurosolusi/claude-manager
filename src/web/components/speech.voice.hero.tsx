@@ -6,6 +6,7 @@ import { focusSpot } from "@/components/voice.abilities.tsx";
 import { cn } from "@/lib/cn.ts";
 import type { SpeechProviderId, SpeechView } from "@/lib/speech.client.ts";
 import { galleryOf, startFilters, usableIn, type VoiceCard } from "@/lib/speech.gallery.ts";
+import { hereCan } from "@/lib/speech.here.ts";
 import { article, estimateWords, langName, priceWords, suggestModel, type ModelsAnswer, type SpeechModel } from "@/lib/speech.models.client.ts";
 import type { Preview } from "@/lib/speech.preview.play.ts";
 
@@ -79,7 +80,7 @@ export function VoiceHero({ answer: a, view, write, preview, byHand, busy, onAut
   const name = (id: SpeechProviderId) => view.providers.find((p) => p.id === id)?.name ?? id;
   const pick = heroPick(a, view);
   if (!pick) {
-    return <p role="status" className="px-4 py-3 text-sm text-muted-foreground">No voice to show yet. Add a key in step 1.</p>;
+    return <p role="status" className="px-4 py-3 text-sm text-muted-foreground">No voice to show yet.{hereCan(view, "speak") ? "" : " Add a key in step 1."}</p>;
   }
   const c = pick.card;
   const usable = usableIn(view, pick.id);
@@ -133,7 +134,7 @@ export function VoiceHero({ answer: a, view, write, preview, byHand, busy, onAut
       {using && <p className={cn("break-words text-xs", a.then.length ? "text-muted-foreground" : "text-tone-warning-fg")}>{then}</p>}
       {!usable && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          <Lock aria-hidden className="size-3.5" />Add {article(name(pick.id))} {name(pick.id)} key in step 1 to use it.
+          <Lock aria-hidden className="size-3.5" />{hereCan(view, "speak") ? "Another voice? Add a key." : `Add ${article(name(pick.id))} ${name(pick.id)} key in step 1 to use it.`}
           <Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" onClick={() => void focusSpot(`speech-${pick.id}`)}>Add key</Button>
         </p>
       )}

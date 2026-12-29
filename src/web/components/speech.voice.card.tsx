@@ -17,8 +17,9 @@ const CHIP = "inline-flex h-5 items-center rounded-full bg-foreground/[0.06] px-
 /** "+22 languages" after a shown one, "3 languages" alone. */
 const langCount = (n: number, after: boolean): string => `${after ? "+" : ""}${n} language${n === 1 ? "" : "s"}`;
 
-export function VoiceCardView({ card: c, provider, preview, write, compared, compareFull, lang, onUse, onCompare }: {
+export function VoiceCardView({ card: c, provider, extra = false, preview, write, compared, compareFull, lang, onUse, onCompare }: {
   card: VoiceCard;
+  /** This computer speaks without a key: one here is only an extra. */ extra?: boolean;
   /** The provider's display name ("OpenRouter"). */ provider: string;
   preview: Preview;
   write: boolean;
@@ -65,7 +66,7 @@ export function VoiceCardView({ card: c, provider, preview, write, compared, com
       </ul>
       {locked ? (
         <p className="mt-auto flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <Lock aria-hidden className="size-3.5" />Add {article(provider)} {provider} key to hear it.
+          <Lock aria-hidden className="size-3.5" />{extra ? "Another voice? Add a key." : `Add ${article(provider)} ${provider} key to hear it.`}
           <Button type="button" variant="link" size="sm" className="h-auto px-0 max-sm:min-h-11" onClick={() => void focusSpot(`speech-${c.id}`)}>Add key</Button>
         </p>
       ) : (

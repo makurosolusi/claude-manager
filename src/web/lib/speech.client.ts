@@ -111,7 +111,7 @@ export function moved(ids: readonly SpeechProviderId[], id: SpeechProviderId, di
 }
 
 /** The providers in the order the page shows them everywhere: tabs, selects and radios. */
-export const PROVIDER_ORDER: readonly SpeechProviderId[] = ["openrouter", "openai", "server"];
+export const PROVIDER_ORDER: readonly SpeechProviderId[] = ["local", "openrouter", "openai", "server"];
 export const inOrder = (providers: readonly ProviderView[]): ProviderView[] => [...providers].sort((a, b) => PROVIDER_ORDER.indexOf(a.id) - PROVIDER_ORDER.indexOf(b.id));
 
 export const nameOf = (view: SpeechView, id: SpeechProviderId): string => view.providers.find((p) => p.id === id)?.name ?? id;
@@ -170,7 +170,9 @@ export function healthWords(p: ProviderView, now: number, checking = false): Hea
     case "down": return { tone: "danger", badge: "Not answering", line: p.until ? `Tried again after ${clock(p.until)}. Others cover meanwhile.` : "Others cover meanwhile." };
   }
   if (checking) return { tone: "info", badge: "Checking…", line: null };
-  if (!h || (!h.lastOkAt && !h.lastFail && h.calls7d === 0)) return { tone: "neutral", badge: p.keySaved ? "Key saved" : "No key needed", line: "Not used yet. Test connection checks it." };
+  const unused = !h || (!h.lastOkAt && !h.lastFail && h.calls7d === 0);
+  if (unused && p.id === "local") return { tone: "neutral", badge: "Not used yet", line: null };
+  if (unused) return { tone: "neutral", badge: p.keySaved ? "Key saved" : "No key needed", line: "Not used yet. Test connection checks it." };
   const recentFail = h.lastFail !== null && now - Date.parse(h.lastFail.at) < RECENT_FAIL_MS;
   if ((h.okRate7d !== null && h.okRate7d < STEADY_RATE) || recentFail || !h.lastOkAt) {
     const failed = h.okRate7d === null ? 0 : Math.round(h.calls7d * (1 - h.okRate7d));

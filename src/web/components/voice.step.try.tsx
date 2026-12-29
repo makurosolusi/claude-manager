@@ -10,6 +10,7 @@ import { focusSpot } from "@/components/voice.abilities.tsx";
 import { Field, Step, useReveal } from "@/components/voice.step.tsx";
 import { addressOf, inOrder, nameOf, speechError, type SpeechRole, type SpeechView } from "@/lib/speech.client.ts";
 import { usableIn } from "@/lib/speech.gallery.ts";
+import { HERE, heardLanguages, hereCan, hereDoes } from "@/lib/speech.here.ts";
 import {
   article, estimateWords, fitsLang, isRetiring, langName, pickTry, priceWords, RETIRING_NOTE, titleOfUse, tryTarget, useProviderModels,
   type ChoiceBody, type ProviderModelsState, type SpeechModel, type TryPick, type UseFilter,
@@ -27,7 +28,7 @@ const SPOT: Readonly<Record<SpeechRole, string>> = { listen: "speech-try-listen"
 
 /** What Try starts on: listening, with the provider the owner chose, else the first one that can be used. */
 export const firstTry = (view: SpeechView): TryPick => ({
-  provider: view.choice?.listen.primary ?? inOrder(view.providers).find((p) => usableIn(view, p.id))?.id ?? START_PROVIDER, use: "listen", model: null, voice: null,
+  provider: view.choice?.listen.primary ?? inOrder(view.providers).find((p) => usableIn(view, p.id) && p.can.includes("listen"))?.id ?? START_PROVIDER, use: "listen", model: null, voice: null,
 });
 
 /** "Harper · Female · Bright" */
@@ -93,7 +94,7 @@ export function TryView({ view, write, pick, onPick, state, onRetry, onChoice }:
     </>
   );
   const quiet = (text: string) => <p className="text-sm text-muted-foreground">{text}</p>;
-  const realtime = provider === "openrouter" ? quiet(`${who} has no realtime voice. Pick OpenAI to try one.`)
+  const realtime = provider === "openrouter" || provider === HERE ? quiet(`${who} has no realtime voice. Pick OpenAI to try one.`)
     : !usable ? <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Add {article(who)} {who} key in step 1 to try its realtime voice.{addKey}</p>
       : provider === "openai" ? <TryRealtime saved={view.choice?.speak.voices.openai} lang={lang.current} disabled={!write} />
         : own ? <TryRealtime key={own.id} saved={view.choice?.speak.voices.server} lang={lang.current} disabled={!write} own={{ model: own.id, address: addressOf(view, provider) }} />
@@ -104,11 +105,12 @@ export function TryView({ view, write, pick, onPick, state, onRetry, onChoice }:
     <>
       {getting}
       {!usable && (
-        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Add {article(who)} {who} key in step 1 to try its models.{addKey}</p>
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">{hereCan(view, role ?? "listen") ? `${who} is optional: with a key you can try its models here.` : `Add ${article(who)} ${who} key in step 1 to try its models.`}{addKey}</p>
       )}
       {usable && list === "no-address" && <p className="text-sm text-muted-foreground">Set {who}'s address in step 1 to list its models.</p>}
-      {role && list === "ok" && !models.length && provider !== "server" && <p className="text-sm text-muted-foreground">{who} offers no {role === "listen" ? "speech to text" : "text to speech"} models right now.</p>}
-      {!role && a && <p className="text-sm text-muted-foreground">{a.models.length ? `${who} lists ${a.models.length} of these: ${a.models.map((m) => m.name).join(", ")}.` : `${who} lists none of these.`}</p>}
+      {role && usable && provider === HERE && !hereCan(view, role) && <p className="text-sm text-muted-foreground">{who} hears {heardLanguages()}, not your language.</p>}
+      {role && list === "ok" && !models.length && provider !== "server" && (provider !== HERE || hereCan(view, role)) &&<p className="text-sm text-muted-foreground">{who} offers no {role === "listen" ? "speech to text" : "text to speech"} models right now.</p>}
+      {!role && a && provider !== HERE && <p className="text-sm text-muted-foreground">{a.models.length ? `${who} lists ${a.models.length} of these: ${a.models.map((m) => m.name).join(", ")}.` : `${who} lists none of these.`}</p>}
       {use === "live" && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Live words show while you talk in a chat, so there is no try here. You choose who writes them in step 3.
           <Button type="button" variant="outline" size="sm" className={jump} onClick={() => void focusSpot("speech-live")}>Open Live words</Button></p>
@@ -123,7 +125,7 @@ export function TryView({ view, write, pick, onPick, state, onRetry, onChoice }:
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Provider" htmlFor={`${id}-provider`}>
             <Select id={`${id}-provider`} label="Provider" className="w-full" value={provider} onChange={(e) => change({ provider: e.target.value as TryPick["provider"] })}>
-              {inOrder(view.providers).map((p) => <option key={p.id} value={p.id}>{p.name}{usableIn(view, p.id) ? "" : " · no key yet"}</option>)}
+              {inOrder(view.providers).map((p) => <option key={p.id} value={p.id}>{p.name}{usableIn(view, p.id) ? "" : hereDoes(view) ? " · optional" : " · no key yet"}</option>)}
             </Select>
           </Field>
           <Field label="What to try" htmlFor={`${id}-use`}>

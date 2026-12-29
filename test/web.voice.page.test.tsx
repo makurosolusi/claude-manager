@@ -39,7 +39,7 @@ describe("Voice page", () => {
     for (const i of at) expect(i).toBeGreaterThan(-1);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(html).toContain("Checking voice…");
-    for (const t of ["Connect a provider</h2>", "Try it</h2>", "Use it</h2>", ">Spoken updates</h2>"]) expect(html).toContain(t);
+    for (const t of ["Who listens and speaks</h2>", "Try it</h2>", "Use it</h2>", ">Spoken updates</h2>"]) expect(html).toContain(t);
   });
 
   test("on plain http the mic area says why and which address works, once, never the LAN address", () => {

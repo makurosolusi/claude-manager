@@ -3,6 +3,8 @@ import type { ToneKey } from "@/lib/color.tokens.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import { fmtMs, getSpeech, nameOf, orderOf, SPEECH_API, speechError, type ProviderView, type SpeechProviderId, type SpeechRole, type SpeechView } from "@/lib/speech.client.ts";
+import { usableIn } from "@/lib/speech.gallery.ts";
+import { filesLine, filesTogether, firstOf, gotWords, heardLanguages, HERE, hereCan, hereOf, mb, notYet } from "@/lib/speech.here.ts";
 import { playClipHere } from "@/lib/voice.browser.ts";
 import { agoText, problemWords, testVoice, type VoiceTestResult, type VoiceView } from "@/lib/voice.client.ts";
 
@@ -22,14 +24,16 @@ export const TELEGRAM_HREF = "#/settings/notifications?focus=telegram";
 export const NOT_HEARD = "Didn't catch any words. Try again a bit closer.";
 const ANY = "*";
 
-export type HeroState = "loading" | "ready" | "listen" | "speak" | "none" | "covering";
-const HERO: Readonly<Record<Exclude<HeroState, "covering">, string>> = {
+/** "coming": this computer goes first and gets its files by itself; "failed": it could not get them. */
+export type HeroState = "loading" | "ready" | "listen" | "speak" | "none" | "covering" | "coming" | "failed";
+const HERO: Readonly<Record<Exclude<HeroState, "covering" | "coming" | "failed">, string>> = {
   loading: "Checking voice…",
   ready: "Voice is ready. You can talk and your managers can talk back.",
   listen: "You can talk to your managers. Add a key that speaks so they can talk back.",
   speak: "Your managers can talk to you. Add an OpenAI or OpenRouter key so you can talk to them.",
   none: "Voice needs a key first. One OpenRouter key does both listening and speaking.",
 };
+const HERO_HERE = "Voice is ready. You can talk and your managers can talk back, all on this computer.";
 const BUILT_IN = "Your managers can already speak with this Mac's voice. Add a key so they can hear you too, with better voices.";
 const MAC_VOICE = "This Mac's voice";
 /** No key speaks or listens, so the Mac's own voice is all there is. */
@@ -40,9 +44,38 @@ const BAD_WORDS: Readonly<Partial<Record<ProviderView["status"], string>>> = { l
 function covering(view: SpeechView, role: SpeechRole): { first: ProviderView; other: ProviderView } | null {
   const keyed = orderOf(view, role).map((id) => view.providers.find((p) => p.id === id)!).filter((p) => p.keySaved);
   const first = keyed[0];
-  const other = keyed.find((p) => p.status === "ready");
+  const other = keyed.find((p) => p.status === "ready" && !(p.id === HERE && notYet(view, role)));
   return first && BAD_WORDS[first.status] && other ? { first, other } : null;
 }
+
+const ROLES: readonly SpeechRole[] = ["listen", "speak"];
+/** This computer leads for `waiting` but has no files yet; nobody else does the job of `stuck` meanwhile. Null = nothing is waited for. */
+function waitingHere(view: SpeechView): { files: NonNullable<ReturnType<typeof filesTogether>>; stuck: SpeechRole[] } | null {
+  const sets = hereOf(view)?.files;
+  const waiting = ROLES.filter((r) => firstOf(view, r) === HERE && notYet(view, r));
+  const covered = (r: SpeechRole) => (r === "speak" && !!view.builtInVoice) || orderOf(view, r).some((id) => id !== HERE && usableIn(view, id) && view.providers.find((p) => p.id === id)?.status === "ready");
+  const stuck = waiting.filter((r) => !covered(r));
+  const files = sets && filesTogether((stuck.length ? stuck : waiting).map((r) => sets[r]));
+  return files ? { files, stuck } : null;
+}
+
+/** The status sentence while this computer's files are not here: what works meanwhile, then how far they are. They come by themselves, so it asks for nothing. */
+function waitingLine({ files, stuck }: NonNullable<ReturnType<typeof waitingHere>>): { state: HeroState; text: string; tone: ToneKey } {
+  const [both, listen, speak] = [stuck.length === 2, stuck[0] === "listen", stuck[0] === "speak"];
+  if (files.state === "failed") {
+    const lead = both ? "Voice doesn't work yet." : listen ? "Your managers can talk to you, but you can't talk to them yet." : speak ? "You can talk to your managers, but they can't talk back yet." : "Voice works, but not with this computer's own files yet.";
+    return { state: "failed", text: `${lead} ${filesLine(files, stuck[0] ?? "listen")}`, tone: "warning" };
+  }
+  const lead = listen && !both ? "Your managers can talk to you." : speak ? "You can talk to your managers." : both ? "" : "Voice works.";
+  const rest = files.state === "missing" ? `This computer's files come by themselves the first time you use it (${mb(files.total)} MB).`
+    : both ? `Voice starts by itself once this computer has its files: ${gotWords(files)}.`
+    : listen ? `You can talk to them once this computer has its files: ${gotWords(files)}.`
+    : speak ? `They talk back once this computer has its files: ${gotWords(files)}.` : `This computer is getting its own files: ${gotWords(files)}.`;
+  return { state: "coming", text: `${lead} ${rest}`.trim(), tone: "info" };
+}
+/** This computer speaks, but doesn't hear the owner's language and nobody else listens. */
+const deafHere = (view: SpeechView): boolean => !view.listenReady && hereCan(view, "speak") && !hereCan(view, "listen");
+const HEARS_ONLY = () => `This computer hears ${heardLanguages()}. For your language, add an OpenAI or OpenRouter key.`;
 
 /** A provider that refused its key while no other key works. */
 const refusedOnly = (view: SpeechView) => view.providers.find((p) => p.keySaved && p.status === "refused");
@@ -59,10 +92,13 @@ export function heroLine(view: SpeechView | undefined): { state: HeroState; text
     return bad ? { state: "speak", text: `${bad.name} refused its key, so your managers can't hear you; they speak with this Mac's voice. Paste a new one.`, tone: "danger" } : { state: "speak", text: BUILT_IN, tone: "info" };
   }
   const c = covering(view, "listen") ?? covering(view, "speak");
-  if (c && l && s) return { state: "covering", text: `Voice works. ${c.first.name} is ${BAD_WORDS[c.first.status]}; ${c.other.name} is covering.`, tone: "warning" };
+  if (c && l && s) return { state: "covering", text: `Voice works. ${c.first.name} is ${BAD_WORDS[c.first.status]}; ${c.other.id === HERE ? "this computer" : c.other.name} is covering.`, tone: "warning" };
   if (!s) return { state: "listen", text: HERO.listen, tone: "warning" };
+  const waiting = waitingHere(view);
+  if (deafHere(view)) return { state: "speak", text: `Your managers can talk to you${waiting?.stuck.length ? " once this computer has its files" : ""}. ${HEARS_ONLY()}`, tone: "warning" };
   if (!l) return { state: "speak", text: HERO.speak, tone: "warning" };
-  return { state: "ready", text: HERO.ready, tone: "success" };
+  if (waiting) return waitingLine(waiting);
+  return { state: "ready", text: ROLES.every((r) => firstOf(view, r) === HERE) ? HERO_HERE : HERO.ready, tone: "success" };
 }
 
 /** The one button of the status line: where what is missing gets fixed; null when everything works. */
@@ -74,6 +110,7 @@ export function heroFix(view: SpeechView): { label: string; spot: string } | nul
   }
   if (state === "listen") return ADD_SPEAK;
   if (state === "speak") return ADD_LISTEN;
+  if (state === "failed") return { label: "See this computer", spot: `speech-${HERE}` };
   const c = state === "covering" ? covering(view, "listen") ?? covering(view, "speak") : null;
   return c && { label: `${c.first.status === "refused" ? "Fix" : "Check"} ${c.first.name}`, spot: `speech-${c.first.id}` };
 }
@@ -123,19 +160,32 @@ const SET_UP_TELEGRAM: AbilityFix = { label: "Set up Telegram", href: TELEGRAM_H
 /** The provider to start with while no key works: OpenRouter, one key for listening and speaking. */
 export const START_PROVIDER: SpeechProviderId = "openrouter";
 
+type Badge = NonNullable<Ability["badge"]>;
+/** The state of one role: who does it is named when it is this computer, and its files when they hold it up. */
+function roleBadge(view: SpeechView, role: SpeechRole): Badge {
+  if (!(role === "listen" ? view.listenReady : view.speakReady)) return role === "listen" ? NEEDS_LISTEN : NEEDS_SPEAK;
+  if (firstOf(view, role) !== HERE) return READY;
+  const waiting = waitingHere(view);
+  const files = hereOf(view)?.files?.[role];
+  if (!files || files.state === "ready") return { tone: "success", text: "Ready · this computer" };
+  if (!waiting?.stuck.includes(role)) return READY; // someone else does it meanwhile
+  return files.state === "fetching" ? { tone: "info", text: `Getting ready · ${gotWords(files)}` } : files.state === "missing" ? { tone: "neutral", text: "Comes by itself" } : { tone: "warning", text: "Not ready yet" };
+}
+
 /** What voice can do, each with its state. A row's own fix is only a jump to another page (Telegram); the key fixes the
  * rows share are given once by keyFixes, so the page never repeats an "Add a key" button. */
 export function abilitiesOf(view: SpeechView, voice: VoiceView | undefined, c: AbilityContext): Ability[] {
   const l = view.listenReady;
   const s = view.speakReady;
+  const [hear, talk] = [roleBadge(view, "listen"), roleBadge(view, "speak")];
   const n = c.repliesOn ?? 0;
   const lacks = view.builtInVoice?.only ? view.builtInVoice.lacks : null;
   return [
-    { id: "mic", title: "Mic in chat", hint: "Talk instead of typing in any chat.", badge: l ? READY : NEEDS_LISTEN,
+    { id: "mic", title: "Mic in chat", hint: "Talk instead of typing in any chat.", badge: hear,
       ...(c.canRecord ? {} : { note: "This browser can't record audio here." }) },
-    { id: "conversation", title: "Conversation mode", hint: "Talk back and forth, hands free.", badge: !l ? NEEDS_LISTEN : !s ? NEEDS_SPEAK : READY },
+    { id: "conversation", title: "Conversation mode", hint: "Talk back and forth, hands free.", badge: hear.tone !== "success" ? hear : talk.tone !== "success" ? talk : hear.text === talk.text ? hear : READY },
     { id: "replies", title: "Spoken replies", hint: "Managers answer out loud in a chat.",
-      badge: !s ? NEEDS_SPEAK : n > 0 ? { tone: "success", text: `On in ${n} ${n === 1 ? "chat" : "chats"}` } : { tone: "neutral", text: "Off · turn on in any chat" },
+      badge: talk.tone !== "success" ? talk : n > 0 ? { tone: "success", text: `On in ${n} ${n === 1 ? "chat" : "chats"}` } : { tone: "neutral", text: "Off · turn on in any chat" },
       ...(lacks ? { note: `This Mac has no ${lacks} voice, so it reads with its default one.` } : {}) },
     // Without a key that speaks, that is the reason it stays quiet; the service line would hide it.
     { id: "updates", title: "Spoken updates", hint: "A short spoken note while you're away.", badge: !s ? NEEDS_SPEAK : voice ? null : { tone: "info", text: "Checking…" },
@@ -144,7 +194,7 @@ export function abilitiesOf(view: SpeechView, voice: VoiceView | undefined, c: A
       ...(!c.telegramOn ? { badge: { tone: "neutral", text: "Telegram is off" }, fix: SET_UP_TELEGRAM }
         : c.telegramSetUp === false ? { badge: { tone: "neutral", text: "Telegram isn't set up" }, fix: SET_UP_TELEGRAM, note: "Connect a bot in Settings › Notifications › Telegram first." }
         : c.telegramSetUp === undefined && l ? { badge: { tone: "neutral", text: "Can't check Telegram right now" } }
-        : { badge: l ? READY : NEEDS_LISTEN }) },
+        : { badge: hear }) },
   ];
 }
 
@@ -152,6 +202,7 @@ export function abilitiesOf(view: SpeechView, voice: VoiceView | undefined, c: A
  * step 1. Everything ready: null. */
 export function keyFixes(view: SpeechView): { text: string; fixes: AbilityFix[] } | null {
   if (!view.listenReady && !view.speakReady) return { text: "Add a key in step 1 to start; each row says what it still needs.", fixes: [] };
+  if (deafHere(view)) return { text: HEARS_ONLY(), fixes: [ADD_LISTEN] };
   if (!view.listenReady) return { text: "Hearing you needs a voice-to-text key, such as OpenAI or OpenRouter.", fixes: [ADD_LISTEN] };
   if (!view.speakReady) return { text: "Talking back needs a key that speaks, such as OpenRouter.", fixes: [ADD_SPEAK] };
   return null;

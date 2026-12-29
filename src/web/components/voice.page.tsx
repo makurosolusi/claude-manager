@@ -16,6 +16,7 @@ import { Step } from "@/components/voice.step.tsx";
 import { UseStep } from "@/components/voice.step.use.tsx";
 import type { ConfigView } from "@/lib/settings.client.ts";
 import { resetListenCheck, speechError, useSpeech, type SpeechView } from "@/lib/speech.client.ts";
+import { HERE, useFilesWatch } from "@/lib/speech.here.ts";
 import { putChoice, type ChoiceBody } from "@/lib/speech.models.client.ts";
 import { useTelegram } from "@/lib/telegram.client.ts";
 import { abilitiesOf, checkSpeech, claimAutoCheck, keyFixes, runChecks, type CheckLine } from "@/lib/voice.abilities.ts";
@@ -23,7 +24,7 @@ import { browserVoiceOn, PREF_EVENT, setBrowserVoice, soundBlocked } from "@/lib
 import { putVoiceSetting, summaryLine, useVoice, type VoiceSettings as Settings, type VoiceView } from "@/lib/voice.client.ts";
 import { getReplies } from "@/lib/voice.replies.ts";
 
-// Settings › Voice: the status line, then three steps (1 Connect, 2 Try, 3 Use) and one closed fold with everything else.
+// Settings › Voice: the status line, then three steps (1 Who listens and speaks, 2 Try, 3 Use) and one closed fold with everything else.
 // VoicePage owns the data (GET /api/speech, GET /api/voice, one GET /api/voice/replies; the steps read their models) and the
 // writes; VoiceBody draws it.
 
@@ -81,11 +82,11 @@ export interface VoiceBodyProps {
   /** Bumped when the views were read again: the steps then read their models again. */ tick: number; now: number;
   checking: boolean; lines: readonly CheckLine[]; message: Message | null;
   telegram: { on: boolean; setUp?: boolean }; repliesOn: number | null; browser: ReturnType<typeof useBrowserVoice>;
-  onTest: () => void; onReload: () => void; onView: (v: SpeechView) => void; onChoice: (body: ChoiceBody) => Promise<void>;
+  onTest: () => void; onReload: () => void; onView: (v: SpeechView) => void; /** The settings after a write here. */ onConfig: (c: ConfigView) => void; onChoice: (body: ChoiceBody) => Promise<void>;
   onSet: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
 }
 
-export function VoiceBody({ write, config, Anchor, speech, voice, tick, now, checking, lines, message, telegram, repliesOn, browser, onTest, onReload, onView, onChoice, onSet }: VoiceBodyProps) {
+export function VoiceBody({ write, config, Anchor, speech, voice, tick, now, checking, lines, message, telegram, repliesOn, browser, onTest, onReload, onView, onConfig, onChoice, onSet }: VoiceBodyProps) {
   const view = speech.view;
   const v = voice.view;
   const loading = <p role="status" className="px-4 py-4 text-sm text-muted-foreground">{speech.error ? "Not available until voice loads." : "Loading…"}</p>;
@@ -94,14 +95,14 @@ export function VoiceBody({ write, config, Anchor, speech, voice, tick, now, che
     <div className="flex flex-col gap-8">
       <Anchor id="voice-status"><StatusLine view={view} error={speech.error} disabled={!write} onRetry={onReload} /></Anchor>
       <Anchor id="speech-providers">
-        {view ? <ConnectStep view={view} write={write} checking={checking} now={now} onView={onView} onReload={onReload} />
-          : <Step n={1} title="Connect a provider" hint="The service that turns your voice into text and reads answers aloud.">{loading}</Step>}
+        {view ? <ConnectStep view={view} write={write} checking={checking} now={now} onView={onView} onConfig={onConfig} onReload={onReload} />
+          : <Step n={1} title="Who listens and speaks" hint="What turns your voice into text and reads answers aloud.">{loading}</Step>}
       </Anchor>
       <Anchor id="voice-try">
         {view ? <TryStep view={view} write={write} tick={tick} onChoice={onChoice} /> : <Step n={2} title="Try it" hint="Hear and compare models before you choose.">{loading}</Step>}
       </Anchor>
       <Anchor id="voice-use">
-        {view ? <UseStep view={view} write={write} tick={tick} now={now} config={config} lang={v ? v.settings.lang : undefined} onChoice={onChoice} onView={onView} onReload={onReload} onLang={(lang) => onSet("lang", lang)} />
+        {view ? <UseStep view={view} write={write} tick={tick} now={now} config={config} lang={v ? v.settings.lang : undefined} onChoice={onChoice} onView={onView} onConfig={onConfig} onReload={onReload} onLang={(lang) => onSet("lang", lang)} />
           : <Step n={3} title="Use it" hint="What your conversations run on.">{loading}</Step>}
       </Anchor>
       <MoreFold>
@@ -134,6 +135,7 @@ export function VoicePage({ write, config, Anchor }: { write: boolean; config: {
   const repliesOn = useRepliesOn();
   const browser = useBrowserVoice();
   const [localSpeech, setLocalSpeech] = useState<SpeechView | null>(null);
+  const [localConfig, setLocalConfig] = useState<ConfigView | null>(null);
   const [localVoice, setLocalVoice] = useState<Settings | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
   const [checking, setChecking] = useState(false);
@@ -145,6 +147,7 @@ export function VoicePage({ write, config, Anchor }: { write: boolean; config: {
   const fresh = () => { resetListenCheck(); setLocalSpeech(null); reload(); };
   /** A write whose answer is the new view: shown at once, then the models are read again (who is used, In use). */
   const onView = (v: SpeechView) => { resetListenCheck(); setLocalSpeech(v); reload(); };
+  useFilesWatch(view, setLocalSpeech, () => { resetListenCheck(); reload(); });
   const onSet = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     putVoiceSetting(key, value).then((r) => { setLocalVoice(r.settings); setMessage(null); reload(); }, (e: unknown) => setMessage({ tone: "bad", text: errText(e) }));
   };
@@ -154,7 +157,7 @@ export function VoicePage({ write, config, Anchor }: { write: boolean; config: {
     runChecks(view, hostRunning(voiceView), undefined, setLines).finally(() => { setChecking(false); fresh(); });
   };
 
-  const keyed = !!view?.providers.some((p) => p.keySaved);
+  const keyed = !!view?.providers.some((p) => p.keySaved && p.id !== HERE); // the check asks services only
   useEffect(() => { // the silent check on opening: badges go Checking… → Working with no click
     if (!write || !keyed || !claimAutoCheck(session(), Date.now())) return;
     setChecking(true);
@@ -165,9 +168,9 @@ export function VoicePage({ write, config, Anchor }: { write: boolean; config: {
   }, [write, keyed]); // eslint-disable-line react-hooks/exhaustive-deps -- once the keys are known
 
   return (
-    <VoiceBody write={write} config={config.view} Anchor={Anchor} speech={{ view, error: speech.error }} voice={{ view: voiceView, error: voice.error }} tick={tick} now={Date.now()}
+    <VoiceBody write={write} config={localConfig ?? config.view} Anchor={Anchor} speech={{ view, error: speech.error }} voice={{ view: voiceView, error: voice.error }} tick={tick} now={Date.now()}
       checking={checking} lines={lines} message={message} repliesOn={repliesOn} browser={browser}
       telegram={{ on: config.view?.settings.find((r) => r.key === "telegram.enabled")?.value === true, setUp: tgStatus ? tgStatus.tokenState === "ok" && !!tgStatus.owner : undefined }}
-      onTest={onTest} onReload={fresh} onView={onView} onChoice={(body) => putChoice(body).then(onView)} onSet={onSet} />
+      onTest={onTest} onReload={fresh} onView={onView} onConfig={setLocalConfig} onChoice={(body) => putChoice(body).then(onView)} onSet={onSet} />
   );
 }

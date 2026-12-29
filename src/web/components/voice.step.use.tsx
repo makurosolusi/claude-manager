@@ -87,10 +87,11 @@ function FallbackRow({ view, write, onView }: { view: SpeechView; write: boolean
   );
 }
 
-export function UseStep({ view, write, tick, now, config, lang, onChoice, onView, onReload, onLang }: {
+export function UseStep({ view, write, tick, now, config, lang, onChoice, onView, onConfig, onReload, onLang }: {
   view: SpeechView; write: boolean; tick: number; now: number; config: ConfigView | undefined;
   /** The spoken language: null = the managers' own, undefined = not read yet. */ lang: string | null | undefined;
-  onChoice: (body: ChoiceBody) => Promise<void>; onView: (v: SpeechView) => void; onReload: () => void; onLang: (lang: string | null) => void;
+  onChoice: (body: ChoiceBody) => Promise<void>; onView: (v: SpeechView) => void; /** The settings after a write. */ onConfig: (c: ConfigView) => void;
+  onReload: () => void; onLang: (lang: string | null) => void;
 }) {
   const own = useProviderModels("server", "live", tick);
   const speaking = useModels("speak", tick);
@@ -101,7 +102,7 @@ export function UseStep({ view, write, tick, now, config, lang, onChoice, onView
       <ListenRow view={view} write={write} tick={tick} now={now} onChoice={onChoice} />
       <SpeakRow view={view} write={write} tick={tick} now={now} onChoice={onChoice} />
       <FallbackRow view={view} write={write} onView={onView} />
-      <LiveWordsRow config={config} view={view} disabled={!write} onSaved={onReload} own={own} />
+      <LiveWordsRow config={config} view={view} disabled={!write} onConfig={onConfig} onView={onView} onSaved={onReload} own={own} />
       <LanguageRow lang={lang} owner={owner} models={speaking.data} disabled={!write} onLang={onLang} />
     </Step>
   );

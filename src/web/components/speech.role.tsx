@@ -10,6 +10,7 @@ import { cn } from "@/lib/cn.ts";
 import { fmtInt, fmtUsd } from "@/lib/format.ts";
 import { usableIn } from "@/lib/speech.gallery.ts";
 import { inOrder, nameOf, speechError, type ProviderView, type SpeechProviderId, type SpeechRole, type SpeechView } from "@/lib/speech.client.ts";
+import { AUTO_HERE, HERE, hereCan, notYet } from "@/lib/speech.here.ts";
 import {
   article, checkPrice, estimateWords, fitsLang, langName, langWords, priceWords, rankModels, suggestModel, titleOfUse, useModels, type ChoiceBody, type ModelsAnswer, type SpeechModel,
 } from "@/lib/speech.models.client.ts";
@@ -52,7 +53,7 @@ export function usingLine(a: ModelsAnswer, view: SpeechView): string {
   const v = m?.voices.find((x) => x.id === u.voice);
   const voice = u.voice ? `${v?.name ?? v?.label ?? u.voice}${v?.gender ? ` (${v.gender})` : ""}` : null;
   const price = estimateWords(m?.price ?? null, a.role) || priceWords(m?.price ?? null);
-  return [nameOf(view, u.id), m?.name ?? u.model, voice, price].filter(Boolean).join(" · ");
+  return [nameOf(view, u.id), m?.name ?? u.model, voice, price, u.id === HERE ? notYet(view, a.role) : ""].filter(Boolean).join(" · ");
 }
 
 /** The model a provider runs for this role: the owner's pick, else what is used or recommended there. */
@@ -81,7 +82,8 @@ export function whyNotUsed(a: ModelsAnswer, view: SpeechView): string | null {
   const list = a.providers.find((l) => l.id === p.id)?.state;
   const w = WORDS[a.role];
   const named = p.id === "server" && !!view.choice?.[a.role].models.server;
-  const why = !usableIn(view, p.id) ? "has no key yet: add one in step 1"
+  const why = !p.can.includes(a.role) ? `doesn't ${a.role === "listen" ? "hear" : "speak"} your language`
+    : !usableIn(view, p.id) ? (hereCan(view, a.role) ? "has no key" : "has no key yet: add one in step 1")
     : p.status === "refused" ? "refused its key: paste a new one in step 1"
     : list === "no-address" ? "has no usable address: fix it in step 1"
     : p.id === "server" && !named && !a.models.some((m) => m.provider === "server" && m.role === a.role) ? `has no ${a.role === "listen" ? "listening" : "speaking"} model yet: type its name here`
@@ -106,7 +108,7 @@ export function ProviderPick({ role, view, lang, disabled, onPick }: { role: Spe
         ))}
       </div>
       <p className="text-sm text-muted-foreground">{primary ? `You chose ${nameOf(view, primary)}. If it fails, the next one takes over.`
-        : `Automatic picks the most reliable provider you connected, with its cheapest ${role === "listen" ? "model" : "voice"} that ${WORDS[role].does} ${lang ? langName(lang) : "your language"}.`}</p>
+        : hereCan(view, role) ? AUTO_HERE : `Automatic picks the most reliable provider you connected, with its cheapest ${role === "listen" ? "model" : "voice"} that ${WORDS[role].does} ${lang ? langName(lang) : "your language"}.`}</p>
     </div>
   );
 }
@@ -154,15 +156,15 @@ function ModelGroup({ g, a, view, now, write, rec, auto, suggested, onUse, onRef
   const shown = all ? ordered : top;
   const inLang = g.models.filter(fit).length;
   const state = list?.state;
-  const source = p.id === "openai" ? OPENAI_PRICE_SOURCE : p.id === "server" ? "Your own server: no price." : list?.fetchedAt ? `Prices from ${p.name}, updated ${agoText(list.fetchedAt, now)}.` : "";
+  const source = p.id === HERE ? "Free: it runs on this computer." : p.id === "openai" ? OPENAI_PRICE_SOURCE : p.id === "server" ? "Your own server: no price." : list?.fetchedAt ? `Prices from ${p.name}, updated ${agoText(list.fetchedAt, now)}.` : "";
   return (
     <div className="flex flex-col gap-2 px-4 py-3">
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 text-sm text-foreground">{g.models.length ? `${g.models.length} listening model${g.models.length === 1 ? "" : "s"} from ${p.name}${lang && inLang !== g.models.length ? `, ${inLang} in ${langName(lang)}` : ""}` : p.name}</span>
-        <Button type="button" variant="ghost" size="sm" className={TAP} aria-label={`Refresh ${p.name}'s models`} onClick={onRefresh}><RefreshCw aria-hidden />Refresh</Button>
+        {p.id !== HERE && <Button type="button" variant="ghost" size="sm" className={TAP} aria-label={`Refresh ${p.name}'s models`} onClick={onRefresh}><RefreshCw aria-hidden />Refresh</Button>}
       </div>
       {!g.usable && (
-        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Add {article(p.name)} {p.name} key in step 1 to use these models.
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">{hereCan(view, "listen") ? "Another model? Add a key." : `Add ${article(p.name)} ${p.name} key in step 1 to use these models.`}
           <Button type="button" variant="outline" size="sm" className={TAP} onClick={() => void focusSpot(`speech-${p.id}`)}>Add key</Button></p>
       )}
       {state === "failed" && <p role="alert" className="flex flex-wrap items-center gap-2 break-words text-sm text-tone-danger-fg"><TriangleAlert aria-hidden className="size-3.5 shrink-0" />{failWords(p, list?.why)}
