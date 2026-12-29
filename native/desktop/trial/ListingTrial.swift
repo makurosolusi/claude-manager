@@ -104,7 +104,7 @@ private struct TreeSight: Sight {
     return Round(place: Whereabouts(pid: 4242, windowId: 7, frame: Tree.view, bundleId: ""), seen: got.seen, complete: got.complete, page: got.page)
   }
   var then: () -> Void = {}
-  func reaches(_ s: Seen, _ place: Whereabouts) -> Bool { s.frame.intersects(Tree.view) }
+  func reaches(_ s: Seen, _ place: Whereabouts, for use: Use?) -> Bool { s.frame.intersects(Tree.view) }
   func same(_ s: Seen, _ place: Whereabouts) -> Bool { then(); return s.label == nil || tree.calls.read(s.el).map { s.called.stands($0, tree.calls) } == true }
   func bring(_ s: Seen) { try! bringIntoView(s.el, tree.far) {} }
 }

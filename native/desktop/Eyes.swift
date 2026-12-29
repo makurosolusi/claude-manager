@@ -285,11 +285,11 @@ class Eyes {
   // MARK: find
 
   /// What `find` looks through; the trial gives a made-up one.
-  func sight() -> Sight { ScreenSight(pin: pin, on: on, prepare: { [unowned self] in try prepare($0) }, may: may) { [unowned self] seen, place in
+  func sight() -> Sight { ScreenSight(pin: pin, on: on, prepare: { [unowned self] in try prepare($0) }, may: may) { [unowned self] seen, place, use in
     guard let front = try? Front(pin, on), front.id == place.windowId else { return false }
     let snap = Kept(id: "", pid: front.pid, windowId: front.id, frame: front.frame, displays: Display.all(), nodes: [], behind: pin != nil)
     // A window agents may not touch covers it like any other.
-    return ((try? reach(seen.el, seen.frame, snap, front)) ?? nil) != nil
+    return ((try? reach(seen.el, seen.frame, snap, front, parts: use == .set || use == .pick)) ?? nil) != nil
   } }
 
   /// The elements with these names, as a look of its own; `{}` when something was to be gone and is.
@@ -354,7 +354,7 @@ class Eyes {
         if let crop = image.flatMap(cardPicture) { json["crop"] = crop }
       }
     } else if let p = act.at {
-      var hit = try find(p, snap, front)
+      var hit = try find(p, snap, front, parts: act.countsParts)
       if act.verb == .fill || act.goal != nil {
         let up = ancestors(hit.e.el, max: act.verb == .fill ? 6 : 8), roles = up.map(roleOf) // a row of a table lies up to 5 deep in its cells
         if let i = try act.goal.flatMap({ controlAt(roles, for: $0) }) ?? (act.verb == .fill || act.verb == .select ? fieldAt(roles) : nil), i > 0 {
@@ -468,7 +468,7 @@ class Eyes {
     }
     try noneOver(judged.point, snap)
     let under = try hit(judged.point)
-    guard same(under, judged.hit) || reached(was.el, by: under, around: []) == .itself else { throw changed }
+    guard same(under, judged.hit) || reached(was.el, by: under, around: [], parts: act.countsParts) == .itself else { throw changed }
   }
 
   /// Whether the end of a drag is still where it was judged, while the drag waits over it.
@@ -593,24 +593,24 @@ class Eyes {
     return hit
   }
 
-  /// Where on the element a press reaches it; nil when something else covers it everywhere we try.
-  private func reach(_ el: AXUIElement, _ frame: CGRect, _ snap: Kept, _ front: Front) throws -> CGPoint? {
+  /// Where on the element a press reaches it; nil when something else covers it everywhere we try. `parts` as in `lies`.
+  private func reach(_ el: AXUIElement, _ frame: CGRect, _ snap: Kept, _ front: Front, parts: Bool = false) throws -> CGPoint? {
     // macOS may name a part of the element we want, or the group it is in. Anything else covers it there.
     let around = ancestors(el)
-    return try firstPoint(pressPoints(frame)) { p in
+    return try pressPoint(frame, role: roleOf(el)) { p in
       guard let hit = try top(p, snap, front) else { return .other }
-      return reached(el, by: hit, around: around)
+      return reached(el, by: hit, around: around, parts: parts)
     }
   }
   private func roleOf(_ el: AXUIElement) -> String { axValue(el, kAXRoleAttribute) as? String ?? "" }
-  private func reached(_ el: AXUIElement, by hit: AXUIElement, around: [AXUIElement]) -> Under {
-    lies(ancestors(hit), on: el, around: around, role: roleOf) { inner in
+  private func reached(_ el: AXUIElement, by hit: AXUIElement, around: [AXUIElement], parts: Bool) -> Under {
+    lies(ancestors(hit), on: el, around: around, parts: parts, role: roleOf) { inner in
       guard pressable.contains(roleOf(el)), let a = Element(inner)?.name(), let b = Element(el)?.name() else { return false }
       return !a.isEmpty && plainName(a) == plainName(b)
     }
   }
 
-  private func find(_ place: Place, _ snap: Kept, _ front: Front) throws -> (e: Element, under: AXUIElement, point: CGPoint, secure: Bool, called: Called) {
+  private func find(_ place: Place, _ snap: Kept, _ front: Front, parts: Bool = false) throws -> (e: Element, under: AXUIElement, point: CGPoint, secure: Bool, called: Called) {
     let point: CGPoint
     switch place {
     case let .ref(i):
@@ -618,7 +618,11 @@ class Eyes {
       let n = snap.nodes[i]
       let read = front.reading().read
       guard let e = read(n.el), let f = e.frame, e.role == n.role, near(f, n.frame), n.called.stands(e) else { throw changed }
-      guard let place = try reach(n.el, f, snap, front), let hit = try top(place, snap, front), let under = Element(hit), let e = read(n.el) else { throw changed }
+      guard let place = try reach(n.el, f, snap, front, parts: parts) else {
+        // `find` reached it a moment ago: what lies over it now came since, and the step is looked for anew.
+        throw lock.withLock { found?.id == snap.id } ? changed : covered
+      }
+      guard let hit = try top(place, snap, front), let under = Element(hit), let e = read(n.el) else { throw changed }
       return (e, hit, place, e.secure || under.secure, n.called)
     case let .px(x, y):
       guard let (image, scene) = snap.picture else { throw bad("This look at the screen has no picture; use an element number.") }

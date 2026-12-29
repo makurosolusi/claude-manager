@@ -94,20 +94,27 @@ func pixelPoint(_ x: CGFloat, _ y: CGFloat, picture: CGSize, of area: CGRect) th
 }
 
 /// Where to try an element. Its middle first; a checkbox can count its label in, so the left end comes second; a link over two lines
-/// has its words at the right end of the first and the left end of the last one.
-func pressPoints(_ f: CGRect) -> [CGPoint] {
+/// has its words at the right end of the first and the left end of the last one. Of a disclosure triangle only the triangle takes a press, at the
+/// left end of what can be as wide as its text.
+func pressPoints(_ f: CGRect, role: String = "") -> [CGPoint] {
+  if role == kAXDisclosureTriangleRole { return [CGPoint(x: f.minX + min(f.width, f.height) / 2, y: f.midY)] }
   let left = f.minX + min(8, f.width / 2), right = f.maxX - min(8, f.width / 2), high = f.minY + f.height / 4, low = f.maxY - f.height / 4
   let all = [CGPoint(x: f.midX, y: f.midY), CGPoint(x: left, y: f.midY), CGPoint(x: right, y: high), CGPoint(x: left, y: low), CGPoint(x: right, y: f.midY), CGPoint(x: left, y: high), CGPoint(x: right, y: low)]
   return all.enumerated().filter { i, p in !all[..<i].contains(p) }.map(\.element)
 }
 
+extension Act {
+  /// What lies over a control and is a part of it, as the arrows of a stepper, is that control. A press goes to one thing only.
+  var countsParts: Bool { verb == .set || verb == .pick }
+}
 /// What lies at a point, seen from the element we want: it or a part of it, a group it is in, or something else.
 enum Under { case itself, around, other }
 /// `up` is what macOS named at the point and what that lies in, innermost first; `around` the same for the element we want. A button in a
-/// row is pressed on its own, so there the row is not reached. `twin`: it is the wanted one once more, as the button that fills a link.
-func lies(_ up: [AXUIElement], on el: AXUIElement, around: [AXUIElement], role: (AXUIElement) -> String, twin: (AXUIElement) -> Bool) -> Under {
+/// row is pressed on its own, so there the row is not reached. `twin`: it is the wanted one once more, as the button that fills a link. `parts`: each
+/// part of it is it, as for a control that is set: the arrows of a stepper, the knob of a slider.
+func lies(_ up: [AXUIElement], on el: AXUIElement, around: [AXUIElement], parts: Bool = false, role: (AXUIElement) -> String, twin: (AXUIElement) -> Bool) -> Under {
   guard let i = up.firstIndex(where: { CFEqual($0, el) }) else { return around.contains { a in up.first.map { CFEqual(a, $0) } ?? false } ? .around : .other }
-  return up[..<i].contains { pressable.contains(role($0)) && !twin($0) } ? .other : .itself
+  return !parts && up[..<i].contains { pressable.contains(role($0)) && !twin($0) } ? .other : .itself
 }
 /// For a `fill`: which of these, innermost first, is the field. The text drawn in a field lies on it; a button in it does something else.
 func fieldAt(_ roles: [String]) throws -> Int? {
@@ -122,6 +129,15 @@ func firstPoint(_ points: [CGPoint], _ under: (CGPoint) throws -> Under) rethrow
     switch try under(p) { case .itself: return p; case .around: second = second ?? p; case .other: break }
   }
   return second
+}
+/// Where to press an element of this place; nil when it is covered. A group around it counts for nothing where something else has the middle and all four corners.
+func pressPoint(_ f: CGRect, role: String, _ under: (CGPoint) throws -> Under) rethrows -> CGPoint? {
+  let points = pressPoints(f, role: role)
+  guard let hit = try firstPoint(points, under) else { return nil }
+  if try hit == points[0] || under(hit) == .itself { return hit } // else the middle is something else already
+  let c = f.insetBy(dx: min(4, f.width / 4), dy: min(4, f.height / 4))
+  let corners = [CGPoint(x: c.minX, y: c.minY), CGPoint(x: c.maxX, y: c.minY), CGPoint(x: c.minX, y: c.maxY), CGPoint(x: c.maxX, y: c.maxY)]
+  return try corners.allSatisfy { try under($0) == .other } ? nil : hit
 }
 
 /// `Probe.enterIn`: the text field that gets an Enter; nil when none has the focus. `up` are the roles around it, innermost first. When

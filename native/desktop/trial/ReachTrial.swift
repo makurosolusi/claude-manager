@@ -90,6 +90,43 @@ func reachTest() -> Never {
   out["6 a covered button is not the menu bar"] = refusal { _ = try find("Tools", use: "press") }?.code == .covered
   mac.above!.frame = nil; mac.above = nil
 
+  // What lies over a target.
+  let box = mac.add(kAXGroupRole, "", CGRect(x: 120, y: 200, width: 300, height: 100), in: page), save = mac.add(kAXButtonRole, "Save", CGRect(x: 140, y: 220, width: 100, height: 40), in: box)
+  let panel = mac.add(kAXGroupRole, "", CGRect(x: 130, y: 210, width: 120, height: 60), in: page)
+  mac.above = panel
+  for (how, pin) in [("in front", nil), ("from behind", Pin(pid: M.letter, windowId: 10))] {
+    eyes.pin = pin
+    let seen = try? eyes.see(image: false), press = try? Act(["verb": "click", "snap": seen?["id"] as? String ?? "", "at": ["ref": nodes(seen).firstIndex { $0["name"] as? String == "Save" } ?? 0]] as Json)
+    out["7 a button wholly under a panel is covered, \(how)"] = refusal { _ = try find("Save", use: "press") }?.code == .covered && press.flatMap { act in refusal { _ = try eyes.look(act) }?.code } == .covered
+    panel.frame = CGRect(x: 130, y: 210, width: 70, height: 60)
+    let free = try? aim("click", "Save", use: "press")
+    out["7 half under it, it is pressed at the free part, \(how)"] = free?.el == save.el && free.map { !panel.frame!.contains($0.at) && save.frame!.contains($0.at) } == true
+    panel.frame = CGRect(x: 130, y: 210, width: 120, height: 60)
+  }
+  eyes.pin = nil; mac.above = nil; panel.frame = nil
+  // The program names only the group for all in it.
+  mac.above = box
+  let grouped = try? act("click", find("Save", use: "press")), look = grouped.flatMap { try? eyes.look($0) }
+  out["8 a button for which only its group answers is pressed in its middle"] = look?.at == CGPoint(x: 190, y: 240) && eyes.target == save.el && grouped.map { act in (try? eyes.still(act, dragging: false)) != nil } == true
+  mac.above = nil
+  // Something else at the middle and the corners, the group between them.
+  let holes = pressPoint(CGRect(x: 0, y: 0, width: 100, height: 40), role: kAXButtonRole) { p in p.y == 20 && p.x != 50 ? .around : .other }
+  let words = pressPoint(CGRect(x: 0, y: 0, width: 100, height: 40), role: "AXLink") { p in p == CGPoint(x: 92, y: 10) ? .itself : .other }
+  out["7 a group that shows through does not uncover it, the element itself does"] = holes == nil && words == CGPoint(x: 92, y: 10)
+
+  // Only the triangle of a disclosure takes a press.
+  let details = mac.add(kAXDisclosureTriangleRole, "Details", CGRect(x: 120, y: 320, width: 300, height: 20), in: page), wide = try? aim("click", "Details", use: "press")
+  out["9 a wide triangle is pressed at its left end, half its height in"] = wide?.el == details.el && wide?.at == CGPoint(x: 130, y: 330)
+  let small = pressPoint(CGRect(x: 0, y: 0, width: 8, height: 20), role: kAXDisclosureTriangleRole) { _ in .itself }
+  out["9 a narrow one in its middle"] = small == CGPoint(x: 4, y: 10)
+
+  // A stepper under its own two arrows.
+  let count = mac.add(kAXIncrementorRole, "Count", CGRect(x: 120, y: 360, width: 20, height: 24), in: page)
+  for y in [360, 372] { _ = mac.add(kAXButtonRole, "", CGRect(x: 120, y: y, width: 20, height: 12), in: count) }
+  let stepper = try? aim("set", "Count", ["value": "7"], use: "set")
+  out["1 a stepper under its own two arrows can be set"] = stepper?.el == count.el
+  out["1 a click there is refused as before"] = refusal { _ = try find("Count", use: "press") }?.code == .covered
+
   print(String(decoding: try! JSONSerialization.data(withJSONObject: out, options: .sortedKeys), as: UTF8.self))
   exit(0)
 }

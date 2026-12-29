@@ -118,7 +118,7 @@ struct FakeSight: Sight {
     let (seen, complete) = try gather([root], named, read: { element(at($0), all, kids) }, check: check)
     return Round(place: Whereabouts(pid: 4242, windowId: 7, frame: Self.window, bundleId: "com.example.trial"), seen: seen, complete: complete)
   }
-  func reaches(_ s: Seen, _ place: Whereabouts) -> Bool { nodes[at(s.el)]["covered"] as? Bool != true }
+  func reaches(_ s: Seen, _ place: Whereabouts, for use: Use?) -> Bool { nodes[at(s.el)]["covered"] as? Bool != true }
   /// `turns`: it gets that name between the round and the second look.
   func same(_ s: Seen, _ place: Whereabouts) -> Bool {
     let v = nodes
