@@ -2,7 +2,7 @@
 import AppKit
 
 /// How long one small picture may take.
-private let pictureSeconds = 0.5
+let pictureSeconds = 0.5
 /// How long a wait goes on before the brake is asked again.
 private let sliceNs: UInt64 = 5_000_000
 /// A longer text is not read for a key or for typing: its length and the caret tell enough.
@@ -18,7 +18,7 @@ extension Want {
     case .hover: self = .hover
     case .drag: self = .drag
     case .draw: self = .draw
-    case .scroll: self = .scroll
+    case .scroll: self = .scroll(x: act.dx != 0, y: act.dy != 0)
     case .fill: self = .fill(act.text)
     // A Tab or Enter leaves the field, so the text need not be in it afterwards.
     case .type: self = pieces(act.text).contains { if case .key = $0 { return true } else { return false } } ? .key : .type(act.text)
@@ -43,8 +43,15 @@ extension Witness {
 final class Ledgers {
   static let most = 4
   private var all: [(id: CGWindowID, pid: pid_t, ledger: Stillness)] = []
+  /// Gives the looks from off the work queue, oldest first. They come in before a ledger is used.
+  private let waiting: () -> [Inbox.Look]
+  init(waiting: @escaping () -> [Inbox.Look] = { [] }) { self.waiting = waiting }
 
   func use<T>(_ id: CGWindowID, _ pid: pid_t, _ f: (inout Stillness) throws -> T) rethrows -> T {
+    for look in waiting() { saw(look) }
+    return try open(id, pid, f)
+  }
+  private func open<T>(_ id: CGWindowID, _ pid: pid_t, _ f: (inout Stillness) throws -> T) rethrows -> T {
     var ledger = all.first { $0.id == id && $0.pid == pid }?.ledger ?? Stillness()
     all.removeAll { $0.id == id }
     defer { all = (all + [(id, pid, ledger)]).suffix(Self.most) }
@@ -54,9 +61,13 @@ final class Ledgers {
   /// A look that happened anyway, begun at `ns`.
   func saw(_ all: [Win], _ id: CGWindowID, _ pid: pid_t, _ tiles: Tiles?, at ns: UInt64) {
     var look = Witness(all, id, pid)
-    if look.windowThere == false { return forget(id) }
     look.tiles = tiles
-    use(id, pid) { $0.see(at: ns, look) }
+    for old in waiting() { saw(old) }
+    saw(Inbox.Look(ns: ns, id: id, pid: pid, seen: look))
+  }
+  private func saw(_ look: Inbox.Look) {
+    if look.seen.windowThere == false { return forget(look.id) }
+    open(look.id, look.pid) { $0.see(at: look.ns, look.seen) }
   }
 }
 
@@ -112,23 +123,29 @@ private func drawn() -> [Win] { windows() } // inside of the struct, `windows` i
 
 /// One step under watch: made right before it, asked right after it. What it reads of texts is only compared and goes nowhere.
 final class Watched {
-  private let want: Want, of: Subject, calls: WitnessCalls, ledgers: Ledgers
+  private let want: Want, of: Subject, calls: WitnessCalls, ledgers: Ledgers, check: () throws -> Void
   private var before = Witness(), beforeNs: UInt64 = 0, pointer: CGPoint?, active: pid_t?
   /// The program was late once: from then on only macOS itself is asked.
   private var silent = false
+  /// What the check threw between two reads: from then on nothing is asked.
+  private var ended: Error?
   /// Found once: the scroll bars that would move, and what says whether the target is selected.
   private var barX: AXUIElement?, barY: AXUIElement?, chosen: AXUIElement?
 
-  init(_ want: Want, of: Subject, calls: WitnessCalls, ledgers: Ledgers, check: () throws -> Void) throws {
-    self.want = want; self.of = of; self.calls = calls; self.ledgers = ledgers
+  /// `check` throws when the watch has to end. It is asked before each read, so that a slow program cannot hold it for several.
+  init(_ want: Want, of: Subject, calls: WitnessCalls, ledgers: Ledgers, check: @escaping () throws -> Void) throws {
+    self.want = want; self.of = of; self.calls = calls; self.ledgers = ledgers; self.check = check
     beforeNs = nowNs()
     if wantsPicture { pointer = calls.pointer(); active = calls.active() }
-    if case .scroll = want, let el = of.el { barX = bar(kAXHorizontalScrollBarAttribute, el); barY = bar(kAXVerticalScrollBarAttribute, el) }
-    before = try look(first: true, check)
+    if case let .scroll(x, y) = want, let el = of.el {
+      if x { barX = bar(kAXHorizontalScrollBarAttribute, el) }
+      if y { barY = bar(kAXVerticalScrollBarAttribute, el) }
+    }
+    before = try look(first: true)
   }
 
   /// `left`: false when the step provably never went out.
-  func verdict(left: Bool, check: () throws -> Void) throws -> Verdict {
+  func verdict(left: Bool) throws -> Verdict {
     guard left else { return .failed }
     let verdict = try ledgers.use(of.window, of.pid) { ledger in
       ledger.see(at: beforeNs, before)
@@ -136,7 +153,7 @@ final class Watched {
       return try watched(want, before, left: left, &ledger, now: nowNs, sleep: { ns in
         let end = nowNs() + ns
         while nowNs() < end { try check(); usleep(UInt32(min(sliceNs, end - min(end, nowNs())) / 1000)) }
-      }, look: { try look(first: false, check) })
+      }, look: { try look(first: false) })
     }
     if verdict == .done(.windowGone) { ledgers.forget(of.window) }
     return verdict
@@ -151,13 +168,14 @@ final class Watched {
     }
   }
 
-  private func look(first: Bool, _ check: () throws -> Void) throws -> Witness {
+  private func look(first: Bool) throws -> Witness {
     try check()
     var w = Witness(calls.windows(), of.window, of.pid)
     if w.windowThere == false { return w }
     if case .copy = want { w.clipboard = calls.clipboard() }
     let picture = wantsPicture ? Beside { [calls, of] in try calls.tiles(of.window, $0) } : nil
     readElements(&w, first: first)
+    if let ended { throw ended }
     // A strong proof needs no picture.
     if !first, case .done = judge(want, before, w, left: true, proven: { _ in false }) { return w }
     if let tiles = try picture?.wait(check), first || !disturbed(w) { w.tiles = tiles }
@@ -174,9 +192,10 @@ final class Watched {
 
   // MARK: through Accessibility
 
-  /// Nil when the program is or was late.
+  /// Nil when the program is or was late, or the watch ended.
   private func ask<T>(_ f: () -> T?) -> T? {
-    guard !silent else { return nil }
+    guard !silent, ended == nil else { return nil }
+    do { try check() } catch { ended = error; return nil }
     let late = Late.count, v = f()
     silent = Late.count != late
     return silent ? nil : v
@@ -246,6 +265,7 @@ final class Watched {
     case let .element(e): el = e
     case .page: unnamed = "page"; el = [of.el, of.entered].compactMap { $0 }.first { boolean(read($0, kAXFocusedAttribute)) == true }
     case .nobody: break
+    case .unknown: return
     }
     guard !silent else { return }
     guard let el else { w.keys = unnamed; w.keysInField = false; w.targetHasKeys = false; return }

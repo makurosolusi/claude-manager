@@ -136,7 +136,7 @@ private func inOrder(_ folder: URL, _ what: String) {
 /// `engine-refuses`: the element has no press. `renamed`: the target changes while it reads, and only our own look sees it. `engine-reads`: it reads until it is
 /// cancelled or the flag goes, and then goes on. `engine-looks`: `looking` is there until the test takes it away, and our own look waits for that.
 /// `engine-types`: a letter in `letters` every millisecond, without an end; with `engine-ends` as many as the text has. `unconfirmed`: nothing is different afterwards.
-/// `no-element`: the step itself is answered with "there is no such element".
+/// `no-element`: the step itself is answered with "there is no such element". `engine-lasts`: it comes back just before the time of the step is over.
 private final class FakeBackground: Background {
   private let folder: URL, flag: (String) -> Bool, field: FakeField, lock = NSLock()
   private var stopped = false
@@ -185,6 +185,7 @@ private final class FakeBackground: Background {
     if case let .fill(text) = deed { field.set(text) }
     if flag("no-element") { began = parts; return false }
     began = true
+    while flag("engine-lasts"), nowNs() + 100_000_000 < deadlineNs { usleep(5_000) }
     if flag("unconfirmed") { return true }
     switch deed {
     case .press, .menu, .key: field.pressed()
@@ -234,7 +235,7 @@ private final class FakeEyes: Eyes {
   init(_ camera: Camera, _ folder: URL, _ flag: @escaping (String) -> Bool, _ field: FakeField) { self.camera = camera; self.folder = folder; self.flag = flag; self.field = field; super.init(camera) }
   override func inField(_ act: Act) throws -> Bool { try field.ready() }
   /// The real reader and judge, of a pretended window.
-  override func watch(_ act: Act, check: () throws -> Void) throws -> Watched {
+  override func watch(_ act: Act, check: @escaping () throws -> Void) throws -> Watched {
     inOrder(folder, "watch")
     return try Watched(Want(act), of: Subject(pid: 4242, window: 7, el: AXUIElementCreateApplication(4242), behind: pin != nil), calls: field.witness(act) { [folder] in
       FileManager.default.createFile(atPath: folder.appendingPathComponent("read").path, contents: nil)
@@ -814,21 +815,24 @@ private func selfTest() -> Never {
   out["either title is enough for our page"] = isNever(pid: 1, owner: "Safari", titles: ["claude-manager: Mouse & keyboard", ""]) && isNever(pid: 1, owner: "Safari", titles: ["", "claude-manager: Mouse & keyboard"]) && !isNever(pid: 1, owner: "Safari", titles: ["", "Inbox"])
 
   // Who gets the keys of a program, and what is asked for that, in order. Every answer after the last is the same.
-  let ours = handle(100), another = handle(101), urlBar = handle(102)
-  func gets(_ answers: [(AXError, AXUIElement?)], active: AXUIElement? = ours, in up: [AXUIElement] = [ours]) -> [String] {
+  let ours = handle(100), another = handle(101), urlBar = handle(102), itself = handle(103)
+  func gets(_ answers: [(AXError, AXUIElement?)], active: AXUIElement? = ours, in up: [AXUIElement] = [ours, itself]) -> [String] {
     var asked: [String] = [], n = -1
-    let keys = whoGetsKeys(in: ours, named: { asked.append("named"); n += 1; let a = answers[min(n, answers.count - 1)]; Late.note(a.0); return a }, active: { asked.append("window"); return active }, around: { asked.append("around"); return [$0] + up })
+    let keys = whoGetsKeys(in: ours, of: itself, named: { asked.append("named"); n += 1; let a = answers[min(n, answers.count - 1)]; Late.note(a.0); return a }, active: { asked.append("window"); return active }, around: { asked.append("around"); return [$0] + up })
     switch keys {
     case let .element(e): return asked + [CFEqual(e, urlBar) ? "address bar" : "?"]
     case .page: return asked + ["page"]
     case .nobody: return asked + ["nobody"]
+    case .unknown: return asked + ["unknown"]
     }
   }
   out["keys: WebKit names nothing, so the page has them"] = gets([(.noValue, nil)]) == ["named", "window", "named", "page"]
   out["keys: the address bar is named"] = gets([(.success, urlBar)]) == ["named", "around", "named", "address bar"]
-  out["keys: a time-out is never the page"] = [[(.cannotComplete, nil)], [(.noValue, nil), (.cannotComplete, nil)], [(.failure, nil)], [(.attributeUnsupported, nil)]].allSatisfy { gets($0).last == "nobody" } && gets([(.noValue, nil)], active: nil).last == "nobody"
-  out["keys: another window of the program has them"] = gets([(.noValue, nil)], active: another).last == "nobody" && gets([(.success, urlBar)], in: [another]).last == "nobody"
-  out["keys: they moved on meanwhile"] = [[(.success, urlBar), (.success, another)], [(.noValue, nil), (.success, urlBar)], [(.success, urlBar), (.noValue, nil)]].allSatisfy { gets($0).last == "nobody" }
+  out["keys: a time-out or an error is neither the page nor nobody"] = [[(.cannotComplete, nil)], [(.noValue, nil), (.cannotComplete, nil)], [(.failure, nil)], [(.attributeUnsupported, nil)]].allSatisfy { gets($0).last == "unknown" }
+  out["keys: the program has none"] = gets([(.noValue, nil)], active: nil).last == "nobody"
+  out["keys: another window of the program has them"] = gets([(.noValue, nil)], active: another).last == "nobody" && gets([(.success, urlBar)], in: [another, itself]).last == "nobody"
+  out["keys: the way up to the window broke off"] = gets([(.success, urlBar)], in: []).last == "unknown" && gets([(.success, urlBar)], in: [another]).last == "unknown"
+  out["keys: they moved on meanwhile"] = [[(.success, urlBar), (.success, another)], [(.noValue, nil), (.success, urlBar)], [(.success, urlBar), (.noValue, nil)]].allSatisfy { gets($0).last == "unknown" }
 
   // A window with an address bar (2), and a page (3) that holds a group (4) with two fields (5, 6) and another one (7) with a third (8).
   let holds = [0: [1, 3], 1: [2], 3: [4, 7], 4: [5, 6], 7: [8]]
@@ -858,11 +862,11 @@ private func selfTest() -> Never {
   let field5 = handle(115), field8 = handle(118)
   out["the field entered last, without a search"] = isIt(judgedBy(.page, entered: field5, says: true, finds: field8), field5, ["says"])
   out["another one since, or none entered: a search"] = isIt(judgedBy(.page, entered: field5, says: false, finds: field8), field8, ["says", "search"]) && isIt(judgedBy(.page, entered: nil, says: true, finds: field8), field8, ["search"]) && isIt(judgedBy(.page, entered: nil, says: true, finds: nil), nil, ["search"])
-  out["a named one: nothing is asked or searched"] = isIt(judgedBy(.element(urlBar), entered: field5, says: true, finds: field8), urlBar, []) && isIt(judgedBy(.nobody, entered: field5, says: true, finds: field8), nil, [])
+  out["a named one: nothing is asked or searched"] = isIt(judgedBy(.element(urlBar), entered: field5, says: true, finds: field8), urlBar, []) && [Keys.nobody, .unknown].allSatisfy { isIt(judgedBy($0, entered: field5, says: true, finds: field8), nil, []) }
   do {
     let paged = judgedBy(.page, entered: field5, says: true, finds: nil).keyed!, named = judgedBy(.element(urlBar), entered: nil, says: true, finds: nil).keyed!
     out["the quick look: still the same one"] = paged.stands(.page) { CFEqual($0, field5) } && named.stands(.element(urlBar)) { _ in false }
-    out["the quick look: the keys go elsewhere"] = !paged.stands(.page) { _ in false } && !paged.stands(.element(urlBar)) { _ in true } && !paged.stands(.nobody) { _ in true } && !named.stands(.element(field5)) { _ in true } && !named.stands(.page) { _ in true } && !named.stands(.nobody) { _ in true }
+    out["the quick look: the keys go elsewhere"] = !paged.stands(.page) { _ in false } && !paged.stands(.element(urlBar)) { _ in true } && !named.stands(.element(field5)) { _ in true } && !named.stands(.page) { _ in true } && [Keys.nobody, .unknown].allSatisfy { gone in !paged.stands(gone) { _ in true } && !named.stands(gone) { _ in true } }
   }
 
   // All of a Chrome-like program's tree: asked for once, and switched off again only by who switched it on.

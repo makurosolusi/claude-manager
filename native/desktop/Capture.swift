@@ -12,8 +12,6 @@ private final class Box<T> { var value: T?; var error: Error? }
 class Camera {
   /// One capture at a time, nothing queued behind it.
   let busy = DispatchSemaphore(value: 1)
-  /// The same for glances, which are taken beside the agent's own pictures.
-  private let glancing = DispatchSemaphore(value: 1)
   private let fields = SecureFields()
 
   /// Runs `f` as the only capture; `wait` is how long another one may still take.
@@ -97,7 +95,9 @@ class Camera {
 
   /// A picture of one window, 160 px wide, as one hash for each tile, in so many seconds: only to see what changed. The picture
   /// itself goes nowhere, so nothing in it is painted black. Finding the window is the slow part, so that is done once for each size.
+  /// It waits neither for the agent's own pictures nor for those of another `glance()`, only for its own last one.
   func glance() -> (CGWindowID, Double) throws -> Tiles {
+    let glancing = DispatchSemaphore(value: 1)
     var found: (id: CGWindowID, size: CGSize, filter: SCContentFilter)?
     return { [self] id, seconds in
       let end = nowNs() + UInt64(seconds * 1e9)

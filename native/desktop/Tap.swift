@@ -50,8 +50,10 @@ final class Brake {
   /// The tap saw the owner's hand a moment ago: so it works.
   var sawHand: Bool { sync { handWithin(1_000_000_000, nowNs()) } }
 
-  /// Whether a Stop, a lock, a cancel or its time ended it. His hand does not count: this is for what only asks and sends nothing.
-  func isOver(_ run: Run) -> Bool { sync { stopped || locked || epoch != run.epoch || nowNs() > run.deadlineNs } }
+  /// Whether a Stop, a lock or a cancel ended it.
+  func isEnded(_ run: Run) -> Bool { sync { stopped || locked || epoch != run.epoch } }
+  /// The same or its time. His hand does not count: this is for what only asks and sends nothing.
+  func isOver(_ run: Run) -> Bool { isEnded(run) || nowNs() > run.deadlineNs }
 
   /// Throws when nothing may go out. The owner's hand always ends what works in front. What works behind goes on while he is in another program.
   func check(_ run: Run) throws {

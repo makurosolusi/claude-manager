@@ -124,7 +124,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-engine`], { timeout: 45_000 }), out = p.stdout.toString();
     if (p.exitCode !== 0) console.log(out, p.stderr.toString());
     expect(p.exitCode).toBe(0);
-    expect(out.match(/^ok /gm)).toHaveLength(56);
+    expect(out.match(/^ok /gm)).toHaveLength(61);
   }, 50_000);
 
   test("a caller that is not the dashboard gets nothing, and does not keep the helper alive", async () => {
@@ -1167,6 +1167,26 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       expect(await pressing).toMatchObject({ code: "stopped", began: true });
       expect(performance.now() - from).toBeLessThan(150);
     });
+
+    test("the owner's hand while we look what a step did: that step was sent, and only the next one is refused", async () => {
+      const h = await open();
+      flag("in-front");
+      flag("unconfirmed");
+      const pressing = h.run(click);
+      await until("the press", () => deeds().length === 1);
+      h.p.kill(30);
+      expect(await pressing).toEqual({ ...sent, confirmed: false });
+      expect(await h.run(click)).toMatchObject({ code: "paused", began: undefined });
+      expect(deeds()).toEqual(["press"]);
+    });
+
+    test("the time of a step is over while we look what it did: it was sent, and the next step works", async () => {
+      const { run } = await open();
+      for (const name of ["unconfirmed", "engine-lasts"]) flag(name);
+      expect(await run(click)).toEqual({ ...sent, confirmed: false });
+      for (const name of ["unconfirmed", "engine-lasts"]) rmSync(join(dir, name));
+      expect(await run(click)).toEqual(worked);
+    }, 15_000);
 
     for (const [who, end, code] of [["Stop", "stop", "stopped"], ["cancel", "cancel", "helper"], ["the owner's hand in that program", 30, "paused"], ["Esc", 31, "stopped"]] as const) {
       const news = (h: { events: HelperEvent[] }) => until("the news", () => h.events.some((e) => e.ev === (code === "paused" ? "owner" : "stop")));

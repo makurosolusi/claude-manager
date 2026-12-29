@@ -768,7 +768,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     asks.voidYes(); // this one is spent, any other was for the screen before it
     const log = (typed?: number, note?: Reason) => deps.audit({ verb: whole.verb, decision: "allow", agent, app: probe.app, ...(typed === undefined ? {} : { typed }), ...(note ? { note } : {}) });
     let typed: number | undefined;
-    /** Of the last part that went out; `other` ends the action at once. */
+    /** `unseen`: of any part that went out. The rest is of the last one; `other` ends the action at once. */
     let unconfirmed = false, unseen = false, other = false;
     let proof: string | undefined;
     for (let i = 0; i < (send?.parts.length ?? 1); i++) {
@@ -804,7 +804,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
             const { outcome, same } = sent;
             if (outcome !== undefined) { // the helper has judged the step itself; a word not known here is no proof
               other = outcome === "other";
-              unseen = outcome !== "done";
+              unseen ||= outcome !== "done";
             } else { // an older helper
               other = same === false;
               unconfirmed = sent.confirmed === false || (isBehind(turn) && same === null); // a field that cannot be read back
@@ -856,7 +856,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     }
     log(typed);
     asks.tellOnce(agent.id); // it went on: an older No is no news any more
-    return { ok: true, ...(typed === undefined ? {} : { typed }), ...(unconfirmed ? { unconfirmed: true } : {}), ...(unseen ? { unseen: true } : {}), ...(proof === undefined ? {} : { proof }) };
+    return { ok: true, ...(typed === undefined ? {} : { typed }), ...(unconfirmed ? { unconfirmed: true } : {}), ...(unseen ? { unseen: true } : proof === undefined ? {} : { proof }) };
   }
 
   /** Ends what the helper does for this turn right now and lets go of the button. Not a Stop: the next request works. */

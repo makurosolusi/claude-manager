@@ -138,15 +138,26 @@ class Eyes {
   /// The agent's own look and the last one of `find`, each with its own id. What forgets one forgets both.
   private var kept: Kept?, found: Kept?, judged = Judged(), judgedIn: Front? // the last two belong to the work queue
   private lazy var glance = camera.glance()
+  private let looker: Looker
   /// Which parts of the last windows stand still, from every look that happens.
-  let ledgers = Ledgers()
+  let ledgers: Ledgers
+  /// The window of the last look into one. Belongs to the work queue.
+  private var last: (id: CGWindowID, pid: pid_t)?
   /// The window to look at when it is not the one in front. Belongs to the work queue, where each job sets it.
   var pin: Pin?
   /// The field the engine went into last. Belongs to the work queue too.
   private var entered: Aim?
   /// The brake of that job.
   var may: () throws -> Void = {}
-  init(_ camera: Camera) { self.camera = camera }
+  init(_ camera: Camera) {
+    self.camera = camera
+    let looker = Looker(windows: windows, tiles: camera.glance())
+    self.looker = looker; ledgers = Ledgers(waiting: looker.take)
+  }
+
+  /// Goes on looking at that window beside the work queue, for a short while or until `lookNoMore`, which may come from anywhere.
+  func lookOn() { if let last { looker.begin(last.id, last.pid) } }
+  func lookNoMore() { looker.end() }
 
   /// Before anything in the window is read: a Chrome-like program is asked for all of its tree, and behind others for the newest one.
   private func prepare(_ front: Front) throws {
@@ -176,6 +187,7 @@ class Eyes {
     let front = try Front(pin), displays = Display.all()
     guard let display = Display.of(front.frame, in: displays) else { throw Refused(.locked, "No display is on.") }
     try prepare(front)
+    last = (front.id, front.pid)
     let began = nowNs(), drawn = windows(), beside = Beside { [glance] in try glance(front.id, $0) } // the agent's own picture is too large to compare
     defer { if let tiles = try? beside.wait({}) { ledgers.saw(drawn, front.id, front.pid, tiles, at: began) } }
     let scene = { Scene(front.id, frame: front.frame, display: display.frame, all: windows()) }
@@ -253,7 +265,7 @@ class Eyes {
     let front = try Front(pin)
     guard front.pid == snap.pid, front.id == snap.windowId, near(front.frame, snap.frame), Display.all() == snap.displays else { throw changed }
     try prepare(front)
-    judgedIn = front
+    judgedIn = front; last = (front.id, front.pid)
 
     var json: Json = ["pid": Int(front.pid), "app": front.app, "bundleId": front.bundleId, "title": front.title]
     var places: [Json] = [], secure = secureInputOn(), at: CGPoint?, to: CGPoint?
@@ -378,14 +390,14 @@ class Eyes {
   /// What was judged last: what gets pressed, or what has the keys.
   var target: AXUIElement? { judged.e?.el ?? judged.keyed?.el }
   /// Reads what the result of this step is compared with. Only for what was judged last.
-  func watch(_ act: Act, check: () throws -> Void) throws -> Watched {
+  func watch(_ act: Act, check: @escaping () throws -> Void) throws -> Watched {
     guard let front = judgedIn else { throw changed }
-    let behind = pin != nil, chromeLike = behind && world.whole.isChromeLike(front.pid)
-    let calls = WitnessCalls(keys: { [self] in
+    let behind = pin != nil, chromeLike = behind && world.whole.isChromeLike(front.pid), go = { (try? check()) != nil }
+    let calls = WitnessCalls(keys: {
       let late = Late.count
-      if behind { return keys(front) }
+      if behind { return whoGetsKeys(of: front.pid, in: front.window, while: go) }
       // WebKit names nothing for the whole Mac either while its page has the keys.
-      return focused().map(Keys.element) ?? (Late.count == late ? whoGetsKeys(of: front.pid, in: front.window) : .nobody)
+      return focused().map(Keys.element) ?? (Late.count == late ? whoGetsKeys(of: front.pid, in: front.window, while: go) : .unknown)
     }, newest: { window in
       guard chromeLike else { return }
       var hit: AXUIElement? // as `refresh`, but a program that hangs is noticed

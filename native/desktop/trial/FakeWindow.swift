@@ -49,13 +49,14 @@ final class FakeField {
   func scrolled() { lock.lock(); defer { lock.unlock() }; bar += 0.01 }
   /// `read`: the text was asked for.
   func witness(_ act: Act, _ read: @escaping () -> Void) -> WitnessCalls {
-    let role = act.verb == .scroll ? kAXScrollAreaRole : act.verb == .fill || act.verb == .type ? kAXTextFieldRole : kAXButtonRole, upright = AXUIElementCreateApplication(4243)
+    let role = act.verb == .scroll ? kAXScrollAreaRole : act.verb == .fill || act.verb == .type ? kAXTextFieldRole : kAXButtonRole, upright = AXUIElementCreateApplication(4243), flat = AXUIElementCreateApplication(4244)
     return WitnessCalls(windows: { [self] in
       lock.lock(); defer { lock.unlock() }
       return ([7] + (0..<opened).map { 100 + $0 }).compactMap { Win([kCGWindowNumber as String: $0, kCGWindowOwnerPID as String: 4242, kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 1000, height: 800).dictionaryRepresentation] as Json) }
     }, role: { _ in (.success, role) }, read: { [self] of, name in
-      if of == upright { return lock.withLock { bar } as CFNumber }
+      if of == upright || of == flat { return lock.withLock { bar } as CFNumber }
       switch name {
+      case kAXHorizontalScrollBarAttribute: return flat
       case kAXVerticalScrollBarAttribute: return upright
       case kAXSubroleAttribute: return lock.withLock { secret } ? kAXSecureTextFieldSubrole as CFString : nil
       case kAXValueAttribute: read(); return shown() as CFString?

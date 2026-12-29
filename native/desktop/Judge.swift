@@ -3,7 +3,8 @@
 import CoreGraphics
 import Foundation
 
-enum Want { case press, menu, drag, hover, key, copy, fill(String), type(String), scroll, draw }
+/// `scroll`: which ways were asked for.
+enum Want { case press, menu, drag, hover, key, copy, fill(String), type(String), scroll(x: Bool, y: Bool), draw }
 enum Verdict: Equatable { case done(Proof), sent, other, failed }
 
 /// What told that a step is done. The first in this order is named; from `picture` on they are weak.
@@ -96,7 +97,9 @@ private extension Want {
     case .text: return texts(old, new)
     case .caret: return differs(old.caret, new.caret)
     case .clipboard: return differs(old.clipboard, new.clipboard)
-    case .bar: return differs(old.barX, new.barX) || differs(old.barY, new.barY)
+    case .bar:
+      guard case let .scroll(x, y) = self, x || y else { return false }
+      return (!x || differs(old.barX, new.barX)) && (!y || differs(old.barY, new.barY))
     case .moved: return differs(old.target, new.target)
     case .picture, .title, .size, .name: return false
     }
@@ -141,6 +144,7 @@ func weakChanges(_ want: Want, _ old: Witness, _ new: Witness) -> [Weak] {
   switch want {
   case .menu, .copy, .fill, .type: return []
   case .press where old.stateful: return []
+  case .scroll(x: true, y: true): return [] // a picture does not tell whether it went both ways
   case .scroll, .draw: return tilesChanged(want, old, new).map { .tile($0) }
   case .press, .key, .hover, .drag:
     return tilesChanged(want, old, new).map { .tile($0) } + (differs(old.title, new.title) ? [.title] : [])
@@ -164,10 +168,12 @@ func judge(_ want: Want, _ before: Witness, _ after: Witness, left: Bool, proven
   return .sent
 }
 
-/// Which parts of one window stood still. It is shown every look that happens anyway, also those right before and after a step.
+/// Which parts of one window stood still. It is shown every look that happens, also those right before and after a step.
 struct Stillness {
   /// How long a part has to stand, and how long after a step a change is taken as its effect.
   static let stillNs: UInt64 = 1_100_000_000, effectNs: UInt64 = 400_000_000
+  /// How far apart two looks may be for the time between them to count as standing: what blinks can look the same twice.
+  static let gapNs: UInt64 = 450_000_000
   /// `since`: its last change, `until`: when it was last seen. `due`: a step went out, and this part has not changed since.
   private struct Part {
     var value: AnyHashable, since: UInt64, until: UInt64, proven = false, due = false
@@ -215,6 +221,7 @@ struct Stillness {
   private mutating func note(_ part: Weak, _ value: AnyHashable, _ ns: UInt64) {
     guard var p = parts[part] else { parts[part] = Part(value: value, since: ns, until: ns); return }
     if p.value == value {
+      if !p.proven, ns > p.until + Self.gapNs { p.since = ns }
       p.until = max(p.until, ns)
       p.proven = p.proven || p.stood
     } else {
@@ -223,6 +230,37 @@ struct Stillness {
     }
     parts[part] = p
   }
+}
+
+/// When to look on after a `see` or a step, so that the next step finds a ledger that knows what stands still.
+struct LookingOn {
+  static let everyNs: UInt64 = 150_000_000, quietNs: UInt64 = 1_200_000_000, mostNs: UInt64 = 3_000_000_000
+  private var last = Witness(), startNs: UInt64?, changedNs: UInt64 = 0
+
+  /// `begun`: when this look began. The time of the next one, or nil when nothing changed for long enough, the time is over or the window is gone.
+  mutating func next(after look: Witness, begun ns: UInt64) -> UInt64? {
+    guard look.windowThere != false else { return nil }
+    let start = startNs ?? ns
+    startNs = start
+    if isNew(last.window, look.window) || isNew(last.windows, look.windows) || isNew(last.title, look.title) || isNew(last.tiles, look.tiles) { changedNs = ns }
+    // What could not be read this time is not forgotten.
+    last.window = look.window ?? last.window; last.windows = look.windows ?? last.windows; last.title = look.title ?? last.title; last.tiles = look.tiles ?? last.tiles
+    return ns >= changedNs + Self.quietNs || ns >= start + Self.mostNs ? nil : ns + Self.everyNs
+  }
+  private func isNew<T: Equatable>(_ old: T?, _ now: T?) -> Bool { now != nil && now != old }
+}
+
+/// The looks from off the work queue wait here until it asks for them. One round of looking at a time: a look counts only while its round is on.
+struct Inbox {
+  struct Look { let ns: UInt64, id: CGWindowID, pid: pid_t, seen: Witness }
+  private var round = 0, looks: [Look] = []
+
+  mutating func begin() -> Int { round += 1; return round }
+  mutating func end() { round += 1 }
+  func isOn(_ it: Int) -> Bool { it == round }
+  mutating func put(_ look: Look, of it: Int) { if isOn(it) { looks.append(look) } }
+  /// Oldest first, each only once.
+  mutating func take() -> [Look] { defer { looks = [] }; return looks.sorted { $0.ns < $1.ns } }
 }
 
 private let betweenNs: UInt64 = 40_000_000

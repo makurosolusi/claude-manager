@@ -115,9 +115,9 @@ func walk(_ roots: [AXUIElement], limit: Int, ms: UInt64, within: CGRect? = nil,
 }
 
 /// The element and what it lies in, innermost first.
-func ancestors(_ el: AXUIElement, max: Int = 40) -> [AXUIElement] {
+func ancestors(_ el: AXUIElement, max: Int = 40, while go: () -> Bool = { true }) -> [AXUIElement] {
   var out = [el]
-  while out.count < max, let p = axElement(axValue(out.last!, kAXParentAttribute)) { out.append(p) }
+  while out.count < max, go(), let p = axElement(axValue(out.last!, kAXParentAttribute)) { out.append(p) }
   return out
 }
 
@@ -243,25 +243,33 @@ func only<T>(_ all: [T], where fits: (T) -> Bool) -> T? { let hits = all.filter(
 /// The element that gets the keyboard, whichever program it belongs to; with `pid` the one of that program, also behind others.
 func focused(_ pid: pid_t? = nil) -> AXUIElement? { axElement(axValue(pid.map(AXUIElementCreateApplication) ?? AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute)) }
 
-/// Who gets the keys of a program. `page`: something in the window's web page; WebKit does not name it.
-enum Keys { case element(AXUIElement), page, nobody }
+/// Who gets the keys of a program, for one window. `page`: something in its web page; WebKit does not name it. `nobody`: the program says that there
+/// is none, or it is in another window. `unknown`: it did not say.
+enum Keys { case element(AXUIElement), page, nobody, unknown }
 
-/// Who gets the keys of this program, for this window. `nobody` also when that is not known, or when it is in another window.
-func whoGetsKeys(of pid: pid_t, in window: AXUIElement) -> Keys {
+/// `go`: asked between the reads; once it says no, nothing more is read.
+func whoGetsKeys(of pid: pid_t, in window: AXUIElement, while go: () -> Bool = { true }) -> Keys {
   let app = AXUIElementCreateApplication(pid)
-  return whoGetsKeys(in: window, named: {
+  return whoGetsKeys(in: window, of: app, named: {
+    guard go() else { return (.cannotComplete, nil) }
     var v: CFTypeRef?
     let e = AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &v)
     Late.note(e)
     return (e, axElement(v))
-  }, active: { axElement(axValue(app, kAXFocusedWindowAttribute)) }, around: { ancestors($0, max: 200) })
+  }, active: { axElement(axValue(app, kAXFocusedWindowAttribute)) }, around: { ancestors($0, max: 200, while: go) })
 }
 /// `named`: what the program says has the keyboard. Asked twice: what lies between can be slow, and the keyboard may have moved on meanwhile.
-func whoGetsKeys(in window: AXUIElement, named: () -> (AXError, AXUIElement?), active: () -> AXUIElement?, around: (AXUIElement) -> [AXUIElement]) -> Keys {
+/// `around` goes up to the program itself; one that breaks off before says nothing.
+func whoGetsKeys(in window: AXUIElement, of app: AXUIElement, named: () -> (AXError, AXUIElement?), active: () -> AXUIElement?, around: (AXUIElement) -> [AXUIElement]) -> Keys {
   let (e, el) = named()
-  if e == .noValue { return active().map { CFEqual($0, window) } == true && named().0 == .noValue ? .page : .nobody }
-  guard let el, around(el).contains(where: { CFEqual($0, window) }), let again = named().1, CFEqual(again, el) else { return .nobody }
-  return .element(el)
+  if e == .noValue {
+    guard active().map({ CFEqual($0, window) }) == true else { return .nobody }
+    return named().0 == .noValue ? .page : .unknown
+  }
+  guard let el else { return .unknown }
+  let up = around(el)
+  guard up.contains(where: { CFEqual($0, window) }) else { return up.last.map { CFEqual($0, app) } == true ? .nobody : .unknown }
+  return named().1.map { CFEqual($0, el) } == true ? .element(el) : .unknown
 }
 
 /// The element that was judged to get the keys. `inPage`: the program did not name it.
@@ -274,7 +282,7 @@ struct Keyed {
     case .page:
       guard let el = entered.flatMap({ says($0) ? $0 : nil }) ?? search() else { return nil }
       self.el = el; inPage = true
-    case .nobody: return nil
+    case .nobody, .unknown: return nil
     }
   }
   /// Without a search.
@@ -282,7 +290,7 @@ struct Keyed {
     switch now {
     case let .element(e): return !inPage && CFEqual(e, el)
     case .page: return inPage && says(el)
-    case .nobody: return false
+    case .nobody, .unknown: return false
     }
   }
 }

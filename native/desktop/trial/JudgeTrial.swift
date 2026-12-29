@@ -40,7 +40,7 @@ private struct Row {
     return (verdict, slept, since())
   }
   /// Everything in it stood for 2 s.
-  static func proven() -> Row { var row = Row(); row.look(witness()); row.ms += 2_000; row.look(witness()); row.ms += 10; return row }
+  static func proven() -> Row { var row = Row(); for _ in 0...10 { row.look(witness()); row.ms += 200 }; return row }
 }
 /// The first step in a window. `seen`: since when somebody looked, every 100 ms.
 private func step(_ want: Want = .press, left: Bool = true, seen: Int = 0, _ world: (Int) -> Witness) -> Told {
@@ -64,7 +64,7 @@ private let everything: (inout Witness) -> Void = { gone(&$0); $0.windows = [7, 
 private let nothingRead: (inout Witness) -> Void = { $0 = Witness() }
 /// As every field but the window's own is set, so that one that got lost afterwards would show.
 private let full: (inout Witness) -> Void = { $0.on = 0; $0.selected = false; $0.open = false; $0.text = "abc"; $0.count = 3; $0.caret = NSRange(location: 1, length: 0); $0.barX = 0; $0.barY = 0; $0.clipboard = 4 }
-private let all: [Want] = [.press, .menu, .drag, .hover, .key, .copy, .fill("abc"), .type("abc"), .scroll, .draw]
+private let all: [Want] = [.press, .menu, .drag, .hover, .key, .copy, .fill("abc"), .type("abc"), .scroll(x: false, y: true), .draw]
 
 private func strongCases() {
   check("1 the target is gone after a press", [("alone", said(.press, gone) == .done(.targetGone)), ("whatever else changed", said(.press, everything) == .done(.targetGone)),
@@ -90,12 +90,21 @@ private func strongCases() {
     ("another element", said(.key, from: typing) { $0.keys = "button"; $0.keysInField = false } == .done(.keys)), ("the picture", said(.key) { $0.tiles = tiles([other: 1]) } == .done(.picture)),
     ("a press brings the keys into a field", said(.press) { $0.keys = "field"; $0.keysInField = true } == .done(.keys)), ("but only into a field", said(.press) { $0.keys = "button" } == .sent),
     ("a press on the field that has them already", said(.press, from: typing) { $0.targetHasKeys = true } == .done(.keys)), ("a press beside it", said(.press, from: typing) { $0.targetHasKeys = false } == .sent)])
-  let more: (inout Witness) -> Void = { $0.windows = [7, 8] }, drawn: (inout Witness) -> Void = { $0.tiles = tiles([other: 1]) }
+  let more: (inout Witness) -> Void = { $0.windows = [7, 8] }, drawn: (inout Witness) -> Void = { $0.tiles = tiles([other: 1]) }, down = Want.scroll(x: false, y: true)
   check("13 menu, drag and hover", [("menu", said(.menu, more) == .done(.newWindow)), ("menu, only the picture", said(.menu, drawn) == .sent), ("a window less is none new", said(.menu) { $0.windows = [] } == .sent),
     ("drag, a new window", said(.drag, more) == .sent), ("drag, the piece moved", said(.drag) { $0.target = button.offsetBy(dx: 90, dy: 0) } == .done(.moved)), ("drag, the piece is gone", said(.drag, gone) == .done(.targetGone)),
     ("hover, a new window", said(.hover, more) == .done(.newWindow)), ("hover, the picture", said(.hover, drawn) == .done(.picture)), ("hover, the target moved", said(.hover) { $0.target = button.offsetBy(dx: 9, dy: 0) } == .sent)])
   check("14 copy and scroll", [("clipboard", said(.copy, from: full) { $0.clipboard = 5 } == .done(.clipboard)), ("only the picture", said(.copy, from: full, drawn) == .sent), ("a press does not copy", said(.press, from: full) { $0.clipboard = 5 } == .sent),
-    ("bar", said(.scroll, from: full) { $0.barY = 0.2 } == .done(.bar)), ("a page without a bar", said(.scroll, from: { $0.target = nil }, drawn) == .done(.picture)), ("only its title", said(.scroll) { $0.title = "x" } == .sent)])
+    ("bar", said(down, from: full) { $0.barY = 0.2 } == .done(.bar)), ("a page without a bar", said(down, from: { $0.target = nil }, drawn) == .done(.picture)), ("only its title", said(down) { $0.title = "x" } == .sent)])
+  let both = Want.scroll(x: true, y: true), noBarX: (inout Witness) -> Void = { full(&$0); $0.barX = nil }
+  check("23 a scroll is done when every way that was asked for moved", [("both", said(both, from: full) { $0.barX = 0.2; $0.barY = 0.2 } == .done(.bar)), ("only down", said(both, from: full) { $0.barY = 0.2 } == .sent), ("only to the right", said(both, from: full) { $0.barX = 0.2 } == .sent),
+    ("one bar cannot be read", said(both, from: noBarX) { $0.barY = 0.2 } == .sent), ("nor later", said(both, from: full) { $0.barX = nil; $0.barY = 0.2 } == .sent), ("both, only the picture", said(both, from: full, drawn) == .sent),
+    ("down, the other bar moved", said(down, from: full) { $0.barX = 0.2 } == .sent), ("down, the other cannot be read", said(down, from: noBarX) { $0.barY = 0.2 } == .done(.bar)), ("to the right", said(.scroll(x: true, y: false), from: full) { $0.barX = 0.2 } == .done(.bar))])
+
+  let unknown: (inout Witness) -> Void = { $0.keys = nil; $0.keysInField = nil }, nobody: (inout Witness) -> Void = { $0.keys = "nobody"; $0.keysInField = false; $0.targetHasKeys = false }
+  let inField: (inout Witness) -> Void = { $0.keys = "field"; $0.keysInField = true; $0.keysFrame = field }
+  check("24 not known who has the keys is not nobody", [Want.press, .key].flatMap { want in [("\(want): unknown, then a field", said(want, from: unknown, inField) == .sent), ("\(want): a field, then unknown", said(want, from: inField, unknown) == .sent),
+    ("\(want): nobody, then a field", said(want, from: nobody, inField) == .done(.keys)), ("\(want): nobody, and the picture", said(want, from: nobody, drawn) == .done(.picture)), ("\(want): unknown, and the picture", said(want, from: unknown, drawn) == .sent)] })
 }
 
 private func pictureCases() {
@@ -136,12 +145,14 @@ private func ledgerCases() {
   check("18 empty text, and two steps in a row", [("emptied", said(.fill(""), from: { $0.text = "abc" }) { $0.text = "" } == .done(.text)), ("not emptied", said(.fill(""), from: { $0.text = "abc" }) { _ in } == .other),
     ("the first step", first.verdict == .done(.picture)), ("its change is no proof for the second", second.verdict == .sent)])
 
-  /// What is known of a tile after these looks.
-  func knows(_ looks: [(ms: Int, w: Witness)], step: Int? = nil, _ part: Weak = .tile(count)) -> Bool {
+  /// What is known of a tile after these looks. Each is seen again `every` so many ms until the next one.
+  func knows(_ looks: [(ms: Int, w: Witness)], step: Int? = nil, every: Int = 100, _ part: Weak = .tile(count)) -> Bool {
     var ledger = Stillness(), stepped = false
-    for look in looks {
-      if let step, !stepped, look.ms >= step { ledger.step(at: ns(step)); stepped = true }
-      ledger.see(at: ns(look.ms), look.w)
+    for (i, look) in looks.enumerated() {
+      for ms in stride(from: look.ms, to: i + 1 < looks.count ? looks[i + 1].ms : look.ms + 1, by: every) {
+        if let step, !stepped, ms >= step { ledger.step(at: ns(step)); stepped = true }
+        ledger.see(at: ns(ms), look.w)
+      }
     }
     return ledger.proven(part, at: ns(looks.last!.ms))
   }
@@ -152,8 +163,46 @@ private func ledgerCases() {
     ("another part of it", knows([(0, same), (2_000, same), (2_100, changed)], .tile(other))), ("a step in between does not matter", knows([(0, same), (1_100, same)], step: 500)),
     ("the first change after a step", knows([(0, same), (2_000, same), (2_500, changed)], step: 2_100)), ("the second", !knows([(0, same), (2_000, same), (2_200, changed), (2_300, again)], step: 2_100)),
     ("later than 0.4 s after it", !knows([(0, same), (2_000, same), (2_501, changed)], step: 2_100)), ("an effect alone proves nothing", !knows([(0, same), (200, changed)], step: 100)), ("stood again", knows([(0, same), (2_000, same), (2_100, changed), (3_200, changed)])),
-    ("another size: every tile anew", !knows([(0, same), (2_000, witness { $0.window = window.insetBy(dx: 9, dy: 9) })])), ("a look that read nothing", knows([(0, same), (1_000, Witness()), (2_000, same)])), ("a name never by itself", !knows([(0, same), (2_000, same)], .name)),
+    ("another size: every tile anew", !knows([(0, same), (2_000, witness { $0.window = window.insetBy(dx: 9, dy: 9) })])), ("a look that read nothing", knows([(0, same), (1_000, Witness()), (1_200, same)])), ("a name never by itself", !knows([(0, same), (2_000, same)], .name)),
     ("a look from before the step came late", stale.standing(.tile(count), last: .max) == .no && !stale.proven(.tile(count), at: ns(3_000)))])
+
+  // It blinks once a second; both looks before the press see it in the same state.
+  let dot: (Int) -> Witness = { picture([clock: ($0 + 100_200) / 500 % 2]) }, gap = [(0, same), (50, Witness()), (5_000, same)], twice = 100_000
+  var blinks = Row()
+  blinks.look(dot(-2_000)); blinks.ms += 2_000
+  let dead = blinks.step { dot($0) }
+  var kept = Row.proven()
+  kept.ms += 30_000
+  let effect = kept.step { picture([count: $0 < 0 ? 0 : 1]) }
+  check("25 it stood only when somebody looked", [("two looks 1.2 s apart", !knows([(0, same), (1_200, same)], every: twice)), ("every 150 ms", knows([(0, same), (1_200, same)], every: 150)), ("every 450 ms", knows([(0, same), (1_350, same)], every: 450)), ("every 451 ms", !knows([(0, same), (1_804, same)], every: 451)),
+    ("it stands anew after a gap", knows(gap + [(6_100, same)]) && !knows(gap + [(6_000, same)])), ("a dead press beside a dot that blinks, not \(dead)", dead.verdict == .sent), ("30 s nobody looked", knows([(0, same), (1_200, same), (1_201, Witness()), (31_200, same)]) && effect.verdict == .done(.picture) && effect.slept == 0)])
+}
+
+/// How long it looks on beside the work queue, and what of it comes into the ledger.
+private func lookingOnCases() {
+  func looks(_ world: (Int) -> Witness) -> (at: [Int], ledger: Stillness) {
+    var pace = LookingOn(), at: [Int] = [], ledger = Stillness(), next: UInt64? = ns(1_000_000)
+    while let now = next { let ms = Int(now / 1_000_000) - 1_000_000; at.append(ms); ledger.see(at: now, world(ms)); next = pace.next(after: world(ms), begun: now) }
+    return (at, ledger)
+  }
+  let still = looks { _ in witness() }, clocked = looks { picture([clock: $0 / 200]) }, once = looks { picture([count: $0 < 500 ? 0 : 1]) }
+  check("26 it looks on until nothing changed for 1.2 s, for 3 s at most", [("every 150 ms, not \(still.at)", still.at == Array(stride(from: 0, through: 1_200, by: 150))), ("then the window is known", still.ledger.proven(.tile(count), at: .max) && still.ledger.proven(.title, at: .max)), ("a clock, not \(clocked.at)", clocked.at.last == 3_000 && !clocked.ledger.proven(.tile(clock), at: .max) && clocked.ledger.proven(.tile(count), at: .max)),
+    ("1.2 s from the last change", once.at.last == 1_800), ("a new window", looks { ms in witness { $0.windows = ms < 500 ? [7] : [7, 8] } }.at.last == 1_800), ("the window is gone", looks { ms in witness { if ms >= 300 { $0.windowThere = false } } }.at == [0, 150, 300]),
+    ("a picture that did not come is no change", looks { ms in witness { if ms == 600 { $0.tiles = nil } } }.at.last == 1_200), ("no permission for pictures", looks { _ in witness { $0.tiles = nil } }.at.last == 1_200), ("nothing to be read", looks { _ in Witness() }.at == [0])])
+
+  var inbox = Inbox()
+  func put(_ ms: Int, _ round: Int) { inbox.put(Inbox.Look(ns: ns(ms), id: 7, pid: 1, seen: witness()), of: round) }
+  func taken() -> [Int] { inbox.take().map { Int($0.ns / 1_000_000) } }
+  let first = inbox.begin()
+  put(20, first); put(10, first)
+  let order = taken(), again = taken()
+  put(30, first)
+  let second = inbox.begin()
+  put(40, first); put(50, second)
+  let rounds = taken(), on = !inbox.isOn(first) && inbox.isOn(second)
+  inbox.end()
+  put(60, second)
+  check("27 the looks wait in order, and count only while their round is on", [("oldest first", order == [10, 20]), ("once", again.isEmpty), ("those of the round before stay, a late one does not count, not \(rounds)", rounds == [30, 50]), ("one round at a time", on), ("ended", taken().isEmpty && !inbox.isOn(second))])
 }
 
 /// Steps of a list follow each other much faster than anything can stand.
@@ -184,6 +233,6 @@ private func rowCases() {
 }
 
 func judgeTest() -> Never {
-  strongCases(); pictureCases(); ledgerCases(); rowCases()
+  strongCases(); pictureCases(); ledgerCases(); lookingOnCases(); rowCases()
   exit(failed ? 1 : 0)
 }

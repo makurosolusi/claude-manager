@@ -100,7 +100,7 @@ final class Helper {
           c.send(out)
         } catch { c.send(["id": id, "ok": false, "code": Reason.helper.rawValue, "message": error.localizedDescription]) }
       }
-      if q === work { work.async { self.jobs += 1; job() } } else if let q { q.async(execute: job) } else { job() }
+      if q === work { work.async { self.jobs += 1; self.eyes.lookNoMore(); job() } } else if let q { q.async(execute: job) } else { job() }
     }
     switch v["m"] as? String {
     case "hello":
@@ -121,7 +121,9 @@ final class Helper {
       guard image || zoom == nil else { throw bad("area is a part of a picture, so image must be true.") }
       try self.ready(run)
       defer { self.leaveIfLarge() }
-      return ["snap": try self.eyes.see(image: image, zoom: zoom)]
+      let snap = try self.eyes.see(image: image, zoom: zoom)
+      self.lookOn(run)
+      return ["snap": snap]
     }
     case "front": on(work) {
       try self.ready(run)
@@ -147,7 +149,7 @@ final class Helper {
       self.probed = (self.jobs, act, look, nowNs())
       return ["probe": look.json]
     }
-    case "act": on(work) { try self.act(v, run) }
+    case "act": on(work) { defer { self.lookOn(run) }; return try self.act(v, run) }
     case "settle": on(work) {
       try self.ready(run)
       let max = integer(v["max"]).flatMap { (1...settleMaxMs).contains($0) ? $0 : nil } ?? settleMaxMs
@@ -204,8 +206,14 @@ final class Helper {
   }
 
   /// It sends nothing once this has returned, and the next step gets a new one. What ends a step tells the brake first: a step
-  /// that is only now about to get its engine is refused there.
-  private func endEngine() { sync { () -> Background? in defer { engine = nil }; return engine }?.cancel() }
+  /// that is only now about to get its engine is refused there. The looking on after a step ends with it.
+  private func endEngine() { eyes.lookNoMore(); sync { () -> Background? in defer { engine = nil }; return engine }?.cancel() }
+  /// The brake may have been told in between, so it is asked again once the looking has begun.
+  private func lookOn(_ run: Run) {
+    if brake.isEnded(run) { return }
+    eyes.lookOn()
+    if brake.isEnded(run) { eyes.lookNoMore() }
+  }
 
   /// One judged step. What the engine refuses is the answer: nothing is sent twice, and our own hands never take over.
   private func behind(_ deed: Deed, _ act: Act, to aim: Aim, _ watch: Watched, _ run: Run, still: (_ moving: Bool) throws -> Void, inField: () throws -> Bool) throws -> Json {
@@ -224,7 +232,7 @@ final class Helper {
       let left = try engine.send(deed, to: aim, still: fits, may: { [brake] in try brake.check(run) }, deadlineNs: run.deadlineNs)
       began = left || engine.began
       if left, act.verb == .type || act.verb == .fill { typed = act.text.unicodeScalars.count }
-      let verdict = try watch.verdict(left: left) { try brake.check(run) }
+      let verdict = try judged(watch, left: left, run)
       var done = false
       if case .done = verdict { done = true }
       if fieldRoles.contains(aim.role), act.verb == .fill || (act.verb == .click && !act.right && done) { eyes.went(into: aim) }
@@ -241,6 +249,11 @@ final class Helper {
       why.typed = e.typed ?? typed
       throw why
     }
+  }
+
+  /// What came of a step that went out. The owner's hand or the end of its time ends only the looking: they refuse the next step, not this one.
+  private func judged(_ watch: Watched, left: Bool, _ run: Run) throws -> Verdict {
+    do { return try watch.verdict(left: left) } catch is Refused where !brake.isEnded(run) { return .sent }
   }
 
   /// What the dashboard is told of a step that was judged by what is different after it.
@@ -306,7 +319,7 @@ final class Helper {
       return p.look
     }
     let types = act.verb == .type || act.verb == .fill, changed = Refused(.changed, "The screen changed.")
-    func watch() throws -> Watched { try eyes.watch(act) { try brake.check(run) } }
+    func watch() throws -> Watched { try eyes.watch(act) { [brake] in try brake.check(run) } }
     if let deed {
       // A probe or a quick look does not see that a list has put another row on the same button, so the full look comes after the proof.
       // His own hand is as good a proof, and a move of ours would tug at his pointer.
@@ -341,7 +354,7 @@ final class Helper {
                         pen: Pen(lines: look.lines, gapMs: gap, start: { try still(dragging: false, at: $0) }))
       over = true
       guard let before else { throw Refused(.helper, "The step was sent, but nothing was read before it.") }
-      return try answer(try before.verdict(left: true) { try brake.check(run) }, act, typed: types ? hands.typed : nil)
+      return try answer(try judged(before, left: true, run), act, typed: types ? hands.typed : nil)
     } catch var e as Refused {
       if types { e.typed = hands.typed }
       e.began = hands.began || over

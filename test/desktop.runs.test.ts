@@ -1026,9 +1026,9 @@ test("outcome: a check that was sent keeps its note; the next check looks at the
   }
 });
 
-test("outcome: a drawing in parts has the note of its last part, and stops at a part that is something else", async () => {
+test("outcome: a drawing in parts has the note of any part that was not seen, and stops at a part that is something else", async () => {
   const path = Array.from({ length: 21 }, (_, i) => `M0 ${(i * 40) / 21}H100`).join(""); // more than one part
-  for (const [first, last, expected] of [["sent", "done", {}], ["done", "sent", { note: UNSEEN }], ["other", "done", null]] as const) {
+  for (const [first, last, expected] of [["done", "done", {}], ["sent", "done", { note: UNSEEN }], ["done", "sent", { note: UNSEEN }], ["other", "done", null]] as const) {
     const r = makeRig();
     onScreen(r, { Canvas: { target: target("Canvas", { role: "AXImage" }) } });
     r.rig.on.act = () => ({ outcome: r.rig.count("act") === 1 ? first : last });

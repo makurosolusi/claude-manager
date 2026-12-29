@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { compileHelper, DESKTOP_SRC, DESKTOP_TRIAL, swiftFiles } from "../scripts/build.desktop.ts";
 
-const CASES = ["1", "2", "3", "4", "5", "6", "6a", "6b", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22"]; // native/desktop/trial/JudgeTrial.swift
+const CASES = ["1", "2", "3", "4", "5", "6", "6a", "6b", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27"]; // native/desktop/trial/JudgeTrial.swift
 
 test("the rule asks macOS nothing", () => {
   const source = readFileSync(join(DESKTOP_SRC, "Judge.swift"), "utf8");

@@ -69,9 +69,7 @@ final class BehindEngine: Background {
       switch deed {
       case .press:
         if aim.role == kAXMenuItemRole { try noClipboard(aim.el, aim) }
-        guard fieldRoles.contains(aim.role) else { return try act(kAXPressAction, "The element cannot be pressed.", aim, still, deadlineNs) }
-        // A press gives a field no keyboard: it goes there with the caret at the end.
-        _ = try enter(aim, CFRange(location: value(aim.el)?.utf16.count ?? 0, length: 0), still, deadlineNs)
+        return fieldRoles.contains(aim.role) ? try pressField(aim, still, deadlineNs) : try act(kAXPressAction, "The element cannot be pressed.", aim, still, deadlineNs)
       case .menu: return try act(kAXShowMenuAction, "The element has no menu.", aim, still, deadlineNs)
       case let .fill(text): return try fill(text, aim, still, deadlineNs)
       case let .type(text): return try type(text, aim, still, deadlineNs)
@@ -138,7 +136,7 @@ final class BehindEngine: Background {
   private func fill(_ text: String, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
     guard let settable = calls.settable(aim.el, kAXValueAttribute) else { throw noAnswer }
     guard settable else { throw Refused(.notFound, "This field cannot be filled from behind. Click it and type.") }
-    guard try enter(aim, nil, still, deadlineNs) else { throw Refused(.helper, "The program did not answer in time, so nothing was filled in.") }
+    guard try enter(aim, still, deadlineNs) else { throw Refused(.helper, "The program did not answer in time, so nothing was filled in.") }
     try still() // it can turn into a password field once it has the focus
     if aim.web { return try left(deadlineNs) { calls.set(aim.el, kAXValueAttribute, text as CFString) } }
 
@@ -167,32 +165,40 @@ final class BehindEngine: Background {
     return true
   }
 
-  /// Puts the keyboard into a field. Without a `caret` it stays where the program puts it, on a web page at the start. False: the program took too long to say.
-  /// On a web page only by the caret: AXFocused there makes WebKit bring the browser to the front. A caret alone moves no keys that go to the address bar.
-  private func enter(_ aim: Aim, _ caret: CFRange?, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
-    let cannot = Refused(.notFound, "This field cannot be used from behind. Leave out --behind.")
-    if aim.web {
-      let up = try answered { climb(aim.el) }
-      if !inPage(aim, up) {
-        guard let view = try view(up) else { throw cannot }
-        try still()
-        _ = try sent(deadlineNs) { calls.set(view, kAXFocusedAttribute, kCFBooleanTrue) }
-        guard try comes(deadlineNs, { calls.fresh(aim.pid, aim.el); return inPage(aim, up) }) else { throw cannot }
-      }
-    }
+  private var cannotUse: Refused { Refused(.notFound, "This field cannot be used from behind. Leave out --behind.") }
+
+  /// A field takes no press: it gets the keyboard, with the caret at the end. The judge looks who has it then, whatever the program answered.
+  /// On a web page only by the caret: AXFocused there makes WebKit bring the browser to the front.
+  private func pressField(_ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+    let end = try axRange(CFRange(location: value(aim.el)?.utf16.count ?? 0, length: 0))
+    func caret() -> AXError { calls.set(aim.el, kAXSelectedTextRangeAttribute, end) }
+    if aim.web { _ = try pageGets(aim, still, deadlineNs) }
     try still()
-    if aim.web {
-      guard try select(caret ?? CFRange(location: 0, length: 0), aim, deadlineNs) else { return false }
-    } else {
-      guard try sent(deadlineNs, { calls.set(aim.el, kAXFocusedAttribute, kCFBooleanTrue) }) else { return false }
-      if let caret, calls.settable(aim.el, kAXSelectedTextRangeAttribute) == true {
-        try still()
-        guard try select(caret, aim, deadlineNs) else { return false }
-      }
-    }
-    // Chrome's page tells it some milliseconds later.
-    guard try comes(deadlineNs, { calls.fresh(aim.pid, aim.el); return hasKeys(aim) }) else { throw cannot }
+    if aim.web { return try left(deadlineNs, caret) }
+    guard try left(deadlineNs, { calls.set(aim.el, kAXFocusedAttribute, kCFBooleanTrue) }) else { return false }
+    if calls.settable(aim.el, kAXSelectedTextRangeAttribute) == true { _ = try out(deadlineNs, caret) }
     return true
+  }
+
+  /// Gives a field the keyboard before something is written into it, and refuses unless it has it. The caret stays where the program puts it, on a web page
+  /// at the start. False: the program took too long to say.
+  private func enter(_ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+    if aim.web { guard try pageGets(aim, still, deadlineNs) else { throw cannotUse } }
+    try still()
+    guard aim.web ? try select(CFRange(location: 0, length: 0), aim, deadlineNs) : try sent(deadlineNs, { calls.set(aim.el, kAXFocusedAttribute, kCFBooleanTrue) }) else { return false }
+    // Chrome's page tells it some milliseconds later.
+    guard try comes(deadlineNs, { calls.fresh(aim.pid, aim.el); return hasKeys(aim) }) else { throw cannotUse }
+    return true
+  }
+
+  /// Makes the keys go to the web page: a caret alone moves none that go to the address bar. False: they did not come there.
+  private func pageGets(_ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+    let up = try answered { climb(aim.el) }
+    if inPage(aim, up) { return true }
+    guard let view = try view(up) else { throw cannotUse }
+    try still()
+    _ = try out(deadlineNs) { calls.set(view, kAXFocusedAttribute, kCFBooleanTrue) }
+    return try comes(deadlineNs) { calls.fresh(aim.pid, aim.el); return inPage(aim, up) }
   }
 
   /// Whether the keys go to this field now.
@@ -200,7 +206,7 @@ final class BehindEngine: Background {
     switch calls.keys(aim.pid, aim.el) {
     case let .element(e): return lies(e, in: aim.el)
     case .page: return calls.read(aim.el, kAXFocusedAttribute) as? Bool == true
-    case .nobody: return false
+    case .nobody, .unknown: return false
     }
   }
   /// Whether they go to something in its web page, so that the caret can take them. `up`: from the field to its window.
@@ -208,7 +214,7 @@ final class BehindEngine: Background {
     switch calls.keys(aim.pid, aim.el) {
     case let .element(e): return up.last { $0.role == "AXWebArea" }.map { lies(e, in: $0.el) } == true
     case .page: return true
-    case .nobody: return false
+    case .nobody, .unknown: return false
     }
   }
   /// The browser's own view around the page. A focused AXWebArea or AXScrollArea would bring the browser to the front.
@@ -400,6 +406,6 @@ extension BehindCalls {
       guard world.whole.isChromeLike(pid), let window = axElement(axValue(el, kAXWindowAttribute)), let frame = axFrame(window) else { return }
       refresh(pid, window: frame)
     },
-    keys: { pid, el in axElement(axValue(el, kAXWindowAttribute)).map { whoGetsKeys(of: pid, in: $0) } ?? .nobody },
+    keys: { pid, el in axElement(axValue(el, kAXWindowAttribute)).map { whoGetsKeys(of: pid, in: $0) } ?? .unknown },
     words: clipboardWords)
 }
