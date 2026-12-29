@@ -17,6 +17,8 @@ export interface ModelPick extends SpeechPickRef {
   price: ModelPrice | null;
   format?: "mp3" | "wav";
   maxChars?: number;
+  /** The language a listening call must name; only this computer needs one. */
+  lang?: string;
 }
 
 /** Ids preferred when prices tie (matched as the id's last part). */
@@ -124,7 +126,8 @@ const asPick = (id: SpeechProviderId, model: string, m: SpeechModel | undefined,
 /** This computer's model is a matter of the language alone; its voice is the one set for Custom when it has that. */
 function localPick(c: Config, role: SpeechRole, lang: string): ModelPick | null {
   const m = role === "listen" ? localListener(lang) : localSpeaker(lang);
-  return m ? asPick("local", m.id, m, role === "speak" ? localVoice(voiceSettings(c).voice) : undefined) : null;
+  if (!m) return null;
+  return role === "listen" ? { ...asPick("local", m.id, m, undefined), lang } : asPick("local", m.id, m, localVoice(voiceSettings(c).voice));
 }
 
 /** False when `id` is this computer and it has no model for `role` in `lang` ("" = the owner's); of the others that is known only by asking. */

@@ -99,10 +99,12 @@ export function speakLang(c: Config): string {
   return /^[a-z]{2,3}$/.test(tag) ? tag : otherLanguage(owner) ?? pickLang(owner, "");
 }
 
-/** The language the owner himself speaks; the spoken one when he has not said. */
+/** What this computer listens for when the owner has not said his language. */
+const UNSET_LANG = "id";
+/** The language the owner himself speaks, for this computer, which can't detect one. */
 export function ownLang(c: Config): string {
   const owner = managersSettings(c).settings.ownerLanguage;
-  return owner?.trim() ? otherLanguage(owner) ?? pickLang(owner, "") : speakLang(c);
+  return owner?.trim() ? otherLanguage(owner) ?? pickLang(owner, "") : UNSET_LANG;
 }
 
 /** Whether `id` may stay in `role`'s list: Custom listens with a chosen model or as the owner's first choice (it still needs a listening model to pick one). */

@@ -40,8 +40,10 @@ export interface ListenDeps {
   /** The notice of the first provider changed: a text to show, or null to withdraw the shown one. */
   onNotice?: (text: string | null) => void;
   /** The provider's model and price (speech.pick.ts `pickFor`); null skips the provider. Absent = the catalog's (OpenRouter: from its list). */
-  model?: (id: SpeechProviderId, key: string) => Promise<{ model: string; price: ModelPrice | null } | null>;
+  model?: (id: SpeechProviderId, key: string) => Promise<ListenPick | null>;
 }
+/** `lang`: the language this computer is told; the others get `ListenDeps.lang`. */
+interface ListenPick { model: string; price: ModelPrice | null; lang?: string }
 
 const FILE_NAMES: Readonly<Record<string, string>> = {
   "audio/webm": "voice.webm", "video/webm": "voice.webm",
@@ -119,11 +121,11 @@ async function openrouterModel(base: string, key: string, d: ListenDeps, now: nu
 const baseOf = (id: SpeechProviderId, d: ListenDeps) => (d.base?.[id] ?? savedBase(id)).replace(/\/+$/, "");
 
 /** The model `id` listens with; null = skip it (no model known). */
-async function modelOf(id: SpeechProviderId, key: string, d: ListenDeps, now: number): Promise<{ model: string; price: ModelPrice | null } | null> {
+async function modelOf(id: SpeechProviderId, key: string, d: ListenDeps, now: number): Promise<ListenPick | null> {
   if (d.model) return d.model(id, key);
   if (id === "local") {
-    const m = localListener(d.lang || "en");
-    return m ? { model: m.id, price: m.price } : null;
+    const m = localListener(d.lang);
+    return m ? { model: m.id, price: m.price, lang: d.lang } : null;
   }
   if (id === "openrouter") return { model: await openrouterModel(baseOf(id, d), key, d, now), price: null };
   const model = SPEECH_PROVIDERS[id].listenModel;
@@ -131,14 +133,14 @@ async function modelOf(id: SpeechProviderId, key: string, d: ListenDeps, now: nu
 }
 
 /** This computer also gets time to start its engine, and never less for a long clip; a clip of unknown length may be the longest. */
-const localTimeoutMs = (seconds = AUDIO_MAX_SECONDS): number => LOCAL_TIMEOUT_MS + Math.max(0, seconds) * LISTEN_MS_PER_AUDIO_S;
+export const localTimeoutMs = (seconds = AUDIO_MAX_SECONDS): number => LOCAL_TIMEOUT_MS + Math.max(0, seconds) * LISTEN_MS_PER_AUDIO_S;
 
 async function ask(id: SpeechProviderId, key: string, model: string, audio: Uint8Array, mime: string, file: string, d: ListenDeps): Promise<Answer> {
   const base = baseOf(id, d);
   const form = new FormData();
   form.append("file", new Blob([audio as Uint8Array<ArrayBuffer>], { type: mime }), file);
   form.append("model", model);
-  for (const [name, value] of listenFields(id, model, id === "local" ? localLang(model, d.lang) : d.lang)) form.append(name, value);
+  for (const [name, value] of listenFields(id, model, d.lang)) form.append(name, value);
   form.append("temperature", "0");
   const res = await speechCall(`${base}/audio/transcriptions`, { method: "POST", body: form }, key, { fetch: d.fetch, timeoutMs: d.timeoutMs, now: d.now });
   const json = (await res.json().catch(() => null)) as { text?: unknown; duration?: unknown; usage?: { seconds?: unknown; cost?: unknown } } | null;
@@ -196,7 +198,7 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
         continue;
       }
       model = pick.model;
-      const a = await ask(id, keys.get(id)!, pick.model, audio, mime, file, id === "local" ? { ...d, timeoutMs: deps.timeoutMs ?? localTimeoutMs(hint.seconds) } : d);
+      const a = await ask(id, keys.get(id)!, pick.model, audio, mime, file, id === "local" ? { ...d, lang: localLang(pick.model, pick.lang ?? d.lang), timeoutMs: deps.timeoutMs ?? localTimeoutMs(hint.seconds) } : d);
       const ms = now() - started;
       d.health.ok(id);
       const seconds = a.duration ?? a.usageSeconds ?? hint.seconds ?? null;

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { type Config, loadConfigSync } from "../src/config/config.store.ts";
@@ -94,6 +94,24 @@ describe("writing the text", () => {
     expect(texts()).toEqual(["Kata s1", "Kata s2", "Kata s3", "Kata s4"]);
     for (const s of segs()) expect(s).toMatchObject({ state: "done", tries: 0 });
     expect(segs()[0]!.usd).toBeCloseTo(SEG_USD, 9);
+  });
+
+  test("this computer gets 435 s for a part of ten minutes, for free", async () => {
+    process.env.CM_LOCAL_SPEECH = "on";
+    const limit = spyOn(AbortSignal, "timeout");
+    try {
+      speech = { auto: false, listen: ["local"] };
+      keys = { local: "none" };
+      startRecording({ note: NOTE, project: "_global" }, t, plenty);
+      appendPart({ note: NOTE, seg: 1, part: 1, at: T0, ms: 600_000, mime: MIME, staged: stagePart(Buffer.from("s1")), cut: "pause" }, () => "writing", t, plenty);
+      expect(await writeText(finishRecording(NOTE, () => "writing", t), deps())).toEqual({ state: "done" });
+      expect(limit.mock.calls).toEqual([[435_000]]);
+      expect(forms.map((f) => f.get("language"))).toEqual(["id"]);
+      expect(segs()).toMatchObject([{ state: "done", usd: 0 }]);
+    } finally {
+      limit.mockRestore();
+      process.env.CM_LOCAL_SPEECH = "off";
+    }
   });
 
   test("Custom with a key and a model but no address promises no price and is asked nothing", async () => {

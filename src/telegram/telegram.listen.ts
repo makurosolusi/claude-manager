@@ -4,9 +4,9 @@ import { readVaultValue } from "../feedback/feedback.vault.ts";
 import { speechSettings } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
 import { providerKey } from "../speech/speech.keys.ts";
-import { AUDIO_MAX_BYTES, AUDIO_MAX_SECONDS, transcribe } from "../speech/speech.listen.ts";
+import { AUDIO_MAX_BYTES, AUDIO_MAX_SECONDS, localTimeoutMs, transcribe } from "../speech/speech.listen.ts";
 import { type ModelsDeps, providerModels } from "../speech/speech.models.fetch.ts";
-import { pickFor } from "../speech/speech.pick.ts";
+import { hasLang, pickFor } from "../speech/speech.pick.ts";
 import type { Heard, HeardFail, ModelPrice, SpeechProviderId } from "../speech/speech.types.ts";
 import { appendUsage } from "../speech/speech.usage.ts";
 import { plainLang } from "../voice/voice.plain.ts";
@@ -34,6 +34,14 @@ export const SAY_VOICE = {
   big: `Voice notes up to ${AUDIO_MAX_BYTES / 1024 / 1024} MB are read. Send it in parts or type it.`,
   fetch: "The voice note could not be downloaded; try again or type it.",
 } as const;
+
+/** Longest a voice note may take to be heard, all speech providers together. */
+export const LISTEN_TOTAL_MS = 90_000;
+/** Extra time for the download when this computer listens. */
+const DOWNLOAD_MS = 10_000;
+/** The same for a note of `seconds` with `c`: where this computer can take part, never less than its own limit. */
+export const listenTotalMs = (seconds: number | undefined, c: Config = loadConfigSync()): number =>
+  speechSettings(c).listen.includes("local") && hasLang(c, "local", "listen", "") ? localTimeoutMs(seconds) + DOWNLOAD_MS : LISTEN_TOTAL_MS;
 
 /** The owner's voice note as text, or one plain sentence why not. Never throws. */
 export async function listenVoice(m: TgMessage, d: ListenVoiceDeps): Promise<Listened> {
@@ -68,10 +76,10 @@ export const voiceOnWords = (transcript: string): string => (plainLang(transcrip
  * The model and price provider `id` listens with: the owner's choice or the recommended one from its live list
  * (speech.pick.ts `pickFor`), the catalog's when the list can't be read or is empty; null skips the provider.
  */
-export async function listenModelOf(c: Config, id: SpeechProviderId, lang: string, key: string, o: Pick<ModelsDeps, "base" | "fetch" | "log"> = {}): Promise<{ model: string; price: ModelPrice | null } | null> {
+export async function listenModelOf(c: Config, id: SpeechProviderId, lang: string, key: string, o: Pick<ModelsDeps, "base" | "fetch" | "log"> = {}): Promise<{ model: string; price: ModelPrice | null; lang?: string } | null> {
   const { models, list } = await providerModels(id, "listen", { config: c, key: () => key, ...o });
   const p = pickFor(c, id, "listen", lang, list.state === "failed" || list.state === "no-address" || !models.length ? null : models);
-  return p ? { model: p.model, price: p.price } : null;
+  return p ? { model: p.model, price: p.price, ...(p.lang ? { lang: p.lang } : {}) } : null;
 }
 
 /** The host's transcriber: speech.listen order and keys read fresh per note, one health record for the process, usage appended. `fetch`: tests. */

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { HostArgs, HostResult, HostVerb, ManagerRecord } from "../src/host/host.types.ts";
 import type { CallbackAction, CallbackGrant, PairCandidate, TelegramCallbacks, TelegramPairing } from "../src/telegram/telegram.contracts.ts";
 import { createInbound, type InboundDeps, FORWARDED_LABEL, HELP_TEXT, INBOUND_PER_MIN, PUSH_ORDER_TEXT, TELEGRAM_LABEL } from "../src/telegram/telegram.inbound.ts";
@@ -213,6 +213,18 @@ describe("telegram inbound: voice notes", () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(s.pushed.map((p) => p.text)).toEqual(["The voice note took too long to read; try again or type it."]);
     expect(s.delivered).toEqual([]);
+  });
+
+  test.each([["on", 146_500], ["off", 90_000]])("with this computer %s the total time limit is %p ms", async (here, ms) => {
+    process.env.CM_LOCAL_SPEECH = here;
+    const timer = spyOn(globalThis, "setTimeout");
+    try {
+      await voiceSetup({ text: "halo", notice: null }).say("", VOICE); // 3 s of speech
+      expect(timer.mock.calls.map((c) => c[1])).toContain(ms);
+    } finally {
+      timer.mockRestore();
+      process.env.CM_LOCAL_SPEECH = "off";
+    }
   });
 
   test("no key: the plain line, nothing delivered, the note still recorded", async () => {

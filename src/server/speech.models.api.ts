@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { managersSettings } from "../config/config.managers.ts";
 import type { Config } from "../config/config.store.ts";
 import { canDo, isProviderId, providerBase, providerIds, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
-import { AUTO, speakLang, speechSettings } from "../speech/speech.config.ts";
+import { AUTO, ownLang, speakLang, speechSettings } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
 import { audioFileName, SAY, SETTINGS_PLACE, transcribe } from "../speech/speech.listen.ts";
 import { localVoice } from "../speech/speech.local.ts";
@@ -87,7 +87,7 @@ const USES: readonly UseFilter[] = ["listen", "speak", "live", "realtime", "othe
 const isUse = (v: unknown): v is UseFilter => (USES as readonly unknown[]).includes(v);
 
 /** The language a role is judged in: what the owner speaks for listening, the spoken language for speaking. */
-const langOf = (c: Config, role: SpeechRole) => (role === "listen" ? listenLang(managersSettings(c).settings.ownerLanguage) || speakLang(c) : speakLang(c));
+const langOf = (c: Config, role: SpeechRole) => (role === "listen" ? listenLang(managersSettings(c).settings.ownerLanguage) || (canDo("local", role) ? ownLang(c) : speakLang(c)) : speakLang(c));
 /** The voice a try is spoken with: on Custom and this computer one the model has, as in every other call. */
 const voiceAt = (c: Config, id: SpeechProviderId, model: string, voice: string, m: SpeechModel | undefined): string =>
   (id === "local" ? localVoice(voice) : id === "server" ? customVoice(model, voice, langOf(c, "speak"), m ? [m] : null) : voice);
@@ -200,7 +200,7 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
     const r = await transcribe(audio, mime, seconds === undefined ? {} : { seconds }, {
       order: [t.id], key: () => t.key, lang: listenLang(managersSettings(t.c).settings.ownerLanguage), // as listening itself: any other language is left to the provider
  health: new SpeechHealth(d.now), base: { [t.id]: t.base }, fetch: d.fetch, now: d.now,
-      model: async () => ({ model: t.model, price: m?.price ?? null }),
+      model: async () => ({ model: t.model, price: m?.price ?? null, lang: ownLang(t.c) }),
       usage: async (u) => {
         row = { ...u, try: true };
         await d.usage(row);

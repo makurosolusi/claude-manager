@@ -7,7 +7,7 @@ import type { OrderCap } from "../policy/policy.orders.ts";
 import type { CallbackGrant, PairCandidate, TelegramCallbacks, TelegramPairing } from "./telegram.contracts.ts";
 import { FORWARDED_LABEL, TELEGRAM_LABEL } from "./telegram.label.ts";
 import { configuredLanguage, pickLang, t } from "./telegram.lang.ts";
-import { voiceOnWords, type Listened } from "./telegram.listen.ts";
+import { listenTotalMs, voiceOnWords, type Listened } from "./telegram.listen.ts";
 import type { ProfileScreens } from "./telegram.profile.ts";
 import { isYesToAll } from "../tasks/questions.detect.ts";
 import { allNotice, answerPressed, redactShapes, type Redact } from "./telegram.questions.ts";
@@ -34,8 +34,6 @@ const HEARD_SHOWN = 300;
 const MINUTE_MS = 60_000;
 /** Bot API limit of the short text shown on a button press. */
 const TOAST_MAX = 200;
-/** Longest a voice note may take to be heard, all speech providers together. */
-export const LISTEN_TOTAL_MS = 90_000;
 
 /** The listen result, or one plain sentence why not when it takes longer than `ms`. */
 async function withinTime(p: Promise<Listened>, ms: number): Promise<Listened> {
@@ -98,7 +96,7 @@ export interface InboundDeps {
   /** A voice note as text (telegram.listen.ts); absent = voice notes are refused like other media. */
   listen?: (m: TgMessage) => Promise<Listened>;
   /** His own voice note to `managerId` turns voice replies on for Telegram; the line to tell him when that switched it, else null. */
-  /** Longest a voice note may take to be heard, all providers together (default LISTEN_TOTAL_MS). */
+  /** Longest a voice note may take to be heard, all providers together (default listenTotalMs). */
   listenTimeoutMs?: number;
   voiceNote?: (managerId: string, words: string) => Promise<string | null>;
   /** His own voice note's transcript to `managerId`, recorded so the manager hears it was spoken (voice.spoken.ts). */
@@ -242,7 +240,8 @@ export function createInbound(d: InboundDeps): TelegramInbound {
 
   /** A voice note: echoed as "Heard: …", then handled as typed text. Never a command; forwarded audio never flips voice replies. */
   async function onVoice(m: TgMessage, listen: NonNullable<InboundDeps["listen"]>, forwarded: boolean, by: string): Promise<void> {
-    const r = await withinTime(listen(m), d.listenTimeoutMs ?? LISTEN_TOTAL_MS);
+    const ms = d.listenTimeoutMs ?? listenTotalMs(m.voice?.duration);
+    const r = await withinTime(listen(m), ms);
     if ("why" in r) return d.record?.(m), say(r.why);
     d.record?.({ ...m, text: r.text });
     if (r.notice) say(r.notice);
