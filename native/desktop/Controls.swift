@@ -158,6 +158,7 @@ struct Control {
     func now(_ kind: DatePart) -> Int? { parts.first { $0.kind == kind }?.now.flatMap { Int(exactly: $0) } }
     var out = Moment(year: now(.year), month: now(.month), day: now(.day), hour: now(.hour), minute: now(.minute))
     if let hour = now(.hourOf12), let half = parts.first(where: { $0.kind == .half }), let side = half.now { out.hour = hour % 12 + (side == half.max ? 12 : 0) }
+    if parts.contains(where: { $0.kind == .second && $0.now == nil }) { out.hour = nil; out.minute = nil } // no time yet, whatever the others say
     return out
   }
   /// The parts of a date that has no value of its own to write. `now` is nil while a part is empty.
@@ -172,11 +173,16 @@ struct Control {
     if !found.isEmpty, found.allSatisfy({ $0.min < -noRange && $0.max > noRange }) {
       let date = read(el, kAXValueAttribute) as? Date
       let kinds = pageParts(found.map(\.now), says: found.map { string($0.el, kAXValueDescriptionAttribute) }, date: date)
-      // An empty hour or minute says 0, as one at 0 does. Only the time of the whole tells: while a part is empty it is another, mostly 12:30.
-      let c = date.map { calendar.dateComponents([.hour, .minute], from: $0) }
-      return kinds.map { zip($0, found).map { kind, part in
+      // An empty hour, minute or second says 0, as one at 0 does. Only the time of the whole tells: while a part is empty it is another, mostly 12:30. So
+      // the seconds may be the empty ones as soon as any part differs from it; to fill one that is not does no harm.
+      let c = date.map { calendar.dateComponents([.hour, .minute, .second], from: $0) }
+      func isWhole(_ kinds: [DatePart]) -> Bool {
+        func at(_ kind: DatePart) -> Int? { kinds.firstIndex(of: kind).flatMap { found[$0].now }.flatMap { Int(exactly: $0) } }
+        return c?.second == 0 && c?.minute == at(.minute) && c?.hour == at(.hour) ?? at(.hourOf12).map { $0 % 12 + (at(.half) == 1 ? 12 : 0) }
+      }
+      return kinds.map { kinds in zip(kinds, found).map { kind, part in
         let (min, max) = kind.range
-        let empty = part.now == 0 && (kind == .hour && c?.hour != 0 || kind == .minute && c?.minute != 0)
+        let empty = part.now == 0 && (kind == .hour && c?.hour != 0 || kind == .minute && c?.minute != 0 || kind == .second && !isWhole(kinds))
         return (kind, part.el, part.now.flatMap { (min...max).contains($0) && !empty ? $0 : nil }, min, max, true)
       } }
     }
@@ -485,7 +491,7 @@ extension BehindEngine {
     case .hourOf12: return want.hour.map { $0 % 12 == 0 && part.min == 1 ? 12 : $0 % 12 }
     case .minute: return want.minute
     case .half: return want.hour.map { Int($0 < 12 ? part.min : part.max) }
-    case .second: return nil
+    case .second: return want.hour != nil && part.now == nil ? 0 : nil // a page takes no time without them; those that are there stay
     }
   }
   /// WebKit tells the page `input` only while a part of the field has the focus, and `change` once it leaves, as with a person. So each part that
