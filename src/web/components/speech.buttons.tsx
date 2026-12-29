@@ -53,7 +53,8 @@ function turnOff(managerId: string): void {
 /** A press keeps the cursor where it is, in the message box too. */
 const keepFocus = (e: MouseEvent) => e.preventDefault();
 
-export function SpeechButtons() {
+/** `hear`: the browser holds the clip back; this button, with these words, takes Pause's place. */
+export function SpeechButtons({ hear }: { hear?: string }) {
   const { state, managerId } = useSpeech();
   const conv = useAppConversation();
   const replies = useVoiceReplies(managerId).view;
@@ -64,10 +65,17 @@ export function SpeechButtons() {
   const canOff = !!managerId && replies?.on === true && !(isRunning(conv) && conv.activeId === managerId);
   return (
     <div onMouseDown={keepFocus} className="flex flex-none items-center gap-1">
-      <Button size="sm" variant="ghost" className="min-w-28 sm:h-7" onClick={() => void togglePause()} title={altShiftLabel(SPEECH_PAUSE_KEY, isMac())} aria-keyshortcuts={altShiftLabel(SPEECH_PAUSE_KEY, false)}>
-        {paused ? <Play aria-hidden /> : <Pause aria-hidden className="fill-current" />}{paused ? t.goOn : t.pause}
-      </Button>
-      <Button size="sm" variant="outline" className="sm:h-7" onClick={() => void stopAllSpeech()}><Square aria-hidden className="size-3 fill-current" />{t.stop}</Button>
+      {hear ? (
+        // No handler: the press itself is the gesture that releases the sound (use.voice.seen.ts). Its own key, so that press
+        // never ends as a click on Pause, which takes its place.
+        <Button key="hear" size="sm" className="max-w-56 min-w-0 max-sm:max-w-40 sm:h-7"><Play aria-hidden /><span className="truncate">{hear}</span></Button>
+      ) : (
+        <Button key="pause" size="sm" variant="ghost" className="min-w-28 sm:h-7" onClick={() => void togglePause()} title={altShiftLabel(SPEECH_PAUSE_KEY, isMac())} aria-keyshortcuts={altShiftLabel(SPEECH_PAUSE_KEY, false)}>
+          {paused ? <Play aria-hidden /> : <Pause aria-hidden className="fill-current" />}{paused ? t.goOn : t.pause}
+        </Button>
+      )}
+      {/* Stops on the press already: that same press releases a held clip, and the bar may move before the click lands. */}
+      <Button size="sm" variant="outline" className="sm:h-7" onPointerDown={(e) => { if (e.button === 0) stopAllSpeech(); }} onClick={() => void stopAllSpeech()}><Square aria-hidden className="size-3 fill-current" />{t.stop}</Button>
       {canOff && <IconButton label={t.off} onClick={() => turnOff(managerId)}><VolumeX aria-hidden className="size-4" /></IconButton>}
     </div>
   );

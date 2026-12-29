@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { AudioLines, ChevronDown, Volume2, VolumeX, X } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
@@ -16,7 +16,7 @@ import { words } from "../../lang/lang.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 import { onSpeechChange, speechReady } from "@/lib/speech.client.ts";
 import { REPLIES_SAY, useVoiceReplies, VOICE_KEY_HREF } from "@/lib/voice.replies.ts";
-import { clipHeld, dropHeld, onClipHeld } from "@/lib/voice.browser.ts";
+import { dropHeld } from "@/lib/voice.browser.ts";
 
 /** Notes that only say voice was never set up: one calm line takes their place. */
 const NOT_SET_UP: ReadonlySet<string> = new Set([CONV_SAY.noKeys, CONV_SAY.noListenKey, CONV_SAY.noSpeakKey, MIC_SAY.noKey]);
@@ -28,16 +28,12 @@ const SAY = words(
     openVoice: "Open Settings › Voice", dismiss: "Dismiss", voice: "Voice", endConv: "End conversation", conv: "Conversation", on: "on", talk: "talk back and forth",
     replies: "Voice replies", off: "off", aloud: "on, answers are read aloud", onceSetUp: "on, once voice is set up", repliesOn: "Voice replies are on",
     more: "More ways to use your voice", moreAnd: (state: string) => `More ways to use your voice. ${state}`,
-    endTip: "End the conversation (Esc)", talkTip: "Talk: it writes what you say in the box",
-    held: "Your browser is holding the reply back. Click anywhere to hear it.",
-  },
+    endTip: "End the conversation (Esc)", talkTip: "Talk: it writes what you say in the box",  },
   {
     openVoice: "Buka Settings › Voice", dismiss: "Tutup", voice: "Suara", endConv: "Akhiri percakapan", conv: "Percakapan", on: "aktif", talk: "bicara dua arah",
     replies: "Balasan suara", off: "mati", aloud: "aktif, jawaban dibacakan", onceSetUp: "aktif, setelah suara disiapkan", repliesOn: "Balasan suara aktif",
     more: "Cara lain memakai suara", moreAnd: (state) => `Cara lain memakai suara. ${state}`,
-    endTip: "Akhiri percakapan (Esc)", talkTip: "Bicara: ucapan Anda ditulis di kotak pesan",
-    held: "Browser menahan suara jawaban. Klik di mana saja untuk mendengarnya.",
-  },
+    endTip: "Akhiri percakapan (Esc)", talkTip: "Bicara: ucapan Anda ditulis di kotak pesan",  },
 );
 
 const SetUp = ({ href }: { href: string }) => <>{REPLIES_SAY().setupText} <a href={href} className={LINK}>{REPLIES_SAY().setupLink}</a></>;
@@ -133,14 +129,10 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
   const speaks = view?.on ? (view.ready ? t.repliesOn : REPLIES_SAY().setupText) : null;
   const more = speaks ? t.moreAnd(speaks) : t.more;
   const conversation = canConverse ? { on, busy: micBusy, start: conv.start, stop: conv.stop } : undefined;
-  const held = useSyncExternalStore(onClipHeld, clipHeld, () => false);
-  const [heldClosed, setHeldClosed] = useState(false);
-  useEffect(() => { if (!held) setHeldClosed(false); }, [held]);
   const switches = { ...replies, turnOff: () => { dropHeld(); replies.turnOff(); } };
   // One note at a time: what he just did comes first.
   const note = mic.message ? { text: mic.code === "no-key" ? MIC_SAY.noKey : mic.message, href: needsKey(mic.message, mic.code) ? SPEECH_SETTINGS_HREF : null, onDismiss: mic.dismiss }
     : conv.note ? { text: conv.note, href: conv.noteHref, onDismiss: conv.dismiss }
-    : held && !heldClosed ? { text: t.held, href: null, onDismiss: () => setHeldClosed(true) }
     : view?.idle && !view.on ? { text: REPLIES_SAY().idle, href: null, onDismiss: replies.dismiss } : null;
   return (
     <span className="inline-flex min-w-0 items-center justify-end gap-1">

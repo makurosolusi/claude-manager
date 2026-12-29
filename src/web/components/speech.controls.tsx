@@ -6,6 +6,7 @@ import { raiseRegion, Toast } from "@/components/toaster.tsx";
 import { callNameOf } from "@/lib/manager.callname.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { useViewport } from "@/lib/notes.float.use.ts";
+import { clipHeld, onClipHeld } from "@/lib/voice.browser.ts";
 import { boxOf, covers, defaultAt, layoutMark, placeFor, readKeep, type Keep, type Point } from "@/lib/rec.place.ts";
 import { putReplies } from "@/lib/voice.replies.ts";
 import { pauseSpeech, resumeSpeech, useSpeech, type Speech } from "@/lib/voice.stop.ts";
@@ -19,10 +20,12 @@ const SAY = words(
   {
     region: "Voice", someone: "Your manager", speaking: (name: string) => `${name} is speaking`, paused: (name: string) => `${name} is paused`,
     isOff: (name: string) => `${name} no longer reads answers aloud.`, notOff: "The voice could not be turned off. It stopped for now.", undo: "Undo",
+    hear: (name: string) => `Click to hear ${name}`, someoneWithin: "your manager",
   },
   {
     region: "Suara", someone: "Manager Anda", speaking: (name) => `${name} sedang berbicara`, paused: (name) => `${name} dijeda`,
     isOff: (name) => `${name} tidak lagi membacakan jawaban.`, notOff: "Suara tidak bisa dimatikan. Untuk sekarang suaranya berhenti.", undo: "Batalkan",
+    hear: (name) => `Klik untuk mendengar ${name}`, someoneWithin: "manager Anda",
   },
 );
 
@@ -44,17 +47,21 @@ const useHost = (): HTMLElement => useSyncExternalStore((tell) => {
   return () => { watch.disconnect(); document.removeEventListener("fullscreenchange", tell); };
 }, () => companionHost(document));
 
-/** The bar's content. */
+/** The bar's content. While the browser holds a clip back it offers the click instead of saying that somebody speaks. */
 export function SpeechBar({ speech, name }: { speech: Speech; name: string }) {
   const t = SAY();
+  const held = useSyncExternalStore(onClipHeld, clipHeld, () => false);
+  const hear = held && speech.state !== "paused" ? t.hear(name === t.someone ? t.someoneWithin : name) : undefined;
   return (
-    <div className="flex max-w-[calc(100vw-12px)] items-center gap-1 rounded-full border border-tone-info-border bg-popover py-0.5 pr-1 pl-3 text-popover-foreground shadow-lg">
+    <div className={`flex max-w-[calc(100vw-12px)] items-center gap-1 rounded-full border border-tone-info-border bg-popover py-0.5 pr-1 text-popover-foreground shadow-lg ${hear ? "pl-1" : "pl-3"}`}>
       {/* Both texts take the room of the longer one, so Pause does not move when it becomes Go on. */}
-      <span className="grid max-w-48 min-w-0 items-center pr-1 text-ui font-medium max-sm:max-w-28 max-sm:leading-tight *:col-start-1 *:row-start-1 sm:*:truncate max-sm:*:line-clamp-2">
-        <span className={speech.state === "paused" ? "invisible" : undefined}>{t.speaking(name)}</span>
-        <span className={speech.state === "paused" ? undefined : "invisible"}>{t.paused(name)}</span>
-      </span>
-      <SpeechButtons />
+      {!hear && (
+        <span className="grid max-w-48 min-w-0 items-center pr-1 text-ui font-medium max-sm:max-w-28 max-sm:leading-tight *:col-start-1 *:row-start-1 sm:*:truncate max-sm:*:line-clamp-2">
+          <span className={speech.state === "paused" ? "invisible" : undefined}>{t.speaking(name)}</span>
+          <span className={speech.state === "paused" ? undefined : "invisible"}>{t.paused(name)}</span>
+        </span>
+      )}
+      <SpeechButtons hear={hear} />
     </div>
   );
 }
