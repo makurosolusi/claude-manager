@@ -49,29 +49,32 @@ function covering(view: SpeechView, role: SpeechRole): { first: ProviderView; ot
 }
 
 const ROLES: readonly SpeechRole[] = ["listen", "speak"];
-/** This computer leads for `waiting` but has no files yet; nobody else does the job of `stuck` meanwhile. Null = nothing is waited for. */
-function waitingHere(view: SpeechView): { files: NonNullable<ReturnType<typeof filesTogether>>; stuck: SpeechRole[] } | null {
+/** This computer leads for `waiting` but has no files yet; nobody else does the job of `stuck` meanwhile; `byMac`: only this
+ * Mac's own voice speaks meanwhile. Null = nothing is waited for. */
+function waitingHere(view: SpeechView): { files: NonNullable<ReturnType<typeof filesTogether>>; stuck: SpeechRole[]; byMac: boolean } | null {
   const sets = hereOf(view)?.files;
   const waiting = ROLES.filter((r) => firstOf(view, r) === HERE && notYet(view, r));
-  const covered = (r: SpeechRole) => (r === "speak" && !!view.builtInVoice) || orderOf(view, r).some((id) => id !== HERE && usableIn(view, id) && view.providers.find((p) => p.id === id)?.status === "ready");
-  const stuck = waiting.filter((r) => !covered(r));
+  const other = (r: SpeechRole) => orderOf(view, r).some((id) => id !== HERE && usableIn(view, id) && view.providers.find((p) => p.id === id)?.status === "ready");
+  const stuck = waiting.filter((r) => !((r === "speak" && !!view.builtInVoice) || other(r)));
+  const byMac = waiting.includes("speak") && !!view.builtInVoice && !other("speak");
   const files = sets && filesTogether((stuck.length ? stuck : waiting).map((r) => sets[r]));
   if (!files) return null;
-  if (files.state === "failed") return { files, stuck };
+  if (files.state === "failed") return { files, stuck, byMac };
   // The size counts every file set this computer is still to get, also for a role someone else does meanwhile.
   const toGet = waiting.map((r) => sets[r]).filter((f) => f.state !== "failed");
   const sum = (key: "done" | "total") => toGet.reduce((n, f) => n + f[key], 0);
-  return { files: { ...files, done: sum("done"), total: sum("total") }, stuck };
+  return { files: { ...files, done: sum("done"), total: sum("total") }, stuck, byMac };
 }
 
 /** The status sentence while this computer's files are not here: what works meanwhile, then how far they are. They come by themselves, so it asks for nothing. */
-function waitingLine({ files, stuck }: NonNullable<ReturnType<typeof waitingHere>>): { state: HeroState; text: string; tone: ToneKey } {
+function waitingLine({ files, stuck, byMac }: NonNullable<ReturnType<typeof waitingHere>>): { state: HeroState; text: string; tone: ToneKey } {
   const [both, listen, speak] = [stuck.length === 2, stuck[0] === "listen", stuck[0] === "speak"];
   if (files.state === "failed") {
-    const lead = both ? "Voice doesn't work yet." : listen ? "Your managers can talk to you, but you can't talk to them yet." : speak ? "You can talk to your managers, but they can't talk back yet." : "Voice works, but not with this computer's own files yet.";
+    const talk = byMac ? "Your managers can talk with this Mac's voice for now" : "Your managers can talk to you";
+    const lead = both ? "Voice doesn't work yet." : listen ? `${talk}, but you can't talk to them yet.` : speak ? "You can talk to your managers, but they can't talk back yet." : "Voice works, but not with this computer's own files yet.";
     return { state: "failed", text: `${lead} ${filesLine(files, stuck[0] ?? "listen")}`, tone: "warning" };
   }
-  const lead = listen && !both ? "Your managers can talk to you." : speak ? "You can talk to your managers." : both ? "" : "Voice works.";
+  const lead = listen && !both ? (byMac ? "Your managers can already talk, with this Mac's voice for now." : "Your managers can talk to you.") : speak ? "You can talk to your managers." : both ? "" : "Voice works.";
   const rest = files.state === "missing" ? `This computer's files come by themselves the first time you use it (${mb(files.total)} MB).`
     : both ? `Voice starts by itself once this computer has its files: ${gotWords(files)}.`
     : listen ? `You can talk to them once this computer has its files: ${gotWords(files)}.`

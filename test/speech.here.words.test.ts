@@ -55,6 +55,26 @@ describe("the status line and what voice can do", () => {
     expect(heroLine(mac(hereView(ready(LISTEN_BYTES), missing(SPEAK_BYTES)))).text).toContain("(156 MB)");
     expect(heroLine(mac(hereView(fetching(12_000_000, LISTEN_BYTES), missing(SPEAK_BYTES)))).text).toContain("12 of 190 MB");
   });
+  const macVoice = (v: SpeechView): SpeechView => ({ ...v, builtInVoice: { only: false, lacks: null } });
+  test.each([["missing", missing(LISTEN_BYTES), missing(SPEAK_BYTES)], ["fetching", fetching(12_000_000, LISTEN_BYTES), fetching(100_000_000, SPEAK_BYTES)]] as const)(
+    "only the Mac's voice speaks while both sets are %s: the lead says so", (_state, listen, speak) => {
+      expect(heroLine(macVoice(hereView(listen, speak))).text).toStartWith("Your managers can already talk, with this Mac's voice for now. ");
+    });
+  test("another ready service speaks meanwhile: the plain lead", () => {
+    const v = patched("openrouter", { can: ["speak"], listen: null, keySaved: true, status: "ready" }, macVoice(hereView(missing(LISTEN_BYTES), missing(SPEAK_BYTES))));
+    expect(heroLine(v).text).toStartWith("Your managers can talk to you. ");
+  });
+  test("speaking files here: the plain lead", () => {
+    expect(heroLine(macVoice(hereView(missing(LISTEN_BYTES), ready(SPEAK_BYTES)))).text).toStartWith("Your managers can talk to you. ");
+  });
+  test("no Mac voice and no service: nobody is said to talk", () => {
+    const text = heroLine(hereView(missing(LISTEN_BYTES), missing(SPEAK_BYTES))).text;
+    expect(text).not.toContain("Mac");
+    expect(text).not.toContain("Your managers can");
+  });
+  test("listening files failed while only the Mac's voice speaks", () => {
+    expect(heroLine(macVoice(hereView(failed(LISTEN_BYTES), missing(SPEAK_BYTES)))).text).toBe(`Your managers can talk with this Mac's voice for now, but you can't talk to them yet. ${NO_SPACE}`);
+  });
   test("a service that works meanwhile is said to work, also on a Mac's own voice", () => {
     const v = hereView(fetching(12_000_000, LISTEN_BYTES), ready(SPEAK_BYTES), VIEW);
     expect(heroLine(v)).toMatchObject({ state: "coming", text: "Voice works. This computer is getting its own files: 12 of 34 MB." });

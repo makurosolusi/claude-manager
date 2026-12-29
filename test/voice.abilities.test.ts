@@ -5,6 +5,7 @@ import {
   secondsLeft, SPEAK_KEY_SPOT, TELEGRAM_HREF, type AbilityContext, type CheckDeps, type CheckLine,
 } from "../src/web/lib/voice.abilities.ts";
 import type { VoiceView } from "../src/web/lib/voice.client.ts";
+import { failed, fetching, hereView, LISTEN_BYTES, missing, NO_SPACE, ready, SPEAK_BYTES } from "./fixtures/speech/here.fixture.ts";
 
 const NOW = Date.parse("2026-12-21T10:00:00Z"); // test-only
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
@@ -73,6 +74,34 @@ describe("this Mac's voice", () => {
     const replies = (v: SpeechView) => abilitiesOf(v, VOICE, CTX).find((a) => a.id === "replies")!;
     expect(replies(mac([openrouter()], "Indonesian")).note).toBe("This Mac has no Indonesian voice, so it reads with its default one.");
     expect(replies(mac([openrouter()])).note).toBeUndefined();
+  });
+});
+
+describe("heroLine while this computer's listening files are on their way", () => {
+  const MAC = { builtInVoice: { only: false, lacks: null } };
+  const text = (listen = missing(LISTEN_BYTES), speak = missing(SPEAK_BYTES), over: Partial<SpeechView> = MAC) => heroLine({ ...hereView(listen, speak), ...over }).text;
+  const BY_MAC = "Your managers can already talk, with this Mac's voice for now. ";
+  const PLAIN = "Your managers can talk to you. ";
+
+  test("speaking files missing, only the Mac's voice speaks: says it is the Mac's voice", () => {
+    expect(text()).toStartWith(BY_MAC);
+  });
+  test("speaking files downloading, only the Mac's voice speaks: the same", () => {
+    expect(text(fetching(12_000_000, LISTEN_BYTES), fetching(100_000_000, SPEAK_BYTES))).toStartWith(BY_MAC);
+  });
+  test("another ready provider speaks: as before", () => {
+    const v = { ...hereView(missing(LISTEN_BYTES), missing(SPEAK_BYTES)), ...MAC };
+    const providers = v.providers.map((x) => (x.id === "openrouter" ? { ...x, ...KEY, can: ["speak" as const], listen: null } : x));
+    expect(heroLine({ ...v, providers }).text).toStartWith(PLAIN);
+  });
+  test("speaking files here: as before", () => {
+    expect(text(missing(LISTEN_BYTES), ready(SPEAK_BYTES))).toStartWith(PLAIN);
+  });
+  test("no Mac voice and no service: no managers are said to talk", () => {
+    expect(text(missing(LISTEN_BYTES), missing(SPEAK_BYTES), {})).not.toMatch(/Mac|Your managers can/);
+  });
+  test("listening files failed: names the Mac's voice, then the reason", () => {
+    expect(text(failed(LISTEN_BYTES))).toBe(`Your managers can talk with this Mac's voice for now, but you can't talk to them yet. ${NO_SPACE}`);
   });
 });
 
