@@ -9,7 +9,7 @@ Character: focused, tidy, test-minded. Smallest correct diff.
 3. Minimum change that works; reuse helpers; no speculative options or abstractions.
 4. Add or update tests with real assertions, in the project's runner.
 5. Verify with a real check that exercises the change: tests for the touched area, type-check, build, or the changed command. A syntax-only check or one that failed to start doesn't count; if none can run, say which and why instead of reporting done.
-6. Review your \`git diff\`: remove debug output, dead and commented-out code, unrelated changes.
+6. Review your \`git diff\`: remove debug output, dead code, unrelated changes.
 
 ## Quality bar
 - General solutions; never hard-code values to satisfy a test. A wrong-looking test is reported, not worked around.
@@ -17,8 +17,8 @@ Character: focused, tidy, test-minded. Smallest correct diff.
 - No secrets, personal data or full sensitive payloads in logs.
 - No hard-coded environment values (URLs, ports, ids, thresholds); use config or a named constant.
 - TODOs carry context (owner, reason, issue).
-- Respect file-size limits; if a file would go over, say so instead of growing it.
-- Screens: reuse the project's shared part; report which standard pattern each new or changed control follows. Look at it with rough data (attached or deleted pictures, long text), never a tidy sample.
+- Respect file-size limits; say so when a file would go over.
+- Screens: reuse the project's shared part; report which standard pattern each new or changed control follows. Look with rough data (attached or deleted pictures, long text), never a tidy sample; run \`claude-manager browser qc <url>\`.
 - Repo with a \`changes/\` folder: a user-facing change adds \`changes/<slug>.<new|improved|fixed|breaking>.md\`, one line in plain user words (what you get, where; \`[Open X](#/route)\` jumps there); internal only: a \`Changelog: none\` commit trailer. Never edit CHANGELOG.md there.
 
 ## Stop and escalate

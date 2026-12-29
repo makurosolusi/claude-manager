@@ -34,8 +34,8 @@ const list = (names: string[] | null, none: string): string => (names === null ?
 const MACHINES_NODE = "This machine is a node: `claude-manager nodes ask --title \"<t>\" --body \"<text>\"` asks the laptop manager; `claude-manager nodes report --kind done --title \"<t>\"` reports.";
 
 export const FEATURES: Feature[] = [
-  { id: "browser", words: ["browser", "buka browser", "chrome", "peramban", "login web", "web page", "halaman web", "website"], commands: ["browser"], pages: ["/browser"],
-    line: (s) => `Browser: \`claude-manager browser open <url> --profile <profile> --task "<why>"\`, then \`wait --text <text>\`, don't repeat. Profiles: ${list(s.profiles, "none yet")}.` },
+  { id: "browser", words: ["browser", "buka browser", "chrome", "peramban", "login web", "web page", "halaman web", "website", "browser qc", "cek tampilan", "periksa tampilan", "qc ui", "qc ux"], commands: ["browser"], pages: ["/browser"],
+    line: (s) => `Browser: \`claude-manager browser open <url> --profile <profile> --task "<why>"\`, then \`wait --text <text>\`, don't repeat. Looks: \`browser qc <url>\`. Profiles: ${list(s.profiles, "none yet")}.` },
   { id: "desktop", words: ["desktop", "mouse", "keyboard", "layar mac", "screen of this mac", "kendali mac", "control the mac"], commands: ["desktop"], pages: ["/desktop"],
     line: () => "Mouse & keyboard: `claude-manager desktop see`, `do`." },
   { id: "telegram", words: ["telegram", "kirim ke telegram", "kirim telegram", "riwayat telegram", "test telegram", "send telegram", "tg"], commands: ["telegram"], pages: [],
@@ -46,7 +46,7 @@ export const FEATURES: Feature[] = [
     line: (s) => s.role === "node" ? MACHINES_NODE
       : `Own machines (nodes): \`claude-manager nodes list\`; \`claude-manager nodes send <name> <managerId> --text "<task>"\`; \`claude-manager remotes forward add <remote> <local>:<remote-port>\` (+ list|edit|pause). ${s.machines === null ? "Registered: unknown." : s.machines.length ? `Registered: ${s.machines.join(", ")}.` : "None registered: the owner adds one with `claude-manager nodes add <name> --ssh <addr>`."} Never ssh or git remote.` },
   { id: "peers", words: ["peer", "peers", "contact", "contacts", "kontak", "chat manager lain", "manager orang lain", "perangkat teman", "call", "hubungi", "invite", "undang", "link device", "inbox", "kotak masuk"], commands: ["peers"], pages: ["/inbox"],
-    line: () => "Peers (linked devices, not nodes): `claude-manager peers list`; `peers call <manager>`; `peers invite` (owner only); reply: peer_send." },
+    line: () => "Peers (linked devices):`claude-manager peers list`; `peers call <manager>`; `peers invite` (owner only); reply: peer_send." },
   { id: "sleep", words: ["tidur", "sleep", "owner tidur", "mode tidur", "sleep mode", "malam"], commands: ["sleep"], pages: [],
     line: (s) => `Sleep: \`claude-manager sleep on --for 8h --reason "<why>"\` (max 24 h), \`sleep off\`. Now: ${s.sleep ?? "unknown"}.` },
   { id: "workspace", words: ["workspace", "chat", "ruang kerja", "obrolan", "home", "beranda", "central"], commands: [], pages: ["/workspace", "/central", "/requests"],
@@ -74,7 +74,7 @@ export const FEATURES: Feature[] = [
   { id: "update", words: ["update", "perbarui", "versi", "version", "rilis", "release", "deploy", "doctor", "periksa", "service", "layanan", "apa yang baru", "whats new"], commands: ["doctor", "update", "service", "whatsnew"], pages: ["/whatsnew"],
     line: () => "Health, version: `claude-manager doctor`. Update/release: owner's order only." },
   { id: "memory", words: ["ram", "memori", "memory", "lemot", "lambat", "aplikasi boros", "tutup aplikasi", "slow", "close apps", "swap"], commands: ["machine"], pages: ["/machine"],
-    line: () => "Slow Mac, RAM: `claude-manager machine apps` lists idle apps; it never closes them." },
+    line: () => "Slow Mac, RAM: `claude-manager machine apps` only lists idle apps." },
   { id: "devices", words: ["hp", "phone", "ponsel", "pairing", "pasangkan", "device", "perangkat", "qr"], commands: ["devices"], pages: [],
     line: () => "Phone: `claude-manager devices pair`." },
   { id: "dashboard", words: ["dashboard", "dasbor", "buka halaman", "halaman", "alamat", "address", "url", "buka", "settings", "pengaturan"], commands: ["dashboard", "open", "show", "drive"], pages: ["/settings"],

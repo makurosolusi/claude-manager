@@ -1,0 +1,1 @@
+**A lighter browser for your agents.** A browser without a window now starts without extensions and background services: about a fifth less memory and half the processor time while idle, and pages look the same. [Open Browser](#/browser)
