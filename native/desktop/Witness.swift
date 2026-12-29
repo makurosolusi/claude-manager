@@ -42,6 +42,12 @@ extension Witness {
     title = own.flatMap { $0.title.isEmpty ? nil : $0.title } // empty also without the permission
     windows = Set(all.filter { $0.pid == pid }.map(\.id))
   }
+  /// The same after a step, when the owner can have gone to another desktop or put the program away: neither its window that went with that nor the windows
+  /// that are there instead say anything then.
+  init(after all: [Win], _ id: CGWindowID, _ pid: pid_t, isAway: () -> Bool) {
+    let now = Witness(all, id, pid)
+    self = now.windowThere == false && isAway() ? Witness() : now
+  }
 }
 
 /// One ledger for each of the last windows. Belongs to the work queue.
@@ -102,6 +108,8 @@ struct Subject {
 /// The macOS calls the reader needs, so that a test can stand in for them.
 struct WitnessCalls {
   var windows: () -> [Win] = drawn
+  /// Whether a window that is not drawn is there still, only on another desktop, hidden or minimised.
+  var isAway: (CGWindowID, pid_t) -> Bool = { id, pid in isPutAway(Pin(pid: pid, windowId: id), all: world.places.all(), hasDesktop: world.places.keeps) }
   /// `.invalidUIElement` once the element is gone.
   var role: (AXUIElement) -> (AXError, String?) = {
     #if CM_TRIAL
@@ -217,8 +225,8 @@ final class Watched {
     try check()
     let all = calls.windows()
     if first { drawn = Set(all.map(\.id)) }
-    var w = Witness(all, of.window, of.pid)
-    if w.windowThere == false { return w }
+    var w = first ? Witness(all, of.window, of.pid) : seen(all)
+    if !all.isEmpty, w.windowThere != true { return w }
     if case .copy = want { w.clipboard = calls.clipboard() }
     let picture = wantsPicture ? Beside { [calls, of] in try calls.tiles(of.window, $0) } : nil
     readElements(&w, first: first)
@@ -229,12 +237,16 @@ final class Watched {
     return w
   }
 
+  /// A window whose element is gone is away no more, though macOS may list it for a while.
+  private func seen(_ all: [Win]) -> Witness {
+    Witness(after: all, of.window, of.pid) { calls.isAway(of.window, of.pid) && of.el.flatMap { el in ask { calls.role(el).0 } } != .invalidUIElement }
+  }
   /// The look for a window that comes late: macOS alone is asked what is drawn, and a sheet is a window there too. No menu and no help tag counts, since
   /// one can come up under a pointer that only rests.
   private func late() throws -> Witness {
     try check()
     let all = calls.windows()
-    var w = Witness(all, of.window, of.pid)
+    var w = seen(all)
     if w.windows != nil {
       let new = all.filter { !drawn.contains($0.id) && $0.layer < menuLayer && ($0.pid == of.pid || isPanelOfIt($0, among: all)) }
       w.windows = before.windows.map { $0.union(new.map(\.id)) }

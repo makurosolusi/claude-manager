@@ -85,19 +85,29 @@ func realURL(_ told: AnyObject?) -> URL? {
   guard let url = told as? NSURL, url.isFileReferenceURL() else { return told as? URL }
   return url.filePathURL
 }
+/// What a thing tells of its file. `gone`: a reference that leads nowhere any more, which is not the same as telling nothing.
+enum Address {
+  case url(URL), gone
+  init?(_ told: AnyObject?) {
+    if let url = realURL(told) { self = .url(url) } else if told is NSURL { self = .gone } else { return nil }
+  }
+}
 /// The file or folder that something in a window of Finder or on the desktop stands for. In a list its row may tell it only in a part.
-func itemURL(_ el: AXUIElement, _ calls: PlaceCalls = world.places) -> URL? {
+func itemAddress(_ el: AXUIElement, _ calls: PlaceCalls = world.places) -> Address? {
   for e in ancestors(el, max: 5) {
     let role = calls.value(e, kAXRoleAttribute) as? String ?? ""
     if listRoles.contains(role) || [kAXScrollAreaRole, kAXWindowRole, kAXApplicationRole].contains(role) { return nil }
-    if let url = realURL(calls.value(e, kAXURLAttribute)) { return url }
+    if let address = Address(calls.value(e, kAXURLAttribute)) { return address }
     if role == kAXRowRole {
-      var url: URL?
-      walk([e], limit: 20, ms: 100) { url = realURL(calls.value($0.el, kAXURLAttribute)); return url == nil }
-      return url
+      var address: Address?
+      walk([e], limit: 20, ms: 100) { address = Address(calls.value($0.el, kAXURLAttribute)); return address == nil }
+      return address
     }
   }
   return nil
+}
+func itemURL(_ el: AXUIElement, _ calls: PlaceCalls = world.places) -> URL? {
+  if case let .url(url)? = itemAddress(el, calls) { return url } else { return nil }
 }
 private func isProgram(_ url: URL) -> Bool { url.pathExtension.lowercased() == "app" }
 /// A thing let go here goes into something of its own, not into the window.
