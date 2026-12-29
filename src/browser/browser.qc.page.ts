@@ -50,6 +50,8 @@ function qcPage(key: symbol, checks: QcChecks): QcPage {
   const EMPTY_MS = 2000;
   const SETTLE_MS = 1000;
   const QUIET_MS = 120;
+  /** Comes after every timer of the page that is due by now, also a "0 ms" one, which the browser holds back for up to 4 ms. */
+  const TURN_MS = 5;
   /** Less than this share of changed colours is an advert or a counter, not a theme. */
   const THEME_SHARE = 0.02;
   const root = document.documentElement;
@@ -87,13 +89,18 @@ function qcPage(key: symbol, checks: QcChecks): QcPage {
     const watch = new MutationObserver(() => void (changed = performance.now()));
     watch.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
     const start = performance.now();
+    const calm = () => performance.now() - changed >= QUIET_MS;
     try {
       for (;;) {
         await pause(20);
-        const [now, ready] = [performance.now(), document.readyState];
-        if (now - start >= (isEmpty() ? EMPTY_MS : SETTLE_MS)) return now - changed >= QUIET_MS;
+        const over = performance.now() - start >= (isEmpty() ? EMPTY_MS : SETTLE_MS);
         const pictures = [...document.images].every((i) => i.complete || i.loading === "lazy");
-        if (ready === "complete" && pictures && now - changed >= QUIET_MS && !isEmpty()) return true;
+        if (calm() && (over || (document.readyState === "complete" && pictures && !isEmpty()))) {
+          // While the thread is blocked the time passes too, and this look may run before what the page has waiting.
+          await pause(TURN_MS);
+          if (calm()) return true;
+        }
+        if (over) return false;
       }
     } finally {
       watch.disconnect();

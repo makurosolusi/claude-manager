@@ -38,6 +38,8 @@ const dialogText = `<p style="color:#ccc">Pale words in front</p><button>Accept 
 /** Sends itself on by script once it is there. */
 const leaves = (to: string) => `${head()}<p>Going</p><script>addEventListener("load",()=>setTimeout(()=>{location.href=${to}},150))</script>`;
 
+const BLOCK = "const block=(ms)=>{for(const end=performance.now()+ms;performance.now()<end;);};";
+
 const PAGES: Record<string, string> = {
   "/photo-light": hero(LIGHT_PHOTO),
   "/photo-dark": hero(DARK_PHOTO),
@@ -63,6 +65,9 @@ const PAGES: Record<string, string> = {
   "/long": `${head()}${repeat(6000, (i) => `<p>Row ${i} <a href="#r${i}">link ${i}</a> <button>Do ${i}</button></p>`)}`,
   "/empty": "",
   "/busy": `${head()}<main><p id="n">0</p></main><script>let n=0;setInterval(()=>{document.getElementById("n").textContent=++n},20)</script>`,
+  // blocks its thread longer than a page must be still, and changes only in the turn after
+  "/blocks": `${head()}<main><p id="n">0</p></main><script>${BLOCK}let n=0;const go=()=>{block(200);setTimeout(()=>{document.getElementById("n").textContent=++n;setTimeout(go,0)},0)};go()</script>`,
+  "/latelist": `${head()}<main><p>Words</p></main><script>${BLOCK}addEventListener("load",()=>setTimeout(()=>{block(300);setTimeout(()=>document.querySelector("main").insertAdjacentHTML("beforeend",'<p style="color:#ccc;background:#fff">Late list</p>'),0)},100))</script>`,
 };
 
 export function startQcPages(): { url: string; stop(): Promise<void> } {

@@ -166,6 +166,14 @@ describe.skipIf(!chrome)("browser qc (real Chrome)", () => {
     expect(refused.err).toContain("REFUSED");
   }, SLOW_MS);
 
+  test("a page that blocks its own thread is not taken for a still one", async () => {
+    const one = ["--sizes", "phone", "--theme", "light"];
+    expect((await check("/blocks", ...one)).restless).toBe(true);
+    const late = await check("/latelist", ...one);
+    expect(late.restless).toBe(false);
+    expect(late.findings.map((f) => [f.kind, f.text])).toEqual([["contrast", "Late list"]]);
+  }, SLOW_MS);
+
   /** What is said on one screen with its picture, line by line, without the picture's own two lines. */
   const told = async (path: string, ...args: string[]) => {
     const r = await qc([`${site.url}${path}`, "--sizes", "phone", "--theme", "light", ...args]);

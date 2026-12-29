@@ -140,7 +140,7 @@ async function dispatch(verb: string, rest: string[], args: string[], use: Brows
     case "list": return list(use);
     case "close": return close(rest, use);
     case "shot": return runShot(rest, use, usage);
-    case "qc": return runQcCommand(rest, use, usage);
+    case "qc": return runQcCommand(rest, use);
     case "record": return runRecord(rest, use, usage);
     case "downloads": return runDownloads(rest, use, usage);
     case "wait": return runWait(rest, use, usage);

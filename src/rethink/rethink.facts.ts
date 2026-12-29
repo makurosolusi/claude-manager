@@ -20,7 +20,7 @@ const NOT_HIS = /^\s*(?:<|\[claude-manager\])/;
 const NOT_RIGHT = "Not right yet";
 /** The words of a press and the same words as a message, this close together, are one. */
 const SAME_PRESS_MS = 10 * 60_000;
-const IN_WORKTREE =/^(.*?)\/\.claude\/worktrees\/[^/]+\//;
+const IN_WORKTREE = /^(.*?)\/\.claude\/worktrees\/[^/]+\//;
 
 export const NO_FACTS: Facts = { request: null, words: [], rounds: [], openedAt: 0 };
 

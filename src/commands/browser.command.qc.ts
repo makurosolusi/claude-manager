@@ -43,8 +43,8 @@ async function sessionFor(url: string | undefined, named: string | undefined, io
   return { id: sessionIdArg(named ?? defaultSession(io.caller, url === undefined), io.caller, "qc"), open: url };
 }
 
-/** `browser qc`: checks a page at every size in light and dark, names what is wrong and leaves one picture of it all. The third argument is the error with the whole help of `browser`, which is too long here. */
-export async function runQcCommand(args: string[], io: BrowserIo, _wholeHelp?: unknown): Promise<number> {
+/** `browser qc`: checks a page at every size in light and dark, names what is wrong and leaves one picture of it all. */
+export async function runQcCommand(args: string[], io: BrowserIo): Promise<number> {
   const o = readArgs(args);
   const start = performance.now();
   const { id, open } = await sessionFor(o.url, o.session, io);
