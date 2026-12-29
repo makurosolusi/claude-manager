@@ -91,10 +91,11 @@ private func ownButton(of window: AXUIElement, _ attribute: String, _ identifier
   }
 }
 
-/// What has the keyboard now is a sheet that hangs on this window, straight or on a sheet of it, and the window is still drawn where it was.
-/// Never the other way round: a sheet covers what it hangs on. Either of the two may say so first, as a new sheet is not listed for a moment.
+/// What has the keyboard now is a sheet that hangs on this window, straight or on a sheet of it, and the window is still drawn. It may
+/// slide or grow yet, since no pointer goes there. Never the other way round: a sheet covers what it hangs on. Either of the two may say so first, as a
+/// new sheet is not listed for a moment.
 func isSheet(_ front: Front, on window: Front, _ calls: PlaceCalls) -> Bool {
-  guard front.host == window.host, calls.drawn().contains(where: { $0.id == window.id && $0.pid == window.host && near($0.frame, window.frame) }) else { return false }
+  guard front.host == window.host, calls.drawn().contains(where: { $0.id == window.id && $0.pid == window.host }) else { return false }
   var up = front.window
   for _ in 0..<sheetsDeep {
     guard calls.value(up, kAXRoleAttribute) as? String == kAXSheetRole, let parent = axElement(calls.value(up, kAXParentAttribute)) else { break }
@@ -120,6 +121,10 @@ private let readsNs: UInt64 = 300_000_000, typedNs: UInt64 = 1_000_000_000, turn
 private let dimAlpha: CGFloat = 0.4
 /// The files of a folder come in after the sheet has gone, so the button must have stood as it is for this long.
 private let standsNs: UInt64 = 300_000_000
+/// How long nothing at all must be chosen before that says something: what is chosen goes away before the next thing is.
+private let absentNs: UInt64 = 1_000_000_000
+/// How long the keyboard may be elsewhere while a window or a sheet of it is still arriving.
+private let arrivesNs: UInt64 = 1_000_000_000
 /// Of more chosen things in one list no more are read.
 private let chosenMax = 100
 
@@ -151,15 +156,17 @@ final class PanelStep {
     }
     guard try stands(isOn) else { throw cannot }
     if let was {
-      var now: Choice = ([], false), said = Says.nothing
-      /// Where nothing is said, a button that came on did so for the path; one that was on before can be on for what was chosen then.
+      var now: Choice = ([], false), said = Says.nothing, since: UInt64?
+      /// Only the asked file says yes at once. Where nothing is said for a while, a button that came on did so for the path; one that was on before can be on
+      /// for what was chosen then.
       func isForIt() -> Bool {
         now = chosen(); said = says(now.items, since: was, of: path)
-        return said == .asked || said == .nothing && (!wasOn || isEntered(path, from: was, to: now))
+        since = said == .nothing && (!wasOn || isEntered(path, from: was, to: now)) ? since ?? nowNs() : nil
+        return said == .asked || since.map { nowNs() - $0 >= absentNs } == true
       }
       if !isForIt() {
-        guard try comes(turnsOnNs, isForIt) else {
-          throw said == .another || said == .nothing && now.items.contains { $0.file != nil } ? cannot : Refused(.helper, "The Open window does not show which file is chosen, so its button was not pressed.")
+        guard try comes(turnsOnNs + absentNs, isForIt) else {
+          throw said == .another ? cannot : Refused(.helper, "The Open window does not show which file is chosen, so its button was not pressed.")
         }
         guard try stands(isOn) else { throw cannot }
       }
@@ -221,7 +228,7 @@ final class PanelStep {
       if try comes(readsNs, { reads(field, text) && until() }) { return }
     }
     if !hasKeys(field) { try check(); _ = calls.set(field, kAXFocusedAttribute, kCFBooleanTrue) }
-    guard try comes(readsNs, { hasKeys(field) }) else { throw changed }
+    guard try comes(arrivesNs, { hasKeys(field) }) else { throw changed }
     let still = { [self] in guard hasKeys(field) else { throw changed } }
     try keys("key", "cmd+a", still)
     try keys("type", text, still)
@@ -250,7 +257,16 @@ final class PanelStep {
   private func focus() -> AXUIElement? { axElement(calls.value(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute)) }
   private func hasKeys(_ field: AXUIElement) -> Bool { focus().map { CFEqual($0, field) } == true }
   private func keys(_ verb: String, _ what: String, _ still: @escaping () throws -> Void) throws {
-    try send(verb, what) { [self] in try still(); began = true }
+    var isOut = false
+    try arrived({ !isOut }) { try send(verb, what) { [self] in try still(); began = true; isOut = true } }
+  }
+  /// Looks again for a while when the screen is not as it was: the window or its sheet may still be arriving. What stays changed is refused. `again`: false
+  /// once a part of it went out.
+  private func arrived(_ again: () -> Bool = { true }, _ look: () throws -> Void) throws {
+    let end = nowNs() + arrivesNs
+    while true {
+      do { return try look() } catch let e as Refused where e.code == .changed && again() && nowNs() < end { try pause(50, check) }
+    }
   }
 
   // MARK: the default button
@@ -258,8 +274,9 @@ final class PanelStep {
   private func isOn() -> Bool { panel.button(calls).map { boolean(calls.value($0, kAXEnabledAttribute)) == true } == true }
 
   /// One thing that is chosen, in a column, among the files or in the sidebar. `name`: as the panel shows it, read only where no address is told.
+  /// `isAmongFiles`: the sidebar is an outline of one column, and the files in a list have more.
   private struct Chosen {
-    let item: AXUIElement, list: (el: AXUIElement, role: String), address: Address?, name: String?
+    let item: AXUIElement, list: AXUIElement, isAmongFiles: Bool, address: Address?, name: String?
     var file: URL? { if case let .url(url)? = address, url.isFileURL { return url } else { return nil } }
     var isGone: Bool { if case .gone? = address { return true } else { return false } }
   }
@@ -272,9 +289,10 @@ final class PanelStep {
       guard [kAXListRole, kAXOutlineRole, kAXTableRole].contains(e.role) else { return true }
       let all = [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute].lazy.map { [calls] in axElements(calls.value(e.el, $0)) }.first { !$0.isEmpty } ?? []
       if all.count > chosenMax { isWhole = false }
+      let isFiles = e.role == kAXListRole || !all.isEmpty && axElements(calls.value(e.el, kAXColumnsAttribute)).count > 1
       for item in all.prefix(chosenMax) {
         let address = itemAddress(item, calls)
-        items.append(Chosen(item: item, list: (e.el, e.role), address: address, name: address == nil ? name(of: item) : nil))
+        items.append(Chosen(item: item, list: e.el, isAmongFiles: isFiles, address: address, name: address == nil ? name(of: item) : nil))
       }
       return true
     }
@@ -293,13 +311,15 @@ final class PanelStep {
       return c.name.map { name in !was.items.contains { old in old.name.map { folded($0) == folded(name) } ?? old.file.map { isName(name, of: $0.path) } ?? false } } == true
     }
     // A dead reference, or more than one thing in the same list.
-    if now.contains(where: \.isGone) || now.indices.contains(where: { i in now[..<i].contains { CFEqual($0.list.el, now[i].list.el) } }) { return .unclear }
+    if now.contains(where: \.isGone) || now.indices.contains(where: { i in now[..<i].contains { CFEqual($0.list, now[i].list) } }) { return .unclear }
     if now.contains(where: { $0.file != nil && isAsked($0) }) {
       // Of a folder that was asked a file in it can be chosen still, in the next column.
-      return now.contains { c in c.list.role == kAXListRole && c.file.map { lies($0, in: asked) } == true } ? .unclear : .asked
+      return now.contains { c in c.isAmongFiles && c.file.map { lies($0, in: asked) } == true } ? .unclear : .asked
     }
-    if now.contains(where: { ($0.file != nil || $0.name != nil) && !isAsked($0) && !isOnWay($0) && ($0.list.role == kAXListRole || isNew($0)) }) { return .another }
-    return was.whole && now.contains { isAsked($0) && isNew($0) } ? .asked : .nothing
+    if now.contains(where: { ($0.file != nil || $0.name != nil) && !isAsked($0) && !isOnWay($0) && ($0.isAmongFiles || isNew($0)) }) { return .another }
+    if was.whole, now.contains(where: { isAsked($0) && isNew($0) }) { return .asked }
+    // A folder on the way alone is chosen before the file is, unless its name is the one that was asked too.
+    return now.contains { $0.isAmongFiles && isOnWay($0) && $0.name.map { isName($0, of: path) } != true } ? .unclear : .nothing
   }
   /// A folder that was entered: what was chosen is not chosen any more, and nothing else is.
   private func isEntered(_ path: String, from was: Choice, to now: Choice) -> Bool {
@@ -357,7 +377,7 @@ final class PanelStep {
     let before = questions()
     var old = Witness(), now = Witness()
     old.windowThere = true
-    try still(); try check(); began = true; pressed = true
+    try arrived { try still() }; try check(); began = true; pressed = true
     _ = calls.press(button, kAXPressAction) // once: whatever it answers, what came of it is read
     let end = nowNs() + closesNs
     while true {
@@ -372,10 +392,8 @@ final class PanelStep {
 
   /// Nil while nobody says.
   private func isThere() -> Bool? {
-    let drawn = calls.drawn()
-    guard !drawn.isEmpty else { return nil }
-    // Away is not closed: the owner can have gone to another desktop, or hidden the program.
-    guard drawn.contains(where: { $0.id == id && $0.pid == pid }) else { return isPutAway(Pin(pid: pid, windowId: id), all: calls.all(), hasDesktop: calls.keeps) ? nil : false }
+    let there = calls.isThere(id, pid)
+    guard there == true else { return there }
     return CFEqual(window, panel.el) ? true : children(window)?.contains { CFEqual($0, panel.el) }
   }
 

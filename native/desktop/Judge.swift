@@ -454,6 +454,8 @@ struct Inbox {
 private let betweenNs: UInt64 = 40_000_000
 /// How long a wait for a change to stand may last, counted from the end of `effectNs`. Only pictures that keep coming late reach it.
 private let waitMostNs = 3 * Stillness.stillNs
+/// "Nothing changed" is told after so many looks, however long each takes, or once `waitMostNs` has gone by since the step.
+private let looksLeast = 3
 
 /// Why a step is not called done, in numbers and fixed words only: never a text, title or name.
 struct Why {
@@ -541,10 +543,12 @@ private extension Want {
 /// Looks at once and then again until the first proof, for `effectNs` at most; longer only while a change that is not proven may still come to stand, or
 /// what has to be reached is not. A look without a picture ends no such wait. When none of them had one, there is one more look. The ledger must have seen
 /// `before` and been told of the step. `late`: only the windows. A program can open one after the time in which anything else counts, so a step that can do
-/// that and has shown nothing at all is given until `stillNs` for it.
+/// that and has shown nothing at all is given until `stillNs` for it. On a slow Mac, where `effectNs` is over before `looksLeast` looks, both go on for longer.
 func watched(_ want: Want, _ before: Witness, left: Bool, _ ledger: inout Stillness, _ why: inout Why, now: () -> UInt64, sleep: (UInt64) throws -> Void, look: () throws -> Witness, late: () throws -> Witness) rethrows -> Verdict {
   guard left else { return .failed }
-  let end = now() + Stillness.effectNs
+  let stepped = now(), end = stepped + Stillness.effectNs
+  /// The time was over before there were enough looks.
+  var isSlow = false
   /// The changed tiles of the last picture that could be compared. Nil: there was none yet.
   var seen: [Weak]?, extra = false
   /// Something changed in one of the looks, though it may have gone back since.
@@ -573,15 +577,17 @@ func watched(_ want: Want, _ before: Witness, left: Bool, _ ledger: inout Stilln
       why.changed = tiles.shown.count; why.hidden = tiles.hidden
     }
     let isQuiet = weak.isEmpty && seen?.isEmpty != false
-    if !isQuiet { hasMoved = true }
+    if !isQuiet, began < end { hasMoved = true }
     func notYet(_ part: Weak) -> Bool { ledger.standing(part, last: end) == .notYet }
     why.standing = seen?.filter(notYet).count ?? 0
     let waits = why.standing > 0 || weak.contains(where: notYet)
-    let most = want.namesState && held != nil && want.reached(before, after) != nil ? end - Stillness.effectNs + reachMostNs : waits ? end + waitMostNs : end
-    guard over < most || began < min(due, most + reachNs) else {
+    let most = want.namesState && held != nil && want.reached(before, after) != nil ? stepped + reachMostNs : waits ? end + waitMostNs : end
+    let tooFew = verdict == .sent && !hasMoved && why.looks < looksLeast && over < stepped + waitMostNs
+    if tooFew, over >= end { isSlow = true }
+    guard over < most || began < min(due, most + reachNs) || tooFew else {
       if !extra, why.before, why.blind == why.looks { extra = true; continue }
       if verdict == .sent, !hasMoved, want.opensWindows {
-        let last = end - Stillness.effectNs + Stillness.stillNs
+        let last = isSlow ? min(over + Stillness.stillNs - Stillness.effectNs, stepped + waitMostNs) : stepped + Stillness.stillNs
         while true {
           let began = now(), after = try late()
           if let proof = [Proof.windowGone, .newWindow].first(where: { want.shows($0, before, after) }) { return .done(proof) }

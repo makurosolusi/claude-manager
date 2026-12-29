@@ -396,8 +396,8 @@ private func blindCases() {
   check("46 a late picture ends no wait that has begun", [("done, not \(one)", one.verdict == .done(.picture) && (1_600...1_800).contains(one.ms)), ("it is gone again", go(new, takes: 500, blind: { $0 == 1 }) { $0 < 200 ? [count: 1] : [:] }.verdict == .sent),
     ("no more pictures: \(all)", all.verdict == .sent && all.ms < 4_000 && all.why.standing == 1 && all.why.changed == 1 && all.why.ended == .proof), ("every second one: \(odd)", odd.verdict == .sent && odd.ms < 4_500)])
   let none = go(.proven(), takes: 500, blind: { _ in true }, list), after = go(.proven(), takes: 500, blind: { $0 == 0 }, list), late = go(new, takes: 500, blind: { $0 == 0 }, list), bare = go(.proven(), blind: { _ in false }, from: { $0.tiles = nil }, list)
-  check("47 not one picture in time", [("one more look, then sent: \(none)", none.verdict == .sent && none.why.looks == 2 && none.why.blind == 2 && none.why.ended == .picture && none.ms == 1_100), ("the extra one shows it: \(after)", after.verdict == .done(.picture)),
-    ("not where nothing is known of that place: \(late)", late.verdict == .sent && late.ms == 500 && late.why.changed == 1 && late.why.ended == .proof), ("none before the step: \(bare)", bare.verdict == .sent && bare.ms == 1_100 && !bare.why.before && bare.why.ended == .picture)])
+  check("47 not one picture in time", [("one more look, then sent: \(none)", none.verdict == .sent && none.why.looks == 4 && none.why.blind == 4 && none.why.ended == .picture && none.ms == 2_700), ("the extra one shows it: \(after)", after.verdict == .done(.picture)),
+    ("not where nothing is known of that place: \(late)", late.verdict == .sent && late.why.looks == 3 && late.ms == 1_240 && late.why.changed == 1 && late.why.ended == .proof), ("none before the step: \(bare)", bare.verdict == .sent && bare.ms == 1_100 && !bare.why.before && bare.why.ended == .picture)])
   let calm = go(.proven(), blind: { _ in false }) { _ in [:] }, ticks = go(new, blind: { _ in false }) { [clock: $0 / 100 + 1] }, flash = go(.proven(), blind: { _ in false }) { _ in [onButton: 1] }
   check("48 the numbers of a step that is only sent", [("nothing changed: \(calm)", calm.verdict == .sent && calm.ms == 1_100 && calm.why.changed == 0 && calm.why.hidden == 0 && calm.why.blind == 0 && calm.why.gapNs == ns(40) && calm.why.ended == .time),
     ("a clock: \(ticks)", ticks.verdict == .sent && ticks.why.changed == 1 && ticks.why.ended == .proof), ("only the button: \(flash)", flash.verdict == .sent && flash.why.changed == 0 && flash.why.hidden == 1 && flash.why.ended == .time)])
@@ -405,6 +405,15 @@ private func blindCases() {
   check("49 a dead button while pictures are late is never done", dead.enumerated().map { i, blind in
     ("\(i)", [go(.proven(), takes: 500, blind: blind) { _ in [:] }, go(new, takes: 500, blind: blind) { _ in [:] }, go(new, takes: 500, blind: blind) { [clock: $0 / 100 + 1] }].allSatisfy { $0.verdict == .sent })
   })
+
+  // A slow Mac: one look takes 700 ms, and what the step opens is there after 1.5 s.
+  func slow(_ takes: Int, _ world: @escaping (Int) -> Witness) -> Told { var row = Row(); return row.step(takes: { _ in takes }, world) }
+  func opens(_ at: Int) -> (Int) -> Witness { { ms in witness { if ms >= at { $0.windows = [7, 9] } } } }
+  let panel = [400, 700, 900].map { slow($0, opens(1_500)) }, nothing = [400, 700, 900].map { slow($0) { _ in witness() } }, quick = slow(0) { _ in witness() }
+  check("54 nothing changed is never told after one look", [("a window after 1.5 s: \(panel)", panel.allSatisfy { $0.verdict == .done(.newWindow) }), ("nothing at all: \(nothing)", nothing.allSatisfy { $0.verdict == .sent && $0.why.looks >= 3 && $0.ms <= 3 * Int(Stillness.stillNs / 1_000_000) && $0.why.ended == .time }),
+    ("a fast one waits no longer: \(quick)", quick.verdict == .sent && quick.ms == 1_100)])
+  let clocked = slow(700) { ms in witness { $0.tiles = tiles(ms >= 500 ? [clock: ms / 100] : [:]) } }
+  check("55 a picture that changes late on a slow Mac proves nothing", [("\(clocked)", clocked.verdict == .sent && clocked.why.ended == .proof)])
 
   struct Stopped: Error {}
   var ledger = Stillness(), why = Why(pictured: true), now = ns(1_000), n = 0, stopped = false

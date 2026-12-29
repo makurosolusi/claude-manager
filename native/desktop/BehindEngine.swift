@@ -56,6 +56,8 @@ final class BehindEngine: Background {
   private(set) var typed = 0
   /// How far a control went at once in the last step, what a scroll found, and the row that a press chose.
   var step: Double?, found: AXUIElement?, row: ListRow?
+  /// Whether the time that it set has its seconds.
+  var hasSeconds = false
   /// The clipboard words of the program, kept while the same window is worked in. Only for the work queue.
   private var known: (pid: pid_t, window: CGWindowID, words: Set<String>)?
   /// Its brake. Never asked under the lock, which `cancel` takes: it may have to wait for macOS.
@@ -80,7 +82,7 @@ final class BehindEngine: Background {
   }
 
   func send(_ deed: Deed, to aim: Aim, still: () throws -> Void, may: @escaping () throws -> Void, deadlineNs: UInt64) throws -> Bool {
-    began = false; typed = 0; step = nil; found = nil; row = nil; self.may = may
+    began = false; typed = 0; step = nil; found = nil; row = nil; hasSeconds = false; self.may = may
     do {
       switch deed {
       case .press:
