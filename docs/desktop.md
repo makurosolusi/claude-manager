@@ -27,7 +27,7 @@ macOS may later turn a permission off, or ask about Screen Recording again. The 
 
 An agent asks before it pays, sends, calls, publishes, deletes, logs in, installs or signs something; before it acts in
 System Settings, a terminal, a code editor, a launcher such as Raycast, Installer, Disk Utility, Activity Monitor or
-claude-manager itself; and when it cannot tell what a button, Enter or a shortcut will do. It also asks before it
+this app itself; and when it cannot tell what a button, Enter or a shortcut will do. It also asks before it
 
 - opens a script, an installer or a file nobody can name, by a double click, Open or cmd+O in Finder or a click in a browser's
   downloads. In your Desktop, Documents, Downloads and Library folders and on other disks only the name is looked at;
