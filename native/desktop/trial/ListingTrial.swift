@@ -19,6 +19,8 @@ private final class Tree {
   var asked: [String] = [], reads = 0, done: [String] = []
   /// Every call to the program, of any kind: what a look costs, however busy the Mac is.
   private(set) var count = 0
+  /// How many were asked for their place alone, how long each takes, and which do not tell it.
+  var places = 0, placeUs: UInt32 = 0, placeless: Set<Int> = []
 
   init(_ engine: Engine = .none) { self.engine = engine; add("AXWindow", "Trial", Self.view, in: nil) }
   @discardableResult func add(_ role: String, _ name: String, _ frame: CGRect, in up: Int? = 0, subrole: String = "", moves: Bool = false, values: [String: AnyObject] = [:]) -> Int {
@@ -57,7 +59,7 @@ private final class Tree {
       reads += 1
       if readUs > 0 { usleep(readUs) }
       let n = nodes[i]
-      return Element(fake: el, role: n.role, subrole: n.subrole, name: n.name, frame: frame(i), kids: n.kids.map(self.el), enabled: true, hint: n.hint)
+      return Element(fake: el, role: n.role, subrole: n.subrole, name: n.name, frame: placeless.contains(i) ? .zero : frame(i), kids: n.kids.map(self.el), enabled: true, hint: n.hint)
     }, value: { [self] el, name in
       count += 1
       guard let i = at(el) else { return axPid(el) == Self.program && name == kAXWindowsAttribute ? [self.el(0)] as CFArray : nil }
@@ -66,7 +68,11 @@ private final class Tree {
       if name == kAXChildrenAttribute { return nodes[i].kids.map(self.el) as CFArray }
       asked.append(name)
       return nodes[i].values[name]
-    }, frame: { [self] in count += 1; return at($0).map(frame) }, ask: { [self] el, q in
+    }, frame: { [self] el in
+      count += 1; places += 1
+      if placeUs > 0 { usleep(placeUs) }
+      return at(el).flatMap { placeless.contains($0) ? nil : frame($0) }
+    }, ask: { [self] el, q in
       count += 1
       guard engine != .none, let i = at(el), nodes[i].role == "AXWebArea" else { return nil }
       asked.append((q["AXSearchKey"] as! [String])[0])
@@ -343,6 +349,91 @@ private func labelTest(_ out: inout Json) {
   out["label place: nothing there"] = lent([]) == [:] && lent([field(box(10, 10))]) == [:]
 }
 
+/// Long lists that do not say what of them is in view, as each column of Finder.
+private func untoldTest(_ out: inout Json) {
+  let limit: UInt64 = 1_500_000_000
+  /// Columns of `n` files side by side, 21 of each in view, and a button beside them.
+  func columns(_ n: Int = 1_248, _ many: Int = 1) -> (tree: Tree, lists: [Int]) {
+    let tree = Tree(), lists = (0..<many).map { i in
+      let box = CGRect(x: i * 220, y: 0, width: 200, height: 420), area = tree.add("AXScrollArea", "", box)
+      return tree.add("AXList", "", CGRect(x: box.minX, y: 0, width: 200, height: CGFloat(n) * 20), in: area, moves: true)
+    }
+    for (i, list) in lists.enumerated() { tree.fill(list, n, in: CGFloat(i) * 220) }
+    tree.add("AXButton", "Cancel", CGRect(x: 700, y: 550, width: 80, height: 20))
+    tree.readUs = 1_000
+    return (tree, lists)
+  }
+  func rename(_ tree: Tree, _ list: Int, _ row: Int, _ name: String) { let i = tree.nodes[list].kids[row]; tree.nodes[i].name = name; tree.nodes[tree.nodes[i].kids[0]].name = name }
+  func row(_ name: String, _ tree: Tree) -> Answer { find(name, kind: "row", in: tree) }
+  func rows(_ n: Nodes) -> [String] { n.labels.filter { $0.e.role == "AXRow" }.map(\.name) }
+  let files = (0..<21).map { "File \($0)" }
+
+  for (what, answers) in [("no answer", nil), ("an empty one", [] as CFArray)] as [(String, AnyObject?)] {
+    let (tree, lists) = columns()
+    tree.nodes[lists[0]].values[kAXVisibleChildrenAttribute] = answers
+    let hit = row("File 7", tree), reads = tree.reads
+    out["long 1: \(what): a name in view is found, with 60 reads at most, not \(reads)"] = hit.hit?.name == "File 7" && reads <= 60
+    let look = tree.nodes(tree.calls)
+    out["long 1: \(what): the look is whole"] = look.whole && rows(look) == files && look.controls.map(\.name) == ["Cancel"]
+  }
+  do {
+    let (tree, lists) = columns()
+    rename(tree, lists[0], 20, "File 7")
+    let two = row("File 7", tree).refused
+    out["long 2: two in view"] = two?.message == "More than one has this name." && two?.near?.count == 2
+    rename(tree, lists[0], 20, "File 20"); rename(tree, lists[0], 900, "File 7")
+    out["long 3: one more that is scrolled away"] = row("File 7", tree).hit.map { CFEqual($0.el, tree.el(tree.nodes[lists[0]].kids[7])) } == true
+  }
+  do {
+    let (tree, _) = columns()
+    tree.readUs = 0; tree.scrolls = true
+    out["long 4: one that is only scrolled away is brought into view"] = row("File 900", tree).hit.map { $0.name == "File 900" && Tree.view.contains($0.frame) } == true && tree.done == ["AXScrollToVisible"]
+  }
+  do {
+    let (tree, lists) = columns(), list = lists[0]
+    tree.nodes[list].kids.reverse()
+    let look = tree.nodes(tree.calls)
+    out["long 5: out of order"] = look.whole && rows(look) == files.reversed() && row("File 0", tree).hit != nil
+    let (grid, those) = columns(), kids = grid.nodes[those[0]].kids
+    for (i, kid) in kids.enumerated() { for k in [kid] + grid.nodes[kid].kids { grid.nodes[k].frame = CGRect(x: i % 2 * 100, y: i / 2 * 20, width: 100, height: 20) } }
+    let all = grid.nodes(grid.calls)
+    out["long 5: two in each line"] = all.whole && rows(all) == (0..<42).map { "File \($0)" } && row("File 41", grid).hit != nil
+  }
+  do {
+    let (tree, lists) = columns(), kids = tree.nodes[lists[0]].kids
+    for (i, at) in [1_000, 1_100].enumerated() { tree.add("AXButton", "Inside \(i)", CGRect(x: 0, y: 40, width: 50, height: 20), in: kids[at]); tree.nodes[tree.nodes.count - 1].moves = false }
+    tree.placeless = [kids[1_000]]; tree.nodes[kids[1_100]].frame.size = .zero
+    out["long 6: without a place, or with an empty one, it is read"] = find("Inside 0", in: tree).hit != nil && find("Inside 1", in: tree).hit != nil && tree.nodes(tree.calls).whole
+  }
+  do {
+    let (tree, lists) = columns()
+    tree.nodes[lists[0]].values[kAXVisibleChildrenAttribute] = tree.els(0..<21, in: lists[0])
+    out["long 7: one that tells is not asked for places"] = tree.nodes(tree.calls).whole && tree.places == 1
+    let (free, _) = columns(60)
+    walk([free.el(0)], limit: .max, ms: 1_000, listing: Listing(.inView, free.calls)) { _ in true }
+    out["long 7: nor is any where all is wanted"] = free.places == 0 && free.reads == 124
+  }
+  do {
+    let (tree, _) = columns(40), look = tree.nodes(tree.calls)
+    out["long 8: a list of 40"] = tree.places == 0 && tree.asked.allSatisfy { !$0.hasPrefix("AXVisible") } && look.whole && said(look) == said(tree.nodes(tree.plain))
+  }
+  do {
+    let (tree, _) = columns()
+    tree.placeUs = 1_000; tree.readUs = 2_000
+    let no = row("File 7", tree)
+    out["long 9: slow places: not all read, so nothing is pressed"] = no.refused?.partly == true && no.took < limit && tree.places <= 401
+    let (last, those) = columns()
+    last.placeUs = 1_000; last.readUs = 500; last.nodes[those[0]].kids.reverse()
+    let far = row("File 7", last)
+    out["long 9: what was not asked in time is read, and then it is all"] = far.hit?.name == "File 7" && last.reads > 800
+    // All lists of a window share the time, else nothing is left to read with.
+    let (three, _) = columns(1_248, 3)
+    three.placeUs = 1_000; three.readUs = 2_000
+    let look = three.nodes(three.calls)
+    out["long 9: three slow lists: the look still names what it can"] = !look.whole && Array(rows(look).prefix(21)) == files && three.places <= 401
+  }
+}
+
 func listingTest() -> Never {
   var out: Json = [:]
   let second: UInt64 = 1_000_000_000
@@ -362,6 +453,7 @@ func listingTest() -> Never {
       && look.controls.map(\.name) == ["Cancel"] + (attribute == kAXVisibleRowsAttribute ? ["Date Modified"] : [])
     out["1 \(role) of 948: Cancel is the only one"] = cancel.hit?.name == "Cancel"
     if role == "AXList" {
+      tree.placeUs = 3_500 // else the places alone would tell
       let old = tree.nodes(tree.plain)
       out["1 without its answer the look says that something is missing"] = !old.whole
       tree.nodes[list].values = [:]
@@ -545,6 +637,7 @@ func listingTest() -> Never {
     lines(100, short, in: short.add("AXGroup", "", CGRect(x: 0, y: 0, width: 300, height: 400), in: view))
     out["far: children that do not tell the length"] = length(short, view).0 == 400 && comes(short)
   }
+  untoldTest(&out)
   labelTest(&out)
   print(String(decoding: try! JSONSerialization.data(withJSONObject: out, options: .sortedKeys), as: UTF8.self))
   exit(0)

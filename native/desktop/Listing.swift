@@ -22,6 +22,8 @@ extension ListingCalls {
 private let webArea = "AXWebArea", longRoles: Set<String> = [kAXListRole, kAXTableRole, kAXOutlineRole, kAXBrowserRole], longMin = 40
 /// The most a page is asked for at once.
 private let askMax = 2_500
+/// The longest a walk asks for places alone, in all its lists together: one call to each of 1,248 files was measured to take 32 ms.
+private let placeMax: UInt64 = 400_000_000
 
 /// One for each walk: it remembers what the pages in it answered.
 final class Listing {
@@ -34,6 +36,8 @@ final class Listing {
   private var open: Set<AXUIElement> = [], paged: Set<AXUIElement> = []
   /// `cut`: a page named as many as were asked for, or did not tell its frames, so there may be more. `byName`: a page was searched for a name.
   private(set) var cut = false, sawPage = false, byName = false
+  /// Spent on places alone.
+  private var placeNs: UInt64 = 0
   /// What the walk came by, for the controls that have no name of their own.
   let labels = Labels()
   init(_ wanted: Wanted, _ calls: ListingCalls = .macOS) { self.wanted = wanted; self.calls = calls }
@@ -76,7 +80,23 @@ final class Listing {
       let all = Set(axElements(calls.value(e.el, kAXRowsAttribute)))
       return ordered(e, e.kids.filter { !all.contains($0) } + rows) // the head of a table is no row
     }
-    return told(kAXVisibleChildrenAttribute).map { ordered(e, $0) }
+    return told(kAXVisibleChildrenAttribute).map { ordered(e, $0) } ?? placed(e, clip)
+  }
+
+  /// The columns of Finder do not tell what is in view, so each child is asked for its place alone. Left out is only what surely lies elsewhere:
+  /// one without a place stays, and so does each that was not asked in time.
+  private func placed(_ e: Element, _ clip: CGRect) -> [AXUIElement]? {
+    guard !clip.isInfinite else { return nil } // nothing lies outside
+    let start = nowNs()
+    var out: [AXUIElement] = [], seen = false, asked = 0
+    for kid in e.kids {
+      guard placeNs + nowNs() - start < placeMax else { break }
+      let f = calls.frame(kid) ?? .zero, drawn = f.width > 0 && f.height > 0, inView = drawn && f.intersects(clip)
+      if inView || !drawn { out.append(kid) }
+      seen = seen || inView; asked += 1
+    }
+    placeNs += nowNs() - start
+    return seen || asked < e.kids.count ? out + e.kids.dropFirst(asked) : nil
   }
 
   // MARK: web pages

@@ -189,6 +189,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
     expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
     for (let i = 1; i <= 12; i++) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
+    for (let i = 1; i <= 9; i++) expect(Object.keys(out).some((name) => name.startsWith(`long ${i}: `))).toBe(true); // lists that do not say what is in view
   }, 65_000);
 
   test("the engine for windows behind others keeps its promises, first of all that nothing goes out after a cancel", () => {
