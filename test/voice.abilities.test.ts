@@ -19,6 +19,13 @@ test("the status line while loading, and where only listening works", () => {
   expect(heroLine(MUTE)).toMatchObject({ state: "language", text: "You can talk to your managers. This computer can't speak your language yet." });
 });
 
+test("the status line names the language it can't manage", () => {
+  const none: SpeechView = { ...MUTE, cant: { listen: "language", speak: "language" }, listenReady: false };
+  expect(heroLine(MUTE, "id", "zh").text).toBe("You can talk to your managers. This computer can't speak Chinese yet.");
+  expect(heroLine(none, "zh", "ja")).toMatchObject({ state: "language", tone: "info", text: expect.stringContaining("Voice doesn't work in Chinese yet. Text works as always. It hears ") });
+  expect(heroLine(none).text).toStartWith("Voice doesn't work in your language yet.");
+});
+
 describe("factsOf", () => {
   test("who hears and speaks with their typical time and age, and this month, with no price", () => {
     const v = hereView(ready(LISTEN_BYTES), ready(SPEAK_BYTES), { monthUsd: 3, last: { listen: { id: "local", model: "Moonshine", at: ago(2), fallback: false, ms: 900 }, speak: null } },
@@ -46,17 +53,17 @@ describe("abilitiesOf", () => {
   });
   test("a language it can't hear stops the mic, conversations and voice notes; spoken replies go on", () => {
     const a = byId(deafView());
-    for (const id of ["mic", "conversation", "telegram"]) expect(a[id]!.badge).toEqual({ tone: "neutral", text: "Not in your language yet" });
+    for (const id of ["mic", "conversation", "telegram"]) expect(a[id]!.badge).toEqual({ tone: "neutral", text: "Not in this language yet" });
     expect(a.replies!.badge!.text).toBe("On in 2 chats");
   });
   test("where it can't speak, or nothing runs, spoken updates have no switch", () => {
-    expect(byId(MUTE).updates!.badge!.text).toBe("Not in your language yet");
+    expect(byId(MUTE).updates!.badge!.text).toBe("Not in this language yet");
     for (const x of abilitiesOf(CANT_VIEW, VOICE, CTX)) expect(x.badge!.text).toBe("Not on this computer");
   });
   test("Telegram status unreadable: neutral line when listening works, else what listening says", () => {
     const { telegramSetUp: _t, ...unknown } = CTX;
     expect(byId(READY_VIEW, VOICE, unknown).telegram!.badge).toEqual({ tone: "neutral", text: "Can't check Telegram right now" });
-    expect(byId(deafView(), VOICE, unknown).telegram!.badge!.text).toBe("Not in your language yet");
+    expect(byId(deafView(), VOICE, unknown).telegram!.badge!.text).toBe("Not in this language yet");
   });
   test("Telegram on by default but no bot paired: says it isn't set up and links to Settings › Notifications › Telegram", () => {
     const a = byId(READY_VIEW, VOICE, { ...CTX, telegramSetUp: false });

@@ -11,7 +11,7 @@ import { VoiceRows } from "@/components/voice.settings.tsx";
 import { ResponseSpeed } from "@/components/voice.speed.tsx";
 import { StatusLine, VoiceChecks } from "@/components/voice.status.tsx";
 import { ConnectStep, OldKeys } from "@/components/voice.step.connect.tsx";
-import { TryStep } from "@/components/voice.step.try.tsx";
+import { canTry, TryStep } from "@/components/voice.step.try.tsx";
 import { Step } from "@/components/voice.step.tsx";
 import { UseStep } from "@/components/voice.step.use.tsx";
 import type { ConfigView } from "@/lib/settings.client.ts";
@@ -94,7 +94,7 @@ export function VoiceBody({ write, config, Anchor, speech, voice, voices, now, c
   const view = speech.view;
   const v = voice.view;
   const owner = ownerOf(config);
-  const status = <Anchor id="voice-status"><StatusLine view={view} lang={owner} error={speech.error} disabled={!write} onRetry={onReload} /></Anchor>;
+  const status = <Anchor id="voice-status"><StatusLine view={view} lang={owner} spoken={v?.settings.lang ?? owner} error={speech.error} disabled={!write} onRetry={onReload} /></Anchor>;
   if (view && cantRun(view)) {
     return <div className="flex flex-col gap-8">{status}<div className="rounded-lg bg-card empty:hidden"><OldKeys keys={view.oldKeys ?? []} disabled={!write} onReload={onReload} /></div></div>;
   }
@@ -112,7 +112,7 @@ export function VoiceBody({ write, config, Anchor, speech, voice, voices, now, c
           <UseStep view={view} write={write} voices={voices} config={config} lang={v ? v.settings.lang : undefined} owner={owner} onVoice={onVoice} onConfig={onConfig} onReload={onReload} onLang={(lang) => onSet("lang", lang)} />
         </Anchor>
       )}
-      {view && <Anchor id="voice-try"><TryStep view={view} write={write} voices={voices.data} /></Anchor>}
+      {view && canTry(view) && <Anchor id="voice-try"><TryStep view={view} write={write} voices={voices.data} /></Anchor>}
       <MoreFold>
         {view && <VoiceChecks view={view} disabled={!write} checking={checking} lines={lines} now={now} onTest={onTest} />}
         <Anchor id="voice-abilities">
@@ -149,6 +149,8 @@ export function VoicePage({ write, config, Anchor }: { write: boolean; config: {
   const [message, setMessage] = useState<Message | null>(null);
   const [checking, setChecking] = useState(false);
   const [lines, setLines] = useState<CheckLine[]>([]);
+  // A newer answer of the server replaces what a write or the files watch put here.
+  useEffect(() => { setLocalSpeech(null); }, [speech.data]);
   const view = localSpeech ?? speech.data;
   const voiceView = voice.data && { ...voice.data, settings: localVoice ?? voice.data.settings };
   const tgStatus = useTelegram(0).data?.status; // `telegram.enabled` is on by default, even before a bot exists

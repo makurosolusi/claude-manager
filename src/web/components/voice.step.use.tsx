@@ -14,10 +14,11 @@ import type { ModelsAnswer, ModelsState, SpeechModel } from "@/lib/speech.models
 /** Settings › General › Managers write to me in. */
 const OWNER_LANGUAGE_HREF = "#/settings/general?focus=ownerLanguage";
 
-/** The languages the speaking model in use lists, itself or by its voices; empty = not known. */
-function spokenBy(a: ModelsAnswer | undefined): { model: SpeechModel | undefined; codes: string[] } {
-  const model = a?.models.find((m) => m.provider === a.using?.id && m.id === a.using.model && m.role === "speak");
-  return { model, codes: [...new Set([...(model?.languages ?? []), ...(model?.voices ?? []).flatMap((v) => (v.lang ? [v.lang] : []))])] };
+/** The languages the speaking model in use lists (none in use: all speaking models), itself or by its voices; empty = not known. */
+export function spokenBy(a: ModelsAnswer | undefined): { codes: string[] } {
+  const speaking = a?.models.filter((m) => m.role === "speak") ?? [];
+  const used = speaking.find((m) => m.provider === a?.using?.id && m.id === a.using.model);
+  return { codes: [...new Set((used ? [used] : speaking).flatMap((m: SpeechModel) => [...(m.languages ?? []), ...(m.voices ?? []).flatMap((v) => (v.lang ? [v.lang] : []))]))] };
 }
 
 /**
@@ -35,14 +36,17 @@ export function languageNotes(lang: string | null, owner: string | null, a: Mode
 }
 
 /** The language managers' words are read in, with the languages the voices speak first. */
-export function LanguageRow({ lang, owner, models, disabled, onLang }: {
+export function LanguageRow({ lang, owner, models, disabled, mute = false, onLang }: {
   /** The saved one: null = the managers' own, undefined = not read yet. */ lang: string | null | undefined;
   /** What managers write in; null = they follow the owner's messages, undefined = not read yet. */ owner: string | null | undefined;
-  models: ModelsAnswer | undefined; disabled: boolean; onLang: (lang: string | null) => void;
+  models: ModelsAnswer | undefined; disabled: boolean; /** This computer can't speak the language. */ mute?: boolean; onLang: (lang: string | null) => void;
 }) {
   const id = useId();
   const same = `Same as managers${owner === undefined ? "" : ` (${owner ? languageName(owner) : "follows your messages"})`}`;
-  const { quiet, missing } = lang === undefined || owner === undefined ? { quiet: null, missing: null } : languageNotes(lang, owner, models);
+  const spoken = lang ?? owner;
+  const cantSpeak = `This computer can't speak ${spoken ? languageName(spoken) : "your language"} yet. Pick another language here.`;
+  const { quiet, missing } = lang === undefined ? { quiet: null, missing: null }
+    : mute ? { quiet: null, missing: cantSpeak } : owner === undefined ? { quiet: null, missing: null } : languageNotes(lang, owner, models);
   const { codes } = spokenBy(models);
   return (
     <UseRow title="Language" spot="voice-lang" line={lang === undefined ? "Loading…" : lang ? languageName(lang) : same} note={missing}>
@@ -72,7 +76,7 @@ export function UseStep({ view, write, voices, config, lang, owner, onVoice, onC
   return (
     <Step title="Your voice" hint="How your managers sound. The next words use it.">
       {speaks && <VoiceCards voices={voices} write={write} onVoice={onVoice} onRetry={onReload} />}
-      {speaks && <LanguageRow lang={lang} owner={owner} models={voices.data} disabled={!write} onLang={onLang} />}
+      <LanguageRow lang={lang} owner={owner} models={voices.data} disabled={!write} mute={cantOf(view, "speak") === "language"} onLang={onLang} />
       {!cantOf(view, "listen") && <LiveWordsRow config={config} disabled={!write} onConfig={onConfig} />}
     </Step>
   );

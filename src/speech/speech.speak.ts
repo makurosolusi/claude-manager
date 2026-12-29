@@ -32,6 +32,13 @@ export class FilesComing extends TtsError {
     this.message = why; // a whole sentence for the owner
   }
 }
+/** No voice on this computer speaks that language: nothing is broken. */
+export class CantSpeakLang extends TtsError {
+  constructor(lang: string) {
+    super("server", "no voice for the language");
+    this.message = cantSpeak(lang); // a whole sentence for the owner
+  }
+}
 /** `err`, or `FilesComing` when this computer failed because its files are not here yet. */
 export const orFilesComing = (err: TtsError, files: LocalFiles, lang: string): TtsError =>
   ((err.code === "server" || err.code === "timeout") && !files.here("speak", lang) ? new FilesComing(notHereYet("speak", files.state("speak", lang))) : err);
@@ -103,7 +110,7 @@ export function speakChain(d: SpeakDeps): SpeakChain {
       // While the files are missing or the engine rests after failures, a machine voice of that language is quicker than asking.
       const skip = !lacks && (missing || health.view("local", "").status !== "ready");
       let failed: TtsError | null = !localHere() ? new TtsError("server", SAY.cantHere)
-        : !m ? new TtsError("server", `this computer can't speak ${langName(as.lang)} yet`)
+        : !m ? new CantSpeakLang(as.lang)
         : tooLong ? new TtsError("input", `this computer speaks at most ${m.maxChars} characters at a time`) : null;
       if (m && !tooLong && !skip) {
         try {
@@ -124,7 +131,8 @@ export function speakChain(d: SpeakDeps): SpeakChain {
         } catch (err) {
           if (!(err instanceof TtsError) || o.signal?.aborted) throw err;
           d.log?.(`speech: ${err.message}`);
-          failed ??= err;
+          // A Mac voice that was there and failed is a real failure, also for a language the engine lacks.
+          failed = !failed || failed instanceof CantSpeakLang ? err : failed;
         }
       }
       note = null;

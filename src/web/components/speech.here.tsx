@@ -36,7 +36,7 @@ function FilesRow({ row, p, disabled, onView }: { row: (typeof ROWS)[number]; p:
     <div className="flex flex-col gap-2 rounded-md bg-foreground/[0.04] px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4" data-files={row.role}>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="text-sm font-medium text-foreground">{row.title} <span className="font-normal text-muted-foreground">· {row.model}</span></p>
-        {!able ? <p className="text-sm text-muted-foreground">Not in your language yet.{row.role === "listen" && ` It hears ${heardLanguages()}.`}</p>
+        {!able ? <p className="text-sm text-muted-foreground">Not in this language yet.{row.role === "listen" && ` It hears ${heardLanguages()}.`}</p>
           : files && (
             <p role="status" className="text-sm tabular-nums [overflow-wrap:anywhere] text-muted-foreground">
               {files.state === "ready" && <CircleCheck aria-hidden className="mr-1 inline size-3.5 shrink-0 align-[-2px] text-tone-success-fg" />}{filesLine(files, row.role)}

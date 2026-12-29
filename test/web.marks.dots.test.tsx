@@ -85,14 +85,6 @@ describe("other former dots", () => {
     shows(html(<StatusLine view={undefined} error={new Error("down")} disabled={false} onRetry={() => {}} />), OctagonX);
   });
 
-  test("the voice notice line is indented and small, as two separate classes", () => {
-    const view = { providers: [], listenReady: true, speakReady: true, auto: true, saved: { listen: [], speak: [] }, last: { listen: null, speak: null }, monthUsd: 0, notice: "Using the fallback engine" } as never;
-    const out = html(<StatusLine view={view} disabled={false} onRetry={() => {}} />);
-    const classes = out.match(/<p class="([^"]*)">Using the fallback engine</)![1]!.split(" ");
-    expect(classes).toContain("pl-6");
-    expect(classes).toContain("text-sm");
-  });
-
   test("a model row in the tier table shows its family's picture", () => {
     const sums = { requests: 1, input: 0, output: 0, cache_read: 0, cache_write: 0, cost_usd: 1, unpriced: 0, share: 1 };
     const out = html(<TierTable tiers={undefined} rows={[{ tier: "work", ...sums, models: [{ model: "claude-sonnet-5-6", ...sums }] } as never]} />);

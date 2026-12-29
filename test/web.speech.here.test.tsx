@@ -7,6 +7,7 @@ import { press, installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 import { LiveWordsRow, liveWordsShown } from "../src/web/components/live.preview.row.tsx";
 import { VoiceBody, VoicePage } from "../src/web/components/voice.page.tsx";
 import { OldKeys } from "../src/web/components/voice.step.connect.tsx";
+import { spokenBy } from "../src/web/components/voice.step.use.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { settingItems } from "../src/web/lib/palette.settings.ts";
 import type { SpeechView } from "../src/web/lib/speech.client.ts";
@@ -20,9 +21,10 @@ const noop = () => {};
 const Anchor = ({ id, children }: { id: string; children: ReactNode }) => <div id={`setting-${id}`}>{children}</div>;
 const config = (settings: Record<string, unknown>) => ({ etag: "1", local: true, settings: Object.entries(settings).map(([key, value]) => ({ key, value })) }) as never;
 const voice = { settings: { enabled: true, where: "auto", awayMin: 5, maxPerHour: 6, whenPresent: false, baseUrl: "", model: "m", voice: "F2", lang: null }, status: { running: true, timing: [] } } as never;
-interface Over { write?: boolean; error?: Error; owner?: string; voices?: ModelsState }
-const page = (view: SpeechView | undefined, { write = true, error, owner, voices = { data: spoken(), error: undefined } }: Over = {}) => renderToStaticMarkup(
-  <VoiceBody write={write} config={config({ "speech.livePreview": true, ownerLanguage: owner })} Anchor={Anchor} speech={{ view, error }} voice={{ view: voice, error: undefined }} voices={voices} now={0} checking={false} lines={[]} message={null}
+const withLang = (lang: string | undefined) => (lang ? { ...(voice as object), settings: { ...(voice as { settings: object }).settings, lang } } : voice) as never;
+interface Over { write?: boolean; error?: Error; owner?: string; lang?: string; voices?: ModelsState }
+const page = (view: SpeechView | undefined, { write = true, error, owner, lang, voices = { data: spoken(), error: undefined } }: Over = {}) => renderToStaticMarkup(
+  <VoiceBody write={write} config={config({ "speech.livePreview": true, ownerLanguage: owner })} Anchor={Anchor} speech={{ view, error }} voice={{ view: withLang(lang), error: undefined }} voices={voices} now={0} checking={false} lines={[]} message={null}
     telegram={{ on: true, setUp: true }} repliesOn={0} browser={{ on: false, blocked: false, set: noop }} onTest={noop} onReload={noop} onView={noop} onConfig={noop} onVoice={async () => {}} onSet={noop} />);
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replaceAll("&#x27;", "'").replace(/\s+/g, " ");
 const row = (html: string, role: string) => { const at = html.indexOf(`data-files="${role}"`); return html.slice(at, role === "listen" ? html.indexOf('data-files="speak"') : html.indexOf("<details", at)); };
@@ -101,6 +103,100 @@ describe("Settings › Voice", () => {
     const html = page(READY_VIEW, { write: false });
     expect(text(html)).toContain("This dashboard was started read-only.");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Use Female 1"|<button[^>]*aria-label="Use Female 1"[^>]*disabled=""/);
+  });
+});
+
+/** This computer can't speak the language; `listen` too when it can't hear it. */
+const muteView = (listen: "language" | null = null) => hereView(ready(LISTEN_BYTES), ready(SPEAK_BYTES),
+  { cant: { listen, speak: "language" }, listenReady: !listen, speakReady: false }, { can: listen ? [] : ["listen"], speak: null });
+const unused = () => ({ data: { ...spoken(), using: null }, error: undefined });
+const EMPTY_CARD = /rounded-lg bg-card"><\/div>/;
+
+describe("a language this computer can't manage", () => {
+  test("a voice language it can't speak: named, the Language row stays to change it, no voice cards, only the mic to try", () => {
+    const html = page(muteView(), { owner: "id", lang: "zh", voices: unused() });
+    expect(text(html)).toContain("You can talk to your managers. This computer can't speak Chinese yet.");
+    expect(html).toContain('data-spot="voice-lang"');
+    expect(text(html)).toContain("Language Chinese This computer can't speak Chinese yet. Pick another language here.");
+    expect(html).not.toContain("data-voice=");
+    expect(html).toContain('data-spot="speech-try-listen"');
+    expect(html).not.toContain('data-spot="speech-try-speak"');
+  });
+
+  test("back to the managers' language: the voice cards return and the note goes", () => {
+    const html = page(READY_VIEW, { owner: "id" });
+    expect(html).toContain("data-voice=");
+    expect(html).not.toContain("Pick another language here.");
+  });
+
+  test("a managers' language it can neither hear nor speak: said so, the Language row stays, no Try it and no empty card", () => {
+    const html = page(muteView("language"), { owner: "zh", voices: unused() });
+    expect(text(html)).toContain("Voice doesn't work in Chinese yet. Text works as always. It hears Indonesian, Malay, English, Spanish, Italian and Portuguese.");
+    expect(text(html)).not.toContain("can talk to you");
+    expect(html).toContain('data-spot="voice-lang"');
+    expect(html).not.toContain("Try it</h2>");
+    expect(html).not.toContain('id="setting-voice-try"');
+    expect(html).not.toMatch(EMPTY_CARD);
+  });
+
+  test("the voice reads in another language it can speak: only listening is missing", () => {
+    const html = page(deafView(), { owner: "zh", lang: "id" });
+    expect(text(html)).toContain("Your managers can talk to you. This computer can't hear Chinese yet.");
+    expect(html).toContain('data-spot="voice-lang"');
+    expect(html).toContain("data-voice=");
+  });
+
+  test("with no voice in use the list still knows what this computer speaks", () => {
+    expect(spokenBy(unused().data).codes).toEqual(["en", "id"]);
+    expect(spokenBy(undefined).codes).toEqual([]);
+  });
+});
+
+describe("the view the page shows", () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => { globalThis.fetch = realFetch; resetSession(); });
+  /** The whole page; `reads` answers each GET /api/speech in turn (the last one stays), `posted` every POST. */
+  async function mounted(reads: SpeechView[], posted: SpeechView, run: (box: ReturnType<typeof tinyBox>, shows: (words: string) => Promise<boolean>) => Promise<void>) {
+    const restore = installTinyDom();
+    let at = 0;
+    globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+      const path = String(input);
+      if (path === "/api/session") return Response.json({ write: true, token: "t" }); // test-only token
+      if (init?.method === "POST") return Response.json(posted);
+      if (path === "/api/speech") return Response.json(reads[Math.min(at++, reads.length - 1)]);
+      return Response.json({ error: "not in this test" }, { status: 500 });
+    }) as typeof fetch;
+    const box = tinyBox();
+    const root = createRoot(box);
+    try {
+      flushSync(() => root.render(<VoicePage write config={{ view: undefined }} Anchor={Anchor} />));
+      await run(box, async (words) => {
+        for (const end = Date.now() + 2_500; Date.now() < end; await Bun.sleep(10)) if (box.textContent?.includes(words)) return true;
+        return false;
+      });
+    } finally {
+      flushSync(() => root.unmount());
+      await Bun.sleep(10);
+      restore();
+    }
+  }
+
+  test("after a write, the server's newer answer is shown, not the write's own", async () => {
+    const before = hereView(missing(LISTEN_BYTES), ready(SPEAK_BYTES));
+    await mounted([before, READY_VIEW], hereView(failed(LISTEN_BYTES), ready(SPEAK_BYTES)), async (box, shows) => {
+      expect(await shows("Get it now")).toBe(true);
+      press(box, "Get it now");
+      expect(await shows("Ready · 34 MB")).toBe(true);
+      expect(box.textContent).not.toContain(NO_SPACE);
+    });
+  });
+
+  test("files being fetched still count up", async () => {
+    const at = (done: number) => hereView(ready(LISTEN_BYTES), fetching(done, SPEAK_BYTES));
+    await mounted([at(12_000_000), at(60_000_000)], READY_VIEW, async (_box, shows) => {
+      expect(await shows("12 of 156 MB")).toBe(true);
+      expect(await shows("60 of 156 MB")).toBe(true);
+    });
   });
 });
 

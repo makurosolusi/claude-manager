@@ -1,0 +1,1 @@
+**Heard in your computer's language.** If you never told claude-manager your language, dictation now listens in the one your computer is set to. A language this computer can't speak no longer pauses spoken updates. [Open Voice](#/settings/voice)

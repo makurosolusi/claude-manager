@@ -16,7 +16,7 @@ import { BROWSER_READY_MS, probePresence, route, type PresenceFacts } from "./vo
 import { spokenSummary, splitSentences } from "./voice.speech.ts";
 import { createTimings } from "./voice.timing.ts";
 import { SAY } from "../speech/speech.listen.ts";
-import { FilesComing, speakChain, type SpeakAs, type SpeakDeps } from "../speech/speech.speak.ts";
+import { CantSpeakLang, FilesComing, speakChain, type SpeakAs, type SpeakDeps } from "../speech/speech.speak.ts";
 import { audioType, TtsError, type TtsOptions } from "./voice.tts.ts";
 import { listenLang } from "../telegram/telegram.lang.ts";
 import { plainLang } from "./voice.plain.ts";
@@ -159,7 +159,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     try {
       return await speaker.speak(cfg, input, ttsOptions());
     } catch (err) {
-      if (!(err instanceof TtsError) || err instanceof FilesComing || !RETRIED.has(err.code) || abort.signal.aborted || d.speech?.builtIn) throw err;
+      if (!(err instanceof TtsError) || err instanceof FilesComing || err instanceof CantSpeakLang || !RETRIED.has(err.code) || abort.signal.aborted || d.speech?.builtIn) throw err;
       await Bun.sleep(T.retryMs); // one retry for a failure that may pass, when the machine has no voice of its own
       return await speaker.speak(cfg, input, ttsOptions());
     }
@@ -210,8 +210,8 @@ export function startVoice(d: VoiceDeps): VoiceHost {
       lastError = err instanceof Error ? err.message.slice(0, 200) : "voice failed";
       lastKind = err instanceof TtsError ? err.code : null;
       d.log(`voice: ${where} failed: ${lastError}`);
-      if (err instanceof FilesComing) {
-        lastKind = null; // this computer's files are on their way: nobody is at fault, so nothing is counted, paused or told
+      if (err instanceof FilesComing || err instanceof CantSpeakLang) {
+        lastKind = null; // files on their way, or a language nothing here speaks: nobody is at fault, so nothing is counted, paused or told
         return false;
       }
       const note = speaker.notice();

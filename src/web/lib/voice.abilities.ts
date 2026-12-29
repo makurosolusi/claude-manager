@@ -1,6 +1,7 @@
 import type { ToneKey } from "@/lib/color.tokens.ts";
+import { languageName } from "@/lib/languages.ts";
 import { fmtMs, getSpeech, SPEECH_API, speechError, type SpeechProviderId, type SpeechRole, type SpeechView } from "@/lib/speech.client.ts";
-import { cantHearLine, cantOf, CANT_RUN, cantRun, filesLine, filesTogether, gotWords, HERE, hereCan, hereOf, mb, notYet } from "@/lib/speech.here.ts";
+import { cantHearLine, cantOf, CANT_RUN, cantRun, filesLine, filesTogether, gotWords, HERE, heardLanguages, hereCan, hereOf, mb, notYet } from "@/lib/speech.here.ts";
 import { playClipHere } from "@/lib/voice.browser.ts";
 import { agoText, problemWords, testVoice, type VoiceTestResult, type VoiceView } from "@/lib/voice.client.ts";
 
@@ -47,16 +48,18 @@ function waitingLine({ files, stuck, byMac }: NonNullable<ReturnType<typeof wait
   return { state: "coming", text: `${lead} ${rest}`.trim(), tone: "info" };
 }
 
-/** The status sentence and its state. `lang`: what the owner speaks, null = not known. */
-export function heroLine(view: SpeechView | undefined, lang: string | null = null): Hero {
+/** The status sentence and its state. `lang`: what the owner speaks, `spoken`: what the voice reads in; null = not known. */
+export function heroLine(view: SpeechView | undefined, lang: string | null = null, spoken: string | null = null): Hero {
   if (!view) return { state: "loading", text: "Checking voice…", tone: "info" };
   if (cantRun(view)) return { state: "machine", text: CANT_RUN, tone: "info" };
   const waiting = waitingHere(view);
+  const named = (l: string | null) => (l ? languageName(l) : "your language");
   if (cantOf(view, "listen")) {
+    if (cantOf(view, "speak")) return { state: "language", text: `Voice doesn't work in ${named(lang)} yet. Text works as always. It hears ${heardLanguages()}.`, tone: "info" };
     const talk = `Your managers can talk to you${waiting?.stuck.includes("speak") ? " once this computer has its files" : ""}.`;
     return { state: "language", text: `${talk} ${cantHearLine(lang)}`, tone: "info" };
   }
-  if (cantOf(view, "speak")) return { state: "language", text: "You can talk to your managers. This computer can't speak your language yet.", tone: "info" };
+  if (cantOf(view, "speak")) return { state: "language", text: `You can talk to your managers. This computer can't speak ${named(spoken)} yet.`, tone: "info" };
   return waiting ? waitingLine(waiting) : { state: "ready", text: HERO_READY, tone: "success" };
 }
 
@@ -96,7 +99,7 @@ type Badge = NonNullable<Ability["badge"]>;
 /** The state of one role, and its files when they hold it up. */
 function roleBadge(view: SpeechView, role: SpeechRole): Badge {
   const cant = cantOf(view, role);
-  if (cant) return { tone: "neutral", text: cant === "machine" ? "Not on this computer" : "Not in your language yet" };
+  if (cant) return { tone: "neutral", text: cant === "machine" ? "Not on this computer" : "Not in this language yet" };
   const files = hereOf(view)?.files?.[role];
   if (!files || files.state === "ready" || !waitingHere(view)?.stuck.includes(role)) return READY;
   return files.state === "fetching" ? { tone: "info", text: `Getting ready · ${gotWords(files)}` } : { tone: "neutral", text: files.state === "missing" ? "Comes by itself" : "Not ready yet" };

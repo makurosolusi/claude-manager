@@ -56,7 +56,7 @@ describe("the status line and what voice can do", () => {
   test("a language it can't hear is named, with the ones it hears; unknown language: no name", () => {
     expect(heroLine(deafView(), "French").text).toBe("Your managers can talk to you. This computer can't hear French yet. It hears Indonesian, Malay, English, Spanish, Italian and Portuguese.");
     expect(heroLine(deafView())).toMatchObject({ state: "language", tone: "info", text: expect.not.stringContaining("null") });
-    expect(badges(deafView())).toMatchObject({ mic: "Not in your language yet", conversation: "Not in your language yet", telegram: "Not in your language yet" });
+    expect(badges(deafView())).toMatchObject({ mic: "Not in this language yet", conversation: "Not in this language yet", telegram: "Not in this language yet" });
   });
   test("nothing runs here: one sentence", () => {
     expect(heroLine(CANT_VIEW)).toEqual({ state: "machine", tone: "info", text: "Voice can't run on this computer. It needs 64-bit macOS, Windows, or Linux with glibc. Text works as always." });

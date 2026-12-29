@@ -42,10 +42,10 @@ export function CheckList({ lines }: { lines: readonly CheckLine[] }) {
   );
 }
 
-/** Whether voice works, in one sentence. `lang`: what the owner speaks, null = not known. */
-export function StatusLine({ view, lang = null, error, disabled, onRetry }: { view: SpeechView | undefined; lang?: string | null; error?: Error; disabled: boolean; onRetry: () => void }) {
+/** Whether voice works, in one sentence. `lang`: what the owner speaks, `spoken`: what the voice reads in; null = not known. */
+export function StatusLine({ view, lang = null, spoken = null, error, disabled, onRetry }: { view: SpeechView | undefined; lang?: string | null; spoken?: string | null; error?: Error; disabled: boolean; onRetry: () => void }) {
   const failed = !view && error;
-  const hero = heroLine(view, lang);
+  const hero = heroLine(view, lang, spoken);
   const tone = failed ? "danger" : hero.tone;
   const HeroIcon = HERO_ICON[tone] ?? Info;
   return (

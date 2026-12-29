@@ -6,6 +6,7 @@ import { markActor } from "../src/server/access.guard.ts";
 import { makeSpeechWarmModule } from "../src/server/speech.warm.api.ts";
 import type { LocalSet } from "../src/speech/local/local.pins.ts";
 import { createLocalFiles, notHereYet } from "../src/speech/local/local.ready.ts";
+import { machineLang } from "../src/speech/speech.machine.lang.ts";
 import { useTempHome } from "./test.home.ts";
 
 // What the mic asks for the moment it is pressed. The disk, the download and the engine are made up.
@@ -57,11 +58,11 @@ test("a press warms the engine in the owner's language and answers before it is 
   engine = () => new Promise(() => {}); // it never gets there
   expect(await press()).toEqual([200, "warming"]);
   owner = undefined;
+  disk.add("listen-en"); // whichever language this machine is set to, its files are there
   expect(await press()).toEqual([200, "warming"]);
   owner = "English";
-  disk.add("listen-en");
   expect(await press()).toEqual([200, "warming"]);
-  expect([warmed, fetched, lines]).toEqual([["id", "id", "en"], [], []]);
+  expect([warmed, fetched, lines]).toEqual([["id", machineLang(), "en"], [], []]);
 });
 
 test("an engine that fails is a line in the log, never an answer the page must show", async () => {
