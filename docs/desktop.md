@@ -29,12 +29,16 @@ An agent asks before it pays, sends, calls, publishes, deletes, logs in, install
 System Settings, a terminal, a code editor, a launcher such as Raycast, Installer, Disk Utility, Activity Monitor or
 this app itself; and when it cannot tell what a button, Enter or a shortcut will do. It also asks before it
 
-- opens a script, an installer or a file nobody can name, by a double click, Open or cmd+O in Finder or a click in a browser's
-  downloads. In your Desktop, Documents, Downloads and Library folders and on other disks only the name is looked at;
-- pastes files into a browser, mail, chat or a program that does not say what it is;
+- opens a script, an installer or a file nobody can name, by a double click, Open, cmd+O or cmd+down in Finder, "Open with …" in
+  Quick Look, a stack in the Dock, Spotlight or a click in a browser's downloads. An ordinary file opens without a question. In your Desktop, Documents, Downloads and Library folders and on other disks only the name is looked at;
+- pastes files into a browser, mail, chat or a program that does not say what it is, or gives it a file in an Open window, also by
+  its own button, Enter or a double click;
+- pastes, moves or drops files in Finder into a hidden folder, your Library folder or outside your own folders;
 - saves or opens a file in a hidden folder, in your Library folder or outside your own folders. Other disks, the temporary
-  folder, iCloud Drive and other cloud folders go without a question. Only the path is read: a link is not followed;
-- puts the Mac to sleep, locks it or ends a program by force from a menu.
+  folder, iCloud Drive and other cloud folders go without a question. Only the path is read: a link is not followed, but for the start disk's own name in `/Volumes`;
+- puts the Mac to sleep, locks it, logs you out or ends a program by force, from a menu or by a shortcut such as cmd+ctrl+Q.
+
+"Accept all" for cookies asks: choose "Reject all" or "Only necessary" instead, which go without a question.
 
 With the mouse and keyboard agents never touch a password manager (1Password, Bitwarden, Passwords, Keychain Access and
 others) or macOS's own permission windows, and give no Open or Save window a file in the folders of Claude Code and
@@ -137,6 +141,8 @@ The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `f
   `close`; without a title it is the window at work. When a closing window asks something, the agent reads the question
   and answers it in a step of its own.
 - `file "~/Pictures/a.png"` answers the Open or Save window in front with that file; the path begins with `/` or `~/`.
+  A path is not typed, pasted or looked up there by hand: such a step is refused. A plain file name may be typed, and a folder clicked;
+  a hidden folder or Library asks.
   In a list it waits up to 3 s for that window to come, and a file of a kind the window does not take is not chosen. Before
   a file goes to a browser, mail, chat or a program that does not say what it is, you are asked and see the path; the
   same for a file in the places named under [When it asks](#when-it-asks). One yes counts for that one file in that one window.

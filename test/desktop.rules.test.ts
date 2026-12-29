@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { readdirSync, readlinkSync } from "node:fs";
 import { withNeeds } from "../src/desktop/desktop.controls.ts";
-import { askKey, judge, neverApp, protectedApp } from "../src/desktop/desktop.gate.ts";
+import { askKey, detailOf, judge, neverApp, protectedApp } from "../src/desktop/desktop.gate.ts";
 import { pathRule } from "../src/desktop/desktop.saves.ts";
 import { parseSteps } from "../src/desktop/desktop.steps.ts";
 import type { Act, Opens, Probe, Target } from "../src/desktop/desktop.types.ts";
@@ -125,7 +126,9 @@ describe("files that run", () => {
     for (const count of [1, 2, 3] as const) {
       for (const name of ["main.py", "setup.sh", "allegro.pl", "tool.rb"]) {
         expect([name, count, verdict(click(count), on(PROGRAMS.Chrome, name, {}, { ...link, row: [name, "2 days ago"] }))]).toEqual([name, count, GO]);
-        for (const role of ["AXRow", "AXCell", "AXButton", "AXImage"]) expect([name, role, verdict(click(count), on(PROGRAMS.Chrome, name, {}, { role }))]).toEqual([name, role, { ask: "install", name }]);
+        for (const role of ["AXButton", "AXImage"]) expect([name, role, verdict(click(count), on(PROGRAMS.Chrome, name, {}, { role }))]).toEqual([name, role, { ask: "install", name }]);
+        // One click chooses it there, as in a list of files on a page.
+        for (const role of ["AXRow", "AXCell", "AXStaticText"]) expect([name, role, verdict(click(count), on(PROGRAMS.Chrome, name, {}, { role }))]).toEqual([name, role, count === 1 ? GO : { ask: "install", name }]);
       }
       for (const name of ["setup.pkg", "run.command", "x.terminal", "a.workflow", "b.scpt", "c.mobileconfig", "d.fileloc"]) expect([name, verdict(click(count), on(PROGRAMS.Chrome, name, {}, link))]).toEqual([name, { ask: "install", name }]);
     }
@@ -260,4 +263,169 @@ test("the path of a file is asked with it, and kept nowhere", async () => {
   expect(got[1]).toMatchObject({ held: { risk: "protected-app", name: "TextEdit" } });
   expect(JSON.stringify([r.rig.audits, r.rig.note, logged])).not.toContain("geheim");
   expect(r.rig.count("act")).toBe(0);
+});
+
+// The same risky result by every other road, and the daily steps that ask no more. The numbers are the cases of the brief (task #382).
+describe("every road to the same result", () => {
+  const openIn = (program: Partial<Probe>, name: string, over: Partial<Probe> = {}, t: Partial<Target> = {}) => on(program, name, { panel: { kind: "open", button: "Open" }, ...over }, t);
+  const saveIn = (name: string, over: Partial<Probe> = {}, t: Partial<Target> = {}) => on(PROGRAMS.TextEdit, name, { panel: { kind: "save", button: "Save" }, ...over }, t);
+  const type = (text: string): Act => ({ verb: "type", snap: "s", text });
+  const fill = (text: string): Act => ({ verb: "fill", snap: "s", at: { ref: 1 }, text });
+  const FIELD = { role: "AXTextField" }, ROW = { role: "AXRow" }, SEARCH = { role: "AXTextField", subrole: "AXSearchField" };
+  const FOLDER: Opens = { kind: "folder" }, NOTE: Opens = { kind: "file" }, RUN: Opens = { kind: "file", app: "run.command", runs: true };
+
+  test("1, 2: what an Open window gives a program that sends is asked at its end, by button, key and double click", () => {
+    const steps = (program: Partial<Probe>) => [
+      said(click(), openIn(program, "secret.pdf", {}, ROW)),
+      said(click(), openIn(program, "Open")),
+      said(click(), openIn(program, "Öffnen", { panel: { kind: "open", button: "", own: true } })),
+      said(key("space"), openIn(program, "Open", { panel: { kind: "open", button: "Open", own: true } })),
+      said(key("enter"), openIn(program, "files", { effect: "Open" }, { role: "AXOutline" })),
+      said(type("a\n"), openIn(program, "Search", { effect: "Open" }, SEARCH)),
+      said(key("cmd+o"), openIn(program, "files", { effect: "Open" }, { role: "AXOutline" })),
+      said(click(2), openIn(program, "secret.pdf", {}, ROW)),
+      said(click(2), openIn(program, "secret.pdf", { opens: NOTE }, FIELD)),
+    ];
+    expect(steps(PROGRAMS.Chrome)).toEqual(["go", ...Array(8).fill("send")]);
+    // Space on a button asks everywhere, as it did.
+    expect(steps(PROGRAMS.TextEdit)).toEqual(["go", "go", "go", "shortcut", ...Array(5).fill("go")]);
+    expect(verdict(click(), openIn(PROGRAMS.Chrome, "Open"))).toEqual({ ask: "send", name: "Google Chrome" });
+    // Going into a folder gives nothing; a program nobody knows sends.
+    expect(said(click(2), openIn(PROGRAMS.Chrome, "Pictures", { opens: FOLDER }, ROW))).toBe("go");
+    expect(said(key("cmd+down"), openIn(PROGRAMS.Chrome, "files", { opens: FOLDER, effect: "Open" }, ROW))).toBe("go");
+    expect(said(key("cmd+down"), openIn(PROGRAMS.Chrome, "files", { effect: "Open" }, ROW))).toBe("send");
+    expect(said(click(), openIn({ app: "New", bundleId: "org.new.app" }, "Open"))).toBe("send");
+    for (const [a, p] of [[click(), openIn(PROGRAMS.Chrome, "Cancel")], [key("esc"), openIn(PROGRAMS.Chrome, "files", {}, ROW)], [click(2), openIn(PROGRAMS.Chrome, "Search", {}, SEARCH)], [type("report"), openIn(PROGRAMS.Chrome, "Search", {}, SEARCH)], [type(".pdf"), openIn(PROGRAMS.Chrome, "Search", {}, SEARCH)], [click(1, { button: "right" }), openIn(PROGRAMS.Chrome, "Library", {}, ROW)]] as const) expect([a, said(a, p)]).toEqual([a, "go"]);
+  });
+
+  test("3: a file is saved under a typed name, and a path by hand is refused with a sentence that names `file`", () => {
+    expect([said(type("Report"), saveIn("Save As:", {}, FIELD)), said(fill("Report 2.pdf"), saveIn("Save As:", {}, FIELD)), said(click(), saveIn("Save")), said(key("enter"), saveIn("Save As:", { effect: "Save" }, FIELD))]).toEqual(["go", "go", "go", "go"]);
+    const refused: Act[] = [type("~/.ssh/x"), type("/etc/hosts"), type("~"), type(" ~root"), fill("a/b"), type("Library/LaunchAgents"), key("/"), key("shift+`"), key("cmd+shift+g"), key("cmd+shift+."), key("cmd+v"), key("cmd+alt+shift+v"), choose("Edit", "Paste"), choose("Edit", "Tempel")];
+    for (const p of [saveIn("Save As:", {}, FIELD), openIn(PROGRAMS.Chrome, "files", {}, ROW)]) {
+      for (const a of refused) {
+        const yes = new Set([askKey(A, a, p)]);
+        expect([a, judge(a, p, yes, A)]).toEqual([a, { refuse: "bad-input", what: expect.stringContaining('file "~/') }]);
+        if (a.verb === "type") expect(JSON.stringify(verdict(a, p))).not.toContain(a.text === "~" ? "~root" : a.text);
+      }
+    }
+    expect(verdict(click(), saveIn("Paste", {}, { role: "AXMenuItem" }))).toMatchObject({ refuse: "bad-input" });
+    // Outside of such a window all of it is as before.
+    expect([said(type("~/x"), on(PROGRAMS.TextEdit, "text", {}, { role: "AXTextArea" })), said(key("cmd+v"), on(PROGRAMS.TextEdit, "text", {}, { role: "AXTextArea" }))]).toEqual(["go", "go"]);
+  });
+
+  test("a hidden folder or Library is asked about in such a window, by its name or its path", () => {
+    for (const name of ["Library", "library", ".ssh", "Perpustakaan"]) {
+      for (const count of [1, 2] as const) expect([name, verdict(click(count), saveIn(name, {}, ROW))]).toEqual([name, { ask: "protected-app", name: "TextEdit" }]);
+      expect(said(click(), saveIn("", {}, { role: "AXCell", row: [name, "Folder"] }))).toBe("protected-app");
+      expect(said({ verb: "pick", snap: "s", at: { ref: 1 }, rows: [name] }, saveIn("Where:", {}, { role: "AXPopUpButton" }))).toBe("protected-app");
+      expect(said(key("enter"), saveIn(name, { effect: "Save" }, ROW))).toBe("protected-app");
+    }
+    const at = (path: string) => said(click(), saveIn("Mediathek", { paths: [path] }, ROW));
+    expect([at("~/Library/LaunchAgents"), at("/Library/Fonts"), at("~/.config"), at("~/Documents"), at("/Applications"), at("~/Library/Mobile Documents/com~apple~CloudDocs/a")]).toEqual(["protected-app", "protected-app", "protected-app", "go", "go", "go"]);
+    // The keys chose it, so the button shows it only by its path.
+    expect(said(click(), saveIn("Save", { paths: ["~/Library/LaunchAgents"] }))).toBe("protected-app");
+    expect([said(type(".zshrc"), saveIn("Save As:", {}, FIELD)), said(click(), saveIn("...", {}, { role: "AXButton" })), said(click(), saveIn("Library card", {}, ROW))]).toEqual(["protected-app", "go", "go"]);
+  });
+
+  test("4: files put into a folder that programs run from are asked about in Finder", () => {
+    const AGENTS = "~/Library/LaunchAgents", DOCS = "~/Documents";
+    const roads: [string, Act, Partial<Probe>, Partial<Target>][] = [
+      ["paste", key("cmd+v"), { pastes: "files", effect: "Paste Item" }, ROW], ["paste of an older helper", key("cmd+v"), {}, ROW], ["paste in the menu", choose("Edit", "Paste Item"), { pastes: "files" }, {}],
+      ["paste by right click", click(), { pastes: "files" }, { role: "AXMenuItem", name: "Tempel Item" }],
+      ["move", key("cmd+alt+v"), {}, ROW], ["move by its command", key("cmd+alt+shift+v"), { effect: "Move Item Here" }, ROW], ["move in the menu", choose("Edit", "Move 2 Items Here"), {}, {}], ["move by right click", click(), {}, { role: "AXMenuItem", name: "Pindahkan Item ke Sini" }],
+      ["drop", drag, { to: target("", { role: "AXScrollArea" }) }, ROW], ["drop from elsewhere", drag, { to: target("", { role: "AXScrollArea" }), end: { pid: 2, windowId: 9, app: "Finder", bundleId: "com.apple.finder", title: "x" } }, ROW],
+    ];
+    for (const [road, a, over, t] of roads) {
+      const at = (more: Partial<Probe>) => on(PROGRAMS.Finder, "a.plist", { effect: "Paste Item", ...over, ...more, ...(over.end && more.title !== undefined ? { end: { ...over.end, title: more.title } } : {}) }, t);
+      expect([road, said(a, at({ paths: [AGENTS] }))]).toEqual([road, "protected-app"]);
+      expect([road, said(a, at({ paths: [DOCS], title: "Library" }))]).toEqual([road, "go"]);
+      expect([road, said(a, at({ paths: ["~/.claude/x"] }))]).toEqual([road, "never"]);
+      for (const title of ["LaunchAgents", "LaunchDaemons", "StartupItems", "Library", ".config", "/Users/x/Library/LaunchAgents"]) expect([road, title, said(a, at({ title }))]).toEqual([road, title, "protected-app"]);
+      expect([road, said(a, at({ title: "Documents" }))]).toEqual([road, "go"]);
+      const p = at({ paths: [AGENTS] }), v = verdict(a, p);
+      expect(JSON.stringify([v, detailOf(a, p)])).not.toContain("LaunchAgents");
+    }
+    expect(said(drag, on(PROGRAMS.Finder, "a.plist", { to: target("LaunchAgents", ROW) }, ROW))).toBe("protected-app");
+    expect(said(drag, on(PROGRAMS.Finder, "a.plist", { to: target("", { role: "AXCell", row: ["LaunchAgents", "Folder"] }) }, ROW))).toBe("protected-app");
+    // The name of a file is pasted into its field as text.
+    expect(said(key("cmd+v"), on(PROGRAMS.Finder, "name", { title: "Library", effect: "Paste" }, FIELD))).toBe("go");
+  });
+
+  test("5: a name in /Volumes that is only a link to the start disk is judged as /", () => {
+    const start = (name: string) => name === "macintosh hd", at = (path: string) => pathRule(path, start);
+    for (const path of ["/Volumes/Macintosh HD/opt/x", "/Volumes/macintosh hd/opt/x", "/Volumes/Macintosh HD", "/Volumes/Macintosh HD/../opt/x", "/Volumes/Macintosh HD/Volumes/Macintosh HD/opt/x", "/System/Volumes/Data/Volumes/Macintosh HD/opt/x", "/Volumes/USB/../Macintosh HD/opt", "/Volumes/Macintosh HD/System/Volumes/Data/opt/x", "/Volumes/USB/.x"]) expect([path, at(path)]).toEqual([path, "ask"]);
+    for (const path of ["/Volumes/USB/x", "/Volumes/Macintosh HD/Volumes/USB/x", "/Volumes/Macintosh HD/private/tmp/x", "/Volumes/Macintosh HD 2/opt/x"]) expect([path, at(path)]).toEqual([path, "go"]);
+    expect(pathRule("/Volumes/no such disk/x")).toBe("go");
+  });
+  test.skipIf(process.platform !== "darwin")("5: the start disk of this Mac is found in /Volumes itself", () => {
+    const names = readdirSync("/Volumes", { withFileTypes: true }).filter((e) => e.isSymbolicLink() && readlinkSync(`/Volumes/${e.name}`) === "/").map((e) => e.name);
+    for (const name of names) expect(pathRule(`/Volumes/${name}/opt/x`)).toBe("ask");
+  });
+
+  test("6: a script is asked about on its name, in Quick Look and in a stack of the Dock", () => {
+    expect([said(click(2), on(PROGRAMS.Finder, "run.command", {}, FIELD)), said(click(2), on(PROGRAMS.Finder, "run", { opens: RUN }, FIELD)), said(click(2), on(PROGRAMS.Finder, "note.txt", { opens: NOTE }, FIELD)), said(click(), on(PROGRAMS.Finder, "run.command", {}, FIELD))]).toEqual(["install", "install", "go", "go"]);
+    const look = (name: string, title: string, over: Partial<Probe> = {}) => said(click(), on({ ...PROGRAMS.Finder, title }, name, over));
+    expect([look("Open with Terminal", "run"), look("Open with Script Editor", "run.command"), look("Buka dengan Terminal", "run"), look("Open with Xcode", "run", { opens: RUN })]).toEqual(["install", "install", "install", "install"]);
+    expect([look("Open with Preview", "photo.png"), look("Open with Preview", "photo.png", { opens: NOTE }), look("Share", "run.command", { opens: RUN })]).toEqual(["go", "go", "send"]);
+    const stack = (name: string, over: Partial<Probe> = {}, t: Partial<Target> = {}) => said(click(), on({ app: "Dock", bundleId: "com.apple.dock", title: "" }, name, { where: "dock", ...over }, { role: "AXButton", ...t }));
+    expect([stack("run", { opens: RUN }), stack("run", { opens: { kind: "other" } }), stack("run.command"), stack("todo.py", {}, { role: "AXStaticText" })]).toEqual(["install", "install", "install", "install"]);
+    expect([stack("note.txt", { opens: NOTE }), stack("Pictures", { opens: FOLDER }), stack("Open in Finder")]).toEqual(["go", "go", "go"]);
+  });
+
+  test("7, 8: what is known and runs nothing opens without a question, from Finder, Spotlight and the Dock", () => {
+    const down = (opens?: Opens) => said(key("cmd+down"), on(PROGRAMS.Finder, "files", { opens }, { role: "AXOutline" }));
+    expect([down(FOLDER), down(NOTE), down({ kind: "program", app: "Pages", bundleId: "com.apple.iWork.Pages" })]).toEqual(["go", "go", "go"]);
+    expect([down(RUN), down({ kind: "other", runs: true }), down({ kind: "other" }), down({ kind: "file", app: "run.sh" }), down()]).toEqual(["install", "install", "shortcut", "shortcut", "shortcut"]);
+    expect(said(key("cmd+down"), on(PROGRAMS.TextEdit, "files", { opens: NOTE }, { role: "AXOutline" }))).toBe("shortcut");
+    const spotlight = { ...PROGRAMS.TextEdit, owner: { pid: 7, app: "Spotlight", bundleId: "com.apple.Spotlight" } };
+    const dock = (name: string, opens?: Opens) => said(click(), on({ app: "Dock", bundleId: "com.apple.dock", title: "" }, name, { where: "dock", opens }, { role: "AXDockItem", subrole: "AXDocumentDockItem" }));
+    const found = (opens?: Opens) => said(key("enter"), on(spotlight, "Spotlight Search", { opens }, FIELD));
+    // Two chosen rows come as "other", none as nothing.
+    expect([found(NOTE), found(RUN), found({ kind: "other" }), found()]).toEqual(["go", "enter", "enter", "enter"]);
+    expect([said(click(), on(spotlight, "note.txt", { opens: NOTE }, ROW)), said(click(), on(spotlight, "run.sh", { opens: NOTE }, ROW))]).toEqual(["go", "enter"]);
+    expect([dock("note.txt", NOTE), dock("run.sh", RUN), dock("run.sh", NOTE), dock("note.txt")]).toEqual(["go", "protected-app", "protected-app", "protected-app"]);
+  });
+
+  test("a tab opens by one click whatever it is called, and a refusal of cookies needs no answer", () => {
+    for (const name of ["Comment", "Book", "Call", "Delete account", "setup.pkg"]) {
+      for (const t of [{ role: "AXTab" }, { role: "AXRadioButton", subrole: "AXTabButton" }]) expect([name, said(click(), on(PROGRAMS.Safari, name, {}, t))]).toEqual([name, "go"]);
+      expect([name, said(click(), on(PROGRAMS.Safari, name))]).not.toEqual([name, "go"]);
+    }
+    for (const name of ["Reject all", "Only necessary", "Tolak semua", "Hanya yang diperlukan"]) expect([name, said(click(), on(PROGRAMS.Safari, name))]).toEqual([name, "go"]);
+    expect(said(click(), on(PROGRAMS.Safari, "Accept all"))).toBe("sign");
+  });
+
+  test("the shortcuts that lock the Mac, end a program or log out ask as their menu items do", () => {
+    for (const keys of ["cmd+ctrl+q", "ctrl+cmd+q", "cmd+alt+esc", "cmd+alt+shift+esc", "cmd+shift+q", "cmd+alt+shift+q"]) {
+      for (const effect of [undefined, "Tomorrow"]) expect([keys, said(key(keys), on(PROGRAMS.TextEdit, "text", { effect }, { role: "AXTextArea" }))]).toEqual([keys, "protected-app"]);
+    }
+    expect(verdict(key("cmd+f5"), on(PROGRAMS.TextEdit, "text", { effect: "Force Quit…" }))).toMatchObject({ ask: "protected-app" });
+    expect(said(key("cmd+q"), on(PROGRAMS.TextEdit, "text", { effect: "Quit TextEdit" }))).toBe("go");
+  });
+
+  test("the previews of the code editors are protected as the editors are", () => {
+    for (const [id, app] of [["com.microsoft.VSCodeInsiders", ""], ["dev.zed.Zed-Preview", ""], ["", "Visual Studio Code - Insiders"], ["", "Zed Preview"]] as const) expect([id, app, protectedApp(id, app)]).toEqual([id, app, true]);
+  });
+
+  test("9: a yes for Open serves no other window, folder or file", () => {
+    const p = openIn(PROGRAMS.Chrome, "Open", { paths: ["~/a.pdf"], spot: "w1" }), yes = new Set([askKey(A, click(), p)]);
+    expect(judge(click(), p, yes, A)).toEqual(GO);
+    for (const over of [{ spot: "w2" }, { title: "Other" }, { paths: ["~/b.pdf"] }, { paths: ["~/a.pdf", "~/b.pdf"] }, { paths: undefined }]) expect([over, judge(click(), { ...p, ...over }, yes, A)]).toEqual([over, { ask: "send", name: "Google Chrome" }]);
+    const drop = on(PROGRAMS.Finder, "a", { paths: ["~/Library/A"], to: target("", ROW) }), once = new Set([askKey(A, drag, drop)]);
+    expect([judge(drag, drop, once, A), judge(drag, { ...drop, paths: ["~/Library/B"] }, once, A)]).toEqual([GO, { ask: "protected-app", name: "a" }]);
+  });
+
+  test("10, 11: an unreadable new field is an error, and a drag inside a page or a letter stays as it was", () => {
+    for (const over of [{ paths: "~/x" }, { paths: [1] }, { panel: { kind: "open", button: "", own: "yes" } }]) expect([over, verdict(click(), on(PROGRAMS.Finder, "x", over as never))]).toEqual([over, { refuse: "helper" }]);
+    for (const program of [PROGRAMS.Safari, PROGRAMS.TextEdit]) expect(said(drag, on({ ...program, title: "Library" }, "card", { to: target("list", { role: "AXGroup" }) }))).toBe("go");
+  });
+
+  test("the folder a paste goes into is said to nobody", async () => {
+    const r = makeRig({}), secret = "~/Library/geheim";
+    r.rig.probe = on(PROGRAMS.Finder, "files", { pastes: "files", effect: "Paste Item", paths: [secret] }, { role: "AXOutline" });
+    r.rig.on.hello = () => ({ version: "1", grants: { ax: true, screen: true }, speaks: 2 });
+    const got = await act(r, { verb: "key", snap: await see(r), keys: "cmd+v" });
+    expect(got).toMatchObject({ held: { risk: "protected-app", name: "Finder" } });
+    expect(JSON.stringify([got, r.rig.audits, r.rig.note, logged])).not.toContain("geheim");
+  });
 });

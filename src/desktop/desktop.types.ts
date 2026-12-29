@@ -29,7 +29,7 @@ export interface Owner { pid: number; app: string; bundleId: string }
 /** A program and its window. */
 export interface Front { pid: number; app: string; bundleId: string; title: string; windowId: number; owner?: Owner }
 /**
- * What a Dock icon or the chosen row of Spotlight opens; a folder opens in Finder. In Finder, also on the desktop: the item clicked twice, or the
+ * What a Dock icon, an item in a stack of the Dock or the chosen row of Spotlight opens, or what an Open window would; a folder opens in Finder. In Finder, also on the desktop: the item clicked twice, or the
  * selected ones for cmd+o, cmd+down and a menu item. runs: one of them is a program that cannot be named, a script, an installer or has no ending; `app`
  * is then that item's name. category: LSApplicationCategoryType of the program. All of it is part of the hash.
  */
@@ -92,12 +92,15 @@ export interface Probe { hash: string; around?: string; spot: string; pid: numbe
   // on: a checkbox, switch or radio button; null: mixed. Both are part of the hash.
   on?: boolean | null; enabled?: boolean;
   owner?: Owner; opens?: Opens;
-  // The program and window a drag ends in, part of the hash; missing: the window it began in. category: LSApplicationCategoryType of that program; for `file` and with `pastes`: of the program at work.
+  // The program and window a drag ends in, part of the hash; missing: the window it began in. category: LSApplicationCategoryType of that program; with `panel` and `pastes`: of the program at work.
   end?: Front; category?: string;
   // Only for cmd+v and a menu item Paste, part of the hash: the clipboard holds files.
   pastes?: "files";
-  // Only for `file`, part of the hash: the Open or Save window in front and its default button; missing: there is none.
-  panel?: { kind: "open" | "save"; button: string };
+  // For every step in it, part of the hash: the Open or Save window in front and its default button; missing: there is none. own: the target is that button.
+  panel?: { kind: "open" | "save"; button: string; own?: true };
+  // Part of the hash: the folder a paste, move or drop in Finder goes into, and in an Open or Save window what is chosen or pressed there. Missing: not
+  // known. For the rules and the yes key only: never log, store or show it.
+  paths?: string[];
   /** Set by the server, never by the helper: the place it was looked at in. Missing: the window in front. */
   where?: Zone | "behind" }
 export type Risk = "pay" | "send" | "publish" | "delete" | "login" | "install" | "sign" | "protected-app" | "unnamed" | "enter" | "shortcut";

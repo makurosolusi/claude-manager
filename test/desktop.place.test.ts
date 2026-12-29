@@ -282,19 +282,19 @@ describe("the Dock and the menu bar", () => {
     expect(m.r.rig.last("find")).toMatchObject({ pid: 1 });
   });
 
-  test("7: a program agents may not use is not opened; the Trash, a file and quitting are asked; a right click goes", async () => {
+  test("7: a program agents may not use is not opened; the Trash, a script and quitting are asked; a file and a right click go", async () => {
     const m = mac([MAIL], {
-      Keys: { ...icon("Keys"), opens: opens(GUARD.app, GUARD.bundleId) }, Trash: icon("Trash", { subrole: "AXTrashDockItem", trash: true }), "a.pdf": { ...icon("a.pdf"), opens: { kind: "file" } },
+      Keys: { ...icon("Keys"), opens: opens(GUARD.app, GUARD.bundleId) }, Trash: icon("Trash", { subrole: "AXTrashDockItem", trash: true }), "a.pdf": { ...icon("a.pdf"), opens: { kind: "file" } }, "a.sh": { ...icon("a.sh"), opens: { kind: "file", app: "a.sh", runs: true } },
       TextEdit: { ...icon("TextEdit"), opens: opens("TextEdit", "com.apple.TextEdit") }, Quit: { target: target("Quit", { role: "AXMenuItem" }) },
     });
     const came: Record<string, string> = {};
-    for (const line of [`click "Keys" in dock`, `click "Trash" in dock`, `click "a.pdf" in dock`, `click "Quit" in dock`, `right "TextEdit" in dock`]) {
+    for (const line of [`click "Keys" in dock`, `click "Trash" in dock`, `click "a.pdf" in dock`, `click "a.sh" in dock`, `click "Quit" in dock`, `right "TextEdit" in dock`]) {
       came[line] = reason(await work(m, line));
       const { ask } = m.r.broker.view();
       if (ask) m.r.broker.answer(ask.id, false);
     }
-    expect(Object.values(came)).toEqual(["never", "held", "held", "held", "ok"]);
-    expect(m.acted).toEqual(["dock: TextEdit"]);
+    expect(Object.values(came)).toEqual(["never", "held", "ok", "held", "held", "ok"]);
+    expect(m.acted).toEqual(["dock: a.pdf", "dock: TextEdit"]);
   });
 
   test("8: inside Control Centre the id decides, whatever the name", async () => {
@@ -340,11 +340,12 @@ describe("keys that belong to a panel", () => {
     expect(m.r.rig.last("find")).toMatchObject({ pid: 2 });
   });
 
-  test("9: Enter there asks for a file or when it is not known, and never opens what agents may not use", () => {
+  test("9: Enter there asks for a file that runs or when it is not known, and never opens what agents may not use", () => {
     const enter = (o?: Probe["opens"]) => judge({ verb: "key", snap: "s", keys: "enter" }, probeOf("", { ...field, owner: SPOTLIGHT, ...(o ? { opens: o } : {}) }), new Set(), A);
     expect(enter(opens("Notes", "com.apple.Notes"))).toEqual({ go: true });
     expect(enter({ kind: "folder" })).toEqual({ go: true });
-    for (const o of [{ kind: "file" as const }, { kind: "other" as const }, { kind: "program" as const }, undefined]) expect([o, enter(o)]).toEqual([o, expect.objectContaining({ ask: "enter" })]);
+    expect(enter({ kind: "file" })).toEqual({ go: true });
+    for (const o of [{ kind: "file" as const, app: "a.sh", runs: true as const }, { kind: "other" as const }, { kind: "program" as const }, undefined]) expect([o, enter(o)]).toEqual([o, expect.objectContaining({ ask: "enter" })]);
     expect(enter(opens(GUARD.app, GUARD.bundleId))).toEqual({ refuse: "never" });
   });
 

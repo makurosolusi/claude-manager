@@ -21,13 +21,13 @@ const NEVER_APPS = new Set([
 const PROTECTED_IDS = [
   "com.apple.systempreferences", "com.apple.terminal", "com.googlecode.iterm2", "dev.warp.warp-stable", "net.kovidgoyal.kitty", "com.mitchellh.ghostty",
   "org.alacritty", "io.alacritty", "com.github.wez.wezterm", "co.zeit.hyper", "org.tabby",
-  "com.microsoft.vscode", "com.vscodium", "com.todesktop.230313mzl4w4u92", "com.exafunction.windsurf", "dev.zed.zed", "com.sublimetext", "com.apple.dt.xcode", "com.jetbrains", "com.google.android.studio",
+  "com.microsoft.vscode", "com.microsoft.vscodeinsiders", "com.vscodium", "com.todesktop.230313mzl4w4u92", "com.exafunction.windsurf", "dev.zed.zed", "dev.zed.zed-preview", "com.sublimetext", "com.apple.dt.xcode", "com.jetbrains", "com.google.android.studio",
   "com.apple.scripteditor2", "com.apple.automator", "com.apple.shortcuts", "com.raycast", "com.runningwithcrayons",
   "com.apple.installer", "com.apple.diskutility", "com.apple.activitymonitor",
 ];
 const PROTECTED_APPS = new Set([
   "system settings", "system preferences", "terminal", "iterm2", "warp", "kitty", "ghostty", "alacritty", "wezterm", "hyper", "tabby",
-  "code", "visual studio code", "vscodium", "cursor", "windsurf", "zed", "sublime text", "xcode", "android studio",
+  "code", "visual studio code", "visual studio code - insiders", "vscodium", "cursor", "windsurf", "zed", "zed preview", "sublime text", "xcode", "android studio",
   "intellij idea", "intellij idea ce", "pycharm", "pycharm ce", "webstorm", "phpstorm", "goland", "clion", "rider", "rubymine", "rustrover", "datagrip",
   "script editor", "automator", "shortcuts", "raycast", "alfred", "alfred 5", "installer", "disk utility", "activity monitor",
 ]);

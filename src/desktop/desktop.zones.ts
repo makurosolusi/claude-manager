@@ -1,4 +1,5 @@
-import { aboutOf, isMenuClick, isPlainClick, NEWLINE_RE, parseKeys } from "./desktop.gate.ts";
+import { aboutOf, isMenuClick, isPlainClick, nameOf, NEWLINE_RE, parseKeys } from "./desktop.gate.ts";
+import { runsByName } from "./desktop.starts.ts";
 import type { Act, Front, Opens, Probe, Target, Verdict } from "./desktop.types.ts";
 import { tidy } from "./desktop.words.ts";
 
@@ -15,11 +16,20 @@ export const inSpotlight = (p: Probe): boolean => keysIn(p) === SPOTLIGHT_ID;
 export const isDockIcon = (t: Target): boolean => kind(t.role) === "dockitem" || kind(t.subrole).endsWith("dockitem");
 export const isMenuBarIcon = (t: Target): boolean => kind(t.role) === "menubaritem" || kind(t.subrole) === "menuextra";
 
+/** A tab says what it shows, not what it does. Many are drawn as radio buttons. */
+export const isTab = (t: Target): boolean => kind(t.role) === "tab" || kind(t.subrole) === "tabbutton";
 export const isMenuItem = (t: Target): boolean => kind(t.role) === "menuitem";
 
 /** These put the Mac to sleep, lock it or end a program by force, in any program's menu. "Quit Safari" is that program's own. */
 const ENDING_RE = /^(?:sleep|lock screen|force quit|tidur(?:kan)?|kunci layar|paksa keluar)[ .]*$/i;
 export const isEndingItem = (act: Act, t: Target): boolean => (act.verb === "choose" || (act.verb === "click" && isMenuItem(t))) && ENDING_RE.test(aboutOf(act, t));
+
+/** The shortcuts of macOS itself for that and for logging out; no menu need say so. */
+const ENDING_KEYS = new Set(["cmd+ctrl+q", "alt+cmd+esc", "alt+cmd+esc+shift", "cmd+q+shift", "alt+cmd+q+shift"]);
+export function isEndingKey(act: Act, { effect }: Probe): boolean {
+  const keys = act.verb === "key" ? parseKeys(act.keys) : null;
+  return !!keys && (ENDING_KEYS.has([...keys.mods, keys.key].sort().join("+")) || ENDING_RE.test(tidy(effect ?? "")));
+}
 
 const ARROWS = new Set(["up", "down", "left", "right"]);
 /** The keys that only show another program, window, desktop or Spotlight, or move the keys there. */
@@ -31,8 +41,11 @@ export function isSwitchKey(act: Act): boolean {
   return (mods.join() === "ctrl" && ARROWS.has(key)) || (mods.join() === "fn" && key === "f11");
 }
 
-/** A program or folder that is known by name: what it opens can be judged. */
-const opensKnown = (o: Opens | undefined): boolean => o?.kind === "folder" || (o?.kind === "program" && !!(o.app || o.bundleId));
+/** A program known by name, a folder, or a file that runs nothing: what it opens can be judged. */
+export const opensKnown = (o: Opens | undefined): boolean =>
+  !!o && !o.runs && (o.kind === "folder" || (o.kind === "file" && !runsByName(o.app ?? "")) || (o.kind === "program" && !!(o.app || o.bundleId)));
+/** The same for an icon or row, whose own name counts too. */
+const opensPlainly = (p: Probe): boolean => opensKnown(p.opens) && !(p.opens!.kind === "file" && [nameOf(p.target), ...(p.target.row ?? [])].some(runsByName));
 
 /** What a click or Enter in Spotlight opens; null: it opens nothing, the general rules decide. */
 function spotlightRule(act: Act, p: Probe): Verdict | null {
@@ -44,7 +57,7 @@ function spotlightRule(act: Act, p: Probe): Verdict | null {
   }
   if (act.verb === "type" || act.verb === "fill") return NEWLINE_RE.test(act.text) ? ask : null; // the row it would open is not there yet
   if (act.verb !== "click" || !p.opens) return null;
-  return isPlainClick(act) && !act.hold?.length && opensKnown(p.opens) ? { go: true } : ask;
+  return isPlainClick(act) && !act.hold?.length && opensPlainly(p) ? { go: true } : ask;
 }
 
 /** The parts of Control Centre that change nothing but what the owner hears and sees at once. */
@@ -64,7 +77,7 @@ function dockIconRule(act: Act, p: Probe): Verdict | null {
   if (act.verb === "click" && isMenuClick(act)) return { go: true };
   if (p.target.trash) return { ask: "delete", name };
   const plain = act.verb === "click" && isPlainClick(act) && !act.hold?.length;
-  return plain && (opensKnown(p.opens) || p.opens?.kind === "other") ? { go: true } : { ask: "protected-app", name };
+  return plain && (opensPlainly(p) || p.opens?.kind === "other") ? { go: true } : { ask: "protected-app", name };
 }
 
 /** What ends a program or the owner's session, in a menu of the Dock or the menu bar. */

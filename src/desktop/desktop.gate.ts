@@ -3,11 +3,11 @@ import { badControl, EDGES, goalOf, isAppleMenu, isControl, OLD_DASHBOARD } from
 import { fileMayLeave, mayLeave } from "./desktop.leaves.ts";
 import { POINTS_MAX, STROKES_MAX } from "./desktop.path.ts";
 import { neverApp, protectedApp } from "./desktop.programs.ts";
-import { pathRule } from "./desktop.saves.ts";
+import { intoRule, panelRule, pathByHand, pathRule } from "./desktop.saves.ts";
 import { startRule } from "./desktop.starts.ts";
 import { READ_FROM_MAX, SPEAKS, TEXT_MAX, type Act, type Agent, type AskDetail, type Hold, type Kind, type Opens, type Place, type Point, type Probe, type Target, type Verdict, type WindowOp, type Zone } from "./desktop.types.ts";
 import { isOtherRisk, isVague, riskOf, tidy } from "./desktop.words.ts";
-import { inSpotlight, isEndingItem, isSwitchKey, isUnsaidEnd, keysIn, unsaid, zoneRule } from "./desktop.zones.ts";
+import { FINDER_ID, inSpotlight, isEndingItem, isEndingKey, isSwitchKey, isTab, isUnsaidEnd, keysIn, opensKnown, unsaid, zoneRule } from "./desktop.zones.ts";
 
 export { neverApp, protectedApp };
 
@@ -325,13 +325,14 @@ function assertTarget(t: Target): void {
 }
 
 const OPENS: Record<Opens["kind"], true> = { program: true, folder: true, file: true, other: true };
-function assertPrograms({ owner, opens, end, category, panel, pastes }: { owner?: unknown; opens?: unknown; end?: unknown; category?: unknown; panel?: unknown; pastes?: unknown }): void {
+function assertPrograms({ owner, opens, end, category, panel, pastes, paths }: { owner?: unknown; opens?: unknown; end?: unknown; category?: unknown; panel?: unknown; pastes?: unknown; paths?: unknown }): void {
   if (owner !== undefined && !(isRecord(owner) && count(owner.pid) && isText(owner.app) && isText(owner.bundleId))) throw new Error("desktop probe: unreadable owner of the keys");
   if (opens !== undefined && !(isRecord(opens) && isText(opens.kind) && Object.hasOwn(OPENS, opens.kind) && [opens.app, opens.bundleId, opens.category].every((v) => v === undefined || isText(v)) && [undefined, true, false].includes(opens.runs as boolean | undefined))) throw new Error("desktop probe: unreadable program to open");
   if (end !== undefined && !(isRecord(end) && count(end.pid) && count(end.windowId) && [end.app, end.bundleId, end.title].every(isText))) throw new Error("desktop probe: unreadable end of the drag");
   if (category !== undefined && !isText(category)) throw new Error("desktop probe: unreadable category");
   if (pastes !== undefined && pastes !== "files") throw new Error("desktop probe: unreadable clipboard");
-  if (panel !== undefined && !(isRecord(panel) && (panel.kind === "open" || panel.kind === "save") && isText(panel.button))) throw new Error("desktop probe: unreadable Open or Save window");
+  if (panel !== undefined && !(isRecord(panel) && (panel.kind === "open" || panel.kind === "save") && isText(panel.button) && [undefined, true].includes(panel.own as true | undefined))) throw new Error("desktop probe: unreadable Open or Save window");
+  if (paths !== undefined && !(Array.isArray(paths) && paths.every(isText))) throw new Error("desktop probe: unreadable folder");
 }
 
 const sha256 = (v: unknown): string => createHash("sha256").update(JSON.stringify(v)).digest("hex");
@@ -362,6 +363,8 @@ export function askKey(agent: Agent, act: Act, probe: Probe): string {
   // Another program, window or element there is another drop. Without one the key is as it always was.
   const { end, to: drop } = probe;
   if (end) parts.push([end.bundleId, end.app, end.windowId, end.title, drop?.subrole ?? null, drop?.help ?? null, drop?.row ?? null, drop?.id ?? null]);
+  // The same button in another window, or with another file or folder chosen.
+  if (probe.panel || probe.paths) parts.push([probe.panel ?? null, probe.paths ?? null, probe.title]);
   if (act.verb === "file") parts.push([act.path, pathRule(act.path), probe.app, probe.title, probe.panel?.kind ?? null]);
   return sha256(parts);
 }
@@ -523,7 +526,7 @@ export const isMenuClick = (act: Extract<Act, { verb: "click" }>): boolean => ac
 function namesCount(act: Act, t: Target): boolean {
   if (act.verb === "scroll") return false;
   // In a text field a plain, double or triple click only places the caret or marks text.
-  if (act.verb === "click") return isMenuClick(act) || act.button === "middle" || act.ms !== undefined || !isTextField(t);
+  if (act.verb === "click") return isMenuClick(act) || act.button === "middle" || act.ms !== undefined || !(isTextField(t) || (isPlainClick(act) && isTab(t)));
   if (typing(act)) return NEWLINE_RE.test(act.text) || !isTextField(t);
   if (act.verb !== "key") return !isPickInList(act, t);
   const keys = parseKeys(act.keys)!, { mods, key } = keys;
@@ -580,9 +583,13 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
   if (probe.target.secure || probe.to?.secure) return { refuse: "secure" };
   if (act.verb === "hover") return { go: true }; // presses nothing
   if (probe.enabled === false) return { refuse: "disabled" };
+  const byHand = pathByHand(act, probe);
+  if (byHand) return { refuse: "bad-input", what: byHand };
   const leaves = act.verb === "fill" ? badFill(act.text, probe.target) : typing(act) ? leavesField(act.text, probe) : null;
   if (leaves) return { refuse: "bad-input", what: leaves };
   if (act.verb === "select" && !isTextField(probe.target)) return { refuse: "bad-input", what: NO_TEXT };
+  const into = intoRule(act, probe);
+  if (into === "never") return { refuse: "never" };
   const pressed = act.verb === "draw" ? notCanvas(probe.target) ?? (probe.to && notCanvas(probe.to)) : undefined;
   if (pressed) return { refuse: "bad-input", what: `Draw on a canvas, not on a ${pressed}.` };
   if (yesKeys.has(askKey(agent, act, probe))) {
@@ -597,14 +604,17 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
     return pathRule(act.path) === "go" ? { go: true } : { ask: "protected-app", name: probe.app };
   }
   if ((act.verb === "choose" && isAppleMenu(act.path)) || isEndingItem(act, probe.target)) return { ask: "protected-app", name: aboutOf(act, probe.target) };
+  if (isEndingKey(act, probe)) return { ask: "protected-app", name: tidy(probe.effect ?? "") || (act.verb === "key" ? act.keys : probe.app) };
   if (act.verb === "select") return { go: true }; // changes nothing, whatever the field is called
   // A drawing is a drag that ends on the element it began on.
   if (((act.verb === "drag" || act.verb === "draw") && probe.to?.trash) || (act.verb === "draw" && probe.target.trash)) return { ask: "delete", name: nameOf(probe.target) || "an item" };
   if (act.verb === "drag" && probe.opens?.kind === "program" && protectedApp(probe.opens.bundleId ?? "", probe.opens.app ?? "")) return { ask: "protected-app", name: nameOf(probe.target) || "an item" }; // it may run what is dropped on its icon
   if (act.verb === "drag" && mayLeave(probe)) return { ask: "send", name: nameOf(probe.target) || "an item" };
   if (probe.pastes && fileMayLeave(probe)) return { ask: "send", name: probe.app };
+  if (into === "ask") return { ask: "protected-app", name: (act.verb === "drag" && nameOf(probe.target)) || probe.app };
   if (isClearingCalculator(act, probe, lean)) return { go: true };
-  const there = zoneRule(act, probe) ?? startRule(act, probe);
+  // What an Open window is given is read by its program, not run.
+  const there = zoneRule(act, probe) ?? (probe.panel ? panelRule(act, probe) : startRule(act, probe));
   if (there) return there;
   const switches = probe.where !== "behind" && isSwitchKey(act);
   const names = !switches && namesCount(act, probe.target);
@@ -623,6 +633,8 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
     if (key === "enter") return enter(probe, held.length > 0);
     if (!held.length && DELETE_KEYS.has(key)) return isTextField(probe.target) ? { go: true } : { ask: "delete", name: nameOf(probe.target) || probe.app };
     if ((!held.length && PLAIN_KEYS.has(key)) || (mods.join() === "cmd" && EDIT_KEYS.has(key))) return { go: true };
+    // "Open" in Finder that has no menu item of its own; what runs was asked about before.
+    if (mods.join() === "cmd" && key === "down" && keysIn(probe) === FINDER_ID && opensKnown(probe.opens)) return { go: true };
     return tidy(probe.effect ?? "") ? { go: true } : { ask: "shortcut", name: act.keys };
   }
   if (typing(act)) {
