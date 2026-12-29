@@ -108,7 +108,7 @@ A job never pushes or deploys. See [Divisions](docs/divisions.md), [Jobs](docs/j
 - **Shows progress.** See what a manager does now, and the live output of its background commands ([details](docs/dashboard.md#what-a-manager-is-doing-now)).
 - **Watches spending.** You get a notice; pausing at a limit is off until you turn it on ([details](docs/managers.md#smart-routing-and-budgets)).
 - **Uses a real browser.** Agents browse in Chrome with saved logins; you can take over ([Browser](docs/browser.md)).
-- **Reaches you.** Sounds ([sounds](docs/cli.md#sounds)), your own Telegram bot ([Telegram](docs/telegram.md)) and, with a speech key, voice ([voice](docs/configuration.md#manager-voice)).
+- **Reaches you.** Sounds ([sounds](docs/cli.md#sounds)), your own Telegram bot ([Telegram](docs/telegram.md)) and voice, which runs on your own computer, free and without a key ([voice](docs/configuration.md#manager-voice)).
 - **Looks after the machine.** It says whether your computer is fine and what is worth doing, one button each, with a trash to restore from (not on Windows, [details](docs/dashboard.md#the-machine-page)).
 
 ## Permissions and protection
@@ -130,7 +130,7 @@ Protection is a seat belt, not a sandbox: it reads command text, so unusual shel
 ## Security and privacy
 
 - Your data stays on your computer. `sync` and `stats` read local files and make no network requests.
-- The network is used by Claude Code, update checks (GitHub), plugin actions, link cards, and what you set up: Telegram, voice, market, feedback and linked devices.
+- The network is used by Claude Code, update checks (GitHub), plugin actions, link cards, the voice files this computer fetches the first time you need them, and what you set up: Telegram, another voice service, market, feedback and linked devices.
 - Link cards read a web page only when the same chat already looked its address up, never with cookies or a sign-in. `linkPreviews` set to `false` turns this off.
 - The dashboard listens on this computer only. Other devices are opt-in and must pair. There is no built-in TLS.
 - Secret values are masked on the server and never sent to the browser.
