@@ -56,7 +56,7 @@ describe("Settings › Voice with this computer", () => {
   test("its voices' terms are one closed fold, each with its project", () => {
     const html = panel(page(hereView(ready(LISTEN_BYTES), ready(SPEAK_BYTES))));
     expect(html).toMatch(/<details class="group\/about"><summary/);
-    expect(html).toContain("Nothing you say leaves this computer.");
+    expect(html).toContain("What these voices hear and read aloud stays on this computer.");
     for (const [name, terms] of [["TinyASR", "GPL-3.0-or-later"], ["Supertonic 3", "OpenRAIL-M"], ["sherpa-onnx", "Apache-2.0"], ["mediabunny", "MPL-2.0"], ["opus-decoder", "MIT"]]) {
       expect(html).toMatch(new RegExp(`<a href="https://[^"]+"[^>]*>${name}</a>[^<]*${terms}`));
     }

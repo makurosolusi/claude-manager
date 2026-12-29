@@ -170,7 +170,7 @@ export function HerePanel({ p, view, now, disabled, checking, onView, onConfig, 
       <div className="flex flex-col gap-3" aria-live="polite">
         {(undo || inUse.length > 0) && (
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-medium text-foreground" data-here-use>
-            <span className="flex items-center gap-1.5"><CircleCheck aria-hidden className="size-4 shrink-0 text-tone-success-fg" />{undo ? "This computer is your first choice now." : inUseWords(view, inUse)}</span>
+            <span className="flex items-center gap-1.5"><CircleCheck aria-hidden className="size-4 shrink-0 text-tone-success-fg" />{undo ? `From now on only this computer is used for ${ings(first)}.` : inUseWords(view, inUse)}</span>
             {undo && <Button type="button" variant="outline" size="sm" className={TAP} busy={busy === "undo" && "write"} disabled={off} onClick={() => void write("undo")}>Undo</Button>}
           </p>
         )}
@@ -188,7 +188,7 @@ export function HerePanel({ p, view, now, disabled, checking, onView, onConfig, 
         <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 text-sm text-foreground focus-ring sm:min-h-8 [&::-webkit-details-marker]:hidden">About these voices
           <ChevronDown aria-hidden className="size-4 text-muted-foreground motion-safe:transition-transform group-open/about:rotate-180" /></summary>
         <div className="flex flex-col gap-2 pt-2 text-sm text-muted-foreground">
-          <p>Nothing you say leaves this computer.</p>
+          <p>What these voices hear and read aloud stays on this computer.</p>
           <ul className="flex flex-col gap-1.5">
             {ABOUT.map((a) => <li key={a.name} className="[overflow-wrap:anywhere]"><a href={a.href} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-4 focus-ring">{a.name}</a> {a.terms}</li>)}
           </ul>
