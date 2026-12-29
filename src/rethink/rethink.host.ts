@@ -1,10 +1,13 @@
 import type { Database } from "bun:sqlite";
+import { statSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import type { WorkerView } from "../host/workers.types.ts";
 import { explicitRef, finder, firstNamed, labelledRefs } from "../tasks/tasks.link.ts";
 import { getTask } from "../tasks/tasks.store.ts";
 import { mirrored } from "../tasks/tasks.sync.ts";
 import { taskRef } from "../tasks/tasks.types.ts";
+import { readTrack, trackPath } from "../verify/verify.track.ts";
+import type { TrackLine } from "../verify/verify.types.ts";
 import { factsOf, rootOf, rowsOf } from "./rethink.facts.ts";
 import { forHelper, heldText, parseNote } from "./rethink.note.ts";
 import { stuckOn } from "./rethink.rule.ts";
@@ -40,6 +43,17 @@ interface Asked { taskId: number; role: string; brief: string; launch: boolean }
 
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 
+/** The track record as last read, for as long as its file stays the same: some MB, and every start of a coder waits for it. */
+function trackReader(): () => TrackLine[] {
+  let last: { stamp: string; lines: TrackLine[] } | null = null;
+  return () => {
+    const s = statSync(trackPath(), { throwIfNoEntry: false });
+    const stamp = s ? `${trackPath()} ${s.ino} ${s.size} ${s.mtimeMs}` : "";
+    if (last?.stamp !== stamp) last = { stamp, lines: readTrack() };
+    return last.lines;
+  };
+}
+
 /** The last run of the worker `to` names (agent id, task id or name) when it has ended; null while it runs or is unknown. */
 function endedRun(d: RethinkDeps, db: Database, managerId: string, to: string): { taskId: number | null; role: string } | null {
   const all = d.workers(managerId);
@@ -74,10 +88,10 @@ async function askedFor(d: RethinkDeps, db: Database, raw: unknown): Promise<Ask
   return run && taskId !== null ? { taskId, role: run.role, brief: said, launch } : null;
 }
 
-async function check(d: RethinkDeps, db: Database, raw: unknown, at: number): Promise<RethinkAnswer> {
+async function check(d: RethinkDeps, db: Database, raw: unknown, at: number, track: () => TrackLine[]): Promise<RethinkAnswer> {
   const asked = await askedFor(d, db, raw);
   if (!asked) return {};
-  const facts = factsOf(db, asked.taskId, at);
+  const facts = factsOf(db, asked.taskId, at, track);
   if (!facts.request) return {};
   const stuck = stuckOn(facts, { taskId: asked.taskId, role: asked.role, brief: asked.brief, at }, at);
   if (stuck) return { held: heldText(stuck, taskRef(facts.request.id)) };
@@ -97,6 +111,7 @@ const byOf = (v: unknown): string => {
 
 export function rethinkHandlers(d: RethinkDeps): RethinkHandlers {
   const now = d.now ?? Date.now;
+  const track = trackReader();
   const open = (): Database => {
     if (!d.db) throw new CliError("the task system is off", UNAVAILABLE, "server");
     return d.db;
@@ -111,7 +126,7 @@ export function rethinkHandlers(d: RethinkDeps): RethinkHandlers {
     "rethink.check": async (a) => {
       if (!d.db) return {};
       try {
-        return await check(d, d.db, a, now());
+        return await check(d, d.db, a, now(), track);
       } catch (err) {
         d.log(`rethink: a check was skipped (${(err as Error).name})`); // the name only: a message can quote his words
         return {};

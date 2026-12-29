@@ -5,7 +5,8 @@ import { join } from "node:path";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import { rethinkHandlers } from "../src/rethink/rethink.host.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
-import { upsertTask } from "../src/tasks/tasks.store.ts";
+import { upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
+import { appendTrack } from "../src/verify/verify.track.ts";
 import { loopedRequest, noteText } from "./rethink.fixture.ts";
 import { callLine, fakeReg, MID, resultLine, worker } from "./tasks.fixture.ts";
 
@@ -64,6 +65,21 @@ describe("a launch", () => {
     const [, a, b] = await Promise.all([s.tick(), s.launch("coder", "Task: #1\nGoal: draw it"), s.launch("coder", "Task: #1\nGoal: draw it")]);
     expect([!!a.held, !!b.held]).toEqual([true, true]);
     expect(s.db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM tasks WHERE title = 'Draw it again'").get()!.n).toBe(1);
+  });
+
+  test("a failure put on the track record after the last check counts at the next one", async () => {
+    const s = setup();
+    const fresh = upsertTask(s.db, { project: "-tmp-proj", cwd: "/tmp/proj", managerId: MID, title: "New", source: "owner" }, BY, Date.now()).task.id;
+    const brief = `Task: T-${fresh}\nGoal: build the parser for the long table format`;
+    const fail = (rid: string) => {
+      const at = Date.now() - 60_000;
+      upsertRun(s.db, { managerId: MID, runKey: rid, taskId: fresh, agentId: null, name: null, role: "coder", model: "opus", wstatus: "done", link: "explicit", rid, startedAt: at });
+      appendTrack({ at: new Date(at).toISOString(), role: "coder", model: "opus", rid, briefHash: "h", outcome: "wrong", source: "review", key: MID, brief });
+    };
+    fail("r1");
+    expect(await s.launch("coder", brief)).toEqual({});
+    fail("r2");
+    expect((await s.launch("coder", brief)).held).toContain(`T-${fresh}`);
   });
 
   test("without a known task, or of another project or manager, is not held", async () => {
