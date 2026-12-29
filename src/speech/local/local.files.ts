@@ -38,7 +38,8 @@ class WrongBytes extends Error {}
 
 export const localFilesDir = () => join(appDir(), "speech", "local", "files");
 const beside = (name: string) => join(dirname(localFilesDir()), name);
-const lockPath = (set: LocalSet) => beside(`${set}.lock`);
+// The two listening sets share files, so they share the lock: "listen-en" locks as "listen".
+const lockPath = (set: LocalSet) => beside(`${set.split("-")[0]}.lock`);
 const statePath = (set: LocalSet) => beside(`${set}.state.json`);
 
 function storedName(file: LocalFile): string {
@@ -121,7 +122,13 @@ function takeLock(set: LocalSet): (() => void) | null {
     try {
       writeFileSync(lock, mine, { flag: "wx" });
       const beat = setInterval(() => {
-        if (readText(lock) === mine) utimesSync(lock, new Date(), new Date());
+        if (readText(lock) !== mine) return;
+        try {
+          utimesSync(lock, new Date(), new Date());
+        } catch (err) {
+          // Gone since the read: nothing to keep alive. Anything else is a real fault.
+          if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`cannot touch the ${set} lock: ${(err as Error).message}`);
+        }
       }, BEAT_MS);
       return () => {
         clearInterval(beat);

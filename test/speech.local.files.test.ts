@@ -183,6 +183,14 @@ test("two processes at once share one download", async () => {
   expect(asked).toHaveLength(1);
 }, 20_000);
 
+test("the two listening sets fetch a shared file once", async () => {
+  const shared = give("shared.wasm", noise(20_000), undefined, { mode: "slow" });
+  const [a, b] = [give("a.bin", noise(1_000)), give("b.bin", noise(1_000))];
+  const [id, en] = await Promise.all([ensureFiles("listen", { files: [shared, a] }), ensureFiles("listen-en", { files: [shared, b] })]);
+  expect(id["shared.wasm"]).toBe(en["shared.wasm"]!);
+  expect(asked.filter((r) => r.name === "shared.wasm")).toHaveLength(1);
+});
+
 test("the download of a killed process is taken over and resumed", async () => {
   const files = [give("a.bin", noise(100_000), undefined, { mode: "stall" })];
   const holder = otherProcess(files);
