@@ -8,7 +8,7 @@ import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import { appDir } from "../../app.paths.ts";
 import { freeDiskBytes } from "../../nodes/nodes.disk.ts";
-import { filesOf, type LocalFile, type LocalSet } from "./local.pins.ts";
+import { filesOf, type LocalFile, type LocalSet, type Pin } from "./local.pins.ts";
 
 const MIN_FREE_BYTES = 1024 ** 3;
 const STATE_EVERY_MS = 500;
@@ -49,12 +49,14 @@ function storedName(file: LocalFile): string {
 }
 const storedPath = (file: LocalFile) => join(localFilesDir(), storedName(file));
 
-/** Stored files are only ever renamed into place when complete; a plain one must also still have its size. */
+/** What the file must be as it is stored. */
+const storedPin = (file: LocalFile): Pin => (file.unpack === "gz" ? file.unpacked : file);
+
+/** Stored files are only ever renamed into place when complete; one that is no folder must also still have its size. */
 function isStored(file: LocalFile): boolean {
   const st = statSync(storedPath(file), { throwIfNoEntry: false });
   if (!st) return false;
-  if (file.unpack === "tgz") return st.isDirectory();
-  return st.isFile() && (file.unpack === "gz" || st.size === file.bytes);
+  return file.unpack === "tgz" ? st.isDirectory() : st.isFile() && st.size === storedPin(file).bytes;
 }
 
 export function readyFiles(set: LocalSet, files: LocalFile[] = filesOf(set)): Record<string, string> | null {
@@ -202,34 +204,23 @@ async function download(file: LocalFile, part: string, o: EnsureOptions, tick: (
   }
 }
 
-async function verify(file: LocalFile, part: string): Promise<void> {
-  const [kind, want] = file.sum.split(":") as ["sha256" | "sha512", string];
-  if ((await hashOf(part, kind)) !== (kind === "sha512" ? want : want.toLowerCase())) throw new WrongBytes("the downloaded file is not the expected one");
-}
-
-const sumPath = (file: LocalFile) => `${storedPath(file)}.sum`;
-
-async function hashOf(path: string, kind: "sha256" | "sha512"): Promise<string> {
+async function isRight(path: string, pin: Pin): Promise<boolean> {
+  if (sizeOf(path) !== pin.bytes) return false;
+  const [kind, want] = pin.sum.split(":") as ["sha256" | "sha512", string];
   const hash = new Bun.CryptoHasher(kind);
   for await (const chunk of createReadStream(path)) hash.update(chunk as Uint8Array);
-  return hash.digest(kind === "sha512" ? "base64" : "hex");
+  return kind === "sha512" ? hash.digest("base64") === want : hash.digest("hex") === want.toLowerCase();
 }
 
-const measure = async (path: string) => `${sizeOf(path)}:${await hashOf(path, "sha256")}`;
-
-/** Whether a stored model file is what was fetched. An unpacked one with no note of it can't be told, and counts as wrong. */
-async function isRight(file: LocalFile): Promise<boolean> {
-  const path = storedPath(file);
-  if (file.unpack === "gz") return readText(sumPath(file)) === (await measure(path));
-  const [kind, want] = file.sum.split(":") as ["sha256" | "sha512", string];
-  return sizeOf(path) === file.bytes && (await hashOf(path, kind)) === (kind === "sha512" ? want : want.toLowerCase());
+async function verify(path: string, pin: Pin): Promise<void> {
+  if (!(await isRight(path, pin))) throw new WrongBytes("the downloaded file is not the expected one");
 }
 
 export type Repair = (set: LocalSet, only?: "unpacked") => Promise<Record<string, string> | null>;
 
 /**
  * Removes the stored files of `set` that are wrong and fetches them again, once for each set and caller (one engine start);
- * wrong again after that throws. Null = nothing was wrong. "unpacked" looks only at the files noted by a `.sum`, which is cheap
+ * wrong again after that throws. Null = nothing was wrong. "unpacked" looks only at the files stored unpacked, which is cheap
  * enough before every load; all of them are looked at after a failed one. The engine's libraries are left as they are.
  */
 export function createRepair(o: EnsureOptions = {}): Repair {
@@ -238,7 +229,7 @@ export function createRepair(o: EnsureOptions = {}): Repair {
     const wrong: LocalFile[] = [];
     for (const file of o.files ?? filesOf(set)) {
       if (file.unpack === "tgz" || (only && file.unpack !== "gz")) continue;
-      if (statSync(storedPath(file), { throwIfNoEntry: false }) && !(await isRight(file))) wrong.push(file);
+      if (statSync(storedPath(file), { throwIfNoEntry: false }) && !(await isRight(storedPath(file), storedPin(file)))) wrong.push(file);
     }
     if (!wrong.length) return null;
     if (done.has(set)) throw new Error(`the ${set} files are wrong again after they were fetched anew: ${wrong.map((f) => f.name).join(", ")}`);
@@ -278,9 +269,7 @@ async function place(file: LocalFile, part: string): Promise<void> {
   rmSync(tmp, { recursive: true, force: true });
   if (file.unpack === "gz") {
     await pipeline(createReadStream(part), createGunzip(), createWriteStream(tmp, { mode: 0o600 }));
-    // The pins describe the download; what was unpacked from it is noted here, so a damaged one can be told apart later.
-    writeFileSync(`${sumPath(file)}.tmp`, await measure(tmp));
-    renameSync(`${sumPath(file)}.tmp`, sumPath(file)); // before the file itself, which so never stands without its note
+    await verify(tmp, file.unpacked);
   } else await unpackLibraries(part, tmp);
   renameSync(tmp, target);
   rmSync(part, { force: true });
@@ -291,7 +280,7 @@ async function fetchFile(file: LocalFile, o: EnsureOptions, tick: (have: number)
   for (let attempt = 1; ; attempt++) {
     try {
       await download(file, part, o, tick);
-      await verify(file, part);
+      await verify(part, file);
       return await place(file, part);
     } catch (err) {
       if (!(err instanceof WrongBytes)) throw err;
@@ -301,11 +290,11 @@ async function fetchFile(file: LocalFile, o: EnsureOptions, tick: (have: number)
   }
 }
 
-/** Removes stored files (and their leftovers) that no current pin names. */
+/** Removes stored files (and their leftovers) that no current pin names, and the `.sum` notes earlier versions wrote. */
 function removeOldFiles(files: LocalFile[]): void {
   const current = [...files, ...filesOf("listen"), ...filesOf("listen-en"), ...filesOf("speak")].map(storedName);
   for (const name of readdirSync(localFilesDir())) {
-    if (!STORED_RE.test(name) || current.includes(name.replace(/\.(part|tmp|sum)$/, ""))) continue;
+    if (!STORED_RE.test(name) || current.includes(name.replace(/\.(part|tmp)$/, ""))) continue;
     rmSync(join(localFilesDir(), name), { recursive: true, force: true });
   }
 }

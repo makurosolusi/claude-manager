@@ -5,30 +5,42 @@ export type LocalSet = "listen" | "listen-en" | "speak";
 /** The languages this computer listens in and the files each needs. */
 export const LISTEN_SETS: Readonly<Record<string, "listen" | "listen-en">> = { id: "listen", ms: "listen", en: "listen-en", es: "listen-en", it: "listen-en", pt: "listen-en" };
 
-export interface LocalFile {
+/** What a file must be: its size and its checksum. */
+export interface Pin {
+  bytes: number;
+  sum: `sha256:${string}` | `sha512:${string}`;
+}
+
+/** The pin is of the download; a `gz` file is stored unpacked and has a second pin for that. */
+export type LocalFile = Pin & {
   /** Key in the record `ensureFiles` gives back. */
   name: string;
   url: string;
-  bytes: number;
-  sum: `sha256:${string}` | `sha512:${string}`;
-  unpack?: "gz" | "tgz";
-}
+} & ({ unpack?: "tgz" } | { unpack: "gz"; unpacked: Pin });
 
 const LISTEN_BASE = "https://raw.githubusercontent.com/dkaraush/tinyasr/8bdecc4d2bdd3eb53f3c7961372f8b102ea86dd0/";
 const SPEAK_BASE =
   "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4/";
 const ADDON_VERSION = "2.0.4";
 
-const listenFile = (path: string, bytes: number, sha256: string): LocalFile => {
-  const name = path.slice(path.lastIndexOf("/") + 1);
-  return { name, url: LISTEN_BASE + path, bytes, sum: `sha256:${sha256}`, ...(name.endsWith(".gz") ? { unpack: "gz" as const } : {}) };
-};
+const listenFile = (path: string, bytes: number, sha256: string): LocalFile => ({ name: path.slice(path.lastIndexOf("/") + 1), url: LISTEN_BASE + path, bytes, sum: `sha256:${sha256}` });
+const packedFile = (path: string, bytes: number, sha256: string, unpackedBytes: number, unpackedSha256: string): LocalFile =>
+  ({ ...listenFile(path, bytes, sha256), unpack: "gz", unpacked: { bytes: unpackedBytes, sum: `sha256:${unpackedSha256}` } });
 const speakFile = (name: string, bytes: number, sha256: string): LocalFile => ({ name, url: SPEAK_BASE + name, bytes, sum: `sha256:${sha256}` });
 
 const WASM = listenFile("web/tinyasr-relaxed.wasm", 881_201, "02f5b68c069a71596817992adfdfeb1657e979b39fdb9463c48ecbef7acf1e1d");
-const ID_MS = listenFile("models/id-ms.tzf.gz", 31_307_751, "6182c427226c7ac59e92690fb86cde8414eba8ecb41af1d048bfb19d0e552756");
-const EN_ES_IT_PT = listenFile("models/en-es-it-pt.tzf.gz", 32_201_841, "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20");
-const SILERO = listenFile("models/silero_vad.onnx.gz", 1_936_861, "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13");
+const ID_MS = packedFile(
+  "models/id-ms.tzf.gz", 31_307_751, "6182c427226c7ac59e92690fb86cde8414eba8ecb41af1d048bfb19d0e552756",
+  37_020_915, "6cf71c6dff66da4e56b82cba4aa1b2042674cd3da3ba599e84e9fdf9b3533b3b",
+);
+const EN_ES_IT_PT = packedFile(
+  "models/en-es-it-pt.tzf.gz", 32_201_841, "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20",
+  36_923_569, "93d31b5893148bc52012611ad0075fd84d1b51eee5b32bac8fca39fa1c8afdf3",
+);
+const SILERO = packedFile(
+  "models/silero_vad.onnx.gz", 1_936_861, "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
+  2_204_103, "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+);
 
 const VOICE_MODEL: LocalFile[] = [
   speakFile("duration_predictor.int8.onnx", 3_700_147, "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db"),

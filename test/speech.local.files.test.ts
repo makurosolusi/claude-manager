@@ -66,10 +66,15 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-function give(name: string, body: Uint8Array, unpack?: LocalFile["unpack"], extra: Partial<Serve> = {}): LocalFile {
+const pinOf = (b: Uint8Array) => ({ bytes: b.length, sum: sha256(b) });
+
+function give(name: string, body: Uint8Array, unpack?: "tgz", extra: Partial<Serve> = {}): LocalFile {
   served.set(name, { body, ...extra });
-  return { name, url: `http://127.0.0.1:${server.port}/${name}`, bytes: body.length, sum: sha256(body), ...(unpack ? { unpack } : {}) };
+  return { name, url: `http://127.0.0.1:${server.port}/${name}`, ...pinOf(body), ...(unpack ? { unpack } : {}) };
 }
+/** `plain` served packed. */
+const givePacked = (name: string, plain: Uint8Array<ArrayBuffer>, extra: Partial<Serve> = {}): LocalFile =>
+  ({ ...give(name, Bun.gzipSync(plain), undefined, extra), unpack: "gz", unpacked: pinOf(plain) });
 
 function tgz(entries: Record<string, string>): Uint8Array {
   const blocks: Uint8Array[] = [];
@@ -92,7 +97,7 @@ const stored = () => readdirSync(localFilesDir()).sort();
 test("fetches everything once, reports rising progress, then asks for nothing", async () => {
   const plain = noise(200_000);
   const packed = noise(5_000);
-  const files = [give("a.bin", plain), give("b.tzf.gz", Bun.gzipSync(packed), "gz")];
+  const files = [give("a.bin", plain), givePacked("b.tzf.gz", packed)];
   expect(readyFiles("listen", files)).toBeNull();
   expect(fetchState("listen", files).state).toBe("missing");
   const seen: number[] = [];
@@ -106,7 +111,7 @@ test("fetches everything once, reports rising progress, then asks for nothing", 
   asked = [];
   expect(await ensureFiles("listen", { files })).toEqual(got);
   expect(asked).toEqual([]);
-  expect(stored()).toHaveLength(3); // the two files and the unpacked one's `.sum`
+  expect(stored()).toHaveLength(2);
 });
 
 test("a connection that dies at half is resumed with a range request", async () => {
@@ -229,7 +234,7 @@ test("after a set is complete, old pins go and files of other current sets stay"
 
 const packedSet = (extra: Partial<Serve> = {}) => {
   const plain = noise(5_000);
-  return { plain, files: [give("b.tzf.gz", Bun.gzipSync(plain), "gz", extra)] };
+  return { plain, files: [givePacked("b.tzf.gz", plain, extra)] };
 };
 
 // Case 9.
@@ -249,28 +254,61 @@ test("a model file cut to 10 bytes is deleted and fetched again, once; a right o
   expect(asked).toHaveLength(1);
 });
 
-test("the `.sum` of an unpacked file is written only when the download passed its pin", async () => {
+test("a packed file is stored only when the download and what came out of it are the pinned ones", async () => {
   const { files } = packedSet({ wrong: 2 });
   await expect(ensureFiles("listen", { files })).rejects.toThrow("not the expected one");
   expect(stored()).toEqual([]);
   const got = await ensureFiles("listen", { files });
-  const file = got["b.tzf.gz"]!;
-  expect(readFileSync(`${file}.sum`, "utf8")).toBe(`5000:${sha256(readFileSync(file)).slice(7)}`);
-  expect(stored()).toEqual([basename(file), `${basename(file)}.sum`]);
+  expect(stored()).toEqual([basename(got["b.tzf.gz"]!)]);
+  const other = [{ ...givePacked("c.tzf.gz", noise(100)), unpack: "gz" as const, unpacked: pinOf(noise(100)) }];
+  await expect(ensureFiles("listen", { files: other })).rejects.toThrow("not the expected one");
+  expect(readyFiles("listen", other)).toBeNull();
 });
 
-test.each(["missing", "wrong"])("a %s `.sum` does not block: the file is fetched once more", async (how) => {
+// A file put there by an earlier version has no note, or one that means nothing: only its own bytes count.
+test.each([null, "1:abc"])("a right unpacked file with the note %p is used at once, nothing is fetched or removed", async (note) => {
   const { plain, files } = packedSet();
   const got = await ensureFiles("listen", { files });
-  const sum = `${got["b.tzf.gz"]!}.sum`;
-  if (how === "missing") rmSync(sum);
-  else writeFileSync(sum, "1:abc");
+  if (note) writeFileSync(`${got["b.tzf.gz"]!}.sum`, note);
+  const before = stored();
+  asked = [];
+  expect(readyFiles("listen", files)).toEqual(got);
+  expect(await createRepair({ files })("listen", "unpacked")).toBeNull();
+  expect(asked).toEqual([]);
+  expect(stored()).toEqual(before);
+  expect(new Uint8Array(readFileSync(got["b.tzf.gz"]!))).toEqual(plain);
+});
+
+test("an unpacked file with one byte changed is removed and fetched again, once", async () => {
+  const { plain, files } = packedSet();
+  const path = (await ensureFiles("listen", { files }))["b.tzf.gz"]!;
+  const damage = () => writeFileSync(path, plain.map((b, i) => (i === 2_500 ? b ^ 1 : b)));
+  damage();
   const repair = createRepair({ files });
   asked = [];
-  expect(await repair("listen", "unpacked")).toEqual(got);
-  expect(await repair("listen", "unpacked")).toBeNull();
+  expect(await repair("listen", "unpacked")).toEqual({ "b.tzf.gz": path });
   expect(asked).toHaveLength(1);
-  expect(new Uint8Array(readFileSync(got["b.tzf.gz"]!))).toEqual(plain);
+  expect(new Uint8Array(readFileSync(path))).toEqual(plain);
+  damage();
+  await expect(repair("listen", "unpacked")).rejects.toThrow("wrong again");
+  expect(asked).toHaveLength(1);
+});
+
+test("an unpacked file that lost its end is not ready, so it is fetched in the background like a missing one", async () => {
+  const { files } = packedSet();
+  const path = (await ensureFiles("listen", { files }))["b.tzf.gz"]!;
+  writeFileSync(path, noise(10));
+  expect(readyFiles("listen", files)).toBeNull();
+  await ensureFiles("listen", { files });
+  expect(readFileSync(path)).toHaveLength(5_000);
+});
+
+test("the notes earlier versions left are gone after the next clean-up", async () => {
+  mkdirSync(localFilesDir(), { recursive: true });
+  const kept = `${filesOf("listen")[1]!.sum.slice(7, 23)}-id-ms.tzf`;
+  for (const name of [kept, `${kept}.sum`, `${kept}.sum.tmp`]) writeFileSync(join(localFilesDir(), name), "x");
+  await ensureFiles("listen", { files: [give("a.bin", noise(10))] });
+  expect(stored().filter((n) => n.includes("id-ms"))).toEqual([kept]);
 });
 
 test("the pinned sets and the machines they run on", () => {
@@ -282,6 +320,8 @@ test("the pinned sets and the machines they run on", () => {
   for (const f of [...filesOf("listen"), ...filesOf("listen-en"), ...speak]) {
     expect(f.url.startsWith("https://")).toBe(true);
     expect(f.sum).toMatch(/^(sha256:[0-9a-f]{64}|sha512:[A-Za-z0-9+/]{86}==)$/);
+    expect(f.unpack === "gz").toBe(f.name.endsWith(".gz"));
+    if (f.unpack === "gz") expect(f.unpacked.sum).toMatch(/^sha256:[0-9a-f]{64}$/);
   }
   expect(filesOf("speak", "freebsd", "x64")).toEqual([]);
   expect(localSupported("darwin", "arm64", false)).toBe(true);
