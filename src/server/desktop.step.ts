@@ -3,7 +3,7 @@ import { isZone, judge, neverApp } from "../desktop/desktop.gate.ts";
 import { cut, kindOf } from "../desktop/desktop.look.ts";
 import { orderStrokes } from "../desktop/desktop.order.ts";
 import { pathToStrokes } from "../desktop/desktop.path.ts";
-import type { Act, ActResult, Agent, DesktopStatus, Kind, Named, NearBy, Node, On, Opens, Owner, Place, Point, Reason, Rect, Snap, Spot, Step, Zone } from "../desktop/desktop.types.ts";
+import type { Act, ActResult, Agent, DesktopStatus, Front, Kind, Middle, Named, NearBy, Node, On, Opens, Place, Point, Reason, Rect, Snap, Spot, Step, Zone } from "../desktop/desktop.types.ts";
 import { STAYED_TEXT, tidy, unsureText } from "../desktop/desktop.words.ts";
 import { FINDER_ID, SPOTLIGHT_ID } from "../desktop/desktop.zones.ts";
 import { type FoundApp, plainName } from "./desktop.apps.ts";
@@ -29,6 +29,8 @@ export interface Turn {
   behind?: string | { pid: number; windowId: number };
   /** The place of macOS itself that this step or look is about; never with `behind`. */
   on?: On;
+  /** Where the drag of this step ends, when that is not where it begins. */
+  end?: On;
   /** The name of the program it works in; of one behind from the start, as the agent wrote it until it is found. */
   app?: string;
 }
@@ -54,7 +56,7 @@ export type NotDone = Exclude<ActResult, { ok: true }>;
 export type Acted = { ok: true; typed?: number; note?: string; unseen?: true; unconfirmed?: true; proof?: string; comes?: Comes; asks?: string } | NotDone;
 type Strokes = [number, number][][];
 export type Near = NearBy[];
-export interface Front { pid: number; app: string; bundleId: string; title: string; windowId: number; owner?: Owner }
+export type { Front };
 
 /** What a step needs of the broker. */
 export interface StepHost {
@@ -85,6 +87,10 @@ export interface Job {
   bound: Front | null;
   /** Behind: the windows it worked in before a step named another one, the last at the end. */
   back?: Front[];
+  /** Where the drag of this step ends, as the helper found it. */
+  end?: On;
+  /** The window at work, which the window a drag began in still covers: the next step there brings it to the front. */
+  due?: Place;
   /** Something was sent that may still move the screen. */
   stirred: boolean;
   /** When its time is over. */
@@ -112,6 +118,7 @@ const PART_MS = 5_000, DRAW_MAX_MS = 60_000;
 const LINE_MAX_MS = 57_000;
 /** An action's own limit in the client, and how much longer than the helper itself we wait for a part. */
 const ACT_MS = 9_000, HELPER_EXTRA_MS = 1_000;
+const NO_END = "One of the two ends of the drag is not there. Look at both places with `desktop see --in`.";
 const MIXED_DRAG = "Give both ends of a drag by name, or both by number or pixel.";
 const DRAW_IN_PIXEL = "Draw in a name or an element number, or use at x,y,w,h.";
 const TOO_LONG = `The list took more than ${RUN_MAX_MS / 1000} s.`;
@@ -123,15 +130,18 @@ export const STILL_THERE = "It is still there.";
 /** Opening another app does not help against these. */
 const NO_APP_NOW: ReadonlySet<Reason> = new Set<Reason>(["off", "unsupported", "permission", "locked", "paused", "asking", "stopped", "helper"]);
 
-const isNamed = (at: Point | Named | undefined): at is Named => at !== undefined && "name" in at;
+const isNamed = (at: Spot | Middle | undefined): at is Named => at !== undefined && "name" in at;
+const isMiddle = (to: Spot | Middle | undefined): to is Middle => to !== undefined && "middle" in to;
 /** All of these are names that only one thing has; "Archive #2" is another one once the list has moved. */
-const isUnique = (...places: (Spot | undefined)[]) => places.every((at) => isNamed(at) && at.nth === undefined);
+const isUnique = (...places: (Spot | Middle | undefined)[]) => places.every((at) => isNamed(at) && at.nth === undefined);
 /** The helper answers `{}` when what was to go is gone: there is nothing to act on. */
 const GONE = { id: "", nodes: [] as Node[] } as Snap;
 /** Names compared as the helper does: `plainName` in native/desktop/Find.swift. */
 const bareName = (s: string) => tidy(s.replace(/[:*…\s]+$/u, "")).toLowerCase();
 const foundText = (node: Node, kind?: Kind) => `found ${kind ?? kindOf(node)} ${JSON.stringify(cut(tidy(node.name), FOUND_CUT))}`;
 const bad = (what: string): Stopped => ({ why: refusal("bad-input", { what }) });
+
+const isSame = (a: On, b: On): boolean => a.at === b.at && a.pid === b.pid && a.windowId === b.windowId;
 
 /** A search scrolls by itself only where the rules let a `scroll` go without a question. */
 function mayScroll(agent: Agent, { pid, app, bundleId, title }: Front): boolean {
@@ -194,7 +204,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
   }
 
   /** Looks for it; `still`: without scrolling; `any`: for a wait only, its beginning or one of several will do. The window is asked for anew, a step before may have changed its page. */
-  async function find(job: Job, named: Named, { ms = FIND_MS, still = false, ...more }: { ms?: number; still?: boolean; to?: Named; gone?: true; any?: true } = {}): Promise<Snap | Stopped> {
+  async function find(job: Job, named: Named, { ms = FIND_MS, still = false, ...more }: { ms?: number; still?: boolean; to?: Named | Middle; toOn?: On; gone?: true; any?: true } = {}): Promise<Snap | Stopped> {
     let scroll = false;
     if (!still) {
       const got = await front(job.turn);
@@ -242,13 +252,16 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
   async function acting(job: Job, { act: a, set }: Extract<Step, { do: "act" }>, again: ActOptions): Promise<Stepped> {
     const at = "at" in a ? a.at : undefined, to = "to" in a ? a.to : undefined;
     if (at === undefined) return act(job, { ...a, snap: host.newest(job.turn) ?? "" } as Act, { relook: true });
-    if (to !== undefined && isNamed(at) !== isNamed(to)) return bad(MIXED_DRAG);
+    if (to !== undefined && !isMiddle(to) && isNamed(at) !== isNamed(to)) return bad(MIXED_DRAG);
     if (!isNamed(at)) {
       const no = await settle(job);
       return no ? { why: no } : act(job, { ...a, snap: job.snap ?? "" } as Act, { set });
     }
-    const got = await find(job, at, isNamed(to) ? { to } : {});
-    if ("why" in got) return got;
+    const { turn, end } = job;
+    // Two places that turn out to be one window: a drag as any other.
+    if (end && !isSame(end, turn.on ?? { at: "window", pid: job.bound!.pid, windowId: job.bound!.windowId })) turn.end = end;
+    const got = await find(job, at, isNamed(to) || isMiddle(to) ? { to, ...(turn.end || isMiddle(to) ? { toOn: end } : {}) } : {});
+    if ("why" in got) return turn.end && "refused" in got.why && got.why.refused === "not-found" ? { ...got, why: { ...got.why, message: NO_END } } : got;
     const [first, second] = got.nodes;
     if (!first || (to && !second)) return { why: refusal("helper") };
     return act(job, { ...a, at: { ref: first.ref }, ...(second && to ? { to: { ref: second.ref } } : {}), snap: got.id } as Act, { set, ...again });
@@ -457,7 +470,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     try {
       const r = await doStep(job, step);
       const missing = "why" in r && "refused" in r.why && r.why.refused === "not-found";
-      return missing ? { ...r, why: { ...refusal("not-found"), message: missingIn(zone) } } : r;
+      return missing && !turn.end ? { ...r, why: { ...refusal("not-found"), message: missingIn(zone) } } : r;
     } finally {
       delete turn.on;
       turn.pid = pid;
@@ -466,7 +479,8 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
   }
 
   async function inWindow(job: Job, step: Exclude<Step, { do: "app" }>): Promise<Stepped> {
-    const named = step.place && !isZone(step.place.at) ? step.place : undefined;
+    const named = step.place && !isZone(step.place.at) ? step.place : job.due;
+    delete job.due;
     await goBack(job);
     if (!job.bound && !(named && job.turn.behind === undefined)) {
       const no = await bindNow(job);
@@ -481,6 +495,34 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     const got = await front(job.turn);
     if ("no" in got) return got.no.refused === "away" ? { why: got.no } : r;
     return got.front.pid !== job.turn.pid ? { why: refusal("other-app") } : r;
+  }
+
+  /** A drag from one place into another. Its end comes to the front first and its start over it, so that both can be seen; then the list works where it ended. */
+  async function across(job: Job, step: Extract<Step, { do: "act" }>, wanted: Place): Promise<Stepped> {
+    const { turn } = job, start = step.place!;
+    delete job.due;
+    let to: Front | null = null;
+    if (isZone(wanted.at)) {
+      const got = await place(job, wanted, false);
+      if ("why" in got) return got;
+      job.end = got.on;
+    } else {
+      const no = await toWindow(job, wanted);
+      if (no) return no;
+      to = job.bound!;
+      job.end = { at: "window", pid: to.pid, windowId: to.windowId };
+    }
+    try {
+      const r = isZone(start.at) ? await inZone(job, step, start.at) : await inWindow(job, step);
+      if (!("why" in r) && to && !isZone(start.at) && turn.end) {
+        bindTo(job, to);
+        job.due = wanted;
+      }
+      return r;
+    } finally {
+      delete job.end;
+      delete turn.end;
+    }
   }
 
   /** Waits for the program that a click in the Dock or Enter in Spotlight opens, and works there from then on. The step itself is done. */
@@ -515,7 +557,11 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
 
   /** One step. Its place, the rules and the Mac's state are looked at anew, whatever the step before it found. */
   async function step(job: Job, s: Step): Promise<Stepped> {
-    if (s.do === "app") return app(job, s.name);
+    if (s.do === "app") {
+      delete job.due;
+      return app(job, s.name);
+    }
+    if (s.do === "act" && s.end) return across(job, s, s.end);
     const zone = zoneOf(s, host.lookedOn(job.turn, job.snap));
     const r = zone && s.do !== "front" ? await inZone(job, s, zone) : await inWindow(job, s);
     if ("why" in r || !r.comes) return r;

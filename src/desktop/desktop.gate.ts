@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { badControl, EDGES, goalOf, isAppleMenu, isControl, OLD_DASHBOARD } from "./desktop.controls.ts";
+import { mayLeave } from "./desktop.leaves.ts";
 import { POINTS_MAX, STROKES_MAX } from "./desktop.path.ts";
 import { SPEAKS, TEXT_MAX, type Act, type Agent, type AskDetail, type Hold, type Kind, type Opens, type Place, type Point, type Probe, type Target, type Verdict, type WindowOp, type Zone } from "./desktop.types.ts";
 import { isOtherRisk, isVague, riskOf, tidy } from "./desktop.words.ts";
-import { inSpotlight, isSwitchKey, keysIn, unsaid, zoneRule } from "./desktop.zones.ts";
+import { inSpotlight, isSwitchKey, isUnsaidEnd, keysIn, unsaid, zoneRule } from "./desktop.zones.ts";
 
 // The rules that decide whether an agent's action goes, is asked or is refused (docs/plans/desktop-build-t2081.md §7).
 // Pure. A rule that cannot decide never lets the action go.
@@ -174,6 +175,16 @@ function badStepPlace({ do: does, place, act }: Record<string, unknown>): string
   return none ? PLACELESS : null;
 }
 
+/** Two places of one drag: a number or pixel belongs to one look, so both ends go by name. */
+function badStepEnd({ act, place, end }: Record<string, unknown>): string | null {
+  if (end === undefined) return null;
+  if (!isRecord(act) || act.verb !== "drag" || place === undefined) return "Only a drag that says where it begins ends in another place.";
+  const { at, to } = act;
+  const named = isRecord(at) && "name" in at && isRecord(to) && ("name" in to || isMiddle(to));
+  return badPlace(end) ?? (named ? null : "Between two places both ends of a drag go by name.");
+}
+const isMiddle = (to: unknown): boolean => isRecord(to) && to.middle === true && Object.keys(to).length === 1;
+
 const NEEDS_SNAP = "An element number or a pixel needs --snap: run `desktop see` and use its id.";
 
 /** A place in a step: a name, or an element number or pixel of the look `snap`. */
@@ -184,10 +195,10 @@ function badSpot(at: unknown, what: string, hasSnap: boolean): string | null {
   return badPoint(at, what) ?? (hasSnap ? null : NEEDS_SNAP);
 }
 
-function badStepAct({ act, set }: Record<string, unknown>, hasSnap: boolean): string | null {
+function badStepAct({ act, set, end }: Record<string, unknown>, hasSnap: boolean): string | null {
   if (!isRecord(act) || !isVerb(act.verb) || act.verb === "draw") return UNKNOWN_ACTION;
   const placed = act.verb !== "type" && act.verb !== "key" && act.verb !== "choose" && act.verb !== "window";
-  const spot = (placed ? badSpot(act.at, "The target", hasSnap) : null) ?? (act.verb === "drag" ? badSpot(act.to, "The end of the drag", hasSnap) : null);
+  const spot = (placed ? badSpot(act.at, "The target", hasSnap) : null) ?? (act.verb === "drag" && !(end !== undefined && isMiddle(act.to)) ? badSpot(act.to, "The end of the drag", hasSnap) : null);
   if (spot) return spot;
   // The places are checked; the rest is judged by the rules of a single command.
   const bad = badInput({ ...act, snap: "checked", at: { ref: 0 }, to: { ref: 0 } });
@@ -231,7 +242,7 @@ function needsFront({ do: does, act, place }: Record<string, unknown>): boolean 
 
 function badStep(step: Record<string, unknown>, hasSnap: boolean): string | null {
   if (typeof step.text !== "string") return "The step has no text.";
-  const place = badStepPlace(step);
+  const place = badStepPlace(step) ?? badStepEnd(step);
   if (place) return place;
   switch (step.do) {
     case "front": return null;
@@ -290,9 +301,11 @@ function assertTarget(t: Target): void {
 }
 
 const OPENS: Record<Opens["kind"], true> = { program: true, folder: true, file: true, other: true };
-function assertPrograms({ owner, opens }: { owner?: unknown; opens?: unknown }): void {
+function assertPrograms({ owner, opens, end, category }: { owner?: unknown; opens?: unknown; end?: unknown; category?: unknown }): void {
   if (owner !== undefined && !(isRecord(owner) && count(owner.pid) && isText(owner.app) && isText(owner.bundleId))) throw new Error("desktop probe: unreadable owner of the keys");
   if (opens !== undefined && !(isRecord(opens) && isText(opens.kind) && Object.hasOwn(OPENS, opens.kind) && [opens.app, opens.bundleId].every((v) => v === undefined || isText(v)))) throw new Error("desktop probe: unreadable program to open");
+  if (end !== undefined && !(isRecord(end) && count(end.pid) && count(end.windowId) && [end.app, end.bundleId, end.title].every(isText))) throw new Error("desktop probe: unreadable end of the drag");
+  if (category !== undefined && !isText(category)) throw new Error("desktop probe: unreadable category");
 }
 
 const sha256 = (v: unknown): string => createHash("sha256").update(JSON.stringify(v)).digest("hex");
@@ -319,6 +332,9 @@ export function askKey(agent: Agent, act: Act, probe: Probe): string {
   const win = act.verb === "window" ? windowText(act) : null;
   // Two elements can look alike: the spot tells them apart, and stays the same in a new look.
   const parts = [place, win, agent.id, probe.bundleId, act.verb, t.role, t.subrole, name, t.help, t.context, probe.effect ?? null, input, click, to, probe.spot, hold, probe.on ?? null, drawing, goal, times ?? null, ms ?? null, pauseMs ?? null, edge ?? null, until ?? null];
+  // Another program, window or element there is another drop. Without one the key is as it always was.
+  const { end, to: drop } = probe;
+  if (end) parts.push([end.bundleId, end.app, end.windowId, end.title, drop?.subrole ?? null, drop?.help ?? null, drop?.row ?? null, drop?.id ?? null]);
   return sha256(parts);
 }
 
@@ -340,8 +356,8 @@ export const neverApp = (bundleId: string, name: string): boolean => NEVER_IDS.h
 /** An app in which every action is asked. */
 export const protectedApp = (bundleId: string, name: string): boolean => PROTECTED_IDS.has(bundleId.toLowerCase()) || PROTECTED_APPS.has(name.toLowerCase());
 
-/** The program in front and the one whose panel has the keys: the stricter rule holds. */
-const programsOf = (p: Probe): { bundleId: string; app: string }[] => (p.owner ? [p, p.owner] : [p]);
+/** The program in front, the one whose panel has the keys and the one a drag ends in: the strictest rule holds. */
+const programsOf = (p: Probe): { bundleId: string; app: string }[] => [p, p.owner, p.end].filter((q) => q !== undefined);
 const isProtected = (p: Probe) => programsOf(p).some((q) => protectedApp(q.bundleId, q.app));
 
 /** The "Mouse & keyboard" page, in any browser (also one we do not know). An editor or terminal with such a title is asked. */
@@ -351,9 +367,9 @@ export function isOwnPage({ bundleId, app, title }: { bundleId: string; app: str
 }
 
 const isNever = (p: Probe): boolean =>
-  programsOf(p).some((q) => neverApp(q.bundleId, q.app)) || neverApp(p.opens?.bundleId ?? "", p.opens?.app ?? "") || isOwnPage(p);
+  programsOf(p).some((q) => neverApp(q.bundleId, q.app)) || neverApp(p.opens?.bundleId ?? "", p.opens?.app ?? "") || isOwnPage(p) || (!!p.end && isOwnPage(p.end));
 
-const isOurWindow = (p: Probe) => /claude-manager/i.test(p.title) || programsOf(p).some((q) => q.bundleId.toLowerCase().startsWith("com.makuro.claude-manager") || /claude-manager/i.test(q.app));
+const isOurWindow = (p: Probe) => /claude-manager/i.test(`${p.title}\n${p.end?.title ?? ""}`) || programsOf(p).some((q) => q.bundleId.toLowerCase().startsWith("com.makuro.claude-manager") || /claude-manager/i.test(q.app));
 
 /** Where the names inside are only selected; in a pop-up, menu button or combo box choosing one acts. */
 const LISTS = new Set(["list", "table", "outline"]);
@@ -563,6 +579,7 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
   if (act.verb === "select") return { go: true }; // changes nothing, whatever the field is called
   // A drawing is a drag that ends on the element it began on.
   if (((act.verb === "drag" || act.verb === "draw") && probe.to?.trash) || (act.verb === "draw" && probe.target.trash)) return { ask: "delete", name: nameOf(probe.target) || "an item" };
+  if (probe.end && mayLeave(probe.end, probe.category, probe.to)) return { ask: "send", name: nameOf(probe.target) || "an item" };
   if (isClearingCalculator(act, probe, lean)) return { go: true };
   const there = zoneRule(act, probe);
   if (there) return there;
@@ -635,7 +652,8 @@ export function detailOf(act: Act, probe: Probe): AskDetail | undefined {
     return worth ? { kind: "keys", text: heldFor(act.hold ?? [], how) + heldTime(act.ms) } : undefined;
   }
   if (act.verb !== "drag" || !probe.to) return undefined;
-  const end = cutName(nameOf(probe.to) || (probe.to.trash ? "Trash" : probe.to.role));
+  const drop = nameOf(probe.to) || (probe.to.trash ? "Trash" : "");
+  const end = probe.end ? [isUnsaidEnd(probe.to, probe.end) ? "" : cutName(drop), tidy(probe.end.app)].filter(Boolean).join(" · ") : cutName(drop || probe.to.role);
   return { kind: "to", text: act.hold?.length ? `${end} · ${heldFor(act.hold, "drag")}` : end };
 }
 

@@ -1,12 +1,13 @@
 import { aboutOf, isMenuClick, isPlainClick, NEWLINE_RE, parseKeys } from "./desktop.gate.ts";
-import type { Act, Opens, Probe, Target, Verdict } from "./desktop.types.ts";
+import type { Act, Front, Opens, Probe, Target, Verdict } from "./desktop.types.ts";
+import { tidy } from "./desktop.words.ts";
 
 // The rules for macOS's own places: Spotlight, Control Centre, the Dock, the menu bar and notifications. Pure, as desktop.gate.ts.
 
 const kind = (s: string) => s.toLowerCase().replace(/^ax/, "");
 const lower = (s: string | undefined) => (s ?? "").toLowerCase();
 export const DOCK_ID = "com.apple.dock", FINDER_ID = "com.apple.finder", SPOTLIGHT_ID = "com.apple.spotlight";
-const CONTROL_CENTRE_ID = "com.apple.controlcenter";
+const CONTROL_CENTRE_ID = "com.apple.controlcenter", NOTIFICATIONS_ID = "com.apple.notificationcenterui";
 
 /** The program that gets the keys: the panel over the one in front, when there is one. */
 export const keysIn = (p: Probe): string => lower(p.owner?.bundleId ?? p.bundleId);
@@ -80,3 +81,6 @@ export function unsaid({ where, target }: Probe): string | undefined {
   if (where === "notifications" && kind(target.role) !== "button") return "a notification";
   return where === "dock" && kind(target.subrole) === "minimizedwindowdockitem" ? "a window" : undefined;
 }
+/** The same for the end of a drag in another place: there only the program is said. */
+export const isUnsaidEnd = (to: Target, end: Front): boolean =>
+  kind(to.role) === "window" || kind(to.subrole) === "minimizedwindowdockitem" || lower(end.bundleId) === NOTIFICATIONS_ID || (!!tidy(end.title) && tidy(to.name) === tidy(end.title));

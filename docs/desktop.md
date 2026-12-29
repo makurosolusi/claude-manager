@@ -109,6 +109,10 @@ The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `f
   window called Letter. With `--behind` it stays behind; once it closes, the steps go back to the window before.
 - `click "Notes" in dock`, `in menubar`, `in desktop` and `in notifications` count for that one step. After a program is
   opened from the Dock or from Spotlight (`key cmd+space`, `type "Notes"`, `key enter`), the list goes on in it.
+- `drag "foto.png" in desktop to "Notes" in "Letter"` drags from one window into another; both ends go by name.
+  `to window "Letter"` drops in the middle of that window, `to desktop` on the desktop. The steps after it work in the
+  window where it ended. A drop into a browser, mail, chat, the Dock, the menu bar or a program that does not say what it
+  is asks you first, because it may leave your Mac; one yes counts for that one item and that one place.
 - `window "Letter" left` arranges a window: `front`, `move 0,40`, `size 900x700`, `fill`, `left`, `right`, `min`, `full` or
   `close`; without a title it is the window at work. When a closing window asks something, the agent reads the question
   and answers it in a step of its own.

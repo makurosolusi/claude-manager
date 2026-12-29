@@ -24,6 +24,8 @@ export interface On { at: Place["at"]; pid: number; windowId: number }
 export type WindowOp = "move" | "size" | "fill" | "left" | "right" | "min" | "full" | "close";
 /** The program whose panel has the keys, such as Spotlight, over the one in front. */
 export interface Owner { pid: number; app: string; bundleId: string }
+/** A program and its window. */
+export interface Front { pid: number; app: string; bundleId: string; title: string; windowId: number; owner?: Owner }
 /** What a Dock icon or the chosen row of Spotlight opens; a folder opens in Finder. */
 export interface Opens { kind: "program" | "folder" | "file" | "other"; app?: string; bundleId?: string }
 export type Act =
@@ -48,12 +50,15 @@ export type Act =
   | { verb: "draw"; snap: string; at?: Point; strokes: [number, number][][] };
 /** An act whose places may be given by name; the broker looks each up just before the step. */
 export type Spot = Point | Named;
-export type StepAct = Exclude<Act, { verb: "draw" }> extends infer A ? A extends Act ? { [K in keyof A as K extends "snap" ? never : K]: A[K] extends Point ? Spot : A[K] } : never : never;
+/** Where a drag into another window ends when nothing there is named. */
+export interface Middle { middle: true }
+export type StepAct = Exclude<Act, { verb: "draw" }> extends infer A ? A extends Act ? { [K in keyof A as K extends "snap" ? never : K]: A[K] extends Point ? (K extends "to" ? Spot | Middle : Spot) : A[K] } : never : never;
 /** text: the line as written. It may hold typed text: it goes back to the agent only, never to a log, the audit or the page. */
 export type Step = { line: number; text: string; place?: Place } & (
   | { do: "app"; name: string }
   | { do: "front" } // brings the window `place`, or the one at work, to the front, also one that is minimised
-  | { do: "act"; act: StepAct; set?: boolean } // set: check (true) and uncheck (false), sent as a click
+  // set: check (true) and uncheck (false), sent as a click. end: where a drag ends that begins in `place`.
+  | { do: "act"; act: StepAct; set?: boolean; end?: Place }
   | { do: "draw"; path: string; viewBox?: Box; in?: Spot; box?: Box } // path data; the broker fits it once it knows the place
   | { do: "wait"; for: Named; gone: boolean; ms: number }
   | { do: "pause"; ms: number });
@@ -71,6 +76,8 @@ export interface Probe { hash: string; around?: string; spot: string; pid: numbe
   // on: a checkbox, switch or radio button; null: mixed. Both are part of the hash.
   on?: boolean | null; enabled?: boolean;
   owner?: Owner; opens?: Opens;
+  // The program and window a drag ends in, part of the hash; missing: the window it began in. category: LSApplicationCategoryType of that program.
+  end?: Front; category?: string;
   /** Set by the server, never by the helper: the place it was looked at in. Missing: the window in front. */
   where?: Zone | "behind" }
 export type Risk = "pay" | "send" | "publish" | "delete" | "login" | "install" | "sign" | "protected-app" | "unnamed" | "enter" | "shortcut";

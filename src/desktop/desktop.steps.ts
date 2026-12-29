@@ -2,7 +2,7 @@
 import { EDGES, menuPath } from "./desktop.controls.ts";
 import { badSteps, BEHIND_ONLY, PLACELESS } from "./desktop.gate.ts";
 import { pathToStrokes, svgToPath } from "./desktop.path.ts";
-import type { Box, Edge, Hold, Kind, Named, Place, Spot, Step, StepAct, WindowOp, Zone } from "./desktop.types.ts";
+import type { Box, Edge, Hold, Kind, Middle, Named, Place, Spot, Step, StepAct, WindowOp, Zone } from "./desktop.types.ts";
 
 const TEXT_CUT = 160;
 const WAIT_MS = 10_000, WAIT_MAX_MS = 60_000, PAUSE_MAX_MS = 5_000, HELD_MAX_MS = 10_000;
@@ -29,6 +29,7 @@ const PLAIN_OPS = new Set<string>(["fill", "left", "right", "min", "full", "clos
 const WINDOW_WORDS = new Set([...PLAIN_OPS, "front", "move", "size"]);
 const WINDOW_FORM = `window takes front, move 0,40, size 900x700, fill, left, right, min, full or close. Another window than the one at work goes first, in quotes: ${FORMS.window}`;
 const PLACE_FORM = `After in comes a window's title in quotes, menubar, dock, desktop or notifications: click "Save" in "Letter"`;
+const DROP_FORM = `To drop in the middle of a window, give its title in quotes: drag "a" in "Plans" to window "Letter"`;
 const FLAGS: Record<string, string> = { "--hold": "--hold shift", "--for": "--for 30s", "--pause": "--pause 1s" };
 const TIME = /^(\d+(?:\.\d+)?)(ms|s)$/;
 // The dot and what follows it are one group: two runs of digits side by side take quadratic time on a long word.
@@ -306,6 +307,35 @@ function window(r: Reader): Parsed {
   return { ...act(isMove ? { verb: "window", op: "move", x: Number(a), y: Number(b) } : { verb: "window", op: "size", w: Number(a), h: Number(b) }), ...place };
 }
 
+/** From here to there; with a place for one end the other end needs its own. */
+function drag(r: Reader): Parsed {
+  const two = `drag needs two targets: ${FORMS.drag}`;
+  const at = target(r, two);
+  const start = r.bare("in") ? placeAfter(r) : undefined;
+  if (!r.bare("to")) throw new Error(two);
+  const window = !!start && r.bare("window");
+  let end: Place | undefined = window ? windowOf(titleOf(r), numbered(r)) : start && r.bare("desktop") ? { at: "desktop" } : undefined;
+  const to: Spot | Middle = end ? { middle: true } : target(r, two);
+  const how = { ...timed(r, "--pause", "pauseMs", PAUSE_MAX_MS), ...hold(r.flag("--hold")) };
+  if (!start) {
+    if ("name" in at !== "name" in to) throw new Error("drag needs both targets by name, or both as number or pixel.");
+    return act({ verb: "drag", at, to, ...how });
+  }
+  if (!end) {
+    if (!r.bare("in")) throw new Error(`Say where the drag ends too: … to "b" in "Letter".`);
+    end = placeAfter(r);
+    if (JSON.stringify(end) === JSON.stringify(start)) end = undefined;
+  }
+  r.end();
+  return { ...act({ verb: "drag", at, to, ...how }), place: start, ...(end && { end }) };
+}
+
+function titleOf(r: Reader): string {
+  const word = r.next(DROP_FORM);
+  if (!word.quoted) throw new Error(DROP_FORM);
+  return word.v;
+}
+
 function step(r: Reader): Parsed {
   const click = (button: "left" | "right" | "middle", count: 1 | 2 | 3, set?: boolean, held?: string, ms?: { ms?: number }) =>
     act({ verb: "click", at: target(r), button, count, ...ms, ...hold(held) }, set);
@@ -328,14 +358,7 @@ function step(r: Reader): Parsed {
     case "pick": return pick(r);
     case "menu": return act({ verb: "choose", path: menuPath(text(r)) });
     case "scroll": return scroll(r);
-    case "drag": {
-      const two = `drag needs two targets: ${FORMS.drag}`;
-      const at = target(r, two);
-      if (!r.bare("to")) throw new Error(two);
-      const to = target(r, two);
-      if ("name" in at !== "name" in to) throw new Error("drag needs both targets by name, or both as number or pixel.");
-      return act({ verb: "drag", at, to, ...timed(r, "--pause", "pauseMs", PAUSE_MAX_MS), ...hold(r.flag("--hold")) });
-    }
+    case "drag": return drag(r);
     case "draw": return draw(r);
     case "wait": return wait(r);
     case "window": return window(r);

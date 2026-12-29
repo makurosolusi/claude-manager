@@ -698,7 +698,12 @@ export function createDesktopBroker(deps: BrokerDeps) {
     }
     const no = recheck(turn) ?? (stale() ? refusal("see-first") : turn.gone() ? nobodyWaits() : null);
     if (no) return { no };
-    return turn.pid !== undefined && probe.pid !== turn.pid ? { no: refusal("other-app") } : { probe };
+    if (turn.pid !== undefined && probe.pid !== turn.pid) return { no: refusal("other-app") };
+    const wanted = turn.end, { end } = probe;
+    if (!wanted) return { probe };
+    if (!end) return { no: refusal("helper") }; // without it nobody can judge where the drag ends
+    const other = (wanted.at !== "menubar" && end.pid !== wanted.pid) || (wanted.at === "window" && end.windowId !== wanted.windowId); // each icon in the menu bar has a program of its own
+    return other ? { no: refusal("changed") } : { probe };
   }
 
   /** One action, alone or as a step of a list. The agent must look again only when its target would not hold still. */
@@ -739,7 +744,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       const placed = whole.verb !== "key" && whole.verb !== "type" && whole.verb !== "choose" && whole.verb !== "window";
       const vague = [nameOf(p.target), p.to ? nameOf(p.to) : "", p.effect ?? ""].some(isVague); // "OK" is another one in another dialog
       const thing = (t?: Target) => t && [t.role, t.subrole, nameOf(t), t.help, t.trash, t.id ?? null, unique ? null : (t.row ?? (placed ? t.context : null)), vague ? t.context : null];
-      return JSON.stringify([p.pid, p.owner?.bundleId ?? null, p.opens ?? null, thing(p.target), thing(p.to), p.effect ?? null, set === undefined ? (p.on ?? null) : null]);
+      return JSON.stringify([p.pid, p.owner?.bundleId ?? null, p.opens ?? null, thing(p.target), thing(p.to), p.end ? [p.end.pid, p.end.windowId] : null, p.effect ?? null, set === undefined ? (p.on ?? null) : null]);
     };
     /** Still what the agent meant: the only thing that is asked about or pressed. */
     const aimed = () => (seen.meant ??= traits(probe)) === traits(probe) && probe.spot === aim.spot;

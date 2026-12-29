@@ -52,7 +52,7 @@ Use the mouse and keyboard of this Mac. The owner turns it on, watches, and is a
   EOF
 
 Steps: app, click, double, triple, right, middle, hover, fill, type, key (x5 or --for 2s), check, uncheck, click "Mic" --for 2s,
-scroll "List" 0,300 (or to bottom, to "Name"), drag "Item" to "Folder" (--pause 1s), draw "<svg path>" in "Canvas",
+scroll "List" 0,300 (or to bottom, to "Name"), drag "Item" to "Folder" (--pause 1s; or "a" in desktop to "b" in "Letter", to window "Letter"), draw "<svg path>" in "Canvas",
 draw @file.svg in "Canvas", wait "Name" --for 30s, wait gone "Name", wait 500ms, select "Notes" "Monday" (or "Dear" to "Regards"),
 caret "Notes" before "Monday" (or after), pick "Files" "a.txt" "c.txt", set "Volume" 40% (or 7, 2026-12-31, 14:30), menu "File > Export > PDF…",
 window "Title" front (or move 0,40, size 900x700, fill, left, right, min, full, close; without a title the window at work).
