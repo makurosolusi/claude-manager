@@ -143,7 +143,7 @@ private func inOrder(_ folder: URL, _ what: String) {
 /// Notes each step in `engine.jsonl` as it goes out, and that it was cancelled. It keeps the promises of BehindEngine that EngineTrial.swift checks, and no others:
 /// a cancel is final, nothing goes out once it has returned, `still` is asked before a step, before the second part of one and every 40 ms of typing, and `may` before
 /// every single thing.
-/// `moved-by-it` is there from the first part on: a scroll both ways or the fill of a program's own field moves what was judged.
+/// `moved-by-it` is there from the first part on: a scroll both ways, a repeated key or the fill of a program's own field moves what was judged.
 /// `engine-refuses`: the element has no press. `renamed`: the target changes while it reads, and only our own look sees it. `engine-reads`: it reads until it is
 /// cancelled or the flag goes, and then goes on. `engine-looks`: `looking` is there until the test takes it away, and our own look waits for that.
 /// `engine-types`: a letter in `letters` every millisecond, without an end; with `engine-ends` as many as the text has. `unconfirmed`: nothing is different afterwards.
@@ -152,7 +152,7 @@ private final class FakeBackground: Background {
   private let folder: URL, flag: (String) -> Bool, field: FakeField, lock = NSLock()
   private var stopped = false
   private(set) var began = false
-  let step: Double? = nil, found: AXUIElement? = nil
+  let step: Double? = nil, found: AXUIElement? = nil, row: ListRow? = nil
   init(_ folder: URL, _ flag: @escaping (String) -> Bool, _ field: FakeField) { self.folder = folder; self.flag = flag; self.field = field; note(["made": true]); inOrder(folder, "engine") }
   func cancel() { lock.withLock { stopped = true; note(["cancelled": true]) } }
   private func note(_ v: Json) {
@@ -187,6 +187,7 @@ private final class FakeBackground: Background {
     var parts = false
     if case .fill = deed, !aim.web { parts = true; field.enter() }
     if case let .scroll(dx, dy) = deed { parts = dx != 0 && dy != 0 }
+    if case let .key(_, times) = deed { parts = times > 1 }
     if parts {
       let moved = folder.appendingPathComponent("moved-by-it")
       FileManager.default.createFile(atPath: moved.path, contents: nil)

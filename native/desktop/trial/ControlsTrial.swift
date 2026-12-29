@@ -9,7 +9,7 @@ private final class Program {
   var has: [AXUIElement: [String: Any]] = [:], can: [AXUIElement: Set<String>] = [:], offers: [AXUIElement: [String]] = [:], frames: [AXUIElement: CGRect] = [:]
   var focused: AXUIElement?, sent: [String] = [], reads = 0, hands: [String] = []
   var onSet: ((AXUIElement, String, AnyObject) -> Void)?, onAct: (AXUIElement, String) -> Void = { _, _ in }, onKey: (String, CGKeyCode) -> Void = { _, _ in }
-  var onHand: ((Hand) -> Void)?
+  var onHand: ((Hand) -> Void)?, onRead: () -> Void = {}
   var menus: () -> [AXUIElement] = { [] }
 
   func add(_ role: String, _ more: [String: Any] = [:], kids: [AXUIElement] = [], can: Set<String> = [], offers: [String] = []) -> AXUIElement {
@@ -33,7 +33,7 @@ private final class Program {
         if name == kAXFocusedAttribute { self.focused = el } else if let onSet = self.onSet { onSet(el, name, value) } else { self.show(el, name, value) }
         return .success // also when it did nothing
       },
-      read: { el, name in self.reads += 1; return name == kAXFocusedAttribute ? (self.focused == el) as CFBoolean : self.has[el]?[name] as AnyObject? },
+      read: { el, name in self.reads += 1; self.onRead(); return name == kAXFocusedAttribute ? (self.focused == el) as CFBoolean : self.has[el]?[name] as AnyObject? },
       frame: { self.frames[$0] }, inDocument: { _ in false },
       post: { e, _ in
         guard e.type == .keyDown else { return }
@@ -46,7 +46,7 @@ private final class Program {
   }
   var witness: WitnessCalls {
     WitnessCalls(windows: { [Win([kCGWindowNumber as String: 7, kCGWindowOwnerPID as String: Self.pid, kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 1000, height: 800).dictionaryRepresentation] as Json)].compactMap { $0 } },
-      role: { (.success, self.has[$0]?[kAXRoleAttribute] as? String) }, read: calls.read, frame: { self.frames[$0] }, settable: { self.can[$0]?.contains($1) == true }, keys: { .nobody }, newest: { _ in },
+      role: { (.success, self.has[$0]?[kAXRoleAttribute] as? String) }, read: calls.read, actions: calls.actions, frame: { self.frames[$0] }, settable: { self.can[$0]?.contains($1) == true }, keys: { .nobody }, newest: { _ in },
       tiles: { _, _ in throw Refused(.permission, "") }, clipboard: { 0 }, pointer: { nil }, active: { nil })
   }
 
@@ -68,9 +68,9 @@ private final class Program {
         }
       }
       let act = try asSent(asked, to: aim, read: calls.read)
-      let watch = try Watched(Want(act), of: Subject(pid: Self.pid, window: 7, el: act.verb == .choose ? nil : el), calls: witness, ledgers: Ledgers()) {}
+      let watch = try Watched(Want(act), of: Subject(pid: Self.pid, window: 7, el: act.verb == .choose ? nil : el, behind: aim.hand == nil), calls: witness, ledgers: Ledgers()) {}
       let left = try engine.send(Deed(act, front: aim.hand != nil), to: aim, still: {}, may: { try may(engine) }, deadlineNs: nowNs() + UInt64(seconds * 1e9))
-      watch.step = engine.step
+      watch.step = engine.step; watch.row = engine.row
       if act.verb == .choose { return (left ? .sent : .failed, nil) } // what a menu item does shows elsewhere
       return (try watch.verdict(left: left), nil)
     } catch let e as Refused { messages.append(e.message); return (nil, e) } catch { return (nil, Refused(.helper, "\(error)")) }
@@ -251,6 +251,89 @@ private func rowCases() {
   check("C10 a row far down a list of 3,000", [("found in \(ms) ms with \(reads) reads", far.verdict == reached && long.chosen() == [2_900] && ms < 2_000 && reads < 3_000 * 10), ("a missing one", missing.r?.code == .notFound && names(missing.r).contains("Row 2900") && names(missing.r).count <= 8), ("nothing changed", gone.chosen() == [1] && gone.mac.quiet)])
 }
 
+private let click: Json = ["verb": "click"]
+/// The first of what lies in it, so many levels down.
+private func inside(_ mac: Program, _ el: AXUIElement, _ depth: Int = 1) -> AXUIElement {
+  (0..<depth).reduce(el) { at, _ in axElements(mac.has[at]?[kAXChildrenAttribute] as AnyObject?)[0] }
+}
+
+private func clickedRowCases() {
+  let ten = (1...10).map { "Row \($0)" }
+  let ways = [kAXSelectedRowsAttribute, nil].flatMap { by in (0...2).map { depth -> (String, Bool) in
+    let l = list(ten, chosen: [0, 1], by: by), got = l.mac.run(click, on: inside(l.mac, l.rows[6], depth))
+    return ("\(by ?? "each row"), \(depth) deep: \(got)", got.verdict == reached && l.chosen() == [6] && !l.mac.sent.contains(kAXPressAction))
+  } }
+  let again = list(ten, chosen: [6]), chosen = again.mac.run(click, on: again.rows[6])
+  let deaf = list(ten, chosen: [0]), forgets = list(ten, chosen: [0]), other = list(ten, chosen: [0])
+  deaf.mac.onSet = { _, _, _ in }
+  // Its list says yes right away, and by our own look it is the old one again.
+  forgets.mac.onSet = { _, name, value in
+    forgets.mac.show(forgets.el, name, value)
+    let from = forgets.mac.reads
+    forgets.mac.onRead = { if forgets.mac.reads > from + 2 { forgets.mac.show(forgets.el, name, [forgets.rows[0]]) } }
+  }
+  other.mac.onSet = { _, name, _ in other.mac.show(other.el, name, [other.rows[6], other.rows[7]]) }
+  check("C19 a click from behind on a row that takes no press chooses it alone", ways + [("again: nothing goes out", chosen.verdict == reached && again.mac.quiet), ("the list ignores it", deaf.mac.run(click, on: deaf.rows[6]).verdict == .other),
+    ("it takes it and forgets it: \(forgets.mac.run(click, on: forgets.rows[6]))", forgets.chosen() == [0] && forgets.mac.run(click, on: forgets.rows[6]).verdict == .other), ("another row too", other.mac.run(click, on: other.rows[6]).verdict == .other)])
+
+  let l = list(["Ada", "Ben"], chosen: [0]), button = l.mac.add(kAXButtonRole, offers: [kAXPressAction]), dead = l.mac.add(kAXButtonRole), text = inside(l.mac, l.rows[1], 2)
+  for el in [button, dead] { l.mac.show(el, kAXParentAttribute, l.rows[1]) }
+  l.mac.show(l.rows[1], kAXChildrenAttribute, axElements(l.mac.has[l.rows[1]]?[kAXChildrenAttribute] as AnyObject?) + [button, dead])
+  let beside = l.mac.run(click, on: text), alone = l.chosen() == [1] && !l.mac.sent.contains(kAXPressAction)
+  let refused = l.mac.run(click, on: dead), pressed = l.mac.run(click, on: button)
+  check("C20 a text in a row with a button beside it", [("the row is chosen, the button not pressed", beside.verdict == reached && alone), ("a button that takes no press is no row", refused.r?.code == .notFound), ("the button itself is pressed: that the row is chosen proves nothing", pressed.verdict == .sent && l.mac.sent.filter { $0 == kAXPressAction }.count == 1)])
+
+  let own = list(["Ada", "Ben"], chosen: [0]); own.mac.offers[own.rows[1]] = [kAXPressAction]
+  let press = own.mac.run(click, on: own.rows[1])
+  let right = list(["Ada", "Ben"], chosen: [0]), twice = list(["Ada", "Ben"], chosen: [0])
+  check("C21 a row that offers a press, and other clicks", [("pressed once, not chosen by us", press.r == nil && own.mac.sent == [kAXPressAction] && own.chosen() == [0]), ("not claimed", press.verdict == .sent),
+    ("a right click", right.mac.run(["verb": "click", "button": "right"], on: right.rows[1]).r?.code == .notFound && right.mac.quiet), ("a double click", twice.mac.run(["verb": "click", "count": 2], on: twice.rows[1]).r != nil && twice.mac.quiet)])
+
+  // A list of other things than rows: an entry of it is chosen only where that can be.
+  func entries(_ role: String, can: Set<String>) -> (mac: Program, el: AXUIElement, entry: AXUIElement) {
+    let mac = Program(), entry = mac.add(role), el = mac.add(kAXListRole, [kAXSelectedChildrenAttribute: [AXUIElement]()], kids: [entry], can: can)
+    return (mac, el, entry)
+  }
+  let plain = entries(kAXStaticTextRole, can: [kAXSelectedChildrenAttribute]), fixed = entries(kAXStaticTextRole, can: []), field = entries(kAXTextFieldRole, can: [kAXSelectedChildrenAttribute])
+  _ = field.mac.run(click, on: field.entry)
+  check("C22 an entry of a list without rows", [("chosen", plain.mac.run(click, on: plain.entry).verdict == reached && axElements(plain.mac.has[plain.el]?[kAXSelectedChildrenAttribute] as AnyObject?) == [plain.entry]), ("a list where nothing can be chosen", fixed.mac.run(click, on: fixed.entry).r?.code == .notFound && fixed.mac.quiet),
+    ("a field in it is a field", axElements(field.mac.has[field.el]?[kAXSelectedChildrenAttribute] as AnyObject?).isEmpty)])
+
+  /// What a click of the real mouse is judged by.
+  func front(_ l: (mac: Program, el: AXUIElement, rows: [AXUIElement], chosen: () -> [Int]), on el: AXUIElement, plain: Bool = true, _ then: () -> Void = {}) -> Verdict? {
+    do {
+      let watch = try Watched(.press, of: Subject(pid: Program.pid, window: 7, el: el, choosesRow: plain), calls: l.mac.witness, ledgers: Ledgers()) {}
+      then()
+      return try watch.verdict(left: true)
+    } catch { log("no verdict: \(error)"); return nil }
+  }
+  let three = ["Ada", "Ben", "Cid"], a = list(three, chosen: [0]), b = list(three, chosen: [1]), c = list(three, chosen: [0]), d = list(three, chosen: [1])
+  let dull = d.mac.add(kAXButtonRole); d.mac.show(dull, kAXParentAttribute, d.rows[1])
+  let offering = list(three, chosen: [1]); offering.mac.offers[offering.rows[1]] = [kAXPressAction]
+  check("C23 a click of the real mouse on a row: the choice proves it", [("chosen by it", front(a, on: inside(a.mac, a.rows[1], 2)) { a.mac.show(a.el, kAXSelectedRowsAttribute, [a.rows[1]]) } == reached), ("chosen already", front(b, on: b.rows[1]) == reached), ("nothing happened", front(c, on: c.rows[1]) == .sent),
+    ("a dead button in the chosen row", front(d, on: dull) == .sent), ("a row that takes a press", front(offering, on: offering.rows[1]) == .sent), ("with a key held or twice", front(b, on: b.rows[1], plain: false) == .sent)])
+  check("C23 which clicks those are", [("a click", (try? Act(["verb": "click", "snap": "s", "at": ["ref": 0]]))?.isPlainClick == true)] + ([["button": "right"], ["count": 2], ["hold": ["cmd"]], ["ms": 500]] as [Json]).map { more in
+    ("\(more)", (try? Act((["verb": "click", "snap": "s", "at": ["ref": 0]] as Json).merging(more) { $1 }))?.isPlainClick == false) })
+}
+
+private func moreCases() {
+  /// The first line of a page's details. `can`: its state can be written.
+  func more(_ role: String, open: Bool = false, can: Bool = true, offers: [String] = []) -> (mac: Program, el: AXUIElement, isOpen: () -> Bool?) {
+    let mac = Program(), el = mac.add(role, [kAXExpandedAttribute: open, kAXTitleAttribute: "More"], can: can ? [kAXExpandedAttribute] : [], offers: offers)
+    return (mac, el, { mac.has[el]?[kAXExpandedAttribute] as? Bool })
+  }
+  let ways = [kAXDisclosureTriangleRole, kAXButtonRole].flatMap { role in [false, true].map { open -> (String, Bool) in
+    let m = more(role, open: open), got = m.mac.run(click, on: m.el, web: true)
+    return ("\(role), open \(open): \(got)", got.verdict == .done(.state) && m.isOpen() == !open && m.mac.sent == ["\(kAXExpandedAttribute)="])
+  } }
+  let deaf = more(kAXDisclosureTriangleRole), fixed = more(kAXDisclosureTriangleRole, can: false), plain = more(kAXButtonRole, offers: [kAXPressAction]), text = more(kAXStaticTextRole)
+  deaf.mac.onSet = { _, _, _ in }
+  let ignored = deaf.mac.run(click, on: deaf.el, web: true)
+  _ = plain.mac.run(click, on: plain.el, web: true)
+  check("C24 the line that opens more of a page", ways + [("it takes it and does nothing: \(ignored)", ignored.verdict == .sent && deaf.isOpen() == false), ("neither offered: refused", fixed.mac.run(click, on: fixed.el, web: true).r?.code == .notFound && fixed.mac.quiet),
+    ("one that takes a press is pressed", plain.mac.sent == [kAXPressAction]), ("something else is left alone", text.mac.run(click, on: text.el, web: true).r?.code == .notFound && text.mac.quiet)])
+}
+
 /// `opens`: the menu comes up; `takes`: an item becomes its value; `apart`: the menu hangs nowhere in the tree, as in a page.
 private func popUp(opens: Bool = true, takes: Bool = true, apart: Bool = false) -> (mac: Program, el: AXUIElement, isOpen: () -> Bool) {
   let mac = Program(), items = [("Red", true), ("Green", true), ("Blue", false)].map { mac.add(kAXMenuItemRole, [kAXTitleAttribute: $0.0, kAXEnabledAttribute: $0.1]) }
@@ -335,7 +418,7 @@ private func wireCases() {
 
 /// Whether all went well.
 func controlCases() -> Bool {
-  textCases(); numberCases(); amountCases();dateCases(); rowCases(); popUpCases(); menuCases(); wireCases()
+  textCases(); numberCases(); amountCases();dateCases(); rowCases(); clickedRowCases(); moreCases();popUpCases(); menuCases(); wireCases()
   let told = ["Rina", "Ada", "Cid", "Row 29", "Green", "Gree", "Blue", "letter", "Export", "Picture", "Twin"].filter { word in messages.contains { $0.contains(word) } }
   check("C16 no refusal quotes a text or a name", [("\(told)", told.isEmpty && messages.count > 15)])
   return !failed

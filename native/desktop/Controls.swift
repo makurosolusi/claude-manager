@@ -151,6 +151,21 @@ struct Control {
   }
 }
 
+/// The row that an element is or lies in, and its list.
+struct ListRow {
+  let el: AXUIElement, list: AXUIElement
+  /// False: an entry of a list that has other things than rows.
+  let isRow: Bool
+  /// `up`: the element and what it lies in, innermost first.
+  init?(_ up: [(el: AXUIElement, role: String)]) {
+    guard let row = up.firstIndex(where: { $0.role == kAXRowRole }) ?? up.indices.dropFirst().first(where: { up[$0].role == kAXListRole }).map({ $0 - 1 }),
+          let list = up[row...].dropFirst().first(where: { listRoles.contains($0.role) }) else { return nil }
+    el = up[row].el; self.list = list.el; isRow = up[row].role == kAXRowRole
+  }
+  /// Whether it is the only one chosen. Nil: the list does not say.
+  func alone(_ read: @escaping (AXUIElement, String) -> AnyObject?) -> Bool? { Control(el: list, read: read).chosen().map { Set($0) == [el] } }
+}
+
 /// How a step goes to this element: a number for a text field, or for a stepper that is one, goes in as text and is read back as text. One out of the
 /// field's range stays as it is and is refused with it.
 func asSent(_ act: Act, to aim: Aim, read: @escaping (AXUIElement, String) -> AnyObject?) throws -> Act {
@@ -467,12 +482,14 @@ extension BehindEngine {
     return true
   }
 
-  /// A row that takes no press is selected in its list instead. Nil: the element can be pressed, or lies in no row.
+  /// A row that takes no press is selected in its list instead. Nil: the element is a control or can be pressed, or lies in no row.
   func pressRow(_ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool? {
-    guard aim.hand == nil, let offered = calls.actions(aim.el), !offered.contains(kAXPressAction) else { return nil }
-    let up = try answered { climb(aim.el) }
-    guard let row = up.firstIndex(where: { $0.role == kAXRowRole }), let list = up[row...].first(where: { listRoles.contains($0.role) }) else { return nil }
-    return try choose([up[row].el], in: Control(el: list.el, read: calls.read), aim, still, deadlineNs)
+    guard aim.hand == nil, !pressable.contains(aim.role), let offered = calls.actions(aim.el), !offered.contains(kAXPressAction) else { return nil }
+    guard let row = ListRow(try answered { climb(aim.el) }) else { return nil }
+    // Lists of other things than rows show many a text that nobody can choose, and fields to write in.
+    if !row.isRow, try fieldRoles.contains(aim.role) || !answered({ [(row.list, kAXSelectedChildrenAttribute), (row.el, kAXSelectedAttribute)].contains { calls.settable($0.0, $0.1) == true } }) { return nil }
+    self.row = row
+    return try choose([row.el], in: Control(el: row.list, read: calls.read), aim, still, deadlineNs)
   }
 
   // MARK: menus

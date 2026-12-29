@@ -49,8 +49,8 @@ final class BehindEngine: Background {
   /// Of the last step, and only for the work queue: whether anything went out, and how much text surely did.
   var began = false
   private var typed = 0
-  /// How far a control went at once in the last step, and what a scroll found.
-  var step: Double?, found: AXUIElement?
+  /// How far a control went at once in the last step, what a scroll found, and the row that a press chose.
+  var step: Double?, found: AXUIElement?, row: ListRow?
   /// The clipboard words of the program, kept while the same window is worked in. Only for the work queue.
   private var known: (pid: pid_t, window: CGWindowID, words: Set<String>)?
   /// Its brake. Never asked under the lock, which `cancel` takes: it may have to wait for macOS.
@@ -75,7 +75,7 @@ final class BehindEngine: Background {
   }
 
   func send(_ deed: Deed, to aim: Aim, still: () throws -> Void, may: @escaping () throws -> Void, deadlineNs: UInt64) throws -> Bool {
-    began = false; typed = 0; step = nil; found = nil; self.may = may
+    began = false; typed = 0; step = nil; found = nil; row = nil; self.may = may
     do {
       switch deed {
       case .press:
@@ -152,9 +152,22 @@ final class BehindEngine: Background {
       guard let offered = calls.actions(aim.el) else { throw noAnswer }
       return offered.contains(action)
     }, lacks: { !$0 })
-    guard offers else { throw Refused(.notFound, missing) }
+    guard offers else {
+      if action == kAXPressAction, let done = try unfold(aim, still, deadlineNs) { return done }
+      throw Refused(.notFound, missing)
+    }
     try still()
     return try left(deadlineNs) { calls.act(aim.el, action) }
+  }
+
+  /// What opens and closes a part of a page or list, as the first line of its details, need not take a press: its state is written then. Nil: it is no
+  /// such thing, or its state cannot be written.
+  private func unfold(_ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool? {
+    guard [kAXDisclosureTriangleRole, kAXButtonRole].contains(aim.role), let open = try answered({ boolean(calls.read(aim.el, kAXExpandedAttribute)) }) else { return nil }
+    guard let settable = calls.settable(aim.el, kAXExpandedAttribute) else { throw noAnswer }
+    guard settable else { return nil }
+    try still()
+    return try left(deadlineNs) { calls.set(aim.el, kAXExpandedAttribute, open ? kCFBooleanFalse : kCFBooleanTrue) }
   }
 
   private func fill(_ text: String, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {

@@ -110,7 +110,12 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
   const click = { act: { verb: "click", snap: "s1", at: { ref: 0 } }, expect: "h1" };
   const type = (text: string) => ({ act: { verb: "type", snap: "s1", text }, expect: "h1" });
   /** What a step answers: a press in the pretended program opens a window, and a field shows its new text. `worked`: a press behind, with the word for an older server. */
-  const opened = { outcome: "done", proof: "new-window" }, worked = { ...opened, confirmed: true }, shown = { outcome: "done", proof: "text" }, sent = { outcome: "sent" };
+  const opened = { outcome: "done", proof: "new-window" }, worked = { ...opened, confirmed: true }, shown = { outcome: "done", proof: "text" }, sent = { outcome: "sent", why: whyNot() }, other = { outcome: "other", why: whyNot() };
+  /** What a step that is not proven tells of the looks after it: numbers and fixed words. */
+  function whyNot() {
+    const n = expect.any(Number);
+    return { looks: n, blind: n, longestMs: n, gapMs: n, before: expect.any(Boolean), changed: n, hidden: n, standing: n, ended: expect.stringMatching(/^(time|proof-missing|brake|no-picture)$/) };
+  }
 
   test("every part does what it should", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-self`], { timeout: 60_000 });
@@ -190,7 +195,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-engine`], { timeout: 100_000 }), out = p.stdout.toString();
     if (p.exitCode !== 0) console.log(out, p.stderr.toString());
     expect(p.exitCode).toBe(0);
-    expect(out.match(/^ok /gm)).toHaveLength(85);
+    expect(out.match(/^ok /gm)).toHaveLength(93);
   }, 105_000);
 
   test("a caller that is not the dashboard gets nothing, and does not keep the helper alive", async () => {
@@ -593,7 +598,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       expect(await fill("Rina")).toEqual({ ...sent, typed: 4, same: null });
       for (const name of ["formats", "no-value"]) rmSync(join(dir, name));
       flag("shows-other");
-      expect(await fill("Rina")).toEqual({ outcome: "other", typed: 4, same: false });
+      expect(await fill("Rina")).toEqual({ ...other, typed: 4, same: false });
     });
 
     test("fill never presses the clear button of a field", async () => {
@@ -1228,7 +1233,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     test("text and controls go to the engine in front too, and what cannot be read back is never done", async () => {
       const { run, call, code } = await open();
       const steps = [act("set", { value: "40%" }), act("select", { text: "Old", mode: "mark" }), act("pick", { rows: ["Ada"] }), { act: { verb: "choose", snap: "s1", path: ["File", "Close"] }, expect: "h1" }];
-      for (const step of steps.slice(0, 3)) for (const where of [run, (s: object) => call<any>("act", { ...s })]) expect(await where(step)).toEqual({ outcome: "sent", confirmed: false });
+      for (const step of steps.slice(0, 3)) for (const where of [run, (s: object) => call<any>("act", { ...s })]) expect(await where(step)).toEqual({ ...sent, confirmed: false });
       expect(await run(steps[3]!)).toMatchObject({ confirmed: expect.any(Boolean) });
       expect(deeds().map((d) => d.split("(")[0])).toEqual([...Array(6).fill("goal"), "choose"]);
       const before = deeds().length;
@@ -1243,7 +1248,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       expect(await run(click)).toEqual({ ...sent, confirmed: false });
       expect(await run(act("fill", { text: "Rina" }))).toEqual({ ...shown, typed: 4, same: true });
       flag("shows-other");
-      expect(await run(act("fill", { text: "Rina" }))).toEqual({ outcome: "other", typed: 4, same: false });
+      expect(await run(act("fill", { text: "Rina" }))).toEqual({ ...other, typed: 4, same: false });
       rmSync(join(dir, "shows-other"));
       flag("no-value");
       expect(await run(act("fill", { text: "Rina" }))).toEqual({ ...sent, typed: 4, same: null });
@@ -1670,7 +1675,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       expect(await run(fill)).toEqual({ ...shown, typed: 4, same: true });
       expect(await run(act("fill", { text: "" }))).toEqual({ ...shown, typed: 0, same: true });
       flag("shows-other");
-      expect(await run(fill)).toEqual({ outcome: "other", typed: 4, same: false });
+      expect(await run(fill)).toEqual({ ...other, typed: 4, same: false });
       rmSync(join(dir, "shows-other"));
       flag("no-value");
       expect(await run(fill)).toEqual({ ...sent, typed: 4, same: null });
@@ -1694,6 +1699,15 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       expect(engine().slice(1)).toEqual([expect.objectContaining({ deed: "scroll(dx: 30.0, dy: 50.0)" }), { rest: true }]);
       flag("renamed");
       expect(await run(both)).toMatchObject({ code: "changed", began: undefined });
+      expect(engine().filter((e) => e.rest)).toHaveLength(1);
+    });
+
+    test("a repeated key goes on although its first press moved the keyboard; a change before it lets nothing go out", async () => {
+      const { run } = await open(), tabs = { act: { verb: "key", snap: "s1", keys: "tab", times: 5 }, expect: "h1" };
+      expect(await run(tabs)).toMatchObject({ typed: 5 });
+      expect(engine().slice(1)).toEqual([expect.objectContaining({ deed: "key(tab, 0) x5" }), { rest: true }]);
+      flag("renamed");
+      expect(await run(tabs)).toMatchObject({ code: "changed", began: undefined });
       expect(engine().filter((e) => e.rest)).toHaveLength(1);
     });
 

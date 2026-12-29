@@ -93,6 +93,8 @@ struct Subject {
   let pid: pid_t, window: CGWindowID, el: AXUIElement?
   /// A scroll in a web page. `behind`: in a window that need not be in front.
   var web = false, behind = false, entered: AXUIElement?
+  /// A plain click of the real mouse, which on a row is to choose it alone.
+  var choosesRow = false
 }
 
 /// The macOS calls the reader needs, so that a test can stand in for them.
@@ -106,6 +108,8 @@ struct WitnessCalls {
     return (e, v as? String)
   }
   var read: (AXUIElement, _ attribute: String) -> AnyObject? = axValue
+  /// Nil: the program did not answer in time.
+  var actions: (AXUIElement) -> [String]? = BehindCalls.macOS.actions
   var frame: (AXUIElement) -> CGRect? = axFrame
   var settable: (AXUIElement, _ attribute: String) -> Bool = { el, name in
     var yes: DarwinBoolean = false
@@ -126,7 +130,8 @@ private func drawn() -> [Win] { windows() } // inside of the struct, `windows` i
 
 /// One step under watch: made right before it, asked right after it. What it reads of texts is only compared and goes nowhere.
 final class Watched {
-  private let want: Want, of: Subject, calls: WitnessCalls, ledgers: Ledgers, check: () throws -> Void
+  private var want: Want
+  private let of: Subject, calls: WitnessCalls, ledgers: Ledgers, check: () throws -> Void
   private var before = Witness(), beforeNs: UInt64 = 0, pointer: CGPoint?, active: pid_t?
   /// The program was late once: from then on only macOS itself is asked.
   private var silent = false
@@ -136,8 +141,14 @@ final class Watched {
   var step: Double?
   /// What a scroll to a name found, told the same way.
   var found: AXUIElement?
+  /// The row that is to be the only one chosen. The engine tells it when it chose one instead of a press.
+  var row: ListRow? { didSet { if row != nil { want = .row } } }
   /// Found once: the scroll bars that would move, and what says whether the target is selected.
   private var barX: AXUIElement?, barY: AXUIElement?, chosen: AXUIElement?
+  /// The row that a click of the real mouse is to choose.
+  private var clicked: ListRow?
+  /// What the looks after the step came to. Nil: there were none of this kind.
+  private(set) var why: Why?
   /// Of a drag into another window: it is asked instead.
   private let crossing: CrossingWatch?
 
@@ -160,10 +171,12 @@ final class Watched {
   func verdict(left: Bool) throws -> Verdict {
     guard left else { return .failed }
     if let crossing { return try crossing.verdict(ledgers) }
+    var why = Why(pictured: wantsPicture)
+    defer { self.why = why }
     let verdict = try ledgers.use(of.window, of.pid) { ledger in
       ledger.see(at: beforeNs, before)
       ledger.step(at: nowNs())
-      return try watched(want, before, left: left, &ledger, now: nowNs, sleep: { ns in
+      return try watched(want, before, left: left, &ledger, &why, now: nowNs, sleep: { ns in
         let end = nowNs() + ns
         while nowNs() < end { try check(); usleep(UInt32(min(sliceNs, end - min(end, nowNs())) / 1000)) }
       }, look: { try look(first: false) })
@@ -177,7 +190,7 @@ final class Watched {
     case .press: return !before.stateful && !before.asksKeys
     case .key, .hover, .drag, .draw: return true
     case .scroll: return of.web && !of.behind
-    case .menu, .copy, .fill, .type, .goal: return false
+    case .menu, .copy, .fill, .type, .goal, .row: return false
     }
   }
 
@@ -234,6 +247,9 @@ final class Watched {
       if of.web, !first, w.shown == before.shown || goal.stands(in: w.shown, before: nil, step: nil) != true { w.shown = nil }
     } else if case .goal(.inView) = want {
       w.shown = found.flatMap { el in ask { liesInView(el, value: calls.read, frame: calls.frame) } }.map(Shown.inView)
+    } else if case .row = want {
+      w.alone = row.flatMap(isAlone)
+      return
     } else if let el = of.el { readTarget(el, &w, first: first) }
     if case .press = want { readKeys(&w) } else if wantsPicture { readKeys(&w) }
   }
@@ -255,6 +271,9 @@ final class Watched {
       if first { chosen = read(el, kAXSelectedAttribute) != nil ? el : up(el, climbMax) { self.role($0) == kAXRowRole } }
       w.selected = chosen.flatMap { boolean(read($0, kAXSelectedAttribute)) }
       w.open = boolean(read(el, kAXExpandedAttribute))
+      if case .press = want, of.choosesRow, !pressable.contains(role) {
+        if first { clicked = rowTaking(el) } else { w.alone = clicked.flatMap(isAlone) }
+      }
     default: break
     }
     if secret { return }
@@ -275,6 +294,18 @@ final class Watched {
     }
   }
   private func control(_ el: AXUIElement) -> Control { Control(el: el, read: read) }
+  /// The row of something that takes no press itself.
+  private func rowTaking(_ el: AXUIElement) -> ListRow? {
+    var way: [(el: AXUIElement, role: String)] = []
+    _ = up(el, climbMax) { at in way.append((at, role(at) ?? "")); return way.count > 1 && listRoles.contains(way.last!.role) }
+    guard let row = ListRow(way), let offers = ask({ calls.actions(el) }), !offers.contains(kAXPressAction) else { return nil }
+    return row
+  }
+  /// A list that was made anew has no longer the row that we know, so it tells nothing.
+  private func isAlone(_ row: ListRow) -> Bool? {
+    guard let alone = row.alone(read), alone || ask({ calls.role(row.el).0 }) != .invalidUIElement else { return nil }
+    return silent ? nil : alone
+  }
 
   /// Something in a page that WebKit does not name counts as no field, unless one that we know says that it has the keys.
   private func readKeys(_ w: inout Witness) {

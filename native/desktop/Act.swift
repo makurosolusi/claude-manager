@@ -109,6 +109,8 @@ struct Act {
   }
   /// It goes to no place, so it goes to what has the keys.
   var goesToKeys: Bool { at == nil && ![.draw, .choose, .window, .file].contains(verb) }
+  /// What on a row chooses it alone.
+  var isPlainClick: Bool { verb == .click && count == 1 && button == .left && hold.isEmpty && ms == nil }
   /// Done by the engine in front too.
   var isControl: Bool { goal != nil || verb == .choose }
   /// A new line in the text presses Enter.

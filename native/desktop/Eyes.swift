@@ -557,16 +557,19 @@ class Eyes {
 
   /// The quick look right before a press or a key: still what the last full look judged? It walks through nothing, since a slow
   /// look would leave time for a change after it. During a drag the dragged picture lies under the pointer, so only app and window count.
+  /// So it is for a key that is pressed again (`dragging` then too), since a Tab gives the keyboard on; but never to a password field.
   /// `at`: where the next line of a drawing starts.
   func still(_ act: Act, dragging: Bool, at start: CGPoint? = nil) throws {
     guard let snap = known(act.snap) else { throw changed }
     let front = try Front(pin, on)
     guard front.pid == snap.pid, front.id == snap.windowId, near(front.frame, snap.frame) else { throw changed }
     let gets = newestKeys(behind: pin != nil, chromeLike: { world.whole.isChromeLike(front.pid) }, refresh: { refresh(front.pid, window: front.frame) }) { keys(front) }
-    let focus = element(gets)
-    do { if try secureInputOn() || isSecret([focus ?? judged.keyed?.el]) { throw passwordField } } catch let e as Refused where dragging && e.code == .helper {} // no key goes out
+    let again = dragging && act.verb == .key
+    let focus = again ? try keyAgain(gets, was: judged.keyed, isIn: { el in ancestors(el, max: 200).contains { CFEqual($0, front.window) } }, isKeyWindow: { pin == nil || isKeyWindow(front) }, says: saysFocused,
+                                     inPage: { focusedInPage(front.window) }) : element(gets)
+    do { if try secureInputOn() || isSecret([focus ?? (again ? nil : judged.keyed?.el)]) { throw passwordField } } catch let e as Refused where dragging && !again && e.code == .helper {} // no key goes out
     if let end = snap.drop, act.verb == .drag { try stillEnd(end, dragging: dragging) }
-    if dragging {
+    if dragging, !again {
       if act.verb == .scroll, let start { try noneOver(start, snap) } // what is scrolled moves, the pointer does not
       return
     }
@@ -576,7 +579,7 @@ class Eyes {
     }
     if act.verb == .file { return } // the keyboard goes from field to field in it, and Panel.swift looks at each
     guard act.at != nil || start != nil else {
-      guard judged.keyed.map({ $0.stands(gets, says: saysFocused) }) ?? (focus == nil && (pin == nil || isKeyWindow(front))) else { throw changed }
+      guard again || judged.keyed.map({ $0.stands(gets, says: saysFocused) }) ?? (focus == nil && (pin == nil || isKeyWindow(front))) else { throw changed }
       // The same menu item can turn into another command, as "Undo Typing" into "Undo Delete". In front, the keys themselves go out.
       if pin != nil, let was = judged.command { guard let e = Element(was.el), e.title == was.title, e.enabled == was.enabled else { throw changed } }
       return
@@ -644,7 +647,7 @@ class Eyes {
     if act.verb == .drag, let far = judged.far, far.across, let drop = judged.drop, let start = target {
       crossing = try CrossingWatch(start: start, in: front.id, end: far.front, drop: drop, at: far.point, calls: calls, check: check)
     }
-    return try Watched(Want(act), of: Subject(pid: host, window: front.id, el: act.verb == .choose ? nil : target, web: web, behind: behind, entered: entered?.window == front.id ? entered?.el : nil), calls: calls, ledgers: ledgers, crossing: crossing, check: check)
+    return try Watched(Want(act), of: Subject(pid: host, window: front.id, el: act.verb == .choose ? nil : target, web: web, behind: behind, entered: entered?.window == front.id ? entered?.el : nil, choosesRow: !behind && act.isPlainClick), calls: calls, ledgers: ledgers, crossing: crossing, check: check)
   }
 
   // MARK: fill

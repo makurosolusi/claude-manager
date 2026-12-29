@@ -24,7 +24,7 @@ private func said(_ want: Want, left: Bool = true, proven: (Weak) -> Bool = { _ 
   return judge(want, before, after, left: left, proven: proven)
 }
 
-private typealias Told = (verdict: Verdict, slept: Int, ms: Int)
+private typealias Told = (verdict: Verdict, slept: Int, ms: Int, why: Why)
 private func ns(_ ms: Int) -> UInt64 { UInt64(ms) * 1_000_000 }
 /// One window and the steps in it, one after the other.
 private struct Row {
@@ -33,13 +33,13 @@ private struct Row {
   /// `world`: what is to be seen so many ms after this step, or before it. `takes`: how long the look begun then lasts.
   mutating func step(_ want: Want = .press, left: Bool = true, takes: (Int) -> Int = { _ in 0 }, _ world: (Int) -> Witness) -> Told {
     let zero = ms, before = world(-1)
-    var now = ns(zero), slept = 0
+    var now = ns(zero), slept = 0, why = Why(pictured: true)
     ledger.see(at: ns(zero - 1), before)
     ledger.step(at: now)
     func since() -> Int { Int(now / 1_000_000) - zero }
-    let verdict = watched(want, before, left: left, &ledger, now: { now }, sleep: { now += $0; slept += 1 }, look: { let ms = since(); now += ns(takes(ms)); return world(ms) })
+    let verdict = watched(want, before, left: left, &ledger, &why, now: { now }, sleep: { now += $0; slept += 1 }, look: { let ms = since(); now += ns(takes(ms)); return world(ms) })
     ms = zero + since()
-    return (verdict, slept, since())
+    return (verdict, slept, since(), why)
   }
   /// Everything in it stood for 2 s.
   static func proven() -> Row { var row = Row(); for _ in 0...10 { row.look(witness()); row.ms += 200 }; return row }
@@ -358,6 +358,45 @@ private func slowCases() {
   check("37 the books of one look at 400 x 250 px take \(String(format: "%.2f", ms)) ms", [("under 2 ms", ms < 2)])
 }
 
+/// Looks whose picture comes too late. `blind`: which of them, the first is 0.
+private func blindCases() {
+  func go(_ row: Row, takes: Int = 0, blind: @escaping (Int) -> Bool, from: (inout Witness) -> Void = { _ in }, _ world: @escaping (Int) -> [Int: Int]) -> Told {
+    var row = row, n = -1
+    let start = witness { from(&$0) }
+    return row.step(takes: { _ in blind(n + 1) ? takes : 0 }) { ms in
+      if ms < 0 { return start }
+      n += 1
+      return witness { $0.tiles = blind(n) ? nil : tiles(world(ms)) }
+    }
+  }
+  let list = { (_: Int) in [count: 1] }, new = Row()
+  let third = go(new, takes: 150, blind: { $0 < 2 }, list), known = go(.proven(), takes: 150, blind: { $0 < 2 }, list)
+  check("45 the first two pictures are too late", [("done once it stood, not \(third)", third.verdict == .done(.picture) && (1_400...1_600).contains(third.ms)), ("at once where it stood before, not \(known)", known.verdict == .done(.picture) && known.ms == 300)])
+  let one = go(new, takes: 500, blind: { $0 == 1 }, list), all = go(new, takes: 100, blind: { $0 > 0 }, list), odd = go(new, takes: 500, blind: { $0 % 2 == 1 }, list)
+  check("46 a late picture ends no wait that has begun", [("done, not \(one)", one.verdict == .done(.picture) && (1_600...1_800).contains(one.ms)), ("it is gone again", go(new, takes: 500, blind: { $0 == 1 }) { $0 < 200 ? [count: 1] : [:] }.verdict == .sent),
+    ("no more pictures: \(all)", all.verdict == .sent && all.ms < 4_000 && all.why.standing == 1 && all.why.changed == 1 && all.why.ended == .proof), ("every second one: \(odd)", odd.verdict == .sent && odd.ms < 4_500)])
+  let none = go(.proven(), takes: 500, blind: { _ in true }, list), after = go(.proven(), takes: 500, blind: { $0 == 0 }, list), late = go(new, takes: 500, blind: { $0 == 0 }, list), bare = go(.proven(), blind: { _ in false }, from: { $0.tiles = nil }, list)
+  check("47 not one picture in time", [("one more look, then sent: \(none)", none.verdict == .sent && none.why.looks == 2 && none.why.blind == 2 && none.why.ended == .picture && none.ms == 1_000), ("the extra one shows it: \(after)", after.verdict == .done(.picture)),
+    ("not where nothing is known of that place: \(late)", late.verdict == .sent && late.ms == 500 && late.why.changed == 1 && late.why.ended == .proof), ("none before the step: \(bare)", bare.verdict == .sent && bare.ms == 400 && !bare.why.before && bare.why.ended == .picture)])
+  let calm = go(.proven(), blind: { _ in false }) { _ in [:] }, ticks = go(new, blind: { _ in false }) { [clock: $0 / 100 + 1] }, flash = go(.proven(), blind: { _ in false }) { _ in [onButton: 1] }
+  check("48 the numbers of a step that is only sent", [("nothing changed: \(calm)", calm.verdict == .sent && calm.ms == 400 && calm.why.changed == 0 && calm.why.hidden == 0 && calm.why.blind == 0 && calm.why.gapNs == ns(40) && calm.why.ended == .time),
+    ("a clock: \(ticks)", ticks.verdict == .sent && ticks.why.changed == 1 && ticks.why.ended == .proof), ("only the button: \(flash)", flash.verdict == .sent && flash.why.changed == 0 && flash.why.hidden == 1 && flash.why.ended == .time)])
+  let dead = [{ $0 == 0 }, { $0 == 1 }, { $0 % 2 == 0 }, { $0 < 3 }] as [(Int) -> Bool]
+  check("49 a dead button while pictures are late is never done", dead.enumerated().map { i, blind in
+    ("\(i)", [go(.proven(), takes: 500, blind: blind) { _ in [:] }, go(new, takes: 500, blind: blind) { _ in [:] }, go(new, takes: 500, blind: blind) { [clock: $0 / 100 + 1] }].allSatisfy { $0.verdict == .sent })
+  })
+
+  struct Stopped: Error {}
+  var ledger = Stillness(), why = Why(pictured: true), now = ns(1_000), n = 0, stopped = false
+  ledger.see(at: now - 1, witness()); ledger.step(at: now)
+  do {
+    _ = try watched(.press, witness(), left: true, &ledger, &why, now: { now }, sleep: { now += $0 }, look: { n += 1; if n == 2 { throw Stopped() }; now += ns(500); return witness { $0.tiles = nil } })
+  } catch { stopped = error is Stopped }
+  let json = why.json, words = json.values.compactMap { $0 as? String }
+  check("50 the brake during the extra picture", [("it ends at once", stopped && n == 2 && now == ns(1_500)), ("the numbers say so: \(json)", json["ended"] as? String == "brake" && json["looks"] as? Int == 1 && json["blind"] as? Int == 1 && json["longestMs"] as? Int == 500),
+    ("one fixed word, the rest numbers", words == ["brake"] && Set(json.keys) == ["looks", "blind", "longestMs", "gapMs", "before", "changed", "hidden", "standing", "ended"])])
+}
+
 private func goalCases() {
   func shows(_ goal: Goal, _ now: Shown?, before: Shown? = nil, step: Double? = nil) -> Verdict { said(.goal(goal), from: { $0.shown = before }) { $0.shown = now; $0.step = step } }
   let forty = Goal.value(.percent(0.4)), date = Goal.value(.moment(Moment(year: 2026, month: 12, day: 31)))
@@ -409,6 +448,6 @@ private func crossingCases() {
 }
 
 func judgeTest() -> Never {
-  crossingCases(); goalCases();strongCases(); pictureCases(); ledgerCases(); lookingOnCases(); rowCases(); shadeCases(); drawnCases(); slowCases()
+  crossingCases(); goalCases();strongCases(); pictureCases(); ledgerCases(); lookingOnCases(); rowCases(); shadeCases(); drawnCases(); slowCases(); blindCases()
   exit(failed ? 1 : 0)
 }

@@ -246,11 +246,12 @@ final class Helper {
   private func behind(_ deed: Deed, _ act: Act, to aim: Aim, _ watch: Watched, _ run: Run, still: (_ moving: Bool) throws -> Void, inField: () throws -> Bool) throws -> Json {
     let engine = startedEngine()
     var began = false, asked = false
-    /// A step in parts moves what was judged: a page scrolls, a field grows. From the second part on, its place says nothing any more.
+    /// A step in parts moves what was judged: a page scrolls, a field grows, a Tab gives the keyboard on. From the second part on, its place says
+    /// nothing any more.
     func fits() throws {
       if asked && act.verb == .fill && !aim.web {
         guard try inField() else { throw Refused(.changed, "The keyboard went elsewhere, so the rest was not typed.") }
-      } else { try still(asked && (act.verb == .scroll || act.isControl)) }
+      } else { try still(asked && (act.verb == .scroll || act.verb == .key || act.isControl)) }
       asked = true
       try brake.check(run)
     }
@@ -260,12 +261,12 @@ final class Helper {
       began = left || engine.began
       if left, act.verb == .type || act.verb == .fill { typed = act.text.unicodeScalars.count }
       if left, act.verb == .key, act.times > 1 { typed = act.times }
-      watch.step = engine.step; watch.found = engine.found
+      watch.step = engine.step; watch.found = engine.found; watch.row = engine.row
       let verdict = try judged(watch, left: left, run)
       var done = false
       if case .done = verdict { done = true }
       if fieldRoles.contains(aim.role), act.verb == .fill || act.verb == .select || (act.verb == .click && act.button != .right && done) { eyes.went(into: aim) }
-      var out = try answer(verdict, act, typed: typed)
+      var out = try answer(verdict, act, typed: typed, why: watch.why)
       if act.verb != .fill { out["confirmed"] = done } // for a dashboard that does not know `outcome` yet
       return out
     } catch let e as Refused {
@@ -285,8 +286,8 @@ final class Helper {
     do { return try watch.verdict(left: left) } catch is Refused where !brake.isEnded(run) { return .sent }
   }
 
-  /// What the dashboard is told of a step that was judged by what is different after it.
-  private func answer(_ verdict: Verdict, _ act: Act, typed: Int?) throws -> Json {
+  /// What the dashboard is told of a step that was judged by what is different after it; `why` only when that did not prove it.
+  private func answer(_ verdict: Verdict, _ act: Act, typed: Int?, why: Why? = nil) throws -> Json {
     var out: Json = [:], same: Any = NSNull()
     switch verdict {
     case let .done(proof): out["outcome"] = "done"; out["proof"] = proof.rawValue; same = true
@@ -294,6 +295,7 @@ final class Helper {
     case .other: out["outcome"] = "other"; same = false
     case .failed: throw Refused(.helper, "The program did not do the step (error \(AXError.invalidUIElement.rawValue)).")
     }
+    if let why, same as? Bool != true { out["why"] = why.json }
     if let typed { out["typed"] = typed }
     if act.verb == .fill { out["same"] = same } // for a dashboard that does not know `outcome` yet
     return out
@@ -443,7 +445,7 @@ final class Helper {
                         pen: Pen(lines: look.lines, gapMs: gap, start: { try still(dragging: false, at: $0) }))
       over = true
       guard let before else { throw Refused(.helper, "The step was sent, but nothing was read before it.") }
-      return try answer(try judged(before, left: true, run), act, typed: types ? hands.typed : nil)
+      return try answer(try judged(before, left: true, run), act, typed: types ? hands.typed : nil, why: before.why)
     } catch var e as Refused {
       if types { e.typed = hands.typed }
       e.began = hands.began || over

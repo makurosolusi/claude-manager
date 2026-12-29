@@ -63,6 +63,8 @@ protocol Background: AnyObject {
   var step: Double? { get }
   /// What the last scroll to a name found.
   var found: AXUIElement? { get }
+  /// The row that the last press chose instead, since it takes none.
+  var row: ListRow? { get }
 }
 
 private func appsNamed(_ name: String) -> [NSRunningApplication] {

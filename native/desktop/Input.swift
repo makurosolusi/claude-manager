@@ -176,7 +176,7 @@ final class Hands {
       if let ms = act.ms { try still(false); try hold(c, ms, run); return }
       for n in 0..<act.times {
         if n > 0 { try pause(timesGapMs, run) }
-        try still(false); try key(c.code, c.flags, run); typed += 1
+        try still(n > 0); try key(c.code, c.flags, run); typed += 1
       }
     case .type: try proveInPlace(run); try type(act.text, run, still)
     case .set, .select, .pick, .choose, .window, .file: throw Refused(.helper, "The engine does this, not the pointer.")

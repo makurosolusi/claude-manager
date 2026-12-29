@@ -3,8 +3,8 @@
 import CoreGraphics
 import Foundation
 
-/// `scroll`: which ways were asked for.
-enum Want { case press, menu, drag, hover, key, copy, fill(String), type(String), scroll(x: Bool, y: Bool), draw, goal(Goal) }
+/// `scroll`: which ways were asked for. `row`: a press that our engine turned into choosing the row, so only that tells.
+enum Want { case press, row, menu, drag, hover, key, copy, fill(String), type(String), scroll(x: Bool, y: Bool), draw, goal(Goal) }
 
 /// What a control is to show in the end, by the request alone. `inView`: what a scroll was to find.
 enum Goal { case value(Setting), marked(Mark), rows([String]), edge(Edge), inView }
@@ -200,6 +200,8 @@ struct Witness {
   var tiles: Tiles?
   /// Of a control that is to show something: what it shows, and how far it was seen to go at once.
   var shown: Shown?, step: Double?
+  /// After a press on a row: whether that row alone is chosen.
+  var alone: Bool?
 
   fileprivate var length: Int? { text?.utf16.count ?? count }
 }
@@ -214,7 +216,7 @@ private extension Want {
   func strong(_ old: Witness) -> Set<Proof> {
     let press: Set<Proof> = [.windowGone, .targetGone, .newWindow, .state, .keys]
     switch self {
-    case .press: return old.asksKeys ? press.subtracting([.state]) : press
+    case .press: return old.asksKeys ? press.subtracting([.state]) : press.union([.goal])
     case .key: return press.union([.text, .caret])
     case .menu, .hover: return [.newWindow]
     case .fill, .type: return [.text]
@@ -222,7 +224,7 @@ private extension Want {
     case .scroll: return [.bar]
     case .drag: return [.targetGone, .moved]
     case .draw: return []
-    case .goal: return [.goal]
+    case .goal, .row: return [.goal]
     }
   }
 
@@ -250,8 +252,12 @@ private extension Want {
 
   /// Nil: it could not be read, or nothing was to be reached.
   func reached(_ old: Witness, _ new: Witness) -> Bool? {
-    guard case let .goal(goal) = self else { return nil }
-    return goal.stands(in: new.shown, before: old.shown, step: new.step)
+    switch self {
+    case let .goal(goal): return goal.stands(in: new.shown, before: old.shown, step: new.step)
+    case .row: return new.alone
+    case .press: return new.alone == true ? true : nil // a program may do something else with a click on a row
+    default: return nil
+    }
   }
 
   private func texts(_ old: Witness, _ new: Witness) -> Bool {
@@ -269,36 +275,40 @@ private extension Want {
 /// How far a focus ring reaches out of its element, in points.
 private let ringPt: CGFloat = 4
 
-/// The tiles that changed, without those over the target and over the field with the keys: a press flash, a focus ring and a caret prove nothing.
-/// Only a drawing shows on its target itself. The small picture smears each of them by up to one of its pixels.
-private func tilesChanged(_ want: Want, _ old: Witness, _ new: Witness) -> [Int] {
-  guard let was = old.tiles, let now = new.tiles, was.fits(now), let window = old.window, new.window?.size == window.size else { return [] }
+/// The tiles that changed, without those over the target and over the field with the keys, which are `hidden`: a press flash, a focus ring and a caret
+/// prove nothing. Only a drawing shows on its target itself. The small picture smears each of them by up to one of its pixels.
+/// Nil: the two could not be compared, for want of a picture or of who has the keys.
+private func tilesChanged(_ want: Want, _ old: Witness, _ new: Witness) -> (shown: [Int], hidden: Int)? {
+  guard let was = old.tiles, let now = new.tiles else { return nil }
+  guard was.fits(now), let window = old.window, new.window?.size == window.size else { return ([], 0) }
   let reach = ringPt + window.width / CGFloat(now.width)
   var hidden: [Tiles.Area] = [], flashes = true
   switch want {
   case .draw: flashes = false
   case .key: flashes = !old.holds
   case .scroll: break
-  default: guard old.target != nil else { return [] } // its flash could be anywhere
+  default: guard old.target != nil else { return ([], 0) } // its flash could be anywhere
   }
   for look in [old, new] {
-    guard let inField = look.keysInField, !inField || look.keysFrame != nil else { return [] } // so could the caret
+    guard let inField = look.keysInField, !inField || look.keysFrame != nil else { return nil } // so could the caret
     for place in [flashes ? look.target : nil, inField ? look.keysFrame : nil] {
       if let place, let window = look.window, let area = now.under(place.insetBy(dx: -reach, dy: -reach), in: window) { hidden.append(area) }
     }
   }
-  return now.parts.indices.filter { i in !Tiles.same(was.parts[i], now.parts[i]) && !hidden.contains { $0.has(i) } }
+  let changed = now.parts.indices.filter { !Tiles.same(was.parts[$0], now.parts[$0]) }, shown = changed.filter { i in !hidden.contains { $0.has(i) } }
+  return (shown, changed.count - shown.count)
 }
 
 /// The weak changes that this kind of step could explain, the picture first.
 func weakChanges(_ want: Want, _ old: Witness, _ new: Witness) -> [Weak] {
+  func tiles() -> [Weak] { tilesChanged(want, old, new)?.shown.map { .tile($0) } ?? [] }
   switch want {
-  case .menu, .copy, .fill, .type, .goal: return []
+  case .menu, .copy, .fill, .type, .goal, .row: return []
   case .press where old.stateful || old.asksKeys: return []
   case .scroll(x: true, y: true): return [] // a picture does not tell whether it went both ways
-  case .scroll, .draw: return tilesChanged(want, old, new).map { .tile($0) }
+  case .scroll, .draw: return tiles()
   case .press, .key, .hover, .drag:
-    return tilesChanged(want, old, new).map { .tile($0) } + (differs(old.title, new.title) ? [.title] : [])
+    return tiles() + (differs(old.title, new.title) ? [.title] : [])
       + (differs(old.window?.size, new.window?.size) ? [.size] : []) + (differs(old.name, new.name) ? [.name] : [])
   }
 }
@@ -440,19 +450,64 @@ struct Inbox {
 }
 
 private let betweenNs: UInt64 = 40_000_000
+/// How long a wait for a change to stand may last, counted from the end of `effectNs`. Only pictures that keep coming late reach it.
+private let waitMostNs = 3 * Stillness.stillNs
+
+/// Why a step is not called done, in numbers and fixed words only: never a text, title or name.
+struct Why {
+  enum Ended: String { case time, proof = "proof-missing", brake, picture = "no-picture" }
+  /// Whether this kind of step is told by a picture at all.
+  let pictured: Bool
+  /// Looks after the step, and those of them without a picture. `gapNs`: the longest time from the start of one to that of the next.
+  private(set) var looks = 0, blind = 0, longestNs: UInt64 = 0, gapNs: UInt64 = 0
+  /// Whether the look before the step had a picture.
+  fileprivate(set) var before = false
+  /// Of the last picture that could be compared: tiles that changed, those that did so where it proves nothing, and those that had not stood long enough.
+  fileprivate(set) var changed = 0, hidden = 0, standing = 0
+  /// The brake, unless the watch comes to an end by itself.
+  fileprivate(set) var ended = Ended.brake
+  private var beganNs: UInt64?
+
+  init(pictured: Bool) { self.pictured = pictured }
+  fileprivate mutating func looked(from began: UInt64, to over: UInt64, picture: Bool) {
+    looks += 1
+    if pictured, !picture { blind += 1 }
+    longestNs = max(longestNs, over - began); gapNs = max(gapNs, beganNs.map { began - $0 } ?? 0); beganNs = began
+  }
+  var json: Json {
+    ["looks": looks, "blind": blind, "longestMs": Int(longestNs / 1_000_000), "gapMs": Int(gapNs / 1_000_000), "before": before,
+     "changed": changed, "hidden": hidden, "standing": standing, "ended": ended.rawValue]
+  }
+}
 
 /// Looks at once and then again until the first proof, for `effectNs` at most; longer only while a change that is not proven may still come to stand.
-/// The ledger must have seen `before` and been told of the step.
-func watched(_ want: Want, _ before: Witness, left: Bool, _ ledger: inout Stillness, now: () -> UInt64, sleep: (UInt64) throws -> Void, look: () throws -> Witness) rethrows -> Verdict {
+/// A look without a picture ends no such wait. When none of them had one, there is one more look. The ledger must have seen `before` and been told of the step.
+func watched(_ want: Want, _ before: Witness, left: Bool, _ ledger: inout Stillness, _ why: inout Why, now: () -> UInt64, sleep: (UInt64) throws -> Void, look: () throws -> Witness) rethrows -> Verdict {
   guard left else { return .failed }
   let end = now() + Stillness.effectNs
+  /// The changed tiles of the last picture that could be compared. Nil: there was none yet.
+  var seen: [Weak]?, extra = false
+  why.before = before.tiles != nil
   while true {
     let began = now(), after = try look()
     ledger.see(at: began, after)
     let verdict = judge(want, before, after, left: left, changed: ledger.changed) { ledger.proven($0, at: ledger.steppedNs) || ledger.standing($0, last: end) == .stood }
+    let over = now()
+    why.looked(from: began, to: over, picture: after.tiles != nil)
     if case .done = verdict { return verdict }
-    let waits = weakChanges(want, before, after).contains { ledger.standing($0, last: end) == .notYet }, over = now()
-    guard waits || over < end else { return verdict }
+    let weak = weakChanges(want, before, after)
+    if let tiles = tilesChanged(want, before, after) {
+      seen = weak.filter { $0.proof == .picture }
+      why.changed = tiles.shown.count; why.hidden = tiles.hidden
+    }
+    func notYet(_ part: Weak) -> Bool { ledger.standing(part, last: end) == .notYet }
+    why.standing = seen?.filter(notYet).count ?? 0
+    let waits = why.standing > 0 || weak.contains(where: notYet)
+    guard over < (waits ? end + waitMostNs : end) else {
+      if !extra, why.before, why.blind == why.looks { extra = true; continue }
+      why.ended = why.pictured && seen == nil ? .picture : weak.isEmpty && seen?.isEmpty != false ? .time : .proof
+      return verdict
+    }
     let next = waits ? began + betweenNs : min(end, began + betweenNs)
     if next > over { try sleep(next - over) }
   }

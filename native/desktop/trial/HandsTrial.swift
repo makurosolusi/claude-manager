@@ -83,6 +83,21 @@ private func keyCases(_ out: inout Json, _ folder: URL) {
   out["6 Stop after two: two are named, and no third"] = s == "stopped" && two.keys.count == 4 && two.hands.typed == 2 && two.hands.began
   let gone = Rig(folder), g = gone.go(key("right", ["times": 5]), still: { _ in if gone.keys.count == 6 { throw Refused(.changed, "") } })
   out["6 it looks before each press"] = g == "changed" && gone.keys.count == 6 && gone.hands.typed == 3
+  // Each press puts the keyboard into the next field, as a Tab does.
+  func tabs(_ next: @escaping (Int) -> Keys, in window: Set<AXUIElement>, secret: AXUIElement? = nil) -> (code: String, presses: Int) {
+    let rig = Rig(folder), first = Keyed(next(0), entered: nil, says: { _ in false }) { nil }
+    let c = rig.go(key("tab", ["times": 5]), still: { moving in
+      let gets = next(rig.keys.count / 2)
+      guard moving else { if case let .element(el) = gets, first?.el == el { return }; throw Refused(.changed, "") }
+      let el = try keyAgain(gets, was: first, isIn: window.contains, isKeyWindow: { false }, says: { _ in false }, inPage: { nil })
+      if try isSecret([el], subrole: { $0 == secret ? kAXSecureTextFieldSubrole as CFString : nil }) { throw Refused(.secure, "") }
+    })
+    return (c, rig.keys.count / 2)
+  }
+  let fields = (0..<6).map { AXUIElementCreateApplication(pid_t(9_600_000 + $0)) }
+  out["6 Tab five times goes through five fields"] = tabs({ .element(fields[$0]) }, in: Set(fields)) == ("ok", 5)
+  out["6 Tab: another window after two, and no third"] = tabs({ .element(fields[$0]) }, in: Set(fields[..<2])) == ("changed", 2) && tabs({ $0 < 2 ? .element(fields[$0]) : .nobody }, in: Set(fields)) == ("changed", 2)
+  out["6 Tab: it stops in a password field"] = tabs({ .element(fields[$0]) }, in: Set(fields), secret: fields[2]) == ("secure", 2)
 
   let space = Rig(folder), ms = 1_000, h = space.go(key("space", ["ms": ms])), types = space.keys.map { $0["type"] as! Int }, again = space.keys.map { $0["again"] as! Int }
   let whole = (space.times.last ?? 0) - (space.times.dropFirst().first ?? 0), repeats = types.count - 2

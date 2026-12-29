@@ -391,6 +391,21 @@ struct Keyed {
 }
 func saysFocused(_ el: AXUIElement) -> Bool { boolean(axValue(el, kAXFocusedAttribute)) == true }
 
+/// Who gets a key that is pressed again: any part of the same window. Nil: nobody in it has the keyboard. One that cannot be named may be a
+/// password field, so there it ends, unless it could not be named for the first press either.
+func keyAgain(_ keys: Keys, was: Keyed?, isIn: (AXUIElement) -> Bool, isKeyWindow: () -> Bool, says: (AXUIElement) -> Bool, inPage: () -> AXUIElement?) throws -> AXUIElement? {
+  switch keys {
+  case let .element(el): if isIn(el) { return el }
+  case .page:
+    if let was, was.stands(keys, says: says) { return was.el }
+    if let el = inPage() { return el }
+    if was == nil { return nil }
+  case .nobody: if isKeyWindow() { return nil }
+  case .unknown: break
+  }
+  throw Refused(.changed, "The keyboard went elsewhere, so the key was not pressed again.")
+}
+
 typealias PagePart = (role: String, focused: Bool, kids: [AXUIElement])
 /// The innermost element of the window's web page that says it has the keyboard. Nil when there is none, when two are not one inside the other,
 /// when something did not answer, and when the time was over before all in it was seen.

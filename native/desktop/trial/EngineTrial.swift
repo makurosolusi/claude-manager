@@ -960,6 +960,23 @@ private func lookCases() {
     ("during a fill", unanswered(refusal { try isSecret([nil, el], subrole: { _ in late() }) })), ("a fill: either of both", (try? isSecret([address, el], subrole: { $0 == el ? secret() : nil })) == true), ("another field, or none", (try? isSecret([el], subrole: { _ in kAXSearchFieldSubrole as CFString })) == false && (try? isSecret([nil], subrole: { _ in late() })) == false)])
   check("52 a password field between two letters: the rest is not typed", [("refused", halted(send(text, subrole: secret), .secure))])
 
+  /// Tab five times. `gets`: who has the keyboard after so many presses.
+  func tabs(in window: [AXUIElement], key: Bool = true, found: AXUIElement? = nil, secret: AXUIElement? = nil, _ gets: @escaping (Int) -> Keys) -> (r: Refused?, presses: Int) {
+    let (mac, engine) = started(), first = Keyed(gets(0), entered: nil, says: { _ in true }) { area }
+    let r = refusal { try engine.send(.key(parseChord("tab")!, times: 5), to: aim(), still: {
+      let n = mac.keys.count / 2
+      let now = n == 0 ? first?.el : try keyAgain(gets(n), was: first, isIn: window.contains, isKeyWindow: { key }, says: { _ in n < 1 }, inPage: { found })
+      if try isSecret([now], subrole: { $0 == secret ? kAXSecureTextFieldSubrole as CFString : nil }) { throw Refused(.secure, "") }
+    }, deadlineNs: soon()) }
+    return (r, mac.keys.count / 2)
+  }
+  func ended(_ x: (r: Refused?, presses: Int), _ code: Reason, _ n: Int) -> Bool { x.r?.code == code && x.presses == n && x.r?.typed == n }
+  let five = [el, address, view, inner, save, area]
+  let through = tabs(in: five) { .element(five[$0]) }, page5 = tabs(in: five, found: view) { _ in .page }, nobody = tabs(in: five) { $0 < 2 ? .element(el) : .nobody }
+  check("77 a Tab five times from behind goes on in the same window only", [("five fields", through.r == nil && through.presses == 5), ("fields of a page", page5.r == nil && page5.presses == 5), ("nobody in the window has the keyboard", nobody.r == nil && nobody.presses == 5),
+    ("another window after two", ended(tabs(in: five, key: false) { $0 < 2 ? .element(five[$0]) : .nobody }, .changed, 2) && ended(tabs(in: [el, address]) { .element(five[$0]) }, .changed, 2)), ("not known who", ended(tabs(in: five) { $0 < 2 ? .element(el) : .unknown }, .changed, 2)),
+    ("the third is a password field", ended(tabs(in: five, secret: view) { .element(five[$0]) }, .secure, 2)), ("one in a page", ended(tabs(in: five, found: view, secret: view) { _ in .page }, .secure, 1)), ("one in a page that is not found", ended(tabs(in: five) { _ in .page }, .changed, 1))])
+
   let moved = send(text, moves: true), safari = send(text, chromeLike: false)
   var front = 0
   _ = newestKeys(behind: false, chromeLike: { true }, refresh: { front += 1 }) { .nobody }
