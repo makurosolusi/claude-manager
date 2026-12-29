@@ -762,7 +762,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       const placed = whole.verb !== "key" && whole.verb !== "type" && whole.verb !== "choose" && whole.verb !== "window" && whole.verb !== "file";
       const vague = [nameOf(p.target), p.to ? nameOf(p.to) : "", p.effect ?? ""].some(isVague); // "OK" is another one in another dialog
       const thing = (t?: Target) => t && [t.role, t.subrole, nameOf(t), t.help, t.trash, t.id ?? null, unique ? null : (t.row ?? (placed ? t.context : null)), vague ? t.context : null];
-      return JSON.stringify([p.pid, p.owner?.bundleId ?? null, p.opens ?? null, thing(p.target), thing(p.to), p.end ? [p.end.pid, p.end.windowId] : null, p.panel ? [p.panel.kind, p.panel.button, !!p.panel.own] : null, p.paths ?? null, p.effect ?? null, set === undefined ? (p.on ?? null) : null]);
+      return JSON.stringify([p.pid, p.owner?.bundleId ?? null, p.opens ?? null, thing(p.target), thing(p.to), p.end ? [p.end.pid, p.end.windowId] : null, p.panel ? [p.panel.kind, p.panel.button, !!p.panel.own, p.panel.folders ?? null] : null, p.paths ?? null, p.effect ?? null, set === undefined ? (p.on ?? null) : null]);
     };
     /** Still what the agent meant: the only thing that is asked about or pressed. */
     const aimed = () => (seen.meant ??= traits(probe)) === traits(probe) && probe.spot === aim.spot;

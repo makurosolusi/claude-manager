@@ -11,7 +11,7 @@ func roadsTest() -> Never {
   world.secureInput = { false }
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent("roads-\(UUID().uuidString)", isDirectory: true)
   try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-  panelRoads(&out, folder); saveRoads(&out); lateRoads(&out); finderRoads(&out, folder); lookRoads(&out, folder); stackRoads(&out); listRoads(&out, folder); costOfAClick(&out, folder)
+  panelRoads(&out, folder); saveRoads(&out); namelessRoads(&out); lateRoads(&out); finderRoads(&out, folder); lookRoads(&out, folder); stackRoads(&out); listRoads(&out, folder); costOfAClick(&out, folder)
   do { try FileManager.default.removeItem(at: folder) } catch { log("the folder of the trial stays: \(error)") }
   print(String(decoding: try! JSONSerialization.data(withJSONObject: out, options: .sortedKeys), as: UTF8.self))
   exit(0)
@@ -122,6 +122,48 @@ private func saveRoads(_ out: inout [String: Bool]) {
   let d = PanelDesk("open-panel", title: "Give"); d.button.more[kAXEnabledAttribute] = true as CFBoolean
   _ = d.popUp("LaunchAgents", y: 235, in: d.panel)
   out["S an Open window says no folder"] = same(folders { try d.click("Give") }, "none")
+}
+
+/// A window that does not tell its own button, or not what it is called: any button may be it, so what is chosen comes along.
+private func namelessRoads(_ out: inout [String: Bool]) {
+  let hidden = agents.appendingPathComponent("a.plist"), old = documents.appendingPathComponent("old.txt")
+  for kind in ["open-panel", "save-panel"] {
+    let d = PanelDesk(kind, title: "Give"), isSave = kind == "save-panel", folders: Any = isSave ? ["LaunchAgents"] : "none"
+    d.button.more[kAXEnabledAttribute] = true as CFBoolean
+    _ = d.mac.add(kAXButtonRole, "New Folder", CGRect(x: 230, y: 505, width: 100, height: 20), in: d.panel, [kAXEnabledAttribute: true as CFBoolean])
+    let place = d.popUp("LaunchAgents", y: 235, in: d.panel), list = d.mac.add(kAXOutlineRole, "", CGRect(x: 220, y: 270, width: 400, height: 150), in: d.panel)
+    place.more[kAXTitleAttribute] = "Where" as CFString
+    func row(_ url: URL, _ y: CGFloat) -> M.Node {
+      let line = d.mac.add(kAXRowRole, "", CGRect(x: 220, y: y, width: 400, height: 20), in: list)
+      _ = d.mac.add(kAXStaticTextRole, url.lastPathComponent, CGRect(x: 222, y: y + 1, width: 200, height: 18), in: line, [kAXURLAttribute: url as CFURL])
+      return line
+    }
+    _ = row(old, 280); list.more[kAXSelectedRowsAttribute] = [row(hidden, 310).el] as CFArray
+    /// Whether a click says this folder, these paths and that it is the window's own button; and what it asked for: the chosen rows, the pop-ups.
+    func says(_ name: String, _ folders: Any, _ paths: [String], own: Bool = false, opens: Bool = false, more: Json = [:]) -> Bool {
+      let calls = world.places; defer { world.places = calls }
+      do {
+        let act = try d.toClick(name, more)
+        var asked = false
+        world.places.value = { if $1 == kAXSelectedRowsAttribute || $1 == kAXValueAttribute && CFEqual($0, place.el) { asked = true }; return calls.value($0, $1) }
+        let json = try d.eyes.look(act).json, panel = json["panel"] as? Json
+        log("\(name), \(kind): \(panel ?? [:]), \((json["paths"] as? [String])?.count ?? 0) paths")
+        return panel != nil && same(panel?["folders"] ?? "none", folders) && same(json["paths"] ?? [String](), paths) && (panel?["own"] != nil) == own && (json["opens"] != nil) == opens && asked == (own || opens)
+      } catch { log("\(name), \(kind): \(error)"); return false }
+    }
+    /// What is no button, or not pressed as one, stays as it is.
+    func others() -> Bool { says("old.txt", "none", [old.path]) && says("Where", "none", []) && says("New Folder", "none", [], more: ["button": "right"]) }
+    out["B beside a known button another one says nothing, \(kind)"] = says("New Folder", "none", []) && says("Give", folders, [hidden.path], own: true, opens: true) && others()
+    let identifier = d.button.more.removeValue(forKey: kAXIdentifierAttribute)
+    out["B without a known button each one says what is chosen, \(kind)"] = says("Give", folders, [hidden.path], opens: true) && says("New Folder", folders, [hidden.path], opens: true)
+    out["B but no row, pop-up or right click does, \(kind)"] = others()
+    d.button.more[kAXIdentifierAttribute] = identifier; d.button.more[kAXTitleAttribute] = nil
+    out["B the same beside one without a name, \(kind)"] = says("New Folder", folders, [hidden.path], opens: true) && others()
+    if isSave {
+      d.button.more[kAXIdentifierAttribute] = nil; place.more[kAXValueAttribute] = "Documents" as CFString
+      out["B the folder is the one of now"] = says("New Folder", ["Documents"], [hidden.path], opens: true)
+    }
+  }
 }
 
 /// A program that answers late in an Open or Save window: no answer, never a window without its button or its folder.

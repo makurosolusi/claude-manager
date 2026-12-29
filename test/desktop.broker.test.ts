@@ -1773,6 +1773,19 @@ test("aimed 4: the focus jumps from Subject to Amount: nothing is typed", async 
   expect(await during(makeRig(), field("Subject"), [field("Subject", { spot: "s-lower" })], text)).toEqual(["changed", 0, 1]);
 });
 
+test("the folder of a Save window changes before the press: nothing is saved, nobody is asked", async () => {
+  const save = (folder: string, over: Partial<Probe> = {}) => button("Save", [], { panel: { kind: "save", button: "", folders: [folder] }, ...over });
+  for (const next of [save("LaunchAgents"), save("Downloads"), button("Save", [], { panel: { kind: "save", button: "" } })]) {
+    const r = makeRig();
+    expect(await during(r, save("Documents"), [next], pixel)).toEqual(["changed", 0, 1]);
+    expect(r.broker.view().ask).toBeNull();
+  }
+  // The same folder with other texts around it is still what was meant.
+  const r = makeRig(), pressed = moving(r, save("Documents"), [save("Documents", { title: "Letter 2" })]);
+  expect(await act(r, pixel(await see(r)))).toEqual({ ok: true });
+  expect(pressed.length).toBe(1);
+});
+
 test("aimed 5: the default button goes from Cancel to Quit Anyway: Enter is not pressed, nobody is asked", async () => {
   for (const effect of ["Quit Anyway", "Send", null]) {
     const r = makeRig();

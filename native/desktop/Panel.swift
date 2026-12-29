@@ -55,9 +55,9 @@ struct FilePanel {
   }
   /// What this step chooses or gives the program: of a press on a thing that thing, of a key or the panel's own button what is chosen by then. `opens` for
   /// one thing that is known only, `folders` for a Save window. Of any other step nothing, so that it costs nothing.
-  func aims(_ act: Act, on e: Element?, isOwn: Bool, focus: AXUIElement?, _ calls: PlaceCalls) throws -> (opens: Json?, paths: [String], folders: [String]) {
+  func aims(_ act: Act, on e: Element?, mayBeOwn: Bool, focus: AXUIElement?, _ calls: PlaceCalls) throws -> (opens: Json?, paths: [String], folders: [String]) {
     let isPress = act.verb == .click && act.button == .left && !act.opensMenu
-    if isPress, !isOwn {
+    if isPress, !mayBeOwn {
       guard let url = e.flatMap({ itemURL($0.el, calls) }), url.isFileURL else { return (nil, [], []) }
       return (act.count > 1 ? try opens(url, calls) : nil, [url.path], [])
     }

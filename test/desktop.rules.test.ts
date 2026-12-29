@@ -345,6 +345,10 @@ describe("every road to the same result", () => {
     const nameless = { panel: { kind: "open", button: "" } } as const;
     expect([said(click(), openIn(PROGRAMS.Chrome, "Open", nameless)), said(click(), openIn(PROGRAMS.Chrome, "", nameless))]).toEqual(["send", "send"]);
     expect([said(click(), openIn(PROGRAMS.TextEdit, "Open", nameless)), said(click(), openIn(PROGRAMS.Chrome, "secret.pdf", nameless, ROW)), said(click(1, { button: "right" }), openIn(PROGRAMS.Chrome, "Open", nameless))]).toEqual(["go", "go", "go"]);
+    // What the helper then tells of it is judged, also where the program sends nothing.
+    const save = (folder: string) => said(click(), saveIn("Save", { panel: { kind: "save", button: "", folders: [folder, "Plain Text"] } }));
+    const chosen = (path: string) => said(click(), openIn(PROGRAMS.TextEdit, "Open", { ...nameless, paths: [path] }));
+    expect([save("LaunchAgents"), chosen("~/Library/Mail/a.txt"), save("Documents"), chosen("~/Documents/a.txt")]).toEqual(["protected-app", "protected-app", "go", "go"]);
   });
 
   test("4: files put into a folder that programs run from are asked about in Finder", () => {

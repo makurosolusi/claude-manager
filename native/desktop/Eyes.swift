@@ -585,7 +585,9 @@ class Eyes {
       // A late answer must not look like a window without a button, a chosen file or a folder.
       let (said, aims) = try answered {
         let said = panel.json(on: main, world.places)
-        return (said, try panel.aims(act, on: main, isOwn: said["own"] != nil, focus: focus?.el, world.places))
+        // While nobody knows what its own button is called, any button may be it: the rules see it so too.
+        let mayBeOwn = said["own"] != nil || (said["button"] as? String == "" && main?.role == kAXButtonRole)
+        return (said, try panel.aims(act, on: main, mayBeOwn: mayBeOwn, focus: focus?.el, world.places))
       }
       json["panel"] = aims.folders.isEmpty ? said : said.merging(["folders": aims.folders]) { $1 }
       if let category = world.places.category(front.pid) { json["category"] = clean(category) }
