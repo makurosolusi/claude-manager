@@ -1,6 +1,8 @@
-// Writes down recordings, one after another: waits for the files, decodes, picks the model of the language, frees it later.
+// Writes down recordings, one after another, and beside them what is being spoken (local.live.ts): waits for the files,
+// decodes, picks the model of the language, frees it later.
 import { decodeSound, UnreadableSound } from "./local.decode.ts";
 import { readyFiles } from "./local.files.ts";
+import { createLive } from "./local.live.ts";
 import { LISTEN_SETS, type LocalSet } from "./local.pins.ts";
 import { loadTinyasr, type Model } from "./local.tinyasr.ts";
 import { EngineError, untilAborted, type Recognizer } from "./local.types.ts";
@@ -48,9 +50,12 @@ export function holdsSpeech(sound: Float32Array): boolean {
 
 const contextOf = (prompt: string | undefined) => (prompt ?? "").split(/\s+/).filter(Boolean).slice(0, CONTEXT_WORDS).join(" ");
 
+/** A loaded model, shared by the recording in work and the live sessions; it rests when the last of them is done. */
+interface Held { model: Promise<Model>; users: number; failed: boolean; rest?: Timer }
+
 export function createRecognizer(deps: Partial<AsrDeps> = {}): Recognizer {
   const d: OwnDeps = { ...REAL, ...deps };
-  const models = new Map<LocalSet, { model: Model; rest?: Timer }>();
+  const models = new Map<LocalSet, Held>();
   const filesOf = createFilesWaiter("listening", deps);
   let last: Promise<unknown> = Promise.resolve();
 
@@ -72,25 +77,47 @@ export function createRecognizer(deps: Partial<AsrDeps> = {}): Recognizer {
     if (models.delete(set)) setTimeout(() => Bun.gc(true), 0).unref(); // its memory is big and nothing else asks for it soon
   }
 
-  async function listen(set: LocalSet, code: string, files: Record<string, string>, sound: Float32Array, context: string, signal: AbortSignal): Promise<string> {
+  /** Everybody who takes a model calls `release`, or `broken` when it failed inside. */
+  function take(set: LocalSet, files: Record<string, string>) {
     let held = models.get(set);
-    if (!held) models.set(set, (held = { model: await d.load(files) }));
-    clearTimeout(held.rest);
+    if (!held) models.set(set, (held = { model: d.load(files), users: 0, failed: false }));
+    const mine = held;
+    clearTimeout(mine.rest);
+    mine.users++;
+    const current = () => models.get(set) === mine;
+    return {
+      model: mine.model,
+      failed: () => mine.failed,
+      broken() {
+        mine.failed = true;
+        if (current()) free(set);
+      },
+      release() {
+        if (--mine.users || !current()) return;
+        mine.rest = setTimeout(() => free(set), d.freeAfterMs);
+        mine.rest.unref();
+      },
+    };
+  }
+
+  async function listen(set: LocalSet, code: string, files: Record<string, string>, sound: Float32Array, context: string, signal: AbortSignal): Promise<string> {
+    const held = take(set, files);
     let text = "";
     try {
-      const run = held.model.start(code, context);
+      const run = (await held.model).start(code, context);
       for (let at = 0; at < sound.length && !signal.aborted; at += PART) {
         run.push(sound.subarray(at, at + PART));
-        await Bun.sleep(0); // a breath: messages are read here
+        await Bun.sleep(0); // a breath: messages are read here, and live words get their turn
+        if (held.failed()) throw new Error("the listening model failed"); // in a live session meanwhile
       }
       if (!signal.aborted) text = run.finish();
       run.free();
     } catch (err) {
-      free(set); // a module that failed inside is not used again
+      held.broken();
       throw err;
+    } finally {
+      held.release();
     }
-    held.rest = setTimeout(() => free(set), d.freeAfterMs);
-    held.rest.unref();
     signal.throwIfAborted();
     return text;
   }
@@ -120,6 +147,20 @@ export function createRecognizer(deps: Partial<AsrDeps> = {}): Recognizer {
         const english = d.readyFiles("listen-en");
         return english ? listen("listen-en", "en", english, sound, context, signal) : text;
       });
+    },
+    async live({ language, prompt }, onWords) {
+      const { set, code } = placeOf(language);
+      const files = d.readyFiles(set);
+      if (!files) throw new EngineError(503, "The files for listening on this computer are not here yet.");
+      const held = take(set, files);
+      try {
+        const model = await held.model;
+        return createLive({ start: () => model.live(code, contextOf(prompt)), ...held }, onWords);
+      } catch (err) {
+        held.broken();
+        held.release();
+        throw err;
+      }
     },
     close: () => [...models.keys()].forEach(free),
   };

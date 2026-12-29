@@ -30,6 +30,7 @@ function standIn(deps: Partial<AsrDeps> = {}, say: (set: string, language: strin
             free: () => void seen.freed++,
           };
         },
+        live: () => { throw new Error("not asked for here"); },
       };
     },
     ...deps,

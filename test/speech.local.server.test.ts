@@ -14,7 +14,7 @@ afterEach(async () => {
   for (const s of open.splice(0)) await s.stop();
 });
 
-const recognizerOf = (transcribe: Recognizer["transcribe"]): Recognizer => ({ transcribe, close() {} });
+const recognizerOf = (transcribe: Recognizer["transcribe"]): Recognizer => ({ transcribe, live: async () => ({ push: async () => {}, commit: async () => "", close() {} }), close() {} });
 
 function serve(transcribe: Recognizer["transcribe"], speaker?: Speaker) {
   const server = startSpeechServer({ recognizer: recognizerOf(transcribe), speaker, token: TOKEN, version: "1.2.3" });
@@ -165,6 +165,20 @@ test("an open request keeps the engine alive, and the 3 minutes start after it",
   expect(e.over.yes).toBe(false);
   words.resolve("late");
   expect(await (await answer).json()).toEqual({ text: "late" });
+  await Bun.sleep(30);
+  expect(e.over.yes).toBe(false);
+  e.clock.now += 3 * MINUTE;
+  await e.done;
+});
+
+test("an open live session keeps the engine alive, and the 3 minutes start after it", async () => {
+  const e = engine();
+  const ws = new WebSocket(`ws://127.0.0.1:${e.record.port}/v1/realtime`, { headers: { authorization: `Bearer ${e.record.token}` } } as unknown as string[]);
+  await new Promise((r) => { ws.onmessage = r; });
+  e.clock.now += 60 * MINUTE;
+  await Bun.sleep(30);
+  expect(e.over.yes).toBe(false);
+  ws.close();
   await Bun.sleep(30);
   expect(e.over.yes).toBe(false);
   e.clock.now += 3 * MINUTE;

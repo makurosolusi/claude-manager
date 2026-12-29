@@ -1,5 +1,6 @@
 // The speech engine's door: a small server of the OpenAI kind on 127.0.0.1, for callers who know its token.
 import { createHash, timingSafeEqual } from "node:crypto";
+import { type RealtimeData, realtimeSocket } from "./local.realtime.ts";
 import { EngineError, type Recognizer, type Speaker } from "./local.types.ts";
 
 const MAX_BYTES = 100 * 1024 * 1024;
@@ -71,16 +72,18 @@ export function startSpeechServer(o: SpeechServerOptions): SpeechServer {
     }
   };
 
-  const server = Bun.serve({
+  const server = Bun.serve<RealtimeData>({
     hostname: "127.0.0.1",
     port: 0,
     idleTimeout: 0, // a long recording is silent for minutes
     maxRequestBodySize: MAX_BYTES + FORM_BYTES,
-    async fetch(req) {
+    websocket: realtimeSocket(o.recognizer),
+    async fetch(req, socket) {
       if (req.headers.has("origin")) return fail(403, "Web pages may not use this.");
       if (!timingSafeEqual(digest(req.headers.get("authorization") ?? ""), wanted)) return fail(401, "The token is missing or wrong.");
       const { pathname } = new URL(req.url);
       if (pathname !== "/health") used = now();
+      if (req.method === "GET" && pathname === "/v1/realtime") return socket.upgrade(req, { data: { caller: null } }) ? undefined : fail(426, "Live words need a WebSocket.");
       try {
         return await answer(req, `${req.method} ${pathname}`);
       } catch (err) {

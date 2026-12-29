@@ -13,6 +13,17 @@ export interface Clip {
 export interface Recognizer {
   /** The words of the clip, "" for silence. Rejects with an `EngineError`, or with the signal's reason. */
   transcribe(clip: Clip, signal: AbortSignal): Promise<string>;
+  /** Words while they are spoken: `onWords` gets the whole text of the turn each time it changed. Files that are not here are not fetched. */
+  live(o: { language?: string; prompt?: string }, onWords: (text: string) => void): Promise<LiveListening>;
+  close(): void;
+}
+
+/** One live session; it must be closed. After a rejection it is over. */
+export interface LiveListening {
+  /** 16 kHz mono; resolves once it is read. */
+  push(sound: Float32Array): Promise<void>;
+  /** The final text of the turn; the next sound begins a new one. */
+  commit(): Promise<string>;
   close(): void;
 }
 

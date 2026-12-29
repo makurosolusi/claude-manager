@@ -161,6 +161,11 @@ export function createSpeechClient(deps: Partial<SpeechClientDeps> = {}) {
   return {
     /** Same signature as fetch. */
     speechFetch: Object.assign(call, { preconnect: fetch.preconnect }) as typeof fetch,
+    /** Where live words come from, and the key; starts an engine when none runs. Both change with every start: ask for each session. */
+    async liveAddress(): Promise<{ base: string; key: string }> {
+      const r = await engine();
+      return { base: `http://127.0.0.1:${r.port}/v1`, key: r.token };
+    },
     /** Whether an engine runs right now; never starts one. */
     async engineState(): Promise<EngineState> {
       const r = readRecord();
@@ -169,4 +174,4 @@ export function createSpeechClient(deps: Partial<SpeechClientDeps> = {}) {
   };
 }
 
-export const { speechFetch, engineState } = createSpeechClient();
+export const { speechFetch, liveAddress, engineState } = createSpeechClient();

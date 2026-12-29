@@ -20,6 +20,9 @@ const ENGINE = `
     version: process.argv[3],
     recognizer: {
       close() {},
+      async live(_, onWords) {
+        return { push: async () => onWords("cek"), commit: async () => String(process.pid), close() {} };
+      },
       async transcribe({ language, bytes }, signal) {
         if (language === "slow") await Bun.sleep(1000);
         if (language === "crash") process.kill(process.pid, "SIGKILL"); // as a broken native library would
@@ -112,6 +115,26 @@ test("an engine that was killed, before or during a call, is replaced and the ca
   const third = await running;
   expect(third.said).toBe("slow 7");
   expect(await starts()).toEqual([first.pid, second.pid, third.pid]);
+});
+
+test("live words get the running engine's own address; one killed in mid-session drops the line, and the next session has a new one", async () => {
+  const { liveAddress } = client();
+  const session = async () => {
+    const { base, key } = await liveAddress();
+    const ws = new WebSocket(`${base.replace("http", "ws")}/realtime`, { headers: { authorization: `Bearer ${key}` } } as unknown as string[]);
+    const closed = new Promise((r) => { ws.onclose = r; });
+    await new Promise((r) => { ws.onmessage = r; });
+    return { base, ws, closed };
+  };
+  const first = await session();
+  expect((await liveAddress()).base).toBe(first.base);
+  expect(await starts()).toHaveLength(1);
+  process.kill((await starts())[0]!, "SIGKILL");
+  await first.closed;
+  const second = await session();
+  expect(second.base).not.toBe(first.base);
+  second.ws.close();
+  expect(await starts()).toHaveLength(2);
 });
 
 test("a call that crashes the engine fails after a second try, and the next one gets a new engine", async () => {
