@@ -170,6 +170,15 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     for (const i of [1, 2, 4, 5, 6, 7, 8, 9, 10]) expect(Object.keys(out).some((name) => name.startsWith(`H${i} `))).toBe(true); // a Dock and menu bar that hide; a shown one is the cases above
   }, 65_000);
 
+  test("every road in an Open or Save window, Finder, Quick Look and a stack of the Dock says what it opens and where it goes, on a made-up screen", () => {
+    const p = Bun.spawnSync([trial, `${MARKER}-roads`], { timeout: 60_000 });
+    const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
+    const bad = Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name);
+    if (bad.length) console.error(p.stderr.toString());
+    expect(bad).toEqual([]);
+    for (const i of ["1", "4", "6", "9", "10", "11", "C"]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan the helper tells; C: what a click costs
+  }, 65_000);
+
   test("a drag into another window is let go only over the end that was judged, and else at its start, on a made-up screen", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-across`], { timeout: 90_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;

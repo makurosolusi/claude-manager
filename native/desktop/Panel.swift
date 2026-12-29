@@ -37,9 +37,34 @@ struct FilePanel {
     }
     return nil
   }
+  /// The same, also while the window at work is a sheet that hangs on it, such as its folder sheet.
+  init?(around window: AXUIElement, _ calls: PlaceCalls) {
+    var up = window
+    for _ in 0...sheetsDeep {
+      if let panel = FilePanel(in: up, calls) { self = panel; return }
+      guard calls.value(up, kAXRoleAttribute) as? String == kAXSheetRole, let parent = axElement(calls.value(up, kAXParentAttribute)) else { return nil }
+      up = parent
+    }
+    return nil
+  }
   func button(_ calls: PlaceCalls) -> AXUIElement? { ownButton(of: el, kAXDefaultButtonAttribute, "OKButton", calls) }
-  /// `Probe.panel`.
-  func json(_ calls: PlaceCalls) -> Json { ["kind": kind.rawValue, "button": clean(button(calls).flatMap { calls.value($0, kAXTitleAttribute) } as? String ?? "")] }
+  /// `Probe.panel`. `e`: what the step presses.
+  func json(on e: Element? = nil, _ calls: PlaceCalls) -> Json {
+    let own = button(calls), said: Json = ["kind": kind.rawValue, "button": clean(own.flatMap { calls.value($0, kAXTitleAttribute) } as? String ?? "")]
+    return own.map { own in e.map { CFEqual(own, $0.el) } == true } == true ? said.merging(["own": true]) { $1 } : said
+  }
+  /// What this step chooses or gives the program: of a press on a thing that thing, of a key or the panel's own button what is chosen by then. `opens` for
+  /// one thing that is known only. Of any other step nothing, so that it costs nothing.
+  func aims(_ act: Act, on e: Element?, isOwn: Bool, focus: AXUIElement?, _ calls: PlaceCalls) throws -> (opens: Json?, paths: [String]) {
+    let isPress = act.verb == .click && act.button == .left && !act.opensMenu
+    if isPress, !isOwn {
+      guard let url = e.flatMap({ itemURL($0.el, calls) }), url.isFileURL else { return (nil, []) }
+      return (act.count > 1 ? try opens(url, calls) : nil, [url.path])
+    }
+    guard isPress || act.pressesEnter || act.opensByKey else { return (nil, []) }
+    let found = selection(in: [el], focus: [focus].compactMap { $0 }, calls), only = found.whole && found.urls.count == 1 ? found.urls.first : nil
+    return (try only.map { try opens($0, calls) }, found.urls.map(\.path).sorted())
+  }
 }
 
 /// The default button of any window or sheet. One that hangs on it does not count.

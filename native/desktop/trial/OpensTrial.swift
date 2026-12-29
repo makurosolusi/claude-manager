@@ -6,9 +6,9 @@ private typealias M = MadeUpZones
 private let vaultId = "com.1password.anything"
 
 /// A window of Finder with a sidebar and a list, one of a text program, and one of a password manager behind them.
-private final class Desk {
+final class Desk {
   let mac = MadeUpZones(), eyes = Eyes(Camera()), folder: URL, board = NSPasteboard(name: NSPasteboard.Name("claude-manager-trial-\(UUID().uuidString)"))
-  let window: M.Node, list: M.Node, side: M.Node, page: M.Node, vault: M.Node
+  let window: MadeUpZones.Node, list: MadeUpZones.Node, side: MadeUpZones.Node, page: MadeUpZones.Node, vault: MadeUpZones.Node
   private(set) var asked = 0
   private var row: CGFloat = 160
   static let vaultFrame = CGRect(x: 850, y: 500, width: 300, height: 300)
@@ -40,7 +40,7 @@ private final class Desk {
 
   /// A row as Finder draws it: the address is told by what lies in its cell.
   @discardableResult
-  func add(_ name: String, _ url: URL?) -> M.Node {
+  func add(_ name: String, _ url: URL?) -> MadeUpZones.Node {
     defer { row += 24 }
     let at = CGRect(x: 260, y: row, width: 480, height: 20), line = mac.add(kAXRowRole, "", at, in: list), cell = mac.add("AXCell", "", at.insetBy(dx: 1, dy: 1), in: line)
     _ = mac.add(kAXStaticTextRole, name, at.insetBy(dx: 2, dy: 2), in: cell, url.map { [kAXURLAttribute: $0 as CFURL] } ?? [:])
@@ -48,13 +48,13 @@ private final class Desk {
   }
   /// A real file in the folder of the trial.
   @discardableResult
-  func file(_ name: String, mode: Int = 0o644) -> M.Node {
+  func file(_ name: String, mode: Int = 0o644) -> MadeUpZones.Node {
     let url = folder.appendingPathComponent(name)
     try! Data("text".utf8).write(to: url)
     try! FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: url.path)
     return add(name, url)
   }
-  func select(_ rows: [M.Node]) { list.more[kAXSelectedRowsAttribute] = rows.map(\.el) as CFArray }
+  func select(_ rows: [MadeUpZones.Node]) { list.more[kAXSelectedRowsAttribute] = rows.map(\.el) as CFArray }
 
   func found(_ name: String) throws -> Json { try eyes.find(Wish(["named": ["name": name] as Json, "wait": 0, "scroll": false] as Json)) {} }
   func snap(_ v: Json) -> String { (v["snap"] as? Json ?? v)["id"] as? String ?? "" }

@@ -562,7 +562,10 @@ class Eyes {
     let ending = judged.far?.front ?? front
     for (e, at) in [(main, front), (judged.drop, ending)] { if let e, at.isForbidden(e.el, role: e.role) { throw neverTouch } }
     // Of a drag it counts what the thing is dropped on.
-    if let e = act.verb == .drag ? judged.drop : main, ending.zone == .dock, e.role == dockItemRole { json["opens"] = try iconOpens(e) }
+    if let e = act.verb == .drag ? judged.drop : main, ending.zone == .dock {
+      // In an open stack each thing has its address; what else lies in the Dock has none.
+      if e.role == dockItemRole { json["opens"] = try iconOpens(e) } else if e.role != kAXMenuItemRole, let url = itemURL(e.el) { json["opens"] = try opens(url, world.places) }
+    }
     if snap.drop?.middle != true, let e = judged.drop, let opens = try programOpens(e.el, in: ending) { json["opens"] = opens }
     if front.zone == .menubar, let e = main {
       guard let app = front.iconProgram(e.el) else { throw changed }
@@ -573,7 +576,21 @@ class Eyes {
     let called = (json["target"] as? Json)?["name"] as? String ?? ""
     let item = act.verb == .choose ? act.path.last : act.verb == .click && main?.role == kAXMenuItemRole ? called : nil
     if act.opensMenu { judged.url = main.flatMap { itemURL($0.el) } }
-    if front.bundleId == Zone.desktop.bundleId, front.owner == nil, let found = try finderOpens(act, item: item, on: main, focus: focus?.el, thing: lock.withLock({ thing }), in: front) {
+    // A panel over it has the keys, so they do not go to the Open or Save window.
+    let panel = act.verb == .window || act.verb == .file || front.zone != nil || front.owner != nil ? nil : try answered { FilePanel(around: front.window, world.places) }
+    if let panel {
+      let said = panel.json(on: main, world.places), aims = try panel.aims(act, on: main, isOwn: said["own"] != nil, focus: focus?.el, world.places)
+      json["panel"] = said
+      if let category = world.places.category(front.pid) { json["category"] = clean(category) }
+      if let opens = aims.opens { json["opens"] = opens }
+      if !aims.paths.isEmpty { json["paths"] = aims.paths }
+    }
+    let thing = lock.withLock { self.thing }
+    if panel == nil, ending.bundleId == Zone.desktop.bundleId, ending.owner == nil, json["opens"] == nil {
+      let into = foldersInto(act, item: item ?? judged.command?.title, on: main, drop: judged.drop, thing: thing, in: ending)
+      if !into.isEmpty { json["paths"] = into }
+    }
+    if panel == nil, front.bundleId == Zone.desktop.bundleId, front.owner == nil, let found = try finderOpens(act, item: item, on: main, focus: focus?.el, thing: thing, in: front) {
       json["opens"] = found.opens; places.append(["items": found.paths])
     }
     if pastesFiles(act, item: item ?? judged.command?.title) {

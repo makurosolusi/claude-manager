@@ -36,6 +36,8 @@ func menuParent(of item: AXUIElement, _ calls: PlaceCalls) -> AXUIElement? {
 }
 
 extension Act {
+  /// cmd+o and cmd+down open what is chosen, in Finder and in an Open window.
+  var opensByKey: Bool { chord.map { $0.flags.contains(.maskCommand) && ["o", "down"].contains($0.key) } == true }
   /// A right click, also as ctrl-click.
   var opensMenu: Bool { verb == .click && (button == .right || hold.contains(.maskControl)) }
 }
