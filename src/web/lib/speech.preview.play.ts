@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { previewVoice, type PreviewHeard } from "@/lib/speech.models.client.ts";
+import { markLoaded, tabAudio } from "@/lib/voice.unlock.ts";
 import type { SpeechProviderId } from "../../speech/speech.types.ts";
 
 // The voice gallery's player: one Audio element for every sample, started only by a click (play), never on its own. Each
@@ -48,23 +49,25 @@ export function createPreviewPlayer(deps: PreviewDeps, onChange: (s: PreviewStat
   const element = (): AudioLike => {
     if (audio) return audio;
     const a = deps.makeAudio();
-    a.addEventListener("ended", () => set({ playingKey: null }));
-    a.addEventListener("error", () => { if (state.playingKey) set({ error: { key: state.playingKey, message: "The sample could not be played." }, playingKey: null }); });
+    a.addEventListener("ended", () => { markLoaded(a, false); set({ playingKey: null }); });
+    a.addEventListener("error", () => { markLoaded(a, false); if (state.playingKey) set({ error: { key: state.playingKey, message: "The sample could not be played." }, playingKey: null }); });
     return (audio = a);
   };
   const start = (card: PreviewCard, url: string, last: PreviewPlay) => {
     const a = element();
     a.pause();
+    markLoaded(a, true);
     a.src = url;
     a.currentTime = 0;
     set({ playingKey: card.key, loadingKey: null, last, error: null });
     a.play().catch((e: unknown) => {
+      markLoaded(a, false);
       if (state.playingKey === card.key) set({ playingKey: null, error: { key: card.key, message: `The sample did not play: ${why(e)}` } });
     });
   };
   const stop = () => {
     want = null;
-    audio?.pause();
+    if (audio) { audio.pause(); markLoaded(audio, false); }
     set({ playingKey: null, loadingKey: null });
   };
   const play = (card: PreviewCard) => {
@@ -96,7 +99,7 @@ export function createPreviewPlayer(deps: PreviewDeps, onChange: (s: PreviewStat
   return { play, stop, dispose, state: () => state };
 }
 
-const DEFAULT_DEPS: PreviewDeps = { fetchVoice: previewVoice, makeAudio: () => new Audio() };
+const DEFAULT_DEPS: PreviewDeps = { fetchVoice: previewVoice, makeAudio: () => tabAudio("samples") };
 
 /** The gallery's player for one page: share the result between the gallery and the mini player. */
 export function usePreview(deps: PreviewDeps = DEFAULT_DEPS): Preview {

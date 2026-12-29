@@ -170,14 +170,16 @@ describe("browser voice", () => {
     expect(maxFlight).toBe(1);
   });
 
-  test("a browser that refuses to play is noted as blocked and the queue goes on", async () => {
+  test("a browser that refuses to play is noted as blocked; the clip is held and the next one waits", async () => {
     let blockedCalls = 0;
-    const audio = { src: "", onended: null, onerror: null, play: () => Promise.reject(new DOMException("no", "NotAllowedError")) };
+    let plays = 0;
+    const audio = { src: "", onended: null, onerror: null, play: () => { plays++; return Promise.reject(new DOMException("no", "NotAllowedError")); } };
     const player = new ClipPlayer({ audio, fetchClip: async () => new Blob(["x"]), makeUrl: () => "blob:x", revoke: () => undefined, onBlocked: () => { blockedCalls++; } });
     player.enqueue("a");
     player.enqueue("b");
     await new Promise((r) => setTimeout(r, 20));
-    expect([blockedCalls, soundBlocked()]).toEqual([2, true]);
+    expect([plays, blockedCalls, soundBlocked()]).toEqual([1, 1, true]);
+    player.dispose();
   });
 
   test("the settings show the switch, the This browser choice and the blocked line", () => {

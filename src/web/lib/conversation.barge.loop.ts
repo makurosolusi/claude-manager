@@ -8,6 +8,7 @@ import { warn } from "@/lib/conversation.start.ts";
 import { playClip, playLevel, type Playing } from "@/lib/conversation.play.ts";
 import { stopAllSpeech } from "@/lib/voice.stop.ts";
 import type { ClipQueue } from "@/lib/voice.queue.ts";
+import { tabAudio } from "@/lib/voice.unlock.ts";
 
 // The reply side of the conversation loop (conversation.loop.ts): playing the manager's clips in turn, and the talk-over wiring (T-877,
 // conversation.bargein.ts) that keeps a mic open while a reply plays: a voice ducks the reply, sustained speech through the duck cuts
@@ -111,7 +112,7 @@ export function createBarge(e: BargeEnv) {
   async function openOut(g: number): Promise<void> {
     const c = e.ctx();
     if (e.stale(g) || !c || typeof Audio !== "function") return;
-    const o = await createReplyOut(c, new Audio());
+    const o = await createReplyOut(c, tabAudio("reply"));
     if (e.stale(g)) return o.close();
     r.out = o;
   }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { AudioLines, ChevronDown, Volume2, VolumeX, X } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
@@ -16,6 +16,7 @@ import { words } from "../../lang/lang.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 import { onSpeechChange, speechReady } from "@/lib/speech.client.ts";
 import { REPLIES_SAY, useVoiceReplies, VOICE_KEY_HREF } from "@/lib/voice.replies.ts";
+import { clipHeld, dropHeld, onClipHeld } from "@/lib/voice.browser.ts";
 
 /** Notes that only say voice was never set up: one calm line takes their place. */
 const NOT_SET_UP: ReadonlySet<string> = new Set([CONV_SAY.noKeys, CONV_SAY.noListenKey, CONV_SAY.noSpeakKey, MIC_SAY.noKey]);
@@ -28,12 +29,14 @@ const SAY = words(
     replies: "Voice replies", off: "off", aloud: "on, answers are read aloud", onceSetUp: "on, once voice is set up", repliesOn: "Voice replies are on",
     more: "More ways to use your voice", moreAnd: (state: string) => `More ways to use your voice. ${state}`,
     endTip: "End the conversation (Esc)", talkTip: "Talk: it writes what you say in the box",
+    held: "Your browser is holding the reply back. Click anywhere to hear it.",
   },
   {
     openVoice: "Buka Settings › Voice", dismiss: "Tutup", voice: "Suara", endConv: "Akhiri percakapan", conv: "Percakapan", on: "aktif", talk: "bicara dua arah",
     replies: "Balasan suara", off: "mati", aloud: "aktif, jawaban dibacakan", onceSetUp: "aktif, setelah suara disiapkan", repliesOn: "Balasan suara aktif",
     more: "Cara lain memakai suara", moreAnd: (state) => `Cara lain memakai suara. ${state}`,
     endTip: "Akhiri percakapan (Esc)", talkTip: "Bicara: ucapan Anda ditulis di kotak pesan",
+    held: "Browser menahan suara jawaban. Klik di mana saja untuk mendengarnya.",
   },
 );
 
@@ -130,10 +133,15 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
   const speaks = view?.on ? (view.ready ? t.repliesOn : REPLIES_SAY().setupText) : null;
   const more = speaks ? t.moreAnd(speaks) : t.more;
   const conversation = canConverse ? { on, busy: micBusy, start: conv.start, stop: conv.stop } : undefined;
+  const held = useSyncExternalStore(onClipHeld, clipHeld, () => false);
+  const [heldClosed, setHeldClosed] = useState(false);
+  useEffect(() => { if (!held) setHeldClosed(false); }, [held]);
+  const switches = { ...replies, turnOff: () => { dropHeld(); replies.turnOff(); } };
   // One note at a time: what he just did comes first.
-  const note = mic.message ? { text: mic.code === "no-key" ? MIC_SAY.noKey : mic.message, href: needsKey(mic.message, mic.code) ? SPEECH_SETTINGS_HREF : null, onDismiss: mic.dismiss }
+  const note =mic.message ? { text: mic.code === "no-key" ? MIC_SAY.noKey : mic.message, href: needsKey(mic.message, mic.code) ? SPEECH_SETTINGS_HREF : null, onDismiss: mic.dismiss }
     : conv.note ? { text: conv.note, href: conv.noteHref, onDismiss: conv.dismiss }
-    : view?.idle && !view.on ? { text: REPLIES_SAY().idle, href: null, onDismiss: replies.dismiss } : null;
+    : held && !heldClosed ? { text: t.held, href: null, onDismiss: () => setHeldClosed(true) }
+    : view?.idle && !view.on ?{ text: REPLIES_SAY().idle, href: null, onDismiss: replies.dismiss } : null;
   return (
     <span className="inline-flex min-w-0 items-center justify-end gap-1">
       {/* The state sits in its own slot beside the button, in the row's flow, so it never covers other composer text. A pause counting
@@ -154,7 +162,7 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
             </button>
           </Tooltip>
         ) : <TalkButton talk={talk} tip={t.talkTip} />}
-        {managerId && <VoiceToggles conversation={conversation} replies={replies} />}
+        {managerId && <VoiceToggles conversation={conversation} replies={switches} />}
         {managerId && (canConverse || view) && (
           <Popover align="end" label={t.voice} trigger={(p) => (
             <Tooltip side="top" content={more} suppressed={p["aria-expanded"]}>
@@ -165,7 +173,7 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
               </button>
             </Tooltip>
           )}>
-            <VoiceMenu conversation={conversation} replies={replies} setUp={noKey ? SPEECH_SETTINGS_HREF : view?.on && !view.ready ? VOICE_KEY_HREF : undefined} />
+            <VoiceMenu conversation={conversation} replies={switches}setUp={noKey ? SPEECH_SETTINGS_HREF : view?.on && !view.ready ? VOICE_KEY_HREF : undefined} />
           </Popover>
         )}
       </span>

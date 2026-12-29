@@ -1,10 +1,13 @@
 import { useEffect } from "react";
 import { audioReady, noteInput, PREF_EVENT } from "@/lib/voice.browser.ts";
 import { markVoiceSeen, type SeenBody } from "@/lib/voice.client.ts";
+import { openTabAudio } from "@/lib/voice.unlock.ts";
 
 /** While the tab is visible the host hears from it this often; real input is reported at most this often too. */
 export const SEEN_EVERY_MS = 60_000;
 const INPUT_EVENTS = ["pointerdown", "keydown"] as const;
+/** The gestures that may open the tab's audio; a touch counts at its end, not its start. */
+const OPEN_EVENTS = ["pointerdown", "click", "keydown", "touchend"] as const;
 
 /** Whether a click or key should be reported now: the first one (it unlocks sound), then at most once a minute. */
 export const inputDue = (first: boolean, last: number, now: number): boolean => first || now - last >= SEEN_EVERY_MS;
@@ -30,6 +33,7 @@ export function useVoiceSeen(send: (body: SeenBody) => Promise<unknown> = markVo
     const timer = setInterval(() => { if (visible()) heartbeat(); }, SEEN_EVERY_MS);
     document.addEventListener("visibilitychange", heartbeat);
     window.addEventListener(PREF_EVENT, heartbeat);
+    for (const e of OPEN_EVENTS) document.addEventListener(e, openTabAudio, true);
     for (const e of INPUT_EVENTS) document.addEventListener(e, onInput, { passive: true });
     document.addEventListener("wheel", onWheel, { passive: true });
     heartbeat();
@@ -37,6 +41,7 @@ export function useVoiceSeen(send: (body: SeenBody) => Promise<unknown> = markVo
       clearInterval(timer);
       document.removeEventListener("visibilitychange", heartbeat);
       window.removeEventListener(PREF_EVENT, heartbeat);
+      for (const e of OPEN_EVENTS) document.removeEventListener(e, openTabAudio, true);
       for (const e of INPUT_EVENTS) document.removeEventListener(e, onInput);
       document.removeEventListener("wheel", onWheel);
     };

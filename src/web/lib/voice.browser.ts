@@ -6,6 +6,7 @@ import { VOICE_API } from "./voice.client.ts";
 import { ClipQueue, SEQ_WAIT_MS, type QueuedClip } from "./voice.queue.ts";
 import { addSpeechPlayer, onSpeechKey, speechChanged, stopAllSpeech } from "./voice.stop.ts";
 import { clipEnded, clipStarted, noteClipText, showSubtitlesAgain } from "./subtitle.store.ts";
+import { atNextGesture, markLoaded, onTabAudioOpen, resetTabAudio, tabAudio, tabAudioOpen } from "./voice.unlock.ts";
 
 // Manager voice in this browser: the per-browser switch, the audio unlock and the clip player. The host announces a spoken update with a live
 // event `{ type: "voice", id, text, at }` (the type is defined here; the server frame that carries it is wired later). The clip itself is fetched
@@ -34,20 +35,40 @@ const safe = <T>(fn: () => T, otherwise: T): T => { try { return fn(); } catch {
 export const browserVoiceOn = (): boolean => safe(() => localStorage.getItem(BROWSER_VOICE_KEY) !== "off", true);
 export function setBrowserVoice(on: boolean): void {
   safe(() => localStorage.setItem(BROWSER_VOICE_KEY, on ? "on" : "off"), undefined);
+  if (!on) dropHeld();
   if (typeof window !== "undefined") window.dispatchEvent(new Event(PREF_EVENT));
 }
-/** A click or key on the page unlocks audio; true the first time. */
+/** A click or key on the page; true the first time. */
 export function noteInput(): boolean {
   const first = !unlocked;
   unlocked = true;
   return first;
 }
-export const audioUnlocked = (): boolean => unlocked;
-/** Sound is allowed here: the page has been clicked and the switch is on (or a conversation is taking clips). */
-export const audioReady = (): boolean => unlocked && (browserVoiceOn() || claim !== null);
+/** Sound can play here: the tab's audio element has been opened (where there is no `Audio`, a click or key is enough). */
+export const audioUnlocked = (): boolean => (typeof Audio === "function" ? tabAudioOpen() : unlocked);
+/** Sound is allowed here: it can play and the switch is on (or a conversation is taking clips). */
+export const audioReady = (): boolean => audioUnlocked() && (browserVoiceOn() || claim !== null);
 export const soundBlocked = (): boolean => blocked;
+onTabAudioOpen(() => window.dispatchEvent(new Event(PREF_EVENT))); // the host hears `audio: true` at once
+
+/** Players with a clip the browser refused, waiting for a gesture. */
+const holding = new Set<ClipPlayer>();
+const holdListeners = new Set<() => void>();
+export const clipHeld = (): boolean => holding.size > 0;
+export function onClipHeld(changed: () => void): () => void {
+  holdListeners.add(changed);
+  return () => void holdListeners.delete(changed);
+}
+const heldChanged = () => { for (const changed of holdListeners) changed(); };
+/** Voice was switched off: a clip still waiting for a click is not played after all. */
+export function dropHeld(): void { for (const p of [...holding]) p.stop(); }
+
 /** Test hook. */
-export function resetVoiceBrowser(): void { unlocked = false; blocked = false; claim = null; toasted.length = 0; }
+export function resetVoiceBrowser(): void {
+  unlocked = false; blocked = false; claim = null; toasted.length = 0; holding.clear();
+  shared?.dispose(); shared = null;
+  resetTabAudio();
+}
 
 /** Sets (or with null drops) the conversation's claim; tells the host at once, so spoken replies are routed to this tab. */
 export function claimClips(fn: ((ev: VoiceEvent) => boolean) | null): void {
@@ -60,7 +81,8 @@ export function claimClips(fn: ((ev: VoiceEvent) => boolean) | null): void {
 export interface AudioLike { src: string; onended: ((e: Event) => unknown) | null; onerror: ((e: Event | string) => unknown) | null; play(): Promise<void>; pause?(): void; currentTime?: number; duration?: number }
 export interface PlayerDeps { audio: AudioLike; fetchClip: (id: string) => Promise<Blob | null>; makeUrl?: (b: Blob) => string; revoke?: (u: string) => void; onBlocked?: () => void }
 
-/** Plays clips one at a time in turn order (`ClipQueue`), fetching the next while one plays; a clip that is gone (404) or refused is skipped.
+/** Plays clips one at a time in turn order (`ClipQueue`), fetching the next while one plays; a clip that is gone (404) or unreadable is
+ *  skipped, one the browser refuses without a click stays first in line until the next gesture.
  *  Every player is one of the tab's speech players (voice.stop.ts): `stopAllSpeech` stops it with the others. */
 export class ClipPlayer {
   private readonly q = new ClipQueue();
@@ -111,6 +133,7 @@ export class ClipPlayer {
   private release(): void { this.held = false; this.go?.(); this.go = null; }
   private quiet(): void {
     this.tries++;
+    if (!this.play) return; // no clip of ours in the element: it may be opening (voice.unlock.ts)
     try { this.d.audio.pause?.(); } catch { /* an element that cannot pause has nothing playing */ }
   }
   private endGap(): void { if (this.gap) clearTimeout(this.gap); this.gap = null; }
@@ -153,7 +176,7 @@ export class ClipPlayer {
         this.ahead ??= this.load(); // fetched while this one plays
         this.owner = this.owners.get(cur.id);
         speechChanged();
-        if (blob) await this.playOne(blob, cur.id);
+        if (blob) await this.playThrough(blob, cur.id);
       }
     } finally {
       this.busy = false;
@@ -165,10 +188,36 @@ export class ClipPlayer {
     const wait = this.q.retryIn(Date.now()); // a missing chunk: the clips after it play once the wait is over
     if (wait !== null) this.retry = setTimeout(() => void this.drain(), wait);
   }
-  private async playOne(blob: Blob, id: string): Promise<void> {
+  /** Plays the clip; a refused one is tried again at each gesture, until a stop or a newer reply drops it. */
+  private async playThrough(blob: Blob, id: string): Promise<void> {
+    const k = this.cuts;
+    try {
+      while (await this.playOne(blob, id)) {
+        holding.add(this);
+        heldChanged();
+        await this.nextGesture();
+        while (this.held && k === this.cuts) await new Promise<void>((r) => { this.go = r; });
+        if (k !== this.cuts || this.q.stale(id)) return;
+      }
+    } finally {
+      this.unhold();
+    }
+  }
+  private unhold(): void { if (holding.delete(this)) heldChanged(); }
+  /** Resolves at the next gesture, or when a stop releases the wait. */
+  private nextGesture(): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const done = () => { off(); resolve(); };
+      const off = atNextGesture(done);
+      this.go = done;
+    });
+  }
+  /** True when the browser refused the clip for want of a click. */
+  private async playOne(blob: Blob, id: string): Promise<boolean> {
     const url = (this.d.makeUrl ?? URL.createObjectURL)(blob);
     const a = this.d.audio;
     const k = this.cuts;
+    markLoaded(a, true);
     try {
       await new Promise<void>((resolve, reject) => {
         this.end = resolve;
@@ -177,22 +226,32 @@ export class ClipPlayer {
         a.src = url;
         this.play = () => {
           const n = ++this.tries;
-          a.play().then(() => { if (k === this.cuts) clipStarted(id, a.duration ?? NaN, () => a.currentTime ?? 0); }, (err: unknown) => { if (n === this.tries) reject(err); });
+          a.play().then(() => {
+            if (k !== this.cuts) return;
+            this.unhold();
+            clipStarted(id, a.duration ?? NaN, () => a.currentTime ?? 0);
+          }, (err: unknown) => { if (n === this.tries) reject(err); });
         };
         this.play();
       });
       blocked = false;
-    } catch {
-      if (k === this.cuts) { // a pause() before the play started rejects it too: that is a stop, not a blocked browser
-        blocked = true; // NotAllowedError: the browser wants a click first
-        this.d.onBlocked?.();
+    } catch (err) {
+      if (k !== this.cuts) return false; // a pause() before the play started rejects it too: that is a stop, not a blocked browser
+      if ((err as { name?: unknown } | null)?.name !== "NotAllowedError") {
+        console.warn(`[voice] clip ${id} did not play:`, err);
+        return false;
       }
+      blocked = true; // the browser wants a click first
+      this.d.onBlocked?.();
+      return true;
     } finally {
       this.end = null;
       this.play = null;
+      markLoaded(a, false);
       clipEnded(id);
       (this.d.revoke ?? URL.revokeObjectURL)(url);
     }
+    return false;
   }
 }
 
@@ -204,12 +263,14 @@ export async function fetchClip(id: string): Promise<Blob | null> {
   return res.ok ? res.blob() : null;
 }
 
-let herePlayer: ClipPlayer | null = null;
-/** Plays one clip in this tab now (a preview or a test the owner clicked); the click itself unlocks sound. */
+/** The tab's one clip player, on its one opened element. */
+let shared: ClipPlayer | null = null;
+const tabPlayer = (): ClipPlayer => (shared ??= new ClipPlayer({ audio: tabAudio(), fetchClip, onBlocked: () => window.dispatchEvent(new Event(PREF_EVENT)) }));
+
+/** Plays one clip in this tab now (a preview or a test the owner clicked). */
 export function playClipHere(id: string): void {
   noteInput();
-  herePlayer ??= new ClipPlayer({ audio: new Audio(), fetchClip, onBlocked: () => window.dispatchEvent(new Event(PREF_EVENT)) });
-  herePlayer.enqueue(id);
+  tabPlayer().enqueue(id);
 }
 
 /** A reply turn's first clip shows the toast; true for a clip without a turn. */
@@ -229,7 +290,7 @@ export function onVoiceEvent(ev: VoiceEvent, d: { visible: boolean; enqueue: (c:
   if (ev.stop) return void stopAllSpeech({ host: false });
   noteClipText(ev); // the subtitle bar shows it once the clip plays, here or in a conversation
   if (claim?.(ev)) return;
-  const sound = browserVoiceOn() && (d.visible || unlocked);
+  const sound = browserVoiceOn() && (d.visible || audioUnlocked());
   if (ev.end) { if (sound) d.enqueue(ev); return; }
   if (d.visible && firstOfTurn(ev.turn)) d.toast({ id: ev.id, text: ev.text });
   if (sound) d.enqueue(ev);
@@ -241,11 +302,10 @@ export function useVoiceClips(): { toast: { id: string; text: string } | null; c
   const [toast, setToast] = useState<{ id: string; text: string } | null>(null);
   const close = useCallback(() => setToast(null), []);
   useEffect(() => {
-    const player = new ClipPlayer({ audio: new Audio(), fetchClip, onBlocked: () => window.dispatchEvent(new Event(PREF_EVENT)) });
     const off = socket.on("voice" as SocketEvent, (ev: VoiceEvent) =>
-      onVoiceEvent(ev, { visible: document.visibilityState === "visible", enqueue: (c) => player.enqueue(c), toast: setToast }));
+      onVoiceEvent(ev, { visible: document.visibilityState === "visible", enqueue: (c) => tabPlayer().enqueue(c), toast: setToast }));
     window.addEventListener("keydown", onSpeechKey, true); // Space or Esc stops a spoken reply, in a conversation or not (T-877)
-    return () => { off(); window.removeEventListener("keydown", onSpeechKey, true); player.dispose(); };
+    return () => { off(); window.removeEventListener("keydown", onSpeechKey, true); shared?.dispose(); shared = null; };
   }, [socket]);
   return { toast, close };
 }
