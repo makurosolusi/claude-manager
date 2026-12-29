@@ -3,11 +3,13 @@ import { accessPrint, providerAddress } from "./speech.address.ts";
 import { isProviderId, NO_KEY, providerIds, RETIRED_PROVIDER, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { voiceSettings } from "../voice/voice.config.ts";
 import { type LocalFiles, localFiles } from "./local/local.ready.ts";
-import { choiceOf, customOpen, hereFirst, namesRetired, ownLang, RETIRED_NOTICE, savedOrder, speechSettings } from "./speech.config.ts";
+import { localHere } from "./local/local.here.ts";
+import { choiceOf, customOpen, hereFirst, namesRetired, ownLang, RETIRED_NOTICE, savedOrder, speakLang, speechSettings } from "./speech.config.ts";
 import { liveUse } from "./speech.live.meter.ts";
+import { localListener, localSpeaker } from "./speech.local.ts";
 import { statsOf } from "./speech.rank.ts";
 import { lastRow, monthRows, summariseUsage } from "./speech.usage.ts";
-import type { LastUse, ProviderHealthView, ProviderStatus, ProviderView, SpeechProviderId, SpeechRole, SpeechView, UsageRow } from "./speech.types.ts";
+import type { LastUse, ProviderHealthView, ProviderStatus, ProviderView, SpeechCant, SpeechProviderId, SpeechRole, SpeechView, UsageRow } from "./speech.types.ts";
 
 // What Settings › Speech providers shows: each provider's place in the two lists in effect (automatic or the owner's),
 // whether a key is saved, its status from the newest usage row of that provider (the ledger is shared by the host and the
@@ -41,8 +43,14 @@ function byRole(rows: readonly UsageRow[]): NonNullable<SpeechView["monthByRole"
   };
 }
 
+/** Why this computer can't do `role` for the owner; null = it can. */
+export function cantHere(c: Config, role: SpeechRole): SpeechCant | null {
+  if (!localHere()) return "machine";
+  return (role === "listen" ? localListener(ownLang(c)) : localSpeaker(speakLang(c))) ? null : "language";
+}
+
 /** The Settings view. `printOf` is the fingerprint of the provider's saved key and address (`accessPrint`), null when no key is saved; `retiredKey`: the retired provider still has a saved key. */
-export function speechView(c: Config, printOf: (id: SpeechProviderId) => string | null, rows: readonly UsageRow[], now = Date.now(), retiredKey = false, files: LocalFiles = localFiles): SpeechView {
+export function speechView(c: Config, printOf: (id: SpeechProviderId) => string | null, rows: readonly UsageRow[], now = Date.now(), retiredKey = false, files: LocalFiles = localFiles, oldKeys: SpeechView["oldKeys"] = []): SpeechView {
   const open = customOpen(c);
   /** The key and address calls are made with; Custom with "No key needed" on and no key saved is called without one. */
   const inUse = (id: SpeechProviderId) => printOf(id) ?? (id === "server" && open ? accessPrint(id, NO_KEY, providerAddress(id, c).baseUrl) : null);
@@ -71,6 +79,7 @@ export function speechView(c: Config, printOf: (id: SpeechProviderId) => string 
   const usable = (role: SpeechRole) => providers.some((v) => v[role] !== null && (v.keySaved || (v.id === "server" && open)));
   const stuck = (retiredKey || namesRetired(c)) && !(usable("listen") && usable("speak"));
   return {
+    cant: { listen: cantHere(c, "listen"), speak: cantHere(c, "speak") }, oldKeys,
     notice: stuck ? RETIRED_NOTICE : null, retired: retiredKey ? { id: RETIRED_PROVIDER.id, name: RETIRED_PROVIDER.name } : null,
     providers, listenReady: ready("listen"), speakReady: ready("speak"),
     auto: order.auto, saved: savedOrder(c), last: { listen: lastUse(rows, "listen"), speak: lastUse(rows, "speak") }, monthUsd: month.totalUsd,

@@ -19,7 +19,7 @@ const EMPTY: SpeechView = {
     p({ id: "openrouter", name: "OpenRouter", can: ["listen", "speak"] }),
     p({ id: "server", name: "Custom", can: ["listen", "speak"] }),
   ],
-  listenReady: false, speakReady: false, auto: true,
+  cant: { listen: null, speak: null }, oldKeys: [], listenReady: false, speakReady: false, auto: true,
   saved: { listen: ["openai", "openrouter", "server"], speak: ["openrouter", "openai", "server"] },
   last: { listen: null, speak: null }, monthUsd: 0,
   custom: { baseUrl: "https://example.invalid/v1", addressProblem: null, open: false },

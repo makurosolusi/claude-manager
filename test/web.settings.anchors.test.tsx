@@ -48,7 +48,7 @@ describe("every settings entry has an anchor", () => {
     const provider = (id: ProviderView["id"], name: string) => ({ id, name, can: ["listen", "speak"], listen: 0, speak: 0, keySaved: true, keyUrl: null, status: "ready", until: null, free: false,
       health: { lastOkAt: null, lastFail: null, p50Ms: null, calls7d: 0, okRate7d: null, month: { usd: 0, listenSec: 0, speakChars: 0, unpriced: 0 } } }) as ProviderView;
     const speech: SpeechView = { providers: [provider("server", "Custom"), provider("openai", "OpenAI"), provider("openrouter", "OpenRouter")],
-      listenReady: true, speakReady: true, auto: true, saved: { listen: [], speak: [] }, last: { listen: null, speak: null }, monthUsd: 0 };
+      cant: { listen: null, speak: null }, oldKeys: [], listenReady: true, speakReady: true, auto: true, saved: { listen: [], speak: [] }, last: { listen: null, speak: null }, monthUsd: 0 };
     const none = () => {};
     const html = renderToStaticMarkup(<VoiceBody write config={view} Anchor={({ id, children }) => <div id={`setting-${id}`}>{children}</div>}
       speech={{ view: speech, error: undefined }} voice={{ view: { settings: { lang: null }, status: null } as unknown as VoiceView, error: undefined }} tick={0} now={0} checking={false} lines={[]} message={null}

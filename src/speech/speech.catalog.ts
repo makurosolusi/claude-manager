@@ -2,7 +2,7 @@ import type { Config } from "../config/config.store.ts";
 import { SPEECH_KEY_OPENAI, SPEECH_KEY_OPENROUTER, SPEECH_KEY_RETIRED, TTS_TOKEN_SECRET } from "../secrets/secrets.speech.names.ts";
 import { localHere } from "./local/local.here.ts";
 import { providerAddress } from "./speech.address.ts";
-import type { SpeechProviderId, SpeechRole } from "./speech.types.ts";
+import type { OldKey, SpeechProviderId, SpeechRole } from "./speech.types.ts";
 
 // The built-in speech providers, in the order they are shown. `local` is the engine on this computer (src/speech/local); where it
 // can't run it is in no list. `server` is today's speech server (voice.baseUrl, voice.model, the tts-token key), so an existing
@@ -29,6 +29,13 @@ export { SPEECH_KEY_OPENAI, SPEECH_KEY_OPENROUTER };
 /** A provider that is gone. Its key stays host-only in the vault until the owner removes it, and is never sent to any provider. */
 export const RETIRED_PROVIDER = { id: "groq", name: "Groq", keyName: SPEECH_KEY_RETIRED } as const;
 export { NO_KEY, sendsKey } from "./speech.http.ts";
+/** The services that are gone, whose keys may still be saved: named for the owner and removed when he says so, read for no call. */
+export const OLD_KEYS: readonly (OldKey & { keyName: string })[] = [
+  { id: "openai", name: "OpenAI", keyName: SPEECH_KEY_OPENAI },
+  { id: "openrouter", name: "OpenRouter", keyName: SPEECH_KEY_OPENROUTER },
+  { id: "server", name: "Custom", keyName: TTS_TOKEN_SECRET },
+  RETIRED_PROVIDER,
+];
 
 export const SPEECH_PROVIDERS: Readonly<Record<SpeechProviderId, ProviderSpec>> = {
   local: { id: "local", name: "This computer", can: ["listen", "speak"], keyName: null, keyUrl: null, free: true },

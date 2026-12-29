@@ -209,7 +209,17 @@ export interface LastUse {
   /** The model of that call; null for rows from before models were recorded. Optional until the dashboard's fixtures carry it. */
   model?: string | null;
 }
+/** Why this computer can't do a role: nothing local runs on it, or not in the owner's language. */
+export type SpeechCant = "machine" | "language";
+/** A service that is gone and whose key is still saved: used by nothing, removed with DELETE /api/speech/key/:id. */
+export interface OldKey {
+  id: "openai" | "openrouter" | "server" | "groq";
+  name: string;
+}
 export interface SpeechView {
+  /** Null = this computer can, once its files are here. */
+  cant: Record<SpeechRole, SpeechCant | null>;
+  oldKeys: OldKey[];
   providers: ProviderView[];
   listenReady: boolean;
   speakReady: boolean;

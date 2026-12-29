@@ -6,7 +6,7 @@ import { readVaultValue } from "../feedback/feedback.vault.ts";
 import { removeSecret, storeSecret } from "../secrets/secrets.store.ts";
 import { type LocalFiles, localFiles } from "../speech/local/local.ready.ts";
 import { accessPrint, addressKey, basesOf, baseUrlRefusal } from "../speech/speech.address.ts";
-import { canDo, isProviderId, NO_KEY, providerBase, providerIds, RETIRED_PROVIDER, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
+import { canDo, isProviderId, NO_KEY, OLD_KEYS, providerBase, providerIds, RETIRED_PROVIDER, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
 import { customOpen, namesRetired, ownLang, RETIRED_NOTICE, speechSettings } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
 import { SpeechCallError, speechCall } from "../speech/speech.http.ts";
@@ -17,7 +17,7 @@ import { hasLang } from "../speech/speech.pick.ts";
 import { probeProvider } from "../speech/speech.probe.ts";
 import { noteAccess } from "../speech/speech.rank.ts";
 import { appendUsage, readUsage } from "../speech/speech.usage.ts";
-import type { ProviderTest, SpeechProviderId, SpeechRole, SpeechView, UsageRow } from "../speech/speech.types.ts";
+import type { OldKey, ProviderTest,SpeechProviderId, SpeechRole, SpeechView, UsageRow } from "../speech/speech.types.ts";
 import { speechView } from "../speech/speech.view.ts";
 import { listenLang, pickLang } from "../telegram/telegram.lang.ts";
 import { noAddress, voiceSettings } from "../voice/voice.config.ts";
@@ -122,12 +122,17 @@ export const printFor = (d: SpeechApiDeps, id: SpeechProviderId, c: Config, key:
 
 /** Whether the retired provider's key is still saved; its value is not used. */
 const hasRetiredKey = async (d: SpeechApiDeps): Promise<boolean> => (await d.vault.read(RETIRED_PROVIDER.keyName).catch(() => null)) !== null;
+/** The keys of the services that are gone which are still saved, by name; their values are not used. */
+async function oldKeysOf(d: SpeechApiDeps): Promise<OldKey[]> {
+  const saved = await Promise.all(OLD_KEYS.map(async (k) => !!(await d.vault.read(k.keyName).catch(() => null)))); // a vault that can't be read counts as no key
+  return OLD_KEYS.filter((_, i) => saved[i]).map(({ id, name }) => ({ id, name }));
+}
 
 /** GET /api/speech's answer: the view, with a key the save check found refused reading Refused. */
 export async function speechViewResponse(d: SpeechApiDeps): Promise<Response> {
-  const [c, saved, rows, retired] = await Promise.all([d.config(), speechKeys(d, providerIds()), d.rows(), hasRetiredKey(d)]);
+  const [c, saved, rows, retired, oldKeys] = await Promise.all([d.config(), speechKeys(d, providerIds()), d.rows(), hasRetiredKey(d), oldKeysOf(d)]);
   const print = (id: SpeechProviderId) => printFor(d, id, c, saved.get(id));
-  const v = speechView(c, print, rows, Date.now(), retired, d.files);
+  const v = speechView(c, print, rows, Date.now(), retired, d.files, oldKeys);
   const open = customOpen(c); // Custom with "No key needed" works without a saved key, and never gets one
   // A key the save check found refused (kept in health, not the usage ledger) reads Refused, not Ready.
   const refused = (id: SpeechProviderId) => d.health.view(id, print(id) ?? (id === "server" && open ? printFor(d, id, c, NO_KEY) : null)).status === "refused";

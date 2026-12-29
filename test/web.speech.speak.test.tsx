@@ -15,7 +15,7 @@ const p = (over: Partial<ProviderView> & Pick<ProviderView, "id" | "name">): Pro
 const AUTO_CHOICE = { listen: { primary: null, models: {}, voices: {} }, speak: { primary: null, models: {}, voices: {} } };
 const VIEW: SpeechView = {
   providers: [p({ id: "openrouter", name: "OpenRouter", keySaved: true, status: "ready" }), p({ id: "openai", name: "OpenAI", keySaved: true, status: "ready", free: true }), p({ id: "server", name: "Custom" })],
-  listenReady: true, speakReady: true, auto: true, saved: { listen: [], speak: [] }, last: { listen: null, speak: null }, monthUsd: 0, choice: AUTO_CHOICE,
+  cant: { listen: null, speak: null }, oldKeys: [], listenReady: true, speakReady: true, auto: true, saved: { listen: [], speak: [] }, last: { listen: null, speak: null }, monthUsd: 0, choice: AUTO_CHOICE,
 };
 const v = (id: string, over: Partial<SpeechVoice> = {}): SpeechVoice => ({ id, label: id, gender: null, lang: null, ...over });
 const m = (over: Partial<SpeechModel> & Pick<SpeechModel, "id" | "provider" | "name">): SpeechModel =>

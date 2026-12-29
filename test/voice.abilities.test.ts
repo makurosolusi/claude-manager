@@ -18,7 +18,7 @@ const openai = (o: Partial<ProviderView> = {}) => p({ id: "openai", name: "OpenA
 const openrouter = (o: Partial<ProviderView> = {}) => p({ id: "openrouter", name: "OpenRouter", can: ["listen", "speak"], listen: 1, speak: 1, ...o });
 const KEY = { keySaved: true, status: "ready" } as const;
 const view = (providers: ProviderView[], listenReady: boolean, speakReady: boolean, over: Partial<SpeechView> = {}): SpeechView => ({
-  providers, listenReady, speakReady, auto: true, saved: { listen: [], speak: [] }, last: { listen: null, speak: null }, monthUsd: 0, ...over,
+  cant: { listen: null, speak: null }, oldKeys: [], providers, listenReady, speakReady, auto: true, saved: { listen: [], speak: [] }, last: { listen: null, speak: null }, monthUsd: 0, ...over,
 });
 const ALL = view([server(KEY), openai(KEY), openrouter(KEY)], true, true);
 const VOICE = { settings: { enabled: true }, status: { running: true } } as unknown as VoiceView;

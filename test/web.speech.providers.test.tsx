@@ -23,6 +23,8 @@ const VIEW: SpeechView = {
     p({ id: "openai", name: "OpenAI", can: ["listen"], listen: 0, keyUrl: "https://platform.openai.com/api-keys", free: true, address: address("https://api.openai.com/v1") }),
     p({ id: "openrouter", name: "OpenRouter", can: ["listen", "speak"], listen: 1, speak: 1, keyUrl: "https://openrouter.ai/keys", address: address("https://openrouter.ai/api/v1") }),
   ],
+  cant: { listen: null, speak: null },
+  oldKeys: [],
   listenReady: false,
   speakReady: true,
   auto: true,

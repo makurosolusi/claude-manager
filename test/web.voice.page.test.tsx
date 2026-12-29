@@ -18,7 +18,7 @@ const view = (keys: boolean): SpeechView => ({
     p({ id: "openai", name: "OpenAI", can: ["listen"], listen: 0, keyUrl: "https://platform.openai.com/api-keys", ...(keys ? { keySaved: true, status: "ready" } : {}) }),
     p({ id: "openrouter", name: "OpenRouter", can: ["listen", "speak"], listen: 1, speak: 1, keyUrl: "https://openrouter.ai/keys" }),
   ],
-  listenReady: keys, speakReady: keys, auto: true, saved: { listen: [], speak: [] },
+  cant: { listen: null, speak: null }, oldKeys: [], listenReady: keys, speakReady: keys, auto: true, saved: { listen: [], speak: [] },
   last: { listen: keys ? { id: "openai", at: new Date(NOW - 120_000).toISOString(), fallback: false, ms: 400 } : null, speak: null }, monthUsd: 0,
 });
 const noop = () => {};

@@ -16,7 +16,7 @@ export const VIEW: SpeechView = {
     provider({ id: "server", name: "Custom", listen: 2, speak: 2 }),
     provider({ id: "openrouter", name: "OpenRouter", listen: 1, speak: 1, keyUrl: "https://openrouter.ai/keys", ...SAVED }),
   ],
-  listenReady: true, speakReady: true, auto: true, saved: { listen: [], speak: [] }, last: { listen: null, speak: null }, monthUsd: 0,
+  cant: { listen: null, speak: null }, oldKeys: [], listenReady: true, speakReady: true, auto: true, saved: { listen: [], speak: [] }, last: { listen: null, speak: null }, monthUsd: 0,
   choice: { listen: { primary: null, models: {}, voices: {} }, speak: { primary: null, models: {}, voices: {} } },
   custom: { baseUrl: "https://server.example/v1", addressProblem: null, open: false },
   monthByRole: { listen: { usd: 0.03, seconds: 2520 }, speak: { usd: 0.01, chars: 3100 } },

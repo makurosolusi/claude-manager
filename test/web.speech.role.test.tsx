@@ -11,7 +11,7 @@ const p = (over: Partial<ProviderView> & Pick<ProviderView, "id" | "name">): Pro
   ({ can: ["listen", "speak"], listen: null, speak: null, keySaved: false, keyUrl: null, status: "needs-key", until: null, health: H, free: false, ...over });
 const VIEW: SpeechView = {
   providers: [p({ id: "openrouter", name: "OpenRouter" }), p({ id: "openai", name: "OpenAI", keySaved: true, status: "ready", free: true }), p({ id: "server", name: "Custom" })],
-  listenReady: true, speakReady: true, auto: true, saved: { listen: [], speak: [] }, last: { listen: null, speak: null }, monthUsd: 0.04,
+  cant: { listen: null, speak: null }, oldKeys: [], listenReady: true, speakReady: true, auto: true, saved: { listen: [], speak: [] }, last: { listen: null, speak: null }, monthUsd: 0.04,
   choice: { listen: { primary: null, models: {}, voices: {} }, speak: { primary: null, models: {}, voices: {} } },
   custom: { baseUrl: "", addressProblem: null, open: false },
   monthByRole: { listen: { usd: 0.03, seconds: 2520 }, speak: { usd: 0.01, chars: 3100 } },
