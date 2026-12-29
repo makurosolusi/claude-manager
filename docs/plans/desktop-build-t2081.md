@@ -448,6 +448,10 @@ Found in the owner's own test: while an agent typed in a window behind, that win
 - The kept rest lives as long as its agent waits. One look that fails right after the return does not end the wait; five in a row do.
 - Only a step or a call that was refused for it makes the page say that the agent waits.
 
+**Tried on the Mac with the finished version** (29 Dec, 3607 characters per run, the window brought back as a click in the Dock does it): minimised after 700, 1500 and 2600 characters, hidden after 700, and minimised beside a second window of the same program: the text was exact in all five, the second window stayed empty. Closed while the agent waited: the wait ended after 5.4 s. Program ended: after 0.2 s. Not tried: another desktop, since that would have moved the owner's own screen.
+
+**Known limit:** a window whose program was never active since it opened (only possible without a click by the owner) names no field with the keyboard. Typing behind is then refused, nothing goes astray.
+
 **Not done on purpose:** working on in a window that is not drawn. No picture of it can be compared before a press, and the owner could not see the work.
 
 ## Work split
