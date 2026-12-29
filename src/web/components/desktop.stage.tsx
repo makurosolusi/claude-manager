@@ -73,7 +73,9 @@ export function DesktopPicture({ status, now, privacy }: { status: DesktopStatus
   const { behind } = status;
   // While the Mac is locked no picture is taken.
   const locked = status.state === "locked";
-  const coming = !!behind && !locked && !hidden;
+  // Nor of a window that is put away.
+  const away = status.away !== null;
+  const coming = !!behind && !locked && !away && !hidden;
   const ago = seen && agoShort(now - seen.at);
   const caption = seen && (status.state === "working" && behind === seen.app ? t.window(seen.app, ago!) : t.seen(seen.app, ago!));
   // The live words come from the picture on screen: the status may already name another window.
@@ -86,13 +88,13 @@ export function DesktopPicture({ status, now, privacy }: { status: DesktopStatus
     <figure className="flex min-w-0 flex-col gap-1">
       {/* A whole screen's height only once there is something to show or on its way; an empty one reads as broken. */}
       <div className={`flex w-full items-center justify-center overflow-hidden rounded-lg bg-muted ${status.canWatch || seen || coming ? "aspect-[16/10] max-h-[70vh]" : "h-40"}`}>
-        {status.canWatch ? <LivePicture empty={coming ? t.first : t.nothing} onDrawn={setDrawn} />
+        {status.canWatch ? <LivePicture empty={coming ? t.first : away ? t.here : t.nothing} onDrawn={setDrawn} />
           : seen ? (
             <PictureButton name={caption!} onOpen={() => setViewed(seenPicture(`${SEEN_URL}?at=${seen.at}`, caption!))} pinned className="size-full">
               <img src={`${SEEN_URL}?at=${seen.at}`} alt={caption!} onError={() => setBroken(seen.at)} className="size-full object-contain" />
             </PictureButton>
           )
-          : <p className="px-3 text-center text-sm text-muted-foreground">{hidden ? privacyHidden() : coming ? t.first : status.user && !locked ? t.front : t.here}</p>}
+          : <p className="px-3 text-center text-sm text-muted-foreground">{hidden ? privacyHidden() : coming ? t.first : status.user && !locked && !away ? t.front : t.here}</p>}
       </div>
       {viewed && !hidden && <Lightbox images={[viewed]} start={0} onClose={() => setViewed(null)} />}
       {/* The line is there without a caption too, so it takes no new space later. */}

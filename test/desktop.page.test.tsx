@@ -341,7 +341,10 @@ for (const lang of ["en", "id"] as const) {
       : { display: "Layar Mac, langsung", safari: "Jendela yang sedang dikerjakan agent: Safari, langsung", first: "Gambar pertama segera muncul." };
     const page = await livePage();
     try {
-      const behind = { state: "working", behind: "Safari" } as const;
+      const behind = { state: "working", behind: "Safari", away: null } as const;
+      await page.status({ ...behind, state: "paused", away: "Safari" });
+      expect(page.text()).toContain(SAY().here); // put away: no picture comes until it is back
+      expect(page.text()).not.toContain(said.first);
       await page.status(behind);
       expect(page.words()).toBe("");
       expect(page.text()).toContain(said.first);
@@ -397,8 +400,8 @@ test("working behind his windows says so, in both languages; only the working st
 test("the picture box says which window it shows, or why it is empty, in both languages", () => {
   const user = { id: "a", name: "Amel" };
   const said = {
-    en: { first: "The first picture is on its way.", front: "An agent works in the window in front on this Mac.", here: "The window an agent works in shows here.", ago: "The window agents work in: Safari, 1 s ago", last: "What the agent last saw in Mail, 1 s ago" },
-    id: { first: "Gambar pertama segera muncul.", front: "Agent bekerja di jendela paling depan di Mac ini.", here: "Jendela yang sedang dikerjakan agent tampil di sini.", ago: "Jendela yang sedang dikerjakan agent: Safari, 1 detik lalu", last: "Yang terakhir dilihat agent di Mail, 1 detik lalu" },
+    en: { first: "The first picture is on its way.", front: "An agent works in the window in front on this Mac.", here: "The window an agent works in shows here.", ago: "The window agents work in: Safari, 1 s ago", last: "What the agent last saw in Mail, 1 s ago", lastSafari: "What the agent last saw in Safari, 1 s ago" },
+    id: { first: "Gambar pertama segera muncul.", front: "Agent bekerja di jendela paling depan di Mac ini.", here: "Jendela yang sedang dikerjakan agent tampil di sini.", ago: "Jendela yang sedang dikerjakan agent: Safari, 1 detik lalu", last: "Yang terakhir dilihat agent di Mail, 1 detik lalu", lastSafari: "Yang terakhir dilihat agent di Safari, 1 detik lalu" },
   };
   const large = "aspect-[16/10]", low = "bg-muted h-40";
   for (const lang of ["en", "id"] as const) {
@@ -412,6 +415,10 @@ test("the picture box says which window it shows, or why it is empty, in both la
       [{ state: "working", user }, t.front, low],
       [{ state: "ready" }, t.here, low],
       [{ ...behind, state: "locked" }, t.here, low],
+      [{ ...behind, state: "paused", away: "Safari" }, t.here, low], // no picture comes until the window is back
+      [{ ...behind, state: "paused", away: "Safari", canWatch: true }, "></figcaption>", large], // its empty text: the live page test
+      [{ ...behind, state: "paused", away: "Safari", seen: { app: "Safari", at: 1_000 } }, `${t.lastSafari}</figcaption>`, large],
+      [{ ...behind, state: "paused" }, t.first, large], // by the owner's hand
     ];
     for (const [status, text, box] of cases) {
       const html = drawn(status, { now: 2_000 });
