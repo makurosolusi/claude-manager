@@ -9,6 +9,7 @@ import { connectHelper, type HelperError, type HelperEvent } from "../src/deskto
 import { CLIPBOARD_BEHIND } from "../src/desktop/desktop.gate.ts";
 import { restOf } from "../src/server/desktop.away.ts";
 import { refusal } from "../src/server/desktop.say.ts";
+import { STILL_THERE } from "../src/server/desktop.step.ts";
 
 const MARKER = "CM_TRIAL_BUILD_NEVER_SHIPPED"; // only in native/desktop/trial/Trial.swift
 
@@ -578,11 +579,59 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       await Bun.sleep(800);
       show({ name: "Selesai" });
       expect((await coming).name).toBe("Selesai");
-      expect((await h.find("Selesai", { gone: true })).code).toBe("changed");
+      expect(await h.find("Selesai", { gone: true })).toEqual({ code: "changed", message: STILL_THERE });
       const going = h.find("Selesai", { wait: 2500, gone: true });
       await Bun.sleep(300);
       show({ name: "Other" });
       expect(await going).toEqual({});
+    });
+
+    test("a wait takes the whole name, else a beginning that ends with a word or number; nothing else does", async () => {
+      const long = "Selesai dalam 2.1 detik, salah: tidak ada", any = { any: true };
+      show({ role: text, name: long });
+      const h = await open(), came = async (name: string | object, more: object = {}) => { const r = await h.find(name, { ...any, ...more }); return r.code ?? r.snap.nodes[0].name; };
+      expect(await came("Selesai dalam")).toBe(long);
+      expect(await came({ name: "Selesai dalam", kind: "text" })).toBe(long);
+      expect(await came({ name: "Selesai dalam", kind: "button" })).toBe("not-found");
+      expect((await h.find("Selesai dalam")).code).toBe("not-found"); // as click, fill and drag ask
+      expect(await h.find("Selesai dalam", { gone: true })).toEqual({});
+      show({ role: text, name: "Saved 2 days ago" }, { role: text, name: "Saved", y: 90 });
+      expect(await came("Saved")).toBe("Saved");
+      show({ role: text, name: "Saving…" });
+      const from = performance.now();
+      expect(await came("Sav", { wait: 300 })).toBe("not-found");
+      expect(performance.now() - from).toBeGreaterThanOrEqual(300);
+      for (const [name, found] of [["56", "not-found"], ["5.25", "not-found"], ["5 items", "5 items"]] as const) {
+        show({ role: text, name });
+        expect(await came("5")).toBe(found);
+      }
+      show({ role: text, name: "Cancelled" }, { role: text, name: "Other", y: 90 });
+      const { message, near } = await h.answer({ named: { name: "Cancel" } });
+      expect(near).toHaveLength(2);
+      expect(await h.answer({ named: { name: "Cancel" }, ...any })).toEqual({ id: "1", ok: false, code: "not-found", message, near });
+    });
+
+    test("for a wait several are as good as one, but not one that is covered or disabled", async () => {
+      show({ role: text, name: "Total barang", y: 90 }, { role: text, name: "Total harga" });
+      const h = await open(), came = async (name: string | object) => { const r = await h.find(name, { any: true }); return r.code ?? [r.snap.nodes[0].name, r.snap.nodes[0].frame.y]; };
+      expect(await came("Total")).toEqual(["Total harga", 10]);
+      expect(await came({ name: "Tot", starts: true })).toEqual(["Total harga", 10]);
+      show({ name: "Save" }, { name: "Save", y: 90 });
+      expect(await came("Save")).toEqual(["Save", 10]);
+      expect((await h.find("Save")).code).toBe("ambiguous");
+      show({ name: "Save" }, { name: "Save 2", y: 90 });
+      expect(await came({ name: "Save", nth: 2 })).toBe("not-found");
+      show({ name: "Save 1", covered: true }, { name: "Save 2", y: 90, enabled: false }, { name: "Save 3", y: 170 });
+      expect(await came("Save")).toEqual(["Save 3", 170]);
+      show({ name: "Save 1", covered: true }, { name: "Save 2", y: 90, covered: true });
+      expect(await came("Save")).toBe("covered");
+      show({ name: "Save 1", enabled: false });
+      expect(await came("Save")).toBe("disabled");
+      show({ name: "Save", covered: true }, { name: "Save 2", y: 90 }); // the whole name is there, only not yet usable
+      expect(await came("Save")).toBe("covered");
+      show({ name: "Save" }, { role: "AXGroup", name: "", late: true });
+      expect(await came("Save")).toEqual(["Save", 10]); // another one in the part nobody saw changes nothing
+      for (const more of [{ any: 1 }, { any: true, gone: true }, { any: true, scroll: true }, { any: true, to: { name: "Save" } }]) expect((await h.find("Save", more)).code).toBe("bad-input");
     });
 
     test("scrolls to what is out of view only when allowed", async () => {

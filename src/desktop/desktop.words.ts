@@ -99,6 +99,9 @@ export const REFUSAL_TEXT: Record<Reason, string> = {
   away: 'The window of "<name>" is minimised, hidden or on another desktop. The owner may have put it there: do not bring it to the front. Run `desktop wait`; it ends when the window is back.',
 };
 
+/** A `wait gone` that ran out is `changed` too, but nothing did. The command is a sentence of its own: a list in front leaves it out (`inList`). */
+export const STAYED_TEXT = "It is still there. Wait longer with --for. Run `desktop see` to look at it.";
+
 export interface RefusalValues { name?: string; n?: number; typed?: number; what?: string; near?: { kind: string; name: string }[] }
 
 export function refusalText(reason: Reason, values: RefusalValues = {}): string {

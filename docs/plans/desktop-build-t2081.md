@@ -454,6 +454,21 @@ Found in the owner's own test: while an agent typed in a window behind, that win
 
 **Not done on purpose:** working on in a window that is not drawn. No picture of it can be compared before a press, and the owner could not see the work.
 
+## 18. A wait takes the beginning of a text (T-2081)
+
+Found while Haiku 5.5 and Sonnet 5.6 were timed on the same orders (29 Dec): both ended the form with `wait "Selesai dalam"`, the page showed "Selesai dalam 2.1 detik, salah: tidak ada", and the step waited its whole 10 s and then failed. An agent knows how a result begins, never how it ends.
+
+1. A wait presses nothing, so its name may be looser than that of a press: the whole name first, else one that begins with it and goes on with something that is no letter or digit ("5" is not in "56" or "5.25", but in "5 items").
+2. Several that fit are as good as one. A covered or disabled one is not there yet, as before.
+3. When the name found is another one, the list's answer says it: `Step 10: found text "Selesai dalam 2.1 detik, …"`. So a text that was there all along cannot pass for the new one unseen.
+4. Every step that presses, types or drags keeps the whole name. `wait gone` does too: "Save" would else wait for "Save as" to go.
+5. An apostrophe or hyphen inside a word and a space inside a number do not end it: "Don" is not in "Don't save", "5" is not in "5 000".
+6. `wait gone` asks again until its own limit (`--for`, 10 s when left out) and then says that the text is still there. It used to stop after 2.5 s, and to report a finished wait as a helper that did not answer.
+
+Tried on the real Mac behind the owner's windows (29 Dec): text gone and the next one there after 4 s in 4.7 s for the whole list; still there after `--for 4s`: refused at 4 s; "Don" and "5": not found.
+
+Known limits: a wait for a text that never stops moving ends after 2.5 s with "changed", and a text scrolled out of view counts as gone.
+
 ## Work split
 C writes `desktop.types.ts` first. A, B, C and E run in parallel, D starts when B and C are done; E is given in two briefs, first the page, then the menu, Needs you and the documents; no file has two owners. All work in the one checkout; the manager commits each part by path.
 

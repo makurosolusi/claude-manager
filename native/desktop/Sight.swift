@@ -21,8 +21,10 @@ private func pause(_ ms: UInt64, _ check: () throws -> Void) throws {
 /// The one meant, or why there is none.
 private enum Choice { case one(Seen), no(Refused) }
 
-private func choose(_ n: Named, _ round: Round, brought: AXUIElement?, _ sight: Sight, _ check: () throws -> Void) throws -> Choice {
+private func choose(_ n: Named, any: Bool, _ round: Round, brought: AXUIElement?, _ sight: Sight, _ check: () throws -> Void) throws -> Choice {
   var hits = matches(n, round.seen), nth = n.nth
+  if any && hits.isEmpty { hits = beginnings(n, round.seen) }
+  let oneIsEnough = any && nth == nil
   func no(_ code: Reason, _ message: String, _ near: [Seen]) -> Choice { .no(Refused(code, message, near: near.prefix(8).map(\.near))) }
   // After scrolling the count starts elsewhere, so the element itself counts, not its number.
   if let brought {
@@ -30,11 +32,14 @@ private func choose(_ n: Named, _ round: Round, brought: AXUIElement?, _ sight: 
   }
   if hits.isEmpty { return .no(Refused(.notFound, "Nothing with this name is there.", near: nearby(n, round.seen))) }
   // There may be a second one in the part nobody saw.
-  if !round.complete { return no(.ambiguous, "Not all of the window could be read, so there may be another one.", hits) }
+  if !round.complete && !oneIsEnough { return no(.ambiguous, "Not all of the window could be read, so there may be another one.", hits) }
   var open: [Seen] = []
   for h in hits {
     try check()
-    if sight.reaches(h, round.place) { open.append(h) }
+    if sight.reaches(h, round.place) {
+      if oneIsEnough && h.enabled { return .one(h) }
+      open.append(h)
+    }
     if let nth { if open.count == nth { break } } else if open.count >= 8 && open.filter(\.enabled).count > 1 { break }
   }
   if open.isEmpty { return no(.covered, "Something else covers it.", hits) }
@@ -64,7 +69,7 @@ private func away(_ n: Named, _ round: Round, _ why: Reason, _ wide: inout UInt6
 func search(_ wish: Wish, _ sight: Sight, check: () throws -> Void) throws -> (place: Whereabouts, hits: [Seen])? {
   var end = nowNs() + UInt64(wish.wait) * 1_000_000, wide: UInt64 = 0, brought = [AXUIElement?](repeating: nil, count: wish.named.count), missing = 0
   while true {
-    var why = Refused(.changed, "It is still there.")
+    var why = Refused(.changed, "It is still there.") // these words are STILL_THERE in src/server/desktop.step.ts
     try check()
     do {
       let round = try sight.round(wish.named, whole: false, check: check)
@@ -76,7 +81,7 @@ func search(_ wish: Wish, _ sight: Sight, check: () throws -> Void) throws -> (p
       } else {
         var hits: [Seen] = []
         for (i, n) in wish.named.enumerated() {
-          var choice = try choose(n, round, brought: brought[i], sight, check)
+          var choice = try choose(n, any: wish.any, round, brought: brought[i], sight, check)
           if case let .no(refused) = choice, wish.scroll, brought[i] == nil {
             do {
               if let far = try away(n, round, refused.code, &wide, end, sight, check) {

@@ -25,7 +25,7 @@ function quoted(s: string): string {
 /** A sentence that may hold a text of the screen, on one line. */
 const sentence = (s: string) => tidy(s.replace(/\p{Cc}/gu, " "));
 
-function kindOf({ role, subrole }: Node & { subrole?: string }): string {
+export function kindOf({ role, subrole }: Node & { subrole?: string }): string {
   if (role === "AXRadioButton" && subrole === "AXTabButton") return "tab";
   // An app writes its own role names: only letters and digits of them are printed.
   return Object.hasOwn(KIND, role) ? KIND[role]! : role.replace(/^AX/, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "") || "element";

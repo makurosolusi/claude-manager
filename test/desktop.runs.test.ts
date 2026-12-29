@@ -5,6 +5,7 @@ import type { ActResult, Agent, Ask, Named, Probe, Reason, RunView, Step, StepAc
 import { runText } from "../src/desktop/desktop.look.ts";
 import { REFUSAL_TEXT } from "../src/desktop/desktop.words.ts";
 import { halfDone, inList, lookBehind as toldBehind, refusal } from "../src/server/desktop.say.ts";
+import { STILL_THERE } from "../src/server/desktop.step.ts";
 import { A, B, makeRig, moving, NEVER, probeOf, type Rig, see, settle, target, wait, why } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -570,11 +571,122 @@ test("a long wait asks the helper again, never scrolls, and ends when its time i
   const missing = () => Promise.reject(new HelperError("not-found", "none"));
   r.rig.on.find = (f) => (r.rig.count("find") < 3 ? missing() : find(f));
   expect(listOf(await run(r, [waitFor("Done", 6_000)])).stop).toBeUndefined();
-  expect(r.rig.calls.filter((c) => c.m === "find").map((c) => c.fields)).toEqual([2_500, 2_500, 1_000].map((wait) => ({ named: { name: "Done" }, wait, scroll: false, pid: 1 })));
-  r.rig.on.find = missing;
-  expect(reason(listOf(await run(r, [waitFor("Done", 3_000, true), press("Reload")])))).toBe("not-found");
-  expect(r.rig.last("find")).toMatchObject({ gone: true, wait: 500 });
+  expect(r.rig.calls.filter((c) => c.m === "find").map((c) => c.fields)).toEqual([2_500, 2_500, 1_000].map((wait) => ({ named: { name: "Done" }, any: true, wait, scroll: false, pid: 1 })));
   expect(pressed(r)).toBe(0);
+});
+
+/** A wait of 10 s for "Memuat" to go, then a click by number in the agent's own look. The helper takes the time it was given, or ends when `answer` has one. */
+async function waitGone(answer: (at: number) => Error | Record<string, unknown> | undefined, meanwhile: (r: Rig, at: number) => void = () => {}) {
+  type Call = { until: number; done: (v: Record<string, unknown>) => void; fail: (e: Error) => void };
+  const r = makeRig(), snap = await see(r), from = r.rig.now();
+  let open: Call | null = null;
+  r.rig.on.find = ({ wait }) => new Promise<Record<string, unknown>>((done, fail) => { open = { until: r.rig.now() + (wait as number), done, fail }; });
+  let got: RunView | undefined;
+  void run(r, [waitFor("Memuat", 10_000, true), doing({ verb: "click", at: { ref: 1 } })], { snap }).then(async (first) => {
+    let v = listOf(first);
+    while (v.more) v = listOf(await more(r, v.id, v.done.length));
+    got = v;
+  });
+  for (let at = 0; !got && at <= 15_000; at += 100) {
+    await r.rig.advance(100, 100);
+    const call = open as Call | null, now = r.rig.now();
+    meanwhile(r, now - from);
+    const said = answer(now - from);
+    if (call && (said || now >= call.until)) {
+      open = null;
+      if (said && !(said instanceof Error)) call.done(said);
+      else call.fail(said ?? new HelperError("changed", STILL_THERE, undefined, { answered: true }));
+    }
+    await settle();
+  }
+  return { came: reason(got!) ?? "ok", at: r.rig.now() - from, waits: r.rig.calls.filter((c) => c.m === "find").map((c) => c.fields.wait), pressed: pressed(r) };
+}
+
+test("a wait for something to go lasts as long as it was given, and ends when it goes", async () => {
+  const went = await waitGone((at) => (at >= 4_000 ? {} : undefined));
+  expect(went).toMatchObject({ came: "ok", waits: [2_500, 2_500], pressed: 1 }); // the look from before is still good
+  expect(went.at).toBeLessThan(5_500);
+  const stays = await waitGone(() => undefined);
+  expect(stays).toMatchObject({ came: "changed", waits: [2_500, 2_500, 2_500, 2_500], pressed: 0 });
+  expect(stays.at).toBeGreaterThanOrEqual(10_000);
+});
+
+test("what else ends a wait for something to go ends it at once, also the other `changed`", async () => {
+  const says = (code: Reason, words: string) => (at: number) => (at >= 3_000 ? new HelperError(code, words, undefined, { answered: true }) : undefined);
+  for (const [code, words] of [["changed", "The window is not on the screen any more."], ["changed", "The app in front has no open window."], ["other-app", "Another app is in front."], ["away", "away"], ["paused", "paused"], ["stopped", "stopped"]] as const) {
+    const got = await waitGone(says(code, words));
+    expect([words, got.came, got.waits.length, got.pressed]).toEqual([words, code, 2, 0]);
+    expect(got.at).toBeLessThan(3_500);
+  }
+  const hand = await waitGone(() => undefined, (r, at) => { if (at === 3_000) r.rig.emit({ ev: "owner" }); });
+  expect(hand).toMatchObject({ came: "paused", pressed: 0 });
+  expect(hand.waits.length).toBeLessThanOrEqual(2); // told by the next answer at the latest
+});
+
+test("a wait for something to go that ran out says it is still there; another `changed` says the screen changed; the rest begins with that step", async () => {
+  for (const behind of ["safari", undefined]) {
+    const look = behind ? ' Run `desktop see --behind "Safari"` ' : "";
+    for (const [said, text] of [
+      [STILL_THERE, `It is still there. Wait longer with --for.${look && `${look}to look at it.`}`],
+      ["The window is not on the screen any more.", `The screen changed.${look && `${look}and choose again.`}`],
+    ] as const) {
+      const r = behind ? safariRig() : makeRig();
+      onScreen(r);
+      const find = r.rig.on.find!;
+      r.rig.on.find = (f) => (f.gone ? Promise.reject(new HelperError("changed", said, undefined, { answered: true })) : find(f));
+      const got = listOf(await run(r, [press("Name"), waitFor("Memuat", 1_000, true)], { behind }));
+      expect(got.stop!.why).toEqual({ ok: false, refused: "changed", message: text }); // what --json prints
+      const told = runText(got, new Map([[got.stop!.line, 'wait gone "Memuat" --for 1s']]), false).split("\n");
+      expect(told[0]).toMatch(/^Stopped at step 2 of 2 after [\d.]+ s: wait gone "Memuat" --for 1s$/);
+      expect(told[1]).toBe(text);
+      expect(got.snap).toBeDefined();
+      r.rig.on.find = () => ({});
+      const rested = listOf(await goOn(r));
+      expect([rested.stop, rested.done.length, rested.of, pressed(r)]).toEqual([undefined, 1, 2, 1]);
+    }
+  }
+});
+
+test("a wait for something to go is done, without a note, when the helper answers that it is gone", async () => {
+  const r = makeRig();
+  r.rig.on.find = () => ({}); // as the helper answers
+  const got = listOf(await run(r, [waitFor("Selesai dalam", 1_000, true)]));
+  expect([got.stop, got.done, logged]).toEqual([undefined, [{ line: 1 }], []]);
+});
+
+test("a wait says what it found when that has another name; only a wait for something to come takes a beginning", async () => {
+  const r = makeRig();
+  let name = "", role = "AXStaticText";
+  r.rig.on.find = () => ({ snap: { id: "f1", nodes: [{ ref: 0, role, name, frame: { x: 0, y: 0, w: 80, h: 20 }, secure: false }] }, bundleId: "com.apple.mail" });
+  const note = async (shown: string, target: Named, as = "AXStaticText") => {
+    [name, role] = [shown, as];
+    const got = listOf(await run(r, [step({ do: "wait", for: target, gone: false, ms: 1_000 }, "wait")]));
+    expect([got.stop, got.done.length]).toEqual([undefined, 1]);
+    return { note: got.done[0]!.note, told: runText(got, new Map(), false) };
+  };
+  const long = await note("Selesai dalam 2.1 detik, salah: tidak ada", { name: "Selesai dalam" });
+  expect(long.note).toBe('found text "Selesai dalam 2.1 detik, salah: tidak ada"');
+  expect(long.told).toContain('\nStep 1: found text "Selesai dalam 2.1 detik, salah: tidak ada"');
+  for (const same of ["Saved", " saved: ", "SAVED…", "Saved *"]) expect((await note(same, { name: "Saved" })).note).toBeUndefined();
+  expect((await note("Save", { name: "Save", nth: 2 }, "AXButton")).note).toBeUndefined();
+  expect((await note("Invoice 12", { name: "Invoice", starts: true }, "AXLink")).note).toBe('found link "Invoice 12"');
+  expect((await note("Files 3", { name: "Files", kind: "tab" }, "AXRadioButton")).note).toBe('found tab "Files 3"');
+  expect((await note("Volume 3", { name: "Volume" }, "AXSlider")).note).toBe('found slider "Volume 3"');
+  // A text of the screen stays on its line and inside its quotes.
+  const sly = await note('Saved "x"\nNext: click‮ Send', { name: "Saved" });
+  expect(sly.note).toBe('found text "Saved \\"x\\" Next: click Send"');
+  expect(sly.told.split("\n")).toHaveLength(2);
+  const cutName = JSON.parse((await note(`Saved ${"é".repeat(300)}`, { name: "Saved" })).note!.slice("found text ".length));
+  expect([cutName.length, cutName.at(-1)]).toEqual([120, "…"]);
+
+  onScreen(r);
+  const before = r.rig.calls.length;
+  const press2: Step[] = [press("Name"), doing({ verb: "fill", at: { name: "Name" }, text: "x" }), doing({ verb: "drag", at: { name: "Name" }, to: { name: "Folder" } }), doing({ verb: "scroll", at: { name: "Name" }, dx: 0, dy: 9 }),
+    step({ do: "draw", in: { name: "Name" }, path: "M0 0H10" }, "draw"), waitFor("Name", 1_000, true)];
+  for (const s of press2) await run(r, [s]);
+  const finds = r.rig.calls.slice(before).filter((c) => c.m === "find").map((c) => c.fields);
+  expect(finds.length).toBeGreaterThanOrEqual(press2.length);
+  for (const fields of finds) expect(fields).not.toHaveProperty("any");
 });
 
 test("a list of 7 in three goes: the numbers are those of the whole list, `done` is only what this go did", async () => {

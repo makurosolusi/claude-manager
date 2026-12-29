@@ -41,14 +41,17 @@ struct Named {
 
 /// What one `find` asks for: one place, or both ends of a drag.
 struct Wish {
-  let named: [Named], wait: Int, scroll: Bool, gone: Bool, pid: Int?
+  /// `any`: only whether it is there counts, so one of several is enough and a beginning will do.
+  let named: [Named], wait: Int, scroll: Bool, gone: Bool, any: Bool, pid: Int?
   init(_ v: Json) throws {
     named = try [Named(v["named"])] + (v["to"] == nil ? [] : [Named(v["to"])])
     guard let wait = integer(v["wait"]), (0...2_500).contains(wait) else { throw bad("wait is 0 to 2500 milliseconds.") }
     guard let scroll = boolean(v["scroll"]) else { throw bad("scroll is true or false.") }
     guard v["gone"] == nil || boolean(v["gone"]) != nil, v["pid"] == nil || integer(v["pid"]) != nil else { throw bad("gone is true or false, pid a number.") }
-    self.wait = wait; self.scroll = scroll; gone = boolean(v["gone"]) ?? false; pid = integer(v["pid"])
+    guard v["any"] == nil || boolean(v["any"]) != nil else { throw bad("any is true or false.") }
+    self.wait = wait; self.scroll = scroll; gone = boolean(v["gone"]) ?? false; any = boolean(v["any"]) ?? false; pid = integer(v["pid"])
     if gone && named.count > 1 { throw bad("Only one element can be waited for until it is gone.") }
+    if any && (gone || scroll || named.count > 1) { throw bad("any is only for waiting until one element is there.") } // never for a step that presses
   }
 }
 
@@ -80,6 +83,21 @@ func matches(_ n: Named, _ all: [Seen]) -> [Seen] {
     if !part && !out.contains(where: { CFEqual($0.el, all[i].el) }) { out.append(all[i]) } // an open menu is reached on two ways
   }
   return readingOrder(out)
+}
+
+/// For a wait only (`Wish.any`), when nothing has the whole name: those that begin with it, never in the middle of a word or a number.
+func beginnings(_ n: Named, _ all: [Seen]) -> [Seen] {
+  guard n.nth == nil, !n.starts else { return [] }
+  return readingOrder(all.filter { s in
+    let p = plainName(s.name)
+    guard n.fits(s.role, s.subrole), p.hasPrefix(n.name) else { return false }
+    let rest = p.dropFirst(n.name.count).prefix(2)
+    guard let next = rest.first, !next.isLetter, !next.isNumber else { return false }
+    guard let after = rest.dropFirst().first, after.isLetter || after.isNumber else { return true }
+    if "'’-‐‑".contains(next) { return false } // "Don't", "Sign-in"; also the two hyphens of Unicode
+    if ".,".contains(next) { return !after.isNumber }
+    return !(next == " " && after.isNumber && n.name.last!.isNumber) // "5 000"; plainName made every kind of space this one
+  })
 }
 
 /// Top to bottom, then left to right. What has its middle within half a height of the first of a line belongs to that line.

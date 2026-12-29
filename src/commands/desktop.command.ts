@@ -53,7 +53,7 @@ Use the mouse and keyboard of this Mac. The owner turns it on, watches, and is a
 Steps: app, click, double, right, hover, fill, type, key, check, uncheck, scroll "List" 0,300, drag "Item" to "Folder",
 draw "<svg path>" in "Canvas", draw @file.svg in "Canvas", wait "Name" --for 30s, wait gone "Name", wait 500ms.
 A target is the whole name see shows, also with its kind (button "Save"), as the second one ("Save" #2) or by its
-beginning ("Invoice…"). An element number (12) or a pixel (300,200) needs --snap.
+beginning ("Invoice…"; wait also without the …). An element number (12) or a pixel (300,200) needs --snap.
 
 --behind "<app>" works in the window of a running app without bringing it to the front, so the owner keeps his mouse
 and his windows. Use it whenever you can; only app, drag, draw, hover, double, --hold and pixels need the window in

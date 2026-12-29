@@ -1,8 +1,10 @@
 import { HelperError, type HelperMethod } from "../desktop/desktop.client.ts";
 import { judge, neverApp } from "../desktop/desktop.gate.ts";
+import { cut, kindOf } from "../desktop/desktop.look.ts";
 import { orderStrokes } from "../desktop/desktop.order.ts";
 import { pathToStrokes } from "../desktop/desktop.path.ts";
-import type { Act, ActResult, Agent, DesktopStatus, Named, Node, Point, Reason, Rect, Snap, Spot, Step } from "../desktop/desktop.types.ts";
+import type { Act, ActResult, Agent, DesktopStatus, Kind, Named, Node, Point, Reason, Rect, Snap, Spot, Step } from "../desktop/desktop.types.ts";
+import { STAYED_TEXT, tidy } from "../desktop/desktop.words.ts";
 import { type FoundApp, plainName } from "./desktop.apps.ts";
 import { type BrokerDeps, errorText } from "./desktop.deps.ts";
 import { refusal, type Refusal } from "./desktop.say.ts";
@@ -82,6 +84,8 @@ export type Stepped = { note?: string } | Stopped;
 
 export const RUN_MAX_MS = 120_000;
 const FIND_MS = 2_500, SETTLE_MS = 1_000;
+/** Characters of a found name in a step's note. */
+const FOUND_CUT = 120;
 const APP_WAIT_MS = 5_000, APP_POLL_MS = 100;
 /** Points of a drawing: furthest off the curve, longest step, and the part of the place left free on each side. */
 const DRAW_FLAT = 0.1, DRAW_GAP = 4, DRAW_MARGIN = 0.04;
@@ -102,12 +106,19 @@ const TOO_LONG = `The list took more than ${RUN_MAX_MS / 1000} s.`;
 
 /** A later look may still find it. */
 const MAY_COME: ReadonlySet<Reason> = new Set<Reason>(["not-found", "ambiguous", "covered", "disabled"]);
+/** What the helper says when a wait for something to go is not over (`search` in native/desktop/Sight.swift). Its other `changed`, such as a closed window, end a step. */
+export const STILL_THERE = "It is still there.";
 /** Opening another app does not help against these. */
 const NO_APP_NOW: ReadonlySet<Reason> = new Set<Reason>(["off", "unsupported", "permission", "locked", "paused", "asking", "stopped", "helper"]);
 
 const isNamed = (at: Point | Named | undefined): at is Named => at !== undefined && "name" in at;
 /** All of these are names that only one thing has; "Archive #2" is another one once the list has moved. */
 const isUnique = (...places: (Spot | undefined)[]) => places.every((at) => isNamed(at) && at.nth === undefined);
+/** The helper answers `{}` when what was to go is gone: there is nothing to act on. */
+const GONE = { id: "", nodes: [] as Node[] } as Snap;
+/** Names compared as the helper does: `plainName` in native/desktop/Find.swift. */
+const bareName = (s: string) => tidy(s.replace(/[:*…\s]+$/u, "")).toLowerCase();
+const foundText = (node: Node, kind?: Kind) => `found ${kind ?? kindOf(node)} ${JSON.stringify(cut(tidy(node.name), FOUND_CUT))}`;
 const bad = (what: string): Stopped => ({ why: refusal("bad-input", { what }) });
 
 /** A search scrolls by itself only where the rules let a `scroll` go without a question. */
@@ -170,8 +181,8 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     return ended(job);
   }
 
-  /** Looks for it; `still`: without scrolling. The window is asked for anew, a step before may have changed its page. */
-  async function find(job: Job, named: Named, { ms = FIND_MS, still = false, ...more }: { ms?: number; still?: boolean; to?: Named; gone?: true } = {}): Promise<Snap | Stopped> {
+  /** Looks for it; `still`: without scrolling; `any`: for a wait only, its beginning or one of several will do. The window is asked for anew, a step before may have changed its page. */
+  async function find(job: Job, named: Named, { ms = FIND_MS, still = false, ...more }: { ms?: number; still?: boolean; to?: Named; gone?: true; any?: true } = {}): Promise<Snap | Stopped> {
     let scroll = false;
     if (!still) {
       const got = await front(job.turn);
@@ -182,21 +193,26 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     for (let left = Math.min(ms, job.until - deps.now()); ; ) {
       const wait = Math.min(FIND_MS, left);
       left -= wait;
-      let last: Stopped;
+      let last: Stopped | null = null;
       try {
         const { snap } = await host.request<{ snap: Snap }>("find", { named, ...more, wait, scroll, pid: job.turn.pid, ...pinned(job.turn) });
         const no = ended(job);
         if (no) return { why: no };
+        if (more.gone) return GONE;
         host.found(job.turn, snap.id);
         return snap;
       } catch (err) {
-        const why = host.failed("find", err, job.turn);
-        last = { why, ...(err instanceof HelperError && err.near ? { near: err.near } : {}) };
-        if (!MAY_COME.has(why.refused)) return last;
+        const stays = more.gone && err instanceof HelperError && err.code === "changed" && err.message === STILL_THERE;
+        if (!stays || left <= 0) { // `failed` would also forget the agent's look, and nothing has changed yet
+          const failed = host.failed("find", err, job.turn);
+          const why = stays && failed.refused === "changed" ? refusal("changed", { own: STAYED_TEXT }) : failed;
+          last = { why, ...(err instanceof HelperError && err.near ? { near: err.near } : {}) };
+          if (!MAY_COME.has(why.refused)) return last;
+        }
       }
       const no = ended(job);
       if (no) return { why: no };
-      if (left <= 0) return last;
+      if (last && left <= 0) return last;
       host.touch(job.turn.agent);
     }
   }
@@ -354,8 +370,10 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
       case "pause": return pause(job, step.ms);
       case "wait": {
         host.show(job.turn, "wait", step.for.name, job.bound!.app);
-        const got = await find(job, step.for, { ms: step.ms, still: true, ...(step.gone ? { gone: true } : {}) });
-        return "why" in got ? got : {};
+        const got = await find(job, step.for, { ms: step.ms, still: true, ...(step.gone ? { gone: true } : { any: true }) });
+        if ("why" in got) return got;
+        const seen = got.nodes[0];
+        return seen && bareName(seen.name) !== bareName(step.for.name) ? { note: foundText(seen, step.for.kind) } : {};
       }
     }
   }

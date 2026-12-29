@@ -895,6 +895,11 @@ private func selfTest() -> Never {
   out["an open sheet goes first"] = meant(["name": "save"], [seen("Save", 1, 1), seen("Save", 2, 200, first: true)]) == ["AXButton 2,200"]
   out["the whole name before a beginning"] = meant(["name": "invoice", "starts": true], [seen("Invoice 12", 1, 1), seen("Invoice", 2, 50)]) == ["AXButton 2,50"]
     && meant(["name": "invoice", "starts": true], [seen("Invoice 12", 1, 1), seen("My invoice", 2, 50)]) == ["AXButton 1,1"] && meant(["name": "invoice"], [seen("Invoice 12", 1, 1)]).isEmpty
+  func begins(_ name: String, _ all: String...) -> [String] { beginnings(try! Named(["name": name]), all.enumerated().map { seen($1, 1, CGFloat($0 * 50)) }).map(\.name) }
+  out["a beginning ends where a word or number does"] = begins("5", "56", "5.25", "5,000", "5½", "5 items", "5.", "5, 6") == ["5 items", "5.", "5, 6"] && begins("sav", "Saving…", "Saved").isEmpty && begins("total", "Total: 5", "My total 5") == ["Total: 5"]
+    && begins("don", "Don't save", "Don’t save").isEmpty && begins("sign", "Sign-in failed", "Sign\u{2011}in", "Sign - now", "Sign-") == ["Sign - now", "Sign-"]
+    && begins("5", "5 000", "5\u{A0}000", "5\u{202F}000", "5-6", "5 items") == ["5 items"] && begins("selesai dalam", "Selesai dalam 2.1 detik") == ["Selesai dalam 2.1 detik"]
+  out["any is only for a wait"] = [["any": 1], ["any": true, "gone": true], ["any": true, "scroll": true], ["any": true, "to": ["name": "b"]]].allSatisfy { v in code { _ = try Wish((["named": ["name": "a"], "wait": 0, "scroll": false] as Json).merging(v) { $1 }) } == "bad-input" }
   out["a part with the same name is the same thing"] = meant(["name": "a"], [seen("A", 1, 1, "AXLink"), seen("A", 2, 1, inside: 0)]) == ["AXLink 1,1"]
   out["bad names"] = [["name": ""], ["name": 1], ["name": "a", "kind": "x"], ["name": "a", "nth": 0], ["name": "a", "starts": 1], ["name": String(repeating: "x", count: 201)]].allSatisfy { v in code { _ = try Named(v) } == "bad-input" }
 
