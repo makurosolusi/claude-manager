@@ -49,6 +49,12 @@ extension Witness {
     self = now.windowThere == false && isAway() ? Witness() : now
   }
 }
+extension PlaceCalls {
+  /// Whether a window that is not drawn is there still, only on another desktop, hidden or minimised: that is not closed.
+  func isAway(_ id: CGWindowID, _ pid: pid_t) -> Bool { isPutAway(Pin(pid: pid, windowId: id), all: all(), hasDesktop: keeps) }
+  /// Nil while nobody says, and while it is away.
+  func isThere(_ id: CGWindowID, _ pid: pid_t) -> Bool? { Witness(after: drawn(), id, pid) { isAway(id, pid) }.windowThere }
+}
 
 /// One ledger for each of the last windows. Belongs to the work queue.
 final class Ledgers {
@@ -108,8 +114,9 @@ struct Subject {
 /// The macOS calls the reader needs, so that a test can stand in for them.
 struct WitnessCalls {
   var windows: () -> [Win] = drawn
-  /// Whether a window that is not drawn is there still, only on another desktop, hidden or minimised.
-  var isAway: (CGWindowID, pid_t) -> Bool = { id, pid in isPutAway(Pin(pid: pid, windowId: id), all: world.places.all(), hasDesktop: world.places.keeps) }
+  var isAway: (CGWindowID, pid_t) -> Bool = { world.places.isAway($0, $1) }
+  /// The windows of a program that have a place on some desktop, drawn or not.
+  var kept: (pid_t) -> Set<CGWindowID> = { pid in Set(world.places.all().filter { $0.pid == pid }.map(\.id).filter(world.places.keeps)) }
   /// `.invalidUIElement` once the element is gone.
   var role: (AXUIElement) -> (AXError, String?) = {
     #if CM_TRIAL
@@ -149,8 +156,8 @@ final class Watched {
   private var want: Want
   private let of: Subject, calls: WitnessCalls, ledgers: Ledgers, check: () throws -> Void
   private var before = Witness(), beforeNs: UInt64 = 0, pointer: CGPoint?, active: pid_t?
-  /// Every window that was there before the step, whoever drew it.
-  private var drawn: Set<CGWindowID> = []
+  /// Every window that was there before the step, whoever drew it, and those of the program that were out of view then.
+  private var drawn: Set<CGWindowID> = [], asleep: Set<CGWindowID> = []
   /// The program was late once: from then on only macOS itself is asked.
   private var silent = false
   /// What the check threw between two reads: from then on nothing is asked.
@@ -161,6 +168,8 @@ final class Watched {
   var found: AXUIElement?
   /// The row that is to be the only one chosen. The engine tells it when it chose one instead of a press.
   var row: ListRow? { didSet { if row != nil { want = .row } } }
+  /// Whether the engine made sure that a time has its seconds.
+  var hasSeconds = false
   /// Found once: the scroll bars that would move, and what says whether the target is selected.
   private var barX: AXUIElement?, barY: AXUIElement?, chosen: AXUIElement?
   /// The row that a click of the real mouse is to choose.
@@ -188,7 +197,7 @@ final class Watched {
   /// Of a step from behind, whose engine also tells where to look. `left`: false when its last part never went out. What began is never told as not done;
   /// but after a part of it only what was asked for proves it, not that something changed.
   func verdict(of engine: Background, left: Bool) throws -> Verdict {
-    step = engine.step; found = engine.found; row = engine.row
+    step = engine.step; found = engine.found; row = engine.row; hasSeconds = engine.hasSeconds
     let verdict = try verdict(left: left || engine.began)
     guard !left, case let .done(proof) = verdict else { return verdict }
     if case .key = want { return .sent }
@@ -224,7 +233,7 @@ final class Watched {
   private func look(first: Bool) throws -> Witness {
     try check()
     let all = calls.windows()
-    if first { drawn = Set(all.map(\.id)) }
+    if first { drawn = Set(all.map(\.id)); asleep = calls.kept(of.pid).subtracting(drawn) }
     var w = first ? Witness(all, of.window, of.pid) : seen(all)
     if !all.isEmpty, w.windowThere != true { return w }
     if case .copy = want { w.clipboard = calls.clipboard() }
@@ -239,7 +248,9 @@ final class Watched {
 
   /// A window whose element is gone is away no more, though macOS may list it for a while.
   private func seen(_ all: [Win]) -> Witness {
-    Witness(after: all, of.window, of.pid) { calls.isAway(of.window, of.pid) && of.el.flatMap { el in ask { calls.role(el).0 } } != .invalidUIElement }
+    var w = Witness(after: all, of.window, of.pid) { calls.isAway(of.window, of.pid) && of.el.flatMap { el in ask { calls.role(el).0 } } != .invalidUIElement }
+    w.windows?.subtract(asleep) // one that only came into view was not opened
+    return w
   }
   /// The look for a window that comes late: macOS alone is asked what is drawn, and a sheet is a window there too. No menu and no help tag counts, since
   /// one can come up under a pointer that only rests.
@@ -248,7 +259,7 @@ final class Watched {
     let all = calls.windows()
     var w = seen(all)
     if w.windows != nil {
-      let new = all.filter { !drawn.contains($0.id) && $0.layer < menuLayer && ($0.pid == of.pid || isPanelOfIt($0, among: all)) }
+      let new = all.filter { !drawn.contains($0.id) && !asleep.contains($0.id) && $0.layer < menuLayer && ($0.pid == of.pid || isPanelOfIt($0, among: all)) }
       w.windows = before.windows.map { $0.union(new.map(\.id)) }
     }
     if let ended { throw ended }
@@ -352,7 +363,7 @@ final class Watched {
     default: break
     }
   }
-  private func control(_ el: AXUIElement) -> Control { Control(el: el, read: read) }
+  private func control(_ el: AXUIElement) -> Control { Control(el: el, read: read, hasSeconds: hasSeconds) }
   /// The row of something that takes no press itself.
   private func rowTaking(_ el: AXUIElement) -> ListRow? {
     var way: [(el: AXUIElement, role: String)] = []
