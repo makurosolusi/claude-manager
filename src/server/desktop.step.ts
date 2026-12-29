@@ -4,7 +4,7 @@ import { cut, kindOf } from "../desktop/desktop.look.ts";
 import { orderStrokes } from "../desktop/desktop.order.ts";
 import { pathToStrokes } from "../desktop/desktop.path.ts";
 import { writeRead } from "../desktop/desktop.steps.ts";
-import type { Act, ActResult, Agent, Count, DesktopStatus, DoneStep, For, Front, Kind, Middle, Named, NearBy, Node, On, Opens, Place, Point, ReadAnswer, Reason, Rect, Snap, Spot, Step, Zone } from "../desktop/desktop.types.ts";
+import type { Act, ActResult, Agent, Count, DesktopStatus, DoneStep, For, Front, Kind, LookNumbers, Middle, Named, NearBy, Node, On, Opens, Place, Point, ReadAnswer, Reason, Rect, Snap, Spot, Step, Zone } from "../desktop/desktop.types.ts";
 import { plainText, STAYED_TEXT, tidy, unsureText } from "../desktop/desktop.words.ts";
 import { FINDER_ID, SPOTLIGHT_ID } from "../desktop/desktop.zones.ts";
 import { type FoundApp, plainName } from "./desktop.apps.ts";
@@ -54,7 +54,7 @@ export type NotDone = Exclude<ActResult, { ok: true }>;
  * note: it was not needed. unseen: it went out, and the helper saw nothing change. unconfirmed: it went out, and an older helper, which does not look, had no yes of the program.
  * comes: it may bring another program to the front. asks: the question a closing window asks, for the agent only.
  */
-export type Acted = ({ ok: true; note?: string; unseen?: true; unconfirmed?: true; proof?: string; comes?: Comes; asks?: string } & Count) | NotDone;
+export type Acted = ({ ok: true; note?: string; unseen?: true; unconfirmed?: true; proof?: string; numbers?: LookNumbers; comes?: Comes; asks?: string } & Count) | NotDone;
 type Strokes = [number, number][][];
 export type Near = NearBy[];
 export type { Front };
@@ -99,8 +99,8 @@ export interface Job {
   /** When its time is over. */
   until: number;
 }
-export type Stopped = { why: NotDone; near?: Near };
-export type Stepped = ({ note?: string; proof?: string; comes?: Comes } & Pick<DoneStep, "text" | "more" | "again">) | Stopped;
+export type Stopped = { why: NotDone; near?: Near; numbers?: LookNumbers };
+export type Stepped = ({ note?: string; proof?: string; comes?: Comes } & Pick<DoneStep, "numbers" | "text" | "more" | "again">) | Stopped;
 
 export const RUN_MAX_MS = 120_000;
 /** Characters of one `read`, and of all reads of one list (UTF-16 units). */
@@ -261,11 +261,15 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
 
   async function act(job: Job, a: Act, options: ActOptions = {}): Promise<Stepped> {
     const r = await host.act(job.turn, a, options);
-    if (!r.ok) return { why: r };
+    if (!r.ok) {
+      if (!("numbers" in r)) return { why: r };
+      const { numbers, ...why } = r;
+      return { why, numbers };
+    }
     if (r.note) return { note: r.note };
     if (a.verb !== "hover") job.stirred = true;
     const more = r.asks ?? unsureText(r);
-    return { ...(more ? { note: `sent; ${more}` } : {}), ...(r.proof === undefined ? {} : { proof: r.proof }), ...(r.comes ? { comes: r.comes } : {}) };
+    return { ...(more ? { note: `sent; ${more}` } : {}), ...(r.proof === undefined ? {} : { proof: r.proof }), ...(r.numbers && { numbers: r.numbers }), ...(r.comes ? { comes: r.comes } : {}) };
   }
 
   async function acting(job: Job, { act: a, set }: Extract<Step, { do: "act" }>, again: ActOptions): Promise<Stepped> {

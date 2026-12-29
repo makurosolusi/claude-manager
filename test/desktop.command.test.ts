@@ -354,6 +354,18 @@ describe("do", () => {
     expect(json.out.join("\n")).not.toContain("This is a web browser");
   });
 
+  test("do --json prints the numbers of a step that was not seen to be done; the text for people never does", async () => {
+    const numbers = { looks: 74111, before: true, ended: "time" }, plain = stopAt5({ ok: false, refused: "not-as-typed", message: "It shows something else.", began: true });
+    const answer = structuredClone(plain) as { run: RunView };
+    answer.run.stop!.numbers = answer.run.done[3]!.numbers = numbers;
+    const json = fake([answer as ActResult], LIST), text = fake([answer as ActResult], LIST), before = fake([plain], LIST);
+    expect(await runDesktop(["do", "--json"], json.io)).toBe(1);
+    const got = JSON.parse(json.out[1]!) as RunView;
+    expect([got.stop!.numbers, got.done.map((d) => d.numbers)]).toEqual([numbers, [undefined, undefined, undefined, numbers]]);
+    expect([await runDesktop(["do"], text.io), await runDesktop(["do"], before.io)]).toEqual([1, 1]);
+    expect(text.out).toEqual(before.out);
+  });
+
   test("the help sends web pages to the agents' own browser, and its example is a program", () => {
     expect(desktopCommand.usage).toContain("\nWeb pages: use `claude-manager browser`; it is faster and leaves the owner's screen alone.\n");
     expect(desktopCommand.usage).toContain('\n  app "Contacts"\n  click "Add"\n  fill "First name" "Rina"\n  click button "Done"\n  wait "Rina"\n');

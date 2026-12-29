@@ -1049,6 +1049,50 @@ test("outcome: the proof is in the answer only, not in what the agent reads, the
   expect(JSON.stringify([runText(got, new Map(), false), r.rig.audits, logged, r.broker.view()])).not.toContain(proof);
 });
 
+/** What the helper tells of its looks after a step it did not see to be done. The odd numbers are found nowhere else. */
+const WHY = { looks: 74111, blind: 0, longestMs: 74112, gapMs: 74113, before: false, changed: 74114, hidden: 74115, standing: 74116, ended: "proof-missing" };
+
+test("why a step was not seen to be done: its numbers are in the list's answer as they are, and nowhere else", async () => {
+  for (const { r, o } of bothWays()) {
+    r.rig.on.act = () => (r.rig.count("act") === 1 ? { outcome: "sent", why: WHY } : { typed: 4, outcome: "other", why: WHY });
+    const list = [press("Reload"), doing({ verb: "fill", at: { name: "Name" }, text: "Rina" })];
+    const got = listOf(await run(r, list, o));
+    expect(got.done).toEqual([{ line: list[0]!.line, note: UNSEEN, numbers: WHY }]);
+    expect(got.stop).toMatchObject({ line: list[1]!.line, why: { refused: "not-as-typed", typed: 4, began: true } });
+    expect(got.stop!.numbers).toEqual(WHY);
+    expect(got.stop!.why).not.toHaveProperty("numbers");
+    const { numbers: _stop, ...stop } = got.stop!, bare = { ...got, stop, done: got.done.map(({ numbers: _done, ...d }) => d) };
+    expect(runText(got, new Map(), false)).toBe(runText(bare, new Map(), false));
+    expect(JSON.stringify([runText(got, new Map(), false), r.rig.audits, logged, r.broker.view()])).not.toMatch(/7411\d|proof-missing|numbers|longestMs/);
+  }
+});
+
+test("why a step was not seen to be done: a Stop of another process right after it does not lose the numbers", async () => {
+  const r = frontRig();
+  r.rig.on.act = () => ((r.rig.stoppedFile = true), { outcome: "sent", why: { ...WHY, ended: "brake" } });
+  const { stop } = listOf(await run(r, [press("Reload")]));
+  expect(stop!.why).toMatchObject({ began: true });
+  expect(stop!.numbers).toEqual({ ...WHY, ended: "brake" });
+});
+
+test("why a step was not seen to be done: only what is known and of the right type comes through; a helper without it works as before", async () => {
+  for (const [why, expected] of [
+    [undefined, undefined], [null, undefined], ["Rina", undefined], [[1, 2], undefined], [{}, undefined], [{ text: "Rina" }, undefined],
+    [{ ...WHY, text: "Rina", ended: "Rina", gapMs: "12", changed: -1, hidden: null, standing: 1.5, before: 1 }, { looks: 74111, blind: 0, longestMs: 74112 }],
+  ] as const) {
+    for (const outcome of ["sent", "other"]) {
+      const r = frontRig(), s = press("Reload");
+      r.rig.on.act = () => ({ outcome, ...(why === undefined ? {} : { why }) });
+      const got = listOf(await run(r, [s]));
+      expect([why, (got.stop ?? got.done[0]!).numbers]).toEqual([why, expected]);
+      expect([reason(got), JSON.stringify(got).includes("Rina")]).toEqual([outcome === "other" ? "not-as-typed" : null, false]);
+    }
+  }
+  const r = frontRig(), s = press("Reload");
+  r.rig.on.act = () => ({ outcome: "done", proof: "goal", why: WHY }); // seen to be done: nothing to explain
+  expect(listOf(await run(r, [s])).done).toEqual([{ line: s.line, proof: "goal" }]);
+});
+
 test("a step that never left, in the helper's own words: the list stops, says nothing of a sent step and does not try again", async () => {
   for (const { r, o } of bothWays()) {
     r.rig.on.act = () => Promise.reject(new HelperError("helper", "The button went away before the press.", undefined, { answered: true }));

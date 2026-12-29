@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type Helper, HelperError, type HelperMethod } from "../desktop/desktop.client.ts";
+import { type Helper, HelperError, type HelperMethod, lookNumbers } from "../desktop/desktop.client.ts";
 import { isNewAct, needsNew, OLD_HELPER, withoutNeeds } from "../desktop/desktop.controls.ts";
 import { askKey, detailOf, differing, judge, leansOnAround, nameOf } from "../desktop/desktop.gate.ts";
 import type { DisableResult, EnableResult } from "../desktop/desktop.install.ts";
@@ -803,6 +803,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
     /** `unseen`: of any part that went out. The rest is of the last one; `other` ends the action at once. */
     let unconfirmed = false, unseen = false, other = false;
     let proof: string | undefined;
+    /** Of the last part that was not seen to be done. */
+    let numbers: ReturnType<typeof lookNumbers>;
     /** What a closing window asks: it goes back to the agent, and nowhere else. */
     let asked: string | undefined;
     for (let i = 0; i < (send?.parts.length ?? 1); i++) {
@@ -833,7 +835,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
           acting = turn;
           try {
             const fields = { act: part(i), expect: probe.hash, ...(goes.lean ? { around: probe.around ?? "" } : {}), ...(send ? { gapMs: send.gapMs } : {}), ...pinned(turn) };
-            const sent = await request<{ typed?: number; outcome?: string; proof?: string; same?: boolean | null; confirmed?: boolean; asks?: unknown }>("act", fields, send?.parts[i]!.timeoutMs ?? actLimitMs(part(i)));
+            const sent = await request<{ typed?: number; outcome?: string; proof?: string; same?: boolean | null; confirmed?: boolean; asks?: unknown; why?: unknown }>("act", fields, send?.parts[i]!.timeoutMs ?? actLimitMs(part(i)));
             count = countOf(whole.verb, sent.typed);
             ({ proof } = sent);
             asked = askedText(sent.asks);
@@ -841,6 +843,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
             if (outcome !== undefined) { // the helper has judged the step itself; a word not known here is no proof
               other = outcome === "other";
               unseen ||= outcome !== "done";
+              if (outcome !== "done") numbers = lookNumbers(sent.why);
             } else { // an older helper
               other = same === false;
               unconfirmed = sent.confirmed === false || (isBehind(turn) && same === null); // a field that cannot be read back
@@ -882,19 +885,19 @@ export function createDesktopBroker(deps: BrokerDeps) {
       sync();
       if (epoch !== was.epoch) {
         log(count.typed);
-        return begun(refusal(blocked() ?? "see-first", count));
+        return { ...begun(refusal(blocked() ?? "see-first", count)), ...(numbers && { numbers }) };
       }
       lock.touch(agent);
       if (other) {
         log(count.typed, "not-as-typed");
-        return begun(refusal("not-as-typed", count));
+        return { ...begun(refusal("not-as-typed", count)), ...(numbers && { numbers }) };
       }
     }
     log(count.typed);
     asks.tellOnce(agent.id); // it went on: an older No is no news any more
     const comes = comesAfter(whole, probe);
     return {
-      ok: true, ...count, ...(unconfirmed ? { unconfirmed: true } : {}), ...(unseen ? { unseen: true } : proof === undefined ? {} : { proof }),
+      ok: true, ...count, ...(unconfirmed ? { unconfirmed: true } : {}), ...(unseen ? { unseen: true } : proof === undefined ? {} : { proof }), ...(numbers && { numbers }),
       ...(comes ? { comes } : {}), ...(asked === undefined ? {} : { asks: asked }),
     };
   }

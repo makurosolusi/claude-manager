@@ -186,7 +186,7 @@ export function createRuns(host: RunHost) {
       }
       if ("why" in r && !cut) return r;
       const read = "text" in r && r.text !== undefined ? { text: r.text, ...(r.more ? { more: r.more, again: r.again } : {}) } : {};
-      run.done.push({ line: s.line, ...("note" in r && r.note ? { note: r.note } : {}), ...("proof" in r && r.proof ? { proof: r.proof } : {}), ...read });
+      run.done.push({ line: s.line, ...("note" in r && r.note ? { note: r.note } : {}), ...("proof" in r && r.proof ? { proof: r.proof } : {}), ...("numbers" in r && r.numbers ? { numbers: r.numbers } : {}), ...read });
     }
     return null;
   }
