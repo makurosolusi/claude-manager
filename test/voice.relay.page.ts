@@ -37,7 +37,9 @@ g.fetch = async (url: string) => {
 const { ManagersSocket } = await import("../src/web/lib/managers.socket.ts");
 const v = await import("../src/web/lib/voice.browser.ts");
 const { openTabAudio, tabAudio } = await import("../src/web/lib/voice.unlock.ts");
-const { onSpeechKey } = await import("../src/web/lib/voice.stop.ts");
+const { onSpeechKey, pauseSpeech, resumeSpeech, getSpeech } = await import("../src/web/lib/voice.stop.ts");
+/** The page's own limit for a lost line, under the server's GRACE_MS in the test. */
+const LINE_MS = 300;
 
 let raw: WebSocket;
 let retry = () => {};
@@ -47,7 +49,7 @@ const act: Record<string, (arg: string) => unknown> = {
   open(port) {
     const socket = new ManagersSocket({ url: `ws://127.0.0.1:${port}/api/managers/ws`, getToken: async () => "t".repeat(64), setTimer: (fn) => { retry = fn; return 1; }, clearTimer: () => {},
       createSocket: (u) => (raw = new WebSocket(u, { headers: { origin: `http://127.0.0.1:${port}` } } as never)) as never });
-    v.listenVoice(socket, (t) => say("toast", t.id));
+    v.listenVoice(socket, (t) => say("toast", t.id), LINE_MS);
     socket.on("connection", (f: { up: boolean }) => say(f.up ? "up" : "down"));
   },
   click() { v.noteInput(); gesture = true; openTabAudio(); gesture = false; v.tellPage(true); },
@@ -55,6 +57,9 @@ const act: Record<string, (arg: string) => unknown> = {
   drop() { (raw as unknown as { terminate(): void }).terminate(); },
   back() { retry(); },
   close() { raw.close(1000); },
+  pause() { pauseSpeech(); },
+  goon() { resumeSpeech(); },
+  state() { say("state", getSpeech().state); },
   off() { v.setBrowserVoice(false); },
   hide() { g.document.visibilityState = "hidden"; v.tellPage(); },
   preview(id) { v.playClipHere(id); },

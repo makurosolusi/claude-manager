@@ -1,10 +1,12 @@
 import { useEffect } from "react";
-import { audioReady, noteInput, PREF_EVENT, tellPage } from "@/lib/voice.browser.ts";
+import { audioReady, BROWSER_VOICE_KEY, noteInput, PREF_EVENT, tellPage } from "@/lib/voice.browser.ts";
 import { markVoiceSeen, type SeenBody } from "@/lib/voice.client.ts";
 import { openTabAudio } from "@/lib/voice.unlock.ts";
 
 /** While the tab is visible the host hears from it this often; real input is reported at most this often too. */
 export const SEEN_EVERY_MS = 60_000;
+/** The dashboard server hears of real input sooner: it must know which of his pages he used last. */
+export const TELL_EVERY_MS = 1000;
 const INPUT_EVENTS = ["pointerdown", "keydown"] as const;
 /** The gestures that may open the tab's audio; a touch counts at its end, not its start. */
 const OPEN_EVENTS = ["pointerdown", "click", "keydown", "touchend"] as const;
@@ -19,6 +21,7 @@ export const inputDue = (first: boolean, last: number, now: number): boolean => 
 export function useVoiceSeen(send: (body: SeenBody) => Promise<unknown> = markVoiceSeen, now: () => number = Date.now): void {
   useEffect(() => {
     let lastInput = -SEEN_EVERY_MS;
+    let lastTold = -TELL_EVERY_MS;
     const visible = () => document.visibilityState === "visible";
     const ping = (input: boolean) => {
       send({ visible: visible(), audio: audioReady(), input }).catch(() => undefined);
@@ -27,15 +30,20 @@ export function useVoiceSeen(send: (body: SeenBody) => Promise<unknown> = markVo
     const heartbeat = () => ping(false);
     const report = (first: boolean) => {
       const t = now();
-      if (!inputDue(first, lastInput, t)) return;
+      const due = inputDue(first, lastInput, t);
+      if (!due && t - lastTold < TELL_EVERY_MS) return;
+      lastTold = t;
+      if (!due) return tellPage(true);
       lastInput = t;
       ping(true);
     };
+    const onStorage = (e: StorageEvent) => { if (e.key === BROWSER_VOICE_KEY) heartbeat(); }; // switched in another tab of this browser
     const onInput = () => report(noteInput());
     const onWheel = () => report(false); // he reads; a wheel does not unlock sound
     const timer = setInterval(() => { if (visible()) heartbeat(); }, SEEN_EVERY_MS);
     document.addEventListener("visibilitychange", heartbeat);
     window.addEventListener(PREF_EVENT, heartbeat);
+    window.addEventListener("storage", onStorage);
     for (const e of OPEN_EVENTS) document.addEventListener(e, openTabAudio, true);
     for (const e of INPUT_EVENTS) document.addEventListener(e, onInput, { passive: true });
     document.addEventListener("wheel", onWheel, { passive: true });
@@ -44,6 +52,7 @@ export function useVoiceSeen(send: (body: SeenBody) => Promise<unknown> = markVo
       clearInterval(timer);
       document.removeEventListener("visibilitychange", heartbeat);
       window.removeEventListener(PREF_EVENT, heartbeat);
+      window.removeEventListener("storage", onStorage);
       for (const e of OPEN_EVENTS) document.removeEventListener(e, openTabAudio, true);
       for (const e of INPUT_EVENTS) document.removeEventListener(e, onInput);
       document.removeEventListener("wheel", onWheel);

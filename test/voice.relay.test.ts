@@ -21,11 +21,11 @@ const end = (turn: string, seq: number): Clip => ({ ...clip(`${turn}-end`, turn,
 const STOP: Clip = { type: "voice", id: "stop-1", text: "", at: 1, end: true, stop: true };
 
 // ---- real hub, real sockets, each page a Worker with the real ManagersSocket and ClipPlayer ---------------------------------------
-function start(readOnly = false) {
+function start(readOnly = false, onPort = 0) {
   let hub!: ManagersHub;
   const host = { push: (_: Clip) => {}, die: () => {} };
   const server = Bun.serve<WsData>({
-    port: 0, hostname: "127.0.0.1",
+    port: onPort, hostname: "127.0.0.1",
     fetch: (req, srv) => hub.upgrade(req, srv as unknown as Server<unknown> as never) ?? new Response(null),
     websocket: { open: (ws) => hub.websocket.open!(ws), message: (ws, m) => hub.websocket.message!(ws, m), close: (ws, c, r) => hub.websocket.close!(ws, c, r) },
   });
@@ -37,8 +37,9 @@ function start(readOnly = false) {
   }) as never;
   hub = createManagersHub({ readOnly, token: TOKEN, access: allowlists({ allowedHosts: [], allowedOrigins: [] }, "127.0.0.1", port) }, port,
     { subscribe, resubscribeMs: 20, voice: { graceMs: GRACE_MS } });
-  cleanups.push(() => server.stop(true), () => hub.stop());
-  return { port, host };
+  const quit = async () => { hub.stop(); await server.stop(true); };
+  cleanups.push(quit);
+  return { port, host, quit };
 }
 
 type Got = { kind: string; id: string };
@@ -76,7 +77,10 @@ async function page(port: number, clicked = true) {
   await cmd("open", String(port));
   await wait("up");
   await settle();
-  return { got, wait, cmd, ids, hear: async (...list: string[]) => { for (const id of list) { await wait("played", id); await cmd("ended"); } } };
+  const lose = async () => { const n = ids("down").length; await cmd("drop"); await wait("down", "", n + 1); };
+  const back = async () => { const n = ids("up").length; await cmd("back"); await wait("up", "", n + 1); await settle(); };
+  const state = async () => { await cmd("state"); return ids("state").at(-1); };
+  return { got, wait, cmd, ids, lose, back, state, hear: async (...list: string[]) => { for (const id of list) { await wait("played", id); await cmd("ended"); } } };
 }
 /** Frames already on their way arrive. */
 const settle = () => Bun.sleep(40);
@@ -85,7 +89,7 @@ async function oldPage(port: number) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/api/managers/ws`, { headers: { origin: `http://127.0.0.1:${port}` } } as never);
   const got: string[] = [];
   await new Promise<void>((r) => {
-    ws.onmessage = (e) => { const f = JSON.parse(String(e.data)); if (f.type === "ready") r(); if (f.type === "voice") got.push(f.id); };
+    ws.onmessage = (e) => { const f = JSON.parse(String(e.data)); if (f.type === "ready") r(); if (f.type === "voice") got.push(f.stop ? "stop" : f.id); };
     ws.onopen = () => ws.send(JSON.stringify({ type: "hello", token: TOKEN }));
   });
   cleanups.push(() => ws.close());
@@ -205,7 +209,7 @@ describe("the hub, the socket and the clip player", () => {
     const a = await page(port);
     host.push(clip("n0", "t1", 0));
     await a.wait("played", "n0");
-    expect([...x, ...y]).toHaveLength(2);
+    expect([...x, ...y].filter((id) => id !== "stop")).toHaveLength(2);
   });
 
   test("9. one page never clicked holds the clip; a click plays it once", async () => {
@@ -256,14 +260,212 @@ describe("the hub, the socket and the clip player", () => {
   });
 });
 
+/** Longer than both limits for a lost line. */
+const LONG_MS = GRACE_MS + 200;
+
+describe("the page says what it does", () => {
+  test("case 1. paused in A, a click in B: the next reply is read in B, and A is silent and no longer paused", async () => {
+    const { port, host } = fresh();
+    const [b, a] = [await page(port), await page(port)];
+    host.push(clip("s0", "t", 0));
+    host.push(clip("s1", "t", 1));
+    await a.wait("played", "s0");
+    await a.cmd("pause");
+    await settle();
+    await b.cmd("click");
+    await settle();
+    host.push(clip("n0", "n", 0));
+    await b.wait("played", "n0");
+    host.push(clip("s2", "t", 2)); // a late sentence of the paused reply goes nowhere
+    await settle();
+    expect([await a.state(), a.ids("played"), a.ids("host-stop"), b.ids("fetched"), most]).toEqual(["idle", ["s0"], [], ["n0"], 1]);
+  });
+
+  test("case 2. paused in A and still there: the new reply waits, Go on reads on in A, B is silent", async () => {
+    const { port, host } = fresh();
+    const [b, a] = [await page(port), await page(port)];
+    host.push(clip("s0", "t", 0));
+    await a.wait("played", "s0");
+    await b.cmd("click");
+    await settle();
+    await a.cmd("pause"); // his hand is on A again
+    await settle();
+    host.push(clip("n0", "n", 0));
+    host.push(end("n", 1));
+    await settle();
+    expect([await a.state(), a.ids("played"), b.ids("fetched")]).toEqual(["paused", ["s0"], []]);
+    await a.cmd("goon");
+    await a.wait("played", "s0", 2);
+    await a.cmd("ended");
+    await a.hear("n0");
+    expect([b.ids("fetched"), most]).toEqual([[], 1]);
+  });
+
+  test("case 3. the line of the reader is down for long: it falls silent first, then B reads, and A stays silent once back", async () => {
+    const { port, host } = fresh();
+    const [b, a] = [await page(port), await page(port)];
+    for (const c of [clip("s0", "t", 0), clip("s1", "t", 1), end("t", 2)]) host.push(c);
+    await a.hear("s0");
+    await a.wait("played", "s1");
+    await a.lose();
+    await a.wait("quiet", "s1");
+    expect(b.ids("played")).toEqual([]);
+    await b.hear("s1");
+    await a.back();
+    expect([await a.state(), a.ids("played"), b.ids("played"), most]).toEqual(["idle", ["s0", "s1"], ["s1"], 1]);
+  });
+
+  test.each(["alone", "another page switched off", "another page never clicked"])("cases 4 and 5. a long loss, %s: A waits and goes on from the same place", async (who) => {
+    const { port, host } = fresh();
+    const b = who === "alone" ? null : await page(port, who === "another page switched off");
+    if (who === "another page switched off") await b!.cmd("off");
+    const a = await page(port);
+    host.push(clip("s0", "t", 0));
+    host.push(clip("s1", "t", 1));
+    await a.wait("played", "s0");
+    await a.lose();
+    await a.wait("quiet", "s0");
+    await Bun.sleep(LONG_MS);
+    expect(await a.state()).toBe("paused");
+    host.push(clip("s2", "t", 2)); // announced while nobody hears it
+    host.push(end("t", 3));
+    await a.back();
+    await a.wait("played", "s0", 2);
+    await a.cmd("ended");
+    await a.hear("s1", "s2");
+    expect([a.ids("heard"), a.ids("fetched"), b?.ids("fetched") ?? [], most]).toEqual([["s0", "s1", "s2"], ["s0", "s1", "s2"], [], 1]);
+  });
+
+  test("a pause of his own is not lifted by the line that is back", async () => {
+    const { port, host } = fresh();
+    const a = await page(port);
+    host.push(clip("s0", "t", 0));
+    await a.wait("played", "s0");
+    await a.cmd("pause");
+    await a.lose();
+    await Bun.sleep(LONG_MS);
+    await a.back();
+    expect([await a.state(), a.ids("played")]).toEqual(["paused", ["s0"]]);
+    await a.cmd("goon");
+    await a.wait("played", "s0", 2);
+  });
+
+  test("case 6. a short loss: no pause, no repeat", async () => {
+    const { port, host } = fresh();
+    const [b, a] = [await page(port), await page(port)];
+    host.push(clip("s0", "t", 0));
+    await a.wait("played", "s0");
+    await a.lose();
+    await Bun.sleep(100);
+    await a.back();
+    await Bun.sleep(LONG_MS);
+    expect([a.ids("quiet"), a.ids("played"), b.ids("fetched")]).toEqual([[], ["s0"], []]);
+  });
+
+  test("case 7. Esc in B while the line of A is down: A is silent once back", async () => {
+    const { port, host } = fresh();
+    const [b, a] = [await page(port), await page(port)];
+    host.push(clip("s0", "t", 0));
+    await a.wait("played", "s0");
+    await settle();
+    await a.lose();
+    await b.cmd("esc");
+    await b.wait("host-stop");
+    host.push(STOP);
+    await settle();
+    await a.back();
+    await a.wait("quiet", "s0");
+    await Bun.sleep(LONG_MS);
+    expect([await a.state(), a.ids("played"), b.ids("fetched")]).toEqual(["idle", ["s0"], []]);
+  });
+
+  test("case 8. Esc in B between two sentences stops the whole reply", async () => {
+    const { port, host } = fresh();
+    const [b, a] = [await page(port), await page(port)];
+    host.push(clip("s0", "t", 0));
+    await a.hear("s0");
+    await settle();
+    await b.cmd("esc");
+    await b.wait("host-stop");
+    host.push(STOP);
+    host.push(clip("s1", "t", 1)); // was already on its way
+    await settle();
+    expect([a.ids("played"), b.ids("played")]).toEqual([["s0"], []]);
+  });
+
+  test("case 9. an old page reads, a new page gets its first click: the next reply stops the old page", async () => {
+    const { port, host } = fresh();
+    const old = await oldPage(port);
+    const a = await page(port, false);
+    host.push(clip("o0", "o", 0));
+    await settle();
+    await a.cmd("click");
+    await settle();
+    expect(old).toEqual(["o0"]);
+    host.push(clip("n0", "n", 0));
+    await a.wait("played", "n0");
+    expect(old).toEqual(["o0", "stop"]);
+  });
+
+  test.each(["first", "last"])("case 10. the dashboard restarts while A reads, and A is back %s: A goes on alone", async (when) => {
+    const one = fresh();
+    const [b, a] = [await page(one.port), await page(one.port)];
+    one.host.push(clip("s0", "t", 0));
+    await a.wait("played", "s0");
+    await one.quit();
+    await a.wait("down");
+    await b.wait("down");
+    const { host } = start(false, one.port);
+    if (when === "last") {
+      await b.back();
+      await b.cmd("click");
+      host.push(clip("s1", "t", 1)); // before the server knows that A reads
+      await settle();
+      expect(await b.state()).toBe("speaking"); // B has it
+      await a.back();
+    } else {
+      await a.back();
+      await b.back();
+      await b.cmd("click");
+      host.push(clip("s1", "t", 1));
+    }
+    host.push(end("t", 2));
+    await b.cmd("state");
+    await settle();
+    expect(await b.state()).toBe("idle");
+    await a.cmd("ended");
+    await a.hear("s1");
+    await settle();
+    expect(a.ids("heard")).toEqual(["s0", "s1"]);
+    host.push(clip("n0", "n", 0));
+    await b.wait("played", "n0"); // the page used last
+    expect(a.ids("fetched")).toEqual(["s0", "s1"]);
+  });
+
+  test("case 11. the page used last is switched off: a page never clicked gets the reply and holds it until a click", async () => {
+    const { port, host } = fresh();
+    const b = await page(port, false);
+    const a = await page(port);
+    await a.cmd("off");
+    await a.cmd("click");
+    await settle();
+    host.push(clip("s0", "t", 0));
+    await b.wait("fetched", "s0");
+    await settle();
+    expect([b.ids("played"), a.ids("fetched")]).toEqual([[], []]);
+    await b.cmd("click");
+    await b.wait("played", "s0");
+  });
+});
+
 // ---- the relay alone: who is picked, and what is kept -------------------------------------------------------------------------------
 type Sent = Record<string, any>;
-function relay() {
+function relay(o: { holdMs?: number; now?: () => number } = {}) {
   let t = 1_000_000;
   const open: Ws[] = [];
-  const r = createVoiceRelay({ send: (ws, f) => void (ws as unknown as { sent: Sent[] }).sent.push(f), tabs: () => open, now: () => t, graceMs: 20 });
+  const r = createVoiceRelay({ send: (ws, f) => void (ws as unknown as { sent: Sent[] }).sent.push(f), tabs: () => open, now: () => t, graceMs: 20, ...o });
   cleanups.push(() => r.stop());
-  const add = (page?: string, can: Partial<Record<"audio" | "visible" | "input" | "talk", boolean>> | null = { audio: true }) => {
+  const add = (page?: string, can: Partial<Record<"audio" | "visible" | "input" | "talk" | "on" | "paused" | "reading", boolean>> | null = { audio: true }) => {
     const sent: Sent[] = [];
     const ws = { sent } as unknown as Ws;
     open.push(ws);
@@ -373,6 +575,99 @@ describe("the relay", () => {
     r.onPage({ sent: [] } as unknown as Ws, { audio: true, visible: true, input: true, talk: true }); // never said hello
     a.leave(1001);
     expect(b.mine()).toEqual(["0"]);
+  });
+
+  test("case 12. a page of an earlier build counts as on, not paused, not reading; wrong values too", () => {
+    const { r, add } = relay();
+    const off = add("off", { audio: true, on: false, input: true });
+    const early = add("early", { audio: true });
+    early.say({ audio: true, on: "no", paused: 1, reading: {} } as never);
+    r.announce(clip("0", "t", 0));
+    early.end("0");
+    r.announce(end("t", 1));
+    r.announce(clip("1"));
+    expect([early.mine(), off.mine()]).toEqual([["0", "t-end", "1"], []]);
+  });
+
+  test("a switched-off page gets the clips only when it is the only one, and gives them up", () => {
+    const { r, add } = relay();
+    const off = add("off", { on: false });
+    r.announce(clip("0", "t", 0));
+    expect(off.mine()).toEqual(["0"]);
+    const locked = add("locked", {});
+    expect([off.kinds().includes("vdrop"), locked.mine()]).toEqual([true, ["0"]]);
+  });
+
+  test("a turn announced while the paused page is only closed is read on elsewhere: nothing disappears", () => {
+    const { r, add } = relay();
+    const b = add("b");
+    const a = add("a", { audio: true, input: true });
+    r.announce(clip("0", "t", 0));
+    a.say({ audio: true, paused: true, reading: true, input: true });
+    r.announce(clip("1", "n", 0));
+    a.leave(1001);
+    expect(b.mine()).toEqual(["0", "1"]);
+  });
+
+  test("the paused page is gone for longer than the limit: its reply stays its own, the next one is read by a page that can", async () => {
+    const { r, add } = relay();
+    const b = add("b");
+    const a = add("a", { audio: true, input: true });
+    r.announce(clip("0", "t", 0));
+    a.say({ audio: true, paused: true, reading: true, input: true });
+    a.leave(1006);
+    await Bun.sleep(40);
+    expect(b.mine()).toEqual([]);
+    r.announce(clip("1", "n", 0));
+    expect(b.mine()).toEqual(["1"]);
+    const back = add("a", { audio: true, paused: true, reading: true });
+    expect(back.sent.map((f) => f.type)).toEqual(["vdrop", "vplaying"]);
+  });
+
+  test("a reply kept for a lost page goes to another one as soon as that one can play", async () => {
+    const { r, add } = relay();
+    const b = add("b", {});
+    const a = add("a");
+    r.announce(clip("0", "t", 0));
+    a.leave(1006);
+    await Bun.sleep(40);
+    expect(b.mine()).toEqual([]);
+    b.say({ audio: true, input: true });
+    expect(b.mine()).toEqual(["0"]);
+  });
+
+  test("the other pages hear that the reply goes on until the last clip after its end, or a long silence", async () => {
+    const { r, add } = relay({ holdMs: 60, now: Date.now });
+    const b = add("b");
+    const a = add("a");
+    const told = () => b.sent.filter((f) => f.type === "vplaying").map((f) => f.on);
+    r.announce(clip("0", "t", 0));
+    a.start("0");
+    a.end("0");
+    expect(told()).toEqual([false, true]); // between two sentences
+    await Bun.sleep(120);
+    expect(told()).toEqual([false, true, false]);
+    r.announce(clip("1", "t", 1));
+    a.start("1");
+    r.announce(end("t", 2));
+    expect(told().at(-1)).toBe(true);
+    a.end("1");
+    expect(told()).toEqual([false, true, false, true, false]);
+  });
+
+  test("no timer outlives stop(), nor starts after it", async () => {
+    const { r, add } = relay({ holdMs: 30, now: Date.now });
+    const b = add("b");
+    const a = add("a");
+    r.announce(clip("0", "t", 0));
+    a.start("0");
+    a.end("0");
+    r.stop();
+    r.announce(clip("1", "t", 1));
+    a.leave(1006);
+    const n = b.sent.length;
+    await Bun.sleep(80);
+    expect([b.sent.length, b.mine()]).toEqual([n, []]);
   });
 
   test("what is kept stays bounded", () => {
