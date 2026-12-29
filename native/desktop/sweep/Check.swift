@@ -15,9 +15,11 @@ private let shownAfter: [String: (text: String, there: Bool)] = [
   "menu-right": ("Marked", true), "more": ("Options are here", true), "enter-key": ("Added", true), "shortcut": ("Count 1", true), "wait-text": ("Ready for you, Rina", true),
   "wait-gone": ("Loading", false), "double": ("Opened", true),
   "button-far-plain": ("Chosen 40", true), "crowd-button": ("Closed", true), "menu-deep": ("Exported As PDF", true),
+  "click-middle": ("Opened in the background", true), "press-hold": ("Recorded", true), "drag-pause": ("Card is in", true),
+  "scroll-zoom": ("Zoom 110", true), "key-repeat": ("Count 5", true), "key-hold": ("Recorded", true),
 ]
 /// What it shows from the start and still does afterwards.
-private let shownAlways = ["button-under": "Panel on top", "wait-never": "Nothing comes"]
+private let shownAlways = ["button-under": "Panel on top", "wait-never": "Nothing comes", "key-repeat-dead": "Count 0", "click-middle-dead": "Prices"]
 /// Clicked with mouse events. `button-five` proves that such clicks arrive, so that none on `button-under` means something.
 private let byMouse: Set = ["button-five", "button-under"]
 private let roles: Set = ["AXButton", "AXCheckBox", "AXRadioButton", "AXDisclosureTriangle", "AXLink"]
@@ -117,7 +119,7 @@ final class Check: @unchecked Sendable {
 
   // MARK: one scene
 
-  private func open(_ id: String, _ kit: String) throws {
+  func open(_ id: String, _ kit: String) throws {
     main { self.lines = []; self.menu = nil; self.sweep.take("{\"scene\":\"\(id)\",\"kit\":\"\(kit)\"}") }
     guard until(12, { main { self.lines.contains { $0["ready"] != nil || $0["error"] != nil } } }) else { throw Verdict.wrong("no answer") }
     if let why = main({ self.lines.compactMap { $0["error"] as? String }.first }) { throw why == "no page" ? Verdict.skipped(why) : Verdict.wrong(why) }
@@ -126,6 +128,7 @@ final class Check: @unchecked Sendable {
   private func run(_ scene: [String: Any], _ id: String, _ kit: String) throws {
     if id == "double", kit != "webkit" { try clicksCounted(kit) }
     if id == "hover", kit != "webkit" { try pointerAvoided(kit) }
+    try handsMeasured(id, kit)
     try open(id, kit)
     if let (text, there) = shownAfter[id], shows(text, kit) == there { throw Verdict.wrong("\"\(text)\" at the start") }
     let width = main { self.sweep.stage!.window.frame.width }
@@ -211,7 +214,7 @@ final class Check: @unchecked Sendable {
   @MainActor private var content: NSRect { let window = sweep.stage!.window; return window.contentRect(forFrameRect: window.frame) }
 
   @MainActor private var events: [[String: Any]] { lines.filter { $0["event"] != nil && $0["event"] as? String != "active" } }
-  private func told() -> String { main { self.events.map { "\($0["event"]!)=\($0["value"] ?? "-")" }.joined(separator: " ") } }
+  func told() -> String { main { self.events.map { "\($0["event"]!)=\($0["value"] ?? "-")" }.joined(separator: " ") } }
 
   /// The rule of the runner: with `times` so many of that name and value, else the last of that name has the value.
   @MainActor private func meets(_ expect: [String: Any]) -> Bool {
@@ -263,7 +266,7 @@ final class Check: @unchecked Sendable {
 
   private func nativeStep(_ step: String, _ id: String) throws {
     let (verb, names, nth) = parts(step), name = names.first ?? "", missing = Verdict.wrong("no \"\(name)\"")
-    if try controlStep(step, verb, names, id) { return }
+    if try handStep(verb, names, id, "") || controlStep(step, verb, names, id) { return }
     switch verb {
     case "click", "click field":
       if ["button-acts-errors", "button-errors"].contains(id) { return try pressAndErr(name, acts: id == "button-acts-errors") }
@@ -356,8 +359,8 @@ final class Check: @unchecked Sendable {
     pause(0.08)
   }
 
-  @MainActor private func keyEvent(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
-    NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sweep.stage!.window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
+  @MainActor func keyEvent(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = [], _ type: NSEvent.EventType = .keyDown, again: Bool = false) -> NSEvent {
+    NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sweep.stage!.window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: again, keyCode: code)!
   }
   func key(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
     main { self.sweep.stage!.window.sendEvent(self.keyEvent(text, code, flags)) }
@@ -366,7 +369,7 @@ final class Check: @unchecked Sendable {
 
   // MARK: a step in the page
 
-  private func script(_ source: String) -> Any? {
+  func script(_ source: String) -> Any? {
     var result: Any?
     let done = DispatchSemaphore(value: 0)
     onLoop {
@@ -381,6 +384,7 @@ final class Check: @unchecked Sendable {
     let (verb, names, nth) = parts(step)
     let args = String(data: try! JSONSerialization.data(withJSONObject: [verb, names, nth, step]), encoding: .utf8)!
     if verb.hasPrefix("wait") { return }
+    if try handStep(verb, names, id, "webkit") { return }
     if ["key tab", "key enter"].contains(verb) { throw Verdict.skipped("\(verb) needs a real key in the page") }
     if ["hover", "drag"].contains(verb) { throw Verdict.skipped("\(verb) needs the real pointer") }
     // What a key would do to the text is done by the page's own editing commands: they say `input` and `selectionchange` as a key does.

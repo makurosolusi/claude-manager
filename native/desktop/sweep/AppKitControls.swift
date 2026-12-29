@@ -150,7 +150,7 @@ final class Grid: NSObject, NSTableViewDataSource, NSTableViewDelegate {
   }
 }
 
-@MainActor private func table(_ s: Stage, _ titles: [String], _ rows: [[String]], rich: Bool = false) -> NSScrollView {
+@MainActor func table(_ s: Stage, _ titles: [String], _ rows: [[String]], rich: Bool = false) -> NSScrollView {
   let table = NSTableView(), grid = Grid(s, titles, rows, rich: rich), scroll = sized(NSScrollView(), 400, 300)
   s.keep.append(grid)
   for title in titles {

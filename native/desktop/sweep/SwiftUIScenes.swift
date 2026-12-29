@@ -11,7 +11,7 @@ struct Root<Content: View>: View {
 }
 
 /// `setup` runs once, `view` again after each change of the stage.
-@MainActor private func ui<Content: View>(_ setup: @escaping (Stage) -> Void = { _ in }, @ViewBuilder _ view: @escaping (Stage) -> Content) -> Maker {
+@MainActor func ui<Content: View>(_ setup: @escaping (Stage) -> Void = { _ in }, @ViewBuilder _ view: @escaping (Stage) -> Content) -> Maker {
   { s in
     setup(s)
     let host = NSHostingView(rootView: Root(s: s, make: view))
@@ -304,4 +304,4 @@ private struct Watcher: NSViewRepresentable {
     }.padding(.top, s.place)
     if s.shown { Text("Hint is here") }
   },
-]
+].merging(swiftUIHands) { $1 }

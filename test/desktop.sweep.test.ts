@@ -486,7 +486,8 @@ describe("the list", () => {
     expect(await behind.run("--list")).toBe(0);
     expect(await front.run("--list", "--front")).toBe(0);
     expect(behind.log).toEqual([]);
-    expect(behind.text()).toContain("only with --front: button-dead-tip, double, hover, drag, drag-dead, table-column");
+    expect(behind.text()).toContain("only with --front: button-dead-tip, double, hover, drag, drag-dead, table-column, "
+      + "click-three, click-three-dead, click-middle, click-middle-dead, press-hold, press-hold-dead, menu-right-ctrl, drag-pause, scroll-zoom, key-hold");
     const webkit = (t: string) => /^webkit \(\d+\): (.*)$/m.exec(t)![1]!.split(", ");
     expect(webkit(behind.text())).not.toContain("drag");
     expect(webkit(front.text())).toEqual(SCENES.filter((s) => s.kits.includes("webkit")).map((s) => s.id));

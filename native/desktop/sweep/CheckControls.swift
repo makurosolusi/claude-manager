@@ -140,7 +140,7 @@ extension Check {
   }
 
   /// What lies there gets it directly: behind other programs a window keeps the first click on a text or a table for itself.
-  @MainActor private func press(_ down: NSEvent, at: NSPoint, in window: NSWindow) {
+  @MainActor func press(_ down: NSEvent, at: NSPoint, in window: NSWindow) {
     window.contentView!.hitTest(at)?.mouseDown(with: down)
   }
 

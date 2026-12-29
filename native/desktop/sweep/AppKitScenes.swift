@@ -40,7 +40,7 @@ final class Plate: NSView {
 }
 @MainActor func row(_ views: NSView...) -> NSStackView { stack(.horizontal, views) }
 
-@MainActor private func pin(_ view: NSView, in parent: NSView, _ inset: CGFloat) {
+@MainActor func pin(_ view: NSView, in parent: NSView, _ inset: CGFloat) {
   view.translatesAutoresizingMaskIntoConstraints = false
   parent.addSubview(view)
   NSLayoutConstraint.activate([
@@ -243,61 +243,6 @@ final class Tools: NSObject, NSToolbarDelegate {
   }
 }
 
-// MARK: the pointer
-
-final class Hovered: NSButton {
-  var hovered: ((Bool) -> Void)?
-  override func updateTrackingAreas() {
-    super.updateTrackingAreas()
-    guard trackingAreas.allSatisfy({ $0.owner !== self }) else { return }
-    addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
-  }
-  override func mouseEntered(with event: NSEvent) { hovered?(true) }
-  override func mouseExited(with event: NSEvent) { hovered?(false) }
-}
-
-private let pieceType = NSPasteboard.PasteboardType("test.sweep.piece")
-
-final class Piece: NSTextField, NSDraggingSource {
-  func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { context == .withinApplication ? .move : [] }
-  override func mouseDown(with event: NSEvent) {} // the text itself takes no click
-  override func mouseDragged(with event: NSEvent) {
-    let carried = NSPasteboardItem()
-    carried.setString(stringValue, forType: pieceType) // on the pasteboard of the drag, never the clipboard
-    let item = NSDraggingItem(pasteboardWriter: carried)
-    item.setDraggingFrame(bounds, contents: bitmapImageRepForCachingDisplay(in: bounds).map { rep in
-      cacheDisplay(in: bounds, to: rep)
-      let image = NSImage(size: bounds.size)
-      image.addRepresentation(rep)
-      return image
-    })
-    beginDraggingSession(with: [item], event: event, source: self)
-  }
-}
-
-final class DropBox: NSBox {
-  var dropped: (() -> Void)?
-  override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation { .move }
-  override func performDragOperation(_ info: NSDraggingInfo) -> Bool { dropped?(); return true }
-}
-
-@MainActor private func dragging(takes: Bool) -> Maker {
-  { s in
-    let piece = sized(Piece(labelWithString: "Piece"), 80, 30), box = sized(DropBox(), 240, 160)
-    (piece.drawsBackground, piece.backgroundColor, piece.alignment) = (true, .selectedControlColor, .center)
-    box.title = "Box"
-    if takes {
-      box.registerForDraggedTypes([pieceType])
-      box.dropped = { [unowned box] in
-        s.say("dropped")
-        piece.isHidden = true
-        pin(label("Piece is in"), in: box.contentView!, 20)
-      }
-    }
-    return column(piece, box)
-  }
-}
-
 // MARK: the list
 
 @MainActor let appKitScenes: [String: Maker] = [
@@ -458,15 +403,7 @@ final class DropBox: NSBox {
   },
   "menu-bar": counting(key: ""), "shortcut": counting(key: "h"),
   "shortcut-dead": { _ in column(label("Nothing listens")) },
-  "menu-right": { s in
-    let marked = label(""), card = sized(button(s, "Card") { s.say("pressed", "Card") }, 160, 60), menu = NSMenu()
-    let mark = NSMenuItem(title: "Mark", action: #selector(Act.fire), keyEquivalent: ""), target = Act { s.say("pressed", "Mark"); marked.stringValue = "Marked" }
-    s.keep.append(target)
-    mark.target = target
-    menu.addItem(mark)
-    card.menu = menu
-    return column(card, marked)
-  },
+  "menu-right": contextMenu("Card", "Mark", "Marked"),
   "more": { s in
     let text = label("Options are here"), more = button(s, "") {}
     more.setButtonType(.pushOnPushOff)
@@ -541,8 +478,7 @@ final class DropBox: NSBox {
     s.avoidPointer()
     return column(sized(NSView(), 1, s.place), card, hint)
   },
-  "drag": dragging(takes: true), "drag-dead": dragging(takes: false),
-].merging(appKitControls) { $1 }
+].merging(appKitControls) { $1 }.merging(appKitHands) { $1 }
 
 @MainActor private func counting(key: String) -> Maker {
   { s in

@@ -28,6 +28,13 @@
   .groove > i { display: block; width: 16px; height: 16px; margin-left: 10%; border-radius: 50%; background: GrayText; }
   .drag { display: flex; gap: 120px; }
   .drag > * { width: 90px; padding: 24px 12px; text-align: center; border: 1px solid GrayText; user-select: none; -webkit-user-select: none; }
+  .story { display: block; width: 400px; font: inherit; }
+  .rows { width: 400px; height: 300px; overflow: auto; border: 1px solid GrayText; }
+  .rows > div { padding: 2px 8px; }
+  .wide { width: 400px; overflow: auto; border: 1px solid GrayText; }
+  .wide th, .wide td { min-width: 120px; padding: 4px 8px; text-align: left; }
+  .map { width: 300px; height: 180px; border: 1px solid GrayText; background: repeating-linear-gradient(45deg, transparent 0 18px, GrayText 18px 19px); }
+  .keys { width: 240px; padding: 12px; border: 1px solid GrayText; }
 </style>
 <main></main>
 <script>
@@ -37,7 +44,9 @@
 
   /** What the page itself keeps of its fields, by name. Only `input` events change it. */
   const kept = new Map();
-  window.sweepHolds = () => (kept.size ? [...kept.values()].join("|") : null);
+  /** What a scene tells instead of its fields, looked up when it is asked: what lies in view. */
+  let seen;
+  window.sweepHolds = () => (seen ? seen() : kept.size ? [...kept.values()].join("|") : null);
 
   /** An element with its properties; on…: a listener. */
   function el(tag, props = {}, ...inside) {
@@ -107,16 +116,20 @@
   /** The text area "Notes" that already holds the letter, and what is marked in it. */
   function notes() {
     const box = field("Notes", { tag: "textarea", rows: 6, cols: 50, value: "Dear Rina,\nthe meeting moves to Monday at ten.\nRegards, Bram" });
-    const area = box.querySelector("textarea");
+    marking(box.querySelector("textarea"));
+    return [box];
+  }
+  /** Tells what is marked in the area, whoever marks it. */
+  function marking(area, told = (t) => t) {
     let was = "";
     const look = () => {
-      const now = area.value.slice(area.selectionStart, area.selectionEnd);
+      const now = told(area.value.slice(area.selectionStart, area.selectionEnd));
       if (now && now !== was) happened("marked", now); // a caret marks nothing and is no event
       was = now;
     };
     document.addEventListener("selectionchange", look);
     area.addEventListener("select", look);
-    return [box];
+    return area;
   }
   function chooser(name, choices, start) {
     const it = el("select", { id: name }, ...choices.map((c) => el("option", {}, c)));
@@ -131,6 +144,126 @@
     it.value = value;
     it.addEventListener("input", () => { shown.textContent = it.value; tell(it.value); });
     return [el("div", { className: "field" }, el("label", { htmlFor: name }, name), it, shown)];
+  }
+
+  // What a hand does. The times are measured here, when the events arrive, and never taken from what the step asked for;
+  // the limits are those of AppKitHands.swift.
+  const HELD_MS = 1500, RESTS_MS = 800, STILL_PX = 2;
+  /** What a press or a key that was down since then tells; undefined: it came without a button, by Accessibility. */
+  function wasDown(since, line) {
+    if (since === undefined || performance.now() - since < HELD_MS) return happened("short");
+    happened("held");
+    line.textContent = "Recorded";
+  }
+  function mic() {
+    const line = blank();
+    let since;
+    return [button("Mic", (e) => wasDown(e.detail ? since : undefined, line), { onmousedown: (e) => { if (e.button === 0) since = performance.now(); } }), line];
+  }
+  /** Three paragraphs, the second one the longest by far: the middle of the text lies in it, however the lines break. */
+  const PARAGRAPHS = [
+    "The first part tells how the garden looked in spring, when the old trees were full of birds.",
+    "The second part is about the summer, when the well ran dry for eleven days and the whole street came with buckets to share what was left in the big tank. The pond stayed green until the rain came back, and the old bench under the pear tree was the only cool place left in the garden at noon.",
+    "The third part ends in autumn, when the leaves were gathered in one great heap by the wall.",
+  ];
+  /** The line break after the paragraph, which a third click marks too, is left out of what is told. */
+  const story = () => [marking(el("textarea", { className: "story", "aria-label": "Letter", rows: 9, spellcheck: false, value: PARAGRAPHS.join("\n") }), (t) => t.replace(/\n$/, ""))];
+  /** acts: the middle button opens it. The page itself never goes anywhere. */
+  function link(acts) {
+    let down = false;
+    const it = el("a", { href: "#prices",
+      onclick: (e) => { e.preventDefault(); if (acts && e.button === 0) happened("pressed", "left"); },
+      onauxclick: (e) => e.preventDefault(),
+      onmousedown: (e) => { down = e.button === 1; },
+      onmouseup: (e) => {
+        if (!acts || !down || e.button !== 1) return;
+        happened("pressed", "middle");
+        show.append(text("Opened in the background"));
+      } }, "Prices");
+    return [el("p", {}, it)];
+  }
+  /** The box takes the card only when the pointer lay still over it before it let go. */
+  function resting() {
+    const piece = el("div", { draggable: true, ondragstart: (e) => e.dataTransfer.setData("text/plain", "Card") }, "Card");
+    let at = [0, 0], since = 0;
+    const enter = (e) => { at = [e.clientX, e.clientY]; since = performance.now(); };
+    const over = (e) => { e.preventDefault(); if (Math.hypot(e.clientX - at[0], e.clientY - at[1]) > STILL_PX) enter(e); };
+    const box = el("div", { ondragenter: enter, ondragover: over, ondrop: (e) => {
+      over(e);
+      if (performance.now() - since < RESTS_MS) return happened("too soon");
+      happened("moved");
+      piece.remove();
+      box.textContent = "Card is in";
+    } }, "Box");
+    return [el("div", { className: "drag" }, piece, box)];
+  }
+  /** Those of a box that lie wholly in view. */
+  function inView(box, those, from, size) {
+    const start = box.getBoundingClientRect()[from] + (from === "top" ? box.clientTop : box.clientLeft), end = start + box[size];
+    return those.filter((e) => { const r = e.getBoundingClientRect(); return r[from] >= start - 1 && r[from === "top" ? "bottom" : "right"] <= end + 1; });
+  }
+  /** 200 rows; holds: what is told of those in view. */
+  function listed(holds) {
+    const rows = Array.from({ length: 200 }, (_, i) => el("div", { role: "listitem", onclick: () => happened("marked", `Item ${i + 1}`) }, `Item ${i + 1}`));
+    const it = el("div", { className: "rows", role: "list", "aria-label": "List", tabindex: "0" }, ...rows);
+    const there = () => inView(it, rows, "top", "clientHeight");
+    seen = () => holds(there().map((e) => e.textContent));
+    return { it, rows, there };
+  }
+  /** Tells when the other end is reached. By a timer too: a window that is covered may get no `scroll`. */
+  function ends(holds) {
+    const { it, rows, there } = listed(holds), tell = changes("reached", "top");
+    const look = () => {
+      const now = there();
+      if (now.at(-1) === rows.at(-1)) tell("bottom"); else if (now[0] === rows[0]) tell("top");
+    };
+    it.addEventListener("scroll", look);
+    setInterval(look, 50);
+    return [it];
+  }
+  const finding = (name) => [listed((names) => (names.includes(name) ? "in view" : "out of view")).it];
+  function wide() {
+    const heads = Array.from({ length: 12 }, (_, i) => el("th", {}, `Column ${i + 1}`));
+    const rows = Array.from({ length: 5 }, (_, n) => el("tr", {}, ...heads.map((_, i) => el("td", {}, String((n + 1) * (i + 1))))));
+    const it = el("div", { className: "wide", role: "group", "aria-label": "Table", tabindex: "0" }, el("table", {}, el("tr", {}, ...heads), ...rows));
+    seen = () => inView(it, heads, "left", "clientWidth").at(-1)?.textContent ?? "no column";
+    return [it];
+  }
+  /** Bigger by a wheel that turns up while cmd is down; the wheel alone does nothing. */
+  function map() {
+    const line = text("Zoom 100");
+    let zoom = 100;
+    return [el("div", { className: "map", role: "img", "aria-label": "Map", onwheel: (e) => {
+      e.preventDefault();
+      if (!e.metaKey || !e.deltaY) return;
+      const was = zoom;
+      zoom = Math.max(10, zoom - Math.sign(e.deltaY) * 10);
+      line.textContent = `Zoom ${zoom}`;
+      if (zoom > was) happened("zoomed");
+    } }), line];
+  }
+  const keyArea = (name, line, props) => el("div", { className: "keys", role: "group", "aria-label": name, tabindex: "0", ...props }, line);
+  function steps() {
+    const line = text("Count 0");
+    let n = 0;
+    const area = keyArea("Counter", line, { onkeydown: (e) => {
+      if (e.key !== "ArrowRight" || e.repeat) return;
+      e.preventDefault();
+      happened("counted", String(++n));
+      line.textContent = `Count ${n}`;
+    } });
+    const ready = blank();
+    return [button("Steps", () => { area.focus(); ready.textContent = "Press the right arrow"; }), ready, area];
+  }
+  function talk() {
+    const line = blank();
+    let since;
+    const area = keyArea("Talk", line, {
+      onkeydown: (e) => { if (e.key !== " ") return; e.preventDefault(); if (!e.repeat) since = performance.now(); },
+      onkeyup: (e) => { if (e.key !== " " || since === undefined) return; wasDown(since, line); since = undefined; },
+    });
+    setTimeout(() => area.focus()); // before `ready`
+    return [text("Talk"), area];
   }
 
   const scenes = {
@@ -272,6 +405,19 @@
     "set-number": () => setter("Count", "3", { type: "number", min: "0", max: "20" }),
     "set-date": () => setter("Date", "2026-01-05", { type: "date" }),
     "set-time": () => setter("Time", "09:00", { type: "time" }),
+    "click-three": story,
+    "click-middle": () => link(true),
+    "click-middle-dead": () => link(false),
+    "press-hold": mic,
+    "drag-pause": resting,
+    "scroll-bottom": () => ends((names) => names.at(-1) ?? "no row"),
+    "scroll-top": () => ends((names) => names[0] ?? "no row"),
+    "scroll-right": wide,
+    "scroll-to": () => finding("Item 120"),
+    "scroll-to-none": () => finding("Item 999"),
+    "scroll-zoom": map,
+    "key-repeat": steps,
+    "key-hold": talk,
   };
 
   const id = new URLSearchParams(location.search).get("scene") ?? "";

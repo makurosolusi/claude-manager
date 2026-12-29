@@ -44,6 +44,8 @@ typealias Maker = @MainActor (Stage) -> NSView
   @Published var texts: [String: String] = [:]
   /// The text fields in the order in which `state` tells them; empty where a scene has none.
   var fields: [String] = []
+  /// What `state` tells instead of the fields, looked up when it is asked: the rows in view.
+  var seen: (() -> String)?
   /// The item "Count up" of the menu "Tools", in the two scenes that have it.
   var tool: (key: String, act: () -> Void)?
   /// The menu "File", in the two scenes that have it.
@@ -65,7 +67,7 @@ typealias Maker = @MainActor (Stage) -> NSView
 
   init(id: String, window: NSWindow) { (self.id, self.window) = (id, window) }
 
-  var holds: String? { fields.isEmpty ? nil : fields.map { texts[$0] ?? "" }.joined(separator: "|") }
+  var holds: String? { seen?() ?? (fields.isEmpty ? nil : fields.map { texts[$0] ?? "" }.joined(separator: "|")) }
   var ms: Int { start.map { Int((ProcessInfo.processInfo.systemUptime - $0) * 1000) } ?? 0 }
 
   func say(_ event: String, _ value: String? = nil) {
@@ -81,11 +83,11 @@ typealias Maker = @MainActor (Stage) -> NSView
   }
 
   /// Writes down what is marked in the text area of this window, whoever marks it. A caret marks nothing and is no event.
-  func watchMarks() {
+  func watchMarks(_ told: @escaping (String) -> String = { $0 }) {
     keep.append(NotificationCenter.default.addObserver(forName: NSTextView.didChangeSelectionNotification, object: nil, queue: nil) { [weak self] note in
       MainActor.assumeIsolated {
         guard let self, let text = note.object as? NSTextView, text.window === self.window, !text.isFieldEditor else { return }
-        let mark = (text.string as NSString).substring(with: text.selectedRange())
+        let mark = told((text.string as NSString).substring(with: text.selectedRange()))
         if mark.isEmpty { self.known["marked"] = nil } else { self.changed("marked", mark) }
       }
     })
@@ -167,6 +169,7 @@ typealias Maker = @MainActor (Stage) -> NSView
 
 @MainActor final class Sweep: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
   static let size = NSSize(width: 640, height: 520), margin: CGFloat = 40, pageLimit = 10_000, frontLimit = 3_000
+  static let pageKeys: Set = ["key-repeat", "key-hold"]
   let page: URL?
   private(set) var stage: Stage?
   private(set) var web: WKWebView?
@@ -334,6 +337,8 @@ typealias Maker = @MainActor (Stage) -> NSView
     let view = WKWebView(frame: .zero, configuration: config)
     view.navigationDelegate = self
     pageIsReady = false
+    // The page can only give the keyboard to a part of itself once the window gave it to the page, as after a click there.
+    if Self.pageKeys.contains(stage.id) { stage.laidOut = { [unowned stage, unowned view] in stage.window.makeFirstResponder(view) } }
     web = view
     var parts = URLComponents(url: page, resolvingAgainstBaseURL: false)!
     parts.queryItems = [URLQueryItem(name: "scene", value: stage.id)]
