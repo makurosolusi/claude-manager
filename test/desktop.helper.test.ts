@@ -176,7 +176,8 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const bad = Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name);
     if (bad.length) console.error(p.stderr.toString());
     expect(bad).toEqual([]);
-    for (const i of ["1", "4", "6", "9", "10", "11", "C"]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan the helper tells; C: what a click costs
+    // Each case of the plan the helper tells; C: what a click costs, S: the folder of a Save window, N: late answers, L: a stack shown as a list.
+    for (const i of ["1", "4", "6", "9", "10", "11", "C", "S", "N", "L"]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true);
   }, 65_000);
 
   test("a drag into another window is let go only over the end that was judged, and else at its start, on a made-up screen", () => {

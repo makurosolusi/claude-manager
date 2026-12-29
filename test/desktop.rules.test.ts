@@ -327,6 +327,26 @@ describe("every road to the same result", () => {
     expect([said(type(".zshrc"), saveIn("Save As:", {}, FIELD)), said(click(), saveIn("...", {}, { role: "AXButton" })), said(click(), saveIn("Library card", {}, ROW))]).toEqual(["protected-app", "go", "go"]);
   });
 
+  test("a Save window whose folder is hidden or run from is asked about at its end", () => {
+    const at = (...folders: string[]): Partial<Probe> => ({ panel: { kind: "save", button: "Save", folders }, effect: "Save" });
+    const ends = (over: Partial<Probe>) => [said(click(), saveIn("Save", over)), said(click(), saveIn("Simpan", { ...over, panel: { ...over.panel!, own: true } })), said(key("enter"), saveIn("Save As:", over, FIELD)), said(type("Report\n"), saveIn("Save As:", over, FIELD))];
+    for (const name of ["LaunchAgents", "launchdaemons", "StartupItems", "Library", "Perpustakaan", ".ssh", " Library‎"]) expect([name, ends(at(name, "Plain Text"))]).toEqual([name, Array(4).fill("protected-app")]);
+    expect(verdict(click(), saveIn("Save", at("Plain Text", "LaunchAgents")))).toEqual({ ask: "protected-app", name: "TextEdit" });
+    for (const over of [at("Documents"), at("Untitled Folder", "Plain Text"), at("Plain Text"), at(), { effect: "Save" }]) expect([over, ends({ panel: { kind: "save", button: "Save" }, ...over })]).toEqual([over, Array(4).fill("go")]);
+    const inAgents = at("LaunchAgents");
+    expect([said(click(), saveIn("Cancel", inAgents)), said(type("Report"), saveIn("Save As:", inAgents, FIELD)), said(key("esc"), saveIn("Save As:", inAgents, FIELD))]).toEqual(["go", "go", "go"]);
+    // A yes for one folder serves no other.
+    const p = saveIn("Save", inAgents), yes = new Set([askKey(A, click(), p)]);
+    expect([judge(click(), p, yes, A), judge(click(), saveIn("Save", at(".ssh")), yes, A)]).toEqual([GO, { ask: "protected-app", name: "TextEdit" }]);
+    for (const folders of ["LaunchAgents", [1], null]) expect([folders, verdict(click(), saveIn("Save", { panel: { kind: "save", button: "Save", folders } } as never))]).toEqual([folders, { refuse: "helper" }]);
+  });
+
+  test("in an Open window whose button nobody could name, each button counts as its own", () => {
+    const nameless = { panel: { kind: "open", button: "" } } as const;
+    expect([said(click(), openIn(PROGRAMS.Chrome, "Open", nameless)), said(click(), openIn(PROGRAMS.Chrome, "", nameless))]).toEqual(["send", "send"]);
+    expect([said(click(), openIn(PROGRAMS.TextEdit, "Open", nameless)), said(click(), openIn(PROGRAMS.Chrome, "secret.pdf", nameless, ROW)), said(click(1, { button: "right" }), openIn(PROGRAMS.Chrome, "Open", nameless))]).toEqual(["go", "go", "go"]);
+  });
+
   test("4: files put into a folder that programs run from are asked about in Finder", () => {
     const AGENTS = "~/Library/LaunchAgents", DOCS = "~/Documents";
     const roads: [string, Act, Partial<Probe>, Partial<Target>][] = [
@@ -370,6 +390,11 @@ describe("every road to the same result", () => {
     const stack = (name: string, over: Partial<Probe> = {}, t: Partial<Target> = {}) => said(click(), on({ app: "Dock", bundleId: "com.apple.dock", title: "" }, name, { where: "dock", ...over }, { role: "AXButton", ...t }));
     expect([stack("run", { opens: RUN }), stack("run", { opens: { kind: "other" } }), stack("run.command"), stack("todo.py", {}, { role: "AXStaticText" })]).toEqual(["install", "install", "install", "install"]);
     expect([stack("note.txt", { opens: NOTE }), stack("Pictures", { opens: FOLDER }), stack("Open in Finder")]).toEqual(["go", "go", "go"]);
+    // Shown as a list its things are menu items, as is what a right click brings, of which nothing is told.
+    const list = (name: string, opens?: Opens) => stack(name, { opens }, { role: "AXMenuItem" });
+    expect([list("run.command", RUN), list("tool", { kind: "file", app: "tool", runs: true })]).toEqual(["install", "install"]);
+    // "Remove" asks by its own name, as it did.
+    expect([list("note.txt", NOTE), list("Papers", FOLDER), list("Options"), list("Remove from Dock")]).toEqual(["go", "go", "go", "delete"]);
   });
 
   test("7, 8: what is known and runs nothing opens without a question, from Finder, Spotlight and the Dock", () => {
@@ -426,6 +451,15 @@ describe("every road to the same result", () => {
     r.rig.on.hello = () => ({ version: "1", grants: { ax: true, screen: true }, speaks: 2 });
     const got = await act(r, { verb: "key", snap: await see(r), keys: "cmd+v" });
     expect(got).toMatchObject({ held: { risk: "protected-app", name: "Finder" } });
+    expect(JSON.stringify([got, r.rig.audits, r.rig.note, logged])).not.toContain("geheim");
+  });
+
+  test("nor is the folder of a Save window", async () => {
+    const r = makeRig({});
+    r.rig.probe = saveIn("Save", { panel: { kind: "save", button: "Save", folders: [".geheim"] } });
+    r.rig.on.hello = () => ({ version: "1", grants: { ax: true, screen: true }, speaks: 2 });
+    const got = await act(r, { verb: "click", snap: await see(r), at: { ref: 1 } });
+    expect(got).toMatchObject({ held: { risk: "protected-app", name: "TextEdit" } });
     expect(JSON.stringify([got, r.rig.audits, r.rig.note, logged])).not.toContain("geheim");
   });
 });

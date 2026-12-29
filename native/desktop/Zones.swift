@@ -149,6 +149,31 @@ func iconOpens(_ e: Element, _ calls: PlaceCalls = world.places) throws -> Json 
   return e.subrole == trashItem ? ["kind": "other"] : try opens(calls.value(e.el, kAXURLAttribute) as? URL, calls)
 }
 
+/// The icon in the Dock whose menu a right click of ours opened. Its items look the same as those of a stack shown as a list.
+struct DockMenu {
+  private let icon: AXUIElement, ns = nowNs()
+  /// As long as `MenuThing`: until then the owner's hand is seen.
+  func isOf(_ el: AXUIElement) -> Bool { CFEqual(icon, el) && nowNs() - ns < UInt64((actionSeconds - 10) * 1e9) }
+
+  /// What is remembered once this step goes out: any press but one that opens a submenu forgets it. An icon with a menu open already keeps that one.
+  static func after(_ was: DockMenu?, _ act: Act, on e: Element?, in front: Front) -> DockMenu? {
+    guard act.verb == .click, front.zone == .dock, let e else { return nil }
+    if e.role == dockItemRole { return act.opensMenu && e.kids.isEmpty ? DockMenu(icon: e.el) : nil }
+    return e.role == kAXMenuItemRole && !e.kids.isEmpty ? was : nil
+  }
+  private init(icon: AXUIElement) { self.icon = icon }
+}
+
+/// `Opens` of an item in a stack of the Dock that is shown as a list: by its own address, else by the folder of the icon and its name. Nil when it is
+/// in no such list.
+func stackOpens(_ item: Element, besides menu: DockMenu?, _ calls: PlaceCalls = world.places) throws -> Json? {
+  guard let icon = ancestors(item.el).first(where: { calls.value($0, kAXRoleAttribute) as? String == dockItemRole }), menu?.isOf(icon) != true,
+        calls.value(icon, kAXSubroleAttribute) as? String == "AXFolderDockItem" else { return nil }
+  if let url = calls.value(item.el, kAXURLAttribute) as? URL { return try opens(url, calls) }
+  // A folder in it has a menu of its own.
+  return try (calls.value(icon, kAXURLAttribute) as? URL).map { try opens($0.appendingPathComponent(item.title, isDirectory: !item.kids.isEmpty), calls) }
+}
+
 extension Front {
   /// An icon in the Dock or on the desktop of what agents may not touch.
   func isForbidden(_ el: AXUIElement, role: String) -> Bool {

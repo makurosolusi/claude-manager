@@ -146,6 +146,8 @@ class Eyes {
   private var kept: Kept?, found: Kept?, judged = Judged(), judgedIn: Front? // the last two belong to the work queue
   /// Whose menu in Finder we opened last, and how often the owner made us forget it.
   private var thing: MenuThing?, forgotten = 0
+  /// The same for the menu of an icon in the Dock.
+  private var dockMenu: DockMenu?
   private lazy var glance = camera.glance()
   private let looker: Looker
   /// Which parts of the last windows stand still, from every look that happens.
@@ -177,11 +179,11 @@ class Eyes {
   }
 
   /// Something stopped us: the agent must look again.
-  func forget() { lock.lock(); kept = nil; found = nil; thing = nil; forgotten += 1; lock.unlock() }
+  func forget() { lock.lock(); kept = nil; found = nil; thing = nil; dockMenu = nil; forgotten += 1; lock.unlock() }
   /// The owner moved: what was seen in front may be another window now, and an open menu his. A window behind stays where it is.
   func forgetFront() {
     lock.lock(); defer { lock.unlock() }
-    thing = nil; forgotten += 1
+    thing = nil; dockMenu = nil; forgotten += 1
     if kept?.behind == false { kept = nil }
     if found?.behind == false { found = nil }
   }
@@ -491,7 +493,7 @@ class Eyes {
       guard let e = Element(front.window) else { throw changed }
       judged = Judged(e: e); main = e
       if act.verb == .file, let panel = try answered({ FilePanel(in: front.window, world.places) }) {
-        json["panel"] = panel.json(world.places)
+        json["panel"] = try answered { panel.json(world.places) }
         if let category = world.places.category(front.pid) { json["category"] = clean(category) }
       }
       json["target"] = windowTarget(e, front.title, secure: secure); places = [rect(front.frame)]
@@ -565,6 +567,7 @@ class Eyes {
     if let e = act.verb == .drag ? judged.drop : main, ending.zone == .dock {
       // In an open stack each thing has its address; what else lies in the Dock has none.
       if e.role == dockItemRole { json["opens"] = try iconOpens(e) } else if e.role != kAXMenuItemRole, let url = itemURL(e.el) { json["opens"] = try opens(url, world.places) }
+      if e.role == kAXMenuItemRole, act.verb == .click, !act.opensMenu, let opens = try answered({ try stackOpens(e, besides: lock.withLock { dockMenu }) }) { json["opens"] = opens }
     }
     if snap.drop?.middle != true, let e = judged.drop, let opens = try programOpens(e.el, in: ending) { json["opens"] = opens }
     if front.zone == .menubar, let e = main {
@@ -579,8 +582,12 @@ class Eyes {
     // A panel over it has the keys, so they do not go to the Open or Save window.
     let panel = act.verb == .window || act.verb == .file || front.zone != nil || front.owner != nil ? nil : try answered { FilePanel(around: front.window, world.places) }
     if let panel {
-      let said = panel.json(on: main, world.places), aims = try panel.aims(act, on: main, isOwn: said["own"] != nil, focus: focus?.el, world.places)
-      json["panel"] = said
+      // A late answer must not look like a window without a button, a chosen file or a folder.
+      let (said, aims) = try answered {
+        let said = panel.json(on: main, world.places)
+        return (said, try panel.aims(act, on: main, isOwn: said["own"] != nil, focus: focus?.el, world.places))
+      }
+      json["panel"] = aims.folders.isEmpty ? said : said.merging(["folders": aims.folders]) { $1 }
       if let category = world.places.category(front.pid) { json["category"] = clean(category) }
       if let opens = aims.opens { json["opens"] = opens }
       if !aims.paths.isEmpty { json["paths"] = aims.paths }
@@ -615,7 +622,7 @@ class Eyes {
   /// Changes the window that the last look judged.
   func windowStep(check: @escaping () throws -> Void) throws -> WindowStep {
     guard let front = judgedIn else { throw changed }
-    lock.withLock { thing = nil }
+    lock.withLock { thing = nil; dockMenu = nil }
     return WindowStep(front.window, id: front.id, pid: front.host, world.places, check: check)
   }
   /// Answers the Open or Save window that the last look judged.
@@ -643,8 +650,9 @@ class Eyes {
     let onPanel = try act.verb == .file && judgedIn.map { was in try was.id == snap.windowId && answered { isSheet(front, on: was, world.places) } } == true
     guard front.pid == snap.pid, onPanel || front.id == snap.windowId && near(front.frame, snap.frame) else { throw changed }
     if !dragging {
-      let (was, count) = lock.withLock { (thing, forgotten) }, next = MenuThing.after(was, act, on: judged.e, url: judged.url, in: front)
-      lock.withLock { thing = count == forgotten ? next : nil }
+      let (was, dock, count) = lock.withLock { (thing, dockMenu, forgotten) }, next = MenuThing.after(was, act, on: judged.e, url: judged.url, in: front)
+      let nextDock = DockMenu.after(dock, act, on: judged.e, in: front)
+      lock.withLock { thing = count == forgotten ? next : nil; dockMenu = count == forgotten ? nextDock : nil }
     }
     let gets = newestKeys(behind: pin != nil, chromeLike: { world.whole.isChromeLike(front.pid) }, refresh: { refresh(front.pid, window: front.frame) }) { keys(front) }
     let again = dragging && act.verb == .key

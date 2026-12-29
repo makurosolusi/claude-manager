@@ -54,16 +54,25 @@ struct FilePanel {
     return own.map { own in e.map { CFEqual(own, $0.el) } == true } == true ? said.merging(["own": true]) { $1 } : said
   }
   /// What this step chooses or gives the program: of a press on a thing that thing, of a key or the panel's own button what is chosen by then. `opens` for
-  /// one thing that is known only. Of any other step nothing, so that it costs nothing.
-  func aims(_ act: Act, on e: Element?, isOwn: Bool, focus: AXUIElement?, _ calls: PlaceCalls) throws -> (opens: Json?, paths: [String]) {
+  /// one thing that is known only, `folders` for a Save window. Of any other step nothing, so that it costs nothing.
+  func aims(_ act: Act, on e: Element?, isOwn: Bool, focus: AXUIElement?, _ calls: PlaceCalls) throws -> (opens: Json?, paths: [String], folders: [String]) {
     let isPress = act.verb == .click && act.button == .left && !act.opensMenu
     if isPress, !isOwn {
-      guard let url = e.flatMap({ itemURL($0.el, calls) }), url.isFileURL else { return (nil, []) }
-      return (act.count > 1 ? try opens(url, calls) : nil, [url.path])
+      guard let url = e.flatMap({ itemURL($0.el, calls) }), url.isFileURL else { return (nil, [], []) }
+      return (act.count > 1 ? try opens(url, calls) : nil, [url.path], [])
     }
-    guard isPress || act.pressesEnter || act.opensByKey else { return (nil, []) }
+    guard isPress || act.pressesEnter || act.opensByKey else { return (nil, [], []) }
     let found = selection(in: [el], focus: [focus].compactMap { $0 }, calls), only = found.whole && found.urls.count == 1 ? found.urls.first : nil
-    return (try only.map { try opens($0, calls) }, found.urls.map(\.path).sorted())
+    return (try only.map { try opens($0, calls) }, found.urls.map(\.path).sorted(), kind == .save ? popUps(calls) : [])
+  }
+  /// The values of its pop-ups. One is "Where", the folder it saves into; macOS gives that one no identifier we know, so a file format comes along.
+  private func popUps(_ calls: PlaceCalls) -> [String] {
+    var values: [String] = []
+    walk([el], limit: 1_000, ms: 800, listing: Listing(.inView, calls.tree)) { e in
+      if e.role == kAXPopUpButtonRole, let value = calls.value(e.el, kAXValueAttribute) as? String { values.append(clean(value)) }
+      return true
+    }
+    return values
   }
 }
 

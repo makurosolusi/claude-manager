@@ -11,12 +11,28 @@ func roadsTest() -> Never {
   world.secureInput = { false }
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent("roads-\(UUID().uuidString)", isDirectory: true)
   try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-  panelRoads(&out, folder); finderRoads(&out, folder); lookRoads(&out, folder); stackRoads(&out); costOfAClick(&out, folder)
+  panelRoads(&out, folder); saveRoads(&out); lateRoads(&out); finderRoads(&out, folder); lookRoads(&out, folder); stackRoads(&out); listRoads(&out, folder); costOfAClick(&out, folder)
   do { try FileManager.default.removeItem(at: folder) } catch { log("the folder of the trial stays: \(error)") }
   print(String(decoding: try! JSONSerialization.data(withJSONObject: out, options: .sortedKeys), as: UTF8.self))
   exit(0)
 }
 private func same(_ a: Any?, _ b: Any) -> Bool { (a as? NSObject)?.isEqual(b) == true }
+private extension PanelDesk {
+  func toClick(_ name: String, _ more: Json = [:]) throws -> Act {
+    let found = try eyes.find(Wish(["named": ["name": name] as Json, "wait": 0, "scroll": false] as Json)) {}
+    return try Act((["verb": "click", "snap": (found["snap"] as? Json)?["id"] as? String ?? "", "at": ["ref": 0]] as Json).merging(more) { $1 })
+  }
+  /// A key or a text: what goes to whatever has the keyboard.
+  func toKey(_ step: Json) throws -> Act {
+    let seen = try eyes.see(image: false)
+    return try Act((["snap": (seen["snap"] as? Json)?["id"] ?? seen["id"] ?? ""] as Json).merging(step) { $1 })
+  }
+  func click(_ name: String, _ more: Json = [:]) throws -> Json { try eyes.look(toClick(name, more)).json }
+  func keyed(_ step: Json) throws -> Json { try eyes.look(toKey(step)).json }
+  func popUp(_ value: String, y: CGFloat, in parent: MadeUpZones.Node) -> MadeUpZones.Node {
+    mac.add(kAXPopUpButtonRole, "", CGRect(x: 230, y: y, width: 200, height: 20), in: parent, [kAXValueAttribute: value as CFString])
+  }
+}
 
 private func panelRoads(_ out: inout [String: Bool], _ there: URL) {
   let secret = there.appendingPathComponent("secret.pdf"), trips = there.appendingPathComponent("Trips", isDirectory: true)
@@ -36,16 +52,10 @@ private func panelRoads(_ out: inout [String: Bool], _ there: URL) {
       let file = row("secret.pdf", secret, 210), folder = row("Trips", trips, 240)
       list.more[kAXSelectedRowsAttribute] = [file.el] as CFArray
       func look(_ name: String, _ more: Json = [:]) -> Json {
-        do {
-          let found = try d.eyes.find(Wish(["named": ["name": name] as Json, "wait": 0, "scroll": false] as Json)) {}
-          return try d.eyes.look(Act((["verb": "click", "snap": (found["snap"] as? Json)?["id"] as? String ?? "", "at": ["ref": 0]] as Json).merging(more) { $1 })).json
-        } catch { log("\(name): \(error)"); return [:] }
+        do { return try d.click(name, more) } catch { log("\(name): \(error)"); return [:] }
       }
       func key(_ keys: String) -> Json {
-        do {
-          let seen = try d.eyes.see(image: false)
-          return try d.eyes.look(Act(["verb": "key", "snap": (seen["snap"] as? Json)?["id"] ?? seen["id"] ?? "", "keys": keys] as Json)).json
-        } catch { log("\(keys): \(error)"); return [:] }
+        do { return try d.keyed(["verb": "key", "keys": keys]) } catch { log("\(keys): \(error)"); return [:] }
       }
       let panel: Json = ["kind": kind == "open-panel" ? "open" : "save", "button": "Give"]
       let once = look("secret.pdf"), twice = look("secret.pdf", ["count": 2]), into = look("Trips", ["count": 2]), own = look("Give"), cancel = look("Cancel")
@@ -68,6 +78,70 @@ private func panelRoads(_ out: inout [String: Bool], _ there: URL) {
   let seen = try? plain.eyes.see(image: false), id = (seen?["snap"] as? Json)?["id"] ?? seen?["id"] ?? ""
   let json = try? plain.eyes.look(Act(["verb": "key", "snap": id, "keys": "esc"] as Json)).json
   out["10 another window is none"] = json != nil && json?["panel"] == nil && json?["paths"] == nil && json?["category"] == nil
+}
+
+/// The folder a Save window saves into, by the values of its pop-ups.
+private func saveRoads(_ out: inout [String: Bool]) {
+  func folders(_ step: () throws -> Json) -> Any? {
+    do { return (try step()["panel"] as? Json)?["folders"] ?? "none" } catch { log("a Save window: \(error)"); return nil }
+  }
+  func rows(_ d: PanelDesk) { _ = d.mac.add(kAXStaticTextRole, "old.txt", CGRect(x: 222, y: 211, width: 200, height: 18), in: d.panel, [kAXURLAttribute: documents.appendingPathComponent("old.txt") as CFURL]) }
+  for asSheet in [false, true] {
+    let how = asSheet ? "as a sheet" : "alone", d = PanelDesk("save-panel", asSheet: asSheet, title: "Give")
+    rows(d)
+    // A file, Cancel, a name, an arrow.
+    let steps: [() throws -> Act] = [{ try d.toClick("old.txt") }, { try d.toClick("Cancel") }, { try d.toKey(["verb": "type", "text": "Report"]) }, { try d.toKey(["verb": "key", "keys": "up"]) }]
+    let ends: [() throws -> Json] = [{ try d.click("Give") }, { try d.keyed(["verb": "key", "keys": "enter"]) }, { try d.keyed(["verb": "type", "text": "Report\n"]) }]
+    /// How much the look right before a step reads.
+    func reads(_ step: () throws -> Act) -> Int {
+      guard let act = try? step() else { return -1 }
+      let was = madeUp!, calls = world.places; defer { madeUp = was; world.places = calls }
+      var n = 0
+      madeUp!.value = { n += 1; return was.value($0, $1) }
+      world.places.value = { n += 1; return calls.value($0, $1) }
+      return (try? d.eyes.look(act)) == nil ? -1 : n
+    }
+    out["S without a pop-up no folder is told and nothing fails, \(how)"] = ends.allSatisfy { same(folders($0), "none") }
+    let group = d.mac.add(kAXGroupRole, "", CGRect(x: 220, y: 230, width: 300, height: 60), in: d.panel)
+    let place = d.popUp("LaunchAgents", y: 235, in: group)
+    _ = d.popUp("Plain Text", y: 260, in: group)
+    out["S its button, Enter and a text with Enter say the folder, \(how)"] = ends.allSatisfy { same(folders($0), ["LaunchAgents", "Plain Text"]) }
+    out["S a file, Cancel, a name and an arrow say none, \(how)"] = steps.allSatisfy { step in same(folders { try d.eyes.look(step()).json }, "none") }
+    let give = try? d.toClick("Give"), hash = { give.flatMap { try? d.eyes.look($0).hash } }, first = hash(), again = hash()
+    place.more[kAXValueAttribute] = "Documents" as CFString
+    let other = hash()
+    out["S another folder is another step in the hash, \(how)"] = first != nil && other != nil && first == again && first != other
+    // An Open window has no folder to tell, so whatever is read for it shows as a difference.
+    let inSave = steps.map(reads), end = reads { try d.toClick("Give") }
+    d.panel.more[kAXIdentifierAttribute] = "open-panel" as CFString
+    let inOpen = steps.map(reads), openEnd = reads { try d.toClick("Give") }
+    log("reads in a Save window \(how): \(inSave), its button \(end); in an Open window \(inOpen), its button \(openEnd)")
+    out["C a step that saves nothing reads nothing more for the folder, \(how)"] = !inSave.contains(-1) && inSave == inOpen
+    out["S only the end of it does, \(how)"] = openEnd > 0 && end > openEnd
+  }
+  let d = PanelDesk("open-panel", title: "Give"); d.button.more[kAXEnabledAttribute] = true as CFBoolean
+  _ = d.popUp("LaunchAgents", y: 235, in: d.panel)
+  out["S an Open window says no folder"] = same(folders { try d.click("Give") }, "none")
+}
+
+/// A program that answers late in an Open or Save window: no answer, never a window without its button or its folder.
+private func lateRoads(_ out: inout [String: Bool]) {
+  for kind in ["open-panel", "save-panel"] {
+    let d = PanelDesk(kind, title: "Give"), place = d.popUp("LaunchAgents", y: 235, in: d.panel), calls = world.places
+    d.button.more[kAXEnabledAttribute] = true as CFBoolean
+    /// Whether the step ends in "no answer" while this one attribute comes late.
+    func isLate(_ el: AXUIElement, _ name: String, _ step: () throws -> Json) -> Bool {
+      world.places.value = { if CFEqual($0, el), $1 == name { Late.note(.cannotComplete); return nil }; return calls.value($0, $1) }
+      defer { world.places = calls }
+      do { let json = try step(); log("late \(name), \(kind): \(json["panel"] ?? "no window")"); return false } catch { return (error as? Refused)?.message == noAnswer.message }
+    }
+    let give = { try d.click("Give") }, cancel = { try d.click("Cancel") }, enter = { try d.keyed(["verb": "key", "keys": "enter"]) }
+    out["N a button that answers late is no window without its button, \(kind)"] = [kAXRoleAttribute, kAXIdentifierAttribute, kAXTitleAttribute].allSatisfy { isLate(d.button.el, $0, give) && isLate(d.button.el, $0, cancel) }
+    let file: () throws -> Json = { try d.keyed(["verb": "file", "path": "/tmp/a.txt"]) }
+    out["N nor for a file that is given whole, \(kind)"] = isLate(d.button.el, kAXTitleAttribute, file)
+    if kind == "save-panel" { out["N nor a folder that is not told"] = isLate(place.el, kAXValueAttribute, give) && isLate(place.el, kAXValueAttribute, enter) }
+    out["N once it answers all is told, \(kind)"] = same((try? give()["panel"] as? Json)?["own"], true) && (try? file()["panel"]) != nil
+  }
 }
 
 private func finderRoads(_ out: inout [String: Bool], _ folder: URL) {
@@ -132,6 +206,58 @@ private func stackRoads(_ out: inout [String: Bool]) {
     } catch { log("\(name) in the stack: \(error)"); return nil }
   }
   out["6 a thing in an open stack of the Dock says what it opens"] = same(opens("run.command"), ["kind": "file", "app": "run.command", "runs": true]) && same(opens("note.txt"), ["kind": "file"])
+}
+
+/// The same stack shown as a list: a menu under its icon, as the one of a right click is.
+private func listRoads(_ out: inout [String: Bool], _ folder: URL) {
+  let mac = MadeUpZones(), eyes = Eyes(Camera()), there = folder.appendingPathComponent("List", isDirectory: true), papers = there.appendingPathComponent("Papers", isDirectory: true)
+  try! FileManager.default.createDirectory(at: papers, withIntermediateDirectories: true)
+  for (name, mode) in [("run.command", 0o644), ("tool", 0o755), ("note.txt", 0o644)] { FileManager.default.createFile(atPath: there.appendingPathComponent(name).path, contents: Data("x".utf8), attributes: [.posixPermissions: mode]) }
+  var calls = mac.calls
+  calls.onDisk = PlaceCalls.macOS.onDisk; madeUp = mac.screen; world.places = calls
+  let page = mac.add(kAXWindowRole, "Letter", CGRect(x: 100, y: 100, width: 300, height: 300), in: mac.app(M.letter))
+  mac.app(M.letter).more = [kAXFocusedWindowAttribute: page.el, kAXWindowsAttribute: [page.el] as CFArray]
+  mac.windows = [mac.window(10, M.letter, "Letter", page.frame!)]
+  let dock = mac.add(kAXListRole, "", CGRect(x: 100, y: 820, width: 800, height: 80), in: mac.app(M.dock)), bare = mac.windows
+  func icon(_ name: String, _ x: CGFloat, _ url: URL) -> M.Node {
+    mac.add(dockItemRole, name, CGRect(x: x, y: 830, width: 60, height: 60), in: dock, [kAXSubroleAttribute: "AXFolderDockItem" as CFString, kAXURLAttribute: url as CFURL])
+  }
+  let stack = icon("Stack", 500, there), own = icon("Own files", 600, documents)
+  func step(_ name: String, _ more: Json = [:], goes: Bool = false) throws -> Json {
+    eyes.pin = nil; eyes.on = On(zone: .dock, pid: M.dock, windowId: 0)
+    let found = try eyes.find(Wish(["named": ["name": name] as Json, "wait": 0, "scroll": false] as Json)) {}
+    let act = try Act((["verb": "click", "snap": (found["snap"] as? Json)?["id"] as? String ?? "", "at": ["ref": 0]] as Json).merging(more) { $1 }), json = try eyes.look(act).json
+    if goes { try eyes.still(act, dragging: false) }
+    return json
+  }
+  /// What each item says it opens, in a menu that comes up under this icon; "nothing" when it says nothing.
+  func menu(_ up: M.Node, _ items: [(name: String, more: [String: AnyObject])]) -> [String: Any] {
+    let at = CGRect(x: 500, y: 500, width: 200, height: CGFloat(items.count) * 20), menu = mac.add(kAXMenuRole, "", at, in: up)
+    let kids = items.enumerated().map { i, it in mac.add(kAXMenuItemRole, it.name, CGRect(x: 500, y: 500 + CGFloat(i) * 20, width: 200, height: 20), in: menu, it.more) }
+    for (item, kid) in zip(items, kids) where item.name == "Papers" { _ = mac.add(kAXMenuRole, "", in: kid) }
+    mac.windows.insert(mac.window(90, M.dock, "", at, layer: Int(CGWindowLevelForKey(.popUpMenuWindow))), at: 0)
+    defer { mac.windows = bare; up.kids = []; menu.frame = nil; kids.forEach { $0.frame = nil } }
+    return Dictionary(uniqueKeysWithValues: items.map { item in
+      do { return (item.name, try step(item.name)["opens"] ?? "nothing") } catch { log("\(item.name) in the list: \(error)"); return (item.name, "failed") }
+    })
+  }
+  func plain(_ names: [String]) -> [(name: String, more: [String: AnyObject])] { names.map { ($0, [:]) } }
+  func runs(_ name: String) -> Json { ["kind": "file", "app": name, "runs": true] }
+  let names = ["run.command", "tool", "note.txt", "Papers"]
+  out["L a thing in a list says what it opens by the folder of its icon and its name"] = [stack, own].allSatisfy { same(menu($0, plain(names)), ["run.command": runs("run.command"), "tool": runs("tool"), "note.txt": ["kind": "file"], "Papers": ["kind": "folder"]] as Json) }
+  let named: [(name: String, more: [String: AnyObject])] = [("Start", "run.command"), ("Helper", "tool"), ("Letter to Ann", "note.txt")].map { ($0.0, [kAXURLAttribute: there.appendingPathComponent($0.1) as CFURL]) }
+  out["L with an address of its own that one counts"] = same(menu(own, named + [("My papers", [kAXURLAttribute: papers as CFURL])]), ["Start": runs("run.command"), "Helper": runs("tool"), "Letter to Ann": ["kind": "file"], "My papers": ["kind": "folder"]] as Json)
+  let its = plain(["Remove from Dock", "Options"]), none: Json = ["Remove from Dock": "nothing", "Options": "nothing"]
+  /// The menu of a right click on `at` that went out, as it is on `up`.
+  func right(_ at: String, on up: M.Node, _ more: Json = ["button": "right"], then: () -> Void = {}) -> [String: Any] {
+    do { _ = try step(at, more, goes: true) } catch { log("a right click on \(at): \(error)") }
+    then()
+    return menu(up, its)
+  }
+  out["L the menu of our right click says nothing"] = same(right("Own files", on: own), none) && same(right("Own files", on: own, ["hold": ["ctrl"]]), none)
+  func isTold(_ all: [String: Any]) -> Bool { same(all["Options"], runs("Options")) }
+  out["L a list after another click, on another icon or after a stop is told again"] = isTold(right("Own files", on: own) { _ = try? step("Own files", goes: true) }) && isTold(right("Stack", on: own))
+    && [eyes.forget, eyes.forgetFront].allSatisfy { isTold(right("Own files", on: own, then: $0)) }
 }
 
 /// An ordinary click must not pay for the rules of the others.

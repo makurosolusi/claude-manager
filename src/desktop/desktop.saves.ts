@@ -88,8 +88,15 @@ function answers(act: Act, p: Probe): boolean {
   if (act.verb !== "click" || isMenuClick(act)) return false;
   return isOwn(p) || ((act.count ?? 1) >= 2 && opens?.kind !== "folder" && !isSearch(t) && !(panel!.kind === "save" && isTextField(t)));
 }
-/** By its name too: an older helper does not say that it is the panel's own button. */
-const isOwn = ({ target: t, panel }: Probe): boolean => !!panel!.own || (/^(?:ax)?button$/i.test(t.role) && !!nameOf(t) && nameOf(t) === tidy(panel!.button));
+/** By its name too: an older helper does not say that it is the panel's own button. While nobody knows what that is called, any button may be it. */
+const isOwn = ({ target: t, panel }: Probe): boolean => !!panel!.own || (/^(?:ax)?button$/i.test(t.role) && [nameOf(t), ""].includes(tidy(panel!.button)));
+/** The folder a Save window saves into, among the values of its other pop-ups. Read by this rule alone, so checked here. */
+function foldersOf({ panel }: Probe): string[] {
+  const folders: unknown = panel!.folders;
+  if (folders === undefined) return [];
+  if (!Array.isArray(folders) || !folders.every((f) => typeof f === "string")) throw new Error("desktop probe: unreadable folder of a Save window");
+  return folders.map(tidy);
+}
 
 /** What is done by hand in an Open or Save window is judged as `file` is. Null: the general rules decide. */
 export function panelRule(act: Act, p: Probe): Verdict | null {
@@ -97,6 +104,7 @@ export function panelRule(act: Act, p: Probe): Verdict | null {
   if (!panel) return null;
   const given = answers(act, p);
   if (given && panel.kind === "open" && fileMayLeave(p)) return { ask: "send", name: p.app };
+  if (given && panel.kind === "save" && foldersOf(p).some(isStartFolder)) return { ask: "protected-app", name: p.app };
   const names = act.verb === "choose" ? act.path.slice(-1) : act.verb === "pick" ? act.rows
     : (act.verb === "click" && !isMenuClick(act)) || given ? [nameOf(t), ...(t.row ?? [])] : [];
   // A path that goes without a question may lie in ~/Library, as iCloud Drive does.
