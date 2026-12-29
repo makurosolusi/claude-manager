@@ -105,26 +105,26 @@ enum Habit { case plain, dead, slow, asks }
   return teller
 }
 
-/// The button "Send" with a value of its own for each window, and a line that counts its presses.
-@MainActor private func sending(_ value: String) -> Maker {
+/// The button "Stamp", a word no rule asks the owner about, with a value of its own for each window, and a line that counts its presses.
+@MainActor private func stamping(_ value: String) -> Maker {
   { s in
     let line = label("")
-    var sent = 0
-    return column(button(s, "Send") { s.say("pressed", value); sent += 1; line.stringValue = "Sent \(sent)" }, line)
+    var stamped = 0
+    return column(button(s, "Stamp") { s.say("pressed", value); stamped += 1; line.stringValue = "Stamped \(stamped)" }, line)
   }
 }
 
 @MainActor private func second(_ habit: Habit = .plain, _ setup: @escaping (Stage, NSWindow, WindowTeller) -> Void = { _, _, _ in }) -> Maker {
   { s in
-    let teller = openBeside(s, "Second", sending("second")(s), habit)
+    let teller = openBeside(s, "Second", stamping("second")(s), habit)
     setup(s, s.others[0], teller)
-    return sending("first")(s)
+    return stamping("first")(s)
   }
 }
 
 @MainActor private let twins: Maker = { s in
-  for value in ["left", "right"] { openBeside(s, "Twin", sending(value)(s)) }
-  return sending("first")(s)
+  for value in ["left", "right"] { openBeside(s, "Twin", stamping(value)(s)) }
+  return stamping("first")(s)
 }
 
 /// The scene holds its size.

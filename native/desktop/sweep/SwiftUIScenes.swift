@@ -114,13 +114,13 @@ private struct StillVolume: NSViewRepresentable {
   Picker(title, selection: s.bind(\.pick) { s.say(event, $0) }) { ForEach(names, id: \.self) { Text($0) } }.fixedSize()
 }
 
-/// The button "Send" with a value of its own for each window, and a line that counts its presses.
-private struct Sending: View {
+/// The button "Stamp" with a value of its own for each window, and a line that counts its presses.
+private struct Stamping: View {
   let s: Stage, value: String
-  @State private var sent = 0
+  @State private var stamped = 0
   var body: some View {
-    Button("Send") { s.say("pressed", value); sent += 1 }
-    if sent > 0 { Text("Sent \(sent)") }
+    Button("Stamp") { s.say("pressed", value); stamped += 1 }
+    if stamped > 0 { Text("Stamped \(stamped)") }
   }
 }
 
@@ -293,8 +293,8 @@ private struct Watcher: NSViewRepresentable {
     TextEditor(text: s.text("Notes")).accessibilityLabel("Notes").frame(width: 400, height: 200)
   },
   "win-two": { s in
-    openBeside(s, "Second", ui { Sending(s: $0, value: "second") }(s))
-    return ui { Sending(s: $0, value: "first") }(s)
+    openBeside(s, "Second", ui { Stamping(s: $0, value: "second") }(s))
+    return ui { Stamping(s: $0, value: "first") }(s)
   },
   "focus": twoFields, "tab-key": twoFields,
   "enter-key": ui(holding(["Item": ""])) { s in

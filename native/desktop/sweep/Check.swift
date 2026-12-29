@@ -17,7 +17,7 @@ private let shownAfter: [String: (text: String, there: Bool)] = [
   "button-far-plain": ("Chosen 40", true), "crowd-button": ("Closed", true), "menu-deep": ("Exported As PDF", true),
   "click-middle": ("Opened in the background", true), "press-hold": ("Recorded", true), "drag-pause": ("Card is in", true),
   "scroll-zoom": ("Zoom 110", true), "key-repeat": ("Count 5", true), "key-hold": ("Recorded", true),
-  "win-two": ("Sent 1", true), "win-two-back": ("Sent 2", true), "win-same-nth": ("Sent 1", true), "win-front": ("Sent 1", true), "status-menu": ("Marked", true),
+  "win-two": ("Stamped 1", true), "win-two-back": ("Stamped 2", true), "win-same-nth": ("Stamped 1", true), "win-front": ("Stamped 1", true), "status-menu": ("Marked", true),
 ]
 /// What it shows from the start and still does afterwards.
 private let shownAlways = ["button-under": "Panel on top", "wait-never": "Nothing comes", "key-repeat-dead": "Count 0", "click-middle-dead": "Prices"]

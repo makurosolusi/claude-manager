@@ -17,8 +17,8 @@ extension Check {
     }
     switch id {
     case "win-two": try placesFree()
-    case "win-same": try gives("both buttons", "pressed=left pressed=right") { for nth in 1...2 { try send(window("Twin", nth)) } }
-    case "win-none": try gives("the buttons that are there", "pressed=first pressed=second") { try send(main { self.sweep.stage!.window }); try send(window("Second")) }
+    case "win-same": try gives("both buttons", "pressed=left pressed=right") { for nth in 1...2 { try stamp(window("Twin", nth)) } }
+    case "win-none": try gives("the buttons that are there", "pressed=first pressed=second") { try stamp(main { self.sweep.stage!.window }); try stamp(window("Second")) }
     case "win-dead":
       try gives("let go", "moved=760,400,420,260", holds: "760,400,420,260") {
         main { self.teller?.home = nil }
@@ -72,7 +72,7 @@ extension Check {
       let named = try window(names[1], nth)
       main { self.atWork = named }
     }
-    try send(main { self.atWork ?? self.sweep.stage!.window })
+    try stamp(main { self.atWork ?? self.sweep.stage!.window })
     return true
   }
 
@@ -109,7 +109,7 @@ extension Check {
     guard until(2, { found() != nil }), let button = found() else { throw Verdict.wrong("no \"\(name)\" in \"\(main { window.title })\"") }
     fire { button.press() }
   }
-  private func send(_ window: NSWindow) throws { try press("Send", in: window) }
+  private func stamp(_ window: NSWindow) throws { try press("Stamp", in: window) }
   private func answer(_ name: String) throws {
     let second = try window("Second")
     guard until(2, { main { second.attachedSheet?.isVisible == true } }), let sheet = main({ second.attachedSheet }) else { throw Verdict.wrong("no question") }
