@@ -29,8 +29,13 @@ private let longList = 200
 private let opensNs: UInt64 = 1_000_000_000
 /// How often a control is moved on by one step.
 private let stepsMax = 100
-/// How many years a date on a page may be moved, and how often a part of it is brought closer.
-private let dateStepsMax = 1_000, roundsMax = 3
+/// How many years a date on a page may be moved, and how often a part of it is brought closer. WebKit starts an empty year at 1, and 2000 steps take it
+/// half a second.
+private let dateStepsMax = 3_000, roundsMax = 3
+/// More years than this go while the page hears nothing of them, and so many at once before the part is asked where it stands.
+private let yearsAtOnce = 100
+/// A day that never was: while a date shows it, the page holds the field for empty.
+private let noDay = Moment(month: 2, day: 30)
 /// Of more selected rows the names are not read: nobody can ask for that many.
 private let shownRowsMax = 60
 
@@ -165,10 +170,14 @@ struct Control {
       } else { left += kids(next).reversed() }
     }
     if !found.isEmpty, found.allSatisfy({ $0.min < -noRange && $0.max > noRange }) {
-      let kinds = pageParts(found.map(\.now), says: found.map { string($0.el, kAXValueDescriptionAttribute) }, date: read(el, kAXValueAttribute) as? Date)
+      let date = read(el, kAXValueAttribute) as? Date
+      let kinds = pageParts(found.map(\.now), says: found.map { string($0.el, kAXValueDescriptionAttribute) }, date: date)
+      // An empty hour or minute says 0, as one at 0 does. Only the time of the whole tells: while a part is empty it is another, mostly 12:30.
+      let c = date.map { calendar.dateComponents([.hour, .minute], from: $0) }
       return kinds.map { zip($0, found).map { kind, part in
         let (min, max) = kind.range
-        return (kind, part.el, part.now.flatMap { (min...max).contains($0) ? $0 : nil }, min, max, true)
+        let empty = part.now == 0 && (kind == .hour && c?.hour != 0 || kind == .minute && c?.minute != 0)
+        return (kind, part.el, part.now.flatMap { (min...max).contains($0) && !empty ? $0 : nil }, min, max, true)
       } }
     }
     return dateParts(found.map { ($0.min, $0.max) }).map { zip($0, found).map { ($0, $1.el, $1.now, $1.min, $1.max, false) } }
@@ -424,11 +433,21 @@ extension BehindEngine {
     let kinds = Set(parts.map(\.kind)), hours = kinds.contains(.hour) || kinds.contains(.hourOf12)
     guard want.year == nil || kinds.isSuperset(of: [.year, .month, .day]), want.hour == nil || (hours && kinds.contains(.minute)) else { throw bad("This field does not have all parts of that date or time.") }
     if parts.contains(where: \.bySteps) {
+      guard years(want, parts) <= dateStepsMax else { throw bad("This date is too far from the one that is there. Click it and type it.") }
       try withFocus(aim, still, deadlineNs) { focus in
-        // Day and month may have changed places in the first round: what the field gives tells them apart then.
-        for round in 0..<2 where try round == 0 || !comes(deadlineNs, stands) {
-          for part in round == 0 ? parts : control.parts() ?? parts { guard try move(want, part, aim, still, deadlineNs, focus: { try focus(part.el) }) else { return } }
+        func go(_ parts: [Control.Part]) throws -> Bool {
+          func step(_ want: Moment, _ part: Control.Part) throws -> Bool { try move(want, part, aim, still, deadlineNs, focus: { try focus(part.el) }) }
+          // The page hears nothing of a date with an empty part, or of a day that never was. So a long way goes first, and over such a day if all else is filled.
+          let far = years(want, parts) > yearsAtOnce, days = parts.filter { [.month, .day].contains($0.kind) }
+          if far, parts.allSatisfy({ $0.kind == .year || $0.now != nil }) {
+            for part in days.sorted(by: { a, _ in a.kind == .day }) { guard try step(noDay, part) else { return false } }
+            guard days.allSatisfy({ part in calls.read(part.el, kAXValueAttribute).flatMap(number) == shows(noDay, part).map(Double.init) }) else { return false }
+          }
+          for part in far ? parts.filter({ $0.kind == .year }) + parts.filter({ $0.kind != .year }) : parts { guard try step(want, part) else { return false } }
+          return true
         }
+        // Day and month may have changed places in the first round: what the field gives tells them apart then.
+        if try go(parts), try !comes(deadlineNs, stands) { _ = try go(control.parts() ?? parts) }
       }
       _ = try comes(deadlineNs, stands)
       return true
@@ -451,6 +470,11 @@ extension BehindEngine {
     let day = want.year.map { String(format: "%04d-%02d-%02d", $0, want.month ?? 1, want.day ?? 1) }, time = want.hour.map { String(format: "%02d:%02d", $0, want.minute ?? 0) }
     return [day, time].compactMap { $0 }.joined(separator: "T") as CFString
   }
+  /// How far the year has to go; one that is empty starts at 1.
+  private func years(_ want: Moment, _ parts: [Control.Part]) -> Int {
+    guard let to = want.year, let year = parts.first(where: { $0.kind == .year }) else { return 0 }
+    return abs(to - Int(year.now ?? 0))
+  }
   /// What a part has to show.
   private func shows(_ want: Moment, _ part: Control.Part) -> Int? {
     switch part.kind {
@@ -470,7 +494,8 @@ extension BehindEngine {
   /// hear of another step.
   private func withFocus(_ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64, _ steps: (_ focus: (AXUIElement) throws -> Bool) throws -> Void) throws {
     guard aim.web else { return try steps { _ in true } }
-    var at: AXUIElement?, old: AXUIElement?, given: Set<AXUIElement> = [], held: Set<AXUIElement> = [], again: Set<AXUIElement> = []
+    // `given`, `held` and `again` are of the part whose turn it is; a part can have more than one turn.
+    var at: AXUIElement?, old: AXUIElement?, turn: AXUIElement?, given = false, held = false, again = false
     func has(_ part: AXUIElement) -> Bool { boolean(calls.read(part, kAXFocusedAttribute)) == true }
     func set(_ el: AXUIElement, _ on: Bool, _ still: () throws -> Void) throws -> AXError { try still(); return try out(deadlineNs) { calls.set(el, kAXFocusedAttribute, on as CFBoolean) } }
     func giveBack() throws {
@@ -482,11 +507,13 @@ extension BehindEngine {
       try withoutActuallyEscaping(still) { still in
         try steps { part in
           if at == nil { old = focusedElsewhere(aim) }
-          if has(part) { at = at ?? part; held.insert(part); return true }
-          let lost = held.contains(part)
-          guard lost ? again.insert(part).inserted : given.insert(part).inserted else { return !lost } // one that never took it is stepped all the same
+          if turn != part { (turn, given, held, again) = (part, false, false, false) }
+          if has(part) { at = at ?? part; held = true; return true }
+          let lost = held
+          guard lost ? !again : !given else { return !lost } // one that never took it is stepped all the same
+          if lost { again = true } else { given = true }
           if try set(part, true, still) == .success { at = part }
-          if has(part) { held.insert(part); return true }
+          if has(part) { held = true; return true }
           return !lost
         }
       }
@@ -506,26 +533,45 @@ extension BehindEngine {
   /// The page itself would bring its browser to the front.
   private func takesFocusBack(_ el: AXUIElement) -> Bool { !["AXWebArea", kAXScrollAreaRole, kAXWindowRole, kAXApplicationRole].contains(calls.read(el, kAXRoleAttribute) as? String ?? "") }
 
-  /// One by one up or down, which needs no keyboard. The first step fills an empty part with a value of the page's own. `focus`: before each. False: it
-  /// said that no other step may follow.
+  /// One by one up or down, which needs no keyboard; only a year far away is typed first, if it can be. The first step fills an empty part with a
+  /// value of the page's own. `focus`: before each. False: it said that no other step may follow, or the part does not go along.
   private func move(_ want: Moment, _ part: Control.Part, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64, focus: () throws -> Bool) throws -> Bool {
     guard let to = shows(want, part) else { return true }
     let control = Control(el: part.el, read: calls.read)
     func now() -> Int? { control.amount().flatMap { Double(part.min)...Double(part.max) ~= $0.now ? Int($0.now) : nil } }
     guard let offered = calls.actions(part.el) else { throw noAnswer }
     guard offered.contains(kAXIncrementAction), offered.contains(kAXDecrementAction) else { throw aim.hand == nil ? noDateBehind : Refused(.notFound, "This is no date or time that can be set.") }
+    if part.kind == .year, abs(to - (now() ?? 0)) > yearsAtOnce {
+      guard try focus() else { return false }
+      if try keyed(to, into: part, aim, still, deadlineNs) { return true }
+    }
     for round in 0..<roundsMax {
-      let old = now(), way = old.map { to - $0 } ?? 1
+      let old = round == 0 && part.now == nil ? nil : now(), way = old.map { to - $0 } ?? 1
       guard way != 0 else { return true }
-      guard abs(way) <= dateStepsMax else { throw bad("This date is too far from the one that is there. Click it and type it.") }
+      let atOnce = abs(way) > yearsAtOnce ? yearsAtOnce : 1
       for i in 0..<abs(way) {
-        guard try focus() else { return false }
-        if i == 0 { try still() }
+        if i % atOnce == 0 {
+          // A page that put its own date back in the middle would hear of each year from here on.
+          if i > 0, atOnce > 1, let old, try !comes(deadlineNs, { now() == old + (way > 0 ? i : -i) }) { return false }
+          guard try focus() else { return false }
+          if i == 0 || atOnce > 1 { try still() }
+        }
         _ = try out(deadlineNs) { calls.act(part.el, way > 0 ? kAXIncrementAction : kAXDecrementAction) }
       }
       guard try comes(deadlineNs, { let n = now(); return n != nil && (n == to || old == nil) }) else { return true } // the judge says what it shows
     }
     return true
+  }
+  /// A year in digits, each only while the keys of the program surely go to that part. False: they do not, or it did not take them.
+  private func keyed(_ year: Int, into part: Control.Part, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+    let to = Aim(pid: aim.pid, window: aim.window, role: aim.role, web: aim.web, el: part.el)
+    for digit in String(format: "%04d", year).utf16 {
+      guard hasKeys(to) else { return false }
+      try still()
+      try key(0, [], aim.pid, deadlineNs, text: [digit])
+      try pause(10, deadlineNs)
+    }
+    return try comes(deadlineNs) { number(calls.read(part.el, kAXValueAttribute)) == Double(year) }
   }
   private func type(_ want: Moment, into part: Control.Part, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws {
     guard let to = shows(want, part), part.now != Double(to) else { return }
