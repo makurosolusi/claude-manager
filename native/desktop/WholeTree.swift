@@ -2,6 +2,17 @@
 // of them can be pressed. We ask once for each running program, and take it back when the agent lets go, since it makes the program slower.
 import AppKit
 
+/// How long after it was asked for its whole tree such a program may take to have it. It gives itself 2 seconds.
+private let wholeTreeNs: UInt64 = 2_600_000_000
+
+/// Looks, and looks again while a page `lacks` something that may come with its whole tree. `asked`: when that was asked for; nil: it is no such page,
+/// or something was pressed or typed already, so what is there now is the answer. The only place that waits for it.
+func untilWhole<T>(asked: (T) -> UInt64?, pause: () throws -> Void, _ look: () throws -> T, lacks: (T) -> Bool) rethrows -> T {
+  var got = try look()
+  while lacks(got), let since = asked(got), nowNs() < since + wholeTreeNs { try pause(); got = try look() }
+  return got
+}
+
 private let flags = ["AXManualAccessibility", "AXEnhancedUserInterface"] // the first one is Electron's; Chrome does not know it
 
 /// The macOS calls it needs, so that a test can stand in for them.

@@ -120,6 +120,13 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     expect(readFileSync(trial).includes(MARKER)).toBe(true); // so its absence in the shipped one means something
   }, 25_000);
 
+  test("long lists and web pages are read by what the program says is in view, and nothing is left out unsaid", () => {
+    const p = Bun.spawnSync([trial, `${MARKER}-listing`], { timeout: 60_000 });
+    const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
+    expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
+    for (let i = 1; i <= 12; i++) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
+  }, 65_000);
+
   test("the engine for windows behind others keeps its promises, first of all that nothing goes out after a cancel", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-engine`], { timeout: 100_000 }), out = p.stdout.toString();
     if (p.exitCode !== 0) console.log(out, p.stderr.toString());

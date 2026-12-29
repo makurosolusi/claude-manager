@@ -58,13 +58,16 @@ struct Wish {
 /// An element that could be meant. `inside` is the nearest one around it, by its place in the round; `first`: in an open menu or sheet.
 struct Seen {
   let el: AXUIElement, role: String, subrole: String, name: String, frame: CGRect, secure: Bool, enabled: Bool, on: Any?, inside: Int?, first: Bool
+  /// It lies in a page that does not say its state yet.
+  var lacks = false
   var near: Json { ["kind": Kind.allCases.first { $0.fits(role, subrole) }?.rawValue ?? "control", "name": name] }
 }
 
 /// Where a round looked: the program and the window in front.
 struct Whereabouts { let pid: pid_t, windowId: CGWindowID, frame: CGRect, bundleId: String }
 /// Everything of the wanted kinds; `complete` is false when the walk was cut off by its limit or the program did not answer for a part.
-struct Round { let place: Whereabouts, seen: [Seen], complete: Bool }
+/// `page`: a web page lies in it.
+struct Round { let place: Whereabouts, seen: [Seen], complete: Bool; var page = false }
 
 /// Those with this name, never with a part of it. An open menu or sheet goes first, then the whole name, then controls.
 func matches(_ n: Named, _ all: [Seen]) -> [Seen] {

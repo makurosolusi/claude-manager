@@ -197,20 +197,15 @@ class Eyes {
     let part = try zoom.flatMap { z in
       try was?.picture.map { try z.frame(picture: CGSize(width: $0.image.width, height: $0.image.height), of: $0.scene.area, scale: CGFloat(display.pxW) / display.frame.width) }
     }
-    var controls: [(e: Element, name: String)] = [], labels: [(e: Element, name: String)] = []
-    let menu = openMenu(pin?.pid)
-    walk((menu.map { [$0] } ?? []) + [front.window], limit: 2500, ms: 1200, within: part ?? scene().area) { e in
-      guard let f = e.frame, f.width > 1, f.height > 1 else { return true }
-      if pressable.contains(e.role) || e.secure || [kAXTextFieldRole, kAXTextAreaRole].contains(e.role) {
-        if controls.count < nodesMax { controls.append((e, e.name())) }
-      } else if [kAXStaticTextRole, kAXRowRole, kAXImageRole].contains(e.role), labels.count < nodesMax { let n = e.name(); if !n.isEmpty { labels.append((e, n)) } }
-      return controls.count < nodesMax
-    }
-    let picked = Array((controls + labels).prefix(nodesMax))
+    let nodes = try untilWhole(asked: { _ in world.whole.asked(front.pid) }, pause: { try pause(100, may); try prepare(front) }, {
+      Nodes((openMenu(pin?.pid).map { [$0] } ?? []) + [front.window], Listing(.inView), max: nodesMax, within: part ?? scene().area)
+    }, lacks: \.lacks)
+    let picked = Array((nodes.controls + nodes.labels).prefix(nodesMax))
     var snap = Kept(id: UUID().uuidString.lowercased(), pid: front.pid, windowId: front.id, frame: front.frame, displays: displays,
                     nodes: picked.map { ($0.e.el, $0.e.role, $0.name, $0.e.frame ?? .zero) }, behind: pin != nil)
     var out: Json = ["id": snap.id, "app": front.app, "bundleId": front.bundleId, "windowId": Int(front.id), "title": front.title, "display": display.json,
                      "nodes": picked.enumerated().map { i, n in node(i, role: n.e.role, name: n.name, frame: n.e.frame ?? .zero, secure: n.e.secure, on: n.e.on, enabled: n.e.enabled) }]
+    if !nodes.whole { out["partly"] = true }
     if image {
       let secret = { [fields, pin] (area: CGRect) -> [CGRect]? in fields.search([front.pid], within: area); return fields.frames(secureInput: secureInputOn(), of: pin?.pid) }
       let shots = try camera.window(front.id, on: display.id, part: part, scene: scene, black: secret), picture = shots.part ?? shots.whole
@@ -237,7 +232,7 @@ class Eyes {
   // MARK: find
 
   /// What `find` looks through; the trial gives a made-up one.
-  func sight() -> Sight { ScreenSight(pin: pin, prepare: { [unowned self] in try prepare($0) }) { [unowned self] seen, place in
+  func sight() -> Sight { ScreenSight(pin: pin, prepare: { [unowned self] in try prepare($0) }, may: may) { [unowned self] seen, place in
     guard let front = try? Front(pin), front.id == place.windowId else { return false }
     let snap = Kept(id: "", pid: front.pid, windowId: front.id, frame: front.frame, displays: Display.all(), nodes: [], behind: pin != nil)
     // A window agents may not touch covers it like any other.
@@ -246,7 +241,7 @@ class Eyes {
 
   /// The elements with these names, as a look of its own; `{}` when something was to be gone and is.
   func find(_ wish: Wish, check: @escaping () throws -> Void) throws -> Json {
-    guard let (place, hits) = try search(wish, sight(), check: check) else { return [:] }
+    guard let (place, hits) = try searchWhole(wish, sight(), asked: world.whole.asked, check: check) else { return [:] }
     let snap = Kept(id: UUID().uuidString.lowercased(), pid: place.pid, windowId: place.windowId, frame: place.frame, displays: Display.all(),
                     nodes: hits.map { ($0.el, $0.role, $0.name, $0.frame) }, behind: pin != nil)
     // The brake is asked under the lock: what stops us also forgets, and it must not come between the two.

@@ -11,6 +11,7 @@ func trialMain() -> Never {
   switch args.dropFirst().first {
   case "\(trialMarker)-self": selfTest()
   case "\(trialMarker)-engine": engineTest()
+  case "\(trialMarker)-listing": listingTest()
   case "\(trialMarker)-card" where args.count == 3: drawCards(URL(fileURLWithPath: args[2]))
   case "\(trialMarker)-serve" where args.count == 4: trialServe(path: args[2], peer: args[3])
   default: log("unknown trial"); exit(64)

@@ -1,0 +1,357 @@
+// What a look reads in long lists and web pages, against a made-up tree that answers as AppKit, Chrome and WebKit were measured to.
+import AppKit
+
+private let silent = ListingCalls(read: { _ in nil }, value: { _, _ in nil }, frame: { _ in nil }, ask: { _, _ in nil })
+/// Child after child, as before the program was asked: for the made-up window of `find`, and to compare with.
+func gather(_ roots: [Root], _ named: [Named], read: @escaping (AXUIElement) -> Element?, check: () throws -> Void) throws -> (seen: [Seen], complete: Bool) {
+  var calls = silent
+  calls.read = read
+  return try gather(roots, named, listing: Listing(.inView, calls), check: check)
+}
+
+private final class Tree {
+  enum Engine { case chrome, webKit, none }
+  struct Node { var role: String, subrole: String, name: String, frame: CGRect, up: Int?, kids: [Int] = [], moves = false, values: [String: AnyObject] = [:] }
+  private static let base: pid_t = 20_000_000 // above every real one
+  static let program = base - 1, view = CGRect(x: 0, y: 0, width: 800, height: 600)
+  var nodes: [Node] = [], engine = Engine.none, scrolled = 0.0, readUs: UInt32 = 0, scrolls = false
+  /// Attributes and questions that were asked for, how many elements were read, and what was done.
+  var asked: [String] = [], reads = 0, done: [String] = []
+
+  init(_ engine: Engine = .none) { self.engine = engine; add("AXWindow", "Trial", Self.view, in: nil) }
+  @discardableResult func add(_ role: String, _ name: String, _ frame: CGRect, in up: Int? = 0, subrole: String = "", moves: Bool = false, values: [String: AnyObject] = [:]) -> Int {
+    nodes.append(Node(role: role, subrole: subrole, name: name, frame: frame, up: up, moves: moves || up.map { nodes[$0].moves } == true, values: values))
+    if let up { nodes[up].kids.append(nodes.count - 1) }
+    return nodes.count - 1
+  }
+  func el(_ i: Int) -> AXUIElement { AXUIElementCreateApplication(Self.base + pid_t(i)) }
+  private func at(_ el: AXUIElement) -> Int? { let i = Int(axPid(el) - Self.base); return nodes.indices.contains(i) ? i : nil }
+  func frame(_ i: Int) -> CGRect { nodes[i].moves ? nodes[i].frame.offsetBy(dx: 0, dy: -scrolled) : nodes[i].frame }
+  private func inFrame(_ i: Int, below area: Int) -> Bool {
+    var up = nodes[i].up
+    while let u = up, u != area { if nodes[u].role == "AXWebArea" { return true }; up = nodes[u].up }
+    return false
+  }
+  private func below(_ i: Int) -> [Int] { nodes[i].kids.flatMap { [$0] + below($0) } }
+
+  private func answer(_ area: Int, _ q: Json) -> [Int] {
+    let kind = (q["AXSearchKey"] as! [String])[0], text = q["AXSearchText"] as? String, seen = q["AXVisibleOnly"] as! Bool
+    let all = below(area).filter { i in
+      let n = nodes[i]
+      if seen && (!frame(i).intersects(Self.view) || (engine == .webKit && (n.role == "AXWebArea" || inFrame(i, below: area)))) { return false }
+      if let text, !n.name.lowercased().contains(text.lowercased()) { return false }
+      switch kind {
+      case "AXTextFieldSearchKey": return n.role == "AXTextField"
+      case "AXFrameSearchKey": return n.role == "AXWebArea"
+      default: return n.role != "AXGroup" // both leave out what only groups
+      }
+    }
+    return Array(all.prefix(q["AXResultsLimit"] as! Int))
+  }
+  var calls: ListingCalls {
+    ListingCalls(read: { [self] el in
+      guard let i = at(el) else { return nil }
+      reads += 1
+      if readUs > 0 { usleep(readUs) }
+      let n = nodes[i]
+      return Element(fake: el, role: n.role, subrole: n.subrole, name: n.name, frame: frame(i), kids: n.kids.map(self.el), enabled: true)
+    }, value: { [self] el, name in
+      guard let i = at(el) else { return axPid(el) == Self.program && name == kAXWindowsAttribute ? [self.el(0)] as CFArray : nil }
+      if name == kAXParentAttribute { return nodes[i].up.map(self.el) }
+      if name == kAXRoleAttribute { return nodes[i].role as CFString }
+      if name == kAXChildrenAttribute { return nodes[i].kids.map(self.el) as CFArray }
+      asked.append(name)
+      return nodes[i].values[name]
+    }, frame: { [self] in at($0).map(frame) }, ask: { [self] el, q in
+      guard engine != .none, let i = at(el), nodes[i].role == "AXWebArea" else { return nil }
+      asked.append((q["AXSearchKey"] as! [String])[0])
+      return answer(i, q).map(self.el)
+    })
+  }
+  /// The same window, read child after child.
+  var plain: ListingCalls { var c = calls; c.ask = { _, _ in nil }; c.value = { [self] el, name in name == kAXValueAttribute || name == kAXMinValueAttribute || name == kAXMaxValueAttribute ? calls.value(el, name) : nil }; return c }
+
+  var far: FarCalls {
+    FarCalls(value: { [self] in calls.value($0, $1) }, frame: calls.frame, act: { [self] el, name in
+      done.append(name)
+      guard scrolls, let i = at(el) else { return .actionUnsupported }
+      scrolled = nodes[i].frame.midY - Self.view.midY
+      return .success
+    }, set: { [self] el, name, v in
+      done.append(name)
+      let i = at(el)!, part = (v as! NSNumber).doubleValue
+      nodes[i].values[name] = v
+      scrolled = part * (nodes[i].values["hidden"] as! NSNumber).doubleValue
+      return .success
+    })
+  }
+  func nodes(_ calls: ListingCalls, max: Int = 160) -> Nodes { Nodes([el(0)], Listing(.inView, calls), max: max, within: Self.view) }
+  func fill(_ list: Int, _ n: Int, _ role: String = "AXRow", in x: CGFloat = 0) {
+    for i in 0..<n {
+      let f = CGRect(x: x, y: CGFloat(i) * 20, width: 200, height: 20), row = add(role, "File \(i)", f, in: list)
+      add("AXStaticText", "File \(i)", f, in: row)
+    }
+  }
+  func els(_ of: Range<Int>, in list: Int) -> AnyObject { nodes[list].kids[of].map(el) as CFArray }
+}
+
+private struct TreeSight: Sight {
+  let tree: Tree
+  var gone = false
+  func round(_ named: [Named], whole: Bool, check: () throws -> Void) throws -> Round {
+    if gone { throw Refused(.changed, "The window is gone.") }
+    let got = try gathered([Root(el: tree.el(0), clip: whole ? .infinite : Tree.view, first: false)], named, whole: whole, tree.calls, check: check)
+    return Round(place: Whereabouts(pid: 4242, windowId: 7, frame: Tree.view, bundleId: ""), seen: got.seen, complete: got.complete, page: got.page)
+  }
+  func reaches(_ s: Seen, _ place: Whereabouts) -> Bool { s.frame.intersects(Tree.view) }
+  func same(_ s: Seen, _ place: Whereabouts) -> Bool { true }
+  func bring(_ s: Seen) { try! bringIntoView(s.el, tree.far) {} }
+}
+
+private struct Answer { let hit: Seen?, refused: Refused?, took: UInt64 }
+private func find(_ name: String, kind: String? = "button", in sight: TreeSight, asked: UInt64? = nil, scroll: Bool = true) -> Answer {
+  var named: Json = ["name": name]
+  named["kind"] = kind
+  let from = nowNs()
+  do {
+    let hit = try searchWhole(try Wish(["named": named, "wait": 0, "scroll": scroll]), sight, asked: { _ in asked }) {}?.hits.first
+    return Answer(hit: hit, refused: nil, took: nowNs() - from)
+  } catch { return Answer(hit: nil, refused: error as? Refused, took: nowNs() - from) }
+}
+private func find(_ name: String, kind: String? = "button", in tree: Tree, asked: UInt64? = nil) -> Answer { find(name, kind: kind, in: TreeSight(tree: tree), asked: asked) }
+
+/// A list of 948 files of which 21 are in view, and a button below it.
+private func panel(_ role: String = "AXList", answers: String? = kAXVisibleChildrenAttribute, _ n: Int = 948) -> (tree: Tree, list: Int) {
+  let tree = Tree(), list = tree.add(role, "", CGRect(x: 0, y: 0, width: 300, height: 420))
+  tree.fill(list, n)
+  tree.add("AXButton", "Cancel", CGRect(x: 600, y: 550, width: 80, height: 20))
+  if let answers { tree.nodes[list].values[answers] = tree.els(0..<min(21, n), in: list) }
+  return (tree, list)
+}
+/// A page of `n` rows with a button in each, one more at the very end, and what `more` puts between.
+private func page(_ engine: Tree.Engine, _ n: Int, _ more: (Tree, Int) -> Void = { _, _ in }) -> (tree: Tree, area: Int) {
+  let tree = Tree(engine), bar = tree.add("AXGroup", "", CGRect(x: 0, y: 0, width: 800, height: 30))
+  tree.add("AXButton", "Reload", CGRect(x: 0, y: 0, width: 50, height: 20), in: bar)
+  let area = tree.add("AXWebArea", "Page", CGRect(x: 0, y: 0, width: 800, height: 2_000 + CGFloat(n) * 30), moves: true), table = tree.add("AXGroup", "", CGRect(x: 0, y: 40, width: 800, height: CGFloat(n) * 30), in: area)
+  for i in 0..<n {
+    let f = CGRect(x: 0, y: 40 + CGFloat(i) * 30, width: 400, height: 30), row = tree.add("AXGroup", "", f, in: table)
+    tree.add("AXStaticText", "Budi \(i)", f, in: row)
+    let button = tree.add("AXButton", "Pilih \(i)", f.offsetBy(dx: 400, dy: 0), in: row)
+    tree.add("AXStaticText", "Pilih \(i)", f.offsetBy(dx: 400, dy: 0), in: button)
+  }
+  more(tree, area)
+  tree.add("AXButton", "Paling bawah", CGRect(x: 0, y: 50 + CGFloat(n) * 30, width: 80, height: 20), in: area)
+  return (tree, area)
+}
+/// A frame as WebKit has it, with one more page in its own frame.
+private func framed(_ tree: Tree, _ area: Int) {
+  let box = CGRect(x: 0, y: 400, width: 300, height: 100), scroll = tree.add("AXScrollArea", "", box, in: area), inner = tree.add("AXWebArea", "Frame", box, in: scroll)
+  tree.add("AXButton", "Bayar", CGRect(x: 10, y: 410, width: 50, height: 20), in: inner)
+  let deep = tree.add("AXWebArea", "Deep", CGRect(x: 100, y: 420, width: 100, height: 50), in: tree.add("AXScrollArea", "", CGRect(x: 100, y: 420, width: 100, height: 50), in: inner))
+  tree.add("AXButton", "Terdalam", CGRect(x: 110, y: 430, width: 50, height: 20), in: deep)
+}
+/// Everything a look says, in its order.
+private func said(_ n: Nodes) -> [String] { (n.controls + n.labels).map { "\($0.e.role) \($0.name) \($0.e.frame!)" } }
+
+func listingTest() -> Never {
+  var out: Json = [:]
+  let second: UInt64 = 1_000_000_000
+
+  // 1 to 5: long lists.
+  for (role, attribute) in [("AXList", kAXVisibleChildrenAttribute), ("AXBrowser", kAXVisibleChildrenAttribute), ("AXTable", kAXVisibleRowsAttribute), ("AXOutline", kAXVisibleRowsAttribute)] {
+    let (tree, list) = panel(role, answers: attribute)
+    if attribute == kAXVisibleRowsAttribute {
+      tree.nodes[list].values[kAXRowsAttribute] = tree.els(0..<948, in: list)
+      tree.add("AXButton", "Date Modified", CGRect(x: 0, y: 0, width: 100, height: 20), in: list)
+    }
+    if role == "AXList" { tree.readUs = 3_500 } // about 4 ms each, as measured
+    let from = nowNs(), look = tree.nodes(tree.calls), took = nowNs() - from, cancel = find("cancel", in: tree)
+    out["1 \(role) of 948: what is in view, within a second"] = look.whole && took < second && look.labels.filter { $0.e.role == "AXRow" }.map(\.name) == (0..<21).map { "File \($0)" }
+      && look.controls.map(\.name) == ["Cancel"] + (attribute == kAXVisibleRowsAttribute ? ["Date Modified"] : [])
+    out["1 \(role) of 948: Cancel is the only one"] = cancel.hit?.name == "Cancel"
+    if role == "AXList" {
+      let old = tree.nodes(tree.plain)
+      out["1 without its answer the look says that something is missing"] = !old.whole
+      tree.nodes[list].values = [:]
+      let no = find("Cancel", in: tree).refused
+      out["1 not all read has its own word"] = no?.code == .ambiguous && no?.partly == true && no?.near?.count == 1
+    }
+  }
+  do {
+    let (tree, list) = panel()
+    let row = tree.nodes[list].kids[900], far = tree.add("AXButton", "Cancel", tree.frame(row), in: row)
+    out["3 one more far down in the list is none in view"] = find("Cancel", in: tree).hit.map { CFEqual($0.el, tree.el(far)) } == false
+    tree.add("AXButton", "Cancel", CGRect(x: 700, y: 550, width: 80, height: 20))
+    let two = find("Cancel", in: tree).refused
+    out["2 two in view"] = two?.code == .ambiguous && two?.partly == false && two?.near?.count == 2
+    for i in [901, 902] { tree.add("AXButton", "Open", tree.frame(tree.nodes[list].kids[i]), in: tree.nodes[list].kids[i]) }
+    let away = find("Open", in: tree).refused
+    out["3 two of a name, both out of view"] = away?.code == .ambiguous && tree.done.isEmpty
+  }
+  do {
+    let (tree, _) = panel("AXList", 30)
+    out["4 a list of 30 is read as before"] = said(tree.nodes(tree.calls)) == said(tree.nodes(tree.plain)) && !tree.asked.contains { $0.hasPrefix("AXVisible") }
+  }
+  for (what, rows) in [("an error", nil), ("none", 0..<0), ("rows out of view", 40..<60)] as [(String, Range<Int>?)] {
+    for role in ["AXList", "AXTable"] {
+      let (tree, list) = panel(role, answers: nil, 60)
+      if let rows { for name in [kAXVisibleRowsAttribute, kAXVisibleChildrenAttribute] { tree.nodes[list].values[name] = tree.els(rows, in: list) } }
+      let new = tree.nodes(tree.calls)
+      out["5 \(role) answers \(what): read as before"] = new.whole && said(new) == said(tree.nodes(tree.plain)) && new.labels.contains { $0.name == "File 20" }
+    }
+  }
+
+  // 6 to 8: web pages.
+  for engine in [Tree.Engine.chrome, .webKit] {
+    let (tree, _) = page(engine, 3_000)
+    let near = find("Pilih 5", in: tree), look = tree.nodes(tree.calls)
+    out["6 \(engine): a button in view among 3,000 rows"] = near.hit?.name == "Pilih 5" && near.took < second && look.whole && look.controls.map(\.name).contains("Pilih 5") && !look.controls.map(\.name).contains("Pilih 50")
+    tree.scrolls = true
+    let far = find("Paling bawah", in: tree)
+    out["6 \(engine): the last one comes into view and is judged there"] = far.hit.map { $0.name == "Paling bawah" && Tree.view.contains($0.frame) } == true && tree.done == ["AXScrollToVisible"] && far.took < 2 * second
+  }
+  do {
+    let (tree, area) = page(.chrome, 60)
+    tree.add("AXButton", "Hapus", CGRect(x: 0, y: 1_000, width: 50, height: 20), in: area)
+    tree.add("AXButton", "Hapus", CGRect(x: 0, y: 1_500, width: 50, height: 20), in: area)
+    let two = find("Hapus", in: tree).refused
+    out["6 two of a name far down a page"] = two?.code == .ambiguous && two?.partly == false
+    // Its name has two spaces, which the page's own search takes at their word.
+    tree.add("AXButton", "Rp  5.000", CGRect(x: 0, y: 1_600, width: 50, height: 20), in: area)
+    tree.scrolls = true
+    out["6 a name the page's search does not find is read for"] = find("Rp 5.000", in: tree).hit?.name == "Rp  5.000"
+  }
+  for engine in [Tree.Engine.chrome, .webKit] {
+    let (tree, _) = page(engine, 5, framed)
+    out["7 \(engine): what lies in frames"] = find("Bayar", in: tree).hit != nil && find("Terdalam", in: tree).hit != nil
+    out["7 \(engine): with frames the same as child after child"] = said(tree.nodes(tree.calls)) == said(tree.nodes(tree.plain))
+  }
+  do {
+    let (tree, _) = page(.none, 30, framed)
+    out["8 a page that does not know the question is read as before"] = tree.nodes(tree.calls).whole && said(tree.nodes(tree.calls)) == said(tree.nodes(tree.plain)) && find("Terdalam", in: tree).hit != nil
+  }
+
+  // 9: passwords.
+  for engine in [Tree.Engine.chrome, .webKit] {
+    let box = CGRect(x: 500, y: 500, width: 100, height: 20)
+    let (tree, _) = page(engine, 1_000) { $0.add("AXTextField", "Kata sandi", box, in: $1, subrole: kAXSecureTextFieldSubrole) }
+    let fields = SecureFields(calls: tree.calls)
+    fields.search([Tree.program], within: Tree.view)
+    out["9 \(engine): a password field after 3,000 others is blackened"] = fields.frames(secureInput: false, of: Tree.program) == [box]
+    out["9 \(engine): and named as one"] = find("Kata sandi", kind: "field", in: tree).hit?.secure == true
+    let (many, _) = page(engine, 0) { t, area in
+      t.add("AXTextField", "Kata sandi", box, in: area, subrole: kAXSecureTextFieldSubrole)
+      for i in 0..<2_600 { t.add("AXTextField", "Isi \(i)", box, in: area) }
+    }
+    let at = CGRect(x: 10, y: 10, width: 90, height: 20)
+    func unread(_ typing: Bool, focus subrole: String?) -> [CGRect]? {
+      let fields = SecureFields(calls: many.calls) { _ in subrole.map { Element(fake: many.el(0), role: "AXTextField", subrole: $0, name: "", frame: at, kids: [], enabled: true) } }
+      fields.search([Tree.program], within: Tree.view)
+      return fields.frames(secureInput: typing, of: Tree.program)
+    }
+    out["9 \(engine): not all searched while a password is typed: all of it is black"] = unread(true, focus: "") == nil && unread(true, focus: nil) == nil
+    out["9 \(engine): not all searched, but it is known where it is typed"] = unread(true, focus: kAXSecureTextFieldSubrole) == [box, at]
+    out["9 \(engine): not all searched and nobody types one: what was found is black"] = unread(false, focus: "") == [box]
+    let (without, _) = page(engine, 1_000)
+    let none = SecureFields(calls: without.calls)
+    none.search([Tree.program], within: Tree.view)
+    out["9 \(engine): a page without a field is not black"] = none.frames(secureInput: false, of: Tree.program) == []
+  }
+
+  // 10 and 11: a page that is not all there yet.
+  do {
+    let (tree, area) = page(.chrome, 5)
+    let check = tree.add("AXCheckBox", "Ingat saya", CGRect(x: 0, y: 300, width: 20, height: 20), in: area, values: [kAXValueAttribute: "" as CFString])
+    tree.add("AXIncrementor", "Hari", CGRect(x: 0, y: 330, width: 20, height: 20), in: area, values: [kAXMinValueAttribute: 1 as CFNumber, kAXMaxValueAttribute: 31 as CFNumber])
+    out["10 a look sees that a state is missing"] = tree.nodes(tree.calls).lacks
+    let asked = nowNs()
+    var looks = 0
+    let whole = try! untilWhole(asked: { _ in asked }, pause: { usleep(20_000); looks += 1; if looks == 5 { tree.nodes[check].values[kAXValueAttribute] = 0 as CFNumber } }, { tree.nodes(tree.calls) }, lacks: \.lacks)
+    out["10 a look waits for it, and no longer"] = !whole.lacks && looks == 5
+  }
+  do {
+    // A date part, not a checkbox: `find` reads the state of that one from macOS, which knows nothing of this tree.
+    let (tree, area) = page(.chrome, 5), day = tree.add("AXIncrementor", "Hari", CGRect(x: 0, y: 330, width: 20, height: 20), in: area, values: [kAXMinValueAttribute: 1 as CFNumber, kAXMaxValueAttribute: 31 as CFNumber])
+    let there = find("Hari", kind: nil, in: tree, asked: nowNs())
+    out["10 what has its state is not waited for"] = there.hit != nil && there.took < second / 2
+    tree.nodes[day].values = [:]
+    let first = find("Hari", kind: nil, in: tree, asked: nowNs() - 2_300_000_000), next = find("Hari", kind: nil, in: tree, asked: nowNs() - 2_700_000_000)
+    out["10 a find waits once, until 2.6 s after it was asked"] = first.hit != nil && first.took >= 290_000_000 && next.hit != nil && next.took < 200_000_000
+    let missing = find("Tidak ada", in: tree, asked: nowNs() - 2_300_000_000), again = find("Tidak ada", in: tree, asked: nowNs() - 2_700_000_000)
+    out["10 a name that is not there: one wait"] = missing.refused?.code == .notFound && missing.took >= 290_000_000 && again.refused?.code == .notFound && again.took < 250_000_000
+    out["10 a window without a page does not wait"] = find("Tidak ada", in: panel("AXList", 5).tree, asked: nowNs()).took < second / 2
+    let closed = find("Pilih 1", in: TreeSight(tree: tree, gone: true), asked: nowNs())
+    out["11 a window that closed says so at once"] = closed.refused?.code == .changed && closed.took < second / 2
+  }
+
+  // 12: pages of ordinary size.
+  for engine in [Tree.Engine.chrome, .webKit] {
+    let (tree, _) = page(engine, 40) { tree, area in
+      let nav = tree.add("AXList", "", CGRect(x: 500, y: 0, width: 300, height: 30), in: area)
+      for i in 0..<4 {
+        let f = CGRect(x: 500 + i * 60, y: 0, width: 50, height: 20), item = tree.add("AXGroup", "", f, in: nav), link = tree.add("AXLink", "Menu \(i)", f, in: item)
+        tree.add("AXStaticText", "Menu \(i)", f, in: link); tree.add("AXImage", "Ikon \(i)", f, in: link)
+      }
+      tree.add("AXTextField", "Cari", CGRect(x: 0, y: 35, width: 100, height: 20), in: area)
+      framed(tree, area)
+    }
+    let new = tree.nodes(tree.calls), old = tree.nodes(tree.plain)
+    out["12 \(engine): the same names in the same order"] = new.whole && old.whole && said(new) == said(old) && new.controls.count > 20
+    let names = try! ["Menu 1", "Pilih 3", "Cari"].map { try Named(["name": $0]) }, root = [Root(el: tree.el(0), clip: Tree.view, first: false)]
+    let a = try! gathered(root, names, whole: false, tree.calls) {}, b = try! gathered(root, names, whole: false, tree.plain) {}
+    out["12 \(engine): the same things for a find, each in the same one"] = a.complete && b.complete && a.seen.map { "\($0.role) \($0.name) \($0.frame) \($0.inside ?? -1)" } == b.seen.map { "\($0.role) \($0.name) \($0.frame) \($0.inside ?? -1)" }
+  }
+
+  // Far things in a program's own list.
+  do {
+    let tree = Tree(), area = tree.add("AXScrollArea", "", CGRect(x: 0, y: 0, width: 300, height: 400)), list = tree.add("AXTable", "", CGRect(x: 0, y: 0, width: 300, height: 2_000), in: area, moves: true)
+    tree.fill(list, 100)
+    let bar = tree.add("AXScrollBar", "", CGRect(x: 290, y: 0, width: 10, height: 400), in: area, values: [kAXValueAttribute: 0.0 as CFNumber, "hidden": 1_600 as CFNumber])
+    tree.nodes[area].values[kAXVerticalScrollBarAttribute] = tree.el(bar)
+    let row = find("File 70", kind: "row", in: tree)
+    out["far: the bar brings a row, which is judged where it lies then"] = row.hit.map { CGRect(x: 0, y: 0, width: 300, height: 400).contains($0.frame) } == true && tree.done == ["AXScrollToVisible", kAXValueAttribute]
+    // A bar that hardly moves anything.
+    tree.scrolled = 0; tree.done = []; tree.nodes[bar].values = [kAXValueAttribute: 0.0 as CFNumber, "hidden": 1 as CFNumber]
+    try! bringIntoView(tree.el(tree.nodes[list].kids[70]), tree.far) {}
+    out["far: ten moves at most"] = (2...11).contains(tree.done.count)
+    var stops = 0
+    tree.done = []
+    let ended = Result { try bringIntoView(tree.el(tree.nodes[list].kids[70]), tree.far) { stops += 1; throw Refused(.stopped, "") } }
+    out["far: the brake is asked first"] = stops == 1 && tree.done.isEmpty && (try? ended.get()) == nil
+  }
+  /// A scroll area with its bar; `hidden`: how far that one really goes.
+  func scroller(_ hidden: Int) -> (tree: Tree, area: Int) {
+    let tree = Tree(), area = tree.add("AXScrollArea", "", CGRect(x: 0, y: 0, width: 300, height: 400))
+    let bar = tree.add("AXScrollBar", "", CGRect(x: 290, y: 0, width: 10, height: 400), in: area, values: [kAXValueAttribute: 0.0 as CFNumber, "hidden": hidden as CFNumber])
+    tree.nodes[area].values[kAXVerticalScrollBarAttribute] = tree.el(bar)
+    return (tree, area)
+  }
+  func lines(_ n: Int, _ tree: Tree, in area: Int) { for i in 0..<n { tree.add("AXStaticText", "File \(i)", CGRect(x: 0, y: i * 20, width: 200, height: 20), in: area, moves: true) } }
+  func length(_ tree: Tree, _ area: Int) -> (Double?, reads: Int) {
+    var reads = 0
+    let long = contentLength(of: tree.el(area), vertical: true, value: tree.far.value) { reads += 1; return tree.far.frame($0) }
+    return (long, reads)
+  }
+  func comes(_ tree: Tree) -> Bool {
+    let hit = find("File 70", kind: "text", in: tree).hit
+    return hit.map { CGRect(x: 0, y: 0, width: 300, height: 400).contains($0.frame) } == true && (1...3).contains(tree.done.filter { $0 == kAXValueAttribute }.count)
+  }
+  do {
+    let (tree, area) = scroller(1_600)
+    lines(100, tree, in: area)
+    out["far: lines that lie in the scroll area itself"] = length(tree, area).0 == 2_000 && comes(tree)
+    let (many, all) = scroller(9_600)
+    lines(500, many, in: all)
+    let long = length(many, all)
+    out["far: of many lines only both ends are read"] = long.0 == 10_000 && long.reads <= 200
+    let (one, only) = scroller(1_600)
+    lines(100, one, in: one.add("AXGroup", "", CGRect(x: 0, y: 0, width: 300, height: 2_000), in: only, moves: true))
+    out["far: one tall child"] = length(one, only).0 == 2_000 && comes(one)
+    // The view of what is shown, not of all that is there.
+    let (short, view) = scroller(1_600)
+    lines(100, short, in: short.add("AXGroup", "", CGRect(x: 0, y: 0, width: 300, height: 400), in: view))
+    out["far: children that do not tell the length"] = length(short, view).0 == 400 && comes(short)
+  }
+  print(String(decoding: try! JSONSerialization.data(withJSONObject: out, options: .sortedKeys), as: UTF8.self))
+  exit(0)
+}

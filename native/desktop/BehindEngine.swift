@@ -5,8 +5,6 @@ import Carbon.HIToolbox
 
 /// How long a program may take to show that a field has the keys or a text is selected.
 private let showsNs: UInt64 = 300_000_000
-/// How long after it was asked for its whole tree a Chrome-like program may take to say what can be pressed. It gives itself 2 seconds.
-private let wholeTreeNs: UInt64 = 2_600_000_000
 private let cannotScroll = Refused(.notFound, "This can't be scrolled from behind. Leave out --behind.")
 private let cannotScrollPage = Refused(.notFound, "A web page can't be scrolled from behind. Use `claude-manager browser` for the page, or leave out --behind in this window.")
 
@@ -136,13 +134,11 @@ final class BehindEngine: Background {
   }
 
   private func act(_ action: String, _ missing: String, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
-    while true {
+    let offers = try untilWhole(asked: { _ in aim.web && !began ? calls.asked(aim.pid) : nil }, pause: { try pause(50, deadlineNs); calls.fresh(aim.pid, aim.el) }, {
       guard let offered = calls.actions(aim.el) else { throw noAnswer }
-      if offered.contains(action) { break }
-      guard aim.web, let asked = calls.asked(aim.pid), nowNs() < asked + wholeTreeNs else { throw Refused(.notFound, missing) }
-      try pause(50, deadlineNs)
-      calls.fresh(aim.pid, aim.el)
-    }
+      return offered.contains(action)
+    }, lacks: { !$0 })
+    guard offers else { throw Refused(.notFound, missing) }
     try still()
     return try left(deadlineNs) { calls.act(aim.el, action) }
   }

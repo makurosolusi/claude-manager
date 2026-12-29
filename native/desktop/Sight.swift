@@ -9,11 +9,18 @@ protocol Sight {
   func reaches(_ s: Seen, _ place: Whereabouts) -> Bool
   /// Still the same name, place and state, in the same window.
   func same(_ s: Seen, _ place: Whereabouts) -> Bool
-  /// macOS's own "scroll to visible".
+  /// Scrolls it into view; whether that worked shows in the next round.
   func bring(_ s: Seen)
 }
 
-private func pause(_ ms: UInt64, _ check: () throws -> Void) throws {
+extension Refused {
+  private static let notAllRead = "Not all of the window could be read, so there may be another one."
+  static func partly(_ near: [Seen]) -> Refused { Refused(.ambiguous, notAllRead, near: near.prefix(8).map(\.near)) }
+  /// `ambiguous` only since not all could be read, not since there are two.
+  var partly: Bool { code == .ambiguous && message == Self.notAllRead }
+}
+
+func pause(_ ms: UInt64, _ check: () throws -> Void) throws {
   let end = nowNs() + ms * 1_000_000
   repeat { try check(); usleep(2_000) } while nowNs() < end
 }
@@ -32,7 +39,7 @@ private func choose(_ n: Named, any: Bool, _ round: Round, brought: AXUIElement?
   }
   if hits.isEmpty { return .no(Refused(.notFound, "Nothing with this name is there.", near: nearby(n, round.seen))) }
   // There may be a second one in the part nobody saw.
-  if !round.complete && !oneIsEnough { return no(.ambiguous, "Not all of the window could be read, so there may be another one.", hits) }
+  if !round.complete && !oneIsEnough { return .no(.partly(hits)) }
   var open: [Seen] = []
   for h in hits {
     try check()
@@ -61,18 +68,36 @@ private func away(_ n: Named, _ round: Round, _ why: Reason, _ wide: inout UInt6
   guard why == .notFound, here.isEmpty, wide == 0 || (nowNs() < end && nowNs() - wide > 500_000_000) else { return nil }
   let whole = try sight.round([n], whole: true, check: check), all = matches(n, whole.seen), at = (n.nth ?? 1) - 1
   wide = nowNs()
-  if !all.isEmpty && (!whole.complete || (all.count > 1 && n.nth == nil)) { throw Refused(.ambiguous, "More than one has this name.", near: all.prefix(8).map(\.near)) }
+  if all.count > 1 && n.nth == nil { throw Refused(.ambiguous, "More than one has this name.", near: all.prefix(8).map(\.near)) }
+  if !all.isEmpty && !whole.complete { throw Refused.partly(all) }
   return at < all.count ? all[at] : nil
 }
 
+typealias Found = (place: Whereabouts, hits: [Seen])
+/// The same, and once more when a page may only not have told all of itself yet. Nothing is pressed here, so nothing was before.
+func searchWhole(_ wish: Wish, _ sight: Sight, asked: (pid_t) -> UInt64?, check: () throws -> Void) throws -> Found? {
+  var page: pid_t?, wait = wish.wait
+  let found: Result<Found?, Error> = try untilWhole(asked: { _ in page.flatMap(asked) }, pause: { try pause(100, check) }, {
+    defer { wait = 0 }
+    return Result { try search(wish, sight, wait: wait, saw: { page = $0.page ? $0.place.pid : nil }, check: check) }
+  }, lacks: {
+    switch $0 {
+    case let .success(found): return found?.hits.contains(where: \.lacks) == true
+    case let .failure(e): return !wish.gone && [.notFound, .ambiguous, .covered, .disabled].contains((e as? Refused)?.code)
+    }
+  })
+  return try found.get()
+}
+
 /// Looks again and again until each name means exactly one element; nil when something was to be gone and is.
-func search(_ wish: Wish, _ sight: Sight, check: () throws -> Void) throws -> (place: Whereabouts, hits: [Seen])? {
-  var end = nowNs() + UInt64(wish.wait) * 1_000_000, wide: UInt64 = 0, brought = [AXUIElement?](repeating: nil, count: wish.named.count), missing = 0
+func search(_ wish: Wish, _ sight: Sight, wait: Int? = nil, saw: (Round) -> Void = { _ in }, check: () throws -> Void) throws -> Found? {
+  var end = nowNs() + UInt64(wait ?? wish.wait) * 1_000_000, wide: UInt64 = 0, brought = [AXUIElement?](repeating: nil, count: wish.named.count), missing = 0
   while true {
     var why = Refused(.changed, "It is still there.") // these words are STILL_THERE in src/server/desktop.step.ts
     try check()
     do {
       let round = try sight.round(wish.named, whole: false, check: check)
+      saw(round)
       if let pid = wish.pid, pid != Int(round.place.pid) { throw Refused(.otherApp, "Another app is in front.", near: []) }
       if wish.gone {
         missing = round.complete && matches(wish.named[0], round.seen).count < wish.named[0].nth ?? 1 ? missing + 1 : 0
@@ -111,36 +136,52 @@ func search(_ wish: Wish, _ sight: Sight, check: () throws -> Void) throws -> (p
 struct Root { let el: AXUIElement, clip: CGRect, first: Bool }
 let findLimit = 2_500, findMs: UInt64 = 1_200
 
-func gather(_ roots: [Root], _ named: [Named], limit: Int = findLimit, ms: UInt64 = findMs, read: (AXUIElement) -> Element?, check: () throws -> Void) throws -> (seen: [Seen], complete: Bool) {
-  var queue = roots.map { (el: $0.el, clip: $0.clip, first: $0.first, inside: Int?.none) }, at = 0, seen: [Seen] = []
+func gather(_ roots: [Root], _ named: [Named], limit: Int = findLimit, ms: UInt64 = findMs, listing: Listing, check: () throws -> Void) throws -> (seen: [Seen], complete: Bool) {
+  /// `row`: of a long list far away. What lies in the rows is read after all else.
+  typealias Next = (el: AXUIElement, clip: CGRect, first: Bool, inside: Int?, row: Bool)
+  var queue: [Next] = roots.map { ($0.el, $0.clip, $0.first, nil, false) }, later: [Next] = [], at = 0, seen: [Seen] = []
   let end = nowNs() + ms * 1_000_000, late = Late.count
-  while at < queue.count {
+  while at < queue.count || !later.isEmpty {
     if at >= limit || nowNs() > end { return (seen, false) }
     try check()
+    if at == queue.count { queue += later; later = [] }
     var next = queue[at]; at += 1
-    guard let e = read(next.el) else { continue }
+    guard let e = listing.calls.read(next.el) else { continue }
     // A menu hangs out of its window, and its items are not parts of what opened it.
     if e.role == kAXMenuRole { next.clip = .infinite; next.inside = nil; next.first = true }
     if e.role == kAXSheetRole { next.first = true }
     let f = e.frame ?? .zero, drawn = f.width > 0 && f.height > 0
-    if drawn && !f.intersects(next.clip) { continue }
-    if f.width > 1, f.height > 1, named.contains(where: { $0.fits(e.role, e.subrole) }) {
-      seen.append(Seen(el: e.el, role: e.role, subrole: e.subrole, name: e.name(), frame: f, secure: e.secure, enabled: e.enabled, on: e.on, inside: next.inside, first: next.first))
+    let away = drawn && !f.intersects(next.clip)
+    if away && !listing.holds(e.el) { continue }
+    if !away, f.width > 1, f.height > 1, named.contains(where: { $0.fits(e.role, e.subrole) }) {
+      seen.append(Seen(el: e.el, role: e.role, subrole: e.subrole, name: e.name(), frame: f, secure: e.secure, enabled: e.enabled, on: e.on, inside: next.inside, first: next.first, lacks: listing.lacksState(e)))
       next.inside = seen.count - 1
     }
     if e.role == kAXScrollAreaRole && drawn && !next.clip.isInfinite { next.clip = next.clip.intersection(f) }
     // The items of a closed menu are in the tree too.
     if e.role == kAXMenuBarItemRole || (e.role == kAXMenuItemRole && boolean(axValue(e.el, kAXSelectedAttribute)) != true) { continue }
-    queue += e.kids.map { ($0, next.clip, next.first, next.inside) }
+    let rows = listing.isLongFar(e), kids: [Next] = listing.kids(e, within: next.clip).map { ($0, next.clip, next.first, next.inside, rows) }
+    if next.row { later += kids } else { queue += kids }
   }
-  return (seen, Late.count == late) // what did not answer may hold anything
+  return (seen, Late.count == late && !listing.cut) // what did not answer may hold anything
 }
 
 /// The context menu that is open: not part of the window, but it has the focus.
 func openMenu(_ pid: pid_t? = nil) -> AXUIElement? { focused(pid).map { ancestors($0, max: 8) }?.last { axValue($0, kAXRoleAttribute) as? String == kAXMenuRole } }
 
+/// `whole`: also what is scrolled away. A page is asked for the names themselves then.
+func gathered(_ roots: [Root], _ named: [Named], whole: Bool, _ calls: ListingCalls = .macOS, check: () throws -> Void) throws -> (seen: [Seen], complete: Bool, page: Bool) {
+  let listing = Listing(whole ? .named(named.map(\.name)) : .inView, calls), got = try gather(roots, named, listing: listing, check: check)
+  // A name can be made of several texts, or have other spaces: the page's own search does not find that.
+  if listing.byName && !named.allSatisfy({ !matches($0, got.seen).isEmpty }) {
+    let all = try gather(roots, named, listing: Listing(.named([]), calls), check: check)
+    return (all.seen, all.complete, listing.sawPage)
+  }
+  return (got.seen, got.complete, listing.sawPage)
+}
+
 struct ScreenSight: Sight {
-  let pin: Pin?, prepare: (Front) throws -> Void, reach: (Seen, Whereabouts) -> Bool
+  let pin: Pin?, prepare: (Front) throws -> Void, may: () throws -> Void, reach: (Seen, Whereabouts) -> Bool
 
   func round(_ named: [Named], whole: Bool, check: () throws -> Void) throws -> Round {
     let front = try Front(pin)
@@ -152,13 +193,13 @@ struct ScreenSight: Sight {
     let top = named.contains { $0.kind == .menu } ? bar.map { axElements(axValue($0, kAXChildrenAttribute)) } ?? [] : []
     let roots = ([openMenu(pin?.pid)].compactMap { $0 } + pulled).map { Root(el: $0, clip: .infinite, first: true) }
       + [Root(el: front.window, clip: area, first: false)] + top.map { Root(el: $0, clip: .infinite, first: false) }
-    let (seen, complete) = try gather(roots, named, read: Element.init, check: check)
-    return Round(place: Whereabouts(pid: front.pid, windowId: front.id, frame: front.frame, bundleId: front.bundleId), seen: seen, complete: complete)
+    let got = try gathered(roots, named, whole: whole, check: check)
+    return Round(place: Whereabouts(pid: front.pid, windowId: front.id, frame: front.frame, bundleId: front.bundleId), seen: got.seen, complete: got.complete, page: got.page)
   }
   func reaches(_ s: Seen, _ place: Whereabouts) -> Bool { reach(s, place) }
   func same(_ s: Seen, _ place: Whereabouts) -> Bool {
     guard let front = try? Front(pin), front.id == place.windowId, near(front.frame, place.frame), let e = Element(s.el), let f = e.frame else { return false }
     return e.role == s.role && e.name() == s.name && e.enabled == s.enabled && near(f, s.frame)
   }
-  func bring(_ s: Seen) { AXUIElementPerformAction(s.el, "AXScrollToVisible" as CFString) } // whether it worked shows in the next round
+  func bring(_ s: Seen) { try? bringIntoView(s.el, may: may) } // it throws only what `may` says, and the next round asks that first
 }

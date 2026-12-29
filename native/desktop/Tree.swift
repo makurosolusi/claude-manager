@@ -97,21 +97,22 @@ let fieldRoles: Set<String> = [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRol
 let pressable: Set<String> = [kAXButtonRole, "AXLink", kAXCheckBoxRole, kAXRadioButtonRole, kAXPopUpButtonRole, kAXMenuButtonRole, kAXMenuItemRole, kAXMenuBarItemRole,
                               kAXDisclosureTriangleRole, kAXComboBoxRole, kAXIncrementorRole, kAXSliderRole, "AXSwitch", "AXTab", kAXColorWellRole]
 
-/// Visits elements level by level; `visit` returns false to end. True when nothing was left out.
+/// Visits elements level by level; `visit` returns false to end. True when nothing was left out. `listing` says what to read in long lists and pages.
 @discardableResult
-func walk(_ roots: [AXUIElement], limit: Int, ms: UInt64, within: CGRect? = nil, _ visit: (Element) -> Bool) -> Bool {
+func walk(_ roots: [AXUIElement], limit: Int, ms: UInt64, within: CGRect? = nil, listing: Listing? = nil, _ visit: (Element) -> Bool) -> Bool {
   var queue = roots, at = 0
   let end = nowNs() + ms * 1_000_000
   while at < queue.count {
     if at >= limit || nowNs() > end { return false }
     let next = queue[at]; at += 1
-    guard let e = Element(next) else { continue }
+    guard let e = listing == nil ? Element(next) : listing!.calls.read(next) else { continue }
     // Rows that are scrolled away are not on the screen; menus hang out of their window.
-    if let within, let f = e.frame, f.width > 0, f.height > 0, !f.intersects(within), e.role != kAXMenuRole { continue }
-    if !visit(e) { return false }
-    queue += e.kids
+    let away = within.flatMap { area in e.frame.map { $0.width > 0 && $0.height > 0 && !$0.intersects(area) && e.role != kAXMenuRole } } == true
+    if away && listing?.holds(next) != true { continue }
+    if !away && !visit(e) { return false }
+    queue += listing?.kids(e, within: within ?? .infinite) ?? e.kids
   }
-  return true
+  return listing?.cut != true
 }
 
 /// The element and what it lies in, innermost first.
@@ -335,22 +336,27 @@ func pagePart(_ el: AXUIElement) -> PagePart? {
 /// The password fields on the screen. The search is slow, so for the same programs and no larger an area it runs at most once a second;
 /// where the fields are is read anew each time.
 final class SecureFields {
-  private var fields: [AXUIElement] = [], at: UInt64 = 0, of: [pid_t] = [], over = CGRect.null
+  private let calls: ListingCalls, focus: (pid_t?) -> Element?
+  private var fields: [AXUIElement] = [], at: UInt64 = 0, of: [pid_t] = [], over = CGRect.null, unread = false
+  init(calls: ListingCalls = .macOS, focus: @escaping (pid_t?) -> Element? = { focused($0).flatMap(Element.init) }) { self.calls = calls; self.focus = focus }
   func isDue(_ pids: [pid_t], within: CGRect) -> Bool { at == 0 || pids != of || !over.contains(within) || nowNs() - at > 1_000_000_000 }
   func search(_ pids: [pid_t], within: CGRect) {
     guard isDue(pids, within: within) else { return }
-    var found: [AXUIElement] = []
+    var found: [AXUIElement] = [], cut = false
     let end = nowNs() + 900_000_000
     for pid in pids where nowNs() < end {
-      let roots = axValue(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AnyObject] ?? []
-      walk(roots.compactMap { axElement($0) }, limit: 2500, ms: (end - min(end, nowNs())) / 1_000_000, within: within) { if $0.secure { found.append($0.el) }; return true }
+      let roots = axElements(calls.value(AXUIElementCreateApplication(pid), kAXWindowsAttribute))
+      let whole = walk(roots, limit: 2500, ms: (end - min(end, nowNs())) / 1_000_000, within: within, listing: Listing(.fields, calls)) { if $0.secure { found.append($0.el) }; return true }
+      if !whole && pid == pids[0] { cut = true } // the others lie behind the first one
     }
-    fields = found; of = pids; over = within; at = nowNs()
+    fields = found; of = pids; over = within; at = nowNs(); unread = cut
   }
   /// Where they are now. Nil: a password is being typed somewhere we cannot find, so the whole picture must be black.
   /// `pid`: the program looked at when it need not be in front.
   func frames(secureInput: Bool, of pid: pid_t? = nil) -> [CGRect]? {
-    let focus = focused(pid).flatMap(Element.init), out = fields.compactMap { axFrame($0) }
+    let focus = focus(pid), out = fields.compactMap { calls.frame($0) }
+    // It may be typed in the part that was not searched, so a focus that is no password field does not tell where.
+    if unread && secureInput && focus?.secure != true { return nil }
     guard secureInput || focus?.secure == true else { return out }
     guard let f = focus?.frame, f.width > 0, f.height > 0 else { return nil }
     return out + [f]
