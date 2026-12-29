@@ -47,22 +47,17 @@ final class StillText: NSTextView {
 
 // MARK: values
 
-final class StillPopUp: NSPopUpButtonCell {
-  var still = false
-  override func select(_ item: NSMenuItem?) { if !still { super.select(item) } }
-  override func selectItem(at index: Int) { if !still { super.selectItem(at: index) } }
-}
-
-@MainActor private func popUp(_ name: String, _ choices: [String], _ start: String, still: Bool = false) -> Maker {
+/// One that refuses puts the old item back in its own action, as real programs do.
+@MainActor private func popUp(_ name: String, _ choices: [String], _ start: String, refuses: Bool = false) -> Maker {
   { s in
-    let list = NSPopUpButton(), cell = StillPopUp(textCell: "", pullsDown: false)
-    list.cell = cell
+    let list = NSPopUpButton()
     list.addItems(withTitles: choices)
     list.selectItem(withTitle: start)
-    cell.still = still
     list.setAccessibilityLabel(name)
     s.known["picked"] = start
-    wire(s, list) { [unowned list] in s.changed("picked", list.titleOfSelectedItem ?? "") }
+    wire(s, list) { [unowned list] in
+      if refuses { list.selectItem(withTitle: start) } else { s.changed("picked", list.titleOfSelectedItem ?? "") }
+    }
     return column(row(label(name), list))
   }
 }
@@ -233,7 +228,7 @@ final class Trips: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
 @MainActor let appKitControls: [String: Maker] = [
   "text-select": notes(), "text-select-long": notes(), "text-select-dead": notes(still: true),
   "text-caret": notes(), "text-caret-before": notes(), "text-replace": notes(), "key-caret": notes(), "key-mark": notes(),
-  "pick": popUp("Colour", ["Red", "Green", "Blue"], "Green"), "pick-dead": popUp("Colour", ["Red", "Green", "Blue"], "Green", still: true),
+  "pick": popUp("Colour", ["Red", "Green", "Blue"], "Green"), "pick-dead": popUp("Colour", ["Red", "Green", "Blue"], "Green", refuses: true),
   "pick-long": popUp("Town", (1...60).map { "Town \($0)" }, "Town 1"),
   "set-slider": sliding(still: false), "set-slider-dead": sliding(still: true),
   "set-stepper": { s in

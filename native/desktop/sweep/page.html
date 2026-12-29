@@ -119,7 +119,7 @@
     marking(box.querySelector("textarea"));
     return [box];
   }
-  /** Tells what is marked in the area, whoever marks it. */
+  /** Tells what is marked in the area, whoever marks it. By a timer too: WebKit sends no event for a mark by Accessibility. */
   function marking(area, told = (t) => t) {
     let was = "";
     const look = () => {
@@ -129,6 +129,7 @@
     };
     document.addEventListener("selectionchange", look);
     area.addEventListener("select", look);
+    setInterval(look, 50);
     return area;
   }
   function chooser(name, choices, start) {

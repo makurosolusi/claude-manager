@@ -34,11 +34,7 @@ extension Check {
     switch verb {
     case "select", "caret":
       guard let text = main({ self.writer(name) }), let notes = reach(name, [kAXTextAreaRole]) else { throw missing }
-      let part = main { () -> CFRange in
-        let all = text.string as NSString, from = all.range(of: names[1])
-        if verb == "caret" { return CFRange(location: step.contains("\" after \"") ? NSMaxRange(from) : from.location, length: 0) }
-        return CFRange(location: from.location, length: NSMaxRange(all.range(of: names.last!)) - from.location)
-      }
+      let part = part(of: main { text.string } as NSString, step, verb, names)
       if ["text-select", "text-select-dead"].contains(id) {
         // Over two lines with the mouse first: that the living one marks them says that the dead one was really asked.
         drag(main { let box = text.window!.convertToScreen(text.convert(text.bounds, to: nil)); return (NSPoint(x: box.minX + 40, y: box.maxY - 8), NSPoint(x: box.minX + 200, y: box.maxY - 24)) })
@@ -54,7 +50,7 @@ extension Check {
       if id == "set-slider" {
         // By its knob first: that the living one moves says that the dead one was really dragged.
         try slide(0.2)
-        if main({ control.read(kAXValueAttribute) as? Double }).map({ abs($0 - 20) < 1 }) != true { throw Verdict.wrong("the knob does not move") }
+        if !until(1, { main { control.read(kAXValueAttribute) as? Double }.map { abs($0 - 20) < 1 } == true }) { throw Verdict.wrong("the knob does not move") }
       }
       let written = main { control.set(kAXValueAttribute, date.map { $0 as NSDate } ?? amount! as NSNumber) }
       if !written, let amount, id == "set-stepper" {
@@ -72,11 +68,7 @@ extension Check {
       try slide(0.5)
       try still("the knob")
     case "pick" where names.count == 2 && !["rows-far", "crowd-far"].contains(id):
-      guard let list = main({ self.sweep.stage!.window.contentView.flatMap { self.first(NSPopUpButton.self, in: $0) } }) else { throw missing }
-      let before = main { list.titleOfSelectedItem }
-      fire { list.menu.map { $0.performActionForItem(at: $0.indexOfItem(withTitle: names[1])) } }
-      let now = main { list.titleOfSelectedItem }
-      if (now == before) != (id == "pick-dead") { throw Verdict.wrong("it shows \(now ?? "nothing")") }
+      try choose(names[1], in: name, dead: id == "pick-dead")
     case "pick": try mark(Array(names.dropFirst()))
     // Not by the mouse: behind other programs a table takes no click from inside.
     case "click row": try mark(names)
@@ -121,6 +113,70 @@ extension Check {
     var found: Reach?
     _ = until(2) { found = main { self.window?.find(name, roles) }; return found != nil }
     return found
+  }
+
+  /// Opens the pop-up and presses the item, as a program outside does it. The item acts only once the menu has closed.
+  private func choose(_ item: String, in name: String, dead: Bool = false) throws {
+    guard let list = reach(name, [kAXPopUpButtonRole]) else { throw Verdict.wrong("no \"\(name)\"") }
+    func shown() -> String { main { list.read(kAXValueAttribute) as? String ?? "" } }
+    let before = shown()
+    fire { AXUIElementPerformAction(list.el, kAXPressAction as CFString) }
+    var there: Reach?
+    guard until(2, { there = main { list.find(item, [kAXMenuItemRole]) }; return there != nil }), let there else { throw Verdict.wrong("no menu with \"\(item)\"") }
+    pause(0.1)
+    fire { AXUIElementPerformAction(there.el, kAXPressAction as CFString) }
+    pause(1)
+    if shown() != (dead ? before : item) { throw Verdict.wrong("it shows \(shown())") }
+    guard dead else { return }
+    // The other ways to the same item: the choice of the menu itself, which mouse and keyboard end in, and a written value.
+    let atOnce = main { () -> String? in
+      let button = self.first(NSPopUpButton.self, in: self.sweep.stage!.window.contentView!)!, menu = button.menu!
+      menu.performActionForItem(at: menu.indexOfItem(withTitle: item))
+      defer { _ = AXUIElementSetAttributeValue(list.el, kAXValueAttribute as CFString, item as NSString) }
+      return button.titleOfSelectedItem
+    }
+    // Before the loop goes round once more: nobody may see the refused one.
+    if atOnce != before { throw Verdict.wrong("it shows \(atOnce ?? "nothing") for a moment") }
+    pause(0.5)
+    if shown() != before { throw Verdict.wrong("it shows \(shown()) in the end") }
+  }
+
+  /// The steps in the page that a program outside does by a write to Accessibility and that need no key: WebKit does not tell
+  /// the page of each of them. Answers false for every other step.
+  func pageReach(_ step: String, _ verb: String, _ names: [String], _ id: String) throws -> Bool {
+    // A date takes no write in a page, and its menus do not open from inside.
+    guard ["select", "caret", "fill"].contains(verb) || ["set-slider", "set-number"].contains(id) else { return false }
+    let name = names[0]
+    guard let it = reach(name, [kAXTextAreaRole, kAXTextFieldRole, kAXSliderRole, kAXIncrementorRole]) else { throw Verdict.wrong("no \"\(name)\" for Accessibility") }
+    // Without the focus a page takes the write and changes nothing.
+    _ = main { it.set(kAXFocusedAttribute, true as NSNumber) }
+    pause(0.1)
+    switch verb {
+    case "select", "caret":
+      let part = part(of: main { it.read(kAXValueAttribute) as? String ?? "" } as NSString, step, verb, names)
+      guard main({ var part = part; return it.set(kAXSelectedTextRangeAttribute, AXValueCreate(.cfRange, &part)!) }) else { throw Verdict.wrong("\"\(name)\" takes no write") }
+      pause(0.2)
+      if verb == "caret" { return true }
+      // An event that comes after all must not tell the same mark again.
+      _ = script("document.dispatchEvent(new Event('selectionchange'))")
+      pause(0.2)
+      if told().components(separatedBy: "marked=").count != 2 { throw Verdict.wrong("one mark, journal \(told())") }
+      return true
+    case "set" where id == "set-slider":
+      let value = Double(step.split(separator: " ").last!.dropLast())!
+      for _ in 0..<20 where main({ (it.read(kAXValueAttribute) as? NSNumber)?.doubleValue ?? value }) < value {
+        _ = main { AXUIElementPerformAction(it.el, kAXIncrementAction as CFString) }
+        pause(0.05)
+      }
+      return true
+    default: return main { it.set(kAXValueAttribute, (verb == "fill" ? names[1] : String(step.split(separator: " ").last!)) as NSString) }
+    }
+  }
+
+  private func part(of all: NSString, _ step: String, _ verb: String, _ names: [String]) -> CFRange {
+    let from = all.range(of: names[1])
+    if verb == "caret" { return CFRange(location: step.contains("\" after \"") ? NSMaxRange(from) : from.location, length: 0) }
+    return CFRange(location: from.location, length: NSMaxRange(all.range(of: names.last!)) - from.location)
   }
 
   /// Marks these rows and no other, all in one write.

@@ -384,7 +384,7 @@ final class Check: @unchecked Sendable {
     let (verb, names, nth) = parts(step)
     let args = String(data: try! JSONSerialization.data(withJSONObject: [verb, names, nth, step]), encoding: .utf8)!
     if verb.hasPrefix("wait") { return }
-    if try handStep(verb, names, id, "webkit") { return }
+    if try handStep(verb, names, id, "webkit") || pageReach(step, verb, names, id) { return }
     if ["key tab", "key enter"].contains(verb) { throw Verdict.skipped("\(verb) needs a real key in the page") }
     if ["hover", "drag"].contains(verb) { throw Verdict.skipped("\(verb) needs the real pointer") }
     // What a key would do to the text is done by the page's own editing commands: they say `input` and `selectionchange` as a key does.
