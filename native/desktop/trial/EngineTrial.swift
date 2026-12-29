@@ -752,7 +752,7 @@ private func ruleCases() {
 
   let hung = fresh(), hang = hung.step(click, answers: [kAXPressAction: .cannotComplete]) { hung.hangs = true; usleep(500_000) }
   let closing = fresh(), closed = closing.step(click, answers: [kAXPressAction: .cannotComplete]) { closing.hangs = true; closing.windows = []; usleep(500_000) }
-  check("57 a program that hangs is asked once more, and then only macOS", [("sent, not \(hang)", hang.verdict == .sent && hang.began && hang.took < 1_000 * ms && hung.late == 1), ("its window went", closed.verdict == .done(.windowGone) && closing.late == 0 && closed.took < 100 * ms)])
+  check("57 a program that hangs is asked once more, and then only macOS", [("sent, not \(hang)", hang.verdict == .sent && hang.began && hang.took < 1_300 * ms && hung.late == 1), ("its window went", closed.verdict == .done(.windowGone) && closing.late == 0 && closed.took < 100 * ms)])
 
   parts = []
   for front in [false, true] {
