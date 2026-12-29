@@ -113,6 +113,13 @@ export function createRecognizer(deps: Partial<AsrDeps> = {}): Recognizer {
     };
   }
 
+  /** For who does not wait for a download. */
+  function takeReady(set: LocalSet) {
+    const files = d.readyFiles(set);
+    if (!files) throw new EngineError(503, "The files for listening on this computer are not here yet.");
+    return take(set, files);
+  }
+
   async function listen(set: LocalSet, code: string, files: Record<string, string>, sound: Float32Array, context: string, signal: AbortSignal): Promise<string> {
     const held = take(set, files);
     let text = "";
@@ -163,9 +170,7 @@ export function createRecognizer(deps: Partial<AsrDeps> = {}): Recognizer {
     },
     async live({ language, prompt }, onWords) {
       const { set, code } = placeOf(language);
-      const files = d.readyFiles(set);
-      if (!files) throw new EngineError(503, "The files for listening on this computer are not here yet.");
-      const held = take(set, files);
+      const held = takeReady(set);
       try {
         const model = await held.model;
         return createLive({ start: () => model.live(code, contextOf(prompt)), ...held }, onWords);
@@ -173,6 +178,17 @@ export function createRecognizer(deps: Partial<AsrDeps> = {}): Recognizer {
         held.broken();
         held.release();
         throw err;
+      }
+    },
+    async warm({ language }) {
+      const held = takeReady(placeOf(language).set);
+      try {
+        await held.model;
+      } catch (err) {
+        held.broken();
+        throw err;
+      } finally {
+        held.release();
       }
     },
     close: () => [...models.keys()].forEach(free),

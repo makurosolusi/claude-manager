@@ -14,7 +14,7 @@ afterEach(async () => {
   for (const s of open.splice(0)) await s.stop();
 });
 
-const recognizerOf = (transcribe: Recognizer["transcribe"]): Recognizer => ({ transcribe, live: async () => ({ push: async () => {}, commit: async () => "", close() {} }), close() {} });
+const recognizerOf = (transcribe: Recognizer["transcribe"]): Recognizer => ({ transcribe, live: async () => ({ push: async () => {}, commit: async () => "", close() {} }), warm: async () => {}, close() {} });
 
 function serve(transcribe: Recognizer["transcribe"], speaker?: Speaker) {
   const server = startSpeechServer({ recognizer: recognizerOf(transcribe), speaker, token: TOKEN, version: "1.2.3" });
@@ -33,6 +33,7 @@ function form(sound: Uint8Array<ArrayBuffer> | null, fields: Record<string, stri
 }
 const SOUND = Uint8Array.of(1, 2, 3);
 const WRITE = "/v1/audio/transcriptions";
+const WARM = "/v1/warm";
 const until = async (ok: () => boolean) => {
   for (let i = 0; i < 400 && !ok(); i++) await Bun.sleep(5);
   expect(ok()).toBe(true);
@@ -49,7 +50,7 @@ test("a recording comes back as text, with its language and prompt handed on", a
 test("no token or a wrong one is 401 and a web page is 403, on every route", async () => {
   let asked = 0;
   const { server, call } = serve(async () => `${asked++}`);
-  for (const [path, init] of [["/health", {}], ["/v1/models", {}], [WRITE, form(SOUND)], ["/v1/audio/speech", { method: "POST" }], ["/x", {}]] as [string, RequestInit][]) {
+  for (const [path, init] of [["/health", {}], ["/v1/models", {}], [WRITE, form(SOUND)], ["/v1/audio/speech", { method: "POST" }], [WARM, { method: "POST" }], ["/x", {}]] as [string, RequestInit][]) {
     expect((await fetch(`http://127.0.0.1:${server.port}${path}`, init)).status).toBe(401);
     expect((await call(path, { ...init, headers: { authorization: `Bearer ${TOKEN}x` } })).status).toBe(401);
     expect((await call(path, { ...init, headers: { origin: "https://example.com" } })).status).toBe(403);
@@ -84,6 +85,31 @@ test("what cannot be written down has its own status; silence is an empty text",
   expect(status).toBe(500);
   expect(text).toContain("RangeError");
   expect(text).not.toContain("owner");
+});
+
+test("warming answers when the model of the language is loaded, and says why it could not", async () => {
+  const loaded = Promise.withResolvers<void>();
+  const asked: object[] = [];
+  let work: () => Promise<void> = () => loaded.promise;
+  const server = startSpeechServer({ recognizer: { ...recognizerOf(async () => ""), warm: (o) => (asked.push(o), work()) }, token: TOKEN, version: "1" });
+  open.push(server);
+  const warm = async (body?: string) => {
+    const res = await caller(server.port, TOKEN)(WARM, { method: "POST", body });
+    return [res.status, await res.json()];
+  };
+  let answered = false;
+  const first = warm('{"language":"ms"}').finally(() => (answered = true));
+  await until(() => asked.length === 1);
+  await Bun.sleep(20);
+  expect(answered).toBe(false);
+  loaded.resolve();
+  expect(await first).toEqual([200, { ok: true }]);
+  expect(asked).toEqual([{ language: "ms" }]);
+  work = () => Promise.reject(new EngineError(503, "Not here yet."));
+  expect(await warm('{"language":"id"}')).toEqual([503, { error: { message: "Not here yet." } }]);
+  work = () => Promise.reject(new RangeError("inside"));
+  expect(await warm('{"language":"id"}')).toEqual([500, { error: { message: "The listening model could not be loaded (RangeError)." } }]);
+  for (const body of [undefined, "{", "null", '{"language":5}']) expect((await warm(body))[0]).toBe(400);
 });
 
 const speakerOf = (speak: Speaker["speak"]): Speaker => ({ speak, close() {} });

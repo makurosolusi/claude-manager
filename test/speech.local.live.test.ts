@@ -117,6 +117,37 @@ test("the model stays while a session is open and rests after it; files that are
   expect([without.seen.fetched, without.seen.loads]).toEqual([0, 0]);
 });
 
+test("a warmed model is loaded once however often it is asked for, also beside a recording and a session, and rests like after one", async () => {
+  const { recognizer, seen } = standIn({ freeAfterMs: 60 });
+  await Promise.all([recognizer.warm({ language: "id" }), recognizer.warm({ language: "ms" }), recognizer.transcribe({ bytes: Uint8Array.of(2) }, new AbortController().signal)]);
+  const live = await recognizer.live({ language: "id" }, () => {});
+  await live.push(sound(1));
+  await recognizer.warm({ language: "id" });
+  await Bun.sleep(120); // longer than the rest: warming does not end the session's model
+  await live.push(sound(1));
+  expect(await live.commit()).toBe("live id 2");
+  expect(seen.loads).toBe(1);
+  live.close();
+  await Bun.sleep(120);
+  await recognizer.warm({ language: "id" });
+  expect(seen.loads).toBe(2); // it was freed
+  await Bun.sleep(120);
+  await recognizer.warm({ language: "id" });
+  expect(seen.loads).toBe(3); // warming alone does not keep it for good
+});
+
+test("warming fetches nothing, and a model that would not load is tried anew", async () => {
+  const without = standIn({ readyFiles: () => null });
+  await expect(without.recognizer.warm({ language: "id" })).rejects.toMatchObject({ status: 503 });
+  await expect(without.recognizer.warm({ language: "fr" })).rejects.toMatchObject({ status: 400 });
+  expect([without.seen.fetched, without.seen.loads]).toEqual([0, 0]);
+
+  let tries = 0;
+  const bad = standIn({ repair: async () => null, load: async () => { throw new Error(`try ${++tries}`); } });
+  expect(await why(bad.recognizer.warm({ language: "id" }))).toBe("try 1");
+  expect(await why(bad.recognizer.warm({ language: "id" }))).toBe("try 2");
+});
+
 test("a model that breaks ends every session on it and is loaded anew for the next", async () => {
   const { recognizer, seen } = standIn();
   const a = await recognizer.live({}, () => {});
@@ -143,6 +174,7 @@ function thread() {
     serveThread({
       close() {},
       transcribe: async () => String(open),
+      warm: async ({ language }) => { if (language === "no") throw new EngineError(503, "Not here."); open += 10; },
       async live({ language }, onWords) {
         if (language === "no") throw new EngineError(503, "Not here.");
         open++;
@@ -181,6 +213,14 @@ test("through the thread: words and texts of two sessions, and a closed one is g
   b.close();
 });
 
+test("through the thread: warming is done there, and a refusal keeps its sentence", async () => {
+  using t = thread();
+  await t.recognizer.warm({ language: "a" });
+  expect(await t.open()).toBe("10");
+  const refused = await t.recognizer.warm({ language: "no" }).catch((err: unknown) => err); // `rejects` would wait without letting the thread's answer in
+  expect(refused).toMatchObject({ status: 503, message: "Not here." });
+});
+
 test("a thread that dies ends its sessions, also for what is asked later, and the next session has a new thread", async () => {
   using t = thread();
   const a = await t.recognizer.live({ language: "a" }, () => {});
@@ -216,7 +256,7 @@ afterEach(async () => {
 
 type Ev = { type: string; text?: string; transcript?: string; item_id?: string; error?: { code: string; message: string } };
 function serve(live: Recognizer["live"]) {
-  const server = startSpeechServer({ recognizer: { live, transcribe: async () => "", close() {} }, token: TOKEN, version: "1" });
+  const server = startSpeechServer({ recognizer: { live, transcribe: async () => "", warm: async () => {}, close() {} }, token: TOKEN, version: "1" });
   servers.push(server);
   const connect = (headers: Record<string, string> = { authorization: `Bearer ${TOKEN}` }) => {
     const ws = new WebSocket(`ws://127.0.0.1:${server.port}/v1/realtime?intent=transcription`, { headers } as unknown as string[]);

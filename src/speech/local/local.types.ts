@@ -15,6 +15,8 @@ export interface Recognizer {
   transcribe(clip: Clip, signal: AbortSignal): Promise<string>;
   /** Words while they are spoken: `onWords` gets the whole text of the turn each time it changed. Files that are not here are not fetched. */
   live(o: { language?: string; prompt?: string }, onWords: (text: string) => void): Promise<LiveListening>;
+  /** Loads the model of a language and keeps it as long as a recording would. Files that are not here are not fetched. */
+  warm(o: { language?: string }): Promise<void>;
   close(): void;
 }
 

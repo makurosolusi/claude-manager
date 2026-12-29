@@ -9,6 +9,7 @@ const FORM_BYTES = 1024 * 1024;
 const HUNG_UP = 499;
 const MODELS = ["tinyasr-id-ms", "tinyasr-en-es-it-pt"];
 const TOO_BIG = "A recording may be 100 MB at most.";
+const FAILED: Record<string, string> = { "/v1/audio/speech": "This could not be said", "/v1/warm": "The listening model could not be loaded" };
 
 export interface SpeechServerOptions {
   recognizer: Recognizer;
@@ -52,6 +53,14 @@ async function transcription(req: Request, recognizer: Recognizer): Promise<Resp
   return Response.json({ text: await recognizer.transcribe(clip, req.signal) });
 }
 
+/** Answers when the model of the language is loaded. */
+async function warm(req: Request, recognizer: Recognizer): Promise<Response> {
+  const body = (await req.json().catch(() => null)) as { language?: unknown } | null;
+  if (typeof body?.language !== "string") return fail(400, "Send the language as JSON, like {\"language\":\"id\"}.");
+  await recognizer.warm({ language: body.language });
+  return Response.json({ ok: true });
+}
+
 export function startSpeechServer(o: SpeechServerOptions): SpeechServer {
   const now = o.now ?? Date.now;
   const wanted = digest(`Bearer ${o.token}`);
@@ -65,6 +74,8 @@ export function startSpeechServer(o: SpeechServerOptions): SpeechServer {
         return Response.json({ object: "list", data: MODELS.map((id) => ({ id, object: "model", owned_by: "tinyasr" })) });
       case "POST /v1/audio/transcriptions":
         return transcription(req, o.recognizer);
+      case "POST /v1/warm":
+        return warm(req, o.recognizer);
       case "POST /v1/audio/speech":
         return o.speaker?.speak(req) ?? fail(501, "This computer can't speak yet.");
       default:
@@ -89,8 +100,7 @@ export function startSpeechServer(o: SpeechServerOptions): SpeechServer {
       } catch (err) {
         if (req.signal.aborted) return new Response(null, { status: HUNG_UP }); // nobody reads it
         if (err instanceof EngineError) return fail(err.status, err.message);
-        const what = pathname === "/v1/audio/speech" ? "This could not be said" : "The recording could not be written down";
-        return fail(500, `${what} (${(err as Error).name}).`); // a message could hold words
+        return fail(500, `${FAILED[pathname] ?? "The recording could not be written down"} (${(err as Error).name}).`); // a message could hold words
       }
     },
   });

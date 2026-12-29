@@ -4,7 +4,7 @@ import { EngineError, type Clip, type LiveListening, type Recognizer } from "./l
 
 /** What a live session is asked, each with an answer of its own; `live` is the session. */
 type LiveAsk = { open: { language?: string; prompt?: string } } | { sound: Float32Array } | { commit: true };
-type ToThread = { id: number; clip: Clip } | { id: number; cancel: true } | ({ id: number; live: number } & LiveAsk) | { live: number; close: true };
+type ToThread = { id: number; clip: Clip } | { id: number; warm: { language?: string } } | { id: number; cancel: true } | ({ id: number; live: number } & LiveAsk) | { live: number; close: true };
 type FromThread = "ready" | { id: number; text: string } | { id: number; status: number | null; message: string } | { live: number; words: string };
 
 const STOPPED = "Listening on this computer stopped unexpectedly; try again.";
@@ -23,6 +23,13 @@ export function serveThread(recognizer: Recognizer): void {
     return "commit" in m ? session.commit() : "";
   }
 
+  async function done(m: Extract<ToThread, { clip: Clip } | { warm: object } | LiveAsk>, signal: AbortSignal): Promise<string> {
+    if ("live" in m) return ofLive(m.live, m);
+    if ("clip" in m) return recognizer.transcribe(m.clip, signal);
+    await recognizer.warm(m.warm);
+    return "";
+  }
+
   self.onmessage = async ({ data }: MessageEvent<ToThread>) => {
     if ("close" in data) {
       const session = lives.get(data.live);
@@ -34,7 +41,7 @@ export function serveThread(recognizer: Recognizer): void {
     const stop = new AbortController();
     running.set(id, stop);
     try {
-      answer({ id, text: await ("live" in data ? ofLive(data.live, data) : recognizer.transcribe(data.clip, stop.signal)) });
+      answer({ id, text: await done(data, stop.signal) });
     } catch (err) {
       answer({ id, status: err instanceof EngineError ? err.status : null, message: err instanceof EngineError ? err.message : (err as Error).name });
     } finally {
@@ -127,6 +134,14 @@ export function threadRecognizer(start: () => Worker = () => new Worker(Bun.main
         throw err;
       }
       return { push: async (sound) => void (await ask({ sound })), commit: () => ask({ commit: true }), close };
+    },
+    async warm(o) {
+      const { worker, ready } = (thread ??= open());
+      const id = ++ids;
+      const result = Promise.withResolvers<string>();
+      waiting.set(id, result);
+      void ready.then(() => worker.postMessage({ id, warm: o } satisfies ToThread), () => undefined);
+      await result.promise;
     },
     close: () => thread?.end("Listening on this computer is ending."),
   };

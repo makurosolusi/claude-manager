@@ -211,7 +211,7 @@ describe("the whole way: the page, the relay and the engine's own door", () => {
         close() { open--; },
       };
     };
-    const server = startSpeechServer({ recognizer: { transcribe: async () => "", live, close() {} }, token: "engine-token", version: "1" });
+    const server = startSpeechServer({ recognizer: { transcribe: async () => "", live, warm: async () => {}, close() {} }, token: "engine-token", version: "1" });
     servers.push({ stop: () => server.stop() });
     return { address: async () => ({ base: `http://127.0.0.1:${server.port}/v1`, key: "engine-token" }), open: () => open };
   }
