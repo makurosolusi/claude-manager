@@ -310,6 +310,21 @@ The 146 earlier scenes from behind: right 124, false success 0, false failure 0,
 
 `click` on a row that can be selected and not pressed should do what a person's click does there: select it (`pick` of one), proven by the selection. "The element cannot be pressed" is no answer to somebody who sees a row.
 
+**The new steps of piece 1 on the real screen (29 Dec, 14:40):** 74 pairs of scene and kit from behind: right 46, could not 22, not sure 3, false success 3. In front: right 50 of 75. The false ones and `pick-dead` are faults of the test window
+(its page writes a selection down only on events that a selection through Accessibility does not send; its dead pop-up is not dead for a real press). The engine told nothing wrongly. What an assistant would be stuck on:
+
+| Scene | Cause | Cure |
+|---|---|---|
+| set-date, set-time, rows-many, rows-far, crowd-far, all kits | the name belongs to the text beside or above; the date field and the list have none, so the step got the text. A date field was no candidate at all, nor in `see` | a control without a name of its own takes the name of the label beside it, as people read a form (Chrome's autofill does the same): the program's own link first (`AXTitleUIElement`, `AXServesAsTitleForUIElements`), else by place. And the step says what it needs (`for`), so that `pick` means the list and not the text of the same name |
+| set-stepper | the arrows lie over their own stepper: "something else lies over it" | for a step that sets, the parts of a control are the control |
+| set-number, page | the value of the page's field is a text, a number was written into it | a number into a text field is `fill` with that text |
+| crowd-row | the row was called "Document Row 7": the picture's description is part of the name | a row also answers to its first text, and to its texts without the pictures |
+| menu-bar | the menu bar was searched only when the kind `menu` was asked | nothing of that name in the window → the menu bar of the program counts too |
+| pick, page; popup now and then; menu-right swiftui | an open menu hangs neither under its button nor at the focus | the window on layer 101, as in the table above |
+| button-far swiftui | the rows are made only when they come near | view by view, as in scrolling to a name (piece 2) |
+| shortcut, page, in front: asks | an unknown shortcut with cmd asks the owner by rule | stays |
+| button-clock (3 of 36), button-far, popup, crowd-button (1 of 6 each): "sent; nothing changed that can be seen", though it was pressed | not known. Honest, but the assistant has to look again | first the judge tells in numbers why it was not sure (`--json`), then the cause |
+
 ## Undo
 
 Each track is its own commit; put back the three of a piece. No stored data changes. An older helper that finds the new note of a held **key** lifts only the mouse buttons, so before piece 2 is put back, look that no such
