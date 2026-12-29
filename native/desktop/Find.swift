@@ -81,7 +81,9 @@ struct Wish {
 struct Seen {
   let el: AXUIElement, role: String, subrole: String
   var name: String
-  let frame: CGRect, secure: Bool, enabled: Bool, on: Any?, inside: Int?, first: Bool
+  let frame: CGRect, secure: Bool
+  var enabled: Bool
+  let on: Any?, inside: Int?, first: Bool
   /// It lies in a page that does not say its state yet.
   var lacks = false
   /// As in `Called`.
@@ -98,7 +100,7 @@ struct Seen {
 struct Whereabouts { let pid: pid_t, windowId: CGWindowID, frame: CGRect, bundleId: String }
 /// Everything of the wanted kinds; `complete` is false when the walk was cut off by its limit or the program did not answer for a part.
 /// `page`: a web page lies in it.
-struct Round { let place: Whereabouts, seen: [Seen], complete: Bool; var page = false }
+struct Round { let place: Whereabouts; var seen: [Seen]; let complete: Bool; var page = false }
 
 /// Those with this name, never with a part of it. An open menu or sheet goes first, of several menus the front one, then what can take the step, then the whole name, then controls, then a name of its own.
 func matches(_ n: Named, _ all: [Seen]) -> [Seen] {
@@ -144,12 +146,13 @@ func beginnings(_ n: Named, _ all: [Seen]) -> [Seen] {
 }
 
 /// Top to bottom, then left to right. What has its middle within half a height of the first of a line belongs to that line.
-func readingOrder(_ all: [Seen]) -> [Seen] {
-  var lines: [[Seen]] = []
-  for s in all.sorted(by: { ($0.frame.midY, $0.frame.minX) < ($1.frame.midY, $1.frame.minX) }) {
+func readingOrder(_ all: [Seen]) -> [Seen] { readingOrder(all, \.frame) }
+func readingOrder<T>(_ all: [T], _ frame: (T) -> CGRect) -> [T] {
+  var lines: [[(it: T, frame: CGRect)]] = []
+  for s in all.map({ (it: $0, frame: frame($0)) }).sorted(by: { ($0.frame.midY, $0.frame.minX) < ($1.frame.midY, $1.frame.minX) }) {
     if let head = lines.last?.first, s.frame.midY - head.frame.midY <= min(s.frame.height, head.frame.height) / 2 { lines[lines.count - 1].append(s) } else { lines.append([s]) }
   }
-  return lines.flatMap { $0.sorted { $0.frame.minX < $1.frame.minX } }
+  return lines.flatMap { $0.sorted { $0.frame.minX < $1.frame.minX }.map(\.it) }
 }
 
 /// At most 8 to choose from instead: names that hold the wanted one first, then those that share a word with it.

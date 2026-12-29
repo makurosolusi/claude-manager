@@ -55,6 +55,7 @@ struct World {
   var engine: () -> Background = { BehindEngine() }
   var whole = WholeTree()
   var places = PlaceCalls.macOS
+  var askWith = askMacOS
   var lingerSeconds = 10.0
 }
 var world = World()

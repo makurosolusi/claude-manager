@@ -127,6 +127,13 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 11, 14]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
   }, 65_000);
 
+  test("the whole text of a document, page, table or window is read, never a password or a window agents may not touch, on a made-up screen", () => {
+    const p = Bun.spawnSync([trial, `${MARKER}-read`], { timeout: 60_000 });
+    const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
+    expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
+    for (const i of [7, 8, 9, 10, 11]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
+  }, 65_000);
+
   test("the menu bar, the Dock, the desktop and notifications are worked in without raising anything, on a made-up screen", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-zones`], { timeout: 60_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
@@ -247,7 +254,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     expect((await raw(frame('{"id":"1","m":"hell"}'), 1000)).data).toContain('"bad-input"');
     expect((await raw(Buffer.from([0, 0]), 300)).closed).toBe(false);
     const h = await dial();
-    for (const [m, fields] of [["see", {}], ["see", { image: 1 }], ["probe", {}], ["act", {}], ["act", { act: click.act }], ["ask-grant", { which: "all" }], ["card", {}], ["card", { ask: "a", kind: "ask", title: "T", lang: "en", until: 5 }], ["card-close", {}],
+    for (const [m, fields] of [["see", {}], ["see", { image: 1 }], ["read", { from: -1 }], ["read", { at: { px: [1, 1] }, snap: "s1" }], ["probe", {}], ["act", {}], ["act", { act: click.act }], ["ask-grant", { which: "all" }], ["card", {}], ["card", { ask: "a", kind: "ask", title: "T", lang: "en", until: 5 }], ["card-close", {}],
       ["act", { ...click, act: { ...click.act, at: { px: [1e300, 0] } } }], ["act", type("x".repeat(2001))], ["act", type("")]] as const) expect([m, await h.code(m as "see", fields)]).toEqual([m, "bad-input"]);
     expect(p.exitCode).toBe(null);
     expect(posted()).toEqual([]);
@@ -421,7 +428,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       for (const [m, fields] of calls) expect([name, m, await h.code(m, fields as Record<string, unknown>)]).toEqual([name, m, code]);
       rmSync(join(dir, name));
     };
-    await on("locked", "locked", [["see", { image: true }], ["probe", click], ["act", click], ["frame", {}], ["card", card]]);
+    await on("locked", "locked", [["see", { image: true }], ["read", {}], ["probe", click], ["act", click], ["frame", {}], ["card", card]]);
     await on("no-tap", "permission", [["act", click], ["card", card]]);
     await on("secure", "secure", [["act", click], ["act", type("x")]]);
     await on("no-ax", "permission", [["see", { image: true }], ["act", click], ["frame", {}]]);

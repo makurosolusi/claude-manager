@@ -4,6 +4,8 @@ import AppKit
 
 /// How long an action may use the look of its own probe.
 private let probeLastsNs: UInt64 = 300_000_000
+/// How long a request may take from its coming on.
+private let jobMs: UInt64 = 8_000
 private let memoryMaxMb = 150.0
 
 final class Helper {
@@ -86,7 +88,7 @@ final class Helper {
     let pin = Result { try self.pin(v) }, named = v["m"] as? String == "front" && v["behind"] is String
     let place = v["m"] as? String == "place" ? Result { try PlaceAsk(v) } : nil, within = Result { try On(v["on"]) }
     // A search has its wait and a last round.
-    let run = brake.run(ms: search == nil ? drawingMs(v) ?? 8_000 + holdingMs(v) : min(4_000, UInt64((try? search?.get())?.wait ?? 0) + 1_500), behind: named ? 0 : (try? pin.get())?.pid ?? (try? place?.get())?.behind) // the dashboard gives up after 9 seconds; nothing may happen after that
+    let run = brake.run(ms: search == nil ? drawingMs(v) ?? jobMs + holdingMs(v) : min(4_000, UInt64((try? search?.get())?.wait ?? 0) + 1_500), behind: named ? 0 : (try? pin.get())?.pid ?? (try? place?.get())?.behind) // the dashboard gives up after 9 seconds; nothing may happen after that
     func on(_ q: DispatchQueue?, sent: @escaping () -> Void = {}, _ f: @escaping () throws -> Json) {
       let job = {
         do { if q === self.work { self.eyes.may = { [brake = self.brake] in try brake.check(run) }; self.eyes.pin = try pin.get(); self.eyes.on = try within.get() }; if c.send(try f().merging(["id": id, "ok": true]) { $1 }) { sent() } } catch let first as Refused {
@@ -156,6 +158,15 @@ final class Helper {
       return try self.eyes.find(wish) {
         try self.brake.check(run)
         if wish.scroll { try self.noQuestion() }
+      }
+    }
+    case "read": on(work) {
+      let ask = try ReadAsk(v)
+      try self.ready(run)
+      defer { self.leaveIfLarge() }
+      // Only a look: the owner's hand does not end it.
+      return try self.eyes.read(ask, endNs: run.deadlineNs - jobMs * 1_000_000 + readNs) { [brake = self.brake] in
+        if brake.isOver(run) { try brake.check(run); throw Refused(.helper, "The look was ended.") }
       }
     }
     case "probe": on(work) {

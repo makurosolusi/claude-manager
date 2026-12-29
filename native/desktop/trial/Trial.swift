@@ -16,6 +16,7 @@ func trialMain() -> Never {
   case "\(trialMarker)-zones": zoneTest()
   case "\(trialMarker)-reach": reachTest()
   case "\(trialMarker)-screen": screenTest()
+  case "\(trialMarker)-read": readTest()
   case "\(trialMarker)-card" where args.count == 3: drawCards(URL(fileURLWithPath: args[2]))
   case "\(trialMarker)-serve" where args.count == 4: trialServe(path: args[2], peer: args[3])
   default: log("unknown trial"); exit(64)

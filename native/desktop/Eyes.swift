@@ -305,6 +305,34 @@ class Eyes {
     return ["snap": ["id": snap.id, "nodes": nodes] as Json, "bundleId": place.bundleId]
   }
 
+  // MARK: read
+
+  /// The text of what is meant. It is in the answer only.
+  func read(_ ask: ReadAsk, endNs: UInt64, check: @escaping () throws -> Void) throws -> Json {
+    may = check
+    let front = try Front(pin, on), tree = front.reading()
+    try prepare(front)
+    let reader = Reader(tree, world.askWith, from: ask.from, endNs: endNs, byName: front.zone != nil, isForbidden: { front.isForbidden($0.el, role: $0.role) }, check: check)
+    if let wish = ask.wish {
+      guard let hit = try searchWhole(wish, ReadingSight(sight()), asked: world.whole.asked, check: check)?.hits.first else { throw changed }
+      return try reader.read(only: hit.el)
+    }
+    if let id = ask.snap, let ref = ask.ref {
+      guard let snap = known(id) else { throw Refused(.seeFirst, "This picture is not the newest one.") }
+      guard snap.nodes.indices.contains(ref) else { throw bad("There is no element \(ref) in this picture.") }
+      let was = snap.nodes[ref]
+      guard front.pid == snap.pid, front.id == snap.windowId, let e = tree.read(was.el), e.role == was.role, was.called.stands(e, tree) else { throw changed }
+      return try reader.read(only: e.el)
+    }
+    if front.zone != nil { let parts = try front.parts(); return try reader.read((parts.menus + parts.all).compactMap(tree.read)) }
+    let focus = element(keys(front)).flatMap { isIn(front, $0) ? $0 : nil }
+    // A page may only not have told what lies in it yet.
+    let document = try untilWhole(asked: { _ in world.whole.asked(front.host) }, pause: { try pause(100, check); try prepare(front) }, {
+      try reader.document(in: front.window, frame: front.frame, focus: focus)
+    }, lacks: { $0?.kids.isEmpty != false })
+    return try reader.read([document ?? reader.writing(focus) ?? answered { tree.read(front.window) }].compactMap { $0 })
+  }
+
   // MARK: probe
 
   /// `crop`: with a picture of the target, for a question to the owner. The hash is the same without it.
