@@ -41,6 +41,12 @@ stated values no tool had given (see the research file, part A).
 On this 8 GB Mac: 20 spoken questions to a pre-started small model with the isolation flags; first text, memory, cost.
 Works when: median from sent to first sound is 2 s or less. Stop when it isn't: ship the plain line only.
 
+**Result, 30 Dec 2026:** a waiting Haiku 5.5 without thinking had its first whole sentence 0.85 s after the question (12
+questions, slowest 0.91 s; 180 MB). With 0.35 s for the voice that is about 1.2 s to the first sound: it works. Three
+questions outside the facts got `PASS`, as they should. Once, asked why nobody had answered, it claimed that it had: so the facts must name every
+unanswered message, and a question about the talk itself is answered from code. The same waiting session is to serve the
+voice commands of T-2373 (`docs/plans/voice-commands-t2373.md`).
+
 ## Build
 | Group | Files | Test |
 |---|---|---|
