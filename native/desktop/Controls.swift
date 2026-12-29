@@ -6,10 +6,10 @@ import Carbon.HIToolbox
 /// The pointer, for a control in front. `wheel`: over the place that was judged, in points.
 enum Hand { case mark(from: CGPoint, to: CGPoint), drag(from: CGPoint, to: CGPoint), clicks([CGPoint]), wheel(dx: Double, dy: Double) }
 
-private let listRoles: Set<String> = [kAXTableRole, kAXOutlineRole, kAXListRole]
-private let popUpRoles: Set<String> = [kAXPopUpButtonRole, kAXMenuButtonRole]
-private let dateRoles: Set<String> = ["AXDateField", "AXTimeField", "AXDateTimeArea"]
-private let numberRoles: Set<String> = [kAXSliderRole, kAXIncrementorRole]
+let listRoles: Set<String> = [kAXTableRole, kAXOutlineRole, kAXListRole]
+let popUpRoles: Set<String> = [kAXPopUpButtonRole, kAXMenuButtonRole]
+let dateRoles: Set<String> = ["AXDateField", "AXTimeField", "AXDateTimeArea"]
+let numberRoles: Set<String> = [kAXSliderRole, kAXIncrementorRole]
 
 /// Which of an element and what it lies in, innermost first, the act is about. Nil: the element itself.
 func controlAt(_ roles: [String], for goal: Goal) -> Int? {
@@ -58,7 +58,6 @@ private let calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.t
 /// One control as it can be read now. The engine and the judge read it the same way.
 struct Control {
   typealias Part = (kind: DatePart, el: AXUIElement, now: Double?, min: Double, max: Double)
-  typealias Words = (text: String, way: [Int], attribute: String)
   let el: AXUIElement, read: (AXUIElement, _ attribute: String) -> AnyObject?
 
   func shown(for goal: Goal) -> Shown? {
@@ -129,20 +128,19 @@ struct Control {
     if isText, string(el, kAXSubroleAttribute) == kAXSecureTextFieldSubrole { return nil }
     return (isText ? [kAXValueAttribute] : [kAXTitleAttribute, kAXDescriptionAttribute]).lazy.map { (tidy(string(el, $0)), $0) }.first { !$0.0.isEmpty }
   }
-  /// The texts of a row, `most` of them, in the order they stand there, and the way to each.
-  func words(_ row: AXUIElement, most: Int) -> [Words] {
-    var left: [(el: AXUIElement, way: [Int])] = [(row, [])], out: [Words] = [], seen = 0
-    while out.count < most, seen < 20, let (el, way) = left.popLast() {
-      seen += 1
-      if let (text, attribute) = text(el) { out.append((text, way, attribute)) } else { left += kids(el).enumerated().map { ($1, way + [$0]) }.reversed() }
+  private func words(_ row: AXUIElement, while more: ([RowWords]) -> Bool) -> [RowWords] {
+    rowWords(row, while: { $0.count < rowWordsMax && more($0) }) { el in
+      if let (text, attribute) = text(el) { return (role(el), .says(text, attribute: attribute)) }
+      return ("", .holds(kids(el)))
     }
-    return out
   }
-  /// What a row may be called: by its first text, or by all that `see` shows of it.
-  func names(_ row: AXUIElement) -> [String] {
-    let all = words(row, most: 6).map(\.text) // as `Element.name`
-    return all.isEmpty ? [] : [all[0], all.joined(separator: " ")]
+  /// Its first text; the description of a picture only when there is nothing else.
+  func firstWords(_ row: AXUIElement) -> RowWords? {
+    let all = words(row) { $0.last?.picture != false }
+    return all.first { !$0.picture } ?? all.first
   }
+  /// What a row may be called, as `Element.called` has it.
+  func names(_ row: AXUIElement) -> [String] { rowNames(words(row) { _ in true }) }
 
   // Menus
 
@@ -399,14 +397,14 @@ extension BehindEngine {
   /// Every row of `names`, those in view first. Only the names are read, by the way to the first one: a long list has no time for more.
   private func search(_ names: [String], _ aim: Aim, _ deadlineNs: UInt64) throws -> [AXUIElement] {
     let list = control(aim), late = Late.count, start = nowNs(), cut = Refused(.notFound, "The list is too long to be read in time.")
-    var found: [AXUIElement?] = names.map { _ in nil }, all: [String] = [], seen: Set<AXUIElement> = [], way: Control.Words?, allNs: UInt64?
+    var found: [AXUIElement?] = names.map { _ in nil }, all: [String] = [], seen: Set<AXUIElement> = [], way: RowWords?, allNs: UInt64?
     func name(_ row: AXUIElement) -> String {
       if let way {
         var at: AXUIElement? = row
         for i in way.way { at = at.map(list.kids).flatMap { i < $0.count ? $0[i] : nil } }
         if let at { let text = tidy(list.string(at, way.attribute)); if !text.isEmpty { return text } }
       }
-      way = list.words(row, most: 1).first
+      way = list.firstWords(row)
       return way?.text ?? ""
     }
     for part in [[kAXVisibleRowsAttribute, kAXVisibleChildrenAttribute], [kAXRowsAttribute, kAXChildrenAttribute]] {
@@ -415,7 +413,7 @@ extension BehindEngine {
         let first = name(row)
         guard Late.count == late else { throw noAnswer }
         all.append(first)
-        for (i, want) in names.enumerated() where first == want || (!first.isEmpty && want.hasPrefix(first) && list.names(row).contains(want)) {
+        for (i, want) in names.enumerated() where first == want || (!first.isEmpty && want.contains(first) && list.names(row).contains(want)) {
           guard found[i] == nil else { throw Refused(.ambiguous, "More than one row has this name.") }
           found[i] = row
         }

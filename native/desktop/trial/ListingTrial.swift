@@ -103,8 +103,9 @@ private struct TreeSight: Sight {
     let got = try gathered([Root(el: tree.el(0), clip: whole ? .infinite : Tree.view, first: false)], named, whole: whole, tree.calls, check: check)
     return Round(place: Whereabouts(pid: 4242, windowId: 7, frame: Tree.view, bundleId: ""), seen: got.seen, complete: got.complete, page: got.page)
   }
+  var then: () -> Void = {}
   func reaches(_ s: Seen, _ place: Whereabouts) -> Bool { s.frame.intersects(Tree.view) }
-  func same(_ s: Seen, _ place: Whereabouts) -> Bool { true }
+  func same(_ s: Seen, _ place: Whereabouts) -> Bool { then(); return s.label == nil || tree.calls.read(s.el).map { s.called.stands($0, tree.calls) } == true }
   func bring(_ s: Seen) { try! bringIntoView(s.el, tree.far) {} }
 }
 
@@ -152,6 +153,97 @@ private func framed(_ tree: Tree, _ area: Int) {
 }
 /// Everything a look says, in its order.
 private func said(_ n: Nodes) -> [String] { (n.controls + n.labels).map { "\($0.e.role) \($0.name) \($0.e.frame!)" } }
+
+/// Names as a person reads them: labels beside controls, and the texts of a row.
+private func labelTest(_ out: inout Json) {
+  func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat = 60, _ h: CGFloat = 20) -> CGRect { CGRect(x: x, y: y, width: w, height: h) }
+  func hit(_ tree: Tree, _ name: String, _ i: Int, kind: String? = nil) -> Bool { find(name, kind: kind, in: tree).hit.map { CFEqual($0.el, tree.el(i)) } == true }
+  /// The names a look gives to what has this role.
+  func looks(_ tree: Tree, _ role: String) -> [String] { let n = tree.nodes(tree.calls); return (n.controls + n.labels).filter { $0.e.role == role }.map(\.name) }
+  do {
+    let tree = Tree(), text = tree.add("AXStaticText", "Date:", box(10, 10)), date = tree.add("AXDateTimeArea", "", box(80, 10, 120))
+    out["label 1: a date field beside its label"] = hit(tree, "Date", date) && hit(tree, "Date", date, kind: "field") && looks(tree, "AXDateTimeArea") == ["Date:"]
+    let renamed = find("Date", kind: nil, in: TreeSight(tree: tree, then: { tree.nodes[text].name = "Delete on" })).refused
+    out["label 6: a label that changes before the second look"] = renamed?.code == .changed
+  }
+  do {
+    let tree = Tree(), text = tree.add("AXStaticText", "Files", box(10, 10)), table = tree.add("AXTable", "", box(10, 35, 300, 200))
+    out["label 2: a look names the table below its label, a find still means the text"] = looks(tree, "AXTable") == ["Files"] && hit(tree, "Files", text)
+    tree.nodes[table].name = "Own"
+    out["label 2: a table with a name keeps it"] = looks(tree, "AXTable") == ["Own"]
+  }
+  do {
+    let tree = Tree()
+    tree.add("AXStaticText", "From", box(10, 10)); let from = tree.add("AXTextField", "", box(80, 10))
+    tree.add("AXStaticText", "To", box(150, 10)); let to = tree.add("AXTextField", "", box(220, 10))
+    out["label 3: two fields in one row"] = hit(tree, "From", from) && hit(tree, "To", to) && looks(tree, "AXTextField") == ["From", "To"]
+  }
+  do {
+    let tree = Tree(), names = ["First name", "Last name", "Street", "City"]
+    for (i, name) in names.enumerated() {
+      let x = CGFloat(i % 2) * 220 + 10, y = CGFloat(i / 2) * 60 + 10
+      tree.add("AXStaticText", name, box(x, y, 80)); tree.add("AXTextField", "", box(x, y + 22, 200))
+    }
+    out["label 4: labels above the fields of two columns"] = looks(tree, "AXTextField") == names
+  }
+  do {
+    let tree = Tree()
+    tree.add("AXStaticText", "Delete", box(10, 10))
+    for (i, role) in ["AXButton", "AXLink", "AXImage", "AXCell"].enumerated() { tree.add(role, "", box(CGFloat(80 + i * 70), 10)) }
+    out["label 5: a button, link, picture or cell takes no label"] = looks(tree, "AXButton") == [""] && looks(tree, "AXLink") == [""] && find("Delete", kind: "button", in: tree).refused?.code == .notFound
+      && !["AXButton", "AXLink", "AXImage", "AXCell", "AXMenuButton"].contains { borrows($0, "") }
+  }
+  do {
+    let tree = Tree()
+    tree.add("AXStaticText", "Name", box(10, 10)); let field = tree.add("AXTextField", "Name", box(80, 10))
+    out["label 7: a label and a field with the same name"] = hit(tree, "Name", field)
+    tree.add("AXStaticText", "Name", box(10, 60)); tree.add("AXTextField", "", box(80, 60))
+    out["label 7: a name of its own goes before a borrowed one"] = hit(tree, "Name", field)
+  }
+  for engine in [Tree.Engine.chrome, .webKit] {
+    let tree = Tree(engine), area = tree.add("AXWebArea", "Page", box(0, 0, 800, 600)), group = tree.add("AXGroup", "", box(0, 0, 400, 40), in: area)
+    tree.add("AXStaticText", "Amount", box(10, 10), in: group); let field = tree.add("AXTextField", "", box(80, 10), in: group)
+    out["label 8 \(engine): a field in view on a page"] = hit(tree, "Amount", field)
+  }
+  do {
+    let tree = Tree(), table = tree.add("AXTable", "", box(0, 0, 300, 200)), row = tree.add("AXRow", "", box(0, 0, 300), in: table), cell = tree.add("AXCell", "", box(0, 0, 300), in: row)
+    tree.add("AXImage", "Document", box(0, 0, 20), in: cell); tree.add("AXStaticText", "Row 7", box(30, 0, 100), in: cell)
+    out["label 9: a row with a picture answers to both names"] = hit(tree, "Row 7", row, kind: "row") && hit(tree, "Document Row 7", row, kind: "row") && looks(tree, "AXRow") == ["Row 7"]
+    tree.add("AXStaticText", "12 KB", box(150, 0), in: cell)
+    out["label 9: a row answers to its first text"] = hit(tree, "Row 7", row, kind: "row") && looks(tree, "AXRow") == ["Row 7 12 KB"]
+    let twin = tree.add("AXRow", "", box(0, 20, 300), in: table)
+    tree.add("AXStaticText", "Row 7", box(30, 20, 100), in: twin)
+    out["label 9: two rows of one name"] = find("Row 7", kind: "row", in: tree).refused?.code == .ambiguous
+  }
+  do {
+    let tree = Tree(), scroll = tree.add("AXScrollArea", "", box(0, 0, 200, 100)), table = tree.add("AXTable", "", box(0, 0, 600, 100), in: scroll), row = tree.add("AXRow", "", box(0, 0, 600), in: table)
+    tree.add("AXButton", "Near", box(10, 0), in: row); tree.add("AXButton", "Away", box(400, 0), in: row); tree.add("AXStaticText", "Hidden", box(500, 0), in: row)
+    let look = tree.nodes(tree.calls)
+    out["label 10: columns scrolled out of a small table"] = look.controls.map(\.name) == ["Near"] && !look.labels.contains { $0.e.isText }
+  }
+  do {
+    let (tree, list) = panel("AXTable", answers: kAXVisibleRowsAttribute, 3_000)
+    tree.nodes[list].values[kAXRowsAttribute] = tree.els(0..<3_000, in: list)
+    tree.add("AXStaticText", "Total", box(400, 550)); let field = tree.add("AXTextField", "", box(470, 550))
+    let there = hit(tree, "Total", field), reads = tree.reads
+    tree.reads = 0
+    // The window, the table, 21 rows with a text each, and three more; then the field and its label once more before it counts.
+    out["label 12: a list of 3,000 rows is not read for a label"] = there && reads == 47 + 2 && hit(tree, "Cancel", tree.nodes[0].kids[1]) && tree.reads == 47
+  }
+
+  // The places alone.
+  func text(_ f: CGRect, _ serves: [Int] = []) -> Thing { Thing(frame: f, isText: true, serves: serves) }
+  func field(_ f: CGRect, tick: Bool = false, run: Int? = nil) -> Thing { Thing(frame: f, isText: false, borrows: true, tick: tick, run: run) }
+  let button = Thing(frame: box(80, 10), isText: false)
+  out["label place: another control between"] = lent([text(box(10, 10)), button, field(box(150, 10))]) == [:]
+  out["label place: a text goes to the nearest control only"] = lent([text(box(10, 10)), field(box(80, 10)), field(box(80, 21, 60, 10))]).count <= 1 && lent([text(box(10, 10)), field(box(80, 10)), field(box(10, 35))]) == [1: 0]
+  out["label place: two equally good ones are none"] = lent([text(box(10, 5)), text(box(10, 16)), field(box(80, 5, 60, 30))]) == [:]
+  out["label place: too far above, or another left edge"] = lent([text(box(10, 10)), field(box(10, 70))]) == [:] && lent([text(box(10, 10)), field(box(40, 35))]) == [:]
+  out["label place: right of a tick, never right of a field"] = lent([field(box(10, 10, 20), tick: true), text(box(35, 10))]) == [0: 1] && lent([field(box(10, 10, 20)), text(box(35, 10))]) == [:]
+  out["label place: the parts of one date"] = lent([text(box(10, 10)), field(box(80, 10, 20), run: 1), field(box(102, 10, 20), run: 1), field(box(124, 10, 20), run: 1)]) == [1: 0]
+  out["label place: what a text says it serves goes first"] = lent([text(box(10, 10), [2]), text(box(10, 40)), field(box(80, 40))]) == [2: 0]
+  out["label place: nothing there"] = lent([]) == [:] && lent([field(box(10, 10))]) == [:]
+}
 
 func listingTest() -> Never {
   var out: Json = [:]
@@ -352,6 +444,7 @@ func listingTest() -> Never {
     lines(100, short, in: short.add("AXGroup", "", CGRect(x: 0, y: 0, width: 300, height: 400), in: view))
     out["far: children that do not tell the length"] = length(short, view).0 == 400 && comes(short)
   }
+  labelTest(&out)
   print(String(decoding: try! JSONSerialization.data(withJSONObject: out, options: .sortedKeys), as: UTF8.self))
   exit(0)
 }

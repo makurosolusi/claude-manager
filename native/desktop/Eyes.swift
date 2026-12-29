@@ -126,7 +126,7 @@ private func node(_ ref: Int, role: String, name: String, frame: CGRect, secure:
 
 class Eyes {
   private struct Kept {
-    let id: String, pid: pid_t, windowId: CGWindowID, frame: CGRect, displays: [Display], nodes: [(el: AXUIElement, role: String, name: String, frame: CGRect)]
+    let id: String, pid: pid_t, windowId: CGWindowID, frame: CGRect, displays: [Display], nodes: [(el: AXUIElement, role: String, called: Called, frame: CGRect)]
     /// `picture` is what the agent got; `whole` shows all of the window, also when the agent got a part.
     var picture: Shot?, whole: Shot?
     /// Made of a pinned window: good only for steps behind.
@@ -134,7 +134,7 @@ class Eyes {
   }
   /// What the last full look judged. `hit` is what macOS named at the point, `e` what gets pressed, `drop` the end of a drag; for keys only
   /// `keyed` and `command` count, and `e` is the window when a shortcut goes to it because nothing in it has the keyboard.
-  private struct Judged { var hit: AXUIElement?, e: Element?, point = CGPoint.zero, keyed: Keyed?, command: Command?, drop: Element? }
+  private struct Judged { var hit: AXUIElement?, e: Element?, point = CGPoint.zero, keyed: Keyed?, command: Command?, called = Called(), drop: Element? }
   private let camera: Camera, fields = SecureFields(), lock = NSLock()
   /// The agent's own look and the last one of `find`, each with its own id. What forgets one forgets both.
   private var kept: Kept?, found: Kept?, judged = Judged(), judgedIn: Front? // the last two belong to the work queue
@@ -203,7 +203,7 @@ class Eyes {
     }, lacks: \.lacks)
     let picked = Array((nodes.controls + nodes.labels).prefix(nodesMax))
     var snap = Kept(id: UUID().uuidString.lowercased(), pid: front.pid, windowId: front.id, frame: front.frame, displays: displays,
-                    nodes: picked.map { ($0.e.el, $0.e.role, $0.name, $0.e.frame ?? .zero) }, behind: pin != nil)
+                    nodes: picked.map { ($0.e.el, $0.e.role, $0.called, $0.e.frame ?? .zero) }, behind: pin != nil)
     var out: Json = ["id": snap.id, "app": front.app, "bundleId": front.bundleId, "windowId": Int(front.id), "title": front.title, "display": display.json,
                      "nodes": picked.enumerated().map { i, n in node(i, role: n.e.role, name: n.name, frame: n.e.frame ?? .zero, secure: n.e.secure, on: n.e.on, enabled: n.e.enabled) }]
     if !nodes.whole { out["partly"] = true }
@@ -244,7 +244,7 @@ class Eyes {
   func find(_ wish: Wish, check: @escaping () throws -> Void) throws -> Json {
     guard let (place, hits) = try searchWhole(wish, sight(), asked: world.whole.asked, check: check) else { return [:] }
     let snap = Kept(id: UUID().uuidString.lowercased(), pid: place.pid, windowId: place.windowId, frame: place.frame, displays: Display.all(),
-                    nodes: hits.map { ($0.el, $0.role, $0.name, $0.frame) }, behind: pin != nil)
+                    nodes: hits.map { ($0.el, $0.role, $0.called, $0.frame) }, behind: pin != nil)
     // The brake is asked under the lock: what stops us also forgets, and it must not come between the two.
     lock.lock(); defer { lock.unlock() }
     try check()
@@ -295,16 +295,17 @@ class Eyes {
         let up = ancestors(hit.e.el, max: act.verb == .fill ? 6 : 8), roles = up.map(roleOf) // a row of a table lies up to 5 deep in its cells
         if let i = try act.goal.flatMap({ controlAt(roles, for: $0) }) ?? (act.verb == .fill || act.verb == .select ? fieldAt(roles) : nil), i > 0 {
           guard let field = Element(up[i]) else { throw changed }
+          if !(numberRoles.contains(hit.e.role) && dateRoles.contains(field.role)) { hit.called = Called() } // the label of a part is that of its date
           hit.e = field; hit.secure = hit.secure || field.secure
         }
       }
-      judged = Judged(hit: hit.under, e: hit.e, point: hit.point); main = hit.e
+      judged = Judged(hit: hit.under, e: hit.e, point: hit.point, called: hit.called); main = hit.e
       at = hit.point; secure = secure || hit.secure
-      json["target"] = target(hit.e, front, secure: secure); places.append(rect(hit.e.frame ?? .zero))
+      json["target"] = target(hit.e, front, secure: secure, called: hit.called); places.append(rect(hit.e.frame ?? .zero))
       if let q = act.to {
         let drop = try find(q, snap, front)
         judged.drop = drop.e; to = drop.point; secure = secure || drop.secure
-        json["to"] = target(drop.e, front, secure: drop.secure); places.append(rect(drop.e.frame ?? .zero))
+        json["to"] = target(drop.e, front, secure: drop.secure, called: drop.called); places.append(rect(drop.e.frame ?? .zero))
       }
       if crop, let crop = snap.whole.flatMap({ cropped($0.image, around: (hit.e.frame ?? .zero).intersection($0.scene.area), point: hit.point, area: $0.scene.area) }) { json["crop"] = crop }
       // The full look right before the press must have found the same place, not only the same element.
@@ -374,7 +375,7 @@ class Eyes {
     }
     // The same element can get another name or place, as a button that turns from "Cancel" into "Delete".
     guard let was = judged.e, let e = Element(was.el), near(e.frame ?? .zero, was.frame ?? .zero),
-          [e.role, e.subrole, e.title, e.about] == [was.role, was.subrole, was.title, was.about] else { throw changed }
+          [e.role, e.subrole, e.title, e.about] == [was.role, was.subrole, was.title, was.about], judged.called.labelStands() else { throw changed }
     if let start, act.goal != nil {
       try noneOver(start, snap)
       let below = try hit(start)
@@ -520,15 +521,15 @@ class Eyes {
     }
   }
 
-  private func find(_ place: Place, _ snap: Kept, _ front: Front) throws -> (e: Element, under: AXUIElement, point: CGPoint, secure: Bool) {
+  private func find(_ place: Place, _ snap: Kept, _ front: Front) throws -> (e: Element, under: AXUIElement, point: CGPoint, secure: Bool, called: Called) {
     let point: CGPoint
     switch place {
     case let .ref(i):
       guard i < snap.nodes.count else { throw bad("There is no element \(i) in this picture.") }
       let n = snap.nodes[i]
-      guard let e = Element(n.el), let f = e.frame, e.role == n.role, near(f, n.frame), e.name() == n.name else { throw changed }
+      guard let e = Element(n.el), let f = e.frame, e.role == n.role, near(f, n.frame), n.called.stands(e) else { throw changed }
       guard let place = try reach(n.el, f, snap, front), let hit = try top(place, snap, front), let under = Element(hit), let e = Element(n.el) else { throw changed }
-      return (e, hit, place, e.secure || under.secure)
+      return (e, hit, place, e.secure || under.secure, n.called)
     case let .px(x, y):
       guard let (image, scene) = snap.picture else { throw bad("This look at the screen has no picture; use an element number.") }
       point = try pixelPoint(x, y, picture: CGSize(width: image.width, height: image.height), of: scene.area)
@@ -539,13 +540,13 @@ class Eyes {
     let up = ancestors(hit)
     // The picture or label of a button is under the pointer; the button is what gets pressed.
     let button = pressable.contains(under.role) ? nil : up.dropFirst().prefix(5).lazy.compactMap(Element.init).first { pressable.contains($0.role) }
-    return (button ?? under, hit, point, under.secure)
+    return (button ?? under, hit, point, under.secure, Called())
   }
 
   /// `Target` in desktop.types.ts.
-  private func target(_ e: Element, _ front: Front, secure: Bool) -> Json {
+  private func target(_ e: Element, _ front: Front, secure: Bool, called: Called = Called()) -> Json {
     let finder = front.bundleId == "com.apple.finder" && ["trash", "bin", "tong sampah", "sampah"].contains(front.title.lowercased())
-    let name = e.name(), (row, context) = self.context(e.el, name, front)
+    let own = e.called(), name = own.name.isEmpty && called.label != nil && called.labelStands() ? called.name : own.full, (row, context) = self.context(e.el, name, front)
     return ["role": e.role, "subrole": e.subrole, "name": name, "help": e.help, "row": row, "context": context, "secure": secure, "trash": e.trash || finder]
   }
 

@@ -4,7 +4,7 @@ import AppKit
 enum Kind: String, CaseIterable { case button, link, field, checkbox, radio, menu, tab, row, image, text }
 
 private let kindRoles: [Kind: Set<String>] = [
-  .button: [kAXButtonRole, kAXDisclosureTriangleRole, kAXColorWellRole, kAXMenuButtonRole, kAXPopUpButtonRole], .link: ["AXLink"], .field: fieldRoles,
+  .button: [kAXButtonRole, kAXDisclosureTriangleRole, kAXColorWellRole, kAXMenuButtonRole, kAXPopUpButtonRole], .link: ["AXLink"], .field: fieldRoles.union(dateRoles),
   .checkbox: [kAXCheckBoxRole, "AXSwitch"], .radio: [kAXRadioButtonRole], .menu: [kAXMenuItemRole, kAXMenuBarItemRole, kAXMenuButtonRole, kAXPopUpButtonRole],
   .tab: ["AXTab"], .row: [kAXRowRole, "AXCell"], .image: [kAXImageRole], .text: [kAXStaticTextRole, "AXHeading"],
 ]
@@ -12,7 +12,7 @@ extension Kind {
   func fits(_ role: String, _ subrole: String) -> Bool { kindRoles[self]!.contains(role) || (self == .tab && role == kAXRadioButtonRole && subrole == "AXTabButton") }
 }
 /// Controls and fields: without a kind they come before texts, so a label never makes its own field ambiguous.
-private func isControl(_ role: String) -> Bool { pressable.contains(role) || fieldRoles.contains(role) }
+func isControl(_ role: String) -> Bool { pressable.contains(role) || fieldRoles.contains(role) || dateRoles.contains(role) }
 
 /// How names are compared: without regard to case, outer spaces, runs of spaces and a closing `:`, `*` or `…`.
 func plainName(_ s: String) -> String {
@@ -57,9 +57,16 @@ struct Wish {
 
 /// An element that could be meant. `inside` is the nearest one around it, by its place in the round; `first`: in an open menu or sheet.
 struct Seen {
-  let el: AXUIElement, role: String, subrole: String, name: String, frame: CGRect, secure: Bool, enabled: Bool, on: Any?, inside: Int?, first: Bool
+  let el: AXUIElement, role: String, subrole: String
+  var name: String
+  let frame: CGRect, secure: Bool, enabled: Bool, on: Any?, inside: Int?, first: Bool
   /// It lies in a page that does not say its state yet.
   var lacks = false
+  /// As in `Called`.
+  var also: [String] = [], label: AXUIElement?
+  var called: Called { Called(name: name, also: also, label: label) }
+  /// All it answers to, as it is compared.
+  var plain: [String] { called.all.map(plainName) }
   var near: Json { ["kind": Kind.allCases.first { $0.fits(role, subrole) }?.rawValue ?? "control", "name": name] }
 }
 
@@ -69,11 +76,11 @@ struct Whereabouts { let pid: pid_t, windowId: CGWindowID, frame: CGRect, bundle
 /// `page`: a web page lies in it.
 struct Round { let place: Whereabouts, seen: [Seen], complete: Bool; var page = false }
 
-/// Those with this name, never with a part of it. An open menu or sheet goes first, then the whole name, then controls.
+/// Those with this name, never with a part of it. An open menu or sheet goes first, then the whole name, then controls, then a name of its own.
 func matches(_ n: Named, _ all: [Seen]) -> [Seen] {
-  func names(_ s: Seen, whole: Bool) -> Bool { let p = plainName(s.name); return whole ? p == n.name : p.hasPrefix(n.name) }
+  func names(_ s: Seen, whole: Bool) -> Bool { s.plain.contains { whole ? $0 == n.name : $0.hasPrefix(n.name) } }
   var fit = all.indices.filter { n.fits(all[$0].role, all[$0].subrole) && names(all[$0], whole: !n.starts) }
-  for goesFirst in [{ all[$0].first }, { !n.starts || names(all[$0], whole: true) }, { n.kind != nil || isControl(all[$0].role) }] as [(Int) -> Bool] {
+  for goesFirst in [{ all[$0].first }, { !n.starts || names(all[$0], whole: true) }, { n.kind != nil || isControl(all[$0].role) }, { all[$0].label == nil }] as [(Int) -> Bool] {
     let better = fit.filter(goesFirst)
     if !better.isEmpty { fit = better }
   }
@@ -82,7 +89,7 @@ func matches(_ n: Named, _ all: [Seen]) -> [Seen] {
   for i in fit {
     // A part with the same name is the same thing: a link and the button in it.
     var up = all[i].inside, part = false
-    while let u = up, !part { part = ids.contains(u) && plainName(all[u].name) == plainName(all[i].name); up = all[u].inside }
+    while let u = up, !part { part = ids.contains(u) && !Set(all[u].plain).isDisjoint(with: all[i].plain); up = all[u].inside }
     if !part && !out.contains(where: { CFEqual($0.el, all[i].el) }) { out.append(all[i]) } // an open menu is reached on two ways
   }
   return readingOrder(out)
@@ -91,16 +98,15 @@ func matches(_ n: Named, _ all: [Seen]) -> [Seen] {
 /// For a wait only (`Wish.any`), when nothing has the whole name: those that begin with it, never in the middle of a word or a number.
 func beginnings(_ n: Named, _ all: [Seen]) -> [Seen] {
   guard n.nth == nil, !n.starts else { return [] }
-  return readingOrder(all.filter { s in
-    let p = plainName(s.name)
-    guard n.fits(s.role, s.subrole), p.hasPrefix(n.name) else { return false }
+  return readingOrder(all.filter { s in n.fits(s.role, s.subrole) && s.plain.contains { p in
+    guard p.hasPrefix(n.name) else { return false }
     let rest = p.dropFirst(n.name.count).prefix(2)
     guard let next = rest.first, !next.isLetter, !next.isNumber else { return false }
     guard let after = rest.dropFirst().first, after.isLetter || after.isNumber else { return true }
     if "'’-‐‑".contains(next) { return false } // "Don't", "Sign-in"; also the two hyphens of Unicode
     if ".,".contains(next) { return !after.isNumber }
     return !(next == " " && after.isNumber && n.name.last!.isNumber) // "5 000"; plainName made every kind of space this one
-  })
+  } })
 }
 
 /// Top to bottom, then left to right. What has its middle within half a height of the first of a line belongs to that line.

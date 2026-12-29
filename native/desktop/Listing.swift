@@ -34,6 +34,8 @@ final class Listing {
   private var open: Set<AXUIElement> = [], paged: Set<AXUIElement> = []
   /// `cut`: a page named as many as were asked for, or did not tell its frames, so there may be more. `byName`: a page was searched for a name.
   private(set) var cut = false, sawPage = false, byName = false
+  /// What the walk came by, for the controls that have no name of their own.
+  let labels = Labels()
   init(_ wanted: Wanted, _ calls: ListingCalls = .macOS) { self.wanted = wanted; self.calls = calls }
 
   func inPage(_ el: AXUIElement) -> Bool { paged.contains(el) }
@@ -51,6 +53,7 @@ final class Listing {
     else if case .named = wanted {} else { out = shown(e, clip) }
     let all = out ?? e.kids
     if e.role == webArea || paged.contains(e.el) { paged.formUnion(all) }
+    labels.lead(e, to: all)
     return all
   }
 
@@ -138,19 +141,28 @@ final class Listing {
 
 /// What `see` names, controls first. `whole`: nothing was left out. `lacks`: something in a page does not say its state yet.
 struct Nodes {
-  var controls: [(e: Element, name: String)] = [], labels: [(e: Element, name: String)] = [], whole = true, lacks = false
+  struct Node { let e: Element, called: Called; var name: String { called.name } }
+  var controls: [Node] = [], labels: [Node] = [], whole = true, lacks = false
   init(_ roots: [AXUIElement], _ listing: Listing, max: Int, within: CGRect) {
-    whole = walk(roots, limit: findLimit, ms: findMs, within: within, listing: listing) { e in
+    var lists: [Node] = [], left = false
+    func node(_ e: Element) -> Node { Node(e: e, called: e.called(listing.calls)) }
+    let all = walk(roots, limit: findLimit, ms: findMs, within: within, listing: listing, inScrolls: true) { e in
+      listing.labels.saw(e)
       guard let f = e.frame, f.width > 1, f.height > 1 else { return true }
-      if pressable.contains(e.role) || e.secure || [kAXTextFieldRole, kAXTextAreaRole].contains(e.role) {
-        if controls.count < max { controls.append((e, e.name())); lacks = lacks || listing.lacksState(e) }
+      if isControl(e.role) || e.secure {
+        if controls.count < max { controls.append(node(e)); lacks = lacks || listing.lacksState(e) }
+      } else if listRoles.contains(e.role) {
+        lists.append(node(e))
       } else if [kAXStaticTextRole, kAXRowRole, kAXImageRole].contains(e.role) {
-        if labels.count < max { let n = e.name(); if !n.isEmpty { labels.append((e, n)) } } else { left = true }
+        if labels.count < max { let n = node(e); if !n.name.isEmpty { labels.append(n) } } else { left = true }
       }
       return controls.count < max
-    } && !left && controls.count + labels.count <= max
+    }
+    func labelled(_ n: Node) -> Node { n.name.isEmpty ? listing.labels.name(for: n.e, listing.calls).map { Node(e: n.e, called: $0) } ?? n : n }
+    controls = controls.map(labelled)
+    labels = lists.map(labelled).filter { !$0.name.isEmpty } + labels
+    whole = all && !left && controls.count + labels.count <= max
   }
-  private var left = false
 }
 
 extension Listing {

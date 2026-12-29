@@ -136,13 +136,19 @@ func search(_ wish: Wish, _ sight: Sight, wait: Int? = nil, saw: (Round) -> Void
 struct Root { let el: AXUIElement, clip: CGRect, first: Bool }
 let findLimit = 2_500, findMs: UInt64 = 1_200
 
-func gather(_ roots: [Root], _ named: [Named], limit: Int = findLimit, ms: UInt64 = findMs, listing: Listing, check: () throws -> Void) throws -> (seen: [Seen], complete: Bool) {
+func gather(_ roots: [Root], _ names: [Named], limit: Int = findLimit, ms: UInt64 = findMs, listing: Listing, check: () throws -> Void) throws -> (seen: [Seen], complete: Bool) {
   /// `row`: of a long list far away. What lies in the rows is read after all else.
   typealias Next = (el: AXUIElement, clip: CGRect, first: Bool, inside: Int?, row: Bool)
-  var queue: [Next] = roots.map { ($0.el, $0.clip, $0.first, nil, false) }, later: [Next] = [], at = 0, seen: [Seen] = []
+  var queue: [Next] = roots.map { ($0.el, $0.clip, $0.first, nil, false) }, later: [Next] = [], at = 0, seen: [Seen] = [], needy: [(at: Int, e: Element)] = []
   let end = nowNs() + ms * 1_000_000, late = Late.count
+  /// A page that was asked for names told only some of its controls: which label is whose is not sure then.
+  func named() -> [Seen] {
+    if listing.byName { return seen }
+    for (i, e) in needy { if let by = listing.labels.name(for: e, listing.calls) { seen[i].name = by.name; seen[i].label = by.label } }
+    return seen
+  }
   while at < queue.count || !later.isEmpty {
-    if at >= limit || nowNs() > end { return (seen, false) }
+    if at >= limit || nowNs() > end { return (named(), false) }
     try check()
     if at == queue.count { queue += later; later = [] }
     var next = queue[at]; at += 1
@@ -153,8 +159,11 @@ func gather(_ roots: [Root], _ named: [Named], limit: Int = findLimit, ms: UInt6
     let f = e.frame ?? .zero, drawn = f.width > 0 && f.height > 0
     let away = drawn && !f.intersects(next.clip)
     if away && !listing.holds(e.el) { continue }
-    if !away, f.width > 1, f.height > 1, named.contains(where: { $0.fits(e.role, e.subrole) }) {
-      seen.append(Seen(el: e.el, role: e.role, subrole: e.subrole, name: e.name(), frame: f, secure: e.secure, enabled: e.enabled, on: e.on, inside: next.inside, first: next.first, lacks: listing.lacksState(e)))
+    if !away { listing.labels.saw(e) }
+    if !away, f.width > 1, f.height > 1, names.contains(where: { $0.fits(e.role, e.subrole) }) {
+      let called = e.called(listing.calls)
+      if called.name.isEmpty && borrows(e.role, e.subrole) { needy.append((seen.count, e)) }
+      seen.append(Seen(el: e.el, role: e.role, subrole: e.subrole, name: called.name, frame: f, secure: e.secure, enabled: e.enabled, on: e.on, inside: next.inside, first: next.first, lacks: listing.lacksState(e), also: called.also))
       next.inside = seen.count - 1
     }
     if e.role == kAXScrollAreaRole && drawn && !next.clip.isInfinite { next.clip = next.clip.intersection(f) }
@@ -163,7 +172,8 @@ func gather(_ roots: [Root], _ named: [Named], limit: Int = findLimit, ms: UInt6
     let rows = listing.isLongFar(e), kids: [Next] = listing.kids(e, within: next.clip).map { ($0, next.clip, next.first, next.inside, rows) }
     if next.row { later += kids } else { queue += kids }
   }
-  return (seen, Late.count == late && !listing.cut) // what did not answer may hold anything
+  let all = named() // before the count: a label may not answer either
+  return (all, Late.count == late && !listing.cut) // what did not answer may hold anything
 }
 
 /// The context menu that is open: not part of the window, but it has the focus.
@@ -199,7 +209,7 @@ struct ScreenSight: Sight {
   func reaches(_ s: Seen, _ place: Whereabouts) -> Bool { reach(s, place) }
   func same(_ s: Seen, _ place: Whereabouts) -> Bool {
     guard let front = try? Front(pin), front.id == place.windowId, near(front.frame, place.frame), let e = Element(s.el), let f = e.frame else { return false }
-    return e.role == s.role && e.name() == s.name && e.enabled == s.enabled && near(f, s.frame)
+    return e.role == s.role && s.called.stands(e) && e.enabled == s.enabled && near(f, s.frame)
   }
   func bring(_ s: Seen) { try? bringIntoView(s.el, may: may) } // it throws only what `may` says, and the next round asks that first
 }

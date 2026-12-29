@@ -45,10 +45,12 @@ private let trashNames: Set<String> = ["trash", "bin", "tong sampah", "sampah"]
 /// What we read of an element, in one call to its app. A password field's value is never asked for.
 struct Element {
   let el: AXUIElement, role: String, subrole: String, title: String, about: String, help: String, hint: String, frame: CGRect?, kids: [AXUIElement], trash: Bool, enabled: Bool
+  /// What this text says it is the title of.
+  var serves: [AXUIElement] = []
 
   init?(_ el: AXUIElement) {
     let names = [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute, kAXPlaceholderValueAttribute,
-                 kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXURLAttribute, kAXEnabledAttribute]
+                 kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXURLAttribute, kAXEnabledAttribute, kAXServesAsTitleForUIElementsAttribute]
     var out: CFArray?
     let e = AXUIElementCopyMultipleAttributeValues(el, names as CFArray, [], &out)
     Late.note(e)
@@ -57,11 +59,11 @@ struct Element {
     guard let role = v[0] as? String else { return nil }
     func text(_ i: Int) -> String { clean(v[i] as? String ?? "") }
     self.el = el; self.role = role; subrole = text(1); title = text(2); about = text(3); help = text(4); hint = text(5)
-    frame = axBox(v[6], v[7]); kids = axElements(v[8])
+    frame = axBox(v[6], v[7]); kids = axElements(v[8]); serves = axElements(v[11])
     let path = (v[9] as? URL)?.path ?? ""
     trash = subrole == "AXTrashDockItem" || path.hasSuffix("/.Trash") || path.hasSuffix("/.Trashes") || trashNames.contains((title.isEmpty ? about : title).lowercased())
     // Only what can be pressed or filled counts as off: programs say it of plain texts and groups too, and it means nothing there.
-    enabled = boolean(v[10]) != false || !(pressable.contains(role) || fieldRoles.contains(role))
+    enabled = boolean(v[10]) != false || !isControl(role)
   }
   var secure: Bool { subrole == (kAXSecureTextFieldSubrole as String) }
   var isText: Bool { role == kAXStaticTextRole }
@@ -71,18 +73,38 @@ struct Element {
     return [0: false, 1: true][v.intValue] ?? NSNull()
   }
   /// The text of a label; nothing for any other element.
-  var label: String { isText ? clean(axValue(el, kAXValueAttribute) as? String ?? "") : "" }
+  var label: String { label(by: .macOS) }
+  private func label(by calls: ListingCalls) -> String { isText ? clean(calls.value(el, kAXValueAttribute) as? String ?? "") : "" }
+  /// Its title, else its description or the text of a label.
+  func says(_ calls: ListingCalls) -> String { [title, about].first { !$0.isEmpty } ?? label(by: calls) } // the first two without asking the program once more
 
   /// The name a person would use: its title, else its description, label, hint, or the text drawn on it.
-  func name() -> String {
-    for s in [title, about] where !s.isEmpty { return s } // without asking the program once more
-    for s in [label, windowButtons[subrole] ?? ""] where !s.isEmpty { return s }
-    if let t = axElement(axValue(el, kAXTitleUIElementAttribute)).flatMap(Element.init) { let s = t.isText ? t.label : t.title; if !s.isEmpty { return s } }
-    if !hint.isEmpty { return hint }
-    guard pressable.contains(role) || role == "AXCell" || role == kAXRowRole else { return "" }
+  func name() -> String { called().name }
+  /// The same, and what else it answers to.
+  func called(_ calls: ListingCalls = .macOS) -> Called {
+    for s in [says(calls), windowButtons[subrole] ?? ""] where !s.isEmpty { return Called(name: s) }
+    if let t = axElement(calls.value(el, kAXTitleUIElementAttribute)).flatMap(calls.read) { let s = t.isText ? t.label(by: calls) : t.title; if !s.isEmpty { return Called(name: s) } }
+    if !hint.isEmpty { return Called(name: hint) }
+    if role == "AXCell" || role == kAXRowRole {
+      let names = rowNames(rowTexts(calls)).map { clean($0) }
+      return Called(name: names.first ?? "", also: Array(names.dropFirst()))
+    }
+    guard pressable.contains(role) else { return Called() }
     var words: [String] = []
-    walk([el], limit: 20, ms: 100) { if $0.isText { words.append($0.label) } else if $0.el != el { words.append($0.title.isEmpty ? $0.about : $0.title) }; return words.count < 6 }
-    return clean(words.filter { !$0.isEmpty }.joined(separator: " "))
+    walk([el], limit: 20, ms: 100, listing: Listing(.named([]), calls)) { if $0.isText { words.append($0.label(by: calls)) } else if $0.el != el { words.append($0.title.isEmpty ? $0.about : $0.title) }; return words.count < 6 }
+    return Called(name: clean(words.filter { !$0.isEmpty }.joined(separator: " ")))
+  }
+  private func rowTexts(_ calls: ListingCalls) -> [RowWords] {
+    let end = nowNs() + 100_000_000
+    return rowWords(el, while: { $0.count < rowWordsMax && nowNs() < end }) { part in
+      guard let e = CFEqual(part, el) ? self : calls.read(part) else { return ("", .holds([])) }
+      if e.isText || (e.role == kAXTextFieldRole && !e.secure) {
+        let s = clean(calls.value(part, kAXValueAttribute) as? String ?? "")
+        if !s.isEmpty { return (e.role, .says(s, attribute: kAXValueAttribute)) }
+      }
+      let s = e.title.isEmpty ? e.about : e.title
+      return (e.role, s.isEmpty ? .holds(e.kids) : .says(s, attribute: kAXTitleAttribute))
+    }
   }
 }
 
@@ -98,19 +120,21 @@ let pressable: Set<String> = [kAXButtonRole, "AXLink", kAXCheckBoxRole, kAXRadio
                               kAXDisclosureTriangleRole, kAXComboBoxRole, kAXIncrementorRole, kAXSliderRole, "AXSwitch", "AXTab", kAXColorWellRole]
 
 /// Visits elements level by level; `visit` returns false to end. True when nothing was left out. `listing` says what to read in long lists and pages.
+/// `inScrolls`: also leaves out what is scrolled away in a scroll area. Not for password fields: one blackened too many does no harm.
 @discardableResult
-func walk(_ roots: [AXUIElement], limit: Int, ms: UInt64, within: CGRect? = nil, listing: Listing? = nil, _ visit: (Element) -> Bool) -> Bool {
-  var queue = roots, at = 0
+func walk(_ roots: [AXUIElement], limit: Int, ms: UInt64, within: CGRect? = nil, listing: Listing? = nil, inScrolls: Bool = false, _ visit: (Element) -> Bool) -> Bool {
+  var queue = roots.map { (el: $0, clip: within) }, at = 0
   let end = nowNs() + ms * 1_000_000
   while at < queue.count {
     if at >= limit || nowNs() > end { return false }
-    let next = queue[at]; at += 1
+    var (next, clip) = queue[at]; at += 1
     guard let e = listing == nil ? Element(next) : listing!.calls.read(next) else { continue }
     // Rows that are scrolled away are not on the screen; menus hang out of their window.
-    let away = within.flatMap { area in e.frame.map { $0.width > 0 && $0.height > 0 && !$0.intersects(area) && e.role != kAXMenuRole } } == true
+    let away = clip.flatMap { area in e.frame.map { $0.width > 0 && $0.height > 0 && !$0.intersects(area) && e.role != kAXMenuRole } } == true
     if away && listing?.holds(next) != true { continue }
     if !away && !visit(e) { return false }
-    queue += listing?.kids(e, within: within ?? .infinite) ?? e.kids
+    if e.role == kAXMenuRole { clip = within } else if inScrolls, e.role == kAXScrollAreaRole, let f = e.frame, f.width > 0, f.height > 0 { clip = clip?.intersection(f) }
+    queue += (listing?.kids(e, within: clip ?? .infinite) ?? e.kids).map { ($0, clip) }
   }
   return listing?.cut != true
 }
