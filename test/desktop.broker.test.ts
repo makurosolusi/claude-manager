@@ -1212,7 +1212,7 @@ test("a Tab in the middle of a text is refused with its own sentence", async () 
 
 test("every refusal says what the agent does next", async () => {
   const { refusal } = await import("../src/server/desktop.say.ts");
-  const all: Reason[] = ["off", "unsupported", "permission", "locked", "busy", "paused", "asking", "stopped", "see-first", "changed", "secure", "never", "denied", "helper", "bad-input"];
+  const all: Reason[] = ["off", "unsupported", "permission", "locked", "busy", "paused", "asking", "away", "stopped", "see-first", "changed", "secure", "never", "denied", "helper", "bad-input"];
   for (const reason of all) expect(refusal(reason).message).toMatch(/Wait|wait|Run|run|report|owner|You are number|Do not/);
 });
 

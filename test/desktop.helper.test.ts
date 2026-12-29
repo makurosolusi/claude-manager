@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { compileHelper, DESKTOP_BIN, DESKTOP_TRIAL, helperVersion, SWIFT_FLAGS, swiftFiles } from "../scripts/build.desktop.ts";
 import { connectHelper, type HelperError, type HelperEvent } from "../src/desktop/desktop.client.ts";
 import { CLIPBOARD_BEHIND } from "../src/desktop/desktop.gate.ts";
+import { restOf } from "../src/server/desktop.away.ts";
+import { refusal } from "../src/server/desktop.say.ts";
 
 const MARKER = "CM_TRIAL_BUILD_NEVER_SHIPPED"; // only in native/desktop/trial/Trial.swift
 
@@ -1207,6 +1209,96 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       await Bun.sleep(60);
       expect(letters()).toBe(end.typed!);
       expect(await h.run(click)).toEqual({ confirmed: true });
+    });
+
+    test("the window is put away while a step types: it ends with the count, nothing goes out until it is back", async () => {
+      const h = await open();
+      flag("engine-types");
+      const typing = h.run(type("Rina"));
+      await until("letters", () => letters() > 3);
+      flag("away");
+      const end = await typing;
+      expect(end).toMatchObject({ code: "away", began: true, typed: letters() });
+      rmSync(join(dir, "engine-types"));
+      const before = engine().length;
+      expect(await h.run(click)).toMatchObject({ code: "away", began: undefined });
+      for (const at of [behind, "Trial"]) expect(await h.code("front", { behind: at })).toBe("away");
+      expect(engine().length).toBe(before);
+      rmSync(join(dir, "away"));
+      expect(await h.run(click)).toEqual({ confirmed: true });
+    });
+
+    describe("the window shrinks into the Dock while its program does not answer", () => {
+      const asked = () => (existsSync(join(dir, "asked-away")) ? statSync(join(dir, "asked-away")).size : 0);
+      const NO_ANSWER = { code: "helper", message: "The program did not answer in time." };
+      /** Types, and cuts it after a few letters with this flag. */
+      async function cut(h: Awaited<ReturnType<typeof open>>, by: string) {
+        flag("engine-types");
+        const typing = h.run(type("Selamat pagi, apa kabar?".repeat(20)));
+        await until("letters", () => letters() > 3);
+        flag(by);
+        return { typing };
+      }
+
+      test("a step that typed: away with its count once macOS says so, and nothing more goes out", async () => {
+        const h = await open();
+        const { typing } = await cut(h, "silent");
+        await until("a question", () => asked() > 3);
+        const last = letters();
+        flag("shrunk");
+        expect(await typing).toMatchObject({ code: "away", began: true, typed: last });
+        expect(letters()).toBe(last);
+        const before = asked();
+        expect(await h.run(click)).toMatchObject({ code: "away", began: undefined, typed: undefined });
+        for (const at of [behind, "Trial"]) expect(await h.code("front", { behind: at })).toBe("away");
+        flag("silent-name");
+        expect(await h.code("front", { behind: "Trial" })).toBe("away");
+        expect(asked() - before).toBe(4); // it was away already: one question each
+      });
+
+      test("still drawn after 1.2 s: the program does not answer, as before", async () => {
+        const h = await open();
+        flag("silent");
+        const from = performance.now();
+        expect(await h.run(click)).toMatchObject({ ...NO_ANSWER, began: undefined });
+        expect(performance.now() - from).toBeGreaterThan(1_150);
+        expect(performance.now() - from).toBeLessThan(2_500);
+        expect(asked()).toBeGreaterThan(5);
+        expect(asked()).toBeLessThanOrEqual(26);
+      });
+
+      test("a changed screen is asked about once, and a step that goes well never", async () => {
+        const h = await open();
+        expect(await h.run(click)).toEqual({ confirmed: true });
+        expect(asked()).toBe(0);
+        flag("changed");
+        expect(await h.run(click)).toMatchObject({ code: "changed" });
+        expect(asked()).toBe(1);
+        expect(await h.code("act", click)).toBe("changed"); // in front there is no window to ask about
+        expect(asked()).toBe(1);
+      });
+
+      test("a changed screen after some letters: away with their count, and the rest of the step is the other letters", async () => {
+        const h = await open();
+        flag("shrunk");
+        const { typing } = await cut(h, "changed");
+        const end = await typing, text = "Selamat pagi, apa kabar?".repeat(20);
+        expect(end).toMatchObject({ code: "away", began: true, typed: letters() });
+        const left = restOf({ do: "act", line: 1, text: "type", act: { verb: "type", text } }, { ...refusal("away"), typed: end.typed, began: end.began }, "Trial");
+        expect(left).toMatchObject({ step: { act: { verb: "type", text: text.slice(letters()) } } });
+      });
+
+      for (const end of ["stop", "cancel"] as const)
+        test(`${end} ends the waiting at once`, async () => {
+          const h = await open();
+          flag("silent");
+          const step = h.run(click);
+          await until("a question", () => asked() > 1);
+          const from = performance.now();
+          expect(await h.code(end)).toBe("ok");
+          expect(await step).toMatchObject(NO_ANSWER);
+          expect(performance.now() - from).toBeLessThan(400);
+        });
     });
 
     test("the owner's hand while nobody knows which program is in front: nothing goes out", async () => {

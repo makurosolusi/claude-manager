@@ -70,6 +70,7 @@ export const SAY = words(
     ready: "Ready. No agent is using it.", working: (agent: string) => `${agent} is using the Mac.`,
     workingBehind: (agent: string, app: string) => `${agent} is working in ${app}, behind your windows. You can keep using the Mac.`,
     paused: "You have the mouse. The agent is waiting.", stopped: "Stopped. No agent can use the Mac.",
+    away: (app: string) => `The ${app} window is minimised, hidden or on another desktop. The agent is waiting for it.`,
     locked: "The Mac is locked. The agent waits until you unlock it.",
     question: (verb: string, name: string, app: string) => `${verb} "${name}" in ${app}?`,
     doing: (verb: string, name: string, app: string) => (name ? `${verb} "${name}" in ${app}` : `${verb} in ${app}`),
@@ -123,6 +124,7 @@ export const SAY = words(
     ready: "Siap. Belum ada agent yang memakainya.", working: (agent) => `${agent} sedang memakai Mac.`,
     workingBehind: (agent, app) => `${agent} sedang bekerja di ${app}, di belakang jendela Anda. Mac tetap bisa Anda pakai.`,
     paused: "Mouse sedang Anda pakai. Agent menunggu.", stopped: "Dihentikan. Tidak ada agent yang bisa memakai Mac.",
+    away: (app) => `Jendela ${app} sedang diciutkan, disembunyikan, atau ada di layar lain. Agent menunggunya.`,
     locked: "Mac terkunci. Agent menunggu sampai Anda membukanya.",
     question: (verb, name, app) => `${verb} "${name}" di ${app}?`,
     doing: (verb, name, app) => (name ? `${verb} "${name}" di ${app}` : `${verb} di ${app}`),
@@ -201,7 +203,7 @@ export function sentence(s: DesktopStatus, opened: Which | null): string {
       const agent = s.user?.name ?? "Agent";
       return s.behind ? t.workingBehind(agent, s.behind) : t.working(agent);
     }
-    case "paused": return t.paused;
+    case "paused": return s.away ? t.away(s.away) : t.paused;
     case "asking": return s.ask ? t.waiting : t.askHidden;
     case "stopped": return t.stopped;
     case "locked": return t.locked;

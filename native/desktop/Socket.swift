@@ -6,7 +6,7 @@ let frameMax = 8 * 1024 * 1024
 
 /// The refusal codes of `Reason` in src/desktop/desktop.types.ts that the helper can give.
 enum Reason: String {
-  case permission, locked, busy, paused, asking, stopped, changed, secure, never, helper, ambiguous, covered, disabled
+  case permission, locked, busy, paused, asking, stopped, changed, secure, never, helper, ambiguous, covered, disabled, away
   case seeFirst = "see-first", badInput = "bad-input", notFound = "not-found", otherApp = "other-app"
 }
 struct Refused: Error {
@@ -16,6 +16,8 @@ struct Refused: Error {
   var near: [Json]?, second = false
   /// Of an action: a button went down or a key went out before it ended.
   var began = false
+  /// Of `away`: the program's own name.
+  var app: String?
   init(_ code: Reason, _ message: String, typed: Int? = nil, near: [Json]? = nil) { self.code = code; self.message = message; self.typed = typed; self.near = near }
 }
 

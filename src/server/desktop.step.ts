@@ -373,7 +373,8 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     if (!untouched(r) || ended(job)) return r;
     // Another program in front is told as that: the way on is another one.
     const got = await front(job.turn);
-    return "front" in got && got.front.pid !== job.turn.pid ? { why: refusal("other-app") } : r;
+    if ("no" in got) return got.no.refused === "away" ? { why: got.no } : r;
+    return got.front.pid !== job.turn.pid ? { why: refusal("other-app") } : r;
   }
 
   return { step, front, bind, bindTo, settle, ended };

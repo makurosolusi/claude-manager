@@ -6,6 +6,7 @@ import { createLock } from "../desktop/desktop.lock.ts";
 import { type Act, type ActResult, type Agent, type AgentCall, ASK_MS, type Ask, type Box, type DesktopStatus, IDLE_MS, type Probe, QUIET_MS, type Reason, type Risk, type Snap, type State, type Target, type Verdict, type Which } from "../desktop/desktop.types.ts";
 import { isVague } from "../desktop/desktop.words.ts";
 import { createAsks } from "./desktop.asks.ts";
+import { createAway, ended } from "./desktop.away.ts";
 import { type BrokerDeps, errorText, realBrokerDeps } from "./desktop.deps.ts";
 import { createLink } from "./desktop.link.ts";
 import { createLive, type Works } from "./desktop.live.ts";
@@ -63,6 +64,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
   const askedBehind = new Set<string>();
   /** The window each of them really worked in behind. */
   const workers = new Map<string, Works>();
+  /** The agents whose window behind is put away. */
+  const away = createAway({ now: deps.now, look: lookFor });
   let lockedHeard = false;
   let stoppedHere = false;
   let halted: DesktopStatus["halted"] = null;
@@ -176,6 +179,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     over() {
       asks.voidYes();
       forget();
+      away.clear();
       runs.drop();
       interrupt("helper");
     },
@@ -243,6 +247,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     forget();
     if (!locked) return;
     runs.drop();
+    away.clear(); // without its rest the agent has nothing to wait for
     interrupt("locked");
   }
 
@@ -267,6 +272,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     runs.clear();
     askedBehind.clear();
     workers.clear();
+    away.clear();
     link.close();
     untick?.();
     untick = null;
@@ -307,6 +313,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       return;
     }
     if (id !== lastAgent) {
+      if (lastAgent !== null) away.drop(lastAgent);
       asks.voidYes();
       runs.drop();
     }
@@ -345,6 +352,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     runs.clear();
     askedBehind.clear();
     workers.clear();
+    away.clear();
     pausedUntil = pausedBehind = 0;
     resumeDue = false;
     const helper = link.live();
@@ -577,9 +585,18 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (code === "locked") screenLocked(true);
     if (code === "permission") void setup.poll().then(syncNote);
     if (code === "stopped") stop();
+    if (code === "away") {
+      turn.app = (err as HelperError).app ?? turn.app; // its own name, when no window was found yet
+      return { ...refusal(code, { name: turn.app }), ...(typed === undefined ? {} : { typed }), ...(began ? { began } : {}) };
+    }
     // Only a search looks for a name: here the helper alone knows what is missing, as it does what went wrong when it answers.
     const own = code === "not-found" ? m === "probe" || m === "act" : code === "helper" && answered;
     return refusal(code, { typed, near, began, ...(code === "bad-input" ? { what: errorText(err) } : {}), ...(own ? { own: errorText(err) } : {}) });
+  }
+
+  /** From here on this agent waits for its window. Only for a step or call that was refused for it, never for a look of our own. */
+  function putAway(turn: Turn) {
+    if (epoch === turn.was.epoch && breaks === turn.was.breaks && lock.holder()?.id === turn.agent.id) away.found(turn);
   }
 
   async function admit(agent: Agent, behind: boolean): Promise<Refusal | null> {
@@ -863,9 +880,25 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (blocked() === "permission") await cuttable(setup.poll()).catch(() => {}); // as in admit
     sync();
     if (!blocked() && asks.tellOnce(agent.id)) return refusal("denied");
-    // A kept rest is what goes on after the wait, whatever was looked at since.
-    const behind = runs.rests(agent.id) ? runs.behind(agent.id) !== undefined : askedBehind.has(agent.id);
-    return check(agent, behind) ?? { ok: true };
+    // A window that is away comes first. Then a kept rest is what goes on after the wait, whatever was looked at since.
+    const isAway = away.app(agent.id) !== null;
+    const no = check(agent, isAway || (runs.rests(agent.id) ? runs.behind(agent.id) !== undefined : askedBehind.has(agent.id)));
+    if (no) return no;
+    if (!isAway) return { ok: true };
+    runs.keep(agent.id); // the owner may leave the window away for as long as he likes
+    return (await away.waits(agent)) ?? { ok: true };
+  }
+
+  /** Whether a window that was put away is on the screen again. It only reads and answers: by now the agent may do something else, or be gone. */
+  async function lookFor(agent: Agent, behind: NonNullable<Turn["behind"]>, app: string): Promise<Refusal | null> {
+    const turn: Turn = { agent, was: mark(), gone: () => false, behind, app };
+    try {
+      await request("front", pinned(turn));
+    } catch (err) {
+      if (!(err instanceof HelperError) || err.code !== "changed") return failed("front", err, turn);
+      return recheck(turn) ?? (ended(err) ? refusal("bad-input", { what: `"${app}" is not running.` }) : refusal("changed")); // the look of before stays: it may be a moment only
+    }
+    return recheck(turn);
   }
 
   function release(agent: Agent): ActResult {
@@ -880,6 +913,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     runs.drop(agent.id);
     askedBehind.delete(agent.id);
     workers.delete(agent.id);
+    away.drop(agent.id);
     lock.release(agent);
     holderChanged();
     syncNote();
@@ -929,7 +963,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (refused) return told(refused);
     if (call.do === "run") return runs.start(agent, call, by, signal);
     if (call.do === "rest") return runs.rest(agent, by, signal);
-    return told(await inTurn(turn, async () => {
+    const work = async (): Promise<ActResult> => {
       if (signal?.aborted) return nobodyWaits();
       const no = check(agent, isBehind(turn));
       if (no) return no;
@@ -944,6 +978,11 @@ export function createDesktopBroker(deps: BrokerDeps) {
       } finally {
         signal?.removeEventListener("abort", left);
       }
+    };
+    return told(await inTurn(turn, async () => {
+      const got = await work();
+      if ("refused" in got && got.refused === "away") putAway(turn); // in its own turn: the next one of this agent finds out anew
+      return got;
     }));
   }
 
@@ -952,6 +991,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const mine = tail.then(async () => {
       busy++;
       running = turn;
+      away.drop(turn.agent.id); // this call finds out anew
       try {
         return await work();
       } finally {
@@ -966,7 +1006,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   const runs = createRuns({
-    deps, mark, recheck, inTurn, request, cuttable, failed, act, cancel, take, lookOf, show, blocked,
+    deps, mark, recheck, inTurn, request, cuttable, failed, act, cancel, take, lookOf, show, blocked, putAway,
     newest: (turn) => foundFor(turn) ?? lookOf(turn, look?.snap.id)?.id ?? null,
     found: (turn, id) => void (found = { id, behind: isBehind(turn) }),
     touch: (agent) => lock.touch(agent), hinted,
@@ -1025,7 +1065,12 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (isStopped()) return "stopped";
     if (asks.open()) return "asking";
     if (!lock.holder()) return "ready";
-    return isPaused(holderBehind()) ? "paused" : "working";
+    return isPaused(holderBehind()) || awayFrom() ? "paused" : "working";
+  }
+  /** The program whose window the holder waits for; null while the owner's hand is what it waits for. */
+  function awayFrom(): string | null {
+    const holder = lock.holder();
+    return holder && !isPaused(holderBehind()) ? away.app(holder.id) : null;
   }
 
   function hint(): DesktopStatus["hint"] {
@@ -1037,8 +1082,9 @@ export function createDesktopBroker(deps: BrokerDeps) {
 
   function view(): DesktopView {
     sync();
+    const now = state();
     return {
-      state: state(), grants: setup.grants() ?? { ax: false, screen: false }, lost: setup.lost(), hint: hint(),
+      state: now, away: now === "paused" ? awayFrom() : null, grants: setup.grants() ?? { ax: false, screen: false }, lost: setup.lost(), hint: hint(),
       user: lock.holder(), since, queue: lock.queue(), action, ask: asks.open(), notDone: asks.notDone(),
       seen: seen && { at: seen.at, app: seen.app }, halted, behind: worksBehind(),
     };
@@ -1061,7 +1107,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       wake();
       if (!setup.complete() || setup.lost()) await setup.poll();
       else connect();
-      if (here) live.shoot();
+      if (here && !awayFrom()) live.shoot();
     }
     return view();
   }

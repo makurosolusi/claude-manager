@@ -420,6 +420,36 @@ Before: while an agent works behind his windows, the page on this Mac shows the 
 
 **Known limits:** the picture on this Mac is one read old (about a second, on a heavy page 5 to 15); in front it is still the agent's last look, because he sees that window himself. Above 150 MB the helper starts afresh between two steps, also when a picture made it large. A menu or dialog of his own window of that program shows when it touches the agent's window. In the first two seconds after an agent's first look at a Chrome-like program its page may not be whole yet.
 
+## 17. The window worked in behind is put away (T-2081)
+Found in the owner's own test: while an agent typed in a window behind, that window left the screen for 45 seconds. The list ended with "The screen changed", then with `"TextEdit" has no window on the screen.`, both as an error (exit 1). Nothing was typed wrongly, but the agent was told to correct a step that was right, and its next try would be to bring the window to the front: exactly what the owner had just put away.
+
+**The rule:** a window the owner put away is his choice. The agent waits, brings nothing back, and goes on by itself once the window is on the screen again.
+
+"Put away" is a window that still exists but that macOS does not draw: minimised, its program hidden, or on another desktop (also behind a program in full screen). A closed window and a program that ended stay what they are today.
+
+**New reason `away`:** try later (exit 75), waitable. The agent reads (with the backticks of the other texts around the command):
+
+    The window of "<name>" is minimised, hidden or on another desktop. The owner may have put it there: do not bring it to the front. Run `desktop wait`; it ends when the window is back.
+
+| Situation | Result |
+|---|---|
+| Put away while a list runs behind | the step ends as for the owner's hand: what was typed is counted, the rest is kept |
+| `see --behind` or a new list for a program whose only windows are put away | `away`, nothing is done |
+| `desktop wait` after that | returns when the window is on the screen again; the kept rest then goes on with `do --rest`, in the same window |
+| Its program ends while the agent waits | the wait ends at once with today's answer for that |
+| The window is closed while the agent waits | the same, after about five seconds: only then is it sure that the window is not just coming back |
+| Stop, Esc, a lock, turned off while the agent waits | ends the wait, as today |
+
+**Page:** state `paused` with its own sentence, since his mouse is not the cause: "The TextEdit window is minimised, hidden or on another desktop. The agent is waiting for it." / "Jendela TextEdit sedang diciutkan, disembunyikan, atau ada di layar lain. Agent menunggunya."
+
+**Found when tried on the Mac** (29 Dec, with a small window of our own that puts itself away in the middle of typing), and part of the rule:
+- While a window shrinks into the Dock its program answers nothing, for 0.3 to 0.8 s, and macOS still lists the window as drawn. So a pinned request that got no answer looks for up to 1.2 s whether the window is going away, before it calls the program silent.
+- A program that is not active has no main window after its window came back. Then the frontmost drawn one that Accessibility names is taken.
+- The kept rest lives as long as its agent waits. One look that fails right after the return does not end the wait; five in a row do.
+- Only a step or a call that was refused for it makes the page say that the agent waits.
+
+**Not done on purpose:** working on in a window that is not drawn. No picture of it can be compared before a press, and the owner could not see the work.
+
 ## Work split
 C writes `desktop.types.ts` first. A, B, C and E run in parallel, D starts when B and C are done; E is given in two briefs, first the page, then the menu, Needs you and the documents; no file has two owners. All work in the one checkout; the manager commits each part by path.
 

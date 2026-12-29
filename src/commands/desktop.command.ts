@@ -19,10 +19,11 @@ import { readStdin, StdinTooLargeError } from "./hook.stdin.ts";
 
 /** Try again later, like a paused browser session. */
 export const LATER_EXIT = 75;
-const LATER: ReadonlySet<Reason> = new Set(["permission", "locked", "busy", "paused", "asking"]);
+const LATER: ReadonlySet<Reason> = new Set(["permission", "locked", "busy", "paused", "asking", "away"]);
 /** `wait` goes on while the refusal is one of these: they end by themselves. */
-const WAITABLE: ReadonlySet<Reason> = new Set(["locked", "busy", "paused", "asking"]);
-const POLL_MS = 2_000, WAIT_DEFAULT = "10m";
+const WAITABLE: ReadonlySet<Reason> = new Set(["locked", "busy", "paused", "asking", "away"]);
+/** `AWAY_POLL_MS`: a window that is back is used at once; the dashboard looks no more often than that. */
+const POLL_MS = 2_000, AWAY_POLL_MS = 1_000, WAIT_DEFAULT = "10m";
 const ID_SHOWN = 8;
 /** One action may take the helper 9 s, after the connection and the proof of who it is. */
 const CALL_TIMEOUT_MS = 20_000;
@@ -65,7 +66,8 @@ One action per call, in the window in front:
   desktop scroll <n> --by 0,300 --snap <id>
   desktop type "<text>" --snap <id>
   desktop key cmd+s --snap <id>   Press keys, such as enter, tab or cmd+s
-  desktop wait [--timeout 90s]    Wait (10m unless you say) while the owner is asked or has the mouse, or another agent works
+  desktop wait [--timeout 90s]    Wait (10m unless you say) while the owner is asked or has the mouse, another agent
+                                  works, or the window behind is minimised, hidden or on another desktop
   desktop release                 Give the Mac to the next agent
 
 <n> is an element of see; instead of it, --px x,y is a pixel of the picture (also as --to x,y).
@@ -254,7 +256,7 @@ async function wait(agent: Agent, timeout: string, io: DesktopIo): Promise<numbe
       return 0;
     }
     if (("refused" in r && !WAITABLE.has(r.refused)) || io.now() >= end) return printRefusal(r, io);
-    await io.sleep(POLL_MS);
+    await io.sleep("refused" in r && r.refused === "away" ? AWAY_POLL_MS : POLL_MS);
   }
 }
 

@@ -45,6 +45,7 @@ You always type passwords yourself.
 - Move the mouse or type, and the agent pauses. After 5 quiet seconds it may go on, after looking at the screen again.
 - An agent that works in a window behind yours goes on while you use another app. It pauses only when you use the app it
   works in.
+- Minimise that window, hide its app or leave it on another desktop, and the agent waits until it is back, then goes on.
 - **Esc** always means stop, also when you press it in your own app while an agent works behind it.
 - A locked Mac: the agent waits. It does not wake or unlock it.
 

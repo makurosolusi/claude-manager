@@ -149,7 +149,7 @@ describe("replies", () => {
     expect(f.sent).toHaveLength(1);
   });
 
-  test.each([["busy", 75], ["paused", 75], ["asking", 75], ["locked", 75], ["permission", 75], ["off", 1], ["stopped", 1], ["denied", 1], ["secure", 1], ["never", 1], ["changed", 1], ["helper", 1]] as const)("%s exits %d, sent once", async (reason, code) => {
+  test.each([["busy", 75], ["paused", 75], ["asking", 75], ["locked", 75], ["permission", 75], ["away", 75], ["off", 1], ["stopped", 1], ["denied", 1], ["secure", 1], ["never", 1], ["changed", 1], ["helper", 1]] as const)("%s exits %d, sent once", async (reason, code) => {
     const f = fake([{ ok: false, refused: reason, message: "" }]);
     expect(await runDesktop(click, f.io)).toBe(code);
     expect(f.sent).toHaveLength(1);
@@ -271,7 +271,7 @@ describe("do", () => {
     expect(f.out[0]).toContain("Next: that step had begun, so it is not repeated.");
   });
 
-  test.each([["busy", 75], ["paused", 75], ["locked", 75],["permission", 75], ["asking", 75], ["stopped", 1], ["denied", 1], ["not-found", 1]] as const)("stopped by %s exits %d", async (reason, code) => {
+  test.each([["busy", 75], ["paused", 75], ["locked", 75],["permission", 75], ["asking", 75], ["away", 75], ["stopped", 1], ["denied", 1], ["not-found", 1]] as const)("stopped by %s exits %d", async (reason, code) => {
     const f = fake([stopAt5({ ok: false, refused: reason, message: "" })], LIST);
     expect(await runDesktop(["do"], f.io)).toBe(code);
     expect(f.out[0]!.includes("desktop wait && ")).toBe(code === 75 && reason !== "locked");
@@ -372,6 +372,16 @@ describe("wait", () => {
     expect(await runDesktop(["wait"], f.io)).toBe(0);
     expect(f.sent).toHaveLength(3);
     expect(f.out).toEqual(["Ready. Run the same command again, or look first with `desktop see` (add --behind for a window behind others)."]);
+  });
+
+  test("a window that is put away is waited for, asked for once a second", async () => {
+    const away: ActResult = { ok: false, refused: "away", message: "The window is minimised." };
+    const f = fake([away, away, { ok: true }]), start = f.io.now();
+    expect(await runDesktop(["wait"], f.io)).toBe(0);
+    expect([f.sent.length, f.io.now() - start]).toEqual([3, 2_000]);
+    const closed = fake([away, { ok: false, refused: "changed", message: "The screen changed." }]);
+    expect(await runDesktop(["wait"], closed.io)).toBe(1);
+    expect(closed.err).toEqual(["The screen changed."]);
   });
 
   test("stops at once on Stop", async () => {

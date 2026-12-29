@@ -22,7 +22,7 @@ import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 
 useTempHome();
 const TOKEN = "qa-token";
-const off: DesktopView = { state: "off", grants: { ax: false, screen: false }, lost: null, hint: null, user: null, since: null, queue: [], action: null, ask: null, notDone: null, seen: null, halted: null, behind: null };
+const off: DesktopView = { state: "off", grants: { ax: false, screen: false }, lost: null, hint: null, user: null, since: null, queue: [], action: null, ask: null, notDone: null, seen: null, halted: null, behind: null, away: null };
 const saved = { fetch: globalThis.fetch, warn: console.warn, broker: desktopApiDeps.broker };
 
 afterEach(() => {

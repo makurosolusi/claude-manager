@@ -45,6 +45,8 @@ struct World {
   var brakeAnew: (Tap, Double) -> Bool = { $0.renew(seconds: $1) }
   /// For the brake, right before something goes out behind.
   var front: () -> pid_t? = { frontApp(within: 0.1)?.processIdentifier }
+  /// The name of the program when its window is put away.
+  var awayName: (Pinned) -> String? = nameWhenPutAway
   var ax: () -> Bool = accessibilityWorks
   var screen: (Camera) -> Bool = { CGPreflightScreenCaptureAccess() && $0.works() }
   var ask: (String) -> Void = askGrant

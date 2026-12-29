@@ -96,6 +96,7 @@ export const REFUSAL_TEXT: Record<Reason, string> = {
   disabled: "It is there but switched off. Do first what it waits for, such as filling a field.",
   "not-as-typed": "The field shows something else than was typed. Look at it before going on.",
   "other-app": "Another app came to the front. Run `desktop see` before you go on.",
+  away: 'The window of "<name>" is minimised, hidden or on another desktop. The owner may have put it there: do not bring it to the front. Run `desktop wait`; it ends when the window is back.',
 };
 
 export interface RefusalValues { name?: string; n?: number; typed?: number; what?: string; near?: { kind: string; name: string }[] }

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ActResult, Agent, Reason, RunView, Snap, Step } from "../desktop/desktop.types.ts";
+import { restOf } from "./desktop.away.ts";
 import { errorText } from "./desktop.deps.ts";
 import { behindName, inList, refusal, type Refusal } from "./desktop.say.ts";
 import { createStepper, type Front, type Job, type Mark, RUN_MAX_MS, type StepHost, type Stopped, type Turn } from "./desktop.step.ts";
@@ -26,6 +27,8 @@ export interface RunHost extends StepHost {
   /** Ends the action this turn has on its way, if any. */
   cancel(turn: Turn): void;
   blocked(): Reason | null;
+  /** The list stopped because its window is put away: its agent waits for that. */
+  putAway(turn: Turn): void;
   /** The refusal with the look behind in it, when the agent's last call was for a program behind that was found. */
   hinted(agentId: string, no: Refusal): Refusal;
 }
@@ -139,9 +142,10 @@ export function createRuns(host: RunHost) {
     try {
       stop = await stepAll(run);
       if (stop) run.stop = { line: run.steps[run.done.length]!.line, ...stop };
+      if (stop && "refused" in stop.why && stop.why.refused === "away") host.putAway(run.job.turn);
       if (stop && "refused" in stop.why && stop.why.refused === "asking" && !run.done.length && kept()) run.stop!.why = { ...stop.why, message: NOT_BEGUN };
       else if (stop) await keepRest(run, stop.why);
-      if (!stop || !isHelper(stop)) run.snap = await lastLook(run);
+      if (!stop || !noLook(stop)) run.snap = await lastLook(run);
     } catch (err) {
       console.error(`desktop: list ${run.id}, step ${run.before + run.done.length + 1} of ${run.before + run.steps.length}: ${errorText(err)}`);
       const next = run.steps[run.done.length];
@@ -166,8 +170,13 @@ export function createRuns(host: RunHost) {
       if (no) return { why: no };
       host.touch(turn.agent);
       const r = await steps.step(job, s);
-      if ("why" in r) return r;
-      run.done.push({ line: s.line, ...(r.note ? { note: r.note } : {}) });
+      const cut = "why" in r ? restOf(s, r.why, turn.app ?? "") : null;
+      if (cut && cut !== "done") {
+        run.steps = run.steps.with(run.done.length, cut.step);
+        return { why: cut.why };
+      }
+      if ("why" in r && !cut) return r;
+      run.done.push({ line: s.line, ...("note" in r && r.note ? { note: r.note } : {}) });
     }
     return null;
   }
@@ -183,7 +192,8 @@ export function createRuns(host: RunHost) {
     return steps.ended(job);
   }
 
-  const isHelper = ({ why }: Stopped) => "refused" in why && why.refused === "helper";
+  /** A silent helper shows nothing, and neither does a window that is put away. */
+  const noLook = ({ why }: Stopped) => "refused" in why && (why.refused === "helper" || why.refused === "away");
 
   async function keepRest(run: Run, why: Stopped["why"]): Promise<void> {
     if ("refused" in why && (why.began || NO_REST_AFTER.has(why.refused))) return;
@@ -226,6 +236,11 @@ export function createRuns(host: RunHost) {
     },
     /** This agent has a rest of a list kept. */
     rests: (agentId: string) => kept()?.agent === agentId,
+    /** Its rest is kept for as long again. */
+    keep(agentId: string) {
+      const left = kept();
+      if (left?.agent === agentId) left.until = deps.now() + KEEP_MS;
+    },
     /** The program this agent's kept rest works in behind; undefined when there is none or it works in front. */
     behind(agentId: string): string | undefined {
       const left = kept();

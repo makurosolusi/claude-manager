@@ -33,22 +33,25 @@ export class HelperError extends Error {
   readonly began?: true;
   /** The helper itself said so; without it no answer came. */
   readonly answered?: true;
-  constructor(public code: Reason, message: string, public typed?: number, more: { near?: Near[]; began?: true; answered?: true } = {}) {
+  /** Of `away`: the program's own name. */
+  readonly app?: string;
+  constructor(public code: Reason, message: string, public typed?: number, more: { near?: Near[]; began?: true; answered?: true; app?: string } = {}) {
     super(message);
     this.name = "HelperError";
+    if (more.app) this.app = more.app;
     if (more.near) this.near = more.near;
     if (more.began) this.began = true;
     if (more.answered) this.answered = true;
   }
 }
 
-/** `near` and `began` of a refusal; anything of another shape is left out. */
-function moreOf(reply: Record<string, unknown>): { near?: Near[]; began?: true } {
+/** `near`, `began` and `app` of a refusal; anything of another shape is left out. */
+function moreOf(reply: Record<string, unknown>): { near?: Near[]; began?: true; app?: string } {
   const near = (Array.isArray(reply.near) ? reply.near : [])
     .filter((n): n is Near => typeof n?.kind === "string" && typeof n.name === "string")
     .slice(0, NEAR_MAX)
     .map(({ kind, name }) => ({ kind, name }));
-  return { ...(near.length ? { near } : {}), ...(reply.began === true ? { began: true } : {}) };
+  return { ...(near.length ? { near } : {}), ...(reply.began === true ? { began: true } : {}), ...(typeof reply.app === "string" ? { app: reply.app } : {}) };
 }
 
 export interface Helper {

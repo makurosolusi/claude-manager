@@ -50,6 +50,18 @@ private func trialServe(path: String, peer: String) -> Never {
     return flag("front-unknown") ? nil : flag("in-front") ? 4242 : 4243
   }
   world.engine = { FakeBackground(folder, flag, field) }
+  // `shrunk`: macOS says that the made-up window is put away. Each question about it is a letter in `asked-away`; any other window is really looked for.
+  var askedAway = 0
+  world.awayName = { what in
+    switch what {
+    case .window(let pin) where pin.pid != 4242 || pin.windowId != 7: return nameWhenPutAway(what)
+    case .program(let name) where name != "Trial": return nameWhenPutAway(what)
+    default: break
+    }
+    askedAway += 1
+    FileManager.default.createFile(atPath: folder.appendingPathComponent("asked-away").path, contents: Data(count: askedAway))
+    return flag("shrunk") ? "Trial" : nil
+  }
   // `chrome`: the program worked in is like Chrome. What it is asked for is noted, one line each.
   var tree = ""
   world.whole = WholeTree(calls: WholeTreeCalls(started: { _ in 1 }, chromeLike: { _ in flag("chrome") }, isOn: { _, _ in false }, set: {
@@ -227,12 +239,21 @@ private final class FakeEyes: Eyes {
     pictures[id] = (CGSize(width: size.w, height: size.h), part)
     return ["id": id, "nodes": [Json](), "view": ["frame": rect(part), "px": [size.w, size.h]] as Json]
   }
+  /// `away`: the owner put the made-up window away. `silent`: its program does not answer.
+  private func here() throws {
+    if flag("away") { throw putAway("Trial") }
+    if flag("silent") { throw noAnswer }
+  }
   override func front() throws -> Json {
+    try here()
     try world.whole.ask(4242, may: may)
     return ["pid": 4242, "app": "Trial", "bundleId": "com.example.trial", "title": "Trial", "windowId": 7]
   }
   /// Only "Trial" is a made-up program; any other name is really looked for.
-  override func window(of name: String) throws -> Pin { name == "Trial" ? Pin(pid: 4242, windowId: 7) : try super.window(of: name) }
+  override func window(of name: String) throws -> Pin {
+    if name == "Trial" && flag("silent-name") { throw noAnswer }
+    return name == "Trial" ? Pin(pid: 4242, windowId: 7) : try super.window(of: name)
+  }
   /// `native-field`: it does not lie in a web page.
   override func aim(_ before: Aim?) throws -> Aim { inOrder(folder, "aim"); return Aim(pid: pin!.pid, window: pin!.windowId, role: "AXButton", web: !flag("native-field"), el: AXUIElementCreateApplication(pin!.pid)) }
   override func sight() -> Sight { FakeSight(folder: folder) }
@@ -251,6 +272,7 @@ private final class FakeEyes: Eyes {
   private var looks = ""
   /// Each one is a letter in `looks`. `turned`: the button has another name now, which only this look sees. `around`: the texts around it do.
   override func look(_ act: Act, crop: Bool = false) throws -> Look {
+    try here()
     looks += "x"
     inOrder(folder, "look")
     FileManager.default.createFile(atPath: folder.appendingPathComponent("looks").path, contents: Data(looks.utf8))
@@ -280,6 +302,7 @@ private final class FakeEyes: Eyes {
       FileManager.default.createFile(atPath: folder.appendingPathComponent("answered").path, contents: Data("\(Double(nowNs()) / 1e6)".utf8))
     }
     while flag("looking") { usleep(5_000) }
+    try here()
     let under = FakeCanvas.under(flag), moved = !near(FakeCanvas.window, FakeCanvas.window.offsetBy(dx: flag("moved") ? 30 : 0, dy: 0))
     let blocked = try start.map { under.blocker(try under.hit($0), on: FakeCanvas.canvas) != nil } ?? false
     if flag("changed") || moved || blocked || (flag("moved-by-it") && !dragging) { throw Refused(.changed, "The screen changed.") }
@@ -577,6 +600,26 @@ private func selfTest() -> Never {
   // What may lie over the card: windows as macOS lists them, front to back. The card is 7, at 100,100 and 400 wide, 200 high.
   func win(_ id: Int, _ pid: Int32, _ r: CGRect = CGRect(x: 0, y: 0, width: 2000, height: 1000), alpha: Double = 1, owner: String = "Other") -> Win? {
     Win([kCGWindowNumber as String: id, kCGWindowOwnerPID as String: Int(pid), kCGWindowBounds as String: r.dictionaryRepresentation, kCGWindowAlpha as String: alpha, kCGWindowOwnerName as String: owner])
+  }
+  do {
+    // Program 900 has window 7. macOS lists every window; `kept` are those it keeps a desktop for.
+    let pin = Pin(pid: 900, windowId: 7), its = win(7, 900)!, second = win(8, 900)!, strip = win(9, 900, CGRect(x: 0, y: 0, width: 2000, height: 24))!
+    func pinned(_ all: [Win], kept: Set<CGWindowID>) -> Bool { isPutAway(pin, all: all, hasDesktop: kept.contains) }
+    func only(_ drawn: [Win], _ all: [Win], named: [CGRect] = [], kept: Set<CGWindowID>) -> Bool { hasOnlyPutAway(900, drawn: drawn, all: all, named: named, hasDesktop: kept.contains) }
+    out["the pinned window is put away"] = pinned([its], kept: [7]) && pinned([second, its], kept: [7, 8])
+    out["the pinned window is closed"] = !pinned([], kept: []) && !pinned([its], kept: []) && !pinned([second], kept: [8]) && !pinned([win(7, 901)!], kept: [7])
+    out["a program with nothing but windows put away"] = only([], [its], kept: [7]) && only([win(1, 901)!], [its], named: [its.frame], kept: [7]) && only([strip], [its, strip], kept: [7, 9])
+    out["a program with a window drawn, or with none"] = !only([second], [its, second], kept: [7, 8]) && !only([], [], kept: []) && !only([], [its], kept: []) && !only([], [strip], kept: [9])
+      && !only([], [its], named: [its.frame.offsetBy(dx: 50, dy: 0)], kept: [7]) && !only([], [win(7, 901)!], kept: [7])
+    // Front to back: a strip and another program's window lie over 8 and 7.
+    let there = [strip, win(6, 901)!, win(8, 900, CGRect(x: 50, y: 50, width: 400, height: 300))!, its]
+    func first(_ named: [(frame: CGRect, title: String)], _ drawn: [Win]? = nil) -> CGWindowID? { frontmost(of: 900, drawn: drawn ?? there, named: named)?.id }
+    out["neither a main nor a focused window: the frontmost one it names"] = first([(its.frame, ""), (there[2].frame, "")]) == 8 && first([(its.frame, "")]) == 7
+    out["neither a main nor a focused window: none that it names is drawn"] = first([]) == nil && first([(strip.frame, "")]) == nil && first([(its.frame, "")], []) == nil && first([(its.frame, "")], [win(6, 901)!]) == nil
+    out["two that it names on one place: the title tells"] = first([(its.frame, "a"), (its.frame, "")]) == 7 && first([(its.frame, "a"), (its.frame, "b")]) == nil && first([(its.frame, ""), (its.frame, "")]) == nil
+    out["a window that is not there is not put away"] = nameWhenPutAway(.window(Pin(pid: 900, windowId: CGWindowID.max))) == nil
+    let no = putAway("Trial")
+    out["what is put away has a name"] = no.code == .away && no.app == "Trial" && !hasDesktop(CGWindowID.max)
   }
   func over(_ front: Win?...) -> Bool { isCovered(7, in: (front + [win(7, getpid(), CGRect(x: 100, y: 100, width: 400, height: 200)), win(8, 900)]).compactMap { $0 }, isPointer: { $0 == 88 }) }
   out["a free card"] = !over() && !over(win(1, 900, CGRect(x: 501, y: 100, width: 50, height: 50))) && !over(win(1, 900, alpha: 0)) && !over(win(1, 88)) && !over(win(1, getpid()))

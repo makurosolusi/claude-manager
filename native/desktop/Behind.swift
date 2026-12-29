@@ -50,20 +50,109 @@ protocol Background: AnyObject {
   func send(_ deed: Deed, to aim: Aim, still: () throws -> Void, may: @escaping () throws -> Void, deadlineNs: UInt64) throws -> Bool
 }
 
+private func appsNamed(_ name: String) -> [NSRunningApplication] {
+  let want = plainName(name)
+  return runningApps().filter { plainName($0.localizedName ?? "") == want || $0.bundleIdentifier?.lowercased() == want }
+}
 /// The window of a running program that a list is to work in. Opens and raises nothing.
 func windowOf(program name: String) throws -> Pin {
-  let want = plainName(name), all = runningApps().filter { plainName($0.localizedName ?? "") == want || $0.bundleIdentifier?.lowercased() == want }
+  let all = appsNamed(name)
   let shown = clean(name, max: 100)
   guard !all.isEmpty else { throw bad("\"\(shown)\" is not running.") }
   guard all.allSatisfy({ !isNever(pid: $0.processIdentifier, owner: $0.localizedName ?? "", title: "") }) else { throw neverTouch }
   let open = windows(), pins = try answered { all.compactMap { app -> Pin? in
     let pid = app.processIdentifier, root = AXUIElementCreateApplication(pid)
-    guard let w = axElement(axValue(root, kAXMainWindowAttribute)) ?? axElement(axValue(root, kAXFocusedWindowAttribute)), let f = axFrame(w) else { return nil }
+    guard let w = axElement(axValue(root, kAXMainWindowAttribute)) ?? axElement(axValue(root, kAXFocusedWindowAttribute)) else {
+      // A program that is not active names neither once its window was put away and came back.
+      let named = axElements(axValue(root, kAXWindowsAttribute)).compactMap { w in axFrame(w).map { (frame: $0, title: axValue(w, kAXTitleAttribute) as? String ?? "") } }
+      return frontmost(of: pid, drawn: open, named: named).map { Pin(pid: pid, windowId: $0.id) }
+    }
+    guard let f = axFrame(w) else { return nil }
     // Two can lie on the same place: then the title tells, and else nothing does.
     let there = open.filter { $0.pid == pid && near($0.frame, f) }, title = axValue(w, kAXTitleAttribute) as? String ?? ""
     return (there.count < 2 ? there.first : only(there) { $0.title == title }).map { Pin(pid: pid, windowId: $0.id) }
   } }
-  guard let pin = pins.first else { throw bad("\"\(shown)\" has no window on the screen.") }
+  guard let pin = pins.first else {
+    let every = allWindows()
+    let away = all.first { hasOnlyPutAway($0.processIdentifier, drawn: open, all: every, named: namedFrames($0.processIdentifier)) }
+    if let away { throw putAway(away.localizedName ?? shown) }
+    throw bad("\"\(shown)\" has no window on the screen.")
+  }
   guard pins.count == 1 else { throw bad("More than one \"\(shown)\" is running.") }
   return pin
 }
+
+// MARK: a window that is put away
+
+/// Minimised, hidden with its program, or on another desktop: the owner's choice, so the agent waits and nothing here brings it back.
+func putAway(_ app: String) -> Refused {
+  var no = Refused(.away, "The window is minimised, hidden or on another desktop.")
+  no.app = app
+  return no
+}
+
+private typealias Connection = @convention(c) () -> Int32
+private typealias DesktopsOf = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?
+private func symbol<T>(_ name: String, _ type: T.Type) -> T? { dlsym(UnsafeMutableRawPointer(bitPattern: -2), name).map { unsafeBitCast($0, to: type) } } // -2: RTLD_DEFAULT
+private let connection = symbol("CGSMainConnectionID", Connection.self), desktopsOf = symbol("CGSCopySpacesForWindows", DesktopsOf.self)
+/// Whether macOS keeps a place for this window on any desktop. It does for one that is put away, and not for a closed one that its program
+/// keeps: both stay in the list of windows. No public call tells them apart. On a macOS without this one nothing counts as put away.
+func hasDesktop(_ id: CGWindowID) -> Bool {
+  guard let connection, let desktopsOf else { return false }
+  let everyKind: Int32 = 7 // the current one, the others, and those of programs in full screen
+  return ((desktopsOf(connection(), everyKind, [NSNumber(value: id)] as CFArray)?.takeRetainedValue() as? [AnyObject]) ?? []).isEmpty == false
+}
+
+/// Whether a pinned window that is not drawn still exists. `all`: every window macOS lists.
+func isPutAway(_ pin: Pin, all: [Win], hasDesktop: (CGWindowID) -> Bool = hasDesktop) -> Bool { all.contains { $0.id == pin.windowId && $0.pid == pin.pid } && hasDesktop(pin.windowId) }
+
+/// What a request is about: the window, or the program while no window of it was found.
+enum Pinned { case window(Pin), program(String) }
+
+/// The name of the program when that window, or every window it has, is put away. Only macOS is asked: the program may be the one that does not answer.
+func nameWhenPutAway(_ what: Pinned) -> String? {
+  let drawn = windows(), all = allWindows()
+  switch what {
+  case .window(let pin):
+    guard !drawn.contains(where: { $0.id == pin.windowId && $0.pid == pin.pid }), isPutAway(pin, all: all) else { return nil }
+    return NSRunningApplication(processIdentifier: pin.pid)?.localizedName ?? ""
+  case .program(let name):
+    return appsNamed(name).first { hasOnlyPutAway($0.processIdentifier, drawn: drawn, all: all, named: []) }.map { $0.localizedName ?? clean(name, max: 100) }
+  }
+}
+
+/// A program is busy while its window shrinks into the Dock, and macOS calls the window drawn until that has ended.
+private let shrinkNs: UInt64 = 1_200_000_000, shrinkLookUs: UInt32 = 50_000
+/// The refusal of a request about a window behind: `away` when that window went meanwhile, with what had been done until then.
+func orPutAway(_ e: Refused, _ what: Pinned, isOver: () -> Bool) -> Refused {
+  let silent = e.code == noAnswer.code && e.message == noAnswer.message
+  guard silent || e.code == .changed else { return e }
+  let end = nowNs() + shrinkNs
+  while !isOver() {
+    if let app = world.awayName(what) {
+      var no = putAway(app)
+      no.typed = e.typed; no.began = e.began
+      return no
+    }
+    guard silent, nowNs() < end else { break }
+    usleep(shrinkLookUs)
+  }
+  return e
+}
+
+/// Smaller ones are strips and hints that programs keep, not windows to work in.
+private let windowMin: CGFloat = 100
+/// Whether nothing of this program is drawn, but a window of it is put away. `named`: the windows it tells of itself; it names none on another desktop.
+func hasOnlyPutAway(_ pid: pid_t, drawn: [Win], all: [Win], named: [CGRect], hasDesktop: (CGWindowID) -> Bool = hasDesktop) -> Bool {
+  guard ownWindows(pid, in: drawn).isEmpty else { return false }
+  return ownWindows(pid, in: all).contains { w in (named.isEmpty || named.contains { near($0, w.frame) }) && hasDesktop(w.id) }
+}
+private func ownWindows(_ pid: pid_t, in list: [Win]) -> [Win] { list.filter { $0.pid == pid && $0.layer == 0 && min($0.frame.width, $0.frame.height) >= windowMin } }
+/// The frontmost drawn window that the program names too. Of two it names on the same place, the title tells, as in Front.
+func frontmost(of pid: pid_t, drawn: [Win], named: [(frame: CGRect, title: String)]) -> Win? {
+  ownWindows(pid, in: drawn).first { w in
+    let there = named.filter { near($0.frame, w.frame) }
+    return there.count < 2 ? !there.isEmpty : only(there) { $0.title == w.title } != nil
+  }
+}
+private func namedFrames(_ pid: pid_t) -> [CGRect] { axElements(axValue(AXUIElementCreateApplication(pid), kAXWindowsAttribute)).compactMap(axFrame) }

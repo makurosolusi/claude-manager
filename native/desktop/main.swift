@@ -90,12 +90,15 @@ final class Helper {
     let run = brake.run(ms: search == nil ? drawingMs(v) ?? 8_000 : min(4_000, UInt64((try? search?.get())?.wait ?? 0) + 1_500), behind: named ? 0 : (try? pin.get())?.pid) // the dashboard gives up after 9 seconds; nothing may happen after that
     func on(_ q: DispatchQueue?, sent: @escaping () -> Void = {}, _ f: @escaping () throws -> Json) {
       let job = {
-        do { if q === self.work { self.eyes.may = { [brake = self.brake] in try brake.check(run) }; self.eyes.pin = try pin.get() }; if c.send(try f().merging(["id": id, "ok": true]) { $1 }) { sent() } } catch let e as Refused {
+        do { if q === self.work { self.eyes.may = { [brake = self.brake] in try brake.check(run) }; self.eyes.pin = try pin.get() }; if c.send(try f().merging(["id": id, "ok": true]) { $1 }) { sent() } } catch let first as Refused {
+          let window = ((try? pin.get()) ?? (named ? self.eyes.pin : nil)).map(Pinned.window) ?? (named ? (v["behind"] as? String).map(Pinned.program) : nil)
+          let e = window.map { orPutAway(first, $0, isOver: { self.brake.isOver(run) }) } ?? first
           var out: Json = ["id": id, "ok": false, "code": e.code.rawValue, "message": e.message]
           if let n = e.typed { out["typed"] = n }
           if let near = e.near { out["near"] = near }
           if e.second { out["end"] = "to" }
           if e.began { out["began"] = true }
+          if let app = e.app { out["app"] = app }
           c.send(out)
         } catch { c.send(["id": id, "ok": false, "code": Reason.helper.rawValue, "message": error.localizedDescription]) }
       }

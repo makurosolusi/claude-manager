@@ -49,7 +49,7 @@ export interface Agent { id: string; name: string }
 export interface AskDetail { kind: "text" | "keys" | "to"; text: string }
 export interface Ask { id: string; key: string; agent: Agent; verb: Act["verb"]; risk: Risk; name: string; app: string; detail?: AskDetail; crop?: string; at: number; until: number }
 export type Reason = "off" | "unsupported" | "permission" | "locked" | "busy" | "paused" | "asking" | "stopped" | "see-first" | "changed" | "secure" | "never" | "denied" | "helper" | "bad-input"
-  | "not-found" | "ambiguous" | "covered" | "disabled" | "not-as-typed" | "other-app";
+  | "not-found" | "ambiguous" | "covered" | "disabled" | "not-as-typed" | "other-app" | "away";
 /** A list of steps, running or ended. more: still running, ask again. left: the steps not done. */
 export interface RunView { id: string; of: number; done: { line: number; note?: string }[]; ms: number; more: boolean;
   stop?: { line: number; why: Exclude<ActResult, { ok: true }>; near?: { kind: string; name: string }[] }; left: { line: number; text: string }[]; snap?: Snap;
@@ -67,6 +67,8 @@ export interface DesktopStatus {
   halted: { name: string; at: number; undone: string | null } | null;
   /** The program the holder works in while its window need not be in front, so the owner may go on using the Mac; else null. */
   behind: string | null;
+  /** While `paused` because the holder's window is minimised, hidden or on another desktop: its program's own name; else null. */
+  away: string | null;
 }
 export type AgentCall = { agent: Agent; do: "see"; image: boolean; area?: { snap: string; px: Box }; behind?: string } | { agent: Agent; do: "picture" }
   | { agent: Agent; do: "act"; act: Act } | { agent: Agent; do: "wait" | "release" }

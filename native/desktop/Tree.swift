@@ -138,7 +138,10 @@ struct Win {
   }
 }
 /// Visible windows, front to back.
-func windows() -> [Win] { (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [Json] ?? []).compactMap(Win.init) }
+func windows() -> [Win] { listed(.optionOnScreenOnly) }
+/// Also those that are not drawn, and those a program closed but keeps.
+func allWindows() -> [Win] { listed(.optionAll) }
+private func listed(_ which: CGWindowListOption) -> [Win] { (CGWindowListCopyWindowInfo([which, .excludeDesktopElements], kCGNullWindowID) as? [Json] ?? []).compactMap(Win.init) }
 
 private let neverPrograms: Set<String> = ["usernotificationcenter", "universalaccessauthwarn", "securityagent", "coreservicesuiagent"]
 /// Their windows are titled after files and folders, so a title there says nothing about our page. The dashboard asks the owner for each action in them.
@@ -208,8 +211,10 @@ struct Front {
     guard !isNever(pid: pid, owner: app, title: "") else { throw neverTouch }
     var titles: [String] = []
     if let pin {
-      guard let (w, f, drawn) = try answered({ Self.find(pin, program) }) else { throw Refused(.changed, "The window is not on the screen any more.") }
-      window = w; frame = f; id = pin.windowId; titles = [drawn]
+      let gone = Refused(.changed, "The window is not on the screen any more.")
+      guard let drawn = windows().first(where: { $0.id == pin.windowId && $0.pid == pin.pid }) else { throw isPutAway(pin, all: allWindows()) ? putAway(app) : gone }
+      guard let (w, f) = try answered({ Self.find(drawn, program) }) else { throw gone }
+      window = w; frame = f; id = pin.windowId; titles = [drawn.title]
     } else {
       guard let w = axElement(axValue(root, kAXFocusedWindowAttribute)) ?? axElement(axValue(root, kAXMainWindowAttribute)), let f = axFrame(w) else {
         throw Refused(.changed, "The app in front has no open window.")
@@ -223,11 +228,10 @@ struct Front {
     guard id != kCGNullWindowID else { throw Refused(.changed, "The window in front is not on the screen.") }
   }
 
-  /// The pinned window as Accessibility has it, while macOS draws it. Two can lie on the same place: then the title tells, and else nothing does.
-  private static func find(_ pin: Pin, _ root: AXUIElement) -> (AXUIElement, CGRect, drawn: String)? {
-    guard let drawn = windows().first(where: { $0.id == pin.windowId && $0.pid == pin.pid }) else { return nil }
+  /// The pinned window as Accessibility has it. Two can lie on the same place: then the title tells, and else nothing does.
+  private static func find(_ drawn: Win, _ root: AXUIElement) -> (AXUIElement, CGRect)? {
     let there = axElements(axValue(root, kAXWindowsAttribute)).compactMap { w in axFrame(w).map { (w, $0) } }.filter { near($0.1, drawn.frame) }
-    return (there.count < 2 ? there.first : only(there) { axValue($0.0, kAXTitleAttribute) as? String == drawn.title }).map { ($0.0, $0.1, drawn.title) }
+    return there.count < 2 ? there.first : only(there) { axValue($0.0, kAXTitleAttribute) as? String == drawn.title }
   }
 }
 

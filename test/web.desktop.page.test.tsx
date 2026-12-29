@@ -15,7 +15,7 @@ const NOW = 1_000_000;
 const LONG = "A very long agent name that goes on and on for sixty chars!!";
 const ask = { id: "q1", key: "k", agent: { id: "a", name: "Theo" }, verb: "click" as const, risk: "send" as const, name: "Send", app: "Mail", crop: "AAAA", at: NOW, until: NOW + 1 };
 const status = (over: Partial<DesktopStatus> = {}): DesktopStatus => ({
-  state: "ready", grants: { ax: true, screen: true }, lost: null, hint: null, user: null, since: null, queue: [], action: null, ask: null, notDone: null, canAnswer: false, canWatch: false, seen: null, halted: null, behind: null, ...over,
+  state: "ready", grants: { ax: true, screen: true }, lost: null, hint: null, user: null, since: null, queue: [], action: null, ask: null, notDone: null, canAnswer: false, canWatch: false, seen: null, halted: null, behind: null, away: null, ...over,
 });
 const held = { user: { id: "a", name: LONG }, action: { verb: "click" as const, name: "Send", app: "Mail" } };
 const view = (s: DesktopStatus | null, over: Partial<DesktopView> = {}): DesktopView => ({ status: s, stale: false, old: false, pending: new Set(), opened: null, note: null, setupError: null, ...over });
@@ -33,6 +33,10 @@ const STATES: [State, Partial<DesktopStatus>, Record<Lang, [string, string[]]>][
   ["ready", {}, { en: ["Ready. No agent is using it.", ["Turn off"]], id: ["Siap. Belum ada agent", ["Matikan"]] }],
   ["working", held, { en: ["is using the Mac.", ["Stop"]], id: ["sedang memakai Mac.", ["Hentikan"]] }],
   ["paused", held, { en: ["You have the mouse. The agent is waiting.", ["Stop"]], id: ["Mouse sedang Anda pakai.", ["Hentikan"]] }],
+  ["paused", { ...held, behind: "TextEdit", away: "TextEdit" }, {
+    en: ["The TextEdit window is minimised, hidden or on another desktop. The agent is waiting for it.", ["Stop"]],
+    id: ["Jendela TextEdit sedang diciutkan, disembunyikan, atau ada di layar lain. Agent menunggunya.", ["Hentikan"]],
+  }],
   ["asking", { ...held, ask }, { en: ["An agent is waiting for your answer.", ["Stop", "No"]], id: ["Agent menunggu jawaban Anda.", ["Hentikan", "Tidak"]] }],
   ["stopped", {}, { en: ["Stopped. No agent can use the Mac.", ["Turn off", "Allow again"]], id: ["Dihentikan.", ["Matikan", "Izinkan lagi"]] }],
   ["locked", {}, { en: ["waits until you unlock it", ["Stop"]], id: ["sampai Anda membukanya", ["Hentikan"]] }],
