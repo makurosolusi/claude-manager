@@ -10,7 +10,7 @@ import { resetLiveWords } from "@/lib/live.words.ts";
 import { getJson } from "@/lib/api.client.ts";
 import { CONFIG_PATH, putSetting, type ConfigView } from "@/lib/settings.client.ts";
 import { healthWords, ROLE_ING, speechError, testProvider, type ProviderTest, type ProviderView, type SpeechProviderId, type SpeechRole, type SpeechView } from "@/lib/speech.client.ts";
-import { filesLine, firstOf, heardLanguages, HERE, mb, postSpeechFiles } from "@/lib/speech.here.ts";
+import { filesLine, firstOf, heardLanguages, HERE, mb, notYet, postSpeechFiles } from "@/lib/speech.here.ts";
 import { putChoice } from "@/lib/speech.models.client.ts";
 import { LISTEN_KEY_SPOT } from "@/lib/voice.abilities.ts";
 
@@ -94,6 +94,10 @@ export function HerePanel({ p, view, now, disabled, checking, onView, onConfig, 
   const w = healthWords(p, now, checking);
   const first = p.can.filter((r) => firstOf(view, r) === HERE);
   const all = p.can.length > 0 && first.length === p.can.length;
+  // In use only once its files are here; until then it is only the first choice.
+  const inUse = first.filter((r) => notYet(view, r) === "");
+  const chosen = first.filter((r) => notYet(view, r) !== "");
+  const ings = (roles: readonly SpeechRole[]) => roles.map((r) => ROLE_ING[r]).join(" and ");
   const off = disabled || busy !== null;
 
   /** Writes who goes first and who writes the live words, then shows the outcome once, also when a write in the middle failed. */
@@ -135,12 +139,13 @@ export function HerePanel({ p, view, now, disabled, checking, onView, onConfig, 
       </div>
       <div className="flex flex-col gap-2">{ROWS.map((row) => <FilesRow key={row.role} row={row} p={p} disabled={disabled} onView={onView} />)}</div>
       <div className="flex flex-col gap-3" aria-live="polite">
-        {(undo || first.length > 0) && (
+        {(undo || inUse.length > 0) && (
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-medium text-foreground" data-here-use>
-            <span className="flex items-center gap-1.5"><CircleCheck aria-hidden className="size-4 shrink-0 text-tone-success-fg" />{undo ? "This computer is your first choice now." : `In use for ${first.map((r) => ROLE_ING[r]).join(" and ")}.`}</span>
+            <span className="flex items-center gap-1.5"><CircleCheck aria-hidden className="size-4 shrink-0 text-tone-success-fg" />{undo ? "This computer is your first choice now." : `In use for ${ings(inUse)}.`}</span>
             {undo && <Button type="button" variant="outline" size="sm" className={TAP} busy={busy === "undo" && "write"} disabled={off} onClick={() => void write("undo")}>Undo</Button>}
           </p>
         )}
+        {!undo && chosen.length > 0 && <p className="text-sm text-muted-foreground">First choice for {ings(chosen)}.</p>}
         <div className="flex flex-col gap-2 sm:flex-row">
           {p.can.length > 0 && !all && <Button type="button" className={TAP} busy={busy === "use" && "write"} disabled={off} onClick={() => void write("use")}>Use this computer</Button>}
           <Button type="button" variant="outline" className={TAP} disabled={off} onClick={() => void test()}>

@@ -71,12 +71,44 @@ describe("Settings › Voice with this computer", () => {
     expect(text(html)).toContain("Voice is ready. You can talk and your managers can talk back.");
   });
 
+  /** What stands under the two file rows: who is in use, who is only the first choice. */
+  const under = (view: SpeechView) => { const html = panel(page(view)); return html.slice(html.indexOf('aria-live="polite"'), html.indexOf("<details")); };
+
+  test("files ready: in use for both, with the check", () => {
+    const html = under(hereView(ready(LISTEN_BYTES), ready(SPEAK_BYTES)));
+    expect(text(html)).toContain("In use for listening and speaking.");
+    expect(html).toContain("text-tone-success-fg");
+    expect(html).not.toContain("First choice");
+  });
+
+  test("one set still coming: only the other role is in use", () => {
+    const html = under(hereView(ready(LISTEN_BYTES), fetching(60_000_000, SPEAK_BYTES)));
+    expect(text(html)).toContain("In use for listening.");
+    expect(html).toContain("text-tone-success-fg");
+    expect(html).toContain('<p class="text-sm text-muted-foreground">First choice for speaking.</p>');
+    expect(html.indexOf("In use for")).toBeLessThan(html.indexOf("First choice"));
+  });
+
+  test.each([["missing", missing(LISTEN_BYTES)], ["failed", failed(LISTEN_BYTES)]] as const)("no files (listening %s): first choice only, no check", (_state, listen) => {
+    const html = under(hereView(listen, missing(SPEAK_BYTES)));
+    expect(html).toContain('<p class="text-sm text-muted-foreground">First choice for listening and speaking.</p>');
+    expect(html).not.toContain("In use for");
+    expect(html).not.toContain("text-tone-success-fg");
+  });
+
+  test("a service first for both: neither line", () => {
+    const html = under(hereView(missing(LISTEN_BYTES), missing(SPEAK_BYTES), VIEW, "openrouter"));
+    expect(html).not.toContain("In use for");
+    expect(html).not.toContain("First choice");
+  });
+
   test("a language it can't hear: listening is not claimed, and a key is offered there", () => {
     const html = page(deafView());
     expect(row(panel(html), "listen")).toContain("Not in your language. It hears Indonesian, Malay, English, Spanish, Italian and Portuguese.");
     expect(row(panel(html), "listen")).toContain("Add a key that listens</button>");
     expect(row(panel(html), "listen")).not.toContain("Get it now");
     expect(panel(html)).toContain("In use for speaking.");
+    expect(panel(html)).not.toContain("First choice");
     expect(html).not.toContain("This computer does both");
   });
 

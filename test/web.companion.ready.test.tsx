@@ -5,7 +5,8 @@ import { StatusPill } from "../src/web/components/companion.menu.tsx";
 import { watchVoiceReady } from "../src/web/lib/companion.ready.ts";
 import { balloonOf, BALLOON } from "../src/web/lib/companion.status.ts";
 import { CONV_SAY } from "../src/web/lib/conversation.vad.ts";
-import { resetListenCheck } from "../src/web/lib/speech.client.ts";
+import { resetListenCheck, type SpeechView } from "../src/web/lib/speech.client.ts";
+import { hereView, KEYLESS, LISTEN_BYTES, missing, ready } from "./fixtures/speech/here.fixture.ts";
 
 const memory = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m }; };
 const g = globalThis as Record<string, unknown>;
@@ -79,6 +80,55 @@ describe("nothing chosen", () => {
     resetListenCheck();
     await settle();
     expect(s.reads).toBe(1);
+  });
+});
+
+describe("this computer counts only with its files", () => {
+  const gone = missing(LISTEN_BYTES);
+  const here = ready(LISTEN_BYTES);
+  /** OpenRouter has a key for both roles, the others have none. */
+  const keyed = (status: "ready" | "refused"): SpeechView => ({ ...KEYLESS, listenReady: true, speakReady: true,
+    providers: KEYLESS.providers.map((p) => (p.id === "openrouter" ? { ...p, keySaved: true, status, listen: 0, speak: 0 } : p)) });
+  const watch = async (load: () => Promise<Pick<SpeechView, "listenReady" | "speakReady">>) => {
+    const opened: boolean[] = [];
+    const stop = watchVoiceReady((late) => opened.push(late), load);
+    await settle();
+    return { opened, stop };
+  };
+
+  test("alone without files it waits, and greets once both sets are here", async () => {
+    let view = hereView(gone, gone);
+    const { opened, stop } = await watch(async () => view);
+    expect(opened).toEqual([]);
+    view = hereView(here, here);
+    resetListenCheck();
+    await settle();
+    stop();
+    expect(opened).toEqual([true]);
+  });
+
+  test("a service with a key opens it, whatever this computer's files are", async () => {
+    const { opened, stop } = await watch(async () => hereView(gone, gone, keyed("ready")));
+    stop();
+    expect(opened).toEqual([false]);
+  });
+
+  test("listening here but speaking missing, no key: stays minimized", async () => {
+    const { opened, stop } = await watch(async () => hereView(here, gone));
+    stop();
+    expect(opened).toEqual([]);
+  });
+
+  test("an answer without providers goes by the two flags", async () => {
+    const { opened, stop } = await watch(async () => ({ listenReady: true, speakReady: true }));
+    stop();
+    expect(opened).toEqual([false]);
+  });
+
+  test("a refused key does not make up for missing files", async () => {
+    const { opened, stop } = await watch(async () => hereView(gone, gone, keyed("refused")));
+    stop();
+    expect(opened).toEqual([]);
   });
 });
 
