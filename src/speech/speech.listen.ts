@@ -3,6 +3,8 @@ import { canDo, pickListenModel, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import type { SpeechHealth } from "./speech.health.ts";
 import { LISTEN_MS_PER_AUDIO_S, listenTimeoutMs, LOCAL_TIMEOUT_MS, readJsonCapped, SpeechCallError, speechCall } from "./speech.http.ts";
 import { cleanTranscript } from "./speech.clean.ts";
+import { localHere } from "./local/local.here.ts";
+import { LISTEN_SETS } from "./local/local.pins.ts";
 import { type LocalFiles, localFiles, notHereYet, setOf } from "./local/local.ready.ts";
 import { localLang, localListener } from "./speech.local.ts";
 import { listenFields } from "./speech.openai.ts";
@@ -71,6 +73,10 @@ export const SAY = {
   slow: "Couldn't hear you: speech service slow (timeout).",
   /** This computer has no model for the language and nobody else has a key. */
   lang: `This computer can't listen in that language; add an OpenAI or OpenRouter key in ${SETTINGS_PLACE}.`,
+  /** The same while this computer is the only choice. */
+  langHere: `This computer only hears ${new Intl.ListFormat("en-GB").format(Object.keys(LISTEN_SETS).map((l) => new Intl.DisplayNames(["en"], { type: "language" }).of(l)!))}. You can pick another service in ${SETTINGS_PLACE}.`,
+  /** This computer is chosen and can't run here (speaking says it too). */
+  cantHere: `This computer can't do voice here. You can pick another service in ${SETTINGS_PLACE}.`,
 } as const;
 
 const clock = (ms: number) => {
@@ -162,6 +168,7 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
   const file = audioFileName(mime);
   if (!file) return { why: SAY.type, notice: null };
   if (audio.length === 0 || audio.length > AUDIO_MAX_BYTES || (hint.seconds ?? 0) > AUDIO_MAX_SECONDS) return { why: audio.length === 0 ? SAY.silence : SAY.big, notice: null };
+  if (d.order.includes("local") && !localHere()) return { why: SAY.cantHere, notice: null }; // only where it is chosen is it in the list then
   const all = d.order.filter((id) => canDo(id, "listen") && base[id]); // no address (none saved, or unusable): nothing is sent, no key is read
   const keys = new Map(all.map((id) => [id, d.key(id)]));
   // Without a model for the language this computer is not in this call at all, so the next one is first and covers for nobody.
@@ -178,10 +185,11 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
   const spared = missing && ready.includes("local") && others.length > 0;
   if (missing && ready[0] === "local") files.fetch("listen", ownLang, d.log);
   const order = spared ? able.filter((id) => id !== "local") : able;
-  const first = order[0];
   const withKey = order.find((id) => keys.get(id));
+  // With no service that can be called, this computer is the first one: nobody before it is missing a key.
+  const first = order.some((id) => id !== "local" && keys.get(id)) ? order[0] : (withKey ?? order[0]);
   if (!first || !withKey) {
-    if (mute) return { why: SAY.lang, notice: null };
+    if (mute) return { why: deps.order.every((id) => id === "local") ? SAY.langHere : SAY.lang, notice: null };
     return { why: ADD_KEY, notice: d.health.firstChanged("listen", "no-key") ? ADD_KEY : null };
   }
   for (const id of all) noteAccess(id, keys.get(id), baseOf(id, d));

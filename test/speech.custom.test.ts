@@ -125,17 +125,19 @@ describe("\"No key needed\" and a saved key", () => {
     return new Set(fake.calls.map((x) => x.auth));
   }
 
-  test("on: the key is sent nowhere; off: it is sent as before", async () => {
-    expect(await everything(cfg({ customOpen: true }))).toEqual(new Set([null]));
-    fake.calls.length = 0;
-    expect(await everything(cfg())).toEqual(new Set([`Bearer ${CUSTOM_KEY}`]));
+  test("a saved key is sent, with it on or off; on with none saved, nothing is sent", async () => {
+    for (const c of [cfg({ customOpen: true }), cfg()]) {
+      fake.calls.length = 0;
+      expect(await everything(c)).toEqual(new Set([`Bearer ${CUSTOM_KEY}`]));
+    }
+    expect(await providerKey("server", cfg({ customOpen: true }), async () => null)).toBe(NO_KEY);
   });
 
-  test("on: a refusal of the saved key says nothing about Custom, one without a key does; the page still shows the key as saved", () => {
+  test("on with a saved key: Custom is judged by the calls with that key", () => {
     const refused = (key: string): UsageRow => ({ at: new Date().toISOString(), id: "server", role: "speak", ok: false, cls: "auth", usd: null, print: accessPrint("server", key, fake.base) });
     const view = (key: string) => speechView(cfg({ customOpen: true }), () => accessPrint("server", CUSTOM_KEY, fake.base), [refused(key)]).providers.find((p) => p.id === "server")!;
-    expect(view(CUSTOM_KEY)).toMatchObject({ status: "ready", keySaved: true });
-    expect(view(NO_KEY)).toMatchObject({ status: "refused", keySaved: true });
+    expect(view(CUSTOM_KEY)).toMatchObject({ status: "refused", keySaved: true });
+    expect(view(NO_KEY)).toMatchObject({ status: "ready", keySaved: true });
   });
 });
 

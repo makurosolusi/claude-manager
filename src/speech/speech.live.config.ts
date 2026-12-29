@@ -1,6 +1,6 @@
 import type { Config } from "../config/config.store.ts";
 import type { Setting } from "../control/config.settings.ts";
-import { localHere } from "./local/local.here.ts";
+import { choseHere, localHere } from "./local/local.here.ts";
 import { type LocalFiles, localFiles } from "./local/local.ready.ts";
 import { ownLang } from "./speech.own.lang.ts";
 
@@ -17,10 +17,24 @@ export const LIVE_CAP_RANGE = [0, 1000] as const;
 /** speech.live as saved, or the default. */
 export const liveChosen = (c: Config): LiveSource => LIVE_SOURCES.find((s) => s === (c.speech as Record<string, unknown> | undefined)?.live) ?? LIVE_SOURCE_DEFAULT;
 
-/** Who really writes: the browser instead of this computer while it can't listen in the owner's language (its files are only looked for, never fetched). */
-export function liveSource(c: Config, files: LocalFiles = localFiles): LiveSource {
+const hereNow = (c: Config, files: LocalFiles): boolean => localHere() && files.here("listen", ownLang(c));
+
+/**
+ * "This computer" chosen for listening and for the live words (saved or by default): the browser's recogniser, which may send the
+ * sound away, is never used. "waiting" = no live words until this computer can write them. Undefined = not the case.
+ */
+export const onlyHere = (c: Config, files: LocalFiles = localFiles): "ready" | "waiting" | undefined =>
+  choseHere(c, "listen") && liveChosen(c) === "local" ? (hereNow(c, files) ? "ready" : "waiting") : undefined;
+
+/**
+ * Who really writes (the files are only looked for, never fetched). A saved choice counts as it is; unset is this computer only
+ * where it is asked first for listening (`first`). The browser stands in while this computer can't, unless `onlyHere`.
+ */
+export function liveSource(c: Config, files: LocalFiles = localFiles, first = true): LiveSource {
+  const saved = (c.speech as Record<string, unknown> | undefined)?.live;
   const chosen = liveChosen(c);
-  return chosen !== "local" || (localHere() && files.here("listen", ownLang(c))) ? chosen : "browser";
+  if (chosen !== "local" || onlyHere(c, files)) return chosen;
+  return (saved === chosen || first) && hereNow(c, files) ? chosen : "browser";
 }
 
 /** speech.monthlyCapUsd: anything but a number in range reads as the default. */

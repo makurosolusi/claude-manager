@@ -73,6 +73,20 @@ describe("who writes the live words", () => {
     expect(await relayedLive(T + 1_000)).toBe("local");
   });
 
+  test("only this computer may write: while it cannot there is no preview, once it can the browser is still never used", async () => {
+    let onlyHere = "waiting";
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: unknown) => (String(input) === "/api/speech" ? Response.json({ live: { source: "local", onlyHere } }) : real(input as string))) as typeof fetch;
+    choose("local");
+    expect([await relayedLive(T), await liveFromSettings(T)]).toEqual([null, null]);
+    onlyHere = "ready";
+    resetLiveOptions();
+    expect(await relayedLive(T)).toBe("local");
+    const failed: string[] = [];
+    (await liveFromSettings(T))!.start(() => {}, (why) => failed.push(why));
+    expect(failed).toEqual(["this computer could not write them"]);
+  });
+
   test("GET /api/speech fails while live words are off: they stay off", async () => {
     choose("local", false);
     speechDown = true;

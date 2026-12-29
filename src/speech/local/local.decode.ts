@@ -1,6 +1,6 @@
 // Any recording a browser or Telegram makes, as plain sound: 16 kHz, mono. The kind is judged by the bytes.
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { lstat, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BufferSource, EncodedPacketSink, Input, OGG, WEBM } from "mediabunny";
@@ -123,13 +123,43 @@ async function decodeOpus(bytes: Uint8Array): Promise<Float32Array | null> {
   }
 }
 
+const SOUND_PREFIX = "cm-sound-";
+const LEFTOVER_MS = 60 * 60_000;
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}
+
+/** Removes recordings an engine that was killed left in the temp folder: older than an hour, or whose process is gone. A link is removed, never followed. */
+export async function sweepSound(root = tmpdir(), log: (line: string) => void = console.warn): Promise<void> {
+  try {
+    for (const name of await readdir(root)) {
+      if (!name.startsWith(SOUND_PREFIX)) continue;
+      const path = join(root, name);
+      try {
+        const pid = Number(/^(\d+)-/.exec(name.slice(SOUND_PREFIX.length))?.[1] ?? 0);
+        if (Date.now() - (await lstat(path)).mtimeMs > LEFTOVER_MS || (pid && !alive(pid))) await rm(path, { recursive: true, force: true });
+      } catch (err) {
+        log(`speech: a left-over recording was not removed: ${(err as Error).message}`);
+      }
+    }
+  } catch (err) {
+    log(`speech: left-over recordings in the temp folder were not looked for: ${(err as Error).message}`);
+  }
+}
+
 /** m4a, mp3 and the rest, through the converter this machine has. */
 async function convert(bytes: Uint8Array, tools: DecodeTools): Promise<Float32Array> {
   const afconvert = tools.afconvert !== undefined ? tools.afconvert : process.platform === "darwin" ? AFCONVERT_BIN : null;
   const ffmpeg = tools.ffmpeg !== undefined ? tools.ffmpeg : Bun.which("ffmpeg");
   const mac = afconvert && existsSync(afconvert) ? afconvert : null;
   if (!mac && !ffmpeg) throw new UnreadableSound("this computer can't read this kind of recording");
-  const dir = await mkdtemp(join(tmpdir(), "cm-sound-"));
+  const dir = await mkdtemp(join(tmpdir(), `${SOUND_PREFIX}${process.pid}-`));
   try {
     const kind = ascii(bytes, 4, 4) === "ftyp" ? "m4a" : ascii(bytes, 0, 3) === "ID3" || bytes[0] === 0xff ? "mp3" : "bin";
     const from = join(dir, `clip.${kind}`);

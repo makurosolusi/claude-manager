@@ -1,4 +1,5 @@
 // The life of the engine process: opens the server, says where it is, and ends when nobody has used it for a while.
+import { sweepSound } from "./local.decode.ts";
 import { startSpeechServer } from "./local.server.ts";
 import { readRecord, removeRecord, writeRecord } from "./local.state.ts";
 import type { Recognizer, Speaker } from "./local.types.ts";
@@ -28,6 +29,7 @@ export async function runEngine(o: EngineOptions): Promise<void> {
   let timer: Timer | undefined;
   for (const s of SIGNALS) process.on(s, end);
   try {
+    void sweepSound(); // beside the start, which never waits for it; it logs its own failures
     writeRecord({ pid: process.pid, port: server.port, token, version: o.version, at: new Date(now()).toISOString() });
     let quietSince = now();
     timer = setInterval(() => {

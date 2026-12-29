@@ -48,12 +48,13 @@ describe("startVoiceFor", () => {
   });
 
   test("a while after the start the files that the last 30 days used are fetched; off, unused or unreadable fetches nothing", async () => {
-    const run = async (rows: () => Promise<UsageRow[]>, env = "on") => {
+    const run = async (rows: () => Promise<UsageRow[]>, env = "on", keys: Record<string, string> = {}) => {
       process.env.CM_LOCAL_SPEECH = env;
       const started: string[] = [];
       let since = 0;
       const files: LocalFiles = { here: () => false, fetch: (role, lang) => void started.push(`${role} ${lang}`), state: () => ({ state: "missing", done: 0, total: 1 }) };
-      const { r } = rig({ soon: { afterMs: 5, files, rows: (at) => ((since = at), rows()) } });
+      // A vault of the test's own: the machine's keychain is never read.
+      const { r } = rig({ vault: async (name) => keys[name] ?? null, soon: { afterMs: 5, files, rows: (at) => ((since = at), rows()) } });
       expect(started).toEqual([]);
       await Bun.sleep(30);
       process.env.CM_LOCAL_SPEECH = "off";
@@ -64,6 +65,8 @@ describe("startVoiceFor", () => {
     expect((await run(async () => [used("listen", { try: true })])).started).toEqual([]);
     expect((await run(async () => [used("listen")], "off")).started).toEqual([]);
     expect((await run(async () => { throw new Error("ledger broken"); })).logs).toContain("ledger broken");
+    // Case 8: a service with a key goes first, so this computer's files are not asked for.
+    expect((await run(async () => [used("listen"), used("speak")], "on", { "speech-key-openrouter": "o".repeat(24) })).started).toEqual([]);
   });
 
   test("the wait for the voice files does not keep the process alive", async () => {

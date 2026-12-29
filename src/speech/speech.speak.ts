@@ -6,7 +6,9 @@ import { accessPrint, savedBase } from "./speech.address.ts";
 import { canDo, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { SpeechHealth } from "./speech.health.ts";
 import { readJsonCapped } from "./speech.http.ts";
+import { localHere } from "./local/local.here.ts";
 import { providerKey } from "./speech.keys.ts";
+import { SAY } from "./speech.listen.ts";
 import { type LocalFiles, localFiles, notHereYet } from "./local/local.ready.ts";
 import { localSpeaker, localVoice } from "./speech.local.ts";
 import type { MacVoice } from "./speech.mac.ts";
@@ -48,6 +50,8 @@ export interface SpeakDeps {
   builtIn?: MacVoice | null;
   /** speech.customOpen: the speech server needs no key, so it is free and never counts toward the cap (nor does a loopback one). */
   customOpen?: () => boolean;
+  /** The saved first choice: one without a key is said to be missing it. Absent or null = nothing chosen. */
+  primary?: () => SpeechProviderId | null;
   /** The files of this computer (tests: never the network). */
   files?: LocalFiles;
 }
@@ -217,7 +221,9 @@ export function speakChain(d: SpeakDeps): SpeakChain {
       const spared = missing && ready.includes("local") && (others.length > 0 || macSpeaks);
       if (missing && ready[0] === "local") files.fetch("speak", server.lang, d.log);
       const ids = spared ? able.filter((id) => id !== "local") : able;
-      const first = ids[0];
+      // With nothing chosen and no service that can be called, this computer is the first one: nobody before it is missing a key.
+      const called = ids.some((x) => x !== "local" && keys.get(x)) || ids[0] === d.primary?.();
+      const first = called ? ids[0] : ids.find((x) => keys.get(x));
       for (const id of !spared ? ready : macSpeaks ? others : [...others, "local" as const]) {
         const key = keys.get(id)!;
         const fallback = id !== first ? { fallback: true as const } : {};
@@ -276,6 +282,7 @@ export function speakChain(d: SpeakDeps): SpeakChain {
       const lacks = noVoice && `${nameOf(noVoice)} has no ${langName(server.lang)} voice`;
       note = lacks && `${lacks}, so it can't speak instead.`;
       if (tooLong) last ??= new TtsError("input", `this computer speaks at most ${own.maxChars} characters at a time`);
+      if (all.includes("local") && !localHere()) last ??= new TtsError("server", SAY.cantHere); // only where it is chosen is it in the list then
       throw last ?? new TtsError(lacks ? "server" : "auth", lacks ? `no provider could speak: ${lacks}` : "every speaking key was refused");
     },
     async speakHere(server, input, o) {

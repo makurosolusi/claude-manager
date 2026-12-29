@@ -102,13 +102,13 @@ describe("listening on this computer", () => {
     expect(rows).toMatchObject([{ id: "local", role: "listen", ok: true, usd: 0 }]);
   });
 
-  test("with a key and the automatic order it goes first and OpenRouter takes over", async () => {
+  test("with a key and nothing chosen OpenRouter goes first and this computer takes over", async () => {
     await hear(cfg(), OR_KEY);
-    expect(used()).toEqual(["local"]);
+    expect(used()).toEqual(["openrouter"]);
     calls = [];
-    status = { local: 503 };
-    expect(await hear(cfg(), OR_KEY)).toMatchObject({ via: "openrouter" });
-    expect(used()).toEqual(["local", "openrouter"]);
+    status = { openrouter: 500 };
+    expect(await hear(cfg(), OR_KEY)).toMatchObject({ via: "local" });
+    expect(used()).toEqual(["openrouter", "local"]);
   });
 
   test("OpenRouter as first choice stays first; this computer takes over when it fails", async () => {
@@ -128,20 +128,22 @@ describe("listening on this computer", () => {
   });
 
   test("two failures in a row put it aside for five minutes", async () => {
+    // Its own order puts it first with a key saved.
+    const c = cfg({ auto: false, listen: ["local", "openrouter"], primary: { listen: "openai" } });
     status = { local: 503 };
-    await hear(cfg(), OR_KEY);
-    await hear(cfg(), OR_KEY);
+    await hear(c, OR_KEY);
+    await hear(c, OR_KEY);
     calls = [];
-    await hear(cfg(), OR_KEY);
+    await hear(c, OR_KEY);
     expect(used()).toEqual(["openrouter"]);
     clock += 299_000;
     calls = [];
-    await hear(cfg(), OR_KEY);
+    await hear(c, OR_KEY);
     expect(used()).toEqual(["openrouter"]);
     clock += 2_000;
     calls = [];
     status = {};
-    expect(await hear(cfg(), OR_KEY)).toMatchObject({ via: "local" });
+    expect(await hear(c, OR_KEY)).toMatchObject({ via: "local" });
   });
 
   test.each([["Spanish", "es", "tinyasr-en-es-it-pt"], ["Malay", "ms", "tinyasr-id-ms"], [undefined, "id", "tinyasr-id-ms"]])("no language given, owner speaks %p: it is told %p", async (ownerLanguage, lang, model) => {
@@ -149,11 +151,9 @@ describe("listening on this computer", () => {
     expect(calls).toEqual([{ id: "local", model, lang }]);
   });
 
-  test("French is heard by OpenRouter and spoken here", async () => {
-    const c = cfg({}, { ownerLanguage: "French" });
-    expect(await hear(c, OR_KEY)).toMatchObject({ via: "openrouter", notice: null });
-    await say(c, OR_KEY);
-    expect(used()).toEqual(["openrouter", "local"]);
+  test("French is heard by OpenRouter, without a notice", async () => {
+    expect(await hear(cfg({}, { ownerLanguage: "French" }), OR_KEY)).toMatchObject({ via: "openrouter", notice: null });
+    expect(used()).toEqual(["openrouter"]);
   });
 
   test("French without a key: one plain line and no request", async () => {
@@ -186,18 +186,18 @@ describe("speaking on this computer", () => {
   });
 
   test("4,900 characters are one WAV; 5,100 go to the next provider", async () => {
-    expect([...(await say(cfg(), OR_KEY, "a".repeat(4_900)))]).toEqual([...WAV]);
+    expect([...(await say(cfg(), {}, "a".repeat(4_900)))]).toEqual([...WAV]);
     expect(used()).toEqual(["local"]);
     calls = [];
-    await say(cfg(), OR_KEY, "a".repeat(5_100));
+    await say(cfg({ auto: false, speak: ["local", "openrouter"] }), OR_KEY, "a".repeat(5_100));
     expect(used()).toEqual(["openrouter"]);
     calls = [];
     await expect(say(cfg(), {}, "a".repeat(5_100))).rejects.toThrow("this computer speaks at most 5000 characters");
     expect(calls).toEqual([]);
   });
 
-  test("own server with the automatic order: this computer first, Custom when it is the first choice", async () => {
-    await say(cfg(), {}, "Halo.", "own-key");
+  test("own server with the automatic order: this computer only when chosen, Custom when it is the first choice", async () => {
+    await say(cfg({ primary: { speak: "local" } }), {}, "Halo.", "own-key");
     await say(cfg({ primary: { speak: "server" } }), {}, "Halo.", "own-key");
     expect(used()).toEqual(["local", "server"]);
   });
@@ -236,7 +236,7 @@ describe("the Voice page's routes", () => {
     const v = (await (await mod().read(db, new URL(req.url), req, session, PORT))!.json()) as any;
     expect(v).toMatchObject({ listenReady: true, speakReady: true });
     const here = v.providers.find((p: { id: SpeechProviderId }) => p.id === "local");
-    expect(here).toMatchObject({ name: "This computer", listen: 0, speak: 0, status: "ready", free: true });
+    expect(here).toMatchObject({ name: "This computer", listen: 2, speak: 3, status: "ready", free: true }); // behind the services, which have no key: it is the first that can be used
     expect(here).not.toHaveProperty("address");
     expect(JSON.stringify(v)).not.toContain(LOCAL_BASE);
     expect((await write("POST", "/api/speech/check", {})).body).toEqual({ results: [] });

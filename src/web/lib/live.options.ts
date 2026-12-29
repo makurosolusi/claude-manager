@@ -8,7 +8,17 @@ import { getSpeech } from "@/lib/speech.client.ts";
 // When this computer is chosen, GET /api/speech says whether it can write now.
 
 const TTL_MS = 10_000;
-interface LiveOptions { on: boolean; lang: string; /** speech.live as it works now: who writes the words through our host, null = the browser. */ relayed: LiveWriterId | null }
+interface LiveOptions {
+  on: boolean;
+  lang: string;
+  /** speech.live as it works now: who writes the words through our host, null = the browser. */
+  relayed: LiveWriterId | null;
+  /** This computer was chosen for listening: the browser's recogniser is never used, it may send the sound away. */
+  here?: "ready" | "waiting";
+}
+
+/** Stands where the browser's recogniser would: fails at once, so the preview goes on through our host. */
+const NO_BROWSER: Live = { start: (_onText, onFail) => onFail?.("this computer could not write them"), stop: () => "" };
 let cached: ({ at: number } & LiveOptions) | null = null;
 
 /** Forget the answer (a test starts, or the switch was just changed). */
@@ -31,7 +41,12 @@ async function options(now: number): Promise<LiveOptions> {
     o.on = rows.find((r) => r.key === "speech.livePreview")?.value !== false;
     o.lang = langTag(typeof lang === "string" ? lang : null);
     if (isLiveProvider(chosen)) o.relayed = chosen;
-    else if (chosen === "local" && (await getSpeech()).live?.source === "local") o.relayed = "local"; // the row says what is chosen, not whether this computer can
+    else if (chosen === "local") {
+      o.here = "waiting"; // stays when the view cannot be read: no preview is better than one that leaves this computer
+      const live = (await getSpeech()).live; // the row says what is chosen, not whether this computer can
+      o.here = live?.onlyHere;
+      if (live?.source === "local" && o.here !== "waiting") o.relayed = "local";
+    }
   } catch (err) {
     console.warn(`live transcript: settings could not be read, using the defaults: ${err instanceof Error ? err.message : String(err)}`);
     at = now - TTL_MS + 1000; // asked again in a second
@@ -40,8 +55,9 @@ async function options(now: number): Promise<LiveOptions> {
   return cached;
 }
 
-/** A live preview made from the saved settings; null when the owner turned it off. */
+/** A live preview made from the saved settings; null when the owner turned it off, or while this computer alone may write and cannot yet. */
 export async function liveFromSettings(now: number = Date.now()): Promise<Live | null> {
   const o = await options(now);
-  return o.on ? createLive({ lang: o.lang }) : null;
+  if (!o.on || o.here === "waiting") return null;
+  return o.here === "ready" ? NO_BROWSER : createLive({ lang: o.lang });
 }

@@ -1,7 +1,7 @@
 // Writes down recordings, one after another, and beside them what is being spoken (local.live.ts): waits for the files,
 // decodes, picks the model of the language, frees it later.
 import { decodeSound, UnreadableSound } from "./local.decode.ts";
-import { readyFiles } from "./local.files.ts";
+import { createRepair, readyFiles, type Repair } from "./local.files.ts";
 import { createLive } from "./local.live.ts";
 import { LISTEN_SETS, type LocalSet } from "./local.pins.ts";
 import { loadTinyasr, type Model } from "./local.tinyasr.ts";
@@ -25,11 +25,13 @@ interface OwnDeps {
   readyFiles: FilesWaiterDeps["readyFiles"];
   decode(bytes: Uint8Array, mime?: string): Promise<Float32Array>;
   load(files: Record<string, string>): Promise<Model>;
+  /** The files fetched again when one was wrong, else null (local.files.ts). */
+  repair: Repair;
   freeAfterMs: number;
 }
 export type AsrDeps = OwnDeps & FilesWaiterDeps;
 
-const REAL: OwnDeps = { readyFiles, decode: decodeSound, load: loadTinyasr, freeAfterMs: FREE_AFTER_MS };
+const REAL: Omit<OwnDeps, "repair"> = { readyFiles, decode: decodeSound, load: loadTinyasr, freeAfterMs: FREE_AFTER_MS };
 
 /** The model a language needs; an unknown one is refused with the names of those we have. */
 function placeOf(language: string | undefined): { set: "listen" | "listen-en"; code: string } {
@@ -54,7 +56,7 @@ const contextOf = (prompt: string | undefined) => (prompt ?? "").split(/\s+/).fi
 interface Held { model: Promise<Model>; users: number; failed: boolean; rest?: Timer }
 
 export function createRecognizer(deps: Partial<AsrDeps> = {}): Recognizer {
-  const d: OwnDeps = { ...REAL, ...deps };
+  const d: OwnDeps = { ...REAL, repair: createRepair(), ...deps };
   const models = new Map<LocalSet, Held>();
   const filesOf = createFilesWaiter("listening", deps);
   let last: Promise<unknown> = Promise.resolve();
@@ -77,10 +79,21 @@ export function createRecognizer(deps: Partial<AsrDeps> = {}): Recognizer {
     if (models.delete(set)) setTimeout(() => Bun.gc(true), 0).unref(); // its memory is big and nothing else asks for it soon
   }
 
+  async function load(set: LocalSet, files: Record<string, string>): Promise<Model> {
+    const sound = (await d.repair(set, "unpacked")) ?? files; // a model that is not what was fetched never reaches the engine
+    try {
+      return await d.load(sound);
+    } catch (err) {
+      const fresh = await d.repair(set);
+      if (!fresh) throw err;
+      return d.load(fresh);
+    }
+  }
+
   /** Everybody who takes a model calls `release`, or `broken` when it failed inside. */
   function take(set: LocalSet, files: Record<string, string>) {
     let held = models.get(set);
-    if (!held) models.set(set, (held = { model: d.load(files), users: 0, failed: false }));
+    if (!held) models.set(set, (held = { model: load(set, files), users: 0, failed: false }));
     const mine = held;
     clearTimeout(mine.rest);
     mine.users++;

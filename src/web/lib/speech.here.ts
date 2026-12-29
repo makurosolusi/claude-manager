@@ -17,7 +17,7 @@ const MB = 1_000_000;
 /** How often the page reads the view again while files come. */
 export const FILES_EVERY_MS = 1_000;
 
-export const AUTO_HERE = "Automatic uses this computer, and a service you connected when it can't.";
+export const AUTO_HERE = "Automatic uses a service you connected, and this computer when there is none or it can't.";
 
 /** POST /api/speech/files: starts fetching the files of `role` now. */
 export const postSpeechFiles = (role: SpeechRole) => sendJson<SpeechView>("POST", `${SPEECH_API}/files`, { role }, "*");

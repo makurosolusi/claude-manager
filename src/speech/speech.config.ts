@@ -2,7 +2,8 @@ import { managersSettings } from "../config/config.managers.ts";
 import type { Config } from "../config/config.store.ts";
 import type { Setting } from "../control/config.settings.ts";
 import { pickLang } from "../telegram/telegram.lang.ts";
-import { voiceSettings } from "../voice/voice.config.ts";
+import { noAddress, voiceSettings } from "../voice/voice.config.ts";
+import { choseHere } from "./local/local.here.ts";
 import { ADDRESS_SETTINGS } from "./speech.address.ts";
 import { canDo, isProviderId, providerIds, RETIRED_PROVIDER, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { otherLanguage } from "./speech.languages.ts";
@@ -15,7 +16,8 @@ export { ownLang } from "./speech.own.lang.ts";
 // Speech provider order (config.json `speech`). `auto` (absent = true) picks the order from the usage ledger
 // (speech.rank.ts); otherwise the owner's two saved lists ("My order") are used: the order is the priority, and an id
 // missing from a list means that role is off for it. The owner's first choice per role (`primary`) goes before either.
-// This computer comes first where it can (local.here.ts), so all works with no key saved. Custom only listens with a chosen model.
+// This computer (local.here.ts) is first where it is chosen or no service can be called, so all works with no key saved; chosen,
+// it is alone. Custom only listens with a chosen model.
 // OpenRouter comes before OpenAI, so an install with an OpenRouter key keeps what it uses. A provider that is gone
 // (RETIRED_PROVIDER) is dropped from every list and choice. Read fresh on every load; nothing is written back.
 
@@ -105,11 +107,27 @@ export function speakLang(c: Config): string {
 const allowed = (id: SpeechProviderId, role: SpeechRole, choice: SpeechChoice): boolean =>
   role !== "listen" || id !== "server" || choice.primary === id || choice.models.server !== undefined;
 
-/** `list` with the first choice in front and the providers that may not do the role removed. */
+/**
+ * `list` with the first choice in front and the providers that may not do the role removed. This computer chosen is alone, also
+ * where it can't run: nothing leaves it.
+ */
 function effective(c: Config, role: SpeechRole, list: readonly SpeechProviderId[]): SpeechProviderId[] {
+  if (choseHere(c, role)) return ["local"];
   const choice = choiceOf(c, role);
-  const ids = choice.primary ? [choice.primary, ...list.filter((id) => id !== choice.primary)] : [...list];
+  const ids = choice.primary ? [choice.primary, ...list.filter((id) => id !== choice.primary)] : list;
   return ids.filter((id) => allowed(id, role, choice));
+}
+
+/**
+ * This computer is really asked first: chosen; or nothing chosen and no service of the list can be called (`called`: it has its
+ * key); or, with the owner's own order, nothing chosen and it stands before every service that can be.
+ */
+export function hereFirst(c: Config, role: SpeechRole, called: (id: SpeechProviderId) => boolean, order: readonly SpeechProviderId[] = speechSettings(c)[role]): boolean {
+  if (choseHere(c, role)) return true;
+  if (choiceOf(c, role).primary) return false;
+  const usable = (id: SpeechProviderId) => id !== "local" && called(id) && !(id === "server" && noAddress(voiceSettings(c)));
+  if (!speechAuto(c)) return order.find((id) => id === "local" || usable(id)) === "local";
+  return order.includes("local") && !order.some(usable);
 }
 
 /** What an install that used the retired provider is told while nothing else can listen or speak. */
@@ -127,7 +145,8 @@ export const savedOrder = (c: Config): SpeechOrder => ({ listen: orderOf(c.speec
 
 /**
  * The lists in effect: the automatic order when speech.auto is on (from `stats`, default the per-process ledger cache), else
- * the saved one; the first choice goes first either way.
+ * the saved one; the first choice goes first either way. With nothing chosen the automatic order has this computer last, so a
+ * service that can be called goes before it.
  */
 export function speechSettings(c: Config, stats?: (id: SpeechProviderId, role: SpeechRole) => RoleStats | undefined): SpeechSettings {
   if (!speechAuto(c)) {
@@ -135,7 +154,10 @@ export function speechSettings(c: Config, stats?: (id: SpeechProviderId, role: S
     return { listen: effective(c, "listen", saved.listen), speak: effective(c, "speak", saved.speak), auto: false };
   }
   const of = stats ?? cachedStats(c);
-  const ranked = (role: SpeechRole) => effective(c, role, rankOrder(role, (id) => of(id, role)));
+  const ranked = (role: SpeechRole) => {
+    const ids = rankOrder(role, (id) => of(id, role));
+    return effective(c, role, choiceOf(c, role).primary ? ids : ids.sort((a, b) => Number(a === "local") - Number(b === "local")));
+  };
   return { listen: ranked("listen"), speak: ranked("speak"), auto: true };
 }
 

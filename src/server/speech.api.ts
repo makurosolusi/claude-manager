@@ -130,7 +130,7 @@ export async function speechViewResponse(d: SpeechApiDeps): Promise<Response> {
   const v = speechView(c, print, rows, Date.now(), retired, d.files);
   const open = customOpen(c); // Custom with "No key needed" works without a saved key, and never gets one
   // A key the save check found refused (kept in health, not the usage ledger) reads Refused, not Ready.
-  const refused = (id: SpeechProviderId) => d.health.view(id, id === "server" && open ? printFor(d, id, c, NO_KEY) : print(id)).status === "refused";
+  const refused = (id: SpeechProviderId) => d.health.view(id, print(id) ?? (id === "server" && open ? printFor(d, id, c, NO_KEY) : null)).status === "refused";
   // This computer hears a few languages only: where the owner's is none of them, it can't listen for him.
   const deaf = (id: SpeechProviderId) => id === "local" && !hasLang(c, id, "listen", "");
   const providers = v.providers.map((p) => (deaf(p.id) ? { ...p, can: p.can.filter((r) => r !== "listen"), listen: null } : unset(p.id, c) ? { ...p, status: "needs-key" as const, until: null }

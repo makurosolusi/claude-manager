@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync, lutimesSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { decodeSound, UnreadableSound } from "../src/speech/local/local.decode.ts";
+import { decodeSound, sweepSound, UnreadableSound } from "../src/speech/local/local.decode.ts";
 
 // The samples are one second of a 440 Hz tone.
 
@@ -98,6 +99,24 @@ test.each(["tone.webm", "tone.ogg"])("a cut %s gives what could be read, or is u
     if (got instanceof Float32Array) expect(got.length).toBeLessThan(17_600);
     else expect(got).toBeInstanceOf(UnreadableSound);
   }
+});
+
+// Case 10.
+test("leftover recordings that are old or of a dead process go; of a link only the link does", async () => {
+  const root = mkdtempSync(join(tmpdir(), "cm-sweep-"));
+  const at = (name: string) => join(root, name);
+  const old = new Date(Date.now() - 2 * 3_600_000);
+  const kept = at("elsewhere");
+  mkdirSync(kept);
+  writeFileSync(join(kept, "file"), "x");
+  for (const name of ["cm-sound-old", "cm-sound-999999999-dead", `cm-sound-${process.pid}-mine`, "other-old"]) mkdirSync(at(name));
+  symlinkSync(kept, at("cm-sound-x"));
+  for (const name of ["cm-sound-old", "other-old"]) lutimesSync(at(name), old, old);
+  lutimesSync(at("cm-sound-x"), old, old);
+  await sweepSound(root);
+  expect(readdirSync(root).sort()).toEqual([`cm-sound-${process.pid}-mine`, "elsewhere", "other-old"].sort());
+  expect(lstatSync(join(kept, "file")).isFile()).toBe(true);
+  rmSync(root, { recursive: true, force: true });
 });
 
 // Only WebM: the Ogg sample holds its whole second in one page, so a cut leaves nothing whole.

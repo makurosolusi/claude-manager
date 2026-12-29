@@ -1,1 +1,1 @@
-**Voice on your own computer.** claude-manager now listens and speaks by itself, free and without a key. It fetches its files the first time you need them.
+**Voice on your own computer.** claude-manager now listens and speaks by itself, free and without a key. It fetches its files the first time you need them. A service you connected stays in use until you pick "Use this computer" on the Voice page; from then on, what you say and hear stays on this computer.

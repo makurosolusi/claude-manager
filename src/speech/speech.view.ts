@@ -3,7 +3,7 @@ import { accessPrint, providerAddress } from "./speech.address.ts";
 import { isProviderId, NO_KEY, providerIds, RETIRED_PROVIDER, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { voiceSettings } from "../voice/voice.config.ts";
 import { type LocalFiles, localFiles } from "./local/local.ready.ts";
-import { choiceOf, customOpen, namesRetired, ownLang, RETIRED_NOTICE, savedOrder, speechSettings } from "./speech.config.ts";
+import { choiceOf, customOpen, hereFirst, namesRetired, ownLang, RETIRED_NOTICE, savedOrder, speechSettings } from "./speech.config.ts";
 import { liveUse } from "./speech.live.meter.ts";
 import { statsOf } from "./speech.rank.ts";
 import { lastRow, monthRows, summariseUsage } from "./speech.usage.ts";
@@ -44,8 +44,8 @@ function byRole(rows: readonly UsageRow[]): NonNullable<SpeechView["monthByRole"
 /** The Settings view. `printOf` is the fingerprint of the provider's saved key and address (`accessPrint`), null when no key is saved; `retiredKey`: the retired provider still has a saved key. */
 export function speechView(c: Config, printOf: (id: SpeechProviderId) => string | null, rows: readonly UsageRow[], now = Date.now(), retiredKey = false, files: LocalFiles = localFiles): SpeechView {
   const open = customOpen(c);
-  /** The key and address calls are made with; Custom with "No key needed" on is called without its saved key. */
-  const inUse = (id: SpeechProviderId) => (id === "server" && open ? accessPrint(id, NO_KEY, providerAddress(id, c).baseUrl) : printOf(id));
+  /** The key and address calls are made with; Custom with "No key needed" on and no key saved is called without one. */
+  const inUse = (id: SpeechProviderId) => printOf(id) ?? (id === "server" && open ? accessPrint(id, NO_KEY, providerAddress(id, c).baseUrl) : null);
   // The automatic order comes from the rows given here, so the view matches what the ledger says.
   const order = speechSettings(c, (id, role) => {
     const s = statsOf(rows, id, role, now, inUse(id));
@@ -77,6 +77,6 @@ export function speechView(c: Config, printOf: (id: SpeechProviderId) => string 
     choice: { listen: choiceOf(c, "listen"), speak: choiceOf(c, "speak") },
     custom: { baseUrl: voice.baseUrl, addressProblem: voice.addressProblem, open },
     monthByRole: byRole(thisMonth),
-    live: liveUse(rows, c, now, files),
+    live: liveUse(rows, c, now, files, hereFirst(c, "listen", (id) => printOf(id) !== null || (id === "server" && open), order.listen)),
   };
 }

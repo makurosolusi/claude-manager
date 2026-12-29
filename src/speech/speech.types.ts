@@ -238,6 +238,8 @@ export interface SpeechView {
 export interface LiveUseView {
   /** Who writes the words while the owner speaks: the browser instead of this computer while it can't. */
   source: "local" | "browser" | "openai" | "server";
+  /** This computer chosen: the browser never writes; "waiting" = no live words until this computer can. */
+  onlyHere?: "ready" | "waiting";
   /** What the owner chose, or the default. */
   chosen: "local" | "browser" | "openai" | "server";
   usedUsd: number;

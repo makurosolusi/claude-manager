@@ -11,7 +11,7 @@ import { priceNow, type RecTextDeps, writeText } from "../notes/notes.rec.text.t
 import { inQuietHours, telegramSettings } from "../telegram/telegram.config.ts";
 import { localHere } from "../speech/local/local.here.ts";
 import { fetchInUse, IN_USE_MS, type LocalFiles, localFiles } from "../speech/local/local.ready.ts";
-import { customOpen, ownLang, speechSettings } from "../speech/speech.config.ts";
+import { choiceOf, customOpen, hereFirst, ownLang, speechSettings } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
 import { providerKey } from "../speech/speech.keys.ts";
 import { type MacVoice, systemMacVoice } from "../speech/speech.mac.ts";
@@ -103,10 +103,21 @@ export function recordingSteps(o: { claudeBin: string; log: (line: string) => vo
 }
 
 /** A while after the host started: fetches the voice files of this computer that the owner's own use needs, so he doesn't wait for them later. */
-function fetchFilesSoon(log: (line: string) => void, o: NonNullable<StartVoiceFor["soon"]> = {}): void {
+function fetchFilesSoon(log: (line: string) => void, vault: (name: string) => Promise<string | null>, o: NonNullable<StartVoiceFor["soon"]> = {}): void {
   const run = async () => {
     try {
-      if (localHere()) fetchInUse(await (o.rows ?? readUsage)(Date.now() - IN_USE_MS), ownLang(loadConfigSync()), o.files ?? localFiles, log);
+      if (!localHere()) return;
+      const c = loadConfigSync();
+      const rows = await (o.rows ?? readUsage)(Date.now() - IN_USE_MS);
+      // Only for a role this computer is really first in: where a service goes first, its files are fetched when it has to step in.
+      const first = new Set<string>();
+      for (const role of ["listen", "speak"] as const) {
+        if (!rows.some((r) => r.role === role)) continue; // unused: no key needs to be read
+        const order = speechSettings(c)[role];
+        const keys = new Map(await Promise.all(order.map(async (id) => [id, await providerKey(id, c, vault)] as const)));
+        if (hereFirst(c, role, (id) => !!keys.get(id), order)) first.add(role);
+      }
+      fetchInUse(rows.filter((r) => first.has(r.role)), ownLang(c), o.files ?? localFiles, log);
     } catch (err) {
       log(`speech: whether this computer needs its voice files is not known: ${msg(err)}`);
     }
@@ -116,10 +127,10 @@ function fetchFilesSoon(log: (line: string) => void, o: NonNullable<StartVoiceFo
 
 /** The voice, on every machine (a node too: the owner sits at whichever one he uses). When starting fails (logged), a stand-in whose status says why. */
 export function startVoiceFor(o: StartVoiceFor): VoiceHost {
-  fetchFilesSoon((line) => o.log(`voice: ${line}`), o.soon);
+  const vault = o.vault ?? (o.token ? async () => null : readVaultValue); // a test that fakes the token has no other keys
+  fetchFilesSoon((line) => o.log(`voice: ${line}`), vault, o.soon);
   try {
     const config = () => loadConfigSync();
-    const vault = o.vault ?? (o.token ? async () => null : readVaultValue); // a test that fakes the token has no other keys
     const nameOf = (id: string | null) => {
       const m = id === null ? undefined : o.list().find((r) => r.id === id);
       return m?.name || (m ? m.cwd.split("/").filter(Boolean).pop() ?? m.id.slice(0, 8) : "manager");
@@ -149,6 +160,7 @@ export function startVoiceFor(o: StartVoiceFor): VoiceHost {
         order: () => speechSettings(config()).speak, key: (id) => providerKey(id, config(), vault), usage: (row) => appendUsage(row),
         pick: (id, lang, key) => speakPickOf(config(), id, lang, key, (line) => o.log(`voice: ${line}`)),
         customOpen: () => customOpen(config()),
+        primary: () => choiceOf(config(), "speak").primary,
         builtIn: o.builtIn !== undefined ? o.builtIn : o.token ? null : systemMacVoice(), // a test with a fake token never runs say
       },
     });

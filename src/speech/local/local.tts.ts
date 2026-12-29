@@ -1,5 +1,6 @@
 // Speaks with Supertonic 3 through sherpa-onnx's addon: one sentence after another, the voice loaded at the first one.
 import { join } from "node:path";
+import { createRepair, type Repair } from "./local.files.ts";
 import { EngineError, untilAborted, type Speaker } from "./local.types.ts";
 import { wavOf } from "./local.wav.ts";
 
@@ -28,6 +29,8 @@ export interface Voice {
 export interface TtsDeps {
   files(signal: AbortSignal): Promise<Record<string, string>>;
   load(files: Record<string, string>): Promise<Voice>;
+  /** After a failed load: the files fetched again when one was wrong (local.files.ts), else null. */
+  repair: Repair;
   /** The voice leaves the memory after this long without a sentence. */
   freeAfterMs: number;
 }
@@ -142,7 +145,7 @@ function joined(sounds: Float32Array[]): Float32Array {
 const broken = (what: string, err: unknown) => new EngineError(500, `The voice on this computer ${what} (${(err as Error).name}).`);
 
 export function createSpeaker(deps: Pick<TtsDeps, "files"> & Partial<TtsDeps>): Speaker {
-  const d: TtsDeps = { load: loadVoice, freeAfterMs: FREE_AFTER_MS, ...deps };
+  const d: TtsDeps = { load: loadVoice, repair: createRepair(), freeAfterMs: FREE_AFTER_MS, ...deps };
   let voice: Voice | null = null;
   let last: Promise<unknown> = Promise.resolve();
   let rest: ReturnType<typeof setTimeout> | undefined;
@@ -177,7 +180,11 @@ export function createSpeaker(deps: Pick<TtsDeps, "files"> & Partial<TtsDeps>): 
     const files = await untilAborted(d.files(signal), signal);
     signal.throwIfAborted();
     try {
-      return (voice = await d.load(files));
+      return (voice = await d.load(files).catch(async (err) => {
+        const fresh = await untilAborted(d.repair("speak"), signal);
+        if (!fresh) throw err;
+        return d.load(fresh);
+      }));
     } catch (err) {
       throw broken("could not be started", err);
     }

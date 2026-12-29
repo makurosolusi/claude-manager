@@ -56,6 +56,29 @@ test("a language picks its model; none means Indonesian, an unknown one is refus
   for (const language of ["de", "constructor"]) expect(await failure(ask(clip(1, { language })))).toEqual({ status: 400, message: LANGUAGES_SENTENCE });
 });
 
+test("a model that is not what was fetched never reaches the engine: the fetched-anew files do", async () => {
+  const fixed = standIn({ repair: async (_, only) => (only ? { set: "fetched anew" } : null) });
+  await fixed.ask(clip());
+  expect(fixed.seen.loads).toEqual(["fetched anew"]);
+  const still = standIn({ repair: async () => Promise.reject(new Error("wrong again")) });
+  expect((await failure(still.ask(clip()))).message).toBe("wrong again");
+  expect(still.seen.loads).toEqual([]);
+});
+
+test("a model that would not load is loaded from the files fetched anew", async () => {
+  const loads: string[] = [];
+  const { ask } = standIn({
+    repair: async (_, only) => (only ? null : { set: "new" }),
+    load: async (files) => {
+      loads.push(files.set!);
+      if (files.set !== "new") throw new Error("broken file");
+      return { start: () => ({ push: () => {}, finish: () => "halo", free: () => {} }), live: () => { throw new Error("not asked for here"); } };
+    },
+  });
+  expect(await ask(clip())).toBe("halo");
+  expect(loads).toEqual(["listen", "new"]);
+});
+
 test("the first 60 words of a prompt are the context", async () => {
   const { ask, seen } = standIn();
   await ask(clip(1, { prompt: Array.from({ length: 200 }, (_, i) => `w${i}`).join("  ") }));

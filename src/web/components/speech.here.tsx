@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import licences from "../../speech/speech.licences.txt" with { type: "text" };
 import { ChevronDown, CircleCheck, Download, PlugZap, RefreshCw, TriangleAlert } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { LineMark } from "@/components/settings.mark.tsx";
@@ -22,6 +23,9 @@ const ROWS: readonly { role: SpeechRole; title: string; model: string }[] = [{ r
 /** Who writes the words while the owner speaks, and whether they are on at all. */
 const LIVE_SOURCE = "speech.live";
 const LIVE_ON = "speech.livePreview";
+/** The licence texts of the code that ships with the page, in a tab of their own. */
+const openLicences = (): void => { window.open(URL.createObjectURL(new Blob([licences], { type: "text/plain;charset=utf-8" })), "_blank"); };
+
 const ABOUT: readonly { name: string; href: string; terms: string }[] = [
   { name: "TinyASR", href: "https://github.com/dkaraush/tinyasr", terms: "listens. GPL-3.0-or-later; fetched and run as a separate program." },
   { name: "Supertonic 3", href: "https://github.com/supertone-inc/supertonic", terms: "speaks. OpenRAIL-M: free, also for work. Not for deceiving people or imitating someone without their yes." },
@@ -188,6 +192,7 @@ export function HerePanel({ p, view, now, disabled, checking, onView, onConfig, 
           <ul className="flex flex-col gap-1.5">
             {ABOUT.map((a) => <li key={a.name} className="[overflow-wrap:anywhere]"><a href={a.href} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-4 focus-ring">{a.name}</a> {a.terms}</li>)}
           </ul>
+          <button type="button" onClick={openLicences} className="flex min-h-11 w-fit cursor-pointer items-center text-primary underline underline-offset-4 focus-ring sm:min-h-8">Licences</button>
         </div>
       </details>
     </div>
