@@ -7,7 +7,12 @@ let escKey: Int64 = 53
 /// After the owner's last movement nothing may act for this long (QUIET_MS in desktop.types.ts).
 let quietNs: UInt64 = 5_000_000_000
 
-func nowNs() -> UInt64 { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) }
+func nowNs() -> UInt64 {
+  #if CM_TRIAL
+  if let ns = TrialClock.now() { return ns }
+  #endif
+  return clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+}
 
 /// How old the answer may be which program is in front, once the owner's hand makes it matter.
 private let frontNs: UInt64 = 40_000_000

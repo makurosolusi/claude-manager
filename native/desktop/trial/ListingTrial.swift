@@ -17,6 +17,8 @@ private final class Tree {
   var nodes: [Node] = [], engine = Engine.none, scrolled = 0.0, readUs: UInt32 = 0, scrolls = false
   /// Attributes and questions that were asked for, how many elements were read, and what was done.
   var asked: [String] = [], reads = 0, done: [String] = []
+  /// Every call to the program, of any kind: what a look costs, however busy the Mac is.
+  private(set) var count = 0
 
   init(_ engine: Engine = .none) { self.engine = engine; add("AXWindow", "Trial", Self.view, in: nil) }
   @discardableResult func add(_ role: String, _ name: String, _ frame: CGRect, in up: Int? = 0, subrole: String = "", moves: Bool = false, values: [String: AnyObject] = [:]) -> Int {
@@ -50,19 +52,22 @@ private final class Tree {
   }
   var calls: ListingCalls {
     ListingCalls(read: { [self] el in
+      count += 1
       guard let i = at(el) else { return nil }
       reads += 1
       if readUs > 0 { usleep(readUs) }
       let n = nodes[i]
       return Element(fake: el, role: n.role, subrole: n.subrole, name: n.name, frame: frame(i), kids: n.kids.map(self.el), enabled: true, hint: n.hint)
     }, value: { [self] el, name in
+      count += 1
       guard let i = at(el) else { return axPid(el) == Self.program && name == kAXWindowsAttribute ? [self.el(0)] as CFArray : nil }
       if name == kAXParentAttribute { return nodes[i].up.map(self.el) }
       if name == kAXRoleAttribute { return nodes[i].role as CFString }
       if name == kAXChildrenAttribute { return nodes[i].kids.map(self.el) as CFArray }
       asked.append(name)
       return nodes[i].values[name]
-    }, frame: { [self] in at($0).map(frame) }, ask: { [self] el, q in
+    }, frame: { [self] in count += 1; return at($0).map(frame) }, ask: { [self] el, q in
+      count += 1
       guard engine != .none, let i = at(el), nodes[i].role == "AXWebArea" else { return nil }
       asked.append((q["AXSearchKey"] as! [String])[0])
       return answer(i, q).map(self.el)
@@ -341,6 +346,7 @@ private func labelTest(_ out: inout Json) {
 func listingTest() -> Never {
   var out: Json = [:]
   let second: UInt64 = 1_000_000_000
+  TrialClock.start()
 
   // 1 to 5: long lists.
   for (role, attribute) in [("AXList", kAXVisibleChildrenAttribute), ("AXBrowser", kAXVisibleChildrenAttribute), ("AXTable", kAXVisibleRowsAttribute), ("AXOutline", kAXVisibleRowsAttribute)] {
@@ -350,8 +356,9 @@ func listingTest() -> Never {
       tree.add("AXButton", "Date Modified", CGRect(x: 0, y: 0, width: 100, height: 20), in: list)
     }
     if role == "AXList" { tree.readUs = 3_500 } // about 4 ms each, as measured
-    let from = nowNs(), look = tree.nodes(tree.calls), took = nowNs() - from, cancel = find("cancel", in: tree)
-    out["1 \(role) of 948: what is in view, within a second"] = look.whole && took < second && look.labels.filter { $0.e.role == "AXRow" }.map(\.name) == (0..<21).map { "File \($0)" }
+    let from = nowNs(), look = tree.nodes(tree.calls), took = nowNs() - from, calls = tree.count, cancel = find("cancel", in: tree)
+    // About 50 today: the window, the list, the button and 21 rows with a text each. All 948 take some 1,900.
+    out["1 \(role) of 948: what is in view, within a second and 75 calls"] = look.whole && took < second && calls <= 75 && look.labels.filter { $0.e.role == "AXRow" }.map(\.name) == (0..<21).map { "File \($0)" }
       && look.controls.map(\.name) == ["Cancel"] + (attribute == kAXVisibleRowsAttribute ? ["Date Modified"] : [])
     out["1 \(role) of 948: Cancel is the only one"] = cancel.hit?.name == "Cancel"
     if role == "AXList" {
@@ -387,13 +394,14 @@ func listingTest() -> Never {
   }
 
   // 6 to 8: web pages.
+  // Judged by the calls, about 160 for the one in view and 260 for the last one: on a busy Mac the time says nothing.
   for engine in [Tree.Engine.chrome, .webKit] {
     let (tree, _) = page(engine, 3_000)
-    let near = find("Pilih 5", in: tree), look = tree.nodes(tree.calls)
-    out["6 \(engine): a button in view among 3,000 rows"] = near.hit?.name == "Pilih 5" && near.took < second && look.whole && look.controls.map(\.name).contains("Pilih 5") && !look.controls.map(\.name).contains("Pilih 50")
+    let near = find("Pilih 5", in: tree), calls = tree.count, look = tree.nodes(tree.calls), looked = tree.count
+    out["6 \(engine): a button in view among 3,000 rows"] = near.hit?.name == "Pilih 5" && calls <= 240 && look.whole && look.controls.map(\.name).contains("Pilih 5") && !look.controls.map(\.name).contains("Pilih 50")
     tree.scrolls = true
     let far = find("Paling bawah", in: tree)
-    out["6 \(engine): the last one comes into view and is judged there"] = far.hit.map { $0.name == "Paling bawah" && Tree.view.contains($0.frame) } == true && tree.done == ["AXScrollToVisible"] && far.took < 2 * second
+    out["6 \(engine): the last one comes into view and is judged there"] = far.hit.map { $0.name == "Paling bawah" && Tree.view.contains($0.frame) } == true && tree.done == ["AXScrollToVisible"] && tree.count - looked <= 380
   }
   do {
     let (tree, area) = page(.chrome, 60)

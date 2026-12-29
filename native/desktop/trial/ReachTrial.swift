@@ -127,6 +127,36 @@ func reachTest() -> Never {
   out["1 a stepper under its own two arrows can be set"] = stepper?.el == count.el
   out["1 a click there is refused as before"] = refusal { _ = try find("Count", use: "press") }?.code == .covered
 
+  // A Tab three times in front: the real eyes look before each press, and each press puts the keyboard into the next field.
+  var places = (0..<4).map { mac.add(kAXTextFieldRole, "Field \($0)", CGRect(x: 450, y: 120 + $0 * 40, width: 200, height: 24), in: page) }
+  var at = 0
+  madeUp!.value = { el, name in CFEqual(el, AXUIElementCreateSystemWide()) && name == kAXFocusedUIElementAttribute ? places[at].el : screen.value(el, name) }
+  /// `into`: which field had the keyboard at each press.
+  func tabs() -> (code: Reason?, into: [Int], typed: Int) {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), brake = Brake()
+    try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: folder) }
+    var into: [Int] = []
+    at = 0
+    let hands = Hands(brake: brake, held: Held(folder: folder), renew: { false }) { e in
+      brake.handle(e.type, e)
+      if e.type == .keyDown { into.append(at); at += 1 }
+    }
+    let r = refusal {
+      let act = try Act(["verb": "key", "keys": "tab", "times": 3, "snap": eyes.see(image: false)["id"] as? String ?? ""] as Json)
+      _ = try eyes.look(act)
+      try hands.perform(act, at: nil, to: nil, run: brake.run(ms: 5_000), again: {}, still: { try eyes.still(act, dragging: $0) })
+    }
+    return (r?.code, into, hands.typed)
+  }
+  let through = tabs()
+  out["10 a Tab three times goes on over three fields, not \(through)"] = through == (nil, [0, 1, 2], 3)
+  places[2].more[kAXSubroleAttribute] = kAXSecureTextFieldSubrole as CFString
+  let stops = tabs()
+  out["10 no Tab goes to a password field, and the two before it are counted, not \(stops)"] = stops == (.secure, [0, 1], 2)
+  places[2] = mac.add(kAXTextFieldRole, "Search", CGRect(x: 850, y: 120, width: 80, height: 24), in: mac.add(kAXWindowRole, "Other", CGRect(x: 840, y: 100, width: 100, height: 80), in: app))
+  let leaves = tabs()
+  out["10 no Tab goes to a field of another window, not \(leaves)"] = leaves == (.changed, [0, 1], 2)
+
   print(String(decoding: try! JSONSerialization.data(withJSONObject: out, options: .sortedKeys), as: UTF8.self))
   exit(0)
 }

@@ -48,7 +48,7 @@ final class BehindEngine: Background {
   private var stopped = false
   /// Of the last step, and only for the work queue: whether anything went out, and how much text surely did.
   var began = false
-  private var typed = 0
+  private(set) var typed = 0
   /// How far a control went at once in the last step, what a scroll found, and the row that a press chose.
   var step: Double?, found: AXUIElement?, row: ListRow?
   /// The clipboard words of the program, kept while the same window is worked in. Only for the work queue.
@@ -172,13 +172,13 @@ final class BehindEngine: Background {
 
   private func fill(_ text: String, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
     guard let settable = calls.settable(aim.el, kAXValueAttribute) else { throw noAnswer }
-    guard settable else { throw Refused(.notFound, "This field cannot be filled from behind. Click it and type.") }
+    guard settable else { throw cannot("This field cannot be filled from behind. Click it and type.", aim) }
     guard try enter(aim, still, deadlineNs) else { throw Refused(.helper, "The program did not answer in time, so nothing was filled in.") }
     try still() // it can turn into a password field once it has the focus
     if aim.web { return try left(deadlineNs) { calls.set(aim.el, kAXValueAttribute, text as CFString) } }
 
     // A program's own field shows a value that is written into it, but may not take it over. What is typed over the old text it does.
-    let unselected = Refused(.notFound, "The old text cannot be selected from behind, so nothing was typed. Leave out --behind.")
+    let unselected = cannot("The old text cannot be selected from behind, so nothing was typed. Leave out --behind.", aim)
     guard calls.settable(aim.el, kAXSelectedTextRangeAttribute) == true, let length = value(aim.el)?.utf16.count ?? calls.read(aim.el, kAXNumberOfCharactersAttribute) as? Int else { throw unselected }
     let whole = CFRange(location: 0, length: length)
     _ = try select(whole, aim, deadlineNs) // the field itself says below whether it worked
@@ -202,7 +202,9 @@ final class BehindEngine: Background {
     return true
   }
 
-  private var cannotUse: Refused { Refused(.notFound, "This field cannot be used from behind. Leave out --behind.") }
+  /// In front a `set` comes here too, and there is no --behind to leave out.
+  private func cannot(_ behind: String, _ aim: Aim) -> Refused { Refused(.notFound, aim.hand == nil ? behind : "This control cannot be set. Click it and use the keys.") }
+  private func cannotUse(_ aim: Aim) -> Refused { cannot("This field cannot be used from behind. Leave out --behind.", aim) }
 
   /// A field takes no press: it gets the keyboard, with the caret at the end. The judge looks who has it then, whatever the program answered.
   /// On a web page only by the caret: AXFocused there makes WebKit bring the browser to the front.
@@ -221,11 +223,11 @@ final class BehindEngine: Background {
   /// Gives a field the keyboard before something is written into it, and refuses unless it has it. The caret stays where the program puts it, on a web page
   /// at the start. False: the program took too long to say.
   func enter(_ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
-    if aim.web { guard try pageGets(aim, still, deadlineNs) else { throw cannotUse } }
+    if aim.web { guard try pageGets(aim, still, deadlineNs) else { throw cannotUse(aim) } }
     try still()
     guard aim.web ? try select(CFRange(location: 0, length: 0), aim, deadlineNs) : try sent(deadlineNs, { calls.set(aim.el, kAXFocusedAttribute, kCFBooleanTrue) }) else { return false }
     // Chrome's page tells it some milliseconds later.
-    guard try comes(deadlineNs, { calls.fresh(aim.pid, aim.el); return hasKeys(aim) }) else { throw cannotUse }
+    guard try comes(deadlineNs, { calls.fresh(aim.pid, aim.el); return hasKeys(aim) }) else { throw cannotUse(aim) }
     return true
   }
 
@@ -233,7 +235,7 @@ final class BehindEngine: Background {
   private func pageGets(_ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
     let up = try answered { climb(aim.el) }
     if inPage(aim, up) { return true }
-    guard let view = try view(up) else { throw cannotUse }
+    guard let view = try view(up) else { throw cannotUse(aim) }
     try still()
     _ = try out(deadlineNs) { calls.set(view, kAXFocusedAttribute, kCFBooleanTrue) }
     return try comes(deadlineNs) { calls.fresh(aim.pid, aim.el); return inPage(aim, up) }
@@ -411,6 +413,9 @@ final class BehindEngine: Background {
   }
   /// Waits, and wakes at once for a `cancel`.
   func pause(_ ms: Int, _ deadlineNs: UInt64) throws {
+    #if CM_TRIAL
+    if TrialClock.wait(UInt64(ms) * 1_000_000, over: { awake.wait(timeout: .now()) == .success }) { return try lock.withLock { try ready(deadlineNs) } }
+    #endif
     timer.schedule(deadline: .now() + .milliseconds(ms), leeway: .nanoseconds(0))
     awake.wait()
     try lock.withLock { try ready(deadlineNs) }

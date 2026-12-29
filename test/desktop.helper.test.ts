@@ -165,7 +165,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-reach`], { timeout: 60_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
     expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
-    for (const i of [1, 4, 5, 6, 7, 8, 9]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // cases 2 and 3 are C18 and C17 of the engine
+    for (const i of [1, 4, 5, 6, 7, 8, 9, 10]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // cases 2 and 3 are C18 and C17 of the engine
   }, 65_000);
 
   test("the whole screen shows only windows that were judged, hides passwords, and names nothing it leaves out", () => {
@@ -192,11 +192,11 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
   }, 65_000);
 
   test("the engine for windows behind others keeps its promises, first of all that nothing goes out after a cancel", () => {
-    const p = Bun.spawnSync([trial, `${MARKER}-engine`], { timeout: 100_000 }), out = p.stdout.toString();
+    const p = Bun.spawnSync([trial, `${MARKER}-engine`], { timeout: 60_000 }), out = p.stdout.toString();
     if (p.exitCode !== 0) console.log(out, p.stderr.toString());
     expect(p.exitCode).toBe(0);
-    expect(out.match(/^ok /gm)).toHaveLength(93);
-  }, 105_000);
+    expect(out.match(/^ok /gm)).toHaveLength(94);
+  }, 65_000);
 
   test("a caller that is not the dashboard gets nothing, and does not keep the helper alive", async () => {
     const p = await start("real"); // the shipped peer check
@@ -1709,6 +1709,15 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       flag("renamed");
       expect(await run(tabs)).toMatchObject({ code: "changed", began: undefined });
       expect(engine().filter((e) => e.rest)).toHaveLength(1);
+    });
+
+    test("a repeated key that is broken off names the presses that went out, never none and never all", async () => {
+      const { run } = await open(), tabs = { act: { verb: "key", snap: "s1", keys: "tab", times: 3 }, expect: "h1" };
+      flag("no-element"); // the engine ends it without an error
+      expect(await run(tabs)).toMatchObject({ code: "helper", began: true, typed: 1 });
+      rmSync(join(dir, "no-element"));
+      flag("breaks-off");
+      expect(await run(tabs)).toMatchObject({ code: "changed", began: true, typed: 1 });
     });
 
     for (const [doing, name, fields, begun] of [["reads", "engine-reads", click, () => engine().some((e) => e.reads)], ["types", "engine-types", type("Rina"), () => letters() > 3]] as const)

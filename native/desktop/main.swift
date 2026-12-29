@@ -260,7 +260,7 @@ final class Helper {
       let left = try engine.send(deed, to: aim, still: fits, may: { [brake] in try brake.check(run) }, deadlineNs: run.deadlineNs)
       began = left || engine.began
       if left, act.verb == .type || act.verb == .fill { typed = act.text.unicodeScalars.count }
-      if left, act.verb == .key, act.times > 1 { typed = act.times }
+      if act.verb == .key, act.times > 1 { typed = left ? act.times : engine.typed } // what its keys press can be gone after some of them
       watch.step = engine.step; watch.found = engine.found; watch.row = engine.row
       let verdict = try judged(watch, left: left, run)
       var done = false

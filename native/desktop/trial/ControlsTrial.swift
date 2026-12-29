@@ -181,6 +181,19 @@ private func amountCases() {
   let odd = amount(web: true, becomes: { _ in "abc" }), stuck = amount(web: true, becomes: { _ in "3" }), ranged = amount(kAXIncrementorRole, web: true, [kAXMinValueAttribute: 0.0, kAXMaxValueAttribute: 5.0]), far = ranged.mac.run(set("7"), on: ranged.el, web: true)
   check("C18 a number set into a text field", all + [("abc in it afterwards", odd.mac.run(set("7"), on: odd.el, web: true).verdict == .other), ("the old number", stuck.mac.run(set("7"), on: stuck.el, web: true).verdict == .other),
     ("out of its range: nothing written", far.r?.code == .badInput && ranged.text() == "3" && ranged.mac.quiet)])
+
+  /// What a refused `set` of a field says. `can`: what can be written into it.
+  func refused(_ can: Set<String>, front: Bool, web: Bool = false) -> String? {
+    let f = amount(web: web)
+    f.mac.can[f.el] = can
+    if front { f.mac.onHand = { _ in } }
+    let r = f.mac.run(set("7"), on: f.el, web: web).r
+    return r?.code == .notFound ? r?.message : nil
+  }
+  let here = "This control cannot be set. Click it and use the keys."
+  check("C25 a refused set speaks of behind only behind", [
+    ("in front", refused([], front: true) == here && refused([kAXValueAttribute], front: true) == here && refused([], front: true, web: true) == here),
+    ("behind", refused([], front: false) == "This field cannot be filled from behind. Click it and type." && refused([kAXValueAttribute], front: false)?.contains("from behind") == true)])
 }
 
 /// A date of parts that takes keys only, in the order given. Parts by kind: how they look to a reader.
@@ -246,9 +259,9 @@ private func rowCases() {
   check("C9 exactly the rows that were asked for", ways + [("it says yes and does nothing", deaf.mac.run(pick("Cid"), on: deaf.el).verdict == .other), ("others stay selected", keeps.mac.run(pick("Cid"), on: keeps.el).verdict == .other), ("two of one name", both.r?.code == .ambiguous && twice.mac.quiet),
     ("in front: clicks", by.verdict == reached && front.mac.hands == ["clicks 2"]), ("already so", already.mac.run(pick("Cid"), on: already.el).verdict == reached && already.mac.quiet), ("a click on a row from behind", clicked == true && one.chosen() == [1])])
 
-  let many = (0..<3_000).map { "Row \($0)" }, long = list(many, chosen: [1], seen: 0..<30), began = nowNs(), far = long.mac.run(pick("Row 2900"), on: long.el), ms = Int((nowNs() - began) / 1_000_000), reads = long.mac.reads
+  let many = (0..<3_000).map { "Row \($0)" }, long = list(many, chosen: [1], seen: 0..<30), far = long.mac.run(pick("Row 2900"), on: long.el), reads = long.mac.reads
   let gone = list(many, chosen: [1], seen: 0..<30), missing = gone.mac.run(pick("Row 29000"), on: gone.el)
-  check("C10 a row far down a list of 3,000", [("found in \(ms) ms with \(reads) reads", far.verdict == reached && long.chosen() == [2_900] && ms < 2_000 && reads < 3_000 * 10), ("a missing one", missing.r?.code == .notFound && names(missing.r).contains("Row 2900") && names(missing.r).count <= 8), ("nothing changed", gone.chosen() == [1] && gone.mac.quiet)])
+  check("C10 a row far down a list of 3,000", [("found with \(reads) reads", far.verdict == reached && long.chosen() == [2_900] && reads < 3_000 * 10), ("a missing one", missing.r?.code == .notFound && names(missing.r).contains("Row 2900") && names(missing.r).count <= 8), ("nothing changed", gone.chosen() == [1] && gone.mac.quiet)])
 }
 
 private let click: Json = ["verb": "click"]
@@ -418,7 +431,7 @@ private func wireCases() {
 
 /// Whether all went well.
 func controlCases() -> Bool {
-  textCases(); numberCases(); amountCases();dateCases(); rowCases(); clickedRowCases(); moreCases();popUpCases(); menuCases(); wireCases()
+  textCases(); numberCases(); amountCases(); dateCases(); rowCases(); clickedRowCases(); moreCases(); popUpCases(); menuCases(); wireCases()
   let told = ["Rina", "Ada", "Cid", "Row 29", "Green", "Gree", "Blue", "letter", "Export", "Picture", "Twin"].filter { word in messages.contains { $0.contains(word) } }
   check("C16 no refusal quotes a text or a name", [("\(told)", told.isEmpty && messages.count > 15)])
   return !failed

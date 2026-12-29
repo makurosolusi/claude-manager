@@ -144,6 +144,7 @@ private func inOrder(_ folder: URL, _ what: String) {
 /// a cancel is final, nothing goes out once it has returned, `still` is asked before a step, before the second part of one and every 40 ms of typing, and `may` before
 /// every single thing.
 /// `moved-by-it` is there from the first part on: a scroll both ways, a repeated key or the fill of a program's own field moves what was judged.
+/// `breaks-off`: the target changes after the first part.
 /// `engine-refuses`: the element has no press. `renamed`: the target changes while it reads, and only our own look sees it. `engine-reads`: it reads until it is
 /// cancelled or the flag goes, and then goes on. `engine-looks`: `looking` is there until the test takes it away, and our own look waits for that.
 /// `engine-types`: a letter in `letters` every millisecond, without an end; with `engine-ends` as many as the text has. `unconfirmed`: nothing is different afterwards.
@@ -151,7 +152,7 @@ private func inOrder(_ folder: URL, _ what: String) {
 private final class FakeBackground: Background {
   private let folder: URL, flag: (String) -> Bool, field: FakeField, lock = NSLock()
   private var stopped = false
-  private(set) var began = false
+  private(set) var began = false, typed = 0
   let step: Double? = nil, found: AXUIElement? = nil, row: ListRow? = nil
   init(_ folder: URL, _ flag: @escaping (String) -> Bool, _ field: FakeField) { self.folder = folder; self.flag = flag; self.field = field; note(["made": true]); inOrder(folder, "engine") }
   func cancel() { lock.withLock { stopped = true; note(["cancelled": true]) } }
@@ -187,12 +188,13 @@ private final class FakeBackground: Background {
     var parts = false
     if case .fill = deed, !aim.web { parts = true; field.enter() }
     if case let .scroll(dx, dy) = deed { parts = dx != 0 && dy != 0 }
-    if case let .key(_, times) = deed { parts = times > 1 }
+    if case let .key(_, times) = deed { parts = times > 1; typed = parts ? 1 : 0 }
     if parts {
       let moved = folder.appendingPathComponent("moved-by-it")
       FileManager.default.createFile(atPath: moved.path, contents: nil)
       defer { try? FileManager.default.removeItem(at: moved) }
-      do { try still() } catch var e as Refused { e.began = true; throw e }
+      if flag("breaks-off") { FileManager.default.createFile(atPath: folder.appendingPathComponent("changed").path, contents: nil) }
+      do { try still() } catch var e as Refused { e.began = true; if case .key = deed { e.typed = typed }; throw e }
       try out(may) { note(["rest": true]) }
     }
     if case let .fill(text) = deed { field.set(text) }

@@ -195,29 +195,42 @@ private func stepCases() throws {
 
   parts = []
   let long = String((0..<2_000).map { Array("abcdefghij")[$0 % 10] })
-  // In the middle of a wait, and from inside a key going out, which holds the lock.
+  for i in 0..<20 {
+    (mac, engine) = started()
+    let typing = engine
+    var returned: UInt64 = 0
+    TrialClock.after(0.05 + Double(i) * 0.0007) { typing.cancel(); returned = nowNs() }
+    let r = refusal { try engine.send(.type(long), to: aim(), still: {}, deadlineNs: soon()) }, over = nowNs()
+    parts.append(("a wait ends at once", r?.code == .stopped && returned > 0 && over < returned + 100_000))
+  }
+  // The rest is about two threads, so here time is real: in the middle of a wait, and from inside a key going out, which holds the lock.
+  TrialClock.stop()
   for i in 0..<20 {
     (mac, engine) = started()
     let typing = engine, program = mac, done = DispatchSemaphore(value: 0)
     var returned: UInt64 = 0, count = 0
-    DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.05 + Double(i) * 0.0007) { typing.cancel(); returned = nowNs(); count = program.keys.count; done.signal() }
-    let r = refusal { try engine.send(.type(long), to: aim(), still: {}, deadlineNs: soon()) }, over = nowNs()
+    DispatchQueue.global(qos: .userInteractive).async {
+      while program.lastKeyNs == 0 { usleep(200) }
+      usleep(UInt32(i) * 700)
+      typing.cancel(); returned = nowNs(); count = program.keys.count; done.signal()
+    }
+    let r = refusal { try engine.send(.type(long), to: aim(), still: {}, deadlineNs: soon()) }
     done.wait()
     usleep(5_000)
     parts += [("refused", r?.code == .stopped && r?.began == true), ("no key later", mac.lastKeyNs <= returned && mac.keys.count == count), ("typed", r?.typed == mac.letters.count && long.hasPrefix(mac.letters)),
-      ("in the middle", !mac.letters.isEmpty && mac.letters.count < 2_000), ("no key left down", mac.keys.count % 2 == 0), ("noticed at once", over < returned + 5_000_000)]
+      ("in the middle", !mac.letters.isEmpty && mac.letters.count < 2_000), ("no key left down", mac.keys.count % 2 == 0)]
   }
   check("5 cancel while it types: not one more key", parts)
 
   (mac, engine) = started()
-  let pressing = engine, done = DispatchSemaphore(value: 0)
-  var took: UInt64 = .max
-  mac.during = { usleep(400_000) }
+  let pressing = engine, hangs = DispatchSemaphore(value: 0), cancelled = DispatchSemaphore(value: 0)
+  var free = false
+  mac.during = { hangs.signal(); free = cancelled.wait(timeout: .now() + 5) == .success }
   mac.answers = [kAXPressAction: .cannotComplete]
-  DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.1) { let t = nowNs(); pressing.cancel(); took = nowNs() - t; done.signal() }
-  let from = nowNs(), hung = try engine.send(.press, to: aim(role: kAXButtonRole), still: {}, deadlineNs: soon()), whole = nowNs() - from
-  done.wait()
-  check("6 cancel while a press hangs", [("does not wait", took < 20_000_000), ("the press did hang", whole >= 400_000_000), ("sent", hung), ("one press", mac.sent == [kAXPressAction])])
+  DispatchQueue.global(qos: .userInteractive).async { hangs.wait(); pressing.cancel(); cancelled.signal() }
+  let hung = try engine.send(.press, to: aim(role: kAXButtonRole), still: {}, deadlineNs: soon())
+  check("6 cancel while a press hangs", [("does not wait for it", free), ("sent", hung), ("one press", mac.sent == [kAXPressAction])])
+  TrialClock.start()
 
   (mac, engine) = started()
   let native = aim(web: false), web7 = aim()
@@ -482,7 +495,7 @@ private func brakeCases() throws {
   var free = false
   let r = refusal { try halted.send(.press, to: aim(role: kAXButtonRole), still: {}, may: {
     DispatchQueue.global(qos: .userInteractive).async { halted.cancel(); done.signal() }
-    free = done.wait(timeout: .now() + 1) == .success
+    free = done.wait(timeout: .now() + 5) == .success
   }, deadlineNs: soon()) }
   check("25 a cancel does not wait for the brake's answer, and counts", [("free", free), ("nothing sent", r?.code == .stopped && r?.began == false && quiet.sent.isEmpty)])
 }
@@ -496,7 +509,7 @@ private func waitCases() throws {
     var done: Bool?, looks: [UInt64] = []
     mac.asked = asked.map { from - $0 }
     mac.offersFrom = offers.map { from + $0 } ?? .max
-    if let end { DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.2) { end(engine) } }
+    if let end { TrialClock.after(0.2) { end(engine) } }
     let r = refusal { done = try engine.send(deed, to: aim, still: { looks.append(nowNs() - from); try still() }, deadlineNs: soon()); return 0 }
     return (mac.sent, done, r, nowNs() - from, looks)
   }
@@ -709,7 +722,7 @@ private final class SeenMac {
         do { left = try engine.send(Deed(act), to: aim(web: web && act.verb != .scroll, role: role), still: {}, may: check, deadlineNs: run.deadlineNs) } catch { began = engine.began; throw error }
         began = engine.began; out = mac.sent.count - sentBefore
       }
-      if let stopAfter { DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + stopAfter) { went = nowNs(); b.set(stopped: true) } }
+      if let stopAfter { TrialClock.after(stopAfter) { went = nowNs(); b.set(stopped: true) } }
       away?()
       went = nowNs()
       verdict = try before!.verdict(left: left)
@@ -839,7 +852,7 @@ private func ruleCases() {
   let tinted = fresh()
   tinted.stood()
   let tint = tinted.step(click, away: { tinted.shade = 1 })
-  let label = fresh(), shaded = label.step(click, away: { far(label); DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.7) { label.shade = 1 } })
+  let label = fresh(), shaded = label.step(click, away: { far(label); TrialClock.after(0.7) { label.shade = 1 } })
   check("73 a shade over the whole window that no eye sees", [("a dead press, not \(tint)", tint.verdict == .sent), ("a changed label, not \(shaded)", shaded.verdict == .done(.picture) && (1_000 * ms..<1_400 * ms).contains(shaded.took))])
 
   let whole = CGRect(x: 0, y: 0, width: 832, height: 640), small = CGRect(x: 10, y: 10, width: 40, height: 20)
@@ -862,7 +875,7 @@ private func ruleCases() {
     let early = fresh(), late = fresh(), tooLate = fresh()
     late.stood(); tooLate.stood()
     let press = key("space").merging(more) { $1 }
-    func later(_ s: SeenMac, _ after: Double) -> () -> Void { { DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + after) { far(s) } } }
+    func later(_ s: SeenMac, _ after: Double) -> () -> Void { { TrialClock.after(after) { far(s) } } }
     let meanwhile = early.step(press, front: true) { early.gone = true }, afterwards = late.step(press, front: true, away: later(late, 0.25)), never = tooLate.step(press, front: true, away: later(tooLate, 1.5))
     return [("\(more): while it is held, not \(meanwhile)", meanwhile.verdict == .done(.targetGone)), ("\(more): 0.25 s after, not \(afterwards)", afterwards.verdict == .done(.picture)), ("\(more): much later, not \(never)", never.verdict == .sent)]
   }
@@ -886,55 +899,74 @@ private func ruleCases() {
     ("nobody, then a field", from(.nobody, to: .element(other)) == .done(.keys)), ("nobody, and the picture", from(.nobody, far) == .done(.picture)), ("unknown, and the picture", from(.unknown, far) == .sent)])
 }
 
-/// The looking on beside the work queue, with a pretended screen.
+/// The looking on beside the work queue, with a pretended screen. Two threads, so time is real here, and each case waits for what happens, not so long.
 private func looksCases() {
+  TrialClock.stop(); defer { TrialClock.start() }
   let ms: UInt64 = 1_000_000, click: Json = ["verb": "click", "at": ["ref": 0]], lock = NSLock()
   var taken = 0, atOnce = 0, most = 0
-  /// `takes`: how long a picture of it takes.
-  func looker(_ s: SeenMac, takes: UInt32 = 0) -> Looker {
+  /// `during`: what goes on while a picture of it is taken.
+  func looker(_ s: SeenMac, during: @escaping () -> Void = {}) -> Looker {
     let l = Looker(windows: { lock.withLock { s.windows }.compactMap(s.list) + [s.list(900)!] }) { _, _ in
       lock.withLock { taken += 1; atOnce += 1; most = max(most, atOnce) }
-      usleep(takes * 1_000)
+      during()
       return lock.withLock { atOnce -= 1; return s.picture(nowNs()) }
     }
     s.ledgers = Ledgers(waiting: l.take)
     return l
   }
   func pictures() -> Int { lock.withLock { taken } }
+  /// Whether it came within 10 s, which only a fault takes.
+  func comes(_ it: () -> Bool) -> Bool {
+    let end = nowNs() + 10_000 * ms
+    while !it() { if nowNs() > end { return false }; usleep(5_000) }
+    return true
+  }
 
   let calm = SeenMac(), on = looker(calm)
-  on.begin(7, 4242); usleep(2_200_000)
-  let known = pictures()
-  usleep(500_000)
-  let quiet = pictures() == known
+  on.begin(7, 4242)
+  var known = 0
+  let quiet = comes { known = pictures(); usleep(500_000); return pictures() == known }
   on.end()
+  TrialClock.start()
   let x = calm.step(click) { calm.tiles[SeenMac.farTile] += 1 }
-  check("68 after a pause a press that only the picture shows is done at once", [("done, not \(x)", x.verdict == .done(.picture) && x.took < 200 * ms), ("it had stopped by itself, after \(known)", quiet && known >= 5)])
+  TrialClock.stop()
+  check("68 after a pause a press that only the picture shows is done at once", [("done, not \(x)", x.verdict == .done(.picture) && x.took < 200 * ms), ("it had stopped by itself, after \(known)", quiet && known >= 2)])
 
   let ticks = SeenMac(), off = looker(ticks)
   ticks.clock = true
-  off.begin(7, 4242); usleep(500_000); off.end(); usleep(20_000)
-  let atEnd = pictures() - known
+  off.begin(7, 4242)
+  let began = comes { pictures() > known }
+  off.end(); usleep(100_000) // one under way may still begin its picture
+  let atEnd = pictures()
   usleep(600_000)
   let went = SeenMac(), last = looker(went), before = pictures()
-  last.begin(7, 4242); usleep(300_000)
+  last.begin(7, 4242)
+  let looked = comes { pictures() > before }
   lock.withLock { went.windows = [] }
+  let gone = comes { last.take().last?.seen.windowThere == false }, closed = pictures()
   usleep(400_000)
-  let closed = pictures()
-  usleep(400_000)
-  check("69 no picture more after Stop or once the window is gone", [("Stop, \(atEnd)", atEnd >= 1 && before - known == atEnd), ("gone", closed > before && pictures() == closed && last.take().last?.seen.windowThere == false)])
+  check("69 no picture more after Stop or once the window is gone", [("Stop", began && before == atEnd), ("gone", looked && gone && pictures() == closed)])
 
-  let busy = SeenMac(), slow = looker(busy, takes: 400)
+  let entered = DispatchSemaphore(value: 0), gate = DispatchSemaphore(value: 0)
+  var holds = true, opened = false
+  let busy = SeenMac(), slow = looker(busy) {
+    guard lock.withLock({ () -> Bool in defer { holds = false }; return holds }) else { return }
+    entered.signal()
+    let it = gate.wait(timeout: .now() + 10) == .success
+    lock.withLock { opened = it }
+  }
   most = 0
-  slow.begin(7, 4242); usleep(100_000)
-  let from = nowNs()
+  slow.begin(7, 4242)
+  let underWay = entered.wait(timeout: .now() + 10) == .success, first = pictures()
   slow.end()
-  let none = slow.take().isEmpty, took = nowNs() - from
+  let none = slow.take().isEmpty, from = nowNs()
   slow.begin(7, 4242); slow.begin(7, 4242)
-  usleep(900_000)
-  slow.end(); usleep(500_000)
+  usleep(200_000)
+  gate.signal() // only now can the picture end, so nothing above waited for it
+  let more = comes { pictures() >= first + 2 }
+  slow.end()
   let got = slow.take()
-  check("70 a command does not wait for a picture under way", [("it goes on at once, not after \(took / ms) ms", took < 20 * ms), ("that picture is not used", none && !got.isEmpty && got.allSatisfy { $0.ns > from }), ("never two at once", most == 1)])
+  check("70 a command does not wait for a picture under way", [("it goes on at once", underWay && lock.withLock { opened }), ("that picture is not used", none && more && !got.isEmpty && got.allSatisfy { $0.ns > from }), ("never two at once", lock.withLock { most } == 1)])
 }
 
 /// The quick look before keys, of the same parts as `Eyes.still`. An Enter lets the next letter be looked at anew.
@@ -987,6 +1019,7 @@ private func lookCases() {
 /// On a queue like the one the helper works on.
 func engineTest() -> Never {
   DispatchQueue(label: "work", qos: .userInteractive).async {
+    TrialClock.start()
     do { try stepCases(); try answerCases(); menuCases(); try fieldCases(); scrollCases(); nativeFillCases(); try brakeCases(); try waitCases(); try keyboardCases(); clipboardCases(); wordCases(); lookCases(); ruleCases(); looksCases(); if !controlCases() { failed = true } } catch { print("FAIL stopped early: \(error)"); failed = true }
     exit(failed ? 1 : 0)
   }

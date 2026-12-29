@@ -59,6 +59,8 @@ protocol Background: AnyObject {
   func send(_ deed: Deed, to aim: Aim, still: () throws -> Void, may: @escaping () throws -> Void, deadlineNs: UInt64) throws -> Bool
   /// Whether anything of the last step went out.
   var began: Bool { get }
+  /// How many presses of a repeated key, or letters, surely went out in the last step. All of them only when `send` said true.
+  var typed: Int { get }
   /// How far the last control was seen to go at once.
   var step: Double? { get }
   /// What the last scroll to a name found.
