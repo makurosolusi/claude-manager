@@ -74,6 +74,13 @@ Typed text that holds a Tab or a line break ends as a key does, so it is judged 
 **The look after**: at once, then every 40 ms for at most 400 ms, and it ends with the first proof. After the first late answer of the program it reads only what macOS itself answers. A press that hangs
 the program is answered after about 1.4 s at most, as `sent`.
 
+## What has to be reached
+
+Some steps wait for a state instead of a change: a window moved to its place, a choice shown, a list at its end. `Reach` in `Judge.swift` is their one rule.
+A program can show the wanted state for a moment and put the old one back, or take it late. So the wanted state counts once it is seen on two looks 250 ms
+apart (`reachNs`) with nothing else between them. Another state that stands as long is `other`. The old state never counts as another, however long it
+stands: after 2 s (`reachMostNs`) it is `sent`.
+
 ## In front
 
 Events have no answer, so `left` is always true. Before: right after the pointer arrived (`N/main.swift:314`); for key and type at the first `still`; for hover before the pointer moves. After: when
