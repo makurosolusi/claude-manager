@@ -182,6 +182,12 @@ function addResumedColumn(db: Database): void {
   if (!cols.some((c) => c.name === "resumed_at")) db.run("ALTER TABLE task_runs ADD COLUMN resumed_at INTEGER");
 }
 
+/** Every time a run ended, as a JSON list; a resume clears ended_at. Added on open like addResumedColumn. */
+function addEndsColumn(db: Database): void {
+  const cols = db.query<{ name: string }, []>("PRAGMA table_info(task_runs)").all();
+  if (!cols.some((c) => c.name === "ends")) db.run("ALTER TABLE task_runs ADD COLUMN ends TEXT");
+}
+
 /** A resumed run that moves no status (tasks.sync.ts); a column, as `link` has a CHECK. Added on open like addResumedColumn. */
 function addAsideColumn(db: Database): void {
   const cols = db.query<{ name: string }, []>("PRAGMA table_info(task_runs)").all();
@@ -265,6 +271,7 @@ export function openTasksDb(path = join(tasksDir(), "tasks.db")): Database {
       addReopened(db);
       addResumedColumn(db);
       addAsideColumn(db);
+      addEndsColumn(db);
       addNothingForgotten(db);
     }).immediate();
   } catch (err) {

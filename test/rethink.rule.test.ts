@@ -8,7 +8,7 @@ const T0 = Date.UTC(2026, 11, 28, 1);
 const NOW = T0 + 100 * H;
 
 let n = 0;
-const round = (o: Partial<Round> = {}): Round => ({ taskId: ++n, onRequest: true, role: "coder", model: "opus", goal: "Show the page", brief: "", files: [], at: T0, endedAt: T0 + H, outcome: "verified", failedAt: null, ...o });
+const round = (o: Partial<Round> = {}): Round => ({ taskId: ++n, onRequest: true, role: "coder", model: "opus", goal: "Show the page", brief: "", files: [], at: T0, endedAt: T0 + H, outcome: "verified", failedAt: null, ...o, ends: o.ends ?? (o.endedAt === null ? [] : [o.endedAt ?? T0 + H]) });
 const facts = (o: Partial<Facts> = {}): Facts => ({ request: { id: 1, title: "Web page in the window" }, words: [], rounds: [], openedAt: 0, ...o });
 const launch = (o: Partial<Launch> = {}): Launch => ({ taskId: 1, role: "coder", brief: "Goal: show the page\nOwn: src/page.ts", at: NOW, ...o });
 const said = (h: number, text = "masih belum bisa") => ({ at: T0 + h * H, text });
@@ -35,8 +35,11 @@ describe("ways used up", () => {
   });
 });
 
-test.each(["tampilkan pesan error saat upload", "Tambah tombol, gagal simpan harus diberi tahu", "please add an error when it is not working", "bagus. buatkan halaman error ketika gagal", "show the error again"])(
+test.each(["tampilkan pesan error saat upload", "please add an error when it is not working", "bagus. buatkan halaman error ketika gagal", "show the error again"])(
   "%p is a wish: the sentence that opens with a wish verb does not count", (t) => expect(isComplaint(t)).toBe(false));
+test.each(["Add to cart masih error", "buat yang tadi masih error", "tambahkan tombol simpan, yang lama masih error", "Tambah tombol, gagal simpan harus diberi tahu"])(
+  "%p is a complaint: only the wish clause is left out, and none that says still", (t) => expect(isComplaint(t)).toBe(true));
+test.each(["tampilkan pesan error saat upload", "tambahkan info kalau masih error"])("%p stays a wish", (t) => expect(isComplaint(t)).toBe(false));
 test.each(["belum juga muncul", "tidak juga jalan", "tambahkan tombol salin. halamannya masih kosong dan belum juga tampil"])("%p is a complaint", (t) => expect(isComplaint(t)).toBe(true));
 
 test("a stated value wins over the guess, both ways; naming the loop counts even with false", () => {
@@ -136,4 +139,6 @@ test("what was tried: rounds that failed or that he was not content with", () =>
   expect(triedBefore(facts({ rounds: [a, b] }))).toEqual([a, b]);
   expect(complaintAfter(f, a)).toEqual(said(2));
   expect(complaintAfter(f, c)).toBeNull();
+  const resumed = ended(6, { ends: [T0 + H, T0 + 6 * H] });
+  expect(triedBefore(facts({ words: [said(2), said(4)], rounds: [resumed, c] }))).toEqual([resumed]);
 });

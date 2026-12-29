@@ -211,6 +211,28 @@ describe("runs and history", () => {
     expect(openRuns(db, "m1")).toHaveLength(1);
   });
 
+  test("every end of a run is kept, also the one of a row from before the list", () => {
+    const db = fresh();
+    const { task } = upsertTask(db, base(), "host", 1);
+    const run = { managerId: "m1", runKey: "k", taskId: task.id, agentId: "a", name: null, role: "coder", model: null, wstatus: "running", link: "explicit" as const, rid: "r-aaaaaaaa", startedAt: 1 };
+    const ends = () => db.query<{ ends: string | null }, []>("SELECT ends FROM task_runs").get()!.ends;
+    const end = (endedAt: number) => endRun(db, "m1", "k", { outcome: "verified", endedAt, tokens: 1 });
+    upsertRun(db, run);
+    upsertRun(db, run);
+    expect(ends()).toBeNull();
+    expect(end(5)).toBe(true);
+    expect(end(6)).toBe(false);
+    expect(ends()).toBe("[5]");
+    upsertRun(db, run);
+    end(9);
+    expect(ends()).toBe("[5,9]");
+    db.run("UPDATE task_runs SET ends = NULL"); // as an older version left it
+    upsertRun(db, run);
+    expect(ends()).toBe("[9]");
+    end(12);
+    expect(ends()).toBe("[9,12]");
+  });
+
   test("history pages newest first", () => {
     const db = fresh();
     const { task } = upsertTask(db, base(), "host", 1);

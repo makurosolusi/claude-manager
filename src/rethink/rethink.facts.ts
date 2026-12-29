@@ -46,7 +46,10 @@ const TREE = "WITH RECURSIVE tree(id) AS (SELECT ?1 UNION SELECT t.id FROM tasks
 /** Whether a coder or debugger round on the request of `taskId` had ended before `before`. */
 export function workedOn(db: Database, taskId: number, before: number): boolean {
   const root = rootOf(db, taskId);
-  return !!root && rowsOf(db, `${TREE} SELECT 1 FROM task_runs WHERE task_id IN (SELECT id FROM tree) AND role IN ${WORK_ROLES} AND ended_at < ?2 LIMIT 1`, root.id, before).length > 0;
+  if (!root) return false;
+  const any = (ended: string) => rowsOf(db, `${TREE} SELECT 1 FROM task_runs WHERE task_id IN (SELECT id FROM tree) AND role IN ${WORK_ROLES} AND ${ended} LIMIT 1`, root.id, before).length > 0;
+  // The second finds the earlier ends of a resumed run; nothing in a database of an older version.
+  return any("ended_at < ?2") || any("EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(ends) THEN ends ELSE '[]' END) WHERE value < ?2)");
 }
 
 interface WordRow { uuid: string; text: string; at: number; stillWrong?: number | null }
@@ -93,7 +96,7 @@ function evidenceOf(json: string | null): { files: string[]; status: unknown } {
   }
 }
 
-interface RunRow { taskId: number; inTree: number; title: string; role: string; model: string | null; rid: string | null; evidence: string | null; at: number; endedAt: number | null; outcome: string | null; cwd: string }
+interface RunRow { taskId: number; inTree: number; title: string; role: string; model: string | null; rid: string | null; evidence: string | null; at: number; endedAt: number | null; ends?: string | null; outcome: string | null; cwd: string }
 
 /** The file as the project knows it: out of a worktree, and relative to the project. */
 function plainPaths(cwd: string, files: readonly string[]): string[] {
@@ -102,6 +105,19 @@ function plainPaths(cwd: string, files: readonly string[]): string[] {
     const f = file.includes("/.claude/worktrees/") ? file.replace(IN_WORKTREE, "$1/") : file;
     return f.slice(0, root.length).toLowerCase() === root ? f.slice(root.length) : f;
   });
+}
+
+/** Every end of a run. A row without the list (or with broken JSON) has only its last one. */
+function endsOf(r: RunRow): number[] {
+  let list: unknown = null;
+  try {
+    list = JSON.parse(r.ends ?? "null");
+  } catch {
+    // Broken JSON reads like NULL.
+  }
+  const ends = Array.isArray(list) ? list.filter((e): e is number => typeof e === "number") : [];
+  // An older binary writes `ended_at` without adding to the list.
+  return r.endedAt === null || ends.includes(r.endedAt) ? ends : [...ends, r.endedAt];
 }
 
 function roundOf(r: RunRow, lines: readonly TrackLine[]): Round {
@@ -113,14 +129,16 @@ function roundOf(r: RunRow, lines: readonly TrackLine[]): Round {
   return {
     taskId: r.taskId, onRequest: r.inTree === 1, role: r.role, model: r.model, goal: goalOf(brief) || r.title, brief,
     files: [...new Set(plainPaths(r.cwd, [...e.files, ...lines.flatMap((l) => l.files ?? [])]))],
-    at: r.at, endedAt: r.endedAt, outcome: r.outcome, failedAt: failing.length ? Math.min(...failing) : null,
+    at: r.at, endedAt: r.endedAt, ends: endsOf(r), outcome: r.outcome, failedAt: failing.length ? Math.min(...failing) : null,
   };
 }
 
 function roundsOn(db: Database, root: { id: number; project: string }, at: number, track: readonly TrackLine[]): Round[] {
-  const rows = rowsOf<RunRow>(db, `${TREE} SELECT r.task_id AS taskId, r.task_id IN (SELECT id FROM tree) AS inTree, t.title, r.role, r.model, r.rid, r.evidence,
-      r.started_at AS at, r.ended_at AS endedAt, r.outcome, t.cwd FROM task_runs r JOIN tasks t ON t.id = r.task_id
+  const select = (more: string) => rowsOf<RunRow>(db, `${TREE} SELECT r.task_id AS taskId, r.task_id IN (SELECT id FROM tree) AS inTree, t.title, r.role, r.model, r.rid, r.evidence,
+      r.started_at AS at, r.ended_at AS endedAt, r.outcome, t.cwd${more} FROM task_runs r JOIN tasks t ON t.id = r.task_id
     WHERE r.role IN ${WORK_ROLES} AND (r.task_id IN (SELECT id FROM tree) OR (t.project = ?2 AND r.ended_at > ?3)) ORDER BY r.started_at, r.run_key`, root.id, root.project, at - STUCK_WINDOW_MS);
+  const withEnds = select(", r.ends");
+  const rows = withEnds.length ? withEnds : select(""); // no `ends` in a database of an older version
   const wanted = new Set(rows.map((r) => r.rid));
   const byRid = Map.groupBy(track.filter((l) => wanted.has(l.rid)), (l) => l.rid);
   return rows.map((r) => roundOf(r, (r.rid && byRid.get(r.rid)) || []));

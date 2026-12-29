@@ -30,6 +30,7 @@ describe("openTasksDb", () => {
     const runCols = b.query<{ name: string }, []>("PRAGMA table_info(task_runs)").all().map((c) => c.name);
     expect(runCols).toContain("evidence");
     expect(runCols).toContain("resumed_at");
+    expect(runCols).toContain("ends");
     const taskCols = b.query<{ name: string }, []>("PRAGMA table_info(tasks)").all().map((c) => c.name);
     expect(taskCols).not.toContain("blocked_by");
     b.close();
@@ -139,19 +140,20 @@ describe("openTasksDb", () => {
     b.close();
   });
 
-  test("an old db gains task_reopened and task_runs.resumed_at and keeps its runs", () => {
+  test("an old db gains task_reopened and task_runs.resumed_at and ends and keeps its runs", () => {
     const path = dbPath();
     const a = openTasksDb(path);
     const id = insertTask(a);
     a.run("INSERT INTO task_runs (manager_id, run_key, task_id, role, wstatus, link, started_at) VALUES ('m1','r1',?,'coder','done','explicit',5)", [id]);
     a.run("DROP TABLE task_reopened");
     a.run("ALTER TABLE task_runs DROP COLUMN resumed_at");
+    a.run("ALTER TABLE task_runs DROP COLUMN ends");
     const tasks = a.query("SELECT * FROM tasks").all();
     const runs = a.query<Record<string, unknown>, []>("SELECT * FROM task_runs").all();
     a.close();
     const b = openTasksDb(path);
     expect(b.query("SELECT * FROM tasks").all()).toEqual(tasks);
-    expect(b.query("SELECT * FROM task_runs").all()).toEqual(runs.map((r) => ({ ...r, resumed_at: null })));
+    expect(b.query("SELECT * FROM task_runs").all()).toEqual(runs.map((r) => ({ ...r, resumed_at: null, ends: null })));
     expect(b.query("SELECT COUNT(*) AS n FROM task_reopened").get()).toEqual({ n: 0 });
     expect(b.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(2);
     b.close();

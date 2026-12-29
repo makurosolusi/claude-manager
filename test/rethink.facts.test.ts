@@ -3,12 +3,12 @@ import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { factsOf, NO_FACTS } from "../src/rethink/rethink.facts.ts";
+import { factsOf, NO_FACTS, workedOn } from "../src/rethink/rethink.facts.ts";
 import { stuckOn } from "../src/rethink/rethink.rule.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { decisions } from "../src/tasks/tasks.decide.ts";
 import { capture, fileRows } from "../src/tasks/tasks.inbox.ts";
-import { addHistory, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
+import { addHistory, endRun, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
 import type { TrackLine } from "../src/verify/verify.types.ts";
 import { fakeReg } from "./tasks.fixture.ts";
 
@@ -210,4 +210,64 @@ test("a database of an older version has no signal and does not throw", () => {
   empty.run("CREATE TABLE tasks (id INTEGER PRIMARY KEY, parent_id INTEGER, project TEXT, title TEXT, cwd TEXT)");
   empty.run("INSERT INTO tasks VALUES (1, NULL, '-p', 'Old', '/p')");
   expect(factsOf(empty, 1, NOW, () => [])).toEqual({ request: { id: 1, title: "Old" }, words: [], rounds: [], openedAt: 0 });
+});
+
+describe("a worker resumed for the fix", () => {
+  /** One coder run that ends at 1 h, is resumed, and (unless still running) ends again. */
+  function resumed() {
+    const s = setup();
+    const id = s.add();
+    const run = { managerId: "m1", runKey: "k", taskId: id, agentId: null, name: null, role: "coder", model: "opus", wstatus: "running", link: "explicit" as const, rid: "r-resumed0", startedAt: T0 };
+    const start = () => upsertRun(s.db, run);
+    const end = (h: number) => endRun(s.db, "m1", "k", { outcome: "verified", endedAt: T0 + h * H, tokens: 1 });
+    return { ...s, id, start, end };
+  }
+
+  test("his words before and after the resume are two complaints and hold a third coder", () => {
+    const s = resumed();
+    s.start(); s.end(1);
+    s.say(s.id, 2, "masih error");
+    s.start(); s.end(3);
+    s.say(s.id, 4, "masih error");
+    expect(s.facts(s.id).rounds[0]).toMatchObject({ ends: [T0 + H, T0 + 3 * H], endedAt: T0 + 3 * H });
+    expect(s.stuck(s.id)?.words).toHaveLength(2);
+  });
+
+  test("only the first message: one complaint, not held", () => {
+    const s = resumed();
+    s.start(); s.end(1);
+    s.say(s.id, 2, "masih error");
+    s.start(); s.end(3);
+    expect(s.stuck(s.id)).toBeNull();
+  });
+
+  test("two messages with no end between count once", () => {
+    const s = resumed();
+    s.start(); s.end(1);
+    s.say(s.id, 2, "masih error");
+    s.say(s.id, 2.1, "masih error juga");
+    expect(s.stuck(s.id)).toBeNull();
+  });
+
+  test("still running: work had ended before his message", () => {
+    const s = resumed();
+    s.start();
+    expect(workedOn(s.db, s.id, T0 + 2 * H)).toBe(false);
+    s.end(1); s.start();
+    expect(workedOn(s.db, s.id, T0 + 2 * H)).toBe(true);
+    expect(workedOn(s.db, s.id, T0 + H)).toBe(false);
+    expect(s.facts(s.id).rounds[0]).toMatchObject({ ends: [T0 + H], endedAt: null });
+  });
+
+  test("broken JSON reads like none, and a database without the column answers as before", () => {
+    const s = resumed();
+    s.start(); s.end(1);
+    s.db.run("UPDATE task_runs SET ends = '{'");
+    expect(s.facts(s.id).rounds[0]!.ends).toEqual([T0 + H]);
+    expect(workedOn(s.db, s.id, T0 + 2 * H)).toBe(true);
+    s.db.run("ALTER TABLE task_runs DROP COLUMN ends");
+    expect(s.facts(s.id).rounds[0]!.ends).toEqual([T0 + H]);
+    expect(workedOn(s.db, s.id, T0 + 2 * H)).toBe(true);
+    expect(workedOn(s.db, s.id, T0 + H)).toBe(false);
+  });
 });

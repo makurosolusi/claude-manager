@@ -19,8 +19,8 @@ const CLEARED = new RegExp([
 ].join("|"), "gi");
 /** What may happen, not what did: "kalau masih error, kabari", "if it still fails". */
 const SUPPOSED = /\b(?:jika|kalau|kalo|bila|apabila|if|in case)\s+(?:\S+\s+)?(?:masih|belum|error|gagal|ada|still|it|there)\b[^,.;!?\n]*/gi;
-/** A sentence that opens with a wish verb names what he wants: "tampilkan pesan error saat upload". */
-const WISH = /(^|[.!?;\n]\s*)(?:please\s+add|tambahkan|tambah|buatkan|buat|tampilkan|add|show|create)\b[^.!?;\n]*/gi;
+/** A clause that opens a sentence with a wish verb names what he wants: "tampilkan pesan error saat upload". One that says "still" is no wish. */
+const WISH = /(^|[.!?;\n]\s*)(?:please\s+add|tambahkan|tambah|buatkan|buat|tampilkan|add|show|create)\b(?![^,.!?;\n]*\b(?:masih|tetap|still)\b)[^,.!?;\n]*/gi;
 /** A phrase that says something does not work or is unchanged; "still", "not yet", "why" or "error" alone say neither. */
 const COMPLAINT = new RegExp(String.raw`\b(?:${[
   String.raw`(?:masih|tetap|still)\s+(?:(?:saja|aja|juga)\s+)?(?:errors?|gagal|salah(?!\s+satu)|sama|rusak|${NOT}|not|belum|begitu|wrong|broken|failing|the same|ada\s+(?:bug|error|masalah|kesalahan)|bug|muncul|berputar\w*|membingungkan|rumit|ribet|lambat|lemot|buggy|slow|confusing)`,
@@ -72,7 +72,7 @@ const changes = (part: string, file: string): boolean => !NOT_SOURCE.test(file) 
 
 /** Each "still wrong" of his that came after work had ended since the one before. After a note, only work that ended after it counts. */
 function complaints(facts: Facts, now: number): Words[] {
-  const ends = facts.rounds.filter((r) => r.onRequest && r.endedAt !== null).map((r) => r.endedAt!);
+  const ends = facts.rounds.filter((r) => r.onRequest).flatMap((r) => r.ends);
   const out: Words[] = [];
   let since = 0;
   for (const w of facts.words) {
@@ -115,7 +115,7 @@ export function stuckOn(facts: Facts, launch: Launch, now: number): Stuck | null
 export function triedBefore(facts: Facts): Round[] {
   const ended = facts.rounds.filter((r) => r.onRequest && r.endedAt !== null);
   const last = newest(complaints({ ...facts, openedAt: 0 }, Infinity).map((w) => w.at));
-  const not = ended.filter((r) => r.failedAt !== null || r.endedAt! < last);
+  const not = ended.filter((r) => r.failedAt !== null || r.ends.some((e) => e < last));
   return not.length ? not : ended;
 }
 

@@ -23,7 +23,7 @@ const answers = (by: Record<string, number | Error> = {}) => {
 };
 const failing = (code: string) => Object.assign(new TypeError("fetch failed"), { code });
 
-const round = (o: Partial<Round> = {}): Round => ({ taskId: 1, onRequest: true, role: "coder", model: "opus", goal: "fix the scroll", brief: "", files: [], at: NOW - 90 * MIN, endedAt: NOW - 60 * MIN, outcome: "verified", failedAt: null, ...o });
+const round = (o: Partial<Round> = {}): Round => ({ taskId: 1, onRequest: true, role: "coder", model: "opus", goal: "fix the scroll", brief: "", files: [], at: NOW - 90 * MIN, endedAt: NOW - 60 * MIN, outcome: "verified", failedAt: null, ...o, ends: o.ends ?? (o.endedAt === null ? [] : [o.endedAt ?? NOW - 60 * MIN]) });
 const facts = (o: Partial<Facts> = {}): Facts => ({ request: { id: 1, title: "Web page" }, words: [], rounds: [], openedAt: 0, ...o });
 
 describe("spentText", () => {

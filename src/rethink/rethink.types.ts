@@ -24,6 +24,8 @@ export interface Round {
   files: string[];
   at: number;
   endedAt: number | null;
+  /** Every time it ended, oldest first: a resume opens it again and `endedAt` moves to the last one. */
+  ends: number[];
   outcome: string | null;
   /** When it was known to have failed: it ended FAILED, a review failed it, or it was reverted. */
   failedAt: number | null;

@@ -338,6 +338,7 @@ export function upsertRun(db: Database, r: Omit<TaskRun, "outcome" | "endedAt" |
   db.run(`INSERT INTO task_runs (manager_id, run_key, task_id, agent_id, name, role, model, wstatus, link, rid, commits, evidence, started_at, resumed_at, aside)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(manager_id, run_key) DO UPDATE SET agent_id = COALESCE(excluded.agent_id, agent_id),
       name = COALESCE(excluded.name, name), model = COALESCE(excluded.model, model), wstatus = excluded.wstatus, rid = COALESCE(excluded.rid, rid),
+      ends = CASE WHEN ends IS NULL AND ended_at IS NOT NULL THEN json_array(ended_at) ELSE ends END,
       ended_at = NULL, outcome = NULL, resumed_at = COALESCE(excluded.resumed_at, resumed_at), aside = excluded.aside`,
   [r.managerId, r.runKey, r.taskId, r.agentId, r.name, r.role, r.model, r.wstatus, r.link, r.rid, JSON.stringify(r.commits ?? []), r.evidence ? JSON.stringify(r.evidence) : null, r.startedAt, r.resumedAt ?? null,
     r.aside ? 1 : 0]);
@@ -351,8 +352,8 @@ export function refreshRun(db: Database, managerId: string, runKey: string, wsta
 
 /** Ends an open run with its outcome; returns false when it had already ended. */
 export function endRun(db: Database, managerId: string, runKey: string, end: Pick<TaskRun, "outcome" | "endedAt" | "tokens">): boolean {
-  return db.run("UPDATE task_runs SET outcome = ?, ended_at = ?, tokens = ? WHERE manager_id = ? AND run_key = ? AND ended_at IS NULL",
-    [end.outcome, end.endedAt, end.tokens, managerId, runKey]).changes > 0;
+  return db.run("UPDATE task_runs SET outcome = ?, ended_at = ?, ends = json_insert(COALESCE(ends, '[]'), '$[#]', ?), tokens = ? WHERE manager_id = ? AND run_key = ? AND ended_at IS NULL",
+    [end.outcome, end.endedAt, end.endedAt, end.tokens, managerId, runKey]).changes > 0;
 }
 
 export function runsOf(db: Database, taskId: number): TaskRun[] {
