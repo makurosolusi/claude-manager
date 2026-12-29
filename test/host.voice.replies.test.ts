@@ -15,7 +15,7 @@ test("nothing is spoken while a conversation is being recorded, not even the rep
   let recording = true;
   let deps: VoiceDeps | undefined;
   const said: string[] = [];
-  const voice = { explicit: { openReply: () => (said.push("open"), { say: () => {}, end: () => {}, cancel: () => {}, done: Promise.resolve({ spoken: true }) }) } } as unknown as VoiceHost;
+  const voice = { explicit: { openReply: () => (said.push("open"), { say: () => {}, next: () => {}, end: () => {}, cancel: () => {}, done: Promise.resolve({ spoken: true }) }) } } as unknown as VoiceHost;
   startVoiceFor({ list: () => [], telegram: () => undefined, sleeping: () => false, recording: () => recording, claudeBin: "claude", notice: () => {}, withdraw: () => {}, toBrowser: () => {}, log: () => {}, start: (d) => ((deps = d), voice) });
   expect(deps!.quiet()).toBe(true);
   const replies = startRepliesFor({ voice: () => voice, list: () => [{ id: "m1" } as ManagerRecord], sleeping: () => false, recording: () => recording, emit: () => {}, log: () => {}, token: async () => "k", file: join(ctx.app, "voice", "replies.json") })!;

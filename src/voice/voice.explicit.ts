@@ -17,8 +17,9 @@ export { REPLY_PARALLEL, REPLY_STREAM_MAX_CHARS, type ReplyOptions, type ReplySt
 // Speech the owner asked for: the Settings test and preview, "speak this now", numbered voice samples and spoken replies
 // (voice.reply.stream.ts). It skips the notice rules (away only, quiet hours, the hourly setting) but keeps its own host-wide cap.
 
-/** Spoken-on-request clips per hour across the host (a constant, not a setting). Guards against loops; a conversation speaks every turn. */
-export const EXPLICIT_PER_HOUR = 120;
+/** Spoken requests and messages read out per hour across the host (a constant, not a setting). Guards against loops; with voice replies on
+ *  a manager at work is read message by message, so this is far above what one can say in an hour. */
+export const EXPLICIT_PER_HOUR = 300;
 /** Longest text `speak` reads out. */
 export const SPEAK_MAX_CHARS = 1000;
 /** One samples call per this long; at most this many voices in it. */
@@ -57,6 +58,8 @@ export interface DeliverOptions {
   /** A streamed reply (`openReply`): the turn id and the clip's order in it, sent with the browser clip. */
   turn?: string;
   seq?: number;
+  /** The turn waits in the tab behind the same manager's earlier ones. */
+  follows?: boolean;
   /** Sends the turn's closing frame (no audio) to the tabs instead of speaking. */
   end?: boolean;
   /** The clip's audio, already being made (a streamed reply synthesizes ahead); browser route only. */
@@ -106,8 +109,8 @@ export interface Explicit {
   /** Speaks `text` now in the conversation `scope`, as written (cleaned and masked, no rewrite); in Telegram as a voice note. */
   speak(text: string, scope: VoiceScope, o?: { managerId?: string }): Promise<SpeakResult>;
   /**
-   * Starts a streamed reply for `managerId`'s dashboard chat; the readiness, cap and language are settled at the first chunk, where it
-   * also takes the floor from an older reply still being read out (voice.floor.ts). Called at the reply's first text.
+   * Starts a streamed reply for one turn in `managerId`'s dashboard chat; the readiness, cap and language are settled at each message's
+   * first chunk, where it also takes the floor from another manager's reply still being read out (voice.floor.ts). Called at its first text.
    */
   openReply(scope: VoiceScope, managerId: string, o?: ReplyOptions): ReplyStream;
   /** The owner cut the reply being read out short (T-877): the rest of it is not made or sent. True when one was being read out. */
@@ -173,10 +176,12 @@ export function createExplicit(c: ExplicitCore): Explicit {
     return ok ? { spoken: true, where: r.where } : { spoken: false, where: r.where, why: c.problem().error ?? "it did not play" };
   }
 
-  /** One voice speaks at a time, host-wide: the reply that started last has the floor. */
+  /** One manager's voice speaks at a time, host-wide: the one that started last has the floor. */
   const floor = new ReplyFloor(c.now);
+  let prepared: Promise<void> = Promise.resolve();
+  const line = (fn: () => void | Promise<void>) => void (prepared = prepared.then(fn));
   const openReply = (scope: VoiceScope, managerId: string, o: ReplyOptions = {}): ReplyStream =>
-    openReplyStream({ c, ready, hit: () => void hits.push(c.now()), floor }, scope, managerId, o);
+    openReplyStream({ c, ready, hit: () => void hits.push(c.now()), floor, line }, scope, managerId, o);
 
   const voices = async (): Promise<VoiceInfo[]> => ((await c.token()) === null ? [] : FALLBACK_VOICES.map((id) => ({ id, gender: genderFromName(id) })));
 

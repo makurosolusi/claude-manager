@@ -1,26 +1,30 @@
 // The order spoken reply clips play in (docs/plans/streamed-voice-replies-t802.md, part C). The host sends one clip per sentence chunk,
 // tagged with the reply's `turn` and its `seq`, then a closing `end` frame (no audio). Clips of a turn come out in seq order; a newer turn
 // (of any manager: one voice speaks at a time, T-841) drops what is left of the older one, and an older clip already taken (fetched ahead)
-// but not played yet is `stale`; a missing seq (a failed chunk) is skipped after SEQ_WAIT_MS, or at once when the end frame says nothing
-// more is coming. Clips without a turn (notices, an older host) play in arrival order. Pure: the caller gives the time.
+// but not played yet is `stale`. A newer turn that `follows` (T-2345) waits behind the older ones of its own manager instead. A missing seq
+// (a failed chunk) is skipped after SEQ_WAIT_MS, or at once when the end frame says nothing more is coming. Clips without a turn (notices,
+// an older host) play in arrival order. Pure: the caller gives the time.
 
-export interface QueuedClip { id: string; managerId?: string; turn?: string; seq?: number; end?: boolean }
+export interface QueuedClip { id: string; managerId?: string; turn?: string; seq?: number; follows?: boolean; end?: boolean }
 
 /** How long a gap in a turn's seqs is held before the clips after it play. */
 export const SEQ_WAIT_MS = 3000;
 /** Retired turns remembered, so a late frame of one is dropped. */
 const GONE_MAX = 32;
-/** Taken clips remembered with their turn (a player holds one fetched ahead). */
+/** Taken clips remembered (a player holds one fetched ahead). */
 const TAKEN_MAX = 4;
 
-interface Lane { turn: string; next: number; held: Map<number, string>; endSeq: number | null; gapAt: number | null }
+interface Lane { turn: string; managerId: string; next: number; held: Map<number, string>; endSeq: number | null; gapAt: number | null }
+
+/** Every clip of the turn has been taken, and its end frame came. */
+const isOver = (l: Lane) => l.endSeq !== null && l.held.size === 0;
 
 export class ClipQueue {
   private readonly plain: string[] = [];
-  private readonly lanes = new Map<string, Lane>(); // by managerId ("" = none named)
+  /** The turn being read, then those waiting behind it: always of one manager ("" = none named). */
+  private lanes: Lane[] = [];
   private readonly gone: string[] = [];
-  private readonly taken = new Map<string, string>(); // clip id -> its turn
-  private newest: string | null = null; // the latest turn started
+  private readonly taken = new Map<string, boolean>(); // clip id of a turn -> it was dropped since
 
   /** Adds a clip or an end frame; false when it was dropped (a stale turn or a malformed frame). */
   push(c: QueuedClip, now: number): boolean {
@@ -30,22 +34,22 @@ export class ClipQueue {
       return true;
     }
     if (this.gone.includes(c.turn)) return false;
-    const key = c.managerId ?? "";
-    let lane = this.lanes.get(key);
-    if (lane?.turn !== c.turn) {
-      if (lane) this.retire(lane.turn);
+    const managerId = c.managerId ?? "";
+    let lane = this.lanes.find((l) => l.turn === c.turn);
+    if (!lane) {
+      const mine = this.lanes[0]?.managerId === managerId;
+      const waits = mine && c.follows === true;
       // The end of a turn never heard (cancelled before its first clip) only retires it: it says nothing about the reply being waited for.
-      if (c.end) { this.retire(c.turn); this.lanes.delete(key); return false; }
-      for (const other of this.lanes.values()) this.retire(other.turn); // another manager's older turn stops too
-      this.lanes.clear();
-      lane = { turn: c.turn, next: 0, held: new Map(), endSeq: null, gapAt: null };
-      this.lanes.set(key, lane);
-      this.newest = c.turn;
+      if (c.end) { this.retire(c.turn); if (mine && !waits) this.drop(); return false; }
+      if (!waits) { this.drop(); this.outdate(); }
+      lane = { turn: c.turn, managerId, next: 0, held: new Map(), endSeq: null, gapAt: null };
+      this.lanes.push(lane);
     }
     if (c.end) lane.endSeq = c.seq;
     else if (c.seq >= lane.next) lane.held.set(c.seq, c.id);
     else return false;
-    if (lane.gapAt === null && lane.held.size > 0 && !lane.held.has(lane.next)) lane.gapAt = now;
+    if (lane.held.has(lane.next)) lane.gapAt = null;
+    else if (lane.held.size > 0) lane.gapAt ??= now;
     return true;
   }
 
@@ -53,60 +57,58 @@ export class ClipQueue {
   next(now: number): string | null {
     const p = this.plain.shift();
     if (p !== undefined) return p;
-    for (const lane of this.lanes.values()) {
-      const id = this.take(lane, now);
+    for (let l = this.lanes[0]; l; l = this.lanes[0]) {
+      const id = this.take(l, now);
       if (id !== null) return id;
+      if (this.lanes.length === 1 || l.held.size > 0) return null;
+      if (l.endSeq === null) { // its end is still to come, or was lost: the turn behind it is not held up for long
+        l.gapAt ??= now;
+        if (now - l.gapAt < SEQ_WAIT_MS) return null;
+      }
+      this.retire(l.turn);
+      this.lanes.shift();
     }
     return null;
   }
 
-  /** The clip was taken (fetched ahead) but a newer turn started since: it is not played. */
+  /** The clip was taken (fetched ahead) but its turn was dropped since: it is not played. */
   stale(id: string): boolean {
-    const turn = this.taken.get(id);
-    return turn !== undefined && turn !== this.newest;
+    return this.taken.get(id) === true;
   }
 
   /** Ms until a held gap may be skipped; null when nothing is held. */
   retryIn(now: number): number | null {
-    let best: number | null = null;
-    for (const l of this.lanes.values()) {
-      if (l.gapAt === null || l.held.size === 0) continue;
-      const left = Math.max(0, l.gapAt + SEQ_WAIT_MS - now);
-      best = best === null ? left : Math.min(best, left);
-    }
-    return best;
+    const l = this.lanes[0];
+    return !l || l.gapAt === null || !this.lanes.some((x) => x.held.size > 0) ? null : Math.max(0, l.gapAt + SEQ_WAIT_MS - now);
   }
 
-  /** A clip is queued (ready now, or held behind a gap). */
+  /** A clip is queued (ready now, or held behind a gap or an earlier turn). */
   pending(): boolean {
-    return this.plain.length > 0 || [...this.lanes.values()].some((l) => l.held.size > 0);
+    return this.plain.length > 0 || this.lanes.some((l) => l.held.size > 0);
   }
 
   /** A turn was partly taken and its end frame has not come: more of it may follow. */
   open(): boolean {
-    return [...this.lanes.values()].some((l) => l.endSeq === null && l.next > 0);
+    return this.lanes.some((l) => l.endSeq === null && l.next > 0);
   }
 
-  /** The manager's current turn got its end frame and every clip of it has been taken. */
+  /** The manager's turns, also the waiting ones, all got their end frame and every clip of them has been taken. */
   over(managerId?: string): boolean {
-    const l = this.lanes.get(managerId ?? "");
-    return !!l && l.endSeq !== null && l.held.size === 0;
+    return this.lanes[0]?.managerId === (managerId ?? "") && this.lanes.every(isOver);
   }
 
-  /** Forgets the manager's turn once it is over (its late frames are then dropped). */
+  /** Forgets the manager's turns once they are over (their late frames are then dropped). */
   settle(managerId?: string): void {
-    const key = managerId ?? "";
-    const l = this.lanes.get(key);
-    if (l && this.over(managerId)) { this.retire(l.turn); this.lanes.delete(key); }
+    if (this.over(managerId)) this.drop();
   }
 
-  clear(): void { this.plain.length = 0; this.lanes.clear(); }
+  clear(): void { this.plain.length = 0; this.lanes = []; }
 
-  /** The owner cut the reply short (T-877): what is queued is dropped, and so are late clips and frames of the turns playing now. */
+  /** The owner cut the reply short (T-877): what is queued is dropped, and so are late clips and frames of the turns playing or waiting. */
   cut(): void {
-    for (const l of this.lanes.values()) this.retire(l.turn);
+    this.drop();
     this.clear();
-    this.newest = null; // a clip of a cut turn already fetched ahead is stale too
+    this.outdate(); // a clip of a cut turn already fetched ahead is stale too
   }
 
   private take(l: Lane, now: number): string | null {
@@ -120,11 +122,20 @@ export class ClipQueue {
     l.held.delete(l.next);
     l.next++;
     l.gapAt = l.held.size > 0 && !l.held.has(l.next) ? now : null;
-    this.taken.set(id, l.turn);
+    this.taken.set(id, false);
     if (this.taken.size > TAKEN_MAX) this.taken.delete(this.taken.keys().next().value!);
     return id;
   }
 
+  /** The queued turns are not played any more. */
+  private drop(): void {
+    for (const l of this.lanes) this.retire(l.turn);
+    this.lanes = [];
+  }
+  /** The clips taken so far belong to a dropped turn. */
+  private outdate(): void {
+    for (const id of this.taken.keys()) this.taken.set(id, true);
+  }
   private retire(turn: string): void {
     if (this.gone.includes(turn)) return;
     this.gone.push(turn);

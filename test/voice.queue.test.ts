@@ -104,6 +104,79 @@ test("the end of a turn never heard only retires it", () => {
   expect(q.push(at("x", 0, "t9"), 0)).toBe(false);
 });
 
+// A later turn of the same manager that waits behind the one still being read (T-2345).
+const waits = (c: QueuedClip): QueuedClip => ({ ...c, follows: true });
+
+test("a turn that follows waits: nothing is dropped, its late frames count, and the manager is done only after both", () => {
+  const q = new ClipQueue();
+  q.push(at("a0", 0, "t1"), 0);
+  expect(q.next(0)).toBe("a0");
+  expect(q.push(waits(at("b0", 0, "t2")), 0)).toBe(true);
+  expect(q.next(0)).toBeNull(); // the rest of t1 is still being made
+  expect(q.stale("a0")).toBe(false);
+  expect(q.push(at("a1", 1, "t1"), 10)).toBe(true);
+  expect(q.push(endOf(2, "t1"), 10)).toBe(true);
+  expect(q.next(10)).toBe("a1");
+  expect([q.over("m"), q.open(), q.pending()]).toEqual([false, false, true]);
+  q.settle("m"); // not over: forgets nothing
+  expect(q.next(10)).toBe("b0");
+  expect([q.over("m"), q.open()]).toEqual([false, true]);
+  expect(q.push(waits(endOf(1, "t2")), 10)).toBe(true);
+  expect(q.over("m")).toBe(true);
+  q.settle("m");
+  expect(q.push(waits(at("b2", 2, "t2")), 10)).toBe(false);
+});
+
+test("the lost end of a turn holds up the one waiting behind it for a moment only", () => {
+  const q = new ClipQueue();
+  q.push(at("a0", 0, "t1"), 0);
+  expect(q.next(0)).toBe("a0");
+  q.push(waits(at("b0", 0, "t2")), 100);
+  expect(q.next(100)).toBeNull();
+  expect(q.retryIn(100)).toBe(SEQ_WAIT_MS);
+  expect(q.next(100 + SEQ_WAIT_MS)).toBe("b0");
+  expect(q.push(at("a1", 1, "t1"), 100 + SEQ_WAIT_MS)).toBe(false);
+});
+
+test("without `follows`, or from another manager, a new turn replaces the one read and the one waiting", () => {
+  for (const newer of [at("c0", 0, "t3"), waits(at("c0", 0, "t3", "m2"))]) {
+    const q = new ClipQueue();
+    q.push(at("a0", 0, "t1"), 0);
+    expect(q.next(0)).toBe("a0");
+    q.push(at("a1", 1, "t1"), 0);
+    q.push(waits(at("b0", 0, "t2")), 0);
+    expect(q.push(newer, 0)).toBe(true);
+    expect(q.stale("a0")).toBe(true);
+    expect(q.push(at("a2", 2, "t1"), 0)).toBe(false);
+    expect(q.push(waits(at("b1", 1, "t2")), 0)).toBe(false);
+    expect(drain(q)).toEqual(["c0"]);
+  }
+});
+
+test("the end of a waiting turn never heard leaves the one being read alone", () => {
+  const q = new ClipQueue();
+  q.push(at("a0", 0, "t1"), 0);
+  expect(q.push(waits(endOf(0, "t2")), 0)).toBe(false);
+  q.push(endOf(1, "t1"), 0);
+  expect(drain(q)).toEqual(["a0"]);
+  expect(q.over("m")).toBe(true);
+});
+
+test("Stop with one turn read and one waiting ends both: a clip fetched ahead is stale, late clips of both are ignored", () => {
+  const q = new ClipQueue();
+  q.push(at("a0", 0, "t1"), 0);
+  q.push(at("a1", 1, "t1"), 0);
+  q.push(waits(at("b0", 0, "t2")), 0);
+  expect(q.next(0)).toBe("a0");
+  q.cut();
+  expect([q.stale("a0"), q.pending(), q.open(), q.over("m")]).toEqual([true, false, false, false]);
+  expect(q.push(at("a2", 2, "t1"), 0)).toBe(false);
+  expect(q.push(waits(at("b1", 1, "t2")), 0)).toBe(false);
+  expect(q.next(0)).toBeNull();
+  expect(q.push(at("c0", 0, "t3"), 0)).toBe(true); // the next message is read again
+  expect(q.next(0)).toBe("c0");
+});
+
 test("clips without a turn play in arrival order; an end frame without one is ignored", () => {
   const q = new ClipQueue();
   q.push({ id: "n1" }, 0);

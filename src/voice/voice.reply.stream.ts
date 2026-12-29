@@ -8,155 +8,226 @@ import type { TurnTiming } from "./voice.timing.ts";
 import { TtsError } from "./voice.tts.ts";
 import type { SpeakResult, VoiceRoute, VoiceScope } from "./voice.types.ts";
 
-// One spoken reply read out chunk by chunk while the manager still writes it (docs/plans/streamed-voice-replies-t802.md). Split out of
+// One manager turn read out chunk by chunk while it is still written (docs/plans/streamed-voice-replies-t802.md). Split out of
 // voice.explicit.ts, which lends it the engine (`ExplicitCore`), its readiness check and the host-wide floor (voice.floor.ts, T-841).
+// A turn can last hours and hold many messages (T-2345): each is checked, capped and may fail on its own.
 
-/** Most characters of one reply turn that are read out (what is left stays text). */
+/** Most characters of one message that are read out (what is left stays text). */
 export const REPLY_STREAM_MAX_CHARS = 1500;
 /** Longest single spoken chunk of a reply. */
 const REPLY_CHUNK_MAX_CHARS = 260;
-/** Speech synthesis calls one reply turn keeps in flight; a provider's 429 drops the turn to one. */
-export const REPLY_PARALLEL = 3;
+/** Speech synthesis calls one reply turn keeps in flight; one until a message's first clip is ready (they share one processor, and the
+ *  first words matter most), and one for the rest of the turn after a provider's 429. */
+export const REPLY_PARALLEL = 2;
+const UNREADABLE = "nothing in it can be read out";
+const CUT_WHY = "it was stopped, or a newer reply took over";
 
 type Where = Exclude<VoiceRoute, "text">;
 
-/** A reply being read out chunk by chunk while the manager still writes it. */
+/** A manager turn being read out chunk by chunk while the manager still writes it. */
 export interface ReplyStream {
-  /** Queues one chunk of the written reply (cleaned, masked, made up to REPLY_PARALLEL at a time and spoken in order). Returns at once. */
+  /** Queues one chunk of the message being written (cleaned, masked, made ahead and spoken in order). Returns at once. */
   say(chunk: string): void;
-  /** The reply is complete: after the last chunk the tabs get the closing `end` frame. */
+  /** The message is complete; the next chunk begins a new one, with its own checks and cap. */
+  next(): void;
+  /** The turn is complete: after the last chunk the tabs get the closing `end` frame. */
   end(): void;
-  /** The reply is stale (a new owner message, an interrupt, voice replies off): chunks not yet spoken are dropped, then the `end` frame goes out. */
-  cancel(): void;
+  /** The turn is stale (a new owner message, an interrupt, voice replies off): chunks not yet spoken are dropped, then the `end` frame goes out. */
+  cancel(why?: string): void;
   /** Settles after `end` or `cancel` once the queue is done: whether anything was spoken, else why not. */
   done: Promise<SpeakResult>;
 }
 
 /** `ownerAt`: when the owner sent the message it answers, if known (for the timing). `bridge`: when this reply cuts an older one short,
- *  it leads with BRIDGE (not for an answer to the owner's own message: he knows a new reply is coming). */
-export interface ReplyOptions { ownerAt?: number; bridge?: boolean }
+ *  it leads with BRIDGE (not for an answer to the owner's own message: he knows a new reply is coming). `onSilent`: a message was not
+ *  read at all, and why. */
+export interface ReplyOptions { ownerAt?: number; bridge?: boolean; onSilent?: (why: string) => void }
 
 export interface StreamDeps {
   c: ExplicitCore;
   /** Engine, place and cap checks (voice.explicit.ts). */
   ready: (scope: VoiceScope) => Promise<{ s: VoiceSettings; where: Where } | { why: string }>;
-  /** Counts the turn once toward the host-wide hourly cap. */
+  /** Counts one message toward the host-wide hourly cap. */
   hit: () => void;
   floor: ReplyFloor;
+  /** Runs `fn` after what was asked before it, by any turn: a later turn's words never overtake an earlier one's, nor its `end`. */
+  line: (fn: () => void | Promise<void>) => void;
 }
+
+/** One turn id on the wire. A stream has one, and a new one only after the floor was taken from it: the tabs have retired the old id. */
+interface Lane { turn: string; seq: number; where: Where; cfg: SpeakAs; follows: boolean; cut: boolean; last: Msg; timing: TurnTiming }
+interface Ctx { cfg: SpeakAs; redact: (t: string) => string; lead: string; leadCfg: SpeakAs | null }
+interface Msg {
+  /** undefined = not opened yet; null = it cannot speak. */
+  ctx?: Ctx | null;
+  lane: Lane | null;
+  /** Something was given to read. */
+  said: boolean;
+  /** Its first clip is made (or failed). */
+  made: boolean;
+  /** A chunk could not be made: the ones after it are not tried. */
+  failed: boolean;
+  /** Nothing more of it is spoken. */
+  dead: boolean;
+  /** The cap is reached: what is queued is spoken, nothing after it. */
+  full: boolean;
+  chars: number;
+  spoken: boolean;
+  why: string | null;
+}
+const newMsg = (): Msg => ({ lane: null, said: false, made: false, failed: false, dead: false, full: false, chars: 0, spoken: false, why: null });
 
 export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: string, o: ReplyOptions = {}): ReplyStream {
   const { c } = d;
-  const no = (why: string): SpeakResult => ({ spoken: false, where: null, why });
-  const turn = crypto.randomUUID();
-  type Ctx = { where: Where; cfg: SpeakAs; redact: (t: string) => string; lead: string; leadCfg: SpeakAs | null };
-  let ctx: Ctx | null | undefined; // undefined = not opened yet; null = it cannot speak
-  let dead = false;
-  let cut = false; // a newer reply took the floor: its clips retire this turn in the tab, so no `end` frame goes out for it
+  const openedAt = c.now();
+  let msg = newMsg();
+  let lane: Lane | null = null;
+  let heard: Where | null = null; // where the first clip was spoken
   let why: string | null = null;
-  let seq = 0;
-  let chars = 0;
-  let spoken = false;
+  let cancelled: string | null = null;
   let closed = false;
-  const tag = { count: false, managerId, turn };
-  const timing: TurnTiming = { turn, managerId, ownerAt: o.ownerAt ?? null, firstDeltaAt: c.now(), firstClipReadyAt: null, firstClipSentAt: null, chunks: 0, ttsMs: [] };
-  /** Chunks are prepared one after another (cap and order), then synthesized up to `limit` at a time and delivered in order. */
-  let prep: Promise<void> = Promise.resolve();
-  let limit = REPLY_PARALLEL;
+  const { promise: done, resolve: settle } = Promise.withResolvers<SpeakResult>();
+
+  /** Nothing more of `m` is spoken. */
+  const off = (m: Msg) => cancelled !== null || m.dead || m.lane?.cut === true;
+  const fail = (m: Msg, err: unknown) => void ((m.dead = true), (m.why = err instanceof Error ? err.message.slice(0, 200) : "voice failed"));
+
+  /** Chunks are synthesized ahead, in order and a few at a time, and delivered in order. */
+  let slow = false;
   let active = 0;
-  const waiting: (() => void)[] = [];
-  const next = () => {
-    while (active < limit && waiting.length) waiting.shift()!();
+  const waiting: { m: Msg; run: () => void }[] = [];
+  const pump = () => {
+    while (waiting.length && active < (slow || !waiting[0]!.m.made ? 1 : REPLY_PARALLEL)) waiting.shift()!.run();
   };
-  /** The audio of chunk `n`, made when a slot is free; null when the turn died before it started. */
-  function synthAhead(n: number, text: string, cfg: SpeakAs): Promise<Uint8Array | null> {
+  /** The audio of one chunk, made when a slot is free; null when its message stopped before that. */
+  function synthAhead(m: Msg, l: Lane, text: string, cfg: SpeakAs): Promise<Uint8Array | null> {
+    const n = l.timing.chunks++;
     return new Promise((resolve, reject) => {
-      waiting.push(() => {
-        if (dead) return resolve(null);
+      const run = () => {
+        if (off(m) || m.failed) return resolve(null);
         active++;
         const t0 = c.now();
         c.synth(cfg, text).then(
           (audio) => {
-            timing.ttsMs[n] = c.now() - t0;
-            if (n === 0) timing.firstClipReadyAt = c.now();
+            l.timing.ttsMs[n] = c.now() - t0;
+            if (n === 0) l.timing.firstClipReadyAt = c.now();
             resolve(audio);
           },
           (err: unknown) => {
-            if (err instanceof TtsError && err.code === "rate") limit = 1; // the provider is at its limit: one at a time for the rest of the turn
+            if (err instanceof TtsError && err.code === "rate") slow = true; // the provider is at its limit: one at a time for the rest of the turn
+            m.failed = true;
             reject(err);
           },
-        ).finally(() => ((active -= 1), next()));
-      });
-      next();
+        ).finally(() => ((active -= 1), (m.made = true), pump()));
+      };
+      waiting.push({ m, run });
+      pump();
     });
   }
-  /** Delivers chunk `n` in the engine's queue, after its audio is made; skipped once the turn is dead (it does not wait for the audio then). */
-  async function deliverChunk(n: number, text: string, cfg: SpeakAs, audio:Promise<Uint8Array | null> | null): Promise<void> {
-    if (!dead) await audio?.then(() => {}, () => {}); // a failure is reported by `guarded` below, with the engine's rules
-    if (dead || !ctx) return;
-    const ok = await c.guarded(ctx.where, cfg, text, { ...tag, seq: n, ...(audio ? { audio: audio as Promise<Uint8Array> } : {}) });
-    if (!ok) return void ((why = c.problem().error ?? "it did not play"), (dead = true)); // a failed chunk stops the rest of the turn
-    spoken = true;
-    if (ctx.where !== "browser") return;
-    d.floor.sent(turn, text);
-    timing.firstClipSentAt ??= c.now();
+  const tag = (l: Lane) => ({ count: false, managerId, turn: l.turn, seq: l.seq, follows: l.follows });
+  /** Delivers one chunk in the engine's queue, after its audio is made; skipped once its message stopped (it does not wait for the audio then). */
+  async function deliverChunk(m: Msg, l: Lane, text: string, cfg: SpeakAs, audio: Promise<Uint8Array | null> | null): Promise<void> {
+    if (!off(m)) await audio?.then(() => {}, () => {}); // a failure is reported by `guarded` below, with the engine's rules
+    if (off(m)) return;
+    const ok = await c.guarded(l.where, cfg, text, { ...tag(l), ...(audio ? { audio: audio as Promise<Uint8Array> } : {}) });
+    if (!ok) return void ((m.why = c.problem().error ?? "it did not play"), (m.dead = true)); // a failed chunk stops the rest of its message
+    l.seq++; // counted once it went out, so what was dropped leaves no gap a tab would wait for
+    m.spoken = true;
+    heard ??= l.where;
+    if (l.where !== "browser") return;
+    d.floor.sent(l.turn, text);
+    l.timing.firstClipSentAt ??= c.now();
   }
 
-  /** Settled at the first chunk, in the turn's own order: readiness, the one cap hit for the turn, the language and the voice for the whole
-   *  reply, and the floor (an older reply still being read out stops here). */
-  async function open(first: string): Promise<Ctx | null> {
+  /** Settled at a message's first chunk, in order: readiness, its one cap hit, its language and voice, and the floor (another manager's
+   *  reply still being read out stops here). */
+  async function open(m: Msg, first: string): Promise<Ctx | null> {
     const r = await d.ready(scope);
-    if ("why" in r) return (why = r.why), null;
-    d.hit();
+    if ("why" in r) return (m.why = r.why), null;
     const secrets = await c.secrets().catch(() => [] as string[]); // an unreadable vault still gets the pattern masking
+    if (off(m)) return null;
+    d.hit();
     const redact = createRedactor(() => secrets);
-    const lang = c.textLang(r.s, redact(first));
-    const cutOther = d.floor.take(turn, () => void ((dead = true), (cut = true)));
+    const cfg = { voice: r.s.voice, lang: c.textLang(r.s, redact(first)) };
+    const begins = lane === null;
+    const cutOther = d.floor.clear(managerId, begins && !o.bridge);
+    if (!lane || lane.cut) {
+      if (lane) leave(lane);
+      const turn = crypto.randomUUID();
+      const timing: TurnTiming = { turn, managerId, ownerAt: (begins && o.ownerAt) || null, firstDeltaAt: begins ? openedAt : c.now(), firstClipReadyAt: null, firstClipSentAt: null, chunks: 0, ttsMs: [] };
+      lane = { turn, seq: 0, where: r.where, cfg, follows: d.floor.behind(managerId), cut: false, last: m, timing };
+    }
+    const l = lane;
+    Object.assign(l, { where: r.where, cfg, last: m });
+    m.lane = l;
+    d.floor.take(l.turn, () => void (l.cut = true), managerId);
     const ours = c.langOf(r.s); // the bridge is in the owner's language (voice.lang, else ownerLanguage)
-    const lead = cutOther && o.bridge ? `${BRIDGE[ours]} ` : "";
+    const lead = cutOther && (o.bridge || !begins) ? `${BRIDGE[ours]} ` : "";
     // A reply in a language the bridge doesn't exist in: the bridge is spoken on its own, in its own language.
-    const leadCfg = lead && lang !== "id" && lang !== "en" ? { voice: r.s.voice, lang: ours } : null;
-    return { where: r.where, cfg: { voice: r.s.voice, lang }, redact, lead, leadCfg };
+    const leadCfg = lead && cfg.lang !== "id" && cfg.lang !== "en" ? { voice: r.s.voice, lang: ours } : null;
+    return { cfg, redact, lead, leadCfg };
   }
   /** Queues one clip of the turn. This Mac plays one sentence while it makes the next (voice.host.ts playSentences); a tab gets clips made ahead. */
-  function queue(text: string, cfg: SpeakAs): void {
-    const n = seq++;
-    timing.chunks++;
-    const audio = ctx!.where === "browser" ? synthAhead(n, text, cfg) : null;
+  function queue(m: Msg, l: Lane, text: string, cfg: SpeakAs): void {
+    const audio = l.where === "browser" ? synthAhead(m, l, text, cfg) : null;
     audio?.catch(() => {}); // reported where it is delivered
-    void c.serial(() => deliverChunk(n, text, cfg, audio)).catch(fail);
+    void c.serial(() => deliverChunk(m, l, text, cfg, audio)).catch((err) => fail(m, err));
   }
-  async function speakChunk(chunk: string): Promise<void> {
-    if (dead) return;
-    ctx ??= await open(chunk);
-    if (!ctx) return void (dead = true);
-    let text = cleanForSpeech(ctx.redact(chunk), REPLY_CHUNK_MAX_CHARS);
-    if (chars + text.length > REPLY_STREAM_MAX_CHARS) {
-      dead = true; // the cap: this chunk is cut, nothing after it is read
-      text = cleanForSpeech(ctx.redact(chunk), Math.min(REPLY_CHUNK_MAX_CHARS, REPLY_STREAM_MAX_CHARS - chars));
+  async function speakChunk(m: Msg, chunk: string): Promise<void> {
+    if (off(m) || m.full || !cleanForSpeech(chunk, REPLY_CHUNK_MAX_CHARS)) return; // words that say nothing aloud cut nobody short
+    if (m.ctx === undefined) m.ctx = await open(m, chunk);
+    if (!m.ctx) return void (m.dead = true);
+    let text = cleanForSpeech(m.ctx.redact(chunk), REPLY_CHUNK_MAX_CHARS);
+    if (m.chars + text.length > REPLY_STREAM_MAX_CHARS) {
+      m.full = true; // the cap: this chunk is cut, nothing after it is read
+      text = cleanForSpeech(m.ctx.redact(chunk), Math.min(REPLY_CHUNK_MAX_CHARS, REPLY_STREAM_MAX_CHARS - m.chars));
     }
     if (!text) return;
-    chars += text.length;
-    if (seq === 0 && ctx.leadCfg) queue(ctx.lead.trim(), ctx.leadCfg);
-    else if (seq === 0) text = ctx.lead + text; // the bridge rides in the first chunk's own speech request
-    queue(text, ctx.cfg);
+    m.chars += text.length;
+    const { lead, leadCfg } = m.ctx;
+    m.ctx.lead = "";
+    if (lead && leadCfg) queue(m, m.lane!, lead.trim(), leadCfg);
+    else text = lead + text; // the bridge rides in the first chunk's own speech request
+    queue(m, m.lane!, text, m.ctx.cfg);
   }
-  const fail = (err: unknown) => void ((dead = true), (why = err instanceof Error ? err.message.slice(0, 200) : "voice failed"));
+
+  /** The turn id is not used any more. */
+  function leave(l: Lane): void {
+    d.floor.done(l.turn);
+    if (l.where === "browser" && l.timing.chunks) c.timings.add(l.timing);
+  }
+  /** After the last chunk of `m`: a message nobody heard is told, and between two messages the floor is free. */
+  function finish(m: Msg): void {
+    d.line(() => void c.serial(async () => {
+      if (!m.spoken) {
+        why = m.why ?? cancelled ?? (m.lane?.cut ? CUT_WHY : UNREADABLE);
+        o.onSilent?.(why);
+      }
+      if (m.lane?.last === m) d.floor.rest(m.lane.turn);
+    }));
+  }
   function close(): void {
     if (closed) return;
     closed = true;
-    done = prep.then(() => c.serial(async () => {
-      if (ctx && !cut) await c.guarded(ctx.where, ctx.cfg, "", { ...tag, seq, end: true }); // the tab stops waiting for more; no audio, browser route only
-      d.floor.done(turn);
-      if (ctx?.where === "browser" && timing.chunks) c.timings.add(timing);
-      return spoken ? { spoken: true, where: ctx!.where } : no(why ?? "nothing in the reply can be read out");
-    })).catch((err: unknown): SpeakResult => (fail(err), no(why!)));
+    if (msg.said) finish(msg);
+    d.line(() => void c.serial(async () => {
+      if (lane && !lane.cut) await c.guarded(lane.where, lane.cfg, "", { ...tag(lane), end: true }); // the tab stops waiting for more; no audio, browser route only
+      if (lane) leave(lane);
+    }).catch((err: unknown) => void (why = err instanceof Error ? err.message : "voice failed"))
+      .then(() => settle(heard ? { spoken: true, where: heard } : { spoken: false, where: null, why: why ?? UNREADABLE })));
   }
-  let done: Promise<SpeakResult> = new Promise(() => {});
   return {
-    say: (chunk) => void (prep = prep.then(() => speakChunk(chunk)).catch(fail)),
+    say(chunk) {
+      const m = msg;
+      m.said = true;
+      d.line(() => speakChunk(m, chunk).catch((err) => fail(m, err)));
+    },
+    next() {
+      finish(msg);
+      msg = newMsg();
+    },
     end: close,
-    cancel: () => ((dead = true), close()),
-    get done() { return done; },
+    cancel: (reason = "it was cancelled") => ((cancelled ??= reason), close()),
+    done,
   };
 }

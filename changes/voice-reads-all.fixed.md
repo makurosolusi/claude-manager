@@ -1,0 +1,1 @@
+**With voice replies on, you hear every message a manager writes to you.** Also the ones it writes in the middle of long work, once each and in order; before, many were skipped or cut off. The first words should start sooner too.

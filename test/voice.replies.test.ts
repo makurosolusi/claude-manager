@@ -31,6 +31,7 @@ function rig(over: Partial<RepliesDeps> = {}) {
       r.streams.push(s);
       return {
         say: (chunk) => void (s.chunks.push(chunk), r.spoken.push({ text: chunk, scope, managerId })),
+        next: () => {},
         end: () => void (s.closed ??= "end"),
         cancel: () => void (s.closed ??= "cancel"),
         done: Promise.resolve({ spoken: true, where: "browser" }),
@@ -321,13 +322,17 @@ describe("spoken replies", () => {
     expect(h.spoken).toHaveLength(1);
   });
 
-  test("a failed or interrupted turn is not spoken", () => {
+  // Until T-2345 a finished message without deltas was read only at the turn's end, so an interrupt came before it. It is read at once now;
+  // the interrupt drops what of it is still queued.
+  test("an interrupted turn stops being read", () => {
     const h = rig();
     h.v.ownerText("m1", "bacakan", "web");
     h.v.onEvent(ev("m1", { type: "user", uuid: "u", text: "x" }));
     h.v.onEvent(ev("m1", { type: "message", msgId: "m", text: "Hal", toolUses: [] }));
+    expect(h.streams.map((s) => s.closed)).toEqual([null]);
     h.v.onEvent(ev("m1", { type: "turn_end", subtype: "interrupted", isError: false }));
-    expect(h.spoken).toEqual([]);
+    expect(h.spoken.map((s) => s.text)).toEqual(["Hal"]);
+    expect(h.streams.map((s) => s.closed)).toEqual(["cancel"]);
   });
 });
 

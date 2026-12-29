@@ -172,7 +172,7 @@ describe("openReply (streamed spoken replies)", () => {
     expect(h.frames[0]!.turn).not.toBe(h.frames[2]!.turn);
   });
 
-  test("the hourly cap counts one per turn, not per chunk", async () => {
+  test("the hourly cap counts one per message, not per chunk", async () => {
     const h = rig();
     await tab(h);
     for (let i = 0; i < EXPLICIT_PER_HOUR; i++) {
@@ -209,7 +209,7 @@ describe("openReply (streamed spoken replies)", () => {
     s.end();
     const r = await s.done;
     expect(r.spoken).toBe(false);
-    expect(h.speech).toHaveLength(2); // both were being made at once; neither is played
+    expect(h.speech).toHaveLength(1); // the first clip is made alone (T-2345): it failed, so the second is not tried
     expect(h.frames.map((f) => f.end ?? false)).toEqual([true]);
   });
 
@@ -259,22 +259,24 @@ describe("openReply makes clips ahead (T-827)", () => {
   }
   const tick = () => Bun.sleep(5);
 
-  test("at most three calls at once; clips go out in order even when a later one is made first", async () => {
+  // Until T-2345 three were made at once from the start, which shared one processor and delayed the first words.
+  test("one call until the first clip is ready, then two at once; clips go out in order even when a later one is made first", async () => {
     const h = await held();
     const s = h.x.openReply("web", "m1");
     for (const w of WORDS.slice(0, 5)) s.say(w);
     s.end();
     await tick();
+    expect(h.speech.map((x) => x.input)).toEqual(["Satu."]);
+    await h.settle("Satu.");
     expect(h.speech.map((x) => x.input)).toEqual(["Satu.", "Dua.", "Tiga."]);
     await h.settle("Tiga.");
+    expect(h.frames.map((f) => f.text)).toEqual(["Satu."]); // Tiga is made, but Dua is not yet
     await h.settle("Dua.");
-    expect(h.frames).toEqual([]); // Dua and Tiga are made, but Satu is not yet
     expect(h.speech).toHaveLength(5);
-    await h.settle("Satu.");
     await h.settle("Lima.");
     await h.settle("Empat.");
     expect(await s.done).toEqual({ spoken: true, where: "browser" });
-    expect(h.maxInFlight).toBe(3);
+    expect(h.maxInFlight).toBe(2);
     expect(h.frames.map((f) => [f.seq, f.text, f.end ?? false])).toEqual([[0, "Satu.", false], [1, "Dua.", false], [2, "Tiga.", false], [3, "Empat.", false], [4, "Lima.", false], [5, "", true]]);
   });
 
@@ -283,29 +285,46 @@ describe("openReply makes clips ahead (T-827)", () => {
     const s = h.x.openReply("web", "m1");
     for (const w of WORDS.slice(0, 5)) s.say(w);
     await tick();
+    await h.settle("Satu.");
     s.cancel();
-    for (const w of ["Dua.", "Satu.", "Tiga."]) await h.settle(w);
-    expect((await s.done).spoken).toBe(false);
+    for (const w of ["Tiga.", "Dua."]) await h.settle(w);
+    expect((await s.done).spoken).toBe(true); // Satu was sent before
     expect(h.speech).toHaveLength(3);
+    expect(h.frames.map((f) => [f.text, f.end ?? false])).toEqual([["Satu.", false], ["", true]]);
+  });
+
+  test("cancel while the first clip is made: it is not sent, and no other is started", async () => {
+    const h = await held();
+    const s = h.x.openReply("web", "m1");
+    for (const w of WORDS.slice(0, 5)) s.say(w);
+    await tick();
+    s.cancel();
+    await h.settle("Satu.");
+    expect((await s.done).spoken).toBe(false);
+    expect(h.speech).toHaveLength(1);
     expect(h.frames.map((f) => f.end ?? false)).toEqual([true]);
   });
 
-  test("a 429 drops the turn to one call at a time; the failed chunk stops the rest, the end frame still goes", async () => {
+  test("a 429 drops the turn to one call at a time; the failed chunk stops the rest of its message only, the end frame still goes", async () => {
     const h = await held();
     const s = h.x.openReply("web", "m1");
     for (const w of WORDS) s.say(w);
+    s.next();
+    const after = ["Tujuh.", "Delapan.", "Sembilan."];
+    for (const w of after) s.say(w);
     s.end();
     await tick();
-    await h.settle("Dua.", 429);
-    await h.settle("Tiga.");
-    expect(h.speech).toHaveLength(3); // Satu still runs: nothing new starts beside it
     await h.settle("Satu.");
-    expect(h.speech.map((x) => x.input)).toEqual(["Satu.", "Dua.", "Tiga.", "Empat."]);
-    expect(h.inFlight).toBe(1);
-    await h.settle("Empat.");
+    await h.settle("Dua.", 429);
+    expect(h.speech).toHaveLength(3); // Tiga still runs: nothing new starts beside it
+    await h.settle("Tiga.");
+    for (const w of after) {
+      expect(h.inFlight).toBe(1); // also after the first clip of the message, where two would run
+      await h.settle(w);
+    }
     expect(await s.done).toEqual({ spoken: true, where: "browser" });
-    expect(h.speech).toHaveLength(4);
-    expect(h.frames.map((f) => [f.text, f.end ?? false])).toEqual([["Satu.", false], ["", true]]);
+    expect(h.speech.map((x) => x.input)).toEqual(["Satu.", "Dua.", "Tiga.", ...after]);
+    expect(h.frames.map((f) => [f.text, f.end ?? false])).toEqual([["Satu.", false], ...after.map((w) => [w, false]), ["", true]]);
   });
 
   test("each browser turn's speed is kept and shown in the status", async () => {

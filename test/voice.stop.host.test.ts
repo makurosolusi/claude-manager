@@ -47,9 +47,9 @@ describe("voice.stop (T-877)", () => {
     expect(stop).toMatchObject({ text: "", end: true, stop: true });
     expect(stop.turn).toBeUndefined(); // a frame for every tab, not a clip of the turn
     a.end();
-    for (const w of ["Dua.", "Tiga.", "Empat."]) await h.settle(w); // in flight when cut: made, never sent
+    for (const w of ["Dua.", "Tiga."]) await h.settle(w); // in flight when cut: made, never sent
     await a.done;
-    expect(h.speech).toEqual(["Satu.", "Dua.", "Tiga.", "Empat."]); // Lima never reaches the provider
+    expect(h.speech).toEqual(["Satu.", "Dua.", "Tiga."]); // two at once after the first clip (T-2345): Empat and Lima never reach the provider
     expect(h.frames.filter((f) => f.turn === turn).map((f) => f.text)).toEqual(["Satu."]);
   });
 

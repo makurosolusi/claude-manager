@@ -2,11 +2,10 @@ import { readFileSync } from "node:fs";
 import { writeSecretFile } from "../claude/connection.file.ts";
 import { isDeliveredPrompt } from "../policy/policy.orders.detect.ts";
 import { FORWARDED_LABEL, TELEGRAM_LABEL } from "../telegram/telegram.label.ts";
-import { turnReply } from "../telegram/telegram.relay.ts";
 import { SAY } from "../speech/speech.listen.ts";
-import { createChunker, type Chunker } from "./voice.chunks.ts";
 import { NO_TELEGRAM_WHY, SPEAK_MAX_CHARS, type Explicit, type ReplyStream } from "./voice.explicit.ts";
 import { plainLang } from "./voice.plain.ts";
+import { TurnReader } from "./voice.turn.reader.ts";
 import type { RepliesState, ReplyMode, SamplesResult, SpeakResult, VoiceLang, VoiceModeEvent, VoiceScope } from "./voice.types.ts";
 import type { VoiceVerbs } from "./voice.verbs.types.ts";
 import { voiceSwitch } from "./voice.words.ts";
@@ -65,7 +64,7 @@ export interface VoiceReplies {
    * `line` = what to tell him.
    */
   ownerText(managerId: string, text: string, scope: VoiceScope, dictated?: boolean): { flip: "on" | "off" | null; line: string | null };
-  /** Host events: finished turns of a conversation with voice replies on are spoken. */
+  /** Host events: every message of a conversation with voice replies on is spoken, as it is written. */
   onEvent(e: { type: string; managerId?: string; ev?: unknown; status?: unknown }): void;
   handlers: Handlers;
   state(): Promise<RepliesState>;
@@ -73,16 +72,15 @@ export interface VoiceReplies {
 }
 
 interface Turn {
-  scope: VoiceScope | null;
-  owner: boolean;
-  msgs: string[];
+  /** He wrote the message it answers, and where. */
+  owner: VoiceScope | null;
+  /** The manager used `speak` in it: its messages are not read as well. */
   spoke: boolean;
-  /** The spoken stream of this turn, once its first text delta decided that it is read out; false = decided not to. */
-  stream: { reply: ReplyStream; chunker: Chunker; msgId: string } | false | null;
-  /** Text deltas arrived, so the turn is spoken as it streamed, not from the finished messages. */
-  streamed: boolean;
+  /** Its spoken stream, opened at the first message that is read out. */
+  reply: ReplyStream | null;
+  /** Which of its words are read, each once. */
+  reader: TurnReader;
 }
-const newTurn = (scope: VoiceScope | null, owner: boolean): Turn => ({ scope, owner, msgs: [], spoke: false, stream: null, streamed: false });
 
 const modeOf = (v: unknown): ReplyMode | null => {
   const m = v as Partial<ReplyMode> | null;
@@ -109,6 +107,8 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   /** When and where the owner last wrote to each manager. */
   const owner = new Map<string, { at: number; scope: VoiceScope }>();
   const turns = new Map<string, Turn>();
+  /** The replies of each manager still being made or sent, also of turns that are over. */
+  const reading = new Map<string, Set<ReplyStream>>();
   const lastSpeak = new Map<string, number>();
   let ready = { ready: false, why: SAY.cantHere as string | null };
 
@@ -141,7 +141,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
     if (on) web.set(id, { on: true, at: now(), by });
     else {
       web.delete(id);
-      stopStream(turns.get(id)); // voice replies off: what is still queued is not read out
+      hush(id, "voice replies were turned off"); // what is still queued is not read out
     }
     save();
     d.emit({ type: "voiceMode", id: crypto.randomUUID(), managerId: id, scope: "web", on, ready: ready.ready, at: now(), ...(reason ? { reason } : {}) });
@@ -159,59 +159,50 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
     return { web: Object.fromEntries(web), ready: r.ready, why: r.why };
   }
 
-  /** Whether this turn's reply is read out: his turn in a conversation that is on, or its own follow-up outside quiet hours. */
-  function speaksTurn(managerId: string, t: Turn): boolean {
-    const isOwnerTurn = t.owner && t.scope !== null && fresh(managerId) !== null;
-    return isOwnerTurn ? modeIn(t.scope!, managerId) !== null : !d.quiet() && web.has(managerId);
+  /** Why a message that begins now is not read out; null = it is. Voice replies off is not checked here. His own turn is read in quiet hours too. */
+  function silentWhy(managerId: string, t: Turn): string | null {
+    if (t.spoke) return "the manager used speak in this turn";
+    if (t.owner === "telegram") return "it answers his Telegram message";
+    if (!d.explicit()) return "the voice is not running, or a conversation is being recorded";
+    return d.quiet() && !(t.owner && fresh(managerId)) ? "quiet hours, sleep mode or a recording" : null;
   }
-  function openStream(managerId: string, t: Turn, msgId: string) {
-    const x = d.explicit();
-    if (t.spoke || !x || !speaksTurn(managerId, t)) return void (t.stream = false);
-    // ownerAt: his send time, for Response speed. A reply he did not ask for (a worker's report) that cuts an older one short says so first.
-    const reply = x.openReply("web", managerId, { ownerAt: t.owner ? fresh(managerId)?.at : undefined, bridge: !t.owner });
-    void reply.done.then(
-      (r) => r.spoken || d.log(`voice replies: ${managerId} reply not spoken: ${r.why ?? "unknown"}`),
-      (err) => d.log(`voice replies: ${managerId} reply failed: ${(err as Error).message}`),
-    );
-    t.stream = { reply, chunker: createChunker(), msgId };
-  }
-  const say = (t: Turn, chunks: string[]) => {
-    if (t.stream) for (const c of chunks) t.stream.reply.say(c);
+  /** One line for a message that is not read although voice replies are on; never its words. */
+  const logSilent = (managerId: string, why: string) => {
+    if (web.has(managerId)) d.log(`voice replies: ${managerId} message not read aloud: ${why}`);
   };
-  /** The turn is stale: chunks not spoken yet are dropped. */
-  function stopStream(t: Turn | undefined) {
-    if (t?.stream) t.stream.reply.cancel();
-    if (t) t.stream = false;
+  function openReply(managerId: string, t: Turn): ReplyStream {
+    // ownerAt: his send time, for Response speed. A reply he did not ask for (a worker's report) that cuts an older one short says so first.
+    const reply = d.explicit()!.openReply("web", managerId, { ownerAt: t.owner ? fresh(managerId)?.at : undefined, bridge: !t.owner, onSilent: (why) => logSilent(managerId, why) });
+    const open = reading.get(managerId) ?? new Set();
+    reading.set(managerId, open.add(reply));
+    void reply.done.then(() => open.delete(reply));
+    return reply;
   }
-  /** A text delta of the live reply: the first one decides if the turn is read out; each is chunked and queued at once. */
-  function onDelta(managerId: string, ev: { msgId?: unknown; text?: unknown }) {
-    const msgId = typeof ev.msgId === "string" ? ev.msgId : "";
-    if (!turns.has(managerId)) turns.set(managerId, newTurn(null, false)); // a turn it started by itself
-    const t = turns.get(managerId)!;
-    t.streamed = true;
-    if (t.stream === null) openStream(managerId, t, msgId);
-    if (!t.stream || t.spoke) return;
-    if (t.stream.msgId !== msgId) {
-      say(t, t.stream.chunker.flush()); // the next message of the turn (after a tool call): the last one is finished
-      t.stream.msgId = msgId;
-    }
-    say(t, t.stream.chunker.push(ev.text as string));
+  function newTurn(managerId: string, from: VoiceScope | null): Turn {
+    const t: Turn = {
+      owner: from, spoke: false, reply: null,
+      reader: new TurnReader({
+        begin() {
+          if (!web.has(managerId)) return false;
+          const why = silentWhy(managerId, t);
+          if (why !== null) return logSilent(managerId, why), false;
+          t.reply ??= openReply(managerId, t);
+          return true;
+        },
+        say: (chunk) => t.reply?.say(chunk),
+        next: () => t.reply?.next(),
+      }),
+    };
+    turns.set(managerId, t);
+    return t;
   }
-  function turnEnded(managerId: string, t: Turn | undefined, interrupted: boolean) {
-    if (!t) return;
-    if (interrupted || t.spoke) return stopStream(t);
-    if (t.streamed) {
-      if (!t.stream) return;
-      say(t, t.stream.chunker.flush());
-      return t.stream.reply.end();
-    }
-    // No deltas (a turn the host did not stream): the finished reply is chunked now.
-    const text = turnReply(t.msgs).trim();
-    if (!text) return;
-    openStream(managerId, t, "");
-    if (!t.stream) return;
-    say(t, [...t.stream.chunker.push(text), ...t.stream.chunker.flush()]);
-    t.stream.reply.end();
+  const turnOf = (managerId: string) => turns.get(managerId) ?? newTurn(managerId, null); // none yet: a turn it started by itself
+  /** Everything of this manager still being read stops: chunks not spoken yet are dropped. */
+  function hush(managerId: string, why: string) {
+    for (const reply of reading.get(managerId) ?? []) reply.cancel(why);
+    const t = turns.get(managerId);
+    if (t) t.reply = null;
+    t?.reader.mute();
   }
 
   const handlers: Handlers = {
@@ -226,10 +217,8 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
       if (now() - (lastSpeak.get(a.managerId) ?? -Infinity) < SPEAK_GAP_MS) return { spoken: false, where: null, why: "one speak every 5 seconds" };
       lastSpeak.set(a.managerId, now());
       const turn = turns.get(a.managerId);
-      if (turn) {
-        turn.spoke = true; // this turn's reply is not spoken again
-        stopStream(turn);
-      }
+      if (turn) turn.spoke = true; // this turn's reply is not spoken again
+      hush(a.managerId, "the manager used speak");
       return x.speak(text, o.scope, { managerId: a.managerId });
     },
     "voice.replies": async (a) => {
@@ -287,28 +276,34 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
       const id = e.managerId;
       if (!id) return;
       if (e.type === "status" && (e.status === "exited" || e.status === "suspended")) {
-        stopStream(turns.get(id));
+        turns.get(id)?.reply?.cancel("the manager stopped");
         return void turns.delete(id);
       }
       if (e.type !== "ev" || !e.ev || typeof e.ev !== "object") return;
       const ev = e.ev as { type?: string; text?: unknown; kind?: unknown; msgId?: unknown; isError?: unknown; subtype?: unknown };
+      const msgId = typeof ev.msgId === "string" ? ev.msgId : "";
       if (ev.type === "user" && typeof ev.text === "string") {
-        stopStream(turns.get(id)); // a new owner message: what is still queued from the last reply is stale
         const tg = ev.text.startsWith(TELEGRAM_LABEL);
-        const fwd = ev.text.startsWith(FORWARDED_LABEL);
-        turns.set(id, newTurn(tg || fwd ? "telegram" : "web", tg || (!fwd && !isDeliveredPrompt(ev.text))));
+        if (!tg && (ev.text.startsWith(FORWARDED_LABEL) || isDeliveredPrompt(ev.text))) {
+          // A worker's report, an app note or another manager's message stops nothing; read in the middle of a turn, it belongs to it.
+          if (!turns.has(id)) newTurn(id, null);
+          return;
+        }
+        hush(id, "he wrote a new message"); // what is still queued from the last reply is stale
+        newTurn(id, tg ? "telegram" : "web");
       } else if (ev.type === "delta" && ev.kind === "text" && typeof ev.text === "string") {
-        onDelta(id, ev);
+        turnOf(id).reader.delta(msgId, ev.text);
       } else if (ev.type === "message" && typeof ev.text === "string" && ev.text.trim()) {
-        if (!turns.has(id)) turns.set(id, newTurn(null, false)); // a turn it started by itself
-        const t = turns.get(id)!;
-        t.msgs.push(ev.text.trim());
-        if (t.stream && t.stream.msgId === (typeof ev.msgId === "string" ? ev.msgId : "")) say(t, t.stream.chunker.flush()); // the message is complete: speak its tail now
+        turnOf(id).reader.message(msgId, ev.text);
       } else if (ev.type === "turn_end") {
         const t = turns.get(id);
+        if (t && (ev.isError === true || ev.subtype === "interrupted")) t.reply?.cancel("the turn was interrupted or failed");
+        else if (t) {
+          t.reader.end();
+          t.reply?.end();
+        }
         turns.delete(id);
         sweep();
-        turnEnded(id, t, ev.isError === true || ev.subtype === "interrupted");
       }
     },
     handlers,

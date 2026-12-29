@@ -71,15 +71,16 @@ describe("a newer reply takes the floor (T-841)", () => {
     await h.tick();
     a.end(); // the old turn's own end comes later: still no end frame for it
     const bridged = `${BRIDGE.id} Perbaikan sudah selesai.`;
-    expect(h.speech).toEqual(["Satu.", "Dua.", "Tiga.", "Empat.", bridged]); // Lima, still waiting for a slot, never reaches the provider
-    for (const w of ["Dua.", "Tiga.", "Empat."]) await h.settle(w); // in flight when it was cut: made, but not sent
+    // Two are made at once after the first clip (three until T-2345): Empat and Lima, waiting for a slot, never reach the provider.
+    expect(h.speech).toEqual(["Satu.", "Dua.", "Tiga.", bridged]);
+    for (const w of ["Dua.", "Tiga."]) await h.settle(w); // in flight when it was cut: made, but not sent
     await h.settle(bridged);
     expect((await b.done).spoken).toBe(true);
     expect(await a.done).toEqual({ spoken: true, where: "browser" });
     expect(h.sent(oldTurn)).toEqual(["Satu."]);
     const newTurn = h.frames.at(-1)!.turn!;
     expect(h.sent(newTurn)).toEqual([bridged, "end"]);
-    expect(h.speech).toHaveLength(5);
+    expect(h.speech).toHaveLength(4);
   });
 
   test("a reply to the owner's own message cuts the old one too, without the bridge", async () => {
@@ -99,7 +100,7 @@ describe("a newer reply takes the floor (T-841)", () => {
     const a = h.x.openReply("web", "m1");
     a.say("One.");
     await h.tick();
-    h.x.openReply("web", "m1", { bridge: true }).say("The fix is done.");
+    h.x.openReply("web", "m2", { bridge: true }).say("The fix is done."); // another manager's: a later turn of m1 itself waits (T-2345)
     await h.tick();
     expect(h.speech).toEqual(["One.", `${BRIDGE.en} The fix is done.`]);
   });
