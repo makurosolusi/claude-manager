@@ -49,9 +49,9 @@ extension Front {
     case .menubar:
       let bars = menuBars(calls)
       return (bars.flatMap { axElements(calls.value($0, kAXSelectedChildrenAttribute)) }.flatMap { axElements(calls.value($0, kAXChildrenAttribute)) }, bars + shown(calls))
-    case .dock: return (openMenu(pid).map { [$0] } ?? [], try kids(kAXListRole))
+    case .dock: return (openMenus(of: pid, in: calls.drawn(), focus: pid), try kids(kAXListRole))
     // The menu of a window of Finder is not the desktop's.
-    case .desktop: return (openMenu(pid).flatMap { m in ancestors(m).contains { calls.value($0, kAXRoleAttribute) as? String == kAXWindowRole } ? nil : [m] } ?? [], try kids(kAXScrollAreaRole))
+    case .desktop: return (openMenus(of: pid, in: calls.drawn(), focus: pid).filter { m in !ancestors(m).contains { calls.value($0, kAXRoleAttribute) as? String == kAXWindowRole } }, try kids(kAXScrollAreaRole))
     case .notifications:
       guard calls.value(root, kAXWindowsAttribute) is [AnyObject] else { throw notReadable }
       let all = shown(calls)

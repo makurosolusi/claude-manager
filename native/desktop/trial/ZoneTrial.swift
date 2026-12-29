@@ -223,6 +223,15 @@ func zoneTest() -> Never {
   let shortcut = mac.add(kAXMenuRole, "", CGRect(x: 110, y: 700, width: 150, height: 100), in: safari); _ = mac.add(kAXMenuItemRole, "Show in Finder", CGRect(x: 110, y: 700, width: 150, height: 30), in: shortcut)
   out["6 the open menu of an icon is part of the Dock"] = ((try? probe("Show in Finder"))?["target"] as? Json)?["role"] as? String == kAXMenuItemRole
   safari.kids = []; shortcut.frame = nil; shortcut.kids[0].frame = nil
+  /// The role of an item in a menu with a window of its own, which nothing else tells of: not the tree of its program, and nobody has the keyboard.
+  func alone(_ pid: pid_t, _ item: String, in up: MadeUpZones.Node? = nil) -> String? {
+    let frame = CGRect(x: 400, y: 640, width: 150, height: 60), menu = mac.add(kAXMenuRole, "", frame, in: up ?? mac.app(pid)), it = mac.add(kAXMenuItemRole, item, frame, in: menu)
+    menu.parent!.kids.removeAll { $0 === menu }
+    mac.windows.insert(mac.window(92, pid, "", frame, layer: Int(CGWindowLevelForKey(.popUpMenuWindow))), at: 0)
+    defer { mac.windows.removeFirst(); menu.frame = nil; it.frame = nil }
+    return ((try? probe(item))?["target"] as? Json)?["role"] as? String
+  }
+  out["6 a menu of the Dock that hangs nowhere and has no keyboard is found, one of another program is not"] = alone(M.dock, "Keep in Dock") == kAXMenuItemRole && alone(M.other, "Erase all") == nil
   out["12 an icon of the Dock keeps its spot and hash, and one that moved is refused"] = { () -> Bool in
     guard let at = try? find("Safari"), let act = try? click(at), let a = try? eyes.look(act), let b = try? eyes.look(act), let was = safari.frame else { return false }
     safari.frame = was.offsetBy(dx: 5, dy: 0); defer { safari.frame = was }
@@ -241,6 +250,7 @@ func zoneTest() -> Never {
   out["8 the desktop answers with its place, and the program in front stays the one at work"] = isAt("desktop", M.finder, try? go("desktop"))
   let paper = try? probe("Report.pdf"), inWindow = refusal { _ = try find("Private.txt") }, desk = try? eyes.see(image: true)
   out["8 an icon on the desktop is found while a window of Finder is open"] = (paper?["target"] as? Json)?["role"] as? String == kAXImageRole && paper?["bundleId"] as? String == Zone.desktop.bundleId
+  out["8 a menu of the desktop that hangs nowhere and has no keyboard is found, one of a window of Finder is not"] = alone(M.finder, "New Folder") == kAXMenuItemRole && alone(M.finder, "Close Tab", in: browser) == nil
   out["8 nothing of that window is found or told"] = inWindow?.code == .notFound && !["private", "documents"].contains(where: (said(nil, inWindow) + said(desk, nil) + said(paper, nil)).contains)
   mac.above = browser
   out["8 an icon under the window is covered"] = refusal { _ = try find("Under") }?.code == .covered
