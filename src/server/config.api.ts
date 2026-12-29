@@ -78,18 +78,9 @@ function rowView(s: Setting, row: SettingRow, where: Where, loosening: ReadonlyS
   };
 }
 
-/**
- * Stage B: the setting is gone, but a page loaded before that reads this row to know who writes the live words; without it, it would
- * use the browser's own recogniser, which may send the sound away. Delete once src/web/lib/live.options.ts stops looking for it.
- */
-export const LIVE_HERE_ROW: ConfigRowView = {
-  key: "speech.live", value: "local", default: "local", type: "text", allowed: "local", summary: "This computer writes your words while you speak", applies: "now",
-  nullable: false, op: true, ownerOnly: true, hidden: false,
-};
-
 async function view(where: Where): Promise<ConfigView> {
   const [config, text, [{ settingRow, LOOSENING_KEYS }, { SETTINGS }]] = await Promise.all([loadConfig(), readText(configPath()), control()]);
-  return { settings: [...SETTINGS.map((s) => rowView(s, settingRow(s, config), where, LOOSENING_KEYS)), LIVE_HERE_ROW], etag: configEtag(text), local: where === "local" };
+  return { settings: SETTINGS.map((s) => rowView(s, settingRow(s, config), where, LOOSENING_KEYS)), etag: configEtag(text), local: where === "local" };
 }
 
 const isWrite = (method: string, p: string) => method === "PUT" && trim(p) === CONFIG_API_PATH;

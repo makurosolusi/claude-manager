@@ -120,18 +120,18 @@ test("a failed request or a non-JSON answer still gives a plain error", async ()
   expect(await sendAudio(new Blob([]), 1, "t", html)).toEqual({ error: "Writing it down failed (502).", notice: null });
 });
 
-test("speechReady reads both roles; a conversation names the missing key and links its Settings › Voice row", async () => {
+test("speechReady reads both roles; a conversation says what doesn't work here and links Settings › Voice", async () => {
   const { speechReady, resetListenCheck } = await import("../src/web/lib/speech.client.ts");
   const { missingKeys, hostWhy } = await import("../src/web/lib/conversation.loop.ts");
   resetListenCheck();
   expect(await speechReady(async () => ({ ...VIEW_REST, providers: [], listenReady: true, speakReady: false }))).toEqual({ listen: true, speak: false });
   resetListenCheck();
-  // Only a key that listens: listening works, speaking does not; the note says so and points at OpenRouter, not "the speech key".
-  const openaiOnly = missingKeys({ listen: true, speak: false });
-  expect(openaiOnly).toEqual({ text: expect.stringContaining("a key that speaks"), href: "#/settings/voice?focus=speech-openrouter" });
-  expect(openaiOnly!.text).toContain("OpenRouter key, or the speech server key");
-  expect(missingKeys({ listen: false, speak: true })).toEqual({ text: expect.stringContaining("OpenAI or OpenRouter key"), href: "#/settings/voice?focus=speech-openai" });
-  expect(missingKeys({ listen: false, speak: false })!.text).toContain("One OpenRouter key does both");
+  const { CONV_SAY } = await import("../src/web/lib/conversation.vad.ts");
+  const href = "#/settings/voice";
+  expect(missingKeys({ listen: true, speak: false })).toEqual({ text: CONV_SAY.noSpeakKey, href });
+  expect(missingKeys({ listen: false, speak: true })).toEqual({ text: CONV_SAY.noListenKey, href });
+  expect(missingKeys({ listen: false, speak: false })).toEqual({ text: CONV_SAY.noKeys, href });
+  for (const say of [CONV_SAY.noSpeakKey, CONV_SAY.noListenKey, CONV_SAY.noKeys]) expect(say).not.toMatch(/\bkey\b|openai|openrouter|speech server/i);
   expect(missingKeys({ listen: true, speak: true })).toBeNull();
   expect(hostWhy("The speech server address can't be used; fix it under Speech server")).toBe("Spoken replies can't start: the speech server address can't be used; fix it under Speech server.");
 });

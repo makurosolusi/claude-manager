@@ -89,7 +89,7 @@ export const ENTRY_WORDS: Record<string, string> = {
   sounds: "suara bunyi",
   "voice-subtitles": "teks terjemahan",
   "voice-companion": "robot teman",
-  "speech-listen": "mikrofon dengar",
+  "speech-providers": "mikrofon dengar",
   service: "latar belakang",
   devices: "perangkat hp ponsel laptop",
 };

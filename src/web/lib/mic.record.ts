@@ -18,6 +18,8 @@ export const WARM_PATH = "/api/speech/warm";
 export const getReady = (): void => {
   sendJson("POST", WARM_PATH, {}, "*").catch((err: unknown) => console.warn("[mic] this computer was not asked to get ready", err));
 };
+/** While a recording runs without live words it is asked again this often, so the listening engine isn't put away before Stop. */
+export const WARM_EVERY_MS = 45_000;
 /** Recording stops by itself after this long (docs/plans/speech-providers-t736.md). */
 export const MIC_MAX_MS = 300_000;
 /** Clips shorter than this are dropped: a click on and off by mistake. */
@@ -33,7 +35,7 @@ export const MIC_SAY = {
   short: "That was too short. Click the mic, talk, then click it again to stop.",
   quiet: "No speech was heard. Click the mic, talk, then click it again to stop.",
   failed: "The microphone could not start. Try again.",
-  noKey: "Voice input needs a free key first. Add one in Settings › Voice.",
+  noKey: "This computer can't write down what you say; Settings › Voice says why.",
   network: "The recording did not reach the dashboard. Try again.",
 } as const;
 
@@ -46,7 +48,7 @@ const MIC_WORDS = words(
     short: "Terlalu pendek. Klik mikrofon, bicara, lalu klik lagi untuk berhenti.",
     quiet: "Tidak ada ucapan yang terdengar. Klik mikrofon, bicara, lalu klik lagi untuk berhenti.",
     failed: "Mikrofon tidak bisa dimulai. Coba lagi.",
-    noKey: "Input suara perlu kunci gratis lebih dulu. Tambahkan di Settings › Voice.",
+    noKey: "Komputer ini tidak bisa menuliskan ucapan Anda; alasannya ada di Settings › Voice.",
     network: "Rekaman tidak sampai ke dashboard. Coba lagi.",
   },
 );
@@ -94,7 +96,7 @@ export const micUnavailable = (w?: SecureEnv): string => secureHint("mic", w) ??
 
 /** True when no listening key is saved: the server's `code`, else (no code) the message pointing at Settings › Voice (or its old name, Speech providers). */
 export const needsKey = (msg: string, code?: string | null): boolean => (code ? code === "no-key" : /Settings › (?:Voice|Speech providers)/.test(msg));
-export const SPEECH_SETTINGS_HREF = "#/settings/voice?focus=speech-openai";
+export const SPEECH_SETTINGS_HREF = "#/settings/voice";
 
 /** Who heard it (`via`; a try answers `id`), how long that took, and for a try the model and cost, when the server says so. */
 type Facts = { via?: SpeechProviderId; ms?: number; model?: string; usd?: number | null };
@@ -213,8 +215,7 @@ export const stopDue = (started: number, now: number, maxMs: number = MIC_MAX_MS
 
 /** A toggle recorder: `toggle()` starts (asking for the mic the first time) and stops-and-sends; `discard()` drops the clip (Esc).
  * `maxMs` stops and sends by itself sooner (Settings › Voice › Try it); `onHeard` also gets who heard it, how fast and the clip;
- * `url` sends the clip elsewhere (a try: POST /api/speech/try/listen?id=&model=). A try has no live words, for it hears with the model
- * it tries, unless that is this computer (`here`): then its words come as in the chat, from this computer or not at all. */
+ * `url` sends the clip elsewhere (a try: POST /api/speech/try/listen); with `here` its words come as in the chat while he speaks, or not at all. */
 export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive, here = false }: { onText: (text: string) => void; maxMs?: number; onHeard?: (h: MicHeard) => void; url?: string; onLive?: (text: string) => void; here?: boolean }) {
   const [state, setState] = useState<MicState>("idle");
   const [elapsed, setElapsed] = useState(0);
@@ -281,7 +282,7 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive, here 
     const chunks: Blob[] = [];
     const started = Date.now();
     const cur = { r, stream, started, stopped: null as number | null, keep: true, timers: [] as ReturnType<typeof setInterval>[], level: watchLevel(stream, started, (vad) => live?.hear(vad)) };
-    // Live words: through our host when the owner chose them, else the browser's recognition, else (missing, failing or hearing nothing) the audio so far through the transcribe route.
+    // Live words: as he speaks, else (failing or hearing nothing) the audio so far through the transcribe route. Both on this computer.
     // A try has nobody to fall back on: when this computer can't write them, the text comes after Stop, and that is no news.
     const words = relayed && cur.level.source ? liveWordsOn(cur.level.source) : null;
     const live: LivePreview | null = browserLive && (here ? words : true) ? startLivePreview({
@@ -331,6 +332,7 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive, here 
     setElapsed(0);
     setState("recording");
     cur.timers.push(setInterval(() => setElapsed(Date.now() - started), TICK_MS));
+    if (!words) cur.timers.push(setInterval(getReady, WARM_EVERY_MS));
     cur.timers.push(setInterval(() => { if (stopDue(started, Date.now(), maxMs)) stop(true); }, TICK_MS));
   };
 

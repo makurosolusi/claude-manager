@@ -17,11 +17,11 @@ describe("voice replies in the voice menu", () => {
     expect(render({ ...on, on: false })).toContain('aria-label="Voice replies: off"');
   });
 
-  test("on without the speech key: a calm line with a link to the key field, and it can still be turned off", () => {
+  test("on while voice doesn't work here yet: a calm line with a link to the Voice page, and it can still be turned off", () => {
     const html = render({ ...on, ready: false, why: "add the speech key in Settings" }, VOICE_KEY_HREF);
     expect(html).toContain(`href="${VOICE_KEY_HREF}"`);
-    expect(VOICE_KEY_HREF).toBe("#/settings/voice?focus=voice-key");
-    expect(html).toContain("Voice isn&#x27;t set up yet.");
+    expect(VOICE_KEY_HREF).toBe("#/settings/voice");
+    expect(html).toContain("Voice doesn&#x27;t work on this computer yet.");
     expect(html).not.toContain("speech key");
     expect(html).toContain('aria-label="Voice replies: on, once voice is set up"');
   });

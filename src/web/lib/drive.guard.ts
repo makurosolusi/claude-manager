@@ -16,10 +16,7 @@ export const OWNER_ROUTES = [
 export const OWNER_ONLY_KEYS: readonly string[] = [
   "logDetail", "autoUpdate", "claudePath", "notifyCommand", "managerApprovals", "managerApprovalGraceMin", "memoryLatelyHidden", "nodes.escalateAfterMin", "feedbackUrl", "linkPreviews",
   "telegram.enabled", "telegram.kinds", "telegram.quietHours", "telegram.summaryEveryMin", "telegram.managerId", "telegram.screenshots",
-  "telegram.screenshotDirs", "telegram.screenshotDefaults", "telegram.reminders", "telegram.morning", "voice.enabled", "voice.baseUrl", "voice.model",
-  "speech.auto", "speech.listen", "speech.speak", "speech.live", "speech.monthlyCapUsd", "speech.primary.listen", "speech.primary.speak", "speech.models.listen.openai",
-  "speech.models.listen.openrouter", "speech.models.listen.server", "speech.models.speak.openai", "speech.models.speak.openrouter",
-  "speech.voices.openai", "speech.voices.openrouter", "speech.baseUrls.openai", "speech.baseUrls.openrouter", "speech.customOpen",
+  "telegram.screenshotDirs", "telegram.screenshotDefaults", "telegram.reminders", "telegram.morning", "voice.enabled",
   "smart.goOn.afterAdd", "smart.goOn.newDay",
 ];
 

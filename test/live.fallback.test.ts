@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { createServerPreview, LIVE_FALLBACK, liveReason, rateLimited, startLivePreview, type PreviewAnswer } from "../src/web/lib/live.fallback.ts";
-import { createLive, finalWords, type Live, type Recognition } from "../src/web/lib/live.transcript.ts";
+import { finalWords, type Live } from "../src/web/lib/live.transcript.ts";
 import { previewSend, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
-import { LIVE_NOTE } from "../src/web/components/live.preview.row.tsx";
+
+const NONE = "this browser has no speech recognition";
+/** A browser without recognition: it fails at once. */
+const noBrowser: Live = { start: (_onText, onFail) => onFail?.(NONE), stop: () => "" };
 
 // A send that the test answers by hand; every call is kept with the audio it got.
 function manualSend() {
@@ -210,7 +213,7 @@ describe("startLivePreview", () => {
   test("a browser with no recognition goes straight to the server", () => {
     const t = fakeTimers();
     const { calls, send } = manualSend();
-    const live = startLivePreview({ browser: createLive({ ctor: null }), server: serverWith(send), onText: () => {}, onReason: () => {}, timers: t.timers });
+    const live = startLivePreview({ browser: noBrowser, server: serverWith(send), onText: () => {}, onReason: () => {}, timers: t.timers });
     expect(live.mode).toBe("server");
     live.add(new Blob(["a"]));
     t.advance(LIVE_FALLBACK.everyMs);
@@ -221,10 +224,10 @@ describe("startLivePreview", () => {
   test("neither path works: one line in the mic status says why", async () => {
     const t = fakeTimers();
     const reasons: string[] = [];
-    const noServer = startLivePreview({ browser: createLive({ ctor: null }), server: null, onText: () => {}, onReason: (r) => reasons.push(r), timers: t.timers });
+    const noServer = startLivePreview({ browser: noBrowser, server: null, onText: () => {}, onReason: (r) => reasons.push(r), timers: t.timers });
     expect(noServer.mode).toBe("none");
-    expect(reasons).toEqual([liveReason("this browser has no speech recognition")]);
-    const failing = startLivePreview({ browser: createLive({ ctor: null }), server: serverWith(async () => ({ error: "No key.", code: "no-key" })), onText: () => {}, onReason: (r) => reasons.push(r), timers: t.timers });
+    expect(reasons).toEqual([liveReason(NONE)]);
+    const failing = startLivePreview({ browser: noBrowser, server: serverWith(async () => ({ error: "No key.", code: "no-key" })), onText: () => {}, onReason: (r) => reasons.push(r), timers: t.timers });
     failing.add(new Blob(["a"]));
     t.advance(LIVE_FALLBACK.everyMs);
     await flush();
@@ -260,35 +263,9 @@ describe("previewSend", () => {
   });
 });
 
-describe("createLive onFail", () => {
-  class Fake implements Recognition {
-    static made: Fake[] = [];
-    static throwOnStart = false;
-    lang = ""; continuous = false; interimResults = false;
-    onresult: Recognition["onresult"] = null; onerror: Recognition["onerror"] = null; onend: Recognition["onend"] = null;
-    constructor() { Fake.made.push(this); }
-    start() { if (Fake.throwOnStart) throw new Error("boom"); }
-    stop() {}
-  }
-  test("a fatal error is reported once; no-speech is not", () => {
-    Fake.made = []; Fake.throwOnStart = false;
-    const fails: string[] = [];
-    createLive({ ctor: Fake }).start(() => {}, (w) => fails.push(w));
-    Fake.made[0]!.onerror?.({ error: "no-speech" });
-    Fake.made[0]!.onend?.();
-    Fake.made[1]!.onerror?.({ error: "network" });
-    Fake.made[1]!.onerror?.({ error: "network" });
-    expect(fails).toEqual(["the browser's speech recognition failed (network)"]);
-  });
-  test("no recognition, or one that throws on start, is reported", () => {
-    Fake.made = []; Fake.throwOnStart = true;
-    const fails: string[] = [];
-    createLive({ ctor: null }).start(() => {}, (w) => fails.push(w));
-    createLive({ ctor: Fake }).start(() => {}, (w) => fails.push(w));
-    expect(fails).toEqual(["this browser has no speech recognition", "the browser's speech recognition would not start (boom)"]);
-  });
-  test("the Voice page says the fallback uses the listening provider at a small cost", () => {
-    expect(LIVE_NOTE).toContain("listening provider every 3 seconds");
-    expect(LIVE_NOTE).toContain("small extra cost");
-  });
+test("finalWords: the written-down text wins; without it the live words stay, and nothing is nothing", () => {
+  expect(finalWords({ text: " halo dunia " }, "halo dnia")).toBe("halo dunia");
+  expect(finalWords({ error: "x" }, "halo dunia")).toBe("halo dunia");
+  expect(finalWords({ text: "  " }, " halo ")).toBe("halo");
+  expect(finalWords({ error: "x" }, "")).toBeNull();
 });

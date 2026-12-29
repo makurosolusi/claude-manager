@@ -8,7 +8,7 @@ import { languageLabel, languageName, languageOf, languages } from "../src/web/l
 import type { ConfigRowView } from "../src/web/lib/settings.client.ts";
 import { ENTRIES } from "../src/web/lib/settings.registry.ts";
 import type { ModelsAnswer } from "../src/web/lib/speech.models.client.ts";
-import { OPENAI_TTS, ROUTER_TTS, speakAnswer } from "./fixtures/speech/voice.page.fixture.ts";
+import { spoken } from "./fixtures/speech/here.fixture.ts";
 
 // A language is picked from one list by name (T-1000), for the voice and for what managers write in; the code is what is saved.
 
@@ -63,9 +63,8 @@ describe("Settings › General › Managers write to me in", () => {
   });
 });
 
-describe("Settings › Voice › step 3 › Language", () => {
-  const router = speakAnswer("openrouter");
-  const show = (lang: string | null | undefined, owner: string | null | undefined, models: ModelsAnswer | undefined = router) => renderToStaticMarkup(<LanguageRow lang={lang} owner={owner} models={models} disabled={false} onLang={noop} />);
+describe("Settings › Voice › Your voice › Language", () => {
+  const show = (lang: string | null | undefined, owner: string | null | undefined, models: ModelsAnswer | undefined = spoken()) => renderToStaticMarkup(<LanguageRow lang={lang} owner={owner} models={models} disabled={false} onLang={noop} />);
   const closed = (html: string) => html.slice(0, html.indexOf("</summary>"));
 
   test("the first entry names what managers write in, with a way to change that", () => {
@@ -78,17 +77,14 @@ describe("Settings › Voice › step 3 › Language", () => {
     expect(closed(show(undefined, undefined))).toContain("Loading…");
   });
 
-  test("a language other than the managers' is said quietly; one the voice doesn't speak is a warning on the closed line", () => {
+  test("a language other than the managers' is said quietly; one the voices don't speak shows on the closed line", () => {
     expect(show("en", "Indonesian")).toContain("Your managers write in Indonesian; this voice will read it as English.");
-    expect(languageNotes("id", "Bahasa Indonesia", undefined)).toEqual({ quiet: null, warn: null });
-    expect(languageNotes("ja", null, undefined)).toEqual({ quiet: null, warn: null });
+    expect(languageNotes("id", "Bahasa Indonesia", undefined)).toEqual({ quiet: null, missing: null });
+    expect(languageNotes("ja", null, undefined)).toEqual({ quiet: null, missing: null });
     expect(languageNotes(null, "ja", undefined).quiet).toBeNull(); // followed by itself (voice.custom.test.ts)
-    expect(closed(show("ja", "id"))).toContain("speaks Indonesian, not Japanese. Choose another one under Text to speech."); // the voice in use is tagged Indonesian
-    const listed = { ...speakAnswer("openai"), models: [{ ...OPENAI_TTS, languages: ["id", "en"] }] };
-    expect(languageNotes("ja", "id", listed).warn).toBe(`${OPENAI_TTS.name} doesn't list Japanese, so it may read it badly. Choose another voice under Text to speech.`);
-    expect(languageNotes("id", "id", listed).warn).toBeNull();
-    const unknown = { ...speakAnswer("openai"), models: [{ ...OPENAI_TTS, languages: null }] };
-    expect(languageNotes("ja", "id", unknown).warn).toBeNull(); // not known: nothing is claimed
-    expect(ROUTER_TTS.voices.some((v) => v.lang === "id")).toBe(true);
+    expect(closed(show("ja", "id"))).toContain("These voices don&#x27;t speak Japanese, so they may read it badly.");
+    expect(languageNotes("id", "id", spoken()).missing).toBeNull();
+    const unknown = { ...spoken(), models: spoken().models.map((m) => ({ ...m, languages: null })) };
+    expect(languageNotes("ja", "id", unknown).missing).toBeNull(); // not known: nothing is claimed
   });
 });

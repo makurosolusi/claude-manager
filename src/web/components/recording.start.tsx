@@ -5,7 +5,7 @@ import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { RecMark } from "@/components/recording.mark.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { SPEECH_SETTINGS_HREF } from "@/lib/mic.record.ts";
-import { activeRecording, priceLine } from "@/lib/rec.client.ts";
+import { activeRecording } from "@/lib/rec.client.ts";
 import { recorder, useRecorder } from "@/lib/rec.browser.ts";
 import { fmtRecTime } from "@/lib/rec.cut.ts";
 import { boxOf } from "@/lib/rec.place.ts";
@@ -18,27 +18,29 @@ import { whyFailed } from "@/lib/workspace.files.ts";
 const SAY = words(
   {
     tell: "Tell everyone they are being recorded.", keep: "You can use the other pages meanwhile. Keep this tab open.",
-    keyBefore: "The audio is saved. For the text, add an OpenAI or OpenRouter key in ", keyLink: "Settings › Voice", keyAfter: "; it starts by itself then.",
+    writer: "This computer writes the text.",
+    cantBefore: "The audio is saved. This computer can't write its text; ", cantLink: "Settings › Voice", cantAfter: " says why.",
     saving: "Saving the recording", stopTip: "Stop the recording", stop: "Stop", other: "Another recording is running. Finish it first.",
     recordTip: "Record a conversation into a new note", record: "Record", title: "Record a conversation", start: "Start recording",
   },
   {
     tell: "Beri tahu semua orang bahwa mereka direkam.", keep: "Sementara itu Anda bisa memakai halaman lain. Biarkan tab ini terbuka.",
-    keyBefore: "Audionya disimpan. Untuk teksnya, tambahkan kunci OpenAI atau OpenRouter di ", keyLink: "Settings › Voice", keyAfter: "; setelah itu teks dibuat sendiri.",
+    writer: "Komputer ini yang menulis teksnya.",
+    cantBefore: "Audionya disimpan. Komputer ini tidak bisa menulis teksnya; alasannya ada di ", cantLink: "Settings › Voice", cantAfter: ".",
     saving: "Menyimpan rekaman", stopTip: "Hentikan rekaman", stop: "Hentikan", other: "Rekaman lain sedang berjalan. Selesaikan dulu.",
     recordTip: "Rekam percakapan ke catatan baru", record: "Rekam", title: "Rekam percakapan", start: "Mulai merekam",
   },
 );
 
-/** What to know before recording. `price` undefined: not loaded yet. */
+/** What to know before recording. `price` undefined: not loaded yet; null: this computer can't write the text. */
 export function StartFacts({ price, error }: { price: RecPrice | null | undefined; error: string | null }) {
   const t = SAY();
   return (
     <div className="flex flex-col gap-2">
       <p className="font-medium text-foreground">{t.tell}</p>
       <p>{t.keep}</p>
-      {price && <p>{priceLine(price)}</p>}
-      {price === null && <p>{t.keyBefore}<a href={SPEECH_SETTINGS_HREF} className="focus-ring rounded-sm underline underline-offset-2">{t.keyLink}</a>{t.keyAfter}</p>}
+      {price && <p>{t.writer}</p>}
+      {price === null && <p>{t.cantBefore}<a href={SPEECH_SETTINGS_HREF} className="focus-ring rounded-sm underline underline-offset-2">{t.cantLink}</a>{t.cantAfter}</p>}
       {error && <p role="alert" className="text-tone-danger-fg">{recSay(error)}</p>}
     </div>
   );

@@ -30,10 +30,10 @@ describe("marks on the settings pages", () => {
     expect(html(<FlagBadge flag="something-else" />)).not.toContain("<svg");
   });
 
-  test("speech: a recommended voice has the thumb", () => {
-    const card = { key: "a", voiceName: "Ana", model: { id: "m", name: "M" }, recommended: true, inUse: false, usable: true, langs: [], price: null } as never;
-    const out = html(<VoiceCardView card={card} provider="P" preview={{ playingKey: null, loadingKey: null, error: null } as never} write compared={false} compareFull={false} lang="" onUse={noop} onCompare={noop} />);
-    expect(out).toContain("lucide-thumbs-up");
+  test("speech: the voice in use has the check", () => {
+    const mark = (inUse: boolean) => html(<VoiceCardView card={{ key: "a", voice: "F1", name: "Female 1", gender: "female", style: null, inUse } as never} preview={{ state: { playingKey: null, loadingKey: null, error: null } } as never} write busy={false} onUse={noop} />);
+    expect(mark(true)).toContain("lucide-check");
+    expect(mark(false)).not.toContain("lucide-check");
   });
 
   test("remote: each link, forward and report kind has one picture", () => {

@@ -51,14 +51,13 @@ describe("the running recording", () => { // how the recorder looks: web.recordi
 });
 
 describe("before recording", () => {
-  test("tell everyone, and what it costs with the provider that will be used", () => {
-    const out = text(<StartFacts price={{ provider: "OpenRouter", usdPerHour: 0.27 }} error={null} />);
+  test("tell everyone, and who writes the text: this computer, no price", () => {
+    const out = text(<StartFacts price={{ provider: "This computer", usdPerHour: 0 }} error={null} />);
     expect(out).toContain("Tell everyone they are being recorded.");
-    expect(out).toContain("Text costs about $0.27 per hour with OpenRouter.");
-    expect(out).not.toContain("OpenAI");
+    expect(out).toContain("This computer writes the text.");
+    expect(out).not.toContain("$");
   });
-  test("a price nobody knows, and no key: the audio is saved anyway", () => {
-    expect(text(<StartFacts price={{ provider: "My server", usdPerHour: null }} error={null} />)).toContain("The text is written with My server, cost unknown.");
+  test("this computer can't write it: the audio is saved anyway", () => {
     const none = html(<StartFacts price={null} error={null} />);
     expect(none).toContain("The audio is saved.");
     expect(none).toContain("#/settings/voice");
@@ -70,10 +69,10 @@ describe("what the note says about its recording", () => {
     ["running", detail({ state: "recording" }), ["This recording is still running. The text and the summary come after Stop."], [undefined]],
     ["writing", detail({ state: "writing", segs: [seg(1), seg(2, { state: "silent", text: null }), seg(3, { state: "new", text: null })] }), ["Writing the text: 2 of 3 parts"], [undefined]],
     ["summarising", detail({ state: "summarising" }), ["Writing the summary…"], [undefined]],
-    ["no key", detail({ state: "waiting", why: "no-key" }, { price: null }), ["The audio is saved. Add an OpenAI or OpenRouter key in Settings › Voice and the text starts by itself."], [undefined]],
+    ["can't write here", detail({ state: "waiting", why: "no-key" }, { price: null }), ["The audio is saved. This computer can&#x27;t write its text; Settings › Voice says why."], [undefined]],
     ["monthly limit", detail({ state: "waiting", why: "cap" }), ["The audio is saved. The monthly limit for speech is reached, so the text waits."], ["Write it anyway"]],
     ["provider down", detail({ state: "waiting", why: "retry" }), ["The audio is saved. The text could not be written yet; it is tried again every 5 minutes."], ["Try again"]],
-    ["private", detail({ state: "held", why: "private" }), ["This project is private. Writing the text sends the audio to OpenRouter and the text to Claude."], ["Write the text"]],
+    ["private", detail({ state: "held", why: "private" }), ["This project is private. The text is written on this computer, then sent to Claude for the summary."], ["Write the text"]],
     ["failed parts", detail({ segs: [seg(1), seg(2, { state: "failed", text: null }), seg(3, { state: "failed", text: null })] }), ["2 parts could not be written. The audio is saved."], ["Try again"]],
     ["failed summary", detail({ summary: { state: "failed", hash: null, usd: null } }), ["The summary could not be written. The original text is in its tab."], ["Try again"]],
     ["too long", detail({ why: "too-long", summary: { state: "failed", hash: null, usd: null } }), ["The text is too long for a summary. The original text is in its tab."], [undefined]],

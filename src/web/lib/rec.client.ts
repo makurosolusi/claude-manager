@@ -1,11 +1,9 @@
-// The recording routes (/api/recordings, notes.rec.types.ts), and the words for a price.
+// The recording routes (/api/recordings, notes.rec.types.ts).
 import type {
-  RecAction, RecActive, RecActiveResult, RecDetail, RecDropResult, RecErrorCode, RecFixBody, RecFixResult, RecPartQuery, RecPartResult, RecPrice, RecRetryBody, RecStartBody, RecStateResult,
+  RecAction, RecActive, RecActiveResult, RecDetail, RecDropResult, RecErrorCode, RecFixBody, RecFixResult, RecPartQuery, RecPartResult, RecRetryBody, RecStartBody, RecStateResult,
 } from "../../notes/notes.rec.types.ts";
 import { withQuery } from "./api.client.ts";
 import { getSession, loadSession } from "./api.write.ts";
-import { words } from "../../lang/lang.ts";
-import { fmtUsd } from "./format.ts";
 import { ANY_VERSION } from "./notes.client.ts";
 import { apiJson, FilesError } from "./workspace.files.ts";
 
@@ -69,13 +67,3 @@ export async function segmentBlob(note: string, n: number): Promise<Blob> {
   if (!res.ok) throw await refusal("GET", url, res, (await res.json().catch(() => null)) as Record<string, unknown> | null);
   return res.blob();
 }
-
-/** What writing the text costs, before it is written. Null: no provider has a key. */
-export function priceLine(p: RecPrice | null): string | null {
-  if (!p) return null;
-  return p.usdPerHour === null ? PRICE_SAY().unknown(p.provider) : PRICE_SAY().perHour(fmtUsd(p.usdPerHour), p.provider);
-}
-const PRICE_SAY = words(
-  { unknown: (provider: string) => `The text is written with ${provider}, cost unknown.`, perHour: (usd: string, provider: string) => `Text costs about ${usd} per hour with ${provider}.` },
-  { unknown: (provider) => `Teks ditulis dengan ${provider}, biayanya tidak diketahui.`, perHour: (usd, provider) => `Teks berbiaya sekitar ${usd} per jam dengan ${provider}.` },
-);

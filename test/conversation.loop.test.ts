@@ -325,8 +325,9 @@ describe("conversation loop", () => {
     expect(fx.puts).toEqual([{ scope: "web", managerId: M, on: true }, { scope: "web", managerId: M, on: false }]);
   });
 
-  test("no browser recognition: server previews only while the owner speaks, and the final text replaces them (T-811)", async () => {
+  test("no live line here: previews from the host only while the owner speaks, and the final text replaces them (T-811)", async () => {
     resetLiveOptions();
+    fx.liveHere = "ready";
     const live: string[] = [];
     const sent: string[] = [];
     const c = createConversation({ managerId: M, send: async (t) => { sent.push(t); return true; }, working: () => false, onState: () => {}, onNote: () => {}, onLive: (t) => live.push(t) });

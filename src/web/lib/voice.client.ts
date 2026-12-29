@@ -10,11 +10,11 @@ const FORBIDDEN = 403;
 /** Only for a host too old to know the voice verbs; a host whose voice could not start says why instead. */
 export const VOICE_WAITING_TEXT = "Manager voice starts after the next update";
 const KIND_WORDS: Record<string, string> = {
-  auth: "The speech server refused the key",
-  network: "Can't reach the speech server",
-  timeout: "Can't reach the speech server",
-  server: "The speech server had a problem and could not make the voice",
-  format: "The speech server sent something that could not be played",
+  auth: "The voice could not be made",
+  network: "The voice's files could not be fetched",
+  timeout: "The voice took too long",
+  server: "This computer had a problem and could not make the voice",
+  format: "The voice could not be played",
 };
 /** A speech failure in plain words: by its kind when known, else the engine's own text. */
 export const problemWords = (kind: string | null | undefined, text: string): string => (kind ? KIND_WORDS[kind] : undefined) ?? text;
@@ -48,12 +48,12 @@ export interface VoiceStatus {
 }
 export interface VoiceSettings { enabled: boolean; where: VoiceWhere; awayMin: number; maxPerHour: number; whenPresent: boolean; baseUrl: string; model: string; voice: string; lang: string | null; /** Plain words when the saved speech server address can't be used. */ addressProblem?: string | null }
 export interface VoiceView {
-  settings: VoiceSettings; status: VoiceStatus | null; /** A speech server key is in the secret vault (never the key itself). */ keySaved?: boolean;
-  /** Some speaking provider (OpenRouter or the speech server) has a key; missing from older dashboards. */ speakReady?: boolean; hostDown?: true; hostOld?: true;
+  settings: VoiceSettings; status: VoiceStatus | null; /** From older dashboards. */ keySaved?: boolean;
+  /** This computer can speak; missing from older dashboards. */ speakReady?: boolean; hostDown?: true; hostOld?: true;
 }
-/** The voice can speak: any speaking provider has a key (the host falls back to OpenRouter), else the speech server key, else the host's word. */
+/** The voice can speak: this computer's own answer, else (an older dashboard) the host's word. */
 export const canSpeak = (view: VoiceView): boolean => view.speakReady ?? view.keySaved ?? view.status?.token ?? false;
-export const NO_SPEAK_KEY_TEXT = "Paused: add a key for a provider that speaks (OpenRouter or the speech server) in Speech providers.";
+export const NO_SPEAK_KEY_TEXT = "Paused: this computer can't speak yet.";
 export type VoiceKey = keyof VoiceSettings;
 
 const pageToken = async () => (getSession() ?? (await loadSession())).token;
@@ -117,7 +117,6 @@ export function summaryLine(view: VoiceView, hereCanPlay: boolean): { text: stri
   if (!status) return { text: VOICE_WAITING_TEXT, ok: false };
   if (status.running === false) return { text: `Paused: ${status.reason ?? "the voice could not start"}.`, ok: false };
   if (!canSpeak(view)) return { text: NO_SPEAK_KEY_TEXT, ok: false };
-  if (s.addressProblem) return { text: "Paused: fix the speech server address under Speech server.", ok: false };
   if (!s.enabled) return { text: "Off: turn on Speak updates to hear your managers.", ok: false };
   if (status.route === "text") return { text: "Ready. Right now updates stay text (you are here).", ok: true };
   const where = status.route === "browser" ? (hereCanPlay ? "in this browser" : "in a browser tab") : ROUTE_WORDS[status.route];
@@ -135,12 +134,12 @@ export function agoText(at: number | string | null | undefined, now: number): st
   return h < 24 ? `${h} h ago` : `${Math.floor(h / 24)} d ago`;
 }
 
-/** The status lines in plain words: on or off, where it speaks now, last spoken, last problem. `speaks`: some speaking provider has a key (canSpeak). */
+/** The status lines in plain words: on or off, where it speaks now, last spoken, last problem. `speaks`: canSpeak. */
 export function statusLines(s: VoiceStatus, now: number, whenPresent = false, speaks = s.token): { label: string; value: string; bad?: boolean }[] {
   const on = s.enabled && speaks;
   const words = whenPresent ? { ...ROUTE_WORDS, text: PRESENT_TEXT_WORDS } : ROUTE_WORDS;
   return [
-    { label: "Status", value: !s.enabled ? "Off" : speaks ? "On" : "On, but it needs a key for OpenRouter or the speech server" },
+    { label: "Status", value: !s.enabled ? "Off" : speaks ? "On" : "On, but this computer can't speak yet" },
     { label: "Speaks now", value: on ? (words[s.route] ?? words.text) : "nowhere" },
     { label: "Last spoke", value: agoText(s.lastSpokenAt, now) },
     { label: "Last problem", value: s.lastError === null ? "none" : problemWords(s.lastErrorKind, s.lastError), bad: s.lastError !== null },

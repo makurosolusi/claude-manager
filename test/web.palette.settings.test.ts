@@ -21,12 +21,6 @@ test("every setting on this dashboard is found by its own label, linked to its s
 test("the voice entry reads Settings › Voice and its spots are rows of their own", () => {
   expect(settingItems("Spoken updates")[0]).toMatchObject({ label: "Spoken updates", hint: "Settings › Voice", href: "#/settings/voice?focus=voice" });
   expect(settingItems("manager voice")[0]?.href).toBe("#/settings/voice?focus=voice"); // the old name still finds it
-  const server = settingItems("custom server address").find((i) => i.id === "set:speech-providers:voice-server");
-  expect(server).toMatchObject({ label: "Custom server address", hint: "Settings › Voice › Providers", href: "#/settings/voice?focus=voice-server" });
-  expect(settingItems("speech server address").some((i) => i.href === "#/settings/voice?focus=voice-server")).toBe(true); // the old name still finds it
-  for (const [q, spot] of [["whisper", "speech-"], ["tts price", "speech-"], ["voice female", "speech-speak"], ["custom server", "speech-server"]] as const) {
-    expect({ q, href: settingItems(q)[0]?.href }).toEqual({ q, href: expect.stringContaining(`focus=${spot}`) });
-  }
   expect(settingItems("voice female").map((i) => i.href)).toContain("#/settings/voice?focus=speech-voice");
   expect(settingItems("try listening")[0]?.href).toBe("#/settings/voice?focus=speech-try-listen");
   expect(settingItems("try speaking")[0]?.href).toBe("#/settings/voice?focus=speech-try-speak");
@@ -35,10 +29,12 @@ test("the voice entry reads Settings › Voice and its spots are rows of their o
   expect(settingItems("try the mic")[0]?.href).toBe("#/settings/voice?focus=voice-try-mic");
   for (const q of ["test everything", "try the mic"]) expect(settingItems(q)[0]?.hint).toBe("Settings › Voice › Voice status");
   expect(settingItems("Voice status")[0]?.href).toBe("#/settings/voice?focus=voice-status");
-  expect(settingItems("automatic order")[0]?.href).toBe("#/settings/voice?focus=speech-auto");
-  // The page says "Providers"; the old name still finds it.
-  for (const q of ["Providers", "Speech providers"]) expect(settingItems(q)[0]).toMatchObject({ label: "Providers", hint: "Settings › Voice", href: "#/settings/voice?focus=speech-providers" });
-  expect(settingItems("openai key")[0]?.href).toBe("#/settings/voice?focus=speech-openai");
+  expect(settingItems("This computer").find((i) => i.id === "set:speech-providers")).toMatchObject({ label: "This computer", hint: "Settings › Voice", href: "#/settings/voice?focus=speech-providers" });
+  // The services are gone: no dead entry under Voice, and an old link opens the page at its top.
+  for (const q of ["OpenAI", "OpenRouter", "openai key", "custom server address", "automatic order", "tts price"]) {
+    expect({ q, voice: settingItems(q, false).filter((i) => i.href?.startsWith("#/settings/voice")).map((i) => i.label) }).toEqual({ q, voice: [] });
+  }
+  for (const old of ["speech-openai", "speech-openrouter", "speech-server", "speech-listen", "speech-speak", "speech-auto", "voice-key", "voice-server"]) expect({ old, section: focusSection(old) }).toEqual({ old, section: "voice" });
   expect(settingItems("Send voice notes on Telegram").some((i) => i.label === "Send voice notes on Telegram")).toBe(false);
 });
 
@@ -59,7 +55,7 @@ test("page keywords match word by word: scattered letters across tab names are n
 
 test("typos find their targets: spech, speach, telgram", () => {
   expect(ids("spech")).toContain("set:voice");
-  expect(ids("spech")).toContain("set:speech-providers:speech-server");
+  expect(ids("spech")).toContain("set:speech-providers");
   expect(ids("speach")).toContain("set:voice");
   expect(ids("telgram")[0]).toBe("set:telegram");
   expect(mergeItems("spech", [], []).some((i) => i.id === "set:voice")).toBe(true);
@@ -120,9 +116,7 @@ test("every Spoken updates spot in the registry has a data-spot on its card (the
   expect(ENTRIES.find((e) => e.id === "voice-status")?.spots?.map((s) => s.id)).toEqual(["voice-test", "voice-try-mic"]);
   for (const id of ["voice-status", "voice-test", "voice-try-mic"]) expect(focusSection(id)).toBe("voice");
   for (const id of ["voice-enabled", "voice-browser"]) expect(html).toContain(`data-spot="${id}"`); // old links still land
-  expect(html).not.toContain('data-spot="voice-key"'); // the one voice-key spot is the Speech providers server row
-  expect(settingItems("Custom server key").filter((i) => i.label === "Custom server key")).toHaveLength(1);
-  expect(settingItems("speech server key")[0]?.href).toBe("#/settings/voice?focus=speech-server"); // the old name still lands
+  expect(html).not.toContain('data-spot="voice-key"');
   expect(focusSection("telegram")).toBe("notifications");
   expect(focusSection("nope")).toBeUndefined();
 });

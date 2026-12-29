@@ -236,10 +236,10 @@ const SAY = words(
     notPlayed: (why: string) => `This part could not be played: ${why}`, notReloaded: (why: string) => `The summary is written, but the note could not be read again: ${why}`,
     time: (pos: string, total: string) => `${pos} of ${total}`, player: "Player", pause: "Pause", play: "Play", position: "Position", speed: "Speed",
     running: "This recording is still running. The text and the summary come after Stop.",
-    heldSend: (provider: string) => `This project is private. Writing the text sends the audio to ${provider} and the text to Claude.`, write: "Write the text",
-    heldNoKey: "This project is private, so nothing was sent. To get the text, first add an OpenAI or OpenRouter key in ", end: ".",
+    heldSend: "This project is private. The text is written on this computer, then sent to Claude for the summary.", write: "Write the text",
+    heldNoKey: "This project is private, so nothing was sent. This computer can't write the text; ", end: " says why.",
     writing: (written: number, parts: number) => `Writing the text: ${written} of ${plural(parts, "part")}`, summarising: "Writing the summary…",
-    noKeyBefore: "The audio is saved. Add an OpenAI or OpenRouter key in ", noKeyAfter: " and the text starts by itself.",
+    noKeyBefore: "The audio is saved. This computer can't write its text; ", noKeyAfter: " says why.",
     cap: "The audio is saved. The monthly limit for speech is reached, so the text waits.", anyway: "Write it anyway",
     later: "The audio is saved. The text could not be written yet; it is tried again every 5 minutes.", retry: "Try again",
     failedKept: (n: number) => `${plural(n, "part")} could not be written. The audio is saved.`, failedGone: (n: number) => `${plural(n, "part")} ${n === 1 ? "has" : "have"} no text, and the audio is deleted.`,
@@ -254,10 +254,10 @@ const SAY = words(
     notPlayed: (why) => `Bagian ini tidak bisa diputar: ${why}`, notReloaded: (why) => `Ringkasan sudah ditulis, tetapi catatan tidak bisa dibaca lagi: ${why}`,
     time: (pos, total) => `${pos} dari ${total}`, player: "Pemutar", pause: "Jeda", play: "Putar", position: "Posisi", speed: "Kecepatan",
     running: "Rekaman ini masih berjalan. Teks dan ringkasan muncul setelah dihentikan.",
-    heldSend: (provider) => `Proyek ini privat. Menulis teks mengirim audio ke ${provider} dan teksnya ke Claude.`, write: "Tulis teks",
-    heldNoKey: "Proyek ini privat, jadi tidak ada yang dikirim. Untuk mendapat teks, tambahkan dulu kunci OpenAI atau OpenRouter di ", end: ".",
+    heldSend: "Proyek ini privat. Teks ditulis di komputer ini, lalu dikirim ke Claude untuk diringkas.", write: "Tulis teks",
+    heldNoKey: "Proyek ini privat, jadi tidak ada yang dikirim. Komputer ini tidak bisa menulis teksnya; alasannya ada di ", end: ".",
     writing: (written, parts) => `Menulis teks: ${fmtInt(written)} dari ${fmtInt(parts)} bagian`, summarising: "Menulis ringkasan…",
-    noKeyBefore: "Audionya disimpan. Tambahkan kunci OpenAI atau OpenRouter di ", noKeyAfter: " dan teks dibuat sendiri.",
+    noKeyBefore: "Audionya disimpan. Komputer ini tidak bisa menulis teksnya; alasannya ada di ", noKeyAfter: ".",
     cap: "Audionya disimpan. Batas bulanan untuk suara sudah tercapai, jadi teksnya menunggu.", anyway: "Tetap tulis",
     later: "Audionya disimpan. Teks belum bisa ditulis; dicoba lagi tiap 5 menit.", retry: "Coba lagi",
     failedKept: (n) => `${fmtInt(n)} bagian tidak bisa ditulis. Audionya disimpan.`, failedGone: (n) => `${fmtInt(n)} bagian tidak punya teks, dan audionya sudah dihapus.`,
@@ -289,7 +289,7 @@ export function noticesOf(d: RecDetail): Notice[] {
   switch (state) {
     case "recording": case "paused": return [{ text: t.running }];
     case "held": return d.price
-      ? [{ text: t.heldSend(d.price.provider), action: { label: t.write, what: "text" } }]
+      ? [{ text: t.heldSend, action: { label: t.write, what: "text" } }]
       : [{ text: <>{t.heldNoKey}{keyLink()}{t.end}</>, action: { label: t.write, what: "text", disabled: true } }];
     case "writing": return [{ work: "hear", text: t.writing(writtenOf(d).written, parts.length) }];
     case "summarising": return [{ work: "write", text: t.summarising }];

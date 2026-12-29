@@ -7,13 +7,13 @@ const SAY = words(
     listening: "Listening", hearing: "Hearing you", transcribing: "Writing down", sending: "Sending", waking: "Waking", searching: "Searching data", thinking: "Processing",
     team: "Team at work", speaking: "Speaking", paused: "Paused", error: "Something failed", done: "Done", ready: "Ready, click me",
     wakingName: (name: string) => `Waking ${name}`,
-    notSent: "Couldn't send", errors: "Couldn't hear you", noKeys: "Voice key missing", noListenKey: "Listening key missing", noSpeakKey: "Speaking key missing", unsupported: "Mic unsupported",
+    notSent: "Couldn't send", errors: "Couldn't hear you", noKeys: "No voice here", noListenKey: "Can't listen here", noSpeakKey: "Can't speak here", unsupported: "Mic unsupported",
   },
   {
     listening: "Mendengarkan", hearing: "Mendengar Anda", transcribing: "Menuliskan", sending: "Mengirim", waking: "Membangunkan", searching: "Mencari data", thinking: "Memproses",
     team: "Tim bekerja", speaking: "Berbicara", paused: "Dijeda", error: "Ada yang gagal", done: "Selesai", ready: "Siap, klik saya",
     wakingName: (name) => `Membangunkan ${name}`,
-    notSent: "Gagal mengirim", errors: "Tidak terdengar", noKeys: "Kunci suara belum ada", noListenKey: "Kunci dengar belum ada", noSpeakKey: "Kunci bicara belum ada", unsupported: "Mik tidak didukung",
+    notSent: "Gagal mengirim", errors: "Tidak terdengar", noKeys: "Tanpa suara di sini", noListenKey: "Belum bisa mendengar", noSpeakKey: "Belum bisa bicara", unsupported: "Mik tidak didukung",
   },
 );
 

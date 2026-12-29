@@ -10,29 +10,33 @@ import { CompanionSetting } from "@/components/companion.setting.tsx";
 import { VoiceRows } from "@/components/voice.settings.tsx";
 import { ResponseSpeed } from "@/components/voice.speed.tsx";
 import { StatusLine, VoiceChecks } from "@/components/voice.status.tsx";
-import { ConnectStep } from "@/components/voice.step.connect.tsx";
+import { ConnectStep, OldKeys } from "@/components/voice.step.connect.tsx";
 import { TryStep } from "@/components/voice.step.try.tsx";
 import { Step } from "@/components/voice.step.tsx";
 import { UseStep } from "@/components/voice.step.use.tsx";
 import type { ConfigView } from "@/lib/settings.client.ts";
-import { resetListenCheck, speechError, useSpeech, type SpeechView } from "@/lib/speech.client.ts";
-import { HERE, useFilesWatch } from "@/lib/speech.here.ts";
-import { putChoice, type ChoiceBody } from "@/lib/speech.models.client.ts";
+import { resetListenCheck, useSpeech, type SpeechView } from "@/lib/speech.client.ts";
+import { cantRun, useFilesWatch } from "@/lib/speech.here.ts";
+import { useModels, type ModelsState } from "@/lib/speech.models.client.ts";
 import { useTelegram } from "@/lib/telegram.client.ts";
-import { abilitiesOf, checkSpeech, claimAutoCheck, keyFixes, runChecks, type CheckLine } from "@/lib/voice.abilities.ts";
+import { abilitiesOf, runChecks, type CheckLine } from "@/lib/voice.abilities.ts";
 import { browserVoiceOn, PREF_EVENT, setBrowserVoice, soundBlocked } from "@/lib/voice.browser.ts";
 import { putVoiceSetting, summaryLine, useVoice, type VoiceSettings as Settings, type VoiceView } from "@/lib/voice.client.ts";
 import { getReplies } from "@/lib/voice.replies.ts";
 
-// Settings › Voice: the status line, then three steps (1 Who listens and speaks, 2 Try, 3 Use) and one closed fold with everything else.
-// VoicePage owns the data (GET /api/speech, GET /api/voice, one GET /api/voice/replies; the steps read their models) and the
-// writes; VoiceBody draws it.
+// Settings › Voice: the status line, then three cards (This computer, Your voice, Try it) and one closed fold with everything else.
+// Where nothing runs, only the status line (and old keys still saved). VoicePage owns the data (GET /api/speech and its voices,
+// GET /api/voice, one GET /api/voice/replies) and the writes; VoiceBody draws it.
 
 type Message = { tone: "ok" | "bad"; text: string };
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const hostRunning = (v: VoiceView | undefined) => !!v && !v.hostDown && v.status !== null && v.status.running !== false;
 const canRecord = () => typeof MediaRecorder !== "undefined" && typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
-const session = () => (typeof sessionStorage === "undefined" ? undefined : sessionStorage);
+/** What the owner speaks (ownerLanguage): null = managers follow his messages, undefined = not read yet. */
+const ownerOf = (config: ConfigView | undefined): string | null | undefined => {
+  const row = config?.settings.find((r) => r.key === "ownerLanguage");
+  return !row || row.hidden ? undefined : typeof row.value === "string" ? row.value : null;
+};
 
 /** Chats with spoken replies on, read once; null when the host can't say. */
 function useRepliesOn(): number | null {
@@ -59,7 +63,7 @@ function useBrowserVoice() {
   return { on: browserVoiceOn(), blocked: soundBlocked(), set: setBrowserVoice };
 }
 
-/** Everything that is not one of the three steps, closed. A native <details>, so a link to a row inside opens it. */
+/** Everything that is not one of the three cards, closed. A native <details>, so a link to a row inside opens it. */
 function MoreFold({ children }: { children: ReactNode }) {
   return (
     <details className="group/more">
@@ -79,36 +83,40 @@ export interface VoiceBodyProps {
   write: boolean; config: ConfigView | undefined;
   /** Wraps a section in its `?focus=` anchor (settings.sections.tsx `Whole`). */ Anchor: ComponentType<{ id: string; children: ReactNode }>;
   speech: { view: SpeechView | undefined; error: Error | undefined }; voice: { view: VoiceView | undefined; error: Error | undefined };
-  /** Bumped when the views were read again: the steps then read their models again. */ tick: number; now: number;
+  /** This computer's speaking voices and the one in use. */ voices: ModelsState; now: number;
   checking: boolean; lines: readonly CheckLine[]; message: Message | null;
   telegram: { on: boolean; setUp?: boolean }; repliesOn: number | null; browser: ReturnType<typeof useBrowserVoice>;
-  onTest: () => void; onReload: () => void; onView: (v: SpeechView) => void; /** The settings after a write here. */ onConfig: (c: ConfigView) => void; onChoice: (body: ChoiceBody) => Promise<void>;
+  onTest: () => void; onReload: () => void; onView: (v: SpeechView) => void; /** The settings after a write here. */ onConfig: (c: ConfigView) => void; onVoice: (voice: string) => Promise<void>;
   onSet: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
 }
 
-export function VoiceBody({ write, config, Anchor, speech, voice, tick, now, checking, lines, message, telegram, repliesOn, browser, onTest, onReload, onView, onConfig, onChoice, onSet }: VoiceBodyProps) {
+export function VoiceBody({ write, config, Anchor, speech, voice, voices, now, checking, lines, message, telegram, repliesOn, browser, onTest, onReload, onView, onConfig, onVoice, onSet }: VoiceBodyProps) {
   const view = speech.view;
   const v = voice.view;
+  const owner = ownerOf(config);
+  const status = <Anchor id="voice-status"><StatusLine view={view} lang={owner} error={speech.error} disabled={!write} onRetry={onReload} /></Anchor>;
+  if (view && cantRun(view)) {
+    return <div className="flex flex-col gap-8">{status}<div className="rounded-lg bg-card empty:hidden"><OldKeys keys={view.oldKeys ?? []} disabled={!write} onReload={onReload} /></div></div>;
+  }
   const loading = <p role="status" className="px-4 py-4 text-sm text-muted-foreground">{speech.error ? "Not available until voice loads." : "Loading…"}</p>;
   const abilities = view ? abilitiesOf(view, v, { telegramOn: telegram.on, telegramSetUp: telegram.setUp, repliesOn, canRecord: canRecord(), updatesLine: v ? summaryLine(v, browser.on).text : undefined }) : null;
   return (
     <div className="flex flex-col gap-8">
-      <Anchor id="voice-status"><StatusLine view={view} error={speech.error} disabled={!write} onRetry={onReload} /></Anchor>
+      {status}
       <Anchor id="speech-providers">
-        {view ? <ConnectStep view={view} write={write} checking={checking} now={now} onView={onView} onReload={onReload} />
-          : <Step n={1} title="Who listens and speaks" hint="What turns your voice into text and reads answers aloud.">{loading}</Step>}
+        {view ? <ConnectStep view={view} write={write} onView={onView} onReload={onReload} />
+          : <Step title="This computer" hint="Listens and speaks here. Nothing you say or hear leaves it.">{loading}</Step>}
       </Anchor>
-      <Anchor id="voice-try">
-        {view ? <TryStep view={view} write={write} tick={tick} onChoice={onChoice} /> : <Step n={2} title="Try it" hint="Hear and compare models before you choose.">{loading}</Step>}
-      </Anchor>
-      <Anchor id="voice-use">
-        {view ? <UseStep view={view} write={write} tick={tick} now={now} config={config} lang={v ? v.settings.lang : undefined} onChoice={onChoice} onView={onView} onConfig={onConfig} onReload={onReload} onLang={(lang) => onSet("lang", lang)} />
-          : <Step n={3} title="Use it" hint="What your conversations run on.">{loading}</Step>}
-      </Anchor>
+      {view && (
+        <Anchor id="voice-use">
+          <UseStep view={view} write={write} voices={voices} config={config} lang={v ? v.settings.lang : undefined} owner={owner} onVoice={onVoice} onConfig={onConfig} onReload={onReload} onLang={(lang) => onSet("lang", lang)} />
+        </Anchor>
+      )}
+      {view && <Anchor id="voice-try"><TryStep view={view} write={write} voices={voices.data} /></Anchor>}
       <MoreFold>
         {view && <VoiceChecks view={view} disabled={!write} checking={checking} lines={lines} now={now} onTest={onTest} />}
         <Anchor id="voice-abilities">
-          {abilities && view && <AbilityRows abilities={abilities} disabled={!write} shared={keyFixes(view)} updates={v ? { on: v.settings.enabled, onToggle: () => onSet("enabled", !v.settings.enabled) } : null} />}
+          {abilities && view && <AbilityRows abilities={abilities} disabled={!write} updates={v ? { on: v.settings.enabled, onToggle: () => onSet("enabled", !v.settings.enabled) } : null} />}
         </Anchor>
         <Anchor id="voice-cues"><SoundCues view={config} disabled={!write} /></Anchor>
         <Anchor id="voice-bargein"><BargeInSetting view={config} disabled={!write} /></Anchor>
@@ -132,6 +140,7 @@ export function VoicePage({ write, config, Anchor }: { write: boolean; config: {
   const reload = () => setTick((t) => t + 1);
   const speech = useSpeech(tick);
   const voice = useVoice(tick);
+  const voices = useModels("speak", tick);
   const repliesOn = useRepliesOn();
   const browser = useBrowserVoice();
   const [localSpeech, setLocalSpeech] = useState<SpeechView | null>(null);
@@ -145,7 +154,7 @@ export function VoicePage({ write, config, Anchor }: { write: boolean; config: {
   const tgStatus = useTelegram(0).data?.status; // `telegram.enabled` is on by default, even before a bot exists
 
   const fresh = () => { resetListenCheck(); setLocalSpeech(null); reload(); };
-  /** A write whose answer is the new view: shown at once, then the models are read again (who is used, In use). */
+  /** A write whose answer is the new view: shown at once, then the voices are read again. */
   const onView = (v: SpeechView) => { resetListenCheck(); setLocalSpeech(v); reload(); };
   useFilesWatch(view, setLocalSpeech, () => { resetListenCheck(); reload(); });
   const onSet = <K extends keyof Settings>(key: K, value: Settings[K]) => {
@@ -154,23 +163,14 @@ export function VoicePage({ write, config, Anchor }: { write: boolean; config: {
   const onTest = () => {
     if (!view) return;
     setChecking(true); setLines([]);
-    runChecks(view, hostRunning(voiceView), undefined, setLines).finally(() => { setChecking(false); fresh(); });
+    runChecks(view, hostRunning(voiceView), undefined, setLines, ownerOf(localConfig ?? config.view)).finally(() => { setChecking(false); fresh(); });
   };
-
-  const keyed = !!view?.providers.some((p) => p.keySaved && p.id !== HERE); // the check asks services only
-  useEffect(() => { // the silent check on opening: badges go Checking… → Working with no click
-    if (!write || !keyed || !claimAutoCheck(session(), Date.now())) return;
-    setChecking(true);
-    checkSpeech().then(
-      () => fresh(),
-      (e: unknown) => console.warn(`voice page: the check on opening failed: ${speechError(e)}`),
-    ).finally(() => setChecking(false));
-  }, [write, keyed]); // eslint-disable-line react-hooks/exhaustive-deps -- once the keys are known
+  const onVoice = async (id: string) => { setLocalVoice((await putVoiceSetting("voice", id)).settings); reload(); };
 
   return (
-    <VoiceBody write={write} config={localConfig ?? config.view} Anchor={Anchor} speech={{ view, error: speech.error }} voice={{ view: voiceView, error: voice.error }} tick={tick} now={Date.now()}
+    <VoiceBody write={write} config={localConfig ?? config.view} Anchor={Anchor} speech={{ view, error: speech.error }} voice={{ view: voiceView, error: voice.error }} voices={voices} now={Date.now()}
       checking={checking} lines={lines} message={message} repliesOn={repliesOn} browser={browser}
       telegram={{ on: config.view?.settings.find((r) => r.key === "telegram.enabled")?.value === true, setUp: tgStatus ? tgStatus.tokenState === "ok" && !!tgStatus.owner : undefined }}
-      onTest={onTest} onReload={fresh} onView={onView} onConfig={setLocalConfig} onChoice={(body) => putChoice(body).then(onView)} onSet={onSet} />
+      onTest={onTest} onReload={fresh} onView={onView} onConfig={setLocalConfig} onVoice={onVoice} onSet={onSet} />
   );
 }

@@ -6,17 +6,12 @@ import { TryListen } from "../src/web/components/speech.try.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { resetLiveOptions } from "../src/web/lib/live.options.ts";
 import { resetLiveWords } from "../src/web/lib/live.words.ts";
-import { MIC_SAY, type MicHeard, TRANSCRIBE_PATH, useMic, WARM_PATH } from "../src/web/lib/mic.record.ts";
+import { MIC_SAY, type MicHeard, TRANSCRIBE_PATH, useMic, WARM_EVERY_MS, WARM_PATH } from "../src/web/lib/mic.record.ts";
 import { resetListenCheck } from "../src/web/lib/speech.client.ts";
-import type { SpeechModel } from "../src/web/lib/speech.models.client.ts";
 import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 // A press of the mic from start to text, in the chat and in Settings › Voice › Try it. The real page code runs; the microphone, the
 // recorder, the clip's decoder and our own host are the test's.
-
-const LOCAL: SpeechModel = { id: "local-stt", provider: "local", role: "listen", name: "Listening here", languages: null, voices: [], price: null, source: "builtin" };
-const OPENAI: SpeechModel = { ...LOCAL, id: "whisper-1", provider: "openai", name: "Whisper 1" };
-const name = (id: string) => (id === "local" ? "This computer" : "OpenAI");
 
 /** What happened, in order: "ask" the permission question, "live" the final words asked for, "decode" the clip, and each POST's path. */
 let log: string[] = [];
@@ -86,7 +81,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   [log, sockets, taps, level, stoppedTracks, writes] = [[], [], [], 0, 0, true];
-  settings = [{ key: "ownerLanguage", value: "Indonesian" }, { key: "speech.live", value: "local" }, { key: "speech.livePreview", value: true }];
+  settings = [{ key: "ownerLanguage", value: "Indonesian" },{ key: "speech.livePreview", value: true }];
   warm = () => Response.json({ state: "warming" });
   resetSession(); resetLiveOptions(); resetLiveWords(); resetListenCheck();
 });
@@ -177,10 +172,51 @@ test("left while recording: the mic and the line close and nothing is sent or de
   expect([mic.message, texts, log]).toEqual([MIC_SAY.quiet, [], [WARM_PATH, "ask"]]);
 });
 
-const tryBox = (target: SpeechModel) => draw(createElement(TryListen, { target, name, disabled: false }));
+/** Runs `during` with the 45 s timers in the test's hands; returns them as {run, stopped}. */
+async function warmTimers(during: () => Promise<void>): Promise<{ run: () => void; stopped: () => boolean }[]> {
+  const [set, clear] = [globalThis.setInterval, globalThis.clearInterval];
+  const held: { run: () => void; stopped: () => boolean }[] = [];
+  const ended = new Set<unknown>();
+  globalThis.setInterval = ((fn: () => void, ms: number) => {
+    if (ms !== WARM_EVERY_MS) return set(fn, ms);
+    const id = set(() => {}, 1_000_000);
+    held.push({ run: fn, stopped: () => ended.has(id) });
+    return id;
+  }) as typeof setInterval;
+  globalThis.clearInterval = ((id: never) => { ended.add(id); clear(id); }) as typeof clearInterval;
+  try { await during(); } finally { Object.assign(globalThis, { setInterval: set, clearInterval: clear }); }
+  return held;
+}
 
-test("Try it on this computer: ready from the start, words in the card while he talks, Stop with the time, then the text, how long it took and free", async () => {
-  const box = tryBox(LOCAL);
+test("a long recording without live words asks this computer to stay ready every 45 seconds, until Stop; with live words it needn't", async () => {
+  settings = [{ key: "speech.livePreview", value: false }];
+  const held = await warmTimers(async () => {
+    chat();
+    await record();
+  });
+  expect(held).toHaveLength(1);
+  held[0]!.run(); // 45 s
+  held[0]!.run(); // 90 s
+  await until(() => log.filter((l) => l === WARM_PATH).length === 3, "the two later warm-ups");
+  const { clearInterval: clear } = globalThis;
+  const ended: unknown[] = [];
+  globalThis.clearInterval = ((id: never) => { ended.push(id); clear(id); }) as typeof clearInterval;
+  try {
+    mic.toggle();
+    await until(() => texts.length > 0, "the text");
+  } finally { globalThis.clearInterval = clear; }
+  expect(texts).toEqual(["from the clip"]);
+  expect(ended.length).toBeGreaterThanOrEqual(3); // the clock, the end and the warm-up
+
+  settings = [];
+  resetLiveOptions();
+  expect(await warmTimers(async () => { chat(); await record(); })).toHaveLength(0);
+});
+
+const tryBox = () => draw(createElement(TryListen, { disabled: false }));
+
+test("Try it: ready from the start, words in the card while he talks, Stop with the time, then the text and how long it took", async () => {
+  const box = tryBox();
   await until(() => log.length > 0, "the first warm-up");
   expect(log).toEqual([WARM_PATH]);
   press(box, "Record up to 30 seconds");
@@ -189,13 +225,13 @@ test("Try it on this computer: ready from the start, words in the card while he 
   expect(box.textContent).toContain("“halo”Listening…");
   pressNow(box, /Stop · 0:01/);
   await until(() => box.textContent!.includes("“halo dunia”"), "the text");
-  expect(box.textContent).toMatch(/“halo dunia”This computer · Listening here · 0(?:\.\d)? s · free$/);
+  expect(box.textContent).toMatch(/“halo dunia”This computer · 0(?:\.\d)? s$/);
   expect(log).toEqual([WARM_PATH, WARM_PATH, "ask", "live"]);
 });
 
-test("Try it without live words, or with someone else writing them: the clip goes to this computer, with no word about it", async () => {
-  settings = [{ key: "speech.live", value: "openai" }];
-  const box = tryBox(LOCAL);
+test("Try it with live words off: the clip goes to this computer, with no word about it", async () => {
+  settings = [{ key: "speech.livePreview", value: false }];
+  const box = tryBox();
   press(box, "Record up to 30 seconds");
   await until(() => box.textContent!.includes("Stop · "), "the Stop button");
   await talk();
@@ -204,15 +240,4 @@ test("Try it without live words, or with someone else writing them: the clip goe
   expect(sockets).toHaveLength(0);
   expect(log.slice(-2)).toEqual(["decode", "/api/speech/try/listen"]);
   expect(box.textContent).not.toContain("Live words");
-});
-
-test("Try it with another provider stays as it was: five seconds, no live words, this computer is not asked", async () => {
-  const box = tryBox(OPENAI);
-  press(box, "Record 5 seconds");
-  await until(() => box.textContent!.includes("Listening… 5"), "the recording");
-  await talk();
-  pressNow(box, /Listening… \d/);
-  await until(() => box.textContent!.includes("“from the clip”"), "the text");
-  expect(sockets).toHaveLength(0);
-  expect(log).toEqual(["ask", "decode", "/api/speech/try/listen"]);
 });

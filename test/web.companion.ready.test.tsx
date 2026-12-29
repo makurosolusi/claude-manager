@@ -6,7 +6,7 @@ import { watchVoiceReady } from "../src/web/lib/companion.ready.ts";
 import { balloonOf, BALLOON } from "../src/web/lib/companion.status.ts";
 import { CONV_SAY } from "../src/web/lib/conversation.vad.ts";
 import { resetListenCheck, type SpeechView } from "../src/web/lib/speech.client.ts";
-import { hereView, KEYLESS, LISTEN_BYTES, missing, ready } from "./fixtures/speech/here.fixture.ts";
+import { deafView, hereView, LISTEN_BYTES, missing, ready } from "./fixtures/speech/here.fixture.ts";
 
 const memory = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m }; };
 const g = globalThis as Record<string, unknown>;
@@ -86,9 +86,6 @@ describe("nothing chosen", () => {
 describe("this computer counts only with its files", () => {
   const gone = missing(LISTEN_BYTES);
   const here = ready(LISTEN_BYTES);
-  /** OpenRouter has a key for both roles, the others have none. */
-  const keyed = (status: "ready" | "refused"): SpeechView => ({ ...KEYLESS, listenReady: true, speakReady: true,
-    providers: KEYLESS.providers.map((p) => (p.id === "openrouter" ? { ...p, keySaved: true, status, listen: 0, speak: 0 } : p)) });
   const watch = async (load: () => Promise<Pick<SpeechView, "listenReady" | "speakReady">>) => {
     const opened: boolean[] = [];
     const stop = watchVoiceReady((late) => opened.push(late), load);
@@ -107,13 +104,13 @@ describe("this computer counts only with its files", () => {
     expect(opened).toEqual([true]);
   });
 
-  test("a service with a key opens it, whatever this computer's files are", async () => {
-    const { opened, stop } = await watch(async () => hereView(gone, gone, keyed("ready")));
+  test("a language it can't hear: stays minimized", async () => {
+    const { opened, stop } = await watch(async () => deafView());
     stop();
-    expect(opened).toEqual([false]);
+    expect(opened).toEqual([]);
   });
 
-  test("listening here but speaking missing, no key: stays minimized", async () => {
+  test("listening here but speaking missing: stays minimized", async () => {
     const { opened, stop } = await watch(async () => hereView(here, gone));
     stop();
     expect(opened).toEqual([]);
@@ -123,12 +120,6 @@ describe("this computer counts only with its files", () => {
     const { opened, stop } = await watch(async () => ({ listenReady: true, speakReady: true }));
     stop();
     expect(opened).toEqual([false]);
-  });
-
-  test("a refused key does not make up for missing files", async () => {
-    const { opened, stop } = await watch(async () => hereView(gone, gone, keyed("refused")));
-    stop();
-    expect(opened).toEqual([]);
   });
 });
 
@@ -163,13 +154,13 @@ describe("opening by itself", () => {
 
 describe("opened by hand without voice", () => {
   test.each([CONV_SAY.noKeys, CONV_SAY.noListenKey, CONV_SAY.noSpeakKey])("what is missing comes with Set up voice: %s", (text) => {
-    const html = renderToStaticMarkup(<StatusPill note={{ text, href: "#/settings/voice?focus=speech-openrouter" }} />);
-    expect(html).toContain('href="#/settings/voice?focus=speech-openrouter"');
+    const html = renderToStaticMarkup(<StatusPill note={{ text, href: "#/settings/voice" }} />);
+    expect(html).toContain('href="#/settings/voice"');
     expect(html).toContain(">Set up voice</a>");
   });
 
   test("other notes keep their link", () => {
-    const html = renderToStaticMarkup(<StatusPill note={{ text: "Spoken replies can't start: no.", href: "#/settings/voice?focus=voice-server" }} />);
+    const html = renderToStaticMarkup(<StatusPill note={{ text: "Spoken replies can't start: no.", href: "#/settings/voice?focus=voice-replies" }} />);
     expect(html).toContain("Open Settings › Voice");
   });
 });

@@ -47,7 +47,7 @@ beforeEach(() => {
   nodes = [];
   resetLiveOptions();
   resetLiveWords();
-  fx.settings = [...DEFAULT_SETTINGS, { key: "speech.live", value: "openai" }];
+  fx.liveHere = "ready";
   g.WebSocket = Line;
   g.AudioWorkletNode = Node;
   Object.defineProperty(globalThis, "location", { configurable: true, value: { protocol: "http:", host: "127.0.0.1:4777" } });
@@ -70,7 +70,7 @@ function talk() {
 }
 const writtenDown = () => fx.fetched.filter((u) => u === "/api/speech/transcribe").length;
 
-describe("a conversation with OpenAI's live words", () => {
+describe("a conversation with this computer's live words", () => {
   test("the words show while the owner speaks, their final text is sent once, and the clip is not written down", async () => {
     host.final = "Cek server.";
     const h = talk();
@@ -89,7 +89,6 @@ describe("a conversation with OpenAI's live words", () => {
   const failing: [string, () => void][] = [
     ["the final text is lost", () => { host.dropOnCommit = true; }],
     ["the final text is empty", () => { host.final = ""; }],
-    ["the host refuses (the cap)", () => { host.end = { type: "end", code: "cap", why: "the limit is reached" }; }],
     ["the browser can't hand over the mic", () => { delete g.AudioWorkletNode; }],
   ];
   for (const [name, arrange] of failing) {
@@ -102,26 +101,11 @@ describe("a conversation with OpenAI's live words", () => {
       expect(h.sent).toEqual(["hello there"]);
       expect(writtenDown()).toBeGreaterThanOrEqual(1);
       h.c.stop();
-      if (host.end) {
-        expect(h.notes.filter((n) => n?.includes("the limit is reached"))).toHaveLength(1);
-        expect(lines).toHaveLength(1); // not asked again on the next turn
-      }
     });
   }
 
-  test("this computer writes them: the same, and its failure is not told; the next turns use the browser for a while", async () => {
-    fx.settings = [...DEFAULT_SETTINGS, { key: "speech.live", value: "local" }];
-    fx.liveSource = "local";
-    host.final = "Cek server.";
-    const h = talk();
-    await advance(0);
-    await advance(1_000);
-    fx.level = LOUD; await advance(1_000);
-    fx.level = QUIET; await advance(3_500);
-    expect([h.sent, writtenDown()]).toEqual([["Cek server."], 0]);
-    h.c.stop();
+  test("it could not start: that is not told, and it is not asked again on the next turn", async () => {
     host.end = { type: "end", code: "provider", why: "it could not start" };
-    const before = lines.length;
     const again = talk();
     await advance(0);
     await advance(500);
@@ -129,13 +113,16 @@ describe("a conversation with OpenAI's live words", () => {
     await advance(500);
     await speak();
     expect(again.sent[0]).toBe("hello there");
-    expect(lines).toHaveLength(before + 1); // not asked again on the next turn
+    expect(lines).toHaveLength(1);
     expect(again.notes.filter((n) => n?.includes("Live words are off"))).toEqual([]);
     again.c.stop();
   });
 
-  test("the browser writes them: no line to the host is opened", async () => {
-    fx.settings = [...DEFAULT_SETTINGS, { key: "speech.live", value: "browser" }];
+  test.each([
+    ["switched off", () => { fx.settings = [...DEFAULT_SETTINGS, { key: "speech.livePreview", value: false }]; }],
+    ["not here yet", () => { fx.liveHere = "waiting"; }],
+  ])("live words %s: no line to the host is opened", async (_name, arrange) => {
+    arrange();
     const h = talk();
     await advance(500);
     await speak();

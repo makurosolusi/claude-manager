@@ -1,13 +1,13 @@
 import { useEffect, useRef } from "react";
 import { LISTEN_SETS } from "../../speech/local/local.pins.ts";
-import type { ProviderView, SpeechProviderId, SpeechRole, SpeechView } from "../../speech/speech.types.ts";
-import { getSpeech, orderOf, SPEECH_API, speechError } from "@/lib/speech.client.ts";
-import { usableIn } from "@/lib/speech.gallery.ts";
+import type { ProviderView, SpeechCant, SpeechProviderId, SpeechRole, SpeechView } from "../../speech/speech.types.ts";
+import { languageName } from "@/lib/languages.ts";
+import { getSpeech, SPEECH_API, speechError } from "@/lib/speech.client.ts";
 import { langName } from "@/lib/speech.models.client.ts";
 import { sendJson } from "@/lib/api.write.ts";
 
-// Settings › Voice: what the page says about "This computer" (provider "local"): what it can do, how far its files are, and
-// reading them again while they come. The server leaves it out of the view where it can't run; everything here then says no.
+// Settings › Voice: what the page says about this computer: what it can and can't do, how far its files are, and reading them
+// again while they come.
 
 export const HERE: SpeechProviderId = "local";
 type FileSet = NonNullable<ProviderView["files"]>[SpeechRole];
@@ -17,25 +17,26 @@ const MB = 1_000_000;
 /** How often the page reads the view again while files come. */
 export const FILES_EVERY_MS = 1_000;
 
-export const AUTO_HERE = "Automatic uses a service you connected, and this computer when there is none or it can't.";
-
 /** POST /api/speech/files: starts fetching the files of `role` now. */
 export const postSpeechFiles = (role: SpeechRole) => sendJson<SpeechView>("POST", `${SPEECH_API}/files`, { role }, "*");
 
 export const hereOf = (view: SpeechView): ProviderView | undefined => view.providers.find((p) => p.id === HERE);
 /** This computer can do `role` in the owner's language, once it has its files. */
 export const hereCan = (view: SpeechView, role: SpeechRole): boolean => !!hereOf(view)?.can.includes(role);
-/** It is here and does all it is asked for: a key is only an extra. */
-export const hereDoes = (view: SpeechView): boolean => ROLES.every((r) => hereCan(view, r));
-/** Who is asked first for `role` now: the first one that can be used and wasn't refused. */
-export const firstOf = (view: SpeechView, role: SpeechRole): SpeechProviderId | undefined =>
-  orderOf(view, role).find((id) => usableIn(view, id) && view.providers.find((p) => p.id === id)?.status !== "refused");
+
+/** Why this computer can't do `role`; null = it can (also from an older host, which doesn't say). */
+export const cantOf = (view: SpeechView, role: SpeechRole): SpeechCant | null => (view as Partial<SpeechView>).cant?.[role] ?? null;
+/** Nothing runs on this computer. */
+export const cantRun = (view: SpeechView): boolean => ROLES.every((r) => cantOf(view, r) === "machine");
+export const CANT_RUN = "Voice can't run on this computer. It needs 64-bit macOS, Windows, or Linux with glibc. Text works as always.";
 
 /** "Indonesian, Malay, English, Spanish, Italian and Portuguese" */
 export function heardLanguages(): string {
   const names = Object.keys(LISTEN_SETS).map(langName);
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
+/** `lang`: what the owner speaks, null = not known. */
+export const cantHearLine = (lang: string | null): string => `This computer can't hear ${lang ? languageName(lang) : "your language"} yet. It hears ${heardLanguages()}.`;
 
 export const mb = (bytes: number): number => Math.floor(bytes / MB);
 /** "12 of 34 MB" */
@@ -61,18 +62,15 @@ export function filesTogether(sets: readonly FileSet[]): FileSet | null {
   const why = same.find((f) => f.why)?.why;
   return { state, done: sum("done"), total: sum("total"), ...(why ? { why } : {}) };
 }
-/** The files of what this computer can do, as one. */
-export const filesOf = (p: ProviderView): FileSet | null => filesTogether(p.can.flatMap((r) => (p.files ? [p.files[r]] : [])));
 
 /** Files are on their way: the page keeps reading. */
 export const filesComing = (view: SpeechView): boolean => !!hereOf(view) && ROLES.some((r) => hereCan(view, r) && hereOf(view)!.files?.[r].state === "fetching");
 
-/** What stands behind this computer's name while it is first for `role` but not ready: "getting its files, 12 of 34 MB". "" = ready. */
-export function notYet(view: SpeechView, role: SpeechRole): string {
+/** The files of `role` are not here yet. */
+export const notYet = (view: SpeechView, role: SpeechRole): boolean => {
   const f = hereOf(view)?.files?.[role];
-  if (!f || f.state === "ready") return "";
-  return f.state === "fetching" ? `getting its files, ${gotWords(f)}` : f.state === "missing" ? "its files come by themselves" : "its files could not be fetched";
-}
+  return !!f && f.state !== "ready";
+};
 
 export interface FilesWatch {
   current: () => SpeechView | undefined; read: () => Promise<SpeechView>; hidden: () => boolean;

@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { createElement, StrictMode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { useDraft } from "../src/web/components/speech.role.tsx";
 import { useApi, useApiMany } from "../src/web/lib/api.client.ts";
 import { MAX_ENTRIES, noteWrite, peek, read, resetStore, seed, subscribe, whenFresh } from "../src/web/lib/api.store.ts";
 import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
@@ -117,23 +116,6 @@ describe("in components", () => {
     await settle();
     flushSync(() => a.root.render(both()));
     expect(a.el.textContent).toBe("...;old;");
-  });
-
-  test("an untouched draft follows the saved value, a changed one stays", () => {
-    let type = (_: string) => {};
-    function Field({ saved }: { saved: string }) {
-      const [value, set] = useDraft(saved);
-      type = set;
-      return createElement("i", null, value);
-    }
-    const a = box();
-    const draw = (saved: string) => flushSync(() => a.root.render(createElement(Field, { saved })));
-    draw("old");
-    draw("fresh");
-    expect(a.el.textContent).toBe("fresh");
-    flushSync(() => type("mine"));
-    draw("newer");
-    expect(a.el.textContent).toBe("mine");
   });
 
   test("many URLs: held ones show at once, a failed one is an Error", async () => {

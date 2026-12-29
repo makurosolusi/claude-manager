@@ -25,9 +25,9 @@ describe("Spoken updates settings", () => {
     expect(html).not.toContain("claude-manager");
   });
 
-  test("without a key it says so and points to Speech providers in words; no key row, no link, no command", () => {
+  test("while this computer can't speak it says so in words; no key row, no link, no command", () => {
     const html = render({ settings, status: { ...status, token: false } });
-    expect(html).toContain(NO_SPEAK_KEY_TEXT);
+    expect(html).toContain(NO_SPEAK_KEY_TEXT.replaceAll("'", "&#x27;"));
     expect(html).not.toContain("focus=speech-server");
     expect(html).not.toContain("Add the key in Speech providers");
     expect(html).not.toMatch(/type="password"/);
@@ -86,11 +86,11 @@ describe("Spoken updates settings", () => {
   });
 
   test("speech failures read in plain words by kind", () => {
-    expect(problemWords("auth", "speech server: 401")).toBe("The speech server refused the key");
-    expect(problemWords("network", "x")).toBe("Can't reach the speech server");
-    expect(problemWords("timeout", "x")).toBe("Can't reach the speech server");
+    expect(problemWords("auth", "speech server: 401")).toBe("The voice could not be made");
+    expect(problemWords("network", "x")).toBe("The voice's files could not be fetched");
+    expect(problemWords("timeout", "x")).toBe("The voice took too long");
     expect(problemWords(null, "No speech key is stored yet")).toBe("No speech key is stored yet");
-    expect(statusLines({ ...status, lastError: "speech server: 401", lastErrorKind: "auth" }, NOW).at(-1)).toEqual({ label: "Last problem", value: "The speech server refused the key", bad: true });
+    expect(statusLines({ ...status, lastError: "speech server: 401", lastErrorKind: "auth" }, NOW).at(-1)).toEqual({ label: "Last problem", value: "The voice could not be made", bad: true });
   });
 
   test("the switches are 44 px tap areas on phones, not 20 px checkboxes", () => {

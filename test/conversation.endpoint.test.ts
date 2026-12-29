@@ -45,9 +45,10 @@ describe("the pause that ends the turn", () => {
 });
 
 describe("the conversation loop sends sooner after a finished sentence", () => {
-  /** A conversation with live words from the server preview (no browser recognition in the fakes). */
+  /** A conversation with live words from the host's previews (no line for live words in the fakes). */
   async function talk() {
     resetLiveOptions();
+    fx.liveHere = "ready";
     const sent: string[] = [];
     const pauses: (number | null)[] = [];
     const c = createConversation({ managerId: M, send: async (t) => { sent.push(t); return true; }, working: () => false, onState: () => {},

@@ -9,12 +9,12 @@ import { VOICE_API } from "./voice.client.ts";
 // live `voiceMode` frames. The shapes are defined here, not imported, so the page works against an older host (the chip hides).
 
 export const REPLIES_API = `${VOICE_API}/replies`;
-/** Where voice replies without a speech key send the owner: Settings › Voice › Manager voice, on the key field. */
-export const VOICE_KEY_HREF = "#/settings/voice?focus=voice-key";
-/** The note of a mode that switched itself off, and the one line for a voice that was never set up with its link. */
+/** The page that says why voice can't be used here. */
+export const VOICE_KEY_HREF = "#/settings/voice";
+/** The note of a mode that switched itself off, and the one line for a voice that can't be used here with its link. */
 export const REPLIES_SAY = words(
-  { idle: "Voice replies turned off after a quiet stretch", setupText: "Voice isn't set up yet.", setupLink: "Set up (2 min)" },
-  { idle: "Balasan suara dimatikan setelah lama hening", setupText: "Suara belum disiapkan.", setupLink: "Siapkan (2 mnt)" },
+  { idle: "Voice replies turned off after a quiet stretch", setupText: "Voice doesn't work on this computer yet.", setupLink: "See why" },
+  { idle: "Balasan suara dimatikan setelah lama hening", setupText: "Suara belum berfungsi di komputer ini.", setupLink: "Lihat alasannya" },
 );
 const ANY = "*";
 const FORBIDDEN = 403;

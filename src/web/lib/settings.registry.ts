@@ -22,7 +22,7 @@ const SAY = words(
       general: "Appearance, language, privacy and updates.",
       notifications: "How you hear from managers: Telegram, sounds and alerts.",
       messages: "Your managers may talk with people you connected about projects you share; work, files, commands, secrets and money always need your Do it.",
-      voice: "Talk to your managers: the mic, conversation mode, spoken replies and the services behind them.",
+      voice: "Talk to your managers: the mic, conversation mode, spoken replies and the voice they use, all on this computer.",
       managers: "How managers run and recover.",
       budget: "Spend limits and routing.",
       models: "The model behind each tier, kept on the newest unless you pin one.",
@@ -170,50 +170,34 @@ const ALL: readonly SettingEntry[] = [
       { id: "voice-present", label: "Also speak while I'm at the screen", keywords: ["present", "screen", "active"] },
     ] },
   // The status line at the top of Voice and its checks under More voice settings (voice.status.tsx), not under Spoken updates.
-  { id: "voice-status", section: "voice", label: "Voice status", help: "Whether voice works now and what is missing; who hears you, who speaks, this month's cost; test it all or try the mic.", keywords: ["status", "ready", "working", "health"], store: "dashboard", scope: "machine", gate: "local",
+  { id: "voice-status", section: "voice", label: "Voice status", help: "Whether voice works now and what is missing; how fast it hears and speaks; test it all or try the mic.", keywords: ["status", "ready", "working", "health"], store: "dashboard", scope: "machine", gate: "local",
     spots: [
       { id: "voice-test", label: "Test everything", keywords: ["test", "check", "try", "play", "speak", "test voice"] },
       { id: "voice-try-mic", label: "Try the mic", keywords: ["mic", "microphone", "record", "hear", "test mic"] },
     ] },
-  // Voice step 1 Connect: a tab per provider (voice.step.connect.tsx); a link to a spot opens its tab.
-  { id: "speech-providers", section: "voice", label: "Providers", help: "Connect the services that turn your voice into text and speak updates: key, address and a free connection test.", keywords: ["speech providers", "speech", "stt", "tts", "openai", "openrouter", "listen", "mic", "microphone", "talk", "conversation", "transcribe", "connect", "test connection"], store: "config", scope: "machine", gate: "local", covers: ["speech.customOpen", "speech.baseUrls.openai", "speech.baseUrls.openrouter", "voice.baseUrl"], group: "Speech providers",
+  // The three cards of Voice (voice.step.*.tsx). A link to a part that is gone opens the page at its top.
+  { id: "speech-providers", section: "voice", label: "This computer", help: "Voice listens and speaks on this computer: whether its files are here.", keywords: ["speech", "stt", "tts", "listen", "mic", "microphone", "talk", "conversation", "transcribe", "files", "download", "licences"], store: "dashboard", scope: "machine", gate: "local", group: "Voice" },
+  { id: "voice-use", section: "voice", label: "Your voice", help: "The voice your managers speak with, the language it reads in, and your words shown while you speak.", keywords: ["speaking", "tts", "voice", "female", "male", "speak", "language"], store: "config", scope: "machine", gate: "local",
+    covers: ["speech.livePreview", "voice.voice", "voice.lang"], group: "Voice",
     spots: [
-      { id: "speech-openai", label: "OpenAI key (listening and speaking)", keywords: ["openai", "key", "address", "test connection", "whisper", "listen", "speak", "mic", "microphone", "talk", "conversation", "voice note"] },
-      { id: "speech-openrouter", label: "OpenRouter key (listening and speaking)", keywords: ["openrouter", "key", "address", "test connection", "fallback", "listen", "speak"] },
-      { id: "speech-server", label: "Custom server key", keywords: ["custom", "server", "key", "token", "secret", "api", "tts", "speak", "speech server"] },
-      { id: "voice-server", label: "Custom server address", keywords: ["custom", "server", "address", "url", "no key", "openai", "speech server"] },
-    ] },
-  // Step 2 Try (voice.step.try.tsx); a link to a spot switches to its use.
-  { id: "voice-try", section: "voice", label: "Try a voice model", help: "Record a few seconds or type a sentence with any provider's model and voice, with the price first. Trying changes nothing.", keywords: ["try", "compare"], store: "dashboard", scope: "machine", gate: "local", group: "Speech providers",
-    spots: [
-      { id: "speech-try-listen", label: "Try listening", keywords: ["try", "record", "upload", "transcript", "compare", "stt"] },
-      { id: "speech-try-speak", label: "Try speaking", keywords: ["try", "speak", "hear", "sentence", "tts", "play"] },
-    ] },
-  // Step 3 Use (voice.step.use.tsx): one line each; a link opens it.
-  { id: "speech-listen", section: "voice", label: "Speech to text (listens to you)", help: "The provider and model that write down what you say, with their prices.", keywords: ["listening", "stt", "whisper", "transcribe", "model", "price", "listen", "mic"], store: "config", scope: "machine", gate: "local",
-    covers: ["speech.livePreview", "speech.live", "speech.monthlyCapUsd", "speech.primary.listen", "speech.models.listen.openai", "speech.models.listen.openrouter", "speech.models.listen.server"], group: "Speech providers",
-    spots: [
-      { id: "speech-live-cap", label: "Monthly limit for live words", keywords: ["limit", "cap", "cost", "budget", "month", "openai", "live"] },
-      { id: "speech-live", label: "Live words: who writes them while I speak", keywords: ["live", "show words", "browser", "openai", "preview", "realtime", "real time", "words", "text", "dictate", "interim", "while talking", "mic"] },
-      { id: "speech-model-listen", label: "Listening model and price", keywords: ["stt", "whisper", "model", "price", "cost"] },
-    ] },
-  { id: "speech-speak", section: "voice", label: "Text to speech (speaks to you)", help: "The provider, model and voice that speak to you, with their prices and languages.", keywords: ["speaking", "tts", "model", "price", "voice", "female", "male", "speak", "language"], store: "config", scope: "machine", gate: "local",
-    covers: ["speech.primary.speak", "speech.models.speak.openai", "speech.models.speak.openrouter", "speech.voices.openai", "speech.voices.openrouter", "voice.model", "voice.voice", "voice.lang"], group: "Speech providers",
-    spots: [
-      { id: "speech-model-speak", label: "Speaking model and price", keywords: ["tts", "model", "price", "cost"] },
       { id: "speech-voice", label: "Voice (female, male)", keywords: ["voice", "female", "male", "sample", "preview", "tts"] },
       { id: "voice-lang", label: "Spoken language", keywords: ["language", "indonesian", "english", "speak"] },
+      { id: "speech-live", label: "Show words while I speak", keywords: ["live", "show words", "preview", "realtime", "real time", "words", "text", "dictate", "interim", "while talking", "mic"] },
     ] },
-  { id: "speech-auto", section: "voice", label: "Fallback order", help: "Which provider takes over when one fails: automatic, or your own order for listening and speaking.", keywords: ["automatic", "auto", "order", "my order", "priority", "fallback", "first", "if one fails"], store: "config", scope: "machine", gate: "local", covers: ["speech.listen", "speech.speak", "speech.auto"], group: "Speech providers" },
+  { id: "voice-try", section: "voice", label: "Try the voice", help: "Record a few seconds and read what was heard, or type a sentence and hear it. Trying changes nothing.", keywords: ["try"], store: "dashboard", scope: "machine", gate: "local", group: "Voice",
+    spots: [
+      { id: "speech-try-listen", label: "Try listening", keywords: ["try", "record", "upload", "transcript", "stt"] },
+      { id: "speech-try-speak", label: "Try speaking", keywords: ["try", "speak", "hear", "sentence", "tts", "play"] },
+    ] },
   { id: "voice-cues", section: "voice", label: "Sound cues", help: "The short sounds of conversation mode (your turn, sent, paused, listening again): robot bleeps, soft tones or off, for all or one by one.", keywords: ["cue", "beep", "bleep", "ting", "tone", "robot", "soft", "sound", "conversation", "pause", "resume"], store: "config", scope: "machine", gate: "local",
-    covers: ["speech.cues.set", "speech.cues.turn", "speech.cues.sent", "speech.cues.pause", "speech.cues.resume"], group: "Speech providers",
+    covers: ["speech.cues.set", "speech.cues.turn", "speech.cues.sent", "speech.cues.pause", "speech.cues.resume"], group: "Voice",
     spots: [
       { id: "voice-cues-set", label: "Sound cue set (robot, soft, off)", keywords: ["robot", "soft", "off", "beep", "tone", "set"] },
     ] },
   { id: "voice-bargein", section: "voice", label: "Interrupt by talking", help: "In conversation mode the mic stays open while a reply is read out: start talking and the reply stops and listens to you. Space, Esc or a tap on the companion or subtitles also stops it. Works best with earphones or a browser with good echo cancellation.", keywords: ["interrupt", "barge in", "talk over", "cut", "stop reply", "selah", "conversation", "echo"], store: "config", scope: "machine", gate: "local",
-    covers: ["speech.bargeIn"], group: "Speech providers" },
+    covers: ["speech.bargeIn"], group: "Voice" },
   { id: "voice-leave", section: "voice", label: "End conversation when I leave the tab", help: "Off: a conversation keeps reading the reply aloud and listening while you switch to another tab, window or dashboard page. On: switching to another tab or window ends it.", keywords: ["tab", "leave", "background", "hidden", "switch", "conversation", "end", "keep talking"], store: "config", scope: "machine", gate: "local",
-    covers: ["speech.endOnLeave"], group: "Speech providers" },
+    covers: ["speech.endOnLeave"], group: "Voice" },
   { id: "voice-subtitles", section: "voice", label: "Subtitles", help: "While a reply is read out, show it above the message box with the word being spoken lit, and keep the chat on that message. Saved in this browser only.", keywords: ["subtitle", "subtitles", "caption", "captions", "karaoke", "highlight", "read along", "conversation", "spoken reply"], store: "browser", scope: "browser", gate: "none" },
   { id: "voice-companion", section: "voice", label: "Companion", help: "Show your manager as a floating companion on every page: start or stop a conversation from it, and read what it says in its speech bubble. Saved in this browser only.", keywords: ["companion", "avatar", "floating", "mascot", "assistant", "conversation", "speech bubble", "picture in picture"], store: "browser", scope: "browser", gate: "none" },
 

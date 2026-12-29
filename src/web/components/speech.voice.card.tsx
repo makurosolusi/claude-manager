@@ -1,84 +1,35 @@
-import { Check, Lock, Mars, Play, Plus, Square, ThumbsUp, Venus } from "lucide-react";
+import { Check, Mars, Play, Square, Venus } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { focusSpot } from "@/components/voice.abilities.tsx";
 import { cn } from "@/lib/cn.ts";
 import type { VoiceCard } from "@/lib/speech.gallery.ts";
-import { article, langName } from "@/lib/speech.models.client.ts";
 import type { Preview } from "@/lib/speech.preview.play.ts";
 
-// One voice of the gallery: play it in place, see who it is (gender when known, style, languages), and Use or Compare it.
-// Its model, provider and price are in the group header above. A provider without a key dims the card and points to its key.
+// One voice: play it in place, see who it is, and Use it.
 
 const GENDER = { female: { word: "Female", icon: Venus }, male: { word: "Male", icon: Mars } } as const;
-const CHIP = "inline-flex h-5 items-center rounded-full bg-foreground/[0.06] px-2 text-xs text-muted-foreground";
 
-/** "+22 languages" after a shown one, "3 languages" alone. */
-const langCount = (n: number, after: boolean): string => `${after ? "+" : ""}${n} language${n === 1 ? "" : "s"}`;
-
-export function VoiceCardView({ card: c, provider, extra = false, preview, write, compared, compareFull, lang, onUse, onCompare }: {
-  card: VoiceCard;
-  /** This computer speaks without a key: one here is only an extra. */ extra?: boolean;
-  /** The provider's display name ("OpenRouter"). */ provider: string;
-  preview: Preview;
-  write: boolean;
-  compared: boolean;
-  /** The compare tray is full: only removing is possible. */ compareFull: boolean;
-  /** The language filter, shown first among the chips. */ lang: string;
-  onUse: (card: VoiceCard) => void;
-  onCompare: (card: VoiceCard) => void;
-}) {
+export function VoiceCardView({ card: c, preview, write, busy, onUse }: { card: VoiceCard; preview: Preview; write: boolean; /** A choice is being saved. */ busy: boolean; onUse: (card: VoiceCard) => void }) {
   const playing = preview.playingKey === c.key;
   const loading = preview.loadingKey === c.key;
   const error = preview.error?.key === c.key ? preview.error.message : null;
-  const locked = !c.usable;
-  // One language chip: the filter's language, else the only one; the rest as a count with the full list in its title.
-  const shown = c.langs?.includes(lang) && lang ? lang : c.langs?.length === 1 ? c.langs[0]! : null;
-  const rest = (c.langs ?? []).filter((l) => l !== shown);
   const Gender = c.gender ? GENDER[c.gender] : null;
-  const action = playing ? "Stop" : loading ? "Stop loading" : "Play";
   return (
-    <li data-voice={c.key}
-      className={cn("flex min-w-0 flex-col gap-2 rounded-lg bg-card p-3 transition-colors",
-        c.inUse && "bg-tone-info-bg/40", playing && "ring-2 ring-tone-info/40", locked && "bg-muted/30")}>
-      <div className={cn("flex min-w-0 items-start gap-3", locked && "opacity-60")}>
-        <Button type="button" variant={playing ? "default" : "outline"} className="relative size-11 shrink-0 rounded-full p-0" aria-label={`${action} a sample of ${c.name}`}
-          aria-pressed={playing} disabled={locked || !write} onClick={() => preview.play(c)}>
+    <li data-voice={c.voice} className={cn("flex min-w-0 flex-col gap-2 rounded-lg bg-foreground/[0.04] p-3 transition-colors", c.inUse && "bg-tone-info-bg/40", playing && "ring-2 ring-tone-info/40")}>
+      <div className="flex min-w-0 items-center gap-3">
+        <Button type="button" variant={playing ? "default" : "outline"} className="size-11 shrink-0 rounded-full p-0" aria-label={`${playing ? "Stop" : loading ? "Stop loading" : "Play"} a sample of ${c.name}`}
+          aria-pressed={playing} disabled={!write} onClick={() => preview.play(c)}>
           {loading ? <ActMark act="speak" className="text-current" /> : playing ? <Square aria-hidden className="fill-current" /> : <Play aria-hidden className="translate-x-px" />}
         </Button>
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="truncate text-sm font-semibold text-foreground" title={c.voice}>{c.name}</span>
-            {playing && <ActMark act="speak" size={16} />}
-            {c.inUse && <ToneBadge tone="info" icon={Check}>In use</ToneBadge>}
-            {c.recommended && !c.inUse && <ToneBadge tone="success" icon={ThumbsUp}>Recommended</ToneBadge>}
-          </span>
-        </div>
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          <span className="truncate text-sm font-semibold text-foreground">{c.name}</span>
+          {Gender && !c.name.startsWith(Gender.word) && <ToneBadge tone="neutral" icon={Gender.icon}>{Gender.word}</ToneBadge>}
+          {c.style && <ToneBadge tone="neutral" icon={null}>{c.style}</ToneBadge>}
+        </span>
+        {c.inUse ? <ToneBadge tone="info" icon={Check}>In use</ToneBadge>
+          : <Button type="button" size="sm" variant="outline" className="shrink-0 max-sm:min-h-11" disabled={!write || busy} aria-label={`Use ${c.name}`} onClick={() => onUse(c)}>Use</Button>}
       </div>
-      <ul aria-label={`About ${c.name}`} className={cn("flex flex-wrap items-center gap-1", locked && "opacity-60")}>
-        {Gender && <li><ToneBadge tone="neutral" icon={Gender.icon}>{Gender.word}</ToneBadge></li>}
-        {c.style && <li><ToneBadge tone="neutral" icon={null}>{c.style}</ToneBadge></li>}
-        {c.langs === null ? <li className={CHIP}>Many languages</li> : <>
-          {shown && <li className={cn(CHIP, shown === lang && "bg-tone-info-bg text-tone-info-fg")}>{langName(shown)}</li>}
-          {rest.length > 0 && <li className={CHIP} title={c.langs.map(langName).join(", ")}>{langCount(rest.length, !!shown)}</li>}
-        </>}
-      </ul>
-      {locked ? (
-        <p className="mt-auto flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <Lock aria-hidden className="size-3.5" />{extra ? "Another voice? Add a key." : `Add ${article(provider)} ${provider} key to hear it.`}
-          <Button type="button" variant="link" size="sm" className="h-auto px-0 max-sm:min-h-11" onClick={() => void focusSpot(`speech-${c.id}`)}>Add key</Button>
-        </p>
-      ) : (
-        <div className="mt-auto flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" variant={c.inUse ? "secondary" : "outline"} className="max-sm:min-h-11 max-sm:flex-1" disabled={!write || c.inUse}
-            aria-label={c.inUse ? `${c.name} is in use` : `Use ${c.name}`} onClick={() => onUse(c)}>{c.inUse ? "In use" : "Use"}</Button>
-          <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11 max-sm:flex-1" aria-pressed={compared} disabled={!write || (compareFull && !compared)}
-            aria-label={compared ? `Remove ${c.name} from compare` : `Add ${c.name} to compare`} onClick={() => onCompare(c)}>
-            {compared ? <Check aria-hidden /> : <Plus aria-hidden />}{compared ? "Comparing" : "Compare"}
-          </Button>
-        </div>
-      )}
       {error && <p role="alert" className="break-words text-xs text-tone-danger-fg">{error}</p>}
     </li>
   );
