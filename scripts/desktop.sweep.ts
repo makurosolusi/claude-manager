@@ -4,10 +4,11 @@
 // Exit 0: no false success and no false failure; 1: there is one, or the options are wrong; 75: it could not run.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import list from "../native/desktop/sweep/scenes.json" with { type: "json" };
-import { KITS, read, said, summary, told, truth, verdict, type Happened, type Kit, type Result, type Scene } from "./desktop.sweep.judge.ts";
+import { REFUSAL_TEXT } from "../src/desktop/desktop.words.ts";
+import { actedUnasked, KITS, read, said, summary, told, truth, verdict, type Answer, type Happened, type Kit, type Result, type Scene } from "./desktop.sweep.judge.ts";
 
 export const SCENES = list.scenes as Scene[];
 const PAGE = join(import.meta.dir, "..", "native", "desktop", "sweep", "page.html");
@@ -15,14 +16,20 @@ const COULD_NOT_RUN = 75;
 const IDLE_MS = 60_000, ANSWER_MS = 5_000, ENGINE_MS = 90_000, QUIT_MS = 2_000;
 /** How long events may still come after the engine's answer. */
 const LATE_MS = 600, VERY_LATE_MS = 2_000, VERY_LATE = new Set(["button-late", "button-busy"]);
+/** OURS_MS: how long after an engine call its own input may still be counted. LOOK_MS, WAIT_MAX_MS: one wait for a free Mac. */
+const OURS_MS = 150, LOOK_MS = 5_000, WAIT_MAX_MS = 30 * 60_000;
+/** How long the window may try to come to the front by itself. */
+const FRONT_MS = 100;
 const REOPENS = 3, VOIDS = 2;
 
 /** One line of the window. */
 export interface Line { ready?: string; kit?: string; holds?: string | null; front?: boolean; event?: string; value?: string; ms?: number }
-export interface SweepWindow { send(line: object): void; ended: Promise<unknown>; kill(): void }
+export interface SweepWindow { send(line: object): Promise<void>; ended: Promise<unknown>; kill(): void }
 /** All that is not ours to decide. late: it did not end in time and was killed. */
 export interface Outside {
   open(heard: (line: Line) => void): Promise<SweepWindow>;
+  /** Brings the open window to the front from outside: macOS often refuses that to a program another one started. */
+  raise(): Promise<void>;
   engine(args: string[], limitMs: number): Promise<{ code: number | null; out: string; err: string; late?: boolean }>;
   idleMs(): Promise<number>;
   locked(): Promise<boolean>;
@@ -76,6 +83,11 @@ async function openWindow(outside: Outside) {
     else for (const w of waiting) w(line);
   });
   const ended = it.ended.then(() => { gone = true; return null; });
+  const send = async (line: object) => {
+    if (gone) return;
+    // It may have ended a moment ago: that shows as no answer, and must not end the run.
+    try { await it.send(line); } catch (e) { outside.progress(`The test window takes no more lines: ${errorText(e)}`); }
+  };
   return {
     events: () => [...events],
     gone: () => gone,
@@ -84,14 +96,23 @@ async function openWindow(outside: Outside) {
       const wait = (answer: Line) => { if (fits(answer)) resolve(answer); };
       waiting.add(wait);
       try {
-        if (!gone) it.send(line);
+        void send(line);
         return await Promise.race([promise, ended, outside.sleep(ms).then(() => null)]);
       } finally {
         waiting.delete(wait);
       }
     },
+    load(scene: string, kit: Kit) { return this.ask({ scene, kit }, (l) => l.ready === scene && l.kit === kit); },
+    /** The command goes first: with it the window notes whom to give the front back to. */
+    async front(): Promise<boolean> {
+      const asked = this.ask({ cmd: "front" }, (l) => l.front === true).then((l) => l !== null);
+      const alone = await Promise.race([asked, outside.sleep(FRONT_MS).then(() => undefined)]);
+      if (alone !== undefined) return alone;
+      void outside.raise();
+      return asked;
+    },
     async close() {
-      if (!gone) it.send({ cmd: "quit" });
+      void send({ cmd: "quit" });
       await Promise.race([ended, outside.sleep(QUIT_MS)]);
       if (!gone) it.kill();
     },
@@ -103,24 +124,40 @@ type Window = Awaited<ReturnType<typeof openWindow>>;
 class Ended extends Error {}
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-async function busyMac(outside: Outside): Promise<string | null> {
-  if (await outside.locked()) return "The Mac is locked.";
-  const idle = await outside.idleMs();
-  return idle < IDLE_MS ? `This Mac was used ${Math.round(idle / 1000)} s ago; the sweep needs ${IDLE_MS / 1000} s without.` : null;
+const LOCKED = "The Mac is locked.";
+/** ours: when the engine's last call ended. It moves the mouse behind too, and macOS counts that as use: only what came later is the owner's. */
+async function busyMac(outside: Outside, ours = -Infinity): Promise<string | null> {
+  if (await outside.locked()) return LOCKED;
+  const now = outside.now(), idle = await outside.idleMs();
+  if (idle >= IDLE_MS || now - idle <= ours + OURS_MS) return null;
+  return `This Mac was used ${Math.round(idle / 1000)} s ago; the sweep needs ${IDLE_MS / 1000} s without.`;
+}
+
+/** The engine stood back for the owner. A list that never started says so in words only. */
+function forOwner({ run, words }: Answer): boolean {
+  const why = run?.stop?.why;
+  return (["paused", "away"] as const).some((r) => (run ? !!why && "refused" in why && why.refused === r : words.includes(REFUSAL_TEXT[r].split("<")[0]!)));
+}
+
+/** Gives the Mac back and withdraws an open question. */
+async function release(outside: Outside): Promise<void> {
+  const { code, err } = await outside.engine(["desktop", "release"], ENGINE_MS).catch((e: unknown) => ({ code: null, err: errorText(e) }));
+  if (code !== 0) outside.say(`\`claude-manager desktop release\` did not go through: ${err.trim() || `exit ${code}`}`);
 }
 
 async function oneScene({ scene, kit, round }: Job, front: boolean, win: Window, outside: Outside, live: <T>(p: Promise<T>) => Promise<T>): Promise<Result> {
   const result: Result = { scene: scene.id, kit, round, verdict: "no result", events: [], holds: null };
   const none = (why: string): Result => ({ ...result, why: win.gone() ? "the window ended" : why });
-  if (front && !(await live(win.ask({ cmd: "front" }, (l) => l.front === true)))) return none("the window did not come to the front");
-  if (!(await live(win.ask({ scene: scene.id, kit }, (l) => l.ready === scene.id && l.kit === kit)))) return none("the window did not answer");
+  if (front && !(await live(win.front()))) return none("the window did not come to the front");
+  if (!(await live(win.load(scene.id, kit)))) return none("the window did not answer");
 
   const from = outside.now();
   const { code, out, err, late } = await live(outside.engine(["desktop", "do", "--json", ...(front ? [] : ["--behind", list.app]), ...scene.steps], ENGINE_MS));
   result.ms = outside.now() - from;
   result.answer = read(code, out, err);
-  // The dashboard may still be at that list: the next scene must not run into it.
-  if (late) await live(outside.engine(["desktop", "release"], ENGINE_MS));
+  const was = late ? null : told(result.answer);
+  // The dashboard may still be at that list, or the owner be left with a question of a test: the next scene must not run into it.
+  if (late || was === "asked") await live(release(outside));
   await live(outside.sleep(VERY_LATE.has(scene.id) ? VERY_LATE_MS : LATE_MS));
   const state = await live(win.ask({ cmd: "state" }, (l) => l.holds !== undefined));
   result.events = win.events();
@@ -128,13 +165,22 @@ async function oneScene({ scene, kit, round }: Job, front: boolean, win: Window,
   if (!state) return none("the window did not say what it holds");
   result.holds = state.holds ?? null;
 
-  const was = late ? null : told(result.answer);
   if (!was) return none(late ? `the engine did not answer in ${ENGINE_MS / 1000} s` : "the engine gave no answer that can be read");
-  return { ...result, told: was, verdict: verdict(scene, truth(scene, result.events, result.holds), was) };
+  const really = truth(scene, result.events, result.holds);
+  return { ...result, told: was, verdict: verdict(scene, really, was, actedUnasked(result.answer, really, result.events)) };
 }
 
-async function sweep(plan: Plan, outside: Outside): Promise<number> {
+async function sweep(plan: Plan, mac: Outside): Promise<number> {
   const { front } = plan;
+  let ours: number | undefined, raiseFailed = false;
+  const outside: Outside = {
+    ...mac,
+    engine: (args, limitMs) => mac.engine(args, limitMs).finally(() => { ours = mac.now(); }),
+    raise: () => mac.raise().catch((e) => {
+      if (!raiseFailed) mac.say(`The test window could not be brought to the front: ${errorText(e)}`);
+      raiseFailed = true;
+    }),
+  };
   const jobs: Job[] = Array.from({ length: plan.rounds }, (_, i) => [...plan.byKit].flatMap(([kit, scenes]) => scenes.map((scene) => ({ scene, kit, round: i + 1 })))).flat();
   const results = new Map<Job, Result>();
   const at = new Date(outside.now()).toISOString();
@@ -146,21 +192,33 @@ async function sweep(plan: Plan, outside: Outside): Promise<number> {
   const live = <T>(p: Promise<T>) => Promise.race([aborted, p]);
   let win: Window | undefined, reopened = 0, ended: string | undefined;
 
+  /** Until nobody, the engine neither, used the Mac for a while. It looks for the first time after a pause, so that a refusal is not asked for again at once. */
+  const free = async (busy: string) => {
+    const from = outside.now();
+    outside.progress(busy === LOCKED ? `The Mac is locked; the sweep goes on once it is unlocked and unused for ${IDLE_MS / 1000} s.` : `Somebody uses this Mac; the sweep goes on after ${IDLE_MS / 1000} s without.`);
+    for (let why: string | null = busy; why; why = await live(busyMac(outside))) {
+      if (outside.now() - from >= WAIT_MAX_MS) throw new Ended(why);
+      await live(outside.sleep(LOOK_MS));
+    }
+  };
+
   const run = async (these: Job[]): Promise<Job[]> => {
     const again: Job[] = [];
     let voids = 0;
-    for (const job of these) {
-      const fresh = !win || win.gone(), first = !win;
+    for (let i = 0; i < these.length; i++) {
+      const job = these[i]!;
+      const fresh = !win || win.gone();
       if (fresh) {
         if (win && ++reopened > REOPENS) throw new Ended(`The test window ended by itself ${reopened} times.`);
         win = await live(openWindow(outside));
       }
-      // In front the engine's own input counts as use, so only the first look says something.
-      const busy = !front || first ? await live(busyMac(outside)) : null;
-      if (busy) throw new Ended(busy);
+      const busy = await live(busyMac(outside, ours));
+      if (busy) await free(busy);
+      // A program that has just started has no window yet that could come to the front. Without an answer the scene itself says so.
+      if (fresh) await live(win!.load(job.scene.id, job.kit));
       if (fresh && !front) {
         // A program that was never active takes no keys behind.
-        if (!(await live(win!.ask({ cmd: "front" }, (l) => l.front === true)))) outside.say("The test window did not come to the front once: keys behind may not reach it.");
+        if (!(await live(win!.front()))) outside.say("The test window did not come to the front once: keys behind may not reach it.");
         await live(win!.ask({ cmd: "back" }, (l) => l.front === false));
       }
       const before = results.get(job);
@@ -169,7 +227,14 @@ async function sweep(plan: Plan, outside: Outside): Promise<number> {
       outside.progress(`${results.size}/${jobs.length} ${job.scene.id} ${job.kit}: ${result.verdict}`);
       if (result.told !== "void") { voids = 0; continue; }
       again.push(job);
-      if (++voids === VOIDS) throw new Ended(`Somebody uses the Mac, or the engine may not work now: ${said(result.answer!)}`);
+      if (++voids < VOIDS) continue;
+      const answer = result.answer!;
+      const owner = (await live(busyMac(outside, ours))) ?? (forOwner(answer) ? said(answer) : null);
+      if (!owner) throw new Ended(`Somebody uses the Mac, or the engine may not work now: ${said(answer)}`);
+      await free(owner);
+      again.splice(-VOIDS);
+      i -= VOIDS;
+      voids = 0;
     }
     return again;
   };
@@ -183,8 +248,7 @@ async function sweep(plan: Plan, outside: Outside): Promise<number> {
   if (win) {
     if (front) await win.ask({ cmd: "back" }, (l) => l.front === false, QUIT_MS);
     await win.close();
-    const { code, err } = await outside.engine(["desktop", "release"], ENGINE_MS).catch((e: unknown) => ({ code: null, err: errorText(e) }));
-    if (code !== 0) outside.say(`\`claude-manager desktop release\` did not go through: ${err.trim() || `exit ${code}`}`);
+    await release(outside);
   }
 
   const all = [...results.values()];
@@ -244,13 +308,20 @@ function thisMac(signal: AbortSignal, dir: () => string): Outside {
         kill();
       });
       return {
-        send(line) {
-          p.stdin.write(`${JSON.stringify(line)}\n`);
-          void Promise.resolve(p.stdin.flush()).catch((e: Error) => console.error(`test window: it takes no more lines: ${e.message}`));
+        async send(line) {
+          await p.stdin.write(`${JSON.stringify(line)}\n`);
+          await p.stdin.flush();
         },
         ended: Promise.all([p.exited, heardAll]),
         kill,
       };
+    },
+    async raise() {
+      if (!exe) throw new Error("there is no test window yet");
+      const app = resolve(await exe, "../../.."); // <app>/Contents/MacOS/<program>
+      const p = Bun.spawn(["/usr/bin/open", app], { stdin: "ignore", stdout: "ignore", stderr: "pipe" });
+      const [err, code] = await Promise.all([new Response(p.stderr).text(), p.exited]);
+      if (code !== 0) throw new Error(err.trim() || `open ended with ${code}`);
     },
     async engine(args, limitMs) {
       // An interrupted run ends its list; the release after it must still go out.

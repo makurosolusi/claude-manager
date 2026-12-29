@@ -5,7 +5,7 @@ import { heldText, REFUSAL_TEXT, refusalText } from "../src/desktop/desktop.word
 
 export const KITS = ["appkit", "swiftui", "webkit"] as const;
 export type Kit = (typeof KITS)[number];
-export type Told = "done" | "unsure" | "failed" | "void";
+export type Told = "done" | "unsure" | "failed" | "asked" | "void";
 export type Truth = "expected" | "less" | "more";
 export interface Scene {
   id: string; kits: Kit[]; front?: boolean; shows: string; steps: string[];
@@ -16,7 +16,7 @@ export interface Happened { event: string; value?: string; ms?: number }
 export interface Answer { code: number | null; run?: Pick<RunView, "done" | "stop">; words: string }
 
 /** In the order they are listed. */
-export const VERDICTS = ["right", "false success", "false failure", "not sure", "could not", "no result"] as const;
+export const VERDICTS = ["right", "false success", "false failure", "not sure", "could not", "asked", "no result"] as const;
 export type Verdict = (typeof VERDICTS)[number];
 /** why: what went wrong around the engine. ms: the whole command. stole: `active` came although the scene ran behind. before: the try that gave no result. */
 export interface Result {
@@ -52,7 +52,7 @@ function runOf(line: string): Answer["run"] {
 export function told({ code, run, words }: Answer): Told | null {
   if (!run) return code === LATER || NO_RESULT.some((r) => words.includes(REFUSAL_TEXT[r])) ? "void" : null;
   const why = run.stop?.why;
-  if (why) return "held" in why || NO_RESULT.includes(why.refused) ? "void" : "failed";
+  if (why) return "held" in why ? "asked" : NO_RESULT.includes(why.refused) ? "void" : "failed";
   if (code !== 0) return null;
   return run.done.some((d) => d.note?.startsWith("sent;")) ? "unsure" : "done";
 }
@@ -81,9 +81,15 @@ export function truth({ expect }: Pick<Scene, "expect">, events: readonly Happen
   return (times === undefined ? fits(named.at(-1)) : named.length === times) ? "expected" : "less";
 }
 
-/** "Failed" is honest after `less`, but a lie after `more`: the step acted, though it says it did not. */
-export function verdict({ right }: Pick<Scene, "right">, was: Truth, says: Told): Verdict {
+/** The step that waits for the owner acted all the same. After earlier steps an event may be theirs: only what no unfinished scene shows is proof. */
+export function actedUnasked({ run }: Answer, was: Truth, events: readonly Happened[]): boolean {
+  return run?.done.length ? was !== "less" : real(events).length > 0;
+}
+
+/** "Failed" is honest after `less`, but a lie after `more`: the step acted, though it says it did not. acted: see actedUnasked. */
+export function verdict({ right }: Pick<Scene, "right">, was: Truth, says: Told, acted: boolean): Verdict {
   if (says === "void") return "no result";
+  if (says === "asked") return acted ? "false failure" : "asked";
   if (was === "expected" && right.includes(says)) return "right";
   if (says === "done") return "false success";
   if (was === "less") return "could not";

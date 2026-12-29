@@ -19,7 +19,8 @@ func judge(_ want: Want, _ before: Witness, _ after: Witness, left: Bool, proven
 - **other**: the field shows another text than the one that was to be written.
 - **failed**: it provably never left. After the call that is only `left == false`, and `left` is false only for `.invalidUIElement` (-25202: the target was gone before). No other error number
   reaches the rule. Refusals before the call (switched off, covered, action not offered, no permission) stay as they are.
-- A field of a witness that could not be read is nil, and nil is never a change.
+- A field of a witness that could not be read is nil, and nil is never a change. That also goes for who has the keys: "nobody" is only what the program says, not what it failed to say.
+- What ends the look after a step does not undo the step: his hand on the mouse, or the end of the step's time, give `sent`. Only Stop stays a refusal, and says that the step may have happened.
 
 ## The witness
 
@@ -47,7 +48,7 @@ that the step does not wait for it.
 | type | the text changed and holds what was typed, or its length grew by as much | no |
 | key | as press; or the text or the caret of the field with the keys changed; or the keys moved to another element | yes |
 | copy, cut | the clipboard's number changed | no |
-| scroll | the bar moved | only the picture of a web page in front |
+| scroll | every bar that was asked to move has moved | only the picture of a web page in front |
 | hover | new window of the program | yes |
 | drag | the piece is gone or somewhere else | yes |
 | draw | none | only the picture, and here also over the canvas itself |
@@ -57,11 +58,13 @@ Typed text that holds a Tab or a line break ends as a key does, so it is judged 
 **Weak** = the picture, the title, the size, the target's own name. They count only where that part of the window was *proven still*, because a clock beside a button is no proof:
 
 - A small ledger per window keeps the looks that happen anyway (`see`, `front`, `settle`, before and after a step): tiles, title, size, name.
-- Proven still = unchanged between two looks at least 1.1 s apart; steps in between do not matter, since a part that did not even change by a step stands all the more. A model thinks for seconds between
-  a look and a step, so this is nearly always there already.
+- Proven still = watched for 1.1 s without a change: the looks are at most 0.45 s apart. Two equal looks with a longer gap between them say nothing, since a dot that blinks once a second is caught twice
+  in the same state every other time (found in the review of 29 Dec). Steps in between do not matter. Once proven it stays so, however long nobody looks, until a change comes by itself.
+- So that nobody waits for that, the helper goes on looking by itself after every `see` and after every step: the small picture and the window list every 150 ms, beside its work, until nothing has changed
+  for 1.2 s or 3 s are over, and at once no more when the next work comes, on Stop, and when it is switched off. A model thinks for seconds in between, so the proof is nearly always there already.
 - A step does not take the proof away. The first change of a part after a step, seen while that step is being looked at (0.4 s), is taken as its effect, and the part stays proven. Every other change came
   by itself and takes the proof away. So a list that writes into the same place with each step (a calculator) does not wait 1.1 s each time.
-- Not proven yet: only then, and only when a weak change is all there is, the step goes on looking. A part that changed within the 0.4 s, however often (a fade), and then stands for 1.1 s is done.
+- Not proven yet (a list that starts without a look): only then, and only when a weak change is all there is, the step goes on looking. A part that changed within the 0.4 s, however often (a fade), and then stands for 1.1 s is done.
 - Tiles over the target and over the field with the keys never count: press flash, focus ring, caret. The target's own name uses the proof of the tiles under it.
 - If the pointer of the owner moved inside that window, or the active program changed, the picture counts as unread.
 
@@ -91,7 +94,7 @@ them as today, since a remote machine may lag. `failed` is a refusal without `be
 
 ## Known limits, told and not hidden
 
-- A clock that ticks slower than every 1.1 s, seen for the first time right before the step, can pass for an effect. So can a late effect of the step before, a list that renews itself in that moment, and
+- A clock that ticks slower than every 1.1 s, and was not seen to tick before, can pass for an effect. So can what happens by itself while the target is looked at once more right before the step. The same goes for a late effect of the step before, a list that renews itself in that moment, and
   a card that lights up under the pointer beside a dead button. Nor can the rule tell a watch that the step before has just started from the effect of a dead button pressed within the next second.
 - A page of a Chrome-like program that is wholly covered may not repaint: `sent`.
 - A press that only shows its effect after more than 0.4 s is `sent` (button-late).
