@@ -11,6 +11,7 @@ import { desktop } from "../src/server/desktop.broker.ts";
 import { hostStatePath } from "../src/host/host.paths.ts";
 import { realBrokerDeps } from "../src/server/desktop.deps.ts";
 import { askTitle, detailLine } from "../src/server/desktop.say.ts";
+import { actLimitMs } from "../src/server/desktop.step.ts";
 import { askLine, SAY } from "../src/web/lib/desktop.ts";
 import { A, act, ask, B, C, click, makeRig, MIN, moving, NEVER, probeOf, type Rig, see, settle, target, wait, why } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
@@ -340,6 +341,92 @@ test("typing cut off by the owner says how much was typed, and is not repeated",
   expect(r.rig.count("act")).toBe(1);
   expect(r.rig.audits.at(-1)).toMatchObject({ verb: "type", decision: "allow", typed: 7, note: "paused" });
   expect(JSON.stringify([r.rig.audits, logged])).not.toContain("private");
+});
+
+/** A helper that knows the newer fields, such as a repeated or held key. */
+function newRig(): Rig {
+  const r = makeRig();
+  r.rig.on.hello = () => ({ version: "1", grants: { ax: true, screen: true }, speaks: 2 });
+  return r;
+}
+
+const paused = (said: string) => `The owner has the mouse. ${said}Run \`desktop wait\`, then \`desktop see\`.`;
+
+test("a text cut off by the owner after 12 characters says so", async () => {
+  const r = makeRig();
+  r.rig.probe = probeOf("Subject", { target: target("Subject", { role: "AXTextField" }) });
+  const snap = await see(r);
+  r.rig.on.act = () => Promise.reject(new HelperError("paused", "The owner has the mouse.", 12, { began: true }));
+  const got = await act(r, { verb: "type", snap, text: "very private words" });
+  expect(got).toMatchObject({ refused: "paused", typed: 12, message: expect.stringContaining(paused("12 characters were typed. ")) });
+  expect(got).not.toHaveProperty("presses");
+});
+
+test("a key repeat cut off by the owner counts presses, never typed characters, also in the audit", async () => {
+  const r = newRig();
+  const snap = await see(r);
+  r.rig.on.act = () => Promise.reject(new HelperError("paused", "The owner has the mouse.", 7));
+  const got = await act(r, { verb: "key", snap, keys: "down", times: 20 });
+  expect(got).toMatchObject({ refused: "paused", presses: 7, began: true, message: expect.stringContaining(paused("The key was pressed 7 times. ")) });
+  expect(got).not.toHaveProperty("typed");
+  expect(r.rig.audits.at(-1)).toMatchObject({ verb: "key", note: "paused" });
+  expect(r.rig.audits.at(-1)).not.toHaveProperty("typed");
+});
+
+test("a done key repeat answers with presses and no typed", async () => {
+  const r = newRig();
+  const snap = await see(r);
+  r.rig.on.act = () => ({ typed: 5 });
+  expect(await act(r, { verb: "key", snap, keys: "right", times: 5 })).toEqual({ ok: true, presses: 5 });
+  expect(r.rig.audits.at(-1)).not.toHaveProperty("typed");
+});
+
+test("a click or a drag cut off by the owner, or a text before it went out, names no count", async () => {
+  for (const verb of ["click", "drag", "type"] as const) {
+    const r = newRig();
+    if (verb === "type") r.rig.probe = probeOf("Subject", { target: target("Subject", { role: "AXTextField" }) });
+    if (verb === "drag") r.rig.probe = probeOf("Photo", { to: target("Folder") });
+    const snap = await see(r);
+    r.rig.on.act = () => Promise.reject(new HelperError("paused", "The owner has the mouse."));
+    const given: Act = verb === "type" ? { verb, snap, text: "words" } : verb === "drag" ? { verb, snap, at: { ref: 1 }, to: { ref: 1 } } : { verb, snap, at: { ref: 1 } };
+    const got = await act(r, given);
+    expect([verb, got.ok || "held" in got ? "" : got.message]).toEqual([verb, expect.stringContaining(paused(""))]);
+    expect(got).not.toHaveProperty("typed");
+    expect(got).not.toHaveProperty("presses");
+  }
+});
+
+test("a helper that falls silent during a key repeat: the step counts as begun", async () => {
+  const r = newRig();
+  const snap = await see(r);
+  r.rig.on.act = () => Promise.reject(new HelperError("helper", "did not answer", undefined, { began: true }));
+  expect(await act(r, { verb: "key", snap, keys: "down", times: 50 })).toMatchObject({ refused: "helper", began: true, message: expect.stringContaining("stopped answering during the action") });
+});
+
+test("only a step that is meant to last gets a longer limit", async () => {
+  const r = newRig();
+  const snap = await see(r);
+  const at = { ref: 1 };
+  const limit = async (given: Act) => {
+    await act(r, given);
+    return r.rig.calls.findLast((c) => c.m === "act")?.timeoutMs;
+  };
+  expect(await limit({ verb: "key", snap, keys: "right", ms: 10_000 })).toBe(19_000);
+  expect(await limit({ verb: "key", snap, keys: "right", times: 50 })).toBe(13_000);
+  expect(await limit({ verb: "click", snap, at, ms: 10_000 })).toBe(19_000);
+  expect(await limit({ verb: "click", snap, at })).toBe(9_000);
+  r.rig.probe = probeOf("Photo", { to: target("Folder") });
+  expect(await limit({ verb: "drag", snap: await see(r), at, to: at, pauseMs: 5_000 })).toBe(14_000);
+});
+
+// The gate lets only a single click be held, so three held clicks never reach the helper: the sum is checked by itself.
+test("three held clicks add up", () => {
+  expect(actLimitMs({ verb: "click", snap: "s", at: { ref: 1 }, ms: 2_000, count: 3 })).toBe(15_000);
+});
+
+test("type, fill, set and window keep the usual limit", () => {
+  const acts: Act[] = [{ verb: "type", snap: "s", text: "a" }, { verb: "fill", snap: "s", at: { ref: 1 }, text: "a" }, { verb: "set", snap: "s", at: { ref: 1 }, value: "7" }, { verb: "window", snap: "s", op: "min" }];
+  expect(acts.map(actLimitMs)).toEqual([9_000, 9_000, 9_000, 9_000]);
 });
 
 test("a locked Mac: nothing is done, the holder keeps its place, the card comes back after unlocking", async () => {

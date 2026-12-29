@@ -63,9 +63,9 @@ const noWindow = (no: Refusal): boolean => no.refused === "bad-input" && /" has 
  */
 export function restOf(step: Step, why: NotDone, app: string): { step: Step; why: Refusal } | "done" | null {
   if (!("refused" in why) || why.refused !== "away" || !why.began || step.do !== "act") return null;
-  const { act } = step, { typed } = why;
+  const { act } = step, { typed, presses } = why;
   const told = (more: string): Refusal => {
-    const no = refusal("away", { name: app, typed });
+    const no = refusal("away", { name: app, typed, presses });
     return { ...no, message: `${no.message} ${more}` };
   };
   if (act.verb === "fill") return { step, why: told("The rest of the list fills the field anew.") }; // it replaces what is there

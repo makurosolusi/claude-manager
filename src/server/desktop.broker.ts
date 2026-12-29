@@ -4,7 +4,7 @@ import { isNewAct, needsNew, OLD_HELPER, withoutNeeds } from "../desktop/desktop
 import { askKey, detailOf, differing, judge, leansOnAround, nameOf } from "../desktop/desktop.gate.ts";
 import type { DisableResult, EnableResult } from "../desktop/desktop.install.ts";
 import { createLock } from "../desktop/desktop.lock.ts";
-import { type Act, type ActResult, type Agent, type AgentCall, ASK_MS, type Ask, type Box, type DesktopStatus, IDLE_MS, type On, type Probe, QUIET_MS, type Reason, type Risk, type ScreenView, type Snap, SPEAKS, type State, type Target, type Verdict, type Which } from "../desktop/desktop.types.ts";
+import { type Act, type ActResult, type Agent, type AgentCall, ASK_MS, type Ask, type Box, type Count, type DesktopStatus, IDLE_MS, type On, type Probe, QUIET_MS, type Reason, type Risk, type ScreenView, type Snap, SPEAKS, type State, type Target, type Verdict, type Which } from "../desktop/desktop.types.ts";
 import { isVague } from "../desktop/desktop.words.ts";
 import { createAsks } from "./desktop.asks.ts";
 import { createAway, ended } from "./desktop.away.ts";
@@ -13,9 +13,9 @@ import { createLink } from "./desktop.link.ts";
 import { createLive, type Works } from "./desktop.live.ts";
 import { actedIn, askedText, comesAfter, located, mayQuote, shownName, visible } from "./desktop.place.ts";
 import { ANSWER_MS, createRuns } from "./desktop.runs.ts";
-import { allowTitle, askTitle, detailLine, halfDone, lookBehind, refusal, type Refusal, tooOld } from "./desktop.say.ts";
+import { allowTitle, askTitle, detailLine, counted, countOf, halfDone, lookBehind, refusal, type Refusal, tooOld } from "./desktop.say.ts";
 import { createSetup } from "./desktop.setup.ts";
-import { type Acted, type ActOptions, type Mark, pinned, type Turn } from "./desktop.step.ts";
+import { actLimitMs, type Acted, type ActOptions, type Mark, pinned, type Turn } from "./desktop.step.ts";
 
 // Decides whether an agent may use this Mac's mouse and keyboard right now (docs/plans/desktop-build-t2081.md, section 10).
 // Everything is in memory except the Stop. A doubt refuses: nothing here ever lets an action go because a check failed.
@@ -582,6 +582,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const code = err instanceof HelperError ? err.code : "helper";
     const { typed, near, partly, began, answered } = err instanceof HelperError ? err : ({} as Partial<HelperError>);
     const path = act?.verb === "file" ? act.path : undefined;
+    const count = countOf(act?.verb, typed);
     // What the helper says of a `read` may quote the text it was reading.
     if (code === "helper") console.error(`desktop: ${m}: ${path === undefined && m !== "read" ? errorText(err) : code}`);
     const what = path !== undefined && mayQuote(errorText(err), path) ? undefined : errorText(err);
@@ -592,11 +593,11 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (code === "stopped") stop();
     if (code === "away") {
       turn.app = (err as HelperError).app ?? turn.app; // its own name, when no window was found yet
-      return { ...refusal(code, { name: turn.app }), ...(typed === undefined ? {} : { typed }), ...(began ? { began } : {}) };
+      return { ...refusal(code, { name: turn.app }), ...count, ...(began ? { began } : {}) };
     }
     // Only a search looks for a name: here the helper alone knows what is missing, as it does what went wrong when it answers.
     const own = code === "not-found" ? m === "probe" || m === "act" : code === "helper" && answered;
-    return refusal(code, { typed, near: path === undefined ? near : undefined, partly, began, ...(code === "bad-input" ? { what } : {}), ...(own ? { own: what } : {}) });
+    return refusal(code, { ...count, near: path === undefined ? near : undefined, partly, began, ...(code === "bad-input" ? { what } : {}), ...(own ? { own: what } : {}) });
   }
 
   /** From here on this agent waits for its window. Only for a step or call that was refused for it, never for a look of our own. */
@@ -798,7 +799,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if ("end" in goes) return goes.end;
     asks.voidYes(); // this one is spent, any other was for the screen before it
     const log = (typed?: number, note?: Reason) => deps.audit({ verb: whole.verb, decision: "allow", agent, app: actedIn(probe), ...place, ...(typed === undefined ? {} : { typed }), ...(note ? { note } : {}) });
-    let typed: number | undefined;
+    let count: Count = {};
     /** `unseen`: of any part that went out. The rest is of the last one; `other` ends the action at once. */
     let unconfirmed = false, unseen = false, other = false;
     let proof: string | undefined;
@@ -807,7 +808,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     for (let i = 0; i < (send?.parts.length ?? 1); i++) {
       /** Nothing of this part went out, but the parts before it did. */
       const over = (r: Refusal): Refusal => {
-        log(typed, r.refused);
+        log(count.typed, r.refused);
         return i > 0 ? begun(r) : r;
       };
       /** Judges a newer look; what ends the action comes back. */
@@ -832,8 +833,9 @@ export function createDesktopBroker(deps: BrokerDeps) {
           acting = turn;
           try {
             const fields = { act: part(i), expect: probe.hash, ...(goes.lean ? { around: probe.around ?? "" } : {}), ...(send ? { gapMs: send.gapMs } : {}), ...pinned(turn) };
-            const sent = await request<{ typed?: number; outcome?: string; proof?: string; same?: boolean | null; confirmed?: boolean; asks?: unknown }>("act", fields, send?.parts[i]!.timeoutMs);
-            ({ typed, proof } = sent);
+            const sent = await request<{ typed?: number; outcome?: string; proof?: string; same?: boolean | null; confirmed?: boolean; asks?: unknown }>("act", fields, send?.parts[i]!.timeoutMs ?? actLimitMs(part(i)));
+            count = countOf(whole.verb, sent.typed);
+            ({ proof } = sent);
             asked = askedText(sent.asks);
             const { outcome, same } = sent;
             if (outcome !== undefined) { // the helper has judged the step itself; a word not known here is no proof
@@ -848,12 +850,12 @@ export function createDesktopBroker(deps: BrokerDeps) {
             const r = failed("act", err, turn, whole);
             // After a Stop `r` no longer says it: only an answer of the helper itself can say that nothing had begun.
             const silent = err === CUT || !(err instanceof HelperError) || (err.code === "helper" && !err.answered);
-            const sent = silent || err.began || !!r.typed;
+            const sent = silent || err.began || !!(r.typed || r.presses);
             if (sent || r.refused !== "changed") {
               log(r.typed, r.refused);
               if (r.refused === "helper") {
                 forget();
-                if (silent) return { ...halfDone(r.typed), began: true };
+                if (silent) return { ...halfDone(counted(r)), began: true };
               }
               return sent || i > 0 ? begun(r) : r;
             }
@@ -879,20 +881,20 @@ export function createDesktopBroker(deps: BrokerDeps) {
       if (i === 0 && "yes" in goes && goes.yes) yesTitle = probe.title;
       sync();
       if (epoch !== was.epoch) {
-        log(typed);
-        return begun(refusal(blocked() ?? "see-first", { typed }));
+        log(count.typed);
+        return begun(refusal(blocked() ?? "see-first", count));
       }
       lock.touch(agent);
       if (other) {
-        log(typed, "not-as-typed");
-        return begun(refusal("not-as-typed", { typed }));
+        log(count.typed, "not-as-typed");
+        return begun(refusal("not-as-typed", count));
       }
     }
-    log(typed);
+    log(count.typed);
     asks.tellOnce(agent.id); // it went on: an older No is no news any more
     const comes = comesAfter(whole, probe);
     return {
-      ok: true, ...(typed === undefined ? {} : { typed }), ...(unconfirmed ? { unconfirmed: true } : {}), ...(unseen ? { unseen: true } : proof === undefined ? {} : { proof }),
+      ok: true, ...count, ...(unconfirmed ? { unconfirmed: true } : {}), ...(unseen ? { unseen: true } : proof === undefined ? {} : { proof }),
       ...(comes ? { comes } : {}), ...(asked === undefined ? {} : { asks: asked }),
     };
   }

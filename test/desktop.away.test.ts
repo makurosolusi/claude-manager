@@ -308,6 +308,16 @@ test("a step typed to its end before the window went is done, and a cut fill is 
   expect(f.mac.text).toBe("Rina");
 });
 
+test("the window goes during a key repeat: the presses are told and the step is not repeated from its start", async () => {
+  const { r, mac } = textEdit();
+  r.rig.on.hello = () => ({ version: "1", grants: { ax: true, screen: true }, speaks: 2 });
+  r.rig.on.act = () => ((mac.is = "away"), Promise.reject(new HelperError("away", "The window is put away.", 7, { began: true, app: APP })));
+  const got = listOf(await run(r, [act(1, { verb: "key", keys: "down", times: 20 }), click(2)]));
+  expect(got.stop!.why).toMatchObject({ refused: "away", presses: 7, began: true });
+  expect(got.stop!.why).not.toHaveProperty("typed");
+  expect(r.rig.count("act")).toBe(1);
+});
+
 test("case 8: the owner's hand in the window right after it is back: paused with today's words, then it goes on", async () => {
   const { r, mac } = await cut();
   mac.is = "here";

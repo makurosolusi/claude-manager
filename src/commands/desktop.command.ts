@@ -11,7 +11,7 @@ import { badInput, BEHIND_ONLY } from "../desktop/desktop.gate.ts";
 import { lookText, runText, screenText } from "../desktop/desktop.look.ts";
 import { parseSteps, readPlace } from "../desktop/desktop.steps.ts";
 import type { Act, ActResult, Agent, AgentCall, Box, Place, Point, Reason, RunView, ScreenView, Snap } from "../desktop/desktop.types.ts";
-import { heldText, refusalText, SCREEN_DATA_NOTE, unsureText } from "../desktop/desktop.words.ts";
+import { heldText, refusalText, SCREEN_DATA_NOTE, timesText, unsureText } from "../desktop/desktop.words.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
 import { readStdin, StdinTooLargeError } from "./hook.stdin.ts";
@@ -262,7 +262,7 @@ const isLater = (r: NotDone) => "held" in r || (LATER.has(r.refused) && !r.elsew
 
 /** Prints why it did not go and returns the exit code. */
 function printRefusal(r: NotDone, io: DesktopIo): number {
-  io.err("held" in r ? heldText(r.held) : r.message || refusalText(r.refused, { typed: r.typed }));
+  io.err("held" in r ? heldText(r.held) : r.message || refusalText(r.refused, { typed: r.typed, presses: r.presses }));
   return isLater(r) ? LATER_EXIT : 1;
 }
 
@@ -395,9 +395,9 @@ export async function runDesktop(args: string[], io: DesktopIo): Promise<number>
     else io.out(screenText(screen));
     return 0;
   }
-  const { snap, typed, unseen, unconfirmed } = r;
+  const { snap, typed, presses, unseen, unconfirmed } = r;
   const unsure = unsureText(r);
-  const typing = typed === undefined ? "" : `: ${typed} characters typed`;
+  const typing = typed !== undefined ? `: ${typed} characters typed` : presses !== undefined ? `: pressed ${timesText(presses)}` : "";
   if (verb === "release") io.out("Released.");
   else if (snap && parsed.values.json) printJson({ ...saved(snap, agent), ...(unseen && { unseen }), ...(unconfirmed && { unconfirmed }) }, io);
   else {

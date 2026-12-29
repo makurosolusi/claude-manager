@@ -1,5 +1,5 @@
 import { RISKY_RE } from "../browser/browser.gate.ts";
-import type { Ask, Reason, Risk } from "./desktop.types.ts";
+import type { Ask, Count, Reason, Risk } from "./desktop.types.ts";
 
 // The words that make a desktop action risky (English and Indonesian with its prefixes), and the texts an agent reads.
 
@@ -76,14 +76,14 @@ export function riskOf(texts: readonly string[], order: readonly WordRisk[] = RI
 /** True when a text is a bare confirm, or one of RISKY_RE's words that no list above named. */
 export const isOtherRisk = (s: string): boolean => CONFIRM_RE.test(tidy(s)) || RISKY_RE.test(tidy(s));
 
-/** `<name>`, `<n>` and `<typed>` are filled by `refusalText`, which also adds the names near the one looked for; `<what>` is what is wrong with the input. */
+/** `<name>`, `<n>` and `<typed>` (a whole sentence about how far the step got, or nothing) are filled by `refusalText`, which also adds the names near the one looked for; `<what>` is what is wrong with the input. */
 export const REFUSAL_TEXT: Record<Reason, string> = {
   off: "Mouse & keyboard is off. Only the owner can turn it on, on its page in the dashboard.",
   unsupported: "Not available on this computer yet.",
   permission: "macOS turned off a permission. Only the owner can fix it. Do not try another way.",
   locked: "The Mac is locked. Wait; do not wake it.",
   busy: "<name> is using the Mac. You are number <n>.",
-  paused: "The owner has the mouse. <typed> characters were typed. Run `desktop wait`, then `desktop see`.",
+  paused: "The owner has the mouse. <typed>Run `desktop wait`, then `desktop see`.",
   asking: "A question is open. Run `desktop wait`.",
   stopped: "The owner pressed Stop. Do nothing more on the Mac and report.",
   "see-first": "The screen changed. Run `desktop see` and choose again.",
@@ -109,13 +109,23 @@ export const STAYED_TEXT = "It is still there. Wait longer with --for. Run `desk
 export const unsureText = ({ unseen, unconfirmed }: { unseen?: true; unconfirmed?: true }): string | undefined =>
   unseen ? "nothing changed that can be seen" : unconfirmed ? "the program did not confirm it" : undefined;
 
-export interface RefusalValues { name?: string; n?: number; typed?: number; what?: string; near?: { kind: string; name: string }[]; partly?: true }
+export interface RefusalValues extends Count { name?: string; n?: number; what?: string; near?: { kind: string; name: string }[]; partly?: true }
 
 /** One was found, but the window could not be read to its end. */
 const PARTLY = "This window holds too much to be read whole, so there may be another one. Add its kind, or #1 for the first one.";
 
+/** "once", "5 times". */
+export const timesText = (n: number): string => (n === 1 ? "once" : `${n} times`);
+
+/** With the space after it; empty when the step counts nothing. */
+const countText = ({ typed, presses }: Count): string => {
+  if (typed !== undefined) return `${typed} characters were typed. `;
+  if (presses === undefined) return "";
+  return presses === 0 ? "The key was not pressed. " : `The key was pressed ${timesText(presses)}. `;
+};
+
 export function refusalText(reason: Reason, values: RefusalValues = {}): string {
-  const fill = { name: values.name ?? "Another agent", n: values.n ?? 1, typed: values.typed ?? 0, what: values.what ?? "The input is not valid." };
+  const fill = { name: values.name ?? "Another agent", n: values.n ?? 1, typed: countText(values), what: values.what ?? "The input is not valid." };
   const text = reason === "ambiguous" && values.partly ? PARTLY : REFUSAL_TEXT[reason].replace(/<(name|n|typed|what)>/g, (_, key: keyof typeof fill) => String(fill[key]));
   return values.near?.length ? `${text} There is: ${values.near.map((n) => `${n.kind} "${tidy(n.name)}"`).join(", ")}.` : text;
 }

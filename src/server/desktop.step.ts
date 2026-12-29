@@ -4,7 +4,7 @@ import { cut, kindOf } from "../desktop/desktop.look.ts";
 import { orderStrokes } from "../desktop/desktop.order.ts";
 import { pathToStrokes } from "../desktop/desktop.path.ts";
 import { writeRead } from "../desktop/desktop.steps.ts";
-import type { Act, ActResult, Agent, DesktopStatus, DoneStep, For, Front, Kind, Middle, Named, NearBy, Node, On, Opens, Place, Point, ReadAnswer, Reason, Rect, Snap, Spot, Step, Zone } from "../desktop/desktop.types.ts";
+import type { Act, ActResult, Agent, Count, DesktopStatus, DoneStep, For, Front, Kind, Middle, Named, NearBy, Node, On, Opens, Place, Point, ReadAnswer, Reason, Rect, Snap, Spot, Step, Zone } from "../desktop/desktop.types.ts";
 import { plainText, STAYED_TEXT, tidy, unsureText } from "../desktop/desktop.words.ts";
 import { FINDER_ID, SPOTLIGHT_ID } from "../desktop/desktop.zones.ts";
 import { type FoundApp, plainName } from "./desktop.apps.ts";
@@ -54,7 +54,7 @@ export type NotDone = Exclude<ActResult, { ok: true }>;
  * note: it was not needed. unseen: it went out, and the helper saw nothing change. unconfirmed: it went out, and an older helper, which does not look, had no yes of the program.
  * comes: it may bring another program to the front. asks: the question a closing window asks, for the agent only.
  */
-export type Acted = { ok: true; typed?: number; note?: string; unseen?: true; unconfirmed?: true; proof?: string; comes?: Comes; asks?: string } | NotDone;
+export type Acted = ({ ok: true; note?: string; unseen?: true; unconfirmed?: true; proof?: string; comes?: Comes; asks?: string } & Count) | NotDone;
 type Strokes = [number, number][][];
 export type Near = NearBy[];
 export type { Front };
@@ -126,6 +126,15 @@ const PART_MS = 5_000, DRAW_MAX_MS = 60_000;
 const LINE_MAX_MS = 57_000;
 /** An action's own limit in the client, and how much longer than the helper itself we wait for a part. */
 const ACT_MS = 9_000, HELPER_EXTRA_MS = 1_000;
+/** What one more press of a repeated key may take. */
+const KEY_AGAIN_MS = 80;
+/** The limit of an action: a step that is meant to last gets that time on top. A drawing has its own (`ActOptions.send`). */
+export function actLimitMs(act: Act): number {
+  if (act.verb === "click") return ACT_MS + (act.ms ?? 0) * (act.count ?? 1);
+  if (act.verb === "drag") return ACT_MS + (act.pauseMs ?? 0);
+  if (act.verb === "key") return ACT_MS + (act.ms ?? 0) + (act.times ?? 0) * KEY_AGAIN_MS;
+  return ACT_MS;
+}
 const NO_END = "One of the two ends of the drag is not there. Look at both places with `desktop see --in`.";
 const MIXED_DRAG = "Give both ends of a drag by name, or both by number or pixel.";
 /** What the thing a step names has to take; a drag and a scroll go anywhere. */

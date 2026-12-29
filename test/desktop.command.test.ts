@@ -191,6 +191,15 @@ describe("replies", () => {
     }
   });
 
+  test.each([
+    [{ presses: 5 }, "Done: pressed 5 times."], [{ presses: 1 }, "Done: pressed once."],
+    [{ presses: 5, unseen: true }, "Sent: pressed 5 times; nothing changed that can be seen."],
+  ] as [Partial<Extract<ActResult, { ok: true }>>, string][])("a key that answers %j says %j, also with --json", async (fields, said) => {
+    const f = fake([{ ok: true, ...fields }]);
+    expect(await runDesktop(["key", "right", "--snap", "s1", "--json"], f.io)).toBe(0);
+    expect([f.out, f.err]).toEqual([[said], []]);
+  });
+
   test("an action that nothing proves, with a look: its line comes first; as JSON the look carries the field", async () => {
     const f = fake([{ ok: true, snap, unseen: true }]);
     expect(await runDesktop(["click", "1", "--snap", "s1"], f.io)).toBe(0);

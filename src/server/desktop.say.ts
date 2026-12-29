@@ -1,5 +1,5 @@
 import { cut, NAME_CUT } from "../desktop/desktop.look.ts";
-import type { Act, ActResult, Ask, AskDetail, Reason } from "../desktop/desktop.types.ts";
+import type { Act, ActResult, Ask, AskDetail, Count, Reason } from "../desktop/desktop.types.ts";
 import { refusalText, type RefusalValues, tidy } from "../desktop/desktop.words.ts";
 import { type Lang, words } from "../lang/lang.ts";
 
@@ -53,22 +53,27 @@ const NEXT: Partial<Record<Reason, string>> = {
 
 export type Refusal = Extract<ActResult, { refused: Reason }>;
 
+/** The helper says `typed` for the presses of a key too. */
+export const countOf = (verb: Act["verb"] | undefined, n: number | undefined): Count => (n === undefined ? {} : verb === "key" ? { presses: n } : { typed: n });
+/** Only the counts that are there, out of whatever holds them. */
+export const counted = ({ typed, presses }: Count): Count => ({ ...(typed === undefined ? {} : { typed }), ...(presses === undefined ? {} : { presses }) });
+
 /** `near` is told in the message. `own`: the helper's sentence, which says more than the shared one. After a helper's failure with something begun nobody is told to try again. */
 export function refusal(reason: Reason, values: RefusalValues & { began?: true; own?: string } = {}): Refusal {
-  const next = reason === "helper" && (values.began || values.typed) ? undefined : NEXT[reason];
+  const next = reason === "helper" && (values.began || values.typed || values.presses) ? undefined : NEXT[reason];
   const message = [values.own ?? refusalText(reason, values), next].filter(Boolean).join(" ");
-  return { ok: false, refused: reason, message, ...(values.typed === undefined ? {} : { typed: values.typed }), ...(values.began ? { began: true } : {}) };
+  return { ok: false, refused: reason, message, ...counted(values), ...(values.began ? { began: true } : {}) };
 }
 
 /** The dashboard or the helper does not know what the command sent. Trying again does not help, so the sentence stands alone. */
 export const tooOld = (reason: "helper" | "bad-input", message: string): Refusal => ({ ok: false, refused: reason, message });
 
 /** The helper went silent after the action was sent: "Nothing was done" would be a guess. */
-export const halfDone = (typed?: number): Refusal => ({
+export const halfDone = (count: Count = {}): Refusal => ({
   ok: false,
   refused: "helper",
   message: "The Mouse & keyboard helper stopped answering during the action, so part of it may be done. Run `desktop see` and check before you do anything else.",
-  ...(typed === undefined ? {} : { typed }),
+  ...counted(count),
 });
 
 /** Sentences that send the agent to a command. */

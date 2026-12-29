@@ -116,8 +116,10 @@ export interface RunView { id: string; of: number; done: DoneStep[]; ms: number;
   stop?: { line: number; why: Exclude<ActResult, { ok: true }>; near?: NearBy[] }; left: { line: number; text: string }[]; snap?: Snap;
   /** Of a list behind: its program's name, or the agent's words for it while it was not found. */
   behind?: string }
+/** How far a step got: characters typed, or, for the verb `key`, presses of the key. Never both. */
+export interface Count { typed?: number; presses?: number }
 /** began: a button or key went out. A list that started always answers ok, also when it stopped. unseen, unconfirmed: sent, but nothing proves that it worked (`unsureText`). asks: what the window asks after a `file`, left unanswered. elsewhere: what is `away` is a window the step named, not the one at work: waiting does not bring it. */
-export type ActResult = { ok: true; snap?: Snap; screen?: ScreenView; typed?: number; unseen?: true; unconfirmed?: true; proof?: string; asks?: string; run?: RunView } | { ok: false; held: Ask } | { ok: false; refused: Reason; message: string; typed?: number; began?: true; elsewhere?: true };
+export type ActResult = ({ ok: true; snap?: Snap; screen?: ScreenView; unseen?: true; unconfirmed?: true; proof?: string; asks?: string; run?: RunView } & Count) | { ok: false; held: Ask } | ({ ok: false; refused: Reason; message: string; began?: true; elsewhere?: true } & Count);
 export type Verdict = { go: true } | { ask: Risk; name: string } | { refuse: Reason; what?: string };
 export type State = "unsupported" | "off" | "needs-grant" | "ready" | "working" | "paused" | "asking" | "stopped" | "locked";
 export interface DesktopStatus {

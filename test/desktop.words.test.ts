@@ -44,7 +44,13 @@ describe("riskOf", () => {
 describe("texts", () => {
   test("placeholders are filled; none is left", () => {
     expect(refusalText("busy", { name: "Ana", n: 2 })).toBe("Ana is using the Mac. You are number 2.");
-    expect(refusalText("paused", { typed: 7 })).toContain("7 characters were typed");
+    const paused = (count: Parameters<typeof refusalText>[1]) => refusalText("paused", count);
+    const after = "Run `desktop wait`, then `desktop see`.";
+    expect(paused({ typed: 12 })).toBe(`The owner has the mouse. 12 characters were typed. ${after}`);
+    expect(paused({ presses: 7 })).toBe(`The owner has the mouse. The key was pressed 7 times. ${after}`);
+    expect(paused({ presses: 1 })).toBe(`The owner has the mouse. The key was pressed once. ${after}`);
+    expect(paused({ presses: 0 })).toBe(`The owner has the mouse. The key was not pressed. ${after}`);
+    expect(paused({})).toBe(`The owner has the mouse. ${after}`);
     for (const reason of Object.keys(REFUSAL_TEXT) as (keyof typeof REFUSAL_TEXT)[]) expect(refusalText(reason)).not.toMatch(/<\w+>/);
   });
 

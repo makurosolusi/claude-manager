@@ -726,7 +726,7 @@ test("a program that comes in between the check of the window and the first step
 test("why a list stopped: every text is a sentence, and none sends the agent to a command", () => {
   const near = [{ kind: "button", name: "Edit" }];
   const all = (Object.keys(REFUSAL_TEXT) as Reason[]).flatMap((x) => [refusal(x), refusal(x, { near, typed: 3, what: "Give both ends." })]);
-  const told = [...all, halfDone(), halfDone(3)].flatMap((x) => [x, { ...x, message: `${x.message} Part of it may be done: check first.` }]);
+  const told = [...all, halfDone(), halfDone({ typed: 3 }), halfDone({ presses: 3 })].flatMap((x) => [x, { ...x, message: `${x.message} Part of it may be done: check first.` }]);
   for (const x of told) {
     const { message } = inList(x) as { message: string };
     expect(message).toMatch(/^\S.*[.?]$/);
@@ -1457,10 +1457,10 @@ test("#354 case 8 and 9: wait is about the kept rest, whatever was looked at sin
 test("#354 paused: the look it asks for after the wait is the one behind, in front the plain one", async () => {
   const r = safariRig();
   r.rig.on.act = helperPaused;
-  const text = 'The owner has the mouse. 0 characters were typed. Run `desktop wait`, then `desktop see --behind "Safari"`.';
+  const text = 'The owner has the mouse. Run `desktop wait`, then `desktop see --behind "Safari"`.';
   expect(listOf(await run(r, [press("Name")], { behind: "safari" })).stop!.why).toMatchObject({ refused: "paused", message: text });
   expect(textOf(await lookAt(r, "Safari"))).toBe(text);
-  expect(textOf(await lookAt(r))).toBe("The owner has the mouse. 0 characters were typed. Run `desktop wait`, then `desktop see`.");
+  expect(textOf(await lookAt(r))).toBe("The owner has the mouse. Run `desktop wait`, then `desktop see`.");
 });
 
 test("#354 no rest, an unknown list, no picture: the look named is the one behind after a call behind", async () => {
