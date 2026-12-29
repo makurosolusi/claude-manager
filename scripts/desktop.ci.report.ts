@@ -1,0 +1,63 @@
+// What desktop.ci.ts runs and what it says about it: the jobs, the trailer that chooses them, the table of a run. Pure.
+import { KITS, said, VERDICTS, type Kit, type Result } from "./desktop.sweep.judge.ts";
+
+const PANELS = "panel-open,panel-open-sheet,panel-open-far,panel-open-near,panel-open-kind,panel-save,panel-save-exists,panel-none";
+const PAGE_SCENES = "set-date,set-time,scroll-bottom,scroll-top,scroll-right,scroll-to,scroll-to-up";
+
+/** What the sweep gets, or null for the page test. `times`: as so many separate jobs, each a whole run of its own. */
+export const JOBS: Record<string, { sweep: readonly string[] | null; times: number }> = {
+  panels: { sweep: ["--front", "--rounds", "3", "--only", PANELS], times: 1 },
+  page: { sweep: null, times: 1 },
+  web: { sweep: ["--kit", "webkit", "--rounds", "3", "--only", PAGE_SCENES], times: 1 },
+  behind: { sweep: [], times: 3 },
+  front: { sweep: ["--front"], times: 3 },
+};
+const NAMES = Object.keys(JOBS).join(", ");
+
+const splitUp = (name: string): string[] => {
+  const { times } = JOBS[name]!;
+  return times === 1 ? [name] : Array.from({ length: times }, (_, i) => `${name}-${i + 1}`);
+};
+
+/** The arguments of one job of the matrix ("panels", "front-2"). */
+export function jobOf(id: string): (typeof JOBS)[string] {
+  const name = Object.keys(JOBS).find((n) => splitUp(n).includes(id));
+  if (!name) throw new Error(`There is no job "${id}"; the jobs are ${Object.keys(JOBS).flatMap(splitUp).join(", ")}.`);
+  return JOBS[name]!;
+}
+
+/** The jobs a commit asks for with `Desktop-Jobs: panels web`; all of them without that line. */
+export function planned(message: string): string[] {
+  const lines = [...message.matchAll(/^Desktop-Jobs:(.*)$/gim)];
+  if (!lines.length) return Object.keys(JOBS).flatMap(splitUp);
+  const asked = lines.flatMap((l) => l[1]!.split(/[\s,]+/).filter(Boolean));
+  const unknown = asked.filter((n) => !Object.hasOwn(JOBS, n));
+  if (unknown.length) throw new Error(`Desktop-Jobs names no job "${unknown.join('", "')}"; the jobs are ${NAMES}.`);
+  if (!asked.length) throw new Error(`Desktop-Jobs names no job at all; the jobs are ${NAMES}.`);
+  return Object.keys(JOBS).filter((n) => asked.includes(n)).flatMap(splitUp);
+}
+
+const kitsOf = (results: readonly Result[]): Kit[] => KITS.filter((k) => results.some((r) => r.kit === k));
+
+/** Why a sweep that ended well has measured nothing all the same; null: it has. */
+export function unmeasured(results: readonly Result[]): string | null {
+  if (!results.length) return "the sweep left no results: nothing was measured";
+  const blind = kitsOf(results).filter((k) => results.every((r) => r.kit !== k || r.verdict === "no result"));
+  return blind.length ? `no scene of ${blind.join(", ")} gave a result: nothing was measured there` : null;
+}
+
+/** A backtick or a line break in what a program said would break out of its place. */
+const code = (s: string) => `\`${s.replaceAll("`", "'").replace(/\s+/g, " ").trim()}\``;
+
+/** For the run's page on GitHub. `failed`: why the job is red, when it is not the verdicts that say so. */
+export function report(job: string, results: readonly Result[], failed?: string): string {
+  const row = (cells: readonly (string | number)[]) => `| ${cells.join(" | ")} |`;
+  const text = [`### ${job}`, ""];
+  if (failed) text.push(`**Failed:** ${code(failed)}`, "");
+  if (!results.length) return `${[...text, ...(failed ? [] : ["Passed."])].join("\n")}\n`;
+  text.push(row(["kit", ...VERDICTS]), row(["---", ...VERDICTS.map(() => "---:")]));
+  for (const kit of kitsOf(results)) text.push(row([kit, ...VERDICTS.map((v) => results.filter((r) => r.kit === kit && r.verdict === v).length)]));
+  const rest = VERDICTS.slice(1).flatMap((v) => results.filter((r) => r.verdict === v));
+  if (rest.length) text.push("", ...rest.map((r) => `- **${r.verdict}** ${r.scene} ${r.kit}, round ${r.round}: ${code([r.why, r.answer && `told: ${said(r.answer)}`].filter(Boolean).join("; ") || "nothing was told")}`));
+  return `${text.join("\n")}\n`;
+}

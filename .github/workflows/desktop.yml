@@ -1,0 +1,65 @@
+name: desktop
+
+# The real-screen sweep of Mouse & keyboard on GitHub's own Macs (scripts/desktop.ci.ts). Only when asked for: push a branch
+# ci/desktop-<anything>. A line "Desktop-Jobs: panels web" in the last commit limits it to those jobs (panels page web behind front).
+on:
+  push:
+    branches: ["ci/desktop-**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - id: plan
+        run: bun scripts/desktop.ci.ts plan
+
+  sweep:
+    needs: plan
+    name: ${{ matrix.job }}
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      # The CLI is built here; the helper in it is the committed one (native/desktop/bin).
+      - if: matrix.job != 'page'
+        run: bun run build
+      - name: Run ${{ matrix.job }}
+        timeout-minutes: 155 # over the script's own 140, under the job's: what it leaves is still uploaded
+        env:
+          JOB: ${{ matrix.job }}
+        run: bun scripts/desktop.ci.ts run "$JOB"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.job }}
+          path: ${{ runner.temp }}/desktop-ci
+          if-no-files-found: warn
+          retention-days: 7
