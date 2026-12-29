@@ -525,6 +525,17 @@ class Eyes {
       json.merge(app.json) { $1 }
     }
 
+    // A menu item by the name the rules see; of one that is not there yet, the name that was asked for.
+    let called = (json["target"] as? Json)?["name"] as? String ?? ""
+    let item = act.verb == .choose ? act.path.last : act.verb == .click && main?.role == kAXMenuItemRole ? called : nil
+    if front.bundleId == Zone.desktop.bundleId, front.owner == nil, let found = try finderOpens(act, item: item, on: main, focus: focus?.el, in: front) {
+      json["opens"] = found.opens; places.append(["items": found.paths])
+    }
+    if pastesFiles(act, item: item ?? judged.command?.title) {
+      json["pastes"] = "files"
+      if let category = world.places.category(front.pid) { json["category"] = clean(category) }
+    }
+
     if let on = main?.on { json["on"] = on }
     if main?.enabled == false { json["enabled"] = false }
 

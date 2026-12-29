@@ -20,6 +20,7 @@ enum Late {
 struct MadeUpScreen {
   var value: (AXUIElement, _ attribute: String) -> AnyObject?, pid: (AXUIElement) -> pid_t, hit: (CGPoint) -> AXUIElement?
   var windows: () -> [Win], displays: [Display]
+  var bundleId: (pid_t) -> String? = { _ in nil }
 }
 var madeUp: MadeUpScreen?
 #endif
@@ -203,24 +204,43 @@ private func listed(_ which: CGWindowListOption) -> [Win] {
   return (CGWindowListCopyWindowInfo([which, .excludeDesktopElements], kCGNullWindowID) as? [Json] ?? []).compactMap(Win.init)
 }
 
-private let neverPrograms: Set<String> = ["usernotificationcenter", "universalaccessauthwarn", "securityagent", "coreservicesuiagent"]
-/// Their windows are titled after files and folders, so a title there says nothing about our page. The dashboard asks the owner for each action in them.
-private let titleMeansNothing: Set<String> = ["com.apple.terminal", "com.googlecode.iterm2", "dev.warp.warp-stable", "net.kovidgoyal.kitty", "com.mitchellh.ghostty",
-  "org.alacritty", "com.github.wez.wezterm", "com.microsoft.vscode", "com.todesktop.230313mzl4w4u92", "dev.zed.zed"]
+/// Also what belongs to it, as `isOf` in src/desktop/desktop.programs.ts: com.jetbrains.pycharm.
+private func isOf(_ id: String, _ known: [String]) -> Bool { known.contains { id == $0 || id.hasPrefix($0 + ".") } }
 
-/// Rule 1: our own windows, macOS's permission windows and the page "Mouse & keyboard" (Indonesian "Mouse dan keyboard"). No agent may touch them, in no picture are they shown.
+/// NEVER_IDS and NEVER_APPS of the same file: macOS's permission windows, our own card and password managers. A test compares the lists.
+private let neverIds = [
+  "com.makuro.claude-manager.desktop", "com.apple.usernotificationcenter", "com.apple.accessibility.universalaccessauthwarn", "com.apple.securityagent", "com.apple.coreservices.uiagent",
+  "com.1password", "com.agilebits", "com.bitwarden", "com.apple.passwords", "com.apple.keychainaccess", "org.keepassxc", "com.lastpass", "com.dashlane", "me.proton.pass", "in.sinew",
+  "com.nordpass", "com.nordsec.nordpass", "com.markmcguill", "com.hicknhacksoftware.macpass",
+]
+private let neverNames: Set<String> = [
+  "usernotificationcenter", "universalaccessauthwarn", "securityagent", "coreservicesuiagent",
+  "1password", "1password 7", "1password 8", "bitwarden", "passwords", "keychain access", "keepassxc", "lastpass", "dashlane", "proton pass", "enpass", "nordpass", "strongbox", "macpass",
+]
+/// The terminals and editors of PROTECTED_IDS. Their windows are titled after files and folders, so a title there says nothing about our page. The dashboard asks the owner for each action in them.
+private let titleMeansNothing = [
+  "com.apple.terminal", "com.googlecode.iterm2", "dev.warp.warp-stable", "net.kovidgoyal.kitty", "com.mitchellh.ghostty",
+  "org.alacritty", "io.alacritty", "com.github.wez.wezterm", "co.zeit.hyper", "org.tabby",
+  "com.microsoft.vscode", "com.vscodium", "com.todesktop.230313mzl4w4u92", "com.exafunction.windsurf", "dev.zed.zed", "com.sublimetext", "com.apple.dt.xcode", "com.jetbrains", "com.google.android.studio",
+]
+
+/// Rule 1: our own windows, macOS's permission windows, password managers and the page "Mouse & keyboard" (Indonesian "Mouse dan keyboard"). No agent may touch them, in no picture are they shown.
+/// A title never tells a program: a document may be called "1Password notes".
 func isNever(pid: pid_t, owner: String, title: String) -> Bool {
-  if pid == getpid() || neverPrograms.contains(owner.lowercased()) { return true }
+  if pid == getpid() || isNeverProgram([owner], id: "") { return true }
   let app = NSRunningApplication(processIdentifier: pid)
+  var id = app?.bundleIdentifier?.lowercased() ?? ""
+  #if CM_TRIAL
+  if let made = madeUp?.bundleId(pid) { id = made.lowercased() }
+  #endif
   // The shown name can be translated; the program file's name cannot.
-  if let file = app?.executableURL?.lastPathComponent.lowercased(), neverPrograms.contains(file) { return true }
-  let t = title.lowercased(), id = app?.bundleIdentifier?.lowercased() ?? ""
-  if isNeverProgram([], id: id) { return true }
-  return ["mouse", "keyboard", "claude-manager"].allSatisfy(t.contains) && !titleMeansNothing.contains(id)
+  if isNeverProgram([app?.executableURL?.lastPathComponent ?? ""], id: id) { return true }
+  let t = title.lowercased()
+  return ["mouse", "keyboard", "claude-manager"].allSatisfy(t.contains) && !isOf(id, titleMeansNothing)
 }
 /// The same for one that need not run: by the names it and its program file have, and its id.
 func isNeverProgram(_ names: [String], id: String) -> Bool {
-  names.contains { neverPrograms.contains($0.lowercased()) } || [Bundle.main.bundleIdentifier?.lowercased(), "com.makuro.claude-manager.desktop"].contains(id.lowercased())
+  names.contains { neverNames.contains(tidy($0).lowercased()) } || isOf(id.lowercased(), neverIds) || id.lowercased() == Bundle.main.bundleIdentifier?.lowercased()
 }
 /// The title macOS draws and the one the program tells can differ: either is enough.
 func isNever(pid: pid_t, owner: String, titles: [String]) -> Bool { titles.contains { isNever(pid: pid, owner: owner, title: $0) } }

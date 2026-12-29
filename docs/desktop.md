@@ -29,7 +29,8 @@ An agent asks before it pays, sends, calls, publishes, deletes, logs in, install
 System Settings, a terminal, a code editor, a launcher such as Raycast, Installer, Disk Utility, Activity Monitor or
 claude-manager itself; and when it cannot tell what a button, Enter or a shortcut will do. It also asks before it
 
-- opens a script, an installer or a file nobody can name, by a double click in Finder or a click in a browser's downloads;
+- opens a script, an installer or a file nobody can name, by a double click, Open or cmd+O in Finder or a click in a browser's
+  downloads. In your Desktop, Documents, Downloads and Library folders and on other disks only the name is looked at;
 - pastes files into a browser, mail, chat or a program that does not say what it is;
 - saves or opens a file in a hidden folder, in your Library folder or outside your own folders. Other disks, the temporary
   folder, iCloud Drive and other cloud folders go without a question. Only the path is read: a link is not followed;
@@ -37,7 +38,8 @@ claude-manager itself; and when it cannot tell what a button, Enter or a shortcu
 
 With the mouse and keyboard agents never touch a password manager (1Password, Bitwarden, Passwords, Keychain Access and
 others) or macOS's own permission windows, and give no Open or Save window a file in the folders of Claude Code and
-claude-manager (`~/.claude`, `~/.claude-manager`). You are not asked about these: the step is refused.
+claude-manager (`~/.claude`, `~/.claude-manager`). You are not asked about these: the step is refused. The windows of these
+programs are also in no picture and no list an agent gets.
 
 In Control Centre only sound, brightness and what is playing go without a question; the Trash, a file in
 the Dock and quitting a program there are asked. Moving, sizing or closing a window needs no answer, except closing one of

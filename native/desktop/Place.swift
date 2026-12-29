@@ -33,9 +33,18 @@ struct PlaceCalls {
   var tree: ListingCalls
   /// What its maker says the program is for, such as "public.app-category.productivity".
   var category: (pid_t) -> String? = { pid in
-    NSRunningApplication(processIdentifier: pid)?.bundleURL.flatMap(Bundle.init)?.object(forInfoDictionaryKey: "LSApplicationCategoryType") as? String
+    NSRunningApplication(processIdentifier: pid)?.bundleURL.flatMap(Bundle.init).flatMap(categoryOf)
+  }
+  /// The types on the clipboard, never what is in it.
+  var clipboard: () -> [NSPasteboard.PasteboardType] = {
+    #if CM_TRIAL
+    return [] // a trial never asks the owner's
+    #else
+    return NSPasteboard.general.types ?? []
+    #endif
   }
 }
+private func categoryOf(_ bundle: Bundle) -> String? { bundle.object(forInfoDictionaryKey: "LSApplicationCategoryType") as? String }
 extension PlaceCalls {
   static let macOS = PlaceCalls(
     running: { runningApps().filter { $0.activationPolicy != .prohibited }.map(Running.init) },
@@ -237,28 +246,142 @@ func chosenOpens(in window: AXUIElement, _ calls: PlaceCalls, _ listing: Listing
   return rows == 0 ? nil : try opens(url, calls)
 }
 
-struct OnDisk { let folder: Bool, app: String, bundleId: String, file: String }
+/// `runs`: a script, an installer or an executable. `gone`: nothing is there.
+struct OnDisk {
+  let folder: Bool, app: String, bundleId: String, file: String
+  var category = "", runs = false, gone = false
+}
 /// Where a look inside can make macOS ask the owner for access, and wait for the answer.
 private let guardedFolders = ["Desktop", "Documents", "Downloads", "Library"].map { NSHomeDirectory() + "/" + $0 } + ["/Volumes"]
 func isGuarded(_ url: URL) -> Bool {
   let path = url.path.lowercased()
   return guardedFolders.contains { path == $0.lowercased() || path.hasPrefix($0.lowercased() + "/") }
 }
-/// Only a program is looked into. A folder that Finder shows as one thing is a file here, told by its ending: a program opens it.
+/// RUNS_RE and SCRIPT_RE in src/desktop/desktop.starts.ts, for what macOS has no type for. A test compares them.
+private let runEndings: Set<String> = [
+  "pkg", "mpkg", "command", "tool", "terminal", "workflow", "scpt", "scptd", "applescript", "jar", "mobileconfig", "prefpane", "fileloc", "inetloc",
+  "sh", "zsh", "bash", "csh", "ksh", "tcsh", "py", "rb", "pl",
+]
+private let runTypes: [UTType] = [.executable, .script] + ["com.apple.installer-package", "com.apple.installer-package-archive", "com.apple.installer-meta-package"].compactMap { UTType($0) }
+
+/// Only a program is looked into, and of anything else only what macOS keeps beside it is asked, never its content. A folder that Finder shows as one
+/// thing is a file here: a program opens it. In a guarded folder only the name tells.
 private func whatIsThere(_ url: URL) -> OnDisk {
-  guard url.pathExtension.lowercased() == "app", !isGuarded(url) else {
-    let package = UTType.types(tag: url.pathExtension, tagClass: .filenameExtension, conformingTo: .package).contains { !$0.isDynamic }
-    return OnDisk(folder: url.hasDirectoryPath && !package, app: url.deletingPathExtension().lastPathComponent, bundleId: "", file: "")
+  let ending = url.pathExtension.lowercased(), name = url.deletingPathExtension().lastPathComponent
+  let byName = UTType(filenameExtension: ending), package = UTType.types(tag: ending, tagClass: .filenameExtension, conformingTo: .package).contains { !$0.isDynamic }
+  func runs(_ type: UTType?) -> Bool { runEndings.contains(ending) || type.map { t in runTypes.contains(where: t.conforms) } == true }
+  let gone = OnDisk(folder: false, app: "", bundleId: "", file: "", gone: true)
+  // Nobody can name what has no ending; a folder's path ends in "/".
+  let told = OnDisk(folder: url.hasDirectoryPath && !package, app: name, bundleId: "", file: "", runs: runs(byName) || (ending.isEmpty && !url.hasDirectoryPath))
+  if isGuarded(url) { return told }
+  let seen: URLResourceValues
+  do { seen = try url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isExecutableKey, .isAliasFileKey, .isSymbolicLinkKey, .contentTypeKey]) } catch {
+    // What may not be looked at is told by its name too.
+    return [CocoaError.fileNoSuchFile, .fileReadNoSuchFile].contains((error as? CocoaError)?.code) ? gone : told
   }
-  let bundle = Bundle(url: url)
-  return OnDisk(folder: false, app: FileManager.default.displayName(atPath: url.path), bundleId: bundle?.bundleIdentifier ?? "", file: bundle?.executableURL?.lastPathComponent ?? "")
+  if seen.isSymbolicLink == true {
+    // Followed before, unless it is one of macOS's own, as /tmp, or leads nowhere.
+    var isFolder: ObjCBool = false
+    return FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) ? OnDisk(folder: isFolder.boolValue, app: name, bundleId: "", file: "", runs: !isFolder.boolValue) : gone
+  }
+  if ending == "app" {
+    let bundle = Bundle(url: url)
+    return OnDisk(folder: false, app: FileManager.default.displayName(atPath: url.path), bundleId: bundle?.bundleIdentifier ?? "", file: bundle?.executableURL?.lastPathComponent ?? "", category: bundle.flatMap(categoryOf) ?? "")
+  }
+  let isFolder = seen.isDirectory == true, isUnknown = ending.isEmpty || byName?.isDynamic != false
+  // Where an alias leads is written in it, so nobody can name it.
+  let isRun = runs(seen.contentType) || runs(byName) || seen.isAliasFile == true || (!isFolder && isUnknown && seen.isExecutable == true)
+  return OnDisk(folder: isFolder && !package && seen.isPackage != true, app: name, bundleId: "", file: "", runs: isRun)
 }
 
 func opens(_ url: URL?, _ calls: PlaceCalls) throws -> Json {
-  guard let url = url?.resolvingSymlinksInPath(), url.isFileURL else { return ["kind": "other"] }
-  let it = calls.onDisk(url)
-  guard url.pathExtension.lowercased() == "app" else { return ["kind": it.folder ? "folder" : "file"] }
-  guard !isNeverProgram([it.app, it.file], id: it.bundleId) else { throw neverTouch }
+  guard let given = url, given.isFileURL else { return ["kind": "other"] }
+  let url = isGuarded(given) ? given : given.resolvingSymlinksInPath(), it = calls.onDisk(url)
+  let isApp = url.pathExtension.lowercased() == "app", name = url.deletingPathExtension().lastPathComponent
+  if isApp, isNeverProgram([it.app, it.file, name], id: it.bundleId) { throw neverTouch }
+  if it.gone { return ["kind": "file"] }
+  if isApp && !it.bundleId.isEmpty {
+    return (["kind": "program", "app": clean(it.app), "bundleId": it.bundleId] as Json).merging(it.category.isEmpty ? [:] : ["category": clean(it.category)]) { $1 }
+  }
   // Without an id nobody can tell which program it is; a file is asked about in each place.
-  return it.bundleId.isEmpty ? ["kind": "file"] : ["kind": "program", "app": it.app, "bundleId": it.bundleId]
+  if isApp { return ["kind": "file", "app": clean(it.app.isEmpty ? name : it.app), "runs": true] }
+  if it.folder { return ["kind": "folder"] }
+  return it.runs ? ["kind": "file", "app": clean(url.lastPathComponent), "runs": true] : ["kind": "file"]
+}
+
+// MARK: what a step opens in Finder, and whether a paste has files
+
+/// Whether a menu item says this, as OPEN_RE in src/desktop/desktop.starts.ts: "Open in New Tab", not "Openly".
+private func says(_ name: String, _ words: String) -> Bool {
+  tidy(name).range(of: "^(?:\(words))(?!\\p{L})", options: [.regularExpression, .caseInsensitive]) != nil
+}
+private let unnamed: Json = ["kind": "other", "runs": true]
+private func roleIn(_ calls: PlaceCalls) -> (AXUIElement) -> String { { calls.value($0, kAXRoleAttribute) as? String ?? "" } }
+
+/// `Opens` of a step in a window of Finder or on the desktop, with the paths of all it opens, for the hash only. Nil: the step opens nothing.
+/// `item`: the name of the menu item it presses. With several things the riskiest is told; what could not be read counts as one nobody can name.
+func finderOpens(_ act: Act, item: String?, on e: Element?, focus: AXUIElement?, in front: Front, _ calls: PlaceCalls = world.places) throws -> (opens: Json, paths: [String])? {
+  let isKey = act.chord.map { $0.flags.contains(.maskCommand) && ["o", "down"].contains($0.key) } == true
+  let isTwice = item == nil && act.verb == .click && act.button == .left && act.count > 1
+  guard isKey || isTwice || item.map({ says($0, "open|buka") }) == true else { return nil }
+  let role = roleIn(calls)
+  var urls: [URL?] = [], isWhole = true
+  if isTwice, let e {
+    let url = itemURL(e.el, calls)
+    // Nothing is opened by its title or an empty place.
+    guard url != nil || ancestors(e.el, max: 5).contains(where: { [kAXRowRole, "AXCell", kAXImageRole].contains(role($0)) }) else { return nil }
+    urls = [url]
+  } else if act.verb == .click, let e {
+    let up = ancestors(e.el)
+    if !up.contains(where: { role($0) == kAXMenuBarRole }) {
+      // The menu of a thing can be that of one that is not selected.
+      let menu = up.last { role($0) == kAXMenuRole }
+      urls = [menu.flatMap { axElement(calls.value($0, kAXParentAttribute)) }.flatMap { itemURL($0, calls) }]
+    }
+  }
+  if !isTwice || !act.hold.isEmpty {
+    let more = selection(in: front.zone == nil ? [front.window] : try front.parts(calls).all, focus: focus, calls)
+    urls += more.urls; isWhole = more.whole
+  }
+  let all = try urls.map { url in try url.map { try opens($0, calls) } ?? unnamed } + (isWhole && !urls.isEmpty ? [] : [unnamed])
+  let order = ["folder", "file", "other", "program"]
+  // Among those that run, one with a name says more.
+  func risk(_ v: Json) -> Int { (v["runs"] != nil ? 10 : 0) + (v["app"] != nil ? 4 : 0) + (order.firstIndex(of: v["kind"] as? String ?? "") ?? 0) }
+  return (all.max { risk($0) < risk($1) } ?? unnamed, urls.compactMap { $0?.path }.sorted())
+}
+
+/// What is selected there. Asked are the lists, not each of their rows. A list that names none of its selected things is the sidebar, unless it has
+/// the keyboard. False: a part was not read, or something selected has no file that is told.
+private func selection(in roots: [AXUIElement], focus: AXUIElement?, _ calls: PlaceCalls) -> (urls: [URL], whole: Bool) {
+  let holders: Set<String> = [kAXWindowRole, kAXScrollAreaRole, kAXSplitGroupRole, kAXGroupRole, kAXBrowserRole, kAXListRole, kAXTableRole, kAXOutlineRole]
+  let role = roleIn(calls), limit = 1500, late = Late.count, end = nowNs() + 300_000_000
+  func isHolder(_ el: AXUIElement) -> Bool { holders.contains(role(el)) && !(calls.value(el, kAXURLAttribute) is URL) }
+  let inFocus = focus.map { ancestors($0) } ?? []
+  // The desktop can have the keyboard while a window is in front.
+  var queue = roots + inFocus.filter { listRoles.contains(role($0)) }, at = 0, seen: Set<AXUIElement> = [], urls: Set<URL> = [], isWhole = true
+  while at < queue.count {
+    let el = queue[at]; at += 1
+    guard seen.insert(el).inserted, isHolder(el) else { continue }
+    let lists = [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute].compactMap { calls.value(el, $0) }.map(axElements), chosen = lists.first { !$0.isEmpty }
+    if chosen == nil && !lists.isEmpty && [kAXTableRole, kAXOutlineRole].contains(role(el)) { continue }
+    var named: [URL?] = []
+    for (i, kid) in (chosen ?? axElements(calls.value(el, kAXChildrenAttribute))).enumerated() {
+      guard at + i < limit, nowNs() < end else { return (Array(urls), false) }
+      if isHolder(kid) { queue.append(kid) } else if chosen != nil || boolean(calls.value(kid, kAXSelectedAttribute)) == true { named.append(itemURL(kid, calls)) }
+    }
+    let told = named.compactMap { $0 }
+    urls.formUnion(told)
+    if told.count < named.count && (!told.isEmpty || inFocus.contains(el)) { isWhole = false }
+  }
+  return (Array(urls), isWhole && Late.count == late)
+}
+
+private let fileTypes: Set<String> = [
+  NSPasteboard.PasteboardType.fileURL.rawValue, "NSFilenamesPboardType", "com.apple.pasteboard.promised-file-url", "com.apple.pasteboard.promised-file-content-type", "Apple files promise pasteboard type",
+]
+/// Whether this step pastes files. Only the types on the clipboard are asked, and only for a paste. `item`: also of a shortcut.
+func pastesFiles(_ act: Act, item: String?, _ calls: PlaceCalls = world.places) -> Bool {
+  let isKey = act.chord.map { $0.flags.contains(.maskCommand) && $0.key == "v" } == true
+  guard isKey || item.map({ says($0, "paste|tempel") }) == true else { return false }
+  return calls.clipboard().contains { fileTypes.contains($0.rawValue) }
 }

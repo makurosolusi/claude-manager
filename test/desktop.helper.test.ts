@@ -1864,4 +1864,32 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     expect(Math.min(...used)).toBeLessThanOrEqual(0.021);
     expect(Number(ps("rss")) / 1024).toBeLessThan(150);
   }, 15_000);
+
+  test("what Finder opens and what a paste brings is told, and a password manager is never seen, on a made-up screen", () => {
+    const p = Bun.spawnSync([trial, `${MARKER}-opens`], { timeout: 60_000 });
+    const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
+    expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
+    for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
+    console.log(p.stderr.toString().match(/^look, ms.*$/m)?.[0]);
+  }, 65_000);
+
+  test("the helper and the rules know the same programs and endings", () => {
+    const source = (path: string) => readFileSync(join(import.meta.dir, "..", path), "utf8");
+    /** The texts between a list's name and its closing bracket. */
+    const list = (path: string, name: string) => {
+      const found = source(path).match(new RegExp(`let ${name}\\b[^=]*= \\[([^\\]]*)\\]|const ${name} = (?:new Set\\()?\\[([^\\]]*)\\]`));
+      return [...(found?.[1] ?? found?.[2] ?? "").replace(/\/\/.*$/gm, "").matchAll(/"([^"]+)"/g)].map((m) => m[1]!).sort();
+    };
+    const tree = "native/desktop/Tree.swift", rules = "src/desktop/desktop.programs.ts";
+    expect(list(rules, "NEVER_IDS").length).toBeGreaterThan(15);
+    expect(list(tree, "neverIds")).toEqual(list(rules, "NEVER_IDS"));
+    expect(list(rules, "NEVER_APPS").length).toBeGreaterThan(15);
+    expect(list(tree, "neverNames")).toEqual(list(rules, "NEVER_APPS"));
+    // All but macOS's own tools and launchers: a title there does tell our page.
+    const editors = list(tree, "titleMeansNothing"), others = /^com\.(?:raycast|runningwithcrayons|apple\.(?:systempreferences|scripteditor2|automator|shortcuts|installer|diskutility|activitymonitor))$/;
+    expect(editors).toEqual(list(rules, "PROTECTED_IDS").filter((id) => !others.test(id)));
+    const endings = [...source("src/desktop/desktop.starts.ts").matchAll(/^const (?:RUNS|SCRIPT)_RE = \/\\\.\(\?:([^)]+)\)\$\/i;$/gm)].flatMap((m) => m[1]!.split("|"));
+    expect(endings.length).toBeGreaterThan(20);
+    expect(list("native/desktop/Place.swift", "runEndings")).toEqual(endings.sort());
+  });
 });

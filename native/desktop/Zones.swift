@@ -104,7 +104,9 @@ extension Front {
 
 /// `Opens` of an icon in the Dock. A program agents may not touch is refused, without its name.
 func iconOpens(_ e: Element, _ calls: PlaceCalls = world.places) throws -> Json {
-  guard !calls.never(axPid(e.el), "", [e.title]), !isNeverProgram([e.title], id: "") else { throw neverTouch } // a window that was put away has only its title
+  // A window that was put away has only its title. A folder or document may be called "Passwords".
+  let isNamed = e.role == dockItemRole && !["AXFolderDockItem", "AXDocumentDockItem"].contains(e.subrole)
+  guard !calls.never(axPid(e.el), "", [e.title]), !isNamed || !isNeverProgram([e.title], id: "") else { throw neverTouch }
   return e.subrole == trashItem ? ["kind": "other"] : try opens(calls.value(e.el, kAXURLAttribute) as? URL, calls)
 }
 

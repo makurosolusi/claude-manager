@@ -14,6 +14,7 @@ func trialMain() -> Never {
   case "\(trialMarker)-listing": listingTest()
   case "\(trialMarker)-place": placeTest()
   case "\(trialMarker)-zones": zoneTest()
+  case "\(trialMarker)-opens": opensTest()
   case "\(trialMarker)-reach": reachTest()
   case "\(trialMarker)-across": acrossTest()
   case "\(trialMarker)-screen": screenTest()
