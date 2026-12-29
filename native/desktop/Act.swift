@@ -26,7 +26,7 @@ struct Chord {
 }
 
 struct Act {
-  enum Verb: String { case click, drag, scroll, type, key, hover, fill, draw, set, select, pick, choose, window }
+  enum Verb: String { case click, drag, scroll, type, key, hover, fill, draw, set, select, pick, choose, window, file }
   let verb: Verb, snap: String, raw: Json
   /// Of `set`, `select`, `pick` and a scroll to an edge or a name: what is to be read back after it.
   var goal: Goal?
@@ -36,6 +36,8 @@ struct Act {
   var path: [String] = []
   /// Of a `window`: what is done with the window itself.
   var op: WindowOp?
+  /// Of a `file`: its whole path, as it came. Never in an error or a log line.
+  var file: String?
   /// `hold`: on the mouse events only. No key goes down, so none can stay down.
   var at: Place?, to: Place?, button = MouseButton.left, count = 1, hold: CGEventFlags = [], dx = 0.0, dy = 0.0, text = "", chord: Chord?
   /// `ms`: how long a button or key is held; `times`: how often a key is pressed; `pauseMs`: how long a drag waits over its end, in ms.
@@ -102,10 +104,11 @@ struct Act {
       guard let parts = v["path"] as? [String], (2...6).contains(parts.count), parts.allSatisfy({ isName($0) && !$0.trimmingCharacters(in: dots).isEmpty }) else { throw bad("A menu path has 2 to 6 parts, none of them empty: \"File > Export > PDF…\".") }
       path = parts
     case .window: op = try WindowOp(v)
+    case .file: file = try filePath(v["path"])
     }
   }
   /// It goes to no place, so it goes to what has the keys.
-  var goesToKeys: Bool { at == nil && ![.draw, .choose, .window].contains(verb) }
+  var goesToKeys: Bool { at == nil && ![.draw, .choose, .window, .file].contains(verb) }
   /// Done by the engine in front too.
   var isControl: Bool { goal != nil || verb == .choose }
   /// A new line in the text presses Enter.

@@ -129,30 +129,36 @@ final class WindowStep {
       now.windows = nil // another window of the program says nothing about this one
       let verdict = judge(.press, old, now, left: true, proven: { _ in false })
       if verdict != .sent { return WindowResult(verdict: verdict) }
-      if let new = questions().first(where: { q in !before.contains { CFEqual($0, q) } }), let asks = asked(new) { return WindowResult(verdict: .sent, asks: asks) }
+      if let new = questions().first(where: { q in !before.contains { CFEqual($0, q) } }), let asks = asked(new, pid, calls) { return WindowResult(verdict: .sent, asks: asks) }
       guard nowNs() < end else { return WindowResult(verdict: verdict) }
       try pause(50, check)
     }
   }
+  private func questions() -> [AXUIElement] { questionsOf(window, pid, calls) }
+}
 
-  /// The sheets of this window, and the dialogs of its program.
-  private func questions() -> [AXUIElement] {
-    let dialogs = axElements(calls.value(AXUIElementCreateApplication(pid), kAXWindowsAttribute)).filter {
-      boolean(calls.value($0, kAXModalAttribute)) == true || [kAXDialogSubrole, kAXSystemDialogSubrole].contains(calls.value($0, kAXSubroleAttribute) as? String ?? "")
-    }
-    return axElements(calls.value(window, kAXChildrenAttribute)).filter { calls.value($0, kAXRoleAttribute) as? String == kAXSheetRole } + dialogs
+// MARK: what a program asks
+
+func sheets(of window: AXUIElement, _ calls: PlaceCalls) -> [AXUIElement] {
+  axElements(calls.value(window, kAXChildrenAttribute)).filter { calls.value($0, kAXRoleAttribute) as? String == kAXSheetRole }
+}
+/// The sheets of this window, and the dialogs of its program.
+func questionsOf(_ window: AXUIElement, _ pid: pid_t, _ calls: PlaceCalls) -> [AXUIElement] {
+  let dialogs = axElements(calls.value(AXUIElementCreateApplication(pid), kAXWindowsAttribute)).filter {
+    boolean(calls.value($0, kAXModalAttribute)) == true || [kAXDialogSubrole, kAXSystemDialogSubrole].contains(calls.value($0, kAXSubroleAttribute) as? String ?? "")
   }
-  /// Nil while nothing can be read in it yet, and for one that agents may not touch.
-  private func asked(_ question: AXUIElement) -> Json? {
-    if calls.never(pid, "", [calls.value(question, kAXTitleAttribute) as? String ?? ""]) { return nil }
-    var words: [String] = [], buttons: [String] = []
-    walk([question], limit: 300, ms: 400, listing: Listing(.inView, calls.tree)) { e in
-      let name = e.role == kAXButtonRole ? e.name() : e.isText ? clean(calls.value(e.el, kAXValueAttribute) as? String ?? "") : ""
-      if !name.isEmpty { if e.role == kAXButtonRole { buttons.append(name) } else { words.append(name) } }
-      return true
-    }
-    return buttons.isEmpty ? nil : ["text": clean(words.joined(separator: " "), max: askWords), "buttons": Array(buttons.prefix(askButtons))]
+  return sheets(of: window, calls) + dialogs
+}
+/// Its words and buttons. Nil while nothing can be read in it yet, and for one that agents may not touch.
+func asked(_ question: AXUIElement, _ pid: pid_t, _ calls: PlaceCalls) -> Json? {
+  if calls.never(pid, "", [calls.value(question, kAXTitleAttribute) as? String ?? ""]) { return nil }
+  var words: [String] = [], buttons: [String] = []
+  walk([question], limit: 300, ms: 400, listing: Listing(.inView, calls.tree)) { e in
+    let name = e.role == kAXButtonRole ? e.name() : e.isText ? clean(calls.value(e.el, kAXValueAttribute) as? String ?? "") : ""
+    if !name.isEmpty { if e.role == kAXButtonRole { buttons.append(name) } else { words.append(name) } }
+    return true
   }
+  return buttons.isEmpty ? nil : ["text": clean(words.joined(separator: " "), max: askWords), "buttons": Array(buttons.prefix(askButtons))]
 }
 
 /// What the menu bar and the Dock leave free of a display. AppKit counts from the bottom of the first one.

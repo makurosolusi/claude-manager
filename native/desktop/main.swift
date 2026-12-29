@@ -382,6 +382,25 @@ final class Helper {
         return out
       } catch var e as Refused { e.began = step.began; throw e }
     }
+    if let file = act.file {
+      if !brake.sawHand { try hands.proveInPlace(run) }
+      _ = try same()
+      let step = try eyes.panelStep(send: { [hands] verb, what, look in
+        let one = try Act(["verb": verb, "snap": act.snap, verb == "type" ? "text" : "keys": what] as Json)
+        try hands.perform(one, at: nil, to: nil, run: run, again: {}, still: { try still(dragging: $0); try look() })
+      }, still: { try still(dragging: false) }, check: { [brake] in try brake.check(run) })
+      do {
+        let got = try step.run(file)
+        var out = try answer(got.verdict, act, typed: nil)
+        if let asks = got.asks { out["asks"] = asks }
+        return out
+      } catch var e as Refused {
+        // As `judged` has it: once the last press went out, his hand or the end of the time ends only the looking.
+        if step.pressed, !brake.isEnded(run) { return try answer(.sent, act, typed: nil) }
+        e.began = step.began
+        throw e
+      }
+    }
     let types = act.verb == .type || act.verb == .fill || (act.verb == .key && act.times > 1), changed = Refused(.changed, "The screen changed.")
     func watch(_ act: Act) throws -> Watched { try eyes.watch(act) { [brake] in try brake.check(run) } }
     if deed != nil {

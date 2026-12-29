@@ -31,6 +31,10 @@ struct PlaceCalls {
   var free: (Display) -> CGRect
   /// How the question of a closing window is read.
   var tree: ListingCalls
+  /// What its maker says the program is for, such as "public.app-category.productivity".
+  var category: (pid_t) -> String? = { pid in
+    NSRunningApplication(processIdentifier: pid)?.bundleURL.flatMap(Bundle.init)?.object(forInfoDictionaryKey: "LSApplicationCategoryType") as? String
+  }
 }
 extension PlaceCalls {
   static let macOS = PlaceCalls(

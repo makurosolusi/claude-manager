@@ -134,6 +134,14 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     for (const i of [7, 8, 9, 10, 11]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
   }, 65_000);
 
+  test("an Open or Save window is answered with a file, its default button once, and the path is said nowhere, on a made-up screen", () => {
+    const p = Bun.spawnSync([trial, `${MARKER}-panel`], { timeout: 60_000 });
+    const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
+    expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
+    for (const i of [1, 2, 3, 4, 5, 6]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
+    expect(p.stderr.toString()).not.toContain("hidden-name");
+  }, 65_000);
+
   test("the menu bar, the Dock, the desktop and notifications are worked in without raising anything, on a made-up screen", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-zones`], { timeout: 60_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
@@ -256,8 +264,35 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const h = await dial();
     for (const [m, fields] of [["see", {}], ["see", { image: 1 }], ["read", { from: -1 }], ["read", { at: { px: [1, 1] }, snap: "s1" }], ["probe", {}], ["act", {}], ["act", { act: click.act }], ["ask-grant", { which: "all" }], ["card", {}], ["card", { ask: "a", kind: "ask", title: "T", lang: "en", until: 5 }], ["card-close", {}],
       ["act", { ...click, act: { ...click.act, at: { px: [1e300, 0] } } }], ["act", type("x".repeat(2001))], ["act", type("")]] as const) expect([m, await h.code(m as "see", fields)]).toEqual([m, "bad-input"]);
+    for (const path of [undefined, "a.png", "/", "~/", "/a\nb", `/${"a".repeat(1024)}`]) expect(await h.code("act", { act: { verb: "file", snap: "s1", path }, expect: "h1" })).toBe("bad-input");
+    expect(await h.code("act", { act: { verb: "file", snap: "s1", path: "/a" }, expect: "h1", behind: { pid: 4242, windowId: 7 } })).toBe("bad-input");
     expect(p.exitCode).toBe(null);
     expect(posted()).toEqual([]);
+  });
+
+  test("a Save window gets the folder and the name as keys, is pressed once, and answers what came of it; the path is in no file and no line", async () => {
+    const p = await start(), h = await dial(), all: string[] = [];
+    const file = { act: { verb: "file", snap: "s1", path: "~/Documents/hidden-name.txt" }, expect: "h1" };
+    const keys = () => posted().filter((e) => e.type === 10).map((e) => (e.text && !(e.flags & 0x100000) ? e.text : e.key));
+    const typed = ["~/Documents/", "hidden-name.txt"];
+    const got = await h.call<any>("act", file);
+    expect(got).toEqual({ outcome: "done", proof: "window-gone" });
+    const text = keys().filter((k) => typeof k === "string" && k !== "\r").join("");
+    expect(text).toBe(typed.join(""));
+    expect(keys().filter((k) => k === 36 || k === "\r").length).toBe(1); // for the folder only
+    flag("panel-asks");
+    const asks = await h.call<any>("act", file);
+    expect(asks).toEqual({ outcome: "sent", asks: { text: "It already exists. Replace it?", buttons: ["Cancel", "Replace"] } });
+    rmSync(join(dir, "panel-asks"));
+    flag("panel-stays");
+    const before = posted().length, stopped = h.call("act", file).then(() => "ok", (e: HelperError) => { all.push(e.message); return e.code; });
+    await until("the first key", () => posted().slice(before).some((e) => e.type === 10));
+    expect(await h.code("stop")).toBe("ok");
+    expect(await stopped).toBe("stopped");
+    expect(await h.code("act", { ...file, expect: "h0" })).not.toBe("ok");
+    const files = readdirSync(dir).filter((f) => f !== "posted.jsonl" && f !== "h.sock").map((f) => readFileSync(join(dir, f), "utf8")); // posted.jsonl is the trial's own record of the keys
+    p.kill();
+    for (const text of [...files, ...all, JSON.stringify([got, asks]), await new Response(p.stderr).text()]) expect(text).not.toMatch(/hidden-name|Documents/);
   });
 
   test("types 2,000 characters of every kind, complete and in order", async () => {

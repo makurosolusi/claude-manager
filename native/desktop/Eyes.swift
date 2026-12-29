@@ -340,7 +340,7 @@ class Eyes {
     guard let snap = known(act.snap) else { throw Refused(.seeFirst, "This picture is not the newest one.") }
     let front = try Front(pin, on)
     guard front.pid == snap.pid, front.id == snap.windowId, near(front.frame, snap.frame), Display.all() == snap.displays else { throw changed }
-    guard front.zone == nil || ![.choose, .window].contains(act.verb) else { throw bad("This works only in a window.") }
+    guard front.zone == nil || ![.choose, .window, .file].contains(act.verb) else { throw bad("This works only in a window.") }
     try prepare(front)
     judgedIn = front; last = front.zone == nil ? (front.id, front.host) : nil
 
@@ -371,9 +371,13 @@ class Eyes {
       // Of an item in a menu that is filled only once it opens, nobody knows the name yet: the rules take the one that was asked for.
       json["target"] = ["role": kAXMenuItemRole, "subrole": "", "name": whole ? clean(item.title) : "", "help": "", "row": [], "context": [front.title] + act.path.dropLast(), "secure": secure, "trash": false] as Json
       if !item.enabled { json["enabled"] = false }
-    } else if act.verb == .window {
+    } else if act.verb == .window || act.verb == .file {
       guard let e = Element(front.window) else { throw changed }
       judged = Judged(e: e); main = e
+      if act.verb == .file, let panel = try answered({ FilePanel(in: front.window, world.places) }) {
+        json["panel"] = panel.json(world.places)
+        if let category = world.places.category(front.pid) { json["category"] = clean(category) }
+      }
       json["target"] = windowTarget(e, front.title, secure: secure); places = [rect(front.frame)]
       if crop, let display = Display.of(front.frame, in: snap.displays) {
         // No name is told in the question, so the picture shows the whole window. Without one the owner is still asked.
@@ -447,6 +451,11 @@ class Eyes {
     guard let front = judgedIn else { throw changed }
     return WindowStep(front.window, id: front.id, pid: front.host, world.places, check: check)
   }
+  /// Answers the Open or Save window that the last look judged.
+  func panelStep(send: @escaping PanelStep.Send, still: @escaping () throws -> Void, check: @escaping () throws -> Void) throws -> PanelStep {
+    guard let front = judgedIn else { throw changed }
+    return try PanelStep(front.window, id: front.id, pid: front.host, world.places, send: send, still: still, check: check)
+  }
 
   private func under(_ snap: Kept, _ front: Front) -> Below {
     let all = windows()
@@ -474,6 +483,7 @@ class Eyes {
       guard let was = judged.command, let e = Element(was.el), e.title == clean(was.title), e.enabled == was.enabled else { throw changed }
       return
     }
+    if act.verb == .file { return } // the keyboard goes from field to field in it, and Panel.swift looks at each
     guard act.at != nil || start != nil else {
       guard judged.keyed.map({ $0.stands(gets, says: saysFocused) }) ?? (focus == nil && (pin == nil || isKeyWindow(front))) else { throw changed }
       // The same menu item can turn into another command, as "Undo Typing" into "Undo Delete". In front, the keys themselves go out.

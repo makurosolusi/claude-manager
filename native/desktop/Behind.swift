@@ -44,7 +44,7 @@ enum Deed {
       guard let goal = act.goal else { throw bad("The action has no goal.") }
       self = .goal(goal)
     case .choose: self = .choose(act.path)
-    case .drag, .hover, .draw, .window: throw frontOnly // a window is changed in Windows.swift
+    case .drag, .hover, .draw, .window, .file: throw frontOnly // a window is changed in Windows.swift
     }
   }
 }

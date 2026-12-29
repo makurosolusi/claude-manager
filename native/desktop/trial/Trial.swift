@@ -17,6 +17,7 @@ func trialMain() -> Never {
   case "\(trialMarker)-reach": reachTest()
   case "\(trialMarker)-screen": screenTest()
   case "\(trialMarker)-read": readTest()
+  case "\(trialMarker)-panel": panelTest()
   case "\(trialMarker)-card" where args.count == 3: drawCards(URL(fileURLWithPath: args[2]))
   case "\(trialMarker)-serve" where args.count == 4: trialServe(path: args[2], peer: args[3])
   default: log("unknown trial"); exit(64)
@@ -286,6 +287,12 @@ private final class FakeEyes: Eyes {
   override func aim(_ before: Aim?) throws -> Aim { let at = pin ?? Pin(pid: 4242, windowId: 7); inOrder(folder, "aim"); return Aim(pid: at.pid, window: at.windowId, role: "AXButton", web: !flag("native-field"), el: AXUIElementCreateApplication(at.pid)) }
   override func sight() -> Sight { FakeSight(folder: folder) }
   override func knows(_ id: String) -> Bool { pictures[id] != nil || super.knows(id) }
+  /// A made-up Save window that takes no written value, so all of its text goes out as keys. `panel-asks`: the file is there already. `panel-stays`: it does nothing.
+  override func panelStep(send: @escaping PanelStep.Send, still: @escaping () throws -> Void, check: @escaping () throws -> Void) throws -> PanelStep {
+    let desk = PanelDesk("save-panel")
+    desk.deaf = true; desk.answer = flag("panel-asks") ? .asks : flag("panel-stays") ? .ignores : .goes
+    return try desk.step(send: send, still: still, check: check)
+  }
   /// Another title each time while `restless` is there. `glanced`: it got a picture.
   override func calm() -> (Double) -> Calm? {
     var n = 0
