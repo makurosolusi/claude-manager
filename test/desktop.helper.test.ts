@@ -143,7 +143,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-panel`], { timeout: 60_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
     expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
-    for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
+    for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
     expect(p.stderr.toString()).not.toContain("hidden-name");
   }, 65_000);
 
@@ -177,8 +177,8 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     if (bad.length) console.error(p.stderr.toString());
     expect(bad).toEqual([]);
     // Each case of the plan the helper tells; C: what a click costs, S: the folder of a Save window, N: late answers, L: a stack shown as a list,
-    // B: a window that does not tell its own button.
-    for (const i of ["1", "4", "6", "9", "10", "11", "C", "S", "N", "L", "B"]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true);
+    // B: a window that does not tell its own button, R: a file told by a reference.
+    for (const i of ["1", "4", "6", "9", "10", "11", "C", "S", "N", "L", "B", "R"]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true);
   }, 65_000);
 
   test("a drag into another window is let go only over the end that was judged, and else at its start, on a made-up screen", () => {
