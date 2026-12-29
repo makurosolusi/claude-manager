@@ -115,4 +115,24 @@ Its design is docs/plans/desktop-one-rule-t2081.md: what is read before and afte
 
 ## The numbers
 
-None yet: the Mac was locked when the sweep was ready to run.
+**The old engine** (before the rule), 29 Dec 2026, macOS 15.6.1, iMac M1 with 8 GB:
+
+| | In front (159 scenes) | Behind (146 scenes) |
+|---|---|---|
+| right | 128 | 112 |
+| **false success** | **17** | **9** |
+| **false failure** | **0** | **1** |
+| not sure | 0 | 7 |
+| could not | 4 | 9 |
+| asked the owner | 10 | 8 |
+| stole the front | – | 0 |
+| time of a scene, median / slowest | 0.78 s / 3.7 s | 0.77 s / 4.0 s |
+
+- False success in front: a button that does nothing, also beside a clock or with a tip (9), one that takes no press or is covered (3), scrolling a list that is at its end (2), a drag that dropped nothing (2), "more" (1).
+- False success behind: the same dead buttons (6), a covered button that was pressed all the same (2), a field that kept three characters of six (1).
+- False failure behind: a button that acts and answers with an error, the group of this whole plan.
+- Could not, and should: a row of a list, a list of many short lines ("nothing to scroll", which also made "already at the end" right by luck), a button far down in a native list, "more" on a page, and in front the item of a context menu. Behind also Tab, a
+  dialog and a sheet as *not sure*.
+- Three faults were in the test, not in the engine, and are taken out of these numbers. A scene's window opened behind was never the key window of its program, so no field could be used; a real program's window has been (run again).
+  The steps of the two scroll scenes named something that `see` does not list (run again). In front, `double` and `hover` were counted as false success in the native kits (4): the card told of the first of two clicks at once, and
+  the pointer still lay where the next card appeared, so it never came in. Alone, `hover` is right.
