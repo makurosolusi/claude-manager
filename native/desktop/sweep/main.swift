@@ -256,7 +256,8 @@ typealias Maker = @MainActor (Stage) -> NSView
       old.contentView = nil
     }
     for other in NSApp.windows where other !== window && other.isVisible { other.close() }
-    if NSApp.isActive { window.makeKeyAndOrderFront(nil) }
+    // As every program does for a window it opens, active or not. Behind without the ordering, which would put it over other programs.
+    if NSApp.isActive { window.makeKeyAndOrderFront(nil) } else { window.makeKey() }
     drawn(stage) { [self] in
       let ready = { [self] in
         stage.laidOut?()

@@ -209,7 +209,7 @@ final class Check: @unchecked Sendable {
       }
       if main({ self.writer(name) }) != nil { return }
       if id == "row" {
-        // A window that is not key keeps the first click on a table for itself, and the check never makes it key: by arrow keys.
+        // Behind other programs a window keeps the first click on a table for itself: by arrow keys.
         let place = main { () -> Int in
           self.sweep.stage!.window.makeFirstResponder(self.first(NSTableView.self, in: self.sweep.stage!.window.contentView!))
           return self.rows.firstIndex { $0.all().contains { $0.names.contains(name) } }!
