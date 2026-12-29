@@ -125,6 +125,9 @@ The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `f
   window called Letter. With `--behind` it stays behind; once it closes, the steps go back to the window before.
 - `click "Notes" in dock`, `in menubar`, `in desktop` and `in notifications` count for that one step. After a program is
   opened from the Dock or from Spotlight (`key cmd+space`, `type "Notes"`, `key enter`), the list goes on in it.
+- When macOS hides the Dock or the menu bar by itself, both are listed and pressed as if they showed. For hovering, a double
+  click or a drop on an icon the pointer waits at the edge of the screen until they are out, at most 2 seconds; if they do not
+  come, nothing is done and the agent is told so.
 - `drag "foto.png" in desktop to "Notes" in "Letter"` drags from one window into another; both ends go by name.
   `to window "Letter"` drops in the middle of that window, `to desktop` on the desktop. The steps after it work in the
   window where it ended. A drop into a browser, mail, chat, the menu bar or a program that does not say what it is asks

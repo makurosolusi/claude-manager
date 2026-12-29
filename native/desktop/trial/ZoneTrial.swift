@@ -285,6 +285,7 @@ func zoneTest() -> Never {
     let on = Zone(rawValue: at).flatMap { z in mac.programs.first { $0.bundleId == z.bundleId } }.map { On(zone: Zone(rawValue: at), pid: $0.pid, windowId: 0) }
     return refusal { _ = try PlaceAsk(["place": ["at": at] as Json, "raise": false, "behind": ["pid": 1] as Json]) }?.message == frontOnly.message && refusal { _ = try Front(Pin(pid: M.letter, windowId: 10), on) }?.message == frontOnly.message
   }
+  hiddenCases(&out)
   print(String(decoding: try! JSONSerialization.data(withJSONObject: out, options: .sortedKeys), as: UTF8.self))
   exit(0)
 }

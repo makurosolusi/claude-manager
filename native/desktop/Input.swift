@@ -122,16 +122,17 @@ final class Hands {
 
   /// Does the action. `again` looks at the whole target once more, which is slow; `still` is the quick look right before a press or
   /// a key, and with true while a drag is under way; `waits` looks at the end of a drag that pauses over it. All throw when something changed.
-  /// `restMs`: how long a drag stays over its end in any case.
-  func perform(_ act: Act, at: CGPoint?, to: CGPoint?, run: Run, again: () throws -> Void, still: (_ dragging: Bool) throws -> Void, waits: () throws -> Void = {}, restMs: Int = 0, field: Field? = nil, pen: Pen? = nil) throws {
+  /// `restMs`: how long a drag stays over its end in any case. `comes`: for a target without a point, how its place comes out.
+  func perform(_ act: Act, at: CGPoint?, to: CGPoint?, run: Run, again: () throws -> Void, still: (_ dragging: Bool) throws -> Void, waits: () throws -> Void = {}, restMs: Int = 0, field: Field? = nil, pen: Pen? = nil,
+               comes: (at: Comes?, to: Comes?) = (nil, nil)) throws {
     typed = 0; began = false
     defer { release() }
     switch act.verb {
     case .hover:
-      guard let p = at else { throw Refused(.changed, "The target has no place on the screen.") }
+      let p = try at ?? out(comes.at, run) { try prove($0, run) }
       try prove(p, run); try again()
     case .click, .fill:
-      guard let p = at else { throw Refused(.changed, "The target has no place on the screen.") }
+      let p = try at ?? out(comes.at, run) { try prove($0, run) }
       try prove(p, run); try again()
       for n in 1...act.count {
         try still(false); try press(.button(act.button, at: p, drag: false, flags: act.hold), clicks: n, run)
@@ -140,14 +141,21 @@ final class Hands {
       }
       if act.verb == .fill, let field { try fill(act.text, field, run) }
     case .drag:
-      guard let a = at, let b = to else { throw Refused(.changed, "The target has no place on the screen.") }
+      guard let first = to ?? comes.to?.edge else { throw noPlace }
+      let a = try at ?? out(comes.at, run) { try prove($0, run) }
       try prove(a, run); try again(); try still(false); try press(.button(.left, at: a, drag: true, flags: act.hold), run)
-      let steps = 25
-      for i in 1...steps {
-        let t = CGFloat(i) / CGFloat(steps)
-        try pause(8, run)
-        if i % 5 == 0 { try still(true) }
-        try send(run) { dragged(to: CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t), flags: act.hold) }
+      func go(_ a: CGPoint, _ b: CGPoint, steps: Int) throws {
+        for i in 1...steps {
+          let t = CGFloat(i) / CGFloat(steps)
+          try pause(8, run)
+          if i % 5 == 0 { try still(true) }
+          try send(run) { dragged(to: CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t), flags: act.hold) }
+        }
+      }
+      try go(a, first, steps: 25)
+      if to == nil {
+        let b = try out(comes.to, run) { p in try still(true); try send(run) { dragged(to: p, flags: act.hold) } }
+        try go(first, b, steps: 10)
       }
       if act.pauseMs != nil || restMs > 0 {
         let ms = (act.pauseMs ?? 0) + restMs, over = nowNs() + UInt64(ms) * 1_000_000
@@ -181,6 +189,19 @@ final class Hands {
     case .type: try proveInPlace(run); try type(act.text, run, still)
     case .set, .select, .pick, .choose, .window, .file: throw Refused(.helper, "The engine does this, not the pointer.")
     }
+  }
+
+  private var noPlace: Refused { Refused(.changed, "The target has no place on the screen.") }
+  /// Holds the pointer at the edge, as a hand does, until the place that hides there is out. Answers where the target lies then.
+  private func out(_ comes: Comes?, _ run: Run, _ go: (CGPoint) throws -> Void) throws -> CGPoint {
+    guard let comes else { throw noPlace }
+    let end = nowNs() + UInt64(comesMs) * 1_000_000
+    repeat {
+      try go(comes.edge)
+      if let p = try comes.now() { return p }
+      try pause(20, run)
+    } while nowNs() < end
+    throw comes.late
   }
 
   /// Moves the pointer to `p`, and goes on only when the tap saw it: a dead tap would mean that the owner's hand stops nothing.

@@ -102,6 +102,45 @@ extension Front {
   }
 }
 
+// MARK: a place that hides
+
+/// Something in a place that hides by itself. `edge`: where the pointer brings the place out. `now`: where the thing lies once it is out and stands
+/// still; nil until then. `late`: what is said when it does not come.
+struct Comes { let edge: CGPoint, now: () throws -> CGPoint?, late: Refused }
+
+/// How long a place may take to come out, and how long nothing of it may move before it counts as out.
+let comesMs = 2_000
+let standsMs = 100
+
+extension Front {
+  /// Whether it goes away with the place. Its open menus stay where they are.
+  func hides(_ role: String) -> Bool { zone == .dock && role == dockItemRole || zone == .menubar && role == kAXMenuBarItemRole }
+  /// A hidden Dock or menu bar tells its icons as before, but beside the display.
+  func isHidden(_ f: CGRect, role: String, _ displays: [Display]) -> Bool { hides(role) && !isShown(f, displays) }
+  /// The frame without what changes as the place slides in and out.
+  func along(_ f: CGRect) -> CGRect {
+    let isUpright = zone == .dock && (try? parts().all.first).flatMap { $0 }.flatMap(axFrame).map { $0.height > $0.width } == true
+    return isUpright ? CGRect(x: 0, y: f.minY, width: f.width, height: f.height) : CGRect(x: f.minX, y: 0, width: f.width, height: f.height)
+  }
+  /// Whether it is still at its place, which may have hidden or come out since.
+  func isAt(_ now: CGRect, _ was: CGRect, role: String, _ displays: [Display]) -> Bool {
+    near(now, was) || (isHidden(now, role: role, displays) || isHidden(was, role: role, displays)) && near(along(now), along(was))
+  }
+  /// What a look into the place lists: all of it, also while it hides.
+  func clip(_ all: [AXUIElement], _ displays: [Display]) -> CGRect {
+    (zone == .dock || zone == .menubar) && all.lazy.compactMap(axFrame).first.map { isShown($0, displays) } == false ? .infinite : frame
+  }
+  /// Said to the agent as it is.
+  var late: Refused { bad("The \(zone == .dock ? "Dock" : "menu bar") is hidden and did not come out, so nothing was done there.") }
+}
+private func isShown(_ f: CGRect, _ displays: [Display]) -> Bool { displays.contains { $0.frame.contains(CGPoint(x: f.midX, y: f.midY)) } }
+
+/// The display a frame lies on or beside, and the point of it that is nearest to the middle of the frame.
+func nearest(_ f: CGRect, _ displays: [Display]) -> (display: Display, point: CGPoint)? {
+  func inside(_ d: CGRect) -> CGPoint { CGPoint(x: min(max(f.midX, d.minX), d.maxX - 1), y: min(max(f.midY, d.minY), d.maxY - 1)) }
+  return displays.map { ($0, inside($0.frame)) }.min { hypot($0.1.x - f.midX, $0.1.y - f.midY) < hypot($1.1.x - f.midX, $1.1.y - f.midY) }
+}
+
 /// `Opens` of an icon in the Dock. A program agents may not touch is refused, without its name.
 func iconOpens(_ e: Element, _ calls: PlaceCalls = world.places) throws -> Json {
   // A window that was put away has only its title. A folder or document may be called "Passwords".

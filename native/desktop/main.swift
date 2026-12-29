@@ -323,10 +323,12 @@ final class Helper {
     let around = v["around"] as? String
     guard v["around"] == nil || around?.isEmpty == false else { throw bad("What is around the target cannot be empty.") }
     func fits(_ look: Look) -> Bool { look.hash == expect && (around == nil || look.around == around) }
-    let gap = try gapMs(v["gapMs"]), front = eyes.pin == nil, deed = act.op != nil || front && !act.isControl ? nil : try Deed(act, front: front)
-    var judgedAt: CGPoint?
+    let gap = try gapMs(v["gapMs"]), front = eyes.pin == nil
+    var deed = act.op != nil || front && !act.isControl ? nil : try Deed(act, front: front), judgedAt: CGPoint?
     if act.op == .full, !front { throw frontOnly } // a full screen is a desktop of its own, which comes to the front
     try ready(run)
+    // Of a hidden Dock or menu bar an icon is pressed without the pointer. What only the pointer can do, as a double click, brings the place out.
+    if front, act.verb == .click, eyes.isHidden(act) { deed = try? Deed(act) }
     func same() throws -> Look {
       try noQuestion()
       let look = try eyes.look(act)
@@ -426,14 +428,19 @@ final class Helper {
       }
       throw changed
     }
-    let look = try first()
+    let look = try first(), end = eyes.comes(act, end: true)
+    /// Where the pointer goes; for what is hidden, once it is out.
+    var lies = look.at
+    let start = eyes.comes(act).map { c in Comes(edge: c.edge, now: { lies = try c.now(); return lies }, late: c.late) }
     /// What the step is compared with. Hovering starts with the way to the target; keys and text go to no place, so there is no second look to read it beside.
     var before: Watched? = act.verb == .hover ? try watch(act) : nil
     func again() throws {
       for _ in 0..<2 {
         let of = eyes.target
         if act.verb != .hover { before = try watch(act) }
-        _ = try same()
+        let now = try same()
+        // The hash says nothing of where an icon lies that can hide.
+        guard now.at == lies, look.to == nil || now.to == look.to else { throw changed }
         if of == eyes.target { return }
         if act.verb == .hover { break } // the pointer lies on it by now
       }
@@ -441,8 +448,8 @@ final class Helper {
     }
     var over = false
     do {
-      try hands.perform(act, at: look.at, to: look.to, run: run, again: again, still: { if before == nil { before = try watch(act) }; try still(dragging: $0) }, waits: { try eyes.waits() }, restMs: look.json["end"] == nil ? 0 : dropRestMs, field: Field(ready: inField),
-                        pen: Pen(lines: look.lines, gapMs: gap, start: { try still(dragging: false, at: $0) }))
+      try hands.perform(act, at: look.at, to: look.to, run: run, again: again, still: { if before == nil { before = try watch(act) }; try still(dragging: $0) }, waits: { try eyes.waits() }, restMs: look.json["end"] == nil && end == nil ? 0 : dropRestMs, field: Field(ready: inField),
+                        pen: Pen(lines: look.lines, gapMs: gap, start: { try still(dragging: false, at: $0) }), comes: (start, end))
       over = true
       guard let before else { throw Refused(.helper, "The step was sent, but nothing was read before it.") }
       return try answer(try judged(before, left: true, run), act, typed: types ? hands.typed : nil, why: before.why)
