@@ -138,10 +138,10 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
   useEffect(() => { if (!held) setHeldClosed(false); }, [held]);
   const switches = { ...replies, turnOff: () => { dropHeld(); replies.turnOff(); } };
   // One note at a time: what he just did comes first.
-  const note =mic.message ? { text: mic.code === "no-key" ? MIC_SAY.noKey : mic.message, href: needsKey(mic.message, mic.code) ? SPEECH_SETTINGS_HREF : null, onDismiss: mic.dismiss }
+  const note = mic.message ? { text: mic.code === "no-key" ? MIC_SAY.noKey : mic.message, href: needsKey(mic.message, mic.code) ? SPEECH_SETTINGS_HREF : null, onDismiss: mic.dismiss }
     : conv.note ? { text: conv.note, href: conv.noteHref, onDismiss: conv.dismiss }
     : held && !heldClosed ? { text: t.held, href: null, onDismiss: () => setHeldClosed(true) }
-    : view?.idle && !view.on ?{ text: REPLIES_SAY().idle, href: null, onDismiss: replies.dismiss } : null;
+    : view?.idle && !view.on ? { text: REPLIES_SAY().idle, href: null, onDismiss: replies.dismiss } : null;
   return (
     <span className="inline-flex min-w-0 items-center justify-end gap-1">
       {/* The state sits in its own slot beside the button, in the row's flow, so it never covers other composer text. A pause counting
@@ -157,7 +157,7 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
       <span className="inline-flex items-center">
         {on ? (
           <Tooltip side="top" content={t.endTip}>
-            <button type="button" data-focus-skip="" aria-label={t.endConv} title={t.endConv}aria-pressed="true" onClick={conv.stop} className={`${VOICE_BTN} bg-tone-info-bg text-tone-info-fg`}>
+            <button type="button" data-focus-skip="" aria-label={t.endConv} title={t.endConv} aria-pressed="true" onClick={conv.stop} className={`${VOICE_BTN} bg-tone-info-bg text-tone-info-fg`}>
               <ActMark act="speak" size={16} className="text-current" />
             </button>
           </Tooltip>
@@ -173,7 +173,7 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
               </button>
             </Tooltip>
           )}>
-            <VoiceMenu conversation={conversation} replies={switches}setUp={noKey ? SPEECH_SETTINGS_HREF : view?.on && !view.ready ? VOICE_KEY_HREF : undefined} />
+            <VoiceMenu conversation={conversation} replies={switches} setUp={noKey ? SPEECH_SETTINGS_HREF : view?.on && !view.ready ? VOICE_KEY_HREF : undefined} />
           </Popover>
         )}
       </span>

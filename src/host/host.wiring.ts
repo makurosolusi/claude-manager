@@ -68,6 +68,7 @@ import { arrivalNotices, DASHBOARD_PORT, playRing, tabVisibility } from "./revie
 import { onPeopleChange } from "../people/people.host.ts";
 import { peopleNotices } from "../people/people.notice.ts";
 import { FRESH_MS } from "../voice/voice.replies.ts";
+import { createPageArbiter, pageVerbs } from "../voice/voice.page.ts";
 import { inQuietHours, telegramSettings } from "../telegram/telegram.config.ts";
 import { sleepingNow } from "../policy/policy.sleep.ts";
 import { soundFor, soundSettingsOf } from "../sounds/sounds.config.ts";
@@ -432,7 +433,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   tg = startTelegram({ reg, projects: folders.folders, sleeping, handlers: () => ({ ...dispatch, ...tasks.handlers, ...asked.handlers }), watching: (id) => subscribers.has(id), log, voice: (i) => voice?.offerItem(i), makeAudio: async (text, lang) => (voice ? voice.makeAudio(text, lang) : { why: "the voice is still starting" }), voiceWords: (id, text) => replies?.ownerText(id, text, "telegram").line ?? null,
     osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)), ...o.telegram, dashboardKey });
   // The manager voice (on every machine, nodes too): late-bound to Telegram, which started first; a clip for the dashboard tabs is a broadcast event.
-  voice = startVoiceFor({ list: () => reg.list(), telegram: () => tg, sleeping, recording: notes.isRecording, claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, notice, withdraw, log, toBrowser: (c) => subscribers.emit({ type: "voice", ...c }), ...o.voice });
+  const pages = createPageArbiter({ now: Date.now, wait: (ms) => Bun.sleep(ms) }); // one dashboard page reads each reply aloud
+  voice = startVoiceFor({ list: () => reg.list(), telegram: () => tg, sleeping, recording: notes.isRecording, claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, notice, withdraw, log, toBrowser: (c) => (pages.announced(c), subscribers.emit({ type: "voice", ...c })), ...o.voice });
   replies = startRepliesFor({ voice: () => voice, list: () => reg.list(), sleeping, recording: notes.isRecording, emit: (e) => subscribers.emit(e), log, ...(o.voice?.token ? { token: o.voice.token } : {}) });
   const show = { ...showVerbs({ emit: (e) => subscribers.emit(e), tabs: () => Number(subscribers.has(GLOBAL_FEED)), nameOf: (id) => reg.list().find((m) => m.id === id)?.callName, list: () => reg.list() }), ...centralVerbs({ reg, paused, db: tasks.db, folders: () => folders.folders(), log, redact: (text) => tg?.redact(text) ?? text }) }; // T-854: Central's verbs ride with show
   // Each sleep change also reaches the live managers it covers as an app turn (sleep.notice.ts).
@@ -458,8 +460,9 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   timers.push(setInterval(needsTick, NEEDS_TICK_MS));
   needsTick();
   const toolbox = toolboxHost({ log, dashboardKey });
+  const seenVerb = away.hear(tabs.verb(voice?.handlers));
   return {
-    handlers: { ...toolbox.handlers, ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...rethinkHandlers({ db: tasks.db, mirror: tasks.mirror, workers: (id) => reg.workerList(id), log }), ...asked.handlers, ...list.handlers, ...itemAsks.handlers, ...away.handlers, ...startHabits({ db: tasks.db, managers: () => reg.list() }).handlers,...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...away.hear(tabs.verb(voice?.handlers)), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, "claude.plugins.reload": () => reg.reloadPlugins(), ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
+    handlers: { ...toolbox.handlers, ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...rethinkHandlers({ db: tasks.db, mirror: tasks.mirror, workers: (id) => reg.workerList(id), log }), ...asked.handlers, ...list.handlers, ...itemAsks.handlers, ...away.handlers, ...startHabits({ db: tasks.db, managers: () => reg.list() }).handlers,...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...seenVerb, ...pageVerbs(pages, seenVerb["voice.seen"], voice?.handlers["voice.clip"]), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, "claude.plugins.reload": () => reg.reloadPlugins(), ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
       "browser.needsYou": needsYou.verb, ...sleepVerbs({ emit: onSleepEvent, log }), ...soundVerbs({ soundOn, emit: (e) => subscribers.emit(e), port: DASHBOARD_PORT }) },
     managers: () => reg.list(),
     health: () => (needsYou.sweep(), hostWarnings),

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { SocketEvent } from "./managers.socket.ts";
 import { getSession, loadSession } from "./api.write.ts";
 import { useManagersSocket } from "./use.managers.ts";
-import { VOICE_API } from "./voice.client.ts";
+import { PAGE_ID, VOICE_API } from "./voice.client.ts";
 import { ClipQueue, SEQ_WAIT_MS, type QueuedClip } from "./voice.queue.ts";
 import { addSpeechPlayer, onSpeechKey, speechChanged, stopAllSpeech } from "./voice.stop.ts";
 import { clipEnded, clipStarted, noteClipText, showSubtitlesAgain } from "./subtitle.store.ts";
@@ -49,6 +49,8 @@ export const audioUnlocked = (): boolean => (typeof Audio === "function" ? tabAu
 /** Sound is allowed here: it can play and the switch is on (or a conversation is taking clips). */
 export const audioReady = (): boolean => audioUnlocked() && (browserVoiceOn() || claim !== null);
 export const soundBlocked = (): boolean => blocked;
+/** A conversation in this tab holds the clips. */
+export const talking = (): boolean => claim !== null;
 onTabAudioOpen(() => window.dispatchEvent(new Event(PREF_EVENT))); // the host hears `audio: true` at once
 
 /** Players with a clip the browser refused, waiting for a gesture. */
@@ -92,6 +94,8 @@ export class ClipPlayer {
   private cuts = 0; // one per stop: a clip fetched or started before it is not played
   private end: (() => void) | null = null; // ends the clip playing now
   private live = false; // a clip is being fetched or played (not one a stop already cut)
+  private spoke = false; // what is queued is this page's to play
+  private refused = false; // the last clip asked for was not given (another page reads it): asking again is not speaking
   private gap: ReturnType<typeof setTimeout> | null = null; // between two sentences of a reply that goes on: for a moment it still speaks
   private held = false; // paused by the owner
   private go: (() => void) | null = null; // lets the clip that waits for the end of the pause play
@@ -103,11 +107,12 @@ export class ClipPlayer {
   constructor(private readonly d: PlayerDeps) {
     this.off = addSpeechPlayer({ active: () => this.active(), stop: () => this.stop(), pause: () => this.pause(), resume: () => this.resume(), paused: () => this.held, who: () => this.owner });
   }
-  private active(): boolean { return this.live || this.q.pending() || (this.gap !== null && this.q.open()); }
+  private active(): boolean { return this.live || (this.spoke && this.q.pending()) || (this.gap !== null && this.q.open()); }
   /** Stops the clip playing now and drops the rest of its reply (late clips of its turn too); true when something played or waited. */
   stop(): boolean {
     const was = this.active();
     this.live = false;
+    this.spoke = false;
     this.cuts++;
     this.q.cut();
     this.ahead = null;
@@ -151,7 +156,7 @@ export class ClipPlayer {
     if (!clip.end && !CLIP_ID.test(clip.id)) return;
     if (!this.q.push(clip, Date.now())) return speechChanged(); // an end frame may still have closed its turn
     if (!clip.end) this.owners.set(clip.id, clip.managerId);
-    if (this.busy) { if (!clip.end) this.live = true; this.ahead ??= this.load(); }
+    if (this.busy) { if (!clip.end && !this.refused) this.live = true; this.ahead ??= this.load(); }
     else void this.drain();
     speechChanged();
   }
@@ -167,10 +172,11 @@ export class ClipPlayer {
     try {
       for (let cur = this.ahead ?? this.load(); cur; cur = this.ahead ?? this.load()) {
         this.ahead = null;
-        this.live = true;
+        if (!this.refused) this.live = this.spoke = true;
         const k = this.cuts;
         if (this.owner === undefined) this.owner = this.owners.get(cur.id);
         const blob = await cur.blob;
+        if (k === this.cuts) { this.refused = blob === null; this.live = this.spoke = !this.refused; }
         while (this.held && k === this.cuts) await new Promise<void>((r) => { this.go = r; });
         if (k !== this.cuts || this.q.stale(cur.id)) continue; // stopped meanwhile, or fetched ahead but a newer turn came since
         this.ahead ??= this.load(); // fetched while this one plays
@@ -181,7 +187,8 @@ export class ClipPlayer {
     } finally {
       this.busy = false;
       this.live = false;
-      if (this.q.open()) this.startGap(); else this.endGap();
+      if (this.spoke && this.q.open()) this.startGap(); else this.endGap();
+      if (!this.q.open() && !this.q.pending()) this.spoke = false;
       if (!this.active()) { this.owners.clear(); this.owner = undefined; }
       speechChanged();
     }
@@ -255,9 +262,9 @@ export class ClipPlayer {
   }
 }
 
-/** GET /api/voice/clip/:id with the page token; null when the clip is gone. */
+/** GET /api/voice/clip/:id with the page token; null when the clip is gone or another page reads that reply. */
 export async function fetchClip(id: string): Promise<Blob | null> {
-  const once = async () => fetch(`${VOICE_API}/clip/${encodeURIComponent(id)}`, { cache: "no-store", headers: { "X-CM-Token": (getSession() ?? (await loadSession())).token ?? "" } });
+  const once = async () => fetch(`${VOICE_API}/clip/${encodeURIComponent(id)}?page=${PAGE_ID}`, { cache: "no-store", headers: { "X-CM-Token": (getSession() ?? (await loadSession())).token ?? "" } });
   let res = await once();
   if (res.status === 403) { await loadSession(); res = await once(); }
   return res.ok ? res.blob() : null;

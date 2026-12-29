@@ -64,20 +64,22 @@ export async function writeRequest(request: () => Promise<Response>): Promise<Re
   }
 }
 
-const send = (method: string, path: string, body: unknown, etag: string, token: string | null) =>
+const send = (method: string, path: string, body: unknown, etag: string, token: string | null, keepalive: boolean) =>
   fetch(path, {
     method,
+    ...(keepalive ? { keepalive } : {}),
     headers: { "If-Match": etag, ...(token ? { "X-CM-Token": token } : {}), ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
-/** Sends a guarded write; on 403 "invalid token" re-fetches the session once and retries once. Non-2xx throws ApiWriteError. */
-export async function sendJson<T>(method: "POST" | "PATCH" | "PUT" | "DELETE", path: string, body: unknown | undefined, etag: string): Promise<T> {
-  await whenFresh(WRITE_WAIT_MS);
+/** Sends a guarded write; on 403 "invalid token" re-fetches the session once and retries once. Non-2xx throws ApiWriteError.
+ *  `keepalive`: the last word of a closing page, so it is sent at once and outlives the page. */
+export async function sendJson<T>(method: "POST" | "PATCH" | "PUT" | "DELETE", path: string, body: unknown | undefined, etag: string, { keepalive = false } = {}): Promise<T> {
+  if (!keepalive) await whenFresh(WRITE_WAIT_MS);
   const run = async () => {
     try {
       const { token } = session ?? (await loadSession());
-      return await writeRequest(() => send(method, path, body, etag, token));
+      return await writeRequest(() => send(method, path, body, etag, token, keepalive));
     } catch (err) {
       throw new Error(`${method} ${path} failed: network error (${(err as Error).message})`, { cause: err });
     }
