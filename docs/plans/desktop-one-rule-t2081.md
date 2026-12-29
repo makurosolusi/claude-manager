@@ -72,8 +72,12 @@ Typed text that holds a Tab or a line break ends as a key does, so it is judged 
 - Squares over the target and over the field with the keys never count: press flash, focus ring, caret. The target's own name uses the proof of the tiles under it.
 - If the pointer of the owner moved inside that window, or the active program changed, the picture counts as unread.
 
-**The look after**: at once, then every 40 ms for at most 400 ms, and it ends with the first proof. After the first late answer of the program it reads only what macOS itself answers. A press that hangs
-the program is answered after about 1.4 s at most, as `sent`.
+**The look after**: at once, then every 40 ms for at most 400 ms, and it ends with the first proof. After the first late answer of the program it reads only what macOS itself answers. A press, a
+key or a choice that has changed nothing at all by then is looked at until 1.1 s after the step, every 40 ms, but only for a window that comes or closes. A press that hangs the program is answered
+after about 2.1 s at most, as `sent`.
+
+A window of the step counts as closed only when macOS lists it nowhere any more, or has no desktop for it, or when what was pressed is gone with it. One that is only away, since the owner went to another
+desktop or hid or minimised the program, says nothing, and neither do the windows that are on the screen instead.
 
 ## What has to be reached
 
@@ -108,7 +112,9 @@ them as today, since a remote machine may lag. `failed` is a refusal without `be
 - A clock that ticks slower than every 1.1 s, and was not seen to tick before, can pass for an effect. So can what happens by itself while the target is looked at once more right before the step. The same goes for a late effect of the step before, a list that renews itself in that moment, and
   a card that lights up under the pointer beside a dead button. Nor can the rule tell a watch that the step before has just started from the effect of a dead button pressed within the next second.
 - A page of a Chrome-like program that is wholly covered may not repaint: `sent`.
-- A press that only shows its effect after more than 0.4 s is `sent` (button-late).
+- A press that only shows its effect after more than 0.4 s is `sent` (button-late), unless the effect is a window that comes or closes within 1.1 s.
+- A window of the same program that comes by itself within 1.1 s after a dead press is told as done: nothing says which of the two brought it.
+- A press that itself hides or minimises the window is `sent`: the owner could have done the same in that moment.
 
 ## The work
 

@@ -1,5 +1,6 @@
 // Answers an Open or Save window with a file: its folder sheet, the name, and its default button once. The path is in no error and no log line,
-// and nobody looks on the disk whether the file is there. Only when the window names another path or name for it is the disk asked whether both are one.
+// and nobody looks on the disk whether the file is there. The disk is asked only whether another path or name that the window has for it is the same
+// file, and whether it is a folder once the window has nothing chosen any more.
 import AppKit
 
 private let pathMax = 1_024 // FILE_PATH_MAX in src/desktop/desktop.gate.ts: Unicode code points
@@ -119,6 +120,8 @@ private let readsNs: UInt64 = 300_000_000, typedNs: UInt64 = 1_000_000_000, turn
 private let dimAlpha: CGFloat = 0.4
 /// The files of a folder come in after the sheet has gone, so the button must have stood as it is for this long.
 private let standsNs: UInt64 = 300_000_000
+/// Of more chosen things in one list no more are read.
+private let chosenMax = 100
 
 /// What macOS calls a file on the screen; a trial has names of its own.
 var shownName: (_ path: String) -> String = { FileManager.default.displayName(atPath: $0) }
@@ -138,7 +141,7 @@ final class PanelStep {
 
   func run(_ path: String) throws -> WindowResult {
     guard sheets(of: panel.el, calls).isEmpty else { throw Refused(.helper, "The Open or Save window is asking something. Answer that first.") }
-    let (folder, name) = folderAndName(path), saves = panel.kind == .save, was = !saves && isOn() ? chosen() : nil
+    let (folder, name) = folderAndName(path), saves = panel.kind == .save, was = saves ? nil : chosen(), wasOn = isOn()
     // A file that is saved need not be there yet, so only its folder is gone to.
     try go(to: saves ? folder : path)
     if saves {
@@ -147,17 +150,20 @@ final class PanelStep {
       try put(name, in: field, byKeys: isOn(), until: isOn)
     }
     guard try stands(isOn) else { throw cannot }
-    if !saves {
-      var (items, isWhole) = chosen()
-      // A button that was on before can be on for the file that was chosen then.
-      func isUnknown() -> Bool { was.map { !tells(items, path) && !(isWhole && isEntered(from: $0.items, to: items)) } == true }
-      if isAnother(items, than: path) || isUnknown() {
-        guard try comes(turnsOnNs, { (items, isWhole) = chosen(); return !isAnother(items, than: path) && !isUnknown() }) else {
-          throw isAnother(items, than: path) ? cannot : Refused(.helper, "The Open window does not show which file is chosen, so its button was not pressed.")
+    if let was {
+      var now: Choice = ([], false), said = Says.nothing
+      /// Where nothing is said, a button that came on did so for the path; one that was on before can be on for what was chosen then.
+      func isForIt() -> Bool {
+        now = chosen(); said = says(now.items, since: was, of: path)
+        return said == .asked || said == .nothing && (!wasOn || isEntered(path, from: was, to: now))
+      }
+      if !isForIt() {
+        guard try comes(turnsOnNs, isForIt) else {
+          throw said == .another || said == .nothing && now.items.contains { $0.file != nil } ? cannot : Refused(.helper, "The Open window does not show which file is chosen, so its button was not pressed.")
         }
         guard try stands(isOn) else { throw cannot }
       }
-      if isDimmed(items) { throw cannot }
+      if isDimmed(now.items) { throw cannot }
     }
     return try press()
   }
@@ -251,38 +257,63 @@ final class PanelStep {
 
   private func isOn() -> Bool { panel.button(calls).map { boolean(calls.value($0, kAXEnabledAttribute)) == true } == true }
 
-  /// What is chosen, with the role of its list: one in each column, and one in the sidebar. `whole`: false when a part of the window was not read.
-  private func chosen() -> (items: [(item: AXUIElement, list: String)], whole: Bool) {
-    var all: [(item: AXUIElement, list: String)] = []
+  /// One thing that is chosen, in a column, among the files or in the sidebar. `name`: as the panel shows it, read only where no address is told.
+  private struct Chosen {
+    let item: AXUIElement, list: (el: AXUIElement, role: String), address: Address?, name: String?
+    var file: URL? { if case let .url(url)? = address, url.isFileURL { return url } else { return nil } }
+    var isGone: Bool { if case .gone? = address { return true } else { return false } }
+  }
+  /// `whole`: false when a part of the window was not read.
+  private typealias Choice = (items: [Chosen], whole: Bool)
+  private func chosen() -> Choice {
+    var items: [Chosen] = [], isWhole = true
     let late = Late.count
-    let isWhole = walk([panel.el], limit: 1_000, ms: 800, listing: Listing(.inView, calls.tree)) { e in
-      if [kAXListRole, kAXOutlineRole, kAXTableRole].contains(e.role) { all += ([kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute].lazy.map { [calls] in axElements(calls.value(e.el, $0)) }.first { !$0.isEmpty } ?? []).map { ($0, e.role) } }
+    let isRead = walk([panel.el], limit: 1_000, ms: 800, listing: Listing(.inView, calls.tree)) { e in
+      guard [kAXListRole, kAXOutlineRole, kAXTableRole].contains(e.role) else { return true }
+      let all = [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute].lazy.map { [calls] in axElements(calls.value(e.el, $0)) }.first { !$0.isEmpty } ?? []
+      if all.count > chosenMax { isWhole = false }
+      for item in all.prefix(chosenMax) {
+        let address = itemAddress(item, calls)
+        items.append(Chosen(item: item, list: (e.el, e.role), address: address, name: address == nil ? name(of: item) : nil))
+      }
       return true
     }
-    return (all, isWhole && Late.count == late)
+    return (items, isWhole && isRead && Late.count == late)
   }
-  /// Whether these are other things than the one that was asked: the panel can still have its old one. By their files, where any is told, else by their
-  /// names. A row of an outline without a file can be of the sidebar, so its name speaks only for the asked one.
-  private func isAnother(_ items: [(item: AXUIElement, list: String)], than path: String) -> Bool {
-    let urls = items.compactMap { itemURL($0.item, calls) }
-    if !urls.isEmpty { return !urls.contains { isFile($0, path) } }
-    let names = items.compactMap { item in name(of: item.item).map { (name: $0, list: item.list) } }
-    return names.contains { $0.list == kAXListRole } && !names.contains { isName($0.name, of: path) }
-  }
-  /// Whether one of these says that it is the asked one, by its file or its name.
-  private func tells(_ items: [(item: AXUIElement, list: String)], _ path: String) -> Bool {
-    items.contains { item, _ in itemURL(item, calls).map { isFile($0, path) } ?? name(of: item).map { isName($0, of: path) } ?? false }
+  private enum Says { case asked, another, unclear, nothing }
+  /// What the panel's own choice says of the asked file. An address speaks first. A name counts only when nothing chosen had it before the step: two files
+  /// can be shown alike. What does not fit speaks against it, but not a folder on the way to it, nor what a sidebar had chosen before.
+  private func says(_ now: [Chosen], since was: Choice, of path: String) -> Says {
+    let asked = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+    let way = sequence(first: asked.deletingLastPathComponent()) { $0.path == "/" ? nil : $0.deletingLastPathComponent() }.map(\.path)
+    func isOnWay(_ c: Chosen) -> Bool { c.file.map { lies(asked, in: $0) } ?? c.name.map { name in way.contains { isName(name, of: $0) } } ?? false }
+    func isAsked(_ c: Chosen) -> Bool { c.file.map { isSame($0, asked) } ?? c.name.map { isName($0, of: path) && !isOnWay(c) } ?? false }
+    func isNew(_ c: Chosen) -> Bool {
+      if let file = c.file { return !was.items.contains { $0.file.map { isSame($0, file) } == true } }
+      return c.name.map { name in !was.items.contains { old in old.name.map { folded($0) == folded(name) } ?? old.file.map { isName(name, of: $0.path) } ?? false } } == true
+    }
+    // A dead reference, or more than one thing in the same list.
+    if now.contains(where: \.isGone) || now.indices.contains(where: { i in now[..<i].contains { CFEqual($0.list.el, now[i].list.el) } }) { return .unclear }
+    if now.contains(where: { $0.file != nil && isAsked($0) }) {
+      // Of a folder that was asked a file in it can be chosen still, in the next column.
+      return now.contains { c in c.list.role == kAXListRole && c.file.map { lies($0, in: asked) } == true } ? .unclear : .asked
+    }
+    if now.contains(where: { ($0.file != nil || $0.name != nil) && !isAsked($0) && !isOnWay($0) && ($0.list.role == kAXListRole || isNew($0)) }) { return .another }
+    return was.whole && now.contains { isAsked($0) && isNew($0) } ? .asked : .nothing
   }
   /// A folder that was entered: what was chosen is not chosen any more, and nothing else is.
-  private func isEntered(from was: [(item: AXUIElement, list: String)], to items: [(item: AXUIElement, list: String)]) -> Bool {
-    items.isEmpty || items.count < was.count && items.allSatisfy { now in was.contains { CFEqual($0.item, now.item) } }
+  private func isEntered(_ path: String, from was: Choice, to now: Choice) -> Bool {
+    guard now.whole, now.items.isEmpty || now.items.count < was.items.count && now.items.allSatisfy({ c in was.items.contains { CFEqual($0.item, c.item) } }) else { return false }
+    return calls.onDisk(URL(fileURLWithPath: (path as NSString).expandingTildeInPath).resolvingSymlinksInPath()).folder
   }
-  private func isFile(_ url: URL, _ path: String) -> Bool {
-    func plain(_ u: URL) -> String { folded(u.standardizedFileURL.path) }
-    let asked = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
-    if plain(url) == plain(asked) { return true }
-    // The folder may have been given by way of a link.
-    return folded(url.lastPathComponent) == folded(asked.lastPathComponent) && plain(url.resolvingSymlinksInPath()) == plain(asked.resolvingSymlinksInPath())
+  private func plain(_ url: URL) -> String { folded(url.standardizedFileURL.path) }
+  /// Either may have been given by way of a link.
+  private func isSame(_ a: URL, _ b: URL) -> Bool {
+    plain(a) == plain(b) || folded(a.lastPathComponent) == folded(b.lastPathComponent) && plain(a.resolvingSymlinksInPath()) == plain(b.resolvingSymlinksInPath())
+  }
+  private func lies(_ url: URL, in folder: URL) -> Bool {
+    func isIn(_ a: String, _ b: String) -> Bool { a != b && a.hasPrefix(b == "/" ? b : b + "/") }
+    return isIn(plain(url), plain(folder)) || isIn(plain(url.resolvingSymlinksInPath()), plain(folder.resolvingSymlinksInPath()))
   }
   /// The panel can leave out the ending, and shows some folders and files in the language of the Mac.
   private func isName(_ name: String, of path: String) -> Bool {
@@ -301,8 +332,8 @@ final class PanelStep {
   }
 
   /// The folder sheet also chooses a file that the panel is not there for, and turns its button on. Only how it is drawn tells it.
-  private func isDimmed(_ chosen: [(item: AXUIElement, list: String)]) -> Bool {
-    chosen.contains { item, _ in
+  private func isDimmed(_ chosen: [Chosen]) -> Bool {
+    chosen.map(\.item).contains { item in
       // Among icons the file itself is off; in columns and lists only the color of its name differs.
       if [kAXGroupRole, kAXImageRole].contains(calls.value(item, kAXRoleAttribute) as? String ?? ""), boolean(calls.value(item, kAXEnabledAttribute)) == false { return true }
       var dimmed = false
@@ -343,7 +374,8 @@ final class PanelStep {
   private func isThere() -> Bool? {
     let drawn = calls.drawn()
     guard !drawn.isEmpty else { return nil }
-    guard drawn.contains(where: { $0.id == id && $0.pid == pid }) else { return false }
+    // Away is not closed: the owner can have gone to another desktop, or hidden the program.
+    guard drawn.contains(where: { $0.id == id && $0.pid == pid }) else { return isPutAway(Pin(pid: pid, windowId: id), all: calls.all(), hasDesktop: calls.keeps) ? nil : false }
     return CFEqual(window, panel.el) ? true : children(window)?.contains { CFEqual($0, panel.el) }
   }
 

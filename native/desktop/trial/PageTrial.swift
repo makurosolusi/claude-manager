@@ -113,6 +113,43 @@ func pageTest() -> Never {
     out["22 the brake after \(at) steps: \(stopped)"] = stopped.r?.code == .paused && stopped.steps == at && stopped.atStop == at
   }
 
+  /// A time with seconds as WebKit keeps it: an empty part (nil) says 0, an empty half -1, the first step fills it with its least, and while one is empty
+  /// the whole field is 12:30 and the page hears of none. With `half` the hours go to 12.
+  func timed(_ start: [Int?], half: Bool = false, to want: String) -> (verdict: Verdict?, r: Refused?, now: [Int?], heard: [String]) {
+    let mac = Program(), ranges = [half ? 1...12 : 0...23, 0...59, 0...59, 0...1]
+    var now = start, heard: [String] = []
+    let parts = start.map { _ in mac.add(kAXIncrementorRole, [kAXMinValueAttribute: -3.4e38, kAXMaxValueAttribute: 3.4e38], offers: [kAXIncrementAction, kAXDecrementAction]) }
+    let el = mac.add("AXDateTimeArea", kids: parts)
+    _ = mac.add(kAXWindowRole, kids: [mac.add("AXWebArea", kids: [el])])
+    func tell() {
+      let all = now.compactMap { $0 }, isWhole = all.count == now.count, at = isWhole ? [half ? all[0] % 12 + all[3] * 12 : all[0], all[1], all[2]] : [12, 30, 0]
+      for (i, part) in parts.enumerated() {
+        mac.show(part, kAXValueAttribute, Double(now[i] ?? (i == 3 ? -1 : 0)))
+        mac.show(part, kAXValueDescriptionAttribute, i == 3 ? now[i].map { ["AM", "PM"][$0] } ?? "" : now[i].map(String.init) ?? "")
+      }
+      mac.show(el, kAXValueAttribute, Calendar(identifier: .gregorian).date(from: DateComponents(year: 1970, month: 1, day: 1, hour: at[0], minute: at[1], second: at[2]))!)
+      let text = isWhole ? at.map { String(format: "%02d", $0) }.joined(separator: ":") : ""
+      if text != heard.last ?? "" { heard.append(text) }
+    }
+    tell(); heard = []
+    mac.onAct = { part, name in
+      let i = parts.firstIndex(of: part)!, range = ranges[i], new = now[i].map { $0 + (name == kAXIncrementAction ? 1 : -1) } ?? range.lowerBound
+      now[i] = new > range.upperBound ? range.lowerBound : new < range.lowerBound ? range.upperBound : new
+      tell()
+    }
+    let got = mac.run(set(want), on: el, web: true)
+    return (got.verdict, got.r, now, heard)
+  }
+  for (what, start, half, want, end) in [
+    ("an empty time", [nil, nil, nil], false, "09:05", [9, 5, 0]), ("an empty time that is to be the one WebKit gives an empty field", [nil, nil, nil], false, "12:30", [12, 30, 0]), ("midnight", [nil, nil, nil], false, "00:00", [0, 0, 0]),
+    ("only the seconds are empty", [9, 5, nil], false, "09:05", [9, 5, 0]), ("one of twelve hours", [nil, nil, nil, nil], true, "14:05", [2, 5, 0, 1]), ("one of twelve hours, only the seconds are empty", [2, 5, nil, 1], true, "14:05", [2, 5, 0, 1]),
+    ("seconds that are there stay", [9, 5, 17], false, "14:30", [14, 30, 17]), ("no seconds past the minute stay so", [9, 5, 0], false, "14:30", [14, 30, 0])] as [(String, [Int?], Bool, String, [Int?])] {
+    let got = timed(start, half: half, to: want), isSame = end.map { $0 ?? -1 } == got.now.map { $0 ?? -1 }
+    out["23 seconds, \(what): \(got)"] = got.verdict == reached && isSame && got.heard.last?.isEmpty == false
+  }
+  let there = timed([9, 5, 17], to: "09:05")
+  out["23 right already: the seconds are left alone: \(there)"] = there.verdict == reached && there.now == [9, 5, 17] && there.heard.isEmpty
+
   /// A list in a page; `more`: rows that come each time its last one is in view, `sticks`: scrolling does nothing, `late`: seconds until it shows,
   /// `skip`: a link far beside it, above all, that `scrolls` or not.
   func list(_ rows: Int, more: Int = 0, sticks: Bool = false, frame: Bool = false, late: Double = 0, skip: Bool = false, scrolls: Bool = true) -> (mac: Program, el: AXUIElement, top: () -> Double) {
@@ -254,6 +291,7 @@ private let html = """
 <input id=date type=date value="2026-01-02"><input id=empty type=date><input id=time type=time value="09:05"><input id=strict type=date value="2026-01-02"><input id=late type=date value="2026-01-02">
 <input id=bounded type=date min="2020-01-01" max="2030-12-31"><input id=birthday type=date><input id=old type=date value="2026-01-02"><input id=ancient type=date value="0800-05-04"><span lang=ja><input id=japan type=date></span>
 <input id=half type=date><input id=noyear type=date><input id=clock type=time><input id=moment type=datetime-local><input id=month type=month><input id=week type=week><input id=stepped type=date><input id=longstepped type=date value="0800-05-04"><input id=midnight type=time><input id=stopped type=date><input id=stopping type=date value="2026-01-02">
+<input id=seconds type=time step=1><input id=begun type=time step=1><input id=filled type=time step=1 value="09:05:17"><input id=whole type=datetime-local step=1>
 <style>.box{height:120px;width:300px;overflow:auto;border:1px solid}</style>
 <div id=list class=box role=list aria-label=List tabindex=0></div><div id=table class=box role=group aria-label=Table></div>
 <div id=more class=box role=list aria-label=More></div><div id=endless class=box role=list aria-label=Endless></div>
@@ -325,13 +363,20 @@ private func askPage(_ view: WKWebView) -> [String: Bool] {
       return (try watch.verdict(of: engine, left: left), nil)
     } catch { return (nil, error as? Refused) }
   }
-  /// A field is set while `focus` has the focus: the events, and who has the focus then.
-  func sets(_ id: String, _ value: String, focus: String = "", keys: Bool = true, may: @escaping () throws -> Void = {}) -> (verdict: Verdict?, r: Refused?, log: [String], focus: String, value: String, ms: UInt64) {
+  /// What each part says and what it is taken for, with the date of the whole field: enough to judge a case from the log alone.
+  func parts(_ id: String) -> String {
+    guard let el = find(id) else { return "not found" }
+    let read = BehindCalls.macOS.read, parts = Control(el: el, read: read).parts() ?? []
+    return (parts.map { "\($0.kind) \(read($0.el, kAXValueAttribute).map { "\($0)" } ?? "-")\($0.now == nil ? " empty" : "")" } + ["whole \(read(el, kAXValueAttribute).map { "\($0)" } ?? "-")"]).joined(separator: ", ")
+  }
+  /// A field is set while `focus` has the focus: the events, who has the focus then, and its parts before and after.
+  func sets(_ id: String, _ value: String, focus: String = "", keys: Bool = true, may: @escaping () throws -> Void = {}) -> (verdict: Verdict?, r: Refused?, log: [String], focus: String, value: String, ms: UInt64, was: String, now: String) {
+    let was = parts(id)
     _ = js("document.activeElement.blur(); \(focus.isEmpty ? "" : "\(focus).focus();") log = []; 0")
     let from = nowNs(), got = run(set(value), on: id, keys: keys, may: may), ms = (nowNs() - from) / 1_000_000
     usleep(50_000)
     let log = js("log.join('|')")
-    return (got.verdict, got.r, log.isEmpty ? [] : log.components(separatedBy: "|"), js("document.activeElement.id"), js("\(id).value"), ms)
+    return (got.verdict, got.r, log.isEmpty ? [] : log.components(separatedBy: "|"), js("document.activeElement.id"), js("\(id).value"), ms, was, parts(id))
   }
   /// `input` came, the last one with this value, and one `change` after it.
   func heard(_ log: [String], _ id: String, _ value: String) -> Bool { log.suffix(2) == ["input \(id) \(value)", "change \(id) \(value)"] && log.filter { $0.hasPrefix("change") }.count == 1 }
@@ -357,6 +402,12 @@ private func askPage(_ view: WKWebView) -> [String: Bool] {
   for (id, want) in [("bounded", "2026-12-31"), ("birthday", "1987-02-28"), ("half", "2026-12-31"), ("noyear", "2026-12-31"), ("ancient", "2026-12-31"), ("japan", "2026-12-31"), ("old", "1950-06-15"), ("clock", "14:30"), ("midnight", "00:00"), ("moment", "2026-12-31 14:30"), ("stepped", "2026-12-31"), ("longstepped", "2026-12-31")] {
     let got = sets(id, want, focus: "other", keys: !id.hasSuffix("stepped")), inputs = got.log.filter { $0.hasPrefix("input") }.count
     out["9 \(id), \(got.ms) ms, \(inputs) times input: \(got)"] = got.verdict == reached && heard(got.log, id, want.replacingOccurrences(of: " ", with: "T")) && got.focus == "other" && got.ms < 1_500 && inputs <= 100
+  }
+  begin("begun", [.hour, .hourOf12, .minute, .half])
+  for (id, want, seconds) in [("seconds", "14:30", "00"), ("begun", "14:30", "00"), ("filled", "14:30", "17"), ("whole", "2026-12-31 14:30", "00")] {
+    let got = sets(id, want, focus: "other"), value = want.replacingOccurrences(of: " ", with: "T")
+    // A page may leave out seconds that are 0.
+    out["11 \(id), a time with seconds: \(got)"] = got.verdict == reached && (got.value == value + ":" + seconds || seconds == "00" && got.value == value) && heard(got.log, id, got.value) && got.focus == "other"
   }
   for id in ["month", "week"] {
     let kind = js("\(id).type"), got = sets(id, "2026-12-31")
