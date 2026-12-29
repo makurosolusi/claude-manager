@@ -19,6 +19,7 @@ import { pickLang } from "../telegram/telegram.lang.ts";
 import { voiceSettings } from "../voice/voice.config.ts";
 import { startVoice, type BrowserClip, type VoiceDeps, type VoiceHost, type VoiceTelegram } from "../voice/voice.host.ts";
 import { anyRepliesOn, createVoiceReplies, type RepliesDeps, type VoiceReplies } from "../voice/voice.replies.ts";
+import { warmVoice } from "../voice/voice.tts.ts";
 import type { VoiceModeEvent } from "../voice/voice.types.ts";
 import type { ManagerRecord } from "./host.types.ts";
 
@@ -121,6 +122,7 @@ export function startVoiceFor(o: StartVoiceFor): VoiceHost {
       claudeBin: claudeCmd(o.claudeBin),
       model: config().tiers.basic,
       volume: () => managersSettings(config()).settings.soundVolume,
+      warm: warmVoice,
       speech: { usage: (row) => appendUsage(row), builtIn },
     });
   } catch (err) {

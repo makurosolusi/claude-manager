@@ -228,7 +228,7 @@ describe("spoken replies", () => {
       h.v.onEvent(ev("m1", { type: "message", msgId: "m", text: "Saya cek dulu ya. Satu momen lagi. Selesai", toolUses: [] }));
       h.v.onEvent(ev("m1", { type: "turn_end", subtype: "success", isError: false }));
       expect(h.streams).toHaveLength(1);
-      expect(h.streams[0]!.chunks).toEqual(["Saya cek dulu ya.", "Satu momen lagi. Selesai"]);
+      expect(h.streams[0]!.chunks).toEqual(["Saya cek dulu ya.", "Satu momen lagi. Selesai."]);
       expect(h.streams[0]!.closed).toBe("end");
     });
 
@@ -247,7 +247,7 @@ describe("spoken replies", () => {
       h.v.onEvent(ev("m1", { type: "message", msgId: "m", text: "Saya cek dulu", toolUses: [] }));
       delta(h.v, "Hasilnya aman.", "m2");
       h.v.onEvent(ev("m1", { type: "turn_end", subtype: "success", isError: false }));
-      expect(h.streams[0]!.chunks).toEqual(["Saya cek dulu", "Hasilnya aman."]);
+      expect(h.streams[0]!.chunks).toEqual(["Saya cek dulu.", "Hasilnya aman."]);
     });
 
     test("a new owner message cancels the chunks still queued", () => {
@@ -346,7 +346,7 @@ describe("spoken replies", () => {
     h.v.onEvent(ev("m1", { type: "message", msgId: "m", text: "Hal", toolUses: [] }));
     expect(h.streams.map((s) => s.closed)).toEqual([null]);
     h.v.onEvent(ev("m1", { type: "turn_end", subtype: "interrupted", isError: false, cut: { by: "owner" } }));
-    expect(h.spoken.map((s) => s.text)).toEqual(["Hal"]);
+    expect(h.spoken.map((s) => s.text)).toEqual(["Hal."]);
     expect(h.streams.map((s) => s.closed)).toEqual(["cancel"]);
   });
 });
