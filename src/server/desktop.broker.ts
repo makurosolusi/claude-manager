@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { type Helper, HelperError, type HelperMethod } from "../desktop/desktop.client.ts";
-import { askKey, detailOf, differing, judge, leansOnAround, nameOf } from "../desktop/desktop.gate.ts";
+import { isControl, needsNew, OLD_HELPER, withoutNeeds } from "../desktop/desktop.controls.ts";
+import { aboutOf, askKey, detailOf, differing, judge, leansOnAround, nameOf } from "../desktop/desktop.gate.ts";
 import type { DisableResult, EnableResult } from "../desktop/desktop.install.ts";
 import { createLock } from "../desktop/desktop.lock.ts";
-import { type Act, type ActResult, type Agent, type AgentCall, ASK_MS, type Ask, type Box, type DesktopStatus, IDLE_MS, type Probe, QUIET_MS, type Reason, type Risk, type Snap, type State, type Target, type Verdict, type Which } from "../desktop/desktop.types.ts";
+import { type Act, type ActResult, type Agent, type AgentCall, ASK_MS, type Ask, type Box, type DesktopStatus, IDLE_MS, type Probe, QUIET_MS, type Reason, type Risk, type Snap, SPEAKS, type State, type Target, type Verdict, type Which } from "../desktop/desktop.types.ts";
 import { isVague } from "../desktop/desktop.words.ts";
 import { createAsks } from "./desktop.asks.ts";
 import { createAway, ended } from "./desktop.away.ts";
@@ -11,7 +12,7 @@ import { type BrokerDeps, errorText, realBrokerDeps } from "./desktop.deps.ts";
 import { createLink } from "./desktop.link.ts";
 import { createLive, type Works } from "./desktop.live.ts";
 import { ANSWER_MS, createRuns } from "./desktop.runs.ts";
-import { allowTitle, askTitle, detailLine, halfDone, lookBehind, refusal, type Refusal } from "./desktop.say.ts";
+import { allowTitle, askTitle, detailLine, halfDone, lookBehind, refusal, type Refusal, tooOld } from "./desktop.say.ts";
 import { createSetup } from "./desktop.setup.ts";
 import { type Acted, type ActOptions, type Mark, pinned, type Turn } from "./desktop.step.ts";
 
@@ -578,7 +579,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     sync();
     if (epoch !== turn.was.epoch) return refusal(blocked() ?? "see-first");
     const code = err instanceof HelperError ? err.code : "helper";
-    const { typed, near, began, answered } = err instanceof HelperError ? err : ({} as Partial<HelperError>);
+    const { typed, near, partly, began, answered } = err instanceof HelperError ? err : ({} as Partial<HelperError>);
     if (code === "helper") console.error(`desktop: ${m}: ${errorText(err)}`);
     if (code === "paused") pause(isBehind(turn));
     if (code === "see-first" || (code === "changed" && m !== "act" && m !== "probe")) forget(); // our own `act` tries again first
@@ -591,7 +592,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     }
     // Only a search looks for a name: here the helper alone knows what is missing, as it does what went wrong when it answers.
     const own = code === "not-found" ? m === "probe" || m === "act" : code === "helper" && answered;
-    return refusal(code, { typed, near, began, ...(code === "bad-input" ? { what: errorText(err) } : {}), ...(own ? { own: errorText(err) } : {}) });
+    return refusal(code, { typed, near, partly, began, ...(code === "bad-input" ? { what: errorText(err) } : {}), ...(own ? { own: errorText(err) } : {}) });
   }
 
   /** From here on this agent waits for its window. Only for a step or call that was refused for it, never for a look of our own. */
@@ -713,7 +714,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     };
     /** What makes it the thing the agent meant, besides its place: never the address in a field, and the texts around it only for a vague name. */
     const traits = (p: Probe): string => {
-      const placed = whole.verb !== "key" && whole.verb !== "type";
+      const placed = whole.verb !== "key" && whole.verb !== "type" && whole.verb !== "choose";
       const vague = [nameOf(p.target), p.to ? nameOf(p.to) : "", p.effect ?? ""].some(isVague); // "OK" is another one in another dialog
       const thing = (t?: Target) => t && [t.role, t.subrole, nameOf(t), t.help, t.trash, unique ? null : (t.row ?? (placed ? t.context : null)), vague ? t.context : null];
       return JSON.stringify([p.pid, thing(p.target), thing(p.to), p.effect ?? null, set === undefined ? (p.on ?? null) : null]);
@@ -795,7 +796,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       const until = deps.now() + AGAIN_MS;
       for (let tries = 0; ; ) {
         if (!("lost" in goes)) {
-          show(turn, whole.verb, nameOf(probe.target) || (whole.verb === "key" ? whole.keys : ""), probe.app);
+          show(turn, whole.verb, aboutOf(whole, probe.target) || (whole.verb === "key" ? whole.keys : ""), probe.app);
           acting = turn;
           try {
             const fields = { act: part(i), expect: probe.hash, ...(goes.lean ? { around: probe.around ?? "" } : {}), ...(send ? { gapMs: send.gapMs } : {}), ...pinned(turn) };
@@ -969,7 +970,9 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const told = (r: ActResult): ActResult => (r.ok || turn.behind === undefined ? r : lookBehind(r, turn.app!));
     const refused = await admit(agent, behind !== undefined);
     if (refused) return told(refused);
-    if (call.do === "run") return runs.start(agent, call, by, signal);
+    const isNew = call.do === "run" ? needsNew(call.steps) : call.do === "act" && isControl(call.act);
+    if (isNew && link.speaks() < SPEAKS) return tooOld("helper", OLD_HELPER);
+    if (call.do === "run") return runs.start(agent, { ...call, steps: withoutNeeds(call.steps) }, by, signal);
     if (call.do === "rest") return runs.rest(agent, by, signal);
     const work = async (): Promise<ActResult> => {
       if (signal?.aborted) return nobodyWaits();

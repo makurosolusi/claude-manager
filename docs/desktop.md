@@ -51,8 +51,8 @@ You always type passwords yourself.
 
 ## Working behind your windows
 
-An agent can press, fill, choose, type and scroll in an app whose window is behind yours. Your window stays in front and
-the pointer stays where you left it. The questions, Stop and Esc are the same as in front. Drawing, dragging, hovering,
+An agent can press, fill, choose, set, select, type and scroll in an app whose window is behind yours. Your window
+stays in front and the pointer stays where you left it. The questions, Stop and Esc are the same as in front. Drawing, dragging, hovering,
 double clicks and clicks with a held key need the window in front. When an app does not take a step from behind, the
 agent hears that it was not done. When an app took it but does not say whether it worked, the agent hears that too and
 looks for itself. Scrolling works where the app shows its own scroll bar.
@@ -88,8 +88,16 @@ click button "Done"
 wait "Rina"
 ```
 
-The steps are `app`, `click`, `double`, `right`, `hover`, `fill`, `type`, `key`, `check`, `uncheck`, `scroll`, `drag`,
-`draw` and `wait`. A step names its button or field as `see` shows it. `draw "<svg path>" in "Canvas"` or
+The steps are `app`, `click`, `double`, `right`, `hover`, `fill`, `type`, `key`, `check`, `uncheck`, `select`,
+`caret`, `set`, `pick`, `menu`, `scroll`, `drag`, `draw` and `wait`. A step names its button or field as `see` shows it.
+
+- `select "Notes" "Monday"` marks a text, `select "Notes" "Dear" to "Regards"` all between two; `#2` takes the second one.
+- `caret "Notes" before "Monday"` (or `after`) puts the caret there.
+- `set "Volume" 40%` sets a control: a number, a percentage, a date (`2026-12-31`), a time (`14:30`) or both in quotes.
+- `pick "Files" "a.txt" "c.txt"` selects exactly these rows, or one value of a pop-up: `pick "Colour" "Red"`.
+- `menu "File > Export > PDF…"` chooses from the menu bar.
+
+`draw "<svg path>" in "Canvas"` or
 `draw @file.svg in "Canvas"` draws with the mouse. Lines that touch are drawn in an order in which none begins on
 another, because some apps would move the line instead. Use a paint program for exact lines: Preview's Sketch tool
 redraws the shapes it recognises. With `--behind "<app>"`, `see` and `do` work in that app while its window stays behind

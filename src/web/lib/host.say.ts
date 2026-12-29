@@ -44,13 +44,13 @@ function asked(origin: string, wants = ""): { detail?: string } {
 
 /** The words of the Desktop items: what a question is about to do ("other" for a verb this page does not know), and the macOS permissions. */
 const DESKTOP = words<Record<string, string>>(
-  { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in", other: "Use", ax: "Accessibility", screen: "Screen Recording" },
-  { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di", other: "Pakai", ax: "Aksesibilitas", screen: "Perekaman Layar" },
+  { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in", set: "Set", select: "Select text in", pick: "Choose in", choose: "Choose", other: "Use", ax: "Accessibility", screen: "Screen Recording" },
+  { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di", set: "Atur", select: "Pilih teks di", pick: "Pilih di", choose: "Pilih", other: "Pakai", ax: "Aksesibilitas", screen: "Perekaman Layar" },
 );
 /** The verbs that need another word when nothing is named. */
 const DESKTOP_BARE = words<Record<string, string>>(
-  { type: "Type", fill: "Type", hover: "Point", draw: "Draw" },
-  { type: "Ketik", fill: "Ketik", hover: "Arahkan", draw: "Gambar" },
+  { type: "Type", fill: "Type", hover: "Point", draw: "Draw", set: "Set a control", select: "Select text", pick: "Choose" },
+  { type: "Ketik", fill: "Ketik", hover: "Arahkan", draw: "Gambar", set: "Atur kontrol", select: "Pilih teks", pick: "Pilih" },
 );
 const desktopVerb = (t: Record<string, string>, verb: string): string => t[Object.hasOwn(t, verb) && verb !== "ax" && verb !== "screen" ? verb : "other"]!;
 /** A name that is empty or only repeats the app's is left out, as in askTitle (src/server/desktop.say.ts). */

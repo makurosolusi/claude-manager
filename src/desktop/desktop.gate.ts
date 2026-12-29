@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
+import { badControl, goalOf, isAppleMenu, isControl, OLD_DASHBOARD } from "./desktop.controls.ts";
 import { POINTS_MAX, STROKES_MAX } from "./desktop.path.ts";
-import { TEXT_MAX, type Act, type Agent, type AskDetail, type Hold, type Kind, type Point, type Probe, type Target, type Verdict } from "./desktop.types.ts";
+import { SPEAKS, TEXT_MAX, type Act, type Agent, type AskDetail, type Hold, type Kind, type Point, type Probe, type Target, type Verdict } from "./desktop.types.ts";
 import { isOtherRisk, isVague, riskOf, tidy } from "./desktop.words.ts";
 
 // The rules that decide whether an agent's action goes, is asked or is refused (docs/plans/desktop-build-t2081.md §7).
@@ -41,9 +42,9 @@ function badPoint(at: unknown, what: string): string | null {
   return ok ? null : `${what}: a pixel is two numbers of 0 or more, as x,y.`;
 }
 
-const VERBS: Record<Act["verb"], true> = { click: true, drag: true, scroll: true, type: true, key: true, fill: true, hover: true, draw: true };
+const VERBS: Record<Act["verb"], true> = { click: true, drag: true, scroll: true, type: true, key: true, fill: true, hover: true, draw: true, set: true, select: true, pick: true, choose: true };
 const isVerb = (v: unknown) => typeof v === "string" && Object.hasOwn(VERBS, v);
-const UNKNOWN_ACTION = "Unknown action: use click, drag, scroll, type, key, fill, hover or draw.";
+const UNKNOWN_ACTION = "Unknown action: use click, drag, scroll, type, key, fill, hover, draw, set, select, pick or choose.";
 const isFilled = (v: unknown): v is string => typeof v === "string" && !!v.trim();
 const areNumbers = (v: unknown, n: number): v is number[] => Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x));
 
@@ -86,8 +87,10 @@ export function badInput(act: unknown): string | null {
   }
   if (act.verb === "key") return typeof act.keys === "string" && parseKeys(act.keys) ? null : "Unknown key: use names such as enter, tab, esc or cmd+s.";
   if (act.verb === "draw") return (act.at === undefined ? null : badPoint(act.at, "The target")) ?? badStrokes(act.strokes);
+  if (act.verb === "choose" && isControl(act)) return badControl(act); // the menu bar is its place
   const at = badPoint(act.at, "The target");
   if (at || act.verb === "hover") return at;
+  if (isControl(act)) return badControl(act);
   if (act.verb === "drag") return badPoint(act.to, "--to");
   if (act.verb === "scroll") {
     const { dx, dy } = act;
@@ -125,7 +128,7 @@ function badSpot(at: unknown, what: string, hasSnap: boolean): string | null {
 
 function badStepAct({ act, set }: Record<string, unknown>, hasSnap: boolean): string | null {
   if (!isRecord(act) || !isVerb(act.verb) || act.verb === "draw") return UNKNOWN_ACTION;
-  const placed = act.verb !== "type" && act.verb !== "key";
+  const placed = act.verb !== "type" && act.verb !== "key" && act.verb !== "choose";
   const spot = (placed ? badSpot(act.at, "The target", hasSnap) : null) ?? (act.verb === "drag" ? badSpot(act.to, "The end of the drag", hasSnap) : null);
   if (spot) return spot;
   // The places are checked; the rest is judged by the rules of a single command.
@@ -183,11 +186,15 @@ function badStep(step: Record<string, unknown>, hasSnap: boolean): string | null
 
 /** The first thing wrong in a list of steps, with its line (0: the list itself); never quotes a step. `snap`: the look its numbers and pixels belong to; `behind`: the program whose window need not be in front. */
 export function badSteps(steps: unknown, snap?: unknown, behind?: unknown): { line: number; what: string } | null {
-  if (!Array.isArray(steps) || !steps.length || steps.length > STEPS_MAX) return { line: 0, what: `A list has 1 to ${STEPS_MAX} steps.` };
+  const needs = Array.isArray(steps) && isRecord(steps[0]) && steps[0].do === "needs" ? steps[0] : null;
+  if (typeof needs?.v === "number" && needs.v > SPEAKS) return { line: 0, what: OLD_DASHBOARD }; // before the steps, which it may not know
+  if (needs && needs.v !== SPEAKS) return { line: 0, what: "Unknown step." };
+  const own: unknown = needs ? (steps as unknown[]).slice(1) : steps;
+  if (!Array.isArray(own) || !own.length || own.length > STEPS_MAX) return { line: 0, what: `A list has 1 to ${STEPS_MAX} steps.` };
   if (snap !== undefined && !isFilled(snap)) return { line: 0, what: "--snap is empty: run `desktop see` and use its id." };
   const app = behind === undefined ? null : badAppName(behind);
   if (app) return { line: 0, what: app };
-  for (const step of steps) {
+  for (const step of own) {
     if (!isRecord(step) || !within(step.line, 1, Number.MAX_SAFE_INTEGER)) return { line: 0, what: "A step has no line number." };
     const notBehind = behind === undefined ? null : needsFront(step) ? BEHIND_ONLY : usesClipboard(step) ? CLIPBOARD_BEHIND : null;
     const what = notBehind ?? badStep(step, snap !== undefined);
@@ -204,6 +211,9 @@ export const pointText = (p: Point): string => ("ref" in p ? String(p.ref) : p.p
 const kind = (s: string) => s.toLowerCase().replace(/^ax/, "");
 const TEXT_FIELDS = new Set(["textfield", "textarea", "combobox", "searchfield"]);
 const isTextField = (t: Target) => TEXT_FIELDS.has(kind(t.role)) || TEXT_FIELDS.has(kind(t.subrole));
+/** They take digits as a text field does, such as the day, month and year of a date in a web page. */
+const DIGIT_FIELDS = new Set(["incrementor", "datefield", "timefield", "slider"]);
+const DIGITS_RE = /^\d+(?:[-./:]\d+)*$/;
 const cutName = (s: string) => Array.from(s).slice(0, NAME_MAX).join("");
 const WINDOW_BUTTONS: Record<string, string> = { closebutton: "Close", minimizebutton: "Minimise", zoombutton: "Zoom", fullscreenbutton: "Zoom" };
 
@@ -227,9 +237,10 @@ export function askKey(agent: Agent, act: Act, probe: Probe): string {
   const hold = act.verb === "click" || act.verb === "drag" ? [...(act.hold ?? [])].sort() : [];
   // With a place the points count from its corner, without one they are pixels: the same numbers draw elsewhere.
   const drawing = act.verb === "draw" ? sha256([!!act.at, act.strokes]) : null;
+  const goal = isControl(act) ? goalOf(act) : null;
   const to = probe.to ? [probe.to.role, nameOf(probe.to), probe.to.trash, probe.to.context] : null;
   // Two elements can look alike: the spot tells them apart, and stays the same in a new look.
-  const parts = [agent.id, probe.bundleId, act.verb, t.role, t.subrole, name, t.help, t.context, probe.effect ?? null, input, click, to, probe.spot, hold, probe.on ?? null, drawing];
+  const parts = [agent.id, probe.bundleId, act.verb, t.role, t.subrole, name, t.help, t.context, probe.effect ?? null, input, click, to, probe.spot, hold, probe.on ?? null, drawing, goal];
   return sha256(parts);
 }
 
@@ -262,6 +273,15 @@ function isNever(p: Probe): boolean {
 
 const isOurWindow = (p: Probe) => p.bundleId.toLowerCase().startsWith("com.makuro.claude-manager") || /claude-manager/i.test(`${p.app} ${p.title}`);
 
+/** Where the names inside are only selected; in a pop-up, menu button or combo box choosing one acts. */
+const LISTS = new Set(["list", "table", "outline"]);
+const isPickInList = (act: Act, t: Target) => act.verb === "pick" && LISTS.has(kind(t.role));
+
+/** The menu item or value the agent names itself: judged like the names of the element. */
+const chosen = (act: Act): string[] => (act.verb === "choose" ? act.path.slice(-1) : act.verb === "pick" ? act.rows : []);
+/** What an act is about: its element, or the menu item it names. */
+export const aboutOf = (act: Act, t: Target): string => nameOf(t) || (act.verb === "choose" ? tidy(act.path.at(-1)!) : "");
+
 /** Set by the rules when they used what is around the target, not only the target itself. */
 interface Lean { around: boolean }
 
@@ -269,20 +289,25 @@ interface Lean { around: boolean }
  * The first risky word on the elements, or in the dialog when the button's own name says nothing. With `names` false only
  * the menu command or default button (`effect`) is looked at.
  */
-function risky(probe: Probe, names: boolean, lean: Lean): Extract<Verdict, { ask: unknown }> | null {
+function risky(act: Act, probe: Probe, names: boolean, lean: Lean): Extract<Verdict, { ask: unknown }> | null {
   const targets = !names ? [] : probe.to ? [probe.target, probe.to] : [probe.target];
   const effect = tidy(probe.effect ?? "");
-  const own = targets.flatMap((t) => [nameOf(t), t.help]);
-  const vague = names && [...targets.map(nameOf), effect].some(isVague);
+  const said = names ? chosen(act) : [];
+  const own = [...targets.flatMap((t) => [nameOf(t), t.help]), ...said];
+  const vague = names && [...targets.map(nameOf), ...said, effect].some(isVague);
   if (vague) lean.around = true; // also when nothing risky is there now
   const texts = [...own, effect, ...(vague ? targets.flatMap((t) => t.context) : [])];
   const found = riskOf(texts) ?? (texts.some(isOtherRisk) ? "send" : null);
   if (!found) return null;
   const onElement = own.some((t) => riskOf([t])) || !effect;
-  return { ask: found, name: (onElement ? nameOf(probe.target) : effect) || effect || probe.app };
+  return { ask: found, name: (onElement ? aboutOf(act, probe.target) : effect) || effect || probe.app };
 }
 
-const PLAIN_KEYS = new Set(["up", "down", "left", "right", "tab", "esc", "pageup", "pagedown"]);
+const CARET_KEYS = new Set(["up", "down", "left", "right", "home", "end"]);
+const PLAIN_KEYS = new Set([...CARET_KEYS, "tab", "esc", "pageup", "pagedown"]);
+/** In a text field these only move the caret or mark text, by word, line or the whole of it; in a list alt or cmd make them commands. */
+const movesCaret = ({ mods, key }: { mods: string[]; key: string }, t: Target): boolean =>
+  CARET_KEYS.has(key) && isTextField(t) && mods.every((m) => m === "alt" || m === "cmd" || m === "shift");
 /** In a text field they remove characters; anywhere else they remove the selected item. */
 const DELETE_KEYS = new Set(["backspace", "delete"]);
 const EDIT_KEYS = new Set(["c", "v", "x", "a", "z", "f"]);
@@ -384,8 +409,9 @@ function namesCount(act: Act, t: Target): boolean {
   if (act.verb === "scroll") return false;
   if (act.verb === "click") return act.button === "right" || !isTextField(t);
   if (typing(act)) return NEWLINE_RE.test(act.text) || !isTextField(t);
-  if (act.verb !== "key") return true;
-  const { mods, key } = parseKeys(act.keys)!;
+  if (act.verb !== "key") return !isPickInList(act, t);
+  const keys = parseKeys(act.keys)!, { mods, key } = keys;
+  if (movesCaret(keys, t)) return false;
   if (mods.join() === "cmd") return !EDIT_KEYS.has(key);
   if (mods.some((m) => m !== "shift")) return true;
   return !(PLAIN_KEYS.has(key) || (DELETE_KEYS.has(key) && isTextField(t)));
@@ -394,6 +420,7 @@ function namesCount(act: Act, t: Target): boolean {
 const TAB_LEAVES = "A Tab leaves this field. End the text there, look again and type the rest.";
 const ENTER_LEAVES = "Enter leaves this field. End the text there, look again and type the rest.";
 const NO_FIELD = "This is no text field. Use click, then type.";
+const NO_TEXT = "This is no text field: select and caret work only in one.";
 
 /** `fill` reads the field back, so it must still be in it at the end: no Tab, and a line break only where it is text. */
 function badFill(text: string, t: Target): string | null {
@@ -434,25 +461,30 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
   if (probe.enabled === false) return { refuse: "disabled" };
   const leaves = act.verb === "fill" ? badFill(act.text, probe.target) : typing(act) ? leavesField(act.text, probe) : null;
   if (leaves) return { refuse: "bad-input", what: leaves };
+  if (act.verb === "select" && !isTextField(probe.target)) return { refuse: "bad-input", what: NO_TEXT };
   const pressed = act.verb === "draw" ? notCanvas(probe.target) ?? (probe.to && notCanvas(probe.to)) : undefined;
   if (pressed) return { refuse: "bad-input", what: `Draw on a canvas, not on a ${pressed}.` };
   if (yesKeys.has(askKey(agent, act, probe))) {
     lean.around = true;
     return { go: true };
   }
-  if (isProtected(probe) || isOurWindow(probe)) return { ask: "protected-app", name: nameOf(probe.target) || probe.app };
+  if (isProtected(probe) || isOurWindow(probe)) return { ask: "protected-app", name: aboutOf(act, probe.target) || probe.app };
+  if (act.verb === "choose" && isAppleMenu(act.path)) return { ask: "protected-app", name: aboutOf(act, probe.target) };
+  if (act.verb === "select") return { go: true }; // changes nothing, whatever the field is called
   // A drawing is a drag that ends on the element it began on.
   if (((act.verb === "drag" || act.verb === "draw") && probe.to?.trash) || (act.verb === "draw" && probe.target.trash)) return { ask: "delete", name: nameOf(probe.target) || "an item" };
   if (isClearingCalculator(act, probe, lean)) return { go: true };
   const names = namesCount(act, probe.target);
-  const word = risky(probe, names, lean);
+  const word = risky(act, probe, names, lean);
   if (word) return word;
+  if (isPickInList(act, probe.target)) return { go: true };
   // Typing into a field sends nothing by itself, but a login is the owner's to start.
   if (typing(act) && !names && riskOf([nameOf(probe.target), probe.target.help], ["login"])) return { ask: "login", name: nameOf(probe.target) || probe.app };
   if (isCalculating(act, probe)) return { go: true };
   if (act.verb === "key") {
-    const { mods, key } = parseKeys(act.keys)!;
+    const keys = parseKeys(act.keys)!, { mods, key } = keys;
     const held = mods.filter((m) => m !== "shift");
+    if (movesCaret(keys, probe.target)) return { go: true };
     if (key === "enter") return enter(probe, held.length > 0);
     if (!held.length && DELETE_KEYS.has(key)) return isTextField(probe.target) ? { go: true } : { ask: "delete", name: nameOf(probe.target) || probe.app };
     if ((!held.length && PLAIN_KEYS.has(key)) || (mods.join() === "cmd" && EDIT_KEYS.has(key))) return { go: true };
@@ -464,6 +496,7 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
       const verdict = enter(probe, false, act.text);
       if (!("go" in verdict)) return verdict;
     }
+    if (DIGIT_FIELDS.has(kind(t.role)) && DIGITS_RE.test(act.text)) return { go: true };
     // Outside a text field single letters are commands.
     if (!isTextField(t)) return { ask: "shortcut", name: nameOf(t) || probe.app };
   }
@@ -482,10 +515,14 @@ const shownText = (text: string): string =>
 /** The held keys and what they are held for, such as "cmd+click". */
 const heldFor = (hold: readonly string[], how: string): string => [...[...hold].sort(), how].join("+");
 
-/** What a question says besides the name: the typed text, the shortcut, the held keys or where a drag ends. */
+/** What a question says besides the name: the typed or selected text, the value, rows or menu path, the shortcut, the held keys or where a drag ends. */
 export function detailOf(act: Act, probe: Probe): AskDetail | undefined {
   if (probe.target.secure || probe.to?.secure) return undefined;
   if (typing(act)) return { kind: "text", text: shownText(act.text) };
+  if (act.verb === "select") return { kind: "text", text: shownText([act.text, act.end].filter(isText).join(" … ")) };
+  if (act.verb === "set") return { kind: "value", text: act.value };
+  if (act.verb === "pick") return { kind: "value", text: act.rows.map((r) => (act.rows.length > 1 ? `“${shownText(r)}”` : shownText(r))).join(", ") };
+  if (act.verb === "choose") return { kind: "value", text: act.path.map(shownText).join(" > ") };
   if (act.verb === "key") {
     // Left out when the question's name already is this shortcut.
     const asked = judge(act, probe, new Set(), { id: "", name: "" });
@@ -509,8 +546,8 @@ export function judge(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent
   try {
     const verdict = rules(act, probe, yesKeys, agent);
     if (!("ask" in verdict)) return verdict;
-    if (typing(act) && Array.from(shownText(act.text)).length > SHOWN_MAX) {
-      return { refuse: "bad-input", what: `The owner must be able to read what he allows. Type at most ${SHOWN_MAX} characters at a time here.` };
+    if ((typing(act) || isControl(act)) && Array.from(detailOf(act, probe)?.text ?? "").length > SHOWN_MAX) {
+      return { refuse: "bad-input", what: `The owner must be able to read what he allows. ${typing(act) ? "Type" : "Give"} at most ${SHOWN_MAX} characters at a time here.` };
     }
     return { ask: verdict.ask, name: cutName(verdict.name) };
   } catch {

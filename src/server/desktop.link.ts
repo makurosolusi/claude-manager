@@ -23,6 +23,8 @@ export interface Link {
   live(): Helper | null;
   /** The live helper is the very version this program carries. */
   fits(): boolean;
+  /** What the live helper understands (SPEAKS in desktop.types.ts); an older one does not say and speaks 1. */
+  speaks(): number;
   opening(): boolean;
   /** The connection, made if there is none. */
   ensure(): Promise<Helper>;
@@ -37,11 +39,13 @@ interface Dialled {
   helper: Helper;
   version: string;
   grants: Grants;
+  speaks: number;
 }
 
 export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner: LinkOwner): Link {
   let live: Helper | null = null;
   let fits = false;
+  let speaks = 1;
   let opening: Promise<Helper> | null = null;
   /** Counts the connections: what an older one still says is not heard, except Esc. */
   let current = 0;
@@ -64,11 +68,11 @@ export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner:
       owner.gone();
     });
     try {
-      const { version, grants, stopped } = await helper.call<Omit<Dialled, "helper"> & { stopped?: boolean }>("hello");
+      const { version, grants, speaks, stopped } = await helper.call<Pick<Dialled, "version" | "grants"> & { speaks?: unknown; stopped?: boolean }>("hello");
       if (stopped === true) owner.event({ ev: "stop" }); // Esc that no connection heard: the helper tells it only once
       if (typeof version !== "string" || !grants) throw new HelperError("helper", "the Mouse & keyboard helper answered hello without a version or permissions");
       if (gen !== current) throw givenUp();
-      return { helper, version, grants };
+      return { helper, version, grants, speaks: typeof speaks === "number" ? speaks : 1 };
     } catch (err) {
       helper.close();
       throw err;
@@ -90,6 +94,7 @@ export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner:
     }
     live = made.helper;
     fits = made.version === want;
+    speaks = made.speaks;
     owner.opened(made.helper, made.grants);
     return made.helper;
   }
@@ -132,6 +137,7 @@ export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner:
   return {
     live: () => live,
     fits: () => live !== null && fits,
+    speaks: () => (live ? speaks : 1),
     opening: () => opening !== null,
     async ensure() {
       assertFree();

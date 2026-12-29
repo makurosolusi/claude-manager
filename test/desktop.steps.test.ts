@@ -164,7 +164,7 @@ describe("parseSteps", () => {
 
   test("one bad line refuses all, with its number in the text", () => {
     const got = fault(`click "A"\nclick "B"\nclick "C"\n  # note\n\nclik "D"`);
-    expect(got).toEqual({ ok: false, line: 6, error: `Unknown step "clik". Steps are: app, click, double, right, hover, fill, type, key, check, uncheck, scroll, drag, draw, wait.` });
+    expect(got).toEqual({ ok: false, line: 6, error: `Unknown step "clik". Steps are: app, click, double, right, hover, fill, type, key, check, uncheck, select, caret, set, pick, menu, scroll, drag, draw, wait.` });
     expect(fault(`click Save now`).error).toBe(`Too much on this line after "Save". Put a text with spaces in quotes.`);
     expect(fault("toString x").error).toStartWith("Unknown step");
   });

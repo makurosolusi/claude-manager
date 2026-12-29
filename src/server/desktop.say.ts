@@ -8,20 +8,20 @@ import { type Lang, words } from "../lang/lang.ts";
 /** The page's own sentence (SAY in src/web/lib/desktop.ts, which needs React); test/desktop.broker.test.ts keeps them equal. */
 const CARD = words(
   {
-    verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in" } satisfies Record<Act["verb"], string>,
+    verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in", set: "Set", select: "Select text in", pick: "Choose in", choose: "Choose" } satisfies Record<Act["verb"], string>,
     /** Where the verb above needs a name after it. */
-    bare: { type: "Type", fill: "Type", hover: "Point", draw: "Draw" } as Partial<Record<Act["verb"], string>>,
+    bare: { type: "Type", fill: "Type", hover: "Point", draw: "Draw", set: "Set a control", select: "Select text", pick: "Choose" } as Partial<Record<Act["verb"], string>>,
     question: (verb: string, name: string, app: string) => `${verb} "${name}" in ${app}?`,
     nameless: (verb: string, app: string) => `${verb} in ${app}?`,
-    detail: { text: "Text", keys: "Shortcut", to: "To" } satisfies Record<AskDetail["kind"], string>,
+    detail: { text: "Text", keys: "Shortcut", to: "To", value: "Choice" } satisfies Record<AskDetail["kind"], string>,
     allow: "Let agents use this Mac again?",
   },
   {
-    verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di" },
-    bare: { type: "Ketik", fill: "Ketik", hover: "Arahkan", draw: "Gambar" },
+    verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di", set: "Atur", select: "Pilih teks di", pick: "Pilih di", choose: "Pilih" },
+    bare: { type: "Ketik", fill: "Ketik", hover: "Arahkan", draw: "Gambar", set: "Atur kontrol", select: "Pilih teks", pick: "Pilih" },
     question: (verb, name, app) => `${verb} "${name}" di ${app}?`,
     nameless: (verb, app) => `${verb} di ${app}?`,
-    detail: { text: "Teks", keys: "Shortcut", to: "Ke" },
+    detail: { text: "Teks", keys: "Shortcut", to: "Ke", value: "Pilihan" },
     allow: "Izinkan agent memakai Mac ini lagi?",
   },
 );
@@ -59,6 +59,9 @@ export function refusal(reason: Reason, values: RefusalValues & { began?: true; 
   const message = [values.own ?? refusalText(reason, values), next].filter(Boolean).join(" ");
   return { ok: false, refused: reason, message, ...(values.typed === undefined ? {} : { typed: values.typed }), ...(values.began ? { began: true } : {}) };
 }
+
+/** The dashboard or the helper does not know what the command sent. Trying again does not help, so the sentence stands alone. */
+export const tooOld = (reason: "helper" | "bad-input", message: string): Refusal => ({ ok: false, refused: reason, message });
 
 /** The helper went silent after the action was sent: "Nothing was done" would be a guess. */
 export const halfDone = (typed?: number): Refusal => ({

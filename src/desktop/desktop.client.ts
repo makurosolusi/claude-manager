@@ -35,9 +35,12 @@ export class HelperError extends Error {
   readonly answered?: true;
   /** Of `away`: the program's own name. */
   readonly app?: string;
-  constructor(public code: Reason, message: string, public typed?: number, more: { near?: Near[]; began?: true; answered?: true; app?: string } = {}) {
+  /** Of `ambiguous`: the window was too large to be read whole. */
+  readonly partly?: true;
+  constructor(public code: Reason, message: string, public typed?: number, more: { near?: Near[]; began?: true; answered?: true; app?: string; partly?: true } = {}) {
     super(message);
     this.name = "HelperError";
+    if (more.partly) this.partly = true;
     if (more.app) this.app = more.app;
     if (more.near) this.near = more.near;
     if (more.began) this.began = true;
@@ -45,13 +48,13 @@ export class HelperError extends Error {
   }
 }
 
-/** `near`, `began` and `app` of a refusal; anything of another shape is left out. */
-function moreOf(reply: Record<string, unknown>): { near?: Near[]; began?: true; app?: string } {
+/** `near`, `began`, `partly` and `app` of a refusal; anything of another shape is left out. */
+function moreOf(reply: Record<string, unknown>): { near?: Near[]; began?: true; partly?: true; app?: string } {
   const near = (Array.isArray(reply.near) ? reply.near : [])
     .filter((n): n is Near => typeof n?.kind === "string" && typeof n.name === "string")
     .slice(0, NEAR_MAX)
     .map(({ kind, name }) => ({ kind, name }));
-  return { ...(near.length ? { near } : {}), ...(reply.began === true ? { began: true } : {}), ...(typeof reply.app === "string" ? { app: reply.app } : {}) };
+  return { ...(near.length ? { near } : {}), ...(reply.began === true ? { began: true } : {}), ...(reply.partly === true ? { partly: true } : {}), ...(typeof reply.app === "string" ? { app: reply.app } : {}) };
 }
 
 export interface Helper {

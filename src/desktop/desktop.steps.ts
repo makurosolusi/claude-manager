@@ -1,4 +1,5 @@
 // The lines of `claude-manager desktop do` as checked steps, or the first bad line. Pure.
+import { menuPath } from "./desktop.controls.ts";
 import { badSteps, BEHIND_ONLY } from "./desktop.gate.ts";
 import { pathToStrokes, svgToPath } from "./desktop.path.ts";
 import type { Box, Hold, Kind, Named, Spot, Step, StepAct } from "./desktop.types.ts";
@@ -8,9 +9,15 @@ const WAIT_MS = 10_000, WAIT_MAX_MS = 60_000, PAUSE_MAX_MS = 5_000;
 const FORMS = {
   app: `app "Safari"`, click: `click "Save"`, double: `double "Notes"`, right: `right "Notes"`, hover: `hover "Help"`,
   fill: `fill "Name" "text"`, type: `type "text"`, key: `key cmd+s`, check: `check "Show pictures"`, uncheck: `uncheck "Show pictures"`,
+  select: `select "Notes" "Monday"`, caret: `caret "Notes" before "Monday"`, set: `set "Volume" 40%`, pick: `pick "Colour" "Red"`, menu: `menu "File > Save"`,
   scroll: `scroll "List" 0,300`, drag: `drag "Item" to "Folder"`, draw: `draw "M0 0L10 10" in "Canvas"`, wait: `wait "Done"`,
 };
 type Verb = keyof typeof FORMS;
+/** What follows these may be the owner's text or a secret: no message quotes it. */
+const TAKES: Partial<Record<Verb, string>> = {
+  type: "one text", fill: "one target and one text", select: "one target and one text, or two with to between them", caret: "one target, before or after, and one text",
+  set: "one target and one value", pick: "one target and its rows", menu: "one path",
+};
 /** They need the pointer or the front. */
 const FRONT_VERBS = new Set<string>(["app", "double", "hover", "drag", "draw"] satisfies Verb[]);
 const KINDS = new Set<string>(["button", "link", "field", "checkbox", "radio", "menu", "tab", "row", "image", "text"] satisfies Kind[]);
@@ -79,8 +86,7 @@ function reader(all: Word[], o: Options) {
     if (flags.has("--hold")) throw new Error("--hold works on click, double and drag only.");
     if (flags.has("--for")) throw new Error("--for works on wait for a name only.");
     if (!peek()) return;
-    // What follows type or fill may be a secret: it is never quoted.
-    const where = verb === "type" ? ": type takes one text" : verb === "fill" ? ": fill takes one target and one text" : ` after "${all[all.indexOf(peek()!) - 1]!.v}"`;
+    const where = TAKES[verb] ? `: ${verb} takes ${TAKES[verb]}` : ` after "${all[all.indexOf(peek()!) - 1]!.v}"`;
     throw new Error(`Too much on this line${where}. Put a text with spaces in quotes.`);
   };
   return { verb, form, snap: o.snap, behind: o.behind, readSvg: o.readSvg, peek, next, bare, flag, end };
@@ -93,6 +99,14 @@ function named(name: string): Named {
   return start === name || /^[.…]+$/.test(name) ? { name } : { name: start, starts: true };
 }
 
+/** #2 after a name or text: the second one. */
+function numbered(r: Reader): number | undefined {
+  const count = r.peek();
+  const nth = count && !count.quoted && /^#\d+$/.test(count.v) ? Number(r.next().v.slice(1)) : undefined;
+  if (nth === 0) throw new Error("#n counts from 1.");
+  return nth;
+}
+
 function target(r: Reader, missing = r.form): Spot {
   let word = r.next(missing);
   let kind: Kind | undefined;
@@ -102,13 +116,11 @@ function target(r: Reader, missing = r.form): Spot {
     word = r.next(unnamed);
     if (!word.quoted && KINDS.has(word.v)) throw new Error(unnamed);
   }
-  const count = r.peek();
-  const nth = count && !count.quoted && /^#\d+$/.test(count.v) ? Number(r.next().v.slice(1)) : undefined;
-  if (nth === 0) throw new Error("#n counts from 1.");
+  const nth = numbered(r);
   if (!word.quoted && /^\d+(,\d+)?$/.test(word.v)) {
     if (r.behind !== undefined && word.v.includes(",")) throw new Error(BEHIND_ONLY);
-    // After fill the word may be its text, sent without a target.
-    const [it, named] = r.verb === "fill" ? ["The target", "something named so, put it in quotes"] : [word.v, `something named ${word.v} write "${word.v}"`];
+    // After these the word may be the text, sent without a target.
+    const [it, named] = TAKES[r.verb] ? ["The target", "something named so, put it in quotes"] : [word.v, `something named ${word.v} write "${word.v}"`];
     if (kind || nth) throw new Error(`A kind or #n does not go with ${it}; for ${named}.`);
     return place(word.v, r.snap, it, named);
   }
@@ -195,6 +207,26 @@ function text(r: Reader, emptyToo = false): string {
   return v;
 }
 
+function select(r: Reader): Parsed {
+  const at = target(r), found = text(r), nth = numbered(r);
+  const end = r.bare("to") ? text(r) : undefined;
+  return act({ verb: "select", at, text: found, ...(end !== undefined && { end }), ...(nth && { nth }), mode: "mark" });
+}
+
+function caret(r: Reader): Parsed {
+  const at = target(r);
+  const mode = r.bare("before") ? "before" : r.bare("after") ? "after" : null;
+  if (!mode) throw new Error(`caret needs before or after: ${r.form.slice(r.form.indexOf(": ") + 2)}`);
+  const found = text(r), nth = numbered(r);
+  return act({ verb: "select", at, text: found, ...(nth && { nth }), mode });
+}
+
+function pick(r: Reader): Parsed {
+  const at = target(r), rows = [text(r)];
+  while (r.peek()) rows.push(text(r));
+  return act({ verb: "pick", at, rows });
+}
+
 function step(r: Reader): Parsed {
   const click = (button: "left" | "right", count: 1 | 2, set?: boolean, held?: string) =>
     act({ verb: "click", at: target(r), button, count, ...hold(held) }, set);
@@ -209,6 +241,11 @@ function step(r: Reader): Parsed {
     case "fill": return act({ verb: "fill", at: target(r), text: text(r, true) });
     case "type": return act({ verb: "type", text: text(r) });
     case "key": return act({ verb: "key", keys: text(r) });
+    case "select": return select(r);
+    case "caret": return caret(r);
+    case "set": return act({ verb: "set", at: target(r), value: text(r) });
+    case "pick": return pick(r);
+    case "menu": return act({ verb: "choose", path: menuPath(text(r)) });
     case "scroll": {
       const at = target(r);
       const by = /^(-?\d+),(-?\d+)$/.exec(r.next().v);
@@ -233,8 +270,8 @@ function parseLine(line: string, o: Options): Parsed {
   const all = words(line);
   const verb = all[0]!.v;
   if (!Object.hasOwn(FORMS, verb)) {
-    // A line that lost a space holds the text of a type or fill in its first word: only a plain word is quoted.
-    const plain = !all[0]!.quoted && /^[a-z]{1,12}$/i.test(verb) && !/^(type|fill)./i.test(verb);
+    // A line that lost a space holds the text of such a step in its first word: only a plain word is quoted.
+    const plain = !all[0]!.quoted && /^[a-z]{1,12}$/i.test(verb) && !Object.keys(TAKES).some((v) => verb.length > v.length && verb.toLowerCase().startsWith(v));
     throw new Error(`Unknown step${plain ? ` "${verb}"` : ""}. Steps are: ${Object.keys(FORMS).join(", ")}.`);
   }
   if (o.behind !== undefined && FRONT_VERBS.has(verb)) throw new Error(BEHIND_ONLY);

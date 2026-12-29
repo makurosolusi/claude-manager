@@ -6,6 +6,7 @@ import { CliError } from "../cli.error.ts";
 import { callerOf, type Caller } from "../control/control.caller.ts";
 import { liveApi } from "../control/control.call.ts";
 import type { Api } from "../control/control.types.ts";
+import { OLD_DASHBOARD, withNeeds } from "../desktop/desktop.controls.ts";
 import { badInput } from "../desktop/desktop.gate.ts";
 import { lookText, runText } from "../desktop/desktop.look.ts";
 import { parseSteps } from "../desktop/desktop.steps.ts";
@@ -34,8 +35,7 @@ const USAGE = `Usage: claude-manager desktop <verb> [args]
 Use the mouse and keyboard of this Mac. The owner turns it on, watches, and is asked before anything risky.
 
   desktop see [--behind "<app>"] [--no-image] [--json]   A window: its elements by number and name, and its picture's path
-  desktop see --zoom 10,20,300,200 --snap <id>
-                                          That part of the picture (x,y,w,h) again, at full resolution
+  desktop see --zoom 10,20,300,200 --snap <id>   That part of the picture (x,y,w,h) again, at full resolution
   desktop do 'click "Save"' [--behind "<app>"] [--snap <id>] [--json]
                                           A whole list of steps in one call, the fast way: one step per argument, or
                                           one per line on stdin, at most 50. The first that does not go ends it
@@ -51,7 +51,9 @@ Use the mouse and keyboard of this Mac. The owner turns it on, watches, and is a
   EOF
 
 Steps: app, click, double, right, hover, fill, type, key, check, uncheck, scroll "List" 0,300, drag "Item" to "Folder",
-draw "<svg path>" in "Canvas", draw @file.svg in "Canvas", wait "Name" --for 30s, wait gone "Name", wait 500ms.
+draw "<svg path>" in "Canvas", draw @file.svg in "Canvas", wait "Name" --for 30s, wait gone "Name", wait 500ms,
+select "Notes" "Monday" (or "Dear" to "Regards"), caret "Notes" before "Monday" (or after), pick "Files" "a.txt" "c.txt",
+set "Volume" 40% (or 7, 2026-12-31, 14:30, "2026-12-31 14:30"), menu "File > Export > PDF…".
 A target is the whole name see shows, also with its kind (button "Save"), as the second one ("Save" #2) or by its
 beginning ("Invoice…"; wait also without the …). An element number (12) or a pixel (300,200) needs --snap.
 A step noted "sent; nothing changed that can be seen" went out, but no effect was seen: do not send it again; look with
@@ -71,8 +73,7 @@ One action per call, in the window in front:
                                   works, or the window behind is minimised, hidden or on another desktop
   desktop release                 Give the Mac to the next agent
 
-<n> is an element of see; instead of it, --px x,y is a pixel of the picture (also as --to x,y).
---snap is the id that see printed.
+<n> is an element of see, or --px x,y a pixel of the picture (also as --to x,y). --snap is the id that see printed.
 Exit codes: 0 done or sent, 75 try later, 1 refused.`;
 
 export interface DesktopIo {
@@ -284,6 +285,10 @@ async function follow(agent: Agent, first: AgentCall, io: DesktopIo): Promise<{ 
   }
 }
 
+/** An older dashboard stumbles over `needs`, or counts it as step 51; the steps themselves were checked before they were sent. */
+const tooOldFor = (call: AgentCall, r: NotDone): boolean =>
+  call.do === "run" && call.steps[0]!.do === "needs" && "refused" in r && r.refused === "bad-input" && /^(?:Line 1: Unknown step\.|A list has 1 to \d+ steps\.)/.test(r.message);
+
 async function doSteps(agent: Agent, { values, positionals }: Parsed, io: DesktopIo): Promise<number> {
   const words = positionals.slice(1);
   /** The steps as written, by line. */
@@ -299,10 +304,10 @@ async function doSteps(agent: Agent, { values, positionals }: Parsed, io: Deskto
       return 1;
     }
     for (const s of read.steps) lines.set(s.line, s.text);
-    call = { agent, do: "run", steps: read.steps, ...(values.snap !== undefined && { snap: values.snap }), ...(values.behind !== undefined && { behind: values.behind }) };
+    call = { agent, do: "run", steps: withNeeds(read.steps), ...(values.snap !== undefined && { snap: values.snap }), ...(values.behind !== undefined && { behind: values.behind }) };
   }
   const answer = await follow(agent, call, io);
-  if ("refused" in answer) return printRefusal(answer.refused, io);
+  if ("refused" in answer) return printRefusal(tooOldFor(call, answer.refused) ? { ok: false, refused: "bad-input", message: OLD_DASHBOARD } : answer.refused, io);
   const { run } = answer;
   const snap = run.snap && saved(run.snap, agent);
   for (const l of run.left) lines.set(l.line, l.text);

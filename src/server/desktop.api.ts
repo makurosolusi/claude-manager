@@ -1,11 +1,12 @@
+import { OLD_DASHBOARD } from "../desktop/desktop.controls.ts";
 import { badAppName, badInput, badSteps } from "../desktop/desktop.gate.ts";
-import type { Act, Agent, AgentCall, Box, DesktopStatus, Step, Which } from "../desktop/desktop.types.ts";
+import type { Act, Agent, AgentCall, Box, DesktopStatus, Needs, Step, Which } from "../desktop/desktop.types.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { desktop, type DesktopBroker, type DesktopView } from "./desktop.broker.ts";
 import { errorText } from "./desktop.deps.ts";
 import { ownerElsewhere } from "./desktop.remote.ts";
-import { refusal } from "./desktop.say.ts";
+import { refusal, tooOld } from "./desktop.say.ts";
 import { hostErrorResponse } from "./managers.service.ts";
 import { checkAsset } from "./notes.privacy.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
@@ -92,7 +93,7 @@ function agentCallOf(body: unknown): AgentCall | string {
     case "run": {
       const bad = badSteps(body.steps, body.snap, body.behind);
       if (bad) return bad.line ? `Line ${bad.line}: ${bad.what}` : bad.what;
-      return { agent, do: "run", steps: body.steps as Step[], ...(body.snap === undefined ? {} : { snap: body.snap as string }), ...(body.behind === undefined ? {} : { behind: body.behind as string }) };
+      return { agent, do: "run", steps: body.steps as (Step | Needs)[], ...(body.snap === undefined ? {} : { snap: body.snap as string }), ...(body.behind === undefined ? {} : { behind: body.behind as string }) };
     }
     case "more":
       if (!isShort(body.run)) return "run: expected the id of a list.";
@@ -110,7 +111,7 @@ function agentCallOf(body: unknown): AgentCall | string {
 /** `signal` ends when the command stopped waiting for its answer. */
 async function agentRoute(body: unknown, signal: AbortSignal): Promise<Response> {
   const call = agentCallOf(body);
-  if (typeof call === "string") return Response.json(refusal("bad-input", { what: call }));
+  if (typeof call === "string") return Response.json(call === OLD_DASHBOARD ? tooOld("bad-input", call) : refusal("bad-input", { what: call }));
   try {
     return Response.json(await desktopApiDeps.broker.agent(call, signal));
   } catch (err) {

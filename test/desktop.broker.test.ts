@@ -1287,13 +1287,13 @@ test("the live picture: off is told by its code, and no picture leaves after tur
 test("the card says what the page says, in both languages", () => {
   for (const lang of ["en", "id"] as const) {
     setCurrentLang(lang);
-    for (const verb of ["click", "drag", "scroll", "type", "key", "fill", "hover", "draw"] as const) {
+    for (const verb of ["click", "drag", "scroll", "type", "key", "fill", "hover", "draw", "set", "select", "pick", "choose"] as const) {
       for (const name of ["Send", "", "  ", "Mail", " mail "]) {
         expect(askTitle({ verb, name, app: "Mail" }, lang)).toBe(askLine(verb, name, "Mail"));
       }
       expect(askTitle({ verb, name: "Send", app: "Mail" }, lang)).toBe(SAY().question(SAY().verb[verb], "Send", "Mail"));
     }
-    for (const detail of [{ kind: "text", text: "halo" }, { kind: "keys", text: "cmd+s" }, { kind: "to", text: "Trash" }] as const) {
+    for (const detail of [{ kind: "text", text: "halo" }, { kind: "keys", text: "cmd+s" }, { kind: "to", text: "Trash" }, { kind: "value", text: "Red" }] as const) {
       expect(detailLine(detail, lang)).toBe(SAY().detailLine(detail));
     }
   }
@@ -1301,6 +1301,10 @@ test("the card says what the page says, in both languages", () => {
     ["fill", "en", 'Fill in "X" in Safari?', "Type in Safari?"], ["fill", "id", 'Isi "X" di Safari?', "Ketik di Safari?"],
     ["hover", "en", 'Point at "X" in Safari?', "Point in Safari?"], ["hover", "id", 'Arahkan ke "X" di Safari?', "Arahkan di Safari?"],
     ["draw", "en", 'Draw in "X" in Safari?', "Draw in Safari?"], ["draw", "id", 'Gambar di "X" di Safari?', "Gambar di Safari?"],
+    ["set", "en", 'Set "X" in Safari?', "Set a control in Safari?"], ["set", "id", 'Atur "X" di Safari?', "Atur kontrol di Safari?"],
+    ["select", "en", 'Select text in "X" in Safari?', "Select text in Safari?"], ["select", "id", 'Pilih teks di "X" di Safari?', "Pilih teks di Safari?"],
+    ["pick", "en", 'Choose in "X" in Safari?', "Choose in Safari?"], ["pick", "id", 'Pilih di "X" di Safari?', "Pilih di Safari?"],
+    ["choose", "en", 'Choose "X" in Safari?', "Choose in Safari?"], ["choose", "id", 'Pilih "X" di Safari?', "Pilih di Safari?"],
   ] as const;
   for (const [verb, lang, named, nameless] of rows) expect(["X", ""].map((name) => askTitle({ verb, name, app: "Safari" }, lang))).toEqual([named, nameless]);
   expect([detailLine({ kind: "text", text: "halo" }, "en"), detailLine({ kind: "text", text: "halo" }, "id")]).toEqual(["Text: “halo”", "Teks: “halo”"]);

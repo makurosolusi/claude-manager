@@ -22,6 +22,11 @@ export type Act =
   | { verb: "key"; snap: string; keys: string } // "cmd+shift+s"
   | { verb: "hover"; snap: string; at: Point }
   | { verb: "fill"; snap: string; at: Point; text: string } // text may be ""
+  | { verb: "set"; snap: string; at: Point; value: string } // "7", "-1.5", "40%", "2026-12-31", "14:30" or "2026-12-31 14:30"
+  // mark: the text, with `end` up to the end of the first `end` after it. before, after: only the caret, next to it. nth counts from 1.
+  | { verb: "select"; snap: string; at: Point; text: string; end?: string; nth?: number; mode: "mark" | "before" | "after" }
+  | { verb: "pick"; snap: string; at: Point; rows: string[] } // exactly these rows, or the one value of a pop-up
+  | { verb: "choose"; snap: string; path: string[] } // menus from the menu bar down; a part that ends with "…" may go on after it
   // With at: points (as Rect) from the top left corner of that element; without: pixels of the snap's picture. Fractions allowed.
   | { verb: "draw"; snap: string; at?: Point; strokes: [number, number][][] };
 /** An act whose places may be given by name; the broker looks each up just before the step. */
@@ -34,6 +39,10 @@ export type Step = { line: number; text: string } & (
   | { do: "draw"; path: string; viewBox?: Box; in?: Spot; box?: Box } // path data; the broker fits it once it knows the place
   | { do: "wait"; for: Named; gone: boolean; ms: number }
   | { do: "pause"; ms: number });
+/** What the helper and the server must understand for set, select, pick and choose. The helper's hello says `speaks`; missing means 1. */
+export const SPEAKS = 2;
+/** First in a list that uses one of these acts, so that an older server refuses all of it. It is no step: the server takes it away before it counts. */
+export type Needs = { line: number; text: string; do: "needs"; v: number };
 /** row: the texts of its own row or list entry, also the first of `context`; an older helper does not send it. */
 export interface Target { role: string; subrole: string; name: string; help: string; row?: string[]; context: string[]; secure: boolean; trash: boolean }
 /** key: menu command of a shortcut, or default button for Enter; null = not found. */
@@ -45,12 +54,12 @@ export interface Probe { hash: string; around?: string; spot: string; pid: numbe
   on?: boolean | null; enabled?: boolean }
 export type Risk = "pay" | "send" | "publish" | "delete" | "login" | "install" | "sign" | "protected-app" | "unnamed" | "enter" | "shortcut";
 export interface Agent { id: string; name: string }
-/** What the owner is told besides the name: the typed text, the key pressed or where a drag ends. */
-export interface AskDetail { kind: "text" | "keys" | "to"; text: string }
+/** What the owner is told besides the name: the typed text, the key pressed, where a drag ends, or the value, rows or menu path chosen. */
+export interface AskDetail { kind: "text" | "keys" | "to" | "value"; text: string }
 export interface Ask { id: string; key: string; agent: Agent; verb: Act["verb"]; risk: Risk; name: string; app: string; detail?: AskDetail; crop?: string; at: number; until: number }
 export type Reason = "off" | "unsupported" | "permission" | "locked" | "busy" | "paused" | "asking" | "stopped" | "see-first" | "changed" | "secure" | "never" | "denied" | "helper" | "bad-input"
   | "not-found" | "ambiguous" | "covered" | "disabled" | "not-as-typed" | "other-app" | "away";
-/** A list of steps, running or ended. more: still running, ask again. left: the steps not done. proof: the name of what the helper saw change, never a text of the screen. */
+/** A list of steps, running or ended. more: still running, ask again. left: the steps not done. proof: the name of what the helper saw change ("goal": it shows what was asked), never a text of the screen. */
 export interface RunView { id: string; of: number; done: { line: number; note?: string; proof?: string }[]; ms: number; more: boolean;
   stop?: { line: number; why: Exclude<ActResult, { ok: true }>; near?: { kind: string; name: string }[] }; left: { line: number; text: string }[]; snap?: Snap;
   /** Of a list behind: its program's name, or the agent's words for it while it was not found. */
@@ -74,6 +83,6 @@ export type AgentCall = { agent: Agent; do: "see"; image: boolean; area?: { snap
   | { agent: Agent; do: "act"; act: Act } | { agent: Agent; do: "wait" | "release" }
   // after: how many done entries the command already has.
   // behind: the running program that is looked at, or that the whole list works in, whatever is in front.
-  | { agent: Agent; do: "run"; steps: Step[]; snap?: string; behind?: string } | { agent: Agent; do: "rest" } | { agent: Agent; do: "more"; run: string; after: number };
+  | { agent: Agent; do: "run"; steps: (Step | Needs)[]; snap?: string; behind?: string } | { agent: Agent; do: "rest" } | { agent: Agent; do: "more"; run: string; after: number };
 /** ~/.claude-manager/desktop/note.json, 0600: display only, never an answer. */
 export interface DesktopNote { kind: "ask" | "grant"; id: string; agent: Agent | null; verb: Act["verb"] | null; name: string; app: string; at: number }

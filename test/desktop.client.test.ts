@@ -160,17 +160,17 @@ posix.test("a picture without an answer fails at its limit and sends no cancel, 
   expect(seen).toEqual(["frame"]);
 });
 
-posix.test("a refusal carries near (at most 8) and began; wrong shapes are dropped", async () => {
+posix.test("a refusal carries near (at most 8), began and partly; wrong shapes are dropped", async () => {
   const good = { kind: "button", name: "Save" };
   const replies = [
-    { near: [{ ...good, extra: 1 }, null, "x", { kind: 1, name: "a" }, ...Array(9).fill(good)], began: true },
-    { near: "Save", began: "yes" },
+    { near: [{ ...good, extra: 1 }, null, "x", { kind: 1, name: "a" }, ...Array(9).fill(good)], began: true, partly: true },
+    { near: "Save", began: "yes", partly: 1 },
   ];
   const { helper } = await start((req, socket) => void socket.write(frame({ id: req.id, ok: false, code: "ambiguous", message: "two", ...replies.shift() })));
   const first = await helper.call("find").catch((e) => e);
-  expect(first).toMatchObject({ code: "ambiguous", near: Array(8).fill(good), began: true, answered: true });
+  expect(first).toMatchObject({ code: "ambiguous", near: Array(8).fill(good), began: true, partly: true, answered: true });
   const second = await helper.call("find").catch((e) => e);
-  expect([second.near, second.began, second.answered]).toEqual([undefined, undefined, true]);
+  expect([second.near, second.began, second.partly, second.answered]).toEqual([undefined, undefined, undefined, true]);
 });
 
 const oversized = Buffer.alloc(4);

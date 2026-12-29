@@ -94,7 +94,7 @@ export const REFUSAL_TEXT: Record<Reason, string> = {
   ambiguous: "More than one thing has that name. Add its kind, or #2 for the second one.",
   covered: "Something else lies over it. Run `desktop see`, close what covers it, then try again.",
   disabled: "It is there but switched off. Do first what it waits for, such as filling a field.",
-  "not-as-typed": "The field shows something else than was typed. Look at it before going on.",
+  "not-as-typed": "It shows something else than was asked. Look at it before going on.",
   "other-app": "Another app came to the front. Run `desktop see` before you go on.",
   away: 'The window of "<name>" is minimised, hidden or on another desktop. The owner may have put it there: do not bring it to the front. Run `desktop wait`; it ends when the window is back.',
 };
@@ -106,11 +106,14 @@ export const STAYED_TEXT = "It is still there. Wait longer with --for. Run `desk
 export const unsureText = ({ unseen, unconfirmed }: { unseen?: true; unconfirmed?: true }): string | undefined =>
   unseen ? "nothing changed that can be seen" : unconfirmed ? "the program did not confirm it" : undefined;
 
-export interface RefusalValues { name?: string; n?: number; typed?: number; what?: string; near?: { kind: string; name: string }[] }
+export interface RefusalValues { name?: string; n?: number; typed?: number; what?: string; near?: { kind: string; name: string }[]; partly?: true }
+
+/** One was found, but the window could not be read to its end. */
+const PARTLY = "This window holds too much to be read whole, so there may be another one. Add its kind, or #1 for the first one.";
 
 export function refusalText(reason: Reason, values: RefusalValues = {}): string {
   const fill = { name: values.name ?? "Another agent", n: values.n ?? 1, typed: values.typed ?? 0, what: values.what ?? "The input is not valid." };
-  const text = REFUSAL_TEXT[reason].replace(/<(name|n|typed|what)>/g, (_, key: keyof typeof fill) => String(fill[key]));
+  const text = reason === "ambiguous" && values.partly ? PARTLY : REFUSAL_TEXT[reason].replace(/<(name|n|typed|what)>/g, (_, key: keyof typeof fill) => String(fill[key]));
   return values.near?.length ? `${text} There is: ${values.near.map((n) => `${n.kind} "${tidy(n.name)}"`).join(", ")}.` : text;
 }
 
