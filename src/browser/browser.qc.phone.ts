@@ -7,7 +7,7 @@ import type { Fault, FaultKind, Gap } from "./browser.qc.faults.ts";
 import { QcStop, type QcRig } from "./browser.qc.guard.ts";
 import { judge, mediaStep } from "./browser.qc.judge.ts";
 import type { Theme } from "./browser.qc.page.ts";
-import { ALL_KINDS } from "./browser.qc.report.ts";
+import { ALL_KINDS, isJudgedOnce } from "./browser.qc.report.ts";
 import type { QcOpts, QcRun, Stance } from "./browser.qc.types.ts";
 
 // The phone of `browser qc`: a site may send phones another page, so what looks wrong in a window as narrow as a phone is
@@ -67,22 +67,25 @@ async function closeTab({ id, putBack }: QcRig, tab: { before: string; own: stri
     why = await runPlan(putBack, id, [
       ...(tab.before ? [{ command: ["tab", tab.before] }] : []),
       { command: ["tab", "close", tab.own], failed: (w) => void (failed = w) },
-      mediaStep(stance.dark ? "dark" : "light", stance),
+      { ...mediaStep(stance.dark ? "dark" : "light", stance), failed: (w) => void (failed ||= `the theme was not put back, ${w}`) },
     ]) ?? failed;
     if (!why) return undefined;
   }
-  return `tab ${tab.own}, opened for the phone, could not be closed: ${why}`;
+  return `what was changed for the phone (tab ${tab.own}, the theme) could not be put back: ${why}`;
 }
+
+const keyOf = (f: Fault) => JSON.stringify([f.kind, f.name, f.text]);
 
 /** Calls an element of the phone's page as the computer's page does when both name it alike, so one fault stays one line. */
 function likeThere(phone: Fault[], there: Fault[]): Fault[] {
-  const keyOf = (f: Fault) => JSON.stringify([f.kind, f.name, f.text]);
   const idsOf = (faults: Fault[]) => new Map([...Map.groupBy(faults, keyOf)].map(([key, all]) => [key, [...new Set(all.map((f) => f.id))]]));
   const [own, others] = [idsOf(phone), idsOf(there)];
+  /** The computer has it at some sizes: then the phone is one more of them. */
+  const some = new Set(there.filter((f) => f.size && isJudgedOnce(f.kind)).map(keyOf));
   return phone.map((f) => {
     const id = others.get(keyOf(f))?.[own.get(keyOf(f))!.indexOf(f.id)];
     const isPhones = f.kind !== "zoomed" && id === undefined; // the others do not have it
-    return { ...f, id: id ?? `phone ${f.id}`, size: isPhones ? "phone" : f.size };
+    return { ...f, id: id ?? `phone ${f.id}`, size: isPhones || some.has(keyOf(f)) ? "phone" : f.size };
   });
 }
 
@@ -104,6 +107,10 @@ export async function together(all: QcRun, { run: seen, lost, left }: PhoneSeen,
   if (!seen) return { ...main, unchecked: [{ kinds: ALL_KINDS, why: `the phone (${lost})` }, ...gaps, ...main.unchecked] };
   if (!main.views.length) return { ...seen, unchecked: [...gaps, ...seen.unchecked] };
   if (seen.page.empty && !main.page.empty) gaps.push({ kinds: ALL_KINDS, why: "the phone (the page it gets is empty)" });
+  // What the narrow window had at every size but the phone has not is a fault of the others only.
+  const onPhone = new Set(seen.faults.map(keyOf));
+  const sizes = [...new Set(main.views.map((v) => v.size))];
+  main.faults = main.faults.flatMap((f) => (isJudgedOnce(f.kind) && !f.size && !onPhone.has(keyOf(f)) ? sizes.map((size) => ({ ...f, size })) : f));
   const differ = main.same !== seen.same && o.themes.length > 1;
   const [rest, phone] = await Promise.all([main, seen].map((part) => (differ && part.same ? inBoth(part, o.themes, o.picture) : part))) as [QcRun, QcRun];
   const [most, other] = phone.counted.unsure > rest.counted.unsure ? [phone, rest] : [rest, phone];

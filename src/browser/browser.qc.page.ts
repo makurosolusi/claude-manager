@@ -43,6 +43,8 @@ interface QcPage {
   look(theme: Theme): Promise<PageLook>;
   view(theme: Theme, phone: boolean): Promise<ViewFacts>;
   onTop: QcChecks["onTop"];
+  /** Resolves once the page stands still, after its size was changed. */
+  still(): Promise<void>;
   end(): Promise<PageEnd>;
 }
 
@@ -190,6 +192,7 @@ function qcPage(key: symbol, checks: QcChecks): QcPage {
 
   return {
     onTop: checks.onTop,
+    still: settle,
     async begin() {
       const still = await quiet();
       await settle();
@@ -238,6 +241,8 @@ export const lookScript = (theme: Theme): string => onPage(`window[${KEY}].look(
 export const viewScript = (theme: Theme, phone: boolean): string => onPage(`window[${KEY}].view("${theme}",${phone})`);
 /** What axe should look at in the theme shown now; `names`: also controls and pictures that may have none. */
 export const suspectsScript = (names: boolean): string => onPage(`(${qcSuspects.toString()})(${names},(${qcDialog.toString()})(),window[${KEY}].onTop)`);
+/** For each list how many of its selectors find nothing at the size shown now, once the page stands still. */
+export const stillThereScript = (lists: string[][]): string => onPage(`(async()=>{await window[${KEY}].still();return ${JSON.stringify(lists)}.map((l)=>l.filter((s)=>!document.querySelector(s)).length)})()`);
 /** Harmless when there is nothing to put back. */
 export const endScript = (): string => `(async()=>JSON.stringify(window[${KEY}]?await window[${KEY}].end():{marks:[],moved:true}))()`;
 /** How the window stands, asked before anything is changed. */

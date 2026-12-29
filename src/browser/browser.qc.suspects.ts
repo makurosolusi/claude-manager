@@ -5,17 +5,29 @@
 import type { PageOver } from "./browser.qc.dialog.ts";
 import type { PictureText } from "./browser.qc.pixels.ts";
 
+/** An element to ask axe about. */
+export interface Suspect {
+  /** The same at every size and theme where it stands in the same place and looks the same. */
+  key: string;
+  /** A selector that finds only it. */
+  path: string;
+  name: string;
+  text: string;
+  /** The start of its words without the spaces, as axe's piece of HTML has them. */
+  start: string;
+  /** It was on the first screen of a view; null when nobody knows. */
+  top: boolean | null;
+}
+
 export interface Suspects {
-  /** A selector for each text whose contrast to ask axe about. */
-  texts: string[];
-  /** A selector for each control or picture whose name to ask axe about. */
-  names: string[];
+  /** Texts whose contrast to ask axe about. */
+  texts: Suspect[];
+  /** Controls and pictures whose name to ask axe about. */
+  names: Suspect[];
   /** Texts over a picture or gradient on the screen as it stands: axe cannot tell, the view's picture can. */
   onPicture: PictureText[];
   /** Width of the screen they were seen on. */
   width: number;
-  /** Those of `texts` and `names` that were on the first screen of a view, with the start of their words; null when nobody knows. */
-  top: { name: string; text: string }[] | null;
   /** Texts over a picture that are not on the screen, or that the picture cannot tell either. */
   offPicture: number;
   /** Other texts nobody is asked about: more than there is time for. */
@@ -32,7 +44,7 @@ export function qcSuspects(names: boolean, over: PageOver | null, onTop: (el: El
   const BAR_MAX = 20;
   const seenOf = (inner: number, visual: number) => (inner - visual > BAR_MAX ? Math.round(visual) : inner);
   const [wide, high] = [seenOf(innerWidth, visualViewport!.width), seenOf(innerHeight, visualViewport!.height)];
-  const TOP_TEXT_MAX = 60;
+  const START_MAX = 60;
   const TEXTS_MAX = 400;
   const PICTURE_TEXTS_MAX = 40;
   const TEXT_MAX = 2000; // PAGE_TEXT_MAX of browser.qc.text.ts
@@ -89,6 +101,24 @@ export function qcSuspects(names: boolean, over: PageOver | null, onTop: (el: El
     }
     behind.set(el, back);
     return back;
+  };
+  /** All that decides the colour behind it where `backOf` cannot tell; what is placed freely may lie on something else at each size. */
+  const grounds = new Map<Element | null, string>([[null, ""]]);
+  const groundOf = (el: Element | null): string => {
+    let ground = grounds.get(el);
+    if (ground === undefined) {
+      const s = getComputedStyle(el!);
+      const free = s.position === "absolute" || s.position === "fixed" ? `@${innerWidth}` : "";
+      ground = `${s.backgroundColor}${s.opacity}${s.filter}${s.mixBlendMode}${free};${rgba(s.backgroundColor)[3] === 1 && s.opacity === "1" ? "" : groundOf(parentOf(el!))}`;
+      grounds.set(el, ground);
+    }
+    return ground;
+  };
+  /** Two texts with the same look have the same contrast. */
+  const lookOf = (el: Element, verdict: "bad" | "ask") => {
+    const s = getComputedStyle(el);
+    const back = backOf(el);
+    return [verdict, s.color, s.textShadow, needOf(s), typeof back === "string" ? groundOf(el) : back].join("|");
   };
   const needOf = (s: CSSStyleDeclaration) => {
     const size = Number.parseFloat(s.fontSize);
@@ -174,7 +204,8 @@ export function qcSuspects(names: boolean, over: PageOver | null, onTop: (el: El
     return (field || parts.some((c) => c.nodeType === Node.TEXT_NODE && c.nodeValue?.trim())) && seen(el instanceof HTMLSlotElement ? (parentOf(el) ?? el) : el);
   };
 
-  const [bad, unsure, unnamed] = [new Set<Element>(), new Set<Element>(), new Set<Element>()];
+  const [bad, unsure, unnamed] = [new Map<Element, string>(), new Map<Element, string>(), new Map<Element, string>()];
+  const note = (to: Map<Element, string>, el: Element, look: string) => void to.set(el, `${to.get(el) ?? ""}${look}`);
   const onPicture: PictureText[] = [];
   let [offPicture, unasked, first] = [0, 0, null as Suspects["first"]];
   for (const [el, ask] of everything(document.body, null)) {
@@ -183,18 +214,21 @@ export function qcSuspects(names: boolean, over: PageOver | null, onTop: (el: El
     if (seenOn) onPicture.push(seenOn);
     else if (verdict === "picture") (offPicture++, (first ??= named(el)));
     else if (verdict === "ask" && ask !== el) (unasked++, (first ??= named(el))); // for one text in a shadow root axe would go through all of it
-    else if (verdict === "bad") bad.add(ask);
-    else if (verdict === "ask") unsure.add(ask);
-    if (names && el.matches("a[href],button,[role=button],[role=link],input:not([type=hidden]),select,textarea,img") && seen(el) && nameless(el)) unnamed.add(ask);
+    else if (verdict === "bad") note(bad, ask, lookOf(el, verdict));
+    else if (verdict === "ask") note(unsure, ask, lookOf(el, verdict));
+    if (names && el.matches("a[href],button,[role=button],[role=link],input:not([type=hidden]),select,textarea,img") && seen(el) && nameless(el)) note(unnamed, ask, "name");
   }
-  const texts = [...new Set([...bad, ...unsure])];
-  const suspects = [...new Set([...texts, ...unnamed])];
+  const texts = [...new Set([...bad.keys(), ...unsure.keys()])];
+  const asked = (el: Element, look: string): Suspect => {
+    const [path, start] = [pathOf(el), (el.textContent ?? "").replace(/\s+/g, "").slice(0, START_MAX)];
+    const own = named(el);
+    return { key: [path, own.name, start, look].join("\n"), path, ...own, start, top: onTop(el) };
+  };
   return {
-    texts: texts.slice(0, TEXTS_MAX).map(pathOf),
-    names: [...unnamed].slice(0, NAMES_MAX).map(pathOf),
+    texts: texts.slice(0, TEXTS_MAX).map((el) => asked(el, `${bad.get(el) ?? ""}${unsure.get(el) ?? ""}`)),
+    names: [...unnamed].slice(0, NAMES_MAX).map(([el, look]) => asked(el, look)),
     onPicture,
     width: wide,
-    top: suspects.some((el) => onTop(el) === null) ? null : suspects.filter(onTop).map((el) => ({ name: named(el).name, text: (el.textContent ?? "").replace(/\s+/g, "").slice(0, TOP_TEXT_MAX) })),
     offPicture,
     unasked: unasked + Math.max(0, texts.length - TEXTS_MAX),
     first: first ?? (texts.length > TEXTS_MAX ? named(texts[TEXTS_MAX]!) : null),

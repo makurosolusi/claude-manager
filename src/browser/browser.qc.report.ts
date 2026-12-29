@@ -48,18 +48,25 @@ const cut = (text: string, max: number) => {
 };
 const ratio = (f: Pick<Fault, "detail">) => Number.parseFloat(f.detail);
 
+/** These name no size where every one has them. */
+export const isJudgedOnce = (kind: FaultKind) => kind === "contrast" || kind === "name";
+
 /** The same fault of the same element in several views becomes one; the worst contrast is the one that is told. */
 export function mergeFaults(faults: Fault[]): Finding[] {
   const found = new Map<string, Finding>();
+  /** Seen at every size in one theme: then no size is told, also when the other theme has it at some only. */
+  const whole = new Set<string>();
   for (const f of faults) {
     const key = `${f.kind} ${f.id}`;
     const one: Finding = found.get(key) ?? { kind: f.kind, name: f.name, text: f.text, detail: f.detail, themes: [], sizes: [], below: true };
     if (!f.below) delete one.below;
     if (f.kind === "contrast" && ratio(f) < ratio(one)) one.detail = f.detail;
+    if (isJudgedOnce(f.kind) && !f.size) whole.add(key);
     if (f.theme && !one.themes.includes(f.theme)) one.themes.push(f.theme);
     if (f.size && !one.sizes.includes(f.size)) one.sizes.push(f.size);
     found.set(key, one);
   }
+  for (const key of whole) found.get(key)!.sizes = [];
   return [...found.values()].sort((a, b) => ALL_KINDS.indexOf(a.kind) - ALL_KINDS.indexOf(b.kind) || (a.kind === "contrast" ? ratio(a) - ratio(b) : 0));
 }
 

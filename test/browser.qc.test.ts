@@ -17,29 +17,17 @@ import { attentionDeps } from "../src/commands/browser.command.attention.ts";
 import { commands } from "../src/commands/commands.registry.ts";
 import { BROWSER_RULES } from "../src/guide/guide.browser.ts";
 import { useCommandRig } from "./browser/command.rig";
+import { answerStep, ok } from "./browser/qc.answers";
 
 const ID = "b-abcdef12-1";
 const t = useCommandRig();
 let ran: string[][] = [];
 /** What each view of the stand-in page finds. */
 let hits: object[] = [];
-let href = "http://app.test/settings?key=1";
+const href = "http://app.test/settings?key=1";
 let title = "Settings";
 
-const ok = (value: unknown) => ({ success: true, error: null, result: { result: JSON.stringify(value) } });
-function answer([verb, arg]: string[]): object {
-  if (verb === "console") return { success: true, result: { messages: [] } };
-  if (verb === "errors") return { success: true, result: { errors: [] } };
-  if (verb === "network") return { success: true, result: { requests: [] } };
-  if (verb === "a11y") return { success: true, result: { violations: [], incomplete: [] } };
-  if (verb !== "eval") return { success: true, result: { ok: true } };
-  if (arg!.includes("devicePixelRatio,")) return ok({ began: 1, width: 1000, height: 700, scale: 2, dark: true, calm: false });
-  if (arg!.includes(".look(")) return ok({ same: false });
-  if (arg!.includes(".view(")) return ok({ hits, ellipsis: 0, partial: false, untried: false, over: null });
-  if (arg!.includes("qcPage") || arg!.includes("page.begin()")) return ok({ href, title, type: "text/html", began: 1, empty: false, restless: false, loading: 0 });
-  if (arg!.includes(".end()")) return ok({ marks: [] });
-  return ok({ texts: ["#a"], names: [], onPicture: [], width: 1000, offPicture: 0, unasked: 0, first: null, unnamed: 0 });
-}
+const answer = (step: string[]) => answerStep(step, { hits, href, title });
 
 beforeEach(async () => {
   ran = [];
@@ -84,14 +72,14 @@ describe("browser qc: arguments", () => {
     expect(t.said[0]).not.toContain("key=1");
   });
 
-  test("an address opens there first; a caller without a browser gets one on it", async () => {
+  test("an address opens in the named browser; without one it is checked in one of its own, also when the caller has none", async () => {
     expect(await t.run(["qc", `${t.page()}?a=1`, "--no-picture", "--session", ID])).toBe(0);
     expect(ran.filter((s) => s[0] === "open")).toEqual([["open", `${t.page()}?a=1`]]);
     await t.run(["close", ID]);
     ran = [];
     expect(await t.run(["qc", t.page(), "--no-picture"])).toBe(0);
     expect(ran.some((s) => s[0] === "open")).toBe(false); // openSession has opened it
-    expect(readSessions()).toHaveLength(1);
+    expect(readSessions()).toHaveLength(0);
   });
 
   test("axe runs once for each theme, not for each size", async () => {
@@ -139,7 +127,7 @@ describe("browser qc: control, masking, failure", () => {
   });
 });
 
-describe("browser qc: an address never takes a browser that shows another site", () => {
+describe("browser qc: an address never takes an open browser by itself", () => {
   const realNotify = attentionDeps.notify;
   /** Every argv that reached agent-browser. */
   let calls: string[][] = [];
@@ -158,18 +146,10 @@ describe("browser qc: an address never takes a browser that shows another site",
   const qc = (url: string, ...more: string[]) => t.run(["qc", url, "--no-picture", ...more]);
   const NOTE = "Checked in a browser of its own, closed again. To go on there: claude-manager browser open ";
 
-  test("the same host is checked where it is shown: nothing is opened or closed", async () => {
-    expect(await qc("http://APP.test/users")).toBe(0);
-    expect(ids()).toEqual([ID]);
-    expect(ran.filter((s) => s[0] === "open")).toEqual([["open", "http://APP.test/users"]]);
-    expect(calls.some((argv) => argv.includes("close"))).toBe(false);
-    expect(t.said.join("\n")).not.toContain(NOTE);
-  });
-
-  // A new browser is really opened, so another site is asked for with the test's own server.
+  // A new browser is really opened, so the test's own server is asked for.
   const served = () => new URL(t.page()).host;
 
-  test.each([["host", "app.test/settings"], ["port", "127.0.0.1:1/settings"]])("an address on another %s is checked in a browser of its own, closed again", async (_, shownBefore) => {
+  test.each([["host", "app.test/settings"], ["port", "127.0.0.1:1/settings"]])("with one open on another %s it is checked in a browser of its own, closed again", async (_, shownBefore) => {
     onPage(ID, shownBefore, 1000);
     expect(await qc(`${t.page()}?token=abc`)).toBe(0);
     expect(ran.length).toBeGreaterThan(0);
@@ -186,14 +166,17 @@ describe("browser qc: an address never takes a browser that shows another site",
     expect(t.errs).toContain(`${NOTE}${t.page()}`);
   });
 
-  test("of two own browsers, the older one on the asked host is used", async () => {
-    await t.run(["open", t.page()]);
-    const newer = ids().find((id) => id !== ID)!;
-    onPage(newer, "other.test", 2000);
-    calls = [];
-    expect(await qc("http://app.test/users")).toBe(0);
-    expect(ids()).toHaveLength(2);
-    expect(touched(newer)).toEqual([]);
+  test("one that is on the site already is only named, also when it waits for the owner; with --session it is used", async () => {
+    onPage(ID, served(), 1000);
+    updateSession(ID, (s) => void Object.assign(s, { attention: "log in" }));
+    expect(await qc(t.page())).toBe(0);
+    expect(touched(ID)).toEqual([]);
+    expect(ids()).toEqual([ID]);
+    const HINT = `To check in ${ID}, which is on this site: add --session ${ID}`;
+    expect(t.said.at(-1)).toBe(HINT);
+    expect(await qc(t.page(), "--json")).toBe(0);
+    expect(t.errs.at(-1)).toBe(HINT);
+    expect(await qc(t.page(), "--session", ID)).toBe(0);
     expect(touched(ID).length).toBeGreaterThan(0);
   });
 
@@ -234,14 +217,14 @@ describe("browser qc: an address never takes a browser that shows another site",
     onPage(ID, served(), 1000);
     expect(await qc(t.page())).toBe(0);
     expect(touched(ID)).toEqual([]);
-    expect(ids()).toHaveLength(2); // the caller had none of its own: the new one stays
-    expect(t.said.join("\n")).not.toContain(NOTE);
+    expect(ids()).toEqual([ID]);
+    expect(t.said.join("\n")).not.toContain("add --session");
   });
 
   test("when no more may be opened the error also names --session", async () => {
     t.rig.deps.totalMem = () => 1;
     await t.run(["open", t.page()]);
-    for (const id of ids()) onPage(id, "app.test", 1000);
+    for (const id of ids()) updateSession(id, (s) => void (s.lastBeat = Date.now() - 3 * 60_000)); // idle: still not closed for a check
     const e = await qc(t.page()).then(() => null, (e: Error) => e);
     expect(e!.message).toStartWith("At most 2 browsers at once");
     expect(e!.message).toContain("`claude-manager browser close <id>`. Or check in one that is open: --session <id>.");
@@ -411,6 +394,7 @@ describe("browser qc: what axe, the console and the network say", () => {
     expect(nameOf('<button id="go" aria-label="Go on"><svg></svg></button>')).toEqual({ name: "button#go", text: "Go on" });
     expect(nameOf('<input type="password" placeholder="secret">')).toEqual({ name: "input", text: "" });
     expect(nameOf('<p title="a>b">Hello<b class="cut off he')).toEqual({ name: "p", text: "Hello" });
+    expect(nameOf("<p>The code is hunter2-sec")).toEqual({ name: "p", text: "The code is" }); // half a secret is not known as one
     expect(nameOf("")).toEqual({ name: "element", text: "" });
   });
 

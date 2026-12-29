@@ -60,7 +60,8 @@ export function nameOf(html: string): Named {
   const plain = (v: string | undefined) => (v && /^[A-Za-z][\w-]*$/.test(v) ? v : "");
   const [id, cls] = [plain(attr("id")), attr("class").split(/\s+/).find((c) => plain(c))];
   const inner = decode(html.replace(/<(style|script)[\s\S]*?<\/\1>/g, " ").replace(TAG_RE, " "));
-  const text = attr("type") === "password" ? "" : inner.trim() || attr("aria-label") || attr("placeholder") || attr("title");
+  let text = attr("type") === "password" ? "" : inner.trim() || attr("aria-label") || attr("placeholder") || attr("title");
+  if (!/>\s*$/.test(html) && html.lastIndexOf(">") > html.lastIndexOf("<")) text = text.replace(/\S*$/, ""); // axe cut it here: half a word may be half a secret
   return { name: `${open[1]!.toLowerCase()}${id ? `#${id}` : cls ? `.${cls}` : ""}`, text: text.replace(/\s+/g, " ").trim() };
 }
 
