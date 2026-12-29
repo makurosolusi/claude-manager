@@ -6,6 +6,8 @@ import { CliError } from "../src/cli.error.ts";
 import { agentOf, desktopCommand, readSvg, runDesktop, type DesktopIo } from "../src/commands/desktop.command.ts";
 import { lookText } from "../src/desktop/desktop.look.ts";
 import type { ActResult, AgentCall, RunView, Snap } from "../src/desktop/desktop.types.ts";
+import { unsureText } from "../src/desktop/desktop.words.ts";
+import { pageOf, renderPage } from "../src/guide/guide.render.ts";
 
 let home: string;
 const before = process.env.CLAUDE_MANAGER_HOME;
@@ -56,7 +58,15 @@ describe("what is sent", () => {
   });
 
   test("help puts the exit codes on their own line", () => {
-    expect(desktopCommand.usage).toContain("see printed.\nExit codes: 0 done");
+    expect(desktopCommand.usage).toContain("see printed.\nExit codes: 0 done or sent, 75");
+  });
+
+  test("the help and the guide's page, which ends with the help, say once what the note of a sent step means", () => {
+    const note = `sent; ${unsureText({ unseen: true })}`;
+    for (const text of [desktopCommand.usage!, renderPage(pageOf(["desktop"], "claude-manager", [desktopCommand]))]) {
+      expect(text.split(note)).toHaveLength(2);
+      expect(text).toContain("do not send it again");
+    }
   });
 
   test("help is short and starts with see, then do, then the single commands", () => {

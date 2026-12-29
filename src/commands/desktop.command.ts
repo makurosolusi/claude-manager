@@ -54,10 +54,11 @@ Steps: app, click, double, right, hover, fill, type, key, check, uncheck, scroll
 draw "<svg path>" in "Canvas", draw @file.svg in "Canvas", wait "Name" --for 30s, wait gone "Name", wait 500ms.
 A target is the whole name see shows, also with its kind (button "Save"), as the second one ("Save" #2) or by its
 beginning ("Invoice…"; wait also without the …). An element number (12) or a pixel (300,200) needs --snap.
+A step noted "sent; nothing changed that can be seen" went out, but no effect was seen: do not send it again; look with
+see or wait for a text first. No note: the effect was seen.
 
---behind "<app>" works in the window of a running app without bringing it to the front, so the owner keeps his mouse
-and his windows. Use it whenever you can; only app, drag, draw, hover, double, --hold and pixels need the window in
-front.
+--behind "<app>" works in the window of a running app without bringing it to the front: the owner keeps his mouse.
+Use it whenever you can; only app, drag, draw, hover, double, --hold and pixels need the window in front.
 Web pages: use \`claude-manager browser\`; it is faster and leaves the owner's screen alone.
 
 One action per call, in the window in front:
@@ -72,7 +73,7 @@ One action per call, in the window in front:
 
 <n> is an element of see; instead of it, --px x,y is a pixel of the picture (also as --to x,y).
 --snap is the id that see printed.
-Exit codes: 0 done, 75 try later, 1 refused.`;
+Exit codes: 0 done or sent, 75 try later, 1 refused.`;
 
 export interface DesktopIo {
   api(): Api;
