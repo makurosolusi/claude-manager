@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as f from "./files.ts";
 import { frontApp, loudness, must, pidsOf, screen, Unjudged, type Mac, type Rect } from "./mac.ts";
-import { LOUD_RANGE, type Run } from "./tasks.ts";
+import { CALCULATOR_ID, LOUD_RANGE, type Run } from "./tasks.ts";
 import { CHEAPEST, CODE, readState } from "./web.ts";
 
 export interface Seen { dir: string; mac: Mac; run: Run; answer?: string }
@@ -252,12 +252,9 @@ const sideBySide: Check = async ({ mac }) => {
   return null;
 };
 
-const dockOpened: Check = async ({ mac, run }) => {
-  if (!run.dock) throw new Unjudged("the Dock's first program was not noted: prepare did not finish");
-  const { bundleId, program, frontBefore } = run.dock;
-  if (frontBefore === bundleId) throw new Unjudged(`${program} was in front already before the task`);
+const dockOpened: Check = async ({ mac }) => {
   const front = await frontApp(mac);
-  return front === bundleId ? null : `the program in front is ${front}, not ${program}`;
+  return front === CALCULATOR_ID ? null : `the program in front is ${front}, not Calculator`;
 };
 
 const quiet: Check = async ({ mac }) => {

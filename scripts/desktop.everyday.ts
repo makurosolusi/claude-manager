@@ -34,8 +34,9 @@ async function waitFor<T>(mac: Mac, look: () => Promise<T | undefined>): Promise
 async function prepare(task: Task, name: string, mac: Mac): Promise<number> {
   const dir = dirOf(name, task.id);
   const busy = (await mac.locked()) ? "The Mac is locked." : (await mac.idleMs()) < IDLE_MS ? `This Mac was used less than ${IDLE_MS / 1000} s ago.` : null;
-  if (busy) {
-    mac.say(`${busy} Nothing was prepared.`);
+  const refused = busy ?? (await task.refuses?.(mac));
+  if (refused) {
+    mac.say(`${refused} Nothing was prepared.`);
     return COULD_NOT;
   }
   if (existsSync(dir)) {
@@ -114,7 +115,7 @@ async function clean(task: Task, name: string, mac: Mac): Promise<number> {
       // Chrome is known by its own profile, whatever ran before.
       if (program === "Google Chrome") (await chromePids(mac, join(dir, "chrome"))).filter((pid) => !before.includes(pid)).forEach(end);
       else if (!before.length) (await pidsOf(mac, program)).forEach(end);
-      else if (program !== "Dock") mac.say(`${program} ran before and is left open; documents of this task may still be open in it: ${dir}`);
+      else mac.say(`${program} ran before and is left open; documents of this task may still be open in it: ${dir}`);
     }
     if (run.server) {
       const ours = (await processes(mac, "command")).some((p) => p.pid === run.server!.pid && p.command.includes(`serve ${task.id} --run ${name}`));

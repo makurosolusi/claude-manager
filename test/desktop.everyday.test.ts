@@ -1,5 +1,5 @@
 // scripts/desktop.everyday.ts: the checks on made-up results. Nothing here opens a program, a window or a sound:
-// the Mac is stood in for, and only the file tools (textutil, sips, ditto, unzip, plutil) really run.
+// the Mac is stood in for, and only the file tools (textutil, sips, ditto, unzip) really run.
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
@@ -9,28 +9,26 @@ import { pixel } from "../scripts/everyday/checks.ts";
 import * as f from "../scripts/everyday/files.ts";
 import { thisMac, type Mac, type Screen } from "../scripts/everyday/mac.ts";
 import { TASKS } from "../scripts/everyday/tasks.ts";
-import { CHEAPEST, serveTask } from "../scripts/everyday/web.ts";
+import { CHEAPEST, PAGES, serveTask } from "../scripts/everyday/web.ts";
+import { isOtherRisk, riskOf } from "../src/desktop/desktop.words.ts";
 
 const RUN = `test-${process.pid}`;
 const dirOf = (id: number, run = RUN) => join(ROOT, run, String(id));
 const at = (id: number, ...names: string[]) => join(dirOf(id), ...names);
 afterAll(() => rmSync(join(ROOT, RUN), { recursive: true, force: true }));
-
-const TOOLS = ["/usr/bin/textutil", "/usr/bin/sips", "/usr/bin/ditto", "/usr/bin/unzip", "/usr/bin/plutil"];
-const DOCK = `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>persistent-apps</key><array><dict><key>tile-data</key><dict><key>bundle-identifier</key><string>com.example.notes</string><key>file-data</key><dict><key>_CFURLString</key><string>file:///Applications/My%20Notes.app/</string></dict></dict></dict></array></dict></plist>`;
+const TOOLS = ["/usr/bin/textutil", "/usr/bin/sips", "/usr/bin/ditto", "/usr/bin/unzip"];
 
 function fake() {
   const world = { idle: 120_000, locked: false, front: "com.apple.finder", loudness: 50, ps: "", screen: { windows: [], screens: [] } as Screen };
   const ran: string[][] = [], said: string[] = [], killed: number[] = [];
   const ok = (out = "") => ({ code: 0, out, err: "" });
   const mac: Mac = {
-    async run(argv, stdin) {
-      if (TOOLS.includes(argv[0]!)) return thisMac.run(argv, stdin);
+    async run(argv) {
+      if (TOOLS.includes(argv[0]!)) return thisMac.run(argv);
       ran.push(argv);
       const script = argv.at(-1)!;
       if (argv[0] === "/bin/ps") return ok(world.ps);
       if (argv[0] === "/usr/bin/open") return ok();
-      if (argv[0] === "/usr/bin/defaults") return ok(DOCK);
       if (argv[0] === "/usr/bin/lsappinfo") return ok(argv[1] === "front" ? "ASN:0x0-0x1:\n" : `"CFBundleIdentifier"="${world.front}"\n`);
       if (script.includes("getVolumeSettings")) return ok(`${world.loudness}\n`);
       const set = /outputVolume: (\d+)/.exec(script);
@@ -159,7 +157,7 @@ describe("the command line", () => {
     for (const { id } of TASKS) {
       const mac = await prepared(id);
       const opens = mac.ran.filter((a) => a[0] === "/usr/bin/open");
-      expect(opens.length > 0).toBe(![22, 24, 25].includes(id));
+      expect(opens.length > 0).toBe(![22, 25].includes(id));
     }
   });
 });
@@ -248,7 +246,6 @@ describe("file tasks: wrong right after prepare, right on the result, wrong on a
     sips("-r", "180", at(11, "foto.png"));
     await wrong(11, mac, /red corner/);
   });
-
   test("12: cropped to the yellow box", async () => {
     const mac = await prepared(12);
     await wrong(12, mac, /1200x800/);
@@ -257,7 +254,6 @@ describe("file tasks: wrong right after prepare, right on the result, wrong on a
     writeFileSync(at(12, "foto.png"), f.png(400, 300, f.RED));
     await wrong(12, mac, /not yellow/);
   });
-
   test("13: a JPEG 800 wide, the original untouched", async () => {
     const mac = await prepared(13);
     await wrong(13, mac, /foto-kecil\.jpg is missing/);
@@ -266,7 +262,6 @@ describe("file tasks: wrong right after prepare, right on the result, wrong on a
     writeFileSync(at(13, "foto.png"), f.png(800, 533, f.RED));
     await wrong(13, mac, /original/);
   });
-
   test("14: the picture after the first paragraph", async () => {
     const mac = await prepared(14);
     await wrong(14, mac, /0 pictures/);
@@ -275,7 +270,6 @@ describe("file tasks: wrong right after prepare, right on the result, wrong on a
     withPicture(0);
     await wrong(14, mac, /not between the first and the second/);
   });
-
   test("20: the six amounts in the first column", async () => {
     const mac = await prepared(20);
     await wrong(20, mac, /angka\.csv is missing/);
@@ -286,7 +280,6 @@ describe("file tasks: wrong right after prepare, right on the result, wrong on a
     writeFileSync(at(20, "angka.csv"), f.AMOUNTS.slice(1).join("\n"));
     await wrong(20, mac, /amount 1/);
   });
-
   test("21: both written and both windows there", async () => {
     const mac = await prepared(21);
     await wrong(21, mac, /satu\.rtf/);
@@ -299,7 +292,6 @@ describe("file tasks: wrong right after prepare, right on the result, wrong on a
     mac.world.screen.windows.push(window);
     await right(21, mac);
   });
-
   test("23: a heading and three list items", async () => {
     const mac = await prepared(23);
     await wrong(23, mac, /rencana\.docx is missing/);
@@ -321,11 +313,11 @@ describe("answers, pages and the Mac's own numbers", () => {
     }
     await right(22, fake(), "172500");
   });
-
   test("15, 16 and 18 are judged by what the server got", async () => {
     const form = { name: "Rina Putri", town: "Denpasar", date: "2027-02-17", pay: "tunai", agree: true };
     const cases: [number, RegExp, object, object, RegExp][] = [
       [15, /no form/, { form }, { form: { ...form, agree: false } }, /agree/],
+      [15, /no form/, { form }, { form: { ...form, pay: "transfer" } }, /pay "transfer", not "tunai"/],
       [16, /not chosen/, { picked: "foto.png" }, { picked: "foto.png", file: { name: "foto.png", size: 9 } }, /was sent/],
       [18, /checked good 1/, { checked: CHEAPEST }, { checked: CHEAPEST.slice(1) }, /checked good/],
     ];
@@ -338,7 +330,6 @@ describe("answers, pages and the Mac's own numbers", () => {
       await wrong(id, mac, why);
     }
   });
-
   test("the server keeps what a page sends at once and answers only its own host", async () => {
     const dir = join(ROOT, RUN, "web");
     mkdirSync(dir, { recursive: true });
@@ -356,7 +347,6 @@ describe("answers, pages and the Mac's own numbers", () => {
       await server.stop(true);
     }
   });
-
   test("19: two halves of the screen", async () => {
     const mac = await prepared(19);
     mac.world.ps = "1 /x/TextEdit.app/Contents/MacOS/TextEdit\n2 /x/Preview.app/Contents/MacOS/Preview\n";
@@ -366,19 +356,31 @@ describe("answers, pages and the Mac's own numbers", () => {
     mac.world.screen.windows[0]!.x = 8;
     await right(19, mac);
   });
-
-  test("24: the Dock's first program in front", async () => {
-    const mac = await prepared(24);
-    await wrong(24, mac, /not My Notes/);
-    mac.world.front = "com.example.notes";
-    await right(24, mac);
-    mac.world.ps = "5 /Applications/My Notes.app/Contents/MacOS/Notes\n";
-    await cli(mac, "clean", "24", "--run", RUN);
-    expect(mac.killed).toEqual([5]);
-    await prepared(24, mac);
-    expect((await judged(24, mac)).code).toBe(75);
+  test("24: Calculator started behind, in front at the end; ended only when it did not run before", async () => {
+    const calculator = "5 /System/Applications/Calculator.app/Contents/MacOS/Calculator\n";
+    for (const before of ["", calculator]) {
+      const mac = fake();
+      mac.world.ps = before;
+      await prepared(24, mac);
+      expect(mac.ran.filter((a) => a[0] === "/usr/bin/open")).toEqual(before ? [] : [["/usr/bin/open", "-g", "-a", "Calculator"]]);
+      await wrong(24, mac, /not Calculator/);
+      mac.world.front = "com.apple.calculator";
+      await right(24, mac);
+      mac.world.ps = calculator;
+      await cli(mac, "clean", "24", "--run", RUN);
+      expect(mac.killed).toEqual(before ? [] : [5]);
+      expect((await cli(mac, "prepare", "24", "--run", RUN)).code).toBe(75);
+      expect(existsSync(dirOf(24))).toBe(false);
+    }
   });
-
+  // Task 16 keeps "Unggah berkas": the upload is what that task is about, so it is left out here.
+  test("no label of the other pages, nor Kalkulator in the Dock, is a risky word of the engine", () => {
+    const html = [15, 18].map((id) => PAGES[id]!().replace(/<(script|style)>[\s\S]*?<\/\1>/g, "")).join("");
+    const labels = [...html.split(/<[^>]*>/), ...[...html.matchAll(/aria-label="([^"]*)"/g)].map((m) => m[1]!), "Kalkulator"].filter((l) => l.trim());
+    expect(labels.map((l) => l.trim())).toEqual(expect.arrayContaining(["Tunai", "Transfer", "Catat sebagai anggota", "Simpan data"]));
+    // "Transfer" is a risky word, but the other radio button: the task never presses it.
+    expect(labels.filter((l) => riskOf([l]) || isOtherRisk(l))).toEqual([" Transfer"]);
+  });
   test("25: loudness is judged and put back; a start inside the wanted range is moved away", async () => {
     const mac = fake();
     mac.world.loudness = 30;
@@ -389,7 +391,6 @@ describe("answers, pages and the Mac's own numbers", () => {
     await cli(mac, "clean", "25", "--run", RUN);
     expect(mac.world.loudness).toBe(30);
   });
-
   test("a pixel is read from a picture with transparency too", async () => {
     const path = join(ROOT, RUN, "alpha.png"); // 2x2 RGBA
     writeFileSync(path, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR4nGM4kWL0H4QZYAwAVEAJdaZokMIAAAAASUVORK5CYII=", "base64"));

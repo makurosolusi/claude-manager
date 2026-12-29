@@ -2,7 +2,7 @@
 import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as f from "./files.ts";
-import { dockFirst, frontApp, loudness, must, pidsOf, setLoudness, type Mac } from "./mac.ts";
+import { frontApp, loudness, must, setLoudness, type Mac } from "./mac.ts";
 
 /** What prepare must remember. */
 export interface Run {
@@ -11,7 +11,6 @@ export interface Run {
   loudness?: number;
   server?: { pid: number; port: number };
   chrome?: number[];
-  dock?: { bundleId: string; program: string; frontBefore: string };
 }
 
 export interface Ready {
@@ -29,8 +28,11 @@ export interface Task {
   ends: string[];
   said: string;
   prepare(ready: Ready): Promise<void>;
+  /** Why the task cannot start as the Mac stands, or null. */
+  refuses?(mac: Mac): Promise<string | null>;
 }
 
+export const CALCULATOR_ID = "com.apple.calculator";
 const DAY_MS = 86_400_000;
 /** Loudness set for task 25 when it already is what is asked for. */
 const LOUD_START = 70;
@@ -93,7 +95,7 @@ export const TASKS: Task[] = [
     await r.open("Preview", "foto.png");
     await r.open("TextEdit", "surat.rtfd");
   }, ["Preview", "TextEdit"]),
-  task(15, "Chrome", "Isi formulir: Rina Putri, Denpasar, 17 Februari 2027, bayar tunai, setuju. Simpan.", web, ["Google Chrome"]),
+  task(15, "Chrome", "Isi formulir: Rina Putri, Denpasar, 17 Februari 2027, tunai, catat sebagai anggota. Simpan.", web, ["Google Chrome"]),
   task(16, "Chrome", "Unggah foto.png di halaman ini.", async (r) => {
     write(r.dir, { "foto.png": f.photo(4) });
     await r.browse();
@@ -116,11 +118,13 @@ export const TASKS: Task[] = [
   }),
   task(22, "Calculator", "Berapa 1.250.000 dikurangi 387.500 lalu dibagi 5? Pakai Kalkulator.", async () => {}),
   task(23, "Pages", 'Buat dokumen: judul "Rencana", di bawahnya daftar berpoin: beras, telur, kopi. Ekspor sebagai Word bernama "rencana".', (r) => r.open("Pages")),
-  task(24, "Dock", "Buka program pertama sesudah Finder lewat Dock.", async (r) => {
-    const first = await dockFirst(r.mac);
-    r.run.dock = { ...first, frontBefore: await frontApp(r.mac) };
-    r.run.before[first.program] = await pidsOf(r.mac, first.program);
-  }, []),
+  // Its icon has to stand in the Dock: it is started behind, unless it already runs.
+  {
+    ...task(24, "Dock", "Buka Kalkulator lewat Dock.", async (r) => {
+      if (!r.run.before.Calculator!.length) await must(r.mac, ["/usr/bin/open", "-g", "-a", "Calculator"]);
+    }, ["Calculator"]),
+    refuses: async (mac) => ((await frontApp(mac)) === CALCULATOR_ID ? "Calculator is in front already." : null),
+  },
   task(25, "Control Centre", "Buka Pusat Kontrol dan setel suara ke kira-kira 30 persen.", async (r) => {
     const now = await loudness(r.mac);
     r.run.loudness = now;

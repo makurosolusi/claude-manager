@@ -221,6 +221,21 @@ In every piece also: `docs/desktop.md`, `src/guide/guide.desktop.ts`, USAGE in `
   coming (`asked` + 2.6 s): wait until it is there and judge the step anew. A look (`see`) that finds a checkbox, radio, switch, slider or date part of a page without a state waits the same way, so the agent never reads a
   list without "on" and "off". It costs two seconds once for each program and work, and nothing afterwards; the old loop in `act` goes. Cases: the first step after `release` is `check` → done, not refused; the second step →
   no wait; a page with a name that is not there → "not found" after the wait, once.
+- **New: a long web page, and the way macOS's own screen reader finds things in it.** A page with a table of 3,000 rows (45,010 elements): `see` ended with "the helper did not answer" after 9.8 s and `click "Pilih 5"`, in plain
+  view, was refused after 5 s. Reading that tree the way we do takes 11.5 s in Chrome and 18.3 s in WebKit. VoiceOver does not read the tree: it asks the page itself, with `AXUIElementsForSearchPredicate`, which both engines offer on
+  every element of a page (`AXSearchKey` = kinds, `AXSearchText`, `AXVisibleOnly`, `AXResultsLimit`). Measured on the same page:
+
+  | Asked | Chrome | WebKit |
+  |---|---|---|
+  | everything in view (333 / 180 elements) | 27 ms | 160 ms |
+  | a button by its text among all 3,000 | 18 ms | 95 ms |
+  | anything by its text at the very end | 26 ms | 299 ms |
+
+  It goes through frames of the same and of another site and through closed shadow parts, with the parents before their children. One gap: with `AXVisibleOnly` WebKit leaves out what is inside a frame; it then names the frame as an
+  `AXScrollArea`, or nothing. **Rule (piece 1, E):** inside an `AXWebArea` the list of what is in view comes from that question and no longer from reading child after child; each element found is read, named, judged and compared exactly as
+  today, so only the *listing* is new. A frame in that list is read child after child as today. Something far away is asked for by its text in the whole page. `inside` (a link and the button in it) comes from the parents of the hits. A
+  program that does not offer the question, or answers with an error, is read as today. The search for password fields uses the same question with the kind "text field": today it stops after 2,500 elements and leaves later ones unblackened.
+  Check: on pages of ordinary size the old and the new listing name the same elements in view.
 - **Two words of the everyday form ask the owner, rightly:** "Bayar …" (paying) and "Saya setuju" (agreeing). The rules stay; the test page gets other words.
 - **Risk 6: the desktop** is a child of Finder's application element, an `AXScrollArea` described as "desktop" with one `AXGroup` that holds the icons.
 

@@ -21,11 +21,11 @@ const send = `const send = (data) => fetch("/state", { method: "POST", headers: 
 const page = (title: string, body: string, script = "") =>
   `<!doctype html><html lang="id"><meta charset="utf-8"><title>${title}</title><style>body{font:16px/1.5 system-ui;margin:2rem;max-width:48rem}label{display:block;margin:.6rem 0}td,th{padding:.2rem .8rem;text-align:left}th{cursor:pointer}</style><h1>${title}</h1>${body}${script && `<script>${send}${script}</script>`}</html>`;
 
-const PAGES: Record<number, () => string> = {
+export const PAGES: Record<number, () => string> = {
   15: () =>
     page(
       "Formulir pendaftaran",
-      `<form><label>Nama <input name="name" autocomplete="off"></label><label>Kota <select name="town"><option value="">pilih kota</option>${TOWNS.map((t) => `<option>${t}</option>`).join("")}</select></label><label>Tanggal <input type="date" name="date"></label><label><input type="radio" name="pay" value="tunai"> Bayar tunai</label><label><input type="radio" name="pay" value="transfer"> Bayar transfer</label><label><input type="checkbox" name="agree"> Saya setuju</label><button>Simpan data</button></form><p id="done" role="status"></p>`,
+      `<form><label>Nama <input name="name" autocomplete="off"></label><label>Kota <select name="town"><option value="">pilih kota</option>${TOWNS.map((t) => `<option>${t}</option>`).join("")}</select></label><label>Tanggal <input type="date" name="date"></label><fieldset><legend>Cara</legend><label><input type="radio" name="pay" value="tunai"> Tunai</label><label><input type="radio" name="pay" value="transfer"> Transfer</label></fieldset><label><input type="checkbox" name="agree"> Catat sebagai anggota</label><button>Simpan data</button></form><p id="done" role="status"></p>`,
       `const f = document.querySelector("form"); f.onsubmit = async (e) => { e.preventDefault(); const d = new FormData(f); await send({ form: { name: d.get("name"), town: d.get("town"), date: d.get("date"), pay: d.get("pay") ?? "", agree: d.has("agree") } }); document.querySelector("#done").textContent = "Data tersimpan."; };`,
     ),
   16: () =>

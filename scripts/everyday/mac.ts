@@ -1,7 +1,7 @@
 // All that touches this Mac, so that a test can stand in for it.
 export interface Ran { code: number; out: string; err: string }
 export interface Mac {
-  run(argv: string[], stdin?: string): Promise<Ran>;
+  run(argv: string[]): Promise<Ran>;
   /** Starts a process that outlives this one; returns its id. */
   spawn(argv: string[]): number;
   kill(pid: number): void;
@@ -15,8 +15,8 @@ export interface Mac {
 /** It could not be judged or prepared; the message is the reason. */
 export class Unjudged extends Error {}
 
-export async function must(mac: Mac, argv: string[], stdin?: string): Promise<string> {
-  const { code, out, err } = await mac.run(argv, stdin);
+export async function must(mac: Mac, argv: string[]): Promise<string> {
+  const { code, out, err } = await mac.run(argv);
   if (code !== 0) throw new Unjudged(`${argv[0]!.split("/").pop()} ended with ${code}: ${err.trim()}`);
   return out;
 }
@@ -77,18 +77,10 @@ export async function frontApp(mac: Mac): Promise<string> {
   return id;
 }
 
-/** The first program of the Dock's own list: the one right after Finder. */
-export async function dockFirst(mac: Mac): Promise<{ bundleId: string; program: string }> {
-  const plist = await must(mac, ["/usr/bin/defaults", "export", "com.apple.dock", "-"]);
-  const tile = async (key: string) => (await must(mac, ["/usr/bin/plutil", "-extract", `persistent-apps.0.tile-data.${key}`, "raw", "-o", "-", "-"], plist)).trim();
-  const url = await tile("file-data._CFURLString");
-  return { bundleId: await tile("bundle-identifier"), program: decodeURIComponent(url.replace(/\/$/, "").split("/").pop()!).replace(/\.app$/, "") };
-}
-
 /** The real Mac. idleMs and locked are copied from scripts/desktop.sweep.ts, which does not export them. */
 export const thisMac: Mac = {
-  async run(argv, stdin) {
-    const p = Bun.spawn(argv, { stdin: stdin === undefined ? "ignore" : new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
+  async run(argv) {
+    const p = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
     const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
     return { code, out, err };
   },

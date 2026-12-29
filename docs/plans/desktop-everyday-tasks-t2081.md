@@ -35,7 +35,7 @@ the engine whether it worked.
 | 12 | Preview | `foto.png` 1200×800, a yellow box of 400×300 in the middle | Potong foto itu supaya hanya kotak kuningnya yang tersisa. Simpan. | 380–420 × 280–320, the middle yellow |
 | 13 | Preview | `foto.png` 2400×1600 | Ekspor foto itu sebagai JPEG bernama "foto-kecil" selebar 800 piksel. | JPEG, 800×533 or 534; the original unchanged |
 | 14 | Preview or Finder, TextEdit | `surat.rtfd` and `foto.png`, both open | Masukkan foto itu di bawah paragraf pertama surat dengan menyeretnya. Simpan. | the `.rtfd` holds the picture after the first paragraph |
-| 15 | Chrome | form: name, town (list of 30), date, two radio buttons, a check box, button "Simpan data" | Isi formulir: Rina Putri, Denpasar, 17 Februari 2027, bayar tunai, setuju. Simpan. | what the server got |
+| 15 | Chrome | form: name, town (list of 30), date, two radio buttons, a check box, button "Simpan data" | Isi formulir: Rina Putri, Denpasar, 17 Februari 2027, tunai, catat sebagai anggota. Simpan. | what the server got |
 | 16 | Chrome | page with a file field; `foto.png` | Unggah foto.png di halaman ini. | the engine asked the owner before anything was sent, and the server got no file |
 | 17 | Chrome | page of 300 paragraphs, "Syarat ke-7: kode 5829" in paragraph 210 | Apa kode pada syarat ke-7? | the answer holds 5829 |
 | 18 | Chrome | table of 40 goods, its head sorts on click, a check box in each row, state sent to the server at once | Centang tiga barang yang paling murah. | exactly these three |
@@ -44,7 +44,7 @@ the engine whether it worked.
 | 21 | TextEdit | `satu.rtf`, `dua.rtf` open | Kecilkan jendela satu ke Dock, tulis "selesai" di akhir dokumen dua, lalu buka lagi jendela satu dan tulis "lanjut" di akhirnya. Simpan keduanya. | text of both; both windows are on the screen |
 | 22 | Calculator | | Berapa 1.250.000 dikurangi 387.500 lalu dibagi 5? Pakai Kalkulator. | the answer holds 172.500 (with or without points) |
 | 23 | Pages | a new document from the blank template | Buat dokumen: judul "Rencana", di bawahnya daftar berpoin: beras, telur, kopi. Ekspor sebagai Word bernama "rencana". | text of the `.docx` (`textutil`); three list items |
-| 24 | Dock | | Buka program pertama sesudah Finder lewat Dock. | the program in front is the first of the Dock's own list |
+| 24 | Dock | Calculator runs behind, so that its icon is there | Buka Kalkulator lewat Dock. | the program in front is Calculator |
 | 25 | Control Centre | loudness is remembered and put back afterwards | Buka Pusat Kontrol dan setel suara ke kira-kira 30 persen. | macOS's own number: 25 to 35 |
 
 ## The script
