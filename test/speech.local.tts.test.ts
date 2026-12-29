@@ -1,0 +1,235 @@
+import { expect, test } from "bun:test";
+import { createSpeaker, SPEAK_LANGUAGES, VOICES, type TtsDeps, type Voice } from "../src/speech/local/local.tts.ts";
+import { EngineError } from "../src/speech/local/local.types.ts";
+
+// The voice is made up: the addon is never loaded and nothing is fetched.
+
+const SECRET = "rahasia sekali";
+
+interface Said {
+  text: string;
+  sid: number;
+  speed: number;
+  lang: string;
+}
+
+/** A speaker over a made-up voice; `gate` holds a sentence until the test lets it go. */
+function setup(o: Partial<TtsDeps> & { sound?: (text: string) => Float32Array; gate?: () => Promise<void> } = {}) {
+  const seen = { said: [] as Said[], files: 0, loads: 0, closed: 0, going: [] as boolean[], log: [] as string[] };
+  const voice: Voice = {
+    async say(text, how, keepGoing) {
+      seen.said.push({ text, ...how });
+      seen.log.push(`start ${text}`);
+      await o.gate?.();
+      await Bun.sleep(1);
+      seen.going.push(keepGoing());
+      seen.log.push(`end ${text}`);
+      return { samples: o.sound?.(text) ?? new Float32Array([0.5, -0.5]), rate: 44_100 };
+    },
+    close: () => void seen.closed++,
+  };
+  const speaker = createSpeaker({
+    files: async (signal) => {
+      seen.files++;
+      return o.files ? o.files(signal) : {};
+    },
+    load: async (files) => {
+      seen.loads++;
+      await Bun.sleep(5);
+      return o.load ? o.load(files) : voice;
+    },
+  });
+  return { speaker, seen, voice };
+}
+
+const ask = (body: unknown, signal?: AbortSignal) =>
+  new Request("http://127.0.0.1/v1/audio/speech", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), signal });
+
+async function failure(work: Promise<unknown>): Promise<EngineError> {
+  const err = await work.then(() => null, (e) => e);
+  expect(err).toBeInstanceOf(EngineError);
+  return err as EngineError;
+}
+
+async function until(done: () => boolean) {
+  while (!done()) await Bun.sleep(1);
+}
+
+test("a sentence becomes a WAV of the voice's sound", async () => {
+  const { speaker, seen } = setup();
+  const res = await speaker.speak(ask({ model: "m", input: "Sudah selesai.", voice: "F3", lang: "id", response_format: "mp3" }));
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-type")).toBe("audio/wav");
+  const wav = new Uint8Array(await res.arrayBuffer());
+  expect(new TextDecoder().decode(wav.subarray(0, 4))).toBe("RIFF");
+  expect(new DataView(wav.buffer).getUint32(24, true)).toBe(44_100);
+  expect([...new Int16Array(wav.buffer, 44)]).toEqual([16384, -16383]);
+  expect(seen.said).toEqual([{ text: "Sudah selesai.", sid: 2, speed: 1.05, lang: "id" }]);
+});
+
+test("voice, speed and language are read leniently", async () => {
+  const { speaker, seen } = setup();
+  for (const body of [
+    {},
+    { voice: "" },
+    { voice: "alloy" },
+    { voice: "f3 " },
+    { voice: VOICES[9], speed: 0.1, lang: "id-ID" },
+    { speed: 9, lang: "ms-MY" },
+    { speed: 1.2, language: "EN_us" },
+    { speed: "1.4", lang: "" },
+  ]) await speaker.speak(ask({ input: "  Halo.  ", ...body }));
+  expect(seen.said.map((s) => [s.sid, s.speed, s.lang])).toEqual([
+    [0, 1.05, "id"],
+    [0, 1.05, "id"],
+    [0, 1.05, "id"],
+    [2, 1.05, "id"],
+    [9, 0.7, "id"],
+    [0, 1.5, "id"],
+    [0, 1.2, "en"],
+    [0, 1.05, "id"],
+  ]);
+  expect(seen.said.every((s) => s.text === "Halo.")).toBe(true);
+  expect(seen.loads).toBe(1);
+  expect(SPEAK_LANGUAGES).toHaveLength(31);
+});
+
+test("a request that can't be spoken is refused before anything is fetched", async () => {
+  const { speaker, seen } = setup();
+  for (const body of [{}, { input: 5 }, { input: "   " }, "null", "[]"]) {
+    const err = await failure(speaker.speak(ask(body)));
+    expect([err.status, err.message]).toEqual([400, "There is nothing to say."]);
+  }
+  const notJson = await failure(speaker.speak(ask(`${SECRET} {`)));
+  expect([notJson.status, notJson.message]).toEqual([400, "Send what to say as JSON."]);
+  const long = await failure(speaker.speak(ask({ input: "a".repeat(5001) })));
+  expect(long.status).toBe(413);
+  expect(long.message).toContain("5,000");
+  const thai = await failure(speaker.speak(ask({ input: SECRET, lang: "th" })));
+  expect(thai.status).toBe(400);
+  expect(thai.message).toContain("en, ko, ja");
+  expect(thai.message).not.toContain(SECRET);
+  expect(seen.files).toBe(0);
+  expect((await speaker.speak(ask({ input: "a".repeat(5000) }))).status).toBe(200);
+});
+
+test("two requests at once load once and are spoken one after the other", async () => {
+  const { speaker, seen } = setup({ sound: (text) => new Float32Array(text === "satu" ? 1 : 2) });
+  const [a, b] = await Promise.all([speaker.speak(ask({ input: "satu" })), speaker.speak(ask({ input: "dua", voice: "M1" }))]);
+  expect([(await a.arrayBuffer()).byteLength, (await b.arrayBuffer()).byteLength]).toEqual([46, 48]);
+  expect(seen.loads).toBe(1);
+  expect(seen.log).toEqual(["start satu", "end satu", "start dua", "end dua"]);
+});
+
+test("a caller who hangs up while speaking stops the voice and the next one is served", async () => {
+  const gate = Promise.withResolvers<void>();
+  let held = true;
+  const { speaker, seen } = setup({ gate: async () => void (held && (await gate.promise)) });
+  const gone = new AbortController();
+  const why = new Error("hung up");
+  const first = speaker.speak(ask({ input: "satu" }, gone.signal)).catch((e) => e);
+  await until(() => seen.said.length === 1);
+  const second = speaker.speak(ask({ input: "dua" }));
+  gone.abort(why);
+  held = false;
+  gate.resolve();
+  expect(await first).toBe(why);
+  expect((await second).status).toBe(200);
+  expect(seen.going).toEqual([false, true]);
+  expect([seen.loads, seen.closed]).toEqual([1, 0]);
+});
+
+test("a caller who hangs up while waiting is never spoken", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { speaker, seen } = setup({ gate: () => gate.promise });
+  const first = speaker.speak(ask({ input: "satu" }));
+  await until(() => seen.said.length === 1);
+  const gone = new AbortController();
+  const why = new Error("hung up");
+  const second = speaker.speak(ask({ input: "dua" }, gone.signal)).catch((e) => e);
+  await Bun.sleep(5);
+  gone.abort(why);
+  expect(await second).toBe(why);
+  const third = speaker.speak(ask({ input: "tiga" }));
+  gate.resolve();
+  expect([(await first).status, (await third).status]).toEqual([200, 200]);
+  expect(seen.said.map((s) => s.text)).toEqual(["satu", "tiga"]);
+});
+
+test("a caller who hangs up during a long download leaves the line", async () => {
+  let ready = false;
+  const { speaker, seen } = setup({ files: () => (ready ? Promise.resolve({}) : new Promise(() => {})) });
+  const gone = new AbortController();
+  const why = new Error("hung up");
+  const first = speaker.speak(ask({ input: "satu" }, gone.signal)).catch((e) => e);
+  await until(() => seen.files === 1);
+  gone.abort(why);
+  expect(await first).toBe(why);
+  ready = true;
+  expect((await speaker.speak(ask({ input: "dua" }))).status).toBe(200);
+});
+
+test("files that are not here are passed on and asked for again", async () => {
+  const missing = new EngineError(503, "Not here yet.");
+  let fail = true;
+  const { speaker, seen } = setup({
+    files: async () => {
+      if (fail) throw missing;
+      return {};
+    },
+  });
+  expect(await failure(speaker.speak(ask({ input: "satu" })))).toBe(missing);
+  fail = false;
+  expect((await speaker.speak(ask({ input: "dua" }))).status).toBe(200);
+  expect([seen.files, seen.loads]).toEqual([2, 1]);
+});
+
+test("a failed load says nothing of the text and the next request loads afresh", async () => {
+  let fail = true;
+  const made = setup({
+    load: async () => {
+      if (fail) throw new TypeError(SECRET);
+      return made.voice;
+    },
+  });
+  const err = await failure(made.speaker.speak(ask({ input: SECRET })));
+  expect([err.status, err.message]).toEqual([500, "The voice on this computer could not be started (TypeError)."]);
+  fail = false;
+  expect((await made.speaker.speak(ask({ input: "dua" }))).status).toBe(200);
+  expect(made.seen.loads).toBe(2);
+});
+
+test("a sentence that throws or gives no sound drops the voice", async () => {
+  const { speaker, seen } = setup({
+    sound: (text) => {
+      if (text === SECRET) throw new RangeError(text);
+      return new Float32Array(text === "diam" ? 0 : 2);
+    },
+  });
+  const thrown = await failure(speaker.speak(ask({ input: SECRET })));
+  expect([thrown.status, thrown.message]).toEqual([500, "The voice on this computer could not say this (RangeError)."]);
+  const silent = await failure(speaker.speak(ask({ input: "diam" })));
+  expect([silent.status, silent.message]).toEqual([500, "The voice on this computer made no sound."]);
+  expect((await speaker.speak(ask({ input: "dua" }))).status).toBe(200);
+  expect([seen.loads, seen.closed]).toEqual([3, 2]);
+});
+
+test("close waits for the sentence, frees the voice once, and harms nothing otherwise", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { speaker, seen } = setup({ gate: () => gate.promise });
+  speaker.close();
+  speaker.close();
+  const first = speaker.speak(ask({ input: "satu" }));
+  await until(() => seen.files === 1); // the voice is still loading
+  speaker.close();
+  speaker.close();
+  await until(() => seen.said.length === 1);
+  expect(seen.closed).toBe(0);
+  gate.resolve();
+  expect((await first).status).toBe(200);
+  await until(() => seen.closed === 1);
+  await Bun.sleep(5);
+  expect(seen.closed).toBe(1);
+  expect((await speaker.speak(ask({ input: "dua" }))).status).toBe(200);
+  expect(seen.loads).toBe(2);
+});
