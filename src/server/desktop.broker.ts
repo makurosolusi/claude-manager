@@ -51,7 +51,10 @@ export function createDesktopBroker(deps: BrokerDeps) {
   let lastAgent: string | null = null;
   /** Turned on after it was off, and no proven helper has answered since. */
   let justEnabled = false;
-  let freedAt = 0;
+  /** Since when nobody holds the Mac; at first, since this process started. */
+  let freedAt = deps.now();
+  /** Pictures for an agent may be on the disk: left by a process before this one, or given to a holder since. */
+  let pictures = true;
   /** The holder's last look (`see`). One made behind is never good for a call in front, nor one `on` a place of macOS for a window. */
   let look: { agent: string; snap: Snap; behind: boolean; on?: On } | null = null;
   /** The last look of a list's search by name. */
@@ -270,7 +273,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       if (!link.live() && !link.opening() && wanted() && deps.now() < reconnectUntil) connect();
       drawCard();
     }
-    if (deps.now() - lastNeed < IDLE_MS) return;
+    if (deps.now() - lastNeed < IDLE_MS || (pictures && on())) return; // not before `sync` has deleted them
     runs.clear();
     askedBehind.clear();
     workers.clear();
@@ -296,8 +299,22 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const holder = lock.holder();
     if (holder && (asks.open() || isLocked() || isPaused(holderBehind()))) lock.touch(holder);
     holderChanged();
-    if (seen && !holder && deps.now() - freedAt >= IDLE_MS) seen = null;
+    if (!holder && deps.now() - freedAt >= IDLE_MS) {
+      seen = null;
+      if (pictures && isOn) dropPictures(); // the files live as long as `seen`
+    }
     syncNote();
+  }
+
+  /** A failure does not keep the clock going; the next Stop or holder brings the next try. */
+  function dropPictures() {
+    pictures = false;
+    try {
+      deps.dropPictures();
+      logOnce("delete the pictures", null);
+    } catch (err) {
+      logOnce("delete the pictures", err);
+    }
   }
 
   function holderChanged() {
@@ -314,6 +331,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       void link.live()?.call("release").catch(() => {});
       return;
     }
+    pictures = true;
     if (id !== lastAgent) {
       if (lastAgent !== null) away.drop(lastAgent);
       asks.voidYes();
@@ -364,12 +382,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     holderChanged();
     nudge();
     syncNote();
-    try {
-      deps.dropPictures();
-      logOnce("delete the pictures", null);
-    } catch (err) {
-      logOnce("delete the pictures", err);
-    }
+    dropPictures();
   }
 
   function stop(): void {
@@ -1181,10 +1194,11 @@ export function createDesktopBroker(deps: BrokerDeps) {
     repair: (which: Which) => (wake(), setup.repair(which)),
     /** The newest picture of a window agents work in: base64 JPEG. */
     seen: () => (sync(), seen),
-    /** At the start of the dashboard: a question of the one before it is gone. Never throws: the dashboard starts without Desktop too. */
+    /** At the start of the dashboard: a question of the one before it is gone, its pictures go in a while. Never throws: the dashboard starts without Desktop too. */
     start() {
       try {
         sync();
+        if (on()) wake();
       } catch (err) {
         console.error(`desktop: start: ${errorText(err)}`);
       }

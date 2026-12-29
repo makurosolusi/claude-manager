@@ -79,6 +79,8 @@ export function makeRig(over: Partial<BrokerDeps> = {}) {
     stoppedFile: false,
     /** Pictures of `desktop see` on the disk. */
     pictures: true,
+    /** How often they were deleted. */
+    drops: 0,
     grants: { ax: true, screen: true } as Grants,
     helperVersion: "1",
     refuseConnect: false,
@@ -199,7 +201,7 @@ export function makeRig(over: Partial<BrokerDeps> = {}) {
     audit: (line) => void rig.audits.push(line),
     note: { write: (n) => void (rig.note = n), clear: () => ((rig.note = null), void rig.noteClears++) },
     stopped: { read: () => rig.stoppedFile, write: () => void (rig.stoppedFile = true), clear: () => void (rig.stoppedFile = false) },
-    dropPictures: () => void (rig.pictures = false),
+    dropPictures: () => ((rig.pictures = false), void rig.drops++),
     resetLeft: () => false,
     ...over,
   };

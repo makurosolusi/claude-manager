@@ -5,7 +5,7 @@ import { HelperError } from "../src/desktop/desktop.client.ts";
 import { OLD_HELPER, withNeeds } from "../src/desktop/desktop.controls.ts";
 import { parseSteps } from "../src/desktop/desktop.steps.ts";
 import { type DesktopDeps, desktopAppPath, disableDesktop, enableDesktop } from "../src/desktop/desktop.install.ts";
-import type { Act, AgentCall, Grants, Probe, Reason } from "../src/desktop/desktop.types.ts";
+import { type Act, type AgentCall, type Grants, IDLE_MS, type Probe, type Reason } from "../src/desktop/desktop.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { desktop } from "../src/server/desktop.broker.ts";
 import { hostStatePath } from "../src/host/host.paths.ts";
@@ -466,7 +466,9 @@ test("a question of 9 minutes does not cost the holder its lock; an idle holder 
   await r.rig.advance(9 * MIN);
   expect(r.broker.view()).toMatchObject({ user: A, state: "asking" });
   r.broker.answer(held.id, true);
-  await r.rig.advance(2 * MIN);
+  await r.rig.advance(MIN);
+  await wait(r, B); // it has to keep asking to stay in line
+  await r.rig.advance(MIN);
   expect(r.broker.view().user).toEqual(B);
 });
 
@@ -493,8 +495,9 @@ test("a holder that ran out of time, or that Stop ended, is a release too, once"
 
   const next = makeRig();
   await see(next);
+  await next.rig.advance(MIN);
   await wait(next, B); // in line, so it takes over when the time is up
-  await next.rig.advance(2 * MIN);
+  await next.rig.advance(MIN);
   expect([next.broker.view().user, next.rig.count("release")]).toEqual([B, 0]);
   next.broker.stop();
   expect([next.rig.count("stop"), next.rig.count("release")]).toEqual([1, 1]);
@@ -1140,6 +1143,136 @@ test("Stop deletes the saved pictures, also when that fails once", async () => {
   bad.broker.stop();
   expect(bad.broker.view().state).toBe("stopped");
   expect(logged).toContain("desktop: delete the pictures: EPERM");
+});
+
+const release = (r: Rig, agent = A) => r.broker.agent({ agent, do: "release" });
+const onDisk = (r: Rig) => [r.rig.pictures, r.rig.drops];
+
+test("pictures go two minutes after nobody holds the Mac, once, also with the page open", async () => {
+  const r = makeRig();
+  const leave = r.broker.watching();
+  await see(r);
+  await release(r);
+  await r.rig.advance(IDLE_MS - 1_000);
+  expect(onDisk(r)).toEqual([true, 0]);
+  await r.rig.advance(2_000);
+  expect(onDisk(r)).toEqual([false, 1]);
+  expect(r.broker.view().seen).toBeNull();
+  await r.rig.advance(5 * MIN);
+  expect(onDisk(r)).toEqual([false, 1]);
+  leave();
+  await r.rig.advance(IDLE_MS + 1_000);
+  expect(r.rig.ticking()).toBe(false);
+});
+
+test("an agent that never releases: its pictures go two minutes after it lost the Mac", async () => {
+  const r = makeRig();
+  await see(r);
+  await r.rig.advance(2 * IDLE_MS - 1_000);
+  expect(onDisk(r)).toEqual([true, 0]);
+  await r.rig.advance(2_000);
+  expect(onDisk(r)).toEqual([false, 1]);
+  expect(r.rig.ticking()).toBe(false);
+});
+
+test("nothing is deleted while the next agent holds the Mac", async () => {
+  const r = makeRig();
+  await see(r);
+  await release(r);
+  await r.rig.advance(MIN);
+  await see(r, B);
+  await r.rig.advance(100_000);
+  await see(r, B);
+  await r.rig.advance(100_000);
+  expect(onDisk(r)).toEqual([true, 0]);
+  await release(r, B);
+  await r.rig.advance(IDLE_MS + 1_000);
+  expect(onDisk(r)).toEqual([false, 1]);
+});
+
+test("after a restart: left pictures go two minutes later, then the clock stops", async () => {
+  const r = makeRig();
+  r.broker.start();
+  await r.rig.advance(IDLE_MS - 1_000);
+  expect(onDisk(r)).toEqual([true, 0]);
+  await r.rig.advance(2_000);
+  expect(onDisk(r)).toEqual([false, 1]);
+  expect([r.rig.ticking(), r.rig.connects]).toEqual([false, 0]);
+});
+
+test("after a restart, an agent that takes the Mac first keeps the pictures until it is done", async () => {
+  const r = makeRig();
+  r.broker.start();
+  await r.rig.advance(MIN);
+  await see(r);
+  await r.rig.advance(100_000);
+  expect(onDisk(r)).toEqual([true, 0]);
+  await release(r);
+  await r.rig.advance(IDLE_MS + 1_000);
+  expect(onDisk(r)).toEqual([false, 1]);
+});
+
+test("off or unsupported: a start sets no clock", () => {
+  const off = makeRig();
+  off.rig.config = { enabled: false, lang: "en" };
+  const unsupported = makeRig({ supported: () => false });
+  for (const r of [off, unsupported]) {
+    r.broker.start();
+    expect([r.rig.ticking(), r.rig.drops]).toEqual([false, 0]);
+  }
+});
+
+test("a delete that fails is logged once, lets the clock stop and is tried the next time", async () => {
+  let tries = 0;
+  const r = makeRig({ dropPictures: () => { tries++; throw new Error("EPERM"); } });
+  for (const round of [1, 2]) {
+    await see(r);
+    await release(r);
+    await r.rig.advance(IDLE_MS + 1_000);
+    expect([tries, r.rig.ticking()]).toEqual([round, false]);
+  }
+  expect(logged.filter((l) => l === "desktop: delete the pictures: EPERM")).toHaveLength(1);
+});
+
+test("a place in the queue ends two minutes after that agent last asked", async () => {
+  const r = makeRig();
+  await see(r);
+  await wait(r, B);
+  await r.rig.advance(100_000);
+  await see(r);
+  await r.rig.advance(20_000);
+  await wait(r, C);
+  await r.rig.advance(10_000);
+  await release(r);
+  expect(r.broker.view()).toMatchObject({ user: C, queue: [] });
+});
+
+test("who gets the Mac from the queue has only the rest of its own time to come", async () => {
+  const r = makeRig();
+  await see(r);
+  await wait(r, B);
+  await r.rig.advance(60_000);
+  await wait(r, C);
+  await r.rig.advance(40_000);
+  await release(r);
+  await r.rig.advance(19_000);
+  expect(r.broker.view()).toMatchObject({ user: B, queue: [C] });
+  await r.rig.advance(2_000);
+  expect(r.broker.view()).toMatchObject({ user: C, queue: [] });
+});
+
+test("an agent that keeps asking keeps its place", async () => {
+  const r = makeRig();
+  await see(r);
+  await wait(r, B);
+  await wait(r, C);
+  for (let i = 0; i < 10; i++) {
+    await r.rig.advance(30_000);
+    await see(r);
+    await wait(r, B);
+  }
+  await wait(r, C);
+  expect(r.broker.view()).toMatchObject({ user: A, queue: [B, C] });
 });
 
 test("the real pictures are deleted, and nothing else in that folder", () => {
