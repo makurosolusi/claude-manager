@@ -62,6 +62,57 @@ func pageTest() -> Never {
   out["11 it moves it after every step: no step goes unheard, and it is not told as done: \(always)"] = always.r == nil && [.sent, .other].contains(always.verdict) && always.held == [true, true]
   out["11 so does a date that needs no more: \(short)"] = short.verdict == reached && short.held == [true, true, true]
 
+  /// A date as WebKit keeps it: an empty part starts at its least, goes round at its ends, and the page hears only when the date of the whole field is
+  /// another one; none while a part is empty or there is no such day. `heard`: these dates. `back`: whether the page puts the old date back after so many
+  /// steps, `stopAt`: the brake is pulled after so many, `types`: whether digits do something.
+  func kept(_ start: [Double], to want: String, types: Bool = false, back: @escaping (Int) -> Bool = { _ in false }, stopAt: Int = .max) -> (verdict: Verdict?, r: Refused?, now: [Int], heard: [String], steps: Int, atStop: Int) {
+    let mac = Program(), ends = [31.0, 12, 275_760], parts = start.map { mac.add(kAXIncrementorRole, [kAXValueAttribute: $0, kAXMinValueAttribute: -3.4e38, kAXMaxValueAttribute: 3.4e38], offers: [kAXIncrementAction, kAXDecrementAction]) }
+    let el = mac.add("AXDateTimeArea", kids: parts)
+    _ = mac.add(kAXWindowRole, kids: [mac.add("AXWebArea", kids: [el])])
+    var gregorian = Calendar(identifier: .gregorian); gregorian.timeZone = .current
+    func now() -> [Int] { parts.map { Int(mac.number($0)) } }
+    func date() -> Date? {
+      let n = now(), want = DateComponents(year: n[2], month: n[1], day: n[0])
+      return n.contains(0) ? nil : gregorian.date(from: want).flatMap { gregorian.component(.day, from: $0) == want.day ? $0 : nil }
+    }
+    func text() -> String { date().map { let c = gregorian.dateComponents([.year, .month, .day], from: $0); return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!) } ?? "" }
+    func tell() { mac.show(el, kAXValueAttribute, date() ?? Date()); for part in parts { mac.show(part, kAXValueDescriptionAttribute, String(Int(mac.number(part)))) } }
+    var heard: [String] = [], steps = 0, atStop = 0, last = text(), digits = ""
+    func show(_ part: AXUIElement, _ n: Double) {
+      mac.show(part, kAXValueAttribute, n)
+      if text() != last { last = text(); heard.append(last) }
+      if back(steps) { for (part, n) in zip(parts, start) { mac.show(part, kAXValueAttribute, n) }; last = text() }
+      tell()
+    }
+    tell()
+    mac.onAct = { part, name in
+      steps += 1
+      let end = ends[parts.firstIndex(of: part)!], new = mac.number(part) + (name == kAXIncrementAction ? 1 : -1)
+      show(part, new > end ? 1 : new < 1 ? end : new)
+    }
+    mac.onKey = { digit, _ in digits += digit; if types, let part = mac.focused { show(part, Double(digits)!) } }
+    let got = mac.run(set(want), on: el, web: true) { _ in if steps >= stopAt { atStop = max(atStop, steps); throw Refused(.paused, "The owner has the mouse.") } }
+    return (got.verdict, got.r, now(), heard, steps, atStop)
+  }
+  let blank = kept([0, 0, 0], to: "2026-12-31"), birthday = kept([0, 0, 0], to: "1987-02-28"), typed = kept([0, 0, 0], to: "2026-12-31", types: true)
+  out["17 an empty date: the page hears of it only once it is there: \(blank)"] = blank.verdict == reached && blank.now == [31, 12, 2026] && blank.heard.last == "2026-12-31" && blank.heard.count <= 31
+  out["17 a birthday: \(birthday)"] = birthday.verdict == reached && birthday.now == [28, 2, 1987] && birthday.heard.last == "1987-02-28" && birthday.heard.count <= 31
+  out["17 a page that takes digits needs no step for the year: \(typed)"] = typed.verdict == reached && typed.now == [31, 12, 2026] && typed.steps == 31 + 12 && typed.heard.last == "2026-12-31"
+  let month = kept([0, 5, 0], to: "2026-12-31"), noYear = kept([4, 5, 0], to: "2026-12-31"), long = kept([4, 5, 1000], to: "2026-12-31")
+  for (name, half) in [("only the month", month), ("all but the year", noYear), ("a year long ago", long)] {
+    out["18 \(name) is there: \(half)"] = half.verdict == reached && half.now == [31, 12, 2026] && half.heard.last == "2026-12-31" && half.heard.count <= 60
+  }
+  let filled = kept([2, 1, 2026], to: "1950-06-15")
+  out["19 76 years back go as before: \(filled)"] = filled.verdict == reached && filled.now == [15, 6, 1950] && filled.steps == 76 + 5 + 13
+  let tooFar = kept([0, 0, 0], to: "3001-01-01")
+  out["20 too far: refused before anything changes: \(tooFar)"] = tooFar.r?.message.contains("Click it and type it.") == true && tooFar.steps == 0 && tooFar.now == [0, 0, 0]
+  let taken = kept([4, 5, 1000], to: "2026-12-31", back: { $0 == 250 })
+  out["21 the page puts its date back on the way: it does not hear of year after year: \(taken)"] = [.sent, .other].contains(taken.verdict) && taken.heard.count < 200
+  for at in [1, 700, 2_040] {
+    let stopped = kept([0, 0, 0], to: "2026-12-31", stopAt: at)
+    out["22 the brake after \(at) steps: \(stopped)"] = stopped.r?.code == .paused && stopped.steps == at && stopped.atStop == at
+  }
+
   /// A list in a page; `more`: rows that come each time its last one is in view, `sticks`: scrolling does nothing, `late`: seconds until it shows,
   /// `skip`: a link far beside it, above all, that `scrolls` or not.
   func list(_ rows: Int, more: Int = 0, sticks: Bool = false, frame: Bool = false, late: Double = 0, skip: Bool = false, scrolls: Bool = true) -> (mac: Program, el: AXUIElement, top: () -> Double) {
@@ -201,6 +252,8 @@ private func seenCases(_ out: inout [String: Bool]) {
 private let html = """
 <body style="margin:0"><input id=other aria-label=Other value=x>
 <input id=date type=date value="2026-01-02"><input id=empty type=date><input id=time type=time value="09:05"><input id=strict type=date value="2026-01-02"><input id=late type=date value="2026-01-02">
+<input id=bounded type=date min="2020-01-01" max="2030-12-31"><input id=birthday type=date><input id=old type=date value="2026-01-02"><input id=ancient type=date value="0800-05-04"><span lang=ja><input id=japan type=date></span>
+<input id=half type=date><input id=noyear type=date><input id=clock type=time><input id=moment type=datetime-local><input id=month type=month><input id=week type=week><input id=stepped type=date><input id=longstepped type=date value="0800-05-04"><input id=midnight type=time><input id=stopped type=date><input id=stopping type=date value="2026-01-02">
 <style>.box{height:120px;width:300px;overflow:auto;border:1px solid}</style>
 <div id=list class=box role=list aria-label=List tabindex=0></div><div id=table class=box role=group aria-label=Table></div>
 <div id=more class=box role=list aria-label=More></div><div id=endless class=box role=list aria-label=Endless></div>
@@ -259,23 +312,26 @@ private func askPage(_ view: WKWebView) -> [String: Bool] {
 
   let drawn = [Win([kCGWindowNumber as String: 7, kCGWindowOwnerPID as String: getpid(), kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 1000, height: 800).dictionaryRepresentation] as Json)].compactMap { $0 }
   let witness = WitnessCalls(windows: { drawn }, keys: { .page }, newest: { _ in }, tiles: { _, _ in throw Refused(.permission, "") }, pointer: { nil }, active: { nil })
-  /// One step as the helper does it from behind, with the macOS calls themselves.
-  func run(_ v: Json, on id: String) -> (verdict: Verdict?, r: Refused?) {
+  /// One step as the helper does it from behind, with the macOS calls themselves. `may`: the brake. `keys`: false when nobody
+  /// can tell where the keys go.
+  func run(_ v: Json, on id: String, keys: Bool = true, may: @escaping () throws -> Void = {}) -> (verdict: Verdict?, r: Refused?) {
     guard let el = find(id) else { return (nil, nil) }
+    var calls = BehindCalls.macOS
+    if !keys { calls.keys = { _, _ in .unknown } }
     do {
-      let act = try Act(v.merging(["snap": "s", "at": ["ref": 0]]) { $1 }), engine = BehindEngine(), aim = Aim(pid: getpid(), window: 7, role: axValue(el, kAXRoleAttribute) as? String ?? "", web: true, el: el)
+      let act = try Act(v.merging(["snap": "s", "at": ["ref": 0]]) { $1 }), engine = BehindEngine(calls: calls), aim = Aim(pid: getpid(), window: 7, role: axValue(el, kAXRoleAttribute) as? String ?? "", web: true, el: el)
       let watch = try Watched(Want(act), of: Subject(pid: getpid(), window: 7, el: el, web: true, behind: true), calls: witness, ledgers: Ledgers()) {}
-      let left = try engine.send(Deed(act, front: false), to: aim, still: {}, may: {}, deadlineNs: nowNs() + 9_000_000_000)
+      let left = try engine.send(Deed(act, front: false), to: aim, still: {}, may: may, deadlineNs: nowNs() + 9_000_000_000)
       return (try watch.verdict(of: engine, left: left), nil)
     } catch { return (nil, error as? Refused) }
   }
   /// A field is set while `focus` has the focus: the events, and who has the focus then.
-  func sets(_ id: String, _ value: String, focus: String = "") -> (verdict: Verdict?, r: Refused?, log: [String], focus: String, value: String) {
+  func sets(_ id: String, _ value: String, focus: String = "", keys: Bool = true, may: @escaping () throws -> Void = {}) -> (verdict: Verdict?, r: Refused?, log: [String], focus: String, value: String, ms: UInt64) {
     _ = js("document.activeElement.blur(); \(focus.isEmpty ? "" : "\(focus).focus();") log = []; 0")
-    let got = run(set(value), on: id)
+    let from = nowNs(), got = run(set(value), on: id, keys: keys, may: may), ms = (nowNs() - from) / 1_000_000
     usleep(50_000)
     let log = js("log.join('|')")
-    return (got.verdict, got.r, log.isEmpty ? [] : log.components(separatedBy: "|"), js("document.activeElement.id"), js("\(id).value"))
+    return (got.verdict, got.r, log.isEmpty ? [] : log.components(separatedBy: "|"), js("document.activeElement.id"), js("\(id).value"), ms)
   }
   /// `input` came, the last one with this value, and one `change` after it.
   func heard(_ log: [String], _ id: String, _ value: String) -> Bool { log.suffix(2) == ["input \(id) \(value)", "change \(id) \(value)"] && log.filter { $0.hasPrefix("change") }.count == 1 }
@@ -290,6 +346,28 @@ private func askPage(_ view: WKWebView) -> [String: Bool] {
   for id in ["strict", "late"] {
     let refused = sets(id, "2026-12-31")
     out["5 a page that puts the old date back, \(id): \(refused)"] = refused.r == nil && [.sent, .other].contains(refused.verdict) && refused.value == "2026-01-02"
+  }
+
+  /// Steps these parts of an empty date once up, as a person who began to fill it.
+  func begin(_ id: String, _ kinds: Set<DatePart>) {
+    guard let parts = find(id).flatMap({ Control(el: $0, read: BehindCalls.macOS.read).parts() }) else { return }
+    for part in parts where kinds.contains(part.kind) { _ = BehindCalls.macOS.act(part.el, kAXIncrementAction) }
+  }
+  begin("half", [.month]); begin("noyear", [.month, .day])
+  for (id, want) in [("bounded", "2026-12-31"), ("birthday", "1987-02-28"), ("half", "2026-12-31"), ("noyear", "2026-12-31"), ("ancient", "2026-12-31"), ("japan", "2026-12-31"), ("old", "1950-06-15"), ("clock", "14:30"), ("midnight", "00:00"), ("moment", "2026-12-31 14:30"), ("stepped", "2026-12-31"), ("longstepped", "2026-12-31")] {
+    let got = sets(id, want, focus: "other", keys: !id.hasSuffix("stepped")), inputs = got.log.filter { $0.hasPrefix("input") }.count
+    out["9 \(id), \(got.ms) ms, \(inputs) times input: \(got)"] = got.verdict == reached && heard(got.log, id, want.replacingOccurrences(of: " ", with: "T")) && got.focus == "other" && got.ms < 1_500 && inputs <= 100
+  }
+  for id in ["month", "week"] {
+    let kind = js("\(id).type"), got = sets(id, "2026-12-31")
+    out["9 \(id), here a field of \(kind): refused as it was: \(got)"] = got.r != nil && got.log.isEmpty && got.value.isEmpty
+  }
+  for (id, after) in [("stopped", 700), ("stopping", 12)] {
+    var asked = 0
+    let got = sets(id, "2026-12-31", keys: false) { asked += 1; if asked > after { throw Refused(.paused, "The owner has the mouse.") } }
+    usleep(300_000)
+    let later = js("log.length")
+    out["10 \(id): the brake in the middle, nothing after it: \(got), \(later)"] = got.r?.code == .paused && later == "\(got.log.count)" && (id == "stopping") == !got.log.isEmpty && got.value != "2026-12-31"
   }
 
   func place(_ id: String) -> String { js("[\(id).scrollTop, \(id).scrollLeft].map(Math.round).join(' ')") }
