@@ -42,8 +42,33 @@ struct FilePanel {
   func json(_ calls: PlaceCalls) -> Json { ["kind": kind.rawValue, "button": clean(button(calls).flatMap { calls.value($0, kAXTitleAttribute) } as? String ?? "")] }
 }
 
-private let sheetNs: UInt64 = 3_000_000_000, leavesNs: UInt64 = 2_000_000_000, closesNs: UInt64 = 3_000_000_000
-private let readsNs: UInt64 = 300_000_000, typedNs: UInt64 = 1_000_000_000
+/// What has the keyboard now is a sheet that hangs on this window, straight or on a sheet of it, and the window is still drawn where it was.
+/// Never the other way round: a sheet covers what it hangs on. Either of the two may say so first, as a new sheet is not listed for a moment.
+func isSheet(_ front: Front, on window: Front, _ calls: PlaceCalls) -> Bool {
+  guard front.host == window.host, calls.drawn().contains(where: { $0.id == window.id && $0.pid == window.host && near($0.frame, window.frame) }) else { return false }
+  var up = front.window
+  for _ in 0..<sheetsDeep {
+    guard calls.value(up, kAXRoleAttribute) as? String == kAXSheetRole, let parent = axElement(calls.value(up, kAXParentAttribute)) else { break }
+    if CFEqual(parent, window.window) { return true }
+    up = parent
+  }
+  var level = [window.window]
+  for _ in 0..<sheetsDeep {
+    level = level.flatMap { sheets(of: $0, calls) }
+    if level.contains(where: { CFEqual($0, front.window) }) { return true }
+  }
+  return false
+}
+private let sheetsDeep = 4
+
+/// Asks for the color of a file's name; a test stands in for it.
+var askPanel: AskWith = askMacOS
+let textColor = NSAttributedString.Key("AXForegroundColor")
+
+private let sheetNs: UInt64 = 3_000_000_000, leavesNs: UInt64 = 3_000_000_000, closesNs: UInt64 = 3_000_000_000
+private let readsNs: UInt64 = 300_000_000, typedNs: UInt64 = 1_000_000_000, turnsOnNs: UInt64 = 2_000_000_000
+/// macOS draws the name of a file with an alpha of 0.85, and with 0.25 when the panel is not there to choose it.
+private let dimAlpha: CGFloat = 0.4
 /// The files of a folder come in after the sheet has gone, so the button must have stood as it is for this long.
 private let standsNs: UInt64 = 300_000_000
 
@@ -66,7 +91,7 @@ final class PanelStep {
     // A file that is saved need not be there yet, so only its folder is gone to.
     try go(to: saves ? folder : path)
     if saves { try put(name, in: try nameField(), until: isOn) }
-    guard try stands(isOn) else { throw cannot }
+    guard try stands(isOn), saves || !isDimmed() else { throw cannot }
     return try press()
   }
   private var cannot: Refused { Refused(.helper, panel.kind == .open ? "This file cannot be chosen here." : "This file cannot be saved here.") }
@@ -157,8 +182,34 @@ final class PanelStep {
 
   private func isOn() -> Bool { panel.button(calls).map { boolean(calls.value($0, kAXEnabledAttribute)) == true } == true }
 
+  /// The folder sheet also chooses a file that the panel is not there for, and turns its button on. Only how it is drawn tells it.
+  private func isDimmed() -> Bool {
+    var chosen: [AXUIElement] = []
+    walk([panel.el], limit: 1_000, ms: 800, listing: Listing(.inView, calls.tree)) { e in
+      if [kAXListRole, kAXOutlineRole, kAXTableRole].contains(e.role) { chosen += [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute].lazy.map { [calls] in axElements(calls.value(e.el, $0)) }.first { !$0.isEmpty } ?? [] }
+      return true
+    }
+    return chosen.contains { item in
+      // Among icons the file itself is off; in columns and lists only the color of its name differs.
+      if [kAXGroupRole, kAXImageRole].contains(calls.value(item, kAXRoleAttribute) as? String ?? ""), boolean(calls.value(item, kAXEnabledAttribute)) == false { return true }
+      var dimmed = false
+      walk([item], limit: 20, ms: 200, listing: Listing(.inView, calls.tree)) { e in
+        guard e.isText || e.role == kAXTextFieldRole else { return true }
+        dimmed = alpha(of: e.el).map { $0 < dimAlpha } == true
+        return false // the name comes first
+      }
+      return dimmed
+    }
+  }
+  private func alpha(of name: AXUIElement) -> CGFloat? {
+    var first = CFRange(location: 0, length: 1)
+    guard let range = AXValueCreate(.cfRange, &first), let text = askPanel(name, kAXAttributedStringForRangeParameterizedAttribute, range, 0.3) as? NSAttributedString, text.length > 0,
+          let color = text.attribute(textColor, at: 0, effectiveRange: nil).map({ $0 as CFTypeRef }), CFGetTypeID(color) == CGColor.typeID else { return nil }
+    return (color as! CGColor).alpha
+  }
+
   private func press() throws -> WindowResult {
-    guard let button = panel.button(calls), isThere() == true else { throw changed }
+    guard let button = panel.button(calls), isThere() == true, sheets(of: panel.el, calls).isEmpty else { throw changed }
     let before = questions()
     var old = Witness(), now = Witness()
     old.windowThere = true
@@ -188,12 +239,12 @@ final class PanelStep {
   private func children(_ el: AXUIElement) -> [AXUIElement]? { calls.value(el, kAXChildrenAttribute).map(axElements) }
   private func comes(_ ns: UInt64, _ there: () -> Bool) throws -> Bool {
     let end = nowNs() + ns
-    while !there() { guard nowNs() < end else { return false }; try pause(20, check) }
+    while !there() { guard nowNs() < end else { return false }; try pause(50, check) }
     return true
   }
   /// True once it was so for a while without a break.
   private func stands(_ so: () -> Bool) throws -> Bool {
-    let end = nowNs() + leavesNs
+    let end = nowNs() + turnsOnNs
     var since: UInt64?
     while true {
       let now = nowNs()

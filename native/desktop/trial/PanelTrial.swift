@@ -4,18 +4,24 @@ import AppKit
 
 private typealias M = MadeUpZones
 
-/// A program with one window, and a panel that is a sheet of it or a window of its own.
+/// A program with one window, and a panel that is a sheet of it or a window of its own. As measured on macOS 15.6: each sheet is the
+/// focused window of its program from the moment it comes, with a number of its own, and its parent lists it as a child a little later.
 final class PanelDesk {
   enum Answer { case goes, asks, ignores }
+  enum View: CaseIterable { case columns, list, icons }
   let mac = MadeUpZones(), eyes = Eyes(Camera()), page: MadeUpZones.Node, panel: MadeUpZones.Node, button: MadeUpZones.Node, asSheet: Bool
   var pathSheet: MadeUpZones.Node?, nameField: MadeUpZones.Node?, there: Set<String>, answer = Answer.goes
   /// `deaf`: a field does not take a value that is written; `stubborn`: nor what is typed. `opens`: cmd+shift+g brings the sheet up.
   var deaf = false, stubborn = false, opens = true
-  /// Keys and actions in their order, what the program was given, and what is to happen once a key of that name went out.
+  /// How the panel shows its files, and whether it draws the chosen one as none of its kind. Seconds until the folder sheet is there, and until it has gone.
+  var view = View.columns, dimmed = false, comes = 0.0, leaves = 0.0
+  /// Keys and actions in their order, what the program was given, and what is to happen once a key of that name went out, or "set" a text.
   var sent: [String] = [], given: String?, after: (String) -> Void = { _ in }
   /// Throws from the check of the brake, and from every key.
   var stopped: Refused?
-  private var nodes: [AXUIElement: M.Node] = [:], went: String?
+  private var nodes: [AXUIElement: M.Node] = [:], went: String?, name: M.Node?
+  /// What had the keyboard before, the last one on top.
+  private var under: [(id: Int, window: AnyObject?)] = []
 
   init(_ kind: String, asSheet: Bool = false, title: String = "Upload", there: Set<String> = []) {
     self.asSheet = asSheet; self.there = there
@@ -25,15 +31,54 @@ final class PanelDesk {
     button = mac.add(kAXButtonRole, title, CGRect(x: 600, y: 500, width: 80, height: 30), in: panel, [kAXEnabledAttribute: false as CFBoolean])
     panel.more[kAXDefaultButtonAttribute] = button.el
     _ = mac.add(kAXTextFieldRole, "", CGRect(x: 600, y: 160, width: 80, height: 20), in: panel, [kAXSubroleAttribute: kAXSearchFieldSubrole as CFString])
-    let front = asSheet ? page : panel
-    app.more = [kAXFocusedWindowAttribute: front.el, kAXWindowsAttribute: (asSheet ? [page.el] : [panel.el, page.el]) as CFArray]
-    mac.windows = (asSheet ? [] : [mac.window(20, M.letter, "Open", at)]) + [mac.window(10, M.letter, "Letter", page.frame!)]
+    app.more = [kAXFocusedWindowAttribute: page.el, kAXWindowsAttribute: (asSheet ? [page.el] : [panel.el, page.el]) as CFArray]
+    mac.windows = [mac.window(10, M.letter, "Letter", page.frame!)]
+    raise(panel, 20)
     if kind == "save-panel" {
       nameField = field("untitled.txt", in: panel, [kAXIdentifierAttribute: "saveAsNameTextField" as CFString])
       app.more[kAXFocusedUIElementAttribute] = nameField!.el
       button.more[kAXEnabledAttribute] = true as CFBoolean
     }
+    show()
+  }
+  /// Puts this one on the screen, where only one is at a time.
+  func show() {
     madeUp = mac.screen; world.places = calls
+    askPanel = { [weak self] el, _, _, _ in
+      guard let self, let name, CFEqual(el, name.el) else { return nil }
+      return NSAttributedString(string: "h", attributes: [textColor: CGColor(gray: 1, alpha: dimmed ? 0.25 : 0.85)])
+    }
+  }
+  /// It comes in front, with the keyboard and a number of its own.
+  func raise(_ window: MadeUpZones.Node, _ id: Int) {
+    under.append((id, mac.app(M.letter).more[kAXFocusedWindowAttribute]))
+    mac.windows.insert(mac.window(id, M.letter, window.more[kAXTitleAttribute] as? String ?? "", window.frame!), at: 0)
+    mac.app(M.letter).more[kAXFocusedWindowAttribute] = window.el
+  }
+  private func lower(_ id: Int) {
+    mac.windows.removeAll { Int($0.id) == id }
+    guard let i = under.firstIndex(where: { $0.id == id }) else { return }
+    if i == under.count - 1 { mac.app(M.letter).more[kAXFocusedWindowAttribute] = under[i].window }
+    under.remove(at: i)
+  }
+  /// It becomes one of the children only after a while, where the trial has a clock.
+  private func listedLate(_ sheet: M.Node) {
+    guard TrialClock.now() != nil else { return }
+    let parent = sheet.parent!
+    parent.kids.removeAll { $0 === sheet }
+    TrialClock.after(0.15) { [weak self] in if self?.pathSheet === sheet { parent.kids.append(sheet) } }
+  }
+  /// The file as the panel shows it once it is chosen.
+  private func choose(_ path: String) {
+    let at = CGRect(x: 220, y: 200, width: 200, height: 20), title: [String: AnyObject] = [kAXValueAttribute: (path as NSString).lastPathComponent as CFString]
+    let list = mac.add(view == .list ? kAXOutlineRole : kAXListRole, "", CGRect(x: 210, y: 190, width: 400, height: 250), in: panel)
+    let item: M.Node
+    switch view {
+    case .columns: item = mac.add(kAXTextFieldRole, "", at, in: list, title); name = item
+    case .list: item = mac.add(kAXRowRole, "", at, in: list); name = mac.add(kAXTextFieldRole, "", at, in: mac.add(kAXCellRole, "", at, in: item), title)
+    case .icons: item = mac.add(kAXGroupRole, "", at, in: list, [kAXEnabledAttribute: !dimmed as CFBoolean]); _ = mac.add(kAXStaticTextRole, "", at, in: item, title)
+    }
+    list.more[view == .list ? kAXSelectedRowsAttribute : kAXSelectedChildrenAttribute] = [item.el] as CFArray
   }
   private func field(_ text: String, in parent: M.Node, _ more: [String: AnyObject] = [:]) -> M.Node {
     let n = mac.add(kAXTextFieldRole, "", CGRect(x: 220, y: 200, width: 300, height: 20), in: parent, more)
@@ -47,7 +92,8 @@ final class PanelDesk {
     c.set = { [unowned self] el, name, value in
       sent.append("set \(name)")
       if name == kAXFocusedAttribute { mac.app(M.letter).more[kAXFocusedUIElementAttribute] = el }
-      if name == kAXValueAttribute, !deaf { nodes[el]?.more[name] = value }
+      if name == kAXValueAttribute, !deaf { nodes[el]?.more[name] = (value as! String).decomposedStringWithCanonicalMapping as CFString } // as the panel gives paths back
+      if name == kAXValueAttribute { after("set") }
       return .success
     }
     c.press = { [unowned self] el, action in
@@ -61,15 +107,18 @@ final class PanelDesk {
   private func hideSheet() {
     guard let sheet = pathSheet else { return }
     panel.kids.removeAll { $0 === sheet }; pathSheet = nil
+    lower(21)
     mac.app(M.letter).more[kAXFocusedUIElementAttribute] = nameField?.el
   }
   private func press() {
     switch answer {
     case .goes:
       given = nameField.map { (went ?? "") + ($0.more[kAXValueAttribute] as! String) } ?? went
-      if asSheet { page.kids.removeAll { $0 === panel } } else { mac.windows.removeFirst(); mac.app(M.letter).more[kAXWindowsAttribute] = [page.el] as CFArray }
+      lower(20)
+      if asSheet { page.kids.removeAll { $0 === panel } } else { mac.app(M.letter).more[kAXWindowsAttribute] = [page.el] as CFArray }
     case .asks:
       let sheet = mac.add(kAXSheetRole, "", CGRect(x: 300, y: 250, width: 200, height: 100), in: panel)
+      raise(sheet, 22)
       _ = mac.add(kAXStaticTextRole, "", CGRect(x: 310, y: 260, width: 180, height: 20), in: sheet, [kAXValueAttribute: "It already exists. Replace it?" as CFString])
       for (i, name) in ["Cancel", "Replace"].enumerated() { _ = mac.add(kAXButtonRole, name, CGRect(x: 310 + i * 80, y: 310, width: 70, height: 20), in: sheet) }
     case .ignores: break
@@ -82,24 +131,34 @@ final class PanelDesk {
     let has = mac.app(M.letter).more[kAXFocusedUIElementAttribute].flatMap { nodes[$0 as! AXUIElement] }
     switch what {
     case "cmd+shift+g" where opens:
-      let sheet = mac.add(kAXSheetRole, "", CGRect(x: 210, y: 160, width: 400, height: 100), in: panel)
-      mac.app(M.letter).more[kAXFocusedUIElementAttribute] = field("/old/", in: sheet).el; pathSheet = sheet
+      if comes > 0 { TrialClock.after(comes) { [weak self] in self?.showSheet() } } else { showSheet() }
     case "enter":
       let path = has?.more[kAXValueAttribute] as! String
       // A path that is not there leaves the sheet where it is.
-      if nameField != nil || there.contains(path) || path.hasSuffix(".off") { went = path; hideSheet(); if nameField == nil { button.more[kAXEnabledAttribute] = there.contains(path) as CFBoolean } }
+      guard nameField != nil || there.contains(path) || path.hasSuffix(".off") else { break }
+      let goes = { [unowned self] in
+        went = path; hideSheet()
+        if nameField == nil { button.more[kAXEnabledAttribute] = there.contains(path) as CFBoolean; choose(path) }
+      }
+      if leaves > 0 { TrialClock.after(leaves, goes) } else { goes() }
     case "esc": hideSheet()
     default: if verb == "type", !stubborn { has?.more[kAXValueAttribute] = what as CFString }
     }
     after(verb == "type" ? "type" : what)
   }
 
-  /// The step as main.swift gets it. The look before it is the one of `file` too.
+  private func showSheet() {
+    let sheet = mac.add(kAXSheetRole, "", CGRect(x: 210, y: 160, width: 400, height: 100), in: panel, [kAXIdentifierAttribute: "GoToWindow" as CFString])
+    mac.app(M.letter).more[kAXFocusedUIElementAttribute] = field("/old/", in: sheet, [kAXIdentifierAttribute: "PathTextField" as CFString]).el; pathSheet = sheet
+    raise(sheet, 21); listedLate(sheet)
+  }
+
+  /// The step as main.swift gets it: the quick look comes before each key and before the button. The look before it is the one of `file` too.
   func step() throws -> PanelStep {
     let snap = try eyes.see(image: false)
     let one = try Act(["verb": "file", "snap": (snap["snap"] as? Json)?["id"] ?? snap["id"] ?? "", "path": "/x"] as Json)
     probe = try eyes.look(one).json
-    return try eyes.panelStep(send: { [unowned self] in try key($0, $1, $2) }, still: { [unowned self] in try eyes.still(one, dragging: false) }, check: { [unowned self] in if let stopped { throw stopped } })
+    return try eyes.panelStep(send: { [unowned self] verb, what, look in try key(verb, what) { try eyes.still(one, dragging: false); try look() } }, still: { [unowned self] in try eyes.still(one, dragging: false) }, check: { [unowned self] in if let stopped { throw stopped } })
   }
   /// For the trial of the socket: our own keys go out first, and then this panel takes them.
   func step(send: @escaping PanelStep.Send, still: @escaping () throws -> Void, check: @escaping () throws -> Void) throws -> PanelStep {
@@ -120,6 +179,7 @@ func panelTest() -> Never {
   var out: [String: Bool] = [:], refusals: [Refused] = []
   world.whole = WholeTree(calls: WholeTreeCalls(started: { _ in nil }, chromeLike: { _ in false }, isOn: { _, _ in false }, set: { _, _, _ in .success }))
   world.secureInput = { false }
+  TrialClock.start()
   let file = "/Users/x/hidden-name.png", name = "hidden-name.png"
   func run(_ desk: PanelDesk, _ path: String = file) -> (got: WindowResult?, no: Refused?, began: Bool) { let r = desk.run(path); if let no = r.no { refusals.append(no) }; return r }
 
@@ -137,8 +197,50 @@ func panelTest() -> Never {
     let asks = run(there).got
     out["4 what the Save window asks is told and not answered, \(how)"] = asks?.verdict == .sent && asks?.asks?["text"] as? String == "It already exists. Replace it?" && asks?.asks?["buttons"] as? [String] == ["Cancel", "Replace"]
       && there.isUp && there.presses == 1 && there.sent.last == "press button"
-    let again = run(there)
-    out["4 while it asks, nothing goes out, \(how)"] = again.no?.code == .helper && !again.began && there.presses == 1 && there.sent.last == "press button"
+    let again = run(there) // the question is the window in front now
+    there.mac.app(M.letter).more[kAXFocusedWindowAttribute] = there.panel.el
+    let back = run(there)
+    out["4 while it asks, nothing goes out, \(how)"] = again.no?.code == .badInput && back.no?.code == .helper && !again.began && !back.began && there.presses == 1 && there.sent.last == "press button"
+
+    // The name lies on the disk with its marks apart, in a folder below, and another file is chosen when the window opens.
+    let far = "/Users/x/hidden-name/Übersicht – akhir.txt", chosen = PanelDesk("open-panel", asSheet: asSheet, there: [far]), late = PanelDesk("open-panel", asSheet: asSheet, there: [file])
+    chosen.button.more[kAXEnabledAttribute] = true as CFBoolean
+    late.comes = 2.5; late.leaves = 2.5
+    chosen.show(); let other = run(chosen, far)
+    late.show(); let slow = run(late)
+    out["7 a file far below takes the place of the one that was chosen, \(how)"] = other.got?.verdict == .done(.windowGone) && chosen.given == far && chosen.presses == 1 && !chosen.isUp
+    out["7 a folder sheet that comes late and leaves late is waited for, \(how)"] = slow.got?.verdict == .done(.windowGone) && late.given == file && late.presses == 1
+
+    // Enter is not pressed for anything else that has come in front of the folder sheet.
+    for (what, come) in [("another program", { $0.mac.front = M.notes }), ("another window of the program", { desk in
+      desk.raise(desk.mac.add(kAXWindowRole, "Second", CGRect(x: 120, y: 300, width: 400, height: 300), in: desk.mac.app(M.letter)), 30)
+    }), ("the window under the panel", { $0.mac.app(M.letter).more[kAXFocusedWindowAttribute] = $0.page.el })] as [(String, (PanelDesk) -> Void)] {
+      let desk = PanelDesk("open-panel", asSheet: asSheet, there: [file])
+      desk.after = { [unowned desk] in if $0 == "set" { come(desk) } }
+      let end = run(desk)
+      out["9 with \(what) in front no Enter goes out, \(how)"] = end.no?.code == .changed && end.began && desk.presses == 0 && !desk.sent.contains("enter") && desk.pathSheet == nil && desk.isUp
+    }
+    for field in [true, false] {
+      let desk = PanelDesk("open-panel", asSheet: asSheet, there: [file])
+      desk.after = { [unowned desk] in
+        guard $0 == "set" else { return }
+        if field { desk.mac.app(M.letter).more[kAXFocusedUIElementAttribute] = desk.mac.add(kAXTextFieldRole, "", CGRect(x: 220, y: 230, width: 300, height: 20), in: desk.pathSheet!, [kAXSubroleAttribute: kAXSecureTextFieldSubrole as CFString]).el }
+        else { world.secureInput = { true } }
+      }
+      let end = run(desk)
+      world.secureInput = { false }
+      // The quick look asks macOS itself what kind of field it is, which knows no made-up one: the step's own look refuses that one.
+      out["10 \(field ? "a password field with the keyboard" : "a password typed anywhere") gets no Enter, \(how)"] = end.no?.code == (field ? .changed : .secure) && desk.presses == 0 && !desk.sent.contains("enter") && desk.isUp
+    }
+  }
+  for view in PanelDesk.View.allCases {
+    let desk = PanelDesk("open-panel", there: [file]), right = PanelDesk("open-panel", there: [file])
+    desk.view = view; desk.dimmed = true; right.view = view
+    // Each has the screen for itself while it runs.
+    right.show(); let took = run(right)
+    desk.show(); let end = run(desk)
+    out["8 a file of a kind the window does not take is not chosen though its button is on: \(view)"] = end.no?.message == "This file cannot be chosen here." && desk.presses == 0 && desk.isUp && desk.pathSheet == nil
+    out["8 one that it takes is chosen: \(view)"] = took.got?.verdict == .done(.windowGone) && right.given == file
   }
 
   let off = PanelDesk("open-panel", there: [file]), cannot = run(off, "/Users/x/hidden-name.off")
@@ -181,7 +283,7 @@ func panelTest() -> Never {
     let desk = PanelDesk("open-panel", there: [file]); desk.deaf = true
     desk.after = { [unowned desk] in if $0 == key { desk.stopped = code } }
     let end = run(desk)
-    out["stopped after \(key): the folder sheet goes, the window stays"] = end.no?.code == code.code && end.began && desk.pathSheet == nil && desk.isUp && desk.presses == 0 && desk.sent.last == kAXCancelAction && !desk.sent.contains("esc")
+    out["12 stopped after \(key): the folder sheet goes, the window stays"] = end.no?.code == code.code && end.began && desk.pathSheet == nil && desk.isUp && desk.presses == 0 && desk.sent.last == kAXCancelAction && !desk.sent.contains("esc")
   }
   let moved = PanelDesk("save-panel", there: [file])
   moved.after = { [unowned moved] in if $0 == "enter" { moved.mac.front = M.notes } }

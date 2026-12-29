@@ -562,7 +562,9 @@ class Eyes {
   func still(_ act: Act, dragging: Bool, at start: CGPoint? = nil) throws {
     guard let snap = known(act.snap) else { throw changed }
     let front = try Front(pin, on)
-    guard front.pid == snap.pid, front.id == snap.windowId, near(front.frame, snap.frame) else { throw changed }
+    // The folder sheet of an Open or Save window has the keyboard and a number of its own while it hangs on it.
+    let onPanel = try act.verb == .file && judgedIn.map { was in try was.id == snap.windowId && answered { isSheet(front, on: was, world.places) } } == true
+    guard front.pid == snap.pid, onPanel || front.id == snap.windowId && near(front.frame, snap.frame) else { throw changed }
     let gets = newestKeys(behind: pin != nil, chromeLike: { world.whole.isChromeLike(front.pid) }, refresh: { refresh(front.pid, window: front.frame) }) { keys(front) }
     let again = dragging && act.verb == .key
     let focus = again ? try keyAgain(gets, was: judged.keyed, isIn: { el in ancestors(el, max: 200).contains { CFEqual($0, front.window) } }, isKeyWindow: { pin == nil || isKeyWindow(front) }, says: saysFocused,
