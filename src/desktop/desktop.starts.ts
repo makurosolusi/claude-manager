@@ -9,17 +9,18 @@ import { FINDER_ID, isMenuItem, keysIn } from "./desktop.zones.ts";
 const RUNS_RE = /\.(?:pkg|mpkg|command|tool|terminal|workflow|scpt|scptd|applescript|jar|mobileconfig|prefpane|fileloc|inetloc)$/i;
 /** Scripts only a shell runs. As a link it is a page or a download: "main.py" on GitHub, "allegro.pl". */
 const SCRIPT_RE = /\.(?:sh|zsh|bash|csh|ksh|tcsh|py|rb|pl)$/i;
-const OPEN_RE = /^(?:open|buka)(?!\p{L})/iu;
+const OPEN_RE = /^(?:(?:always|selalu) )?(?:open|buka)(?!\p{L})/iu;
 
-/** Whether this opens what is selected in Finder, or what it clicks on twice. */
+/** Whether this opens what is selected in Finder, or what it clicks on twice. In "Open With" the item itself is only a program's name. */
 function opensItem(act: Act, p: Probe): boolean {
-  if (act.verb === "choose") return OPEN_RE.test(tidy(act.path.at(-1)!));
+  if (act.verb === "choose") return act.path.slice(1).some((name) => OPEN_RE.test(tidy(name)));
   if (act.verb === "key") {
     const { mods, key } = parseKeys(act.keys)!;
     return mods.includes("cmd") && (key === "o" || key === "down");
   }
   if (act.verb !== "click") return false;
-  return isMenuItem(p.target) ? OPEN_RE.test(nameOf(p.target)) : (act.count ?? 1) >= 2 && !isMenuClick(act);
+  // The helper says what a menu item opens only when it, or the menu it lies in, says "Open".
+  return isMenuItem(p.target) || ((act.count ?? 1) >= 2 && !isMenuClick(act));
 }
 
 /** Null: it opens nothing that runs. The caller has checked programs, passwords, yes keys and macOS's own places. */

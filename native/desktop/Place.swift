@@ -319,29 +319,34 @@ private let unnamed: Json = ["kind": "other", "runs": true]
 private func roleIn(_ calls: PlaceCalls) -> (AXUIElement) -> String { { calls.value($0, kAXRoleAttribute) as? String ?? "" } }
 
 /// `Opens` of a step in a window of Finder or on the desktop, with the paths of all it opens, for the hash only. Nil: the step opens nothing.
-/// `item`: the name of the menu item it presses. With several things the riskiest is told; what could not be read counts as one nobody can name.
-func finderOpens(_ act: Act, item: String?, on e: Element?, focus: AXUIElement?, in front: Front, _ calls: PlaceCalls = world.places) throws -> (opens: Json, paths: [String])? {
+/// `item`: the name of the menu item it presses. `thing`: whose menu we opened. With several things the riskiest is told; what could not be read counts
+/// as one nobody can name.
+func finderOpens(_ act: Act, item: String?, on e: Element?, focus: AXUIElement?, thing: MenuThing? = nil, in front: Front, _ calls: PlaceCalls = world.places) throws -> (opens: Json, paths: [String])? {
   let isKey = act.chord.map { $0.flags.contains(.maskCommand) && ["o", "down"].contains($0.key) } == true
   let isTwice = item == nil && act.verb == .click && act.button == .left && act.count > 1
-  guard isKey || isTwice || item.map({ says($0, "open|buka") }) == true else { return nil }
-  let role = roleIn(calls)
-  var urls: [URL?] = [], isWhole = true
+  let role = roleIn(calls), up = item != nil && act.verb == .click ? e.map { ancestors($0.el) } ?? [] : []
+  // What lies in "Open With" is a program's name.
+  let names = act.verb == .choose ? Array(act.path.dropFirst()) : item.map { [$0] + up.dropFirst().filter { role($0) == kAXMenuItemRole }.map { calls.value($0, kAXTitleAttribute) as? String ?? "" } } ?? []
+  guard isKey || isTwice || names.contains(where: { says($0, "(?:(?:always|selalu) )?(?:open|buka)") }) else { return nil }
+  var urls: [URL?] = [], isWhole = true, asked: URL?
   if isTwice, let e {
     let url = itemURL(e.el, calls)
     // Nothing is opened by its title or an empty place.
     guard url != nil || ancestors(e.el, max: 5).contains(where: { [kAXRowRole, "AXCell", kAXImageRole].contains(role($0)) }) else { return nil }
     urls = [url]
   } else if act.verb == .click, let e {
-    let up = ancestors(e.el)
     if !up.contains(where: { role($0) == kAXMenuBarRole }) {
       // The menu of a thing can be that of one that is not selected.
-      let menu = up.last { role($0) == kAXMenuRole }
-      urls = [menu.flatMap { axElement(calls.value($0, kAXParentAttribute)) }.flatMap { itemURL($0, calls) }]
+      let parent = menuParent(of: e.el, calls), told = parent.flatMap { itemURL($0, calls) }
+      if told == nil { asked = parent.flatMap { thing?.url(on: $0, calls) } }
+      urls = [told ?? asked]
     }
   }
   if !isTwice || !act.hold.isEmpty {
-    let more = selection(in: front.zone == nil ? [front.window] : try front.parts(calls).all, focus: focus, calls)
-    urls += more.urls; isWhole = more.whole
+    let more = selection(in: front.zone == nil ? [front.window] : try front.parts(calls).all, focus: [focus, asked == nil ? nil : thing?.el].compactMap { $0 }, calls)
+    // Of the selection such a menu is only when its thing is part of it.
+    if asked == nil || !more.whole || more.urls.contains(where: { $0.path == asked?.path }) { urls += more.urls }
+    isWhole = more.whole
   }
   let all = try urls.map { url in try url.map { try opens($0, calls) } ?? unnamed } + (isWhole && !urls.isEmpty ? [] : [unnamed])
   let order = ["folder", "file", "other", "program"]
@@ -351,12 +356,12 @@ func finderOpens(_ act: Act, item: String?, on e: Element?, focus: AXUIElement?,
 }
 
 /// What is selected there. Asked are the lists, not each of their rows. A list that names none of its selected things is the sidebar, unless it has
-/// the keyboard. False: a part was not read, or something selected has no file that is told.
-private func selection(in roots: [AXUIElement], focus: AXUIElement?, _ calls: PlaceCalls) -> (urls: [URL], whole: Bool) {
+/// the keyboard. `focus`: what has it, and the thing a menu is for. False: a part was not read, or something selected has no file that is told.
+private func selection(in roots: [AXUIElement], focus: [AXUIElement], _ calls: PlaceCalls) -> (urls: [URL], whole: Bool) {
   let holders: Set<String> = [kAXWindowRole, kAXScrollAreaRole, kAXSplitGroupRole, kAXGroupRole, kAXBrowserRole, kAXListRole, kAXTableRole, kAXOutlineRole]
   let role = roleIn(calls), limit = 1500, late = Late.count, end = nowNs() + 300_000_000
   func isHolder(_ el: AXUIElement) -> Bool { holders.contains(role(el)) && !(calls.value(el, kAXURLAttribute) is URL) }
-  let inFocus = focus.map { ancestors($0) } ?? []
+  let inFocus = focus.flatMap { ancestors($0) }
   // The desktop can have the keyboard while a window is in front.
   var queue = roots + inFocus.filter { listRoles.contains(role($0)) }, at = 0, seen: Set<AXUIElement> = [], urls: Set<URL> = [], isWhole = true
   while at < queue.count {

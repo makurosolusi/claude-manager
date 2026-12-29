@@ -57,7 +57,7 @@ private final class Desk {
   func select(_ rows: [M.Node]) { list.more[kAXSelectedRowsAttribute] = rows.map(\.el) as CFArray }
 
   func found(_ name: String) throws -> Json { try eyes.find(Wish(["named": ["name": name] as Json, "wait": 0, "scroll": false] as Json)) {} }
-  private func snap(_ v: Json) -> String { (v["snap"] as? Json ?? v)["id"] as? String ?? "" }
+  func snap(_ v: Json) -> String { (v["snap"] as? Json ?? v)["id"] as? String ?? "" }
   func click(_ name: String, _ more: Json = ["count": 2]) throws -> Look { try eyes.look(Act((["verb": "click", "snap": snap(found(name)), "at": ["ref": 0]] as Json).merging(more) { $1 })) }
   func act(_ keys: String) throws -> Act { try Act(["verb": "key", "snap": snap(eyes.see(image: false)), "keys": keys] as Json) }
   func key(_ keys: String) throws -> Look { try eyes.look(act(keys)) }
@@ -75,7 +75,7 @@ func opensTest() -> Never {
   world.secureInput = { false }
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent("opens-\(UUID().uuidString)", isDirectory: true)
   try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-  clickCases(&out, folder); selectionCases(&out, folder); guardedCases(&out, folder); pasteCases(&out, folder); dockCases(&out); vaultCases(&out, folder); timeCases(&out, folder)
+  clickCases(&out, folder); selectionCases(&out, folder); guardedCases(&out, folder); pasteCases(&out, folder); dockCases(&out); vaultCases(&out, folder); menuCases(&out, folder); timeCases(&out, folder)
   do { try FileManager.default.removeItem(at: folder) } catch { log("the folder of the trial stays: \(error)") }
   print(String(decoding: try! JSONSerialization.data(withJSONObject: out, options: .sortedKeys), as: UTF8.self))
   exit(0)
@@ -245,6 +245,142 @@ private func vaultCases(_ out: inout [String: Bool], _ folder: URL) {
   let scene = Scene(20, frame: d.page.frame!, display: d.mac.whole, all: d.mac.windows)
   out["9 nor in the picture of a window"] = !String(describing: scene).contains("Logins")
   out["9 its name alone is enough, as are ids below one of the list"] = isNeverProgram(["1Password 7"], id: "") && isNeverProgram([], id: "com.bitwarden.desktop") && isNeverProgram(["\u{200E}KeePassXC"], id: "") && !isNeverProgram(["1Password notes"], id: "com.1passwordish")
+}
+
+private extension Desk {
+  /// The step as the helper does it: the full look, and the quick one right before it goes out.
+  @discardableResult
+  func press(_ name: String, _ more: Json = [:]) throws -> Look {
+    let act = try Act((["verb": "click", "snap": snap(found(name)), "at": ["ref": 0]] as Json).merging(more) { $1 }), look = try eyes.look(act)
+    try eyes.still(act, dragging: false)
+    return look
+  }
+  func rightClick(_ name: String) throws { try press(name, ["button": "right"]) }
+  /// A menu as Finder draws it: it hangs on the list and says nothing of the thing. "Open With" has a submenu with two programs.
+  func showMenu(on up: M.Node) -> () -> Void {
+    let layer = Int(CGWindowLevelForKey(.popUpMenuWindow)), was = mac.windows
+    func menu(_ names: [String], _ x: CGFloat, in parent: M.Node) -> [M.Node] {
+      let at = CGRect(x: x, y: 560, width: 140, height: CGFloat(names.count) * 20), menu = mac.add(kAXMenuRole, "", at, in: parent)
+      mac.windows.insert(mac.window(90 + Int(x), M.finder, "", at, layer: layer), at: 0)
+      return [menu] + names.enumerated().map { i, name in mac.add(kAXMenuItemRole, name, CGRect(x: x, y: 560 + CGFloat(i) * 20, width: 140, height: 20), in: menu) }
+    }
+    let first = menu(["Open", "Open With", "Open in New Tab", "Get Info"], 500, in: up), second = menu(["TextEdit", "Terminal"], 645, in: first[2])
+    return { [mac] in
+      mac.windows = was; up.kids.removeAll { $0 === first[0] }
+      (first + second).forEach { $0.frame = nil }
+    }
+  }
+  /// What the item says it opens, in the menu that comes up on `up` after `first`.
+  func chosen(_ item: String, on up: M.Node? = nil, after first: () throws -> Void) -> Look? {
+    guard (try? first()) != nil else { return nil }
+    let close = showMenu(on: up ?? list); defer { close() }
+    return try? click(item, [:])
+  }
+}
+
+/// A right click and then "Open": the menu does not say what it is for, only what we pressed tells.
+private func menuCases(_ out: inout [String: Bool], _ folder: URL) {
+  let nobody: Json = ["kind": "other", "runs": true], plain: Json = ["kind": "file"]
+  func desk() -> (Desk, note: M.Node, script: M.Node) { let d = Desk(folder); return (d, d.file("note.txt"), d.file("install.command")) }
+  do {
+    let (d, _, _) = desk(); d.file("tool.pkg")
+    let look = d.chosen("Open") { try d.rightClick("note.txt") }
+    out["menu 1 Open in the menu of a text is that file"] = same(look, plain)
+    out["menu 2 Open in the menu of a script or an installer runs, with its name"] = ["install.command", "tool.pkg"].allSatisfy { name in
+      _ = try? d.press("note.txt") // another press, so the last menu is over
+      return same(d.chosen("Open") { try d.rightClick(name) }, runs(name))
+    }
+  }
+  do {
+    let (d, note, script) = desk(), more = d.file("more.txt")
+    d.select([note, more, script])
+    out["menu 3 with a script among the selected things the menu of one of them is for all"] = same(d.chosen("Open") { try d.rightClick("note.txt") }, runs("install.command"))
+    let (e, _, other) = desk(); e.select([other])
+    out["menu 4 the menu of a thing that is not selected is for that thing alone"] = same(e.chosen("Open") { try e.rightClick("note.txt") }, plain)
+    let (f, _, _) = desk(); f.select([f.add("no address", nil)])
+    out["menu 4 when the selection cannot be told apart nobody can name it"] = same(f.chosen("Open") { try f.rightClick("note.txt") }, nobody)
+  }
+  do {
+    let (d, note, _) = desk()
+    out["menu 5 a menu that we did not open is one nobody can name"] = same(d.chosen("Open") {}, nobody)
+    out["menu 5 nor one after the owner moved, or after a stop"] = [d.eyes.forgetFront, d.eyes.forget].allSatisfy { gone in
+      _ = try? d.press("install.command")
+      return same(d.chosen("Open") { try d.rightClick("note.txt"); gone() }, nobody)
+    }
+    _ = try? d.press("install.command")
+    out["menu 5 nor one that was open already"] = { () -> Bool in
+      let close = d.showMenu(on: d.list); defer { close() }
+      return (try? d.rightClick("note.txt")) != nil && same(try? d.click("Open", [:]), nobody)
+    }()
+    out["menu 5 nor one on something else, or after another press"] = { () -> Bool in
+      _ = try? d.press("install.command")
+      let aside = same(d.chosen("Open", on: d.side) { try d.rightClick("note.txt") }, nobody)
+      return aside && same(d.chosen("Open") { try d.press("install.command"); try d.rightClick("note.txt"); try d.press("install.command") }, nobody)
+    }()
+    out["menu 5 nor when the thing has another address since"] = { () -> Bool in
+      _ = try? d.press("install.command")
+      let text = note.kids[0].kids[0]
+      return same(d.chosen("Open") { try d.rightClick("note.txt"); text.more[kAXURLAttribute] = folder.appendingPathComponent("install.command") as CFURL }, nobody)
+    }()
+  }
+  do {
+    let (d, note, script) = desk()
+    func with(_ name: String, _ program: String) -> Look? { _ = try? d.press("more.txt"); return d.chosen(program) { try d.rightClick(name) } }
+    d.file("more.txt")
+    out["menu 6 a program in Open With opens the thing of the menu"] = same(with("install.command", "Terminal"), runs("install.command")) && same(with("note.txt", "TextEdit"), plain)
+    out["menu 6 also after a press that brought the submenu"] = { () -> Bool in
+      _ = try? d.press("more.txt")
+      guard (try? d.rightClick("install.command")) != nil else { return false }
+      let close = d.showMenu(on: d.list); defer { close() }
+      return same(try? d.press("Open With"), runs("install.command")) && same(try? d.click("Terminal", [:]), runs("install.command"))
+    }()
+    let bar = d.mac.add(kAXMenuBarRole, "", CGRect(x: 0, y: 0, width: 300, height: 24), in: d.mac.app(M.finder)); d.mac.app(M.finder).more[kAXMenuBarAttribute] = bar.el
+    let menu = d.mac.add(kAXMenuRole, "", in: d.mac.add(kAXMenuBarItemRole, "File", in: bar))
+    for name in ["Open With", "Always Open With"] {
+      _ = d.mac.add(kAXMenuItemRole, "Terminal", in: d.mac.add(kAXMenuRole, "", in: d.mac.add(kAXMenuItemRole, name, in: menu, [kAXEnabledAttribute: true as CFBoolean])), [kAXEnabledAttribute: true as CFBoolean])
+    }
+    func inBar(_ name: String) -> Look? { try? d.choose(["File", name, "Terminal"]) }
+    d.select([script])
+    let asks = ["Open With", "Always Open With"].allSatisfy { same(inBar($0), runs("install.command")) }
+    d.select([note])
+    out["menu 6 the same in the menu bar"] = asks && same(inBar("Open With"), plain)
+  }
+  do {
+    let (d, _, _) = desk(), sub = folder.appendingPathComponent("Papers", isDirectory: true)
+    try! FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true); d.add("Papers of mine", sub)
+    out["menu 7 a folder in a new tab is a folder, and Get Info opens nothing"] = same(d.chosen("Open in New Tab") { try d.rightClick("Papers of mine") }, ["kind": "folder"]) && same(d.chosen("Get Info") { try d.press("note.txt"); try d.rightClick("Papers of mine") }, nil)
+    d.add("Codes", URL(fileURLWithPath: "/System/Applications/Passwords.app", isDirectory: true))
+    out["menu 8 a password manager is refused"] = { () -> Bool in
+      _ = try? d.press("note.txt")
+      guard (try? d.rightClick("Codes")) != nil else { return false }
+      let close = d.showMenu(on: d.list); defer { close() }
+      return refusal { _ = try d.click("Open", [:]) }?.code == .never
+    }()
+  }
+  do {
+    let (d, _, _) = desk()
+    _ = d.mac.add(kAXStaticTextRole, "empty place", CGRect(x: 300, y: 500, width: 100, height: 20), in: d.list)
+    out["menu 9 after a right click in an empty place no file is told"] = same(d.chosen("Open") { try d.rightClick("note.txt"); try d.rightClick("empty place") }, nobody)
+    // The menu of the first may still be on its way.
+    out["menu 9 after two right clicks on two files neither is told"] = same(d.chosen("Open") { try d.press("note.txt"); try d.rightClick("install.command"); try d.rightClick("note.txt") }, nobody)
+    out["menu 9 with the first menu used or closed the second file is"] = { () -> Bool in
+      _ = try? d.press("note.txt")
+      guard (try? d.rightClick("note.txt")) != nil else { return false }
+      let close = d.showMenu(on: d.list), used = (try? d.press("Get Info")) != nil; close()
+      return used && same(d.chosen("Open") { try d.rightClick("install.command") }, runs("install.command"))
+    }()
+  }
+  do {
+    let (d, _, _) = desk(), icons = d.mac.add(kAXGroupRole, "", d.mac.whole, in: d.mac.add(kAXScrollAreaRole, "", d.mac.whole, in: d.mac.app(M.finder)))
+    for (i, name) in ["note.txt", "install.command"].enumerated() {
+      _ = d.mac.add(kAXImageRole, "icon \(i)", CGRect(x: 1160, y: 100 + CGFloat(i) * 60, width: 30, height: 30), in: icons, [kAXURLAttribute: folder.appendingPathComponent(name) as CFURL])
+    }
+    d.front(M.letter)
+    let isThere = (try? d.eyes.place(PlaceAsk(["place": ["at": "desktop"] as Json, "raise": true]))) != nil
+    let file = d.chosen("Open", on: icons) { try d.rightClick("icon 0") }
+    _ = try? d.press("icon 0")
+    out["menu 10 the icons of the desktop do the same"] = isThere && same(file, plain) && same(d.chosen("Open", on: icons) { try d.rightClick("icon 1") }, runs("install.command"))
+  }
 }
 
 /// The median look in ms: a plain click, and each step that asks more.

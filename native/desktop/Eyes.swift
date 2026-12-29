@@ -138,10 +138,12 @@ class Eyes {
   private struct Far { let front: Front, point: CGPoint, over: Set<CGWindowID>, across: Bool }
   /// What the last full look judged. `hit` is what macOS named at the point, `e` what gets pressed, `drop` the end of a drag; for keys only
   /// `keyed` and `command` count, and `e` is the window when a shortcut goes to it because nothing in it has the keyboard.
-  private struct Judged { var hit: AXUIElement?, e: Element?, point = CGPoint.zero, keyed: Keyed?, command: Command?, called = Called(), drop: Element?, far: Far? }
+  private struct Judged { var hit: AXUIElement?, e: Element?, point = CGPoint.zero, keyed: Keyed?, command: Command?, called = Called(), drop: Element?, far: Far?, url: URL? }
   private let camera: Camera, fields = SecureFields(), lock = NSLock()
   /// The agent's own look and the last one of `find`, each with its own id. What forgets one forgets both.
   private var kept: Kept?, found: Kept?, judged = Judged(), judgedIn: Front? // the last two belong to the work queue
+  /// Whose menu in Finder we opened last, and how often the owner made us forget it.
+  private var thing: MenuThing?, forgotten = 0
   private lazy var glance = camera.glance()
   private let looker: Looker
   /// Which parts of the last windows stand still, from every look that happens.
@@ -173,10 +175,11 @@ class Eyes {
   }
 
   /// Something stopped us: the agent must look again.
-  func forget() { lock.lock(); kept = nil; found = nil; lock.unlock() }
-  /// The owner moved: what was seen in front may be another window now. One behind stays where it is.
+  func forget() { lock.lock(); kept = nil; found = nil; thing = nil; forgotten += 1; lock.unlock() }
+  /// The owner moved: what was seen in front may be another window now, and an open menu his. A window behind stays where it is.
   func forgetFront() {
     lock.lock(); defer { lock.unlock() }
+    thing = nil; forgotten += 1
     if kept?.behind == false { kept = nil }
     if found?.behind == false { found = nil }
   }
@@ -528,7 +531,8 @@ class Eyes {
     // A menu item by the name the rules see; of one that is not there yet, the name that was asked for.
     let called = (json["target"] as? Json)?["name"] as? String ?? ""
     let item = act.verb == .choose ? act.path.last : act.verb == .click && main?.role == kAXMenuItemRole ? called : nil
-    if front.bundleId == Zone.desktop.bundleId, front.owner == nil, let found = try finderOpens(act, item: item, on: main, focus: focus?.el, in: front) {
+    if act.opensMenu { judged.url = main.flatMap { itemURL($0.el) } }
+    if front.bundleId == Zone.desktop.bundleId, front.owner == nil, let found = try finderOpens(act, item: item, on: main, focus: focus?.el, thing: lock.withLock({ thing }), in: front) {
       json["opens"] = found.opens; places.append(["items": found.paths])
     }
     if pastesFiles(act, item: item ?? judged.command?.title) {
@@ -550,6 +554,7 @@ class Eyes {
   /// Changes the window that the last look judged.
   func windowStep(check: @escaping () throws -> Void) throws -> WindowStep {
     guard let front = judgedIn else { throw changed }
+    lock.withLock { thing = nil }
     return WindowStep(front.window, id: front.id, pid: front.host, world.places, check: check)
   }
   /// Answers the Open or Save window that the last look judged.
@@ -576,6 +581,10 @@ class Eyes {
     // The folder sheet of an Open or Save window has the keyboard and a number of its own while it hangs on it.
     let onPanel = try act.verb == .file && judgedIn.map { was in try was.id == snap.windowId && answered { isSheet(front, on: was, world.places) } } == true
     guard front.pid == snap.pid, onPanel || front.id == snap.windowId && near(front.frame, snap.frame) else { throw changed }
+    if !dragging {
+      let (was, count) = lock.withLock { (thing, forgotten) }, next = MenuThing.after(was, act, on: judged.e, url: judged.url, in: front)
+      lock.withLock { thing = count == forgotten ? next : nil }
+    }
     let gets = newestKeys(behind: pin != nil, chromeLike: { world.whole.isChromeLike(front.pid) }, refresh: { refresh(front.pid, window: front.frame) }) { keys(front) }
     let again = dragging && act.verb == .key
     let focus = again ? try keyAgain(gets, was: judged.keyed, isIn: { el in ancestors(el, max: 200).contains { CFEqual($0, front.window) } }, isKeyWindow: { pin == nil || isKeyWindow(front) }, says: saysFocused,
