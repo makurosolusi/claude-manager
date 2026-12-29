@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { managersSettings } from "../config/config.managers.ts";
 import type { Config } from "../config/config.store.ts";
+import { localFiles } from "../speech/local/local.ready.ts";
 import { canDo, isProviderId, providerBase, providerIds, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
 import { AUTO, ownLang, speakLang, speechSettings } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
@@ -11,6 +12,7 @@ import { speakConfig } from "../speech/speech.openai.ts";
 import { choiceOf, customVoice, pickFor, priceUsd, recommend } from "../speech/speech.pick.ts";
 import { previewGet, previewKey, previewPut } from "../speech/speech.preview.ts";
 import { usesOf } from "../speech/speech.probe.ts";
+import { FilesComing, orFilesComing } from "../speech/speech.speak.ts";
 import { pickWhy } from "../speech/speech.why.ts";
 import { sampleText } from "../speech/speech.voices.known.ts";
 import type { ModelsAnswer, ProviderModelsAnswer, SpeechModel, SpeechPickRef, SpeechProviderId, SpeechRole, TryHeard, UsageRow, UseFilter } from "../speech/speech.types.ts";
@@ -199,7 +201,7 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
     let row: UsageRow | null = null;
     const r = await transcribe(audio, mime, seconds === undefined ? {} : { seconds }, {
       order: [t.id], key: () => t.key, lang: listenLang(managersSettings(t.c).settings.ownerLanguage), // as listening itself: any other language is left to the provider
- health: new SpeechHealth(d.now), base: { [t.id]: t.base }, fetch: d.fetch, now: d.now,
+      health: new SpeechHealth(d.now), base: { [t.id]: t.base }, fetch: d.fetch, now: d.now, files: d.files,
       model: async () => ({ model: t.model, price: m?.price ?? null, lang: ownLang(t.c) }),
       usage: async (u) => {
         row = { ...u, try: true };
@@ -238,6 +240,8 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
       return { audio, usd, ms };
     } catch (err) {
       if (!(err instanceof TtsError)) throw err;
+      const coming = t.id === "local" ? orFilesComing(err, d.files ?? localFiles, langOf(t.c, "speak")) : err;
+      if (coming instanceof FilesComing) return { res: tryFail(coming.message, "failed") };
       const cls = err.code === "format" ? "server" : err.code;
       await row({ ok: false, cls });
       if (cls === "auth") return { res: tryFail(refused(t.id), "refused") };

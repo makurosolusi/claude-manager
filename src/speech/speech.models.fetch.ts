@@ -1,6 +1,7 @@
 import type { Config } from "../config/config.store.ts";
 import { voiceSettings } from "../voice/voice.config.ts";
 import { listVoiceInfo } from "../voice/voice.tts.ts";
+import type { LocalFiles } from "./local/local.ready.ts";
 import { providerAddress } from "./speech.address.ts";
 import { providerBase, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { keyPrint } from "./speech.health.ts";
@@ -32,6 +33,8 @@ export interface ModelsDeps {
   fetch?: typeof fetch;
   now?: () => number;
   log?: (line: string) => void;
+  /** The files of this computer, for its connection test (tests: never the network). */
+  files?: LocalFiles;
 }
 export interface ProviderModels {
   models: SpeechModel[];

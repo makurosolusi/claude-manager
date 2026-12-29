@@ -1,7 +1,7 @@
 // Writes down recordings, one after another: waits for the files, decodes, picks the model of the language, frees it later.
 import { decodeSound, UnreadableSound } from "./local.decode.ts";
 import { readyFiles } from "./local.files.ts";
-import type { LocalSet } from "./local.pins.ts";
+import { LISTEN_SETS, type LocalSet } from "./local.pins.ts";
 import { loadTinyasr, type Model } from "./local.tinyasr.ts";
 import { EngineError, untilAborted, type Recognizer } from "./local.types.ts";
 import { createFilesWaiter, type FilesWaiterDeps } from "./local.wait.ts";
@@ -17,7 +17,6 @@ const FRAME = RATE / 50;
 const LOUD_RMS = 0.01;
 const LOUD_FRAMES = 15;
 
-const SETS: Readonly<Record<string, "listen" | "listen-en">> = { id: "listen", ms: "listen", en: "listen-en", es: "listen-en", it: "listen-en", pt: "listen-en" };
 export const LANGUAGES_SENTENCE = "This computer listens to Indonesian, Malay, English, Spanish, Italian and Portuguese (id, ms, en, es, it, pt).";
 
 interface OwnDeps {
@@ -33,8 +32,8 @@ const REAL: OwnDeps = { readyFiles, decode: decodeSound, load: loadTinyasr, free
 /** The model a language needs; an unknown one is refused with the names of those we have. */
 function placeOf(language: string | undefined): { set: "listen" | "listen-en"; code: string } {
   const code = language?.trim().toLowerCase().split(/[-_]/)[0] || "id";
-  if (!Object.hasOwn(SETS, code)) throw new EngineError(400, LANGUAGES_SENTENCE);
-  return { set: SETS[code]!, code };
+  if (!Object.hasOwn(LISTEN_SETS, code)) throw new EngineError(400, LANGUAGES_SENTENCE);
+  return { set: LISTEN_SETS[code]!, code };
 }
 
 export function holdsSpeech(sound: Float32Array): boolean {

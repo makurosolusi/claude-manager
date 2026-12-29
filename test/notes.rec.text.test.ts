@@ -1,10 +1,12 @@
-import { beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { type Config, loadConfigSync } from "../src/config/config.store.ts";
 import { appendPart, finishRecording, finishStale, readRecording, recordingsRoot, setPaused, stagePart, startRecording, updateRecording } from "../src/notes/notes.rec.store.ts";
 import { clockOf, dropRepeated, fullText, priceNow, type RecTextDeps, textLines, writeText } from "../src/notes/notes.rec.text.ts";
 import { REC_IDLE_MS, REC_RETRY_MAX, REC_START_FREE_BYTES, type RecCut, type RecSegment } from "../src/notes/notes.rec.types.ts";
+import { LOCAL_BASE } from "../src/speech/local/local.here.ts";
+import type { LocalFiles } from "../src/speech/local/local.ready.ts";
 import { SpeechHealth } from "../src/speech/speech.health.ts";
 import { statsOf } from "../src/speech/speech.rank.ts";
 import type { UsageRow } from "../src/speech/speech.types.ts";
@@ -294,6 +296,48 @@ describe("waiting", () => {
     updateRecording(NOTE, ["writing"], (r) => { r.overCap = true; });
     expect(await writeText(rec, deps())).toEqual({ state: "done" });
     expect(sent).toHaveLength(6);
+  });
+
+  describe("this computer and the monthly cap", () => {
+    const urls: string[] = [];
+    const spy = ((url: string, init: RequestInit) => (urls.push(url), fakeFetch(url, init))) as unknown as typeof fetch;
+    const files = (here: () => boolean, started: string[] = []): LocalFiles => ({ here: (role, lang) => role === "listen" && lang !== "en" && here(), fetch: (_role, lang) => void started.push(lang), state: () => ({ state: "missing", done: 0, total: 1 }) });
+    beforeEach(() => {
+      process.env.CM_LOCAL_SPEECH = "on";
+      urls.length = 0;
+      speech = { auto: false, listen: ["openai", "local"], baseUrls: { openai: "http://127.0.0.1:9/v1" }, monthlyCapUsd: SEG_USD };
+    });
+    afterEach(() => void (process.env.CM_LOCAL_SPEECH = "off"));
+    const spent = () => void rows.push({ at: new Date(t).toISOString(), id: "openai", role: "live", ok: true, usd: SEG_USD });
+
+    test("at the cap it goes on alone, for free, and nobody else is asked", async () => {
+      spent();
+      expect(await writeText(recorded("s1", "s2", "s3"), deps({ fetch: spy, files: files(() => true) }))).toEqual({ state: "done" });
+      expect(urls).toEqual(Array.from({ length: 3 }, () => `${LOCAL_BASE}/audio/transcriptions`));
+      expect(segs()).toMatchObject([{ usd: 0 }, { usd: 0 }, { usd: 0 }]);
+    });
+
+    test("at the cap without its files it waits as before, and they start to come", async () => {
+      spent();
+      const started: string[] = [];
+      expect(await writeText(recorded("s1"), deps({ fetch: spy, files: files(() => false, started) }))).toEqual({ state: "waiting", why: "cap" });
+      expect([urls, started.includes("id"), segs()[0]!.tries]).toEqual([[], true, 0]);
+    });
+
+    test("at the cap a part it can't read is kept for the others", async () => {
+      spent();
+      answer = (a) => (a === "s1" ? refuse(415)() : heard(`Kata ${a}`));
+      expect(await writeText(recorded("s1", "s2"), deps({ fetch: spy, files: files(() => true) }))).toEqual({ state: "waiting", why: "cap" });
+      expect(segs()).toMatchObject([{ state: "new", tries: 0 }, { state: "done" }]);
+    });
+
+    test("files still on their way are no try of the part", async () => {
+      speech = { auto: false, listen: ["local"] };
+      answer = refuse(503);
+      const rec = recorded("s1");
+      for (let i = 0; i < REC_RETRY_MAX + 2; i++) expect(await writeText(rec, deps({ fetch: spy, files: files(() => false) }))).toEqual({ state: "waiting", why: "retry" });
+      expect(segs()).toMatchObject([{ state: "new", tries: 0 }]);
+    });
   });
 
   test("a stopping host starts no further segment", async () => {

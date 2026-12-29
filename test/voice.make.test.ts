@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { LOCAL_BASE } from "../src/speech/local/local.here.ts";
+import type { LocalFiles } from "../src/speech/local/local.ready.ts";
+import { NO_KEY } from "../src/speech/speech.catalog.ts";
 import type { MacVoice } from "../src/speech/speech.mac.ts";
 import type { UsageRow } from "../src/speech/speech.types.ts";
 import { VOICE_DEFAULTS, type VoiceSettings } from "../src/voice/voice.config.ts";
@@ -9,7 +12,10 @@ import { startVoice, type VoiceDeps, type VoiceHost } from "../src/voice/voice.h
 const SERVER_AUDIO = new Uint8Array([0x49, 0x44, 0x33]);
 const OWN_AUDIO = new Uint8Array([0x52, 0x49, 0x46, 0x46]);
 let host: VoiceHost | null = null;
-afterEach(() => host?.dispose());
+afterEach(() => {
+  host?.dispose();
+  process.env.CM_LOCAL_SPEECH = "off";
+});
 
 function rig(over: Partial<VoiceDeps> = {}, settings: Partial<VoiceSettings> = {}, own: boolean = true) {
   const r = { inputs: [] as string[], own: [] as string[], usage: [] as UsageRow[], played: 0 };
@@ -63,6 +69,26 @@ describe("makeAudio", () => {
     const { r, host } = rig({ monthCapReached: async () => true }, {}, false);
     expect(await host.makeAudio("Halo.", "id")).toEqual({ why: expect.stringContaining("cost limit") });
     expect(r.inputs).toEqual([]);
+  });
+
+  test("past the month's cap this computer goes on alone; while its files are missing it is as before and they start to come", async () => {
+    process.env.CM_LOCAL_SPEECH = "on";
+    let here = true;
+    const started: string[] = [];
+    const urls: string[] = [];
+    const files: LocalFiles = { here: () => here, fetch: (role, lang) => void started.push(`${role} ${lang}`), state: () => ({ state: "missing", done: 0, total: 1 }) };
+    const usage: UsageRow[] = [];
+    const { r, host } = rig({
+      monthCapReached: async () => true,
+      fetch: (async (url: string) => (urls.push(url), new Response(OWN_AUDIO))) as unknown as typeof fetch,
+      speech: { order: () => ["openai", "local", "server"], key: async (id) => (id === "local" ? NO_KEY : "k"), usage: (row) => void usage.push(row), builtIn: null, files },
+    });
+    expect(await host.makeAudio("Halo.", "id")).toEqual({ audio: OWN_AUDIO });
+    expect(urls).toEqual([`${LOCAL_BASE}/audio/speech`]);
+    expect(usage).toMatchObject([{ id: "local", ok: true, usd: 0 }]);
+    here = false;
+    expect(await host.makeAudio("Halo.", "id")).toEqual({ why: expect.stringContaining("cost limit") });
+    expect([urls.length, started, r.own]).toEqual([1, ["speak id"], []]);
   });
 
   test("a language he set is the one spoken; none or auto keeps the text's", async () => {

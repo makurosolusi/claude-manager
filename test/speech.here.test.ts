@@ -6,6 +6,7 @@ import { speakPickOf } from "../src/host/host.voice.ts";
 import { makeSpeechModule } from "../src/server/speech.api.ts";
 import { LOCAL_BASE, localHere } from "../src/speech/local/local.here.ts";
 import { localSupported } from "../src/speech/local/local.pins.ts";
+import type { LocalFiles } from "../src/speech/local/local.ready.ts";
 import { LOCAL_BASE as RUN_BASE } from "../src/speech/local/local.run.ts";
 import { providerIds } from "../src/speech/speech.catalog.ts";
 import { speechSettings } from "../src/speech/speech.config.ts";
@@ -20,6 +21,8 @@ import { voiceSettings } from "../src/voice/voice.config.ts";
 import { useTempHome } from "./test.home.ts";
 
 // "This computer" as a speech provider, through the app's own order, keys and models. Every request ends in `net`: no engine, no download.
+// Its files are here; what happens while they are not is in speech.here.files.test.ts.
+const files: LocalFiles = { here: () => true, fetch: () => undefined, state: () => ({ state: "ready", done: 1, total: 1 }) };
 
 useTempHome();
 const SESSION = "s".repeat(64); // test-only dashboard token
@@ -63,7 +66,7 @@ async function hear(c: Config, saved: Record<string, string> = {}, lang = "") {
   const order = speechSettings(c, noStats).listen;
   const keys = new Map(await Promise.all(order.map(async (id) => [id, await providerKey(id, c, reader(saved))] as const)));
   return transcribe(new Uint8Array([1, 2, 3]), "audio/ogg", { seconds: 4 }, {
-    order, key: (id) => keys.get(id) ?? null, lang, health, base: OTHERS, fetch: net, now: () => clock, usage: (r) => void rows.push(r),
+    order, key: (id) => keys.get(id) ?? null, lang, health, files, base: OTHERS, fetch: net, now: () => clock, usage: (r) => void rows.push(r),
     model: (id, key) => listenModelOf(c, id, lang, key, { base: OTHERS, fetch: net }),
   });
 }
@@ -72,7 +75,7 @@ async function hear(c: Config, saved: Record<string, string> = {}, lang = "") {
 async function say(c: Config, saved: Record<string, string> = {}, text = "Halo dunia.", token = "") {
   const v = voiceSettings(c);
   const chain = speakChain({
-    order: () => speechSettings(c, noStats).speak, key: (id) => providerKey(id, c, reader(saved)), base: OTHERS, health, now: () => clock, usage: (r) => void rows.push(r),
+    order: () => speechSettings(c, noStats).speak, key: (id) => providerKey(id, c, reader(saved)), base: OTHERS, health, files, now: () => clock, usage: (r) => void rows.push(r),
     pick: (id, lang, key) => speakPickOf(c, id, lang, key, undefined, { base: OTHERS, fetch: net }),
   });
   return chain.speak({ baseUrl: token ? OTHERS.server : "", model: v.model || "m", voice: v.voice, lang: "id", token }, text, { fetch: net });
@@ -217,7 +220,7 @@ describe("the Voice page's routes", () => {
   let db: Database;
   const mod = () => makeSpeechModule({
     builtIn: null, vault: { read: async () => null, put: async () => undefined, remove: async () => false }, config: async () => cfg(), write: async () => undefined,
-    rows: async () => [], usage: async (r) => void rows.push(r), health, base: OTHERS, fetch: net,
+    rows: async () => [], usage: async (r) => void rows.push(r), health, files, base: OTHERS, fetch: net,
   });
   const headers = { origin: `http://127.0.0.1:${PORT}`, "x-cm-token": SESSION, "content-type": "application/json" };
   const session = { readOnly: false, token: SESSION };

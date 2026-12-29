@@ -7,6 +7,7 @@ import { canDo, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { SpeechHealth } from "./speech.health.ts";
 import { readJsonCapped } from "./speech.http.ts";
 import { providerKey } from "./speech.keys.ts";
+import { type LocalFiles, localFiles, notHereYet } from "./local/local.ready.ts";
 import { localSpeaker, localVoice } from "./speech.local.ts";
 import type { MacVoice } from "./speech.mac.ts";
 import { speakConfig } from "./speech.openai.ts";
@@ -47,7 +48,20 @@ export interface SpeakDeps {
   builtIn?: MacVoice | null;
   /** speech.customOpen: the speech server needs no key, so it is free and never counts toward the cap (nor does a loopback one). */
   customOpen?: () => boolean;
+  /** The files of this computer (tests: never the network). */
+  files?: LocalFiles;
 }
+
+/** This computer was asked to speak while its files are still on their way: no provider is at fault. */
+export class FilesComing extends TtsError {
+  constructor(why: string) {
+    super("server", why);
+    this.message = why; // no speech server had a part in it
+  }
+}
+/** `err`, or `FilesComing` when this computer failed because its files are not here yet. */
+export const orFilesComing = (err: TtsError, files: LocalFiles, lang: string): TtsError =>
+  ((err.code === "server" || err.code === "timeout") && !files.here("speak", lang) ? new FilesComing(notHereYet("speak", files.state("speak", lang))) : err);
 
 /** What a speaking provider uses: model, voice, and when known its format, length limit and price. */
 export interface SpeakPick {
@@ -67,6 +81,8 @@ interface ServerAccess {
 export interface SpeakChain {
   /** The audio of `input` from the first provider that answers; throws the last `TtsError` when none does. */
   speak(server: TtsConfig, input: string, o?: TtsOptions): Promise<Uint8Array<ArrayBuffer>>;
+  /** `input` spoken by this computer alone, which costs nothing; null when it can't do it now (missing files start to come). */
+  speakHere(server: TtsConfig, input: string, o?: TtsOptions): Promise<Uint8Array<ArrayBuffer> | null>;
   /** True when something after `server` can speak: a provider with a key, or the machine's own voice. */
   hasFallback(): Promise<boolean>;
   /** Fingerprint of every key and address speaking would use now; it changes when the owner corrects one. */
@@ -118,6 +134,7 @@ export function speakChain(d: SpeakDeps): SpeakChain {
   const health = d.health ?? new SpeechHealth(now);
   const voices = new Map<string, { pick: Pick | null; at: number }>();
   let note: string | null = null;
+  const files = d.files ?? localFiles;
   const baseOf = (id: SpeechProviderId) => (d.base?.[id] ?? savedBase(id)).replace(/\/+$/, "");
   const order = () => d.order().filter((id) => canDo(id, "speak"));
 
@@ -190,10 +207,18 @@ export function speakChain(d: SpeakDeps): SpeakChain {
       const own = here ? await localPick(server, keys.get("local")!) : null;
       if (here && !own) noVoice = "local";
       const tooLong = own?.maxChars !== undefined && input.length > own.maxChars;
-      const ids = noVoice || tooLong ? all.filter((id) => id !== "local") : all;
-      if (ids !== all) d.log?.(`speech: local can't speak this (${tooLong ? `${input.length} characters` : server.lang}); skipped`);
+      const able = noVoice || tooLong ? all.filter((id) => id !== "local") : all;
+      if (able !== all) d.log?.(`speech: local can't speak this (${tooLong ? `${input.length} characters` : server.lang}); skipped`);
+      // While its files are not here somebody else speaks, as if this computer were not there; it is asked only when they all failed.
+      const missing = able.includes("local") && !!own && !files.here("speak", server.lang);
+      const ready = health.plan(able, print);
+      const others = ready.filter((id) => id !== "local");
+      const macSpeaks = missing && !!d.builtIn && !(await d.builtIn.lacks(server.lang));
+      const spared = missing && ready.includes("local") && (others.length > 0 || macSpeaks);
+      if (missing && ready[0] === "local") files.fetch("speak", server.lang, d.log);
+      const ids = spared ? able.filter((id) => id !== "local") : able;
       const first = ids[0];
-      for (const id of health.plan(ids, print)) {
+      for (const id of !spared ? ready : macSpeaks ? others : [...others, "local" as const]) {
         const key = keys.get(id)!;
         const fallback = id !== first ? { fallback: true as const } : {};
         let cfg = speakConfig("server", server);
@@ -225,7 +250,11 @@ export function speakChain(d: SpeakDeps): SpeakChain {
           return audio;
         } catch (err) {
           if (!(err instanceof TtsError) || o.signal?.aborted) throw err;
-          last = err;
+          last = id === "local" && missing ? orFilesComing(err, files, server.lang) : err;
+          if (last instanceof FilesComing) {
+            d.log?.("speech: speak local: its files are not here yet");
+            continue;
+          }
           const cls = FAIL_OF[err.code];
           // A refused key is only marked when another provider can speak: alone, the host's pause retries it later.
           const alone = !d.builtIn && !ids.some((x) => x !== id && keys.get(x));
@@ -235,7 +264,7 @@ export function speakChain(d: SpeakDeps): SpeakChain {
         }
       }
       if (d.builtIn) {
-        const keyed = ids.find((id) => keys.get(id));
+        const keyed = last instanceof FilesComing ? undefined : ids.find((id) => keys.get(id)); // files on their way are no trouble to tell
         try {
           return await speakBuiltIn(d.builtIn, input, server.lang, o, keyed, keyed ? print(keyed) : null);
         } catch (err) {
@@ -248,6 +277,21 @@ export function speakChain(d: SpeakDeps): SpeakChain {
       note = lacks && `${lacks}, so it can't speak instead.`;
       if (tooLong) last ??= new TtsError("input", `this computer speaks at most ${own.maxChars} characters at a time`);
       throw last ?? new TtsError(lacks ? "server" : "auth", lacks ? `no provider could speak: ${lacks}` : "every speaking key was refused");
+    },
+    async speakHere(server, input, o) {
+      const key = order().includes("local") ? await d.key("local") : null;
+      const own = key ? await localPick(server, key) : null;
+      if (!own || (own.maxChars !== undefined && input.length > own.maxChars)) return null;
+      if (!files.here("speak", server.lang)) {
+        files.fetch("speak", server.lang, d.log);
+        return null;
+      }
+      try {
+        return await speakChain({ ...d, order: () => ["local"], builtIn: null, health, files }).speak(server, input, o);
+      } catch (err) {
+        if (!(err instanceof TtsError) || o?.signal?.aborted) throw err;
+        return null; // logged and recorded there
+      }
     },
     async hasFallback() {
       if (d.builtIn) return true;

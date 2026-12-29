@@ -1,3 +1,5 @@
+import type { FetchState } from "./local/local.files.ts";
+
 // Speech providers (listening and speaking): shared shapes of the core, the server routes, the dashboard and Telegram.
 
 export type SpeechRole = "listen" | "speak";
@@ -23,6 +25,8 @@ export interface Heard {
 export interface HeardFail {
   why: string;
   notice: string | null;
+  /** The files of this computer are still on their way: nothing is wrong with the audio or a provider. */
+  filesComing?: boolean;
 }
 
 /** One line of `<appDir>/speech/usage.jsonl`. Never the transcript, the spoken text or a key. */
@@ -170,6 +174,8 @@ export interface ProviderView {
   status: ProviderStatus;
   until: string | null;
   health: ProviderHealthView;
+  /** Only this computer: the files it needs, listening in the owner's language. */
+  files?: Record<SpeechRole, FetchState>;
   /** Has a free tier (catalog `free`). */
   free: boolean;
   /** Set by speechView for every provider but this computer, which has none to show. */

@@ -2,7 +2,8 @@ import { managersSettings } from "../config/config.managers.ts";
 import type { Config } from "../config/config.store.ts";
 import { accessPrint, basesOf } from "../speech/speech.address.ts";
 import { canDo, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
-import { speechSettings } from "../speech/speech.config.ts";
+import { type LocalFiles, localFiles } from "../speech/local/local.ready.ts";
+import { ownLang, speechSettings } from "../speech/speech.config.ts";
 import type { SpeechHealth } from "../speech/speech.health.ts";
 import { providerKey } from "../speech/speech.keys.ts";
 import { SAY, transcribe } from "../speech/speech.listen.ts";
@@ -35,6 +36,8 @@ export interface RecTextDeps {
   signal?: AbortSignal;
   fetch?: typeof fetch;
   now?: () => number;
+  /** The files of this computer (tests: never the network). */
+  files?: LocalFiles;
 }
 export type RecTextResult = { state: "done" } | { state: "waiting"; why: RecWhy };
 
@@ -57,6 +60,8 @@ async function openSpeech(d: RecTextDeps) {
   const order = listed.filter((id) => base[id]); // without an address it can't write anything, so it is not promised
   const keys = new Map(await Promise.all(order.map(async (id) => [id, await providerKey(id, c, () => d.key(id))] as const)));
   const print = (id: SpeechProviderId) => (keys.get(id) ? accessPrint(id, keys.get(id)!, base[id] ?? "") : null);
+  const files = d.files ?? localFiles;
+  const own = lang || ownLang(c); // the language this computer listens in
   const statuses = () => order.map((id) => d.health.view(id, print(id)).status);
   return {
     order, base, keys, print,
@@ -64,6 +69,13 @@ async function openSpeech(d: RecTextDeps) {
     /** False when only the owner can help: no key, or every key was refused. */
     hasKey: () => statuses().some((s) => s !== "needs-key" && s !== "refused"),
     ready: () => statuses().includes("ready"),
+    /** True when this computer can write it down now, which costs nothing; missing files start to come. */
+    here: (): boolean => {
+      if (!keys.get("local")) return false;
+      if (files.here("listen", own)) return true;
+      files.fetch("listen", own, d.log);
+      return false;
+    },
   };
 }
 
@@ -100,6 +112,8 @@ async function round(note: string, d: RecTextDeps): Promise<RecTextResult> {
   let wrote = false;
   let down = false;
   let stop: RecWhy | null = null;
+  /** Why segments are left when nothing stopped the round. */
+  let left: RecWhy = "retry";
 
   const take = (): { seg: RecSegment; overCap: boolean } | null => {
     if (stop || d.signal?.aborted) return null;
@@ -117,7 +131,8 @@ async function round(note: string, d: RecTextDeps): Promise<RecTextResult> {
     if (!saveSegmentText(note, seg.n, bytes, { ...afterTry(seg, retries), text: null, usd: null })) tried.delete(seg.n);
   };
 
-  const write = async (seg: RecSegment): Promise<void> => {
+  /** `free`: the month's limit is reached, so only this computer is asked. */
+  const write = async (seg: RecSegment, free: boolean): Promise<void> => {
     const file = segmentAudio(note, seg.n);
     let audio = new Uint8Array();
     try {
@@ -132,7 +147,7 @@ async function round(note: string, d: RecTextDeps): Promise<RecTextResult> {
     }
     const calls: UsageRow[] = [];
     const heard = await transcribe(audio, file.mime, { seconds: seg.ms / 1000 }, {
-      order: speech.order, key: (id) => speech.keys.get(id) ?? null, lang: "", keepEdges: true, base: speech.base, model: speech.model, health: d.health, fetch: d.fetch, now: d.now, log: d.log,
+      order: free ? ["local"] : speech.order, key: (id) => speech.keys.get(id) ?? null, lang: "", keepEdges: true, base: speech.base, model: speech.model, health: d.health, fetch: d.fetch, now: d.now, log: d.log, files: d.files,
       usage: (row) => {
         calls.push(row);
         return d.usage({ ...row, try: true, rec: true });
@@ -150,8 +165,18 @@ async function round(note: string, d: RecTextDeps): Promise<RecTextResult> {
       stop ??= "no-key";
       return;
     }
+    if ("why" in heard && heard.filesComing) {
+      stop ??= "retry"; // this computer's files are still on their way: no try of the segment
+      return;
+    }
     const why = "why" in heard ? heard.why : "";
     const unreadable = calls.length > 0 && calls.every((r) => r.cls === "input");
+    if (free) {
+      // the others have not been asked yet, so the segment waits for them; this computer goes on with the rest when it answers at all
+      left = "cap";
+      if (!unreadable) stop ??= "cap";
+      return;
+    }
     missed(seg, file.bytes, why === SAY.big || why === SAY.type ? 0 : unreadable ? UNREADABLE_RETRIES : REC_RETRY_MAX);
     if (!speech.ready()) {
       down = true;
@@ -162,11 +187,12 @@ async function round(note: string, d: RecTextDeps): Promise<RecTextResult> {
   const lane = async (): Promise<void> => {
     try {
       for (let next = take(); next; next = take()) {
-        if (!next.overCap && (await atCap(d))) {
+        const capped = !next.overCap && (await atCap(d));
+        if (capped && !speech.here()) {
           stop ??= "cap";
           return;
         }
-        await write(next.seg);
+        await write(next.seg, capped);
       }
     } catch (err) {
       stop ??= "retry"; // the other lane ends its segment and stops too
@@ -183,7 +209,7 @@ async function round(note: string, d: RecTextDeps): Promise<RecTextResult> {
   }
   const last = readRecording(note);
   if (isWorking(last) && !last.segs.some((s) => s.state === "new")) return { state: "done" };
-  return { state: "waiting", why: stop ?? "retry" };
+  return { state: "waiting", why: stop ?? left };
 }
 
 const queue = new Map<string, Promise<RecTextResult>>();

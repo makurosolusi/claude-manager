@@ -9,6 +9,8 @@ import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import { HOST_VERBS, SHUTDOWN_SAFE_VERBS } from "../src/host/host.types.ts";
 import { speakPickOf, startVoiceFor, VOICE_NOTICE_CODE, type StartVoiceFor } from "../src/host/host.voice.ts";
 import type { Config } from "../src/config/config.store.ts";
+import type { LocalFiles } from "../src/speech/local/local.ready.ts";
+import type { UsageRow } from "../src/speech/speech.types.ts";
 import type { VoiceDeps, VoiceHost } from "../src/voice/voice.host.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -43,6 +45,32 @@ describe("startVoiceFor", () => {
     const down = (async () => { throw new Error("offline"); }) as unknown as typeof fetch;
     expect(await speakPickOf(c, "openai", "en", "k".repeat(24), undefined, { fetch: down, base: { openai: "http://127.0.0.1:9" } })).toEqual({ model: "tts-1", voice: "nova", price: null });
     expect(await speakPickOf({} as Config, "openrouter", "id", "k".repeat(24), undefined, { fetch: down, base: { openrouter: "http://127.0.0.1:9" } })).toBeNull();
+  });
+
+  test("a while after the start the files that the last 30 days used are fetched; off, unused or unreadable fetches nothing", async () => {
+    const run = async (rows: () => Promise<UsageRow[]>, env = "on") => {
+      process.env.CM_LOCAL_SPEECH = env;
+      const started: string[] = [];
+      let since = 0;
+      const files: LocalFiles = { here: () => false, fetch: (role, lang) => void started.push(`${role} ${lang}`), state: () => ({ state: "missing", done: 0, total: 1 }) };
+      const { r } = rig({ soon: { afterMs: 5, files, rows: (at) => ((since = at), rows()) } });
+      expect(started).toEqual([]);
+      await Bun.sleep(30);
+      process.env.CM_LOCAL_SPEECH = "off";
+      return { started, days: Math.round((Date.now() - since) / 86_400_000), logs: r.logs.join() };
+    };
+    const used = (role: "listen" | "speak", more: Partial<UsageRow> = {}): UsageRow => ({ at: new Date().toISOString(), id: "openrouter", role, ok: true, usd: 0, ...more });
+    expect(await run(async () => [used("listen"), used("speak")])).toMatchObject({ started: ["listen id", "listen en", "speak id"], days: 30 });
+    expect((await run(async () => [used("listen", { try: true })])).started).toEqual([]);
+    expect((await run(async () => [used("listen")], "off")).started).toEqual([]);
+    expect((await run(async () => { throw new Error("ledger broken"); })).logs).toContain("ledger broken");
+  });
+
+  test("the wait for the voice files does not keep the process alive", async () => {
+    const child = Bun.spawn([process.execPath, "-e", `const { startVoiceFor } = await import(${JSON.stringify(import.meta.resolve("../src/host/host.voice.ts"))}); startVoiceFor({ list: () => [], telegram: () => undefined, log: () => {}, start: () => ({}) });`], { stdout: "ignore", stderr: "pipe", env: { ...process.env, NODE_ENV: "test", CM_LOCAL_SPEECH: "off" } });
+    const slow = setTimeout(() => child.kill(), 4_000);
+    expect([await child.exited, await new Response(child.stderr).text()]).toEqual([0, ""]);
+    clearTimeout(slow);
   });
 
   test("starts the engine on a normal machine", () => {

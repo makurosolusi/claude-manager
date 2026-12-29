@@ -4,8 +4,9 @@ import { type Config, loadConfig } from "../config/config.store.ts";
 import { isTokenShape } from "../feedback/feedback.tokens.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
 import { removeSecret, storeSecret } from "../secrets/secrets.store.ts";
+import type { LocalFiles } from "../speech/local/local.ready.ts";
 import { accessPrint, addressKey, basesOf, baseUrlRefusal } from "../speech/speech.address.ts";
-import { canDo, isProviderId, providerBase, providerIds, RETIRED_PROVIDER, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
+import { canDo, isProviderId, NO_KEY, providerBase, providerIds, RETIRED_PROVIDER, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
 import { customOpen, namesRetired, RETIRED_NOTICE, speechSettings } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
 import { SpeechCallError, speechCall } from "../speech/speech.http.ts";
@@ -85,6 +86,8 @@ export interface SpeechApiDeps {
   fetch?: typeof fetch;
   /** The machine's own voice; absent = none. */
   builtIn?: MacVoice | null;
+  /** The files of this computer (tests: never the network). */
+  files?: LocalFiles;
 }
 
 const vault: SpeechVault = {
@@ -122,11 +125,12 @@ const hasRetiredKey = async (d: SpeechApiDeps): Promise<boolean> => (await d.vau
 export async function speechViewResponse(d: SpeechApiDeps): Promise<Response> {
   const [c, saved, rows, retired] = await Promise.all([d.config(), speechKeys(d, providerIds()), d.rows(), hasRetiredKey(d)]);
   const print = (id: SpeechProviderId) => printFor(d, id, c, saved.get(id));
-  const v = speechView(c, print, rows, Date.now(), retired);
+  const v = speechView(c, print, rows, Date.now(), retired, d.files);
+  const open = customOpen(c); // Custom with "No key needed" works without a saved key, and never gets one
   // A key the save check found refused (kept in health, not the usage ledger) reads Refused, not Ready.
+  const refused = (id: SpeechProviderId) => d.health.view(id, id === "server" && open ? printFor(d, id, c, NO_KEY) : print(id)).status === "refused";
   const providers = v.providers.map((p) => (unset(p.id, c) ? { ...p, status: "needs-key" as const, until: null }
-    : p.status === "ready" && d.health.view(p.id, print(p.id)).status === "refused" ? { ...p, status: "refused" as const } : p));
-  const open = customOpen(c); // Custom with "No key needed" works without a saved key
+    : p.status === "ready" && refused(p.id) ? { ...p, status: "refused" as const } : p));
   const ready = (role: SpeechRole) => providers.some((p) => p[role] !== null && !unset(p.id, c) && (p.keySaved || (p.id === "server" && open)) && p.status !== "refused" && hasLang(c, p.id, role, role === "speak" ? lang : ""));
   const lang = pickLang(managersSettings(c).settings.ownerLanguage, ""); // as the host speaks (host.voice.ts)
   const speaks = ready("speak");
@@ -197,9 +201,9 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
     if (id !== "local" && body.baseUrl !== undefined && (typeof body.baseUrl !== "string" || body.baseUrl.trim().replace(/\/+$/, "") !== base)) {
       return fail(STATUS.conflict, "Save the address first: your key is only sent to an address you saved.");
     }
-    const key = (x: SpeechProviderId) => providerKey(x, {}, d.vault.read);
+    const key = (x: SpeechProviderId) => providerKey(x, c, d.vault.read);
     const at = `${id}|${base}`;
-    const run = testing.get(at) ?? probeProvider(id, { config: c, key, base: d.base, fetch: d.fetch }, (print) => d.health.fail(id, "auth", { keyPrint: print })).finally(() => testing.delete(at));
+    const run = testing.get(at) ?? probeProvider(id, { config: c, key, base: d.base, fetch: d.fetch, files: d.files }, (print) => d.health.fail(id, "auth", { keyPrint: print })).finally(() => testing.delete(at));
     testing.set(at, run);
     return Response.json(await run);
   }
@@ -244,7 +248,7 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
     const order = speechSettings(c).listen.filter((id) => !unset(id, c));
     const lang = listenLang(managersSettings(c).settings.ownerLanguage);
     const r = await transcribe(audio, mime, seconds === undefined ? {} : { seconds }, {
-      order, key: (id) => saved.get(id) ?? null, lang, health: d.health, base: { ...basesOf(order, c), ...d.base }, fetch: d.fetch, usage: d.usage,
+      order, key: (id) => saved.get(id) ?? null, lang, health: d.health, base: { ...basesOf(order, c), ...d.base }, fetch: d.fetch, usage: d.usage, files: d.files,
       model: (id, key) => listenModelOf(c, id, lang, key, { base: d.base, fetch: d.fetch }),
     });
     if (!("why" in r)) return Response.json(r);

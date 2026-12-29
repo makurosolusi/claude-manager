@@ -1,6 +1,7 @@
 import { type Config, loadConfigSync } from "../config/config.store.ts";
 import { managersSettings } from "../config/config.managers.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
+import type { LocalFiles } from "../speech/local/local.ready.ts";
 import { speechSettings } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
 import { providerKey } from "../speech/speech.keys.ts";
@@ -82,8 +83,8 @@ export async function listenModelOf(c: Config, id: SpeechProviderId, lang: strin
   return p ? { model: p.model, price: p.price, ...(p.lang ? { lang: p.lang } : {}) } : null;
 }
 
-/** The host's transcriber: speech.listen order and keys read fresh per note, one health record for the process, usage appended. `fetch`: tests. */
-export function hostTranscriber(log: (line: string) => void, o: Pick<ModelsDeps, "fetch"> = {}): Transcribe {
+/** The host's transcriber: speech.listen order and keys read fresh per note, one health record for the process, usage appended. `fetch`, `files`: tests. */
+export function hostTranscriber(log: (line: string) => void, { files, ...o }: Pick<ModelsDeps, "fetch"> & { files?: LocalFiles } = {}): Transcribe {
   const health = new SpeechHealth();
   return async (audio, mime, hint) => {
     const c = loadConfigSync();
@@ -92,7 +93,7 @@ export function hostTranscriber(log: (line: string) => void, o: Pick<ModelsDeps,
     const lang = listenLang(managersSettings(c).settings.ownerLanguage);
     const say = (line: string) => log(`telegram: ${line}`);
     return transcribe(audio, mime, hint, {
-      order, key: (id) => keys.get(id) ?? null, lang, health, fetch: o.fetch, usage: (row) => appendUsage(row), log: say,
+      order, key: (id) => keys.get(id) ?? null, lang, health, fetch: o.fetch, files, usage: (row) => appendUsage(row), log: say,
       model: (id, key) => listenModelOf(c, id, lang, key, { ...o, log: say }),
     });
   };

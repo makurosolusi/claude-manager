@@ -2,7 +2,8 @@ import type { Config } from "../config/config.store.ts";
 import { accessPrint, providerAddress } from "./speech.address.ts";
 import { isProviderId, NO_KEY, providerIds, RETIRED_PROVIDER, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { voiceSettings } from "../voice/voice.config.ts";
-import { choiceOf, customOpen, namesRetired, RETIRED_NOTICE, savedOrder, speechSettings } from "./speech.config.ts";
+import { type LocalFiles, localFiles } from "./local/local.ready.ts";
+import { choiceOf, customOpen, namesRetired, ownLang, RETIRED_NOTICE, savedOrder, speechSettings } from "./speech.config.ts";
 import { liveUse } from "./speech.live.meter.ts";
 import { statsOf } from "./speech.rank.ts";
 import { lastRow, monthRows, summariseUsage } from "./speech.usage.ts";
@@ -41,10 +42,10 @@ function byRole(rows: readonly UsageRow[]): NonNullable<SpeechView["monthByRole"
 }
 
 /** The Settings view. `printOf` is the fingerprint of the provider's saved key and address (`accessPrint`), null when no key is saved; `retiredKey`: the retired provider still has a saved key. */
-export function speechView(c: Config, printOf: (id: SpeechProviderId) => string | null, rows: readonly UsageRow[], now = Date.now(), retiredKey = false): SpeechView {
+export function speechView(c: Config, printOf: (id: SpeechProviderId) => string | null, rows: readonly UsageRow[], now = Date.now(), retiredKey = false, files: LocalFiles = localFiles): SpeechView {
   const open = customOpen(c);
-  /** The key and address calls are made with; Custom without a key has its own ("No key needed" on). */
-  const inUse = (id: SpeechProviderId) => printOf(id) ?? (id === "server" && open ? accessPrint(id, NO_KEY, providerAddress(id, c).baseUrl) : null);
+  /** The key and address calls are made with; Custom with "No key needed" on is called without its saved key. */
+  const inUse = (id: SpeechProviderId) => (id === "server" && open ? accessPrint(id, NO_KEY, providerAddress(id, c).baseUrl) : printOf(id));
   // The automatic order comes from the rows given here, so the view matches what the ledger says.
   const order = speechSettings(c, (id, role) => {
     const s = statsOf(rows, id, role, now, inUse(id));
@@ -63,7 +64,7 @@ export function speechView(c: Config, printOf: (id: SpeechProviderId) => string 
       lastOkAt: s.lastOkAt, lastFail: s.lastFail, p50Ms: s.p50Ms, calls7d: s.calls, okRate7d: s.calls ? s.ok / s.calls : null,
       month: { usd: m?.usd ?? 0, listenSec: m?.listen.seconds ?? 0, speakChars: m?.speak.chars ?? 0, unpriced: m?.unpriced ?? 0 },
     };
-    return { id, name: p.name, can: [...p.can], listen: place("listen"), speak: place("speak"), keySaved: print !== null, keyUrl: p.keyUrl, ...statusOf(id, inUse(id), rows, now), health, free: p.free === true, ...(id === "local" ? {} : { address: providerAddress(id, c) }) };
+    return { id, name: p.name, can: [...p.can], listen: place("listen"), speak: place("speak"), keySaved: print !== null, keyUrl: p.keyUrl, ...statusOf(id, inUse(id), rows, now), health, free: p.free === true, ...(id === "local" ? { files: { listen: files.state("listen", ownLang(c)), speak: files.state("speak", ownLang(c)) } } : { address: providerAddress(id, c) }) };
   });
   const voice = voiceSettings(c);
   const ready = (role: SpeechRole) => providers.some((v) => v[role] !== null && v.keySaved && v.status !== "refused");

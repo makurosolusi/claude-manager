@@ -9,19 +9,21 @@ import type { RecSteps } from "../notes/notes.rec.host.ts";
 import { writeSummary } from "../notes/notes.rec.summary.ts";
 import { priceNow, type RecTextDeps, writeText } from "../notes/notes.rec.text.ts";
 import { inQuietHours, telegramSettings } from "../telegram/telegram.config.ts";
-import { customOpen, speechSettings } from "../speech/speech.config.ts";
+import { localHere } from "../speech/local/local.here.ts";
+import { fetchInUse, IN_USE_MS, type LocalFiles, localFiles } from "../speech/local/local.ready.ts";
+import { customOpen, ownLang, speechSettings } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
 import { providerKey } from "../speech/speech.keys.ts";
 import { type MacVoice, systemMacVoice } from "../speech/speech.mac.ts";
 import { type ModelsDeps, providerModels } from "../speech/speech.models.fetch.ts";
 import { pickFor } from "../speech/speech.pick.ts";
 import { anySpeakKey, type SpeakPick } from "../speech/speech.speak.ts";
-import type { SpeechProviderId } from "../speech/speech.types.ts";
+import type { SpeechProviderId, UsageRow } from "../speech/speech.types.ts";
 import { liveCapUsd } from "../speech/speech.live.config.ts";
 import { capReached } from "../speech/speech.live.meter.ts";
 import { appendUsage, monthRows, readUsage } from "../speech/speech.usage.ts";
 import { pickLang } from "../telegram/telegram.lang.ts";
-import { TTS_TOKEN_SECRET, voiceSettings } from "../voice/voice.config.ts";
+import { voiceSettings } from "../voice/voice.config.ts";
 import { startVoice, type BrowserClip, type VoiceDeps, type VoiceHost, type VoiceTelegram } from "../voice/voice.host.ts";
 import { createVoiceReplies, type RepliesDeps, type VoiceReplies } from "../voice/voice.replies.ts";
 import type { VoiceModeEvent } from "../voice/voice.types.ts";
@@ -47,7 +49,10 @@ export interface StartVoiceFor {
   vault?: (name: string) => Promise<string | null>;
   builtIn?: MacVoice | null;
   start?: (d: VoiceDeps) => VoiceHost;
+  soon?: { files?: LocalFiles; rows?: (since: number) => Promise<UsageRow[]>; afterMs?: number };
 }
+/** How long after its start the host looks whether voice files are missing. */
+const FILES_SOON_MS = 60_000;
 
 export const VOICE_NOTICE_CODE = "voice";
 const MONTH_MS = 31 * 24 * 60 * 60_000;
@@ -97,8 +102,21 @@ export function recordingSteps(o: { claudeBin: string; log: (line: string) => vo
   };
 }
 
+/** A while after the host started: fetches the voice files of this computer that the owner's own use needs, so he doesn't wait for them later. */
+function fetchFilesSoon(log: (line: string) => void, o: NonNullable<StartVoiceFor["soon"]> = {}): void {
+  const run = async () => {
+    try {
+      if (localHere()) fetchInUse(await (o.rows ?? readUsage)(Date.now() - IN_USE_MS), ownLang(loadConfigSync()), o.files ?? localFiles, log);
+    } catch (err) {
+      log(`speech: whether this computer needs its voice files is not known: ${msg(err)}`);
+    }
+  };
+  setTimeout(() => void run(), o.afterMs ?? FILES_SOON_MS).unref();
+}
+
 /** The voice, on every machine (a node too: the owner sits at whichever one he uses). When starting fails (logged), a stand-in whose status says why. */
 export function startVoiceFor(o: StartVoiceFor): VoiceHost {
+  fetchFilesSoon((line) => o.log(`voice: ${line}`), o.soon);
   try {
     const config = () => loadConfigSync();
     const vault = o.vault ?? (o.token ? async () => null : readVaultValue); // a test that fakes the token has no other keys
@@ -108,7 +126,7 @@ export function startVoiceFor(o: StartVoiceFor): VoiceHost {
     };
     return (o.start ?? startVoice)({
       settings: () => voiceSettings(config()),
-      token: o.token ?? (() => readVaultValue(TTS_TOKEN_SECRET)),
+      token: o.token ?? (() => providerKey("server", config(), vault)),
       lang: () => pickLang(managersSettings(config()).settings.ownerLanguage, ""),
       quiet: () => o.sleeping() || o.recording?.() === true || inQuietHours(telegramSettings(config()), new Date()),
       telegram: { ownerActiveAt: () => o.telegram()?.ownerActiveAt() ?? null, speakNote: async (text) => o.telegram()?.speakNote?.(text) ?? "Telegram is not running" },

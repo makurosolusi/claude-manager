@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { Config } from "../src/config/config.store.ts";
+import { type Config, loadConfigSync, saveConfig } from "../src/config/config.store.ts";
+import { startVoiceFor } from "../src/host/host.voice.ts";
 import { accessPrint } from "../src/speech/speech.address.ts";
 import { NO_KEY } from "../src/speech/speech.catalog.ts";
 import { speechSettings } from "../src/speech/speech.config.ts";
 import { SpeechHealth } from "../src/speech/speech.health.ts";
+import { providerKey } from "../src/speech/speech.keys.ts";
 import { transcribe } from "../src/speech/speech.listen.ts";
 import { listModels, type ModelsDeps, providerModels, resetModelCache } from "../src/speech/speech.models.fetch.ts";
 import { customAll, fromCustom } from "../src/speech/speech.models.ts";
@@ -14,6 +16,7 @@ import { noteAccess, noteUsage, resetStatsCache } from "../src/speech/speech.ran
 import { speakChain } from "../src/speech/speech.speak.ts";
 import type { SpeechModel, SpeechProviderId, UsageRow } from "../src/speech/speech.types.ts";
 import { speechView } from "../src/speech/speech.view.ts";
+import type { VoiceDeps, VoiceHost } from "../src/voice/voice.host.ts";
 import { CUSTOM_KEY, type FakeCustom, fakeCustom, TEXT_ONLY } from "./speech.custom.fake.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -102,6 +105,37 @@ describe("request fields follow the model", () => {
   test("a server with its own models gets exactly what it got before", async () => {
     for (const model of ["my-whisper", "whisper-1"]) expect(await listen(model)).toEqual({ model, language: "id", response_format: "verbose_json", temperature: "0" });
     expect(await speak("supertonic-3")).toEqual({ model: "supertonic-3", voice: "nova", input: "Halo.", response_format: "mp3", lang: "id" });
+  });
+});
+
+describe("\"No key needed\" and a saved key", () => {
+  const saved = async () => CUSTOM_KEY;
+  /** Every request of listening, speaking, the model lists and the connection test, as the app makes them. */
+  async function everything(c: Config) {
+    const key = await providerKey("server", c, saved);
+    await transcribe(new Uint8Array([1, 2]), "audio/ogg", {}, { order: ["server"], key: () => key, lang: "id", health: new SpeechHealth(), base: { server: fake.base }, model: async () => ({ model: "my-whisper", price: null }) });
+    let voice: VoiceDeps | undefined;
+    await saveConfig({ ...loadConfigSync(), speech: c.speech, voice: c.voice });
+    startVoiceFor({ list: () => [], telegram: () => undefined, sleeping: () => false, claudeBin: "claude", notice: () => {}, withdraw: () => {}, toBrowser: () => {}, log: () => {}, vault: saved, builtIn: null, start: (d) => ((voice = d), {} as VoiceHost) });
+    await speakChain({ order: () => ["server"], key: async () => null }).speak({ baseUrl: fake.base, model: "my-tts", voice: "nova", lang: "id", token: (await voice!.token())! }, "Halo.");
+    // these get the saved key itself, as from a caller that reads the vault
+    await providerModels("server", "speak", deps(c), { refresh: true });
+    await listModels("server", "all", deps(c), { refresh: true });
+    await probeProvider("server", deps(c));
+    return new Set(fake.calls.map((x) => x.auth));
+  }
+
+  test("on: the key is sent nowhere; off: it is sent as before", async () => {
+    expect(await everything(cfg({ customOpen: true }))).toEqual(new Set([null]));
+    fake.calls.length = 0;
+    expect(await everything(cfg())).toEqual(new Set([`Bearer ${CUSTOM_KEY}`]));
+  });
+
+  test("on: a refusal of the saved key says nothing about Custom, one without a key does; the page still shows the key as saved", () => {
+    const refused = (key: string): UsageRow => ({ at: new Date().toISOString(), id: "server", role: "speak", ok: false, cls: "auth", usd: null, print: accessPrint("server", key, fake.base) });
+    const view = (key: string) => speechView(cfg({ customOpen: true }), () => accessPrint("server", CUSTOM_KEY, fake.base), [refused(key)]).providers.find((p) => p.id === "server")!;
+    expect(view(CUSTOM_KEY)).toMatchObject({ status: "ready", keySaved: true });
+    expect(view(NO_KEY)).toMatchObject({ status: "refused", keySaved: true });
   });
 });
 

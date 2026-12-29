@@ -2,6 +2,9 @@
 
 export type LocalSet = "listen" | "listen-en" | "speak";
 
+/** The languages this computer listens in and the files each needs. */
+export const LISTEN_SETS: Readonly<Record<string, "listen" | "listen-en">> = { id: "listen", ms: "listen", en: "listen-en", es: "listen-en", it: "listen-en", pt: "listen-en" };
+
 export interface LocalFile {
   /** Key in the record `ensureFiles` gives back. */
   name: string;

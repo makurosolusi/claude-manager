@@ -1,11 +1,14 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, statSync } from "node:fs";
 import type { Card } from "../src/board/board.types.ts";
 import type { OneshotRun } from "../src/claude/claude.oneshot.ts";
+import type { LocalFiles } from "../src/speech/local/local.ready.ts";
+import { NO_KEY } from "../src/speech/speech.catalog.ts";
 import type { OutItem } from "../src/telegram/telegram.types.ts";
 import { DEFAULT_MODEL, VOICE_DEFAULTS, type VoiceSettings } from "../src/voice/voice.config.ts";
 import { startVoice, type VoiceDeps } from "../src/voice/voice.host.ts";
 
+afterEach(() => void (process.env.CM_LOCAL_SPEECH = "off"));
 const MIN = 60_000;
 const IDLE = { hidIdleMs: 30 * MIN, locked: false, mediaAwake: false };
 
@@ -115,6 +118,27 @@ describe("playing on this Mac", () => {
     await h.host.flush();
     expect(h.summaries).toHaveLength(0);
   });
+});
+
+test("this computer's files still on their way: no notice and no pause, however often; the next update is spoken when they are here", async () => {
+  process.env.CM_LOCAL_SPEECH = "on";
+  let here = false;
+  const files: LocalFiles = { here: () => here, fetch: () => undefined, state: () => ({ state: "fetching", done: 1_000_000, total: 145_000_000 }) };
+  const h = rig({ token: async () => null, speech: { order: () => ["local"], key: async () => NO_KEY, builtIn: null, files } }, { baseUrl: "" });
+  h.status = 503;
+  for (let i = 0; i < 5; i++) {
+    h.host.offerItem(ask(`k${i}`));
+    await h.host.flush();
+  }
+  expect(h.requests.length).toBeGreaterThanOrEqual(5); // never paused
+  expect(h.notices).toEqual([]);
+  expect(await h.host.handlers["voice.status"]()).toMatchObject({ lastError: "This computer is fetching its speaking files: 1 of 145 MB done. Try again in a moment.", lastErrorKind: null });
+  h.status = 200;
+  here = true;
+  h.host.offerItem(ask("last"));
+  await h.host.flush();
+  expect(h.played.length).toBeGreaterThan(0);
+  h.host.dispose();
 });
 
 describe("when nothing is spoken", () => {

@@ -3,6 +3,7 @@ import { canDo, pickListenModel, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import type { SpeechHealth } from "./speech.health.ts";
 import { LISTEN_MS_PER_AUDIO_S, listenTimeoutMs, LOCAL_TIMEOUT_MS, readJsonCapped, SpeechCallError, speechCall } from "./speech.http.ts";
 import { cleanTranscript } from "./speech.clean.ts";
+import { type LocalFiles, localFiles, notHereYet, setOf } from "./local/local.ready.ts";
 import { localLang, localListener } from "./speech.local.ts";
 import { listenFields } from "./speech.openai.ts";
 import { priceUsd } from "./speech.pick.ts";
@@ -41,6 +42,8 @@ export interface ListenDeps {
   onNotice?: (text: string | null) => void;
   /** The provider's model and price (speech.pick.ts `pickFor`); null skips the provider. Absent = the catalog's (OpenRouter: from its list). */
   model?: (id: SpeechProviderId, key: string) => Promise<ListenPick | null>;
+  /** The files of this computer (tests: never the network). */
+  files?: LocalFiles;
 }
 /** `lang`: the language this computer is told; the others get `ListenDeps.lang`. */
 interface ListenPick { model: string; price: ModelPrice | null; lang?: string }
@@ -132,6 +135,8 @@ async function modelOf(id: SpeechProviderId, key: string, d: ListenDeps, now: nu
   return model ? { model, price: null } : null;
 }
 
+/** What this computer answers while its files are not here. */
+const NOT_HERE_STATUS = 503;
 /** This computer also gets time to start its engine, and never less for a long clip; a clip of unknown length may be the longest. */
 export const localTimeoutMs = (seconds = AUDIO_MAX_SECONDS): number => LOCAL_TIMEOUT_MS + Math.max(0, seconds) * LISTEN_MS_PER_AUDIO_S;
 
@@ -160,9 +165,19 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
   const all = d.order.filter((id) => canDo(id, "listen") && base[id]); // no address (none saved, or unusable): nothing is sent, no key is read
   const keys = new Map(all.map((id) => [id, d.key(id)]));
   // Without a model for the language this computer is not in this call at all, so the next one is first and covers for nobody.
-  const mute = !!keys.get("local") && !(await modelOf("local", keys.get("local")!, d, now()));
-  const order = mute ? all.filter((id) => id !== "local") : all;
+  const own = keys.get("local") ? await modelOf("local", keys.get("local")!, d, now()) : null;
+  const mute = !!keys.get("local") && !own;
+  const able = mute ? all.filter((id) => id !== "local") : all;
   const print = (id: SpeechProviderId) => (keys.get(id) ? accessPrint(id, keys.get(id)!, baseOf(id, d)) : null);
+  // While its files are not here somebody else does the work, as if this computer were not there; it is asked only when they all failed.
+  const files = d.files ?? localFiles;
+  const ownLang = own ? localLang(own.model, own.lang ?? d.lang) : "";
+  const missing = own !== null && !files.here("listen", ownLang);
+  const ready = d.health.plan(able, print);
+  const others = ready.filter((id) => id !== "local");
+  const spared = missing && ready.includes("local") && others.length > 0;
+  if (missing && ready[0] === "local") files.fetch("listen", ownLang, d.log);
+  const order = spared ? able.filter((id) => id !== "local") : able;
   const first = order[0];
   const withKey = order.find((id) => keys.get(id));
   if (!first || !withKey) {
@@ -187,7 +202,7 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
 
   let tries = Infinity; // an input failure allows one more provider, not the whole list
   let last: SpeechFail = "auth"; // an empty plan means every provider with a key refused it
-  for (const id of d.health.plan(order, print)) {
+  for (const id of spared ? [...others, "local" as const] : ready) {
     if (tries-- <= 0) break;
     const started = now();
     let model: string | undefined;
@@ -198,19 +213,24 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
         continue;
       }
       model = pick.model;
-      const a = await ask(id, keys.get(id)!, pick.model, audio, mime, file, id === "local" ? { ...d, lang: localLang(pick.model, pick.lang ?? d.lang), timeoutMs: deps.timeoutMs ?? localTimeoutMs(hint.seconds) } : d);
+      const a = await ask(id, keys.get(id)!, pick.model, audio, mime, file, id === "local" ? { ...d, lang: ownLang, timeoutMs: deps.timeoutMs ?? localTimeoutMs(hint.seconds) } : d);
       const ms = now() - started;
       d.health.ok(id);
       const seconds = a.duration ?? a.usageSeconds ?? hint.seconds ?? null;
       const usd = id === "local" ? 0 : a.cost ?? priceUsd(pick.price, { seconds });
       await record({ id, ok: true, ...(seconds !== null ? { seconds } : {}), usd, ...(id !== first ? { fallback: true } : {}), ms, model: pick.model });
       d.log?.(`speech: listen ${id} ok, ${seconds ?? "?"} s, ${ms} ms, ${a.text.length} chars`);
+      if (id === "local" && setOf("listen", ownLang) === "listen") files.fetch("listen", "en", d.log); // for the English sentences of an Indonesian owner
       const shown = notice(id);
       const text = cleanTranscript(a.text, { speechMs: seconds === null ? null : seconds * 1000, keepEdges: d.keepEdges });
       if (!text) return { why: SAY.silence, notice: shown };
       return { text, via: id, seconds, ms, notice: shown };
     } catch (err) {
       const e = err instanceof SpeechCallError ? err : new SpeechCallError("network", (err as Error).message);
+      if (id === "local" && missing && (e.status === NOT_HERE_STATUS || e.cls === "timeout")) {
+        d.log?.("speech: listen local: its files are not here yet");
+        return { why: notHereYet("listen", files.state("listen", ownLang)), notice: null, filesComing: true };
+      }
       last = e.cls;
       const until = d.health.fail(id, e.cls, { retryAfterS: e.retryAfterS, keyPrint: print(id) ?? "" });
       await record({ id, ok: false, cls: e.cls, usd: id === "local" ? 0 : null, ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...(id !== first ? { fallback: true } : {}), ms: now() - started, ...(model ? { model } : {}) });

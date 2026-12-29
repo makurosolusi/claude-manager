@@ -19,7 +19,7 @@ import { readJsonCapped } from "../speech/speech.http.ts";
 import { fromCustom } from "../speech/speech.models.ts";
 import { knownVoices, openAiPreferred } from "../speech/speech.openai.ts";
 import { customVoice, customVoices } from "../speech/speech.pick.ts";
-import { speakChain, type SpeakDeps } from "../speech/speech.speak.ts";
+import { FilesComing, speakChain, type SpeakDeps } from "../speech/speech.speak.ts";
 import type { SpeechModel } from "../speech/speech.types.ts";
 import { audioType, call, listModels, listVoiceInfo, pickModel, TtsError, type TtsConfig, type TtsOptions } from "./voice.tts.ts";
 import { listenLang } from "../telegram/telegram.lang.ts";
@@ -79,7 +79,7 @@ export interface VoiceDeps {
   secrets?: () => Promise<readonly string[]>;
   /** Speaking providers after the speech server (speech.speak); absent = the speech server only. */
   speech?: Omit<SpeakDeps, "now" | "log">;
-  /** This month's speech cost reached speech.monthlyCapUsd: `makeAudio` then uses the machine's own voice only. */
+  /** This month's speech cost reached speech.monthlyCapUsd: `makeAudio` then uses this computer only: its own model, else the machine's voice. */
   monthCapReached?: () => Promise<boolean>;
 }
 export interface VoiceHost {
@@ -257,6 +257,10 @@ export function startVoice(d: VoiceDeps): VoiceHost {
       lastError = err instanceof Error ? err.message.slice(0, 200) : "voice failed";
       lastKind = err instanceof TtsError ? err.code : null;
       d.log(`voice: ${where} failed: ${lastError}`);
+      if (err instanceof FilesComing) {
+        lastKind = null; // this computer's files are on their way: nobody is at fault, so nothing is counted, paused or told
+        return false;
+      }
       const note = speaker.notice();
       pausedFor = await speaker.access(cfg);
       if (err instanceof TtsError && err.code === "auth") {
@@ -287,6 +291,8 @@ export function startVoice(d: VoiceDeps): VoiceHost {
       // an unreadable ledger counts as reached: the machine's own voice costs nothing
       const capped = (await d.monthCapReached?.().catch((err) => (d.log(`voice: note: speech cost not read: ${err instanceof Error ? err.message : String(err)}`), true))) ?? false;
       if (capped) {
+        const here = await speaker.speakHere({ baseUrl: "", model: "", voice: s.voice, lang: code, token: "" }, input, ttsOptions());
+        if (here) return { audio: here };
         const own = d.speech?.builtIn;
         if (!own) return { why: "this month's speech cost limit is reached and this machine has no voice of its own" };
         return { audio: await own.speak(input, code, ttsOptions()) };

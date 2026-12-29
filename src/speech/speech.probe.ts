@@ -1,5 +1,6 @@
 import { voiceSettings } from "../voice/voice.config.ts";
 import { synthesize, TtsError } from "../voice/voice.tts.ts";
+import { localFiles } from "./local/local.ready.ts";
 import { accessPrint, providerAddress } from "./speech.address.ts";
 import { NO_KEY, providerBase, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { speakLang } from "./speech.config.ts";
@@ -7,6 +8,7 @@ import { SpeechCallError, speechCall } from "./speech.http.ts";
 import { LOCAL_MODELS, localSpeaker, localVoice } from "./speech.local.ts";
 import { accessOf, MODELS_TIMEOUT_MS, type ModelsDeps, readAllModels } from "./speech.models.fetch.ts";
 import { LIST_CAPS } from "./speech.models.ts";
+import { FilesComing, orFilesComing } from "./speech.speak.ts";
 import type { ListedModel, ProviderTest, SpeechProviderId, UseCounts, UseFilter } from "./speech.types.ts";
 import { sampleText } from "./speech.voices.known.ts";
 
@@ -64,6 +66,8 @@ async function trySpeaking(d: ModelsDeps): Promise<string | null> {
     return null;
   } catch (err) {
     if (!(err instanceof TtsError)) throw err;
+    const why = orFilesComing(err, d.files ?? localFiles, lang);
+    if (why instanceof FilesComing) return why.message;
     d.log?.(`speech: local test failed: ${err.message}`);
     return err.code === "timeout" ? "This computer did not answer in time. Try again in a few minutes." : "This computer could not speak just now. Try again in a few minutes.";
   }
