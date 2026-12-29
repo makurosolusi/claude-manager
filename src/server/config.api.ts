@@ -78,9 +78,18 @@ function rowView(s: Setting, row: SettingRow, where: Where, loosening: ReadonlyS
   };
 }
 
+/**
+ * Stage B: the setting is gone, but a page loaded before that reads this row to know who writes the live words; without it, it would
+ * use the browser's own recogniser, which may send the sound away. Delete once src/web/lib/live.options.ts stops looking for it.
+ */
+export const LIVE_HERE_ROW: ConfigRowView = {
+  key: "speech.live", value: "local", default: "local", type: "text", allowed: "local", summary: "This computer writes your words while you speak", applies: "now",
+  nullable: false, op: true, ownerOnly: true, hidden: false,
+};
+
 async function view(where: Where): Promise<ConfigView> {
   const [config, text, [{ settingRow, LOOSENING_KEYS }, { SETTINGS }]] = await Promise.all([loadConfig(), readText(configPath()), control()]);
-  return { settings: SETTINGS.map((s) => rowView(s, settingRow(s, config), where, LOOSENING_KEYS)), etag: configEtag(text), local: where === "local" };
+  return { settings: [...SETTINGS.map((s) => rowView(s, settingRow(s, config), where, LOOSENING_KEYS)), LIVE_HERE_ROW], etag: configEtag(text), local: where === "local" };
 }
 
 const isWrite = (method: string, p: string) => method === "PUT" && trim(p) === CONFIG_API_PATH;
@@ -99,9 +108,9 @@ export const configModule: ApiModule = {
     if (caller.agent) return fail(FORBIDDEN, "An agent may not change settings through the dashboard; use `claude-manager config set` so the change is audited");
     const body = checked.body as { key?: unknown; value?: unknown; reset?: unknown } | null;
     if (typeof body?.key !== "string") return fail(STATUS.badRequest, "body must be { key, value } or { key, reset: true }");
-    const [{ changeSetting, LOOSENING_KEYS }, { findSetting }] = await control();
+    const [{ changeSetting, LOOSENING_KEYS }, { findSetting, goneSetting }] = await control();
     const s = findSetting(body.key);
-    if (!s) return fail(STATUS.notFound, `no setting "${body.key}"`);
+    if (!s) return fail(STATUS.notFound, goneSetting(body.key) ?? `no setting "${body.key}"`);
     // Owner-only keys (logDetail) pass the checks above; claudePath has its own endpoint and section.
     if (s.op || s.key === OWN_ENDPOINT_KEY) return fail(STATUS.conflict, `${s.key} is changed in its own section of Settings, not here`);
     if (!mayChange(where, s.key, LOOSENING_KEYS)) return Response.json({ error: `${s.key} is changed on the computer that runs claude-manager, not through a tunnel (it picks a program, opens the dashboard to the network or can loosen protection)`, code: "local-only" }, { status: FORBIDDEN });

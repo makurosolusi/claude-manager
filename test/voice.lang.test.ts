@@ -1,41 +1,40 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { MacVoice } from "../src/speech/speech.mac.ts";
 import { listenLang } from "../src/telegram/telegram.lang.ts";
 import { VOICE_DEFAULTS } from "../src/voice/voice.config.ts";
 import { BRIDGE } from "../src/voice/voice.floor.ts";
 import { startVoice } from "../src/voice/voice.host.ts";
 import type { VoiceLang } from "../src/voice/voice.types.ts";
-import type { SpeakDeps } from "../src/speech/speech.speak.ts";
+import { fakeFiles, WAV } from "./fixtures/speech/engine.fixture.ts";
 
-// The spoken language of Settings › Voice (voice.lang) as a speaking server gets it (T-1000): what a manager wrote carries the chosen code,
+// The spoken language of Settings › Voice (voice.lang) as this computer gets it (T-1000): what a manager wrote carries the chosen code,
 // our own sentences (summaries, bridge, test, preview) exist in Indonesian and English and carry theirs.
 
 let got: { input: string; lang: unknown }[] = [];
-const server = Bun.serve({
-  port: 0,
-  async fetch(req) {
-    const path = new URL(req.url).pathname;
-    if (path.endsWith("/audio/speech")) {
-      const b = (await req.json()) as { input: string; lang?: string };
-      got.push({ input: b.input, lang: b.lang });
-      return new Response(new Uint8Array([0x49, 0x44, 0x33, 9]));
-    }
-    return path.endsWith("/models") ? Response.json({ data: [{ id: "supertonic-3" }] }) : Response.json({ voices: ["F1"] });
-  },
+const engine = (async (_url: string, init: RequestInit) => {
+  const b = JSON.parse(String(init.body)) as { input: string; lang?: string };
+  got.push({ input: b.input, lang: b.lang });
+  return new Response(WAV);
+}) as unknown as typeof fetch;
+/** Reads what the engine has no language for (Javanese), as the voice of macOS does. */
+const mac: MacVoice = { speak: async (input, lang) => (got.push({ input, lang }), WAV), lacks: async () => true };
+beforeEach(() => {
+  process.env.CM_LOCAL_SPEECH = "on";
+  got = [];
 });
-afterAll(() => server.stop(true));
-beforeEach(() => { got = []; });
+afterEach(() => void (process.env.CM_LOCAL_SPEECH = "off"));
 
 const SUMMARY = "Ringkasan.";
 /** `owner`: ownerLanguage as id or en (host.voice.ts gives "en" when it is another one or unset). */
-async function rig(lang: string | null, owner: VoiceLang = "id", speech?: SpeakDeps) {
+async function rig(lang: string | null, owner: VoiceLang = "id", builtIn: MacVoice | null = mac) {
   let t = 1_000_000_000;
   const asked: string[] = []; // the languages summaries were written for
   const host = startVoice({
-    settings: () => ({ ...VOICE_DEFAULTS, baseUrl: `http://127.0.0.1:${server.port}/v1`, where: "computer", whenPresent: true, lang }),
-    token: async () => "tts-secret", lang: () => owner, quiet: () => false, telegram: { ownerActiveAt: () => null }, toBrowser: () => {}, nameOf: () => "Mgr", isChat: () => true,
+    settings: () => ({ ...VOICE_DEFAULTS, where: "computer", whenPresent: true, lang }),
+    token: async () => "", fetch: engine, speech: { builtIn, files: fakeFiles() }, lang: () => owner, quiet: () => false, telegram: { ownerActiveAt: () => null }, toBrowser: () => {}, nameOf: () => "Mgr", isChat: () => true,
     notice: () => {}, withdraw: () => {}, log: () => {}, now: () => t, claudeBin: "claude", model: "haiku", volume: () => 0.5, timing: { batchMs: 3_600_000, urgentMs: 3_600_000, retryMs: 0 },
     run: async (a) => { asked.push(JSON.stringify(a)); return { code: 0, stdout: JSON.stringify({ structured_output: { speech: SUMMARY }, total_cost_usd: 0 }), stderr: "" }; },
-    probe: async () => ({ hidIdleMs: 3_600_000, locked: false, mediaAwake: false }), play: async () => {}, canPlay: () => true, secrets: async () => [], ...(speech ? { speech } : {}),
+    probe: async () => ({ hidIdleMs: 3_600_000, locked: false, mediaAwake: false }), play: async () => {}, canPlay: () => true, secrets: async () => [],
   });
   await host.handlers["voice.seen"]({ visible: true, audio: true });
   t += 60_000;
@@ -61,14 +60,10 @@ describe("what a manager wrote", () => {
     });
   }
 
-  test("the automatic voice of another provider is picked for the same code, and none for it is said by name", async () => {
-    const picked: string[] = [];
-    const h = await rig("ja", "id", { order: () => ["openrouter"], key: async () => "or-key", base: { openrouter: `http://127.0.0.1:${server.port}/or` },
-      pick: async (_id, lang) => { picked.push(lang); return lang === "ja" ? null : { model: "m", voice: "v" }; } });
-    const r = await h.x.speak("Tugas sudah selesai.", "web");
-    expect(picked[0]).toBe("ja");
-    expect(got).toEqual([]); // no Indonesian voice instead
-    expect(r).toMatchObject({ spoken: false, why: expect.stringContaining("OpenRouter has no Japanese voice") });
+  test("a language nothing here can speak is said by name; no Indonesian voice instead", async () => {
+    const h = await rig("jv", "id", null);
+    expect(await h.x.speak("Tugas wis rampung.", "web")).toMatchObject({ spoken: false, why: expect.stringContaining("can't speak Javanese") });
+    expect(got).toEqual([]);
   });
 });
 

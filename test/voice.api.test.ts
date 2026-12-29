@@ -5,7 +5,9 @@ import { HostCallError, HostDownError, type CallOptions } from "../src/host/host
 import type { HostCall } from "../src/host/host.types.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { makeVoiceModule, VOICE_SETTING_KEYS } from "../src/server/voice.api.ts";
+import { systemMacVoice } from "../src/speech/speech.mac.ts";
 import { VOICE_DEFAULTS } from "../src/voice/voice.config.ts";
+import { fakeFiles } from "./fixtures/speech/engine.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -16,7 +18,9 @@ const STATUS = { enabled: true, token: true, route: "computer", presence: {}, la
 let db: Database;
 let calls: { verb: string; args: unknown; opts?: CallOptions }[];
 let writes: [string, unknown][];
-let vaultKey: string | null; // the fake secret vault
+let files: ReturnType<typeof fakeFiles>;
+/** Without this computer's engine only the voice of a Mac can speak. */
+const MAC_SPEAKS = systemMacVoice() !== null;
 let reply: (req: HostCall) => unknown;
 let mod: ReturnType<typeof makeVoiceModule>;
 
@@ -41,18 +45,20 @@ beforeEach(() => {
   db = openDb();
   calls = [];
   writes = [];
-  vaultKey = null;
+  files = fakeFiles(false);
   reply = () => STATUS;
-  mod = makeVoiceModule(async (req, opts) => { calls.push({ verb: req.verb, args: req.args, opts }); return reply(req); }, async (key, value) => { writes.push([key, value]); },
-    { has: async () => vaultKey !== null, put: async (k) => { vaultKey = k; }, remove: async () => { const had = vaultKey !== null; vaultKey = null; return had; } });
+  mod = makeVoiceModule(async (req, opts) => { calls.push({ verb: req.verb, args: req.args, opts }); return reply(req); }, async (key, value) => { writes.push([key, value]); }, files);
 });
-afterEach(() => db.close());
+afterEach(() => {
+  process.env.CM_LOCAL_SPEECH = "off";
+  db.close();
+});
 
 describe("GET /api/voice", () => {
   test("answers the settings (defaults when none are saved) and the host status", async () => {
     const r = await get();
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ settings: VOICE_DEFAULTS, keySaved: false, speakReady: false, status: STATUS });
+    expect(r.body).toEqual({ settings: VOICE_DEFAULTS, keySaved: true, speakReady: MAC_SPEAKS, status: STATUS });
     expect(VOICE_DEFAULTS.enabled).toBe(true);
     expect(calls.map((c) => c.verb)).toEqual(["voice.status"]);
   });
@@ -65,37 +71,15 @@ describe("GET /api/voice", () => {
 
   test("a stopped host says hostDown; a host that does not know voice yet says hostOld; both give status null", async () => {
     reply = () => { throw new HostDownError("down"); };
-    expect((await get()).body).toEqual({ settings: VOICE_DEFAULTS, keySaved: false, speakReady: false, status: null, hostDown: true });
+    expect((await get()).body).toEqual({ settings: VOICE_DEFAULTS, keySaved: true, speakReady: MAC_SPEAKS, status: null, hostDown: true });
     reply = () => { throw new HostCallError('unknown verb "voice.status"', 400); };
-    expect((await get()).body).toEqual({ settings: VOICE_DEFAULTS, keySaved: false, speakReady: false, status: null, hostOld: true });
+    expect((await get()).body).toEqual({ settings: VOICE_DEFAULTS, keySaved: true, speakReady: MAC_SPEAKS, status: null, hostOld: true });
   });
 
-  test("speakReady counts any speaking provider's key, not only the speech server key", async () => {
-    let speaks = true; // e.g. only an OpenRouter key is saved
-    mod = makeVoiceModule(async () => STATUS, async () => {}, { has: async () => false, put: async () => {}, remove: async () => false, speaks: async () => speaks });
-    expect((await get()).body).toMatchObject({ keySaved: false, speakReady: true });
-    speaks = false;
-    expect((await get()).body).toMatchObject({ keySaved: false, speakReady: false });
-  });
-
-  test("the speech server key goes to the vault, is never returned, and an agent is refused", async () => {
-    const KEY = "k".repeat(20); // test-only
-    const r = await send("PUT", "/api/voice/key", { token: ` ${KEY} ` });
-    expect(r.status).toBe(200);
-    expect(r.body).toEqual({ saved: true });
-    expect(JSON.stringify(r.body)).not.toContain(KEY);
-    expect(vaultKey).toBe(KEY);
-    const view = await get();
-    expect(view.body.keySaved).toBe(true);
-    expect(JSON.stringify(view.body)).not.toContain(KEY);
-    const bad = await send("PUT", "/api/voice/key", { token: "has space in it 1234" });
-    expect(bad.status).toBe(400);
-    expect(JSON.stringify(bad.body)).not.toContain("has space");
-    expect((await send("PUT", "/api/voice/key", { token: KEY + "z" }, { agent: true })).status).toBe(409);
-    expect(vaultKey).toBe(KEY);
-    expect((await send("DELETE", "/api/voice/key", undefined, { agent: true })).status).toBe(409);
-    expect((await send("DELETE", "/api/voice/key")).body).toEqual({ removed: true });
-    expect(vaultKey).toBeNull();
+  test("this computer's engine can speak without any key, and there is no road left to save one", async () => {
+    process.env.CM_LOCAL_SPEECH = "on";
+    expect((await get()).body).toMatchObject({ keySaved: true, speakReady: true });
+    expect([mod.matches("/api/voice/key"), mod.isWrite("PUT", "/api/voice/key"), mod.isWrite("DELETE", "/api/voice/key")]).toEqual([false, false, false]);
   });
 
   test("an agent gets 409, and a browser that is not on this computer is refused", async () => {
@@ -114,13 +98,13 @@ describe("PUT /api/voice/settings", () => {
   });
 
   test("every other key is refused before anything is written", async () => {
-    for (const key of ["token", "tts-token", "../telegram.enabled", "soundVolume", "__proto__"]) {
+    for (const key of ["token", "tts-token", "../telegram.enabled", "soundVolume", "__proto__", "baseUrl", "model"]) {
       const r = await send("PUT", "/api/voice/settings", { key, value: "x" });
       expect(r.status).toBe(400);
     }
     expect((await send("PUT", "/api/voice/settings", { key: "where" })).status).toBe(400);
     expect(writes).toEqual([]);
-    expect(VOICE_SETTING_KEYS).toContain("baseUrl");
+    expect(VOICE_SETTING_KEYS).toContain("voice");
   });
 
   test("an agent gets 409 and nothing is written", async () => {

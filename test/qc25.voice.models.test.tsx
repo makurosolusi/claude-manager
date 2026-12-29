@@ -1,8 +1,6 @@
 // QC25 (T-779 Settings › Voice models): regression tests for bugs seen on the isolated dashboard. Each fails on purpose until fixed.
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { Config } from "../src/config/config.store.ts";
-import { speechView } from "../src/speech/speech.view.ts";
 import { failWords, ListenView } from "../src/web/components/speech.role.tsx";
 import { SpeakView } from "../src/web/components/speech.speak.tsx";
 import { SHOW_GROUPS } from "../src/web/lib/speech.gallery.ts";
@@ -40,13 +38,6 @@ const speak = (data: ModelsAnswer) => renderToStaticMarkup(
     models={{ data, error: undefined, loading: false }} onRefresh={() => {}} />,
 );
 const render = () => speak(ANSWER);
-
-test("Custom with 'No key needed' on is not badged 'Needs a key'", () => {
-  // Seen: Providers › Custom, switch "No key needed" On; the card badge still reads "Needs a key".
-  const cfg = { speech: { customOpen: true } } as unknown as Config;
-  const v = speechView(cfg, () => null, [], Date.now());
-  expect(v.providers.find((x) => x.id === "server")?.status).not.toBe("needs-key");
-});
 
 test("no-key hint reads 'an OpenRouter key', not 'a OpenRouter key'", () => {
   // Seen: Listening and Speaking, under OpenRouter's list: "Add a OpenRouter key in Providers to use these models."

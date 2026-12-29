@@ -1,10 +1,11 @@
+import type { SpeakAs } from "../speech/speech.speak.ts";
 import { createRedactor } from "../telegram/telegram.redact.ts";
 import type { VoiceSettings } from "./voice.config.ts";
 import type { ExplicitCore } from "./voice.explicit.ts";
 import { BRIDGE, type ReplyFloor } from "./voice.floor.ts";
 import { cleanForSpeech } from "./voice.speech.ts";
 import type { TurnTiming } from "./voice.timing.ts";
-import { TtsError, type TtsConfig } from "./voice.tts.ts";
+import { TtsError } from "./voice.tts.ts";
 import type { SpeakResult, VoiceRoute, VoiceScope } from "./voice.types.ts";
 
 // One spoken reply read out chunk by chunk while the manager still writes it (docs/plans/streamed-voice-replies-t802.md). Split out of
@@ -37,8 +38,8 @@ export interface ReplyOptions { ownerAt?: number; bridge?: boolean }
 
 export interface StreamDeps {
   c: ExplicitCore;
-  /** Token, place and cap checks (voice.explicit.ts). */
-  ready: (scope: VoiceScope) => Promise<{ s: VoiceSettings; token: string; where: Where } | { why: string }>;
+  /** Engine, place and cap checks (voice.explicit.ts). */
+  ready: (scope: VoiceScope) => Promise<{ s: VoiceSettings; where: Where } | { why: string }>;
   /** Counts the turn once toward the host-wide hourly cap. */
   hit: () => void;
   floor: ReplyFloor;
@@ -48,7 +49,7 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
   const { c } = d;
   const no = (why: string): SpeakResult => ({ spoken: false, where: null, why });
   const turn = crypto.randomUUID();
-  type Ctx = { where: Where; cfg: TtsConfig; redact: (t: string) => string; lead: string; leadCfg: TtsConfig | null };
+  type Ctx = { where: Where; cfg: SpeakAs; redact: (t: string) => string; lead: string; leadCfg: SpeakAs | null };
   let ctx: Ctx | null | undefined; // undefined = not opened yet; null = it cannot speak
   let dead = false;
   let cut = false; // a newer reply took the floor: its clips retire this turn in the tab, so no `end` frame goes out for it
@@ -68,7 +69,7 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
     while (active < limit && waiting.length) waiting.shift()!();
   };
   /** The audio of chunk `n`, made when a slot is free; null when the turn died before it started. */
-  function synthAhead(n: number, text: string, cfg: TtsConfig): Promise<Uint8Array | null> {
+  function synthAhead(n: number, text: string, cfg: SpeakAs): Promise<Uint8Array | null> {
     return new Promise((resolve, reject) => {
       waiting.push(() => {
         if (dead) return resolve(null);
@@ -90,7 +91,7 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
     });
   }
   /** Delivers chunk `n` in the engine's queue, after its audio is made; skipped once the turn is dead (it does not wait for the audio then). */
-  async function deliverChunk(n: number, text: string, cfg: TtsConfig, audio:Promise<Uint8Array | null> | null): Promise<void> {
+  async function deliverChunk(n: number, text: string, cfg: SpeakAs, audio:Promise<Uint8Array | null> | null): Promise<void> {
     if (!dead) await audio?.then(() => {}, () => {}); // a failure is reported by `guarded` below, with the engine's rules
     if (dead || !ctx) return;
     const ok = await c.guarded(ctx.where, cfg, text, { ...tag, seq: n, ...(audio ? { audio: audio as Promise<Uint8Array> } : {}) });
@@ -114,11 +115,11 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
     const ours = c.langOf(r.s); // the bridge is in the owner's language (voice.lang, else ownerLanguage)
     const lead = cutOther && o.bridge ? `${BRIDGE[ours]} ` : "";
     // A reply in a language the bridge doesn't exist in: the bridge is spoken on its own, in its own language.
-    const leadCfg = lead && lang !== "id" && lang !== "en" ? await c.ttsCfg(r.s, r.token, ours) : null;
-    return { where: r.where, cfg: await c.ttsCfg(r.s, r.token, lang), redact, lead, leadCfg };
+    const leadCfg = lead && lang !== "id" && lang !== "en" ? { voice: r.s.voice, lang: ours } : null;
+    return { where: r.where, cfg: { voice: r.s.voice, lang }, redact, lead, leadCfg };
   }
   /** Queues one clip of the turn. This Mac plays one sentence while it makes the next (voice.host.ts playSentences); a tab gets clips made ahead. */
-  function queue(text: string, cfg: TtsConfig): void {
+  function queue(text: string, cfg: SpeakAs): void {
     const n = seq++;
     timing.chunks++;
     const audio = ctx!.where === "browser" ? synthAhead(n, text, cfg) : null;

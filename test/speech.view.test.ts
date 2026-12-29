@@ -1,95 +1,68 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { Config } from "../src/config/config.store.ts";
-import { RETIRED_NOTICE } from "../src/speech/speech.config.ts";
 import type { UsageRow } from "../src/speech/speech.types.ts";
 import { speechView } from "../src/speech/speech.view.ts";
+import { fakeFiles, oldConfig } from "./fixtures/speech/engine.fixture.ts";
 
 const NOW = new Date(2026, 11, 21, 12).getTime(); // local time: the month starts on the 1st, local
 const DAY = 86_400_000;
-const cfg = (speech: unknown) => ({ speech }) as unknown as Config;
+const cfg = { ownerLanguage: "Indonesian" } as unknown as Config;
 const at = (agoMs: number) => new Date(NOW - agoMs).toISOString();
-const keyed = () => "print";
+const files = fakeFiles();
+const view = (rows: UsageRow[], c = cfg) => speechView(c, rows, NOW, files);
+const row = (agoMs: number, o: Partial<UsageRow>): UsageRow => ({ at: at(agoMs), id: "local", role: "listen", ok: true, usd: 0, ...o });
+const ROWS: UsageRow[] = [
+  row(21 * DAY, { seconds: 600, ms: 300 }), // last month
+  row(3 * DAY, { seconds: 60, ms: 400 }),
+  row(2 * DAY, { ok: false, cls: "server" }),
+  row(DAY, { seconds: 30, ms: 800 }),
+  row(5000, { role: "speak", chars: 120, ms: 1300 }),
+];
 
-/** Rows as calls with the key and address in use write them. */
-const marked = (rows: UsageRow[]): UsageRow[] => rows.map((r) => ({ ...r, print: keyed() }));
-const ROWS = marked([
-  { at: new Date(2026, 10, 30).toISOString(), id: "openai", role: "listen", ok: true, seconds: 600, usd: 1, ms: 300 }, // last month
-  { at: at(3 * DAY), id: "openai", role: "listen", ok: true, seconds: 60, usd: 0.01, ms: 400 },
-  { at: at(2 * DAY), id: "openai", role: "listen", ok: false, cls: "server", usd: null },
-  { at: at(DAY), id: "openai", role: "listen", ok: true, seconds: 30, usd: 0.02, ms: 800 },
-  { at: at(5000), id: "openrouter", role: "speak", ok: true, chars: 120, usd: null, fallback: true, ms: 1300 },
-]);
+beforeEach(() => void (process.env.CM_LOCAL_SPEECH = "on"));
+afterEach(() => void (process.env.CM_LOCAL_SPEECH = "off"));
 
 describe("speechView", () => {
+  test("one entry, this computer, whatever an older version saved", () => {
+    for (const c of [cfg, oldConfig()]) {
+      const v = view([], c);
+      expect(v.providers).toMatchObject([{ id: "local", name: "This computer", can: ["listen", "speak"], listen: 0, speak: 0, status: "ready", free: true }]);
+      expect(v).toMatchObject({ cant: { listen: null, speak: null }, listenReady: true, speakReady: true, live: { source: "local", onlyHere: "ready" } });
+    }
+  });
+
   test("health: 7-day record across roles and this month's use", () => {
-    const v = speechView(cfg(undefined), keyed, ROWS, NOW);
-    const openai = v.providers.find((p) => p.id === "openai")!;
-    expect(openai.health).toEqual({
-      lastOkAt: at(DAY), lastFail: { at: at(2 * DAY), cls: "server" }, p50Ms: 600, calls7d: 3, okRate7d: 2 / 3,
-      month: { usd: 0.03, listenSec: 90, speakChars: 0, unpriced: 0 },
+    expect(view(ROWS).providers[0]!.health).toEqual({
+      lastOkAt: at(5000), lastFail: { at: at(2 * DAY), cls: "server" }, p50Ms: 800, calls7d: 4, okRate7d: 3 / 4, month: { usd: 0, listenSec: 90, speakChars: 120, unpriced: 0 },
     });
-    expect(v.providers.find((p) => p.id === "openrouter")!.health.month).toEqual({ usd: 0, listenSec: 0, speakChars: 120, unpriced: 1 });
-    expect(v.providers.find((p) => p.id === "server")!.health).toMatchObject({ calls7d: 0, okRate7d: null, p50Ms: null, lastOkAt: null });
-    expect(v.monthUsd).toBeCloseTo(0.03);
+    expect(view([]).providers[0]!.health).toMatchObject({ calls7d: 0, okRate7d: null, p50Ms: null, lastOkAt: null });
   });
 
-  test("last carries the provider, fallback and ms of each role's newest success", () => {
-    const v = speechView(cfg(undefined), keyed, ROWS, NOW);
-    expect(v.last).toEqual({ listen: { id: "openai", at: at(DAY), fallback: false, ms: 800, model: null }, speak: { id: "openrouter", at: at(5000), fallback: true, ms: 1300, model: null } });
-    expect(speechView(cfg(undefined), keyed, [], NOW).last).toEqual({ listen: null, speak: null });
+  test("last carries each role's newest success; tries in Settings and other services count in neither", () => {
+    const more = [row(3000, { try: true, ms: 1 }), { ...row(2000, {}), id: "openai" as const, usd: 0.5 }, { ...row(1000, {}), id: "groq" } as unknown as UsageRow];
+    const v = view([...ROWS, ...more]);
+    expect(v.last).toEqual({ listen: { id: "local", at: at(DAY), fallback: false, ms: 800, model: null }, speak: { id: "local", at: at(5000), fallback: false, ms: 1300, model: null } });
+    expect(v.providers[0]!.health.calls7d).toBe(4);
+    expect(view([]).last).toEqual({ listen: null, speak: null });
   });
 
-  test("auto on: places follow the automatic order and the saved order is reported apart", () => {
-    const v = speechView(cfg({ speak: ["openrouter"] }), keyed, [], NOW);
-    expect(v.auto).toBe(true);
-    expect(v.saved).toEqual({ listen: ["openrouter", "openai"], speak: ["openrouter"] });
-    expect(v.providers.map((p) => [p.id, p.speak])).toEqual([["openai", 2], ["openrouter", 1], ["server", 0]]); // shown as OpenAI, OpenRouter, Custom
+  test("down while the newest call failed and the pause is not over", () => {
+    const until = new Date(NOW + 60_000).toISOString();
+    expect(view([row(1000, { ok: false, cls: "server", until })]).providers[0]).toMatchObject({ status: "down", until });
+    expect(view([row(1000, { ok: false, cls: "server", until }), row(500, {})]).providers[0]).toMatchObject({ status: "ready", until: null });
   });
 
-  test("auto on: a speech server failing 3 of 3 calls goes after OpenRouter", () => {
-    const down = marked([1, 2, 3].map((i) => ({ at: at(i * 1000), id: "server", role: "speak", ok: false, cls: "network", usd: null })));
-    expect(speechView(cfg(undefined), keyed, down, NOW).providers.find((p) => p.id === "openrouter")!.speak).toBe(0);
-    expect(speechView(cfg({ auto: false }), keyed, down, NOW).providers.find((p) => p.id === "openrouter")!.speak).toBe(1);
+  test("why it can't: the language for listening alone, the machine for both", () => {
+    const fr = view([], { ownerLanguage: "French" } as unknown as Config);
+    expect(fr).toMatchObject({ cant: { listen: "language", speak: null }, listenReady: false, speakReady: true });
+    process.env.CM_LOCAL_SPEECH = "off";
+    expect(view([])).toMatchObject({ cant: { listen: "machine", speak: "machine" }, providers: [], listenReady: false, speakReady: false });
   });
 
-  test("Settings tries count in the month per role, never in status, health or last; last carries the model", () => {
-    const rows = marked([
-      { at: at(3000), id: "openai", role: "listen", ok: true, seconds: 4, usd: 0.001, model: "whisper-large-v3-turbo" },
-      { at: at(2000), id: "openai", role: "listen", ok: false, cls: "auth", usd: null, try: true },
-      { at: at(1000), id: "openrouter", role: "speak", ok: true, chars: 50, usd: 0.00075, try: true, model: "microsoft/mai-voice-2.1-flash" },
-    ]);
-    const v = speechView(cfg(undefined), keyed, rows, NOW);
-    expect(v.providers.find((p) => p.id === "openai")!).toMatchObject({ status: "ready", health: { calls7d: 1 } });
-    expect(v.last).toEqual({ listen: { id: "openai", at: at(3000), fallback: false, ms: null, model: "whisper-large-v3-turbo" }, speak: null });
-    expect(v.monthByRole).toEqual({ listen: { usd: 0.001, seconds: 4 }, speak: { usd: 0.00075, chars: 50 } });
-  });
-
-  test("choice and custom come from the config, absent = automatic", () => {
-    const v = speechView(cfg({ primary: { listen: "openrouter" }, models: { listen: { openai: "whisper-1" } }, customOpen: true }), keyed, [], NOW);
-    expect(v.choice!.listen).toEqual({ primary: "openrouter", models: { openai: "whisper-1" }, voices: {} });
-    expect(v.choice!.speak).toMatchObject({ primary: null, models: {} });
-    expect(v.custom).toMatchObject({ addressProblem: null, open: true });
-  });
-
-  test("an install that used Groq: one notice while nothing else can listen and speak, none once a key covers it, and an offer to remove the old key", () => {
-    const key = (...ids: string[]) => (id: string) => (ids.includes(id) ? "print" : null);
-    const old = cfg({ primary: { listen: "groq" }, listen: ["groq"] });
-    expect(speechView(old, key(), [], NOW).notice).toBe("Groq is no longer supported. Add an OpenAI or OpenRouter key.");
-    expect(speechView(cfg(undefined), key("server"), [], NOW, true)).toMatchObject({ notice: RETIRED_NOTICE, retired: { id: "groq", name: "Groq" } }); // Custom speaks, nothing listens
-    expect(speechView(old, key("openrouter"), [], NOW, true)).toMatchObject({ notice: null, retired: { id: "groq" }, listenReady: true, speakReady: true });
-    expect(speechView(cfg(undefined), key(), [], NOW)).toMatchObject({ notice: null, retired: null });
-  });
-
-  test("usage of a retired provider keeps its spend in the month and is never the last one used", () => {
-    const rows = [{ at: at(1000), id: "groq", role: "listen", ok: true, seconds: 9, usd: 0.5 }] as unknown as UsageRow[];
-    expect(speechView(cfg(undefined), keyed, rows, NOW)).toMatchObject({ monthUsd: 0.5, last: { listen: null, speak: null } });
-  });
-
-  test("each provider's address: the default, the owner's own, or why it can't be used", () => {
-    const address = (speech: unknown) => speechView(cfg(speech), keyed, [], NOW).providers.find((p) => p.id === "openai")!.address;
-    const defaultUrl = "https://api.openai.com/v1";
-    expect(address(undefined)).toEqual({ baseUrl: defaultUrl, defaultUrl, problem: null });
-    expect(address({ baseUrls: { openai: "http://localhost:9/v1/" } })).toEqual({ baseUrl: "http://localhost:9/v1", defaultUrl, problem: null });
-    expect(address({ baseUrls: { openai: "http://user:pw@localhost:9" } })).toMatchObject({ baseUrl: "", problem: expect.any(String) });
+  test("a tab from before still gets every field, with neutral values", () => {
+    expect(view(ROWS, oldConfig())).toMatchObject({
+      auto: true, saved: { listen: ["local"], speak: ["local"] }, notice: null, retired: null, monthUsd: 0, custom: { baseUrl: "", addressProblem: null, open: false },
+      choice: { listen: { primary: "local", models: {}, voices: {} }, speak: { primary: "local", models: {}, voices: { local: "F3" } } }, monthByRole: { listen: { usd: 0, seconds: 90 }, speak: { usd: 0, chars: 120 } },
+    });
   });
 });

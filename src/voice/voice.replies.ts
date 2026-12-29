@@ -3,9 +3,9 @@ import { writeSecretFile } from "../claude/connection.file.ts";
 import { isDeliveredPrompt } from "../policy/policy.orders.detect.ts";
 import { FORWARDED_LABEL, TELEGRAM_LABEL } from "../telegram/telegram.label.ts";
 import { turnReply } from "../telegram/telegram.relay.ts";
-import { ADDRESS_PROBLEM_TEXT, type VoiceSettings } from "./voice.config.ts";
+import { SAY } from "../speech/speech.listen.ts";
 import { createChunker, type Chunker } from "./voice.chunks.ts";
-import { NO_KEY_WHY, NO_TELEGRAM_WHY, SPEAK_MAX_CHARS, type Explicit, type ReplyStream } from "./voice.explicit.ts";
+import { NO_TELEGRAM_WHY, SPEAK_MAX_CHARS, type Explicit, type ReplyStream } from "./voice.explicit.ts";
 import { plainLang } from "./voice.plain.ts";
 import type { RepliesState, ReplyMode, SamplesResult, SpeakResult, VoiceLang, VoiceModeEvent, VoiceScope } from "./voice.types.ts";
 import type { VoiceVerbs } from "./voice.verbs.types.ts";
@@ -24,16 +24,16 @@ export const REPLIES_IDLE_MS = 6 * 3_600_000;
 export const SPEAK_GAP_MS = 5000;
 const SWEEP_MS = 60_000;
 
-type Line = "on" | "onNoKey" | "off";
+type Line = "on" | "onCant" | "off";
 const LINES: Record<VoiceLang, Record<Line, string>> = {
   id: {
     on: 'Oke, balasan suara aktif. Bilang "pakai teks" untuk berhenti.',
-    onNoKey: "Balasan suara aktif, tapi kunci suara belum ada: tambahkan di Settings › Voice › Manager voice.",
+    onCant: "Balasan suara aktif, tapi komputer ini tidak bisa berbicara; jawabannya tetap tertulis.",
     off: "Oke, balasan teks saja.",
   },
   en: {
     on: 'Voice replies on. Say "text only" to stop.',
-    onNoKey: "Voice replies on, but there is no speech key yet: add it in Settings › Voice › Manager voice.",
+    onCant: "Voice replies on, but this computer can't speak; the answers stay written.",
     off: "Voice replies off.",
   },
 };
@@ -41,7 +41,7 @@ const LINES: Record<VoiceLang, Record<Line, string>> = {
 export interface RepliesDeps {
   /** The engine's speech on request; undefined while the voice is not running. */
   explicit: () => Explicit | undefined;
-  settings: () => VoiceSettings;
+  /** "" when something on this computer can speak, null when nothing can. */
   token: () => Promise<string | null>;
   /** Quiet hours or sleep mode: replies to turns he did not start stay silent then. */
   quiet: () => boolean;
@@ -89,6 +89,20 @@ const modeOf = (v: unknown): ReplyMode | null => {
   return m && m.on === true && typeof m.at === "number" && (m.by === "owner" || m.by === "manager") ? { on: true, at: m.at, by: m.by } : null;
 };
 
+/** The conversations of the saved file with voice replies on; none when there is no file yet. Throws when it can't be read. */
+function savedModes(file: string): [string, ReplyMode][] {
+  let raw: { version?: unknown; web?: Record<string, unknown> }; // an older file's `telegram` is ignored
+  try {
+    raw = JSON.parse(readFileSync(file, "utf8"));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw new Error(`${file} unreadable: ${(err as Error).message}`, { cause: err });
+  }
+  return raw.version === 1 ? Object.entries(raw.web ?? {}).flatMap(([id, v]) => (modeOf(v) ? [[id, modeOf(v)!] as [string, ReplyMode]] : [])) : [];
+}
+/** Whether any conversation has voice replies on, by the saved file. */
+export const anyRepliesOn = (file: string): boolean => savedModes(file).length > 0;
+
 export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   const now = d.now ?? Date.now;
   const web = new Map<string, ReplyMode>();
@@ -96,18 +110,12 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   const owner = new Map<string, { at: number; scope: VoiceScope }>();
   const turns = new Map<string, Turn>();
   const lastSpeak = new Map<string, number>();
-  let ready = { ready: false, why: NO_KEY_WHY as string | null };
+  let ready = { ready: false, why: SAY.cantHere as string | null };
 
   try {
-    const raw = JSON.parse(readFileSync(d.file, "utf8")) as { version?: unknown; web?: Record<string, unknown> }; // an older file's `telegram` is ignored
-    if (raw.version === 1) {
-      for (const [id, v] of Object.entries(raw.web ?? {})) {
-        const m = modeOf(v);
-        if (m && d.known(id)) web.set(id, m);
-      }
-    }
+    for (const [id, m] of savedModes(d.file)) if (d.known(id)) web.set(id, m);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") d.log(`voice replies: ${d.file} unreadable, all off: ${(err as Error).message}`);
+    d.log(`voice replies: all off: ${(err as Error).message}`);
   }
 
   const save = () => {
@@ -118,8 +126,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
     }
   };
   async function refreshReady() {
-    const s = d.settings();
-    ready = s.addressProblem ? { ready: false, why: ADDRESS_PROBLEM_TEXT } : (await d.token().catch(() => null)) !== null ? { ready: true, why: null } : { ready: false, why: NO_KEY_WHY };
+    ready = (await d.token().catch(() => null)) !== null ? { ready: true, why: null } : { ready: false, why: SAY.cantHere };
     return ready;
   }
   void refreshReady();
@@ -250,7 +257,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
       if (!fresh(a?.managerId)) throw new Error("voice.use: only while the owner is talking to this manager (he wrote in the last 15 minutes)");
       const voice = typeof a.voice === "string" ? a.voice.trim() : "";
       const offered = (await d.explicit()?.voices()) ?? [];
-      if (!offered.some((v) => v.id === voice)) throw new Error(`voice.use: the speech server has no voice "${voice.slice(0, 64)}"; pick one from voice samples`);
+      if (!offered.some((v) => v.id === voice)) throw new Error(`voice.use: this computer has no voice "${voice.slice(0, 64)}"; pick one from voice samples`);
       await d.setVoice(voice);
       return { voice };
     },
@@ -274,7 +281,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
         return { flip, line: L.off };
       }
       set(managerId, true, "owner");
-      return { flip, line: ready.ready ? L.on : L.onNoKey };
+      return { flip, line: ready.ready ? L.on : L.onCant };
     },
     onEvent(e) {
       const id = e.managerId;

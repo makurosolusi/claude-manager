@@ -4,11 +4,12 @@ import { createLiveSocket, type LiveDeps, SPEECH_LIVE_PATH } from "../src/server
 import type { LocalFiles } from "../src/speech/local/local.ready.ts";
 import { startSpeechServer } from "../src/speech/local/local.server.ts";
 import type { Recognizer } from "../src/speech/local/local.types.ts";
-import { LIVE_SETTINGS, type LiveSource } from "../src/speech/speech.live.config.ts";
 import { lineWords } from "../src/speech/speech.line.ts";
+import { cantHear, SAY } from "../src/speech/speech.listen.ts";
 import type { LiveServerFrame, UsageRow } from "../src/speech/speech.types.ts";
 import { speechView } from "../src/speech/speech.view.ts";
 import { createLiveWords, LIVE_WORDS, type LiveWire } from "../src/web/lib/live.words.ts";
+import { oldConfig } from "./fixtures/speech/engine.fixture.ts";
 import { FAKE_KEY, type FakeProvider, fakeProvider, until } from "./speech.live.fake.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -25,22 +26,20 @@ let cfg: Config;
 let have: string[]; // the languages whose listening files are here
 let servers: { stop(force: boolean): unknown }[];
 let port: number;
-let keys: number;
 
 const files: LocalFiles = {
   here: (role, lang) => role === "listen" && have.includes(lang),
   fetch: () => { throw new Error("a download was started"); },
   state: () => ({ state: "missing", done: 0, total: 1 }),
 };
-const config = (live?: LiveSource, lang: string | null = "id", more: object = {}): Config => ({ speech: { ...(live ? { live } : {}), ...more }, ownerLanguage: lang }) as unknown as Config;
+const config = (live?: string, lang: string | null = "id", more: object = {}): Config => ({ speech: { ...(live ? { live } : {}), ...more }, ownerLanguage: lang }) as unknown as Config;
 
 function serve(over: Partial<LiveDeps> = {}): void {
   const probe = Bun.serve({ port: 0, fetch: () => new Response() }); // the port is part of the Origin check
   port = probe.port!;
   probe.stop(true);
   const relay = createLiveSocket({ token: TOKEN, readOnly: false }, port, {
-    config: async () => cfg, key: async () => { keys++; return FAKE_KEY; }, rows: async () => rows, usage: async (r) => void rows.push(r),
-    engine: async () => ({ base: fake.base, key: FAKE_KEY }), files, ...over,
+    config: async () => cfg, usage: async (r) => void rows.push(r), engine: async () => ({ base: fake.base, key: FAKE_KEY }), ...over,
   });
   servers.push(Bun.serve({ hostname: "127.0.0.1", port, fetch: (req, server) => relay.upgrade(req, server as never), websocket: relay.websocket }));
 }
@@ -48,7 +47,7 @@ beforeEach(() => {
   process.env.CM_LOCAL_SPEECH = "on";
   fake = fakeProvider();
   fake.corrects = ["tolong", "tolong cek surfer", "tolong cek server"];
-  [rows, have, servers, keys] = [[], ["id"], [], 0];
+  [rows, have, servers] = [[], ["id"], []];
   cfg = config();
 });
 afterEach(() => {
@@ -74,38 +73,33 @@ async function readyPage() {
 }
 
 describe("who writes the live words", () => {
-  const row = LIVE_SETTINGS.find((s) => s.key === "speech.live")!;
-  const now = (c: Config) => { const { source, chosen } = speechView(c, () => null, [], Date.now(), false, files).live!; return [chosen, source]; };
+  const now = (c: Config) => { const { source, onlyHere } = speechView(c, [], Date.now(), files).live!; return [source, onlyHere]; };
 
-  test("this computer from the start, once its files for the owner's language are here; until then the browser, and nothing is fetched", () => {
+  test("this computer, once its files for the owner's language are here; until then nobody, and nothing is fetched", () => {
     have = [];
-    expect(now(config())).toEqual(["local", "browser"]);
+    expect(now(config())).toEqual(["local", "waiting"]);
     have = ["id"];
-    expect(now(config())).toEqual(["local", "local"]);
-    expect(now(config(undefined, null))).toEqual(["local", "local"]); // no language said: Indonesian
-    expect(now(config("local"))).toEqual(["local", "local"]);
+    expect(now(config())).toEqual(["local", "ready"]);
+    expect(now(config(undefined, null))).toEqual(["local", "ready"]); // no language said: Indonesian
   });
 
-  test("a language it doesn't know, English without the English files, and a computer that can't: the browser", () => {
-    expect(now(config(undefined, "fr"))).toEqual(["local", "browser"]);
-    expect(now(config(undefined, "en"))).toEqual(["local", "browser"]);
+  test("a language it doesn't know, English without the English files, and a computer that can't: nobody, never the browser", () => {
+    expect(now(config(undefined, "fr"))).toEqual(["local", "waiting"]);
+    expect(now(config(undefined, "en"))).toEqual(["local", "waiting"]);
     have = ["id", "en"];
-    expect(now(config(undefined, "en"))).toEqual(["local", "local"]);
+    expect(now(config(undefined, "en"))).toEqual(["local", "ready"]);
     process.env.CM_LOCAL_SPEECH = "off";
-    expect(now(config())).toEqual(["local", "browser"]);
+    expect(now(config())).toEqual(["local", "waiting"]);
   });
 
-  test("a saved choice stays as it is", () => {
-    for (const saved of ["browser", "openai", "server"] as const) expect(now(config(saved))).toEqual([saved, saved]);
-  });
-
-  test("the setting shows what is chosen, also while this computer has no files", () => {
-    expect([row.default, row.get(config()), row.get(config("openai"))]).toEqual(["local", "local", "openai"]);
+  test("a choice saved before changes nothing", () => {
+    for (const saved of ["browser", "openai", "server"]) expect(now(config(saved))).toEqual(["local", "ready"]);
   });
 });
 
 describe("a live session at this computer", () => {
-  test("words come and correct themselves; no provider is asked, no key is read and it costs nothing, but its seconds are written down", async () => {
+  test("words come and correct themselves; with other services still saved only the engine is asked and it costs nothing, but its seconds are written down", async () => {
+    cfg = oldConfig();
     serve();
     const p = await readyPage();
     for (let i = 0; i < 3; i++) p.ws.send(S1);
@@ -115,22 +109,31 @@ describe("a live session at this computer", () => {
     expect(p.of("final")).toEqual([{ type: "final", text: "tolong cek server.", bytes: 3 * S1.length }]);
     expect(fake.calls).toEqual([{ url: "/v1/realtime?intent=transcription", auth: `Bearer ${FAKE_KEY}` }]);
     expect(fake.updates[0]).toMatchObject({ audio: { input: { transcription: { model: "tinyasr-id-ms", language: "id" } } } });
-    expect(keys).toBe(0);
     p.ws.close();
     await until(() => fake.open() === 0 && rows.length === 1, "the engine's line closed and the seconds written");
     expect(rows[0]).toMatchObject({ id: "local", role: "live", seconds: 3, usd: 0, model: "tinyasr-id-ms" });
     expect(JSON.stringify(rows)).not.toContain("tolong");
-    expect(speechView(cfg, () => null, rows, Date.now(), false, files).live).toMatchObject({ usedUsd: 0, seconds: 0 }); // nothing was sent
+    expect(speechView(cfg, rows, Date.now(), files).live).toMatchObject({ usedUsd: 0, seconds: 0 }); // nothing was sent
   });
 
-  test("the month's limit does not stop it", async () => {
+  test("a limit saved before does not stop it", async () => {
     rows = [{ at: new Date().toISOString(), id: "openai", role: "live", ok: true, usd: 50 }];
-    cfg = config(undefined, "id", { monthlyCapUsd: 0 });
+    cfg = config("openai", "id", { monthlyCapUsd: 0 });
     serve();
     const p = await readyPage();
     p.ws.send(S1);
     await until(() => p.of("words").length === 1, "words at the reached limit");
     p.ws.close();
+  });
+
+  test("a language it can't hear, or a computer that can't: said plainly, and nothing is opened", async () => {
+    cfg = config("openai", "fr");
+    serve();
+    expect(await page().ended()).toEqual({ type: "end", code: "no-model", why: cantHear("fr") });
+    process.env.CM_LOCAL_SPEECH = "off";
+    cfg = config("openai");
+    expect(await page().ended()).toEqual({ type: "end", code: "no-model", why: SAY.cantHere });
+    expect(fake.calls).toHaveLength(0);
   });
 
   test("a second tab: the first is told it was replaced, and only one session stays at the engine", async () => {

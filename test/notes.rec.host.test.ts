@@ -11,6 +11,7 @@ import { writeSummary } from "../src/notes/notes.rec.summary.ts";
 import { fullText, priceNow, type RecTextDeps, writeText } from "../src/notes/notes.rec.text.ts";
 import type { Note, NotesVerbs } from "../src/notes/notes.types.ts";
 import { SpeechHealth } from "../src/speech/speech.health.ts";
+import { fakeFiles } from "./fixtures/speech/engine.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -21,7 +22,7 @@ const SUMMARY: RecSummary = {
 };
 let clock = 0;
 let open: { dispose(): void }[] = [];
-afterEach(() => { for (const h of open) h.dispose(); open = []; });
+afterEach(() => { process.env.CM_LOCAL_SPEECH = "off"; for (const h of open) h.dispose(); open = []; });
 
 type Verbs = NotesVerbs & RecordingVerbs;
 /** A host over the temp home; starting another one is a restart. The fakes write "words n" for each open segment. */
@@ -346,13 +347,10 @@ test("a recorded note is not handed to a manager as the owner's own words", asyn
   expect(await reasonOf(() => h.call("notes.summarise", { id: note }))).toBe("conflict:");
 });
 
-test("the real text and summary steps, over fakes for the provider and Claude: what was said ends up in the note", async () => {
-  const provider = (async (url: string) => Response.json(url.endsWith("/audio/transcriptions") ? { text: "We ship on Friday" } : { data: [{ id: "gpt-transcribe" }] })) as unknown as typeof fetch;
-  const text: RecTextDeps = {
-    // a local address: the test guard refuses any other, also with a fake fetch
-    config: () => ({ ...loadConfigSync(), speech: { auto: false, listen: ["openai"], baseUrls: { openai: "http://127.0.0.1:9/v1" } } }) as unknown as Config, key: async (id) => (id === "openai" ? "test-only-key" : null),
-    health: new SpeechHealth(), usage: () => {}, rows: async () => [], log: () => {}, fetch: provider,
-  };
+test("the real text and summary steps, over fakes for this computer's engine and Claude: what was said ends up in the note", async () => {
+  process.env.CM_LOCAL_SPEECH = "on";
+  const engine = (async () => Response.json({ text: "We ship on Friday" })) as unknown as typeof fetch;
+  const text: RecTextDeps = { config: loadConfigSync, health: new SpeechHealth(), usage: () => {}, log: () => {}, fetch: engine, files: fakeFiles() };
   let prompt = "";
   const run: OneshotRun = async (_argv, o) => {
     prompt = o.stdin;
@@ -363,7 +361,7 @@ test("the real text and summary steps, over fakes for the provider and Claude: w
     price: () => priceNow(text), writeText: (rec, signal) => writeText(rec, { ...text, signal }),
     writeSummary: (rec, signal) => writeSummary(rec, { config: loadConfigSync, claudeBin: "claude", log: (l) => h.logs.push(l), signal, run }),
   });
-  expect((await h.call("notes.rec.active", {})).price).toMatchObject({ provider: "OpenAI" });
+  expect((await h.call("notes.rec.active", {})).price).toEqual({ provider: "This computer", usdPerHour: 0 });
   const note = await begin(h);
   await finish(h, note);
   expect(await until(note, "ready")).toMatchObject({ segs: [{ state: "done", text: "We ship on Friday" }], summary: { state: "done", usd: 0.02, sources: [{ text: "The budget", segs: [1] }] } });

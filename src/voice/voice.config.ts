@@ -18,6 +18,7 @@ export interface VoiceSettings {
   maxPerHour: number;
   /** Also speak while the owner is at this Mac or the dashboard. */
   whenPresent: boolean;
+  /** Always the default, as `model` and `addressProblem`: these fields stay for a dashboard tab that is still open. */
   baseUrl: string;
   model: string;
   voice: string;
@@ -25,17 +26,14 @@ export interface VoiceSettings {
   lang: string | null;
   /** The code of the managers' own language (`ownerLanguage`) when it is neither Indonesian nor English: what `lang` null follows. */
   ownerLang?: string;
-  /** Set when a saved speech server address can't be used; the engine then contacts no server, so the key never goes to a default the owner did not pick. */
   addressProblem: string | null;
 }
 
 export { TTS_TOKEN_SECRET } from "../secrets/secrets.speech.names.ts";
 export const VOICE_RANGES = { awayMin: [1, 120], maxPerHour: [1, 30] } as const;
-/** Voice names offered when the server does not list its own. */
+/** This computer's voices. */
 export const FALLBACK_VOICES: readonly string[] = ["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"];
-/** `voice.model` value that lets the engine pick a speech model the server lists. */
-export const AUTO_MODEL = "auto";
-/** The model used when "auto" finds none (or the server has no model list). */
+/** This computer's speaking model. */
 export const DEFAULT_MODEL = "supertonic-3";
 
 export const VOICE_DEFAULTS: VoiceSettings = {
@@ -44,8 +42,8 @@ export const VOICE_DEFAULTS: VoiceSettings = {
   awayMin: 5,
   maxPerHour: 6,
   whenPresent: false,
-  baseUrl: "", // no speech server is built in: the key only goes to an address the owner saved
-  model: "auto",
+  baseUrl: "",
+  model: DEFAULT_MODEL,
   voice: "F1",
   lang: null,
   addressProblem: null,
@@ -72,14 +70,11 @@ export function addressRefusal(value: string): string | null {
     return err instanceof Error ? err.message : ADDRESS_PROBLEM_TEXT;
   }
 }
-const normalizeBase = (v: string): string => v.trim().replace(/\/+$/, "");
 
-/** The effective settings: a saved value of the wrong shape reads as the default (except the address: only a missing one does); the URL has no trailing slash. */
+/** The effective settings: a saved value of the wrong shape reads as the default. A server address and model saved by an older version are not read. */
 export function voiceSettings(c: Config): VoiceSettings {
   const raw = c.voice ?? {};
   const D = VOICE_DEFAULTS;
-  const base = typeof raw.baseUrl === "string" ? normalizeBase(raw.baseUrl) : "";
-  const unusable = base !== "" && addressRefusal(base) !== null;
   const ownerLang = typeof c.ownerLanguage === "string" ? otherLanguage(c.ownerLanguage) : null;
   return {
     enabled: typeof raw.enabled === "boolean" ? raw.enabled : D.enabled,
@@ -87,30 +82,24 @@ export function voiceSettings(c: Config): VoiceSettings {
     awayMin: inRange(raw.awayMin, VOICE_RANGES.awayMin) ? raw.awayMin : D.awayMin,
     maxPerHour: inRange(raw.maxPerHour, VOICE_RANGES.maxPerHour) ? raw.maxPerHour : D.maxPerHour,
     whenPresent: typeof raw.whenPresent === "boolean" ? raw.whenPresent : D.whenPresent,
-    baseUrl: unusable ? "" : base, // an unusable address is not shown or kept: it may carry a login
-    model: text(raw.model, D.model),
+    baseUrl: D.baseUrl,
+    model: D.model,
     voice: text(raw.voice, D.voice),
     lang: typeof raw.lang === "string" && raw.lang.trim() ? raw.lang.trim() : D.lang,
     ...(ownerLang ? { ownerLang } : {}),
-    addressProblem: unusable ? ADDRESS_PROBLEM_TEXT : null,
+    addressProblem: D.addressProblem,
   };
 }
 
 const OWNER = "the dashboard's Manager voice settings";
 
-/** Settings table rows for `config list|get|set`. The URL, model and on/off are owner-only: the URL receives the token. */
+/** Settings table rows for `config list|get|set`. Only the owner turns it on or off. */
 export const VOICE_SETTINGS: readonly Setting[] = [
-  { key: "voice.enabled", type: "bool", default: VOICE_DEFAULTS.enabled, summary: "Speak short updates for your notices (needs the speech server key, added in Settings › Voice › Manager voice)", applies: "now", ownerOnly: OWNER, get: (c) => voiceSettings(c).enabled },
+  { key: "voice.enabled", type: "bool", default: VOICE_DEFAULTS.enabled, summary: "Speak short updates for your notices, in a voice made on this computer", applies: "now", ownerOnly: OWNER, get: (c) => voiceSettings(c).enabled },
   { key: "voice.where", type: "text", values: VOICE_WHERE, default: VOICE_DEFAULTS.where, summary: "Where updates are spoken when you are away: auto, computer (this Mac) or browser (a dashboard tab with sound on)", applies: "now", get: (c) => voiceSettings(c).where },
   { key: "voice.awayMin", type: "int", range: VOICE_RANGES.awayMin, default: VOICE_DEFAULTS.awayMin, summary: "Minutes without input before you count as away", applies: "now", get: (c) => voiceSettings(c).awayMin },
   { key: "voice.maxPerHour", type: "int", range: VOICE_RANGES.maxPerHour, default: VOICE_DEFAULTS.maxPerHour, summary: "Most spoken updates per hour", applies: "now", get: (c) => voiceSettings(c).maxPerHour },
   { key: "voice.whenPresent", type: "bool", default: VOICE_DEFAULTS.whenPresent, summary: "Speak updates even when you are using this computer or the dashboard (in a dashboard tab or on this Mac)", applies: "now", get: (c) => voiceSettings(c).whenPresent },
-  { key: "voice.baseUrl", type: "text", default: VOICE_DEFAULTS.baseUrl, summary: "Speech server (OpenAI-style /audio/speech; the token is sent there)", applies: "now", ownerOnly: OWNER, check: async (v) => {
-    const address = normalizeBase(v);
-    const why = address ? addressRefusal(address) : null; // empty clears the address
-    if (why) throw new Error(`The speech server address can't be used: ${why}`);
-  }, get: (c) => voiceSettings(c).baseUrl },
-  { key: "voice.model", type: "text", default: VOICE_DEFAULTS.model, summary: "Speech model; auto picks the speech model the server lists, else supertonic-3", applies: "now", ownerOnly: OWNER, get: (c) => voiceSettings(c).model },
   { key: "voice.voice", type: "text", default: VOICE_DEFAULTS.voice, summary: "Voice name", applies: "now", get: (c) => voiceSettings(c).voice },
   { key: "voice.lang", type: "text", nullable: true, default: null, summary: "Spoken language (none = your language)", applies: "now", get: (c) => voiceSettings(c).lang },
 ];

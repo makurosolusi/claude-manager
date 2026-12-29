@@ -1,13 +1,14 @@
 import type { OneshotRun } from "../claude/claude.oneshot.ts";
 import { createRedactor } from "../telegram/telegram.redact.ts";
 import type { ClipStore } from "./voice.clips.ts";
-import { ADDRESS_PROBLEM_TEXT, NO_ADDRESS_TEXT, noAddress, type VoiceSettings } from "./voice.config.ts";
+import { FALLBACK_VOICES, type VoiceSettings } from "./voice.config.ts";
 import { ReplyFloor } from "./voice.floor.ts";
 import type { PresenceFacts } from "./voice.presence.ts";
 import { openReplyStream, type ReplyOptions, type ReplyStream } from "./voice.reply.stream.ts";
 import { cleanForSpeech } from "./voice.speech.ts";
-import { speakConfig } from "../speech/speech.openai.ts";
-import { listVoiceInfo, synthesize, TtsError, type TtsConfig, type TtsOptions } from "./voice.tts.ts";
+import { SAY } from "../speech/speech.listen.ts";
+import type { SpeakAs } from "../speech/speech.speak.ts";
+import { genderFromName, TtsError } from "./voice.tts.ts";
 import type { Timings } from "./voice.timing.ts";
 import type { SamplesResult, SpeakResult, VoiceInfo, VoiceLang, VoiceRoute, VoiceSample, VoiceScope } from "./voice.types.ts";
 
@@ -24,7 +25,6 @@ export const SPEAK_MAX_CHARS = 1000;
 export const SAMPLES_GAP_MS = 30_000;
 export const SAMPLES_MAX = 10;
 const HOUR_MS = 3_600_000;
-export const NO_KEY_WHY = "add the speech key in Settings › Voice › Manager voice";
 const NOWHERE_WHY = "no open dashboard tab or this computer can play sound right now";
 /** Samples, streamed replies and the replies mode are dashboard only; a Telegram conversation gets voice notes instead. */
 export const NO_TELEGRAM_WHY = "this works only in the dashboard; in Telegram, send a voice note and the answer is spoken, or press Listen under a long answer";
@@ -66,19 +66,16 @@ export interface DeliverOptions {
 /** What the engine (voice.host.ts) lends this module. */
 export interface ExplicitCore {
   settings: () => VoiceSettings;
-  /** `VoiceTelegram.speakNote`; it checks key and cost cap itself (`makeAudio`). */
+  /** `VoiceTelegram.speakNote`; it checks itself whether this computer can speak (`makeAudio`). */
   speakNote: (text: string) => Promise<string | null>;
-  /** The server token; "" when only another provider has a key (speech.speak); null when nothing can speak. */
+  /** "" when something on this computer can speak, null when nothing can. */
   token: () => Promise<string | null>;
   /** The language of our own sentences (test, preview, samples, bridge). */
   langOf: (s: VoiceSettings) => VoiceLang;
   /** The code sent with `text` a manager wrote. */
   textLang: (s: VoiceSettings, text: string) => string;
-  /** The voices the speaking model is known to have; empty = not known. */
-  voicesOf: (s: VoiceSettings, token: string) => Promise<VoiceInfo[]>;
-  ttsCfg: (s: VoiceSettings, token: string, lang: string, voice?: string) => Promise<TtsConfig>;
   /** One delivery with the engine's failure rules; true when it was spoken. */
-  guarded: (where: Where, cfg: TtsConfig, text: string, o?: DeliverOptions) => Promise<boolean>;
+  guarded: (where: Where, cfg: SpeakAs, text: string, o?: DeliverOptions) => Promise<boolean>;
   /** Runs `fn` after what the engine is speaking now. */
   serial: <T>(fn: () => Promise<T>) => Promise<T>;
   tabReady: () => boolean;
@@ -91,9 +88,8 @@ export interface ExplicitCore {
   problem: () => { error: string | null; kind: string | null };
   refuse: (error: string) => void;
   clips: ClipStore;
-  ttsOptions: () => TtsOptions;
-  /** The engine's speech synthesis (providers, fallback and its one retry), outside the queue. */
-  synth: (cfg: TtsConfig, text: string) => Promise<Uint8Array>;
+  /** The engine's speech synthesis (with its one retry), outside the queue. */
+  synth: (cfg: SpeakAs, text: string) => Promise<Uint8Array>;
   /** Where each spoken reply turn's speed is kept. */
   timings: Timings;
   /** Vault values to mask before anything is spoken. */
@@ -118,7 +114,7 @@ export interface Explicit {
   stopReply(): boolean;
   /** Plays the voices (of the gender `match` names, else all) one after another, each saying its number. */
   samples(scope: VoiceScope, match?: string): Promise<SamplesResult>;
-  /** The voices the server offers. */
+  /** This computer's voices; none when nothing here can speak. */
   voices(): Promise<VoiceInfo[]>;
   test(a: { where?: string }): Promise<VoiceTestResult>;
   preview(a: { voice?: string }): Promise<VoiceTestResult>;
@@ -141,15 +137,12 @@ export function createExplicit(c: ExplicitCore): Explicit {
     if (c.tabReady()) return { where: "browser" };
     return c.canPlay() && (await c.probe()).locked !== true ? { where: "computer" } : { why: NOWHERE_WHY };
   }
-  /** Token, place and cap checks shared by speak and samples. */
-  async function ready(scope: VoiceScope): Promise<{ s: VoiceSettings; token: string; where: Where } | { why: string }> {
-    const s = c.settings();
-    if (s.addressProblem) return { why: ADDRESS_PROBLEM_TEXT };
-    const token = await c.token(); // "" = no server token, but another provider can speak
-    if (token === null) return { why: NO_KEY_WHY };
+  /** Engine, place and cap checks shared by speak and samples. */
+  async function ready(scope: VoiceScope): Promise<{ s: VoiceSettings; where: Where } | { why: string }> {
+    if ((await c.token()) === null) return { why: SAY.cantHere };
     if (used() >= EXPLICIT_PER_HOUR) return { why: CAP_WHY };
     const place = await placeOf(scope);
-    return "why" in place ? place : { s, token, where: place.where };
+    return "why" in place ? place : { s: c.settings(), where: place.where };
   }
 
   async function mask(text: string): Promise<string> {
@@ -176,8 +169,7 @@ export function createExplicit(c: ExplicitCore): Explicit {
     const lang = c.textLang(r.s, masked);
     const spoken = cleanForSpeech(masked, SPEAK_MAX_CHARS);
     if (!spoken) return no(UNREADABLE);
-    const cfg = await c.ttsCfg(r.s, r.token, lang);
-    const ok = await c.serial(() => c.guarded(r.where, cfg, spoken, { count: false, managerId: o.managerId }));
+    const ok = await c.serial(() => c.guarded(r.where, { voice: r.s.voice, lang }, spoken, { count: false, managerId: o.managerId }));
     return ok ? { spoken: true, where: r.where } : { spoken: false, where: r.where, why: c.problem().error ?? "it did not play" };
   }
 
@@ -186,14 +178,7 @@ export function createExplicit(c: ExplicitCore): Explicit {
   const openReply = (scope: VoiceScope, managerId: string, o: ReplyOptions = {}): ReplyStream =>
     openReplyStream({ c, ready, hit: () => void hits.push(c.now()), floor }, scope, managerId, o);
 
-  async function voices(): Promise<VoiceInfo[]> {
-    const s = c.settings();
-    const token = s.addressProblem ? null : await c.token();
-    if (!token) return [];
-    const listed = await listVoiceInfo({ baseUrl: s.baseUrl, token, model: "", voice: "", lang: "" }, c.ttsOptions());
-    const known = await c.voicesOf(s, token);
-    return known.length && !listed.some((v) => known.some((k) => k.id === v.id)) ? known : listed; // the built-in names mean nothing to a model with its own
-  }
+  const voices = async (): Promise<VoiceInfo[]> => ((await c.token()) === null ? [] : FALLBACK_VOICES.map((id) => ({ id, gender: genderFromName(id) })));
 
   async function samples(scope: VoiceScope, match?: string): Promise<SamplesResult> {
     if (c.now() - lastSamples < SAMPLES_GAP_MS) return { samples: [], where: null, why: "samples just played; wait half a minute" };
@@ -207,12 +192,11 @@ export function createExplicit(c: ExplicitCore): Explicit {
     const played: VoiceSample[] = [];
     await c.serial(async () => {
       for (const v of list) {
-        const cfg = await c.ttsCfg(r.s, r.token, lang, v.id);
-        if (!(await c.guarded(r.where, cfg, sampleSpeech(v.n, v.gender, lang), { count: false }))) break;
+        if (!(await c.guarded(r.where, { voice: v.id, lang }, sampleSpeech(v.n, v.gender, lang), { count: false }))) break;
         played.push(v);
       }
     });
-    return played.length ? { samples: played, where: r.where } : { samples: [], where: r.where, why: c.problem().error ?? (list.length ? "the samples did not play" : noAddress(r.s) ? NO_ADDRESS_TEXT : "the server lists no such voice") };
+    return played.length ? { samples: played, where: r.where } : { samples: [], where: r.where, why: c.problem().error ?? (list.length ? "the samples did not play" : "this computer has no such voice") };
   }
 
   // Owner-only is enforced at the API (managers cannot reach this verb). Here it counts toward the hourly cap and keeps
@@ -224,19 +208,17 @@ export function createExplicit(c: ExplicitCore): Explicit {
     /** A refused test is recorded as the last problem, so Settings shows it. */
     const refuse = (error: string) => (c.refuse(error), { ok: false, ms: 0, error });
     const named = a.where === "computer" || a.where === "browser" || a.where === "here";
-    if (s.addressProblem) return refuse(ADDRESS_PROBLEM_TEXT);
     if (c.perHour() >= s.maxPerHour) return refuse("The hourly voice limit is reached");
     if (c.quiet() && !named) return refuse("It is quiet hours; pick a place to test");
     lastTest = t0;
-    const token = await c.token();
     const want = named ? (a.where as VoiceTestWhere) : s.where;
     const where = want === "auto" ? (c.tabReady() ? "browser" : "computer") : want;
-    if (token === null) return noAddress(s) ? { ok: false, ms: 0, error: NO_ADDRESS_TEXT } : refuse("No speech key is stored yet"); // not set up is no "last problem"
+    if ((await c.token()) === null) return { ok: false, ms: 0, error: SAY.cantHere }; // no "last problem": the page says it by itself
     if (where === "computer" && !c.canPlay()) return refuse("This computer cannot play sound right now");
     if (where === "browser" && !c.tabReady()) return refuse("No open browser tab is ready to play sound");
     const lang = c.langOf(s);
     let id: string | undefined;
-    const cfg = await c.ttsCfg(s, token, lang);
+    const cfg = { voice: s.voice, lang };
     const ok = await c.serial(() => (where === "here" ? c.guarded("browser", cfg, TEST_SPEECH[lang], { onClip: (x) => void (id = x) }) : c.guarded(where, cfg, TEST_SPEECH[lang])));
     const p = c.problem();
     return ok ? { ok, ms: c.now() - t0, ...(id ? { id } : {}) } : { ok, ms: c.now() - t0, error: p.error ?? "The test did not play", ...(p.kind ? { kind: p.kind } : {}) };
@@ -249,14 +231,11 @@ export function createExplicit(c: ExplicitCore): Explicit {
     const voice = typeof a?.voice === "string" ? a.voice.trim() : "";
     if (!voice || voice.length > 64) return { ok: false, ms: 0, error: "Pick a voice to preview" };
     if (t0 - lastPreview < c.previewGapMs) return { ok: false, ms: 0, error: "A preview just played. Wait a moment." };
-    if (s.addressProblem) return { ok: false, ms: 0, error: ADDRESS_PROBLEM_TEXT };
-    if (noAddress(s)) return { ok: false, ms: 0, error: NO_ADDRESS_TEXT }; // a preview is the speech server's own voice
-    const token = await c.token();
-    if (!token) return { ok: false, ms: 0, error: "No speech key is stored yet" };
+    if ((await c.token()) === null) return { ok: false, ms: 0, error: SAY.cantHere };
     lastPreview = t0;
     const lang = c.langOf(s);
     try {
-      const audio = await synthesize(speakConfig("server", await c.ttsCfg(s, token, lang, voice)), PREVIEW_SPEECH[lang], c.ttsOptions());
+      const audio = await c.synth({ voice, lang }, PREVIEW_SPEECH[lang]);
       return { ok: true, ms: c.now() - t0, id: c.clips.put(audio) };
     } catch (err) {
       return { ok: false, ms: c.now() - t0, error: err instanceof Error ? err.message.slice(0, 200) : "The preview did not play", ...(err instanceof TtsError ? { kind: err.code } : {}) };

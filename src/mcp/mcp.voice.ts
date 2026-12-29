@@ -21,7 +21,7 @@ export const speakLine = (r: SpeakResult): string => (r.spoken ? `Spoken on ${PL
 export function repliesLine(s: RepliesState, managerId: string): string {
   const onOff = (on: boolean) => (on ? "on" : "off");
   const line = `Voice replies: dashboard ${onOff(!!s.web[managerId]?.on)} (in Telegram a voice note gets a spoken answer).`;
-  return s.ready ? line : `${line} Not ready: ${s.why ?? "the speech server is not set up"}.`;
+  return s.ready ? line : `${line} Not ready: ${s.why ?? "this computer can't speak"}.`;
 }
 
 /** One line for a `voice.samples` answer. */

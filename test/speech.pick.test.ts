@@ -44,12 +44,7 @@ describe("recommend", () => {
 });
 
 describe("pickFor", () => {
-  test("an explicit model and voice win", () => {
-    const c = cfg({ models: { speak: { openrouter: "microsoft/mai-voice-2.1" } }, voices: { openrouter: "id-ID-Grant:MAI-Voice-2.1" } });
-    expect(pickFor(c, "openrouter", "speak", "id", speak)).toMatchObject({ model: "microsoft/mai-voice-2.1", voice: "id-ID-Grant:MAI-Voice-2.1", price: { usd: 22, unit: "mchar" }, format: "mp3" });
-  });
-  test("with the list down an explicit choice is trusted as is; otherwise the catalog's listening model", () => {
-    expect(pickFor(cfg({ models: { listen: { openai: "whisper-1" } } }), "openai", "listen", "id", null)).toMatchObject({ model: "whisper-1", price: null });
+  test("with the list down: the catalog's listening model", () => {
     expect(pickFor(cfg(undefined), "openai", "listen", "id", null)).toMatchObject({ model: "gpt-transcribe" });
     expect(pickFor(cfg(undefined), "openrouter", "speak", "id", null)).toBeNull();
   });

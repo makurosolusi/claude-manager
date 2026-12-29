@@ -29,7 +29,7 @@ export type TtsErrorCode = "auth" | "server" | "network" | "timeout" | "format" 
 export class TtsError extends Error {
   /** `retryAfterS`: seconds a 429 asked to wait (its retry-after), else null. */
   constructor(readonly code: TtsErrorCode, message: string, readonly retryAfterS: number | null = null) {
-    super(`speech server: ${message}`);
+    super(`speech: ${message}`);
     this.name = "TtsError";
   }
 }

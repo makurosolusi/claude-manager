@@ -4,13 +4,12 @@ import type { Config } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { makeSpeechModule } from "../src/server/speech.api.ts";
-import { makeSpeechModelsModule } from "../src/server/speech.models.api.ts";
 import { createLocalFiles } from "../src/speech/local/local.ready.ts";
 import type { LocalSet } from "../src/speech/local/local.pins.ts";
 import { SpeechHealth } from "../src/speech/speech.health.ts";
 import { useTempHome } from "./test.home.ts";
 
-// "Get it now" and "Use this computer": both fetch the files of this computer. The disk and the download are made up.
+// "Get it now" fetches the files of this computer. The disk and the download are made up.
 
 useTempHome();
 const SESSION = "s".repeat(64); // test-only dashboard token
@@ -41,7 +40,7 @@ beforeEach(() => {
     fetchState: (set) => (disk.has(set) ? { state: "ready", done: 34, total: 34 } : failed.has(set) ? { state: "failed", done: 0, total: 34, why: failed.get(set)! } : { state: "missing", done: 0, total: 34 }),
   });
   deps = {
-    builtIn: null, vault: { read: async () => null, put: async () => undefined, remove: async () => false }, config: async () => cfg, write: async () => undefined,
+    builtIn: null, vault: { read: async () => null, remove: async () => false }, config: async () => cfg,
     rows: async () => [], usage: async () => undefined, health: new SpeechHealth(), files,
   };
 });
@@ -55,7 +54,7 @@ async function send(method: string, path: string, body: unknown, o: { agent?: bo
     method, body: JSON.stringify(body), headers: { origin: `http://127.0.0.1:${PORT}`, "x-cm-token": SESSION, "content-type": "application/json", ...(o.from ? { "x-forwarded-for": o.from } : {}) },
   });
   if (o.agent) markActor(req, "manager:abc");
-  const mod = path.endsWith("/choice") ? makeSpeechModelsModule(deps) : makeSpeechModule(deps);
+  const mod = makeSpeechModule(deps);
   expect(mod.isWrite!(method, path)).toBe(true);
   const res = await mod.write(req, db, path, { readOnly: false, token: SESSION }, PORT);
   const answer = (await res.json()) as any;
@@ -104,13 +103,4 @@ test("where this computer can't do it, a press fetches nothing", async () => {
   process.env.CM_LOCAL_SPEECH = "off";
   const r = await get("listen");
   expect([r.status, r.here, asked]).toEqual([200, undefined, []]);
-});
-
-test("making this computer first fetches that role; any other choice doesn't", async () => {
-  await send("PUT", "/api/speech/choice", { role: "speak", primary: "openai" });
-  await send("PUT", "/api/speech/choice", { role: "speak", primary: null });
-  await send("PUT", "/api/speech/choice", { role: "speak", id: "local", voice: "F2" });
-  expect(asked).toEqual([]);
-  const r = await send("PUT", "/api/speech/choice", { role: "speak", primary: "local" });
-  expect([r.status, asked, r.here.files.speak.state]).toEqual([200, ["speak"], "fetching"]);
 });

@@ -1,13 +1,18 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, statSync } from "node:fs";
 import type { Card } from "../src/board/board.types.ts";
 import type { OneshotRun } from "../src/claude/claude.oneshot.ts";
+import { LOCAL_BASE } from "../src/speech/local/local.here.ts";
 import type { LocalFiles } from "../src/speech/local/local.ready.ts";
-import { NO_KEY } from "../src/speech/speech.catalog.ts";
+import { SAY } from "../src/speech/speech.listen.ts";
+import type { MacVoice } from "../src/speech/speech.mac.ts";
+import type { UsageRow } from "../src/speech/speech.types.ts";
 import type { OutItem } from "../src/telegram/telegram.types.ts";
-import { DEFAULT_MODEL, VOICE_DEFAULTS, type VoiceSettings } from "../src/voice/voice.config.ts";
+import { DEFAULT_MODEL, FALLBACK_VOICES, VOICE_DEFAULTS, type VoiceSettings } from "../src/voice/voice.config.ts";
 import { startVoice, type VoiceDeps } from "../src/voice/voice.host.ts";
+import { fakeFiles } from "./fixtures/speech/engine.fixture.ts";
 
+beforeEach(() => void (process.env.CM_LOCAL_SPEECH = "on"));
 afterEach(() => void (process.env.CM_LOCAL_SPEECH = "off"));
 const MIN = 60_000;
 const IDLE = { hidIdleMs: 30 * MIN, locked: false, mediaAwake: false };
@@ -19,12 +24,12 @@ function rig(over: Partial<VoiceDeps> = {}, settings: Partial<VoiceSettings> = {
     notices: [] as string[],
     withdrawn: 0,
     summaries: [] as string[],
-    requests: [] as { input: string; auth: string | null }[],
+    requests: [] as { url: string; input: string; voice: string; auth: string | null }[],
     played: [] as { file: string; mode: number; exists: boolean }[],
     browserClips: [] as { id: string; text: string; at: number; managerId?: string }[],
     status: 200,
     facts: { ...IDLE } as typeof IDLE,
-    token: "tts-secret" as string | null,
+    token: "" as string | null,
     quiet: false,
     ownerAt: null as number | null,
   };
@@ -32,12 +37,13 @@ function rig(over: Partial<VoiceDeps> = {}, settings: Partial<VoiceSettings> = {
     r.summaries.push(o.stdin);
     return { code: 0, stdout: JSON.stringify({ structured_output: { speech: "Satu kabar. Dua kabar." }, total_cost_usd: 0.001 }), stderr: "" };
   };
-  const fetchFake = (async (_url: string, init: RequestInit) => {
-    r.requests.push({ input: JSON.parse(String(init.body)).input, auth: new Headers(init.headers).get("authorization") });
+  const fetchFake = (async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body)) as { input: string; voice: string };
+    r.requests.push({ url, input: body.input, voice: body.voice, auth: new Headers(init.headers).get("authorization") });
     return r.status === 200 ? new Response(new Uint8Array([1, 2, 3])) : new Response("x", { status: r.status });
   }) as unknown as typeof fetch;
   const host = startVoice({
-    settings: () => ({ ...VOICE_DEFAULTS, baseUrl: "http://127.0.0.1:9/v1", ...settings }),
+    settings: () => ({ ...VOICE_DEFAULTS, ...settings }),
     token: async () => r.token,
     lang: () => "id",
     quiet: () => r.quiet,
@@ -58,6 +64,7 @@ function rig(over: Partial<VoiceDeps> = {}, settings: Partial<VoiceSettings> = {
     probe: async () => r.facts,
     play: async (file) => void r.played.push({ file, mode: statSync(file).mode & 0o777, exists: existsSync(file) }),
     canPlay: () => true,
+    speech: { builtIn: null, files: fakeFiles() },
     ...over,
   });
   return Object.assign(r, { host }); // the same object, so a test can change status, facts, token and clock
@@ -72,7 +79,7 @@ describe("playing on this Mac", () => {
     await h.host.flush();
     expect(h.summaries).toHaveLength(1);
     expect(h.requests.map((q) => q.input)).toEqual(["Satu kabar.", "Dua kabar."]);
-    expect(h.requests.every((q) => q.auth === "Bearer tts-secret")).toBe(true);
+    expect(h.requests.every((q) => q.url === `${LOCAL_BASE}/audio/speech` && q.auth === null)).toBe(true); // this computer's engine, without any key
     expect(h.played.map((p) => [p.mode, p.exists])).toEqual([[0o600, true], [0o600, true]]);
     expect(h.played.some((p) => existsSync(p.file))).toBe(false);
     h.host.dispose();
@@ -121,10 +128,9 @@ describe("playing on this Mac", () => {
 });
 
 test("this computer's files still on their way: no notice and no pause, however often; the next update is spoken when they are here", async () => {
-  process.env.CM_LOCAL_SPEECH = "on";
   let here = false;
   const files: LocalFiles = { here: () => here, fetch: () => undefined, state: () => ({ state: "fetching", done: 1_000_000, total: 145_000_000 }) };
-  const h = rig({ token: async () => null, speech: { order: () => ["local"], key: async () => NO_KEY, builtIn: null, files } }, { baseUrl: "" });
+  const h = rig({ speech: { builtIn: null, files } });
   h.status = 503;
   for (let i = 0; i < 5; i++) {
     h.host.offerItem(ask(`k${i}`));
@@ -159,7 +165,7 @@ describe("when nothing is spoken", () => {
     expect(h.summaries).toHaveLength(0);
   });
   test("voice is off", async () => silent(rig({}, { enabled: false })));
-  test("no token", async () => {
+  test("nothing on this computer can speak", async () => {
     const h = rig();
     h.token = null;
     await silent(h);
@@ -268,85 +274,42 @@ describe("clip store", () => {
 });
 
 describe("failures", () => {
-  test("a refused token pauses 30 minutes, shows one notice, and the next success withdraws it", async () => {
-    const h = rig();
-    h.status = 401;
-    h.host.offerItem(ask("a"));
-    await h.host.flush();
-    expect(h.notices).toEqual(["Manager voice: the speech server refused the key; update it in Settings › Voice › Manager voice"]);
-    const before = h.requests.length;
-    h.host.offerItem(ask("b"));
-    await h.host.flush();
-    expect(h.requests).toHaveLength(before); // paused
-    h.clock.t += 31 * MIN;
-    h.status = 200;
-    h.host.offerItem(ask("c"));
-    await h.host.flush();
-    expect(h.withdrawn).toBe(1);
-    expect(h.notices).toHaveLength(1);
-  });
-  test("the pause ends at once when the address or the key is changed", async () => {
-    for (const change of ["address", "key"]) {
-      const settings: Partial<VoiceSettings> = {};
-      const h = rig({ settings: () => ({ ...VOICE_DEFAULTS, baseUrl: "http://127.0.0.1:9/v1", ...settings }) });
-      h.status = 401;
-      h.host.offerItem(ask("a"));
-      await h.host.flush();
-      h.status = 200;
-      const before = h.requests.length;
-      h.host.offerItem(ask("b"));
-      await h.host.flush();
-      expect(h.requests).toHaveLength(before); // nothing changed: still paused
-      if (change === "address") settings.baseUrl = "http://127.0.0.1:9/v2";
-      else h.token = "tts-secret-2";
-      h.host.offerItem(ask("c"));
-      await h.host.flush();
-      expect({ change, spoke: h.requests.length > before, withdrawn: h.withdrawn }).toEqual({ change, spoke: true, withdrawn: 1 });
-    }
-  });
-  test("a down server is retried once, then after three failed updates it pauses with one notice", async () => {
+  test("a failing engine is retried once, pauses after three failed updates with one notice, and the next success takes it back", async () => {
     const h = rig();
     h.status = 500;
-    for (const k of ["a", "b", "c", "d"]) {
+    const say = async (k: string) => {
       h.host.offerItem(ask(k));
       await h.host.flush();
-    }
-    expect(h.requests).toHaveLength(6); // two tries for each of three updates; the fourth is paused
-    expect(h.notices).toHaveLength(1);
-    expect(h.notices[0]).toContain("not answering");
-    expect(JSON.stringify(h.notices)).not.toContain("tts-secret");
-  });
-  test("a speech server 5xx falls back to OpenRouter without a same-server retry, with one plain notice", async () => {
-    const calls: { url: string; auth: string | null }[] = [];
-    let primary = 500;
-    const f = (async (url: string, init: RequestInit) => {
-      calls.push({ url, auth: new Headers(init.headers).get("authorization") });
-      if (url.endsWith("/audio/speech/models")) return Response.json({ data: [{ id: "microsoft/mai-voice-2.1-flash", voices: [{ id: "Gadis", language: "id-ID" }] }] });
-      return url.startsWith("http://127.0.0.1:9/") && primary !== 200 ? new Response("x", { status: primary }) : new Response(new Uint8Array([1, 2, 3]));
-    }) as unknown as typeof fetch;
-    const rows: { id: string; ok: boolean; chars?: number }[] = [];
-    const h = rig({ fetch: f, speech: { order: () => ["server", "openrouter"], key: async (id) => (id === "openrouter" ? "or-key" : null), base: { openrouter: "http://127.0.0.1:8/or" }, usage: (r) => void rows.push(r) } });
-    h.host.offerItem(ask("a"));
-    await h.host.flush();
+      return h.requests.filter((q) => q.input === "Satu kabar.").length; // the sentence after it is made at the same time
+    };
+    expect([await say("a"), await say("b"), await say("c"), await say("d")]).toEqual([2, 4, 6, 6]); // the fourth is paused
+    expect(h.notices).toEqual(["Manager voice: this computer's voice is not answering; updates stay text only for now"]);
+    h.clock.t += 16 * MIN;
+    h.status = 200;
+    await say("e");
     expect(h.played).toHaveLength(2);
-    expect(calls.filter((c) => c.url === "http://127.0.0.1:9/v1/audio/speech")).toHaveLength(2); // one per sentence, no retry
-    expect(calls.filter((c) => c.url === "http://127.0.0.1:8/or/audio/speech").map((c) => c.auth)).toEqual(["Bearer or-key", "Bearer or-key"]);
-    expect(h.notices).toEqual(["Manager voice: Custom is not answering; OpenRouter speaks meanwhile."]);
-    expect(rows.filter((r) => r.ok).map((r) => [r.id, r.chars])).toEqual([["openrouter", 11], ["openrouter", 10]]);
-    primary = 200;
-    h.clock.t += 10 * MIN; // past the server's 5-minute cooldown
-    h.host.offerItem(ask("b"));
-    await h.host.flush();
-    expect(h.withdrawn).toBe(1);
+    expect([h.withdrawn, h.notices.length]).toEqual([1, 1]);
     h.host.dispose();
   });
-  test("no server token but an OpenRouter key: updates are still spoken", async () => {
-    const f = (async (url: string) => (url.endsWith("/models") ? Response.json({ data: [{ id: "m", voices: ["id-ID-A"] }] }) : new Response(new Uint8Array([1])))) as unknown as typeof fetch;
-    const h = rig({ fetch: f, speech: { order: () => ["server", "openrouter"], key: async () => "or-key", base: { openrouter: "http://127.0.0.1:8/or" } } });
-    h.token = null;
+  test("a failing engine: the voice of macOS speaks at once without a retry, with one plain notice that goes away again", async () => {
+    const own: string[] = [];
+    const rows: UsageRow[] = [];
+    const builtIn: MacVoice = { speak: async (input) => (own.push(input), new Uint8Array([4, 5, 6])), lacks: async () => false };
+    const h = rig({ speech: { builtIn, files: fakeFiles(), usage: (r) => void rows.push(r) } });
+    h.status = 500;
     h.host.offerItem(ask("a"));
     await h.host.flush();
     expect(h.played).toHaveLength(2);
+    expect(own).toEqual(["Satu kabar.", "Dua kabar."]);
+    expect(h.requests.map((q) => q.input)).toEqual(["Satu kabar.", "Dua kabar."]); // one per sentence, no retry
+    expect(h.notices).toEqual(["Manager voice: This computer's own voice is not answering; the built-in voice of macOS speaks meanwhile."]);
+    expect(rows.map((r) => [r.id, r.ok])).toEqual([["local", false], ["local", false]]);
+    h.status = 200;
+    h.clock.t += 10 * MIN; // past the 5 minutes it rests after two failures
+    h.host.offerItem(ask("b"));
+    await h.host.flush();
+    expect([own.length, h.withdrawn]).toEqual([2, 1]);
+    expect(rows.filter((r) => r.ok).map((r) => [r.id, r.chars, r.usd])).toEqual([["local", 11, 0], ["local", 10, 0]]);
     h.host.dispose();
   });
 });
@@ -390,29 +353,29 @@ describe("verbs", () => {
   });
   test("a failed voice.test returns the error and its kind, and Last problem shows it", async () => {
     const h = rig();
-    h.status = 401;
+    h.status = 500;
     const a = await h.host.handlers["voice.test"]({ where: "computer" });
-    expect(a).toMatchObject({ ok: false, kind: "auth" });
-    expect(a.error).toContain("speech server");
+    expect(a).toMatchObject({ ok: false, kind: "server" });
+    expect(a.error).toBeTruthy();
     const s = await h.host.handlers["voice.status"]();
     expect(s.lastError).toBe(a.error!);
-    expect(s.lastErrorKind).toBe("auth");
+    expect(s.lastErrorKind).toBe("server");
   });
-  test("a refused voice.test (no key) records the reason as the last problem", async () => {
+  test("a voice.test where nothing can speak says so and leaves no last problem", async () => {
     const h = rig();
     h.token = null;
     const a = await h.host.handlers["voice.test"]({ where: "computer" });
-    expect(a).toEqual({ ok: false, ms: 0, error: "No speech key is stored yet" });
-    expect((await h.host.handlers["voice.status"]()).lastError).toBe("No speech key is stored yet");
+    expect(a).toEqual({ ok: false, ms: 0, error: SAY.cantHere });
+    expect(await h.host.handlers["voice.status"]()).toMatchObject({ token: false, lastError: null });
   });
-  test("voice.status reports the token as a flag, never the value, and voice.seen keeps updates as text", async () => {
+  test("voice.status says that this computer can speak, and voice.seen keeps updates as text", async () => {
     const h = rig();
     await h.host.handlers["voice.seen"]({});
     const s = await h.host.handlers["voice.status"]();
     expect(s.token).toBe(true);
     expect(s.route).toBe("text");
-    expect(JSON.stringify(s)).not.toContain("tts-secret");
-    expect(s.voices.length).toBeGreaterThan(0);
+    expect(s).toMatchObject({ voices: [...FALLBACK_VOICES], models: [DEFAULT_MODEL], model: DEFAULT_MODEL });
+    expect(h.requests).toEqual([]); // the voices are known without asking anything
   });
   test("voice.test counts toward the hourly cap and is refused in quiet hours unless a place is named", async () => {
     const h = rig({}, { maxPerHour: 2 });
@@ -428,53 +391,13 @@ describe("verbs", () => {
   });
 });
 
-describe("picking the model and previewing voices (T-696)", () => {
-  /** A speech server that lists models and voices; every speech request's model and voice are kept. */
-  function serverRig(settings: Partial<VoiceSettings> = {}) {
-    const spoke: { model: string; voice: string }[] = [];
-    const asked: string[] = [];
-    const fetchServer = (async (url: string, init: RequestInit) => {
-      const path = new URL(url).pathname;
-      asked.push(`${init.method} ${path}`);
-      if (path.endsWith("/models")) return Response.json({ data: [{ id: "whisper-1" }, { id: "tts-x" }] });
-      if (path.endsWith("/audio/voices")) return Response.json(["F1", "M2"]);
-      const body = JSON.parse(String(init.body));
-      spoke.push({ model: body.model, voice: body.voice });
-      return new Response(new Uint8Array([1, 2, 3]));
-    }) as unknown as typeof fetch;
-    return Object.assign(rig({ fetch: fetchServer }, settings), { spoke, asked });
-  }
-
-  test("auto speaks with the speech model the server lists; status shows the list and the pick", async () => {
-    const h = serverRig();
-    const s = await h.host.handlers["voice.status"]();
-    expect(s).toMatchObject({ running: true, voices: ["F1", "M2"], models: ["whisper-1", "tts-x"], model: "tts-x" });
-    expect((await h.host.handlers["voice.test"]({ where: "computer" })).ok).toBe(true);
-    expect(h.spoke.every((x) => x.model === "tts-x")).toBe(true);
-    for (const list of ["/v1/models", "/v1/audio/speech/models"]) expect(h.asked.filter((a) => a.endsWith(` ${list}`))).toHaveLength(1); // cached
-  });
-
-  test("a model the owner named is used as is; a server without a model list falls back to the default", async () => {
-    const named = serverRig({ model: "my-model" });
-    expect((await named.host.handlers["voice.status"]()).model).toBe("my-model");
-    const plain = rig(); // its fake server answers no model list
-    expect((await plain.host.handlers["voice.status"]()).model).toBe(DEFAULT_MODEL);
-  });
-
-  test("a new key asks the server again at once", async () => {
-    const h = serverRig();
-    await h.host.handlers["voice.status"]();
-    h.token = "another-key";
-    await h.host.handlers["voice.status"]();
-    expect(h.asked.filter((a) => a.endsWith("/audio/voices"))).toHaveLength(2);
-  });
-
+describe("previewing voices (T-696)", () => {
   test("a preview is a clip for the asking tab in that voice, at most one per 3 s, and never counts toward the hourly cap", async () => {
-    const h = serverRig({ maxPerHour: 1 });
+    const h = rig({}, { maxPerHour: 1 });
     const a = await h.host.handlers["voice.preview"]({ voice: "M2" });
     expect(a.ok).toBe(true);
     expect(h.host.clip(a.id!)).not.toBeNull();
-    expect(h.spoke.at(-1)).toEqual({ model: "tts-x", voice: "M2" });
+    expect(h.requests.at(-1)).toMatchObject({ url: `${LOCAL_BASE}/audio/speech`, voice: "M2" });
     expect(h.browserClips).toEqual([]); // not broadcast to other tabs
     expect((await h.host.handlers["voice.preview"]({ voice: "F1" })).error).toContain("Wait");
     h.clock.t += 3000;
@@ -483,15 +406,15 @@ describe("picking the model and previewing voices (T-696)", () => {
     expect((await h.host.handlers["voice.test"]({ where: "computer" })).ok).toBe(true); // the cap of 1 is still free
   });
 
-  test("a preview without a key or a voice name says so", async () => {
-    const h = serverRig();
+  test("a preview without a voice name, or where nothing can speak, says so", async () => {
+    const h = rig();
     expect((await h.host.handlers["voice.preview"]({})).ok).toBe(false);
     h.token = null;
-    expect((await h.host.handlers["voice.preview"]({ voice: "F1" })).error).toBe("No speech key is stored yet");
+    expect((await h.host.handlers["voice.preview"]({ voice: "F1" })).error).toBe(SAY.cantHere);
   });
 
   test("voice.test where=here hands the clip to the asking tab without a ready tab or a broadcast", async () => {
-    const h = serverRig();
+    const h = rig();
     const r = await h.host.handlers["voice.test"]({ where: "here" });
     expect(r.ok).toBe(true);
     expect(h.host.clip(r.id!)).not.toBeNull();
@@ -530,7 +453,7 @@ describe("hardening", () => {
   });
   test("the engine's own notices are never spoken", async () => {
     const h = rig();
-    h.host.offerItem({ kind: "failed", text: "Manager voice: the speech server is not answering; updates stay text only for now", urgent: true, dedupe: "n1" });
+    h.host.offerItem({ kind: "failed", text: "Manager voice: this computer's voice is not answering;updates stay text only for now", urgent: true, dedupe: "n1" });
     await h.host.flush();
     expect(h.summaries).toHaveLength(0);
   });

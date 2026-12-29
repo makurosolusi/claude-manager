@@ -1,8 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { VOICE_DEFAULTS } from "../src/voice/voice.config.ts";
 import { ReplyFloor } from "../src/voice/voice.floor.ts";
 import { startVoice } from "../src/voice/voice.host.ts";
 import type { BrowserClip } from "../src/voice/voice.types.ts";
+import { fakeFiles } from "./fixtures/speech/engine.fixture.ts";
+
+beforeEach(() => void (process.env.CM_LOCAL_SPEECH = "on"));
+afterEach(() => void (process.env.CM_LOCAL_SPEECH = "off"));
 
 // T-877: the owner cut a spoken reply short in a tab. The host stops making the rest of it (the T-841 floor) and tells every tab to
 // stop all speech. Fakes only: no real speech calls.
@@ -10,17 +14,15 @@ import type { BrowserClip } from "../src/voice/voice.types.ts";
 async function rig() {
   const r = { t: 1_000_000_000, speech: [] as string[], frames: [] as BrowserClip[] };
   const gates = new Map<string, (status: number) => void>();
-  const fetchFake = (async (url: string, init: RequestInit) => {
-    if (url.endsWith("/audio/voices")) return Response.json({ voices: ["F1"] });
-    if (url.endsWith("/models")) return Response.json({ data: [{ id: "supertonic-3" }] });
+  const fetchFake = (async (_url: string, init: RequestInit) => {
     const input = String(JSON.parse(String(init.body)).input);
     r.speech.push(input);
     const status = await new Promise<number>((res) => gates.set(input, res));
     return status === 200 ? new Response(new Uint8Array([1, 2, 3])) : new Response("x", { status });
   }) as unknown as typeof fetch;
   const host = startVoice({
-    settings: () => ({ ...VOICE_DEFAULTS, baseUrl: "http://127.0.0.1:9/v1", enabled: false }),
-    token: async () => "tts-secret", lang: () => "id", quiet: () => false, telegram: { ownerActiveAt: () => null },
+    settings: () => ({ ...VOICE_DEFAULTS, enabled: false }),
+    speech: { builtIn: null, files: fakeFiles() }, token: async () => "", lang: () => "id", quiet: () => false, telegram: { ownerActiveAt: () => null },
     toBrowser: (c) => void r.frames.push(c), nameOf: () => "Mgr", isChat: () => true, notice: () => {}, withdraw: () => {}, log: () => {},
     now: () => r.t, claudeBin: "claude", model: "haiku", volume: () => 0.5, timing: { retryMs: 0 }, fetch: fetchFake,
     run: async () => ({ code: 1, stdout: "", stderr: "no model in tests" }), probe: async () => ({ hidIdleMs: 0, locked: false, mediaAwake: false }),

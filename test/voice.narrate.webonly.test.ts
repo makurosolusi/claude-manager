@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Explicit } from "../src/voice/voice.explicit.ts";
-import { createVoiceReplies, type RepliesDeps, type VoiceReplies } from "../src/voice/voice.replies.ts";
+import { createVoiceReplies, type VoiceReplies } from "../src/voice/voice.replies.ts";
 import type { VoiceScope } from "../src/voice/voice.types.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -16,7 +16,6 @@ test("a webOnly speak is dropped once the owner's last message came from Telegra
   let now = 1_000_000;
   replies = createVoiceReplies({
     explicit: () => ({ speak: async (text: string, scope: VoiceScope) => (spoken.push([text, scope]), { spoken: true, where: "browser" }) }) as unknown as Explicit,
-    settings: () => ({}) as ReturnType<RepliesDeps["settings"]>,
     token: async () => "", quiet: () => false, known: () => true, setVoice: async () => {}, emit: () => {}, log: () => {},
     file: join(home.home, "replies.json"), now: () => now,
   });

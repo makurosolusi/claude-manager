@@ -16,12 +16,12 @@ const EPSILON_USD = 1e-9;
 export const capReached = (usedUsd: number, capUsd: number): boolean => usedUsd >= capUsd - EPSILON_USD;
 
 /** Live sessions of the calendar month that holds `now`, against the owner's cap. */
-export function liveUse(rows: readonly UsageRow[], c: Config, now: number, files?: LocalFiles, first?: boolean): LiveUseView {
+export function liveUse(rows: readonly UsageRow[], c: Config, now: number, files?: LocalFiles): LiveUseView {
   const mine = monthRows(rows, now).filter((r) => r.role === "live" && r.id !== "local"); // what this computer wrote cost nothing and was sent nowhere
   const usedUsd = mine.reduce((n, r) => n + (r.usd ?? 0), 0);
   const capUsd = liveCapUsd(c);
   const only = onlyHere(c, files);
-  return { source: liveSource(c, files, first), ...(only ? { onlyHere: only } : {}), chosen: liveChosen(c), usedUsd, capUsd, reached: capReached(usedUsd, capUsd), seconds: mine.reduce((n, r) => n + (r.seconds ?? 0), 0) };
+  return { source: liveSource(c), ...(only ? { onlyHere: only } : {}), chosen: liveChosen(c), usedUsd, capUsd, reached: capReached(usedUsd, capUsd), seconds: mine.reduce((n, r) => n + (r.seconds ?? 0), 0) };
 }
 
 export interface LiveMeter {

@@ -7,11 +7,12 @@ import type { hostSubscribe } from "../src/host/host.client.ts";
 import { createFeeds, type Ws } from "../src/server/managers.hub.ts";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import { HOST_VERBS, SHUTDOWN_SAFE_VERBS } from "../src/host/host.types.ts";
-import { speakPickOf, startVoiceFor, VOICE_NOTICE_CODE, type StartVoiceFor } from "../src/host/host.voice.ts";
-import type { Config } from "../src/config/config.store.ts";
+import { startVoiceFor, VOICE_NOTICE_CODE, type StartVoiceFor } from "../src/host/host.voice.ts";
 import type { LocalFiles } from "../src/speech/local/local.ready.ts";
+import type { MacVoice } from "../src/speech/speech.mac.ts";
 import type { UsageRow } from "../src/speech/speech.types.ts";
 import type { VoiceDeps, VoiceHost } from "../src/voice/voice.host.ts";
+import { fakeFiles } from "./fixtures/speech/engine.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 // T-696 step C: the host wiring of the manager voice. The engine, TTS and Telegram are fakes; nothing is spoken or sent.
@@ -39,34 +40,24 @@ function rig(over: Partial<StartVoiceFor> = {}) {
 }
 
 describe("startVoiceFor", () => {
-  test("the speakers get a model and voice pick (T-779); an explicit choice is trusted when the list can't be read", async () => {
-    expect(typeof rig().r.deps?.speech?.pick).toBe("function");
-    const c = { speech: { models: { speak: { openai: "tts-1" } }, voices: { openai: "nova" } } } as unknown as Config;
-    const down = (async () => { throw new Error("offline"); }) as unknown as typeof fetch;
-    expect(await speakPickOf(c, "openai", "en", "k".repeat(24), undefined, { fetch: down, base: { openai: "http://127.0.0.1:9" } })).toEqual({ model: "tts-1", voice: "nova", price: null });
-    expect(await speakPickOf({} as Config, "openrouter", "id", "k".repeat(24), undefined, { fetch: down, base: { openrouter: "http://127.0.0.1:9" } })).toBeNull();
-  });
-
-  test("a while after the start the files that the last 30 days used are fetched; off, unused or unreadable fetches nothing", async () => {
-    const run = async (rows: () => Promise<UsageRow[]>, env = "on", keys: Record<string, string> = {}) => {
+  test("a while after the start the speaking files are fetched, as spoken updates are on, and those the last 30 days used; off fetches nothing", async () => {
+    const run = async (rows: () => Promise<UsageRow[]>, env = "on") => {
       process.env.CM_LOCAL_SPEECH = env;
       const started: string[] = [];
       let since = 0;
       const files: LocalFiles = { here: () => false, fetch: (role, lang) => void started.push(`${role} ${lang}`), state: () => ({ state: "missing", done: 0, total: 1 }) };
-      // A vault of the test's own: the machine's keychain is never read.
-      const { r } = rig({ vault: async (name) => keys[name] ?? null, soon: { afterMs: 5, files, rows: (at) => ((since = at), rows()) } });
+      const { r } = rig({ soon:{ afterMs: 5, files, rows: (at) => ((since = at), rows()) } });
       expect(started).toEqual([]);
       await Bun.sleep(30);
       process.env.CM_LOCAL_SPEECH = "off";
       return { started, days: Math.round((Date.now() - since) / 86_400_000), logs: r.logs.join() };
     };
     const used = (role: "listen" | "speak", more: Partial<UsageRow> = {}): UsageRow => ({ at: new Date().toISOString(), id: "openrouter", role, ok: true, usd: 0, ...more });
-    expect(await run(async () => [used("listen"), used("speak")])).toMatchObject({ started: ["listen id", "listen en", "speak id"], days: 30 });
-    expect((await run(async () => [used("listen", { try: true })])).started).toEqual([]);
+    const all = await run(async () => [used("listen"), used("speak")]);
+    expect([[...new Set(all.started)].sort(), all.days]).toEqual([["listen en", "listen id", "speak id"], 30]);
+    expect((await run(async () => [used("listen", { try: true })])).started).toEqual(["speak id"]);
     expect((await run(async () => [used("listen")], "off")).started).toEqual([]);
     expect((await run(async () => { throw new Error("ledger broken"); })).logs).toContain("ledger broken");
-    // Case 8: a service with a key goes first, so this computer's files are not asked for.
-    expect((await run(async () => [used("listen"), used("speak")], "on", { "speech-key-openrouter": "o".repeat(24) })).started).toEqual([]);
   });
 
   test("the wait for the voice files does not keep the process alive", async () => {
@@ -104,11 +95,13 @@ describe("startVoiceFor", () => {
     expect((await host.handlers["voice.preview"]({ voice: "F1" })).ok).toBe(false);
   });
 
-  test("the token comes from the injected reader and is not logged", async () => {
-    const { r } = rig({ token: async () => "sekret-token-value" });
-    expect(await r.deps?.token()).toBe("sekret-token-value");
-    r.deps?.log("hello");
-    expect(r.logs.join("\n")).not.toContain("sekret-token-value");
+  test("it can speak where the engine runs or macOS has its own voice, without any key", async () => {
+    const mac: MacVoice = { speak: async () => new Uint8Array(), lacks: async () => false };
+    expect(await rig({ builtIn: null }).r.deps?.token()).toBeNull(); // the engine is off in tests
+    expect(await rig({ builtIn: mac }).r.deps?.token()).toBe("");
+    process.env.CM_LOCAL_SPEECH = "on";
+    expect(await rig({ builtIn: null, soon: { files: fakeFiles() } }).r.deps?.token()).toBe("");
+    process.env.CM_LOCAL_SPEECH = "off";
   });
 
   test("quiet follows sleep mode", () => {

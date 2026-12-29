@@ -1,15 +1,14 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { type Config, loadConfigSync } from "../src/config/config.store.ts";
+import { loadConfigSync } from "../src/config/config.store.ts";
 import { appendPart, finishRecording, finishStale, readRecording, recordingsRoot, setPaused, stagePart, startRecording, updateRecording } from "../src/notes/notes.rec.store.ts";
 import { clockOf, dropRepeated, fullText, priceNow, type RecTextDeps, textLines, writeText } from "../src/notes/notes.rec.text.ts";
 import { REC_IDLE_MS, REC_RETRY_MAX, REC_START_FREE_BYTES, type RecCut, type RecSegment } from "../src/notes/notes.rec.types.ts";
 import { LOCAL_BASE } from "../src/speech/local/local.here.ts";
-import type { LocalFiles } from "../src/speech/local/local.ready.ts";
 import { SpeechHealth } from "../src/speech/speech.health.ts";
-import { statsOf } from "../src/speech/speech.rank.ts";
 import type { UsageRow } from "../src/speech/speech.types.ts";
+import { fakeFiles, oldConfig } from "./fixtures/speech/engine.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -17,8 +16,6 @@ const NOTE = "0a1b2c3d4e5f";
 const MIME = "audio/webm;codecs=opus";
 const T0 = new Date(2026, 11, 22, 14, 0, 0).getTime();
 const SEG_MS = 36_000;
-/** gpt-transcribe: $0.27 per hour. */
-const SEG_USD = (0.27 * SEG_MS) / 3_600_000;
 const plenty = () => REC_START_FREE_BYTES * 10;
 
 let t: number;
@@ -28,8 +25,6 @@ let logs: string[];
 let sent: string[];
 let forms: FormData[];
 let answer: (audio: string) => Response | Promise<Response>;
-let keys: Record<string, string>;
-let speech: Record<string, unknown>;
 let active: number;
 let peak: number;
 let health: SpeechHealth;
@@ -37,9 +32,9 @@ let health: SpeechHealth;
 const heard = (text: string) => Response.json({ text });
 const refuse = (status: number) => () => new Response("no", { status });
 
-/** Stands for the provider: its model list and its transcription route; nothing leaves the test. */
+/** Stands for this computer's own engine; any other address is an error. */
 const fakeFetch = (async (url: string, init: RequestInit) => {
-  if (!url.endsWith("/audio/transcriptions")) return Response.json({ data: [{ id: "gpt-transcribe" }] });
+  if (url !== `${LOCAL_BASE}/audio/transcriptions`) throw new Error(`not this computer: ${url}`);
   const form = init.body as FormData;
   const audio = await (form.get("file") as File).text();
   forms.push(form);
@@ -54,8 +49,7 @@ const fakeFetch = (async (url: string, init: RequestInit) => {
 }) as unknown as typeof fetch;
 
 const deps = (o: Partial<RecTextDeps> = {}): RecTextDeps => ({
-  config: () => ({ ...loadConfigSync(), speech } as unknown as Config), key: async (id) => keys[id] ?? null, health, usage: (r) => void rows.push(r),
-  rows: async (since) => rows.filter((r) => Date.parse(r.at) >= since), log: (l) => logs.push(l), fetch: fakeFetch, now: () => t, ...o,
+  config: loadConfigSync, health, usage: (r) => void rows.push(r), log: (l) => logs.push(l), fetch: fakeFetch, now: () => t, files: fakeFiles(), ...o,
 });
 
 const send = (seg: number, part: number, text: string, cut?: RecCut) =>
@@ -76,11 +70,11 @@ beforeEach(() => {
   sent = [];
   forms = [];
   answer = (a) => heard(`Kata ${a}`);
-  keys = { openai: "test-openai" };
-  speech = { auto: false, listen: ["openai"], baseUrls: { openai: "http://127.0.0.1:9/v1" } }; // the test guard refuses any other host, also with a fake fetch
+  process.env.CM_LOCAL_SPEECH = "on";
   active = peak = 0;
   health = new SpeechHealth(() => t);
 });
+afterEach(() => void (process.env.CM_LOCAL_SPEECH = "off"));
 
 describe("writing the text", () => {
   test("two segments at a time, each stored at once and in its own place", async () => {
@@ -95,15 +89,12 @@ describe("writing the text", () => {
     expect(storedMeanwhile).toEqual([null, "Kata s2", "Kata s3", null]);
     expect(texts()).toEqual(["Kata s1", "Kata s2", "Kata s3", "Kata s4"]);
     for (const s of segs()) expect(s).toMatchObject({ state: "done", tries: 0 });
-    expect(segs()[0]!.usd).toBeCloseTo(SEG_USD, 9);
+    expect(segs()[0]!.usd).toBe(0);
   });
 
   test("this computer gets 435 s for a part of ten minutes, for free", async () => {
-    process.env.CM_LOCAL_SPEECH = "on";
     const limit = spyOn(AbortSignal, "timeout");
     try {
-      speech = { auto: false, listen: ["local"] };
-      keys = { local: "none" };
       startRecording({ note: NOTE, project: "_global" }, t, plenty);
       appendPart({ note: NOTE, seg: 1, part: 1, at: T0, ms: 600_000, mime: MIME, staged: stagePart(Buffer.from("s1")), cut: "pause" }, () => "writing", t, plenty);
       expect(await writeText(finishRecording(NOTE, () => "writing", t), deps())).toEqual({ state: "done" });
@@ -112,30 +103,19 @@ describe("writing the text", () => {
       expect(segs()).toMatchObject([{ state: "done", usd: 0 }]);
     } finally {
       limit.mockRestore();
-      process.env.CM_LOCAL_SPEECH = "off";
     }
   });
 
-  test("Custom with a key and a model but no address promises no price and is asked nothing", async () => {
-    speech = { auto: false, listen: ["server"], models: { "server.listen": "whisper-1" } };
-    keys = { server: "test-server" };
-    expect(await priceNow(deps())).toBeNull();
-    await writeText(recorded("s1"), deps());
-    expect(sent).toEqual([]);
-    expect(segs()[0]!.state).not.toBe("done");
-  });
-
-  test("no language is sent", async () => {
-    await writeText(recorded("s1"), deps());
-    expect([...forms[0]!.keys()].filter((k) => k.startsWith("language"))).toEqual([]);
-    expect(forms[0]!.get("model")).toBe("gpt-transcribe");
+  test("a saved order, address and cap of another service change nothing", async () => {
+    const config = () => oldConfig({ speech: { auto: false, listen: ["openai"], baseUrls: { openai: "http://127.0.0.1:9/v1" }, monthlyCapUsd: 0.01 } });
+    expect(await writeText(recorded("s1", "s2"), deps({ config }))).toEqual({ state: "done" });
+    expect(texts()).toEqual(["Kata s1", "Kata s2"]); // fakeFetch throws at any other address
   });
 
   test("a segment of noise is silent and its cost is kept", async () => {
     answer = () => heard("[Music] ♪");
     expect(await writeText(recorded("s1"), deps())).toEqual({ state: "done" });
-    expect(segs()[0]).toMatchObject({ state: "silent", text: null });
-    expect(segs()[0]!.usd).toBeCloseTo(SEG_USD, 9);
+    expect(segs()[0]).toMatchObject({ state: "silent", text: null, usd: 0 });
   });
 
   test("answers at the edge of a segment stay; a segment with only a phantom sentence is silent", async () => {
@@ -237,27 +217,14 @@ describe("a recording that goes on", () => {
 });
 
 describe("waiting", () => {
-  test("without a key nothing is sent and no try is used; it starts once a key is there", async () => {
-    keys = {};
+  test("on a computer that can't write it down nothing is sent and no try is used; it starts once it can", async () => {
+    process.env.CM_LOCAL_SPEECH = "off";
     const rec = recorded("s1");
     for (let i = 0; i < REC_RETRY_MAX + 2; i++) expect(await writeText(rec, deps())).toEqual({ state: "waiting", why: "no-key" });
     expect(sent).toEqual([]);
     expect(segs()[0]).toMatchObject({ state: "new", tries: 0 });
-    keys = { openai: "test-openai" };
+    process.env.CM_LOCAL_SPEECH = "on";
     updateRecording(NOTE, ["writing"], (r) => { r.state = "waiting"; });
-    expect(await writeText(rec, deps())).toEqual({ state: "done" });
-  });
-
-  test("a refused key counts as none, until it is replaced", async () => {
-    answer = refuse(401);
-    const rec = recorded("s1", "s2", "s3");
-    expect(await writeText(rec, deps())).toEqual({ state: "waiting", why: "no-key" });
-    const asked = sent.length;
-    expect(await writeText(rec, deps())).toEqual({ state: "waiting", why: "no-key" });
-    expect(sent).toHaveLength(asked);
-    expect(segs().map((s) => s.tries)).toEqual([0, 0, 0]);
-    keys = { openai: "test-openai-2" };
-    answer = (a) => heard(`Kata ${a}`);
     expect(await writeText(rec, deps())).toEqual({ state: "done" });
   });
 
@@ -282,62 +249,11 @@ describe("waiting", () => {
     expect(texts().slice(3)).toEqual(["Kata s3", "Kata s4", "Kata s5"]);
   });
 
-  test("at the monthly cap it waits; overCap goes on", async () => {
-    speech.monthlyCapUsd = 2.5 * SEG_USD;
-    rows.push({ at: new Date(t).toISOString(), id: "openai", role: "live", ok: true, usd: SEG_USD }, { at: new Date(t).toISOString(), id: "openai", role: "listen", ok: true, usd: 50 });
-    const rec = recorded("s1", "s2", "s3", "s4", "s5", "s6");
-    expect(await writeText(rec, deps())).toEqual({ state: "waiting", why: "cap" });
-    const n = sent.length;
-    expect(n).toBeGreaterThanOrEqual(2);
-    expect(n).toBeLessThanOrEqual(3); // the other segment under way still ends
-    expect(await writeText(rec, deps())).toEqual({ state: "waiting", why: "cap" });
-    expect(sent).toHaveLength(n);
-    expect(segs().every((s) => s.tries === 0)).toBe(true);
-    updateRecording(NOTE, ["writing"], (r) => { r.overCap = true; });
-    expect(await writeText(rec, deps())).toEqual({ state: "done" });
-    expect(sent).toHaveLength(6);
-  });
-
-  describe("this computer and the monthly cap", () => {
-    const urls: string[] = [];
-    const spy = ((url: string, init: RequestInit) => (urls.push(url), fakeFetch(url, init))) as unknown as typeof fetch;
-    const files = (here: () => boolean, started: string[] = []): LocalFiles => ({ here: (role, lang) => role === "listen" && lang !== "en" && here(), fetch: (_role, lang) => void started.push(lang), state: () => ({ state: "missing", done: 0, total: 1 }) });
-    beforeEach(() => {
-      process.env.CM_LOCAL_SPEECH = "on";
-      urls.length = 0;
-      speech = { auto: false, listen: ["openai", "local"], baseUrls: { openai: "http://127.0.0.1:9/v1" }, monthlyCapUsd: SEG_USD };
-    });
-    afterEach(() => void (process.env.CM_LOCAL_SPEECH = "off"));
-    const spent = () => void rows.push({ at: new Date(t).toISOString(), id: "openai", role: "live", ok: true, usd: SEG_USD });
-
-    test("at the cap it goes on alone, for free, and nobody else is asked", async () => {
-      spent();
-      expect(await writeText(recorded("s1", "s2", "s3"), deps({ fetch: spy, files: files(() => true) }))).toEqual({ state: "done" });
-      expect(urls).toEqual(Array.from({ length: 3 }, () => `${LOCAL_BASE}/audio/transcriptions`));
-      expect(segs()).toMatchObject([{ usd: 0 }, { usd: 0 }, { usd: 0 }]);
-    });
-
-    test("at the cap without its files it waits as before, and they start to come", async () => {
-      spent();
-      const started: string[] = [];
-      expect(await writeText(recorded("s1"), deps({ fetch: spy, files: files(() => false, started) }))).toEqual({ state: "waiting", why: "cap" });
-      expect([urls, started.includes("id"), segs()[0]!.tries]).toEqual([[], true, 0]);
-    });
-
-    test("at the cap a part it can't read is kept for the others", async () => {
-      spent();
-      answer = (a) => (a === "s1" ? refuse(415)() : heard(`Kata ${a}`));
-      expect(await writeText(recorded("s1", "s2"), deps({ fetch: spy, files: files(() => true) }))).toEqual({ state: "waiting", why: "cap" });
-      expect(segs()).toMatchObject([{ state: "new", tries: 0 }, { state: "done" }]);
-    });
-
-    test("files still on their way are no try of the part", async () => {
-      speech = { auto: false, listen: ["local"] };
-      answer = refuse(503);
-      const rec = recorded("s1");
-      for (let i = 0; i < REC_RETRY_MAX + 2; i++) expect(await writeText(rec, deps({ fetch: spy, files: files(() => false) }))).toEqual({ state: "waiting", why: "retry" });
-      expect(segs()).toMatchObject([{ state: "new", tries: 0 }]);
-    });
+  test("files still on their way are no try of the part", async () => {
+    answer = refuse(503);
+    const rec = recorded("s1");
+    for (let i = 0; i < REC_RETRY_MAX + 2; i++) expect(await writeText(rec, deps({ files: fakeFiles(false) }))).toEqual({ state: "waiting", why: "retry" });
+    expect(segs()).toMatchObject([{ state: "new", tries: 0 }]);
   });
 
   test("a stopping host starts no further segment", async () => {
@@ -353,20 +269,16 @@ describe("waiting", () => {
   });
 });
 
-test("usage rows carry the real cost and don't rank ordinary listening; logs hold no text", async () => {
+test("usage rows name the local model and cost nothing; logs hold no text", async () => {
   await writeText(recorded("s1"), deps());
   expect(rows).toHaveLength(1);
-  expect(rows[0]).toMatchObject({ role: "listen", ok: true, rec: true, model: "gpt-transcribe", seconds: SEG_MS / 1000 });
-  expect(rows[0]!.usd).toBeCloseTo(SEG_USD, 9);
-  expect(statsOf(rows, "openai", "listen", t, rows[0]!.print).calls).toBe(0);
+  expect(rows[0]).toMatchObject({ id: "local", role: "listen", ok: true, rec: true, model: "tinyasr-id-ms", seconds: SEG_MS / 1000, usd: 0 });
   expect(logs.join("\n")).not.toContain("Kata");
 });
 
-test("the price is the one of the provider that is used next", async () => {
-  expect(await priceNow(deps())).toEqual({ provider: "OpenAI", usdPerHour: 0.27 });
-  speech.models = { listen: { openai: "some-new-model" } };
-  expect(await priceNow(deps())).toEqual({ provider: "OpenAI", usdPerHour: null });
-  keys = {};
+test("the price is nothing on this computer, and there is none when it can't write", async () => {
+  expect(await priceNow(deps())).toEqual({ provider: "This computer", usdPerHour: 0 });
+  process.env.CM_LOCAL_SPEECH = "off";
   expect(await priceNow(deps())).toBeNull();
 });
 

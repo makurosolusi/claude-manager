@@ -1,8 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { VOICE_DEFAULTS, type VoiceSettings } from "../src/voice/voice.config.ts";
 import { BRIDGE, ReplyFloor, SPOKEN_MS_PER_CHAR } from "../src/voice/voice.floor.ts";
 import { startVoice } from "../src/voice/voice.host.ts";
 import type { BrowserClip } from "../src/voice/voice.types.ts";
+import { fakeFiles } from "./fixtures/speech/engine.fixture.ts";
+
+beforeEach(() => void (process.env.CM_LOCAL_SPEECH = "on"));
+afterEach(() => void (process.env.CM_LOCAL_SPEECH = "off"));
 
 // T-841: a newer spoken reply cuts an older one short (host side). Fakes only: no real speech calls.
 
@@ -10,17 +14,16 @@ import type { BrowserClip } from "../src/voice/voice.types.ts";
 async function rig(settings: Partial<VoiceSettings> = {}) {
   const r = { t: 1_000_000_000, speech: [] as string[], frames: [] as BrowserClip[] };
   const gates = new Map<string, (status: number) => void>();
-  const fetchFake = (async (url: string, init: RequestInit) => {
-    if (url.endsWith("/audio/voices")) return Response.json({ voices: ["F1"] });
-    if (url.endsWith("/models")) return Response.json({ data: [{ id: "supertonic-3" }] });
+  const fetchFake = (async (_url: string, init: RequestInit) => {
     const input = String(JSON.parse(String(init.body)).input);
     r.speech.push(input);
     const status = await new Promise<number>((res) => gates.set(input, res));
     return status === 200 ? new Response(new Uint8Array([1, 2, 3])) : new Response("x", { status });
   }) as unknown as typeof fetch;
   const host = startVoice({
-    settings: () => ({ ...VOICE_DEFAULTS, baseUrl: "http://127.0.0.1:9/v1", enabled: false, ...settings }),
-    token: async () => "tts-secret",
+    settings: () => ({ ...VOICE_DEFAULTS, enabled: false, ...settings }),
+    speech: { builtIn: null, files: fakeFiles() },
+    token: async () => "",
     lang: () => "id",
     quiet: () => false,
     telegram: { ownerActiveAt: () => null },

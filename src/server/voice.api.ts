@@ -3,13 +3,12 @@ import { loadConfig } from "../config/config.store.ts";
 import { HostCallError, HostDownError, hostCall, type CallOptions } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { ownerOnly } from "../policy/policy.owner.ts";
-import { isTokenShape } from "../feedback/feedback.tokens.ts";
-import { readVaultValue } from "../feedback/feedback.vault.ts";
-import { removeSecret, storeSecret } from "../secrets/secrets.store.ts";
-import { speechSettings } from "../speech/speech.config.ts";
+import { localHere } from "../speech/local/local.here.ts";
+import { type LocalFiles, localFiles, setOf } from "../speech/local/local.ready.ts";
 import { systemMacVoice } from "../speech/speech.mac.ts";
-import { anySpeakKey } from "../speech/speech.speak.ts";
-import { TTS_TOKEN_SECRET, voiceSettings, type VoiceSettings } from "../voice/voice.config.ts";
+import { ownLang } from "../speech/speech.own.lang.ts";
+import type { SpeechRole } from "../speech/speech.types.ts";
+import { voiceSettings, type VoiceSettings } from "../voice/voice.config.ts";
 import { audioType } from "../voice/voice.tts.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
@@ -20,12 +19,11 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 // Settings › Voice › Manager voice. Owner only, from this computer or the owner's own ssh tunnel; an agent caller gets 409.
 //   GET  /api/voice            { settings, keySaved, speakReady, status | null, hostDown? | hostOld? }   (status is null: hostDown = host stopped, hostOld = host does not know voice yet)
 //                              status.timing: the last spoken reply turns' speed (voice.timing.ts), shown as Response speed
-//   PUT  /api/voice/key        { token } -> { saved }                    (the speech server key into the secret vault; never echoed)
-//   DELETE /api/voice/key      -> { removed }
-//   PUT  /api/voice/settings  { key, value } -> { settings }            (only the voice.* keys below)
+//                              the Voice page asks this when it opens, so the speaking files are fetched from then on
+//   PUT /api/voice/settings  { key, value } -> { settings }            (only the voice.* keys below)
 //   POST /api/voice/test       { where? } -> { ok, ms, error?, kind?, id? }         (speaks one fixed sentence; where "here" answers a clip id for this tab)
 //   POST /api/voice/preview    { voice } -> { ok, ms, error?, kind?, id? }          (a short sample of one voice as a clip id; not counted toward the hourly cap)
-//   POST /api/voice/seen       { visible, audio, input? } -> { ok }      (this tab is visible, sound can play in it, and `input`: the owner just clicked or typed; a heartbeat sends false)
+//   POST /api/voice/seen       { visible, audio, input? } -> { ok }      (this tab is visible, sound can play in it, and `input`: the owner just clicked or typed; a heartbeat sends false); a visible tab also starts fetching the listening files, once
 //   POST /api/voice/stop       {} -> { ok, stopped }                      (the owner cut a spoken reply short: the host stops making it, this computer stops playing, every tab gets a stop frame)
 //   GET  /api/voice/replies    -> { state | null, hostDown? | hostOld? }        (voice replies on or off per conversation; state is the host's `voice.replies` answer)
 //   PUT  /api/voice/replies    { scope: "web" | "telegram", managerId?, on } -> { state }   (managerId is required for web; the host decides if turning on is allowed)
@@ -37,7 +35,6 @@ const TEST_PATH = "/api/voice/test";
 const PREVIEW_PATH = "/api/voice/preview";
 const SEEN_PATH = "/api/voice/seen";
 const STOP_PATH = "/api/voice/stop";
-const KEY_PATH = "/api/voice/key";
 const REPLIES_PATH = "/api/voice/replies";
 /** One synthesized sentence plus playback; longer than the usual host call. */
 export const VOICE_TEST_TIMEOUT_MS = 40_000;
@@ -49,31 +46,20 @@ const NOT_SERVED = 501;
 const BAD_REQUEST = 400;
 
 /** The voice.* keys PUT /api/voice/settings writes (without the prefix). */
-export const VOICE_SETTING_KEYS = ["enabled", "where", "awayMin", "maxPerHour", "whenPresent", "baseUrl", "model", "voice", "lang"] as const;
-/** GET /api/voice; `status` is the host's `voice.status` answer, passed through. `speakReady`: some speaking provider (speech.speak) has a key. */
+export const VOICE_SETTING_KEYS = ["enabled", "where", "awayMin", "maxPerHour", "whenPresent", "voice", "lang"] as const;
+/** GET /api/voice; `status` is the host's `voice.status` answer, passed through. `speakReady`: this computer can speak. `keySaved` is always true: no key is needed (removed in stage B). */
 export interface VoiceView { settings: VoiceSettings; status: unknown; keySaved: boolean; speakReady: boolean; hostDown?: true; hostOld?: true }
 
 export type VoiceHostCaller = (req: HostCall, opts?: CallOptions) => Promise<unknown>;
 export type VoiceSettingWriter = (key: string, value: unknown, db: Database) => Promise<void>;
 
-type Route = "PUT settings" | "POST test" | "POST preview" | "POST seen" | "POST stop" | "PUT key" | "DELETE key" | "PUT replies";
-const ROUTES: Record<string, Route[]> = { [REPLIES_PATH]: ["PUT replies"],[SETTINGS_PATH]: ["PUT settings"], [TEST_PATH]: ["POST test"], [PREVIEW_PATH]: ["POST preview"], [SEEN_PATH]: ["POST seen"], [STOP_PATH]: ["POST stop"], [KEY_PATH]: ["PUT key", "DELETE key"] };
+type Route = "PUT settings" | "POST test" | "POST preview" | "POST seen" | "POST stop" | "PUT replies";
+const ROUTES: Record<string, Route[]> = { [REPLIES_PATH]: ["PUT replies"], [SETTINGS_PATH]: ["PUT settings"], [TEST_PATH]: ["POST test"], [PREVIEW_PATH]: ["POST preview"], [SEEN_PATH]: ["POST seen"], [STOP_PATH]: ["POST stop"] };
 const VOICE_NAME_MAX = 64;
 const routeOf = (method: string, p: string): Route | undefined => ROUTES[trim(p)]?.find((r) => r.startsWith(`${method} `));
 
-/** The speech server key in the secret vault (name `tts-token`); the engine re-reads it on every speak, so a change needs no restart. */
-/** `speaks`: something can speak, as the host decides it (a key of a speech.speak provider, or the Mac's voice); missing means only the speech server key counts. */
-export interface VoiceKeyVault { has: () => Promise<boolean>; put: (key: string) => Promise<void>; remove: () => Promise<boolean>; speaks?: () => Promise<boolean> }
-const vaultKey: VoiceKeyVault = {
-  has: async () => (await readVaultValue(TTS_TOKEN_SECRET)) !== null,
-  speaks: async () => {
-    if (systemMacVoice() !== null) return true;
-    const c = await loadConfig();
-    return (await anySpeakKey(speechSettings(c).speak, readVaultValue, c)) !== null;
-  },
-  put: (key) => storeSecret(TTS_TOKEN_SECRET, key, { note: "manager voice speech server key" }),
-  remove: () => removeSecret(TTS_TOKEN_SECRET),
-};
+/** This computer can speak: its own engine runs here, or it is a Mac with its own voice. */
+const canSpeak = (): boolean => localHere() || systemMacVoice() !== null;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** A host that predates voice answers 400 `unknown verb` (or 501). */
 const unknownVerb = (err: unknown) => err instanceof HostCallError && (err.status === NOT_SERVED || (err.status === BAD_REQUEST && /unknown verb/.test(err.message)));
@@ -85,24 +71,26 @@ const writeSetting: VoiceSettingWriter = async (key, value, db) => {
   await changeSetting(`voice.${key}`, { value }, { db, caller: OWNER_PAGE, dryRun: false });
 };
 
-/** The module, with the host caller and the config writer injectable for tests. */
-export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter = writeSetting, vault: VoiceKeyVault = vaultKey): ApiModule {
+/** The module, with the host caller, the config writer and this computer's files injectable for tests. */
+export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter = writeSetting, files: LocalFiles = localFiles): ApiModule {
   const verb = (v: string, args: Record<string, unknown> = {}, opts?: CallOptions) => call({ verb: v, args } as unknown as HostCall, opts);
+
+  /** Starts fetching the files of `role` in the background: once per set, and after a failure not again for 10 minutes (local.ready.ts). */
+  async function fetchAhead(role: SpeechRole): Promise<void> {
+    if (!localHere()) return;
+    const log = (line: string) => console.log(line);
+    const lang = ownLang(await loadConfig());
+    files.fetch(role, lang, log);
+    if (role === "listen" && setOf(role, lang) === "listen") files.fetch(role, "en", log); // an Indonesian owner's English sentences
+  }
 
   async function settings(db: Database, body: Record<string, unknown>): Promise<Response> {
     const key = body.key;
     if (typeof key !== "string" || !(VOICE_SETTING_KEYS as readonly string[]).includes(key)) return fail(STATUS.badRequest, `key: use one of ${VOICE_SETTING_KEYS.join(", ")}`);
     if (!("value" in body)) return fail(STATUS.badRequest, `${key}: send { key, value }`);
     await write(key, body.value, db);
+    if (key === "enabled" && body.value === true) await fetchAhead("speak");
     return Response.json({ settings: await currentSettings() });
-  }
-
-  /** Stores the pasted key; the answer and every error leave the value out. */
-  async function putKey(body: Record<string, unknown>): Promise<Response> {
-    const key = typeof body.token === "string" ? body.token.trim() : "";
-    if (!isTokenShape(key)) return fail(STATUS.badRequest, "That does not look like a speech server key: 16 or more letters, digits or . _ ~ + / = - with no spaces");
-    await vault.put(key);
-    return Response.json({ saved: true });
   }
 
   async function test(body: Record<string, unknown>): Promise<Response> {
@@ -142,6 +130,7 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
   async function seen(body: Record<string, unknown>): Promise<Response> {
     if (typeof body.visible !== "boolean" || typeof body.audio !== "boolean") return fail(STATUS.badRequest, "send { visible, audio } as true or false");
     if (body.input !== undefined && typeof body.input !== "boolean") return fail(STATUS.badRequest, "input: expected true or false");
+    if (body.visible) await fetchAhead("listen");
     try {
       // `input` is sent as given; the host reads a missing one as true (a real click or key), so the page always sends it.
       await verb("voice.seen", { visible: body.visible, audio: body.audio, ...(body.input === undefined ? {} : { input: body.input }) });
@@ -169,7 +158,9 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
     if (typeof on !== "boolean") return fail(STATUS.badRequest, "on: expected true or false");
     if (scope === "web" && (typeof managerId !== "string" || managerId === "")) return fail(STATUS.badRequest, "managerId: send the manager for a web conversation");
     try {
-      return Response.json({ state: await verb("voice.replies", { scope, on, by: "owner", ...(scope === "web" ? { managerId } : {}) }) });
+      const state = await verb("voice.replies", { scope, on, by: "owner", ...(scope === "web" ? { managerId } : {}) });
+      if (on) await fetchAhead("speak");
+      return Response.json({ state });
     } catch (err) {
       if (unknownVerb(err)) return fail(UNAVAILABLE, VOICE_WAITING);
       throw err;
@@ -203,8 +194,9 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
       if (clipId) return clip(clipId);
       if (replies) return repliesState();
       const view = await currentSettings();
-      const keySaved = await vault.has().catch(() => false);
-      const speakReady = vault.speaks ? await vault.speaks().catch(() => keySaved) : keySaved;
+      const keySaved = true;
+      const speakReady = canSpeak();
+      await fetchAhead("speak");
       try {
         return Response.json({ settings: view, keySaved, speakReady, status: await verb("voice.status") } satisfies VoiceView, { headers: { "Cache-Control": "no-store" } });
       } catch (err) {
@@ -222,8 +214,6 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
         if (!ownerPlace(req, port)) return localOnly();
         const body = checked.body ?? {};
         if (!isObject(body)) return fail(STATUS.badRequest, "body must be a JSON object");
-        if (route === "PUT key") return await putKey(body);
-        if (route === "DELETE key") return Response.json({ removed: await vault.remove() });
         if (route === "PUT settings") return await settings(db, body);
         if (route === "PUT replies") return await setReplies(body);
         if (route === "POST test") return await test(body);

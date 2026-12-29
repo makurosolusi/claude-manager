@@ -2,8 +2,7 @@ import { appendFile, chmod, mkdir, readFile, rename, stat, writeFile } from "nod
 import { dirname, join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { withFileLock } from "../storage/file.lock.ts";
-import { providerIds, SPEECH_PROVIDERS } from "./speech.catalog.ts";
-import { noteUsage } from "./speech.rank.ts";
+import { SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import type { SpeechProviderId, SpeechRole, SpeechUsage, UsageRow } from "./speech.types.ts";
 
 // The speech usage ledger: one JSON line per provider call, appended, mode 0600. Over USAGE_PRUNE_BYTES it keeps the last
@@ -68,7 +67,6 @@ export async function appendUsage(row: UsageRow, path = usagePath(), now = Date.
     await chmod(path, FILE_MODE);
     if ((await stat(path)).size > USAGE_PRUNE_BYTES) await pruneLocked(now, path, USAGE_KEEP_DAYS);
   });
-  if (path === usagePath()) noteUsage(row, now); // the automatic order (speech.rank.ts) mirrors the real ledger only
 }
 
 /** Rows at or after `sinceMs`, oldest first. */
@@ -89,7 +87,7 @@ export const lastRow = (rows: readonly UsageRow[], id: SpeechProviderId, role: S
 /** Totals per provider; providers without rows are left out. */
 export function summariseUsage(rows: readonly UsageRow[]): SpeechUsage {
   const providers: SpeechUsage["providers"] = [];
-  for (const id of providerIds()) {
+  for (const id of Object.keys(SPEECH_PROVIDERS) as SpeechProviderId[]) { // also the services that are gone: what they cost stays in the past months
     const mine = rows.filter((r) => r.id === id);
     if (!mine.length) continue;
     const ok = mine.filter((r) => r.ok);

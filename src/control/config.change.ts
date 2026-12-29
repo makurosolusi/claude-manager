@@ -8,7 +8,7 @@ import { type Config, loadConfig } from "../config/config.store.ts";
 import { hostCall, HostDownError } from "../host/host.client.ts";
 import { auditChange, type Caller } from "./control.caller.ts";
 import { runOp } from "./control.run.ts";
-import { findSetting, type Setting, SETTINGS } from "./config.settings.ts";
+import { findSetting, goneSetting, type Setting, SETTINGS } from "./config.settings.ts";
 import { findOp } from "./ops.catalog.ts";
 
 const EXIT_USAGE = 2;
@@ -18,6 +18,8 @@ const bad = (s: Setting, want: string) => new CliError(`${s.key}: expected ${wan
 export function settingOf(key: string | undefined): Setting {
   const s = key === undefined ? undefined : findSetting(key);
   if (s) return s;
+  const gone = key === undefined ? undefined : goneSetting(key);
+  if (gone) throw new CliError(gone, EXIT_USAGE);
   const last = key?.split(".").at(-1)?.toLowerCase() ?? "";
   const near = last ? SETTINGS.filter((x) => x.key.toLowerCase().includes(last)).map((x) => x.key) : [];
   throw new CliError(`${key === undefined ? "missing setting" : `no setting "${key}"`}${near.length ? `; close: ${near.join(", ")}` : ""}\nRun: claude-manager config list`, EXIT_USAGE);

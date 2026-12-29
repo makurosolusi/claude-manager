@@ -121,4 +121,14 @@ export const CONFIG_ELSEWHERE: Readonly<Record<string, string>> = {
   tiersPinned: "tiers.* keys above (tiers you picked a model for; latest removes one)",
 };
 
+/** Settings of the voice services that are no longer used, as an older config.json may still hold them: read by nobody, never rewritten. */
+const GONE_SETTINGS: ReadonlySet<string> = new Set([
+  "speech.auto", "speech.listen", "speech.speak", "speech.primary.listen", "speech.primary.speak", "speech.customOpen", "speech.live", "speech.monthlyCapUsd",
+  "speech.models.listen.openai", "speech.models.listen.openrouter", "speech.models.listen.server", "speech.models.speak.openai", "speech.models.speak.openrouter",
+  "speech.voices.openai", "speech.voices.openrouter", "speech.baseUrls.openai", "speech.baseUrls.openrouter", "voice.baseUrl", "voice.model",
+]);
+/** Why a setting that was here before is not any more; undefined for every other key. */
+export const goneSetting = (key: string): string | undefined =>
+  GONE_SETTINGS.has(key) ? `${key} is gone: this computer listens and speaks by itself, nothing to set.` : undefined;
+
 export const findSetting = (key: string): Setting | undefined => SETTINGS.find((s) => s.key === key);

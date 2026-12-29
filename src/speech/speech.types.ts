@@ -13,7 +13,7 @@ export type UseCounts = Record<UseFilter, number>;
 /** Why a provider call failed: picks the cooldown (speech.health.ts). */
 export type SpeechFail = "auth" | "billing" | "rate" | "server" | "network" | "timeout" | "input";
 
-/** A transcript. `notice` is set when the first provider in the list just changed state (shown once). */
+/** A transcript. `notice`: always null, kept for older tabs. */
 export interface Heard {
   text: string;
   via: SpeechProviderId;
@@ -27,6 +27,8 @@ export interface HeardFail {
   notice: string | null;
   /** The files of this computer are still on their way: nothing is wrong with the audio or a provider. */
   filesComing?: boolean;
+  /** This computer can never do it as things are: trying again changes nothing. */
+  cant?: SpeechCant;
 }
 
 /** One line of `<appDir>/speech/usage.jsonl`. Never the transcript, the spoken text or a key. */

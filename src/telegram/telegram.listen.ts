@@ -1,21 +1,15 @@
-import { type Config, loadConfigSync } from "../config/config.store.ts";
-import { managersSettings } from "../config/config.managers.ts";
-import { readVaultValue } from "../feedback/feedback.vault.ts";
+import { loadConfigSync } from "../config/config.store.ts";
 import type { LocalFiles } from "../speech/local/local.ready.ts";
-import { speechSettings } from "../speech/speech.config.ts";
+import { ownLang } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
-import { providerKey } from "../speech/speech.keys.ts";
 import { AUDIO_MAX_BYTES, AUDIO_MAX_SECONDS, localTimeoutMs, transcribe } from "../speech/speech.listen.ts";
-import { type ModelsDeps, providerModels } from "../speech/speech.models.fetch.ts";
-import { hasLang, pickFor } from "../speech/speech.pick.ts";
-import type { Heard, HeardFail, ModelPrice, SpeechProviderId } from "../speech/speech.types.ts";
+import type { Heard, HeardFail } from "../speech/speech.types.ts";
 import { appendUsage } from "../speech/speech.usage.ts";
 import { plainLang } from "../voice/voice.plain.ts";
-import { listenLang } from "./telegram.lang.ts";
 import type { TgApi, TgMessage } from "./telegram.types.ts";
 
 // A Telegram voice note becomes owner text: size and length are checked first, then the file is downloaded into memory
-// and handed to the speech providers (speech.listen.ts). The audio is never written anywhere; logs keep no transcript.
+// and written down by this computer (speech.listen.ts). The audio is never written anywhere; logs keep no transcript.
 
 /** Telegram sends voice notes as ogg/opus (`.oga`). */
 const VOICE_MIME = "audio/ogg";
@@ -36,13 +30,10 @@ export const SAY_VOICE = {
   fetch: "The voice note could not be downloaded; try again or type it.",
 } as const;
 
-/** Longest a voice note may take to be heard, all speech providers together. */
-export const LISTEN_TOTAL_MS = 90_000;
-/** Extra time for the download when this computer listens. */
+/** Extra time for the download. */
 const DOWNLOAD_MS = 10_000;
-/** The same for a note of `seconds` with `c`: where this computer can take part, never less than its own limit. */
-export const listenTotalMs = (seconds: number | undefined, c: Config = loadConfigSync()): number =>
-  speechSettings(c).listen.includes("local") && hasLang(c, "local", "listen", "") ? localTimeoutMs(seconds) + DOWNLOAD_MS : LISTEN_TOTAL_MS;
+/** Longest a voice note of `seconds` may take to be heard: this computer's own limit and the download. */
+export const listenTotalMs = (seconds: number | undefined): number => localTimeoutMs(seconds) + DOWNLOAD_MS;
 
 /** The owner's voice note as text, or one plain sentence why not. Never throws. */
 export async function listenVoice(m: TgMessage, d: ListenVoiceDeps): Promise<Listened> {
@@ -73,28 +64,8 @@ export async function listenVoice(m: TgMessage, d: ListenVoiceDeps): Promise<Lis
  */
 export const voiceOnWords = (transcript: string): string => (plainLang(transcript) === "id" ? "saya mau mode suara" : "voice mode");
 
-/**
- * The model and price provider `id` listens with: the owner's choice or the recommended one from its live list
- * (speech.pick.ts `pickFor`), the catalog's when the list can't be read or is empty; null skips the provider.
- */
-export async function listenModelOf(c: Config, id: SpeechProviderId, lang: string, key: string, o: Pick<ModelsDeps, "base" | "fetch" | "log"> = {}): Promise<{ model: string; price: ModelPrice | null; lang?: string } | null> {
-  const { models, list } = await providerModels(id, "listen", { config: c, key: () => key, ...o });
-  const p = pickFor(c, id, "listen", lang, list.state === "failed" || list.state === "no-address" || !models.length ? null : models);
-  return p ? { model: p.model, price: p.price, ...(p.lang ? { lang: p.lang } : {}) } : null;
-}
-
-/** The host's transcriber: speech.listen order and keys read fresh per note, one health record for the process, usage appended. `fetch`, `files`: tests. */
-export function hostTranscriber(log: (line: string) => void, { files, ...o }: Pick<ModelsDeps, "fetch"> & { files?: LocalFiles } = {}): Transcribe {
+/** The host's transcriber: the owner's language read fresh per note, one health record for the process, usage appended. `fetch`, `files`: tests. */
+export function hostTranscriber(log: (line: string) => void, o: { fetch?: typeof fetch; files?: LocalFiles } = {}): Transcribe {
   const health = new SpeechHealth();
-  return async (audio, mime, hint) => {
-    const c = loadConfigSync();
-    const order = speechSettings(c).listen;
-    const keys = new Map(await Promise.all(order.map(async (id) => [id, await providerKey(id, c, readVaultValue)] as const)));
-    const lang = listenLang(managersSettings(c).settings.ownerLanguage);
-    const say = (line: string) => log(`telegram: ${line}`);
-    return transcribe(audio, mime, hint, {
-      order, key: (id) => keys.get(id) ?? null, lang, health, fetch: o.fetch, files, usage: (row) => appendUsage(row), log: say,
-      model: (id, key) => listenModelOf(c, id, lang, key, { ...o, log: say }),
-    });
-  };
+  return (audio, mime, hint) => transcribe(audio, mime, hint, { lang: ownLang(loadConfigSync()), health, ...o, usage: (row) => appendUsage(row), log: (line) => log(`telegram: ${line}`) });
 }

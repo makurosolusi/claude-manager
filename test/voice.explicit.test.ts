@@ -1,15 +1,20 @@
-import { describe, expect, test } from "bun:test";
-import { VOICE_DEFAULTS, type VoiceSettings } from "../src/voice/voice.config.ts";
-import { EXPLICIT_PER_HOUR, genderOfMatch, NO_KEY_WHY, NO_TELEGRAM_WHY, SAMPLES_GAP_MS } from "../src/voice/voice.explicit.ts";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { SAY } from "../src/speech/speech.listen.ts";
+import { FALLBACK_VOICES, VOICE_DEFAULTS, type VoiceSettings } from "../src/voice/voice.config.ts";
+import { EXPLICIT_PER_HOUR, genderOfMatch, NO_TELEGRAM_WHY, SAMPLES_GAP_MS } from "../src/voice/voice.explicit.ts";
 import { startVoice } from "../src/voice/voice.host.ts";
 import type { BrowserClip } from "../src/voice/voice.types.ts";
+import { fakeFiles } from "./fixtures/speech/engine.fixture.ts";
+
+beforeEach(() => void (process.env.CM_LOCAL_SPEECH = "on"));
+afterEach(() => void (process.env.CM_LOCAL_SPEECH = "off"));
 
 const SECRET = "vault-value-123456";
 
 function rig(settings: Partial<VoiceSettings> = {}) {
   const r = {
     t: 1_000_000_000,
-    token: "tts-secret" as string | null,
+    token: "" as string | null,
     canPlay: true,
     locked: false as boolean | null,
     speech: [] as { input: string; voice: string }[],
@@ -21,15 +26,12 @@ function rig(settings: Partial<VoiceSettings> = {}) {
     modelRuns: 0,
     notes: [] as string[],
     noteWhy: null as string | null,
-    voices: [{ id: "F1", gender: "female" }, "F2", "M1", { id: "X9", gender: "male", description: "deep" }] as unknown[],
     /** Speech calls running now, the most at once, and an optional hold: the status a call answers once it settles. */
     inFlight: 0,
     maxInFlight: 0,
     hold: null as null | ((input: string) => Promise<number>),
   };
-  const fetchFake = (async (url: string, init: RequestInit) => {
-    if (url.endsWith("/audio/voices")) return Response.json({ voices: r.voices });
-    if (url.endsWith("/models")) return Response.json({ data: [{ id: "supertonic-3" }] });
+  const fetchFake = (async (_url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
     r.speech.push({ input: body.input, voice: body.voice });
     r.maxInFlight = Math.max(r.maxInFlight, ++r.inFlight);
@@ -41,7 +43,7 @@ function rig(settings: Partial<VoiceSettings> = {}) {
     }
   }) as unknown as typeof fetch;
   const host = startVoice({
-    settings: () => ({ ...VOICE_DEFAULTS, baseUrl: "http://127.0.0.1:9/v1", enabled: false, ...settings }),
+    settings: () => ({ ...VOICE_DEFAULTS, enabled: false, ...settings }),
     token: async () => r.token,
     lang: () => "id",
     quiet: () => true, // speech on request ignores quiet hours
@@ -58,6 +60,7 @@ function rig(settings: Partial<VoiceSettings> = {}) {
     volume: () => 0.5,
     timing: { retryMs: 0 },
     fetch: fetchFake,
+    speech: { builtIn: null, files: fakeFiles() },
     run: async () => (r.modelRuns++, { code: 1, stdout: "", stderr: "no model in tests" }),
     probe: async () => ({ hidIdleMs: 0, locked: r.locked, mediaAwake: false }),
     play: async () => void r.played++,
@@ -95,7 +98,7 @@ describe("speak", () => {
     expect(r.why).toContain("can play sound");
   });
 
-  test("telegram: one masked voice note, without the dashboard's key check; nothing plays here", async () => {
+  test("telegram: one masked voice note, which checks by itself whether this computer can speak; nothing plays here", async () => {
     const h = rig();
     h.token = null;
     await h.host.handlers["voice.seen"]({ visible: true, audio: true });
@@ -122,11 +125,11 @@ describe("speak", () => {
     expect(h.played).toBe(0);
   });
 
-  test("no speech key: not spoken, and the reason points to Settings, not a command", async () => {
+  test("nothing here can speak: not spoken, and the reason is one plain sentence", async () => {
     const h = rig();
     h.token = null;
-    expect(await h.x.speak("Halo.", "web")).toEqual({ spoken: false, where: null, why: NO_KEY_WHY });
-    expect(NO_KEY_WHY).toContain("Settings");
+    expect(await h.x.speak("Halo.", "web")).toEqual({ spoken: false, where: null, why: SAY.cantHere });
+    expect(await h.x.voices()).toEqual([]);
   });
 
   test(`at most ${EXPLICIT_PER_HOUR} per hour across the host`, async () => {
@@ -199,7 +202,7 @@ describe("openReply (streamed spoken replies)", () => {
   test("a failed chunk stops the rest of the turn but still sends the end frame", async () => {
     const h = rig();
     await tab(h);
-    h.ttsStatus = 401;
+    h.ttsStatus = 400;
     const s = h.x.openReply("web", "m1");
     s.say("Kalimat satu.");
     s.say("Kalimat dua.");
@@ -339,26 +342,25 @@ describe("openReply makes clips ahead (T-827)", () => {
 });
 
 describe("samples", () => {
-  test("numbered, one after another, gender from the server or the F/M prefix", async () => {
+  test("this computer's voices, numbered, one after another, gender from the F/M prefix", async () => {
     const h = rig();
     const r = await h.x.samples("web");
     expect(r.where).toBe("computer");
-    expect(r.samples.map((s) => [s.n, s.id, s.gender])).toEqual([[1, "F1", "female"], [2, "F2", "female"], [3, "M1", "male"], [4, "X9", "male"]]);
-    expect(r.samples[3]!.description).toBe("deep");
+    expect(r.samples.map((s) => [s.n, s.id, s.gender])).toEqual(FALLBACK_VOICES.map((id, i) => [i + 1, id, id.startsWith("F") ? "female" : "male"]));
     // On this computer each sample plays sentence by sentence: "Ini suara nomor N, ..." then the greeting.
-    expect(h.played).toBe(8);
-    expect(h.speech.map((s) => s.voice)).toEqual(["F1", "F1", "F2", "F2", "M1", "M1", "X9", "X9"]);
+    expect(h.played).toBe(20);
+    expect(h.speech.map((s) => s.voice)).toEqual(FALLBACK_VOICES.flatMap((id) => [id, id]));
     expect(h.speech[0]!.input).toBe("Ini suara nomor 1, perempuan.");
-    expect(h.speech[4]!.input).toBe("Ini suara nomor 3, laki-laki.");
+    expect(h.speech[10]!.input).toBe("Ini suara nomor 6, laki-laki.");
   });
 
   test("the match picks the gender only; one call per 30 seconds", async () => {
     const h = rig();
     const r = await h.x.samples("web", "contoh suara laki-laki yang berat");
-    expect(r.samples.map((s) => [s.n, s.id])).toEqual([[1, "M1"], [2, "X9"]]);
+    expect(r.samples.map((s) => [s.n, s.id])).toEqual([[1, "M1"], [2, "M2"], [3, "M3"], [4, "M4"], [5, "M5"]]);
     expect((await h.x.samples("web")).why).toContain("wait");
     h.t += SAMPLES_GAP_MS;
-    expect((await h.x.samples("web", "female")).samples.map((s) => s.id)).toEqual(["F1", "F2"]);
+    expect((await h.x.samples("web", "female")).samples.map((s) => s.id)).toEqual(["F1", "F2", "F3", "F4", "F5"]);
   });
 
   test("web samples go to the ready tab as clips, in order", async () => {
@@ -366,7 +368,7 @@ describe("samples", () => {
     await h.host.handlers["voice.seen"]({ visible: true, audio: true });
     const r = await h.x.samples("web", "perempuan");
     expect(r.where).toBe("browser");
-    expect(h.clips).toHaveLength(2);
+    expect(h.clips).toHaveLength(5);
     expect(h.clips[1]).toStartWith("Ini suara nomor 2");
   });
 

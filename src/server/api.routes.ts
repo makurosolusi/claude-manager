@@ -46,7 +46,6 @@ import { telegramRemotesModule } from "./telegram.remotes.api.ts";
 import { voiceModule } from "./voice.api.ts";
 import { speechModule } from "./speech.api.ts";
 import { speechModelsModule } from "./speech.models.api.ts";
-import { speechRealtimeModule } from "./speech.realtime.api.ts";
 import { speechUsageModule } from "./speech.usage.api.ts";
 import { speechWarmModule } from "./speech.warm.api.ts";
 import { feedbackModule } from "./feedback.api.ts";
@@ -195,9 +194,8 @@ export const API_MODULES: readonly ApiModule[] = ([
   telegramHistoryModule, // /api/telegram/messages (exact path) and /api/telegram/media/:file (own prefix, no overlap)
   telegramRemotesModule, // /api/telegram/remotes/{link,unlink} (exact paths)
   voiceModule, // /api/voice and /api/voice/{settings,test,seen} (exact paths)
-  speechModule, // /api/speech, /api/speech/{order,transcribe} (exact paths) and /api/speech/key/:id
-  speechModelsModule, // /api/speech/{models,choice,custom,try/listen,try/speak} (exact paths)
-  speechRealtimeModule, // /api/speech/try/realtime{,/check} (exact paths)
+  speechModule, // /api/speech, /api/speech/{files,transcribe} (exact paths) and /api/speech/key/:id
+  speechModelsModule, // /api/speech/{models,preview,try/listen,try/speak} (exact paths)
   speechWarmModule, // /api/speech/warm (exact path)
   feedbackModule, // /api/feedback and /api/feedback/{token,test,send,generate,remotes/apply} (exact paths)
   soundsModule, // /api/sounds and /api/sounds/{test,upload,adopt} (exact paths)

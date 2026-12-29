@@ -3,7 +3,6 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TELEGRAM_LABEL } from "../src/telegram/telegram.label.ts";
-import { VOICE_DEFAULTS } from "../src/voice/voice.config.ts";
 import type { Explicit } from "../src/voice/voice.explicit.ts";
 import { createVoiceReplies, FRESH_MS, REPLIES_IDLE_MS, type RepliesDeps, type VoiceReplies } from "../src/voice/voice.replies.ts";
 import type { VoiceModeEvent, VoiceScope } from "../src/voice/voice.types.ts";
@@ -46,7 +45,6 @@ function rig(over: Partial<RepliesDeps> = {}) {
   const make = () =>
     createVoiceReplies({
       explicit: () => explicit,
-      settings: () => VOICE_DEFAULTS,
       token: async () => r.token,
       quiet: () => r.quiet,
       known: (id) => id !== "gone",
@@ -81,18 +79,18 @@ describe("switching by the owner's words", () => {
     expect((await h.v.state()).web).toEqual({});
   });
 
-  test("with no speech key it still turns on, ready false, and says to add the key in Settings", async () => {
+  test("on a computer that can't speak it still turns on, ready false, and says so", async () => {
     const h = rig();
     h.token = null;
     h.v = h.make();
     await tick();
     const r = h.v.ownerText("m1", "voice mode", "web");
-    expect(r.line).toContain("Settings › Voice › Manager voice");
+    expect(r.line).toBe("Voice replies on, but this computer can't speak; the answers stay written.");
     expect(r.line).not.toMatch(/claude-manager|\brun\b/);
     const s = await h.v.state();
     expect(s.web.m1?.on).toBe(true);
     expect(s.ready).toBe(false);
-    expect(s.why).toContain("Settings");
+    expect(s.why).toContain("Voice can't run on this computer");
   });
 
   test("an ordinary message flips nothing", () => {

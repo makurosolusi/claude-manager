@@ -1,7 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Config } from "../src/config/config.store.ts";
 import { MODELS_CACHE_MAX, MODELS_FRESH_MS, MODELS_STALE_MS, type ModelsDeps, providerModels, resetModelCache } from "../src/speech/speech.models.fetch.ts";
-import type { SpeechProviderId } from "../src/speech/speech.types.ts";
 
 const fixture = (name: string): Promise<unknown> => Bun.file(`${import.meta.dir}/fixtures/speech/${name}.json`).json();
 const FIX: Record<string, unknown> = {
@@ -102,12 +101,9 @@ describe("providerModels", () => {
     expect(seen).toHaveLength(1);
   });
 
-  test("no key: OpenAI lists nothing and is not asked; Custom needs a key unless customOpen, then sends no header", async () => {
+  test("no key: OpenAI and Custom list nothing and are not asked", async () => {
     expect((await providerModels("openai", "speak", deps(null))).list.state).toBe("needs-key");
+    expect((await providerModels("server", "listen", deps(null, { customOpen: true }))).list.state).toBe("needs-key");
     expect(seen).toHaveLength(0);
-    expect((await providerModels("server", "listen", deps(null))).list.state).toBe("needs-key");
-    const open = await providerModels("server" as SpeechProviderId, "listen", deps(null, { customOpen: true }));
-    expect(open).toMatchObject({ list: { state: "ok" }, models: [{ id: "whisper-small" }] });
-    expect(seen.map((s) => s.auth)).toEqual([null]);
   });
 });

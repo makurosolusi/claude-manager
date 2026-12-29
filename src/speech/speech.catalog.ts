@@ -1,12 +1,10 @@
-import type { Config } from "../config/config.store.ts";
 import { SPEECH_KEY_OPENAI, SPEECH_KEY_OPENROUTER, SPEECH_KEY_RETIRED, TTS_TOKEN_SECRET } from "../secrets/secrets.speech.names.ts";
-import { localHere } from "./local/local.here.ts";
-import { providerAddress } from "./speech.address.ts";
+import type { Config } from "../config/config.store.ts";
+import { LOCAL_BASE, localHere } from "./local/local.here.ts";
 import type { OldKey, SpeechProviderId, SpeechRole } from "./speech.types.ts";
 
-// The built-in speech providers, in the order they are shown. `local` is the engine on this computer (src/speech/local); where it
-// can't run it is in no list. `server` is today's speech server (voice.baseUrl, voice.model, the tts-token key), so an existing
-// setup keeps working with nothing rewritten; all of them speak the same OpenAI-style API. Their addresses are in speech.address.ts.
+// The speech providers. Only `local`, the engine on this computer (src/speech/local), is ever used; where it can't run there is none.
+// The others are gone: their names are kept for past costs and for the keys that may still be saved.
 
 export interface ProviderSpec {
   id: SpeechProviderId;
@@ -54,20 +52,7 @@ export const SPEECH_PROVIDERS: Readonly<Record<SpeechProviderId, ProviderSpec>> 
 /** The providers there are on this computer. */
 export const providerIds = (): SpeechProviderId[] => Object.keys(SPEECH_PROVIDERS).filter(isProviderId);
 
-/** Listening models OpenRouter may list, best first (matched as the id's last part). */
-export const LISTEN_MODEL_PREFERENCE: readonly string[] = ["whisper-large-v3-turbo", "whisper-large-v3"];
-
-export const isProviderId = (v: unknown): v is SpeechProviderId => typeof v === "string" && Object.hasOwn(SPEECH_PROVIDERS, v) && (v !== "local" || localHere());
+export const isProviderId = (v: unknown): v is SpeechProviderId => v === "local" && localHere();
+/** Stage B: only for the modules it deletes (speech.probe.ts, speech.models.fetch.ts). No address but this computer's own. */
+export const providerBase = (id: SpeechProviderId, _c: Config): string => (id === "local" ? LOCAL_BASE : "");
 export const canDo = (id: SpeechProviderId, role: SpeechRole): boolean => isProviderId(id) && SPEECH_PROVIDERS[id].can.includes(role);
-
-/** The provider's API base without a trailing slash; "" when the saved address can't be used. */
-export const providerBase = (id: SpeechProviderId, c: Config): string => providerAddress(id, c).baseUrl;
-
-/** The best listening model of an OpenRouter model list, else `fallback`. */
-export function pickListenModel(ids: readonly string[], fallback: string): string {
-  for (const want of LISTEN_MODEL_PREFERENCE) {
-    const hit = ids.find((m) => m === want || m.endsWith(`/${want}`));
-    if (hit) return hit;
-  }
-  return fallback;
-}
