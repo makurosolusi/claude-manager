@@ -331,7 +331,7 @@ class Eyes {
       guard let e = Element(try ground(lines, window: front.frame, bundleId: front.bundleId, given: given?.e.el, under(snap, front))) else { throw changed }
       judged = Judged(hit: e.el, e: e, point: lines[0][0]); main = e
       at = lines[0][0]; secure = secure || e.secure
-      json["target"] = target(e, front, secure: secure)
+      json["target"] = try target(e, front, secure: secure)
       places = [rect(e.frame ?? .zero), rect(CGRect(origin: lines[0][0], size: .zero))]
       if crop, let crop = snap.whole.flatMap({ cropped($0.image, around: (e.frame ?? .zero).intersection($0.scene.area), point: lines[0][0], area: $0.scene.area) }) { json["crop"] = crop }
     } else if act.verb == .choose {
@@ -364,11 +364,11 @@ class Eyes {
       }
       judged = Judged(hit: hit.under, e: hit.e, point: hit.point, called: hit.called); main = hit.e
       at = hit.point; secure = secure || hit.secure
-      json["target"] = target(hit.e, front, secure: secure, called: hit.called); places.append(rect(hit.e.frame ?? .zero))
+      json["target"] = try target(hit.e, front, secure: secure, called: hit.called); places.append(rect(hit.e.frame ?? .zero))
       if let q = act.to {
         let drop = try find(q, snap, front)
         judged.drop = drop.e; to = drop.point; secure = secure || drop.secure
-        json["to"] = target(drop.e, front, secure: drop.secure, called: drop.called); places.append(rect(drop.e.frame ?? .zero))
+        json["to"] = try target(drop.e, front, secure: drop.secure, called: drop.called); places.append(rect(drop.e.frame ?? .zero))
       }
       if crop, let crop = snap.whole.flatMap({ cropped($0.image, around: (hit.e.frame ?? .zero).intersection($0.scene.area), point: hit.point, area: $0.scene.area) }) { json["crop"] = crop }
       // The full look right before the press must have found the same place, not only the same element.
@@ -380,7 +380,7 @@ class Eyes {
         guard act.chord?.isForWindow == true, isKeyWindow(front) else { throw Refused(.notFound, "Nothing in this window has the keyboard.") }
         judged.e = Element(front.window)
       }
-      json["target"] = focus.map { target($0, front, secure: secure) }
+      json["target"] = try focus.map { try target($0, front, secure: secure) }
         ?? ["role": "", "subrole": "", "name": "", "help": "", "row": [], "context": [front.title], "secure": secure, "trash": false]
       places.append(rect(focus?.frame ?? .zero))
     }
@@ -452,8 +452,7 @@ class Eyes {
       return
     }
     // The same element can get another name or place, as a button that turns from "Cancel" into "Delete".
-    guard let was = judged.e, let e = front.reading().read(was.el), near(e.frame ?? .zero, was.frame ?? .zero),
-          [e.role, e.subrole, e.title, e.about] == [was.role, was.subrole, was.title, was.about], judged.called.labelStands() else { throw changed }
+    guard let was = judged.e, let e = front.reading().read(was.el), near(e.frame ?? .zero, was.frame ?? .zero), judged.called.unchanged(e, since: was) else { throw changed }
     if let start, act.goal != nil {
       try noneOver(start, snap)
       let below = try hit(start)
@@ -633,10 +632,10 @@ class Eyes {
   }
 
   /// `Target` in desktop.types.ts.
-  private func target(_ e: Element, _ front: Front, secure: Bool, called: Called = Called()) -> Json {
+  private func target(_ e: Element, _ front: Front, secure: Bool, called: Called = Called()) throws -> Json {
     let finder = front.bundleId == "com.apple.finder" && ["trash", "bin", "tong sampah", "sampah"].contains(front.title.lowercased())
-    let own = e.called(), name = own.name.isEmpty && called.label != nil && called.labelStands() ? called.name : own.full, (row, context) = self.context(e.el, name, front)
-    var out: Json = ["role": e.role, "subrole": e.subrole, "name": name, "help": e.help, "row": row, "context": context, "secure": secure, "trash": e.trash || finder]
+    let name = try called.judged(e), (row, context) = self.context(e.el, name, front)
+    var out: Json = ["role": e.role, "subrole": e.subrole, "name": name, "help": called.help(e), "row": row, "context": context, "secure": secure, "trash": e.trash || finder]
     if front.zone != nil || front.owner?.bundleId == spotlightId, let id = axValue(e.el, kAXIdentifierAttribute) as? String, !id.isEmpty { out["id"] = clean(id) }
     return out
   }

@@ -4,7 +4,7 @@ import { cut, kindOf } from "../desktop/desktop.look.ts";
 import { orderStrokes } from "../desktop/desktop.order.ts";
 import { pathToStrokes } from "../desktop/desktop.path.ts";
 import { writeRead } from "../desktop/desktop.steps.ts";
-import type { Act, ActResult, Agent, DesktopStatus, DoneStep, Front, Kind, Middle, Named, NearBy, Node, On, Opens, Place, Point, ReadAnswer, Reason, Rect, Snap, Spot, Step, Zone } from "../desktop/desktop.types.ts";
+import type { Act, ActResult, Agent, DesktopStatus, DoneStep, For, Front, Kind, Middle, Named, NearBy, Node, On, Opens, Place, Point, ReadAnswer, Reason, Rect, Snap, Spot, Step, Zone } from "../desktop/desktop.types.ts";
 import { plainText, STAYED_TEXT, tidy, unsureText } from "../desktop/desktop.words.ts";
 import { FINDER_ID, SPOTLIGHT_ID } from "../desktop/desktop.zones.ts";
 import { type FoundApp, plainName } from "./desktop.apps.ts";
@@ -128,6 +128,8 @@ const LINE_MAX_MS = 57_000;
 const ACT_MS = 9_000, HELPER_EXTRA_MS = 1_000;
 const NO_END = "One of the two ends of the drag is not there. Look at both places with `desktop see --in`.";
 const MIXED_DRAG = "Give both ends of a drag by name, or both by number or pixel.";
+/** What the thing a step names has to take; a drag and a scroll go anywhere. */
+const FOR: Partial<Record<Act["verb"], For>> = { click: "press", hover: "press", fill: "fill", set: "set", pick: "pick", select: "text" };
 const DRAW_IN_PIXEL = "Draw in a name or an element number, or use at x,y,w,h.";
 const TOO_LONG = `The list took more than ${RUN_MAX_MS / 1000} s.`;
 
@@ -212,7 +214,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
   }
 
   /** Looks for it; `still`: without scrolling; `any`: for a wait only, its beginning or one of several will do. The window is asked for anew, a step before may have changed its page. */
-  async function find(job: Job, named: Named, { ms = FIND_MS, still = false, ...more }: { ms?: number; still?: boolean; to?: Named | Middle; toOn?: On; gone?: true; any?: true } = {}): Promise<Snap | Stopped> {
+  async function find(job: Job, named: Named, { ms = FIND_MS, still = false, ...more }: { ms?: number; still?: boolean; to?: Named | Middle; toOn?: On; for?: For; gone?: true; any?: true } = {}): Promise<Snap | Stopped> {
     let scroll = false;
     if (!still) {
       const got = await front(job.turn);
@@ -268,7 +270,8 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     const { turn, end } = job;
     // Two places that turn out to be one window: a drag as any other.
     if (end && !isSame(end, turn.on ?? { at: "window", pid: job.bound!.pid, windowId: job.bound!.windowId })) turn.end = end;
-    const got = await find(job, at, isNamed(to) || isMiddle(to) ? { to, ...(turn.end || isMiddle(to) ? { toOn: end } : {}) } : {});
+    const use = FOR[a.verb];
+    const got = await find(job, at, isNamed(to) || isMiddle(to) ? { to, ...(turn.end || isMiddle(to) ? { toOn: end } : {}) } : use ? { for: use } : {});
     if ("why" in got) return turn.end && "refused" in got.why && got.why.refused === "not-found" ? { ...got, why: { ...got.why, message: NO_END } } : got;
     const [first, second] = got.nodes;
     if (!first || (to && !second)) return { why: refusal("helper") };

@@ -3,8 +3,8 @@
 import AppKit
 
 extension Element {
-  init(fake el: AXUIElement, role: String, subrole: String, name: String, frame: CGRect, kids: [AXUIElement], enabled: Bool) {
-    self.el = el; self.role = role; self.subrole = subrole; title = name; about = ""; help = ""; hint = ""; self.frame = frame; self.kids = kids; trash = false; self.enabled = enabled
+  init(fake el: AXUIElement, role: String, subrole: String, name: String, frame: CGRect, kids: [AXUIElement], enabled: Bool, hint: String = "", help: String = "") {
+    self.el = el; self.role = role; self.subrole = subrole; title = name; about = ""; self.help = help; self.hint = hint; self.frame = frame; self.kids = kids; trash = false; self.enabled = enabled
   }
 }
 

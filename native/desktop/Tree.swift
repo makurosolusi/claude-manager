@@ -114,7 +114,7 @@ struct Element {
   func called(_ calls: ListingCalls = .macOS) -> Called {
     for s in [says(calls), windowButtons[subrole] ?? ""] where !s.isEmpty { return Called(name: s) }
     if let t = axElement(calls.value(el, kAXTitleUIElementAttribute)).flatMap(calls.read) { let s = t.isText ? t.label(by: calls) : t.title; if !s.isEmpty { return Called(name: s) } }
-    if !hint.isEmpty { return Called(name: hint) }
+    if !hint.isEmpty { return Called(name: hint, isHint: true) }
     if role == "AXCell" || role == kAXRowRole {
       let names = rowNames(rowTexts(calls)).map { clean($0) }
       return Called(name: names.first ?? "", also: Array(names.dropFirst()))

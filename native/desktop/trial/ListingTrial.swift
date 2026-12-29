@@ -11,7 +11,7 @@ func gather(_ roots: [Root], _ named: [Named], read: @escaping (AXUIElement) -> 
 
 private final class Tree {
   enum Engine { case chrome, webKit, none }
-  struct Node { var role: String, subrole: String, name: String, frame: CGRect, up: Int?, kids: [Int] = [], moves = false, values: [String: AnyObject] = [:] }
+  struct Node { var role: String, subrole: String, name: String, frame: CGRect, up: Int?, kids: [Int] = [], moves = false, values: [String: AnyObject] = [:], hint = "" }
   private static let base: pid_t = 20_000_000 // above every real one
   static let program = base - 1, view = CGRect(x: 0, y: 0, width: 800, height: 600)
   var nodes: [Node] = [], engine = Engine.none, scrolled = 0.0, readUs: UInt32 = 0, scrolls = false
@@ -54,7 +54,7 @@ private final class Tree {
       reads += 1
       if readUs > 0 { usleep(readUs) }
       let n = nodes[i]
-      return Element(fake: el, role: n.role, subrole: n.subrole, name: n.name, frame: frame(i), kids: n.kids.map(self.el), enabled: true)
+      return Element(fake: el, role: n.role, subrole: n.subrole, name: n.name, frame: frame(i), kids: n.kids.map(self.el), enabled: true, hint: n.hint)
     }, value: { [self] el, name in
       guard let i = at(el) else { return axPid(el) == Self.program && name == kAXWindowsAttribute ? [self.el(0)] as CFArray : nil }
       if name == kAXParentAttribute { return nodes[i].up.map(self.el) }
@@ -110,12 +110,12 @@ private struct TreeSight: Sight {
 }
 
 private struct Answer { let hit: Seen?, refused: Refused?, took: UInt64 }
-private func find(_ name: String, kind: String? = "button", in sight: TreeSight, asked: UInt64? = nil, scroll: Bool = true) -> Answer {
-  var named: Json = ["name": name]
-  named["kind"] = kind
+private func find(_ name: String, kind: String? = "button", in sight: TreeSight, asked: UInt64? = nil, scroll: Bool = true, use: String? = nil) -> Answer {
+  var named: Json = ["name": name], wish: Json = ["wait": 0, "scroll": scroll]
+  named["kind"] = kind; wish["named"] = named; wish["for"] = use
   let from = nowNs()
   do {
-    let hit = try searchWhole(try Wish(["named": named, "wait": 0, "scroll": scroll]), sight, asked: { _ in asked }) {}?.hits.first
+    let hit = try searchWhole(try Wish(wish), sight, asked: { _ in asked }) {}?.hits.first
     return Answer(hit: hit, refused: nil, took: nowNs() - from)
   } catch { return Answer(hit: nil, refused: error as? Refused, took: nowNs() - from) }
 }
@@ -157,7 +157,7 @@ private func said(_ n: Nodes) -> [String] { (n.controls + n.labels).map { "\($0.
 /// Names as a person reads them: labels beside controls, and the texts of a row.
 private func labelTest(_ out: inout Json) {
   func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat = 60, _ h: CGFloat = 20) -> CGRect { CGRect(x: x, y: y, width: w, height: h) }
-  func hit(_ tree: Tree, _ name: String, _ i: Int, kind: String? = nil) -> Bool { find(name, kind: kind, in: tree).hit.map { CFEqual($0.el, tree.el(i)) } == true }
+  func hit(_ tree: Tree, _ name: String, _ i: Int, kind: String? = nil, use: String? = nil) -> Bool { find(name, kind: kind, in: TreeSight(tree: tree), use: use).hit.map { CFEqual($0.el, tree.el(i)) } == true }
   /// The names a look gives to what has this role.
   func looks(_ tree: Tree, _ role: String) -> [String] { let n = tree.nodes(tree.calls); return (n.controls + n.labels).filter { $0.e.role == role }.map(\.name) }
   do {
@@ -211,6 +211,14 @@ private func labelTest(_ out: inout Json) {
     out["label 9: a row with a picture answers to both names"] = hit(tree, "Row 7", row, kind: "row") && hit(tree, "Document Row 7", row, kind: "row") && looks(tree, "AXRow") == ["Row 7"]
     tree.add("AXStaticText", "12 KB", box(150, 0), in: cell)
     out["label 9: a row answers to its first text"] = hit(tree, "Row 7", row, kind: "row") && looks(tree, "AXRow") == ["Row 7 12 KB"]
+    // For `pick` the row is read attribute by attribute.
+    let file = tree.add("AXRow", "", box(0, 40, 300), in: table), icon = tree.add("AXImage", "Folder", box(0, 40, 20), in: file, values: [kAXTitleAttribute: "Folder" as CFString])
+    for (i, s) in ["Report", "3 MB"].enumerated() { tree.add("AXStaticText", "", box(30 + CGFloat(i) * 80, 40), in: file, values: [kAXValueAttribute: s as CFString]) }
+    func same(_ names: [String]) -> Bool { tree.calls.read(tree.el(file))!.called(tree.calls).all == names && Control(el: tree.el(table), read: tree.calls.value).names(tree.el(file)) == names }
+    let both = same(["Report 3 MB", "Folder Report 3 MB", "Report"])
+    for i in tree.nodes[file].kids where i != icon { tree.nodes[i].values = [:] }
+    out["label 9: a row with a picture has the same names for a find and a pick"] = both && same(["Folder"])
+    tree.nodes[table].kids.removeLast()
     let twin = tree.add("AXRow", "", box(0, 20, 300), in: table)
     tree.add("AXStaticText", "Row 7", box(30, 20, 100), in: twin)
     out["label 9: two rows of one name"] = find("Row 7", kind: "row", in: tree).refused?.code == .ambiguous
@@ -229,6 +237,91 @@ private func labelTest(_ out: inout Json) {
     tree.reads = 0
     // The window, the table, 21 rows with a text each, and three more; then the field and its label once more before it counts.
     out["label 12: a list of 3,000 rows is not read for a label"] = there && reads == 47 + 2 && hit(tree, "Cancel", tree.nodes[0].kids[1]) && tree.reads == 47
+  }
+  do {
+    let tree = Tree(), text = tree.add("AXStaticText", "Email", box(10, 10)), field = tree.add("AXTextField", "", box(80, 10, 120)), hint = "name@example.com"
+    tree.nodes[field].hint = hint
+    let seen = find("Email", kind: nil, in: tree).hit!, was = tree.calls.read(tree.el(field))!
+    func now() -> Element { tree.calls.read(tree.el(field))! }
+    out["hint 5: named by its label, found by both"] = seen.name == "Email" && hit(tree, "Email", field) && hit(tree, hint, field) && looks(tree, "AXTextField") == ["Email"]
+    out["rules 5: they get the borrowed name"] = try! seen.called.judged(now(), tree.calls) == "Email"
+    tree.nodes[field].hint = ""
+    out["hint 6: with a text in it still the same"] = hit(tree, "Email", field) && seen.called.stands(now(), tree.calls) && seen.called.unchanged(now(), since: was, tree.calls) && (try? seen.called.judged(now(), tree.calls)) == "Email"
+    tree.nodes[text].name = "Delete account"
+    var refused: Reason?
+    do { _ = try seen.called.judged(now(), tree.calls) } catch { refused = (error as? Refused)?.code }
+    out["label 10: a label that changes between the look and the press"] = refused == .changed && !seen.called.stands(now(), tree.calls) && !seen.called.unchanged(now(), since: was, tree.calls)
+    tree.nodes[text].name = "Email"; tree.nodes[field].name = "Own"; tree.nodes[field].hint = hint
+    out["hint 5: its own name wins"] = looks(tree, "AXTextField") == ["Own"] && !seen.called.stands(now(), tree.calls) && (try? seen.called.judged(now(), tree.calls)) == "Own"
+    tree.nodes[field].name = ""
+    let other = tree.add("AXTextField", "", box(80, 300, 120))
+    tree.nodes[other].hint = hint
+    out["hint 5: two fields with one placeholder, one of them labelled"] = find(hint, kind: nil, in: tree).refused?.code == .ambiguous
+  }
+  do {
+    let tree = Tree(), field = tree.add("AXTextField", "", box(80, 10, 120))
+    tree.nodes[field].hint = "Search"
+    let seen = find("Search", kind: nil, in: tree).hit, now = tree.calls.read(tree.el(field))!
+    out["hint 7: without a label the placeholder is its name"] = hit(tree, "Search", field) && looks(tree, "AXTextField") == ["Search"] && seen?.called.stands(now, tree.calls) == true && (try? seen?.called.judged(now, tree.calls)) == "Search"
+  }
+  do {
+    let tree = Tree(), text = tree.add("AXStaticText", "Number", box(10, 10)), label = Called(name: "Number", also: ["Card number"], label: tree.el(text))
+    /// The name and help the rules get.
+    func rules(_ called: Called, hint: String, help: String = "") -> [String]? {
+      let e = Element(fake: tree.el(99), role: "AXTextField", subrole: "", name: "", frame: box(80, 10), kids: [], enabled: true, hint: hint, help: help)
+      return (try? called.judged(e, tree.calls)).map { [$0, called.help(e)] }
+    }
+    out["rules 5: they get the label and the placeholder, each once"] = rules(label, hint: "Card number") == ["Number", "Card number"] && rules(label, hint: "Card number", help: "16 digits") == ["Number", "16 digits · Card number"]
+      && rules(Called(), hint: "Card number", help: "16 digits") == ["Card number", "16 digits"] && rules(label, hint: "", help: "16 digits") == ["Number", "16 digits"] && rules(label, hint: "") == ["Number", ""]
+  }
+
+  // What the step does with it.
+  do {
+    let tree = Tree()
+    tree.add("AXStaticText", "Date", box(10, 10)); let date = tree.add("AXDateTimeArea", "", box(80, 10, 120))
+    out["for 1: a date beside its label"] = hit(tree, "Date", date, use: "set") && hit(tree, "Date", date, use: "press")
+  }
+  do {
+    let tree = Tree(), text = tree.add("AXStaticText", "Files", box(10, 10)), table = tree.add("AXTable", "", box(10, 35, 300, 200))
+    out["for 2: pick takes the table, a click the text"] = hit(tree, "Files", table, use: "pick") && find("Files", kind: nil, in: TreeSight(tree: tree), use: "pick").hit?.name == "Files" && hit(tree, "Files", text, use: "press") && hit(tree, "Files", text)
+    tree.nodes[table].name = "Files"
+    out["for 2: a table is there for pick and text only"] = ["press", "fill", "set", nil].allSatisfy { hit(tree, "Files", text, use: $0) } && hit(tree, "Files", table, use: "pick") && hit(tree, "Files", text, use: "text")
+    tree.nodes[text].name = "Other"
+    out["for 2: only the table has the name"] = hit(tree, "Files", table, use: "text") && ["press", "fill", "set", nil].allSatisfy { find("Files", kind: nil, in: TreeSight(tree: tree), use: $0).refused?.code == .notFound }
+    tree.add("AXOutline", "Files", box(350, 35, 300, 200))
+    out["for 2: two tables of one name"] = find("Files", kind: nil, in: TreeSight(tree: tree), use: "pick").refused?.code == .ambiguous
+  }
+  for engine in [Tree.Engine.chrome, .webKit] {
+    let (tree, _) = page(engine, 60) { tree, area in
+      let group = tree.add("AXGroup", "", box(0, 1_000, 400, 40), in: area)
+      tree.add("AXStaticText", "Amount", box(10, 1_010), in: group); tree.add("AXTextField", "", box(80, 1_010), in: group)
+      tree.add("AXTextField", "Note", box(80, 1_050), in: area)
+    }
+    let field = tree.nodes.firstIndex { $0.role == "AXTextField" }!, note = field + 1, all = [Root(el: tree.el(0), clip: .infinite, first: false)]
+    tree.scrolls = true
+    out["for 3 \(engine): a field scrolled away with its label"] = hit(tree, "Amount", field, use: "fill") && tree.done == ["AXScrollToVisible"]
+    out["for 3 \(engine): the same in view"] = hit(tree, "Amount", field, use: "fill")
+    func reads(_ v: Json, _ name: String) -> Int {
+      tree.reads = 0
+      _ = try! gathered(all, try! Wish(v.merging(["named": ["name": name], "wait": 0, "scroll": true]) { $1 }).named, whole: true, tree.calls) {}
+      return tree.reads
+    }
+    let once = reads([:], "Note")
+    out["for 3 \(engine): what is found by its name is read once"] = reads(["for": "fill"], "Note") == once && reads(["for": "press"], "Amount") == reads([:], "Amount") && reads(["for": "fill"], "Amount") > 2 * once
+    out["for 3 \(engine): and it is that field"] = hit(tree, "Note", note, use: "fill")
+  }
+  do {
+    let tree = Tree(), button = tree.add("AXButton", "Search", box(10, 10)), field = tree.add("AXTextField", "Search", box(80, 10))
+    out["for 4: a button and a field of one name"] = ["fill", "set", "text"].allSatisfy { hit(tree, "Search", field, use: $0) } && find("Search", kind: nil, in: TreeSight(tree: tree), use: "press").refused?.code == .ambiguous
+    tree.add("AXTextField", "Search", box(80, 60))
+    out["for 4: two that can take it"] = find("Search", kind: nil, in: TreeSight(tree: tree), use: "fill").refused?.code == .ambiguous
+    out["for 8: none can take it, so all stay"] = hit(tree, "Search", button, kind: "button", use: "set") && find("Search", kind: nil, in: TreeSight(tree: tree), use: "pick").refused?.code == .ambiguous
+  }
+  do {
+    let (tree, list) = panel("AXTable", answers: kAXVisibleRowsAttribute, 3_000)
+    tree.nodes[list].values[kAXRowsAttribute] = tree.els(0..<3_000, in: list)
+    tree.add("AXStaticText", "Total", box(400, 550)); let field = tree.add("AXTextField", "", box(470, 550))
+    out["for 11: a list of 3,000 rows takes as many reads as before"] = hit(tree, "Total", field, use: "fill") && tree.reads == 47 + 2
   }
 
   // The places alone.

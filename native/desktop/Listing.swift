@@ -158,7 +158,7 @@ struct Nodes {
       }
       return controls.count < max
     }
-    func labelled(_ n: Node) -> Node { n.name.isEmpty ? listing.labels.name(for: n.e, listing.calls).map { Node(e: n.e, called: $0) } ?? n : n }
+    func labelled(_ n: Node) -> Node { n.called.isOwn ? n : listing.labels.name(for: n.e, listing.calls).map { Node(e: n.e, called: $0) } ?? n }
     controls = controls.map(labelled)
     labels = lists.map(labelled).filter { !$0.name.isEmpty } + labels
     whole = all && !left && controls.count + labels.count <= max

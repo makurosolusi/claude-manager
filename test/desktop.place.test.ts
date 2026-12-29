@@ -461,7 +461,7 @@ test("14: a list without anything new asks the helper for what it always did, an
   const m = mac([MAIL]);
   await m.r.broker.agent({ agent: A, do: "run", steps: old });
   const sent = m.r.rig.calls.filter((c) => ["front", "settle", "find", "probe", "act"].includes(c.m));
-  expect(new Set(sent.flatMap((c) => Object.keys(c.fields)))).toEqual(new Set(["named", "wait", "scroll", "pid", "act", "expect", "max", "any"]));
+  expect(new Set(sent.flatMap((c) => Object.keys(c.fields)))).toEqual(new Set(["named", "for", "wait", "scroll", "pid", "act", "expect", "max", "any"]));
   expect(m.r.rig.count("place")).toBe(0);
   for (const line of [`click "Save" in "Letter"`, `key cmd+s in dock`, "window left", "window front"]) expect(withNeeds(steps(line))[0]).toMatchObject({ do: "needs", v: 2 });
 });

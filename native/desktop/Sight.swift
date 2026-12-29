@@ -144,7 +144,7 @@ func gather(_ roots: [Root], _ names: [Named], limit: Int = findLimit, ms: UInt6
   /// A page that was asked for names told only some of its controls: which label is whose is not sure then.
   func named() -> [Seen] {
     if listing.byName { return seen }
-    for (i, e) in needy { if let by = listing.labels.name(for: e, listing.calls) { seen[i].name = by.name; seen[i].label = by.label } }
+    for (i, e) in needy { if let by = listing.labels.name(for: e, listing.calls) { seen[i].name = by.name; seen[i].also = by.also; seen[i].label = by.label } }
     return seen
   }
   while at < queue.count || !later.isEmpty {
@@ -162,7 +162,7 @@ func gather(_ roots: [Root], _ names: [Named], limit: Int = findLimit, ms: UInt6
     if !away { listing.labels.saw(e) }
     if !away, f.width > 1, f.height > 1, names.contains(where: { $0.fits(e.role, e.subrole) }) {
       let called = e.called(listing.calls)
-      if called.name.isEmpty && borrows(e.role, e.subrole) { needy.append((seen.count, e)) }
+      if !called.isOwn && borrows(e.role, e.subrole) { needy.append((seen.count, e)) }
       seen.append(Seen(el: e.el, role: e.role, subrole: e.subrole, name: called.name, frame: f, secure: e.secure, enabled: e.enabled, on: e.on, inside: next.inside, first: next.first, lacks: listing.lacksState(e), also: called.also))
       next.inside = seen.count - 1
     }
@@ -182,8 +182,10 @@ func openMenu(_ pid: pid_t? = nil) -> AXUIElement? { focused(pid).map { ancestor
 /// `whole`: also what is scrolled away. A page is asked for the names themselves then.
 func gathered(_ roots: [Root], _ named: [Named], whole: Bool, _ calls: ListingCalls = .macOS, check: () throws -> Void) throws -> (seen: [Seen], complete: Bool, page: Bool) {
   let listing = Listing(whole ? .named(named.map(\.name)) : .inView, calls), got = try gather(roots, named, listing: listing, check: check)
+  /// Nothing, or only things the step cannot take: the one it can may have its name from a label.
+  func missing(_ n: Named) -> Bool { !matches(n, got.seen).contains { n.use?.takes($0.role) != false } }
   // A name can be made of several texts, or have other spaces: the page's own search does not find that.
-  if listing.byName && !named.allSatisfy({ !matches($0, got.seen).isEmpty }) {
+  if listing.byName && named.contains(where: missing) {
     let all = try gather(roots, named, listing: Listing(.named([]), calls), check: check)
     return (all.seen, all.complete, listing.sawPage)
   }

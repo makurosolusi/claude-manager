@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { HelperError } from "../src/desktop/desktop.client.ts";
+import { withNeeds } from "../src/desktop/desktop.controls.ts";
 import { parseSteps } from "../src/desktop/desktop.steps.ts";
 import type { Step } from "../src/desktop/desktop.types.ts";
+import { A, makeRig } from "./desktop.rig.ts";
 
 const noFile = () => {
   throw new Error("no such file");
@@ -23,6 +26,23 @@ const act = (text: string, snap?: string) => {
   return step.act;
 };
 const at = (text: string, snap?: string) => (act(text, snap) as { at: unknown }).at;
+
+test("the helper is told what a step does with what it names; a drag, draw, scroll and wait say nothing", async () => {
+  const r = makeRig();
+  r.rig.on.hello = () => ({ version: "1", grants: { ax: true, screen: true }, speaks: 2 });
+  r.rig.on.front = async () => ({ front: { pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", windowId: 1 } });
+  r.rig.on.find = async () => { throw new HelperError("not-found", "none"); };
+  const lines = { 'click "A"': "press", 'right "A"': "press", 'check "A"': "press", 'hover "A"': "press", 'fill "A" "b"': "fill", 'set "A" 7': "set", 'pick "A" "b"': "pick", 'select "A" "b"': "text", 'caret "A" before "b"': "text",
+    'drag "A" to "B"': undefined, 'draw "M0 0L9 9" in "A"': undefined, 'scroll "A" 0,30': undefined, 'wait "A"': undefined };
+  for (const [line, use] of Object.entries(lines)) {
+    const before = r.rig.calls.length, going = r.broker.agent({ agent: A, do: "run", steps: withNeeds(steps(line)) });
+    await r.rig.advance(12_000);
+    await going;
+    const asked = r.rig.calls.slice(before).filter((c) => c.m === "find").map((c) => c.fields);
+    expect([line, asked.length > 0, asked.map((f) => f.for ?? null)]).toEqual([line, true, asked.map(() => use ?? null)]);
+    if (!use) for (const fields of asked) expect(fields).not.toHaveProperty("for");
+  }
+});
 
 describe("parseSteps", () => {
   test("the example of the plan", () => {

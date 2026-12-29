@@ -32,25 +32,41 @@ func rowNames(_ words: [RowWords]) -> [String] {
 
 // MARK: a name, and whether it still stands
 
-struct Called: Equatable {
-  /// `also`: what else a row answers to. `label`: the text beside it that `name` was borrowed from.
-  var name = "", also: [String] = [], label: AXUIElement?
+struct Called {
+  /// `also`: what else it answers to. `label`: the text beside it that `name` was borrowed from. `isHint`: the name is only the placeholder.
+  var name = "", also: [String] = [], label: AXUIElement?, isHint = false
   var all: [String] { [name] + also }
-  /// For the rules: nothing is left out, not even what a picture says.
+  /// A name that no label beside it replaces.
+  var isOwn: Bool { !name.isEmpty && !isHint }
+  /// Nothing is left out, not even what a picture says.
   var full: String { all.max { $0.count < $1.count }! }
 
   /// Still the same: for a borrowed name, the control has none of its own yet and the label says the same.
+  /// The placeholder does not count then: it may be gone once a text is in the field.
   func stands(_ e: Element, _ calls: ListingCalls = .macOS) -> Bool {
     let now = e.called(calls)
-    return label == nil ? now == self : now.name.isEmpty && labelStands(calls)
+    return label == nil ? now.all == all : !now.isOwn && labelStands(calls)
   }
   func labelStands(_ calls: ListingCalls = .macOS) -> Bool { label.map { calls.read($0)?.says(calls) == name } ?? true }
+  /// Right before a press: `e` and its label say what `was` and its label said.
+  func unchanged(_ e: Element, since was: Element, _ calls: ListingCalls = .macOS) -> Bool {
+    [e.role, e.subrole, e.title, e.about] == [was.role, was.subrole, was.title, was.about] && labelStands(calls)
+  }
+  /// The name for the rules, as it is now: never an older one, and none that the label no longer says.
+  func judged(_ e: Element, _ calls: ListingCalls = .macOS) throws -> String {
+    let now = e.called(calls)
+    guard label != nil, !now.isOwn else { return now.full }
+    guard labelStands(calls) else { throw changed }
+    return name
+  }
+  /// The help for the rules, with the placeholder that a label took the place of: "Number" may be a "Card number".
+  func help(_ e: Element) -> String { (label == nil ? [e.help] : [e.help, e.hint]).filter { !$0.isEmpty }.joined(separator: " · ") }
 }
 
 // MARK: the label beside a control
 
-private let ticks: Set<String> = [kAXCheckBoxRole, "AXSwitch", kAXRadioButtonRole]
-private let borrowers = fieldRoles.union(dateRoles).union(numberRoles).union(listRoles).union(ticks).union([kAXPopUpButtonRole])
+let tickRoles: Set<String> = [kAXCheckBoxRole, "AXSwitch", kAXRadioButtonRole]
+private let borrowers = fieldRoles.union(dateRoles).union(numberRoles).union(listRoles).union(tickRoles).union([kAXPopUpButtonRole])
 /// Never a button, link, picture or cell: one of these without a name is a question for the owner.
 func borrows(_ role: String, _ subrole: String) -> Bool { borrowers.contains(role) && subrole != "AXTabButton" }
 
@@ -154,7 +170,7 @@ final class Labels {
     let list = listRoles.contains(e.role)
     guard e.isText || list || isControl(e.role), let f = e.frame, f.width > 1, f.height > 1, at[e.el] == nil else { return }
     // A tick with a title has its label in itself. A field with one still stands beside the label a person reads.
-    let tick = ticks.contains(e.role), full = tick && !(e.title.isEmpty && e.about.isEmpty)
+    let tick = tickRoles.contains(e.role), full = tick && !(e.title.isEmpty && e.about.isEmpty)
     var thing = Thing(frame: f, isText: e.isText, borrows: borrows(e.role, e.subrole) && !full, tick: tick, list: list, scope: scope[e.el], run: e.role == kAXIncrementorRole ? run[e.el] : nil)
     // What fills a scroll area is as large as that shows of it, and its label stands outside.
     if let s = thing.scope, list || e.role == kAXTextAreaRole, f.width >= 0.8 * scopes[s].frame.width, f.height >= 0.8 * scopes[s].frame.height {
@@ -162,10 +178,10 @@ final class Labels {
     }
     at[e.el] = things.count; things.append(thing); seen.append(e)
   }
-  /// The name of the label beside it; nil when none is surely its own.
+  /// The name of the label beside it, for one without a name of its own; nil when none is surely its own. It still answers to its placeholder.
   func name(for e: Element, _ calls: ListingCalls) -> Called? {
     guard borrows(e.role, e.subrole), let i = at[e.el], let t = given[i] else { return nil }
     let words = seen[t].says(calls)
-    return words.isEmpty ? nil : Called(name: words, label: seen[t].el)
+    return words.isEmpty ? nil : Called(name: words, also: e.hint.isEmpty ? [] : [e.hint], label: seen[t].el)
   }
 }

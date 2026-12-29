@@ -11,8 +11,20 @@ private let kindRoles: [Kind: Set<String>] = [
 extension Kind {
   func fits(_ role: String, _ subrole: String) -> Bool { kindRoles[self]!.contains(role) || (self == .tab && role == kAXRadioButtonRole && subrole == "AXTabButton") }
 }
+private let controlRoles = pressable.union(fieldRoles).union(dateRoles)
 /// Controls and fields: without a kind they come before texts, so a label never makes its own field ambiguous.
-func isControl(_ role: String) -> Bool { pressable.contains(role) || fieldRoles.contains(role) || dateRoles.contains(role) }
+func isControl(_ role: String) -> Bool { controlRoles.contains(role) }
+
+/// What the step does with the thing it names: `For` in src/desktop/desktop.types.ts.
+enum Use: String, CaseIterable { case press, fill, set, pick, text }
+/// What can take it, the best first.
+private let takers: [Use: [Set<String>]] = [
+  .press: [controlRoles.union(kindRoles[.row]!), kindRoles[.text]!], .fill: [fieldRoles], .set: [fieldRoles.union(dateRoles).union(numberRoles).union(tickRoles)],
+  .pick: [listRoles.union(popUpRoles).union([kAXComboBoxRole])], .text: [fieldRoles.union(kindRoles[.text]!), listRoles],
+]
+extension Use {
+  func takes(_ role: String) -> Bool { takers[self]!.contains { $0.contains(role) } }
+}
 
 /// How names are compared: without regard to case, outer spaces, runs of spaces and a closing `:`, `*` or `…`.
 func plainName(_ s: String) -> String {
@@ -25,6 +37,8 @@ func plainName(_ s: String) -> String {
 /// `Named` in src/desktop/desktop.types.ts.
 struct Named {
   let name: String, kind: Kind?, nth: Int?, starts: Bool
+  /// Set by `Wish`: what can take the step goes first.
+  var use: Use?
   init(_ v: Any?) throws {
     guard let v = v as? Json, let raw = v["name"] as? String, raw.count <= 200 else { throw bad("A target needs a name of at most 200 characters.") }
     name = plainName(clean(raw))
@@ -36,7 +50,10 @@ struct Named {
     starts = boolean(v["starts"]) ?? false
     if v["starts"] != nil && boolean(v["starts"]) == nil { throw bad("starts is true or false.") }
   }
-  func fits(_ role: String, _ subrole: String) -> Bool { kind?.fits(role, subrole) ?? (isControl(role) || [.row, .image, .text].contains { (k: Kind) in k.fits(role, subrole) }) }
+  /// A list only for a step that can take one.
+  func fits(_ role: String, _ subrole: String) -> Bool {
+    kind?.fits(role, subrole) ?? (isControl(role) || [.row, .image, .text].contains { (k: Kind) in k.fits(role, subrole) } || (listRoles.contains(role) && use?.takes(role) == true))
+  }
 }
 
 /// What one `find` asks for: one place, or both ends of a drag.
@@ -44,7 +61,12 @@ struct Wish {
   /// `any`: only whether it is there counts, so one of several is enough and a beginning will do.
   let named: [Named], wait: Int, scroll: Bool, gone: Bool, any: Bool, pid: Int?
   init(_ v: Json) throws {
-    named = try [Named(v["named"])] + (v["to"] == nil ? [] : [Named(v["to"])])
+    var one = try Named(v["named"])
+    if let given = v["for"] {
+      guard let use = (given as? String).flatMap(Use.init) else { throw bad("for is \(Use.allCases.map(\.rawValue).joined(separator: ", ")).") }
+      one.use = use
+    }
+    named = try [one] + (v["to"] == nil ? [] : [Named(v["to"])])
     guard let wait = integer(v["wait"]), (0...2_500).contains(wait) else { throw bad("wait is 0 to 2500 milliseconds.") }
     guard let scroll = boolean(v["scroll"]) else { throw bad("scroll is true or false.") }
     guard v["gone"] == nil || boolean(v["gone"]) != nil, v["pid"] == nil || integer(v["pid"]) != nil else { throw bad("gone is true or false, pid a number.") }
@@ -76,14 +98,23 @@ struct Whereabouts { let pid: pid_t, windowId: CGWindowID, frame: CGRect, bundle
 /// `page`: a web page lies in it.
 struct Round { let place: Whereabouts, seen: [Seen], complete: Bool; var page = false }
 
-/// Those with this name, never with a part of it. An open menu or sheet goes first, then the whole name, then controls, then a name of its own.
+/// Those with this name, never with a part of it. An open menu or sheet goes first, then what can take the step, then the whole name, then controls, then a name of its own.
 func matches(_ n: Named, _ all: [Seen]) -> [Seen] {
-  func names(_ s: Seen, whole: Bool) -> Bool { s.plain.contains { whole ? $0 == n.name : $0.hasPrefix(n.name) } }
-  var fit = all.indices.filter { n.fits(all[$0].role, all[$0].subrole) && names(all[$0], whole: !n.starts) }
-  for goesFirst in [{ all[$0].first }, { !n.starts || names(all[$0], whole: true) }, { n.kind != nil || isControl(all[$0].role) }, { all[$0].label == nil }] as [(Int) -> Bool] {
-    let better = fit.filter(goesFirst)
+  func names(_ said: [String], whole: Bool) -> Bool { said.contains { whole ? $0 == n.name : $0.hasPrefix(n.name) } }
+  /// Its placeholder is a name of its own, also beside a label.
+  func own(_ s: Seen) -> Bool { s.label == nil || names(s.also.map(plainName), whole: !n.starts) }
+  var fit = all.indices.filter { n.fits(all[$0].role, all[$0].subrole) && names(all[$0].plain, whole: !n.starts) }
+  /// Keeps only these; false when there are none, and all stay.
+  @discardableResult func prefer(_ these: (Int) -> Bool) -> Bool {
+    let better = fit.filter(these)
     if !better.isEmpty { fit = better }
+    return !better.isEmpty
   }
+  prefer { all[$0].first }
+  if let use = n.use { _ = takers[use]!.first { roles in prefer { roles.contains(all[$0].role) } } }
+  prefer { !n.starts || names(all[$0].plain, whole: true) }
+  prefer { n.kind != nil || isControl(all[$0].role) }
+  prefer { own(all[$0]) }
   let ids = Set(fit)
   var out: [Seen] = []
   for i in fit {

@@ -12,6 +12,8 @@ export type Point = { ref: number } | { px: [number, number] }; // px: pixel in 
 export type Kind = "button" | "link" | "field" | "checkbox" | "radio" | "menu" | "tab" | "row" | "image" | "text";
 /** nth counts from 1 in reading order; starts: the name may go on after this. */
 export interface Named { name: string; kind?: Kind; nth?: number; starts?: true }
+/** What a step does with the thing it names: of several with that name, those that can take it go first. */
+export type For = "press" | "fill" | "set" | "pick" | "text";
 export type Hold = "shift" | "alt" | "cmd" | "ctrl";
 export type Box = [x: number, y: number, w: number, h: number];
 export type Edge = "top" | "bottom" | "left" | "right";

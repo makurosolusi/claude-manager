@@ -642,6 +642,16 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       expect((await h.node({ name: "nama", kind: "text" })).role).toBe(text);
     });
 
+    test("for: what can take the step goes first; without it, or when none can, as before", async () => {
+      show({ name: "Search" }, { role: field, name: "Search", x: 200 });
+      const h = await open();
+      for (const use of ["fill", "set", "text"]) expect([use, (await h.node("Search", { for: use }))?.role]).toEqual([use, field]);
+      for (const more of [{}, { for: "press" }, { for: "pick" }]) expect([more, (await h.find("Search", more)).code]).toEqual([more, "ambiguous"]);
+      for (const use of ["dance", "", 1, null]) expect([use, (await h.find("Search", { for: use })).code]).toEqual([use, "bad-input"]);
+      show({ name: "Name" });
+      expect((await h.node("Name", { for: "set" })).role).toBe("AXButton");
+    });
+
     test("says why it cannot be used", async () => {
       show({ name: "Next", enabled: false }, { name: "Under", covered: true }, { name: "Turning", turns: true });
       const h = await open(), from = performance.now();
