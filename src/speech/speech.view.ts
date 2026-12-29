@@ -77,6 +77,6 @@ export function speechView(c: Config, printOf: (id: SpeechProviderId) => string 
     choice: { listen: choiceOf(c, "listen"), speak: choiceOf(c, "speak") },
     custom: { baseUrl: voice.baseUrl, addressProblem: voice.addressProblem, open },
     monthByRole: byRole(thisMonth),
-    live: liveUse(rows, c, now),
+    live: liveUse(rows, c, now, files),
   };
 }

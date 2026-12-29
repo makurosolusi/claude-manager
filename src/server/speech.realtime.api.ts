@@ -40,7 +40,7 @@ const sentence = (why: string): string => `${why.charAt(0).toUpperCase()}${why.s
 
 export interface SpeechRealtimeDeps {
   config: () => Promise<Config>;
-  key: (id: LiveProviderId) => Promise<string | null>;
+  key: (id: LiveProviderId, c: Config) => Promise<string | null>;
   rows: () => Promise<UsageRow[]>;
   usage: (row: UsageRow) => Promise<void>;
   /** The provider's address instead of the saved one (tests: a local fake). */
@@ -48,7 +48,7 @@ export interface SpeechRealtimeDeps {
   limits?: Partial<ReaderLimits>;
   now: () => number;
 }
-const DEPS: SpeechRealtimeDeps = { config: loadConfig, key: (id) => providerKey(id, {}, readVaultValue), rows: () => readUsage(0), usage: (row) => appendUsage(row), now: Date.now };
+const DEPS: SpeechRealtimeDeps = { config: loadConfig, key: (id, c) => providerKey(id, c, readVaultValue), rows: () => readUsage(0), usage: (row) => appendUsage(row), now: Date.now };
 
 const resultOf = (text: string, r: Reading): TrialRead => ({ text, transcript: r.transcript, same: r.same, fault: r.fault, ms: r.ms, usd: r.usd });
 
@@ -62,7 +62,8 @@ export function makeSpeechRealtimeModule(over: Partial<SpeechRealtimeDeps> = {})
   /** A reader with the owner's key, or the answer why there is none. */
   async function readerFor(provider: LiveProviderId, voice: RealtimeVoice): Promise<Reader | Response> {
     const { name } = SPEECH_PROVIDERS[provider];
-    const at: ModelsDeps = { config: await d.config(), key: () => d.key(provider), ...(d.base ? { base: { [provider]: d.base } } : {}) };
+    const config = await d.config();
+    const at: ModelsDeps = { config, key: () => d.key(provider, config), ...(d.base ? { base: { [provider]: d.base } } : {}) };
     const { base, key } = await accessOf(provider, at);
     if (!base) return notRun(`${name} has no usable address. Fix it in ${SETTINGS_PLACE}.`, "no-address");
     if (!key) return notRun(`${name} has no key yet. Add one in ${SETTINGS_PLACE}.`, "no-key");

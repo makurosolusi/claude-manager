@@ -1,12 +1,12 @@
-import type { LiveProviderId } from "../../speech/speech.line.ts";
+import type { LiveWriterId } from "../../speech/speech.line.ts";
 import type { LiveServerFrame } from "../../speech/speech.types.ts";
 import { getSession, loadSession } from "@/lib/api.write.ts";
 import type { Vad } from "@/lib/conversation.vad.ts";
-import { relayedLiveWanted } from "@/lib/live.options.ts";
+import { relayedLive } from "@/lib/live.options.ts";
 import { PCM_RATE, tapOf, type Tap } from "@/lib/live.words.tap.ts";
 
-// The owner's words while he speaks, written by OpenAI's live transcription, or his own server's (Custom), through our own host
-// (src/server/speech.live.ts), when he chose it (speech.live). Only speech is sent: the voice detector opens and closes the gate, with a moment of the audio before
+// The owner's words while he speaks, written through our own host (src/server/speech.live.ts) by this computer, or by OpenAI's live
+// transcription or his own server's (Custom) when he chose it (speech.live). Only speech is sent: the voice detector opens and closes the gate, with a moment of the audio before
 // it, so the first word is whole and a quiet room costs nothing. The connection opens with the first speech; the host ends it
 // after a minute of quiet or ten minutes, and the next speech opens a new one.
 //
@@ -35,7 +35,7 @@ const WAIT_MAX_BYTES = PCM_RATE * 2 * 15;
 /** What the voice detector says after each reading. */
 export type VadNow = Pick<Vad, "quiet" | "segments">;
 export interface LiveWords {
-  /** `onText` gets all the words so far; `onFail` once, when live words can't go on (stop and final still work). */
+  /** `onText` gets all the words so far; `onFail` once, when live words can't go on (stop and final still work); its reason is empty when there is nothing to tell the owner. */
   start(onText: (text: string) => void, onFail: (why: string) => void): void;
   /** After each reading of the voice detector: opens or closes the gate. */
   hear(vad: VadNow): void;
@@ -43,8 +43,8 @@ export interface LiveWords {
   stop(): string;
   /** After `stop`: the whole final text, or null when the recording must be written down the usual way. */
   final(): Promise<string | null>;
-  /** Who writes the words, as the host says once it is ready. */
-  readonly by: LiveProviderId;
+  /** Who writes the words: as the settings say, then as the host says once it is ready. */
+  readonly by: LiveWriterId;
 }
 /** The part of WebSocket used here (faked in tests). */
 export interface LiveWire {
@@ -61,9 +61,9 @@ let restUntil = 0;
 let said = ""; // the reason shown last: not shown again until live words worked in between
 /** Forgets the last failure (a test starts, or the owner changed the settings). */
 export const resetLiveWords = (): void => { restUntil = 0; said = ""; };
-/** The note for a failure, or null when the owner was just told the same. */
+/** The note for a failure, or null when there is no reason to tell or the owner was just told the same. */
 export function liveWordsNote(why: string): string | null {
-  if (why === said) return null;
+  if (!why || why === said) return null;
   said = why;
   return `Live words are off: ${why}. Talking goes on the usual way.`;
 }
@@ -72,7 +72,7 @@ const openWire = (): LiveWire => new WebSocket(`${location.protocol === "https:"
 const pageToken = async (): Promise<string> => (getSession() ?? (await loadSession()))?.token ?? "";
 const join = (parts: readonly string[]): string => parts.map((p) => p.trim()).filter(Boolean).join(" ");
 
-export function createLiveWords({ tap, wire = openWire, token = pageToken }: { tap: Tap; wire?: () => LiveWire; token?: () => Promise<string> }): LiveWords {
+export function createLiveWords({ tap, writer = "openai", wire = openWire, token = pageToken }: { tap: Tap; writer?: LiveWriterId; wire?: () => LiveWire; token?: () => Promise<string> }): LiveWords {
   let onText: (text: string) => void = () => {};
   let onFail: (why: string) => void = () => {};
   let mic: { close(): void } | null = null;
@@ -81,7 +81,7 @@ export function createLiveWords({ tap, wire = openWire, token = pageToken }: { t
   let open = false; // the gate
   let ws: LiveWire | null = null;
   let ready = false;
-  let by: LiveProviderId = "openai";
+  let by = writer;
   let waiting: Uint8Array<ArrayBuffer>[] = [];
   let waitingBytes = 0;
   let sent = 0, covered = 0; // bytes of speech: given to the connection, and written down in a final text
@@ -115,7 +115,7 @@ export function createLiveWords({ tap, wire = openWire, token = pageToken }: { t
     mic?.close();
     mic = null;
     done(null);
-    if (!stopped) onFail(why);
+    if (!stopped) onFail(by === "local" ? "" : why); // the owner never turned this computer's words on, so he isn't told they are off
   }
   /** After `stop`: is everything written down? */
   function check(): void {
@@ -133,7 +133,10 @@ export function createLiveWords({ tap, wire = openWire, token = pageToken }: { t
       waiting = [];
       waitingBytes = 0;
       if (stopped) ws?.send(JSON.stringify({ type: "commit" }));
-    } else if (f.type === "delta") { part += f.text; if (!stopped) onText(words()); }
+    } else if (f.type === "delta" || f.type === "words") {
+      part = f.type === "words" ? f.text : part + f.text;
+      if (!stopped) onText(words());
+    }
     else if (f.type === "final") {
       if (!f.text.trim()) missed = true; // speech with no words: the listening provider decides what it was
       finals.push(f.text);
@@ -226,7 +229,11 @@ export function createLiveWords({ tap, wire = openWire, token = pageToken }: { t
   };
 }
 
-/** The owner chose OpenAI or his own server for the live words, and they did not fail just now. */
-export const liveWordsWanted = async (): Promise<boolean> => (await relayedLiveWanted()) && Date.now() >= restUntil;
-/** Live words on the open mic's node. */
-export const liveWordsOn = (source: AudioNode): LiveWords => createLiveWords({ tap: tapOf(source) });
+let writer: LiveWriterId | null = null; // who the settings named last
+/** Someone other than the browser writes the live words, and they did not fail just now. */
+export async function liveWordsWanted(): Promise<boolean> {
+  writer = await relayedLive();
+  return writer !== null && Date.now() >= restUntil;
+}
+/** Live words on the open mic's node, after `liveWordsWanted` said yes. */
+export const liveWordsOn = (source: AudioNode): LiveWords => createLiveWords({ tap: tapOf(source), writer: writer ?? undefined });

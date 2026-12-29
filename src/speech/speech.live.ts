@@ -1,11 +1,11 @@
 import { cleanTranscript } from "./speech.clean.ts";
 import { authHeader } from "./speech.http.ts";
-import { type LiveProviderId, lineWords } from "./speech.line.ts";
+import { type LiveWriterId, lineWords } from "./speech.line.ts";
 import { LIVE_BYTES_PER_S, LIVE_RATE, type LiveMeter } from "./speech.live.meter.ts";
 import { liveLanguage } from "./speech.openai.ts";
 import type { LiveEndCode, LiveServerFrame } from "./speech.types.ts";
 
-// One live transcription session: the host's WebSocket to OpenAI, or to the owner's server that passes it on (Custom). Audio goes in, words come out while the owner speaks, and a
+// One live transcription session: the host's WebSocket to OpenAI, to the owner's server that passes it on (Custom), or to this computer's own engine, which speaks the same protocol. Audio goes in, words come out while the owner speaks, and a
 // committed turn answers with its final text. The key stays here; every byte is counted (speech.live.meter.ts) before it is sent.
 //
 // Protocol checked 2026-12-22: https://developers.openai.com/api/docs/guides/realtime-transcription (wss /v1/realtime with
@@ -35,7 +35,7 @@ export const liveUrl = (base: string): string => `${base.replace(/^http/, "ws")}
 
 export const capWhy = (capUsd: number): string => `this month's limit for live voice ($${capUsd}) is reached`;
 
-interface ProviderEvent { type?: unknown; item_id?: unknown; delta?: unknown; transcript?: unknown; error?: { code?: unknown } }
+interface ProviderEvent { type?: unknown; item_id?: unknown; delta?: unknown; text?: unknown; transcript?: unknown; error?: { code?: unknown } }
 /** A committed turn waiting for its final text. */
 interface Turn { item: string | null; bytes: number; text: string | null }
 
@@ -47,7 +47,7 @@ export interface LiveSession {
   end(code: LiveEndCode, why: string): Promise<void>;
 }
 
-export function openLiveSession(o: { provider: LiveProviderId; url: string; key: string; model: string; lang: string; capUsd: number; meter: LiveMeter; sink: (f: LiveServerFrame) => void; limits?: Partial<LiveLimits> }): LiveSession {
+export function openLiveSession(o: { provider: LiveWriterId; url: string; key: string; model: string; lang: string; capUsd: number; meter: LiveMeter; sink: (f: LiveServerFrame) => void; limits?: Partial<LiveLimits> }): LiveSession {
   const lim = { ...LIVE_LIMITS, ...o.limits };
   const words = lineWords(o.provider, o.model);
   const { who } = words;
@@ -140,6 +140,9 @@ export function openLiveSession(o: { provider: LiveProviderId; url: string; key:
       }
       case "conversation.item.input_audio_transcription.delta":
         if (typeof ev.delta === "string") o.sink({ type: "delta", text: ev.delta });
+        return;
+      case "claude-manager.words": // this computer's own event: the whole turn so far, corrected (local/local.realtime.ts)
+        if (typeof ev.text === "string") o.sink({ type: "words", text: ev.text });
         return;
       case "conversation.item.input_audio_transcription.completed":
         return completed(item, typeof ev.transcript === "string" ? ev.transcript : "");

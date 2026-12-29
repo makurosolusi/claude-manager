@@ -6,7 +6,9 @@ import type { SpeechProviderId } from "./speech.types.ts";
 
 /** The providers a live session can run on. */
 export type LiveProviderId = Extract<SpeechProviderId, "openai" | "server">;
-export const isLiveProvider = (v: unknown): v is LiveProviderId => v === "openai" || v === "server";
+/** Who can write the words of a live session: those, or this computer. */
+export type LiveWriterId = LiveProviderId | "local";
+export const isLiveProvider =(v: unknown): v is LiveProviderId => v === "openai" || v === "server";
 
 /** Bun's message for an upgrade that got an ordinary HTTP answer (checked with Bun 1.4.5). */
 const ANSWERED = /Expected 101 status code: (\d{3})/;
@@ -31,7 +33,14 @@ export interface LineWords {
   /** An error event with this code. */
   error(code: string): string;
 }
-export function lineWords(provider: LiveProviderId, model: string): LineWords {
+export function lineWords(provider: LiveWriterId, model: string): LineWords {
+  if (provider === "local") {
+    const gone = "the speech engine of this computer could not be reached";
+    return {
+      who: "this computer", closedEarly: gone, notOpened: () => gone, notReady: () => "this computer did not answer in time",
+      error: (code) => (code === "too_slow" ? "this computer is too busy to keep up" : "this computer could not write the words down"),
+    };
+  }
   if (provider === "openai") {
     return {
       who: "OpenAI", closedEarly: "OpenAI did not accept the connection", notReady: () => "OpenAI did not answer in time",

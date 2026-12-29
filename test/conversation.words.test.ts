@@ -109,8 +109,32 @@ describe("a conversation with OpenAI's live words", () => {
     });
   }
 
-  test("not chosen: no line to the host is opened", async () => {
-    fx.settings = [...DEFAULT_SETTINGS];
+  test("this computer writes them: the same, and its failure is not told; the next turns use the browser for a while", async () => {
+    fx.settings = [...DEFAULT_SETTINGS, { key: "speech.live", value: "local" }];
+    host.final = "Cek server.";
+    const h = talk();
+    await advance(0);
+    await advance(1_000);
+    fx.level = LOUD; await advance(1_000);
+    fx.level = QUIET; await advance(3_500);
+    expect([h.sent, writtenDown()]).toEqual([["Cek server."], 0]);
+    h.c.stop();
+    host.end = { type: "end", code: "provider", why: "it could not start" };
+    const before = lines.length;
+    const again = talk();
+    await advance(0);
+    await advance(500);
+    await speak();
+    await advance(500);
+    await speak();
+    expect(again.sent[0]).toBe("hello there");
+    expect(lines).toHaveLength(before + 1); // not asked again on the next turn
+    expect(again.notes.filter((n) => n?.includes("Live words are off"))).toEqual([]);
+    again.c.stop();
+  });
+
+  test("the browser writes them: no line to the host is opened", async () => {
+    fx.settings = [...DEFAULT_SETTINGS, { key: "speech.live", value: "browser" }];
     const h = talk();
     await advance(500);
     await speak();

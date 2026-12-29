@@ -18,6 +18,8 @@ export interface FakeProvider {
   mode: { refuse?: number; /** Takes the upgrade and says nothing, or closes at once: a proxy that doesn't pass sockets on. */ dead?: "silent" | "closes"; mute?: boolean; error?: string; dropAt?: number; failItem?: boolean; noFinal?: boolean; finalAfterMs?: number; reversed?: boolean };
   models: string[];
   words: string[];
+  /** Answers as this computer's engine does: the turn's whole text after each chunk, corrected; the last one is its final text. */
+  corrects?: string[];
   stop: () => void;
 }
 
@@ -25,6 +27,7 @@ export function fakeProvider(): FakeProvider {
   const live = new Set<ServerWebSocket<unknown>>();
   let turn: string[] = [];
   let held: (() => void)[] = [];
+  let said = 0; // chunks of this turn, for `corrects`
   const f: FakeProvider = {
     base: "", calls: [], updates: [], audio: [], commits: 0, open: () => live.size, mode: {}, models: ["gpt-transcribe", "gpt-live-transcribe", "tts-1"],
     words: ["tolong ", "cek ", "server ", "ya "], stop: () => void server.stop(true),
@@ -41,7 +44,7 @@ export function fakeProvider(): FakeProvider {
     },
     websocket: {
       open(ws) {
-        live.add(ws); turn = []; held = [];
+        live.add(ws); turn = []; held = []; said = 0;
         if (f.mode.dead) return void (f.mode.dead === "closes" && ws.close());
  ws.send(JSON.stringify({ type: "session.created", session: { type: "transcription" } }));
       },
@@ -58,6 +61,10 @@ export function fakeProvider(): FakeProvider {
         } else if (m.type === "input_audio_buffer.append") {
           f.audio.push(Buffer.from(m.audio!, "base64").length);
           if (f.mode.dropAt === f.audio.length) return ws.terminate();
+          if (f.corrects) {
+            turn = [f.corrects[Math.min(said++, f.corrects.length - 1)]!];
+            return say({ type: "claude-manager.words", text: turn[0] });
+          }
           const word = f.words[(f.audio.length - 1) % f.words.length]!;
           turn.push(word);
           say({ type: "conversation.item.input_audio_transcription.delta", item_id: item, content_index: 0, delta: word });
@@ -65,6 +72,7 @@ export function fakeProvider(): FakeProvider {
           f.commits++;
           const text = turn.join("").trim();
           turn = [];
+          said = 0;
           say({ type: "input_audio_buffer.committed", item_id: item });
           if (f.mode.noFinal) return;
           const answer = () => say(f.mode.failItem ? { type: "conversation.item.input_audio_transcription.failed", item_id: item, error: { code: "x" } }

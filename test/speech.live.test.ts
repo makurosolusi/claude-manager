@@ -257,7 +257,7 @@ describe("the monthly cap", () => {
 
   test("live use counts in the month's spend, not as listening, ranking or health; last month's does not count", () => {
     const v = speechView({} as Config, () => "p", [spent(9.5, "2020-01-01T00:00:00.000Z"), spent(2)]);
-    expect(v.live).toEqual({ source: "browser", usedUsd: 2, capUsd: 10, reached: false, seconds: 60 });
+    expect(v.live).toEqual({ source: "browser", chosen: "local", usedUsd: 2, capUsd: 10, reached: false, seconds: 60 });
     expect(v.monthUsd).toBe(2);
     expect(v.monthByRole!.listen).toEqual({ usd: 0, seconds: 0 });
     expect(v.last.listen).toBeNull();
@@ -288,6 +288,15 @@ describe("the owner's own server (Custom)", () => {
     expect(rows[0]).toMatchObject({ id: "server", role: "live", seconds: 1, model: "openai/gpt-live-transcribe", usd: expect.closeTo(PER_S, 10) });
     rows = [{ at: new Date().toISOString(), id: "openai", role: "live", ok: true, usd: 10 }]; // spent at OpenAI
     expect((await ended(page())).code).toBe("cap");
+  });
+
+  test("its key is looked for with the settings of now, so \"No key needed\" is known there", async () => {
+    let asked: Config | null = null;
+    own({ key: async (_, c) => { asked = c; return OWN; } });
+    const p = page();
+    await until(() => p.frames.length > 0, "an answer to hello");
+    expect(asked as Config | null).toBe(cfg);
+    p.ws.close();
   });
 
   test("a proxy that lists the model but doesn't pass the socket is said as that, not as a wrong key", async () => {

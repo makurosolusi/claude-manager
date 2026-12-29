@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createServerPreview, startLivePreview } from "../src/web/lib/live.fallback.ts";
 import type { Live } from "../src/web/lib/live.transcript.ts";
-import { createLiveWords, LIVE_WORDS, type LiveWire, resetLiveWords } from "../src/web/lib/live.words.ts";
+import { createLiveWords, LIVE_WORDS, type LiveWire, liveWordsNote, resetLiveWords } from "../src/web/lib/live.words.ts";
 import { createPcm, PCM_FRAME, PCM_RATE, tapOf, toPcm16 } from "../src/web/lib/live.words.tap.ts";
 import type { LiveServerFrame } from "../src/speech/speech.types.ts";
 
@@ -38,13 +38,13 @@ class Wire implements LiveWire {
 }
 
 /** A recording the test drives: `run(ms, speaking)` gives a frame every 40 ms and a detector reading after each. */
-async function recording({ tapFails = false, start = true } = {}) {
+async function recording({ tapFails = false, start = true, writer }: { tapFails?: boolean; start?: boolean; writer?: "local" } = {}) {
   Wire.all = [];
   let give: ((pcm: Uint8Array<ArrayBuffer>) => void) | null = null;
   let n = 0;
   const segments: { from: number; to: number }[] = [];
   const vad = { quiet: (t: number) => (segments.length ? t - segments.at(-1)!.to : null), segments: () => segments };
-  const words = createLiveWords({
+  const words = createLiveWords({ writer,
     tap: async (on) => { if (tapFails) throw new Error("no worklet"); give = on; return { close() { give = null; } }; }, wire: () => new Wire(), token: async () => "tok",
   });
   const seen: string[] = [];
@@ -119,6 +119,20 @@ describe("the final text", () => {
     r.wire().say({ type: "final", text: "Cek server.", bytes: r.wire().bytes });
     expect(await r.words.final()).toBe("Cek server.");
     expect(r.wire().closed).toBe(true);
+  });
+
+  test("words that correct themselves replace the ones before, never the final text of an earlier turn, and are not repeated after theirs", async () => {
+    const r = await recording({ writer: "local" });
+    r.run(1_000, false); r.run(1_000, true);
+    const w = r.wire();
+    await w.ready();
+    w.say({ type: "words", text: "tolong cek surfer" });
+    w.say({ type: "words", text: "tolong cek server" });
+    expect(r.seen).toEqual(["tolong cek surfer", "tolong cek server"]);
+    w.say({ type: "final", text: "Tolong cek server.", bytes: w.bytes });
+    w.say({ type: "words", text: "lalu" });
+    expect(r.seen.slice(2)).toEqual(["Tolong cek server.", "Tolong cek server. lalu"]);
+    r.words.stop();
   });
 
   test("stopped before the line was ready: the waiting audio goes out, then the commit", async () => {
@@ -210,6 +224,19 @@ describe("when it fails the usual way goes on", () => {
     c.browser()!("server", false);
     expect(c.shown).toEqual(["tolong cek", "tolong cek server"]);
     expect(c.p.stop()).toBe("tolong cek server");
+    expect(await c.p.final()).toBeNull();
+  });
+
+  test("this computer fails: the browser goes on and nobody is told, not even after a failure that was told", async () => {
+    expect(liveWordsNote("the limit")).toContain("the limit");
+    const r = await recording({ start: false, writer: "local" });
+    const c = chain(r.words);
+    await flush();
+    r.run(1_000, false); r.run(500, true);
+    expect(c.p.by).toBe("local"); // before the host says so
+    r.wire().say({ type: "end", code: "provider", why: "it could not start" });
+    expect([c.p.mode, c.notes]).toEqual(["browser", []]);
+    c.p.stop();
     expect(await c.p.final()).toBeNull();
   });
 

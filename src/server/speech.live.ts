@@ -3,13 +3,17 @@ import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import { managersSettings } from "../config/config.managers.ts";
 import { type Config, loadConfig } from "../config/config.store.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
+import type { LocalFiles } from "../speech/local/local.ready.ts";
+import { liveAddress } from "../speech/local/local.run.ts";
 import { SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
 import { providerKey } from "../speech/speech.keys.ts";
 import type { LiveProviderId } from "../speech/speech.line.ts";
 import { capWhy, type LiveLimits, liveUrl, type LiveSession, openLiveSession } from "../speech/speech.live.ts";
 import { createLiveMeter, LIVE_BYTES_PER_S, liveUse } from "../speech/speech.live.meter.ts";
+import { localListener } from "../speech/speech.local.ts";
 import { accessOf, listModels, type ModelsDeps } from "../speech/speech.models.fetch.ts";
 import { liveModel, livePrice } from "../speech/speech.openai.ts";
+import { ownLang } from "../speech/speech.own.lang.ts";
 import type { LiveClientFrame, LiveEndCode, LiveServerFrame, UsageRow } from "../speech/speech.types.ts";
 import { appendUsage, readUsage } from "../speech/speech.usage.ts";
 import { listenLang } from "../telegram/telegram.lang.ts";
@@ -17,9 +21,9 @@ import { callerOfRequest, hostOf } from "./access.guard.ts";
 import { localOnly, ownerPlace } from "./telegram.api.guard.ts";
 import { isTunnelOrigin, isTunnelRequest, LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
 
-// GET /api/speech/live (WebSocket): the owner's microphone to live transcription at OpenAI or at his own server (Custom), relayed by
+// GET /api/speech/live (WebSocket): the owner's microphone to live transcription by this computer's own engine (free, nothing leaves it), or at OpenAI or his own server (Custom), relayed by
 // this host, so the key goes only to that provider's saved address and every second is metered (Custom's at OpenAI's price). The frames are LiveClientFrame, LiveServerFrame and binary audio (speech.types.ts):
-//   page: { hello, token }  -> ready | end      then audio frames while the owner speaks -> delta...      { commit } -> final
+//   page: { hello, token }  -> ready | end      then audio frames while the owner speaks -> delta... or words...      { commit } -> final
 // Owner only, from this computer or his own ssh tunnel, with this dashboard's session token. One session at a time: a new one
 // replaces the old. Nothing is sent to a provider unless speech.live names it and the month's cap is not reached.
 
@@ -38,7 +42,11 @@ export interface LiveData { live: { hello: boolean; closed: boolean; session: Li
 type Ws = ServerWebSocket<LiveData>;
 export interface LiveDeps {
   config: () => Promise<Config>;
-  key: (id: LiveProviderId) => Promise<string | null>;
+  key: (id: LiveProviderId, c: Config) => Promise<string | null>;
+  /** The realtime address of this computer's engine, started when it isn't running, and the token for it. */
+  engine: () => Promise<{ base: string; key: string }>;
+  /** The files of this computer: only looked for. */
+  files?: LocalFiles;
   rows: () => Promise<UsageRow[]>;
   usage: (row: UsageRow) => Promise<void>;
   /** The provider's address instead of the saved one (tests: a local fake). */
@@ -47,7 +55,10 @@ export interface LiveDeps {
   helloMs?: number;
   now: () => number;
 }
-const DEPS: LiveDeps = { config: loadConfig, key: (id) => providerKey(id, {}, readVaultValue), rows: () => readUsage(0), usage: (row) => appendUsage(row), now: Date.now };
+const DEPS: LiveDeps = {
+  config: loadConfig, key: (id, c) => providerKey(id, c, readVaultValue), rows: () => readUsage(0), usage: (row) => appendUsage(row), now: Date.now,
+  engine: liveAddress,
+};
 /** Why no session starts, per provider. */
 const NO: Readonly<Record<LiveProviderId, { address: string; key: string; model: string; list: string }>> = {
   openai: { address: "OpenAI's saved address can't be used", key: "there is no OpenAI key", model: "your OpenAI key has no live model", list: "OpenAI's models could not be read" },
@@ -95,6 +106,18 @@ export function createLiveSocket(session: WriteSession, port: number, over: Part
     else tell(ws, { type: "end", code, why });
   }
 
+  /** A session at this computer's own engine: nothing leaves it, no key, no cost, no limit; its seconds are still written down. */
+  async function startLocal(ws: Ws, lang: string): Promise<void> {
+    const model = localListener(lang)?.id;
+    if (!model) throw new Error(`this computer has no listening model for "${lang}"`);
+    const { base, key } = await d.engine();
+    if (ws.data.live.closed) return; // the page left meanwhile
+    ws.data.live.session = openLiveSession({
+      provider: "local", url: liveUrl(base), key, model, lang, capUsd: Infinity, limits: d.limits, sink: (f) => tell(ws, f),
+      meter: createLiveMeter({ id: "local", model, usdPerHour: 0, usedUsd: 0, capUsd: Infinity, write: d.usage, now: d.now }),
+    });
+  }
+
   /** Opens the session of a page that said hello, after the one before it is over and paid for. */
   async function start(ws: Ws): Promise<void> {
     const before = current;
@@ -105,11 +128,12 @@ export function createLiveSocket(session: WriteSession, port: number, over: Part
       await before?.over();
       const [c, rows] = await Promise.all([d.config(), d.rows()]);
       const no = (code: LiveEndCode, why: string) => tell(ws, { type: "end", code, why });
-      const use = liveUse(rows, c, d.now());
+      const use = liveUse(rows, c, d.now(), d.files);
       if (use.source === "browser") return no("off", "live transcription by OpenAI is off");
+      if (use.source === "local") return await startLocal(ws, ownLang(c));
       if (use.reached) return no("cap", capWhy(use.capUsd));
       const id = use.source;
-      const models: ModelsDeps = { config: c, key: () => d.key(id), ...(d.base ? { base: { [id]: d.base } } : {}) };
+      const models: ModelsDeps = { config: c, key: () => d.key(id, c),...(d.base ? { base: { [id]: d.base } } : {}) };
       const { base, key } = await accessOf(id, models);
       if (!base) return no("provider", NO[id].address);
       if (!key) return no("no-key", NO[id].key);

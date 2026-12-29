@@ -236,23 +236,26 @@ export interface SpeechView {
   live?: LiveUseView;
 }
 export interface LiveUseView {
-  /** Who writes the words while the owner speaks. */
-  source: "browser" | "openai" | "server";
+  /** Who writes the words while the owner speaks: the browser instead of this computer while it can't. */
+  source: "local" | "browser" | "openai" | "server";
+  /** What the owner chose, or the default. */
+  chosen: "local" | "browser" | "openai" | "server";
   usedUsd: number;
   capUsd: number;
   /** No live session starts until next month or a higher cap. */
   reached: boolean;
-  /** Seconds of audio sent this month. */
+  /** Seconds of audio sent this month, what stayed on this computer left out. */
   seconds: number;
 }
 /** Why the host ended a live session (GET /api/speech/live). "idle" and "max" are normal ends: speaking again opens a new one. */
 export type LiveEndCode = "idle" | "max" | "off" | "no-key" | "no-model" | "cap" | "replaced" | "provider" | "slow" | "ledger" | "protocol";
 /** What the page sends besides the audio (binary: 16-bit mono PCM, 24 kHz, little-endian). */
 export type LiveClientFrame = { type: "hello"; token: string } | { type: "commit" };
-/** What the page gets. `final`: the text of one committed turn and how many audio bytes it covers. */
+/** What the page gets. `delta` adds to the turn's words, `words` replaces them (this computer corrects itself). `final`: the text of one committed turn and how many audio bytes it covers. */
 export type LiveServerFrame =
-  | { type: "ready"; model: string; /** Who writes the words; absent from an older host = OpenAI. */ by?: "openai" | "server" }
+  | { type: "ready"; model: string; /** Who writes the words; absent from an older host = OpenAI. */ by?: "openai" | "server" | "local" }
   | { type: "delta"; text: string }
+  | { type: "words"; text: string }
   | { type: "final"; text: string; bytes: number }
   | { type: "end"; code: LiveEndCode; why: string };
 

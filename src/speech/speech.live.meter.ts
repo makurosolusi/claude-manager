@@ -1,5 +1,6 @@
 import type { Config } from "../config/config.store.ts";
-import { liveCapUsd, liveSource } from "./speech.live.config.ts";
+import type { LocalFiles } from "./local/local.ready.ts";
+import { liveCapUsd, liveChosen, liveSource } from "./speech.live.config.ts";
 import type { LiveUseView, SpeechProviderId, UsageRow } from "./speech.types.ts";
 import { monthRows } from "./speech.usage.ts";
 
@@ -15,11 +16,11 @@ const EPSILON_USD = 1e-9;
 export const capReached = (usedUsd: number, capUsd: number): boolean => usedUsd >= capUsd - EPSILON_USD;
 
 /** Live sessions of the calendar month that holds `now`, against the owner's cap. */
-export function liveUse(rows: readonly UsageRow[], c: Config, now: number): LiveUseView {
-  const mine = monthRows(rows, now).filter((r) => r.role === "live");
+export function liveUse(rows: readonly UsageRow[], c: Config, now: number, files?: LocalFiles): LiveUseView {
+  const mine = monthRows(rows, now).filter((r) => r.role === "live" && r.id !== "local"); // what this computer wrote cost nothing and was sent nowhere
   const usedUsd = mine.reduce((n, r) => n + (r.usd ?? 0), 0);
   const capUsd = liveCapUsd(c);
-  return { source: liveSource(c), usedUsd, capUsd, reached: capReached(usedUsd, capUsd), seconds: mine.reduce((n, r) => n + (r.seconds ?? 0), 0) };
+  return { source: liveSource(c, files), chosen: liveChosen(c), usedUsd, capUsd, reached: capReached(usedUsd, capUsd), seconds: mine.reduce((n, r) => n + (r.seconds ?? 0), 0) };
 }
 
 export interface LiveMeter {

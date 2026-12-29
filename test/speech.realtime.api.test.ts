@@ -95,6 +95,13 @@ describe("the owner's own server (Custom)", () => {
     expect((await json(await send(ONE, body))).body.usd).toBeLessThan(before);
   });
 
+  test("its key is looked for with the settings of now, so \"No key needed\" is known there", async () => {
+    let asked: Config | null = null;
+    make({ base: undefined, key: async (_, c) => { asked = c; return null; } });
+    await send(ONE, body);
+    expect(asked as Config | null).toBe(cfg);
+  });
+
   test("a proxy that doesn't pass sockets, one without a model for it, and no key: each in its own words, never the key", async () => {
     fake.models = ["gpt-realtime-2.1"];
     fake.mode = { refuse: 404 };

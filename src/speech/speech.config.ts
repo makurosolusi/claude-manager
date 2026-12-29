@@ -10,6 +10,8 @@ import { LIVE_SETTINGS } from "./speech.live.config.ts";
 import { cachedStats, type RoleStats, rankOrder } from "./speech.rank.ts";
 import type { SpeechChoice, SpeechProviderId, SpeechRole } from "./speech.types.ts";
 
+export { ownLang } from "./speech.own.lang.ts";
+
 // Speech provider order (config.json `speech`). `auto` (absent = true) picks the order from the usage ledger
 // (speech.rank.ts); otherwise the owner's two saved lists ("My order") are used: the order is the priority, and an id
 // missing from a list means that role is off for it. The owner's first choice per role (`primary`) goes before either.
@@ -97,14 +99,6 @@ export function speakLang(c: Config): string {
   const tag = voiceSettings(c).lang?.trim().toLowerCase().split(/[-_]/)[0] ?? "";
   const owner = managersSettings(c).settings.ownerLanguage;
   return /^[a-z]{2,3}$/.test(tag) ? tag : otherLanguage(owner) ?? pickLang(owner, "");
-}
-
-/** What this computer listens for when the owner has not said his language. */
-const UNSET_LANG = "id";
-/** The language the owner himself speaks, for this computer, which can't detect one. */
-export function ownLang(c: Config): string {
-  const owner = managersSettings(c).settings.ownerLanguage;
-  return owner?.trim() ? otherLanguage(owner) ?? pickLang(owner, "") : UNSET_LANG;
 }
 
 /** Whether `id` may stay in `role`'s list: Custom listens with a chosen model or as the owner's first choice (it still needs a listening model to pick one). */
