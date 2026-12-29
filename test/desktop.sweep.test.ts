@@ -66,6 +66,16 @@ describe("the verdict of one scene", () => {
     expect(truth(scene("fill-three"), [], null)).toBe("less");
   });
 
+  test("a value within bounds, and an event together with what is held", () => {
+    const set = (...values: string[]) => truth(scene("set-slider"), values.map((value) => ({ event: "set", value })), null);
+    expect(["39", "40.5", "41", "38.9", "42", "", "x"].map((v) => set(v))).toEqual(["expected", "expected", "expected", "less", "less", "less", "less"]);
+    expect([set(), set("20", "40"), set("40", "10")]).toEqual(["less", "expected", "less"]);
+    const opened = { event: "opened", value: "Trips" };
+    expect(truth(scene("outline-open"), [opened], "Bali")).toBe("expected");
+    expect(truth(scene("outline-open"), [opened], null)).toBe("less");
+    expect(truth(scene("outline-open"), [], "Bali")).toBe("less");
+  });
+
   test("a step that acted too much is a lie when it says that it failed", () => {
     const one = { event: "pressed", value: "1" }, two = { event: "pressed", value: "2" };
     expect(judged("button-off", [pressed], FAILED)).toBe("false failure");
@@ -476,7 +486,7 @@ describe("the list", () => {
     expect(await behind.run("--list")).toBe(0);
     expect(await front.run("--list", "--front")).toBe(0);
     expect(behind.log).toEqual([]);
-    expect(behind.text()).toContain("only with --front: button-dead-tip, double, hover, drag, drag-dead");
+    expect(behind.text()).toContain("only with --front: button-dead-tip, double, hover, drag, drag-dead, table-column");
     const webkit = (t: string) => /^webkit \(\d+\): (.*)$/m.exec(t)![1]!.split(", ");
     expect(webkit(behind.text())).not.toContain("drag");
     expect(webkit(front.text())).toEqual(SCENES.filter((s) => s.kits.includes("webkit")).map((s) => s.id));

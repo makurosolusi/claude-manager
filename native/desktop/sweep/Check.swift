@@ -4,7 +4,7 @@ import WebKit
 // `--check <scenes.json>`: does every step of the list inside this process, on the window's own objects, and compares the
 // journal with `expect`. A step that cannot be done from inside is `not checked`, never `ok`.
 
-private enum Verdict: Error { case wrong(String), skipped(String) }
+enum Verdict: Error { case wrong(String), skipped(String) }
 
 /// What the scene shows afterwards; `false` for a text that must be gone.
 private let shownAfter: [String: (text: String, there: Bool)] = [
@@ -14,6 +14,7 @@ private let shownAfter: [String: (text: String, there: Bool)] = [
   "button-far": ("Chosen 40", true), "toolbar": ("Tool used", true), "link": ("More is here", true), "tab": ("Details are here", true), "menu-bar": ("Count 1", true),
   "menu-right": ("Marked", true), "more": ("Options are here", true), "enter-key": ("Added", true), "shortcut": ("Count 1", true), "wait-text": ("Ready for you, Rina", true),
   "wait-gone": ("Loading", false), "double": ("Opened", true),
+  "button-far-plain": ("Chosen 40", true), "crowd-button": ("Closed", true), "menu-deep": ("Exported As PDF", true),
 ]
 /// What it shows from the start and still does afterwards.
 private let shownAlways = ["button-under": "Panel on top", "wait-never": "Nothing comes"]
@@ -23,7 +24,7 @@ private let roles: Set = ["AXButton", "AXCheckBox", "AXRadioButton", "AXDisclosu
 
 /// One object of the window's Accessibility tree, asked directly. Controls and SwiftUI answer the methods of today, rows of a
 /// table only the older attributes, and SwiftUI's objects do not declare the protocol: so by selector.
-@MainActor private struct Element {
+@MainActor struct Element {
   let object: NSObject
   private static let older = ["accessibilityRole": "AXRole", "accessibilityTitle": "AXTitle", "accessibilityLabel": "AXDescription", "accessibilityValue": "AXValue", "accessibilityChildren": "AXChildren", "accessibilityHelp": "AXHelp"]
   /// A cell speaks for its control, but the name that was given to the control stays there.
@@ -58,7 +59,8 @@ private let roles: Set = ["AXButton", "AXCheckBox", "AXRadioButton", "AXDisclosu
 @MainActor private final class Raised { nonisolated init() {}; var `is` = false }
 
 final class Check: @unchecked Sendable {
-  private let sweep: Sweep, list: URL
+  let sweep: Sweep
+  private let list: URL
   /// Written and read on the main thread only.
   @MainActor private var lines: [[String: Any]] = []
   @MainActor private var menu: NSMenu?
@@ -96,7 +98,7 @@ final class Check: @unchecked Sendable {
 
   // MARK: the two threads
 
-  @discardableResult private func main<T>(_ act: @escaping @MainActor () -> T) -> T {
+  @discardableResult func main<T>(_ act: @escaping @MainActor () -> T) -> T {
     var result: T?
     let done = DispatchSemaphore(value: 0)
     onLoop { result = act(); done.signal() }
@@ -104,10 +106,10 @@ final class Check: @unchecked Sendable {
     return result!
   }
   /// For what may keep the main thread: a modal alert, a busy press.
-  private func fire(_ act: @escaping @MainActor () -> Void) { onLoop(act); pause(0.05) }
-  private func pause(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
+  func fire(_ act: @escaping @MainActor () -> Void) { onLoop(act); pause(0.05) }
+  func pause(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
 
-  private func until(_ seconds: Double, _ met: () -> Bool) -> Bool {
+  func until(_ seconds: Double, _ met: () -> Bool) -> Bool {
     let end = Date(timeIntervalSinceNow: seconds)
     while Date() < end { if met() { return true }; pause(0.02) }
     return met()
@@ -135,10 +137,13 @@ final class Check: @unchecked Sendable {
       pause(0.3)
       let held = kit == "webkit" ? script("window.sweepHolds()") as? String : main { self.sweep.stage?.holds }
       guard held == holds else { throw Verdict.wrong("holds \(held ?? "null")") }
-    } else if let expect {
-      _ = until(1.5) { main { self.meets(expect) } }
-      pause(0.25) // one too many comes late
-      guard main({ self.meets(expect) }) else { throw Verdict.wrong("journal \(told())") }
+    }
+    if let expect {
+      if expect["event"] != nil {
+        _ = until(1.5) { main { self.meets(expect) } }
+        pause(0.25) // one too many comes late
+        guard main({ self.meets(expect) }) else { throw Verdict.wrong("journal \(told())") }
+      }
     } else {
       pause(0.4)
       guard main({ self.events.isEmpty }) else { throw Verdict.wrong("journal \(told())") }
@@ -211,6 +216,7 @@ final class Check: @unchecked Sendable {
   /// The rule of the runner: with `times` so many of that name and value, else the last of that name has the value.
   @MainActor private func meets(_ expect: [String: Any]) -> Bool {
     let value = expect["value"] as? String, same = events.filter { $0["event"] as? String == expect["event"] as? String }
+    if let between = expect["between"] as? [Double] { return (same.last?["value"] as? String).flatMap(Double.init).map { between[0] <= $0 && $0 <= between[1] } ?? false }
     guard let times = expect["times"] as? Int else { return same.last.map { $0["value"] as? String == value } ?? false }
     return same.filter { value == nil || $0["value"] as? String == value }.count == times
   }
@@ -218,7 +224,7 @@ final class Check: @unchecked Sendable {
   // MARK: what the window says of itself
 
   /// The controls of that name first, plain texts after them; never the window, which has the program's name.
-  @MainActor private func named(_ name: String) -> [Element] {
+  @MainActor func named(_ name: String) -> [Element] {
     let hits = NSApp.windows.filter(\.isVisible).flatMap { Element(object: $0).all() }.filter { !($0.object is NSWindow) && $0.names.contains(name) }
     return hits.filter { $0.role != "AXStaticText" } + hits.filter { $0.role == "AXStaticText" }
   }
@@ -238,7 +244,7 @@ final class Check: @unchecked Sendable {
     named(name).compactMap(\.view).first { ($0 as? NSTextField)?.isSelectable ?? ($0 is NSTextView) }
   }
   /// Gives the field of that name the keyboard and answers the text view that writes into it.
-  @MainActor private func writer(_ name: String) -> NSTextView? {
+  @MainActor func writer(_ name: String) -> NSTextView? {
     guard let window = sweep.stage?.window, let view = field(name) else { return nil }
     if view !== window.firstResponder, (view as? NSControl)?.currentEditor() == nil { window.makeFirstResponder(view) }
     return window.firstResponder as? NSTextView
@@ -257,8 +263,9 @@ final class Check: @unchecked Sendable {
 
   private func nativeStep(_ step: String, _ id: String) throws {
     let (verb, names, nth) = parts(step), name = names.first ?? "", missing = Verdict.wrong("no \"\(name)\"")
+    if try controlStep(step, verb, names, id) { return }
     switch verb {
-    case "click":
+    case "click", "click field":
       if ["button-acts-errors", "button-errors"].contains(id) { return try pressAndErr(name, acts: id == "button-acts-errors") }
       if let item = main({ self.menuItem(name) }) { return main { item.menu!.performActionForItem(at: item.menu!.index(of: item)) } }
       if main({ NSApp.mainMenu!.items.contains { $0.title == name } }) { return }
@@ -332,14 +339,14 @@ final class Check: @unchecked Sendable {
   @MainActor private func menuItem(_ name: String) -> NSMenuItem? {
     menu?.items.first { $0.title == name } ?? NSApp.mainMenu!.items.first { $0.title == "Tools" }?.submenu?.items.first { $0.title == name }
   }
-  @MainActor private func first<V: NSView>(_ type: V.Type, in view: NSView) -> V? {
+  @MainActor func first<V: NSView>(_ type: V.Type, in view: NSView) -> V? {
     view as? V ?? view.subviews.lazy.compactMap { self.first(type, in: $0) }.first
   }
 
-  @MainActor private func mouseEvent(_ type: NSEvent.EventType, _ at: NSPoint, _ window: NSWindow, _ clicks: Int) -> NSEvent {
+  @MainActor func mouseEvent(_ type: NSEvent.EventType, _ at: NSPoint, _ window: NSWindow, _ clicks: Int) -> NSEvent {
     NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)!
   }
-  private func mouse(_ name: String, _ nth: Int, clicks: Int = 1) throws {
+  func mouse(_ name: String, _ nth: Int, clicks: Int = 1) throws {
     guard main({ self.named(name).count >= nth }) else { throw Verdict.wrong("no \"\(name)\"") }
     main {
       let window = self.sweep.stage!.window, at = window.convertPoint(fromScreen: self.named(name)[nth - 1].middle), down = self.mouseEvent(.leftMouseDown, at, window, clicks)
@@ -352,8 +359,8 @@ final class Check: @unchecked Sendable {
   @MainActor private func keyEvent(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
     NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sweep.stage!.window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
   }
-  private func key(_ text: String, _ code: UInt16) {
-    main { self.sweep.stage!.window.sendEvent(self.keyEvent(text, code)) }
+  func key(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
+    main { self.sweep.stage!.window.sendEvent(self.keyEvent(text, code, flags)) }
     pause(0.03)
   }
 
@@ -372,16 +379,37 @@ final class Check: @unchecked Sendable {
 
   private func pageStep(_ step: String, _ id: String) throws {
     let (verb, names, nth) = parts(step)
-    let args = String(data: try! JSONSerialization.data(withJSONObject: [verb, names, nth]), encoding: .utf8)!
+    let args = String(data: try! JSONSerialization.data(withJSONObject: [verb, names, nth, step]), encoding: .utf8)!
     if verb.hasPrefix("wait") { return }
-    if ["type", "key tab", "key enter"].contains(verb) { throw Verdict.skipped("\(verb) needs a real key in the page") }
+    if ["key tab", "key enter"].contains(verb) { throw Verdict.skipped("\(verb) needs a real key in the page") }
     if ["hover", "drag"].contains(verb) { throw Verdict.skipped("\(verb) needs the real pointer") }
+    // What a key would do to the text is done by the page's own editing commands: they say `input` and `selectionchange` as a key does.
     let source = """
-    (([verb, names, nth]) => {
+    (([verb, names, nth, step]) => {
       const name = (e) => (e.getAttribute("aria-label") || e.labels?.[0]?.innerText || e.innerText || "").trim();
+      if (verb === "type") return document.execCommand("insertText", false, names[0]);
+      if (verb === "key cmd+right") { getSelection().modify("move", "forward", "lineboundary"); return true; }
+      if (verb === "key alt+shift+right") { getSelection().modify("extend", "forward", "word"); return true; }
       if (verb.startsWith("key")) { document.dispatchEvent(new KeyboardEvent("keydown", { key: verb.at(-1), code: "Key" + verb.at(-1).toUpperCase(), metaKey: true, shiftKey: true, bubbles: true, cancelable: true })); return true; }
-      const all = [...document.querySelectorAll("button,input,textarea,a,summary,[role]")].filter((e) => name(e) === names[0]), e = all[nth - 1];
+      const all = [...document.querySelectorAll("button,input,textarea,select,a,summary,[role]")].filter((e) => name(e) === names[0]), e = all[nth - 1];
       if (!e) return false;
+      if (verb === "select" || verb === "caret") {
+        const from = e.value.indexOf(names[1]), to = e.value.indexOf(names.at(-1)) + names.at(-1).length;
+        const at = step.includes('" after "') ? to : from;
+        e.focus();
+        e.setSelectionRange(verb === "caret" ? at : from, verb === "caret" ? at : to);
+        return true;
+      }
+      if (verb === "set" && !e.matches("input")) {
+        for (const kind of ["pointerdown", "mousedown", "pointermove", "mousemove", "pointerup", "mouseup", "click"]) e.dispatchEvent(new MouseEvent(kind, { clientX: e.getBoundingClientRect().x + 80, bubbles: true }));
+        for (const kind of ["keydown", "keyup"]) e.dispatchEvent(new KeyboardEvent(kind, { key: "ArrowRight", bubbles: true }));
+        return e.getAttribute("aria-valuenow") === "10";
+      }
+      if (verb === "set" || verb === "pick") {
+        e.value = verb === "pick" ? names[1] : step.split(" ").at(-1).replace("%", "");
+        for (const kind of ["input", "change"]) e.dispatchEvent(new Event(kind, { bubbles: true }));
+        return true;
+      }
       if (verb === "fill") { e.focus(); e.select(); document.execCommand("insertText", false, names[1]); return true; }
       if ((verb === "check" || verb === "uncheck") && e.checked === (verb === "check")) return true;
       e.scrollIntoView({ block: "center" });

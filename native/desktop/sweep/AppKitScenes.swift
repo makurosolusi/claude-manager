@@ -16,29 +16,29 @@ final class Plate: NSView {
   override func mouseDown(with event: NSEvent) {}
 }
 
-@MainActor private func label(_ text: String) -> NSTextField { NSTextField(labelWithString: text) }
+@MainActor func label(_ text: String) -> NSTextField { NSTextField(labelWithString: text) }
 
-@MainActor private func button(_ s: Stage, _ title: String, _ act: @escaping () -> Void) -> NSButton {
+@MainActor func button(_ s: Stage, _ title: String, _ act: @escaping () -> Void) -> NSButton {
   let button = NSButton(title: title, target: nil, action: nil)
   wire(s, button, act)
   return button
 }
 
-@MainActor private func wire(_ s: Stage, _ control: NSControl, _ act: @escaping () -> Void) {
+@MainActor func wire(_ s: Stage, _ control: NSControl, _ act: @escaping () -> Void) {
   let target = Act(act)
   s.keep.append(target)
   control.target = target
   control.action = #selector(Act.fire)
 }
 
-@MainActor private func stack(_ way: NSUserInterfaceLayoutOrientation, _ views: [NSView]) -> NSStackView {
+@MainActor func stack(_ way: NSUserInterfaceLayoutOrientation, _ views: [NSView]) -> NSStackView {
   let stack = NSStackView(views: views)
   stack.orientation = way
   stack.alignment = way == .vertical ? .leading : .centerY
   stack.spacing = 12
   return stack
 }
-@MainActor private func row(_ views: NSView...) -> NSStackView { stack(.horizontal, views) }
+@MainActor func row(_ views: NSView...) -> NSStackView { stack(.horizontal, views) }
 
 @MainActor private func pin(_ view: NSView, in parent: NSView, _ inset: CGFloat) {
   view.translatesAutoresizingMaskIntoConstraints = false
@@ -49,19 +49,19 @@ final class Plate: NSView {
   ])
 }
 
-@MainActor private func column(_ views: NSView...) -> NSView {
+@MainActor func column(_ views: NSView...) -> NSView {
   let page = NSView()
   pin(stack(.vertical, views), in: page, 20)
   return page
 }
 
-@MainActor private func sized<V: NSView>(_ view: V, _ width: CGFloat, _ height: CGFloat) -> V {
+@MainActor func sized<V: NSView>(_ view: V, _ width: CGFloat, _ height: CGFloat) -> V {
   view.translatesAutoresizingMaskIntoConstraints = false
   NSLayoutConstraint.activate([view.widthAnchor.constraint(equalToConstant: width), view.heightAnchor.constraint(equalToConstant: height)])
   return view
 }
 
-@MainActor private func scroller(_ content: NSView, _ width: CGFloat, _ height: CGFloat) -> NSScrollView {
+@MainActor func scroller(_ content: NSView, _ width: CGFloat, _ height: CGFloat) -> NSScrollView {
   let scroll = sized(NSScrollView(), width, height), document = Flipped()
   scroll.hasVerticalScroller = true
   scroll.borderType = .bezelBorder
@@ -488,7 +488,7 @@ final class DropBox: NSBox {
     scroll.documentView = table
     return column(scroll)
   },
-  "fill": named(), "fill-over": named("Old text"), "fill-same": named("Rina"), "fill-accents": named(), "type": named(),
+  "fill": named(), "fill-over": named("Old text"), "fill-same": named("Rina"), "fill-accents": named(), "type": named(), "type-unicode": named(),
   "fill-three": { s in
     let rows = ["Name", "City", "Street"].map { name in field(s, name, tell: { "\(name): \($0)" }).row }
     return column(rows[0], rows[1], rows[2])
@@ -542,7 +542,7 @@ final class DropBox: NSBox {
     return column(sized(NSView(), 1, s.place), card, hint)
   },
   "drag": dragging(takes: true), "drag-dead": dragging(takes: false),
-]
+].merging(appKitControls) { $1 }
 
 @MainActor private func counting(key: String) -> Maker {
   { s in

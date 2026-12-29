@@ -46,6 +46,13 @@ typealias Maker = @MainActor (Stage) -> NSView
   var fields: [String] = []
   /// The item "Count up" of the menu "Tools", in the two scenes that have it.
   var tool: (key: String, act: () -> Void)?
+  /// The menu "File", in the two scenes that have it.
+  var file: [NSMenuItem] = []
+  @Published var amount = 0.0
+  @Published var date = Date()
+  @Published var marks: Set<String> = []
+  /// What each event told last, and before the first one what the control has at the start.
+  var known: [String: String] = [:]
   /// AppKit holds targets and delegates weakly.
   var keep: [AnyObject] = []
   /// Runs once after the first layout, just before `ready`.
@@ -66,6 +73,22 @@ typealias Maker = @MainActor (Stage) -> NSView
     var line: [String: Any] = ["event": event, "ms": ms]
     line["value"] = value
     Journal.write(line)
+  }
+
+  /// Only when the control has another state than before: an action also comes without one.
+  func changed(_ event: String, _ now: String) {
+    if known.updateValue(now, forKey: event) != now { say(event, now) }
+  }
+
+  /// Writes down what is marked in the text area of this window, whoever marks it. A caret marks nothing and is no event.
+  func watchMarks() {
+    keep.append(NotificationCenter.default.addObserver(forName: NSTextView.didChangeSelectionNotification, object: nil, queue: nil) { [weak self] note in
+      MainActor.assumeIsolated {
+        guard let self, let text = note.object as? NSTextView, text.window === self.window, !text.isFieldEditor else { return }
+        let mark = (text.string as NSString).substring(with: text.selectedRange())
+        if mark.isEmpty { self.known["marked"] = nil } else { self.changed("marked", mark) }
+      }
+    })
   }
 
   /// From now, or from `ready` when the scene is still being built.
@@ -213,7 +236,7 @@ typealias Maker = @MainActor (Stage) -> NSView
   // MARK: a scene
 
   private func scene(_ id: String, _ kit: String) {
-    guard appKitScenes[id] != nil || swiftUIScenes[id] != nil else { return fail("unknown scene \(id.prefix(80))") }
+    guard appKitScenes[id] != nil || swiftUIScenes[id] != nil || page.map({ pageKits($0)[id] != nil }) == true else { return fail("unknown scene \(id.prefix(80))") }
     let make: Maker?
     switch kit {
     case "appkit": make = appKitScenes[id]
@@ -260,7 +283,7 @@ typealias Maker = @MainActor (Stage) -> NSView
     web?.configuration.userContentController.removeAllScriptMessageHandlers()
     (self.stage, web, pageReady) = (stage, nil, nil)
     window.contentView = make(stage)
-    NSApp.mainMenu = mainMenu(stage.tool)
+    NSApp.mainMenu = mainMenu(stage.tool, stage.file)
 
     // The new window takes the old one's place between the windows of other programs.
     if let old, old.isVisible { window.order(.below, relativeTo: old.windowNumber) } else { window.orderFront(nil) }
@@ -372,7 +395,7 @@ typealias Maker = @MainActor (Stage) -> NSView
 
   // MARK: the menu bar
 
-  private func mainMenu(_ tool: (key: String, act: () -> Void)?) -> NSMenu {
+  private func mainMenu(_ tool: (key: String, act: () -> Void)?, _ file: [NSMenuItem] = []) -> NSMenu {
     let bar = NSMenu()
     func add(_ title: String, _ items: [NSMenuItem]) {
       let menu = NSMenu(title: title), item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
@@ -382,6 +405,7 @@ typealias Maker = @MainActor (Stage) -> NSView
     }
     func item(_ title: String, _ action: String, _ key: String) -> NSMenuItem { NSMenuItem(title: title, action: Selector((action)), keyEquivalent: key) }
     add("Sweep Test", [item("About Sweep Test", "orderFrontStandardAboutPanel:", ""), .separator(), item("Quit Sweep Test", "terminate:", "q")])
+    if !file.isEmpty { add("File", file) }
     add("Edit", [item("Undo", "undo:", "z"), item("Redo", "redo:", "Z"), .separator(), item("Cut", "cut:", "x"), item("Copy", "copy:", "c"), item("Paste", "paste:", "v"), item("Select All", "selectAll:", "a")])
     if let tool {
       let target = Act(tool.act), up = NSMenuItem(title: "Count up", action: #selector(Act.fire), keyEquivalent: tool.key)

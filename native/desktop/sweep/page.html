@@ -24,6 +24,8 @@
   .suggests > ul + button { margin: 12px 0 0 68px; }
   /* Away from where the scene before left the pointer: it must come here by itself. */
   .aside { margin: 180px 0 12px 260px; }
+  .groove { width: 200px; height: 16px; border: 1px solid GrayText; border-radius: 8px; }
+  .groove > i { display: block; width: 16px; height: 16px; margin-left: 10%; border-radius: 50%; background: GrayText; }
   .drag { display: flex; gap: 120px; }
   .drag > * { width: 90px; padding: 24px 12px; text-align: center; border: 1px solid GrayText; user-select: none; -webkit-user-select: none; }
 </style>
@@ -95,6 +97,40 @@
       ondrop: (e) => { e.preventDefault(); happened("dropped"); piece.remove(); box.textContent = "Piece is in"; },
     } : {}, "Box");
     return [el("div", { className: "drag" }, piece, box)];
+  }
+
+  /** Tells only another state than the one before: an event of the page also comes without one. */
+  function changes(event, start) {
+    let was = start;
+    return (now) => { if (now !== was) happened(event, now); was = now; };
+  }
+  /** The text area "Notes" that already holds the letter, and what is marked in it. */
+  function notes() {
+    const box = field("Notes", { tag: "textarea", rows: 6, cols: 50, value: "Dear Rina,\nthe meeting moves to Monday at ten.\nRegards, Bram" });
+    const area = box.querySelector("textarea");
+    let was = "";
+    const look = () => {
+      const now = area.value.slice(area.selectionStart, area.selectionEnd);
+      if (now && now !== was) happened("marked", now); // a caret marks nothing and is no event
+      was = now;
+    };
+    document.addEventListener("selectionchange", look);
+    area.addEventListener("select", look);
+    return [box];
+  }
+  function chooser(name, choices, start) {
+    const it = el("select", { id: name }, ...choices.map((c) => el("option", {}, c)));
+    it.value = start;
+    const tell = changes("picked", start);
+    it.addEventListener("change", () => tell(it.value));
+    return [el("div", { className: "field" }, el("label", { htmlFor: name }, name), it)];
+  }
+  /** An input with a value of its own kind; the line beside it shows what the page holds. */
+  function setter(name, value, props) {
+    const it = el("input", { ...props, id: name }), shown = el("span", {}, value), tell = changes("set", value);
+    it.value = value;
+    it.addEventListener("input", () => { shown.textContent = it.value; tell(it.value); });
+    return [el("div", { className: "field" }, el("label", { htmlFor: name }, name), it, shown)];
   }
 
   const scenes = {
@@ -219,6 +255,23 @@
     },
     "drag": () => dragging(true),
     "drag-dead": () => dragging(false),
+    "text-select": notes,
+    "text-select-long": notes,
+    "text-caret": notes,
+    "text-caret-before": notes,
+    "text-replace": notes,
+    "key-caret": notes,
+    "key-mark": notes,
+    "type-unicode": () => [field("Name")],
+    "pick": () => chooser("Colour", ["Red", "Green", "Blue"], "Green"),
+    "pick-long": () => chooser("Town", Array.from({ length: 60 }, (_, i) => `Town ${i + 1}`), "Town 1"),
+    "set-slider": () => setter("Volume", "10", { type: "range", min: "0", max: "100" }),
+    // A slider that is drawn and named, and that no script listens to.
+    "set-slider-dead": () => [el("div", { className: "field" }, el("span", {}, "Volume"),
+      el("div", { className: "groove", role: "slider", tabindex: "0", "aria-label": "Volume", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "10" }, el("i")))],
+    "set-number": () => setter("Count", "3", { type: "number", min: "0", max: "20" }),
+    "set-date": () => setter("Date", "2026-01-05", { type: "date" }),
+    "set-time": () => setter("Time", "09:00", { type: "time" }),
   };
 
   const id = new URLSearchParams(location.search).get("scene") ?? "";

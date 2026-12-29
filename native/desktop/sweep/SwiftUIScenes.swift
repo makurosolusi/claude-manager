@@ -63,8 +63,55 @@ extension Stage {
   ui(holding(["Name": start])) { s in Form { TextField("Name", text: s.text("Name")).frame(width: 300) } }
 }
 
-@MainActor private func picker(_ s: Stage, _ title: String, _ names: [String]) -> some View {
-  Picker(title, selection: s.bind(\.pick) { s.say("chosen", $0) }) { ForEach(names, id: \.self) { Text($0) } }.fixedSize()
+/// The text area "Notes" that already holds the letter.
+@MainActor private let notes: Maker = ui({ s in holding(["Notes": letter])(s); s.watchMarks() }) { s in
+  Text("Notes")
+  TextEditor(text: s.text("Notes")).autocorrectionDisabled().accessibilityLabel("Notes").frame(width: 400, height: 200)
+}
+
+private struct StillVolume: NSViewRepresentable {
+  let s: Stage
+  func makeNSView(context: Context) -> NSSlider { volume(s, still: true) }
+  func updateNSView(_ view: NSSlider, context: Context) {}
+}
+
+@MainActor private func dated(_ name: String, _ start: String, _ format: String, _ parts: DatePickerComponents) -> Maker {
+  ui({ $0.date = dates(format).date(from: start)!; $0.known["set"] = start }) { s in
+    DatePicker(name, selection: s.bind(\.date) { s.changed("set", dates(format).string(from: $0)) }, displayedComponents: parts).fixedSize()
+  }
+}
+
+@MainActor private func files(_ names: [String]) -> Maker {
+  ui { s in
+    Text("Files")
+    List(names, id: \.self, selection: s.bind(\.marks) { marked in s.say("marked", names.filter(marked.contains).joined(separator: ", ")) }) { Text($0) }
+      .accessibilityLabel("Files").frame(width: 300, height: 300)
+  }
+}
+
+/// A list that marks one row at most.
+@MainActor private func rows<Row: View>(_ s: Stage, _ count: Int, @ViewBuilder _ row: @escaping (String) -> Row) -> some View {
+  List((1...count).map { "Row \($0)" }, id: \.self, selection: Binding<String?>(
+    get: { s.pick.isEmpty ? nil : s.pick },
+    set: { if ($0 ?? "") != s.pick { s.pick = $0 ?? ""; s.say("marked", s.pick) } }
+  ), rowContent: row).accessibilityLabel("Files").frame(width: 400, height: 300)
+}
+
+/// 3000 rows, each with a picture, a group and a text, and a button under them: who reads every row never gets to it.
+@MainActor private let crowd: Maker = ui { s in
+  Text("Files")
+  rows(s, 3000) { name in
+    HStack {
+      Image(systemName: "doc").accessibilityLabel("Document")
+      Color.clear.frame(width: 8, height: 8).accessibilityElement(children: .contain)
+      Text(name)
+    }
+  }
+  HStack { Button("Close it") { s.say("pressed"); s.note = "Closed" }; Text(s.note) }
+}
+
+@MainActor private func picker(_ s: Stage, _ title: String, _ names: [String], _ event: String = "chosen") -> some View {
+  Picker(title, selection: s.bind(\.pick) { s.say(event, $0) }) { ForEach(names, id: \.self) { Text($0) } }.fixedSize()
 }
 
 struct TwoFields: View {
@@ -199,7 +246,34 @@ private struct Watcher: NSViewRepresentable {
       set: { s.pick = $0 ?? ""; if let row = $0 { s.say("chosen", row) } }
     )) { Text($0) }.frame(width: 300, height: 200)
   },
-  "fill": named(), "fill-over": named("Old text"), "fill-same": named("Rina"), "fill-accents": named(), "type": named(),
+  "fill": named(), "fill-over": named("Old text"), "fill-same": named("Rina"), "fill-accents": named(), "type": named(), "type-unicode": named(),
+  "text-select": notes, "text-select-long": notes, "text-caret": notes, "text-caret-before": notes, "text-replace": notes, "key-caret": notes, "key-mark": notes,
+  "pick": ui({ $0.pick = "Green" }) { s in picker(s, "Colour", ["Red", "Green", "Blue"], "picked").pickerStyle(.menu) },
+  "pick-long": ui({ $0.pick = "Town 1" }) { s in picker(s, "Town", (1...60).map { "Town \($0)" }, "picked").pickerStyle(.menu) },
+  "set-slider": ui({ $0.amount = 10; $0.known["set"] = "10" }) { s in
+    HStack {
+      Slider(value: s.bind(\.amount) { s.changed("set", number($0)) }, in: 0...100) { Text("Volume") }.frame(width: 360)
+      Text(number(s.amount))
+    }
+  },
+  "set-slider-dead": ui { s in HStack { Text("Volume"); StillVolume(s: s).frame(width: 300) } },
+  "set-stepper": ui({ $0.amount = 3 }) { s in
+    HStack { Stepper("Count", value: s.bind(\.amount) { s.say("set", number($0)) }, in: 0...20); Text(number(s.amount)) }
+  },
+  "set-date": dated("Date", "2026-01-05", "yyyy-MM-dd", .date), "set-time": dated("Time", "09:00", "HH:mm", .hourAndMinute),
+  "rows-many": files(["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"]), "rows-far": ui { s in Text("Files"); rows(s, 200) { Text($0) } },
+  "crowd-button": crowd, "crowd-row": crowd, "crowd-far": crowd,
+  // Built by hand: the triangle of a DisclosureGroup cannot be given a name.
+  "outline-open": ui(holding(["Trips": ""])) { s in
+    List(selection: Binding<String?>(get: { s.texts["Trips"].flatMap { $0.isEmpty ? nil : $0 } }, set: { s.texts["Trips"] = $0 ?? "" })) {
+      HStack {
+        Button { s.on.toggle(); if s.on { s.say("opened", "Trips") } } label: { Image(systemName: s.on ? "chevron.down" : "chevron.right") }
+          .buttonStyle(.plain).accessibilityLabel("Open Trips")
+        Text("Trips")
+      }.tag("Trips")
+      if s.on { Text("Bali").padding(.leading, 24).tag("Bali") }
+    }.frame(width: 300, height: 200)
+  },
   "fill-three": ui(holding(["Name": "", "City": "", "Street": ""])) { s in
     Form { ForEach(["Name", "City", "Street"], id: \.self) { name in TextField(name, text: s.text(name) { "\(name): \($0)" }).frame(width: 300) } }
   },

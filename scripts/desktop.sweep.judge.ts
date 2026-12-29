@@ -9,7 +9,8 @@ export type Told = "done" | "unsure" | "failed" | "asked" | "void";
 export type Truth = "expected" | "less" | "more";
 export interface Scene {
   id: string; kits: Kit[]; front?: boolean; shows: string; steps: string[];
-  expect: { event?: string; value?: string; times?: number; holds?: string } | null; right: Told[];
+  /** between: the value as a number, both ends included. */
+  expect: { event?: string; value?: string; between?: [number, number]; times?: number; holds?: string } | null; right: Told[];
 }
 export interface Happened { event: string; value?: string; ms?: number }
 /** What the command left behind. words: what it said outside its JSON. */
@@ -72,9 +73,10 @@ const real = (events: readonly Happened[]) => events.filter((e) => e.event !== "
 export function truth({ expect }: Pick<Scene, "expect">, events: readonly Happened[], holds: string | null): Truth {
   const came = real(events);
   if (!expect) return came.length ? "more" : "expected";
-  const { event, value, times } = expect;
+  const { event, value, between, times } = expect;
   const named = came.filter((e) => e.event === event);
-  const fits = (e: Happened | undefined) => !!e && (value === undefined || e.value === value);
+  const within = (v = "") => !between || (v !== "" && Number(v) >= between[0] && Number(v) <= between[1]);
+  const fits = (e: Happened | undefined) => !!e && (value === undefined || e.value === value) && within(e.value);
   if (times !== undefined && (named.length > times || !named.every(fits))) return "more";
   if (expect.holds !== undefined && holds !== expect.holds) return "less";
   if (event === undefined) return "expected";
