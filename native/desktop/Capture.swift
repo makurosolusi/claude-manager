@@ -132,6 +132,18 @@ class Camera {
     return (try jpeg(shot.image, quality: 0.7), shot.image.width, shot.image.height)
   }
 
+  /// A whole display with these windows and nothing else, for `WholeScreen`, which chose them and paints the secret places black.
+  func display(_ d: Display, only ids: [CGWindowID], within seconds: Double) throws -> CGImage {
+    let end = nowNs() + UInt64(seconds * 1e9)
+    func left() -> Double { Double(end - min(end, nowNs())) / 1e9 }
+    return try alone(wait: left()) {
+      let all = try content(within: left())
+      guard let sc = all.displays.first(where: { $0.displayID == d.id }) else { throw Refused(.changed, "The display is gone.") }
+      let filter = SCContentFilter(display: sc, including: all.windows.filter { ids.contains($0.windowID) })
+      return try shoot(filter, part: CGRect(origin: .zero, size: d.frame.size), maxWidth: 1440, cursor: false, within: left())
+    }
+  }
+
   /// The display with the window in front, for the owner's live view.
   func screen() throws -> (jpeg: Data, w: Int, h: Int) {
     try alone(wait: 0) {

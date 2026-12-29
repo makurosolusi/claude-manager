@@ -142,6 +142,14 @@ final class Helper {
       try self.ready(run)
       return try self.eyes.place(ask)
     }
+    case "screen": on(work) {
+      try self.ready(run)
+      defer { self.leaveIfLarge() }
+      // Only a look: the owner's hand does not end it. The last half second is for packing.
+      return try WholeScreen(calls: .macOS(self.camera), check: { [brake = self.brake] in
+        if brake.isOver(run) { try brake.check(run); throw Refused(.helper, "The look was ended.") }
+      }, endNs: run.deadlineNs - 500_000_000).look()
+    }
     case "find": on(work) {
       guard let wish = try search?.get() else { throw bad("There is nothing to look for.") }
       try self.ready(run)

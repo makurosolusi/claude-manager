@@ -134,6 +134,22 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     for (const i of [3, 4, 5, 6, 7, 8, 9, 10, 12]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
   }, 65_000);
 
+  test("the whole screen shows only windows that were judged, hides passwords, and names nothing it leaves out", () => {
+    const p = Bun.spawnSync([trial, `${MARKER}-screen`], { timeout: 60_000 });
+    const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
+    expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
+    for (let i = 1; i <= 12; i++) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
+  }, 65_000);
+
+  test("the whole screen is refused without Accessibility and while the Mac is locked", async () => {
+    await start();
+    const h = await dial();
+    flag("no-ax");
+    expect(await h.code("screen")).toBe("permission");
+    flag("locked");
+    expect(await h.code("screen")).toBe("locked");
+  });
+
   test("long lists and web pages are read by what the program says is in view, and nothing is left out unsaid", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-listing`], { timeout: 60_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
