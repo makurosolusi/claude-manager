@@ -1,0 +1,1 @@
+**Voice uses only your own computer.** OpenAI, OpenRouter and your own speech server no longer listen or speak for claude-manager, and their voice settings are ignored. Keys you saved for them are kept, unused, until you press Remove on the Voice page. Chat models are not affected. [Open Voice](#/settings/voice)

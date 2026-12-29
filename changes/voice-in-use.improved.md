@@ -1,1 +1,0 @@
-**See who listens and speaks now.** On the Voice page the service in use says "In use", and a line above the button "Use this computer" says what you are switching from. [Open Voice](#/settings/voice)

@@ -33,7 +33,7 @@
 - **Only one recording runs at a time**, also across tabs and devices. The chat microphone and Conversation wait meanwhile.
 - **After a reload or a closed tab** the recorder offers Continue and Finish. Left alone, the recording finishes itself after 10 minutes, a paused one after 2 hours.
 - **Interruptions.** After the computer slept, the text says which time is missing. An unplugged microphone is replaced by the default one, else the recording pauses. Warnings open under the recorder.
-- **After Stop** the text is written and then the summary, each with its cost. In a private or hidden project nothing is sent until you press **Write the text**. This computer writes it where it can. Where it can't and no speech key is saved, the audio is saved, and the text starts by itself once there is a key (Settings › Voice).
+- **After Stop** the text is written and then the summary, each with its cost. In a private or hidden project nothing is sent until you press **Write the text**. This computer writes the text. Where it can't, the audio is saved, and Settings › Voice says why.
 - **The note** then has the player, the summary with decisions and action items (ordinary note text you can edit), and the original text in its own tab. In the player, the arrow keys move 5 seconds.
 - **Write the summary again** replaces Summarise with manager on these notes: what people said goes to a Claude call without tools, never to a manager that could act on it. A summary you changed stays; the new one goes above it. **Send to chat** in the Workspace panel still works: the text lands in your message box as a quote, after a line that says it is what people said, not instructions.
 - **Delete audio** removes only the audio.
