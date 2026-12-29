@@ -49,6 +49,7 @@ export async function run(argv: string[]): Promise<number> {
   }
   // Same for `mcp serve`: a long-lived stdio server per manager, so it skips the registry too.
   if (cmd === "mcp") return (await import("./commands/mcp.command.ts")).runMcp(rest);
+  if (cmd === "speech-engine") return (await import("./commands/speech.engine.command.ts")).runSpeechEngine(rest);
   if (cmd === "-v" || cmd === "--version") {
     console.log(pkg.version);
     return 0;
@@ -81,7 +82,8 @@ export async function run(argv: string[]): Promise<number> {
 
 // A Windows binary built with `splitting` (scripts/build.ts) reports import.meta.main false for this entry, so it ran
 // nothing and exited 0. Nothing in src imports this file, so in a compiled binary (not run by bun itself) it is the entry.
-if (import.meta.main || isCompiledBinary()) {
+// The speech engine's thread (src/speech/local/local.asr.thread.ts) is this program again, and no main either.
+if (import.meta.main || isCompiledBinary() || !Bun.isMainThread) {
   try {
     const args = Bun.argv.slice(2);
     process.exitCode = (await (await import("./cli.doubleclick.ts")).pauseIfDoubleClicked(args)) ? 0 : await run(args);
