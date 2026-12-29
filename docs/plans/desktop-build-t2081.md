@@ -469,6 +469,17 @@ Tried on the real Mac behind the owner's windows (29 Dec): text gone and the nex
 
 Known limits: a wait for a text that never stops moving ends after 2.5 s with "changed", and a text scrolled out of view counts as gone.
 
+## 19. A button that goes away with its own press (T-2081)
+
+Found on 29 Dec while my test tab in Safari was closed from behind: the tab closed, but the step ended as failed, so the list stopped and an agent could have done it again.
+
+Measured: Safari's "close tab" answered -25205 twice and success once, and the tab closed all three times. A read-only probe that held the same button got -25202 (the element does not exist) for every attribute from its first look after the press. So the answer of a press is not reliable, and the button itself is.
+
+1. Success and "no answer in time" stay as they are.
+2. After -25205 the helper looks at the button for at most 500 ms. Gone: the press went through, noted as "sent; the program did not confirm it", and the list goes on. Still there: refused.
+3. Every other answer is refused at once, with the number macOS gave, so the log says what happened. That holds for -25202 too: the button was gone before the press reached it, as on a page that redraws itself, and nothing was pressed.
+4. Values that are written (fill, scroll) keep refusing at once: a field that is gone was not filled in.
+
 ## Work split
 C writes `desktop.types.ts` first. A, B, C and E run in parallel, D starts when B and C are done; E is given in two briefs, first the page, then the menu, Needs you and the documents; no file has two owners. All work in the one checkout; the manager commits each part by path.
 

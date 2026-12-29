@@ -5,6 +5,8 @@ import Carbon.HIToolbox
 
 /// How long a program may take to show that a bar moved or a text is selected.
 private let showsNs: UInt64 = 300_000_000
+/// How long an element may take to go away after its own press.
+private let goneNs: UInt64 = 500_000_000
 /// How long after it was asked for its whole tree a Chrome-like program may take to say what can be pressed. It gives itself 2 seconds.
 private let wholeTreeNs: UInt64 = 2_600_000_000
 private let cannotScroll = Refused(.notFound, "This can't be scrolled from behind. Leave out --behind.")
@@ -15,6 +17,8 @@ struct BehindCalls {
   /// Nil, here and for `settable`: the program did not answer in time.
   var actions: (AXUIElement) -> [String]?
   var act: (AXUIElement, _ action: String) -> AXError
+  /// What it answers when asked for its role: `.invalidUIElement` once it is gone.
+  var look: (AXUIElement) -> AXError
   var settable: (AXUIElement, _ attribute: String) -> Bool?
   var set: (AXUIElement, _ attribute: String, CFTypeRef) -> AXError
   var read: (AXUIElement, _ attribute: String) -> AnyObject?
@@ -87,7 +91,7 @@ final class BehindEngine: Background {
           guard item.enabled else { throw Refused(.disabled, "This menu command is switched off now. Try it in front, without --behind.") }
           try noClipboard(item.el, aim)
           try still()
-          return try sent(deadlineNs) { calls.act(item.el, kAXPressAction) }
+          return try perform(kAXPressAction, item.el, deadlineNs)
         }
         try still()
         try key(c.code, c.flags, aim.pid, deadlineNs)
@@ -131,7 +135,15 @@ final class BehindEngine: Background {
       calls.fresh(aim.pid, aim.el)
     }
     try still()
-    return try sent(deadlineNs) { calls.act(aim.el, action) }
+    return try perform(action, aim.el, deadlineNs)
+  }
+
+  /// Safari closes a tab and answers `.attributeUnsupported` (-25205) for its button: gone right after that answer, it went with its own press.
+  /// No other answer gets a look: `.invalidUIElement` (-25202) means that it was gone before, so nothing was pressed.
+  private func perform(_ action: String, _ el: AXUIElement, _ deadlineNs: UInt64) throws -> Bool {
+    let answer = try out(deadlineNs) { calls.act(el, action) }
+    if answer == .attributeUnsupported, try comes(deadlineNs, within: goneNs, every: 25, { calls.look(el) == .invalidUIElement }) { return false }
+    return try confirmed(answer)
   }
 
   private func fill(_ text: String, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
@@ -160,9 +172,9 @@ final class BehindEngine: Background {
     return now.location == range.location && now.length == range.length
   }
   /// Waits a little for what a program shows a moment later.
-  private func comes(_ deadlineNs: UInt64, _ there: () -> Bool) throws -> Bool {
-    let end = nowNs() + showsNs
-    while !there() { guard nowNs() < end else { return false }; try pause(10, deadlineNs) }
+  private func comes(_ deadlineNs: UInt64, within ns: UInt64 = showsNs, every ms: Int = 10, _ there: () -> Bool) throws -> Bool {
+    let end = nowNs() + ns
+    while !there() { guard nowNs() < end else { return false }; try pause(ms, deadlineNs) }
     return true
   }
 
@@ -237,15 +249,19 @@ final class BehindEngine: Background {
     return try sent(deadlineNs) { calls.set(aim.el, kAXSelectedTextRangeAttribute, value) }
   }
 
-  /// False: the program took too long to say, for one because it opened a dialog.
-  private func sent(_ deadlineNs: UInt64, _ call: () -> AXError) throws -> Bool {
+  private func sent(_ deadlineNs: UInt64, _ call: () -> AXError) throws -> Bool { try confirmed(try out(deadlineNs, call)) }
+  private func out(_ deadlineNs: UInt64, _ call: () -> AXError) throws -> AXError {
     try may()
     try lock.withLock { try ready(deadlineNs) }
     began = true
-    switch call() {
+    return call()
+  }
+  /// False: the program took too long to say, for one because it opened a dialog.
+  private func confirmed(_ answer: AXError) throws -> Bool {
+    switch answer {
     case .success: return true
     case .cannotComplete: return false
-    default: throw Refused(.helper, "The program did not do the step.")
+    default: throw Refused(.helper, "The program did not do the step (error \(answer.rawValue)).")
     }
   }
 
@@ -377,6 +393,7 @@ extension BehindCalls {
       return answer == .cannotComplete ? nil : answer == .success ? names as? [String] ?? [] : []
     },
     act: { AXUIElementPerformAction($0, $1 as CFString) },
+    look: { var role: CFTypeRef?; return AXUIElementCopyAttributeValue($0, kAXRoleAttribute as CFString, &role) },
     settable: { el, name in
       var yes: DarwinBoolean = false
       let answer = AXUIElementIsAttributeSettable(el, name as CFString, &yes)

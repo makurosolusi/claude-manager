@@ -11,6 +11,8 @@ private final class FakeMac {
   var silent = false, silentFrom = UInt64.max
   /// What the element answers, by action or attribute, and what it does meanwhile.
   var answers: [String: AXError] = [:], shown = "", takes = true, during: () -> Void = {}
+  /// What is answered to each look whether the element is still there, the last one again and again; and which elements were looked at.
+  var looks: [AXError] = [.success], looked: [AXUIElement] = []
   /// What is selected in the element; nil: the caret at the end. `readable`: it says what it shows.
   var selected: CFRange?, readable = true
   /// What the elements around it answer; an empty attribute is one that came too late. A bar shows what it was set to that many looks later.
@@ -41,6 +43,7 @@ private final class FakeMac {
     BehindCalls(
       actions: { _ in self.silent || nowNs() >= self.silentFrom ? nil : nowNs() < self.offersFrom ? [] : self.offers },
       act: { el, name in self.note(el == save ? "\(name) Save" : name); self.during(); return self.answers[name] ?? .success },
+      look: { of in self.looked.append(of); return self.looks[min(self.looked.count, self.looks.count) - 1] },
       settable: { of, name in self.silent ? nil : of == el ? self.canSet.contains(name) : !self.fixed.contains(of) },
       set: { of, name, value in
         var range = CFRange()
@@ -146,7 +149,7 @@ private func stepCases() throws {
     parts.append(("\(name) took too long", try !engine.send(deed, to: button, still: {}, deadlineNs: soon()) && mac.sent.count == 2))
     mac.answers = [name: .failure]
     let r = refusal { try engine.send(deed, to: button, still: {}, deadlineNs: soon()) }
-    parts.append(("\(name) failed", r?.code == .helper && r?.began == true && mac.sent.count == 3))
+    parts.append(("\(name) failed", r?.code == .helper && r?.message == "The program did not do the step (error -25200)." && r?.began == true && mac.sent.count == 3))
     mac.offers = []
     let none = refusal { try engine.send(deed, to: button, still: {}, deadlineNs: soon()) }
     parts.append(("\(name) not offered", none?.code == .notFound && none?.began == false && mac.sent.count == 3))
@@ -283,6 +286,50 @@ private func stepCases() throws {
   }
   let unknown = refusal { try keyDeed("nokey") }
   check("9 keys", parts + [("unknown", unknown?.code == .badInput)])
+}
+
+/// One answer of a press does not tell whether it worked: then an element that is gone right after it does.
+private func goneCases() {
+  let ms: UInt64 = 1_000_000, save7 = Command(el: save, title: "Save", enabled: true, ofMacOS: false)
+  typealias Pressed = (sent: Int, done: Bool?, r: Refused?, looked: [AXUIElement], took: UInt64)
+  func press(_ deed: Deed, _ answer: AXError, _ looks: [AXError], still: () throws -> Void = {}, seconds: Double = 5, end: Bool = false) -> Pressed {
+    let (mac, engine) = started(), from = nowNs()
+    var done: Bool?
+    mac.answers = [kAXPressAction: answer, kAXShowMenuAction: answer]; mac.looks = looks
+    if end { DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.1) { engine.cancel() } }
+    let r = refusal { done = try engine.send(deed, to: aim(web: false, role: kAXButtonRole, save7), still: still, deadlineNs: soon(seconds)); return 0 }
+    return (mac.sent.count, done, r, mac.looked, nowNs() - from)
+  }
+  func stays(_ x: Pressed, _ number: Int) -> Bool {
+    x.done == nil && x.sent == 1 && x.r?.code == .helper && x.r?.began == true && x.r?.message == "The program did not do the step (error \(number))." && (500 * ms..<700 * ms).contains(x.took)
+  }
+  var parts: [(String, Bool)] = []
+  for (name, deed, of) in [("press", Deed.press, el), ("menu", .menu, el), ("menu command", .key(parseChord("cmd+s")!), save)] {
+    let gone = press(deed, .attributeUnsupported, [.invalidUIElement]), third = press(deed, .attributeUnsupported, [.success, .cannotComplete, .invalidUIElement])
+    parts += [("\(name): gone at once", gone.done == false && gone.sent == 1 && gone.looked == [of] && gone.took < 20 * ms), ("\(name): at the third look", third.done == false && third.sent == 1 && third.looked == [of, of, of] && third.took >= 50 * ms),
+      ("\(name): still there", stays(press(deed, .attributeUnsupported, [.success]), -25205))]
+    for (answer, done) in [(AXError.success, true), (.cannotComplete, false)] {
+      let x = press(deed, answer, [.invalidUIElement])
+      parts.append(("\(name) answers \(answer.rawValue): no look", x.done == done && x.sent == 1 && x.looked.isEmpty))
+    }
+    for (answer, number) in [(AXError.invalidUIElement, -25202), (.failure, -25200)] {
+      let x = press(deed, answer, [.invalidUIElement])
+      parts.append(("\(name) answers \(number): refused at once, no look", x.done == nil && x.sent == 1 && x.looked.isEmpty && x.took < 20 * ms && x.r?.code == .helper && x.r?.began == true && x.r?.message == "The program did not do the step (error \(number))."))
+    }
+    let before = press(deed, .attributeUnsupported, [.invalidUIElement], still: { throw Refused(.changed, "") })
+    parts.append(("\(name): gone before", before.r?.code == .changed && before.r?.began == false && before.sent == 0 && before.looked.isEmpty))
+  }
+  parts += [("no answer to a look is not gone", stays(press(.press, .attributeUnsupported, [.cannotComplete]), -25205)), ("nor is another error", stays(press(.press, .attributeUnsupported, [.failure]), -25205))]
+  let stopped = press(.press, .attributeUnsupported, [.success], end: true), late = press(.press, .attributeUnsupported, [.success], seconds: 0.1)
+  parts += [("Stop", stopped.r?.code == .stopped && stopped.r?.began == true && stopped.sent == 1 && stopped.took < 200 * ms), ("time up", late.r?.code == .helper && late.r?.message == "The action took too long and was ended." && late.r?.began == true && late.took < 200 * ms)]
+
+  for (name, deed, web) in [("fill", Deed.fill("a"), true), ("scroll", .scroll(dx: 0, dy: 300), false)] {
+    let (mac, engine) = started(), from = nowNs()
+    mac.answers = [kAXValueAttribute: .invalidUIElement]; mac.looks = [.invalidUIElement]
+    let r = refusal { try engine.send(deed, to: aim(web: web), still: {}, deadlineNs: soon()) }
+    parts.append(("\(name): refused at once", r?.code == .helper && r?.message == "The program did not do the step (error -25202)." && r?.began == true && mac.looked.isEmpty && nowNs() - from < 100 * ms))
+  }
+  check("55 what is gone right after its press was pressed", parts)
 }
 
 /// The bars of the area around the element are set, and only what they show afterwards counts. No mouse event ever goes out: FakeMac would note it.
@@ -440,7 +487,7 @@ private func nativeFillCases() {
   let secret: (Int) -> (BehindEngine, Int) throws -> Void = { n in { _, i in if i == n { throw Refused(.secure, "secret") } } }
   check("23 nothing is typed into the old text", [
     ("no range to set", kept(fill("tiga") { $0.canSet.remove(kAXSelectedTextRangeAttribute) }, [focus], .notFound, unselected)), ("the selection does not come", kept(fill("tiga") { $0.takes = false }, [focus, all], .notFound, unselected)),
-    ("no length", kept(fill("tiga") { $0.readable = false }, [focus], .notFound, unselected)), ("refused by the program", kept(fill("tiga") { $0.answers = [kAXSelectedTextRangeAttribute: .failure] }, [focus, all], .helper, "The program did not do the step.")),
+    ("no length", kept(fill("tiga") { $0.readable = false }, [focus], .notFound, unselected)), ("refused by the program", kept(fill("tiga") { $0.answers = [kAXSelectedTextRangeAttribute: .failure] }, [focus, all], .helper, "The program did not do the step (error -25200).")),
     ("a password field after the focus", kept(fill("tiga", still: secret(2)), [focus], .secure, "secret")), ("after the selection", kept(fill("tiga", still: secret(3)), [focus, all], .secure, "secret")), ("the same when it is to be emptied", kept(fill("", still: secret(3)), [focus, all], .secure, "secret")),
     ("cancelled after the selection", kept(fill("tiga", still: { e, n in if n == 3 { e.cancel() } }), [focus, all], .stopped, "The engine was stopped."))])
 }
@@ -664,7 +711,7 @@ private func lookCases() {
 /// On a queue like the one the helper works on.
 func engineTest() -> Never {
   DispatchQueue(label: "work", qos: .userInteractive).async {
-    do { try stepCases(); menuCases(); try fieldCases(); scrollCases(); nativeFillCases(); try brakeCases(); try waitCases(); try keyboardCases(); clipboardCases(); wordCases(); try unreadCases(); lookCases() } catch { print("FAIL stopped early: \(error)"); failed = true }
+    do { try stepCases(); goneCases(); menuCases(); try fieldCases(); scrollCases(); nativeFillCases(); try brakeCases(); try waitCases(); try keyboardCases(); clipboardCases(); wordCases(); try unreadCases(); lookCases() } catch { print("FAIL stopped early: \(error)"); failed = true }
     exit(failed ? 1 : 0)
   }
   dispatchMain()

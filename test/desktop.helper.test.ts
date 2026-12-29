@@ -122,7 +122,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-engine`], { timeout: 45_000 }), out = p.stdout.toString();
     if (p.exitCode !== 0) console.log(out, p.stderr.toString());
     expect(p.exitCode).toBe(0);
-    expect(out.match(/^ok /gm)).toHaveLength(45);
+    expect(out.match(/^ok /gm)).toHaveLength(46);
   }, 50_000);
 
   test("a caller that is not the dashboard gets nothing, and does not keep the helper alive", async () => {
