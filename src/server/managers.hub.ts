@@ -8,6 +8,7 @@ import { createDriveRelay, type DriveRelayDeps } from "./drive.relay.ts";
 import { withHealthLinks } from "./managers.service.ts";
 import { WS_CLOSE, type ServerFrame } from "./managers.types.ts";
 import { isPrivacy, maskPaths, privateApproval, privateRecord } from "./privacy.state.ts";
+import { createVoiceRelay, type VoiceRelayDeps } from "./voice.relay.ts";
 
 // Host feeds behind GET /api/managers/ws (PLAN/10 §12): one host subscription per manager, fanned out to every
 // socket subscribed to it. While the host is down the re-subscribe backs off RESUBSCRIBE_MIN_MS → RESUBSCRIBE_MAX_MS.
@@ -47,6 +48,8 @@ export interface FeedOptions {
   voiceTo?: () => Iterable<Ws>;
   /** Drive relay timing and its host `ui.drive.done` call; injectable for tests. */
   drive?: Pick<DriveRelayDeps, "done" | "timeoutMs" | "now">;
+  /** Voice relay timing; injectable for tests. */
+  voice?: Pick<VoiceRelayDeps, "graceMs" | "now">;
 }
 
 /** How many recent clip ids are remembered: every manager feed carries the same broadcast, a tab must get it once. */
@@ -78,6 +81,7 @@ export function createFeeds(opts: FeedOptions = {}) {
   const voiceSeen = new Set<string>();
   // A drive op goes to one owner tab out of voiceTo (so a read-only dashboard gets none).
   const drive = createDriveRelay({ ...opts.drive, send: (ws, e) => send(ws, e), tabs: () => o.voiceTo() });
+  const voice = createVoiceRelay({ ...opts.voice, send: (ws, e) => send(ws, e), tabs: () => o.voiceTo() });
 
   function send(ws: Ws, frame: ServerFrame | VoiceModeEvent) {
     if (ws.readyState !== OPEN) return;
@@ -110,8 +114,8 @@ export function createFeeds(opts: FeedOptions = {}) {
   }
 
   /**
-   * A clip announcement, a show offer or a voice-replies switch reaches every hello'd owner socket once, even if several manager feeds carry
-   * it. A message is told once per kind: one that was handled may turn out to be only read, or a request.
+   * A show offer or a voice-replies switch reaches every hello'd owner socket once, even if several manager feeds carry it; a drive op and
+   * a spoken clip go to one page, picked by their relays. A message is told once per kind: one that was handled may turn out to be only read, or a request.
    */
   function announce(event: Announced) {
     const id = event.type === "peopleChat" ? `peopleChat:${event.at}` : event.type === "peerMessage" ? `${event.id}:${(event as Partial<PeerMessageFrame>).kind ?? ""}` : event.id;
@@ -119,6 +123,7 @@ export function createFeeds(opts: FeedOptions = {}) {
     voiceSeen.add(id);
     if (voiceSeen.size > VOICE_SEEN_MAX) voiceSeen.delete(voiceSeen.values().next().value!);
     if (event.type === "drive") return drive.deliver(event);
+    if (event.type === "voice") return voice.announce(event);
     toOwnerTabs(event);
   }
 
@@ -198,12 +203,14 @@ export function createFeeds(opts: FeedOptions = {}) {
     }, { onError: (err) => (err instanceof HostCallError ? console.warn(`dashboard: host-wide events: ${err.message}`) : lost()), onClose: lost });
   }
 
-  function watchVoice(ws: Ws) {
+  function watchVoice(ws: Ws, page?: unknown) {
     watchers.add(ws);
+    voice.join(ws, page);
     if (!global) connectGlobal((global = { stop: null, retry: null, delay: o.minMs }));
   }
 
-  function unwatchVoice(ws: Ws) {
+  function unwatchVoice(ws: Ws, code: number) {
+    voice.leave(ws, code);
     if (!watchers.delete(ws) || watchers.size > 0 || !global) return;
     if (global.retry) clearTimeout(global.retry);
     global.stop?.();
@@ -217,8 +224,10 @@ export function createFeeds(opts: FeedOptions = {}) {
     watchVoice,
     unwatchVoice,
     drive,
+    voice,
     stop() {
       drive.stop();
+      voice.stop();
       [...feeds.keys()].forEach(drop);
       watchers.clear();
       if (global?.retry) clearTimeout(global.retry);

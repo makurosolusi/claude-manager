@@ -220,7 +220,7 @@ describe("conversation loop", () => {
   describe("a streamed reply", () => {
     const part = (id: string, seq: number, turn = "t1"): VoiceEvent => ({ type: "voice", id, text: "one sentence.", at: 1, managerId: M, turn, seq });
     const endOf = (seq: number, turn = "t1"): VoiceEvent => ({ type: "voice", id: `end-${turn}`, text: "", at: 1, managerId: M, turn, seq, end: true });
-    const fetchedClips = () => fx.fetched.filter((u) => u.startsWith("/api/voice/clip/")).map((u) => u.slice("/api/voice/clip/".length).split("?")[0]!);
+    const fetchedClips = () => fx.fetched.filter((u) => u.startsWith("/api/voice/clip/")).map((u) => u.slice("/api/voice/clip/".length));
 
     test("plays its clips in seq order, fetching the next while one plays, and listens once the end came and the last clip ended", async () => {
       const h = setup(true); // the manager still works: only the end frame ends its turn

@@ -7,6 +7,7 @@ import { BARGE, createBargeIn } from "@/lib/conversation.bargein.ts";
 import { warn } from "@/lib/conversation.start.ts";
 import { playClip, playLevel, type Playing } from "@/lib/conversation.play.ts";
 import { stopAllSpeech } from "@/lib/voice.stop.ts";
+import { clipState, endTalkClips } from "@/lib/voice.given.ts";
 import type { ClipQueue } from "@/lib/voice.queue.ts";
 import { tabAudio } from "@/lib/voice.unlock.ts";
 
@@ -101,10 +102,11 @@ export function createBarge(e: BargeEnv) {
     const audio = await next.audio;
     const c = e.ctx();
     if (e.stale(g) || !c || k !== r.cuts) return; // ended, or the owner cut (or paused) the reply meanwhile
-    if (!audio || e.queue.stale(next.id)) { r.cur = null; r.playing = false; return playNext(); } // skipped: gone, unreadable, or of a turn a newer one cut short
+    if (!audio || e.queue.stale(next.id)) { clipState(next.id, "end"); r.cur = null; r.playing = false; return playNext(); } // skipped: gone, unreadable, or of a turn a newer one cut short
     r.ahead ??= load();
     if (!from) r.saying = [...r.saying, r.said.get(next.id) ?? ""].slice(-3);
-    r.play = playClip(c, audio, () => { r.play = null; r.cur = null; r.playing = false; void playNext(); }, next.id, next.at ?? 0);
+    clipState(next.id, "start");
+    r.play = playClip(c, audio, () => { clipState(next.id, "end"); r.play = null; r.cur = null; r.playing = false; void playNext(); }, next.id, next.at ?? 0);
     r.play.volume(r.vol);
   }
 
@@ -170,6 +172,7 @@ export function createBarge(e: BargeEnv) {
     r.vol = 1;
     r.saying = [];
     e.queue.cut();
+    endTalkClips();
     if (r.wait) clearTimeout(r.wait);
     r.wait = null;
   }

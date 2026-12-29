@@ -1,6 +1,6 @@
 import { useEffect } from "react";
-import { audioReady, noteInput, PREF_EVENT, talking } from "@/lib/voice.browser.ts";
-import { leaveVoice, markVoiceSeen, type SeenBody } from "@/lib/voice.client.ts";
+import { audioReady, noteInput, PREF_EVENT, tellPage } from "@/lib/voice.browser.ts";
+import { markVoiceSeen, type SeenBody } from "@/lib/voice.client.ts";
 import { openTabAudio } from "@/lib/voice.unlock.ts";
 
 /** While the tab is visible the host hears from it this often; real input is reported at most this often too. */
@@ -20,8 +20,10 @@ export function useVoiceSeen(send: (body: SeenBody) => Promise<unknown> = markVo
   useEffect(() => {
     let lastInput = -SEEN_EVERY_MS;
     const visible = () => document.visibilityState === "visible";
-    let left = false; // closing: a report after the goodbye would bring the page back
-    const ping = (input: boolean) => { if (!left) send({ visible: visible(), audio: audioReady(), input, talk: talking() }).catch(() => undefined); };
+    const ping = (input: boolean) => {
+      send({ visible: visible(), audio: audioReady(), input }).catch(() => undefined);
+      tellPage(input); // the dashboard server too: it picks the page that reads a reply
+    };
     const heartbeat = () => ping(false);
     const report = (first: boolean) => {
       const t = now();
@@ -31,12 +33,6 @@ export function useVoiceSeen(send: (body: SeenBody) => Promise<unknown> = markVo
     };
     const onInput = () => report(noteInput());
     const onWheel = () => report(false); // he reads; a wheel does not unlock sound
-    const onBlur = () => { lastInput = -SEEN_EVERY_MS; }; // back from another page, his first input is told at once
-    const onHide = () => { left = true; leaveVoice(); };
-    const onShow = (e: Event) => { left = false; if ((e as PageTransitionEvent).persisted) heartbeat(); }; // back from the back-forward cache
-    window.addEventListener("blur", onBlur);
-    window.addEventListener("pagehide", onHide);
-    window.addEventListener("pageshow", onShow);
     const timer = setInterval(() => { if (visible()) heartbeat(); }, SEEN_EVERY_MS);
     document.addEventListener("visibilitychange", heartbeat);
     window.addEventListener(PREF_EVENT, heartbeat);
@@ -46,9 +42,6 @@ export function useVoiceSeen(send: (body: SeenBody) => Promise<unknown> = markVo
     heartbeat();
     return () => {
       clearInterval(timer);
-      window.removeEventListener("blur", onBlur);
-      window.removeEventListener("pagehide", onHide);
-      window.removeEventListener("pageshow", onShow);
       document.removeEventListener("visibilitychange", heartbeat);
       window.removeEventListener(PREF_EVENT, heartbeat);
       for (const e of OPEN_EVENTS) document.removeEventListener(e, openTabAudio, true);

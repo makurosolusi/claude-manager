@@ -11,6 +11,7 @@ import { cueChoiceOf, DEFAULT_CUE_PREFS, type CuePrefs } from "@/lib/cue.options
 import type { CueName } from "@/lib/cue.sets.ts";
 import { setConversationOn } from "@/lib/conversation.lock.ts";
 import { createBarge, type ReplyClip } from "@/lib/conversation.barge.loop.ts";
+import { clipQueued, endTalkClips } from "@/lib/voice.given.ts";
 import { ClipQueue } from "@/lib/voice.queue.ts";
 import { finalWords } from "@/lib/live.transcript.ts";
 import { LIVE_FALLBACK, type LivePreview } from "@/lib/live.fallback.ts";
@@ -274,6 +275,7 @@ export function createConversation(d: ConvDeps) {
     parked = null;
     if (!waited) return b.cutHere();
     queue.cut();
+    endTalkClips();
     return true;
   }
 
@@ -320,6 +322,7 @@ export function createConversation(d: ConvDeps) {
     const mine = ev.managerId !== undefined ? ev.managerId === d.managerId : !named && waiting;
     if (!mine) return false;
     if (!queue.push(ev, Date.now())) return true; // a stale turn's frame: dropped
+    clipQueued(ev, "talk");
     if (r.playing) { r.ahead ??= b.load(); return true; } // fetched while the current clip plays
     if (hushed) { speechChanged(); return true; } // the owner paused the voice: it waits for Go on
     // Between clips (a held gap, or the pause before listening) the next step is decided again now; an end frame with nothing left

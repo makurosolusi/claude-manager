@@ -10,7 +10,6 @@ import { speechSettings } from "../speech/speech.config.ts";
 import { systemMacVoice } from "../speech/speech.mac.ts";
 import { anySpeakKey } from "../speech/speech.speak.ts";
 import { TTS_TOKEN_SECRET, voiceSettings, type VoiceSettings } from "../voice/voice.config.ts";
-import { pageId } from "../voice/voice.page.ts";
 import { audioType } from "../voice/voice.tts.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
@@ -26,11 +25,11 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //   PUT  /api/voice/settings  { key, value } -> { settings }            (only the voice.* keys below)
 //   POST /api/voice/test       { where? } -> { ok, ms, error?, kind?, id? }         (speaks one fixed sentence; where "here" answers a clip id for this tab)
 //   POST /api/voice/preview    { voice } -> { ok, ms, error?, kind?, id? }          (a short sample of one voice as a clip id; not counted toward the hourly cap)
-//   POST /api/voice/seen       { visible, audio, input?, page?, talk?, gone? } -> { ok }  (this tab is visible, sound can play in it, and `input`: the owner just clicked or typed; a heartbeat sends false)
+//   POST /api/voice/seen       { visible, audio, input? } -> { ok }      (this tab is visible, sound can play in it, and `input`: the owner just clicked or typed; a heartbeat sends false)
 //   POST /api/voice/stop       {} -> { ok, stopped }                      (the owner cut a spoken reply short: the host stops making it, this computer stops playing, every tab gets a stop frame)
 //   GET  /api/voice/replies    -> { state | null, hostDown? | hostOld? }        (voice replies on or off per conversation; state is the host's `voice.replies` answer)
 //   PUT  /api/voice/replies    { scope: "web" | "telegram", managerId?, on } -> { state }   (managerId is required for web; the host decides if turning on is allowed)
-//   GET  /api/voice/clip/:id?page= -> audio (mpeg|wav) | 404                 (a spoken update the host announced; 404 also when another page reads it; no-store)
+//   GET  /api/voice/clip/:id  -> audio (mpeg|wav) | 404                      (a spoken update the host announced; no-store)
 
 export const VOICE_PATH = "/api/voice";
 const SETTINGS_PATH = "/api/voice/settings";
@@ -145,9 +144,7 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
     if (body.input !== undefined && typeof body.input !== "boolean") return fail(STATUS.badRequest, "input: expected true or false");
     try {
       // `input` is sent as given; the host reads a missing one as true (a real click or key), so the page always sends it.
-      const page = pageId(body.page);
-      const who = page ? { page, talk: body.talk === true, gone: body.gone === true } : {};
-      await verb("voice.seen", { visible: body.visible, audio: body.audio, ...(body.input === undefined ? {} : { input: body.input }), ...who });
+      await verb("voice.seen", { visible: body.visible, audio: body.audio, ...(body.input === undefined ? {} : { input: body.input }) });
       return Response.json({ ok: true });
     } catch (err) {
       if (err instanceof HostDownError || unknownVerb(err)) return Response.json({ ok: false });
@@ -180,10 +177,9 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
   }
 
   /** One spoken clip for the page to play: the host answers it as base64, or null once it is gone. */
-  async function clip(id: string, asking: string | null): Promise<Response> {
+  async function clip(id: string): Promise<Response> {
     try {
-      const page = pageId(asking);
-      const b64 = await verb("voice.clip", { id, ...(page ? { page } : {}) });
+      const b64 = await verb("voice.clip", { id });
       if (typeof b64 !== "string" || b64 === "") return fail(STATUS.notFound, "That clip is gone");
       const audio = Buffer.from(b64, "base64");
       return new Response(audio, { headers: { "Content-Type": audioType(audio), "Cache-Control": "no-store" } });
@@ -204,7 +200,7 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
       if (denied) return denied;
       if (callerOfRequest(req!)?.agent) return fail(STATUS.conflict, "Only the owner can do this: read the Manager voice settings. Ask them.");
       if (port === undefined || !ownerPlace(req!, port)) return localOnly();
-      if (clipId) return clip(clipId, url.searchParams.get("page"));
+      if (clipId) return clip(clipId);
       if (replies) return repliesState();
       const view = await currentSettings();
       const keySaved = await vault.has().catch(() => false);

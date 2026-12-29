@@ -22,9 +22,10 @@ export const problemWords = (kind: string | null | undefined, text: string): str
 export type VoiceRoute = "text" | "computer" | "browser";
 export type VoiceWhere = "auto" | "computer" | "browser";
 /** What the page tells the host about this tab: visible, sound can play here, and whether the owner just clicked or typed (a heartbeat is false). */
-export interface SeenBody { visible: boolean; audio: boolean; input: boolean; talk?: boolean }
+export interface SeenBody { visible: boolean; audio: boolean; input: boolean }
 
-/** This page load, so the host can give each spoken reply to one page only. `randomUUID` is missing on plain http. */
+/** This page load: the dashboard server gives each spoken reply to one page, and knows it again after a reconnect (voice.relay.ts).
+ *  `randomUUID` is missing on plain http. */
 export const PAGE_ID: string = globalThis.crypto?.randomUUID?.() ?? `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
 export interface VoiceStatus {
@@ -94,13 +95,7 @@ export const putVoiceSetting = <K extends VoiceKey>(key: K, value: VoiceSettings
 /** A test or preview answer; `id` is a clip for this tab to play (where "here", and every preview). */
 export interface VoiceTestResult { ok: boolean; ms?: number; error?: string; kind?: string; id?: string }
 export const testVoice = (where?: Exclude<VoiceWhere, "auto"> | "here") => sendJson<VoiceTestResult>("POST", `${VOICE_API}/test`, where ? { where } : {}, ANY);
-export const markVoiceSeen = (body: SeenBody) => sendJson<{ ok: boolean }>("POST", `${VOICE_API}/seen`, { ...body, page: PAGE_ID }, ANY);
-/** The page closes: it gives up the replies it was reading. */
-export function leaveVoice(): void {
-  const body = { visible: false, audio: false, input: false, page: PAGE_ID, gone: true };
-  sendJson("POST", `${VOICE_API}/seen`, body, ANY, { keepalive: true })
-    .catch((err: unknown) => console.debug("[voice] the host was not told this page closed:", err));
-}
+export const markVoiceSeen = (body: SeenBody) => sendJson<{ ok: boolean }>("POST", `${VOICE_API}/seen`, body, ANY);
 /** The owner cut a spoken reply short: the host stops making the rest of it and tells his other tabs to stop playing (T-877). */
 export const stopVoiceReply = () => sendJson<{ ok: boolean; stopped?: boolean }>("POST", `${VOICE_API}/stop`, {}, ANY);
 

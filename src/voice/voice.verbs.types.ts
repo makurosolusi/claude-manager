@@ -14,11 +14,10 @@ export interface VoiceVerbs {
   "voice.test": { args: { where?: VoiceTestWhere }; result: VoiceTestResult };
   /** A short sample of one voice as a clip `id`; not counted toward the hourly cap. */
   "voice.preview": { args: { voice: string }; result: VoiceTestResult };
-  /** A dashboard tab reports in: `input` (default true) = the owner just used it; `visible && audio` = it can play a clip now.
-   *  `page`, `talk` (a conversation holds the clips) and `gone` (the page closes) pick the one page that reads a reply (voice.page.ts). */
-  "voice.seen": { args: { visible?: boolean; audio?: boolean; input?: boolean; page?: string; talk?: boolean; gone?: boolean }; result: Record<string, never> };
-  /** A clip made for a browser, as base64 mp3; null when it is gone (clips live 10 minutes) or another `page` reads that reply. */
-  "voice.clip": { args: { id: string; page?: string }; result: string | null };
+  /** A dashboard tab reports in: `input` (default true) = the owner just used it; `visible && audio` = it can play a clip now. */
+  "voice.seen": { args: { visible?: boolean; audio?: boolean; input?: boolean }; result: Record<string, never> };
+  /** A clip made for a browser, as base64 mp3; null when it is gone (clips live 10 minutes). */
+  "voice.clip": { args: { id: string }; result: string | null };
   /** The owner cut a spoken reply short in a tab (T-877): the rest of it is not made, this computer's player stops and every tab gets a
    *  stop frame. `stopped`: a reply was still being read out. */
   "voice.stop": { args: Record<string, never>; result: { stopped: boolean } };

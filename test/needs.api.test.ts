@@ -153,7 +153,8 @@ describe("the hub", () => {
     emit.get("*")!(clip);
     for (let n = 0; n < 60; n++) for (const feed of ["*", "m-1"]) emit.get(feed)!(work(n));
     emit.get("m-1")!(clip);
-    for (const t of [a, b]) expect([types(t).filter((x) => x === "voice").length, types(t).filter((x) => x === "work").length]).toEqual([1, 60]);
+    const count = (t: typeof a) => [types(t).filter((x) => x === "voice").length, types(t).filter((x) => x === "work").length];
+    expect([count(a), count(b)]).toEqual([[1, 60], [0, 60]]); // a clip goes to one page; b never said hello to the voice relay
     expect(early.frames).toEqual([]);
     feeds.stop();
   });

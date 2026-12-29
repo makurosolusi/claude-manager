@@ -8,6 +8,7 @@ import type { ShellHint } from "./workspace.shells.hints.ts";
 import type { BrowserSessionView } from "./browser.api.ts";
 import type { SeenView } from "./browser.seen.hub.ts";
 import type { LedgerRow } from "../browser/browser.ledger.ts";
+import type { BrowserClip } from "../voice/voice.types.ts";
 import type { Versions } from "./topics.ts";
 
 // REST and WebSocket contract of /api/managers* and /api/approvals* (PLAN/10 §12).
@@ -76,7 +77,8 @@ export interface HostDownBody {
 
 /** Client → server WebSocket frames. `sub`/`unsub` also accept the long names. */
 export type ClientFrame =
-  | { type: "hello"; token?: string | null }
+  /** `page`: this page load, the same after a reconnect; a page loaded before an update sends none. */
+  | { type: "hello"; token?: string | null; page?: string }
   | { type: "sub" | "subscribe"; id: string }
   | { type: "unsub" | "unsubscribe"; id: string }
   | { type: "ping" }
@@ -118,7 +120,16 @@ export type ClientFrame =
   | { type: "bchooser"; id: string; cancel: true }
   /** Drive (T-838): the tab got focus or changed visibility; and its answer to a `drive` op (only taken from the tab it went to). */
   | DriveActiveFrame
-  | DriveResultFrame;
+  | DriveResultFrame
+  | VoiceFrame;
+
+/**
+ * Spoken replies (voice.relay.ts). `vpage`: sound can play in this page, it is on screen, the owner just used it, a conversation runs in it.
+ * `vclip`: a clip this page was given started, or is done with (played, skipped or dropped).
+ */
+export type VoiceFrame =
+  | { type: "vpage"; audio: boolean; visible: boolean; input: boolean; talk: boolean }
+  | { type: "vclip"; id: string; state: "start" | "end" };
 
 const MOVES = ["moveToBeginningOfLine", "moveToEndOfLine", "moveWordLeft", "moveWordRight", "moveToBeginningOfDocument", "moveToEndOfDocument"] as const;
 /** Editing commands a key event may carry (Chrome's names). Paste is not one: it goes as input_insert_text. */
@@ -159,6 +170,12 @@ export type ShellFrame = Extract<ClientFrame, { type: (typeof SHELL_FRAMES)[numb
 /** Server → client frames: every HostEvent as is, plus these. */
 export type ServerFrame =
   | HostEvent
+  /** A spoken clip for the page that reads it aloud. `elsewhere`: another page does, this one only shows it. `again`: shown before, on its way to a new reader. */
+  | ({ type: "voice"; elsewhere?: true; again?: true } & BrowserClip)
+  /** Another page speaks (or no longer does), so Space and Esc stop it from here too. */
+  | { type: "vplaying"; on: boolean }
+  /** Another page took over what this one was reading: it drops it, without telling the host. */
+  | { type: "vdrop" }
   | { type: "health"; managerId: string; health: HealthItem[] }
   /** `you`: the server-derived keyboard identity of this connection, `loopback#<tag>` (one per socket) or the device id. */
   /** `own`: the page is on this computer, for sounds only, never access or trust; absent = the connection does not say (or an older server). */

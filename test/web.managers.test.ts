@@ -10,6 +10,7 @@ import { resetSession } from "../src/web/lib/api.write.ts";
 import * as client from "../src/web/lib/managers.client.ts";
 import { applyEvent, applyEvents, applySnapshot, emptyChat, HISTORY_MAX, managerBadge, needsYou, type WireEvent } from "../src/web/lib/managers.model.ts";
 import { BACKOFF_BASE_MS, BACKOFF_MAX_MS,ManagersSocket, type SocketLike } from "../src/web/lib/managers.socket.ts";
+import { PAGE_ID } from "../src/web/lib/voice.client.ts";
 
 const turnEnd = (extra: object = {}): WireEvent => ({ type: "turn_end", subtype: "success", isError: false, costUsd: 0.12, durationMs: 5, terminalReason: null, userMessageUuid: "u1", ...extra });
 const msg = (msgId: string, text = "hi", toolUses: { id: string; name: string; input: unknown }[] = []): WireEvent => ({ type: "message", msgId, text, toolUses });
@@ -258,7 +259,7 @@ describe("ManagersSocket", () => {
 
   test("sends hello, subscribes on ready, backs off and re-subscribes", async () => {
     const s = await up(make());
-    expect(last().sent[0]).toEqual({ type: "hello", token: "old" });
+    expect(last().sent[0]).toEqual({ type: "hello", token: "old", page: PAGE_ID });
     s.subscribe("a");
     s.subscribe("b");
     s.unsubscribe("b");
@@ -307,7 +308,7 @@ describe("ManagersSocket", () => {
     expect(tokens).toEqual([false, true]);
     expect(FakeSocket.all).toHaveLength(2);
     last().open();
-    expect(last().sent[0]).toEqual({ type: "hello", token: "new" });
+    expect(last().sent[0]).toEqual({ type: "hello", token: "new", page: PAGE_ID });
     last().drop(4401); // second failure backs off instead of looping
     expect(timers).toHaveLength(1);
     expect(tokens).toEqual([false, true]);

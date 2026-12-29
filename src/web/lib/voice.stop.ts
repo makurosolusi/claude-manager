@@ -99,19 +99,24 @@ export function stopAllSpeech(o: { cut?: boolean; host?: boolean } = {}): boolea
 /** The companion's own controls (conversation.app.ts COMPANION_ATTR): Esc there is the companion's (close its menu, else stop speech). */
 const COMPANION = "[data-companion]";
 
-/** Space or Esc while something speaks (outside a text field) stops it; an earlier handler that took the key (preventDefault) wins. */
+let elsewhere = false; // another page of his speaks (the dashboard server says so)
+export function setSpeechElsewhere(on: boolean): void { elsewhere = on; }
+
+/** Space or Esc while something speaks, here or in another page (outside a text field), stops it; an earlier handler that took the key
+ *  (preventDefault) wins. */
 export function onSpeechKey(e: KeyboardEvent): void {
-  if (e.defaultPrevented || !speechActive() || !interruptKey(e, e.target)) return;
+  if (e.defaultPrevented || !(elsewhere || speechActive()) || !interruptKey(e, e.target)) return;
   if (e.key === "Escape" && (e.target as { closest?: (s: string) => unknown } | null)?.closest?.(COMPANION)) return;
   e.preventDefault();
   e.stopPropagation();
-  stopAllSpeech();
+  stopAllSpeech({ cut: elsewhere });
 }
 
 /** Test hook: the host call, and a clean slate. */
 export function resetSpeechStop(t: () => Promise<unknown> = async () => undefined): void {
   players.clear();
   held = false;
+  elsewhere = false;
   snap = IDLE;
   tell = t;
 }

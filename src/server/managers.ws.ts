@@ -135,8 +135,8 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
         ws.data.hello = true;
         clearTimeout(ws.data.helloTimer!);
         windows.heard(ws.data.window, true);
-        if (!(session.readOnly || session.token === null)) feeds.watchVoice(ws);
         send(ws, { type: "ready", you: ws.data.keyboard, own: ws.data.own });
+        if (!(session.readOnly || session.token === null)) feeds.watchVoice(ws, frame.page); // after `ready`: a page that is back answers what it gets again
         return send(ws, { type: "changed", ...versions() });
       }
       windows.heard(ws.data.window);
@@ -150,7 +150,11 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
         if (session.readOnly || session.token === null) return; // a read-only dashboard is never driven
         return void (frame.type === "dactive" ? feeds.drive.onActive(ws, frame.visible) : feeds.drive.onResult(ws, frame.id, frame.result));
       }
-      const feed = frame as Exclude<ClientFrame, ShellFrame | BrowserFrame | { type: "hello" | "ping" | "dactive" | "dresult" }>; // those returned above
+      if (frame.type === "vpage" || frame.type === "vclip") {
+        if (session.readOnly || session.token === null) return; // a read-only dashboard is given no replies
+        return frame.type === "vpage" ? feeds.voice.onPage(ws, frame) : feeds.voice.onClip(ws, frame.id, frame.state);
+      }
+      const feed = frame as Exclude<ClientFrame, ShellFrame | BrowserFrame | { type: "hello" | "ping" | "dactive" | "dresult" | "vpage" | "vclip" }>; // those returned above
       if (!isSafeSessionId(feed.id)) return send(ws, { type: "error", error: `${feed.type}: id must be a manager id` });
       if (feed.type === "sub" || feed.type === "subscribe") return ws.data.subs.has(feed.id) ? undefined : feeds.join(feed.id, ws);
       if (feed.type === "unsub" || feed.type === "unsubscribe") return feeds.leave(feed.id, ws);
@@ -159,10 +163,10 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     pong(ws) {
       if (ws.data.hello) windows.heard(ws.data.window);
     },
-    close(ws) {
+    close(ws, code) {
       sockets.delete(ws);
       if (ws.data.helloTimer) clearTimeout(ws.data.helloTimer);
-      feeds.unwatchVoice(ws);
+      feeds.unwatchVoice(ws, code);
       feeds.drive.leave(ws);
       for (const id of [...ws.data.subs]) feeds.leave(id, ws);
       terms.leaveAll(ws);

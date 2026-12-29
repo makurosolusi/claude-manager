@@ -153,7 +153,7 @@ describe("the voice verbs and the browser event", () => {
     expect(SHUTDOWN_SAFE_VERBS.has("voice.test")).toBe(false);
   });
 
-  test("the hub sends a voice frame once to every hello'd tab, also from several manager feeds, and not to a tab before hello", () => {
+  test("the hub sends a voice frame once to one hello'd tab, also from several manager feeds, and not to a tab before hello", () => {
     const emitters: ((e: HostEvent) => void)[] = [];
     const sent = (ws: { frames: string[] }) => ws.frames.map((f) => JSON.parse(f));
     const tab = (hello: boolean) => {
@@ -165,12 +165,14 @@ describe("the voice verbs and the browser event", () => {
       subscribe: ((_id: string, onEvent: (e: HostEvent) => void) => (emitters.push(onEvent), () => {})) as typeof hostSubscribe,
       voiceTo: () => [a, b, early] as unknown as Ws[],
     });
+    feeds.watchVoice(a as unknown as Ws);
+    feeds.watchVoice(b as unknown as Ws);
     feeds.join("m-1", a as unknown as Ws); // b watches no manager at all
     feeds.join("m-2", a as unknown as Ws);
     const clip: HostEvent = { type: "voice", id: "c1", text: "Halo.", at: 9 };
     for (const emit of emitters) emit(clip);
     expect(sent(a)).toEqual([clip]);
-    expect(sent(b)).toEqual([clip]);
+    expect(sent(b)).toEqual([]); // one page reads it aloud
     expect(early.frames).toEqual([]);
     feeds.stop();
   });

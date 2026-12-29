@@ -1,6 +1,7 @@
-import { WS_CLOSE, type ServerFrame, type TermFrame } from "../../server/managers.types.ts";
+import { WS_CLOSE, type ServerFrame, type TermFrame, type VoiceFrame } from "../../server/managers.types.ts";
 import type { DriveActiveFrame, DriveEvent, DriveResultFrame } from "../../host/drive.types.ts";
 import { getSession, loadSession } from "./api.write.ts";
+import { PAGE_ID } from "./voice.client.ts";
 
 export const WS_PATH = "/api/managers/ws";
 export const BACKOFF_BASE_MS = 1000;
@@ -178,6 +179,11 @@ export class ManagersSocket {
     return this.sendFrame(frame);
   }
 
+  /** What this page can do with spoken replies, or how far it is with a clip; false when the socket is down (it reports anew once back). */
+  sendVoice(frame: VoiceFrame): boolean {
+    return this.sendFrame(frame);
+  }
+
   /** The line is back after a loss: a wait before the next try ends now, and the backoff starts over. A try already under way goes on. */
   retryNow(): void {
     this.attempt = 0;
@@ -216,7 +222,7 @@ export class ManagersSocket {
     if (this.closed) return;
     const ws = this.o.createSocket(this.o.url || defaultUrl());
     this.ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ type: "hello", token }));
+    ws.onopen = () => ws.send(JSON.stringify({ type: "hello", token, page: PAGE_ID }));
     ws.onmessage = (ev) => this.onFrame(ev.data);
     ws.onclose = (ev) => this.onClose(ws, ev.code);
   }
