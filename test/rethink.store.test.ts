@@ -87,6 +87,15 @@ test("the view of a note, from any step and after opening the database again", (
   expect(notes).toEqual([{ id: 1, at: T0, rootCause: NOTE.rootCause, sources: NOTE.sources, firstTrial: NOTE.firstTrial, linksUnchecked: true, ways: NOTE.ways.map((w) => ({ ...w, state: w.n === 1 ? "trying" as const : "open" as const })) }]);
 });
 
+test("a row whose sources are not a list reads as none", () => {
+  const s = setup();
+  saveNote(s.db, s.top, NOTE, BY, T0);
+  for (const damaged of ["null", "7", '{"a":1}', '"x"', "{oops"]) {
+    s.db.run("UPDATE rethink_notes SET sources = ?", [damaged]);
+    expect(currentNote(s.db, s.top)!.sources).toEqual([]);
+  }
+});
+
 test("one way failed and another is open: it may be tried, which counts as a new start", () => {
   const s = setup();
   s.loop();

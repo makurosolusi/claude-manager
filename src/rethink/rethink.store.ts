@@ -39,7 +39,8 @@ interface WayRow { n: number; name: string; chance: number; cost: string; proof:
 
 function sourcesOf(json: string): Source[] {
   try {
-    return JSON.parse(json) as Source[];
+    const sources: unknown = JSON.parse(json);
+    return Array.isArray(sources) ? (sources as Source[]) : [];
   } catch {
     return []; // a damaged row still shows its note
   }
@@ -103,13 +104,16 @@ export function saveNote(db: Database, taskId: number, note: Note, by: string, n
   })();
 }
 
+/** Whether a skip would be taken: none since the last note. */
+export const canSkip = (db: Database, root: number): boolean =>
+  rowsOf<{ kind: string }>(db, "SELECT kind FROM rethink_notes WHERE task_id = ? ORDER BY id DESC LIMIT 1", root)[0]?.kind !== "skip";
+
 /** "This is not a loop." Once until the next note, so it cannot take the note's place for good. */
 export function skipNote(db: Database, taskId: number, why: string, by: string, now: number): void {
   const text = sentence(why, "--why");
   db.transaction(() => {
     const root = requestId(db, taskId);
-    const last = rowsOf<{ kind: string }>(db, "SELECT kind FROM rethink_notes WHERE task_id = ? ORDER BY id DESC LIMIT 1", root)[0];
-    if (last?.kind === "skip") throw new CliError(`${taskRef(root)} was skipped already since its last note; write one: claude-manager rethink new --task ${taskRef(root)}`, 1, "conflict");
+    if (!canSkip(db, root)) throw new CliError(`${taskRef(root)} was skipped already since its last note; write one: claude-manager rethink new --task ${taskRef(root)}`, 1, "conflict");
     insert(db, "INSERT INTO rethink_notes (task_id, at, by, kind, why) VALUES (?, ?, ?, 'skip', ?)", root, now, by, text);
     logged(db, root, "not a loop", text, by, now);
   })();

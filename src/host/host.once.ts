@@ -41,11 +41,14 @@ export const connectFailed = (path: string, err: unknown) => {
 };
 
 export function parseWire(line: string): HostWireMessage {
+  let msg: unknown;
   try {
-    return JSON.parse(line) as HostWireMessage;
+    msg = JSON.parse(line);
   } catch (err) {
     throw new Error(`host sent malformed JSON: ${(err as Error).message}`, { cause: err });
   }
+  if (!msg || typeof msg !== "object" || Array.isArray(msg)) throw new Error("host sent a broken answer: not an object");
+  return msg as HostWireMessage;
 }
 
 /** One request/reply over a fresh connection, without a second try. `path` defaults to `hostSockPath()`. */

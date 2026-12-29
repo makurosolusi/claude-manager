@@ -54,8 +54,9 @@ function wordsOn(db: Database, root: number): Words[] {
 
 /** Each time he pressed "Not right yet", with his words; one he took back, or a manager's own reopening, is none. */
 function pressesOn(db: Database, root: number): Words[] {
+  // `+kind` keeps SQLite on the index by task; the one by kind reads every change of every task.
   const rows = rowsOf<{ taskId: number; act: string; why: string | null; by: string; at: number }>(db, `${TREE} SELECT task_id AS taskId, new AS act, why, by, at FROM task_history
-    WHERE task_id IN (SELECT id FROM tree) AND kind = 'field' AND field = 'decision' ORDER BY id`, root);
+    WHERE task_id IN (SELECT id FROM tree) AND +kind = 'field' AND field = 'decision' ORDER BY id`, root);
   return rows.filter((r, i) => r.act === "reopen" && /^(?:owner|telegram):/.test(r.by) && rows.slice(i + 1).find((x) => x.taskId === r.taskId)?.act !== "undo")
     .map((r) => ({ at: r.at, text: redactSecrets(r.why ?? "").trim() || NOT_RIGHT, pressed: true as const }));
 }

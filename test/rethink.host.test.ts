@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import { rethinkHandlers } from "../src/rethink/rethink.host.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
+import { capture } from "../src/tasks/tasks.inbox.ts";
 import { upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
 import { appendTrack } from "../src/verify/verify.track.ts";
 import { loopedRequest, noteText } from "./rethink.fixture.ts";
@@ -227,6 +228,16 @@ describe("a note", () => {
     expect(skip()).toEqual({ ref: `T-${s.top}` });
     expect(await s.launch("coder", `Task: T-${s.step}`)).toEqual({});
     expect(skip).toThrow(/skipped already/);
+    // Stuck again after the skip: the text offers no second one.
+    const at = Date.now() + 1000;
+    upsertRun(s.db, { managerId: MID, runKey: "after-skip", taskId: s.step, agentId: null, name: null, role: "coder", model: "opus", wstatus: "done", link: "explicit", rid: null, startedAt: at });
+    s.db.run("UPDATE task_runs SET ended_at = ?, outcome = 'verified' WHERE run_key = 'after-skip'", [at + 1]);
+    const id = capture(s.db, { managerId: MID, project: "-tmp-proj", cwd: "/tmp/proj", uuid: crypto.randomUUID(), text: "masih belum muncul", channel: "web" }, at + 2).id!;
+    s.db.run("UPDATE task_inbox SET state = 'filed', task_id = ? WHERE id = ?", [s.top, id]);
+    const later = rethinkHandlers({ db: s.db, mirror: s.mirror, workers: () => [], log: () => undefined, now: () => at + 3 });
+    const held = (await later["rethink.check"]({ managerId: MID, role: "coder", brief: `Task: T-${s.step}`, description: "" })).held!;
+    expect(held).toContain("is going round in circles");
+    expect(held).not.toContain("rethink skip");
   });
 
   test("a bad note is refused with every problem and nothing is saved", async () => {

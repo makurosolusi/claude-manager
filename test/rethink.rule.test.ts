@@ -17,7 +17,9 @@ const ended = (h: number, o: Partial<Round> = {}) => round({ at: T0 + (h - 1) * 
 describe("still wrong, in his words", () => {
   test.each(["masih belum bisa", "kok error lagi", "tombolnya tidak bisa di klik", "kamu hanya menambal", "gambarnya nggak muncul", "it is still broken", "that doesn't work", "tidak ada bug katamu, tapi masih gagal",
     "apa kamu membuat fitur yang merepotkanku ?", "ini lebih seperti manual dan tidak cerdas"])("%p is a complaint", (t) => expect(isComplaint(t)).toBe(true));
-  test.each(["tidak ada bug", "boleh release jika tidak ada bug", "error nya sudah hilang, terima kasih", "gak masalah", "salah satu saja", "kalau masih error kabari aku", "no errors, release it", "bagus, lanjutkan", ""])("%p is not", (t) => expect(isComplaint(t)).toBe(false));
+  test.each(["masih error", "tombolnya belum bisa diklik", "kenapa tidak muncul?", "aku kira kamu hanya tambal menambal", "hasilnya tetap sama", "muncul error saat disimpan", "saya mendapati error itu", "masih ada bug di halaman itu", "ikonnya masih berputar", "beberapa kali error", "error berkali-kali"])("%p is a complaint too", (t) => expect(isComplaint(t)).toBe(true));
+  test.each(["tambahkan tombol ekspor, sekarang belum ada", "buat halaman error 404", "mengapa pakai warna biru?", "sudah tidak error", "kok bagus, tetap pakai warna itu", "we still need a dark theme", "masih ingat rencana kemarin?", "apakah masih lama?", "masih ada ide lain: tambahkan tombol salin", "mengapa tidak dibuat dua kolom saja?"])("%p is a wish or a question, not a complaint", (t) => expect(isComplaint(t)).toBe(false));
+  test.each(["tidak ada bug", "boleh release jika tidak ada bug","error nya sudah hilang, terima kasih", "gak masalah", "salah satu saja", "kalau masih error kabari aku", "no errors, release it", "bagus, lanjutkan", ""])("%p is not", (t) => expect(isComplaint(t)).toBe(false));
 });
 
 describe("ways used up", () => {
@@ -82,10 +84,13 @@ describe("failed rounds", () => {
 });
 
 describe("one file repaired again and again", () => {
-  const repairs = (file: string, count = 3, o: Partial<Round> = {}) => Array.from({ length: count }, (_, i) => round({ onRequest: false, goal: "fix the crash on opening", files: [file], endedAt: NOW - (i + 1) * H, ...o }));
+  const repairs = (file: string, count = 3, o: Partial<Round> = {}) => Array.from({ length: count }, (_, i) => round({ goal: "fix the crash on opening", files: [file], endedAt: NOW - (i + 1) * H, ...o }));
   const fix = (file: string) => launch({ brief: `Goal: fix the lost row\nOwn: ${file}` });
   test("a fourth repair within three days names the file", () => {
     expect(stuckOn(facts({ rounds: repairs("src/tasks/tasks.db.ts") }), fix("src/tasks/tasks.db.ts"), NOW)).toMatchObject({ why: ["repaired"], file: { path: "src/tasks/tasks.db.ts", times: 3 }, newestAt: NOW - H });
+  });
+  test("repairs made for other requests say nothing about this one", () => {
+    expect(stuckOn(facts({ rounds: repairs("src/app.tsx", 3, { onRequest: false }) }), fix("src/app.tsx"), NOW)).toBeNull();
   });
   test.each(["test/tasks.db.test.ts", "docs/plan.md", "src/index.ts", "changes/a.fixed.md"])("%s never counts", (f) => expect(stuckOn(facts({ rounds: repairs(f) }), fix(f), NOW)).toBeNull());
   test("a new feature, two repairs, old repairs, or a file it must leave alone: not stuck", () => {
@@ -96,7 +101,7 @@ describe("one file repaired again and again", () => {
     expect(stuckOn(facts({ rounds: repairs(f) }), launch({ brief: `Goal: fix the lost row\nOwn: src/list.ts\nDon't touch: ${f}` }), NOW)).toBeNull();
   });
   test("many building steps on one file are not repairs", () => {
-    expect(stuckOn(facts({ rounds: repairs("src/desk.ts", 9, { goal: "work in the Dock without raising anything", onRequest: true }) }), fix("src/desk.ts"), NOW)).toBeNull();
+    expect(stuckOn(facts({ rounds: repairs("src/desk.ts", 9, { goal: "work in the Dock without raising anything" }) }), fix("src/desk.ts"), NOW)).toBeNull();
   });
 });
 

@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -125,17 +125,30 @@ test("a FAILED or reverted round failed; an inaccurate claim or a BLOCKED report
   expect(s.stuck(id, brief)?.why).toEqual(["failed"]);
 });
 
-test("repairs of one file count over all requests of the project, also from a worktree and with another case of the folder", () => {
+test("repairs of one file count on this request only, also from a worktree and with another case of the folder", () => {
   const s = setup();
   const file = (path: string) => ({ evidence: JSON.stringify({ files: [path] }), track: [{ brief: "Goal: fix the lost row", outcome: "ok" as const, source: "claims" as const }] });
-  s.run(s.add(), 1, file("/Users/a/proj/src/rows.ts"));
-  s.run(s.add(), 2, file("/Users/a/Proj/.claude/worktrees/x/src/rows.ts"));
-  s.run(s.add(undefined, "-other"), 3, file("/Users/a/Proj/src/rows.ts"));
+  for (const h of [1, 2, 3]) s.run(s.add(), h, file("src/rows.ts"));
   const id = s.add();
   const brief = "Goal: fix the doubled row\nOwn: src/rows.ts";
   expect(s.stuck(id, brief)).toBeNull();
-  s.run(s.add(), 4, file("src/rows.ts"));
+  s.run(id, 4, file("/Users/a/proj/src/rows.ts"));
+  s.run(s.add(id), 5, file("/Users/a/Proj/.claude/worktrees/x/src/rows.ts"));
+  expect(s.stuck(id, brief)).toBeNull();
+  s.run(id, 6, file("src/rows.ts"));
   expect(s.stuck(id, brief)).toMatchObject({ why: ["repaired"], file: { path: "src/rows.ts", times: 3 } });
+});
+
+test("the presses are read through the index by task, not through every change of that kind", () => {
+  const s = setup();
+  const id = s.add();
+  const spy = spyOn(s.db, "query");
+  s.facts(id);
+  const sql = spy.mock.calls.map((c) => c[0]).find((q) => q.includes("FROM task_history"))!;
+  spy.mockRestore();
+  const plan = s.db.query<{ detail: string }, [number]>(`EXPLAIN QUERY PLAN ${sql}`).all(id).map((r) => r.detail).join("\n");
+  expect(plan).toContain("task_history_task");
+  expect(plan).not.toContain("task_history_status");
 });
 
 test("a broken evidence, no runs, no messages, an unknown task: no signal", () => {

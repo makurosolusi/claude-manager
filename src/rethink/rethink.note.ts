@@ -118,16 +118,23 @@ function trimmed(url: string): string {
 function isLocal(host: string): boolean {
   if (host.startsWith("[")) return true;
   const ip = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(host);
-  if (!ip) return !host.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa)\.?$/.test(host);
+  if (!ip) return !host.includes(".") || /\.(?:localhost|local|internal|lan|home|home\.arpa)$/.test(host);
   const [a, b] = [Number(ip[1]), Number(ip[2])];
   return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168);
+}
+
+/** An address a name was looked up as that stays in this network: private, loopback or link-local, in IPv4 or IPv6. */
+export function isInside(address: string): boolean {
+  const v4 = /^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1];
+  return v4 ? isLocal(v4) : /^(?:::1?$|::ffff:[\da-f]+:|f[cd][\da-f]{2}:|fe[89ab][\da-f]:)/i.test(address);
 }
 
 /** What is wrong with a link before it is opened; null for a public https page. */
 export function linkFault(url: string): string | null {
   const u = URL.parse(url);
   if (u?.protocol !== "https:") return `${cut(url, QUOTE_MAX)} cannot be used: give a link that starts with https://.`;
-  return isLocal(u.hostname) ? `${cut(url, QUOTE_MAX)} is an address inside this network: give a page on the internet.` : null;
+  if (u.port) return `${cut(url, QUOTE_MAX)} names a port of its own: give a page on the normal https port.`;
+  return isLocal(u.hostname.replace(/\.+$/, "")) ? `${cut(url, QUOTE_MAX)} is an address inside this network: give a page on the internet.` : null;
 }
 
 /** The day of a line, when it is in the calendar and not ahead. */
@@ -284,8 +291,8 @@ export function linksIn(raw: string): string[] {
   return sourcesIn(sectionsOf(redactSecrets(raw)).news, 0).map((s) => s.url).slice(0, LINKS_MAX).filter((u) => linkFault(u) === null);
 }
 
-/** What the manager reads when a coder is not started: why, what still works, and the two commands. */
-export function heldText(stuck: Stuck, ref: string): string {
+/** What the manager reads when a coder is not started: why, what still works, and the commands; the skip only while it is taken. */
+export function heldText(stuck: Stuck, ref: string, canSkip: boolean): string {
   const text = (quote: number): string => {
     const why: string[] = [];
     const said = stuck.words.slice(-2).map((w) => `${when(w.at)} "${cut(w.text, quote)}"`).join("; ");
@@ -297,7 +304,7 @@ export function heldText(stuck: Stuck, ref: string): string {
       "Think again before the next patch, from another side and with what is new on the internet:",
       `claude-manager rethink new --task ${ref}  (prints a note to fill in and save; then start a new coder)`,
       "Without a note you can still start a researcher, architect, debugger or reviewer.",
-      `Not a loop, a new wish for instance? claude-manager rethink skip --task ${ref} --why "…"`,
+      ...(canSkip ? [`Not a loop, a new wish for instance? claude-manager rethink skip --task ${ref} --why "…"`] : []),
     ].join("\n");
   };
   return [QUOTE_MAX, 140, 100, 60].map(text).find((t) => t.length <= HELD_MAX) ?? text(30); // the commands are never cut

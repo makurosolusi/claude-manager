@@ -12,7 +12,7 @@ import { factsOf, rootOf, rowsOf } from "./rethink.facts.ts";
 import { forHelper, heldText, parseNote, spentText } from "./rethink.note.ts";
 import { isHeldRole, stuckOn } from "./rethink.rule.ts";
 import { spentWays } from "./rethink.spent.ts";
-import { currentNote, endTrial, newNote, recordOf, saveNote, skipNote, tryWay, viewOf } from "./rethink.store.ts";
+import { canSkip, currentNote, endTrial, newNote, recordOf, saveNote, skipNote, tryWay, viewOf } from "./rethink.store.ts";
 import type { RethinkAnswer, RethinkVerbs } from "./rethink.verbs.ts";
 
 // The host side of "thinking again": it answers the hook's question before a worker starts, and keeps what the manager writes.
@@ -95,7 +95,7 @@ async function check(d: RethinkDeps, db: Database, raw: unknown, at: number, tra
   const facts = factsOf(db, asked.taskId, at, track);
   if (!facts.request) return {};
   const stuck = stuckOn(facts, { taskId: asked.taskId, role: asked.role, brief: asked.brief, at }, at);
-  if (stuck) return { held: heldText(stuck, taskRef(facts.request.id)) };
+  if (stuck) return { held: heldText(stuck, taskRef(facts.request.id), canSkip(db, facts.request.id)) };
   const note = currentNote(db, asked.taskId);
   // Not `facts.openedAt`: a way put on trial moves that too, and only a skip excuses the ways that failed.
   const spent = isHeldRole(asked.role) ? spentWays(note, viewOf(db, asked.taskId).skips[0]?.at ?? 0) : null;

@@ -19,7 +19,16 @@ const CLEARED = new RegExp([
 ].join("|"), "gi");
 /** What may happen, not what did: "kalau masih error, kabari", "if it still fails". */
 const SUPPOSED = /\b(?:jika|kalau|kalo|bila|apabila|if|in case)\s+(?:\S+\s+)?(?:masih|belum|error|gagal|ada|still|it|there)\b[^,.;!?\n]*/gi;
-const COMPLAINT = new RegExp(String.raw`\b(?:masih|belum|error|gagal|salah(?!\s+satu)|rusak|kenapa|mengapa|kok|(?:me)?nambal|tambal|merepotkan\w*|${NOT}\s+(?:bisa|muncul|jalan|berfungsi|berubah|sesuai|tampil|terlihat|kelihatan|cerdas|jelas|lancar|nyaman|rapi)|still|broken|not working|(?:doesn.?t|does not|didn.?t)\s+work|keeps? (?:failing|crashing))\b`, "i");
+/** A phrase that says something does not work or is unchanged; "still", "not yet", "why" or "error" alone say neither. */
+const COMPLAINT = new RegExp(String.raw`\b(?:${[
+  String.raw`(?:masih|tetap|still)\s+(?:(?:saja|aja|juga)\s+)?(?:errors?|gagal|salah(?!\s+satu)|sama|rusak|${NOT}|not|belum|begitu|wrong|broken|failing|the same|ada\s+(?:bug|error|masalah|kesalahan)|bug|muncul|berputar\w*|membingungkan|rumit|ribet|lambat|lemot|buggy|slow|confusing)`,
+  String.raw`(?:beberapa|berkali(?:[-\s]?kali)?|sering|selalu)\s+(?:kali\s+)?error`,
+  String.raw`error\s+berkali[-\s]?kali`,
+  String.raw`(?:belum|${NOT})\s+(?:bisa|muncul|jalan|berfungsi|berubah|sesuai|tampil|terlihat|kelihatan|beres|selesai|benar|lancar|nyaman|rapi|jelas|cerdas)`,
+  String.raw`error\s+(?:lagi|terus|saat|ketika)`,
+  String.raw`(?:muncul|ada|kena|(?:men)?dapat(?:kan|i)?)\s+error`,
+  String.raw`gagal|salah(?!\s+satu)|rusak|(?:me)?nambal|tambal|merepotkan\w*|broken|not working|(?:doesn.?t|does not|didn.?t)\s+work|keeps? (?:failing|crashing)`,
+].join("|")})\b`, "i");
 
 /** He names the loop himself ("kamu hanya menambal"): said once, it is enough. */
 const PATCHING = /\b(?:kamu|you)\s+(?:(?:hanya|cuma|terus|selalu|are|keep|just|only)\s+)+(?:me)?(?:nambal|tambal|patching)\b/i;
@@ -87,7 +96,7 @@ export function stuckOn(facts: Facts, launch: Launch, now: number): Stuck | null
   const words = said.length >= COMPLAINTS_MIN || fresh.some((w) => PATCHING.test(w.text)) ? fresh : [];
   const failed = facts.rounds.filter((r) => r.failedAt !== null && r.failedAt > from && r.failedAt <= now
     && (jaccard(r.brief, launch.brief) >= SAME_TASK_JACCARD || (r.onRequest && r.files.some((f) => changes(part, f)))));
-  const repairs = isRepair(goalOf(launch.brief)) ? facts.rounds.filter((r) => r.endedAt !== null && r.endedAt > from && r.endedAt <= now && isRepair(r.goal)) : [];
+  const repairs = isRepair(goalOf(launch.brief)) ? facts.rounds.filter((r) => r.onRequest && r.endedAt !== null && r.endedAt > from && r.endedAt <= now && isRepair(r.goal)) : [];
   const files = [...new Set(repairs.flatMap((r) => r.files))].filter((f) => changes(part, f))
     .map((path) => ({ path, ends: repairs.filter((r) => r.files.includes(path)).map((r) => r.endedAt!) })).sort((a, b) => b.ends.length - a.ends.length);
   const file = files[0] && files[0].ends.length >= REPAIRS_MIN ? files[0] : null;

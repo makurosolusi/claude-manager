@@ -19,11 +19,13 @@ Counted by the app from its own data, on the **root request** (the top of the pa
 
 | Signal | Stuck when |
 |---|---|
-| **owner** | he said twice or more that it is still wrong, each time after work on it had ended |
+| **owner** | he said twice or more that it is still wrong, each time after work on it had ended. Only a phrase that says something does not work or is unchanged counts ("masih error", "belum bisa", "still not"); "belum", "error" or "why" alone may be a new wish |
 | **failed** | two or more rounds on the same matter ended FAILED, were judged FAIL by a review, or were reverted, within 72 h, on any model |
-| **repaired** | this brief is a repair, and the same source file was already repaired three times or more within 72 h |
+| **repaired** | this brief is a repair, and the same source file was already repaired three times or more on this request within 72 h |
 
-Replayed with the finished rule on what really happened (25 to 29 Dec, 598 launches, `scripts/rethink.replay.ts`): it would have asked **5 times, 0.8 %**, among them the web page in a window behind (28 Dec 17:36, five hours before that way was given up by hand) and mouse and keyboard (29 Dec 10:00).
+Replayed with the finished rule on what really happened (25 to 29 Dec, 616 launches, `scripts/rethink.replay.ts`): it would have asked **3 times, 0.5 %**: twice for the web page in a window behind (28 Dec 17:36, five hours before that way was given up by hand, and 22:51) and once for mouse and keyboard (29 Dec 10:00). An independent review took two false reasons away before the release: repairs of a file on *other* requests, and new wishes that only sound like a complaint.
+
+Its first real hold (29 Dec 21:15, mouse and keyboard, the Open and Save window) led to two projects that had met the same fault that month and to a file that must be refused although Open is enabled.
 
 A note (below) opens the way again. After it, only what is newer than the note counts: another "still wrong" after more work ended, two more failures, or three more repairs of the file.
 

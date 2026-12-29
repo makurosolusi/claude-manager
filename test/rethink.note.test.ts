@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { checkNote, deadLinks, type FetchLink } from "../src/rethink/rethink.links.ts";
+import { checkNote, deadLinks, type FetchLink, type LookupHost } from "../src/rethink/rethink.links.ts";
 import { forHelper, HELD_MAX, heldText, HELPER_MAX, linksIn, parseNote, recordLine, spentText, template } from "../src/rethink/rethink.note.ts";
 import type { Facts, Note, Round, WayState } from "../src/rethink/rethink.types.ts";
 
@@ -168,6 +168,34 @@ describe("links", () => {
     expect("problems" in r && r.problems).toEqual([expect.stringMatching(/leads elsewhere: https:\/\/10\.0\.0\.1\/x is an address inside this network/)]);
   });
 
+  test.each(["https://example.com:5757/", "https://localhost./", "https://router.home./", "https://nas.local../"])("%s is refused before anything is opened", async (url) => {
+    const { asked, get } = answers();
+    expect(problems(write({ links: [...LINKS, `- 2026-01-01 ${url} y`] }))).toHaveLength(1);
+    await deadLinks([url], get);
+    expect(asked).toEqual([]);
+  });
+
+  test("a name that stands for an address inside this network is never opened, at the start or after a redirect", async () => {
+    const asked: string[] = [];
+    const get: FetchLink = async (url) => { asked.push(url); return url === "https://a.io/1" ? new Response(null, { status: 302, headers: { location: "https://localtest.me/x" } }) : new Response("x"); };
+    for (const address of ["127.0.0.1", "10.0.0.5", "169.254.1.1", "::1", "::", "fd12::1", "fe80::1%en0", "::ffff:192.168.1.1", "::ffff:7f00:1"]) {
+      const at: LookupHost = async (host) => [{ address: "93.184.216.34" }, ...(host === "localtest.me" ? [{ address }] : [])];
+      expect((await deadLinks(["https://localtest.me/", "https://a.io/1"], get, at)).faults).toEqual([
+        "https://localtest.me/ is an address inside this network: give a page on the internet.",
+        "https://a.io/1 leads elsewhere: https://localtest.me/x is an address inside this network: give a page on the internet."]);
+    }
+    expect(new Set(asked)).toEqual(new Set(["https://a.io/1"]));
+  });
+
+  test("a public page is opened once; a name nobody knows stays unknown", async () => {
+    const { asked, get } = answers();
+    const at: LookupHost = async (host) => { if (host === "gone.io") throw failing("ENOTFOUND"); return [{ address: "2606:2800:220:1::1" }]; };
+    expect(await deadLinks(["https://a.io:443/1"], get, at)).toEqual({ dead: [], unchecked: false });
+    expect(asked).toEqual(["https://a.io:443/1"]);
+    expect(await deadLinks(["https://a.io/1", "https://gone.io/"], get, at)).toEqual({ dead: ["https://gone.io/"], unchecked: false });
+    expect(await deadLinks(["https://gone.io/"], get, at)).toEqual({ dead: [], unchecked: true });
+  });
+
   test("a real server: redirects are followed", async () => {
     const seen: string[] = [];
     const server = Bun.serve({ port: 0, fetch: (req) => { const p = new URL(req.url).pathname; seen.push(p); return p === "/moved" ? Response.redirect("/gone") : new Response("", { status: p === "/gone" ? 404 : 200 }); } });
@@ -215,13 +243,16 @@ describe("template", () => {
 describe("texts", () => {
   const words = [{ at: NOW - MIN, text: "masih belum bisa" }, { at: NOW, text: "tetap tidak muncul" }];
   test("the hold says why, what still works and the two commands", () => {
-    const t = heldText({ why: ["owner"], words, failed: [], newestAt: NOW }, "T-7");
+    const t = heldText({ why: ["owner"], words, failed: [], newestAt: NOW }, "T-7", true);
+    const skipped = heldText({ why: ["owner"], words, failed: [], newestAt: NOW }, "T-7", false);
+    expect(skipped).not.toContain("rethink skip");
+    expect(skipped).toContain("claude-manager rethink new --task T-7");
     for (const s of ['"masih belum bisa"', '"tetap tidak muncul"', "29 Dec", "researcher, architect, debugger or reviewer", "claude-manager rethink new --task T-7", 'claude-manager rethink skip --task T-7 --why "…"']) expect(t).toContain(s);
-    expect(heldText({ why: ["repaired"], words: [], failed: [], file: { path: "src/a.ts", times: 4 }, newestAt: NOW }, "T-7")).toContain("src/a.ts was already repaired 4 times within 72 h");
+    expect(heldText({ why: ["repaired"], words: [], failed: [], file: { path: "src/a.ts", times: 4 }, newestAt: NOW }, "T-7", true)).toContain("src/a.ts was already repaired 4 times within 72 h");
   });
   test("with every reason and long texts it stays whole", () => {
     const long = "kata ".repeat(200);
-    const t = heldText({ why: ["owner", "failed", "repaired"], words: words.map((w) => ({ ...w, text: long })), failed: [1, 2, 3].map(() => ({ at: NOW, role: "coder", goal: long })), file: { path: `${"deep/".repeat(80)}a.ts`, times: 3 }, newestAt: NOW }, "T-12345");
+    const t = heldText({ why: ["owner", "failed", "repaired"], words: words.map((w) => ({ ...w, text: long })), failed: [1, 2, 3].map(() => ({ at: NOW, role: "coder", goal: long })), file: { path: `${"deep/".repeat(80)}a.ts`, times: 3 }, newestAt: NOW }, "T-12345", true);
     expect(t.length).toBeLessThanOrEqual(HELD_MAX);
     expect(t).toEndWith('--why "…"');
     expect(t).toContain("3 rounds on this matter failed");
