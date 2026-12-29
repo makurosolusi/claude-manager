@@ -107,7 +107,7 @@ final class Helper {
       var n = 0
       on(asking, sent: { self.told(n) }) {
         let grants = self.grants().json, stopped = self.sync { n = self.escs; return n > self.heard }
-        return ["version": helperVersion, "grants": grants, "stopped": stopped]
+        return ["version": helperVersion, "speaks": 2, "grants": grants, "stopped": stopped] // 2: set, select, pick and choose
       }
     case "grants": on(asking) { self.grants().json }
     case "ask-grant": on(nil) {
@@ -223,7 +223,7 @@ final class Helper {
     func fits() throws {
       if asked && act.verb == .fill && !aim.web {
         guard try inField() else { throw Refused(.changed, "The keyboard went elsewhere, so the rest was not typed.") }
-      } else { try still(asked && act.verb == .scroll) }
+      } else { try still(asked && (act.verb == .scroll || act.isControl)) }
       asked = true
       try brake.check(run)
     }
@@ -232,10 +232,11 @@ final class Helper {
       let left = try engine.send(deed, to: aim, still: fits, may: { [brake] in try brake.check(run) }, deadlineNs: run.deadlineNs)
       began = left || engine.began
       if left, act.verb == .type || act.verb == .fill { typed = act.text.unicodeScalars.count }
+      watch.step = engine.step
       let verdict = try judged(watch, left: left, run)
       var done = false
       if case .done = verdict { done = true }
-      if fieldRoles.contains(aim.role), act.verb == .fill || (act.verb == .click && !act.right && done) { eyes.went(into: aim) }
+      if fieldRoles.contains(aim.role), act.verb == .fill || act.verb == .select || (act.verb == .click && !act.right && done) { eyes.went(into: aim) }
       var out = try answer(verdict, act, typed: typed)
       if act.verb != .fill { out["confirmed"] = done } // for a dashboard that does not know `outcome` yet
       return out
@@ -292,7 +293,7 @@ final class Helper {
     let around = v["around"] as? String
     guard v["around"] == nil || around?.isEmpty == false else { throw bad("What is around the target cannot be empty.") }
     func fits(_ look: Look) -> Bool { look.hash == expect && (around == nil || look.around == around) }
-    let gap = try gapMs(v["gapMs"]), deed = eyes.pin == nil ? nil : try Deed(act)
+    let gap = try gapMs(v["gapMs"]), front = eyes.pin == nil, deed = front && !act.isControl ? nil : try Deed(act, front: front)
     try ready(run)
     func same() throws -> Look {
       try noQuestion()
@@ -318,6 +319,23 @@ final class Helper {
       try noQuestion()
       return p.look
     }
+    /// Each press checks anew that the control lies there.
+    func byHand(_ move: Hand) throws {
+      func go(_ verb: String, _ p: CGPoint, to: CGPoint? = nil, hold: [String] = []) throws {
+        let one = try Act(["verb": verb, "snap": act.snap, "at": ["ref": 0], "to": ["ref": 0], "hold": hold] as Json)
+        try hands.perform(one, at: p, to: to, run: run, again: {}, still: { try still(dragging: $0, at: p) })
+      }
+      var began = false
+      do {
+        switch move {
+        case let .mark(from, to):
+          try go("click", from); began = true
+          if to != from { try go("click", to, hold: ["shift"]) }
+        case let .drag(from, to): try go("drag", from, to: to)
+        case let .clicks(points): for (i, p) in points.enumerated() { try go("click", p, hold: i == 0 ? [] : ["cmd"]); began = true }
+        }
+      } catch var e as Refused { e.began = began || hands.began; throw e }
+    }
     let types = act.verb == .type || act.verb == .fill, changed = Refused(.changed, "The screen changed.")
     func watch() throws -> Watched { try eyes.watch(act) { [brake] in try brake.check(run) } }
     if let deed {
@@ -329,7 +347,8 @@ final class Helper {
       var aim = try? eyes.aim(nil), before = try aim.map { _ in try watch() }
       for _ in 0..<2 {
         _ = try same()
-        let judged = try eyes.aim(aim)
+        var judged = try eyes.aim(aim)
+        if front { judged.hand = byHand }
         if let aim, let before, CFEqual(aim.el, judged.el) { return try behind(deed, act, to: judged, before, run, still: { try still(dragging: $0) }, inField: inField) }
         aim = judged; before = try watch()
       }

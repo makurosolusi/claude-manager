@@ -121,11 +121,11 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
   }, 25_000);
 
   test("the engine for windows behind others keeps its promises, first of all that nothing goes out after a cancel", () => {
-    const p = Bun.spawnSync([trial, `${MARKER}-engine`], { timeout: 60_000 }), out = p.stdout.toString();
+    const p = Bun.spawnSync([trial, `${MARKER}-engine`], { timeout: 100_000 }), out = p.stdout.toString();
     if (p.exitCode !== 0) console.log(out, p.stderr.toString());
     expect(p.exitCode).toBe(0);
-    expect(out.match(/^ok /gm)).toHaveLength(64);
-  }, 65_000);
+    expect(out.match(/^ok /gm)).toHaveLength(81);
+  }, 105_000);
 
   test("a caller that is not the dashboard gets nothing, and does not keep the helper alive", async () => {
     const p = await start("real"); // the shipped peer check
@@ -138,7 +138,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
 
   test("answers hello, acts, and ends soon after the connection", async () => {
     const p = await start(), h = await dial();
-    expect(h.greeting).toEqual({ version: "trialversion", grants: { ax: true, screen: true }, stopped: false });
+    expect(h.greeting).toEqual({ version: "trialversion", speaks: 2, grants: { ax: true, screen: true }, stopped: false });
     expect(await h.call<any>("see", { image: false })).toEqual({ snap: { id: "s1", nodes: [] } });
     expect(await h.code("act", click)).toBe("ok");
     expect(posted().map((e) => e.type)).toEqual([5, 1, 2]);
@@ -1063,6 +1063,18 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       expect(await run(act("scroll", { dx: 0, dy: 50 }))).toEqual({ ...worked, proof: "bar" });
       const to = { pid: 4242, window: 7, role: "AXButton" };
       expect(engine()).toEqual([{ made: true }, ...["press", "menu", 'type("ab")', `key(s, ${0x100000})`,"scroll(dx: 0.0, dy: 50.0)"].map((deed) => ({ deed, ...to }))]);
+    });
+
+    test("text and controls go to the engine in front too, and what cannot be read back is never done", async () => {
+      const { run, call, code } = await open();
+      const steps = [act("set", { value: "40%" }), act("select", { text: "Old", mode: "mark" }), act("pick", { rows: ["Ada"] }), { act: { verb: "choose", snap: "s1", path: ["File", "Close"] }, expect: "h1" }];
+      for (const step of steps.slice(0, 3)) for (const where of [run, (s: object) => call<any>("act", { ...s })]) expect(await where(step)).toEqual({ outcome: "sent", confirmed: false });
+      expect(await run(steps[3]!)).toMatchObject({ confirmed: expect.any(Boolean) });
+      expect(deeds().map((d) => d.split("(")[0])).toEqual([...Array(6).fill("goal"), "choose"]);
+      const before = deeds().length;
+      expect(await code("act", act("set", { value: "much" }))).toBe("bad-input");
+      expect(await code("act", { ...steps[0]!, expect: "h2" })).toBe("changed");
+      expect(deeds()).toHaveLength(before);
     });
 
     test("what is sent without a sign that it arrived is told, and a fill only counts as our own look says", async () => {

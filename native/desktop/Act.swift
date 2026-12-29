@@ -23,8 +23,12 @@ struct Chord {
 }
 
 struct Act {
-  enum Verb: String { case click, drag, scroll, type, key, hover, fill, draw }
+  enum Verb: String { case click, drag, scroll, type, key, hover, fill, draw, set, select, pick, choose }
   let verb: Verb, snap: String, raw: Json
+  /// Of `set`, `select` and `pick`: what is to be read back after it.
+  var goal: Goal?
+  /// Of a `choose`: the menu, its submenus and the item.
+  var path: [String] = []
   /// `hold`: on the mouse events only. No key goes down, so none can stay down.
   var at: Place?, to: Place?, right = false, count = 1, hold: CGEventFlags = [], dx = 0.0, dy = 0.0, text = "", chord: Chord?
   /// Of a `draw`, as sent: points from the top left corner of `at`, or pixels of the picture.
@@ -63,8 +67,23 @@ struct Act {
     case .key:
       guard let k = v["keys"] as? String, let c = parseChord(k) else { throw bad("Unknown key.") }
       chord = c
+    case .set:
+      at = try place(v["at"])
+      guard let text = v["value"] as? String, let to = Setting(text) else { throw bad("set takes a number, a percentage from 0% to 100%, a date as 2026-12-31, a time as 14:30, or both as \"2026-12-31 14:30\".") }
+      goal = .value(to)
+    case .select: at = try place(v["at"]); goal = .marked(try mark(v))
+    case .pick:
+      at = try place(v["at"])
+      guard let rows = v["rows"] as? [String], (1...50).contains(rows.count), rows.allSatisfy(isName), Set(rows.map(tidy)).count == rows.count else { throw bad("pick takes 1 to 50 names of 1 to \(nameMax) characters, none of them twice.") }
+      goal = .rows(rows)
+    case .choose:
+      let dots = CharacterSet(charactersIn: ".…").union(.whitespacesAndNewlines)
+      guard let parts = v["path"] as? [String], (2...6).contains(parts.count), parts.allSatisfy({ isName($0) && !$0.trimmingCharacters(in: dots).isEmpty }) else { throw bad("A menu path has 2 to 6 parts, none of them empty: \"File > Export > PDF…\".") }
+      path = parts
     }
   }
+  /// Done by the engine in front too.
+  var isControl: Bool { goal != nil || verb == .choose }
   /// A new line in the text presses Enter.
   var pressesEnter: Bool { chord?.isPlainEnter ?? text.unicodeScalars.contains(where: isLineBreak) }
 }
@@ -75,6 +94,28 @@ private func place(_ v: Any?) throws -> Place {
     if let px = v["px"] as? [Any], px.count == 2, let x = number(px[0]), let y = number(px[1]), x >= 0, y >= 0 { return .px(x, y) }
   }
   throw bad("A target is an element number or a pixel.")
+}
+
+// MARK: text and controls (badControl in src/desktop/desktop.controls.ts, with the same sentences)
+
+private let nameMax = 200 // NAME_MAX: UTF-16 units, as the dashboard counts them
+
+/// A name as it is compared: one way of writing each character, no invisible ones, single spaces. "…" becomes "...".
+func tidy(_ s: String) -> String {
+  let seen = s.precomposedStringWithCompatibilityMapping.unicodeScalars.filter { $0.properties.generalCategory != .format }
+  return String(String.UnicodeScalarView(seen)).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+}
+private func isName(_ s: String) -> Bool { !tidy(s).isEmpty && s.utf16.count <= nameMax }
+
+private func mark(_ v: Json) throws -> Mark {
+  let ends = v["end"] != nil, end = v["end"] as? String
+  guard let text = v["text"] as? String, !text.isEmpty, !ends || end?.isEmpty == false else { throw bad("The text to find is empty.") }
+  guard [text, end ?? ""].allSatisfy({ $0.unicodeScalars.count <= textMax }) else { throw bad("The text is longer than \(textMax) characters.") }
+  let nth = integer(v["nth"])
+  guard v["nth"] == nil || nth.map((1...999).contains) == true else { throw bad("The number after # is 1 to 999.") }
+  guard let mode = (v["mode"] as? String).flatMap(Mark.Mode.init) else { throw bad("The mode is mark, before or after.") }
+  guard !ends || mode == .mark else { throw bad("An end goes only with marking a text.") }
+  return Mark(text: text, end: end, nth: nth, mode: mode)
 }
 
 /// Whether a field shows what was typed: nil when that cannot be told, as for "0812-34" after "0812 34" or a field that writes in capitals.

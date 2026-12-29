@@ -132,6 +132,7 @@ final class Hands {
       guard let c = act.chord else { throw bad("Unknown key.") }
       try proveInPlace(run); try still(false); try key(c.code, c.flags, run)
     case .type: try proveInPlace(run); try type(act.text, run, still)
+    case .set, .select, .pick, .choose: throw Refused(.helper, "The engine does this, not the pointer.")
     }
   }
 

@@ -630,7 +630,7 @@ private final class SeenMac {
   let mac = FakeMac()
   /// `readMs`: how long each answer takes, which is not too late yet.
   var ledgers = Ledgers(), web = true, readMs: UInt32 = 0
-  var windows: [Int] = [7], gone = false, hangs = false, role = kAXButtonRole, secret = false, shows: (String) -> String? = { $0 }, clip = 1, pointer = CGPoint(x: 1, y: 1), active: pid_t = 1
+  var place = CGRect(x: 10, y: 10, width: 80, height: 20), windows: [Int] = [7], gone = false, hangs = false, role = kAXButtonRole, secret = false, shows: (String) -> String? = { $0 }, clip = 1, pointer = CGPoint(x: 1, y: 1), active: pid_t = 1
   var focus: (() -> Keys)?, tiles = [Int](repeating: 0, count: 130), shade = 0, clock = false, noScreen = false, lasting = 5.0
   /// How often it was asked: for the window list, for pictures, through Accessibility after it began to hang, and for which attributes of the element.
   private(set) var looks = 0, pictures = 0, late = 0, asked: Set<String> = []
@@ -670,7 +670,7 @@ private final class SeenMac {
         if name == kAXValueAttribute { return self.shows(self.mac.shown) as CFString? }
         return self.mac.calls.read(of, name)
       },
-      frame: { _ in self.slow() ? nil : CGRect(x: 10, y: 10, width: 80, height: 20) }, settable: { _, _ in !self.slow() },
+      frame: { _ in self.slow() ? nil : self.place }, settable: { _, _ in !self.slow() },
       keys: { self.slow() ? .unknown : self.focus?() ?? .element(el) }, newest: { _ in _ = self.slow() },
       tiles: { _, _ in
         if self.noScreen { throw Refused(.permission, "") }
@@ -842,6 +842,21 @@ private func ruleCases() {
   let label = fresh(), shaded = label.step(click, away: { far(label); DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.7) { label.shade = 1 } })
   check("73 a shade over the whole window that no eye sees", [("a dead press, not \(tint)", tint.verdict == .sent), ("a changed label, not \(shaded)", shaded.verdict == .done(.picture) && (1_000 * ms..<1_400 * ms).contains(shaded.took))])
 
+  let whole = CGRect(x: 0, y: 0, width: 832, height: 640), small = CGRect(x: 10, y: 10, width: 40, height: 20)
+  let flash: (SeenMac) -> Void = { $0.tiles[0] += 1 }, chosen: (SeenMac) -> Void = { $0.mac.around[el, default: [:]][kAXSelectedAttribute] = kCFBooleanTrue }
+  check("74 a key hides the place of a control or a field that has the keys, never of what holds others", [false, true].flatMap { front in
+    func pressed(_ role: String, _ place: CGRect, _ change: @escaping (SeenMac) -> Void) -> Verdict? {
+      let s = fresh(role) { $0.place = place; $0.mac.around[el, default: [:]][kAXSelectedAttribute] = kCFBooleanFalse }
+      s.stood()
+      return s.step(key("down"), front: front, away: { change(s) }).verdict
+    }
+    let holders = [kAXWindowRole, kAXSheetRole, "AXWebArea", kAXGroupRole, kAXScrollAreaRole, kAXTableRole, kAXOutlineRole, kAXListRole, kAXBrowserRole, "AXCanvas", kAXUnknownRole]
+    return holders.flatMap { role in [("\(role), a label in it, front \(front)", pressed(role, whole, far) == .done(.picture)), ("\(role), nothing, front \(front)", pressed(role, whole) { _ in } == .sent)] }
+      + [("a table says what is chosen, front \(front)", pressed(kAXTableRole, whole) { far($0); chosen($0) } == .done(.state)),
+         ("a button's flash, front \(front)", pressed(kAXButtonRole, small, flash) == .sent), ("a button, a label beside it, front \(front)", pressed(kAXButtonRole, small, far) == .done(.picture)),
+         ("a field's caret, front \(front)", pressed(kAXTextFieldRole, small, flash) == .sent)]
+  })
+
   func from(_ keys: Keys, to: Keys? = nil, _ change: @escaping (SeenMac) -> Void = { _ in }) -> Verdict? {
     let s = fresh { $0.focus = { keys } }
     s.stood()
@@ -935,7 +950,7 @@ private func lookCases() {
 /// On a queue like the one the helper works on.
 func engineTest() -> Never {
   DispatchQueue(label: "work", qos: .userInteractive).async {
-    do { try stepCases(); try answerCases(); menuCases(); try fieldCases(); scrollCases(); nativeFillCases(); try brakeCases(); try waitCases(); try keyboardCases(); clipboardCases(); wordCases(); lookCases(); ruleCases(); looksCases() } catch { print("FAIL stopped early: \(error)"); failed = true }
+    do { try stepCases(); try answerCases(); menuCases(); try fieldCases(); scrollCases(); nativeFillCases(); try brakeCases(); try waitCases(); try keyboardCases(); clipboardCases(); wordCases(); lookCases(); ruleCases(); looksCases(); if !controlCases() { failed = true } } catch { print("FAIL stopped early: \(error)"); failed = true }
     exit(failed ? 1 : 0)
   }
   dispatchMain()

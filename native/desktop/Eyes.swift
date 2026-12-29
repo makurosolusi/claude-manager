@@ -270,7 +270,7 @@ class Eyes {
     var json: Json = ["pid": Int(front.pid), "app": front.app, "bundleId": front.bundleId, "title": front.title]
     var places: [Json] = [], secure = secureInputOn(), at: CGPoint?, to: CGPoint?
     // Only what goes to the keyboard needs the search through the page.
-    let keyed = Keyed(keys(front), entered: entered?.window == front.id ? entered?.el : nil, says: saysFocused) { act.at == nil && act.verb != .draw ? focusedInPage(front.window) : nil }
+    let keyed = Keyed(keys(front), entered: entered?.window == front.id ? entered?.el : nil, says: saysFocused) { act.at == nil && act.verb != .draw && act.verb != .choose ? focusedInPage(front.window) : nil }
     let focus = keyed.flatMap { Element($0.el) }
     if focus?.secure == true { secure = true }
 
@@ -285,11 +285,19 @@ class Eyes {
       json["target"] = target(e, front, secure: secure)
       places = [rect(e.frame ?? .zero), rect(CGRect(origin: lines[0][0], size: .zero))]
       if crop, let crop = snap.whole.flatMap({ cropped($0.image, around: (e.frame ?? .zero).intersection($0.scene.area), point: lines[0][0], area: $0.scene.area) }) { json["crop"] = crop }
+    } else if act.verb == .choose {
+      guard let bar = axElement(try answered { axValue(front.root, kAXMenuBarAttribute) }) else { throw Refused(.notFound, "The program has no menu bar.") }
+      let item = try answered { try menuItem(act.path, in: bar, read: axValue) }, whole = item.depth == act.path.count
+      guard let e = Element(item.el) else { throw changed }
+      judged = Judged(e: e, command: Command(el: item.el, title: item.title, enabled: item.enabled, ofMacOS: item.ofMacOS)); main = e
+      // Of an item in a menu that is filled only once it opens, nobody knows the name yet: the rules take the one that was asked for.
+      json["target"] = ["role": kAXMenuItemRole, "subrole": "", "name": whole ? clean(item.title) : "", "help": "", "row": [], "context": [front.title] + act.path.dropLast(), "secure": secure, "trash": false] as Json
+      if !item.enabled { json["enabled"] = false }
     } else if let p = act.at {
       var hit = try find(p, snap, front)
-      if act.verb == .fill {
-        let up = ancestors(hit.e.el, max: 6)
-        if let i = try fieldAt(up.map(roleOf)), i > 0 {
+      if act.verb == .fill || act.goal != nil {
+        let up = ancestors(hit.e.el, max: act.verb == .fill ? 6 : 8), roles = up.map(roleOf) // a row of a table lies up to 5 deep in its cells
+        if let i = try act.goal.flatMap({ controlAt(roles, for: $0) }) ?? (act.verb == .fill || act.verb == .select ? fieldAt(roles) : nil), i > 0 {
           guard let field = Element(up[i]) else { throw changed }
           hit.e = field; hit.secure = hit.secure || field.secure
         }
@@ -314,7 +322,7 @@ class Eyes {
       places.append(rect(focus?.frame ?? .zero))
     }
     // The keys of a `fill` go to its field, which has no focus yet.
-    if (act.at == nil && act.verb != .draw) || act.verb == .fill {
+    if (act.at == nil && act.verb != .draw && act.verb != .choose) || act.verb == .fill {
       judged.command = command(act, front)
       json["effect"] = (act.pressesEnter ? defaultButton(front, main?.el) : judged.command?.title) ?? NSNull()
       if act.pressesEnter, let f = main {
@@ -352,6 +360,10 @@ class Eyes {
     let focus = element(gets)
     do { if try secureInputOn() || isSecret([focus ?? judged.keyed?.el]) { throw passwordField } } catch let e as Refused where dragging && e.code == .helper {} // no key goes out
     if dragging { return }
+    if act.verb == .choose {
+      guard let was = judged.command, let e = Element(was.el), e.title == clean(was.title), e.enabled == was.enabled else { throw changed }
+      return
+    }
     guard act.at != nil || start != nil else {
       guard judged.keyed.map({ $0.stands(gets, says: saysFocused) }) ?? (focus == nil) else { throw changed }
       // The same menu item can turn into another command, as "Undo Typing" into "Undo Delete". In front, the keys themselves go out.
@@ -361,6 +373,12 @@ class Eyes {
     // The same element can get another name or place, as a button that turns from "Cancel" into "Delete".
     guard let was = judged.e, let e = Element(was.el), near(e.frame ?? .zero, was.frame ?? .zero),
           [e.role, e.subrole, e.title, e.about] == [was.role, was.subrole, was.title, was.about] else { throw changed }
+    if let start, act.goal != nil {
+      try noneOver(start, snap)
+      let below = try hit(start)
+      guard ancestors(below).contains(where: { CFEqual($0, was.el) }) else { throw changed }
+      return
+    }
     if let start {
       // Not only a part of the canvas, as for a click: a toolbar may have come up on it with the last line.
       let below = self.under(snap, front)
@@ -404,7 +422,7 @@ class Eyes {
       Late.note(AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(front.pid), Float(window.midX), Float(window.midY), &hit))
     }, tiles: glance)
     let web = act.verb == .scroll && !behind && target.map { rolesUp($0).contains { $0.role == "AXWebArea" } } == true
-    return try Watched(Want(act), of: Subject(pid: front.pid, window: front.id, el: target, web: web, behind: behind, entered: entered?.window == front.id ? entered?.el : nil), calls: calls, ledgers: ledgers, check: check)
+    return try Watched(Want(act), of: Subject(pid: front.pid, window: front.id, el: act.verb == .choose ? nil : target, web: web, behind: behind, entered: entered?.window == front.id ? entered?.el : nil), calls: calls, ledgers: ledgers, check: check)
   }
 
   // MARK: fill
@@ -427,10 +445,11 @@ class Eyes {
   func window(of name: String) throws -> Pin { try windowOf(program: name) }
   /// What was judged last, for the engine. For the same element as `before` nothing is asked but the command, so nothing takes time.
   func aim(_ before: Aim?) throws -> Aim {
-    guard let pin, let el = target else { throw changed }
-    if var before, before.window == pin.windowId, CFEqual(before.el, el) { before.command = judged.command; return before }
-    guard axFrame(el) != nil else { throw changed }
-    return Aim(pid: pin.pid, window: pin.windowId, role: roleOf(el), web: rolesUp(el).contains { $0.role == "AXWebArea" }, el: el, command: judged.command)
+    guard let front = judgedIn, let el = target else { throw changed }
+    if var before, before.window == front.id, CFEqual(before.el, el) { before.command = judged.command; return before }
+    let role = roleOf(el)
+    guard axFrame(el) != nil || role == kAXMenuItemRole else { throw changed } // an item of a closed menu has no place
+    return Aim(pid: front.pid, window: front.id, role: role, web: rolesUp(el).contains { $0.role == "AXWebArea" }, el: el, command: judged.command)
   }
   /// The engine gave this field the keyboard.
   func went(into field: Aim) { entered = field }

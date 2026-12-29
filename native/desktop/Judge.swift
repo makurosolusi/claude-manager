@@ -4,13 +4,116 @@ import CoreGraphics
 import Foundation
 
 /// `scroll`: which ways were asked for.
-enum Want { case press, menu, drag, hover, key, copy, fill(String), type(String), scroll(x: Bool, y: Bool), draw }
+enum Want { case press, menu, drag, hover, key, copy, fill(String), type(String), scroll(x: Bool, y: Bool), draw, goal(Goal) }
+
+/// What a control is to show in the end, by the request alone.
+enum Goal { case value(Setting), marked(Mark), rows([String]) }
+
+/// A date, a time, or both; nil is what was not asked for or is not shown.
+struct Moment: Equatable {
+  var year: Int?, month: Int?, day: Int?, hour: Int?, minute: Int?
+  /// Whether everything asked for stands in the other one.
+  func stands(in o: Moment) -> Bool { [(year, o.year), (month, o.month), (day, o.day), (hour, o.hour), (minute, o.minute)].allSatisfy { $0.0 == nil || $0.0 == $0.1 } }
+}
+
+enum Setting {
+  case number(Double), percent(Double), moment(Moment)
+
+  init?(_ s: String) {
+    func fits(_ pattern: String) -> Bool { s.range(of: "^(?:\(pattern))$", options: .regularExpression) != nil && !s.contains("\n") }
+    let max = 30 // NUMBER_MAX in src/desktop/desktop.controls.ts
+    if fits("-?[0-9]+(?:\\.[0-9]+)?"), s.count <= max, let n = Double(s) { self = .number(n); return }
+    if fits("[0-9]+(?:\\.[0-9]+)?%"), s.count <= max, let n = Double(s.dropLast()), n <= 100 { self = .percent(n / 100); return }
+    let day = "[0-9]{4}-[0-9]{2}-[0-9]{2}", time = "(?:[01][0-9]|2[0-3]):[0-5][0-9]"
+    guard fits("\(day)|\(time)|\(day) \(time)") else { return nil }
+    let n = s.split(whereSeparator: { "-: ".contains($0) }).compactMap { Int($0) }
+    var at = Moment()
+    if n.count != 2 {
+      (at.year, at.month, at.day) = (n[0], n[1], n[2])
+      let leap = n[0] % 4 == 0 && (n[0] % 100 != 0 || n[0] % 400 == 0)
+      guard (1...12).contains(n[1]), (1...[31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][n[1] - 1]).contains(n[2]) else { return nil }
+    }
+    if n.count != 3 { (at.hour, at.minute) = (n[n.count - 2], n[n.count - 1]) }
+    self = .moment(at)
+  }
+
+  /// The number that a control with this range is to show; nil for a percentage of an unknown range, and for a date.
+  func number(min: Double?, max: Double?) -> Double? {
+    switch self {
+    case let .number(n): return n
+    case let .percent(p): return min.flatMap { min in max.map { min + ($0 - min) * p } }
+    case .moment: return nil
+    }
+  }
+}
+
+/// Two numbers a program would show alike.
+func sameNumber(_ a: Double, _ b: Double) -> Bool { abs(a - b) <= 1e-6 * max(1, abs(b)) }
+
+/// What to mark in a field, or where to put its caret. `end`: up to and with the first one after `text`.
+struct Mark {
+  enum Mode: String { case mark, before, after }
+  enum Found: Equatable { case at(NSRange), none, several }
+  var text: String, end: String?, nth: Int?, mode = Mode.mark
+
+  /// In UTF-16 units, as macOS counts. Only whole characters count: "e" is not found in "é", nor one flag in the middle of two.
+  func find(in all: String) -> Found {
+    var edges: Set<Int> = [0], at = 0
+    for c in all { at += c.utf16.count; edges.insert(at) }
+    let whole = all as NSString
+    func next(_ s: String, from: Int) -> NSRange? {
+      var from = from
+      while from <= whole.length {
+        let hit = whole.range(of: s, options: .literal, range: NSRange(location: from, length: whole.length - from))
+        guard hit.location != NSNotFound else { return nil }
+        if edges.contains(hit.location), edges.contains(NSMaxRange(hit)) { return hit }
+        from = hit.location + 1
+      }
+      return nil
+    }
+    var hits: [NSRange] = [], from = 0
+    while hits.count < nth ?? 2, let hit = next(text, from: from) { hits.append(hit); from = NSMaxRange(hit) }
+    guard nth != nil || hits.count < 2 else { return .several }
+    guard hits.count == nth ?? 1, var hit = hits.last else { return .none }
+    if let end {
+      guard let last = next(end, from: NSMaxRange(hit)) else { return .none }
+      hit.length = NSMaxRange(last) - hit.location
+    }
+    switch mode {
+    case .mark: return .at(hit)
+    case .before: return .at(NSRange(location: hit.location, length: 0))
+    case .after: return .at(NSRange(location: NSMaxRange(hit), length: 0))
+    }
+  }
+}
+
+/// What a control shows, as far as it can be read. Of each chosen row all that it may be called, as `tidy` writes it.
+enum Shown: Equatable { case number(Double, min: Double?, max: Double?), moment(Moment), marked(text: String, NSRange), rows([[String]]) }
+
+extension Goal {
+  /// Nil: what is shown does not tell. `step`: how far the control was seen to go at once; nearer than that it cannot get.
+  func stands(in now: Shown?, before: Shown?, step: Double?) -> Bool? {
+    switch (self, now) {
+    case let (.value(.moment(want)), .moment(now)?): return want.stands(in: now)
+    case let (.value(want), .number(now, min, max)?):
+      guard let want = want.number(min: min, max: max) else { return nil }
+      return sameNumber(now, want) || step.map { abs(now - want) < $0 } == true
+    case let (.marked(mark), .marked(text, at)?):
+      guard case let .marked(was, _)? = before else { return nil }
+      return text == was && mark.find(in: text) == .at(at)
+    case let (.rows(want), .rows(now)?):
+      let want = want.map(tidy)
+      return want.count == now.count && now.allSatisfy { $0.contains(where: want.contains) } && want.allSatisfy { name in now.contains { $0.contains(name) } }
+    default: return nil
+    }
+  }
+}
 enum Verdict: Equatable { case done(Proof), sent, other, failed }
 
 /// What told that a step is done. The first in this order is named; from `picture` on they are weak.
 enum Proof: String, CaseIterable {
   case windowGone = "window-gone", targetGone = "target-gone", newWindow = "new-window"
-  case state, keys, text, caret, clipboard, bar, moved, picture, title, size, name
+  case state, keys, text, caret, clipboard, bar, moved, goal, picture, title, size, name
 }
 
 /// A change that can also come by itself, as of a clock. It counts only where that part of the window is known to stand still.
@@ -74,6 +177,8 @@ struct Witness {
   var stateful = false
   /// A field in a window behind: its press only asks for the keys, so nothing but who has them then tells.
   var asksKeys = false
+  /// Neither a control nor a field, as the window itself that has the keys: what changes on it after a key is no flash of its own.
+  var holds = false
   var on: Int?, selected: Bool?, open: Bool?
   /// Of the target, whoever has the keys by now. `count` is in UTF-16 units, as macOS counts.
   var text: String?, count: Int?, caret: NSRange?
@@ -83,6 +188,8 @@ struct Witness {
   var targetHasKeys: Bool?
   var barX: Double?, barY: Double?, clipboard: Int?
   var tiles: Tiles?
+  /// Of a control that is to show something: what it shows, and how far it was seen to go at once.
+  var shown: Shown?, step: Double?
 
   fileprivate var length: Int? { text?.utf16.count ?? count }
 }
@@ -105,6 +212,7 @@ private extension Want {
     case .scroll: return [.bar]
     case .drag: return [.targetGone, .moved]
     case .draw: return []
+    case .goal: return [.goal]
     }
   }
 
@@ -125,8 +233,15 @@ private extension Want {
       guard case let .scroll(x, y) = self, x || y else { return false }
       return (!x || differs(old.barX, new.barX)) && (!y || differs(old.barY, new.barY))
     case .moved: return differs(old.target, new.target)
+    case .goal: return reached(old, new) == true
     case .picture, .title, .size, .name: return false
     }
+  }
+
+  /// Nil: it could not be read, or nothing was to be reached.
+  func reached(_ old: Witness, _ new: Witness) -> Bool? {
+    guard case let .goal(goal) = self else { return nil }
+    return goal.stands(in: new.shown, before: old.shown, step: new.step)
   }
 
   private func texts(_ old: Witness, _ new: Witness) -> Bool {
@@ -152,7 +267,8 @@ private func tilesChanged(_ want: Want, _ old: Witness, _ new: Witness) -> [Int]
   var hidden: [Tiles.Area] = [], flashes = true
   switch want {
   case .draw: flashes = false
-  case .key, .scroll: break
+  case .key: flashes = !old.holds
+  case .scroll: break
   default: guard old.target != nil else { return [] } // its flash could be anywhere
   }
   for look in [old, new] {
@@ -167,7 +283,7 @@ private func tilesChanged(_ want: Want, _ old: Witness, _ new: Witness) -> [Int]
 /// The weak changes that this kind of step could explain, the picture first.
 func weakChanges(_ want: Want, _ old: Witness, _ new: Witness) -> [Weak] {
   switch want {
-  case .menu, .copy, .fill, .type: return []
+  case .menu, .copy, .fill, .type, .goal: return []
   case .press where old.stateful || old.asksKeys: return []
   case .scroll(x: true, y: true): return [] // a picture does not tell whether it went both ways
   case .scroll, .draw: return tilesChanged(want, old, new).map { .tile($0) }
@@ -190,6 +306,7 @@ func judge(_ want: Want, _ before: Witness, _ after: Witness, left: Bool, change
   }
   if let weak = weakChanges(want, before, after).first(where: { changed($0) && (proven($0) || ($0 == .name && nameStood())) }) { return .done(weak.proof) }
   if case let .fill(text) = want, sameText(after.text, text) == false { return .other }
+  if want.reached(before, after) == false { return .other }
   return .sent
 }
 

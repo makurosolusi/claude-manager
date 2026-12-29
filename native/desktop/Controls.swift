@@ -1,0 +1,522 @@
+// Text and controls: marks text, sets sliders, steppers and dates, picks rows or the value of a pop-up, chooses a menu item. The same in front and
+// behind; in front the pointer helps out where a program ignores what is written. What a program answers to a write is never taken as proof.
+import AppKit
+import Carbon.HIToolbox
+
+/// The pointer, for a control in front.
+enum Hand { case mark(from: CGPoint, to: CGPoint), drag(from: CGPoint, to: CGPoint), clicks([CGPoint]) }
+
+private let listRoles: Set<String> = [kAXTableRole, kAXOutlineRole, kAXListRole]
+private let popUpRoles: Set<String> = [kAXPopUpButtonRole, kAXMenuButtonRole]
+private let dateRoles: Set<String> = ["AXDateField", "AXTimeField", "AXDateTimeArea"]
+private let numberRoles: Set<String> = [kAXSliderRole, kAXIncrementorRole]
+
+/// Which of an element and what it lies in, innermost first, the act is about. Nil: the element itself.
+func controlAt(_ roles: [String], for goal: Goal) -> Int? {
+  switch goal {
+  case .value(.moment): return roles.firstIndex(where: dateRoles.contains)
+  case .value: return roles.firstIndex(where: numberRoles.contains)
+  case .rows: return roles.firstIndex { listRoles.contains($0) || popUpRoles.contains($0) }
+  case .marked: return nil
+  }
+}
+
+/// How long a search for rows may take, and how long it still looks for a second one of the same name.
+private let searchNs: UInt64 = 1_900_000_000, secondNs: UInt64 = 300_000_000
+/// How long a menu may take to come up.
+private let opensNs: UInt64 = 1_000_000_000
+/// How often a control is moved on by one step.
+private let stepsMax = 100
+/// Of more selected rows the names are not read: nobody can ask for that many.
+private let shownRowsMax = 60
+
+// MARK: reading
+
+/// A part of a date. `half`: before or after noon.
+enum DatePart { case year, month, day, hour, hourOf12, minute, second, half }
+
+/// Which part each one is, by its range alone: never by a word, which would be in the language of the Mac. Nil when that does not tell.
+func dateParts(_ ranges: [(min: Double, max: Double)]) -> [DatePart]? {
+  let sixty = ranges.map { $0.min == 0 && $0.max == 59 }
+  var out: [DatePart] = []
+  for (i, r) in ranges.enumerated() {
+    if sixty[i] { out.append(out.contains(.minute) ? .second : .minute) }
+    else if r.max >= 1_000 { out.append(.year) }
+    else if r.min == 1, (28...31).contains(r.max) { out.append(.day) }
+    else if (r.min == 0 && r.max == 23) || (r.min == 1 && r.max == 24) { out.append(.hour) }
+    // A month and an hour of twelve look alike, but only an hour has the minutes right after it.
+    else if r.min == 1 && r.max == 12 || r.min == 0 && r.max == 11 { out.append(sixty.dropFirst(i + 1).first == true ? .hourOf12 : .month) }
+    else if r.max - r.min == 1 { out.append(.half) }
+    else { return nil }
+  }
+  return Set(out).count == out.count && !out.isEmpty && out.contains(.hourOf12) == out.contains(.half) ? out : nil
+}
+
+/// Dates are written as in "2026-12-31", whatever calendar the owner uses.
+private let calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = .current; return c }()
+
+/// One control as it can be read now. The engine and the judge read it the same way.
+struct Control {
+  typealias Part = (kind: DatePart, el: AXUIElement, now: Double?, min: Double, max: Double)
+  typealias Words = (text: String, way: [Int], attribute: String)
+  let el: AXUIElement, read: (AXUIElement, _ attribute: String) -> AnyObject?
+
+  func shown(for goal: Goal) -> Shown? {
+    switch goal {
+    case .value(.moment): return moment().map(Shown.moment)
+    case .value: return amount().map { .number($0.now, min: $0.min, max: $0.max) }
+    case .marked:
+      guard let text = read(el, kAXValueAttribute) as? String, let at = range() else { return nil }
+      return .marked(text: text, at)
+    case .rows:
+      if popUpRoles.contains(role(el)) { return value().map { .rows([[$0]]) } }
+      guard let rows = chosen() else { return nil }
+      return .rows(rows.count > shownRowsMax ? rows.map { _ in [] } : rows.map(names))
+    }
+  }
+
+  func role(_ el: AXUIElement) -> String { string(el, kAXRoleAttribute) }
+  func kids(_ el: AXUIElement) -> [AXUIElement] { axElements(read(el, kAXChildrenAttribute)) }
+  func string(_ el: AXUIElement, _ name: String) -> String { read(el, name) as? String ?? "" }
+  /// What a pop-up shows.
+  func value() -> String? { [kAXValueAttribute, kAXTitleAttribute].lazy.map { tidy(string(el, $0)) }.first { !$0.isEmpty } }
+  func range() -> NSRange? {
+    var r = CFRange()
+    guard let v = read(el, kAXSelectedTextRangeAttribute), CFGetTypeID(v) == AXValueGetTypeID(), AXValueGetValue(v as! AXValue, .cfRange, &r) else { return nil }
+    return NSRange(location: r.location, length: r.length)
+  }
+
+  // Numbers and dates
+
+  private func double(_ el: AXUIElement, _ name: String) -> Double? {
+    let v = read(el, name)
+    return number(v) ?? (v as? String).flatMap(Double.init)
+  }
+  func amount() -> (now: Double, min: Double?, max: Double?)? { double(el, kAXValueAttribute).map { ($0, double(el, kAXMinValueAttribute), double(el, kAXMaxValueAttribute)) } }
+
+  func moment() -> Moment? {
+    let v = read(el, kAXValueAttribute)
+    if let date = v as? Date {
+      let c = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+      return Moment(year: c.year, month: c.month, day: c.day, hour: c.hour, minute: c.minute)
+    }
+    if let s = v as? String, case let .moment(m)? = Setting(s.prefix(16).replacingOccurrences(of: "T", with: " ")) { return m } // as a page keeps it
+    guard let parts = parts() else { return nil }
+    func now(_ kind: DatePart) -> Int? { parts.first { $0.kind == kind }?.now.flatMap { Int(exactly: $0) } }
+    var out = Moment(year: now(.year), month: now(.month), day: now(.day), hour: now(.hour), minute: now(.minute))
+    if let hour = now(.hourOf12), let half = parts.first(where: { $0.kind == .half }), let side = half.now { out.hour = hour % 12 + (side == half.max ? 12 : 0) }
+    return out
+  }
+  /// The parts of a date that has no value of its own to write. `now` is nil while a part is empty.
+  func parts() -> [Part]? {
+    var left = Array(kids(el).reversed()), found: [(el: AXUIElement, now: Double?, min: Double, max: Double)] = [], seen = 0
+    while let next = left.popLast(), seen < 40 {
+      seen += 1
+      if let min = double(next, kAXMinValueAttribute), let max = double(next, kAXMaxValueAttribute), max > min {
+        found.append((next, double(next, kAXValueAttribute).flatMap { (min...max).contains($0) ? $0 : nil }, min, max))
+      } else { left += kids(next).reversed() }
+    }
+    return dateParts(found.map { ($0.min, $0.max) }).map { zip($0, found).map { ($0, $1.el, $1.now, $1.min, $1.max) } }
+  }
+
+  // Rows
+
+  func rows(_ attributes: [String]) -> [AXUIElement] { attributes.lazy.map { axElements(read(el, $0)) }.first { !$0.isEmpty } ?? [] }
+  func chosen() -> [AXUIElement]? { [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute].lazy.compactMap { read(el, $0) as? [AnyObject] }.first.map { $0.compactMap { axElement($0) } } }
+  private func text(_ el: AXUIElement) -> (text: String, attribute: String)? {
+    let isText = [kAXStaticTextRole, kAXTextFieldRole].contains(role(el))
+    if isText, string(el, kAXSubroleAttribute) == kAXSecureTextFieldSubrole { return nil }
+    return (isText ? [kAXValueAttribute] : [kAXTitleAttribute, kAXDescriptionAttribute]).lazy.map { (tidy(string(el, $0)), $0) }.first { !$0.0.isEmpty }
+  }
+  /// The texts of a row, `most` of them, in the order they stand there, and the way to each.
+  func words(_ row: AXUIElement, most: Int) -> [Words] {
+    var left: [(el: AXUIElement, way: [Int])] = [(row, [])], out: [Words] = [], seen = 0
+    while out.count < most, seen < 20, let (el, way) = left.popLast() {
+      seen += 1
+      if let (text, attribute) = text(el) { out.append((text, way, attribute)) } else { left += kids(el).enumerated().map { ($1, way + [$0]) }.reversed() }
+    }
+    return out
+  }
+  /// What a row may be called: by its first text, or by all that `see` shows of it.
+  func names(_ row: AXUIElement) -> [String] {
+    let all = words(row, most: 6).map(\.text) // as `Element.name`
+    return all.isEmpty ? [] : [all[0], all.joined(separator: " ")]
+  }
+
+  // Menus
+
+  /// Nil: there is no menu, not even an empty one.
+  func menu(of el: AXUIElement) -> [AXUIElement]? {
+    let menus = kids(el).filter { role($0) == kAXMenuRole }
+    return menus.isEmpty ? nil : menus.flatMap(kids)
+  }
+}
+
+/// At most 8 names to choose from instead: those that hold the wanted one, or lie in it, first.
+private func nearNames(_ want: String, _ all: [String], kind: Kind) -> [Json] {
+  let want = want.lowercased(), named = all.filter { !$0.isEmpty }
+  func close(_ s: String) -> Bool { let s = s.lowercased(); return s.contains(want) || want.contains(s) }
+  return (named.filter(close) + named.filter { !close($0) }).prefix(8).map { ["kind": kind.rawValue, "name": clean($0)] }
+}
+private func onlyOne<T>(_ hits: [T], of want: String, _ all: [String], kind: Kind) throws -> T {
+  guard let hit = hits.first else { throw Refused(.notFound, "Nothing there has this name.", near: nearNames(want, all, kind: kind)) }
+  guard hits.count == 1 else { throw Refused(.ambiguous, "More than one has this name.") }
+  return hit
+}
+
+/// Where a menu path leads. `depth`: how many of its parts were found; fewer than all when an item on the way is off, or has a menu that is filled only once it opens.
+struct MenuHit { let el: AXUIElement, title: String, enabled: Bool, depth: Int, ofMacOS: Bool }
+
+/// Only reads: no menu opens. A last part that ends in dots means how the title begins.
+func menuItem(_ path: [String], in bar: AXUIElement, read: @escaping (AXUIElement, String) -> AnyObject?) throws -> MenuHit {
+  let c = Control(el: bar, read: read)
+  var items = c.kids(bar), hit: MenuHit?
+  let apple = items.first
+  for (i, part) in path.enumerated() {
+    let titles = items.map { tidy(c.string($0, kAXTitleAttribute)) }, want = tidy(part)
+    var fit = items.indices.filter { titles[$0] == want }
+    if fit.isEmpty, i == path.count - 1, want.hasSuffix("...") {
+      let start = want.dropLast(3).trimmingCharacters(in: .whitespaces)
+      fit = items.indices.filter { !start.isEmpty && titles[$0].hasPrefix(start) }
+    }
+    let at = try onlyOne(fit, of: want, titles, kind: .menu), enabled = boolean(read(items[at], kAXEnabledAttribute)) != false
+    let found = MenuHit(el: items[at], title: c.string(items[at], kAXTitleAttribute), enabled: enabled, depth: i + 1, ofMacOS: hit?.ofMacOS ?? (apple.map { CFEqual($0, items[at]) } == true))
+    guard enabled, i < path.count - 1 else { return found }
+    guard let next = c.menu(of: found.el) else { throw Refused(.notFound, "This menu item has no menu of its own.", near: []) }
+    if next.isEmpty { return found }
+    hit = found; items = next
+  }
+  throw bad("The menu path is empty.")
+}
+
+// MARK: acting
+
+private let isOff = Refused(.disabled, "This menu item is switched off now.")
+
+extension BehindEngine {
+  func reach(_ goal: Goal, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+    switch goal {
+    case let .marked(mark): return try self.mark(mark, aim, still, deadlineNs)
+    case let .value(.moment(want)): return try set(want, aim, still, deadlineNs)
+    case let .value(to): return try set(to, aim, still, deadlineNs)
+    case let .rows(names): return try popUpRoles.contains(aim.role) ? pickValue(names, aim, still, deadlineNs) : pick(names, aim, still, deadlineNs)
+    }
+  }
+
+  private func control(_ aim: Aim) -> Control { Control(el: aim.el, read: calls.read) }
+  /// Whether the pointer may try: only in front, where `aim` has a hand.
+  private func byHand(_ move: Hand, _ aim: Aim) throws {
+    guard let hand = aim.hand else { return }
+    do { try hand(move); began = true } catch let e as Refused { began = began || e.began; throw e }
+  }
+
+  // MARK: text
+
+  private func mark(_ mark: Mark, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+    let field = control(aim), late = Refused(.helper, "The program did not let the field have the keyboard, so nothing was marked.")
+    guard try answered({ field.string(aim.el, kAXSubroleAttribute) }) != kAXSecureTextFieldSubrole else { throw Refused(.secure, "This is a password field.") }
+    try still()
+    guard let text = try answered({ value(aim.el) }) else { throw Refused(.notFound, "The text of this field cannot be read.") }
+    let want: NSRange
+    switch mark.find(in: text) {
+    case let .at(range): want = range
+    case .none: throw Refused(.notFound, "This text is not in the field, or not that often.")
+    case .several: throw Refused(.ambiguous, "This text is in the field more than once. Say which one by its number.")
+    }
+    var entered = hasKeys(aim)
+    if !entered {
+      do { entered = try enter(aim, still, deadlineNs) } catch let e as Refused where e.code == .notFound && aim.hand != nil {} // a click gives it the keyboard too
+      guard entered || aim.hand != nil else { throw late }
+    }
+    try still() // it can turn into a password field once it has the focus
+    var isRead = false
+    func stands() -> Bool {
+      if aim.web { calls.fresh(aim.pid, aim.el) }
+      let now = field.range()
+      isRead = isRead || now != nil
+      return now == want
+    }
+    if entered {
+      let range = try axRange(CFRange(location: want.location, length: want.length))
+      guard try left(deadlineNs, { calls.set(aim.el, kAXSelectedTextRangeAttribute, range) }) else { return false }
+      if try comes(deadlineNs, stands) || !isRead { return true } // what cannot be read is for the judge to say
+    }
+    guard aim.hand != nil else { throw Refused(.helper, "The program does not let text be marked from behind. Run it without --behind.") }
+    guard let ends = points(of: want, in: text, aim) else { throw Refused(.helper, "The program does not let this text be marked.") }
+    try byHand(.mark(from: ends.from, to: ends.to), aim)
+    _ = try comes(deadlineNs, stands)
+    return true
+  }
+
+  /// Between which points the text lies on the screen; for a caret both are the same.
+  private func points(of range: NSRange, in text: String, _ aim: Aim) -> (from: CGPoint, to: CGPoint)? {
+    let whole = text as NSString
+    func box(_ at: Int) -> CGRect? {
+      guard at >= 0, at < whole.length else { return nil }
+      let one = whole.rangeOfComposedCharacterSequence(at: at)
+      return calls.bounds(aim.el, CFRange(location: one.location, length: one.length)).flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil }
+    }
+    let end = NSMaxRange(range), last = box(end - 1)
+    guard let from = box(range.location).map({ CGPoint(x: $0.minX, y: $0.midY) }) ?? last.map({ CGPoint(x: $0.maxX, y: $0.midY) }) else { return nil }
+    guard range.length > 0 else { return (from, from) }
+    return last.map { (from, CGPoint(x: $0.maxX, y: $0.midY)) }
+  }
+
+  // MARK: numbers
+
+  private func set(_ to: Setting, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+    let control = control(aim)
+    guard let (first, min, max) = try answered({ control.amount() }) else { throw Refused(.notFound, "This is nothing that shows a number to set.") }
+    guard let want = to.number(min: min, max: max) else { throw bad("This control does not say its range, so give a number instead of a percentage.") }
+    if let min, let max, max > min, want < min || want > max { throw bad("This control goes from \(plain(min)) to \(plain(max)).") }
+    var now = first
+    func reads(_ fits: (Double) -> Bool) throws -> Bool { try comes(deadlineNs) { now = control.amount()?.now ?? now; return fits(now) } }
+    if sameNumber(now, want) { return true }
+
+    guard let settable = calls.settable(aim.el, kAXValueAttribute) else { throw noAnswer }
+    if settable {
+      try still()
+      guard try left(deadlineNs, { calls.set(aim.el, kAXValueAttribute, NSNumber(value: want)) }) else { return false }
+      if try reads({ sameNumber($0, want) }) { return true }
+    }
+    guard let offered = calls.actions(aim.el) else { throw noAnswer }
+    if offered.contains(kAXIncrementAction), offered.contains(kAXDecrementAction) {
+      for _ in 0..<stepsMax {
+        let was = now, up = want > was
+        func move(_ up: Bool) throws -> Bool {
+          try still()
+          let from = now
+          guard try left(deadlineNs, { calls.act(aim.el, up ? kAXIncrementAction : kAXDecrementAction) }) else { return false }
+          return try reads { !sameNumber($0, from) }
+        }
+        guard try move(up) else { break }
+        step = abs(now - was)
+        if sameNumber(now, want) { return true }
+        if (now > want) == up { // past it: the nearer one of the two is as close as it gets
+          if abs(now - want) > abs(was - want) { _ = try move(!up) }
+          return true
+        }
+        if abs(now - want) > abs(was - want) { return true } // the wrong way
+      }
+    }
+    if let min, let max, max > min, let way = track(control, now: now, want: want, min: min, max: max, aim) {
+      let was = now
+      try byHand(.drag(from: way.from, to: way.to), aim)
+      if try reads({ !sameNumber($0, was) }) { step = (max - min) / Double(way.length) * 2 } // it follows the pointer, which goes by whole points
+    }
+    return true
+  }
+  private func plain(_ n: Double) -> String { Int(exactly: n).map(String.init) ?? String(n) }
+  /// From where to where the knob goes; nil when the pointer cannot help.
+  private func track(_ control: Control, now: Double, want: Double, min: Double, max: Double, _ aim: Aim) -> (from: CGPoint, to: CGPoint, length: CGFloat)? {
+    guard aim.hand != nil, aim.role == kAXSliderRole, let all = calls.frame(aim.el) else { return nil }
+    let knob = control.kids(aim.el).first { control.role($0) == kAXValueIndicatorRole }.flatMap(calls.frame)
+    let upright = control.string(aim.el, kAXOrientationAttribute) == kAXVerticalOrientationValue || all.height > all.width * 2
+    let length = upright ? all.height - (knob?.height ?? 0) : all.width - (knob?.width ?? 0)
+    guard length > 1 else { return nil }
+    func at(_ n: Double) -> CGPoint {
+      let part = CGFloat((n - min) / (max - min)) - 0.5
+      return upright ? CGPoint(x: all.midX, y: all.midY - part * length) : CGPoint(x: all.midX + part * length, y: all.midY)
+    }
+    let from = knob.map { CGPoint(x: $0.midX, y: $0.midY) } ?? at(now), a = at(now), b = at(want)
+    return (from, CGPoint(x: from.x + b.x - a.x, y: from.y + b.y - a.y), length)
+  }
+
+  // MARK: dates
+
+  private func set(_ want: Moment, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+    let control = control(aim)
+    func stands() -> Bool { control.moment().map(want.stands) == true }
+    if try answered(stands) { return true }
+    let old = try answered { calls.read(aim.el, kAXValueAttribute) }
+    guard let settable = calls.settable(aim.el, kAXValueAttribute) else { throw noAnswer }
+    if settable, let value = try written(want, over: old, aim) {
+      try still()
+      guard try left(deadlineNs, { calls.set(aim.el, kAXValueAttribute, value) }) else { return false }
+      if try comes(deadlineNs, stands) { return true }
+    }
+    guard let parts = try answered({ control.parts() }) else {
+      if began { return true } // the judge says what it shows now
+      throw Refused(.notFound, "This is no date or time that can be set.")
+    }
+    let kinds = Set(parts.map(\.kind)), hours = kinds.contains(.hour) || kinds.contains(.hourOf12)
+    guard want.year == nil || kinds.isSuperset(of: [.year, .month, .day]), want.hour == nil || (hours && kinds.contains(.minute)) else { throw bad("This field does not have all parts of that date or time.") }
+    guard aim.hand != nil || !aim.web else { throw Refused(.notFound, "A date on a web page cannot be set from behind. Leave out --behind.") }
+    for part in parts { try type(want, into: part, aim, still, deadlineNs) }
+    _ = try comes(deadlineNs, stands)
+    return true
+  }
+  /// A date keeps what was not asked for; a page takes a text of its own kind.
+  private func written(_ want: Moment, over old: AnyObject?, _ aim: Aim) throws -> CFTypeRef? {
+    if let date = old as? Date {
+      var c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+      c.year = want.year ?? c.year; c.month = want.month ?? c.month; c.day = want.day ?? c.day
+      if want.hour != nil { c.hour = want.hour; c.minute = want.minute; c.second = 0 }
+      guard let new = calendar.date(from: c) else { throw bad("There is no such time on this Mac.") }
+      return new as CFDate
+    }
+    guard old is String, dateRoles.contains(aim.role) else { return nil }
+    let day = want.year.map { String(format: "%04d-%02d-%02d", $0, want.month ?? 1, want.day ?? 1) }, time = want.hour.map { String(format: "%02d:%02d", $0, want.minute ?? 0) }
+    return [day, time].compactMap { $0 }.joined(separator: "T") as CFString
+  }
+  private func type(_ want: Moment, into part: Control.Part, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws {
+    let to: Int?
+    switch part.kind {
+    case .year: to = want.year
+    case .month: to = want.month.map { $0 - (part.min == 0 ? 1 : 0) }
+    case .day: to = want.day
+    case .hour: to = want.hour.map { $0 == 0 && part.min == 1 ? 24 : $0 }
+    case .hourOf12: to = want.hour.map { $0 % 12 == 0 && part.min == 1 ? 12 : $0 % 12 }
+    case .minute: to = want.minute
+    case .half: to = want.hour.map { Int($0 < 12 ? part.min : part.max) }
+    case .second: to = nil
+    }
+    guard let to, part.now != Double(to) else { return }
+    let control = Control(el: part.el, read: calls.read)
+    try still()
+    _ = try out(deadlineNs) { calls.set(part.el, kAXFocusedAttribute, kCFBooleanTrue) }
+    if try !comes(deadlineNs, { boolean(calls.read(part.el, kAXFocusedAttribute)) == true }) {
+      guard aim.hand != nil, let f = calls.frame(part.el) else { throw Refused(.notFound, "The parts of this date do not take the keyboard.") }
+      try byHand(.clicks([CGPoint(x: f.midX, y: f.midY)]), aim)
+    }
+    try still()
+    if part.kind == .half { try key(CGKeyCode(kVK_UpArrow), [.maskNumericPad, .maskSecondaryFn], aim.pid, deadlineNs) } else {
+      for digit in String(format: part.kind == .year ? "%04d" : "%02d", to).utf16 { try key(0, [], aim.pid, deadlineNs, text: [digit]); try pause(10, deadlineNs) }
+    }
+    _ = try comes(deadlineNs) { control.amount()?.now == Double(to) }
+  }
+
+  // MARK: rows
+
+  private func pick(_ names: [String], _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+    guard listRoles.contains(aim.role) else { throw bad("Only rows of a list and the value of a pop-up can be picked.") }
+    let rows = try search(names.map(tidy), aim, deadlineNs)
+    return try choose(rows, in: control(aim), aim, still, deadlineNs)
+  }
+
+  /// Every row of `names`, those in view first. Only the names are read, by the way to the first one: a long list has no time for more.
+  private func search(_ names: [String], _ aim: Aim, _ deadlineNs: UInt64) throws -> [AXUIElement] {
+    let list = control(aim), late = Late.count, start = nowNs(), cut = Refused(.notFound, "The list is too long to be read in time.")
+    var found: [AXUIElement?] = names.map { _ in nil }, all: [String] = [], seen: Set<AXUIElement> = [], way: Control.Words?, allNs: UInt64?
+    func name(_ row: AXUIElement) -> String {
+      if let way {
+        var at: AXUIElement? = row
+        for i in way.way { at = at.map(list.kids).flatMap { i < $0.count ? $0[i] : nil } }
+        if let at { let text = tidy(list.string(at, way.attribute)); if !text.isEmpty { return text } }
+      }
+      way = list.words(row, most: 1).first
+      return way?.text ?? ""
+    }
+    for part in [[kAXVisibleRowsAttribute, kAXVisibleChildrenAttribute], [kAXRowsAttribute, kAXChildrenAttribute]] {
+      for row in list.rows(part) where seen.insert(row).inserted {
+        try goesOn(deadlineNs)
+        let first = name(row)
+        guard Late.count == late else { throw noAnswer }
+        all.append(first)
+        for (i, want) in names.enumerated() where first == want || (!first.isEmpty && want.hasPrefix(first) && list.names(row).contains(want)) {
+          guard found[i] == nil else { throw Refused(.ambiguous, "More than one row has this name.") }
+          found[i] = row
+        }
+        let now = nowNs()
+        if allNs == nil, !found.contains(where: { $0 == nil }) { allNs = now }
+        if let allNs { if now > allNs + secondNs { return found.compactMap { $0 } } } else if now > start + searchNs { throw cut }
+      }
+    }
+    guard Late.count == late else { throw noAnswer }
+    if let missing = found.firstIndex(where: { $0 == nil }) { throw Refused(.notFound, "No row has this name.", near: nearNames(names[missing], all, kind: .row)) }
+    return found.compactMap { $0 }
+  }
+
+  /// Exactly these rows and no others.
+  private func choose(_ rows: [AXUIElement], in list: Control, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+    let want = Set(rows)
+    func stands() -> Bool { list.chosen().map { Set($0) == want } == true }
+    if try answered(stands) { return true }
+    for name in [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute] {
+      guard let settable = calls.settable(list.el, name) else { throw noAnswer }
+      guard settable else { continue }
+      try still()
+      guard try left(deadlineNs, { calls.set(list.el, name, rows as CFArray) }) else { return false }
+      if try comes(deadlineNs, stands) { return true }
+    }
+    let each = (list.chosen() ?? []).filter { !want.contains($0) }.map { ($0, false) } + rows.map { ($0, true) }
+    for (row, on) in each where calls.settable(row, kAXSelectedAttribute) == true {
+      try still()
+      guard try left(deadlineNs, { calls.set(row, kAXSelectedAttribute, on ? kCFBooleanTrue : kCFBooleanFalse) }) else { return false }
+    }
+    if try comes(deadlineNs, stands) { return true }
+    guard aim.hand != nil else {
+      guard began else { throw Refused(.notFound, "Rows cannot be picked here from behind. Leave out --behind.") }
+      return true
+    }
+    let places = rows.compactMap(calls.frame).map { CGPoint(x: $0.midX, y: $0.midY) }
+    guard places.count == rows.count, let seen = calls.frame(list.el), places.allSatisfy(seen.contains) else { throw Refused(.notFound, "These rows are not in view. Scroll to them first.") }
+    try byHand(.clicks(places), aim)
+    _ = try comes(deadlineNs, stands)
+    return true
+  }
+
+  /// A row that takes no press is selected in its list instead. Nil: the element can be pressed, or lies in no row.
+  func pressRow(_ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool? {
+    guard aim.hand == nil, let offered = calls.actions(aim.el), !offered.contains(kAXPressAction) else { return nil }
+    let up = try answered { climb(aim.el) }
+    guard let row = up.firstIndex(where: { $0.role == kAXRowRole }), let list = up[row...].first(where: { listRoles.contains($0.role) }) else { return nil }
+    return try choose([up[row].el], in: Control(el: list.el, read: calls.read), aim, still, deadlineNs)
+  }
+
+  // MARK: menus
+
+  private func pickValue(_ names: [String], _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+    let popUp = control(aim)
+    guard names.count == 1 else { throw bad("A pop-up takes one value.") }
+    let want = tidy(names[0])
+    if try answered({ popUp.value() }) == want { return true }
+    try still()
+    guard try left(deadlineNs, { calls.act(aim.el, kAXPressAction) }) else { return false }
+    try orClosed({ popUp.kids(aim.el).first { popUp.role($0) == kAXMenuRole } ?? aim.el }) {
+      var items: [AXUIElement] = []
+      guard try comes(deadlineNs, within: opensNs, { try goesOn(deadlineNs); items = popUp.menu(of: aim.el) ?? []; return !items.isEmpty }) else { throw Refused(.helper, "The menu of the pop-up did not come up.") }
+      let titles = items.map { tidy(popUp.string($0, kAXTitleAttribute)) }
+      let item = items[try onlyOne(items.indices.filter { titles[$0] == want }, of: want, titles, kind: .menu)]
+      guard boolean(calls.read(item, kAXEnabledAttribute)) != false else { throw isOff }
+      _ = try out(deadlineNs) { calls.act(item, kAXPressAction) }
+    }
+    _ = try comes(deadlineNs) { popUp.value() == want }
+    return true
+  }
+
+  func choose(_ path: [String], _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+    guard let bar = axElement(try answered { calls.read(AXUIElementCreateApplication(aim.pid), kAXMenuBarAttribute) }) else { throw Refused(.notFound, "The program has no menu bar.") }
+    func find() throws -> MenuHit { try answered { try menuItem(path, in: bar, read: calls.read) } }
+    func press(_ hit: MenuHit) throws -> Bool {
+      if aim.hand == nil { try noClipboard(hit.el, aim) }
+      return try left(deadlineNs) { calls.act(hit.el, kAXPressAction) }
+    }
+    var hit = try find()
+    if hit.ofMacOS, aim.hand == nil { throw bad("This command belongs to macOS, not to the program. Leave out --behind.") }
+    guard hit.enabled else { throw isOff }
+    guard CFEqual(hit.el, aim.el) else { throw Refused(.changed, "The menu changed.") }
+    try still()
+    if hit.depth == path.count { return try press(hit) }
+
+    // A menu on the way is filled only once it is open.
+    let top = try answered { try menuItem([path[0]], in: bar, read: calls.read).el }
+    guard try left(deadlineNs, { calls.act(top, kAXPressAction) }) else { return false }
+    var pressed = false
+    try orClosed({ top }) {
+      while hit.depth < path.count {
+        let depth = hit.depth
+        if !CFEqual(hit.el, top) { _ = try out(deadlineNs) { calls.act(hit.el, kAXPressAction) } }
+        guard try comes(deadlineNs, within: opensNs, { try goesOn(deadlineNs); hit = try find(); return hit.depth > depth || !hit.enabled }) else { throw Refused(.notFound, "This menu is empty.", near: []) }
+        guard hit.enabled else { throw isOff }
+      }
+      pressed = try press(hit)
+    }
+    return pressed
+  }
+
+  /// Whatever ends this, a Stop too, no menu that we opened stays open.
+  private func orClosed(_ menu: () -> AXUIElement, _ go: () throws -> Void) throws {
+    do { try go() } catch { _ = calls.act(menu(), kAXCancelAction); throw error }
+  }
+}

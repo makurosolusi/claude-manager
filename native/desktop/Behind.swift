@@ -18,14 +18,16 @@ struct Command { let el: AXUIElement, title: String, enabled: Bool, ofMacOS: Boo
 struct Aim {
   let pid: pid_t, window: CGWindowID, role: String, web: Bool, el: AXUIElement
   var command: Command?
+  /// Only for a window in front: the pointer, for a control that ignores what is written into it.
+  var hand: ((Hand) throws -> Void)?
 }
 
-/// `scroll` is in points; down and right are positive.
+/// `scroll` is in points; down and right are positive. The last two are the same for a window in front.
 enum Deed {
-  case press, menu, fill(String), type(String), key(Chord), scroll(dx: Double, dy: Double)
+  case press, menu, fill(String), type(String), key(Chord), scroll(dx: Double, dy: Double), goal(Goal), choose([String])
 
-  init(_ act: Act) throws {
-    if case .px? = act.at { throw frontOnly }
+  init(_ act: Act, front: Bool = false) throws {
+    if case .px? = act.at, !front { throw frontOnly }
     guard act.count == 1, act.hold.isEmpty else { throw frontOnly }
     switch act.verb {
     case .click: self = act.right ? .menu : .press
@@ -36,6 +38,10 @@ enum Deed {
       if clipboardKeys.contains(c.key), c.flags.contains(.maskCommand) { throw clipboardOnly }
       self = .key(c)
     case .scroll: self = .scroll(dx: act.dx, dy: act.dy)
+    case .set, .select, .pick:
+      guard let goal = act.goal else { throw bad("The action has no goal.") }
+      self = .goal(goal)
+    case .choose: self = .choose(act.path)
     case .drag, .hover, .draw: throw frontOnly
     }
   }
@@ -51,6 +57,8 @@ protocol Background: AnyObject {
   func send(_ deed: Deed, to aim: Aim, still: () throws -> Void, may: @escaping () throws -> Void, deadlineNs: UInt64) throws -> Bool
   /// Whether anything of the last step went out.
   var began: Bool { get }
+  /// How far the last control was seen to go at once.
+  var step: Double? { get }
 }
 
 private func appsNamed(_ name: String) -> [NSRunningApplication] {

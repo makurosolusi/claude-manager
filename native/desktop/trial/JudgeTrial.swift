@@ -358,7 +358,22 @@ private func slowCases() {
   check("37 the books of one look at 400 x 250 px take \(String(format: "%.2f", ms)) ms", [("under 2 ms", ms < 2)])
 }
 
+private func goalCases() {
+  func shows(_ goal: Goal, _ now: Shown?, before: Shown? = nil, step: Double? = nil) -> Verdict { said(.goal(goal), from: { $0.shown = before }) { $0.shown = now; $0.step = step } }
+  let forty = Goal.value(.percent(0.4)), date = Goal.value(.moment(Moment(year: 2026, month: 12, day: 31)))
+  func number(_ n: Double) -> Shown { .number(n, min: 0, max: 100) }
+  check("38 a value that was to be set", [("there", shows(forty, number(40)) == .done(.goal)), ("another", shows(forty, number(30)) == .other), ("nearer than one step", shows(forty, number(43), step: 10) == .done(.goal)), ("one step off", shows(forty, number(50), step: 10) == .other), ("not readable", shows(forty, nil) == .sent),
+    ("a percentage of an unknown range", shows(forty, .number(40, min: nil, max: nil)) == .sent), ("a date", shows(date, .moment(Moment(year: 2026, month: 12, day: 31, hour: 9, minute: 0))) == .done(.goal)), ("day and month mixed up", shows(date, .moment(Moment(year: 2026, month: 1, day: 31))) == .other),
+    ("a new picture says nothing", said(.goal(forty)) { $0.tiles = tiles([onButton: 1]); $0.windows = [7]; $0.name = "x" } == .sent), ("it never left", said(.goal(forty), left: false) { $0.shown = number(40) } == .failed)])
+
+  let word = Goal.marked(Mark(text: "no", end: nil, nth: 2)), at = Shown.marked(text: "no no", NSRange(location: 3, length: 2)), was = Shown.marked(text: "no no", NSRange(location: 0, length: 0))
+  check("39 a text that was to be marked", [("marked", shows(word, at, before: was) == .done(.goal)), ("the first one instead", shows(word, .marked(text: "no no", NSRange(location: 0, length: 2)), before: was) == .other), ("the text changed", shows(word, .marked(text: "no no!", NSRange(location: 3, length: 2)), before: was) == .other), ("not readable", shows(word, nil, before: was) == .sent)])
+
+  let rows = Goal.rows(["Ada", "Ben  B"])
+  check("40 rows that were to be picked", [("both, in any order", shows(rows, .rows([["Ben", "Ben B"], ["Ada", "Ada A"]])) == .done(.goal)), ("one more", shows(rows, .rows([["Ada"], ["Ben B"], ["Cid"]])) == .other), ("one less", shows(rows, .rows([["Ada"]])) == .other), ("one of them twice", shows(rows, .rows([["Ada"], ["Ada"]])) == .other), ("none", shows(rows, .rows([])) == .other), ("not readable", shows(rows, nil) == .sent)])
+}
+
 func judgeTest() -> Never {
-  strongCases(); pictureCases(); ledgerCases(); lookingOnCases(); rowCases(); shadeCases(); drawnCases(); slowCases()
+  goalCases(); strongCases(); pictureCases(); ledgerCases(); lookingOnCases(); rowCases(); shadeCases(); drawnCases(); slowCases()
   exit(failed ? 1 : 0)
 }

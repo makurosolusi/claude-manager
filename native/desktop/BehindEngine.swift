@@ -30,16 +30,27 @@ struct BehindCalls {
   var keys: (pid_t, AXUIElement) -> Keys
   /// What the program calls copy, cut and paste. A search through its menu bar.
   var words: (pid_t) throws -> Set<String>
+  /// Where a part of a field's text is drawn.
+  var bounds: (AXUIElement, CFRange) -> CGRect? = textBounds
+}
+private func textBounds(_ el: AXUIElement, _ range: CFRange) -> CGRect? {
+  var range = range, box = CGRect.zero, v: CFTypeRef?
+  guard let asked = AXValueCreate(.cfRange, &range), AXUIElementCopyParameterizedAttributeValue(el, kAXBoundsForRangeParameterizedAttribute as CFString, asked, &v) == .success,
+        let v, CFGetTypeID(v) == AXValueGetTypeID(), AXValueGetValue(v as! AXValue, .cgRect, &box) else { return nil }
+  return box
 }
 
 final class BehindEngine: Background {
-  private let calls: BehindCalls, lock = NSLock()
+  let calls: BehindCalls
+  private let lock = NSLock()
   /// `awake` comes from the timer or from `cancel`. Strict, as in Hands: a plain wait of 10 ms was measured to take up to 88.
   private let awake = DispatchSemaphore(value: 0), timer = DispatchSource.makeTimerSource(flags: .strict, queue: .global(qos: .userInteractive))
   private var stopped = false
   /// Of the last step, and only for the work queue: whether anything went out, and how much text surely did.
-  private(set) var began = false
+  var began = false
   private var typed = 0
+  /// How far a control went at once in the last step.
+  var step: Double?
   /// The clipboard words of the program, kept while the same window is worked in. Only for the work queue.
   private var known: (pid: pid_t, window: CGWindowID, words: Set<String>)?
   /// Its brake. Never asked under the lock, which `cancel` takes: it may have to wait for macOS.
@@ -64,11 +75,12 @@ final class BehindEngine: Background {
   }
 
   func send(_ deed: Deed, to aim: Aim, still: () throws -> Void, may: @escaping () throws -> Void, deadlineNs: UInt64) throws -> Bool {
-    began = false; typed = 0; self.may = may
+    began = false; typed = 0; step = nil; self.may = may
     do {
       switch deed {
       case .press:
         if aim.role == kAXMenuItemRole { try noClipboard(aim.el, aim) }
+        if !aim.web, let done = try pressRow(aim, still, deadlineNs) { return done }
         return fieldRoles.contains(aim.role) ? try pressField(aim, still, deadlineNs) : try act(kAXPressAction, "The element cannot be pressed.", aim, still, deadlineNs)
       case .menu: return try act(kAXShowMenuAction, "The element has no menu.", aim, still, deadlineNs)
       case let .fill(text): return try fill(text, aim, still, deadlineNs)
@@ -91,6 +103,8 @@ final class BehindEngine: Background {
         try still()
         try key(c.code, c.flags, aim.pid, deadlineNs)
       case let .scroll(dx, dy): return try scroll(dx, dy, aim, still, deadlineNs)
+      case let .goal(goal): return try reach(goal, aim, still, deadlineNs)
+      case let .choose(path): return try choose(path, aim, still, deadlineNs)
       }
       return true
     } catch var e as Refused {
@@ -108,7 +122,7 @@ final class BehindEngine: Background {
 
   /// An item of a menu can be pressed too, and need not have a shortcut: AppKit names its command, as "copy:" or "pasteAsPlainText:".
   /// The menu of a web page has neither: there the title tells, by the program's own words.
-  private func noClipboard(_ item: AXUIElement, _ aim: Aim) throws {
+  func noClipboard(_ item: AXUIElement, _ aim: Aim) throws {
     let (char, modifiers, command, title) = try answered {
       (calls.read(item, kAXMenuItemCmdCharAttribute) as? String, calls.read(item, kAXMenuItemCmdModifiersAttribute) as? Int, calls.read(item, kAXIdentifierAttribute) as? String,
        clean(calls.read(item, kAXTitleAttribute) as? String ?? ""))
@@ -152,16 +166,16 @@ final class BehindEngine: Background {
     return true
   }
 
-  private func value(_ el: AXUIElement) -> String? { calls.read(el, kAXValueAttribute) as? String }
+  func value(_ el: AXUIElement) -> String? { calls.read(el, kAXValueAttribute) as? String }
   private func selected(_ range: CFRange, _ el: AXUIElement) -> Bool {
     var now = CFRange()
     guard let v = calls.read(el, kAXSelectedTextRangeAttribute), CFGetTypeID(v) == AXValueGetTypeID(), AXValueGetValue(v as! AXValue, .cfRange, &now) else { return false }
     return now.location == range.location && now.length == range.length
   }
   /// Waits a little for what a program shows a moment later.
-  private func comes(_ deadlineNs: UInt64, _ there: () -> Bool) throws -> Bool {
-    let end = nowNs() + showsNs
-    while !there() { guard nowNs() < end else { return false }; try pause(10, deadlineNs) }
+  func comes(_ deadlineNs: UInt64, within ns: UInt64 = showsNs, _ there: () throws -> Bool) throws -> Bool {
+    let end = nowNs() + ns
+    while try !there() { guard nowNs() < end else { return false }; try pause(10, deadlineNs) }
     return true
   }
 
@@ -183,7 +197,7 @@ final class BehindEngine: Background {
 
   /// Gives a field the keyboard before something is written into it, and refuses unless it has it. The caret stays where the program puts it, on a web page
   /// at the start. False: the program took too long to say.
-  private func enter(_ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+  func enter(_ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
     if aim.web { guard try pageGets(aim, still, deadlineNs) else { throw cannotUse } }
     try still()
     guard aim.web ? try select(CFRange(location: 0, length: 0), aim, deadlineNs) : try sent(deadlineNs, { calls.set(aim.el, kAXFocusedAttribute, kCFBooleanTrue) }) else { return false }
@@ -203,7 +217,7 @@ final class BehindEngine: Background {
   }
 
   /// Whether the keys go to this field now.
-  private func hasKeys(_ aim: Aim) -> Bool {
+  func hasKeys(_ aim: Aim) -> Bool {
     switch calls.keys(aim.pid, aim.el) {
     case let .element(e): return lies(e, in: aim.el)
     case .page: return calls.read(aim.el, kAXFocusedAttribute) as? Bool == true
@@ -229,7 +243,7 @@ final class BehindEngine: Background {
   }
   private func lies(_ el: AXUIElement, in outer: AXUIElement) -> Bool { climb(el, to: outer).last.map { CFEqual($0.el, outer) } == true }
   /// The element and what it lies in, up to its window or `end`.
-  private func climb(_ el: AXUIElement, to end: AXUIElement? = nil) -> [(el: AXUIElement, role: String)] {
+  func climb(_ el: AXUIElement, to end: AXUIElement? = nil) -> [(el: AXUIElement, role: String)] {
     var out: [(el: AXUIElement, role: String)] = [], next: AXUIElement? = el
     while let at = next, out.count < 200 { // as `rolesUp`
       out.append((at, calls.read(at, kAXRoleAttribute) as? String ?? ""))
@@ -243,7 +257,7 @@ final class BehindEngine: Background {
     let value = try axRange(range)
     return try sent(deadlineNs) { calls.set(aim.el, kAXSelectedTextRangeAttribute, value) }
   }
-  private func axRange(_ range: CFRange) throws -> AXValue {
+  func axRange(_ range: CFRange) throws -> AXValue {
     var range = range
     guard let value = AXValueCreate(.cfRange, &range) else { throw Refused(.helper, "macOS made no text range.") }
     return value
@@ -252,10 +266,14 @@ final class BehindEngine: Background {
   /// For what only prepares the step: it has to work.
   private func sent(_ deadlineNs: UInt64, _ call: () -> AXError) throws -> Bool { try confirmed(try out(deadlineNs, call)) }
   /// For the step itself: programs answer with all kinds of errors to what they did. Only "there is no such element" proves that nothing arrived.
-  private func left(_ deadlineNs: UInt64, _ call: () -> AXError) throws -> Bool { try out(deadlineNs, call) != .invalidUIElement }
-  private func out(_ deadlineNs: UInt64, _ call: () -> AXError) throws -> AXError {
+  func left(_ deadlineNs: UInt64, _ call: () -> AXError) throws -> Bool { try out(deadlineNs, call) != .invalidUIElement }
+  /// Between two reads of a long search.
+  func goesOn(_ deadlineNs: UInt64) throws {
     try may()
     try lock.withLock { try ready(deadlineNs) }
+  }
+  func out(_ deadlineNs: UInt64, _ call: () -> AXError) throws -> AXError {
+    try goesOn(deadlineNs)
     let answer = call()
     if answer != .invalidUIElement { began = true }
     return answer
@@ -352,7 +370,7 @@ final class BehindEngine: Background {
   private var noEvent: Refused { Refused(.helper, "macOS made no input event.") }
 
   /// Down and up belong together: nothing comes between them, so no key stays down. The up has no Command: some programs would keep the key held.
-  private func key(_ code: CGKeyCode, _ flags: CGEventFlags, _ pid: pid_t, _ deadlineNs: UInt64, text: [UInt16]? = nil) throws {
+  func key(_ code: CGKeyCode, _ flags: CGEventFlags, _ pid: pid_t, _ deadlineNs: UInt64, text: [UInt16]? = nil) throws {
     let both = [true, false].compactMap { stamp(CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: $0), flags: $0 ? flags : flags.subtracting(.maskCommand)) }
     guard both.count == 2 else { throw noEvent }
     if let text { for e in both { e.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text) } }
@@ -368,7 +386,7 @@ final class BehindEngine: Background {
     }
   }
   /// Waits, and wakes at once for a `cancel`.
-  private func pause(_ ms: Int, _ deadlineNs: UInt64) throws {
+  func pause(_ ms: Int, _ deadlineNs: UInt64) throws {
     timer.schedule(deadline: .now() + .milliseconds(ms), leeway: .nanoseconds(0))
     awake.wait()
     try lock.withLock { try ready(deadlineNs) }

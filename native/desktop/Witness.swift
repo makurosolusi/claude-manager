@@ -23,6 +23,8 @@ extension Want {
     // A Tab or Enter leaves the field, so the text need not be in it afterwards.
     case .type: self = pieces(act.text).contains { if case .key = $0 { return true } else { return false } } ? .key : .type(act.text)
     case .key: self = act.chord.map { ["c", "x"].contains($0.key) && $0.flags == .maskCommand } == true ? .copy : .key
+    case .set, .select, .pick: self = act.goal.map(Want.goal) ?? .key
+    case .choose: self = .key // the item itself has no place, and its menu may be made anew: what it did shows elsewhere
     }
   }
 }
@@ -129,6 +131,8 @@ final class Watched {
   private var silent = false
   /// What the check threw between two reads: from then on nothing is asked.
   private var ended: Error?
+  /// How far the control was seen to go at once, as the engine tells after the step.
+  var step: Double?
   /// Found once: the scroll bars that would move, and what says whether the target is selected.
   private var barX: AXUIElement?, barY: AXUIElement?, chosen: AXUIElement?
 
@@ -164,7 +168,7 @@ final class Watched {
     case .press: return !before.stateful && !before.asksKeys
     case .key, .hover, .drag, .draw: return true
     case .scroll: return of.web && !of.behind
-    case .menu, .copy, .fill, .type: return false
+    case .menu, .copy, .fill, .type, .goal: return false
     }
   }
 
@@ -226,6 +230,7 @@ final class Watched {
     w.targetThere = true
     w.stateful = statefulRoles.contains(role)
     w.asksKeys = of.behind && fieldRoles.contains(role)
+    w.holds = !pressable.contains(role) && !fieldRoles.contains(role)
     w.target = ask { calls.frame(el) }
     // Asked each time: a field can turn into one for passwords.
     let secret = read(el, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole || silent
@@ -248,15 +253,13 @@ final class Watched {
     case .type, .key:
       w.count = integer(read(el, kAXNumberOfCharactersAttribute))
       if w.count ?? 0 <= longText { w.text = read(el, kAXValueAttribute) as? String }
-      if case .key = want { w.caret = range(read(el, kAXSelectedTextRangeAttribute)) }
+      if case .key = want { w.caret = control(el).range() }
+    case .goal(.rows) where first: break // what was chosen before says nothing, and can be a whole list
+    case let .goal(goal): w.step = step; w.shown = control(el).shown(for: goal)
     default: break
     }
   }
-  private func range(_ v: AnyObject?) -> NSRange? {
-    var r = CFRange()
-    guard let v, CFGetTypeID(v) == AXValueGetTypeID(), AXValueGetValue(v as! AXValue, .cfRange, &r) else { return nil }
-    return NSRange(location: r.location, length: r.length)
-  }
+  private func control(_ el: AXUIElement) -> Control { Control(el: el, read: read) }
 
   /// Something in a page that WebKit does not name counts as no field, unless one that we know says that it has the keys.
   private func readKeys(_ w: inout Witness) {

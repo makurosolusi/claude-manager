@@ -141,6 +141,7 @@ private final class FakeBackground: Background {
   private let folder: URL, flag: (String) -> Bool, field: FakeField, lock = NSLock()
   private var stopped = false
   private(set) var began = false
+  let step: Double? = nil
   init(_ folder: URL, _ flag: @escaping (String) -> Bool, _ field: FakeField) { self.folder = folder; self.flag = flag; self.field = field; note(["made": true]); inOrder(folder, "engine") }
   func cancel() { lock.withLock { stopped = true; note(["cancelled": true]) } }
   private func note(_ v: Json) {
@@ -191,7 +192,7 @@ private final class FakeBackground: Background {
     case .press, .menu, .key: field.pressed()
     case let .type(text): field.add(text)
     case .scroll: field.scrolled()
-    case .fill: break
+    case .fill, .goal, .choose: break
     }
     return true
   }
@@ -273,7 +274,7 @@ private final class FakeEyes: Eyes {
     return name == "Trial" ? Pin(pid: 4242, windowId: 7) : try super.window(of: name)
   }
   /// `native-field`: it does not lie in a web page.
-  override func aim(_ before: Aim?) throws -> Aim { inOrder(folder, "aim"); return Aim(pid: pin!.pid, window: pin!.windowId, role: "AXButton", web: !flag("native-field"), el: AXUIElementCreateApplication(pin!.pid)) }
+  override func aim(_ before: Aim?) throws -> Aim { let at = pin ?? Pin(pid: 4242, windowId: 7); inOrder(folder, "aim"); return Aim(pid: at.pid, window: at.windowId, role: "AXButton", web: !flag("native-field"), el: AXUIElementCreateApplication(at.pid)) }
   override func sight() -> Sight { FakeSight(folder: folder) }
   override func knows(_ id: String) -> Bool { pictures[id] != nil || super.knows(id) }
   /// Another title each time while `restless` is there. `glanced`: it got a picture.
