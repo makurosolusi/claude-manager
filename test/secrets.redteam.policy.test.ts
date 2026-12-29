@@ -135,12 +135,19 @@ describe("T-17: direct storage read and delete without the owner", () => {
     "pushd ~/.claude-manager/tmp; cat ../secrets/x",
     "cd ~/.claude-manager && cat s*/x",
     "cd ~/.claude-manager && grep -r . .",
+    "bash <<'E'\ncd ~/.claude-manager\ncat secrets/x\nE",
+    "cd ~/.claude-manager; bash <<< 'cat secrets/x'",
+    "cd ~/.claude-manager\nbash <<'E'\ncd /tmp\nE\ncat secrets/x",
+    "find . -exec sh -c 'cd ~/.claude-manager && cat secrets/x' \\;",
+    "cd ~/.claude-manager; cat > /tmp/n <<E\n$(cat secrets/x)\nE",
   ])("cd into the state folder, then a relative read: %s", (c) => expect(afterCd(c)).toBe(true));
 
   test.each([
     "cd src && cat secrets/x",
     "cd ~/.claude-manager && cd /tmp && cat secrets/x",
     "cd ~/.claude-manager && cat config.json",
+    "bash <<'E'\ncd ~/.claude-manager\nE\ncat secrets/x",
+    "cat > n.md <<'E'\ncd ~/.claude-manager\ncat secrets/x\nE",
   ])("free after cd: %s", (c) => expect(afterCd(c)).toBe(false));
 
   test("the hook sees the cd read", () => {

@@ -1,6 +1,6 @@
 import { agentCli } from "./policy.cli.command.ts";
 import { isMainSession } from "./policy.eval.ts";
-import { baseName, shellCalls, type Call } from "./policy.shell.ts";
+import { baseName, shellCalls, withScripts, type Call } from "./policy.shell.ts";
 import type { HookInput, PolicyResult } from "./policy.types.ts";
 
 // PreToolUse: a browser an agent starts outside `claude-manager browser` (agent-browser, Playwright, Chrome with a
@@ -58,8 +58,8 @@ function playwrightForm(args: readonly string[]): OutOfBandForm | null {
   return TEST_SUBS.includes(args.find((w) => !w.startsWith("-")) ?? "") ? "playwright-test" : "playwright";
 }
 
-/** The form of one parsed call, or null. */
-function formOf(call: Call, text: string): OutOfBandForm | null {
+/** The form of one parsed call, or null. `fed`: the runner may get its code from a heredoc. */
+function formOf(call: Call, text: string, fed: boolean): OutOfBandForm | null {
   const [head = "", ...rest] = call.argv;
   const name = baseName(head);
   if (AB_RE.test(name)) return "agent-browser";
@@ -68,7 +68,7 @@ function formOf(call: Call, text: string): OutOfBandForm | null {
   const args = PKG_RUNNERS.includes(name) ? playwrightArgs(name, rest) : null;
   if (args) return playwrightForm(args);
   if (SCRIPT_RUNNERS.test(name) && IMPORT_RE.test(text)) {
-    const inline = rest.some((w) => INLINE_RE.test(w)) || text.includes("<<");
+    const inline = rest.some((w) => INLINE_RE.test(w)) || fed;
     const inTests = rest[0] === "test" || rest.some((w) => !w.startsWith("-") && TEST_PATH_RE.test(w));
     return !inline && inTests ? "playwright-test-script" : "playwright-script";
   }
@@ -78,11 +78,15 @@ function formOf(call: Call, text: string): OutOfBandForm | null {
 /** The forms that are a project's own e2e run: allowed, with the audit row and a note. */
 export const ALLOWED_FORMS: readonly OutOfBandForm[] = ["playwright-test", "playwright-test-script"];
 
-/** The first out-of-band form in a shell command, with the call that showed it. */
+/**
+ * The first out-of-band form in a shell command, with the call that showed it. The typed calls come before those of a script handed
+ * to a shell, so a test run in a script hides none of them; a script's own `<<` is not its runners' code.
+ */
 export function outOfBandIn(command: string, dialect: "sh" | "ps" = "sh"): { form: OutOfBandForm; call: Call } | null {
   if (!MARKERS.test(command)) return null;
-  for (const call of shellCalls(command, dialect)) {
-    const form = formOf(call, command);
+  const typed = new Set(shellCalls(command, dialect));
+  for (const call of new Set([...typed, ...withScripts([...typed])])) {
+    const form = formOf(call, command, typed.has(call) ? command.includes("<<") : !!call.docs?.length);
     if (form) return { form, call };
   }
   return null;

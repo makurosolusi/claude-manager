@@ -6,7 +6,7 @@ import { absDir, isSecretPath, nodePolicyFs } from "./policy.eval.paths.ts";
 import { orderedCaps } from "./policy.orders.ts";
 import { activeOverlays, managerOf, type Overlay, OWNER_BY } from "./policy.overlays.ts";
 import { GUARDED_CAPS, isCapability, MAIN_ROW, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
-import { type Call, shellCalls } from "./policy.shell.ts";
+import { type Call, shellCalls, withScripts } from "./policy.shell.ts";
 import { applyUnattended, scheduleDeny } from "./policy.unattended.ts";
 import { ownerChannelDeny, usesOwnerChannel } from "./policy.telegram.ts";
 import { sendsToOwner, workerChannelDeny } from "./policy.telegram.photo.ts";
@@ -113,9 +113,11 @@ function touches(input: HookInput, snap: PolicySnapshot, fs: PolicyFs): Capabili
   const cwd = absDir(input.cwd);
   const guard = snap.protect !== "off";
   if (SHELL_TOOLS.includes(tool)) {
-    const calls = typeof ti.command === "string" ? shellCalls(ti.command, tool === "PowerShell" ? "ps" : "sh") : [];
-    const caps = shellCaps(calls, snap.testCommands);
-    if (calls.some(touchesSecret) || readsVaultAfterCd(calls)) caps.push("secrets");
+    const typed = typeof ti.command === "string" ? shellCalls(ti.command, tool === "PowerShell" ? "ps" : "sh") : [];
+    const calls = withScripts(typed);
+    // A script's calls add their own caps, but not `shell`: what hands them over counts as that already, and a commit message with a live part stays `git`.
+    const caps = [...new Set([...shellCaps(typed, snap.testCommands), ...shellCaps(calls, snap.testCommands).filter((c) => c !== "shell")])];
+    if (calls.some(touchesSecret) || readsVaultAfterCd(typed)) caps.push("secrets");
     if (guard && calls.some((c) => changesProtection(c, worker, cwd))) caps.push("control");
     return caps;
   }
@@ -137,7 +139,7 @@ function touches(input: HookInput, snap: PolicySnapshot, fs: PolicyFs): Capabili
 function answersApproval_(input: HookInput, guard: boolean): boolean {
   const tool = typeof input.tool_name === "string" ? input.tool_name : "";
   const ti = isRecord(input.tool_input) ? input.tool_input : {};
-  if (SHELL_TOOLS.includes(tool)) return typeof ti.command === "string" && shellCalls(ti.command, tool === "PowerShell" ? "ps" : "sh").some((c) => answersApproval(c, guard));
+  if (SHELL_TOOLS.includes(tool)) return typeof ti.command === "string" && withScripts(shellCalls(ti.command, tool === "PowerShell" ? "ps" : "sh")).some((c) => answersApproval(c, guard));
   return tool === "mcp__cm__app_change" && (ti.op === "managers.approve" || ti.op === "managers.deny");
 }
 

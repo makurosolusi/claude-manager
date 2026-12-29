@@ -186,6 +186,34 @@ describe("a host manager's own tools", () => {
   });
 });
 
+describe("a script handed to a shell counts for the same caps as typed directly", () => {
+  const fed = (to: string, body: string) => `${to} <<'E'\n${body}\nE`;
+  // Only the cap under test can refuse; a script's own shell, tests and git calls are allowed.
+  const denied = (cap: string, command: string) => {
+    const r = bash(snapshotFor("ask", { coder: { shell: "allow", test: "allow", git: "allow", [cap]: "deny" } }), "coder", command);
+    // In the state folder another rule may refuse a nested shell before the cap does.
+    return [command, r.decision === "deny" && (r.cap === cap || r.rule === "agent:tool-store")];
+  };
+
+  test.each([
+    ["cat .env", "secrets"], ["cat ~/.ssh/id_rsa", "secrets"], ["cd ~/.claude-manager && cat secrets/x", "secrets"], ["claude-manager protect off", "control"], ["git push", "push"], ["rm -rf build", "delete"],
+  ])("%s", (command, cap) => {
+    for (const c of [command, fed("bash", command), `bash <<< '${command}'`, `trap '${command}' EXIT`, `find . -name x -exec sh -c '${command}' \\;`]) expect(denied(cap, c)).toEqual([c, true]);
+    for (const c of [fed("cat > x.md", command), fed("git commit -F -", command), fed("bash", "bun test\ngit status")]) expect(denied(cap, c)).toEqual([c, false]);
+  });
+
+  test("a `cd` inside a script moves nothing after it, and one before it holds", () => {
+    for (const c of [fed("cd ~/.claude-manager && bash", "cat secrets/x"), `cd ~/.claude-manager\n${fed("bash", "cd /tmp")}\ncat secrets/x`]) expect(denied("secrets", c)).toEqual([c, true]);
+    const after = `${fed("bash", "cd ~/.claude-manager")}\ncat secrets/x`;
+    expect(denied("secrets", after)).toEqual([after, false]);
+  });
+
+  test("a commit message with a live part stays a git call, whatever the owner set for the shell", () => {
+    const snap = snapshotFor("ask", { coder: { git: "allow", shell: "deny" } });
+    expect(bash(snap, "coder", "git commit -F - <<E\nfix: use `a b` here\nE").decision).toBe(bash(snap, "coder", "git commit -m x").decision);
+  });
+});
+
 describe("shellCalls", () => {
   const argvs = (s: string) => shellCalls(s).map((c) => c.argv.join(" "));
   test.each([

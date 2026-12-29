@@ -1,13 +1,13 @@
 import { homedir } from "node:os";
-import { baseName, type Call, shellCalls } from "./policy.shell.ts";
-import { callsAt } from "./policy.telegram.ts";
+import { baseName, type Call, scripted, shellCalls } from "./policy.shell.ts";
+import { scriptedAt } from "./policy.telegram.ts";
 import { callsApi, isBrainStore, MOVERS, namesAddress, underState, writesFile } from "./policy.three.ts";
 import type { HookInput, PolicyResult } from "./policy.types.ts";
 
 // A rule every manager follows is a note the owner pinned with a click on the Brain page (`isOwnerRule`, T-1152). A pin through the
 // CLI, whoever runs it, makes none. So only two ways around his click are left, denied to every agent at every protection level: writing
 // the files the rules rest on, and calling the page's API. Hook fast path: light imports only.
-// Limits, as for the other files: a path built at run time or held in a variable, a heredoc, a script file, a link that existed before.
+// Limits, as for the other files: a path built at run time or held in a variable, code in a heredoc, a script file, a link that existed before.
 
 const SHELLS = ["Bash", "Monitor", "PowerShell"];
 const GLOBAL_API_RE = /\/api\/brain\/_global(?![\w-])/;
@@ -34,8 +34,8 @@ function forges(call: Call, cwd: string | undefined): boolean {
 export function forgesOwnerRule(input: HookInput, cwd: string | undefined): boolean {
   const ti = input.tool_input && typeof input.tool_input === "object" && !Array.isArray(input.tool_input) ? (input.tool_input as Record<string, unknown>) : {};
   if (!SHELLS.includes(String(input.tool_name)) || typeof ti.command !== "string") return false;
-  const calls = shellCalls(ti.command, input.tool_name === "PowerShell" ? "ps" : "sh");
-  for (const [call, at] of callsAt(calls, cwd, process.env.HOME || homedir())) if (forges(call, at)) return true;
+  const calls = scripted(shellCalls(ti.command, input.tool_name === "PowerShell" ? "ps" : "sh"));
+  for (const [call, at] of scriptedAt(calls, cwd, process.env.HOME || homedir(), true)) if (forges(call, at)) return true;
   return false;
 }
 

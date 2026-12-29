@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { appDir } from "../app.paths.ts";
-import { baseName, type Call } from "./policy.shell.ts";
+import { baseName, type Call, scripted, type ScriptedCall } from "./policy.shell.ts";
 
 // The secret vault (`claude-manager secret`): an agent uses a secret by name, so a call that reads the store directly
 // counts as touching a secret. Hook fast path: light imports only.
@@ -110,10 +110,13 @@ export function readsVault(call: Call, home = process.env.HOME || homedir()): bo
 /**
  * A `cd` (`pushd`, `Set-Location`) into the state folder or a folder under it, then a relative path that starts at
  * a VAULT_DIRS folder (`cd ~/.claude-manager && cat secrets/x`), or a walker started there (`grep -r .`). A later `cd` elsewhere ends it.
+ * A script a call hands to a shell starts where the call stands; a `cd` inside it ends with it.
  */
-export function readsVaultAfterCd(calls: Call[], home = process.env.HOME || homedir()): boolean {
-  let inState = false;
-  for (const call of calls) {
+export const readsVaultAfterCd = (calls: Call[], home = process.env.HOME || homedir()): boolean => readsVaultFrom(scripted(calls), false, home);
+
+function readsVaultFrom(calls: ScriptedCall[], inState: boolean, home: string): boolean {
+  for (const { call, scripts, live } of calls) {
+    if ([...scripts, ...live].some((s) => readsVaultFrom(s, inState, home))) return true;
     const [head = "", ...args] = call.argv;
     const plain = args.filter((w) => !w.startsWith("-"));
     if (CHDIRS.has(baseName(head))) inState = plain.length > 0 && segments(plain.at(-1)!, home).some(isStateName);

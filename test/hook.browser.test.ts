@@ -124,6 +124,17 @@ describe("outOfBandResult: the project's own Playwright test run", () => {
   });
 });
 
+test("a script handed to a shell is judged as typed directly", () => {
+  const fed = (body: string, to = "bash") => `${to} <<'E'\n${body}\nE`;
+  const rule = (command: string) => outOfBandResult(bash(command))?.rule ?? null;
+  for (const [command, form] of [...FLAGGED, ...TEST_RUNS]) {
+    expect([command, rule(fed(command))]).toEqual([command, `browser:outofband:${form}`]);
+    for (const to of ["cat > x.md", "git commit -F -"]) expect([to, command, rule(fed(command, to))]).toEqual([to, command, null]);
+  }
+  for (const command of [...OURS, "bun test\ngit status # playwright"]) expect([command, rule(fed(command))]).toEqual([command, null]);
+  for (const command of ["bash <<< 'npx playwright codegen'", "trap 'npx playwright codegen' EXIT", "find . -name x -exec npx playwright codegen {} \\;", `${fed("npx playwright test")}\nnpx playwright codegen`]) expect([command, rule(command)]).toEqual([command, "browser:outofband:playwright"]);
+});
+
 test("the tester role names the tool and refuses the direct ones", () => {
   expect(TESTER_PROMPT).toContain("claude-manager browser");
   expect(TESTER_PROMPT).toContain("claude-manager guide browser");

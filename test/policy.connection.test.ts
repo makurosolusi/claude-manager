@@ -202,10 +202,25 @@ describe("connection guard", () => {
       expect(performance.now() - started).toBeLessThan(1000);
     });
 
+    test("a live part of an unquoted heredoc runs, so it is refused when it reads the file; escaped or quoted it is text", () => {
+      const read = "cat ~/.claude-manager/claude-connection.json";
+      for (const to of ["cat > notes.md", "git commit -F -", "tee notes.md", "python3 -"]) {
+        refused([
+          `${to} <<E\n$(${read})\nE`, `${to} <<E\na \\\` b \`${read}\`\nE`, `${to} <<E\n\\\\$(${read})\nE`, `${to} <<E\n$(cd ~/.claude-manager && cat claude-c*)\nE`, `cd ~/.claude-manager; ${to} <<E\n$(cat claude-c*)\nE`,
+        ]);
+        free([
+          `${to} <<E\n\\$(${read}) and \\\`${read}\\\`\nE`, `${to} <<'E'\n$(${read}) and \`${read}\`\nE`,
+          `${to} <<E\nsee \`~/.claude-manager/claude-connection.json\`, $(date), $(git log -1)\nE`,
+        ]);
+      }
+      refused(["echo $(ls ~/.claude-manager)", "cat > a.md <<E\n$(ls ~/.claude-manager)\nE"]); // the names go on as text: as typed directly
+      free(["cat > a.md <<E\n$(cd ~/.claude-manager)\nE\ncat *.json"]);
+    });
+
     test("text for a file or a commit message, and a script over ordinary files, stay free", () => {
       const text = "The list is ~/.claude-manager/claude-connection.json; read it with cat ~/.claude-manager/claude-connection.json, or `cat ~/.claude-manager/claude-connection.json`.";
       free([
-        ...["cat > notes.md", "git commit -F -", "tee notes.md", "bash script.sh"].flatMap((to) => [fed(to, text), `${to} <<E\n${text}\nE`]), fed("bash", `cat > notes.md <<'N'\n${text}\nN`),
+        ...["cat > notes.md", "git commit -F -", "tee notes.md", "bash script.sh"].flatMap((to) => [fed(to, text), `${to} <<E\n${text.replaceAll("`", "\\`")}\nE`]), fed("bash", `cat > notes.md <<'N'\n${text}\nN`),
         fed("bash", "set -e\ncd src\ncat *.ts | head\nbun test test/a.test.ts\ngit status"), "bash <<< 'cat README.md'", fed("sh -s", "grep -rn token src"),
       ]);
     });

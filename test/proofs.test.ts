@@ -220,6 +220,8 @@ test("only an attended manager makes or changes a schedule: tools, command line 
       "claude-manager jobs rm j1", "cd /x && claude-manager jobs add coder --every 1h --brief y", "bun src/cli.ts jobs add coder --loop --brief y",
       "claude-manager app change jobs.edit --id j1", "claude-manager app change --dry-run jobs.rm",
       'curl -X POST http://127.0.0.1:5759/api/jobs -d "{}"',
+      // a script the command hands to a shell
+      "bash <<'E'\nclaude-manager jobs rm j1\nE", "bash <<< 'claude-manager jobs rm j1'", "trap 'claude-manager jobs rm j1' EXIT", "find . -maxdepth 0 -exec sh -c 'claude-manager jobs rm j1' \\;",
     ].map(bash),
     hook("PowerShell", { command: "claude-manager jobs add coder --every 1h --brief y" }),
   ];
@@ -228,6 +230,7 @@ test("only an attended manager makes or changes a schedule: tools, command line 
     ...[
       "claude-manager jobs list", "claude-manager jobs show j1", "claude-manager jobs runs j1", "claude-manager jobs report r1",
       'grep "jobs ask" docs', 'grep -r "claude-manager jobs add" docs', 'git commit -m "feat: claude-manager jobs edit"', "curl http://127.0.0.1:5759/api/jobs",
+      "cat > x.md <<'E'\nclaude-manager jobs rm j1\nE", "git commit -F - <<'E'\nclaude-manager jobs rm j1\nE", "bash <<'E'\nbun test\ngit status\nclaude-manager jobs list\nE",
     ].map(bash),
   ];
   for (const protect of ["off", "ask"] as const) {

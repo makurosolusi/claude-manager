@@ -55,6 +55,20 @@ describe("what the owner's rules rest on", () => {
   test("no agent writes the files or calls the API", () => expect(rules(WRITES)).toEqual(WRITES.map((c) => [c, RULE])));
   test("a manager's own commands and reads stay free", () => expect(rules(FREE).filter(([, r]) => r === RULE)).toEqual([]));
 
+  test("a script handed to a shell is judged as typed directly, from its caller's folder", () => {
+    const fed = (body: string, to = "bash") => `${to} <<'E'\n${body}\nE`;
+    const denied = [
+      ...WRITES.map((c) => fed(c)), `bash <<< "echo x > ${G}"`, `trap 'rm ${G}' EXIT`, `find . -name x -exec cp {} ${G} \\;`, `cat > n.md <<E\n$(rm ${G})\nE`,
+      fed("echo x > _global.json", "cd ~/.claude-manager/brain && bash"), `cd ~/.claude-manager/brain\n${fed("cd /tmp")}\necho x > _global.json`,
+    ];
+    expect(rules(denied)).toEqual(denied.map((c) => [c, RULE]));
+    const free = [
+      ...FREE.map((c) => fed(c)), ...WRITES.flatMap((c) => [fed(c, "cat > x.md"), fed(c, "git commit -F -")]), "git commit -F - <<E\nnever \\`rm " + G + "\\`\nE",
+      `${fed("cd ~/.claude-manager/brain")}\necho x > _global.json`, fed("bun test\ngit status"),
+    ];
+    expect(rules(free).filter(([, r]) => r === RULE)).toEqual([]);
+  });
+
   test("at every protection level, for a manager and a worker, and in every shell tool", () => {
     for (const protect of LEVELS) for (const [name, who] of WHO) for (const command of [WRITES[0]!, WRITES.at(-2)!]) for (const tool of ["Bash", "Monitor", "PowerShell"]) {
       const r = judge(bash(command, tool), protect, who);

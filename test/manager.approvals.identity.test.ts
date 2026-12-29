@@ -67,6 +67,17 @@ describe("the hook: only the main thread answers", () => {
     expect(bash("Set-Alias cm claude-manager", WORKER).rule).toBe("worker:answer-approval");
   });
 
+  test("a script handed to a shell is judged as typed directly; text for a file or a commit is not", () => {
+    const ans = "claude-manager managers approve x --reason y";
+    const fed = (to: string, body = CMD) => `${to} <<'E'\n${body}\nE`;
+    for (const command of [fed("bash"), fed("sh -s", CMD.replace("approve", "deny")), `bash <<< '${ans}'`, `trap '${ans}' EXIT`, `find . -maxdepth 0 -exec ${ans} \\;`]) {
+      expect([command, bash(command, WORKER).rule]).toEqual([command, "worker:answer-approval"]);
+    }
+    for (const command of [fed("cat > x.md"), fed("git commit -F -"), fed("bash", "bun test\ngit status\nclaude-manager managers list")]) {
+      expect([command, bash(command, WORKER).rule]).not.toEqual([command, "worker:answer-approval"]);
+    }
+  });
+
   test("the main thread is not stopped by this rule, and a worker's other claude-manager calls are not either", () => {
     expect(bash(CMD).rule).not.toBe("worker:answer-approval");
     expect(bash("claude-manager managers list", WORKER).rule).not.toBe("worker:answer-approval");

@@ -1,4 +1,4 @@
-import { shellCalls } from "./policy.shell.ts";
+import { shellCalls, withScripts } from "./policy.shell.ts";
 import { cliTails } from "./policy.three.ts";
 import type { HookInput } from "./policy.types.ts";
 
@@ -50,5 +50,5 @@ export function togglesSleep(input: HookInput): boolean {
   // The text a shell is fed sits inside quotes (`echo 'claude-manager sleep on' | bash`, `bash <<< '…'`), which the check above blanks.
   // A script written and run in one command line counts too; one written by an earlier command is not chased (known limit).
   if (INDIRECT.test(text) && RAW_CLI.test(text) && (FED_SHELL.test(text) || (WRITES_FILE.test(text) && RUNS_FILE.test(text)))) return true;
-  return shellCalls(ti.command, tool === "PowerShell" ? "ps" : "sh").some((c) => cliTails(c.argv).some((words) => words[0] === "sleep" && TOGGLES.includes(words[1] ?? "")));
+  return withScripts(shellCalls(ti.command, tool === "PowerShell" ? "ps" : "sh")).some((c) => cliTails(c.argv).some((words) => words[0] === "sleep" && TOGGLES.includes(words[1] ?? "")));
 }

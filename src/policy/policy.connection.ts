@@ -253,8 +253,10 @@ function shellTouches(command: string, dialect: "sh" | "ps", cwd: string | undef
 
 function callsTouch(calls: ScriptedCall[], namesOnly: boolean, cwd: string | undefined, fs: PolicyFs, home: string): boolean {
   let at = cwd;
-  for (const { call: c, scripts } of calls) {
-    if (scripts.some((s) => callsTouch(s, namesOnly, at, fs, home))) return true;
+  for (const { call: c, scripts, live } of calls) {
+    // A file named alone in backticks (`see \`x.json\``) is prose: run as a program, it is not read.
+    const parts = live.map((s) => s.filter(({ call: { raw, ins } }) => raw.length > 1 || ins.length > 0 || CD.has(baseName(raw[0] ?? ""))));
+    if ([...scripts, ...parts].some((s) => callsTouch(s, namesOnly, at, fs, home))) return true;
     const name = baseName(c.argv[0] ?? "");
     if (CD.has(name)) {
       const to = c.argv.slice(1).find((w) => !w.startsWith("-")) ?? home;

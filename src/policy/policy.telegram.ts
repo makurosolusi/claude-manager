@@ -224,13 +224,21 @@ function outsideBodies(command: string, calls: Call[]): string {
   return bodies.reduce((t, b) => t.replace(b.text, () => "\n"), command);
 }
 
-/** A call reaches the channel, or one in a script it hands to a shell, following `cd`/`pushd`/`popd` from `cwd`. */
-function callsReach(calls: ScriptedCall[], cwd: string | undefined, net: boolean, photo: boolean, home: string): boolean {
+/** `callsAt`, each call followed by those of the scripts it hands to a shell (`live`: and of its live parts), from the call's folder. */
+export function* scriptedAt(calls: ScriptedCall[], cwd: string | undefined, home: string, live = false): Generator<[Call, string | undefined]> {
   let n = 0;
   for (const [c, at] of callsAt(calls.map((s) => s.call), cwd, home)) {
+    yield [c, at];
+    const own = calls[n++]!;
+    for (const s of live ? [...own.scripts, ...own.live] : own.scripts) yield* scriptedAt(s, at, home, live);
+  }
+}
+
+/** A call reaches the channel, or one in a script it hands to a shell, following `cd`/`pushd`/`popd` from `cwd`. */
+function callsReach(calls: ScriptedCall[], cwd: string | undefined, net: boolean, photo: boolean, home: string): boolean {
+  for (const [c, at] of scriptedAt(calls, cwd, home)) {
     if (channelCall(c, at, net, photo)) return true;
     if (callRunsSecret(c, at)) return true; // a script or preload file that is, or imports, what reads the vault
-    if (calls[n++]!.scripts.some((s) => callsReach(s, at, net, photo, home))) return true;
   }
   return false;
 }

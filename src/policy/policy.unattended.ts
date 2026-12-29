@@ -1,5 +1,5 @@
 import { CAP_NOUN } from "./policy.sleep.ts";
-import { baseName, type Call, shellCalls } from "./policy.shell.ts";
+import { baseName, type Call, shellCalls, withScripts } from "./policy.shell.ts";
 import { callsApi, cliTails, namesAddress } from "./policy.three.ts";
 import type { HookInput, PolicyEnv, PolicyResult } from "./policy.types.ts";
 
@@ -35,7 +35,7 @@ function changesSchedule(input: HookInput): boolean {
   const ti = input.tool_input as { command?: unknown; op?: unknown } | null | undefined;
   if (tool === "mcp__cm__app_change") return isJobWriteOp(ti?.op);
   if (!["Bash", "Monitor", "PowerShell"].includes(tool) || typeof ti?.command !== "string") return false;
-  return shellCalls(ti.command, tool === "PowerShell" ? "ps" : "sh").some(callChangesJobs);
+  return withScripts(shellCalls(ti.command, tool === "PowerShell" ? "ps" : "sh")).some(callChangesJobs);
 }
 
 /** Only an attended main session makes or changes a schedule; holds at every protection level. */
