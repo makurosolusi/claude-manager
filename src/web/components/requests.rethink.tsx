@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
-import { fmtTime } from "@/lib/format.ts";
+import { fmtDay, fmtTime } from "@/lib/format.ts";
 import { hostOf, type LinkCard } from "@/lib/markdown.sources.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { taskText } from "@/lib/workspace.team.ts";
@@ -22,8 +22,9 @@ function Sources({ sources, hidePaths }: { sources: Source[]; hidePaths: boolean
   const t = REQUEST_WORDS();
   const linked = sources.filter((s) => isWebLink(s.url));
   const plain = sources.filter((s) => !isWebLink(s.url));
+  const day = (s: Source) => taskText(fmtDay(s.date), hidePaths);
   const cards = new Map<string, LinkCard>(linked.map((s) => [s.url, {
-    url: s.url, site: hostOf(s.url), title: taskText(s.says, hidePaths), description: taskText(s.date, hidePaths), from: "page",
+    url: s.url, site: hostOf(s.url), title: taskText(s.says, hidePaths), description: day(s), from: "page",
   }]));
   const label = t.sourceCount(sources.length);
   return (
@@ -36,7 +37,7 @@ function Sources({ sources, hidePaths }: { sources: Source[]; hidePaths: boolean
           {plain.map((s, i) => (
             <li key={i} className="min-w-0">
               <p className="font-medium">{taskText(s.says, hidePaths)}</p>
-              <p className="text-xs text-muted-foreground">{taskText(s.url, hidePaths)} · {taskText(s.date, hidePaths)}</p>
+              <p className="text-xs text-muted-foreground">{taskText(s.url, hidePaths)} · {day(s)}</p>
             </li>
           ))}
         </ul>

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { fmtClock } from "../src/web/lib/detail.format.ts";
-import { cacheHitRate, fmtDelta, fmtDeltaPct, fmtInt, fmtTime, fmtTokens, fmtUsd, fmtUsdAxis, fmtUsdExact, fmtDuration, fmtModel, fmtPct, fmtProject, fmtRelative, plural } from "../src/web/lib/format.ts";
+import { cacheHitRate, fmtDelta, fmtDay, fmtDeltaPct, fmtInt, fmtTime,fmtTokens, fmtUsd, fmtUsdAxis, fmtUsdExact, fmtDuration, fmtModel, fmtPct, fmtProject, fmtRelative, plural } from "../src/web/lib/format.ts";
 import { modelFamily, normalizeModel, tierOf, type Tiers } from "../src/web/lib/model.tier.ts";
 import { DEFAULT_RANGE, parseRange } from "../src/web/lib/range.ts";
 import { contextLevel } from "../src/web/lib/context.level.ts";
@@ -146,6 +146,15 @@ test("fmtDeltaPct and fmtPct floor", () => {
   expect(fmtDeltaPct(-3.46)).toBe("3.5%");
   expect(fmtPct(0.0004)).toBe("<0.1%");
   expect(fmtPct(0)).toBe("0.0%");
+});
+
+test("fmtDay writes a day with the year only when it is another one, and keeps what is no day", () => {
+  expect(fmtDay("2026-12-02", NOW)).toBe("Dec 2");
+  expect(fmtDay("2025-03-01", NOW)).toBe("Mar 1, 2025");
+  for (const text of ["", "last week", "2026-02-31", "2026-13-01", "2026-12-02T00:00:00Z"]) expect(fmtDay(text, NOW)).toBe(text);
+  setCurrentLang("id");
+  expect(fmtDay("2026-12-02", NOW)).toBe("2 Des");
+  setCurrentLang("en");
 });
 
 test("fmtTime drops the current year; fmtClock is 24h", () => {

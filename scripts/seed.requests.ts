@@ -111,6 +111,8 @@ const SECOND: Note = {
 function thinkAgain(db: Database, task: number, now: number): void {
   saveNote(db, task, FIRST, BY, now - 5 * HOUR);
   endTrial(db, task, 1, "failed", "Halaman terkunci, daftar tetap diam.", BY, now - 4 * HOUR);
+  tryWay(db, task, 2, BY, now - 3.75 * HOUR);
+  endTrial(db, task, 2, "worked", "Di layar lebar daftar bisa digeser, di ponsel lama belum.", BY, now - 3.5 * HOUR);
   skipNote(db, task, "Permintaan warna tombol itu hal kecil yang terpisah.", BY, now - 3 * HOUR);
   saveNote(db, task, SECOND, BY, now - 2 * HOUR);
   endTrial(db, task, 1, "failed", "Di ponsel lama tingginya tetap salah setelah papan ketik ditutup.", BY, now - HOUR);

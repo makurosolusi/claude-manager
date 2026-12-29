@@ -62,6 +62,15 @@ describe("movedTimes", () => {
     upsertTask(db, base(), "host", 1);
     expect(movedTimes(db, [])).toEqual(new Map());
   });
+
+  test("thinking again is a move, an ordinary field change is not", () => {
+    const db = fresh();
+    const { task } = upsertTask(db, base(), "host", 1);
+    addHistory(db, task.id, { kind: "field", field: "title", old: "task", new: "renamed" }, "owner:x", 2);
+    expect(movedTimes(db, [task.id])).toEqual(new Map());
+    addHistory(db, task.id, { kind: "field", field: "rethink", new: "not a loop" }, "manager:test", 3);
+    expect(movedTimes(db, [task.id])).toEqual(new Map([[task.id, 3]]));
+  });
 });
 
 describe("updateFields", () => {

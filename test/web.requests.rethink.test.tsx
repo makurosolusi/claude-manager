@@ -27,7 +27,7 @@ test("nothing without a note or a skip", () => {
 
 test("a note: time, root cause, ways in order with chance and state, sources; nothing internal", () => {
   const out = text(html({ notes: [note()], skips: [] }));
-  const at = ["Thought again", fmtTime(AT), "Root cause:", "drawn by a window", "idea-1", "chance 60 % · being tried", "idea-2", "chance 50 % · not tried", "idea-3", "Sources (1)"].map((w) => out.indexOf(w));
+  const at = ["Thought again", fmtTime(AT), "Root cause:", "drawn by a window", "idea-1", "chance 60% · being tried", "idea-2", "chance 50% · not tried", "idea-3", "Sources (1)"].map((w) => out.indexOf(w));
   expect(at.every((i) => i >= 0)).toBe(true);
   expect(at).toEqual([...at].sort((a, b) => a - b));
   expect(out).not.toMatch(/rethink|\bnote\b|way 1|hidden|links were not checked/i);
@@ -37,7 +37,7 @@ test("a failed way keeps its lesson under it while the next one is tried", () =>
   const n = note({}, ["failed", "trying", "worked"]);
   n.ways[0]!.learned = "it stayed white";
   const markup = html({ notes: [n], skips: [] });
-  expect(text(markup)).toMatch(/idea-1 chance 60 % · did not work it stayed white .*idea-2 chance 50 % · being tried .*idea-3 chance 40 % · worked/);
+  expect(text(markup)).toMatch(/idea-1 chance 60% · did not work it stayed white .*idea-2 chance 50% · being tried .*idea-3 chance 40% · worked/);
   expect(markup.match(/<button/g)).toHaveLength(1); // the sources only
 });
 
@@ -71,8 +71,10 @@ test("very long text is allowed to wrap", () => {
 });
 
 test("only an http(s) address is a link", () => {
-  const sources = ["https://ok.example/a", "javascript:alert(1)", "data:text/html,x", "not an address"].map((url) => ({ date: "2026-11-12", url, says: "says" }));
+  const sources = ["https://ok.example/a", "javascript:alert(1)", "data:text/html,x", "not an address"].map((url) => ({ date: "2020-03-01", url, says: "says" }));
   const markup = html({ notes: [note({ sources })], skips: [] });
+  expect(text(markup)).toContain("Mar 1, 2020");
+  expect(markup).not.toContain("2020-03-01");
   expect([...markup.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual(["https://ok.example/a"]);
   expect(text(markup)).toContain("Sources (4)");
   expect(text(markup)).toContain("javascript:alert(1)");
@@ -91,5 +93,5 @@ test("hide paths masks the manager's text", () => {
 test("unchecked links are said, and Indonesian words", () => {
   setCurrentLang("id");
   const out = text(html({ notes: [note({ linksUnchecked: true })], skips: [{ at: AT, why: "lain hal" }] }));
-  for (const w of ["Dipikir ulang", "Akar masalah:", "peluang 60 % · sedang dicoba", "belum dicoba", "Sumber (1)", "Link-nya belum diperiksa: saat itu tidak ada jaringan.", "Bukan berputar-putar:"]) expect(out).toContain(w);
+  for (const w of ["Dipikir ulang", "Akar masalah:", "peluang 60% · sedang dicoba", "belum dicoba", "Sumber (1)", "Link-nya belum diperiksa: saat itu tidak ada jaringan.", "Bukan berputar-putar:"]) expect(out).toContain(w);
 });

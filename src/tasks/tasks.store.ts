@@ -217,7 +217,7 @@ export const UNDONE = "undo:";
 // `+kind` keeps the planner off the index on `kind`, which would read every task's history.
 export const MOVED_SQL = `WITH ids AS (SELECT value AS id FROM json_each(?1)),
     moves AS (SELECT id AS row, task_id, at, field, new, ref FROM task_history
-      WHERE task_id IN (SELECT id FROM ids) AND (+kind = 'status' OR (+kind = 'field' AND field = 'decision'))),
+      WHERE task_id IN (SELECT id FROM ids) AND (+kind = 'status' OR (+kind = 'field' AND field IN ('decision', 'rethink')))),
     taken AS (SELECT row, CASE
         WHEN field = 'status' AND instr(ref, '${UNDONE}') > 0 THEN CAST(substr(ref, instr(ref, '${UNDONE}') + ${UNDONE.length}) AS INTEGER)
         WHEN field = 'decision' AND new = 'undo' THEN json_extract(ref, '$.row') END AS undone FROM moves),
@@ -229,8 +229,8 @@ export const MOVED_SQL = `WITH ids AS (SELECT value AS id FROM json_each(?1)),
     ) GROUP BY id`;
 
 /**
- * When each task last moved: a run started or ended, its status changed, a decision was made, or a proof was shared; a move that was undone does not
- * count. A task that never did is left out. One query over all history, not a page of it, so later field rows cannot hide a status row.
+ * When each task last moved: a run started or ended, its status changed, a decision was made, it was thought about again (a note, a skip, a trial
+ * or its result), or a proof was shared; a move that was undone does not count. A task that never did is left out. One query over all history, not a page of it, so later field rows cannot hide a status row.
  */
 export function movedTimes(db: Database, ids: readonly number[]): Map<number, number> {
   const rows = db.query<{ id: number; at: number }, [string]>(MOVED_SQL).all(JSON.stringify(ids));
